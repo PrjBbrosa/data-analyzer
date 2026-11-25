@@ -316,14 +316,25 @@ class MdfImportPrewarm:
             self._wake.set()
             self._ready = None
 
-    def claim(self, runtime, resources, reaper, grace):
+    def accepts(self, method) -> bool:
+        """True when the idle child can parse ``method`` without a new process."""
+        with self._lock:
+            ready = self._ready
+            if ready is None:
+                return False
+            proc, methods = ready[1], ready[6]
+            return proc.poll() is None and method in methods
+
+    def claim(self, method, runtime, resources, reaper, grace):
         with self._lock:
             ready = self._ready
             self._wake.set()
             if self._closed or ready is None:
                 return None
-            root, proc, child_runtime, owner, worker, job = ready
-            if child_runtime != runtime or proc.poll() is not None:
+            root, proc, child_runtime, owner, worker, job, methods = ready
+            if (child_runtime != runtime or proc.poll() is not None
+                    or method not in methods):
+                self._ready = None
                 return None
             resources.enter_context(owner.pop_all())
             # The active attempt owns process cleanup with its current limits.
@@ -364,10 +375,19 @@ class MdfImportPrewarm:
                         logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s",
                                     (time.monotonic() - launched) * 1000,
                                     ready.get("bootstrap_ms"), ready.get("mdf_dependency_ms"))
+                    raw_methods = ready.get("methods")
+                    if isinstance(raw_methods, list):
+                        methods = frozenset(
+                            item for item in raw_methods if item in IMPORT_METHODS
+                        )
+                    else:
+                        methods = MDF_IMPORT_METHODS
+                    if not methods:
+                        continue
                     with self._lock:
                         if self._wake.is_set():
                             return
-                        self._ready = (root, proc, runtime, owner, worker, job)
+                        self._ready = (root, proc, runtime, owner, worker, job, methods)
                     try:
                         self._wake.wait(30)
                     finally:
@@ -436,8 +456,9 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
     timing_enabled = os.environ.get(IMPORT_TIMINGS_ENV) == "1"
     with ExitStack() as resources, ExitStack() as worker:
         runtime = _runtime_identity()
-        ready = (prewarm.claim(runtime, resources, worker, limits.cancel_grace_seconds)
-                 if prewarm is not None and method in MDF_IMPORT_METHODS else None)
+        ready = (prewarm.claim(
+            method, runtime, resources, worker, limits.cancel_grace_seconds,
+        ) if prewarm is not None else None)
         if ready is None:
             root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="tracelab-import-")))
         else:
@@ -513,7 +534,13 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
                         detail=f"stderr {stderr_size} > {limits.max_manifest_bytes}",
                         request_id=request_id,
                     )
-            time.sleep(.025)
+            # Wait returns as soon as the child exits. Cancel and memory checks
+            # still run at least every 25 ms; a fixed sleep would add that
+            # whole slice after a fast file had already finished.
+            try:
+                proc.wait(timeout=0.025)
+            except subprocess.TimeoutExpired:
+                pass
         proc.wait()
         child_exited = time.monotonic()
         worker.close()

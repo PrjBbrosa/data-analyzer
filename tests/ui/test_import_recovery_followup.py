@@ -95,7 +95,9 @@ def test_cocoa_real_resource_recheck_reaps_and_retries(qapp, qtbot, monkeypatch,
         seen.append(id(dialog))
         def settled():
             capture(dialog, 'resource-recheck', facts)
-            capture(host._imports.progress_dialog, 'waiting-progress', facts)
+            assert host._imports.progress_dialog is None
+            capture(host._compute_progress, 'waiting-progress', facts)
+            assert host._compute_progress._cancel_shown
             assert host._imports._thread is None
             assert host._imports.current_progress.kind == 'waiting_user'
             height = dialog.height()

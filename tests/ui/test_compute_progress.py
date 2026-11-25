@@ -42,6 +42,72 @@ def test_update_determinate_sets_value_and_total(qapp, qtbot):
     assert widget.label.text() == "FFT-时间 · 25%"
 
 
+def test_cancel_action_uses_its_own_width_and_stays_off_the_bar(qapp, qtbot):
+    """The import cancel control is measured, keyboard-reachable, and absent for plots."""
+    from PyQt5.QtCore import Qt
+
+    widget = ComputeProgressWidget()
+    qtbot.addWidget(widget)
+    widget.show()
+    qtbot.waitExposed(widget)
+
+    idle = widget.sizeHint().width()
+    widget.begin("加载 1/1 · 读取数据", total=0)
+    assert not widget._cancel_shown
+    assert widget.cancel_button.isHidden()
+    assert widget.sizeHint().width() == idle or widget.sizeHint().width() >= idle
+
+    widget.show_cancel_action("取消导入", enabled=True)
+    qapp.processEvents()
+    assert widget._cancel_shown
+    assert widget.cancel_button.accessibleName() == "取消导入"
+    assert widget.cancel_button.focusPolicy() != Qt.NoFocus
+    assert widget.sizeHint().width() >= idle + widget.cancel_button.sizeHint().width()
+    label_rect = widget.label.geometry()
+    bar_rect = widget.bar.geometry()
+    button_rect = widget.cancel_button.geometry()
+    assert label_rect.right() <= bar_rect.left()
+    assert bar_rect.right() <= button_rect.left()
+    assert button_rect.right() <= widget.width()
+    assert button_rect.width() >= widget.cancel_button.sizeHint().width() - 2
+
+    widget.show_cancel_action("正在取消…", enabled=False)
+    assert not widget.cancel_button.isEnabled()
+    widget.clear_cancel_action()
+    assert not widget._cancel_shown
+    assert widget.cancel_button.isHidden()
+    widget.finish()
+    assert not widget.isVisible()
+
+
+def test_active_import_progress_blocks_nested_compute_slot(qapp, qtbot):
+    window = MainWindow()
+    qtbot.addWidget(window)
+    token = object()
+    window._import_progress_token = token
+    window._begin_compute_progress(
+        "加载文件", total=0, token=token, process_events=False,
+    )
+    window._compute_progress.show_cancel_action("取消导入", enabled=True)
+
+    nested = window._begin_compute_progress("时间域绘制中")
+    window._update_compute_progress(
+        10, 1000, label="时间域绘制中", token=nested,
+    )
+    window._finish_compute_progress(token=nested)
+
+    assert "加载文件" in window._compute_progress._full_label
+    assert window._compute_progress._cancel_shown
+    assert window._active_compute_progress_token is token
+
+    window._import_progress_token = None
+    window._finish_compute_progress(token=token)
+    ordinary = window._begin_compute_progress("FFT 计算中", process_events=False)
+    assert window._compute_progress._full_label == "FFT 计算中"
+    assert not window._compute_progress._cancel_shown
+    window._finish_compute_progress(token=ordinary)
+
+
 def test_finish_hides_widget(qapp, qtbot):
     widget = ComputeProgressWidget()
     qtbot.addWidget(widget)
@@ -156,6 +222,45 @@ def test_status_bar_single_file_can_label_is_fully_visible_under_qss(qapp, qtbot
         assert mask_rect.bottom() >= cr.bottom()
         assert widget.label.height() >= metrics.height()
     finally:
+        qapp.setStyleSheet(old_sheet)
+
+
+def test_import_cancel_stays_inside_the_status_bar_when_the_window_is_narrow(qapp, qtbot):
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    old_sheet = qapp.styleSheet()
+    try:
+        qapp.setStyle("Fusion")
+        load_stylesheet(qapp)
+        window = MainWindow()
+        qtbot.addWidget(window)
+        window.resize(640, 480)
+        window.show()
+        qtbot.waitExposed(window)
+        token = object()
+        window._import_progress_token = token
+        window._begin_compute_progress(
+            "加载文件", total=0, token=token, process_events=False,
+        )
+        window._compute_progress.show_cancel_action("取消导入", enabled=True)
+        window._update_compute_progress(
+            0, 0, label="slow.csv · 1/1 · 读取数据", token=token,
+        )
+        window._commit_compute_progress_layout()
+        qapp.processEvents()
+
+        widget = window._compute_progress
+        button = widget.cancel_button
+        assert widget._cancel_shown and button.isVisible()
+        # QSS paints a 1px border outside the 160px groove, so the laid-out
+        # bar is _BAR_WIDTH + _BAR_FRAME. A squeezed bar is still a failure.
+        assert widget._BAR_WIDTH <= widget.bar.width() <= widget._BAR_WIDTH + widget._BAR_FRAME
+        assert widget.bar.geometry().right() <= button.geometry().left()
+        assert button.geometry().right() <= widget.rect().right()
+        assert button.geometry().bottom() <= widget.rect().bottom()
+        assert button.width() + 1 >= button.fontMetrics().horizontalAdvance("取消导入")
+    finally:
+        window._import_progress_token = None
         qapp.setStyleSheet(old_sheet)
 
 

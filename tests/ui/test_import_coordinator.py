@@ -10,6 +10,49 @@ from PyQt5.QtWidgets import QWidget
 from mf4_analyzer.ui.main_window.import_coordinator import ImportCall, ImportCoordinator
 
 
+def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot):
+    host = QWidget()
+    qtbot.addWidget(host)
+    offered = []
+
+    class _Prewarm:
+        running = False
+
+        def __init__(self):
+            self.discarded = 0
+
+        def accepts(self, method):
+            return method == "load_csv"
+
+        def discard(self):
+            self.discarded += 1
+
+        def close(self):
+            return None
+
+    def broker(method, path, *, prewarm=None, **kwargs):
+        offered.append(prewarm)
+        return 1
+
+    owner = ImportCoordinator(host, broker=broker)
+    prewarm = _Prewarm()
+    owner._prewarm = prewarm
+
+    def workflow(request):
+        yield ImportCall("load_csv", "plain.csv")
+
+    owner.submit(workflow)
+    qtbot.waitUntil(lambda: not owner.busy)
+    assert offered == [prewarm]
+    assert prewarm.discarded == 0
+
+    host._restoring_project = True
+    owner.submit(workflow)
+    qtbot.waitUntil(lambda: not owner.busy)
+    assert offered == [prewarm, None]
+    assert prewarm.discarded == 1
+
+
 def test_slow_broker_keeps_gui_live_and_commits_on_gui_thread(qtbot):
     host = QWidget()
     qtbot.addWidget(host)
@@ -410,13 +453,14 @@ def test_cancel_button_is_visible_and_clickable_during_slow_import(qtbot, monkey
     window._load_one('slow.csv')
     try:
         qtbot.waitUntil(entered.is_set)
-        qtbot.wait(800)
-        dialog = window._imports.progress_dialog
-        button = next(b for b in dialog.findChildren(QPushButton) if b.text() == '取消导入')
-        assert dialog.isVisible()
-        assert button.isVisible()
+        qtbot.wait(300)
+        assert window._imports.progress_dialog is None
+        button = window._compute_progress.cancel_button
+        assert window._compute_progress._cancel_shown
+        assert button.isEnabled()
+        button.setFocus()
         started = monotonic()
-        qtbot.mouseClick(button, Qt.LeftButton)
+        qtbot.keyClick(button, Qt.Key_Space)
         qtbot.waitUntil(lambda: not window._imports.busy, timeout=3000)
         assert monotonic() - started < 3
         assert not window.files
@@ -555,10 +599,11 @@ def test_timeout_requires_explicit_extension_choice(qtbot, monkeypatch, retry):
         assert snap.indeterminate is False
         assert '等待确认是否延长并重试' in snap.headline
         assert '剩余' not in snap.headline
-        dialog = window._imports.progress_dialog
-        assert dialog is not None and dialog.isVisible()
-        assert dialog.progress_bar.minimum() != dialog.progress_bar.maximum()
-        assert dialog.progress_bar.value() != dialog.progress_bar.maximum()
+        assert window._imports.progress_dialog is None
+        bar = window._compute_progress
+        assert bar.bar.minimum() != bar.bar.maximum()
+        assert bar.bar.value() != bar.bar.maximum()
+        assert bar._cancel_shown
         text = '延长并重试' if retry else '取消导入'
         next(button for button in box.buttons() if button.text() == text).click()
         return 0
@@ -661,16 +706,15 @@ def test_cancel_stays_up_until_reap_and_the_next_import_is_not_cancelled(qtbot, 
     try:
         window._load_one('slow.csv')
         qtbot.waitUntil(entered.is_set)
-        dialog = window._imports.progress_dialog
-        qtbot.waitUntil(dialog.isVisible)
-        button = next(item for item in dialog.findChildren(QPushButton) if item.text() == '取消导入')
+        assert window._imports.progress_dialog is None
+        button = window._compute_progress.cancel_button
+        qtbot.waitUntil(lambda: window._compute_progress._cancel_shown and button.isEnabled())
         qtbot.mouseClick(button, Qt.LeftButton)
         snap = window._imports.current_progress
-        assert dialog.isVisible()
         assert snap is not None and snap.kind == 'cancelling'
         assert snap.headline == '正在取消…'
-        assert not dialog.cancel_button.isEnabled()
-        assert '正在取消' in dialog.phase_label.text()
+        assert not button.isEnabled()
+        assert '正在取消' in button.text()
         release.set()
         qtbot.waitUntil(lambda: not window._imports.busy, timeout=4000)
         assert not window.files
@@ -967,8 +1011,10 @@ def test_resource_failure_dialog_uses_structured_copy(
         captured["detail"] = dialog._detailed_label.text()
         captured["detail_open"] = not dialog._detailed_label.isHidden()
         captured["toggle_id"] = dialog.button("toggle_details").property("appMessageActionId")
-        assert progress is not None and progress.isVisible()
-        assert progress.progress_bar.minimum() != progress.progress_bar.maximum()
+        assert progress is None
+        bar = window._compute_progress
+        assert not bar.isHidden()
+        assert bar.bar.minimum() != bar.bar.maximum()
         assert snap is not None and snap.kind == "waiting_user" and snap.indeterminate is False
         assert "等待处理导入错误" in snap.headline
 
@@ -1389,6 +1435,211 @@ def test_completed_call_releases_bound_transform_and_large_kwargs(qapp, qtbot, m
         if host_ref() is not None and not sip.isdeleted(host_ref()):
             host_ref().deleteLater()
         _drain_lifecycle_deletes()
+
+
+def _track_progress_dialogs(monkeypatch):
+    from mf4_analyzer.ui_kit.import_progress_dialog import ImportProgressDialog
+
+    constructed = []
+    original = ImportProgressDialog.__init__
+
+    def init(self, *args, **kwargs):
+        constructed.append(self)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(ImportProgressDialog, "__init__", init)
+    return constructed
+
+
+def test_ordinary_fast_and_slow_open_never_construct_a_progress_dialog(qtbot, monkeypatch):
+    """Ordinary open keeps progress on the status bar past the old 250 ms delay."""
+    from PyQt5.QtWidgets import QApplication
+    from mf4_analyzer.ui_kit.import_progress_dialog import ImportProgressDialog
+
+    constructed = _track_progress_dialogs(monkeypatch)
+    window, errors = _main_window(qtbot, monkeypatch, lambda *a, **kw: _csv_result())
+    window.show()
+    window._load_one("fast.csv")
+    qtbot.waitUntil(lambda: bool(window.files) and not window._imports.busy)
+    assert constructed == []
+    assert window._imports.progress_dialog is None
+    assert not window._imports._progress_show_timer.isActive()
+    assert not window._compute_progress._cancel_shown
+    assert not errors
+
+    entered, release = Event(), Event()
+
+    def slow(*args, **kwargs):
+        entered.set()
+        assert release.wait(2)
+        return _csv_result()
+
+    window._imports.broker = slow
+    window._load_one("slow.csv")
+    try:
+        qtbot.waitUntil(entered.is_set)
+        qtbot.wait(300)
+        window._imports._show_progress_dialog()
+        assert constructed == []
+        assert window._imports.progress_dialog is None
+        assert not window._imports._progress_show_timer.isActive()
+        bar = window._compute_progress
+        assert not bar.isHidden()
+        assert "slow.csv" in bar._full_label
+        assert bar._cancel_shown
+        assert bar.cancel_button.text() == "取消导入"
+        assert bar.cancel_button.isEnabled()
+        assert bar.cancel_button.accessibleName() == "取消导入"
+        assert not any(isinstance(widget, ImportProgressDialog)
+                       for widget in QApplication.topLevelWidgets())
+    finally:
+        release.set()
+        window._imports.cancel()
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=4000)
+
+
+def test_ordinary_user_wait_keeps_the_decision_dialog_without_a_progress_window(
+    qtbot, monkeypatch,
+):
+    from mf4_analyzer.io.import_process import ImportProcessError
+    from PyQt5.QtWidgets import QMessageBox
+
+    constructed = _track_progress_dialogs(monkeypatch)
+    window, errors = _main_window(qtbot, monkeypatch, lambda *a, **k: _csv_result())
+
+    def broker(method, path, *, limits, **kwargs):
+        raise ImportProcessError("timeout", "timed out", stage="读取")
+
+    window._imports.broker = broker
+
+    def choose(box):
+        snap = window._imports.current_progress
+        bar = window._compute_progress
+        assert window._imports.progress_dialog is None
+        assert snap is not None and snap.kind == "waiting_user"
+        assert snap.indeterminate is False
+        assert "等待确认是否延长并重试" in snap.headline
+        assert "slow.csv" in bar._full_label
+        assert bar.bar.minimum() != bar.bar.maximum()
+        assert bar.bar.value() != bar.bar.maximum()
+        assert bar._cancel_shown and bar.cancel_button.isEnabled()
+        next(button for button in box.buttons() if button.text() == "取消导入").click()
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec_", choose)
+    window._load_one("slow.csv")
+    qtbot.waitUntil(lambda: not window._imports.busy)
+    assert constructed == []
+    assert not window.files
+    assert not errors
+
+
+def test_stale_status_cancel_does_not_cancel_the_next_import(qtbot, monkeypatch, tmp_path):
+    from PyQt5.QtCore import Qt
+
+    entered, release = Event(), Event()
+    next_entered, next_release = Event(), Event()
+    mode = {"slow": True}
+
+    def broker(*args, cancel_check, **kwargs):
+        if mode["slow"]:
+            entered.set()
+            while not cancel_check():
+                Event().wait(0.01)
+            assert release.wait(2)
+            return _csv_result()
+        next_entered.set()
+        assert next_release.wait(2)
+        return _csv_result()
+
+    window, errors = _main_window(qtbot, monkeypatch, broker)
+    window.show()
+    try:
+        window._load_one("slow.csv")
+        qtbot.waitUntil(entered.is_set)
+        binding = window._status_import_cancel
+        assert binding is not None
+        stale = binding[1]
+        button = window._compute_progress.cancel_button
+        qtbot.mouseClick(button, Qt.LeftButton)
+        snap = window._imports.current_progress
+        assert snap is not None and snap.kind == "cancelling"
+        assert not button.isEnabled()
+        assert "正在取消" in button.text()
+        release.set()
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=4000)
+        assert window._status_import_cancel is None
+        mode["slow"] = False
+        path = tmp_path / "next.csv"
+        path.write_text("Time,sig\n0,1\n.1,2\n")
+        window._load_one(path)
+        qtbot.waitUntil(next_entered.is_set, timeout=15000)
+        stale()
+        assert window._imports.busy
+        assert window._compute_progress.cancel_button.isEnabled()
+        assert window._imports.current_progress.kind != "cancelling"
+        next_release.set()
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+        assert len(window.files) == 1
+        assert not errors
+    finally:
+        release.set()
+        next_release.set()
+        window._imports.cancel()
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=4000)
+
+
+def test_cancel_progress_rejects_a_different_request_id(qtbot):
+    from types import SimpleNamespace
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    owner = ImportCoordinator(host, broker=lambda *a, **k: None)
+    queued = SimpleNamespace(request_id="queued", cancel_event=Event())
+    current = SimpleNamespace(
+        request_id="current", progress_callback=None, cancel_event=Event(),
+    )
+    owner._queue.append(queued)
+    owner._active = current
+    owner.open_progress(current, None, title="导入文件", file_count=1, path="a.csv")
+    assert not owner._progress_show_timer.isActive()
+    assert owner.cancel_progress("queued") is False
+    assert not current.cancel_event.is_set()
+    assert not queued.cancel_event.is_set()
+    assert owner.cancel_progress("current") is True
+    assert current.cancel_event.is_set()
+    assert queued.cancel_event.is_set()
+    owner.dismiss_progress(current)
+
+
+def test_project_restore_still_opens_its_own_progress_window(qtbot, monkeypatch, tmp_path):
+    window, errors = _main_window(qtbot, monkeypatch, lambda *a, **k: _csv_result())
+    path = tmp_path / "source.csv"
+    path.write_text("Time,sig\n0,1\n.1,2\n")
+    window._load_one(path)
+    qtbot.waitUntil(lambda: not window._imports.busy)
+    project = tmp_path / "previous.tlproj"
+    window.save_project(project)
+    entered, release = Event(), Event()
+
+    def slow(*args, **kwargs):
+        entered.set()
+        assert release.wait(2)
+        return _csv_result()
+
+    window._imports.broker = slow
+    window.open_project(project)
+    try:
+        qtbot.waitUntil(entered.is_set)
+        dialog = window._imports.progress_dialog
+        assert dialog is not None
+        assert window._imports._progress_show_timer.isActive() or dialog.isVisible()
+        assert not window._compute_progress._cancel_shown
+    finally:
+        release.set()
+        window._imports.cancel()
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=4000)
+        assert not errors
 
 
 def test_fast_import_finishes_before_progress_dialog_show(qtbot, monkeypatch):

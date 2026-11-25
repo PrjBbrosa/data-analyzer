@@ -653,6 +653,44 @@ def test_preloaded_worker_accepts_one_mdf_and_leaves_no_task_directory(tmp_path,
         assert not prewarm.running
 
 
+def test_preloaded_worker_accepts_one_csv_without_a_second_process(tmp_path, monkeypatch):
+    """A generic idle child parses one ordinary file, then the next starts cold."""
+    from mf4_analyzer.io import import_process as process
+
+    source = _csv(tmp_path)
+    original_launch = process._launch_worker
+    launches = []
+
+    def launch(request_path, diagnostics):
+        proc = original_launch(request_path, diagnostics)
+        launches.append((request_path, proc))
+        return proc
+
+    monkeypatch.setattr(process, "_launch_worker", launch)
+    prewarm = process.MdfImportPrewarm()
+    try:
+        prewarm.start()
+        deadline = time.monotonic() + 15
+        while prewarm._ready is None and prewarm.running and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert prewarm._ready is not None
+        assert prewarm.accepts("load_csv")
+        frame, _, _ = run_import("load_csv", source, prewarm=prewarm)
+        assert frame["signal"].tolist() == [1, 2, 3]
+        assert len(launches) == 1
+        assert launches[0][0].name == "warmup.json"
+        assert launches[0][1].returncode == 0
+        assert not launches[0][0].parent.exists()
+        frame, _, _ = run_import("load_csv", source, prewarm=prewarm)
+        assert frame["signal"].tolist() == [1, 2, 3]
+        assert len(launches) == 2
+        assert launches[1][0].name == "request.json"
+    finally:
+        prewarm.close()
+        prewarm._thread.join(timeout=10)
+        assert not prewarm.running
+
+
 def test_discard_unclaimed_prewarm_reaps_worker(tmp_path, monkeypatch):
     from mf4_analyzer.io import import_process as process
 

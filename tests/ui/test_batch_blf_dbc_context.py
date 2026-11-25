@@ -360,7 +360,15 @@ def test_real_parent_dbc_intake_resumes_after_supervisor(qtbot, tmp_path, monkey
             sheet.apply_sources((), (str(path),))
         qtbot.waitUntil(entered.is_set)
         qtbot.waitUntil(lambda: len(ticks) >= 3)
-        assert sheet._dbc_imports.progress_dialog.isVisible()
+        # Batch keeps its own window. The coordinator shows it after the
+        # existing 250 ms delay, so the GUI must stay live until it appears.
+        qtbot.waitUntil(
+            lambda: (
+                sheet._dbc_imports.progress_dialog is not None
+                and sheet._dbc_imports.progress_dialog.isVisible()
+            ),
+            timeout=1000,
+        )
         assert sheet._input_panel._file_list.loaded_disk_paths() == ()
         release.set()
         qtbot.waitUntil(lambda: not sheet._dbc_imports.busy)
@@ -402,6 +410,10 @@ def test_batch_dbc_cancel_or_close_does_not_publish(qtbot, tmp_path, monkeypatch
         qtbot.waitUntil(entered.is_set)
         if operation == 'cancel':
             dialog = sheet._dbc_imports.progress_dialog
+            qtbot.waitUntil(
+                lambda: dialog is not None and dialog.isVisible(),
+                timeout=1000,
+            )
             button = dialog.findChild(QPushButton)
             assert button.isVisible()
             qtbot.mouseClick(button, Qt.LeftButton)

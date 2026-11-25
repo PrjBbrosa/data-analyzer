@@ -116,20 +116,33 @@ def _warm_once(root, runtime):
 
         _initialize_runtime(runtime)
         imports_finished = time.monotonic()
-        ensure_mdf()
-        decoder_ready = time.monotonic()
     except (ImportError, OSError):
         with (root / "stderr.log").open("a", encoding="utf-8") as stream:
             traceback.print_exc(file=stream)
         return 1
+    methods = set(IMPORT_METHODS)
+    decoder_ms = None
+    try:
+        ensure_mdf()
+        decoder_ms = round((time.monotonic() - imports_finished) * 1000, 1)
+    except (ImportError, OSError):
+        # An optional MF4 decoder stays unavailable. Ordinary formats still
+        # use this child; MF4 falls through to a cold process.
+        methods -= MDF_IMPORT_METHODS
+        methods.discard("probe_mdf")
+        with (root / "stderr.log").open("a", encoding="utf-8") as stream:
+            traceback.print_exc(file=stream)
     _publish(root / "ready.json", {
         "runtime": runtime,
         "bootstrap_ms": round((imports_finished - started) * 1000, 1),
-        "mdf_dependency_ms": round((decoder_ready - imports_finished) * 1000, 1),
+        "mdf_dependency_ms": decoder_ms,
+        "methods": sorted(methods),
     })
     if not _wait_for_file(root, "request.json", 35):
         return 2
-    return _parse_request(root / "request.json", warmed=True, runtime=runtime)
+    return _parse_request(
+        root / "request.json", warmed=True, runtime=runtime, methods=methods,
+    )
 
 
 def _wait_for_file(root, name, seconds):
@@ -156,7 +169,7 @@ def main(request_path):
     return _warm_once(root, config["runtime"])
 
 
-def _parse_request(request_path, *, warmed=False, runtime=None):
+def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
     request_path = Path(request_path)
     if request_path.is_symlink() or request_path.parent.is_symlink():
         return 2
@@ -230,7 +243,8 @@ def _parse_request(request_path, *, warmed=False, runtime=None):
         progress(phase="初始化读取器")
         mark("transport_and_admission")
         if warmed:
-            if request["method"] not in MDF_IMPORT_METHODS or request.get("runtime") != runtime:
+            allowed = MDF_IMPORT_METHODS if methods is None else methods
+            if request["method"] not in allowed or request.get("runtime") != runtime:
                 raise ImportError("候命读取进程与导入请求不匹配")
         else:
             _initialize_runtime(request.get("runtime"))

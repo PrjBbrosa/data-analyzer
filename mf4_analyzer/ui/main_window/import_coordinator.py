@@ -383,8 +383,10 @@ class ImportCoordinator(QObject):
         if broker is _default_broker:
             broker = partial(broker, diagnostic_id=request.request_id)
         if self._prewarm is not None:
-            if (call.method in {"load_mf4", "load_mf4_native"}
-                    and not getattr(self.host, "_restoring_project", False)):
+            # Project restore keeps its own cold entry. An ordinary call may
+            # claim the idle child when that child already accepts the method;
+            # otherwise the claim aborts the unused child and parses on demand.
+            if not getattr(self.host, "_restoring_project", False):
                 broker = partial(broker, prewarm=self._prewarm)
             else:
                 self._prewarm.discard()
@@ -596,7 +598,32 @@ class ImportCoordinator(QObject):
         self.progress_dialog = dialog
         self._push_current()
         self._progress_timer.start()
-        self._progress_show_timer.start()
+        # Only an independent progress window waits out the show delay.
+        # Ordinary imports render on the status bar and must not arm it.
+        if dialog is not None:
+            self._progress_show_timer.start()
+        else:
+            self._progress_show_timer.stop()
+
+    def cancel_progress(self, request_id) -> bool:
+        """Cancel the active session only when ``request_id`` still owns it.
+
+        A status-bar button bound to an older request cannot cancel a later
+        one. The current request still cancels itself and anything queued
+        behind it, which is the existing cancel scope.
+        """
+        session = self._progress
+        if (
+            session is None
+            or session.terminal_sent
+            or session.request_id != request_id
+        ):
+            return False
+        active = self._active
+        if active is not None and active.request_id != request_id:
+            return False
+        self.on_progress_cancel()
+        return True
 
     def _show_progress_dialog(self):
         session = self._progress

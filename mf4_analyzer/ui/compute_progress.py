@@ -1,8 +1,15 @@
 from __future__ import annotations
 
-from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QFontMetrics, QRegion
-from PyQt5.QtWidgets import QLabel, QHBoxLayout, QProgressBar, QSizePolicy, QWidget
+from PyQt5.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QWidget,
+)
 
 
 class _ClippedProgressLabel(QLabel):
@@ -21,13 +28,30 @@ class _ClippedProgressLabel(QLabel):
             refresh()
 
 
+class _StatusCancelButton(QPushButton):
+    """Focusable status-bar cancel. Escape activates it only while it is armed."""
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt API
+        parent = self.parentWidget()
+        armed = bool(getattr(parent, "_cancel_shown", False))
+        if event.key() == Qt.Key_Escape and armed and self.isEnabled():
+            self.click()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
 class ComputeProgressWidget(QWidget):
     """Compact status-bar progress indicator for chart compute / file load work.
 
     Label and bar sit side-by-side without overlapping.  The widget grows with
     the label up to ``_MAX_WIDTH``; longer text is elided so the fixed-width
-    bar stays fully visible.
+    bar stays fully visible. The cancel control stays hidden for ordinary
+    compute. An import arms it for one request and disconnects that request
+    when the import ends.
     """
+
+    cancel_requested = pyqtSignal()
 
     _BAR_WIDTH = 160
     # QSS ``border: 1px`` on #computeProgressBar inflates the laid-out slot.
@@ -49,6 +73,7 @@ class ComputeProgressWidget(QWidget):
         self._label_prefix = ""
         self._full_label = ""
         self._eliding = False
+        self._cancel_shown = False
 
         self.label = _ClippedProgressLabel(self)
         self.label.setObjectName("computeProgressLabel")
@@ -68,12 +93,24 @@ class ComputeProgressWidget(QWidget):
         self.bar.setFixedHeight(8)
         self.bar.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
+        self.cancel_button = _StatusCancelButton("取消导入", self)
+        self.cancel_button.setObjectName("computeProgressCancel")
+        self.cancel_button.setAccessibleName("取消导入")
+        self.cancel_button.setAutoDefault(False)
+        self.cancel_button.setDefault(False)
+        self.cancel_button.setFocusPolicy(Qt.StrongFocus)
+        self.cancel_button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.cancel_button.setVisible(False)
+        self.cancel_button.clicked.connect(self._emit_cancel)
+
         layout = QHBoxLayout(self)
         layout.setContentsMargins(self._H_MARGIN, 0, self._H_MARGIN, 0)
         layout.setSpacing(self._SPACING)
         layout.addWidget(self.label, 1)
         layout.addWidget(self.bar, 0)
+        layout.addWidget(self.cancel_button, 0)
         layout.setAlignment(self.bar, Qt.AlignVCenter)
+        layout.setAlignment(self.cancel_button, Qt.AlignVCenter)
 
         self.setMaximumWidth(self._MAX_WIDTH)
         # Preferred (not Maximum): status-bar permanent widgets with stretch-0
@@ -94,8 +131,20 @@ class ComputeProgressWidget(QWidget):
             int(self.bar.width() or 0),
         )
 
+    def _cancel_slot_width(self) -> int:
+        """Laid-out cancel width from the button's own hint, or zero when hidden."""
+        if not self._cancel_shown:
+            return 0
+        return max(
+            1,
+            int(self.cancel_button.sizeHint().width()),
+            int(self.cancel_button.minimumWidth()),
+        )
+
     def _chrome_width(self) -> int:
-        return (2 * self._H_MARGIN) + self._SPACING + self._bar_slot_width()
+        cancel = self._cancel_slot_width()
+        extra = (self._SPACING + cancel) if cancel else 0
+        return (2 * self._H_MARGIN) + self._SPACING + self._bar_slot_width() + extra
 
     def _text_width(self, text: str) -> int:
         """Advance width for ``text``, with a CJK-safe fallback.
@@ -124,6 +173,8 @@ class ComputeProgressWidget(QWidget):
             ),
         )
         height = max(24, self.label.sizeHint().height(), self.bar.sizeHint().height())
+        if self._cancel_shown:
+            height = max(height, self.cancel_button.sizeHint().height())
         return QSize(width, height)
 
     def minimumSizeHint(self) -> QSize:
@@ -204,7 +255,43 @@ class ComputeProgressWidget(QWidget):
         finally:
             self._eliding = False
 
+    def show_cancel_action(self, label: str, *, enabled: bool) -> None:
+        """Show the measured cancel control. Ordinary compute never calls this."""
+        text = str(label or "取消导入")
+        self._cancel_shown = True
+        self.cancel_button.setText(text)
+        self.cancel_button.setAccessibleName(text)
+        metrics = QFontMetrics(self.cancel_button.font())
+        text_width = metrics.horizontalAdvance(text)
+        if text_width <= 0 and text:
+            text_width = len(text) * max(1, metrics.averageCharWidth())
+        self.cancel_button.setMinimumWidth(max(1, text_width + 18))
+        self.cancel_button.setEnabled(bool(enabled))
+        self.cancel_button.setVisible(True)
+        self.updateGeometry()
+        if self._full_label:
+            self._apply_label_text(self._full_label)
+        else:
+            self._realize_internal_slot()
+
+    def clear_cancel_action(self) -> None:
+        if not self._cancel_shown:
+            return
+        self._cancel_shown = False
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.setVisible(False)
+        self.cancel_button.setMinimumWidth(0)
+        self.updateGeometry()
+        if self._full_label:
+            self._apply_label_text(self._full_label)
+
+    def _emit_cancel(self) -> None:
+        if not self._cancel_shown or not self.cancel_button.isEnabled():
+            return
+        self.cancel_requested.emit()
+
     def begin(self, label: str, total: int | None = None) -> None:
+        self.clear_cancel_action()
         self._label_prefix = str(label)
         self._apply_label_text(self._label_prefix)
         if total is None or total <= 0:
@@ -239,6 +326,7 @@ class ComputeProgressWidget(QWidget):
     def finish(self, label: str | None = None) -> None:
         if label is not None:
             self._apply_label_text(label)
+        self.clear_cancel_action()
         self.setVisible(False)
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
