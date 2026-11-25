@@ -314,6 +314,7 @@ lesson by default.
 | [Application-owned supervisors need weak host references](application-owned-supervisors-need-weak-host-references.md) | A Qt task supervisor outlives its window or tab so a running QThread can finish safely. | See lesson |
 | [Windows Build Preflight Must Resolve Repository Imports](windows-build-preflight-independent-of-cwd.md) | Adding Python import probes to Windows BAT/PowerShell builders. | See lesson |
 | [Dialog Size Guards Must Respect Window Purpose](dialog-size-guards-must-respect-window-purpose.md) | Changing shared top-level window minimum sizes, degenerate-plan rejection, or native frame correction. | See lesson |
+| [Qt Absence Probes Run Before Session Teardown](qt-test-absence-probes-run-before-session-teardown.md) | Testing that static pytest nodes do not create QApplication or other session-owned resources. | See lesson |
 
 ## Selection Rules
 

@@ -177,11 +177,13 @@ def test_static_source_ratchets_do_not_construct_qapplication(tmp_path):
         "import os\n"
         "from pathlib import Path\n"
         "\n"
-        "def pytest_sessionfinish(session, exitstatus):\n"
+        "observations = []\n"
+        "def pytest_runtest_call(item):\n"
         "    from PyQt5.QtWidgets import QApplication\n"
-        "    app = QApplication.instance()\n"
+        "    observations.append(QApplication.instance() is not None)\n"
+        "def pytest_sessionfinish(session, exitstatus):\n"
         "    Path(os.environ['T3_QAPP_PROBE']).write_text(\n"
-        "        'none' if app is None else 'present'\n"
+        "        'present' if any(observations) else 'none'\n"
         "    )\n",
         encoding="utf-8",
     )
@@ -200,6 +202,7 @@ def test_static_source_ratchets_do_not_construct_qapplication(tmp_path):
             "no:cacheprovider",
             "-p",
             "probe_plugin",
+            "tests/ui/test_view_appearance_boundary.py",
             "tests/ui/test_main_window_state_ownership.py",
             "tests/ui/test_no_lambda_signal_connections.py",
             "tests/ui/test_import_boundaries.py",

@@ -117,6 +117,91 @@
   },
   "owners": [
     {
+      "id": "line_canvas",
+      "label": "line_canvas",
+      "source_paths": [
+        "mf4_analyzer/ui/pg_canvas/line_canvas.py"
+      ],
+      "supersedes": [
+        "canvas"
+      ],
+      "owner_tests": [
+        "tests/ui/test_pg_line_canvas.py",
+        "tests/ui/test_custom_x_cursor_contract.py",
+        "tests/ui/test_pinned_cursor_interaction.py",
+        "tests/ui/test_fft_cursor_layout.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_pg_canvas_backref_invariants.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "signal_prepare",
+      "label": "signal_prepare",
+      "source_paths": [
+        "mf4_analyzer/analysis_signal_prepare.py"
+      ],
+      "supersedes": [],
+      "owner_tests": [
+        "tests/test_analysis_signal_prepare.py",
+        "tests/test_batch_source_integration.py",
+        "tests/ui/test_frf_main_window.py",
+        "tests/ui/test_native_signal_consumers.py",
+        "tests/ui/test_native_derived_followup.py",
+        "tests/ui/test_time_filter_overlay.py"
+      ],
+      "boundary_tests": [
+        "tests/test_signal_no_gui_import.py",
+        "tests/ui/test_import_boundaries.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "native_store",
+      "label": "native_store",
+      "source_paths": [
+        "mf4_analyzer/io/native_signal_store.py"
+      ],
+      "supersedes": [
+        "io"
+      ],
+      "owner_tests": [
+        "tests/test_native_signal_store.py",
+        "tests/test_mf4_native_fidelity.py",
+        "tests/test_native_precision_routes.py",
+        "tests/test_mf4_native_export.py",
+        "tests/ui/test_native_signal_consumers.py",
+        "tests/ui/test_mf4_native_product_path.py",
+        "tests/ui/test_mf4_native_project_migration.py"
+      ],
+      "boundary_tests": [
+        "tests/test_native_import_boundaries.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "import_limits",
+      "label": "import_limits",
+      "source_paths": [
+        "mf4_analyzer/io/import_limits.py"
+      ],
+      "supersedes": [
+        "io"
+      ],
+      "owner_tests": [
+        "tests/test_import_limits.py",
+        "tests/test_native_signal_store.py",
+        "tests/test_mdf_native_reader.py",
+        "tests/test_import_process.py",
+        "tests/test_analysis_signal_prepare.py"
+      ],
+      "boundary_tests": [
+        "tests/test_native_import_boundaries.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
       "id": "signal",
       "label": "signal/filter/spectrogram",
       "source_paths": [
@@ -183,7 +268,8 @@
       "boundary_tests": [],
       "suggested_extra_gates": [
         "real_file"
-      ]
+      ],
+      "requires_owner_review": true
     },
     {
       "id": "batch",
@@ -315,7 +401,8 @@
       ],
       "suggested_extra_gates": [
         "slow"
-      ]
+      ],
+      "requires_owner_review": true
     },
     {
       "id": "acquisition",

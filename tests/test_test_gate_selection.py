@@ -604,3 +604,48 @@ def test_real_extra_gates_quote_spaced_interpreter_via_select_gate(tmp_path):
     recorded = json.loads((stub.with_name("argv.json")).read_text(encoding="utf-8"))
     assert Path(recorded[0]) == stub
     assert recorded[1:] == expected_tails["real_file"]
+
+
+def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypatch):
+    import scripts.select_test_gate as selector
+
+    # Four route queries share one immutable source snapshot in this test only.
+    # The separate mutation regression still exercises uncached live scans.
+    graph = selector.scan_test_helper_graph(REPO_ROOT)
+    monkeypatch.setattr(selector, "scan_test_helper_graph", lambda _root: graph)
+    cases = {
+        "mf4_analyzer/io/import_limits.py": ("tests/test_import_limits.py", "tests/test_audio_loader.py"),
+        "mf4_analyzer/io/native_signal_store.py": ("tests/test_native_signal_store.py", "tests/test_audio_loader.py"),
+        "mf4_analyzer/analysis_signal_prepare.py": ("tests/test_analysis_signal_prepare.py", None),
+        "mf4_analyzer/ui/pg_canvas/line_canvas.py": ("tests/ui/test_pg_line_canvas.py", "tests/ui/test_pg_timedomain_canvas.py"),
+    }
+    for source, (required, unrelated) in cases.items():
+        report = select_gate([FileChange(source, "modify")], repo_root=REPO_ROOT)
+        assert required in report.selected, source
+        assert report.coverage_sufficient, source
+        if unrelated:
+            assert unrelated not in report.selected, source
+        if source.endswith("line_canvas.py"):
+            assert "tests/ui/test_pg_canvas_backref_invariants.py" in report.selected
+
+
+def test_broad_io_fallback_is_a_suggestion_not_sufficient_coverage():
+    report = select_gate([FileChange("mf4_analyzer/io/future_reader.py", "add")], repo_root=REPO_ROOT)
+    assert report.selected  # retain the useful candidate list
+    assert not report.coverage_sufficient
+    assert report.coverage_claim == "needs-coordinator-inspection"
+
+
+def test_explicit_route_keeps_independent_owner_matches(tmp_path):
+    repo = _mini_repo(tmp_path)
+    routes = _mini_routes()
+    routes["owners"].extend([
+        {"id": "precise", "source_paths": ["mf4_analyzer/io/reader.py"],
+         "supersedes": ["io"], "owner_tests": ["tests/test_filters.py"]},
+        {"id": "shared", "source_paths": ["mf4_analyzer/io/reader.py"],
+         "owner_tests": ["tests/test_signal_no_gui_import.py"]},
+    ])
+    report = select_gate([FileChange("mf4_analyzer/io/reader.py", "modify")], repo_root=repo, routes=routes)
+    assert "tests/test_head_hdf.py" not in report.selected
+    assert "tests/test_filters.py" in report.selected
+    assert "tests/test_signal_no_gui_import.py" in report.selected

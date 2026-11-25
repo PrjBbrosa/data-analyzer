@@ -3,7 +3,7 @@
 Test plan:
   A) Helper semantics — nail SpectrogramAnalyzer.amplitude_to_db contract.
   B) Floor divergence — tiny vs 1e-12 floor produce different minimums.
-  C) Caller guard — max(ref, 1e-12) makes ref<=0 safe for callers.
+  C) Caller contract — invalid references are rejected by the FFT adapter.
   D) Parity / call-site wiring — after refactor each call site routes
      through the helper (monkeypatch spy = RED before, GREEN after).
 """
@@ -93,23 +93,28 @@ class FloorDivergenceTests(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# C: Caller guard — max(ref, 1e-12) ensures helper never sees ref<=0
+# C: The production caller rejects invalid references instead of coercing them.
 # ---------------------------------------------------------------------------
 
 class CallerGuardTests(unittest.TestCase):
-    """C) With the guard, callers with ref<=0 still get finite dB."""
+    """Exercise the real FFT display adapter, without constructing MainWindow."""
 
-    def test_guard_makes_zero_ref_safe(self):
-        """max(0.0, 1e-12) = 1e-12 > 0, so helper returns finite value."""
-        safe_ref = max(0.0, 1e-12)
-        result = SpectrogramAnalyzer.amplitude_to_db(np.array([1.0]), reference=safe_ref)
-        self.assertTrue(np.isfinite(result[0]))
+    def test_caller_rejects_zero_reference(self):
+        from mf4_analyzer.ui.main_window._fft_mixin import FFTMixin
+        with self.assertRaises(ValueError):
+            FFTMixin._amplitude_to_db(np.array([1.0]), 0.0)
 
-    def test_guard_makes_negative_ref_safe(self):
-        """max(-5.0, 1e-12) = 1e-12 > 0."""
-        safe_ref = max(-5.0, 1e-12)
-        result = SpectrogramAnalyzer.amplitude_to_db(np.array([1.0]), reference=safe_ref)
-        self.assertTrue(np.isfinite(result[0]))
+    def test_caller_rejects_negative_reference(self):
+        from mf4_analyzer.ui.main_window._fft_mixin import FFTMixin
+        with self.assertRaises(ValueError):
+            FFTMixin._amplitude_to_db(np.array([1.0]), -5.0)
+
+    def test_caller_values_with_nonunit_reference(self):
+        from mf4_analyzer.ui.main_window._fft_mixin import FFTMixin
+        np.testing.assert_allclose(
+            FFTMixin._amplitude_to_db(np.array([1.0, 10.0]), 10.0),
+            [-20.0, 0.0], rtol=0, atol=1e-10,
+        )
 
 
 # ---------------------------------------------------------------------------

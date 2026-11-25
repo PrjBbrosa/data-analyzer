@@ -381,7 +381,8 @@ def _match_owners(path: str, routes: dict[str, Any]) -> list[dict[str, Any]]:
         patterns = list(owner.get("source_paths") or [])
         if any(_path_matches(path, pattern) for pattern in patterns):
             matched.append(owner)
-    return matched
+    superseded = {name for owner in matched for name in owner.get("supersedes", [])}
+    return [owner for owner in matched if owner.get("id") not in superseded]
 
 
 def _add_reason(
@@ -630,6 +631,11 @@ def select_gate(
             for owner in _match_owners(rel, routes):
                 change_mapped = True
                 owner_id = str(owner.get("id") or "")
+                if owner.get("requires_owner_review"):
+                    unmapped.append({
+                        "path": rel,
+                        "reason": f"broad fallback {owner_id}: direct owner coverage needs review",
+                    })
                 for spec in owner.get("owner_tests") or []:
                     select_spec(
                         spec,

@@ -352,20 +352,7 @@ def test_memory_budget_at_required_minus_equal_plus_one(budget_delta, should_rej
     assert int(result.amplitude.nbytes) == required
 
 
-def test_memory_budget_ge_instead_of_gt_is_caught_at_equality():
-    """Equality must be allowed. A ``>=`` ceiling would reject this same request."""
-    sig, t, params, required, _frames, _bins = _small_budget_scene()
-    result = SpectrogramAnalyzer.compute(
-        sig, t, params, 'eq', '', max_amplitude_bytes=required,
-    )
-    assert int(result.amplitude.nbytes) == required
-
-    def reject_if_ge(estimated, ceiling):
-        if estimated >= int(ceiling):
-            raise ValueError('memory ceiling exceeded')
-
-    with pytest.raises(ValueError, match='memory ceiling'):
-        reject_if_ge(required, required)
+# Equality regression is covered by budget_delta=0 above; no local guard replica.
 
 
 def test_rejects_empty_mismatched_and_2d_signal():

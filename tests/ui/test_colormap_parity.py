@@ -1,4 +1,8 @@
 from pathlib import Path
+import subprocess
+import sys
+
+import pytest
 
 import numpy as np
 import pyqtgraph as pg
@@ -52,14 +56,42 @@ def test_gnuplot2_matches_matplotlib_transfer_function_without_runtime_import():
     )
 
 
-def test_resolve_colormap_does_not_import_matplotlib():
-    import inspect
+@pytest.mark.parametrize("inject_import", [False, True], ids=["production", "detect-regression"])
+def test_resolve_colormap_does_not_import_matplotlib(inject_import):
+    # A fresh interpreter observes import-time and lazy imports in the real owner.
+    script = """
+import builtins
+import sys
+original_import = builtins.__import__
+def guarded(name, *args, **kwargs):
+    if name == 'matplotlib' or name.startswith('matplotlib.'):
+        raise RuntimeError('forbidden matplotlib import')
+    return original_import(name, *args, **kwargs)
+builtins.__import__ = guarded
+from mf4_analyzer import qt_analysis_shared as shared
+from mf4_analyzer.colormaps import DEFAULT_HEATMAP_CMAP
+if sys.argv[1] == 'inject':
+    original_resolver = shared._resolve_colormap
+    def regressed(name):
+        __import__('matplotlib')
+        return original_resolver(name)
+    shared._resolve_colormap = regressed
+for name in (DEFAULT_HEATMAP_CMAP, 'gnuplot2', 'turbo', 'not-a-real-map'):
+    assert shared._resolve_colormap(name).getLookupTable(0, 1, 256).shape[0] == 256
+shared.pg.colormap.get = lambda _name: None
+assert shared._resolve_colormap('viridis').name == 'gnuplot2'
+assert not any(n == 'matplotlib' or n.startswith('matplotlib.') for n in sys.modules)
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, "inject" if inject_import else "production"],
+        cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, timeout=30,
+    )
+    if inject_import:
+        assert result.returncode != 0
+        assert "forbidden matplotlib import" in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
 
-    import mf4_analyzer.ui.pg_canvas.heatmap_canvas as heatmap_canvas
-
-    source = inspect.getsource(heatmap_canvas)
-    assert "import matplotlib" not in source.lower()
-    assert "getFromMatplotlib" not in source
 
 
 def test_default_head_matches_all_resource_samples_and_legacy_stays_named():
