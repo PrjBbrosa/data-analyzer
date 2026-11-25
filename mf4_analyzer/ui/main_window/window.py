@@ -26,6 +26,10 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, QEventLoop, QTimer, Qt
 
+# Nested plot/compute calls receive this instead of the live import token.
+# Finishing or updating it must not clear the status-bar import cancel slot.
+_IMPORT_PROGRESS_BLOCKED = object()
+
 from ...io import DataLoader, FileData, HAS_ASAMMDF
 from ...signal import (
     FFTAnalyzer,
@@ -792,6 +796,10 @@ class MainWindow(
             # A nested time-plot / section batch must not replace that token
             # or drain the restore pump with processEvents.
             return restore
+        held_import = getattr(self, "_import_progress_token", None)
+        if held_import is not None and token is not held_import:
+            # An ordinary import owns the slot until that request releases it.
+            return _IMPORT_PROGRESS_BLOCKED
         active_token = token if token is not None else object()
         self._active_compute_progress_token = active_token
         self._compute_progress.begin(label, total)
@@ -816,6 +824,8 @@ class MainWindow(
         process_events: bool = False,
         flush_events: bool = False,
     ) -> None:
+        if token is _IMPORT_PROGRESS_BLOCKED:
+            return
         if self._active_compute_progress_token is None:
             return
         if (
@@ -878,6 +888,12 @@ class MainWindow(
         if restore is not None and (token is None or token is restore):
             # Section workers / time-plot finally blocks must not hide the
             # restore bar while later Views are still queued.
+            return
+        if token is _IMPORT_PROGRESS_BLOCKED:
+            return
+        held_import = getattr(self, "_import_progress_token", None)
+        if held_import is not None and (token is None or token is held_import):
+            # The import owner clears ``_import_progress_token`` before finish.
             return
         if (
             token is not None

@@ -274,6 +274,13 @@ def test_wwt_export_storage_is_a_shipped_discovery_hint():
     assert hints.hint_display_width(hint.text) <= hints.HINT_MAX_WIDTH
 
 
+def test_import_status_cancel_hint_fits_the_footer():
+    hint = next(h for h in hints.all_hints() if h.id == "file.import_status_cancel")
+    assert hint.surface == "discovery"
+    assert "状态栏" in hint.text
+    assert hints.hint_display_width(hint.text) <= hints.HINT_MAX_WIDTH
+
+
 def test_quality_followup_hints_keep_separate_limits():
     """R07: WWT storage, native export, segment, filter and multirate stay distinct."""
     by_id = {item.id: item for item in hints.all_hints()}

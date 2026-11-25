@@ -650,21 +650,82 @@ class ProjectIOMixin:
             token=token,
             flush_events=False,
         )
+        progress = getattr(self, "_compute_progress", None)
+        if progress is None:
+            return
+        if snapshot.full_path:
+            progress.label.setToolTip(snapshot.full_path)
+        if getattr(self, "_import_progress_token", None) is not token:
+            return
+        if snapshot.terminal:
+            progress.clear_cancel_action()
+            return
+        progress.show_cancel_action(
+            snapshot.action_label, enabled=bool(snapshot.cancel_enabled),
+        )
+
+    def _arm_status_import_cancel(self, coordinator, request):
+        """One status-bar connection for this request id. The next request replaces it."""
+        from functools import partial
+
+        self._disarm_status_import_cancel()
+        slot = partial(coordinator.cancel_progress, request.request_id)
+        self._compute_progress.cancel_requested.connect(slot)
+        self._status_import_cancel = (request.request_id, slot)
+
+    def _disarm_status_import_cancel(self):
+        binding = getattr(self, "_status_import_cancel", None)
+        self._status_import_cancel = None
+        progress = getattr(self, "_compute_progress", None)
+        if progress is None:
+            return
+        try:
+            from PyQt5 import sip
+            if sip.isdeleted(self) or sip.isdeleted(progress):
+                return
+        except (RuntimeError, TypeError):
+            return
+        if binding is not None:
+            try:
+                progress.cancel_requested.disconnect(binding[1])
+            except (TypeError, RuntimeError):
+                pass
+        progress.clear_cancel_action()
+
+    def _release_import_progress(self, token):
+        """Return the status-bar slot to ordinary compute after this import."""
+        if getattr(self, "_import_progress_token", None) is token:
+            self._import_progress_token = None
+        self._disarm_status_import_cancel()
+        try:
+            from PyQt5 import sip
+            if sip.isdeleted(self):
+                return
+        except (RuntimeError, TypeError):
+            return
+        self._finish_compute_progress(token=token)
 
     def _bind_import_progress(
         self, coordinator, request, *, parent, title, file_count,
-        path="", phase="读取数据", token=None,
+        path="", phase="读取数据", token=None, windowed=True,
     ):
         from functools import partial
         from ...ui_kit.import_progress_dialog import ImportProgressDialog
 
-        dialog = ImportProgressDialog(parent, title=title)
-        dialog.cancel_requested.connect(coordinator.on_progress_cancel)
+        dialog = None
+        if windowed:
+            dialog = ImportProgressDialog(parent, title=title)
+            dialog.cancel_requested.connect(coordinator.on_progress_cancel)
+        elif token is not None:
+            self._arm_status_import_cancel(coordinator, request)
         sink = None
         finish = None
         if token is not None:
             sink = partial(self._apply_import_snapshot, token=token)
-            finish = partial(self._finish_compute_progress, token=token)
+            if windowed:
+                finish = partial(self._finish_compute_progress, token=token)
+            else:
+                finish = partial(self._release_import_progress, token)
         coordinator.open_progress(
             request,
             dialog,
@@ -701,7 +762,9 @@ class ProjectIOMixin:
         mf4_multirate = self.navigator.mf4_multirate_enabled()
 
         def workflow(request):
-            token = self._begin_compute_progress("加载文件", total=0)
+            token = object()
+            self._import_progress_token = token
+            self._begin_compute_progress("加载文件", total=0, token=token)
             loaded_count = 0
             diagnostic_count = 0
             self._wwt_import.begin_open_batch()
@@ -715,6 +778,7 @@ class ProjectIOMixin:
                     path=first,
                     phase="读取数据",
                     token=token,
+                    windowed=False,
                 )
                 can_paths = [Path(path) for path in paths if self._is_can_log_path(path)]
                 shared_dbc = None
@@ -813,7 +877,7 @@ class ProjectIOMixin:
                     # dismisses with signals blocked. Closing here would run
                     # before that snapshot and could cancel the next request.
                     if not coordinator.progress_owned(request):
-                        self._finish_compute_progress(token=token)
+                        self._release_import_progress(token)
 
         return coordinator.submit(
             workflow, target=target, progress_callback=progress_callback,

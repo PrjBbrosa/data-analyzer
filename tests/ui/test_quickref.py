@@ -90,6 +90,14 @@ def test_quickref_open_row_documents_recent_menu():
     assert row.keys == (quickref.command_shortcut_text(CommandId.OPEN_RECENT),)
 
 
+def test_quickref_import_progress_lives_in_the_status_bar():
+    start = next(g for g in quickref.QUICKREF if g.title == "开始 · 文件")
+    row = next(r for r in start.rows if r.desc == "导入进度与取消")
+    assert "状态栏" in row.sub
+    assert "进度窗" in row.sub
+    assert row.gesture == "状态栏「取消导入」"
+
+
 def test_supported_formats_include_v77_imports():
     start = next(g for g in quickref.QUICKREF if g.title == "开始 · 文件")
     formats = next(r for r in start.rows if r.desc == "支持格式")

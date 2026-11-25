@@ -219,6 +219,8 @@ def build_import_progress_snapshot(
         status_label = headline
     else:
         status_label = _join(where, phase_text) or headline
+    if not terminal and file_name:
+        status_label = _join(str(file_name), status_label)
     return ImportProgressSnapshot(
         kind=kind,
         title=str(title or "导入文件"),

@@ -325,6 +325,12 @@ _HINTS = (
         priority=43,
     ),
     Hint(
+        id="file.import_status_cancel",
+        text="导入进度在状态栏，可取消",
+        surface="discovery",
+        priority=44,
+    ),
+    Hint(
         id="file.zfd_timebase",
         text="ZFD 时基无效则拒绝导入",
         surface="discovery",

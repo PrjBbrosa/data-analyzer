@@ -3595,6 +3595,25 @@ QStatusBar#surfaceStatusBar QProgressBar#computeProgressBar::chunk {
     background-color: #1a7be8;
 }
 
+QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
+    min-height: 20px;
+    max-height: 22px;
+    padding: 0 8px;
+    background-color: transparent;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #c9d8ea;
+    border-radius: 5px;
+    color: #1f3b5b;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel:disabled {
+    color: #94a3b8;
+    border-color: #e2e8f0;
+}
+
 /* The import dialog is not in the status bar, so the selector above does
    not apply. QStyleSheetStyle otherwise paints the groove and the chunk
    the same white as the dialog, and busy cannot be told from 100%. */
