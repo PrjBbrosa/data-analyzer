@@ -315,6 +315,7 @@ lesson by default.
 | [Windows Build Preflight Must Resolve Repository Imports](windows-build-preflight-independent-of-cwd.md) | Adding Python import probes to Windows BAT/PowerShell builders. | See lesson |
 | [Dialog Size Guards Must Respect Window Purpose](dialog-size-guards-must-respect-window-purpose.md) | Changing shared top-level window minimum sizes, degenerate-plan rejection, or native frame correction. | See lesson |
 | [Qt Absence Probes Run Before Session Teardown](qt-test-absence-probes-run-before-session-teardown.md) | Testing that static pytest nodes do not create QApplication or other session-owned resources. | See lesson |
+| [Table Imports Validate Physical Column Boundaries](tabular-import-validates-physical-column-boundaries.md) | Changing table layout detection, header slicing, unit mapping, or partial-import recovery. | See lesson |
 
 ## Selection Rules
 

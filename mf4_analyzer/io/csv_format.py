@@ -161,7 +161,7 @@ def _resolve_below(rows: list[list[str]], header_row: int) -> tuple[int, int | N
     return below, None
 
 
-def sniff_csv_layout(path, *, max_lines: int = 10) -> CsvLayout | None:
+def sniff_csv_layout(path, *, max_lines: int = 10, require_time_header=False) -> CsvLayout | None:
     """Detect the real CSV layout from the first ``max_lines`` lines."""
     try:
         read = _read_sniff_lines(Path(path), max_lines)
@@ -173,6 +173,29 @@ def sniff_csv_layout(path, *, max_lines: int = 10) -> CsvLayout | None:
     lines, encoding = read
     if len(lines) < 2:
         return None
+
+    if require_time_header:
+        # A bare delimiter outside the table (for example WinWert's filename
+        # line) is insufficient. Require a time header and a matching record.
+        from .ascii_format import _TIME_NAMES
+
+        layouts = []
+        for delimiter in _SEPARATORS:
+            rows = [_split(line, delimiter) for line in lines]
+            for header_row, cells in enumerate(rows):
+                time_columns = [i for i, cell in enumerate(cells)
+                                if cell.strip().casefold() in _TIME_NAMES]
+                if len(cells) < 2 or not time_columns:
+                    continue
+                data_row, units_row = _resolve_below(rows, header_row)
+                if any(len(row) == len(cells) and any(_cell_numeric(row[i]) for i in time_columns)
+                       for row in rows[data_row:]):
+                    layouts.append(CsvLayout(header_row, units_row, data_row, delimiter,
+                                             encoding, _detect_decimal(rows, data_row), None))
+                break
+        if len(layouts) > 1:
+            raise ValueError("ASCII 分隔符不明确，请检查表头和数据行")
+        return layouts[0] if layouts else None
 
     sep = _pick_separator(lines)
     if sep is None:

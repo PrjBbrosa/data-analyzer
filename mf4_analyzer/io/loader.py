@@ -1315,8 +1315,9 @@ class DataLoader:
     def load_ascii(fp):
         """Load a tabular ASCII file, retaining detector evidence."""
         from mf4_analyzer.io.asc_can_format import sniff_canoe_asc
-        from mf4_analyzer.io.ascii_format import _decode_lines, has_time_column, sniff_fixed_width_ascii
-        from .import_limits import ImportResourceError, get_import_budget
+        from .ascii_format import sniff_fixed_width_ascii, validate_fixed_width_record
+        from .csv_format import sniff_csv_layout
+        from .import_limits import get_import_budget
 
         budget = get_import_budget()
 
@@ -1326,46 +1327,36 @@ class DataLoader:
                 "（主窗口打开或批处理导入均可）"
             )
 
-        layout = sniff_fixed_width_ascii(fp)
-        if layout is None:
-            try:
-                data, channels, units = DataLoader.load_csv(fp)
-            except ImportResourceError:
-                raise
-            except ValueError as exc:
-                raise ValueError("Cannot detect a supported ASCII table layout") from exc
-            if not has_time_column(channels):
-                raise ValueError("ASCII file has no time column or verified sampling rate")
+        delimited = sniff_csv_layout(fp, require_time_header=True)
+        if delimited is not None:
+            data, channels, units = DataLoader._load_csv_with_layout(fp, delimited)
             metadata = dict(data.attrs.get("source_metadata") or {})
             metadata.update(source_kind="ascii", ascii_kind="delimited", ascii_confidence="high")
             metadata["import_diagnostics"]["source_kind"] = "ascii"
             data.attrs["source_metadata"] = metadata
             return data, channels, units, None, metadata
 
-        decoded = _decode_lines(Path(fp))
-        if decoded is None:
-            raise ValueError("Cannot read ASCII table header")
-        header_line, _encoding = decoded
-        raw_headers = [header_line[layout.header_row][a:b].strip() for a, b in layout.colspecs]
+        layout = sniff_fixed_width_ascii(fp)
+        if layout is None:
+            raise ValueError("Cannot detect a supported ASCII table layout")
+
         channels, seen = [], set()
-        for index, raw in enumerate(raw_headers, 1):
+        for index, raw in enumerate(layout.headers, 1):
             base = raw or f"Column{index}"
             name, suffix = base, 2
             while name in seen:
                 name = f"{base}_{suffix}"; suffix += 1
             seen.add(name); channels.append(name)
-        units = {}
-        if layout.units_row is not None:
-            for name, (a, b) in zip(channels, layout.colspecs):
-                unit = header_line[layout.units_row][a:b].strip()
-                if unit:
-                    units[name] = unit
+        units = {name: unit for name, unit in zip(channels, layout.units) if unit}
         pd = _pandas()
         budget.check_channels(len(channels), label="ASCII columns")
         with open(fp, encoding=layout.encoding, newline="") as handle:
             for line_number, _line in enumerate(_budgeted_table_lines(handle, budget, label="ASCII text")):
                 if line_number >= layout.data_row:
                     _reserve_table_row(budget, len(channels), label="ASCII table")
+                    conflict = validate_fixed_width_record(_line, layout.colspecs)
+                    if conflict:
+                        raise ValueError(f"ASCII 第 {line_number + 1} 行{conflict}，请检查原文件列宽")
         data = pd.read_fwf(fp, colspecs=list(layout.colspecs), skiprows=layout.data_row,
                            header=None, names=channels, encoding=layout.encoding, skip_blank_lines=False)
         from .tabular_data import prepare_numeric_table
@@ -1399,7 +1390,7 @@ class DataLoader:
 
         source_rows = []
         width = None
-        header_cells, unit_cells = [], []
+        unit_cells = []
         try:
             with open(fp, encoding=layout.encoding, newline="") as handle:
                 reader = _csv.reader(_budgeted_table_lines(handle, budget, label="CSV text"),
@@ -1415,7 +1406,6 @@ class DataLoader:
                     if first_line == layout.header_row:
                         width = len(row)
                         budget.check_channels(width, label="CSV columns")
-                        header_cells = row
                         continue
                     if first_line == layout.units_row:
                         unit_cells = row
@@ -1441,9 +1431,9 @@ class DataLoader:
             raise ValueError("Cannot parse CSV") from exc
 
         units = {
-            header.strip(): unit.strip()
-            for header, unit in zip(header_cells, unit_cells)
-            if header.strip() and unit.strip()
+            column: unit.strip()
+            for column, unit in zip(df.columns, unit_cells)
+            if unit.strip()
         }
 
         try:
