@@ -103,7 +103,7 @@ def _initialize_runtime(runtime):
             raise ImportError("读取进程的依赖组件与主程序不一致")
 
 
-def _warm_once(root, runtime):
+def _warm_once(root, runtime, *, preload_mdf):
     started = time.monotonic()
     for name in ("ready.json", "ready.tmp", "request.json"):
         if (root / name).exists() or (root / name).is_symlink():
@@ -122,16 +122,16 @@ def _warm_once(root, runtime):
         return 1
     methods = set(IMPORT_METHODS)
     decoder_ms = None
-    try:
-        ensure_mdf()
-        decoder_ms = round((time.monotonic() - imports_finished) * 1000, 1)
-    except (ImportError, OSError):
-        # An optional MF4 decoder stays unavailable. Ordinary formats still
-        # use this child; MF4 falls through to a cold process.
-        methods -= MDF_IMPORT_METHODS
-        methods.discard("probe_mdf")
-        with (root / "stderr.log").open("a", encoding="utf-8") as stream:
-            traceback.print_exc(file=stream)
+    if preload_mdf:
+        try:
+            ensure_mdf()
+            decoder_ms = round((time.monotonic() - imports_finished) * 1000, 1)
+        except (ImportError, OSError):
+            # Ordinary formats still use this child when MDF is unavailable.
+            methods -= MDF_IMPORT_METHODS
+            methods.discard("probe_mdf")
+            with (root / "stderr.log").open("a", encoding="utf-8") as stream:
+                traceback.print_exc(file=stream)
     _publish(root / "ready.json", {
         "runtime": runtime,
         "bootstrap_ms": round((imports_finished - started) * 1000, 1),
@@ -164,9 +164,10 @@ def main(request_path):
     if not root.name.startswith("tracelab-import-"):
         return 2
     config = _read_json(request_path, 65536)
-    if config is None or set(config) != {"runtime"}:
+    if (config is None or set(config) != {"runtime", "preload_mdf"}
+            or type(config["preload_mdf"]) is not bool):
         return 2
-    return _warm_once(root, config["runtime"])
+    return _warm_once(root, config["runtime"], preload_mdf=config["preload_mdf"])
 
 
 def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
@@ -223,8 +224,17 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
             return
         last_progress[0] = now
         fraction = min(.99, max(0.0, float(current) / total)) if total else -1.0
-        _publish(root / "status.json", {"request_id": request_id,
-                 "stage": str(phase), "fraction": fraction})
+        try:
+            _publish(root / "status.json", {"request_id": request_id,
+                     "stage": str(phase), "fraction": fraction})
+        except PermissionError as exc:
+            # A Windows reader can momentarily hold status.json without
+            # delete sharing. The next snapshot can replace this optional
+            # update. Arguments, outcome and payload still fail on I/O errors.
+            if getattr(exc, "winerror", None) not in {5, 32, 33}:
+                raise
+            if timing_enabled:
+                timings["status_publish_conflicts"] = timings.get("status_publish_conflicts", 0) + 1
 
     from .import_transport import ImportTransportLimitError, read_import_result, write_import_result
     diagnostics = None

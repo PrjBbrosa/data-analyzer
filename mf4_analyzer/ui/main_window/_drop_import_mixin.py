@@ -55,6 +55,7 @@ class DropImportMixin:
     def dragEnterEvent(self, event):
         if self._has_supported_urls(event.mimeData()):
             event.acceptProposedAction()
+            self._imports.prepare_open()
             self._show_drop_overlay()
         else:
             event.ignore()

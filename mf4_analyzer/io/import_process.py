@@ -105,6 +105,51 @@ def _read_json(path, max_bytes):
     return value
 
 
+# ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION: the child holds status.json
+# open or is replacing it. Always transient while the child lives.
+_STATUS_SHARING_WINERRORS = frozenset({32, 33})
+# ERROR_ACCESS_DENIED is also what Windows returns while the replaced file is
+# delete-pending, but it is the code of a real ACL fault too. Only a short
+# run of it is absorbed; a persistent one surfaces as before.
+_STATUS_DENIED_WINERROR = 5
+_STATUS_DENIED_GRACE_SECONDS = 2.0
+
+
+class _StatusSnapshotReader:
+    """Read the optional progress snapshot; a transient lock keeps the last one.
+
+    Only the progress file goes through here. Arguments, outcome and result
+    are read strictly by the caller.
+    """
+
+    def __init__(self, request_id):
+        self.request_id = request_id
+        self.conflicts = 0
+        self._denied_since = None
+
+    def read(self, path, max_bytes):
+        try:
+            value = _read_json(path, max_bytes)
+        except PermissionError as exc:
+            winerror = getattr(exc, "winerror", None)
+            now = time.monotonic()
+            if winerror == _STATUS_DENIED_WINERROR:
+                if self._denied_since is None:
+                    self._denied_since = now
+                elif now - self._denied_since > _STATUS_DENIED_GRACE_SECONDS:
+                    raise
+            elif winerror not in _STATUS_SHARING_WINERRORS:
+                raise
+            self.conflicts += 1
+            if self.conflicts == 1:
+                # One line per import; the final count goes into the timing log.
+                logger.warning("Import %s progress snapshot temporarily locked (winerror=%s); "
+                               "keeping the last status", self.request_id, winerror)
+            return None
+        self._denied_since = None
+        return value
+
+
 def _stop_process(proc, root, grace, job=None):
     (root / "cancel").touch()
     try:
@@ -297,12 +342,15 @@ class MdfImportPrewarm:
     def running(self):
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self):
+    def start(self, *, preload_mdf=True):
         with self._lock:
             if self._closed or self.running:
                 return
             self._wake.clear()
-            self._thread = threading.Thread(target=self._prepare, name="mf4-import-prewarm", daemon=True)
+            self._thread = threading.Thread(
+                target=self._prepare, args=(preload_mdf,),
+                name="mf4-import-prewarm", daemon=True,
+            )
             self._thread.start()
 
     def close(self):
@@ -343,19 +391,21 @@ class MdfImportPrewarm:
             self._ready = None
             return root, proc
 
-    def _prepare(self):
+    def _prepare(self, preload_mdf):
         try:
-            self._prepare_worker()
+            self._prepare_worker(preload_mdf)
         except (OSError, ImportProcessError, subprocess.SubprocessError):
             logger.warning("MF4 import prewarm failed", exc_info=True)
 
-    def _prepare_worker(self):
+    def _prepare_worker(self, preload_mdf):
         with ExitStack() as owner, ExitStack() as worker:
             root = Path(owner.enter_context(tempfile.TemporaryDirectory(prefix="tracelab-import-")))
             diagnostics = owner.enter_context((root / "stderr.log").open("wb"))
             runtime = _runtime_identity()
             request_path = root / "warmup.json"
-            request_path.write_text(json.dumps({"runtime": runtime}), encoding="utf-8")
+            request_path.write_text(
+                json.dumps({"runtime": runtime, "preload_mdf": preload_mdf}), encoding="utf-8",
+            )
             launched = time.monotonic()
             proc = _launch_worker(request_path, diagnostics)
             try:
@@ -477,6 +527,7 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         request_path = root / "request.json"
         stage = "启动读取进程"
         last_status = None
+        status_reader = _StatusSnapshotReader(request_id)
         last_memory_check = started
         stderr_path = root / "stderr.log"
         if _cancelled(cancel_check):
@@ -507,7 +558,7 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             now = time.monotonic()
             if now - started > limits.timeout_seconds:
                 raise ImportProcessError("timeout", "文件读取超过时间预算，已停止", stage=stage)
-            status = _read_json(root / "status.json", limits.max_manifest_bytes)
+            status = status_reader.read(root / "status.json", limits.max_manifest_bytes)
             if status is not None and status != last_status:
                 if status.get("request_id") != request_id:
                     raise ImportProcessError("internal_error", "读取进程状态身份不匹配")
@@ -600,12 +651,12 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             logger.info(
                 "Import timing gui_request=%s worker_request=%s method=%s warm=%s "
                 "queue_ms=%.1f setup_ms=%.1f child_ms=%.1f close_ms=%.1f receive_ms=%.1f "
-                "output_bytes=%d output_files=%d worker_timings_ms=%s",
+                "output_bytes=%d output_files=%d status_read_conflicts=%d worker_timings_ms=%s",
                 diagnostic_id, request_id, method, ready is not None,
                 (setup_started - started) * 1000, (process_started - setup_started) * 1000,
                 (child_exited - process_started) * 1000,
                 (receive_started - child_exited) * 1000, (received - receive_started) * 1000,
-                sum(sizes), len(sizes), outcome.get("timings_ms", {}),
+                sum(sizes), len(sizes), status_reader.conflicts, outcome.get("timings_ms", {}),
             )
         if progress_callback is not None:
             progress_callback(1.0, "读取完成")

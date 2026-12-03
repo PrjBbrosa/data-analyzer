@@ -1589,6 +1589,54 @@ def test_stale_status_cancel_does_not_cancel_the_next_import(qtbot, monkeypatch,
         qtbot.waitUntil(lambda: not window._imports.busy, timeout=4000)
 
 
+def test_stale_import_finish_preserves_new_cancel_and_complete_path(qtbot, monkeypatch, tmp_path):
+    from PyQt5.QtCore import Qt
+
+    first_entered, first_release = Event(), Event()
+    entered, release = Event(), Event()
+    first = tmp_path / "a" / "same.csv"
+    second = tmp_path / "b" / "same.csv"
+    for path in (first, second):
+        path.parent.mkdir()
+        path.write_text("Time,sig\n0,1\n.1,2\n")
+
+    def broker(method, path, **kwargs):
+        if Path(path) == first:
+            first_entered.set()
+            assert first_release.wait(5)
+        else:
+            entered.set()
+            assert release.wait(5)
+        return _csv_result()
+
+    window, errors = _main_window(qtbot, monkeypatch, broker)
+    window.show()
+    window._load_one(first)
+    try:
+        qtbot.waitUntil(first_entered.is_set)
+        previous = window._import_progress_token
+    finally:
+        first_release.set()
+    qtbot.waitUntil(lambda: not window._imports.busy)
+    window._load_one(second)
+    try:
+        qtbot.waitUntil(entered.is_set)
+        progress = window._compute_progress
+        binding = window._status_import_cancel
+        window._release_import_progress(previous)
+        assert window._status_import_cancel is binding
+        assert progress.cancel_button.isVisible()
+        assert progress.label.toolTip() == str(second)
+        qtbot.mouseClick(progress.cancel_button, Qt.LeftButton)
+        assert window._imports.current_progress.kind == "cancelling"
+        assert progress.label.toolTip() == str(second)
+    finally:
+        release.set()
+        qtbot.waitUntil(lambda: not window._imports.busy)
+    assert len(window.files) == 1
+    assert not errors
+
+
 def test_cancel_progress_rejects_a_different_request_id(qtbot):
     from types import SimpleNamespace
 
@@ -1661,4 +1709,114 @@ def test_fast_import_finishes_before_progress_dialog_show(qtbot, monkeypatch):
     assert window._imports.current_progress is None
     assert not window._imports._progress_show_timer.isActive()
     assert not shown
+    assert not errors
+
+
+def _real_idle_reader_window(qtbot, monkeypatch):
+    """Offscreen MainWindow with a real idle reader process; launches are recorded."""
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    launches = []
+    launch = process._launch_worker
+
+    def observe(request, diagnostics):
+        proc = launch(request, diagnostics)
+        launches.append((request.parent, proc))
+        return proc
+
+    monkeypatch.setattr(process, "_launch_worker", observe)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    errors = []
+    monkeypatch.setattr(window, '_show_async_import_error', errors.append)
+    monkeypatch.setattr(window, 'toast', lambda *a, **k: None)
+    imports = window._imports
+    prewarm = imports._prewarm = process.MdfImportPrewarm()
+    imports._prewarm_mdf = False
+    window.show()
+    return window, prewarm, launches, errors
+
+
+def _assert_reaped(launch):
+    root, proc = launch
+    assert proc.poll() is not None
+    assert not root.exists()
+
+
+@pytest.fixture
+def _close_prewarm():
+    owned = []
+    yield owned.append
+    for prewarm in owned:
+        prewarm.close()
+        if prewarm._thread is not None:
+            prewarm._thread.join(timeout=10)
+
+
+@pytest.mark.parametrize("phase", ["preparing", "ready"])
+def test_hiding_the_window_reaps_the_idle_reader(qtbot, monkeypatch, _close_prewarm, phase):
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    _close_prewarm(prewarm)
+    window._imports.prepare_open()
+    qtbot.waitUntil(lambda: len(launches) == 1, timeout=5000)
+    if phase == "ready":
+        qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=15000)
+    started = monotonic()
+    window.hide()
+    qtbot.waitUntil(lambda: not prewarm.running, timeout=10000)
+    # Hidden release is prompt, not the 30 s idle deadline.
+    assert monotonic() - started < 10
+    _assert_reaped(launches[0])
+    assert not window._imports._prewarm_timer.isActive()
+    # A queue drain while hidden does not prepare a replacement.
+    window._imports._start_next()
+    window._imports.prepare_open()
+    assert not prewarm.running and len(launches) == 1
+    assert not errors
+
+
+def test_hiding_after_claim_lets_the_claimed_import_finish(qtbot, monkeypatch, _close_prewarm, tmp_path):
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    _close_prewarm(prewarm)
+    window._imports.prepare_open()
+    qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=15000)
+    claimed, hidden = Event(), Event()
+    claim = prewarm.claim
+
+    def claim_then_wait_for_hide(*args, **kwargs):
+        ready = claim(*args, **kwargs)
+        claimed.set()
+        assert hidden.wait(5)
+        return ready
+
+    monkeypatch.setattr(prewarm, "claim", claim_then_wait_for_hide)
+    path = tmp_path / "claimed.csv"
+    path.write_text("Time,sig\n0,1\n.1,2\n.2,3\n")
+    window._load_one(path)
+    qtbot.waitUntil(claimed.is_set, timeout=5000)
+    window.hide()
+    hidden.set()
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert not errors
+    assert len(window.files) == 1
+    assert len(launches) == 1, "the claimed idle child parsed the file"
+    _assert_reaped(launches[0])
+    assert not prewarm.running
+
+
+def test_showing_again_prepares_one_new_idle_reader(qtbot, monkeypatch, _close_prewarm):
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    _close_prewarm(prewarm)
+    window._imports.prepare_open()
+    qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=15000)
+    window.hide()
+    qtbot.waitUntil(lambda: not prewarm.running, timeout=10000)
+    window.show()
+    qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=15000)
+    # The first child was gone before the second one was prepared.
+    assert len(launches) == 2
+    _assert_reaped(launches[0])
+    window._imports.prepare_open()
+    assert len(launches) == 2
     assert not errors

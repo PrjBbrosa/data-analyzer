@@ -774,6 +774,7 @@ class MainWindow(
     def _install_compute_progress(self) -> None:
         self._compute_progress = ComputeProgressWidget(self)
         self._active_compute_progress_token = None
+        self._init_import_progress()
         self.statusBar.addPermanentWidget(self._compute_progress, 0)
 
     def _restore_progress_token(self):
@@ -6372,6 +6373,12 @@ class MainWindow(
         from PyQt5.QtCore import QTimer
 
         QTimer.singleShot(0, coord.start)
+
+    def hideEvent(self, event):  # noqa: N802 - Qt API
+        super().hideEvent(event)
+        imports = getattr(self, "_imports", None)
+        if imports is not None:
+            imports.release_idle_reader()
 
     def _resume_close_after_imports(self):
         if self._imports.closing and not self._imports.busy:

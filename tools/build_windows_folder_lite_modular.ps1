@@ -291,6 +291,7 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).ProviderPath
 $EntryScript = Join-Path $RepoRoot "MF4 Data Analyzer V1.py"
 $Requirements = Join-Path $RepoRoot "requirements.txt"
 $MdfWheelBuilder = Join-Path $PSScriptRoot "dependency_patches\asammdf\build_wheel.py"
+$MdfWheelInstaller = Join-Path $PSScriptRoot "dependency_patches\asammdf\install_wheel.py"
 $MdfWheelDir = Join-Path $RepoRoot ".state\dependency-wheels\windows"
 $MdfSourceArchive = Join-Path $MdfWheelDir "asammdf-8.8.32+tracelab.1-source.tar.gz"
 $StyleQss = Join-Path $RepoRoot "mf4_analyzer\ui_kit\style.qss"
@@ -371,20 +372,23 @@ if (-not (Test-Path $VenvPython)) {
 
 if (-not $SkipInstall) {
     Write-Step "Installing build dependencies"
-    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel")
     # Analyzer-only: base requirements only (no acquisition extras installed).
     Invoke-LoggedNative -Executable $VenvPython -Arguments @($MdfWheelBuilder, "--output", $MdfWheelDir)
+    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel")
     Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--find-links", $MdfWheelDir, "-r", $Requirements)
+    # A reused venv may keep an older same-version reader; install this build's wheel.
+    Invoke-LoggedNative -Executable $VenvPython -Arguments @($MdfWheelInstaller, "--wheel-dir", $MdfWheelDir, "--install")
     Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--upgrade", "pyinstaller", "qtawesome")
 }
 
 Write-Step "Recording Python and installed package versions"
+# -SkipInstall keeps the venv; it must still hold the selected wheel's files.
+Invoke-LoggedNative -Executable $VenvPython -Arguments @($MdfWheelInstaller, "--wheel-dir", $MdfWheelDir, "--evidence", $BuildEvidenceDir)
 Push-Location -LiteralPath $RepoRoot
 try {
     Invoke-LoggedNative -Executable $VenvPython -Arguments @("-c", "from mf4_analyzer.io.mdf_reader import _require_fixed_arrays; _require_fixed_arrays()")
 } finally { Pop-Location }
 if (-not (Test-Path $MdfSourceArchive)) { throw "Modified MDF source archive is required for distribution" }
-Copy-Item -Path (Join-Path $MdfWheelDir "*.whl.json") -Destination $BuildEvidenceDir -Force
 Copy-Item -LiteralPath (Split-Path $MdfWheelBuilder -Parent) -Destination (Join-Path $BuildEvidenceDir "asammdf-recipe") -Recurse -Force
 Invoke-LoggedNative -Executable $VenvPython -Arguments @("-c", "import sys, platform; print(sys.executable); print(sys.version); print(platform.platform()); print(platform.machine())")
 Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "freeze", "--all")

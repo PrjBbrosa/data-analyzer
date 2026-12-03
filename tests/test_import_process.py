@@ -29,6 +29,164 @@ def test_real_csv_round_trip_and_source_unchanged(tmp_path):
     assert path.read_bytes() == before
 
 
+def test_windows_progress_sharing_conflict_keeps_import_result(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    script = '''
+import sys
+from mf4_analyzer.io import import_worker as worker
+publish = worker._publish
+def conflict(path, payload):
+    if path.name == "status.json":
+        error = PermissionError("Windows denied replacement of an open file")
+        error.winerror = 5
+        raise error
+    return publish(path, payload)
+worker._publish = conflict
+raise SystemExit(worker.main(sys.argv[1]))
+'''
+    monkeypatch.setattr(process, "_worker_command",
+                        lambda request: [sys.executable, "-c", script, str(request)])
+    frame, channels, _ = run_import("load_csv", _csv(tmp_path))
+    assert channels == ["Time", "signal"]
+    assert frame["signal"].tolist() == [1, 2, 3]
+
+
+def _windows_error(winerror):
+    error = PermissionError(13, "injected Windows file conflict")
+    error.winerror = winerror
+    return error
+
+
+def _lock_parent_status_reads(monkeypatch, decide):
+    """Parent-side reads of status.json raise ``decide(n)`` (n counts from 1)."""
+    from mf4_analyzer.io import import_process as process
+
+    real_read = process._read_json
+    reads = []
+
+    def read(path, max_bytes):
+        if Path(path).name == "status.json":
+            reads.append(path)
+            error = decide(len(reads))
+            if error is not None:
+                raise error
+        return real_read(path, max_bytes)
+
+    monkeypatch.setattr(process, "_read_json", read)
+    return reads
+
+
+def _slow_child(monkeypatch, delay):
+    """The real worker, started after ``delay`` seconds; requests are recorded."""
+    from mf4_analyzer.io import import_process as process
+
+    requests = []
+    script = ("import sys, time; time.sleep(float(sys.argv[2])); "
+              "from mf4_analyzer.io import import_worker as w; raise SystemExit(w.main(sys.argv[1]))")
+
+    def command(request):
+        requests.append(request)
+        return [sys.executable, "-c", script, str(request), str(delay)]
+
+    monkeypatch.setattr(process, "_worker_command", command)
+    return requests
+
+
+@pytest.mark.parametrize("winerror", [32, 33])
+@pytest.mark.parametrize("locked_reads", [1, None])
+def test_parent_progress_read_conflict_keeps_import_result(tmp_path, monkeypatch, winerror, locked_reads):
+    """A sharing conflict on the optional progress file never aborts the import."""
+    _slow_child(monkeypatch, .2)
+    reads = _lock_parent_status_reads(monkeypatch, lambda n: (
+        _windows_error(winerror) if locked_reads is None or n <= locked_reads else None))
+    frame, channels, _ = run_import("load_csv", _csv(tmp_path))
+    assert channels == ["Time", "signal"]
+    assert frame["signal"].tolist() == [1, 2, 3]
+    assert frame["Time"].tolist() == [0, .1, .2]
+    assert len(reads) >= (1 if locked_reads == 1 else 2)
+
+
+def test_parent_progress_access_denied_is_absorbed_only_briefly(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    _slow_child(monkeypatch, .2)
+    _lock_parent_status_reads(monkeypatch, lambda n: _windows_error(5) if n <= 3 else None)
+    assert run_import("load_csv", _csv(tmp_path))[0]["signal"].tolist() == [1, 2, 3]
+
+    monkeypatch.setattr(process, "_STATUS_DENIED_GRACE_SECONDS", .05)
+    requests = _slow_child(monkeypatch, 60)
+    _lock_parent_status_reads(monkeypatch, lambda n: _windows_error(5))
+    started = time.monotonic()
+    with pytest.raises(PermissionError) as caught:
+        run_import("load_csv", _csv(tmp_path),
+                   limits=replace(default_limits(), cancel_grace_seconds=.1))
+    assert caught.value.winerror == 5
+    assert requests and not requests[0].parent.exists()
+    assert time.monotonic() - started < 5
+
+
+def test_parent_progress_unrelated_permission_error_stays_visible(tmp_path, monkeypatch):
+    requests = _slow_child(monkeypatch, 60)
+    _lock_parent_status_reads(monkeypatch, lambda n: PermissionError(13, "acl denied"))
+    with pytest.raises(PermissionError) as caught:
+        run_import("load_csv", _csv(tmp_path),
+                   limits=replace(default_limits(), cancel_grace_seconds=.1))
+    assert getattr(caught.value, "winerror", None) is None
+    assert requests and not requests[0].parent.exists()
+
+
+def test_cancel_during_progress_conflict_reaps_child(tmp_path, monkeypatch):
+    requests = _slow_child(monkeypatch, 60)
+    reads = _lock_parent_status_reads(monkeypatch, lambda n: _windows_error(32))
+    started = time.monotonic()
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_csv", _csv(tmp_path),
+                   limits=replace(default_limits(), cancel_grace_seconds=.1),
+                   cancel_check=lambda: len(reads) >= 3)
+    assert caught.value.code == "cancelled"
+    assert requests and not requests[0].parent.exists()
+    assert time.monotonic() - started < 5
+    # The next file still opens normally after the cancelled one.
+    monkeypatch.undo()
+    assert run_import("load_csv", _csv(tmp_path))[0]["signal"].tolist() == [1, 2, 3]
+
+
+def test_progress_conflict_tolerance_does_not_reach_final_outcome(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    _lock_parent_status_reads(monkeypatch, lambda n: _windows_error(32))
+    real_read = process._read_json
+
+    def read(path, max_bytes):
+        if Path(path).name == "outcome.json":
+            raise _windows_error(32)
+        return real_read(path, max_bytes)
+
+    monkeypatch.setattr(process, "_read_json", read)
+    with pytest.raises(PermissionError):
+        run_import("load_csv", _csv(tmp_path))
+
+
+def test_corrupt_outcome_still_fails_after_progress_conflicts(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    script = '''
+import sys
+from pathlib import Path
+from mf4_analyzer.io import import_worker as worker
+code = worker.main(sys.argv[1])
+Path(sys.argv[1]).with_name("outcome.json").write_text("{not json")
+raise SystemExit(code)
+'''
+    monkeypatch.setattr(process, "_worker_command",
+                        lambda request: [sys.executable, "-c", script, str(request)])
+    _lock_parent_status_reads(monkeypatch, lambda n: _windows_error(32))
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_csv", _csv(tmp_path))
+    assert caught.value.code == "internal_error"
+
+
 @pytest.mark.parametrize("script,code", [
     ("import os; os._exit(17)", "internal_error"),
     ("import faulthandler, os; faulthandler.enable(); os.abort()", "native_crash"),
@@ -669,12 +827,14 @@ def test_preloaded_worker_accepts_one_csv_without_a_second_process(tmp_path, mon
     monkeypatch.setattr(process, "_launch_worker", launch)
     prewarm = process.MdfImportPrewarm()
     try:
-        prewarm.start()
+        prewarm.start(preload_mdf=False)
         deadline = time.monotonic() + 15
         while prewarm._ready is None and prewarm.running and time.monotonic() < deadline:
             time.sleep(.01)
         assert prewarm._ready is not None
         assert prewarm.accepts("load_csv")
+        facts = process._read_json(launches[0][0].with_name("ready.json"), 65536)
+        assert facts["mdf_dependency_ms"] is None
         frame, _, _ = run_import("load_csv", source, prewarm=prewarm)
         assert frame["signal"].tolist() == [1, 2, 3]
         assert len(launches) == 1
@@ -712,3 +872,67 @@ def test_discard_unclaimed_prewarm_reaps_worker(tmp_path, monkeypatch):
     root, proc = created[0]
     assert proc.poll() is not None
     assert not root.exists()
+
+
+def _observed_prewarm(monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    created = []
+    launch = process._launch_worker
+
+    def observe(request, diagnostics):
+        proc = launch(request, diagnostics)
+        created.append((request.parent, proc))
+        return proc
+
+    monkeypatch.setattr(process, "_launch_worker", observe)
+    prewarm = process.MdfImportPrewarm()
+    prewarm.start(preload_mdf=False)
+    deadline = time.monotonic() + 15
+    while not prewarm.accepts("load_csv") and time.monotonic() < deadline:
+        time.sleep(.01)
+    assert prewarm.accepts("load_csv")
+    return prewarm, created
+
+
+def test_discard_ready_prewarm_reaps_promptly_and_allows_one_replacement(monkeypatch):
+    prewarm, created = _observed_prewarm(monkeypatch)
+    try:
+        started = time.monotonic()
+        prewarm.discard()
+        prewarm._thread.join(timeout=10)
+        assert not prewarm.running
+        assert time.monotonic() - started < 5
+        root, proc = created[0]
+        assert proc.poll() is not None and not root.exists()
+        prewarm.start(preload_mdf=False)
+        prewarm.start(preload_mdf=False)
+        deadline = time.monotonic() + 15
+        while not prewarm.accepts("load_csv") and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert len(created) == 2
+    finally:
+        prewarm.close()
+        prewarm._thread.join(timeout=10)
+    assert all(proc.poll() is not None and not root.exists() for root, proc in created)
+
+
+def test_discard_after_claim_leaves_the_claimed_import_alone(tmp_path, monkeypatch):
+    prewarm, created = _observed_prewarm(monkeypatch)
+    claim = prewarm.claim
+
+    def claim_then_discard(*args, **kwargs):
+        ready = claim(*args, **kwargs)
+        prewarm.discard()
+        return ready
+
+    monkeypatch.setattr(prewarm, "claim", claim_then_discard)
+    try:
+        frame, _, _ = run_import("load_csv", _csv(tmp_path), prewarm=prewarm)
+        assert frame["signal"].tolist() == [1, 2, 3]
+        assert len(created) == 1
+        root, proc = created[0]
+        assert proc.returncode == 0 and not root.exists()
+    finally:
+        prewarm.close()
+        prewarm._thread.join(timeout=10)

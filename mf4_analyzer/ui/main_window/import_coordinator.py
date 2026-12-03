@@ -189,25 +189,44 @@ class ImportCoordinator(QObject):
         self._progress_show_timer.setInterval(250)
         self._progress_show_timer.timeout.connect(self._show_progress_dialog)
         self._prewarm = None
+        self._prewarm_mdf = True
         self._prewarm_timer = QTimer(self)
         self._prewarm_timer.setSingleShot(True)
         self._prewarm_timer.setInterval(750)
         self._prewarm_timer.timeout.connect(self._start_prewarm)
 
     def enable_prewarm(self):
-        if (self.broker is not _default_broker or self.closing
-                or self._prewarm is not None
-                or QGuiApplication.platformName() in {"offscreen", "minimal"}):
+        """Host shown: create the idle reader once, then arm it on every show."""
+        if self.closing:
             return
-        from ...io.import_process import MdfImportPrewarm
-        self._prewarm = MdfImportPrewarm()
+        if self._prewarm is None:
+            if (self.broker is not _default_broker
+                    or QGuiApplication.platformName() in {"offscreen", "minimal"}):
+                return
+            from ...io.import_process import MdfImportPrewarm
+            self._prewarm = MdfImportPrewarm()
         self._prewarm_timer.start()
+
+    def release_idle_reader(self):
+        """Host hidden: drop a preparing or ready idle child now.
+
+        A child an import already claimed belongs to that import and finishes
+        with it; ``discard`` cannot reach it. Showing the host again, or the
+        next open, prepares a new one.
+        """
+        self._prewarm_timer.stop()
+        if self._prewarm is not None:
+            self._prewarm.discard()
 
     def _start_prewarm(self):
         host = self.host
         if (self._prewarm is not None and host is not None and host.isVisible()
-                and not self.closing and not self.busy):
-            self._prewarm.start()
+                and not host.isMinimized() and not self.closing and not self.busy):
+            self._prewarm.start(preload_mdf=self._prewarm_mdf)
+
+    def prepare_open(self):
+        """Use time spent picking or dragging a file to prepare the reader."""
+        self._start_prewarm()
 
 
     @pyqtSlot()
@@ -296,7 +315,8 @@ class ImportCoordinator(QObject):
             if self.closing:
                 self._target_timer.stop()
             elif self._prewarm is not None and not self._prewarm.running:
-                self._prewarm_timer.start()
+                self._prewarm_timer.stop()
+                self._start_prewarm()
             self.drained.emit()
             if self.host is None:
                 self.deleteLater()
@@ -387,6 +407,9 @@ class ImportCoordinator(QObject):
             # claim the idle child when that child already accepts the method;
             # otherwise the claim aborts the unused child and parses on demand.
             if not getattr(self.host, "_restoring_project", False):
+                from ...io.import_process import MDF_IMPORT_METHODS
+
+                self._prewarm_mdf = call.method in MDF_IMPORT_METHODS
                 broker = partial(broker, prewarm=self._prewarm)
             else:
                 self._prewarm.discard()

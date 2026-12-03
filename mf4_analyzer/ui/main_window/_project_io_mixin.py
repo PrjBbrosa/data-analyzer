@@ -497,6 +497,7 @@ class ProjectIOMixin:
 
     def open_files_or_project(self):
         """统一打开入口：文件对话框同时接受数据文件和 .tlproj。"""
+        self._imports.prepare_open()
         import sys as _sys
         _pkg = _sys.modules.get('mf4_analyzer.ui.main_window')
         _QFileDialog = getattr(_pkg, 'QFileDialog', QFileDialog) if _pkg is not None else QFileDialog
@@ -641,8 +642,14 @@ class ProjectIOMixin:
                 return
         self._start_import_paths(data_files)
 
+    def _init_import_progress(self):
+        self._import_progress_token = None
+        self._status_import_cancel = None
+
     def _apply_import_snapshot(self, snapshot, token):
         """Status bar reads the snapshot. It does not choose busy versus percent."""
+        if self._active_compute_progress_token is not token:
+            return
         self._update_compute_progress(
             snapshot.bar_current,
             snapshot.bar_total,
@@ -653,16 +660,16 @@ class ProjectIOMixin:
         progress = getattr(self, "_compute_progress", None)
         if progress is None:
             return
-        if snapshot.full_path:
+        if self._import_progress_token is token:
+            if snapshot.terminal:
+                progress.clear_cancel_action()
+            else:
+                progress.show_cancel_action(
+                    snapshot.action_label, enabled=bool(snapshot.cancel_enabled),
+                )
+        # Changing the button width can reapply the label text and its tooltip.
+        if snapshot.full_path and not snapshot.terminal:
             progress.label.setToolTip(snapshot.full_path)
-        if getattr(self, "_import_progress_token", None) is not token:
-            return
-        if snapshot.terminal:
-            progress.clear_cancel_action()
-            return
-        progress.show_cancel_action(
-            snapshot.action_label, enabled=bool(snapshot.cancel_enabled),
-        )
 
     def _arm_status_import_cancel(self, coordinator, request):
         """One status-bar connection for this request id. The next request replaces it."""
@@ -694,8 +701,9 @@ class ProjectIOMixin:
 
     def _release_import_progress(self, token):
         """Return the status-bar slot to ordinary compute after this import."""
-        if getattr(self, "_import_progress_token", None) is token:
-            self._import_progress_token = None
+        if self._import_progress_token is not token:
+            return
+        self._import_progress_token = None
         self._disarm_status_import_cancel()
         try:
             from PyQt5 import sip
@@ -764,7 +772,7 @@ class ProjectIOMixin:
         def workflow(request):
             token = object()
             self._import_progress_token = token
-            self._begin_compute_progress("加载文件", total=0, token=token)
+            self._begin_compute_progress("加载文件", total=0, token=token, process_events=False)
             loaded_count = 0
             diagnostic_count = 0
             self._wwt_import.begin_open_batch()
@@ -1002,6 +1010,7 @@ class ProjectIOMixin:
         pio.save_project_to_json(doc, path)
 
     def load_files(self):
+        self._imports.prepare_open()
         import sys as _sys
         _pkg = _sys.modules.get('mf4_analyzer.ui.main_window')
         _QFileDialog = getattr(_pkg, 'QFileDialog', QFileDialog) if _pkg is not None else QFileDialog

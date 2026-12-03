@@ -41,6 +41,7 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $EntryScript = Join-Path $RepoRoot "MF4 Data Analyzer V1.py"
 $Requirements = Join-Path $RepoRoot "requirements.txt"
 $MdfWheelBuilder = Join-Path $PSScriptRoot "dependency_patches\asammdf\build_wheel.py"
+$MdfWheelInstaller = Join-Path $PSScriptRoot "dependency_patches\asammdf\install_wheel.py"
 $MdfWheelDir = Join-Path $RepoRoot ".state\dependency-wheels\windows"
 $MdfSourceArchive = Join-Path $MdfWheelDir "asammdf-8.8.32+tracelab.1-source.tar.gz"
 $AcquisitionRequirements = Join-Path $RepoRoot "requirements-windows-acquisition.txt"
@@ -78,20 +79,24 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 if (-not $SkipInstall) {
-    & $VenvPython -m pip install --upgrade pip setuptools wheel
     & $VenvPython $MdfWheelBuilder @("--output", $MdfWheelDir)
     if ($LASTEXITCODE -ne 0) { throw "Verified MDF wheel build failed" }
+    & $VenvPython -m pip install --upgrade pip setuptools wheel
     & $VenvPython -m pip install @("--find-links", $MdfWheelDir, "-r", $Requirements)
     if ($LASTEXITCODE -ne 0) { throw "Verified import dependencies could not be installed" }
+    # A reused venv may keep an older same-version reader; install this build's wheel.
+    & $VenvPython $MdfWheelInstaller @("--wheel-dir", $MdfWheelDir, "--install")
+    if ($LASTEXITCODE -ne 0) { throw "The MDF reader wheel from this build could not be installed" }
     & $VenvPython -m pip install -r $AcquisitionRequirements
     & $VenvPython -m pip install --upgrade pyinstaller qtawesome
 }
 
 New-Item -ItemType Directory -Force -Path $EvidenceDir, $BuildEvidenceDir | Out-Null
+& $VenvPython $MdfWheelInstaller @("--wheel-dir", $MdfWheelDir, "--evidence", $BuildEvidenceDir)
+if ($LASTEXITCODE -ne 0) { throw "Installed MDF reader is not the selected wheel; rerun without -SkipInstall" }
 & $VenvPython -c "import sys; sys.path.insert(0, sys.argv[1]); from mf4_analyzer.io.mdf_reader import _require_fixed_arrays; _require_fixed_arrays()" $RepoRoot
 if ($LASTEXITCODE -ne 0) { throw "Unverified MDF native reader; rebuild dependencies" }
 if (-not (Test-Path $MdfSourceArchive)) { throw "Modified MDF source archive is required for distribution" }
-Copy-Item -Path (Join-Path $MdfWheelDir "*.whl.json") -Destination $BuildEvidenceDir -Force
 & $VenvPython $RuntimeVerifier --json (Join-Path $EvidenceDir "build-api-contract.json")
 if ($LASTEXITCODE -ne 0) { throw "Pinned Vector/XCP runtime contract failed before packaging" }
 
