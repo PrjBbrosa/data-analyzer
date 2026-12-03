@@ -16,7 +16,7 @@ description: 核对最近 UI 改动，维护两个发现性面——滚动提示
 | 面 | 文件 | 收什么 | 约束 |
 |----|------|--------|------|
 | **A. 滚动提示 footer** | `mf4_analyzer/ui/hints.py` | **只非自明交互**（看不出来、想破头也不知道）：修饰键手势、右键菜单、框选/拖拽/双击、点击取样 | 文案 **≤18 全宽**；按 mode 门控轮播；渐进发现 |
-| **B. 操作速查面板** | `mf4_analyzer/ui/quickref.py` | **全操作目录**：A 的全部 **＋** 自明项（文件格式、四个模式用途、普通按钮/菜单、导出…） | 无宽度硬限（但简洁）；按区域分组；主动查·一览 |
+| **B. 操作速查面板** | `mf4_analyzer/ui/quickref.py` | **全操作目录**：A 的全部 **＋** 自明项（文件格式、五个分析工作区 + 总览（UltraView）的用途、普通按钮/菜单、导出…） | 无宽度硬限（但简洁）；按区域分组；主动查·一览 |
 
 - 一条操作可能**只进 A**、**只进 B**、或**两者都进**（如「框选缩放」既是 footer 提示
   也在面板的「图表手势」组）。
@@ -32,17 +32,18 @@ description: 核对最近 UI 改动，维护两个发现性面——滚动提示
   rows, note, wide}`、`QuickRow{desc, sub, keys, gesture, soon, accent}`）；测试
   `tests/ui/test_quickref.py`（+ 控件 `quickref_panel.py` 测试 `test_quickref_panel.py`）。
 
-## 7.7 必查基线
+## 必查基线（格式清单以 CLAUDE.md「产品约束」为准）
 
-- 文件入口、速查和帮助页应同时列出 ASCII（`.asc` / `.fdc`）、TDMS（`.tdms`）、WWT（`.wwt`）、ZFD（`.zfd`）与 MAT（`.mat`）；`.tdms_index` 只能说明为配套索引，不能列为可打开格式。
-- 涉及导入的文案必须保留准确性边界：ASCII 需要时间列或已验证采样间隔；TDMS 需要有效波形时基；WWT 使用 `Zeit` 时基并保留单位/缩放；ZFD 的 1 kHz 回退必须标为估算；MAT 只认显式时间变量、单位未知时留空。
-- 涉及时域 View 的文案必须说明最多 12 个；窄窗口先显示紧凑编号，再用 `»` 菜单切换收纳的 View，完整名称留在悬浮提示。
+- 文件入口、速查和帮助页应同时列出 ASCII（`.asc` / `.fdc`）、CANoe ASC CAN 日志（`.asc` 自动识别，配 DBC）、BLF+DBC、TDMS（`.tdms`）、WWT（`.wwt`）、ZFD（`.zfd`）与 MAT（`.mat`）；`.tdms_index` 只能说明为配套索引，不能列为可打开格式。
+- 涉及导入的文案必须保留准确性边界：ASCII 需要时间列或已验证采样间隔；TDMS 需要有效波形时基；WWT 使用 `Zeit` 时基并保留单位/缩放；ZFD 的 1 kHz 回退必须标为估算；MAT 只认显式时间变量、单位未知时留空。导入在独立进程解析，可取消/重试/延长时限——涉及这些操作的文案别写成「卡住请重启」。
+- 涉及 View 上限的文案：时域最多 24 个，四个分析分区各 12 个（值以 `ui/view_state.py` 为准）；窄窗口先显示紧凑编号，再用 `»` 菜单切换收纳的 View，完整名称留在悬浮提示。
 - 帮助页配图必须由 `tools/gen_help_screenshots.py` 启动当前真实 MainWindow 生成；macOS 发布图使用 Cocoa 真机渲染，`offscreen` 只能作为排版草稿，不能写成视觉验收通过。
 
 ## 流程
 
-1. **定范围**：`git log --oneline -30`，并扫 `docs/superpowers/specs/` 与
-   `docs/superpowers/plans/` 里新/改的设计文档。**全量核对**，不依赖标记文件。
+1. **定范围**：`git log --oneline -30`，并扫 `docs/analyzer/specs/` 与
+   `docs/analyzer/plans/` 里新/改的设计文档（`docs/superpowers/` 只是 2026-08 前的历史
+   归档）。**全量核对**，不依赖标记文件。
 2. **枚举操作点**（grep，read-only）：
    - 非自明交互（→ 面 A 也进 B）：`event.modifiers()`、`AltModifier`、`ControlModifier`、
      `ShiftModifier`、`_on_context_menu`、`addAction(`、`RectMode`、`框选`、
@@ -64,8 +65,9 @@ description: 核对最近 UI 改动，维护两个发现性面——滚动提示
 6. **报候选给用户**：按面分列 `[面 A/B][分类] 标识 · 门控/分组 · 文案 · 理由`，等确认 / 改文案。
 7. **写回**：`hints.py`（+ 不变量动了同步 `test_hints.py`）；`quickref.py`（+ 同步
    `test_quickref.py`）。优先**改现有条目**而非加重复。
-8. **验证**：`pytest tests/ui/test_hints.py tests/ui/test_quickref.py`（必须全绿，尤其
-   hints 宽度预算）。UI 若涉及面板渲染改动，按 CLAUDE.md **真机截图**核对。
+8. **验证**：`TMPDIR=/tmp QT_QPA_PLATFORM=offscreen PYTHONPATH=. .venv/bin/python -m pytest
+   tests/ui/test_hints.py tests/ui/test_quickref.py tests/ui/test_quickref_panel.py -q`
+   （必须全绿，尤其 hints 宽度预算）。UI 若涉及面板渲染改动，按 CLAUDE.md **真机截图**核对。
 9. **汇报**：按面列实际改动 + 测试结果 + 仍 `ship="later"`/`soon=True` 待落地的项。
 
 ## 注意
@@ -73,4 +75,5 @@ description: 核对最近 UI 改动，维护两个发现性面——滚动提示
 - 两面**保持一致**：同一操作的快捷键/措辞别两处打架（快捷键统一从 `shortcut_tooltip` 取）。
 - 别动测量算法 / 非提示代码；只碰这两份注册表 + 其测试（+ 必要的面板控件）。
 - 项目在 `~/Downloads` 时 Bash 可能 EPERM（macOS TCC）—— 测试若被挡，请用户用
-  `! pytest tests/ui/test_hints.py tests/ui/test_quickref.py` 或给终端授 Full Disk Access。
+  `! TMPDIR=/tmp QT_QPA_PLATFORM=offscreen PYTHONPATH=. .venv/bin/python -m pytest tests/ui/test_hints.py tests/ui/test_quickref.py -q`
+  或给终端授 Full Disk Access。

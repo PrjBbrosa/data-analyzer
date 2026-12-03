@@ -1,14 +1,19 @@
 # Repository Instructions
 
 **Project:** TraceLab / MF4 Data Analyzer — PyQt5 桌面 GUI，做工程测量数据的导入、
-时域/频域/阶次分析、批处理，以及 CAN/XCP 采集回放。版本单一事实源是
-`mf4_analyzer/app_meta.py` 的 `APP_VERSION`（当前 v8.2.0），别在别处硬编码版本号。
+时域/频域/阶次/FRF 分析、UltraView 总览、批处理，以及 CAN/XCP 采集回放。版本单一事实源是
+`mf4_analyzer/app_meta.py` 的 `APP_VERSION`（2026-12 时为 v8.4.8；以该文件为准，
+本文不跟版），别在别处硬编码版本号。
 升版本要同步的扇出面：`README.md` · `docs/analyzer/README.md` 的 Current Product
 Baseline · `mf4_analyzer/help/` 下使用说明（`meta.version`/`versionLabel`/`updated`
-+ changelog 新增条目）与四个分析指南 · `docs/analyzer/user-guide/user-guide.html` ·
-`tools/build_windows_folder*.ps1` 的 `$Version` · `tools/run_windows_exe.bat` 的
-`APPNAME` · 四个测试契约（`test_help_content.py` · `test_windows_build_script.py` ·
-`test_packaging_imports.py` · `ui/test_project_session.py`）。
++ changelog 新增条目）与六个指南（`time-domain` / `fft` / `ffttime` / `order` /
+`frf` / `ultraview` `-guide.html`；`acquisition-cockpit-guide.html` 不带版本号）·
+`docs/analyzer/user-guide/user-guide.html` ·
+`tools/build_windows_folder*.ps1`（Full / Lite / Lite-modular 三份）的 `$Version` ·
+`tools/run_windows_exe.bat` 的 `APPNAME` · 测试契约（`test_help_content.py` ·
+`test_windows_build_script.py` · `ui/test_project_session.py` 钉字面版本；
+`test_packaging_imports.py` 从 `APP_VERSION` 派生产物名）。
+找漏网面：`grep -rl '<旧版本号>' --exclude-dir=.git --exclude-dir=.venv .`。
 `docs/analyzer/specs|plans|acquisition/` 下的历史文档记录当时状态，**不要**跟着改
 （唯一例外：`acquisition/runbooks/stage-8-pr4-bench.md` 的构建路径被
 `test_windows_build_script.py` 契约钉在当前版本上，升版要同步）。
@@ -20,7 +25,17 @@ python "MF4 Data Analyzer V1.py"  # 启动 GUI（薄启动器 → mf4_analyzer.a
 # 默认只跑聚焦用例；全量是例外，见下方「测试门禁」
 TMPDIR=/tmp QT_QPA_PLATFORM=offscreen PYTHONPATH=. .venv/bin/python -m pytest tests/ui/test_x.py -q
 pytest -m slow                    # 仅性能/长跑用例（pytest.ini 默认 -m "not slow"）
+
+# 选测：按改动路径从 scripts/test_gate_routes.json 选出 owner 用例（只打印账本与命令，不执行）
+.venv/bin/python scripts/select_test_gate.py --from-diff            # 或 --files a.py b.py
+# 执行：有界、带超时与证据（写 .state/test-runs/），超时/中断记 UNVERIFIED
+.venv/bin/python scripts/run_test_gate.py --phase 'focused=.venv/bin/python -m pytest tests/x.py -q'
+.venv/bin/python scripts/run_test_gate.py --full-suite              # 全量两段串行；仅限下方四种情况
 ```
+- 选测结果里的宽目录 fallback 只是建议，**不等于 owner 已覆盖**；未映射路径会列为
+  需人工判断，不会默认成全量。focused PASS ≠ full PASS。路由合同见
+  `docs/analyzer/specs/2026-11-18-test-quality-efficiency-spec.md` §3；新增高频 owner
+  时补 `test_gate_routes.json`，`tests/test_test_gate_selection.py` 看守它。
 - 本机验证走仓库 venv（`.venv/bin/python`）；裸 `python` / `pytest` 未必存在。
 - Qt 用例需要 offscreen 平台；`TMPDIR=/tmp` 用来绕开下面 Gotchas 里的 TCC 问题。
 
@@ -65,18 +80,35 @@ pytest -m slow                    # 仅性能/长跑用例（pytest.ini 默认 -
 
 ## Architecture
 `mf4_analyzer/` 主包：
-- `app.py` 入口 · `app_meta.py` 版本与资源路径
+- `app.py` 入口 · `app_meta.py` 版本与资源路径 · `startup_*.py` 启动面板（独立子进程
+  splash + 交接；`tests/test_startup_import_boundary.py` 钉住空白启动首帧前
+  `pandas`/`asammdf`/`openpyxl`/`xlrd` 不得进 `sys.modules`）
 - `io/` 导入层：`loader.py` 总入口 + 各格式模块（`ascii_format` / `csv_format` /
-  `head_hdf` / `wwt_format` / `zfd_format` / `mat_format`）
+  `tabular_data` / `head_hdf` / `wwt_*` / `zfd_format` / `mat_format` / `blf_format` /
+  `asc_can_format` / `mdf_reader`）
+  - **导入在独立进程里解析**（8.4.8 起）：`import_process.py`（无 GUI 的同步 broker，
+    GUI 在 coordinator 工作线程里调它）→ `import_worker.py`（子进程）→
+    `import_transport.py`（结果回传）；`import_limits.py` 管时长/内存预算，超预算在分配前
+    拒绝并给原因；`import_diagnostics.py` 留可见诊断。GUI 侧经
+    `ui/main_window/import_coordinator.py`。合同：
+    `docs/analyzer/specs/2026-11-17-import-budget-and-dialog-recovery-spec.md`，
+    普通打开体验（状态栏进度、复用空闲 reader）见 `2026-11-25-ordinary-file-open-spec.md`。
+  - MF4 原生采样：`native_signal_store.py` / `signal_access.py` +
+    `analysis_signal_prepare.py`（按请求准备分析输入）。**尚未整体验收**——状态以
+    `docs/analyzer/specs/2026-11-18-mf4-native-completion-spec.md` 头部为准，别把
+    「能构造 native FileData」当成产品默认已迁移。
+  - `asammdf` 用打了补丁的 wheel（`tools/dependency_patches/asammdf/`），别随手升级/换源。
 - `signal/` 纯数值算法（`fft` / `order` / `order_cot` / `filters` / `envelope` /
   `spectrogram` / `weighting` / `adaptive` / `channel_math`）——**禁止 import PyQt5 或
   matplotlib.pyplot**
 - `render_profile.py` UI 中立的显示策略画像 + `envelope_ink_dev_px` 等纯函数
   （`ui/pg_canvas/render_profile.py` 只是再导出 shim，别往里加实现）
 - `ui/` 主界面：
-  - `main_window/` 8-mixin 组装（`window.py:98` 的 MRO）+ 显式协作对象：
-    `analysis_context.py`（跨 mixin 的分析服务面）· `fft_time_coordinator.py` ·
-    `_state_holders.py`（原本散写的状态改由具名 dataclass 持有，窗口侧留 property shim）
+  - `main_window/` mixin 组装（`window.py` 里 `class MainWindow` 的 MRO）+ 显式协作对象：
+    `analysis_context.py`（跨 mixin 的分析服务面）· `_state_holders.py`（原本散写的状态
+    改由具名 dataclass 持有，窗口侧留 property shim）· 一批 `*_coordinator.py`
+    （`import` / `wwt_import` / `fft_time` / `frf` / `command` / `startup` /
+    `ultraview*`）。新状态优先放进拥有它的 holder/coordinator，别再扩 `window.py`。
   - `pg_canvas/` pyqtgraph 画布：`canvas.py` 宿主 + `renderer` / `quality` / `cursor` /
     `overlay_axes` / `annotations` / `tick_density` / `dense_raster` / `slice_panel` 等
     协作者，全部经 `_backref._CanvasBackref` 代理回宿主，各自用
@@ -92,13 +124,18 @@ pytest -m slow                    # 仅性能/长跑用例（pytest.ini 默认 -
   `batch_grouping` · `batch_series_spool` · `batch_statistics` …）；`batch_render_qt/`
   是 GUI-free 的 Qt 渲染导出，经 `batch_render.py` 门面进入，可选依赖缺失由
   `renderer_import_policy.py` 判定
+- `ultraview_core/` UltraView 总览（Board / 自由网格 / 智能布局）的 GUI 无关模型与操作
+- `extensions/` 扩展运行时（契约/探针/吊销/锁），`tests/test_extension_import_boundary.py`
+  禁止它 import GUI 或可选原生库
+- `qt_analysis_shared.py` GUI 与批处理共用的分析数学（中立层）· `analysis_time_axis.py`
 - `acquisition/`（清单/预检）· `acquisition_capture/`（XCP/Vector 运行时）·
   `acquisition_ui/`（Cockpit 界面）
-- `help/` 应用内 HTML 帮助页
+- `help/` 应用内 HTML 帮助页（使用说明 + 六个分析指南 + 采集 Cockpit 指南）
 
 仓库其余部分：`tests/`（pytest / pytest-qt，按 `signal` `ui` `ui_kit` `integration`
 `perf` `acquisition_ui` 分目录）· `scripts/`（冒烟/回归/性能探针）· `tools/`（帮助页截图、
-Windows 打包脚本、渲染对比）· `configs/` · `assets/`。
+Windows 打包脚本 Full / Lite / Lite-modular、依赖补丁、渲染对比）· `configs/` · `assets/` ·
+`.state/`（本地阶段报告与测试证据，不入库）。
 
 **渲染栈**：图表全量走 pyqtgraph（时域、FFT、阶次、时频、批处理导出）。matplotlib 已从
 运行时移除（`requirements.txt` 里也没有），代码里残留的 `matplotlib` 字样只是历史注释和
@@ -120,6 +157,8 @@ spec 再改测试，并在提交里写清为什么。
   `signal/` 不碰 PyQt5 / matplotlib.pyplot。
 - **批渲染无 UI 副作用** `tests/test_batch_render_import_boundary.py`：`import
   mf4_analyzer.batch_render` 不得把 `ui` 包或 `MainWindow` 拉进 `sys.modules`。
+- **启动首帧不碰重 IO 库** `tests/test_startup_import_boundary.py` · **扩展层无 GUI**
+  `tests/test_extension_import_boundary.py`：新增顶层 import 前先想它会不会被这两条拉进来。
 - **原生依赖惰性化** `tests/test_native_import_boundaries.py`：`pya2l` / `pyxcp`
   只能在函数体内 import（白名单外无例外），保证没装驱动的机器照样能起。
 - **批处理 / GUI 渲染一致性** `tests/test_batch_qt_render_parity.py` + `tools/
@@ -144,7 +183,7 @@ spec 再改测试，并在提交里写清为什么。
   扫描含 `#id[attr]`（按 objectName 反查 `setObjectName` 所属类）和
   `::sub-control:state`。
 - **`.connect(lambda` 棘轮** `tests/ui/test_no_lambda_signal_connections.py`：AST 冻结
-  `ui/` + `acquisition_ui/` 的 lambda 信号连接数，只许缩小。`window.py` 在 F6 后为 30。
+  `ui/` + `acquisition_ui/` 的 lambda 信号连接数，只许缩小（`window.py` 2026-12 为 27，具体额度以测试文件为准）。
   新连接改 bound method / `functools.partial`，不要把 `self` 关进 lambda。
 - **paint 计时器哨兵** `tests/ui/test_pg_timedomain_canvas.py` 的
   `test_frame_paint_backstop_is_installed_on_real_canvas`：真画布必须装上
@@ -221,6 +260,20 @@ spec：`docs/analyzer/specs/2026-08-08-timedomain-aa-ink-budget-spec.md`。
   `window.py` 传 `max_views=TIME_DOMAIN_MAX_VIEWS`，读 `view_manager.max_views`），
   四个分析分区仍 12（`ui/view_state.MAX_VIEWS`）。窄宽度下 tab 先压成序号、
   再溢出到 `»`；改动要保住活动 View 可见性、tooltip 全名、拖拽重排与右键菜单。
+- **身份用复合键**：数据、坐标轴、缓存、持久化、渲染选择一律用 source/channel 复合身份；
+  显示名、缩写标签、tooltip 只是展示，不能当键。`_ChannelKeyDict` 别用 `dict(...)` /
+  `{**m}` 之类会按显示名塌缩同名通道的操作，走它的显式复合 API。
+- **导入失败不拖垮主窗口**：解析跑在子进程（见 Architecture 的 `io/`），坏文件、超时、
+  超预算都应变成可取消/可重试/有原因的 UI 反馈；能安全读的通道带诊断保留，表格原始空洞
+  保留，不拿插值点冒充测量点。别在主进程里加「顺手直接解析一下」的捷径。
+- **项目文件 schema 按内容升级、向前不兼容**：常量在 `ui/project_io.py`
+  （`SCHEMA_VERSION` 4 · 含通道编辑 `CHANNEL_EDIT_SCHEMA_VERSION` 5 · 原生采样策略
+  `NATIVE_POLICY_SCHEMA_VERSION` 6），只有用到该能力的项目才写高版本，旧版打不开。
+  拆分来源的恢复按组身份匹配，匹配不上就不应用并告知用户，不猜。
+  动项目读写前先看 `ui/test_project_session.py` 与 `project-restore-*` 系列 lessons。
+- **错误分类**：用户/数据错误 → 明确的条目状态或可执行的 UI 提示；可恢复的基础设施失败
+  → 带上下文记日志；编程错误和意外 import 不许静默降级。不加宽泛 `except Exception: pass`；
+  Qt 清理守卫只捕获具体预期异常并写明为什么安全。
 
 ## Gotchas
 - **验真机渲染**：UI/视觉/性能问题（尤其 macOS 原生）必须验真实渲染（截图 / objc 读原生
@@ -243,14 +296,23 @@ spec：`docs/analyzer/specs/2026-08-08-timedomain-aa-ink-budget-spec.md`。
 - 结构治理类改动的既有范式：spec（设计 + 为什么现在做 + 量化收益）配 plan（分 Task），
   见 `docs/analyzer/specs|plans/2026-08-04-*` 与 `2026-08-08-*`。新的同类改动照这个格式走。
 - `AGENTS.md` 是 **Codex 侧与本文平级的契约文件**（它开头自己声明 "for Codex only"，
-  也写明别去改 `CLAUDE.md` / `.claude/`）。它按 Version And Documentation Contracts /
-  Architecture Contracts / Robustness Rules / Change Discipline / Verification Gates
-  组织，覆盖的是**同一套护栏**（状态所有权棘轮的 shrink-only、ink 判据、import boundary
+  也写明别去改 `CLAUDE.md` / `.claude/`）。开头的 Astra Execution Defaults 是 Codex
+  模型的执行习惯，与 Claude 无关；其余按 Scope And Source Of Truth / Version And
+  Documentation Contracts / Architecture Contracts / Robustness Rules / Change
+  Discipline / Verification Gates 组织，覆盖的是**同一套护栏**（状态所有权棘轮的 shrink-only、ink 判据、import boundary
   清单、禁止宽泛 `except Exception`），只是换了另一份表述——**别把它当 lessons 系统读**。
   真要动某条护栏，记得两份文件都描述了它（该文件在持续迭代，以当前内容为准）。
-- `docs/lessons-learned/` + `scripts/lessons/` 才是 Codex 的 lessons 系统（AGENTS.md
-  最后一节），Claude 不需要走它的 check/promote 流程。其中 `pyqt-ui/`
-  `signal-processing/` `refactor/` 下的踩坑记录可以当参考检索；`orchestrator/` 是已废弃的
-  多 agent 调度产物。
+- `docs/lessons-learned/` + `scripts/lessons/` 是 Codex 的 lessons 系统（AGENTS.md
+  最后一节），Claude 不跑它的 `check.py` / `promote.py` 流程，但**要写条目**：修完根因
+  可复用的非显然 bug，按 `_template.md` 写一条（frontmatter + Trigger / Past failure /
+  Rule / Verification，`owners: [codex, claude]`，checks 尽量给可执行的 grep/pytest）
+  并在 `INDEX.md` 登记一行。条目现在大多平铺在目录顶层（按主题前缀命名，如
+  `import-*` `project-restore-*` `windows-*` `ultraview-*`），动手前先 grep `INDEX.md`
+  找相关的；`pyqt-ui/` `signal-processing/` `refactor/` 是早期分组，`orchestrator/` 已废弃。
+- 本地阶段报告、探针结果、`run_test_gate.py` 证据都在 `.state/`（已 gitignore）。
+  spec/plan 头部常引用 `.state/...` 下的报告——那是当时的证据，不是当前树的验收。
+- **工作区常有别的会话的在途改动**（Codex / Cursor 并行），包括看起来像误删的已跟踪文件。
+  别吸收、别回退、别顺手提交；提交时只 stage 自己的文件，验证结论注明采样的是提交态还是
+  工作区态。
 - `/update-hints` 是项目内命令：UI 交互有增删改时，用它同步 `ui/hints.py`（滚动提示）与
   `ui/quickref.py`（操作速查面板）。
