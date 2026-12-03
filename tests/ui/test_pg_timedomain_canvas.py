@@ -12016,3 +12016,475 @@ class TestPresentationPaintAcknowledgement:
         canvas.presentation_content_invalidated.connect(_mark)
         canvas.clear()
         assert seen == [True]
+
+
+# -- Sample-point layer (spec 2026-12-04 §4, plan T2/T3) -------------------
+
+
+def _sp_native_fd(channels, *, layout="native", source_kind="mdf"):
+    """channels: name -> (time, values, validity-or-None)."""
+    from mf4_analyzer.io.file_data import FileData
+    from mf4_analyzer.io.native_signal_store import (
+        AxisSpec,
+        ChannelSpec,
+        NativeSignalStore,
+    )
+
+    axes = []
+    specs = []
+    for i, (name, (time, values, validity)) in enumerate(channels.items()):
+        axis_id = f"ax{i}"
+        axes.append(AxisSpec(
+            axis_id, f"clk-{i}", "time", "s", np.asarray(time, dtype=float),
+        ))
+        specs.append(ChannelSpec(
+            i, 1, name, axis_id, np.asarray(values, dtype=float),
+            unit="Nm", validity=validity,
+        ))
+    store = NativeSignalStore.build(f"sp-{source_kind}", tuple(axes), tuple(specs))
+    return FileData.from_native_store(
+        f"sp-{source_kind}.mf4", store,
+        source_metadata={"source_kind": source_kind, "layout": layout},
+    )
+
+
+def _sp_binding_rows(fd, names, *, fid="f0", colors=None):
+    """Mirror window._build_time_plot_data's native row (display binding)."""
+    from mf4_analyzer.io.signal_access import read_signal
+    from mf4_analyzer.ui.sample_point_policy import sample_points_supported
+    from mf4_analyzer.ui.time_curve_bindings import build_native_display_binding
+    from mf4_analyzer.ui.time_xaxis import make_native_query
+
+    rows = []
+    for name in names:
+        series = read_signal(fd, name)
+        query = make_native_query(fd, series)
+        binding = build_native_display_binding(
+            source_fid=fid,
+            channel=name,
+            query=query,
+            display_x=series.time,
+            display_y=series.values,
+            record_indices=np.arange(len(series.values), dtype=np.int64),
+        )
+        meta = {
+            "appearance_ref": {"kind": "channel", "fid": fid, "channel": name},
+            "native_query": binding,
+            "display_binding": binding,
+            "point_marker": binding.point_marker,
+            "sample_points": sample_points_supported(fd),
+        }
+        color = (colors or {}).get(name, "#1769e0")
+        rows.append((
+            name, True, binding.display_x, binding.display_y, color, "Nm", fid,
+            meta,
+        ))
+    return rows
+
+
+def _sp_canvas(qapp, width=900, height=420):
+    from PyQt5.QtCore import QCoreApplication
+
+    canvas = _pg_canvas(qapp)
+    canvas.resize(width, height)
+    canvas.show()
+    QCoreApplication.processEvents()
+    return canvas
+
+
+def _sp_zoom(canvas, lo, hi):
+    from PyQt5.QtCore import QCoreApplication
+
+    canvas._primary_xaxis_ax.set_xlim(float(lo), float(hi))
+    QCoreApplication.processEvents()
+    canvas._flush_pending_refresh()
+    QCoreApplication.processEvents()
+
+
+def _sp_line(canvas, name):
+    for ck, n, (_axis, line) in canvas._channel_lines.composite_items():
+        if n == name:
+            return ck, line.plot_data_item
+    raise AssertionError(f"no line {name!r}")
+
+
+def _sp_symbol_xy(pdi):
+    if pdi.opts.get("symbol") is None:
+        return None
+    x, y = pdi.getData()
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    keep = np.isfinite(x) & np.isfinite(y)
+    return x[keep], y[keep]
+
+
+class TestSamplePointLayer:
+    FS = 1000.0
+
+    def _fast(self, seconds=10.0, fs=None):
+        fs = fs or self.FS
+        t = np.arange(int(seconds * fs)) / fs
+        return t, np.sin(2 * np.pi * 3.0 * t) * 50.0 + 0.01 * np.arange(t.size)
+
+    def test_full_view_is_a_line_and_zoom_draws_only_records(self, qapp):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["torque"]), mode="subplot")
+            canvas._refresh_visible_data()
+            ck, pdi = _sp_line(canvas, "torque")
+            assert pdi.opts.get("symbol") is None
+            assert pdi.opts["pen"].style() == Qt.SolidLine
+
+            _sp_zoom(canvas, 2.0, 2.05)
+            assert canvas._sample_points.is_active(ck)
+            xs, ys = _sp_symbol_xy(pdi)
+            in_view = (t >= 2.0) & (t <= 2.05)
+            # every record in view is a dot; dots outside the view are the
+            # display buffer + halo, and still records (checked below)
+            assert np.all(np.isin(t[in_view], xs))
+            idx = np.searchsorted(t, xs)
+            np.testing.assert_array_equal(t[idx], xs)
+            np.testing.assert_array_equal(y[idx], ys)
+            assert pdi.opts["pen"].style() == Qt.DashLine
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_sparse_first_frame_draws_dots_without_a_gesture(self, qapp):
+        t = np.arange(40) / 10.0
+        fd = _sp_native_fd({"slow": (t, np.sin(t), None)})
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["slow"]), mode="subplot")
+            ck, pdi = _sp_line(canvas, "slow")
+            assert canvas._sample_points.is_active(ck)
+            xs, _ys = _sp_symbol_xy(pdi)
+            np.testing.assert_array_equal(np.sort(xs), t)
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_dense_first_frame_pays_no_extra_refresh(self, qapp, monkeypatch):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        canvas = _sp_canvas(qapp)
+        calls = []
+        original = _renderer_cls()._refresh_visible_data
+
+        def counted(renderer_self, **kwargs):
+            calls.append(1)
+            return original(renderer_self, **kwargs)
+
+        monkeypatch.setattr(_renderer_cls(), "_refresh_visible_data", counted)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["torque"]), mode="subplot")
+            assert calls == []
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_decimating_bucket_budget_still_draws_only_records(self, qapp, monkeypatch):
+        from mf4_analyzer.ui.pg_canvas import renderer as renderer_mod
+
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["torque"]), mode="subplot")
+            # Any budget squeeze (interactive / ink / dense stack) lands here.
+            monkeypatch.setattr(
+                renderer_mod, "bucket_width_for", lambda *a, **k: 4,
+            )
+            _sp_zoom(canvas, 2.0, 2.08)
+            ck, pdi = _sp_line(canvas, "torque")
+            assert canvas._sample_points.is_active(ck)
+            xs, ys = _sp_symbol_xy(pdi)
+            in_view = (t >= 2.0) & (t <= 2.08)
+            assert xs.size >= int(in_view.sum())
+            idx = np.searchsorted(t, xs)
+            np.testing.assert_array_equal(t[idx], xs)
+            np.testing.assert_array_equal(y[idx], ys)
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_invalid_run_and_clock_reset_get_no_line_and_no_dot(self, qapp):
+        # 0..0.039 s, then clock resets to 0.020 s and runs on.
+        first = np.arange(40) / 1000.0
+        second = 0.020 + np.arange(40) / 1000.0
+        t = np.concatenate([first, second])
+        y = np.concatenate([np.full(40, 1.0), np.full(40, 5.0)])
+        invalid = np.zeros(t.size, dtype=bool)
+        invalid[10:15] = True
+        y_raw = y.copy()
+        y_raw[10:15] = 999.0
+        fd = _sp_native_fd({"reset": (t, y_raw, invalid)})
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["reset"]), mode="subplot")
+            _sp_zoom(canvas, 0.0, 0.06)
+            ck, pdi = _sp_line(canvas, "reset")
+            assert canvas._sample_points.is_active(ck)
+            x, yd = (np.asarray(v, dtype=float) for v in pdi.getData())
+            # no dot / line vertex at the invalid samples
+            assert not np.any(np.isfinite(yd) & (yd == 999.0))
+            # the reset is a NaN break: no finite segment joins 0.039 -> 0.020
+            finite = np.isfinite(x) & np.isfinite(yd)
+            for i in range(len(x) - 1):
+                if finite[i] and finite[i + 1]:
+                    assert x[i + 1] >= x[i], "line joins across the clock reset"
+                    assert not (yd[i] == 1.0 and yd[i + 1] == 5.0)
+            # invalid run breaks the line: 0.009 -> 0.015 is not one segment
+            for i in range(len(x) - 1):
+                if finite[i] and finite[i + 1]:
+                    assert not (x[i] < 0.010 and x[i + 1] > 0.014)
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_channels_switch_independently(self, qapp):
+        fast_t, fast_y = self._fast(seconds=4.0)
+        slow_t = np.arange(200) / 50.0
+        slow_y = np.cos(slow_t)
+        fd = _sp_native_fd({
+            "fast": (fast_t, fast_y, None),
+            "slow": (slow_t, slow_y, None),
+        })
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(
+                _sp_binding_rows(fd, ["fast", "slow"]), mode="subplot",
+            )
+            _sp_zoom(canvas, 1.0, 2.0)
+            fast_ck, fast_pdi = _sp_line(canvas, "fast")
+            slow_ck, slow_pdi = _sp_line(canvas, "slow")
+            assert not canvas._sample_points.is_active(fast_ck)
+            assert fast_pdi.opts.get("symbol") is None
+            assert canvas._sample_points.is_active(slow_ck)
+            assert slow_pdi.opts.get("symbol") == "o"
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_hysteresis_band_holds_the_previous_mode(self):
+        from mf4_analyzer.ui.pg_canvas.sample_points import SamplePointLayer
+
+        layer = SamplePointLayer()
+        layer.register("k")
+        t = np.arange(1000, dtype=float)
+        # 100 records in 700 px -> 7 px: inside the band.
+        assert layer.decide("k", t, (0.0, 99.0), 700) is False
+        assert layer.decide("k", t, (0.0, 99.0), 900) is True   # 9 px enters
+        for width in (700, 650, 790, 700):
+            assert layer.decide("k", t, (0.0, 99.0), width) is True
+        assert layer.decide("k", t, (0.0, 99.0), 590) is False  # 5.9 px leaves
+        for width in (700, 790, 610):
+            assert layer.decide("k", t, (0.0, 99.0), width) is False
+        # The record cap wins regardless of spacing.
+        assert layer.decide("k", t, (0.0, 999.0), 10 ** 6) is True
+        big = np.arange(5000, dtype=float)
+        assert layer.decide("k", big, (0.0, 2500.0), 10 ** 6) is False
+
+    def test_back_to_full_view_matches_the_plain_curve(self, qapp):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        plain_rows = _sp_binding_rows(fd, ["torque"])
+        plain_rows = [row[:7] + ({**row[7], "sample_points": False},) for row in plain_rows]
+        canvas = _sp_canvas(qapp)
+        reference = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["torque"]), mode="subplot")
+            reference.plot_channels(plain_rows, mode="subplot")
+            full = canvas.get_visible_xlim()
+            ck, pdi = _sp_line(canvas, "torque")
+            pen_before = QPen_snapshot(pdi)
+            _sp_zoom(canvas, 2.0, 2.05)
+            assert canvas._sample_points.is_active(ck)
+            _sp_zoom(canvas, *full)
+            _sp_zoom(reference, *full)
+            assert not canvas._sample_points.is_active(ck)
+            _ref_ck, ref_pdi = _sp_line(reference, "torque")
+            for got, want in zip(pdi.getData(), ref_pdi.getData()):
+                np.testing.assert_array_equal(
+                    np.asarray(got, dtype=float), np.asarray(want, dtype=float),
+                )
+            assert pdi.opts.get("symbol") is None
+            assert QPen_snapshot(pdi) == pen_before
+        finally:
+            canvas.close()
+            reference.close()
+            fd.close_source()
+
+    def test_point_mode_is_never_raster_backed(self, qapp, monkeypatch):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["torque"]), mode="subplot")
+            ck, _pdi = _sp_line(canvas, "torque")
+            # Force the ink leg to admit this line, as a high-ink row would.
+            canvas._ink_raster_admitted.add(ck)
+            canvas._line_ink_state[ck] = (1e9, True)
+            assert canvas._raster_backend_eligible(ck) is True
+            _sp_zoom(canvas, 2.0, 2.05)
+            assert canvas._sample_points.is_active(ck)
+            assert canvas._raster_backend_eligible(ck) is False
+            assert canvas._dense_raster.entry_for(ck) is None
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_range_key_carries_the_mode_bit(self, qapp):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["torque"]), mode="subplot")
+            _sp_zoom(canvas, 2.0, 2.5)
+            ck, _pdi = _sp_line(canvas, "torque")
+            assert canvas._last_range_key[ck][-1] == ("sample_points", False)
+            _sp_zoom(canvas, 2.0, 2.05)
+            assert canvas._last_range_key[ck][-1] == ("sample_points", True)
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_view_restore_still_refreshes_exactly_once(self, qapp, monkeypatch):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        rows = _sp_binding_rows(fd, ["torque"])
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(
+                rows, mode="subplot", defer_first_frame=False,
+                render_context_key=("sp", "A"),
+            )
+            canvas.restore_visible_xlim((2.0, 2.05))
+            ylims = canvas.get_visible_ylims()
+            canvas.plot_channels(
+                rows, mode="subplot", defer_first_frame=True,
+                render_context_key=("sp", "B"),
+            )
+            calls = []
+            original = _renderer_cls()._refresh_visible_data
+
+            def counted(renderer_self, **kwargs):
+                calls.append(1)
+                return original(renderer_self, **kwargs)
+
+            monkeypatch.setattr(_renderer_cls(), "_refresh_visible_data", counted)
+            canvas.restore_visible_xlim((2.0, 2.05), flush=False)
+            canvas.restore_visible_ylims(ylims)
+            canvas.settle_view_restore()
+            assert len(calls) == 1
+            ck, pdi = _sp_line(canvas, "torque")
+            assert canvas._sample_points.is_active(ck)
+            assert pdi.opts.get("symbol") == "o"
+        finally:
+            canvas.close()
+            fd.close_source()
+
+
+    # -- T3: pen, switch, compatibility -----------------------------------
+
+    def _with_companion(self, fd, t, y):
+        rows = _sp_binding_rows(fd, ["torque"])
+        meta = {
+            "companion_of": "torque",
+            "dash": True,
+            "appearance_ref": {"kind": "companion", "fid": "f0", "channel": "torque"},
+        }
+        rows.append((
+            "torque (LP)", True, rows[0][2], np.asarray(y) * 0.5, "#1769e0",
+            "Nm", "f0", meta,
+        ))
+        return rows
+
+    def test_companion_never_gets_dots_and_keeps_its_pen(self, qapp):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(self._with_companion(fd, t, y), mode="subplot")
+            _ck, comp = _sp_line(canvas, "torque (LP)")
+            before = QPen_snapshot(comp)
+            _sp_zoom(canvas, 2.0, 2.05)
+            raw_ck, raw = _sp_line(canvas, "torque")
+            assert canvas._sample_points.is_active(raw_ck)
+            assert raw.opts.get("symbol") == "o"
+            assert comp.opts.get("symbol") is None
+            assert QPen_snapshot(comp) == before
+        finally:
+            canvas.close()
+            fd.close_source()
+
+    def test_switch_off_matches_the_plain_path_and_restores_the_pen(self, qapp):
+        t, y = self._fast()
+        fd = _sp_native_fd({"torque": (t, y, None)})
+        plain = [
+            row[:7] + ({**row[7], "sample_points": False},)
+            for row in _sp_binding_rows(fd, ["torque"])
+        ]
+        canvas = _sp_canvas(qapp)
+        reference = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(_sp_binding_rows(fd, ["torque"]), mode="subplot")
+            reference.plot_channels(plain, mode="subplot")
+            ck, pdi = _sp_line(canvas, "torque")
+            pen_before = QPen_snapshot(pdi)
+            _sp_zoom(canvas, 2.0, 2.05)
+            _sp_zoom(reference, 2.0, 2.05)
+            assert pdi.opts.get("symbol") == "o"
+            canvas.set_sample_points_enabled(False)
+            assert not canvas._sample_points.is_active(ck)
+            assert pdi.opts.get("symbol") is None
+            assert QPen_snapshot(pdi) == pen_before
+            _ref_ck, ref_pdi = _sp_line(reference, "torque")
+            for got, want in zip(pdi.getData(), ref_pdi.getData()):
+                np.testing.assert_array_equal(
+                    np.asarray(got, dtype=float), np.asarray(want, dtype=float),
+                )
+            canvas.set_sample_points_enabled(True)
+            assert canvas._sample_points.is_active(ck)
+            assert pdi.opts.get("symbol") == "o"
+        finally:
+            canvas.close()
+            reference.close()
+            fd.close_source()
+
+    @pytest.mark.parametrize("kind", ["native-blf", "legacy-table", "plain-tuple"])
+    def test_non_native_sources_never_get_dots(self, qapp, kind):
+        t, y = self._fast()
+        fd = None
+        if kind == "native-blf":
+            # A native store from a source not (yet) in SAMPLE_POINT_SOURCES.
+            fd = _sp_native_fd({"torque": (t, y, None)}, source_kind="blf")
+            rows = _sp_binding_rows(fd, ["torque"])
+            assert rows[0][7]["sample_points"] is False
+        elif kind == "legacy-table":
+            # legacy-axis MF4 / CSV / WWT rows: appearance meta, no native query
+            rows = [("torque", True, t, y, "#1769e0", "Nm", "f0",
+                     {"appearance_ref": {"kind": "channel", "fid": "f0",
+                                         "channel": "torque"}})]
+        else:
+            rows = [("torque", True, t, y, "#1769e0", "Nm", "f0")]
+        canvas = _sp_canvas(qapp)
+        try:
+            canvas.plot_channels(rows, mode="subplot")
+            _ck, pdi = _sp_line(canvas, "torque")
+            before = QPen_snapshot(pdi)
+            _sp_zoom(canvas, 2.0, 2.05)
+            assert pdi.opts.get("symbol") is None
+            assert QPen_snapshot(pdi) == before
+            assert not canvas._sample_points.active_keys()
+        finally:
+            canvas.close()
+            if fd is not None:
+                fd.close_source()
+
+
+def QPen_snapshot(pdi):
+    pen = pdi.opts["pen"]
+    return (int(pen.style()), float(pen.widthF()), pen.color().name(), pen.isCosmetic())

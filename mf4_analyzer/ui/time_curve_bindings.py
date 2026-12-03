@@ -867,6 +867,7 @@ def bound_time_plot_rows(
 def native_plot_rows(file_data, channels, *, fid, colors=None):
     """One plot row per native channel. Y/X arrays are ``read_signal`` views."""
     from ..io.signal_access import read_signal
+    from .sample_point_policy import sample_points_supported
 
     rows = []
     palette = "#1769e0"
@@ -888,6 +889,7 @@ def native_plot_rows(file_data, channels, *, fid, colors=None):
             },
             "native_query": query,
             "point_marker": query.point_marker,
+            "sample_points": sample_points_supported(file_data),
         }
         rows.append((
             name,

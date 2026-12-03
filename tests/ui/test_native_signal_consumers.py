@@ -156,8 +156,9 @@ def test_native_cursor_uses_raw_points_not_the_display_line(native_file, qapp):
     assert nearest.value == pytest.approx(10.0)
     assert nearest.sample_time == pytest.approx(1.0)
     assert nearest.delta_s == pytest.approx(-0.005)
-    assert "线性插值" not in nearest.text
-    assert "Δt" in nearest.text
+    assert nearest.record_indices == (0,)
+    # spec 2026-12-04 §5.1: a plain sample carries fields, not a sentence
+    assert nearest.text == ""
 
     linear = query(pair, 1.005, mode="linear")
     assert linear.status == "interpolated"
@@ -1384,3 +1385,377 @@ def _leaf_counts(widget):
         child = root.child(index)
         counts[child.text(0)] = child.text(1)
     return counts
+
+
+# --- T4 (2026-12-04 spec §6): single-cursor sample markers retire on every
+# entry that invalidates the single cursor. A/B placement survives mode flips.
+
+def _retire_dual_on(canvas):
+    canvas.set_dual_cursor_mode(True)
+
+
+def _retire_dual_off(canvas):
+    canvas.set_dual_cursor_mode(True)
+    canvas.set_dual_cursor_mode(False)
+
+
+def _retire_dual_off_only(canvas):
+    canvas.set_dual_cursor_mode(False)
+
+
+def _retire_hidden(canvas):
+    canvas.set_cursor_visible(False)
+
+
+def _retire_reset(canvas):
+    canvas.reset_cursor_state()
+
+
+def _retire_restore_empty(canvas):
+    canvas.restore_cursor_placement(None)
+
+
+def _retire_restore_payload(canvas):
+    canvas.restore_cursor_placement({"ax": 1.0, "bx": 1.01})
+
+
+def _retire_pin_consume(canvas):
+    canvas.hide_live_cursor_items()
+
+
+@pytest.mark.parametrize("retire", [
+    _retire_dual_on,
+    _retire_dual_off,
+    _retire_dual_off_only,
+    _retire_hidden,
+    _retire_reset,
+    _retire_restore_empty,
+    _retire_restore_payload,
+    _retire_pin_consume,
+], ids=lambda fn: fn.__name__.removeprefix("_retire_"))
+def test_single_cursor_sample_markers_retire_on_every_exit(native_file, qapp, retire):
+    from mf4_analyzer.ui import time_curve_bindings as bindings
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    canvas = TimeDomainCanvasPG()
+    canvas.resize(640, 360)
+    canvas.show()
+    try:
+        canvas.plot_channels(
+            bindings.native_plot_rows(native_file, ["pair"], fid="f0"),
+            mode="single",
+        )
+        QCoreApplication.processEvents()
+        canvas.set_cursor_visible(True)
+        canvas._cursor._emit_single_cursor_html(1.005)
+        QCoreApplication.processEvents()
+        markers = canvas._cursor._native_sample_markers
+        assert markers and any(marker.isVisible() for marker in markers)
+
+        retire(canvas)
+        QCoreApplication.processEvents()
+
+        for marker in canvas._cursor._native_sample_markers:
+            assert marker.isVisible() is False
+            xs, _ys = marker.getData()
+            assert xs is None or len(xs) == 0
+    finally:
+        canvas.close()
+
+
+def test_dual_mode_flip_keeps_placement_and_drops_sample_markers(native_file, qapp):
+    from mf4_analyzer.ui import time_curve_bindings as bindings
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    canvas = TimeDomainCanvasPG()
+    canvas.resize(640, 360)
+    canvas.show()
+    try:
+        canvas.plot_channels(
+            bindings.native_plot_rows(native_file, ["pair"], fid="f0"),
+            mode="single",
+        )
+        QCoreApplication.processEvents()
+        canvas.restore_cursor_placement({"ax": 1.0, "bx": 1.01})
+        before = canvas.snapshot_cursor_placement()
+        canvas.set_cursor_visible(True)
+        canvas._cursor._emit_single_cursor_html(1.005)
+        canvas.set_dual_cursor_mode(True)
+        assert canvas.snapshot_cursor_placement() == before
+        canvas.set_dual_cursor_mode(False)
+        assert canvas.snapshot_cursor_placement() == before
+        assert not any(m.isVisible() for m in canvas._cursor._native_sample_markers)
+    finally:
+        canvas.close()
+
+
+# --- T1 (2026-12-04 spec §3): the sample-point flag rides on appearance meta.
+
+def test_sample_point_flag_marks_only_native_raw_rows(qapp, tmp_path):
+    import pandas as pd
+
+    from mf4_analyzer.io.file_data import FileData
+    from mf4_analyzer.ui.main_window.window import MainWindow
+
+    count = 1000
+    time = np.arange(count, dtype=np.float64) / 1000.0
+    path = _write_channels(tmp_path / "flag.mf4", [{
+        "name": "torque",
+        "timestamps": time,
+        "samples": np.sin(2 * np.pi * 5 * time),
+        "unit": "Nm",
+    }])
+    fd = DataLoader.load_mf4_native(str(path))
+    table = FileData(
+        tmp_path / "table.csv",
+        pd.DataFrame({"Time": time, "speed": np.cos(time)}),
+        ["Time", "speed"],
+        {"speed": "rpm"},
+        source_metadata={"source_kind": "csv"},
+    )
+    try:
+        host = _files_host({"f0": fd, "t0": table})
+        host._filter_suffix = MainWindow._filter_suffix.__get__(host)
+        host._time_filtered_names = set()
+        built = MainWindow._build_time_plot_data(
+            host,
+            checked=[("f0", "torque", "#1769e0"), ("t0", "speed", "#00a67d")],
+            range_enabled=False,
+            time_filter=_spike_filter_payload(),
+        )
+        companions = _companion_rows(built.rows)
+        assert companions, "有效通道应产生滤波 companion"
+        for row in companions:
+            assert not row[7].get("sample_points")
+        originals = [row for row in built.rows if row not in companions]
+        by_name = {str(row[0]): row for row in originals}
+        native = next(row for name, row in by_name.items() if "torque" in name)
+        legacy = next(row for name, row in by_name.items() if "speed" in name)
+        assert native[7].get("sample_points") is True
+        assert not (len(legacy) >= 8 and isinstance(legacy[7], dict)
+                    and legacy[7].get("sample_points"))
+    finally:
+        fd.close_source()
+
+
+def test_custom_x_native_rows_never_draw_sample_points(qapp, tmp_path):
+    """C1: Custom-X keeps its curve even when zoomed to sparse records."""
+    from mf4_analyzer.ui.main_window.window import MainWindow
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    time, signal, angle = _angle_case()
+    path = _write_angle_native(tmp_path / "angle-points.mf4", time, signal, angle)
+    fd = DataLoader.load_mf4_native(str(path))
+    canvas = TimeDomainCanvasPG()
+    try:
+        built = MainWindow._build_time_plot_data(
+            _plot_host(fd, x_channel="angle"),
+            checked=[("f0", "sig", "#1769e0")],
+            range_enabled=False,
+        )
+        rows = [row for row in built.rows if "sig" in str(row[0])]
+        assert rows and not rows[0][7].get("sample_points")
+        canvas.resize(900, 400)
+        canvas.show()
+        canvas.plot_channels(built.rows, mode="subplot", xlabel="angle")
+        QCoreApplication.processEvents()
+        canvas._primary_xaxis_ax.set_xlim(12.0, 12.2)
+        canvas._flush_pending_refresh()
+        QCoreApplication.processEvents()
+        for _key, _name, pair in canvas._channel_lines.composite_items():
+            assert pair[1].plot_data_item.opts.get("symbol") is None
+        assert not canvas._sample_points.active_keys()
+    finally:
+        canvas.close()
+        fd.close_source()
+
+
+# --- T5 (2026-12-04 spec §5): single-cursor readout and snapping ----------
+
+def _pair_dup_canvas(native_file, names, mode="subplot"):
+    from mf4_analyzer.ui import time_curve_bindings as bindings
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    canvas = TimeDomainCanvasPG()
+    canvas.resize(900, 420)
+    canvas.show()
+    canvas.plot_channels(
+        bindings.native_plot_rows(native_file, names, fid="f0"), mode=mode,
+    )
+    QCoreApplication.processEvents()
+    return canvas
+
+
+def _project(rows, *, mini):
+    from mf4_analyzer.ui.chart_stack.cursor_display import (
+        CursorDisplayOptions,
+        build_cursor_presentation,
+    )
+
+    return build_cursor_presentation(
+        rows, CursorDisplayOptions(), cursor_mode="single", x_mode="time", mini=mini,
+    )
+
+
+def test_single_readout_is_one_row_per_channel_without_status_rows(native_file, qapp):
+    canvas = _pair_dup_canvas(native_file, ["pair", "anchor"])
+    try:
+        rows = canvas.evaluate_single_cursor(1.005)
+        assert len(rows) == 2
+        assert all(row.diagnostic == "" for row in rows)
+        by_name = {row.channel_label: row for row in rows}
+        pair = by_name["pair"]
+        assert pair.sample_time == pytest.approx(1.0)
+        assert pair.sample_delta_s == pytest.approx(-0.005)
+        assert pair.record_indices == (0,)
+        for mini in (True, False):
+            projection = _project(rows, mini=mini)
+            assert len(projection.blocks) == 2
+            for block in projection.blocks:
+                assert not any(r.diagnostic for r in block.table_rows)
+                assert all(r.label != "状态" for r in block.visible_rows)
+        # the legacy HTML pill no longer repeats "value @ time, Δt"
+        parts, _rows = canvas._cursor._collect_single_cursor_payload(1.005)
+        assert not any("@" in part for part in parts)
+    finally:
+        canvas.close()
+
+
+def test_near_mark_only_on_channels_not_hit_exactly(native_file, qapp):
+    canvas = _pair_dup_canvas(native_file, ["pair", "anchor"])
+    try:
+        # 1.0 is a record of both "pair" and "anchor": exact, no ≈
+        exact = _project(canvas.evaluate_single_cursor(1.0), mini=True)
+        assert "≈" not in exact.html
+        # 1.01: "pair" hits record #1 exactly, "anchor" is 10 ms away
+        rows = canvas.evaluate_single_cursor(1.01)
+        projection = _project(rows, mini=True)
+        texts = {
+            block.channel_label: block.table_rows[0].metric_texts[0]
+            for block in projection.blocks
+        }
+        assert not texts["pair"].startswith("≈")
+        assert texts["anchor"].startswith("≈ ")
+        assert "最近记录与游标相差 −10 ms" in projection.tooltip
+        assert projection.tooltip.count("最近记录与游标相差") == 1
+    finally:
+        canvas.close()
+
+
+def test_full_mode_shows_record_time_and_delta(native_file, qapp):
+    canvas = _pair_dup_canvas(native_file, ["pair"])
+    try:
+        rows = canvas.evaluate_single_cursor(1.005)
+        full = _project(rows, mini=False)
+        details = [r.detail for b in full.blocks for r in b.table_rows if r.detail]
+        assert details == ["记录 #0 · 1.0000 s · Δt −5 ms"]
+        assert "记录 #0" in full.html
+        # an exact hit has no Δt to report
+        exact = _project(canvas.evaluate_single_cursor(1.0), mini=False)
+        assert [r.detail for b in exact.blocks for r in b.table_rows if r.detail] == [
+            "记录 #0 · 1.0000 s"
+        ]
+        mini = _project(rows, mini=True)
+        assert not any(r.detail for b in mini.blocks for r in b.table_rows)
+    finally:
+        canvas.close()
+
+
+def test_no_data_and_multiple_records_keep_their_state(native_file, qapp):
+    canvas = _pair_dup_canvas(native_file, ["pair", "dup"])
+    try:
+        rows = {row.channel_label: row for row in canvas.evaluate_single_cursor(1.0)}
+        assert rows["dup"].current_value is None
+        assert "序号" in rows["dup"].diagnostic
+        projection = _project(tuple(rows.values()), mini=False)
+        dup = next(b for b in projection.blocks if b.channel_label == "dup")
+        assert dup.table_rows[0].metric_texts == ("×2",)
+        assert dup.diagnostic and "序号" in dup.diagnostic
+        assert any("序号" in r.detail for r in dup.table_rows)
+
+        far = {row.channel_label: row for row in canvas.evaluate_single_cursor(5.0)}
+        assert far["pair"].current_value is None
+        assert far["pair"].diagnostic == "无数据"
+    finally:
+        canvas.close()
+
+
+def _viewport_pos(canvas, handle, x, y):
+    from PyQt5.QtCore import QPointF
+
+    scene = handle.view_box.mapViewToScene(QPointF(float(x), float(y)))
+    return canvas._glw.mapFromScene(scene)
+
+
+def test_hover_snaps_to_the_pointer_channel_record(native_file, qapp):
+    canvas = _pair_dup_canvas(native_file, ["pair", "anchor"], mode="subplot")
+    try:
+        canvas.set_cursor_visible(True)
+        canvas._primary_xaxis_ax.set_xlim(0.9, 1.1)
+        QCoreApplication.processEvents()
+        pair_handle = canvas._channel_lines.get(
+            next(ck for ck, n, _p in canvas._channel_lines.composite_items() if str(n).endswith("pair"))
+        )[0]
+        pos = _viewport_pos(canvas, pair_handle, 1.007, 12.0)
+        canvas._cursor._last_t = 0
+        assert canvas._cursor._handle_cursor_mouse_move(pos)
+        line_x = canvas._cursor._cursor_line_items[0].value()
+        assert line_x == pytest.approx(1.01)
+        rows = {row.channel_label: row for row in canvas.evaluate_single_cursor(line_x)}
+        assert rows["pair"].sample_delta_s == 0.0
+        assert canvas.data_x_from_viewport_pos(pos) == pytest.approx(1.01)
+    finally:
+        canvas.close()
+
+
+def test_legacy_rows_do_not_snap_and_read_as_before(qapp):
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    canvas = TimeDomainCanvasPG()
+    canvas.resize(900, 420)
+    canvas.show()
+    try:
+        t = np.asarray([0.0, 1.0, 2.0])
+        canvas.plot_channels(
+            [("signal", True, t, np.asarray([1.0, 2.0, 3.0]), "#1769e0", "Nm", "legacy")],
+            mode="subplot",
+        )
+        QCoreApplication.processEvents()
+        canvas.set_cursor_visible(True)
+        handle = canvas.axes_list[0]
+        pos = _viewport_pos(canvas, handle, 0.4, 2.0)
+        x = canvas._cursor._cursor_data_x_from_viewport_pos(pos)
+        assert canvas.data_x_from_viewport_pos(pos) == pytest.approx(x)
+        canvas._cursor._last_t = 0
+        canvas._cursor._handle_cursor_mouse_move(pos)
+        assert canvas._cursor._cursor_line_items[0].value() == pytest.approx(x)
+        reading = canvas.evaluate_single_cursor(0.4)[0]
+        projection = _project((reading,), mini=False)
+        assert projection.blocks[0].table_rows[0].metric_texts == ("2",)
+        assert not any(r.detail for r in projection.blocks[0].table_rows)
+    finally:
+        canvas.close()
+
+
+def test_sample_marker_is_a_hollow_ring_in_channel_colour(native_file, qapp):
+    from mf4_analyzer.ui import time_curve_bindings as bindings
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    canvas = TimeDomainCanvasPG()
+    canvas.resize(640, 360)
+    canvas.show()
+    try:
+        canvas.plot_channels(
+            bindings.native_plot_rows(native_file, ["pair"], fid="f0",
+                                      colors={"pair": "#00a67d"}),
+            mode="single",
+        )
+        QCoreApplication.processEvents()
+        canvas._cursor._emit_single_cursor_html(1.005)
+        marker = canvas._cursor._native_sample_markers[0]
+        spot = marker.points()[0]
+        assert spot.pen().color().name() == "#00a67d"
+        assert spot.pen().widthF() == pytest.approx(2.0)
+        assert spot.brush().color().name() == "#ffffff"
+    finally:
+        canvas.close()

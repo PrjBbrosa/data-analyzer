@@ -651,15 +651,6 @@ def _distance_tie(left, right, query) -> bool:
     return abs(left - right) <= tol
 
 
-def _format_delta(delta: float) -> str:
-    if abs(delta) < 1.0:
-        millis = delta * 1000.0
-        if abs(millis - round(millis)) <= 1e-6:
-            return f"Δt={int(round(millis))}ms"
-        return f"Δt={millis:.4g}ms"
-    return f"Δt={delta:.4g}s"
-
-
 def _format_stamp(sample_time: float) -> str:
     return f"{sample_time:.3f}s"
 
@@ -747,13 +738,16 @@ def _reading_for(time, values, chosen, query, index_base, sample_index, *, statu
     sample_time = float(time[index])
     value = float(values[index])
     delta = sample_time - float(query)
+    # Structured fields only. ``text`` carries a sentence just for the
+    # states that need explaining (none / multiple); the display layer
+    # decides how much of sample time / Δt / record to show (spec
+    # 2026-12-04 §5.1).
     return NativeCursorReading(
         status="sample",
         value=value,
         sample_time=sample_time,
         delta_s=delta,
         record_indices=(indices[0],),
-        text=f"{value:.6g} @ {_format_stamp(sample_time)}，{_format_delta(delta)}",
     )
 
 

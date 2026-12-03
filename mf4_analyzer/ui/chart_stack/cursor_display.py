@@ -78,6 +78,33 @@ class CursorDisplaySettingsStore:
         self._settings.sync()
 
 
+SAMPLE_POINTS_SETTINGS_KEY = "time_domain/sample_points"
+
+
+class SamplePointSettingsStore:
+    """Persist the "显示采样点（放大时）" switch (spec 2026-12-04 §4.2). Default on."""
+
+    def __init__(self, settings=None):
+        self._settings = settings if settings is not None else QSettings()
+
+    def load(self) -> bool:
+        raw = self._settings.value(SAMPLE_POINTS_SETTINGS_KEY, None)
+        if raw is None:
+            return True
+        if isinstance(raw, bool):
+            return raw
+        text = str(raw).strip().lower()
+        if text in {"false", "0", "no", "off"}:
+            return False
+        if text in {"true", "1", "yes", "on"}:
+            return True
+        return True
+
+    def save(self, enabled: bool) -> None:
+        self._settings.setValue(SAMPLE_POINTS_SETTINGS_KEY, bool(enabled))
+        self._settings.sync()
+
+
 def _formatted(value, unit="") -> str:
     if value is None:
         return "—"
@@ -111,14 +138,96 @@ def _priority_stat(stats):
     )
 
 
+_NEAR = "≈"
+_MINUS = "−"
+
+
+def _signed(text: str) -> str:
+    return text.replace("-", _MINUS)
+
+
+def native_delta_text(delta_s) -> str:
+    """Δt between the cursor and the record it read, e.g. ``−5.0 ms``."""
+    delta = float(delta_s)
+    if abs(delta) < 1.0:
+        return _signed(f"{delta * 1000.0:+.4g} ms")
+    return _signed(f"{delta:+.4g} s")
+
+
+def _native_sample(channel) -> bool:
+    return str(getattr(channel, "read_mode", "") or "") == "nearest"
+
+
+def _native_multiple_count(channel) -> int:
+    if not _native_sample(channel) or channel.current_value is not None:
+        return 0
+    count = len(tuple(channel.record_indices or ()))
+    return count if count > 1 else 0
+
+
+def _native_offset(channel):
+    """Non-zero Δt to the record actually read, else None (exact hit)."""
+    if not _native_sample(channel) or channel.current_value is None:
+        return None
+    delta = getattr(channel, "sample_delta_s", None)
+    try:
+        delta = float(delta)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(delta) or delta == 0.0:
+        return None
+    return delta
+
+
+def _single_time_value_text(channel, unit) -> str:
+    """Spec 2026-12-04 §5.1: ``≈`` marks a reading from a nearby record."""
+    multiple = _native_multiple_count(channel)
+    if multiple:
+        return f"×{multiple}"
+    text = _formatted(channel.current_value, unit)
+    if _native_offset(channel) is not None:
+        return f"{_NEAR} {text}"
+    return text
+
+
+def _native_note(channel) -> str:
+    delta = _native_offset(channel)
+    if delta is None:
+        return ""
+    return f"最近记录与游标相差 {native_delta_text(delta)}"
+
+
+def _native_detail(channel) -> str:
+    """Full-mode small print: ``记录 #1024 · 1.2290 s · Δt −5.0 ms``."""
+    if not _native_sample(channel) or channel.current_value is None:
+        return ""
+    parts = []
+    records = tuple(channel.record_indices or ())
+    if records:
+        parts.append(f"记录 #{int(records[0])}")
+    if channel.sample_time is not None:
+        parts.append(f"{float(channel.sample_time):.4f} s")
+    delta = _native_offset(channel)
+    if delta is not None:
+        parts.append(f"Δt {native_delta_text(delta)}")
+    return " · ".join(parts)
+
+
 def _time_rows(channel, options, cursor_mode, mini):
     name = _face_name(channel)
     if cursor_mode == "single":
-        value = _formatted(channel.current_value, channel.unit_suffix)
-        tooltip = (CursorDisplayRow(name, value),)
+        value = _single_time_value_text(channel, channel.unit_suffix)
+        tooltip = [CursorDisplayRow(name, value)]
+        note = _native_note(channel)
+        if note:
+            tooltip.append(CursorDisplayRow("", note, role="note"))
         if mini:
-            return (CursorDisplayRow(_DOT_MARKER, value),), tooltip
-        return (CursorDisplayRow(name, value),), tooltip
+            return (CursorDisplayRow(_DOT_MARKER, value),), tuple(tooltip)
+        visible = [CursorDisplayRow(name, value)]
+        detail = _native_detail(channel)
+        if detail:
+            visible.append(CursorDisplayRow("", detail, role="detail"))
+        return tuple(visible), tuple(tooltip)
     stats = []
     for label, attr in enabled_value_fields(options):
         row = CursorDisplayRow(label, _formatted(getattr(channel, attr), channel.unit_suffix))
@@ -265,6 +374,12 @@ def _compact_block_html(
                 f'{escape(row.value)}</td>'
                 '</tr>'
             )
+            for extra in rows[1:]:
+                if extra.role == "detail":
+                    out.append(
+                        '<tr><td colspan="2" style="color:#94a3b8;font-size:10px;">'
+                        f'{escape(extra.value)}</td></tr>'
+                    )
         out.append('</table>')
         return "".join(out)
     if cursor_mode == "dual" and x_mode in {"time", "frequency"} and mini:
@@ -520,7 +635,13 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
                            f'{identity if first else "&nbsp;"}</td>')
             if has_branch:
                 leading += branch_cell(row.branch_label, cell_pad, color=color)
-            if row.diagnostic:
+            if row.detail:
+                # Small print spans the whole table: squeezed into the value
+                # slot it wraps per word (seen on Cocoa, 2026-12-04).
+                rows.append(f'<tr><td colspan="{columns}" style="padding-top:{cell_pad};'
+                            f'color:{_TABLE_SECONDARY_COLOR};font-size:10px;">'
+                            f'{escape(row.detail)}</td></tr>')
+            elif row.diagnostic:
                 rows.append('<tr>' + leading +
                             f'<td colspan="{slots}" style="padding-top:{cell_pad};color:{color};">'
                             f'{escape(row.diagnostic)}</td></tr>')
@@ -619,6 +740,9 @@ def _tooltip(blocks: Iterable[CursorDisplayBlock]) -> str:
         lines.append(block.qualified_label)
         branch = ""
         for row in block.tooltip_rows:
+            if row.role in {"note", "detail"}:
+                lines.append(row.value)
+                continue
             if row.role == "branch" or (not row.value and row.label not in {_DOT_MARKER}):
                 branch = row.label
                 lines.append(branch)
@@ -677,11 +801,22 @@ def build_cursor_presentation(
                         for _label, attr in displayed_fields
                     ),
                 ))
+        elif cursor_mode == "single":
+            table_rows.append(CursorTableRow(metric_texts=(
+                _single_time_value_text(channel, ""),
+            )))
+            detail = "" if mini else _native_detail(channel)
+            if detail:
+                table_rows.append(CursorTableRow(detail=detail))
         else:
             table_rows.append(CursorTableRow(metric_texts=tuple(
                 _formatted(getattr(channel, attr)) for _label, attr in displayed_fields
             )))
-        if channel.diagnostic:
+        if channel.diagnostic and _native_multiple_count(channel) and not mini:
+            # "×N" sits in the value slot; the per-record list needs the
+            # whole row width or it wraps word by word (Cocoa, 2026-12-04).
+            table_rows.append(CursorTableRow(detail=str(channel.diagnostic)))
+        elif channel.diagnostic:
             table_rows.append(CursorTableRow(diagnostic=str(channel.diagnostic)))
         metric_texts = table_rows[0].metric_texts if table_rows else ()
         unit_text = str(channel.unit_suffix or "")
@@ -1140,6 +1275,7 @@ class CursorDisplayPopover(QFrame):
 
     options_changed = pyqtSignal(object)
     visibility_changed = pyqtSignal(object)
+    sample_points_changed = pyqtSignal(bool)
 
     _LABELS = (
         ("show_max_point", "显示最大值点"),
@@ -1181,6 +1317,19 @@ class CursorDisplayPopover(QFrame):
             check.toggled.connect(self._on_toggle)
             self._checks[name] = check
             layout.addWidget(check)
+        curve_group = QLabel("曲线", self)
+        curve_group.setObjectName("cursorDisplayPopoverGroup")
+        layout.addWidget(curve_group)
+        self._sample_points_check = QCheckBox("显示采样点（放大时）", self)
+        self._sample_points_check.setObjectName("cursorDisplayOption")
+        self._sample_points_check.setProperty("optionName", "sample_points")
+        self._sample_points_check.setToolTip(
+            "多采样率（仅 MF4）放大到相邻记录可分辨时，"
+            "用圆点标出每条原始记录，记录之间画细虚线"
+        )
+        self._sample_points_check.setChecked(True)
+        self._sample_points_check.toggled.connect(self._on_sample_points_toggled)
+        layout.addWidget(self._sample_points_check)
         self._note = QLabel("", self)
         self._note.setObjectName("cursorDisplayPopoverNote")
         self._note.setWordWrap(True)
@@ -1195,6 +1344,18 @@ class CursorDisplayPopover(QFrame):
 
     def checkbox(self, name: str) -> QCheckBox:
         return self._checks[name]
+
+    def sample_points_checkbox(self) -> QCheckBox:
+        return self._sample_points_check
+
+    def set_sample_points(self, enabled: bool) -> None:
+        check = self._sample_points_check
+        old = check.blockSignals(True)
+        check.setChecked(bool(enabled))
+        check.blockSignals(old)
+
+    def _on_sample_points_toggled(self, checked):
+        self.sample_points_changed.emit(bool(checked))
 
     def context_note(self) -> str:
         return self._note.text()
@@ -1349,6 +1510,8 @@ __all__ = [
     "CursorDisplayOptions",
     "CursorDisplayPopover",
     "CursorDisplaySettingsStore",
+    "SAMPLE_POINTS_SETTINGS_KEY",
+    "SamplePointSettingsStore",
     "CursorDisplayBlock",
     "CursorDisplayRow",
     "CursorTableRow",

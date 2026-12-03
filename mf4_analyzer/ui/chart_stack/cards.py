@@ -1331,6 +1331,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
     plot_mode_changed = pyqtSignal(str)    # 'subplot' | 'overlay'
     cursor_mode_changed = pyqtSignal(str)  # 'off' | 'single' | 'dual'
     cursor_display_options_changed = pyqtSignal(object)
+    sample_points_changed = pyqtSignal(bool)
     cursor_display_popover_geometry_changed = pyqtSignal(object)
 
     def __init__(self, canvas, parent=None):
@@ -1409,6 +1410,10 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         )
         self._cursor_display_popover.visibility_changed.connect(
             self._on_cursor_display_popover_visibility_changed
+        )
+        self._sample_points_enabled = True
+        self._cursor_display_popover.sample_points_changed.connect(
+            self._on_sample_points_changed
         )
         self._cursor_display_settings_btn = QToolButton(self.toolbar)
         self._cursor_display_settings_btn.setObjectName(
@@ -1638,12 +1643,24 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
     def close_cursor_display_popover(self):
         self._cursor_display_popover.hide()
 
+    def sample_points_enabled(self):
+        return self._sample_points_enabled
+
+    def set_sample_points_enabled(self, enabled):
+        self._sample_points_enabled = bool(enabled)
+        self._cursor_display_popover.set_sample_points(self._sample_points_enabled)
+
+    def _on_sample_points_changed(self, enabled):
+        self._sample_points_enabled = bool(enabled)
+        self.sample_points_changed.emit(self._sample_points_enabled)
+
     def _toggle_cursor_display_popover(self, _checked=False):
         popover = self._cursor_display_popover
         if popover.isVisible():
             popover.hide()
             return
         popover.set_options(self._cursor_display_options)
+        popover.set_sample_points(self._sample_points_enabled)
         popover.show_for(
             self._cursor_display_settings_btn,
             self._cursor_mode,

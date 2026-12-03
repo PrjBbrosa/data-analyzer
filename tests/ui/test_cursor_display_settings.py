@@ -891,3 +891,52 @@ def test_popover_refit_drops_forced_min_height_when_note_hidden(qapp, qtbot):
     hint = popover.sizeHint().expandedTo(popover.minimumSizeHint())
     assert popover.height() == hint.height()
     assert popover.height() == max(hint.height(), 0)
+
+
+# -- Sample-point switch (spec 2026-12-04 §4.2, plan T3) -------------------
+
+
+def test_sample_point_store_defaults_on_and_round_trips(tmp_path):
+    from mf4_analyzer.ui.chart_stack.cursor_display import (
+        SAMPLE_POINTS_SETTINGS_KEY,
+        SamplePointSettingsStore,
+    )
+
+    settings = QSettings(str(tmp_path / "points.ini"), QSettings.IniFormat)
+    store = SamplePointSettingsStore(settings)
+    assert SAMPLE_POINTS_SETTINGS_KEY == "time_domain/sample_points"
+    assert store.load() is True
+    store.save(False)
+    reopened = SamplePointSettingsStore(
+        QSettings(str(tmp_path / "points.ini"), QSettings.IniFormat)
+    )
+    assert reopened.load() is False
+    settings.setValue(SAMPLE_POINTS_SETTINGS_KEY, "garbage")
+    assert store.load() is True
+
+
+def test_sample_point_switch_lives_in_the_cursor_popover_and_persists(qapp, qtbot, tmp_path):
+    from mf4_analyzer.ui.chart_stack import ChartStack
+
+    ini = str(tmp_path / "stack.ini")
+    stack = ChartStack(cursor_settings=QSettings(ini, QSettings.IniFormat))
+    qtbot.addWidget(stack)
+    card = stack._time_card
+    popover = card.cursor_display_popover()
+    check = popover.sample_points_checkbox()
+    assert check.text() == "显示采样点（放大时）"
+    assert check.isChecked() is True
+    assert stack.canvas_time.sample_points_enabled() is True
+    # the six cursor options are unchanged
+    assert [name for name, _label in popover._LABELS][-1] == "show_delta_value"
+
+    spy = QSignalSpy(card.cursor_display_options_changed)
+    check.click()
+    assert len(spy) == 0, "the curve switch is not a cursor option"
+    assert stack.sample_points_enabled() is False
+    assert stack.canvas_time.sample_points_enabled() is False
+
+    again = ChartStack(cursor_settings=QSettings(ini, QSettings.IniFormat))
+    qtbot.addWidget(again)
+    assert again.canvas_time.sample_points_enabled() is False
+    assert again._time_card.cursor_display_popover().sample_points_checkbox().isChecked() is False

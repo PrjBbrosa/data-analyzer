@@ -563,6 +563,29 @@ class Renderer(_CanvasBackref):
             source_revision = source_revision_for(
                 t, sig, explicit_revision=explicit_revision,
             )
+            # Sample-point mode (spec 2026-12-04 §4) is decided BEFORE the
+            # raster fast path: a dotted line must never hide behind a
+            # cached pixmap. The single-point marker branch keeps priority.
+            sample_points = self._sample_points
+            point_mode = False
+            sync_points = sample_points.needs_sync(ck) and not (
+                query is not None and getattr(query, "point_marker", False)
+            )
+            record_indices = (
+                getattr(query, "record_indices", None)
+                if query is not None and explicit_revision is not None
+                else None
+            )
+            if sync_points:
+                # Spacing is judged on the VISIBLE window; the slice below
+                # still covers the wider display buffer (``xlim``).
+                point_mode = sample_points.decide(
+                    ck, t, view_xlim, pixel_width,
+                    record_indices=record_indices,
+                    revision=source_revision,
+                )
+                if point_mode and self._dense_raster.entry_for(ck) is not None:
+                    self._dense_raster.deactivate_channel(ck)
 
             if overlay:
                 effective_width = overlay_effective_width
@@ -635,6 +658,8 @@ class Renderer(_CanvasBackref):
             range_key = _quantize_range_key(name, xlim, effective_width) + (
                 source_revision, y_key, bool(interactive),
             )
+            if sync_points:
+                range_key = range_key + (("sample_points", bool(point_mode)),)
             cached_coverage = coverage_by_channel.get(ck)
             if (
                 self._last_range_key.get(ck) == range_key
@@ -652,19 +677,30 @@ class Renderer(_CanvasBackref):
                 continue
 
             is_monotonic = self._channel_is_monotonic.get(ck)
-            try:
-                env_t, env_s = positions_envelope(
-                    t, sig,
-                    xlim=xlim,
-                    pixel_width=effective_width,
-                    is_monotonic=is_monotonic,
+            point_slice = None
+            if point_mode:
+                # Raw records + one halo each side, NaN gaps intact. Never
+                # the envelope: its min/max vertices are not records.
+                point_slice = sample_points.raw_slice(
+                    ck, t, sig, xlim,
+                    record_indices=record_indices,
+                    revision=source_revision,
                 )
-            except Exception as exc:
-                _log.warning(
-                    "positions_envelope failed for %r at xlim=%r: %s",
-                    name, xlim, exc,
-                )
-                continue
+                env_t, env_s = point_slice.x, point_slice.y
+            else:
+                try:
+                    env_t, env_s = positions_envelope(
+                        t, sig,
+                        xlim=xlim,
+                        pixel_width=effective_width,
+                        is_monotonic=is_monotonic,
+                    )
+                except Exception as exc:
+                    _log.warning(
+                        "positions_envelope failed for %r at xlim=%r: %s",
+                        name, xlim, exc,
+                    )
+                    continue
 
             # Ink budget (universal 兜底, see module constants). The envelope is
             # already in hand, so the device-pixel vertical ink this line will
@@ -703,7 +739,7 @@ class Renderer(_CanvasBackref):
                 capped_width = max(
                     _INK_MIN_BUCKETS, min(capped_width, effective_width),
                 )
-                if capped_width < effective_width:
+                if capped_width < effective_width and point_slice is None:
                     try:
                         env_t, env_s = positions_envelope(
                             t, sig,
@@ -728,13 +764,15 @@ class Renderer(_CanvasBackref):
             env_t = np.asarray(env_t)
             env_s = np.asarray(env_s)
             in_view = int(env_t.size)
-            if in_view < 2:
+            if in_view < 2 and point_slice is None:
                 env_t, env_s = straddling_segment(t, sig, xlim)
 
             try:
                 connect = None
                 env_values = np.asarray(env_s)
                 if env_values.dtype.kind == "f" and not np.isfinite(env_values).all():
+                    connect = "finite"
+                if point_slice is not None:
                     connect = "finite"
                 if connect is None:
                     line_facade.plot_data_item.setData(env_t, env_s)
@@ -746,6 +784,18 @@ class Renderer(_CanvasBackref):
                     line_facade.plot_data_item.setSymbolBrush(pg.mkBrush(color))
                     line_facade.plot_data_item.setSymbolPen(
                         pg.mkPen(color, width=1)
+                    )
+                elif sync_points:
+                    sample_points.apply(
+                        ck,
+                        line_facade.plot_data_item,
+                        self._dense_raster,
+                        active=bool(point_mode),
+                        color=color,
+                        finite_points=(
+                            point_slice.finite_points
+                            if point_slice is not None else 0
+                        ),
                     )
             except Exception as exc:
                 _log.warning("PlotDataItem.setData failed for %r: %s", name, exc)

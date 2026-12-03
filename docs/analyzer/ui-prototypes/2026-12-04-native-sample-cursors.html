@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 多采样率游标</title>
+<style>
+:root{color-scheme:light;--ink:#1c3043;--muted:#576c7e;--rule:#d7e1e9;--blue:#1468be;--green:#008267;--slate:#516e94;--b:#ad5537;--mono:"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:#f0f4f7;color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}button,select{font:inherit;color:inherit;cursor:pointer}
+button{background:white;border:1px solid var(--rule);border-radius:5px;padding:5px 11px}button:hover{background:#f1f6fa}button:focus-visible,select:focus-visible,canvas:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.top{height:56px;background:#fff;border-bottom:1px solid var(--rule);display:flex;align-items:center;gap:14px;padding:0 clamp(15px,3vw,50px)}.brand{font-weight:760;letter-spacing:-.04em;font-size:21px;display:flex;gap:10px;align-items:center}.mark{background:#1468be;color:white;border-radius:5px;padding:0 5px;font:700 22px/28px var(--mono)}.sep{color:#a4b2bf}.sub{color:var(--muted)}.right{margin-left:auto}.status{display:flex;align-items:center;gap:7px;font-size:12px;color:#3d6159}.status:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green)}
+main{max-width:1720px;margin:auto;padding:22px clamp(12px,3vw,50px) 18px}.pagehead,.bar,.cluster,.axishead,.navhead,.rhead,.sampleHead,footer,.rangehead{display:flex;align-items:center;gap:10px}.pagehead{justify-content:space-between;margin-bottom:13px}.pagehead h1{font-size:23px;letter-spacing:-.025em;margin:0}.pagehead small{color:var(--muted)}.frame{border:1px solid #cbd8e2;border-radius:10px;background:white;overflow:hidden;box-shadow:0 3px 15px #27374908}.bar{justify-content:space-between;flex-wrap:wrap;background:#fcfdff;padding:10px 15px;border-bottom:1px solid var(--rule)}.seg{display:inline-flex;border:1px solid #cfdae4;border-radius:6px;padding:2px;background:#edf2f6}.seg button{border:0;border-radius:4px;background:transparent;color:var(--muted);padding:4px 12px;font-size:13px}.seg button[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px #20344a25;color:#134e88;font-weight:650}.label{color:var(--muted);font-size:12px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 255px}.charts{min-width:0}.axishead{padding:12px 18px 0;justify-content:space-between}.signal{font-weight:650;display:flex;align-items:center;gap:8px}.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;background:var(--c)}.axishead small{font:11px var(--mono);color:var(--muted)}.track + .track{border-top:1px solid var(--rule)}canvas{display:block;width:100%}.plot{height:clamp(150px,22vh,245px);cursor:crosshair;touch-action:pan-y}.overview{padding:9px 16px 10px;background:#f7f9fb;border-top:1px solid var(--rule)}.navhead{justify-content:space-between;margin-bottom:4px;font-size:11px;color:var(--muted)}#nav{height:35px;cursor:ew-resize;touch-action:none}
+aside{min-width:0;border-left:1px solid var(--rule);padding:16px;background:#fafcfe}.rhead{justify-content:space-between}.rhead h2{font-size:15px;margin:0}.rhead span{font-size:12px;color:var(--muted)}.measure{margin:18px 0 7px;font-size:27px;letter-spacing:-.055em;font-variant-numeric:tabular-nums;font-weight:650}.measure small{font-size:14px;letter-spacing:0;color:var(--muted)}.readrow{border-top:1px solid var(--rule);padding:9px 0;display:flex;justify-content:space-between;align-items:center;gap:5px}.readrow strong{font:600 15px var(--mono)}.readrow small{font-size:11px;color:var(--muted);margin-left:3px}.ident{display:flex;align-items:center;gap:6px;font-size:13px}.near{color:#536a80;font-size:11px}.subline{font:11px/1.7 var(--mono);color:var(--muted);margin-bottom:8px}.steps{display:flex;align-items:center;gap:5px;margin-top:12px}.steps span{margin-right:auto}.steps button{padding:3px 10px}details{margin-top:15px;border-top:1px solid var(--rule);padding-top:10px}summary{cursor:pointer;color:var(--blue);font-size:13px}.facts{font-size:12px;color:var(--muted);padding-top:10px}.facts b{display:block;overflow-wrap:anywhere;color:var(--ink);font:11px/1.6 var(--mono)}.facts p{margin:3px 0 10px}.badge{border:1px solid var(--rule);border-radius:4px;padding:1px 5px}.tools{display:flex;align-items:center;gap:7px}.tools select{border:1px solid var(--rule);border-radius:5px;padding:4px;background:white}footer{justify-content:space-between;align-items:flex-start;color:var(--muted);font-size:12px;padding:10px 2px}.empty{margin:15px 0;color:var(--muted)}.time{font-family:var(--mono);font-size:12px}.toggle{margin:7px 0}.thin{font-weight:400;color:var(--muted)}
+@media(max-width:850px){.layout{grid-template-columns:minmax(0,1fr) 210px}aside{padding:12px}.bar{gap:8px}.bar .label{display:none}}
+@media(max-width:660px){main{padding:12px 7px}.layout{display:flex;flex-direction:column}.plot{height:142px}aside{border:0;border-top:1px solid var(--rule)}.top{height:46px}.top .sub,.top .sep{display:none}.pagehead h1{font-size:19px}.bar{padding:7px}.seg button{padding:4px 8px}.axishead{padding:8px 12px 0}.measure{margin:4px 0}.readrow{padding:5px 0}footer{flex-wrap:wrap}.steps{margin-top:5px}}
+</style>
+</head>
+<body>
+<header class="top"><div class="brand"><span class="mark" aria-hidden="true">∿</span>TraceLab</div><span class="sep">/</span><span class="sub">时域工作区</span><span class="right status">多采样率</span></header>
+<main><div class="pagehead"><h1>时域测量</h1><small>交互原型 · 合成测量数据</small></div>
+<section class="frame" aria-label="时域游标演示">
+<div class="bar"><div class="cluster"><span class="label">游标</span><div class="seg" id="modes" aria-label="游标模式"><button data-mode="off">关</button><button data-mode="single">单游标</button><button data-mode="dual">双游标</button></div></div>
+<div class="cluster"><span class="label">时间窗口</span><div class="seg" id="zooms"><button data-span="4000">全览</button><button data-span="480">480 ms</button><button data-span="160">160 ms</button></div></div>
+<label class="tools"><span class="label">采样点</span><select id="style" aria-label="采样点显示"><option value="auto">自动显示采样点</option><option value="line">仅曲线</option></select></label></div>
+<div class="layout"><div class="charts">
+<div class="track"><div class="axishead"><div class="signal"><i class="dot" style="--c:var(--green)"></i>电池电流 <span class="thin">/ A</span></div><small>50 Hz</small></div><canvas class="plot" tabindex="0" aria-label="电池电流，点击选点，左右键逐点移动"></canvas></div>
+<div class="track"><div class="axishead"><div class="signal"><i class="dot" style="--c:var(--slate)"></i>电机扭矩 <span class="thin">/ Nm</span></div><small>125 Hz</small></div><canvas class="plot" tabindex="0" aria-label="电机扭矩，点击选点，左右键逐点移动"></canvas></div>
+<div class="overview"><div class="navhead"><span>时间导航 · 拖动定位</span><span id="range" class="time"></span></div><canvas id="nav" aria-label="全程概览，点击或拖动移动窗口"></canvas></div>
+</div><aside><div class="rhead"><h2>游标读数</h2><span id="kind"></span></div><div id="reading" aria-live="polite"></div>
+<div class="steps" id="steps"><span class="label">沿选中通道逐点移动</span><button id="prev" title="上一采样点" aria-label="上一采样点">←</button><button id="next" title="下一采样点" aria-label="下一采样点">→</button></div>
+<details id="details"><summary>采样详情</summary><div id="facts" class="facts"></div></details></aside></div>
+</section><footer><span id="hint"></span><span>横轴单位 s</span></footer></main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const plots = [...document.querySelectorAll('.plot')];
+const begin = 123800, end = 127800;
+const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+const seconds = t => (t/1000).toFixed(3);
+const signed = v => (v>0?'+':'') + v;
+const channels = [
+  {name:'电池电流', full:'Demo_iBattCurrent', unit:'A', color:'#008267', period:20, offset:0, ticks:[16,32,48,64,80]},
+  {name:'电机扭矩', full:'Demo_mLimMotorTorque', unit:'Nm', color:'#516e94', period:8, offset:3, ticks:[-4,-3,-2,-1,0]}
+];
+function waveform(c,t,i){
+  const x=(t-125800)/1000;
+  const peak=Math.exp(-Math.pow((x+.045)/.094,2));
+  const shoulder=Math.exp(-Math.pow((x+.27)/.34,2));
+  const noise=Math.sin(i*1.83)+.6*Math.cos(i*.39);
+  if(c===0) return 30+34*peak+12*shoulder-9*Math.tanh(x*7)+1.4*noise;
+  return -2.6-1.1*Math.tanh((x+.08)*10)+2.75/(1+Math.exp(-(x-.125)*34))+.08*noise;
+}
+channels.forEach((ch,c)=>{
+  ch.points=[];
+  for(let t=begin+ch.offset,i=0;t<=end;t+=ch.period,i++){
+    const invalid=c===1 && t>125934 && t<125968;
+    ch.points.push({t,v:invalid?null:waveform(c,t,i),i});
+  }
+});
+function nearest(c,t){
+  const ch=channels[c], pts=ch.points;
+  if(t<pts[0].t || t>pts.at(-1).t) return null;
+  const j=Math.floor((t-pts[0].t)/ch.period), left=pts[j], right=pts[j+1];
+  const p=right && right.t-t<t-left.t ? right : left;
+  return p.v===null?null:p;
+}
+const point=(c,t)=>({c,t});
+let mode='single',single=point(0,125800), a=null,b=null,editing='B', span=480,center=125800;
+const bounds=()=>[center-span/2,center+span/2];
+const active=()=>mode==='dual'?(editing==='A'?a:b):single;
+function localize(t){center=clamp(t,begin+span/2,end-span/2)}
+function graphics(canvas){
+  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
+  const pw=Math.round(w*dpr),ph=Math.round(h*dpr);
+  if(canvas.width!==pw || canvas.height!==ph){canvas.width=pw;canvas.height=ph}
+  const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+  return {ctx,w,h};
+}
+const margin={l:39,r:14,t:21,b:23};
+function drawPlot(c){
+  const {ctx:g,w,h}=graphics(plots[c]), ch=channels[c], [lo,hi]=bounds();
+  const {l,r,t,b:bottom}=margin,pw=w-l-r,ph=h-t-bottom;
+  const x=v=>l+(v-lo)*pw/span, y=v=>h-bottom-(v-ch.ticks[0])*ph/(ch.ticks.at(-1)-ch.ticks[0]);
+  const line=(x1,y1,x2,y2,color)=>{g.strokeStyle=color;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()};
+  g.font='10px -apple-system, sans-serif';g.fillStyle='#63778a';g.lineWidth=1;
+  ch.ticks.forEach(v=>{g.textAlign='right';g.fillText(v,l-7,y(v)+3);line(l,y(v),w-r,y(v),'#e6ecf1')});
+  const divisions=pw<480?4:8;
+  for(let i=0;i<=divisions;i++){
+    const stamp=lo+span*i/divisions,px=x(stamp);
+    line(px,t,px,h-bottom,'#e6ecf1');
+    g.textAlign=i===0?'left':i===divisions?'right':'center';
+    if(c===1)g.fillText(seconds(stamp),px,h-6);
+  }
+  g.save();g.beginPath();g.rect(l,t,pw,ph);g.clip();
+  if(mode==='dual' && a && b){g.fillStyle='#2c76b60b';g.fillRect(x(Math.min(a.t,b.t)),t,Math.abs(a.t-b.t)*pw/span,ph)}
+  const spaced=$('style').value==='auto' && pw*ch.period/span>=8;
+  const pts=ch.points.filter(p=>p.t>=lo-ch.period && p.t<=hi+ch.period);
+  g.strokeStyle=ch.color;g.lineWidth=1.55;g.setLineDash(spaced?[3,4]:[]);
+  g.beginPath();let pen=false;
+  for(const p of pts){if(p.v===null){pen=false;continue} if(pen)g.lineTo(x(p.t),y(p.v));else g.moveTo(x(p.t),y(p.v));pen=true}
+  g.stroke();g.setLineDash([]);
+  if(spaced){g.fillStyle=ch.color;for(const p of pts){if(p.v===null)continue;g.beginPath();g.arc(x(p.t),y(p.v),2.4,0,2*Math.PI);g.fill()}}
+  g.restore();
+  const cursors=mode==='dual'?[[a,'A','#1768ad'],[b,'B','#ad5537']]:mode==='single'?[[single,'T','#1768ad']]:[];
+  for(const [cursor,tag,color] of cursors){
+    if(!cursor || cursor.t<lo || cursor.t>hi)continue;
+    const px=x(cursor.t);g.lineWidth=1;line(px,t-2,px,h-bottom,color);
+    const tagX=clamp(px-9,l,w-r-18);
+    g.fillStyle=color;g.fillRect(tagX,2,18,16);g.fillStyle='white';g.textAlign='center';g.font='bold 11px sans-serif';g.fillText(tag,tagX+9,14);
+    if(mode==='single' && cursor.c===c){
+      const p=nearest(c,cursor.t);
+      if(p){g.beginPath();g.arc(x(p.t),y(p.v),5,0,Math.PI*2);g.fillStyle='white';g.fill();g.strokeStyle=ch.color;g.lineWidth=2.4;g.stroke()}
+    }
+  }
+}
+function drawNav(){
+  const {ctx:g,w,h}=graphics($('nav')),[lo,hi]=bounds(),x=t=>(t-begin)*w/(end-begin);
+  g.fillStyle='#ecf1f5';g.fillRect(0,0,w,h);g.beginPath();
+  channels[0].points.forEach((p,i)=>{const py=h-3-(p.v-10)*(h-6)/70;i?g.lineTo(x(p.t),py):g.moveTo(x(p.t),py)});
+  g.strokeStyle='#8496a4';g.stroke();g.fillStyle='#247cb821';g.fillRect(x(lo),0,x(hi)-x(lo),h);
+  g.strokeStyle='#2774af';g.strokeRect(x(lo)+.5,.5,x(hi)-x(lo)-1,h-1);
+  $('range').textContent=seconds(lo)+' – '+seconds(hi)+' s';
+}
+function row(ch,html){return '<div class="readrow"><span class="ident"><i class="dot" style="--c:'+ch.color+'"></i>'+ch.name+'</span><span>'+html+'</span></div>'}
+function detail(cursor,tag){
+  if(!cursor)return '';
+  return channels.map((ch,c)=>{
+    const p=nearest(c,cursor.t);
+    return '<b>'+tag+' · '+ch.full+'</b><p>'+(p?'记录 #'+p.i+' · '+seconds(p.t)+' s<br>相对游标 '+signed(p.t-cursor.t)+' ms · '+p.v.toPrecision(7)+' '+ch.unit:'此处无有效记录')+'</p>';
+  }).join('');
+}
+function readout(){
+  const dual=mode==='dual';
+  $('kind').textContent=dual?'双游标':mode==='single'?'单游标':'已关闭';
+  $('steps').hidden=mode==='off';$('steps').style.display=mode==='off'?'none':'flex';
+  for(const id of ['prev','next'])$(id).disabled=!active();
+  $('details').hidden=mode==='off';
+  $('details').querySelector('summary').textContent=dual?'采样详情与区间统计':'采样详情';
+  let content='',facts='';
+  if(mode==='single'){
+    content='<div class="measure">'+seconds(single.t)+' <small>s</small></div>';
+    content+=channels.map((ch,c)=>{
+      const p=nearest(c,single.t);
+      return row(ch,p?(p.t!==single.t?'<span class="near" title="该通道最近有效记录与游标时刻有偏差">邻近 </span>':'')+'<strong>'+p.v.toFixed(2)+'</strong><small>'+ch.unit+'</small>':'无数据');
+    }).join('');
+    facts=detail(single,'T');
+  }else if(dual){
+    content='<div class="measure"><small>Δt </small>'+(b?signed(b.t-a.t):'—')+' <small>ms</small></div><div class="subline">A '+seconds(a.t)+' s　 B '+(b?seconds(b.t)+' s':'待选')+'</div>';
+    content+=channels.map((ch,c)=>{
+      const pa=nearest(c,a.t),pb=b&&nearest(c,b.t);
+      return row(ch,pa&&pb?'<small>Δ </small><strong>'+signed(+(pb.v-pa.v).toFixed(2))+'</strong><small>'+ch.unit+'</small>':(b?'无数据':'—'));
+    }).join('');
+    content+='<div class="seg toggle" aria-label="选择要移动的游标">'+['A','B'].map(k=>'<button data-edit="'+k+'" aria-pressed="'+(k===editing)+'">移动 '+k+'</button>').join('')+'</div>';
+    facts=detail(a,'A')+detail(b,'B');
+    if(b){
+      facts+=channels.map(ch=>{
+        const rows=ch.points.filter(p=>p.v!==null && p.t>=Math.min(a.t,b.t) && p.t<=Math.max(a.t,b.t)).map(p=>p.v);
+        return '<b>'+ch.name+' · 区间</b><p>'+(rows.length?'最小 '+Math.min(...rows).toFixed(2)+' / 最大 '+Math.max(...rows).toFixed(2)+' / 均值 '+(rows.reduce((v,s)=>v+s,0)/rows.length).toFixed(2)+' '+ch.unit:'无有效采样')+'</p>';
+      }).join('');
+    }
+  }else{content='<p class="empty">选择单游标或双游标开始测量。</p>'}
+  $('reading').innerHTML=content;$('facts').innerHTML=facts;
+}
+function render(){
+  document.querySelectorAll('[data-mode]').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.mode===mode));
+  document.querySelectorAll('[data-span]').forEach(btn=>btn.setAttribute('aria-pressed',+btn.dataset.span===span));
+  plots.forEach((_,c)=>drawPlot(c));drawNav();readout();
+  $('hint').textContent=mode==='dual'?'点击波形放置 '+editing+'，差值按 B − A 计算。':mode==='single'?'点击任一波形吸附到该通道的采样点，← → 逐点移动。':'选择时间窗口或拖动下方概览查看波形。';
+}
+$('modes').onclick=e=>{
+  const m=e.target.dataset.mode;if(!m || m===mode)return;
+  if(m==='dual' && !a){a={...single};editing='B'}
+  mode=m;render();
+};
+$('zooms').onclick=e=>{
+  if(!e.target.dataset.span)return;
+  span=+e.target.dataset.span;localize((mode==='dual'?(active()||a):mode==='single'?single:null)?.t??center);render();
+};
+$('style').onchange=render;
+$('reading').onclick=e=>{if(e.target.dataset.edit){editing=e.target.dataset.edit;render()}};
+function setPoint(c,p){
+  const chosen=point(c,p.t);
+  if(mode==='single')single=chosen;
+  else if(editing==='A')a=chosen;
+  else b=chosen;
+}
+plots.forEach((canvas,c)=>canvas.onclick=e=>{
+  if(mode==='off')return;
+  const rect=canvas.getBoundingClientRect(),px=e.clientX-rect.left,py=e.clientY-rect.top;
+  if(px<margin.l || px>rect.width-margin.r || py<margin.t || py>rect.height-margin.b)return;
+  const stamp=bounds()[0]+(px-margin.l)*span/(rect.width-margin.l-margin.r);
+  const p=nearest(c,stamp);
+  if(!p){$('hint').textContent='此处无有效采样点，保留上一次选择。';return}
+  setPoint(c,p);render();
+});
+function step(direction){
+  const cursor=active();if(!cursor || mode==='off')return;
+  const ch=channels[cursor.c],p=nearest(cursor.c,cursor.t);if(!p)return;
+  let i=p.i+direction;while(ch.points[i]?.v===null)i+=direction;
+  const next=ch.points[i];if(!next)return;setPoint(cursor.c,next);
+  if(next.t<bounds()[0] || next.t>bounds()[1])localize(next.t);render();
+}
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+plots.forEach(plot=>plot.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}});
+function pan(e){const rect=$('nav').getBoundingClientRect();localize(begin+(e.clientX-rect.left)*(end-begin)/rect.width);render()}
+$('nav').onpointerdown=e=>{$('nav').setPointerCapture(e.pointerId);pan(e)};
+$('nav').onpointermove=e=>{if($('nav').hasPointerCapture(e.pointerId))pan(e)};
+new ResizeObserver(render).observe(document.querySelector('.charts'));
+render();
+</script></body></html>

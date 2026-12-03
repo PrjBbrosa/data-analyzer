@@ -411,6 +411,7 @@ class CursorController(_CanvasBackref):
             self._hide_cursor_items(self._cursor_a_items)
             self._hide_cursor_items(self._cursor_b_items)
             self._hide_dual_cursor_extreme_markers()
+            self._retire_single_cursor_markers()
             self._dual_cursor_extreme_points = ()
             self.single_cursor_rows.emit([])
             self.dual_cursor_rows.emit([])
@@ -431,6 +432,7 @@ class CursorController(_CanvasBackref):
         self._hide_cursor_items(self._cursor_a_items)
         self._hide_cursor_items(self._cursor_b_items)
         self._hide_dual_cursor_extreme_markers()
+        self._retire_single_cursor_markers()
         self.draw_idle()
 
     def set_dual_cursor_mode(self, en):
@@ -442,6 +444,9 @@ class CursorController(_CanvasBackref):
         mode (D3 2026-08-16 revision).
         """
         self._dual = bool(en)
+        # Either direction retires the hover marker: entering dual, the
+        # single cursor is gone; leaving dual, the next hover redraws it.
+        self._retire_single_cursor_markers()
         if not en:
             self._hide_cursor_items(self._cursor_a_items)
             self._hide_cursor_items(self._cursor_b_items)
@@ -470,6 +475,7 @@ class CursorController(_CanvasBackref):
         self._hide_cursor_items(self._cursor_a_items)
         self._hide_cursor_items(self._cursor_b_items)
         self._hide_dual_cursor_extreme_markers()
+        self._retire_single_cursor_markers()
         self._dual_cursor_extreme_points = ()
         self.dual_cursor_info.emit("")
         self.dual_cursor_rows.emit([])
@@ -498,6 +504,9 @@ class CursorController(_CanvasBackref):
         ``clear()`` still does not reset ``_ax``/``_bx``.
         """
         parsed = _parse_placement_payload(payload)
+        # A View transaction invalidates the hover sample; the next hover
+        # regenerates it on the restored geometry.
+        self._retire_single_cursor_markers()
         if parsed is None:
             self._ax = None
             self._bx = None
@@ -741,7 +750,72 @@ class CursorController(_CanvasBackref):
         return x
 
     def data_x_from_viewport_pos(self, viewport_pos):
-        return self._cursor_data_x_from_viewport_pos(viewport_pos)
+        x = self._cursor_data_x_from_viewport_pos(viewport_pos)
+        if x is None or self._dual:
+            return x
+        # A single-cursor Pin lands on the record the hover showed.
+        return self._snap_native_cursor_x(viewport_pos, x)
+
+    def _snap_native_cursor_x(self, viewport_pos, x):
+        """Spec 2026-12-04 §5.2: snap to the pointer channel's nearest record.
+
+        Native TIME_MODE only. Subplot takes the channels on the hovered row;
+        overlay takes every native curve within the overlay pick radius. The
+        candidate nearest in scene Y wins. Each candidate maps exactly one
+        point (its nearest record) to the scene, so this stays O(channels)
+        on the hover path. No candidate -> ``x`` unchanged.
+        """
+        if self._is_custom_x_cursor():
+            return x
+        queries = getattr(self, "_native_queries", None) or {}
+        if not queries:
+            return x
+        scene_pos = self._viewport_pos_to_scene(viewport_pos)
+        if scene_pos is None:
+            return x
+        try:
+            py = float(scene_pos.y())
+        except (TypeError, ValueError):
+            return x
+        overlay = bool(getattr(self, "_overlay_mode", False))
+        row_handle = None if overlay else self._axis_handle_at_scene_pos(scene_pos)
+        if not overlay and row_handle is None:
+            return x
+        lines = getattr(self, "_channel_lines", None)
+        if lines is None:
+            return x
+        best = None
+        for channel_key, _name, pair in lines.composite_items():
+            query = queries.get(channel_key)
+            if query is None:
+                continue
+            handle, line = pair
+            if not overlay and handle is not row_handle:
+                continue
+            pdi = getattr(line, "plot_data_item", None)
+            if pdi is None or not pdi.isVisible():
+                continue
+            if query.is_closed():
+                continue
+            reading = query_native_cursor(query.series, x, mode="nearest")
+            if reading.value is None or reading.sample_time is None:
+                continue
+            vb = getattr(handle, "view_box", None)
+            if vb is None:
+                continue
+            mapped = self._map_view_points_to_scene(
+                vb,
+                np.asarray([reading.sample_time], dtype=float),
+                np.asarray([reading.value], dtype=float),
+            )
+            if mapped is None or not len(mapped):
+                continue
+            distance = abs(float(mapped[0, 1]) - py)
+            if overlay and distance > self._overlay_axes.pick_radius_px:
+                continue
+            if best is None or distance < best[0]:
+                best = (distance, float(reading.sample_time))
+        return x if best is None else best[1]
 
     def _handle_cursor_mouse_move(self, event_or_pos):
         if not self._cursor_visible:
@@ -765,6 +839,7 @@ class CursorController(_CanvasBackref):
             )
             self._set_cursor_items_pos(hover_items, x)
         else:
+            x = self._snap_native_cursor_x(viewport_pos, x)
             items = self._ensure_cursor_items(
                 "_cursor_line_items", color="#111827", width=1.0
             )
@@ -938,6 +1013,8 @@ class CursorController(_CanvasBackref):
             )
         reading = query_native_cursor(query.series, x, mode="nearest")
         if reading.value is None:
+            # Real states only (spec 2026-12-04 §5.1): no data, or several
+            # records at one instant. These keep their sentence.
             text = reading.text or "无数据"
             return (
                 f'<span style="color:{color};">{ch}: {text}</span>',
@@ -955,9 +1032,9 @@ class CursorController(_CanvasBackref):
                     content_revision=revision,
                 ),
             )
+        # A plain sample: value + unit on the face; sample time, Δt and the
+        # record number travel as fields for the tooltip / full mode.
         html = _format_single_cursor_channel_html(ch, reading.value, unit_s, color)
-        if reading.text:
-            html = f"{html} <span style=\"color:#64748b;\">{reading.text}</span>"
         return html, CursorDisplayChannel(
             identity=channel_key,
             source_label=source_label,
@@ -965,7 +1042,7 @@ class CursorController(_CanvasBackref):
             color=color,
             unit_suffix=unit_s,
             current_value=float(reading.value),
-            diagnostic=reading.text,
+            diagnostic="",
             sample_time=reading.sample_time,
             sample_delta_s=reading.delta_s,
             record_indices=reading.record_indices,
@@ -1021,6 +1098,15 @@ class CursorController(_CanvasBackref):
                 ))
         return row, extrema
 
+    def _retire_single_cursor_markers(self):
+        """Single entry for every path that invalidates the hover cursor.
+
+        Spec 2026-12-04 §6: dual on/off, hide, reset, placement restore and
+        Pin consume all retire the raw-sample markers here. A/B placement is
+        not touched.
+        """
+        self._hide_native_sample_markers()
+
     def _hide_native_sample_markers(self):
         for marker in getattr(self, "_native_sample_markers", []) or []:
             def hide_marker(item=marker):
@@ -1063,6 +1149,7 @@ class CursorController(_CanvasBackref):
             id(handle): marker for handle, marker in zip(handles, markers)
         }
         points = {id(marker): [] for marker in markers}
+        colors = {id(marker): [] for marker in markers}
         lines = getattr(self, "_channel_lines", None)
         for row in rows or ():
             if getattr(row, "read_mode", "") != "nearest":
@@ -1079,8 +1166,10 @@ class CursorController(_CanvasBackref):
             if marker is None:
                 continue
             points[id(marker)].append((float(sample_time), float(value)))
-        pen = pg.mkPen("#111827", width=1)
-        brush = pg.mkBrush("#1769e0")
+            colors[id(marker)].append(str(getattr(row, "color", "") or "#1769e0"))
+        # Spec 2026-12-04 §5.3: hollow ring in the channel colour (white
+        # fill, 2 px channel-coloured outline), one per channel reading.
+        fill = pg.mkBrush("#ffffff")
         for marker in markers:
             owned = points[id(marker)]
             if not owned:
@@ -1092,8 +1181,8 @@ class CursorController(_CanvasBackref):
                 [point[1] for point in owned],
                 symbol="o",
                 size=9,
-                pen=pen,
-                brush=brush,
+                pen=[pg.mkPen(color, width=2) for color in colors[id(marker)]],
+                brush=fill,
             )
             marker.setVisible(True)
 

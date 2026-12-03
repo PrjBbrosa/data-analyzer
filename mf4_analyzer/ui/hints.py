@@ -377,6 +377,20 @@ _HINTS = (
         priority=42,
     ),
     Hint(
+        id="time.sample_points",
+        text="放大到可分辨时，原生曲线标出采样点",
+        surface="discovery",
+        modes=frozenset({"time"}),
+        priority=42,
+    ),
+    Hint(
+        id="time.cursor_near",
+        text="游标值前≈：读的是最近一条记录",
+        surface="discovery",
+        modes=frozenset({"time"}),
+        priority=42,
+    ),
+    Hint(
         id="chart.toolbar_pan",
         text="窄工具栏：点左右箭头或滚轮查看更多",
         surface="discovery",

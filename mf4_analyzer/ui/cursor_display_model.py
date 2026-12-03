@@ -81,6 +81,8 @@ class CursorTableRow:
     branch_label: str = ""
     metric_texts: tuple[str, ...] = ()
     diagnostic: str = ""
+    # Secondary small-print line (native full mode: record · time · Δt).
+    detail: str = ""
 
 
 @dataclass(frozen=True)

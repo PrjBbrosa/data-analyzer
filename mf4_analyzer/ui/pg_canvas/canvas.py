@@ -119,6 +119,7 @@ from mf4_analyzer.ui.pg_canvas.annotations import AnnotationManager
 from mf4_analyzer.ui.pg_canvas.appearance import AppearanceManager
 from mf4_analyzer.ui.pg_canvas.cursor import CursorController
 from mf4_analyzer.ui.pg_canvas.pinned_cursor_overlay import PinnedCursorOverlay
+from mf4_analyzer.ui.pg_canvas.sample_points import SamplePointLayer
 from mf4_analyzer.ui.pg_canvas.ticks_math import (
     _quantize_range_key,
     _frame_to_nice,
@@ -430,6 +431,9 @@ class TimeDomainCanvasPG(QWidget):
         # envelope. Cleared with the chart so a closed source cannot be written
         # by a late frame.
         self._native_queries = {}
+        # Spec 2026-12-04 §4: per-channel "dots + dashed line" state for
+        # sparse native views. One owner object; the renderer only calls it.
+        self._sample_points = SamplePointLayer()
         # Raw X extents are immutable for one render generation.  The HDF
         # loader deliberately shares one time ndarray across every channel in
         # a raster, so key the finite-bounds scan by the array fingerprint and
@@ -916,6 +920,10 @@ class TimeDomainCanvasPG(QWidget):
                 self._native_queries[
                     _view_state_channel_key(data_id, name)
                 ] = meta["native_query"]
+            if meta and meta.get("sample_points") and not meta.get("companion_of"):
+                self._sample_points.register(
+                    _view_state_channel_key(data_id, name)
+                )
             if meta and meta.get("placeholder"):
                 layout_entries.append((
                     "placeholder",
@@ -1314,6 +1322,8 @@ class TimeDomainCanvasPG(QWidget):
         # last so callbacks see the fully-built axes_list / x_master.
         self._run_replot_callbacks()
         self.disable_interactive_quality()
+        if not defer_first_frame:
+            self._settle_sample_points_after_bind()
         self.schedule_idle_quality()
         if defer_first_frame:
             self._refresh_pending = True
@@ -2429,6 +2439,63 @@ class TimeDomainCanvasPG(QWidget):
         if xlim is not None:
             self._restore_primary_xlim(xlim, flush=flush)
 
+    def set_sample_points_enabled(self, enabled):
+        """The "显示采样点（放大时）" switch. Only point state and range keys drop."""
+        layer = self._sample_points
+        enabled = bool(enabled)
+        if layer.enabled == enabled:
+            return
+        layer.enabled = enabled
+        layer.reset_modes()
+        touched = layer.touched_keys()
+        for ck in touched:
+            self._last_range_key.pop(ck, None)
+        if touched:
+            # The ordinary settled path (buffered display window), not a
+            # bare visible-window refresh.
+            self._flush_pending_refresh()
+
+    def sample_points_enabled(self):
+        return bool(self._sample_points.enabled)
+
+    def _settle_sample_points_after_bind(self):
+        """Refresh once when a freshly bound sparse native line needs dots.
+
+        The non-deferred first frame is the bind envelope, which never goes
+        through ``_refresh_visible_data``. A channel that is already sparse
+        at full view would otherwise stay a plain line until the first
+        gesture. The pre-check is a binary search per eligible channel, so a
+        dense or non-native chart pays nothing. Deferred builds settle in
+        ``settle_view_restore``'s single refresh instead.
+        """
+        layer = self._sample_points
+        keys = layer.eligible_keys()
+        if not keys or self._primary_xaxis_ax is None:
+            return
+        try:
+            lo, hi = self._primary_xaxis_ax.get_xlim()
+        except Exception:
+            return
+        width = self._current_pixel_width()
+        for ck in keys:
+            query = self._native_queries.get(ck)
+            if query is None or getattr(query, "point_marker", False):
+                continue
+            try:
+                if query.is_closed():
+                    continue
+            except Exception:
+                continue
+            t = getattr(query, "display_x", None)
+            if t is None:
+                t = query.display_time
+            if layer.would_enter(
+                ck, t, (float(lo), float(hi)), width,
+                record_indices=getattr(query, "record_indices", None),
+            ):
+                self._refresh_visible_data()
+                return
+
     def settle_view_restore(self):
         """Close a View-restore transaction on the FINAL geometry.
 
@@ -3121,6 +3188,10 @@ class TimeDomainCanvasPG(QWidget):
         cache was dropped) keeps whatever it had; ``clear()`` / ``full_reset()``
         are what actually reset the set.
         """
+        # Point mode draws symbols the raster pixmap cannot carry (spec
+        # 2026-12-04 §7). It is decided before the interactive fast path.
+        if self._sample_points.is_active(ck):
+            return False
         if (
             DENSE_DISCRETE_POLICY_ENABLED
             and getattr(self._channel_render_profiles.get(ck), "strategy", None)
@@ -3517,6 +3588,7 @@ class TimeDomainCanvasPG(QWidget):
         self._channel_view_state_lines = {}
         self.channel_data = _ChannelKeyDict()
         self._native_queries = {}
+        self._sample_points.clear()
         self._invalidate_raw_x_bounds()
         self._channel_data_id = _ChannelKeyDict()
         self._companion_names = set()
@@ -4129,6 +4201,7 @@ class TimeDomainCanvasPG(QWidget):
                 self._last_range_key.pop(ck, None)
                 self._line_ink_state.pop(ck, None)
                 self._ink_raster_admitted.discard(ck)
+                self._sample_points.forget(ck)
             else:
                 self._last_range_key.pop(channel, None)
                 self._line_ink_state.pop(channel, None)
@@ -4141,6 +4214,7 @@ class TimeDomainCanvasPG(QWidget):
                     self._last_range_key.pop(ck, None)
                     self._line_ink_state.pop(ck, None)
                     self._ink_raster_admitted.discard(ck)
+                    self._sample_points.forget(ck)
         self._cursor.invalidate_custom_x_path_cache()
 
     def invalidate_monotonicity_cache(self, custom_xaxis_fid=None, custom_xaxis_ch=None):

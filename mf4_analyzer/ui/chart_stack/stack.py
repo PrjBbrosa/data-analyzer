@@ -46,6 +46,7 @@ from .cursor_display import (
     CursorDisplayOptions,
     CursorDisplaySettingsStore,
     FrequencyCursorChannel,
+    SamplePointSettingsStore,
     build_cursor_presentation,
     build_fft_cursor_presentation,
     build_frf_cursor_presentation,
@@ -104,6 +105,8 @@ class ChartStack(QWidget):
         super().__init__(parent)
         self._cursor_display_store = CursorDisplaySettingsStore(cursor_settings)
         self._cursor_display_options = self._cursor_display_store.load()
+        self._sample_point_store = SamplePointSettingsStore(cursor_settings)
+        self._sample_points_enabled = self._sample_point_store.load()
         self._cursor_rows_by_canvas = {}
         self._legacy_detail_pending = {}
         self._pending_fft_primary = {}
@@ -161,6 +164,8 @@ class ChartStack(QWidget):
         self._time_card = TimeChartCard(self.canvas_time)
         self.canvas_time.set_cursor_display_options(self._cursor_display_options)
         self._time_card.set_cursor_display_options(self._cursor_display_options)
+        self.canvas_time.set_sample_points_enabled(self._sample_points_enabled)
+        self._time_card.set_sample_points_enabled(self._sample_points_enabled)
         self._primary_plot_mode = self._time_card.plot_mode()
         self._primary_cursor_mode = self._time_card.cursor_mode()
         self._time_page = QWidget(self.stack)
@@ -413,6 +418,9 @@ class ChartStack(QWidget):
                 self._on_cursor_display_options_changed,
                 source_card=self._time_card,
             )
+        )
+        self._time_card.sample_points_changed.connect(
+            self._on_sample_points_changed
         )
         self._time_card.cursor_display_popover_geometry_changed.connect(
             partial(
@@ -1196,6 +1204,13 @@ class ChartStack(QWidget):
             canvas.set_source_label_resolver(self._source_label_resolver)
             self._secondary_card.set_cursor_display_options(
                 self._cursor_display_options
+            )
+            canvas.set_sample_points_enabled(self._sample_points_enabled)
+            self._secondary_card.set_sample_points_enabled(
+                self._sample_points_enabled
+            )
+            self._secondary_card.sample_points_changed.connect(
+                self._on_sample_points_changed
             )
             self._secondary_card.detach_toolbar(self._secondary_card).hide()
             self._secondary_card.detach_bottom_hint_bar(self._secondary_card).hide()
@@ -3050,6 +3065,20 @@ class ChartStack(QWidget):
             if cached is not None and cached[1] in {"frequency", "frf"}:
                 continue
             self._refresh_cursor_projection(canvas)
+
+    def sample_points_enabled(self):
+        return self._sample_points_enabled
+
+    def _on_sample_points_changed(self, enabled):
+        """One switch for both time panes; persisted (spec 2026-12-04 §4.2)."""
+        self._sample_points_enabled = bool(enabled)
+        self._sample_point_store.save(self._sample_points_enabled)
+        for card in (self._time_card, self._secondary_card):
+            if card is not None:
+                card.set_sample_points_enabled(self._sample_points_enabled)
+        for canvas in (self.canvas_time, self.secondary_canvas()):
+            if canvas is not None:
+                canvas.set_sample_points_enabled(self._sample_points_enabled)
 
     def _on_cursor_display_popover_geometry_changed(
         self, geometry, *, source_card

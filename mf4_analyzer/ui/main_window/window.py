@@ -5353,6 +5353,13 @@ class MainWindow(
                 appearance_meta["native_query"] = binding
                 appearance_meta["display_binding"] = binding
                 appearance_meta["point_marker"] = binding.point_marker
+                from ..sample_point_policy import sample_points_supported
+
+                # Spec 2026-12-04 §2: time axis only; Custom-X keeps its curve.
+                appearance_meta["sample_points"] = (
+                    applied_x.mode != CHANNEL_MODE
+                    and sample_points_supported(fd)
+                )
             if gid is not None:
                 appearance_meta["axis_group"] = gid
             primary_row = (

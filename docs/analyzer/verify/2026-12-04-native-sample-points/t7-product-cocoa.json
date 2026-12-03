@@ -1,0 +1,82 @@
+{
+  "command": "probe_sample_points",
+  "mode": "product",
+  "platform_plugin": "cocoa",
+  "cases": [
+    {
+      "rows": 1,
+      "off": {
+        "exposed": true,
+        "full_frame_p50_ms": 2.969958004541695,
+        "full_frame_p95_ms": 4.471150194876827,
+        "pan_p50_ms": 5.4373124949052,
+        "pan_p95_ms": 6.92506414707168,
+        "zoomed_frame_p50_ms": 2.0558749965857714,
+        "zoomed_frame_p95_ms": 2.236674804589711,
+        "active_channels": 0,
+        "symbols": 0
+      },
+      "on": {
+        "exposed": true,
+        "full_frame_p50_ms": 3.15220799529925,
+        "full_frame_p95_ms": 4.520032994332723,
+        "pan_p50_ms": 5.482958003995009,
+        "pan_p95_ms": 5.938537055044435,
+        "zoomed_frame_p50_ms": 1.8868750048568472,
+        "zoomed_frame_p95_ms": 2.2359917988069355,
+        "active_channels": 1,
+        "symbols": 243
+      }
+    },
+    {
+      "rows": 8,
+      "off": {
+        "exposed": true,
+        "full_frame_p50_ms": 8.289624995086342,
+        "full_frame_p95_ms": 8.752508196630515,
+        "pan_p50_ms": 10.963083506794646,
+        "pan_p95_ms": 11.997722899104701,
+        "zoomed_frame_p50_ms": 2.623332999064587,
+        "zoomed_frame_p95_ms": 3.125433000968769,
+        "active_channels": 0,
+        "symbols": 0
+      },
+      "on": {
+        "exposed": true,
+        "full_frame_p50_ms": 8.290959012811072,
+        "full_frame_p95_ms": 8.83905800874345,
+        "pan_p50_ms": 10.949750496365596,
+        "pan_p95_ms": 12.931008544546783,
+        "zoomed_frame_p50_ms": 3.361374998348765,
+        "zoomed_frame_p95_ms": 3.9523836050648242,
+        "active_channels": 8,
+        "symbols": 1022
+      }
+    },
+    {
+      "rows": 24,
+      "off": {
+        "exposed": true,
+        "full_frame_p50_ms": 19.74750000226777,
+        "full_frame_p95_ms": 20.457250004983507,
+        "pan_p50_ms": 21.510229496925604,
+        "pan_p95_ms": 21.92861434596125,
+        "zoomed_frame_p50_ms": 4.473458990105428,
+        "zoomed_frame_p95_ms": 5.201208399375901,
+        "active_channels": 0,
+        "symbols": 0
+      },
+      "on": {
+        "exposed": true,
+        "full_frame_p50_ms": 19.85054100805428,
+        "full_frame_p95_ms": 20.62441660091281,
+        "pan_p50_ms": 21.49508349975804,
+        "pan_p95_ms": 22.406837610469665,
+        "zoomed_frame_p50_ms": 7.334458001423627,
+        "zoomed_frame_p95_ms": 7.9424248018767685,
+        "active_channels": 24,
+        "symbols": 3066
+      }
+    }
+  ]
+}
