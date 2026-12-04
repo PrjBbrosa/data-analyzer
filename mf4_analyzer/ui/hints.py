@@ -293,6 +293,12 @@ _HINTS = (
         priority=35,
     ),
     Hint(
+        id="channel.cross_clock",
+        text="跨时钟运算可选栅格与对齐方法",
+        surface="discovery",
+        priority=35,
+    ),
+    Hint(
         id="channel.project_persistence",
         text="派生通道随项目保存",
         surface="discovery",
@@ -371,7 +377,7 @@ _HINTS = (
     ),
     Hint(
         id="time.native_samples",
-        text="游标读原始采样，不读包络",
+        text="原生游标读原始采样，不读包络",
         surface="discovery",
         modes=frozenset({"time"}),
         priority=42,
@@ -385,7 +391,7 @@ _HINTS = (
     ),
     Hint(
         id="time.cursor_near",
-        text="游标值前≈：读的是最近一条记录",
+        text="游标≈表示近邻记录或共轴插值",
         surface="discovery",
         modes=frozenset({"time"}),
         priority=42,

@@ -14,6 +14,8 @@ import pytest
 
 from mf4_analyzer.io.shared_axis_alignment import (
     REFERENCE_COVERAGE_MIN,
+    RECORDING_GAP_STEPS,
+    SNAP_TOLERANCE_STEPS,
     _deviation,
     _extreme_flags,
     select_reference,
@@ -31,7 +33,7 @@ def _tolerance(axis, slot):
     gaps = np.diff(axis)
     left = gaps[slot - 1] if slot > 0 else 0.0
     right = gaps[slot] if slot < axis.size - 1 else 0.0
-    return max(left, right)
+    return min(max(left, right), SNAP_TOLERANCE_STEPS * np.median(gaps))
 
 
 # --- C1-C4 (spec §1) -------------------------------------------------------
@@ -263,6 +265,57 @@ def test_endpoint_hold_is_counted():
     assert result.values[0] == 7.0
 
 
+def test_no_samples_can_land_on_the_reference():
+    axis = np.arange(200, 10001) / 1000
+    result = snap_to_axis(axis, np.array([0.0, 10.1]), np.array([1.0, 2.0]))
+
+    assert result.kind == "no-sample"
+    assert result.values.size == result.slots.size == result.offset_s.size == 0
+    assert result.counts["snapped_count"] == 0
+    assert result.counts["outside_reference_count"] == 2
+
+
+def test_samples_inside_reference_gap_keep_their_recorded_time():
+    fast = np.r_[np.arange(0, 4001), np.arange(6000, 10001)] / 1000
+    slow = np.arange(0, 1001) / 100
+    reference = select_reference([(fast, fast), (slow, slow)], coverage_min=0.75)
+    assert reference.index == 0
+
+    result = snap_to_axis(reference, slow, slow)
+
+    gap_samples = slow[(slow > 4) & (slow < 6)]
+    measured_time = reference.axis[result.slots]
+    measured_values = result.values[result.slots]
+    np.testing.assert_array_equal(measured_values[(measured_time > 4) & (measured_time < 6)],
+                                  gap_samples)
+    np.testing.assert_array_equal(measured_time[(measured_values > 4) & (measured_values < 6)],
+                                  gap_samples)
+    cap = SNAP_TOLERANCE_STEPS * reference.reason["median_dt"]
+    assert result.counts["max_shift_s"] <= cap
+    assert np.max(np.abs(measured_values - measured_time)) <= cap
+
+
+def test_irregular_clock_caps_shift_without_creating_a_recording_gap():
+    axis = np.array([0, 1, 2, 3, 8, 9, 10, 11], dtype=float)
+    raw = np.array([3.1, 3.5, 4.5, 5.4, 5.5, 8.0])
+    result = snap_to_axis(axis, raw, raw)
+
+    assert result.counts["outside_reference_count"] == 2
+    assert result.counts["max_shift_s"] <= 2.25
+    assert 5.4 not in result.values[result.slots]
+    assert 5.5 not in result.values[result.slots]
+
+
+def test_reference_coverage_discounts_a_large_recording_gap():
+    fast = np.r_[np.arange(0, 4001), np.arange(6000, 10001)] / 1000
+    slow = np.arange(0, 1001) / 100
+
+    reference = select_reference([(fast, fast), (slow, slow)])
+
+    assert reference.index == 1
+    assert reference.reason["eligible_count"] == 1
+
+
 def _sequential_oracle(slots, t, g, dev, extreme, axis, starts, guard_on=True):
     """Plain sample-by-sample reading of spec §4.3 steps 3-5 (test oracle).
 
@@ -417,6 +470,15 @@ def _oracle_snap(axis, t, v):
         np.where(near > 0, gaps[np.clip(near - 1, 0, n - 2)], 0.0),
         np.where(near < n - 1, gaps[np.clip(near, 0, n - 2)], 0.0),
     )
+    median = np.median(gaps)
+    tol = np.minimum(tol, SNAP_TOLERANCE_STEPS * median)
+    for i, gap in enumerate(gaps):
+        if gap > RECORDING_GAP_STEPS * median:
+            for j, raw in enumerate(t):
+                if axis[i] < raw < axis[i + 1]:
+                    tol[j] = 0.0
+                else:
+                    tol[j] = min(tol[j], abs(raw - axis[i]), abs(raw - axis[i + 1]))
     keep = np.flatnonzero(np.abs(axis[near] - t) <= tol)
     slots = near[keep].astype(np.int64)
     dev = _deviation(v)[keep]

@@ -15,8 +15,8 @@ Stable top-level keys (exactly :data:`PROJECT_PAYLOAD_KEYS`):
 
 * ``schema_version`` — codec version. 4 is the default write version; 5 is
   written only when a file row carries channel-edit recipes. 6 is written
-  only when a row carries a native sampling policy, physical key, alignment
-  intent, or suspended channel. Ordinary projects stay 4 or 5. Not user content.
+  when a row carries a native sampling policy, physical key, alignment
+  intent, or suspended channel. 7 is used for cross-clock derive recipes.
 * ``active_file`` — navigator active fid.
 * ``current_mode`` — persisted chart mode (``time`` / analysis sections;
   UltraView is not a source workspace and falls back to ``time`` on load).
@@ -25,8 +25,8 @@ Stable top-level keys (exactly :data:`PROJECT_PAYLOAD_KEYS`):
   absent in older v3 documents), ``dbc_refs[{path_abs, path_rel}]``,
   ``channel_order`` (navigator order is semantic), optional
   ``channel_edits`` (ordered derive/remove recipes, omitted when empty).
-  A document whose any file row has a non-empty log is written as schema 5;
-  every other document stays schema 4.
+  The native policy and cross-clock recipe features raise the write version
+  only when used.
 * ``views`` — TimeDomain ``ViewState.to_dict()`` rows (name, tab_color,
   view_id, attached_file_ids, checked, hidden_channels, colors, plot_mode,
   cursor_mode, xlim, ylims, overlay_primary, axis_opts, remarks,
@@ -86,7 +86,8 @@ from .view_state import (
 SCHEMA_VERSION = 4
 CHANNEL_EDIT_SCHEMA_VERSION = 5
 NATIVE_POLICY_SCHEMA_VERSION = 6
-SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6}
+CROSS_CLOCK_RECIPE_SCHEMA_VERSION = 7
+SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7}
 _PERSISTED_RUNTIME_KEYS = frozenset({
     "samples",
     "sample_cache",
@@ -261,7 +262,7 @@ class ProjectDocument:
     analysis_views: dict = field(default_factory=dict)
     filter: dict | None = None
     ultraview: dict | None = None
-    # Load-time mark for schema 1–5. Not written back, so a resave stays 4 or 5.
+    # Runtime recovery hint; the save path computes its schema from content.
     recovery: str = ""
 
 
@@ -279,6 +280,12 @@ def _has_native_policy(doc: ProjectDocument) -> bool:
 
 
 def _payload_schema(doc: ProjectDocument) -> int:
+    if any(
+        isinstance(item, dict) and "cross_clock" in item
+        for row in doc.files
+        for item in (row.channel_edits or ())
+    ):
+        return CROSS_CLOCK_RECIPE_SCHEMA_VERSION
     if _has_native_policy(doc):
         return NATIVE_POLICY_SCHEMA_VERSION
     if any(getattr(row, "channel_edits", None) for row in doc.files):

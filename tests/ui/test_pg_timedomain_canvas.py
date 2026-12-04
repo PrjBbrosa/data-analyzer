@@ -4387,6 +4387,56 @@ class TestTimeDomainCanvasPGCursorParity:
     # mf4_analyzer.ui.plot_helpers, used by both the pg cursor and any
     # caller that previously compared against the mpl implementation.
 
+    def test_shared_mf4_cursor_projects_interpolated_and_shifted_samples(self, qapp, qtbot):
+        from mf4_analyzer.io.sample_origin import SampleOrigin
+        from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
+        from mf4_analyzer.ui.chart_stack.cursor_pill import CursorPill
+        from mf4_analyzer.ui.cursor_display_model import CursorDisplayOptions
+
+        t = np.arange(5, dtype=float)
+        origin = SampleOrigin(
+            len(t), np.array([1, 3], dtype=np.int32),
+            np.array([0.002, 0.0], dtype=np.float32),
+        )
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.plot_channels([
+            ("MF4", True, t, t, "#1769e0", "Nm", "mf4",
+             {"measured_rows": origin.measured_mask(), "sample_origin": origin}),
+            ("CSV", True, t, t, "#1769e0", "Nm", "csv"),
+        ])
+        pill = CursorPill(canvas)
+
+        for x in (0.0, 2.0):
+            rows = canvas.evaluate_single_cursor(x)
+            projection = build_cursor_presentation(
+                rows, CursorDisplayOptions(), cursor_mode="single", x_mode="time",
+                mini=True,
+            )
+            blocks = {block.channel_label: block for block in projection.blocks}
+            assert blocks["MF4"].metric_texts[0].startswith("≈ ")
+            assert not blocks["CSV"].metric_texts[0].startswith("≈ ")
+            assert "插值点，非测量值" in projection.tooltip
+            pill.set_display_projection(projection)
+            assert "插值点，非测量值" in pill.toolTip()
+
+        rows = canvas.evaluate_single_cursor(1.0)
+        assert rows[0].sample_delta_s == pytest.approx(0.002)
+        assert rows[1].sample_delta_s is None and rows[1].read_mode == ""
+        projection = build_cursor_presentation(
+            rows, CursorDisplayOptions(), cursor_mode="single", x_mode="time", mini=False,
+        )
+        assert "≈" not in projection.html
+        assert "原始时间 1.0020 s" in projection.tooltip
+        assert "Δt +2 ms" in projection.tooltip
+
+        projection = build_cursor_presentation(
+            canvas.evaluate_dual_cursor(1.0, 2.0), CursorDisplayOptions(),
+            cursor_mode="dual", x_mode="time", mini=False,
+        )
+        assert "≈ " in projection.html
+        assert "插值点，非测量值" in projection.tooltip
+
     def test_single_cursor_html_preserves_full_channel_name_like_dual_cursor(self, qapp):
         from PyQt5.QtCore import QCoreApplication
 

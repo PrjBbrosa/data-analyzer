@@ -113,6 +113,61 @@ _OPTIONAL_KEYS = frozenset({
 
 
 @dataclass(frozen=True)
+class CrossClockIntent:
+    grid: str
+    methods: tuple[str, str]
+    input_axes: tuple[str, str]
+    step_s: float | None = None
+    representations: tuple[str, str] = ("physical", "physical")
+
+    @classmethod
+    def from_dict(cls, raw):
+        if not isinstance(raw, dict) or type(raw.get("version")) is not int or raw["version"] != 1:
+            raise RecipeError("unrecognized")
+        _reject_unknown(raw, {"version", "grid", "methods", "input_axes", "step_s", "representations"})
+        grid = _text(raw.get("grid"), "grid")
+        if grid not in {"a", "b", "fastest", "fixed"}:
+            raise RecipeError("unrecognized")
+        methods = raw.get("methods")
+        axes = raw.get("input_axes")
+        if not isinstance(methods, (list, tuple)) or len(methods) != 2:
+            raise RecipeError("unrecognized")
+        methods = tuple(_text(method, "method") for method in methods)
+        if any(method not in {"linear", "zoh"} for method in methods):
+            raise RecipeError("unrecognized")
+        if not isinstance(axes, (list, tuple)) or len(axes) != 2:
+            raise RecipeError("unrecognized")
+        axes = tuple(_text(axis, "axis") for axis in axes)
+        if axes[0] == axes[1]:
+            raise RecipeError("unrecognized")
+        step = raw.get("step_s")
+        if grid == "fixed":
+            step = _finite_number(step)
+            if step <= 0:
+                raise RecipeError("unrecognized")
+        elif step is not None:
+            raise RecipeError("unrecognized")
+        reps = raw.get("representations", ("physical", "physical"))
+        if not isinstance(reps, (list, tuple)) or len(reps) != 2:
+            raise RecipeError("unrecognized")
+        reps = tuple(_text(rep, "representation") for rep in reps)
+        if any(rep not in _REPRESENTATIONS for rep in reps):
+            raise RecipeError("unrecognized")
+        return cls(grid, methods, axes, step, reps)
+
+    def to_dict(self):
+        raw = {
+            "version": 1, "grid": self.grid, "methods": list(self.methods),
+            "input_axes": list(self.input_axes),
+        }
+        if self.step_s is not None:
+            raw["step_s"] = self.step_s
+        if self.representations != ("physical", "physical"):
+            raw["representations"] = list(self.representations)
+        return raw
+
+
+@dataclass(frozen=True)
 class DeriveEntry:
     name: str
     unit: str
@@ -130,6 +185,7 @@ class DeriveEntry:
     source_revision: str | None = None
     apply_status: str | None = None
     input_tokens: tuple | None = None
+    cross_clock: CrossClockIntent | None = None
 
     def inputs(self) -> tuple[str, ...]:
         if self.kind == "single":
@@ -190,6 +246,8 @@ class DeriveEntry:
             if self.b is not None:
                 payload["b"] = self.b
         payload.update(_present_alignment(self))
+        if self.cross_clock is not None:
+            payload["cross_clock"] = self.cross_clock.to_dict()
         return payload
 
 
@@ -290,7 +348,7 @@ def make_single(name, unit, fn, src, param, *, axis=None, method=None,
 
 def make_dual(name, unit, fn, a, b, *, axis=None, method=None, segment=None,
               representation=None, source_revision=None, apply_status=None,
-              input_tokens=None) -> DeriveEntry:
+              input_tokens=None, cross_clock=None) -> DeriveEntry:
     fn = _text(fn, "fn")
     if fn not in DUAL_FNS:
         raise RecipeError("unrecognized", f"不支持的双通道运算: {fn}")
@@ -308,12 +366,13 @@ def make_dual(name, unit, fn, a, b, *, axis=None, method=None, segment=None,
         source_revision=None if source_revision is None else _text(source_revision, "source_revision"),
         apply_status=None if apply_status is None else _text(apply_status, "apply_status"),
         input_tokens=None if input_tokens is None else tuple(input_tokens),
+        cross_clock=cross_clock,
     )
 
 
 def make_expression(name, unit, expr, a=None, b=None, *, axis=None, method=None,
                     segment=None, representation=None, source_revision=None,
-                    apply_status=None, input_tokens=None) -> DeriveEntry:
+                    apply_status=None, input_tokens=None, cross_clock=None) -> DeriveEntry:
     return DeriveEntry(
         name=_text(name, "name"),
         unit=_unit(unit),
@@ -328,6 +387,7 @@ def make_expression(name, unit, expr, a=None, b=None, *, axis=None, method=None,
         source_revision=None if source_revision is None else _text(source_revision, "source_revision"),
         apply_status=None if apply_status is None else _text(apply_status, "apply_status"),
         input_tokens=None if input_tokens is None else tuple(input_tokens),
+        cross_clock=cross_clock,
     )
 
 
@@ -345,15 +405,17 @@ def derive_from_dict(raw) -> DeriveEntry:
             **alignment,
         )
     if kind == "dual":
-        _reject_unknown(raw, {"op", "name", "unit", "kind", "fn", "a", "b"} | _OPTIONAL_KEYS)
+        _reject_unknown(raw, {"op", "name", "unit", "kind", "fn", "a", "b", "cross_clock"} | _OPTIONAL_KEYS)
         return make_dual(
             raw.get("name"), raw.get("unit"), raw.get("fn"), raw.get("a"), raw.get("b"),
+            cross_clock=CrossClockIntent.from_dict(raw["cross_clock"]) if "cross_clock" in raw else None,
             **alignment,
         )
     if kind == "expression":
-        _reject_unknown(raw, {"op", "name", "unit", "kind", "expr", "a", "b"} | _OPTIONAL_KEYS)
+        _reject_unknown(raw, {"op", "name", "unit", "kind", "expr", "a", "b", "cross_clock"} | _OPTIONAL_KEYS)
         return make_expression(
             raw.get("name"), raw.get("unit"), raw.get("expr"), raw.get("a"), raw.get("b"),
+            cross_clock=CrossClockIntent.from_dict(raw["cross_clock"]) if "cross_clock" in raw else None,
             **alignment,
         )
     raise RecipeError("unrecognized")

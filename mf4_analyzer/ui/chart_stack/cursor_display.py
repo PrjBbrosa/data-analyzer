@@ -180,12 +180,12 @@ def _native_offset(channel):
 
 
 def _single_time_value_text(channel, unit) -> str:
-    """Spec 2026-12-04 §5.1: ``≈`` marks a reading from a nearby record."""
+    """Mark readings from nearby records and interpolated shared-axis rows."""
     multiple = _native_multiple_count(channel)
     if multiple:
         return f"×{multiple}"
     text = _formatted(channel.current_value, unit)
-    if _native_offset(channel) is not None:
+    if _native_offset(channel) is not None or channel.read_mode == "shared-interpolated":
         return f"{_NEAR} {text}"
     return text
 
@@ -195,6 +195,22 @@ def _native_note(channel) -> str:
     if delta is None:
         return ""
     return f"最近记录与游标相差 {native_delta_text(delta)}"
+
+
+def _shared_sample_note(channel):
+    if channel.read_mode == "shared-interpolated":
+        return "插值点，非测量值"
+    if channel.read_mode == "shared-sample":
+        return (f"原始时间 {channel.sample_time:.4f} s"
+                f" · Δt {native_delta_text(channel.sample_delta_s)}")
+    return ""
+
+
+def _time_stat_text(channel, attr, unit=""):
+    text = _formatted(getattr(channel, attr), unit)
+    if attr == "delta" and channel.read_mode == "shared-interpolated":
+        return f"{_NEAR} {text}"
+    return text
 
 
 def _native_detail(channel) -> str:
@@ -215,12 +231,15 @@ def _native_detail(channel) -> str:
 
 def _time_rows(channel, options, cursor_mode, mini):
     name = _face_name(channel)
+    sample_note = _shared_sample_note(channel)
     if cursor_mode == "single":
         value = _single_time_value_text(channel, channel.unit_suffix)
         tooltip = [CursorDisplayRow(name, value)]
         note = _native_note(channel)
         if note:
             tooltip.append(CursorDisplayRow("", note, role="note"))
+        if sample_note:
+            tooltip.append(CursorDisplayRow("", sample_note, role="sample-note"))
         if mini:
             return (CursorDisplayRow(_DOT_MARKER, value),), tuple(tooltip)
         visible = [CursorDisplayRow(name, value)]
@@ -230,9 +249,11 @@ def _time_rows(channel, options, cursor_mode, mini):
         return tuple(visible), tuple(tooltip)
     stats = []
     for label, attr in enabled_value_fields(options):
-        row = CursorDisplayRow(label, _formatted(getattr(channel, attr), channel.unit_suffix))
+        row = CursorDisplayRow(label, _time_stat_text(channel, attr, channel.unit_suffix))
         stats.append(row)
     tooltip = tuple(stats) if stats else (_identity_row(name),)
+    if sample_note and options.show_delta_value:
+        tooltip += (CursorDisplayRow("", sample_note, role="sample-note"),)
     if mini:
         priority = _priority_stat(stats)
         if priority is None:
@@ -549,10 +570,16 @@ _TABLE_SECONDARY_COLOR = "#94a3b8"
 
 def _shared_value_cell(width, value, *, color, bold=False, top_pad="0"):
     weight = "font-weight:700;" if bold else ""
+    value_html = escape(value)
+    if value.startswith(f"{_NEAR} "):
+        value_html = (
+            f'<span style="color:{_TABLE_SECONDARY_COLOR};">{_NEAR}</span>'
+            f' {escape(value[2:])}'
+        )
     return (
         f'<td width="{int(width)}" align="right" '
         f'style="padding-top:{top_pad};color:{color};{_VALUE_FONT_STYLE}{weight}">'
-        f'{escape(value)}</td>'
+        f'{value_html}</td>'
     )
 
 
@@ -740,7 +767,7 @@ def _tooltip(blocks: Iterable[CursorDisplayBlock]) -> str:
         lines.append(block.qualified_label)
         branch = ""
         for row in block.tooltip_rows:
-            if row.role in {"note", "detail"}:
+            if row.role in {"note", "detail", "sample-note"}:
                 lines.append(row.value)
                 continue
             if row.role == "branch" or (not row.value and row.label not in {_DOT_MARKER}):
@@ -810,7 +837,7 @@ def build_cursor_presentation(
                 table_rows.append(CursorTableRow(detail=detail))
         else:
             table_rows.append(CursorTableRow(metric_texts=tuple(
-                _formatted(getattr(channel, attr)) for _label, attr in displayed_fields
+                _time_stat_text(channel, attr) for _label, attr in displayed_fields
             )))
         if channel.diagnostic and _native_multiple_count(channel) and not mini:
             # "×N" sits in the value slot; the per-record list needs the

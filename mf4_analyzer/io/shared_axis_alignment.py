@@ -5,8 +5,9 @@ Pure NumPy: no pandas, asammdf or Qt. ``loader.py`` reads channels, calls
 assembles the DataFrame and diagnostics.
 
 Contract: ``docs/analyzer/specs/2026-12-04-mf4-shared-axis-value-preserving-alignment-spec.md``
-§4. In short: the reference axis is the real timestamps of the finest
-sufficiently covering clock; every raw sample is placed, in order, on its
+§4. In short: the reference axis starts with the real timestamps of the finest
+sufficiently covering clock; other clocks may supply timestamps inside its
+recording gaps. Each eligible raw sample is placed, in order, on its
 nearest axis slot with its value unchanged; collisions move to the next free
 slot within the local tolerance, and only when that fails is one of the two
 samples dropped (larger deviation wins, the channel's finite max/min never
@@ -19,8 +20,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-# Calibrated value, not a knob: see spec §4.2 and the T0 probe record.
+# Calibrated values, not knobs: see spec §4.2–4.3 and the follow-up probe.
 REFERENCE_COVERAGE_MIN = 0.95
+SNAP_TOLERANCE_STEPS = 2.25
+RECORDING_GAP_STEPS = 8.0
 
 SAMPLE_ORIGIN_POLICY = "shared-rate-snap-v2"
 
@@ -30,22 +33,34 @@ class ReferenceChoice:
     index: int
     axis: np.ndarray
     reason: dict
+    gap_edges: np.ndarray
 
 
 @dataclass(frozen=True)
 class SnapResult:
     values: np.ndarray
-    kind: str  # "identity" | "snap"
+    kind: str  # "identity" | "snap" | "no-sample"
     slots: np.ndarray | None = None  # int32, strictly increasing
     offset_s: np.ndarray | None = None  # float32, raw time - axis time
     sample_index: np.ndarray | None = None  # raw sample index per slot (diagnostic)
     counts: dict = field(default_factory=dict)
 
 
-def _median_dt(unique_time):
-    if unique_time.size < 2:
-        return float("inf")
-    return float(np.median(np.diff(unique_time)))
+@dataclass(frozen=True)
+class _Clock:
+    time: np.ndarray
+    unique: np.ndarray
+    median: float
+    gap_indices: np.ndarray
+    gap_duration: float
+
+    @classmethod
+    def from_time(cls, time):
+        unique = _sorted_unique(time)
+        steps = np.diff(unique)
+        median = float(np.median(steps)) if steps.size else float("inf")
+        gaps = np.flatnonzero(steps > RECORDING_GAP_STEPS * median)
+        return cls(time, unique, median, gaps, float(steps[gaps].sum()))
 
 
 def _sorted_unique(time):
@@ -58,14 +73,17 @@ def _sorted_unique(time):
     return time if keep.all() else time[keep]
 
 
-def select_reference(series, *, coverage_min=REFERENCE_COVERAGE_MIN):
+def select_reference(series, *, coverage_min=REFERENCE_COVERAGE_MIN, reserve_gap_rows=None):
     """Pick the reference clock (spec §4.2).
 
     ``series`` is a sequence of ``(time, values)`` with non-decreasing finite
     time. Candidates need at least two distinct timestamps. Among channels
-    whose span covers ``coverage_min`` of the union span, the smallest median
-    step wins; ties go to more points, then to the earlier entry. With no
-    eligible channel the best-covering one is used.
+    whose span, excluding recording gaps, covers ``coverage_min`` of the
+    union span, the smallest median step wins. Ties go to more points, then
+    to the earlier entry. With no eligible channel the best-covering one is
+    used. Only actual timestamps from other clocks can fill its gaps.
+    An optional admission callback receives the candidate row count before
+    the augmented axis and its sorting buffers are allocated.
 
     The median step is taken over distinct timestamps: v2 keeps duplicate
     timestamps, and a burst of duplicates must not make a clock look fast.
@@ -73,12 +91,13 @@ def select_reference(series, *, coverage_min=REFERENCE_COVERAGE_MIN):
     """
     times = [np.asarray(time, dtype=np.float64) for time, _values in series]
     clock_of = []
-    clocks = []  # (time, unique, median)
+    clocks = []
     for time in times:
         found = -1
-        for c, (ref_time, _u, _m) in enumerate(clocks):
+        for c, clock in enumerate(clocks):
+            ref_time = clock.time
             if ref_time is time or (
-                ref_time.shape == time.shape
+                time.size > 0 and ref_time.shape == time.shape
                 and ref_time[0] == time[0]
                 and ref_time[-1] == time[-1]
                 and np.array_equal(ref_time, time)
@@ -86,11 +105,10 @@ def select_reference(series, *, coverage_min=REFERENCE_COVERAGE_MIN):
                 found = c
                 break
         if found < 0:
-            unique = _sorted_unique(time)
-            clocks.append((time, unique, _median_dt(unique)))
+            clocks.append(_Clock.from_time(time))
             found = len(clocks) - 1
         clock_of.append(found)
-    uniques = [clocks[c][1] for c in clock_of]
+    uniques = [clocks[c].unique for c in clock_of]
     candidates = [i for i, u in enumerate(uniques) if u.size >= 2]
     if not candidates:
         raise ValueError("no reference candidate with two distinct timestamps")
@@ -100,10 +118,11 @@ def select_reference(series, *, coverage_min=REFERENCE_COVERAGE_MIN):
     coverage = {}
     for i in candidates:
         u = uniques[i]
-        coverage[i] = 1.0 if span <= 0 else float(u[-1] - u[0]) / span
+        gap_duration = clocks[clock_of[i]].gap_duration
+        coverage[i] = max(0.0, float(u[-1] - u[0] - gap_duration)) / span
     eligible = [i for i in candidates if coverage[i] >= coverage_min]
     pool = eligible or [max(candidates, key=lambda i: (coverage[i], -i))]
-    medians = {i: clocks[clock_of[i]][2] for i in pool}
+    medians = {i: clocks[clock_of[i]].median for i in pool}
     best = min(pool, key=lambda i: (medians[i], -int(times[i].size), i))
     reason = {
         "median_dt": medians[best],
@@ -111,9 +130,26 @@ def select_reference(series, *, coverage_min=REFERENCE_COVERAGE_MIN):
         "eligible_count": len(eligible),
     }
     axis = uniques[best]
+    gap_indices = clocks[clock_of[best]].gap_indices
+    gap_edges = axis[gap_indices[:, None] + np.array([0, 1])]
+    if gap_indices.size:
+        additions = []
+        for c, clock in enumerate(clocks):
+            unique = clock.unique
+            if c == clock_of[best] or unique.size < 2:
+                continue
+            starts = np.searchsorted(unique, gap_edges[:, 0], side="right")
+            stops = np.searchsorted(unique, gap_edges[:, 1], side="left")
+            additions.extend(unique[a:b] for a, b in zip(starts, stops) if a < b)
+        if additions:
+            if reserve_gap_rows is not None:
+                reserve_gap_rows(sum(part.size for part in additions))
+            axis = np.unique(np.concatenate([axis, *additions]))
+    reason["recording_gap_count"] = int(gap_indices.size)
+    reason["inserted_timestamp_count"] = int(axis.size - uniques[best].size)
     if axis is times[best]:
         axis = axis.copy()
-    return ReferenceChoice(index=int(best), axis=axis, reason=reason)
+    return ReferenceChoice(index=int(best), axis=axis, reason=reason, gap_edges=gap_edges)
 
 
 def _deviation(values):
@@ -393,7 +429,14 @@ def snap_to_axis(axis, time, values, *, extreme_guard=True):
     ``extreme_guard=False`` leaves only the deviation rule; it exists so the
     probe and the I2 counter-example test can show what the guard prevents.
     Product code never turns it off.
+    When no sample falls within tolerance, the result has empty arrays and
+    kind "no-sample"; the caller can skip the channel.
+    A ReferenceChoice carries the nominal step and original gap bounds even
+    after observed timestamps have been inserted.
     """
+    reference = axis if isinstance(axis, ReferenceChoice) else None
+    if reference is not None:
+        axis = reference.axis
     axis = np.asarray(axis, dtype=np.float64)
     time = np.asarray(time, dtype=np.float64)
     values = np.asarray(values, dtype=np.float64)
@@ -429,7 +472,26 @@ def snap_to_axis(axis, time, values, *, extreme_guard=True):
         del has_left
         has_right = nearest < n - 1
         np.maximum(tol, np.where(has_right, gaps[np.minimum(nearest, n - 2)], 0.0), out=tol)
-        del has_right, gaps
+        del has_right
+        if reference is None:
+            median = float(np.median(gaps))
+            gap_indices = np.flatnonzero(gaps > RECORDING_GAP_STEPS * median)
+            gap_edges = axis[gap_indices[:, None] + np.array([0, 1])]
+        else:
+            median = reference.reason["median_dt"]
+            gap_edges = reference.gap_edges
+        del gaps
+        np.minimum(tol, SNAP_TOLERANCE_STEPS * median, out=tol)
+        if gap_edges.size:
+            # In a recording gap, only the sample's exact timestamp can
+            # receive it. Outside, cap movement at the closest gap edge.
+            edges = gap_edges.ravel()
+            region = np.searchsorted(edges, time, side="right")
+            left_edge = edges[np.maximum(region - 1, 0)]
+            right_edge = edges[np.minimum(region, edges.size - 1)]
+            boundary = np.minimum(np.abs(time - left_edge), np.abs(right_edge - time))
+            np.minimum(tol, boundary, out=tol)
+            tol[region % 2 == 1] = 0.0
     else:
         nearest[:] = 0
         tol = np.zeros(m, dtype=np.float64)
@@ -438,6 +500,15 @@ def snap_to_axis(axis, time, values, *, extreme_guard=True):
     inside = dist <= tol
     del dist
     counts["outside_reference_count"] = int(m - np.count_nonzero(inside))
+    if counts["outside_reference_count"] == m:
+        return SnapResult(
+            values=np.empty(0, dtype=np.float64),
+            kind="no-sample",
+            slots=np.empty(0, dtype=np.int32),
+            offset_s=np.empty(0, dtype=np.float32),
+            sample_index=np.empty(0, dtype=np.intp),
+            counts=counts,
+        )
 
     all_inside = counts["outside_reference_count"] == 0
     keep_idx = None if all_inside else np.flatnonzero(inside)
@@ -478,8 +549,6 @@ def snap_to_axis(axis, time, values, *, extreme_guard=True):
     final_slots = slots[placed]
     placed_values = v_in[placed]
     placed_time = t_in[placed]
-    if final_slots.size == 0:
-        raise ValueError("no sample within the reference range")
     out = np.interp(axis, axis[final_slots], placed_values)
     out[final_slots] = placed_values
     offsets = placed_time - axis[final_slots]

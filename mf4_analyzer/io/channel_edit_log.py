@@ -38,7 +38,11 @@ REASON_TEXT = {
     "expression_all_invalid": "表达式结果全部无效",
     "upstream_skipped": "依赖的上游配方被跳过",
     "unrecognized": "条目无法识别",
-    "cross_clock": "跨时钟：请指定目标轴、对齐方法和段。当前未应用",
+    "cross_clock": "输入时钟不同。请在通道编辑器选择计算栅格及 A、B 的对齐方法",
+    "cross_clock_method": "请选择 A、B 的对齐方法。未知信号类型需要显式选择",
+    "cross_clock_step": "固定步长必须为可分辨的有限正数（秒）",
+    "cross_clock_empty": "两路输入在共同有效时间内没有可计算的格点",
+    "cross_clock_reset": "时间回退后的区段与先前记录重叠，无法确定配对。请使用单一连续记录",
     "known_gap": "已知缺口不能跨接。请选择段后再计算",
     "source_changed": "来源已变化。请按当前物理通道重新确认后再计算",
     "identity_unresolved": "物理通道不在当前来源，不能按显示名替补",
@@ -286,17 +290,11 @@ def _axis_of(fd, name, staged):
     return fd.native_store.channel(name).axis_id
 
 
-def evaluate_native_channel(fd, entry, staged=None):
-    """Return one complete, immutable recipe result, for staging or replay."""
-    from ..signal.channel_recipe import derive_from_dict
-    from .native_signal_store import NativeContractError, build_segments
-    from ..analysis_signal_prepare import DEFAULT_PREPARE_BYTE_LIMIT, preflight_prepare
+def _validate_native_intent(store, entry):
+    from .native_signal_store import NativeContractError
 
-    if not isinstance(entry, DeriveEntry):
-        entry = derive_from_dict(entry)
     if entry.apply_status == "unapplied":
         raise RecipeError("unapplied")
-    store = fd.native_store
     if entry.source_revision and entry.source_revision != store.revision:
         raise RecipeError("source_changed")
     for token in entry.input_tokens or ():
@@ -304,6 +302,75 @@ def evaluate_native_channel(fd, entry, staged=None):
             store.channel(token)
         except NativeContractError as exc:
             raise RecipeError("identity_unresolved") from exc
+
+
+def _native_derive_budget(fd, staged):
+    from .import_limits import analysis_request_byte_limit
+
+    retained = {id(record[key]): record[key].nbytes
+                for record in (*fd.logical_channels.values(), *(staged or {}).values())
+                for key in ("time", "values", "validity") if record[key] is not None}
+    return analysis_request_byte_limit() - sum(retained.values())
+
+
+def prepare_native_cross_clock(fd, entry, staged=None):
+    """Use the same alignment for expression checks, creation, and replay."""
+    from ..signal.channel_recipe import CrossClockIntent
+    from .native_derive_alignment import align_cross_clock
+
+    _validate_native_intent(fd.native_store, entry)
+    intent = CrossClockIntent.from_dict(entry.cross_clock.to_dict())
+    if not entry.a or not entry.b or entry.segment is not None or entry.method is not None:
+        raise RecipeError("unrecognized")
+    if not entry.source_revision:
+        raise RecipeError("alignment_unfrozen")
+    inputs = tuple(
+        _native_series(fd, name, representation, None, staged)[0]
+        for name, representation in zip((entry.a, entry.b), intent.representations, strict=True)
+    )
+    if tuple(series.axis_id for series in inputs) != intent.input_axes:
+        raise RecipeError("identity_unresolved")
+    aligned = align_cross_clock(*inputs, intent, _native_derive_budget(fd, staged))
+    return aligned, tuple(series.revision for series in inputs)
+
+
+def _evaluate_cross_clock(fd, entry, staged):
+    aligned, revisions = prepare_native_cross_clock(fd, entry, staged)
+    produced = evaluate_derive(
+        entry, aligned.time, {entry.a: aligned.a, entry.b: aligned.b}.__getitem__,
+    )
+    if produced.shape != aligned.time.shape:
+        raise RecipeError("length_mismatch")
+    invalid = ~np.isfinite(produced)
+    if invalid.all():
+        raise RecipeError("expression_all_invalid")
+    produced[invalid] = np.nan
+    aligned.time.setflags(write=False)
+    produced.setflags(write=False)
+    invalid.setflags(write=False)
+    payload = {"recipe": entry.to_dict(), "inputs": revisions, "policy": "native-cross-clock-1"}
+    revision = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    return dict(
+        time=aligned.time, values=produced, validity=invalid if invalid.any() else None,
+        segments=aligned.segments, unit=entry.unit, axis_id=f"derived:{revision}",
+        representation=entry.representation or "physical", sampling=aligned.sampling,
+        revision=revision, physical_key=("derived", entry.name), public_name=entry.name,
+        source_id=fd.native_store.source_id,
+    )
+
+
+def evaluate_native_channel(fd, entry, staged=None):
+    """Return one complete, immutable recipe result, for staging or replay."""
+    from ..signal.channel_recipe import derive_from_dict
+    from .native_signal_store import build_segments
+    from ..analysis_signal_prepare import DEFAULT_PREPARE_BYTE_LIMIT, preflight_prepare
+
+    if not isinstance(entry, DeriveEntry):
+        entry = derive_from_dict(entry)
+    if entry.cross_clock is not None:
+        return _evaluate_cross_clock(fd, entry, staged)
+    store = fd.native_store
+    _validate_native_intent(store, entry)
     representation = entry.representation or "physical"
     names = list(dict.fromkeys(entry.inputs()))
     if not names:
@@ -504,6 +571,8 @@ def replay(fd, entries) -> list:
             results.append(ReplayResult("skipped", reason, name, entry))
             continue
         try:
+            if entry.cross_clock is not None:
+                raise RecipeError("cross_clock")
             values = evaluate_derive(entry, getattr(fd, "time_array", None), lambda key: _lookup(fd, key))
         except RecipeError as exc:
             skipped_outputs.add(name)

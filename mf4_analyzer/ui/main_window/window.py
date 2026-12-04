@@ -5337,20 +5337,20 @@ class MainWindow(
             if native_curve is None:
                 # v2 MF4 shared axis: which plotted rows are real samples
                 # (spec 2026-12-04 §6). Sliced exactly like the row itself.
-                from ..measured_points import measured_row_mask
+                from ..measured_points import measured_row_mask, plotted_sample_origin
 
-                custom_finite = (
-                    finite_x
-                    if applied_x.mode == CHANNEL_MODE and not finite_x.all()
-                    else None
-                )
-                measured = measured_row_mask(
-                    fd, ch,
-                    row_mask=m if range_enabled else None,
-                    finite_mask=custom_finite,
-                )
-                if measured is not None and measured.shape[0] == len(sig):
-                    appearance_meta["measured_rows"] = measured
+                selected_rows = m if range_enabled else None
+                if applied_x.mode == CHANNEL_MODE:
+                    measured = measured_row_mask(
+                        fd, ch, row_mask=selected_rows,
+                        finite_mask=None if finite_x.all() else finite_x,
+                    )
+                    if measured is not None and measured.shape[0] == len(sig):
+                        appearance_meta["measured_rows"] = measured
+                else:
+                    origin = plotted_sample_origin(fd, ch, row_mask=selected_rows)
+                    if origin is not None and origin.axis_length == len(sig):
+                        appearance_meta["sample_origin"] = origin
             plotted_x = x_axis
             plotted_y = sig
             binding = None

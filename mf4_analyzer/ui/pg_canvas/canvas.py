@@ -435,6 +435,7 @@ class TimeDomainCanvasPG(QWidget):
         # samples, aligned to channel_data. Stats read it; cleared with the
         # chart like _native_queries.
         self._measured_rows = {}
+        self._sample_origins = {}
         # Spec 2026-12-04 §4: per-channel "dots + dashed line" state for
         # sparse native views. One owner object; the renderer only calls it.
         self._sample_points = SamplePointLayer()
@@ -924,10 +925,8 @@ class TimeDomainCanvasPG(QWidget):
                 self._native_queries[
                     _view_state_channel_key(data_id, name)
                 ] = meta["native_query"]
-            if meta and meta.get("measured_rows") is not None:
-                self._measured_rows[
-                    _view_state_channel_key(data_id, name)
-                ] = meta["measured_rows"]
+            if meta:
+                self._register_measured_rows(_view_state_channel_key(data_id, name), meta)
             if meta and meta.get("sample_points") and not meta.get("companion_of"):
                 self._sample_points.register(
                     _view_state_channel_key(data_id, name)
@@ -1394,6 +1393,14 @@ class TimeDomainCanvasPG(QWidget):
         except Exception:
             return (id(values),)
 
+    def _register_measured_rows(self, key, meta):
+        origin = meta.get("sample_origin")
+        if origin is not None:
+            self._sample_origins[key] = origin
+            self._measured_rows[key] = origin.measured_mask()
+        elif meta.get("measured_rows") is not None:
+            self._measured_rows[key] = meta["measured_rows"]
+
     def _selection_rows(self, rows):
         parsed = {}
         for row in rows or []:
@@ -1615,6 +1622,8 @@ class TimeDomainCanvasPG(QWidget):
             if key in bound:
                 continue
             row = parsed[key]["row"]
+            if len(row) >= 8 and isinstance(row[7], dict):
+                self._register_measured_rows(key, row[7])
             if len(row) >= 7:
                 name, visible, t, sig, color, unit, data_id = row[:7]
             else:
@@ -2973,6 +2982,12 @@ class TimeDomainCanvasPG(QWidget):
                     changed = True
 
         if changed:
+            # Y restoration can change the left and right tick widths.
+            # Realize those columns while the deferred transaction still
+            # owns its geometry, before a caller can inspect the AA memo key.
+            if self._overlay_mode and self._refresh_pending:
+                self._repin_overlay_channel_ticks(reframe=False)
+                self._realize_overlay_axis_columns()
             self._dense_raster.schedule_rebuild(
                 "y-range-restored", delay_ms=self._INTERACTION_SETTLE_MS,
             )
@@ -3597,6 +3612,7 @@ class TimeDomainCanvasPG(QWidget):
         self.channel_data = _ChannelKeyDict()
         self._native_queries = {}
         self._measured_rows = {}
+        self._sample_origins = {}
         self._sample_points.clear()
         self._invalidate_raw_x_bounds()
         self._channel_data_id = _ChannelKeyDict()

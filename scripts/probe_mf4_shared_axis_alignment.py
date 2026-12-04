@@ -165,11 +165,11 @@ def evaluate_v2(series, *, extreme_guard=True):
         if t[-1] < axis[0] or t[0] > axis[-1]:
             dropped += t.size
             continue
-        result = snap_to_axis(axis, t, v, extreme_guard=extreme_guard)
+        result = snap_to_axis(choice, t, v, extreme_guard=extreme_guard)
         kept += result.counts["snapped_count"]
         dropped += result.counts["collision_dropped"] + result.counts["outside_reference_count"]
         extremes = extremes and result.counts["extremes_kept"]
-        if result.offset_s is not None:
+        if result.offset_s is not None and result.offset_s.size:
             shifts.append(np.abs(result.offset_s.astype(np.float64)))
     step = time.perf_counter() - started
     allshift = np.concatenate(shifts) if shifts else np.zeros(1)

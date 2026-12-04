@@ -7,6 +7,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from mf4_analyzer.io.blf_format import LazyZohFrame
 from mf4_analyzer.io.channel_edit_log import (
@@ -28,6 +29,111 @@ def _fd():
         "demo.csv", frame, list(frame.columns),
         {"speed": "rpm", "torque": "Nm"},
     )
+
+
+@pytest.mark.parametrize("grid,step,time,values", [
+    ("a", None, [0, .5, 1, 1.5, 2], [2, 3, 10, 11, 16]),
+    ("b", None, [0, 1, 2], [2, 10, 16]),
+    ("fastest", None, [0, .5, 1, 1.5, 2], [2, 3, 10, 11, 16]),
+    ("fixed", .25, [0, .25, .5, .75, 1, 1.25, 1.5, 1.75, 2],
+     [2, 2.5, 3, 3.5, 10, 10.5, 11, 11.5, 16]),
+])
+def test_native_cross_clock_recipe_replays_with_explicit_methods(tmp_path, grid, step, time, values):
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    path = write_signal_groups_mf4(tmp_path / "derive.mf4", [
+        [("fast", [0., 1., 2., 3., 4.], [0., 0.5, 1., 1.5, 2.])],
+        [("slow", [2., 8., 12.], [0., 1., 2.])],
+    ])
+    fd = DataLoader.load_mf4_native(str(path))
+    try:
+        axes = [fd.native_store.channel(name).axis_id for name in ("fast", "slow")]
+        recipe = make_dual(
+            "derived", "", "add", "fast", "slow", source_revision=fd.native_store.revision,
+        ).to_dict()
+        recipe["cross_clock"] = {
+            "version": 1, "grid": grid, "methods": ["linear", "zoh"], "input_axes": axes,
+        }
+        if step is not None:
+            recipe["cross_clock"]["step_s"] = step
+        from mf4_analyzer.ui import project_io
+        project = tmp_path / "derive.tlproj"
+        ref = project_io.ProjectFileRef("f0", str(path), path.name, 0., "native")
+        ref.sampling_policy = "native"
+        ref.channel_edits = [recipe]
+        project_io.save_project_to_json(project_io.ProjectDocument("f0", "time", [ref]), project)
+        assert json.loads(project.read_text())["schema_version"] == 7
+        loaded = project_io.load_project_from_json(project)
+        result, = replay(fd, loaded.files[0].channel_edits)
+
+        assert result.applied, result.reason
+        np.testing.assert_array_equal(fd.logical_channels["derived"]["time"], time)
+        np.testing.assert_array_equal(fd.logical_channels["derived"]["values"], values)
+        assert result.entry.to_dict() == recipe
+    finally:
+        fd.close_source()
+
+
+def test_cross_clock_grid_preserves_gaps_even_without_an_in_gap_target_row(tmp_path):
+    from mf4_analyzer.io.channel_edit_log import evaluate_native_channel
+    from mf4_analyzer.io.loader import DataLoader
+    from mf4_analyzer.signal.channel_recipe import CrossClockIntent, RecipeError
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    path = write_signal_groups_mf4(tmp_path / "gaps.mf4", [
+        [("continuous", np.arange(25.), np.arange(25.))],
+        [("gapped", [1., 2., 3., 4., 5.], [0., 1., 22., 23., 24.])],
+        [("rewound", [1., 2., 3., 4.], [0., 2., 1., 3.])],
+    ])
+    fd = DataLoader.load_mf4_native(str(path))
+    try:
+        for b in ("gapped", "rewound"):
+            names = ("continuous", b)
+            axes = tuple(fd.native_store.channel(name).axis_id for name in names)
+            intent = CrossClockIntent("b", ("linear", "zoh"), axes)
+            entry = make_dual(
+                "derived", "", "add", *names, cross_clock=intent,
+                source_revision=fd.native_store.revision,
+            )
+            if b == "rewound":
+                with pytest.raises(RecipeError, match="cross_clock_reset"):
+                    evaluate_native_channel(fd, entry)
+                continue
+            record = evaluate_native_channel(fd, entry)
+            np.testing.assert_array_equal(record["time"], [0, 1, 22, 23, 24])
+            assert [(s.start, s.stop) for s in record["segments"]] == [(0, 2), (2, 5)]
+    finally:
+        fd.close_source()
+
+
+def test_cross_clock_reads_mdf_time_master_without_a_unit_label():
+    from mf4_analyzer.io.channel_edit_log import evaluate_native_channel
+    from mf4_analyzer.io.native_signal_store import AxisSpec, ChannelSpec, NativeSignalStore
+    from mf4_analyzer.signal.channel_recipe import CrossClockIntent
+
+    store = NativeSignalStore.build(
+        "mdf:blank-unit",
+        [
+            AxisSpec("a", "clock-a", "time", "", np.array([0., 0.5, 1.])),
+            AxisSpec("b", "clock-b", "time", "", np.array([0., 1.])),
+        ],
+        [
+            ChannelSpec(0, 1, "fast", "a", np.array([0., 1., 2.])),
+            ChannelSpec(1, 1, "slow", "b", np.array([2., 8.])),
+        ],
+    )
+    fd = FileData.from_native_store("blank-unit.mf4", store)
+    try:
+        entry = make_dual(
+            "result", "", "add", "fast", "slow", source_revision=store.revision,
+            cross_clock=CrossClockIntent("fixed", ("linear", "zoh"), ("a", "b"), 0.5),
+        )
+        record = evaluate_native_channel(fd, entry)
+        np.testing.assert_array_equal(record["time"], [0, 0.5, 1])
+        np.testing.assert_array_equal(record["values"], [2, 3, 10])
+    finally:
+        fd.close_source()
 
 
 def test_replay_chain_then_remove_intermediate_and_recreate_same_name():

@@ -1239,6 +1239,17 @@ class CursorController(_CanvasBackref):
             if len(tf):
                 idx = min(np.searchsorted(tf, x), len(sf) - 1)
                 value = sf[idx]
+                sample_time = sample_delta = None
+                read_mode = ""
+                origin = self._sample_origins.get(channel_key)
+                if origin is not None and origin.axis_length == len(sf):
+                    if not origin.is_measured(idx):
+                        read_mode = "shared-interpolated"
+                    else:
+                        sample_delta = origin.offset_at(idx)
+                        if sample_delta:
+                            sample_time = float(tf[idx]) + sample_delta
+                            read_mode = "shared-sample"
                 parts.append(_format_single_cursor_channel_html(
                     ch, value, unit_s, color
                 ))
@@ -1249,6 +1260,9 @@ class CursorController(_CanvasBackref):
                     color=color,
                     unit_suffix=unit_s,
                     current_value=float(value),
+                    sample_time=sample_time,
+                    sample_delta_s=sample_delta,
+                    read_mode=read_mode,
                 ))
         return parts, apply_cursor_source_prefix_policy(rows)
 
@@ -1391,6 +1405,12 @@ class CursorController(_CanvasBackref):
         from mf4_analyzer.ui.measured_points import NO_MEASURED_POINTS
 
         delta = _interp_cursor_value(tf, sf, bx) - _interp_cursor_value(tf, sf, ax)
+        reading_mode = ""
+        for x in (ax, bx):
+            idx = int(np.searchsorted(tf, x))
+            if idx == len(tf) or tf[idx] != x or not measured[idx] or not np.isfinite(sf[idx]):
+                reading_mode = "shared-interpolated"
+                break
         selected = in_range & measured & np.isfinite(sf)
         extrema = []
         if not np.any(selected):
@@ -1406,6 +1426,7 @@ class CursorController(_CanvasBackref):
                 label=ch,
                 mode=TIME_MODE,
                 status=NO_MEASURED_POINTS,
+                read_mode=reading_mode,
             )
             return row, extrema
         idx = np.flatnonzero(selected)
@@ -1427,6 +1448,7 @@ class CursorController(_CanvasBackref):
             identity=channel_key,
             label=ch,
             mode=TIME_MODE,
+            read_mode=reading_mode,
         )
         return row, extrema
 

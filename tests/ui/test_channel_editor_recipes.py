@@ -50,6 +50,53 @@ def _check_only(dlg, names):
         item.setCheckState(Qt.Checked if item.text() in wanted else Qt.Unchecked)
 
 
+def test_native_cross_clock_choices_drive_operations_and_expression_create(qtbot, tmp_path, monkeypatch):
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    notes = _silence(monkeypatch)
+    path = write_signal_groups_mf4(tmp_path / "cross.mf4", [
+        [("fast", [0., 1., 2., 3., 4.], [0., .5, 1., 1.5, 2.])],
+        [("slow", np.array([2, 8, 12], dtype=np.int16), [0., 1., 2.])],
+    ])
+    fd = DataLoader.load_mf4_native(str(path))
+    dlg = ChannelEditorDialog(None, {"f0": fd}, "f0")
+    qtbot.addWidget(dlg)
+    try:
+        dlg.combo_a.setCurrentText("fast")
+        dlg.combo_b.setEditText("slo")
+        assert dlg._alignment_controls.isHidden()
+        dlg.combo_b.setCurrentText("slow")
+        assert not dlg._alignment_controls.isHidden()
+        assert dlg.combo_grid.currentData() == "fastest"
+        assert dlg.combo_alignment.currentData() is None
+        method_index = next(i for i in range(dlg.combo_alignment.count())
+                            if dlg.combo_alignment.itemData(i) == ("linear", "zoh"))
+        dlg.combo_alignment.setCurrentIndex(method_index)
+        dlg.edit_name2.setText("sum")
+        dlg._create_dual()
+        assert "sum" in dlg.new_channels, notes
+        np.testing.assert_array_equal(dlg.new_channels["sum"][0], [2, 3, 10, 11, 16])
+
+        dlg.combo_op2.setCurrentIndex(dlg.CUSTOM_OP_INDEX)
+        dlg.edit_expr.setText("A + B + t")
+        dlg.combo_grid.setCurrentIndex(dlg.combo_grid.findData("fixed"))
+        dlg.edit_grid_step.setText("1")
+        dlg.edit_name2.setText("expr")
+        dlg._create_dual()
+        qtbot.waitUntil(lambda: dlg._expr_check_message is not None, timeout=3000)
+        assert "expr" in dlg.new_channels, dlg._expr_check_message
+        np.testing.assert_array_equal(dlg.new_channels["expr"][0], [2, 11, 18])
+        assert dlg._edit_log.entries[-1].cross_clock.step_s == 1
+        assert not notes
+        _check_only(dlg, {"slow"})
+        dlg._remove()
+        assert dlg._alignment_controls.isHidden()
+    finally:
+        dlg.close()
+        fd.close_source()
+
+
 def test_dialog_single_dual_and_expression_match_numpy(qapp, tmp_path, monkeypatch):
     notes = _silence(monkeypatch)
     files, fd = _files(tmp_path)

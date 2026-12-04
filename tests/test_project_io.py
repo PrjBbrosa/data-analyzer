@@ -762,9 +762,10 @@ def test_source_group_roundtrips_without_a_schema_bump(tmp_path):
     assert pio.load_project_from_json(legacy_path).files[0].source_group == ""
 
 
-def test_schema_above_channel_edits_is_rejected(tmp_path):
+def test_schema_above_supported_versions_is_rejected(tmp_path):
     path = tmp_path / "future.tlproj"
-    path.write_text(json.dumps({"schema_version": 6, "files": []}), encoding="utf-8")
+    future_version = max(pio.SUPPORTED_SCHEMA_VERSIONS) + 1
+    path.write_text(json.dumps({"schema_version": future_version, "files": []}), encoding="utf-8")
     with pytest.raises(pio.UnsupportedProjectVersion) as caught:
         pio.load_project_from_json(path)
-    assert caught.value.schema_version == 6
+    assert caught.value.schema_version == future_version

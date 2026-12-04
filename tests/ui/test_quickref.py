@@ -296,8 +296,11 @@ def test_quickref_documents_time_cursor_display_settings():
     assert "差值" in row.sub
     assert "数值" in row.sub
     assert "完整" in row.sub
-    assert "不弹出 tooltip" in row.sub
     assert "全局" in row.sub
+    single = next(row for row in group.rows if row.desc == "单游标")
+    assert all(text in single.sub for text in ("MF4 共轴", "悬浮", "原始时间偏移"))
+    dual = next(row for row in group.rows if row.desc == "双游标")
+    assert "MF4 共轴差值的 ≈" in dual.sub
 
 
 def test_quickref_documents_narrow_toolbar_pan():

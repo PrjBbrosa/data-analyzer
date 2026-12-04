@@ -314,6 +314,50 @@ def test_load_mf4_v2_reference_follows_rate_and_coverage(tmp_path):
     assert "sample_origin" not in loaded[0].metadata
 
 
+@pytest.mark.parametrize("with_aligned_channel", [False, True])
+def test_load_mf4_v2_skips_overlapping_channel_without_any_landing(
+    tmp_path, with_aligned_channel,
+):
+    axis = np.arange(200, 10001) / 1000
+    groups = [[("fast", axis, axis)], [("marker", [1, 2], [0.0, 10.1])]]
+    if with_aligned_channel:
+        groups.append([("slow", [3, 4], [1.0, 9.0])])
+    path = write_signal_groups_mf4(tmp_path / "markers.mf4", groups)
+
+    frame, channels, _units = DataLoader.load_mf4(str(path))
+
+    assert channels == ["Time", "fast"] + (["slow"] if with_aligned_channel else [])
+    np.testing.assert_array_equal(frame["fast"].to_numpy(), axis)
+    meta = frame.attrs["source_metadata"]
+    assert meta["skipped_channels"] == [
+        {"name": "marker", "reason": "no-sample-in-reference"},
+    ]
+    assert any("marker" in warning and "没有可对齐的样本" in warning
+               for warning in meta["warnings"])
+    assert "marker" not in frame.attrs["sample_origin"].channels
+
+
+def test_load_mf4_v2_adds_only_measured_timestamps_inside_recording_gaps(tmp_path):
+    fast = np.r_[np.arange(0, 4001), np.arange(6000, 10001)] / 1000
+    slow = np.arange(200, 801) / 100
+    path = write_signal_groups_mf4(tmp_path / "gap.mf4", [
+        [("fast", fast, fast)], [("slow", slow, slow)],
+    ])
+
+    frame, _channels, _units = DataLoader.load_mf4(str(path))
+
+    axis = frame["Time"].to_numpy()
+    in_gap = (axis > 4) & (axis < 6)
+    np.testing.assert_array_equal(axis[in_gap], slow[(slow > 4) & (slow < 6)])
+    origins = frame.attrs["sample_origin"].channels
+    assert not origins["fast"].measured_mask()[in_gap].any()
+    assert origins["slow"].measured_mask()[in_gap].all()
+    np.testing.assert_array_equal(frame["slow"].to_numpy()[in_gap], axis[in_gap])
+    reason = frame.attrs["source_metadata"]["mf4_alignment"]["reference_reason"]
+    assert reason["coverage"] == pytest.approx(0.8)
+    assert reason["inserted_timestamp_count"] == 199
+
+
 def _c_cases():
     t_a = np.arange(0, 10.0001, 0.01)
     t_b = np.arange(0, 0.5, 0.001)

@@ -335,7 +335,8 @@ def test_recipe_inherits_axis_and_does_not_mutate_raw():
     )
     skipped = replay(fd, [crossed])
     assert not skipped[0].applied
-    assert "目标轴" in skipped[0].reason
+    assert "计算栅格" in skipped[0].reason
+    assert "对齐方法" in skipped[0].reason
     assert store.channel("Torque").raw.tobytes() == raw_before
 
     removed = replay(fd, [{"op": "remove", "names": ["Torque"]}])

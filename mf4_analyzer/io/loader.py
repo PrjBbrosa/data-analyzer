@@ -347,16 +347,17 @@ def _mf4_alignment_warnings_v2(items):
         (float(item.get("max_shift_s") or 0.0) for item in snapped), default=0.0,
     )
     dropped = [item for item in snapped if item.get("collision_dropped")]
+    lost = [item["name"] for item in aligned if item["outside_reference_count"]]
     if dropped:
         points = sum(int(item["collision_dropped"]) for item in dropped)
         extremes = all(item.get("extremes_kept", True) for item in dropped)
         extreme_text = "极值已保留" if extremes else "部分极值未能保留"
         warnings.append(
-            f"{_format_name_list(item['name'] for item in dropped)} 采样比公共时间轴密，"
+            f"{_format_name_list(item['name'] for item in dropped)} 与公共时间轴对齐时"
             f"合并了 {points} 个点（{extreme_text}，最大时间偏移 "
             f"{_format_shift_ms(max_shift)}）。需要全部原始点请开启「多采样率（仅 MF4）」"
         )
-    elif snapped:
+    elif snapped and not lost:
         if max_shift > 0:
             warnings.append(
                 "已按公共时间轴对齐，原始值全部保留；最大时间偏移 "
@@ -365,12 +366,14 @@ def _mf4_alignment_warnings_v2(items):
         else:
             warnings.append("已按公共时间轴对齐，原始值全部保留")
 
-    lost = [item["name"] for item in items if item["outside_reference_count"]]
     filled = [item["name"] for item in items if item["endpoint_fill_count"]]
     nonfinite = sum(item["nonfinite_time_removed"] for item in items)
     cover = []
     if lost:
-        cover.append(f"{_format_name_list(lost)} 的部分时间范围未保留")
+        cover.append(
+            f"{_format_name_list(lost)} 有样本超出对齐容差。"
+            "需要全部原始点请开启「多采样率（仅 MF4）」"
+        )
     if filled:
         cover.append(
             f"{_format_name_list(filled)} 使用了端点填充，填充部分不是原始测量"
@@ -384,6 +387,7 @@ def _mf4_alignment_warnings_v2(items):
         "time-regression": "因时间回退未导入",
         "single-sample": "因只有单点未并入",
         "no-time-overlap": "与公共轴没有重叠而未导入",
+        "no-sample-in-reference": "与公共轴没有可对齐的样本而未导入",
     }
     skip_bits = []
     for reason, text in reason_text.items():
@@ -409,7 +413,7 @@ def _raise_unusable_mf4(skipped):
     raise ValueError(f"没有可导入的数值通道：{detail}{extra}")
 
 
-def _load_mf4_channels(mdf, channel_locations):
+def _load_mf4_channels(mdf, channel_locations, *, budget):
     policy = MF4_SHARED_ALIGNMENT_POLICY
     if policy not in (MF4_ALIGNMENT_POLICY_V1, MF4_ALIGNMENT_POLICY_V2):
         raise ValueError(f"unknown MF4 shared-axis alignment policy: {policy!r}")
@@ -479,6 +483,7 @@ def _load_mf4_channels(mdf, channel_locations):
 
     multi = [record for record in usable if record["prepared"][0].size >= 2]
     singles = [record for record in usable if record["prepared"][0].size < 2]
+    choice = None
     if not multi:
         anchor = float(singles[0]["prepared"][0][0])
         if any(float(record["prepared"][0][0]) != anchor for record in singles[1:]):
@@ -493,7 +498,21 @@ def _load_mf4_channels(mdf, channel_locations):
     elif v2:
         from .shared_axis_alignment import select_reference
 
-        choice = select_reference([record["prepared"] for record in multi])
+        def reserve_gap_rows(candidate_rows):
+            budget.reserve_array(
+                (candidate_rows, len(multi) + 1), np.float64, copies=3,
+                label="MDF shared-axis recording gap rows", phase="mdf_shared_axis",
+                estimate_basis="cumulative_admission",
+            )
+            budget.reserve_array(
+                (sum(min(candidate_rows, record["prepared"][0].size) for record in multi), 2),
+                np.int32, label="MDF shared-axis recording gap sample origin",
+                phase="mdf_shared_axis", estimate_basis="cumulative_admission",
+            )
+
+        choice = select_reference(
+            [record["prepared"] for record in multi], reserve_gap_rows=reserve_gap_rows,
+        )
         reference = multi[choice.index]
         ref_t = choice.axis
         reference_reason = dict(choice.reason)
@@ -531,10 +550,17 @@ def _load_mf4_channels(mdf, channel_locations):
             )
             continue
         channel_range = (float(channel_time[0]), float(channel_time[-1]))
+        skip_reason = None
         if record is not reference and not _ranges_overlap(channel_range, ref_range):
+            skip_reason = "no-time-overlap"
+        elif v2:
+            snapped = snap_to_axis(choice if choice is not None else ref_t, channel_time, values)
+            if snapped.kind == "no-sample":
+                skip_reason = "no-sample-in-reference"
+        if skip_reason:
             facts = dict(facts)
-            facts["skip_reason"] = "no-time-overlap"
-            _skip_mdf_channel(skipped, record["name"], "no-time-overlap")
+            facts["skip_reason"] = skip_reason
+            _skip_mdf_channel(skipped, record["name"], skip_reason)
             alignment_items.append(_alignment_channel(
                 record["name"],
                 record["occurrence"],
@@ -544,7 +570,6 @@ def _load_mf4_channels(mdf, channel_locations):
             continue
         v2_fields = {}
         if v2:
-            snapped = snap_to_axis(ref_t, channel_time, values)
             counts = snapped.counts
             aligned = snapped.values
             how = snapped.kind
@@ -1149,23 +1174,23 @@ class DataLoader:
     def load_mf4(fp):
         """Load numeric MF4/MDF channels onto one shared ``Time`` column.
 
-        The longest prepared numeric series is the reference axis. Other
-        series are copied only when their timestamps match that axis, and
-        otherwise linearly interpolated when the ranges overlap. Duplicate
-        timestamps keep the last sample. A backward step, a single sample on
-        a longer axis, and a channel with no time overlap are skipped and
-        recorded. Diagnostics live on
+        The default policy places measurements onto a rate-selected
+        reference axis and interpolates between the retained measurements.
+        Ineligible channels are skipped and recorded. Diagnostics live on
         ``DataFrame.attrs['source_metadata']``, including ``time_column``
         (exact axis identity) and ``renamed_channels`` when a signal occupied
         that name. Time masters are the X axis and are not signal columns.
         """
+        from .import_limits import get_import_budget
         from .mdf_reader import open_mdf
-        mdf = open_mdf(fp, ensure_mdf())
+
+        budget = get_import_budget()
+        mdf = open_mdf(fp, ensure_mdf(), budget=budget)
         try:
             channel_locations = unique_mdf_channel_locations(mdf)
             if not channel_locations:
                 raise ValueError("No channels")
-            return _load_mf4_channels(mdf, channel_locations)
+            return _load_mf4_channels(mdf, channel_locations, budget=budget)
         finally:
             mdf.close()
 

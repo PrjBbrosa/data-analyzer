@@ -18,6 +18,26 @@ import numpy as np
 NO_MEASURED_POINTS = "无测量点"
 
 
+def plotted_sample_origin(file_data, channel, *, row_mask=None):
+    """Project sparse MF4 provenance onto the rows delivered to a time plot."""
+    from mf4_analyzer.io.sample_origin import SampleOrigin
+
+    origin_for = getattr(file_data, "sample_origin_for", None)
+    origin = origin_for(channel) if callable(origin_for) else None
+    if origin is None or origin.kind == "all":
+        return None
+    if row_mask is None:
+        return origin
+    rows = np.flatnonzero(row_mask)
+    keep = row_mask[origin.slots]
+    return SampleOrigin(
+        axis_length=rows.size,
+        slots=np.searchsorted(rows, origin.slots[keep]).astype(np.int32),
+        offset_s=origin.offset_s[keep],
+        offsets_valid=origin.offsets_valid,
+    )
+
+
 def measured_row_mask(file_data, channel, *, row_mask=None, finite_mask=None):
     """Bool mask of the plotted rows that are measured points, or ``None``.
 

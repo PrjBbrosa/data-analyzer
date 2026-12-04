@@ -1154,7 +1154,7 @@ class CursorPill(QFrame):
         return self._primary.document.size()
 
     def _clear_content_tooltip(self):
-        """The result panel never uses a hover tooltip for readout content."""
+        """Remove the previous sample's hover detail."""
         self.setToolTip("")
         self._primary.setToolTip("")
         self._detail.setToolTip("")
@@ -1379,6 +1379,7 @@ class CursorPill(QFrame):
             preserved_right=old_right if self._user_placed and had_geometry else None,
             preserved_top=old_top if self._user_placed and had_geometry else None,
         )
+        self.setToolTip(projection.sample_tooltip)
 
     def _middle_elide_label(self, text, width, measure=None):
         """Return a width-aware middle elision that keeps both identities visible."""

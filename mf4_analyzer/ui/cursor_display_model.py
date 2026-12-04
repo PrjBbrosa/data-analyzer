@@ -226,6 +226,15 @@ class CursorPresentation:
     # Overflow summary noun. Time/FFT stay "channels"; FRF passes "项指标".
     overflow_noun: str = "channels"
 
+    @property
+    def sample_tooltip(self) -> str:
+        return "\n".join(
+            f"{block.qualified_label}：{row.value}"
+            for block in self.blocks
+            for row in block.tooltip_rows
+            if row.role == "sample-note"
+        )
+
 
 def enabled_value_fields(options: CursorDisplayOptions | None):
     """Return enabled value fields in the product order Min, Max, Avg, Δ.
@@ -302,6 +311,7 @@ def cursor_display_channel_from_dual_row(row, *, source_label_resolver=None):
         avg_value=getattr(row, "avg", None),
         branches=branches,
         diagnostic=str(getattr(row, "status", "") or ""),
+        read_mode=str(getattr(row, "read_mode", "") or ""),
     )
 
 

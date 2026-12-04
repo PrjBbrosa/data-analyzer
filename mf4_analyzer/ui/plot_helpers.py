@@ -78,6 +78,7 @@ class DualCursorRow:
     status: str = ""
     x_unit: str = ""
     branches: tuple[DualCursorBranch, ...] = field(default_factory=tuple)
+    read_mode: str = ""
 
     def __post_init__(self) -> None:
         if not self.label:

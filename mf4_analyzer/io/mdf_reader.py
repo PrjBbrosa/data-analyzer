@@ -201,11 +201,12 @@ def _reserve_shared_output(mdf, budget):
                              estimate_basis="cumulative_admission")
 
 
-def open_mdf(path, factory, *, metadata_only=False):
+def open_mdf(path, factory, *, metadata_only=False, budget=None):
     """Open with shared admission, retaining loader.MDF as the injection seam."""
     if not getattr(factory, "__module__", "").startswith("asammdf."):
         return factory(path)
-    budget = get_import_budget()
+    if budget is None:
+        budget = get_import_budget()
     mdf = factory(path, add_array_components=False, process_bus_logging=False)
     try:
         if str(mdf.version).startswith("4"):
