@@ -431,6 +431,10 @@ class TimeDomainCanvasPG(QWidget):
         # envelope. Cleared with the chart so a closed source cannot be written
         # by a late frame.
         self._native_queries = {}
+        # v2 MF4 shared axis: per-curve bool mask of rows that are real
+        # samples, aligned to channel_data. Stats read it; cleared with the
+        # chart like _native_queries.
+        self._measured_rows = {}
         # Spec 2026-12-04 §4: per-channel "dots + dashed line" state for
         # sparse native views. One owner object; the renderer only calls it.
         self._sample_points = SamplePointLayer()
@@ -920,6 +924,10 @@ class TimeDomainCanvasPG(QWidget):
                 self._native_queries[
                     _view_state_channel_key(data_id, name)
                 ] = meta["native_query"]
+            if meta and meta.get("measured_rows") is not None:
+                self._measured_rows[
+                    _view_state_channel_key(data_id, name)
+                ] = meta["measured_rows"]
             if meta and meta.get("sample_points") and not meta.get("companion_of"):
                 self._sample_points.register(
                     _view_state_channel_key(data_id, name)
@@ -3588,6 +3596,7 @@ class TimeDomainCanvasPG(QWidget):
         self._channel_view_state_lines = {}
         self.channel_data = _ChannelKeyDict()
         self._native_queries = {}
+        self._measured_rows = {}
         self._sample_points.clear()
         self._invalidate_raw_x_bounds()
         self._channel_data_id = _ChannelKeyDict()
@@ -3869,6 +3878,16 @@ class TimeDomainCanvasPG(QWidget):
                     native.series, time_range,
                 )
                 row["unit"] = unit or row.get("unit") or ""
+                row["display_label"] = name
+                if row.get("valid_count"):
+                    stats.set_with_label(ck, name, row)
+                continue
+            measured = (getattr(self, "_measured_rows", None) or {}).get(ck)
+            if measured is not None and len(measured) == len(sig):
+                from mf4_analyzer.ui.measured_points import measured_statistics
+
+                row = measured_statistics(t, sig, measured, time_range)
+                row["unit"] = unit
                 row["display_label"] = name
                 if row.get("valid_count"):
                     stats.set_with_label(ck, name, row)

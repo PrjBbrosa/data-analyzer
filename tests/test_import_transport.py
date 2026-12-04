@@ -489,3 +489,70 @@ def test_packed_arrays_share_one_file_and_validate_array_boundaries(tmp_path, da
     assert restored[0].flags.f_contiguous
     for expected, actual in zip(inputs, restored):
         assert_same(expected, actual)
+
+
+def test_mf4_sample_origin_roundtrips_with_dtypes_and_readonly(tmp_path):
+    """v2 MF4 sample origin crosses the process boundary intact (spec §5.2)."""
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+    from mf4_analyzer.io.sample_origin import SampleOriginTable
+
+    path = write_signal_groups_mf4(tmp_path / "c2.mf4", [
+        [("ref", np.cos(np.arange(0, 1.0001, 0.01)), np.arange(0, 1.0001, 0.01))],
+        [("off", np.arange(100.0), np.arange(0, 1.0, 0.01) + 0.005)],
+    ])
+    loaded = DataLoader.load_mf4(str(path))
+    out = roundtrip(loaded, tmp_path / "transport")
+    table = out[0].attrs["sample_origin"]
+    sent = loaded[0].attrs["sample_origin"]
+    assert type(table) is SampleOriginTable
+    assert table.policy == sent.policy == "shared-rate-snap-v2"
+    assert table.axis_length == sent.axis_length == len(out[0])
+    assert set(table.channels) == set(sent.channels) == {"ref", "off"}
+    assert table.channels["ref"].slots is None
+    got = table.channels["off"]
+    want = sent.channels["off"]
+    for name in ("slots", "offset_s"):
+        left, right = getattr(want, name), getattr(got, name)
+        assert right.dtype == left.dtype
+        assert right.shape == left.shape
+        assert not right.flags.writeable
+        np.testing.assert_array_equal(left, right)
+
+
+def test_mf4_sample_origin_budget_refuses_before_allocation(tmp_path):
+    """The origin bytes are charged with the shared-axis table (spec §5.1)."""
+    from types import SimpleNamespace
+
+    from asammdf.blocks import v4_constants as c
+
+    from mf4_analyzer.io.import_limits import (
+        ImportBudget, ImportLimits, ImportResourceError,
+    )
+    from mf4_analyzer.io.mdf_reader import _reserve_shared_output
+
+    def channel(*, master):
+        return SimpleNamespace(
+            data_type=0,
+            channel_type=c.CHANNEL_TYPE_MASTER if master else 0,
+            sync_type=c.SYNC_TYPE_TIME if master else 0,
+        )
+
+    def group(cycles, signals):
+        return SimpleNamespace(
+            channels=[channel(master=True), *[channel(master=False) for _ in range(signals)]],
+            channel_dependencies=[None] * (signals + 1),
+            channel_group=SimpleNamespace(cycles_nr=cycles),
+        )
+
+    mdf = SimpleNamespace(groups=[group(1000, 2), group(400, 3)])
+    table = 1000 * (5 + 1) * 8 * 3
+    origin = (2 * 1000 + 3 * 400) * 2 * 4
+    budget = ImportBudget(ImportLimits(max_memory_bytes=table + origin))
+    _reserve_shared_output(mdf, budget)
+    assert budget.used_bytes == table + origin
+
+    tight = ImportBudget(ImportLimits(max_memory_bytes=table + origin - 1))
+    with pytest.raises(ImportResourceError) as caught:
+        _reserve_shared_output(mdf, tight)
+    assert tight.used_bytes == table
+    assert caught.value.phase == "mdf_shared_axis"

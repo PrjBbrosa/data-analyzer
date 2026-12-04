@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from mf4_analyzer.io import loader as loader_module
 from mf4_analyzer.io.file_data import FileData
 from mf4_analyzer.io.loader import (
     DataLoader,
@@ -18,6 +19,14 @@ from tests._helpers.mf4_factory import (
     write_single_channel_mf4,
     write_source_path_mf4,
 )
+
+
+@pytest.fixture
+def v1_policy(monkeypatch):
+    """Pin the previous longest-axis + interpolation alignment (rollback path)."""
+    monkeypatch.setattr(
+        loader_module, "MF4_SHARED_ALIGNMENT_POLICY", "shared-longest-axis-v1",
+    )
 
 
 def test_load_mf4_deduplicates_source_path_aliases(tmp_path):
@@ -169,7 +178,7 @@ def test_prepare_rejects_empty_nonfinite_mismatch_and_bad_shape():
     assert reset_facts["skip_reason"] == "time-regression"
 
 
-def test_load_mf4_keeps_duplicate_timestamps_for_int_and_float(tmp_path):
+def test_load_mf4_keeps_duplicate_timestamps_for_int_and_float(tmp_path, v1_policy):
     mf4 = write_signal_groups_mf4(
         tmp_path / "duplicate-time.mf4",
         [
@@ -214,7 +223,7 @@ def test_load_mf4_rejects_a_backward_time_step(tmp_path):
     assert {"name": "wound", "reason": "time-regression"} in skipped
 
 
-def test_load_mf4_interpolates_when_sample_counts_match(tmp_path):
+def test_load_mf4_interpolates_when_sample_counts_match(tmp_path, v1_policy):
     mf4 = write_signal_groups_mf4(
         tmp_path / "same-count.mf4",
         [
@@ -251,7 +260,7 @@ def test_load_mf4_reports_non_numeric_channels(tmp_path):
     assert loaded[0].file_data.source_metadata["skipped_channels"] == skipped
 
 
-def test_load_mf4_reports_reference_range_loss(tmp_path):
+def test_load_mf4_reports_reference_range_loss(tmp_path, v1_policy):
     path = write_signal_groups_mf4(tmp_path / "coverage.mf4", [
         [("fast", [0, 1, 2, 3, 4], [0, 0.25, 0.5, 0.75, 1])],
         [("slow", [10, 20, 30], [0, 5, 10])],
@@ -270,13 +279,161 @@ def test_load_mf4_reports_reference_range_loss(tmp_path):
     assert item["alignment"] == "linear"
     assert meta["mf4_alignment"]["output_range"] == [0, 1]
     assert any("时间范围" in text for text in meta["warnings"])
+    assert meta["mf4_alignment"]["policy"] == "shared-longest-axis-v1"
+    assert "sample_origin" not in frame.attrs
+
+
+def test_load_mf4_v2_reference_follows_rate_and_coverage(tmp_path):
+    # Same file as the v1 range-loss anchor: the 4 Hz channel covers 10% of
+    # the union, so the covering 0.2 Hz clock becomes the axis.
+    path = write_signal_groups_mf4(tmp_path / "coverage.mf4", [
+        [("fast", [0, 1, 2, 3, 4], [0, 0.25, 0.5, 0.75, 1])],
+        [("slow", [10, 20, 30], [0, 5, 10])],
+    ])
+    frame, channels, _units = DataLoader.load_mf4(str(path))
+    meta = frame.attrs["source_metadata"]
+    alignment = meta["mf4_alignment"]
+    assert alignment["policy"] == "shared-rate-snap-v2"
+    assert alignment["reference_occurrence"] == [1, 1]
+    assert alignment["reference_reason"]["eligible_count"] == 1
+    assert alignment["reference_reason"]["coverage"] == pytest.approx(1.0)
+    assert frame["Time"].tolist() == pytest.approx([0, 5, 10])
+    items = {entry["name"]: entry for entry in alignment["channels"]}
+    assert items["slow"]["alignment"] == "identity"
+    assert items["fast"]["alignment"] == "snap"
+    assert items["fast"]["collision_dropped"] > 0
+    assert items["fast"]["extremes_kept"] is True
+    # Both extremes of "fast" survive as measured points.
+    fast = frame["fast"].to_numpy()
+    assert 0 in fast and 4 in fast
+    assert any("多采样率" in text for text in meta["warnings"])
     loaded = SourceAdapterRegistry.default().adapter_for(str(path)).load_sources(str(path))
-    assert loaded[0].metadata["mf4_alignment"]["policy"] == "shared-longest-axis-v1"
+    assert loaded[0].metadata["mf4_alignment"]["policy"] == "shared-rate-snap-v2"
     assert loaded[0].file_data.source_metadata["warnings"]
     _assert_plain_metadata(loaded[0].metadata["mf4_alignment"])
+    assert "sample_origin" not in loaded[0].metadata
 
 
-def test_load_mf4_counts_endpoint_fill_and_skips_no_overlap(tmp_path):
+def _c_cases():
+    t_a = np.arange(0, 10.0001, 0.01)
+    t_b = np.arange(0, 0.5, 0.001)
+    y_b = np.zeros_like(t_b)
+    y_b[123] = 50.0
+    t_r = np.arange(0, 10.0001, 0.01)
+    t_c = t_r[:-1] + 0.005
+    y_c = np.zeros_like(t_c)
+    y_c[300] = 20.0
+    t_f = np.arange(0, 10.0001, 0.001) + 0.0003
+    t_s = np.arange(0, 10.0001, 0.01)
+    y_s = np.zeros_like(t_s)
+    y_s[400] = 30.0
+    t_d = np.insert(np.arange(0, 1.0, 0.001), 501, 0.5)
+    y_d = np.zeros_like(t_d)
+    y_d[500] = 40.0
+    return {
+        "C1": ([[("Slow100Hz", np.sin(t_a), t_a)], [("Fast1k_spike", y_b, t_b)]],
+               "Fast1k_spike", 50.0),
+        "C2": ([[("Ref100Hz", np.cos(t_r), t_r)], [("CAN_offset_spike", y_c, t_c)]],
+               "CAN_offset_spike", 20.0),
+        "C3": ([[("Ref1k", np.sin(t_f), t_f)], [("Slow_spike", y_s, t_s)]],
+               "Slow_spike", 30.0),
+        "C4": ([[("Dup_spike", y_d, t_d)]], "Dup_spike", 40.0),
+    }
+
+
+@pytest.mark.parametrize("case", ["C1", "C2", "C3", "C4"])
+def test_load_mf4_v2_keeps_spikes_as_measured_points(tmp_path, case, v1_policy, monkeypatch):
+    groups, channel, peak = _c_cases()[case]
+    path = write_signal_groups_mf4(tmp_path / f"{case}.mf4", groups)
+    v1_frame, _c, _u = DataLoader.load_mf4(str(path))
+    assert float(v1_frame[channel].max()) < peak  # the user-reported loss
+
+    monkeypatch.setattr(
+        loader_module, "MF4_SHARED_ALIGNMENT_POLICY", "shared-rate-snap-v2",
+    )
+    frame, channels, _units = DataLoader.load_mf4(str(path))
+    assert len(frame) == len(v1_frame)  # same axis length as v1 on C1-C4
+    origin = frame.attrs["sample_origin"]
+    assert origin.policy == "shared-rate-snap-v2"
+    assert origin.axis_length == len(frame)
+    assert set(origin.channels) == set(channels) - {"Time"}
+    entry = origin.channels[channel]
+    assert entry.kind == "slots"
+    assert entry.slots.dtype == np.int32
+    assert entry.offset_s.dtype == np.float32
+    assert entry.slots.shape == entry.offset_s.shape
+    assert np.all(np.diff(entry.slots) > 0)
+    measured = frame[channel].to_numpy()[entry.slots]
+    assert peak in measured
+    item = next(
+        e for e in frame.attrs["source_metadata"]["mf4_alignment"]["channels"]
+        if e["name"] == channel
+    )
+    assert item["alignment"] == "snap"
+    assert item["extremes_kept"] is True
+    assert item["snapped_count"] == entry.slots.size
+    for key in ("moved_count", "collision_dropped", "duplicate_time_count",
+                "max_shift_s", "p99_shift_s", "extreme_guard_count"):
+        assert key in item
+    _assert_plain_metadata(frame.attrs["source_metadata"]["mf4_alignment"])
+
+
+def test_load_mf4_v2_duplicate_timestamp_keeps_both_values(tmp_path):
+    groups, channel, _peak = _c_cases()["C4"]
+    path = write_signal_groups_mf4(tmp_path / "dup.mf4", groups)
+    frame, _channels, _units = DataLoader.load_mf4(str(path))
+    item = frame.attrs["source_metadata"]["mf4_alignment"]["channels"][0]
+    assert item["duplicate_time_count"] == 1
+    values = frame[channel].to_numpy()
+    assert 40.0 in values  # the earlier duplicate is no longer overwritten
+
+
+def test_load_mf4_single_clock_v2_matches_v1_bit_for_bit(tmp_path, monkeypatch):
+    path = write_signal_groups_mf4(tmp_path / "one-clock.mf4", [
+        [
+            ("a", [1.0, 2.5, -3.0, 4.0], [0.0, 0.01, 0.02, 0.03]),
+            ("b", np.array([5, 6, 7, 8], dtype=np.int16), [0.0, 0.01, 0.02, 0.03]),
+        ],
+    ])
+    v2_frame, v2_channels, _u = DataLoader.load_mf4(str(path))
+    monkeypatch.setattr(
+        loader_module, "MF4_SHARED_ALIGNMENT_POLICY", "shared-longest-axis-v1",
+    )
+    v1_frame, v1_channels, _u = DataLoader.load_mf4(str(path))
+    assert v2_channels == v1_channels
+    for column in v1_channels:
+        left = v1_frame[column].to_numpy()
+        right = v2_frame[column].to_numpy()
+        assert left.dtype == right.dtype
+        assert left.tobytes() == right.tobytes()
+    origin = v2_frame.attrs["sample_origin"].channels
+    assert set(origin) == {"a", "b"}
+    assert all(entry.kind == "all" for entry in origin.values())
+    assert v2_frame.attrs["source_metadata"]["warnings"] == []
+
+
+def test_load_mf4_v2_sample_origin_follows_renamed_columns(tmp_path):
+    path = write_signal_groups_mf4(tmp_path / "renamed.mf4", [
+        [("Time", [1.0, 2.0, 3.0], [0.0, 1.0, 2.0])],
+        [("other", [4.0, 5.0], [0.4, 1.6])],
+    ])
+    frame, channels, _units = DataLoader.load_mf4(str(path))
+    renamed = frame.attrs["source_metadata"]["renamed_channels"]
+    assert renamed
+    origin = frame.attrs["sample_origin"].channels
+    assert set(origin) == set(channels) - {"Time"}
+    assert "Time" not in origin
+    # The renamed signal keeps its origin under the final public name.
+    assert [entry["renamed"] for entry in renamed] == ["Time [0:1]"]
+    assert "Time [0:1]" in origin
+    fd = SourceAdapterRegistry.default().adapter_for(str(path)).load_sources(
+        str(path)
+    )[0].file_data
+    assert fd.sample_origin_for("Time [0:1]") is not None
+    assert fd.sample_origin_for("Time") is None
+
+
+def test_load_mf4_counts_endpoint_fill_and_skips_no_overlap(tmp_path, v1_policy):
     path = write_signal_groups_mf4(tmp_path / "edges.mf4", [
         [("fast", [0, 1, 2, 3, 4], [0, 0.25, 0.5, 0.75, 1])],
         [("late", [7, 8, 9], [0.5, 0.75, 1])],

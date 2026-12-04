@@ -1039,12 +1039,15 @@ class ProjectIOMixin:
     def _prepare_file_data(self, fp, data, chs, units, *,
                             fs=None,
                             source_metadata=None, channel_metadata=None,
-                            label_suffix="", file_index=None):
+                            label_suffix="", file_index=None,
+                            sample_origin=None):
         kwargs = dict(
             source_metadata=source_metadata,
             channel_metadata=channel_metadata,
             label_suffix=label_suffix,
         )
+        if sample_origin is not None:
+            kwargs["sample_origin"] = sample_origin
         # Pre-check the constructor signature instead of sniffing TypeError
         # text for "fs" (CPython 3.10+ wording drifted; any unrelated TypeError
         # mentioning "fs" used to be swallowed). Same structured-dispatch
@@ -1307,9 +1310,14 @@ class ProjectIOMixin:
             groups = [dict(data=data, channels=chs, units=units, fs=fs, source_metadata=smeta)]
         else:
             data, chs, units = result
+            attrs = getattr(data, "attrs", None)
             metadata = (can_metadata if can_metadata is not None else
-                        dict(getattr(data, "attrs", {}).get("source_metadata") or {}))
-            groups = [dict(data=data, channels=chs, units=units, source_metadata=metadata)]
+                        dict((attrs or {}).get("source_metadata") or {}))
+            # v2 MF4 sample origin belongs to FileData, not to the frame's
+            # attrs, which pandas propagates on every column read.
+            origin = attrs.pop("sample_origin", None) if isinstance(attrs, dict) else None
+            groups = [dict(data=data, channels=chs, units=units,
+                           source_metadata=metadata, sample_origin=origin)]
         ext = Path(fp).suffix.lower()
         if ext in {".hdf", ".wwt", ".zfd", ".mat"}:
             self._stamp_split_source_identities(ext[1:], groups)
@@ -1318,6 +1326,7 @@ class ProjectIOMixin:
             fs=group.get("fs"), source_metadata=group.get("source_metadata"),
             channel_metadata=group.get("channel_metadata"),
             label_suffix=group.get("label_suffix", ""), file_index=index,
+            sample_origin=group.get("sample_origin"),
         ) for index, group in enumerate(groups)]
         if sampling_rate is not None:
             for fd in prepared:

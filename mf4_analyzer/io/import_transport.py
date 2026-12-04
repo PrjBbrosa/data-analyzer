@@ -61,6 +61,8 @@ _DATACLASSES = {
     "WwtDisplayWindow": "mf4_analyzer.io.wwt_display",
     "BlfDbcProbe": "mf4_analyzer.io.blf_format",
     "SourceDescriptor": "mf4_analyzer.io.source_adapters",
+    "SampleOrigin": "mf4_analyzer.io.sample_origin",
+    "SampleOriginTable": "mf4_analyzer.io.sample_origin",
 }
 
 

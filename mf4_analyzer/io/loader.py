@@ -13,6 +13,15 @@ logger = logging.getLogger(__name__)
 # is renamed and is never itself the time identity.
 MF4_PUBLIC_TIME_COLUMN = "Time"
 
+# Default shared-axis alignment for ``load_mf4``. ``"shared-rate-snap-v2"``
+# keeps every kept value unchanged (spec 2026-12-04 value-preserving
+# alignment); ``"shared-longest-axis-v1"`` is the previous longest-axis +
+# linear-interpolation behaviour, kept for A/B comparison and a one-line
+# rollback. Not exposed in the UI.
+MF4_ALIGNMENT_POLICY_V1 = "shared-longest-axis-v1"
+MF4_ALIGNMENT_POLICY_V2 = "shared-rate-snap-v2"
+MF4_SHARED_ALIGNMENT_POLICY = MF4_ALIGNMENT_POLICY_V2
+
 # Discoverability only — find_spec does not prove a native library is usable.
 # Real format paths call ensure_* / import the engine and keep missing vs
 # broken vs data-error outcomes distinct.
@@ -89,19 +98,22 @@ def _blank_time_facts():
         "prepared_count": None,
         "nonfinite_time_removed": 0,
         "duplicate_time_removed": 0,
+        "duplicate_time_count": 0,
         "time_regression_count": 0,
         "input_range": None,
         "skip_reason": None,
     }
 
 
-def _prepare_mdf_time_series(timestamps, samples):
+def _prepare_mdf_time_series(timestamps, samples, *, keep_duplicates=False):
     """Prepare one numeric series for the shared axis and return ``(prepared, facts)``.
 
     ``prepared`` is ``(time, values)`` or ``None``. A backward step is
     ``time-regression`` and is not sorted back together. Exact duplicate
-    timestamps keep the last sample. Shape and length are checked before any
-    numeric cast; nothing is flattened with ``reshape(-1)``.
+    timestamps keep the last sample unless ``keep_duplicates`` is set (the v2
+    alignment), which only counts them in ``duplicate_time_count`` and hands
+    every sample to the snapping step. Shape and length are checked before
+    any numeric cast; nothing is flattened with ``reshape(-1)``.
     """
     facts = _blank_time_facts()
     time_axis = np.asarray(timestamps)
@@ -146,9 +158,14 @@ def _prepare_mdf_time_series(timestamps, samples):
         keep_last = np.empty(time_f.size, dtype=bool)
         keep_last[-1] = True
         keep_last[:-1] = time_f[:-1] != time_f[1:]
-        facts["duplicate_time_removed"] = int(time_f.size - np.count_nonzero(keep_last))
-        time_f = time_f[keep_last]
-        values_f = values_f[keep_last]
+        duplicates = int(time_f.size - np.count_nonzero(keep_last))
+        facts["duplicate_time_count"] = duplicates
+        if not keep_duplicates or np.count_nonzero(keep_last) < 2:
+            # A series with a single distinct time cannot be snapped; it is a
+            # single-sample channel either way and keeps the last value.
+            facts["duplicate_time_removed"] = duplicates
+            time_f = time_f[keep_last]
+            values_f = values_f[keep_last]
     facts["prepared_count"] = int(time_f.size)
     facts["input_range"] = [float(time_f[0]), float(time_f[-1])]
     return (time_f, values_f), facts
@@ -307,6 +324,81 @@ def _mf4_alignment_warnings(items):
     return warnings[:3]
 
 
+def _format_shift_ms(seconds):
+    ms = float(seconds) * 1000.0
+    if ms >= 10:
+        return f"{ms:.0f} ms"
+    if ms >= 0.1:
+        return f"{ms:.1f} ms"
+    return f"{ms:.2f} ms"
+
+
+def _mf4_alignment_warnings_v2(items):
+    """At most three file-level sentences for the value-preserving alignment.
+
+    Graded by severity (spec §7): dropped points first (with whether extremes
+    survived and how to get every raw point), then pure time offsets, then
+    range loss / endpoint hold, then channels that could not be aligned.
+    """
+    warnings = []
+    aligned = [item for item in items if item["alignment"] in ("identity", "snap")]
+    snapped = [item for item in aligned if item["alignment"] == "snap"]
+    max_shift = max(
+        (float(item.get("max_shift_s") or 0.0) for item in snapped), default=0.0,
+    )
+    dropped = [item for item in snapped if item.get("collision_dropped")]
+    if dropped:
+        points = sum(int(item["collision_dropped"]) for item in dropped)
+        extremes = all(item.get("extremes_kept", True) for item in dropped)
+        extreme_text = "极值已保留" if extremes else "部分极值未能保留"
+        warnings.append(
+            f"{_format_name_list(item['name'] for item in dropped)} 采样比公共时间轴密，"
+            f"合并了 {points} 个点（{extreme_text}，最大时间偏移 "
+            f"{_format_shift_ms(max_shift)}）。需要全部原始点请开启「多采样率（仅 MF4）」"
+        )
+    elif snapped:
+        if max_shift > 0:
+            warnings.append(
+                "已按公共时间轴对齐，原始值全部保留；最大时间偏移 "
+                f"{_format_shift_ms(max_shift)}（需要精确时间请开启「多采样率（仅 MF4）」）"
+            )
+        else:
+            warnings.append("已按公共时间轴对齐，原始值全部保留")
+
+    lost = [item["name"] for item in items if item["outside_reference_count"]]
+    filled = [item["name"] for item in items if item["endpoint_fill_count"]]
+    nonfinite = sum(item["nonfinite_time_removed"] for item in items)
+    cover = []
+    if lost:
+        cover.append(f"{_format_name_list(lost)} 的部分时间范围未保留")
+    if filled:
+        cover.append(
+            f"{_format_name_list(filled)} 使用了端点填充，填充部分不是原始测量"
+        )
+    if nonfinite:
+        cover.append(f"移除了 {nonfinite} 个非有限时间点")
+    if cover:
+        warnings.append("；".join(cover))
+
+    reason_text = {
+        "time-regression": "因时间回退未导入",
+        "single-sample": "因只有单点未并入",
+        "no-time-overlap": "与公共轴没有重叠而未导入",
+    }
+    skip_bits = []
+    for reason, text in reason_text.items():
+        names = [
+            item["name"]
+            for item in items
+            if item["alignment"] == "skipped" and item["skip_reason"] == reason
+        ]
+        if names:
+            skip_bits.append(f"{_format_name_list(names)} {text}")
+    if skip_bits:
+        warnings.append("无法对齐：" + "；".join(skip_bits))
+    return warnings[:3]
+
+
 def _raise_unusable_mf4(skipped):
     logger.warning("MF4 import skipped every channel: %s", skipped)
     shown = skipped[:3]
@@ -318,6 +410,10 @@ def _raise_unusable_mf4(skipped):
 
 
 def _load_mf4_channels(mdf, channel_locations):
+    policy = MF4_SHARED_ALIGNMENT_POLICY
+    if policy not in (MF4_ALIGNMENT_POLICY_V1, MF4_ALIGNMENT_POLICY_V2):
+        raise ValueError(f"unknown MF4 shared-axis alignment policy: {policy!r}")
+    v2 = policy == MF4_ALIGNMENT_POLICY_V2
     version = getattr(mdf, "version", "")
     signal_names = []
     for ch_name, occurrence in channel_locations.items():
@@ -363,7 +459,9 @@ def _load_mf4_channels(mdf, channel_locations):
         if not np.issubdtype(samples.dtype, np.number):
             _skip_mdf_channel(skipped, ch_name, "non-numeric")
             continue
-        prepared, facts = _prepare_mdf_time_series(sig.timestamps, samples)
+        prepared, facts = _prepare_mdf_time_series(
+            sig.timestamps, samples, keep_duplicates=v2,
+        )
         record = {
             "name": ch_name,
             "occurrence": (int(group_idx), int(ch_idx)),
@@ -390,17 +488,31 @@ def _load_mf4_channels(mdf, channel_locations):
             )
             raise ValueError("单点通道时间不一致，无法在当前共享时间轴下合并")
         reference = singles[0]
+        ref_t = reference["prepared"][0]
+        reference_reason = None
+    elif v2:
+        from .shared_axis_alignment import select_reference
+
+        choice = select_reference([record["prepared"] for record in multi])
+        reference = multi[choice.index]
+        ref_t = choice.axis
+        reference_reason = dict(choice.reason)
     else:
         reference = multi[0]
         for record in multi[1:]:
             if record["prepared"][0].size > reference["prepared"][0].size:
                 reference = record
+        ref_t = reference["prepared"][0]
+        reference_reason = None
 
-    ref_t = reference["prepared"][0]
     ref_range = (float(ref_t[0]), float(ref_t[-1]))
     data = {MF4_PUBLIC_TIME_COLUMN: ref_t}
     loaded_units = {}
     alignment_items = []
+    origin_channels = {}
+    if v2:
+        from .sample_origin import SampleOrigin
+        from .shared_axis_alignment import snap_to_axis
     for record in pending:
         facts = record["facts"]
         prepared = record["prepared"]
@@ -430,22 +542,50 @@ def _load_mf4_channels(mdf, channel_locations):
                 outside_reference_count=int(channel_time.size),
             ))
             continue
-        outside = int(np.count_nonzero(
-            (channel_time < ref_range[0]) | (channel_time > ref_range[1])
-        ))
-        endpoint_fill = int(np.count_nonzero(
-            (ref_t < channel_range[0]) | (ref_t > channel_range[1])
-        ))
-        same_clock = (
-            channel_time.shape == ref_t.shape
-            and np.array_equal(channel_time, ref_t)
-        )
-        if same_clock:
-            aligned = values
-            how = "identity"
+        v2_fields = {}
+        if v2:
+            snapped = snap_to_axis(ref_t, channel_time, values)
+            counts = snapped.counts
+            aligned = snapped.values
+            how = snapped.kind
+            outside = int(counts["outside_reference_count"])
+            endpoint_fill = int(counts["endpoint_fill_count"])
+            origin_channels[record["name"]] = SampleOrigin(
+                axis_length=int(ref_t.size),
+                slots=snapped.slots,
+                offset_s=snapped.offset_s,
+            )
+            facts = dict(facts)
+            facts["duplicate_time_removed"] = int(
+                facts.get("duplicate_time_removed") or 0
+            ) + int(counts["duplicate_collision_dropped"])
+            v2_fields = {
+                "duplicate_time_count": int(facts.get("duplicate_time_count") or 0),
+                "snapped_count": int(counts["snapped_count"]),
+                "moved_count": int(counts["moved_count"]),
+                "collision_dropped": int(counts["collision_dropped"]),
+                "max_shift_s": float(counts["max_shift_s"]),
+                "p99_shift_s": float(counts["p99_shift_s"]),
+                "extreme_guard_count": int(counts["extreme_guard_count"]),
+                "extremes_kept": bool(counts["extremes_kept"]),
+            }
         else:
-            aligned = np.interp(ref_t, channel_time, values)
-            how = "linear"
+            outside = int(np.count_nonzero(
+                (channel_time < ref_range[0]) | (channel_time > ref_range[1])
+            ))
+            endpoint_fill = int(np.count_nonzero(
+                (ref_t < channel_range[0]) | (ref_t > channel_range[1])
+            ))
+            same_clock = (
+                channel_time.shape == ref_t.shape
+                and np.array_equal(channel_time, ref_t)
+            )
+            if same_clock:
+                aligned = values
+                how = "identity"
+            else:
+                aligned = np.interp(ref_t, channel_time, values)
+                how = "linear"
         data[record["name"]] = aligned
         loaded_units[record["name"]] = record["unit"]
         channel_metadata[record["name"]]["unit"] = record["unit"]
@@ -457,6 +597,7 @@ def _load_mf4_channels(mdf, channel_locations):
             endpoint_fill_count=endpoint_fill,
             alignment=how,
             skip_reason=None,
+            **v2_fields,
         ))
 
     if len(data) == 1:
@@ -464,23 +605,40 @@ def _load_mf4_channels(mdf, channel_locations):
 
     pd = _pandas()
     frame = pd.DataFrame(data)
+    alignment_meta = {
+        "policy": policy,
+        "reference_occurrence": [
+            int(reference["occurrence"][0]),
+            int(reference["occurrence"][1]),
+        ],
+        "output_range": [ref_range[0], ref_range[1]],
+        "channels": alignment_items,
+    }
+    if v2:
+        alignment_meta["reference_reason"] = reference_reason
     frame.attrs["source_metadata"] = {
         "source_kind": "mdf",
         "time_column": MF4_PUBLIC_TIME_COLUMN,
         "skipped_channels": skipped,
-        "warnings": _mf4_alignment_warnings(alignment_items),
+        "warnings": (
+            _mf4_alignment_warnings_v2(alignment_items)
+            if v2 else _mf4_alignment_warnings(alignment_items)
+        ),
         "renamed_channels": renamed,
         "channel_metadata": channel_metadata,
-        "mf4_alignment": {
-            "policy": "shared-longest-axis-v1",
-            "reference_occurrence": [
-                int(reference["occurrence"][0]),
-                int(reference["occurrence"][1]),
-            ],
-            "output_range": [ref_range[0], ref_range[1]],
-            "channels": alignment_items,
-        },
+        "mf4_alignment": alignment_meta,
     }
+    if v2:
+        # Arrays live here, never in ``source_metadata`` (diagnostics stay
+        # plain; spec §5.1). Keys are final public column names. The table is
+        # immutable and deepcopy-free, so pandas' attrs propagation is cheap.
+        from .sample_origin import SampleOriginTable
+
+        frame.attrs["sample_origin"] = SampleOriginTable(
+            policy=policy,
+            axis_length=int(ref_t.size),
+            channels=origin_channels,
+        )
     return frame, list(data.keys()), loaded_units
 
 

@@ -1333,6 +1333,14 @@ class CursorController(_CanvasBackref):
             seg = sf[m]
             if not len(seg):
                 continue
+            measured = self._measured_rows_for(channel_key, sf)
+            if measured is not None:
+                row, extrema = self._measured_dual_cursor_row(
+                    channel_key, ch, tf, sf, m, measured, color, y_suffix, ax, bx,
+                )
+                dual.append(row)
+                extreme_points.extend(extrema)
+                continue
             segment_indices = np.flatnonzero(m)
             finite = np.isfinite(seg)
             if np.any(finite):
@@ -1363,6 +1371,64 @@ class CursorController(_CanvasBackref):
                 mode=TIME_MODE,
             ))
         return dual, extreme_points
+
+    def _measured_rows_for(self, channel_key, values):
+        """Measured-row mask of a v2 MF4 shared-axis curve, or ``None``."""
+        rows = getattr(self, "_measured_rows", None) or {}
+        mask = rows.get(channel_key)
+        if mask is None or len(mask) != len(values):
+            return None
+        return mask
+
+    def _measured_dual_cursor_row(
+        self, channel_key, ch, tf, sf, in_range, measured, color, y_suffix, ax, bx,
+    ):
+        """Interval min/max/avg over measured points only (spec 2026-12-04 §6).
+
+        Interpolated / endpoint-hold rows never count. With no measured point
+        in [A, B] the row says so instead of showing curve values.
+        """
+        from mf4_analyzer.ui.measured_points import NO_MEASURED_POINTS
+
+        delta = _interp_cursor_value(tf, sf, bx) - _interp_cursor_value(tf, sf, ax)
+        selected = in_range & measured & np.isfinite(sf)
+        extrema = []
+        if not np.any(selected):
+            row = DualCursorRow(
+                channel_name=ch,
+                min_value=None,
+                max_value=None,
+                avg=None,
+                delta=float(delta),
+                unit_suffix=y_suffix,
+                color=color,
+                identity=channel_key,
+                label=ch,
+                mode=TIME_MODE,
+                status=NO_MEASURED_POINTS,
+            )
+            return row, extrema
+        idx = np.flatnonzero(selected)
+        samples = sf[idx]
+        min_i = int(idx[int(np.argmin(samples))])
+        max_i = int(idx[int(np.argmax(samples))])
+        extrema.append((
+            channel_key, float(tf[min_i]), float(sf[min_i]),
+            float(tf[max_i]), float(sf[max_i]),
+        ))
+        row = DualCursorRow(
+            channel_name=ch,
+            min_value=float(sf[min_i]),
+            max_value=float(sf[max_i]),
+            avg=float(np.mean(samples)),
+            delta=float(delta),
+            unit_suffix=y_suffix,
+            color=color,
+            identity=channel_key,
+            label=ch,
+            mode=TIME_MODE,
+        )
+        return row, extrema
 
     def evaluate_dual_cursor_sample(self, ax, bx):
         ax_value = _finite_float(ax)

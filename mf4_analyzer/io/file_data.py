@@ -1,6 +1,7 @@
 """FileData: per-file in-memory channel container."""
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -13,6 +14,9 @@ from .._palette import FILE_PALETTES
 from .channel_edit_log import ChannelEditLog
 from .channel_frame import frame_column_names, frame_get_column, frame_row_count
 from .native_signal_store import NativeSignalStore, SourceClosedError
+from .sample_origin import SampleOriginTable
+
+logger = logging.getLogger(__name__)
 
 
 # Authoritative set of channel names treated as the time master.
@@ -271,7 +275,7 @@ class LegacyAxisUnavailable(RuntimeError):
 class FileData:
     def __init__(self, fp, df, chs, units, idx=0, *, fs=None,
                  source_metadata=None, channel_metadata=None, label_suffix="",
-                 native_store=None):
+                 native_store=None, sample_origin=None):
         self.filepath = Path(fp)
         self.filename = self.filepath.name
         self.source_metadata = dict(source_metadata or {})
@@ -305,6 +309,10 @@ class FileData:
         self.logical_channels = {}
         self.logical_hidden = set()
         self.session_ephemeral_channels = set()
+        # Shared-axis sample origin (v2 MF4 alignment). Empty for every other
+        # source; see ``sample_origin_for``.
+        self._sample_origins = {}
+        self._sample_origin_time_revision = None
         if native_store is not None:
             if df is not None:
                 raise TypeError("native FileData 不接收表格")
@@ -353,6 +361,53 @@ class FileData:
             if self.time_array is None:
                 self.time_array = np.arange(frame_row_count(df), dtype=float) / self.fs
                 self._time_source = 'generated'
+        if sample_origin is not None:
+            self._bind_sample_origin(sample_origin)
+
+    def _bind_sample_origin(self, table):
+        """Keep the per-channel origin of a v2 shared-axis import.
+
+        A table that does not describe this frame (wrong type or row count)
+        is a programming error upstream, so it is logged and ignored rather
+        than guessed onto the data.
+        """
+        if not isinstance(table, SampleOriginTable):
+            logger.warning("ignoring sample origin of type %s", type(table).__name__)
+            return
+        rows = frame_row_count(self.data)
+        if table.axis_length != rows:
+            logger.warning(
+                "ignoring sample origin for %s: axis %d rows, frame %d rows",
+                self.filename, table.axis_length, rows,
+            )
+            return
+        names = set(self.channels)
+        self._sample_origins = {
+            name: origin for name, origin in table.channels.items() if name in names
+        }
+        self._sample_origin_time_revision = self._time_axis_revision
+
+    def sample_origin_for(self, name):
+        """Measured-point origin of a loaded channel, or ``None``.
+
+        ``None`` when the source has no origin (other formats, v1 policy,
+        native layout), for derived or deleted channels, and when the frame
+        no longer has the imported row count. After a time-axis rebuild the
+        measured rows stay valid but offsets are withdrawn
+        (``offset_at`` returns ``None``). Spec §5.3.
+        """
+        if self._native_store is not None:
+            return None
+        origin = self._sample_origins.get(name)
+        if origin is None or name not in self.channels:
+            return None
+        if self.channel_edits.active_derive(name) is not None:
+            return None
+        if frame_row_count(self.data) != origin.axis_length:
+            return None
+        if self._time_axis_revision != self._sample_origin_time_revision:
+            return origin.without_offsets()
+        return origin
 
     def _bind_explicit_time_column(self, df):
         column_name = self.source_metadata.get("time_column")

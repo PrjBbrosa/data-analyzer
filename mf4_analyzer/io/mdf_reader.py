@@ -187,6 +187,18 @@ def _reserve_shared_output(mdf, budget):
     budget.reserve_array((maximum, usable + 1), "f8", copies=3,
                          label="MDF shared-axis conversion/alignment/frame",
                          phase="mdf_shared_axis", estimate_basis="cumulative_admission")
+    from . import loader as _loader
+
+    if _loader.MF4_SHARED_ALIGNMENT_POLICY == _loader.MF4_ALIGNMENT_POLICY_V2:
+        # Sample origin (spec 2026-12-04 §5.1): at most one int32 slot and one
+        # float32 offset per raw sample, never more than the axis length per
+        # channel. Charged after the table so an over-budget file still
+        # fails on the table term first.
+        points = sum(min(n, maximum) for n in counts if n > 1)
+        budget.reserve_array((points, 2), "i4",
+                             label="MDF shared-axis sample origin",
+                             phase="mdf_shared_axis",
+                             estimate_basis="cumulative_admission")
 
 
 def open_mdf(path, factory, *, metadata_only=False):

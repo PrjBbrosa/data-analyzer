@@ -7,6 +7,7 @@ lesson by default.
 
 | Lesson | Trigger | Checks |
 | --- | --- | --- |
+| [MF4 共轴保留原始值](import-mf4-shared-axis-keeps-raw-values.md) | 改多时钟共轴对齐、参考轴选择、重复时间戳或公共轴统计。 | `pytest tests/test_shared_axis_alignment.py tests/test_mf4_loader.py` |
 | [Codex Review Report Contract](codex-review-report-contract.md) | Review-only code/plan/spec/commit reports with citations or fixed verdicts. | `git show`, `rg -n`, `nl -ba`, report heading check |
 | [Codex Plan And Spec Literal Evidence](codex-plan-spec-literal-evidence.md) | Plan/spec rev verification, checklists, proceed/no-go reviews. | Full-artifact read, retired-identifier grep, checklist pass |
 | [Codex Runtime Verification Entrypoints](codex-runtime-verification-entrypoints.md) | Running pytest, Qt/offscreen checks, Matplotlib-backed validation. | `.venv/bin/python -m pytest`, `TMPDIR=/tmp`, `MPLCONFIGDIR=/tmp` |

@@ -4840,6 +4840,19 @@ class MainWindow(
             "unit": facts.get("unit") or "",
         }
 
+    @staticmethod
+    def _measured_channel_statistics(
+        fd, channel, signal, range_enabled, range_lo, range_hi,
+    ):
+        """Measured-point stats for a v2 MF4 shared-axis channel, else ``None``."""
+        from ..measured_points import measured_row_mask, measured_statistics
+
+        mask = measured_row_mask(fd, channel)
+        if mask is None or mask.shape[0] != len(signal):
+            return None
+        window = (range_lo, range_hi) if range_enabled else None
+        return measured_statistics(fd.time_array, signal, mask, window)
+
     def _build_time_statistics(
         self, checked, range_enabled, range_lo, range_hi,
     ):
@@ -4863,14 +4876,25 @@ class MainWindow(
                     stats[fd.get_prefixed_channel(channel)] = native_stats
                 continue
             signal = fd.data[channel].to_numpy(copy=False)
+            name = fd.get_prefixed_channel(channel)
+            unit = fd.channel_units.get(channel, '')
+            measured_stats = self._measured_channel_statistics(
+                fd, channel, signal, range_enabled, range_lo, range_hi,
+            )
+            if measured_stats is not None:
+                if measured_stats.get("valid_count"):
+                    stats[name] = {
+                        key: measured_stats[key]
+                        for key in ("min", "max", "mean", "rms", "std", "p2p")
+                    }
+                    stats[name]["unit"] = unit
+                continue
             if range_enabled:
                 time_axis = fd.time_array
                 mask = (time_axis >= range_lo) & (time_axis <= range_hi)
                 signal = signal[mask]
             if len(signal) == 0:
                 continue
-            name = fd.get_prefixed_channel(channel)
-            unit = fd.channel_units.get(channel, '')
             stats[name] = {
                 'min': np.min(signal), 'max': np.max(signal),
                 'mean': np.mean(signal),
@@ -5310,6 +5334,23 @@ class MainWindow(
                 "fid": str(fid),
                 "channel": str(ch),
             }}
+            if native_curve is None:
+                # v2 MF4 shared axis: which plotted rows are real samples
+                # (spec 2026-12-04 §6). Sliced exactly like the row itself.
+                from ..measured_points import measured_row_mask
+
+                custom_finite = (
+                    finite_x
+                    if applied_x.mode == CHANNEL_MODE and not finite_x.all()
+                    else None
+                )
+                measured = measured_row_mask(
+                    fd, ch,
+                    row_mask=m if range_enabled else None,
+                    finite_mask=custom_finite,
+                )
+                if measured is not None and measured.shape[0] == len(sig):
+                    appearance_meta["measured_rows"] = measured
             plotted_x = x_axis
             plotted_y = sig
             binding = None

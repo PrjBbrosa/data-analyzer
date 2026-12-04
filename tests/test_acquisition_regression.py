@@ -216,3 +216,55 @@ def test_samples_sha256_uses_explicit_little_endian():
     assert "<f8" in src or "little" in src.lower(), (
         "samples sha256 must specify little-endian explicitly, not rely on host"
     )
+
+
+def _write_two_clock_mf4(path):
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    t_fast = np.arange(0, 1.0, 0.01)
+    t_slow = np.arange(0.005, 1.0, 0.01)  # same rate, half-period offset
+    return write_signal_groups_mf4(path, [
+        [("motor_speed", np.sin(t_fast * 7.0) * 1000.0, t_fast)],
+        [("steer_torque", np.cos(t_slow * 5.0) * 3.0, t_slow)],
+    ])
+
+
+def test_snapshot_records_the_import_alignment_policy(tmp_path):
+    from mf4_analyzer.io.loader import MF4_SHARED_ALIGNMENT_POLICY
+
+    snapshot = build_snapshot(_write_two_clock_mf4(tmp_path / "two.mf4"))
+    assert snapshot["alignment_policy"] == MF4_SHARED_ALIGNMENT_POLICY
+
+
+def test_policy_change_asks_for_a_new_baseline_not_numeric_drift(tmp_path, monkeypatch):
+    """Spec 2026-12-04 §8: same file, v1 vs v2 → one policy message only."""
+    from mf4_analyzer.acquisition import regression
+    from mf4_analyzer.io import loader
+
+    mf4 = _write_two_clock_mf4(tmp_path / "two.mf4")
+
+    def in_process(kind, path):
+        assert kind == "load_mf4"
+        return loader.DataLoader.load_mf4(path)
+
+    monkeypatch.setattr(regression, "run_import", in_process)
+    snapshots = {}
+    for policy in (loader.MF4_ALIGNMENT_POLICY_V1, loader.MF4_ALIGNMENT_POLICY_V2):
+        monkeypatch.setattr(loader, "MF4_SHARED_ALIGNMENT_POLICY", policy)
+        snapshots[policy] = build_snapshot(mf4)
+    v1 = snapshots[loader.MF4_ALIGNMENT_POLICY_V1]
+    v2 = snapshots[loader.MF4_ALIGNMENT_POLICY_V2]
+    assert v1["alignment_policy"] == loader.MF4_ALIGNMENT_POLICY_V1
+    assert v2["alignment_policy"] == loader.MF4_ALIGNMENT_POLICY_V2
+    # The values really differ (v1 interpolates the offset channel) ...
+    assert v1["channels"]["steer_torque"]["samples_sha256"] != (
+        v2["channels"]["steer_torque"]["samples_sha256"]
+    )
+    # ... yet the comparison reports only the policy change.
+    diffs = compare_snapshot(v1, v2)
+    assert len(diffs) == 1
+    assert diffs[0].startswith(regression.POLICY_CHANGED_MESSAGE)
+    assert "drift" not in diffs[0]
+    assert compare_snapshot(v2, v2) == []
+    legacy = {key: value for key, value in v2.items() if key != "alignment_policy"}
+    assert compare_snapshot(legacy, v2)[0].startswith(regression.POLICY_CHANGED_MESSAGE)

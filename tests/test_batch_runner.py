@@ -7620,7 +7620,7 @@ def _assert_alignment_carried(item, manifest_entry):
     assert recorded.keys() == diagnostics.keys()
     payload = next(iter(recorded.values()))
     assert any("端点填充" in text for text in payload["warnings"])
-    assert payload["mf4_alignment"]["policy"] == "shared-longest-axis-v1"
+    assert payload["mf4_alignment"]["policy"] == "shared-rate-snap-v2"
     assert "mf4_alignment" not in manifest_entry["requested_params"]
 
 

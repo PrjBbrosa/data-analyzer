@@ -193,6 +193,21 @@ def _load(path):
     return frame, channels
 
 
+@pytest.fixture
+def v1_shared_axis(monkeypatch):
+    """The losses below are those of the v1 longest-axis + interpolation path.
+
+    The default became the value-preserving v2 alignment (spec
+    2026-12-04-mf4-shared-axis-value-preserving-alignment); these anchors pin
+    the rollback policy so the historical facts stay checked.
+    """
+    from mf4_analyzer.io import loader
+
+    monkeypatch.setattr(
+        loader, "MF4_SHARED_ALIGNMENT_POLICY", "shared-longest-axis-v1",
+    )
+
+
 def _skipped(frame):
     return frame.attrs["source_metadata"]["skipped_channels"]
 
@@ -285,7 +300,7 @@ def test_oracle_content_hashes_match_the_human_arrays():
         assert "expect" in spec
 
 
-def test_public_axis_drops_the_interior_peak(tmp_path):
+def test_public_axis_drops_the_interior_peak(tmp_path, v1_shared_axis):
     _check_digest("burst")
     path = _write_groups(tmp_path / "peak.mf4", [("grid",), ("burst",)])
     frame, channels = _load(path)
@@ -294,7 +309,7 @@ def test_public_axis_drops_the_interior_peak(tmp_path):
     assert 0.11 not in set(np.round(frame["Time"].to_numpy(dtype=float), 2))
 
 
-def test_public_axis_drops_samples_past_the_reference(tmp_path):
+def test_public_axis_drops_samples_past_the_reference(tmp_path, v1_shared_axis):
     _check_digest("slow")
     path = _write_groups(tmp_path / "long.mf4", [("fast",), ("slow",)])
     frame, channels = _load(path)
@@ -303,7 +318,7 @@ def test_public_axis_drops_samples_past_the_reference(tmp_path):
     assert not np.any(np.isclose(frame["Time"].to_numpy(dtype=float), 10.0))
 
 
-def test_public_axis_skips_a_nonoverlapping_channel(tmp_path):
+def test_public_axis_skips_a_nonoverlapping_channel(tmp_path, v1_shared_axis):
     _check_digest("far")
     path = _write_groups(tmp_path / "apart.mf4", [("fast",), ("far",)])
     frame, channels = _load(path)
@@ -321,7 +336,7 @@ def test_public_axis_drops_a_supported_single_point(tmp_path):
     assert LEDGER_DATA_CHANNELS != 1
 
 
-def test_equal_length_clocks_are_interpolated(tmp_path):
+def test_equal_length_clocks_are_interpolated(tmp_path, v1_shared_axis):
     _check_digest("other")
     path = _write_groups(tmp_path / "shift.mf4", [("anchor",), ("other",)])
     frame, channels = _load(path)
@@ -331,13 +346,32 @@ def test_equal_length_clocks_are_interpolated(tmp_path):
     assert not np.any(np.isclose(frame["Time"].to_numpy(dtype=float), 3.0))
 
 
-def test_public_axis_keeps_only_the_last_duplicate(tmp_path):
+def test_public_axis_keeps_only_the_last_duplicate(tmp_path, v1_shared_axis):
     _check_digest("dup")
     path = _write_groups(tmp_path / "dup.mf4", [("dup_axis",), ("dup",)])
     frame, _channels = _load(path)
     row = frame.loc[np.isclose(frame["Time"], 1.0)].iloc[0]
     assert row["dup"] == pytest.approx(9.0)
     assert not np.any(np.isclose(frame["dup"].to_numpy(dtype=float), 2.0))
+
+
+def test_v2_public_axis_keeps_the_interior_peak(tmp_path):
+    _check_digest("burst")
+    path = _write_groups(tmp_path / "peak.mf4", [("grid",), ("burst",)])
+    frame, channels = _load(path)
+    assert "burst" in channels
+    burst = frame["burst"].to_numpy(dtype=float)
+    entry = frame.attrs["sample_origin"].channels["burst"]
+    assert 100.0 in burst[entry.slots]
+
+
+def test_v2_public_axis_keeps_both_duplicate_values(tmp_path):
+    _check_digest("dup")
+    path = _write_groups(tmp_path / "dup.mf4", [("dup_axis",), ("dup",)])
+    frame, _channels = _load(path)
+    entry = frame.attrs["sample_origin"].channels["dup"]
+    measured = frame["dup"].to_numpy(dtype=float)[entry.slots]
+    assert 2.0 in measured and 9.0 in measured
 
 
 def test_public_axis_rejects_a_clock_reset(tmp_path):

@@ -42,6 +42,17 @@ def _metric_dict(values) -> dict[str, float | int | str]:
     }
 
 
+POLICY_CHANGED_MESSAGE = "导入策略已变更，请重新建立基线"
+
+
+def _alignment_policy(df) -> str | None:
+    """The MF4 shared-axis policy that produced ``df`` (spec 2026-12-04 §8)."""
+    meta = (getattr(df, "attrs", None) or {}).get("source_metadata") or {}
+    alignment = meta.get("mf4_alignment") or {}
+    policy = alignment.get("policy")
+    return str(policy) if policy else None
+
+
 def build_snapshot(path: str | Path, *, channels: tuple[str, ...] = ()) -> dict:
     df, loaded_channels, _units = run_import("load_mf4", str(path))
     if channels:
@@ -63,6 +74,7 @@ def build_snapshot(path: str | Path, *, channels: tuple[str, ...] = ()) -> dict:
         "path": str(path),
         "rows": int(len(df)),
         "duration_s": duration,
+        "alignment_policy": _alignment_policy(df),
         "channels": {ch: _metric_dict(df[ch].to_numpy()) for ch in target_channels},
     }
 
@@ -85,6 +97,16 @@ def compare_snapshot(
     abs_tol: float = 1e-6,
 ) -> list[str]:
     diffs: list[str] = []
+    # A different import policy changes values by design: ask for a new
+    # baseline instead of reporting numeric drift. Snapshots taken before the
+    # field existed carry no policy and count as different from one that does.
+    baseline_policy = baseline.get("alignment_policy")
+    current_policy = current.get("alignment_policy")
+    if baseline_policy != current_policy:
+        return [
+            f"{POLICY_CHANGED_MESSAGE}: baseline={baseline_policy or '未记录'} "
+            f"current={current_policy or '未记录'}"
+        ]
     if baseline.get("rows") != current.get("rows"):
         diffs.append(
             f"rows drift: baseline={baseline.get('rows')} current={current.get('rows')}"

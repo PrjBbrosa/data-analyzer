@@ -33,13 +33,17 @@ def test_load_mf4_warns_on_alignment(qapp, qtbot, tmp_path, monkeypatch):
     notices = _capture(monkeypatch, window)
     window._load_one(str(path))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    # v2: the 4 Hz channel covers 10% of the file, so the covering clock is
+    # the axis and the fast samples are merged; say so and point at the
+    # lossless path.
     assert any(
-        level == "warning" and "时间范围" in message
+        level == "warning" and "合并了" in message and "极值已保留" in message
+        and "多采样率" in message
         for message, level in notices
     )
 
 
-def test_load_mf4_warns_when_duplicate_times_are_collapsed(
+def test_load_mf4_duplicate_times_keep_every_value(
     qapp, qtbot, tmp_path, monkeypatch,
 ):
     path = write_signal_groups_mf4(tmp_path / "ties.mf4", [
@@ -50,10 +54,13 @@ def test_load_mf4_warns_when_duplicate_times_are_collapsed(
     notices = _capture(monkeypatch, window)
     window._load_one(str(path))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    # v2 moves the second duplicate to the next free slot instead of
+    # dropping the first; only a time offset remains.
     assert any(
-        level == "warning" and "最后值" in message
+        level == "warning" and "原始值全部保留" in message
         for message, level in notices
     )
+    assert not any("最后值" in message for message, _level in notices)
     assert any(level == "success" for _message, level in notices)
 
 
@@ -115,6 +122,7 @@ def test_load_mf4_alignment_warnings_stay_bounded(
     alignment = [
         message for message in warnings
         if message.startswith(("时间整理", "已按公共", "无法对齐"))
+        or "公共时间轴" in message
         or "时间范围" in message
         or "端点填充" in message
     ]
@@ -211,3 +219,28 @@ def _local_import_broker(monkeypatch):
         return getattr(DataLoader, method)(path, **options)
 
     monkeypatch.setattr(import_coordinator, "run_import", run)
+
+
+def test_load_mf4_binds_sample_origin_through_the_real_import(qapp, qtbot, tmp_path):
+    """C1 (fast-short vs slow-long) through the worker subprocess, spec §5.2."""
+    import numpy as np
+
+    t_slow = np.arange(0, 10.0001, 0.01)
+    t_fast = np.arange(0, 0.5, 0.001)
+    spike = np.zeros_like(t_fast)
+    spike[123] = 50.0
+    path = write_signal_groups_mf4(tmp_path / "c1.mf4", [
+        [("Slow100Hz", np.sin(t_slow), t_slow)],
+        [("Fast1k_spike", spike, t_fast)],
+    ])
+    window = _window(qtbot)
+    window._load_one(str(path))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    _fid, fd = next(iter(window.files.items()))
+    assert "sample_origin" not in fd.data.attrs
+    assert "sample_origin" not in fd.source_metadata
+    assert fd.sample_origin_for("Slow100Hz").kind == "all"
+    origin = fd.sample_origin_for("Fast1k_spike")
+    assert origin.kind == "slots"
+    values = np.asarray(fd.data["Fast1k_spike"], dtype=float)
+    assert 50.0 in values[origin.slots]

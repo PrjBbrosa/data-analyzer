@@ -910,6 +910,13 @@ class SourceAdapter:
                 "channel_metadata_capability": "unit_and_physical_occurrence",
                 "quantity_reference_metadata": False,
             })
+        # The v2 MF4 sample origin rides on the frame across the import
+        # process; it belongs to FileData, not to the frame's attrs (which
+        # pandas propagates) and never to ``source_metadata`` (spec §5.1).
+        attrs = getattr(data, "attrs", None)
+        sample_origin = (
+            attrs.pop("sample_origin", None) if isinstance(attrs, dict) else None
+        )
         fd = FileData(
             canonical,
             data,
@@ -918,6 +925,7 @@ class SourceAdapter:
             fs=fs,
             source_metadata=source_metadata,
             channel_metadata=channel_metadata,
+            sample_origin=sample_origin,
         )
         return LoadedSource(
             source_id=stable_source_id(self.key, canonical, group_id),

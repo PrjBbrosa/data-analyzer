@@ -445,7 +445,7 @@ def test_replay_source_defaults_and_copies_loader_diagnostics(tmp_path: Path):
     source = ReplayRecorderBackend.source_from_mf4(path)
     assert any("端点填充" in text for text in source.warnings)
     assert source.source_metadata["time_column"] == "Time"
-    assert source.source_metadata["mf4_alignment"]["policy"] == "shared-longest-axis-v1"
+    assert source.source_metadata["mf4_alignment"]["policy"] == "shared-rate-snap-v2"
     assert all(
         not hasattr(value, "columns")
         for value in source.source_metadata.values()
