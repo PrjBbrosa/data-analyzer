@@ -73,6 +73,15 @@ RECORD_GROUP_KIND = "record_group"
 RECORD_BINDING_KIND = "record_binding"
 RECORD_GROUP_TAG = "WinWert 原始记录"
 _RECORD_KINDS = (RECORD_GROUP_KIND, RECORD_BINDING_KIND)
+# Native MF4 channels with exactly one record are kept (spec 2026-11-17 §128:
+# real position, Fs unknown) but folded under one collapsed, non-checkable
+# group per file so hundreds of them do not bury the curve channels.
+SINGLE_POINT_GROUP_KIND = "single_point_group"
+SINGLE_POINT_GROUP_LABEL = "单点通道"
+SINGLE_POINT_GROUP_TIP = (
+    "整段只有一条记录的通道（参数、事件等）。保留原始值，"
+    "不自动勾选；展开后可单独勾选查看。"
+)
 _PRESENTATION_ICON_TOKEN_ROLE = Qt.UserRole + 37
 
 
@@ -217,7 +226,7 @@ class _ChannelLeafDelegate(QStyledItemDelegate):
     @classmethod
     def _is_record_group(cls, index):
         data = cls._channel_data(index)
-        return bool(data and data[0] == RECORD_GROUP_KIND)
+        return bool(data and data[0] in (RECORD_GROUP_KIND, SINGLE_POINT_GROUP_KIND))
 
     def initStyleOption(self, option, index):
         """Drop native check/decoration slots; we paint both ourselves."""
@@ -225,7 +234,7 @@ class _ChannelLeafDelegate(QStyledItemDelegate):
         data = self._channel_data(index)
         if data and data[0] in (
             "channel", "file", "source", "raster",
-            RECORD_GROUP_KIND, RECORD_BINDING_KIND,
+            RECORD_GROUP_KIND, RECORD_BINDING_KIND, SINGLE_POINT_GROUP_KIND,
         ):
             option.features &= ~QStyleOptionViewItem.HasCheckIndicator
             option.features &= ~QStyleOptionViewItem.HasDecoration
@@ -553,7 +562,7 @@ class _CheckTolerantTree(QTreeWidget):
 
     HIT_PAD = 6  # px tolerance added to each side of the indicator rect
     _EXPANDER_PARENT_KINDS = (
-        "file", "source", "raster", RECORD_GROUP_KIND,
+        "file", "source", "raster", RECORD_GROUP_KIND, SINGLE_POINT_GROUP_KIND,
     )
     _EXPANDER_INK = QColor("#334155")
     _DISABLED_EXPANDER_INK = QColor("#94a3b8")
@@ -1302,25 +1311,7 @@ class MultiFileChannelWidget(QWidget):
             self._raster_items[fid] = raster_item
 
             # Add channel leaves under raster node
-            palette = fd.get_color_palette()
-            for i, ch in enumerate(fd.get_signal_channels()):
-                color = palette[i % len(palette)]
-                self._colors[(fid, ch)] = color
-                leaf_count = (
-                    str(int(native_counts.get(ch, 0)))
-                    if native_counts is not None else str(n_rows)
-                )
-                ci = QTreeWidgetItem([ch, leaf_count])
-                ci.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
-                ci.setTextAlignment(2, Qt.AlignCenter)
-                ci.setFlags(ci.flags() | Qt.ItemIsUserCheckable)
-                ci.setCheckState(0, Qt.Unchecked)
-                ci.setData(0, Qt.UserRole, ('channel', fid, ch))
-                ci.setIcon(0, _swatch_icon(color))
-                ci.setToolTip(0, _channel_tip(ch, fd))
-                ci.setForeground(0, QBrush(QColor('#111827')))
-                ci.setForeground(1, QBrush(QColor('#64748b')))
-                raster_item.addChild(ci)
+            self._add_channel_leaves(raster_item, fid, fd, native_counts, n_rows)
 
             # Also store raster_item in _file_items for backwards-compat APIs
             self._file_items[fid] = raster_item
@@ -1351,25 +1342,10 @@ class MultiFileChannelWidget(QWidget):
             font = fi.font(0)
             font.setBold(True)
             fi.setFont(0, font)
-            palette = fd.get_color_palette()
-            for i, ch in enumerate(fd.get_signal_channels()):
-                color = palette[i % len(palette)]
-                self._colors[(fid, ch)] = color
-                leaf_count = (
-                    str(int(native_counts.get(ch, 0)))
-                    if native_counts is not None else str(len(fd.data))
-                )
-                ci = QTreeWidgetItem([ch, leaf_count])
-                ci.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
-                ci.setTextAlignment(2, Qt.AlignCenter)
-                ci.setFlags(ci.flags() | Qt.ItemIsUserCheckable)
-                ci.setCheckState(0, Qt.Unchecked)
-                ci.setData(0, Qt.UserRole, ('channel', fid, ch))
-                ci.setIcon(0, _swatch_icon(color))
-                ci.setToolTip(0, _channel_tip(ch, fd))
-                ci.setForeground(0, QBrush(QColor('#111827')))
-                ci.setForeground(1, QBrush(QColor('#64748b')))
-                fi.addChild(ci)
+            self._add_channel_leaves(
+                fi, fid, fd, native_counts,
+                None if native_counts is not None else len(fd.data),
+            )
             self.tree.addTopLevelItem(fi)
             self._file_items[fid] = fi
 
@@ -1379,6 +1355,48 @@ class MultiFileChannelWidget(QWidget):
         # Newly built rows always start checkable; re-apply role chrome so
         # analysis_candidates stays non-checkable after add/refresh.
         self._sync_projection_chrome()
+
+    def _add_channel_leaves(self, parent, fid, fd, native_counts, n_rows):
+        """Add one file's channel leaves; fold native single-record channels.
+
+        A single-point group is only made when the file also has at least one
+        multi-record channel, so a file of nothing but single points still
+        lists them flat. Colors follow the original channel order either way.
+        """
+        palette = fd.get_color_palette()
+        leaves = []
+        singles = []
+        for i, ch in enumerate(fd.get_signal_channels()):
+            color = palette[i % len(palette)]
+            self._colors[(fid, ch)] = color
+            count = int(native_counts.get(ch, 0)) if native_counts is not None else None
+            ci = QTreeWidgetItem([ch, str(count if count is not None else n_rows)])
+            ci.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
+            ci.setTextAlignment(2, Qt.AlignCenter)
+            ci.setFlags(ci.flags() | Qt.ItemIsUserCheckable)
+            ci.setCheckState(0, Qt.Unchecked)
+            ci.setData(0, Qt.UserRole, ('channel', fid, ch))
+            ci.setIcon(0, _swatch_icon(color))
+            ci.setToolTip(0, _channel_tip(ch, fd))
+            ci.setForeground(0, QBrush(QColor('#111827')))
+            ci.setForeground(1, QBrush(QColor('#64748b')))
+            (singles if count == 1 else leaves).append(ci)
+        if not leaves:
+            leaves, singles = singles, []
+        for ci in leaves:
+            parent.addChild(ci)
+        if singles:
+            group = QTreeWidgetItem(
+                [f"{SINGLE_POINT_GROUP_LABEL} ({len(singles)})", ""]
+            )
+            group.setData(0, Qt.UserRole, (SINGLE_POINT_GROUP_KIND, fid))
+            group.setFlags(group.flags() & ~Qt.ItemIsUserCheckable)
+            group.setToolTip(0, SINGLE_POINT_GROUP_TIP)
+            group.setForeground(0, QBrush(QColor('#64748b')))
+            parent.addChild(group)
+            for ci in singles:
+                group.addChild(ci)
+            group.setExpanded(False)
 
     def project_file_order(self, ordered_fids):
         """Move existing top-level file/source nodes to match workspace order."""
@@ -1440,7 +1458,7 @@ class MultiFileChannelWidget(QWidget):
             if data and data[0] == "channel":
                 by_name[str(data[2])] = child
                 current.append(child)
-            elif data and data[0] in _RECORD_KINDS:
+            elif data and data[0] in _RECORD_KINDS + (SINGLE_POINT_GROUP_KIND,):
                 record_items.append(child)
             idx += 1
         if not current:
@@ -1841,10 +1859,12 @@ class MultiFileChannelWidget(QWidget):
         target_fid = str(data[1])
         target_channel = str(data[2])
         source_item = self._channel_item_for(source_fid, source_channel)
+        parent_data = item.parent().data(0, Qt.UserRole) if item.parent() else None
         same_parent = (
             source_item is not None
             and item.parent() is source_item.parent()
             and target_fid == str(source_fid)
+            and not (parent_data and parent_data[0] == SINGLE_POINT_GROUP_KIND)
         )
         geo = self.tree.visualItemRect(item)
         placement = (
@@ -2129,6 +2149,8 @@ class MultiFileChannelWidget(QWidget):
             return str(data[1]) in attached
         if data[0] == RECORD_GROUP_KIND:
             return str(data[2]) in attached
+        if data[0] == SINGLE_POINT_GROUP_KIND:
+            return str(data[1]) in attached
         if data[0] == RECORD_BINDING_KIND:
             return str(data[3]) in attached
         if data[0] == 'source':
@@ -3487,8 +3509,11 @@ class MultiFileChannelWidget(QWidget):
                 else:
                     for i in range(item.childCount()):
                         _set_in_subtree(item.child(i))
-                    # Update container check state based on descendants
-                    if item.childCount() > 0:
+                    # Update container check state based on descendants;
+                    # the single-point fold has no checkbox of its own.
+                    if item.childCount() > 0 and not (
+                        data and data[0] == SINGLE_POINT_GROUP_KIND
+                    ):
                         all_ch = True
                         any_ch = False
 

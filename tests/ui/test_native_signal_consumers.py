@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from PyQt5.QtCore import QCoreApplication
+from PyQt5.QtCore import QCoreApplication, Qt
 
 from mf4_analyzer.io.loader import DataLoader
 from mf4_analyzer.io.signal_access import read_signal
@@ -1379,11 +1379,19 @@ def test_invalid_spike_filter_keeps_custom_x_on_angle(qapp, tmp_path):
 
 
 def _leaf_counts(widget):
+    # Channel leaves at any depth: native single points sit in a fold.
     counts = {}
-    root = widget.tree.topLevelItem(0)
-    for index in range(root.childCount()):
-        child = root.child(index)
-        counts[child.text(0)] = child.text(1)
+
+    def _walk(item):
+        for index in range(item.childCount()):
+            child = item.child(index)
+            data = child.data(0, Qt.UserRole)
+            if data and data[0] == "channel":
+                counts[child.text(0)] = child.text(1)
+            else:
+                _walk(child)
+
+    _walk(widget.tree.topLevelItem(0))
     return counts
 
 
