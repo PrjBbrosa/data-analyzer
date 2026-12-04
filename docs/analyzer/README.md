@@ -24,7 +24,7 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.4.8. It retains the 7.6 ASCII (`.asc`),
+The current baseline is TraceLab 8.5.0. It retains the 7.6 ASCII (`.asc`),
 NI TDMS (`.tdms`), and the original 12-View expansion (time-domain is now 24
 Views; the four analysis sections stay at 12), as well as the native WinWert
 (`.wwt`), ZFGE2/TestRunPRO (`.zfd`), and MATLAB (`.mat`) imports introduced
@@ -188,6 +188,19 @@ together. Image markup starts drawing on press, asks before discarding unsaved
 marks on Esc, pans with the pointer, and zooms about the same scene point.
 The preview matches the committed mark, and the editor opens at the image size
 and is released on close.
+8.5.0 adds an opt-in multi-rate MF4 mode (file navigator link menu, off by
+default, new opens only): each channel stays on its own sampling clock, zoomed
+views draw the real records as points, and the cursor reads per record.
+Single-record channels keep their value and are folded under a collapsed
+「单点通道」 group. Default MF4 opens keep every raw value on the shared axis
+(fastest well-covered channel as reference, nearest-slot placement, per-channel
+max/min preserved) instead of interpolating it away; statistics and dual-cursor
+intervals use measured points only. In multi-rate mode, channel edits can
+combine channels on different clocks over an explicit calculation raster;
+projects that use this are written as schema 7. Ordinary opens report progress
+on the status bar and reuse an idle reader process; a transient Windows lock on
+the progress file no longer aborts an import. Tabular ASC imports verify each
+column's name, unit, and values, and refuse ambiguous layouts.
 Update the published guides when these behaviours change; preserve each loader's
 timing and unit boundaries instead of describing inferred metadata as measured
 truth.

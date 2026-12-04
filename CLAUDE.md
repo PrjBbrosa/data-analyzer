@@ -2,7 +2,7 @@
 
 **Project:** TraceLab / MF4 Data Analyzer — PyQt5 桌面 GUI，做工程测量数据的导入、
 时域/频域/阶次/FRF 分析、UltraView 总览、批处理，以及 CAN/XCP 采集回放。版本单一事实源是
-`mf4_analyzer/app_meta.py` 的 `APP_VERSION`（2026-12 时为 v8.4.8；以该文件为准，
+`mf4_analyzer/app_meta.py` 的 `APP_VERSION`（2026-12-04 起为 v8.5.0；以该文件为准，
 本文不跟版），别在别处硬编码版本号。
 升版本要同步的扇出面：`README.md` · `docs/analyzer/README.md` 的 Current Product
 Baseline · `mf4_analyzer/help/` 下使用说明（`meta.version`/`versionLabel`/`updated`
