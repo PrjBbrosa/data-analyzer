@@ -170,6 +170,27 @@ def _restore_load_kwargs(ref, resolved, pio, path) -> dict:
     return load_kwargs
 
 
+# Relative change of a re-estimated column Fs worth telling the user about.
+_COLUMN_RATE_NOTICE_REL = 1e-3
+
+
+def _column_rate_update_notice(saved_fs, current_fs):
+    """Notice text when a time column's re-estimated Fs differs from the saved one."""
+    try:
+        saved = float(saved_fs)
+        current = float(current_fs)
+    except (TypeError, ValueError):
+        return ""
+    if not (math.isfinite(saved) and math.isfinite(current)) or saved <= 0 or current <= 0:
+        return ""
+    if abs(current / saved - 1.0) <= _COLUMN_RATE_NOTICE_REL:
+        return ""
+    return (
+        f"采样率估计已更新：{saved:.2f} → {current:.2f} Hz"
+        "（由中位间隔改为平均采样率）"
+    )
+
+
 def _native_policy_unapplied(ref, new_fid):
     """A native-policy project opened through the legacy loader stays unapplied."""
     from ...signal.channel_recipe import DeriveEntry, RecipeError, entry_from_dict
@@ -3110,6 +3131,19 @@ class ProjectIOMixin:
         # its own grid. Explicit legacy source calibration stays compatible.
         # A corrected HEAD HDF axis is not divided by channel count, and a
         # manual override is restored at the saved rate rather than scaled.
+        # A time column's saved Fs was the loader's own estimate, not a user
+        # setting. Keep the fresh estimate (segment-mean rate since spec
+        # 2026-12-05 sampling-rate estimate D6) and say so when it moved.
+        if (
+            not skip_saved_rate
+            and decision is None
+            and ref.time_source == "column"
+            and getattr(fd, "_time_source", "") == "column"
+        ):
+            skip_saved_rate = True
+            notice = _column_rate_update_notice(ref.fs, fd.fs)
+            if notice:
+                timebase_notices.append(notice)
         if not skip_saved_rate and ref.time_source != "auto_rebuilt":
             fd.fs = float(ref.fs)
         if not skip_saved_rate and ref.time_source in ("generated", "manual"):

@@ -3751,3 +3751,72 @@ def _local_import_broker(monkeypatch):
         return getattr(DataLoader, method)(path, **options)
 
     monkeypatch.setattr(import_coordinator, "run_import", run)
+
+
+def _write_burst_csv(path, n=601):
+    """1/1/4 ms receive stamps of a 2 ms source: median 1000 Hz, mean 500 Hz."""
+    import numpy as np
+
+    dt = np.resize(np.array([0.001, 0.001, 0.004]), n - 1)
+    time = np.concatenate(([0.0], np.cumsum(dt)))
+    with open(path, "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["time", "sig"])
+        for index in range(n):
+            writer.writerow([f"{time[index]:.6f}", float(index)])
+
+
+def test_project_restore_reestimates_a_time_column_rate(qapp, qtbot, tmp_path, monkeypatch):
+    """Spec 2026-12-05 sampling-rate estimate D6 / A5.
+
+    A column source's saved Fs was the loader's median estimate. Reopening
+    keeps the fresh segment-mean rate and says so; a manual rate is kept.
+    """
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    csv_path = tmp_path / "burst.csv"
+    _write_burst_csv(csv_path)
+    proj = tmp_path / "burst.tlproj"
+    mw = MainWindow()
+    qtbot.addWidget(mw)
+    mw._load_one(str(csv_path))
+    qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
+    fd = next(iter(mw.files.values()))
+    assert fd.fs == pytest.approx(500.0, rel=1e-6)
+    assert mw.save_project(proj) is True
+
+    payload = json.loads(proj.read_text(encoding="utf-8"))
+    assert payload["files"][0]["time_source"] == "column"
+    payload["files"][0]["fs"] = 1000.0  # what the median estimate saved
+    proj.write_text(json.dumps(payload), encoding="utf-8")
+    old = MainWindow()
+    qtbot.addWidget(old)
+    monkeypatch.setattr(old, "toast", lambda *args, **kwargs: None)
+    old.open_project(proj)
+    qtbot.waitUntil(lambda: not old._imports.busy, timeout=15000)
+    restored = next(iter(old.files.values()))
+    assert restored.fs == pytest.approx(500.0, rel=1e-6)
+    assert restored._time_source == "column"
+    notices = old._project_restore_health.timebase_notices
+    assert any("1000.00 → 500.00 Hz" in notice for notice in notices), notices
+
+    payload["files"][0]["fs"] = 500.0
+    proj.write_text(json.dumps(payload), encoding="utf-8")
+    same = MainWindow()
+    qtbot.addWidget(same)
+    monkeypatch.setattr(same, "toast", lambda *args, **kwargs: None)
+    same.open_project(proj)
+    qtbot.waitUntil(lambda: not same._imports.busy, timeout=15000)
+    assert not any("采样率估计" in n for n in same._project_restore_health.timebase_notices)
+
+    payload["files"][0]["fs"] = 250.0
+    payload["files"][0]["time_source"] = "manual"
+    proj.write_text(json.dumps(payload), encoding="utf-8")
+    manual = MainWindow()
+    qtbot.addWidget(manual)
+    monkeypatch.setattr(manual, "toast", lambda *args, **kwargs: None)
+    manual.open_project(proj)
+    qtbot.waitUntil(lambda: not manual._imports.busy, timeout=15000)
+    manual_fd = next(iter(manual.files.values()))
+    assert manual_fd.fs == pytest.approx(250.0)
+    assert manual_fd._time_source == "manual"
