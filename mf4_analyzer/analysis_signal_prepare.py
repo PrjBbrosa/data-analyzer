@@ -17,6 +17,7 @@ import sys
 import numpy as np
 
 from .signal.numeric_precision import integers_exact_in_float64
+from .sampling_estimate import estimate_sampling
 from .signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
 
 # Zero-phase Chebyshev type II. sosfiltfilt applies the design twice, so each
@@ -1862,24 +1863,22 @@ def _filter_interval_provenance(start, stop):
     }
 
 
-# Clock grading for the time filter (plan
-# docs/analyzer/plans/2026-12-05-mf4-time-filter-clock-admission-plan.md §3.1).
-# Both are calibrated values, not knobs: on 36 local MF4s the worst good
-# receive-stamped clock drifts 5.57 periods and the best variable-rate file
-# 155. Change the plan first, then re-run scripts/probe_time_filter_clock.py.
-_FILTER_CLOCK_GAP_FACTOR = 8.0
-_FILTER_CLOCK_DRIFT_PERIODS = 16.0
-_FILTER_CLOCK_BLOCK = 65536
+# Clock grading for the time filter. The gap threshold and the mean-rate
+# estimate live in ``sampling_estimate`` (spec
+# docs/analyzer/specs/2026-12-05-sampling-rate-estimate-spec.md D1), shared
+# with the file Fs. There is no drift ceiling: stamp spread in measured files
+# is recording error, not a variable rate (spec §0, user 2026-12-05).
 
 
 @dataclass(frozen=True)
 class FilterClockVerdict:
     """How the time filter may read one window of acquisition stamps.
 
-    ``kind`` is ``uniform`` (stamps match the caller's Fs), ``jittered``
-    (receive-stamped but evenly sampled: filter by record at the mean rate),
-    or a refusal: ``reset`` (duplicate, backward or non-finite stamps),
-    ``gap`` (a recording gap) or ``rate_drift`` (the rate itself changes).
+    ``kind`` is ``uniform`` (stamps match the caller's Fs or are evenly
+    spaced), ``jittered`` (receive-stamped: filter by record at the mean
+    rate), or a refusal: ``reset`` (duplicate, backward or non-finite
+    stamps) or ``gap`` (a recording gap; the filter never splices records
+    across it). ``drift_periods`` is a diagnostic only.
     """
 
     kind: str
@@ -1908,26 +1907,14 @@ class FilterClockVerdict:
         }
 
 
-def _drift_periods(time_f, mean_dt) -> float:
-    """Largest distance, in mean periods, from the evenly spaced endpoint line."""
-    t0 = float(time_f[0])
-    worst = 0.0
-    n = int(time_f.shape[0])
-    for start in range(0, n, _FILTER_CLOCK_BLOCK):
-        stop = min(start + _FILTER_CLOCK_BLOCK, n)
-        line = t0 + np.arange(start, stop, dtype=np.float64) * mean_dt
-        worst = max(worst, float(np.max(np.abs(time_f[start:stop] - line))))
-    return worst / mean_dt
-
-
 def classify_filter_clock(time, fs) -> FilterClockVerdict:
     """Grade one window of acquisition stamps for the record-wise time filter.
 
-    The filter works record by record, so it needs records that were taken
-    at one rate. CAN/XCP loggers stamp the receive time, which jitters by
-    whole periods although the source task is periodic; those windows are
-    admitted at their mean rate ``(n - 1) / span``. Values and stamps are
-    never changed here, and no time grid is built.
+    The filter works record by record. CAN/XCP loggers stamp the receive
+    time, which jitters around a periodic source task; those windows are
+    admitted at their mean rate ``(n - 1) / span`` however far the stamps
+    wander. Values and stamps are never changed here, and no time grid is
+    built.
     """
     time_f = np.asarray(time, dtype=np.float64)
     if time_f.ndim != 1 or time_f.shape[0] < 2 or not np.all(np.isfinite(time_f)):
@@ -1941,37 +1928,29 @@ def classify_filter_clock(time, fs) -> FilterClockVerdict:
             "reset", None,
             _filter_shrink("所选区间含重复时间戳或时间复位，不能滤波"),
         )
-    p1, median, p99 = (float(v) for v in np.percentile(dt, [1.0, 50.0, 99.0]))
-    max_dt = float(np.max(dt))
-    facts = {"dt_p1_ms": p1 * 1e3, "dt_p99_ms": p99 * 1e3, "max_gap_s": max_dt}
-    if max_dt > _FILTER_CLOCK_GAP_FACTOR * median:
+    est = estimate_sampling(time_f)
+    facts = {
+        "drift_periods": est.drift_periods,
+        "max_gap_s": est.max_gap_s if est.gap_count else float(np.max(dt)),
+        "dt_p1_ms": est.dt_p1_ms,
+        "dt_p99_ms": est.dt_p99_ms,
+    }
+    if est.kind == "gapped":
         return FilterClockVerdict(
             "gap", None,
             _filter_shrink(
-                f"所选区间跨过 {max_dt:.3g} s 的记录断档"
-                f"（中位间隔 {median * 1e3:.3g} ms），不能删点拼接后滤波"
+                f"所选区间跨过 {est.max_gap_s:.3g} s 的记录断档"
+                f"（中位间隔 {1e3 / est.median_fs:.3g} ms），不能删点拼接后滤波"
             ),
             **facts,
         )
-    mean_dt = float(time_f[-1] - time_f[0]) / (time_f.shape[0] - 1)
-    drift = _drift_periods(time_f, mean_dt)
-    facts["drift_periods"] = drift
     caller_fs = _optional_fs(fs)
     if caller_fs is not None:
         nominal = 1.0 / caller_fs
         jitter = float(np.max(np.abs(dt - nominal)) / nominal)
         if jitter <= DEFAULT_TIME_JITTER_TOLERANCE:
             return FilterClockVerdict("uniform", caller_fs, **facts)
-    if drift <= _FILTER_CLOCK_DRIFT_PERIODS:
-        return FilterClockVerdict("jittered", 1.0 / mean_dt, **facts)
-    return FilterClockVerdict(
-        "rate_drift", None,
-        _filter_shrink(
-            f"所选区间采样间隔不稳定（相对等间隔累计偏差 {drift:.0f} 个周期，"
-            f"上限 {_FILTER_CLOCK_DRIFT_PERIODS:.0f}），不能按单一采样率滤波"
-        ),
-        **facts,
-    )
+    return FilterClockVerdict(est.kind, float(est.fs), **facts)
 
 
 def prepare_time_filter_input(

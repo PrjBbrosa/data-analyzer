@@ -8,14 +8,15 @@ Usage::
 Each MF4 is loaded the way the GUI loads it (``DataLoader.load_mf4``, default
 shared-axis policy). The shared ``Time`` column is described by its median
 and mean rate, the bias of the median estimate, the relative jitter against
-the median period, the count of gaps longer than ``_FILTER_CLOCK_GAP_FACTOR``
+the median period, the count of gaps longer than ``sampling_estimate.GAP_FACTOR``
 median periods, and the drift in periods from an evenly spaced line between
 the first and last stamp. The last column is the verdict of the real
 ``prepare_time_filter_input`` with the median Fs the GUI would pass.
 
-Read-only on the inputs. Use it to recalibrate
-``_FILTER_CLOCK_DRIFT_PERIODS`` (plan
-docs/analyzer/plans/2026-12-05-mf4-time-filter-clock-admission-plan.md §3.1).
+Read-only on the inputs. The drift column is diagnostic only: the drift
+ceiling it once calibrated was retired with the user's decision that stamp
+spread is recording error (spec
+docs/analyzer/specs/2026-12-05-sampling-rate-estimate-spec.md §0, D4).
 """
 from __future__ import annotations
 
@@ -41,13 +42,13 @@ def _mf4_files(paths):
 
 
 def _clock_row(time):
-    from mf4_analyzer import analysis_signal_prepare as asp
+    from mf4_analyzer.sampling_estimate import GAP_FACTOR
 
     dt = np.diff(time)
     median = float(np.median(dt))
     mean = float(time[-1] - time[0]) / (time.size - 1)
     jitter = float(np.max(np.abs(dt - median)) / median) if median > 0 else float("inf")
-    gaps = int(np.count_nonzero(dt > asp._FILTER_CLOCK_GAP_FACTOR * median))
+    gaps = int(np.count_nonzero(dt > GAP_FACTOR * median))
     index = np.arange(time.size, dtype=np.float64)
     drift = float(np.max(np.abs(time - (time[0] + index * mean))) / mean)
     return {

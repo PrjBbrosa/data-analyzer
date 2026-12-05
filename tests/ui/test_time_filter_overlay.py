@@ -601,7 +601,8 @@ def test_receive_jittered_mf4_filters_at_its_mean_rate(
     assert "torque" not in toasts[0][0]
 
 
-def test_rate_change_mf4_refuses_the_filter_with_the_drift(qapp, qtbot, tmp_path):
+def test_wandering_clock_mf4_filters_at_the_mean_rate(qapp, qtbot, tmp_path):
+    """Spec 2026-12-05 §0/D4: no rate-drift refusal in the GUI either."""
     first = np.arange(1500, dtype=np.float64) * 0.002
     second = first[-1] + np.arange(1, 1501, dtype=np.float64) * 0.003
     time = np.concatenate([first, second])
@@ -612,10 +613,10 @@ def test_rate_change_mf4_refuses_the_filter_with_the_drift(qapp, qtbot, tmp_path
 
     result = win.plot_time()
 
-    issues = [i for i in result.issues if i.code == "filter_quality"]
-    assert len(issues) == 1
-    assert "周期" in issues[0].detail and "采样间隔不稳定" in issues[0].detail
-    assert not result.filter_notes
+    assert not [i for i in result.issues if i.code == "filter_quality"]
+    assert len(result.filter_notes) == 1
+    expected = (time.size - 1) / (time[-1] - time[0])
+    assert result.filter_notes[0].effective_fs == pytest.approx(expected, rel=1e-6)
 
 
 def test_native_jittered_mf4_explains_how_to_filter(qapp, qtbot, tmp_path):

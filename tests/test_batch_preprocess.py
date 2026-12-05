@@ -420,20 +420,20 @@ def test_batch_filter_uses_the_mean_rate_of_receive_jittered_stamps():
     assert any("平均采样率" in warning for warning in result.warnings)
 
 
-def test_batch_filter_refuses_a_rate_change_like_the_gui():
+def test_batch_filter_filters_a_wandering_clock_like_the_gui():
+    """Spec 2026-12-05 §0/D4: no rate-drift refusal; mean rate, like the GUI."""
     first = np.arange(1000, dtype=float) * 0.002
     second = first[-1] + np.arange(1, 1001, dtype=float) * 0.003
     time = np.concatenate([first, second])
-    with pytest.raises(ValueError, match="采样间隔不稳定"):
-        preprocess_batch_signal(
-            np.zeros(time.size), time, 500.0, {"filter": _low_pass(30.0)},
-            nonfinite_policy="preserve",
-        )
-    # Without the filter the same task still exports the original.
-    plain = preprocess_batch_signal(
-        np.zeros(time.size), time, 500.0, {}, nonfinite_policy="preserve",
+    result = preprocess_batch_signal(
+        np.zeros(time.size), time, 500.0, {"filter": _low_pass(30.0)},
+        nonfinite_policy="preserve",
     )
-    assert plain.signal.size == time.size
+    clock = result.effective["filter"]["clock"]
+    assert clock["clock"] == "jittered"
+    expected = (time.size - 1) / (time[-1] - time[0])
+    assert clock["effective_fs"] == pytest.approx(expected)
+    assert result.signal.size == time.size
 
 
 def test_batch_filter_refuses_a_recording_gap():

@@ -1609,7 +1609,8 @@ def test_time_filter_uniform_clock_keeps_the_callers_fs():
     assert prepared.source_fs == 1000.0
 
 
-def test_time_filter_rejects_a_rate_change_with_the_drift_in_periods():
+def test_time_filter_filters_a_wandering_clock_at_its_mean_rate():
+    """Spec 2026-12-05 §0: stamp spread is recording error, never a refusal."""
     from mf4_analyzer.analysis_signal_prepare import prepare_time_filter_input
 
     first = np.arange(1000, dtype=np.float64) * 0.002
@@ -1617,18 +1618,13 @@ def test_time_filter_rejects_a_rate_change_with_the_drift_in_periods():
     time = np.concatenate([first, second])
     values = np.zeros(time.size)
 
-    refused = prepare_time_filter_input(values, time, fs=500.0)
-    assert refused.status == "rejected"
-    assert refused.quality == "rate_drift"
-    assert refused.values is None
-    assert "周期" in refused.reason and "缩小" in refused.reason
-
-    # The first half alone is one rate, so narrowing the range does help.
-    narrowed = prepare_time_filter_input(
-        values, time, fs=500.0, requested_range=(0.0, float(first[-1])),
-    )
-    assert narrowed.status == "ready"
-    assert narrowed.output_count == 1000
+    prepared = prepare_time_filter_input(values, time, fs=500.0)
+    assert prepared.status == "ready", prepared.reason
+    assert prepared.provenance["clock"] == "jittered"
+    assert prepared.provenance["drift_periods"] > 100
+    expected = (time.size - 1) / (time[-1] - time[0])
+    assert prepared.source_fs == pytest.approx(expected)
+    assert prepared.output_count == time.size
 
 
 def test_time_filter_rejects_a_recording_gap_inside_the_window():
@@ -1643,10 +1639,11 @@ def test_time_filter_rejects_a_recording_gap_inside_the_window():
     assert "0.051" in refused.reason
 
 
-def test_filter_clock_drift_ceiling_is_the_calibrated_value():
+def test_filter_clock_has_one_gap_threshold_and_no_drift_ceiling():
+    """Spec 2026-12-05 A8: the gap rule lives in sampling_estimate only."""
     from mf4_analyzer import analysis_signal_prepare as asp
+    from mf4_analyzer import sampling_estimate
 
-    # Calibrated on 36 local MF4s: worst good clock 5.57 periods, best
-    # variable-rate file 155. Change plan §3.1 and re-probe before editing.
-    assert asp._FILTER_CLOCK_DRIFT_PERIODS == 16.0
-    assert asp._FILTER_CLOCK_GAP_FACTOR == 8.0
+    assert sampling_estimate.GAP_FACTOR == 8.0
+    for retired in ("_FILTER_CLOCK_DRIFT_PERIODS", "_FILTER_CLOCK_GAP_FACTOR", "_drift_periods"):
+        assert not hasattr(asp, retired), retired

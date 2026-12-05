@@ -8369,8 +8369,8 @@ def test_batch_frf_unexpected_loader_import_error_propagates(tmp_path):
         BatchRunner({}, loader=loader).run(preset, tmp_path / "out")
 
 
-def test_time_filter_on_a_rate_change_fails_the_item_with_the_clock_reason(tmp_path):
-    """Batch refuses what the GUI refuses (plan 2026-12-05 clock admission T3)."""
+def test_time_filter_on_a_wandering_clock_succeeds_at_the_mean_rate(tmp_path):
+    """Batch filters what the GUI filters (spec 2026-12-05 §0/D4)."""
     first = np.arange(600, dtype=float) * 0.002
     second = first[-1] + np.arange(1, 601, dtype=float) * 0.003
     t = np.concatenate([first, second])
@@ -8391,6 +8391,5 @@ def test_time_filter_on_a_rate_change_fails_the_item_with_the_clock_reason(tmp_p
 
     result = BatchRunner({0: fd}).run(preset, tmp_path / "out")
 
-    assert result.items[0].status == "failed"
-    assert "采样间隔不稳定" in result.items[0].message
-    assert not list((tmp_path / "out").glob("*.csv"))
+    assert result.items[0].status == "done", result.items[0].message
+    assert list((tmp_path / "out").glob("*.csv"))
