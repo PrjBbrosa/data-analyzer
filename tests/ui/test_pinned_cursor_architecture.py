@@ -267,7 +267,7 @@ def test_pinning_collaborators_do_not_reverse_import_facade():
 
 
 def test_conftest_sentinel_uses_controller_filter_install_flag():
-    """Façade ``_application_filter_installed`` tracks the real Router install.
+    """The sentinel tracks one app filter for both Pin and live cursor arrows.
 
     The sentinel must see Router's live install state. Never leave the
     controller flag False while a Router filter is still installed.

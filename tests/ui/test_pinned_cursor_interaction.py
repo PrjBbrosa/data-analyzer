@@ -1,6 +1,8 @@
 """Real Qt P-key routing for pinned cursors (plan Task 2 / A01–A12)."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
@@ -1088,3 +1090,116 @@ def test_pill_mode_button_focus_does_not_drop_emphasis_after_capture(
     state = projector._states[id(canvas)]
     assert state.capture_target in (None, "", (), [])
     assert overlay.highlight_id() == record.record_id
+
+
+def test_direction_keys_move_live_cursor_and_pin_uses_keyboard_position(qapp, qtbot):
+    from PyQt5.QtWidgets import QLineEdit, QTreeWidget, QTreeWidgetItem
+
+    cs = _make_stack(qtbot, qapp)
+    cs.activateWindow()
+    canvas = cs.canvas_time
+    tree = QTreeWidget(cs)
+    tree.setGeometry(0, 0, 170, 80)
+    items = [QTreeWidgetItem(tree, [str(i)]) for i in range(3)]
+    tree.show()
+    tree.setCurrentItem(items[0])
+    _aim(qtbot, canvas, 0.43)
+    tree.setFocus()
+    qapp.processEvents()
+    router = cs._pinned_cursors._router
+    assert router.hit_owner() is not None
+    with qtbot.waitSignal(canvas.single_cursor_rows, timeout=1000):
+        qtbot.keyClick(tree, Qt.Key_Right)
+    held = canvas.keyboard_cursor_x()
+    assert held is not None
+    assert tree.currentItem() is items[0]
+    assert "步长 1 点" in cs._pill.primary_text()
+
+    text = QLineEdit(cs)
+    text.setGeometry(200, 0, 100, 30)
+    text.show()
+    text.setFocus()
+    qtbot.keyClick(text, Qt.Key_Right)
+    assert canvas.keyboard_cursor_x() == held
+
+    tree.setFocus()
+    _press_p(tree)
+    assert _records(cs)[0].x == pytest.approx(held)
+    assert canvas.keyboard_cursor_x() is None
+    assert "步长" not in cs._pill.primary_text()
+
+    pos = tree.viewport().mapToGlobal(QPoint(3, 3))
+    QCursor.setPos(pos)
+    router.last_mouse_global = pos
+    qtbot.keyClick(tree, Qt.Key_Down)
+    assert tree.currentItem() is items[1]
+
+
+def test_held_direction_repeats_by_one_step_and_release_flushes_readout(qapp, qtbot, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import cursor as cursor_module
+
+    cs = _make_stack(qtbot, qapp)
+    canvas = cs.canvas_time
+    canvas._glw.setFocus()
+    _aim(qtbot, canvas, 0.43)
+    cursor = canvas._cursor
+    clock = cursor._last_t / 1000
+    monkeypatch.setattr(cursor_module, "_time", SimpleNamespace(monotonic=lambda: clock))
+    target = canvas._glw
+    emitted = []
+    canvas.single_cursor_rows.connect(emitted.append)
+
+    override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Right, Qt.NoModifier)
+    override.ignore()
+    QApplication.sendEvent(target, override)
+    assert override.isAccepted()
+    for repeat in (False, True, True):
+        QApplication.sendEvent(target, QKeyEvent(
+            QEvent.KeyPress, Qt.Key_Right, Qt.NoModifier, "", repeat, 1,
+        ))
+        if not repeat:
+            first = canvas.keyboard_cursor_x()
+    assert first is not None
+    held = canvas.keyboard_cursor_x()
+    assert held == pytest.approx(first + 2 / 199)
+    assert cursor.line_items[0].value() == held
+    assert emitted == []
+
+    QApplication.sendEvent(target, QKeyEvent(
+        QEvent.KeyRelease, Qt.Key_Right, Qt.NoModifier, "", True, 1,
+    ))
+    assert emitted == []
+    QApplication.sendEvent(target, QKeyEvent(QEvent.KeyRelease, Qt.Key_Right, Qt.NoModifier))
+    assert len(emitted) == 1
+    assert f"t={held:.4f}" in cs._pill.primary_text()
+    assert not cursor._keyboard_readout_timer.isActive()
+
+
+@pytest.mark.parametrize(("mode", "domain"), [
+    ("dual", "time"), ("custom-x", "channel"), ("fft", "frequency"),
+])
+def test_live_cursor_leaves_arrows_in_other_modes(qapp, qtbot, mode, domain):
+    from mf4_analyzer.ui.time_xaxis import CHANNEL_MODE, CursorXAxisContext
+
+    if mode == "fft":
+        cs, canvas = _prepare_fft_stack(qtbot, qapp)
+    else:
+        cs = _make_stack(qtbot, qapp, mode="dual" if mode == "dual" else "single")
+        canvas = cs.canvas_time
+        if mode == "custom-x":
+            canvas.set_cursor_x_axis_context(CursorXAxisContext(mode=CHANNEL_MODE, identity="speed"))
+
+    if mode == "fft":
+        vp = _viewport(canvas)
+        local = canvas.frequency_cursor_host_rect().center()
+        QCursor.setPos(vp.mapToGlobal(local))
+        qtbot.mouseMove(vp, local)
+        qapp.processEvents()
+    else:
+        _aim(qtbot, canvas, 0.43)
+    router = cs._pinned_cursors._router
+    assert router.hit_owner()[:2] == (canvas, domain)
+    override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Right, Qt.NoModifier)
+    override.ignore()
+    QApplication.sendEvent(canvas._glw, override)
+    assert not override.isAccepted()

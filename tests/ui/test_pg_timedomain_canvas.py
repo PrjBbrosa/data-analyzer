@@ -4481,6 +4481,108 @@ class TestTimeDomainCanvasPGCursorParity:
         canvas._cursor._retire_single_cursor_markers()
         assert rings() == []
 
+    def test_hover_and_pin_use_the_same_measured_grid_point(self, qapp, qtbot):
+        from PyQt5.QtCore import QPointF
+        from mf4_analyzer.io.sample_origin import SampleOrigin
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(800, 420)
+        canvas.show()
+        t = np.arange(5, dtype=float)
+        origin = SampleOrigin(5, np.array([1, 3], dtype=np.int32),
+                              np.array([0.002, 0.0], dtype=np.float32))
+        canvas.plot_channels([
+            ("MF4", True, t, t * 10., "#1769e0", "Nm", "mf4",
+             {"sample_origin": origin}),
+        ], mode="subplot")
+        canvas.set_cursor_visible(True)
+        qapp.processEvents()
+        vb = canvas.axes_list[0].view_box
+        pos = canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(1.8, 18.)))
+        canvas._cursor._last_t = 0
+        assert canvas._cursor._handle_cursor_mouse_move(pos)
+        assert canvas._cursor._cursor_line_items[0].value() == 1.0
+        assert canvas.data_x_from_viewport_pos(pos) == 1.0
+        row = canvas.evaluate_single_cursor(1.0)[0]
+        assert row.current_value == 10.0
+        assert row.read_mode == "shared-sample"
+        x, y = canvas._cursor._native_sample_markers[0].getData()
+        np.testing.assert_array_equal(x, [1.0])
+        np.testing.assert_array_equal(y, [10.0])
+
+    @pytest.mark.parametrize("case", ["outside_view", "outside_pick_radius"])
+    def test_snap_does_not_follow_an_ineligible_point(self, qapp, qtbot, case):
+        from PyQt5.QtCore import QPointF
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(800, 420)
+        canvas.show()
+        t = np.arange(5, dtype=float)
+        rows = [("CSV", True, t, t, "#1769e0", "V", "csv")]
+        if case == "outside_pick_radius":
+            rows.append(("Other", True, t, t, "#008855", "V", "csv"))
+        canvas.plot_channels(rows, mode="overlay" if case == "outside_pick_radius" else "subplot")
+        canvas.set_cursor_visible(True)
+        vb = canvas.axes_list[0].view_box
+        if case == "outside_view":
+            canvas.restore_visible_xlim((1.1, 1.4))
+            p = QPointF(1.2, 1.2)
+        else:
+            p = QPointF(1.2, 3.8)
+        qapp.processEvents()
+        pos = canvas._glw.mapFromScene(vb.mapViewToScene(p))
+        raw = canvas._cursor._cursor_data_x_from_viewport_pos(pos)
+        assert raw is not None
+        assert canvas.data_x_from_viewport_pos(pos) == raw
+
+    def test_keyboard_step_keeps_subplots_linked_and_mouse_handoff_has_a_deadband(self, qapp, qtbot):
+        from PyQt5.QtCore import QPoint, QPointF
+        from mf4_analyzer.io.sample_origin import SampleOrigin
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(800, 500)
+        canvas.show()
+        t = np.arange(20, dtype=float)
+        origin = SampleOrigin(20, np.array([2, 4, 6, 10], dtype=np.int32),
+                              np.zeros(4, dtype=np.float32))
+        rows = [
+            ("MF4", True, t, t, "#1769e0", "V", "mf4", {"sample_origin": origin}),
+            ("CSV", True, t, t, "#008855", "V", "csv"),
+        ]
+        canvas.plot_channels(rows, mode="subplot")
+        canvas.set_cursor_visible(True)
+        canvas.restore_visible_xlim((1., 5.))
+        qapp.processEvents()
+        vb = canvas.axes_list[0].view_box
+        pos = canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(3.9, 4.)))
+        canvas._cursor._last_t = 0
+        assert canvas._cursor._handle_cursor_mouse_move(pos)
+        assert canvas._cursor._cursor_line_items[0].value() == 4.0
+        assert canvas.step_single_cursor(1, viewport_pos=pos)
+        canvas.finish_keyboard_cursor_step()
+        assert canvas.keyboard_cursor_x() == 6.0
+        assert canvas._cursor._cursor_line_items[0].value() == 6.0
+        for axis in canvas.axes_list:
+            assert axis.get_xlim() == pytest.approx((2.4, 6.4))
+        assert canvas._cursor_data_x_from_viewport_pos(pos) != 6.0
+        canvas._cursor._handle_cursor_mouse_move(pos + QPoint(4, 0))
+        assert canvas.keyboard_cursor_x() == 6.0
+        canvas._cursor._handle_cursor_mouse_move(pos - QPoint(18, 0))
+        assert canvas.keyboard_cursor_x() is None
+        assert canvas.change_cursor_step(1, viewport_pos=pos) == "步长 10 点"
+        assert canvas.change_cursor_step(1, viewport_pos=pos) == "步长 100 点"
+        assert canvas.change_cursor_step(1, viewport_pos=pos) == "步长 1000 点"
+        assert canvas.change_cursor_step(1, viewport_pos=pos) == "步长 1000 点"
+        canvas.plot_channels(rows, mode="subplot")
+        assert canvas.keyboard_cursor_x() is None
+        assert canvas.change_cursor_step(0, viewport_pos=None) == "步长 1000 点"
+        canvas.set_cursor_visible(False)
+        canvas.set_cursor_visible(True)
+        assert canvas.change_cursor_step(0, viewport_pos=None) == "步长 1 点"
+
     def test_single_cursor_html_preserves_full_channel_name_like_dual_cursor(self, qapp):
         from PyQt5.QtCore import QCoreApplication
 

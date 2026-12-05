@@ -1,4 +1,4 @@
-"""Application-filter P routing and read-only pointer hit tests.
+"""Application-filter routing for P and live cursor arrows.
 
 ``PinKeyRouter`` is the unique app-level filter. It never binds a canvas,
 never writes a collection, and never constructs an owner. The coordinator
@@ -14,13 +14,17 @@ from PyQt5.QtWidgets import QApplication, QWidget
 from ...pg_canvas.frf_canvas import PgFrfCanvas
 from ...pg_canvas.heatmap_canvas import PgHeatmapCanvas
 from ...pg_canvas.line_canvas import PgLineCanvas
+from ...pg_canvas.pinned_cursor_overlay import PinnedAxisLabel
 from ...pg_canvases import TimeDomainCanvasPG
 from ...pinned_cursor_facts import _finite
 from ..cursor_pill import CursorPill
 from ..ultraview.author_widgets import is_text_input_widget
 
 
-_P_KEY_EVENTS = frozenset({QEvent.ShortcutOverride, QEvent.KeyPress})
+_KEY_EVENTS = frozenset({QEvent.ShortcutOverride, QEvent.KeyPress, QEvent.KeyRelease})
+_HORIZONTAL = {Qt.Key_Left: -1, Qt.Key_Right: 1}
+_VERTICAL = {Qt.Key_Up: 1, Qt.Key_Down: -1}
+_ARROW_KEYS = _HORIZONTAL.keys() | _VERTICAL.keys()
 
 
 def _widget_alive(widget):
@@ -44,7 +48,7 @@ def _canvas_viewport(canvas):
 
 
 class PinKeyRouter(QObject):
-    """One application event filter for unmodified P.
+    """One application filter for P and live time-domain cursor arrows.
 
     Each ShortcutOverride/KeyPress computes a fresh read-only hit. The two
     events never share a cached result, so window and target are re-validated
@@ -95,24 +99,43 @@ class PinKeyRouter(QObject):
 
     def eventFilter(self, watched, event):  # noqa: N802
         etype = event.type()
-        if etype not in _P_KEY_EVENTS:
+        if etype not in _KEY_EVENTS or not isinstance(event, QKeyEvent):
             return False
-        if not self._is_unmodified_p(event):
+        key = event.key()
+        arrow = key in _ARROW_KEYS and self._unmodified(event)
+        if arrow and (
+            self._is_under_type(QApplication.focusWidget(), PinnedAxisLabel)
+            or (isinstance(watched, QWidget) and self._is_under_type(watched, PinnedAxisLabel))
+        ):
+            # Focused Pin labels already own arrows for their millisecond nudge.
             return False
-        if event.isAutoRepeat():
+        if not arrow and (etype == QEvent.KeyRelease or not self._is_unmodified_p(event)
+                          or event.isAutoRepeat()):
             return False
         # Fresh hit per Qt event. Do not cache by id(event): CPython reuses ids.
         hit = self._compute_hit()
-        if etype == QEvent.ShortcutOverride:
-            if hit is not None:
-                event.accept()
-                return True
-            return False
         if hit is None:
             return False
-        on_hit = getattr(self._ports, "on_confirmed_hit", None)
-        if callable(on_hit):
-            on_hit(hit)
+        if arrow:
+            return self._route_cursor_arrow(hit, event, etype, key)
+        if etype == QEvent.KeyPress:
+            self._ports.on_confirmed_hit(hit)
+        event.accept()
+        return True
+
+    def _route_cursor_arrow(self, hit, event, etype, key):
+        canvas, domain, local = hit
+        if (domain != "time" or not isinstance(canvas, TimeDomainCanvasPG)
+                or not canvas.keyboard_cursor_enabled()):
+            return False
+        if etype == QEvent.KeyPress:
+            if key in _HORIZONTAL:
+                canvas.step_single_cursor(_HORIZONTAL[key], viewport_pos=local)
+            else:
+                canvas.change_cursor_step(_VERTICAL[key], viewport_pos=local)
+        elif etype == QEvent.KeyRelease:
+            if not event.isAutoRepeat():
+                canvas.finish_keyboard_cursor_step()
         event.accept()
         return True
 
@@ -181,7 +204,7 @@ class PinKeyRouter(QObject):
 
     def in_data_viewport(self, canvas, domain, viewport_pos) -> bool:
         if domain in {"time", "channel"}:
-            return _finite(self.physical_x(canvas, domain, viewport_pos)) is not None
+            return _finite(canvas._cursor_data_x_from_viewport_pos(viewport_pos)) is not None
         if domain == "frequency":
             host_rect = getattr(canvas, "frequency_cursor_host_rect", None)
             rect = host_rect() if callable(host_rect) else None
@@ -202,10 +225,18 @@ class PinKeyRouter(QObject):
             return _finite(self.physical_x(canvas, domain, viewport_pos)) is not None
         return False
 
-    def physical_x(self, canvas, domain, viewport_pos):
+    def keyboard_pin_x(self, canvas, domain):
+        if domain == "time" and isinstance(canvas, TimeDomainCanvasPG):
+            return canvas.keyboard_cursor_x()
+        return None
+
+    def physical_x(self, canvas, domain, viewport_pos, *, live_pin=False):
         if domain in {"time", "channel"}:
-            fn = getattr(canvas, "data_x_from_viewport_pos", None)
-            return _finite(fn(viewport_pos) if callable(fn) else None)
+            if live_pin:
+                held = self.keyboard_pin_x(canvas, domain)
+                if held is not None:
+                    return held
+            return _finite(canvas.data_x_from_viewport_pos(viewport_pos, native_only=not live_pin))
         glw = getattr(canvas, "_glw", None)
         if glw is None:
             return None
@@ -266,8 +297,10 @@ class PinKeyRouter(QObject):
 
     @staticmethod
     def _is_unmodified_p(event: QKeyEvent) -> bool:
-        if event.key() != Qt.Key_P:
-            return False
+        return event.key() == Qt.Key_P and PinKeyRouter._unmodified(event)
+
+    @staticmethod
+    def _unmodified(event):
         mods = event.modifiers()
         blocked = Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier | Qt.ShiftModifier
         return not bool(mods & blocked)

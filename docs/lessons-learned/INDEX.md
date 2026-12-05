@@ -319,6 +319,7 @@ lesson by default.
 | [Windows Reader Wheel Validates Target Compiler](windows-reader-wheel-validates-target-compiler.md) | Changing the Windows source build of a Python extension or its packaging entry. | See lesson |
 | [Table Imports Validate Physical Column Boundaries](tabular-import-validates-physical-column-boundaries.md) | Changing table layout detection, header slicing, unit mapping, or partial-import recovery. | See lesson |
 | [Probe pure-Python dependency fixes at runtime](probe-pure-python-dependency-fixes-at-runtime.md) | Shipping a small pure-Python dependency correction after verifying the official wheel contains the necessary native fixes. | See lesson |
+| [Live Cursor Arrows Respect Focused Pin Labels](live-cursor-arrows-respect-focused-pin-labels.md) | Adding application-level shortcuts that share keys with controls on a chart. | See lesson |
 
 ## Selection Rules
 

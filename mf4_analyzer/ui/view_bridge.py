@@ -272,7 +272,9 @@ def apply_controls_from_state(state: ViewState, window, canvas=None) -> None:
             navigator.set_checked_channels(state.checked)
             navigator.set_hidden_channels(state.hidden_channels)
             plot_setter = getattr(chart_stack, "set_plot_mode_for_canvas", None)
-            cursor_setter = getattr(chart_stack, "set_cursor_mode_for_canvas", None)
+            cursor_setter = getattr(chart_stack, "restore_cursor_mode_for_canvas", None)
+            if not callable(cursor_setter):
+                cursor_setter = getattr(chart_stack, "set_cursor_mode_for_canvas", None)
             if callable(plot_setter):
                 plot_setter(target, state.plot_mode)
             else:

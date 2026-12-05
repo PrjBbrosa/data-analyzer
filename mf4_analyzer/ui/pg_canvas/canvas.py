@@ -332,6 +332,7 @@ class TimeDomainCanvasPG(QWidget):
     # Signal contract (design §3.1 — frozen by W0 contract test).
     cursor_info = pyqtSignal(str)
     single_cursor_rows = pyqtSignal(object)
+    cursor_step_text_changed = pyqtSignal(str)
     dual_cursor_info = pyqtSignal(str)
     dual_cursor_rows = pyqtSignal(object)  # emits raw dual list for mini pill
     span_selected = pyqtSignal(float, float)
@@ -3703,8 +3704,23 @@ class TimeDomainCanvasPG(QWidget):
         self._monotonic_fingerprint_cache.clear()
         self.draw_idle()
 
-    def set_cursor_visible(self, v):
-        return CursorController.set_cursor_visible(self._cursor, v)
+    def set_cursor_visible(self, v, *, reset_step=True):
+        return CursorController.set_cursor_visible(self._cursor, v, reset_step=reset_step)
+
+    def keyboard_cursor_enabled(self):
+        return self._cursor.keyboard_cursor_enabled()
+
+    def keyboard_cursor_x(self):
+        return self._cursor.keyboard_cursor_x()
+
+    def step_single_cursor(self, direction, *, viewport_pos=None):
+        return self._cursor.step_single_cursor(direction, viewport_pos=viewport_pos)
+
+    def change_cursor_step(self, delta, *, viewport_pos=None):
+        return self._cursor.change_cursor_step(delta, viewport_pos=viewport_pos)
+
+    def finish_keyboard_cursor_step(self):
+        self._cursor.finish_keyboard_cursor_step()
 
     def hide_live_cursor_items(self):
         return CursorController.hide_live_cursor_items(self._cursor)
@@ -3834,9 +3850,8 @@ class TimeDomainCanvasPG(QWidget):
         fn = getattr(self._cursor, "evaluate_dual_cursor", None)
         return fn(ax, bx) if callable(fn) else ()
 
-    def data_x_from_viewport_pos(self, viewport_pos):
-        fn = getattr(self._cursor, "data_x_from_viewport_pos", None)
-        return fn(viewport_pos) if callable(fn) else None
+    def data_x_from_viewport_pos(self, viewport_pos, *, native_only=False):
+        return self._cursor.data_x_from_viewport_pos(viewport_pos, native_only=native_only)
 
     def restore_cursor_placement(self, placement):
         fn = getattr(self._cursor, "restore_placement", None)

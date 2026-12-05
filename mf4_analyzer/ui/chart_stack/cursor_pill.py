@@ -643,6 +643,7 @@ class CursorPill(QFrame):
         self._safe_rect_override = None
         self._host_pending = False
         self._primary_original = ""
+        self._cursor_step_text = ""
         self._text_measure_cache = {}
         self._title_chrome_parts = None
         self._title_chrome_token = None
@@ -1006,6 +1007,17 @@ class CursorPill(QFrame):
         self.adjustSize()
         self.move_preserving_right_edge(old_right, old_top)
 
+    def set_cursor_step_text(self, text):
+        if text != self._cursor_step_text:
+            self._cursor_step_text = text
+            self.set_primary(self._primary_original)
+
+    def _display_primary_html(self):
+        text = self._primary_original
+        if text and self._cursor_step_text and self._pin_role == "live":
+            text += f'&nbsp;&nbsp;<span style="color:#64748b;">{escape(self._cursor_step_text)}</span>'
+        return text
+
     # ---- primary budget (R7) ---------------------------------------------
 
     def _primary_budget(self):
@@ -1027,7 +1039,7 @@ class CursorPill(QFrame):
         """
         if budget is None:
             budget = self._primary_budget()
-        text = self._primary_original
+        text = self._display_primary_html()
         self._primary.setVisible(bool(text))
         reserve = self._title_chrome_width()
         if (budget > 0 and self._pin_role == "pinned"
@@ -1188,7 +1200,7 @@ class CursorPill(QFrame):
 
     def snapshot(self):
         return {
-            "primary": self._primary.text(),
+            "primary": self._primary_original if self._cursor_step_text else self._primary.text(),
             "primary_original": self._primary_original,
             "detail": self.detail_text(),
             "detail_visible": self.has_detail(),
@@ -1203,6 +1215,7 @@ class CursorPill(QFrame):
         }
 
     def restore_snapshot(self, snapshot):
+        self._cursor_step_text = ""
         projection = snapshot.get("display_projection")
         if projection is not None:
             self._mode = snapshot.get("mode") or "full"
@@ -1253,6 +1266,7 @@ class CursorPill(QFrame):
         self._primary.clear()
         self._primary.setVisible(False)
         self._primary_original = ""
+        self._cursor_step_text = ""
         self._detail.clear()
         self._clear_content_tooltip()
         self._detail.setVisible(False)
@@ -1591,7 +1605,7 @@ class CursorPill(QFrame):
         )
         # Give the title enough room for its widest indivisible fragment plus
         # actions, independently of the numeric grid's intrinsic width.
-        fragments = [part for part in self._primary_original.split(_CURSOR_HTML_SEP)
+        fragments = [part for part in self._display_primary_html().split(_CURSOR_HTML_SEP)
                      if part]
         primary_min = max((self._primary_stable_width(part) for part in fragments),
                           default=0.0)

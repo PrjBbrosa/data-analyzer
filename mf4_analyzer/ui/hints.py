@@ -403,6 +403,14 @@ _HINTS = (
         priority=42,
     ),
     Hint(
+        id="time.cursor_keyboard_step",
+        text="时间轴单游标：图上按 ←/→ 移动，↑/↓ 调步长",
+        surface="discovery",
+        modes=frozenset({"time"}),
+        cursor_modes=frozenset({"single"}),
+        priority=42,
+    ),
+    Hint(
         id="chart.toolbar_pan",
         text="窄工具栏：点左右箭头或滚轮查看更多",
         surface="discovery",

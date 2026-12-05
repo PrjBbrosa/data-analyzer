@@ -399,6 +399,9 @@ class ChartStack(QWidget):
         self.canvas_time.single_cursor_rows.connect(
             partial(self._on_single_cursor_rows, source=self.canvas_time)
         )
+        self.canvas_time.cursor_step_text_changed.connect(
+            partial(self._on_cursor_step_text_changed, source=self.canvas_time)
+        )
         self.canvas_time.dual_cursor_info.connect(
             lambda text: self._on_dual_cursor_info(text, self.canvas_time)
         )
@@ -1279,6 +1282,9 @@ class ChartStack(QWidget):
             canvas.single_cursor_rows.connect(
                 partial(self._on_single_cursor_rows, source=canvas)
             )
+            canvas.cursor_step_text_changed.connect(
+                partial(self._on_cursor_step_text_changed, source=canvas)
+            )
             canvas.dual_cursor_info.connect(
                 lambda text, c=canvas: self._on_dual_cursor_info(text, c)
             )
@@ -2017,7 +2023,10 @@ class ChartStack(QWidget):
             self._set_shared_cursor_mode_silent(mode)
         self._on_time_cursor_mode_changed(mode)
 
-    def set_cursor_mode_for_canvas(self, canvas, mode):
+    def restore_cursor_mode_for_canvas(self, canvas, mode):
+        self.set_cursor_mode_for_canvas(canvas, mode, reset_step=False)
+
+    def set_cursor_mode_for_canvas(self, canvas, mode, *, reset_step=True):
         """Set cursor mode on the card/canvas owning ``canvas`` without signals."""
         if mode not in ('off', 'single', 'dual'):
             return
@@ -2046,7 +2055,7 @@ class ChartStack(QWidget):
             if not self._shared_time_controls_follow_secondary():
                 self._set_shared_cursor_mode_silent(mode)
             target = self.canvas_time
-        target.set_cursor_visible(mode != 'off')
+        target.set_cursor_visible(mode != 'off', reset_step=reset_step)
         target.set_dual_cursor_mode(mode == 'dual')
 
     def _set_secondary_plot_mode_silent(self, mode):
@@ -2613,6 +2622,8 @@ class ChartStack(QWidget):
             self._active_cursor_card = self._card_for_canvas(source)
         pill = self._pill_for_canvas(source)
         card = self._card_for_canvas(source)
+        if self.current_mode() != "time":
+            pill.set_cursor_step_text("")
         if not text:
             self._cancel_legacy_detail_fallback(source)
             if source is not None:
@@ -2734,6 +2745,14 @@ class ChartStack(QWidget):
             self._primary_for_stored_rows(source),
         )
         self._refresh_cursor_projection(source)
+
+    def _on_cursor_step_text_changed(self, text, *, source):
+        if self._cursor_source_on_screen(source):
+            pill = self._pill_for_canvas(source)
+            self._update_pill_content(
+                pill, self._card_for_canvas(source),
+                partial(pill.set_cursor_step_text, text),
+            )
 
     def _on_single_cursor_rows(self, rows, source=None):
         if not self._cursor_source_on_screen(source):

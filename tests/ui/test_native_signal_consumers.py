@@ -1712,11 +1712,18 @@ def test_hover_snaps_to_the_pointer_channel_record(native_file, qapp):
         rows = {row.channel_label: row for row in canvas.evaluate_single_cursor(line_x)}
         assert rows["pair"].sample_delta_s == 0.0
         assert canvas.data_x_from_viewport_pos(pos) == pytest.approx(1.01)
+
+        assert canvas.step_single_cursor(-1, viewport_pos=pos)
+        canvas.finish_keyboard_cursor_step()
+        assert canvas.keyboard_cursor_x() == pytest.approx(1.0)
+        assert canvas._cursor.line_items[0].value() == pytest.approx(1.0)
+        stepped = {row.channel_label: row for row in canvas.evaluate_single_cursor(1.0)}
+        assert stepped["pair"].sample_delta_s == 0.0
     finally:
         canvas.close()
 
 
-def test_legacy_rows_do_not_snap_and_read_as_before(qapp):
+def test_ordinary_hover_snaps_but_direct_cursor_reads_still_use_next_sample(qapp):
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
@@ -1732,11 +1739,10 @@ def test_legacy_rows_do_not_snap_and_read_as_before(qapp):
         canvas.set_cursor_visible(True)
         handle = canvas.axes_list[0]
         pos = _viewport_pos(canvas, handle, 0.4, 2.0)
-        x = canvas._cursor._cursor_data_x_from_viewport_pos(pos)
-        assert canvas.data_x_from_viewport_pos(pos) == pytest.approx(x)
+        assert canvas.data_x_from_viewport_pos(pos) == 0.0
         canvas._cursor._last_t = 0
         canvas._cursor._handle_cursor_mouse_move(pos)
-        assert canvas._cursor._cursor_line_items[0].value() == pytest.approx(x)
+        assert canvas._cursor._cursor_line_items[0].value() == 0.0
         reading = canvas.evaluate_single_cursor(0.4)[0]
         projection = _project((reading,), mini=False)
         assert projection.blocks[0].table_rows[0].metric_texts == ("2",)

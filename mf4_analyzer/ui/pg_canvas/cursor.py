@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import time as _time
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from math import ceil
 
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QPointF, QTimer, Qt
 
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
+from .cursor_keyboard import next_sample_index
 
 import pyqtgraph as pg
 
@@ -82,6 +84,21 @@ def _parse_placement_payload(payload):
     return ax, bx
 
 
+_CURSOR_STEP_SIZES = (1, 10, 100, 1000)
+_CURSOR_REFRESH_MS = 33
+
+
+@dataclass
+class _KeyboardCursorState:
+    held_x: float | None = None
+    reference_key: str | None = None
+    anchor_viewport_pos: QPointF | None = None
+    step_level: int = 0
+    sample_index: int | None = None
+    hover_x: float | None = None
+    rendered_x: float | None = None
+
+
 class CursorController(_CanvasBackref):
     """Single/dual cursor and cursor HTML emission.
 
@@ -106,6 +123,10 @@ class CursorController(_CanvasBackref):
         "_source_label_resolver",
         "_custom_x_path_cache",
         "_cursor_data_revision",
+        "_measured_sample_axes",
+        "_native_step_axes",
+        "_keyboard",
+        "_keyboard_readout_timer",
         "_x_axis_context",
         "_native_sample_markers",
         "visible",
@@ -169,6 +190,12 @@ class CursorController(_CanvasBackref):
         self._source_label_resolver = None
         self._custom_x_path_cache = {}
         self._cursor_data_revision = 0
+        self._measured_sample_axes = {}
+        self._native_step_axes = {}
+        self._keyboard = _KeyboardCursorState()
+        self._keyboard_readout_timer = QTimer(canvas)
+        self._keyboard_readout_timer.setSingleShot(True)
+        self._keyboard_readout_timer.timeout.connect(self.finish_keyboard_cursor_step)
         self._x_axis_context = None
         self._native_sample_markers = []
 
@@ -255,7 +282,7 @@ class CursorController(_CanvasBackref):
         # by ``_cursor_item_owners``, so hide their data explicitly before
         # dropping the wrappers during a canvas rebuild.
         self._hide_dual_cursor_extreme_markers()
-        self._hide_native_sample_markers()
+        self._retire_single_cursor_markers()
         self._dual_cursor_extreme_markers = []
         self._native_sample_markers = []
         self._dual_cursor_extreme_points = ()
@@ -265,6 +292,8 @@ class CursorController(_CanvasBackref):
         self.dual_cursor_rows.emit([])
 
     def reset_all_state(self):
+        self._clear_keyboard_cursor()
+        self._keyboard.step_level = 0
         self._ax = None
         self._bx = None
         self._placing = "A"
@@ -276,6 +305,8 @@ class CursorController(_CanvasBackref):
 
     def set_x_axis_context(self, context):
         self._x_axis_context = context
+        if self._is_custom_x_cursor():
+            self._clear_keyboard_cursor()
 
     def set_source_label_resolver(self, resolver):
         self._source_label_resolver = resolver
@@ -289,6 +320,9 @@ class CursorController(_CanvasBackref):
         ``channel_data``.
         """
         self._cursor_data_revision += 1
+        self._measured_sample_axes.clear()
+        self._native_step_axes.clear()
+        self._keyboard.sample_index = None
         if data_id is None and channel is None:
             self._custom_x_path_cache.clear()
             return
@@ -403,10 +437,12 @@ class CursorController(_CanvasBackref):
         mode = getattr(ctx, "mode", TIME_MODE)
         return mode in (CHANNEL_MODE, "channel")
 
-    def set_cursor_visible(self, v):
+    def set_cursor_visible(self, v, *, reset_step=True):
         """Toggle single-cursor visibility."""
         self._cursor_visible = bool(v)
         if not self._cursor_visible:
+            if reset_step:
+                self._keyboard.step_level = 0
             self._hide_cursor_items(self._cursor_line_items)
             self._hide_cursor_items(self._cursor_a_items)
             self._hide_cursor_items(self._cursor_b_items)
@@ -749,73 +785,213 @@ class CursorController(_CanvasBackref):
             return None
         return x
 
-    def data_x_from_viewport_pos(self, viewport_pos):
+    def data_x_from_viewport_pos(self, viewport_pos, *, native_only=False):
         x = self._cursor_data_x_from_viewport_pos(viewport_pos)
         if x is None or self._dual:
             return x
-        # A single-cursor Pin lands on the record the hover showed.
-        return self._snap_native_cursor_x(viewport_pos, x)
+        return self._snap_cursor_x(viewport_pos, x, native_only=native_only)[0]
 
-    def _snap_native_cursor_x(self, viewport_pos, x):
-        """Spec 2026-12-04 §5.2: snap to the pointer channel's nearest record.
+    def _sample_axis(self, channel_key, times):
+        """Return sample times and their optional indices on the shared grid."""
+        mask = self._measured_rows_for(channel_key, times)
+        if mask is None:
+            return times, None
+        cached = self._measured_sample_axes.get(channel_key)
+        if cached is None or cached[0] is not times or cached[1] is not mask:
+            indices = np.flatnonzero(mask)
+            cached = (times, mask, times[indices], indices)
+            self._measured_sample_axes[channel_key] = cached
+        return cached[2], cached[3]
 
-        Native TIME_MODE only. Subplot takes the channels on the hovered row;
-        overlay takes every native curve within the overlay pick radius. The
-        candidate nearest in scene Y wins. Each candidate maps exactly one
-        point (its nearest record) to the scene, so this stays O(channels)
-        on the hover path. No candidate -> ``x`` unchanged.
-        """
+    def _nearest_cursor_sample(self, channel_key, x):
+        query = self._native_query_for(channel_key)
+        if query is not None:
+            if query.is_closed():
+                return None
+            reading = query_native_cursor(query.series, x, mode="nearest")
+            if reading.sample_time is None or reading.value is None:
+                return None
+            return reading.sample_time, reading.value
+        data = self.channel_data.get(channel_key)
+        if data is None:
+            return None
+        times, values, _color, _unit = data
+        if len(times) != len(values):
+            return None
+        axis, rows = self._sample_axis(channel_key, times)
+        if not len(axis):
+            return None
+        right = min(int(np.searchsorted(axis, x)), len(axis) - 1)
+        left = max(0, right - 1)
+        index = left if abs(x - axis[left]) <= abs(axis[right] - x) else right
+        y = values[index if rows is None else rows[index]]
+        return axis[index], y
+
+    def _snap_cursor_x(self, viewport_pos, x, *, native_only=False):
+        """Find the nearest measured sample on the curve under the pointer."""
         if self._is_custom_x_cursor():
-            return x
-        queries = getattr(self, "_native_queries", None) or {}
-        if not queries:
-            return x
+            return x, None
         scene_pos = self._viewport_pos_to_scene(viewport_pos)
-        if scene_pos is None:
-            return x
-        try:
-            py = float(scene_pos.y())
-        except (TypeError, ValueError):
-            return x
-        overlay = bool(getattr(self, "_overlay_mode", False))
+        x_range = self.get_visible_xlim()
+        if scene_pos is None or x_range is None:
+            return x, None
+        lo, hi = x_range
+        py = scene_pos.y()
+        overlay = self._overlay_mode
         row_handle = None if overlay else self._axis_handle_at_scene_pos(scene_pos)
-        if not overlay and row_handle is None:
-            return x
-        lines = getattr(self, "_channel_lines", None)
-        if lines is None:
-            return x
-        best = None
-        for channel_key, _name, pair in lines.composite_items():
-            query = queries.get(channel_key)
-            if query is None:
-                continue
-            handle, line = pair
+        pick_radius = self._overlay_axes.pick_radius_px if overlay else float("inf")
+        best_key, best_x = None, x
+        for channel_key, _name, (handle, line) in self._channel_lines.composite_items():
             if not overlay and handle is not row_handle:
                 continue
-            pdi = getattr(line, "plot_data_item", None)
-            if pdi is None or not pdi.isVisible():
+            vb = handle.view_box
+            pdi = line.plot_data_item
+            if vb is None or pdi is None or not pdi.isVisible():
                 continue
-            if query.is_closed():
+            if native_only and self._native_query_for(channel_key) is None:
                 continue
-            reading = query_native_cursor(query.series, x, mode="nearest")
-            if reading.value is None or reading.sample_time is None:
+            point = self._nearest_cursor_sample(channel_key, x)
+            if point is None:
                 continue
-            vb = getattr(handle, "view_box", None)
-            if vb is None:
+            t, y = point
+            if not lo <= t <= hi or not np.isfinite(y):
                 continue
-            mapped = self._map_view_points_to_scene(
-                vb,
-                np.asarray([reading.sample_time], dtype=float),
-                np.asarray([reading.value], dtype=float),
-            )
-            if mapped is None or not len(mapped):
-                continue
-            distance = abs(float(mapped[0, 1]) - py)
-            if overlay and distance > self._overlay_axes.pick_radius_px:
-                continue
-            if best is None or distance < best[0]:
-                best = (distance, float(reading.sample_time))
-        return x if best is None else best[1]
+            distance = abs(vb.mapViewToScene(QPointF(float(t), float(y))).y() - py)
+            if distance <= pick_radius and (best_key is None or distance < pick_radius):
+                pick_radius = distance
+                best_x, best_key = float(t), channel_key
+        return best_x, best_key
+
+    def keyboard_cursor_enabled(self):
+        return self._cursor_visible and not self._dual and not self._is_custom_x_cursor()
+
+    def keyboard_cursor_x(self):
+        return self._keyboard.held_x if self.keyboard_cursor_enabled() else None
+
+    def _clear_keyboard_cursor(self):
+        previous = self._keyboard
+        self._keyboard = _KeyboardCursorState(step_level=previous.step_level)
+        self._keyboard_readout_timer.stop()
+        if previous.held_x is not None:
+            self.cursor_step_text_changed.emit("")
+
+    def _keyboard_sample_axis(self, channel_key, times):
+        query = self._native_query_for(channel_key)
+        if query is None:
+            return self._sample_axis(channel_key, times)[0]
+        if query.is_closed():
+            return ()
+        cached = self._native_step_axes.get(channel_key)
+        if cached is None or cached[0] is not query:
+            # display_time/display_values already carry native validity and
+            # segment breaks. Each finite pair represents an actual record.
+            x, y = query.display_time, query.display_values
+            axis = x[np.isfinite(x) & np.isfinite(y)]
+            if np.any(axis[1:] < axis[:-1]):
+                axis.sort(kind="stable")
+            cached = (query, axis)
+            self._native_step_axes[channel_key] = cached
+        return cached[1]
+
+    def _keyboard_reference(self):
+        preferred = self._keyboard.reference_key
+        selected_key = self._overlay_axes.selected_channel if self._overlay_mode else None
+        selected = self._channel_lines.get(selected_key)
+        visible = list(self._visible_channel_items())
+        visible.sort(key=lambda item: (
+            item[0] != preferred,
+            selected is None or self._channel_lines.get(item[0]) is not selected,
+        ))
+        for key, _name, (times, _values, _color, _unit) in visible:
+            axis = self._keyboard_sample_axis(key, times)
+            if len(axis):
+                return key, axis
+        return None
+
+    def _keyboard_start_x(self, viewport_pos):
+        state = self._keyboard
+        if state.held_x is not None:
+            return state.held_x
+        if state.hover_x is not None:
+            return state.hover_x
+        if viewport_pos is not None:
+            return self._cursor_data_x_from_viewport_pos(viewport_pos)
+        return None
+
+    def _hold_keyboard_cursor(self, x, viewport_pos):
+        state = self._keyboard
+        taking_over = state.held_x is None
+        state.held_x = x
+        if taking_over:
+            state.anchor_viewport_pos = QPointF(viewport_pos) if viewport_pos is not None else None
+            self.cursor_step_text_changed.emit(self._cursor_step_text())
+
+    def step_single_cursor(self, direction, *, viewport_pos=None):
+        if direction not in (-1, 1) or not self.keyboard_cursor_enabled():
+            return False
+        reference = self._keyboard_reference()
+        if reference is None:
+            return False
+        key, axis = reference
+        state = self._keyboard
+        current = self._keyboard_start_x(viewport_pos)
+        if current is None:
+            current = float(axis[0] if direction > 0 else axis[-1])
+        index = next_sample_index(
+            axis, current, direction, _CURSOR_STEP_SIZES[state.step_level],
+            current_index=state.sample_index if key == state.reference_key else None,
+        )
+        if index is None:
+            return False
+        x = float(axis[index])
+        state.reference_key, state.sample_index = key, index
+        self._hold_keyboard_cursor(x, viewport_pos)
+        visible = self.get_visible_xlim()
+        if visible is not None:
+            lo, hi = visible
+            width = hi - lo
+            if not lo <= x <= hi:
+                lo = x - width * (0.1 if x < lo else 0.9)
+                # The primary axis range signal also relays to all subplot
+                # axes and uses the regular interaction quiet window.
+                self._primary_xaxis_ax.set_xlim(lo, lo + width)
+                self.schedule_idle_quality()
+        self.sync_single_cursor_line(x)
+        remaining = _CURSOR_REFRESH_MS - (_time.monotonic() * 1000 - self._last_t)
+        if remaining <= 0:
+            self.finish_keyboard_cursor_step()
+        elif not self._keyboard_readout_timer.isActive():
+            self._keyboard_readout_timer.start(ceil(remaining))
+        self.draw_idle()
+        return True
+
+    def finish_keyboard_cursor_step(self):
+        self._keyboard_readout_timer.stop()
+        x = self.keyboard_cursor_x()
+        if x is not None and x != self._keyboard.rendered_x:
+            self._keyboard.rendered_x = x
+            self._last_t = _time.monotonic() * 1000
+            self._emit_single_cursor_html(x)
+            self.draw_idle()
+
+    def _cursor_step_text(self):
+        return f"步长 {_CURSOR_STEP_SIZES[self._keyboard.step_level]} 点"
+
+    def change_cursor_step(self, delta, *, viewport_pos=None):
+        if not delta or not self.keyboard_cursor_enabled():
+            return self._cursor_step_text()
+        state = self._keyboard
+        previous = state.step_level
+        state.step_level = max(0, min(len(_CURSOR_STEP_SIZES) - 1, previous + delta))
+        x = self._keyboard_start_x(viewport_pos)
+        if x is not None:
+            if state.held_x is None:
+                self._hold_keyboard_cursor(x, viewport_pos)
+                self.sync_single_cursor_line(x)
+                self.finish_keyboard_cursor_step()
+            elif previous != state.step_level:
+                self.cursor_step_text_changed.emit(self._cursor_step_text())
+        return self._cursor_step_text()
 
     def _handle_cursor_mouse_move(self, event_or_pos):
         if not self._cursor_visible:
@@ -826,11 +1002,21 @@ class CursorController(_CanvasBackref):
             viewport_pos = event_or_pos.pos()
         except Exception:
             viewport_pos = event_or_pos
+        if self.keyboard_cursor_x() is not None:
+            anchor = self._keyboard.anchor_viewport_pos
+            if anchor is not None:
+                drift = QPointF(viewport_pos) - anchor
+                if drift.x() ** 2 + drift.y() ** 2 <= 16:
+                    return True
+            reference = self._keyboard.reference_key
+            self._clear_keyboard_cursor()
+            self._keyboard.reference_key = reference
+            self._last_t = 0
         x = self._cursor_data_x_from_viewport_pos(viewport_pos)
         if x is None:
             return False
         now = _time.monotonic() * 1000
-        if now - self._last_t < 33:
+        if now - self._last_t < _CURSOR_REFRESH_MS:
             return True
         self._last_t = now
         if self._dual:
@@ -839,7 +1025,10 @@ class CursorController(_CanvasBackref):
             )
             self._set_cursor_items_pos(hover_items, x)
         else:
-            x = self._snap_native_cursor_x(viewport_pos, x)
+            x, reference = self._snap_cursor_x(viewport_pos, x)
+            self._keyboard.hover_x = x
+            if reference is not None:
+                self._keyboard.reference_key = reference
             items = self._ensure_cursor_items(
                 "_cursor_line_items", color="#111827", width=1.0
             )
@@ -1106,6 +1295,7 @@ class CursorController(_CanvasBackref):
         not touched.
         """
         self._hide_native_sample_markers()
+        self._clear_keyboard_cursor()
 
     def _hide_native_sample_markers(self):
         for marker in getattr(self, "_native_sample_markers", []) or []:
@@ -1271,6 +1461,8 @@ class CursorController(_CanvasBackref):
                         if sample_delta:
                             sample_time = float(tf[idx]) + sample_delta
                             read_mode = "shared-sample"
+                elif (measured := self._measured_rows_for(channel_key, tf)) is not None and not measured[idx]:
+                    read_mode = "shared-interpolated"
                 if read_mode != "shared-interpolated" and np.isfinite(value):
                     measured_points[channel_key] = (float(tf[idx]), float(value))
                 parts.append(_format_single_cursor_channel_html(

@@ -1222,7 +1222,10 @@ class PinnedCursorController(QObject):
         if self._gesture_in_progress(canvas):
             return
         if mode == "single":
-            self._pin_single(owner, canvas, domain, viewport_pos)
+            self._pin_single(
+                owner, canvas, domain, viewport_pos,
+                x=self._router.keyboard_pin_x(canvas, domain),
+            )
         else:
             self._pin_dual(owner, canvas, domain)
 
@@ -1237,7 +1240,7 @@ class PinnedCursorController(QObject):
             if use_reserved:
                 x = _finite(owner.reserved_intent.x)
             else:
-                x = self._physical_x(canvas, domain, viewport_pos)
+                x = self._router.physical_x(canvas, domain, viewport_pos, live_pin=True)
         if x is None:
             return
         sample = self._evaluate(canvas, domain, mode="single", x=x)

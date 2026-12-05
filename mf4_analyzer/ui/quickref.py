@@ -498,6 +498,10 @@ QUICKREF: Tuple[QuickGroup, ...] = (
                 keys=(_sc("cursor_single"),),
             ),
             QuickRow(
+                "单游标吸附与步进",
+                sub="指针停在时间轴图内，单游标吸到指针所在曲线的可见测量点。←/→ 沿参考通道移动，↑/↓ 调整 1 / 10 / 100 / 1000 点。按 P 固定键盘所在点，明显移动鼠标可恢复跟随。",
+            ),
+            QuickRow(
                 "双游标",
                 sub="点 A、B：时间轴显示 ΔT/1/ΔT；Custom X 显示单位/ΔX。MF4 共轴差值的 ≈ 表示端点使用了插值或端点保持。无法可靠区分会提示。",
                 keys=(_sc("cursor_dual"),),
