@@ -102,9 +102,10 @@ def test_order_effective_params_use_local_time_axis_frequency(source_window, mon
         {'fs': 200.0}, 'f1', 'sig', None, None,
     )
 
-    expected_fs = 1.0 / np.median(np.diff(original_t))
-    assert result['fs'] == pytest.approx(expected_fs)
-    assert captured['params']['fs'] == pytest.approx(expected_fs)
+    # The Order Fs field (200 Hz here) is the rebuild rate: it is no longer
+    # replaced by a median re-estimate (spec 2026-12-05 sampling-rate D3).
+    assert result['fs'] == pytest.approx(200.0)
+    assert captured['params']['fs'] == pytest.approx(200.0)
     assert_original(fd, original_t, original_y)
 
 

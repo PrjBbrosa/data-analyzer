@@ -15,7 +15,19 @@ from .io.file_data import build_time_axis_provenance, time_axis_spacing_stats
 from .signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
 
 
-def prepare_analysis_time_axis(time, fs, *, target_fs=None, time_source='column', materialize=True):
+def prepare_analysis_time_axis(
+    time, fs, *, target_fs=None, time_source='column', materialize=True, default_fs=None,
+):
+    """Rebuild a non-uniform analysis axis as ``origin + arange(n) / fs``.
+
+    ``fs`` is the rate the caller analyses at: the inspector's Fs field,
+    seeded with the file's segment-mean estimate. It is used as is; the
+    axis is never re-estimated here, so an edited Fs field takes effect
+    (spec 2026-12-05 sampling-rate estimate D3). ``default_fs`` is the
+    file's own estimate and only labels the provenance: ``segment_mean``
+    when ``fs`` equals it (or it is unknown), ``specified_fs`` otherwise.
+    ``target_fs`` forces a rebuild at that rate (``reason='manual'``).
+    """
     axis = np.asarray(time, dtype=float)
     if axis.ndim != 1 or not np.all(np.isfinite(axis)):
         raise ValueError('分析时间轴必须是一维有限数值')
@@ -33,17 +45,40 @@ def prepare_analysis_time_axis(time, fs, *, target_fs=None, time_source='column'
     if target_fs is None and not nonuniform:
         return axis, fs, None
     if target_fs is None:
-        dt = np.diff(axis)
-        positive = dt[dt > 0]
-        target_fs = 1.0 / float(np.median(positive)) if positive.size else fs
         reason = 'auto_nonuniform'
+        if _same_rate(fs, default_fs):
+            # An untouched Fs field shows the file estimate rounded to its
+            # display precision; analyse at the exact estimate.
+            target_fs = fs if default_fs is None else float(default_fs)
+            method = 'segment_mean'
+        else:
+            target_fs = fs
+            method = 'specified_fs'
     else:
         reason = 'manual'
+        method = 'specified_fs'
     provenance = build_time_axis_provenance(
         axis, fs, target_fs, reason=reason, original_time_source=time_source,
+        method=method,
     ).to_dict()
     provenance['scope'] = 'analysis'
-    provenance['method'] = 'specified_fs' if reason == 'manual' else 'median_dt'
     origin = float(axis[0]) if axis.size else 0.0
     rebuilt = origin + np.arange(axis.size, dtype=float) / target_fs if materialize else axis
     return rebuilt, target_fs, provenance
+
+
+# Inspector Fs fields keep two decimals (QDoubleSpinBox default), so a field
+# seeded with 499.976 Hz reads back 499.98 Hz.
+_FIELD_RESOLUTION_HZ = 0.01
+
+
+def _same_rate(fs, default_fs):
+    if default_fs is None:
+        return True
+    try:
+        default = float(default_fs)
+    except (TypeError, ValueError):
+        return True
+    if not np.isfinite(default) or default <= 0:
+        return True
+    return abs(float(fs) - default) <= _FIELD_RESOLUTION_HZ / 2 + 1e-9 * default

@@ -62,7 +62,7 @@ def test_uniform_time_axis_for_spectrogram_records_time_axis_facts():
     result = uniform_time_axis_for_spectrogram(time, fs, n)
     facts = result.time_axis
     assert facts["reason"] == "auto_nonuniform"
-    assert facts["method"] == "median_dt"
+    assert facts["method"] == "segment_mean"
     assert facts["original_fs"] == pytest.approx(fs)
     assert facts["estimated_fs"] == pytest.approx(rebuilt_fs)
     assert facts["relative_jitter"] > 0
@@ -139,7 +139,7 @@ def test_prepare_frf_task_records_time_axis_facts_on_rebuild():
     assert "自动重建" in prepared.warnings[0]
     facts = prepared.time_axis
     assert facts["reason"] == "auto_nonuniform"
-    assert facts["method"] == "median_dt"
+    assert facts["method"] == "segment_mean"
     assert facts["original_time_source"] == "column"
     computed = compute_prepared_frf(prepared)
     merged = BatchRunner._frf_effective_facts(prepared, computed)
@@ -179,12 +179,12 @@ def test_fft_time_manifest_records_effective_facts_time_axis(tmp_path):
         row for row in manifest["entries"] if row.get("task_id") == result.items[0].task_id
     )
     assert entry["effective_facts"]["time_axis"]["reason"] == "auto_nonuniform"
-    assert entry["effective_facts"]["time_axis"]["method"] == "median_dt"
+    assert entry["effective_facts"]["time_axis"]["method"] == "segment_mean"
 
 
 # --- Spec 2026-12-05 sampling-rate estimate: A2 ---------------------------
 
-def _burst_tone_file(n=20001, tone_hz=50.0, source_fs=500.0):
+def _burst_tone_file(n=21001, tone_hz=50.0, source_fs=500.0):
     """A 500 Hz periodic source logged with 1/1/4 ms receive stamps."""
     dt = np.resize(np.array([0.001, 0.001, 0.004]), n - 1)
     time = np.concatenate([[0.0], np.cumsum(dt)])
@@ -210,3 +210,26 @@ def test_batch_fft_peak_lands_on_the_tone_on_a_receive_stamped_clock():
     )
     peak = float(frame["frequency_hz"].iloc[int(np.argmax(frame["amplitude"].to_numpy()))])
     assert peak == pytest.approx(50.0, abs=fs / 8192)
+
+
+def test_real_wandering_clock_mf4_runs_fft_at_the_mean_rate():
+    """Spec 2026-12-05 A7: no refusal or warning for a wandering clock."""
+    from pathlib import Path
+
+    from mf4_analyzer.batch_compute import compute_fft_dataframe
+    from mf4_analyzer.io.signal_access import known_sampling_hz
+    from mf4_analyzer.io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY
+
+    path = Path(__file__).resolve().parents[1] / "testdoc" / "scu3" / "10.4-Spd200degs-1.MF4"
+    if not path.exists():
+        pytest.skip("本机样本缺失：10.4-Spd200degs-1.MF4")
+    fd = DEFAULT_SOURCE_ADAPTER_REGISTRY.adapter_for(path).load_sources(path)[0].file_data
+    channel = next(c for c in fd.channels if c != "Time")
+    fs = known_sampling_hz(fd, channel)
+    assert fs == pytest.approx(330.736, abs=0.01)
+    frame = compute_fft_dataframe(
+        np.asarray(fd.data[channel], dtype=float), fs,
+        {"nfft": 4096, "window": "hanning", "avg_mode": "单帧"},
+    )
+    assert len(frame) > 0
+    assert frame["frequency_hz"].iloc[-1] == pytest.approx(fs / 2, rel=1e-3)

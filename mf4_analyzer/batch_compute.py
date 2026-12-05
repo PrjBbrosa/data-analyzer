@@ -582,17 +582,15 @@ def apply_time_range(sig, time, params, rpm=None):
 
 
 def suggest_fs_from_time_axis(time, fallback_fs):
-    arr = np.asarray(time, dtype=float)
-    if arr.size < 2:
-        return float(fallback_fs)
-    dt = np.diff(arr)
-    positive = dt[dt > 0]
-    if positive.size == 0:
-        return float(fallback_fs)
-    median_dt = float(np.median(positive))
-    if not np.isfinite(median_dt) or median_dt <= 0:
-        return float(fallback_fs)
-    return 1.0 / median_dt
+    """Segment-mean rate of ``time`` (spec 2026-12-05 sampling-rate estimate D3).
+
+    The median interval is not the period on receive-stamped clocks
+    (2.W04: 513.28 vs 499.98 Hz). ``fallback_fs`` when the clock cannot be
+    read: fewer than two stamps, a reset or non-finite stamps.
+    """
+    from .sampling_estimate import estimated_fs
+
+    return float(estimated_fs(time, fallback=float(fallback_fs)))
 
 
 def uniform_time_axis_for_spectrogram(time, fs, length):
@@ -600,7 +598,7 @@ def uniform_time_axis_for_spectrogram(time, fs, length):
 
     Batch FFT-vs-Time mirrors the single-file UX: jittered MF4
     timestamps are rebuilt to ``arange(n) / suggested_fs`` using the
-    median-dt estimate instead of failing every task with the raw
+    segment-mean rate instead of failing every task with the raw
     ``non-uniform time axis`` validator error. Rebuilds emit the same
     auditable warning shape as Batch FRF auto-recovery.
     """

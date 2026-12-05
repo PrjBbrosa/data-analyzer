@@ -109,3 +109,11 @@ def test_uniform_axis_with_a_changed_fs_follows_the_field():
     assert fs == pytest.approx(1000.0)
     assert facts['method'] == 'specified_fs'
     assert rebuilt[-1] == pytest.approx(999 / 1000.0)
+
+
+def test_a_field_rounded_to_two_decimals_still_reads_as_the_file_estimate():
+    axis = _burst_axis()
+    file_fs = 499.976
+    _rebuilt, fs, facts = prepare_analysis_time_axis(axis, 499.98, default_fs=file_fs)
+    assert fs == file_fs
+    assert facts['method'] == 'segment_mean'
