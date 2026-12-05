@@ -13,11 +13,12 @@ def _csv(path, n=20):
             w.writerow([i / 100.0, float(i), float(2 * i)])
 
 
-def test_do_export_excel_writes_selected(qapp, tmp_path, monkeypatch):
+def test_do_export_excel_writes_selected(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     a = tmp_path / "a.csv"; _csv(a)
     out = tmp_path / "out.xlsx"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     fid = next(iter(mw.files))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: (str(out), ""))
@@ -29,13 +30,14 @@ def test_do_export_excel_writes_selected(qapp, tmp_path, monkeypatch):
 
 
 def test_do_export_excel_filters_missing_channels_preserving_valid_request_order(
-    qapp, tmp_path, monkeypatch
+    qtbot, qapp, tmp_path, monkeypatch
 ):
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"; _csv(a)
     out = tmp_path / "filtered.xlsx"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     fid = next(iter(mw.files))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: (str(out), ""))
@@ -59,12 +61,13 @@ def test_do_export_excel_filters_missing_channels_preserving_valid_request_order
     ],
 )
 def test_do_export_excel_export_no_data_toasts_warning_without_save_dialog(
-    qapp, tmp_path, monkeypatch, fid_kind, channels
+    qtbot, qapp, tmp_path, monkeypatch, fid_kind, channels
 ):
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"; _csv(a)
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     loaded_fid = next(iter(mw.files))
     fid = loaded_fid if fid_kind == "loaded" else "missing-fid"
 
@@ -81,13 +84,14 @@ def test_do_export_excel_export_no_data_toasts_warning_without_save_dialog(
     assert toasts == [("没有可导出的数据或未勾选通道", "warning")]
 
 
-def test_do_export_wwt_writes_roundtrippable_file(qapp, tmp_path, monkeypatch):
+def test_do_export_wwt_writes_roundtrippable_file(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.io.loader import DataLoader
 
     a = tmp_path / "a.csv"; _csv(a, n=128)
     out = tmp_path / "out.wwt"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     fid = next(iter(mw.files))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: (str(out), ""))
@@ -104,7 +108,7 @@ def test_do_export_wwt_writes_roundtrippable_file(qapp, tmp_path, monkeypatch):
     assert any("可打开" in t or "WinWert" in t for t in toasts)
 
 
-def test_do_export_wwt_keeps_native_sample_values(qapp, tmp_path, monkeypatch):
+def test_do_export_wwt_keeps_native_sample_values(qtbot, qapp, tmp_path, monkeypatch):
     """导出走 float64 原值，不做量化——回读必须逐点精确。"""
     import numpy as np
     from mf4_analyzer.ui.main_window import MainWindow
@@ -113,6 +117,7 @@ def test_do_export_wwt_keeps_native_sample_values(qapp, tmp_path, monkeypatch):
     a = tmp_path / "a.csv"; _csv(a, n=512)
     out = tmp_path / "exact.wwt"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     fid = next(iter(mw.files))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: (str(out), ""))
@@ -122,7 +127,7 @@ def test_do_export_wwt_keeps_native_sample_values(qapp, tmp_path, monkeypatch):
     np.testing.assert_allclose(got, src, rtol=0, atol=0)
 
 
-def test_do_export_wwt_refuses_too_short_source(qapp, tmp_path, monkeypatch):
+def test_do_export_wwt_refuses_too_short_source(qtbot, qapp, tmp_path, monkeypatch):
     """短于 100 点的源不能导出：补点等于凭空造数据，且 TraceLab 也读不回来。"""
     from mf4_analyzer.ui.main_window import MainWindow
     from PyQt5.QtWidgets import QMessageBox
@@ -130,6 +135,7 @@ def test_do_export_wwt_refuses_too_short_source(qapp, tmp_path, monkeypatch):
     a = tmp_path / "a.csv"; _csv(a, n=50)
     out = tmp_path / "short.wwt"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     fid = next(iter(mw.files))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: (str(out), ""))
@@ -142,12 +148,13 @@ def test_do_export_wwt_refuses_too_short_source(qapp, tmp_path, monkeypatch):
 
 
 def test_do_export_wwt_export_no_data_toasts_warning_without_save_dialog(
-    qapp, tmp_path, monkeypatch
+    qtbot, qapp, tmp_path, monkeypatch
 ):
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"; _csv(a)
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     fid = next(iter(mw.files))
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
@@ -390,7 +397,7 @@ def test_editor_export_wwt_compact_format_emits_with_tip(qapp, tmp_path):
     assert captured["fmt"] == "wwt_compact"
 
 
-def test_do_export_wwt_compact_writes_int16(qapp, tmp_path, monkeypatch):
+def test_do_export_wwt_compact_writes_int16(qtbot, qapp, tmp_path, monkeypatch):
     import numpy as np
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.io.loader import DataLoader
@@ -398,6 +405,7 @@ def test_do_export_wwt_compact_writes_int16(qapp, tmp_path, monkeypatch):
     a = tmp_path / "a.csv"; _csv(a, n=256)
     out = tmp_path / "compact.wwt"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     fid = next(iter(mw.files))
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: (str(out), ""))

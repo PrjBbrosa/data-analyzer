@@ -488,7 +488,7 @@ def _zero_displayed_curve(canvas):
     pytest.fail("没有可显示曲线")
 
 
-def test_native_preview_stats_and_export_use_channel_clocks(native_file, tmp_path, monkeypatch):
+def test_native_preview_stats_and_export_use_channel_clocks(qtbot, native_file, tmp_path, monkeypatch):
     from PyQt5.QtWidgets import QFileDialog
     import openpyxl
 
@@ -539,6 +539,7 @@ def test_native_preview_stats_and_export_use_channel_clocks(native_file, tmp_pat
     assert any(text.startswith("flagged · ") for text in labels)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     notes = []
     mw.files["f"] = native_file
     mw.toast = lambda msg, level="info": notes.append((str(msg), level))
@@ -582,7 +583,7 @@ def test_native_preview_stats_and_export_use_channel_clocks(native_file, tmp_pat
         mw.close()
 
 
-def test_native_excel_export_keeps_exact_integers_as_text(qapp, tmp_path, monkeypatch):
+def test_native_excel_export_keeps_exact_integers_as_text(qtbot, qapp, tmp_path, monkeypatch):
     from PyQt5.QtWidgets import QFileDialog
     import openpyxl
 
@@ -597,6 +598,7 @@ def test_native_excel_export_keeps_exact_integers_as_text(qapp, tmp_path, monkey
         (ChannelSpec(0, 1, "wide", "t", raw, unit="count"),),
     )
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.files["f"] = FileData.from_native_store(tmp_path / "wide.mf4", store)
     out = tmp_path / "wide.xlsx"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(out), ""))
@@ -610,7 +612,7 @@ def test_native_excel_export_keeps_exact_integers_as_text(qapp, tmp_path, monkey
         mw.close()
 
 
-def test_native_wwt_export_reports_a_failed_channel_instead_of_saving(qapp, tmp_path, monkeypatch):
+def test_native_wwt_export_reports_a_failed_channel_instead_of_saving(qtbot, qapp, tmp_path, monkeypatch):
     from PyQt5.QtWidgets import QFileDialog
 
     from mf4_analyzer.io.file_data import FileData
@@ -628,6 +630,7 @@ def test_native_wwt_export_reports_a_failed_channel_instead_of_saving(qapp, tmp_
         ),
     )
     mw = MainWindow()
+    qtbot.addWidget(mw)
     notes = []
     dialogs = []
     mw.files["f"] = FileData.from_native_store(tmp_path / "wwt.mf4", store)

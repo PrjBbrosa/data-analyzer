@@ -53,14 +53,16 @@ def _pg_heatmap_handle(qapp):
     return canvas, _HeatmapAxisHandle(canvas)
 
 
-def test_chart_options_dialog_uses_chinese_labels_and_reads_handle(qapp):
+def test_chart_options_dialog_uses_chinese_labels_and_reads_handle(qtbot, qapp):
     from PyQt5.QtWidgets import QLabel
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     handle.set_yscale("log")
 
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     assert dlg.objectName() == "ChartOptionsDialog"
     assert dlg.windowTitle() == "图表选项"
@@ -161,11 +163,13 @@ def test_chart_options_tab_bar_does_not_paint_trailing_white_base(qapp, qtbot):
     assert abs(color.blue() - 251) <= 8, color.name()
 
 
-def test_chart_options_dialog_applies_axis_values_without_manual_legend(qapp):
+def test_chart_options_dialog_applies_axis_values_without_manual_legend(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.tabs.count() == 2
     assert not hasattr(dlg, "chk_legend")
 
@@ -194,11 +198,12 @@ def test_chart_options_dialog_applies_axis_values_without_manual_legend(qapp):
     assert handle.plot_item.legend is None
 
 
-def test_pg_chart_options_x_range_flushes_viewport_envelope(qapp):
+def test_pg_chart_options_x_range_flushes_viewport_envelope(qtbot, qapp):
     """A programmatic range commit must not paint the old clipped curve."""
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(canvas)
     canvas.set_xlim(1.8, 2.2)
     line = handle.get_lines()[0].plot_data_item
     clipped_x, _ = line.getData()
@@ -206,6 +211,7 @@ def test_pg_chart_options_x_range_flushes_viewport_envelope(qapp):
     assert float(np.max(clipped_x)) < 3.0
 
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.chk_x_auto.setChecked(False)
     dlg.spin_x_min.setValue(1.0)
     dlg.spin_x_max.setValue(3.0)
@@ -220,14 +226,16 @@ def test_pg_chart_options_x_range_flushes_viewport_envelope(qapp):
     assert canvas._refresh_timer.isActive() is False
 
 
-def test_pg_chart_options_x_autorange_starts_from_full_data_extent(qapp):
+def test_pg_chart_options_x_autorange_starts_from_full_data_extent(qtbot, qapp):
     """Auto-X must not derive its new range from the old clipped envelope."""
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(canvas)
     canvas.set_xlim(1.8, 2.2)
 
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.chk_x_auto.setChecked(True)
     dlg.apply_changes()
 
@@ -238,11 +246,13 @@ def test_pg_chart_options_x_autorange_starts_from_full_data_extent(qapp):
     assert handle.is_autorange("x") is True
 
 
-def test_chart_options_dialog_reset_restores_opening_values(qapp):
+def test_chart_options_dialog_reset_restores_opening_values(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     dlg.edit_title.setText("临时标题")
     dlg.spin_x_min.setValue(-99.0)
@@ -255,11 +265,13 @@ def test_chart_options_dialog_reset_restores_opening_values(qapp):
     assert dlg.edit_y_label.text() == "幅值"
 
 
-def test_chart_options_dialog_auto_range_disables_manual_fields(qapp):
+def test_chart_options_dialog_auto_range_disables_manual_fields(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     dlg.chk_x_auto.setChecked(True)
     assert not dlg.spin_x_min.isEnabled()
@@ -273,11 +285,13 @@ def test_chart_options_dialog_auto_range_disables_manual_fields(qapp):
     assert not dlg.spin_y_max.isEnabled()
 
 
-def test_chart_options_dialog_applies_curve_color(qapp):
+def test_chart_options_dialog_applies_curve_color(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     assert dlg.tabs.tabText(1) == "图形"
     assert dlg.combo_curve.count() == 1
@@ -288,11 +302,13 @@ def test_chart_options_dialog_applies_curve_color(qapp):
     assert handle.get_lines()[0].get_color().lower() == "#123456"
 
 
-def test_pg_chart_options_reads_grid_initial_state(qapp):
+def test_pg_chart_options_reads_grid_initial_state(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     canvas = _pg_canvas_with_one_curve(qapp)
+    qtbot.addWidget(canvas)
     dlg = ChartOptionsDialog(None, canvas.axes_list[0])
+    qtbot.addWidget(dlg)
 
     assert dlg.chk_grid.isChecked() is True
 
@@ -325,14 +341,16 @@ def test_pg_chart_options_overlay_apply_preserves_x_only_grid(qapp, qtbot):
     assert not pi.getAxis("right").grid
 
 
-def test_pg_chart_options_reads_yscale_initial_state(qapp):
+def test_pg_chart_options_reads_yscale_initial_state(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     canvas = _pg_canvas_with_one_curve(qapp)
+    qtbot.addWidget(canvas)
     handle = canvas.axes_list[0]
     handle.set_yscale("log")
 
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     assert dlg.combo_y_scale.currentText() == "对数"
 
@@ -490,14 +508,16 @@ def test_dual_channel_unknown_op_warns(qapp, tmp_path, monkeypatch):
     assert "不支持的运算类型" in warning_calls[0][2]
 
 
-def test_pg_axis_handle_rebuild_legend_stays_available_without_dialog_tab(qapp):
+def test_pg_axis_handle_rebuild_legend_stays_available_without_dialog_tab(qtbot, qapp):
     """The dialog no longer exposes legend rebuild. The adapter method stays."""
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     canvas = _pg_canvas_with_one_curve(qapp)
+    qtbot.addWidget(canvas)
     handle = canvas.axes_list[0]
     plot_item = handle.plot_item
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.tabs.count() == 2
     assert not hasattr(dlg, "chk_legend")
 
@@ -511,15 +531,17 @@ def test_pg_axis_handle_rebuild_legend_stays_available_without_dialog_tab(qapp):
     assert len(legend.items) == 1
 
 
-def test_pg_chart_options_curve_color_syncs_owning_axis_color(qapp):
+def test_pg_chart_options_curve_color_syncs_owning_axis_color(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
     from mf4_analyzer.ui._axis_handle import PG_AXIS_NEUTRAL_COLOR
 
     canvas = _pg_canvas_with_one_curve(qapp)
+    qtbot.addWidget(canvas)
     handle = canvas.axes_list[0]
     line = handle.get_lines()[0]
     axis = handle.plot_item.getAxis("left")
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     dlg.edit_curve_color.setText("#123456")
     dlg.apply_changes()
@@ -573,12 +595,13 @@ def test_pg_chart_options_curve_color_updates_inside_label_badge(qapp, qtbot):
     assert canvas._inside_label_items[0].border.color().name().lower() == "#123456"
 
 
-def test_pg_chart_options_title_hides_inside_label_via_apply(qapp):
+def test_pg_chart_options_title_hides_inside_label_via_apply(qtbot, qapp):
     from PyQt5.QtCore import QCoreApplication
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
     canvas.resize(1200, 800)
     t = np.linspace(0.0, 1.0, 200)
     rows = [
@@ -605,6 +628,7 @@ def test_pg_chart_options_title_hides_inside_label_via_apply(qapp):
     assert canvas._inside_label_items[0].isVisible()
 
     dlg = ChartOptionsDialog(None, canvas.axes_list[0])
+    qtbot.addWidget(dlg)
     dlg.edit_title.setText("Custom subplot title")
     dlg.apply_changes()
     QCoreApplication.processEvents()
@@ -613,7 +637,7 @@ def test_pg_chart_options_title_hides_inside_label_via_apply(qapp):
     assert not canvas._inside_label_items[0].isVisible()
 
 
-def test_overlay_chart_options_marks_shared_x(qapp):
+def test_overlay_chart_options_marks_shared_x(qtbot, qapp):
     from PyQt5.QtCore import QCoreApplication
     from PyQt5.QtWidgets import QLabel
 
@@ -621,6 +645,7 @@ def test_overlay_chart_options_marks_shared_x(qapp):
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
     t = np.linspace(1.0, 10.0, 32)
     rows = [
         ("speed", True, t, 1.0 + np.sin(t), "#1769e0", "rpm"),
@@ -631,22 +656,25 @@ def test_overlay_chart_options_marks_shared_x(qapp):
     assert all(handle.shares_x_axis() for handle in canvas.axes_list)
 
     dlg = ChartOptionsDialog(None, canvas.axes_list[1])
+    qtbot.addWidget(dlg)
     note = dlg.findChild(QLabel, "chartOptionsSharedNote")
     assert note is not None
     assert "X 为共享轴" in note.text()
 
     subplot = TimeDomainCanvasPG()
+    qtbot.addWidget(subplot)
     subplot.plot_channels(rows, mode="subplot")
     QCoreApplication.processEvents()
     assert subplot.axes_list
     assert all(not handle.shares_x_axis() for handle in subplot.axes_list)
 
 
-def test_pg_chart_options_overlay_aux_axis_yscale_updates_own_curve(qapp):
+def test_pg_chart_options_overlay_aux_axis_yscale_updates_own_curve(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
     t = np.linspace(1.0, 10.0, 200)
     rows = [
         ("speed", True, t, 1.0 + np.sin(t), "#1769e0", "rpm"),
@@ -658,6 +686,7 @@ def test_pg_chart_options_overlay_aux_axis_yscale_updates_own_curve(qapp):
     assert aux_line.opts["logMode"][1] is False
 
     dlg = ChartOptionsDialog(None, aux_handle)
+    qtbot.addWidget(dlg)
     dlg.combo_y_scale.setCurrentText("对数")
     dlg.spin_y_min.setValue(1.0)
     dlg.spin_y_max.setValue(100.0)
@@ -667,13 +696,15 @@ def test_pg_chart_options_overlay_aux_axis_yscale_updates_own_curve(qapp):
     assert aux_line.opts["logMode"][1] is True
 
 
-def test_chart_options_dialog_applies_heatmap_map_and_range(qapp):
+def test_chart_options_dialog_applies_heatmap_map_and_range(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
     from mf4_analyzer.ui.pg_canvas.heatmap_canvas import _resolve_colormap
 
     canvas, handle = _pg_heatmap_handle(qapp)
+    qtbot.addWidget(canvas)
     mappable = handle.get_mappables()[0]
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     levels_before = mappable.get_clim()
 
     assert dlg.combo_cmap.currentText() == "viridis"
@@ -706,12 +737,14 @@ def test_chart_options_dialog_applies_heatmap_map_and_range(qapp):
     assert not dlg.spin_color_max.isEnabled()
 
 
-def test_chart_options_log_axis_rejects_non_positive(qapp, monkeypatch):
+def test_chart_options_log_axis_rejects_non_positive(qtbot, qapp, monkeypatch):
     """Log + non-positive range is rejected before any axis write."""
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     set_ylim_calls = []
     set_yscale_calls = []
@@ -743,13 +776,15 @@ def test_chart_options_log_axis_rejects_non_positive(qapp, monkeypatch):
     assert dlg.was_applied() is False
 
 
-def test_chart_options_log_axis_warning_blocks_close(qapp, monkeypatch):
+def test_chart_options_log_axis_warning_blocks_close(qtbot, qapp, monkeypatch):
     """Apply with log + non-positive range pops a warning and does not accept."""
     from PyQt5.QtWidgets import QDialog, QMessageBox
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     # Configure: Y log + manual range with vmin=-1
     dlg.combo_y_scale.setCurrentText("对数")
@@ -783,12 +818,14 @@ def test_chart_options_log_axis_warning_blocks_close(qapp, monkeypatch):
     assert "y" in dlg._invalid_axes
 
 
-def test_chart_options_log_axis_positive_range_applies(qapp, monkeypatch):
+def test_chart_options_log_axis_positive_range_applies(qtbot, qapp, monkeypatch):
     """Log + positive limits are committed as engineering values."""
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     engineering_calls = []
     original = handle.set_engineering_ylim
@@ -813,13 +850,15 @@ def test_chart_options_log_axis_positive_range_applies(qapp, monkeypatch):
     assert dlg.was_applied() is True
 
 
-def test_chart_options_log_axis_positive_range_ok_button_accepts(qapp, monkeypatch):
+def test_chart_options_log_axis_positive_range_ok_button_accepts(qtbot, qapp, monkeypatch):
     """Log + positive range via OK-button path: dialog accepts, no warning fires."""
     from PyQt5.QtWidgets import QDialog
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     # Configure: Y log + manual range with positive vmin/vmax (mirrors the
     # apply_changes happy-path test, but exercises _accept_with_apply instead).
@@ -894,11 +933,13 @@ def test_channel_editor_has_one_explicit_confirm_default(qapp, tmp_path):
     _assert_unique_default(dlg, dlg.btn_ok)
 
 
-def test_chart_options_has_one_explicit_ok_default(qapp):
+def test_chart_options_has_one_explicit_ok_default(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     _assert_unique_default(dlg, dlg.btn_ok)
     assert dlg.btn_curve_color.autoDefault() is False
 
@@ -1294,11 +1335,12 @@ class _FakeChartHandle:
         return bool(self.share_x)
 
 
-def test_chart_options_empty_title_commits_blank_string(qapp):
+def test_chart_options_empty_title_commits_blank_string(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.edit_title.setText("   ")
     dlg.apply_changes()
 
@@ -1307,12 +1349,13 @@ def test_chart_options_empty_title_commits_blank_string(qapp):
     assert dlg.was_applied() is True
 
 
-def test_chart_options_grid_round_trip_writes_each_change(qapp):
+def test_chart_options_grid_round_trip_writes_each_change(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     handle.grid_on = True
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.chk_grid.isChecked() is True
 
     dlg.chk_grid.setChecked(False)
@@ -1324,12 +1367,13 @@ def test_chart_options_grid_round_trip_writes_each_change(qapp):
     assert handle.is_grid_enabled() is True
 
 
-def test_chart_options_failed_log_after_success_keeps_applied_chart(qapp, monkeypatch):
+def test_chart_options_failed_log_after_success_keeps_applied_chart(qtbot, qapp, monkeypatch):
     from PyQt5.QtWidgets import QDialog
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     warnings = _mute_chart_warning(monkeypatch)
 
     dlg.edit_title.setText("已提交")
@@ -1356,7 +1400,7 @@ def test_chart_options_failed_log_after_success_keeps_applied_chart(qapp, monkey
     assert "Y 最小值" in warnings[-1]["text"]
 
 
-def test_chart_options_invalid_color_and_reversed_clim_do_not_write(qapp, monkeypatch):
+def test_chart_options_invalid_color_and_reversed_clim_do_not_write(qtbot, qapp, monkeypatch):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
@@ -1365,6 +1409,7 @@ def test_chart_options_invalid_color_and_reversed_clim_do_not_write(qapp, monkey
     handle.lines = [curve]
     handle.mappables = [heat]
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     warnings = _mute_chart_warning(monkeypatch)
 
     dlg.edit_curve_color.setText("not-a-color")
@@ -1388,7 +1433,7 @@ def test_chart_options_invalid_color_and_reversed_clim_do_not_write(qapp, monkey
     assert any("色阶最小值" in item["text"] for item in warnings)
 
 
-def test_chart_options_unedited_tiny_range_keeps_original_float(qapp):
+def test_chart_options_unedited_tiny_range_keeps_original_float(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
@@ -1407,6 +1452,7 @@ def test_chart_options_unedited_tiny_range_keeps_original_float(qapp):
     handle.set_engineering_xlim = set_engineering_xlim
 
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.spin_x_min.value() == pytest.approx(0.0)
     dlg.apply_changes()
 
@@ -1427,13 +1473,14 @@ def test_chart_options_unedited_tiny_range_keeps_original_float(qapp):
     assert handle.eng_x[-1][1] == 9e-8
 
 
-def test_chart_options_title_only_does_not_rewrite_color_auto(qapp):
+def test_chart_options_title_only_does_not_rewrite_color_auto(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     heat = _FakeMappable(auto=True, clim=(1.0, 4.0))
     handle.mappables = [heat]
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.chk_color_auto.isChecked() is True
 
     dlg.edit_title.setText("只改标题")
@@ -1446,13 +1493,14 @@ def test_chart_options_title_only_does_not_rewrite_color_auto(qapp):
     assert dlg.chk_color_auto.isChecked() is True
 
 
-def test_chart_options_missing_color_auto_does_not_hardcode_manual(qapp):
+def test_chart_options_missing_color_auto_does_not_hardcode_manual(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     heat = _BareMappable(clim=(1.0, 4.0))
     handle.mappables = [heat]
     opened = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(opened)
     initial_checked = opened.chk_color_auto.isChecked()
     opened.edit_title.setText("只改标题")
     opened.apply_changes()
@@ -1461,7 +1509,7 @@ def test_chart_options_missing_color_auto_does_not_hardcode_manual(qapp):
     assert opened.chk_color_auto.isChecked() is initial_checked
 
 
-def test_chart_options_reset_restores_drafts_without_touching_chart(qapp):
+def test_chart_options_reset_restores_drafts_without_touching_chart(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
@@ -1469,6 +1517,7 @@ def test_chart_options_reset_restores_drafts_without_touching_chart(qapp):
     second = _FakeCurve("same", "#222222", ("file-b", "torque"))
     handle.lines = [first, second]
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.btn_reset.text() == "还原"
     assert "撤销" in dlg.btn_reset.toolTip()
     assert "立即" in dlg.btn_reset.toolTip()
@@ -1493,7 +1542,7 @@ def test_chart_options_reset_restores_drafts_without_touching_chart(qapp):
     assert handle.title_calls == []
 
 
-def test_chart_options_target_shared_axis_and_disabled_capabilities(qapp, monkeypatch):
+def test_chart_options_target_shared_axis_and_disabled_capabilities(qtbot, qapp, monkeypatch):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
@@ -1503,6 +1552,7 @@ def test_chart_options_target_shared_axis_and_disabled_capabilities(qapp, monkey
     handle.lines = []
     handle.legend_support = False
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     assert "时域 · 子图 2 · 副轴" in dlg.findChild(
         __import__("PyQt5.QtWidgets", fromlist=["QLabel"]).QLabel,
@@ -1552,11 +1602,12 @@ def test_chart_options_help_copy_covers_the_dialog_contract():
         assert phrase in combined, phrase
 
 
-def test_chart_options_constructor_does_not_write_the_chart(qapp):
+def test_chart_options_constructor_does_not_write_the_chart(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     assert handle.title_calls == []
     assert handle.box_x == []
@@ -1566,11 +1617,12 @@ def test_chart_options_constructor_does_not_write_the_chart(qapp):
     assert dlg.btn_reset.isEnabled() is False
 
 
-def test_chart_options_restore_discards_unapplied_draft(qapp):
+def test_chart_options_restore_discards_unapplied_draft(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.edit_title.setText("草稿标题")
     dlg.spin_x_min.setValue(-4.0)
     assert dlg.btn_reset.isEnabled() is True
@@ -1586,7 +1638,7 @@ def test_chart_options_restore_discards_unapplied_draft(qapp):
     assert dlg.btn_reset.isEnabled() is False
 
 
-def test_chart_options_restore_writes_applied_title_and_ranges(qapp):
+def test_chart_options_restore_writes_applied_title_and_ranges(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
@@ -1594,6 +1646,7 @@ def test_chart_options_restore_writes_applied_title_and_ranges(qapp):
     handle.xlim = (2.0, 8.0)
     handle.ylim = (3.0, 9.0)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.edit_title.setText("临时标题")
     dlg.chk_x_auto.setChecked(False)
     dlg.spin_x_min.setValue(0.0)
@@ -1619,11 +1672,12 @@ def test_chart_options_restore_writes_applied_title_and_ranges(qapp):
     assert dlg.btn_reset.isEnabled() is False
 
 
-def test_chart_options_restore_round_trips_auto_and_can_edit_again(qapp):
+def test_chart_options_restore_round_trips_auto_and_can_edit_again(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.chk_x_auto.setChecked(True)
     dlg.chk_y_auto.setChecked(True)
     dlg.apply_changes()
@@ -1647,12 +1701,13 @@ def test_chart_options_restore_round_trips_auto_and_can_edit_again(qapp):
     assert dlg.btn_reset.isEnabled() is False
 
 
-def test_chart_options_restore_ignores_invalid_draft_and_keeps_cancel_ok(qapp):
+def test_chart_options_restore_ignores_invalid_draft_and_keeps_cancel_ok(qtbot, qapp):
     from PyQt5.QtWidgets import QDialog
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.chk_x_auto.setChecked(False)
     dlg.spin_x_min.setValue(1.2)
     dlg.spin_x_max.setValue(2.5)
@@ -1673,6 +1728,7 @@ def test_chart_options_restore_ignores_invalid_draft_and_keeps_cancel_ok(qapp):
     assert dlg.was_applied() is True
 
     again = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(again)
     again.edit_title.setText("第二次")
     again.apply_changes()
     again.btn_reset.click()
@@ -1681,7 +1737,7 @@ def test_chart_options_restore_ignores_invalid_draft_and_keeps_cancel_ok(qapp):
     assert handle.get_title() == "原始标题"
 
 
-def test_chart_options_restore_puts_each_same_name_curve_back(qapp):
+def test_chart_options_restore_puts_each_same_name_curve_back(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     handle = _FakeChartHandle()
@@ -1689,6 +1745,7 @@ def test_chart_options_restore_puts_each_same_name_curve_back(qapp):
     second = _FakeCurve("same", "#222222", ("file-b", "torque"))
     handle.lines = [first, second]
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.edit_curve_color.setText("#aaaaaa")
     dlg.combo_curve.setCurrentIndex(1)
     dlg.edit_curve_color.setText("#bbbbbb")
@@ -1704,12 +1761,14 @@ def test_chart_options_restore_puts_each_same_name_curve_back(qapp):
     assert dlg.edit_curve_color.text().lower() == "#222222"
 
 
-def test_chart_options_restore_reverts_heatmap_scale_and_cmap(qapp):
+def test_chart_options_restore_reverts_heatmap_scale_and_cmap(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     canvas, handle = _pg_heatmap_handle(qapp)
+    qtbot.addWidget(canvas)
     mappable = handle.get_mappables()[0]
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     opened_clim = mappable.get_clim()
     assert dlg.chk_color_auto.isChecked() is False
     dlg.combo_cmap.setCurrentText("gnuplot2")
@@ -1735,14 +1794,16 @@ def test_chart_options_restore_reverts_heatmap_scale_and_cmap(qapp):
     assert mappable.get_clim() == pytest.approx(opened_clim)
 
 
-def test_pg_chart_options_restore_flushes_x_and_leaves_the_other_axis(qapp):
+def test_pg_chart_options_restore_flushes_x_and_leaves_the_other_axis(qtbot, qapp):
     from PyQt5.QtCore import QCoreApplication
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(canvas)
     line = handle.get_lines()[0].plot_data_item
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     dlg.edit_title.setText("Applied title")
     dlg.chk_x_auto.setChecked(False)
     dlg.spin_x_min.setValue(1.8)
@@ -1767,6 +1828,7 @@ def test_pg_chart_options_restore_flushes_x_and_leaves_the_other_axis(qapp):
     assert canvas._refresh_pending is False
 
     other = TimeDomainCanvasPG()
+    qtbot.addWidget(other)
     other.resize(640, 360)
     t = np.linspace(1.0, 3.0, 80)
     other.plot_channels([
@@ -1780,6 +1842,7 @@ def test_pg_chart_options_restore_flushes_x_and_leaves_the_other_axis(qapp):
     target.set_ylim(1.1, 3.3)
     QCoreApplication.processEvents()
     target_dlg = ChartOptionsDialog(None, target)
+    qtbot.addWidget(target_dlg)
     assert target_dlg.chk_y_auto.isChecked() is False
     opened_y = (target_dlg._opened["y_min"], target_dlg._opened["y_max"])
     target_dlg.spin_y_min.setValue(0.4)
@@ -1792,13 +1855,15 @@ def test_pg_chart_options_restore_flushes_x_and_leaves_the_other_axis(qapp):
     assert sibling.get_ylim() == pytest.approx((0.5, 2.5))
 
 
-def test_chart_options_restore_returns_live_autorange(qapp):
+def test_chart_options_restore_returns_live_autorange(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_one_curve(qapp)
+    qtbot.addWidget(_canvas)
     handle.autoscale(axis="x")
     handle.autoscale(axis="y")
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.chk_x_auto.isChecked() is True
     assert dlg.chk_y_auto.isChecked() is True
     dlg.chk_x_auto.setChecked(False)
@@ -1820,12 +1885,13 @@ def test_chart_options_restore_returns_live_autorange(qapp):
     assert dlg.btn_reset.isEnabled() is False
 
 
-def test_coaxis_channel_labels_survive_chart_options_without_legend_tab(qapp):
+def test_coaxis_channel_labels_survive_chart_options_without_legend_tab(qtbot, qapp):
     from PyQt5.QtCore import QCoreApplication
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
     canvas.resize(640, 360)
     t = np.linspace(0.0, 1.0, 64)
     group = {"axis_group": 1}
@@ -1840,6 +1906,7 @@ def test_coaxis_channel_labels_survive_chart_options_without_legend_tab(qapp):
     assert before == ["torque", "angle"]
 
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.tabs.tabText(0) == "坐标轴"
     assert dlg.tabs.tabText(1) == "图形"
     dlg.edit_title.setText("共轴标题")

@@ -25,11 +25,12 @@ def test_main_window_does_not_create_a_top_menu_bar(qapp, qtbot):
     assert window.centralWidget().geometry().top() == 0
 
 
-def test_open_data_files_appends(qapp, tmp_path, monkeypatch):
+def test_open_data_files_appends(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     a = tmp_path / "a.csv"; _csv(a)
     b = tmp_path / "b.csv"; _csv(b)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(QFileDialog, "getOpenFileNames",
                         lambda *a_, **k: ([str(a), str(b)], ""))
     mw.open_files_or_project()
@@ -37,13 +38,15 @@ def test_open_data_files_appends(qapp, tmp_path, monkeypatch):
     assert [fd.filename for fd in mw.files.values()] == ["a.csv", "b.csv"]
 
 
-def test_open_single_project_replaces(qapp, tmp_path, monkeypatch):
+def test_open_single_project_replaces(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     a = tmp_path / "a.csv"; _csv(a)
     proj = tmp_path / "s.tlproj"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw); mw.save_project(proj)
+    qtbot.addWidget(mw)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     monkeypatch.setattr(QFileDialog, "getOpenFileNames",
                         lambda *a_, **k: ([str(proj)], ""))
     mw2.open_files_or_project()
@@ -51,12 +54,13 @@ def test_open_single_project_replaces(qapp, tmp_path, monkeypatch):
     assert [fd.filename for fd in mw2.files.values()] == ["a.csv"]
 
 
-def test_open_replace_confirm_cancel_aborts(qapp, tmp_path, monkeypatch):
+def test_open_replace_confirm_cancel_aborts(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     a = tmp_path / "a.csv"; _csv(a)
     b = tmp_path / "b.csv"; _csv(b)
     proj = tmp_path / "s.tlproj"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw); mw.save_project(proj)
+    qtbot.addWidget(mw)
 
     mw._load_one(str(b))
     wait_for_imports(mw)
@@ -69,14 +73,16 @@ def test_open_replace_confirm_cancel_aborts(qapp, tmp_path, monkeypatch):
     assert [fd.filename for fd in mw.files.values()] == before  # unchanged
 
 
-def test_open_project_plus_files_adds_on_top(qapp, tmp_path, monkeypatch):
+def test_open_project_plus_files_adds_on_top(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     a = tmp_path / "a.csv"; _csv(a)
     extra = tmp_path / "extra.csv"; _csv(extra)
     proj = tmp_path / "s.tlproj"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw); mw.save_project(proj)
+    qtbot.addWidget(mw)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     monkeypatch.setattr(QFileDialog, "getOpenFileNames",
                         lambda *a_, **k: ([str(proj), str(extra)], ""))
     monkeypatch.setattr(QMessageBox, "question",
@@ -86,11 +92,12 @@ def test_open_project_plus_files_adds_on_top(qapp, tmp_path, monkeypatch):
     assert sorted(fd.filename for fd in mw2.files.values()) == ["a.csv", "extra.csv"]
 
 
-def test_open_multiple_projects_rejected(qapp, tmp_path, monkeypatch):
+def test_open_multiple_projects_rejected(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     p1 = tmp_path / "x.tlproj"; p1.write_text("{}", encoding="utf-8")
     p2 = tmp_path / "y.tlproj"; p2.write_text("{}", encoding="utf-8")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(QFileDialog, "getOpenFileNames",
                         lambda *a_, **k: ([str(p1), str(p2)], ""))
     warned = {}
@@ -102,12 +109,13 @@ def test_open_multiple_projects_rejected(qapp, tmp_path, monkeypatch):
     assert len(mw.files) == 0
 
 
-def test_save_disabled_on_empty_session_and_enabled_after_load(qapp, tmp_path):
+def test_save_disabled_on_empty_session_and_enabled_after_load(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"
     _csv(a)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     assert not mw.toolbar.btn_save_project.isEnabled()
     assert not mw.toolbar.btn_save_caret.isEnabled()
     assert not hasattr(mw.toolbar, "btn_new_project")
@@ -126,12 +134,13 @@ def test_save_disabled_on_empty_session_and_enabled_after_load(qapp, tmp_path):
     assert mw.toolbar.lbl_project_session.isHidden()
 
 
-def test_save_via_dialog_first_time_prompts(qapp, tmp_path, monkeypatch):
+def test_save_via_dialog_first_time_prompts(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     from PyQt5.QtWidgets import QFileDialog
     a = tmp_path / "a.csv"; _csv(a)
     proj = tmp_path / "new.tlproj"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw)
+    qtbot.addWidget(mw)
     assert mw._project_path is None
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: (str(proj), ""))
@@ -140,12 +149,13 @@ def test_save_via_dialog_first_time_prompts(qapp, tmp_path, monkeypatch):
     assert str(mw._project_path) == str(proj)
 
 
-def test_save_via_dialog_overwrites_known_path(qapp, tmp_path, monkeypatch):
+def test_save_via_dialog_overwrites_known_path(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     from PyQt5.QtWidgets import QFileDialog
     a = tmp_path / "a.csv"; _csv(a)
     proj = tmp_path / "p.tlproj"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw); mw.save_project(proj)   # sets _project_path
+    qtbot.addWidget(mw)
     called = {"n": 0}
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         lambda *a_, **k: called.__setitem__("n", called["n"] + 1) or ("", ""))
@@ -154,16 +164,18 @@ def test_save_via_dialog_overwrites_known_path(qapp, tmp_path, monkeypatch):
     assert proj.exists()
 
 
-def test_open_project_sets_project_path(qapp, tmp_path):
+def test_open_project_sets_project_path(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui.main_window import MainWindow
     a = tmp_path / "a.csv"; _csv(a)
     proj = tmp_path / "p.tlproj"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw); mw.save_project(proj)
+    qtbot.addWidget(mw)
     mw2 = MainWindow(); mw2.open_project(proj); wait_for_imports(mw2)
+    qtbot.addWidget(mw2)
     assert str(mw2._project_path) == str(proj)
 
 
-def test_open_project_sets_path_even_if_render_fails(qapp, tmp_path, monkeypatch):
+def test_open_project_sets_path_even_if_render_fails(qtbot, qapp, tmp_path, monkeypatch):
     # The document is "open" once files/views load; a view-render hiccup must
     # not leave _project_path None (which would make 保存项目 prompt Save-As
     # for an already-open project).
@@ -171,7 +183,9 @@ def test_open_project_sets_path_even_if_render_fails(qapp, tmp_path, monkeypatch
     a = tmp_path / "a.csv"; _csv(a)
     proj = tmp_path / "p.tlproj"
     mw = MainWindow(); mw._load_one(str(a)); wait_for_imports(mw); mw.save_project(proj)
+    qtbot.addWidget(mw)
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
 
     def _boom(*_a, **_k):
         raise RuntimeError("render failed")
@@ -181,26 +195,28 @@ def test_open_project_sets_path_even_if_render_fails(qapp, tmp_path, monkeypatch
     assert str(mw2._project_path) == str(proj)
 
 
-def test_open_two_files_records_recent_in_newest_first_order(qapp, tmp_path):
+def test_open_two_files_records_recent_in_newest_first_order(qtbot, qapp, tmp_path):
     from pathlib import Path
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"; _csv(a)
     b = tmp_path / "b.csv"; _csv(b)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._open_paths([str(a), str(b)])
     wait_for_imports(mw)
     names = [Path(entry.path).name for entry in mw._recent_files.entries("file")]
     assert names == ["b.csv", "a.csv"]
 
 
-def test_save_project_records_recent_project_on_top(qapp, tmp_path):
+def test_save_project_records_recent_project_on_top(qtbot, qapp, tmp_path):
     from pathlib import Path
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"; _csv(a)
     proj = tmp_path / "p.tlproj"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(a))
     wait_for_imports(mw)
     mw.save_project(proj)
@@ -208,12 +224,13 @@ def test_save_project_records_recent_project_on_top(qapp, tmp_path):
     assert Path(entries[0].path) == proj.resolve()
 
 
-def test_populate_recent_menu_matches_store(qapp, tmp_path):
+def test_populate_recent_menu_matches_store(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"; _csv(a)
     proj = tmp_path / "p.tlproj"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._open_paths([str(a)])
     wait_for_imports(mw)
     mw.save_project(proj)
@@ -224,11 +241,12 @@ def test_populate_recent_menu_matches_store(qapp, tmp_path):
     assert names[0] == proj.name
 
 
-def test_recent_open_requested_reaches_open_paths(qapp, tmp_path, monkeypatch):
+def test_recent_open_requested_reaches_open_paths(qtbot, qapp, tmp_path, monkeypatch):
     from pathlib import Path
     from mf4_analyzer.ui.main_window import MainWindow
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     seen = []
     monkeypatch.setattr(mw, "_open_paths", lambda paths: seen.append(list(paths)))
     target = tmp_path / "x.csv"
@@ -237,11 +255,12 @@ def test_recent_open_requested_reaches_open_paths(qapp, tmp_path, monkeypatch):
     assert seen == [[str(target)]]
 
 
-def test_clear_recent_files_projects_empty_popup(qapp, tmp_path):
+def test_clear_recent_files_projects_empty_popup(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui.main_window import MainWindow
 
     a = tmp_path / "a.csv"; _csv(a)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._open_paths([str(a)])
     wait_for_imports(mw)
     mw._populate_recent_menu()
@@ -253,11 +272,12 @@ def test_clear_recent_files_projects_empty_popup(qapp, tmp_path):
     assert title.text() == "暂无最近记录"
 
 
-def test_missing_recent_path_is_removed_after_open(qapp, tmp_path, monkeypatch):
+def test_missing_recent_path_is_removed_after_open(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
 
     missing = tmp_path / "gone.csv"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._recent_files.record_file(str(missing))
     called = []
     monkeypatch.setattr(mw, "_open_paths", lambda paths: called.append(list(paths)))

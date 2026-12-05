@@ -38,9 +38,10 @@ def _make_file_data(fid_path: str, t: np.ndarray, sig: np.ndarray) -> FileData:
 
 
 @pytest.fixture
-def win_with_source(qapp):
+def win_with_source(qtbot, qapp):
     """A MainWindow holding one synthetic file keyed by fid=0."""
     w = MainWindow()
+    qtbot.addWidget(w)
     t = np.linspace(0.0, 1.0, 11)          # 0.0, 0.1, ..., 1.0
     sig = np.arange(11, dtype=float) * 10  # 0, 10, 20, ..., 100
     fd = _make_file_data('/tmp/fetch_src.mf4', t, sig)

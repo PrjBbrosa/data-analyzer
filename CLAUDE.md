@@ -179,6 +179,13 @@ spec 再改测试，并在提交里写清为什么。
   **别删根 conftest，也别往里加项目 fixture**（那是各目录 conftest 的事）。
   `tests/ui/test_qsettings_isolation.py` 是它失效时的第二道显性告警：没有隔离，UI 测试
   会去读写开发机真实的 `MF4Analyzer/DataAnalyzer` 偏好，把本机残留读成测试前置状态。
+- **测试建的 MainWindow 必须交给 qtbot** `tests/ui/test_qt_fixture_lifecycle.py`
+  的 `test_main_window_leak_guard_reaps_and_reports_in_bounded_child` +
+  `test_main_window_registry_is_installed_for_ui_items`：MainWindow 收不进 GC（C++ 子协调器
+  反向强引用它），漏 `qtbot.addWidget` 的窗口会活到会话结束，之后每次全局 QSS/style 变更
+  都要 repolish 它——2026-12 全量就是这样拖到 3 小时。`tests/ui/conftest.py` 包了
+  `MainWindow.__init__`，teardown 后删掉本条用例建的残留窗口并让该条失败。只管本条自己建的，
+  别改成扫所有顶层控件。见 `docs/lessons-learned/test-mainwindow-must-be-owned.md`。
 - **QSS border 简写 lint** `tests/ui_kit/test_qss_border_shorthand.py`：状态规则里的
   `border:` 简写会把基线 `border-radius` 打成 0（Qt 不是 CSS）。白名单只许缩小；
   扫描含 `#id[attr]`（按 objectName 反查 `setObjectName` 所属类）和

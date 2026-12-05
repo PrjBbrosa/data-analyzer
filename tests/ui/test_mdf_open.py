@@ -6,11 +6,12 @@ from tests._helpers.import_tasks import wait_for_imports
 from tests._helpers.mf4_factory import write_single_channel_mdf
 
 
-def test_load_one_routes_mdf_to_mf4_loader(qapp, tmp_path):
+def test_load_one_routes_mdf_to_mf4_loader(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui.main_window import MainWindow
 
     mdf = write_single_channel_mdf(tmp_path / "v3.mdf", name="rpm", unit="rpm")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(mdf))
     wait_for_imports(mw)
 

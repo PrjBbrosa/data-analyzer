@@ -23,8 +23,9 @@ def _assert_subplot_materially_fills_viewport(canvas, expected_rows):
     assert combined_height >= max(1.0, viewport.height() * 0.25)
 
 
-def test_main_window_constructs(qapp):
+def test_main_window_constructs(qtbot, qapp):
     w = MainWindow()
+    qtbot.addWidget(w)
     assert w.toolbar is not None
     assert w.navigator is not None
     assert w.chart_stack is not None
@@ -950,8 +951,9 @@ def test_fft_quality_indicator_repositions_after_first_mode_layout(qapp, qtbot):
     assert canvas_rect.bottom() - dot_rect.bottom() <= 12
 
 
-def test_main_window_has_splitter_with_three_panes(qapp):
+def test_main_window_has_splitter_with_three_panes(qtbot, qapp):
     w = MainWindow()
+    qtbot.addWidget(w)
     # The central widget contains a QSplitter with 3 widgets
     from PyQt5.QtWidgets import QSplitter
     splitter = w.findChild(QSplitter)
@@ -4675,7 +4677,7 @@ def test_fft_amplitude_to_db_uses_reference():
     np.testing.assert_allclose(out, np.array([0.0, 20.0]), atol=1e-6)
 
 
-def test_fft_entry_from_cache_uses_db_reference(monkeypatch, qapp):
+def test_fft_entry_from_cache_uses_db_reference(qtbot, monkeypatch, qapp):
     """dB-reference-defaults Task 6: the reference converting an entry now
     comes from the resolved ``db_reference_control`` (View mode + facts/
     catalog snapshot) -- NOT a monkeypatched ``current_params()`` dict value
@@ -4688,6 +4690,7 @@ def test_fft_entry_from_cache_uses_db_reference(monkeypatch, qapp):
     from mf4_analyzer.ui.main_window import MainWindow
 
     win = MainWindow()
+    qtbot.addWidget(win)
     freq = np.array([10.0, 20.0])
     amp = np.array([1.0, 10.0])
 
@@ -4783,12 +4786,13 @@ def test_fft_cache_key_includes_fs_fixed_nfft():
 
 # ---- Task 5: Order dB reference render tests ----
 
-def test_order_db_display_uses_db_reference(monkeypatch, qapp):
+def test_order_db_display_uses_db_reference(qtbot, monkeypatch, qapp):
     import numpy as np
     from types import SimpleNamespace
     from mf4_analyzer.ui.main_window import MainWindow
 
     win = MainWindow()
+    qtbot.addWidget(win)
     captured = {}
 
     class Canvas:

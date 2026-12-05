@@ -16,6 +16,7 @@ def test_project_restores_analysis_comparison_by_view_id(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui.main_window import MainWindow
 
     window = MainWindow()
+    qtbot.addWidget(window)
     manager = window.analysis_managers["fft"]
     manager.new_view(activate=False)
     host = manager.get(0)
@@ -38,6 +39,7 @@ def test_project_restores_analysis_comparison_by_view_id(qtbot, qapp, tmp_path):
     assert "peer" not in raw["analysis_views"]["fft"]["views"][0]["compare"]
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     relation = restored._comparison().relations_payload("fft")[host.view_id]
@@ -50,6 +52,7 @@ def test_project_restores_analysis_comparison_by_view_id(qtbot, qapp, tmp_path):
     bare = tmp_path / "bare.tlproj"
     bare.write_text(json.dumps(raw), encoding="utf-8")
     bare_window = MainWindow()
+    qtbot.addWidget(bare_window)
     bare_window.open_project(bare)
     qtbot.waitUntil(lambda: not bare_window._imports.busy, timeout=15000)
     assert bare_window._comparison().peer_of("fft", host.view_id) is None
@@ -66,6 +69,7 @@ def test_project_restores_analysis_comparison_by_view_id(qtbot, qapp, tmp_path):
     missing = tmp_path / "missing.tlproj"
     missing.write_text(json.dumps(raw), encoding="utf-8")
     missing_window = MainWindow()
+    qtbot.addWidget(missing_window)
     notes = []
     missing_window.toast = lambda msg, level="info": notes.append((msg, level))
     missing_window.open_project(missing)
@@ -80,6 +84,7 @@ def test_save_payload_drops_dangling_comparison_hosts(qtbot, qapp, tmp_path, cap
     from mf4_analyzer.ui.main_window import MainWindow
 
     window = MainWindow()
+    qtbot.addWidget(window)
     manager = window.analysis_managers["fft"]
     manager.new_view(activate=False)
     host = manager.get(0)
@@ -124,15 +129,17 @@ def test_save_payload_drops_dangling_comparison_hosts(qtbot, qapp, tmp_path, cap
     assert all(row.get("peer") != "missing-peer" for row in saved.values())
     notes = []
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.toast = lambda msg, level="info": notes.append(msg)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     assert not any("目标 View 不在此项目中" in msg for msg in notes)
 
 
-def test_window_title_uses_app_meta(qapp):
+def test_window_title_uses_app_meta(qtbot, qapp):
     from mf4_analyzer.ui.main_window import MainWindow
     mw = MainWindow()
+    qtbot.addWidget(mw)
     assert mw.windowTitle() == app_meta.WINDOW_TITLE
     assert "未命名项目" not in mw.windowTitle()
 
@@ -152,6 +159,7 @@ def test_open_project_unsupported_schema_prompts_chinese_upgrade(qtbot,
         lambda *args, **kwargs: warns.append(args) or None,
     )
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.open_project(path)
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     assert warns
@@ -296,6 +304,7 @@ def test_old_v3_project_without_time_axis_provenance_still_loads(qtbot, qapp, tm
     assert loaded.files[0].time_axis_provenance is None
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.open_project(proj)
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     fd = next(iter(mw.files.values()))
@@ -308,6 +317,7 @@ def test_save_project_writes_file(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui import project_io as pio
     csv_a = tmp_path / "a.csv"; _write_csv(csv_a)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw.view_manager.rename(0, "主视图")
@@ -329,6 +339,7 @@ def test_save_project_writes_live_remarks_when_intent_empty(qtbot, qapp, tmp_pat
     proj = tmp_path / "remarks.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.resize(1200, 800)
     mw.show()
     qapp.processEvents()
@@ -359,6 +370,7 @@ def test_open_project_roundtrip(qtbot, qapp, tmp_path):
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw._load_one(str(csv_b))
@@ -367,6 +379,7 @@ def test_open_project_roundtrip(qtbot, qapp, tmp_path):
     mw.save_project(proj)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
     assert [fd.filename for fd in mw2.files.values()] == ["a.csv", "b.csv"]
@@ -387,6 +400,7 @@ def test_project_roundtrip_preserves_twenty_four_time_domain_views(qtbot, qapp, 
     proj = tmp_path / "td24.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     assert mw.view_manager.max_views == TIME_DOMAIN_MAX_VIEWS
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -405,6 +419,7 @@ def test_project_roundtrip_preserves_twenty_four_time_domain_views(qtbot, qapp, 
     mw.save_project(proj)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
     assert mw2.view_manager.max_views == TIME_DOMAIN_MAX_VIEWS
@@ -435,6 +450,7 @@ def test_project_roundtrip_preserves_navigator_file_and_channel_order(qtbot, qap
     proj = tmp_path / "ordered.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw._load_one(str(csv_b))
@@ -455,6 +471,7 @@ def test_project_roundtrip_preserves_navigator_file_and_channel_order(qtbot, qap
     assert raw["files"][1]["channel_order"][0] == "speed"
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
     restored = list(mw2.navigator_order.file_fids())
@@ -470,6 +487,7 @@ def test_open_project_migrates_legacy_frf_range_to_explicit_seconds(qtbot, qapp,
     project = tmp_path / "legacy-frf-range.tlproj"
     _write_frf_csv(csv_a)
     window = MainWindow()
+    qtbot.addWidget(window)
     window._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     fid = next(iter(window.files))
@@ -491,6 +509,7 @@ def test_open_project_migrates_legacy_frf_range_to_explicit_seconds(qtbot, qapp,
     )
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
 
@@ -517,6 +536,7 @@ def test_project_roundtrip_preserves_per_source_name_xaxis(qtbot, qapp, tmp_path
     csv_a = tmp_path / "a.csv"; _write_csv(csv_a)
     project = tmp_path / "logical-x.tlproj"
     window = MainWindow()
+    qtbot.addWidget(window)
     window._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     window._custom_xaxis_spec = CustomXAxisSpec(
@@ -544,6 +564,7 @@ def test_project_roundtrip_preserves_per_source_name_xaxis(qtbot, qapp, tmp_path
     }
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
 
@@ -564,6 +585,7 @@ def test_project_roundtrip_keeps_same_text_user_xaxis_label_origin(qtbot, qapp, 
     csv_a = tmp_path / "a.csv"; _write_csv(csv_a)
     project = tmp_path / "same-label-origin.tlproj"
     window = MainWindow()
+    qtbot.addWidget(window)
     window._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     window._custom_xaxis_spec = CustomXAxisSpec(
@@ -581,6 +603,7 @@ def test_project_roundtrip_keeps_same_text_user_xaxis_label_origin(qtbot, qapp, 
     assert saved.views[0]["axis_opts"]["x_axis"]["label_origin"] == "user"
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     assert restored._custom_xaxis_spec.label_origin == "user"
@@ -597,6 +620,7 @@ def test_open_project_migrates_legacy_xaxis_to_remapped_exact_source(qtbot,
     csv_a = tmp_path / "a.csv"; _write_csv(csv_a)
     project = tmp_path / "legacy-x.tlproj"
     window = MainWindow()
+    qtbot.addWidget(window)
     window._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     old_fid = next(iter(window.files))
@@ -613,6 +637,7 @@ def test_open_project_migrates_legacy_xaxis_to_remapped_exact_source(qtbot,
     )
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     new_fid = next(iter(restored.files))
@@ -635,6 +660,7 @@ def test_project_roundtrip_restores_timedomain_attached_file_subset(qtbot,
     csv_b = tmp_path / "b.csv"; _write_csv(csv_b)
     project = tmp_path / "subset.tlproj"
     window = MainWindow()
+    qtbot.addWidget(window)
     window._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     window._load_one(str(csv_b))
@@ -645,6 +671,7 @@ def test_project_roundtrip_restores_timedomain_attached_file_subset(qtbot,
 
     window.save_project(project)
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     qapp.processEvents()
@@ -667,6 +694,7 @@ def test_project_roundtrip_preserves_explicit_empty_view(qtbot, qapp, tmp_path):
     csv_a = tmp_path / "a.csv"; _write_csv(csv_a)
     project = tmp_path / "empty.tlproj"
     window = MainWindow()
+    qtbot.addWidget(window)
     window._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     window.view_manager.get(0).attached_file_ids = []
@@ -674,6 +702,7 @@ def test_project_roundtrip_preserves_explicit_empty_view(qtbot, qapp, tmp_path):
     window.save_project(project)
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     restored.show()
@@ -693,6 +722,7 @@ def test_legacy_project_without_attachment_field_attaches_restored_files(qtbot,
     csv_b = tmp_path / "b.csv"; _write_csv(csv_b)
     project = tmp_path / "legacy.tlproj"
     window = MainWindow()
+    qtbot.addWidget(window)
     window._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     window._load_one(str(csv_b))
@@ -706,6 +736,7 @@ def test_legacy_project_without_attachment_field_attaches_restored_files(qtbot,
     )
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
 
@@ -721,6 +752,7 @@ def test_project_roundtrip_restores_timedomain_hidden_channels(qtbot, qapp, tmp_
     proj = tmp_path / "visibility.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     fid = next(iter(mw.files))
@@ -730,6 +762,7 @@ def test_project_roundtrip_restores_timedomain_hidden_channels(qtbot, qapp, tmp_
     mw.save_project(proj)
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(proj)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     qapp.processEvents()
@@ -754,6 +787,7 @@ def test_project_roundtrip_restores_time_filter_state(qtbot, qapp, tmp_path):
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     panel = mw.inspector.filter_panel
@@ -777,6 +811,7 @@ def test_project_roundtrip_restores_time_filter_state(qtbot, qapp, tmp_path):
     assert view_filter["show_filtered"] is True
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
     restored = mw2.inspector.filter_panel
@@ -802,6 +837,7 @@ def test_save_project_in_fft_mode_preserves_time_view_scope(qtbot, qapp, tmp_pat
     proj = tmp_path / "a1-scope.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw._load_one(str(csv_b))
@@ -847,12 +883,14 @@ def test_open_project_restores_non_time_mode_consistently(qtbot, qapp, tmp_path)
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw.chart_stack.set_mode("fft")
     mw.save_project(proj)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
     assert mw2.chart_stack.current_mode() == "fft"
@@ -868,6 +906,7 @@ def test_open_project_keeps_analysis_empty_owner_after_time_view_restore(qtbot,
     proj = tmp_path / "analysis-owner.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     assert mw.view_manager.new_view() == 1
@@ -876,6 +915,7 @@ def test_open_project_keeps_analysis_empty_owner_after_time_view_restore(qtbot,
     mw.save_project(proj)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
 
@@ -894,6 +934,7 @@ def test_open_project_preserves_source_bearing_views_without_computing(qtbot,
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     fid = next(iter(mw.files))
@@ -914,6 +955,7 @@ def test_open_project_preserves_source_bearing_views_without_computing(qtbot,
     mw.save_project(proj)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     recomputed = []
     monkeypatch.setattr(
         type(mw2), '_recompute_restored_analysis_view',
@@ -1042,6 +1084,7 @@ def test_open_project_multi_group_hdf_no_duplication(qtbot, qapp, tmp_path):
     )
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(hdf))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     assert len(mw.files) == 2, "sanity: _load_one of a 2-group .hdf must yield 2 FileData"
@@ -1051,6 +1094,7 @@ def test_open_project_multi_group_hdf_no_duplication(qtbot, qapp, tmp_path):
     mw.save_project(proj)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
 
@@ -1099,6 +1143,7 @@ def test_open_project_keeps_simultaneous_file_time_and_does_not_rescale(qtbot,
     )
     proj = tmp_path / "sim.tlproj"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(hdf))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     assert len(mw.files) == 1
@@ -1112,6 +1157,7 @@ def test_open_project_keeps_simultaneous_file_time_and_does_not_rescale(qtbot,
     proj.write_text(json.dumps(payload), encoding="utf-8")
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     monkeypatch.setattr(mw2, "toast", lambda *args, **kwargs: None)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
@@ -1129,6 +1175,7 @@ def test_open_project_keeps_simultaneous_file_time_and_does_not_rescale(qtbot,
     payload["files"][0]["time_source"] = "manual"
     proj.write_text(json.dumps(payload), encoding="utf-8")
     mw3 = MainWindow()
+    qtbot.addWidget(mw3)
     monkeypatch.setattr(mw3, "toast", lambda *args, **kwargs: None)
     mw3.open_project(proj)
     qtbot.waitUntil(lambda: not mw3._imports.busy, timeout=15000)
@@ -1166,6 +1213,7 @@ def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw,
         "_ask_open_blf_dbc_dialog",
@@ -1184,6 +1232,7 @@ def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
     settings.sync()
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     monkeypatch.setattr(
         mw2,
         "_ask_open_blf_dbc_dialog",
@@ -1212,6 +1261,7 @@ def test_open_project_skips_missing(qtbot, qapp, tmp_path, monkeypatch):
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw._load_one(str(csv_b))
@@ -1223,6 +1273,7 @@ def test_open_project_skips_missing(qtbot, qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning",
                         lambda *a, **k: warned.setdefault("hit", True))
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
     assert [fd.filename for fd in mw2.files.values()] == ["a.csv"]
@@ -1242,6 +1293,7 @@ def test_degraded_project_save_clears_health_after_confirm(qtbot, qapp, tmp_path
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw._load_one(str(csv_b))
@@ -1251,6 +1303,7 @@ def test_degraded_project_save_clears_health_after_confirm(qtbot, qapp, tmp_path
 
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.open_project(proj)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     assert restored._project_restore_health.degraded is True
@@ -1282,6 +1335,7 @@ def test_project_roundtrip_preserves_per_channel_ylims(qtbot, qapp, tmp_path):
     proj = tmp_path / "ylims-roundtrip.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.resize(1200, 800)
     mw.show()
     qapp.processEvents()
@@ -1425,6 +1479,7 @@ def test_load_wwt_toasts_skipped_channels(qtbot, qapp, tmp_path, monkeypatch):
     p.write_bytes(_make_header(3) + body)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
     monkeypatch.setattr(mw._wwt_import, "_ask_layout", lambda *a, **k: True)
@@ -1455,6 +1510,7 @@ def test_retained_auxiliary_does_not_toast_skipped(qtbot, qapp, tmp_path, monkey
 
     path = wwt.channel_xy_with_auxiliaries(tmp_path / "aux.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
     monkeypatch.setattr(mw._wwt_import, "_ask_layout", lambda *a, **k: True)
@@ -1502,6 +1558,7 @@ def test_load_zfd_illegal_dt_rejects_and_does_not_register(qtbot, qapp, tmp_path
 
     p = write_minimal_zfd(tmp_path / "bad-dt.zfd", dt=float("nan"), count=4)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     crits = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
@@ -1523,6 +1580,7 @@ def test_load_zfd_slow_dt_loads_without_estimate_toast(qtbot, qapp, tmp_path, mo
 
     p = write_minimal_zfd(tmp_path / "slow.zfd", dt=7200.0, count=4)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
     mw._load_one(str(p))
@@ -1547,6 +1605,7 @@ def test_load_zfd_truncated_keeps_existing_source(qtbot, qapp, tmp_path, monkeyp
     good = write_minimal_zfd(tmp_path / "good.zfd", dt=0.001, count=8)
     bad = write_truncated_last_channel(tmp_path / "cut.zfd", count=16, drop_bytes=24)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     crits = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
@@ -1579,6 +1638,7 @@ def test_open_project_zfd_truncated_file_is_visible_and_unregistered(qtbot,
     proj = tmp_path / "zfd-restore.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(src))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw.save_project(proj)
@@ -1590,6 +1650,7 @@ def test_open_project_zfd_truncated_file_is_visible_and_unregistered(qtbot,
     monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: crits.append(a))
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: warns.append(a))
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     monkeypatch.setattr(mw2, "toast", lambda msg, level="info": toasts.append((msg, level)))
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
@@ -1618,6 +1679,7 @@ def test_load_hdf_toasts_renamed_channels_summary(qtbot, qapp, tmp_path, monkeyp
         channels=[dup(np.zeros(n)), dup(np.arange(n, dtype=float))])
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
     mw._load_one(str(hdf))
@@ -1641,6 +1703,7 @@ def test_load_mat_toasts_skipped_vars(qtbot, qapp, tmp_path, monkeypatch):
         "notes": np.array(["hello"]),
     })
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
     mw._load_one(str(p))
@@ -1651,7 +1714,7 @@ def test_load_mat_toasts_skipped_vars(qtbot, qapp, tmp_path, monkeypatch):
 
 
 def test_toast_io_load_diagnostics_dedupes_file_level_dropped_across_groups(
-    qapp, monkeypatch,
+    qtbot, qapp, monkeypatch,
 ):
     """HDF dropped/renamed lists are file-level and copied into every raster group.
 
@@ -1660,6 +1723,7 @@ def test_toast_io_load_diagnostics_dedupes_file_level_dropped_across_groups(
     from mf4_analyzer.ui.main_window import MainWindow
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
@@ -1683,12 +1747,13 @@ def test_toast_io_load_diagnostics_dedupes_file_level_dropped_across_groups(
 
 
 def test_toast_io_load_diagnostics_surfaces_and_dedupes_source_warnings(
-    qapp, monkeypatch,
+    qtbot, qapp, monkeypatch,
 ):
     """File-level HDF warnings are toasted once across raster groups."""
     from mf4_analyzer.ui.main_window import MainWindow
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
@@ -1710,6 +1775,7 @@ def test_load_hdf_rejects_incomplete_ch_order(qtbot, qapp, tmp_path, monkeypatch
 
     hdf = _write_hdf_with_extra_channel_def(tmp_path / "assumed_factor.hdf")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     crits = []
     monkeypatch.setattr(
         QMessageBox, "critical", lambda *args, **kwargs: crits.append(args),
@@ -1729,6 +1795,7 @@ def test_load_zfd_toasts_renamed_channels_summary(qtbot, qapp, tmp_path, monkeyp
 
     zfd = _write_zfd_duplicate_names(tmp_path / "dup.zfd")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
@@ -1770,6 +1837,7 @@ def test_project_roundtrip_restores_remarks_and_dual_cursor(qtbot, qapp, tmp_pat
     proj = tmp_path / "overlay.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.resize(1200, 800)
     mw.show()
     qapp.processEvents()
@@ -1801,6 +1869,7 @@ def test_project_roundtrip_restores_remarks_and_dual_cursor(qtbot, qapp, tmp_pat
     mw.save_project(proj)
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.resize(1200, 800)
     mw2.show()
     last_info = []
@@ -1927,6 +1996,7 @@ def test_open_project_does_not_write_old_fft_pins_into_new_project(qtbot,
     new_proj = tmp_path / "new.tlproj"
 
     mw_old = MainWindow()
+    qtbot.addWidget(mw_old)
     mw_old._load_one(str(csv_old))
     qtbot.waitUntil(lambda: not mw_old._imports.busy, timeout=15000)
     old_fid = next(iter(mw_old.files))
@@ -1950,11 +2020,13 @@ def test_open_project_does_not_write_old_fft_pins_into_new_project(qtbot,
     ]["records"]
 
     mw_seed = MainWindow()
+    qtbot.addWidget(mw_seed)
     mw_seed._load_one(str(csv_new))
     qtbot.waitUntil(lambda: not mw_seed._imports.busy, timeout=15000)
     mw_seed.save_project(new_proj)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.open_project(old_proj)
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     qapp.processEvents()
@@ -1984,6 +2056,7 @@ def test_open_project_restores_fft_pin_records_without_qt_loop_error(qtbot,
     old_proj = tmp_path / "old.tlproj"
 
     mw_old = MainWindow()
+    qtbot.addWidget(mw_old)
     mw_old._load_one(str(csv_old))
     qtbot.waitUntil(lambda: not mw_old._imports.busy, timeout=15000)
     old_fid = next(iter(mw_old.files))
@@ -2003,6 +2076,7 @@ def test_open_project_restores_fft_pin_records_without_qt_loop_error(qtbot,
     mw_old.save_project(old_proj)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.open_project(old_proj)
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     qapp.processEvents()
@@ -2031,6 +2105,7 @@ def test_open_project_restores_fft_dual_pin_then_new_project_stays_empty(qtbot,
     new_proj = tmp_path / "new.tlproj"
 
     mw_old = MainWindow()
+    qtbot.addWidget(mw_old)
     mw_old._load_one(str(csv_old))
     qtbot.waitUntil(lambda: not mw_old._imports.busy, timeout=15000)
     old_fid = next(iter(mw_old.files))
@@ -2051,11 +2126,13 @@ def test_open_project_restores_fft_dual_pin_then_new_project_stays_empty(qtbot,
     mw_old.save_project(old_proj)
 
     mw_seed = MainWindow()
+    qtbot.addWidget(mw_seed)
     mw_seed._load_one(str(csv_new))
     qtbot.waitUntil(lambda: not mw_seed._imports.busy, timeout=15000)
     mw_seed.save_project(new_proj)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.open_project(old_proj)
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     qapp.processEvents()
@@ -2182,6 +2259,7 @@ def test_view_switch_does_not_leak_remarks_across_time_views(qtbot, qapp, tmp_pa
     _write_csv(csv_a, n=40)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.resize(1200, 800)
     mw.show()
     qapp.processEvents()
@@ -2302,6 +2380,7 @@ def test_project_restore_rebuilds_wwt_record_rows_and_hidden_ids(qtbot,
     path = wwt.measurement_plus_record_only_tolerance(path=tmp_path / "tol.wwt")
     proj = tmp_path / "wwt-records.tlproj"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(mw._wwt_import, "_ask_layout", lambda *_a, **_k: True)
     monkeypatch.setattr(mw, "plot_time", lambda *_a, **_k: None)
     mw._load_one(str(path))
@@ -2316,6 +2395,7 @@ def test_project_restore_rebuilds_wwt_record_rows_and_hidden_ids(qtbot,
     mw.save_project(proj)
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     monkeypatch.setattr(restored._wwt_import, "_ask_layout", lambda *_a, **_k: True)
     monkeypatch.setattr(restored, "plot_time", lambda *_a, **_k: None)
     restored.open_project(proj)
@@ -2342,6 +2422,7 @@ def test_project_restore_migrates_live_proven_legacy_wwt_channel_binding(qtbot,
     path = wwt.channel_xy_with_auxiliaries(path=tmp_path / "legacy.wwt")
     project = tmp_path / "legacy.tlproj"
     source = MainWindow()
+    qtbot.addWidget(source)
     monkeypatch.setattr(source._wwt_import, "_ask_layout", lambda *_a, **_k: True)
     source._load_one(str(path))
     qtbot.waitUntil(lambda: not source._imports.busy, timeout=15000)
@@ -2378,6 +2459,7 @@ def test_project_restore_migrates_live_proven_legacy_wwt_channel_binding(qtbot,
     project.write_text(json.dumps(payload), encoding="utf-8")
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     monkeypatch.setattr(restored._wwt_import, "_ask_layout", lambda *_a, **_k: True)
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
@@ -2416,6 +2498,7 @@ def test_project_restore_unremapable_record_has_no_ghost_row(qtbot,
     path = wwt.measurement_plus_record_only_tolerance(path=tmp_path / "tol.wwt")
     proj = tmp_path / "wwt-ghost.tlproj"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(mw._wwt_import, "_ask_layout", lambda *_a, **_k: True)
     monkeypatch.setattr(mw, "plot_time", lambda *_a, **_k: None)
     mw._load_one(str(path))
@@ -2436,6 +2519,7 @@ def test_project_restore_unremapable_record_has_no_ghost_row(qtbot,
 
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     restored = MainWindow()
+    qtbot.addWidget(restored)
     monkeypatch.setattr(restored._wwt_import, "_ask_layout", lambda *_a, **_k: True)
     monkeypatch.setattr(restored, "plot_time", lambda *_a, **_k: None)
     restored.open_project(proj)

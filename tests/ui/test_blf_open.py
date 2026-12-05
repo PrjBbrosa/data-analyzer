@@ -25,6 +25,7 @@ def test_load_one_routes_blf_with_dbc(qtbot, qapp, tmp_path, monkeypatch):
     blf = write_sample_blf(tmp_path / "log.blf", n=5)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     # stub the chained DBC dialog: pick our DBC
     monkeypatch.setattr(
         mw, "_ask_open_blf_dbc_dialog",
@@ -47,6 +48,7 @@ def test_load_one_cancelled_dbc_selection_leaves_blf_unopened(qtbot, qapp, tmp_p
     blf = write_raw_blf(tmp_path / "raw.blf")
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw, "_ask_open_blf_dbc_dialog",
         lambda *args, **kwargs: True,
@@ -59,7 +61,7 @@ def test_load_one_cancelled_dbc_selection_leaves_blf_unopened(qtbot, qapp, tmp_p
     assert len(mw.files) == 0
 
 
-def test_dbc_picker_title_says_cancel_does_not_open_file(qapp, tmp_path, monkeypatch):
+def test_dbc_picker_title_says_cancel_does_not_open_file(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     import mf4_analyzer.ui.main_window as main_window_package
 
@@ -73,6 +75,7 @@ def test_dbc_picker_title_says_cancel_does_not_open_file(qapp, tmp_path, monkeyp
 
     monkeypatch.setattr(main_window_package, "QFileDialog", FakeFileDialog)
     window = MainWindow()
+    qtbot.addWidget(window)
 
     assert window._prompt_blf_dbc(tmp_path / "sample.blf") == []
     assert "取消则不打开" in captured["title"]
@@ -89,6 +92,7 @@ def test_load_one_reuses_matching_session_dbc_after_confirmation(qtbot, qapp, tm
     blf2 = write_sample_blf(tmp_path / "log2.blf", n=5, t_start=3.0)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw, "_ask_open_blf_dbc_dialog",
         lambda *args, **kwargs: True,
@@ -137,6 +141,7 @@ def test_load_one_reuses_persisted_recent_dbc_after_restart(qtbot, qapp, tmp_pat
     blf2 = write_sample_blf(tmp_path / "log2.blf", n=5, t_start=3.0)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw,
         "_ask_open_blf_dbc_dialog",
@@ -149,6 +154,7 @@ def test_load_one_reuses_persisted_recent_dbc_after_restart(qtbot, qapp, tmp_pat
     assert len(mw.files) == 1
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     monkeypatch.setattr(
         mw2,
         "_ask_blf_dbc_candidate_action",
@@ -175,7 +181,7 @@ def test_load_one_reuses_persisted_recent_dbc_after_restart(qtbot, qapp, tmp_pat
 
 
 def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
-    qapp, tmp_path,
+    qtbot, qapp, tmp_path,
 ):
     """P0-1 downstream: a project-restored DBC binding must not be dropped.
 
@@ -193,6 +199,7 @@ def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
     ])
 
     window = MainWindow()
+    qtbot.addWidget(window)
     validated = window._validated_blf_dbc_paths(
         tmp_path / "sample.blf", [str(dbc)], frames=frames,
     )
@@ -201,7 +208,7 @@ def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
 
 
 def test_format_blf_dbc_candidate_uses_sample_copy_not_fake_exact_frames(
-    qapp, tmp_path,
+    qtbot, qapp, tmp_path,
 ):
     """§4.1: a full scan must not be labelled a sample, and the two
     different "match" numbers must not share one word."""
@@ -213,6 +220,7 @@ def test_format_blf_dbc_candidate_uses_sample_copy_not_fake_exact_frames(
     blf = write_sample_blf(tmp_path / "log.blf", n=5)
     probe = DataLoader.probe_blf_dbc(str(blf), [str(dbc)])
     window = MainWindow()
+    qtbot.addWidget(window)
     text = window._format_blf_dbc_candidate({
         "paths": [str(dbc)],
         "probe": probe,
@@ -229,7 +237,7 @@ def test_format_blf_dbc_candidate_uses_sample_copy_not_fake_exact_frames(
 
 
 def test_format_blf_dbc_candidate_says_sampled_when_the_scan_was_sampled(
-    qapp, tmp_path,
+    qtbot, qapp, tmp_path,
 ):
     from mf4_analyzer.io.loader import DataLoader
     from mf4_analyzer.ui.main_window import MainWindow
@@ -238,6 +246,7 @@ def test_format_blf_dbc_candidate_says_sampled_when_the_scan_was_sampled(
     frames = make_sampled_can_frames()
     probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
     window = MainWindow()
+    qtbot.addWidget(window)
     text = window._format_blf_dbc_candidate({
         "paths": [str(dbc)],
         "probe": probe,
@@ -249,7 +258,7 @@ def test_format_blf_dbc_candidate_says_sampled_when_the_scan_was_sampled(
 
 
 def test_incomplete_candidate_is_selectable_and_says_probe_did_not_finish(
-    qapp, tmp_path, monkeypatch,
+    qtbot, qapp, tmp_path, monkeypatch,
 ):
     """§4.1: a cancelled probe must not be presented (or filtered) as a
     mismatch — the user still has to be able to pick that DBC."""
@@ -266,6 +275,7 @@ def test_incomplete_candidate_is_selectable_and_says_probe_did_not_finish(
     assert probe.sampling_complete is False
 
     window = MainWindow()
+    qtbot.addWidget(window)
     window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
@@ -286,7 +296,7 @@ def test_incomplete_candidate_is_selectable_and_says_probe_did_not_finish(
 
 
 def test_candidate_probe_hands_the_loader_a_live_cancel_check(
-    qapp, tmp_path, monkeypatch,
+    qtbot, qapp, tmp_path, monkeypatch,
 ):
     """§4.1: closing the window mid-probe must actually stop the probe."""
     from mf4_analyzer.ui.main_window import MainWindow
@@ -308,6 +318,7 @@ def test_candidate_probe_hands_the_loader_a_live_cancel_check(
         staticmethod(probe_frames),
     )
     window = MainWindow()
+    qtbot.addWidget(window)
     window.show()
     window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
     window._probe_blf_dbc_candidates(

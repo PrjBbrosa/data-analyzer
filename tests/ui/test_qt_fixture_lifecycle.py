@@ -319,3 +319,194 @@ def test_pinned_cursor_filter_guard_surfaces_unexpected_import_failure(request):
         patch.setattr(builtins, "__import__", _fail_only_controller_import)
         with pytest.raises(RuntimeError, match="synthetic controller import failure"):
             ui_conftest._assert_pinned_cursor_filters_not_accumulated(request)
+
+
+# ---------------------------------------------------------------------------
+# MainWindow ownership guard.  A MainWindow is never reclaimed by GC, so one a
+# test forgets to hand to ``qtbot`` would otherwise stay alive for the rest of
+# the session and make every later app-wide style change repolish it.  See
+# docs/analyzer/plans/2026-12-05-full-suite-mainwindow-leak-plan.md.
+# ---------------------------------------------------------------------------
+
+_MW_CHILD_ENV = "MF4_MAIN_WINDOW_LEAK_CHILD"
+_MW_CHILD_REFS: dict[str, object] = {}
+
+
+def _main_window_child_only():
+    return pytest.mark.skipif(
+        os.environ.get(_MW_CHILD_ENV) != "1",
+        reason="executed only by the outer bounded child-process regression",
+    )
+
+
+def _live_main_windows():
+    from PyQt5 import sip
+    from PyQt5.QtWidgets import QApplication
+
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    return [
+        widget
+        for widget in QApplication.allWidgets()
+        if isinstance(widget, MainWindow) and not sip.isdeleted(widget)
+    ]
+
+
+def _assert_child_ref_gone(key):
+    import gc
+
+    from PyQt5 import sip
+
+    gc.collect()
+    ref = _MW_CHILD_REFS[key]
+    window = ref()
+    assert window is None or sip.isdeleted(window), (
+        f"the {key} MainWindow reached the next item; the ownership guard must "
+        "delete an item's leftover windows before the next item starts"
+    )
+    assert _live_main_windows() == []
+
+
+@pytest.fixture(scope="module")
+def _module_owned_main_window(qapp):
+    """A long-lived owner built outside any item: not an item leak."""
+    from PyQt5 import sip
+
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    window = MainWindow()
+    yield window
+    if not sip.isdeleted(window):
+        window.close()
+        sip.delete(window)
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_a_unregistered_window_is_reported(qapp):
+    import weakref
+
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _MW_CHILD_REFS["unregistered"] = weakref.ref(MainWindow())
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_b_unregistered_window_was_reaped(qapp):
+    _assert_child_ref_gone("unregistered")
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_c_registered_window_passes(qapp, qtbot):
+    import weakref
+
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    _MW_CHILD_REFS["registered"] = weakref.ref(window)
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_d_registered_window_was_deleted(qapp):
+    _assert_child_ref_gone("registered")
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_e_one_of_two_registered_is_reported(qapp, qtbot):
+    import weakref
+
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    saved = MainWindow()
+    qtbot.addWidget(saved)
+    restored = MainWindow()
+    _MW_CHILD_REFS["pair"] = weakref.ref(restored)
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_f_pair_leftover_was_reaped(qapp):
+    _assert_child_ref_gone("pair")
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_g_body_failure_still_reaps(qapp):
+    import weakref
+
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _MW_CHILD_REFS["failed"] = weakref.ref(MainWindow())
+    raise AssertionError("synthetic body failure")
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_h_failed_item_window_was_reaped(qapp):
+    _assert_child_ref_gone("failed")
+
+
+@_main_window_child_only()
+def test_main_window_leak_child_i_module_window_is_not_an_item_leak(
+    _module_owned_main_window,
+):
+    from PyQt5 import sip
+
+    assert not sip.isdeleted(_module_owned_main_window)
+
+
+def test_main_window_leak_guard_reaps_and_reports_in_bounded_child():
+    """Leftover windows fail their own item and never reach the next one."""
+    env = _child_env()
+    env[_MW_CHILD_ENV] = "1"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-rA",
+            "-p",
+            "no:cacheprovider",
+            str(_THIS_FILE),
+            "-k",
+            "main_window_leak_child",
+        ],
+        cwd=_REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    out = result.stdout + result.stderr
+    node = "tests/ui/test_qt_fixture_lifecycle.py::test_main_window_leak_child_"
+    errors = {
+        line.split(" - ", 1)[0].removeprefix("ERROR ").strip()
+        for line in result.stdout.splitlines()
+        if line.startswith("ERROR ")
+    }
+    failed = {
+        line.split(" - ", 1)[0].removeprefix("FAILED ").strip()
+        for line in result.stdout.splitlines()
+        if line.startswith("FAILED ")
+    }
+    assert errors == {
+        node + "a_unregistered_window_is_reported",
+        node + "e_one_of_two_registered_is_reported",
+        node + "g_body_failure_still_reaps",
+    }, out
+    assert failed == {node + "g_body_failure_still_reaps"}, out
+    assert out.count("left 1 MainWindow(s) it created alive") == 3, out
+    assert "synthetic body failure" in out, out
+    # Observer items b/d/f/h/i passed: nothing leaked across an item boundary,
+    # the registered window was deleted and the module-scoped owner survived.
+    # a/c/e also pass their call phase; only g's body failure is a failure.
+    assert "1 failed, 8 passed" in result.stdout, out
+    assert "3 errors" in result.stdout, out
+
+
+def test_main_window_registry_is_installed_for_ui_items(request):
+    """Ratchet: the guard stays wired into every non-static UI item."""
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    init = MainWindow.__init__
+    assert init.__code__.co_name == "_tracking_main_window_init"
+    assert hasattr(init, "__wrapped__")
+    assert request.node._owned_main_windows == []

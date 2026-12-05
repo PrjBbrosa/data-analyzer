@@ -105,6 +105,7 @@ def test_open_data_paths_cancels_when_heavy_load_declined(qtbot, qapp, tmp_path,
     huge.write_bytes(b"0" * (160 * 1024 * 1024))
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(mw, "_confirm_heavy_load", lambda *_a, **_k: False)
     called = []
     monkeypatch.setattr(
@@ -125,6 +126,7 @@ def test_open_data_paths_marks_indeterminate_for_csv(qtbot, qapp, tmp_path, monk
     path.write_text("Time,sig\n0,1\n0.1,2\n", encoding="utf-8")
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     updates = []
 
     def capture(current, total, label=None, token=None, **kwargs):

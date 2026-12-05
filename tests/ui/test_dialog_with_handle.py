@@ -35,12 +35,14 @@ def _pg_handle_with_curve(qapp):
 # ---------------------------------------------------------------------------
 
 
-def test_dialog_accepts_axis_handle_constructor(qapp):
+def test_dialog_accepts_axis_handle_constructor(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
 
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     assert dlg.handle is handle
     assert dlg.edit_title.text() == "原始标题"
     assert dlg.spin_x_min.value() == pytest.approx(1.0)
@@ -60,11 +62,13 @@ def test_dialog_rejects_raw_pyqtgraph_plot_item(qapp):
 # ---------------------------------------------------------------------------
 
 
-def test_dialog_apply_changes_round_trips_via_handle(qapp):
+def test_dialog_apply_changes_round_trips_via_handle(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     dlg.edit_title.setText("新标题")
     dlg.chk_x_auto.setChecked(False)
@@ -85,11 +89,13 @@ def test_dialog_apply_changes_round_trips_via_handle(qapp):
     assert "输出" in handle.get_ylabel()
 
 
-def test_dialog_reset_restores_opening_values(qapp):
+def test_dialog_reset_restores_opening_values(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     dlg.edit_title.setText("临时标题")
     dlg.spin_x_min.setValue(-99.0)
@@ -99,11 +105,13 @@ def test_dialog_reset_restores_opening_values(qapp):
     assert dlg.spin_x_min.value() == pytest.approx(1.0)
 
 
-def test_dialog_log_scale_toggle_applies_via_handle(qapp):
+def test_dialog_log_scale_toggle_applies_via_handle(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     dlg.combo_y_scale.setCurrentText("对数")
     dlg.apply_changes()
@@ -113,14 +121,16 @@ def test_dialog_log_scale_toggle_applies_via_handle(qapp):
 
 
 def test_dialog_log_scale_with_non_positive_range_does_not_mutate(
-    qapp, monkeypatch,
+    qtbot, qapp, monkeypatch,
 ):
     """Invalid log limits fail the whole commit. Earlier success stays applied."""
     from mf4_analyzer.ui import dialogs as dlg_mod
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     scale_before = handle.get_yscale()
     ylim_before = handle.get_ylim()
     auto_before = handle.is_autorange("y")
@@ -148,11 +158,13 @@ def test_dialog_log_scale_with_non_positive_range_does_not_mutate(
     assert handle.is_autorange("y") is auto_before
 
 
-def test_grid_apply_skipped_when_checkbox_unchanged(qapp):
+def test_grid_apply_skipped_when_checkbox_unchanged(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     calls = []
     handle.grid = lambda enabled: calls.append(enabled)
@@ -162,11 +174,13 @@ def test_grid_apply_skipped_when_checkbox_unchanged(qapp):
     assert calls == []
 
 
-def test_grid_apply_runs_when_checkbox_changed(qapp):
+def test_grid_apply_runs_when_checkbox_changed(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     calls = []
     handle.grid = lambda enabled: calls.append(enabled)
@@ -177,11 +191,13 @@ def test_grid_apply_runs_when_checkbox_changed(qapp):
     assert calls == [not dlg._initial["grid"]]
 
 
-def test_dialog_disables_cmap_combo_without_heatmap(qapp):
+def test_dialog_disables_cmap_combo_without_heatmap(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
 
     assert hasattr(dlg, "combo_cmap")
     assert not dlg.combo_cmap.isEnabled()
@@ -247,22 +263,26 @@ EXPECTED_SNAPSHOT = {
 }
 
 
-def test_dialog_layout_snapshot_is_byte_identical_for_handle(qapp):
+def test_dialog_layout_snapshot_is_byte_identical_for_handle(qtbot, qapp):
     """Pin labels/buttons/object names so Task 5 cannot alter the UI."""
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     snap = _snapshot_widget_text(dlg)
 
     assert snap == EXPECTED_SNAPSHOT
 
 
-def test_dialog_layout_snapshot_matches_for_fresh_handle(qapp):
+def test_dialog_layout_snapshot_matches_for_fresh_handle(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
 
     _canvas, handle = _pg_handle_with_curve(qapp)
+    qtbot.addWidget(_canvas)
     dlg = ChartOptionsDialog(None, handle)
+    qtbot.addWidget(dlg)
     snap = _snapshot_widget_text(dlg)
 
     assert snap == EXPECTED_SNAPSHOT

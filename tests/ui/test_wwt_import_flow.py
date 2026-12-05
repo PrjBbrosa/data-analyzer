@@ -249,6 +249,7 @@ def test_accept_creates_views_and_reject_keeps_data_only(qtbot, qapp, tmp_path, 
 
     path = wwt.multi_window_overlap_and_formula(tmp_path / "multi.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.show()
     qapp.processEvents()
     apply_active_view = mw._apply_active_view
@@ -288,6 +289,7 @@ def test_accept_creates_views_and_reject_keeps_data_only(qtbot, qapp, tmp_path, 
     assert mw._custom_xaxis_spec == x_axis
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.show()
     qapp.processEvents()
     _stub_wwt_ui(mw2, monkeypatch, accept=False)
@@ -420,12 +422,13 @@ def test_fresh_wwt_view_uses_later_sources_own_same_name_x(
         np.testing.assert_allclose(x_by_fid[fid], values)
 
 
-def test_project_restore_does_not_prompt(qapp, tmp_path, monkeypatch):
+def test_project_restore_does_not_prompt(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.io.wwt_document import load_wwt_document
     from mf4_analyzer.ui.main_window import MainWindow
 
     path = wwt.multi_window_overlap_and_formula(tmp_path / "multi.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = []
     monkeypatch.setattr(
         mw._wwt_import, "_ask_layout", lambda *a, **k: asked.append(True) or True
@@ -462,6 +465,7 @@ def test_save_reopen_keeps_record_only_y_bindings(qtbot, qapp, tmp_path, monkeyp
 
     path = wwt.measurement_plus_record_only_tolerance(path=tmp_path / "tol.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.show()
     qapp.processEvents()
     asked = _stub_wwt_ui(mw, monkeypatch, accept=True)
@@ -504,6 +508,7 @@ def test_save_reopen_keeps_record_only_y_bindings(qtbot, qapp, tmp_path, monkeyp
     _walk(session)
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
     restored.show()
     qapp.processEvents()
     restore_toasts = []
@@ -551,6 +556,7 @@ def test_reject_and_no_display_still_attach_record_store(qtbot,
 
     path = wwt.measurement_plus_record_only_tolerance(path=tmp_path / "tol.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _stub_wwt_ui(mw, monkeypatch, accept=False)
     mw._load_one(str(path))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -571,6 +577,7 @@ def test_reject_and_no_display_still_attach_record_store(qtbot,
         ),
     )
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
 
     def fail_if_called(*_a, **_k):
         pytest.fail("layout dialog must not run when the file has no display")
@@ -590,6 +597,7 @@ def test_window_position_overlap_does_not_block_ordinary_view_creation(qtbot,
 
     path = wwt.multi_window_overlap_and_formula(tmp_path / "overlap.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
@@ -648,6 +656,7 @@ def test_wwt_inspector_lists_record_only_and_hide_does_not_touch_navigator(qtbot
 
     path = wwt.measurement_plus_record_only_tolerance(path=tmp_path / "tol.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _stub_wwt_ui(mw, monkeypatch, accept=True)
     mw._load_one(str(path))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -686,6 +695,7 @@ def test_wwt_record_rows_follow_active_time_view_and_not_sibling_hidden(qtbot,
 
     path = wwt.measurement_plus_record_only_tolerance(path=tmp_path / "tol.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _stub_wwt_ui(mw, monkeypatch, accept=True)
     mw._load_one(str(path))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -728,6 +738,7 @@ def test_switching_to_analysis_hides_record_rows_and_time_restores_them(qtbot,
 
     path = wwt.measurement_plus_record_only_tolerance(path=tmp_path / "tol.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _stub_wwt_ui(mw, monkeypatch, accept=True)
     mw._load_one(str(path))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -750,6 +761,7 @@ def test_two_missing_formula_refs_emit_one_grouped_chinese_summary(qtbot,
 
     path = wwt.catalog_32_unresolved_k51_k52(tmp_path / "eo3.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
@@ -772,6 +784,7 @@ def test_optional_customer_wwt_import_smoke_when_present(qtbot, qapp, tmp_path, 
     if not samples:
         pytest.skip(f"optional customer WWT sample missing: {folder}")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _stub_wwt_ui(mw, monkeypatch, accept=False)
     mw._load_one(str(samples[0]))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -903,6 +916,7 @@ def test_open_batch_remember_layout_asks_once_and_creates_each_file(qtbot,
         for index in range(3)
     ]
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(
         mw, monkeypatch, accept=True, apply_to_remaining=True,
     )
@@ -928,6 +942,7 @@ def test_open_batch_remember_data_only_asks_once_and_keeps_records(qtbot,
         for index in range(3)
     ]
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(
         mw, monkeypatch, accept=False, apply_to_remaining=True,
     )
@@ -950,6 +965,7 @@ def test_open_batch_second_remember_reused_by_third(qtbot, qapp, tmp_path, monke
         for index in range(3)
     ]
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = []
     answers = [
         WwtLayoutPromptResult(accepted=True, apply_to_remaining=False),
@@ -983,6 +999,7 @@ def test_open_batch_mixed_csv_does_not_consume_wwt_choice(qtbot,
     csv_path = _write_simple_csv(tmp_path / "mixed.csv")
     second = wwt.two_window_non_overlap(tmp_path / "mixed_b.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(
         mw, monkeypatch, accept=True, apply_to_remaining=True,
     )
@@ -1006,6 +1023,7 @@ def test_open_batch_no_display_does_not_establish_choice(qtbot,
     first = wwt.two_window_non_overlap(tmp_path / "valid_a.wwt")
     second = wwt.two_window_non_overlap(tmp_path / "valid_b.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(
         mw, monkeypatch, accept=True, apply_to_remaining=True,
     )
@@ -1037,6 +1055,7 @@ def test_open_batch_middle_failure_keeps_remembered_choice(qtbot,
         _critical,
     )
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(
         mw, monkeypatch, accept=True, apply_to_remaining=True,
     )
@@ -1062,6 +1081,7 @@ def test_open_batch_new_open_asks_again(qtbot, qapp, tmp_path, monkeypatch):
     ]
     later = wwt.two_window_non_overlap(tmp_path / "batch2.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(
         mw, monkeypatch, accept=True, apply_to_remaining=True,
     )
@@ -1080,6 +1100,7 @@ def test_open_batch_exception_clears_remembered_choice(qtbot, qapp, tmp_path, mo
 
     path = wwt.two_window_non_overlap(tmp_path / "boom.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _stub_wwt_ui(mw, monkeypatch, accept=True, apply_to_remaining=True)
 
     def boom(*_a, **_k):
@@ -1106,6 +1127,7 @@ def test_open_batch_bool_monkeypatch_still_asks_each_file(qtbot,
         for index in range(3)
     ]
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(mw, monkeypatch, accept=True)
     mw._open_data_paths([str(path) for path in paths])
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -1119,6 +1141,7 @@ def test_open_batch_project_restore_asks_zero_times(qtbot, qapp, tmp_path, monke
 
     path = wwt.two_window_non_overlap(tmp_path / "restore.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     asked = _stub_wwt_ui(mw, monkeypatch, accept=True, apply_to_remaining=True)
     mw._open_data_paths([str(path)])
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -1128,6 +1151,7 @@ def test_open_batch_project_restore_asks_zero_times(qtbot, qapp, tmp_path, monke
     assert mw.save_project(proj) is True
 
     restored = MainWindow()
+    qtbot.addWidget(restored)
 
     def fail_if_called(*_a, **_k):
         pytest.fail("layout dialog must not run during project restore")

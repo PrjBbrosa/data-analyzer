@@ -794,7 +794,7 @@ def test_close_project_degraded_save_cancel_blocks_close(
     assert window.files
 
 
-def test_successful_save_sets_clean_save_point_on_window(qapp, tmp_path):
+def test_successful_save_sets_clean_save_point_on_window(qtbot, qapp, tmp_path):
     import csv
     from mf4_analyzer.ui.main_window import MainWindow
 
@@ -806,6 +806,7 @@ def test_successful_save_sets_clean_save_point_on_window(qapp, tmp_path):
             writer.writerow([i / 100.0, float(i)])
     proj = tmp_path / "s.tlproj"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(csv_path))
     wait_for_imports(mw)
     assert mw._project_dirty.is_dirty
@@ -978,13 +979,14 @@ def test_camera_change_after_save_is_caught_by_guard_digest(
     assert len(changed) == 0
 
 
-def test_save_computes_digest_before_writing(qapp, tmp_path, monkeypatch):
+def test_save_computes_digest_before_writing(qtbot, qapp, tmp_path, monkeypatch):
     """A writer failure cannot leave an unbaselined project file behind."""
     from mf4_analyzer.ui import project_io as pio
     from mf4_analyzer.ui.main_window import MainWindow
 
     project = tmp_path / "write-fails.tlproj"
     window = MainWindow()
+    qtbot.addWidget(window)
     window._project_dirty.mark_user_mutation()
     digest_calls = []
     real_digest = pio.canonical_project_digest
@@ -1170,7 +1172,7 @@ def test_empty_and_rejected_ultraview_undo_do_not_advance_dirty_revision(
     assert holder.is_dirty
 
 
-def test_open_replacement_guard_on_real_window(qapp, tmp_path, monkeypatch):
+def test_open_replacement_guard_on_real_window(qtbot, qapp, tmp_path, monkeypatch):
     import csv
     from mf4_analyzer.ui.main_window import MainWindow
 
@@ -1187,6 +1189,7 @@ def test_open_replacement_guard_on_real_window(qapp, tmp_path, monkeypatch):
     _csv(b)
     proj = tmp_path / "s.tlproj"
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw._load_one(str(a))
     wait_for_imports(mw)
     mw.save_project(proj)

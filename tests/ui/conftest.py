@@ -29,6 +29,16 @@ _ORIG_PIN_CONTROLLER_INIT = None
 _PIN_REGISTRY_INSTALLED = False
 _CURRENT_PIN_ITEM = None
 
+# MainWindow ownership registry.  A MainWindow is never reclaimed by Python GC
+# (C++-owned children keep strong references back to it), so one that a test
+# builds without ``qtbot.addWidget`` stays alive for the rest of the session.
+# Every later app-wide QSS/style change then repolishes its whole widget tree;
+# 179 such windows made the main suite take hours.  See
+# ``docs/analyzer/plans/2026-12-05-full-suite-mainwindow-leak-plan.md``.
+_ORIG_MAIN_WINDOW_INIT = None
+_MAIN_WINDOW_REGISTRY_INSTALLED = False
+_CURRENT_MAIN_WINDOW_ITEM = None
+
 
 def _is_static_source(item) -> bool:
     getter = getattr(item, "get_closest_marker", None)
@@ -121,8 +131,11 @@ def pytest_runtest_teardown(item):
     """
     if _is_static_source(item):
         return (yield)
+    teardown_completed = False
     try:
-        return (yield)
+        result = yield
+        teardown_completed = True
+        return result
     finally:
         _PINNED_TOPLEVELS.clear()
         app = QApplication.instance()
@@ -136,16 +149,30 @@ def pytest_runtest_teardown(item):
             QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
             app.processEvents()
         try:
-            # The leak check still needs this item's owner lists. Release
-            # them on both pass and fail, then collect so the next item does
-            # not inherit deleted Python wrappers. Style/QSettings restore
-            # stays outside that check so a pin failure is not replaced by a
-            # later cleanup error, and collect still runs.
-            _finish_item_pin_check(item)
+            try:
+                # The leak check still needs this item's owner lists. Release
+                # them on both pass and fail, then collect so the next item
+                # does not inherit deleted Python wrappers. Style/QSettings
+                # restore stays outside that check so a pin failure is not
+                # replaced by a later cleanup error, and collect still runs.
+                _finish_item_pin_check(item)
+            finally:
+                _restore_item_app_style(item)
+                _restore_qsettings_default_format(item)
+                gc.collect()
         finally:
-            _restore_item_app_style(item)
-            _restore_qsettings_default_format(item)
-            gc.collect()
+            # Always reap, so a leaked window never reaches the next item even
+            # when an earlier check failed. Report only when nothing else is
+            # already failing: an in-flight teardown or pin failure wins.
+            leaked_main_windows = _reap_item_main_windows(item)
+        if teardown_completed and leaked_main_windows:
+            pytest.fail(
+                f"{item.nodeid} left {leaked_main_windows} MainWindow(s) it "
+                "created alive after teardown. A MainWindow is never reclaimed "
+                "by GC; hand it to the test with qtbot.addWidget(window) right "
+                "after constructing it. The guard has already deleted it.",
+                pytrace=False,
+            )
 
 
 def _release_test_mouse_buttons(app) -> None:
@@ -412,6 +439,94 @@ def _pin_filter_item_scope(request):
         yield
     finally:
         _CURRENT_PIN_ITEM = None
+
+
+def _ensure_main_window_registry() -> None:
+    """Wrap ``MainWindow.__init__`` once so each item knows the windows it built.
+
+    Installed on the first non-static UI item, before that item's fixtures
+    and body run.  The item list holds weak references only: a list of strong
+    refs would itself keep every registered window alive.  Windows built
+    while no item is current (module/session fixtures) are not recorded —
+    they are legitimate long-lived owners, not item leaks.
+    """
+    global _ORIG_MAIN_WINDOW_INIT, _MAIN_WINDOW_REGISTRY_INSTALLED
+    if _MAIN_WINDOW_REGISTRY_INSTALLED:
+        return
+    import functools
+
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _ORIG_MAIN_WINDOW_INIT = MainWindow.__init__
+
+    @functools.wraps(_ORIG_MAIN_WINDOW_INIT)
+    def _tracking_main_window_init(self, *args, **kwargs):
+        _ORIG_MAIN_WINDOW_INIT(self, *args, **kwargs)
+        item = _CURRENT_MAIN_WINDOW_ITEM
+        if item is not None:
+            item._owned_main_windows.append(weakref.ref(self))
+
+    MainWindow.__init__ = _tracking_main_window_init
+    _MAIN_WINDOW_REGISTRY_INSTALLED = True
+
+
+def _reap_item_main_windows(item) -> int:
+    """Delete MainWindows this item built that survived teardown; return count.
+
+    Runs after DeferredDelete delivery and ``gc.collect()``, so a window that
+    was handed to ``qtbot`` (closed + ``deleteLater``) or explicitly deleted
+    is already gone; whatever is still alive was never owned by anything.
+    ``_auto_discard_unsaved_project_on_close`` has already closed it while
+    the discard patch was live.  Only this item's own windows are touched —
+    never earlier items' or session-scoped objects.
+    """
+    refs = getattr(item, "_owned_main_windows", None)
+    if refs is None:
+        return 0
+    try:
+        delattr(item, "_owned_main_windows")
+    except AttributeError:
+        pass
+    leaked = [ref() for ref in refs]
+    leaked = [window for window in leaked if window is not None and _qt_wrapper_alive(window)]
+    if not leaked:
+        return 0
+    from tests._helpers.acq_owned_objects import stop_owned_producers
+
+    for window in leaked:
+        stop_owned_producers(window)
+        # The wrapper was alive a moment ago; ``hide``/``deleteLater`` on a
+        # C++ object that a producer callback just destroyed raises
+        # RuntimeError, which means it is already gone.
+        try:
+            window.hide()
+            window.deleteLater()
+        except RuntimeError:
+            continue
+    count = len(leaked)
+    del leaked, window
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    app = QApplication.instance()
+    if app is not None:
+        app.processEvents()
+    gc.collect()
+    return count
+
+
+@pytest.fixture(autouse=True)
+def _main_window_item_scope(request):
+    """Record the MainWindows this item constructs (weak refs only)."""
+    global _CURRENT_MAIN_WINDOW_ITEM
+    if _is_static_source(request.node):
+        yield
+        return
+    _ensure_main_window_registry()
+    request.node._owned_main_windows = []
+    _CURRENT_MAIN_WINDOW_ITEM = request.node
+    try:
+        yield
+    finally:
+        _CURRENT_MAIN_WINDOW_ITEM = None
 
 
 @pytest.fixture(autouse=True)

@@ -398,7 +398,7 @@ def _load_synthetic_wwt(mw, monkeypatch, path):
     wait_for_imports(mw)
 
 
-def test_missing_record_x_does_not_fallback_to_time_y(qapp, tmp_path, monkeypatch):
+def test_missing_record_x_does_not_fallback_to_time_y(qtbot, qapp, tmp_path, monkeypatch):
     """An explicitly exceptional X failure must not fall back to Time-Y."""
     from dataclasses import replace
 
@@ -407,6 +407,7 @@ def test_missing_record_x_does_not_fallback_to_time_y(qapp, tmp_path, monkeypatc
 
     path = wwt.channel_xy_with_auxiliaries(tmp_path / "xy.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _load_synthetic_wwt(mw, monkeypatch, path)
     qapp.processEvents()
 
@@ -446,7 +447,7 @@ def test_missing_record_x_does_not_fallback_to_time_y(qapp, tmp_path, monkeypatc
 
 
 def test_unchecking_ordinary_channel_backed_y_follows_view_checked_set(
-    qapp, tmp_path, monkeypatch,
+    qtbot, qapp, tmp_path, monkeypatch,
 ):
     """Ordinary WWT channels use the same checked path as a normal View."""
     from mf4_analyzer.ui.main_window import MainWindow
@@ -454,6 +455,7 @@ def test_unchecking_ordinary_channel_backed_y_follows_view_checked_set(
 
     path = wwt.channel_xy_with_auxiliaries(tmp_path / "xy.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _load_synthetic_wwt(mw, monkeypatch, path)
     qapp.processEvents()
 
@@ -560,12 +562,13 @@ def test_record_only_y_plots_without_checked_identity():
     assert binding.y_ref.kind == "wwt_record"
 
 
-def test_unclaimed_checked_channel_appends_time_y(qapp, tmp_path, monkeypatch):
+def test_unclaimed_checked_channel_appends_time_y(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     from tests._helpers import wwt_factory as wwt
 
     path = wwt.channel_xy_with_auxiliaries(tmp_path / "xy.wwt")
     mw = MainWindow()
+    qtbot.addWidget(mw)
     _load_synthetic_wwt(mw, monkeypatch, path)
     qapp.processEvents()
 

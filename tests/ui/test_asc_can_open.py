@@ -23,6 +23,7 @@ def test_load_one_routes_canoe_asc_with_dbc(qtbot, qapp, tmp_path, monkeypatch):
     asc = write_sample_asc(tmp_path / "log.asc", n=5)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw, "_ask_open_blf_dbc_dialog",
         lambda *args, **kwargs: True,
@@ -44,6 +45,7 @@ def test_load_one_cancelled_dbc_leaves_canoe_asc_unopened(qtbot, qapp, tmp_path,
 
     asc = write_sample_asc(tmp_path / "log.asc", n=3)
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw, "_ask_open_blf_dbc_dialog",
         lambda *args, **kwargs: True,
@@ -63,6 +65,7 @@ def test_tabular_asc_does_not_enter_can_log_dbc_path(qtbot, qapp, tmp_path, monk
     table.write_text("Time\tSpeed\n0.0\t10\n0.1\t11\n", encoding="utf-8")
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     called = []
 
     def fail_resolve(*args, **kwargs):
@@ -87,6 +90,7 @@ def test_open_data_paths_mixed_blf_and_canoe_asc_batch(qtbot, qapp, tmp_path, mo
     asc = write_sample_asc(tmp_path / "b.asc", n=3)
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(mw, "_ask_blf_batch_dbc_action", lambda paths: "batch")
     monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
     mw._open_data_paths([str(blf), str(asc)])
@@ -120,6 +124,7 @@ def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(qtbot,
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw,
         "_ask_open_blf_dbc_dialog",
@@ -138,6 +143,7 @@ def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(qtbot,
     settings.sync()
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     monkeypatch.setattr(
         mw2,
         "_ask_open_blf_dbc_dialog",
@@ -176,6 +182,7 @@ def test_ui_fallback_reason_is_visible_when_opening_canoe_asc(qtbot,
     asc = _write_early_unsupported_asc(tmp_path / "fallback.asc")
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     monkeypatch.setattr(
         mw, "_ask_open_blf_dbc_dialog",
         lambda *args, **kwargs: True,
