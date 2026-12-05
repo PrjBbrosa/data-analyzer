@@ -140,6 +140,23 @@ class TimePlotSlot:
         )
 
 
+_NATIVE_UNKNOWN_FS_FILTER_REASON = (
+    "多采样率（仅 MF4）只使用声明或严格等间隔的采样率，该通道的时钟没有，"
+    "因此不按平均采样率滤波。需要滤波可在文件区链接菜单关闭「多采样率（仅 MF4）」"
+    "后重新打开文件。"
+)
+
+
+def _jittered_filter_note(source_label, channel, provenance):
+    """Status-bar disclosure for a filter run on receive-jittered stamps."""
+    return (
+        f"{source_label} / {channel}：时间戳抖动 "
+        f"{float(provenance.get('dt_p1_ms', 0.0)):.2g}–"
+        f"{float(provenance.get('dt_p99_ms', 0.0)):.2g} ms，按平均采样率 "
+        f"{float(provenance.get('effective_fs', 0.0)):.2f} Hz 逐样本滤波"
+    )
+
+
 @dataclass
 class TimePlotBuildResult:
     """One authoritative TimeDomain payload plus its render accounting."""
@@ -149,6 +166,9 @@ class TimePlotBuildResult:
     attempted_channel_keys: set[tuple[str, str]] = field(default_factory=set)
     successful_channel_keys: set[tuple[str, str]] = field(default_factory=set)
     slots: list = field(default_factory=list)
+    # Non-blocking facts about filtered curves that did render, e.g. a
+    # receive-jittered clock filtered at its mean rate. Not plot failures.
+    filter_notes: list[str] = field(default_factory=list)
     # ``None`` = time mode / no drawable custom-X cohort resolved.
     # ``""`` = a drawable custom-X cohort whose known unit is empty.
     x_unit: str | None = None
@@ -4811,6 +4831,11 @@ class MainWindow(
             ), "")
             if filter_note:
                 message = f"{message}；{filter_note}"
+            elif result.filter_notes:
+                message = f"{message}；{result.filter_notes[0]}"
+                extra = len(result.filter_notes) - 1
+                if extra:
+                    message = f"{message}（另 {extra} 条同类）"
             self.statusBar.showMessage(message)
         return result
 
@@ -5274,17 +5299,36 @@ class MainWindow(
                             "滤波读取区间与当前显示记录不一致，未画出滤波曲线。"
                             "请缩小到有效段或选择有效段。"
                         )
+                        if native_curve is not None and prepared.quality == "fs":
+                            filter_issue = _NATIVE_UNKNOWN_FS_FILTER_REASON
                     else:
-                        with _pp.filter_apply():
-                            filtered = _filters.apply(
-                                prepared.values, gspec, float(prepared.source_fs),
-                            )
-                        if np.asarray(filtered).shape != np.asarray(sig).shape:
-                            filtered = None
+                        # Cutoff and Nyquist use the rate the clock grade
+                        # admitted (the mean rate for receive-jittered
+                        # stamps), not the file's median-based Fs (plan
+                        # 2026-12-05-mf4-time-filter-clock-admission §3.3).
+                        filter_fs = float(prepared.source_fs)
+                        try:
+                            gspec, _msg = _filters.nyquist_guard(spec, filter_fs)
+                        except ValueError:
+                            # band/bandstop with lo >= hi → draw original only.
                             gspec = None
-                            filter_issue = (
-                                "滤波输出长度与选区不一致，未保留滤波曲线。"
-                            )
+                        if gspec is not None:
+                            with _pp.filter_apply():
+                                filtered = _filters.apply(
+                                    prepared.values, gspec, filter_fs,
+                                )
+                            if np.asarray(filtered).shape != np.asarray(sig).shape:
+                                filtered = None
+                                gspec = None
+                                filter_issue = (
+                                    "滤波输出长度与选区不一致，未保留滤波曲线。"
+                                )
+                            elif prepared.provenance.get("clock") == "jittered":
+                                result.filter_notes.append(
+                                    _jittered_filter_note(
+                                        source_label, ch, prepared.provenance,
+                                    )
+                                )
 
             if applied_x.mode == CHANNEL_MODE:
                 finite_x = np.isfinite(np.asarray(x_axis, dtype=float))
