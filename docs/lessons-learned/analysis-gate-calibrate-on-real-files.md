@@ -9,7 +9,7 @@ paths:
   - scripts/probe_time_filter_clock.py
 checks:
   - "TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/probe_time_filter_clock.py testdoc"
-  - "rg -n '_FILTER_CLOCK_DRIFT_PERIODS|_FILTER_CLOCK_GAP_FACTOR' mf4_analyzer/analysis_signal_prepare.py"
+  - "rg -n 'GAP_FACTOR' mf4_analyzer/sampling_estimate.py"
 tests:
   - tests/test_analysis_signal_prepare.py
   - tests/ui/test_time_filter_overlay.py
@@ -38,8 +38,15 @@ evidence next to them, and ship the probe that re-measures them. A refusal
 message may only suggest an action (narrow the range) when that action can
 succeed for that refusal kind.
 
-Verification: The probe prints a verdict per file. Today it must show 32/36
-`ready/jittered` and the four variable-rate `10.4-*` files as
-`rejected/rate_drift`; any change to the constants must re-run it and update
-plan `docs/analyzer/plans/2026-12-05-mf4-time-filter-clock-admission-plan.md`
-§3.1 first.
+Before calibrating, ask the user whether the measured spread is an error of
+the recording or a real property of the signal. The first fix here added a
+16-period drift ceiling, calibrated on the same files, that refused the four
+`10.4-*` files as "variable rate". The user ruled the same day that stamp
+spread in their measurements is recording error, not a rate change, so the
+ceiling was wrong even though it separated the families cleanly: a clean
+statistical split says nothing about which side is the defect.
+
+Verification: The probe prints a verdict per file. Today it must show all 36
+MF4s as `ready/jittered`; only recording gaps and time resets are refused.
+A change to the gap threshold must re-run the probe and update spec
+`docs/analyzer/specs/2026-12-05-sampling-rate-estimate-spec.md` D1 first.

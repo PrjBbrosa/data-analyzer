@@ -9,7 +9,7 @@ Usage (real machine only; screencapture needs Screen Recording permission)::
 Each file opens in a real MainWindow with QSettings redirected to a temp INI
 (the developer's MF4Analyzer/DataAnalyzer store is never touched), plots the
 torque channel with a 100 Hz 4th-order high-pass as the 绘图 button does, and
-captures the on-screen window with ``screencapture`` (``QWidget.grab`` paints
+captures the on-screen window (file card Fs included) with ``screencapture`` (``QWidget.grab`` paints
 translucent panels black). A curve that filtered also gets a 1 s zoom shot.
 ``OUT_DIR/report.json`` records companions, issues, notes and status text.
 """
@@ -41,6 +41,7 @@ QSettings.setPath(QSettings.IniFormat, QSettings.SystemScope, tmp)
 
 from tests._helpers.import_tasks import wait_for_imports
 from mf4_analyzer.ui.main_window import MainWindow
+from mf4_analyzer.ui.file_navigator import _FileRow
 
 def pump(sec):
     end = time.time() + sec
@@ -71,13 +72,16 @@ for idx, fp in enumerate(files):
     zoom_name = None
     if any(len(r) >= 8 and isinstance(r[7], dict) and r[7].get("companion_of") for r in result.rows):
         canvas = win.chart_stack.focused_canvas()
-        canvas.set_xlim(100.0, 101.0); pump(1.5)
-        zoom_name = name.replace(".png", "-zoom-100s.png")
+        t_arr = fd.time_array
+        lo = min(100.0, float(t_arr[0] + t_arr[-1]) / 2.0)
+        canvas.set_xlim(lo, lo + 1.0); pump(1.5)
+        zoom_name = name.replace(".png", f"-zoom-{lo:.0f}s.png")
         g = win.frameGeometry()
         subprocess.run(["screencapture", "-x", "-R", f"{g.x()},{g.y()},{g.width()},{g.height()}",
                         str(out / zoom_name)])
     report["runs"].append({
         "file": Path(fp).name, "channel": ch, "file_fs": float(fd.fs),
+        "file_card": [row._lbl_meta.text() for row in win.navigator.findChildren(_FileRow)],
         "companions": sum(1 for r in result.rows if len(r) >= 8 and isinstance(r[7], dict) and r[7].get("companion_of")),
         "issues": [i.detail for i in result.issues],
         "filter_notes": [n.text() for n in result.filter_notes], "zoom_shot": zoom_name,

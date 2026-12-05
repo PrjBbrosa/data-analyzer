@@ -321,6 +321,7 @@ lesson by default.
 | [Probe pure-Python dependency fixes at runtime](probe-pure-python-dependency-fixes-at-runtime.md) | Shipping a small pure-Python dependency correction after verifying the official wheel contains the necessary native fixes. | See lesson |
 | [Live Cursor Arrows Respect Focused Pin Labels](live-cursor-arrows-respect-focused-pin-labels.md) | Adding application-level shortcuts that share keys with controls on a chart. | See lesson |
 | [Calibrate analysis gates on real files](analysis-gate-calibrate-on-real-files.md) | Adding or tightening a refusal tolerance in front of a filter or analysis, especially one copied from another validator. | `scripts/probe_time_filter_clock.py testdoc`; `pytest tests/test_analysis_signal_prepare.py tests/test_batch_preprocess.py` |
+| [Estimate Fs as the mean rate, not the median interval](analysis-fs-estimate-mean-not-median.md) | Computing a sampling rate from a time column, or rebuilding an analysis axis as `arange(n) / fs`. | `pytest tests/test_sampling_estimate.py tests/test_file_data_time_axis.py tests/test_batch_compute_time_axis.py` |
 
 ## Selection Rules
 

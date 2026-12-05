@@ -8,6 +8,8 @@
 - T3 的接入点改为 `batch_preprocess.preprocess_batch_signal` 第 6 步。这是批处理唯一真正执行用户滤波的地方；`batch_compute.apply_filter_if_enabled` 的生产调用方都传入已关闭的滤波参数。
 - 时间复位沿用 quality `time`，没有改名为 `reset`，以免影响下游消费者。
 
+**后续（同日，同一分支）**：用户裁决时间戳波动是记录误差、不是变速率采样。§3.1 的 `rate_drift` 拒绝和 16 周期上限已取消，`10.4-*` 也按平均采样率滤波；T4 已按 [采样率估计 Spec](../specs/2026-12-05-sampling-rate-estimate-spec.md) 与 [Plan](2026-12-05-sampling-rate-estimate-plan.md) 完成。
+
 ## 1. 现象
 
 用户在 v8.5.0 打开 `2.W04_360_1s_rt_11201724.mf4`（文件卡显示 513.3 Hz），时域开高通 100 Hz、4 阶，绘图后滤波曲线没有画出来。占位卡的提示是：
