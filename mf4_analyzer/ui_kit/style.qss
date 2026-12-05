@@ -2364,6 +2364,16 @@ Inspector QLabel#xaxisDropHintText {
     background-color: transparent;
 }
 
+Inspector QWidget#timeXaxisGroup {
+    background-color: transparent;
+}
+
+Inspector QToolButton#xaxisDropHintRestore {
+    font-size: 11px;
+    padding: 1px 5px;
+    min-height: 16px;
+}
+
 Inspector QToolButton#xaxisDropHintClose {
     background-color: transparent;
     border: none;
@@ -3066,6 +3076,14 @@ QFrame#cursorDisplayPopover {
     border-color: #d8e0eb;
     border-radius: 10px;
 }
+QFrame#cursorDisplayPopover QLabel,
+QFrame#cursorDisplayHint {
+    background-color: transparent;
+}
+QFrame#cursorDisplayDivider {
+    background-color: #e5eaf2;
+    border: none;
+}
 QLabel#cursorDisplayPopoverTitle {
     color: #172033;
     font-size: 13px;
@@ -3075,21 +3093,51 @@ QLabel#cursorDisplayPopoverGroup {
     color: #64748b;
     font-size: 10px;
     font-weight: 600;
-    padding-top: 4px;
+}
+QLabel#cursorDisplayRingLabel {
+    color: #172033;
+    font-size: 12px;
+    font-weight: 600;
+}
+QLabel#cursorDisplayRingIcon {
+    color: #168b81;
+    font-size: 14px;
+    font-weight: 700;
+}
+QLabel#cursorDisplayOptionTitle {
+    color: #475569;
+    font-size: 11px;
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption {
-    color: #334155;
-    spacing: 8px;
-    min-height: 22px;
+    background-color: #ffffff;
+    border: 1px solid #dce5ef;
+    border-radius: 5px;
+    color: #475569;
+    font-size: 11px;
+    min-height: 20px;
+    padding: 1px 4px;
+    spacing: 3px;
+}
+QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:checked {
+    background-color: #edf4ff;
+    border-color: #bed3f6;
+    color: #2455ac;
+}
+QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:hover,
+QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:focus {
+    border-color: #7d9cd5;
+}
+QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption::indicator {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+}
+QFrame#cursorDisplayPopover QToolButton[role="quiet"] {
+    padding: 0;
 }
 QLabel#cursorDisplayPopoverNote {
-    color: #64748b;
-    background-color: #f8fafc;
-    border-width: 1px;
-    border-style: solid;
-    border-color: #e5eaf2;
-    border-radius: 6px;
-    padding: 6px 8px;
+    color: #52657a;
+    font-size: 11px;
 }
 
 StatsStrip {

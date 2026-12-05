@@ -292,7 +292,7 @@ def test_quickref_documents_time_cursor_display_settings():
     row = next(row for row in group.rows if row.desc == "游标显示设置")
     assert "最小值点" in row.sub
     assert "最大值点" in row.sub
-    assert "Min / Max / Avg" in row.sub
+    assert "Max / Min / Avg / Δ" in row.sub
     assert "差值" in row.sub
     assert "数值" in row.sub
     assert "完整" in row.sub

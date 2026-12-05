@@ -713,7 +713,7 @@ def test_time_card_settings_button_stays_beside_cursor_segment_and_emits_options
     qapp.processEvents()
     popover = card.cursor_display_popover()
     assert popover.isVisible()
-    assert "双游标统计" in popover.context_note()
+    assert "读数采用的实测点" in popover.context_note()
     spy = QSignalSpy(card.cursor_display_options_changed)
     popover.checkbox("show_avg_value").click()
     assert len(spy) == 1
@@ -867,16 +867,33 @@ def test_custom_x_mini_defaults_to_delta_then_falls_back_to_avg():
     assert "Min=" in without_delta.tooltip
 
 
-def test_popover_places_delta_checkbox_after_avg_in_stats_group(qapp, qtbot):
+def test_popover_labels_stats_with_readout_symbols_and_marks_extrema(qapp, qtbot):
+    from mf4_analyzer.ui.cursor_display_model import (
+        CURSOR_MAX_MARKER_COLOR,
+        CURSOR_MIN_MARKER_COLOR,
+    )
+
     popover = CursorDisplayPopover()
     qtbot.addWidget(popover)
-    names = [name for name, _label in popover._LABELS]
+    names = [name for name, _label, _description in popover._LABELS]
     assert names[-2:] == ["show_avg_value", "show_delta_value"]
-    assert popover.checkbox("show_delta_value").text() == "显示差值"
     assert names.index("show_max_value") == 2
+    assert [popover.checkbox(name).text() for name in names[2:]] == [
+        "Max", "Min", "Avg", "Δ",
+    ]
+    assert "差值" in popover.checkbox("show_delta_value").accessibleName()
+    for name, color in (
+        ("show_max_point", CURSOR_MAX_MARKER_COLOR),
+        ("show_min_point", CURSOR_MIN_MARKER_COLOR),
+    ):
+        check = popover.checkbox(name)
+        image = check.icon().pixmap(check.iconSize()).toImage()
+        assert image.pixelColor(image.rect().center()).name() == color
 
 
 def test_popover_refit_drops_forced_min_height_when_note_hidden(qapp, qtbot):
+    from PyQt5.QtWidgets import QToolButton
+
     popover = CursorDisplayPopover()
     qtbot.addWidget(popover)
     popover.set_cursor_mode("single")
@@ -884,10 +901,9 @@ def test_popover_refit_drops_forced_min_height_when_note_hidden(qapp, qtbot):
     qapp.processEvents()
     qtbot.wait(30)
     tall = popover.height()
-    popover.set_cursor_mode("dual")
-    qapp.processEvents()
-    qtbot.wait(30)
-    assert popover.height() <= tall
+    close_hint = popover.findChild(QToolButton, "cursorDisplayHintClose")
+    close_hint.click()
+    qtbot.waitUntil(lambda: popover.height() < tall)
     hint = popover.sizeHint().expandedTo(popover.minimumSizeHint())
     assert popover.height() == hint.height()
     assert popover.height() == max(hint.height(), 0)
@@ -915,28 +931,72 @@ def test_sample_point_store_defaults_on_and_round_trips(tmp_path):
     assert store.load() is True
 
 
-def test_sample_point_switch_lives_in_the_cursor_popover_and_persists(qapp, qtbot, tmp_path):
+def test_ring_switch_syncs_split_and_preserves_saved_curve_preferences(qapp, qtbot, tmp_path):
+    from PyQt5.QtWidgets import QCheckBox
+
     from mf4_analyzer.ui.chart_stack import ChartStack
+    from mf4_analyzer.ui.chart_stack.cursor_display import SAMPLE_POINTS_SETTINGS_KEY
+    from mf4_analyzer.ui.widgets.pill_switch import PillSwitch
 
     ini = str(tmp_path / "stack.ini")
-    stack = ChartStack(cursor_settings=QSettings(ini, QSettings.IniFormat))
+    settings = QSettings(ini, QSettings.IniFormat)
+    settings.setValue(SAMPLE_POINTS_SETTINGS_KEY, False)
+    stack = ChartStack(cursor_settings=settings)
     qtbot.addWidget(stack)
-    card = stack._time_card
-    popover = card.cursor_display_popover()
-    check = popover.sample_points_checkbox()
-    assert check.text() == "显示采样点（放大时）"
-    assert check.isChecked() is True
-    assert stack.canvas_time.sample_points_enabled() is True
-    # the six cursor options are unchanged
-    assert [name for name, _label in popover._LABELS][-1] == "show_delta_value"
-
-    spy = QSignalSpy(card.cursor_display_options_changed)
-    check.click()
-    assert len(spy) == 0, "the curve switch is not a cursor option"
-    assert stack.sample_points_enabled() is False
+    popover = stack._time_card.cursor_display_popover()
+    primary = popover.findChild(PillSwitch, "cursorSampleRings")
+    assert primary.isChecked()
+    assert all(c.property("optionName") != "sample_points" for c in popover.findChildren(QCheckBox))
     assert stack.canvas_time.sample_points_enabled() is False
+    stack.enter_split()
+    secondary = stack._secondary_card.cursor_display_popover().findChild(
+        PillSwitch, "cursorSampleRings",
+    )
+    before = stack.cursor_display_options()
+    secondary.click()
+    assert not primary.isChecked()
+    assert stack.cursor_display_options() == before
+    assert stack.canvas_time.sample_points_enabled() is False
+    assert stack.secondary_canvas().sample_points_enabled() is False
 
     again = ChartStack(cursor_settings=QSettings(ini, QSettings.IniFormat))
     qtbot.addWidget(again)
     assert again.canvas_time.sample_points_enabled() is False
-    assert again._time_card.cursor_display_popover().sample_points_checkbox().isChecked() is False
+    reopened = again._time_card.cursor_display_popover()
+    assert not reopened.findChild(PillSwitch, "cursorSampleRings").isChecked()
+
+
+def test_cursor_hint_restores_and_tracks_time_axis_and_mode(qapp, qtbot, tmp_path):
+    from PyQt5.QtWidgets import QToolButton
+
+    from mf4_analyzer.ui.chart_stack import ChartStack
+    from mf4_analyzer.ui.time_xaxis import CursorXAxisContext
+
+    settings = QSettings(str(tmp_path / "hint.ini"), QSettings.IniFormat)
+    stack = ChartStack(cursor_settings=settings)
+    qtbot.addWidget(stack)
+    card = stack._time_card
+    popover = card.cursor_display_popover()
+    assert "空心圆标记游标读数" in popover.context_note()
+    card.set_cursor_mode("single")
+    popover.set_cursor_mode("single")
+    close = popover.findChild(QToolButton, "cursorDisplayHintClose")
+    restore = popover.findChild(QToolButton, "cursorDisplayHintRestore")
+    assert "临时取消吸附" in popover.context_note()
+    close.click()
+    assert not restore.isHidden()
+
+    again = ChartStack(cursor_settings=settings)
+    qtbot.addWidget(again)
+    reopened = again._time_card.cursor_display_popover()
+    reopened.set_cursor_mode("dual")
+    assert not reopened.findChild(QToolButton, "cursorDisplayHintRestore").isHidden()
+    restore.click()
+    assert "读数采用的实测点" in popover.context_note()
+    assert restore.isHidden()
+    popover.set_cursor_mode("dual")
+    assert "A / B 命中的实测点" in popover.context_note()
+    stack.canvas_time.set_cursor_x_axis_context(CursorXAxisContext(mode="channel"))
+    assert not popover.context_note()
+    stack.canvas_time.set_cursor_x_axis_context(None)
+    assert "A / B 命中的实测点" in popover.context_note()

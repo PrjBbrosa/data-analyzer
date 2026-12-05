@@ -80,7 +80,7 @@
                 <div class="instr">
                     <div class="blk reveal d3"><span class="k">▸</span><p><span class="ui">分屏</span>：每条曲线<b>各占一格</b>（多坐标轴堆叠）。</p></div>
                     <div class="blk reveal d4"><span class="k">▸</span><p><span class="ui">叠加</span>：多条曲线<b>叠在一张图</b>（共享坐标）。</p></div>
-                    <div class="blk reveal d5"><span class="k">▸</span><p><span class="ui">单游标</span> / <span class="ui">双游标</span>：在曲线上读数值、量差值。鼠标停在时间轴图上、离所在曲线的可见测量点约 8 像素以内时，单游标和双游标的 A/B 吸附到该点；放大后两点之间可以自由停放。按住 Option（Windows 为 Alt）完全不吸附，松开后游标留在原处，可直接按 P 固定。单游标对各通道读取最近测量点（等距取左）并画空心圆，完整模式可看采样时间和 Δt。范围外显示 ≈ 端点保持，不画圆。双游标只在 A/B 精确命中测量点的通道画圆；差值带 ≈ 时，悬浮可区分端点插值和端点保持。按 ←/→ 移动游标，↑/↓ 在 1 / 10 / 100 / 1000 点间调整步长。键盘接管时，步长显示在时间读数旁。按 P 可固定读数，不必先点。键盘接管时固定当前步进点。明显移动鼠标后恢复跟随。关游标不隐藏已固定。横坐标换成指定通道后，双游标按 X↑ / X↓ 分行统计，不再假装是时间区间。</p></div>
+                    <div class="blk reveal d5"><span class="k">▸</span><p><span class="ui">单游标</span> / <span class="ui">双游标</span>：在曲线上读数值、量差值。鼠标停在时间轴图上、离所在曲线的可见测量点约 8 像素以内时，单游标和双游标的 A/B 吸附到该点；放大后两点之间可以自由停放。按住 Option（Windows 为 Alt）完全不吸附，松开后游标留在原处，可直接按 P 固定。单游标对各通道读取最近测量点（等距取左）并画空心圆。采样时间偏离游标时，读数前显示 ≈。悬停读数面板可查看该通道的 Δt（采样时间减游标时间）和符号含义。范围外显示 ≈ 端点保持，不画圆。双游标只在 A/B 精确命中测量点的通道画圆；差值带 ≈ 时，悬浮可区分端点插值和端点保持。按 ←/→ 移动游标，↑/↓ 在 1 / 10 / 100 / 1000 点间调整步长。键盘接管时，步长显示在时间读数旁。按 P 可固定读数，不必先点。键盘接管时固定当前步进点。明显移动鼠标后恢复跟随。关游标不隐藏已固定。横坐标换成指定通道后，双游标按 X↑ / X↓ 分行统计，不再假装是时间区间。</p></div>
                 </div>
                 <div class="reveal d3">
                     <div class="tbar" style="margin-bottom:18px"><b class="on">分屏</b><b>叠加</b><b>单游标</b><b>双游标</b></div>
@@ -192,7 +192,7 @@
             <div class="step-head reveal d2"><span class="big">+</span><h2>读数、切换和关闭都不容易误触</h2></div>
             <div class="step-grid">
                 <div class="instr">
-                    <div class="blk reveal d3"><span class="k">①</span><p><span class="ui">游标显示设置</span>可分别开关最小值点、最大值点，以及双游标的 Min / Max / Avg / 差值；<span class="ui">−</span> 收成 mini 后，完整读数仍在提示中。</p></div>
+                    <div class="blk reveal d3"><span class="k">①</span><p><span class="ui">游标显示设置</span>可以显示或隐藏吸附点圆圈，也可单独调整双游标的极值标记与 Min / Max / Avg / 差值。底部提示收起后可点 ⓘ 恢复。<span class="ui">−</span> 收成 mini 后，完整读数仍在提示中。</p></div>
                     <div class="blk reveal d4"><span class="k">②</span><p><span class="ui">View 色标关闭</span>：当前 View 悬停色标会出现 ×；其他 View 先点一次只切换，移出再进入后才可关闭。</p></div>
                     <div class="blk reveal d5"><span class="k">③</span><p>右侧 <span class="ui">⋯</span> 始终能管理全部 View；窄窗口会显示 <span class="ui">»N</span>。Windows/Linux 用 Ctrl+Tab 切 View；macOS 界面显示为 Meta+Tab，实际按 Control+Tab（⌃⇥）。图表复位是 Ctrl+R，Esc 每次只退出最内层临时状态。</p></div>
                 </div>

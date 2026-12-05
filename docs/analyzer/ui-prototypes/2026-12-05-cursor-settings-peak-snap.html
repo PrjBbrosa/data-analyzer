@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceLab · 游标设置</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #182940;
+    --muted: #566a82;
+    --hairline: #e5ebf2;
+    --accent: #2362d4;
+    --selected: #edf4ff;
+    --signal: #168b81;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    color: var(--ink);
+    background: #edf2f8;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+  button, input { font: inherit; }
+  button { color: inherit; cursor: pointer; }
+  :is(button, canvas):focus-visible, label:has(input:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .workspace {
+    width: min(100%, 960px);
+    position: relative;
+    background: #fff;
+    border: 1px solid #cfdaea;
+    border-radius: 15px;
+    box-shadow: 0 22px 64px #1a436319, 0 2px 5px #1a436308;
+  }
+  .toolbar, .chart-legend, .readout, .mode, .panel-header, .switch-row {
+    display: flex;
+    align-items: center;
+  }
+  .toolbar {
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 62px;
+    padding: 0 17px 0 22px;
+    background: #f8fafd;
+    border-bottom: 1px solid #dde6f0;
+    border-radius: 14px 14px 0 0;
+  }
+  .toolbar h1 { margin: 0; font-size: 15px; font-weight: 650; }
+  .actions { display: flex; align-items: center; gap: 10px; }
+  .mode {
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid #e0e7f0;
+    border-radius: 7px;
+    background: #edf2f8;
+  }
+  .mode button {
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 4px 9px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .mode button[aria-pressed="true"] {
+    color: var(--ink);
+    background: #fff;
+    border-color: #dde6f0;
+    box-shadow: 0 1px 2px #18294010;
+  }
+  .settings-button, .close-button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    background: transparent;
+  }
+  .settings-button {
+    width: 34px;
+    height: 34px;
+    border: 1px solid #dce5f0;
+    border-radius: 7px;
+    color: var(--muted);
+  }
+  .settings-button[aria-expanded="true"] {
+    color: var(--accent);
+    background: #e8f1ff;
+    border-color: #bed4fa;
+  }
+  .adjust { display: grid; gap: 4px; }
+  .adjust i { position: relative; width: 14px; height: 1px; background: currentColor; }
+  .adjust i::after {
+    content: ""; position: absolute; top: -2px; left: 3px; height: 5px; width: 2px;
+    background: currentColor; border-radius: 1px;
+  }
+  .adjust i:nth-child(2)::after { left: 9px; }
+  .chart-legend {
+    gap: 8px;
+    padding: 17px 24px 0;
+    color: #435872;
+    font-size: 12px;
+    font-weight: 550;
+  }
+  .signal-key { width: 15px; height: 2px; background: var(--signal); }
+  .plot { width: 100%; height: 290px; display: block; touch-action: pan-y; cursor: crosshair; }
+  .plot:focus-visible { outline-offset: -3px; }
+  .readout {
+    min-height: 59px;
+    padding: 10px 23px;
+    border-top: 1px solid var(--hairline);
+    gap: 22px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .readout span { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+  .readout strong { color: var(--ink); font-weight: 650; }
+  .panel {
+    position: absolute;
+    z-index: 1;
+    top: 57px;
+    right: 16px;
+    width: 292px;
+    background: #fff;
+    border: 1px solid #ccd8e8;
+    border-radius: 11px;
+    box-shadow: 0 12px 32px #203f6630, 0 2px 6px #203f6610;
+  }
+  .panel-header {
+    justify-content: space-between;
+    min-height: 47px;
+    padding: 0 12px 0 15px;
+    margin: 0;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .panel-header h2 { margin: 0; font-size: 15px; font-weight: 670; }
+  .close-button {
+    width: 26px; height: 26px; border: 0; border-radius: 5px;
+    color: var(--muted); font-size: 20px; line-height: 1;
+  }
+  .close-button:hover { background: #edf2f8; }
+  .switch-row {
+    position: relative;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    padding: 12px 15px;
+    min-height: 47px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .switch-title { display: inline-flex; align-items: center; gap: 8px; }
+  .ring-icon { width: 10px; height: 10px; border: 2px solid var(--signal); border-radius: 50%; }
+  .switch-row:hover { background: #f8fafd; }
+  .switch-row:focus-within { outline-offset: -3px; }
+  .switch-row input, .chip input {
+    position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none;
+  }
+  .track {
+    display: inline-block; position: relative; width: 32px; height: 18px;
+    flex: 0 0 32px;
+    background: #657991;
+    border-radius: 10px;
+  }
+  .track::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: #fff;
+    transition: transform 120ms ease;
+  }
+  input:checked + .track { background: var(--accent); }
+  input:checked + .track::after { transform: translateX(14px); }
+  .dual-options { padding: 10px 15px 12px; border-top: 1px solid var(--hairline); }
+  .dual-options h3 { color: var(--muted); margin: 0 0 7px; font-size: 11px; font-weight: 600; }
+  .option-row { display: flex; align-items: center; gap: 5px; }
+  .option-row + .option-row { margin-top: 6px; }
+  .option-title { flex: 0 0 57px; color: #465b74; font-size: 12px; }
+  .chip {
+    position: relative;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+    min-height: 28px;
+    padding: 0 6px;
+    border: 1px solid #dce5ef;
+    border-radius: 5px;
+    background: #fff;
+    color: #465b74;
+    white-space: nowrap;
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .chip:hover { border-color: #96abd0; }
+  .chip:has(input:checked) { background: var(--selected); color: #2455ac; border-color: #bed3f6; }
+  .chip i {
+    width: 6px; height: 6px; display: inline-block; color: currentColor;
+    border: 1px solid currentColor; border-radius: 50%; opacity: .72;
+  }
+  .chip:has(input:checked) i {
+    width: 7px; height: 4px; border-radius: 0; border-width: 0 0 1.4px 1.4px;
+    transform: translateY(-1px) rotate(-45deg); opacity: 1;
+  }
+  @media (max-width: 670px) {
+    body { padding: 12px; }
+    .toolbar { padding-inline: 13px; min-height: 54px; }
+    .chart-legend { padding-left: 14px; }
+    .plot { height: 220px; }
+    .readout { padding-inline: 13px; gap: 7px 14px; }
+    .panel {
+      position: relative; top: auto; right: auto;
+      width: min(292px, calc(100% - 22px)); margin: 0 auto 12px;
+    }
+  }
+  @media (max-width: 360px) {
+    .option-row { gap: 4px; }
+    .option-title { flex-basis: 52px; }
+    .chip { padding-inline: 4px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .track::after { transition: none; } }
+</style>
+</head>
+<body>
+<main class="workspace">
+  <header class="toolbar">
+    <h1>时域波形</h1>
+    <div class="actions">
+      <div class="mode" role="group" aria-label="游标模式">
+        <button type="button" id="single" aria-pressed="true">单游标</button>
+        <button type="button" id="dual" aria-pressed="false">双游标</button>
+      </div>
+      <button type="button" class="settings-button" id="settings" aria-label="游标设置" title="游标设置" aria-expanded="true" aria-controls="panel">
+        <span class="adjust" aria-hidden="true"><i></i><i></i><i></i></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="chart-legend"><span class="signal-key" aria-hidden="true"></span>横向加速度（m/s²）</div>
+  <canvas class="plot" id="plot" tabindex="0" role="slider" aria-label="波形游标" aria-valuemin="0" aria-valuemax="8" aria-valuenow="2.52" aria-describedby="plot-help"></canvas>
+  <span hidden id="plot-help">在图中移动指针或用方向键移动游标。双游标模式可拖动 A、B，键盘用 A 或 B 选中端点。</span>
+  <div class="readout" id="readout"></div>
+
+  <section class="panel" id="panel" aria-labelledby="panel-title">
+    <header class="panel-header">
+      <h2 id="panel-title">游标设置</h2>
+      <button type="button" class="close-button" id="close" aria-label="关闭游标设置" title="关闭">×</button>
+    </header>
+
+    <label class="switch-row" title="显示单游标或 A、B 处的吸附点">
+      <span class="switch-title"><span class="ring-icon" aria-hidden="true"></span>吸附点圆圈</span>
+      <input type="checkbox" role="switch" id="cursor-rings" checked>
+      <span class="track" aria-hidden="true"></span>
+    </label>
+
+    <section class="dual-options" aria-labelledby="dual-options-title">
+      <h3 id="dual-options-title">双游标</h3>
+      <div class="option-row" role="group" aria-labelledby="marker-title">
+        <span class="option-title" id="marker-title">极值标记</span>
+        <label class="chip"><input type="checkbox" id="max-marker" aria-label="标记最大值点"><i aria-hidden="true"></i>最大点</label>
+        <label class="chip"><input type="checkbox" id="min-marker" aria-label="标记最小值点"><i aria-hidden="true"></i>最小点</label>
+      </div>
+      <div class="option-row" role="group" aria-labelledby="stats-title">
+        <span class="option-title" id="stats-title">统计读数</span>
+        <label class="chip"><input type="checkbox" id="max-stat" aria-label="显示最大值" checked><i aria-hidden="true"></i>最大</label>
+        <label class="chip"><input type="checkbox" id="min-stat" aria-label="显示最小值" checked><i aria-hidden="true"></i>最小</label>
+        <label class="chip"><input type="checkbox" id="avg-stat" aria-label="显示平均值" checked><i aria-hidden="true"></i>平均</label>
+        <label class="chip"><input type="checkbox" id="delta-stat" aria-label="显示差值" checked><i aria-hidden="true"></i>差值</label>
+      </div>
+    </section>
+
+  </section>
+</main>
+
+<script>
+  const byId = id => document.getElementById(id);
+  const plot = byId("plot");
+  const panel = byId("panel");
+  const settings = byId("settings");
+  const readout = byId("readout");
+  const ctx = plot.getContext("2d");
+
+  const step = .04;
+  const end = 8;
+  const signalColor = "#168b81";
+  const exp = (t, center, width) => Math.exp(-(((t - center) / width) ** 2));
+  const samples = Array.from({length: 201}, (_, index) => {
+    const t = index * step;
+    const y = .31 * Math.sin(4.2 * t) + .10 * Math.sin(15 * t)
+      + 3.23 * exp(t, 2.64, .36) - 1.78 * exp(t, 3.12, .27)
+      + .98 * exp(t, 3.66, .39) + 1.03 * exp(t, 5.08, .62) * Math.sin(7.1 * (t - 4.38))
+      - .47 * exp(t, 6.21, .36);
+    return {t, y};
+  });
+  const targets = {A: 2.52, B: 4.16};
+  let mode = "single";
+  let active = "A";
+  let dragging = false;
+  let geometry;
+
+  function resolveCursor(time) {
+    return samples[Math.round(time / step)];
+  }
+
+  function line(points, color, width = 1, dash = []) {
+    ctx.beginPath();
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    for (const [i, [x, y]] of points.entries()) {
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function circle(x, y, radius, fill, stroke = null) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+
+  function draw() {
+    const w = plot.clientWidth;
+    const h = plot.clientHeight;
+    if (!w || !h) return;
+    const dpr = window.devicePixelRatio || 1;
+    const pixelWidth = Math.round(w * dpr);
+    const pixelHeight = Math.round(h * dpr);
+    if (plot.width !== pixelWidth || plot.height !== pixelHeight) {
+      plot.width = pixelWidth;
+      plot.height = pixelHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    const left = w < 500 ? 35 : 56;
+    const top = 20;
+    const bottom = h - 37;
+    const width = w - left - (w < 500 ? 25 : 45);
+    geometry = {left, width};
+    const x = t => left + t / end * width;
+    const y = value => bottom - (value + 2) / 6 * (bottom - top);
+    const cursorA = resolveCursor(targets.A);
+    const cursorB = resolveCursor(targets.B);
+    const cursors = mode === "dual" ? {A: cursorA, B: cursorB} : {A: cursorA};
+
+    ctx.font = '11px ui-monospace, Menlo, monospace';
+    ctx.fillStyle = "#566a82";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    for (let value = -2; value <= 4; value++) {
+      line([[left, y(value)], [x(end), y(value)]], value === 0 ? "#cbd9e7" : "#e9eff5");
+      ctx.fillText(String(value), left - 10, y(value));
+    }
+    ctx.textAlign = "center";
+    for (let t = 0; t <= end; t += w < 500 ? 2 : 1) {
+      line([[x(t), top], [x(t), bottom]], "#e9eff5");
+      ctx.fillText(t === end ? `${t} s` : String(t), x(t), bottom + 18);
+    }
+    if (mode === "dual") {
+      ctx.fillStyle = "#2362d412";
+      ctx.fillRect(Math.min(x(cursorA.t), x(cursorB.t)), top, Math.abs(x(cursorB.t) - x(cursorA.t)), bottom - top);
+    }
+
+    const points = samples.map(point => [x(point.t), y(point.y)]);
+    line(points, signalColor, 1.75);
+
+    const showRings = byId("cursor-rings").checked;
+    for (const [name, point] of Object.entries(cursors)) {
+      const px = x(point.t);
+      const py = y(point.y);
+      const color = name === "A" ? "#2362d4" : "#6c579c";
+      line([[px, top], [px, bottom]], color, 1, [4, 4]);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(px - 9, top - 14, 18, 15, 3);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.fillText(name, px, top - 6);
+      if (showRings) circle(px, py, 5, "#fff", signalColor);
+    }
+
+    const metric = (label, value) => `<span>${label} <strong>${value}</strong></span>`;
+    let values = metric("A", `${cursorA.t.toFixed(2)} s`);
+    if (mode === "dual") {
+      const start = Math.round(Math.min(cursorA.t, cursorB.t) / step);
+      const finish = Math.round(Math.max(cursorA.t, cursorB.t) / step);
+      const range = samples.slice(start, finish + 1);
+      const max = range.reduce((a, b) => a.y >= b.y ? a : b);
+      const min = range.reduce((a, b) => a.y <= b.y ? a : b);
+      const stats = {
+        max: max.y,
+        min: min.y,
+        avg: range.reduce((sum, point) => sum + point.y, 0) / range.length,
+        delta: cursorB.y - cursorA.y,
+      };
+      if (byId("max-marker").checked) {
+        ctx.save();
+        ctx.translate(x(max.t), y(max.y));
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = "#c4474a";
+        ctx.fillRect(-3.5, -3.5, 7, 7);
+        ctx.strokeStyle = "#fff";
+        ctx.strokeRect(-3.5, -3.5, 7, 7);
+        ctx.restore();
+      }
+      if (byId("min-marker").checked) circle(x(min.t), y(min.y), 4, "#2d8062", "#fff");
+      values += metric("B", `${cursorB.t.toFixed(2)} s`);
+      for (const [name, label] of [["max", "最大"], ["min", "最小"], ["avg", "平均"], ["delta", "差值"]]) {
+        if (byId(`${name}-stat`).checked) values += metric(label, stats[name].toFixed(2));
+      }
+    } else {
+      values += metric("加速度", `${cursorA.y.toFixed(2)} m/s²`);
+    }
+    const point = cursors[active];
+    if (readout.innerHTML !== values) readout.innerHTML = values;
+    plot.setAttribute("aria-valuenow", point.t.toFixed(2));
+    plot.setAttribute("aria-valuetext", `游标 ${active}，${point.t.toFixed(2)} 秒`);
+  }
+
+  const clampTime = t => Math.max(0, Math.min(end, t));
+  const pointerTime = event => clampTime((event.clientX - plot.getBoundingClientRect().left - geometry.left) / geometry.width * end);
+  function positionCursor(time) {
+    targets[active] = time;
+    draw();
+  }
+
+  plot.addEventListener("pointermove", event => {
+    if (mode === "single" || dragging) positionCursor(pointerTime(event));
+  });
+  plot.addEventListener("pointerdown", event => {
+    const t = pointerTime(event);
+    if (mode === "dual") {
+      active = Math.abs(resolveCursor(targets.A).t - t) <= Math.abs(resolveCursor(targets.B).t - t) ? "A" : "B";
+    }
+    dragging = true;
+    plot.setPointerCapture(event.pointerId);
+    positionCursor(t);
+  });
+  plot.addEventListener("lostpointercapture", () => { dragging = false; });
+  plot.addEventListener("keydown", event => {
+    const key = event.key.toLowerCase();
+    if (mode === "dual" && (key === "a" || key === "b")) {
+      active = key.toUpperCase();
+      draw();
+      return;
+    }
+    const directions = {arrowright: 1, arrowup: 1, arrowleft: -1, arrowdown: -1};
+    if (!(key in directions) && key !== "home" && key !== "end") return;
+    event.preventDefault();
+    const time = resolveCursor(targets[active]).t;
+    if (key === "home" || key === "end") positionCursor(key === "home" ? 0 : end);
+    else positionCursor(clampTime(time + directions[key] * step));
+  });
+
+  for (const name of ["single", "dual"]) {
+    byId(name).addEventListener("click", () => {
+      mode = name;
+      active = "A";
+      byId("single").setAttribute("aria-pressed", mode === "single");
+      byId("dual").setAttribute("aria-pressed", mode === "dual");
+      draw();
+    });
+  }
+
+  function setPanel(open, restoreFocus = false) {
+    panel.hidden = !open;
+    settings.setAttribute("aria-expanded", open);
+    if (restoreFocus) settings.focus();
+  }
+  settings.addEventListener("click", () => setPanel(panel.hidden));
+  byId("close").addEventListener("click", () => setPanel(false, true));
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !panel.hidden) setPanel(false, true);
+  });
+  panel.addEventListener("change", draw);
+  new ResizeObserver(draw).observe(plot);
+  draw();
+</script>
+</body>
+</html>

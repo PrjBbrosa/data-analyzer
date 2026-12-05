@@ -36,6 +36,8 @@ from mf4_analyzer.signal.custom_x_paths import (
     sample_custom_x_dual_delta_from_paths,
 )
 from mf4_analyzer.ui.cursor_display_model import (
+    CURSOR_MAX_MARKER_COLOR,
+    CURSOR_MIN_MARKER_COLOR,
     CursorDisplayBranch,
     CursorDisplayChannel,
     CursorDisplayOptions,
@@ -170,6 +172,7 @@ class CursorController(_CanvasBackref):
         "_x_axis_context",
         "_native_sample_markers",
         "_dual_sample_markers",
+        "_sample_rings_visible",
         "visible",
         "dual",
         "ax",
@@ -241,6 +244,7 @@ class CursorController(_CanvasBackref):
         self._x_axis_context = None
         self._native_sample_markers = []
         self._dual_sample_markers = []
+        self._sample_rings_visible = True
 
     @property
     def visible(self):
@@ -804,9 +808,9 @@ class CursorController(_CanvasBackref):
             handle = pair[0]
             points = points_by_handle.setdefault(handle, [])
             if options.show_min_point:
-                points.append((min_x, min_y, "#16a34a", "o"))
+                points.append((min_x, min_y, CURSOR_MIN_MARKER_COLOR, "o"))
             if options.show_max_point:
-                points.append((max_x, max_y, "#dc2626", "d"))
+                points.append((max_x, max_y, CURSOR_MAX_MARKER_COLOR, "d"))
         for marker, handle in zip(markers, [
             h for h in self.axes_list if not getattr(h, "placeholder", False)
         ]):
@@ -1299,22 +1303,23 @@ class CursorController(_CanvasBackref):
         read_mode = ""
         record_indices = ()
         diagnostic = ""
-        if sample.measured:
+        held = sample.mode == "endpoint_hold"
+        if sample.measured or held:
             sample_time = sample.t
-            if native is not None:
-                read_mode = "nearest"
-                record_indices = sample.reading.record_indices
-            else:
+            if native is None:
                 origin = self._sample_origins.get(channel_key)
                 offset = origin.offset_at(sample.index) if origin is not None else 0.0
                 if offset:
                     sample_time += offset
                     read_mode = "shared-sample"
-            sample_delta = sample_time - x
+            elif sample.measured:
+                read_mode = "nearest"
+                record_indices = sample.reading.record_indices
+            if held:
+                read_mode = "endpoint-hold"
+            sample_delta = sample_time - x if sample_time is not None else None
             if native is None and not sample_delta and not read_mode:
                 sample_delta = None
-        elif sample.mode == "endpoint_hold":
-            read_mode = "endpoint-hold"
         elif isinstance(sample, _NativeCursorSampleRead):
             read_mode = "nearest"
             record_indices = sample.reading.record_indices
@@ -1419,6 +1424,21 @@ class CursorController(_CanvasBackref):
     def _ensure_native_sample_markers(self):
         return self._ensure_sample_ring_markers("_native_sample_markers")
 
+    def set_sample_rings_visible(self, visible):
+        visible = bool(visible)
+        if self._sample_rings_visible == visible:
+            return
+        self._sample_rings_visible = visible
+
+        def update_marker(marker):
+            # Keep the latest positions while hidden so revealing the rings
+            # needs neither a new pointer event nor another cursor read.
+            xs, _ = marker.getData()
+            marker.setVisible(visible and xs is not None and xs.size > 0)
+
+        for marker in (*self._native_sample_markers, *self._dual_sample_markers):
+            self._run_marker_cleanup(marker, lambda item=marker: update_marker(item))
+
     def _ensure_sample_ring_markers(self, attr_name):
         """One ring ScatterPlotItem per real ViewBox, stored on ``attr_name``."""
         markers = getattr(self, attr_name, [])
@@ -1486,7 +1506,7 @@ class CursorController(_CanvasBackref):
                 pen=[pg.mkPen(color, width=2) for color in colors[id(marker)]],
                 brush=fill,
             )
-            marker.setVisible(True)
+            marker.setVisible(self._sample_rings_visible)
 
     def _collect_single_cursor_payload(self, x):
         """Return ``(html_parts, rows)`` for one X without emitting or drawing."""
@@ -1544,7 +1564,7 @@ class CursorController(_CanvasBackref):
             if sample.value is not None:
                 parts.append(_format_single_cursor_channel_html(
                     ch, sample.value, unit_s, color,
-                    approximate=sample.mode == "endpoint_hold",
+                    approximate=row.single_value_approximate,
                 ))
             if sample.measured:
                 rings.append((channel_key, sample.t, sample.value, color))

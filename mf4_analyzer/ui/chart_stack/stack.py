@@ -164,8 +164,7 @@ class ChartStack(QWidget):
         self._time_card = TimeChartCard(self.canvas_time)
         self.canvas_time.set_cursor_display_options(self._cursor_display_options)
         self._time_card.set_cursor_display_options(self._cursor_display_options)
-        self.canvas_time.set_sample_points_enabled(self._sample_points_enabled)
-        self._time_card.set_sample_points_enabled(self._sample_points_enabled)
+        self._init_time_cursor_preferences(self._time_card)
         self._primary_plot_mode = self._time_card.plot_mode()
         self._primary_cursor_mode = self._time_card.cursor_mode()
         self._time_page = QWidget(self.stack)
@@ -421,9 +420,6 @@ class ChartStack(QWidget):
                 self._on_cursor_display_options_changed,
                 source_card=self._time_card,
             )
-        )
-        self._time_card.sample_points_changed.connect(
-            self._on_sample_points_changed
         )
         self._time_card.cursor_display_popover_geometry_changed.connect(
             partial(
@@ -1208,13 +1204,7 @@ class ChartStack(QWidget):
             self._secondary_card.set_cursor_display_options(
                 self._cursor_display_options
             )
-            canvas.set_sample_points_enabled(self._sample_points_enabled)
-            self._secondary_card.set_sample_points_enabled(
-                self._sample_points_enabled
-            )
-            self._secondary_card.sample_points_changed.connect(
-                self._on_sample_points_changed
-            )
+            self._init_time_cursor_preferences(self._secondary_card)
             self._secondary_card.detach_toolbar(self._secondary_card).hide()
             self._secondary_card.detach_bottom_hint_bar(self._secondary_card).hide()
             self._set_secondary_time_controls_enabled(False)
@@ -3088,16 +3078,28 @@ class ChartStack(QWidget):
     def sample_points_enabled(self):
         return self._sample_points_enabled
 
-    def _on_sample_points_changed(self, enabled):
-        """One switch for both time panes; persisted (spec 2026-12-04 §4.2)."""
-        self._sample_points_enabled = bool(enabled)
-        self._sample_point_store.save(self._sample_points_enabled)
+    def _init_time_cursor_preferences(self, card):
+        popover = card.cursor_display_popover()
+        rings = self._cursor_display_store.load_sample_rings()
+        card.canvas.set_sample_points_enabled(self._sample_points_enabled)
+        card.canvas.set_cursor_sample_rings_visible(rings)
+        popover.set_sample_rings_visible(rings)
+        popover.set_hint_visible(self._cursor_display_store.load_hint())
+        popover.sample_rings_changed.connect(self._on_cursor_sample_rings_changed)
+        popover.hint_visibility_changed.connect(self._on_cursor_hint_changed)
+
+    def _on_cursor_sample_rings_changed(self, visible):
+        self._cursor_display_store.save_sample_rings(visible)
         for card in (self._time_card, self._secondary_card):
             if card is not None:
-                card.set_sample_points_enabled(self._sample_points_enabled)
-        for canvas in (self.canvas_time, self.secondary_canvas()):
-            if canvas is not None:
-                canvas.set_sample_points_enabled(self._sample_points_enabled)
+                card.canvas.set_cursor_sample_rings_visible(visible)
+                card.cursor_display_popover().set_sample_rings_visible(visible)
+
+    def _on_cursor_hint_changed(self, visible):
+        self._cursor_display_store.save_hint(visible)
+        for card in (self._time_card, self._secondary_card):
+            if card is not None:
+                card.cursor_display_popover().set_hint_visible(visible)
 
     def _on_cursor_display_popover_geometry_changed(
         self, geometry, *, source_card

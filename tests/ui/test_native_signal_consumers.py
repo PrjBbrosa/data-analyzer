@@ -1629,7 +1629,7 @@ def test_single_readout_is_one_row_per_channel_without_status_rows(native_file, 
         canvas.close()
 
 
-def test_nearby_records_show_offset_without_approximation(native_file, qapp):
+def test_nearby_records_mark_approximation_and_explain_offset(native_file, qapp):
     canvas = _pair_dup_canvas(native_file, ["pair", "anchor"])
     try:
         # 1.0 is a record of both "pair" and "anchor": exact, no ≈
@@ -1643,9 +1643,12 @@ def test_nearby_records_show_offset_without_approximation(native_file, qapp):
             for block in projection.blocks
         }
         assert not texts["pair"].startswith("≈")
-        assert not texts["anchor"].startswith("≈ ")
-        assert "最近记录与游标相差 −10 ms" in projection.tooltip
-        assert projection.tooltip.count("最近记录与游标相差") == 1
+        assert texts["anchor"].startswith("≈ ")
+        assert "anchor" in projection.sample_tooltip
+        assert "pair" not in projection.sample_tooltip
+        assert "Δt −10 ms" in projection.sample_tooltip
+        assert "采样时间 − 游标时间" in projection.sample_tooltip
+        assert "≈ 取最近实测点" in projection.sample_tooltip
     finally:
         canvas.close()
 
@@ -1684,6 +1687,10 @@ def test_endpoint_hold_and_multiple_records_keep_their_state(native_file, qapp):
         far = {row.channel_label: row for row in canvas.evaluate_single_cursor(5.0)}
         assert far["pair"].current_value == 14.0
         assert far["pair"].read_mode == "endpoint-hold"
+        held = _project((far["pair"],), mini=True)
+        assert held.blocks[0].metric_texts[0].startswith("≈ ")
+        assert "≈ 端点保持" in held.sample_tooltip
+        assert "Δt" in held.sample_tooltip
     finally:
         canvas.close()
 

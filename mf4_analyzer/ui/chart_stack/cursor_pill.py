@@ -1449,7 +1449,6 @@ class CursorPill(QFrame):
                 visible_count=self._visible_channel_count,
                 header_overrides=header_overrides,
             ))
-        self._clear_content_tooltip()
         self._detail.setVisible(bool(projection.blocks))
         self._detail.updateGeometry()
         if self.layout() is not None:

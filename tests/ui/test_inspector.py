@@ -1047,6 +1047,30 @@ def test_persistent_top_xaxis_drop_hint_dismisses_and_persists(qapp, qtbot):
     assert again._xaxis_drop_hint.isHidden() is True
 
 
+def test_xaxis_drop_hint_can_restore_a_previously_dismissed_preference(qapp, qtbot):
+    from mf4_analyzer.ui.inspector_sections import PersistentTop
+    from mf4_analyzer.ui.inspector_sections._helpers import _preset_settings
+
+    settings = _preset_settings()
+    settings.setValue(PersistentTop._DROP_HINT_DISMISSED_KEY, True)
+    pt = PersistentTop()
+    qtbot.addWidget(pt)
+    pt.show()
+    assert pt._xaxis_drop_hint.isHidden()
+    assert pt.btn_xaxis_drop_hint_restore.isVisible()
+    pt.btn_xaxis_drop_hint_restore.click()
+    assert pt._xaxis_drop_hint.isVisible()
+    assert pt.btn_xaxis_drop_hint_restore.isHidden()
+    assert not settings.contains(PersistentTop._DROP_HINT_DISMISSED_KEY)
+    pt.set_xaxis_mode("channel")
+    assert pt._xaxis_drop_hint.isVisible()
+
+    reopened = PersistentTop()
+    qtbot.addWidget(reopened)
+    reopened.show()
+    assert reopened._xaxis_drop_hint.isVisible()
+
+
 def test_inspector_relays_xaxis_drop_hint_dismissed(qapp, qtbot):
     from mf4_analyzer.ui.inspector import Inspector
 
@@ -2650,7 +2674,7 @@ def test_persistent_top_collapser_toggle_reveals_groups(qapp):
 def test_inspector_hides_persistent_top_for_analysis_modes(qapp, qtbot):
     """Analysis modes own their time/axis controls inside contextual cards, so
     the global time-domain chart settings block should not take space."""
-    from PyQt5.QtWidgets import QGroupBox
+    from PyQt5.QtWidgets import QWidget
     from mf4_analyzer.ui.inspector import Inspector
 
     inspector = Inspector()
@@ -2658,10 +2682,7 @@ def test_inspector_hides_persistent_top_for_analysis_modes(qapp, qtbot):
     inspector.show()
     try:
         qapp.processEvents()
-        xaxis_group = next(
-            group for group in inspector.top.findChildren(QGroupBox)
-            if group.title() == "横坐标"
-        )
+        xaxis_group = inspector.top.findChild(QWidget, "timeXaxisGroup")
 
         inspector.set_mode("time")
         assert xaxis_group.isVisible() is True

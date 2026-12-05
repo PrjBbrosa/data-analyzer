@@ -33,6 +33,7 @@ from ._helpers import (
     _LONG_FIELD_MAX_WIDTH,
     _configure_form,
     _fit_field,
+    _make_group_header,
     _no_buttons,
     _pair_field,
     _preset_settings,
@@ -184,11 +185,20 @@ class PersistentTop(QWidget):
 
         # ------- Card ①: Xaxis -------
         self._xaxis_card, xaxis_card_lay = _make_card("timeXaxisCard")
-        g = QGroupBox("横坐标")
+        g = QWidget()
+        g.setObjectName("timeXaxisGroup")
         self._xaxis_group = g
         fl = QFormLayout(g)
         _configure_form(fl)
         self._xaxis_form = fl
+        self.btn_xaxis_drop_hint_restore = QToolButton(g)
+        self.btn_xaxis_drop_hint_restore.setObjectName("xaxisDropHintRestore")
+        self.btn_xaxis_drop_hint_restore.setProperty("role", "quiet")
+        self.btn_xaxis_drop_hint_restore.setText("拖放提示")
+        self.btn_xaxis_drop_hint_restore.setAccessibleName("显示横坐标拖放提示")
+        self.btn_xaxis_drop_hint_restore.setCursor(Qt.PointingHandCursor)
+        self.btn_xaxis_drop_hint_restore.setFocusPolicy(Qt.StrongFocus)
+        fl.addRow(_make_group_header("横坐标", self.btn_xaxis_drop_hint_restore))
         self._xlabel_auto_from_channel = False
         self._curve_bound_xaxis_summary = ""
         self.combo_xaxis = QComboBox()
@@ -376,10 +386,10 @@ class PersistentTop(QWidget):
         self._update_range_rows_visible()
         self._sync_range_mode_chrome()
         self._remember_committed_range()
-        if _settings_bool(
+        dismissed = _settings_bool(
             _preset_settings(), self._DROP_HINT_DISMISSED_KEY, False,
-        ):
-            self._set_xaxis_drop_hint_visible(False)
+        )
+        self._set_xaxis_drop_hint_visible(not dismissed)
 
         # 2026-04-26 R3 紧凑化 fix-3: cap the short numeric fields so toggling
         # 时间范围 / 通道 visibility no longer makes the pane look wider.
@@ -431,6 +441,9 @@ class PersistentTop(QWidget):
         self.btn_xaxis_drop_hint_close.clicked.connect(
             self._dismiss_xaxis_drop_hint
         )
+        self.btn_xaxis_drop_hint_restore.clicked.connect(
+            self._restore_xaxis_drop_hint
+        )
         self.spin_xt.valueChanged.connect(self._emit_ticks)
         self.spin_yt.valueChanged.connect(self._emit_ticks)
         # Sync label field when user changes channel selection interactively.
@@ -463,7 +476,7 @@ class PersistentTop(QWidget):
         close_btn.setText("×")
         close_btn.setFixedSize(18, 18)
         close_btn.setCursor(Qt.PointingHandCursor)
-        close_btn.setFocusPolicy(Qt.NoFocus)
+        close_btn.setFocusPolicy(Qt.StrongFocus)
         close_btn.setToolTip("关闭此提示")
         close_btn.setAccessibleName("关闭横坐标拖放提示")
         self.btn_xaxis_drop_hint_close = close_btn
@@ -474,9 +487,16 @@ class PersistentTop(QWidget):
     def _dismiss_xaxis_drop_hint(self):
         self._set_xaxis_drop_hint_visible(False)
         _preset_settings().setValue(self._DROP_HINT_DISMISSED_KEY, True)
+        self.btn_xaxis_drop_hint_restore.setFocus()
         self.xaxis_drop_hint_dismissed.emit()
 
+    def _restore_xaxis_drop_hint(self):
+        _preset_settings().remove(self._DROP_HINT_DISMISSED_KEY)
+        self._set_xaxis_drop_hint_visible(True)
+        self.btn_xaxis_drop_hint_close.setFocus()
+
     def _set_xaxis_drop_hint_visible(self, visible):
+        self.btn_xaxis_drop_hint_restore.setVisible(not visible)
         _set_form_row_visible(
             self._xaxis_form, self._xaxis_drop_hint, bool(visible),
         )

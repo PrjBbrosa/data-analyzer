@@ -5,23 +5,30 @@ from __future__ import annotations
 from html import escape
 import json
 import math
+import sys
 from typing import Iterable
 import weakref
 
+import qtawesome as qta
 from PyQt5 import sip
-from PyQt5.QtCore import QRectF, QSettings, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QRectF, QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import (
     QCheckBox,
     QFrame,
+    QHBoxLayout,
     QLabel,
+    QToolButton,
     QVBoxLayout,
 )
 
 from ...ui_kit.dialog_geometry import fit_popover
 
+from .. import hints
 from ..pinned_cursor_facts import _finite, _frequency_sample_channel_kind
 from ..cursor_display_model import (
+    CURSOR_MAX_MARKER_COLOR,
+    CURSOR_MIN_MARKER_COLOR,
     CursorDisplayBlock,
     CursorDisplayBranch,
     CursorDisplayChannel,
@@ -36,6 +43,8 @@ from ..cursor_display_model import (
     enabled_value_fields,
 )
 from ..plot_helpers import cursor_result_source_count
+from ..widgets.pill_switch import PillSwitch, PillSwitchLabel
+from ..widgets.wrapped_hint import WrappedHintFrame
 
 _POPOVER_BG = QColor(255, 255, 255, 248)
 _POPOVER_BORDER = QColor("#d8e0eb")
@@ -44,6 +53,15 @@ _DOT_MARKER = "●"
 
 
 CURSOR_DISPLAY_SETTINGS_KEY = "charts/time_cursor/display_options_v1"
+_SAMPLE_RINGS_KEY = "charts/time_cursor/sample_rings_visible"
+_HINT_VISIBLE_KEY = "charts/time_cursor/hint_visible"
+
+
+def _load_enabled(settings, key):
+    raw = settings.value(key, True)
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() not in {"false", "0", "no", "off"}
 
 
 class CursorDisplaySettingsStore:
@@ -77,6 +95,20 @@ class CursorDisplaySettingsStore:
         )
         self._settings.sync()
 
+    def load_sample_rings(self):
+        return _load_enabled(self._settings, _SAMPLE_RINGS_KEY)
+
+    def save_sample_rings(self, visible):
+        self._settings.setValue(_SAMPLE_RINGS_KEY, bool(visible))
+        self._settings.sync()
+
+    def load_hint(self):
+        return _load_enabled(self._settings, _HINT_VISIBLE_KEY)
+
+    def save_hint(self, visible):
+        self._settings.setValue(_HINT_VISIBLE_KEY, bool(visible))
+        self._settings.sync()
+
 
 SAMPLE_POINTS_SETTINGS_KEY = "time_domain/sample_points"
 
@@ -88,17 +120,7 @@ class SamplePointSettingsStore:
         self._settings = settings if settings is not None else QSettings()
 
     def load(self) -> bool:
-        raw = self._settings.value(SAMPLE_POINTS_SETTINGS_KEY, None)
-        if raw is None:
-            return True
-        if isinstance(raw, bool):
-            return raw
-        text = str(raw).strip().lower()
-        if text in {"false", "0", "no", "off"}:
-            return False
-        if text in {"true", "1", "yes", "on"}:
-            return True
-        return True
+        return _load_enabled(self._settings, SAMPLE_POINTS_SETTINGS_KEY)
 
     def save(self, enabled: bool) -> None:
         self._settings.setValue(SAMPLE_POINTS_SETTINGS_KEY, bool(enabled))
@@ -172,30 +194,28 @@ _READ_NOTES = {
 }
 
 
-def _sample_offset(channel):
-    delta = channel.sample_delta_s
-    return delta if delta is not None and math.isfinite(delta) and delta != 0 else None
-
-
 def _single_time_value_text(channel, unit) -> str:
     multiple = _native_multiple_count(channel)
     if multiple:
         return f"×{multiple}"
     text = _formatted(channel.current_value, unit)
-    return f"{_NEAR} {text}" if channel.read_mode == "endpoint-hold" else text
+    return f"{_NEAR} {text}" if channel.single_value_approximate else text
 
 
-def _sample_note(channel):
-    if channel.read_mode in _READ_NOTES:
-        return _READ_NOTES[channel.read_mode]
+def _single_sample_note(channel):
+    if not channel.single_value_approximate:
+        return ""
+    parts = []
     if channel.read_mode == "shared-sample":
-        return (f"原始时间 {channel.sample_time:.4f} s"
-                f" · Δt {native_delta_text(channel.sample_delta_s)}")
-    delta = _sample_offset(channel)
+        parts.append(f"原始时间 {channel.sample_time:.4f} s")
+    delta = channel.sample_offset_s
     if delta is not None:
-        kind = "记录" if _native_sample(channel) else "测量点"
-        return f"最近{kind}与游标相差 {native_delta_text(delta)}"
-    return ""
+        parts.append(f"Δt {native_delta_text(delta)}（采样时间 − 游标时间）")
+    if channel.read_mode == "endpoint-hold":
+        parts.append("≈ 端点保持，沿用首末测量值")
+    else:
+        parts.append("≈ 取最近实测点")
+    return " · ".join(parts)
 
 
 def _time_stat_text(channel, attr, unit=""):
@@ -211,7 +231,7 @@ def _sample_detail(channel) -> str:
         return ""
     if channel.read_mode == "endpoint-hold":
         return _READ_NOTES[channel.read_mode]
-    delta = _sample_offset(channel)
+    delta = channel.sample_offset_s
     records = tuple(channel.record_indices or ())
     if not records and delta is None:
         return ""
@@ -227,8 +247,8 @@ def _sample_detail(channel) -> str:
 
 def _time_rows(channel, options, cursor_mode, mini):
     name = _face_name(channel)
-    sample_note = _sample_note(channel)
     if cursor_mode == "single":
+        sample_note = _single_sample_note(channel)
         value = _single_time_value_text(channel, channel.unit_suffix)
         tooltip = [CursorDisplayRow(name, value)]
         if sample_note:
@@ -240,6 +260,7 @@ def _time_rows(channel, options, cursor_mode, mini):
         if detail:
             visible.append(CursorDisplayRow("", detail, role="detail"))
         return tuple(visible), tuple(tooltip)
+    sample_note = _READ_NOTES.get(channel.read_mode)
     stats = []
     for label, attr in enabled_value_fields(options):
         row = CursorDisplayRow(label, _time_stat_text(channel, attr, channel.unit_suffix))
@@ -1291,20 +1312,25 @@ def build_frf_cursor_presentation(
 
 
 class CursorDisplayPopover(QFrame):
-    """Six-option floating control anchored by :class:`TimeChartCard`."""
+    """Time cursor display controls anchored by :class:`TimeChartCard`."""
 
     options_changed = pyqtSignal(object)
     visibility_changed = pyqtSignal(object)
-    sample_points_changed = pyqtSignal(bool)
+    sample_rings_changed = pyqtSignal(bool)
+    hint_visibility_changed = pyqtSignal(bool)
 
     _LABELS = (
-        ("show_max_point", "显示最大值点"),
-        ("show_min_point", "显示最小值点"),
-        ("show_max_value", "显示最大值"),
-        ("show_min_value", "显示最小值"),
-        ("show_avg_value", "显示平均值"),
-        ("show_delta_value", "显示差值"),
+        ("show_max_point", "最大点", "显示最大值点"),
+        ("show_min_point", "最小点", "显示最小值点"),
+        ("show_max_value", "Max", "显示最大值"),
+        ("show_min_value", "Min", "显示最小值"),
+        ("show_avg_value", "Avg", "显示平均值"),
+        ("show_delta_value", "Δ", "显示差值（B − A）"),
     )
+    _MARKER_ICONS = {
+        "show_max_point": ("mdi.rhombus", CURSOR_MAX_MARKER_COLOR),
+        "show_min_point": ("mdi.circle", CURSOR_MIN_MARKER_COLOR),
+    }
 
     def __init__(self, parent=None):
         super().__init__(
@@ -1315,49 +1341,124 @@ class CursorDisplayPopover(QFrame):
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setMinimumWidth(252)
+        self.setMinimumWidth(292)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(6)
-        title = QLabel("游标显示", self)
+        layout.setSpacing(7)
+        header = QHBoxLayout()
+        header.setSpacing(4)
+        title = QLabel("游标设置", self)
         title.setObjectName("cursorDisplayPopoverTitle")
-        layout.addWidget(title)
-        point_group = QLabel("极值点", self)
-        point_group.setObjectName("cursorDisplayPopoverGroup")
-        layout.addWidget(point_group)
-        self._checks = {}
-        for index, (name, label) in enumerate(self._LABELS):
-            if index == 2:
-                value_group = QLabel("双游标统计", self)
-                value_group.setObjectName("cursorDisplayPopoverGroup")
-                layout.addWidget(value_group)
-            check = QCheckBox(label, self)
-            check.setObjectName("cursorDisplayOption")
-            check.setProperty("optionName", name)
-            check.toggled.connect(self._on_toggle)
-            self._checks[name] = check
-            layout.addWidget(check)
-        curve_group = QLabel("曲线", self)
-        curve_group.setObjectName("cursorDisplayPopoverGroup")
-        layout.addWidget(curve_group)
-        self._sample_points_check = QCheckBox("显示采样点（放大时）", self)
-        self._sample_points_check.setObjectName("cursorDisplayOption")
-        self._sample_points_check.setProperty("optionName", "sample_points")
-        self._sample_points_check.setToolTip(
-            "多采样率（仅 MF4）放大到相邻记录可分辨时，"
-            "用圆点标出每条原始记录，记录之间画细虚线"
+        header.addWidget(title)
+        header.addStretch()
+        self._restore_hint_btn = self._small_button(
+            "ⓘ", "显示游标提示", "cursorDisplayHintRestore",
         )
-        self._sample_points_check.setChecked(True)
-        self._sample_points_check.toggled.connect(self._on_sample_points_toggled)
-        layout.addWidget(self._sample_points_check)
-        self._note = QLabel("", self)
+        self._restore_hint_btn.clicked.connect(self._restore_hint)
+        header.addWidget(self._restore_hint_btn)
+        close = self._small_button("×", "关闭游标设置", "cursorDisplayClose")
+        close.clicked.connect(self.hide)
+        header.addWidget(close)
+        layout.addLayout(header)
+        layout.addWidget(self._separator())
+
+        ring_row = QHBoxLayout()
+        ring_row.setSpacing(6)
+        ring = QLabel("○", self)
+        ring.setObjectName("cursorDisplayRingIcon")
+        ring_row.addWidget(ring)
+        self._sample_rings = PillSwitch(
+            self, object_name="cursorSampleRings",
+            accessible_name=hints.CURSOR_SAMPLE_RING_LABEL,
+        )
+        self._sample_rings.setFocusPolicy(Qt.StrongFocus)
+        self._sample_rings.setChecked(True)
+        self._sample_rings.toggled.connect(self.sample_rings_changed)
+        label = PillSwitchLabel(
+            hints.CURSOR_SAMPLE_RING_LABEL, self._sample_rings, self,
+            object_name="cursorDisplayRingLabel",
+        )
+        ring_row.addWidget(label)
+        ring_row.addStretch()
+        ring_row.addWidget(self._sample_rings)
+        layout.addLayout(ring_row)
+        layout.addWidget(self._separator())
+
+        group = QLabel("双游标", self)
+        group.setObjectName("cursorDisplayPopoverGroup")
+        layout.addWidget(group)
+        self._checks = {}
+        layout.addLayout(self._option_row("极值标记", self._LABELS[:2]))
+        layout.addLayout(self._option_row("统计读数", self._LABELS[2:]))
+
+        self._hint_separator = self._separator()
+        layout.addWidget(self._hint_separator)
+        self._hint_frame = WrappedHintFrame(self)
+        self._hint_frame.setObjectName("cursorDisplayHint")
+        help_layout = QHBoxLayout(self._hint_frame)
+        help_layout.setContentsMargins(0, 0, 0, 0)
+        help_layout.setSpacing(4)
+        self._note = QLabel(self._hint_frame)
         self._note.setObjectName("cursorDisplayPopoverNote")
         self._note.setWordWrap(True)
-        layout.addWidget(self._note)
+        help_layout.addWidget(self._note, 1)
+        self._close_hint_btn = self._small_button(
+            "×", "关闭游标提示", "cursorDisplayHintClose",
+        )
+        self._close_hint_btn.clicked.connect(self._dismiss_hint)
+        help_layout.addWidget(self._close_hint_btn, 0, Qt.AlignTop)
+        layout.addWidget(self._hint_frame)
+
         self._options = CursorDisplayOptions()
         self._refit_pending = False
         self._anchor_ref = None
+        self._cursor_mode = "off"
+        self._time_axis_available = True
+        self._hint_visible = True
         self.set_options(self._options)
+        self._update_hint()
+
+    def _small_button(self, text, label, name):
+        button = QToolButton(self)
+        button.setObjectName(name)
+        button.setProperty("role", "quiet")
+        button.setText(text)
+        button.setAccessibleName(label)
+        button.setToolTip(label)
+        button.setFocusPolicy(Qt.StrongFocus)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setFixedSize(22, 22)
+        return button
+
+    def _separator(self):
+        line = QFrame(self)
+        line.setObjectName("cursorDisplayDivider")
+        line.setFixedHeight(1)
+        return line
+
+    def _option_row(self, title, options):
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        heading = QLabel(title, self)
+        heading.setObjectName("cursorDisplayOptionTitle")
+        heading.setMinimumWidth(52)
+        row.addWidget(heading)
+        for name, label, description in options:
+            check = QCheckBox(label, self)
+            check.setObjectName("cursorDisplayOption")
+            check.setProperty("optionName", name)
+            check.setAccessibleName(description)
+            check.setToolTip(description)
+            marker = self._MARKER_ICONS.get(name)
+            if marker is not None:
+                icon, color = marker
+                check.setIcon(qta.icon(icon, color=color))
+                check.setIconSize(QSize(11, 11))
+            check.toggled.connect(self._on_toggle)
+            self._checks[name] = check
+            row.addWidget(check)
+        row.addStretch()
+        return row
 
     def options(self) -> CursorDisplayOptions:
         return self._options
@@ -1365,17 +1466,42 @@ class CursorDisplayPopover(QFrame):
     def checkbox(self, name: str) -> QCheckBox:
         return self._checks[name]
 
-    def sample_points_checkbox(self) -> QCheckBox:
-        return self._sample_points_check
-
-    def set_sample_points(self, enabled: bool) -> None:
-        check = self._sample_points_check
+    def set_sample_rings_visible(self, visible: bool) -> None:
+        check = self._sample_rings
         old = check.blockSignals(True)
-        check.setChecked(bool(enabled))
+        check.setChecked(bool(visible))
         check.blockSignals(old)
 
-    def _on_sample_points_toggled(self, checked):
-        self.sample_points_changed.emit(bool(checked))
+    def set_hint_visible(self, visible: bool) -> None:
+        self._hint_visible = bool(visible)
+        self._update_hint()
+
+    def set_time_axis_available(self, available: bool) -> None:
+        self._time_axis_available = bool(available)
+        self._sample_rings.setEnabled(self._time_axis_available)
+        self._update_hint()
+
+    def _dismiss_hint(self):
+        self.set_hint_visible(False)
+        self._restore_hint_btn.setFocus()
+        self.hint_visibility_changed.emit(False)
+
+    def _restore_hint(self):
+        self.set_hint_visible(True)
+        self._close_hint_btn.setFocus()
+        self.hint_visibility_changed.emit(True)
+
+    def _update_hint(self):
+        detail = hints.CURSOR_SAMPLE_RING_HINTS.get(self._cursor_mode, "")
+        available = self._time_axis_available and bool(detail)
+        visible = available and self._hint_visible
+        key = "Option" if sys.platform == "darwin" else "Alt"
+        shortcut = hints.CURSOR_FREE_SNAP_HINT.format(key=key)
+        self._note.setText(f"{shortcut}\n{detail}" if visible else "")
+        self._hint_frame.setVisible(visible)
+        self._hint_separator.setVisible(visible)
+        self._restore_hint_btn.setVisible(available and not visible)
+        self._schedule_refit()
 
     def context_note(self) -> str:
         return self._note.text()
@@ -1388,12 +1514,8 @@ class CursorDisplayPopover(QFrame):
             check.blockSignals(old)
 
     def set_cursor_mode(self, mode: str) -> None:
-        self._note.setText(
-            "最大值、最小值与平均值仅用于双游标统计。"
-            if mode == "single" else ""
-        )
-        self._note.setVisible(bool(self._note.text()))
-        self._schedule_refit()
+        self._cursor_mode = mode
+        self._update_hint()
 
     def show_for(self, anchor, cursor_mode: str) -> None:
         self._bind_anchor(anchor)
@@ -1511,7 +1633,7 @@ class CursorDisplayPopover(QFrame):
         if self.layout() is not None:
             self.layout().activate()
         hint = self.sizeHint().expandedTo(self.minimumSizeHint())
-        preferred = (max(hint.width(), 252), hint.height())
+        preferred = (max(hint.width(), self.minimumWidth()), hint.height())
         if self._anchor_ref is None:
             self.resize(preferred[0], preferred[1])
             return True

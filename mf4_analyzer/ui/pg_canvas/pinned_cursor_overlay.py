@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..cursor_display_model import CURSOR_MAX_MARKER_COLOR, CURSOR_MIN_MARKER_COLOR
 from ._backref import _CanvasBackref
 
 
@@ -62,8 +63,6 @@ _TETHER_IDLE_PORT_ALPHA = 200
 _SINGLE_COLOR = "#54749d"
 _A_COLOR = "#2563eb"
 _B_COLOR = "#dc2626"
-_MIN_COLOR = "#16a34a"
-_MAX_COLOR = "#dc2626"
 _LABEL_COLLAPSED_FILL = "#F8FAFC"
 _LABEL_COLLAPSED_BORDER = "#AAB7C8"
 _LABEL_COLLAPSED_INK = "#56657A"
@@ -2006,11 +2005,11 @@ class PinnedCursorOverlay(_CanvasBackref):
                 alpha = _HIGHLIGHT_ALPHA if emphasized else _FAINT_ALPHA
                 if show_min:
                     bucket.append((
-                        fact.min_x, fact.min_y, _MIN_COLOR, "o", size, alpha,
+                        fact.min_x, fact.min_y, CURSOR_MIN_MARKER_COLOR, "o", size, alpha,
                     ))
                 if show_max:
                     bucket.append((
-                        fact.max_x, fact.max_y, _MAX_COLOR, "d", size, alpha,
+                        fact.max_x, fact.max_y, CURSOR_MAX_MARKER_COLOR, "d", size, alpha,
                     ))
         for marker, handle in zip(self._extrema_items, handles):
             points = points_by_handle.get(id(handle), [])

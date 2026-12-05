@@ -30,8 +30,15 @@ HINT_MAX_WIDTH = 18
 # Longer Inspector copy of ``time.drop_set_xaxis``. The footer discovery
 # slot stays short (HINT_MAX_WIDTH); this sentence sits under the 横坐标
 # 「应用」 button and can be dismissed into that footer.
-XAXIS_DROP_PANEL_HINT = "可直接把通道拖到图底横坐标带，替换当前横坐标"
+XAXIS_DROP_PANEL_HINT = "把通道拖到图底横坐标带，松手即可设为横坐标。"
 XAXIS_DROP_PANEL_DISMISSED_TOAST = "已收藏到左下角帮助提示"
+CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
+CURSOR_FREE_SNAP_HINT = "按住 {key} 临时取消吸附"
+CURSOR_SAMPLE_RING_HINTS = {
+    "off": "空心圆标记游标读数采用的实测点",
+    "single": "空心圆标记读数采用的实测点",
+    "dual": "空心圆标记 A / B 命中的实测点",
+}
 XAXIS_CURVE_BOUND_HINT = (
     "当前曲线使用文件内各自绑定的横坐标，不是自动时间轴"
 )
@@ -397,7 +404,7 @@ _HINTS = (
     ),
     Hint(
         id="time.cursor_near",
-        text="游标 ≈ 表示插值或端点保持",
+        text="游标 ≈ 表示取邻点、插值或端点保持",
         surface="discovery",
         modes=frozenset({"time"}),
         priority=42,

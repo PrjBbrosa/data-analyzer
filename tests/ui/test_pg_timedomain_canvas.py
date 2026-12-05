@@ -4418,7 +4418,11 @@ class TestTimeDomainCanvasPGCursorParity:
             (row,), CursorDisplayOptions(), cursor_mode="single", x_mode="time", mini=False,
         )
         assert note in projection.html
-        assert ("≈ " in projection.html) == (ring is None)
+        assert "≈ " in projection.html
+        assert note in projection.sample_tooltip
+        legacy_parts, _rows = canvas._cursor._collect_single_cursor_payload(x)
+        assert "≈ " not in legacy_parts[0]
+        assert "≈ " in legacy_parts[1]
 
     def test_dual_cursor_marks_ordinary_interpolated_delta(self, qapp, qtbot):
         from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
@@ -4463,11 +4467,13 @@ class TestTimeDomainCanvasPGCursorParity:
                 mini=True,
             )
             blocks = {block.channel_label: block for block in projection.blocks}
-            assert blocks["MF4"].metric_texts[0].startswith("≈ ") == (x == 0.0)
+            assert blocks["MF4"].metric_texts[0].startswith("≈ ")
             assert not blocks["CSV"].metric_texts[0].startswith("≈ ")
             note = "端点保持" if x == 0.0 else "原始时间 1.0020 s · Δt −998 ms"
             assert note in projection.tooltip
             pill.set_display_projection(projection)
+            assert note in pill.toolTip()
+            pill.reflow_to_parent()
             assert note in pill.toolTip()
 
         rows = canvas.evaluate_single_cursor(1.0)
@@ -4476,7 +4482,9 @@ class TestTimeDomainCanvasPGCursorParity:
         projection = build_cursor_presentation(
             rows, CursorDisplayOptions(), cursor_mode="single", x_mode="time", mini=False,
         )
-        assert "≈" not in projection.html
+        blocks = {block.channel_label: block for block in projection.blocks}
+        assert blocks["MF4"].metric_texts[0].startswith("≈ ")
+        assert not blocks["CSV"].metric_texts[0].startswith("≈ ")
         assert "原始时间 1.0020 s" in projection.tooltip
         assert "Δt +2 ms" in projection.tooltip
 
@@ -4522,13 +4530,20 @@ class TestTimeDomainCanvasPGCursorParity:
         canvas._cursor._emit_single_cursor_html(2.0)
         assert rings() == [(1.0, 10.0), (2.0, 2.0)]
 
+        canvas.set_cursor_sample_rings_visible(False)
+        assert rings() == []
         canvas._cursor._emit_single_cursor_html(1.0)
+        assert rings() == []
+        assert canvas.evaluate_single_cursor(1.0)[0].current_value == 10.0
+        canvas.set_cursor_sample_rings_visible(True)
         assert rings() == [(1.0, 1.0), (1.0, 10.0)]
 
         canvas._cursor._emit_single_cursor_html(0.5)
         assert rings() == [(0.0, 0.0)]
 
         canvas._cursor._retire_single_cursor_markers()
+        canvas.set_cursor_sample_rings_visible(False)
+        canvas.set_cursor_sample_rings_visible(True)
         assert rings() == []
 
     def test_hover_and_pin_use_the_same_measured_grid_point(self, qapp, qtbot):
@@ -4673,6 +4688,13 @@ class TestTimeDomainCanvasPGCursorParity:
         spots = list(cursor._dual_sample_markers[1].data)
         assert {spot["pen"].color().name() for spot in spots} == {"#008855"}
         assert cursor._dual_sample_markers[1].opts["brush"].color().name() == "#ffffff"
+
+        placement = canvas.snapshot_cursor_placement()
+        canvas.set_cursor_sample_rings_visible(False)
+        assert rings() == [[], []]
+        assert canvas.snapshot_cursor_placement() == placement
+        canvas.set_cursor_sample_rings_visible(True)
+        assert rings() == [[(3.0, 30.0)], [(2.0, 2.0), (3.0, 3.0)]]
 
         canvas.set_dual_cursor_mode(False)
         assert rings() == [[], []]

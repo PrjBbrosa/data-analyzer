@@ -332,6 +332,7 @@ class TimeDomainCanvasPG(QWidget):
     # Signal contract (design §3.1 — frozen by W0 contract test).
     cursor_info = pyqtSignal(str)
     single_cursor_rows = pyqtSignal(object)
+    cursor_time_axis_changed = pyqtSignal(bool)
     cursor_step_text_changed = pyqtSignal(str)
     dual_cursor_info = pyqtSignal(str)
     dual_cursor_rows = pyqtSignal(object)  # emits raw dual list for mini pill
@@ -3732,7 +3733,17 @@ class TimeDomainCanvasPG(QWidget):
         return CursorController.set_dual_cursor_mode(self._cursor, en)
 
     def set_cursor_x_axis_context(self, context):
-        return CursorController.set_x_axis_context(self._cursor, context)
+        was_time = self.cursor_uses_time_axis()
+        CursorController.set_x_axis_context(self._cursor, context)
+        is_time = self.cursor_uses_time_axis()
+        if is_time != was_time:
+            self.cursor_time_axis_changed.emit(is_time)
+
+    def cursor_uses_time_axis(self):
+        return not self._cursor._is_custom_x_cursor()
+
+    def set_cursor_sample_rings_visible(self, visible):
+        self._cursor.set_sample_rings_visible(visible)
 
     def cursor_x_mode(self):
         return CursorController._is_custom_x_cursor(self._cursor)

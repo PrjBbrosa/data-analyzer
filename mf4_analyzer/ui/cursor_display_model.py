@@ -7,8 +7,13 @@ Presentation HTML, the settings popover, and QSettings persistence stay in
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
+from math import isfinite
 
 from .pinned_cursor_state import PinnedCursorBinding
+
+
+CURSOR_MAX_MARKER_COLOR = "#dc2626"
+CURSOR_MIN_MARKER_COLOR = "#16a34a"
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,17 @@ class CursorDisplayChannel:
     max_text: str = ""
     avg_text: str = ""
     delta_text: str = ""
+
+    @property
+    def sample_offset_s(self) -> float | None:
+        delta = self.sample_delta_s
+        return delta if delta is not None and isfinite(delta) and delta != 0 else None
+
+    @property
+    def single_value_approximate(self) -> bool:
+        return self.current_value is not None and (
+            self.read_mode == "endpoint-hold" or self.sample_offset_s is not None
+        )
 
     @property
     def qualified_label(self) -> str:
@@ -316,6 +332,8 @@ def cursor_display_channel_from_dual_row(row, *, source_label_resolver=None):
 
 
 __all__ = [
+    "CURSOR_MAX_MARKER_COLOR",
+    "CURSOR_MIN_MARKER_COLOR",
     "CursorDisplayBlock",
     "CursorDisplayBranch",
     "CursorDisplayChannel",
