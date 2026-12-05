@@ -19,6 +19,7 @@ ULTRAVIEW_GUIDE = REPO_ROOT / "mf4_analyzer" / "help" / "ultraview-guide.html"
 QSS_ICON_FALLBACK_DIR = REPO_ROOT / "mf4_analyzer" / "ui_kit" / "resources" / "qss_icons"
 
 REQUIRED_HIDDEN_IMPORTS = [
+    "mf4_analyzer.io.asammdf_compat",
     "mf4_analyzer.ui_kit",
     "mf4_analyzer.ui_kit.icons",
     "mf4_analyzer.ui_kit.fonts",
@@ -110,6 +111,17 @@ def test_windows_build_scripts_collect_packaged_qss_icon_fallbacks():
         text = (REPO_ROOT / "tools" / script_name).read_text(encoding="utf-8")
         assert "mf4_analyzer\\ui_kit\\resources" in text
         assert '"--add-data", $AddDataQssIconFallbacks' in text
+
+
+@pytest.mark.parametrize("script_name", [
+    "build_windows_folder.ps1", "build_windows_folder_lite.ps1",
+    "build_windows_folder_lite_modular.ps1",
+])
+def test_asammdf_compatibility_module_and_review_list_are_bundled(script_name):
+    text = (REPO_ROOT / "tools" / script_name).read_text(encoding="utf-8")
+    assert '"mf4_analyzer.io.asammdf_compat"' in text
+    assert "'mf4_analyzer\\io\\asammdf_reviewed.json');mf4_analyzer/io" in text
+    assert '"--copy-metadata", "asammdf"' in text
 
 
 def test_frf_guide_is_bundled_by_the_existing_help_data_contract():

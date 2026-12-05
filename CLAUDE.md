@@ -97,7 +97,8 @@ pytest -m slow                    # 仅性能/长跑用例（pytest.ini 默认 -
     `analysis_signal_prepare.py`（按请求准备分析输入）。**尚未整体验收**——状态以
     `docs/analyzer/specs/2026-11-18-mf4-native-completion-spec.md` 头部为准，别把
     「能构造 native FileData」当成产品默认已迁移。
-  - `asammdf` 用打了补丁的 wheel（`tools/dependency_patches/asammdf/`），别随手升级/换源。
+  - `asammdf` 使用官方 wheel，MF4 数组展开前由 `mf4_analyzer/io/asammdf_compat.py` 探测并按需修正步长。
+    变更钉版前先运行 `tools/review_asammdf_release.py --version X`，审核源码与 wheel 探针。
 - `signal/` 纯数值算法（`fft` / `order` / `order_cot` / `filters` / `envelope` /
   `spectrogram` / `weighting` / `adaptive` / `channel_math`）——**禁止 import PyQt5 或
   matplotlib.pyplot**

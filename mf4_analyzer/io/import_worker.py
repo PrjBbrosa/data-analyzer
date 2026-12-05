@@ -65,6 +65,12 @@ def _reader_runtime():
         if module is not None:
             facts[name] = {"version": str(getattr(module, "__version__", "unknown")),
                            "path": str(getattr(module, "__file__", "unknown"))}
+    if "asammdf" in facts:
+        from .asammdf_compat import array_factor_status, is_reviewed
+
+        mdf = facts["asammdf"]
+        mdf["asammdf_reviewed"] = is_reviewed(mdf["version"])
+        mdf["array_factor_fix"] = array_factor_status()
     return facts
 
 

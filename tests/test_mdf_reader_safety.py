@@ -27,11 +27,12 @@ def test_native_array_values_all_coordinates(tmp_path, shape, inverse, dtype, cy
 import ast, sys
 import numpy as np
 from asammdf import MDF
+from mf4_analyzer.io.mdf_reader import open_native_mdf
 from tests._helpers.mf4_factory import write_array_mf4
 path, expected = write_array_mf4(sys.argv[1], ast.literal_eval(sys.argv[2]),
     inverse=sys.argv[3] == 'True', dtype=sys.argv[4], cycles=int(sys.argv[5]),
     compression=int(sys.argv[6]), fragment_size=64)
-with MDF(path) as mdf:
+with open_native_mdf(path, MDF) as mdf:
     group = mdf.groups[0]
     # Red on the old runtime before ANY potentially unsafe read. In-bounds
     # wrong layouts reach the value oracle instead of being missed by bounds.
@@ -46,13 +47,15 @@ with MDF(path) as mdf:
 
 
 def test_native_c_readers_inside_crossing_and_outside_record(tmp_path):
+    from mf4_analyzer.io.asammdf_compat import preflight
+
+    if not preflight()["asammdf_reviewed"]:
+        pytest.skip("Native reader regression requires a reviewed asammdf release")
     run_child('''
 import sys, zlib
 from pathlib import Path
 from asammdf.blocks import cutils, v4_constants as c
 from asammdf.blocks.utils import DataBlockInfo
-# Never invoke dangerous C on an unverified binary, including stale mixed installs.
-assert getattr(cutils, 'TRACELAB_MDF_SAFETY', None) == 1
 data = bytes(range(1, 9)); path = Path(sys.argv[1]); path.write_bytes(data)
 block = DataBlockInfo(address=0, block_type=c.DT_BLOCK, original_size=8, compressed_size=8, param=0)
 for offset, width, expected in [(1,2,b'\\2\\3\\6\\7'), (2,4,b'\\3\\4\\0\\0\\7\\10\\0\\0'), (6,2,b'\\0'*4), (1608,1,b'\\0'*2)]:
@@ -113,20 +116,48 @@ def test_array_budget_fails_before_expansion_or_get(tmp_path, metadata_only):
     assert calls == [{"add_array_components": False, "process_bus_logging": False}]
 
 
-@pytest.mark.parametrize("metadata_only", [True, False])
-@pytest.mark.parametrize("stale", ["python", "native"])
-def test_mixed_or_unverified_runtime_never_expands_arrays(tmp_path, monkeypatch, metadata_only, stale):
-    import asammdf
-    from asammdf.blocks import cutils
-    from mf4_analyzer.io.mdf_reader import open_mdf
+@pytest.mark.parametrize("open_mode", ["probe", "shared", "native"])
+@pytest.mark.parametrize("shape", [(5,), (6, 7)])
+def test_unavailable_runtime_checks_each_array_before_expansion(
+    tmp_path, monkeypatch, open_mode, shape,
+):
+    import numpy as np
+    from asammdf import MDF
+    from asammdf.blocks.v4_blocks import ChannelArrayBlock
+    from mf4_analyzer.io import asammdf_compat, mdf_reader
     from tests._helpers.mf4_factory import write_array_mf4
-    path, _ = write_array_mf4(tmp_path / "array.mf4", (6, 7))
-    if stale == "python":
-        monkeypatch.setattr(asammdf, "__version__", "8.8.32")
+
+    path, expected = write_array_mf4(tmp_path / "array.mf4", shape)
+    events = []
+
+    def uncorrected_byte_factors(block):
+        return [block.byte_offset_base * size for size in (block.dim_size_0, 1)] if block.dims == 2 else [block.byte_offset_base]
+
+    def init_probe():
+        events.append("probe")
+        return "unavailable"
+
+    def factory(*args, **kwargs):
+        events.append(kwargs["add_array_components"])
+        return MDF(*args, **kwargs)
+
+    factory.__module__ = "asammdf.mdf"
+    monkeypatch.setattr(asammdf_compat, "ensure_array_factors", init_probe)
+    monkeypatch.setattr(ChannelArrayBlock, "get_byte_offset_factors", uncorrected_byte_factors)
+
+    def open_file():
+        if open_mode == "native":
+            return mdf_reader.open_native_mdf(path, factory)
+        return mdf_reader.open_mdf(path, factory, metadata_only=open_mode == "probe")
+
+    if len(shape) == 2:
+        with pytest.raises(mdf_reader.MdfSafetyError, match="incorrect array strides.*needs TraceLab review"):
+            open_file()
+        assert events == [False, "probe"]
     else:
-        monkeypatch.delattr(cutils, "TRACELAB_MDF_SAFETY", raising=False)
-    with pytest.raises(ImportError, match="verified asammdf"):
-        open_mdf(path, asammdf.MDF, metadata_only=metadata_only)
+        with open_file() as mdf:
+            np.testing.assert_array_equal(mdf.get("matrix[4]").samples, expected[:, 4])
+        assert events[:3] == [False, "probe", True]
 
 
 @pytest.mark.parametrize("version", ["2.14", "3.30"])

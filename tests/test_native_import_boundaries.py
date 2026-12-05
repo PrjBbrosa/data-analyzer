@@ -84,3 +84,37 @@ def test_batch_frf_pair_resolver_is_gui_free():
                 violations.append(f"{path.name}:{node.lineno} {name}")
 
     assert not violations, "\n".join(violations)
+
+
+def test_mdf_file_opens_go_through_reader_admission():
+    violations = []
+    for root in SCAN_ROOTS:
+        for path in root.rglob("*.py"):
+            relative = path.relative_to(ROOT).as_posix()
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative)
+            modules = {
+                alias.asname or alias.name for node in ast.walk(tree)
+                if isinstance(node, ast.Import) for alias in node.names if alias.name == "asammdf"
+            }
+            constructors = {
+                alias.asname or alias.name for node in ast.walk(tree)
+                if isinstance(node, ast.ImportFrom) and node.module in {"asammdf", "asammdf.mdf"}
+                for alias in node.names if alias.name == "MDF"
+            }
+            for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+                function = call.func
+                direct = isinstance(function, ast.Name) and function.id in constructors
+                qualified = (
+                    isinstance(function, ast.Attribute) and function.attr == "MDF"
+                    and isinstance(function.value, ast.Name) and function.value.id in modules
+                )
+                if not (direct or qualified) or relative == "mf4_analyzer/io/mdf_reader.py":
+                    continue
+                # Capture creates a blank MDF; a file path must use reader admission.
+                if (relative in {"mf4_analyzer/acquisition_capture/writer.py", "can_logger/p0/mf4_probe.py"}
+                        and not call.args
+                        and {kw.arg for kw in call.keywords} == {"version"}):
+                    continue
+                violations.append(f"{relative}:{call.lineno} opens MDF outside reader admission")
+
+    assert not violations, "\n".join(violations)

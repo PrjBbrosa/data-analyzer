@@ -318,6 +318,7 @@ lesson by default.
 | [Qt Absence Probes Run Before Session Teardown](qt-test-absence-probes-run-before-session-teardown.md) | Testing that static pytest nodes do not create QApplication or other session-owned resources. | See lesson |
 | [Windows Reader Wheel Validates Target Compiler](windows-reader-wheel-validates-target-compiler.md) | Changing the Windows source build of a Python extension or its packaging entry. | See lesson |
 | [Table Imports Validate Physical Column Boundaries](tabular-import-validates-physical-column-boundaries.md) | Changing table layout detection, header slicing, unit mapping, or partial-import recovery. | See lesson |
+| [Probe pure-Python dependency fixes at runtime](probe-pure-python-dependency-fixes-at-runtime.md) | Shipping a small pure-Python dependency correction after verifying the official wheel contains the necessary native fixes. | See lesson |
 
 ## Selection Rules
 

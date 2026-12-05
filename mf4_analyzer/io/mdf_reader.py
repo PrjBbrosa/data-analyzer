@@ -1,8 +1,8 @@
 """MDF metadata admission and fixed-record safety, shared by probe and load.
 
-This is not a native parser sandbox. The import worker owns process isolation.
-Arrays are first inspected without expansion, then reopened with the verified
-reader. Existing scalar MDF2/3 files and injected loader factories remain valid.
+The import worker owns process isolation. Before expanding MDF4 arrays, check
+the official asammdf stride methods and correct them in memory when needed.
+Independently validate every array's layout before reopening for expansion.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 import sys
 
+from . import asammdf_compat
 from .import_limits import get_import_budget
 
 
@@ -20,11 +21,9 @@ class MdfSafetyError(ValueError):
 
 def runtime_identity():
     """Actual loaded paths/hashes for source and frozen acceptance reports."""
-    import asammdf
     from asammdf.blocks import cutils, v4_blocks
 
-    facts = {"version": asammdf.__version__,
-             "native_safety_revision": getattr(cutils, "TRACELAB_MDF_SAFETY", None)}
+    facts = asammdf_compat.preflight()
     for name, module in (("python", v4_blocks), ("native", cutils)):
         path = Path(module.__file__)
         facts[name + "_path"] = str(path)
@@ -34,16 +33,22 @@ def runtime_identity():
     return facts
 
 
-def _require_fixed_arrays():
-    import asammdf
-    from asammdf.blocks import cutils
-    if (asammdf.__version__ != "8.8.32+tracelab.1"
-            or getattr(cutils, "TRACELAB_MDF_SAFETY", None) != 1):
-        raise ImportError(
-            "MDF arrays require the verified asammdf 8.8.32+tracelab.1 wheel; "
-            "build/install tools/dependency_patches/asammdf/build_wheel.py. "
-            "No array channels were silently omitted."
-        )
+def _require_array_factors() -> asammdf_compat.ArrayFactorStatus:
+    return asammdf_compat.ensure_array_factors()
+
+
+def _validate_array_strides(block, method, expected, status, label, channel_name):
+    detail = f"MDF incorrect array {label}: {channel_name}"
+    try:
+        if getattr(block, method)() == expected:
+            return
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        if status != "unavailable":
+            raise
+        raise MdfSafetyError(f"{detail}; {asammdf_compat.array_api_warning()}") from exc
+    if status == "unavailable":
+        detail += f"; {asammdf_compat.array_api_warning()}"
+    raise MdfSafetyError(detail)
 
 
 def _integer(value, label, *, minimum=0):
@@ -79,13 +84,12 @@ def _array_extent(channel, dependencies, budget):
         raise MdfSafetyError(f"MDF overlapping array elements: {channel.name}")
     factors = [base * math.prod(shape[:i] if ca.flags & c.FLAG_CA_INVERSE_LAYOUT
                                  else shape[i + 1:]) for i in range(dims)]
-    _require_fixed_arrays()
-    if ca.get_byte_offset_factors() != factors:
-        raise MdfSafetyError(f"MDF incorrect array strides: {channel.name}")
+    status = _require_array_factors()
+    _validate_array_strides(ca, "get_byte_offset_factors", factors, status, "strides", channel.name)
     invalid_base = _integer(ca.invalidation_bit_base, "array invalidation stride")
     invalid_factors = [invalid_base * (factor // base) for factor in factors]
-    if ca.get_bit_pos_inval_factors() != invalid_factors:
-        raise MdfSafetyError(f"MDF incorrect array invalidation strides: {channel.name}")
+    _validate_array_strides(ca, "get_bit_pos_inval_factors", invalid_factors, status,
+                            "invalidation strides", channel.name)
     if channel.flags & c.FLAG_INVALIDATION_BIT_VALID:
         last_bit = int(channel.pos_invalidation_bit) + sum((d - 1) * f for d, f in zip(shape, invalid_factors))
     else:

@@ -2,7 +2,11 @@
 
 TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处理和采集回放的 PyQt5 桌面工具。
 
-源码环境安装依赖前，先按 [MDF 原生读取器构建说明](tools/dependency_patches/asammdf/README.md) 构建固定版本的修补 wheel，再以 `--find-links` 安装 `requirements.txt`。Windows Full/Lite/Modular 构建脚本已接入该流程；普通公开版 asammdf 不能替代此依赖。
+源码环境使用 `python -m pip install -r requirements.txt` 安装依赖。TraceLab 使用官方 asammdf wheel，读取 MF4 数组前按需修正步长。
+
+### 更新依赖
+
+按 `python -m pip install -r requirements.txt` 安装后运行 `python -m pip check`。避免批量升级所有过期包，以免覆盖项目钉版。更新 asammdf 前先运行 `python tools/review_asammdf_release.py --version <版本>`，按输出审核源码差异及 wheel 探针结果，然后更新 `requirements.txt`。
 
 ## 8.5.0 当前版本
 

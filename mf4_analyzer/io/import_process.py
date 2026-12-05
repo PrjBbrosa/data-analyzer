@@ -721,6 +721,13 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
                                      returncode=proc.returncode, resource=facts,
                                      request_id=request_id, detail_truncated=truncated,
                                      source=tuple(snapshot))
+        mdf_runtime = outcome.get("reader_runtime", {}).get("asammdf", {})
+        if mdf_runtime.get("asammdf_reviewed") is False:
+            logger.warning("Import %s used unreviewed asammdf %s; array_factor_fix=%s",
+                           request_id, mdf_runtime["version"], mdf_runtime.get("array_factor_fix"))
+        if mdf_runtime.get("array_factor_fix") == "unavailable":
+            logger.warning("Import %s: asammdf %s array stride API needs TraceLab review",
+                           request_id, mdf_runtime["version"])
         try:
             current_snapshot = source_snapshot(path)
         except OSError as exc:
