@@ -1862,6 +1862,118 @@ def _filter_interval_provenance(start, stop):
     }
 
 
+# Clock grading for the time filter (plan
+# docs/analyzer/plans/2026-12-05-mf4-time-filter-clock-admission-plan.md §3.1).
+# Both are calibrated values, not knobs: on 36 local MF4s the worst good
+# receive-stamped clock drifts 5.57 periods and the best variable-rate file
+# 155. Change the plan first, then re-run scripts/probe_time_filter_clock.py.
+_FILTER_CLOCK_GAP_FACTOR = 8.0
+_FILTER_CLOCK_DRIFT_PERIODS = 16.0
+_FILTER_CLOCK_BLOCK = 65536
+
+
+@dataclass(frozen=True)
+class FilterClockVerdict:
+    """How the time filter may read one window of acquisition stamps.
+
+    ``kind`` is ``uniform`` (stamps match the caller's Fs), ``jittered``
+    (receive-stamped but evenly sampled: filter by record at the mean rate),
+    or a refusal: ``reset`` (duplicate, backward or non-finite stamps),
+    ``gap`` (a recording gap) or ``rate_drift`` (the rate itself changes).
+    """
+
+    kind: str
+    fs: float | None
+    reason: str = ""
+    drift_periods: float = 0.0
+    max_gap_s: float = 0.0
+    dt_p1_ms: float = 0.0
+    dt_p99_ms: float = 0.0
+
+    @property
+    def admitted(self) -> bool:
+        return self.kind in ("uniform", "jittered")
+
+    @property
+    def quality(self) -> str:
+        return "time" if self.kind == "reset" else self.kind
+
+    def provenance(self) -> dict:
+        return {
+            "clock": self.kind,
+            "effective_fs": None if self.fs is None else float(self.fs),
+            "drift_periods": float(self.drift_periods),
+            "dt_p1_ms": float(self.dt_p1_ms),
+            "dt_p99_ms": float(self.dt_p99_ms),
+        }
+
+
+def _drift_periods(time_f, mean_dt) -> float:
+    """Largest distance, in mean periods, from the evenly spaced endpoint line."""
+    t0 = float(time_f[0])
+    worst = 0.0
+    n = int(time_f.shape[0])
+    for start in range(0, n, _FILTER_CLOCK_BLOCK):
+        stop = min(start + _FILTER_CLOCK_BLOCK, n)
+        line = t0 + np.arange(start, stop, dtype=np.float64) * mean_dt
+        worst = max(worst, float(np.max(np.abs(time_f[start:stop] - line))))
+    return worst / mean_dt
+
+
+def classify_filter_clock(time, fs) -> FilterClockVerdict:
+    """Grade one window of acquisition stamps for the record-wise time filter.
+
+    The filter works record by record, so it needs records that were taken
+    at one rate. CAN/XCP loggers stamp the receive time, which jitters by
+    whole periods although the source task is periodic; those windows are
+    admitted at their mean rate ``(n - 1) / span``. Values and stamps are
+    never changed here, and no time grid is built.
+    """
+    time_f = np.asarray(time, dtype=np.float64)
+    if time_f.ndim != 1 or time_f.shape[0] < 2 or not np.all(np.isfinite(time_f)):
+        return FilterClockVerdict(
+            "reset", None,
+            _filter_shrink("所选区间含非有限或无法排序的时间，不能滤波"),
+        )
+    dt = np.diff(time_f)
+    if np.any(dt <= 0):
+        return FilterClockVerdict(
+            "reset", None,
+            _filter_shrink("所选区间含重复时间戳或时间复位，不能滤波"),
+        )
+    p1, median, p99 = (float(v) for v in np.percentile(dt, [1.0, 50.0, 99.0]))
+    max_dt = float(np.max(dt))
+    facts = {"dt_p1_ms": p1 * 1e3, "dt_p99_ms": p99 * 1e3, "max_gap_s": max_dt}
+    if max_dt > _FILTER_CLOCK_GAP_FACTOR * median:
+        return FilterClockVerdict(
+            "gap", None,
+            _filter_shrink(
+                f"所选区间跨过 {max_dt:.3g} s 的记录断档"
+                f"（中位间隔 {median * 1e3:.3g} ms），不能删点拼接后滤波"
+            ),
+            **facts,
+        )
+    mean_dt = float(time_f[-1] - time_f[0]) / (time_f.shape[0] - 1)
+    drift = _drift_periods(time_f, mean_dt)
+    facts["drift_periods"] = drift
+    caller_fs = _optional_fs(fs)
+    if caller_fs is not None:
+        nominal = 1.0 / caller_fs
+        jitter = float(np.max(np.abs(dt - nominal)) / nominal)
+        if jitter <= DEFAULT_TIME_JITTER_TOLERANCE:
+            return FilterClockVerdict("uniform", caller_fs, **facts)
+    if drift <= _FILTER_CLOCK_DRIFT_PERIODS:
+        return FilterClockVerdict("jittered", 1.0 / mean_dt, **facts)
+    return FilterClockVerdict(
+        "rate_drift", None,
+        _filter_shrink(
+            f"所选区间采样间隔不稳定（相对等间隔累计偏差 {drift:.0f} 个周期，"
+            f"上限 {_FILTER_CLOCK_DRIFT_PERIODS:.0f}），不能按单一采样率滤波"
+        ),
+        **facts,
+    )
+
+
 def prepare_time_filter_input(
     values,
     time,
@@ -1938,7 +2050,7 @@ def prepare_time_filter_input(
         elif bounds_quality == "nonfinite":
             reason = _filter_shrink("所选区间含非有限时间或数值，不能滤波")
         else:
-            reason = _filter_shrink("所选区间含重复、复位或无法证明的均匀时钟，不能滤波")
+            reason = _filter_shrink("所选区间含时间复位或无效的时间范围，不能滤波")
         return _reject(
             reason,
             quality=bounds_quality or "time",
@@ -1999,30 +2111,18 @@ def prepare_time_filter_input(
             **identity,
         )
     time_f = np.asarray(window_time, dtype=np.float64)
-    if (
-        not np.all(np.isfinite(time_f))
-        or time_f.shape[0] < 2
-        or np.any(np.diff(time_f) <= 0)
-    ):
+    clock = classify_filter_clock(time_f, source_fs)
+    provenance.update(clock.provenance())
+    if not clock.admitted:
         return _reject(
-            _filter_shrink("所选区间含重复、复位或无法证明的均匀时钟，不能滤波"),
-            quality="time",
+            clock.reason,
+            quality=clock.quality,
             input_count=count,
             requested_range=requested,
             provenance=provenance,
             **identity,
         )
-    nominal = 1.0 / float(source_fs)
-    jitter = float(np.max(np.abs(np.diff(time_f) - nominal)) / nominal)
-    if jitter > DEFAULT_TIME_JITTER_TOLERANCE:
-        return _reject(
-            _filter_shrink("所选区间含重复、复位或无法证明的均匀时钟，不能滤波"),
-            quality="time",
-            input_count=count,
-            requested_range=requested,
-            provenance=provenance,
-            **identity,
-        )
+    filter_fs = float(clock.fs)
     if not integers_exact_in_float64(window_values):
         return _reject(
             "整数样本不能精确表示为 float64；未启动计算，请缩小范围或选择可精确表示的通道",
@@ -2061,8 +2161,8 @@ def prepare_time_filter_input(
             copied_values,
             copied_time,
             method="time_filter_window",
-            source_fs=float(source_fs),
-            target_fs=float(source_fs),
+            source_fs=filter_fs,
+            target_fs=filter_fs,
             input_count=count,
             requested_range=requested,
             effective_range=_range_of(copied_time),

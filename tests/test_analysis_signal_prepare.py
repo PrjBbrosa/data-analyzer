@@ -1232,7 +1232,10 @@ def test_time_filter_quality_matrix_rejects_before_a_filter(monkeypatch):
     assert kept.provenance["read_stop"] == 8
     forward = np.array([0.0, 0.001, 0.002, 0.003, 1.0, 1.001, 1.002, 1.003])
     uneven = prepare_time_filter_input(np.zeros(8), forward, fs=1000.0)
-    assert uneven.status == "rejected" and uneven.quality == "time"
+    # A 1 s jump inside 1 ms records is a recording gap, not clock jitter
+    # (plan 2026-12-05-mf4-time-filter-clock-admission §3.1).
+    assert uneven.status == "rejected" and uneven.quality == "gap"
+    assert "断档" in uneven.reason
 
     short = prepare_time_filter_input(
         np.zeros(3), np.arange(3) / 1000.0, fs=1000.0,
@@ -1549,3 +1552,101 @@ def test_multisine_request_keeps_each_safe_tone(tmp_path):
     )
     for tone in tones:
         _assert_known_gain(result, tone, lower_fs=lower_fs, delay=0.0)
+
+
+# --- Time-filter clock admission (plan 2026-12-05-mf4-time-filter-clock-admission) ---
+
+
+def _receive_jittered_clock(n=50_000, period=0.002, seed=7):
+    """XCP/CAN-style receive stamps: a regular 2 ms source, bursty arrival.
+
+    Arrival delay random-walks inside [0, 3 periods], so every dt sits in
+    [0.2, 1.8] periods (relative jitter ~0.8, far above 1e-3) while no
+    sample is lost and the stamps never drift more than 3 periods.
+    """
+    rng = np.random.default_rng(seed)
+    steps = rng.uniform(-0.8 * period, 0.8 * period, n)
+    delay = np.empty(n)
+    acc = 0.0
+    for i, step in enumerate(steps):
+        acc = min(max(acc + step, 0.0), 3.0 * period)
+        delay[i] = acc
+    return np.arange(n, dtype=np.float64) * period + delay
+
+
+def test_time_filter_admits_receive_jittered_clock_at_its_mean_rate():
+    from mf4_analyzer.analysis_signal_prepare import prepare_time_filter_input
+
+    time = _receive_jittered_clock()
+    assert np.all(np.diff(time) > 0)
+    median_fs = 1.0 / float(np.median(np.diff(time)))
+    values = np.sin(2 * np.pi * 5.0 * np.arange(time.size) * 0.002)
+    raw = values.copy()
+
+    prepared = prepare_time_filter_input(values, time, fs=median_fs)
+
+    assert prepared.status == "ready", prepared.reason
+    assert prepared.provenance["clock"] == "jittered"
+    assert prepared.provenance["drift_periods"] <= 3.5
+    assert abs(prepared.source_fs - 500.0) / 500.0 < 1e-4
+    assert prepared.source_fs == prepared.provenance["effective_fs"]
+    assert prepared.target_fs == prepared.source_fs
+    assert prepared.provenance["dt_p1_ms"] < prepared.provenance["dt_p99_ms"]
+    # Same records, original stamps, values untouched.
+    assert prepared.output_count == time.size
+    np.testing.assert_array_equal(prepared.time, time)
+    np.testing.assert_array_equal(prepared.values, raw)
+    assert prepared.provenance["resamples_values"] is False
+
+
+def test_time_filter_uniform_clock_keeps_the_callers_fs():
+    from mf4_analyzer.analysis_signal_prepare import prepare_time_filter_input
+
+    time = np.arange(1000, dtype=np.float64) / 1000.0
+    prepared = prepare_time_filter_input(np.zeros(1000), time, fs=1000.0)
+    assert prepared.status == "ready"
+    assert prepared.provenance["clock"] == "uniform"
+    assert prepared.source_fs == 1000.0
+
+
+def test_time_filter_rejects_a_rate_change_with_the_drift_in_periods():
+    from mf4_analyzer.analysis_signal_prepare import prepare_time_filter_input
+
+    first = np.arange(1000, dtype=np.float64) * 0.002
+    second = first[-1] + np.arange(1, 1001, dtype=np.float64) * 0.003
+    time = np.concatenate([first, second])
+    values = np.zeros(time.size)
+
+    refused = prepare_time_filter_input(values, time, fs=500.0)
+    assert refused.status == "rejected"
+    assert refused.quality == "rate_drift"
+    assert refused.values is None
+    assert "周期" in refused.reason and "缩小" in refused.reason
+
+    # The first half alone is one rate, so narrowing the range does help.
+    narrowed = prepare_time_filter_input(
+        values, time, fs=500.0, requested_range=(0.0, float(first[-1])),
+    )
+    assert narrowed.status == "ready"
+    assert narrowed.output_count == 1000
+
+
+def test_time_filter_rejects_a_recording_gap_inside_the_window():
+    from mf4_analyzer.analysis_signal_prepare import prepare_time_filter_input
+
+    time = np.arange(1000, dtype=np.float64) / 1000.0
+    time[500:] += 0.050
+    refused = prepare_time_filter_input(np.zeros(1000), time, fs=1000.0)
+    assert refused.status == "rejected"
+    assert refused.quality == "gap"
+    assert "断档" in refused.reason
+    assert "0.051" in refused.reason
+
+
+def test_filter_clock_drift_ceiling_is_the_calibrated_value():
+    from mf4_analyzer import analysis_signal_prepare as asp
+
+    # Calibrated on 36 local MF4s: worst good clock 5.57 periods, best
+    # variable-rate file 155. Change plan §3.1 and re-probe before editing.
+    assert asp._FILTER_CLOCK_DRIFT_PERIODS == 16.0
+    assert asp._FILTER_CLOCK_GAP_FACTOR == 8.0
