@@ -8393,3 +8393,54 @@ def test_time_filter_on_a_wandering_clock_succeeds_at_the_mean_rate(tmp_path):
 
     assert result.items[0].status == "done", result.items[0].message
     assert list((tmp_path / "out").glob("*.csv"))
+
+
+def test_resume_keeps_results_computed_before_the_sampling_estimate_changed(
+    tmp_path, monkeypatch,
+):
+    """Spec 2026-12-05 sampling-rate estimate D7 / A6 (user decision Q3).
+
+    The task fingerprint does not include the estimated Fs, so a run made
+    with the old median estimate resumes as done instead of recomputing.
+    The manifest keeps the Fs each result was computed with.
+    """
+    import json
+
+    n = 3001
+    dt = np.resize(np.array([0.001, 0.001, 0.004]), n - 1)
+    t = np.concatenate([[0.0], np.cumsum(dt)])
+    frame = pd.DataFrame({"Time": t, "sig": np.sin(2 * np.pi * 50 * np.arange(n) / 500.0)})
+    path = tmp_path / "burst.csv"
+    frame.to_csv(path, index=False)
+    old_fd = FileData(path, frame, list(frame.columns), {}, idx=0)
+    old_fd.fs = 1000.0  # what the median-interval estimate used to give
+    preset = AnalysisPreset.from_current_single(
+        name="resume across estimate",
+        method="fft",
+        signal=(0, "sig"),
+        params={"nfft": 512},
+        outputs=BatchOutput(export_data=True, export_image=False),
+    )
+    first = BatchRunner({0: old_fd}).run(preset, tmp_path / "out")
+    assert first.status == "done"
+    manifest = json.loads(Path(first.manifest_path).read_text(encoding="utf-8"))
+    assert manifest["entries"][0]["effective_facts"]["fs"] == pytest.approx(1000.0)
+
+    new_fd = FileData(path, frame, list(frame.columns), {}, idx=0)
+    assert new_fd.fs == pytest.approx(500.0, rel=1e-9)
+    fresh = BatchRunner({0: new_fd}).run(preset, tmp_path / "fresh")
+    fresh_manifest = json.loads(Path(fresh.manifest_path).read_text(encoding="utf-8"))
+    assert fresh_manifest["entries"][0]["effective_facts"]["fs"] == pytest.approx(500.0)
+
+    def fail_if_computed(*args, **kwargs):
+        pytest.fail("a result from before the estimate change must not recompute")
+
+    monkeypatch.setattr(BatchRunner, "_compute_fft_dataframe", fail_if_computed)
+    resumed = BatchRunner({0: new_fd}).run(
+        replace(preset, outputs=replace(preset.outputs, resume_policy="manifest")),
+        tmp_path / "out",
+        resume_manifest=first.manifest_path,
+    )
+    assert resumed.items[0].status == "resumed"
+    assert resumed.items[0].task_id == first.items[0].task_id
+    assert resumed.items[0].data_path == first.items[0].data_path
