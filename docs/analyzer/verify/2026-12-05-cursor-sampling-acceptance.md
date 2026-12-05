@@ -14,3 +14,18 @@ Cocoa，Qt 5，2×。TraceLab 主窗口通过实际导入入口打开两份生�
 复用[步进探针](2026-12-05-cursor-keyboard-probe.md)的同一 Cocoa 悬停脚本。24 通道叠加，每通道 150,000 点，统计 60 次非节流悬停。分发 p95 为 **1.92 ms**，旧结果 1.96 ms，计划上限 2.156 ms。含重绘 p95 为 23.61 ms，旧结果 23.49 ms。
 
 [验收脚本](../../../.state/cursor-sampling/test_cocoa_cursor_acceptance.py) · [逐场景读数](../../../.state/cursor-sampling/cocoa-acceptance.json) · [悬停原始读数](../../../.state/cursor-sampling/hover-after.json)
+
+## 吸附半径与 Option/Alt（2026-12-05 snap-radius plan T3）
+
+依据 [吸附半径 plan](../plans/2026-12-05-cursor-sample-snap-radius-plan.md)。环境：Cocoa，Qt 5，设备像素比 2.0，R = 8 px。启动 TraceLab 主窗口，经实际导入入口打开一份 CSV：`cfast` 每 1 s 一个点，`cslow` 每 4 s 一个点，其余行留空。可视范围设为 0–36 s，此时 `cslow` 相邻两点在屏幕上相距约 78 px。鼠标事件直接注入画布 viewport；Option 和 P 通过 QTest 发送，经由应用级按键过滤器。
+
+| 检查 | 结果 |
+| --- | --- |
+| 阶梯扫描：指针每次移动 2 px，从 20 s 扫到 24 s；分屏、叠加 × 单游标、双游标悬停 | 不按修饰键：两端各有 9 步吸到 20 或 24，其余各步竖线都在指针处。按住 Option：没有一步被吸附。判断依据是指针与采样点在 scene 中的浮点距离，以 R 为界 |
+| 双游标点击 | 在两点之间点 A，A 落在指针处；在离 20 s 5 px 处点 B，吸到 20；按住 Option 在同一位置点击，A 落在指针处 |
+| Option 按下后松开，再按 P | 指针停在离 20 s 4 px 处，竖线先吸到 20。按下 Option，竖线移到 20.2159 s（分屏）/ 20.1928 s（叠加）；松开后竖线不动；按 P 生成的 Pin 的 x 与这个位置相同。之后指针移开超过 4 px，恢复吸附 |
+| 读数 | 竖线停在两点之间时，各通道读最近的测量点，空心圆画在 20 s 上，完整模式显示 Δt −215.9 ms，见截图 |
+| 悬停热路径（24 通道 × 15 万点，60 次悬停的分发 p95） | 同一时段交替测量：base 1.85 / 1.91 ms，改动后 1.91 / 1.96 ms。上限 2.156 ms，两次都在上限内 |
+| Windows 上的 Alt | **未验证**，本机为 macOS。已列入 Windows 打包验收：单按 Alt 不应激活任何菜单；按住 Alt 悬停时不应吸附 |
+
+[验收脚本](../../../.state/cursor-snap-radius/test_cocoa_snap_radius.py) · [逐步读数](../../../.state/cursor-snap-radius/cocoa-acceptance.json) · [分屏阶梯图](../../../.state/cursor-snap-radius/subplot-staircase.svg) · [叠加阶梯图](../../../.state/cursor-snap-radius/overlay-staircase.svg) · [Option 自由停放截图](../../../.state/cursor-snap-radius/subplot-option-free.png) · [双游标截图](../../../.state/cursor-snap-radius/subplot-dual-gap.png) · 悬停读数 `.state/cursor-snap-radius/hover-{base,after}-{1,2}.json`

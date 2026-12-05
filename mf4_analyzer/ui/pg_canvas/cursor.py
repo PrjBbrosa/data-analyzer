@@ -97,6 +97,13 @@ def _parse_placement_payload(payload):
 
 _CURSOR_STEP_SIZES = (1, 10, 100, 1000)
 _CURSOR_REFRESH_MS = 33
+# Plan 2026-12-05 sample-snap-radius D1/D2: a hover snaps only when the
+# nearest measured sample is this close horizontally (logical px). Zoomed in,
+# the space between two samples stays reachable.
+_SAMPLE_SNAP_RADIUS_PX = 8.0
+# Pointer jitter tolerated after a keyboard takeover or a free (Option/Alt)
+# placement before the hover resumes (step plan D7, snap-radius plan D5).
+_POINTER_DRIFT_PX = 4.0
 
 
 @dataclass
@@ -108,6 +115,27 @@ class _KeyboardCursorState:
     sample_index: int | None = None
     hover_x: float | None = None
     rendered_x: float | None = None
+
+
+@dataclass(frozen=True)
+class _FreeHoverState:
+    """Unsnapped x held after an Option/Alt placement (snap-radius plan D5)."""
+
+    x: float
+    anchor_viewport_pos: QPointF
+
+
+def _event_modifiers(event_or_pos):
+    """Modifiers carried by a mouse event; a bare position carries none."""
+    modifiers = getattr(event_or_pos, "modifiers", None)
+    return modifiers() if callable(modifiers) else Qt.NoModifier
+
+
+def _within_drift(viewport_pos, anchor):
+    if anchor is None:
+        return False
+    drift = QPointF(viewport_pos) - anchor
+    return drift.x() ** 2 + drift.y() ** 2 <= _POINTER_DRIFT_PX ** 2
 
 
 class CursorController(_CanvasBackref):
@@ -138,6 +166,7 @@ class CursorController(_CanvasBackref):
         "_native_step_axes",
         "_keyboard",
         "_keyboard_readout_timer",
+        "_free_hover",
         "_x_axis_context",
         "_native_sample_markers",
         "_dual_sample_markers",
@@ -208,6 +237,7 @@ class CursorController(_CanvasBackref):
         self._keyboard_readout_timer = QTimer(canvas)
         self._keyboard_readout_timer.setSingleShot(True)
         self._keyboard_readout_timer.timeout.connect(self.finish_keyboard_cursor_step)
+        self._free_hover = None
         self._x_axis_context = None
         self._native_sample_markers = []
         self._dual_sample_markers = []
@@ -307,6 +337,7 @@ class CursorController(_CanvasBackref):
 
     def reset_all_state(self):
         self._clear_keyboard_cursor()
+        self._free_hover = None
         self._keyboard.step_level = 0
         self._ax = None
         self._bx = None
@@ -321,6 +352,7 @@ class CursorController(_CanvasBackref):
         self._x_axis_context = context
         if self._is_custom_x_cursor():
             self._clear_keyboard_cursor()
+            self._free_hover = None
 
     def set_source_label_resolver(self, resolver):
         self._source_label_resolver = resolver
@@ -337,6 +369,7 @@ class CursorController(_CanvasBackref):
         self._measured_sample_axes.clear()
         self._native_step_axes.clear()
         self._keyboard.sample_index = None
+        self._free_hover = None
         if data_id is None and channel is None:
             self._custom_x_path_cache.clear()
             return
@@ -810,6 +843,12 @@ class CursorController(_CanvasBackref):
         x = self._cursor_data_x_from_viewport_pos(viewport_pos)
         if x is None or self._dual:
             return x
+        if not native_only:
+            # A live P after an Option/Alt placement pins the line the user
+            # sees, not a re-snapped sample (snap-radius plan D6).
+            free = self._free_hover
+            if free is not None and _within_drift(viewport_pos, free.anchor_viewport_pos):
+                return free.x
         return self._snap_cursor_x(viewport_pos, x, native_only=native_only)[0]
 
     def _sample_axis(self, channel_key, times, values):
@@ -847,16 +886,21 @@ class CursorController(_CanvasBackref):
         axes = self._sample_axis(channel_key, times, values)
         return read_at_x(times, values, axes.mask, x, policy=policy, axes=axes)
 
-    def _snap_cursor_x(self, viewport_pos, x, *, native_only=False):
-        """Find the nearest measured sample on the curve under the pointer."""
-        if self._is_custom_x_cursor():
+    def _snap_cursor_x(self, viewport_pos, x, *, native_only=False, free=False):
+        """Find the nearest measured sample on the curve under the pointer.
+
+        The sample must lie within ``_SAMPLE_SNAP_RADIUS_PX`` of the pointer
+        horizontally; otherwise the cursor follows the pointer. ``free``
+        (Option/Alt held or a free placement latched) never snaps.
+        """
+        if free or self._is_custom_x_cursor():
             return x, None
         scene_pos = self._viewport_pos_to_scene(viewport_pos)
         x_range = self.get_visible_xlim()
         if scene_pos is None or x_range is None:
             return x, None
         lo, hi = x_range
-        py = scene_pos.y()
+        px, py = scene_pos.x(), scene_pos.y()
         overlay = self._overlay_mode
         row_handle = None if overlay else self._axis_handle_at_scene_pos(scene_pos)
         pick_radius = self._overlay_axes.pick_radius_px if overlay else float("inf")
@@ -874,7 +918,10 @@ class CursorController(_CanvasBackref):
             if not sample.measured or not lo <= sample.t <= hi:
                 continue
             t, y = sample.t, sample.value
-            distance = abs(vb.mapViewToScene(QPointF(t, y)).y() - py)
+            sample_scene = vb.mapViewToScene(QPointF(t, y))
+            if abs(sample_scene.x() - px) > _SAMPLE_SNAP_RADIUS_PX:
+                continue
+            distance = abs(sample_scene.y() - py)
             if distance <= pick_radius and (best_key is None or distance < pick_radius):
                 pick_radius = distance
                 best_x, best_key = float(t), channel_key
@@ -940,6 +987,7 @@ class CursorController(_CanvasBackref):
         state = self._keyboard
         taking_over = state.held_x is None
         state.held_x = x
+        self._free_hover = None
         if taking_over:
             state.anchor_viewport_pos = QPointF(viewport_pos) if viewport_pos is not None else None
             self.cursor_step_text_changed.emit(self._cursor_step_text())
@@ -1020,15 +1068,21 @@ class CursorController(_CanvasBackref):
             viewport_pos = event_or_pos.pos()
         except Exception:
             viewport_pos = event_or_pos
+        free = bool(_event_modifiers(event_or_pos) & Qt.AltModifier)
         if self.keyboard_cursor_x() is not None:
-            anchor = self._keyboard.anchor_viewport_pos
-            if anchor is not None:
-                drift = QPointF(viewport_pos) - anchor
-                if drift.x() ** 2 + drift.y() ** 2 <= 16:
-                    return True
+            if _within_drift(viewport_pos, self._keyboard.anchor_viewport_pos):
+                return True
             reference = self._keyboard.reference_key
             self._clear_keyboard_cursor()
             self._keyboard.reference_key = reference
+            self._last_t = 0
+        latched = self._free_hover
+        if latched is not None and not free:
+            # Option/Alt released: the free line stays until the pointer
+            # really moves (snap-radius plan D5).
+            if _within_drift(viewport_pos, latched.anchor_viewport_pos):
+                return True
+            self._free_hover = None
             self._last_t = 0
         x = self._cursor_data_x_from_viewport_pos(viewport_pos)
         if x is None:
@@ -1037,15 +1091,39 @@ class CursorController(_CanvasBackref):
         if now - self._last_t < _CURSOR_REFRESH_MS:
             return True
         self._last_t = now
+        if free:
+            self._free_hover = _FreeHoverState(x, QPointF(viewport_pos))
+        self._render_hover(viewport_pos, x, free=free)
+        return True
+
+    def suspend_cursor_snap(self, viewport_pos):
+        """Option/Alt pressed over the plot: put the line at the pointer.
+
+        Called by the key router because a modifier press with a still
+        pointer delivers no mouse event. Release needs no call: the free
+        line is latched until the pointer moves (snap-radius plan D5).
+        """
+        if (not self._cursor_visible or self._is_custom_x_cursor()
+                or self.keyboard_cursor_x() is not None):
+            return False
+        x = self._cursor_data_x_from_viewport_pos(viewport_pos)
+        if x is None:
+            return False
+        self._free_hover = _FreeHoverState(x, QPointF(viewport_pos))
+        self._last_t = _time.monotonic() * 1000
+        self._render_hover(viewport_pos, x, free=True)
+        return True
+
+    def _render_hover(self, viewport_pos, x, *, free):
         if self._dual:
             # The dotted guide previews where a click will place A/B.
-            x = self._snap_cursor_x(viewport_pos, x)[0]
+            x = self._snap_cursor_x(viewport_pos, x, free=free)[0]
             hover_items = self._ensure_cursor_items(
                 "_cursor_line_items", color="#64748b", width=1.0, style=Qt.DotLine
             )
             self._set_cursor_items_pos(hover_items, x)
         else:
-            x, reference = self._snap_cursor_x(viewport_pos, x)
+            x, reference = self._snap_cursor_x(viewport_pos, x, free=free)
             self._keyboard.hover_x = x
             if reference is not None:
                 self._keyboard.reference_key = reference
@@ -1055,7 +1133,6 @@ class CursorController(_CanvasBackref):
             self._set_cursor_items_pos(items, x)
             self._emit_single_cursor_html(x)
         self.draw_idle()
-        return True
 
     def _handle_cursor_mouse_press(self, event):
         if not (self._cursor_visible and self._dual):
@@ -1070,8 +1147,14 @@ class CursorController(_CanvasBackref):
         if x is None:
             return False
         # A/B land on the pointer channel's nearest measured sample, the
-        # same rule as the single cursor (plan 2026-12-05 §2.1).
-        x = self._snap_cursor_x(viewport_pos, x)[0]
+        # same rule as the single cursor (plan 2026-12-05 §2.1). Option/Alt,
+        # or a free line latched by it, places A/B at the pointer instead.
+        latched = self._free_hover
+        if latched is not None and _within_drift(viewport_pos, latched.anchor_viewport_pos):
+            x = latched.x
+        else:
+            free = bool(_event_modifiers(event) & Qt.AltModifier)
+            x = self._snap_cursor_x(viewport_pos, x, free=free)[0]
         if self._placing == "A":
             self._ax = x
             self._placing = "B"
@@ -1321,6 +1404,7 @@ class CursorController(_CanvasBackref):
         """
         self._hide_native_sample_markers()
         self._clear_keyboard_cursor()
+        self._free_hover = None
 
     def _hide_native_sample_markers(self):
         self._hide_sample_ring_markers(getattr(self, "_native_sample_markers", []))

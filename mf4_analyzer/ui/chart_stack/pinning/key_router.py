@@ -102,6 +102,13 @@ class PinKeyRouter(QObject):
         if etype not in _KEY_EVENTS or not isinstance(event, QKeyEvent):
             return False
         key = event.key()
+        if key == Qt.Key_Alt:
+            # Option (macOS) / Alt with a still pointer sends no mouse event,
+            # so the router moves the free line. Never consumed: Alt+1…9,
+            # Alt+Up/Down and UltraView Option+arrows keep working.
+            if etype == QEvent.KeyPress and not event.isAutoRepeat():
+                self._route_snap_suspend()
+            return False
         arrow = key in _ARROW_KEYS and self._unmodified(event)
         if arrow and (
             self._is_under_type(QApplication.focusWidget(), PinnedAxisLabel)
@@ -138,6 +145,14 @@ class PinKeyRouter(QObject):
                 canvas.finish_keyboard_cursor_step()
         event.accept()
         return True
+
+    def _route_snap_suspend(self):
+        hit = self._compute_hit()
+        if hit is None:
+            return
+        canvas, domain, local = hit
+        if domain == "time" and isinstance(canvas, TimeDomainCanvasPG):
+            canvas.suspend_cursor_snap(local)
 
     def hit_owner(self):
         """Read-only hit. Does not bind a canvas or mint an owner."""

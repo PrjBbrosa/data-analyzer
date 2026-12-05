@@ -4547,9 +4547,14 @@ class TestTimeDomainCanvasPGCursorParity:
              {"sample_origin": origin}),
         ], mode="subplot")
         canvas.set_cursor_visible(True)
+        # Zoomed out so x=1.8 sits inside the snap radius of measured row 1
+        # while interpolated row 2 is even closer (snap-radius plan D1).
+        canvas.restore_visible_xlim((-60., 64.))
         qapp.processEvents()
         vb = canvas.axes_list[0].view_box
         pos = canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(1.8, 18.)))
+        assert abs(vb.mapViewToScene(QPointF(1.0, 10.)).x()
+                   - vb.mapViewToScene(QPointF(1.8, 18.)).x()) < 8
         canvas._cursor._last_t = 0
         assert canvas._cursor._handle_cursor_mouse_move(pos)
         assert canvas._cursor._cursor_line_items[0].value() == 1.0
@@ -4599,12 +4604,19 @@ class TestTimeDomainCanvasPGCursorParity:
         ], mode="subplot")
         canvas.set_cursor_visible(True)
         canvas.set_dual_cursor_mode(True)
+        # Zoomed out so every pointer below is inside the snap radius of
+        # the sample it should land on (snap-radius plan D1).
+        canvas.restore_visible_xlim((-60., 64.))
         qapp.processEvents()
         mf4_vb = canvas.axes_list[0].view_box
         csv_vb = canvas.axes_list[1].view_box
 
         def at(vb, x, y):
             return canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(x, y)))
+
+        for target, pointer in ((1.0, 1.8), (3.0, 2.4), (2.0, 2.4)):
+            assert abs(mf4_vb.mapViewToScene(QPointF(target, 0.)).x()
+                       - mf4_vb.mapViewToScene(QPointF(pointer, 0.)).x()) < 8
 
         canvas._cursor._last_t = 0
         assert canvas._cursor._handle_cursor_mouse_move(_Press(at(mf4_vb, 1.8, 18.)))
@@ -4718,7 +4730,8 @@ class TestTimeDomainCanvasPGCursorParity:
         canvas.restore_visible_xlim((1., 5.))
         qapp.processEvents()
         vb = canvas.axes_list[0].view_box
-        pos = canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(3.9, 4.)))
+        # Inside the snap radius of sample 4 (snap-radius plan D1).
+        pos = canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(3.97, 4.)))
         canvas._cursor._last_t = 0
         assert canvas._cursor._handle_cursor_mouse_move(pos)
         assert canvas._cursor._cursor_line_items[0].value() == 4.0

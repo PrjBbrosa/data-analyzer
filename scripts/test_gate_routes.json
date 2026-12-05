@@ -382,6 +382,19 @@
       "suggested_extra_gates": []
     },
     {
+      "id": "cursor-snap",
+      "label": "time-domain cursor snap radius",
+      "source_paths": [
+        "mf4_analyzer/ui/pg_canvas/cursor.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_cursor_snap_radius.py",
+        "tests/ui/test_cursor_sample_step.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
       "id": "canvas",
       "label": "canvas",
       "source_paths": [

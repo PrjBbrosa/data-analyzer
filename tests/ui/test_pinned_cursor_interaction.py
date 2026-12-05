@@ -1203,3 +1203,43 @@ def test_live_cursor_leaves_arrows_in_other_modes(qapp, qtbot, mode, domain):
     override.ignore()
     QApplication.sendEvent(canvas._glw, override)
     assert not override.isAccepted()
+
+
+def test_option_press_frees_the_live_line_and_p_pins_it_unconsumed(qapp, qtbot):
+    """Snap-radius plan D4–D6 through the real application key filter."""
+    cs = _make_stack(qtbot, qapp)
+    cs.activateWindow()
+    canvas = cs.canvas_time
+    t = np.linspace(0.0, 1.0, 11)
+    canvas.plot_channels(
+        [("speed", True, t, np.zeros_like(t), "#1769e0", "rpm", "fid-a")],
+        mode="overlay",
+    )
+    qapp.processEvents()
+    vp = _viewport(canvas)
+    qtbot.waitUntil(lambda: vp.width() > 20 and vp.height() > 20, timeout=2000)
+    handle = next(iter(canvas._channel_lines.composite_items()))[2][0]
+    sample = canvas._glw.mapFromScene(handle.view_box.mapViewToScene(QPointF(0.5, 0.0)))
+    local = sample + QPoint(4, 0)
+    global_pos = vp.mapToGlobal(local)
+    QCursor.setPos(global_pos)
+    router = cs._pinned_cursors._router
+    router.last_mouse_global = global_pos
+    canvas._cursor._last_t = 0
+    qtbot.mouseMove(vp, local)
+    qapp.processEvents()
+    line = canvas._cursor._cursor_line_items[0]
+    assert line.value() == pytest.approx(0.5)
+    assert router.hit_owner() is not None
+
+    free_x = canvas._cursor_data_x_from_viewport_pos(local)
+    assert free_x != pytest.approx(0.5)
+    press = QKeyEvent(QEvent.KeyPress, Qt.Key_Alt, Qt.AltModifier)
+    assert router.eventFilter(canvas._glw, press) is False
+    assert line.value() == pytest.approx(free_x)
+    release = QKeyEvent(QEvent.KeyRelease, Qt.Key_Alt, Qt.NoModifier)
+    assert router.eventFilter(canvas._glw, release) is False
+    assert line.value() == pytest.approx(free_x)
+
+    _press_p(canvas._glw)
+    assert _records(cs)[0].x == pytest.approx(free_x)

@@ -3722,6 +3722,9 @@ class TimeDomainCanvasPG(QWidget):
     def finish_keyboard_cursor_step(self):
         self._cursor.finish_keyboard_cursor_step()
 
+    def suspend_cursor_snap(self, viewport_pos):
+        return self._cursor.suspend_cursor_snap(viewport_pos)
+
     def hide_live_cursor_items(self):
         return CursorController.hide_live_cursor_items(self._cursor)
 

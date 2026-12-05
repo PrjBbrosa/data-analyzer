@@ -403,6 +403,14 @@ _HINTS = (
         priority=42,
     ),
     Hint(
+        id="time.cursor_free_snap",
+        text="游标靠近采样点才吸附；按住 Option/Alt 不吸",
+        surface="discovery",
+        modes=frozenset({"time"}),
+        cursor_modes=frozenset({"single", "dual"}),
+        priority=42,
+    ),
+    Hint(
         id="time.cursor_keyboard_step",
         text="时间轴单游标：图上按 ←/→ 移动，↑/↓ 调步长",
         surface="discovery",

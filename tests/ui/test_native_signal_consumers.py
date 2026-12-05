@@ -1704,7 +1704,16 @@ def test_hover_snaps_to_the_pointer_channel_record(native_file, qapp):
         pair_handle = canvas._channel_lines.get(
             next(ck for ck, n, _p in canvas._channel_lines.composite_items() if str(n).endswith("pair"))
         )[0]
-        pos = _viewport_pos(canvas, pair_handle, 1.007, 12.0)
+        # 12 px from the 1.01 record: outside the snap radius, the line
+        # follows the pointer (snap-radius plan D1/D9).
+        far = _viewport_pos(canvas, pair_handle, 1.007, 12.0)
+        canvas._cursor._last_t = 0
+        assert canvas._cursor._handle_cursor_mouse_move(far)
+        assert canvas._cursor._cursor_line_items[0].value() == pytest.approx(
+            canvas._cursor_data_x_from_viewport_pos(far))
+        assert canvas._cursor._cursor_line_items[0].value() != pytest.approx(1.01)
+        # Inside the snap radius of the 1.01 record.
+        pos = _viewport_pos(canvas, pair_handle, 1.0085, 12.0)
         canvas._cursor._last_t = 0
         assert canvas._cursor._handle_cursor_mouse_move(pos)
         line_x = canvas._cursor._cursor_line_items[0].value()
@@ -1739,10 +1748,13 @@ def test_ordinary_hover_and_direct_read_use_same_nearest_sample(qapp):
         canvas.set_cursor_visible(True)
         handle = canvas.axes_list[0]
         pos = _viewport_pos(canvas, handle, 0.4, 2.0)
-        assert canvas.data_x_from_viewport_pos(pos) == 0.0
+        # 0.4 is far outside the snap radius of sample 0: the line and the
+        # P landing stay at the pointer, the readout reads the nearest
+        # sample with its Δt (snap-radius plan D1/D7).
+        assert canvas.data_x_from_viewport_pos(pos) == pytest.approx(0.4, abs=0.01)
         canvas._cursor._last_t = 0
         canvas._cursor._handle_cursor_mouse_move(pos)
-        assert canvas._cursor._cursor_line_items[0].value() == 0.0
+        assert canvas._cursor._cursor_line_items[0].value() == pytest.approx(0.4, abs=0.01)
         reading = canvas.evaluate_single_cursor(0.4)[0]
         projection = _project((reading,), mini=False)
         assert projection.blocks[0].table_rows[0].metric_texts == ("1",)

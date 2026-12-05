@@ -494,7 +494,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
         rows=(
             QuickRow(
                 "单游标",
-                sub="时间轴各通道读最近测量点（等距取左），并画空心圆。范围外显示 ≈ 端点保持，无圆。完整模式可看采样时间与 Δt，原生采样保留记录号和 ×N。MF4 共轴悬浮可看原始时间偏移。Custom X 仍显示 X↑ / X↓ 分支值。",
+                sub="指针靠近测量点时吸附，按住 Option / Alt 不吸。各通道读最近测量点（等距取左）并画空心圆；范围外显示 ≈ 端点保持，无圆。完整模式看采样时间与 Δt，原生采样保留记录号和 ×N。MF4 共轴悬浮看原始时间偏移。Custom X 显示 X↑ / X↓ 分支值。",
                 keys=(_sc("cursor_single"),),
             ),
             QuickRow(
@@ -503,7 +503,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             ),
             QuickRow(
                 "双游标",
-                sub="点 A、B：时间轴上吸到指针所在曲线的可见测量点，精确命中的通道画空心圆。差值的 ≈ 表示端点插值或端点保持，悬浮看具体原因。显示 ΔT / 1/ΔT，Custom X 显示单位 / ΔX。",
+                sub="点 A、B：靠近测量点时吸到指针所在曲线，按住 Option / Alt 可放在两点之间。精确命中的通道画空心圆。差值的 ≈ 表示端点插值或端点保持，悬浮看原因。显示 ΔT / 1/ΔT，Custom X 显示单位 / ΔX。",
                 keys=(_sc("cursor_dual"),),
             ),
             QuickRow(
