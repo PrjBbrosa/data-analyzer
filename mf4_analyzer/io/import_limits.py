@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 import errno
 import math
 import operator
@@ -41,6 +41,8 @@ RESOURCE_KINDS = frozenset({
     "file_count",
     "memory_error",
     "diagnostic_output",
+    "head_hdf_memory_pressure",
+    "head_hdf_monitor_unavailable",
 })
 _KIND_UNITS = {
     "memory_estimate": "bytes",
@@ -49,6 +51,8 @@ _KIND_UNITS = {
     "temp_disk": "bytes",
     "memory_error": "bytes",
     "diagnostic_output": "bytes",
+    "head_hdf_memory_pressure": "bytes",
+    "head_hdf_monitor_unavailable": "bytes",
     "channel_count": "count",
     "file_count": "count",
 }
@@ -57,8 +61,53 @@ ACTION_CLOSE = "close"
 ACTION_TOGGLE_DETAILS = "toggle_details"
 ACTION_COPY_DIAGNOSTICS = "copy_diagnostics"
 ACTION_RECHECK_RETRY = "recheck_retry"
+ACTION_ATTEMPT_ONCE = "attempt_once"
 _BASE_ACTIONS = (ACTION_CLOSE, ACTION_TOGGLE_DETAILS, ACTION_COPY_DIAGNOSTICS)
 ESTIMATE_UNAVAILABLE = "未提供估算"
+HEAD_HDF_ESTIMATE_BASIS = "head_hdf_layout_upper_bound"
+_HEAD_PHASES = ("head_hdf_read", "head_hdf_build", "head_hdf_write", "head_hdf_transfer")
+
+
+@dataclass(frozen=True)
+class HeadHdfMemoryEstimate:
+    read: int
+    build: int
+    write: int
+    disk: int
+    numeric: int
+    prepare_extra: int
+
+    @property
+    def output(self):
+        return max(self.disk, self.numeric)
+
+    @property
+    def phase(self):
+        peaks = (self.read, self.build, self.write, 2 * self.output)
+        return _HEAD_PHASES[peaks.index(max(peaks))]
+
+    @property
+    def admission_bytes(self):
+        return max(self.read, self.build, self.write, 2 * self.output)
+
+    @property
+    def receive_bytes(self):
+        return 2 * self.output + self.prepare_extra
+
+    @classmethod
+    def from_wire(cls, wire):
+        if (type(wire) is not dict
+                or set(wire) != set(cls.__dataclass_fields__)
+                or any(_quantity(n) is None or n > sys.maxsize for n in wire.values())):
+            return None
+        estimate = cls(**wire)
+        if not (0 < estimate.disk and 0 < estimate.numeric <= 2 * estimate.disk
+                and 0 < estimate.read and estimate.build >= estimate.numeric // 2
+                and estimate.write >= estimate.numeric // 2
+                and 0 < estimate.prepare_extra <= 8 * estimate.disk + estimate.numeric
+                and estimate.receive_bytes <= sys.maxsize):
+            return None
+        return estimate
 
 
 @dataclass(frozen=True)
@@ -83,6 +132,7 @@ class ImportResourceFacts:
     recheck_allowed: bool = False
     supported: bool = False
     numbers_available: bool = False
+    head_hdf_memory: HeadHdfMemoryEstimate | None = None
 
 
 def _bounded_text(value, limit):
@@ -133,7 +183,7 @@ class ImportResourceError(ValueError):
 
     def __init__(self, label, requested_bytes=None, limit_bytes=None, *,
                  resource_kind=None, unit=None, requested=None, limit=None,
-                 phase="", estimate_basis="", components=None):
+                 phase="", estimate_basis="", components=None, head_hdf_memory=None):
         self.label = str(label)
         structured = any(value is not None for value in (
             resource_kind, unit, requested, limit, components))
@@ -164,6 +214,7 @@ class ImportResourceError(ValueError):
         self.phase = str(phase)
         self.estimate_basis = str(estimate_basis)
         self.components = _component_items(components)
+        self.head_hdf_memory = head_hdf_memory
         if self.unit == "bytes":
             self.requested_bytes = None if self.requested is None else int(self.requested)
             self.limit_bytes = None if self.limit is None else int(self.limit)
@@ -197,6 +248,8 @@ class ImportResourceError(ValueError):
                 {"name": item.name, "amount": int(item.amount), "unit": item.unit}
                 for item in self.components
             ]
+        if self.head_hdf_memory is not None:
+            payload["head_hdf_memory"] = asdict(self.head_hdf_memory)
         return payload
 
 
@@ -223,7 +276,9 @@ class ImportLimits:
 
 def _available_memory_bytes():
     try:
-        return int(os.sysconf("SC_AVPHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+        available = int(os.sysconf("SC_AVPHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+        if available >= 0:
+            return available
     except (OSError, ValueError, AttributeError):
         pass
     if sys.platform == "darwin":
@@ -241,13 +296,16 @@ def _available_memory_bytes():
     if sys.platform == "win32":
         import ctypes
         class MemoryStatus(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [
                 (name, ctypes.c_ulonglong) for name in (
                     "total_phys", "available_phys", "total_page", "available_page",
                     "total_virtual", "available_virtual", "extended_virtual")]
         status = MemoryStatus()
         status.length = ctypes.sizeof(status)
-        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        query = ctypes.windll.kernel32.GlobalMemoryStatusEx
+        query.argtypes = [ctypes.POINTER(MemoryStatus)]
+        query.restype = ctypes.c_int
+        if query(ctypes.byref(status)) and status.available_phys <= status.total_phys:
             return int(status.available_phys)
     return None
 
@@ -256,6 +314,64 @@ def default_limits():
     available = _available_memory_bytes()
     memory = min(2 * _GIB, max(2, available // 4)) if available else 512 * _MIB
     return ImportLimits(max_memory_bytes=memory, max_output_bytes=memory // 2)
+
+
+# Cold reader baselines rounded above observations. Foreground reserve also
+# covers the platform's observed transient system pressure. See verification note.
+_HEAD_HDF_CALIBRATION = {
+    "darwin": (96 * _MIB, 32 * _MIB, 512 * _MIB),
+    "win32": (128 * _MIB, 32 * _MIB, 384 * _MIB),
+}
+
+
+@dataclass(frozen=True)
+class HeadHdfAttempt:
+    limits: ImportLimits
+    receive_bytes: int
+    reserve_bytes: int
+
+
+@dataclass(frozen=True)
+class HeadHdfAttemptDecision:
+    available: int | None
+    required: int | None
+    reserve: int | None
+    reason: str = ""
+    attempt: HeadHdfAttempt | None = None
+
+    def user_text(self):
+        lines = []
+        if self.available is not None:
+            lines.append(f"系统当前可用内存{_approx_mib(self.available)}。")
+        if self.required is not None:
+            lines.append(f"预计峰值{_approx_mib(self.required)}，需保留{_approx_mib(self.reserve)}给系统和前台。")
+        if self.reason:
+            lines.append(self.reason)
+        return "\n".join(lines)
+
+
+def plan_head_hdf_attempt(facts, limits, *, available, platform, monitoring_ready):
+    """Parent policy. The caller establishes ordinary-open provenance and identity."""
+    estimate = facts.head_hdf_memory if isinstance(facts, ImportResourceFacts) else None
+    available = _quantity(available)
+    if (estimate is None or facts.limit != limits.max_memory_bytes
+            or facts.requested != estimate.admission_bytes):
+        return HeadHdfAttemptDecision(available, None, None, "缺少可用于本次尝试的完整 HEAD HDF 内存估算。")
+    if not monitoring_ready or platform not in _HEAD_HDF_CALIBRATION or available is None:
+        return HeadHdfAttemptDecision(available, None, None, "当前无法可靠监测读取进程或系统可用内存。")
+    baseline, margin, reserve = _HEAD_HDF_CALIBRATION[platform]
+    worker_peak = max(estimate.read, estimate.build, estimate.write) + baseline + margin
+    memory = max(worker_peak, 2 * estimate.output)
+    required = max(memory, estimate.receive_bytes)
+    if required > sys.maxsize:
+        return HeadHdfAttemptDecision(available, required, reserve, "估算超出平台可用的额度范围。")
+    if required > available - reserve:
+        return HeadHdfAttemptDecision(available, required, reserve, "当前系统余量不足以尝试打开此文件。")
+    attempt = HeadHdfAttempt(
+        replace(limits, max_memory_bytes=memory, max_output_bytes=estimate.output),
+        estimate.receive_bytes, reserve,
+    )
+    return HeadHdfAttemptDecision(available, required, reserve, attempt=attempt)
 
 
 @dataclass(frozen=True)
@@ -292,7 +408,7 @@ class ImportBudget:
         self._analysis_outstanding = 0
 
     def reserve(self, nbytes, *, label, phase="admission",
-                estimate_basis="cumulative_admission"):
+                estimate_basis="cumulative_admission", components=(), head_hdf_memory=None):
         nbytes = operator.index(nbytes)
         if nbytes < 0:
             raise ValueError(f"{label}: negative allocation")
@@ -302,7 +418,8 @@ class ImportBudget:
                 label, requested, self.limits.max_memory_bytes,
                 resource_kind="memory_estimate", unit="bytes",
                 phase=phase, estimate_basis=estimate_basis,
-                components=(*self._components, (label, int(nbytes), "bytes")),
+                components=(*self._components, (label, int(nbytes), "bytes"), *components),
+                head_hdf_memory=head_hdf_memory,
             )
         self.used_bytes = requested
         self._components.append((label, int(nbytes), "bytes"))
@@ -487,7 +604,8 @@ def _parsed_components(raw):
         name = entry.get("name")
         amount = _quantity(entry.get("amount"))
         unit = entry.get("unit")
-        if type(name) is not str or not name or amount is None or unit not in RESOURCE_UNITS:
+        if (type(name) is not str or not name or amount is None
+                or type(unit) is not str or unit not in RESOURCE_UNITS):
             continue
         items.append(ImportResourceComponent(_bounded_text(name, _MAX_COMPONENT_NAME), amount, unit))
     return tuple(items)
@@ -516,6 +634,15 @@ def parse_resource_envelope(payload):
         if "limit" in payload and payload.get("limit") is not None:
             limit = _quantity(payload.get("limit"))
     numbers_available = requested is not None and limit is not None
+    head_hdf_memory = None
+    if (type(payload.get("schema")) is int and kind_raw == "memory_estimate"
+            and payload.get("unit") == "bytes" and basis == HEAD_HDF_ESTIMATE_BASIS
+            and numbers_available and requested > limit
+            and not (set(payload) - {"schema", "resource_kind", "unit", "phase", "estimate_basis",
+                                     "label", "requested", "limit", "components", "head_hdf_memory"})):
+        estimate = HeadHdfMemoryEstimate.from_wire(payload.get("head_hdf_memory"))
+        if estimate is not None and phase == estimate.phase and requested == estimate.admission_bytes:
+            head_hdf_memory = estimate
     return ImportResourceFacts(
         resource_kind=kind_raw,
         unit=expected_unit if unit_ok else "",
@@ -528,6 +655,7 @@ def parse_resource_envelope(payload):
         recheck_allowed=kind_raw == "memory_estimate" and unit_ok,
         supported=True,
         numbers_available=numbers_available,
+        head_hdf_memory=head_hdf_memory,
     )
 
 
@@ -677,6 +805,13 @@ def _user_body(facts, original, *, multirate_available=False):
         )
     if kind == "worker_memory":
         return f"本次未导入此文件。读取进程内存超过预算（{ESTIMATE_UNAVAILABLE}）。请关闭不需要的来源后重试。"
+    if kind == "head_hdf_memory_pressure" and facts.numbers_available:
+        return (
+            f"本次尝试已停止。系统当前可用内存{_approx_mib(facts.requested)}，"
+            f"完成当前阶段需保留{_approx_mib(facts.limit)}。"
+        )
+    if kind == "head_hdf_monitor_unavailable":
+        return "本次尝试已停止。无法继续可靠地监测读取进程或系统可用内存。"
     if kind == "memory_error":
         return f"本次未导入此文件。读取进程报告内存不足（{ESTIMATE_UNAVAILABLE}）。请关闭占用内存的程序后重试。"
     if kind == "output_transfer" and facts.numbers_available:
@@ -758,6 +893,13 @@ def resource_technical_detail(error, *, message=None, stage=None, detail=None, r
         lines.append(f"估算依据：{facts.estimate_basis}")
     for item in facts.components:
         lines.append(f"分项：{item.name} = {item.amount:,} {item.unit}")
+    if facts.head_hdf_memory is not None:
+        estimate = facts.head_hdf_memory
+        for name, amount in (
+            ("写传输结果峰值", estimate.write), ("传输磁盘上界", estimate.disk),
+            ("传输数值记账上界", estimate.numeric), ("接收与准备峰值", estimate.receive_bytes),
+        ):
+            lines.append(f"分项：{name} = {amount:,} bytes")
     if request:
         lines.append(f"日志定位：request_id={request}")
     else:

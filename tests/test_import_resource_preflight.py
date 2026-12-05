@@ -193,6 +193,33 @@ def test_head_budget_stops_before_demux(tmp_path, monkeypatch):
         parse_head_hdf(path)
 
 
+def test_head_loader_admits_live_phases_without_cumulative_axis_scratch(tmp_path, monkeypatch):
+    from mf4_analyzer.io.import_limits import ImportResourceError, budget_context
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.head_hdf_factory import write_head_hdf
+
+    path = write_head_hdf(tmp_path / "phases.hdf", n_scans=1024, channels=[
+        dict(name="Ax", factor=4, samples=np.arange(4096.), quantity="acceleration",
+             unit="m/s^2", calibration=1.0),
+        dict(name="Integer", factor=2, samples=np.arange(2048.), quantity="",
+             unit="", calibration=1.0, impl_type="UINT32"),
+        dict(name="Speed", factor=1, samples=np.arange(1024.) + 1,
+             quantity="speed of rotation", unit="deg/s", calibration=1.0),
+    ])
+    # 40 KiB of converted channels stay live. During the largest group the
+    # axis, the interpolation output, the RPM axis and the copied table coexist.
+    exact = (40 + 32 + 32 + 8 + 96) * 1024
+    with budget_context(_limits(exact)):
+        groups = DataLoader.load_hdf(path)
+    assert list(groups[0]["data"]) == ["Time", "Ax", "SP (rpm-injected)"]
+    assert all(isinstance(ch, str) for ch in groups[1]["channels"])
+    monkeypatch.setattr("mf4_analyzer.io.head_hdf._demux", lambda *a: pytest.fail("payload read"))
+    with budget_context(_limits(exact - 1)), pytest.raises(ImportResourceError) as caught:
+        DataLoader.load_hdf(path)
+    assert caught.value.requested_bytes == exact
+    assert caught.value.phase == "head_hdf_build"
+
+
 @pytest.mark.parametrize("format_name", ["zfd", "mat", "wwt", "head"])
 def test_format_budget_exact_boundary_and_next_import(tmp_path, format_name):
     from scipy.io import savemat

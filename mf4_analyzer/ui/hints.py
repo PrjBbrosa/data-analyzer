@@ -331,6 +331,12 @@ _HINTS = (
         priority=43,
     ),
     Hint(
+        id="file.head_hdf_attempt_once",
+        text="系统余量充足时，HEAD HDF 可仅本次尝试打开",
+        surface="discovery",
+        priority=43,
+    ),
+    Hint(
         id="file.import_status_cancel",
         text="导入进度在状态栏，可取消",
         surface="discovery",

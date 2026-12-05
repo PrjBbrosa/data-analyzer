@@ -556,3 +556,32 @@ def test_mf4_sample_origin_budget_refuses_before_allocation(tmp_path):
         _reserve_shared_output(mdf, tight)
     assert tight.used_bytes == table
     assert caught.value.phase == "mdf_shared_axis"
+
+
+def test_head_hdf_transfer_estimate_covers_disk_and_frame_reconstruction(tmp_path):
+    from mf4_analyzer.io.import_transport import ImportTransportLimitError, float_frame_transfer_bounds
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.head_hdf_factory import write_head_hdf
+
+    source = write_head_hdf(tmp_path / "split.hdf", n_scans=1024, channels=[
+        dict(name="Ax", factor=4, samples=np.arange(4096.), quantity="acceleration",
+             unit="m/s^2", calibration=1.0),
+        dict(name="Speed", factor=1, samples=np.arange(1024.) + 1., quantity="speed of rotation",
+             unit="deg/s", calibration=1.0),
+    ])
+    groups = DataLoader.load_hdf(source)
+    arrays = [array for group in groups for array in group["data"]._iter_column_arrays()]
+    nbytes = sum(array.nbytes for array in arrays)
+    disk, numeric, _write, _manifest = float_frame_transfer_bounds(
+        nbytes, len(arrays), max(array.nbytes for array in arrays),
+    )
+    assert numeric == 2 * nbytes
+    store = tmp_path / "transport"
+    request_id = "b" * 32
+    write_import_result(groups, store, request_id=request_id, max_bytes=numeric)
+    assert sum(path.stat().st_size for path in store.iterdir()) <= disk
+    with pytest.raises(ImportTransportLimitError):
+        read_import_result(store, request_id=request_id, max_bytes=numeric - 1)
+    restored = read_import_result(store, request_id=request_id, max_bytes=numeric)
+    np.testing.assert_array_equal(restored[0]["data"]["SP (rpm-injected)"],
+                                  groups[0]["data"]["SP (rpm-injected)"])

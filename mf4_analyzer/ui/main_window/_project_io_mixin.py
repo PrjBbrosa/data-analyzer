@@ -640,7 +640,7 @@ class ProjectIOMixin:
                 self.statusBar.showMessage("已取消加载")
                 self.toast("已取消加载", "info")
                 return
-        self._start_import_paths(data_files)
+        self._start_import_paths(data_files, allow_head_hdf_attempt=True)
 
     def _init_import_progress(self):
         self._import_progress_token = None
@@ -759,7 +759,7 @@ class ProjectIOMixin:
 
     def _start_import_paths(self, paths, *, load_kwargs=None, notify=True,
                             progress_callback=None, limits=None,
-                            explicit_native=False):
+                            explicit_native=False, allow_head_hdf_attempt=False):
         """Explicit asynchronous entry; returns a request ID, never loaded data."""
         from .import_coordinator import ImportCall
         paths = list(paths)
@@ -890,6 +890,7 @@ class ProjectIOMixin:
         return coordinator.submit(
             workflow, target=target, progress_callback=progress_callback,
             limits=limits, explicit_native=explicit_native,
+            allow_head_hdf_attempt=allow_head_hdf_attempt,
         )
 
     def _show_async_import_error(self, exc):

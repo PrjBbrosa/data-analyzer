@@ -936,3 +936,109 @@ def test_discard_after_claim_leaves_the_claimed_import_alone(tmp_path, monkeypat
     finally:
         prewarm.close()
         prewarm._thread.join(timeout=10)
+
+
+@pytest.mark.parametrize("failure,expected", [
+    ("pressure", "head_hdf_memory_pressure"),
+    ("missing_working_set", "head_hdf_monitor_unavailable"),
+    ("missing_available", "head_hdf_monitor_unavailable"),
+    ("worker_budget", "worker_memory"),
+    ("receive", "head_hdf_memory_pressure"),
+    ("changed", None),
+])
+def test_head_hdf_attempt_failure_reaps_and_leaves_next_import_usable(
+    tmp_path, monkeypatch, failure, expected,
+):
+    import numpy as np
+
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import HeadHdfAttempt, ImportLimits
+    from tests._helpers.head_hdf_factory import write_head_hdf
+
+    MiB = 1 << 20
+    path = write_head_hdf(tmp_path / "bounded.hdf", n_scans=8, channels=[
+        dict(name="Ax", factor=1, samples=np.arange(8.), quantity="acceleration",
+             unit="m/s^2", calibration=1.0),
+    ])
+    attempt = HeadHdfAttempt(ImportLimits(512 * MiB, 64 * MiB, cancel_grace_seconds=.1),
+                             256 * MiB, 128 * MiB)
+    snapshot = process.source_snapshot(path)
+    if failure == "changed":
+        path.rename(tmp_path / "older.hdf")
+        path.write_bytes(b"replacement")
+
+    with monkeypatch.context() as patch:
+        requests = _slow_child(patch, 0 if failure == "receive" else 60)
+        readings = []
+        def available():
+            readings.append(1)
+            if len(readings) == 1:
+                return 1024 * MiB
+            if failure == "pressure":
+                return 127 * MiB
+            if failure == "missing_available":
+                return None
+            # Pass the in-flight 128 MiB reserve and fail the receive check.
+            return 300 * MiB
+
+        def working_set(_pid_or_handle):
+            return {"worker_budget": 513 * MiB, "missing_working_set": None}.get(failure, 48 * MiB)
+
+        patch.setattr(process, "_available_memory_bytes", available)
+        patch.setattr(process, "_rss_bytes", working_set)
+        patch.setattr(process, "_windows_working_set", working_set)
+        with pytest.raises(ImportProcessError) as caught:
+            run_import("load_hdf", path, head_hdf_attempt=attempt, expected_snapshot=snapshot)
+        if failure == "changed":
+            assert caught.value.code == "data_error"
+            assert not requests
+        else:
+            assert caught.value.resource.resource_kind == expected
+            if failure == "receive":
+                assert caught.value.stage == "校验并接收读取结果"
+            assert requests and not requests[0].parent.exists()
+
+    assert run_import("load_csv", _csv(tmp_path))[0]["signal"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows working-set API")
+def test_windows_working_set_reads_a_live_owned_process():
+    from mf4_analyzer.io.import_process import _windows_working_set
+
+    with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as proc:
+        try:
+            assert _windows_working_set(proc._handle) > 0
+        finally:
+            proc.terminate()
+
+
+def test_head_hdf_attempt_honors_clean_exit_during_working_set_query(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import HeadHdfAttempt, ImportLimits
+    from tests._helpers.head_hdf_factory import write_head_hdf
+
+    path = write_head_hdf(tmp_path / "fast.hdf", n_scans=3, channels=[
+        dict(name="Ax", factor=1, samples=[1., 2., 3.], quantity="acceleration",
+             unit="m/s^2", calibration=1.0),
+    ])
+    launch = process._launch_worker
+    children = []
+
+    def track(*args):
+        proc = launch(*args)
+        children.append(proc)
+        return proc
+
+    def gone(_):
+        children[0].wait(timeout=10)
+        return None
+
+    monkeypatch.setattr(process, "_launch_worker", track)
+    monkeypatch.setattr(process, "_rss_bytes", gone)
+    monkeypatch.setattr(process, "_windows_working_set", gone)
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: 1024 << 20)
+    attempt = HeadHdfAttempt(ImportLimits(512 << 20, 64 << 20), 256 << 20, 128 << 20)
+    groups = run_import("load_hdf", path, head_hdf_attempt=attempt,
+                        expected_snapshot=process.source_snapshot(path))
+    assert groups[0]["data"]["Ax"].to_list() == [1., 2., 3.]
+    assert children[0].returncode == 0

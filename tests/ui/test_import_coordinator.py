@@ -1820,3 +1820,91 @@ def test_showing_again_prepares_one_new_idle_reader(qtbot, monkeypatch, _close_p
     window._imports.prepare_open()
     assert len(launches) == 2
     assert not errors
+
+
+@pytest.mark.parametrize("choice", ["success", "changed", "pressure", "second_failure", "timeout", "view_closed"])
+def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
+    qtbot, monkeypatch, tmp_path, choice,
+):
+    from mf4_analyzer.io import import_limits as limits, import_process as process
+
+    first = tmp_path / "A.hdf"
+    first.write_bytes(b"original")
+    second = _csv_file(tmp_path / "B.csv")
+    MiB = 1 << 20
+    default = limits.ImportLimits(220 * MiB, 110 * MiB)
+    estimate = limits.HeadHdfMemoryEstimate(136 * MiB, 198 * MiB, 180 * MiB,
+                                           111 * MiB, 196 * MiB, 83 * MiB)
+    soft = limits.ImportResourceError(
+        "HEAD HDF", estimate.admission_bytes, default.max_memory_bytes,
+        phase=estimate.phase, estimate_basis=limits.HEAD_HDF_ESTIMATE_BASIS,
+        head_hdf_memory=estimate,
+    )
+    monkeypatch.setattr(limits, "default_limits", lambda: default)
+    assessed = []
+
+    def assess(facts, budget):
+        assessed.append(1)
+        available = 1024 * MiB if choice != "pressure" or len(assessed) == 1 else 700 * MiB
+        return limits.plan_head_hdf_attempt(
+            facts, budget, available=available, platform="win32", monitoring_ready=True,
+        )
+
+    monkeypatch.setattr(process, "assess_head_hdf_attempt", assess)
+    attempts = []
+    son = tuple(process.source_snapshot(first))
+
+    def broker(method, path, **kwargs):
+        once = kwargs.get("head_hdf_attempt")
+        attempts.append((method, kwargs.get("limits"), once))
+        if method == "load_hdf":
+            if once is not None:
+                assert kwargs["expected_snapshot"] == son
+                if choice == "timeout":
+                    raise process.ImportProcessError("timeout", "time")
+            if (once is None and len(attempts) == 1) or choice == "second_failure":
+                raise process.ImportProcessError("resource_limit", str(soft),
+                                                  resource=limits.parse_resource_envelope(soft.to_envelope()),
+                                                  source=son)
+            df, chs, units = _csv_result()[:3]
+            return [{"data": df, "channels": chs, "units": units, "label_suffix": "1x"}]
+        return _csv_result()
+
+    def on_dialog(dialog):
+        button = dialog._buttons.get("attempt_once")
+        if button is None:
+            assert choice in ("changed", "pressure", "second_failure")
+            return
+        assert dialog.default_button() is dialog.button("close")
+        assert dialog.escape_button() is dialog.button("close")
+        if choice == "changed":
+            first.write_bytes(b"replacement")
+        if choice == "view_closed":
+            window.view_manager.views = [window.view_manager._make(0)]
+        button.click()
+
+    shown, critical = _patch_message_boxes(monkeypatch, on_dialog)
+    window, _toasts, recent = _window_for_broker(qtbot, monkeypatch, broker)
+    if choice == "timeout":
+        monkeypatch.setattr(window._imports, "_choose_timeout_retry",
+                            lambda request: limits.replace(request.limits, timeout_seconds=3600))
+    window._open_data_paths([str(first), str(second)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=10000)
+    assert not critical
+    assert attempts[0] == ("load_hdf", default, None)
+    if choice == "view_closed":
+        assert len(attempts) == 1 and recent == []
+        return
+    assert attempts[-1] == ("load_csv", default, None)
+    assert sum(item[2] is not None for item in attempts) == int(
+        choice in ("success", "second_failure", "timeout")
+    )
+    assert len(shown) == (2 if choice in ("changed", "pressure", "second_failure") else 1)
+    if choice == "changed":
+        assert "源文件已更改" in shown[1]._captured_text
+    if choice == "pressure":
+        assert "余量不足" in shown[1]._captured_text
+    if choice == "timeout":
+        assert attempts[2][1].max_memory_bytes == default.max_memory_bytes
+        assert attempts[2][1].timeout_seconds == 3600
+    assert recent == ([str(first), str(second)] if choice in ("success", "timeout") else [str(second)])

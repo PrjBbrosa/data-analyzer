@@ -84,12 +84,13 @@ class ImportRequest:
     source_path: str = ""
     worker_request_id: str = ""
     explicit_native: bool = False
+    allow_head_hdf_attempt: bool = False
 
 
 class _Supervisor(QThread):
     progress = pyqtSignal(object)
 
-    def __init__(self, broker, call, request):
+    def __init__(self, broker, call, request, *, head_hdf_attempt=None):
         super().__init__()
         self.broker = broker
         self.call = call
@@ -97,6 +98,7 @@ class _Supervisor(QThread):
         self.value = None
         self.error = None
         self.limits = request.limits
+        self.head_hdf_attempt = head_hdf_attempt
 
     def report(self, *args):
         self.progress.emit(args)
@@ -106,10 +108,17 @@ class _Supervisor(QThread):
             if self.limits is None:
                 from ...io.import_limits import default_limits
                 self.limits = default_limits()
+            if self.head_hdf_attempt is None:
+                budget = {"limits": self.limits}
+            else:
+                budget = {
+                    "head_hdf_attempt": self.head_hdf_attempt,
+                    "expected_snapshot": self.request.source_snapshot,
+                }
             self.value = self.broker(
                 self.call.method, self.call.path, kwargs=self.call.kwargs,
                 cancel_check=self.request.cancel_event.is_set,
-                progress_callback=self.report, limits=self.limits,
+                progress_callback=self.report, **budget,
             )
             if self.call.transform is not None and not self.request.cancel_event.is_set():
                 start = monotonic()
@@ -148,7 +157,8 @@ class _RunRelay(QObject):
         owner._relay = None
         thread.deleteLater()
         self.deleteLater()
-        owner._advance(request, value, error, retry_call=call)
+        owner._advance(request, value, error, retry_call=call,
+                       attempted_once=thread.head_hdf_attempt is not None)
 
 
 class ImportCoordinator(QObject):
@@ -294,13 +304,14 @@ class ImportCoordinator(QObject):
             self._active.cancel_event.set()
 
     def submit(self, factory, *, target=None, on_done=None, progress_callback=None,
-               limits=None, explicit_native=False):
+               limits=None, explicit_native=False, allow_head_hdf_attempt=False):
         if self.closing or self.host is None:
             raise RuntimeError('Import coordinator is closing')
         request = ImportRequest(
             uuid4().hex, self.generation, target, factory,
             on_done=on_done, progress_callback=progress_callback, limits=limits,
             explicit_native=bool(explicit_native),
+            allow_head_hdf_attempt=bool(allow_head_hdf_attempt and limits is None),
         )
         self._queue.append(request)
         QTimer.singleShot(0, self._start_next)
@@ -324,7 +335,7 @@ class ImportCoordinator(QObject):
         request = self._active = self._queue.popleft()
         self._advance(request)
 
-    def _advance(self, request, value=None, error=None, *, retry_call=None):
+    def _advance(self, request, value=None, error=None, *, retry_call=None, attempted_once=False):
         if not self.is_valid(request):
             self._finish(request, 'cancelled', None)
             return
@@ -341,13 +352,33 @@ class ImportCoordinator(QObject):
                 self._start_call(request, retry_call)
                 return
             if error is not None and getattr(error, 'code', '') == 'resource_limit':
-                from ...io.import_limits import ACTION_RECHECK_RETRY
+                from ...io.import_limits import ACTION_ATTEMPT_ONCE, ACTION_RECHECK_RETRY
 
-                action = self._present_resource_dialog(request, error)
+                action = (self._present_resource_dialog(request, error, close_only=True)
+                          if attempted_once else self._present_resource_dialog(request, error))
                 if not self.is_valid(request):
                     self._finish(request, 'cancelled', None)
                     return
-                if action == ACTION_RECHECK_RETRY and self.accept_resource_recheck(request, retry_call):
+                if action == ACTION_ATTEMPT_ONCE and not attempted_once:
+                    decision = self._head_hdf_decision(request, error)
+                    if not self._can_retry_source(request, retry_call):
+                        self._present_resource_dialog(
+                            request, error, close_only=True,
+                            retry_note="源文件已更改或不可用，请重新打开。",
+                        )
+                    elif decision is not None and decision.attempt is not None:
+                        self.resume_after_user_wait(request)
+                        self._start_call(request, retry_call, head_hdf_attempt=decision.attempt)
+                        return
+                    else:
+                        note = (decision.user_text() if decision is not None
+                                else "当前无法确认本次尝试所需的内存余量。")
+                        self._present_resource_dialog(request, error, close_only=True, retry_note=note)
+                    if not self.is_valid(request):
+                        self._finish(request, 'cancelled', None)
+                        return
+                if (not attempted_once and action == ACTION_RECHECK_RETRY
+                        and self.accept_resource_recheck(request, retry_call)):
                     self.resume_after_user_wait(request)
                     self._start_call(request, retry_call)
                     return
@@ -369,6 +400,11 @@ class ImportCoordinator(QObject):
             if not self.is_valid(request):
                 self._finish(request, 'cancelled', None)
                 return
+            if request.allow_head_hdf_attempt and (
+                call.method == "load_hdf" or (retry_call is not None and retry_call.method == "load_hdf")
+            ):
+                # A new HDF and the next file each enter with a fresh default.
+                request.limits = None
             self._start_call(request, call)
         except StopIteration as done:
             status = 'success'
@@ -386,7 +422,7 @@ class ImportCoordinator(QObject):
             self.record_failure(request, exc)
             self._finish(request, 'failed', exc)
 
-    def _start_call(self, request, call):
+    def _start_call(self, request, call, *, head_hdf_attempt=None):
         if self._thread is not None:
             logger.error(
                 'Import request=%s refused a new worker before the previous one was reaped',
@@ -395,7 +431,8 @@ class ImportCoordinator(QObject):
             return
         request.path = str(call.path)
         request.source_path = str(call.path)
-        request.source_snapshot = self._capture_source_snapshot(call.path)
+        if head_hdf_attempt is None:
+            request.source_snapshot = self._capture_source_snapshot(call.path)
         request.worker_request_id = uuid4().hex
         self._last_call = call
         self.note_call_started(request, call)
@@ -413,7 +450,7 @@ class ImportCoordinator(QObject):
                 broker = partial(broker, prewarm=self._prewarm)
             else:
                 self._prewarm.discard()
-        thread = self._thread = _Supervisor(broker, call, request)
+        thread = self._thread = _Supervisor(broker, call, request, head_hdf_attempt=head_hdf_attempt)
         relay = self._relay = _RunRelay(self, request, thread)
         thread.progress.connect(relay.progress)
         thread.finished.connect(relay.finished)
@@ -474,8 +511,7 @@ class ImportCoordinator(QObject):
         except OSError:
             return None
 
-    def accept_resource_recheck(self, request, call) -> bool:
-        """One explicit recheck. The fresh ``default_limits()`` object is the budget."""
+    def _can_retry_source(self, request, call) -> bool:
         if self._thread is not None or call is None:
             return False
         if not self.is_valid(request):
@@ -485,35 +521,68 @@ class ImportCoordinator(QObject):
         if request.source_path and str(call.path) != str(request.source_path):
             return False
         current = self._capture_source_snapshot(call.path)
-        if current is None or current != request.source_snapshot:
+        return current is not None and current == request.source_snapshot
+
+    def accept_resource_recheck(self, request, call) -> bool:
+        """One explicit recheck. The fresh ``default_limits()`` object is the budget."""
+        if not self._can_retry_source(request, call):
             return False
         from ...io.import_limits import default_limits
 
         request.limits = default_limits()
         return True
 
-    def _present_resource_dialog(self, request, error):
+    def _head_hdf_decision(self, request, error):
+        from ...io.import_limits import resource_recheck_allowed
+        from ...io.import_process import assess_head_hdf_attempt
+
+        if (not request.allow_head_hdf_attempt or request.limits is None
+                or self._last_call is None or self._last_call.method != "load_hdf"
+                or str(self._last_call.path) != request.source_path
+                or not resource_recheck_allowed(error)):
+            return None
+        if (getattr(error, "source", None) is None
+                or tuple(error.source) != tuple(request.source_snapshot or ())):
+            from ...io.import_limits import HeadHdfAttemptDecision
+            return HeadHdfAttemptDecision(None, None, None, "无法核对本次估算对应的源文件。")
+        return assess_head_hdf_attempt(error.resource, request.limits)
+
+    def _present_resource_dialog(self, request, error, *, close_only=False, retry_note=""):
         from ...io.import_limits import (
+            ACTION_ATTEMPT_ONCE,
             ACTION_CLOSE,
+            ACTION_RECHECK_RETRY,
             resource_action_ids,
             resource_technical_detail,
             resource_user_text,
         )
         from ...ui_kit.message_dialog import build_import_resource_dialog
 
+        actions = resource_action_ids(error)
+        text = resource_user_text(
+            error, multirate_available=bool(self._last_call and self._last_call.multirate_available),
+        )
+        if close_only:
+            actions = tuple(action for action in actions if action != ACTION_RECHECK_RETRY)
+        else:
+            decision = self._head_hdf_decision(request, error)
+            if decision is not None:
+                text = f"{Path(request.path).name}\n{text}\n{decision.user_text()}"
+                if decision.attempt is not None:
+                    actions += (ACTION_ATTEMPT_ONCE,)
+        if retry_note:
+            text = f"{text}\n{retry_note}"
         self.note_user_wait(request, "等待处理导入错误")
         dialog = build_import_resource_dialog(
             self.host,
-            text=resource_user_text(
-                error, multirate_available=bool(self._last_call and self._last_call.multirate_available),
-            ),
+            text=text,
             detail=resource_technical_detail(
                 error,
                 stage=getattr(error, "stage", "") or "",
                 detail=getattr(error, "detail", "") or "",
                 request_id=getattr(error, "request_id", "") or request.worker_request_id,
             ),
-            action_ids=resource_action_ids(error),
+            action_ids=actions,
         )
         dialog.exec_()
         result = dialog.message_result

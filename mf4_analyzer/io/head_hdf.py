@@ -19,6 +19,7 @@ import codecs
 import logging
 import math
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,6 +36,7 @@ _HEADER_PROBE = 65536
 _MAX_HEADER = 16 * 1024 * 1024
 _MAX_TRAILER = 1024 * 1024
 _SLOT_BYTES = 4
+HEAD_VALUE_BYTES = np.dtype(np.float64).itemsize
 _TIME_NAMES = frozenset({
     "time", "t", "zeit", "timestamp", "time_s", "time(s)", "t(s)",
 })
@@ -595,7 +597,7 @@ def _decode_header(header: bytes, warnings: list[str]) -> str:
     return header.decode(encoding, errors="replace")
 
 
-def parse_head_hdf(path, *, _budget=None) -> HeadHdfFile:
+def parse_head_hdf(path, *, _budget=None, _admit_layout=None) -> HeadHdfFile:
     path = Path(path)
     budget = get_import_budget() if _budget is None else _budget
     header, start, file_size = _read_bounded_header(path)
@@ -843,22 +845,25 @@ def parse_head_hdf(path, *, _budget=None) -> HeadHdfFile:
                 "HEAD .hdf 数据块之后有无法解释的额外数据，不能忽略"
             )
 
-    # Keep the existing structural/time checks ahead of resource admission.
-    # Payload plus supported float64 samples and their eventual pandas copies;
-    # each factor group owns one axis, not one per channel. UINT32 slots are
-    # byte-backed only and must never be cast as floats.
     budget.check_channels(len(channels), label="HEAD channels")
-    budget.reserve(len(header) + trailer_size + nbytes, label="HEAD input buffers")
     supported = [ch for ch in channels if ch.impl_type == "FLOAT32"]
-    budget.reserve_array((sum(ch.n_samples for ch in supported),), np.float64,
-                         copies=2, label="HEAD values and DataFrame")
-    axis_sizes = {ch.factor: ch.n_samples for ch in supported}
-    budget.reserve_array((sum(axis_sizes.values()),), np.float64, copies=2,
-                         label="HEAD group axes and DataFrame")
-    # build_time_axis validates with diff/finite masks. Reserve its largest
-    # scratch once, rather than charging every sequential group's scratch.
-    budget.reserve_array((max(axis_sizes.values(), default=0),), np.float64,
-                         copies=2, label="HEAD time-axis scratch")
+    sample_count = sum(ch.n_samples for ch in supported)
+    largest_channel = max((ch.n_samples for ch in supported), default=0)
+    # UINT32 contributes to the interleaved input only. The finiteness and NaN
+    # checks each use one boolean buffer and run sequentially.
+    read_peak = nbytes + sample_count * HEAD_VALUE_BYTES + largest_channel
+    header_peak = len(header) + trailer_size
+    del header, text, lines
+    if trailer_size:
+        del trailer
+    read_peak = max(read_peak, header_peak)
+    if read_peak > sys.maxsize:
+        raise ValueError("HEAD .hdf 数据布局超出平台可表示的数组范围")
+    if _admit_layout is None:
+        budget.reserve(read_peak, label="HEAD payload and channels",
+                       phase="head_hdf_read", estimate_basis="concurrent_allocations")
+    elif n_scans:
+        _admit_layout(supported, read_peak, sample_count * HEAD_VALUE_BYTES)
     _demux(path, start, nbytes, channels, ch_order, n_scans, slot_count, warnings)
 
     return HeadHdfFile(

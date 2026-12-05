@@ -1707,18 +1707,88 @@ class DataLoader:
         return load_mat_groups(fp)
 
     @staticmethod
-    def load_hdf(fp):
+    def load_hdf(fp, *, progress_callback=None, _supervised=False):
         from .head_hdf import (
+            HEAD_VALUE_BYTES,
             build_time_axis,
             full_channel_name as head_full_channel_name,
             parse_head_hdf,
         )
-        from .import_limits import get_import_budget
+        from .import_limits import (
+            HEAD_HDF_ESTIMATE_BASIS, HeadHdfMemoryEstimate, get_import_budget,
+        )
 
         budget = get_import_budget()
-        hf = parse_head_hdf(fp, _budget=budget)
+
+        def is_rotation(channel):
+            return "speed of rotation" in channel.quantity.lower()
+
+        def is_acceleration(channel):
+            return "acceleration" in channel.quantity.lower()
+
+        def admit_layout(channels, read_peak, values_bytes):
+            by_factor = {}
+            rpm_axes = {}
+            for channel in channels:
+                by_factor.setdefault(channel.factor, []).append(channel)
+                if is_rotation(channel):
+                    rpm_axes[channel.factor] = channel.n_samples * HEAD_VALUE_BYTES
+
+            largest_samples = max((ch.n_samples for ch in channels), default=0)
+            build_peak = values_bytes + largest_samples  # NaN/rotation boolean check
+            retained_tables = 0
+            retained_rpm_axis = 0
+            columns = 0
+            for factor, group in sorted(by_factor.items(), reverse=True):
+                axis = group[0].n_samples * HEAD_VALUE_BYTES
+                rpm_axis = 0
+                if any(map(is_acceleration, group)):
+                    rpm_axis = max((size for f, size in rpm_axes.items() if f != factor), default=0)
+                derived = int(rpm_axis > 0)
+                group_columns = len(group) + 1 + derived  # samples, time, interpolated RPM
+                columns += group_columns
+                retained_rpm_axis = max(retained_rpm_axis, rpm_axis)
+                # np.interp may hold a slope per source interval until the
+                # interpolation returns. The frame copy is allocated after it.
+                build_peak = max(
+                    build_peak,
+                    values_bytes + retained_tables + axis * (1 + derived)
+                    + retained_rpm_axis + max(rpm_axis, axis * group_columns),
+                )
+                retained_tables += axis * group_columns
+
+            peak, phase = (read_peak, "head_hdf_read") if read_peak >= build_peak else (
+                build_peak, "head_hdf_build")
+            estimate = None
+            if _supervised and columns:
+                from .import_transport import float_frame_transfer_bounds
+                bounds = float_frame_transfer_bounds(
+                    retained_tables, columns, largest_samples * HEAD_VALUE_BYTES,
+                )
+                if bounds is not None:
+                    disk, numeric, write, manifest = bounds
+                    # FileData can run diff/median on one Time column at a time.
+                    # Allow decoded metadata and its graph to coexist with sample buffers.
+                    metadata = 8 * manifest
+                    estimate = HeadHdfMemoryEstimate(
+                        read_peak, build_peak, write + metadata, disk, numeric,
+                        2 * largest_samples * HEAD_VALUE_BYTES + metadata,
+                    )
+                    peak, phase = estimate.admission_bytes, estimate.phase
+            budget.reserve(
+                peak, label="HEAD HDF validated layout", phase=phase,
+                estimate_basis=HEAD_HDF_ESTIMATE_BASIS, head_hdf_memory=estimate,
+                components=(("解交织峰值", read_peak, "bytes"),
+                            ("建表峰值", build_peak, "bytes")),
+            )
+            if progress_callback is not None:
+                progress_callback(phase="解交织 HEAD HDF")
+
+        hf = parse_head_hdf(fp, _budget=budget, _admit_layout=admit_layout)
         if hf.n_scans == 0:
             raise ValueError("HEAD .hdf: 0 个 scan，没有可分析的数据")
+        if progress_callback is not None:
+            progress_callback(phase="构建 HEAD HDF 采样组")
         max_factor = max((f for _, f in hf.ch_order), default=1)
         # 时间轴只使用 head_hdf 已经校验的 dt。synchronised multiple 的
         # dt = delta × 槽数 / factor（槽数含被跳过的 UINT32）；simultaneous 且
@@ -1754,12 +1824,7 @@ class DataLoader:
             live.append((idx, c, s))
 
         # RPM 源（speed of rotation 且非全 0）
-        rpm = next((s for _i, c, s in live
-                    if "speed of rotation" in c.quantity.lower()
-                    and np.any(s != 0)), None)
-        rpm_factor = next((c.factor for _i, c, s in live
-                           if "speed of rotation" in c.quantity.lower()
-                           and np.any(s != 0)), None)
+        rpm_channel = next((c for _i, c, s in live if is_rotation(c) and np.any(s != 0)), None)
 
         def axis_for(channel, length):
             if channel.dt is None or channel.n_samples != length:
@@ -1826,23 +1891,12 @@ class DataLoader:
                     "rule_version": hf.rule_version,
                 }
             # 转速注入：仅注入到含 acceleration 的组、且本组不是转速所在组
-            has_acc = any("acceleration" in c.quantity.lower() for _i, c, _s in items)
-            if rpm is not None and has_acc and factor != rpm_factor:
-                rpm_channel = next(
-                    c for _i, c, s in live
-                    if "speed of rotation" in c.quantity.lower() and np.any(s != 0)
-                )
-                # Base samples, ordinary group axes and frame copies were
-                # admitted by parse_head_hdf using this same budget. Only the
-                # extra interpolation axis/output and injected column are new.
+            has_acc = any(is_acceleration(c) for _i, c, _s in items)
+            if rpm_channel is not None and has_acc and factor != rpm_channel.factor:
+                rpm = rpm_channel.samples
                 if rpm_time is None:
-                    budget.reserve_array((rpm.size,), np.float64,
-                                         label="HEAD RPM injection axis")
                     rpm_time = axis_for(rpm_channel, rpm.size)
-                budget.reserve_array((length,), np.float64, copies=2,
-                                     label="HEAD RPM interpolation and frame column")
-                inj = np.interp(t, rpm_time, rpm)
-                data["SP (rpm-injected)"] = inj
+                data["SP (rpm-injected)"] = np.interp(t, rpm_time, rpm)
                 units["SP (rpm-injected)"] = "deg/s"
                 # 插值到加速度组的时间网格上，不是原始高采样率通道。
                 cmeta["SP (rpm-injected)"] = {
@@ -1876,6 +1930,7 @@ class DataLoader:
                 "units": units, "channel_metadata": cmeta,
                 "source_metadata": smeta, "label_suffix": f"{factor}x",
             })
+            del t, data  # only the frame owns this group's output buffers now
         if not groups:
             raise ValueError("HEAD .hdf: no live channels after NaN drop")
         return groups

@@ -84,6 +84,8 @@ def _dispatch(method, path, kwargs, progress):
     params = inspect.signature(function).parameters
     if "progress_callback" in params:
         kwargs["progress_callback"] = progress
+    if method == "load_hdf":
+        kwargs["_supervised"] = True
     if method in {"load_blf_frames", "probe_blf_dbc_frames"}:
         if "frames" not in kwargs:
             raise ValueError("CAN frames missing from import request")

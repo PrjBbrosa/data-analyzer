@@ -864,6 +864,7 @@ _RESOURCE_ACTION_SPEC = {
     "toggle_details": ("查看详情", QDialogButtonBox.ActionRole, "neutral", False),
     "copy_diagnostics": ("复制诊断", QDialogButtonBox.ActionRole, "neutral", False),
     "recheck_retry": ("重新检查并重试", QDialogButtonBox.AcceptRole, "primary", True),
+    "attempt_once": ("仅本次尝试打开", QDialogButtonBox.AcceptRole, "primary", True),
 }
 
 

@@ -66,6 +66,23 @@ _DATACLASSES = {
 }
 
 
+def float_frame_transfer_bounds(frame_bytes, columns, largest_column):
+    """Bound HEAD frames with float64 columns, string labels and RangeIndex.
+
+    The writer and reader both charge each array plus the frame's numeric
+    construction allowance. Only the first copy has a sidecar on disk.
+    Metadata without numeric sidecars is bounded by the manifest limit.
+    """
+    if columns > _MAX_FILES:
+        return None
+    manifest = _MAX_MANIFEST
+    disk = frame_bytes + columns * _MAX_HEADER + manifest
+    numeric = 2 * frame_bytes
+    # np.save on a stream buffers a chunk (up to 16 MiB for float64).
+    write = frame_bytes + min(largest_column, 16 * 1024**2)
+    return disk, numeric, write, manifest
+
+
 class ImportTransportError(ValueError):
     """Unsupported value or malformed/incomplete import transport."""
 

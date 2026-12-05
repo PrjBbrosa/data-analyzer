@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 import json
 import logging
 import os
@@ -21,9 +22,10 @@ import time
 import uuid
 
 from .import_limits import (
-    ImportLimits, ImportResourceError, clamp_resource_detail, default_limits,
+    HeadHdfAttempt, ImportLimits, ImportResourceError, _available_memory_bytes,
+    clamp_resource_detail, default_limits,
     diagnostic_output_envelope, output_transfer_envelope, parse_resource_envelope,
-    worker_memory_envelope,
+    plan_head_hdf_attempt, worker_memory_envelope,
 )
 
 
@@ -42,7 +44,7 @@ IMPORT_METHODS = frozenset({
 
 class ImportProcessError(RuntimeError):
     def __init__(self, code, message, *, stage="", detail="", returncode=None,
-                 resource=None, request_id="", detail_truncated=False):
+                 resource=None, request_id="", detail_truncated=False, source=None):
         self.code = str(code)
         self.stage = str(stage)
         self.detail = str(detail)
@@ -50,6 +52,7 @@ class ImportProcessError(RuntimeError):
         self.resource = resource
         self.request_id = str(request_id or "")
         self.detail_truncated = bool(detail_truncated)
+        self.source = source
         super().__init__(str(message))
 
 
@@ -283,8 +286,65 @@ def _rss_bytes(pid):
             return int(result.stdout.strip()) * 1024 if result.returncode == 0 else None
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
-    # Windows admission budgets remain active; no false claim of RSS enforcement.
     return None
+
+
+@lru_cache(maxsize=1)
+def _windows_working_set_api():
+    import ctypes
+
+    class Counters(ctypes.Structure):
+        _fields_ = [
+            ("size", ctypes.c_uint32), ("page_faults", ctypes.c_uint32),
+            ("peak_working_set", ctypes.c_size_t), ("working_set", ctypes.c_size_t),
+            ("quota_peak_paged", ctypes.c_size_t), ("quota_paged", ctypes.c_size_t),
+            ("quota_peak_nonpaged", ctypes.c_size_t), ("quota_nonpaged", ctypes.c_size_t),
+            ("pagefile", ctypes.c_size_t), ("peak_pagefile", ctypes.c_size_t),
+        ]
+
+    api = ctypes.WinDLL("kernel32", use_last_error=True)
+    query = api.K32GetProcessMemoryInfo
+    query.argtypes = [ctypes.c_void_p, ctypes.POINTER(Counters), ctypes.c_uint32]
+    query.restype = ctypes.c_int
+    return query, Counters
+
+
+def _windows_working_set(handle):
+    import ctypes
+
+    try:
+        query, counters_type = _windows_working_set_api()
+    except (AttributeError, OSError):
+        return None
+    counters = counters_type()
+    counters.size = ctypes.sizeof(counters)
+    if query(int(handle), ctypes.byref(counters), counters.size) and counters.working_set:
+        return int(counters.working_set)
+    return None
+
+
+def assess_head_hdf_attempt(facts, limits):
+    available = _available_memory_bytes()
+    if sys.platform == "win32":
+        monitoring_ready = _windows_working_set(-1) is not None  # current process pseudo-handle
+    else:
+        monitoring_ready = sys.platform == "darwin" and _rss_bytes(os.getpid()) is not None
+    return plan_head_hdf_attempt(facts, limits, available=available,
+                                 platform=sys.platform, monitoring_ready=monitoring_ready)
+
+
+def _require_head_hdf_headroom(required, *, stage, request_id, available, rss=None):
+    if available is not None and available >= required:
+        return
+    kind = "head_hdf_monitor_unavailable" if available is None else "head_hdf_memory_pressure"
+    message = ("无法读取系统可用内存，已停止本次尝试" if available is None
+               else "系统可用内存低于本次尝试所需余量，已停止")
+    raise _resource_error(
+        ImportResourceError("HEAD HDF", resource_kind=kind, requested=available, limit=required,
+                            phase=stage, estimate_basis="live_memory").to_envelope(),
+        message, stage=stage, request_id=request_id,
+        detail=f"available={available} required={required} working_set={rss}",
+    )
 
 
 def _launch_worker(request_path, diagnostics):
@@ -468,12 +528,18 @@ def import_context(*, cancel_check=None):
 
 
 def run_import(method, path, *, kwargs=None, cancel_check=None,
-               progress_callback=None, limits=None, prewarm=None, diagnostic_id=None):
+               progress_callback=None, limits=None, prewarm=None, diagnostic_id=None,
+               head_hdf_attempt=None, expected_snapshot=None):
     """Parse once in a disposable child and return the loader's original shape."""
     if method not in IMPORT_METHODS:
         raise ValueError(f"unsupported importer operation: {method}")
     if cancel_check is None:
         cancel_check = _CANCEL_CHECK.get()
+    if head_hdf_attempt is not None:
+        if (method != "load_hdf" or limits is not None or expected_snapshot is None
+                or not isinstance(head_hdf_attempt, HeadHdfAttempt)):
+            raise ValueError("HEAD HDF attempt requires one source snapshot and its own limits")
+        limits = head_hdf_attempt.limits
     limits = limits if limits is not None else default_limits()
     if not isinstance(limits, ImportLimits):
         raise TypeError("limits must be ImportLimits")
@@ -489,12 +555,14 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
         if _cancelled(cancel_check):
             raise ImportProcessError("cancelled", "已取消导入")
         return _run_import(method, path, dict(kwargs or {}), cancel_check,
-                           progress_callback, limits, admitted_at, prewarm, diagnostic_id)
+                           progress_callback, limits, admitted_at, prewarm, diagnostic_id,
+                           head_hdf_attempt, expected_snapshot)
     finally:
         _SLOT.release()
 
 
-def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, started, prewarm, diagnostic_id):
+def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, started,
+                prewarm, diagnostic_id, head_hdf_attempt, expected_snapshot):
     setup_started = time.monotonic()
     from .import_transport import ImportTransportLimitError, read_import_result, write_import_result
     path = Path(path).expanduser().resolve()
@@ -503,6 +571,8 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
     except OSError as exc:
         raise ImportProcessError("data_error", f"无法读取文件：{path.name}", detail=str(exc)) from exc
     request_id = uuid.uuid4().hex
+    if head_hdf_attempt is not None and tuple(snapshot) != tuple(expected_snapshot):
+        raise ImportProcessError("data_error", "源文件已更改，请重新打开", request_id=request_id)
     timing_enabled = os.environ.get(IMPORT_TIMINGS_ENV) == "1"
     with ExitStack() as resources, ExitStack() as worker:
         runtime = _runtime_identity()
@@ -528,13 +598,20 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         stage = "启动读取进程"
         last_status = None
         status_reader = _StatusSnapshotReader(request_id)
-        last_memory_check = started
+        last_memory_check = started if head_hdf_attempt is None else float("-inf")
+        peak_rss = 0
+        lowest_available = None
         stderr_path = root / "stderr.log"
         if _cancelled(cancel_check):
             raise ImportProcessError("cancelled", "已取消导入", stage=stage)
         if time.monotonic() - started >= limits.timeout_seconds:
             raise ImportProcessError("timeout", "等待或准备导入超过时间预算", stage=stage)
         process_started = time.monotonic()
+        if head_hdf_attempt is not None:
+            _require_head_hdf_headroom(
+                max(limits.max_memory_bytes, head_hdf_attempt.receive_bytes) + head_hdf_attempt.reserve_bytes,
+                stage=stage, request_id=request_id, available=_available_memory_bytes(),
+            )
         if ready is None:
             request_path.write_text(json.dumps(request), encoding="utf-8")
             diagnostics = resources.enter_context(stderr_path.open("wb"))
@@ -568,7 +645,27 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
                 last_status = status
             if now - last_memory_check >= .25:
                 last_memory_check = now
-                rss = _rss_bytes(proc.pid)
+                rss = (_windows_working_set(proc._handle)
+                       if sys.platform == "win32" and head_hdf_attempt is not None
+                       else _rss_bytes(proc.pid))
+                if head_hdf_attempt is not None:
+                    available = _available_memory_bytes()
+                    if proc.poll() is not None:
+                        break  # exit and outcome win over a failed working-set lookup
+                    if rss is None:
+                        raise _resource_error(
+                            ImportResourceError(
+                                "HEAD HDF working set", resource_kind="head_hdf_monitor_unavailable",
+                                phase=stage, estimate_basis="live_memory",
+                            ).to_envelope(),
+                            "无法读取进程工作集，已停止本次尝试", stage=stage,
+                            detail=f"working_set=None available={available}", request_id=request_id,
+                        )
+                    _require_head_hdf_headroom(head_hdf_attempt.reserve_bytes, stage=stage,
+                                               request_id=request_id, available=available, rss=rss)
+                    lowest_available = (available if lowest_available is None
+                                        else min(lowest_available, available))
+                peak_rss = max(peak_rss, rss or 0)
                 if rss is not None and rss > limits.max_memory_bytes:
                     raise _resource_error(
                         worker_memory_envelope(requested=rss, limit=limits.max_memory_bytes, phase=stage),
@@ -618,9 +715,12 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             logger.error("Import %s failed: method=%s path=%s code=%s exit=%s stage=%s runtime=%s %s",
                          request_id, method, path, code, proc.returncode, stage,
                          (outcome or {}).get("reader_runtime", request["runtime"]), detail)
+            if peak_rss:
+                detail = f"{detail}\n已采样的工作集峰值：{peak_rss:,} bytes"
             raise ImportProcessError(code, message, stage=stage, detail=detail,
                                      returncode=proc.returncode, resource=facts,
-                                     request_id=request_id, detail_truncated=truncated)
+                                     request_id=request_id, detail_truncated=truncated,
+                                     source=tuple(snapshot))
         try:
             current_snapshot = source_snapshot(path)
         except OSError as exc:
@@ -630,6 +730,12 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         receive_started = time.monotonic()
         if progress_callback is not None:
             progress_callback(-1, "校验并接收读取结果")
+        if head_hdf_attempt is not None:
+            _require_head_hdf_headroom(
+                head_hdf_attempt.receive_bytes + head_hdf_attempt.reserve_bytes,
+                stage="校验并接收读取结果", request_id=request_id,
+                available=_available_memory_bytes(),
+            )
         try:
             value = read_import_result(root / "result", request_id=request_id,
                                        max_bytes=limits.max_output_bytes)
@@ -642,6 +748,13 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
                                   request_id=request_id) from exc
         except (OSError, ValueError) as exc:
             raise ImportProcessError("internal_error", "读取结果不完整或超过预算", detail=str(exc)) from exc
+        if head_hdf_attempt is not None:
+            if _cancelled(cancel_check):
+                raise ImportProcessError("cancelled", "已取消导入", stage=stage, request_id=request_id)
+            logger.info("Import %s HEAD HDF attempt worker_peak=%d min_available=%s memory=%d "
+                        "output=%d receive=%d reserve=%d", request_id, peak_rss, lowest_available,
+                        limits.max_memory_bytes, limits.max_output_bytes,
+                        head_hdf_attempt.receive_bytes, head_hdf_attempt.reserve_bytes)
         if timing_enabled:
             received = time.monotonic()
             try:

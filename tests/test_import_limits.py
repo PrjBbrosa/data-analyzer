@@ -399,6 +399,7 @@ def test_windows_memory_query_initializes_structure_length(monkeypatch):
     def query(pointer):
         status = pointer._obj
         assert status.length == ctypes.sizeof(status)
+        status.total_phys = 16 * 1024 ** 3
         status.available_phys = 8 * 1024 ** 3
         return 1
 
@@ -441,3 +442,43 @@ def test_analysis_request_release_is_idempotent_and_leaves_import_used_bytes():
         budget.open_analysis_request(5001, label="too-big")
     assert budget.analysis_request_outstanding() == 0
     assert budget.used_bytes == 100
+
+
+def test_head_hdf_once_policy_exact_boundary_and_default_ceiling():
+    from mf4_analyzer.io import import_limits as limits
+
+    MiB = 1 << 20
+    estimate = limits.HeadHdfMemoryEstimate(
+        read=1000 * MiB, build=1300 * MiB, write=670 * MiB,
+        disk=700 * MiB, numeric=1300 * MiB, prepare_extra=80 * MiB,
+    )
+    defaults = limits.ImportLimits(2048 * MiB, 1024 * MiB)
+    payload = limits.ImportResourceError(
+        "HEAD HDF", estimate.admission_bytes, defaults.max_memory_bytes,
+        phase=estimate.phase, estimate_basis=limits.HEAD_HDF_ESTIMATE_BASIS,
+        head_hdf_memory=estimate,
+    ).to_envelope()
+    facts = limits.parse_resource_envelope(payload)
+    config = dict(platform="win32", monitoring_ready=True)
+    boundary = (2600 + 80 + 384) * MiB
+    allow = limits.plan_head_hdf_attempt(facts, defaults, available=boundary, **config)
+    assert allow.attempt.limits.max_memory_bytes == 2600 * MiB
+    assert allow.attempt.limits.max_output_bytes == 1300 * MiB
+    assert allow.attempt.receive_bytes == 2680 * MiB
+    assert limits.plan_head_hdf_attempt(facts, defaults, available=boundary - 1, **config).attempt is None
+    assert limits.plan_head_hdf_attempt(facts, defaults, available=None, **config).attempt is None
+    assert limits.plan_head_hdf_attempt(
+        facts, defaults, available=boundary, platform="win32", monitoring_ready=False,
+    ).attempt is None
+
+    for modified in (
+        dict(payload, unit="count"),
+        dict(payload, phase="admission"),
+        dict(payload, estimate_basis="cumulative_admission"),
+        dict(payload, schema=True),
+        dict(payload, debug=True),
+        dict(payload, head_hdf_memory={"read": 10}),
+        dict(payload, head_hdf_memory=dict(payload["head_hdf_memory"], read=True)),
+        dict(payload, head_hdf_memory=dict(payload["head_hdf_memory"], read=2**63)),
+    ):
+        assert limits.parse_resource_envelope(modified).head_hdf_memory is None
