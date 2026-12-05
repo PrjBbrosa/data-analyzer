@@ -1126,6 +1126,10 @@ class CursorController(_CanvasBackref):
                 "_cursor_line_items", color="#64748b", width=1.0, style=Qt.DotLine
             )
             self._set_cursor_items_pos(hover_items, x)
+            # Preview the rings a click here would give A/B: same exact-hit
+            # rule, so a ring means "snaps", none means "lands free" (plan
+            # 2026-12-05 dual-cursor-hover-rings D1).
+            self._sync_native_sample_markers(self._exact_sample_rings([x]))
         else:
             x, reference = self._snap_cursor_x(viewport_pos, x, free=free)
             self._keyboard.hover_x = x
@@ -2081,22 +2085,34 @@ class CursorController(_CanvasBackref):
         readings are branch values on the X channel, not samples on the time
         axis, so they get no ring.
         """
-        placed = [x for x in (self._ax, self._bx) if _finite_float(x) is not None]
-        if not self._dual or not placed or self._is_custom_x_cursor():
+        rings = self._exact_sample_rings((self._ax, self._bx)) if self._dual else []
+        if not rings:
             self._hide_sample_ring_markers(self._dual_sample_markers)
             return
-        rings = []
-        for channel_key, _ch, (tf, sf, color, _u) in self._visible_channel_items():
-            for x in placed:
-                sample = self._cursor_sample(
-                    channel_key, float(x), "exact_measured",
-                    data=(tf, sf, color, _u),
-                )
-                if sample.measured:
-                    rings.append((channel_key, sample.t, sample.value, color))
         self._draw_sample_rings(
             self._ensure_sample_ring_markers("_dual_sample_markers"), rings,
         )
+
+    def _exact_sample_rings(self, xs):
+        """``(key, t, y, color)`` for each visible channel sampled exactly at x.
+
+        The one ring rule of the dual cursor, shared by placed A/B and the
+        hover preview. Custom-X readings are branch values on the X channel,
+        not samples on the time axis, so they get no ring.
+        """
+        placed = [float(x) for x in xs if _finite_float(x) is not None]
+        if not placed or self._is_custom_x_cursor():
+            return []
+        rings = []
+        for channel_key, _ch, data in self._visible_channel_items():
+            color = data[2]
+            for x in placed:
+                sample = self._cursor_sample(
+                    channel_key, x, "exact_measured", data=data,
+                )
+                if sample.measured:
+                    rings.append((channel_key, sample.t, sample.value, color))
+        return rings
 
     def _cursor_x_to_pixmap_x(self, data_x, pixmap_width):
         primary = self._primary_xaxis_ax

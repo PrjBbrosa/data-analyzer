@@ -503,7 +503,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             ),
             QuickRow(
                 "双游标",
-                sub="点 A、B：靠近测量点时吸到指针所在曲线，按住 Option / Alt 可放在两点之间。精确命中的通道画空心圆。差值的 ≈ 表示端点插值或端点保持，悬浮看原因。显示 ΔT / 1/ΔT，Custom X 显示单位 / ΔX。",
+                sub="点 A、B：靠近测量点时吸到指针所在曲线，按住 Option / Alt 可放在两点之间。精确命中的通道画空心圆，悬停虚线吸到点时预先画。差值的 ≈ 表示端点插值或端点保持，悬浮看原因。显示 ΔT / 1/ΔT，Custom X 显示单位 / ΔX。",
                 keys=(_sc("cursor_dual"),),
             ),
             QuickRow(

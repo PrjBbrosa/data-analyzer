@@ -4706,6 +4706,100 @@ class TestTimeDomainCanvasPGCursorParity:
         canvas.set_cursor_visible(False)
         assert rings() == [[], []]
 
+    def test_dual_cursor_hover_previews_rings_where_a_click_snaps(self, qapp, qtbot):
+        """The dual hover guide rings what a click there would ring on A/B.
+
+        Same exact-hit rule as placed A/B (plan 2026-12-05
+        dual-cursor-hover-rings D1): snapped to row 1, both curves read a
+        measured sample and ring; Option/Alt leaves the guide between
+        samples, so nothing rings. The rings share the hover ring set and
+        its single retire entry.
+        """
+        from PyQt5.QtCore import QPointF
+        from mf4_analyzer.io.sample_origin import SampleOrigin
+
+        class _Event:
+            def __init__(self, pos, modifiers=Qt.NoModifier):
+                self._pos = pos
+                self._modifiers = modifiers
+
+            def button(self):
+                return Qt.LeftButton
+
+            def buttons(self):
+                return Qt.NoButton
+
+            def modifiers(self):
+                return self._modifiers
+
+            def pos(self):
+                return self._pos
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(800, 500)
+        canvas.show()
+        t = np.arange(5, dtype=float)
+        origin = SampleOrigin(5, np.array([1, 3], dtype=np.int32),
+                              np.array([0.002, 0.0], dtype=np.float32))
+        canvas.plot_channels([
+            ("MF4", True, t, t * 10., "#1769e0", "Nm", "mf4",
+             {"sample_origin": origin}),
+            ("CSV", True, t, t, "#008855", "V", "csv"),
+        ], mode="subplot")
+        canvas.set_cursor_visible(True)
+        canvas.set_dual_cursor_mode(True)
+        canvas.restore_visible_xlim((-60., 64.))
+        qapp.processEvents()
+        cursor = canvas._cursor
+        mf4_vb = canvas.axes_list[0].view_box
+        pointer = canvas._glw.mapFromScene(mf4_vb.mapViewToScene(QPointF(1.8, 18.)))
+
+        def hover(modifiers=Qt.NoModifier):
+            cursor._last_t = 0
+            assert cursor._handle_cursor_mouse_move(_Event(pointer, modifiers))
+
+        def rings():
+            out = []
+            for marker in cursor._native_sample_markers:
+                if not marker.isVisible():
+                    out.append([])
+                    continue
+                xs, ys = marker.getData()
+                out.append(sorted(zip(xs.tolist(), ys.tolist())))
+            return out
+
+        hover()
+        assert cursor._cursor_line_items[0].value() == 1.0
+        assert rings() == [[(1.0, 10.0)], [(1.0, 1.0)]]
+        spots = list(cursor._native_sample_markers[0].data)
+        assert {spot["pen"].color().name() for spot in spots} == {"#1769e0"}
+
+        hover(Qt.AltModifier)
+        assert cursor._cursor_line_items[0].value() != 1.0
+        assert rings() == [[], []]
+        cursor._free_hover = None
+
+        hover()
+        canvas.set_cursor_sample_rings_visible(False)
+        assert rings() == [[], []]
+        canvas.set_cursor_sample_rings_visible(True)
+        assert rings() == [[(1.0, 10.0)], [(1.0, 1.0)]]
+
+        assert cursor._handle_cursor_mouse_press(_Event(pointer))
+        assert canvas.snapshot_cursor_placement()["ax"] == 1.0
+        assert rings() == [[(1.0, 10.0)], [(1.0, 1.0)]]
+
+        canvas.set_dual_cursor_mode(False)
+        assert rings() == [[], []]
+        canvas.set_dual_cursor_mode(True)
+        hover()
+        canvas.hide_live_cursor_items()
+        assert rings() == [[], []]
+        hover()
+        canvas.set_cursor_visible(False)
+        assert rings() == [[], []]
+
     @pytest.mark.parametrize("case", ["outside_view", "outside_pick_radius"])
     def test_snap_does_not_follow_an_ineligible_point(self, qapp, qtbot, case):
         from PyQt5.QtCore import QPointF
