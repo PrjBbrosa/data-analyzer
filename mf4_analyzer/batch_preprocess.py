@@ -434,12 +434,28 @@ def preprocess_batch_signal(
     # 6. Final user filter.  It is guarded against the *effective* Nyquist.
     filter_state = deepcopy(dict(filter_raw))
     if bool(filter_state.get("enabled", False)):
+        # Same clock grade as the GUI time filter (plan
+        # 2026-12-05-mf4-time-filter-clock-admission §3.1): gaps, resets and
+        # rate changes refuse the task; receive-jittered stamps filter at
+        # their mean rate instead of the median-based source Fs.
+        from .analysis_signal_prepare import classify_filter_clock
+
+        clock = classify_filter_clock(time_arr, target_fs)
+        if not clock.admitted:
+            raise ValueError(clock.reason)
+        filter_fs = float(clock.fs)
         requested_spec = FilterSpec.from_dict(filter_state.get("spec") or {})
-        effective_spec, message = nyquist_guard(requested_spec, target_fs)
+        effective_spec, message = nyquist_guard(requested_spec, filter_fs)
         filter_state["spec"] = effective_spec.to_dict()
-        signal_arr = apply_filter(signal_arr, effective_spec, target_fs)
+        filter_state["clock"] = clock.provenance()
+        signal_arr = apply_filter(signal_arr, effective_spec, filter_fs)
         if message:
             warnings.append(message)
+        if clock.kind == "jittered":
+            warnings.append(
+                f"时间戳抖动 {clock.dt_p1_ms:.2g}–{clock.dt_p99_ms:.2g} ms，"
+                f"已按平均采样率 {filter_fs:.2f} Hz 逐样本滤波"
+            )
     else:
         filter_state["enabled"] = False
 

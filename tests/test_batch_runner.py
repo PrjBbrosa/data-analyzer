@@ -8367,3 +8367,30 @@ def test_batch_frf_unexpected_loader_import_error_propagates(tmp_path):
 
     with pytest.raises(ImportError, match="loader programming defect"):
         BatchRunner({}, loader=loader).run(preset, tmp_path / "out")
+
+
+def test_time_filter_on_a_rate_change_fails_the_item_with_the_clock_reason(tmp_path):
+    """Batch refuses what the GUI refuses (plan 2026-12-05 clock admission T3)."""
+    first = np.arange(600, dtype=float) * 0.002
+    second = first[-1] + np.arange(1, 601, dtype=float) * 0.003
+    t = np.concatenate([first, second])
+    frame = pd.DataFrame({"Time": t, "sig": np.zeros(t.size)})
+    fd = FileData(tmp_path / "rate_change.csv", frame, list(frame.columns), {})
+    preset = AnalysisPreset.from_current_single(
+        name="rate change filter",
+        method="time",
+        signal=(0, "sig"),
+        params={"filter": {
+            "enabled": True,
+            "spec": {"kind": "low", "order": 4, "cutoff": 20.0},
+            "show_original": True,
+            "show_filtered": True,
+        }},
+        outputs=BatchOutput(export_data=True, export_image=False, write_manifest=False),
+    )
+
+    result = BatchRunner({0: fd}).run(preset, tmp_path / "out")
+
+    assert result.items[0].status == "failed"
+    assert "采样间隔不稳定" in result.items[0].message
+    assert not list((tmp_path / "out").glob("*.csv"))
