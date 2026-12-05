@@ -41,4 +41,6 @@
 
 Qt 样式是会话级状态，现有测试在两处做样式快照与恢复。[tests/conftest.py](../../../tests/conftest.py#L38) 的 `_restore_app_style` 覆盖整个测试根目录，[tests/ui/conftest.py](../../../tests/ui/conftest.py#L650) 的 `_restore_item_app_style` 覆盖 UI 测试。Qt 样式变化会向现存控件传播样式事件。后续可从慢段的用例级 setup、call、teardown 时长开始，在两个恢复入口记录 `setStyle` 的调用次数、耗时及当时的存活控件数，用于区分样式切换频率与控件数量两个因素。
 
+> **后续定位（同日）**：主体变慢的原因是测试里裸建的 `MainWindow()` 永远不会被回收，存活控件越积越多，全局样式变更时要把它们全部 repolish。修复后主体完整跑完只要 48 min 35 s。约 90% 处还有一个与本次游标改动无关的 PyQt sender 段错误，也已修复。详见 [MainWindow 泄漏治理计划](../plans/2026-12-05-full-suite-mainwindow-leak-plan.md) §6。
+
 本地证据保存在 `.state/cursor-sampling/`。包括[主体日志](../../../.state/cursor-sampling/integration-main.log)、[采集 UI 日志](../../../.state/cursor-sampling/integration-acquisition.log)、[进程采样](../../../.state/cursor-sampling/integration-stack.txt)与[运行前](../../../.state/cursor-sampling/integration-before.txt)及[运行后](../../../.state/cursor-sampling/integration-after.txt)快照记录。

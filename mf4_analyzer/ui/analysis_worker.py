@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 
-from PyQt5.QtCore import QObject, pyqtSignal
+from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot
 
 
 logger = logging.getLogger(__name__)
@@ -33,6 +33,12 @@ class AnalysisComputeWorker(QObject):
     def cancelled(self) -> bool:
         return self._cancelled
 
+    # A real meta-slot, so QThread.started invokes it directly.  An
+    # undecorated method goes through PyQt's slot proxy, whose single
+    # process-wide "last sender" two parallel workers corrupt: it is left
+    # on a QThread that deleteLater frees, and the next sender() call
+    # outside a slot segfaults.
+    @pyqtSlot()
     def run(self):
         try:
             result = self._job(self)

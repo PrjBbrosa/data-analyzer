@@ -346,3 +346,81 @@ def test_failed_job_emits_failed_not_finished(qtbot, service):
 
     assert finished == []
     assert failed == [("order", "failure-context", "expected failure")]
+
+
+_PARALLEL_SENDER_CHILD = r"""
+import faulthandler, threading, time
+faulthandler.enable()
+from PyQt5.QtCore import QCoreApplication, QEvent, QObject
+from PyQt5.QtWidgets import QApplication
+app = QApplication([])
+from mf4_analyzer.ui.analysis_jobs import AnalysisJobService
+
+def pump(until, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while not until():
+        if time.monotonic() > deadline:
+            raise SystemExit("timed out waiting for jobs")
+        app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        time.sleep(0.002)
+
+for round_no in range(8):
+    service = AnalysisJobService()
+    release = threading.Event()
+    started = {"fft_time": threading.Event(), "order": threading.Event()}
+    finished = []
+    service.finished.connect(lambda section, _ctx, result: finished.append(section))
+
+    def job_for(section):
+        def job(_worker):
+            started[section].set()
+            release.wait(2)
+            return section
+        return job
+
+    service.submit("fft_time", job_for("fft_time"), object())
+    service.submit("order", job_for("order"), object())
+    pump(lambda: all(e.is_set() for e in started.values()))
+    release.set()
+    pump(lambda: len(finished) == 2 and not service.is_busy("fft_time") and not service.is_busy("order"))
+    service.shutdown()
+    service.deleteLater()
+    for _ in range(20):
+        app.processEvents()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    # Top level, outside any slot: PyQt's global last sender must be empty.
+    leftover = QObject().sender()
+    if leftover is not None:
+        raise SystemExit(f"round {round_no}: stale global sender {type(leftover).__name__}")
+print("parallel-sender-ok")
+"""
+
+
+def test_parallel_sections_leave_no_global_sender_in_bounded_child():
+    """Two sections finishing in parallel must not leave a dangling sender.
+
+    Runs in a fresh process: the failure mode is a segfault on the next
+    ``sender()`` call, which would otherwise take down the whole session.
+    Several rounds because the thread interleaving is not deterministic.
+    """
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    env = os.environ.copy()
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (str(repo), env.get("PYTHONPATH")) if p)
+    result = subprocess.run(
+        [sys.executable, "-c", _PARALLEL_SENDER_CHILD],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    out = result.stdout + result.stderr
+    assert result.returncode == 0, out
+    assert "parallel-sender-ok" in result.stdout, out

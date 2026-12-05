@@ -44,3 +44,17 @@ def test_progress_relay(qapp):
     worker.progress.connect(lambda c, t: ticks.append((c, t)))
     worker.run()
     assert ticks == [(1, 4)]
+
+
+def test_run_is_a_qt_meta_slot_so_thread_start_bypasses_pyqt_proxy():
+    """``QThread.started`` must reach ``run`` as a real meta-method.
+
+    An undecorated Python method is invoked through PyQt's slot proxy, which
+    keeps one process-wide "last sender".  Two workers entering and leaving
+    it from different threads restore each other's saved value, leaving it
+    on a QThread that ``deleteLater`` then frees; the next ``sender()`` call
+    outside a slot dereferences it and segfaults.  See
+    docs/analyzer/plans/2026-12-05-full-suite-mainwindow-leak-plan.md §6.5.
+    """
+    meta = AnalysisComputeWorker.staticMetaObject
+    assert meta.indexOfSlot("run()") >= 0

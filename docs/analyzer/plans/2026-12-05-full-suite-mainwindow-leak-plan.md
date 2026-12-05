@@ -1,6 +1,6 @@
 # 全量测试耗时：MainWindow 跨用例泄漏治理计划
 
-- 日期：2026-12-05。状态：**T0–T3、T5 已实施（同日，用户授权）；T4 全量读数见 §6**。只改测试与测试基础设施，没有改产品源码。实施与原计划的差异见 §6.1。
+- 日期：2026-12-05。状态：**全部完成**：T0–T5 已实施，90% 处的崩溃已修，最终全量完整跑完（§6.6）。只改测试与测试基础设施，没有改产品源码。实施与原计划的差异见 §6.1。
 - 触发：[`2026-12-05-cursor-sampling-test-record.md`](../verify/2026-12-05-cursor-sampling-test-record.md) 主体全量到约 90% 用了 2 h 59 min、约 168 min CPU，83% 处进程采样 694/694 落在 `QApplication::setStyle`。
 - 诊断基线：工作区态（HEAD `81c0a9ce` 叠加在途改动），不是干净发布基线。所有计时都是本机 offscreen 读数，只用来比较量级与因果，**不是性能验收**。
 - 前情：[`2026-09-19-test-infrastructure-hardening-plan.md`](2026-09-19-test-infrastructure-hardening-plan.md) F02/F04 已发现「跨 item 延迟销毁 + 样式热点」，并落地了 teardown 的 `DeferredDelete` 排空。那次修的是**已登记**控件的延迟销毁；本计划处理的是**从未登记、也永远不会被回收**的 MainWindow。
@@ -185,11 +185,25 @@ B 此时只泄漏了 9 个文件的窗口（存活约 18 万个控件），少�
 - 83–86% 段在全量里 3 min 09 s（原来 42 min 41 s）；同一快照单独跑 56 s。剩下的差距来自另一类残留：到 90% 时仍有约 1.2 万个存活控件，按文件归因，`test_dialogs.py` 7,589、`test_dialog_with_handle.py` 2,130，都是 `ChartOptionsDialog` 和它依赖的画布没交给 qtbot；`test_inspector.py` 1,325 是已登记控件自建的无父弹层。T4 之后已用 `migrate_owned.py` 迁移了前两个文件（87 处 `addWidget`），两个文件跑完残留都是 0，66 + 11 条全过；`test_inspector.py` 要改产品弹层的父对象，记为后续项。
 - 崩溃前共 26 次失败（25 个节点）。在**不含本次改动**的干净 HEAD worktree 里逐个复跑：失败集合完全相同（24 failed + 1 error），剩下 1 条（`test_extension_transaction.py::…bounded_windows_contention[5-2-3]`）两边单独跑都通过，属于时序或顺序相关。**没有新增红。**
 
-### 6.5 90% 处的段错误：产品侧潜伏 bug（待授权修复）
+### 6.5 90% 处的段错误：产品侧潜伏 bug（已修，2026-12-05 用户授权）
 
 - 最小复现（两条用例，确定性复现，**干净 HEAD 同样崩**）：
   `pytest tests/ui/test_analysis_jobs.py::test_service_parallel_sections_do_not_block_each_other tests/ui/test_ultraview_mode_integration.py::test_ultraview_fast_close_reopen_keeps_single_sheet`
 - 机制：`AnalysisJobService` 每个 section 起一个 `QThread`，`thread.started.connect(worker.run)`，而 `AnalysisComputeWorker.run` 没有加 `@pyqtSlot()`。PyQt5 会经 Python 槽代理调用它，代理把发送者写进**进程级全局** last-sender，调用结束后再恢复旧值。两个 section 并行时，两个工作线程交错地保存、恢复这个全局值，最后留下一个指向 QThread 的指针，而这个 QThread 随后被 `deleteLater` 删除。之后任何代码在槽之外调用 `QObject.sender()`（PyQt 返回的就是这个全局值），都会解引用悬空指针。`window.py` 的 `_forget_tool_dialog_if_current` 正是用 `sender()` 判断「信号调用还是直接调用」。
 - 定位方式：只读探针在每条用例结束后读一次 `QObject().sender()`，第一次读到悬空指针就崩在 `test_service_parallel_sections_do_not_block_each_other` 之后。独立脚本（两个 QThread + 普通 Python 槽）复现：不加装饰器 4/13 次段错误，加 `@pyqtSlot()` 0/13 次。
 - 以前没暴露，是因为未修复的全量慢到跑不到 90% 就被停了，原记录停在第 14,011 条，崩溃点在第 14,040 条。
-- 建议修复（产品，一行）：给 `AnalysisComputeWorker.run` 加 `@pyqtSlot()`，让 `QThread.started` 直接走元方法，不经全局代理。可选的第二步：`_forget_tool_dialog_if_current` 不再依赖 `sender()`，改为连接时用 `functools.partial` 绑定对象身份。产品里只有 `analysis_jobs.py` 这一处是 `QThread.started` 连到未装饰的 Python 方法。按 §3 的边界，产品线程改动不放进本计划，**先报告，待授权**。
+- 建议修复（产品，一行）：给 `AnalysisComputeWorker.run` 加 `@pyqtSlot()`，让 `QThread.started` 直接走元方法，不经全局代理。可选的第二步：`_forget_tool_dialog_if_current` 不再依赖 `sender()`，改为连接时用 `functools.partial` 绑定对象身份。产品里只有 `analysis_jobs.py` 这一处是 `QThread.started` 连到未装饰的 Python 方法。按 §3 的边界，产品线程改动先报告；用户同日授权修复。
+- **已实施**：`AnalysisComputeWorker.run` 加了 `@pyqtSlot()`，`_forget_tool_dialog_if_current` 不动（生产中它只经 `destroyed` 信号触发，那时全局 sender 是对的；修掉源头之后，直接调用路径也会读到空值）。回归测试：`test_analysis_worker.py::test_run_is_a_qt_meta_slot_so_thread_start_bypasses_pyqt_proxy`（确定性：元方法存在）和 `test_analysis_jobs.py::test_parallel_sections_leave_no_global_sender_in_bounded_child`（子进程跑 8 轮两 section 并行，然后在顶层断言 `sender()` 为空）。修复前两条 3/3 红，子进程那条是真的段错误；修复后 5/5 绿。原来那对确定性复现用例修复后 3/3 通过。Lesson：`docs/lessons-learned/qthread-started-slot-must-be-pyqtslot.md`。
+
+### 6.6 最终全量（修复崩溃后）
+
+快照：HEAD `7e957c1e`（本计划的测试侧提交）加上 6.5 的崩溃修复；同样经 `run_test_gate.py` 两段串行，挂只读的 `widgetprobe.py`。证据：`.state/full-suite-leak/t4-runs/20261205T150551-pid60586/`。运行前后快照一致（`source_snapshot_matches: true`），两段都正常结束：主体既没崩溃，也没碰到超时。
+
+| 段 | 结果 | 耗时 |
+| --- | --- | ---: |
+| 主体 `--ignore=tests/acquisition_ui` | 15,479 passed / 32 failed / 1 error / 88 skipped | **48 min 35 s** |
+| `tests/acquisition_ui` | 372 passed / 1 failed / 2 skipped | 38 s |
+
+- 原记录跑到 90% 就用了 2 h 59 min，并且一直没能跑完；现在整个主体 48 min 35 s 跑完。任何一条用例结束时存活的 MainWindow 都是 0；`test_dialogs.py` 那批残留修掉后，第 8,854 条处存活控件是 533 个（上一轮同一位置约 1.3 万个）。
+- 分诊：33 + 1 个失败节点在不含本计划任何改动的干净 HEAD（`96fe8ed3`）上逐个复跑，失败集合**完全相同**。`test_extension_transaction.py::…contention[32-1-2]` 两边单独跑都通过，是时序抖动。比第一轮多出来的失败，一部分来自其他会话随后的游标提交（如 `test_native_signal_consumers.py::test_ordinary_hover_and_direct_read_use_same_nearest_sample`），一部分是 90% 之后以前跑不到的用例（`test_view_switch_reentrancy.py` 4 条、`ui_kit/test_qss_palette_ratchet.py` 1 条）。采集 UI 那 1 条是原记录已知的 `test_review_handoff.py::test_analyzer_load_file_delegates_to_load_one`。**本计划没有引入新的红。**
+- 剩余后续项：`test_inspector.py` 由产品弹层（无父对象）留下的约 1,300 个控件；上面这批既有红的归属与修复，不在本计划范围内。

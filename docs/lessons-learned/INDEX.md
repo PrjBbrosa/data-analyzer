@@ -324,6 +324,7 @@ lesson by default.
 | [Calibrate analysis gates on real files](analysis-gate-calibrate-on-real-files.md) | Adding or tightening a refusal tolerance in front of a filter or analysis, especially one copied from another validator. | `scripts/probe_time_filter_clock.py testdoc`; `pytest tests/test_analysis_signal_prepare.py tests/test_batch_preprocess.py` |
 | [Estimate Fs as the mean rate, not the median interval](analysis-fs-estimate-mean-not-median.md) | Computing a sampling rate from a time column, or rebuilding an analysis axis as `arange(n) / fs`. | `pytest tests/test_sampling_estimate.py tests/test_file_data_time_axis.py tests/test_batch_compute_time_axis.py` |
 | [Test-built MainWindow must be handed to qtbot](test-mainwindow-must-be-owned.md) | Writing a UI test that builds `MainWindow()`, or a main suite that slows down the further it runs (native sample in `setStyle`/`setStyleSheet`). | `pytest tests/ui/test_qt_fixture_lifecycle.py -k main_window` |
+| [A slot that runs on a worker QThread must be @pyqtSlot](qthread-started-slot-must-be-pyqtslot.md) | Connecting `QThread.started` to a method of a `moveToThread` worker, or a segfault/Bus error inside `QObject.sender()` after parallel analysis jobs. | `pytest tests/ui/test_analysis_worker.py tests/ui/test_analysis_jobs.py -k 'meta_slot or global_sender'` |
 
 ## Selection Rules
 
