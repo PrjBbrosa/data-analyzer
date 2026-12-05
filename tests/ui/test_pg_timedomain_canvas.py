@@ -4437,6 +4437,50 @@ class TestTimeDomainCanvasPGCursorParity:
         assert "≈ " in projection.html
         assert "插值点，非测量值" in projection.tooltip
 
+    def test_single_cursor_rings_measured_samples_and_skips_interpolated(self, qapp, qtbot):
+        """Rings sit on the drawn curve at the sample the reading came from.
+
+        MF4 shared-axis rows 0/2/4 are interpolated → no ring; measured
+        row 1 (+2 ms original offset) is ringed at its on-curve grid time,
+        not the original time. Ordinary (CSV) channels are always measured.
+        """
+        from mf4_analyzer.io.sample_origin import SampleOrigin
+
+        t = np.arange(5, dtype=float)
+        origin = SampleOrigin(
+            len(t), np.array([1, 3], dtype=np.int32),
+            np.array([0.002, 0.0], dtype=np.float32),
+        )
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.plot_channels([
+            ("MF4", True, t, t * 10.0, "#1769e0", "Nm", "mf4",
+             {"measured_rows": origin.measured_mask(), "sample_origin": origin}),
+            ("CSV", True, t, t, "#e0174a", "Nm", "csv"),
+        ])
+
+        def rings():
+            seen = []
+            for marker in canvas._cursor._native_sample_markers:
+                if not marker.isVisible():
+                    continue
+                xs, ys = marker.getData()
+                seen.extend(zip(np.asarray(xs, float).tolist(),
+                                np.asarray(ys, float).tolist()))
+            return sorted(seen)
+
+        canvas._cursor._emit_single_cursor_html(2.0)
+        assert rings() == [(2.0, 2.0)]
+
+        canvas._cursor._emit_single_cursor_html(1.0)
+        assert rings() == [(1.0, 1.0), (1.0, 10.0)]
+
+        canvas._cursor._emit_single_cursor_html(0.5)
+        assert rings() == [(1.0, 1.0), (1.0, 10.0)]
+
+        canvas._cursor._retire_single_cursor_markers()
+        assert rings() == []
+
     def test_single_cursor_html_preserves_full_channel_name_like_dual_cursor(self, qapp):
         from PyQt5.QtCore import QCoreApplication
 

@@ -1136,7 +1136,14 @@ class CursorController(_CanvasBackref):
         self._native_sample_markers = created
         return created
 
-    def _sync_native_sample_markers(self, rows):
+    def _sync_native_sample_markers(self, rows, measured_points=None):
+        """Draw one ring per channel whose single-cursor reading is measured.
+
+        Native rows ring the record they read. Shared-axis / ordinary rows
+        ring the on-curve sample in ``measured_points`` (identity -> (x, y));
+        interpolated readings are absent from that map and get no ring.
+        """
+        measured_points = measured_points or {}
         markers = self._ensure_native_sample_markers()
         if not markers:
             return
@@ -1152,13 +1159,15 @@ class CursorController(_CanvasBackref):
         colors = {id(marker): [] for marker in markers}
         lines = getattr(self, "_channel_lines", None)
         for row in rows or ():
-            if getattr(row, "read_mode", "") != "nearest":
-                continue
-            sample_time = getattr(row, "sample_time", None)
-            value = getattr(row, "current_value", None)
+            identity = getattr(row, "identity", None)
+            if getattr(row, "read_mode", "") == "nearest":
+                sample_time = getattr(row, "sample_time", None)
+                value = getattr(row, "current_value", None)
+            else:
+                point = measured_points.get(identity) if identity is not None else None
+                sample_time, value = point if point is not None else (None, None)
             if sample_time is None or value is None:
                 continue
-            identity = getattr(row, "identity", None)
             pair = lines.get(identity) if lines is not None and identity is not None else None
             if pair is None:
                 continue
@@ -1188,9 +1197,21 @@ class CursorController(_CanvasBackref):
 
     def _collect_single_cursor_payload(self, x):
         """Return ``(html_parts, rows)`` for one X without emitting or drawing."""
+        parts, rows, _points = self._collect_single_cursor(x)
+        return parts, rows
+
+    def _collect_single_cursor(self, x):
+        """Return ``(html_parts, rows, measured_points)`` for one X.
+
+        ``measured_points`` maps channel identity to the on-curve ``(t, y)``
+        of the sample a shared-axis / ordinary reading landed on, only when
+        that sample is measured (not interpolated) and finite. Native rows
+        carry their record position on the row itself.
+        """
         custom_x = self._is_custom_x_cursor()
         parts = []
         rows = []
+        measured_points = {}
         for channel_key, ch, (tf, sf, color, u) in self._visible_channel_items():
             source_label, channel_label = resolve_cursor_source_label(
                 ch, channel_key, self._source_label_resolver
@@ -1250,6 +1271,8 @@ class CursorController(_CanvasBackref):
                         if sample_delta:
                             sample_time = float(tf[idx]) + sample_delta
                             read_mode = "shared-sample"
+                if read_mode != "shared-interpolated" and np.isfinite(value):
+                    measured_points[channel_key] = (float(tf[idx]), float(value))
                 parts.append(_format_single_cursor_channel_html(
                     ch, value, unit_s, color
                 ))
@@ -1264,7 +1287,7 @@ class CursorController(_CanvasBackref):
                     sample_delta_s=sample_delta,
                     read_mode=read_mode,
                 ))
-        return parts, apply_cursor_source_prefix_policy(rows)
+        return parts, apply_cursor_source_prefix_policy(rows), measured_points
 
     def evaluate_single_cursor(self, x):
         x_value = _finite_float(x)
@@ -1490,9 +1513,9 @@ class CursorController(_CanvasBackref):
             ]
         else:
             parts = [f'<span style="color:#111827;">t={x:.4f}s</span>']
-        channel_parts, rows = self._collect_single_cursor_payload(x)
+        channel_parts, rows, measured_points = self._collect_single_cursor(x)
         parts.extend(channel_parts)
-        self._sync_native_sample_markers(rows)
+        self._sync_native_sample_markers(rows, measured_points)
         self.cursor_info.emit(sep.join(parts))
         self.single_cursor_rows.emit(rows)
 
