@@ -567,6 +567,8 @@ def test_receive_jittered_mf4_filters_at_its_mean_rate(
         return real_apply(sig, spec, fs)
 
     monkeypatch.setattr(filters_module, "apply", spy)
+    toasts = []
+    monkeypatch.setattr(win, "toast", lambda msg, level="info": toasts.append((msg, level)))
     result = win.plot_time()
 
     assert not [i for i in result.issues if i.code == "filter_quality"], [
@@ -587,10 +589,16 @@ def test_receive_jittered_mf4_filters_at_its_mean_rate(
     np.testing.assert_array_equal(np.asarray(companions[0][2]), np.asarray(original[2]))
     assert len(result.filter_notes) == 1
     note = result.filter_notes[0]
-    import re
-    shown = float(re.search(r"平均采样率 ([0-9.]+) Hz", note).group(1))
-    assert shown == pytest.approx(500.0, rel=1e-3)
+    assert note.effective_fs == pytest.approx(500.0, rel=1e-3)
+    assert note.dt_p1_ms == pytest.approx(1.0) and note.dt_p99_ms == pytest.approx(4.0)
+    assert "torque" in note.text() and "平均采样率 500." in note.text()
     assert "平均采样率" in win.statusBar.currentMessage()
+    # A programmatic replot is quiet; the toast only follows the 绘图 button.
+    assert toasts == []
+    win.plot_time(user_initiated=True)
+    assert len(toasts) == 1
+    assert toasts[0][1] == "info" and "平均采样率" in toasts[0][0]
+    assert "torque" not in toasts[0][0]
 
 
 def test_rate_change_mf4_refuses_the_filter_with_the_drift(qapp, qtbot, tmp_path):

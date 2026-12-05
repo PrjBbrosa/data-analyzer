@@ -147,13 +147,42 @@ _NATIVE_UNKNOWN_FS_FILTER_REASON = (
 )
 
 
-def _jittered_filter_note(source_label, channel, provenance):
-    """Status-bar disclosure for a filter run on receive-jittered stamps."""
+@dataclass(frozen=True)
+class JitteredFilterNote:
+    """A filtered curve whose receive-jittered stamps were filtered at the mean rate."""
+
+    source_label: str
+    channel: str
+    effective_fs: float
+    dt_p1_ms: float
+    dt_p99_ms: float
+
+    @classmethod
+    def from_provenance(cls, source_label, channel, provenance):
+        return cls(
+            str(source_label),
+            str(channel),
+            float(provenance.get("effective_fs") or 0.0),
+            float(provenance.get("dt_p1_ms") or 0.0),
+            float(provenance.get("dt_p99_ms") or 0.0),
+        )
+
+    def short_text(self):
+        return (
+            f"时间戳抖动 {self.dt_p1_ms:.2g}–{self.dt_p99_ms:.2g} ms，"
+            f"已按平均采样率 {self.effective_fs:.2f} Hz 逐样本滤波"
+        )
+
+    def text(self):
+        return f"{self.source_label} / {self.channel}：{self.short_text()}"
+
+
+def _jittered_filter_toast(notes):
+    if len(notes) == 1:
+        return notes[0].short_text()
     return (
-        f"{source_label} / {channel}：时间戳抖动 "
-        f"{float(provenance.get('dt_p1_ms', 0.0)):.2g}–"
-        f"{float(provenance.get('dt_p99_ms', 0.0)):.2g} ms，按平均采样率 "
-        f"{float(provenance.get('effective_fs', 0.0)):.2f} Hz 逐样本滤波"
+        f"{len(notes)} 条曲线时间戳抖动，已按各自平均采样率逐样本滤波"
+        f"（如 {notes[0].effective_fs:.2f} Hz）"
     )
 
 
@@ -168,7 +197,7 @@ class TimePlotBuildResult:
     slots: list = field(default_factory=list)
     # Non-blocking facts about filtered curves that did render, e.g. a
     # receive-jittered clock filtered at its mean rate. Not plot failures.
-    filter_notes: list[str] = field(default_factory=list)
+    filter_notes: list[JitteredFilterNote] = field(default_factory=list)
     # ``None`` = time mode / no drawable custom-X cohort resolved.
     # ``""`` = a drawable custom-X cohort whose known unit is empty.
     x_unit: str | None = None
@@ -4832,10 +4861,16 @@ class MainWindow(
             if filter_note:
                 message = f"{message}；{filter_note}"
             elif result.filter_notes:
-                message = f"{message}；{result.filter_notes[0]}"
+                note = result.filter_notes[0].text()
                 extra = len(result.filter_notes) - 1
                 if extra:
-                    message = f"{message}（另 {extra} 条同类）"
+                    note = f"{note}（另 {extra} 条同类）"
+                message = f"{message}；{note}"
+                # SurfaceStatusBar never paints showMessage text, so the
+                # visible disclosure is a toast, once per user-initiated plot
+                # (View switches and live replots stay quiet).
+                if user_initiated:
+                    self.toast(_jittered_filter_toast(result.filter_notes), "info")
             self.statusBar.showMessage(message)
         return result
 
@@ -5325,7 +5360,7 @@ class MainWindow(
                                 )
                             elif prepared.provenance.get("clock") == "jittered":
                                 result.filter_notes.append(
-                                    _jittered_filter_note(
+                                    JitteredFilterNote.from_provenance(
                                         source_label, ch, prepared.provenance,
                                     )
                                 )
