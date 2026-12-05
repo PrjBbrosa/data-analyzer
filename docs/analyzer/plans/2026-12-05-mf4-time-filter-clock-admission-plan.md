@@ -2,6 +2,12 @@
 
 日期：2026-12-05。基线：`main@0af49b1d`。工作区里有别的会话在改 `ui/pg_canvas/cursor.py`、`ui/quickref.py`、`help/time-domain-guide.html`、`tests/ui/test_pg_timedomain_canvas.py`，这些改动和本文无关。T5 要改其中两个文件，开工前先对账。本文只写根因和 Task，**还没有授权修改产品代码**。
 
+**执行状态（2026-12-05，分支 `fix/mf4-filter-clock-admission`）**：T0–T3、T5、T6 已完成，T4 仍待单独立项。验收与偏差见 [验收记录](../verify/2026-12-05-mf4-time-filter-clock.md)。与本文的偏差有三处：
+
+- §3.2 的披露改为信息级 toast。状态栏 `SurfaceStatusBar` 不绘制 `showMessage` 文本，用户看不到。
+- T3 的接入点改为 `batch_preprocess.preprocess_batch_signal` 第 6 步。这是批处理唯一真正执行用户滤波的地方；`batch_compute.apply_filter_if_enabled` 的生产调用方都传入已关闭的滤波参数。
+- 时间复位沿用 quality `time`，没有改名为 `reset`，以免影响下游消费者。
+
 ## 1. 现象
 
 用户在 v8.5.0 打开 `2.W04_360_1s_rt_11201724.mf4`（文件卡显示 513.3 Hz），时域开高通 100 Hz、4 阶，绘图后滤波曲线没有画出来。占位卡的提示是：

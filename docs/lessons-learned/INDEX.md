@@ -320,6 +320,7 @@ lesson by default.
 | [Table Imports Validate Physical Column Boundaries](tabular-import-validates-physical-column-boundaries.md) | Changing table layout detection, header slicing, unit mapping, or partial-import recovery. | See lesson |
 | [Probe pure-Python dependency fixes at runtime](probe-pure-python-dependency-fixes-at-runtime.md) | Shipping a small pure-Python dependency correction after verifying the official wheel contains the necessary native fixes. | See lesson |
 | [Live Cursor Arrows Respect Focused Pin Labels](live-cursor-arrows-respect-focused-pin-labels.md) | Adding application-level shortcuts that share keys with controls on a chart. | See lesson |
+| [Calibrate analysis gates on real files](analysis-gate-calibrate-on-real-files.md) | Adding or tightening a refusal tolerance in front of a filter or analysis, especially one copied from another validator. | `scripts/probe_time_filter_clock.py testdoc`; `pytest tests/test_analysis_signal_prepare.py tests/test_batch_preprocess.py` |
 
 ## Selection Rules
 
