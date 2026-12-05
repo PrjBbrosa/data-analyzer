@@ -124,8 +124,13 @@ def test_full_flow_no_dispatch_when_signal_already_uniform(qtbot, monkeypatch):
     assert len(win.analysis_caches['fft_time']._store) == 1
 
 
-def test_auto_rebuild_uses_median_time_spacing_without_mutating_source(qtbot, monkeypatch):
-    """Automatic recovery uses median spacing without mutating the source."""
+def test_auto_rebuild_uses_the_file_rate_without_mutating_source(qtbot, monkeypatch):
+    """Automatic recovery rebuilds at the file's Fs without mutating the source.
+
+    FileData's Fs for a time column is the segment-mean rate (spec
+    2026-12-05 sampling-rate estimate D2); the rebuild no longer replaces
+    it with the median interval (D3).
+    """
     import numpy as np
     from mf4_analyzer.signal import spectrogram as spectrogram_mod
     from mf4_analyzer.signal.spectrogram import SpectrogramParams, SpectrogramResult
@@ -134,8 +139,11 @@ def test_auto_rebuild_uses_median_time_spacing_without_mutating_source(qtbot, mo
     win = MainWindow()
     qtbot.addWidget(win)
 
+    from mf4_analyzer.sampling_estimate import estimated_fs
+
     fake_fd = _NonUniformFakeFD()
-    fake_fd.fs = 100.0
+    fake_fd.fs = estimated_fs(fake_fd.time_array)
+    file_fs = fake_fd.fs
     _wire_fake_file(win, monkeypatch, fake_fd)
     good = SpectrogramResult(
         times=np.linspace(0.0, 1.0, 4),
@@ -164,7 +172,8 @@ def test_auto_rebuild_uses_median_time_spacing_without_mutating_source(qtbot, mo
         lambda: not win._analysis_jobs.is_running('fft_time'), timeout=10000
     )
 
-    expected_fs = 1.0 / np.median(np.diff(fake_fd.time_array))
-    assert fake_fd.fs == 100.0
+    expected_fs = file_fs
+    assert fake_fd.fs == file_fs
+    assert expected_fs != pytest.approx(1.0 / np.median(np.diff(fake_fd.time_array)))
     assert seen['fs'] == pytest.approx(expected_fs)
     assert seen['dt'] == pytest.approx(1.0 / expected_fs)

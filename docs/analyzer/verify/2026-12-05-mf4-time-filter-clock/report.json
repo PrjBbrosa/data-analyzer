@@ -1,0 +1,31 @@
+{
+  "platform": "cocoa",
+  "runs": [
+    {
+      "file": "2.W04_360_1s_rt_11201724.mf4",
+      "channel": "CXEX_D6_BasicPlatform_Aside_V2_3.Rte_TLC_mLimMotorTorque_xds16",
+      "file_fs": 513.2827305023799,
+      "companions": 1,
+      "issues": [],
+      "filter_notes": [
+        "2.W04_36…_11201724 / CXEX_D6_BasicPlatform_Aside_V2_3.Rte_TLC_mLimMotorTorque_xds16：时间戳抖动 0.41–8 ms，已按平均采样率 499.98 Hz 逐样本滤波"
+      ],
+      "zoom_shot": "1-2.W04_360_1s_rt_11201724-zoom-100s.png",
+      "status_bar": "绘制: 1/1 通道，1 文件；2.W04_36…_11201724 / CXEX_D6_BasicPlatform_Aside_V2_3.Rte_TLC_mLimMotorTorque_xds16：时间戳抖动 0.41–8 ms，已按平均采样率 499.98 Hz 逐样本滤波",
+      "shot": "1-2.W04_360_1s_rt_11201724.png"
+    },
+    {
+      "file": "10.4-Spd200degs-1.MF4",
+      "channel": "mHwlI_LimitedMotorTorque_gdf32",
+      "file_fs": 367.3697756804234,
+      "companions": 0,
+      "issues": [
+        "所选区间采样间隔不稳定（相对等间隔累计偏差 876 个周期，上限 16），不能按单一采样率滤波。请缩小到有效段或选择有效段。"
+      ],
+      "filter_notes": [],
+      "zoom_shot": null,
+      "status_bar": "绘制: 1/1 通道，1 文件；10.4-Spd200degs-1 / mHwlI_LimitedMotorTorque_gdf32：所选区间采样间隔不稳定（相对等间隔累计偏差 876 个周期，上限 16），不能按单一采样率滤波。请缩小到有效段或选择有效段。",
+      "shot": "2-10.4-Spd200degs-1.png"
+    }
+  ]
+}

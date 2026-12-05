@@ -378,3 +378,78 @@ def test_unknown_rate_still_rejects_resampling_and_filtering():
             {"filter": {"enabled": True}},
             nonfinite_policy="preserve",
         )
+
+
+# --- clock admission parity with the GUI time filter
+# (plan 2026-12-05-mf4-time-filter-clock-admission T3) ---
+
+def _burst_receive_stamps(count=6000):
+    """A 500 Hz source received in bursts: 1, 1, 4 ms; median Fs reads 1000 Hz."""
+    dt = np.resize(np.array([0.001, 0.001, 0.004]), count - 1)
+    return np.concatenate([[0.0], np.cumsum(dt)])
+
+
+def _low_pass(cutoff):
+    return {
+        "enabled": True,
+        "spec": {"kind": "low", "order": 6, "cutoff": cutoff},
+        "show_original": True,
+        "show_filtered": True,
+    }
+
+
+def test_batch_filter_uses_the_mean_rate_of_receive_jittered_stamps():
+    time = _burst_receive_stamps()
+    k = np.arange(time.size, dtype=float) / 500.0
+    signal = np.sin(2 * np.pi * 5.0 * k) + np.sin(2 * np.pi * 120.0 * k)
+    median_fs = 1.0 / float(np.median(np.diff(time)))
+    assert median_fs == pytest.approx(1000.0)
+
+    result = preprocess_batch_signal(
+        signal, time, median_fs, {"filter": _low_pass(30.0)},
+        nonfinite_policy="preserve",
+    )
+
+    clock = result.effective["filter"]["clock"]
+    assert clock["clock"] == "jittered"
+    assert clock["effective_fs"] == pytest.approx(500.0, rel=1e-3)
+    core = slice(500, -500)
+    reference = np.sin(2 * np.pi * 5.0 * k)
+    assert np.max(np.abs(result.signal[core] - reference[core])) < 0.05
+    np.testing.assert_array_equal(result.time, time)
+    assert any("平均采样率" in warning for warning in result.warnings)
+
+
+def test_batch_filter_filters_a_wandering_clock_like_the_gui():
+    """Spec 2026-12-05 §0/D4: no rate-drift refusal; mean rate, like the GUI."""
+    first = np.arange(1000, dtype=float) * 0.002
+    second = first[-1] + np.arange(1, 1001, dtype=float) * 0.003
+    time = np.concatenate([first, second])
+    result = preprocess_batch_signal(
+        np.zeros(time.size), time, 500.0, {"filter": _low_pass(30.0)},
+        nonfinite_policy="preserve",
+    )
+    clock = result.effective["filter"]["clock"]
+    assert clock["clock"] == "jittered"
+    expected = (time.size - 1) / (time[-1] - time[0])
+    assert clock["effective_fs"] == pytest.approx(expected)
+    assert result.signal.size == time.size
+
+
+def test_batch_filter_refuses_a_recording_gap():
+    time = np.arange(1000, dtype=float) / 1000.0
+    time[500:] += 0.050
+    with pytest.raises(ValueError, match="断档"):
+        preprocess_batch_signal(
+            np.zeros(1000), time, 1000.0, {"filter": _low_pass(30.0)},
+            nonfinite_policy="preserve",
+        )
+
+
+def test_batch_filter_on_a_uniform_clock_keeps_the_given_rate():
+    time = np.arange(400, dtype=float) / 200.0
+    result = preprocess_batch_signal(
+        np.sin(2 * np.pi * 10.0 * time), time, 200.0, {"filter": _low_pass(30.0)},
+    )
+    assert result.effective["filter"]["clock"]["clock"] == "uniform"
+    assert result.effective["filter"]["clock"]["effective_fs"] == 200.0

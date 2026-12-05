@@ -163,9 +163,9 @@ class TestIsTimeAxisUniform:
 
 
 class TestSuggestedFs:
-    """The pre-flight needs a fallback Fs estimate (median dt)."""
+    """The pre-flight needs a fallback Fs estimate (segment-mean rate)."""
 
-    def test_suggested_fs_from_median_dt(self):
+    def test_suggested_fs_on_a_uniform_axis(self):
         fs = 500.0
         n = 256
         t = np.arange(n, dtype=float) / fs
@@ -176,8 +176,7 @@ class TestSuggestedFs:
         assert suggested == pytest.approx(fs, rel=1e-9)
 
     def test_suggested_fs_handles_jittered_axis(self):
-        # Non-uniform but with a clear central tendency -- median dt
-        # should still recover something close to the nominal fs.
+        # Zero-mean jitter: the segment-mean rate recovers the nominal fs.
         fs = 1000.0
         n = 1024
         rng = np.random.default_rng(seed=42)
@@ -188,7 +187,8 @@ class TestSuggestedFs:
         t = np.concatenate(([0.0], np.cumsum(dts)))
         fd = _make_file_data(t, fs)
         suggested = fd.suggested_fs_from_time_axis()
-        assert suggested == pytest.approx(fs, rel=0.1)
+        assert suggested == pytest.approx((n - 1) / (t[-1] - t[0]), rel=1e-12)
+        assert suggested == pytest.approx(fs, rel=0.01)
 
     def test_suggested_fs_falls_back_when_axis_too_short(self):
         # Single-sample / empty axis -> fall back to current fd.fs.

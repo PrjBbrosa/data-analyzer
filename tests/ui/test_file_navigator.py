@@ -1481,3 +1481,22 @@ def test_channel_tip_appends_the_recipe_summary():
     fd.channel_units["d_dt_speed"] = "rpm"
     assert _channel_tip("d_dt_speed", fd) == "d_dt_speed [rpm]\nd/dt(speed)"
     assert _channel_tip("speed", fd) == "speed [rpm]"
+
+
+def test_file_card_shows_the_mean_rate_of_a_receive_stamped_clock(qapp, qtbot):
+    """Spec 2026-12-05 D2/D5: 1/1/4 ms stamps of a 2 ms source read 500.0 Hz, no suffix."""
+    import numpy as np
+    import pandas as pd
+
+    from mf4_analyzer.io.file_data import FileData
+
+    dt = np.resize(np.array([0.001, 0.001, 0.004]), 3000)
+    time = np.concatenate([[0.0], np.cumsum(dt)])
+    frame = pd.DataFrame({"time": time, "sig": np.zeros(time.size)})
+    fd = FileData("burst.csv", frame, list(frame.columns), {"sig": ""})
+    nav = FileNavigator()
+    qtbot.addWidget(nav)
+    nav.add_file("f0", fd)
+    texts = [row._lbl_meta.text() for row in nav.findChildren(_FileRow)]
+    assert texts and "500.0 Hz" in texts[0]
+    assert "（" not in texts[0]

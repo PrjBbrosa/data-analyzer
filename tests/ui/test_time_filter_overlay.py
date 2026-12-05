@@ -493,3 +493,143 @@ def test_filter_state_change_invalidates_time_canvas_cache(
     w._plot_time_on_canvas(canvas)
 
     assert "filter state changed" in reasons
+
+
+# --- clock admission (plan 2026-12-05-mf4-time-filter-clock-admission) -------
+def _burst_stamped_time(count=6000):
+    """Receive stamps of a 500 Hz source arriving in bursts of three.
+
+    Intervals repeat 1, 1, 4 ms: the mean period is 2 ms (500 Hz) while the
+    median is 1 ms, so a median-based Fs would read 1000 Hz. No record is
+    lost and the stamps stay within one period of an even line.
+    """
+    pattern = np.array([0.001, 0.001, 0.004])
+    dt = np.resize(pattern, count - 1)
+    return np.concatenate([[0.0], np.cumsum(dt)])
+
+
+def _write_mf4(path, time, samples):
+    from asammdf import MDF, Signal
+
+    mdf = MDF(version="4.10")
+    mdf.append(Signal(
+        samples=np.asarray(samples, dtype=np.float64),
+        timestamps=np.asarray(time, dtype=np.float64),
+        name="torque",
+        unit="Nm",
+    ))
+    mdf.save(str(path), overwrite=True)
+    mdf.close()
+    return path
+
+
+def _two_tone_on_records(count):
+    # The source is periodic at 500 Hz, so tones live on the record index.
+    k = np.arange(count, dtype=np.float64) / 500.0
+    return np.sin(2 * np.pi * 5.0 * k) + np.sin(2 * np.pi * 120.0 * k)
+
+
+def _open_and_filter(win, path, *, native=False):
+    win.chart_stack.set_mode("time")
+    if native:
+        win.request_explicit_native_import(path)
+    else:
+        win._load_one(str(path))
+    wait_for_imports(win)
+    fid, fd = next(iter(win.files.items()))
+    win.navigator.set_checked_channels([(fid, "torque")])
+    panel = win.inspector.filter_panel
+    panel.set_kind("低通")
+    panel.set_order(6)
+    panel.set_cutoff(30.0)
+    panel.set_enabled(True)
+    return fid, fd
+
+
+def test_receive_jittered_mf4_filters_at_its_mean_rate(
+    qapp, qtbot, tmp_path, monkeypatch,
+):
+    from mf4_analyzer.signal import filters as filters_module
+
+    time = _burst_stamped_time()
+    path = _write_mf4(tmp_path / "jittered.mf4", time, _two_tone_on_records(time.size))
+    win = MainWindow()
+    qtbot.addWidget(win)
+    _fid, fd = _open_and_filter(win, path)
+    assert fd.is_native is False
+    assert float(fd.fs) == pytest.approx(500.0, rel=1e-3)  # segment-mean estimate (was median 1000)
+
+    seen_fs = []
+    real_apply = filters_module.apply
+
+    def spy(sig, spec, fs):
+        seen_fs.append(float(fs))
+        return real_apply(sig, spec, fs)
+
+    monkeypatch.setattr(filters_module, "apply", spy)
+    toasts = []
+    monkeypatch.setattr(win, "toast", lambda msg, level="info": toasts.append((msg, level)))
+    result = win.plot_time()
+
+    assert not [i for i in result.issues if i.code == "filter_quality"], [
+        i.detail for i in result.issues
+    ]
+    assert seen_fs and seen_fs[0] == pytest.approx(500.0, rel=1e-3)
+    companions = [
+        row for row in result.rows
+        if len(row) >= 8 and isinstance(row[7], dict) and row[7].get("companion_of")
+    ]
+    assert len(companions) == 1
+    original = next(row for row in result.rows if row is not companions[0])
+    # 30 Hz low-pass at the true 500 Hz removes the 120 Hz tone.
+    filtered = np.asarray(companions[0][3], dtype=float)
+    core = slice(500, -500)
+    reference = np.sin(2 * np.pi * 5.0 * np.arange(time.size) / 500.0)
+    assert np.max(np.abs(filtered[core] - reference[core])) < 0.05
+    np.testing.assert_array_equal(np.asarray(companions[0][2]), np.asarray(original[2]))
+    assert len(result.filter_notes) == 1
+    note = result.filter_notes[0]
+    assert note.effective_fs == pytest.approx(500.0, rel=1e-3)
+    assert note.dt_p1_ms == pytest.approx(1.0) and note.dt_p99_ms == pytest.approx(4.0)
+    assert "torque" in note.text() and "平均采样率 500." in note.text()
+    assert "平均采样率" in win.statusBar.currentMessage()
+    # A programmatic replot is quiet; the toast only follows the 绘图 button.
+    assert toasts == []
+    win.plot_time(user_initiated=True)
+    assert len(toasts) == 1
+    assert toasts[0][1] == "info" and "平均采样率" in toasts[0][0]
+    assert "torque" not in toasts[0][0]
+
+
+def test_wandering_clock_mf4_filters_at_the_mean_rate(qapp, qtbot, tmp_path):
+    """Spec 2026-12-05 §0/D4: no rate-drift refusal in the GUI either."""
+    first = np.arange(1500, dtype=np.float64) * 0.002
+    second = first[-1] + np.arange(1, 1501, dtype=np.float64) * 0.003
+    time = np.concatenate([first, second])
+    path = _write_mf4(tmp_path / "rate-change.mf4", time, np.zeros(time.size))
+    win = MainWindow()
+    qtbot.addWidget(win)
+    _open_and_filter(win, path)
+
+    result = win.plot_time()
+
+    assert not [i for i in result.issues if i.code == "filter_quality"]
+    assert len(result.filter_notes) == 1
+    expected = (time.size - 1) / (time[-1] - time[0])
+    assert result.filter_notes[0].effective_fs == pytest.approx(expected, rel=1e-6)
+
+
+def test_native_jittered_mf4_explains_how_to_filter(qapp, qtbot, tmp_path):
+    time = _burst_stamped_time()
+    path = _write_mf4(tmp_path / "native-jittered.mf4", time, _two_tone_on_records(time.size))
+    win = MainWindow()
+    qtbot.addWidget(win)
+    _fid, fd = _open_and_filter(win, path, native=True)
+    assert fd.is_native is True
+
+    result = win.plot_time()
+
+    issues = [i for i in result.issues if i.code == "filter_quality"]
+    assert len(issues) == 1
+    assert "多采样率（仅 MF4）" in issues[0].detail
+    assert "关闭" in issues[0].detail

@@ -383,8 +383,11 @@ class OrderMixin:
         if len(t_arr) < 2 or np.any(np.diff(t_arr) <= 0):
             t_arr = np.arange(len(sig), dtype=float) / float(fs)
         from ...analysis_time_axis import prepare_analysis_time_axis
+        # ``fs`` is the Fs field; the file's estimate only labels whether the
+        # user changed it (spec 2026-12-05 sampling-rate estimate D3).
         axis, analysis_fs, facts = prepare_analysis_time_axis(
             t_arr, fs, materialize=materialize,
+            default_fs=getattr(fd, "fs", None),
         )
         return axis, sig, analysis_fs, facts
 
