@@ -180,3 +180,33 @@ def test_fft_time_manifest_records_effective_facts_time_axis(tmp_path):
     )
     assert entry["effective_facts"]["time_axis"]["reason"] == "auto_nonuniform"
     assert entry["effective_facts"]["time_axis"]["method"] == "median_dt"
+
+
+# --- Spec 2026-12-05 sampling-rate estimate: A2 ---------------------------
+
+def _burst_tone_file(n=20001, tone_hz=50.0, source_fs=500.0):
+    """A 500 Hz periodic source logged with 1/1/4 ms receive stamps."""
+    dt = np.resize(np.array([0.001, 0.001, 0.004]), n - 1)
+    time = np.concatenate([[0.0], np.cumsum(dt)])
+    sig = np.sin(2.0 * np.pi * tone_hz * np.arange(n) / source_fs)
+    frame = pd.DataFrame({"time": time, "sig": sig})
+    return FileData("burst.csv", frame, list(frame.columns), {"sig": ""})
+
+
+def test_suggested_fs_is_the_mean_rate_on_a_receive_stamped_clock():
+    fd = _burst_tone_file()
+    assert suggest_fs_from_time_axis(fd.time_array, 123.0) == pytest.approx(500.0, rel=1e-9)
+
+
+def test_batch_fft_peak_lands_on_the_tone_on_a_receive_stamped_clock():
+    from mf4_analyzer.batch_compute import compute_fft_dataframe
+    from mf4_analyzer.io.signal_access import known_sampling_hz
+
+    fd = _burst_tone_file()
+    fs = known_sampling_hz(fd, "sig")
+    frame = compute_fft_dataframe(
+        np.asarray(fd.data["sig"], dtype=float), fs,
+        {"nfft": 8192, "window": "hanning", "avg_mode": "单帧"},
+    )
+    peak = float(frame["frequency_hz"].iloc[int(np.argmax(frame["amplitude"].to_numpy()))])
+    assert peak == pytest.approx(50.0, abs=fs / 8192)

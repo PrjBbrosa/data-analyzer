@@ -241,3 +241,69 @@ def test_saved_signal_name_uses_only_a_unique_old_name_or_occurrence():
     )
     assert resolve_saved_signal_name(ambiguous, "Time") is None
     assert resolve_saved_signal_name(ambiguous, "Time [1:1]") == "Time [1:1]"
+
+
+# --- Spec 2026-12-05 sampling-rate estimate: D2, A1, A3 -------------------
+
+_TESTDOC = __import__("pathlib").Path(__file__).resolve().parents[1] / "testdoc"
+
+
+def _burst_time(n=3001):
+    """Receive stamps at 1/1/4 ms around a 2 ms source: median 1 ms, mean 2 ms."""
+    dt = np.resize(np.array([0.001, 0.001, 0.004]), n - 1)
+    return np.concatenate([[0.0], np.cumsum(dt)])
+
+
+def _column_file(time, name="burst.csv"):
+    frame = pd.DataFrame({"time": time, "sig": np.arange(time.size, dtype=float)})
+    return FileData(name, frame, list(frame.columns), {"sig": ""})
+
+
+def test_file_fs_is_the_mean_rate_on_a_receive_stamped_clock():
+    fd = _column_file(_burst_time())
+    assert fd._time_source == "column"
+    assert fd.fs == pytest.approx(500.0, rel=1e-9)
+    assert fd.sampling_estimate.kind == "jittered"
+    assert fd.sampling_estimate.median_fs == pytest.approx(1000.0, rel=1e-9)
+    assert fd.suggested_fs_from_time_axis() == pytest.approx(500.0, rel=1e-9)
+
+
+def test_file_fs_does_not_move_on_a_strictly_uniform_clock():
+    time = 3.0 + np.arange(5000) / 1234.5
+    fd = _column_file(time)
+    median_fs = 1.0 / float(np.median(np.diff(time)))
+    assert abs(fd.fs / median_fs - 1.0) < 1e-6
+    assert fd.sampling_estimate.kind == "uniform"
+
+
+def _load_first_source(path):
+    from mf4_analyzer.io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY
+
+    adapter = DEFAULT_SOURCE_ADAPTER_REGISTRY.adapter_for(path)
+    return adapter.load_sources(path)[0].file_data
+
+
+@pytest.mark.parametrize(
+    ("relpath", "expected"),
+    [
+        ("mf4/2.W04_360_1s_rt_11201724.mf4", 499.976),
+        ("mf4/5.W04_180_10s_rt_11210854.mf4", 499.977),
+    ],
+)
+def test_real_receive_stamped_mf4_reads_the_mean_rate(relpath, expected):
+    path = _TESTDOC / relpath
+    if not path.exists():
+        pytest.skip(f"本机样本缺失：{relpath}")
+    fd = _load_first_source(path)
+    assert fd.fs == pytest.approx(expected, abs=0.01)
+    assert f"{fd.fs:.1f}" == "500.0"
+
+
+def test_real_symmetric_jitter_mf4_barely_moves():
+    path = _TESTDOC / "LPD02T08_0526" / "whole ±90deg_LowFri.MF4"
+    if not path.exists():
+        pytest.skip("本机样本缺失：whole ±90deg_LowFri.MF4")
+    fd = _load_first_source(path)
+    time = np.asarray(fd.time_array, dtype=float)
+    median_fs = 1.0 / float(np.median(np.diff(time)))
+    assert abs(fd.fs / median_fs - 1.0) < 1e-4

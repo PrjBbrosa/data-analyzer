@@ -76,3 +76,36 @@ def test_nonmonotonic_rebuild_keeps_length_origin_and_original_values():
     assert np.all(np.diff(axis) > 0)
     assert facts['reason'] == 'auto_nonuniform'
     np.testing.assert_array_equal(original, before)
+
+
+# --- Spec 2026-12-05 sampling-rate estimate: D3, A4 -----------------------
+
+def _burst_axis(n=3001, origin=5.0):
+    dt = np.resize(np.array([0.001, 0.001, 0.004]), n - 1)
+    return origin + np.concatenate([[0.0], np.cumsum(dt)])
+
+
+def test_nonuniform_axis_is_rebuilt_at_the_file_rate_not_the_median():
+    axis = _burst_axis()
+    rebuilt, fs, facts = prepare_analysis_time_axis(axis, 500.0, default_fs=500.0)
+    assert fs == pytest.approx(500.0)
+    assert facts['reason'] == 'auto_nonuniform'
+    assert facts['method'] == 'segment_mean'
+    np.testing.assert_allclose(rebuilt, 5.0 + np.arange(axis.size) / 500.0)
+
+
+def test_nonuniform_axis_is_rebuilt_at_a_user_specified_fs():
+    axis = _burst_axis()
+    rebuilt, fs, facts = prepare_analysis_time_axis(axis, 250.0, default_fs=500.0)
+    assert fs == pytest.approx(250.0)
+    assert facts['method'] == 'specified_fs'
+    assert rebuilt[-1] - rebuilt[0] == pytest.approx((axis.size - 1) / 250.0)
+
+
+def test_uniform_axis_with_a_changed_fs_follows_the_field():
+    """Spec D3: the Fs field takes effect, also on a strictly uniform axis."""
+    axis = np.arange(1000) / 500.0
+    rebuilt, fs, facts = prepare_analysis_time_axis(axis, 1000.0, default_fs=500.0)
+    assert fs == pytest.approx(1000.0)
+    assert facts['method'] == 'specified_fs'
+    assert rebuilt[-1] == pytest.approx(999 / 1000.0)
