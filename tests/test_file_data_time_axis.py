@@ -44,7 +44,7 @@ def test_auto_nonuniform_rebuild_stamps_auto_rebuilt_provenance():
     provenance = fd.time_axis_provenance
     assert isinstance(provenance, TimeAxisProvenance)
     assert provenance.reason == "auto_nonuniform"
-    assert provenance.method == "median_dt"
+    assert provenance.method == "segment_mean"
     assert provenance.original_fs == pytest.approx(original_fs)
     assert provenance.original_time_source == original_source
     assert provenance.estimated_fs == pytest.approx(float(suggested))
@@ -307,3 +307,30 @@ def test_real_symmetric_jitter_mf4_barely_moves():
     time = np.asarray(fd.time_array, dtype=float)
     median_fs = 1.0 / float(np.median(np.diff(time)))
     assert abs(fd.fs / median_fs - 1.0) < 1e-4
+
+
+def test_saved_provenance_without_a_method_still_reads_as_median():
+    """Payloads written before 2026-12-05 were median rebuilds."""
+    provenance = TimeAxisProvenance.from_dict({"reason": "auto_nonuniform", "n_samples": 4})
+    assert provenance.method == "median_dt"
+
+
+def test_manual_rebuild_records_a_specified_rate():
+    fd = _column_file(_burst_time())
+    fd.rebuild_time_axis(250.0, reason="manual")
+    assert fd.time_axis_provenance.method == "specified_fs"
+    assert fd.sampling_estimate is None
+
+
+def test_csv_time_column_reads_the_mean_rate_end_to_end(tmp_path):
+    """tabular_data's verified rate overrides fd.fs, so it must agree (D2)."""
+    from mf4_analyzer.io.loader import DataLoader
+
+    time = _burst_time(n=601)
+    path = tmp_path / "burst.csv"
+    path.write_text("Time,Signal\n" + "".join(f"{t:.6f},{i}\n" for i, t in enumerate(time)))
+    data, channels, units = DataLoader.load_csv(path)
+    metadata = data.attrs["source_metadata"]
+    assert metadata["verified_sample_rate"] == pytest.approx(500.0, rel=1e-6)
+    fd = FileData(str(path), data, channels, units, source_metadata=metadata)
+    assert fd.fs == pytest.approx(500.0, rel=1e-6)

@@ -15,6 +15,7 @@ from .channel_edit_log import ChannelEditLog
 from .channel_frame import frame_column_names, frame_get_column, frame_row_count
 from .native_signal_store import NativeSignalStore, SourceClosedError
 from .sample_origin import SampleOriginTable
+from ..sampling_estimate import estimate_sampling
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,14 @@ TIME_AXIS_REBUILD_REASONS = frozenset({
     "manual",
     "project_restore",
 })
+# Provenance written before 2026-12-05 has no other method: the rebuild used
+# the median interval. Keep it as the read default for those payloads.
 TIME_AXIS_PROVENANCE_METHOD = "median_dt"
+# What a rebuild records now (spec 2026-12-05 sampling-rate estimate D2/D3):
+# automatic rebuilds use the segment-mean rate, every other reason a rate
+# somebody specified (the Fs field, a manual rebuild, a saved project rate).
+TIME_AXIS_REBUILD_METHODS = {"auto_nonuniform": "segment_mean"}
+TIME_AXIS_SPECIFIED_METHOD = "specified_fs"
 
 
 def middle_ellipsis(text, budget):
@@ -185,6 +193,7 @@ def build_time_axis_provenance(
     original_time_source,
     n_samples=None,
     applied_at=None,
+    method=None,
 ):
     """Snapshot the current axis before ``fs`` / ``time_array`` are overwritten."""
     stats = time_axis_spacing_stats(time_array, original_fs)
@@ -199,7 +208,7 @@ def build_time_axis_provenance(
             n_samples = int(np.asarray(time_array).size)
     return TimeAxisProvenance(
         reason=str(reason),
-        method=TIME_AXIS_PROVENANCE_METHOD,
+        method=str(method or TIME_AXIS_REBUILD_METHODS.get(str(reason), TIME_AXIS_SPECIFIED_METHOD)),
         original_fs=_optional_float(original_fs),
         original_time_source=str(original_time_source or ""),
         estimated_fs=_optional_float(estimated_fs),
@@ -303,6 +312,9 @@ class FileData:
         self._time_axis_revision = 0
         self._time_source = 'auto'  # 'auto', 'column', 'generated'
         self.time_axis_provenance = None
+        # ``SamplingEstimate`` of the imported time column; ``None`` for
+        # declared, generated or rebuilt axes.
+        self.sampling_estimate = None
         # Editor recipes for this logical source. Empty until the user creates
         # or deletes a channel; closed with the source, never a second copy.
         self.channel_edits = ChannelEditLog()
@@ -338,11 +350,7 @@ class FileData:
                         self.time_array = np.asarray(
                             frame_get_column(df, ch), dtype=float,
                         )
-                        if len(self.time_array) > 1:
-                            dt = np.median(np.diff(self.time_array))
-                            if dt > 0:
-                                self.fs = 1.0 / dt
-                                self._time_source = 'column'
+                        self._adopt_time_column_rate(self.time_array)
                         break
 
             apply_verified_zfd_sampling(self)
@@ -419,11 +427,29 @@ class FileData:
         if values.ndim != 1:
             raise ValueError(f"时间列 {column_name} 不是一维数据，无法建立时间轴")
         self.time_array = values
-        if values.size > 1:
+        self._adopt_time_column_rate(values)
+
+    def _adopt_time_column_rate(self, values):
+        """Take Fs from an imported time column: the segment-mean rate.
+
+        Receive-stamped clocks (CAN/XCP) spread around a periodic source;
+        their median interval is not the period (spec 2026-12-05 §1.1).
+        Only a column ``estimate_sampling`` cannot read (fewer than two
+        stamps, a reset, non-finite stamps) keeps the old median rule.
+        """
+        values = np.asarray(values, dtype=float)
+        if values.size < 2:
+            return
+        estimate = estimate_sampling(values)
+        fs = estimate.fs
+        if fs is None:
             dt = float(np.median(np.diff(values)))
-            if dt > 0:
-                self.fs = 1.0 / dt
-                self._time_source = "column"
+            fs = 1.0 / dt if dt > 0 else None
+        else:
+            self.sampling_estimate = estimate
+        if fs is not None:
+            self.fs = fs
+            self._time_source = "column"
 
     @classmethod
     def from_native_store(cls, fp, store, idx=0, *, source_metadata=None,
@@ -556,6 +582,7 @@ class FileData:
         )
         self.fs = fs
         self.time_array = np.arange(n, dtype=float) / fs
+        self.sampling_estimate = None
         if reason == 'manual':
             self._time_source = 'manual'
         elif reason == 'auto_nonuniform':
@@ -625,16 +652,12 @@ class FileData:
     def suggested_fs_from_time_axis(self):
         """Best-effort Fs estimate from the existing ``time_array``.
 
-        Returns the median dt's reciprocal when the axis has at least 2
-        samples and a positive median dt; otherwise falls back to the
-        current ``self.fs``. The caller (rebuild popover) uses this as
-        the seed value, so the user only has to confirm rather than
-        retype Fs from scratch when the axis is non-uniform but has a
-        clear central tendency.
-
-        The median (not mean) is used because non-uniform MF4 timestamp
-        streams typically have rare large gaps that would otherwise pull
-        a mean estimate off the true sampling rate.
+        The segment-mean rate of ``sampling_estimate.estimate_sampling``:
+        recording gaps are cut out of the span, so they do not pull the
+        rate down, and receive-stamp spread averages out (the median
+        interval does not: spec 2026-12-05 §1.1). A reset or non-finite
+        axis falls back to the median positive interval, then ``self.fs``.
+        The rebuild popover uses it as the seed value.
         """
         t = self.time_array
         if t is None:
@@ -642,9 +665,12 @@ class FileData:
         arr = np.asarray(t, dtype=float)
         if arr.size < 2:
             return float(self.fs)
+        estimated = estimate_sampling(arr).fs
+        if estimated is not None:
+            return float(estimated)
         dt = np.diff(arr)
-        # Drop non-positive gaps so a non-monotonic axis still yields a
-        # sensible estimate from the well-ordered majority.
+        # A reset or non-finite axis: fall back to the median of the
+        # well-ordered majority, as before.
         positive = dt[dt > 0]
         if positive.size == 0:
             return float(self.fs)

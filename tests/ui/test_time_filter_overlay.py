@@ -557,7 +557,7 @@ def test_receive_jittered_mf4_filters_at_its_mean_rate(
     qtbot.addWidget(win)
     _fid, fd = _open_and_filter(win, path)
     assert fd.is_native is False
-    assert float(fd.fs) == pytest.approx(1000.0, rel=1e-3)  # median estimate
+    assert float(fd.fs) == pytest.approx(500.0, rel=1e-3)  # segment-mean estimate (was median 1000)
 
     seen_fs = []
     real_apply = filters_module.apply

@@ -5551,9 +5551,14 @@ class MainWindow(
         return result
 
     def _estimate_fs(self, t):
+        from ...sampling_estimate import estimated_fs
+
         t = np.asarray(t, dtype=float)
         if t.size < 2:
             return 0.0
+        fs = estimated_fs(t)
+        if fs is not None:
+            return float(fs)
         dt = np.median(np.diff(t))
         return float(1.0 / dt) if dt > 0 else 0.0
 

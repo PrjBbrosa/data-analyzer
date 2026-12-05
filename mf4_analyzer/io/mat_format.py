@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from ..sampling_estimate import estimated_fs
 from .import_limits import ImportResourceError, get_import_budget
 
 # 时间变量名（去掉矩阵列后缀后按小写匹配）
@@ -274,9 +275,16 @@ def load_mat_groups(fp):
             tvals = np.asarray(tvals, dtype=np.float64)
             frame["Time"] = tvals
             if tvals.size > 1:
-                d = np.median(np.diff(tvals))
-                if d > 0:
-                    dt = float(d)
+                # Group label rate: the same segment-mean estimate FileData
+                # uses for the column (spec 2026-12-05 D2); the old median
+                # rule only for a clock the estimate cannot read.
+                rate = estimated_fs(tvals)
+                if rate is not None:
+                    dt = 1.0 / rate
+                else:
+                    d = np.median(np.diff(tvals))
+                    if d > 0:
+                        dt = float(d)
             # 多余的时间变量（罕见）降级为普通通道
             chan_members = time_members[1:] + chan_members
 

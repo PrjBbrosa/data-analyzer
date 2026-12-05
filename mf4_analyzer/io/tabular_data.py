@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..sampling_estimate import estimated_fs
 from .ascii_format import _TIME_NAMES
 from .import_diagnostics import make_import_issue, set_import_diagnostics
 
@@ -68,8 +69,12 @@ def prepare_numeric_table(frame, *, source_kind, source_filename, units=None,
         metadata["time_axis_origin"] = "column"
         # One timestamp cannot establish a sampling interval. Preserve it for
         # viewing; analysis must reject the unknown rate rather than use 1 kHz.
+        # Segment-mean rate, the same estimate FileData uses for a time
+        # column (spec 2026-12-05 sampling-rate estimate D2).
         with np.errstate(over="ignore", divide="ignore"):
-            rate = float(1.0 / np.median(np.diff(time))) if time.size > 1 else None
+            rate = estimated_fs(time) if time.size > 1 else None
+        if time.size > 1 and rate is None:
+            rate = float("nan")
         if rate is not None and (not np.isfinite(rate) or rate <= 0):
             raise ValueError(f"时间列 {time_column} 的采样间隔无法表示")
         metadata["verified_sample_rate"] = rate
