@@ -36,7 +36,7 @@ D6 有一个已知代价：焦点停在通道树、指针又恰好停在图上�
 - 目标通道按 D2 选。吸附后的 `x` 等于目标通道某个原始点的绘制时间。共轴通道取网格时间 `tf[idx]`，不取原始时间（与空心圆的位置一致）。
 - 吸附只在目标点落在当前可视 X 范围内时发生。最近的原始点在视窗之外时（稀疏通道放大到两点之间），不吸附，游标照常跟手。
 - Pin（P 键）落点与悬停一致：`data_x_from_viewport_pos` 走同一个吸附函数。
-- 双游标（2026-12-05 补）：悬停虚线与点击放置的 A/B 走同一个吸附函数；吸到测量点后，共轴通道的 A–B 差值不再带 `≈`。用例 `test_dual_cursor_hover_and_placement_snap_to_measured_points`。双游标下 Pin 端点拖动仍走 Pin 自己的合同，不在本条范围内。
+- 双游标（2026-12-05 补）：悬停虚线与点击放置的 A/B 走同一个吸附函数；吸到测量点后，共轴通道的 A–B 差值不再带 `≈`。用例 `test_dual_cursor_hover_and_placement_snap_to_measured_points`。A/B 处每条读到测量点的曲线画与单游标同款的通道色空心圆（插值行、Custom-X 不画），生命周期跟 A/B 区间极值标记走同一个隐藏入口；用例 `test_dual_cursor_rings_measured_samples_at_a_and_b`。双游标下 Pin 端点拖动仍走 Pin 自己的合同，不在本条范围内。
 - Custom-X 不吸附（维持现状）。
 
 ### 2.2 键盘步进

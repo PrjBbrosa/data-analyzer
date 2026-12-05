@@ -4569,6 +4569,59 @@ class TestTimeDomainCanvasPGCursorParity:
         assert canvas._cursor._handle_cursor_mouse_press(_Press(at(csv_vb, 2.4, 2.4)))
         assert canvas.snapshot_cursor_placement()["ax"] == 2.0
 
+    def test_dual_cursor_rings_measured_samples_at_a_and_b(self, qapp, qtbot):
+        """A/B get the single cursor's hollow ring where they read a sample.
+
+        MF4 shared-axis row 2 is interpolated: A=2 rings only the CSV curve,
+        B=3 rings both. Only A placed rings A. Leaving dual, hiding the
+        cursor and Pin consume clear the rings with the A/B lines.
+        """
+        from mf4_analyzer.io.sample_origin import SampleOrigin
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(800, 500)
+        canvas.show()
+        t = np.arange(5, dtype=float)
+        origin = SampleOrigin(5, np.array([1, 3], dtype=np.int32),
+                              np.array([0.002, 0.0], dtype=np.float32))
+        canvas.plot_channels([
+            ("MF4", True, t, t * 10., "#1769e0", "Nm", "mf4",
+             {"sample_origin": origin}),
+            ("CSV", True, t, t, "#008855", "V", "csv"),
+        ], mode="subplot")
+        canvas.set_cursor_visible(True)
+        canvas.set_dual_cursor_mode(True)
+        cursor = canvas._cursor
+
+        def rings():
+            out = []
+            for marker in cursor._dual_sample_markers:
+                if not marker.isVisible():
+                    out.append([])
+                    continue
+                xs, ys = marker.getData()
+                out.append(sorted(zip(xs.tolist(), ys.tolist())))
+            return out
+
+        canvas.restore_cursor_placement({"ax": 2.0, "bx": None})
+        assert rings() == [[], [(2.0, 2.0)]]
+        canvas.restore_cursor_placement({"ax": 2.0, "bx": 3.0})
+        assert rings() == [[(3.0, 30.0)], [(2.0, 2.0), (3.0, 3.0)]]
+        spots = list(cursor._dual_sample_markers[1].data)
+        assert {spot["pen"].color().name() for spot in spots} == {"#008855"}
+        assert cursor._dual_sample_markers[1].opts["brush"].color().name() == "#ffffff"
+
+        canvas.set_dual_cursor_mode(False)
+        assert rings() == [[], []]
+        canvas.set_dual_cursor_mode(True)
+        assert rings() == [[(3.0, 30.0)], [(2.0, 2.0), (3.0, 3.0)]]
+        canvas.hide_live_cursor_items()
+        assert rings() == [[], []]
+        canvas.set_dual_cursor_mode(True)
+        canvas.set_cursor_visible(False)
+        assert rings() == [[], []]
+
     @pytest.mark.parametrize("case", ["outside_view", "outside_pick_radius"])
     def test_snap_does_not_follow_an_ineligible_point(self, qapp, qtbot, case):
         from PyQt5.QtCore import QPointF

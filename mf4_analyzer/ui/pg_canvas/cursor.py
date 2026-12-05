@@ -129,6 +129,7 @@ class CursorController(_CanvasBackref):
         "_keyboard_readout_timer",
         "_x_axis_context",
         "_native_sample_markers",
+        "_dual_sample_markers",
         "visible",
         "dual",
         "ax",
@@ -198,6 +199,7 @@ class CursorController(_CanvasBackref):
         self._keyboard_readout_timer.timeout.connect(self.finish_keyboard_cursor_step)
         self._x_axis_context = None
         self._native_sample_markers = []
+        self._dual_sample_markers = []
 
     @property
     def visible(self):
@@ -285,6 +287,7 @@ class CursorController(_CanvasBackref):
         self._retire_single_cursor_markers()
         self._dual_cursor_extreme_markers = []
         self._native_sample_markers = []
+        self._dual_sample_markers = []
         self._dual_cursor_extreme_points = ()
         self.cursor_info.emit("")
         self.dual_cursor_info.emit("")
@@ -712,11 +715,18 @@ class CursorController(_CanvasBackref):
         return new_markers
 
     def _hide_dual_cursor_extreme_markers(self):
+        """Hide every A/B decoration: interval extrema and the A/B rings.
+
+        Every path that retires the A/B lines already calls this entry, so
+        the A/B sample rings share its lifecycle instead of a second list of
+        call sites.
+        """
         for marker in getattr(self, "_dual_cursor_extreme_markers", []) or []:
             def hide_marker():
                 marker.setData([], [])
                 marker.setVisible(False)
             self._run_marker_cleanup(marker, hide_marker)
+        self._hide_sample_ring_markers(getattr(self, "_dual_sample_markers", []))
 
     @staticmethod
     def _run_marker_cleanup(marker, operation):
@@ -1304,21 +1314,28 @@ class CursorController(_CanvasBackref):
         self._clear_keyboard_cursor()
 
     def _hide_native_sample_markers(self):
-        for marker in getattr(self, "_native_sample_markers", []) or []:
+        self._hide_sample_ring_markers(getattr(self, "_native_sample_markers", []))
+
+    def _hide_sample_ring_markers(self, markers):
+        for marker in markers or []:
             def hide_marker(item=marker):
                 item.setData([], [])
                 item.setVisible(False)
             self._run_marker_cleanup(marker, hide_marker)
 
     def _ensure_native_sample_markers(self):
-        markers = getattr(self, "_native_sample_markers", [])
+        return self._ensure_sample_ring_markers("_native_sample_markers")
+
+    def _ensure_sample_ring_markers(self, attr_name):
+        """One ring ScatterPlotItem per real ViewBox, stored on ``attr_name``."""
+        markers = getattr(self, attr_name, [])
         handles = [
             handle for handle in self.axes_list
             if not getattr(handle, "placeholder", False)
         ]
         if len(markers) == len(handles) and markers:
             return markers
-        self._hide_native_sample_markers()
+        self._hide_sample_ring_markers(markers)
         created = []
         for handle in handles:
             vb = handle.view_box
@@ -1329,7 +1346,7 @@ class CursorController(_CanvasBackref):
             marker.setVisible(False)
             vb.addItem(marker, ignoreBounds=True)
             created.append(marker)
-        self._native_sample_markers = created
+        setattr(self, attr_name, created)
         return created
 
     def _sync_native_sample_markers(self, rows, measured_points=None):
@@ -1340,7 +1357,22 @@ class CursorController(_CanvasBackref):
         interpolated readings are absent from that map and get no ring.
         """
         measured_points = measured_points or {}
-        markers = self._ensure_native_sample_markers()
+        rings = []
+        for row in rows or ():
+            identity = getattr(row, "identity", None)
+            if getattr(row, "read_mode", "") == "nearest":
+                sample_time = getattr(row, "sample_time", None)
+                value = getattr(row, "current_value", None)
+            else:
+                point = measured_points.get(identity) if identity is not None else None
+                sample_time, value = point if point is not None else (None, None)
+            if sample_time is None or value is None:
+                continue
+            rings.append((identity, sample_time, value, getattr(row, "color", "")))
+        self._draw_sample_rings(self._ensure_native_sample_markers(), rings)
+
+    def _draw_sample_rings(self, markers, rings):
+        """Draw ``(identity, t, y, color)`` rings on their channel's ViewBox."""
         if not markers:
             return
         handles = [
@@ -1354,16 +1386,7 @@ class CursorController(_CanvasBackref):
         points = {id(marker): [] for marker in markers}
         colors = {id(marker): [] for marker in markers}
         lines = getattr(self, "_channel_lines", None)
-        for row in rows or ():
-            identity = getattr(row, "identity", None)
-            if getattr(row, "read_mode", "") == "nearest":
-                sample_time = getattr(row, "sample_time", None)
-                value = getattr(row, "current_value", None)
-            else:
-                point = measured_points.get(identity) if identity is not None else None
-                sample_time, value = point if point is not None else (None, None)
-            if sample_time is None or value is None:
-                continue
+        for identity, sample_time, value, color in rings:
             pair = lines.get(identity) if lines is not None and identity is not None else None
             if pair is None:
                 continue
@@ -1371,7 +1394,7 @@ class CursorController(_CanvasBackref):
             if marker is None:
                 continue
             points[id(marker)].append((float(sample_time), float(value)))
-            colors[id(marker)].append(str(getattr(row, "color", "") or "#1769e0"))
+            colors[id(marker)].append(str(color or "#1769e0"))
         # Spec 2026-12-04 §5.3: hollow ring in the channel colour (white
         # fill, 2 px channel-coloured outline), one per channel reading.
         fill = pg.mkBrush("#ffffff")
@@ -1997,6 +2020,59 @@ class CursorController(_CanvasBackref):
             self._update_dual_cursor_extreme_markers(extreme_points)
         else:
             self._hide_dual_cursor_extreme_markers()
+        self._sync_dual_sample_markers()
+
+    def _measured_at_x(self, channel_key, tf, sf, x):
+        """``(t, y)`` when a time-axis reading at ``x`` is a measured sample.
+
+        Native channels read their nearest record (the value the A/B delta
+        uses). Grid channels count only an exact hit on a finite sample that
+        is not an MF4 interpolated / endpoint-hold row; anything else is an
+        interpolated reading and gets no ring.
+        """
+        native = self._native_query_for(channel_key)
+        if native is not None:
+            if native.is_closed():
+                return None
+            reading = query_native_cursor(native.series, x, mode="nearest")
+            if reading.sample_time is None or reading.value is None:
+                return None
+            return float(reading.sample_time), float(reading.value)
+        if not len(tf) or len(tf) != len(sf):
+            return None
+        idx = int(np.searchsorted(tf, x))
+        if idx == len(tf) or tf[idx] != x or not np.isfinite(sf[idx]):
+            return None
+        origin = self._sample_origins.get(channel_key)
+        if origin is not None and origin.axis_length == len(sf):
+            if not origin.is_measured(idx):
+                return None
+        else:
+            measured = self._measured_rows_for(channel_key, sf)
+            if measured is not None and not measured[idx]:
+                return None
+        return float(tf[idx]), float(sf[idx])
+
+    def _sync_dual_sample_markers(self):
+        """Ring each channel where placed A / B reads a measured sample.
+
+        Same look as the single-cursor ring (spec 2026-12-04 §5.3). Custom-X
+        readings are branch values on the X channel, not samples on the time
+        axis, so they get no ring.
+        """
+        placed = [x for x in (self._ax, self._bx) if _finite_float(x) is not None]
+        if not self._dual or not placed or self._is_custom_x_cursor():
+            self._hide_sample_ring_markers(self._dual_sample_markers)
+            return
+        rings = []
+        for channel_key, _ch, (tf, sf, color, _u) in self._visible_channel_items():
+            for x in placed:
+                point = self._measured_at_x(channel_key, tf, sf, float(x))
+                if point is not None:
+                    rings.append((channel_key, point[0], point[1], color))
+        self._draw_sample_rings(
+            self._ensure_sample_ring_markers("_dual_sample_markers"), rings,
+        )
 
     def _cursor_x_to_pixmap_x(self, data_x, pixmap_width):
         primary = self._primary_xaxis_ax
