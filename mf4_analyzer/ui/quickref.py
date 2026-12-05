@@ -503,7 +503,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             ),
             QuickRow(
                 "双游标",
-                sub="点 A、B：时间轴显示 ΔT/1/ΔT；Custom X 显示单位/ΔX。MF4 共轴差值的 ≈ 表示端点使用了插值或端点保持。无法可靠区分会提示。",
+                sub="点 A、B：时间轴上 A/B 吸到指针所在曲线的测量点，显示 ΔT/1/ΔT；Custom X 显示单位/ΔX。MF4 共轴差值的 ≈ 表示端点使用了插值或端点保持。无法可靠区分会提示。",
                 keys=(_sc("cursor_dual"),),
             ),
             QuickRow(

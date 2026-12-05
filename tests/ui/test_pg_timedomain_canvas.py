@@ -4511,6 +4511,64 @@ class TestTimeDomainCanvasPGCursorParity:
         np.testing.assert_array_equal(x, [1.0])
         np.testing.assert_array_equal(y, [10.0])
 
+    def test_dual_cursor_hover_and_placement_snap_to_measured_points(self, qapp, qtbot):
+        """A/B and the dual hover guide land on the pointer channel's sample.
+
+        MF4 shared-axis rows 0/2/4 are interpolated, so a click near x=1.8
+        snaps A to measured row 1 and a click near x=2.4 snaps B to row 3;
+        the A–B delta is then exact (no ≈). The CSV row snaps to its own
+        nearest sample.
+        """
+        from PyQt5.QtCore import QPointF
+        from mf4_analyzer.io.sample_origin import SampleOrigin
+
+        class _Press:
+            def __init__(self, pos):
+                self._pos = pos
+
+            def button(self):
+                return Qt.LeftButton
+
+            def buttons(self):
+                return Qt.NoButton
+
+            def pos(self):
+                return self._pos
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(800, 500)
+        canvas.show()
+        t = np.arange(5, dtype=float)
+        origin = SampleOrigin(5, np.array([1, 3], dtype=np.int32),
+                              np.array([0.002, 0.0], dtype=np.float32))
+        canvas.plot_channels([
+            ("MF4", True, t, t * 10., "#1769e0", "Nm", "mf4",
+             {"sample_origin": origin}),
+            ("CSV", True, t, t, "#008855", "V", "csv"),
+        ], mode="subplot")
+        canvas.set_cursor_visible(True)
+        canvas.set_dual_cursor_mode(True)
+        qapp.processEvents()
+        mf4_vb = canvas.axes_list[0].view_box
+        csv_vb = canvas.axes_list[1].view_box
+
+        def at(vb, x, y):
+            return canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(x, y)))
+
+        canvas._cursor._last_t = 0
+        assert canvas._cursor._handle_cursor_mouse_move(_Press(at(mf4_vb, 1.8, 18.)))
+        assert canvas._cursor._cursor_line_items[0].value() == 1.0
+
+        assert canvas._cursor._handle_cursor_mouse_press(_Press(at(mf4_vb, 1.8, 18.)))
+        assert canvas._cursor._handle_cursor_mouse_press(_Press(at(mf4_vb, 2.4, 24.)))
+        assert canvas.snapshot_cursor_placement() == {"ax": 1.0, "bx": 3.0}
+        mf4_row = canvas.evaluate_dual_cursor(1.0, 3.0)[0]
+        assert mf4_row.read_mode != "shared-interpolated"
+
+        assert canvas._cursor._handle_cursor_mouse_press(_Press(at(csv_vb, 2.4, 2.4)))
+        assert canvas.snapshot_cursor_placement()["ax"] == 2.0
+
     @pytest.mark.parametrize("case", ["outside_view", "outside_pick_radius"])
     def test_snap_does_not_follow_an_ineligible_point(self, qapp, qtbot, case):
         from PyQt5.QtCore import QPointF

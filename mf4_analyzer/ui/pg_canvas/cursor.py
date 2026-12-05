@@ -1020,6 +1020,8 @@ class CursorController(_CanvasBackref):
             return True
         self._last_t = now
         if self._dual:
+            # The dotted guide previews where a click will place A/B.
+            x = self._snap_cursor_x(viewport_pos, x)[0]
             hover_items = self._ensure_cursor_items(
                 "_cursor_line_items", color="#64748b", width=1.0, style=Qt.DotLine
             )
@@ -1045,9 +1047,13 @@ class CursorController(_CanvasBackref):
                 return False
         except Exception:
             return False
-        x = self._cursor_data_x_from_viewport_pos(event.pos())
+        viewport_pos = event.pos()
+        x = self._cursor_data_x_from_viewport_pos(viewport_pos)
         if x is None:
             return False
+        # A/B land on the pointer channel's nearest measured sample, the
+        # same rule as the single cursor (plan 2026-12-05 §2.1).
+        x = self._snap_cursor_x(viewport_pos, x)[0]
         if self._placing == "A":
             self._ax = x
             self._placing = "B"
