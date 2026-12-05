@@ -751,11 +751,14 @@ def _reading_for(time, values, chosen, query, index_base, sample_index, *, statu
     )
 
 
-def query_native_cursor(series, query_time, *, mode="nearest") -> NativeCursorReading:
+def query_native_cursor(
+    series, query_time, *, mode="nearest", hold_endpoints=False,
+) -> NativeCursorReading:
     """Nearest raw sample, or an explicitly requested linear interpolation.
 
     Equal distance keeps the earlier sample. Outside coverage, inside an
-    invalid sample, or off a single point, the answer is no data.
+    invalid sample, or off a single point, the answer is no data by default.
+    Cursor display may opt into holding the outer endpoints.
     """
     if mode not in {"nearest", "linear"}:
         raise ValueError("mode 只能是 nearest 或 linear")
@@ -767,18 +770,37 @@ def query_native_cursor(series, query_time, *, mode="nearest") -> NativeCursorRe
         return _none_reading()
     time, values, validity, segments, index_base, sample_index = _series_arrays(series)
     if mode == "linear":
-        return _query_linear(
-            time, values, validity, segments, query, index_base, sample_index,
-        )
-    hits = []
-    for segment in segments:
-        hits.extend(_segment_candidates(time, values, validity, segment, query))
-    chosen = _choose_hits(time, hits, query)
-    if not chosen:
-        return _none_reading()
-    return _reading_for(
-        time, values, chosen, query, index_base, sample_index, status="nearest",
-    )
+        reading = _query_linear(time, values, validity, segments, query, index_base, sample_index)
+        if reading.status != "none":
+            return reading
+    else:
+        hits = []
+        for segment in segments:
+            hits.extend(_segment_candidates(time, values, validity, segment, query))
+        chosen = _choose_hits(time, hits, query)
+        if chosen:
+            return _reading_for(
+                time, values, chosen, query, index_base, sample_index, status="nearest",
+            )
+
+    if hold_endpoints:
+        bounds = [(float(time[part.start]), float(time[part.stop - 1]))
+                  for part in segments if not part.has_nonfinite_time and part.stop > part.start]
+        if bounds:
+            low = min(start for start, _ in bounds)
+            high = max(stop for _, stop in bounds)
+            if query < low or query > high:
+                endpoint = low if query < low else high
+                reading = _query_linear(time, values, validity, segments, endpoint,
+                                        index_base, sample_index)
+                if reading.value is not None:
+                    return NativeCursorReading(
+                        status="endpoint_hold", value=reading.value,
+                        sample_time=reading.sample_time, delta_s=endpoint - query,
+                        record_indices=reading.record_indices,
+                    )
+                return reading
+    return _none_reading()
 
 
 def _query_linear(time, values, validity, segments, query, index_base, sample_index):

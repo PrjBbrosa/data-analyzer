@@ -20,6 +20,7 @@ qtawesome
 # BLF (Vector CAN log) import — BLFReader is pure-Python file parsing (no HW);
 # cantools decodes frames into named signals via a DBC. Cross-platform.
 python-can==4.6.1
+# python-can 4.6.1 (BLF reader) declares wrapt~=1.10, which excludes wrapt 2.
 wrapt<2
 pya2ldb==1.0.332  # A2L 解析（import 名是 pya2l）— frozen/source contract pin
 cantools>=39

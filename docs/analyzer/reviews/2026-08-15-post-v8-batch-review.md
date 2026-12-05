@@ -242,6 +242,22 @@ quality.py。
   1 独立(harness)+ 1 污染(layout picker)+ 1 已修(palette)。证据:
   `docs/analyzer/verify/2026-08-15-ultraview-seam-hardening/baseline.txt`。
 
+### 2026-12-05 游标跟进分诊
+
+在干净 worktree 的发版点 `29f1d601`，用当前项目 venv 对照下列失败。修复保留原行为断言，并补测选测工具实际输出。
+
+| 用例或命令 | 基线 | 分诊与处理 |
+| --- | --- | --- |
+| `TestTimeDomainCanvasPGSetDataHotPathContract::test_real_horizontal_pixel_wheel_does_not_change_y` | `29f1d601` 失败 | 测试漂移。逐坐标轴比较 Y 范围，保留原绝对与相对容差。 |
+| `TestTimeDomainCanvasPGSelectionDelta::test_subplot_zero_active_requires_structural_reset_without_mutation[1]` | `29f1d601` 失败 | 测试漂移。逐子图比较几何，严格校验数量。 |
+| 同一测试 `[2]` | `29f1d601` 失败 | 同上。 |
+| `TestInkBudget::test_quality_status_explanation_order_matches_decision_order` | `29f1d601` 测试体通过、teardown 出错 | 测试夹具。给协作者实例上的方法打补丁时，`_CanvasBackref.__setattr__` 把替身写到宿主，pytest 回滚时从协作者删除该属性失败。将补丁目标改为协作者类型，保留 Ink 断言。 |
+| `TestPresentationPaintAcknowledgement::test_acknowledges_once_after_a_completed_final_restore` | `29f1d601` 测试体通过、teardown 出错 | 同一夹具问题。将补丁目标改为协作者类型，保留一次确认断言。`canvas.py` 的真实离散结算仍调用 `_quality.settle_after_discrete_render()`。 |
+| `test_hint_nudges.py::test_view_compact_tabs_ranks_between_coaxis_custom_action_and_batch_export` | `29f1d601` 失败 | 测试漂移。`git log -S file.import_status_cancel` 定位到 `a997b151c`；该提示已按优先级 44 发布，随后多条提示也进入队列。更新完整队列断言，保留生产优先级。 |
+| `test_import_resource_preflight.py::test_sniff_reads_bounded_bytes_even_for_long_line[_decode_lines-262144]` | `29f1d601` 失败 | 测试漂移。`176cd5f3` 后的 `_decode_lines` 用额外一个字节区别恰好达到上限与确实截断，从而决定解码器的 `final` 和是否丢弃末行。CSV 读取上限保持原断言，ASC 用例为此明确预算 1 字节。 |
+| `scripts/select_test_gate.py --files mf4_analyzer/ui/pg_canvas/cursor.py --no-event-summary` | `29f1d601` 报 `KeyError: 'kind'` | 工具回归。广义覆盖待复核条目补全台账所需的变更类型和处理说明，测试覆盖 CLI 使用的格式化路径。 |
+| `test_quickref.py::test_secondary_copy_stays_scannable` | `29f1d601` 通过 | 发版后文案回归。`df9f075b` 后越过 160 字上限，由 `9177cae2` 收紧。 |
+
 ## 7. 处置
 
 按严重度收敛为 7 个修复 Task,由

@@ -634,7 +634,8 @@ def select_gate(
                 if owner.get("requires_owner_review"):
                     unmapped.append({
                         "path": rel,
-                        "reason": f"broad fallback {owner_id}: direct owner coverage needs review",
+                        "kind": change.kind,
+                        "action": f"broad fallback {owner_id}: direct owner coverage needs review",
                     })
                 for spec in owner.get("owner_tests") or []:
                     select_spec(

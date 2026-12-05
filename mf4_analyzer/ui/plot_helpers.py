@@ -252,7 +252,7 @@ def _set_series_ylabel(ax, label, color, labelpad=10, unit='', side='left'):
         )
 
 
-def _format_single_cursor_channel_html(channel_name, value, unit_suffix, color):
+def _format_single_cursor_channel_html(channel_name, value, unit_suffix, color, *, approximate=False):
     """Render one single-cursor channel row without truncating the name.
 
     Mirrors the dual-cursor name treatment: a source prefix such as
@@ -262,16 +262,17 @@ def _format_single_cursor_channel_html(channel_name, value, unit_suffix, color):
     from html import escape
 
     prefix, rest = _split_prefixed_label(channel_name)
+    mark = "≈ " if approximate else ""
     if prefix is not None:
         return (
             f'<span style="color:#64748b;">{escape(prefix)}</span> '
             f'<span style="color:{color};">'
-            f'{escape(rest)}=<b>{value:.4g}{escape(unit_suffix)}</b>'
+            f'{escape(rest)}=<b>{mark}{value:.4g}{escape(unit_suffix)}</b>'
             f'</span>'
         )
     return (
         f'<span style="color:{color};">'
-        f'{escape(channel_name)}=<b>{value:.4g}{escape(unit_suffix)}</b>'
+        f'{escape(channel_name)}=<b>{mark}{value:.4g}{escape(unit_suffix)}</b>'
         f'</span>'
     )
 

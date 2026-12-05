@@ -397,7 +397,7 @@ _HINTS = (
     ),
     Hint(
         id="time.cursor_near",
-        text="游标≈表示近邻记录或共轴插值",
+        text="游标 ≈ 表示插值或端点保持",
         surface="discovery",
         modes=frozenset({"time"}),
         priority=42,

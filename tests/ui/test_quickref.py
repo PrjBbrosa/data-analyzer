@@ -300,7 +300,7 @@ def test_quickref_documents_time_cursor_display_settings():
     single = next(row for row in group.rows if row.desc == "单游标")
     assert all(text in single.sub for text in ("MF4 共轴", "悬浮", "原始时间偏移"))
     dual = next(row for row in group.rows if row.desc == "双游标")
-    assert "MF4 共轴差值的 ≈" in dual.sub
+    assert "差值的 ≈ 表示端点插值或端点保持" in dual.sub
 
 
 def test_quickref_documents_narrow_toolbar_pan():

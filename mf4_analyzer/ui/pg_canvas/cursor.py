@@ -13,6 +13,12 @@ from PyQt5.QtCore import QPointF, QTimer, Qt
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
 from .cursor_keyboard import next_sample_index
+from .cursor_sampling import (
+    NO_SAMPLE,
+    CursorSampleRead,
+    prepare_sample_axes,
+    read_at_x,
+)
 
 import pyqtgraph as pg
 
@@ -44,16 +50,21 @@ from mf4_analyzer.ui.plot_helpers import (
     _cursor_identity_parts,
     _format_dual_html,
     _format_single_cursor_channel_html,
-    _interp_cursor_value,
     resolve_cursor_source_label,
 )
 from mf4_analyzer.ui.time_xaxis import (
     CHANNEL_MODE,
     CursorXAxisContext,
+    NativeCursorReading,
     TIME_MODE,
     native_sample_statistics,
     query_native_cursor,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _NativeCursorSampleRead(CursorSampleRead):
+    reading: NativeCursorReading
 
 
 def _finite_float(value):
@@ -801,41 +812,40 @@ class CursorController(_CanvasBackref):
             return x
         return self._snap_cursor_x(viewport_pos, x, native_only=native_only)[0]
 
-    def _sample_axis(self, channel_key, times):
-        """Return sample times and their optional indices on the shared grid."""
-        mask = self._measured_rows_for(channel_key, times)
-        if mask is None:
-            return times, None
+    def _sample_axis(self, channel_key, times, values):
+        """Cache finite and measured axes for the current data revision."""
         cached = self._measured_sample_axes.get(channel_key)
-        if cached is None or cached[0] is not times or cached[1] is not mask:
-            indices = np.flatnonzero(mask)
-            cached = (times, mask, times[indices], indices)
-            self._measured_sample_axes[channel_key] = cached
-        return cached[2], cached[3]
+        mask = self._measured_rows_for(channel_key, values)
+        if cached is not None and cached.matches(times, values, mask):
+            return cached
+        axes = prepare_sample_axes(times, values, mask)
+        self._measured_sample_axes[channel_key] = axes
+        return axes
 
-    def _nearest_cursor_sample(self, channel_key, x):
-        query = self._native_query_for(channel_key)
-        if query is not None:
-            if query.is_closed():
-                return None
-            reading = query_native_cursor(query.series, x, mode="nearest")
-            if reading.sample_time is None or reading.value is None:
-                return None
-            return reading.sample_time, reading.value
-        data = self.channel_data.get(channel_key)
+    def _cursor_sample(self, channel_key, x, policy, *, data=None):
+        native = self._native_query_for(channel_key)
+        if native is not None:
+            if native.is_closed():
+                return NO_SAMPLE
+            mode = "linear" if policy == "interpolated" else "nearest"
+            reading = query_native_cursor(
+                native.series, x, mode=mode, hold_endpoints=policy != "exact_measured",
+            )
+            if policy == "exact_measured" and reading.sample_time != x:
+                return NO_SAMPLE
+            measured = reading.status == "sample"
+            index = reading.record_indices[0] if measured else None
+            return _NativeCursorSampleRead(
+                reading.sample_time, reading.value, index, measured,
+                reading.status if reading.value is not None else "none", reading,
+            )
         if data is None:
-            return None
+            data = self.channel_data.get(channel_key)
+        if data is None:
+            return NO_SAMPLE
         times, values, _color, _unit = data
-        if len(times) != len(values):
-            return None
-        axis, rows = self._sample_axis(channel_key, times)
-        if not len(axis):
-            return None
-        right = min(int(np.searchsorted(axis, x)), len(axis) - 1)
-        left = max(0, right - 1)
-        index = left if abs(x - axis[left]) <= abs(axis[right] - x) else right
-        y = values[index if rows is None else rows[index]]
-        return axis[index], y
+        axes = self._sample_axis(channel_key, times, values)
+        return read_at_x(times, values, axes.mask, x, policy=policy, axes=axes)
 
     def _snap_cursor_x(self, viewport_pos, x, *, native_only=False):
         """Find the nearest measured sample on the curve under the pointer."""
@@ -860,13 +870,11 @@ class CursorController(_CanvasBackref):
                 continue
             if native_only and self._native_query_for(channel_key) is None:
                 continue
-            point = self._nearest_cursor_sample(channel_key, x)
-            if point is None:
+            sample = self._cursor_sample(channel_key, x, "nearest_measured")
+            if not sample.measured or not lo <= sample.t <= hi:
                 continue
-            t, y = point
-            if not lo <= t <= hi or not np.isfinite(y):
-                continue
-            distance = abs(vb.mapViewToScene(QPointF(float(t), float(y))).y() - py)
+            t, y = sample.t, sample.value
+            distance = abs(vb.mapViewToScene(QPointF(t, y)).y() - py)
             if distance <= pick_radius and (best_key is None or distance < pick_radius):
                 pick_radius = distance
                 best_x, best_key = float(t), channel_key
@@ -885,10 +893,10 @@ class CursorController(_CanvasBackref):
         if previous.held_x is not None:
             self.cursor_step_text_changed.emit("")
 
-    def _keyboard_sample_axis(self, channel_key, times):
+    def _keyboard_sample_axis(self, channel_key, times, values):
         query = self._native_query_for(channel_key)
         if query is None:
-            return self._sample_axis(channel_key, times)[0]
+            return self._sample_axis(channel_key, times, values).measured.times
         if query.is_closed():
             return ()
         cached = self._native_step_axes.get(channel_key)
@@ -912,8 +920,8 @@ class CursorController(_CanvasBackref):
             item[0] != preferred,
             selected is None or self._channel_lines.get(item[0]) is not selected,
         ))
-        for key, _name, (times, _values, _color, _unit) in visible:
-            axis = self._keyboard_sample_axis(key, times)
+        for key, _name, (times, values, _color, _unit) in visible:
+            axis = self._keyboard_sample_axis(key, times, values)
             if len(axis):
                 return key, axis
         return None
@@ -1200,60 +1208,64 @@ class CursorController(_CanvasBackref):
         queries = getattr(self, "_native_queries", None) or {}
         return queries.get(channel_key)
 
-    def _native_single_cursor_row(
-        self, query, x, ch, channel_key, source_label, channel_label, color, unit_s,
+    def _time_single_cursor_row(
+        self, sample, x, channel_key, source_label, channel_label, color, unit_s,
+        native,
     ):
-        revision = str(query.revision or "")
-        if query.is_closed():
-            return "", CursorDisplayChannel(
-                identity=channel_key,
-                source_label=source_label,
-                channel_label=channel_label,
-                color=color,
-                unit_suffix=unit_s,
-                current_value=None,
-                diagnostic="无数据",
-                read_mode="nearest",
-                content_revision=revision,
-            )
-        reading = query_native_cursor(query.series, x, mode="nearest")
-        if reading.value is None:
-            # Real states only (spec 2026-12-04 §5.1): no data, or several
-            # records at one instant. These keep their sentence.
-            text = reading.text or "无数据"
-            return (
-                f'<span style="color:{color};">{ch}: {text}</span>',
-                CursorDisplayChannel(
-                    identity=channel_key,
-                    source_label=source_label,
-                    channel_label=channel_label,
-                    color=color,
-                    unit_suffix=unit_s,
-                    current_value=None,
-                    diagnostic=text,
-                    sample_time=reading.sample_time,
-                    record_indices=reading.record_indices,
-                    read_mode="nearest",
-                    content_revision=revision,
-                ),
-            )
-        # A plain sample: value + unit on the face; sample time, Δt and the
-        # record number travel as fields for the tooltip / full mode.
-        html = _format_single_cursor_channel_html(ch, reading.value, unit_s, color)
-        return html, CursorDisplayChannel(
+        sample_time = sample_delta = None
+        read_mode = ""
+        record_indices = ()
+        diagnostic = ""
+        if sample.measured:
+            sample_time = sample.t
+            if native is not None:
+                read_mode = "nearest"
+                record_indices = sample.reading.record_indices
+            else:
+                origin = self._sample_origins.get(channel_key)
+                offset = origin.offset_at(sample.index) if origin is not None else 0.0
+                if offset:
+                    sample_time += offset
+                    read_mode = "shared-sample"
+            sample_delta = sample_time - x
+            if native is None and not sample_delta and not read_mode:
+                sample_delta = None
+        elif sample.mode == "endpoint_hold":
+            read_mode = "endpoint-hold"
+        elif isinstance(sample, _NativeCursorSampleRead):
+            read_mode = "nearest"
+            record_indices = sample.reading.record_indices
+            diagnostic = sample.reading.text or "无数据"
+        else:
+            diagnostic = "无数据"
+        return CursorDisplayChannel(
             identity=channel_key,
             source_label=source_label,
             channel_label=channel_label,
             color=color,
             unit_suffix=unit_s,
-            current_value=float(reading.value),
-            diagnostic="",
-            sample_time=reading.sample_time,
-            sample_delta_s=reading.delta_s,
-            record_indices=reading.record_indices,
-            read_mode="nearest",
-            content_revision=revision,
+            current_value=sample.value,
+            diagnostic=diagnostic,
+            sample_time=sample_time,
+            sample_delta_s=sample_delta,
+            record_indices=record_indices,
+            read_mode=read_mode,
+            content_revision=str(native.revision or "") if native is not None else "",
         )
+
+    def _dual_endpoint_delta(self, channel_key, ax, bx):
+        left = self._cursor_sample(channel_key, ax, "interpolated")
+        right = self._cursor_sample(channel_key, bx, "interpolated")
+        if left.value is None or right.value is None:
+            return None, ""
+        modes = {left.mode, right.mode}
+        read_mode = ""
+        if "endpoint_hold" in modes:
+            read_mode = ("interpolated-and-endpoint-hold" if "interpolated" in modes
+                         else "endpoint-hold")
+        elif "interpolated" in modes:
+            read_mode = "interpolated"
+        return right.value - left.value, read_mode
 
     def _native_dual_cursor_row(
         self, query, channel_key, ch, color, unit_suffix, xlo, xhi, ax, bx,
@@ -1262,11 +1274,7 @@ class CursorController(_CanvasBackref):
             return None, []
         series = query.series
         stats = native_sample_statistics(series, (xlo, xhi))
-        left = query_native_cursor(series, ax, mode="nearest")
-        right = query_native_cursor(series, bx, mode="nearest")
-        delta = None
-        if left.value is not None and right.value is not None:
-            delta = float(right.value) - float(left.value)
+        delta, read_mode = self._dual_endpoint_delta(channel_key, ax, bx)
         valid = int(stats.get("valid_count") or 0)
         row = DualCursorRow(
             channel_name=ch,
@@ -1279,7 +1287,8 @@ class CursorController(_CanvasBackref):
             identity=channel_key,
             label=ch,
             mode=TIME_MODE,
-            status="" if valid else "无数据",
+            status="" if valid or delta is not None else "无数据",
+            read_mode=read_mode,
         )
         extrema = []
         if valid and stats["coverage"] is not None:
@@ -1349,26 +1358,7 @@ class CursorController(_CanvasBackref):
         setattr(self, attr_name, created)
         return created
 
-    def _sync_native_sample_markers(self, rows, measured_points=None):
-        """Draw one ring per channel whose single-cursor reading is measured.
-
-        Native rows ring the record they read. Shared-axis / ordinary rows
-        ring the on-curve sample in ``measured_points`` (identity -> (x, y));
-        interpolated readings are absent from that map and get no ring.
-        """
-        measured_points = measured_points or {}
-        rings = []
-        for row in rows or ():
-            identity = getattr(row, "identity", None)
-            if getattr(row, "read_mode", "") == "nearest":
-                sample_time = getattr(row, "sample_time", None)
-                value = getattr(row, "current_value", None)
-            else:
-                point = measured_points.get(identity) if identity is not None else None
-                sample_time, value = point if point is not None else (None, None)
-            if sample_time is None or value is None:
-                continue
-            rings.append((identity, sample_time, value, getattr(row, "color", "")))
+    def _sync_native_sample_markers(self, rings):
         self._draw_sample_rings(self._ensure_native_sample_markers(), rings)
 
     def _draw_sample_rings(self, markers, rings):
@@ -1420,17 +1410,11 @@ class CursorController(_CanvasBackref):
         return parts, rows
 
     def _collect_single_cursor(self, x):
-        """Return ``(html_parts, rows, measured_points)`` for one X.
-
-        ``measured_points`` maps channel identity to the on-curve ``(t, y)``
-        of the sample a shared-axis / ordinary reading landed on, only when
-        that sample is measured (not interpolated) and finite. Native rows
-        carry their record position on the row itself.
-        """
+        """Return HTML, structured rows, and plotted sample rings at one X."""
         custom_x = self._is_custom_x_cursor()
         parts = []
         rows = []
-        measured_points = {}
+        rings = []
         for channel_key, ch, (tf, sf, color, u) in self._visible_channel_items():
             source_label, channel_label = resolve_cursor_source_label(
                 ch, channel_key, self._source_label_resolver
@@ -1466,49 +1450,21 @@ class CursorController(_CanvasBackref):
                         color,
                     ))
                 continue
+            sample = self._cursor_sample(channel_key, x, "nearest_measured",
+                                         data=(tf, sf, color, u))
             native = self._native_query_for(channel_key)
-            if native is not None:
-                part, row = self._native_single_cursor_row(
-                    native, x, ch, channel_key, source_label, channel_label,
-                    color, unit_s,
-                )
-                if part:
-                    parts.append(part)
-                rows.append(row)
-                continue
-            if len(tf):
-                idx = min(np.searchsorted(tf, x), len(sf) - 1)
-                value = sf[idx]
-                sample_time = sample_delta = None
-                read_mode = ""
-                origin = self._sample_origins.get(channel_key)
-                if origin is not None and origin.axis_length == len(sf):
-                    if not origin.is_measured(idx):
-                        read_mode = "shared-interpolated"
-                    else:
-                        sample_delta = origin.offset_at(idx)
-                        if sample_delta:
-                            sample_time = float(tf[idx]) + sample_delta
-                            read_mode = "shared-sample"
-                elif (measured := self._measured_rows_for(channel_key, tf)) is not None and not measured[idx]:
-                    read_mode = "shared-interpolated"
-                if read_mode != "shared-interpolated" and np.isfinite(value):
-                    measured_points[channel_key] = (float(tf[idx]), float(value))
+            row = self._time_single_cursor_row(
+                sample, x, channel_key, source_label, channel_label, color, unit_s, native,
+            )
+            rows.append(row)
+            if sample.value is not None:
                 parts.append(_format_single_cursor_channel_html(
-                    ch, value, unit_s, color
+                    ch, sample.value, unit_s, color,
+                    approximate=sample.mode == "endpoint_hold",
                 ))
-                rows.append(CursorDisplayChannel(
-                    identity=channel_key,
-                    source_label=source_label,
-                    channel_label=channel_label,
-                    color=color,
-                    unit_suffix=unit_s,
-                    current_value=float(value),
-                    sample_time=sample_time,
-                    sample_delta_s=sample_delta,
-                    read_mode=read_mode,
-                ))
-        return parts, apply_cursor_source_prefix_policy(rows), measured_points
+            if sample.measured:
+                rings.append((channel_key, sample.t, sample.value, color))
+        return parts, apply_cursor_source_prefix_policy(rows), rings
 
     def evaluate_single_cursor(self, x):
         x_value = _finite_float(x)
@@ -1589,12 +1545,13 @@ class CursorController(_CanvasBackref):
                 continue
             m = (tf >= xlo) & (tf <= xhi)
             seg = sf[m]
-            if not len(seg):
+            delta, read_mode = self._dual_endpoint_delta(channel_key, ax, bx)
+            if not len(seg) and delta is None:
                 continue
             measured = self._measured_rows_for(channel_key, sf)
             if measured is not None:
                 row, extrema = self._measured_dual_cursor_row(
-                    channel_key, ch, tf, sf, m, measured, color, y_suffix, ax, bx,
+                    channel_key, ch, tf, sf, m, measured, color, y_suffix, delta, read_mode,
                 )
                 dual.append(row)
                 extreme_points.extend(extrema)
@@ -1613,15 +1570,13 @@ class CursorController(_CanvasBackref):
                     float(tf[max_idx]),
                     float(sf[max_idx]),
                 ))
-            delta = _interp_cursor_value(tf, sf, bx) - _interp_cursor_value(
-                tf, sf, ax
-            )
             dual.append(DualCursorRow(
                 channel_name=ch,
-                min_value=float(np.min(seg)),
-                max_value=float(np.max(seg)),
-                avg=float(np.mean(seg)),
-                delta=float(delta),
+                min_value=float(np.min(seg)) if seg.size else None,
+                max_value=float(np.max(seg)) if seg.size else None,
+                avg=float(np.mean(seg)) if seg.size else None,
+                delta=delta,
+                read_mode=read_mode,
                 unit_suffix=y_suffix,
                 color=color,
                 identity=channel_key,
@@ -1639,7 +1594,7 @@ class CursorController(_CanvasBackref):
         return mask
 
     def _measured_dual_cursor_row(
-        self, channel_key, ch, tf, sf, in_range, measured, color, y_suffix, ax, bx,
+        self, channel_key, ch, tf, sf, in_range, measured, color, y_suffix, delta, read_mode,
     ):
         """Interval min/max/avg over measured points only (spec 2026-12-04 §6).
 
@@ -1648,13 +1603,6 @@ class CursorController(_CanvasBackref):
         """
         from mf4_analyzer.ui.measured_points import NO_MEASURED_POINTS
 
-        delta = _interp_cursor_value(tf, sf, bx) - _interp_cursor_value(tf, sf, ax)
-        reading_mode = ""
-        for x in (ax, bx):
-            idx = int(np.searchsorted(tf, x))
-            if idx == len(tf) or tf[idx] != x or not measured[idx] or not np.isfinite(sf[idx]):
-                reading_mode = "shared-interpolated"
-                break
         selected = in_range & measured & np.isfinite(sf)
         extrema = []
         if not np.any(selected):
@@ -1663,14 +1611,14 @@ class CursorController(_CanvasBackref):
                 min_value=None,
                 max_value=None,
                 avg=None,
-                delta=float(delta),
+                delta=delta,
                 unit_suffix=y_suffix,
                 color=color,
                 identity=channel_key,
                 label=ch,
                 mode=TIME_MODE,
                 status=NO_MEASURED_POINTS,
-                read_mode=reading_mode,
+                read_mode=read_mode,
             )
             return row, extrema
         idx = np.flatnonzero(selected)
@@ -1686,13 +1634,13 @@ class CursorController(_CanvasBackref):
             min_value=float(sf[min_i]),
             max_value=float(sf[max_i]),
             avg=float(np.mean(samples)),
-            delta=float(delta),
+            delta=delta,
             unit_suffix=y_suffix,
             color=color,
             identity=channel_key,
             label=ch,
             mode=TIME_MODE,
-            read_mode=reading_mode,
+            read_mode=read_mode,
         )
         return row, extrema
 
@@ -1734,9 +1682,9 @@ class CursorController(_CanvasBackref):
             ]
         else:
             parts = [f'<span style="color:#111827;">t={x:.4f}s</span>']
-        channel_parts, rows, measured_points = self._collect_single_cursor(x)
+        channel_parts, rows, rings = self._collect_single_cursor(x)
         parts.extend(channel_parts)
-        self._sync_native_sample_markers(rows, measured_points)
+        self._sync_native_sample_markers(rings)
         self.cursor_info.emit(sep.join(parts))
         self.single_cursor_rows.emit(rows)
 
@@ -2022,37 +1970,6 @@ class CursorController(_CanvasBackref):
             self._hide_dual_cursor_extreme_markers()
         self._sync_dual_sample_markers()
 
-    def _measured_at_x(self, channel_key, tf, sf, x):
-        """``(t, y)`` when a time-axis reading at ``x`` is a measured sample.
-
-        Native channels read their nearest record (the value the A/B delta
-        uses). Grid channels count only an exact hit on a finite sample that
-        is not an MF4 interpolated / endpoint-hold row; anything else is an
-        interpolated reading and gets no ring.
-        """
-        native = self._native_query_for(channel_key)
-        if native is not None:
-            if native.is_closed():
-                return None
-            reading = query_native_cursor(native.series, x, mode="nearest")
-            if reading.sample_time is None or reading.value is None:
-                return None
-            return float(reading.sample_time), float(reading.value)
-        if not len(tf) or len(tf) != len(sf):
-            return None
-        idx = int(np.searchsorted(tf, x))
-        if idx == len(tf) or tf[idx] != x or not np.isfinite(sf[idx]):
-            return None
-        origin = self._sample_origins.get(channel_key)
-        if origin is not None and origin.axis_length == len(sf):
-            if not origin.is_measured(idx):
-                return None
-        else:
-            measured = self._measured_rows_for(channel_key, sf)
-            if measured is not None and not measured[idx]:
-                return None
-        return float(tf[idx]), float(sf[idx])
-
     def _sync_dual_sample_markers(self):
         """Ring each channel where placed A / B reads a measured sample.
 
@@ -2067,9 +1984,12 @@ class CursorController(_CanvasBackref):
         rings = []
         for channel_key, _ch, (tf, sf, color, _u) in self._visible_channel_items():
             for x in placed:
-                point = self._measured_at_x(channel_key, tf, sf, float(x))
-                if point is not None:
-                    rings.append((channel_key, point[0], point[1], color))
+                sample = self._cursor_sample(
+                    channel_key, float(x), "exact_measured",
+                    data=(tf, sf, color, _u),
+                )
+                if sample.measured:
+                    rings.append((channel_key, sample.t, sample.value, color))
         self._draw_sample_rings(
             self._ensure_sample_ring_markers("_dual_sample_markers"), rings,
         )

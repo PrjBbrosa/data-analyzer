@@ -844,9 +844,9 @@ class TestInkBudget:
         assert raster_cost["blocked"] is True
 
         monkeypatch.setattr(
-            canvas._quality,
+            type(canvas._quality),
             "_density_status",
-            lambda: {
+            lambda _quality: {
                 "overlay": False,
                 "metric": 0,
                 "on_budget": 1,
@@ -4387,7 +4387,56 @@ class TestTimeDomainCanvasPGCursorParity:
     # mf4_analyzer.ui.plot_helpers, used by both the pg cursor and any
     # caller that previously compared against the mpl implementation.
 
-    def test_shared_mf4_cursor_projects_interpolated_and_shifted_samples(self, qapp, qtbot):
+    @pytest.mark.parametrize("case, x, expected, ring, note", [
+        ("slow", 5.0, 40.0, (4.0, 40.0), "Δt −1 s"),
+        ("slow", 9.0, 80.0, None, "端点保持"),
+        ("shared", 5.0, 40.0, (4.0, 40.0), "Δt −1 s"),
+    ])
+    def test_single_cursor_uses_measured_grid(self, qapp, qtbot, case, x, expected, ring, note):
+        from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
+        from mf4_analyzer.ui.cursor_display_model import CursorDisplayOptions
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        fast = np.arange(11, dtype=float)
+        slow = fast[::4] if case == "slow" else fast
+        meta = {} if case == "slow" else {"measured_rows": np.isin(fast, [0, 4, 8])}
+        canvas.plot_channels([
+            ("fast", True, fast, fast, "#1769e0", "V", "fast"),
+            ("slow", True, slow, slow * 10, "#008855", "V", "slow", meta),
+        ], mode="subplot")
+        canvas._cursor.sync_single_cursor_line(x)
+        canvas._cursor._emit_single_cursor_html(x)
+
+        row = canvas.evaluate_single_cursor(x)[1]
+        assert row.current_value == expected
+        marker = canvas._cursor._native_sample_markers[1]
+        assert marker.isVisible() == (ring is not None)
+        if ring is not None:
+            assert list(zip(*marker.getData())) == [ring]
+        projection = build_cursor_presentation(
+            (row,), CursorDisplayOptions(), cursor_mode="single", x_mode="time", mini=False,
+        )
+        assert note in projection.html
+        assert ("≈ " in projection.html) == (ring is None)
+
+    def test_dual_cursor_marks_ordinary_interpolated_delta(self, qapp, qtbot):
+        from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
+        from mf4_analyzer.ui.cursor_display_model import CursorDisplayOptions
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        t = np.arange(5, dtype=float)
+        canvas.plot_channels([("csv", True, t, t * 10, "#008855", "V", "csv")])
+        rows = canvas.evaluate_dual_cursor(1.5, 3.0)
+        assert rows[0].delta == pytest.approx(15.0)
+        projection = build_cursor_presentation(
+            rows, CursorDisplayOptions(), cursor_mode="dual", x_mode="time", mini=False,
+        )
+        assert "≈ 15" in projection.html
+        assert "端点插值" in projection.tooltip
+
+    def test_shared_mf4_cursor_projects_held_and_shifted_samples(self, qapp, qtbot):
         from mf4_analyzer.io.sample_origin import SampleOrigin
         from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
         from mf4_analyzer.ui.chart_stack.cursor_pill import CursorPill
@@ -4414,11 +4463,12 @@ class TestTimeDomainCanvasPGCursorParity:
                 mini=True,
             )
             blocks = {block.channel_label: block for block in projection.blocks}
-            assert blocks["MF4"].metric_texts[0].startswith("≈ ")
+            assert blocks["MF4"].metric_texts[0].startswith("≈ ") == (x == 0.0)
             assert not blocks["CSV"].metric_texts[0].startswith("≈ ")
-            assert "插值点，非测量值" in projection.tooltip
+            note = "端点保持" if x == 0.0 else "原始时间 1.0020 s · Δt −998 ms"
+            assert note in projection.tooltip
             pill.set_display_projection(projection)
-            assert "插值点，非测量值" in pill.toolTip()
+            assert note in pill.toolTip()
 
         rows = canvas.evaluate_single_cursor(1.0)
         assert rows[0].sample_delta_s == pytest.approx(0.002)
@@ -4435,14 +4485,14 @@ class TestTimeDomainCanvasPGCursorParity:
             cursor_mode="dual", x_mode="time", mini=False,
         )
         assert "≈ " in projection.html
-        assert "插值点，非测量值" in projection.tooltip
+        assert "端点插值" in projection.tooltip
 
-    def test_single_cursor_rings_measured_samples_and_skips_interpolated(self, qapp, qtbot):
+    def test_single_cursor_rings_nearest_samples_and_skips_holds(self, qapp, qtbot):
         """Rings sit on the drawn curve at the sample the reading came from.
 
-        MF4 shared-axis rows 0/2/4 are interpolated → no ring; measured
-        row 1 (+2 ms original offset) is ringed at its on-curve grid time,
-        not the original time. Ordinary (CSV) channels are always measured.
+        The shared grid's row 2 resolves to row 1, skipping interpolation.
+        Row 1 carries an original offset but the ring uses its grid time.
+        A query at 0.5 is outside measured MF4 coverage.
         """
         from mf4_analyzer.io.sample_origin import SampleOrigin
 
@@ -4470,13 +4520,13 @@ class TestTimeDomainCanvasPGCursorParity:
             return sorted(seen)
 
         canvas._cursor._emit_single_cursor_html(2.0)
-        assert rings() == [(2.0, 2.0)]
+        assert rings() == [(1.0, 10.0), (2.0, 2.0)]
 
         canvas._cursor._emit_single_cursor_html(1.0)
         assert rings() == [(1.0, 1.0), (1.0, 10.0)]
 
         canvas._cursor._emit_single_cursor_html(0.5)
-        assert rings() == [(1.0, 1.0), (1.0, 10.0)]
+        assert rings() == [(0.0, 0.0)]
 
         canvas._cursor._retire_single_cursor_markers()
         assert rings() == []
@@ -6677,7 +6727,8 @@ class TestTimeDomainCanvasPGSetDataHotPathContract:
         qapp.processEvents()
 
         after = [handle.get_ylim() for handle in canvas.axes_list]
-        assert after == pytest.approx(before, rel=1e-12, abs=1e-12)
+        for new_range, old_range in zip(after, before, strict=True):
+            assert new_range == pytest.approx(old_range, rel=1e-12, abs=1e-12)
 
     @pytest.mark.parametrize("modifiers", [Qt.NoModifier, Qt.ShiftModifier])
     def test_y_only_wheel_keeps_immediate_visible_feedback(
@@ -6849,7 +6900,9 @@ class TestTimeDomainCanvasPGSelectionDelta:
             (float(item.minimumHeight()), float(item.maximumHeight()))
             for item in plot_items
         ] == constraints_before
-        assert _active_subplot_scene_sizes(canvas) == pytest.approx(geometry_before)
+        geometry_after = _active_subplot_scene_sizes(canvas)
+        for after, before in zip(geometry_after, geometry_before, strict=True):
+            assert after == pytest.approx(before)
 
     def test_single_crc_uncheck_recheck_preserves_render_identity_and_state(
         self, qapp,
@@ -12209,9 +12262,9 @@ class TestPresentationPaintAcknowledgement:
             lambda: pytest.fail("paint-ack request must not flush data"),
         )
         monkeypatch.setattr(
-            canvas._quality,
+            type(canvas._quality),
             "settle_after_discrete_render",
-            lambda: pytest.fail("paint-ack request must not settle quality"),
+            lambda _quality: pytest.fail("paint-ack request must not settle quality"),
         )
         assert canvas._quality.timer.interval() == 150
 

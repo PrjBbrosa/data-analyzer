@@ -165,65 +165,61 @@ def _native_multiple_count(channel) -> int:
     return count if count > 1 else 0
 
 
-def _native_offset(channel):
-    """Non-zero Δt to the record actually read, else None (exact hit)."""
-    if not _native_sample(channel) or channel.current_value is None:
-        return None
-    delta = getattr(channel, "sample_delta_s", None)
-    try:
-        delta = float(delta)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(delta) or delta == 0.0:
-        return None
-    return delta
+_READ_NOTES = {
+    "interpolated": "端点插值",
+    "endpoint-hold": "端点保持",
+    "interpolated-and-endpoint-hold": "端点插值、端点保持",
+}
+
+
+def _sample_offset(channel):
+    delta = channel.sample_delta_s
+    return delta if delta is not None and math.isfinite(delta) and delta != 0 else None
 
 
 def _single_time_value_text(channel, unit) -> str:
-    """Mark readings from nearby records and interpolated shared-axis rows."""
     multiple = _native_multiple_count(channel)
     if multiple:
         return f"×{multiple}"
     text = _formatted(channel.current_value, unit)
-    if _native_offset(channel) is not None or channel.read_mode == "shared-interpolated":
-        return f"{_NEAR} {text}"
-    return text
+    return f"{_NEAR} {text}" if channel.read_mode == "endpoint-hold" else text
 
 
-def _native_note(channel) -> str:
-    delta = _native_offset(channel)
-    if delta is None:
-        return ""
-    return f"最近记录与游标相差 {native_delta_text(delta)}"
-
-
-def _shared_sample_note(channel):
-    if channel.read_mode == "shared-interpolated":
-        return "插值点，非测量值"
+def _sample_note(channel):
+    if channel.read_mode in _READ_NOTES:
+        return _READ_NOTES[channel.read_mode]
     if channel.read_mode == "shared-sample":
         return (f"原始时间 {channel.sample_time:.4f} s"
                 f" · Δt {native_delta_text(channel.sample_delta_s)}")
+    delta = _sample_offset(channel)
+    if delta is not None:
+        kind = "记录" if _native_sample(channel) else "测量点"
+        return f"最近{kind}与游标相差 {native_delta_text(delta)}"
     return ""
 
 
 def _time_stat_text(channel, attr, unit=""):
-    text = _formatted(getattr(channel, attr), unit)
-    if attr == "delta" and channel.read_mode == "shared-interpolated":
+    value = getattr(channel, attr)
+    text = _formatted(value, unit)
+    if attr == "delta" and value is not None and channel.read_mode in _READ_NOTES:
         return f"{_NEAR} {text}"
     return text
 
 
-def _native_detail(channel) -> str:
-    """Full-mode small print: ``记录 #1024 · 1.2290 s · Δt −5.0 ms``."""
-    if not _native_sample(channel) or channel.current_value is None:
+def _sample_detail(channel) -> str:
+    if channel.current_value is None:
+        return ""
+    if channel.read_mode == "endpoint-hold":
+        return _READ_NOTES[channel.read_mode]
+    delta = _sample_offset(channel)
+    records = tuple(channel.record_indices or ())
+    if not records and delta is None:
         return ""
     parts = []
-    records = tuple(channel.record_indices or ())
     if records:
         parts.append(f"记录 #{int(records[0])}")
     if channel.sample_time is not None:
         parts.append(f"{float(channel.sample_time):.4f} s")
-    delta = _native_offset(channel)
     if delta is not None:
         parts.append(f"Δt {native_delta_text(delta)}")
     return " · ".join(parts)
@@ -231,19 +227,16 @@ def _native_detail(channel) -> str:
 
 def _time_rows(channel, options, cursor_mode, mini):
     name = _face_name(channel)
-    sample_note = _shared_sample_note(channel)
+    sample_note = _sample_note(channel)
     if cursor_mode == "single":
         value = _single_time_value_text(channel, channel.unit_suffix)
         tooltip = [CursorDisplayRow(name, value)]
-        note = _native_note(channel)
-        if note:
-            tooltip.append(CursorDisplayRow("", note, role="note"))
         if sample_note:
             tooltip.append(CursorDisplayRow("", sample_note, role="sample-note"))
         if mini:
             return (CursorDisplayRow(_DOT_MARKER, value),), tuple(tooltip)
         visible = [CursorDisplayRow(name, value)]
-        detail = _native_detail(channel)
+        detail = _sample_detail(channel)
         if detail:
             visible.append(CursorDisplayRow("", detail, role="detail"))
         return tuple(visible), tuple(tooltip)
@@ -832,7 +825,7 @@ def build_cursor_presentation(
             table_rows.append(CursorTableRow(metric_texts=(
                 _single_time_value_text(channel, ""),
             )))
-            detail = "" if mini else _native_detail(channel)
+            detail = "" if mini else _sample_detail(channel)
             if detail:
                 table_rows.append(CursorTableRow(detail=detail))
         else:

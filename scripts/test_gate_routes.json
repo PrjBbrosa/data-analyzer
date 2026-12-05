@@ -369,6 +369,19 @@
       "suggested_extra_gates": []
     },
     {
+      "id": "cursor-sampling",
+      "label": "cursor sampling",
+      "source_paths": [
+        "mf4_analyzer/ui/pg_canvas/cursor_sampling.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_cursor_sampling.py",
+        "tests/ui/test_cursor_sampling_single_entry.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
       "id": "canvas",
       "label": "canvas",
       "source_paths": [

@@ -1844,6 +1844,7 @@ def test_project_roundtrip_restores_remarks_and_dual_cursor(qtbot, qapp, tmp_pat
 
 
 def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
+    from mf4_analyzer.ui.chart_stack.pinning.sampling import PinSampleEvaluator
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.ui.pinned_cursor_state import (
         collection_to_dict,
@@ -1856,6 +1857,7 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
     proj = tmp_path / "pins.tlproj"
 
     mw = MainWindow()
+    qtbot.addWidget(mw)
     mw.resize(1200, 800)
     mw.show()
     qapp.processEvents()
@@ -1873,7 +1875,7 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
     collection, intent = next_record(collection, {
         "mode": "single",
         "domain": "time",
-        "x": 0.12,
+        "x": 0.123,
         "x_unit": "s",
         "bindings": [{"fid": saved_fid, "channel": "rpm"}],
         "presentation": "full",
@@ -1884,6 +1886,7 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
     proj.write_text(json.dumps(raw), encoding="utf-8")
 
     mw2 = MainWindow()
+    qtbot.addWidget(mw2)
     mw2.resize(1200, 800)
     mw2.show()
     mw2.open_project(proj)
@@ -1899,9 +1902,14 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
     pin = restored.pinned_cursors.records[0]
     assert pin.record_id == intent.record_id
     assert pin.ordinal == 1
-    assert pin.x == pytest.approx(0.12)
+    assert pin.x == pytest.approx(0.123)
     assert pin.bindings[0].fid == restored_fid
     assert pin.bindings[0].channel == "rpm"
+    assert "current_value" not in raw["views"][0]["pinned_cursors"]["records"][0]
+    sample = PinSampleEvaluator().evaluate_intent(mw2.canvas_time, pin)
+    assert sample.x == pytest.approx(0.123)
+    assert sample.channels[0].current_value == 12.0
+    assert sample.channels[0].sample_time == pytest.approx(0.12)
 
 
 def test_open_project_does_not_write_old_fft_pins_into_new_project(qtbot,

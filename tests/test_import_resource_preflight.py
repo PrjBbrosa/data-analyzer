@@ -10,11 +10,11 @@ from mf4_analyzer.io.zfd_format import ZFDError, load_zfd_groups
 from tests.zfd_fixtures import pack_float32_record, pack_time_record, write_zfge2
 
 
-@pytest.mark.parametrize("reader,limit", [
-    (lambda path: _read_sniff_lines(path, 10), 65_536),
-    (_decode_lines, 262_144),
+@pytest.mark.parametrize("reader,limit,lookahead", [
+    (lambda path: _read_sniff_lines(path, 10), 65_536, 0),
+    (_decode_lines, 262_144, 1),
 ])
-def test_sniff_reads_bounded_bytes_even_for_long_line(tmp_path, monkeypatch, reader, limit):
+def test_sniff_reads_bounded_bytes_even_for_long_line(tmp_path, monkeypatch, reader, limit, lookahead):
     path = tmp_path / "long.txt"
     path.write_bytes(b"Time,signal\n0,1\n" + b"x" * (limit * 2))
     original_open = Path.open
@@ -32,7 +32,7 @@ def test_sniff_reads_bounded_bytes_even_for_long_line(tmp_path, monkeypatch, rea
 
         def read(self, size=-1):
             reads.append(size)
-            assert 0 <= size <= limit, "sniff attempted an unbounded read"
+            assert 0 <= size <= limit + lookahead, "sniff attempted an unbounded read"
             return self.handle.read(size)
 
     def spy_open(self, *args, **kwargs):
@@ -40,7 +40,7 @@ def test_sniff_reads_bounded_bytes_even_for_long_line(tmp_path, monkeypatch, rea
 
     monkeypatch.setattr(Path, "open", spy_open)
     assert reader(path) is not None
-    assert reads == [limit]
+    assert reads == [limit + lookahead]
 
 
 @pytest.mark.parametrize("reader,limit", [

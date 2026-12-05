@@ -273,10 +273,11 @@ def test_equal_length_time_shift_is_not_custom_x_sync(native_file, tmp_path):
     assert legacy.issue is None
 
 
-def test_legacy_cursor_still_snaps_with_searchsorted(qapp):
+def test_ordinary_cursor_uses_earlier_sample_at_equal_distance(qapp, qtbot):
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
     canvas.resize(640, 360)
     canvas.show()
     t = np.asarray([0.0, 1.0], dtype=float)
@@ -287,8 +288,8 @@ def test_legacy_cursor_still_snaps_with_searchsorted(qapp):
     )
     QCoreApplication.processEvents()
     reading = canvas._cursor.evaluate_single_cursor(0.5)
-    assert reading[0].current_value == pytest.approx(14.0)
-    assert getattr(reading[0], "read_mode", "") in {"", "legacy"}
+    assert reading[0].current_value == pytest.approx(10.0)
+    assert reading[0].sample_time == 0.0
 
 
 def test_native_span_is_the_union_of_channel_clocks(native_file):
@@ -452,8 +453,7 @@ def test_invalid_sample_stays_broken_after_refresh_and_markers_stay_on_their_axi
         mode="subplot",
     )
     QCoreApplication.processEvents()
-    rows = canvas.evaluate_single_cursor(2.0)
-    canvas._cursor._sync_native_sample_markers(rows)
+    canvas._cursor._emit_single_cursor_html(2.0)
     markers = canvas._cursor._native_sample_markers
     seen = []
     for marker in markers:
@@ -1629,7 +1629,7 @@ def test_single_readout_is_one_row_per_channel_without_status_rows(native_file, 
         canvas.close()
 
 
-def test_near_mark_only_on_channels_not_hit_exactly(native_file, qapp):
+def test_nearby_records_show_offset_without_approximation(native_file, qapp):
     canvas = _pair_dup_canvas(native_file, ["pair", "anchor"])
     try:
         # 1.0 is a record of both "pair" and "anchor": exact, no ≈
@@ -1643,7 +1643,7 @@ def test_near_mark_only_on_channels_not_hit_exactly(native_file, qapp):
             for block in projection.blocks
         }
         assert not texts["pair"].startswith("≈")
-        assert texts["anchor"].startswith("≈ ")
+        assert not texts["anchor"].startswith("≈ ")
         assert "最近记录与游标相差 −10 ms" in projection.tooltip
         assert projection.tooltip.count("最近记录与游标相差") == 1
     finally:
@@ -1669,7 +1669,7 @@ def test_full_mode_shows_record_time_and_delta(native_file, qapp):
         canvas.close()
 
 
-def test_no_data_and_multiple_records_keep_their_state(native_file, qapp):
+def test_endpoint_hold_and_multiple_records_keep_their_state(native_file, qapp):
     canvas = _pair_dup_canvas(native_file, ["pair", "dup"])
     try:
         rows = {row.channel_label: row for row in canvas.evaluate_single_cursor(1.0)}
@@ -1682,8 +1682,8 @@ def test_no_data_and_multiple_records_keep_their_state(native_file, qapp):
         assert any("序号" in r.detail for r in dup.table_rows)
 
         far = {row.channel_label: row for row in canvas.evaluate_single_cursor(5.0)}
-        assert far["pair"].current_value is None
-        assert far["pair"].diagnostic == "无数据"
+        assert far["pair"].current_value == 14.0
+        assert far["pair"].read_mode == "endpoint-hold"
     finally:
         canvas.close()
 
@@ -1723,7 +1723,7 @@ def test_hover_snaps_to_the_pointer_channel_record(native_file, qapp):
         canvas.close()
 
 
-def test_ordinary_hover_snaps_but_direct_cursor_reads_still_use_next_sample(qapp):
+def test_ordinary_hover_and_direct_read_use_same_nearest_sample(qapp):
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
@@ -1745,8 +1745,8 @@ def test_ordinary_hover_snaps_but_direct_cursor_reads_still_use_next_sample(qapp
         assert canvas._cursor._cursor_line_items[0].value() == 0.0
         reading = canvas.evaluate_single_cursor(0.4)[0]
         projection = _project((reading,), mini=False)
-        assert projection.blocks[0].table_rows[0].metric_texts == ("2",)
-        assert not any(r.detail for r in projection.blocks[0].table_rows)
+        assert projection.blocks[0].table_rows[0].metric_texts == ("1",)
+        assert "Δt −400 ms" in projection.html
     finally:
         canvas.close()
 

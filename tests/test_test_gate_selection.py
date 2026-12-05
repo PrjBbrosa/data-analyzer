@@ -439,6 +439,19 @@ def test_real_ultraview_helper_selects_consumers():
     assert "test-helper-consumer" in reasons
 
 
+def test_broad_owner_fallback_formats_inspection_ledger():
+    report = select_gate(
+        repo_root=REPO_ROOT,
+        routes=load_routes(REAL_ROUTES),
+        changes=[FileChange("mf4_analyzer/ui/pg_canvas/cursor_sampling.py", "modify")],
+        python=sys.executable,
+    )
+    ledger = format_ledger(report)
+    assert "broad fallback canvas: direct owner coverage needs review" in ledger
+    assert "tests/ui/test_cursor_sampling.py" in ledger
+    assert "tests/ui/test_cursor_sampling_single_entry.py" in ledger
+
+
 def test_dry_run_cli_prints_ledger_only(tmp_path):
     repo = _mini_repo(tmp_path)
     completed = subprocess.run(

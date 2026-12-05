@@ -380,20 +380,20 @@ def test_custom_x_does_not_sort_interp_a_single_delta_y(qapp, monkeypatch):
     from mf4_analyzer.ui.pg_canvas import cursor as cursor_mod
 
     calls = []
-    real = cursor_mod._interp_cursor_value
+    real = cursor_mod.read_at_x
 
     def _wrapped(*args, **kwargs):
         calls.append(1)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(cursor_mod, "_interp_cursor_value", _wrapped)
+    monkeypatch.setattr(cursor_mod, "read_at_x", _wrapped)
     canvas = _pg_canvas(qapp)
     series = wwt.sfns_like_hysteresis_arrays("cycle")
     _plot_custom_x(canvas, [_force_row(series, name=wwt.SFNS_RACK_FORCE, fid="f1")])
     _header, html, rows = _emit_dual(canvas, wwt.SFNS_CURSOR_A, wwt.SFNS_CURSOR_B)
     blob = html + " " + _row_text(rows)
     assert calls == [], (
-        "Custom X must not call sort+np.interp single-value ΔY; "
+        "Custom X must not call the time-domain single-value sampler; "
         f"called {len(calls)} times"
     )
     assert "△" not in blob
