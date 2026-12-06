@@ -191,13 +191,20 @@ def test_native_cursor_uses_raw_points_not_the_display_line(native_file, qapp):
     canvas.show()
     canvas.plot_channels(native_plot_rows(native_file, ["pair"], fid="f0"), mode="single")
     QCoreApplication.processEvents()
+    # Between records the single cursor interpolates the raw records (not
+    # the display envelope) and draws no ring.
+    between = canvas._cursor.evaluate_single_cursor(1.005)[0]
+    assert between.current_value == pytest.approx(12.0)
+    assert between.read_mode == "interpolated"
     canvas._cursor._emit_single_cursor_html(1.005)
+    QCoreApplication.processEvents()
+    assert not any(m.isVisible() for m in canvas._cursor._native_sample_markers)
+    canvas._cursor._emit_single_cursor_html(1.0)
     QCoreApplication.processEvents()
     marker = canvas._cursor._native_sample_markers[0]
     xs, ys = marker.getData()
     assert xs[0] == pytest.approx(1.0)
     assert ys[0] == pytest.approx(10.0)
-    assert xs[0] != pytest.approx(1.005)
 
 
 def test_native_single_point_is_not_auto_checked(native_file, qtbot):
@@ -273,23 +280,30 @@ def test_equal_length_time_shift_is_not_custom_x_sync(native_file, tmp_path):
     assert legacy.issue is None
 
 
-def test_ordinary_cursor_uses_earlier_sample_at_equal_distance(qapp, qtbot):
+def test_ordinary_cursor_interpolates_and_holds_nearest_across_gaps(qapp, qtbot):
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
     qtbot.addWidget(canvas)
     canvas.resize(640, 360)
     canvas.show()
-    t = np.asarray([0.0, 1.0], dtype=float)
-    y = np.asarray([10.0, 14.0], dtype=float)
+    t = np.asarray([0.0, 1.0, 2.0, 3.0], dtype=float)
+    y = np.asarray([10.0, 14.0, np.nan, 18.0], dtype=float)
     canvas.plot_channels(
         [("signal", True, t, y, "#1769e0", "Nm", "fid-legacy")],
         mode="single",
     )
     QCoreApplication.processEvents()
     reading = canvas._cursor.evaluate_single_cursor(0.5)
-    assert reading[0].current_value == pytest.approx(10.0)
-    assert reading[0].sample_time == 0.0
+    assert reading[0].current_value == pytest.approx(12.0)
+    assert reading[0].read_mode == "interpolated"
+    assert reading[0].sample_time is None
+    # The NaN row breaks the drawn line: no interpolation across it, the
+    # nearest measured sample is read instead (earlier one at equal distance).
+    gap = canvas._cursor.evaluate_single_cursor(2.0)
+    assert gap[0].current_value == pytest.approx(14.0)
+    assert gap[0].sample_time == 1.0
+    assert gap[0].read_mode != "interpolated"
 
 
 def test_native_span_is_the_union_of_channel_clocks(native_file):
@@ -1458,7 +1472,7 @@ def test_single_cursor_sample_markers_retire_on_every_exit(native_file, qapp, re
         )
         QCoreApplication.processEvents()
         canvas.set_cursor_visible(True)
-        canvas._cursor._emit_single_cursor_html(1.005)
+        canvas._cursor._emit_single_cursor_html(1.0)
         QCoreApplication.processEvents()
         markers = canvas._cursor._native_sample_markers
         assert markers and any(marker.isVisible() for marker in markers)
@@ -1616,9 +1630,8 @@ def test_single_readout_is_one_row_per_channel_without_status_rows(native_file, 
         assert all(row.diagnostic == "" for row in rows)
         by_name = {row.channel_label: row for row in rows}
         pair = by_name["pair"]
-        assert pair.sample_time == pytest.approx(1.0)
-        assert pair.sample_delta_s == pytest.approx(-0.005)
-        assert pair.record_indices == (0,)
+        assert pair.current_value == pytest.approx(12.0)
+        assert pair.read_mode == "interpolated"
         for mini in (True, False):
             projection = _project(rows, mini=mini)
             assert len(projection.blocks) == 2
@@ -1638,7 +1651,7 @@ def test_nearby_records_mark_approximation_and_explain_offset(native_file, qapp)
         # 1.0 is a record of both "pair" and "anchor": exact, no ≈
         exact = _project(canvas.evaluate_single_cursor(1.0), mini=True)
         assert "≈" not in exact.html
-        # 1.01: "pair" hits record #1 exactly, "anchor" is 10 ms away
+        # 1.01: "pair" hits record #1 exactly, "anchor" lies between records
         rows = canvas.evaluate_single_cursor(1.01)
         projection = _project(rows, mini=True)
         texts = {
@@ -1649,9 +1662,7 @@ def test_nearby_records_mark_approximation_and_explain_offset(native_file, qapp)
         assert texts["anchor"].startswith("≈ ")
         assert "anchor" in projection.sample_tooltip
         assert "pair" not in projection.sample_tooltip
-        assert "Δt −10 ms" in projection.sample_tooltip
-        assert "采样时间 − 游标时间" in projection.sample_tooltip
-        assert "≈ 取最近实测点" in projection.sample_tooltip
+        assert "≈ 插值" in projection.sample_tooltip
     finally:
         canvas.close()
 
@@ -1662,13 +1673,13 @@ def test_full_mode_shows_record_time_and_delta(native_file, qapp):
         rows = canvas.evaluate_single_cursor(1.005)
         full = _project(rows, mini=False)
         details = [r.detail for b in full.blocks for r in b.table_rows if r.detail]
-        assert details == ["记录 #0 · 1.0000 s · Δt −5 ms"]
-        assert "记录 #0" in full.html
-        # an exact hit has no Δt to report
+        assert details == ["插值"]
+        # an exact hit reports its record, with no Δt
         exact = _project(canvas.evaluate_single_cursor(1.0), mini=False)
         assert [r.detail for b in exact.blocks for r in b.table_rows if r.detail] == [
             "记录 #0 · 1.0000 s"
         ]
+        assert "记录 #0" in exact.html
         mini = _project(rows, mini=True)
         assert not any(r.detail for b in mini.blocks for r in b.table_rows)
     finally:
@@ -1742,7 +1753,7 @@ def test_hover_snaps_to_the_pointer_channel_record(native_file, qapp):
         canvas.close()
 
 
-def test_ordinary_hover_and_direct_read_use_same_nearest_sample(qapp):
+def test_ordinary_hover_and_direct_read_use_same_reading(qapp):
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
     canvas = TimeDomainCanvasPG()
@@ -1759,20 +1770,17 @@ def test_ordinary_hover_and_direct_read_use_same_nearest_sample(qapp):
         handle = canvas.axes_list[0]
         pos = _viewport_pos(canvas, handle, 0.4, 2.0)
         # 0.4 is far outside the snap radius of sample 0: the line and the
-        # P landing stay at the pointer, the readout reads the nearest
-        # sample with its Δt (snap-radius plan D1/D7).
+        # P landing stay at the pointer, the readout reads the line there.
         assert canvas.data_x_from_viewport_pos(pos) == pytest.approx(0.4, abs=0.01)
         canvas._cursor._last_t = 0
         canvas._cursor._handle_cursor_mouse_move(pos)
         assert canvas._cursor._cursor_line_items[0].value() == pytest.approx(0.4, abs=0.01)
         reading = canvas.evaluate_single_cursor(0.4)[0]
         projection = _project((reading,), mini=False)
-        # A nearest-sample (not exact) reading is marked ≈ and explained in
-        # the sample tooltip (76004b17).
-        assert projection.blocks[0].table_rows[0].metric_texts == ("≈ 1",)
-        assert "Δt −400 ms" in projection.html
-        assert "Δt −400 ms" in projection.sample_tooltip
-        assert "≈ 取最近实测点" in projection.sample_tooltip
+        # An interpolated reading is marked ≈ and explained in the tooltip.
+        assert projection.blocks[0].table_rows[0].metric_texts == ("≈ 1.4",)
+        assert "Δt" not in projection.html
+        assert "≈ 插值" in projection.sample_tooltip
     finally:
         canvas.close()
 
@@ -1791,7 +1799,7 @@ def test_sample_marker_is_a_hollow_ring_in_channel_colour(native_file, qapp):
             mode="single",
         )
         QCoreApplication.processEvents()
-        canvas._cursor._emit_single_cursor_html(1.005)
+        canvas._cursor._emit_single_cursor_html(1.0)
         marker = canvas._cursor._native_sample_markers[0]
         spot = marker.points()[0]
         assert spot.pen().color().name() == "#00a67d"

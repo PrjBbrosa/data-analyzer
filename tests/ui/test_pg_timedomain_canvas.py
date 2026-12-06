@@ -4388,9 +4388,11 @@ class TestTimeDomainCanvasPGCursorParity:
     # caller that previously compared against the mpl implementation.
 
     @pytest.mark.parametrize("case, x, expected, ring, note", [
-        ("slow", 5.0, 40.0, (4.0, 40.0), "Δt −1 s"),
+        ("slow", 5.0, 50.0, None, "插值"),
+        ("slow", 4.0, 40.0, (4.0, 40.0), ""),
         ("slow", 9.0, 80.0, None, "端点保持"),
-        ("shared", 5.0, 40.0, (4.0, 40.0), "Δt −1 s"),
+        ("shared", 5.0, 50.0, None, "插值"),
+        ("shared", 4.0, 40.0, (4.0, 40.0), ""),
     ])
     def test_single_cursor_uses_measured_grid(self, qapp, qtbot, case, x, expected, ring, note):
         from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
@@ -4417,11 +4419,15 @@ class TestTimeDomainCanvasPGCursorParity:
         projection = build_cursor_presentation(
             (row,), CursorDisplayOptions(), cursor_mode="single", x_mode="time", mini=False,
         )
+        legacy_parts, _rows = canvas._cursor._collect_single_cursor_payload(x)
+        assert "≈ " not in legacy_parts[0]
+        if not note:
+            assert "≈ " not in projection.html
+            assert "≈ " not in legacy_parts[1]
+            return
         assert note in projection.html
         assert "≈ " in projection.html
         assert note in projection.sample_tooltip
-        legacy_parts, _rows = canvas._cursor._collect_single_cursor_payload(x)
-        assert "≈ " not in legacy_parts[0]
         assert "≈ " in legacy_parts[1]
 
     def test_dual_cursor_marks_ordinary_interpolated_delta(self, qapp, qtbot):
@@ -4469,7 +4475,7 @@ class TestTimeDomainCanvasPGCursorParity:
             blocks = {block.channel_label: block for block in projection.blocks}
             assert blocks["MF4"].metric_texts[0].startswith("≈ ")
             assert not blocks["CSV"].metric_texts[0].startswith("≈ ")
-            note = "端点保持" if x == 0.0 else "原始时间 1.0020 s · Δt −998 ms"
+            note = "端点保持" if x == 0.0 else "≈ 插值"
             assert note in projection.tooltip
             pill.set_display_projection(projection)
             assert note in pill.toolTip()
@@ -4495,12 +4501,12 @@ class TestTimeDomainCanvasPGCursorParity:
         assert "≈ " in projection.html
         assert "端点插值" in projection.tooltip
 
-    def test_single_cursor_rings_nearest_samples_and_skips_holds(self, qapp, qtbot):
+    def test_single_cursor_rings_only_measured_samples(self, qapp, qtbot):
         """Rings sit on the drawn curve at the sample the reading came from.
 
-        The shared grid's row 2 resolves to row 1, skipping interpolation.
-        Row 1 carries an original offset but the ring uses its grid time.
-        A query at 0.5 is outside measured MF4 coverage.
+        The shared grid's row 2 is an interpolated row: it reads as an
+        interpolation and gets no ring. Row 1 carries an original offset but
+        the ring uses its grid time.
         """
         from mf4_analyzer.io.sample_origin import SampleOrigin
 
@@ -4528,7 +4534,8 @@ class TestTimeDomainCanvasPGCursorParity:
             return sorted(seen)
 
         canvas._cursor._emit_single_cursor_html(2.0)
-        assert rings() == [(1.0, 10.0), (2.0, 2.0)]
+        assert rings() == [(2.0, 2.0)]
+        assert canvas.evaluate_single_cursor(2.0)[0].read_mode == "interpolated"
 
         canvas.set_cursor_sample_rings_visible(False)
         assert rings() == []
@@ -4538,8 +4545,12 @@ class TestTimeDomainCanvasPGCursorParity:
         canvas.set_cursor_sample_rings_visible(True)
         assert rings() == [(1.0, 1.0), (1.0, 10.0)]
 
+        # 0.5 is before measured MF4 coverage (endpoint hold) and between
+        # two CSV samples (interpolated): neither gets a ring.
         canvas._cursor._emit_single_cursor_html(0.5)
-        assert rings() == [(0.0, 0.0)]
+        assert rings() == []
+        modes = [row.read_mode for row in canvas.evaluate_single_cursor(0.5)]
+        assert modes == ["endpoint-hold", "interpolated"]
 
         canvas._cursor._retire_single_cursor_markers()
         canvas.set_cursor_sample_rings_visible(False)
@@ -13062,7 +13073,11 @@ def test_computed_curves_keep_pin_values_without_measured_rings(qapp, qtbot, tmp
     computed = [row for row in sample.channels if row.read_mode == "computed"]
     assert len(computed) == 3
     assert all(row.current_value is not None for row in computed)
+    slow = next(row for row in sample.channels if row.channel_label.endswith("slow"))
+    assert slow.read_mode == "interpolated"
     _, _, rings = canvas._cursor._collect_single_cursor(0.01)
+    assert rings == []
+    _, _, rings = canvas._cursor._collect_single_cursor(0.0)
     assert [ring[1] for ring in rings] == [0.0]
     assert not canvas._cursor._exact_sample_rings([0.01])
     assert not any(key in canvas._cursor._computed_curves for key, *_ in rings)

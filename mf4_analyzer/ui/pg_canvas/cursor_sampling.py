@@ -76,8 +76,39 @@ def _point(axis, values, position, mode):
     )
 
 
-def read_at_x(times, values, measured_mask, x, *, policy, axes=None, computed=False, aligned=None):
-    """Read at x. Pass prepared axes to reuse validation, filtering and sorting."""
+def _nearest(axis, values, x):
+    stamps = axis.times
+    if not len(stamps):
+        return NO_SAMPLE
+    right = int(stamps.searchsorted(x))
+    if right >= len(stamps):
+        return _point(axis, values, len(stamps) - 1, "sample")
+    if right and (stamps[right] != x and x - stamps[right - 1] <= stamps[right] - x):
+        right -= 1
+    return _point(axis, values, right, "sample")
+
+
+def _line_value(axis, values, right, x, bridge_gaps):
+    """Linear value between positions right-1 and right; None across a break."""
+    left = right - 1
+    if not bridge_gaps and axis.rows is not None and axis.rows[right] - axis.rows[left] != 1:
+        return None
+    left_t, right_t = float(axis.times[left]), float(axis.times[right])
+    left_y = float(values[axis.source_index(left)])
+    right_y = float(values[axis.source_index(right)])
+    return left_y + (x - left_t) / (right_t - left_t) * (right_y - left_y)
+
+
+def read_at_x(
+    times, values, measured_mask, x, *, policy, axes=None, computed=False, aligned=None,
+    bridge_gaps=True,
+):
+    """Read at x. Pass prepared axes to reuse validation, filtering and sorting.
+
+    ``bridge_gaps=False`` keeps ``interpolated`` on the drawn line: across a
+    non-finite row the canvas breaks the curve, so the read falls back to the
+    nearest measured sample instead of joining the two sides.
+    """
     if policy not in ("nearest_measured", "exact_measured", "interpolated"):
         raise ValueError(f"Unknown cursor sampling policy: {policy}")
     if not isfinite(x):
@@ -99,6 +130,10 @@ def read_at_x(times, values, measured_mask, x, *, policy, axes=None, computed=Fa
     right = int(stamps.searchsorted(x))
     exact = right < count and stamps[right] == x
     if computed:
+        if policy == "interpolated" and not exact and 0 < right < count:
+            value = _line_value(axis, axes.values, right, x, bridge_gaps)
+            if value is not None:
+                return CursorSampleRead(float(x), value, None, False, "computed")
         index = right if exact or right == 0 else right - 1
         if not exact and 0 < right < count and stamps[right] - x < x - stamps[index]:
             index = right
@@ -131,9 +166,7 @@ def read_at_x(times, values, measured_mask, x, *, policy, axes=None, computed=Fa
                 return _point(measured, axes.values, match, "sample")
         return _point(axis, axes.values, right, mode)
 
-    left = right - 1
-    left_t, right_t = float(stamps[left]), float(stamps[right])
-    left_y = float(axes.values[axis.source_index(left)])
-    right_y = float(axes.values[axis.source_index(right)])
-    fraction = (x - left_t) / (right_t - left_t)
-    return CursorSampleRead(float(x), left_y + fraction * (right_y - left_y), None, False, mode)
+    value = _line_value(axis, axes.values, right, x, bridge_gaps)
+    if value is None:
+        return _nearest(measured, axes.values, x)
+    return CursorSampleRead(float(x), value, None, False, mode)

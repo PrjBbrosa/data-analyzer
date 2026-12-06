@@ -881,7 +881,9 @@ class CursorController(_CanvasBackref):
         self._measured_sample_axes[channel_key] = axes
         return axes
 
-    def _cursor_sample(self, channel_key, x, policy, *, data=None, display_read=False):
+    def _cursor_sample(
+        self, channel_key, x, policy, *, data=None, display_read=False, bridge_gaps=True,
+    ):
         computed = channel_key in self._computed_curves
         native = None if computed else self._native_query_for(channel_key)
         if native is not None:
@@ -908,8 +910,26 @@ class CursorController(_CanvasBackref):
         aligned = self._aligned_curves.get(channel_key) if display_read or policy == "interpolated" else None
         return read_at_x(
             times, values, axes.mask, x, policy=policy, axes=axes,
-            computed=computed, aligned=aligned,
+            computed=computed, aligned=aligned, bridge_gaps=bridge_gaps,
         )
+
+    def _single_cursor_sample(self, channel_key, x, data):
+        """Single-cursor reading: the drawn line's value at x.
+
+        On a sample it reads that sample; between two connected samples it
+        reads the linear interpolation, marked ``interpolated``. Where the
+        line is broken (invalid samples, native segment gaps) it falls back
+        to the nearest measured sample.
+        """
+        sample = self._cursor_sample(
+            channel_key, x, "interpolated", data=data, display_read=True,
+            bridge_gaps=False,
+        )
+        if sample.mode == "none":
+            sample = self._cursor_sample(
+                channel_key, x, "nearest_measured", data=data, display_read=True,
+            )
+        return sample
 
     def _snap_cursor_x(self, viewport_pos, x, *, native_only=False, free=False):
         """Find the nearest measured sample on the curve under the pointer.
@@ -1590,8 +1610,7 @@ class CursorController(_CanvasBackref):
                         color,
                     ))
                 continue
-            sample = self._cursor_sample(channel_key, x, "nearest_measured",
-                                         data=(tf, sf, color, u), display_read=True)
+            sample = self._single_cursor_sample(channel_key, x, (tf, sf, color, u))
             native = self._native_query_for(channel_key)
             row = self._time_single_cursor_row(
                 sample, x, channel_key, source_label, channel_label, color, unit_s, native,

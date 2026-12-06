@@ -49,3 +49,27 @@ import sys
 import mf4_analyzer.ui.pg_canvas.cursor_sampling
 assert not any(name == 'PyQt5' or name.startswith('PyQt5.') for name in sys.modules)
 """], check=True)
+
+
+@pytest.mark.parametrize("times,values,mask,x,expected", [
+    # Connected neighbours: the line's value, same as the default.
+    ([0, 4, 8], [0, 40, 80], None, 5, (5, 50, None, False, "interpolated")),
+    # A NaN row breaks the drawn line: nearest measured, earlier on a tie.
+    ([0, 4, 8], [0, np.nan, 80], None, 4, (0, 0, 0, True, "sample")),
+    ([0, 4, 8], [0, np.nan, 80], None, 5, (8, 80, 2, True, "sample")),
+    # Shared-grid interpolated rows are part of the drawn line.
+    ([0, 4, 8], [0, 40, 80], [True, False, True], 2, (2, 20, None, False, "interpolated")),
+])
+def test_read_at_x_without_bridging_gaps(times, values, mask, x, expected):
+    read = read_at_x(times, values, mask, x, policy="interpolated", bridge_gaps=False)
+    assert read == CursorSampleRead(*expected)
+
+
+def test_computed_curves_read_the_line_between_points():
+    read = read_at_x([0, 4, 8], [0, 40, 80], None, 5, policy="interpolated",
+                     computed=True, bridge_gaps=False)
+    assert read == CursorSampleRead(5, 50, None, False, "computed")
+    # Across a NaN break a computed curve keeps its nearest computed point.
+    read = read_at_x([0, 4, 8], [0, np.nan, 80], None, 5, policy="interpolated",
+                     computed=True, bridge_gaps=False)
+    assert read == CursorSampleRead(8, 80, 2, False, "computed")

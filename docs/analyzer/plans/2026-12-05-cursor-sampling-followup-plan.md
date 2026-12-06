@@ -33,6 +33,8 @@
 
 D1 与 D4 互相独立。如果 D1 选备选（保持右邻点），F1 的统一仍要做，只是统一后的规则是右邻点。
 
+**2026-12-07 修订 D1/D2（用户裁决）**：放大后停在两个采样点之间时，单游标改读**竖线处的线性插值**，标 `≈ 插值`，不画圆。落在测量点上（含吸附）时仍读实测值、画圆。曲线在非有限值处断开时不跨断口插值，回退到最近测量点（等距取左）并显示 Δt；原生 MF4 在段缺口内同样回退。D3 端点保持、D4 双游标差值、D5 Pin 按 x 重新求值均不变。共轴 MF4 的插值行属于所画的线，按插值读。滤波、派生等计算曲线在两点之间同样读线上的值，仍标「计算值」；双游标差值对计算曲线也随之改为插值（与 D4 一致）。实现：`cursor.py` 的 `_single_cursor_sample` 调 `read_at_x(policy="interpolated", bridge_gaps=False)`；用例见 `tests/ui/test_cursor_sampling.py::test_read_at_x_without_bridging_gaps` 与 `tests/ui/test_native_signal_consumers.py::test_ordinary_cursor_interpolates_and_holds_nearest_across_gaps`。
+
 ## 2. 合同
 
 ### 2.1 一个取点入口

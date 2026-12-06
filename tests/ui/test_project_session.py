@@ -1935,13 +1935,14 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path, comput
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     fid = next(iter(mw.files))
     channel = "rpm"
-    expected = 12.0
+    # 0.123 s lies between the 0.12 / 0.13 samples: the readout is the line.
+    expected = 12.3
     if computed:
         from mf4_analyzer.io.channel_edit_log import fold_entries, replay
         from mf4_analyzer.signal.channel_recipe import make_dual
 
         channel = "double"
-        expected = 24.0
+        expected = 24.6
         entry = make_dual(channel, "", "add", "rpm", "rpm")
         source = mw.files[fid]
         assert replay(source, [entry.to_dict()])[0].applied
@@ -1952,7 +1953,7 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path, comput
     mw.plot_time()
     qapp.processEvents()
     before = mw.canvas_time.evaluate_single_cursor(0.123)[0]
-    assert before.current_value == expected
+    assert before.current_value == pytest.approx(expected)
     mw.save_project(proj)
 
     raw = json.loads(proj.read_text(encoding="utf-8"))
@@ -1998,7 +1999,7 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path, comput
     if computed:
         assert sample.channels[0].read_mode == "computed"
     else:
-        assert sample.channels[0].sample_time == pytest.approx(0.12)
+        assert sample.channels[0].read_mode == "interpolated"
 
 
 def test_open_project_does_not_write_old_fft_pins_into_new_project(qtbot,

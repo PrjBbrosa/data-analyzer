@@ -77,7 +77,7 @@ def test_samples_are_far_apart_in_this_fixture(canvas):
     assert spacing > 10 * _SAMPLE_SNAP_RADIUS_PX
 
 
-def test_gap_between_samples_is_reachable_and_reads_nearest_sample(canvas):
+def test_gap_between_samples_is_reachable_and_reads_the_line(canvas):
     pos = _at(canvas, 2.5)
     assert _hover(canvas, pos)
     free_x = _raw_x(canvas, pos)
@@ -85,9 +85,11 @@ def test_gap_between_samples_is_reachable_and_reads_nearest_sample(canvas):
     assert _line_x(canvas) == pytest.approx(2.5, abs=0.01)
     assert canvas.data_x_from_viewport_pos(pos) == pytest.approx(free_x)
     row = canvas.evaluate_single_cursor(free_x)[0]
-    assert row.current_value in (2.0, 3.0)
-    x, _y = canvas._cursor._native_sample_markers[0].getData()
-    assert list(x) == [row.current_value]
+    # Between two connected samples the readout is the drawn line's value
+    # (y = x here), marked as an interpolation and without a ring.
+    assert row.current_value == pytest.approx(free_x)
+    assert row.read_mode == "interpolated"
+    assert not canvas._cursor._native_sample_markers[0].isVisible()
 
 
 def test_pointer_inside_radius_snaps_to_the_sample(canvas):
