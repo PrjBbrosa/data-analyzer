@@ -73,7 +73,8 @@ class CursorDisplayChannel:
     @property
     def single_value_approximate(self) -> bool:
         return self.current_value is not None and (
-            self.read_mode == "endpoint-hold" or self.sample_offset_s is not None
+            self.read_mode in {"endpoint-hold", "interpolated", "zero-order-hold"}
+            or self.sample_offset_s is not None
         )
 
     @property

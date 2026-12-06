@@ -298,6 +298,7 @@ def _zoh_resample(ref_t, t, v):
     v = np.asarray(v, dtype=np.float64)
     if t.size == 0:
         return np.full(np.shape(ref_t), np.nan, dtype=np.float64)
+    # LazyZohFrame.sample_origin_for maps the same transitions back to source records.
     idx = np.clip(np.searchsorted(t, ref_t, side="right") - 1, 0, t.size - 1)
     return v[idx]
 
@@ -389,6 +390,7 @@ class LazyZohFrame(ChannelFrame):
         self._reject_ambiguous_columns()
         self._cache = {_TIME_AXIS_NAME: self._ref_t}
         self._zoh_materializations = 0
+        self._sample_origins = {}
 
     def _reject_ambiguous_columns(self):
         seen = set()
@@ -495,6 +497,7 @@ class LazyZohFrame(ChannelFrame):
                 f"({self._ref_t.size})"
             )
         self._cache[key] = arr
+        self._sample_origins[key] = None
         if key not in self._column_names:
             self._column_names.append(key)
 
@@ -513,6 +516,30 @@ class LazyZohFrame(ChannelFrame):
             "ChannelFrame.drop only supports column drops; use drop_columns() "
             "or drop(columns=...). Row drop is not supported"
         )
+
+    def sample_origin_for(self, name):
+        """Map a displayed ZOH transition to the last source record at that slot."""
+        from .sample_origin import SampleOrigin
+
+        pair = self._series.get(name)
+        if pair is None:
+            return None
+        if name not in self._sample_origins:
+            time, _ = pair
+            # Inverse of _zoh_resample's right search. Several events can first
+            # appear at one grid time, and the right search picks the last.
+            if _can_skip_zoh(self._ref_t, time) or not time.size:
+                self._sample_origins[name] = None
+            else:
+                slots = self._ref_t.searchsorted(time, side="left")
+                keep = np.r_[slots[:-1] != slots[1:], True] & (slots < self._ref_t.size)
+                kept_slots = slots[keep]
+                self._sample_origins[name] = SampleOrigin(
+                    self._ref_t.size,
+                    kept_slots.astype(np.int32),
+                    (time[keep] - self._ref_t[kept_slots]).astype(np.float32),
+                )
+        return self._sample_origins[name]
 
     def _materialize(self, name):
         cached = self._cache.get(name)

@@ -213,6 +213,7 @@ class ChartStack(QWidget):
         dock_lay.addWidget(self._time_hint_bar)
         time_lay.addWidget(self._time_bottom_dock)
         self._secondary_card = None
+        self._time_card.set_cursor_settings_canvas_provider(self._focused_time_cursor_canvas)
         # Focus routing (P2 Task 9 Step 5): the focused time card receives
         # channel-check replots while side-by-side is active. Defaults to the
         # primary card; a click on either card switches focus (see
@@ -887,6 +888,11 @@ class ChartStack(QWidget):
         finally:
             self._time_card.blockSignals(old)
 
+    def _focused_time_cursor_canvas(self):
+        if self._shared_time_controls_follow_secondary():
+            return self._secondary_card.canvas
+        return self.canvas_time
+
     def _sync_shared_time_controls_to_focus(self):
         """Reflect the focused pane's state on the shared time toolbar."""
         if self._shared_time_controls_follow_secondary():
@@ -897,6 +903,7 @@ class ChartStack(QWidget):
             cursor_mode = self._primary_cursor_mode
         self._set_shared_plot_mode_silent(plot_mode)
         self._set_shared_cursor_mode_silent(cursor_mode)
+        self._time_card.refresh_cursor_settings_capabilities()
 
     def set_focused_card(self, card):
         """Make ``card`` the focused time card and repaint the focus border.
@@ -1205,6 +1212,8 @@ class ChartStack(QWidget):
                 self._cursor_display_options
             )
             self._init_time_cursor_preferences(self._secondary_card)
+            canvas.cursor_time_axis_changed.connect(self._time_card.refresh_cursor_settings_capabilities)
+            canvas.chart_rebuilt.connect(self._time_card.refresh_cursor_settings_capabilities)
             self._secondary_card.detach_toolbar(self._secondary_card).hide()
             self._secondary_card.detach_bottom_hint_bar(self._secondary_card).hide()
             self._set_secondary_time_controls_enabled(False)
@@ -3082,11 +3091,21 @@ class ChartStack(QWidget):
         popover = card.cursor_display_popover()
         rings = self._cursor_display_store.load_sample_rings()
         card.canvas.set_sample_points_enabled(self._sample_points_enabled)
+        popover.set_curve_sample_points_checked(self._sample_points_enabled)
+        popover.curve_sample_points_changed.connect(self._on_curve_sample_points_changed)
         card.canvas.set_cursor_sample_rings_visible(rings)
         popover.set_sample_rings_visible(rings)
         popover.set_hint_visible(self._cursor_display_store.load_hint())
         popover.sample_rings_changed.connect(self._on_cursor_sample_rings_changed)
         popover.hint_visibility_changed.connect(self._on_cursor_hint_changed)
+
+    def _on_curve_sample_points_changed(self, enabled):
+        self._sample_points_enabled = bool(enabled)
+        self._sample_point_store.save(self._sample_points_enabled)
+        for card in (self._time_card, self._secondary_card):
+            if card is not None:
+                card.canvas.set_sample_points_enabled(enabled)
+                card.cursor_display_popover().set_curve_sample_points_checked(enabled)
 
     def _on_cursor_sample_rings_changed(self, visible):
         self._cursor_display_store.save_sample_rings(visible)

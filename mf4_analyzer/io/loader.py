@@ -1110,7 +1110,10 @@ class DataLoader:
 
         reference = max(timed, key=lambda entry: entry["values"].size)
         reference_time, reference_rate = reference["timing"]
+        from .sample_origin import SampleOrigin, SampleOriginTable
+
         data = {"Time": reference_time}
+        sample_origins = {}
         units = {}
         used_names = {"Time"}
         renamed = []
@@ -1142,6 +1145,13 @@ class DataLoader:
                 data[display_name] = values
             else:
                 data[display_name] = np.interp(reference_time, channel_time, values)
+                slots = reference_time.searchsorted(channel_time)
+                slots = slots[slots < reference_time.size]
+                matches = reference_time[slots] == channel_time[:slots.size]
+                measured = slots[matches].astype(np.int32)
+                sample_origins[display_name] = SampleOrigin(
+                    reference_time.size, measured, np.zeros(measured.size, dtype=np.float32),
+                )
                 endpoint_fill = int(np.count_nonzero(
                     (reference_time < channel_time[0]) | (reference_time > channel_time[-1])
                 ))
@@ -1179,7 +1189,10 @@ class DataLoader:
                                skipped_channels=declared_channels - (len(data) - 1),
                                sample_count=len(reference_time))
         pd = _pandas()
-        return pd.DataFrame(data), list(data.keys()), units, None, smeta
+        frame = pd.DataFrame(data)
+        if sample_origins:
+            frame.attrs["sample_origin"] = SampleOriginTable("tdms_exact_alignment", reference_time.size, sample_origins)
+        return frame, list(data.keys()), units, None, smeta
 
     @staticmethod
     def load_mf4(fp):

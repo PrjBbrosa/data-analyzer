@@ -831,6 +831,9 @@ def bound_time_plot_rows(
             ),
         )
         if y_key is not None:
+            edit_log = getattr(owner, "channel_edits", None)
+            if edit_log is not None and edit_log.active_derive(y_key[1]) is not None:
+                meta["sample_kind"] = "computed"
             successful.add(y_key)
         color = binding.color
         if y_key is not None and channel_colors is not None:

@@ -173,6 +173,8 @@ class CursorController(_CanvasBackref):
         "_native_sample_markers",
         "_dual_sample_markers",
         "_sample_rings_visible",
+        "_computed_curves",
+        "_aligned_curves",
         "visible",
         "dual",
         "ax",
@@ -245,6 +247,8 @@ class CursorController(_CanvasBackref):
         self._native_sample_markers = []
         self._dual_sample_markers = []
         self._sample_rings_visible = True
+        self._computed_curves = set()
+        self._aligned_curves = {}
 
     @property
     def visible(self):
@@ -855,6 +859,18 @@ class CursorController(_CanvasBackref):
                 return free.x
         return self._snap_cursor_x(viewport_pos, x, native_only=native_only)[0]
 
+    def register_sample_kind(self, key, kind):
+        self._computed_curves.discard(key)
+        self._aligned_curves.pop(key, None)
+        if kind == "computed":
+            self._computed_curves.add(key)
+        elif kind in {"held", "aligned"}:
+            self._aligned_curves[key] = kind
+
+    def clear_sample_kinds(self):
+        self._computed_curves.clear()
+        self._aligned_curves.clear()
+
     def _sample_axis(self, channel_key, times, values):
         """Cache finite and measured axes for the current data revision."""
         cached = self._measured_sample_axes.get(channel_key)
@@ -865,8 +881,9 @@ class CursorController(_CanvasBackref):
         self._measured_sample_axes[channel_key] = axes
         return axes
 
-    def _cursor_sample(self, channel_key, x, policy, *, data=None):
-        native = self._native_query_for(channel_key)
+    def _cursor_sample(self, channel_key, x, policy, *, data=None, display_read=False):
+        computed = channel_key in self._computed_curves
+        native = None if computed else self._native_query_for(channel_key)
         if native is not None:
             if native.is_closed():
                 return NO_SAMPLE
@@ -888,7 +905,11 @@ class CursorController(_CanvasBackref):
             return NO_SAMPLE
         times, values, _color, _unit = data
         axes = self._sample_axis(channel_key, times, values)
-        return read_at_x(times, values, axes.mask, x, policy=policy, axes=axes)
+        aligned = self._aligned_curves.get(channel_key) if display_read or policy == "interpolated" else None
+        return read_at_x(
+            times, values, axes.mask, x, policy=policy, axes=axes,
+            computed=computed, aligned=aligned,
+        )
 
     def _snap_cursor_x(self, viewport_pos, x, *, native_only=False, free=False):
         """Find the nearest measured sample on the curve under the pointer.
@@ -915,6 +936,8 @@ class CursorController(_CanvasBackref):
             vb = handle.view_box
             pdi = line.plot_data_item
             if vb is None or pdi is None or not pdi.isVisible():
+                continue
+            if channel_key in self._computed_curves:
                 continue
             if native_only and self._native_query_for(channel_key) is None:
                 continue
@@ -954,7 +977,8 @@ class CursorController(_CanvasBackref):
         if cached is None or cached[0] is not query:
             # display_time/display_values already carry native validity and
             # segment breaks. Each finite pair represents an actual record.
-            x, y = query.display_time, query.display_values
+            x = getattr(query, "display_x", query.display_time)
+            y = getattr(query, "display_y", query.display_values)
             axis = x[np.isfinite(x) & np.isfinite(y)]
             if np.any(axis[1:] < axis[:-1]):
                 axis.sort(kind="stable")
@@ -972,6 +996,8 @@ class CursorController(_CanvasBackref):
             selected is None or self._channel_lines.get(item[0]) is not selected,
         ))
         for key, _name, (times, values, _color, _unit) in visible:
+            if key in self._computed_curves:
+                continue
             axis = self._keyboard_sample_axis(key, times, values)
             if len(axis):
                 return key, axis
@@ -1310,7 +1336,7 @@ class CursorController(_CanvasBackref):
         held = sample.mode == "endpoint_hold"
         if sample.measured or held:
             sample_time = sample.t
-            if native is None:
+            if native is None and sample.index is not None:
                 origin = self._sample_origins.get(channel_key)
                 offset = origin.offset_at(sample.index) if origin is not None else 0.0
                 if offset:
@@ -1324,6 +1350,8 @@ class CursorController(_CanvasBackref):
             sample_delta = sample_time - x if sample_time is not None else None
             if native is None and not sample_delta and not read_mode:
                 sample_delta = None
+        elif sample.mode in {"computed", "interpolated", "zero_order_hold"}:
+            read_mode = sample.mode.replace("_", "-")
         elif isinstance(sample, _NativeCursorSampleRead):
             read_mode = "nearest"
             record_indices = sample.reading.record_indices
@@ -1355,6 +1383,10 @@ class CursorController(_CanvasBackref):
         if "endpoint_hold" in modes:
             read_mode = ("interpolated-and-endpoint-hold" if "interpolated" in modes
                          else "endpoint-hold")
+        elif "computed" in modes:
+            read_mode = "computed"
+        elif "zero_order_hold" in modes:
+            read_mode = "zero-order-hold"
         elif "interpolated" in modes:
             read_mode = "interpolated"
         return right.value - left.value, read_mode
@@ -1559,7 +1591,7 @@ class CursorController(_CanvasBackref):
                     ))
                 continue
             sample = self._cursor_sample(channel_key, x, "nearest_measured",
-                                         data=(tf, sf, color, u))
+                                         data=(tf, sf, color, u), display_read=True)
             native = self._native_query_for(channel_key)
             row = self._time_single_cursor_row(
                 sample, x, channel_key, source_label, channel_label, color, unit_s, native,
@@ -1642,7 +1674,7 @@ class CursorController(_CanvasBackref):
                 dual.append(row)
                 extreme_points.extend(extrema)
                 continue
-            native = self._native_query_for(channel_key)
+            native = None if channel_key in self._computed_curves else self._native_query_for(channel_key)
             if native is not None:
                 row, extrema = self._native_dual_cursor_row(
                     native, channel_key, ch, color, y_suffix, xlo, xhi, ax, bx,
@@ -1666,8 +1698,8 @@ class CursorController(_CanvasBackref):
                 continue
             segment_indices = np.flatnonzero(m)
             finite = np.isfinite(seg)
-            if np.any(finite):
-                finite_segment = seg[finite]
+            finite_segment = seg[finite]
+            if finite_segment.size:
                 finite_indices = segment_indices[finite]
                 min_idx = int(finite_indices[int(np.argmin(finite_segment))])
                 max_idx = int(finite_indices[int(np.argmax(finite_segment))])
@@ -1680,9 +1712,10 @@ class CursorController(_CanvasBackref):
                 ))
             dual.append(DualCursorRow(
                 channel_name=ch,
-                min_value=float(np.min(seg)) if seg.size else None,
-                max_value=float(np.max(seg)) if seg.size else None,
-                avg=float(np.mean(seg)) if seg.size else None,
+                min_value=float(np.min(finite_segment)) if finite_segment.size else None,
+                max_value=float(np.max(finite_segment)) if finite_segment.size else None,
+                avg=float(np.mean(finite_segment)) if finite_segment.size else None,
+                status="无有效样本" if seg.size and not finite_segment.size else "",
                 delta=delta,
                 read_mode=read_mode,
                 unit_suffix=y_suffix,

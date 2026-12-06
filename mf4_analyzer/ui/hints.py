@@ -32,6 +32,8 @@ HINT_MAX_WIDTH = 18
 # 「应用」 button and can be dismissed into that footer.
 XAXIS_DROP_PANEL_HINT = "把通道拖到图底横坐标带，松手即可设为横坐标。"
 XAXIS_DROP_PANEL_DISMISSED_TOAST = "已收藏到左下角帮助提示"
+CURSOR_CURVE_POINTS_LABEL = "放大时显示采样点"
+CURSOR_CURVE_POINTS_UNAVAILABLE = "当前图需使用时间横轴并含可显示采样点的原生 MF4 曲线"
 CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
 CURSOR_FREE_SNAP_HINT = "按住 {key} 临时取消吸附"
 CURSOR_SAMPLE_RING_HINTS = {
@@ -397,7 +399,7 @@ _HINTS = (
     ),
     Hint(
         id="time.sample_points",
-        text="放大到可分辨时，原生曲线标出采样点",
+        text="游标设置可开关原生 MF4 放大时的采样点",
         surface="discovery",
         modes=frozenset({"time"}),
         priority=42,

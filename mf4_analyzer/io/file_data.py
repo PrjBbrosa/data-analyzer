@@ -324,7 +324,7 @@ class FileData:
         # Shared-axis sample origin (v2 MF4 alignment). Empty for every other
         # source; see ``sample_origin_for``.
         self._sample_origins = {}
-        self._sample_origin_time_revision = None
+        self._sample_origin_time_revision = 0
         if native_store is not None:
             if df is not None:
                 raise TypeError("native FileData 不接收表格")
@@ -369,6 +369,7 @@ class FileData:
             if self.time_array is None:
                 self.time_array = np.arange(frame_row_count(df), dtype=float) / self.fs
                 self._time_source = 'generated'
+        self._sample_origin_time_revision = self._time_axis_revision
         if sample_origin is not None:
             self._bind_sample_origin(sample_origin)
 
@@ -393,7 +394,6 @@ class FileData:
         self._sample_origins = {
             name: origin for name, origin in table.channels.items() if name in names
         }
-        self._sample_origin_time_revision = self._time_axis_revision
 
     def sample_origin_for(self, name):
         """Measured-point origin of a loaded channel, or ``None``.
@@ -404,14 +404,14 @@ class FileData:
         measured rows stay valid but offsets are withdrawn
         (``offset_at`` returns ``None``). Spec §5.3.
         """
-        if self._native_store is not None:
+        if (self._native_store is not None or self._source_closed or name not in self.channels
+                or self.channel_edits.active_derive(name) is not None):
             return None
         origin = self._sample_origins.get(name)
-        if origin is None or name not in self.channels:
-            return None
-        if self.channel_edits.active_derive(name) is not None:
-            return None
-        if frame_row_count(self.data) != origin.axis_length:
+        if origin is None:
+            frame_origin = getattr(self.data, "sample_origin_for", None)
+            origin = frame_origin(name) if callable(frame_origin) else None
+        if origin is None or frame_row_count(self.data) != origin.axis_length:
             return None
         if self._time_axis_revision != self._sample_origin_time_revision:
             return origin.without_offsets()

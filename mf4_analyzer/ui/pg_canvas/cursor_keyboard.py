@@ -15,9 +15,3 @@ def next_sample_index(axis, x, direction, step, *, current_index=None):
         # On an interval, the first point in the direction already costs one step.
         target = index + (step - 1 if direction > 0 else -step)
     return max(0, min(target, len(axis) - 1))
-
-
-def next_sample_x(times, measured_index, x, direction, step):
-    axis = times if measured_index is None else times[measured_index]
-    index = next_sample_index(axis, x, direction, step)
-    return None if index is None else float(axis[index])

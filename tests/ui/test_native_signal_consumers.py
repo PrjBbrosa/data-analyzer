@@ -1799,3 +1799,31 @@ def test_sample_marker_is_a_hollow_ring_in_channel_colour(native_file, qapp):
         assert spot.brush().color().name() == "#ffffff"
     finally:
         canvas.close()
+
+
+def test_keyboard_step_stays_inside_native_acquisition_selection(native_file, qapp, qtbot):
+    from types import SimpleNamespace
+    from mf4_analyzer.ui.main_window.window import MainWindow
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    host = SimpleNamespace(
+        channel_list=SimpleNamespace(get_file_data=lambda _fid: native_file, checked_axis_groups=lambda: {}),
+        files={"f0": native_file},
+        _active_time_curve_bindings=lambda _view: [],
+    )
+    result = MainWindow._build_time_plot_data(
+        host, checked=[("f0", "fast", "#1769e0")],
+        range_enabled=True, range_lo=0.25, range_hi=0.75,
+    )
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    canvas.plot_channels(result.rows)
+    canvas.set_cursor_visible(True)
+    canvas._cursor._keyboard.hover_x = 0.5
+    canvas.restore_visible_xlim((0.4, 0.6))
+    assert canvas.step_single_cursor(1)
+    assert canvas.keyboard_cursor_x() == 0.75
+    assert canvas.get_visible_xlim()[1] >= 0.75
+    for _ in range(3):
+        assert canvas.step_single_cursor(1)
+    assert canvas.keyboard_cursor_x() == 0.75

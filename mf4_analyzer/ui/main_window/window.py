@@ -5285,85 +5285,78 @@ class MainWindow(
                 else:
                     estimated = float(fd.fs) or self._estimate_fs(acquisition_time)
                     fs = float(estimated) if estimated else None
-                if fs is not None:
+                from ...analysis_signal_prepare import prepare_time_filter_input
+                from ...io.import_limits import (
+                    active_import_budget,
+                    analysis_request_byte_limit,
+                )
+
+                validity = None
+                segments = ()
+                revision = ""
+                if native_curve is not None:
+                    series = native_curve.query.series
+                    validity = getattr(series, "validity", None)
+                    segments = getattr(series, "segments", ()) or ()
+                    revision = str(getattr(series, "revision", "") or "")
+                budget = active_import_budget()
+                prepared = prepare_time_filter_input(
+                    acquisition_values,
+                    acquisition_time,
+                    fs=fs,
+                    invalid=validity,
+                    segments=segments,
+                    requested_range=(
+                        (float(range_lo), float(range_hi))
+                        if range_enabled else None
+                    ),
+                    source_id=str(fid),
+                    source_revision=revision,
+                    byte_limit=analysis_request_byte_limit(budget),
+                    resource_budget=budget,
+                )
+                admitted = (
+                    prepared.status == "ready"
+                    and prepared.values is not None
+                    and int(prepared.values.shape[0]) == int(np.asarray(sig).shape[0])
+                )
+                if not admitted:
+                    gspec = None
+                    filtered = None
+                    filter_issue = prepared.reason or (
+                        "滤波读取区间与当前显示记录不一致，未画出滤波曲线。"
+                        "请缩小到有效段或选择有效段。"
+                    )
+                    if native_curve is not None and prepared.quality == "fs":
+                        filter_issue = _NATIVE_UNKNOWN_FS_FILTER_REASON
+                else:
+                    # Cutoff and Nyquist use the rate the clock grade
+                    # admitted (the mean rate for receive-jittered
+                    # stamps), not the file's median-based Fs (plan
+                    # 2026-12-05-mf4-time-filter-clock-admission §3.3).
+                    filter_fs = float(prepared.source_fs)
                     try:
-                        gspec, _msg = _filters.nyquist_guard(spec, fs)
+                        gspec, _msg = _filters.nyquist_guard(spec, filter_fs)
                     except ValueError:
                         # band/bandstop with lo >= hi → draw original only.
                         gspec = None
-                if fs is None or gspec is not None:
-                    from ...analysis_signal_prepare import prepare_time_filter_input
-                    from ...io.import_limits import (
-                        active_import_budget,
-                        analysis_request_byte_limit,
-                    )
-
-                    validity = None
-                    segments = ()
-                    revision = ""
-                    if native_curve is not None:
-                        series = native_curve.query.series
-                        validity = getattr(series, "validity", None)
-                        segments = getattr(series, "segments", ()) or ()
-                        revision = str(getattr(series, "revision", "") or "")
-                    budget = active_import_budget()
-                    prepared = prepare_time_filter_input(
-                        acquisition_values,
-                        acquisition_time,
-                        fs=fs,
-                        invalid=validity,
-                        segments=segments,
-                        requested_range=(
-                            (float(range_lo), float(range_hi))
-                            if range_enabled else None
-                        ),
-                        source_id=str(fid),
-                        source_revision=revision,
-                        byte_limit=analysis_request_byte_limit(budget),
-                        resource_budget=budget,
-                    )
-                    admitted = (
-                        prepared.status == "ready"
-                        and prepared.values is not None
-                        and int(prepared.values.shape[0]) == int(np.asarray(sig).shape[0])
-                    )
-                    if not admitted:
-                        gspec = None
-                        filtered = None
-                        filter_issue = prepared.reason or (
-                            "滤波读取区间与当前显示记录不一致，未画出滤波曲线。"
-                            "请缩小到有效段或选择有效段。"
-                        )
-                        if native_curve is not None and prepared.quality == "fs":
-                            filter_issue = _NATIVE_UNKNOWN_FS_FILTER_REASON
-                    else:
-                        # Cutoff and Nyquist use the rate the clock grade
-                        # admitted (the mean rate for receive-jittered
-                        # stamps), not the file's median-based Fs (plan
-                        # 2026-12-05-mf4-time-filter-clock-admission §3.3).
-                        filter_fs = float(prepared.source_fs)
-                        try:
-                            gspec, _msg = _filters.nyquist_guard(spec, filter_fs)
-                        except ValueError:
-                            # band/bandstop with lo >= hi → draw original only.
+                    if gspec is not None:
+                        with _pp.filter_apply():
+                            filtered = _filters.apply(
+                                prepared.values, gspec, filter_fs,
+                            )
+                        if np.asarray(filtered).shape != np.asarray(sig).shape:
+                            filtered = None
                             gspec = None
-                        if gspec is not None:
-                            with _pp.filter_apply():
-                                filtered = _filters.apply(
-                                    prepared.values, gspec, filter_fs,
+                            filter_issue = (
+                                "滤波输出长度与选区不一致，未保留滤波曲线。"
+                            )
+                        elif prepared.provenance.get("clock") == "jittered":
+                            result.filter_notes.append(
+                                JitteredFilterNote.from_provenance(
+                                    source_label, ch, prepared.provenance,
                                 )
-                            if np.asarray(filtered).shape != np.asarray(sig).shape:
-                                filtered = None
-                                gspec = None
-                                filter_issue = (
-                                    "滤波输出长度与选区不一致，未保留滤波曲线。"
-                                )
-                            elif prepared.provenance.get("clock") == "jittered":
-                                result.filter_notes.append(
-                                    JitteredFilterNote.from_provenance(
-                                        source_label, ch, prepared.provenance,
-                                    )
-                                )
+                            )
 
             if applied_x.mode == CHANNEL_MODE:
                 finite_x = np.isfinite(np.asarray(x_axis, dtype=float))
@@ -5413,8 +5406,12 @@ class MainWindow(
                 "fid": str(fid),
                 "channel": str(ch),
             }}
-            if native_curve is None:
-                # v2 MF4 shared axis: which plotted rows are real samples
+            edit_log = getattr(fd, "channel_edits", None)
+            computed = edit_log is not None and edit_log.active_derive(ch) is not None
+            if computed:
+                appearance_meta["sample_kind"] = "computed"
+            if native_curve is None and not computed:
+                # Shared axis: which plotted rows are real samples
                 # (spec 2026-12-04 §6). Sliced exactly like the row itself.
                 from ..measured_points import measured_row_mask, plotted_sample_origin
 
@@ -5430,6 +5427,10 @@ class MainWindow(
                     origin = plotted_sample_origin(fd, ch, row_mask=selected_rows)
                     if origin is not None and origin.axis_length == len(sig):
                         appearance_meta["sample_origin"] = origin
+                        if callable(getattr(fd.data, "sample_origin_for", None)):
+                            appearance_meta["sample_kind"] = "held"
+                        elif fd.source_metadata.get("source_kind") == "tdms":
+                            appearance_meta["sample_kind"] = "aligned"
             plotted_x = x_axis
             plotted_y = sig
             binding = None
@@ -5478,6 +5479,7 @@ class MainWindow(
                 # Spec 2026-12-04 §2: time axis only; Custom-X keeps its curve.
                 appearance_meta["sample_points"] = (
                     applied_x.mode != CHANNEL_MODE
+                    and not computed
                     and sample_points_supported(fd)
                 )
             if gid is not None:
@@ -5502,6 +5504,7 @@ class MainWindow(
                 # Original 7-tuple rows are unchanged → backward compatible.
                 meta = {
                     "companion_of": name,
+                    "sample_kind": "computed",
                     "dash": True,
                     "appearance_ref": {
                         "kind": "companion",

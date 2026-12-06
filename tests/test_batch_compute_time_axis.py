@@ -233,3 +233,11 @@ def test_real_wandering_clock_mf4_runs_fft_at_the_mean_rate():
     )
     assert len(frame) > 0
     assert frame["frequency_hz"].iloc[-1] == pytest.approx(fs / 2, rel=1e-3)
+
+
+def test_batch_spectrogram_rebuild_preserves_gap_count():
+    time = np.arange(1000) / 1000.0
+    time[500:] += 1
+    result = uniform_time_axis_for_spectrogram(time, 1000, len(time))
+    assert result.time_axis["gap_count"] == 1
+    assert result.time[-1] == pytest.approx(0.999)

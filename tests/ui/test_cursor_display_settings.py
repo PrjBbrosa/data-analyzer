@@ -1000,3 +1000,29 @@ def test_cursor_hint_restores_and_tracks_time_axis_and_mode(qapp, qtbot, tmp_pat
     assert not popover.context_note()
     stack.canvas_time.set_cursor_x_axis_context(None)
     assert "A / B 命中的实测点" in popover.context_note()
+
+
+def test_saved_disabled_curve_points_can_be_reenabled_from_popover(qtbot, tmp_path):
+    import numpy as np
+    from mf4_analyzer.ui.chart_stack import ChartStack
+    from mf4_analyzer.ui.chart_stack.cursor_display import SAMPLE_POINTS_SETTINGS_KEY
+    from mf4_analyzer.ui.widgets.pill_switch import PillSwitch
+
+    settings = QSettings(str(tmp_path / "points.ini"), QSettings.IniFormat)
+    settings.setValue(SAMPLE_POINTS_SETTINGS_KEY, False)
+    stack = ChartStack(cursor_settings=settings)
+    qtbot.addWidget(stack)
+    card = stack._time_card
+    popover = card.cursor_display_popover()
+    switch = popover.findChild(PillSwitch, "cursorCurveSamplePoints")
+    assert switch is not None
+    assert not switch.isEnabled()
+    t = np.arange(4.0)
+    stack.canvas_time.plot_channels([
+        ("raw", True, t, t, "#1769e0", "", "f", {"sample_points": True}),
+    ])
+    assert switch.isEnabled()
+    assert not switch.isChecked()
+    switch.click()
+    assert stack.canvas_time.sample_points_enabled()
+    assert settings.value(SAMPLE_POINTS_SETTINGS_KEY, type=bool)

@@ -83,6 +83,9 @@ class SamplePointLayer:
         """Eligible or still-styled keys, regardless of the switch."""
         return set(self._eligible) | set(self._saved_style)
 
+    def has_eligible_curves(self):
+        return bool(self._eligible)
+
     def eligible_keys(self):
         return set(self._eligible) if self.enabled else set()
 

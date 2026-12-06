@@ -608,3 +608,14 @@ def test_read_blf_frames_forwards_warning_callback_for_asc_only(tmp_path):
     blf_warnings = []
     DataLoader.read_blf_frames(blf, warning_callback=blf_warnings.append)
     assert blf_warnings == []
+
+
+def test_canoe_asc_sample_origin_excludes_initial_fill(tmp_path):
+    from mf4_analyzer.io.file_data import FileData
+    from tests._helpers.blf_factory import write_sample_asc, write_two_message_dbc
+
+    path = write_sample_asc(tmp_path / "bus.asc")
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    frame, channels, units = DataLoader.load_blf(str(path), dbc_paths=[str(dbc)])
+    source = FileData(path, frame, channels, units)
+    assert not source.sample_origin_for("Speed").is_measured(0)

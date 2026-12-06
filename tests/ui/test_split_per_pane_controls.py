@@ -581,3 +581,27 @@ def test_shared_options_button_opens_focused_pane(qtbot, qapp, loaded_csv):
     cs._time_card._options_btn.click()
     qapp.processEvents()
     assert opened == ["sec", "pri"]
+
+
+def test_shared_cursor_settings_follow_focused_time_axis(qtbot):
+    from mf4_analyzer.ui.chart_stack import ChartStack
+    from mf4_analyzer.ui.time_xaxis import CursorXAxisContext
+    from mf4_analyzer.ui.widgets.pill_switch import PillSwitch
+
+    stack = ChartStack()
+    qtbot.addWidget(stack)
+    stack.resize(1000, 650)
+    stack.show()
+    stack.enter_split()
+    stack.set_focused_card(stack._secondary_card)
+    card = stack._time_card
+    popover = card.cursor_display_popover()
+    switch = popover.findChild(PillSwitch, "cursorSampleRings")
+    card.cursor_display_settings_button().click()
+    stack.secondary_canvas().set_cursor_x_axis_context(CursorXAxisContext(mode="channel"))
+    assert not switch.isEnabled()
+    stack.canvas_time.set_cursor_x_axis_context(CursorXAxisContext(mode="channel"))
+    stack.secondary_canvas().set_cursor_x_axis_context(CursorXAxisContext())
+    assert switch.isEnabled()
+    stack.set_focused_card(card)
+    assert not switch.isEnabled()

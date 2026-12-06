@@ -137,3 +137,19 @@ def test_tdms_reserved_time_rename_does_not_overwrite_an_existing_channel(tmp_pa
     np.testing.assert_allclose(data["Time [2]"], [11., 12.])
     assert any(np.array_equal(data[col], [21., 22.]) for col in channels[1:])
     assert metadata["import_diagnostics"]["counts"]["imported_channels"] == 2
+
+
+def test_tdms_sample_origin_marks_only_exactly_aligned_waveform_rows(tmp_path):
+    from mf4_analyzer.io.file_data import FileData
+
+    path = tmp_path / "two-clocks.tdms"
+    with TdmsWriter(path) as writer:
+        writer.write_segment([
+            ChannelObject("g", "fast", np.arange(5.0), properties={"wf_increment": 0.25}),
+            ChannelObject("g", "slow", np.arange(3.0), properties={"wf_increment": 0.5}),
+        ])
+    frame, channels, units, _, meta = DataLoader.load_tdms(path)
+    source = FileData(path, frame, channels, units, source_metadata=meta,
+                      sample_origin=frame.attrs.get("sample_origin"))
+    assert source.sample_origin_for("fast") is None
+    assert source.sample_origin_for("slow").measured_slots().tolist() == [0, 2, 4]

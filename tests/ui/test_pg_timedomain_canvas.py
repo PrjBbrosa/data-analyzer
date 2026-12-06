@@ -12977,3 +12977,92 @@ class TestSamplePointLayer:
 def QPen_snapshot(pdi):
     pen = pdi.opts["pen"]
     return (int(pen.style()), float(pen.widthF()), pen.color().name(), pen.isCosmetic())
+
+
+def test_dual_cursor_statistics_match_finite_extrema(qapp, qtbot):
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    t = np.arange(5.0)
+    canvas.plot_channels([("sparse", True, t, np.array([0., np.nan, 2., np.nan, 4.]), "#1769e0", "", "f")])
+    row = canvas.evaluate_dual_cursor(0, 4)[0]
+    assert (row.min_value, row.max_value, row.avg_value) == (0, 4, 2)
+    row = canvas.evaluate_dual_cursor(1, 1)[0]
+    assert (row.min_value, row.max_value, row.avg_value, row.diagnostic) == (None, None, None, "无有效样本")
+
+
+def _review_time_plot_host(source):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        channel_list=SimpleNamespace(
+            get_file_data=lambda fid: source if fid == "f0" else None,
+            checked_axis_groups=lambda: {},
+        ),
+        files={"f0": source},
+        _active_time_curve_bindings=lambda _view: [],
+        _filter_suffix=lambda _spec: "LP",
+    )
+
+
+def test_imported_can_holds_never_get_measured_cursor_rings(qapp, qtbot, tmp_path):
+    from mf4_analyzer.io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY
+    from mf4_analyzer.ui.main_window.window import MainWindow
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    path = write_sample_blf(tmp_path / "bus.blf")
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    source = DEFAULT_SOURCE_ADAPTER_REGISTRY.adapter_for(path).load_sources(
+        path, context={"dbc_paths": [str(dbc)]},
+    )[0].file_data
+    result = MainWindow._build_time_plot_data(
+        _review_time_plot_host(source), checked=[("f0", "Speed", "#1769e0")], range_enabled=False,
+    )
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    canvas.plot_channels(result.rows)
+    _, (reading,), rings = canvas._cursor._collect_single_cursor(0.0)
+    assert reading.current_value == 20.0
+    assert reading.single_value_approximate
+    assert not rings
+    _, (reading,), rings = canvas._cursor._collect_single_cursor(0.1)
+    assert reading.sample_time == pytest.approx(0.05, abs=1e-6)
+    assert len(rings) == 1
+    # Before the first representable observation, the interval only has fills.
+    assert canvas.evaluate_dual_cursor(0, 0.04)[0].min_value is None
+
+
+def test_computed_curves_keep_pin_values_without_measured_rings(qapp, qtbot, tmp_path):
+    from asammdf import MDF, Signal
+
+    from mf4_analyzer.io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY
+    from mf4_analyzer.signal.channel_recipe import DeriveEntry
+    from mf4_analyzer.ui.main_window.window import MainWindow
+
+    t = np.arange(401) / 100
+    path = tmp_path / "clocks.mf4"
+    with MDF(version="4.10") as mdf:
+        mdf.append([Signal(np.sin(t), t, name="fast")])
+        mdf.append([Signal(np.sin(t[::4]), t[::4], name="slow")])
+        mdf.save(path)
+    source = DEFAULT_SOURCE_ADAPTER_REGISTRY.adapter_for(path).load_sources(path)[0].file_data
+    source.data["double"] = 2 * source.data["slow"]
+    source.channels.append("double")
+    entry = DeriveEntry("double", "", "single", fn="mul", src="slow", param=2)
+    source.channel_edits.record_derive(entry)
+    built = MainWindow._build_time_plot_data(
+        _review_time_plot_host(source),
+        checked=[("f0", "slow", "#1769e0"), ("f0", "double", "#008855")],
+        range_enabled=False,
+        time_filter={"enabled": True, "spec": {"kind": "low", "cutoff": 3, "order": 4}},
+    )
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    canvas.plot_channels(built.rows)
+    sample = canvas._cursor.evaluate_single_cursor_sample(0.01)
+    computed = [row for row in sample.channels if row.read_mode == "computed"]
+    assert len(computed) == 3
+    assert all(row.current_value is not None for row in computed)
+    _, _, rings = canvas._cursor._collect_single_cursor(0.01)
+    assert [ring[1] for ring in rings] == [0.0]
+    assert not canvas._cursor._exact_sample_rings([0.01])
+    assert not any(key in canvas._cursor._computed_curves for key, *_ in rings)

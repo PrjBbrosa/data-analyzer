@@ -1912,7 +1912,8 @@ def test_project_roundtrip_restores_remarks_and_dual_cursor(qtbot, qapp, tmp_pat
         assert name in blob
 
 
-def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
+@pytest.mark.parametrize("computed", [False, True])
+def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path, computed):
     from mf4_analyzer.ui.chart_stack.pinning.sampling import PinSampleEvaluator
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.ui.pinned_cursor_state import (
@@ -1933,9 +1934,25 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
     mw._load_one(str(csv_a))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     fid = next(iter(mw.files))
-    mw.navigator.set_checked_channels([(fid, "rpm")])
+    channel = "rpm"
+    expected = 12.0
+    if computed:
+        from mf4_analyzer.io.channel_edit_log import fold_entries, replay
+        from mf4_analyzer.signal.channel_recipe import make_dual
+
+        channel = "double"
+        expected = 24.0
+        entry = make_dual(channel, "", "add", "rpm", "rpm")
+        source = mw.files[fid]
+        assert replay(source, [entry.to_dict()])[0].applied
+        fold_entries(source.channel_edits, [entry])
+        mw.navigator_order.refresh_channels(fid, source.get_signal_channels())
+        mw.navigator.refresh_file(fid, source, channel_order=mw.navigator_order.channel_order(fid))
+    mw.navigator.set_checked_channels([(fid, channel)])
     mw.plot_time()
     qapp.processEvents()
+    before = mw.canvas_time.evaluate_single_cursor(0.123)[0]
+    assert before.current_value == expected
     mw.save_project(proj)
 
     raw = json.loads(proj.read_text(encoding="utf-8"))
@@ -1946,7 +1963,7 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
         "domain": "time",
         "x": 0.123,
         "x_unit": "s",
-        "bindings": [{"fid": saved_fid, "channel": "rpm"}],
+        "bindings": [{"fid": saved_fid, "channel": channel}],
         "presentation": "full",
     })
     raw["views"][0]["pinned_cursors"] = collection_to_dict(collection)
@@ -1973,12 +1990,15 @@ def test_project_roundtrip_restores_pinned_cursors(qtbot, qapp, tmp_path):
     assert pin.ordinal == 1
     assert pin.x == pytest.approx(0.123)
     assert pin.bindings[0].fid == restored_fid
-    assert pin.bindings[0].channel == "rpm"
+    assert pin.bindings[0].channel == channel
     assert "current_value" not in raw["views"][0]["pinned_cursors"]["records"][0]
     sample = PinSampleEvaluator().evaluate_intent(mw2.canvas_time, pin)
     assert sample.x == pytest.approx(0.123)
-    assert sample.channels[0].current_value == 12.0
-    assert sample.channels[0].sample_time == pytest.approx(0.12)
+    assert sample.channels[0].current_value == before.current_value
+    if computed:
+        assert sample.channels[0].read_mode == "computed"
+    else:
+        assert sample.channels[0].sample_time == pytest.approx(0.12)
 
 
 def test_open_project_does_not_write_old_fft_pins_into_new_project(qtbot,

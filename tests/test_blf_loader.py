@@ -586,3 +586,30 @@ def test_corrupt_tail_leaves_estimates_empty_with_reason(tmp_path):
     assert probe.sampling_complete is False
     assert probe.estimate_unavailable_reason
     assert "corrupt" in probe.estimate_unavailable_reason.lower()
+
+
+def test_blf_sample_origin_excludes_initial_fill_and_intermediate_holds(tmp_path):
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    path = write_sample_blf(tmp_path / "bus.blf")
+    frame, channels, units = DataLoader.load_blf(str(path), dbc_paths=[str(dbc)])
+    from mf4_analyzer.io.file_data import FileData
+
+    source = FileData(path, frame, channels, units)
+    before = frame.zoh_materialization_count
+    origin = source.sample_origin_for("Speed")
+    assert origin.measured_mask().tolist() == [False, True, True, True, True]
+    assert origin.offset_at(1) == pytest.approx(-0.05, abs=1e-6)
+    assert frame.zoh_materialization_count == before
+
+
+def test_zoh_sample_origin_keeps_the_record_that_the_grid_displays():
+    from mf4_analyzer.io.blf_format import LazyZohFrame
+
+    reference = np.arange(4.0)
+    frame = LazyZohFrame(reference, {
+        "lagged": (np.array([0.2, 0.5, 0.5, 2.0, 4.0]), np.array([1., 2., 3., 4., 5.])),
+    }, ["Time", "lagged"])
+    origin = frame.sample_origin_for("lagged")
+    np.testing.assert_array_equal(origin.slots, [1, 2])
+    np.testing.assert_allclose(origin.offset_s, [-0.5, 0.0])
+    np.testing.assert_allclose(frame.get_column("lagged"), [1., 3., 4., 4.])

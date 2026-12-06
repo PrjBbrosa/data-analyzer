@@ -14,9 +14,10 @@ import pytest
     ([1, 3, 5], None, 9, 1, 2, 5),
     ([1, 2, 3, 4, 5], [0, 4], 1, 1, 1, 5),
 ])
-def test_next_sample_x(times, measured, x, direction, step, expected):
-    from mf4_analyzer.ui.pg_canvas.cursor_keyboard import next_sample_x
+def test_next_sample_index(times, measured, x, direction, step, expected):
+    from mf4_analyzer.ui.pg_canvas.cursor_keyboard import next_sample_index
 
     times = np.asarray(times, dtype=float)
-    index = None if measured is None else np.asarray(measured, dtype=np.intp)
-    assert next_sample_x(times, index, x, direction, step) == expected
+    axis = times if measured is None else times[np.asarray(measured, dtype=np.intp)]
+    index = next_sample_index(axis, x, direction, step)
+    assert (None if index is None else axis[index]) == expected

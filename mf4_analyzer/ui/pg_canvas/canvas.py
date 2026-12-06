@@ -1396,6 +1396,12 @@ class TimeDomainCanvasPG(QWidget):
             return (id(values),)
 
     def _register_measured_rows(self, key, meta):
+        kind = meta.get("sample_kind")
+        self._cursor.register_sample_kind(key, kind)
+        self._sample_origins.pop(key, None)
+        self._measured_rows.pop(key, None)
+        if kind == "computed":
+            return
         origin = meta.get("sample_origin")
         if origin is not None:
             self._sample_origins[key] = origin
@@ -1444,6 +1450,7 @@ class TimeDomainCanvasPG(QWidget):
                     self._selection_array_fingerprint(sig),
                     topology,
                     appearance_fp,
+                    meta.get("sample_kind"),
                 ),
             }
         return parsed
@@ -1626,6 +1633,8 @@ class TimeDomainCanvasPG(QWidget):
             row = parsed[key]["row"]
             if len(row) >= 8 and isinstance(row[7], dict):
                 self._register_measured_rows(key, row[7])
+                if row[7].get("sample_points") and not row[7].get("companion_of"):
+                    self._sample_points.register(key)
             if len(row) >= 7:
                 name, visible, t, sig, color, unit, data_id = row[:7]
             else:
@@ -2473,6 +2482,9 @@ class TimeDomainCanvasPG(QWidget):
             # The ordinary settled path (buffered display window), not a
             # bare visible-window refresh.
             self._flush_pending_refresh()
+
+    def supports_sample_points(self):
+        return self.cursor_uses_time_axis() and self._sample_points.has_eligible_curves()
 
     def sample_points_enabled(self):
         return bool(self._sample_points.enabled)
@@ -3616,6 +3628,7 @@ class TimeDomainCanvasPG(QWidget):
         self._measured_rows = {}
         self._sample_origins = {}
         self._sample_points.clear()
+        self._cursor.clear_sample_kinds()
         self._invalidate_raw_x_bounds()
         self._channel_data_id = _ChannelKeyDict()
         self._companion_names = set()

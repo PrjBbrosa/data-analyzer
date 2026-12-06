@@ -46,6 +46,11 @@ spread in their measurements is recording error, not a rate change, so the
 ceiling was wrong even though it separated the families cleanly: a clean
 statistical split says nothing about which side is the defect.
 
+Run acquisition-clock admission on selected input stamps before interpolation,
+regularization, or downsampling. A new uniform grid hides acquisition gaps
+and resets. For a task admitted before resampling, design the final filter
+using the rate of the grid it actually consumes.
+
 Verification: The probe prints a verdict per file. Today it must show all 36
 MF4s as `ready/jittered`; only recording gaps and time resets are refused.
 A change to the gap threshold must re-run the probe and update spec

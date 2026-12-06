@@ -189,6 +189,8 @@ def _native_multiple_count(channel) -> int:
 
 _READ_NOTES = {
     "interpolated": "端点插值",
+    "zero-order-hold": "保持值",
+    "computed": "计算值",
     "endpoint-hold": "端点保持",
     "interpolated-and-endpoint-hold": "端点插值、端点保持",
 }
@@ -199,10 +201,14 @@ def _single_time_value_text(channel, unit) -> str:
     if multiple:
         return f"×{multiple}"
     text = _formatted(channel.current_value, unit)
+    if channel.read_mode == "computed":
+        return f"{text}（计算值）"
     return f"{_NEAR} {text}" if channel.single_value_approximate else text
 
 
 def _single_sample_note(channel):
+    if channel.read_mode in {"computed", "interpolated", "zero-order-hold"}:
+        return {"computed": "计算值", "interpolated": "≈ 插值", "zero-order-hold": "≈ 保持值"}[channel.read_mode]
     if not channel.single_value_approximate:
         return ""
     parts = []
@@ -221,6 +227,8 @@ def _single_sample_note(channel):
 def _time_stat_text(channel, attr, unit=""):
     value = getattr(channel, attr)
     text = _formatted(value, unit)
+    if value is not None and channel.read_mode == "computed":
+        return f"{text}（计算值）"
     if attr == "delta" and value is not None and channel.read_mode in _READ_NOTES:
         return f"{_NEAR} {text}"
     return text
@@ -229,8 +237,10 @@ def _time_stat_text(channel, attr, unit=""):
 def _sample_detail(channel) -> str:
     if channel.current_value is None:
         return ""
-    if channel.read_mode == "endpoint-hold":
+    if channel.read_mode in {"endpoint-hold", "zero-order-hold"}:
         return _READ_NOTES[channel.read_mode]
+    if channel.read_mode == "interpolated":
+        return "插值"
     delta = channel.sample_offset_s
     records = tuple(channel.record_indices or ())
     if not records and delta is None:
@@ -1317,6 +1327,7 @@ class CursorDisplayPopover(QFrame):
     options_changed = pyqtSignal(object)
     visibility_changed = pyqtSignal(object)
     sample_rings_changed = pyqtSignal(bool)
+    curve_sample_points_changed = pyqtSignal(bool)
     hint_visibility_changed = pyqtSignal(bool)
 
     _LABELS = (
@@ -1382,6 +1393,21 @@ class CursorDisplayPopover(QFrame):
         ring_row.addStretch()
         ring_row.addWidget(self._sample_rings)
         layout.addLayout(ring_row)
+        points_row = QHBoxLayout()
+        self._curve_sample_points = PillSwitch(
+            self, object_name="cursorCurveSamplePoints", accessible_name=hints.CURSOR_CURVE_POINTS_LABEL,
+        )
+        self._curve_sample_points.setFocusPolicy(Qt.StrongFocus)
+        self._curve_sample_points.toggled.connect(self.curve_sample_points_changed)
+        self._curve_sample_points_label = PillSwitchLabel(
+            hints.CURSOR_CURVE_POINTS_LABEL, self._curve_sample_points, self,
+            object_name="cursorDisplayRingLabel",
+        )
+        points_row.addWidget(self._curve_sample_points_label)
+        points_row.addStretch()
+        points_row.addWidget(self._curve_sample_points)
+        layout.addLayout(points_row)
+        self.set_curve_sample_points_available(False)
         layout.addWidget(self._separator())
 
         group = QLabel("双游标", self)
@@ -1471,6 +1497,18 @@ class CursorDisplayPopover(QFrame):
         old = check.blockSignals(True)
         check.setChecked(bool(visible))
         check.blockSignals(old)
+
+    def set_curve_sample_points_available(self, available: bool) -> None:
+        self._curve_sample_points.setEnabled(available)
+        note = "缩放到采样点间距可辨时显示原始记录" if available else hints.CURSOR_CURVE_POINTS_UNAVAILABLE
+        self._curve_sample_points.setToolTip(note)
+        self._curve_sample_points_label.setToolTip(note)
+
+    def set_curve_sample_points_checked(self, checked: bool) -> None:
+        switch = self._curve_sample_points
+        blocked = switch.blockSignals(True)
+        switch.setChecked(checked)
+        switch.blockSignals(blocked)
 
     def set_hint_visible(self, visible: bool) -> None:
         self._hint_visible = bool(visible)

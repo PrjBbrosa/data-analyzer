@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 
 from .io.file_data import build_time_axis_provenance, time_axis_spacing_stats
+from .sampling_estimate import estimate_sampling
 from .signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
 
 
@@ -57,14 +58,25 @@ def prepare_analysis_time_axis(
     else:
         reason = 'manual'
         method = 'specified_fs'
-    provenance = build_time_axis_provenance(
-        axis, fs, target_fs, reason=reason, original_time_source=time_source,
-        method=method,
-    ).to_dict()
-    provenance['scope'] = 'analysis'
+    provenance = analysis_rebuild_provenance(
+        axis, fs, target_fs, reason=reason, time_source=time_source, method=method,
+    )
     origin = float(axis[0]) if axis.size else 0.0
     rebuilt = origin + np.arange(axis.size, dtype=float) / target_fs if materialize else axis
     return rebuilt, target_fs, provenance
+
+
+def analysis_rebuild_provenance(axis, fs, target_fs, *, reason, time_source, method=None,
+                                estimate=None):
+    """Describe reconstruction against the original timestamps of this selection."""
+    if estimate is None:
+        estimate = estimate_sampling(axis, include_drift=False)
+    facts = build_time_axis_provenance(
+        axis, fs, target_fs, reason=reason, original_time_source=time_source, method=method,
+    ).to_dict()
+    facts["scope"] = "analysis"
+    facts["gap_count"] = estimate.gap_count if estimate.fs is not None else None
+    return facts
 
 
 # Inspector Fs fields keep two decimals (QDoubleSpinBox default), so a field

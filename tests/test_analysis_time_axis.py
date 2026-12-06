@@ -117,3 +117,13 @@ def test_a_field_rounded_to_two_decimals_still_reads_as_the_file_estimate():
     _rebuilt, fs, facts = prepare_analysis_time_axis(axis, 499.98, default_fs=file_fs)
     assert fs == file_fs
     assert facts['method'] == 'segment_mean'
+
+
+def test_rebuilt_analysis_provenance_records_gaps_in_this_selection():
+    time = 10 + np.arange(1000) / 1000.0
+    time[500:] += 1.0
+    rebuilt, fs, facts = prepare_analysis_time_axis(time, 1000.0)
+    assert facts["gap_count"] == 1
+    assert rebuilt[-1] == pytest.approx(10.999)
+    assert fs == 1000.0
+    assert prepare_analysis_time_axis(time[:500], fs)[2] is None

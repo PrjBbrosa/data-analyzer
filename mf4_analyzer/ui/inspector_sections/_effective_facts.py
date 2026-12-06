@@ -212,6 +212,10 @@ def format_effective_facts(facts) -> list[str]:
         rows.append(("有效时间范围", f"{start} – {end} s"))
 
     time_axis = _fact(facts, "time_axis")
+    if isinstance(time_axis, Mapping):
+        gap_count = _fact_number(time_axis, "gap_count", "g")
+        if gap_count is not None:
+            rows.append(("记录断档", gap_count))
     jitter_text = (
         _fact_number(time_axis, "relative_jitter", ".3g")
         if isinstance(time_axis, Mapping) else None

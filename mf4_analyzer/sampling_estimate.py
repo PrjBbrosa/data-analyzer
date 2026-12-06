@@ -83,13 +83,14 @@ def _segment_drift(time_f, start, stop) -> float:
     return worst / mean_dt
 
 
-def estimate_sampling(time) -> SamplingEstimate:
+def estimate_sampling(time, *, include_drift=True) -> SamplingEstimate:
     """Mean sampling rate of ``time``, ignoring recording gaps.
 
     The stamps are split at intervals longer than ``GAP_FACTOR`` times the
     median interval. ``fs = sum(n_seg - 1) / sum(span_seg)``: the mean
     interval inside the segments. Single-record segments contribute
     nothing. Nothing is refused for drift: see the module docstring.
+    Callers that only need clock and gap facts can skip the drift probe.
     """
     time_f = np.asarray(time, dtype=np.float64)
     if time_f.ndim != 1 or time_f.shape[0] < 2 or not np.all(np.isfinite(time_f)):
@@ -110,7 +111,8 @@ def estimate_sampling(time) -> SamplingEstimate:
             continue
         intervals += stop - start - 1
         span += float(time_f[stop - 1] - time_f[start])
-        drift = max(drift, _segment_drift(time_f, start, stop))
+        if include_drift:
+            drift = max(drift, _segment_drift(time_f, start, stop))
     if intervals == 0 or span <= 0:
         return UNKNOWN
     fs = intervals / span

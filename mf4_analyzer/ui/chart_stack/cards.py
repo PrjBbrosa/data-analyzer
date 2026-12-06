@@ -1410,12 +1410,10 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         self._cursor_display_popover.visibility_changed.connect(
             self._on_cursor_display_popover_visibility_changed
         )
-        canvas.cursor_time_axis_changed.connect(
-            self._cursor_display_popover.set_time_axis_available
-        )
-        self._cursor_display_popover.set_time_axis_available(
-            canvas.cursor_uses_time_axis()
-        )
+        self._cursor_settings_canvas_provider = None
+        canvas.cursor_time_axis_changed.connect(self.refresh_cursor_settings_capabilities)
+        canvas.chart_rebuilt.connect(self.refresh_cursor_settings_capabilities)
+        self.refresh_cursor_settings_capabilities()
         self._cursor_display_settings_btn = QToolButton(self.toolbar)
         self._cursor_display_settings_btn.setObjectName(
             "cursorDisplaySettingsButton"
@@ -1644,13 +1642,23 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
     def close_cursor_display_popover(self):
         self._cursor_display_popover.hide()
 
+    def set_cursor_settings_canvas_provider(self, provider):
+        self._cursor_settings_canvas_provider = provider
+
+    def refresh_cursor_settings_capabilities(self, *_args):
+        provider = self._cursor_settings_canvas_provider
+        canvas = self.canvas if provider is None else provider()
+        popover = self._cursor_display_popover
+        popover.set_time_axis_available(canvas.cursor_uses_time_axis())
+        popover.set_curve_sample_points_available(canvas.supports_sample_points())
+
     def _toggle_cursor_display_popover(self, _checked=False):
         popover = self._cursor_display_popover
         if popover.isVisible():
             popover.hide()
             return
         popover.set_options(self._cursor_display_options)
-        popover.set_time_axis_available(self.canvas.cursor_uses_time_axis())
+        self.refresh_cursor_settings_capabilities()
         popover.show_for(
             self._cursor_display_settings_btn,
             self._cursor_mode,

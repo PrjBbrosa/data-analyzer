@@ -328,6 +328,7 @@ lesson by default.
 | [FFmpeg 探测拒收严格周期 WAV](import-ffmpeg-probe-periodic-wav.md) | 改音频导入、升级 `av`/FFmpeg，或音频导入报 `EOFError`/`InvalidDataError` 而文件本身完好。 | `.venv/bin/python -m pytest tests/test_audio_loader.py -q` |
 | [pytest 9.2 approx 不接受嵌套](test-pytest-approx-no-nested.md) | 写嵌套数值比较，或升级 pytest 后一批用例报 `approx() does not support nested data structures`。 | `.venv/bin/python -m pytest tests/test_approx_nested_helper.py -q` |
 | [别全局 patch time.sleep](test-global-sleep-patch-catches-daemon-threads.md) | 用例 monkeypatch `time.sleep` 计数停顿，或只在 `run_test_gate` 全量里偶发红、spy 里堆满相同小数值。 | `.venv/bin/python -m pytest tests/test_extension_transaction.py tests/test_run_test_gate.py -q -k 'contention or stack_watcher'` |
+| [时域曲线声明测量点来源](time-cursor-sample-provenance.md) | 导入格式把多路数据对齐到共轴，或计算曲线进入时域画布。 | See lesson |
 
 ## Selection Rules
 

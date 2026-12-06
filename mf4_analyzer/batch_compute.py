@@ -42,7 +42,9 @@ from .signal.fft import (
     build_fft_effective_facts,
     unconstrained_window_nfft,
 )
-from .io.file_data import build_time_axis_provenance, time_axis_spacing_stats
+from .analysis_time_axis import analysis_rebuild_provenance
+from .io.file_data import time_axis_spacing_stats
+from .sampling_estimate import estimate_sampling
 from .signal.frf import (
     FrfCancelled,
     FrfParams,
@@ -262,19 +264,20 @@ def prepare_frf_task(fd, input_channel: str, output_channel: str, params) -> Pre
         raise BatchFrfDataError("FRF time must be strictly increasing")
     relative_jitter, _dt_min, _dt_max = spacing
     if relative_jitter > DEFAULT_TIME_JITTER_TOLERANCE:
-        suggested = suggest_fs_from_time_axis(time, fs)
+        estimate = estimate_sampling(time)
+        suggested = estimate.fs if estimate.fs is not None else fs
         if not (np.isfinite(suggested) and suggested > 0.0):
             raise BatchFrfDataError(
                 "FRF time is non-uniform and no valid Fs could be suggested"
             )
-        time_axis_facts = build_time_axis_provenance(
+        time_axis_facts = analysis_rebuild_provenance(
             time,
             fs,
             suggested,
             reason="auto_nonuniform",
-            original_time_source=time_source,
-            n_samples=int(time.size),
-        ).to_dict()
+            time_source=time_source,
+            estimate=estimate,
+        )
         time = np.arange(len(time), dtype=float) / float(suggested)
         fs = float(suggested)
         adapter_warnings.append(
@@ -630,7 +633,8 @@ def uniform_time_axis_for_spectrogram(time, fs, length):
         relative_jitter = float("nan")
     else:
         relative_jitter, _dt_min, _dt_max = spacing
-    suggested = suggest_fs_from_time_axis(time_arr, fs)
+    estimate = estimate_sampling(time_arr)
+    suggested = estimate.fs if estimate.fs is not None else fs
     if not (np.isfinite(suggested) and suggested > 0):
         suggested = fs
     suggested = float(suggested)
@@ -638,14 +642,14 @@ def uniform_time_axis_for_spectrogram(time, fs, length):
         "时间轴已按建议 Fs 自动重建为均匀网格（"
         f"relative_jitter={relative_jitter:.6g} → Fs={suggested:g}）"
     )
-    time_axis = build_time_axis_provenance(
+    time_axis = analysis_rebuild_provenance(
         time_arr,
         fs,
         suggested,
         reason="auto_nonuniform",
-        original_time_source="",
-        n_samples=int(time_arr.size),
-    ).to_dict()
+        time_source="",
+        estimate=estimate,
+    )
     return UniformTimeAxisResult(
         np.arange(len(time_arr), dtype=float) / suggested,
         suggested,

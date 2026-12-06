@@ -453,3 +453,43 @@ def test_batch_filter_on_a_uniform_clock_keeps_the_given_rate():
     )
     assert result.effective["filter"]["clock"]["clock"] == "uniform"
     assert result.effective["filter"]["clock"]["effective_fs"] == 200.0
+
+
+@pytest.mark.parametrize("sampling", [
+    {"sample_mode": "original"},
+    {"sample_mode": "decimate", "decimation_factor": 2},
+    {"sample_mode": "target_fs", "target_fs": 500.0},
+])
+def test_batch_filter_checks_acquisition_gap_before_sampling(sampling):
+    time = np.arange(1000) / 1000.0
+    time[500:] += 1
+    signal = np.sin(time)
+    params = {"time_preprocess": sampling, "filter": _low_pass(30)}
+    with pytest.raises(ValueError, match="断档"):
+        preprocess_batch_signal(signal, time, 1000, params)
+    params["time_range"] = [0.0, 0.499]
+    assert preprocess_batch_signal(signal, time, 1000, params).signal.size > 0
+
+
+def test_batch_sampling_without_user_filter_discloses_gap():
+    time = np.arange(1000) / 1000.0
+    time[500:] += 1
+    result = preprocess_batch_signal(np.sin(time), time, 1000, {
+        "time_preprocess": {"sample_mode": "decimate", "decimation_factor": 2},
+    })
+    assert result.effective["sampling"]["gap_count"] == 1
+    assert result.effective["sampling"]["max_gap_s"] == pytest.approx(1.001)
+    assert any("断档内为插值点" in message for message in result.warnings)
+
+
+def test_batch_filter_uses_target_rate_after_admitting_raw_clock():
+    time = _burst_receive_stamps()
+    result = preprocess_batch_signal(np.sin(time), time, 500, {
+        "time_preprocess": {"sample_mode": "target_fs", "target_fs": 200},
+        "filter": _low_pass(30),
+    })
+    facts = result.effective["filter"]
+    assert facts["clock"]["clock"] == "jittered"
+    assert facts["clock"]["effective_fs"] == pytest.approx(500, rel=1e-3)
+    assert facts["effective_fs"] == 200
+    np.testing.assert_allclose(np.diff(result.time), 1 / 200)

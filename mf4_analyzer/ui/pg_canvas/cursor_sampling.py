@@ -76,7 +76,7 @@ def _point(axis, values, position, mode):
     )
 
 
-def read_at_x(times, values, measured_mask, x, *, policy, axes=None):
+def read_at_x(times, values, measured_mask, x, *, policy, axes=None, computed=False, aligned=None):
     """Read at x. Pass prepared axes to reuse validation, filtering and sorting."""
     if policy not in ("nearest_measured", "exact_measured", "interpolated"):
         raise ValueError(f"Unknown cursor sampling policy: {policy}")
@@ -85,7 +85,12 @@ def read_at_x(times, values, measured_mask, x, *, policy, axes=None):
     if axes is None:
         axes = prepare_sample_axes(times, values, measured_mask)
     measured = axes.measured
-    axis = axes.finite if policy == "interpolated" else measured
+    if computed and policy == "exact_measured":
+        return NO_SAMPLE
+    if policy == "exact_measured":
+        axis = measured
+    else:
+        axis = axes.finite if computed or aligned or policy == "interpolated" else measured
     stamps = axis.times
     count = len(stamps)
     if not count:
@@ -93,13 +98,23 @@ def read_at_x(times, values, measured_mask, x, *, policy, axes=None):
 
     right = int(stamps.searchsorted(x))
     exact = right < count and stamps[right] == x
+    if computed:
+        index = right if exact or right == 0 else right - 1
+        if not exact and 0 < right < count and stamps[right] - x < x - stamps[index]:
+            index = right
+        return _point(axis, axes.values, index, "computed")
     if policy == "exact_measured":
         return _point(axis, axes.values, right, "sample") if exact else NO_SAMPLE
 
     if x < stamps[0] or x > stamps[-1]:
         return _point(axis, axes.values, 0 if right == 0 else count - 1, "endpoint_hold")
 
-    if policy == "nearest_measured":
+    if aligned == "held" and not (exact and (axes.mask is None or axes.mask[axis.source_index(right)])):
+        index = right if exact else right - 1
+        mode = "endpoint_hold" if not len(measured.times) or x < measured.times[0] else "zero_order_hold"
+        return _point(axis, axes.values, index, mode)
+
+    if policy == "nearest_measured" and not aligned:
         left = right - 1
         index = right if exact or stamps[right] - x < x - stamps[left] else left
         return _point(axis, axes.values, index, "sample")

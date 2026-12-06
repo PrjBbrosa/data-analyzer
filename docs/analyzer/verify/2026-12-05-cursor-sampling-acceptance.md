@@ -29,3 +29,19 @@ Cocoa，Qt 5，2×。TraceLab 主窗口通过实际导入入口打开两份生�
 | Windows 上的 Alt | **未验证**，本机为 macOS。已列入 Windows 打包验收：单按 Alt 不应激活任何菜单；按住 Alt 悬停时不应吸附 |
 
 [验收脚本](../../../.state/cursor-snap-radius/test_cocoa_snap_radius.py) · [逐步读数](../../../.state/cursor-snap-radius/cocoa-acceptance.json) · [分屏阶梯图](../../../.state/cursor-snap-radius/subplot-staircase.svg) · [叠加阶梯图](../../../.state/cursor-snap-radius/overlay-staircase.svg) · [Option 自由停放截图](../../../.state/cursor-snap-radius/subplot-option-free.png) · [双游标截图](../../../.state/cursor-snap-radius/subplot-dual-gap.png) · 悬停读数 `.state/cursor-snap-radius/hover-{base,after}-{1,2}.json`
+
+## 2026-12-06 · 时域游标来源与采样点偏好
+
+Cocoa 实际控件，Qt 5，设备像素比 2。用真实 BLF、DBC 和 MF4 文件，经适配器和主窗口绘图数据构建进入 ChartStack。使用 QTest 向 viewport 发送鼠标移动和方向键事件。
+
+| 检查 | 结果 |
+| --- | --- |
+| CAN 首帧前、两帧之间、精确帧上 | 0.02009 s 显示端点保持，0.24983 s 显示保持值，两处均为 0 个圆。0.375 s 精确命中，显示 1 个圆 |
+| 共轴 MF4 慢通道和低通伴随 | 慢通道 10 ms 处读 0 ms 的实测值，低通行显示「计算值」，圆只出现在原曲线 |
+| 原生 MF4 裁剪到 0.25–0.75 s | 在末点按三次方向键，游标保持 0.75 s |
+| 左右窗格横轴对调并切换焦点 | 圆圈开关和 Option 提示跟随当前窗格 |
+| 恢复旧采样点偏好 | 从旧值关闭启动，浮层开启后原生 MF4 进入点绘制。浮层为 292 × 258 逻辑像素 |
+| 24 通道 × 15 万点悬停 | 分发 p95 2.049 ms，较上次 1.963 ms 增加 4.4%，低于 10% 上限。含重绘的 p95 为 24.924 ms |
+| BLF 首次计算来源 | 合成错位时钟的 150,000 行参考轴和 37,500 条原始记录，30 次冷计算中位 0.394 ms。来源数组 300,000 字节，在绘图数据构建阶段缓存，悬停读取缓存 |
+
+[探针](../../../.state/time-cursor-followup/cocoa.py) · [读数](../../../.state/time-cursor-followup/cocoa.json) · [悬停耗时](../../../.state/time-cursor-followup/hover.json) · [CAN 命中](../../../.state/time-cursor-followup/can-frame.png) · [滤波读数](../../../.state/time-cursor-followup/computed.png) · [浮层](../../../.state/time-cursor-followup/native-points-settings.png) · [分屏 Custom X](../../../.state/time-cursor-followup/split-custom-x.png)
