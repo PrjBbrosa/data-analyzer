@@ -841,6 +841,17 @@ AUDIO_VIDEO_EXTS = {
     '.mp3', '.m4a', '.aac', '.wav', '.flac',
 }
 
+# Demuxer named by each media suffix. Used only as a fallback when FFmpeg's
+# content probe rejects a file: FFmpeg 8 (PyAV 19) misreads some strictly
+# periodic PCM WAVs (e.g. a 1 kHz @ 48 kHz calibrator tone) as another format
+# and av.open raises EOFError. Probing stays first so a mislabelled suffix is
+# still decoded by what the bytes say.
+AUDIO_VIDEO_DEMUXERS = {
+    '.mp4': 'mov', '.mov': 'mov', '.m4v': 'mov', '.m4a': 'mov',
+    '.mkv': 'matroska', '.mp3': 'mp3', '.aac': 'aac',
+    '.wav': 'wav', '.flac': 'flac',
+}
+
 # Product default for decoded audio/video tracks. PCM containers do not
 # carry a sound-pressure calibration; this is an explicit NVH convention
 # so the channel tree shows a unit and Auto dB reference can resolve to
@@ -1314,7 +1325,18 @@ class DataLoader:
                 optional_native_import_message("av", adapter_key="media")
             ) from exc
 
-        container = av.open(str(fp))
+        try:
+            container = av.open(str(fp))
+        except av.error.FFmpegError as probe_error:
+            demuxer = AUDIO_VIDEO_DEMUXERS.get(Path(fp).suffix.lower())
+            if demuxer is None:
+                raise
+            # One retry with the suffix's demuxer; if that also fails, the
+            # probe's original error is the one the user sees.
+            try:
+                container = av.open(str(fp), format=demuxer)
+            except av.error.FFmpegError:
+                raise probe_error from None
         stream = None
         container_name = ''
         codec_name = ''

@@ -834,30 +834,33 @@ def test_analyzer_main_window_has_public_load_file(qtbot):
     # private _load_one body.
 
 
-def test_analyzer_load_file_delegates_to_load_one(qtbot, monkeypatch):
-    """``MainWindow.load_file`` delegates to the private ``_load_one``
-    flow — the only Analyzer-side modification authorized by Stage 5.
+def test_analyzer_load_file_uses_the_ordinary_open_route(qtbot, monkeypatch):
+    """``MainWindow.load_file`` is the public Cockpit → Analyzer handoff.
+
+    Since a997b151 it routes one path through the ordinary open flow
+    (``_open_data_paths`` → ``_start_import_paths``: status-bar progress,
+    reuse of an idle reader), the same as the file picker and drag-drop,
+    and no longer through the private ``_load_one``.
     """
     from mf4_analyzer.ui.main_window import MainWindow
 
     win = MainWindow()
     qtbot.addWidget(win)
-    captured: list[tuple[str, object]] = []
+    captured: list[tuple[list, dict]] = []
 
-    def _load_one(fp, *, progress_callback=None, notify=True):
-        # ``notify`` is F11's per-file toast gate; single-file load keeps True.
-        captured.append((fp, progress_callback, notify))
+    def _start_import_paths(paths, **kwargs):
+        captured.append((list(paths), kwargs))
 
+    def _load_one(*_args, **_kwargs):
+        raise AssertionError("load_file must not bypass the ordinary open route")
+
+    monkeypatch.setattr(win, "_start_import_paths", _start_import_paths)
     monkeypatch.setattr(win, "_load_one", _load_one)
     win.load_file("/tmp/some.mf4")
-    assert captured[0][0] == "/tmp/some.mf4"
-    assert callable(captured[0][1])
-    assert captured[0][2] is True
+    assert captured == [(["/tmp/some.mf4"], {"allow_head_hdf_attempt": True})]
     # Also accepts a Path.
     win.load_file(Path("/tmp/another.mf4"))
-    assert captured[-1][0] == str(Path("/tmp/another.mf4"))
-    assert callable(captured[-1][1])
-    assert captured[-1][2] is True
+    assert captured[-1] == ([str(Path("/tmp/another.mf4"))], {"allow_head_hdf_attempt": True})
 
 
 # ---------------------------------------------------------------------------

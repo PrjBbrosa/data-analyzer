@@ -258,6 +258,27 @@ quality.py。
 | `scripts/select_test_gate.py --files mf4_analyzer/ui/pg_canvas/cursor.py --no-event-summary` | `29f1d601` 报 `KeyError: 'kind'` | 工具回归。广义覆盖待复核条目补全台账所需的变更类型和处理说明，测试覆盖 CLI 使用的格式化路径。 |
 | `test_quickref.py::test_secondary_copy_stays_scannable` | `29f1d601` 通过 | 发版后文案回归。`df9f075b` 后越过 160 字上限，由 `9177cae2` 收紧。 |
 
+### 2026-12-06 全量既有红分诊
+
+`8cd9c4ed` 全量（`docs/analyzer/reviews/2026-12-06-full-suite-slowness-and-crash-report.md` §4）留下的 33 条红，逐条分诊与处理见
+`docs/analyzer/plans/2026-12-06-full-suite-known-red-triage-plan.md`。除 extension contention 一条外，全部单跑确定性复现，不是顺序污染。
+`.venv` 2026-12-04 升级（pytest 9.2.0、PyAV 19.0.2 / FFmpeg libavformat 63、numpy 2.5.5、pandas 3.1.2）直接引出其中 8 条。
+
+| 类别 | 条数 | 处理 |
+| --- | ---: | --- |
+| pytest 9.2 拒绝嵌套 `approx` | 7 | 测试侧。新增 `tests/_helpers/approx_nested.py`（形状与长度必须一致，叶子用一次 `pytest.approx`，容差不变）。 |
+| 替身 / harness 签名过期 | 5 | 测试侧。task4 探针补 `time_range=` 并加签名一致性断言；FRF 两条改走 `_frf_canonical_params`；UltraView harness 按协调器分流 `AuthorNudgeIntent`。 |
+| 产品有意改了契约 | 17 | 测试侧。schema 7、`ProjectDocument.recovery`、`≈` 前缀、「无数据」行、P 固定吸附后读数、Fs 字段（段均值）、整文件一次准入、FFT 时频合并文案、`load_file` 走普通打开、横坐标 QWidget 组。View 切换重入 4 条：`deca6de4` 后恢复不再 pump，注入点改到 `_plot_time_on_canvas` 并断言注入确实发生；另钉「恢复零 pump」。 |
+| gate 下的抖动 | 1 | 测试设施。`run_test_gate.py` 注入插件的栈转储线程用 `time.sleep(0.05)` 轮询，用例全局 patch `time.sleep` 后它空转刷满 spy；watcher 改 `Event.wait`，用例只 patch 被测模块的 `time`。 |
+| WAV 打不开 | 1 | 产品缺陷。FFmpeg 8 把严格周期 PCM WAV 误探测成别的格式；探测失败后按扩展名 demuxer 重试一次，仍失败抛原始错误。 |
+| QSS 色值 216 > 208 | 1 | 产品。3 个 dE ≤ 1.0 合并，5 个并入最近既有写法或语义 token；上限不变。Cocoa 前后对比：`docs/analyzer/verify/2026-12-06-known-red-visual/`。 |
+| FRF「异采样」行 18 px | 1 | 产品。行放进 32 px 外壳，测试把它纳入 36 px 节奏。 |
+
+顺带：`_order_rpm_for(t_sig=None)` 非原生分支恢复按时间范围裁剪（生产调用都带 `t_sig`，用户不可见）；`load_file` docstring 更新。
+
+验证：同一 HEAD、同一工作区的全量 `.state/test-runs/20261206T045918-pid16512/` 完整跑完，原 33 条全部通过；7 条失败都是当次挂的诊断探针被子进程继承造成的，去掉后单跑全绿。前一次全量在 98% 处于 `qApp.setStyleSheet` 段错误一次、未复现，记入报告 §6 待查。
+
+
 ## 7. 处置
 
 按严重度收敛为 7 个修复 Task,由

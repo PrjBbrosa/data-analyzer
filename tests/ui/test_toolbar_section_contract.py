@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import QMenu, QToolButton, QWidgetAction
 
 from mf4_analyzer.ui.chart_stack import ChartStack
 from mf4_analyzer.ui.pg_canvas import context_menu as context_menu_module
+from tests._helpers.approx_nested import approx_nested
 
 import numpy as np
 
@@ -295,7 +296,7 @@ def test_duplicate_source_labels_keep_independent_y_history(qapp, stack):
     toolbar._restore_view(snap)
 
     restored = [tuple(pair[0].get_ylim()) for _key, _label, pair in pairs]
-    assert restored == pytest.approx(original)
+    assert restored == approx_nested(original)
     assert restored[0] != pytest.approx((1000, 2000))
 
 
@@ -320,7 +321,7 @@ def test_ambiguous_display_name_snapshot_does_not_guess(qapp, stack):
     toolbar._restore_view({"same": ((0.0, 1.0), (50.0, 80.0))})
 
     after = [tuple(pair[0].get_ylim()) for _key, _label, pair in pairs]
-    assert after == pytest.approx(before)
+    assert after == approx_nested(before)
 
 
 def test_pending_gesture_can_go_back_immediately(qapp, stack):

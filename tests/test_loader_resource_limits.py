@@ -145,17 +145,36 @@ def test_audio_shape_mismatch_is_not_reshaped_or_truncated(monkeypatch, shape):
 
 def test_head_rpm_injection_admitted_before_interp(tmp_path, monkeypatch):
     from tests._helpers.head_hdf_factory import write_head_hdf
-    from mf4_analyzer.io.head_hdf import parse_head_hdf
     path = write_head_hdf(tmp_path / "rpm.hdf", n_scans=4, channels=[
         {"name": "acc", "factor": 2, "samples": np.arange(8.), "quantity": "acceleration", "unit": "m/s2", "calibration": 1.},
         {"name": "rpm", "factor": 1, "samples": np.arange(4.) + 1., "quantity": "speed of rotation", "unit": "deg/s", "calibration": 1.},
     ])
+    # Since df9f075b the HEAD reader admits the whole file once, up front
+    # (parse_head_hdf(_admit_layout=...)), RPM injection included. So the
+    # edge is the full-load reservation: one byte short must refuse before
+    # any interpolation runs; exactly enough must load and interpolate.
+    real_interp = np.interp
+    interp_calls = []
+
+    def counting_interp(*args, **kwargs):
+        interp_calls.append(1)
+        return real_interp(*args, **kwargs)
+
+    monkeypatch.setattr(np, "interp", counting_interp)
     with budget_context(_limits()) as budget:
-        parse_head_hdf(path)
-        parsed = budget.used_bytes
-    monkeypatch.setattr(np, "interp", _forbidden)
-    with budget_context(_limits(parsed)), pytest.raises(ImportResourceError):
         DataLoader.load_hdf(path)
+        full = budget.used_bytes
+    assert interp_calls, "fixture must exercise the RPM injection path"
+
+    monkeypatch.setattr(np, "interp", _forbidden)
+    with budget_context(_limits(full - 1)), pytest.raises(ImportResourceError):
+        DataLoader.load_hdf(path)
+
+    interp_calls.clear()
+    monkeypatch.setattr(np, "interp", counting_interp)
+    with budget_context(_limits(full)):
+        DataLoader.load_hdf(path)
+    assert interp_calls
 
 
 def test_can_frame_batch_retains_warnings_and_legacy_callback(tmp_path, monkeypatch):

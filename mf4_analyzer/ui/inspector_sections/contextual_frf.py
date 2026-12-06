@@ -24,6 +24,7 @@ from ...signal.analysis_defaults import (
     ANALYSIS_WINDOW_CANDIDATES,
     DEFAULT_COHERENCE_THRESHOLD,
 )
+from ...ui_kit.control_style import CONTROL_HEIGHTS
 from ...ui_kit.icons import Icons
 from ...ui_kit.motion import POLICY_LIGHT
 from ..widgets.pill_switch import PillSwitch
@@ -230,7 +231,19 @@ class FrfContextual(QWidget):
             "不同采样率时，勾选后才把较快的一侧滤到较慢的采样率。"
             "只支持同一起点的整数倍；非整数比和分数延时保持不计算。"
         )
-        compute_form.addRow("异采样:", self.chk_align_then_compute)
+        # Hosted on the 32 px base track so this row keeps the compute
+        # form's 36 px rhythm (32 px field + 4 px spacing) like its peers.
+        align_host = QWidget(params_card)
+        align_host.setObjectName("frfAlignThenComputeRow")
+        align_host.setAttribute(Qt.WA_StyledBackground, False)
+        align_host.setFixedHeight(CONTROL_HEIGHTS["base"])
+        align_host.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        align_row = QHBoxLayout(align_host)
+        align_row.setContentsMargins(0, 0, 0, 0)
+        align_row.setSpacing(0)
+        align_row.addWidget(self.chk_align_then_compute, 0, Qt.AlignVCenter)
+        align_row.addStretch(1)
+        compute_form.addRow("异采样:", align_host)
 
         self.spin_overlap = _no_buttons(QSpinBox(params_card))
         self.spin_overlap.setRange(0, 95)

@@ -1049,12 +1049,13 @@ class ProjectIOMixin:
         Contract / Analyzer Handoff pins the contract:
 
         - Public method, accepts ``str | Path``.
-        - Thin wrapper around the existing private ``_load_one(fp)`` flow.
-        - Cockpit MUST NOT call ``_load_one`` directly.
+        - Cockpit MUST NOT call the private import helpers directly.
 
-        The delegated transaction also performs the shared post-load attachment
-        step used by every supported source format and surfaces the same
-        bottom progress indicator as file-picker and drag-drop imports.
+        The path goes through the ordinary open route (``_open_data_paths``
+        → ``_start_import_paths``; spec 2026-11-25 ordinary file open), the
+        same as file-picker and drag-drop imports: duplicate/heavy-load
+        checks, the shared post-load attachment step, and the bottom
+        status-bar progress.
         """
         self._open_data_paths([str(path)])
 

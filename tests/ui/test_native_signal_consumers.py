@@ -1767,8 +1767,12 @@ def test_ordinary_hover_and_direct_read_use_same_nearest_sample(qapp):
         assert canvas._cursor._cursor_line_items[0].value() == pytest.approx(0.4, abs=0.01)
         reading = canvas.evaluate_single_cursor(0.4)[0]
         projection = _project((reading,), mini=False)
-        assert projection.blocks[0].table_rows[0].metric_texts == ("1",)
+        # A nearest-sample (not exact) reading is marked ≈ and explained in
+        # the sample tooltip (76004b17).
+        assert projection.blocks[0].table_rows[0].metric_texts == ("≈ 1",)
         assert "Δt −400 ms" in projection.html
+        assert "Δt −400 ms" in projection.sample_tooltip
+        assert "≈ 取最近实测点" in projection.sample_tooltip
     finally:
         canvas.close()
 

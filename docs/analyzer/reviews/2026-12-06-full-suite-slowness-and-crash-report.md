@@ -92,5 +92,6 @@
 
 1. `test_inspector.py` 留下约 1,300 个控件，来源是产品弹层没有指定父对象，修复要改产品代码。
 2. 第 4 节列出的既有红需要分别归属和修复，其中 `test_view_switch_reentrancy.py` 的 4 条是第一次在全量里出现。
+   **2026-12-06 已处理**：30 条测试侧、3 条产品侧，全部修复，见 `../plans/2026-12-06-full-suite-known-red-triage-plan.md` §7。复跑全量时出现过一次段错误（98%，`tests/ui_kit/test_motion_button.py` fixture 的 `qApp.setStyleSheet`），下一次未复现；当时存活约 2,700 个控件，与第 1 项同类，并入第 1 项一起查。
 3. 可选加固：`_forget_tool_dialog_if_current` 不再依赖 `sender()`，改为连接时用 `functools.partial` 绑定对象身份。根因已经修掉，这一项不紧急。
 4. 两个 worktree 留在 `.state/full-suite-leak/` 供复用：`snapshot`（`7e957c1e` + 修复）和 `baseline`（干净的 `96fe8ed3`）。不再需要时用 `git worktree remove` 清理。

@@ -533,19 +533,23 @@ def test_filedata_full_time_scan_runs_off_gui_thread(qtbot, monkeypatch):
     axis = np.arange(50_000.) * .01
     result = (pd.DataFrame({'Time': axis, 'sig': axis}), ['Time', 'sig'], {})
     window, errors = _main_window(qtbot, monkeypatch, lambda *a, **k: result)
-    original = np.median
+    from mf4_analyzer.io.file_data import FileData
+    original = FileData._adopt_time_column_rate
     observed = []
 
-    def median(values, *args, **kwargs):
-        if np.size(values) == 49_999:
+    # The full time-column scan is the segment-mean rate estimate
+    # (2026-12-05; it replaced the np.median the old probe hooked).
+    def adopt(self, values):
+        if np.size(values) == 50_000:
             observed.append(QThread.currentThread() is window.thread())
-        return original(values, *args, **kwargs)
+        return original(self, values)
 
-    monkeypatch.setattr(np, 'median', median)
+    monkeypatch.setattr(FileData, '_adopt_time_column_rate', adopt)
     window._load_one('samples.csv')
     qtbot.waitUntil(lambda: not window._imports.busy)
     print('FILEDATA_SCAN ' + json.dumps(dict(gui_thread=observed, samples=len(axis), errors=len(errors))))
-    assert observed and not any(observed)
+    assert observed, 'probe never saw the full scan: re-aim it at the current entry'
+    assert not any(observed)
 
 
 def test_failed_restore_drops_previous_project_save_target(qtbot, monkeypatch, tmp_path):

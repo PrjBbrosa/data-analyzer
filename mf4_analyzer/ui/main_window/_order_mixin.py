@@ -152,6 +152,13 @@ class OrderMixin:
                 return None
             rpm = np.asarray(fd.data[ch].values, dtype=float)
             t_rpm = fd.time_array
+            if t_sig is None and time_range is not None:
+                # Without a signal axis the speed must already match the
+                # range-gated signal sample for sample (the native branch
+                # gets this from read_signal's span). With t_sig, the full
+                # series is kept so prepare_order_speed can cover the edges.
+                t_rpm, rpm = self._mask_time_range(
+                    t_rpm, rpm, time_range=time_range)
         if t_sig is None:
             from ...signal.numeric_precision import integers_exact_in_float64
             if getattr(fd, "is_native", False) and not integers_exact_in_float64(rpm):

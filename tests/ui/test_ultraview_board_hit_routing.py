@@ -9,13 +9,17 @@ from PyQt5.QtGui import QMouseEvent
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
 
-from mf4_analyzer.ui.chart_stack.ultraview.author_edits import apply_author_update
+from mf4_analyzer.ui.chart_stack.ultraview.author_edits import (
+    apply_author_intent,
+    apply_author_update,
+)
 from mf4_analyzer.ui.chart_stack.ultraview.author_geometry import board_point_to_pixels
 from mf4_analyzer.ui.chart_stack.ultraview.author_tools import (
     HIT_RESIZE_HANDLE,
     TOOL_DRAW,
     TOOL_SELECT,
     AuthorKey,
+    AuthorNudgeIntent,
 )
 from mf4_analyzer.ui.ultraview_state import (
     BoardBox,
@@ -111,7 +115,13 @@ def test_select_clicks_stroke_and_shows_ink_toolbar(qtbot):
 
 def _apply_updates(harness) -> None:
     def _on_update(intent) -> None:
-        apply_author_update(harness.board, intent)
+        # Mirror UltraViewCoordinator._on_author_update: a body drag emits an
+        # AuthorNudgeIntent on this signal and production routes it to the
+        # batch path (apply_author_intent), not apply_author_update.
+        if isinstance(intent, AuthorNudgeIntent):
+            apply_author_intent(harness.board, intent)
+        else:
+            apply_author_update(harness.board, intent)
         harness.page.set_board(harness.board)
 
     harness.page.author_update_requested.connect(_on_update)

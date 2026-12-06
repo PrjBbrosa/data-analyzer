@@ -66,13 +66,25 @@ switch starts a render whose OWN pump lets the queued `deleteLater` through, and
 the rest of that render touches destroyed children (`PillSwitch`,
 `ComputeProgressWidget`, `QStackedWidget` — measured, not hypothetical).
 
+(6) When the door moves, move the test's injection point with it, and make the
+injection provable. `deca6de4` (2026-11-19) stopped View restore from opening
+the progress bar (`defer_axis_finalize`), so the restore no longer pumps. The four
+tests that injected the nested switch through a patched `processEvents` then
+never fired; they sat red for weeks as "ordinary hook didn't fire" while the gate
+had no coverage at all (12-06 known-red triage). They now inject at
+`_plot_time_on_canvas` inside the restore and assert `fired == [True]` (the
+gate was busy when the nested switch landed), and a separate test pins "a View
+restore pumps zero times".
+
 Verification: `tests/ui/test_view_switch_reentrancy.py` — the pump-flags test
-fails on a bare `processEvents()`; the interleave/last-wins tests drive a real
-switch from inside the pump via a `QApplication` proxy and assert
-active/focused/navigator/canvas agree and no ViewState absorbed another's
-channels or window; the reframe test asserts an out-of-range View window paints
-curves instead of a blank chart, and the zoom test asserts a legitimate zoom is
-still restored verbatim.
+fails on a bare `processEvents()`; `test_view_restore_does_not_pump_the_event_loop`
+pins deca6de4; the interleave/last-wins/deferred/close tests land a real switch
+mid-restore via `_land_inside_restore` and assert it fired while the gate was
+busy, then that active/focused/navigator/canvas agree and no ViewState absorbed
+another's channels or window. Mutation check (12-06): letting `_switch_view`
+ignore the gate turns interleave/deferred/close red. The reframe test asserts an
+out-of-range View window paints curves instead of a blank chart, and the zoom
+test asserts a legitimate zoom is still restored verbatim.
 
 Offscreen is not a visual acceptance here: the real-window A/B lives in
 `docs/analyzer/verify/2026-08-15-view-switch-reentrancy/` (guard-off 0.217 % ink

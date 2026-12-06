@@ -904,7 +904,7 @@ def test_project_restore_preserves_explicit_manual_time_axis(
 
 def test_frf_completion_publishes_resident_effective_facts_and_warnings(qtbot):
     """spec §5.3/§13: a real low-segment run must leave a resident warning."""
-    from mf4_analyzer.signal.frf import FrfParams, compute_frf
+    from mf4_analyzer.signal.frf import compute_frf
 
     win, fid, state, time = _window_with_pair(qtbot)
     win.toolbar._set_mode("frf")
@@ -916,7 +916,9 @@ def test_frf_completion_publishes_resident_effective_facts_and_warnings(qtbot):
         frame["input"].to_numpy(),
         frame["output"].to_numpy(),
         fs=1000.0,
-        params=FrfParams(**ctx.compute_params()),
+        # Product path: the prepare-layer field (align_then_compute) is
+        # split off before FrfParams, exactly as the compute job does.
+        params=win._frf_canonical_params(state, 1000.0)[0],
         input_time=time,
         output_time=time,
     )

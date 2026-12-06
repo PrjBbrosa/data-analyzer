@@ -35,6 +35,11 @@ from tests.ui_kit._qss_parse import load_style_qss, strip_qss_comments
 # (fill vs. edge) rather than drift. Net distinct = 234.
 # UltraView selected-blue tokens live in the isolated ``ULTRAVIEW_QSS_TOKENS``
 # map shared by QSS and QPainter. Amber is warning-only.
+# 2026-12-06: a997b151 (+1) and 76004b17 (+7) pushed it to 216 unnoticed (the
+# full suite was the only gate that ran this file). Two merged at dE 0.6, one
+# onto the identical VIEW_MENU_SELECTED_BG token, the other five onto the
+# nearest existing spelling or token (dE 1.8-10.4; Cocoa before/after in
+# docs/analyzer/verify/2026-12-06-known-red-visual/).
 MAX_DISTINCT_HEX_LITERALS = 208
 
 # Not preceded/followed by another hex digit, so #11223344 is not #112233.

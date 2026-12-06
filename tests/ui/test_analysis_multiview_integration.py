@@ -4,6 +4,7 @@ Constructs a real MainWindow (offscreen), loads two CSV files, and exercises
 the FFT section's whole-view compute, overlay rendering, empty-state on a fresh
 view, and cache-hit rendering on view switch-back (no recompute).
 """
+from tests._helpers.approx_nested import approx_nested
 from tests._helpers.import_tasks import wait_for_imports
 from mf4_analyzer.ui.analysis_result_state import bind_result, snapshot_request
 
@@ -459,7 +460,7 @@ def test_fft_split_same_source_uses_each_pane_time_range(two_file_win, monkeypat
 
     assert len(seen_slices) == 2
     assert all(length < len(fd.data) for length, _first, _last in seen_slices)
-    assert seen_slices == pytest.approx(expected)
+    assert seen_slices == approx_nested(expected)
 
 
 def test_fft_cached_render_uses_each_pane_time_range_for_preview(two_file_win):
@@ -546,7 +547,7 @@ def test_fft_time_dispatch_uses_explicit_time_range(two_file_win, monkeypatch):
     assert job(DummyWorker()) is not None
 
     t, sig = _time_range_slice(win.files[fids[0]], "speed", (0.75, 1.0))
-    assert seen == pytest.approx([(len(sig), float(t[0]), float(t[-1]))])
+    assert seen == approx_nested([(len(sig), float(t[0]), float(t[-1]))])
 
 
 def test_fft_time_dispatch_omitted_time_range_uses_pane_not_shared_spin(
@@ -647,7 +648,13 @@ def test_order_helpers_use_explicit_time_range(two_file_win):
     )
     np.testing.assert_array_equal(t, expected_t)
     np.testing.assert_array_equal(sig, expected_sig)
+    # Without t_sig the speed itself must be range-gated to match sig.
     np.testing.assert_array_equal(rpm, expected_sig)
+    # Production callers pass the signal axis; the result must agree.
+    rpm_on_axis = win._order_rpm_for(
+        (fids[0], "speed"), len(sig), time_range=(0.75, 1.0), t_sig=t
+    )
+    np.testing.assert_allclose(rpm_on_axis, expected_sig)
 
 
 def test_analysis_focus_switch_echoes_pane_local_time_range(two_file_win, qapp):
@@ -1423,7 +1430,10 @@ def test_fft_time_skip_missing_source_warns_without_short_signal_reason(
     assert calls
     level, msg = calls[-1]
     assert level == "warning"
-    assert "源通道缺失" in msg
+    # d7636287 merged "source missing / too few samples" into one actionable
+    # hint; the skip must still be reported, and not as "signal too short".
+    assert "1 图跳过" in msg
+    assert "信号不可用" in msg and "请检查通道和时间范围" in msg
     assert "信号过短" not in msg
 
 

@@ -351,7 +351,7 @@ def test_two_quick_frf_computes_keep_facts_aligned(qtbot):
 
 def test_host_frf_result_while_peer_focused_keeps_host_facts(qtbot):
     """U-C2: a late host result must not publish the peer Inspector as facts."""
-    from mf4_analyzer.signal.frf import FrfParams, compute_frf
+    from mf4_analyzer.signal.frf import compute_frf
 
     win, fid, host, time = _window_with_pair(qtbot, n=4000)
     win.toolbar._set_mode('frf')
@@ -377,7 +377,7 @@ def test_host_frf_result_while_peer_focused_keeps_host_facts(qtbot):
         frame['input'].to_numpy(),
         frame['output'].to_numpy(),
         fs=1000.0,
-        params=FrfParams(**values),
+        params=win._frf_canonical_params(host, 1000.0)[0],
         input_time=time,
         output_time=time,
     )

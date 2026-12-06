@@ -4072,8 +4072,8 @@ class _NonUniformFakeFD:
     """Duck-typed FileData stand-in whose pre-flight predicate returns
     False until ``rebuild_time_axis`` is called.
 
-    The 2026-04-30 UX contract auto-rebuilds the time axis with the
-    median-dt Fs estimate instead of opening a blocking rebuild popover.
+    The 2026-04-30 UX contract auto-rebuilds the time axis (at the Fs field,
+    segment-mean since 2026-12-05) instead of opening a blocking rebuild popover.
     """
 
     def __init__(self):
@@ -4236,8 +4236,10 @@ def test_fft_time_non_uniform_auto_dispatches_worker_once(qtbot, monkeypatch):
     assert fake_fd.rebuilt_with is None
 
 
-def test_fft_time_non_uniform_auto_rebuilds_with_median_time_spacing(qtbot, monkeypatch):
-    """The automatic path uses the timestamp median spacing."""
+def test_fft_time_non_uniform_auto_rebuilds_at_the_fs_field_not_median_spacing(qtbot, monkeypatch):
+    """The automatic rebuild analyses at the Fs field (seeded with the file's
+    segment-mean estimate) and never re-estimates from the median interval
+    (user decision 2026-12-05; spec 2026-12-05 sampling-rate estimate D3)."""
     import numpy as np
     from mf4_analyzer.signal import spectrogram as spectrogram_mod
     from mf4_analyzer.signal.spectrogram import SpectrogramParams, SpectrogramResult
@@ -4273,9 +4275,12 @@ def test_fft_time_non_uniform_auto_rebuilds_with_median_time_spacing(qtbot, monk
         lambda: not win._analysis_jobs.is_running('fft_time'), timeout=10000
     )
 
-    expected_fs = 1.0 / np.median(np.diff(fake_fd.time_array))
+    expected_fs = fake_fd.fs  # what the stubbed Fs field shows
+    median_fs = 1.0 / np.median(np.diff(fake_fd.time_array))
+    assert median_fs == pytest.approx(100.0 / 1.2)  # the retired rule
     assert fake_fd.rebuilt_with is None
     assert seen['fs'] == pytest.approx(expected_fs)
+    assert seen['fs'] != pytest.approx(median_fs)
     assert seen['dt'] == pytest.approx(1.0 / expected_fs)
 
 

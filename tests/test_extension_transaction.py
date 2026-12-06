@@ -27,6 +27,20 @@ from mf4_analyzer.extensions.runtime import (
 )
 from tools.extension_manager.engine import InstallEngine
 from tools.extension_manager.transaction import PackageSource, TransactionHooks
+from tools.extension_manager import transaction as transaction_module
+
+
+class _TimeWithSleep:
+    """The real ``time`` module with ``sleep`` swapped, for one module only."""
+
+    def __init__(self, sleep):
+        import time
+
+        self._time = time
+        self.sleep = sleep
+
+    def __getattr__(self, name):
+        return getattr(self._time, name)
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "extensions"
@@ -457,7 +471,6 @@ def test_reinstall_repairs_corrupted_existing_store(tmp_path):
 @pytest.mark.parametrize("winerror,failures,expected_calls", [(5, 2, 3), (32, 1, 2), (5, 100, 31), (2, 1, 1)])
 def test_store_publish_retries_only_bounded_windows_contention(tmp_path, monkeypatch, winerror, failures, expected_calls):
     import os
-    import time
 
     root = tmp_path / 'TraceLab'
     _write_core(root)
@@ -477,7 +490,10 @@ def test_store_publish_retries_only_bounded_windows_contention(tmp_path, monkeyp
         return original_replace(src, dest)
 
     monkeypatch.setattr(os, 'replace', replace)
-    monkeypatch.setattr(time, 'sleep', pauses.append)
+    # Patch only the transaction module's clock: a process-global time.sleep
+    # patch also captures any polling daemon thread (the run_test_gate stack
+    # watcher filled this spy with 1895 x 0.05 in the 2026-12-05 full run).
+    monkeypatch.setattr(transaction_module, 'time', _TimeWithSleep(pauses.append))
     if winerror in (5, 32) and failures < 31:
         assert engine.install([source]).outcome == 'installed'
     else:
@@ -491,7 +507,6 @@ def test_store_publish_retries_only_bounded_windows_contention(tmp_path, monkeyp
 
 def test_cancel_during_store_contention_does_not_publish_active(tmp_path, monkeypatch):
     import os
-    import time
 
     root = tmp_path / 'TraceLab'
     _write_core(root)
@@ -510,7 +525,9 @@ def test_cancel_during_store_contention_does_not_publish_active(tmp_path, monkey
         return original_replace(src, dest)
 
     monkeypatch.setattr(os, 'replace', replace)
-    monkeypatch.setattr(time, 'sleep', lambda delay: cancelled.append(True))
+    monkeypatch.setattr(
+        transaction_module, 'time', _TimeWithSleep(lambda delay: cancelled.append(True)),
+    )
     result = engine.install([source], hooks=TransactionHooks(cancel_requested=lambda: bool(cancelled)))
     assert result.outcome == 'cancelled'
     assert len(attempts) == 1

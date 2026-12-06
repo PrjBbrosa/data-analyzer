@@ -12,6 +12,7 @@ from PyQt5.QtCore import QPointF, Qt
 
 from mf4_analyzer.ui import pg_canvases as pgc
 from mf4_analyzer.ui.pg_canvases import _fmt_tick, _frame_to_nice, _nice_per_div
+from tests._helpers.approx_nested import approx_nested
 
 
 _NICE = pgc._NICE_STEP_MANTISSAS
@@ -236,7 +237,7 @@ class TestFrameToNice:
     def test_framed_window_is_idempotent(self):
         first = _frame_to_nice(-2.0, 2.0, 8)
         second = _frame_to_nice(first[0], first[1], 8)
-        assert second == pytest.approx(first)
+        assert second == approx_nested(first)
 
 
 class TestOverlayDivisions:
@@ -358,7 +359,7 @@ class TestRepinTicks:
         canvas._repin_overlay_channel_ticks()
 
         after = [handle.get_ylim() for handle in canvas.axes_list]
-        assert after == pytest.approx(before, rel=1e-12, abs=1e-12)
+        assert after == approx_nested(before, rel=1e-12, abs=1e-12)
 
     def test_restore_projection_keeps_offset_range_with_fixed_labels(self, qapp):
         canvas = self._overlay(qapp)
@@ -417,7 +418,7 @@ class TestRepinTicks:
         canvas._reframe_companion_axes_after_visibility_change()
 
         after = [handle.get_ylim() for handle in canvas.axes_list]
-        assert after == pytest.approx(before, rel=1e-12, abs=1e-12)
+        assert after == approx_nested(before, rel=1e-12, abs=1e-12)
 
     def test_density_change_reframes_when_new_step_is_not_nice(self, qapp):
         canvas = self._overlay(qapp)

@@ -455,10 +455,13 @@ def test_frf_compute_rows_keep_standard_32px_rhythm(qapp, qtbot):
         qtbot.waitExposed(ctx)
         qtbot.wait(20)
 
+        align_row = ctx.chk_align_then_compute.parentWidget()
+        assert align_row.objectName() == "frfAlignThenComputeRow"
         rows = (
             ctx.choice_estimator,
             ctx.combo_window,
             ctx.spin_t_win,
+            align_row,  # 异采样 checkbox row (e9d61cd5) joins the rhythm
             ctx.spin_overlap,
             ctx.choice_nfft_mode,
             ctx.spin_nfft,
@@ -467,7 +470,11 @@ def test_frf_compute_rows_keep_standard_32px_rhythm(qapp, qtbot):
 
         assert [widget.height() for widget in rows] == [32] * len(rows)
         # The single-file Inspector remains a one-column parameter form.
-        assert [current - previous for previous, current in zip(row_tops, row_tops[1:])] == [36] * 5
+        assert [current - previous for previous, current in zip(row_tops, row_tops[1:])] == [36] * 6
+        # The checkbox sits centred on its 32 px track.
+        chk = ctx.chk_align_then_compute
+        chk_mid = chk.mapTo(align_row, QPoint(0, 0)).y() + chk.height() / 2
+        assert abs(chk_mid - align_row.height() / 2) <= 1
     finally:
         qapp.setStyleSheet(old_sheet)
 
@@ -3325,7 +3332,7 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
     same 10px content inset inside its own card, while the collapser header
     stays full width as the click target."""
     from pathlib import Path
-    from PyQt5.QtWidgets import QFrame, QGroupBox
+    from PyQt5.QtWidgets import QFrame, QGroupBox, QWidget
     from mf4_analyzer.ui.inspector import Inspector
 
     old_sheet = qapp.styleSheet()
@@ -3351,18 +3358,22 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
             point = widget.mapTo(root, widget.rect().topLeft())
             return point.x(), point.x() + widget.width()
 
-        for card, title in (
-            (xaxis_card, "横坐标"),
-            (range_card, "时间范围"),
+        # 横坐标 is a QWidget with its own header since 76004b17; 时间范围
+        # is still a titled QGroupBox.
+        xaxis_group = insp.top.findChild(QWidget, "timeXaxisGroup")
+        range_group = next(
+            g for g in insp.top.findChildren(QGroupBox)
+            if g.title() == "时间范围"
+        )
+        assert xaxis_group is not None
+        for card, group in (
+            (xaxis_card, xaxis_group),
+            (range_card, range_group),
         ):
             card_inner_left = card.mapTo(
                 root, card.contentsRect().topLeft()
             ).x()
             card_inner_right = card_inner_left + card.contentsRect().width()
-            group = next(
-                g for g in insp.top.findChildren(QGroupBox)
-                if g.title() == title
-            )
             g_left, g_right = bounds(group)
             assert g_left == card_inner_left + 10
             assert card_inner_right - g_right == 10

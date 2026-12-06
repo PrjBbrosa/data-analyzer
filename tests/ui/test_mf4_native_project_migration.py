@@ -8,6 +8,7 @@ import pytest
 
 from mf4_analyzer.io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY
 from mf4_analyzer.ui.project_io import (
+    CROSS_CLOCK_RECIPE_SCHEMA_VERSION,
     NATIVE_POLICY_SCHEMA_VERSION,
     SCHEMA_VERSION,
     CHANNEL_EDIT_SCHEMA_VERSION,
@@ -77,7 +78,8 @@ def test_ordinary_projects_still_write_schema_4_or_5(tmp_path):
     assert "sampling_policy" not in plain_raw["files"][0]
     assert "sampling_policy" not in edited_raw["files"][0]
     assert NATIVE_POLICY_SCHEMA_VERSION == 6
-    assert SUPPORTED_SCHEMA_VERSIONS == {1, 2, 3, 4, 5, 6}
+    assert CROSS_CLOCK_RECIPE_SCHEMA_VERSION == 7
+    assert SUPPORTED_SCHEMA_VERSIONS == {1, 2, 3, 4, 5, 6, 7}
 
 
 def test_native_policy_writes_schema_6_without_samples(tmp_path):
@@ -110,11 +112,14 @@ def test_native_policy_writes_schema_6_without_samples(tmp_path):
 
 
 def test_unknown_schema_is_still_rejected(tmp_path):
+    # Derive "the future" from the supported set so a new schema version
+    # does not silently turn this into a test of a now-legal version.
+    future = max(SUPPORTED_SCHEMA_VERSIONS) + 1
     path = tmp_path / "future.tlproj"
-    path.write_text(json.dumps({"schema_version": 7, "files": []}), encoding="utf-8")
+    path.write_text(json.dumps({"schema_version": future, "files": []}), encoding="utf-8")
     with pytest.raises(UnsupportedProjectVersion) as caught:
         load_project_from_json(path)
-    assert caught.value.schema_version == 7
+    assert caught.value.schema_version == future
 
 
 def test_schema_6_rejects_stored_samples(tmp_path):

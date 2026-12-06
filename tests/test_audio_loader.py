@@ -92,6 +92,50 @@ def test_load_audio_video_mono_wav(tmp_path):
     assert resolution.quantity == "sound pressure"
 
 
+def test_load_audio_video_opens_strictly_periodic_calibration_tone(tmp_path):
+    """FFmpeg 8 (PyAV 19) content probing misreads some strictly periodic PCM
+    WAVs — e.g. a 1 kHz @ 48 kHz calibrator tone at -12 dBFS — as another
+    format and ``av.open`` raises EOFError. The loader must fall back to the
+    demuxer the extension names instead of refusing the file."""
+    pytest.importorskip("av")
+    fs = 48_000
+    n = 4_800
+    t = np.arange(n, dtype=float) / fs
+    source = 0.25 * np.sin(2 * np.pi * 1000 * t)
+    path = tmp_path / "calibrator.wav"
+    _write_mono_wav(path, fs, source)
+
+    data, channels, _units, got_fs, meta = DataLoader.load_audio_video(path)
+
+    assert got_fs == 48_000.0
+    assert channels == ["audio"]
+    assert meta["container"] == "wav"
+    loaded = np.asarray(data["audio"], dtype=np.float32)
+    assert len(loaded) == n
+    np.testing.assert_allclose(loaded, _pcm16_expected_float32(source), rtol=0, atol=0)
+
+
+def test_load_audio_video_format_fallback_is_one_retry_and_keeps_original_error(monkeypatch):
+    av = pytest.importorskip("av")
+    calls = []
+
+    def fake_open(path, format=None):
+        calls.append(format)
+        if format is None:
+            raise av.error.InvalidDataError(1094995529, "probe failed")
+        raise av.error.EOFError(541478725, "forced demuxer failed")
+
+    monkeypatch.setattr(av, "open", fake_open)
+    with pytest.raises(av.error.InvalidDataError):
+        DataLoader.load_audio_video("broken.wav")
+    assert calls == [None, "wav"]
+
+    calls.clear()
+    with pytest.raises(av.error.InvalidDataError):
+        DataLoader.load_audio_video("unknown.xyz")
+    assert calls == [None], "no named demuxer for the suffix -> no blind retry"
+
+
 def test_load_audio_video_stereo_defaults_both_channels_to_pa(tmp_path):
     pytest.importorskip("av")
     fs = 8_000

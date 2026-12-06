@@ -325,6 +325,9 @@ lesson by default.
 | [Estimate Fs as the mean rate, not the median interval](analysis-fs-estimate-mean-not-median.md) | Computing a sampling rate from a time column, or rebuilding an analysis axis as `arange(n) / fs`. | `pytest tests/test_sampling_estimate.py tests/test_file_data_time_axis.py tests/test_batch_compute_time_axis.py` |
 | [Test-built MainWindow must be handed to qtbot](test-mainwindow-must-be-owned.md) | Writing a UI test that builds `MainWindow()`, or a main suite that slows down the further it runs (native sample in `setStyle`/`setStyleSheet`). | `pytest tests/ui/test_qt_fixture_lifecycle.py -k main_window` |
 | [A slot that runs on a worker QThread must be @pyqtSlot](qthread-started-slot-must-be-pyqtslot.md) | Connecting `QThread.started` to a method of a `moveToThread` worker, or a segfault/Bus error inside `QObject.sender()` after parallel analysis jobs. | `pytest tests/ui/test_analysis_worker.py tests/ui/test_analysis_jobs.py -k 'meta_slot or global_sender'` |
+| [FFmpeg 探测拒收严格周期 WAV](import-ffmpeg-probe-periodic-wav.md) | 改音频导入、升级 `av`/FFmpeg，或音频导入报 `EOFError`/`InvalidDataError` 而文件本身完好。 | `.venv/bin/python -m pytest tests/test_audio_loader.py -q` |
+| [pytest 9.2 approx 不接受嵌套](test-pytest-approx-no-nested.md) | 写嵌套数值比较，或升级 pytest 后一批用例报 `approx() does not support nested data structures`。 | `.venv/bin/python -m pytest tests/test_approx_nested_helper.py -q` |
+| [别全局 patch time.sleep](test-global-sleep-patch-catches-daemon-threads.md) | 用例 monkeypatch `time.sleep` 计数停顿，或只在 `run_test_gate` 全量里偶发红、spy 里堆满相同小数值。 | `.venv/bin/python -m pytest tests/test_extension_transaction.py tests/test_run_test_gate.py -q -k 'contention or stack_watcher'` |
 
 ## Selection Rules
 

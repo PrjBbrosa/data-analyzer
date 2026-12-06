@@ -14,6 +14,7 @@ including the `weighting` field.
 """
 from __future__ import annotations
 
+import inspect
 import types
 
 import pytest
@@ -451,14 +452,17 @@ class TestFallbackKeyAlignsPrimaryKey:
                 mask = (t >= lo) & (t <= hi)
                 return (t[mask], *(array[mask] for array in arrays))
 
-            def _fft_time_signal_for(self_, source):
+            def _fft_time_signal_for(self_, source, time_range=None):
+                # Non-native contract: the full series comes back and the
+                # caller masks it to ``time_range`` (as the product does).
+                del time_range
                 fid, ch = source
                 sig = np.arange(len(self_.sample_time), dtype=float)
                 fd = types.SimpleNamespace(channel_units={ch: ''})
                 return fid, ch, self_.sample_time, sig, fd
 
-            def _get_fft_time_signal(self_):
-                return self_._fft_time_signal_for(('f1', 'sig1'))
+            def _get_fft_time_signal(self_, time_range=None):
+                return self_._fft_time_signal_for(('f1', 'sig1'), time_range=time_range)
 
             def _check_uniform_or_prompt(self_, _fd, _section):
                 return True
@@ -482,6 +486,16 @@ class TestFallbackKeyAlignsPrimaryKey:
 
             def toast(self_, *_args):
                 raise AssertionError('valid probe inputs must not toast')
+
+        # The probe stands in for the product's signal resolvers; keep their
+        # signatures in lock-step so a new product argument fails here, not
+        # as a TypeError deep inside do_fft_time.
+        for name in ('_fft_time_signal_for', '_get_fft_time_signal'):
+            assert (inspect.signature(getattr(_Probe, name)).parameters.keys()
+                    - {'self_'}) == (
+                inspect.signature(getattr(FFTTimeMixin, name)).parameters.keys()
+                - {'self'}
+            ), name
 
         probe = _Probe()
         return probe, probe.analysis_caches['fft_time']

@@ -381,7 +381,14 @@ def test_time_evaluate_missing_and_nonfinite_are_empty_not_zero(qapp):
         mode="overlay",
     )
     QCoreApplication.processEvents()
-    assert canvas.evaluate_single_cursor(0.5) == ()
+    # An empty channel at a finite x reads as one explicit 无数据 row
+    # (02d15a61), never as a zero value.
+    (row,) = canvas.evaluate_single_cursor(0.5)
+    assert row.channel_label == "empty"
+    assert row.current_value is None
+    assert row.diagnostic == "无数据"
+    texts = (row.min_text, row.max_text, row.avg_text, row.delta_text)
+    assert not any("0" in text for text in texts), texts
     assert canvas.evaluate_single_cursor(float("nan")) == ()
     assert canvas.evaluate_dual_cursor(0.0, float("inf")) == ()
     assert canvas._cursor.evaluate_single_cursor_sample(float("nan")) is None

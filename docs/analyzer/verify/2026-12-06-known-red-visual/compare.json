@@ -1,0 +1,56 @@
+{
+  "cursor_popover.png": {
+    "before_sha256": "f90a112dffe6397d",
+    "after_sha256": "df256f8549ca3e12",
+    "before_size": [
+      584,
+      454
+    ],
+    "after_size": [
+      584,
+      454
+    ],
+    "changed_px": 10890,
+    "changed_pct": 4.107,
+    "max_channel_delta": 28,
+    "changed_bbox_xywh": [
+      30,
+      116,
+      474,
+      307
+    ]
+  },
+  "frf_card.png": {
+    "before_sha256": "b139fcabe94a9cf5",
+    "after_sha256": "0a902a0383d77daa",
+    "before_size": [
+      576,
+      846
+    ],
+    "after_size": [
+      576,
+      874
+    ]
+  },
+  "status_cancel.png": {
+    "before_sha256": "23632f72d1675eae",
+    "after_sha256": "0ffcbe2bfb162342",
+    "before_size": [
+      1040,
+      60
+    ],
+    "after_size": [
+      1040,
+      60
+    ],
+    "changed_px": 1246,
+    "changed_pct": 1.997,
+    "max_channel_delta": 11,
+    "changed_bbox_xywh": [
+      862,
+      19,
+      95,
+      23
+    ]
+  }
+}

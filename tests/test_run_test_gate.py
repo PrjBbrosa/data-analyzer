@@ -1339,3 +1339,19 @@ def test_snapshot_ignores_tmp_pytest_scratch(tmp_path):
     (repo / "src.py").write_text("changed", encoding="utf-8")
     third = capture_repo_snapshot(repo, ignored_roots=ignored)
     assert third["dirty_fingerprint"] != first["dirty_fingerprint"]
+
+
+def test_injected_stack_watcher_ignores_patched_time_sleep():
+    """The injected plugin's daemon watcher must not poll with time.sleep.
+
+    Tests monkeypatch the process-global ``time.sleep`` (retry-pause spies);
+    a watcher sleeping through it then spins and pours its 0.05 s polls into
+    their spy (2026-12-05 full run: 1895 entries, a gate-only flake).
+    """
+    from scripts import run_test_gate
+
+    source = run_test_gate._PYTEST_PLUGIN_SOURCE
+    start = source.index("def _stack_dump_watcher")
+    body = source[start:source.index("\ndef ", start + 1)]
+    assert "time.sleep(" not in body
+    assert "_dump_poll.wait(" in body

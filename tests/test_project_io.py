@@ -531,11 +531,25 @@ def test_corrupt_pin_record_does_not_break_project_payload(tmp_path):
     assert again.pinned_cursors.records[0].bindings[0].fid == "f9"
 
 
-def test_ultraview_field_is_last_and_positional_construction_unchanged():
+def test_ultraview_field_keeps_positional_construction_unchanged():
     import dataclasses
 
-    names = [item.name for item in dataclasses.fields(pio.ProjectDocument)]
-    assert names[-1] == "ultraview"
+    fields = dataclasses.fields(pio.ProjectDocument)
+    names = [item.name for item in fields]
+    # Fields may be appended after ``ultraview`` (``recovery`` was), but
+    # existing positional order must hold and every field after it must
+    # carry a default so ``ProjectDocument(active_file, current_mode)``
+    # keeps working.
+    assert names[:names.index("ultraview") + 1] == [
+        "active_file", "current_mode", "files", "views", "view_manager",
+        "analysis_views", "filter", "ultraview",
+    ]
+    tail = fields[names.index("ultraview"):]
+    assert all(
+        item.default is not dataclasses.MISSING
+        or item.default_factory is not dataclasses.MISSING
+        for item in tail
+    ), [item.name for item in tail]
     doc = pio.ProjectDocument("f0", "fft")
     assert doc.active_file == "f0"
     assert doc.current_mode == "fft"

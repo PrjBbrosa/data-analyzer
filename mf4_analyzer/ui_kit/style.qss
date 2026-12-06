@@ -3100,7 +3100,7 @@ QLabel#cursorDisplayRingLabel {
     font-weight: 600;
 }
 QLabel#cursorDisplayRingIcon {
-    color: #168b81;
+    color: #007d65;
     font-size: 14px;
     font-weight: 700;
 }
@@ -3110,7 +3110,7 @@ QLabel#cursorDisplayOptionTitle {
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption {
     background-color: #ffffff;
-    border: 1px solid #dce5ef;
+    border: 1px solid #dde5f0;
     border-radius: 5px;
     color: #475569;
     font-size: 11px;
@@ -3119,13 +3119,13 @@ QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption {
     spacing: 3px;
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:checked {
-    background-color: #edf4ff;
-    border-color: #bed3f6;
-    color: #2455ac;
+    background-color: {{VIEW_MENU_SELECTED_BG}};
+    border-color: #bfd4f8;
+    color: {{VIEW_MENU_CURRENT_TEXT}};
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:hover,
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:focus {
-    border-color: #7d9cd5;
+    border-color: #93b4ef;
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption::indicator {
     width: 9px;
@@ -3136,7 +3136,7 @@ QFrame#cursorDisplayPopover QToolButton[role="quiet"] {
     padding: 0;
 }
 QLabel#cursorDisplayPopoverNote {
-    color: #52657a;
+    color: #556378;
     font-size: 11px;
 }
 
@@ -3652,7 +3652,7 @@ QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
     border-style: solid;
     border-color: #c9d8ea;
     border-radius: 5px;
-    color: #1f3b5b;
+    color: #2a3f5b;
     font-size: 12px;
     font-weight: 600;
 }

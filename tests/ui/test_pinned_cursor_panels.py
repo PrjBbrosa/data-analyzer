@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtGui import QCursor, QKeyEvent
@@ -619,11 +620,13 @@ def test_live_p_button_pins_current_readout_not_button_coords(qapp, qtbot):
     cs = _make_stack(qtbot, qapp)
     local = _aim(qtbot, cs.canvas_time, 0.3, cs._pinned_cursors)
     domain = cs._pinned_cursors._domain_for(cs.canvas_time)
-    expected_x = cs._pinned_cursors._physical_x(cs.canvas_time, domain, local)
-    assert expected_x is not None
-    sync = getattr(cs.canvas_time, "sync_single_cursor_line", None)
-    if callable(sync):
-        sync(expected_x)
+    aimed_x = cs._pinned_cursors._physical_x(cs.canvas_time, domain, local)
+    assert aimed_x is not None
+    # The live line snaps onto the nearest sample near the pointer
+    # (3aa7b03d); that snapped line is the readout P must pin.
+    samples = np.linspace(0.0, 1.0, 200)
+    live_x = cs.canvas_time._cursor._cursor_line_items[0].value()
+    assert live_x == pytest.approx(samples[np.argmin(np.abs(samples - aimed_x))])
     channel = CursorDisplayChannel(
         identity=("fid-a", "speed"),
         source_label="",
@@ -639,7 +642,13 @@ def test_live_p_button_pins_current_readout_not_button_coords(qapp, qtbot):
     qapp.processEvents()
     records = _records(cs)
     assert len(records) == 1
-    assert abs(records[0].x - expected_x) < 1e-6
+    assert records[0].x == pytest.approx(live_x, abs=1e-9)
+    # ...and not wherever the P button itself sits over the plot.
+    vp = _viewport(cs.canvas_time)
+    btn = cs._pill._pin_btn
+    btn_local = vp.mapFromGlobal(btn.mapToGlobal(btn.rect().center()))
+    button_x = cs._pinned_cursors._physical_x(cs.canvas_time, domain, btn_local)
+    assert button_x is None or abs(button_x - live_x) > 0.05
     assert records[0].presentation == "mini"
 
 

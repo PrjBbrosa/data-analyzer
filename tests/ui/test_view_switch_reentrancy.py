@@ -137,6 +137,47 @@ class _QAppPumpProxy:
         return QApplication.processEvents(*args, **kwargs)
 
 
+def _land_inside_restore(monkeypatch, window, hook):
+    """Run ``hook`` once, mid-render, inside the next View restore.
+
+    Since deca6de4 a View restore no longer opens the progress bar, so it no
+    longer pumps and ``_QAppPumpProxy`` never fires there. The gate still has
+    to hold for anything that runs synchronously while the render owns the
+    canvas (a signal, a future pump). Inject at the plot step: controls are
+    already applied, the canvas is mid-rebuild -- where the old pump fired.
+    Returns the ``fired`` list; tests must assert it, so a moved seam turns
+    red instead of passing vacuously.
+    """
+    fired = []
+    original = window._plot_time_on_canvas
+
+    def plot_with_nested_switch(*args, **kwargs):
+        if not fired:
+            fired.append(window._time_render.busy)
+            hook()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(window, "_plot_time_on_canvas", plot_with_nested_switch)
+    return fired
+
+
+def test_view_restore_does_not_pump_the_event_loop(three_view_window, qapp, monkeypatch):
+    """deca6de4: a View switch restores without opening the progress pump.
+
+    That removed the re-entry door the original bug walked through; pin it so
+    a pump added back to the restore path is a conscious decision.
+    """
+    window, _fid = three_view_window
+    proxy = _QAppPumpProxy(lambda: None)
+    monkeypatch.setattr(window_mod, "QApplication", proxy)
+    window._switch_view(1)
+    monkeypatch.undo()
+    qapp.processEvents()
+
+    assert window.view_manager.active == 1
+    assert proxy.flags == []
+
+
 def test_progress_pump_never_delivers_user_input(three_view_window, monkeypatch):
     """The pump exists to paint the bar, not to run the next click."""
     window, _fid = three_view_window
@@ -158,20 +199,14 @@ def test_switch_landing_inside_a_render_does_not_interleave(
     window, _fid = three_view_window
     before = [_state_channels(state) for state in window.view_manager.views]
 
-    fired = []
-
-    def click_view_three():
-        if fired:
-            return
-        fired.append(True)
-        window._switch_view(2)
-
-    monkeypatch.setattr(window_mod, "QApplication", _QAppPumpProxy(click_view_three))
+    fired = _land_inside_restore(
+        monkeypatch, window, lambda: window._switch_view(2),
+    )
     window._switch_view(1)
     monkeypatch.undo()
     qapp.processEvents()
 
-    assert fired, "the pump must have delivered the nested switch"
+    assert fired == [True], "the nested switch must land while the gate is busy"
     # Newest intent wins, and every surface agrees on it.
     active = window.view_manager.active
     assert active == 2
@@ -243,13 +278,14 @@ def test_deferred_switch_keeps_each_view_window(three_view_window, qapp, monkeyp
     window, _fid = three_view_window
     windows_before = [state.xlim for state in window.view_manager.views]
 
-    monkeypatch.setattr(
-        window_mod, "QApplication", _QAppPumpProxy(lambda: window._switch_view(2)),
+    fired = _land_inside_restore(
+        monkeypatch, window, lambda: window._switch_view(2),
     )
     window._switch_view(1)
     monkeypatch.undo()
     qapp.processEvents()
 
+    assert fired == [True]
     assert [state.xlim for state in window.view_manager.views] == windows_before
     assert window.canvas_time.get_visible_xlim() == pytest.approx(
         (20.0, 30.0), abs=0.05
@@ -261,26 +297,24 @@ def test_last_switch_wins_when_several_land_in_one_render(
 ):
     """Rapid clicking means "take me to the tab I stopped on"."""
     window, _fid = three_view_window
-    fired = []
+    channels_before = [_state_channels(state) for state in window.view_manager.views]
+    windows_before = [state.xlim for state in window.view_manager.views]
 
     def click_three_then_one():
-        if fired:
-            return
-        fired.append(True)
         window._switch_view(2)
         window._switch_view(0)
 
-    monkeypatch.setattr(
-        window_mod, "QApplication", _QAppPumpProxy(click_three_then_one),
-    )
+    fired = _land_inside_restore(monkeypatch, window, click_three_then_one)
     window._switch_view(1)
     monkeypatch.undo()
     qapp.processEvents()
 
-    assert fired
+    assert fired == [True]
     assert window.view_manager.active == 0
     assert window._focused_view_idx == 0
     assert _visible_channels(window.canvas_time) == ["motor_speed", "steer_torque"]
+    assert [_state_channels(state) for state in window.view_manager.views] == channels_before
+    assert [state.xlim for state in window.view_manager.views] == windows_before
 
 
 def test_capture_is_suppressed_while_a_render_is_in_flight(three_view_window):
@@ -391,6 +425,8 @@ def test_zoomed_view_window_is_still_restored_verbatim(three_view_window, qapp):
         (10.0, 16.0), abs=0.05
     )
     assert _visible_channels(window.canvas_time) == ["motor_torque", "rack_force"]
+
+
 def test_closing_the_window_drops_a_parked_switch(three_view_window, qapp, monkeypatch):
     """A parked switch must not replay into a tree that is being torn down.
 
@@ -399,12 +435,13 @@ def test_closing_the_window_drops_a_parked_switch(three_view_window, qapp, monke
     children (PillSwitch / ComputeProgressWidget / QStackedWidget).
     """
     window, _fid = three_view_window
-    monkeypatch.setattr(
-        window_mod, "QApplication", _QAppPumpProxy(lambda: window._switch_view(2)),
+    fired = _land_inside_restore(
+        monkeypatch, window, lambda: window._switch_view(2),
     )
     window._switch_view(1)
     monkeypatch.undo()
 
+    assert fired == [True]
     assert (
         window._time_render.pending_view_id is not None
         or window._time_render.drain_scheduled

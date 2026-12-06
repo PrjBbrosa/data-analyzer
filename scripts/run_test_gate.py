@@ -86,6 +86,7 @@ _DUMP_OUTPUT = os.environ.get("TEST_GATE_STACK_DUMP_FILE")
 _MAX_TEXT = 65536
 _collection_started = False
 _dump_thread_started = False
+_dump_poll = threading.Event()  # never set: a sleep that ignores time.sleep patches
 
 
 def _clip(text):
@@ -157,7 +158,10 @@ def _stack_dump_watcher():
                     pass
         except OSError:
             pass
-        time.sleep(0.05)
+        # Not time.sleep: tests monkeypatch the process-global time.sleep
+        # (e.g. to count retry pauses), and this daemon thread would then
+        # spin and pour 0.05 into their spy. An Event wait is immune.
+        _dump_poll.wait(0.05)
 
 
 def pytest_configure(config):
