@@ -329,6 +329,7 @@ lesson by default.
 | [pytest 9.2 approx 不接受嵌套](test-pytest-approx-no-nested.md) | 写嵌套数值比较，或升级 pytest 后一批用例报 `approx() does not support nested data structures`。 | `.venv/bin/python -m pytest tests/test_approx_nested_helper.py -q` |
 | [别全局 patch time.sleep](test-global-sleep-patch-catches-daemon-threads.md) | 用例 monkeypatch `time.sleep` 计数停顿，或只在 `run_test_gate` 全量里偶发红、spy 里堆满相同小数值。 | `.venv/bin/python -m pytest tests/test_extension_transaction.py tests/test_run_test_gate.py -q -k 'contention or stack_watcher'` |
 | [时域曲线声明测量点来源](time-cursor-sample-provenance.md) | 导入格式把多路数据对齐到共轴，或计算曲线进入时域画布。 | See lesson |
+| [时域分屏占位行与布局清理恢复](time-subplot-placeholder-reuse-and-layout-clear.md) | 改时域分屏增量复用、占位行或 `TimeDomainCanvasPG.clear()` 布局清理；用户报取消勾选/切 View/关文件后残图。 | `.venv/bin/python -m pytest tests/ui/test_pg_timedomain_canvas.py -q -k 'TestSubplotPlaceholderReuseGate or TestLayoutClearRecovery'` |
 
 ## Selection Rules
 

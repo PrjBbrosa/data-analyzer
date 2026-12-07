@@ -453,3 +453,354 @@ def test_last_source_close_project_unbinds_once(
     _assert_empty_workspace_defaults(win)
     assert win._project_path is None
     assert win._project_dirty.path is None
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-07 time subplot stale curves (spec D1/D3, plan T0).
+#
+# A placeholder row (``empty_after_time_range``) used to stay out of the
+# retained subplot order, so the next ordinary request appended onto its
+# physical row ("Cell (1, 0) already taken"), the first layout clear then
+# aborted half-way and every later clear left the scene populated.  The
+# sequence below drives the real MainWindow selection path, not a canvas
+# seeded by hand.
+
+
+def _stale_primary_csv(path):
+    t = np.linspace(0.0, 1.0, 1000)
+    pd.DataFrame(
+        {
+            "time": t,
+            "torque": np.sin(2 * np.pi * 5 * t),
+            "angle": np.cos(2 * np.pi * 3 * t),
+            "speed": 1000.0 + 50.0 * np.sin(2 * np.pi * 2 * t),
+        }
+    ).to_csv(path, index=False)
+    return str(path)
+
+
+def _stale_late_csv(path):
+    t = 2000.0 + np.arange(1000) / 20.0
+    pd.DataFrame({"time": t, "A": t, "B": t + 1.0}).to_csv(path, index=False)
+    return str(path)
+
+
+class _QtMessages:
+    def __init__(self):
+        from PyQt5.QtCore import qInstallMessageHandler
+
+        self.messages = []
+        self._install = qInstallMessageHandler
+        self._previous = None
+
+    def __enter__(self):
+        def handler(_kind, _context, message):
+            self.messages.append(str(message))
+
+        self._previous = self._install(handler)
+        return self
+
+    def __exit__(self, *_exc):
+        self._install(self._previous)
+        return False
+
+    def cell_conflicts(self):
+        return [m for m in self.messages if "already taken" in m]
+
+
+def _stale_scene_curves(canvas):
+    """Effective-visible PlotDataItems that sit in this canvas's scene."""
+    import pyqtgraph as pg
+
+    curves = []
+    for item in canvas._glw.scene().items():
+        if not isinstance(item, pg.PlotDataItem):
+            continue
+        if not item.isVisible():
+            continue
+        x_data = item.xData
+        if x_data is None or len(x_data) == 0:
+            continue
+        curves.append((float(np.nanmin(x_data)), float(np.nanmax(x_data))))
+    return sorted(curves)
+
+
+def _stale_scene_plot_items(canvas):
+    """Effective-visible PlotItems in this canvas's scene."""
+    import pyqtgraph as pg
+
+    return [
+        item for item in canvas._glw.scene().items()
+        if isinstance(item, pg.PlotItem) and item.isVisible()
+    ]
+
+
+def _stale_select(win, qapp, checked):
+    win.navigator.set_checked_channels(list(checked))
+    # set_checked_channels is a silent batch restore; consume the user-intent
+    # replot exactly once through the real selection slot.
+    win._ch_changed()
+    qapp.processEvents()
+
+
+def _stale_drain(qtbot, qapp):
+    for _ in range(3):
+        qapp.processEvents()
+        qtbot.wait(20)
+
+
+def _stale_window(qtbot, qapp, tmp_path):
+    first = _stale_primary_csv(tmp_path / "first.csv")
+    late = _stale_late_csv(tmp_path / "late.csv")
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1200, 800)
+    win.show()
+    qtbot.waitExposed(win)
+    win.load_file(first)
+    wait_for_imports(win)
+    win.load_file(late)
+    wait_for_imports(win)
+    qapp.processEvents()
+    fid_first, fid_late = list(win.files)
+    canvas = win.canvas_time
+    attached = set(win.navigator.get_attached_file_ids())
+    assert {str(fid_first), str(fid_late)} <= attached
+    win.chart_stack._time_card.btn_subplot.click()
+    qapp.processEvents()
+    return win, canvas, fid_first, fid_late
+
+
+def test_subplot_placeholder_selection_does_not_leave_stale_rows(
+    qapp, qtbot, tmp_path,
+):
+    win, canvas, fid_first, fid_late = _stale_window(qtbot, qapp, tmp_path)
+    # Each step records its own verdict so an early cell conflict cannot hide
+    # the later stale-scene evidence (plan T0 判定).
+    failures = []
+
+    def check(step, condition, detail=""):
+        if not condition:
+            failures.append(f"{step}: {detail}")
+
+    with _QtMessages() as qt_messages:
+        # Step 2: one valid row and one empty_after_time_range placeholder.
+        win.inspector.top.set_range_from_span(0.1, 0.7)
+        _stale_select(win, qapp, [(fid_first, "torque"), (fid_late, "A")])
+        handles = list(canvas.axes_list)
+        assert [bool(getattr(h, "placeholder", False)) for h in handles] == [
+            False, True,
+        ], "precondition: torque row + empty_after_time_range placeholder"
+        assert len(_stale_scene_curves(canvas)) == 1
+
+        # Step 3: replace the selection by two drawable rows of file 1.
+        calls = {"plot_channels": 0, "settle_view_restore": 0}
+        originals = {name: getattr(canvas, name) for name in calls}
+
+        def counting(name):
+            def wrapper(*args, **kwargs):
+                calls[name] += 1
+                return originals[name](*args, **kwargs)
+            return wrapper
+
+        for name in calls:
+            setattr(canvas, name, counting(name))
+        try:
+            _stale_select(
+                win, qapp, [(fid_first, "angle"), (fid_first, "speed")]
+            )
+        finally:
+            for name in originals:
+                delattr(canvas, name)
+        check("step3 one rebuild", calls["plot_channels"] == 1, str(calls))
+        check("step3 one settle", calls["settle_view_restore"] <= 1, str(calls))
+        plot_items = _stale_scene_plot_items(canvas)
+        check("step3 rows", len(plot_items) == 2, f"{len(plot_items)} visible PlotItems")
+        check(
+            "step3 placeholder",
+            not any(getattr(h, "placeholder", False) for h in canvas.axes_list),
+        )
+        check("step3 curves", len(_stale_scene_curves(canvas)) == 2)
+        check("step3 cells", qt_messages.cell_conflicts() == [],
+              str(qt_messages.cell_conflicts()))
+
+        # Step 4: clear, re-plot without the range, then switch source.
+        _stale_select(win, qapp, [])
+        curves = _stale_scene_curves(canvas)
+        check("step4 clear", curves == [], str(curves))
+        win.inspector.top.set_range_enabled(False)
+        _stale_select(
+            win, qapp,
+            [(fid_first, "torque"), (fid_first, "speed"), (fid_first, "angle")],
+        )
+        curves = _stale_scene_curves(canvas)
+        check("step4 three rows", len(curves) == 3, str(curves))
+        _stale_select(win, qapp, [(fid_late, "A")])
+        curves = _stale_scene_curves(canvas)
+        check(
+            "step4 switch source",
+            len(curves) == 1 and curves[0][0] >= 1999.0,
+            str(curves),
+        )
+        plot_items = _stale_scene_plot_items(canvas)
+        check("step4 rows", len(plot_items) == 1, f"{len(plot_items)} visible PlotItems")
+
+        # Step 5: a new empty View keeps the files but shows no curves.
+        win._on_view_new()
+        _stale_drain(qtbot, qapp)
+        check("step5 files kept", len(win.files) == 2)
+        focused = win.chart_stack.focused_canvas()
+        curves = _stale_scene_curves(focused)
+        check("step5 empty view", curves == [], str(curves))
+
+        win.close_project(already_confirmed=True)
+        _stale_drain(qtbot, qapp)
+        check("close files", len(win.files) == 0)
+        for label, c in (("closed canvas", canvas), ("closed focused", focused)):
+            curves = _stale_scene_curves(c)
+            items = _stale_scene_plot_items(c)
+            check(label, curves == [] and items == [], f"{curves} / {len(items)} PlotItems")
+
+        # Re-import and clear again.
+        win.load_file(str(tmp_path / "first.csv"))
+        wait_for_imports(win)
+        qapp.processEvents()
+        fid_again = next(iter(win.files))
+        target = win.chart_stack.focused_canvas()
+        _stale_select(win, qapp, [(fid_again, "torque")])
+        curves = _stale_scene_curves(target)
+        check("reimport", len(curves) == 1 and curves[0][1] <= 1.0 + 1e-9, str(curves))
+        _stale_select(win, qapp, [])
+        _stale_drain(qtbot, qapp)
+        curves = _stale_scene_curves(target)
+        check("reimport clear", curves == [], str(curves))
+        check("cells overall", qt_messages.cell_conflicts() == [],
+              str(qt_messages.cell_conflicts()))
+
+    assert failures == [], "\n".join(failures)
+
+
+def _stale_curve_keys(canvas):
+    return sorted(
+        str(ck) for ck, _name, _pair in canvas._channel_lines.composite_items()
+    )
+
+
+def _stale_colored_pixels(canvas):
+    """Saturated pixels in the drawn chart: curves, not background/grid/hint.
+
+    Background is white, grid/axes/empty hint are grey (#64748b and lighter),
+    so any strongly coloured pixel comes from a data curve.
+    """
+    from PyQt5.QtGui import QImage
+
+    image = canvas._glw.grab().toImage().convertToFormat(QImage.Format_RGB32)
+    width, height = image.width(), image.height()
+    ptr = image.constBits()
+    ptr.setsize(image.byteCount())
+    pixels = np.frombuffer(ptr, dtype=np.uint8).reshape(
+        height, image.bytesPerLine() // 4, 4
+    )[:, :width, :3].astype(np.int16)
+    saturation = pixels.max(axis=2) - pixels.min(axis=2)
+    return int(np.count_nonzero(saturation > 90))
+
+
+def test_split_pane_clear_and_source_close_keep_other_pane(
+    qapp, qtbot, tmp_path, monkeypatch,
+):
+    """Spec D3: clearing one pane / closing one source spares the rest."""
+    win, canvas, fid_first, fid_late = _stale_window(qtbot, qapp, tmp_path)
+    stack = win.chart_stack
+
+    # View 0 (primary pane): file 1, two rows, a zoomed X window.
+    _stale_select(win, qapp, [(fid_first, "torque"), (fid_first, "speed")])
+    canvas.set_xlim(0.2, 0.6)
+    qapp.processEvents()
+
+    # View 1 (comparison pane): only the late file, two rows.
+    win._on_view_new()
+    _stale_drain(qtbot, qapp)
+    win._attach_files_to_focused_view([fid_late])
+    _stale_drain(qtbot, qapp)
+    _stale_select(win, qapp, [(fid_late, "A"), (fid_late, "B")])
+    win._switch_view(0)
+    _stale_drain(qtbot, qapp)
+    win.view_manager.set_split(1)
+    _stale_drain(qtbot, qapp)
+    secondary = stack.secondary_canvas()
+    assert secondary is not None and secondary is not canvas
+    assert len(_stale_scene_curves(secondary)) == 2
+    assert len(_stale_scene_curves(canvas)) == 2
+    secondary_xlim = secondary.get_visible_xlim()
+    secondary_keys = _stale_curve_keys(secondary)
+    assert _stale_colored_pixels(secondary) > 0
+
+    # Clear the primary pane only.
+    stack.set_focused_card(stack._time_card)
+    qapp.processEvents()
+    assert stack.focused_canvas() is canvas
+    _stale_select(win, qapp, [])
+    _stale_drain(qtbot, qapp)
+    assert _stale_scene_curves(canvas) == []
+    assert _stale_scene_plot_items(canvas) == []
+    assert _stale_colored_pixels(canvas) == 0
+    assert _stale_curve_keys(secondary) == secondary_keys
+    assert len(_stale_scene_curves(secondary)) == 2
+    assert secondary.get_visible_xlim() == pytest.approx(secondary_xlim)
+
+    # Re-plot the primary pane, then close only the late source: the
+    # comparison pane loses its curves, the primary keeps file 1.
+    _stale_select(win, qapp, [(fid_first, "torque")])
+    assert len(_stale_scene_curves(canvas)) == 1
+    win._close(fid_late, force=True)
+    _stale_drain(qtbot, qapp)
+    assert list(win.files) == [fid_first]
+    for c in (canvas, stack.secondary_canvas()):
+        if c is None:
+            continue
+        for lo, _hi in _stale_scene_curves(c):
+            assert lo < 1999.0, "closed source still drawn"
+    curves = _stale_scene_curves(canvas)
+    assert len(curves) == 1 and curves[0][1] <= 1.0 + 1e-9
+
+    # Close the last source: every time canvas ends empty, also after the
+    # deferred callbacks drain.
+    monkeypatch.setattr(
+        win, "_confirm_last_source_removal", lambda *a, **k: "keep",
+    )
+    win._close_files([fid_first])
+    _stale_drain(qtbot, qapp)
+    qtbot.wait(200)
+    _stale_drain(qtbot, qapp)
+    assert len(win.files) == 0
+    for c in {id(canvas): canvas, id(secondary): secondary}.values():
+        assert _stale_scene_curves(c) == []
+        assert _stale_scene_plot_items(c) == []
+
+
+def test_repeated_placeholder_cycles_do_not_accumulate_rows(
+    qapp, qtbot, tmp_path,
+):
+    """Spec D3: a repeated placeholder → valid → empty loop leaves nothing."""
+    win, canvas, fid_first, fid_late = _stale_window(qtbot, qapp, tmp_path)
+    expected_keys = None
+    for _cycle in range(3):
+        win.inspector.top.set_range_from_span(0.1, 0.7)
+        _stale_select(win, qapp, [(fid_first, "torque"), (fid_late, "A")])
+        assert [getattr(h, "placeholder", False) for h in canvas.axes_list] == [
+            False, True,
+        ]
+        _stale_select(win, qapp, [(fid_first, "angle"), (fid_first, "speed")])
+        keys = _stale_curve_keys(canvas)
+        if expected_keys is None:
+            expected_keys = keys
+        assert keys == expected_keys and len(keys) == 2
+        assert len(_stale_scene_plot_items(canvas)) == 2
+        assert canvas._glw.ci.layout.count() == 2
+        assert _stale_colored_pixels(canvas) > 0
+        _stale_select(win, qapp, [])
+        win.inspector.top.set_range_enabled(False)
+        assert _stale_scene_curves(canvas) == []
+        assert canvas._glw.ci.layout.count() == 0
+        assert _stale_colored_pixels(canvas) == 0
+    assert canvas._layout_recovery_count == 0

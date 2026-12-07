@@ -11706,6 +11706,626 @@ def test_subplot_placeholder_keeps_empty_row_out_of_channel_data(qapp, qtbot):
     assert "file-b / force" not in canvas._channel_lines
 
 
+class _QtCellMessages:
+    """Collect Qt layout warnings ("Cell (r, c) already taken")."""
+
+    def __enter__(self):
+        from PyQt5.QtCore import qInstallMessageHandler
+
+        self.messages = []
+        self._install = qInstallMessageHandler
+
+        def handler(_kind, _context, message):
+            self.messages.append(str(message))
+
+        self._previous = qInstallMessageHandler(handler)
+        return self
+
+    def __exit__(self, *_exc):
+        self._install(self._previous)
+        return False
+
+    def conflicts(self):
+        return [m for m in self.messages if "already taken" in m]
+
+
+def _placeholder_row(name, data_id="fid-p", reason="所选时间范围内没有数据"):
+    import numpy as np
+
+    return (
+        name,
+        True,
+        np.array([], dtype=float),
+        np.array([], dtype=float),
+        "#9aa0a6",
+        "",
+        data_id,
+        {"placeholder": True, "placeholder_reason": reason},
+    )
+
+
+def _layout_snapshot(canvas):
+    """Everything a rejected delta must leave untouched."""
+    import pyqtgraph as pg
+
+    layout = canvas._glw.ci
+    handles = list(canvas.axes_list)
+    scene_items = set(canvas._glw.scene().items())
+    return {
+        "handles": [id(h) for h in handles],
+        "plot_items": [id(h.plot_item) for h in handles],
+        "plot_visible": [h.plot_item.isVisible() for h in handles],
+        "curves": sorted(
+            (id(item), item.isVisible())
+            for item in scene_items
+            if isinstance(item, pg.PlotDataItem)
+        ),
+        "layout_count": layout.layout.count(),
+        "cells": sorted(
+            (row, col, id(item))
+            for row, cols in layout.rows.items()
+            for col, item in cols.items()
+        ),
+        "scene_count": len(scene_items),
+        "active": set(canvas._selection_active_keys),
+        "bound": set(canvas._selection_bound_keys),
+        "retained": list(canvas._subplot_retained_order),
+    }
+
+
+def _layout_is_coherent(canvas):
+    layout = canvas._glw.ci
+    occupied = [
+        (row, col) for row, cols in layout.rows.items() for col in cols
+    ]
+    return (
+        layout.layout.count() == len(layout.items) == len(occupied)
+        and len(set(occupied)) == len(occupied)
+    )
+
+
+class TestSubplotPlaceholderReuseGate:
+    """Spec 2026-12-07 D1: placeholders never ride the subplot delta."""
+
+    _row = staticmethod(TestTimeDomainCanvasPGSelectionDelta._row)
+    CONTEXT = ("time", False, None, (False,))
+
+    def _rows(self):
+        import numpy as np
+
+        t = np.linspace(0.0, 10.0, 2000, dtype=np.float64)
+        return {
+            "A": self._row("a", t, np.sin(t)),
+            "B": self._row("b", t, np.cos(t)),
+            "C": self._row("c", t, np.sin(2 * t)),
+            "P": _placeholder_row("p"),
+            "Q": _placeholder_row("q", data_id="fid-q"),
+        }
+
+    def _plot(self, qapp, canvas, rows):
+        canvas.plot_channels(
+            rows, mode="subplot", render_context_key=self.CONTEXT
+        )
+        qapp.processEvents()
+
+    @pytest.mark.parametrize("request_names", [("A",), ("A", "B"), ("B", "C")])
+    def test_placeholder_layout_rejects_reuse_without_mutation(
+        self, qapp, qtbot, request_names,
+    ):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        # The same array objects keep A's source signature identical, so the
+        # only reason to refuse is the placeholder row.
+        self._plot(qapp, canvas, [rows["A"], rows["P"]])
+        before = _layout_snapshot(canvas)
+
+        with _QtCellMessages() as qt_messages:
+            result = canvas.try_apply_selection_delta(
+                [rows[name] for name in request_names],
+                mode="subplot",
+                render_context_key=self.CONTEXT,
+            )
+            qapp.processEvents()
+
+        assert result == {
+            "applied": False,
+            "reason": "subplot-placeholder-layout",
+        }
+        assert _layout_snapshot(canvas) == before
+        assert qt_messages.conflicts() == []
+
+        # The owner's fallback is the audited full rebuild; it must leave a
+        # coherent layout with no placeholder left behind.
+        with _QtCellMessages() as qt_messages:
+            self._plot(qapp, canvas, [rows[name] for name in request_names])
+        assert qt_messages.conflicts() == []
+        assert _layout_is_coherent(canvas)
+        assert len(canvas.axes_list) == len(request_names)
+        assert not any(
+            getattr(h, "placeholder", False) for h in canvas.axes_list
+        )
+
+    @pytest.mark.parametrize(
+        "layout_names",
+        [("P", "A"), ("A", "P", "B"), ("A", "B", "P"), ("P", "A", "Q")],
+        ids=["first", "middle", "last", "multiple"],
+    )
+    def test_placeholder_position_never_permits_delta(
+        self, qapp, qtbot, layout_names,
+    ):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        self._plot(qapp, canvas, [rows[name] for name in layout_names])
+        before = _layout_snapshot(canvas)
+        valid = [name for name in layout_names if name not in {"P", "Q"}]
+
+        for request in (valid, valid + ["C"], valid[:1]):
+            result = canvas.try_apply_selection_delta(
+                [rows[name] for name in request],
+                mode="subplot",
+                render_context_key=self.CONTEXT,
+            )
+            assert result == {
+                "applied": False,
+                "reason": "subplot-placeholder-layout",
+            }, request
+            assert _layout_snapshot(canvas) == before
+
+    def test_axis_group_layout_with_placeholder_skips_visibility_only_path(
+        self, qapp, qtbot,
+    ):
+        """Grouped subplots have no retained order and used to fall through
+        to the generic visibility-only path, leaving the old placeholder row
+        on screen when only the placeholder was dropped."""
+        import numpy as np
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        t = np.linspace(0.0, 10.0, 2000, dtype=np.float64)
+        group = {"axis_group": "g1"}
+        a = ("a", True, t, np.sin(t), "#1769e0", "u", "fid-1", dict(group))
+        b = ("b", True, t, np.cos(t), "#1769e0", "u", "fid-1", dict(group))
+        self._plot(qapp, canvas, [a, b, _placeholder_row("p")])
+        assert [getattr(h, "placeholder", False) for h in canvas.axes_list] == [
+            False, True,
+        ]
+        before = _layout_snapshot(canvas)
+
+        result = canvas.try_apply_selection_delta(
+            [a, b], mode="subplot", render_context_key=self.CONTEXT
+        )
+
+        assert result == {
+            "applied": False,
+            "reason": "subplot-placeholder-layout",
+        }
+        assert _layout_snapshot(canvas) == before
+
+    def test_empty_request_keeps_structural_reset_contract(self, qapp, qtbot):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        self._plot(qapp, canvas, [rows["A"], rows["P"]])
+        before = _layout_snapshot(canvas)
+
+        result = canvas.try_apply_selection_delta(
+            [], mode="subplot", render_context_key=self.CONTEXT
+        )
+
+        assert result == {
+            "applied": False,
+            "reason": "subplot-empty-selection-reset",
+        }
+        assert _layout_snapshot(canvas) == before
+
+    def test_placeholder_only_layout_has_no_render_model(self, qapp, qtbot):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        self._plot(qapp, canvas, [rows["P"]])
+        assert [getattr(h, "placeholder", False) for h in canvas.axes_list] == [
+            True,
+        ]
+
+        result = canvas.try_apply_selection_delta(
+            [rows["A"]], mode="subplot", render_context_key=self.CONTEXT
+        )
+
+        assert result["applied"] is False
+
+    def test_incoming_placeholder_rows_are_refused_on_ordinary_layout(
+        self, qapp, qtbot,
+    ):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        self._plot(qapp, canvas, [rows["A"], rows["B"]])
+        before = _layout_snapshot(canvas)
+
+        result = canvas.try_apply_selection_delta(
+            [rows["A"], rows["P"]],
+            mode="subplot",
+            render_context_key=self.CONTEXT,
+        )
+
+        assert result == {
+            "applied": False,
+            "reason": "subplot-placeholder-rows",
+        }
+        assert _layout_snapshot(canvas) == before
+
+    def test_placeholder_turning_valid_is_rebuilt_not_appended(
+        self, qapp, qtbot,
+    ):
+        import numpy as np
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        self._plot(qapp, canvas, [rows["A"], rows["P"]])
+        t = np.linspace(0.0, 10.0, 2000, dtype=np.float64)
+        p_valid = self._row("p", t, np.cos(3 * t), data_id="fid-p")
+
+        result = canvas.try_apply_selection_delta(
+            [rows["A"], p_valid],
+            mode="subplot",
+            render_context_key=self.CONTEXT,
+        )
+
+        assert result["applied"] is False
+        assert result["reason"] == "subplot-placeholder-layout"
+
+    def test_same_name_other_source_placeholder_is_its_own_row(
+        self, qapp, qtbot,
+    ):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        twin = _placeholder_row("a", data_id="fid-2")
+        self._plot(qapp, canvas, [rows["A"], twin])
+        assert [getattr(h, "placeholder", False) for h in canvas.axes_list] == [
+            False, True,
+        ]
+        before = _layout_snapshot(canvas)
+
+        result = canvas.try_apply_selection_delta(
+            [rows["A"], rows["B"]],
+            mode="subplot",
+            render_context_key=self.CONTEXT,
+        )
+
+        assert result == {
+            "applied": False,
+            "reason": "subplot-placeholder-layout",
+        }
+        assert _layout_snapshot(canvas) == before
+
+    def test_custom_x_missing_column_placeholder_removal_rebuilds(
+        self, qapp, qtbot,
+    ):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        missing_x = _placeholder_row(
+            "file-b / force", data_id="fid-b", reason="缺少横坐标 angle",
+        )
+        self._plot(qapp, canvas, [rows["A"], missing_x])
+
+        result = canvas.try_apply_selection_delta(
+            [rows["A"]], mode="subplot", render_context_key=self.CONTEXT
+        )
+
+        assert result == {
+            "applied": False,
+            "reason": "subplot-placeholder-layout",
+        }
+        with _QtCellMessages() as qt_messages:
+            self._plot(qapp, canvas, [rows["A"]])
+        assert qt_messages.conflicts() == []
+        assert _layout_is_coherent(canvas)
+        assert len(canvas.axes_list) == 1
+
+    def test_layout_bookkeeping_mismatch_exits_before_append(
+        self, qapp, qtbot,
+    ):
+        import pyqtgraph as pg
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        self._plot(qapp, canvas, [rows["A"], rows["B"]])
+        # A foreign row the retained order does not know about sits exactly
+        # where the next append would go.
+        intruder = pg.LabelItem("foreign")
+        canvas._glw.ci.addItem(intruder, row=2, col=0)
+        before = _layout_snapshot(canvas)
+
+        with _QtCellMessages() as qt_messages:
+            result = canvas.try_apply_selection_delta(
+                [rows["A"], rows["B"], rows["C"]],
+                mode="subplot",
+                render_context_key=self.CONTEXT,
+            )
+
+        assert result == {
+            "applied": False,
+            "reason": "subplot-layout-mismatch",
+        }
+        assert _layout_snapshot(canvas) == before
+        assert qt_messages.conflicts() == []
+
+    def test_ordinary_hide_restore_append_keeps_plot_and_viewbox_identity(
+        self, qapp, qtbot,
+    ):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = self._rows()
+        self._plot(qapp, canvas, [rows["A"], rows["B"]])
+        plot_a = canvas.axes_list[0].plot_item
+        plot_b = canvas.axes_list[1].plot_item
+        vb_a = canvas.axes_list[0].view_box
+        vb_b = canvas.axes_list[1].view_box
+
+        with _QtCellMessages() as qt_messages:
+            hidden = canvas.try_apply_selection_delta(
+                [rows["A"]], mode="subplot", render_context_key=self.CONTEXT
+            )
+            restored = canvas.try_apply_selection_delta(
+                [rows["A"], rows["B"]],
+                mode="subplot",
+                render_context_key=self.CONTEXT,
+            )
+            appended = canvas.try_apply_selection_delta(
+                [rows["A"], rows["B"], rows["C"]],
+                mode="subplot",
+                render_context_key=self.CONTEXT,
+            )
+            qapp.processEvents()
+
+        for result in (hidden, restored, appended):
+            assert result == {
+                "applied": True,
+                "reason": "subplot-object-reuse",
+            }
+        assert canvas.axes_list[0].plot_item is plot_a
+        assert canvas.axes_list[1].plot_item is plot_b
+        assert canvas.axes_list[0].view_box is vb_a
+        assert canvas.axes_list[1].view_box is vb_b
+        assert len(canvas.axes_list) == 3
+        assert qt_messages.conflicts() == []
+        assert _layout_is_coherent(canvas)
+
+
+class TestLayoutClearRecovery:
+    """Spec 2026-12-07 D2: an interrupted layout clear recovers once.
+
+    Faults are injected into the real pyqtgraph layout (a second PlotItem
+    parked in an occupied cell, a ghost entry left by an aborted clear) so
+    these tests stay meaningful even though the reuse gate now prevents the
+    production trigger.
+    """
+
+    _row = staticmethod(TestTimeDomainCanvasPGSelectionDelta._row)
+
+    def _canvas_with_rows(self, qapp, qtbot, mode="subplot"):
+        import numpy as np
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        t = np.linspace(0.0, 10.0, 2000, dtype=np.float64)
+        rows = [self._row("a", t, np.sin(t)), self._row("b", t, np.cos(t))]
+        canvas.plot_channels(rows, mode=mode)
+        qapp.processEvents()
+        return canvas, rows
+
+    @staticmethod
+    def _park_duplicate_cell(canvas):
+        """Real duplicate cell: a second PlotItem on the occupied row 1."""
+        import pyqtgraph as pg
+
+        intruder = pg.PlotItem()
+        with _QtCellMessages():
+            canvas._glw.ci.addItem(intruder, row=1, col=0)
+        return intruder
+
+    @staticmethod
+    def _scene_plot_items(canvas):
+        import pyqtgraph as pg
+
+        return [
+            item for item in canvas._glw.scene().items()
+            if isinstance(item, (pg.PlotItem, pg.PlotDataItem))
+        ]
+
+    def _assert_layout_usable(self, qapp, canvas, rows):
+        from PyQt5.QtCore import QPoint, QPointF, Qt
+        from PyQt5.QtGui import QWheelEvent
+        from PyQt5.QtWidgets import QApplication
+
+        assert _layout_is_coherent(canvas)
+        assert self._scene_plot_items(canvas) == []
+        # Empty hint add/remove lands on the live layout.
+        canvas.show_empty_hint("empty")
+        assert canvas._glw.ci.layout.count() == 1
+        canvas.clear_empty_hint()
+        assert canvas._glw.ci.layout.count() == 0
+        # Subplot redraw, then wheel zoom on the redrawn rows.
+        with _QtCellMessages() as qt_messages:
+            canvas.plot_channels(rows, mode="subplot")
+            qapp.processEvents()
+        assert qt_messages.conflicts() == []
+        assert len(canvas.axes_list) == 2
+        assert canvas._glw.ci.layout.count() == 2
+        vb = canvas._primary_xaxis_ax.view_box
+        # A plain wheel zooms the row under the pointer (Y); compare the
+        # whole view range so either axis counts as a live response.
+        before = [tuple(axis) for axis in vb.viewRange()]
+        scene_pos = vb.mapViewToScene(QPointF(5.0, 0.0))
+        pos = QPointF(canvas._glw.mapFromScene(scene_pos))
+        global_pos = QPointF(
+            canvas._glw.viewport().mapToGlobal(pos.toPoint())
+        )
+        event = QWheelEvent(
+            pos, global_pos, QPoint(0, 0), QPoint(0, 120), Qt.NoButton,
+            Qt.NoModifier, Qt.ScrollUpdate, False,
+        )
+        QApplication.sendEvent(canvas._glw.viewport(), event)
+        qapp.processEvents()
+        after = [tuple(axis) for axis in vb.viewRange()]
+        assert after != before
+        # Overlay, then clear and full_reset, all on the live layout.
+        canvas.plot_channels(rows, mode="overlay")
+        qapp.processEvents()
+        assert canvas.axes_list
+        canvas.clear()
+        assert _layout_is_coherent(canvas)
+        assert self._scene_plot_items(canvas) == []
+        canvas.plot_channels(rows, mode="subplot")
+        canvas.full_reset()
+        qapp.processEvents()
+        assert self._scene_plot_items(canvas) == []
+
+    def test_duplicate_cell_key_error_recovers_once(
+        self, qapp, qtbot, caplog,
+    ):
+        import gc
+        import logging
+        import weakref
+
+        canvas, rows = self._canvas_with_rows(qapp, qtbot)
+        self._park_duplicate_cell(canvas)
+        old_layout = weakref.ref(canvas._glw.ci)
+        generation = canvas._interaction_generation
+
+        with caplog.at_level(logging.WARNING, logger="mf4_analyzer.ui.pg_canvas.canvas"):
+            canvas.clear()
+        qapp.processEvents()
+
+        records = [
+            r for r in caplog.records
+            if "layout clear interrupted" in r.getMessage()
+        ]
+        assert len(records) == 1
+        assert "stage=remove-item" in records[0].getMessage()
+        assert "error=KeyError" in records[0].getMessage()
+        assert records[0].exc_info is not None
+        assert canvas._layout_recovery_count == 1
+        assert canvas._interaction_generation > generation
+        assert canvas.axes_list == []
+        # caplog still holds the record (and its traceback) here: the
+        # detached layout must be releasable even while the exception lives.
+        gc.collect()
+        qapp.processEvents()
+        gc.collect()
+        assert old_layout() is None, "detached layout must be releasable"
+        # The rebound proxies point at the live layout.
+        assert canvas._glw.addItem.__self__ is canvas._glw.ci
+        assert canvas._glw.removeItem.__self__ is canvas._glw.ci
+        grid = canvas._glw.ci.layout
+        assert grid.getContentsMargins() == (2.0, 2.0, 2.0, 2.0)
+        assert (grid.horizontalSpacing(), grid.verticalSpacing()) == (2.0, 2.0)
+
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mf4_analyzer.ui.pg_canvas.canvas"):
+            self._assert_layout_usable(qapp, canvas, rows)
+        assert canvas._layout_recovery_count == 1
+        assert not [
+            r for r in caplog.records
+            if "layout clear interrupted" in r.getMessage()
+        ]
+
+    def test_ghost_entry_value_error_recovers_once(self, qapp, qtbot):
+        import pyqtgraph as pg
+
+        canvas, rows = self._canvas_with_rows(qapp, qtbot)
+        self._park_duplicate_cell(canvas)
+        # The legacy swallow: a first clear aborts on KeyError and leaves a
+        # ghost entry that is no longer in the Qt layout.
+        with pytest.raises(KeyError):
+            pg.GraphicsLayout.clear(canvas._glw.ci)
+        assert len(canvas._glw.ci.items) == 1
+        assert canvas._glw.ci.layout.count() == 0
+        # New rows land in the same broken layout.
+        with _QtCellMessages():
+            canvas._glw.ci.addItem(pg.PlotItem(), row=0, col=0)
+
+        canvas.clear()
+
+        assert canvas._layout_recovery_count == 1
+        self._assert_layout_usable(qapp, canvas, rows)
+        assert canvas._layout_recovery_count == 1
+
+    def test_items_left_after_clear_returns_are_recovered(
+        self, qapp, qtbot, monkeypatch, caplog,
+    ):
+        import logging
+
+        canvas, rows = self._canvas_with_rows(qapp, qtbot)
+        monkeypatch.setattr(canvas._glw.ci, "clear", lambda: None)
+
+        with caplog.at_level(logging.WARNING, logger="mf4_analyzer.ui.pg_canvas.canvas"):
+            canvas.clear()
+
+        assert canvas._layout_recovery_count == 1
+        assert any(
+            "stage=residual-items" in r.getMessage() for r in caplog.records
+        )
+        self._assert_layout_usable(qapp, canvas, rows)
+
+    @pytest.mark.parametrize("error", [KeyError("x"), ValueError("x"), RuntimeError("x")])
+    def test_unrelated_clear_errors_propagate(
+        self, qapp, qtbot, monkeypatch, error,
+    ):
+        canvas, _rows = self._canvas_with_rows(qapp, qtbot)
+
+        def broken_clear():
+            raise error
+
+        monkeypatch.setattr(canvas._glw.ci, "clear", broken_clear)
+        with pytest.raises(type(error)):
+            canvas.clear()
+        assert canvas._layout_recovery_count == 0
+
+    def test_recovery_failure_propagates_with_original_cause(
+        self, qapp, qtbot, monkeypatch,
+    ):
+        canvas, rows = self._canvas_with_rows(qapp, qtbot)
+        self._park_duplicate_cell(canvas)
+
+        def broken_replace():
+            raise RuntimeError("replace failed")
+
+        monkeypatch.setattr(canvas._glw, "replace_central_layout", broken_replace)
+        with pytest.raises(RuntimeError, match="replace failed") as info:
+            canvas.clear()
+        assert isinstance(info.value.__cause__, KeyError)
+        assert canvas._layout_recovery_count == 0
+        # plot_channels must not draw onto the broken layout either.
+        with pytest.raises(RuntimeError, match="replace failed"):
+            canvas.plot_channels(rows, mode="subplot")
+
+    def test_ordinary_clear_cycles_never_recover(self, qapp, qtbot, caplog):
+        import logging
+
+        canvas, rows = self._canvas_with_rows(qapp, qtbot)
+        original_layout = canvas._glw.ci
+        with caplog.at_level(logging.WARNING, logger="mf4_analyzer.ui.pg_canvas.canvas"):
+            for mode in ("subplot", "overlay", "subplot"):
+                canvas.plot_channels(rows, mode=mode)
+                qapp.processEvents()
+                canvas.clear()
+            canvas.show_empty_hint("x")
+            canvas.full_reset()
+        assert canvas._layout_recovery_count == 0
+        assert canvas._glw.ci is original_layout
+        assert not [
+            r for r in caplog.records
+            if "layout clear interrupted" in r.getMessage()
+        ]
+
+
 def _renderer_cls():
     from mf4_analyzer.ui.pg_canvas.renderer import Renderer
 

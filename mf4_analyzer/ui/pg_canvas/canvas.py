@@ -59,6 +59,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from html import escape
 import logging
+import traceback
 from math import ceil, isfinite
 from time import monotonic
 from typing import Tuple
@@ -162,6 +163,50 @@ from mf4_analyzer.ui.pg_canvas._shared import (  # noqa: F401
 
 
 _LOG = logging.getLogger(__name__)
+
+
+_LAYOUT_BOOKKEEPING_FRAMES = frozenset({"removeItem", "itemIndex"})
+
+
+def _raised_by_layout_bookkeeping(exc):
+    """True when pyqtgraph's GraphicsLayout row/item maps raised ``exc``.
+
+    Those are the duplicate-cell / ghost-entry failures (``KeyError`` from
+    ``del rows[r][c]``, ``ValueError`` from ``itemIndex``).  The same
+    exception types raised anywhere else are not a layout desync.
+    """
+    frames = traceback.extract_tb(exc.__traceback__)
+    if not frames:
+        return False
+    innermost = frames[-1]
+    return (
+        innermost.name in _LAYOUT_BOOKKEEPING_FRAMES
+        and _os.path.basename(innermost.filename) == "GraphicsLayout.py"
+    )
+
+
+def _clear_layout_bookkeeping(layout):
+    """Run GraphicsLayout.clear(); return a bookkeeping desync, else None.
+
+    Kept in its own frame so the caller can clear the traceback's locals
+    after logging (the caller's frame is not on this traceback).
+    """
+    try:
+        layout.clear()
+    except (KeyError, ValueError) as exc:
+        if not _raised_by_layout_bookkeeping(exc):
+            raise
+        return exc
+    return None
+
+
+def _graphics_layout_residue(layout):
+    """Counts of anything a cleared GraphicsLayout should no longer hold."""
+    return {
+        "items": len(layout.items),
+        "layout_count": int(layout.layout.count()),
+        "cells": sum(len(cols) for cols in layout.rows.values()),
+    }
 
 
 # Idle-AA density budget (Fix C, 2026-05-31 overlay-aa-interaction-fixes;
@@ -506,6 +551,9 @@ class TimeDomainCanvasPG(QWidget):
         # cannot invalidate PlotDataItem geometry event-by-event.
         self._refresh_pending = False
         self._interaction_generation = 0
+        # Count of central-layout recoveries after an interrupted clear
+        # (spec 2026-12-07 D2).  Ordinary clears never bump it.
+        self._layout_recovery_count = 0
         # Presentation transitions do not own rendering or quality settlement.
         # They can only ask the real GraphicsView to naturally paint a fully
         # restored target, then listen for this short-lived proof.  Keep this
@@ -1439,6 +1487,10 @@ class TimeDomainCanvasPG(QWidget):
                 "name": str(name),
                 "visible": bool(visible),
                 "row": row,
+                # Placeholder rows own a physical subplot row but no curve;
+                # keep the flag before the meta dict is dropped so the
+                # subplot reuse gate can see it (spec 2026-12-07 D1).
+                "placeholder": bool(meta.get("placeholder")),
                 "topology": topology,
                 "appearance_ref": None if collision else parse_appearance_ref(meta),
                 "appearance_fingerprint": appearance_fp,
@@ -1516,6 +1568,10 @@ class TimeDomainCanvasPG(QWidget):
         parsed = self._selection_rows(rows)
         requested = set(parsed)
         if str(mode) == "subplot":
+            placeholder_gate = self._subplot_placeholder_gate(parsed)
+            if placeholder_gate is not None:
+                self._last_selection_delta = dict(placeholder_gate)
+                return placeholder_gate
             subplot_result = self._try_apply_subplot_selection_delta(
                 parsed,
             )
@@ -1574,6 +1630,53 @@ class TimeDomainCanvasPG(QWidget):
         self._note_presentation_content_invalidated()
         return dict(self._last_selection_delta)
 
+    def _subplot_placeholder_gate(self, parsed):
+        """Refuse subplot reuse whenever either side carries a placeholder.
+
+        A placeholder occupies a real layout row but binds no curve, so the
+        retained order (built from bound curves) cannot account for it:
+        appending after it reuses its cell and hiding around it leaves it on
+        screen.  Decide before ANY visibility, binding or append mutation;
+        the owner then runs the audited full rebuild.  An empty request keeps
+        the ordinary structural-reset contract.
+        """
+        if not parsed:
+            return None
+        if any(
+            getattr(handle, "placeholder", False) for handle in self.axes_list
+        ):
+            return {"applied": False, "reason": "subplot-placeholder-layout"}
+        if any(info.get("placeholder") for info in parsed.values()):
+            return {"applied": False, "reason": "subplot-placeholder-rows"}
+        return None
+
+    def _subplot_layout_matches_retained(self, append_count):
+        """True when the live layout rows are exactly the retained handles.
+
+        Hidden retained rows still own their cell, so they count.  The next
+        ``append_count`` rows must be free or an append would stack two
+        PlotItems into one cell and corrupt pyqtgraph's row bookkeeping.
+        Reads only public layout API; costs O(rows), never scene or samples.
+        """
+        layout = self._glw.ci
+        order = self._subplot_retained_order
+        try:
+            if layout.layout.count() != len(order):
+                return False
+            for row, key in enumerate(order):
+                handle = self._subplot_retained_handles.get(key)
+                plot_item = getattr(handle, "plot_item", None)
+                if plot_item is None or layout.getItem(row, 0) is not plot_item:
+                    return False
+            for row in range(len(order), len(order) + int(append_count)):
+                if layout.getItem(row, 0) is not None:
+                    return False
+        except RuntimeError:
+            # A deleted Qt wrapper means the bookkeeping no longer describes
+            # the scene; never reuse it.
+            return False
+        return True
+
     def _try_apply_subplot_selection_delta(self, parsed):
         """Retain ordinary subplot rows; return None for the legacy path."""
         requested_order = list(parsed)
@@ -1623,6 +1726,12 @@ class TimeDomainCanvasPG(QWidget):
             return {
                 "applied": False,
                 "reason": "subplot-order-change",
+            }
+        append_count = sum(1 for key in requested_order if key not in bound)
+        if not self._subplot_layout_matches_retained(append_count):
+            return {
+                "applied": False,
+                "reason": "subplot-layout-mismatch",
             }
 
         xlim = self._capture_primary_xlim()
@@ -3613,10 +3722,7 @@ class TimeDomainCanvasPG(QWidget):
         self._quality.reset_for_rebuild()
 
         # Strip everything from the GraphicsLayoutWidget.
-        try:
-            self._glw.clear()
-        except Exception:
-            pass
+        self._clear_graphics_layout()
         self._empty_hint_item = None
         self._empty_hint_text = ""
 
@@ -3675,6 +3781,53 @@ class TimeDomainCanvasPG(QWidget):
         self.set_cursor_x_axis_context(None)
         # Cursor placement is NOT cleared here — full_reset / reset_cursor_state
         # do that. Mirror TimeDomainCanvas.clear's behavior.
+
+    def _clear_graphics_layout(self):
+        """Empty the central layout; recover it if its bookkeeping broke.
+
+        Normal path: pyqtgraph's own clear on the existing layout.  Only a
+        clear interrupted inside GraphicsLayout's row/item bookkeeping, or a
+        clear that returns with items still parked, swaps in a fresh layout
+        (once, on the GUI thread).  Anything else propagates: reporting an
+        empty chart while the scene still paints old curves is the bug this
+        guards against.
+        """
+        glw = self._glw
+        if sip.isdeleted(glw) or sip.isdeleted(glw.ci):
+            # The C++ view/layout (and its scene) is already gone with the
+            # widget tree; there is nothing left that could paint.
+            return
+        error = _clear_layout_bookkeeping(glw.ci)
+        residue = _graphics_layout_residue(glw.ci)
+        if error is None and not any(residue.values()):
+            return
+        stage = "remove-item" if error is not None else "residual-items"
+        _LOG.warning(
+            "time-domain layout clear interrupted (stage=%s, error=%s, "
+            "items=%d, layout_count=%d, cells=%d); replacing central layout",
+            stage,
+            type(error).__name__ if error is not None else "none",
+            residue["items"],
+            residue["layout_count"],
+            residue["cells"],
+            exc_info=error,
+            stack_info=error is None,
+        )
+        if error is not None:
+            # The traceback's finished frames still hold the broken layout
+            # as a local; drop those locals so a retained exception (log
+            # capture, crash reporter) cannot keep the detached layout and
+            # its PlotItems alive.  The logged stack keeps file/line info.
+            traceback.clear_frames(error.__traceback__)
+        try:
+            glw.replace_central_layout()
+        except Exception as recovery_error:
+            # Not swallowed: keep the original layout failure on the chain
+            # and stop the caller from drawing onto a broken layout.
+            if error is not None:
+                raise recovery_error from error
+            raise
+        self._layout_recovery_count += 1
 
     def show_empty_hint(self, text):
         """Replace the chart with a centered, non-interactive empty-state hint."""

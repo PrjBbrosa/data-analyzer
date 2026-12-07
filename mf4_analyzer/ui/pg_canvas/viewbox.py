@@ -13,9 +13,45 @@ from .context_menu import _localize_pg_context_menu
 class _WheelDeltaGraphicsLayoutWidget(pg.GraphicsLayoutWidget):
     """Preserve raw pixel-wheel direction for scene-level ViewBox events."""
 
+    # pyqtgraph 0.14 GraphicsLayoutWidget.__init__ binds these names to the
+    # ORIGINAL central layout (``ci``).  Replacing ``ci`` must rebind every
+    # one of them or later addPlot/removeItem calls would land on the
+    # detached layout.
+    _CENTRAL_LAYOUT_PROXIES = (
+        "nextRow", "nextCol", "nextColumn", "addPlot", "addViewBox",
+        "addItem", "getItem", "addLayout", "addLabel", "removeItem",
+        "itemIndex", "clear",
+    )
+
     def __init__(self, *args, owner_canvas=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._owner_canvas = owner_canvas
+
+    def replace_central_layout(self):
+        """Swap a corrupted central GraphicsLayout for an empty one.
+
+        Used only after GraphicsLayout.clear() was interrupted by its own
+        row/item bookkeeping (duplicate cell, ghost entry).  The old layout
+        leaves the scene together with every child still parked in it, so
+        no stale PlotItem can keep painting.  Margins, spacing and border
+        carry over; the view, viewport and scene objects are kept.  Returns
+        the detached layout so the caller can drop its last reference.
+        """
+        old = self.ci
+        grid = old.layout
+        margins = grid.getContentsMargins()
+        spacing = (grid.horizontalSpacing(), grid.verticalSpacing())
+        fresh = pg.GraphicsLayout(border=old.border)
+        fresh.setContentsMargins(*margins)
+        fresh.layout.setHorizontalSpacing(spacing[0])
+        fresh.layout.setVerticalSpacing(spacing[1])
+        # Rebind before installing: setCentralItem() runs resizeEvent(), and
+        # anything reacting to it must already see the new layout.
+        self.ci = fresh
+        for name in self._CENTRAL_LAYOUT_PROXIES:
+            setattr(self, name, getattr(fresh, name))
+        self.setCentralItem(fresh)
+        return old
 
     def wheelEvent(self, ev):
         owner = self._owner_canvas
