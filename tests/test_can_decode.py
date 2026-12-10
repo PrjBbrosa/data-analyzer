@@ -1,0 +1,357 @@
+"""Vectorised CAN decode matches the cantools path bit for bit (spec 2026-12-10 A6).
+
+The oracle is ``blf_format._decode_blf_with_dbc`` (cantools per-frame decode
+with ``decode_choices=False, allow_truncated=True``) followed by the shared
+``_assemble_blf_channels``. Both sides are compared after assembly: column
+order, units, the shared ``Time`` axis and every signal's time and value
+arrays, as float64 bit patterns.
+"""
+from __future__ import annotations
+
+import random
+
+import numpy as np
+import pytest
+
+pytest.importorskip("cantools")
+
+# One DBC that exercises every decode rule the vectorised path must copy.
+#   0x100 Intel     little-endian unsigned/signed, int and float scaling
+#   0x101 Moto      big-endian, signed, odd bit positions
+#   0x102 Floats    IEEE float32 / float64 (CAN FD length 16)
+#   0x103 Mux       simple multiplexing; Sel=2 is undefined -> frame dropped
+#   0x104 ExtMux    extended multiplexing (SG_MUL_VAL_)
+#   0x105 Wide      a 60-bit signal -> whole message falls back to cantools
+#   0x106 Dup       reuses Intel's U16 name and has a "Time" signal
+#   0x107 Choice    value table; numbers only (decode_choices=False)
+#   0x108 Long      64-byte FD message; short frames lose the far signals
+#   0x109 Empty     no signals at all
+#   0x10A ScaledMux multiplexer with a non-integer scale -> fallback
+#   0x10B Huge      scale/offset that overflow int64 maths -> exact anyway
+_DBC = r'''VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: ECU
+
+BO_ 256 Intel: 8 ECU
+ SG_ U16 : 0|16@1+ (0.25,0) [0|0] "rpm" ECU
+ SG_ S12 : 16|12@1- (1,-5) [0|0] "Nm" ECU
+ SG_ U3 : 28|3@1+ (1,0) [0|0] "" ECU
+ SG_ S1 : 31|1@1- (1,0) [0|0] "" ECU
+ SG_ U32 : 32|32@1+ (0.001,-100) [0|0] "V" ECU
+
+BO_ 257 Moto: 8 ECU
+ SG_ M16 : 7|16@0+ (0.1,0) [0|0] "deg" ECU
+ SG_ MS9 : 21|9@0- (2,1) [0|0] "" ECU
+ SG_ M1 : 39|1@0+ (1,0) [0|0] "" ECU
+ SG_ M24 : 38|24@0- (0.5,0.25) [0|0] "A" ECU
+ SG_ M52 : 62|7@0+ (3,7) [0|0] "" ECU
+
+BO_ 258 Floats: 16 ECU
+ SG_ F32 : 0|32@1- (1,0) [0|0] "" ECU
+ SG_ F64 : 64|64@1- (2,1) [0|0] "" ECU
+ SG_ After : 32|8@1+ (1,0) [0|0] "" ECU
+
+BO_ 259 Mux: 8 ECU
+ SG_ Sel M : 0|8@1+ (1,0) [0|0] "" ECU
+ SG_ A m0 : 8|16@1+ (0.5,0) [0|0] "" ECU
+ SG_ B m1 : 8|16@1- (1,0) [0|0] "" ECU
+ SG_ C : 24|8@1+ (1,0) [0|0] "" ECU
+ SG_ D m1 : 40|8@1+ (1,0) [0|0] "" ECU
+
+BO_ 260 ExtMux: 8 ECU
+ SG_ Sel M : 0|4@1+ (1,0) [0|0] "" ECU
+ SG_ Sub m1M : 4|4@1+ (1,0) [0|0] "" ECU
+ SG_ X m2 : 8|8@1+ (1,0) [0|0] "" ECU
+ SG_ Y m0 : 16|8@1+ (1,0) [0|0] "" ECU
+ SG_ Z m3 : 24|8@1- (1,0) [0|0] "" ECU
+
+BO_ 261 Wide: 8 ECU
+ SG_ W60 : 0|60@1+ (1,0) [0|0] "" ECU
+ SG_ Tail : 60|4@1+ (1,0) [0|0] "" ECU
+
+BO_ 262 Dup: 8 ECU
+ SG_ U16 : 0|16@1+ (1,0) [0|0] "x" ECU
+ SG_ Time : 16|8@1+ (1,0) [0|0] "s" ECU
+
+BO_ 263 Choice: 8 ECU
+ SG_ Gear : 0|4@1+ (1,0) [0|0] "" ECU
+
+BO_ 264 Long: 64 ECU
+ SG_ Near : 0|8@1+ (1,0) [0|0] "" ECU
+ SG_ Mid : 96|16@1+ (1,0) [0|0] "" ECU
+ SG_ Far : 496|16@1+ (1,0) [0|0] "" ECU
+ SG_ FarMoto : 487|8@0+ (1,0) [0|0] "" ECU
+
+BO_ 265 Empty: 8 ECU
+
+BO_ 266 ScaledMux: 8 ECU
+ SG_ Q M : 0|8@1+ (0.5,0) [0|0] "" ECU
+ SG_ Q0 m0 : 8|8@1+ (1,0) [0|0] "" ECU
+ SG_ Q1 m1 : 8|8@1+ (1,0) [0|0] "" ECU
+
+BO_ 267 Huge: 8 ECU
+ SG_ H : 0|48@1+ (1000000,123456789012) [0|0] "" ECU
+
+VAL_ 263 Gear 0 "P" 1 "R" 2 "N" 3 "D" ;
+SIG_VALTYPE_ 258 F32 : 1;
+SIG_VALTYPE_ 258 F64 : 2;
+SG_MUL_VAL_ 260 Sub Sel 1-1;
+SG_MUL_VAL_ 260 Y Sub 0-0;
+SG_MUL_VAL_ 260 X Sel 2-2;
+SG_MUL_VAL_ 260 Z Sub 3-3;
+'''
+
+_IDS = (0x100, 0x101, 0x102, 0x103, 0x104, 0x105, 0x106, 0x107, 0x108, 0x109,
+        0x10A, 0x10B, 0x7FF)
+
+
+def _dbc(tmp_path, text=_DBC):
+    path = tmp_path / "rules.dbc"
+    path.write_text(text, encoding="ascii")
+    return path
+
+
+def _float_payload(rng):
+    import struct
+    special = rng.choice([0.0, -0.0, 1.5, -2.25, float("inf"), float("-inf"),
+                          float("nan"), 3.4e38, 1e-40, rng.uniform(-1e6, 1e6)])
+    special64 = rng.choice([0.0, 1e308, -1e-310, float("nan"), rng.uniform(-1e9, 1e9)])
+    return struct.pack("<f", special) + bytes([rng.randrange(256)]) + bytes(3) + struct.pack("<d", special64)
+
+
+def _frames(seed=7, count=3000, *, truncate_every=0, excess_every=0, ids=_IDS):
+    """Random traffic over every id; lengths vary when asked to."""
+    rng = random.Random(seed)
+    frames = []
+    t = 100.0
+    for k in range(count):
+        aid = ids[k % len(ids)] if k < len(ids) * 2 else rng.choice(ids)
+        length = 64 if aid == 0x108 else (16 if aid == 0x102 else 8)
+        if aid == 0x102 and rng.random() < .5:
+            data = _float_payload(rng)
+        else:
+            data = bytes(rng.randrange(256) for _ in range(length))
+        if aid in (0x103, 0x104, 0x10A):
+            data = bytes([rng.choice([0, 1, 2, 0x10, 0x11, 0x12, 0x13, 0x20, 0x31])]) + data[1:]
+        if truncate_every and k % truncate_every == 3:
+            data = data[: rng.randrange(0, len(data))]
+        elif excess_every and k % excess_every == 5:
+            data = data + bytes(rng.randrange(256) for _ in range(rng.randrange(1, 9)))
+        t += rng.choice([0.001, 0.0005, 0.002, 0.0])
+        frames.append((t, aid, data))
+    return frames
+
+
+def _columns(frames):
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+
+    return CanFrameColumns.from_frames(frames)
+
+
+def _bits(a):
+    return np.ascontiguousarray(np.asarray(a, dtype=np.float64)).view(np.uint64)
+
+
+def _same_floats(a, b):
+    a = np.asarray(a, dtype=np.float64)
+    b = np.asarray(b, dtype=np.float64)
+    if a.shape != b.shape:
+        return False
+    same = _bits(a) == _bits(b)
+    return bool(np.all(same | (np.isnan(a) & np.isnan(b))))
+
+
+def _assert_same_result(new, old):
+    new_frame, new_cols, new_units = new
+    old_frame, old_cols, old_units = old
+    assert new_cols == old_cols
+    assert new_units == old_units
+    assert _same_floats(new_frame._ref_t, old_frame._ref_t)
+    for name in old_cols[1:]:
+        nt, nv = new_frame._series[name]
+        ot, ov = old_frame._series[name]
+        assert _same_floats(nt, ot), name
+        assert _same_floats(nv, ov), name
+        assert _same_floats(new_frame.get_column(name), old_frame.get_column(name)), name
+
+
+def _both(frames, dbc):
+    from mf4_analyzer.io.blf_format import _decode_blf_columns, _decode_blf_with_dbc
+
+    t0 = min(f[0] for f in frames)
+    old = _decode_blf_with_dbc(frames, [str(dbc)], t0)
+    new = _decode_blf_columns(_columns(frames), [str(dbc)], t0)
+    return new, old
+
+
+def test_full_length_traffic_matches_cantools(tmp_path):
+    new, old = _both(_frames(), _dbc(tmp_path))
+    _assert_same_result(new, old)
+    cols = new[1]
+    # Every rule above is actually exercised.
+    for name in ("Intel.U16", "Dup.U16", "Dup.Time", "S12", "M24", "F32", "F64", "A", "B", "D",
+                 "X", "Y", "Z", "Sub", "W60", "Gear", "Far", "FarMoto", "Q0", "H"):
+        assert name in cols, name
+
+
+@pytest.mark.parametrize("seed", [1, 2, 3])
+def test_excess_bytes_are_trimmed_like_cantools(tmp_path, seed):
+    new, old = _both(_frames(seed=seed, excess_every=4), _dbc(tmp_path))
+    _assert_same_result(new, old)
+
+
+def test_truncated_only_messages_match_cantools(tmp_path):
+    """Every frame of a message is short: only fully present signals decode."""
+    frames = []
+    for k in range(200):
+        frames.append((k * .01, 0x108, bytes(range(13 + k % 3))))
+        frames.append((k * .01 + .001, 0x101, bytes([k % 256, 1, 2, 3, 4])[: 2 + k % 3]))
+        frames.append((k * .01 + .002, 0x103, bytes([k % 2, 5, 6])))
+        frames.append((k * .01 + .003, 0x100, b""))
+    new, old = _both(frames, _dbc(tmp_path))
+    _assert_same_result(new, old)
+    assert "Far" not in new[1] and "Mid" in new[1]
+
+
+def test_mixed_truncation_keeps_every_sample_on_its_own_time(tmp_path):
+    """Full and short frames of one plain message.
+
+    The cantools path shares one time list across a message only for full
+    frames and appends short-frame times to a per-signal list, then keeps the
+    per-signal list when the counts differ, so a signal seen in both kinds of
+    frame ends up with fewer times than values. The vectorised path keeps one
+    time per value; every value still matches.
+    """
+    from mf4_analyzer.io.blf_format import _decode_blf_columns, _decode_blf_with_dbc
+
+    frames = []
+    for k in range(60):
+        full = k % 3 != 0
+        frames.append((k * .01, 0x100, bytes([k, 0, 3, 4, 5, 6, 7, 8]) if full else bytes([k, 0])))
+    dbc = _dbc(tmp_path)
+    old = _decode_blf_with_dbc(frames, [str(dbc)], 0.0)
+    new = _decode_blf_columns(_columns(frames), [str(dbc)], 0.0)
+    assert new[1] == old[1]
+    t_new, v_new = new[0]._series["Intel.U16"]
+    t_old, v_old = old[0]._series["Intel.U16"]
+    assert t_new.size == v_new.size == 60
+    assert t_old.size != v_old.size  # the legacy defect this documents
+    assert _same_floats(v_new, v_old)
+    assert _same_floats(t_new, [f[0] for f in frames])
+    for name in ("S12", "U3", "S1", "U32"):
+        t, v = new[0]._series[name]
+        assert t.size == v.size == 40
+        assert _same_floats(old[0]._series[name][1], v)
+
+
+@pytest.mark.parametrize("seed", [11, 12])
+def test_random_truncation_matches_cantools_where_cantools_is_consistent(tmp_path, seed):
+    frames = _frames(seed=seed, truncate_every=5,
+                     ids=(0x101, 0x102, 0x103, 0x104, 0x108, 0x109, 0x7FF))
+    dbc = _dbc(tmp_path)
+    # Multiplexed and per-frame-partial messages never share a time list,
+    # so the legacy path is consistent here and must match exactly.
+    new, old = _both(frames, dbc)
+    for name in old[1][1:]:
+        ot, ov = old[0]._series[name]
+        if ot.size != ov.size:
+            continue
+        nt, nv = new[0]._series[name]
+        assert _same_floats(nt, ot) and _same_floats(nv, ov), name
+    assert new[1] == old[1] and new[2] == old[2]
+
+
+def test_undefined_multiplexer_value_drops_the_whole_frame(tmp_path):
+    frames = [(k * .01, 0x103, bytes([2, 1, 2, 3, 4, 5, 6, 7])) for k in range(5)]
+    frames += [(1 + k * .01, 0x103, bytes([1, 1, 2, 3, 4, 5, 6, 7])) for k in range(5)]
+    new, old = _both(frames, _dbc(tmp_path))
+    _assert_same_result(new, old)
+    assert new[0]._series["C"][1].size == 5
+
+
+def test_messages_outside_the_dbc_only_raise_when_nothing_decodes(tmp_path):
+    from mf4_analyzer.io.blf_format import _decode_blf_columns
+
+    frames = [(k * .01, 0x7FF, bytes(8)) for k in range(10)]
+    with pytest.raises(ValueError, match="不匹配"):
+        _decode_blf_columns(_columns(frames), [str(_dbc(tmp_path))], 0.0)
+
+
+def test_fallback_messages_are_reported(tmp_path):
+    from mf4_analyzer.io.can_decode import decode_can_columns
+    from mf4_analyzer.io.blf_format import _load_dbc_database
+
+    frames = [(k * .01, aid, bytes(range(8))) for k in range(10) for aid in (0x105, 0x10A, 0x100)]
+    db = _load_dbc_database([str(_dbc(tmp_path))])
+    result = decode_can_columns(_columns(frames), db)
+    fallback = dict(result.fallback_messages)
+    assert set(fallback) == {"Wide", "ScaledMux"}
+    assert all(reason for reason in fallback.values())
+
+
+def test_progress_is_monotonic_and_completes_once(tmp_path):
+    from mf4_analyzer.io.blf_format import _decode_blf_columns
+
+    seen = []
+    frames = _frames(count=2000)
+    _decode_blf_columns(_columns(frames), [str(_dbc(tmp_path))], 0.0,
+                        progress_callback=lambda cur, total: seen.append((cur, total)))
+    values = [cur for cur, _ in seen]
+    assert values == sorted(values)
+    assert values.count(seen[-1][1]) == 1 and values[-1] == seen[-1][1]
+
+
+def test_multiple_dbcs_resolve_like_cantools(tmp_path):
+    from mf4_analyzer.io.blf_format import _decode_blf_columns, _decode_blf_with_dbc
+
+    extra = tmp_path / "extra.dbc"
+    extra.write_text(
+        'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+        'BO_ 2047 Late: 8 ECU\n SG_ L : 0|16@1+ (2,0) [0|0] "" ECU\n\n'
+        'BO_ 256 Intel: 8 ECU\n SG_ Other : 8|8@1+ (1,0) [0|0] "" ECU\n',
+        encoding="ascii")
+    frames = _frames(count=800)
+    paths = [str(_dbc(tmp_path)), str(extra)]
+    t0 = min(f[0] for f in frames)
+    _assert_same_result(_decode_blf_columns(_columns(frames), paths, t0),
+                        _decode_blf_with_dbc(frames, paths, t0))
+
+
+def test_raw_mode_matches_the_byte_channels(tmp_path):
+    from mf4_analyzer.io.blf_format import _raw_blf_channels, _raw_blf_columns
+
+    frames = _frames(seed=5, truncate_every=4, count=1500)
+    t0 = min(f[0] for f in frames)
+    _assert_same_result(_raw_blf_columns(_columns(frames), t0), _raw_blf_channels(frames, t0))
+
+
+def test_unsorted_timestamps_match(tmp_path):
+    frames = _frames(count=600)
+    rng = random.Random(3)
+    frames = [(t + rng.uniform(-.01, .01), aid, data) for t, aid, data in frames]
+    new, old = _both(frames, _dbc(tmp_path))
+    _assert_same_result(new, old)
+
+
+def test_decode_admits_its_output_before_materializing_it(tmp_path):
+    """A log whose decoded signals exceed the budget is refused with a reason."""
+    from mf4_analyzer.io import blf_format
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
+
+    dbc = _dbc(tmp_path)
+
+    frames = [(k * 0.001, 0x100, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(4000)]
+    columns = CanFrameColumns.from_frames(frames)
+    for decode in (
+        lambda: blf_format._decode_blf_columns(columns, [str(dbc)], 0.0),
+        lambda: blf_format._raw_blf_columns(columns, 0.0),
+    ):
+        limits = ImportLimits(max_memory_bytes=64 * 1024, max_output_bytes=32 * 1024)
+        with budget_context(limits), pytest.raises(ImportResourceError) as caught:
+            decode()
+        assert "CAN" in str(caught.value)

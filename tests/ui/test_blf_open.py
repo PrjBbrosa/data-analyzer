@@ -16,6 +16,19 @@ from tests._helpers.blf_factory import (  # noqa: E402
 )
 
 
+def _summary(frames):
+    """Scan summary of an in-memory frame list (what scan_can_log returns)."""
+    from mf4_analyzer.io.can_columns import CanFrameColumns, summarize_columns
+
+    return summarize_columns(CanFrameColumns.from_frames(frames), fingerprint=(1, 2))
+
+
+def _frame_probe(frames, dbc_paths, **kwargs):
+    from mf4_analyzer.io import blf_format
+
+    return blf_format._probe_blf_dbc_frames(frames, dbc_paths, **kwargs)
+
+
 def test_load_one_routes_blf_with_dbc(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
 
@@ -201,7 +214,7 @@ def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
     window = MainWindow()
     qtbot.addWidget(window)
     validated = window._validated_blf_dbc_paths(
-        tmp_path / "sample.blf", [str(dbc)], frames=frames,
+        tmp_path / "sample.blf", [str(dbc)], summary=_summary(frames),
     )
 
     assert validated == [str(dbc)]
@@ -244,7 +257,7 @@ def test_format_blf_dbc_candidate_says_sampled_when_the_scan_was_sampled(
 
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     frames = make_sampled_can_frames()
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = _frame_probe(frames, [str(dbc)])
     window = MainWindow()
     qtbot.addWidget(window)
     text = window._format_blf_dbc_candidate({
@@ -269,7 +282,7 @@ def test_incomplete_candidate_is_selectable_and_says_probe_did_not_finish(
 
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     frames = make_can_frames([(20_000, 0x123, engine_payload())])
-    probe = DataLoader.probe_blf_dbc_frames(
+    probe = _frame_probe(
         frames, [str(dbc)], cancel_check=lambda: True,
     )
     assert probe.sampling_complete is False
@@ -279,12 +292,12 @@ def test_incomplete_candidate_is_selectable_and_says_probe_did_not_finish(
     window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_blf_dbc_frames",
+        "probe_can_summary",
         staticmethod(lambda *_args, **_kwargs: probe),
     )
 
     candidates = window._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf", frames=frames,
+        tmp_path / "sample.blf", summary=_summary(frames),
     )
 
     assert len(candidates) == 1, "incomplete must survive the selectable filter"
@@ -314,7 +327,7 @@ def test_candidate_probe_hands_the_loader_a_live_cancel_check(
 
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_blf_dbc_frames",
+        "probe_can_summary",
         staticmethod(probe_frames),
     )
     window = MainWindow()
@@ -323,7 +336,7 @@ def test_candidate_probe_hands_the_loader_a_live_cancel_check(
     window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
     window._probe_blf_dbc_candidates(
         tmp_path / "sample.blf",
-        frames=make_can_frames([(4, 0x123, engine_payload())]),
+        summary=_summary(make_can_frames([(4, 0x123, engine_payload())])),
     )
 
     assert callable(seen["cancel_check"])
@@ -389,12 +402,12 @@ def test_top3_probes_all_candidates_and_selects_better_second(
 
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_blf_dbc_frames",
+        "probe_can_summary",
         staticmethod(probe_frames),
     )
     frames = [(float(index), 1, b"\x00") for index in range(6)]
     candidates = subject._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf", frames=frames,
+        tmp_path / "sample.blf", summary=_summary(frames),
     )
 
     assert len(probes) == 3
@@ -417,8 +430,8 @@ def _local_import_broker(monkeypatch):
 
     def run(method, path, *, kwargs=None, cancel_check=None, progress_callback=None, limits=None):
         options = dict(kwargs or {})
-        if method in {"load_blf_frames", "probe_blf_dbc_frames"}:
-            path = options.pop("frames")
+        if method == "probe_can_summary":
+            path = options.pop("summary")
         if progress_callback:
             progress_callback(-1.0, "读取表格" if method == "load_csv" else "读取数据")
         return getattr(DataLoader, method)(path, **options)

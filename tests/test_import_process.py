@@ -126,14 +126,97 @@ def test_parent_progress_access_denied_is_absorbed_only_briefly(tmp_path, monkey
     assert time.monotonic() - started < 5
 
 
+def _crt_access_denied():
+    """What ``open()`` raises on Windows while the file is being replaced.
+
+    The C runtime maps the failure to ``errno=EACCES`` and sets no
+    ``winerror`` at all (measured 2026-12-10).
+    """
+    return PermissionError(13, "Permission denied")
+
+
+def test_parent_progress_crt_access_denied_keeps_import_result(tmp_path, monkeypatch):
+    """errno-only EACCES (no winerror) is the real Windows replace race."""
+    from mf4_analyzer.io import import_process as process
+
+    _slow_child(monkeypatch, .2)
+    reads = _lock_parent_status_reads(
+        monkeypatch, lambda n: _crt_access_denied() if n <= 3 else None)
+    readers = []
+    real_reader = process._StatusSnapshotReader
+
+    def recording_reader(request_id):
+        reader = real_reader(request_id)
+        readers.append(reader)
+        return reader
+
+    monkeypatch.setattr(process, "_StatusSnapshotReader", recording_reader)
+    frame, channels, _ = run_import("load_csv", _csv(tmp_path))
+    assert channels == ["Time", "signal"]
+    assert frame["signal"].tolist() == [1, 2, 3]
+    assert frame["Time"].tolist() == [0, .1, .2]
+    assert len(reads) >= 4
+    assert [reader.conflicts for reader in readers] == [3]
+
+
+def test_parent_progress_persistent_crt_access_denied_surfaces_after_grace(tmp_path, monkeypatch):
+    """A genuine ACL fault looks the same, so it is absorbed only briefly."""
+    from mf4_analyzer.io import import_process as process
+
+    monkeypatch.setattr(process, "_STATUS_DENIED_GRACE_SECONDS", .05)
+    requests = _slow_child(monkeypatch, 60)
+    _lock_parent_status_reads(monkeypatch, lambda n: _crt_access_denied())
+    started = time.monotonic()
+    with pytest.raises(PermissionError) as caught:
+        run_import("load_csv", _csv(tmp_path),
+                   limits=replace(default_limits(), cancel_grace_seconds=.1))
+    assert caught.value.errno == 13
+    assert getattr(caught.value, "winerror", None) is None
+    assert requests and not requests[0].parent.exists()
+    assert time.monotonic() - started < 5
+
+
 def test_parent_progress_unrelated_permission_error_stays_visible(tmp_path, monkeypatch):
     requests = _slow_child(monkeypatch, 60)
-    _lock_parent_status_reads(monkeypatch, lambda n: PermissionError(13, "acl denied"))
+    reads = _lock_parent_status_reads(monkeypatch, lambda n: PermissionError(1, "not permitted"))
     with pytest.raises(PermissionError) as caught:
         run_import("load_csv", _csv(tmp_path),
                    limits=replace(default_limits(), cancel_grace_seconds=.1))
     assert getattr(caught.value, "winerror", None) is None
+    assert caught.value.errno == 1
+    assert len(reads) == 1
     assert requests and not requests[0].parent.exists()
+
+
+def test_prewarm_ready_read_absorbs_crt_access_denied(tmp_path, monkeypatch):
+    """ready.json is also published by os.replace; the race must not kill prewarm."""
+    from mf4_analyzer.io import import_process as process
+
+    real_read = process._read_json
+    ready_reads = []
+
+    def read(path, max_bytes):
+        if Path(path).name == "ready.json":
+            ready_reads.append(path)
+            if len(ready_reads) <= 3:
+                raise _crt_access_denied()
+        return real_read(path, max_bytes)
+
+    monkeypatch.setattr(process, "_read_json", read)
+    prewarm = process.MdfImportPrewarm()
+    try:
+        prewarm.start(preload_mdf=False)
+        deadline = time.monotonic() + 15
+        while prewarm._ready is None and prewarm.running and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert prewarm._ready is not None
+        assert len(ready_reads) >= 4
+        frame, _, _ = run_import("load_csv", _csv(tmp_path), prewarm=prewarm)
+        assert frame["signal"].tolist() == [1, 2, 3]
+    finally:
+        prewarm.close()
+        prewarm._thread.join(timeout=10)
+        assert not prewarm.running
 
 
 def test_cancel_during_progress_conflict_reaps_child(tmp_path, monkeypatch):
@@ -375,7 +458,7 @@ raise SystemExit(worker.main(sys.argv[1]))
 
 @pytest.mark.parametrize("method,statement", [
     ("load_blf", "struct.unpack('<I', b'')"),
-    ("load_blf_frames", "struct.unpack('<I', b'')"),
+    ("load_can_log", "struct.unpack('<I', b'')"),
     ("load_csv", "zipfile.ZipFile(io.BytesIO(b'not a zip'))"),
     ("load_excel", "raise zipfile.BadZipFile('programming injection outside zip reader')"),
 ])
@@ -1042,3 +1125,122 @@ def test_head_hdf_attempt_honors_clean_exit_during_working_set_query(tmp_path, m
                         expected_snapshot=process.source_snapshot(path))
     assert groups[0]["data"]["Ax"].to_list() == [1., 2., 3.]
     assert children[0].returncode == 0
+
+
+# ---------------------------------------------------------------------------
+# Two-stage CAN log open through real children (spec 2026-12-10 D2, plan T4)
+# ---------------------------------------------------------------------------
+
+def _can_log(tmp_path, n=15):
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    return (write_sample_blf(tmp_path / "总线 log.blf", n=n),
+            write_two_message_dbc(tmp_path / "bus.dbc"))
+
+
+def _same_channels(left, right):
+    import numpy as np
+
+    (frame_a, names_a, units_a), (frame_b, names_b, units_b) = left, right
+    assert list(names_a) == list(names_b)
+    assert dict(units_a) == dict(units_b)
+    for name in names_a:
+        np.testing.assert_array_equal(np.asarray(frame_a[name]), np.asarray(frame_b[name]))
+
+
+def test_can_log_scan_probe_load_round_trip_matches_in_process(tmp_path):
+    from dataclasses import asdict
+    from mf4_analyzer.io.can_columns import CanLogSummary
+    from mf4_analyzer.io.loader import DataLoader
+
+    blf, dbc = _can_log(tmp_path)
+    summary = run_import("scan_can_log", blf)
+    assert isinstance(summary, CanLogSummary)
+    assert summary.total_frames == 30
+    assert summary.fingerprint == (blf.stat().st_size, blf.stat().st_mtime_ns)
+
+    probe = run_import("probe_can_summary", blf,
+                       kwargs={"summary": summary, "dbc_paths": [str(dbc)]})
+    assert asdict(probe) == asdict(DataLoader.probe_blf_dbc(blf, [str(dbc)]))
+    assert probe.strength == "strong"
+
+    decoded = run_import("load_can_log", blf, kwargs={
+        "dbc_paths": [str(dbc)], "fingerprint": summary.fingerprint})
+    _same_channels(decoded, DataLoader.load_blf(blf, [str(dbc)]))
+    raw = run_import("load_can_log", blf, kwargs={"fingerprint": summary.fingerprint})
+    _same_channels(raw, DataLoader.load_blf(blf))
+
+
+def test_can_log_changed_after_scan_is_refused(tmp_path):
+    import os
+
+    blf, dbc = _can_log(tmp_path)
+    summary = run_import("scan_can_log", blf)
+    stat = blf.stat()
+    os.utime(blf, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_can_log", blf, kwargs={
+            "dbc_paths": [str(dbc)], "fingerprint": summary.fingerprint})
+    assert caught.value.code == "data_error"
+    assert "文件在打开过程中被修改" in str(caught.value)
+
+
+def test_can_log_scan_over_budget_is_a_resource_limit(tmp_path):
+    from tests._helpers.blf_factory import can_message_obj, write_blf_objects
+
+    blf = write_blf_objects(tmp_path / "many.blf", [
+        can_message_obj(0x10 + k % 7, bytes(8), timestamp=k * 1000) for k in range(4000)])
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("scan_can_log", blf, limits=replace(
+            default_limits(), max_memory_bytes=1024, max_output_bytes=512))
+    assert caught.value.code == "resource_limit"
+
+
+def test_corrupt_can_log_is_a_data_error(tmp_path):
+    from tests._helpers.blf_factory import can_message_obj, write_blf_objects
+
+    path = write_blf_objects(tmp_path / "broken.blf", [can_message_obj(0x10, b"\x01")])
+    data = bytearray(path.read_bytes())
+    at = data.index(b"\x78\x9c")  # zlib header of the only container
+    data[at:at + 2] = b"\x00\x00"
+    path.write_bytes(bytes(data))
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("scan_can_log", path)
+    assert caught.value.code == "data_error"
+
+
+def test_worker_hands_can_readers_a_cancel_check_that_stops_the_read(tmp_path):
+    from mf4_analyzer.io import import_worker as worker
+
+    blf, dbc = _can_log(tmp_path)
+
+    class Stop(Exception):
+        pass
+
+    def cancel():
+        raise Stop()
+
+    for method, kwargs in (("scan_can_log", {}),
+                           ("load_can_log", {"dbc_paths": [str(dbc)]})):
+        with pytest.raises(Stop):
+            worker._dispatch(method, blf, dict(kwargs), lambda *a, **k: None, cancel)
+
+
+def test_can_child_decodes_without_loading_asammdf(tmp_path):
+    """python-can's optional MF4 writer must not cost every CAN child an asammdf import."""
+    blf, dbc = _can_log(tmp_path)
+    script = (
+        "import sys\n"
+        "from mf4_analyzer.io import import_worker as worker\n"
+        "result = worker._dispatch('load_can_log', sys.argv[1], {'dbc_paths': [sys.argv[2]]},\n"
+        "                          lambda *a, **k: None)\n"
+        "assert 'EngineSpeed' in result[1], result[1]\n"
+        "assert sys.modules.get('asammdf') is None\n"
+        "print('ok', 'cantools' in sys.modules)\n"
+    )
+    out = subprocess.run([sys.executable, "-c", script, str(blf), str(dbc)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ["ok", "True"]

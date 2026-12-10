@@ -92,17 +92,17 @@ def test_read_asc_frames_skips_sv_and_preserves_order(tmp_path):
     assert len(frames[0][2]) == 8
 
 
-def test_read_blf_frames_dispatches_asc_and_matches_blf_decode(tmp_path):
+def test_can_log_columns_dispatch_asc_and_match_blf_decode(tmp_path):
     n = 5
     asc = write_sample_asc(tmp_path / "log.asc", n=n, dt=0.1, t_start=1.0)
     blf = write_sample_blf(tmp_path / "log.blf", n=n, dt=0.1, t_start=1.0)
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
 
-    asc_frames = DataLoader.read_blf_frames(asc)
-    blf_frames = DataLoader.read_blf_frames(blf)
+    asc_frames = list(DataLoader.read_can_log_columns(asc))
+    blf_frames = list(DataLoader.read_can_log_columns(blf))
     assert len(asc_frames) == len(blf_frames) == n * 2
-    # BLFReader normalizes container time to the first frame; ASCReader keeps
-    # the written absolute measurement time. Compare relative deltas + payload.
+    # BLF normalizes container time to the first frame; ASC keeps the
+    # written absolute measurement time. Compare relative deltas + payload.
     asc_t0 = asc_frames[0][0]
     blf_t0 = blf_frames[0][0]
     for (at, aid, adata), (bt, bid, bdata) in zip(asc_frames, blf_frames):
@@ -110,12 +110,8 @@ def test_read_blf_frames_dispatches_asc_and_matches_blf_decode(tmp_path):
         assert aid == bid
         assert adata == bdata
 
-    asc_data, asc_chs, _asc_units = DataLoader.load_blf_frames(
-        asc_frames, dbc_paths=[str(dbc)],
-    )
-    blf_data, blf_chs, _blf_units = DataLoader.load_blf_frames(
-        blf_frames, dbc_paths=[str(dbc)],
-    )
+    asc_data, asc_chs, _asc_units = DataLoader.load_can_log(asc, dbc_paths=[str(dbc)])
+    blf_data, blf_chs, _blf_units = DataLoader.load_can_log(blf, dbc_paths=[str(dbc)])
     assert set(asc_chs) >= {"Time", "EngineSpeed", "Throttle", "Speed"}
     assert set(asc_chs) == set(blf_chs)
     assert float(asc_data["Time"].iloc[0]) == pytest.approx(0.0)
@@ -135,7 +131,7 @@ def test_empty_canoe_asc_raises_shared_sentinel(tmp_path):
     )
     assert sniff_canoe_asc(path) is True
     with pytest.raises(ValueError, match=NO_CAN_FRAMES_MESSAGE):
-        DataLoader.read_blf_frames(path)
+        DataLoader.scan_can_log(path)
 
 
 def test_read_asc_frames_classic_log_skips_python_can_reader(tmp_path, monkeypatch):
@@ -580,8 +576,8 @@ def test_emit_progress_logs_other_callback_failures_instead_of_silence(
 def test_read_asc_frames_reports_warning_via_callback_on_fallback(tmp_path):
     """P1-2: the fallback warning must reach an explicit ``warning_callback``
     exit, not just ``logger.warning`` — production code has no other way to
-    recover ``AscParseOutcome.warning`` through the ``_read_asc_frames`` /
-    ``DataLoader.read_blf_frames`` facade, which only ever returned frames.
+    recover ``AscParseOutcome.warning`` through the ``_read_asc_frames``
+    facade, which only ever returned frames.
     """
     path = _write_early_unsupported_asc(tmp_path / "early.asc")
     warnings = []
@@ -597,17 +593,12 @@ def test_read_asc_frames_warning_callback_silent_on_fast_path(tmp_path):
     assert warnings == []
 
 
-def test_read_blf_frames_forwards_warning_callback_for_asc_only(tmp_path):
+def test_scan_summary_carries_asc_fallback_warning_only(tmp_path):
     asc = _write_early_unsupported_asc(tmp_path / "early.asc")
     blf = write_sample_blf(tmp_path / "log.blf", n=3)
 
-    asc_warnings = []
-    DataLoader.read_blf_frames(asc, warning_callback=asc_warnings.append)
-    assert asc_warnings
-
-    blf_warnings = []
-    DataLoader.read_blf_frames(blf, warning_callback=blf_warnings.append)
-    assert blf_warnings == []
+    assert "不支持的 ASC 语法，已切换到兼容解析重试" in DataLoader.scan_can_log(asc).warnings
+    assert DataLoader.scan_can_log(blf).warnings == ()
 
 
 def test_canoe_asc_sample_origin_excludes_initial_fill(tmp_path):

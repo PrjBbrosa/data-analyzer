@@ -742,12 +742,12 @@ def test_can_candidate_after_auto_probe_budget_is_selectable(qtbot, monkeypatch,
     probed = []
 
     def broker(method, path, *, kwargs, **unused):
-        if method == 'read_blf_frames':
-            return [(0., 1, b'\x00')]
-        if method == 'probe_blf_dbc_frames':
+        if method == 'scan_can_log':
+            return SimpleNamespace(fingerprint=(1, 2), warnings=())
+        if method == 'probe_can_summary':
             probed.append(kwargs['dbc_paths'])
             return SimpleNamespace(is_match=True, strength='strong')
-        assert method == 'load_blf_frames'
+        assert method == 'load_can_log'
         assert kwargs['dbc_paths'] == sets[3]
         return _csv_result()
 
@@ -1365,7 +1365,7 @@ def test_project_restore_and_batch_dbc_use_the_resource_dialog(
         [blf], coordinator=window._imports, on_resolved=resolved.append,
     )
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-    assert calls == ["read_blf_frames"]
+    assert calls == ["scan_can_log"]
     assert len(shown) == 2
     assert shown[-1]._captured_text == resource_user_text(exc)
     assert not critical

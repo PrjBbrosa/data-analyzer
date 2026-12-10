@@ -653,8 +653,9 @@ def _read_asc_frames(
     Classic and CAN FD data lines are parsed in-process after a bounded
     preflight. Formats the fast path does not recognize fall back to
     python-can's ``ASCReader`` (default parameters; timestamps stay
-    measurement-relative). Error/remote frames are dropped, matching
-    ``_read_blf_frames``. ``SV:`` system-variable lines are skipped.
+    measurement-relative). Error/remote frames are dropped, matching the
+    BLF reader (``can_columns.read_blf_columns``). ``SV:`` system-variable
+    lines are skipped.
 
     ``warning_callback``, when given, receives ``outcome.warning`` (a single
     user-facing string) whenever the read fell back to python-can — the

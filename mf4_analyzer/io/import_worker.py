@@ -38,15 +38,6 @@ def _is_reader_data_error(exc, method):
     if (method == "load_excel" and bad_zip is not None
             and isinstance(exc, bad_zip) and origin_module == "zipfile"):
         return True
-    struct_module = sys.modules.get("struct")
-    struct_error = getattr(struct_module, "error", None)
-    if (method in {"load_blf", "load_blf_dataframe", "read_blf_frames", "probe_blf_dbc"}
-            and struct_error is not None and isinstance(exc, struct_error)
-            and origin_module == "can.io.blf"
-            and frame.f_code.co_qualname.startswith("BLFReader.")):
-        # Only the reader's own unpack failure is a malformed input. A struct
-        # error in our code or a callback still exposes a programming failure.
-        return True
     module = sys.modules.get("asammdf.blocks.utils")
     mdf_error = getattr(module, "MdfException", None)
     if mdf_error is not None and isinstance(exc, mdf_error):
@@ -80,7 +71,29 @@ def _publish(path, payload):
     temporary.replace(path)
 
 
-def _dispatch(method, path, kwargs, progress):
+_CAN_LOG_METHODS = frozenset({
+    "scan_can_log", "probe_can_summary", "load_can_log",
+    "load_blf", "load_blf_dataframe", "probe_blf_dbc",
+})
+
+
+def _skip_python_can_mf4_writer():
+    """Keep ``import cantools`` from loading asammdf in a CAN import child.
+
+    cantools always imports its ``tester``, which imports python-can, whose
+    ``can.io.mf4`` writer imports asammdf if it is installed: about 1.3 s
+    per child on Windows, for a writer nothing here uses. python-can treats
+    asammdf as optional (``ImportError`` disables only its MF4 IO). A child
+    serves one request and exits, so marking asammdf absent is confined to
+    it. A prewarmed child that already loaded asammdf is left alone.
+    """
+    if "asammdf" not in sys.modules and "can" not in sys.modules:
+        sys.modules["asammdf"] = None
+
+
+def _dispatch(method, path, kwargs, progress, cancel_check=None):
+    if method in _CAN_LOG_METHODS:
+        _skip_python_can_mf4_writer()
     from .loader import DataLoader
     if method == "probe_mdf":
         from .source_adapters import SourceAdapterRegistry, _probe_mdf
@@ -90,12 +103,16 @@ def _dispatch(method, path, kwargs, progress):
     params = inspect.signature(function).parameters
     if "progress_callback" in params:
         kwargs["progress_callback"] = progress
+    if "cancel_check" in params and cancel_check is not None:
+        # Readers that poll cancel_check stop between batches; progress
+        # callbacks are best-effort and may swallow the cancel signal.
+        kwargs["cancel_check"] = cancel_check
     if method == "load_hdf":
         kwargs["_supervised"] = True
-    if method in {"load_blf_frames", "probe_blf_dbc_frames"}:
-        if "frames" not in kwargs:
-            raise ValueError("CAN frames missing from import request")
-        return function(kwargs.pop("frames"), **kwargs)
+    if method == "probe_can_summary":
+        if "summary" not in kwargs:
+            raise ValueError("CAN log summary missing from import request")
+        return function(kwargs.pop("summary"), **kwargs)
     return function(str(path), **kwargs)
 
 
@@ -244,6 +261,11 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
             if timing_enabled:
                 timings["status_publish_conflicts"] = timings.get("status_publish_conflicts", 0) + 1
 
+    def cancelled():
+        if (root / "cancel").exists():
+            raise _Cancelled()
+        return False
+
     from .import_transport import ImportTransportLimitError, read_import_result, write_import_result
     diagnostics = None
     operation = "initialization"
@@ -283,7 +305,7 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
                 from .loader import ensure_mdf
                 ensure_mdf()
                 mark("mdf_dependency")
-            result = _dispatch(request["method"], path, kwargs, progress)
+            result = _dispatch(request["method"], path, kwargs, progress, cancelled)
             mark("parse_and_alignment")
             if (root / "cancel").exists():
                 raise _Cancelled()

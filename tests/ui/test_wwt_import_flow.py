@@ -1359,8 +1359,8 @@ def _local_import_broker(monkeypatch):
 
     def run(method, path, *, kwargs=None, cancel_check=None, progress_callback=None, limits=None):
         options = dict(kwargs or {})
-        if method in {"load_blf_frames", "probe_blf_dbc_frames"}:
-            path = options.pop("frames")
+        if method == "probe_can_summary":
+            path = options.pop("summary")
         if progress_callback:
             progress_callback(-1.0, "读取表格" if method == "load_csv" else "读取数据")
         return getattr(DataLoader, method)(path, **options)

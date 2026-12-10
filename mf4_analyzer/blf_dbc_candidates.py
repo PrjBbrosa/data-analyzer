@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 import os
-from typing import Iterable, Mapping, Sequence
+from typing import Iterable, Mapping
 
 
 AUTO_PROBE_LIMIT = 3
@@ -69,10 +69,17 @@ def deduplicate_dbc_sets(
     return deduplicated
 
 
-def frame_id_histogram(frames: Iterable[Sequence[object]]) -> Counter:
-    """Build the one-pass ID histogram used by structural prefiltering."""
+def summary_id_histogram(summary) -> Counter:
+    """ID histogram used by structural prefiltering, from a CAN log scan summary.
 
-    return Counter(int(frame[1]) for frame in frames)
+    ``summary`` is a ``CanLogSummary``; its histogram already covers every
+    frame of the log, so no frame list is needed.
+    """
+
+    return Counter({
+        int(frame_id): int(count)
+        for frame_id, count in zip(summary.id_values.tolist(), summary.id_counts.tolist())
+    })
 
 
 def load_dbc_frame_ids(paths: Iterable[object]) -> frozenset[int]:

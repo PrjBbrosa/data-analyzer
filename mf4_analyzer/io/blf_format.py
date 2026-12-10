@@ -1,9 +1,14 @@
 """BLF/DBC reading and decoding for :class:`~mf4_analyzer.io.loader.DataLoader`.
 
-Split out of ``loader.py`` unchanged: ``DataLoader`` keeps the public
-``read_blf_frames`` / ``load_blf_frames`` / ``load_blf`` / ``load_blf_dataframe``
-/ ``probe_blf_dbc_frames`` / ``probe_blf_dbc`` facade and delegates the work
-down here. ``load_blf`` returns a :class:`~mf4_analyzer.io.channel_frame.ChannelFrame`.
+``DataLoader`` keeps the public facade (``scan_can_log`` / ``probe_can_summary``
+/ ``load_can_log`` for the two-stage GUI open, ``load_blf`` /
+``load_blf_dataframe`` / ``probe_blf_dbc`` for batch and project restore) and
+delegates the work down here. Frames are read into columns by
+:mod:`~mf4_analyzer.io.can_columns` and decoded by
+:mod:`~mf4_analyzer.io.can_decode`. ``_probe_blf_dbc_frames``,
+``_decode_blf_with_dbc`` and ``_raw_blf_channels`` are the per-frame reference
+implementations the columnar path is checked against (spec 2026-12-10).
+``load_blf`` returns a :class:`~mf4_analyzer.io.channel_frame.ChannelFrame`.
 
 ``can`` and ``cantools`` stay lazily imported inside the functions that need
 them, so importing this module never requires the optional CAN stack.
@@ -11,12 +16,21 @@ them, so importing this module never requires the optional CAN stack.
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from .channel_frame import ChannelFrame, UnsupportedChannelFrameOperation
+
+
+def _pandas():
+    """pandas only for the explicit DataFrame views of a LazyZohFrame.
+
+    Importing it costs about 0.5 s per import child; scanning, probing and
+    decoding a CAN log never needs it.
+    """
+    import pandas
+
+    return pandas
 
 _LOG = logging.getLogger(__name__)
 
@@ -203,74 +217,6 @@ def _sample_reader_byte_progress(
     return last_reported
 
 
-def _read_blf_frames(fp, progress_callback=None):
-    """Read a Vector BLF into a list of ``(timestamp, arbitration_id, data)``.
-
-    Uses python-can's ``BLFReader`` — pure file parsing, no Vector hardware or
-    driver required. Error/remote frames carry no signal payload and are dropped.
-    """
-    try:
-        from can.io import BLFReader
-    except ImportError as exc:
-        raise ImportError(
-            "python-can 未安装，无法读取 BLF 文件。请先 pip install python-can"
-        ) from exc
-    from .can_frames import _CanFrameBudget
-
-    frame_budget = _CanFrameBudget()
-    retained_bytes = 0
-    frames = []
-    reader = BLFReader(str(fp))
-    report_progress = callable(progress_callback)
-    total_bytes = 1
-    if report_progress:
-        try:
-            total_bytes = int(
-                getattr(reader, "file_size", 0) or Path(fp).stat().st_size
-            )
-        except (OSError, TypeError, ValueError):
-            total_bytes = 1
-        total_bytes = max(1, total_bytes)
-    last_reported = 0
-    if report_progress:
-        _emit_progress(progress_callback, 0, total_bytes)
-    try:
-        for frame_index, msg in enumerate(reader, 1):
-            # ``tell()`` can be surprisingly expensive on compressed BLF
-            # streams.  Sample by frame count first; never poll the reader when
-            # no caller consumes progress.
-            if report_progress and (
-                frame_index == 1 or frame_index % 512 == 0
-            ):
-                last_reported = _sample_reader_byte_progress(
-                    reader,
-                    frame_index,
-                    total_bytes,
-                    last_reported,
-                    progress_callback,
-                    bytes_per_frame_hint=64,
-                )
-            if msg.is_error_frame or msg.is_remote_frame:
-                continue
-            # Tuple, timestamp/int/bytes objects and frame-list references,
-            # including the compatibility result list copy.
-            retained_bytes += 192 + len(msg.data)
-            frame_budget.admit(retained_bytes)
-            frames.append(
-                (float(msg.timestamp), int(msg.arbitration_id), bytes(msg.data))
-            )
-    finally:
-        stop = getattr(reader, "stop", None)
-        if callable(stop):
-            try:
-                stop()
-            except Exception:
-                pass
-    if report_progress:
-        _emit_progress(progress_callback, total_bytes, total_bytes)
-    return frames
-
-
 # Payload decode during DBC probe is only a match-strength sample. ID overlap
 # still scans every frame. Keep this a count of frames, not a wall-time knob.
 # The cap is charged *per sample*: the statistical sample and the discovery
@@ -445,9 +391,9 @@ class LazyZohFrame(ChannelFrame):
     def to_pandas(self):
         arrays = [self._materialize(name) for name in self._column_names]
         if not arrays:
-            return pd.DataFrame(columns=self._column_names)
+            return _pandas().DataFrame(columns=self._column_names)
         stacked = np.column_stack([np.asarray(arr, dtype=np.float64) for arr in arrays])
-        return pd.DataFrame(stacked, columns=list(self._column_names))
+        return _pandas().DataFrame(stacked, columns=list(self._column_names))
 
     def is_lazy(self):
         """True only while some column is still an unmaterialized series.
@@ -466,7 +412,7 @@ class LazyZohFrame(ChannelFrame):
 
     @property
     def columns(self):
-        return pd.Index(self._column_names)
+        return _pandas().Index(self._column_names)
 
     def __len__(self):
         return self.row_count()
@@ -486,8 +432,8 @@ class LazyZohFrame(ChannelFrame):
 
     def __getitem__(self, key):
         if isinstance(key, list):
-            return pd.DataFrame({name: self._materialize(name) for name in key})
-        return pd.Series(self._materialize(key), name=key)
+            return _pandas().DataFrame({name: self._materialize(name) for name in key})
+        return _pandas().Series(self._materialize(key), name=key)
 
     def __setitem__(self, key, value):
         arr = np.asarray(value, dtype=np.float64).reshape(-1)
@@ -681,6 +627,11 @@ def _discovery_probe_indices(frames, cap=_PROBE_DECODE_CAP):
     Answers "which signal names can this DBC produce at all", which is why
     it carries its own ``cap`` and never contributes to a decode ratio.
     """
+    ids = getattr(frames, "ids", None)
+    if isinstance(ids, np.ndarray):
+        # CanFrameColumns: first row of every id, in row order.
+        _unique, first_rows = np.unique(ids, return_index=True)
+        return tuple(int(i) for i in np.sort(first_rows)[:cap])
     chosen = []
     seen_ids = set()
     for index, (_timestamp, arbitration_id, _payload) in enumerate(frames):
@@ -820,7 +771,102 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
         )
 
     statistical = _statistical_probe_indices(frames)
-    statistical_set = set(statistical)
+
+    def statistical_sample(position):
+        _timestamp, arbitration_id, payload = frames[statistical[position]]
+        return arbitration_id, payload
+
+    def discovery_sample():
+        statistical_set = set(statistical)
+        for frame_index in _discovery_probe_indices(frames):
+            if frame_index in statistical_set:
+                continue
+            _timestamp, arbitration_id, payload = frames[frame_index]
+            yield arbitration_id, payload
+
+    return _probe_blf_dbc_samples(
+        dbc_paths,
+        lookup,
+        total_frames=total_frames,
+        frame_id_count=len(frame_ids),
+        matched_frame_count=matched_frame_count,
+        matched_frame_id_count=len(matched_frame_ids),
+        statistical_count=len(statistical),
+        statistical_sample=statistical_sample,
+        discovery_sample=discovery_sample,
+        progress_callback=progress_callback,
+        cancelled=cancelled,
+    )
+
+
+def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_check=None):
+    """``_probe_blf_dbc_frames`` on a :class:`~mf4_analyzer.io.can_columns.CanLogSummary`.
+
+    The frame probe reads only the full id histogram and the two bounded
+    samples a summary carries, so the result is field-for-field the same
+    (spec 2026-12-10 A7) without the frames crossing processes.
+    """
+    total_frames = int(summary.total_frames)
+    dbc_paths = tuple(str(path) for path in dbc_paths)
+
+    def cancelled():
+        return callable(cancel_check) and bool(cancel_check())
+
+    if cancelled():
+        return _empty_blf_dbc_probe(dbc_paths, total_frames, reason="cancelled")
+    if total_frames <= 0:
+        return _empty_blf_dbc_probe(dbc_paths, total_frames, reason="no_frames")
+
+    db = _load_dbc_database(dbc_paths)
+    lookup = _cached_message_lookup(db)
+    _emit_progress(progress_callback, 0, _PROBE_PROGRESS_TOTAL)
+    matched_frame_count = 0
+    matched_frame_ids = 0
+    for aid, count in zip(summary.id_values.tolist(), summary.id_counts.tolist()):
+        if lookup(aid) is not None:
+            matched_frame_count += int(count)
+            matched_frame_ids += 1
+    if cancelled():
+        return _empty_blf_dbc_probe(dbc_paths, total_frames, reason="cancelled")
+    _emit_progress(progress_callback, _PROBE_SCAN_PROGRESS_END, _PROBE_PROGRESS_TOTAL)
+    statistical = summary.statistical
+    discovery = summary.discovery
+
+    def statistical_sample(position):
+        _timestamp, arbitration_id, payload = statistical.frame(position)
+        return arbitration_id, payload
+
+    def discovery_sample():
+        for position in range(len(discovery)):
+            _timestamp, arbitration_id, payload = discovery.frame(position)
+            yield arbitration_id, payload
+
+    return _probe_blf_dbc_samples(
+        dbc_paths,
+        lookup,
+        total_frames=total_frames,
+        frame_id_count=int(summary.id_values.size),
+        matched_frame_count=matched_frame_count,
+        matched_frame_id_count=matched_frame_ids,
+        statistical_count=len(statistical),
+        statistical_sample=statistical_sample,
+        discovery_sample=discovery_sample,
+        progress_callback=progress_callback,
+        cancelled=cancelled,
+    )
+
+
+def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
+                           matched_frame_count, matched_frame_id_count,
+                           statistical_count, statistical_sample, discovery_sample,
+                           progress_callback, cancelled):
+    """Decision layer shared by the frame-list and summary probes.
+
+    Decodes the statistical sample, then (only when that sample was not the
+    whole log) the discovery sample, and builds the ``BlfDbcProbe``.
+    ``statistical_sample(position)`` returns ``(id, payload)`` and may raise
+    ``IndexError``; ``discovery_sample()`` yields ``(id, payload)`` lazily.
+    """
     complete_scan = total_frames <= _PROBE_DECODE_CAP
     sampling_strategy = (
         "complete" if complete_scan else "stratified_front_mid_tail"
@@ -830,16 +876,16 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
     signal_names = set()
     sampling_complete = True
     reason = None
-    decode_total = max(1, len(statistical))
+    decode_total = max(1, statistical_count)
     decode_step = max(1, decode_total // 80)
 
-    for decode_index, frame_index in enumerate(statistical, 1):
+    for decode_index in range(1, statistical_count + 1):
         if cancelled():
             sampling_complete = False
             reason = "cancelled"
             break
         try:
-            _timestamp, arbitration_id, payload = frames[frame_index]
+            arbitration_id, payload = statistical_sample(decode_index - 1)
         except IndexError:
             sampling_complete = False
             reason = "truncated_sample"
@@ -875,18 +921,19 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
     # the branch that actually consumes it instead of running per candidate.
     discovery_decoded = 0
     if sampling_complete and not complete_scan:
-        discovery = [
-            frame_index for frame_index in _discovery_probe_indices(frames)
-            if frame_index not in statistical_set
-        ]
+        discovery = []
+        samples = iter(discovery_sample())
+        while True:
+            try:
+                discovery.append(next(samples))
+            except (StopIteration, IndexError):
+                # A truncated frame list ends discovery where it broke,
+                # keeping what was found before (legacy behaviour).
+                break
         discovery_total = max(1, len(discovery))
         discovery_step = max(1, discovery_total // 40)
-        for position, frame_index in enumerate(discovery, 1):
+        for position, (arbitration_id, payload) in enumerate(discovery, 1):
             if cancelled():
-                break
-            try:
-                _timestamp, arbitration_id, payload = frames[frame_index]
-            except IndexError:
                 break
             if position % discovery_step == 0 or position == discovery_total:
                 _emit_progress(
@@ -916,9 +963,9 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
         return BlfDbcProbe(
             dbc_paths=dbc_paths,
             total_frame_count=total_frames,
-            total_frame_id_count=len(frame_ids),
+            total_frame_id_count=frame_id_count,
             matched_frame_count=matched_frame_count,
-            matched_frame_id_count=len(matched_frame_ids),
+            matched_frame_id_count=matched_frame_id_count,
             decode_sample_count=0,
             sampled_matched_frame_count=0,
             decoded_sample_count=0,
@@ -931,10 +978,10 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
     probe = BlfDbcProbe(
         dbc_paths=dbc_paths,
         total_frame_count=total_frames,
-        total_frame_id_count=len(frame_ids),
+        total_frame_id_count=frame_id_count,
         matched_frame_count=matched_frame_count,
-        matched_frame_id_count=len(matched_frame_ids),
-        decode_sample_count=len(statistical),
+        matched_frame_id_count=matched_frame_id_count,
+        decode_sample_count=statistical_count,
         sampled_matched_frame_count=sample_matched,
         decoded_sample_count=sample_decoded,
         signal_names=tuple(sorted(signal_names)),
@@ -1048,6 +1095,99 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None):
             1000,
         ),
     )
+
+
+def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_check=None):
+    """Vectorised counterpart of :func:`_decode_blf_with_dbc` for frame columns.
+
+    Same channel names, units, column order, ``Time`` axis and values
+    (spec 2026-12-10 D3; ``tests/test_can_decode.py``). Messages the numpy
+    path cannot reproduce exactly are decoded per frame by cantools and
+    logged. Display-name collisions between messages fall back to the whole
+    legacy path, which merges them the way it always has.
+    """
+    from .can_decode import _DisplayNameCollision, decode_can_columns
+
+    db = _load_dbc_database(dbc_paths)
+    _emit_progress(progress_callback, 0, 1000)
+    try:
+        result = decode_can_columns(
+            columns,
+            db,
+            cancel_check=cancel_check,
+            progress_callback=lambda current, total: _emit_progress(
+                progress_callback, (850 * current) // max(1, total), 1000,
+            ),
+        )
+    except _DisplayNameCollision as exc:
+        _LOG.info("CAN decode: display name %s is published by two messages; "
+                  "using the per-frame path", exc)
+        return _decode_blf_with_dbc(list(columns), dbc_paths, t0, progress_callback)
+    if not result.series:
+        raise ValueError(
+            "选中的 DBC 与该 BLF 不匹配：没有任何帧被解码成功。\n"
+            "请确认 DBC 是否对应这条总线，或重新打开时跳过 DBC、以原始字节查看。"
+        )
+    return _assemble_blf_channels(
+        result.series,
+        result.units,
+        t0,
+        progress_callback=lambda current, total: _emit_progress(
+            progress_callback,
+            850 + (150 * current) // max(1, total),
+            1000,
+        ),
+    )
+
+
+def _raw_blf_columns(columns, t0, progress_callback=None):
+    """Columnar counterpart of :func:`_raw_blf_channels` (same channels and values)."""
+    n = len(columns)
+    _emit_progress(progress_callback, 0, 1000)
+    if n == 0:
+        raise ValueError("BLF 帧不含可解析的数据字节")
+    from .import_limits import get_import_budget
+
+    budget = get_import_budget()
+    order = np.argsort(columns.ids, kind="stable")
+    unique_ids, group_starts = np.unique(columns.ids[order], return_index=True)
+    group_ends = np.r_[group_starts[1:], n]
+    first_rows = order[group_starts]
+    series = {}
+    units = {}
+    total_ids = max(1, unique_ids.size)
+    id_step = max(1, total_ids // 80)
+    by_first = np.argsort(first_rows, kind="stable")
+    for index, group in enumerate(by_first.tolist(), 1):
+        aid = int(unique_ids[group])
+        rows = order[group_starts[group]:group_ends[group]]
+        lengths = columns.lengths[rows].astype(np.int64)
+        width = int(lengths.max()) if rows.size else 0
+        if width:
+            # One float64 column per payload byte plus the id's time array.
+            budget.reserve(8 * rows.size * (width + 1), label="CAN raw byte channels")
+            ts = columns.times[rows]
+            gather = columns.offsets[rows][:, None] + np.arange(width)
+            inside = np.arange(width) < lengths[:, None]
+            values = np.full((rows.size, width), np.nan, dtype=np.float64)
+            values[inside] = columns.payload[gather[inside]]
+            prefix = f"0x{aid:X}"
+            for b in range(width):
+                name = f"{prefix}.byte{b}"
+                series[name] = (ts, np.ascontiguousarray(values[:, b]))
+                units[name] = ""
+        if index % id_step == 0 or index == total_ids:
+            _emit_progress(progress_callback, 500 + (250 * index) // total_ids, 1000)
+    if not series:
+        raise ValueError("BLF 帧不含可解析的数据字节")
+
+    def map_assembly(current, total):
+        if current > 0:
+            _emit_progress(progress_callback, 750 + (200 * current) // max(1, total), 1000)
+
+    result = _assemble_blf_channels(series, units, t0, progress_callback=map_assembly)
+    _emit_progress(progress_callback, 1000, 1000)
+    return result
 
 
 def _raw_blf_channels(frames, t0, progress_callback=None):

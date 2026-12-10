@@ -282,36 +282,36 @@ def test_real_child_format_success_bad_budget_and_retry(tmp_path, monkeypatch, k
 
 
 @pytest.mark.parametrize("kind", ["blf", "asc"])
-def test_real_can_frame_request_transport_keeps_lazy_decode(tmp_path, monkeypatch, kind):
-    from mf4_analyzer.io.can_frames import CanFrameBatch
+def test_real_can_log_two_stage_open_keeps_lazy_decode(tmp_path, monkeypatch, kind):
+    from mf4_analyzer.io.can_columns import CanLogSummary
     case = _case(tmp_path, kind)
     def forbidden(*args, **kwargs):
-        pytest.fail("CAN read/probe/decode must run only in actual parser children")
-    for method in ("read_blf_frames", "load_blf_frames", "probe_blf_dbc_frames"):
+        pytest.fail("CAN scan/probe/decode must run only in actual parser children")
+    for method in ("scan_can_log", "load_can_log", "probe_can_summary"):
         monkeypatch.setattr(DataLoader, method, forbidden)
-    frames = run_import("read_blf_frames", case.path, limits=_LIMITS)
-    assert isinstance(frames, CanFrameBatch) and frames.warnings == ()
-    assert len(frames) == 6 and frames[0][1] == 0x123
-    _equal([f[0] - frames[0][0] for f in frames], [0., .05, .125, .175, .25, .3])
-    # Send the actual first child's result through argument transport to the
-    # next child; no dense pandas conversion or parent decoding is permitted.
-    _check_can(run_import("load_blf_frames", case.path,
-                         kwargs={**case.kwargs, "frames": frames}, limits=_LIMITS))
-    probe = run_import("probe_blf_dbc_frames", case.path,
-                       kwargs={**case.kwargs, "frames": frames}, limits=_LIMITS)
+    summary = run_import("scan_can_log", case.path, limits=_LIMITS)
+    assert isinstance(summary, CanLogSummary) and summary.warnings == ()
+    assert summary.total_frames == 6
+    assert dict(zip(summary.id_values.tolist(), summary.id_counts.tolist())) == {0x100: 3, 0x123: 3}
+    # The first child's summary goes through argument transport to the next
+    # child; frames never cross, and no parent decoding is permitted.
+    probe = run_import("probe_can_summary", case.path,
+                       kwargs={**case.kwargs, "summary": summary}, limits=_LIMITS)
     assert probe.total_frame_count == 6 and probe.total_frame_id_count == 2
     assert probe.matched_frame_count == 6 and probe.matched_frame_id_count == 2
     assert set(probe.signal_names) == {"EngineSpeed", "Throttle", "Speed"}
+    _check_can(run_import("load_can_log", case.path,
+                         kwargs={**case.kwargs, "fingerprint": summary.fingerprint},
+                         limits=_LIMITS))
 
 
 def test_real_asc_fallback_warnings_survive_child_transport(tmp_path, monkeypatch):
     from tests.test_asc_can_loader import _write_early_unsupported_asc
-    from mf4_analyzer.io.can_frames import CanFrameBatch
     path = _write_early_unsupported_asc(tmp_path / "fallback.asc")
     def forbidden(*args, **kwargs):
         pytest.fail("ASC fallback ran in the parent")
-    monkeypatch.setattr(DataLoader, "read_blf_frames", forbidden)
-    frames = run_import("read_blf_frames", path, limits=_LIMITS)
-    assert isinstance(frames, CanFrameBatch) and len(frames) == 1
-    assert frames.warnings and all(isinstance(w, str) and w for w in frames.warnings)
-    assert frames[0][1:] == (0x123, bytes(range(1, 9)))
+    monkeypatch.setattr(DataLoader, "scan_can_log", forbidden)
+    summary = run_import("scan_can_log", path, limits=_LIMITS)
+    assert summary.total_frames == 1
+    assert summary.warnings and all(isinstance(w, str) and w for w in summary.warnings)
+    assert summary.statistical.frame(0)[1:] == (0x123, bytes(range(1, 9)))
