@@ -734,3 +734,96 @@ def test_summary_probe_equals_frame_probe_x13(name):
         expected = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
         got = blf_format._probe_blf_dbc_summary(summary, [str(dbc)])
         assert asdict(got) == asdict(expected), dbc.name
+
+
+# ---------------------------------------------------------------------------
+# Decode cost estimate on the probe (follow-up plan T5)
+# ---------------------------------------------------------------------------
+
+_MUX_DBC = '''VERSION ""
+
+NS_ :
+
+BS_:
+
+BU_: ECU
+
+BO_ 259 Mux: 8 ECU
+ SG_ Sel M : 0|8@1+ (1,0) [0|0] "" ECU
+ SG_ A m0 : 8|16@1+ (0.5,0) [0|0] "" ECU
+ SG_ B m1 : 8|16@1- (1,0) [0|0] "" ECU
+ SG_ C : 24|8@1+ (1,0) [0|0] "" ECU
+ SG_ D m1 : 40|8@1+ (1,0) [0|0] "" ECU
+'''
+
+
+def _estimate_frames():
+    from tests._helpers.blf_factory import speed_payload
+
+    return make_can_frames([
+        (900, 0x123, engine_payload()),
+        (300, 0x100, speed_payload()),
+        (50, 0x777, b"\x01\x02"),
+    ])
+
+
+def _decoded_charge(frames, dbc_paths):
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+
+    limits = ImportLimits(max_memory_bytes=1 << 40, max_output_bytes=1 << 39)
+    with budget_context(limits) as budget:
+        blf_format._decode_blf_columns(CanFrameColumns.from_frames(frames), dbc_paths, 0.0)
+    return sum(amount for label, amount, _unit in budget._components
+               if label == "CAN decoded signals")
+
+
+def test_probe_estimates_the_decode_cost_from_the_full_histogram(tmp_path):
+    from tests._helpers.blf_factory import speed_payload
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    frames = _estimate_frames()
+    probe = blf_format._probe_blf_dbc_summary(_summary_of(frames), [str(dbc)])
+
+    # EngineData: 2 signals + 1 shared time; VehicleSpeed: 1 signal + 1 time;
+    # 0x777 is not in the DBC.
+    decoded = 900 * (2 + 1) * 8 + 300 * (1 + 1) * 8
+    payload = 900 * len(engine_payload()) + 300 * len(speed_payload()) + 50 * 2
+    columns = 1250 * (8 + 2 + 4 + 1 + 2 + 8) + 8 + payload   # column_bytes
+    frame_index = 12 * 1250
+    largest_message = 900 * (8 + 60)                           # msg.length + per-row bytes
+    assert probe.estimated_decoded_bytes == decoded
+    assert probe.estimated_decode_memory_bytes == columns + frame_index + largest_message + decoded
+    # The decode child charges exactly this output for plain messages.
+    assert _decoded_charge(frames, [str(dbc)]) == decoded
+
+
+def test_probe_estimate_bounds_a_multiplexed_message_from_above(tmp_path):
+    dbc = tmp_path / "mux.dbc"
+    dbc.write_text(_MUX_DBC, encoding="ascii")
+    frames = [(k * 0.001, 0x103, bytes([k % 2, 1, 2, 3, 4, 5, 6, 7])) for k in range(1000)]
+    probe = blf_format._probe_blf_dbc_summary(_summary_of(frames), [str(dbc)])
+
+    # One frame decodes at most Sel, C and the larger branch (B, D): 4 signals,
+    # each charged as if it had its own time array.
+    assert probe.estimated_decoded_bytes == 1000 * 4 * 16
+    assert probe.estimated_decoded_bytes >= _decoded_charge(frames, [str(dbc)])
+
+
+def test_decode_estimate_never_changes_the_probe_decision(tmp_path):
+    from dataclasses import asdict, replace
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    probe = blf_format._probe_blf_dbc_summary(_summary_of(_estimate_frames()), [str(dbc)])
+    assert probe.estimated_decoded_bytes is not None
+    decision = ("is_match", "strength", "sample_match_ratio", "sample_decode_success_ratio",
+                "estimated_decoded_frame_ratio", "matched_frame_id_ratio")
+    for estimate in (None, 0, 1 << 60):
+        other = replace(probe, estimated_decoded_bytes=estimate,
+                        estimated_decode_memory_bytes=estimate)
+        assert {name: getattr(other, name) for name in decision} == {
+            name: getattr(probe, name) for name in decision}
+    # Every earlier field is untouched by the estimate.
+    earlier = {k: v for k, v in asdict(probe).items() if not k.startswith("estimated_decode")}
+    without = blf_format.BlfDbcProbe(**earlier)
+    assert {k: v for k, v in asdict(without).items() if not k.startswith("estimated_decode")} == earlier

@@ -686,7 +686,9 @@ class CanLogSummary:
     the same :class:`~mf4_analyzer.io.blf_format.BlfDbcProbe` without moving
     the frames between processes. ``discovery`` already excludes rows that
     are in ``statistical``, as the probe does. ``fingerprint`` is
-    ``(size, st_mtime_ns)`` of the file that was scanned.
+    ``(size, st_mtime_ns)`` of the file that was scanned. ``payload_bytes``
+    is the payload column's size, so the probe can estimate what the decode
+    read will retain (:func:`column_bytes`, follow-up plan T5).
     """
 
     total_frames: int
@@ -697,9 +699,13 @@ class CanLogSummary:
     channel_id_overlap: tuple = ()
     warnings: tuple[str, ...] = ()
     fingerprint: tuple[int, int] = (0, 0)
+    payload_bytes: int = 0
 
     def __post_init__(self):
         object.__setattr__(self, "total_frames", int(self.total_frames))
+        object.__setattr__(self, "payload_bytes", int(self.payload_bytes))
+        if self.payload_bytes < 0:
+            raise ValueError("CAN payload size is negative")
         object.__setattr__(self, "id_values", _readonly(np.asarray(self.id_values, np.uint32)))
         object.__setattr__(self, "id_counts", _readonly(np.asarray(self.id_counts, np.int64)))
         if self.id_values.shape != self.id_counts.shape or self.id_values.ndim != 1:
@@ -726,6 +732,7 @@ class CanLogSummary:
             "channel_id_overlap": [[aid, list(chans)] for aid, chans in self.channel_id_overlap],
             "warnings": list(self.warnings),
             "fingerprint": list(self.fingerprint),
+            "payload_bytes": self.payload_bytes,
         }
 
     @classmethod
@@ -754,7 +761,8 @@ class CanLogSummary:
                 or not isinstance(overlap, (list, tuple))
                 or not all(isinstance(w, str) for w in warnings)
                 or not isinstance(fingerprint, (list, tuple)) or len(fingerprint) != 2
-                or not all(type(x) is int for x in fingerprint)):
+                or not all(type(x) is int for x in fingerprint)
+                or type(value.get("payload_bytes")) is not int):
             raise ValueError("CAN 日志扫描结果字段无效")
         return cls(
             total_frames=value["total_frames"],
@@ -765,6 +773,7 @@ class CanLogSummary:
             channel_id_overlap=tuple((aid, tuple(chans)) for aid, chans in overlap),
             warnings=tuple(warnings),
             fingerprint=tuple(fingerprint),
+            payload_bytes=value["payload_bytes"],
         )
 
 
@@ -915,4 +924,5 @@ def summarize_columns(columns, path=None, *, fingerprint=None) -> CanLogSummary:
         channel_id_overlap=overlap,
         warnings=tuple(warnings),
         fingerprint=fingerprint,
+        payload_bytes=int(columns.payload.size),
     )

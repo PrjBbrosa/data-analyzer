@@ -569,6 +569,7 @@ def test_can_log_summary_round_trip(tmp_path):
     back = CanLogSummary.from_transport(roundtrip(summary.to_transport(), tmp_path / "s"))
     assert back.total_frames == summary.total_frames
     assert back.fingerprint == (123, 456)
+    assert back.payload_bytes == summary.payload_bytes > 0
     assert back.warnings == summary.warnings
     assert back.channel_id_overlap == summary.channel_id_overlap
     np.testing.assert_array_equal(back.id_values, summary.id_values)
@@ -589,6 +590,7 @@ def test_can_log_summary_rejects_malformed_transport():
         {**good, "id_values": [1]},
         {**good, "statistical": {**good["statistical"], "payload": b"\x01"}},
         {**good, "fingerprint": [1]},
+        {**good, "payload_bytes": "1"},
         "not a dict",
     ):
         with pytest.raises(ValueError):

@@ -843,7 +843,7 @@ class ProjectIOMixin:
                                         {"summary": summary, "dbc_paths": shared_dbc})
                                 if probe.is_match:
                                     options.update(can_summary=summary, blf_dbc_paths=shared_dbc,
-                                                   blf_dbc_validated=True)
+                                                   blf_dbc_validated=True, can_probe=probe)
                                     break
                                 action = self._ask_blf_batch_mismatch_action(
                                     Path(fp), shared_dbc, len(paths) - index - 1,
@@ -924,10 +924,15 @@ class ProjectIOMixin:
         if getattr(exc, "resource_dialog_presented", False):
             return "close"
         if getattr(exc, "code", "") == "resource_limit":
+            from ...io.import_limits import ImportResourceError
+
             request = self._imports._active
             if request is None:
                 return "close"
-            action = self._imports._present_resource_dialog(request, exc)
+            # A refusal raised in this process (the CAN decode pre-check) has
+            # no child call to recheck, so it offers no recheck action.
+            action = self._imports._present_resource_dialog(
+                request, exc, close_only=isinstance(exc, ImportResourceError))
             try:
                 exc.resource_dialog_presented = True
             except (AttributeError, TypeError):
@@ -1365,7 +1370,7 @@ class ProjectIOMixin:
 
     def _import_one_steps(self, request, fp, *, notify=True, sampling_rate=None,
                           blf_dbc_paths=None, can_summary=None,
-                          blf_dbc_validated=False, explicit_native=False):
+                          blf_dbc_validated=False, can_probe=None, explicit_native=False):
         from functools import partial
         from .import_coordinator import ImportCall
         from ..view_state import is_reusable_blank_view
@@ -1397,12 +1402,18 @@ class ProjectIOMixin:
                     fp, self._auto_probe_dbc_sets(p, blf_dbc_paths, blf_dbc_validated),
                     phase="读取 CAN 帧",
                 )
+            probes = dict(scan_probes)
             dbc_paths = yield from self._import_dbc_choice_steps(
                 request, p, summary, blf_dbc_paths, blf_dbc_validated,
-                scan_probes=scan_probes,
+                scan_probes=scan_probes, probes_out=probes,
             )
             if not dbc_paths or not self._imports.is_valid(request):
                 return []
+            self._refuse_can_decode_over_budget(
+                request, p,
+                can_probe if can_probe is not None
+                else probes.get(dbc_candidate_identity(dbc_paths)),
+            )
             method = "load_can_log"
             kwargs = {"dbc_paths": dbc_paths, "fingerprint": summary.fingerprint}
             can_metadata = {"source_kind": "blf" if ext == ".blf" else "canoe_asc",
@@ -1559,16 +1570,19 @@ class ProjectIOMixin:
 
     def _import_dbc_choice_steps(
         self, request, path, summary, supplied=None, validated=False, *, coordinator=None,
-        scan_probes=None,
+        scan_probes=None, probes_out=None,
     ):
         """Keep DBC dialogs on the GUI thread, yielding every decode probe.
 
         ``scan_probes`` holds the probes the scan child already ran (by
         candidate identity); only the automatic candidates it lacks get a
-        ``probe_can_summary`` call here.
+        ``probe_can_summary`` call here. Every probe run here is also put in
+        ``probes_out`` (by candidate identity), so the caller has the chosen
+        set's probe for the decode pre-check.
         """
         from .import_coordinator import ImportCall
         coordinator = self._imports if coordinator is None else coordinator
+        probes_out = {} if probes_out is None else probes_out
         if supplied and validated:
             return list(supplied)
         sets = self._auto_dbc_candidate_sets(path, supplied)
@@ -1584,6 +1598,7 @@ class ProjectIOMixin:
                     "probe_can_summary", str(path),
                     {"summary": summary, "dbc_paths": candidate["paths"]}, "匹配 DBC",
                 )
+                probes_out[candidate["identity"]] = probe
             candidate["probe"] = probe
         candidates = [item for item in candidates
                       if (item["probe"] is not None and item["probe"].is_match)
@@ -1618,12 +1633,37 @@ class ProjectIOMixin:
                 return None
             probe = yield ImportCall("probe_can_summary", str(path),
                                      {"summary": summary, "dbc_paths": list(chosen)}, "校验 DBC")
+            probes_out[dbc_candidate_identity(chosen)] = probe
             if probe.is_match:
                 return list(chosen)
             if self._ask_blf_dbc_mismatch_action(path, chosen) != "retry":
                 return None
             chosen = None
         return None
+
+    def _refuse_can_decode_over_budget(self, request, path, probe):
+        """Raise before ``load_can_log`` when the probe's estimate cannot fit.
+
+        Follow-up plan T5: the decode child would refuse the same log only
+        after rereading it. The limits are the ones this request's children
+        run under (fixed by its first call), or a fresh default. This is a
+        pre-check only; a decode it lets through still meets the child's
+        own ledger. A probe without an estimate is not refused here.
+        """
+        from ...io.import_limits import can_decode_budget_refusal, default_limits
+
+        if probe is None:
+            return
+        limits = request.limits if request.limits is not None else default_limits()
+        refusal = can_decode_budget_refusal(
+            getattr(probe, "estimated_decoded_bytes", None),
+            getattr(probe, "estimated_decode_memory_bytes", None),
+            limits,
+        )
+        if refusal is not None:
+            logger.info("CAN decode refused before reading %s: needs %d B of budget, limit %d B",
+                        path, refusal.requested, refusal.limit)
+            raise refusal
 
     def _offer_extension_manager_for(self, exc) -> bool:
         from .command_coordinator import extension_import_offers_manager

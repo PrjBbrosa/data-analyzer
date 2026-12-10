@@ -500,7 +500,7 @@ class ImportCoordinator(QObject):
         }
         if entry['code'] == 'resource_limit':
             from ...io.import_limits import resource_user_text
-            entry['user_text'] = resource_user_text(exc)
+            entry['user_text'] = resource_user_text(exc, can_log_decode=self._last_call_decodes_can())
         self.failures.append(entry)
 
     def _capture_source_snapshot(self, path):
@@ -547,6 +547,10 @@ class ImportCoordinator(QObject):
             return HeadHdfAttemptDecision(None, None, None, "无法核对本次估算对应的源文件。")
         return assess_head_hdf_attempt(error.resource, request.limits)
 
+    def _last_call_decodes_can(self) -> bool:
+        """True when the refused call was a CAN log decode (follow-up plan T5)."""
+        return self._last_call is not None and self._last_call.method == "load_can_log"
+
     def _present_resource_dialog(self, request, error, *, close_only=False, retry_note=""):
         from ...io.import_limits import (
             ACTION_ATTEMPT_ONCE,
@@ -561,6 +565,7 @@ class ImportCoordinator(QObject):
         actions = resource_action_ids(error)
         text = resource_user_text(
             error, multirate_available=bool(self._last_call and self._last_call.multirate_available),
+            can_log_decode=self._last_call_decodes_can(),
         )
         if close_only:
             actions = tuple(action for action in actions if action != ACTION_RECHECK_RETRY)

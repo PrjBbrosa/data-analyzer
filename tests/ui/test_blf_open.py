@@ -522,6 +522,155 @@ def test_shared_dbc_batch_probes_each_log_inside_its_scan(
     assert len(window.files) == 2
 
 
+# ---------------------------------------------------------------------------
+# Follow-up plan T5: refuse a decode that cannot fit before it runs
+# ---------------------------------------------------------------------------
+
+def _capture_resource_dialogs(monkeypatch):
+    """Record every import resource dialog's body and details, then close it."""
+    from PyQt5.QtWidgets import QMessageBox
+    from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
+
+    shown = []
+
+    def drive(self):
+        body = self._text_label.text()
+        self.button("toggle_details").click()
+        shown.append({"body": body, "detail": self._detailed_label.text(),
+                      "actions": [button.property("appMessageActionId")
+                                  for button in self._buttons.values()]})
+        self.button("close").click()
+        return 0
+
+    monkeypatch.setattr(AppMessageDialog, "exec_", drive)
+    monkeypatch.setattr(QMessageBox, "critical",
+                        lambda *args, **kwargs: pytest.fail(f"unexpected critical box: {args}"))
+    return shown
+
+
+def _tiny_default_limits(monkeypatch):
+    """Tiny default limits for the GUI pre-check; the in-process reader keeps a real budget.
+
+    The local broker runs the loaders in this process, where an unset
+    budget would also fall back to ``default_limits``; a real child reads
+    under the limits it is handed.
+    """
+    from mf4_analyzer.io import import_limits
+    from mf4_analyzer.ui.main_window import import_coordinator
+
+    tiny = import_limits.ImportLimits(max_memory_bytes=256, max_output_bytes=128)
+    monkeypatch.setattr(import_limits, "default_limits", lambda: tiny)
+    served = import_coordinator.run_import
+    reader = import_limits.ImportLimits(max_memory_bytes=1 << 30, max_output_bytes=1 << 29)
+
+    def run(method, path, **kwargs):
+        with import_limits.budget_context(reader):
+            return served(method, path, **kwargs)
+
+    monkeypatch.setattr(import_coordinator, "run_import", run)
+    return tiny
+
+
+def _assert_plain_can_budget_text(body):
+    assert "约" in body and "MiB" in body and "空闲内存" in body
+    assert "DBC" in body
+    # No ledger label or other English wording reaches the body.
+    for english in ("CAN decode", "CAN decoded", "estimate", "output", "budget"):
+        assert english not in body
+
+
+def test_can_decode_over_the_budget_is_refused_before_the_decode_child(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    _tiny_default_limits(monkeypatch)
+    calls = _record_broker_calls(monkeypatch)
+    shown = _capture_resource_dialogs(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda path, candidate: "use")
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert [method for method, _kwargs in calls] == ["scan_can_log"]
+    assert not window.files
+    assert len(shown) == 1
+    _assert_plain_can_budget_text(shown[0]["body"])
+    assert "单次导入最多约 0 MiB" not in shown[0]["body"]
+    assert "recheck_retry" not in shown[0]["actions"]
+    # The exact figures stay in the details.
+    assert "上限：256 bytes" in shown[0]["detail"] and "CAN decode estimate" in shown[0]["detail"]
+
+
+def test_shared_dbc_batch_refuses_each_over_budget_log_before_decoding(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    dbc = write_two_message_dbc(elsewhere / "bus.dbc")
+    first = write_sample_blf(tmp_path / "a.blf", n=5)
+    second = write_sample_blf(tmp_path / "b.blf", n=5, t_start=3.0)
+    _tiny_default_limits(monkeypatch)
+    calls = _record_broker_calls(monkeypatch)
+    shown = _capture_resource_dialogs(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(dbc)])
+
+    window._open_paths([str(first), str(second)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert [method for method, _kwargs in calls] == ["scan_can_log", "scan_can_log"]
+    assert not window.files
+    assert len(shown) == 2
+    for dialog in shown:
+        _assert_plain_can_budget_text(dialog["body"])
+
+
+def test_decode_child_budget_refusal_reads_like_the_pre_check(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    """A decode the pre-check let through can still meet the child's ledger."""
+    from mf4_analyzer.io import DataLoader
+    from mf4_analyzer.io.import_limits import ImportResourceError, parse_resource_envelope
+    from mf4_analyzer.io.import_process import ImportProcessError
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    refused = ImportResourceError("CAN decoded signals", 2_101_253_601, 1_683_915_776,
+                                  phase="parse", estimate_basis="cumulative_admission")
+
+    def refuse(*_args, **_kwargs):
+        raise ImportProcessError("resource_limit", str(refused), stage="parse",
+                                 resource=parse_resource_envelope(refused.to_envelope()))
+
+    monkeypatch.setattr(DataLoader, "load_can_log", staticmethod(refuse))
+    shown = _capture_resource_dialogs(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda path, candidate: "use")
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not window.files
+    assert len(shown) == 1
+    body = shown[0]["body"]
+    _assert_plain_can_budget_text(body)
+    assert "至少需要约 2,004 MiB" in body and "最多约 1,606 MiB" in body
+    assert "7.9 GB" in body
+    assert "2,101,253,601" in shown[0]["detail"] and "1,683,915,776" in shown[0]["detail"]
+    assert "CAN decoded signals" in shown[0]["detail"]
+
+
 @pytest.fixture(autouse=True)
 def _local_import_broker(monkeypatch):
     """Exercise GUI continuations with existing loader fakes; broker has its own gates."""
