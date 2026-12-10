@@ -1800,3 +1800,80 @@ raise SystemExit(worker.main(sys.argv[1]))
     monkeypatch.undo()
     frame, channels, _ = run_import("load_csv", _csv(tmp_path))
     assert frame["signal"].tolist() == [1, 2, 3]
+
+
+# Cross-format plan 2026-12-11 T2a: the worker's cancel_check and progress
+# closures used to stat the cancel file on every call (~3 us each, ~8 s over
+# a 2.8M-line ASC). They now poll it at most once per CANCEL_POLL_SECONDS.
+
+_HOT_LOOP_CHILD = '''
+import pathlib, sys
+from mf4_analyzer.io import import_worker as worker
+from mf4_analyzer.io.loader import DataLoader
+real_exists = pathlib.Path.exists
+stats = [0]
+def counting_exists(self, *args, **kwargs):
+    if self.name == "cancel":
+        stats[0] += 1
+    return real_exists(self, *args, **kwargs)
+pathlib.Path.exists = counting_exists
+def hot_reader(method, path, kwargs, progress, cancel_check=None):
+    calls = %(calls)d
+    for index in range(calls):
+        cancel_check()
+        progress(index, calls)
+    if stats[0] > calls // 100:
+        raise RuntimeError(f"cancel file stat {stats[0]} times for {calls} calls")
+    return DataLoader.load_csv(path)
+worker._dispatch = hot_reader
+raise SystemExit(worker.main(sys.argv[1]))
+'''
+
+
+def test_worker_cancel_poll_does_not_stat_per_call(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+    script = _HOT_LOOP_CHILD % {"calls": 300_000}
+    monkeypatch.setattr(process, "_worker_command", lambda request: [
+        sys.executable, "-c", script, str(request)])
+    frame, _channels, _units = run_import("load_csv", _csv(tmp_path))
+    assert frame["signal"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.parametrize("poll", ["cancel_check", "progress"])
+def test_worker_hot_loop_still_stops_promptly_on_cancel(tmp_path, monkeypatch, poll):
+    from mf4_analyzer.io import import_process as process
+    call = "cancel_check()" if poll == "cancel_check" else "progress(1, 2)"
+    script = f'''
+import sys
+from pathlib import Path
+from mf4_analyzer.io import import_worker as worker
+def hot_reader(method, path, kwargs, progress, cancel_check=None):
+    (Path(sys.argv[1]).parent / "looping").write_text("1")
+    while True:
+        {call}
+worker._dispatch = hot_reader
+raise SystemExit(worker.main(sys.argv[1]))
+'''
+    requests = []
+
+    def command(request):
+        requests.append(Path(request))
+        return [sys.executable, "-c", script, str(request)]
+
+    monkeypatch.setattr(process, "_worker_command", command)
+    marks = {}
+
+    def cancel_check():
+        if requests and (requests[0].parent / "looping").exists():
+            marks.setdefault("cancel", time.monotonic())
+            return True
+        return False
+
+    # A long grace: only a cooperative stop returns quickly.
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_csv", _csv(tmp_path), cancel_check=cancel_check,
+                   limits=replace(default_limits(), cancel_grace_seconds=20.0))
+    assert caught.value.code == "cancelled"
+    assert time.monotonic() - marks["cancel"] < 3
+    monkeypatch.undo()
+    assert run_import("load_csv", _csv(tmp_path))[0]["signal"].tolist() == [1, 2, 3]

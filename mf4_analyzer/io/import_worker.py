@@ -23,6 +23,11 @@ from .import_limits import (
 from .import_process import (CAN_LOG_METHODS, IMPORT_METHODS, IMPORT_TIMINGS_ENV,
                              MDF_IMPORT_METHODS, _read_json, _runtime_identity, source_snapshot)
 
+# Readers call cancel_check / progress per line or frame (millions of times
+# for a large ASC). A stat of the cancel file costs microseconds, so polling
+# it on every call dominated the read; a cooperative stop within this
+# interval is far inside the broker's forced-reap grace.
+CANCEL_POLL_SECONDS = .02
 
 _PRELOAD_FAMILIES = MappingProxyType({
     "tdms": ("nptdms",),
@@ -313,8 +318,17 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
 
     last_progress = [0.0]
 
+    cancel_polled = [float("-inf")]
+
+    def cancel_requested():
+        now = time.monotonic()
+        if now - cancel_polled[0] < CANCEL_POLL_SECONDS:
+            return False
+        cancel_polled[0] = now
+        return (root / "cancel").exists()
+
     def progress(current=0, total=0, phase="读取数据"):
-        if (root / "cancel").exists():
+        if cancel_requested():
             raise _Cancelled()
         now = time.monotonic()
         if now - last_progress[0] < .1:
@@ -334,7 +348,7 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
                 timings["status_publish_conflicts"] = timings.get("status_publish_conflicts", 0) + 1
 
     def cancelled():
-        if (root / "cancel").exists():
+        if cancel_requested():
             raise _Cancelled()
         return False
 

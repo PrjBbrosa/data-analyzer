@@ -334,6 +334,7 @@ lesson by default.
 | [Windows 上 open() 的拒绝访问没有 winerror](windows-open-access-denied-has-no-winerror.md) | 读别的进程用 `os.replace` 发布的握手文件，并区分短暂冲突与真错误。 | `.venv/bin/python -m pytest tests/test_import_process.py -q -k "crt_access or unrelated_permission"` |
 | [候命读取器显式预载解析依赖](import-prewarm-lazy-import-silently-unwarms.md) | 把导入器模块顶层依赖改成惰性导入，或修改候命进程的预热范围。 | See lesson |
 | [多份 DBC 逐个解析、按帧身份建索引](can-dbc-parse-files-separately-key-by-frame.md) | 改 DBC 装载、CAN 探测/解码分组或帧读取；选多份 DBC 报 `Incompatible DBC attribute definition` 或「内部错误」；升级 cantools。 | `.venv/bin/python -m pytest tests/test_can_multi_dbc.py -q` |
+| [worker 回调按逐行调用设计，预算明细有界](import-worker-hot-callbacks-and-bounded-ledger.md) | 改 `import_worker` 的 `cancel_check`/`progress`、给 reader 加逐行回调、改 `ImportBudget.reserve` 明细；预算拒绝却报 `internal_error`/「导入结果描述超过上限」。 | `.venv/bin/python -m pytest tests/test_import_process.py tests/test_import_limits.py -q -k "cancel_poll or hot_loop or many_charges or ledger or refused_item"` |
 
 ## Selection Rules
 
