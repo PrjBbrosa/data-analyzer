@@ -1,9 +1,14 @@
 """BLF/DBC reading and decoding for :class:`~mf4_analyzer.io.loader.DataLoader`.
 
-Split out of ``loader.py`` unchanged: ``DataLoader`` keeps the public
-``read_blf_frames`` / ``load_blf_frames`` / ``load_blf`` / ``load_blf_dataframe``
-/ ``probe_blf_dbc_frames`` / ``probe_blf_dbc`` facade and delegates the work
-down here. ``load_blf`` returns a :class:`~mf4_analyzer.io.channel_frame.ChannelFrame`.
+``DataLoader`` keeps the public facade (``scan_can_log`` / ``probe_can_summary``
+/ ``load_can_log`` for the two-stage GUI open, ``load_blf`` /
+``load_blf_dataframe`` / ``probe_blf_dbc`` for batch and project restore) and
+delegates the work down here. Frames are read into columns by
+:mod:`~mf4_analyzer.io.can_columns` and decoded by
+:mod:`~mf4_analyzer.io.can_decode`. ``_probe_blf_dbc_frames``,
+``_decode_blf_with_dbc`` and ``_raw_blf_channels`` are the per-frame reference
+implementations the columnar path is checked against (spec 2026-12-10).
+``load_blf`` returns a :class:`~mf4_analyzer.io.channel_frame.ChannelFrame`.
 
 ``can`` and ``cantools`` stay lazily imported inside the functions that need
 them, so importing this module never requires the optional CAN stack.
@@ -11,7 +16,6 @@ them, so importing this module never requires the optional CAN stack.
 import logging
 from collections import defaultdict
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -201,74 +205,6 @@ def _sample_reader_byte_progress(
         _emit_progress(progress_callback, byte_pos, total_bytes)
         return byte_pos
     return last_reported
-
-
-def _read_blf_frames(fp, progress_callback=None):
-    """Read a Vector BLF into a list of ``(timestamp, arbitration_id, data)``.
-
-    Uses python-can's ``BLFReader`` — pure file parsing, no Vector hardware or
-    driver required. Error/remote frames carry no signal payload and are dropped.
-    """
-    try:
-        from can.io import BLFReader
-    except ImportError as exc:
-        raise ImportError(
-            "python-can 未安装，无法读取 BLF 文件。请先 pip install python-can"
-        ) from exc
-    from .can_frames import _CanFrameBudget
-
-    frame_budget = _CanFrameBudget()
-    retained_bytes = 0
-    frames = []
-    reader = BLFReader(str(fp))
-    report_progress = callable(progress_callback)
-    total_bytes = 1
-    if report_progress:
-        try:
-            total_bytes = int(
-                getattr(reader, "file_size", 0) or Path(fp).stat().st_size
-            )
-        except (OSError, TypeError, ValueError):
-            total_bytes = 1
-        total_bytes = max(1, total_bytes)
-    last_reported = 0
-    if report_progress:
-        _emit_progress(progress_callback, 0, total_bytes)
-    try:
-        for frame_index, msg in enumerate(reader, 1):
-            # ``tell()`` can be surprisingly expensive on compressed BLF
-            # streams.  Sample by frame count first; never poll the reader when
-            # no caller consumes progress.
-            if report_progress and (
-                frame_index == 1 or frame_index % 512 == 0
-            ):
-                last_reported = _sample_reader_byte_progress(
-                    reader,
-                    frame_index,
-                    total_bytes,
-                    last_reported,
-                    progress_callback,
-                    bytes_per_frame_hint=64,
-                )
-            if msg.is_error_frame or msg.is_remote_frame:
-                continue
-            # Tuple, timestamp/int/bytes objects and frame-list references,
-            # including the compatibility result list copy.
-            retained_bytes += 192 + len(msg.data)
-            frame_budget.admit(retained_bytes)
-            frames.append(
-                (float(msg.timestamp), int(msg.arbitration_id), bytes(msg.data))
-            )
-    finally:
-        stop = getattr(reader, "stop", None)
-        if callable(stop):
-            try:
-                stop()
-            except Exception:
-                pass
-    if report_progress:
-        _emit_progress(progress_callback, total_bytes, total_bytes)
-    return frames
 
 
 # Payload decode during DBC probe is only a match-strength sample. ID overlap

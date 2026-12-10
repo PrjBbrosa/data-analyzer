@@ -2,7 +2,8 @@
 
 python-can's ``BLFReader`` is the oracle: same frames, same order, same
 timestamps, channels, ids, extended flags, lengths and payload bytes, with
-error and remote frames dropped exactly as ``_read_blf_frames`` did.
+error and remote frames dropped exactly as the removed python-can
+path (``_read_blf_frames``) did.
 """
 from __future__ import annotations
 
@@ -277,12 +278,13 @@ def test_cancel_stops_the_read(tmp_path):
 
 
 def test_compatibility_access_yields_legacy_tuples(tmp_path):
-    from mf4_analyzer.io.blf_format import _read_blf_frames
     from mf4_analyzer.io.can_columns import read_blf_columns
 
     path = bf.write_blf_objects(tmp_path / "compat.blf", _mixed_objects(40))
     columns = read_blf_columns(path)
-    legacy = _read_blf_frames(path)
+    # The (timestamp, arbitration_id, payload) shape the per-frame reference
+    # functions (_probe_blf_dbc_frames, _decode_blf_with_dbc) consume.
+    legacy = [(t, aid, data) for t, _ch, aid, _ext, data in _oracle(path)]
     assert len(columns) == len(legacy)
     assert [columns[k] for k in range(len(columns))] == legacy
     assert list(columns) == legacy

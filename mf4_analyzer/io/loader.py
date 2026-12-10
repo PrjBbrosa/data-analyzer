@@ -893,42 +893,6 @@ def _reserve_table_row(budget, width, *, label):
 
 class DataLoader:
     @staticmethod
-    def read_blf_frames(fp, progress_callback=None, *, warning_callback=None):
-        """Read one Vector CAN log (BLF / CANoe ASC) into reusable raw frames.
-
-        Import coordinators that need to validate a DBC before decoding can
-        keep these frames only for the current file, avoiding a second full
-        reader pass.  Callers must treat the returned tuples as immutable.
-
-        ``warning_callback``, when given, receives a single user-facing
-        string if the CANoe ASC reader had to fall back to python-can
-        (P1-2). It is only ever invoked for the ``.asc`` path; raw BLF reads
-        have no equivalent fallback concept.
-        """
-        from .blf_format import _read_blf_frames
-        from .can_frames import CanFrameBatch
-
-        warnings = []
-
-        def collect_warning(message):
-            warnings.append(message)
-            if callable(warning_callback):
-                warning_callback(message)
-
-        if Path(fp).suffix.lower() == ".asc":
-            from .asc_can_format import _read_asc_frames
-            frames = _read_asc_frames(
-                fp,
-                progress_callback=progress_callback,
-                warning_callback=collect_warning,
-            )
-        else:
-            frames = _read_blf_frames(fp, progress_callback=progress_callback)
-        if not frames:
-            raise ValueError(NO_CAN_FRAMES_MESSAGE)
-        return CanFrameBatch(frames, warnings=warnings)
-
-    @staticmethod
     def read_can_log_columns(fp, progress_callback=None, *, cancel_check=None):
         """Read one CAN log (BLF / CANoe ASC) into :class:`CanFrameColumns`.
 
@@ -1039,46 +1003,6 @@ class DataLoader:
                 progress_callback=map_decode, cancel_check=cancel_check,
             )
         return _raw_blf_columns(columns, t0, progress_callback=map_decode)
-
-    @staticmethod
-    def probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_check=None):
-        """Probe a DBC set against already-read CAN-log frames."""
-        from .blf_format import _probe_blf_dbc_frames
-
-        if not frames:
-            raise ValueError(NO_CAN_FRAMES_MESSAGE)
-        return _probe_blf_dbc_frames(
-            frames,
-            list(dbc_paths or []),
-            progress_callback=progress_callback,
-            cancel_check=cancel_check,
-        )
-
-    @staticmethod
-    def load_blf_frames(frames, dbc_paths=None, progress_callback=None):
-        """Decode a CAN-log frame list into a :class:`~mf4_analyzer.io.channel_frame.ChannelFrame`.
-
-        This is the same semantic path as :meth:`load_blf`; a batch importer
-        supplies its already-read frame list rather than reading the log again.
-        Call :meth:`load_blf_dataframe` when a pandas ``DataFrame`` is required.
-        """
-        from .blf_format import _decode_blf_with_dbc, _raw_blf_channels
-
-        if not frames:
-            raise ValueError(NO_CAN_FRAMES_MESSAGE)
-        t0 = min(frame[0] for frame in frames)
-        if dbc_paths:
-            return _decode_blf_with_dbc(
-                frames,
-                list(dbc_paths),
-                t0,
-                progress_callback=progress_callback,
-            )
-        return _raw_blf_channels(
-            frames,
-            t0,
-            progress_callback=progress_callback,
-        )
 
     @staticmethod
     def load_tdms(fp):

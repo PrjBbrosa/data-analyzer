@@ -1,12 +1,9 @@
-"""Neutral CAN frame result retaining read diagnostics across processes."""
+"""Retained-frame accounting for the CANoe ASC frame-list reader.
 
-
-class CanFrameBatch(list):
-    """Keep the existing frame-list API and immutable warning text."""
-
-    def __init__(self, frames=(), *, warnings=()):
-        super().__init__(frames)
-        self.warnings = tuple(warnings)
+BLF is read into numpy columns (``can_columns``) and charges the budget
+there; ASC still builds ``(timestamp, id, payload)`` tuples before converting
+them to columns, and charges them here.
+"""
 
 
 class _CanFrameBudget:

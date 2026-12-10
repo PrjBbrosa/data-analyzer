@@ -458,7 +458,7 @@ raise SystemExit(worker.main(sys.argv[1]))
 
 @pytest.mark.parametrize("method,statement", [
     ("load_blf", "struct.unpack('<I', b'')"),
-    ("load_blf_frames", "struct.unpack('<I', b'')"),
+    ("load_can_log", "struct.unpack('<I', b'')"),
     ("load_csv", "zipfile.ZipFile(io.BytesIO(b'not a zip'))"),
     ("load_excel", "raise zipfile.BadZipFile('programming injection outside zip reader')"),
 ])

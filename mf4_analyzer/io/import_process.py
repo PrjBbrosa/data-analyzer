@@ -38,8 +38,7 @@ MDF_IMPORT_METHODS = frozenset({"load_mf4", "load_mf4_native"})
 IMPORT_METHODS = frozenset({
     "load_mf4", "load_mf4_native", "load_csv", "load_excel", "load_ascii", "load_tdms",
     "load_wwt", "load_wwt_document", "load_zfd", "load_mat", "load_hdf",
-    "load_audio_video", "load_blf", "load_blf_dataframe", "read_blf_frames",
-    "load_blf_frames", "probe_blf_dbc", "probe_blf_dbc_frames", "probe_mdf",
+    "load_audio_video", "load_blf", "load_blf_dataframe", "probe_blf_dbc", "probe_mdf",
     "scan_can_log", "probe_can_summary", "load_can_log",
 })
 

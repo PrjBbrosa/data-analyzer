@@ -5,7 +5,6 @@ bytes surface per CAN id. A2L is never involved (plain CAN → DBC).
 """
 import numpy as np
 import pytest
-from types import SimpleNamespace
 from pathlib import Path
 
 can = pytest.importorskip("can", reason="python-can not installed (win32-gated)")
@@ -23,65 +22,6 @@ from tests._helpers.blf_factory import (  # noqa: E402
     write_sample_blf,
     write_two_message_dbc,
 )
-
-
-def _fake_blf_reader(monkeypatch, *, frame_count=4097):
-    tell_calls = []
-
-    class FakeFile:
-        def tell(self):
-            tell_calls.append(None)
-            return len(tell_calls) * 128
-
-    class FakeReader:
-        file_size = frame_count * 128
-
-        def __init__(self, _path):
-            self.file = FakeFile()
-
-        def __iter__(self):
-            for index in range(frame_count):
-                yield SimpleNamespace(
-                    is_error_frame=False,
-                    is_remote_frame=False,
-                    timestamp=float(index),
-                    arbitration_id=0x123,
-                    data=b"\x00",
-                )
-
-        def stop(self):
-            pass
-
-    monkeypatch.setattr(can.io, "BLFReader", FakeReader)
-    return tell_calls
-
-
-def test_read_blf_frames_without_progress_never_polls_reader_position(
-    tmp_path, monkeypatch,
-):
-    tell_calls = _fake_blf_reader(monkeypatch)
-
-    frames = DataLoader.read_blf_frames(tmp_path / "fake.blf")
-
-    assert len(frames) == 4097
-    assert tell_calls == []
-
-
-def test_read_blf_frames_samples_position_before_tell_when_reporting_progress(
-    tmp_path, monkeypatch,
-):
-    tell_calls = _fake_blf_reader(monkeypatch)
-    progress = []
-
-    frames = DataLoader.read_blf_frames(
-        tmp_path / "fake.blf",
-        progress_callback=lambda current, total: progress.append((current, total)),
-    )
-
-    assert len(frames) == 4097
-    assert 0 < len(tell_calls) < len(frames)
-    assert progress[0][0] == 0
-    assert progress[-1][0] == progress[-1][1]
 
 
 def test_load_blf_with_dbc_decodes_named_signals(tmp_path):
@@ -176,14 +116,16 @@ def test_load_blf_without_dbc_exposes_raw_bytes(tmp_path):
     assert set(np.unique(b0[~np.isnan(b0)])).issubset({1.0, 4.0})
 
 
-def test_load_raw_blf_frames_reports_frame_id_and_channel_assembly_progress(tmp_path):
+def test_raw_columns_report_id_and_channel_assembly_progress(tmp_path):
+    from mf4_analyzer.io.can_columns import read_blf_columns
+
     blf = write_raw_blf(tmp_path / "raw.blf")
-    frames = DataLoader.read_blf_frames(str(blf))
+    columns = read_blf_columns(blf)
     progress = []
 
-    DataLoader.load_blf_frames(
-        frames,
-        dbc_paths=None,
+    blf_format._raw_blf_columns(
+        columns,
+        float(columns.times.min()),
         progress_callback=lambda current, total: progress.append((current, total)),
     )
 
@@ -195,10 +137,10 @@ def test_load_raw_blf_frames_reports_frame_id_and_channel_assembly_progress(tmp_
         for (earlier, _), (later, _) in zip(progress, progress[1:])
     )
 
-    # The raw fixture has three frames, two arbitration IDs and five byte
-    # channels. Each real work unit must advance its corresponding phase.
+    # The raw fixture has two arbitration IDs and five byte channels. The
+    # columnar path has no per-frame phase; each ID and each assembled
+    # channel advances its own band.
     values = [current for current, _total in progress]
-    assert len([value for value in values if 0 < value <= 500]) == len(frames)
     assert len([value for value in values if 500 < value <= 750]) == 2
     assert len([value for value in values if 750 < value <= 950]) == 5
     assert values.count(1000) == 1
@@ -251,7 +193,7 @@ def test_probe_large_frame_list_does_not_decode_every_frame(tmp_path, monkeypatc
         return real(msg, payload)
 
     monkeypatch.setattr(blf_format, "_decode_can_payload", spy)
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
 
     # Two independent budgets (P0-1): the statistical sample and the
     # discovery sample are each capped at _PROBE_DECODE_CAP.
@@ -285,7 +227,7 @@ def test_probe_large_partial_match_stays_weak_without_full_decode(
         return real(msg, payload)
 
     monkeypatch.setattr(blf_format, "_decode_can_payload", spy)
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
 
     assert len(calls) <= blf_format._PROBE_DECODE_CAP
     assert probe.strength == "weak"
@@ -348,7 +290,7 @@ def test_probe_does_not_present_linear_scale_as_exact_decoded_count(tmp_path):
         (tail, 0x123, b""),
     ])
 
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
 
     assert probe.total_frame_count == front + tail
     assert probe.decode_sample_count <= blf_format._PROBE_DECODE_CAP
@@ -376,7 +318,7 @@ def test_statistical_sample_covers_front_mid_and_tail(tmp_path, monkeypatch):
         ],
     )
 
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
     statistical = blf_format._statistical_probe_indices(frames)
     n = len(frames)
     front_end, mid_end = n // 3, 2 * n // 3
@@ -403,7 +345,7 @@ def test_discovery_first_per_id_is_not_in_statistical_denominator(tmp_path):
 
     discovery = blf_format._discovery_probe_indices(frames)
     statistical = blf_format._statistical_probe_indices(frames)
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
 
     assert discovery != statistical
     assert probe.decode_sample_count == len(statistical)
@@ -428,7 +370,7 @@ def test_rare_matched_id_keeps_its_signal_names_on_a_large_log(tmp_path):
     statistical = blf_format._statistical_probe_indices(frames)
     assert 1 not in set(statistical), "fixture must keep 0x123 out of the sample"
 
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
 
     assert probe.total_frame_count == 30_000
     assert probe.is_match is True
@@ -456,14 +398,14 @@ def test_discovery_scan_runs_only_when_the_sample_is_incomplete(
     monkeypatch.setattr(blf_format, "_discovery_probe_indices", spy)
 
     small = make_can_frames([(5, 0x123, engine_payload())])
-    DataLoader.probe_blf_dbc_frames(small, [str(dbc)])
+    blf_format._probe_blf_dbc_frames(small, [str(dbc)])
     assert scans == [], "a complete scan already decoded every frame"
 
     large = make_can_frames([
         (1, 0x123, engine_payload()),
         (blf_format._PROBE_DECODE_CAP + 1, 0x777, b"\x00"),
     ])
-    DataLoader.probe_blf_dbc_frames(large, [str(dbc)])
+    blf_format._probe_blf_dbc_frames(large, [str(dbc)])
     assert scans == [len(large)], "discovery must scan exactly once, when used"
 
 
@@ -479,7 +421,7 @@ def test_probe_progress_uses_two_sub_intervals_and_hits_100_only_at_the_end(
     frames = make_sampled_can_frames(rare_id=0x100)
     progress = []
 
-    DataLoader.probe_blf_dbc_frames(
+    blf_format._probe_blf_dbc_frames(
         frames,
         [str(dbc)],
         progress_callback=lambda current, total: progress.append((current, total)),
@@ -512,7 +454,7 @@ def test_cancelled_probe_never_reports_100_percent(tmp_path):
         polls += 1
         return polls >= 20_300
 
-    probe = DataLoader.probe_blf_dbc_frames(
+    probe = blf_format._probe_blf_dbc_frames(
         frames,
         [str(dbc)],
         progress_callback=lambda current, total: progress.append((current, total)),
@@ -542,7 +484,7 @@ def test_cancelled_probe_leaves_estimates_empty_with_reason(tmp_path):
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     frames = make_can_frames([(20_000, 0x123, engine_payload())])
 
-    probe = DataLoader.probe_blf_dbc_frames(
+    probe = blf_format._probe_blf_dbc_frames(
         frames, [str(dbc)], cancel_check=lambda: True,
     )
 
@@ -564,7 +506,7 @@ def test_truncated_probe_leaves_estimates_empty_with_reason(tmp_path):
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     frames = TruncatedFrames(make_can_frames([(16_000, 0x123, engine_payload())]))
 
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
 
     assert probe.estimated_decoded_frame_ratio is None
     assert probe.sampling_complete is False
@@ -581,7 +523,7 @@ def test_corrupt_tail_leaves_estimates_empty_with_reason(tmp_path):
         timestamp, arbitration_id, _payload = frames[index]
         frames[index] = (timestamp, arbitration_id, object())
 
-    probe = DataLoader.probe_blf_dbc_frames(frames, [str(dbc)])
+    probe = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
 
     assert probe.estimated_decoded_frame_ratio is None
     assert probe.sampling_complete is False

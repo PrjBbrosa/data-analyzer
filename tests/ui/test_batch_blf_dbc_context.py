@@ -335,11 +335,11 @@ def test_real_parent_dbc_intake_resumes_after_supervisor(qtbot, tmp_path, monkey
     def broker(method, path, **kwargs):
         assert QThread.currentThread() is not window.thread()
         calls.append(method)
-        if method == 'read_blf_frames':
+        if method == 'scan_can_log':
             entered.set()
             assert release.wait(3)
             return []
-        assert method == 'probe_blf_dbc_frames'
+        assert method == 'probe_can_summary'
         return SimpleNamespace(is_match=True)
 
     sheet._dbc_imports.broker = broker
@@ -373,7 +373,7 @@ def test_real_parent_dbc_intake_resumes_after_supervisor(qtbot, tmp_path, monkey
         release.set()
         qtbot.waitUntil(lambda: not sheet._dbc_imports.busy)
         qtbot.waitUntil(lambda: sheet._input_panel._file_list.loaded_disk_paths() == (str(path),))
-        assert calls == ['read_blf_frames', 'probe_blf_dbc_frames']
+        assert calls == ['scan_can_log', 'probe_can_summary']
         assert sheet._source_context['dbc_paths'] == [dbc]
     finally:
         release.set()

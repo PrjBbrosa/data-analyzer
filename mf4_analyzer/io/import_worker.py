@@ -38,15 +38,6 @@ def _is_reader_data_error(exc, method):
     if (method == "load_excel" and bad_zip is not None
             and isinstance(exc, bad_zip) and origin_module == "zipfile"):
         return True
-    struct_module = sys.modules.get("struct")
-    struct_error = getattr(struct_module, "error", None)
-    if (method in {"load_blf", "load_blf_dataframe", "read_blf_frames", "probe_blf_dbc"}
-            and struct_error is not None and isinstance(exc, struct_error)
-            and origin_module == "can.io.blf"
-            and frame.f_code.co_qualname.startswith("BLFReader.")):
-        # Only the reader's own unpack failure is a malformed input. A struct
-        # error in our code or a callback still exposes a programming failure.
-        return True
     module = sys.modules.get("asammdf.blocks.utils")
     mdf_error = getattr(module, "MdfException", None)
     if mdf_error is not None and isinstance(exc, mdf_error):
@@ -96,10 +87,6 @@ def _dispatch(method, path, kwargs, progress, cancel_check=None):
         kwargs["cancel_check"] = cancel_check
     if method == "load_hdf":
         kwargs["_supervised"] = True
-    if method in {"load_blf_frames", "probe_blf_dbc_frames"}:
-        if "frames" not in kwargs:
-            raise ValueError("CAN frames missing from import request")
-        return function(kwargs.pop("frames"), **kwargs)
     if method == "probe_can_summary":
         if "summary" not in kwargs:
             raise ValueError("CAN log summary missing from import request")

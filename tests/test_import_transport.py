@@ -88,7 +88,9 @@ def test_real_dbc_probe_dataclass(tmp_path):
     from tests._helpers.blf_factory import write_two_message_dbc
 
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
-    value = DataLoader.probe_blf_dbc_frames([(0., 0x123, bytes(8))], [str(dbc)])
+    from mf4_analyzer.io import blf_format
+
+    value = blf_format._probe_blf_dbc_frames([(0., 0x123, bytes(8))], [str(dbc)])
     assert_same(value, roundtrip(value, tmp_path / "probe"))
 
 
@@ -118,10 +120,11 @@ def test_real_wwt_document_keeps_catalog_references(tmp_path):
 
 def test_actual_can_loader_stays_lazy_and_preserves_time_identity(tmp_path, monkeypatch):
     from mf4_analyzer.io import blf_format
+    from mf4_analyzer.io.can_columns import CanFrameColumns
 
     frames = [(10. + i, 0x100, bytes([i])) for i in range(6)]
     frames += [(10., 0x200, b"\x04"), (13., 0x200, b"\x08")]
-    value = DataLoader.load_blf_frames(frames)
+    value = blf_format._raw_blf_columns(CanFrameColumns.from_frames(frames), 10.)
     frame = value[0]
     original_zoh = blf_format._zoh_resample
 
@@ -147,39 +150,6 @@ def test_request_dictionary_bytes_and_composite_keys(tmp_path):
              ("source-a", "Torque"): {"unit": "N·m"},
              ("source-b", "Torque"): [None, True, float("nan"), float("inf")]}
     assert_same(value, roundtrip(value, tmp_path / "transport"))
-
-
-@pytest.mark.parametrize("warning_batch", [False, True])
-def test_many_raw_can_frames_use_numeric_payloads_not_json_samples(tmp_path, warning_batch):
-    from mf4_analyzer.io.can_frames import CanFrameBatch
-
-    frames = [(i * .001, i % 4096, i.to_bytes(8, "little")) for i in range(120_000)]
-    if warning_batch:
-        frames = CanFrameBatch(frames, warnings=("ASC fallback 保留原诊断",))
-    directory = tmp_path / "transport"
-    result = roundtrip({"frames": frames}, directory, budget=64 * 1024 * 1024)
-    assert result == {"frames": frames}
-    assert type(result["frames"]) is type(frames)
-    if warning_batch:
-        assert result["frames"].warnings == frames.warnings
-    assert (directory / "manifest.json").stat().st_size < 4096
-    assert len(list(directory.glob("*.npy"))) == 3
-
-
-def test_empty_can_batch_keeps_warnings(tmp_path):
-    from mf4_analyzer.io.can_frames import CanFrameBatch
-
-    result = roundtrip(CanFrameBatch(warnings=("no frames retained",)), tmp_path / "transport")
-    assert type(result) is CanFrameBatch
-    assert result == []
-    assert result.warnings == ("no frames retained",)
-
-
-def test_packed_can_budget_rejected_before_column_allocation(tmp_path, monkeypatch):
-    frames = [(i * .001, i, b"12345678") for i in range(100)]
-    monkeypatch.setattr(np, "empty", lambda *a, **k: pytest.fail("allocation before CAN budget check"))
-    with pytest.raises(ImportTransportLimitError):
-        roundtrip(frames, tmp_path / "transport", budget=4096)
 
 
 def test_shared_arrays_detached_and_shapes_dtypes_gaps(tmp_path):
