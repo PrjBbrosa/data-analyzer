@@ -337,6 +337,144 @@ def test_unsorted_timestamps_match(tmp_path):
     _assert_same_result(new, old)
 
 
+_HEADER = 'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+
+
+@pytest.mark.parametrize("count", [1, 2, 200])
+def test_message_longer_than_the_padding_matches_cantools(tmp_path, count):
+    """A DBC length beyond ``max(64, widest frame) + 8`` used to crash the gather.
+
+    Few frames gave ``ValueError: strides is incompatible...``, many gave
+    ``IndexError``; cantools pads with 0xFF and decodes what is inside.
+    """
+    dbc = tmp_path / "long.dbc"
+    dbc.write_text(_HEADER + 'BO_ 256 Long128: 128 ECU\n'
+                   ' SG_ S : 0|8@1+ (1,0) [0|0] "" ECU\n'
+                   ' SG_ Far : 1000|16@1+ (1,0) [0|0] "" ECU\n', encoding="ascii")
+    frames = [(k * .01, 0x100, bytes([(7 + k) % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(count)]
+    new, old = _both(frames, dbc)
+    _assert_same_result(new, old)
+    assert new[1] == ["Time", "S"]
+
+
+def _collision_dbcs(tmp_path):
+    """Two DBCs that both define messages named ``Intel`` and ``Mux`` under other ids."""
+    other = tmp_path / "other.dbc"
+    other.write_text(
+        _HEADER
+        + 'BO_ 512 Intel: 8 ECU\n SG_ U16 : 0|16@1+ (2,0) [0|0] "km" ECU\n'
+        ' SG_ Extra : 16|8@1+ (1,0) [0|0] "" ECU\n\n'
+        'BO_ 515 Mux: 8 ECU\n SG_ Sel M : 0|8@1+ (1,0) [0|0] "" ECU\n'
+        ' SG_ A m0 : 8|16@1+ (1,0) [0|0] "" ECU\n SG_ E m1 : 16|8@1+ (1,0) [0|0] "" ECU\n',
+        encoding="ascii")
+    return [str(_dbc(tmp_path)), str(other)]
+
+
+class _CountingDecode:
+    """Counts per-frame cantools decodes (``blf_format._decode_can_payload``)."""
+
+    def __init__(self, monkeypatch):
+        from mf4_analyzer.io import blf_format
+
+        self.calls = 0
+        self._real = blf_format._decode_can_payload
+        monkeypatch.setattr(blf_format, "_decode_can_payload", self)
+
+    def __call__(self, msg, payload):
+        self.calls += 1
+        return self._real(msg, payload)
+
+
+def test_duplicate_message_names_merge_like_the_legacy_path(tmp_path, monkeypatch):
+    """Colliding display names keep the legacy merge; the rest stays vectorised."""
+    from mf4_analyzer.io.blf_format import _decode_blf_columns, _decode_blf_with_dbc
+
+    frames = _frames(count=3000, ids=_IDS + (0x200, 0x203))
+    # Second Mux: selector 0, 1 and the undefined 2 (frame dropped).
+    frames = [(t, aid, bytes([k % 3]) + data[1:] if aid == 0x203 else data)
+              for k, (t, aid, data) in enumerate(frames)]
+    paths = _collision_dbcs(tmp_path)
+    t0 = min(f[0] for f in frames)
+    old = _decode_blf_with_dbc(frames, paths, t0)
+    counter = _CountingDecode(monkeypatch)
+    new = _decode_blf_columns(_columns(frames), paths, t0)
+    _assert_same_result(new, old)
+    for name in ("Intel.U16", "Extra", "A", "E", "S12", "F64"):
+        assert name in new[1], name
+    # Only the colliding messages (two Intel, two Mux) and the two cantools
+    # fallback messages (Wide, ScaledMux) went frame by frame; the rest made
+    # at most one ordering decode per id.
+    per_frame = sum(1 for f in frames if f[1] in (0x100, 0x103, 0x200, 0x203, 0x105, 0x10A))
+    assert counter.calls <= per_frame + len(_IDS) + 2 < len(frames)
+
+
+def _simple_collision_dbcs(tmp_path):
+    """``M`` at 0x100 in one DBC and at 0x200 in the other, one signal each."""
+    paths = []
+    for name, aid in (("a", 256), ("b", 512)):
+        path = tmp_path / f"{name}.dbc"
+        path.write_text(_HEADER + f'BO_ {aid} M: 8 ECU\n SG_ S : 0|8@1+ (1,0) [0|0] "" ECU\n',
+                        encoding="ascii")
+        paths.append(str(path))
+    return paths
+
+
+def _collision_frames(count):
+    return [(k * .001, (0x100, 0x200)[k % 2], bytes([k % 256, 1, 2, 3, 4, 5, 6, 7]))
+            for k in range(count)]
+
+
+def test_collision_admits_the_per_frame_merge_before_decoding(tmp_path, monkeypatch):
+    from mf4_analyzer.io.blf_format import _decode_blf_columns
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
+
+    paths = _simple_collision_dbcs(tmp_path)
+    columns = _columns(_collision_frames(4000))
+    counter = _CountingDecode(monkeypatch)
+    # Above what the vectorised groups charge, below the per-frame merge.
+    limits = ImportLimits(max_memory_bytes=128 * 1024, max_output_bytes=64 * 1024)
+    with budget_context(limits), pytest.raises(ImportResourceError) as caught:
+        _decode_blf_columns(columns, paths, 0.0)
+    assert "CAN" in str(caught.value)
+    assert counter.calls == 0
+
+
+def test_cancel_during_the_collision_merge_stops_at_the_next_checkpoint(tmp_path, monkeypatch):
+    from mf4_analyzer.io.blf_format import _decode_blf_columns
+    from mf4_analyzer.io.can_columns import CanReadCancelled
+
+    paths = _simple_collision_dbcs(tmp_path)
+    columns = _columns(_collision_frames(20000))
+    counter = _CountingDecode(monkeypatch)
+    with pytest.raises(CanReadCancelled):
+        _decode_blf_columns(columns, paths, 0.0, cancel_check=lambda: counter.calls >= 5000)
+    assert 5000 <= counter.calls <= 5000 + 4096
+
+
+def test_cancel_during_the_cantools_message_fallback(tmp_path, monkeypatch):
+    from mf4_analyzer.io.blf_format import _decode_blf_columns
+    from mf4_analyzer.io.can_columns import CanReadCancelled
+
+    frames = [(k * .001, 0x105, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(20000)]
+    counter = _CountingDecode(monkeypatch)
+    with pytest.raises(CanReadCancelled):
+        _decode_blf_columns(_columns(frames), [str(_dbc(tmp_path))], 0.0,
+                            cancel_check=lambda: counter.calls >= 5000)
+    assert 5000 <= counter.calls <= 5000 + 4096
+
+
+def test_legacy_decode_honours_cancel_check(tmp_path, monkeypatch):
+    from mf4_analyzer.io.blf_format import _decode_blf_with_dbc
+    from mf4_analyzer.io.can_columns import CanReadCancelled
+
+    frames = _collision_frames(20000)
+    counter = _CountingDecode(monkeypatch)
+    with pytest.raises(CanReadCancelled):
+        _decode_blf_with_dbc(frames, _simple_collision_dbcs(tmp_path), 0.0,
+                             cancel_check=lambda: counter.calls >= 5000)
+    assert 5000 <= counter.calls <= 5000 + 4096
+
+
 def test_decode_admits_its_output_before_materializing_it(tmp_path):
     """A log whose decoded signals exceed the budget is refused with a reason."""
     from mf4_analyzer.io import blf_format

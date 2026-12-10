@@ -997,8 +997,14 @@ def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
     return probe
 
 
-def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None):
-    """Decode raw CAN frames into named physical signals using one or more DBCs."""
+def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None, cancel_check=None):
+    """Decode raw CAN frames into named physical signals using one or more DBCs.
+
+    ``cancel_check`` is polled every ``can_decode._CANCEL_STRIDE`` frames and
+    raises ``CanReadCancelled``; it does not change the decoded output.
+    """
+    from .can_decode import _CANCEL_STRIDE, _raise_if_cancelled
+
     db = _load_dbc_database(dbc_paths)
     lookup = _cached_message_lookup(db)
 
@@ -1020,6 +1026,8 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None):
     step = max(1, total_frames // 80)
     _emit_progress(progress_callback, 0, 1000)
     for index, (t, aid, payload) in enumerate(frames, 1):
+        if index % _CANCEL_STRIDE == 1:
+            _raise_if_cancelled(cancel_check)
         msg = lookup(aid)
         if msg is None:
             if index % step == 0 or index == total_frames:
@@ -1103,26 +1111,22 @@ def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_c
     Same channel names, units, column order, ``Time`` axis and values
     (spec 2026-12-10 D3; ``tests/test_can_decode.py``). Messages the numpy
     path cannot reproduce exactly are decoded per frame by cantools and
-    logged. Display-name collisions between messages fall back to the whole
-    legacy path, which merges them the way it always has.
+    logged. Messages whose display names collide (same message name in two
+    DBCs) are merged frame by frame the legacy way, budgeted and cancellable;
+    the rest of the log stays vectorised.
     """
-    from .can_decode import _DisplayNameCollision, decode_can_columns
+    from .can_decode import decode_can_columns
 
     db = _load_dbc_database(dbc_paths)
     _emit_progress(progress_callback, 0, 1000)
-    try:
-        result = decode_can_columns(
-            columns,
-            db,
-            cancel_check=cancel_check,
-            progress_callback=lambda current, total: _emit_progress(
-                progress_callback, (850 * current) // max(1, total), 1000,
-            ),
-        )
-    except _DisplayNameCollision as exc:
-        _LOG.info("CAN decode: display name %s is published by two messages; "
-                  "using the per-frame path", exc)
-        return _decode_blf_with_dbc(list(columns), dbc_paths, t0, progress_callback)
+    result = decode_can_columns(
+        columns,
+        db,
+        cancel_check=cancel_check,
+        progress_callback=lambda current, total: _emit_progress(
+            progress_callback, (850 * current) // max(1, total), 1000,
+        ),
+    )
     if not result.series:
         raise ValueError(
             "选中的 DBC 与该 BLF 不匹配：没有任何帧被解码成功。\n"
