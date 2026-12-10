@@ -427,7 +427,8 @@ def _child_peak(method, blf, dbc):
 
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8")
     out = subprocess.run([sys.executable, "-c", _PEAK_SCRIPT, method, str(blf), str(dbc)],
-                         capture_output=True, text=True, env=env, cwd=ROOT, timeout=900)
+                         capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", env=env, cwd=ROOT, timeout=900)
     if out.returncode != 0:
         return {"method": method, "error": out.stderr[-2000:]}
     return json.loads(out.stdout.strip().splitlines()[-1])
