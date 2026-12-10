@@ -41,6 +41,18 @@ IMPORT_METHODS = frozenset({
     "load_audio_video", "load_blf", "load_blf_dataframe", "probe_blf_dbc", "probe_mdf",
     "scan_can_log", "probe_can_summary", "load_can_log",
 })
+# Requests a CAN-preloaded idle child may serve. That child marked asammdf
+# absent (import_worker._skip_python_can_mf4_writer), so nothing else fits.
+CAN_LOG_METHODS = frozenset({
+    "scan_can_log", "probe_can_summary", "load_can_log",
+    "load_blf", "load_blf_dataframe", "probe_blf_dbc",
+})
+# How long a CAN decode waits for the CAN child the coordinator armed when the
+# scan started (follow-up plan T7). That child preloads only what the decode
+# child imports anyway, so waiting for it is never slower than a cold spawn
+# (about 1.5 s on the reference Windows machine) unless it stalls; past this
+# bound the decode drops it and starts cold.
+CAN_DECODE_CLAIM_WAIT_SECONDS = 5.0
 
 
 class ImportProcessError(RuntimeError):
@@ -406,26 +418,39 @@ def _reap_worker(proc, root, grace, job):
 
 
 class MdfImportPrewarm:
-    """Own one idle child until the broker atomically claims its cleanup."""
+    """Own one idle child until the broker atomically claims its cleanup.
 
-    def __init__(self):
+    ``preload_mdf`` warms asammdf for MF4 opens; ``preload_can`` instead warms
+    the CAN log readers and cantools for the decode child (follow-up plan T7).
+    ``claim_wait_seconds`` lets a claim wait for a child that is still
+    preparing and will accept the method; 0 (the MF4 slot) drops it at once.
+    """
+
+    def __init__(self, *, claim_wait_seconds=0.0):
         self._lock = threading.Lock()
+        self._changed = threading.Condition(self._lock)
         self._wake = threading.Event()
         self._thread = None
         self._ready = None
         self._closed = False
+        self._claim_wait = float(claim_wait_seconds)
+        # Methods the child being prepared will accept; empty when none is.
+        self._preparing = frozenset()
 
     @property
     def running(self):
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, *, preload_mdf=True):
+    def start(self, *, preload_mdf=True, preload_can=False):
+        if preload_mdf and preload_can:
+            raise ValueError("an idle child preloads either MDF or CAN log readers")
         with self._lock:
             if self._closed or self.running:
                 return
             self._wake.clear()
+            self._preparing = CAN_LOG_METHODS if preload_can else IMPORT_METHODS
             self._thread = threading.Thread(
-                target=self._prepare, args=(preload_mdf,),
+                target=self._prepare, args=(preload_mdf, preload_can),
                 name="mf4-import-prewarm", daemon=True,
             )
             self._thread.start()
@@ -450,8 +475,20 @@ class MdfImportPrewarm:
             proc, methods = ready[1], ready[6]
             return proc.poll() is None and method in methods
 
-    def claim(self, method, runtime, resources, reaper, grace):
+    def claim(self, method, runtime, resources, reaper, grace, *, cancel_check=None):
         with self._lock:
+            if self._claim_wait > 0 and method in self._preparing:
+                deadline = time.monotonic() + self._claim_wait
+                while (self._ready is None and method in self._preparing
+                       and not self._closed and not self._wake.is_set()):
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        logger.warning("Idle import child not ready after %.1f s; "
+                                       "%s starts a new one", self._claim_wait, method)
+                        break
+                    if _cancelled(cancel_check):
+                        break
+                    self._changed.wait(min(.025, remaining))
             ready = self._ready
             self._wake.set()
             if self._closed or ready is None:
@@ -468,21 +505,27 @@ class MdfImportPrewarm:
             self._ready = None
             return root, proc
 
-    def _prepare(self, preload_mdf):
+    def _prepare(self, preload_mdf, preload_can=False):
         try:
-            self._prepare_worker(preload_mdf)
+            self._prepare_worker(preload_mdf, preload_can)
         except (OSError, ImportProcessError, subprocess.SubprocessError):
-            logger.warning("MF4 import prewarm failed", exc_info=True)
+            logger.warning("Import prewarm failed (preload_can=%s)", preload_can, exc_info=True)
+        finally:
+            # A claim waiting for this child stops waiting and starts cold.
+            with self._lock:
+                self._preparing = frozenset()
+                self._changed.notify_all()
 
-    def _prepare_worker(self, preload_mdf):
+    def _prepare_worker(self, preload_mdf, preload_can=False):
         with ExitStack() as owner, ExitStack() as worker:
             root = Path(owner.enter_context(tempfile.TemporaryDirectory(prefix="tracelab-import-")))
             diagnostics = owner.enter_context((root / "stderr.log").open("wb"))
             runtime = _runtime_identity()
             request_path = root / "warmup.json"
-            request_path.write_text(
-                json.dumps({"runtime": runtime, "preload_mdf": preload_mdf}), encoding="utf-8",
-            )
+            config = {"runtime": runtime, "preload_mdf": preload_mdf}
+            if preload_can:
+                config["preload_can"] = True
+            request_path.write_text(json.dumps(config), encoding="utf-8")
             launched = time.monotonic()
             proc = _launch_worker(request_path, diagnostics)
             try:
@@ -503,9 +546,10 @@ class MdfImportPrewarm:
                 ready = ready_reader.read(ready_path, 65536)
                 if ready is not None and ready.get("runtime") == runtime:
                     if os.environ.get(IMPORT_TIMINGS_ENV) == "1":
-                        logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s",
-                                    (time.monotonic() - launched) * 1000,
-                                    ready.get("bootstrap_ms"), ready.get("mdf_dependency_ms"))
+                        logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s "
+                                    "can_ms=%s", (time.monotonic() - launched) * 1000,
+                                    ready.get("bootstrap_ms"), ready.get("mdf_dependency_ms"),
+                                    ready.get("can_dependency_ms"))
                     raw_methods = ready.get("methods")
                     if isinstance(raw_methods, list):
                         methods = frozenset(
@@ -519,6 +563,7 @@ class MdfImportPrewarm:
                         if self._wake.is_set():
                             return
                         self._ready = (root, proc, runtime, owner, worker, job, methods)
+                        self._changed.notify_all()
                     try:
                         self._wake.wait(30)
                     finally:
@@ -530,8 +575,8 @@ class MdfImportPrewarm:
                 with (root / "stderr.log").open("rb") as stream:
                     stream.seek(max(stream.seek(0, os.SEEK_END) - 2048, 0))
                     detail = stream.read(2048).decode("utf-8", errors="replace")
-                logger.warning("MF4 import prewarm did not become ready (exit=%s): %s",
-                               proc.poll(), detail)
+                logger.warning("Import prewarm did not become ready (preload_can=%s exit=%s): %s",
+                               preload_can, proc.poll(), detail)
 
 
 def _cancelled(cancel_check):
@@ -599,6 +644,7 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         runtime = _runtime_identity()
         ready = (prewarm.claim(
             method, runtime, resources, worker, limits.cancel_grace_seconds,
+            cancel_check=cancel_check,
         ) if prewarm is not None else None)
         if ready is None:
             root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="tracelab-import-")))

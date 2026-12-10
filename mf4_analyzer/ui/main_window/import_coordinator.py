@@ -200,6 +200,9 @@ class ImportCoordinator(QObject):
         self._progress_show_timer.timeout.connect(self._show_progress_dialog)
         self._prewarm = None
         self._prewarm_mdf = True
+        # Follow-up plan T7: a second idle child, CAN-preloaded, armed when a
+        # CAN scan or probe starts and claimed only by the decode after it.
+        self._can_decode_prewarm = None
         self._prewarm_timer = QTimer(self)
         self._prewarm_timer.setSingleShot(True)
         self._prewarm_timer.setInterval(750)
@@ -213,9 +216,20 @@ class ImportCoordinator(QObject):
             if (self.broker is not _default_broker
                     or QGuiApplication.platformName() in {"offscreen", "minimal"}):
                 return
-            from ...io.import_process import MdfImportPrewarm
-            self._prewarm = MdfImportPrewarm()
+            self._install_idle_readers()
         self._prewarm_timer.start()
+
+    def _install_idle_readers(self):
+        """Create both idle-reader slots; ``enable_prewarm`` decides whether to."""
+        from ...io.import_process import CAN_DECODE_CLAIM_WAIT_SECONDS, MdfImportPrewarm
+
+        self._prewarm = MdfImportPrewarm()
+        self._can_decode_prewarm = MdfImportPrewarm(
+            claim_wait_seconds=CAN_DECODE_CLAIM_WAIT_SECONDS)
+
+    def _idle_readers(self):
+        return tuple(reader for reader in (self._prewarm, self._can_decode_prewarm)
+                     if reader is not None)
 
     def release_idle_reader(self):
         """Host hidden: drop a preparing or ready idle child now.
@@ -225,8 +239,20 @@ class ImportCoordinator(QObject):
         next open, prepares a new one.
         """
         self._prewarm_timer.stop()
-        if self._prewarm is not None:
-            self._prewarm.discard()
+        for reader in self._idle_readers():
+            reader.discard()
+
+    def _arm_can_decode_reader(self):
+        """A CAN scan or probe started: warm the decode child alongside it.
+
+        Same visibility rules as the idle reader. ``start`` is a no-op while
+        one is already preparing or ready, so this adds at most one child.
+        """
+        reader = self._can_decode_prewarm
+        host = self.host
+        if (reader is not None and host is not None and host.isVisible()
+                and not host.isMinimized() and not self.closing):
+            reader.start(preload_mdf=False, preload_can=True)
 
     def _start_prewarm(self):
         host = self.host
@@ -254,7 +280,7 @@ class ImportCoordinator(QObject):
     @property
     def busy(self):
         return (self._active is not None or bool(self._queue) or self._thread is not None
-                or (self.closing and self._prewarm is not None and self._prewarm.running))
+                or (self.closing and any(reader.running for reader in self._idle_readers())))
 
     def capture_target(self):
         host = self.host
@@ -447,9 +473,16 @@ class ImportCoordinator(QObject):
                 from ...io.import_process import MDF_IMPORT_METHODS
 
                 self._prewarm_mdf = call.method in MDF_IMPORT_METHODS
-                broker = partial(broker, prewarm=self._prewarm)
+                reader = self._prewarm
+                if self._can_decode_prewarm is not None:
+                    if call.method == "load_can_log":
+                        reader = self._can_decode_prewarm
+                    elif call.method in {"scan_can_log", "probe_can_summary"}:
+                        self._arm_can_decode_reader()
+                broker = partial(broker, prewarm=reader)
             else:
-                self._prewarm.discard()
+                for reader in self._idle_readers():
+                    reader.discard()
         thread = self._thread = _Supervisor(broker, call, request, head_hdf_attempt=head_hdf_attempt)
         relay = self._relay = _RunRelay(self, request, thread)
         thread.progress.connect(relay.progress)
@@ -620,6 +653,10 @@ class ImportCoordinator(QObject):
             # A completed call may hold a bound window method and CAN frames;
             # diagnostic history must retain only the bounded facts above.
             self._last_call = None
+            # No decode follows a finished request (success, failure, a
+            # cancelled DBC dialog); an unclaimed CAN child is dropped now.
+            if self._can_decode_prewarm is not None:
+                self._can_decode_prewarm.discard()
             request.workflow = None
             request.factory = None
             request.on_done = None
@@ -633,6 +670,8 @@ class ImportCoordinator(QObject):
             self._active.cancel_event.set()
         for request in self._queue:
             request.cancel_event.set()
+        if self._can_decode_prewarm is not None:
+            self._can_decode_prewarm.discard()
 
     def invalidate_session(self):
         self.generation += 1
@@ -643,8 +682,8 @@ class ImportCoordinator(QObject):
     def shutdown(self):
         self.closing = True
         self._prewarm_timer.stop()
-        if self._prewarm is not None:
-            self._prewarm.close()
+        for reader in self._idle_readers():
+            reader.close()
         self._progress_timer.stop()
         self._progress_show_timer.stop()
         self.invalidate_session()

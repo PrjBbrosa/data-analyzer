@@ -165,6 +165,54 @@ HEAD `1daa9b61`（探针子进程输出按 UTF-8 解码，`errors="replace"`）�
 把 `docs/analyzer/verify/2026-12-10-can-log-open-speed/` 与验收记录一起提交。**A1、A2 过线之前
 不升版本、不发版**。
 
+### T7 解码子进程预热（A2 剩余差距，2026-12-10 用户已同意）
+
+**为什么**：T4 之后 L014 冷启动最慢一次仍有 8.18–8.38 s。现在的候命子进程只有一个
+（`MdfImportPrewarm`）：窗口空闲时它预载 asammdf，接受全部方法，所以 CAN 打开时由
+`scan_can_log` 认领。认领之后，协调器在**整个请求结束前**都不会再预热（`_start_prewarm`
+要求 `not busy`），于是 `load_can_log` 总是冷启动：起进程、`import cantools`（0.42 s，其中经
+`cantools.tester` 带进 python-can 0.23 s）、numpy / pandas 传输层导入、运行时初始化，比候命
+子进程慢约 0.8 s。
+
+**设计**：
+
+1. `MdfImportPrewarm.start(preload_can=True)`：子进程先 `_skip_python_can_mf4_writer()`，再预载
+   `loader` / `blf_format` / `can_columns` / `can_decode` / `cantools`，不碰 asammdf。`ready.json`
+   的方法表只含 CAN 日志方法，MDF 等请求不会被它接下。预载失败（例如没装 cantools）时子进程
+   不发 `ready.json`，按现有的「预热失败」记 warning，请求回退冷启动。
+2. 协调器另持一个 CAN 解码候命槽（`_can_decode_prewarm`，与 `_prewarm` 同由
+   `enable_prewarm` 创建，同样跳过 offscreen 与非默认 broker）。`scan_can_log` /
+   `probe_can_summary` 开始时武装它（窗口可见、未关闭、不在项目恢复中；已在跑就不重复起），
+   让它在扫描、自动探测和用户选 DBC 的同时完成预热；只有 `load_can_log` 拿它。最多比现在多一个
+   候命子进程。
+3. 解码槽认领时可以**等一个正在预热的子进程就绪**（上限见代码常量，期间每 25 ms 查一次取消）：
+   它预载的都是解码子进程本来就要导入的东西，等它不会比另起一个冷进程慢。超过上限、子进程
+   死掉、被丢弃或取消时，返回 None，照旧冷启动。MDF 候命槽不等待，行为不变。
+4. 回收：请求结束（成功、失败、取消、用户取消 DBC 对话框）时丢弃；`cancel` /
+   `invalidate_session`、窗口隐藏（`release_idle_reader`）丢弃；关窗 `shutdown` 关闭，协调器在
+   预热线程退出前保持 `busy`，与现有槽一样不留孤儿进程。
+
+**红测**：
+
+- `tests/test_import_process.py`：CAN 预载的候命子进程接下 `scan_can_log` 与 `load_can_log`，
+  结果与冷子进程逐位一致，不接 MDF / CSV 方法，用完不留任务目录；认领时等正在预热的子进程；
+  候命子进程死掉或预热失败时回退冷启动；等待期间取消能及时返回；`warmup.json` 两个预载同时为
+  真时拒绝。
+- `tests/ui/test_import_coordinator.py`：CAN 打开时扫描开始即武装解码槽，`load_can_log` 拿到的是
+  解码槽、扫描拿到的是原槽；非 CAN 请求不武装；取消 DBC 对话框、取消、隐藏、关窗都丢弃或关闭；
+  项目恢复不用它。另有一条真实子进程用例：扫描冷启动，解码由 `warmup.json` 子进程完成，全部回收。
+
+**验证**：上面两个文件，加 `tests/ui/test_blf_open.py`、`tests/ui/test_asc_can_open.py`、
+`tests/ui/test_mf4_import_flow.py`、`tests/ui/test_load_progress_and_heavy_confirm.py`、护栏
+`tests/ui/test_main_window_state_ownership.py`、`tests/ui/test_no_lambda_signal_connections.py`、
+`tests/ui/test_import_boundaries.py`、`tests/test_startup_import_boundary.py`、
+`tests/test_native_import_boundaries.py`。
+
+**测量**：`scripts/probe_can_log_open.py timing` 对 L014 与 L031 各模式 5 次，改前改后各一轮，输出
+写到会话临时目录，不覆盖 `docs/analyzer/verify/`。探针原来的 `cold` 模式把预热整个关掉，T7 对它
+没有作用；新增 `early` 模式（预热开着，但窗口一显示就打开、候命子进程还没就绪，扫描冷启动），
+`warm` 模式即「窗口空闲后第一次打开」。
+
 ## 执行顺序
 
 T1 → T2 已完成（`46c84af9`、`f0293fd0`）。T3 与 T4 并行（T4 在独立 worktree），两者合回后做 T5，
@@ -180,4 +228,6 @@ T6 最后做。
 | T4 | `5daebb39`、`5aaa15b2` | 扫描子进程内自动探测；DBC 解析缓存。L014 冷启动 9.23 / 9.61 → 7.92 / 8.18 s（中位 / 最慢），预热 7.42 / 7.59 s。缓存几乎没有收益：SBW 解析只要 11 ms，原先算作解析的 0.85 s 实际是 `import cantools` 加子进程启动 |
 | T5 | `02d6af54`、`bffc2b76`、`ec593121` | 解码按不同时间数组记账；探测结果带解码大小预估；放不下时扫描后即拒绝，并给出中文原因；测试不再写本机真实 DBC 缓存。L036 实测需要预算 1,468 MiB，约等于空闲内存 5.73 GiB，在 2 GiB 上限内 |
 
-**仍未达标**：A2 冷启动最慢一次 8.18–8.38 s，超出必须线（≤ 8 s）。剩余最大的一项是解码子进程总是冷启动，比预热慢约 0.8 s。可选做法：扫描期间预热第二个子进程给解码用。这要改导入协调器的预热生命周期，需另行确认。T6 待做。
+| T7 | 见下方 T7 提交 | 解码子进程预热。在本机交替跑改前（`b4587775`）与改后，每种模式 5 次，单位为秒，记作中位 / 最慢：<br>· L014 `early`：7.97 / 8.36 → 6.63 / 7.78<br>· L014 `warm`：7.18 / 7.66 → 6.15 / 6.43<br>· L031 `early`：3.36 / 4.12 → 2.42 / 2.71<br>· L031 `warm`：3.21 / 3.70 → 1.84 / 1.93<br>`cold` 模式两边都没有候命子进程，T7 对它不起作用，所以那一组的差别是波动，不算 T7 的收益。原始读数在会话临时目录 `t7-measure/ab-summary.json`，未入库 |
+
+**A2 现状**：真实窗口里预热是开着的，所以第一次打开文件对应 `early` 或 `warm`。T7 之后这两种模式最慢一次分别是 7.78 s 和 6.43 s，都在必须线（≤ 8 s）以内，但离目标线（≤ 4 s）还远。同一份代码在不同时段测，差别可以到 1–2 s（T4 测得 8.18 s 时，同机还有 T3 在跑测试），最终读数要在 T6 里、机器空闲时用真实窗口再测一次。T6 待做。

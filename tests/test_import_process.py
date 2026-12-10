@@ -1301,3 +1301,234 @@ def test_can_child_decodes_without_loading_asammdf(tmp_path):
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr
     assert out.stdout.split() == ["ok", "True"]
+
+
+# ---------------------------------------------------------------------------
+# Follow-up plan T7: a CAN-preloaded idle child for the decode
+# ---------------------------------------------------------------------------
+
+def _observed_launches(monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    launches = []
+    launch = process._launch_worker
+
+    def observe(request_path, diagnostics):
+        proc = launch(request_path, diagnostics)
+        launches.append((request_path, proc))
+        return proc
+
+    monkeypatch.setattr(process, "_launch_worker", observe)
+    return launches
+
+
+def _wait_ready(prewarm, method, seconds=30):
+    deadline = time.monotonic() + seconds
+    while not prewarm.accepts(method) and prewarm.running and time.monotonic() < deadline:
+        time.sleep(.01)
+    assert prewarm.accepts(method)
+
+
+def _close(prewarm):
+    prewarm.close()
+    if prewarm._thread is not None:
+        prewarm._thread.join(timeout=10)
+    assert not prewarm.running
+
+
+def test_can_preloaded_worker_serves_scan_and_decode_like_a_cold_child(tmp_path, monkeypatch):
+    from dataclasses import asdict
+    from mf4_analyzer.io import import_process as process
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, dbc = _can_log(tmp_path)
+    cold_scan = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": [[str(dbc)]]})
+    cold_decode = run_import("load_can_log", blf, kwargs={
+        "dbc_paths": [str(dbc)], "fingerprint": cold_scan["summary"].fingerprint})
+    launches = _observed_launches(monkeypatch)
+    prewarm = process.MdfImportPrewarm()
+    try:
+        prewarm.start(preload_mdf=False, preload_can=True)
+        _wait_ready(prewarm, "load_can_log")
+        assert prewarm.accepts("scan_can_log")
+        # The child marked asammdf absent; nothing but CAN log methods may use it.
+        assert not prewarm.accepts("load_mf4")
+        assert not prewarm.accepts("load_csv")
+        facts = process._read_json(launches[0][0].with_name("ready.json"), 65536)
+        assert facts["mdf_dependency_ms"] is None
+        assert facts["can_dependency_ms"] is not None
+        warm_scan = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": [[str(dbc)]]},
+                               prewarm=prewarm)
+        assert len(launches) == 1 and launches[0][0].name == "warmup.json"
+        assert launches[0][1].returncode == 0
+        assert not launches[0][0].parent.exists()
+        assert warm_scan["summary"].to_transport().keys() == cold_scan["summary"].to_transport().keys()
+        assert warm_scan["summary"].id_counts.tolist() == cold_scan["summary"].id_counts.tolist()
+        assert [asdict(p) for p in warm_scan["probes"]] == [asdict(p) for p in cold_scan["probes"]]
+
+        prewarm._thread.join(timeout=10)
+        prewarm.start(preload_mdf=False, preload_can=True)
+        _wait_ready(prewarm, "load_can_log")
+        warm_decode = run_import("load_can_log", blf, kwargs={
+            "dbc_paths": [str(dbc)], "fingerprint": cold_scan["summary"].fingerprint},
+            prewarm=prewarm)
+        assert len(launches) == 2 and launches[1][0].name == "warmup.json"
+        assert launches[1][1].returncode == 0
+        assert not launches[1][0].parent.exists()
+        _same_channels(warm_decode, cold_decode)
+    finally:
+        _close(prewarm)
+
+
+def test_mdf_request_is_not_served_by_a_can_preloaded_child(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    launches = _observed_launches(monkeypatch)
+    prewarm = process.MdfImportPrewarm()
+    try:
+        prewarm.start(preload_mdf=False, preload_can=True)
+        _wait_ready(prewarm, "load_can_log")
+        frame, _, _ = run_import("load_csv", _csv(tmp_path), prewarm=prewarm)
+        assert frame["signal"].tolist() == [1, 2, 3]
+        assert [path.name for path, _proc in launches] == ["warmup.json", "request.json"]
+        prewarm._thread.join(timeout=10)
+        assert all(proc.poll() is not None and not path.parent.exists()
+                   for path, proc in launches)
+    finally:
+        _close(prewarm)
+
+
+def test_decode_claim_waits_for_a_preparing_can_child(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, dbc = _can_log(tmp_path)
+    launches = _observed_launches(monkeypatch)
+    prewarm = process.MdfImportPrewarm(claim_wait_seconds=60)
+    try:
+        prewarm.start(preload_mdf=False, preload_can=True)
+        assert not prewarm.accepts("load_can_log"), "claimed before the child was ready"
+        decoded = run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]},
+                             prewarm=prewarm)
+        assert "EngineSpeed" in decoded[1]
+        assert [path.name for path, _proc in launches] == ["warmup.json"]
+        assert launches[0][1].returncode == 0 and not launches[0][0].parent.exists()
+    finally:
+        _close(prewarm)
+
+
+def test_mdf_prewarm_claim_does_not_wait_for_a_preparing_child(tmp_path, monkeypatch):
+    """MF4 behaviour is unchanged: an unready idle child is dropped, not awaited."""
+    from mf4_analyzer.io import import_process as process
+
+    launches = _observed_launches(monkeypatch)
+    prewarm = process.MdfImportPrewarm()
+    try:
+        prewarm.start(preload_mdf=False)
+        frame, _, _ = run_import("load_csv", _csv(tmp_path), prewarm=prewarm)
+        assert frame["signal"].tolist() == [1, 2, 3]
+        assert [path.name for path, _proc in launches] == ["warmup.json", "request.json"]
+    finally:
+        _close(prewarm)
+    assert all(proc.poll() is not None and not path.parent.exists() for path, proc in launches)
+
+
+def test_dead_can_prewarm_falls_back_to_a_cold_child(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, dbc = _can_log(tmp_path)
+    launches = _observed_launches(monkeypatch)
+    prewarm = process.MdfImportPrewarm(claim_wait_seconds=60)
+    try:
+        prewarm.start(preload_mdf=False, preload_can=True)
+        _wait_ready(prewarm, "load_can_log")
+        idle = launches[0][1]
+        idle.kill()
+        idle.wait(timeout=10)
+        decoded = run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]},
+                             prewarm=prewarm)
+        assert "EngineSpeed" in decoded[1]
+        assert [path.name for path, _proc in launches] == ["warmup.json", "request.json"]
+    finally:
+        _close(prewarm)
+    assert all(proc.poll() is not None and not path.parent.exists() for path, proc in launches)
+
+
+def test_failed_can_prewarm_is_logged_and_the_waiting_decode_runs_cold(tmp_path, monkeypatch, caplog):
+    from mf4_analyzer.io import import_process as process
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, dbc = _can_log(tmp_path)
+    command = process._worker_command
+
+    def broken_warmup(request):
+        if Path(request).name == "warmup.json":
+            return [sys.executable, "-c", "import sys; sys.stderr.write('no cantools'); sys.exit(1)"]
+        return command(request)
+
+    monkeypatch.setattr(process, "_worker_command", broken_warmup)
+    launches = _observed_launches(monkeypatch)
+    prewarm = process.MdfImportPrewarm(claim_wait_seconds=60)
+    try:
+        started = time.monotonic()
+        prewarm.start(preload_mdf=False, preload_can=True)
+        with caplog.at_level("WARNING", logger="mf4_analyzer.io.import_process"):
+            decoded = run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]},
+                                 prewarm=prewarm)
+            prewarm._thread.join(timeout=10)
+        assert "EngineSpeed" in decoded[1]
+        # The dead child ends the wait; the 60 s ceiling is never reached.
+        assert time.monotonic() - started < 30
+        assert [path.name for path, _proc in launches] == ["warmup.json", "request.json"]
+        assert any("prewarm did not become ready" in record.getMessage()
+                   for record in caplog.records)
+    finally:
+        _close(prewarm)
+    assert all(proc.poll() is not None and not path.parent.exists() for path, proc in launches)
+
+
+def test_cancel_while_waiting_for_a_preparing_child_returns_promptly(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+
+    blf, dbc = _can_log(tmp_path)
+    command = process._worker_command
+
+    def stalled_warmup(request):
+        if Path(request).name == "warmup.json":
+            return [sys.executable, "-c", "import time; time.sleep(60)"]
+        return command(request)
+
+    monkeypatch.setattr(process, "_worker_command", stalled_warmup)
+    launches = _observed_launches(monkeypatch)
+    prewarm = process.MdfImportPrewarm(claim_wait_seconds=60)
+    try:
+        prewarm.start(preload_mdf=False, preload_can=True)
+        deadline = time.monotonic() + 10
+        while not launches and time.monotonic() < deadline:
+            time.sleep(.01)
+        started = time.monotonic()
+        with pytest.raises(ImportProcessError) as caught:
+            run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]}, prewarm=prewarm,
+                       cancel_check=lambda: time.monotonic() - started > .3)
+        assert caught.value.code == "cancelled"
+        assert time.monotonic() - started < 5
+        assert [path.name for path, _proc in launches] == ["warmup.json"]
+    finally:
+        _close(prewarm)
+    assert all(proc.poll() is not None and not path.parent.exists() for path, proc in launches)
+
+
+@pytest.mark.parametrize("config", [
+    {"runtime": None, "preload_mdf": True, "preload_can": True},
+    {"runtime": None, "preload_mdf": False, "preload_can": 1},
+    {"runtime": None, "preload_can": True},
+])
+def test_worker_refuses_an_invalid_warmup_config(tmp_path, config):
+    from mf4_analyzer.io import import_worker as worker
+
+    root = tmp_path / "tracelab-import-config"
+    root.mkdir()
+    (root / "warmup.json").write_text(json.dumps(config), encoding="utf-8")
+    assert worker.main(root / "warmup.json") == 2
+    assert not (root / "ready.json").exists()

@@ -16,8 +16,8 @@ from .import_limits import (
     ImportResourceError, budget_context, envelope_for_known_resource,
     output_transfer_envelope,
 )
-from .import_process import (IMPORT_METHODS, IMPORT_TIMINGS_ENV, MDF_IMPORT_METHODS, _read_json,
-                             _runtime_identity, source_snapshot)
+from .import_process import (CAN_LOG_METHODS, IMPORT_METHODS, IMPORT_TIMINGS_ENV,
+                             MDF_IMPORT_METHODS, _read_json, _runtime_identity, source_snapshot)
 
 
 class _Cancelled(Exception):
@@ -71,12 +71,6 @@ def _publish(path, payload):
     temporary.replace(path)
 
 
-_CAN_LOG_METHODS = frozenset({
-    "scan_can_log", "probe_can_summary", "load_can_log",
-    "load_blf", "load_blf_dataframe", "probe_blf_dbc",
-})
-
-
 def _skip_python_can_mf4_writer():
     """Keep ``import cantools`` from loading asammdf in a CAN import child.
 
@@ -91,8 +85,19 @@ def _skip_python_can_mf4_writer():
         sys.modules["asammdf"] = None
 
 
+def _preload_can_readers():
+    """What a CAN log child imports before it reads (follow-up plan T7).
+
+    The asammdf guard goes first, so this child can serve only
+    ``CAN_LOG_METHODS`` from then on.
+    """
+    _skip_python_can_mf4_writer()
+    from . import blf_format, can_columns, can_decode, loader  # noqa: F401
+    import cantools  # noqa: F401
+
+
 def _dispatch(method, path, kwargs, progress, cancel_check=None):
-    if method in _CAN_LOG_METHODS:
+    if method in CAN_LOG_METHODS:
         _skip_python_can_mf4_writer()
     from .loader import DataLoader
     if method == "probe_mdf":
@@ -128,7 +133,7 @@ def _initialize_runtime(runtime):
             raise ImportError("读取进程的依赖组件与主程序不一致")
 
 
-def _warm_once(root, runtime, *, preload_mdf):
+def _warm_once(root, runtime, *, preload_mdf, preload_can=False):
     started = time.monotonic()
     for name in ("ready.json", "ready.tmp", "request.json"):
         if (root / name).exists() or (root / name).is_symlink():
@@ -146,8 +151,19 @@ def _warm_once(root, runtime, *, preload_mdf):
             traceback.print_exc(file=stream)
         return 1
     methods = set(IMPORT_METHODS)
-    decoder_ms = None
-    if preload_mdf:
+    decoder_ms = can_ms = None
+    if preload_can:
+        try:
+            _preload_can_readers()
+        except (ImportError, OSError):
+            # No ready.json: the parent logs the failed prewarm and the
+            # decode starts a cold child, which reports the real error.
+            with (root / "stderr.log").open("a", encoding="utf-8") as stream:
+                traceback.print_exc(file=stream)
+            return 1
+        can_ms = round((time.monotonic() - imports_finished) * 1000, 1)
+        methods = set(CAN_LOG_METHODS)
+    elif preload_mdf:
         try:
             ensure_mdf()
             decoder_ms = round((time.monotonic() - imports_finished) * 1000, 1)
@@ -161,6 +177,7 @@ def _warm_once(root, runtime, *, preload_mdf):
         "runtime": runtime,
         "bootstrap_ms": round((imports_finished - started) * 1000, 1),
         "mdf_dependency_ms": decoder_ms,
+        "can_dependency_ms": can_ms,
         "methods": sorted(methods),
     })
     if not _wait_for_file(root, "request.json", 35):
@@ -189,10 +206,12 @@ def main(request_path):
     if not root.name.startswith("tracelab-import-"):
         return 2
     config = _read_json(request_path, 65536)
-    if (config is None or set(config) != {"runtime", "preload_mdf"}
-            or type(config["preload_mdf"]) is not bool):
+    if (config is None or set(config) - {"preload_can"} != {"runtime", "preload_mdf"}
+            or any(type(config[key]) is not bool for key in config if key != "runtime")
+            or (config["preload_mdf"] and config.get("preload_can"))):
         return 2
-    return _warm_once(root, config["runtime"], preload_mdf=config["preload_mdf"])
+    return _warm_once(root, config["runtime"], preload_mdf=config["preload_mdf"],
+                      preload_can=config.get("preload_can", False))
 
 
 def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
