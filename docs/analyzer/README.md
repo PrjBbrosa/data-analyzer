@@ -24,7 +24,8 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.5.0. It retains the 7.6 ASCII (`.asc`),
+The current baseline is TraceLab 8.5.1, with faster opening of ordinary
+measurement files and CAN logs. It retains the 7.6 ASCII (`.asc`),
 NI TDMS (`.tdms`), and the original 12-View expansion (time-domain is now 24
 Views; the four analysis sections stay at 12), as well as the native WinWert
 (`.wwt`), ZFGE2/TestRunPRO (`.zfd`), and MATLAB (`.mat`) imports introduced

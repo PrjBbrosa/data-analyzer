@@ -1,6 +1,6 @@
 # 常用格式打开速度 Plan
 
-日期：2026-12-10。配套 [Spec](../specs/2026-12-10-ordinary-format-open-speed-spec.md)（已定稿：§8 Q1–Q4 全部按建议）。状态：**待开工**。前置条件：CAN follow-up plan 的 T7（解码子进程预热）先提交，因为本 Plan 的 T1、T2、T4 与它改同一批文件（`import_process.py` / `import_worker.py` / `import_coordinator.py`）。分支：T7 提交后，从当时的 `perf/can-log-open-speed` 拉新分支 `perf/ordinary-format-open-speed`。
+日期：2026-12-10。配套 [Spec](../specs/2026-12-10-ordinary-format-open-speed-spec.md)（已定稿：§8 Q1–Q4 全部按建议）。状态：**T0–T7 已完成，v8.5.1 验收结果见执行记录**。前置条件：CAN follow-up plan 的 T7（解码子进程预热）先提交，因为本 Plan 的 T1、T2、T4 与它改同一批文件（`import_process.py` / `import_worker.py` / `import_coordinator.py`）。分支：T7 提交后，从当时的 `perf/can-log-open-speed` 拉新分支 `perf/ordinary-format-open-speed`。
 
 本 Plan 的 T 编号自成一套，与 CAN 两份 Plan 的 T 编号无关。
 
@@ -192,12 +192,12 @@ CAN follow-up T7 提交 → T0 → T1 → T2 → T3 → T4 → T5 → T6 → T7 
 
 | Task | 提交 | 结果 |
 | --- | --- | --- |
-| T0 | | |
-| T1 | | |
-| T2 | | |
-| T3 | | |
-| T4 | | |
-| T5 | | |
-| T6 | | |
-| T7 | | |
-| T8 | | |
+| T0 | 1ff0bb55 | 数据 oracle、10 组可用样本和 macOS 改前计时 |
+| T1 | 7ebd8ef5 | 按族预载；210 passed |
+| T2 | e4539b56 | 结果发布后显式冲刷并退出；211 passed |
+| T3 | 33ddb9f6 | 时间轴分段向量化；86 passed |
+| T4 | 006b2b97 | 统一打包；159 passed |
+| T5 | b9258a51 | 有界并行 SHA-256；字节金样和 transport 验证通过 |
+| T6 | 9d139209 | 相同内容共用数据块，读回为独立数组；227 passed，后续 transport 59 passed |
+| T7 | 954c3b00 | CSV / ASCII 分块记账；167 passed |
+| T8 | 本次验收提交 | [v8.5.1 验收记录](../verify/2026-12-10-ordinary-format-open-speed.md) |

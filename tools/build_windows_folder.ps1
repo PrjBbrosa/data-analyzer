@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "8.5.0",
+    [string]$Version = "8.5.1",
     [string]$AppName = "",
     [switch]$Console,
     [switch]$SkipInstall,
@@ -61,7 +61,7 @@ $OutputDir = Join-Path $DistDir $AppName
 $ExePath = Join-Path $OutputDir "$AppName.exe"
 $EvidenceDir = Join-Path $RepoRoot "docs\analyzer\acquisition\evidence\vector-xcp"
 $BuildEvidenceDir = Join-Path $RepoRoot ".state\build-evidence"
-# Default output: dist\TraceLab8.5.0\TraceLab8.5.0.exe (override with -Version or -AppName)
+# Default output: dist\TraceLab8.5.1\TraceLab8.5.1.exe (override with -Version or -AppName)
 
 foreach ($RequiredPath in @($EntryScript, $Requirements, $AcquisitionRequirements, $RuntimeVerifier, $StyleQss, $RuntimeHookPyxcp, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool)) {
     if (-not (Test-Path $RequiredPath)) {
