@@ -126,6 +126,8 @@ GUI 多文件共享 DBC（`:813` 起）、单文件打开（`:1384`）、DBC 选
 
 `asc_can_format.read_asc_outcome` 的帧列表在末尾转成 `CanFrameColumns`，然后走 D2、D3。ASC 文本逐行解析的速度不在本文范围：本机没有真实 ASC CAN 样本（`testdoc/63_BNB_002_Auto_20260715.asc` 是表格 ASCII），T0 记录「无样本」。
 
+**2026-12-11 修订（跨格式导入计划 T2c）。** 已有真实样本 `testdoc/ASC/datalog485.asc`（422 MiB，2,576,029 帧），ASC 的保留表示纳入范围。快速路径与 python-can 回退都直接写入增量列构建器（时间 `array('d')`、ID `array('I')`、通道 `array('h')`、扩展位与长度、负载 `bytearray`），结束时零拷贝成 `CanFrameColumns`，不再经过 `(timestamp, id, bytes)` 元组列表与 `from_frames`。`AscParseOutcome` 以 `columns` 为主体，`frames` / `channels` / `extended` 改为从列派生的属性，留给测试与少量调用方。帧记账从「每帧 200 B + 负载」改为列的真实字节：17 B 定长列 + 负载，加 1/8 扩容余量，再加 8 B 偏移；8 字节负载每帧 37 B。准入仍在追加前，快速路径转回退时丢弃构建器半成品，回退从头重建，峰值沿用 `_CanFrameBudget` 的已记峰值。列结果必须与旧路径逐列逐字节相等。
+
 ### D6 删除的东西
 
 迁移完成后（T5）：`read_blf_frames` / `probe_blf_dbc_frames` / `load_blf_frames` 三个 broker 方法、传输层 `can_frames` / `can_batch` 节点、`_CanFrameBudget` 的元组记账。删除前 `grep` 确认没有调用方；测试里引用它们的用例改写或删除，在 Plan 里逐条列出。

@@ -927,23 +927,18 @@ class DataLoader:
         """Read one CAN log (BLF / CANoe ASC) into :class:`CanFrameColumns`.
 
         BLF goes through the numpy reader (spec 2026-12-10 D1). ASC keeps its
-        text parser and converts the finished frame list (D5) with its 0-based
-        channels, so the D4 cross-channel diagnostic covers ASC as well; its
-        fallback warning travels in ``warnings``.
+        text parser and writes straight into columns (D5, revised 2026-12-11)
+        with 0-based channels, so the D4 cross-channel diagnostic covers ASC
+        as well; its fallback warning travels in ``warnings``.
         """
-        from .can_columns import CanFrameColumns, read_blf_columns
+        from .can_columns import read_blf_columns
 
         if Path(fp).suffix.lower() == ".asc":
             from .asc_can_format import read_asc_outcome
 
-            outcome = read_asc_outcome(
+            columns = read_asc_outcome(
                 fp, progress_callback=progress_callback, cancel_check=cancel_check,
-            )
-            warnings = (outcome.warning,) if outcome.warning else ()
-            columns = CanFrameColumns.from_frames(
-                outcome.frames, channels=outcome.channels,
-                extended=outcome.extended or None, warnings=warnings,
-            )
+            ).columns
         else:
             columns = read_blf_columns(
                 fp, progress_callback=progress_callback, cancel_check=cancel_check,

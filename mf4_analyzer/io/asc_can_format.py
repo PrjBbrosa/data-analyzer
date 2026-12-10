@@ -12,6 +12,7 @@ from __future__ import annotations
 import inspect
 import logging
 import re
+from array import array
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -41,9 +42,21 @@ ASC_PHASE_PREFLIGHT = "预检"
 ASC_PHASE_FAST = "快速解析"
 ASC_PHASE_FALLBACK = "兼容解析重试"
 _WORK_PERCENT_MAX = 99
-# Estimated Python bytes per retained frame beyond its payload: the
-# (float, int, bytes) tuple and its objects, plus the channel list slot.
-_RETAINED_FRAME_BYTES = 200
+# Retained bytes per frame while the columns grow: time f8, id u4, channel
+# i2, extended flag and u2 length (17 B) plus the payload. ``array`` and
+# ``bytearray`` over-allocate by at most about 1/8 while growing, and the
+# int64 offset column (8 B per frame) is built when the columns are handed
+# over. An 8-byte classic frame costs 37 B (spec 2026-12-10 D5, 2026-12-11).
+_COLUMN_FRAME_BYTES = 17
+_OFFSET_FRAME_BYTES = 8
+
+
+def _retained_frame_bytes(payload_length):
+    grown = _COLUMN_FRAME_BYTES + payload_length
+    return grown + (grown + 7) // 8 + _OFFSET_FRAME_BYTES
+
+
+_ID_TYPECODE = "I" if array("I").itemsize == 4 else "L"
 _PREFLIGHT_PERCENT_MAX = 2
 
 
@@ -62,30 +75,90 @@ class AscParseCancelled(RuntimeError):
         self.outcome = outcome
 
 
+class _AscColumnBuilder:
+    """Growable parallel columns; ``finish`` hands their buffers to numpy without a copy.
+
+    Frames go straight in here instead of a ``(timestamp, id, bytes)`` tuple
+    list, which held several times the bytes of the finished columns.
+    """
+
+    __slots__ = ("times", "ids", "channels", "extended", "lengths", "payload")
+
+    def __init__(self):
+        self.times = array("d")
+        self.ids = array(_ID_TYPECODE)
+        self.channels = array("h")
+        self.extended = bytearray()
+        self.lengths = array("H")
+        self.payload = bytearray()
+
+    def __len__(self):
+        return len(self.times)
+
+    def append(self, timestamp, aid, payload, channel, extended):
+        self.times.append(timestamp)
+        self.ids.append(aid)
+        self.channels.append(channel)
+        self.extended.append(1 if extended else 0)
+        self.lengths.append(len(payload))
+        self.payload += payload
+
+    def finish(self, warnings=()):
+        import numpy as np
+
+        from .can_columns import CanFrameColumns
+
+        lengths = np.frombuffer(self.lengths, dtype=np.uint16)
+        offsets = np.zeros(lengths.size + 1, dtype=np.int64)
+        np.cumsum(lengths, out=offsets[1:])
+        return CanFrameColumns(
+            times=np.frombuffer(self.times, dtype=np.float64),
+            channels=np.frombuffer(self.channels, dtype=np.int16),
+            ids=np.frombuffer(self.ids, dtype=np.uint32),
+            extended=np.frombuffer(self.extended, dtype=np.bool_),
+            lengths=lengths,
+            payload=np.frombuffer(self.payload, dtype=np.uint8),
+            offsets=offsets,
+            warnings=tuple(warnings),
+        )
+
+
 @dataclass(frozen=True)
 class AscParseOutcome:
     """Single result object shared by UI, Batch, and the ASC reader.
 
-    ``channels[k]`` is the 0-based CAN channel of ``frames[k]`` (python-can
-    numbering: ASC channel ``1`` is ``0``, as in the BLF columns), so the
-    cross-channel diagnostic works for ASC too. ``extended[k]`` says whether
-    ``frames[k]`` is an extended (29-bit) frame (``123x`` in the log), so a
-    standard and an extended frame of one id stay apart (review R1).
+    ``columns`` holds the frames as :class:`~mf4_analyzer.io.can_columns.CanFrameColumns`
+    with the fallback warning, if any, in ``columns.warnings``. Channels are
+    0-based (python-can numbering: ASC channel ``1`` is ``0``, as in the BLF
+    columns), so the cross-channel diagnostic works for ASC too, and the
+    extended flag keeps a standard and an extended frame of one id apart
+    (review R1). ``frames`` / ``channels`` / ``extended`` are derived views
+    for tests and callers that only touch a few frames.
     """
 
-    frames: tuple
+    columns: object
     backend: str
     fallback_reason: AscFallbackReason | None
     bytes_consumed_before_fallback: int
     warning: str | None = None
     diagnostic_context: dict = field(default_factory=dict)
     cancelled: bool = False
-    channels: tuple = ()
-    extended: tuple = ()
+
+    @property
+    def frames(self) -> tuple:
+        return tuple(self.columns)
+
+    @property
+    def channels(self) -> tuple:
+        return tuple(self.columns.channels.tolist())
+
+    @property
+    def extended(self) -> tuple:
+        return tuple(self.columns.extended.tolist())
 
     @property
     def frame_count(self) -> int:
-        return len(self.frames)
+        return len(self.columns)
 
 
 @dataclass(frozen=True)
@@ -97,11 +170,11 @@ class _PreflightResult:
 
 @dataclass(frozen=True)
 class _FastScanResult:
-    frames: list | None
+    """``columns is None`` hands the file to python-can; the partial columns are dropped."""
+
+    columns: _AscColumnBuilder | None
     bytes_seen: int
     fallback_reason: AscFallbackReason | None = None
-    channels: list | None = None
-    extended: list | None = None
 
 
 def sniff_canoe_asc(path) -> bool:
@@ -458,11 +531,9 @@ def _log_fallback(reason: AscFallbackReason | None, bytes_consumed: int):
 
 
 def _outcome(
-    frames,
-    channels,
+    columns: _AscColumnBuilder,
     *,
     backend: str,
-    extended=(),
     fallback_reason: AscFallbackReason | None = None,
     bytes_consumed_before_fallback: int = 0,
     cancelled: bool = False,
@@ -476,9 +547,7 @@ def _outcome(
             bytes_consumed_before_fallback
         )
     return AscParseOutcome(
-        frames=tuple(frames or ()),
-        channels=tuple(channels or ()),
-        extended=tuple(bool(flag) for flag in (extended or ())),
+        columns=columns.finish(warnings=(warning,) if warning else ()),
         backend=backend,
         fallback_reason=fallback_reason,
         bytes_consumed_before_fallback=int(bytes_consumed_before_fallback),
@@ -491,8 +560,8 @@ def _outcome(
 def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _frame_budget=None):
     """Parse classic / CAN FD data lines without constructing python-can Messages.
 
-    Returns a :class:`_FastScanResult`. ``frames is None`` means the caller
-    should fall back to ``ASCReader``. Empty-but-valid logs return ``[]``.
+    Returns a :class:`_FastScanResult`. ``columns is None`` means the caller
+    should fall back to ``ASCReader``. Empty-but-valid logs return no rows.
     """
     report_progress = callable(progress_callback)
     total_bytes = 1
@@ -503,9 +572,7 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
     base = 16
     frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
     retained_bytes = 0
-    frames = []
-    channels = []
-    extended = []
+    columns = _AscColumnBuilder()
     bytes_seen = 0
     last_reported = 0
     try:
@@ -526,20 +593,20 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
                     continue
                 if parsed is None:
                     if _ASC_MESSAGE_HINT_RE.match(stripped):
+                        # The discarded prefix was alive: its peak stays charged
+                        # and the fallback reuses it (``_CanFrameBudget``).
+                        frame_budget.flush()
                         return _FastScanResult(
                             None,
                             bytes_seen,
                             AscFallbackReason.UNSUPPORTED_SYNTAX,
                         )
                     continue
-                timestamp, aid, payload, channel, is_extended = parsed
-                retained_bytes += _RETAINED_FRAME_BYTES + len(payload)
+                retained_bytes += _retained_frame_bytes(len(parsed[2]))
                 frame_budget.admit(retained_bytes)
-                frames.append((timestamp, aid, payload))
-                channels.append(channel)
-                extended.append(is_extended)
+                columns.append(*parsed)
                 if report_progress and (
-                    len(frames) == 1 or len(frames) % 512 == 0
+                    len(columns) == 1 or len(columns) % 512 == 0
                 ):
                     pos = min(bytes_seen, max(0, total_bytes - 1))
                     if pos > last_reported:
@@ -548,10 +615,12 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
     except (AscParseCancelled, ImportResourceError):
         raise
     except (OSError, TypeError, ValueError):
+        frame_budget.flush()
         return _FastScanResult(
             None, bytes_seen, AscFallbackReason.FAST_READ_FAILED,
         )
-    return _FastScanResult(frames, bytes_seen, None, channels, extended)
+    frame_budget.flush()
+    return _FastScanResult(columns, bytes_seen, None)
 
 
 def _read_asc_frames_python_can(
@@ -566,9 +635,7 @@ def _read_asc_frames_python_can(
 
     frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
     retained_bytes = 0
-    frames = []
-    channels = []
-    extended = []
+    columns = _AscColumnBuilder()
     reader = ASCReader(str(fp))
     report_progress = callable(progress_callback)
     total_bytes = 1
@@ -595,13 +662,11 @@ def _read_asc_frames_python_can(
                 )
             if msg.is_error_frame or msg.is_remote_frame:
                 continue
-            retained_bytes += _RETAINED_FRAME_BYTES + len(msg.data)
+            payload = bytes(msg.data)
+            retained_bytes += _retained_frame_bytes(len(payload))
             frame_budget.admit(retained_bytes)
-            frames.append(
-                (float(msg.timestamp), int(msg.arbitration_id), bytes(msg.data))
-            )
-            channels.append(int(msg.channel))
-            extended.append(bool(msg.is_extended_id))
+            columns.append(float(msg.timestamp), int(msg.arbitration_id), payload,
+                           int(msg.channel), bool(msg.is_extended_id))
     except AscParseCancelled:
         raise
     finally:
@@ -611,9 +676,10 @@ def _read_asc_frames_python_can(
                 stop()
             except Exception:
                 pass
+    frame_budget.flush()
     if report_progress:
         _emit_progress(progress_callback, total_bytes, total_bytes)
-    return frames, channels, extended
+    return columns
 
 
 def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
@@ -635,17 +701,15 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
 
     if not preflight.supported:
         _log_fallback(preflight.reason, preflight.bytes_read)
-        frames, channels, extended = _read_asc_frames_python_can(
+        columns = _read_asc_frames_python_can(
             fp,
             progress_callback=coordinator.as_callback(),
             cancel_check=cancel_check,
             _frame_budget=frame_budget,
         )
         outcome = _outcome(
-            frames,
-            channels,
+            columns,
             backend=ASC_BACKEND_PYTHON_CAN,
-            extended=extended,
             fallback_reason=preflight.reason,
             bytes_consumed_before_fallback=preflight.bytes_read,
         )
@@ -658,25 +722,22 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
         cancel_check=cancel_check,
         _frame_budget=frame_budget,
     )
-    if fast.frames is not None:
-        outcome = _outcome(fast.frames, fast.channels, backend=ASC_BACKEND_FAST,
-                           extended=fast.extended)
+    if fast.columns is not None:
+        outcome = _outcome(fast.columns, backend=ASC_BACKEND_FAST)
         coordinator.complete()
         return outcome
 
     _log_fallback(fast.fallback_reason, fast.bytes_seen)
     coordinator.enter_fallback()
-    frames, channels, extended = _read_asc_frames_python_can(
+    columns = _read_asc_frames_python_can(
         fp,
         progress_callback=coordinator.as_callback(),
         cancel_check=cancel_check,
         _frame_budget=frame_budget,
     )
     outcome = _outcome(
-        frames,
-        channels,
+        columns,
         backend=ASC_BACKEND_PYTHON_CAN,
-        extended=extended,
         fallback_reason=fast.fallback_reason,
         bytes_consumed_before_fallback=fast.bytes_seen,
     )

@@ -178,14 +178,18 @@ def test_head_rpm_injection_admitted_before_interp(tmp_path, monkeypatch):
 
 
 def test_asc_columns_retain_the_reader_warning(tmp_path, monkeypatch):
+    from mf4_analyzer.io import asc_can_format
     original = [(1., 123, b"\x01")]
     def read(path, *, progress_callback=None, cancel_check=None):
-        return SimpleNamespace(frames=tuple(original), channels=(0,), extended=(False,),
-                               warning="compatibility reader used")
+        columns = asc_can_format._AscColumnBuilder()
+        columns.append(1., 123, b"\x01", 0, False)
+        return asc_can_format._outcome(
+            columns, backend=asc_can_format.ASC_BACKEND_PYTHON_CAN,
+            fallback_reason=asc_can_format.AscFallbackReason.FAST_READ_FAILED)
     monkeypatch.setattr("mf4_analyzer.io.asc_can_format.read_asc_outcome", read)
     columns = DataLoader.read_can_log_columns(tmp_path / "sample.asc")
     assert list(columns) == original
-    assert columns.warnings == ("compatibility reader used",)
+    assert columns.warnings == ("快速解析失败，已切换到兼容解析重试",)
 
 
 @pytest.mark.parametrize("kind", ["blf", "asc-fast", "asc-fallback"])
@@ -211,12 +215,15 @@ def test_can_frame_budget_stops_accumulation(tmp_path, monkeypatch, kind):
             def __iter__(self):
                 for i in range(100):
                     assert i < 2, "reader continued after budget failure"
-                    yield can.Message(timestamp=float(i), arbitration_id=123, data=b"12345678")
+                    yield can.Message(timestamp=float(i), arbitration_id=123, data=b"12345678",
+                                      channel=0)
             def stop(self):
                 Reader.stopped = True
         monkeypatch.setattr(can.io, "ASCReader", Reader)
         read = _read_asc_frames_python_can
-    with budget_context(_limits(200)), pytest.raises(ImportResourceError):
+    # BLF refuses its first batch; ASC (37 B per 8-byte frame) its second frame.
+    limit = 200 if kind == "blf" else 2 * 37 - 1
+    with budget_context(_limits(limit)), pytest.raises(ImportResourceError):
         read(path)
     if kind == "asc-fallback":
         assert Reader.stopped
@@ -268,9 +275,10 @@ def test_can_fallback_reuses_discarded_fast_frame_budget(tmp_path):
     from tests.test_asc_can_loader import _write_late_unsupported_asc
     path = _write_late_unsupported_asc(tmp_path / "late.asc", classic_before=800, classic_after=20)
     # Every retained payload is 8B, including the x line accepted by the
-    # compatibility reader; each frame also costs 200B of tuple, objects and
-    # channel slot. The discarded fast prefix isn't another copy.
-    with budget_context(_limits(821 * (200 + 8))):
+    # compatibility reader; each frame costs 37B of columns (17B fixed + 8B
+    # payload + 1/8 growth + 8B offset). The discarded fast prefix isn't
+    # another copy.
+    with budget_context(_limits(821 * 37)):
         frames = DataLoader.read_can_log_columns(path)
     assert len(frames) == 821 and frames.warnings
 

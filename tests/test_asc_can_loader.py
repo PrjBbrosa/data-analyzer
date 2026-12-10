@@ -657,3 +657,135 @@ def test_asc_keeps_zero_based_channels_for_the_cross_channel_diagnostic(
     # python-can writes these as extended frames (``123x``); the key says so.
     assert summary.channel_id_overlap == ((0x123 | 0x80000000, (0, 1)),)
     assert any("0x123x（通道 1、2）" in w for w in summary.warnings)
+
+
+# ---------------------------------------------------------------------------
+# Cross-format import plan 2026-12-11 T2c: ASC frames go straight into columns
+# ---------------------------------------------------------------------------
+
+_COLUMN_NAMES = ("times", "channels", "ids", "extended", "lengths", "payload", "offsets")
+
+
+def _mixed_asc(path):
+    lines = []
+    for i in range(700):
+        t = 1.0 + i * 0.001
+        kind = i % 7
+        if kind == 0:
+            data = " ".join(f"{(i + j) % 256:02X}" for j in range(8))
+            lines.append(f"   {t:.6f} 1  {0x100 + i % 50:03X}             Rx   d 8  {data}\n")
+        elif kind == 1:
+            lines.append(f"   {t:.6f} 2  {0x1ABC000 + i:X}x       Tx   d 4  01 02 03 {i % 256:02X}\n")
+        elif kind == 2:
+            lines.append(f"   {t:.6f} 1  200             Rx   r\n")
+        elif kind == 3:
+            lines.append(f"   {t:.6f} 1  ErrorFrame\n")
+        elif kind == 4:
+            lines.append(f"// comment {i}\n\n")
+        elif kind == 5:
+            lines.append(f"   {t:.6f} 3  7FF             Rx   d 0\n")
+        else:
+            lines.append(f"   {t:.6f} 1  321             Rx   d 2  AA {i % 256:02X}\n")
+    return _write_asc(path, lines)
+
+
+def _python_can_columns(path):
+    from can.io import ASCReader
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+
+    reader = ASCReader(str(path))
+    frames, channels, extended = [], [], []
+    try:
+        for msg in reader:
+            if msg.is_error_frame or msg.is_remote_frame:
+                continue
+            frames.append((float(msg.timestamp), int(msg.arbitration_id), bytes(msg.data)))
+            channels.append(int(msg.channel))
+            extended.append(bool(msg.is_extended_id))
+    finally:
+        reader.stop()
+    return CanFrameColumns.from_frames(frames, channels=channels, extended=extended)
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_asc_columns_equal_python_can_column_for_column(tmp_path, monkeypatch, fallback):
+    from mf4_analyzer.io import asc_can_format
+
+    path = _mixed_asc(tmp_path / "mixed.asc")
+    if fallback:
+        monkeypatch.setattr(asc_can_format, "_read_asc_frames_fast",
+                            lambda *a, **k: asc_can_format._FastScanResult(None, 0, None))
+    columns = DataLoader.read_can_log_columns(str(path))
+    expected = _python_can_columns(path)
+    assert len(columns) == len(expected) == 400
+    for name in _COLUMN_NAMES:
+        got, want = getattr(columns, name), getattr(expected, name)
+        assert got.dtype == want.dtype, name
+        assert got.tobytes() == want.tobytes(), name
+
+
+def test_asc_outcome_frames_remain_a_view_of_the_columns(tmp_path):
+    from mf4_analyzer.io.asc_can_format import read_asc_outcome
+
+    path = _mixed_asc(tmp_path / "mixed.asc")
+    outcome = read_asc_outcome(path)
+    assert outcome.frame_count == len(outcome.columns) == 400
+    assert list(outcome.frames) == list(outcome.columns)
+    assert list(outcome.channels) == outcome.columns.channels.tolist()
+    assert list(outcome.extended) == outcome.columns.extended.tolist()
+
+
+# 8-byte payload: 17 B of fixed columns + 8 B payload, 1/8 growth headroom
+# rounded up (4 B), and the 8 B offset written at the end.
+_ASC_FRAME_COST_8B = 37
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_asc_frame_budget_charges_column_bytes(tmp_path, monkeypatch, fallback):
+    from mf4_analyzer.io import asc_can_format
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
+
+    frames = 50
+    path = _write_asc(tmp_path / "budget.asc",
+                      [_classic_line(1.0 + k * 0.01) for k in range(frames)])
+    if fallback:
+        monkeypatch.setattr(asc_can_format, "_read_asc_frames_fast",
+                            lambda *a, **k: asc_can_format._FastScanResult(None, 0, None))
+    exact = frames * _ASC_FRAME_COST_8B
+    with budget_context(ImportLimits(max_memory_bytes=exact, max_output_bytes=exact // 2)) as budget:
+        assert len(DataLoader.read_can_log_columns(str(path))) == frames
+    assert dict((label, amount) for label, amount, _unit in budget._components)[
+        "CAN retained frames"] == exact
+    with budget_context(ImportLimits(max_memory_bytes=exact - 1, max_output_bytes=exact // 2)):
+        with pytest.raises(ImportResourceError) as caught:
+            DataLoader.read_can_log_columns(str(path))
+    assert caught.value.label == "CAN retained frames"
+    assert caught.value.requested == exact
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_asc_frame_budget_batches_charges_but_refuses_at_the_same_frame(
+        tmp_path, monkeypatch, fallback):
+    """Plan 2026-12-11 T2b: inside the remaining headroom the frames are summed
+    without a reserve call; the frame that would cross it flushes the sum and
+    is refused exactly where the per-frame charge refused it."""
+    from mf4_analyzer.io import asc_can_format
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
+
+    frames = 50
+    path = _write_asc(tmp_path / "budget.asc",
+                      [_classic_line(1.0 + k * 0.01) for k in range(frames)])
+    if fallback:
+        monkeypatch.setattr(asc_can_format, "_read_asc_frames_fast",
+                            lambda *a, **k: asc_can_format._FastScanResult(None, 0, None))
+    roomy = ImportLimits(max_memory_bytes=10**9, max_output_bytes=10**8)
+    with budget_context(roomy) as budget:
+        DataLoader.read_can_log_columns(str(path))
+    assert budget.reserve_calls <= 3  # not one per frame
+    limit = 30 * _ASC_FRAME_COST_8B + 5
+    with budget_context(ImportLimits(max_memory_bytes=limit, max_output_bytes=limit // 2)) as budget:
+        with pytest.raises(ImportResourceError) as caught:
+            DataLoader.read_can_log_columns(str(path))
+    assert budget.used_bytes == 30 * _ASC_FRAME_COST_8B
+    assert caught.value.requested == 31 * _ASC_FRAME_COST_8B
+    assert caught.value.label == "CAN retained frames"
