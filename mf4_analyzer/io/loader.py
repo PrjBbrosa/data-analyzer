@@ -867,28 +867,58 @@ NO_CAN_FRAMES_MESSAGE = "CAN 日志没有可读的数据帧"
 CAN_LOG_CHANGED_MESSAGE = "文件在打开过程中被修改，请重新打开"
 
 
-def _budgeted_table_lines(handle, budget, *, label):
-    """Bound even a single physical line, including multiline CSV fields.
+class _TableBudgetBatch:
+    """Coalesce temporary table reservations without loosening line admission."""
 
-    Reserve decoded text cumulatively: it may survive as pandas object cells.
-    Numeric-only tables use less; no estimate based solely on disk size is used.
-    """
+    def __init__(self, budget, *, text_label, row_label, width):
+        self.budget = budget
+        self.text_label = text_label
+        self.row_label = row_label
+        self.object_label = f"{row_label} objects and row identity"
+        self.width = width
+        self.text_bytes = self.rows = self.pending_bytes = 0
+
+    def add_line(self, nbytes):
+        # Same decoded character storage allowance as the per-line ledger.
+        self.text_bytes += nbytes
+        self.pending_bytes += nbytes * 4
+        if self.text_bytes >= 1024 * 1024:
+            self.flush()
+
+    def add_row(self):
+        self.rows += 1
+        # Four float64 buffers, each with room for a generated time value,
+        # plus 64 bytes per cell and original source-row reference.
+        self.pending_bytes += (self.width + 1) * (4 * 8 + 64)
+        if self.rows == 4096:
+            self.flush()
+
+    def flush(self):
+        if self.text_bytes:
+            self.budget.reserve(self.text_bytes * 4, label=self.text_label)
+        if self.rows:
+            cells = (self.width + 1) * self.rows
+            self.budget.reserve_array((cells,), np.float64, copies=4, label=self.row_label)
+            self.budget.reserve(cells * 64, label=self.object_label)
+        self.text_bytes = self.rows = self.pending_bytes = 0
+
+
+def _budgeted_table_lines(handle, batch):
+    """Bound even a single physical line, including multiline CSV fields."""
+    budget = batch.budget
+    limit = budget.limits.max_memory_bytes
     while True:
-        remaining = budget.limits.max_memory_bytes - budget.used_bytes
+        remaining = limit - budget.used_bytes - batch.pending_bytes
         line = handle.readline(max(1, remaining // 4 + 1))
         if not line:
             break
-        budget.reserve(len(line) * 4, label=label)
+        nbytes = len(line)
+        batch.add_line(nbytes)
+        if nbytes * 4 > remaining:
+            # A capped readline may return part of an oversized record. Reject
+            # before handing that fragment to csv.reader or the ASCII validator.
+            batch.flush()
         yield line
-
-
-def _reserve_table_row(budget, width, *, label):
-    # Input/object columns, numeric conversion and final frame can coexist;
-    # allow a generated time column plus masks/diff/conversion scratch.
-    budget.reserve_array((width + 1,), np.float64, copies=4, label=label)
-    # Python object cells and original source row integers/list references.
-    # Decoded character storage is accounted by _budgeted_table_lines.
-    budget.reserve(width * 64 + 64, label=f"{label} objects and row identity")
 
 
 class DataLoader:
@@ -1637,13 +1667,16 @@ class DataLoader:
         units = {name: unit for name, unit in zip(channels, layout.units) if unit}
         pd = _pandas()
         budget.check_channels(len(channels), label="ASCII columns")
+        batch = _TableBudgetBatch(budget, text_label="ASCII text", row_label="ASCII table",
+                                  width=len(channels))
         with open(fp, encoding=layout.encoding, newline="") as handle:
-            for line_number, _line in enumerate(_budgeted_table_lines(handle, budget, label="ASCII text")):
+            for line_number, _line in enumerate(_budgeted_table_lines(handle, batch)):
                 if line_number >= layout.data_row:
-                    _reserve_table_row(budget, len(channels), label="ASCII table")
+                    batch.add_row()
                     conflict = validate_fixed_width_record(_line, layout.colspecs)
                     if conflict:
                         raise ValueError(f"ASCII 第 {line_number + 1} 行{conflict}，请检查原文件列宽")
+        batch.flush()
         data = pd.read_fwf(fp, colspecs=list(layout.colspecs), skiprows=layout.data_row,
                            header=None, names=channels, encoding=layout.encoding, skip_blank_lines=False)
         from .tabular_data import prepare_numeric_table
@@ -1678,9 +1711,10 @@ class DataLoader:
         source_rows = []
         width = None
         unit_cells = []
+        batch = _TableBudgetBatch(budget, text_label="CSV text", row_label="CSV table", width=0)
         try:
             with open(fp, encoding=layout.encoding, newline="") as handle:
-                reader = _csv.reader(_budgeted_table_lines(handle, budget, label="CSV text"),
+                reader = _csv.reader(_budgeted_table_lines(handle, batch),
                                      delimiter=layout.sep, strict=True)
                 while True:
                     first_line = reader.line_num
@@ -1693,17 +1727,19 @@ class DataLoader:
                     if first_line == layout.header_row:
                         width = len(row)
                         budget.check_channels(width, label="CSV columns")
+                        batch.width = width
                         continue
                     if first_line == layout.units_row:
                         unit_cells = row
                         continue
                     if row and len(row) != width:
                         raise ValueError(f"Cannot parse CSV: 第 {first_line + 1} 行列数不一致，无法可靠导入")
-                    _reserve_table_row(budget, width or len(row), label="CSV table")
+                    batch.add_row()
                     source_rows.append(first_line + 1)
         except _csv.Error as exc:
             raise ValueError("Cannot parse CSV: 引号或记录结构无效") from exc
 
+        batch.flush()
         try:
             df = pd.read_csv(
                 fp,
