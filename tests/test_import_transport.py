@@ -585,3 +585,41 @@ def test_head_hdf_transfer_estimate_covers_disk_and_frame_reconstruction(tmp_pat
     restored = read_import_result(store, request_id=request_id, max_bytes=numeric)
     np.testing.assert_array_equal(restored[0]["data"]["SP (rpm-injected)"],
                                   groups[0]["data"]["SP (rpm-injected)"])
+
+
+def test_can_log_summary_round_trip(tmp_path):
+    """The scan summary crosses the broker as dict + ndarray (plan T3)."""
+    from mf4_analyzer.io.can_columns import CanFrameColumns, CanLogSummary, summarize_columns
+    from tests._helpers.blf_factory import make_sampled_can_frames
+
+    frames = make_sampled_can_frames(rare_id=0x100)
+    columns = CanFrameColumns.from_frames(
+        frames, channels=[k % 3 for k in range(len(frames))], warnings=("w1",))
+    summary = summarize_columns(columns, fingerprint=(123, 456))
+    back = CanLogSummary.from_transport(roundtrip(summary.to_transport(), tmp_path / "s"))
+    assert back.total_frames == summary.total_frames
+    assert back.fingerprint == (123, 456)
+    assert back.warnings == summary.warnings
+    assert back.channel_id_overlap == summary.channel_id_overlap
+    np.testing.assert_array_equal(back.id_values, summary.id_values)
+    np.testing.assert_array_equal(back.id_counts, summary.id_counts)
+    for name in ("statistical", "discovery"):
+        assert list(getattr(back, name)) == list(getattr(summary, name))
+
+
+def test_can_log_summary_rejects_malformed_transport():
+    from mf4_analyzer.io.can_columns import CanLogSummary, summarize_columns
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+
+    good = summarize_columns(CanFrameColumns.from_frames([(0.0, 1, b"\x01")]),
+                             fingerprint=(1, 2)).to_transport()
+    for broken in (
+        {**good, "schema": 99},
+        {**good, "total_frames": 5},
+        {**good, "id_values": [1]},
+        {**good, "statistical": {**good["statistical"], "payload": b"\x01"}},
+        {**good, "fingerprint": [1]},
+        "not a dict",
+    ):
+        with pytest.raises(ValueError):
+            CanLogSummary.from_transport(broken)

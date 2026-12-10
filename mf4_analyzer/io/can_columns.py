@@ -615,3 +615,152 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
         budget.reserve(columns.nbytes, label="CAN retained frames (concatenate)")
     _emit(progress_callback, total_bytes, total_bytes)
     return columns
+
+
+# ---------------------------------------------------------------------------
+# Scan summary (spec D2 / plan T3)
+# ---------------------------------------------------------------------------
+
+_SUMMARY_SCHEMA = 1
+_COLUMN_FIELDS = ("times", "channels", "ids", "extended", "lengths", "payload", "offsets")
+
+
+@dataclass(frozen=True, eq=False)
+class CanLogSummary:
+    """Everything the DBC probe needs from one CAN log, a few hundred KB.
+
+    ``_probe_blf_dbc_frames`` only reads the full id histogram and two
+    bounded samples (statistical and discovery), so probing a summary gives
+    the same :class:`~mf4_analyzer.io.blf_format.BlfDbcProbe` without moving
+    the frames between processes. ``discovery`` already excludes rows that
+    are in ``statistical``, as the probe does. ``fingerprint`` is
+    ``(size, st_mtime_ns)`` of the file that was scanned.
+    """
+
+    total_frames: int
+    id_values: np.ndarray
+    id_counts: np.ndarray
+    statistical: CanFrameColumns
+    discovery: CanFrameColumns
+    channel_id_overlap: tuple = ()
+    warnings: tuple[str, ...] = ()
+    fingerprint: tuple[int, int] = (0, 0)
+
+    def __post_init__(self):
+        object.__setattr__(self, "total_frames", int(self.total_frames))
+        object.__setattr__(self, "id_values", _readonly(np.asarray(self.id_values, np.uint32)))
+        object.__setattr__(self, "id_counts", _readonly(np.asarray(self.id_counts, np.int64)))
+        if self.id_values.shape != self.id_counts.shape or self.id_values.ndim != 1:
+            raise ValueError("CAN id histogram is inconsistent")
+        if int(self.id_counts.sum()) != self.total_frames:
+            raise ValueError("CAN id histogram does not add up to the frame count")
+        object.__setattr__(self, "warnings", tuple(str(w) for w in self.warnings))
+        object.__setattr__(self, "fingerprint", tuple(int(x) for x in self.fingerprint))
+        object.__setattr__(self, "channel_id_overlap", tuple(
+            (int(aid), tuple(int(c) for c in chans)) for aid, chans in self.channel_id_overlap))
+
+    def to_transport(self) -> dict:
+        """Plain dict / tuple / ndarray tree for the import transport."""
+        def cols(c):
+            return {name: np.asarray(getattr(c, name)) for name in _COLUMN_FIELDS}
+
+        return {
+            "schema": _SUMMARY_SCHEMA,
+            "total_frames": self.total_frames,
+            "id_values": np.asarray(self.id_values),
+            "id_counts": np.asarray(self.id_counts),
+            "statistical": cols(self.statistical),
+            "discovery": cols(self.discovery),
+            "channel_id_overlap": [[aid, list(chans)] for aid, chans in self.channel_id_overlap],
+            "warnings": list(self.warnings),
+            "fingerprint": list(self.fingerprint),
+        }
+
+    @classmethod
+    def from_transport(cls, value) -> "CanLogSummary":
+        """Rebuild and validate a summary that crossed a process boundary."""
+        if not isinstance(value, dict) or value.get("schema") != _SUMMARY_SCHEMA:
+            raise ValueError("CAN 日志扫描结果格式无效")
+
+        def cols(raw):
+            if not isinstance(raw, dict) or set(raw) != set(_COLUMN_FIELDS):
+                raise ValueError("CAN 日志扫描样本格式无效")
+            for name in _COLUMN_FIELDS:
+                if type(raw[name]) is not np.ndarray:
+                    raise ValueError(f"CAN 日志扫描样本字段 {name} 不是数组")
+            return CanFrameColumns(**{name: raw[name] for name in _COLUMN_FIELDS})
+
+        def ints(raw, name):
+            if type(raw) is not np.ndarray or raw.dtype.kind not in "iu":
+                raise ValueError(f"CAN 日志扫描字段 {name} 无效")
+            return raw
+
+        overlap = value.get("channel_id_overlap", [])
+        warnings = value.get("warnings", [])
+        fingerprint = value.get("fingerprint")
+        if (type(value.get("total_frames")) is not int
+                or not isinstance(overlap, (list, tuple))
+                or not all(isinstance(w, str) for w in warnings)
+                or not isinstance(fingerprint, (list, tuple)) or len(fingerprint) != 2
+                or not all(type(x) is int for x in fingerprint)):
+            raise ValueError("CAN 日志扫描结果字段无效")
+        return cls(
+            total_frames=value["total_frames"],
+            id_values=ints(value["id_values"], "id_values"),
+            id_counts=ints(value["id_counts"], "id_counts"),
+            statistical=cols(value["statistical"]),
+            discovery=cols(value["discovery"]),
+            channel_id_overlap=tuple((aid, tuple(chans)) for aid, chans in overlap),
+            warnings=tuple(warnings),
+            fingerprint=tuple(fingerprint),
+        )
+
+
+def file_fingerprint(path) -> tuple[int, int]:
+    stat = Path(path).stat()
+    return int(stat.st_size), int(stat.st_mtime_ns)
+
+
+def channel_id_overlap(columns) -> tuple:
+    """Arbitration ids seen on more than one channel (spec D4)."""
+    if not len(columns):
+        return ()
+    pairs = np.unique(
+        (columns.ids.astype(np.int64) << 16) | (columns.channels.astype(np.int64) & 0xFFFF))
+    ids = pairs >> 16
+    chans = (pairs & 0xFFFF).astype(np.int16)
+    out = []
+    unique_ids, starts, counts = np.unique(ids, return_index=True, return_counts=True)
+    for aid, start, count in zip(unique_ids.tolist(), starts.tolist(), counts.tolist()):
+        if count > 1:
+            out.append((int(aid), tuple(int(c) for c in chans[start:start + count])))
+    return tuple(out)
+
+
+def summarize_columns(columns, path=None, *, fingerprint=None) -> CanLogSummary:
+    """Scan summary with exactly the samples ``_probe_blf_dbc_frames`` would take."""
+    from .blf_format import _discovery_probe_indices, _statistical_probe_indices
+
+    statistical = np.asarray(_statistical_probe_indices(columns), dtype=np.int64)
+    in_statistical = set(statistical.tolist())
+    discovery = np.asarray(
+        [i for i in _discovery_probe_indices(columns) if i not in in_statistical], dtype=np.int64)
+    id_values, id_counts = np.unique(columns.ids, return_counts=True)
+    overlap = channel_id_overlap(columns)
+    warnings = list(columns.warnings)
+    for aid, chans in overlap:
+        listed = "、".join(str(c + 1) for c in chans)
+        warnings.append(
+            f"同一 ID 0x{aid:X} 出现在通道 {listed}，当前按同一 DBC 合并解码")
+    if fingerprint is None:
+        fingerprint = file_fingerprint(path) if path is not None else (0, 0)
+    return CanLogSummary(
+        total_frames=len(columns),
+        id_values=id_values,
+        id_counts=id_counts,
+        statistical=columns.take(statistical),
+        discovery=columns.take(discovery),
+        channel_id_overlap=overlap,
+        warnings=tuple(warnings),
+        fingerprint=fingerprint,
+    )

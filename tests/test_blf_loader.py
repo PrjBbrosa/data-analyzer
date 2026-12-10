@@ -6,6 +6,7 @@ bytes surface per CAN id. A2L is never involved (plain CAN → DBC).
 import numpy as np
 import pytest
 from types import SimpleNamespace
+from pathlib import Path
 
 can = pytest.importorskip("can", reason="python-can not installed (win32-gated)")
 cantools = pytest.importorskip("cantools", reason="cantools not installed")
@@ -613,3 +614,103 @@ def test_zoh_sample_origin_keeps_the_record_that_the_grid_displays():
     np.testing.assert_array_equal(origin.slots, [1, 2])
     np.testing.assert_allclose(origin.offset_s, [-0.5, 0.0])
     np.testing.assert_allclose(frame.get_column("lagged"), [1., 3., 4., 4.])
+
+
+# ---------------------------------------------------------------------------
+# Probe on a scan summary equals the frame-list probe (spec 2026-12-10 A7)
+# ---------------------------------------------------------------------------
+
+def _summary_of(frames, **kw):
+    from mf4_analyzer.io.can_columns import CanFrameColumns, summarize_columns
+
+    return summarize_columns(CanFrameColumns.from_frames(frames), fingerprint=(1, 2), **kw)
+
+
+def _summary_cases():
+    from tests._helpers.blf_factory import engine_payload, make_can_frames, speed_payload
+
+    eng, spd = _sample_frame_payloads(1)[0]
+    alternating = []
+    for i in range(10_000):
+        alternating.append((i * 0.001, 0x123, eng))
+        alternating.append((i * 0.001 + 0.0005, 0x100, spd))
+    return {
+        "small_complete": make_can_frames([(5, 0x123, engine_payload()), (3, 0x100, speed_payload())]),
+        "sampled_rare_id": make_sampled_can_frames(rare_id=0x100),
+        "sampled_plain": make_sampled_can_frames(),
+        "alternating_large": alternating,
+        "partial_match": make_can_frames([(9_000, 0x123, engine_payload()), (4_000, 0x777, b"\x01\x02")]),
+        "no_match": make_can_frames([(9_500, 0x555, b"\x00" * 8)]),
+        "short_payloads": make_can_frames([(9_000, 0x123, b"\x01"), (100, 0x100, speed_payload())]),
+    }
+
+
+@pytest.mark.parametrize("case", sorted(_summary_cases()))
+@pytest.mark.parametrize("dbc_writer", ["two_message", "engine_only"])
+def test_summary_probe_equals_frame_probe_synthetic(tmp_path, case, dbc_writer):
+    from dataclasses import asdict
+    from tests._helpers.blf_factory import write_engine_only_dbc, write_two_message_dbc
+
+    writer = write_two_message_dbc if dbc_writer == "two_message" else write_engine_only_dbc
+    dbc = writer(tmp_path / "bus.dbc")
+    frames = _summary_cases()[case]
+    expected = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
+    got = blf_format._probe_blf_dbc_summary(_summary_of(frames), [str(dbc)])
+    assert asdict(got) == asdict(expected)
+
+
+def test_summary_probe_progress_and_cancel(tmp_path):
+    from tests._helpers.blf_factory import write_two_message_dbc
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    summary = _summary_of(make_sampled_can_frames(rare_id=0x100))
+    progress = []
+    blf_format._probe_blf_dbc_summary(
+        summary, [str(dbc)], progress_callback=lambda c, t: progress.append((c, t)))
+    values = [c for c, _t in progress]
+    assert values == sorted(values) and values.count(1000) == 1 and values[-1] == 1000
+    cancelled = blf_format._probe_blf_dbc_summary(summary, [str(dbc)], cancel_check=lambda: True)
+    assert cancelled.sampling_complete is False
+    assert cancelled.estimate_unavailable_reason == "cancelled"
+    empty = blf_format._probe_blf_dbc_summary(_summary_of([]), [str(dbc)])
+    assert empty.estimate_unavailable_reason == "no_frames"
+
+
+def test_summary_is_small_and_flags_ids_on_several_channels():
+    from mf4_analyzer.io.can_columns import CanFrameColumns, summarize_columns
+
+    frames = make_sampled_can_frames(extra=200_000, rare_id=0x100)
+    channels = [k % 2 for k in range(len(frames))]
+    columns = CanFrameColumns.from_frames(frames, channels=channels)
+    summary = summarize_columns(columns, fingerprint=(1, 2))
+    assert summary.total_frames == len(frames)
+    assert len(summary.statistical) == blf_format._PROBE_DECODE_CAP
+    assert summary.statistical.nbytes + summary.discovery.nbytes < 512 * 1024
+    assert (0x123, (0, 1)) in summary.channel_id_overlap
+    assert any("0x123" in w and "通道 1、2" in w for w in summary.warnings)
+
+
+X13 = Path(__file__).resolve().parents[1] / "testdoc" / "X13"
+X13_DBC = Path(__file__).resolve().parents[1] / "testdoc" / "X13 dbc"
+
+
+@pytest.mark.parametrize("name", [
+    "{4x-CAN X13_SRA 12-step_LoggingBlock}_L031.blf",
+    "{4x-CAN X13_SRA 12-step_LoggingBlock}_L030.blf",
+    "{4x-CAN X13_SRA GW_LoggingBlock}_L014.blf",
+])
+def test_summary_probe_equals_frame_probe_x13(name):
+    from dataclasses import asdict
+    from mf4_analyzer.io.can_columns import read_blf_columns, summarize_columns
+
+    path = X13 / name
+    dbcs = sorted(p for p in X13_DBC.glob("*.dbc") if "_Filled" not in p.name)
+    if not path.exists() or len(dbcs) != 3:
+        pytest.skip(f"real sample not present: {path} / {X13_DBC}")
+    columns = read_blf_columns(path)
+    frames = list(columns)
+    summary = summarize_columns(columns, path)
+    for dbc in dbcs:
+        expected = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
+        got = blf_format._probe_blf_dbc_summary(summary, [str(dbc)])
+        assert asdict(got) == asdict(expected), dbc.name
