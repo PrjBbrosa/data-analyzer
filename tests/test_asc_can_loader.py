@@ -654,5 +654,6 @@ def test_asc_keeps_zero_based_channels_for_the_cross_channel_diagnostic(
 
     assert oracle == [0, 1, 1, 0]
     assert columns.channels.tolist() == oracle
-    assert summary.channel_id_overlap == ((0x123, (0, 1)),)
-    assert any("0x123（通道 1、2）" in w for w in summary.warnings)
+    # python-can writes these as extended frames (``123x``); the key says so.
+    assert summary.channel_id_overlap == ((0x123 | 0x80000000, (0, 1)),)
+    assert any("0x123x（通道 1、2）" in w for w in summary.warnings)

@@ -1217,6 +1217,84 @@ def test_can_log_scan_with_candidates_probes_like_separate_probe_calls(tmp_path,
     assert [probe.is_match for probe in probes] == [True, True, False]
 
 
+def _multi_dbc_case(tmp_path):
+    """Complementary DBCs whose ``GenSigStartValue`` types differ, a broken DBC,
+    and a DBC that defines 0x123 differently (multi-DBC plan T1/T2)."""
+    pytest.importorskip("cantools")
+    from tests._helpers.blf_factory import can_message_obj, write_blf_objects
+
+    head = 'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+
+    def dbc(name, body, kind):
+        path = tmp_path / name
+        path.write_text(head + body + f'\nBA_DEF_ SG_  "GenSigStartValue" {kind};\n'
+                        'BA_DEF_DEF_  "GenSigStartValue" 0;\n', encoding="ascii")
+        return str(path)
+
+    vehicle = dbc("vehicle.dbc", 'BO_ 291 Eps: 8 ECU\n SG_ Torque : 0|8@1+ (1,0) [0|0] "Nm" ECU\n',
+                  "INT 0 100")
+    bench = dbc("bench.dbc", 'BO_ 1024 Bench: 8 ECU\n SG_ Travel : 0|8@1+ (10,0) [0|0] "mm" ECU\n',
+                "FLOAT 0 100")
+    rival = dbc("rival.dbc", 'BO_ 291 Rig: 8 ECU\n SG_ Pos : 0|8@1+ (10,0) [0|0] "mm" ECU\n',
+                "INT 0 100")
+    broken = tmp_path / "broken.dbc"
+    broken.write_text('VERSION ""\nBO_ zz garbage\n', encoding="ascii")
+    blf = write_blf_objects(tmp_path / "日志.blf", [
+        can_message_obj(0x123, bytes([3] + [0] * 7), timestamp=0),
+        can_message_obj(0x400, bytes([7] + [0] * 7), timestamp=1_000_000),
+        can_message_obj(0x123, bytes([4] + [0] * 7), timestamp=2_000_000),
+    ])
+    return blf, vehicle, bench, rival, str(broken)
+
+
+def test_can_log_complementary_dbcs_decode_through_real_children(tmp_path, monkeypatch):
+    """The reported failure: two valid DBCs cantools refuses to merge (45.2+)."""
+    import numpy as np
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, vehicle, bench, _rival, _broken = _multi_dbc_case(tmp_path)
+    scanned = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": [[vehicle, bench]]})
+    (probe,) = scanned["probes"]
+    assert probe.is_match and probe.matched_frame_count == 3
+    results = []
+    for paths in ([vehicle, bench], [bench, vehicle]):
+        frame, names, units = run_import("load_can_log", blf, kwargs={
+            "dbc_paths": paths, "fingerprint": scanned["summary"].fingerprint})
+        results.append({name: (units[name], np.asarray(frame[name]).tolist())
+                        for name in names[1:]})
+    assert results[0] == results[1]
+    assert (results[0]["Torque"][0], results[0]["Travel"][0]) == ("Nm", "mm")
+
+
+def test_can_log_scan_keeps_the_summary_when_a_candidate_dbc_fails(tmp_path, monkeypatch):
+    """Plan T2: a broken or ambiguous candidate is reported in its slot only."""
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, vehicle, bench, rival, broken = _multi_dbc_case(tmp_path)
+    scanned = run_import("scan_can_log", blf, kwargs={
+        "probe_dbc_sets": [[broken], [vehicle, rival], [vehicle, bench]]})
+    assert scanned["summary"].total_frames == 3
+    bad, ambiguous, good = scanned["probes"]
+    assert bad["code"] == "dbc_input_error" and "broken.dbc" in bad["dbc_input_error"]
+    assert ambiguous["code"] == "dbc_conflict" and "0x123" in ambiguous["dbc_input_error"]
+    assert good.is_match
+
+
+@pytest.mark.parametrize("which, code", [("broken", "dbc_input_error"),
+                                         ("rival", "dbc_conflict")])
+def test_can_log_dbc_choice_errors_reach_the_gui_by_code(tmp_path, monkeypatch, which, code):
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, vehicle, _bench, rival, broken = _multi_dbc_case(tmp_path)
+    paths = [broken] if which == "broken" else [vehicle, rival]
+    summary = run_import("scan_can_log", blf)
+    for method, kwargs in (("probe_can_summary", {"summary": summary, "dbc_paths": paths}),
+                           ("load_can_log", {"dbc_paths": paths,
+                                             "fingerprint": summary.fingerprint})):
+        with pytest.raises(ImportProcessError) as caught:
+            run_import(method, blf, kwargs=kwargs)
+        assert caught.value.code == code
+        assert ("broken.dbc" if which == "broken" else "rival.dbc") in str(caught.value)
+
+
 def test_can_log_scan_refuses_more_candidate_sets_than_the_auto_probe_limit(tmp_path, monkeypatch):
     from mf4_analyzer.blf_dbc_candidates import AUTO_PROBE_LIMIT
     from mf4_analyzer.io.loader import DataLoader

@@ -25,10 +25,12 @@ The output keeps one time per value. The legacy path could pair a signal's
 values with a shorter time list when a plain message had both full and
 truncated frames; that defect is not reproduced (see test_can_decode).
 
-Messages that share a display name with another message (two DBCs defining
-a message of the same name) are the exception: their frames go through the
-legacy per-frame merge, so the merged names come out exactly as before. The
-other messages stay vectorised.
+Frames are grouped by frame key (arbitration id plus the extended bit), so a
+standard and an extended frame of one id never share a definition. A key the
+selected DBCs define in two different ways, or two messages that would
+publish one output name, are refused with ``DbcConflictError`` before any
+decode (multi-DBC plan T1): the legacy per-frame merge put two measurements
+into one column (correctness review R3) and is gone.
 """
 from __future__ import annotations
 
@@ -353,9 +355,10 @@ def _decoded_output_bytes(row_arrays, *, contents_may_repeat=False):
             + _DECODED_TIME_BYTES * sum(int(rows.size) for rows in distinct))
 
 
-# Alive for the whole decode, per frame of the log: the id sort order
-# (int64) and the sorted ids it is grouped by (uint32, briefly).
-_FRAME_INDEX_BYTES = 8 + 4
+# Alive for the whole decode, per frame of the log: the frame keys (uint32),
+# their sort order (int64) and the sorted keys it is grouped by (uint32,
+# briefly).
+_FRAME_INDEX_BYTES = 4 + 8 + 4
 # Working memory per frame of the message being decoded, on top of its
 # ``msg.length``-byte payload matrix: frame lengths (int64), the truncation
 # and presence masks (a few bools), one shared row index and its global rows
@@ -445,139 +448,6 @@ def _decode_message_cantools(msg, columns, rows, cancel_check=None):
 
 
 # ---------------------------------------------------------------------------
-# Display-name collisions: the legacy merge, for the colliding messages only
-# ---------------------------------------------------------------------------
-
-# Budget of the legacy merge below, CPython 64-bit sizes (sys.getsizeof):
-# each frame's time is a 24-byte float kept through an 8-byte list slot, then
-# copied into a float64 time array (8 B).
-_MERGE_FRAME_BYTES = 24 + 8 + 8
-# Each decoded value is a 24-byte float behind an 8-byte list slot, plus at
-# most one 8-byte slot in a per-signal time list, then the float64 value and
-# float64 time of the output arrays.
-_MERGE_VALUE_BYTES = 24 + 8 + 8 + 8 + 8
-
-
-def _colliding_messages(messages, sig_owners):
-    """``{id(msg): msg}`` of messages whose display names are not theirs alone.
-
-    ``messages`` are the DBC messages of the log's ids, one entry per id.
-    A name is shared when two DBCs define messages of the same name (the
-    signal names are then unqualified or qualified identically), or when one
-    message is reached by two ids. Every publisher of a shared name is
-    returned, so the remaining messages publish disjoint names.
-    """
-    from .blf_format import _signal_display_meta
-
-    publishers = defaultdict(set)
-    seen = {}
-    colliding = {}
-    for msg in messages:
-        key = id(msg)
-        if key in seen:
-            colliding[key] = msg
-            continue
-        seen[key] = msg
-        for disp, _unit in _signal_display_meta(msg, sig_owners).values():
-            publishers[disp].add(key)
-    for keys in publishers.values():
-        if len(keys) > 1:
-            for key in keys:
-                colliding[key] = seen[key]
-    return colliding
-
-
-def _merge_rows_like_legacy(columns, rows, lookup, sig_owners, *, reserve,
-                            cancel_check, progress):
-    """The merge loop of ``blf_format._decode_blf_with_dbc`` over ``rows`` only.
-
-    ``rows`` are ascending row numbers of the colliding messages. Every piece
-    of per-name state in the legacy loop (value list, per-signal time list,
-    the publishing message's shared time list, ``shared_key_for``, unit) is
-    written only by frames of messages that publish that name. Running the
-    same loop over just these messages' frames therefore yields, for their
-    names, exactly the series the legacy loop yields over the whole log,
-    including the legacy pairing of a shorter time list with a merged name.
-
-    Returns entries ``(first_row, rank, disp, unit, t, v)``; ``first_row`` and
-    ``rank`` (position in that frame's decode) place each name where the
-    legacy dict inserted it.
-    """
-    from .blf_format import (
-        _decode_can_payload, _display_signal_name, _message_is_multiplexed,
-        _numeric_decoded_values, _signal_display_meta,
-    )
-
-    # Admit the per-frame state before decoding anything; decoded values are
-    # admitted chunk by chunk, so at most one stride runs ahead of the ledger.
-    reserve(_MERGE_FRAME_BYTES * int(rows.size))
-    payload = columns.payload
-    offsets = columns.offsets
-    meta_cache = {}
-    mux_cache = {}
-    times_shared = {}
-    shared_key_for = {}
-    t_lists = defaultdict(list)
-    v_lists = {}
-    first = {}
-    for start in range(0, int(rows.size), _CANCEL_STRIDE):
-        _raise_if_cancelled(cancel_check)
-        chunk = rows[start:start + _CANCEL_STRIDE]
-        chunk_values = 0
-        for row, t, aid, lo, hi in zip(chunk.tolist(), columns.times[chunk].tolist(),
-                                       columns.ids[chunk].tolist(), offsets[chunk].tolist(),
-                                       offsets[chunk + 1].tolist()):
-            msg = lookup(aid)
-            decoded = _decode_can_payload(msg, payload[lo:hi].tobytes())
-            if not decoded:
-                continue
-            numeric_values = _numeric_decoded_values(decoded)
-            if not numeric_values:
-                continue
-            msg_id = id(msg)
-            layout = meta_cache.get(msg_id)
-            if layout is None:
-                layout = _signal_display_meta(msg, sig_owners)
-                meta_cache[msg_id] = layout
-            multiplexed = mux_cache.get(msg_id)
-            if multiplexed is None:
-                multiplexed = _message_is_multiplexed(msg)
-                mux_cache[msg_id] = multiplexed
-            share_times = (not multiplexed) and (len(numeric_values) == len(layout))
-            if share_times:
-                times_shared.setdefault(msg_id, []).append(t)
-            for rank, (sig_name, fval) in enumerate(numeric_values):
-                meta = layout.get(sig_name)
-                if meta is None:
-                    disp, unit = _display_signal_name(msg.name, sig_name, sig_owners), ""
-                else:
-                    disp, unit = meta
-                values = v_lists.get(disp)
-                if values is None:
-                    values = v_lists[disp] = []
-                    first[disp] = (row, rank, unit)
-                values.append(fval)
-                if share_times:
-                    shared_key_for[disp] = msg_id
-                else:
-                    t_lists[disp].append(t)
-            chunk_values += len(numeric_values)
-        reserve(_MERGE_VALUE_BYTES * chunk_values)
-        progress(start + int(chunk.size))
-    shared_arrays = {key: np.asarray(ts, dtype=np.float64) for key, ts in times_shared.items()}
-    entries = []
-    for disp, vals in v_lists.items():
-        key = shared_key_for.get(disp)
-        if key is not None and shared_arrays[key].size == len(vals):
-            t_arr = shared_arrays[key]
-        else:
-            t_arr = np.asarray(t_lists.get(disp, ()), dtype=np.float64)
-        row, rank, unit = first[disp]
-        entries.append((row, rank, disp, unit, t_arr, np.asarray(vals, dtype=np.float64)))
-    return entries
-
-
-# ---------------------------------------------------------------------------
 # Public entry
 # ---------------------------------------------------------------------------
 
@@ -587,24 +457,23 @@ def _emit(progress_callback, current, total):
     _emit_progress(progress_callback, current, total)
 
 
-def decode_can_columns(columns, db, *, progress_callback=None, cancel_check=None,
+def decode_can_columns(columns, dbc, *, progress_callback=None, cancel_check=None,
                        progress_total=1000):
-    """Decode every frame whose id is in ``db``; see the module docstring.
+    """Decode every frame whose frame key ``dbc`` defines; see the module docstring.
 
-    Returns :class:`CanDecodeResult`. Messages that share a display name
-    with another message (two DBCs defining the same message name) are
-    decoded frame by frame with the legacy merge; everything else stays
-    vectorised. ``cancel_check`` is polled between ids and every
-    ``_CANCEL_STRIDE`` frames of the per-frame paths.
+    ``dbc`` is a :class:`~mf4_analyzer.io.dbc_set.DbcSet`. Returns
+    :class:`CanDecodeResult`. Frames are grouped by frame key (id plus the
+    extended bit). Keys with several different definitions, and messages
+    that would publish the same output name, raise
+    :class:`~mf4_analyzer.io.dbc_set.DbcConflictError` before any decode.
+    ``cancel_check`` is polled between keys and every ``_CANCEL_STRIDE``
+    frames of the per-frame cantools fallback.
     """
     from .blf_format import (
         _cached_message_lookup, _decode_can_payload, _signal_display_meta,
     )
 
-    sig_owners = defaultdict(set)
-    for message in db.messages:
-        for signal in message.signals:
-            sig_owners[signal.name].add(message.name)
+    sig_owners = dbc.signal_owners()
     from .import_limits import get_import_budget
 
     budget = get_import_budget()
@@ -612,13 +481,25 @@ def decode_can_columns(columns, db, *, progress_callback=None, cancel_check=None
     def reserve(nbytes):
         budget.reserve(nbytes, label="CAN decoded signals")
 
-    lookup = _cached_message_lookup(db)
     n = len(columns)
     times = columns.times
     budget.reserve(_FRAME_INDEX_BYTES * n, label="CAN decode working set (frame index)")
-    order = np.argsort(columns.ids, kind="stable")
-    unique_ids, group_starts = np.unique(columns.ids[order], return_index=True)
+    keys = columns.keys
+    order = np.argsort(keys, kind="stable")
+    unique_ids, group_starts = np.unique(keys[order], return_index=True)
     group_ends = np.r_[group_starts[1:], n]
+
+    def channels_for(key):
+        index = int(np.searchsorted(unique_ids, key))
+        rows = order[group_starts[index]:group_ends[index]]
+        return tuple(int(c) for c in np.unique(columns.channels[rows]).tolist())
+
+    # Refuse before decoding anything: a key with two meanings, or two
+    # messages publishing one name, would otherwise be decoded by file order
+    # or merged into one column (correctness review R1-R3).
+    dbc.raise_for_conflicts(unique_ids.tolist(), channels_for=channels_for)
+    del keys
+    lookup = _cached_message_lookup(dbc)
     present = [(aid, msg) for aid in unique_ids.tolist() if (msg := lookup(aid)) is not None]
     widest = int(columns.lengths.max()) if n else 0
     # Each message's window spans msg.length bytes from any frame start, so
@@ -631,32 +512,16 @@ def decode_can_columns(columns, db, *, progress_callback=None, cancel_check=None
     fallback = []
     done_rows = 0
     _emit(progress_callback, 0, progress_total)
-    colliding = _colliding_messages([msg for _aid, msg in present], sig_owners)
     # Messages are decoded one after another and each one's working memory
     # is dropped before the next, so the largest one bounds the peak.
     group_size = dict(zip(unique_ids.tolist(), (group_ends - group_starts).tolist()))
     largest_message = max(
-        (group_size[aid] * (int(msg.length) + _MESSAGE_ROW_BYTES)
-         for aid, msg in present if id(msg) not in colliding),
+        (group_size[aid] * (int(msg.length) + _MESSAGE_ROW_BYTES) for aid, msg in present),
         default=0)
     budget.reserve(largest_message, label="CAN decode working set (largest message)")
-    if colliding:
-        merge_ids = np.asarray([aid for aid, msg in present if id(msg) in colliding],
-                               dtype=columns.ids.dtype)
-        merge_rows = np.flatnonzero(np.isin(columns.ids, merge_ids))
-        _LOG.info("CAN decode: %d message(s) share display names; decoding their %d frames "
-                  "with the legacy merge", len(colliding), merge_rows.size)
-        entries.extend(_merge_rows_like_legacy(
-            columns, merge_rows, lookup, sig_owners, reserve=reserve, cancel_check=cancel_check,
-            progress=lambda k: _emit(progress_callback, (progress_total * k) // max(1, n),
-                                     progress_total),
-        ))
-        done_rows = int(merge_rows.size)
     for aid, start, end in zip(unique_ids.tolist(), group_starts.tolist(), group_ends.tolist()):
         _raise_if_cancelled(cancel_check)
         msg = lookup(aid)
-        if msg is not None and id(msg) in colliding:
-            continue  # decoded above by the legacy merge
         rows = order[start:end]
         done_rows += end - start
         if msg is not None:
@@ -729,9 +594,9 @@ def decode_can_columns(columns, db, *, progress_callback=None, cancel_check=None
 
 
 class _DisplayNameCollision(Exception):
-    """A vectorised message published a name another message also produced.
+    """A message published a name another message also produced.
 
-    ``_colliding_messages`` routes every publisher of a shared name to the
-    legacy merge before this loop runs, so reaching this is a programming
-    error and is not turned into a fallback.
+    ``DbcSet.raise_for_conflicts`` refuses such logs before this loop runs,
+    so reaching this is a programming error and is not turned into a
+    fallback.
     """

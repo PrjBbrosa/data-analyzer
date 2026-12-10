@@ -178,6 +178,18 @@ class CanFrameColumns:
         return int(sum(getattr(self, name).nbytes for name in (
             "times", "channels", "ids", "extended", "lengths", "payload", "offsets")))
 
+    @property
+    def keys(self) -> np.ndarray:
+        """Frame keys (:func:`~mf4_analyzer.io.dbc_set.frame_keys`): id plus the extended bit.
+
+        DBC lookup, the summary histogram and the decode grouping use these,
+        so a standard and an extended frame of the same id never share a
+        definition (correctness review R1).
+        """
+        from .dbc_set import frame_keys
+
+        return frame_keys(self.ids, self.extended)
+
     def frame(self, index):
         index = int(index)
         if index < 0:
@@ -673,7 +685,9 @@ def _assemble_chunks(chunks, warnings, budget):
 # Scan summary (spec D2 / plan T3)
 # ---------------------------------------------------------------------------
 
-_SUMMARY_SCHEMA = 1
+# 2: the id histogram, overlap and samples are keyed by frame key (id plus
+# the extended bit, multi-DBC plan T1), not by bare arbitration id.
+_SUMMARY_SCHEMA = 2
 _COLUMN_FIELDS = ("times", "channels", "ids", "extended", "lengths", "payload", "offsets")
 
 
@@ -689,6 +703,11 @@ class CanLogSummary:
     ``(size, st_mtime_ns)`` of the file that was scanned. ``payload_bytes``
     is the payload column's size, so the probe can estimate what the decode
     read will retain (:func:`column_bytes`, follow-up plan T5).
+
+    ``id_values`` / ``id_counts`` are the histogram of **frame keys**
+    (arbitration id plus the extended bit,
+    :func:`~mf4_analyzer.io.dbc_set.frame_keys`), and ``channel_id_overlap``
+    is keyed the same way (multi-DBC plan T1).
     """
 
     total_frames: int
@@ -716,6 +735,23 @@ class CanLogSummary:
         object.__setattr__(self, "fingerprint", tuple(int(x) for x in self.fingerprint))
         object.__setattr__(self, "channel_id_overlap", tuple(
             (int(aid), tuple(int(c) for c in chans)) for aid, chans in self.channel_id_overlap))
+
+    def channels_for(self, key) -> tuple:
+        """0-based channels ``key`` was seen on, for diagnostics.
+
+        Exact for keys on several channels (``channel_id_overlap``);
+        otherwise the channel of the key's sampled frames (every key's first
+        frame is in the samples up to the discovery cap), or ``()``.
+        """
+        key = int(key)
+        for overlap_key, channels in self.channel_id_overlap:
+            if overlap_key == key:
+                return channels
+        found = set()
+        for sample in (self.statistical, self.discovery):
+            if len(sample):
+                found.update(sample.channels[sample.keys == key].tolist())
+        return tuple(sorted(int(c) for c in found))
 
     def to_transport(self) -> dict:
         """Plain dict / tuple / ndarray tree for the import transport."""
@@ -798,17 +834,22 @@ def _chunks(size):
         yield lo, lo + step
 
 
-def first_rows_per_id(ids, cap) -> tuple:
+def first_rows_per_id(ids, cap, extended=None) -> tuple:
     """Row of the first frame of every id, in row order, at most ``cap``.
 
     Same result as ``np.sort(np.unique(ids, return_index=True)[1])[:cap]``.
     Chunks are visited in row order, so an id's first chunk holds its first
     row, and once ``cap`` rows are known no later chunk can displace them.
+    With ``extended`` the ids are turned into frame keys chunk by chunk, so
+    standard and extended frames of one id count separately.
     """
+    from .dbc_set import frame_keys
+
     seen = set()
     rows = []
     for lo, hi in _chunks(ids.size):
-        values, first = np.unique(ids[lo:hi], return_index=True)
+        chunk = ids[lo:hi] if extended is None else frame_keys(ids[lo:hi], extended[lo:hi])
+        values, first = np.unique(chunk, return_index=True)
         for value, row in zip(values.tolist(), first.tolist()):
             if value not in seen:
                 seen.add(value)
@@ -824,11 +865,15 @@ def _merge_unique(parts):
 
 
 def _id_tables(columns):
-    """``(id_values, id_counts, pairs)`` of ``columns``, built chunk by chunk.
+    """``(key_values, key_counts, pairs)`` of ``columns``, built chunk by chunk.
 
-    ``pairs`` are the sorted unique ``id << 16 | (channel & 0xFFFF)`` keys,
-    or ``None`` when every frame is on one channel (no overlap possible).
+    Values are frame keys (:func:`~mf4_analyzer.io.dbc_set.frame_keys`).
+    ``pairs`` are the sorted unique ``key << 16 | (channel & 0xFFFF)``
+    values, or ``None`` when every frame is on one channel (no overlap
+    possible).
     """
+    from .dbc_set import frame_keys
+
     n = len(columns)
     if n == 0:
         return np.empty(0, np.uint32), np.empty(0, np.int64), None
@@ -836,7 +881,7 @@ def _id_tables(columns):
     values, counts, pairs = [], [], []
     bound = 4 * max(1, int(_SCAN_CHUNK_ROWS))
     for lo, hi in _chunks(n):
-        ids = columns.ids[lo:hi]
+        ids = frame_keys(columns.ids[lo:hi], columns.extended[lo:hi])
         chunk_values, chunk_counts = np.unique(ids, return_counts=True)
         values.append(chunk_values)
         counts.append(chunk_counts.astype(np.int64))
@@ -883,15 +928,17 @@ def channel_id_overlap(columns) -> tuple:
 
 
 def overlap_warning(overlap) -> str | None:
-    """One diagnostic line for every id seen on several channels (spec D4).
+    """One diagnostic line for every frame key seen on several channels (spec D4).
 
     Lists the first ``_OVERLAP_LISTED`` ids with their 1-based channels and
     states the total, so a log with hundreds of shared ids stays one line.
     """
     if not overlap:
         return None
+    from .dbc_set import format_key
+
     listed = "、".join(
-        f"0x{aid:X}（通道 {'、'.join(str(c + 1) for c in chans)}）"
+        f"{format_key(aid)}（通道 {'、'.join(str(c + 1) for c in chans)}）"
         for aid, chans in overlap[:_OVERLAP_LISTED])
     more = len(overlap) - _OVERLAP_LISTED
     suffix = f" 等，另有 {more} 个未列出" if more > 0 else ""

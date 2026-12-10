@@ -63,6 +63,19 @@ def _is_reader_data_error(exc, method):
                 and exc.__cause__ is not None and _is_reader_data_error(exc.__cause__, method))
 
 
+def _dbc_input_error_code(exc):
+    """``"dbc_input_error"`` / ``"dbc_conflict"`` for a DBC choice problem, else ``None``.
+
+    Reads the class from ``sys.modules`` only: a child that never loaded
+    the DBC layer cannot have raised it.
+    """
+    module = sys.modules.get("mf4_analyzer.io.dbc_set")
+    error = getattr(module, "DbcInputError", None)
+    if error is not None and isinstance(exc, error):
+        return exc.code
+    return None
+
+
 def _reader_runtime():
     """Report already-loaded decoders only; diagnostics never import another one."""
     facts = {"python": sys.version.split()[0], "executable": sys.executable}
@@ -402,6 +415,10 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
             kind = "dependency_error"
         elif isinstance(exc, TimeoutError):
             kind = "timeout"
+        elif (dbc_code := _dbc_input_error_code(exc)) is not None:
+            # A DBC the user chose cannot be read or is ambiguous for this
+            # log: the GUI offers another choice (multi-DBC plan T2).
+            kind = dbc_code
         elif operation in {"parse", "source"} and _is_reader_data_error(exc, request["method"]):
             kind = "data_error"
         else:

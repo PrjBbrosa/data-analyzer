@@ -305,8 +305,11 @@ def test_progress_is_monotonic_and_completes_once(tmp_path):
     assert values.count(seen[-1][1]) == 1 and values[-1] == seen[-1][1]
 
 
-def test_multiple_dbcs_resolve_like_cantools(tmp_path):
+def test_multiple_dbcs_refuse_a_key_defined_twice_and_merge_disjoint_ones(tmp_path):
+    """A second, different definition of a sent key is a conflict whatever the order;
+    messages only one file defines decode as with that file alone (multi-DBC plan T1)."""
     from mf4_analyzer.io.blf_format import _decode_blf_columns, _decode_blf_with_dbc
+    from mf4_analyzer.io.dbc_set import DbcConflictError
 
     extra = tmp_path / "extra.dbc"
     extra.write_text(
@@ -315,10 +318,22 @@ def test_multiple_dbcs_resolve_like_cantools(tmp_path):
         'BO_ 256 Intel: 8 ECU\n SG_ Other : 8|8@1+ (1,0) [0|0] "" ECU\n',
         encoding="ascii")
     frames = _frames(count=800)
-    paths = [str(_dbc(tmp_path)), str(extra)]
     t0 = min(f[0] for f in frames)
-    _assert_same_result(_decode_blf_columns(_columns(frames), paths, t0),
-                        _decode_blf_with_dbc(frames, paths, t0))
+    for paths in ([str(_dbc(tmp_path)), str(extra)], [str(extra), str(_dbc(tmp_path))]):
+        for decode in (lambda: _decode_blf_columns(_columns(frames), paths, t0),
+                       lambda: _decode_blf_with_dbc(frames, paths, t0)):
+            with pytest.raises(DbcConflictError) as caught:
+                decode()
+            (conflict,) = caught.value.conflicts
+            assert conflict.kind == "definition" and conflict.key == 0x100
+    # Without frames of 0x100 the duplicate is never read: both files decode.
+    kept = [f for f in frames if f[1] != 0x100] + [(t0 + 1.0, 0x7FF, bytes(8))]
+    paths = [str(_dbc(tmp_path)), str(extra)]
+    new = _decode_blf_columns(_columns(kept), paths, t0)
+    _assert_same_result(new, _decode_blf_with_dbc(kept, paths, t0))
+    assert "L" in new[1]
+    swapped = _decode_blf_columns(_columns(kept), paths[::-1], t0)
+    assert sorted(swapped[1]) == sorted(new[1])
 
 
 def test_raw_mode_matches_the_byte_channels(tmp_path):
@@ -338,6 +353,14 @@ def test_unsorted_timestamps_match(tmp_path):
 
 
 _HEADER = 'VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+
+
+def _dbc_set(path):
+    """One DBC file as the ``DbcSet`` ``decode_can_columns`` takes (strict off, as cantools.load_file)."""
+    import cantools
+    from mf4_analyzer.io.dbc_set import DbcSet
+
+    return DbcSet.build([path], [cantools.database.load_file(path, strict=False)])
 
 
 @pytest.mark.parametrize("count", [1, 2, 200])
@@ -385,27 +408,24 @@ class _CountingDecode:
         return self._real(msg, payload)
 
 
-def test_duplicate_message_names_merge_like_the_legacy_path(tmp_path, monkeypatch):
-    """Colliding display names keep the legacy merge; the rest stays vectorised."""
+def test_duplicate_message_names_are_refused_before_any_decode(tmp_path, monkeypatch):
+    """Two messages publishing one name are a conflict, not a merged column (review R3)."""
     from mf4_analyzer.io.blf_format import _decode_blf_columns, _decode_blf_with_dbc
+    from mf4_analyzer.io.dbc_set import DbcConflictError
 
     frames = _frames(count=3000, ids=_IDS + (0x200, 0x203))
-    # Second Mux: selector 0, 1 and the undefined 2 (frame dropped).
-    frames = [(t, aid, bytes([k % 3]) + data[1:] if aid == 0x203 else data)
-              for k, (t, aid, data) in enumerate(frames)]
     paths = _collision_dbcs(tmp_path)
     t0 = min(f[0] for f in frames)
-    old = _decode_blf_with_dbc(frames, paths, t0)
     counter = _CountingDecode(monkeypatch)
-    new = _decode_blf_columns(_columns(frames), paths, t0)
-    _assert_same_result(new, old)
-    for name in ("Intel.U16", "Extra", "A", "E", "S12", "F64"):
-        assert name in new[1], name
-    # Only the colliding messages (two Intel, two Mux) and the two cantools
-    # fallback messages (Wide, ScaledMux) went frame by frame; the rest made
-    # at most one ordering decode per id.
-    per_frame = sum(1 for f in frames if f[1] in (0x100, 0x103, 0x200, 0x203, 0x105, 0x10A))
-    assert counter.calls <= per_frame + len(_IDS) + 2 < len(frames)
+    for decode in (lambda: _decode_blf_columns(_columns(frames), paths, t0),
+                   lambda: _decode_blf_with_dbc(frames, paths, t0)):
+        with pytest.raises(DbcConflictError) as caught:
+            decode()
+        kinds = {conflict.kind for conflict in caught.value.conflicts}
+        assert kinds == {"name"}
+        text = str(caught.value)
+        assert "0x100" in text and "0x200" in text and "other.dbc" in text
+    assert counter.calls == 0
 
 
 def _simple_collision_dbcs(tmp_path):
@@ -419,36 +439,14 @@ def _simple_collision_dbcs(tmp_path):
     return paths
 
 
-def _collision_frames(count):
-    return [(k * .001, (0x100, 0x200)[k % 2], bytes([k % 256, 1, 2, 3, 4, 5, 6, 7]))
-            for k in range(count)]
-
-
-def test_collision_admits_the_per_frame_merge_before_decoding(tmp_path, monkeypatch):
+def test_same_name_messages_decode_when_the_log_sends_only_one_of_them(tmp_path):
+    """A name shared by a message the log never sends is not a conflict."""
     from mf4_analyzer.io.blf_format import _decode_blf_columns
-    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
 
     paths = _simple_collision_dbcs(tmp_path)
-    columns = _columns(_collision_frames(4000))
-    counter = _CountingDecode(monkeypatch)
-    # Above what the vectorised groups charge, below the per-frame merge.
-    limits = ImportLimits(max_memory_bytes=128 * 1024, max_output_bytes=64 * 1024)
-    with budget_context(limits), pytest.raises(ImportResourceError) as caught:
-        _decode_blf_columns(columns, paths, 0.0)
-    assert "CAN" in str(caught.value)
-    assert counter.calls == 0
-
-
-def test_cancel_during_the_collision_merge_stops_at_the_next_checkpoint(tmp_path, monkeypatch):
-    from mf4_analyzer.io.blf_format import _decode_blf_columns
-    from mf4_analyzer.io.can_columns import CanReadCancelled
-
-    paths = _simple_collision_dbcs(tmp_path)
-    columns = _columns(_collision_frames(20000))
-    counter = _CountingDecode(monkeypatch)
-    with pytest.raises(CanReadCancelled):
-        _decode_blf_columns(columns, paths, 0.0, cancel_check=lambda: counter.calls >= 5000)
-    assert 5000 <= counter.calls <= 5000 + 4096
+    frames = [(k * .001, 0x100, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(50)]
+    _frame, channels, _units = _decode_blf_columns(_columns(frames), paths, 0.0)
+    assert channels == ["Time", "S"]
 
 
 def test_cancel_during_the_cantools_message_fallback(tmp_path, monkeypatch):
@@ -467,7 +465,7 @@ def test_legacy_decode_honours_cancel_check(tmp_path, monkeypatch):
     from mf4_analyzer.io.blf_format import _decode_blf_with_dbc
     from mf4_analyzer.io.can_columns import CanReadCancelled
 
-    frames = _collision_frames(20000)
+    frames = [(k * .001, 0x100, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(20000)]
     counter = _CountingDecode(monkeypatch)
     with pytest.raises(CanReadCancelled):
         _decode_blf_with_dbc(frames, _simple_collision_dbcs(tmp_path), 0.0,
@@ -531,7 +529,7 @@ def test_decode_peak_stays_near_the_output_not_signals_times_frames(tmp_path):
         payload=rng.integers(0, 256, frames * 8, dtype=np.uint8),
         offsets=np.arange(frames + 1, dtype=np.int64) * 8,
     )
-    db = cantools.database.load_file(str(_wide_message_dbc(tmp_path, signals)), strict=False)
+    db = _dbc_set(str(_wide_message_dbc(tmp_path, signals)))
     output_bytes = frames * 8 * (signals + 1)
 
     tracemalloc.start()
@@ -577,7 +575,7 @@ def test_decode_charges_one_shared_time_array_per_message_not_one_per_signal(tmp
     frames, signals = 5_000, 16
     rng = np.random.default_rng(5)
     columns = _wide_columns(frames, rng)
-    db = cantools.database.load_file(str(_wide_message_dbc(tmp_path, signals)), strict=False)
+    db = _dbc_set(str(_wide_message_dbc(tmp_path, signals)))
 
     result, charged = _decoded_signal_charge(columns, db)
 
@@ -590,7 +588,7 @@ def test_decode_charges_each_distinct_time_array_of_a_multiplexed_message(tmp_pa
     import cantools
 
     frames = [(k * 0.001, 0x103, bytes([k % 2, 1, 2, 3, 4, 5, 6, 7])) for k in range(1000)]
-    db = cantools.database.load_file(str(_dbc(tmp_path)), strict=False)
+    db = _dbc_set(str(_dbc(tmp_path)))
 
     result, charged = _decoded_signal_charge(_columns(frames), db)
 
@@ -608,7 +606,7 @@ def test_cantools_fallback_charges_shared_rows_once(tmp_path):
     import cantools
 
     frames = [(k * 0.001, 0x105, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(800)]
-    db = cantools.database.load_file(str(_dbc(tmp_path)), strict=False)
+    db = _dbc_set(str(_dbc(tmp_path)))
 
     result, charged = _decoded_signal_charge(_columns(frames), db)
 

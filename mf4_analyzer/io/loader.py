@@ -941,7 +941,8 @@ class DataLoader:
             )
             warnings = (outcome.warning,) if outcome.warning else ()
             columns = CanFrameColumns.from_frames(
-                outcome.frames, channels=outcome.channels, warnings=warnings,
+                outcome.frames, channels=outcome.channels,
+                extended=outcome.extended or None, warnings=warnings,
             )
         else:
             columns = read_blf_columns(
@@ -965,10 +966,14 @@ class DataLoader:
         saves the GUI a probe child per open (follow-up plan T4 (a)). The
         result is then ``{"summary": summary, "probes": [BlfDbcProbe, ...]}``
         in the order of the sets, each probe exactly what
-        :meth:`probe_can_summary` returns for that summary and set.
+        :meth:`probe_can_summary` returns for that summary and set. A set
+        whose DBC cannot be read or is ambiguous for this log gets
+        :func:`~mf4_analyzer.io.dbc_set.dbc_probe_failure`'s dict in its
+        place instead of failing the scan (multi-DBC plan T2).
         """
         from .blf_format import _emit_progress
         from .can_columns import file_fingerprint, summarize_columns
+        from .dbc_set import DbcInputError, dbc_probe_failure
 
         sets = DataLoader._can_probe_sets(probe_dbc_sets)
         read_end = 950 if sets is None else 800
@@ -996,9 +1001,14 @@ class DataLoader:
                 fraction = min(1.0, current / max(1, total))
                 _emit_progress(progress_callback, int(start + span * fraction), 1000)
 
-            probes.append(DataLoader.probe_can_summary(
-                summary, paths, progress_callback=report, cancel_check=cancel_check,
-            ))
+            try:
+                probes.append(DataLoader.probe_can_summary(
+                    summary, paths, progress_callback=report, cancel_check=cancel_check,
+                ))
+            except DbcInputError as exc:
+                # One unreadable or ambiguous candidate must not cost the
+                # scan or the other candidates (multi-DBC plan T2).
+                probes.append(dbc_probe_failure(exc))
         _emit_progress(progress_callback, 1000, 1000)
         return {"summary": summary, "probes": probes}
 

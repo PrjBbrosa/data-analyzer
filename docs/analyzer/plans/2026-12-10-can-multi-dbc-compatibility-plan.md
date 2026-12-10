@@ -1,6 +1,6 @@
 # CAN 日志多 DBC 兼容性与解码正确性优化计划
 
-日期：2026-12-10。状态：复核后待实施。依据[导入正确性横查 R1–R7](../reviews/2026-12-10-can-import-correctness-review.md)。关联 [CAN 打开提速 Spec](../specs/2026-12-10-can-log-open-speed-spec.md) 和 [提速后续计划](2026-12-10-can-log-open-speed-followup-plan.md)。
+日期：2026-12-10。状态：首批 T1–T3 已实施（见文末执行记录）；T4–T6 待实施，T4 先补规格。依据[导入正确性横查 R1–R7](../reviews/2026-12-10-can-import-correctness-review.md)。关联 [CAN 打开提速 Spec](../specs/2026-12-10-can-log-open-speed-spec.md) 和 [提速后续计划](2026-12-10-can-log-open-speed-followup-plan.md)。
 
 **目标**：BLF / CANoe ASC 可以用多份互补 DBC 一次导入全部信号。单个候选 DBC 无法读取时，其他候选仍可校验。手动选中的 DBC 有问题时，界面说明是哪份文件，并允许直接重选。
 
@@ -87,3 +87,34 @@ TMPDIR=/tmp MPLCONFIGDIR=/tmp QT_QPA_PLATFORM=offscreen PYTHONPATH=. .venv/bin/p
 | R7：BLF 相对时间 | 读帧与装载在整数域统一 10 µs/ns tick，先相对化再生成供分析的浮点秒。保留文件起始元数据及既有时间原点约定。带日期样本的相对序列应为 0、100、200、300 ns；混合 tick、相同时间、乱序、超大 tick 都验证，避免无符号回绕。 | `tests/test_can_columns.py`、`tests/test_blf_loader.py`、`tests/test_import_process.py`，含 raw 与解码后原生事件往返 |
 
 T4–T6 收口时重用 T3 两份样本和冷／热性能测量，关注新字段的内存、传输成本及取消响应。依赖升级时在当前部署和拟升级的 cantools 版本分别跑位解析差分，记录哪些走 NumPy、哪些回退，同时对上述身份、单位、缺失值、时间使用独立期望。Windows 冻结包、前台窗口、离屏 Qt 分别记录。本文仅更新计划，各阶段产品门禁待实施后执行。
+
+## 执行记录（2026-12-10，首批 T1–T3）
+
+基于 `7df425c8`。新模块 `mf4_analyzer/io/dbc_set.py`：每份 DBC 用 `parse_dbc_file` 单独解析，`DbcSet` 按帧键（29 位 ID 加扩展位）保存所有定义。读帧、摘要直方图、抽样、探测和解码都改用帧键；ASC 快速与兼容两条路径都带出 `123x` 扩展标志。日志中实际出现的键若有多个不同定义，或两条报文会产出同一个输出名，探测和解码前抛 `DbcConflictError`，列出文件、报文和通道（最多 8 条，另计总数）。原来对同名报文的逐帧合并已删除。`dbc_cache.CACHE_SCHEMA` 升到 2，改为每个文件一条缓存；扫描摘要 `_SUMMARY_SCHEMA` 升到 2。
+
+T2：`scan_can_log` 对单组候选的 `DbcInputError` 返回 `{"dbc_input_error", "code", "path"}`，摘要与其他候选照常返回。子进程把 `DbcInputError` / `DbcConflictError` 分别报成 `dbc_input_error` / `dbc_conflict`。GUI 的自动候选会过滤失败组合并记一条 warning；单文件手选、多文件共用 DBC 和 BatchSheet 选 DBC 都提示具体文件与原因，并允许重选。共用 DBC 重选时复用当前摘要。项目恢复直达解码时，错误框标题为「DBC 无法读取 / DBC 定义有歧义」，正文是原因。
+
+**与计划的两处偏离（需要时再收紧）：**
+
+1. **完全相同的重复定义**按一种解释处理，不算冲突。判定依据：报文名、长度、帧键，以及每个信号的位置、字节序、符号、比例、偏移、单位和复用关系都一致。整车 DBC 加子集 DBC 是常见用法，换序结果不变。文件级属性是否相容不参与判断。
+2. **同一定义出现在两条总线上**继续沿用 D4：合并解码，并给出一行跨通道提示。若改为阻断，常见的网关镜像日志会从「能打开」退回「打不开」；本机样本没有这种情况。两条总线上存在**不同定义**的情况，按第 1 项照常报冲突。
+
+**验证（工作区态，未提交）：**
+
+- 真实样本（第 1 节两份 BLF）：车辆 DBC 155 / 143 个信号，台架 DBC 3 / 3，两份合用 158 / 146，帧 ID 全部匹配（58,743 / 58,743；96,856 / 96,856）。逐信号比较独立导入与合用时的原生时间、数值和单位，结果相同；交换 DBC 顺序后也相同。
+- 合成回归：`tests/test_can_multi_dbc.py`（INT/FLOAT 属性、R1 标准/扩展与单独低 ID 扩展帧、ASC 两条路径、R2 同总线/跨总线换序、R3 普通/复用同名、未出现的重号、相同重复定义、跨总线单定义、冲突条数上限、语法/缺失/目录/无权限、缺 cantools 不被包装）。`tests/test_import_process.py` 新增真实子进程往返：互补 DBC 换序、扫描中坏候选和歧义候选、两种错误码。`tests/ui/test_blf_open.py` 新增：坏的附近候选被过滤，手选坏文件后重选（含子进程错误码形态），取消后不登记，歧义不当作不匹配，共用 DBC 重选，BatchSheet 重选。
+- 门禁结果与 T3 计时读数见下方补记。
+
+
+**补记（2026-12-11）：**
+
+- 门禁：`scripts/run_test_gate.py` 聚焦段 PASS（`.state/test-runs/20261210T160021-pid99784`，1338 passed / 21 skipped，172 s），覆盖 io owner 用例、CAN 相关 UI 用例与 `ui/test_project_session.py`；`test_help_content` + `test_test_gate_selection` 71 passed。采样的是工作区态，未跑全量。
+- T3 计时：真实子进程，只用车辆 DBC `T1TP_2503.DBC`。基线 `7df425c8`（独立 worktree）与当前工作区交替跑，每侧 5 次。
+
+  | 样本 | 阶段 | 基线中位 / 最慢 | 改后中位 / 最慢 |
+  |---|---|---|---|
+  | T1EJ Ramp `0kph-450-500.blf` | scan + load | 0.506 / 0.541 s | 0.387 / 0.388 s |
+  | T1EJ Sine `0kph-100-2.blf` | scan + load | 0.528 / 0.529 s | 0.427 / 0.430 s |
+
+  两侧结果摘要（逐信号时间、数值、单位的哈希）完全一致，均为 155 个信号。没有变慢；变快多半来自每文件一条的 DBC 缓存与按键查找，没有单独归因。
+- 未验证：X13 / L014 样本本机没有，原打开速度 spec 的阈值在这里记 UNVERIFIED；macOS 真窗口里的错误框与重选流程只有 offscreen 用例，未做真机走查；Windows 冻结包未验。

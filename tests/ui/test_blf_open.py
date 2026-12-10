@@ -671,6 +671,260 @@ def test_decode_child_budget_refusal_reads_like_the_pre_check(
     assert "CAN decoded signals" in shown[0]["detail"]
 
 
+# ---------------------------------------------------------------------------
+# Multi-DBC plan T2: an unusable DBC is confined to its candidate / choice
+# ---------------------------------------------------------------------------
+
+def _broken_dbc(path):
+    path.write_text('VERSION ""\nBO_ zz garbage\n', encoding="ascii")
+    return path
+
+
+def _child_style_dbc_errors(monkeypatch):
+    """Make the in-process broker report DBC errors as a real child does: by code."""
+    from mf4_analyzer.io.dbc_set import DbcInputError
+    from mf4_analyzer.io.import_process import ImportProcessError
+    from mf4_analyzer.ui.main_window import import_coordinator
+
+    served = import_coordinator.run_import
+
+    def run(method, path, **options):
+        try:
+            return served(method, path, **options)
+        except DbcInputError as exc:
+            raise ImportProcessError(exc.code, str(exc), stage="parse") from exc
+
+    monkeypatch.setattr(import_coordinator, "run_import", run)
+
+
+def _no_generic_error_boxes(monkeypatch):
+    from PyQt5.QtWidgets import QMessageBox
+
+    shown = []
+    monkeypatch.setattr(QMessageBox, "critical",
+                        staticmethod(lambda *args, **kwargs: shown.append(args)))
+    return shown
+
+
+def test_unreadable_nearby_candidate_is_skipped_without_an_error(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _broken_dbc(tmp_path / "broken.dbc")
+    write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    _child_style_dbc_errors(monkeypatch)
+    calls = _record_broker_calls(monkeypatch)
+    critical = _no_generic_error_boxes(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    offered = []
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action",
+                        lambda path, candidate: offered.append(candidate) or "use")
+    monkeypatch.setattr(window, "_ask_multiple_blf_dbc_candidates",
+                        lambda path, candidates: offered.extend(candidates) or candidates[0]["paths"])
+    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
+                        lambda *args: pytest.fail("automatic candidates never ask"))
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not critical
+    # The broken file was a real candidate: probed in the scan, then dropped.
+    assert any("broken.dbc" in " ".join(paths) for paths in calls[0][1]["probe_dbc_sets"])
+    assert offered and all("broken.dbc" not in " ".join(c["paths"]) for c in offered)
+    assert calls[-1][0] == "load_can_log"
+    assert "broken.dbc" not in " ".join(calls[-1][1]["dbc_paths"])
+    fd = next(iter(window.files.values()))
+    assert "EngineSpeed" in fd.channels
+
+
+@pytest.mark.parametrize("child_errors", [False, True])
+def test_chosen_unreadable_dbc_names_the_file_and_a_new_choice_opens(
+    qtbot, qapp, tmp_path, monkeypatch, child_errors,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    broken = _broken_dbc(elsewhere / "broken.dbc")
+    good = write_two_message_dbc(elsewhere / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    if child_errors:
+        _child_style_dbc_errors(monkeypatch)
+    calls = _record_broker_calls(monkeypatch)
+    critical = _no_generic_error_boxes(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    picks = [[str(broken)], [str(good)]]
+    asked = []
+    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *args, **kwargs: True)
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.pop(0))
+    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
+                        lambda path, chosen, failure: asked.append((chosen, failure)) or "retry")
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not critical
+    (chosen, failure), = asked
+    assert chosen == [str(broken)]
+    assert failure["code"] == "dbc_input_error" and "broken.dbc" in failure["dbc_input_error"]
+    assert [method for method, _kwargs in calls] == [
+        "scan_can_log", "probe_can_summary", "probe_can_summary", "load_can_log"]
+    assert len(window.files) == 1
+
+
+def test_a_supplied_dbc_set_that_became_unreadable_says_why_before_the_picker(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    """Project restore / history hand a set in: its failure is explained, then a new choice."""
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    broken = _broken_dbc(elsewhere / "bound.dbc")
+    good = write_two_message_dbc(elsewhere / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    _child_style_dbc_errors(monkeypatch)
+    critical = _no_generic_error_boxes(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    asked = []
+    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
+                        lambda path, chosen, failure: asked.append((chosen, failure)) or "retry")
+    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog",
+                        lambda *args, **kwargs: pytest.fail("the reason was already shown"))
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(good)])
+
+    window._load_one(str(blf), blf_dbc_paths=[str(broken)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not critical
+    (chosen, failure), = asked
+    assert chosen == [str(broken)] and "bound.dbc" in failure["dbc_input_error"]
+    fd = next(iter(window.files.values()))
+    assert fd.source_metadata["dbc_paths"] == [str(good)]
+
+
+def test_cancel_after_an_unreadable_dbc_registers_nothing(qtbot, qapp, tmp_path, monkeypatch):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    broken = _broken_dbc(elsewhere / "broken.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    _child_style_dbc_errors(monkeypatch)
+    calls = _record_broker_calls(monkeypatch)
+    critical = _no_generic_error_boxes(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *args, **kwargs: True)
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(broken)])
+    monkeypatch.setattr(window, "_ask_blf_dbc_error_action", lambda *args: "cancel")
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not critical and not window.files
+    assert "load_can_log" not in [method for method, _kwargs in calls]
+
+
+def test_ambiguous_dbc_choice_reports_a_conflict_not_a_mismatch(qtbot, qapp, tmp_path, monkeypatch):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    good = write_two_message_dbc(elsewhere / "bus.dbc")
+    rival = elsewhere / "rival.dbc"
+    rival.write_text('VERSION ""\n\nBU_: ECU\n\nBO_ 291 Rival: 8 ECU\n'
+                     ' SG_ R : 0|8@1+ (10,0) [0|0] "mm" ECU\n', encoding="ascii")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    _child_style_dbc_errors(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    picks = [[str(good), str(rival)], [str(good)]]
+    asked = []
+    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *args, **kwargs: True)
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.pop(0))
+    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
+                        lambda path, chosen, failure: asked.append(failure) or "retry")
+    monkeypatch.setattr(window, "_ask_blf_dbc_mismatch_action",
+                        lambda *args, **kwargs: pytest.fail("a conflict is not a mismatch"))
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    (failure,) = asked
+    assert failure["code"] == "dbc_conflict"
+    assert "rival.dbc" in failure["dbc_input_error"] and "0x123" in failure["dbc_input_error"]
+    assert len(window.files) == 1
+
+
+def test_shared_dbc_reselect_after_an_unreadable_file_scans_each_log_once(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    broken = _broken_dbc(elsewhere / "broken.dbc")
+    good = write_two_message_dbc(elsewhere / "bus.dbc")
+    first = write_sample_blf(tmp_path / "a.blf", n=5)
+    second = write_sample_blf(tmp_path / "b.blf", n=5, t_start=3.0)
+    _child_style_dbc_errors(monkeypatch)
+    calls = _record_broker_calls(monkeypatch)
+    critical = _no_generic_error_boxes(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    picks = [[str(broken)], [str(good)]]
+    details = []
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.pop(0))
+    monkeypatch.setattr(window, "_ask_blf_batch_mismatch_action",
+                        lambda path, dbc, remaining, detail="": details.append(detail) or "choose")
+
+    window._open_paths([str(first), str(second)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not critical
+    assert len(details) == 1 and "broken.dbc" in details[0]
+    assert [method for method, _kwargs in calls] == [
+        "scan_can_log", "probe_can_summary", "load_can_log", "scan_can_log", "load_can_log"]
+    assert calls[3][1]["probe_dbc_sets"] == [[str(good)]]
+    assert len(window.files) == 2
+
+
+def test_batch_sheet_intake_reselects_after_an_unreadable_dbc(qtbot, qapp, tmp_path, monkeypatch):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    broken = _broken_dbc(elsewhere / "broken.dbc")
+    good = write_two_message_dbc(elsewhere / "bus.dbc")
+    logs = [write_sample_blf(tmp_path / "a.blf", n=5), write_sample_blf(tmp_path / "b.blf", n=5)]
+    _child_style_dbc_errors(monkeypatch)
+    critical = _no_generic_error_boxes(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    picks = [[str(broken)], [str(good)]]
+    asked = []
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.pop(0))
+    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
+                        lambda path, chosen, failure: asked.append(failure) or "retry")
+    resolved = []
+
+    window.resolve_blf_dbc_paths_for_batch_async(
+        logs, coordinator=window._imports, on_resolved=resolved.append)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not critical
+    assert len(asked) == 1 and "broken.dbc" in asked[0]["dbc_input_error"]
+    assert resolved == [[str(good)]]
+
+
 @pytest.fixture(autouse=True)
 def _local_import_broker(monkeypatch):
     """Exercise GUI continuations with existing loader fakes; broker has its own gates."""

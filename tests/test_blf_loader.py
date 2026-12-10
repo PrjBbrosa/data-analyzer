@@ -690,6 +690,10 @@ def test_chunked_summary_tables_equal_whole_array_reference(monkeypatch, chunk_r
     channels = rng.choice(np.array([-1, 0, 1, 5, 300], np.int16), n)
     frames = [(k * 0.01, int(i), bytes([k % 256])) for k, i in enumerate(ids.tolist())]
     columns = CanFrameColumns.from_frames(frames, channels=channels)
+    from mf4_analyzer.io.dbc_set import frame_keys
+
+    # Ids above 0x7FF can only be extended frames, so they are keyed as such.
+    ids = frame_keys(ids, np.zeros(n, bool))
 
     pairs = np.unique((ids.astype(np.int64) << 16) | (channels.astype(np.int64) & 0xFFFF))
     expected_overlap = []
@@ -790,7 +794,7 @@ def test_probe_estimates_the_decode_cost_from_the_full_histogram(tmp_path):
     decoded = 900 * (2 + 1) * 8 + 300 * (1 + 1) * 8
     payload = 900 * len(engine_payload()) + 300 * len(speed_payload()) + 50 * 2
     columns = 1250 * (8 + 2 + 4 + 1 + 2 + 8) + 8 + payload   # column_bytes
-    frame_index = 12 * 1250
+    frame_index = 16 * 1250   # keys, their sort order, sorted keys
     largest_message = 900 * (8 + 60)                           # msg.length + per-row bytes
     assert probe.estimated_decoded_bytes == decoded
     assert probe.estimated_decode_memory_bytes == columns + frame_index + largest_message + decoded

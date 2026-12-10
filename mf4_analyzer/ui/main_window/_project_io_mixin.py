@@ -24,6 +24,7 @@ from ...blf_dbc_candidates import (
 from ...io import (
     DEFAULT_SOURCE_ADAPTER_REGISTRY, DataLoader, FileData, HAS_ASAMMDF,
 )
+from ...io.dbc_set import is_dbc_probe_failure
 from ...io.file_data import TimeAxisProvenance
 from ...io.import_diagnostics import (
     aggregate_import_diagnostics, format_import_summary,
@@ -171,6 +172,9 @@ def _restore_load_kwargs(ref, resolved, pio, path) -> dict:
 
 # Relative change of a re-estimated column Fs worth telling the user about.
 _COLUMN_RATE_NOTICE_REL = 1e-3
+# Child error codes that mean "this DBC choice cannot be used" (multi-DBC
+# plan T2): the user is offered another choice instead of a generic error.
+_DBC_CHOICE_ERROR_CODES = frozenset({"dbc_input_error", "dbc_conflict"})
 
 
 def _column_rate_update_notice(saved_fs, current_fs):
@@ -838,15 +842,16 @@ class ProjectIOMixin:
                             probe = scan_probes.get(dbc_candidate_identity(shared_dbc))
                             while coordinator.is_valid(request):
                                 if probe is None:
-                                    probe = yield ImportCall(
-                                        "probe_can_summary", fp,
-                                        {"summary": summary, "dbc_paths": shared_dbc})
-                                if probe.is_match:
+                                    probe = yield from self._probe_dbc_steps(
+                                        fp, summary, shared_dbc, None)
+                                failure = probe if is_dbc_probe_failure(probe) else None
+                                if failure is None and probe.is_match:
                                     options.update(can_summary=summary, blf_dbc_paths=shared_dbc,
                                                    blf_dbc_validated=True, can_probe=probe)
                                     break
                                 action = self._ask_blf_batch_mismatch_action(
                                     Path(fp), shared_dbc, len(paths) - index - 1,
+                                    detail=(failure or {}).get("dbc_input_error", ""),
                                 )
                                 if action == "skip":
                                     break
@@ -946,7 +951,8 @@ class ProjectIOMixin:
             self.statusBar.showMessage("已取消导入")
             return
         labels = {"native_crash": "解析组件异常退出", "timeout": "导入超时",
-                  "resource_limit": "导入超出资源预算", "dependency_error": "导入组件不可用"}
+                  "resource_limit": "导入超出资源预算", "dependency_error": "导入组件不可用",
+                  "dbc_input_error": "DBC 无法读取", "dbc_conflict": "DBC 定义有歧义"}
         detail = str(exc)
         if code == "timeout":
             detail += "\n可重新选择该文件重试。"
@@ -1590,23 +1596,34 @@ class ProjectIOMixin:
         candidates = [dict(paths=list(paths), probe=None, probe_attempted=False,
                            identity=dbc_candidate_identity(paths), recent_rank=len(sets) - index)
                       for index, paths in enumerate(sets)]
+        failed = {}
         for candidate in candidates[:AUTO_PROBE_LIMIT]:
             candidate["probe_attempted"] = True
             probe = scan_probes.get(candidate["identity"])
             if probe is None:
-                probe = yield ImportCall(
-                    "probe_can_summary", str(path),
-                    {"summary": summary, "dbc_paths": candidate["paths"]}, "匹配 DBC",
-                )
-                probes_out[candidate["identity"]] = probe
+                probe = yield from self._probe_dbc_steps(
+                    path, summary, candidate["paths"], "匹配 DBC")
+            if is_dbc_probe_failure(probe):
+                # An unreadable or ambiguous candidate is dropped here and
+                # never offered; the others are still checked.
+                self._note_failed_dbc_candidate(path, candidate["paths"], probe)
+                failed[candidate["identity"]] = probe
+                continue
+            probes_out[candidate["identity"]] = probe
             candidate["probe"] = probe
         candidates = [item for item in candidates
-                      if (item["probe"] is not None and item["probe"].is_match)
-                      or candidate_status(item) != "mismatch"]
+                      if item["identity"] not in failed
+                      and ((item["probe"] is not None and item["probe"].is_match)
+                           or candidate_status(item) != "mismatch")]
         if supplied and candidates and candidates[0]["probe"].is_match:
             return list(supplied)
         chosen = None
-        if len(candidates) == 1:
+        if supplied and failed:
+            # The caller named this set (history, project, Batch): say which
+            # file failed and why before offering the picker.
+            if self._ask_blf_dbc_error_action(path, supplied, next(iter(failed.values()))) != "retry":
+                return None
+        elif len(candidates) == 1:
             action = self._ask_blf_dbc_candidate_action(path, candidates[0])
             if action == "use":
                 chosen = candidates[0]["paths"]
@@ -1631,8 +1648,12 @@ class ProjectIOMixin:
                 chosen = self._prompt_blf_dbc(path)
             if not chosen:
                 return None
-            probe = yield ImportCall("probe_can_summary", str(path),
-                                     {"summary": summary, "dbc_paths": list(chosen)}, "校验 DBC")
+            probe = yield from self._probe_dbc_steps(path, summary, chosen, "校验 DBC")
+            if is_dbc_probe_failure(probe):
+                if self._ask_blf_dbc_error_action(path, chosen, probe) != "retry":
+                    return None
+                chosen = None
+                continue
             probes_out[dbc_candidate_identity(chosen)] = probe
             if probe.is_match:
                 return list(chosen)
@@ -1640,6 +1661,54 @@ class ProjectIOMixin:
                 return None
             chosen = None
         return None
+
+    def _probe_dbc_steps(self, path, summary, dbc_paths, phase):
+        """Probe one DBC set on ``summary``; a DBC choice problem comes back as data.
+
+        Returns the ``BlfDbcProbe``, or the failure dict of
+        :func:`~mf4_analyzer.io.dbc_set.dbc_probe_failure` when the child
+        reports that a selected DBC cannot be read or is ambiguous for this
+        log (multi-DBC plan T2). Every other failure propagates.
+        """
+        from ...io.dbc_set import DbcInputError
+        from ...io.import_process import ImportProcessError
+        from .import_coordinator import ImportCall
+
+        args = {"summary": summary, "dbc_paths": list(dbc_paths)}
+        call = (ImportCall("probe_can_summary", str(path), args) if phase is None
+                else ImportCall("probe_can_summary", str(path), args, phase))
+        try:
+            return (yield call)
+        except (ImportProcessError, DbcInputError) as exc:
+            # A child reports the DBC error by code; an in-process broker
+            # raises the error itself.
+            if getattr(exc, "code", "") not in _DBC_CHOICE_ERROR_CODES:
+                raise
+            return {"dbc_input_error": str(exc), "code": exc.code,
+                    "path": str(getattr(exc, "path", None) or "")}
+
+    def _note_failed_dbc_candidate(self, path, dbc_paths, failure):
+        """One locatable diagnostic for an automatic candidate that was dropped."""
+        logger.warning("Skipped DBC candidate %s for %s (%s): %s",
+                       list(dbc_paths), path, failure.get("code"), failure.get("dbc_input_error"))
+
+    def _ask_blf_dbc_error_action(self, path, dbc_paths, failure):
+        """A chosen DBC set cannot be used: say which file and why, offer another choice."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        conflict = failure.get("code") == "dbc_conflict"
+        box.setWindowTitle("DBC 定义有歧义" if conflict else "DBC 无法读取")
+        box.setText(
+            f"选择的 {self._format_blf_dbc_paths(dbc_paths)} 不能用于 {path.name}。"
+            "\n请重新选择 DBC。"
+        )
+        box.setInformativeText(str(failure.get("dbc_input_error") or ""))
+        retry = box.addButton("重新选择", QMessageBox.AcceptRole)
+        box.addButton("取消", QMessageBox.RejectRole)
+        box.setDefaultButton(retry)
+        fit_message_box_buttons_to_text(box)
+        box.exec_()
+        return "retry" if box.clickedButton() is retry else "cancel"
 
     def _refuse_can_decode_over_budget(self, request, path, probe):
         """Raise before ``load_can_log`` when the probe's estimate cannot fit.
@@ -2056,13 +2125,14 @@ class ProjectIOMixin:
                         chosen = self._prompt_blf_dbc(path)
                         if not chosen:
                             break
-                        probe = yield ImportCall(
-                            "probe_can_summary", str(path),
-                            {"summary": summary, "dbc_paths": list(chosen)}, "校验 DBC",
-                        )
-                        if probe.is_match:
+                        probe = yield from self._probe_dbc_steps(
+                            path, summary, chosen, "校验 DBC")
+                        if is_dbc_probe_failure(probe):
+                            action = self._ask_blf_dbc_error_action(path, chosen, probe)
+                        elif probe.is_match:
                             break
-                        action = self._ask_blf_dbc_mismatch_action(path, chosen)
+                        else:
+                            action = self._ask_blf_dbc_mismatch_action(path, chosen)
                         chosen = None
                         if action != "retry":
                             break

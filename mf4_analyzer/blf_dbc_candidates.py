@@ -70,10 +70,11 @@ def deduplicate_dbc_sets(
 
 
 def summary_id_histogram(summary) -> Counter:
-    """ID histogram used by structural prefiltering, from a CAN log scan summary.
+    """Frame-key histogram used by structural prefiltering, from a CAN log scan summary.
 
     ``summary`` is a ``CanLogSummary``; its histogram already covers every
-    frame of the log, so no frame list is needed.
+    frame of the log, so no frame list is needed. Keys carry the extended
+    bit; compare them with :func:`load_dbc_frame_keys`.
     """
 
     return Counter({
@@ -83,19 +84,30 @@ def summary_id_histogram(summary) -> Counter:
 
 
 def load_dbc_frame_ids(paths: Iterable[object]) -> frozenset[int]:
-    """Parse only message definitions; no BLF frames are decoded here."""
+    """Arbitration ids of every message; no BLF frames are decoded here.
 
+    Each file is parsed on its own (multi-DBC plan T1), so files whose shared
+    attribute definitions differ still give their ids. Ids are bare 29-bit
+    values, without the standard / extended distinction; callers that
+    compare against a scan summary use :func:`load_dbc_frame_keys`.
+    """
+    return frozenset(key & 0x1FFFFFFF for key in load_dbc_frame_keys(paths))
+
+
+def load_dbc_frame_keys(paths: Iterable[object]) -> frozenset[int]:
+    """Frame keys (id plus the extended bit) of every message, as a scan summary counts them."""
     try:
-        import cantools
+        import cantools  # noqa: F401 - the user-facing message below
     except ImportError as exc:
         raise ImportError(
             "cantools 未安装，无法预筛 DBC。请先 pip install cantools"
         ) from exc
+    from .io.dbc_set import message_key, parse_dbc_file
 
-    database = cantools.database.Database()
+    keys = set()
     for path in normalize_dbc_paths(paths):
-        database.add_dbc_file(path)
-    return frozenset(int(message.frame_id) for message in database.messages)
+        keys.update(message_key(message) for message in parse_dbc_file(path).messages)
+    return frozenset(keys)
 
 
 def structural_prefilter_score(

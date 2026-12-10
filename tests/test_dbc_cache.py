@@ -80,16 +80,19 @@ def test_changed_mtime_or_size_misses(tmp_path):
     assert [m.name for m in db.messages] == ["EngineData"]
 
 
-def test_set_order_and_members_are_part_of_the_key(tmp_path):
-    a = write_two_message_dbc(tmp_path / "a.dbc")
-    b = write_engine_only_dbc(tmp_path / "b.dbc")
-    cache = tmp_path / "cache"
+def test_each_file_is_one_entry_that_every_combination_reuses(tmp_path, monkeypatch):
+    """Multi-DBC plan T1: files are parsed one by one, so a set never has its own entry."""
+    from mf4_analyzer.io import blf_format
+
+    monkeypatch.setenv(dbc_cache.CACHE_DIR_ENV, str(tmp_path / "user-cache"))
+    a = str(write_two_message_dbc(tmp_path / "a.dbc"))
+    b = str(write_engine_only_dbc(tmp_path / "b.dbc"))
     parse = _CountingParser()
-    _load([str(a)], parse, cache)
-    _load([str(a), str(b)], parse, cache)
-    _load([str(b), str(a)], parse, cache)
-    assert parse.calls == 3
-    assert len(_entries(cache)) == 3
+    monkeypatch.setattr(blf_format, "_parse_dbc_database", parse)
+    for paths in ([a], [a, b], [b, a]):
+        blf_format._load_dbc_database(paths)
+    assert parse.calls == 2
+    assert len(_entries(tmp_path / "user-cache" / "dbc")) == 2
 
 
 def test_cantools_version_is_part_of_the_key(tmp_path):
@@ -143,8 +146,10 @@ def test_unpicklable_database_is_returned_but_not_stored(tmp_path):
 
 
 def test_missing_dbc_raises_the_parser_error(tmp_path):
+    from mf4_analyzer.io.dbc_set import DbcInputError
+
     parse = _CountingParser()
-    with pytest.raises(OSError):
+    with pytest.raises(DbcInputError, match="missing.dbc"):
         _load([str(tmp_path / "missing.dbc")], parse, tmp_path / "cache")
 
 
@@ -191,7 +196,7 @@ def test_probe_and_decode_load_the_database_through_the_cache(tmp_path, monkeypa
 
     assert parse.calls == 1
     assert len(_entries(tmp_path / "user-cache" / "dbc")) == 1
-    _same_database(first, second)
+    _same_database(first.databases[0], second.databases[0])
 
 
 def _listing(directory):

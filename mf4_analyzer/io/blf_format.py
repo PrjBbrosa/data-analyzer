@@ -20,6 +20,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .channel_frame import ChannelFrame, UnsupportedChannelFrameOperation
+from .dbc_set import frame_key
 
 
 def _pandas():
@@ -543,10 +544,14 @@ def _assemble_blf_channels(series, units, t0, progress_callback=None):
 
 
 def _load_dbc_database(dbc_paths):
-    """Parsed cantools database for ``dbc_paths``, through the per-user cache.
+    """The selected DBC files as one :class:`~mf4_analyzer.io.dbc_set.DbcSet`.
 
-    The probe and decode children both need it; :mod:`.dbc_cache` serves a
-    parse from an earlier child or open while the files are unchanged.
+    Each file is parsed into its own cantools database (multi-DBC plan T1:
+    cantools >= 45.2 refuses to merge files whose shared attribute
+    definitions differ) and served through the per-user cache
+    (:mod:`.dbc_cache`), one entry per file, so every combination reuses the
+    same parses. A file that cannot be read raises
+    :class:`~mf4_analyzer.io.dbc_set.DbcInputError` naming it.
     """
     try:
         import cantools
@@ -555,24 +560,30 @@ def _load_dbc_database(dbc_paths):
             "cantools 未安装，无法用 DBC 解码 BLF。请先 pip install cantools"
         ) from exc
     from .dbc_cache import load_database
+    from .dbc_set import DbcSet
 
     version = getattr(cantools, "__version__", None)
-    if not version:
-        # Without a version a cached pickle could outlive a cantools upgrade.
-        return _parse_dbc_database(dbc_paths)
-    return load_database(
-        dbc_paths, _parse_dbc_database,
-        cantools_version=version, database_type=cantools.database.Database,
-    )
+    paths = [str(path) for path in dbc_paths]
+    databases = []
+    for path in paths:
+        if not version:
+            # Without a version a cached pickle could outlive a cantools upgrade.
+            databases.append(_parse_dbc_database([path]))
+            continue
+        databases.append(load_database(
+            [path], _parse_dbc_database,
+            cantools_version=version, database_type=cantools.database.Database,
+        ))
+    return DbcSet.build(paths, databases)
 
 
 def _parse_dbc_database(dbc_paths):
-    import cantools
+    """Parse ONE DBC file, given as a one-element list (the cache's call shape)."""
+    from .dbc_set import parse_dbc_file
 
-    db = cantools.database.Database()
-    for path in dbc_paths:
-        db.add_dbc_file(str(path))
-    return db
+    if len(dbc_paths) != 1:
+        raise ValueError("DBC files are parsed one at a time")
+    return parse_dbc_file(dbc_paths[0])
 
 
 def _decode_can_payload(msg, payload):
@@ -599,22 +610,33 @@ def _numeric_decoded_values(decoded):
     return values
 
 
-def _cached_message_lookup(db):
-    """Resolve each unique arbitration id through cantools once."""
-    getter = db.get_message_by_frame_id
+def _frame_key_column(frames):
+    """Frame keys of :class:`CanFrameColumns`, or ``None`` for legacy tuples."""
+    ids = getattr(frames, "ids", None)
+    if isinstance(ids, np.ndarray):
+        return frames.keys
+    return None
+
+
+def _cached_message_lookup(dbc):
+    """Resolve each frame key (:func:`~mf4_analyzer.io.dbc_set.frame_key`) once.
+
+    ``dbc`` is a :class:`~mf4_analyzer.io.dbc_set.DbcSet`. Standard and
+    extended frames of the same id are different keys. Callers run
+    :meth:`DbcSet.raise_for_conflicts` on the log's keys first, so a key
+    with several definitions is never resolved by file order.
+    """
+    resolve = dbc.message_for_key
     cache = {}
     missing = object()
 
-    def lookup(aid):
-        aid = int(aid)
-        hit = cache.get(aid, missing)
+    def lookup(key):
+        key = int(key)
+        hit = cache.get(key, missing)
         if hit is not missing:
             return hit
-        try:
-            msg = getter(aid)
-        except KeyError:
-            msg = None
-        cache[aid] = msg
+        msg = resolve(key)
+        cache[key] = msg
         return msg
 
     return lookup
@@ -652,7 +674,7 @@ def _message_is_multiplexed(msg):
 
 
 def _discovery_probe_indices(frames, cap=_PROBE_DECODE_CAP):
-    """First frame of each arbitration ID. Not a statistical sample.
+    """First frame of each frame key (id + standard/extended). Not a statistical sample.
 
     Answers "which signal names can this DBC produce at all", which is why
     it carries its own ``cap`` and never contributes to a decode ratio.
@@ -664,13 +686,14 @@ def _discovery_probe_indices(frames, cap=_PROBE_DECODE_CAP):
         # ~13 bytes per frame of sort temporaries).
         from .can_columns import first_rows_per_id
 
-        return first_rows_per_id(ids, cap)
+        return first_rows_per_id(ids, cap, frames.extended)
     chosen = []
     seen_ids = set()
     for index, (_timestamp, arbitration_id, _payload) in enumerate(frames):
-        if arbitration_id in seen_ids:
+        key = frame_key(arbitration_id)
+        if key in seen_ids:
             continue
-        seen_ids.add(arbitration_id)
+        seen_ids.add(key)
         chosen.append(index)
         if len(chosen) >= cap:
             break
@@ -827,8 +850,21 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
             dbc_paths, total_frames, reason="no_frames",
         )
 
-    db = _load_dbc_database(dbc_paths)
-    lookup = _cached_message_lookup(db)
+    dbc = _load_dbc_database(dbc_paths)
+    keys = _frame_key_column(frames)
+
+    def key_at(position, arbitration_id):
+        return int(keys[position]) if keys is not None else frame_key(arbitration_id)
+
+    try:
+        seen_keys = ({int(k) for k in np.unique(keys).tolist()} if keys is not None
+                     else {frame_key(aid) for _t, aid, _payload in frames})
+    except IndexError:
+        return _empty_blf_dbc_probe(
+            dbc_paths, total_frames, reason="truncated_sample",
+        )
+    dbc.raise_for_conflicts(seen_keys)
+    lookup = _cached_message_lookup(dbc)
     frame_ids = set()
     matched_frame_ids = set()
     matched_frame_count = 0
@@ -843,13 +879,14 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
                 return _empty_blf_dbc_probe(
                     dbc_paths, total_frames, reason="cancelled",
                 )
-            frame_ids.add(arbitration_id)
-            id_counts[arbitration_id] += 1
+            key = key_at(index - 1, arbitration_id)
+            frame_ids.add(key)
+            id_counts[key] += 1
             if isinstance(payload, (bytes, bytearray)):
                 payload_bytes += len(payload)  # a corrupt sample is refused below
-            if lookup(arbitration_id) is not None:
+            if lookup(key) is not None:
                 matched_frame_count += 1
-                matched_frame_ids.add(arbitration_id)
+                matched_frame_ids.add(key)
             if index % step == 0 or index == total_frames:
                 _emit_progress(
                     progress_callback,
@@ -864,8 +901,9 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
     statistical = _statistical_probe_indices(frames)
 
     def statistical_sample(position):
-        _timestamp, arbitration_id, payload = frames[statistical[position]]
-        return arbitration_id, payload
+        row = statistical[position]
+        _timestamp, arbitration_id, payload = frames[row]
+        return key_at(row, arbitration_id), payload
 
     def discovery_sample():
         statistical_set = set(statistical)
@@ -873,7 +911,7 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
             if frame_index in statistical_set:
                 continue
             _timestamp, arbitration_id, payload = frames[frame_index]
-            yield arbitration_id, payload
+            yield key_at(frame_index, arbitration_id), payload
 
     return _probe_blf_dbc_samples(
         dbc_paths,
@@ -910,8 +948,9 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
     if total_frames <= 0:
         return _empty_blf_dbc_probe(dbc_paths, total_frames, reason="no_frames")
 
-    db = _load_dbc_database(dbc_paths)
-    lookup = _cached_message_lookup(db)
+    dbc = _load_dbc_database(dbc_paths)
+    dbc.raise_for_conflicts(summary.id_values.tolist(), channels_for=summary.channels_for)
+    lookup = _cached_message_lookup(dbc)
     _emit_progress(progress_callback, 0, _PROBE_PROGRESS_TOTAL)
     matched_frame_count = 0
     matched_frame_ids = 0
@@ -924,15 +963,17 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
     _emit_progress(progress_callback, _PROBE_SCAN_PROGRESS_END, _PROBE_PROGRESS_TOTAL)
     statistical = summary.statistical
     discovery = summary.discovery
+    statistical_keys = statistical.keys
+    discovery_keys = discovery.keys
 
     def statistical_sample(position):
-        _timestamp, arbitration_id, payload = statistical.frame(position)
-        return arbitration_id, payload
+        _timestamp, _arbitration_id, payload = statistical.frame(position)
+        return int(statistical_keys[position]), payload
 
     def discovery_sample():
         for position in range(len(discovery)):
-            _timestamp, arbitration_id, payload = discovery.frame(position)
-            yield arbitration_id, payload
+            _timestamp, _arbitration_id, payload = discovery.frame(position)
+            yield int(discovery_keys[position]), payload
 
     return _probe_blf_dbc_samples(
         dbc_paths,
@@ -1108,15 +1149,16 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None, cancel_c
     """
     from .can_decode import _CANCEL_STRIDE, _raise_if_cancelled
 
-    db = _load_dbc_database(dbc_paths)
-    lookup = _cached_message_lookup(db)
+    dbc = _load_dbc_database(dbc_paths)
+    keys = _frame_key_column(frames)
+    if keys is None:
+        keys = [frame_key(aid) for _t, aid, _payload in frames]
+    dbc.raise_for_conflicts(set(np.unique(np.asarray(keys, dtype=np.uint32)).tolist()))
+    lookup = _cached_message_lookup(dbc)
 
     # A signal name in more than one message is ambiguous; qualify only those
     # as ``<Message>.<Signal>`` so the common-case unique names stay short.
-    sig_owners = defaultdict(set)
-    for m in db.messages:
-        for s in m.signals:
-            sig_owners[s.name].add(m.name)
+    sig_owners = dbc.signal_owners()
 
     meta_cache = {}
     mux_cache = {}
@@ -1128,10 +1170,10 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None, cancel_c
     total_frames = max(1, len(frames))
     step = max(1, total_frames // 80)
     _emit_progress(progress_callback, 0, 1000)
-    for index, (t, aid, payload) in enumerate(frames, 1):
+    for index, (t, _aid, payload) in enumerate(frames, 1):
         if index % _CANCEL_STRIDE == 1:
             _raise_if_cancelled(cancel_check)
-        msg = lookup(aid)
+        msg = lookup(keys[index - 1])
         if msg is None:
             if index % step == 0 or index == total_frames:
                 _emit_progress(progress_callback, index * 850 // total_frames, 1000)
@@ -1214,17 +1256,17 @@ def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_c
     Same channel names, units, column order, ``Time`` axis and values
     (spec 2026-12-10 D3; ``tests/test_can_decode.py``). Messages the numpy
     path cannot reproduce exactly are decoded per frame by cantools and
-    logged. Messages whose display names collide (same message name in two
-    DBCs) are merged frame by frame the legacy way, budgeted and cancellable;
-    the rest of the log stays vectorised.
+    logged. Selected DBCs that would give a frame key two meanings, or two
+    messages one output name, raise
+    :class:`~mf4_analyzer.io.dbc_set.DbcConflictError` before any decode.
     """
     from .can_decode import decode_can_columns
 
-    db = _load_dbc_database(dbc_paths)
+    dbc = _load_dbc_database(dbc_paths)
     _emit_progress(progress_callback, 0, 1000)
     result = decode_can_columns(
         columns,
-        db,
+        dbc,
         cancel_check=cancel_check,
         progress_callback=lambda current, total: _emit_progress(
             progress_callback, (850 * current) // max(1, total), 1000,

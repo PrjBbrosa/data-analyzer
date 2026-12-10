@@ -1,9 +1,10 @@
 """Per-user cache of parsed cantools DBC databases.
 
-A CAN log open parses the same DBC set in more than one import child (scan
-with its probes, then decode), and every later open parses it again. This
-module keeps the parsed ``cantools`` database as a pickle in the user's
-cache directory, keyed by every DBC file's absolute path, size and
+A CAN log open parses the same DBC files in more than one import child (scan
+with its probes, then decode), and every later open parses them again. This
+module keeps a parsed ``cantools`` database as a pickle in the user's
+cache directory. The product stores one entry per DBC file
+(``blf_format._load_dbc_database``), keyed by the file's absolute path, size and
 ``st_mtime_ns`` plus the cantools version, the Python version and
 :data:`CACHE_SCHEMA` (follow-up plan 2026-12-10 T4 (b)).
 
@@ -38,7 +39,8 @@ import time
 _LOG = logging.getLogger(__name__)
 
 #: Bump when the stored layout or the meaning of a key changes.
-CACHE_SCHEMA = 1
+#: 2: one entry per DBC file (multi-DBC plan T1); sets are no longer merged.
+CACHE_SCHEMA = 2
 #: Most recently used entries kept; older ones are deleted on the next store.
 MAX_ENTRIES = 32
 #: A larger pickled database is not stored (parsing it stays the fallback).

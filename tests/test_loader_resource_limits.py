@@ -180,7 +180,7 @@ def test_head_rpm_injection_admitted_before_interp(tmp_path, monkeypatch):
 def test_asc_columns_retain_the_reader_warning(tmp_path, monkeypatch):
     original = [(1., 123, b"\x01")]
     def read(path, *, progress_callback=None, cancel_check=None):
-        return SimpleNamespace(frames=tuple(original), channels=(0,),
+        return SimpleNamespace(frames=tuple(original), channels=(0,), extended=(False,),
                                warning="compatibility reader used")
     monkeypatch.setattr("mf4_analyzer.io.asc_can_format.read_asc_outcome", read)
     columns = DataLoader.read_can_log_columns(tmp_path / "sample.asc")
