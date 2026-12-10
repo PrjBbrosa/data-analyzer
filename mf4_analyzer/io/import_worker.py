@@ -375,7 +375,7 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
             operation = "transfer"
             write_import_result(result, root / "result", request_id=request_id,
                                 max_bytes=limits.max_output_bytes,
-                                packed_arrays=request["method"] in MDF_IMPORT_METHODS)
+                                packed_arrays=True)
             mark("write_result_and_snapshot")
         outcome["state"] = "complete"
         code = 0

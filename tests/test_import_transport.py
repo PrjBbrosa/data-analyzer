@@ -595,3 +595,38 @@ def test_can_log_summary_rejects_malformed_transport():
     ):
         with pytest.raises(ValueError):
             CanLogSummary.from_transport(broken)
+
+
+def test_packed_result_handles_wwt_frames_records_and_bytes(tmp_path):
+    from tests._helpers import wwt_factory
+
+    source = wwt_factory.channel_xy_with_auxiliaries(tmp_path / "frames.wwt")
+    document = DataLoader.load_wwt_document(source)
+    readonly = np.arange(20, dtype=">i4")[::2]
+    readonly.setflags(write=False)
+    frames = [pd.DataFrame({"ax": [1., 2.]}), pd.DataFrame({"other": [3., 4., 5.]})]
+    arrays = [np.array(42), np.asfortranarray(np.arange(12).reshape(3, 4)), readonly]
+    value = (document, frames, arrays, b"\x00\xff")
+    directory = tmp_path / "result"
+    write_import_result(value, directory, request_id="packed", max_bytes=BUDGET, packed_arrays=True)
+    assert sorted(path.name.split("-", 1)[-1] for path in directory.iterdir()) == [
+        "arrays.bin", "bytes.bin", "manifest.json",
+    ]
+    result = read_import_result(directory, request_id="packed", max_bytes=BUDGET)
+    assert_same(value, result)
+    assert result[0].document.records is result[0].groups[0]["source_metadata"]["wwt_record_store"]
+    assert result[2][1].flags.f_contiguous
+
+
+def test_non_mdf_broker_packs_result_arrays(tmp_path, monkeypatch, caplog):
+    import logging
+    from mf4_analyzer.io.import_process import IMPORT_TIMINGS_ENV, run_import
+
+    source = tmp_path / "result.csv"
+    source.write_text("Time,A,B\n0,1,2\n1,3,4\n")
+    monkeypatch.setenv(IMPORT_TIMINGS_ENV, "1")
+    with caplog.at_level(logging.INFO, logger="mf4_analyzer.io.import_process"):
+        frame, _, _ = run_import("load_csv", source)
+    assert frame["B"].tolist() == [2., 4.]
+    timing = next(record.message for record in caplog.records if record.message.startswith("Import timing"))
+    assert "output_files=2 " in timing  # Manifest plus one array sidecar.
