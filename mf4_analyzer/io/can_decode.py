@@ -321,9 +321,38 @@ def _evaluate(node, active, frames, plans, present, failed):
         failed |= mux_rows & ~known
 
 
-# Budget per decoded sample: the float64 value plus, at most, one float64
-# time (signals of a message usually share one time array).
-_DECODED_SAMPLE_BYTES = 16
+# Budget of the decoded output: one float64 per value, plus one float64 per
+# sample of every distinct time array (``decode_can_columns`` gives signals
+# with equal rows one shared time array, so a plain message of ``s`` signals
+# costs ``(s + 1) * 8`` bytes per frame, not ``s * 16``; follow-up plan T5).
+_DECODED_VALUE_BYTES = 8
+_DECODED_TIME_BYTES = 8
+
+
+def _decoded_output_bytes(row_arrays, *, contents_may_repeat=False):
+    """Output bytes of one message: its values plus each distinct time array.
+
+    ``row_arrays`` are the signals' row index arrays, one per signal. Equal
+    arrays become one shared time array in ``decode_can_columns``, so each
+    is charged once, exactly as it is built. The vectorised path already
+    gives equal rows one object; ``contents_may_repeat`` also compares the
+    contents (the cantools fallback builds one array per signal).
+    """
+    row_arrays = list(row_arrays)
+    distinct = []
+    seen_ids = set()
+    for rows in row_arrays:
+        if id(rows) in seen_ids:
+            continue
+        seen_ids.add(id(rows))
+        if contents_may_repeat and any(
+                seen.size == rows.size and np.array_equal(seen, rows) for seen in distinct):
+            continue
+        distinct.append(rows)
+    return (_DECODED_VALUE_BYTES * sum(int(rows.size) for rows in row_arrays)
+            + _DECODED_TIME_BYTES * sum(int(rows.size) for rows in distinct))
+
+
 # Alive for the whole decode, per frame of the log: the id sort order
 # (int64) and the sorted ids it is grouped by (uint32, briefly).
 _FRAME_INDEX_BYTES = 8 + 4
@@ -369,7 +398,7 @@ def _decode_message_vectorised(msg, frames, reserve=None):
     del by_mask, distinct
     if reserve is not None:
         # Admit this message's output before materializing its values.
-        reserve(_DECODED_SAMPLE_BYTES * sum(rows.size for rows in selected.values()))
+        reserve(_decoded_output_bytes(selected.values()))
     out = {}
     for name, rows in selected.items():
         values = frames.scaled(plans[name])
@@ -648,7 +677,8 @@ def decode_can_columns(columns, db, *, progress_callback=None, cancel_check=None
                 _LOG.info("CAN decode falls back to cantools for %s (0x%X): %s",
                           msg.name, aid, reason)
                 decoded = _decode_message_cantools(msg, columns, rows, cancel_check)
-                reserve(_DECODED_SAMPLE_BYTES * sum(v.size for _r, v in decoded.values()))
+                reserve(_decoded_output_bytes(
+                    (rows for rows, _values in decoded.values()), contents_may_repeat=True))
             if decoded:
                 layout = _signal_display_meta(msg, sig_owners)
                 firsts = {}

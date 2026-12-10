@@ -551,3 +551,81 @@ def test_decode_peak_stays_near_the_output_not_signals_times_frames(tmp_path):
         assert np.array_equal(result.series[f"S{k}"][1], expected)
     # Order of magnitude: the old caches held ~5x the output.
     assert peak < 2 * output_bytes, (peak, output_bytes)
+
+
+def _decoded_signal_charge(columns, db):
+    from mf4_analyzer.io.can_decode import decode_can_columns
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+
+    limits = ImportLimits(max_memory_bytes=1 << 40, max_output_bytes=1 << 39)
+    with budget_context(limits) as budget:
+        result = decode_can_columns(columns, db)
+    charged = sum(amount for label, amount, _unit in budget._components
+                  if label == "CAN decoded signals")
+    return result, charged
+
+
+def test_decode_charges_one_shared_time_array_per_message_not_one_per_signal(tmp_path):
+    """Follow-up T5 (1): signals of one message share one time array.
+
+    The ledger charged 16 B per decoded value (a value plus a private time),
+    so a 16-signal message cost 16 x 16 B per frame while the output holds
+    16 values and one time array: (16 + 1) x 8 B per frame.
+    """
+    import cantools
+
+    frames, signals = 5_000, 16
+    rng = np.random.default_rng(5)
+    columns = _wide_columns(frames, rng)
+    db = cantools.database.load_file(str(_wide_message_dbc(tmp_path, signals)), strict=False)
+
+    result, charged = _decoded_signal_charge(columns, db)
+
+    assert len(result.series) == signals
+    assert charged == (signals + 1) * 8 * frames
+
+
+def test_decode_charges_each_distinct_time_array_of_a_multiplexed_message(tmp_path):
+    """Branches of a multiplexer keep their own rows, hence their own time arrays."""
+    import cantools
+
+    frames = [(k * 0.001, 0x103, bytes([k % 2, 1, 2, 3, 4, 5, 6, 7])) for k in range(1000)]
+    db = cantools.database.load_file(str(_dbc(tmp_path)), strict=False)
+
+    result, charged = _decoded_signal_charge(_columns(frames), db)
+
+    # Sel and C decode in every frame (one shared time array); A in the
+    # Sel=0 half; B and D in the Sel=1 half (one shared time array).
+    values = sum(v.size for _t, v in result.series.values())
+    distinct_times = {id(t): t.size for t, _v in result.series.values()}
+    assert values == 1000 + 1000 + 500 + 500 + 500
+    assert sorted(distinct_times.values()) == [500, 500, 1000]
+    assert charged == 8 * values + 8 * (1000 + 500 + 500)
+
+
+def test_cantools_fallback_charges_shared_rows_once(tmp_path):
+    """The per-frame fallback builds one row array per signal; equal rows share a time."""
+    import cantools
+
+    frames = [(k * 0.001, 0x105, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(800)]
+    db = cantools.database.load_file(str(_dbc(tmp_path)), strict=False)
+
+    result, charged = _decoded_signal_charge(_columns(frames), db)
+
+    assert result.fallback_messages
+    assert len(result.series) == 2  # W60 and Tail
+    assert charged == (2 + 1) * 8 * 800
+
+
+def _wide_columns(frames, rng):
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+
+    return CanFrameColumns(
+        times=np.arange(frames, dtype=np.float64) * 0.001,
+        channels=np.zeros(frames, np.int16),
+        ids=np.full(frames, 0x100, np.uint32),
+        extended=np.zeros(frames, bool),
+        lengths=np.full(frames, 8, np.uint16),
+        payload=rng.integers(0, 256, frames * 8, dtype=np.uint8),
+        offsets=np.arange(frames + 1, dtype=np.int64) * 8,
+    )
