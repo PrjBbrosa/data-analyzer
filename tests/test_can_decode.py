@@ -493,3 +493,61 @@ def test_decode_admits_its_output_before_materializing_it(tmp_path):
         with budget_context(limits), pytest.raises(ImportResourceError) as caught:
             decode()
         assert "CAN" in str(caught.value)
+
+
+def _wide_message_dbc(tmp_path, signals):
+    lines = ['VERSION ""', "", "NS_ :", "", "BS_:", "", "BU_: ECU", "", "BO_ 256 Wide: 8 ECU"]
+    width = 64 // signals
+    for k in range(signals):
+        lines.append(f' SG_ S{k} : {k * width}|{width}@1+ (0.5,{k}) [0|0] "" ECU')
+    path = tmp_path / "wide.dbc"
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+    return path
+
+
+def test_decode_peak_stays_near_the_output_not_signals_times_frames(tmp_path):
+    """One id, many frames, many signals: temporaries must not pile up per signal.
+
+    The output is one float64 per signal per frame plus one shared time
+    array. Caching every signal's full-length raw and scaled arrays (and a
+    private row index per signal) until the message was done held several
+    times that; signals are now produced one by one.
+    """
+    import tracemalloc
+
+    import cantools
+
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+    from mf4_analyzer.io.can_decode import decode_can_columns
+
+    frames, signals = 100_000, 16
+    rng = np.random.default_rng(3)
+    columns = CanFrameColumns(
+        times=np.arange(frames, dtype=np.float64) * 0.001,
+        channels=np.zeros(frames, np.int16),
+        ids=np.full(frames, 0x100, np.uint32),
+        extended=np.zeros(frames, bool),
+        lengths=np.full(frames, 8, np.uint16),
+        payload=rng.integers(0, 256, frames * 8, dtype=np.uint8),
+        offsets=np.arange(frames + 1, dtype=np.int64) * 8,
+    )
+    db = cantools.database.load_file(str(_wide_message_dbc(tmp_path, signals)), strict=False)
+    output_bytes = frames * 8 * (signals + 1)
+
+    tracemalloc.start()
+    try:
+        tracemalloc.reset_peak()
+        result = decode_can_columns(columns, db)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert len(result.series) == signals
+    first_t = result.series["S0"][0]
+    assert all(t is first_t for t, _v in result.series.values())  # one shared time array
+    raw = columns.payload.reshape(-1, 8).view("<u8").reshape(-1)
+    for k in range(signals):
+        expected = ((raw >> np.uint64(4 * k)) & np.uint64(0xF)).astype(np.float64) * 0.5 + k
+        assert np.array_equal(result.series[f"S{k}"][1], expected)
+    # Order of magnitude: the old caches held ~5x the output.
+    assert peak < 2 * output_bytes, (peak, output_bytes)

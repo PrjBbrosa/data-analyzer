@@ -208,25 +208,6 @@ class CanFrameColumns:
                                self.extended[idx], lengths, payload, offsets,
                                warnings=self.warnings)
 
-    @classmethod
-    def concatenate(cls, parts, warnings=()):
-        parts = [p for p in parts if len(p)]
-        if not parts:
-            return cls.empty(warnings)
-        lengths = np.concatenate([p.lengths for p in parts])
-        offsets = np.zeros(lengths.size + 1, dtype=np.int64)
-        np.cumsum(lengths, out=offsets[1:])
-        return cls(
-            np.concatenate([p.times for p in parts]),
-            np.concatenate([p.channels for p in parts]),
-            np.concatenate([p.ids for p in parts]),
-            np.concatenate([p.extended for p in parts]),
-            lengths,
-            np.concatenate([p.payload for p in parts]),
-            offsets,
-            warnings=tuple(warnings),
-        )
-
 
 # ---------------------------------------------------------------------------
 # Reader
@@ -541,7 +522,8 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
     report = _Report()
     path = Path(path)
     total_bytes = max(1, path.stat().st_size)
-    parts = []
+    # Per-batch column chunks, joined only at the end by ``_assemble_chunks``.
+    chunks = {name: [] for name in _CHUNK_FIELDS}
 
     def cancelled():
         if callable(cancel_check) and cancel_check():
@@ -559,8 +541,13 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
             stop = stop_at
         state["tail"] = joined[stop:n]
         if columns is not None:
-            budget.reserve(columns.nbytes, label="CAN retained frames")
-            parts.append(columns)
+            # Keep the columns but not the batch's offsets: the final offsets
+            # are rebuilt from the lengths, so only these bytes stay alive.
+            kept = [(name, getattr(columns, name)) for name in _CHUNK_FIELDS]
+            budget.reserve(sum(array.nbytes for _name, array in kept),
+                           label="CAN retained frames")
+            for name, array in kept:
+                chunks[name].append(array)
 
     with path.open("rb") as stream:
         raw_header = stream.read(_FILE_HEADER.size)
@@ -612,12 +599,52 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
     tail = state["tail"]
     if b"LOBJ" in tail[:8]:
         report.tail_bytes += len(tail)
-    columns = CanFrameColumns.concatenate(parts, warnings=report.warnings())
-    if len(parts) > 1:
-        # The concatenation briefly coexists with its parts.
-        budget.reserve(columns.nbytes, label="CAN retained frames (concatenate)")
+    columns = _assemble_chunks(chunks, report.warnings(), budget)
     _emit(progress_callback, total_bytes, total_bytes)
     return columns
+
+
+_CHUNK_FIELDS = ("times", "channels", "ids", "extended", "lengths", "payload")
+
+
+def _assemble_chunks(chunks, warnings, budget):
+    """Join per-batch column chunks without holding the columns twice.
+
+    The ledger only grows, and the chunks are already charged batch by
+    batch. Each final column is allocated once and filled chunk by chunk;
+    every chunk is dropped as soon as it is copied, so each frame lives in
+    its chunk or in the final column, never both, except the one chunk
+    being copied. What is alive beyond the charged chunks is therefore the
+    new offsets column plus, at most, the largest single chunk, and that is
+    what is charged here. (The old ``concatenate(parts)`` kept every part
+    until the whole result existed and charged the full total a second time.)
+    """
+    count = sum(array.size for array in chunks["times"])
+    if count == 0:
+        return CanFrameColumns.empty(warnings)
+    several = len(chunks["times"]) > 1
+    copy_transient = max(array.nbytes for arrays in chunks.values() for array in arrays) \
+        if several else 0
+    budget.reserve(8 * (count + 1) + copy_transient, label="CAN retained frames (assembly)")
+    final = {}
+    for name in _CHUNK_FIELDS:
+        arrays = chunks[name]
+        if len(arrays) == 1:
+            final[name] = arrays.pop()
+            continue
+        out = np.empty(sum(array.size for array in arrays), dtype=arrays[0].dtype)
+        arrays.reverse()
+        at = 0
+        while arrays:
+            array = arrays.pop()
+            out[at:at + array.size] = array
+            at += array.size
+            del array
+        final[name] = out
+    offsets = np.empty(count + 1, np.int64)
+    offsets[0] = 0
+    np.cumsum(final["lengths"], out=offsets[1:])
+    return CanFrameColumns(**final, offsets=offsets, warnings=tuple(warnings))
 
 
 # ---------------------------------------------------------------------------

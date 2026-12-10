@@ -304,6 +304,37 @@ def test_budget_is_charged_with_real_column_bytes(tmp_path):
     assert charged <= 2 * columns.nbytes + 64
 
 
+def test_multi_batch_read_charges_the_columns_once(tmp_path):
+    """Batches are charged as they arrive; assembling them must not charge them again.
+
+    The budget only grows, so the old ``concatenate(parts)`` charge counted
+    every column twice. What is really alive at the peak is the final
+    columns plus the one batch chunk being copied into them.
+    """
+    from mf4_analyzer.io.can_columns import column_bytes, read_blf_columns
+    from mf4_analyzer.io.import_limits import budget_context
+
+    frames = 6000
+    objects = [bf.can_message_obj(0x100 + k % 7, bytes([k % 256] * 8), timestamp=1_000 * k)
+               for k in range(frames)]
+    container_size = 8 * 1024
+    batch_bytes = 16 * 1024
+    path = bf.write_blf_objects(tmp_path / "many.blf", objects, container_size=container_size)
+    with budget_context() as budget:
+        columns = read_blf_columns(path, batch_bytes=batch_bytes)
+    assert len(columns) == frames
+    _assert_matches_python_can(path)
+    charged = sum(n for label, n, _unit in budget._components
+                  if label.startswith("CAN retained frames"))
+    batches = sum(1 for label, _n, _unit in budget._components
+                  if label == "CAN retained frames")
+    assert batches > 4  # the read really was split
+    # A batch holds at most batch_bytes plus one container of 48-byte objects.
+    largest_batch = column_bytes((batch_bytes + container_size) // 48 + 1,
+                                 8 * ((batch_bytes + container_size) // 48 + 1))
+    assert columns.nbytes <= charged <= columns.nbytes + largest_batch
+
+
 def test_large_log_fits_the_default_budget():
     """A 200 MiB X13 log: 8,743,589 frames, 342 MiB of columns (spec 1.3/1.4).
 
