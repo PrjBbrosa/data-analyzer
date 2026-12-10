@@ -474,7 +474,10 @@ def _decode_objects(views, n, starts, start_ts, report):
 
 def _inflate(method, data):
     if method == 2:
-        return zlib.decompressobj().decompress(data)
+        try:
+            return zlib.decompressobj().decompress(data)
+        except zlib.error as exc:
+            raise BlfFormatError(f"BLF 容器数据损坏，无法解压（{exc}）") from exc
     if method == 0:
         return bytes(data)
     raise BlfFormatError(f"BLF 容器使用了未知的压缩方式（{method}）")

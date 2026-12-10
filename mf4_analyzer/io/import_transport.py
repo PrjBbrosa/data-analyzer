@@ -285,6 +285,8 @@ class _Writer:
             _require(type(value.warnings) is tuple and all(type(w) is str for w in value.warnings),
                      "invalid CAN read warnings")
             return {"kind": "can_batch", "frames": encode(list(value)), "warnings": encode(value.warnings)}
+        if type(value).__name__ == "CanLogSummary" and type(value).__module__ == "mf4_analyzer.io.can_columns":
+            return {"kind": "can_summary", "value": encode(value.to_transport())}
         if type(value) in (list, tuple):
             if _raw_can_frames(value):
                 count = len(value)
@@ -694,6 +696,14 @@ class _Reader:
             _require(type(frames) is list and type(warnings) is tuple
                      and all(type(w) is str for w in warnings), "invalid CAN frame batch")
             return CanFrameBatch(frames, warnings=warnings)
+        if kind == "can_summary":
+            from .can_columns import CanLogSummary
+
+            raw = decode(node["value"])
+            try:
+                return CanLogSummary.from_transport(raw)
+            except (TypeError, ValueError) as exc:
+                _require(False, f"invalid CAN log summary: {exc}")
         if kind == "can_frames":
             count = _integer(node["count"])
             self.charge(count * _CAN_FRAME_OVERHEAD)

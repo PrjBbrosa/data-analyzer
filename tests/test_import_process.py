@@ -1125,3 +1125,104 @@ def test_head_hdf_attempt_honors_clean_exit_during_working_set_query(tmp_path, m
                         expected_snapshot=process.source_snapshot(path))
     assert groups[0]["data"]["Ax"].to_list() == [1., 2., 3.]
     assert children[0].returncode == 0
+
+
+# ---------------------------------------------------------------------------
+# Two-stage CAN log open through real children (spec 2026-12-10 D2, plan T4)
+# ---------------------------------------------------------------------------
+
+def _can_log(tmp_path, n=15):
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    return (write_sample_blf(tmp_path / "总线 log.blf", n=n),
+            write_two_message_dbc(tmp_path / "bus.dbc"))
+
+
+def _same_channels(left, right):
+    import numpy as np
+
+    (frame_a, names_a, units_a), (frame_b, names_b, units_b) = left, right
+    assert list(names_a) == list(names_b)
+    assert dict(units_a) == dict(units_b)
+    for name in names_a:
+        np.testing.assert_array_equal(np.asarray(frame_a[name]), np.asarray(frame_b[name]))
+
+
+def test_can_log_scan_probe_load_round_trip_matches_in_process(tmp_path):
+    from dataclasses import asdict
+    from mf4_analyzer.io.can_columns import CanLogSummary
+    from mf4_analyzer.io.loader import DataLoader
+
+    blf, dbc = _can_log(tmp_path)
+    summary = run_import("scan_can_log", blf)
+    assert isinstance(summary, CanLogSummary)
+    assert summary.total_frames == 30
+    assert summary.fingerprint == (blf.stat().st_size, blf.stat().st_mtime_ns)
+
+    probe = run_import("probe_can_summary", blf,
+                       kwargs={"summary": summary, "dbc_paths": [str(dbc)]})
+    assert asdict(probe) == asdict(DataLoader.probe_blf_dbc(blf, [str(dbc)]))
+    assert probe.strength == "strong"
+
+    decoded = run_import("load_can_log", blf, kwargs={
+        "dbc_paths": [str(dbc)], "fingerprint": summary.fingerprint})
+    _same_channels(decoded, DataLoader.load_blf(blf, [str(dbc)]))
+    raw = run_import("load_can_log", blf, kwargs={"fingerprint": summary.fingerprint})
+    _same_channels(raw, DataLoader.load_blf(blf))
+
+
+def test_can_log_changed_after_scan_is_refused(tmp_path):
+    import os
+
+    blf, dbc = _can_log(tmp_path)
+    summary = run_import("scan_can_log", blf)
+    stat = blf.stat()
+    os.utime(blf, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_can_log", blf, kwargs={
+            "dbc_paths": [str(dbc)], "fingerprint": summary.fingerprint})
+    assert caught.value.code == "data_error"
+    assert "文件在打开过程中被修改" in str(caught.value)
+
+
+def test_can_log_scan_over_budget_is_a_resource_limit(tmp_path):
+    from tests._helpers.blf_factory import can_message_obj, write_blf_objects
+
+    blf = write_blf_objects(tmp_path / "many.blf", [
+        can_message_obj(0x10 + k % 7, bytes(8), timestamp=k * 1000) for k in range(4000)])
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("scan_can_log", blf, limits=replace(
+            default_limits(), max_memory_bytes=1024, max_output_bytes=512))
+    assert caught.value.code == "resource_limit"
+
+
+def test_corrupt_can_log_is_a_data_error(tmp_path):
+    from tests._helpers.blf_factory import can_message_obj, write_blf_objects
+
+    path = write_blf_objects(tmp_path / "broken.blf", [can_message_obj(0x10, b"\x01")])
+    data = bytearray(path.read_bytes())
+    at = data.index(b"\x78\x9c")  # zlib header of the only container
+    data[at:at + 2] = b"\x00\x00"
+    path.write_bytes(bytes(data))
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("scan_can_log", path)
+    assert caught.value.code == "data_error"
+
+
+def test_worker_hands_can_readers_a_cancel_check_that_stops_the_read(tmp_path):
+    from mf4_analyzer.io import import_worker as worker
+
+    blf, dbc = _can_log(tmp_path)
+
+    class Stop(Exception):
+        pass
+
+    def cancel():
+        raise Stop()
+
+    for method, kwargs in (("scan_can_log", {}),
+                           ("load_can_log", {"dbc_paths": [str(dbc)]})):
+        with pytest.raises(Stop):
+            worker._dispatch(method, blf, dict(kwargs), lambda *a, **k: None, cancel)

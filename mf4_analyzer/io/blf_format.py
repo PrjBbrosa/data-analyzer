@@ -1151,7 +1151,7 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None):
     )
 
 
-def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None):
+def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_check=None):
     """Vectorised counterpart of :func:`_decode_blf_with_dbc` for frame columns.
 
     Same channel names, units, column order, ``Time`` axis and values
@@ -1168,6 +1168,7 @@ def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None):
         result = decode_can_columns(
             columns,
             db,
+            cancel_check=cancel_check,
             progress_callback=lambda current, total: _emit_progress(
                 progress_callback, (850 * current) // max(1, total), 1000,
             ),
