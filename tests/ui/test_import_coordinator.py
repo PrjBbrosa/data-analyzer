@@ -743,7 +743,12 @@ def test_can_candidate_after_auto_probe_budget_is_selectable(qtbot, monkeypatch,
 
     def broker(method, path, *, kwargs, **unused):
         if method == 'scan_can_log':
-            return SimpleNamespace(fingerprint=(1, 2), warnings=())
+            # The first AUTO_PROBE_LIMIT candidates are probed by the scan child.
+            summary = SimpleNamespace(fingerprint=(1, 2), warnings=())
+            auto = kwargs['probe_dbc_sets']
+            probed.extend(auto)
+            return {'summary': summary,
+                    'probes': [SimpleNamespace(is_match=True, strength='strong') for _ in auto]}
         if method == 'probe_can_summary':
             probed.append(kwargs['dbc_paths'])
             return SimpleNamespace(is_match=True, strength='strong')

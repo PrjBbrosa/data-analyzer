@@ -831,10 +831,16 @@ class ProjectIOMixin:
                     try:
                         options = dict(load_kwargs or {})
                         if shared_dbc is not None and self._is_can_log_path(fp):
-                            summary = yield ImportCall("scan_can_log", fp)
+                            # The scan child probes the shared set too; a DBC
+                            # chosen after a mismatch gets its own probe call.
+                            summary, scan_probes = yield from self._scan_can_log_steps(
+                                fp, [list(shared_dbc)])
+                            probe = scan_probes.get(dbc_candidate_identity(shared_dbc))
                             while coordinator.is_valid(request):
-                                probe = yield ImportCall("probe_can_summary", fp,
-                                                         {"summary": summary, "dbc_paths": shared_dbc})
+                                if probe is None:
+                                    probe = yield ImportCall(
+                                        "probe_can_summary", fp,
+                                        {"summary": summary, "dbc_paths": shared_dbc})
                                 if probe.is_match:
                                     options.update(can_summary=summary, blf_dbc_paths=shared_dbc,
                                                    blf_dbc_validated=True)
@@ -849,6 +855,7 @@ class ProjectIOMixin:
                                 shared_dbc = self._prompt_blf_dbc(Path(fp))
                                 if not shared_dbc:
                                     return
+                                probe = None
                             if not options.get("blf_dbc_validated"):
                                 continue
                         fids = yield from self._import_one_steps(
@@ -1381,11 +1388,18 @@ class ProjectIOMixin:
             # Two-stage open (spec 2026-12-10 D2): the child scans once and
             # returns a small summary; DBC probes run on it, and the decode
             # rereads the file in its own child. Frames never cross processes.
+            # The automatic candidate probes ride along with the scan
+            # (follow-up plan T4 (a)), so an auto-matched open is two children.
             summary = can_summary
+            scan_probes = {}
             if summary is None:
-                summary = yield ImportCall("scan_can_log", fp, phase="读取 CAN 帧")
+                summary, scan_probes = yield from self._scan_can_log_steps(
+                    fp, self._auto_probe_dbc_sets(p, blf_dbc_paths, blf_dbc_validated),
+                    phase="读取 CAN 帧",
+                )
             dbc_paths = yield from self._import_dbc_choice_steps(
                 request, p, summary, blf_dbc_paths, blf_dbc_validated,
+                scan_probes=scan_probes,
             )
             if not dbc_paths or not self._imports.is_valid(request):
                 return []
@@ -1503,25 +1517,74 @@ class ProjectIOMixin:
             self._toast_analysis_files_attached(section, state, added)
         return tuple(added)
 
+    def _auto_dbc_candidate_sets(self, path, supplied=None):
+        """Candidate DBC sets in probe order: the supplied set, or history then nearby."""
+        if supplied:
+            return [list(supplied)]
+        return [list(paths) for paths in
+                deduplicate_dbc_sets(self._candidate_blf_dbc_paths(path))]
+
+    def _auto_probe_dbc_sets(self, path, supplied=None, validated=False):
+        """The sets ``_import_dbc_choice_steps`` probes automatically, known before the scan.
+
+        Candidates depend only on the DBC history and the folders around the
+        log, never on its frames, so the scan child can probe them.
+        """
+        if supplied and validated:
+            return []
+        return self._auto_dbc_candidate_sets(path, supplied)[:AUTO_PROBE_LIMIT]
+
+    def _scan_can_log_steps(self, fp, probe_sets, *, phase=None):
+        """Scan a CAN log, probing ``probe_sets`` in the same child.
+
+        Returns ``(summary, probes)`` where ``probes`` maps each set's
+        candidate identity to its ``BlfDbcProbe``.
+        """
+        from .import_coordinator import ImportCall
+
+        options = {} if phase is None else {"phase": phase}
+        if not probe_sets:
+            summary = yield ImportCall("scan_can_log", fp, **options)
+            return summary, {}
+        result = yield ImportCall("scan_can_log", fp,
+                                  {"probe_dbc_sets": [list(paths) for paths in probe_sets]},
+                                  **options)
+        if (not isinstance(result, dict) or set(result) != {"summary", "probes"}
+                or len(result["probes"]) != len(probe_sets)):
+            raise TypeError("scan_can_log with probe_dbc_sets returned an unexpected result")
+        return result["summary"], {
+            dbc_candidate_identity(paths): probe
+            for paths, probe in zip(probe_sets, result["probes"])
+        }
+
     def _import_dbc_choice_steps(
         self, request, path, summary, supplied=None, validated=False, *, coordinator=None,
+        scan_probes=None,
     ):
-        """Keep DBC dialogs on the GUI thread, yielding every decode probe."""
+        """Keep DBC dialogs on the GUI thread, yielding every decode probe.
+
+        ``scan_probes`` holds the probes the scan child already ran (by
+        candidate identity); only the automatic candidates it lacks get a
+        ``probe_can_summary`` call here.
+        """
         from .import_coordinator import ImportCall
         coordinator = self._imports if coordinator is None else coordinator
         if supplied and validated:
             return list(supplied)
-        sets = ([list(supplied)] if supplied else
-                deduplicate_dbc_sets(self._candidate_blf_dbc_paths(path)))
+        sets = self._auto_dbc_candidate_sets(path, supplied)
+        scan_probes = scan_probes or {}
         candidates = [dict(paths=list(paths), probe=None, probe_attempted=False,
                            identity=dbc_candidate_identity(paths), recent_rank=len(sets) - index)
                       for index, paths in enumerate(sets)]
         for candidate in candidates[:AUTO_PROBE_LIMIT]:
             candidate["probe_attempted"] = True
-            candidate["probe"] = yield ImportCall(
-                "probe_can_summary", str(path),
-                {"summary": summary, "dbc_paths": candidate["paths"]}, "匹配 DBC",
-            )
+            probe = scan_probes.get(candidate["identity"])
+            if probe is None:
+                probe = yield ImportCall(
+                    "probe_can_summary", str(path),
+                    {"summary": summary, "dbc_paths": candidate["paths"]}, "匹配 DBC",
+                )
+            candidate["probe"] = probe
         candidates = [item for item in candidates
                       if (item["probe"] is not None and item["probe"].is_match)
                       or candidate_status(item) != "mismatch"]

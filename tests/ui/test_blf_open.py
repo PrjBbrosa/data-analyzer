@@ -420,6 +420,108 @@ def test_top3_probes_all_candidates_and_selects_better_second(
     assert re.search(r"帧\s+\d+/\d+", text) is None
 
 
+def _record_broker_calls(monkeypatch):
+    """Wrap the in-process broker below and record every ImportCall it serves."""
+    from mf4_analyzer.ui.main_window import import_coordinator
+
+    served = import_coordinator.run_import
+    calls = []
+
+    def record(method, path, *, kwargs=None, **options):
+        calls.append((method, dict(kwargs or {})))
+        return served(method, path, kwargs=kwargs, **options)
+
+    monkeypatch.setattr(import_coordinator, "run_import", record)
+    return calls
+
+
+def test_auto_matched_open_is_one_scan_with_probes_then_one_load(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    """Follow-up T4 (a): the nearby DBC is probed inside the scan child.
+
+    An auto-matched open is exactly two broker calls; no separate probe child.
+    """
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    calls = _record_broker_calls(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    offered = []
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action",
+                        lambda path, candidate: offered.append(candidate) or "use")
+    monkeypatch.setattr(window, "_prompt_blf_dbc",
+                        lambda path: pytest.fail("an auto-matched DBC must not open the picker"))
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert [method for method, _kwargs in calls] == ["scan_can_log", "load_can_log"]
+    assert calls[0][1]["probe_dbc_sets"] == [[str(dbc.resolve())]]
+    assert calls[1][1]["dbc_paths"] == [str(dbc.resolve())]
+    assert offered and offered[0]["probe"].is_match
+    assert offered[0]["probe"].strength == "strong"
+    fd = next(iter(window.files.values()))
+    assert "EngineSpeed" in fd.channels
+
+
+def test_chosen_dbc_after_auto_probe_is_still_validated_by_a_probe_call(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    """User-chosen DBCs keep their own ``probe_can_summary`` validation."""
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    nearby = write_engine_only_dbc(tmp_path / "engine.dbc")
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    chosen = write_two_message_dbc(elsewhere / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    calls = _record_broker_calls(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action",
+                        lambda path, candidate: "choose")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(chosen)])
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert [method for method, _kwargs in calls] == [
+        "scan_can_log", "probe_can_summary", "load_can_log"]
+    assert calls[0][1]["probe_dbc_sets"] == [[str(nearby.resolve())]]
+    assert calls[1][1]["dbc_paths"] == [str(chosen)]
+    assert len(window.files) == 1
+
+
+def test_shared_dbc_batch_probes_each_log_inside_its_scan(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    """Multi-file shared DBC: scan-with-probe then load per file, no probe child."""
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    dbc = write_two_message_dbc(elsewhere / "bus.dbc")
+    first = write_sample_blf(tmp_path / "a.blf", n=5)
+    second = write_sample_blf(tmp_path / "b.blf", n=5, t_start=3.0)
+    calls = _record_broker_calls(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(dbc)])
+
+    window._open_paths([str(first), str(second)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert [method for method, _kwargs in calls] == [
+        "scan_can_log", "load_can_log", "scan_can_log", "load_can_log"]
+    assert calls[0][1]["probe_dbc_sets"] == [[str(dbc)]]
+    assert calls[2][1]["probe_dbc_sets"] == [[str(dbc)]]
+    assert len(window.files) == 2
+
+
 @pytest.fixture(autouse=True)
 def _local_import_broker(monkeypatch):
     """Exercise GUI continuations with existing loader fakes; broker has its own gates."""

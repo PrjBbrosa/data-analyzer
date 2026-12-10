@@ -1173,6 +1173,63 @@ def test_can_log_scan_probe_load_round_trip_matches_in_process(tmp_path):
     _same_channels(raw, DataLoader.load_blf(blf))
 
 
+def test_can_log_scan_with_candidates_probes_like_separate_probe_calls(tmp_path, monkeypatch):
+    """Follow-up T4 (a): the scan child probes the candidate sets it was sent.
+
+    Each probe must be field-for-field what a separate ``probe_can_summary``
+    child returns for the same summary and set; the summary itself must be
+    the plain scan's.
+    """
+    from dataclasses import asdict
+    from mf4_analyzer.io.can_columns import CanLogSummary
+    from tests._helpers.blf_factory import write_engine_only_dbc
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, dbc = _can_log(tmp_path)
+    engine = write_engine_only_dbc(tmp_path / "engine.dbc")
+    other = tmp_path / "other.dbc"
+    other.write_text('VERSION ""\n\nBU_:\n\nBO_ 1 Unrelated: 8 Vector__XXX\n'
+                     ' SG_ X : 0|8@1+ (1,0) [0|255] "" Vector__XXX\n', encoding="utf-8")
+    sets = [[str(dbc)], [str(engine), str(dbc)], [str(other)]]
+
+    plain = run_import("scan_can_log", blf)
+    scanned = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": sets})
+
+    assert isinstance(scanned, dict) and set(scanned) == {"summary", "probes"}
+    summary, probes = scanned["summary"], scanned["probes"]
+    assert isinstance(summary, CanLogSummary)
+    assert summary.to_transport().keys() == plain.to_transport().keys()
+    assert summary.fingerprint == plain.fingerprint
+    assert summary.total_frames == plain.total_frames
+    assert summary.id_values.tolist() == plain.id_values.tolist()
+    assert summary.id_counts.tolist() == plain.id_counts.tolist()
+    assert len(probes) == len(sets)
+    for paths, probe in zip(sets, probes):
+        separate = run_import("probe_can_summary", blf,
+                              kwargs={"summary": plain, "dbc_paths": paths})
+        assert asdict(probe) == asdict(separate)
+        assert probe.strength == separate.strength
+    assert [probe.is_match for probe in probes] == [True, True, False]
+
+
+def test_can_log_scan_refuses_more_candidate_sets_than_the_auto_probe_limit(tmp_path, monkeypatch):
+    from mf4_analyzer.blf_dbc_candidates import AUTO_PROBE_LIMIT
+    from mf4_analyzer.io.loader import DataLoader
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    blf, dbc = _can_log(tmp_path)
+    with pytest.raises(ValueError):
+        DataLoader.scan_can_log(blf, probe_dbc_sets=[[str(dbc)]] * (AUTO_PROBE_LIMIT + 1))
+    with pytest.raises(TypeError):
+        DataLoader.scan_can_log(blf, probe_dbc_sets=[str(dbc)])
+
+    seen = []
+    DataLoader.scan_can_log(blf, probe_dbc_sets=[[str(dbc)], [str(dbc)]],
+                            progress_callback=lambda current, total: seen.append(current / total))
+    assert seen == sorted(seen)
+    assert seen.count(1.0) == 1 and seen[-1] == 1.0
+
+
 def test_can_log_changed_after_scan_is_refused(tmp_path):
     import os
 

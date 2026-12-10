@@ -244,11 +244,12 @@ def test_mixed_import_registers_in_original_order_with_one_shared_dbc_choice(
         "_prompt_blf_dbc",
         lambda path: prompts.append(path) or [str(tmp_path / "bus.dbc")],
     )
-    monkeypatch.setattr(
-        DataLoader,
-        "scan_can_log",
-        staticmethod(lambda *_args, **_kwargs: _summary([(0.0, 1, b"\x00")])),
-    )
+    def scan(_path, probe_dbc_sets=None, **_kwargs):
+        # The shared DBC is probed inside the scan child (follow-up T4 (a)).
+        return {"summary": _summary([(0.0, 1, b"\x00")]),
+                "probes": [SimpleNamespace(is_match=True) for _ in probe_dbc_sets]}
+
+    monkeypatch.setattr(DataLoader, "scan_can_log", staticmethod(scan))
     monkeypatch.setattr(
         DataLoader,
         "probe_can_summary",
