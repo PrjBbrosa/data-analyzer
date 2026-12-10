@@ -1,7 +1,7 @@
 # CAN 日志打开速度 Follow-up Plan
 
 日期：2026-12-10。配套 [Spec](../specs/2026-12-10-can-log-open-speed-spec.md)、
-[原 Plan](2026-12-10-can-log-open-speed-plan.md)。状态：Q-A 已定（2026-12-10，选第 3 项）；**Q-B 待确认**。
+[原 Plan](2026-12-10-can-log-open-speed-plan.md)。状态：Q-A 已定（2026-12-10，选第 3 项）；Q-B 已定（2026-12-10，选 (a)+(b)）。执行中。
 评审对象：`c8d2f908..1daa9b61`（含已并入 `main` 的 `e26e0b2a`）。约定同原 Plan §0
 （`.venv/Scripts/python.exe`、`QT_QPA_PLATFORM=offscreen PYTHONPATH=.`、必须带 `--basetemp`、
 不跑全量、每个 Task 一个提交）。
@@ -50,6 +50,9 @@ HEAD `1daa9b61`（探针子进程输出按 UTF-8 解码，`errors="replace"`）�
   这个数。
 - **Q-B（F2）：A2 怎么压到 8 s 以下。** 建议做 T4 的 (a)+(b)，预计省 2.5 s 左右；(c) 归属
   Spec §6 的「导入结果传输（Windows）」，不在本 Plan 里做。
+
+  **决定（2026-12-10）：做 (a)+(b)。** T4 在独立 worktree 里与 T3 并行；合回后 T5 再开始，
+  因为 T5 的预检也改 `_import_one_steps` 和探测结果。
 
 ## 3. Task
 
@@ -164,5 +167,5 @@ HEAD `1daa9b61`（探针子进程输出按 UTF-8 解码，`errors="replace"`）�
 
 ## 执行顺序
 
-T1 → T2 → T3 → T5 可以马上开始。T5 用到 T2 修正后的记账，所以排在 T2 之后。T4 等 Q-B 确认，
-T6 最后做。T2 完成后先重测一次 L014，再决定 T4 还需要省多少时间。
+T1 → T2 已完成（`46c84af9`、`f0293fd0`）。T3 与 T4 并行（T4 在独立 worktree），两者合回后做 T5，
+T6 最后做。
