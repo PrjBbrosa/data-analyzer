@@ -156,10 +156,20 @@ def build_segments(values) -> tuple:
             has_duplicate_time=False, has_nonfinite_time=nonfinite,
         ),)
 
+    # All callers supply a master vector. Preserve the historical handling of
+    # arrays with a singleton trailing shape and reject ambiguous sample rows.
+    if array.ndim != 1:
+        if array.size == n:
+            array = array.reshape(n)
+        elif array.size == 0:
+            array = np.full(n, np.nan)
+        else:
+            raise ValueError("time axis samples must be scalar")
+
     # Keep temporary masks bounded and compare the original dtype. Diff
     # could overflow on uint64 or lose ordering after a float conversion.
-    if array.ndim == 1 and array.dtype.kind in "iuf" and np.isfinite(array[0]):
-        block_size = 65536
+    block_size = 65536
+    if array.dtype.kind in "iuf" and np.isfinite(array[0]):
         for start in range(1, n, block_size):
             stop = min(start + block_size, n)
             block = array[start:stop]
@@ -188,19 +198,26 @@ def build_segments(values) -> tuple:
         start = stop
         duplicate = False
 
-    i = 1
-    while i < n:
-        prev = array[i - 1]
-        cur = array[i]
-        prev_ok = bool(np.isfinite(prev))
-        cur_ok = bool(np.isfinite(cur))
-        if not prev_ok or not cur_ok or cur < prev:
-            close(i)
-            i += 1
+    for first in range(1, n, block_size):
+        stop = min(first + block_size, n)
+        # The first pair includes the last sample from the previous block.
+        left, right = array[first - 1:stop - 1], array[first:stop]
+        breaks = ~(np.isfinite(left) & np.isfinite(right)) | (right < left)
+        repeats = right == left
+        if not breaks.any():
+            duplicate |= bool(repeats.any())
             continue
-        if cur == prev:
-            duplicate = True
-        i += 1
+        repeats[breaks] = False
+        prefix = np.cumsum(repeats, dtype=np.int32)
+        consumed = 0
+        for offset in np.flatnonzero(breaks):
+            # The pair at the boundary is never a repeat, so its cumulative
+            # count also describes the last sample in the run being closed.
+            count = int(prefix[offset])
+            duplicate |= count != consumed
+            close(first + int(offset))
+            consumed = count
+        duplicate |= int(prefix[-1]) != consumed
     close(n)
     return tuple(segments)
 

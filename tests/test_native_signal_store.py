@@ -14,6 +14,7 @@ from mf4_analyzer.io.native_signal_store import (
     ChannelSpec,
     NativeContractError,
     NativeSignalStore,
+    SegmentFact,
     SourceClosedError,
 )
 
@@ -390,3 +391,103 @@ def test_build_segments_preserves_order_across_fast_path_blocks():
         SegmentFact(2, 2, 4, True, False, False),
         SegmentFact(3, 4, 5, False, False, True),
     )
+
+
+def _reference_build_segments(values) -> tuple:
+    """Split a master into monotonic runs. Order and duplicates stay put."""
+    array = np.asarray(values)
+    n = int(array.shape[0])
+    if n == 0:
+        return ()
+    if n == 1:
+        nonfinite = not bool(np.isfinite(array[0]))
+        return (SegmentFact(
+            0, 0, 1, monotonic=not nonfinite,
+            has_duplicate_time=False, has_nonfinite_time=nonfinite,
+        ),)
+
+    # Keep temporary masks bounded and compare the original dtype. Diff
+    # could overflow on uint64 or lose ordering after a float conversion.
+    if array.ndim == 1 and array.dtype.kind in "iuf" and np.isfinite(array[0]):
+        block_size = 65536
+        for start in range(1, n, block_size):
+            stop = min(start + block_size, n)
+            block = array[start:stop]
+            if not np.isfinite(block).all() or not (block > array[start - 1:stop - 1]).all():
+                break
+        else:
+            return (SegmentFact(0, 0, n, True, False, False),)
+
+    segments = []
+    start = 0
+    duplicate = False
+
+    def close(stop):
+        nonlocal start, duplicate
+        if stop <= start:
+            return
+        nonfinite = stop == start + 1 and not bool(np.isfinite(array[start]))
+        segments.append(SegmentFact(
+            index=len(segments),
+            start=start,
+            stop=stop,
+            monotonic=not nonfinite,
+            has_duplicate_time=bool(duplicate),
+            has_nonfinite_time=nonfinite,
+        ))
+        start = stop
+        duplicate = False
+
+    i = 1
+    while i < n:
+        prev = array[i - 1]
+        cur = array[i]
+        prev_ok = bool(np.isfinite(prev))
+        cur_ok = bool(np.isfinite(cur))
+        if not prev_ok or not cur_ok or cur < prev:
+            close(i)
+            i += 1
+            continue
+        if cur == prev:
+            duplicate = True
+        i += 1
+    close(n)
+    return tuple(segments)
+
+
+def test_vectorized_segments_match_original_for_2000_arrays():
+    from mf4_analyzer.io.native_signal_store import build_segments
+
+    rng = np.random.default_rng(1210)
+    for dtype in (np.float64, np.float32, np.int64, np.uint64):
+        values = np.arange(10, dtype=dtype)
+        if values.dtype.kind == "f":
+            values[-3:] = [np.nan, np.inf, -np.inf]
+        else:
+            info = np.iinfo(dtype)
+            values[-3:] = [info.min, info.max, info.max - 1]
+        for _ in range(500):
+            axis = rng.choice(values, size=rng.integers(0, 100))
+            assert build_segments(axis) == _reference_build_segments(axis)
+
+    for change in ("repeat", "reset", "nonfinite"):
+        axis = np.arange(131_076, dtype=np.float64)
+        if change == "repeat":
+            axis[65536] = axis[65535]
+        elif change == "reset":
+            axis[65536] = axis[65535] - 1
+        else:
+            axis[[0, 65535, 65536, -1]] = [np.inf, np.nan, -np.inf, np.nan]
+        assert build_segments(axis) == _reference_build_segments(axis)
+
+
+def test_nearly_increasing_master_does_not_fall_back_to_a_point_loop():
+    from time import perf_counter
+    from mf4_analyzer.io.native_signal_store import SegmentFact, build_segments
+
+    axis = np.arange(200_000, dtype=np.float64)
+    axis[65536] = axis[65535]
+    axis[180_000] = axis[179_999]
+    started = perf_counter()
+    assert build_segments(axis) == (SegmentFact(0, 0, len(axis), True, True, False),)
+    assert perf_counter() - started < .05
