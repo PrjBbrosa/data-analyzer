@@ -284,7 +284,12 @@ def _evaluate(node, active, frames, plans, present, failed):
         failed |= mux_rows & ~known
 
 
-def _decode_message_vectorised(msg, frames):
+# Budget per decoded sample: the float64 value plus, at most, one float64
+# time (signals of a message usually share one time array).
+_DECODED_SAMPLE_BYTES = 16
+
+
+def _decode_message_vectorised(msg, frames, reserve=None):
     codecs, plans = _message_plan(msg)
     present = {}
     failed = np.zeros(frames.count, bool)
@@ -294,12 +299,15 @@ def _decode_message_vectorised(msg, frames):
     for mask in present.values():
         decoded_any |= mask
     ok &= decoded_any
-    out = {}
+    selected = {}
     for name, mask in present.items():
         rows = np.flatnonzero(mask & ok)
         if rows.size:
-            out[name] = (rows, frames.scaled(plans[name])[rows])
-    return out
+            selected[name] = rows
+    if reserve is not None:
+        # Admit this message's output before materializing its values.
+        reserve(_DECODED_SAMPLE_BYTES * sum(rows.size for rows in selected.values()))
+    return {name: (rows, frames.scaled(plans[name])[rows]) for name, rows in selected.items()}
 
 
 def _decode_message_cantools(msg, columns, rows):
@@ -350,6 +358,13 @@ def decode_can_columns(columns, db, *, progress_callback=None, cancel_check=None
     for message in db.messages:
         for signal in message.signals:
             sig_owners[signal.name].add(message.name)
+    from .import_limits import get_import_budget
+
+    budget = get_import_budget()
+
+    def reserve(nbytes):
+        budget.reserve(nbytes, label="CAN decoded signals")
+
     lookup = _cached_message_lookup(db)
     n = len(columns)
     times = columns.times
@@ -375,13 +390,14 @@ def decode_can_columns(columns, db, *, progress_callback=None, cancel_check=None
         if msg is not None:
             try:
                 frames = _MessageFrames(columns, rows, msg.length, padded_payload)
-                decoded = _decode_message_vectorised(msg, frames)
+                decoded = _decode_message_vectorised(msg, frames, reserve)
                 decoded = {name: (rows[idx], values) for name, (idx, values) in decoded.items()}
             except _Fallback as reason:
                 fallback.append((msg.name, str(reason)))
                 _LOG.info("CAN decode falls back to cantools for %s (0x%X): %s",
                           msg.name, aid, reason)
                 decoded = _decode_message_cantools(msg, columns, rows)
+                reserve(_DECODED_SAMPLE_BYTES * sum(v.size for _r, v in decoded.values()))
             if decoded:
                 layout = _signal_display_meta(msg, sig_owners)
                 firsts = {}

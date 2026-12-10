@@ -240,6 +240,16 @@ def _environment() -> dict:
 
 def _product_digests(blf: Path, dbcs, entry_ref: dict, *, skip_raw: bool, stages) -> dict:
     """Digests of the new product path for one file, shaped like an oracle entry."""
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+
+    # A4: 200 MiB logs are compared under a relaxed budget; the default
+    # budget is measured by ``timing``, not here.
+    relaxed = ImportLimits(max_memory_bytes=64 * 2**30, max_output_bytes=32 * 2**30)
+    with budget_context(relaxed):
+        return _product_digests_unbudgeted(blf, dbcs, entry_ref, skip_raw=skip_raw, stages=stages)
+
+
+def _product_digests_unbudgeted(blf, dbcs, entry_ref, *, skip_raw, stages):
     from mf4_analyzer.io import blf_format as bf
     from mf4_analyzer.io.can_columns import read_blf_columns
 
@@ -369,6 +379,271 @@ def cmd_channels(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------------------
+# Timing (A1, A2, A8, A9)
+# ---------------------------------------------------------------------------
+
+_PEAK_SCRIPT = r"""
+import ctypes, json, sys, tempfile, time
+from ctypes import wintypes
+from pathlib import Path
+from mf4_analyzer.io import import_worker
+from mf4_analyzer.io.import_limits import budget_context, default_limits
+from mf4_analyzer.io.import_transport import write_import_result
+
+class PMC(ctypes.Structure):
+    _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
+
+def peak():
+    c = PMC(); c.cb = ctypes.sizeof(c)
+    k = ctypes.WinDLL("kernel32"); psapi = ctypes.WinDLL("psapi")
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo(k.GetCurrentProcess(), ctypes.byref(c), c.cb)
+    return c.PeakWorkingSetSize, c.PeakPagefileUsage
+
+method, path, dbc = sys.argv[1], sys.argv[2], sys.argv[3]
+kwargs = {"dbc_paths": [dbc]} if method == "load_can_log" else {}
+limits = default_limits()
+started = time.perf_counter()
+with budget_context(limits) as budget:
+    result = import_worker._dispatch(method, path, kwargs, lambda *a, **k: None)
+    reserved = budget.used_bytes
+with tempfile.TemporaryDirectory() as tmp:
+    write_import_result(result, Path(tmp) / "r", request_id="peak", max_bytes=limits.max_output_bytes)
+ws, commit = peak()
+print(json.dumps({"method": method, "seconds": time.perf_counter() - started,
+                  "peak_working_set": ws, "peak_commit": commit,
+                  "budget_reserved": reserved, "budget_limit": limits.max_memory_bytes}))
+"""
+
+
+def _child_peak(method, blf, dbc):
+    import subprocess
+
+    env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8")
+    out = subprocess.run([sys.executable, "-c", _PEAK_SCRIPT, method, str(blf), str(dbc)],
+                         capture_output=True, text=True, env=env, cwd=ROOT, timeout=900)
+    if out.returncode != 0:
+        return {"method": method, "error": out.stderr[-2000:]}
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+class _TimingLog:
+    """Collects the broker's ``Import timing`` records (TRACELAB_IMPORT_TIMINGS=1)."""
+
+    def __init__(self):
+        import logging
+
+        self.records = []
+        handler = logging.Handler()
+        handler.emit = lambda record: self.records.append(record.getMessage())
+        logger = logging.getLogger("mf4_analyzer")
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+
+    def take(self):
+        out = [r for r in self.records if r.startswith("Import timing")]
+        self.records.clear()
+        return out
+
+
+def _isolated_settings(tmp):
+    from PyQt5.QtCore import QSettings
+    import mf4_analyzer.ui.batch_settings as batch_settings
+    import mf4_analyzer.ui.inspector_sections as pkg
+    import mf4_analyzer.ui.inspector_sections._helpers as helpers
+    import mf4_analyzer.ui.inspector_sections.collapsible as collapsible
+    import mf4_analyzer.ui.inspector_sections.persistent_top as persistent_top
+    import mf4_analyzer.ui.inspector_sections.presets as presets
+
+    ini = str(Path(tmp) / "qsettings.ini")
+
+    def temp_settings(*_args, **_kwargs):
+        return QSettings(ini, QSettings.IniFormat)
+
+    for module in (pkg, helpers, collapsible, presets, persistent_top):
+        if hasattr(module, "_preset_settings"):
+            module._preset_settings = temp_settings
+    batch_settings._default_settings = temp_settings
+    QSettings.setDefaultFormat(QSettings.IniFormat)
+    QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp))
+    QSettings.setPath(QSettings.IniFormat, QSettings.SystemScope, str(tmp))
+
+
+def _no_modal_dialogs():
+    """An unexpected modal box would block an offscreen run forever: fail instead."""
+    from PyQt5.QtWidgets import QDialog, QMessageBox
+
+    def refuse(self, *args, **kwargs):
+        text = getattr(self, "text", lambda: "")()
+        raise RuntimeError(f"unexpected modal dialog: {type(self).__name__} {text!r}")
+
+    def refuse_static(*args, **kwargs):
+        raise RuntimeError(f"unexpected message box: {args[1:3]!r}")
+
+    QDialog.exec_ = refuse
+    QDialog.exec = refuse
+    for name in ("critical", "warning", "information", "question"):
+        setattr(QMessageBox, name, staticmethod(refuse_static))
+
+
+def _gui_open_once(app, blf, dbc, *, warm, log):
+    """Selected file -> channels registered, dialogs answered instantly (A1/A2).
+
+    Excluded as user dwell time: the DBC candidate confirmation and, for
+    files over the heavy-load threshold, the size confirmation.
+    """
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    window = MainWindow()
+    coordinator = window._imports
+    try:
+        window.show()
+        window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
+        window._ask_blf_dbc_candidate_action = lambda *_a, **_k: "use"
+        window._remember_blf_dbc_paths = lambda *_a, **_k: None
+        window._confirm_heavy_load = lambda *_a, **_k: True
+        window.confirm_leave_unsaved_project = lambda *_a, **_k: True
+        deadline = time.monotonic() + 60
+        if warm:
+            if coordinator._prewarm is None:
+                # enable_prewarm() skips offscreen platforms; install the same
+                # idle reader the app creates on a real screen.
+                from mf4_analyzer.io.import_process import MdfImportPrewarm
+
+                coordinator._prewarm = MdfImportPrewarm()
+            while True:
+                prewarm = coordinator._prewarm
+                if prewarm is not None and prewarm.accepts("scan_can_log"):
+                    break
+                if prewarm is None or not prewarm.running:
+                    coordinator.prepare_open()
+                app.processEvents()
+                time.sleep(0.01)
+                if time.monotonic() > deadline:
+                    raise RuntimeError("prewarmed reader never became ready")
+        else:
+            coordinator._start_prewarm = lambda: None
+            coordinator._prewarm_timer.stop()
+            prewarm = coordinator._prewarm
+            if prewarm is not None:
+                prewarm.discard()
+                while prewarm.running and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(0.01)
+        log.take()
+        before = len(window.files)
+        started = time.perf_counter()
+        window._open_paths([str(blf)])
+        app.processEvents()
+        while coordinator.busy or (len(window.files) == before
+                                   and time.perf_counter() - started < 1.0):
+            app.processEvents()
+            time.sleep(0.002)
+            if time.perf_counter() - started > 600:
+                raise RuntimeError("open did not finish within 600 s")
+        elapsed = time.perf_counter() - started
+        if len(window.files) == before:
+            failures = [r for r in log.records if "failed" in r or "code=" in r]
+            return {"seconds": round(elapsed, 3), "error": failures[-3:] or ["no file registered"],
+                    "calls": log.take()}
+        fd = next(iter(window.files.values()))
+        return {"seconds": round(elapsed, 3), "channels": len(fd.channels), "calls": log.take()}
+    finally:
+        if coordinator._prewarm is not None:
+            coordinator._prewarm.close()
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+
+
+def _broker_cancel(method, blf, dbc, after_s):
+    from mf4_analyzer.io.import_process import ImportProcessError, run_import
+
+    kwargs = {"dbc_paths": [str(dbc)]} if method == "load_can_log" else {}
+    started = time.monotonic()
+    marks = {}
+
+    def cancel_check():
+        if time.monotonic() - started >= after_s:
+            marks.setdefault("cancel", time.monotonic())
+            return True
+        return False
+
+    try:
+        run_import(method, blf, kwargs=kwargs, cancel_check=cancel_check)
+    except ImportProcessError as exc:
+        end = time.monotonic()
+        return {"method": method, "cancel_after_s": after_s, "code": exc.code,
+                "cancel_to_return_s": round(end - marks.get("cancel", end), 3)}
+    return {"method": method, "cancel_after_s": after_s, "code": "finished-before-cancel"}
+
+
+def _broker_progress(method, blf, dbc):
+    from mf4_analyzer.io.import_process import run_import
+
+    kwargs = {"dbc_paths": [str(dbc)]} if method == "load_can_log" else {}
+    seen = []
+    run_import(method, blf, kwargs=kwargs,
+               progress_callback=lambda fraction, phase=None: seen.append(float(fraction)))
+    fractions = [f for f in seen if f >= 0]
+    return {"method": method, "updates": len(fractions),
+            "monotonic": all(a <= b for a, b in zip(fractions, fractions[1:])),
+            "max_fraction": max(fractions, default=None)}
+
+
+def cmd_timing(args) -> int:
+    import tempfile
+
+    os.environ.setdefault("TRACELAB_IMPORT_TIMINGS", "1")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PyQt5.QtWidgets import QApplication
+
+    dbc = Path(args.dbc)
+    files = _blfs(Path(args.blf_dir), args.only)
+    report = {"environment": _environment(), "dbc": dbc.name, "reps": args.reps,
+              "qt_platform": os.environ["QT_QPA_PLATFORM"], "files": {}}
+    app = QApplication.instance() or QApplication([])
+    _no_modal_dialogs()
+    log = _TimingLog()
+    with tempfile.TemporaryDirectory() as tmp:
+        _isolated_settings(tmp)
+        for blf in files:
+            entry = {"size_mib": round(blf.stat().st_size / 2**20, 1), "modes": {}}
+            for mode in ("cold", "warm"):
+                runs = []
+                for _rep in range(args.reps):
+                    runs.append(_gui_open_once(app, blf, dbc, warm=mode == "warm", log=log))
+                    status = "FAILED " + str(runs[-1]["error"])[:300] if "error" in runs[-1] else "ok"
+                    print(f"{blf.name} {mode}: {runs[-1]['seconds']:.2f} s {status}", flush=True)
+                    if "error" in runs[-1]:
+                        break
+                seconds = [r["seconds"] for r in runs if "error" not in r]
+                entry["modes"][mode] = {
+                    "median_s": statistics.median(seconds) if seconds else None,
+                    "max_s": max(seconds) if seconds else None,
+                    "failed": sum("error" in r for r in runs), "runs": runs}
+            if args.memory:
+                entry["peak"] = [_child_peak(m, blf, dbc) for m in ("scan_can_log", "load_can_log")]
+                print(f"{blf.name} peak: {entry['peak']}", flush=True)
+            if args.cancel:
+                entry["cancel"] = [_broker_cancel("scan_can_log", blf, dbc, args.cancel),
+                                   _broker_cancel("load_can_log", blf, dbc, args.cancel_load)]
+                entry["progress"] = [_broker_progress(m, blf, dbc)
+                                     for m in ("scan_can_log", "load_can_log")]
+                print(f"{blf.name} cancel: {entry['cancel']} progress: {entry['progress']}", flush=True)
+            report["files"][blf.name] = entry
+            if args.output:
+                Path(args.output).write_text(json.dumps(report, indent=1, ensure_ascii=False),
+                                             encoding="utf-8")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -388,6 +663,17 @@ def main(argv=None) -> int:
     p.add_argument("--only", nargs="*")
     p.add_argument("--skip-raw", action="store_true")
     p.set_defaults(func=cmd_compare)
+    p = sub.add_parser("timing")
+    p.add_argument("--blf-dir", default=str(DEFAULT_BLF_DIR))
+    p.add_argument("--dbc", default=str(DEFAULT_DBC_DIR / "SBW_PPV_PCAN1_V5.0_250826.dbc"))
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--reps", type=int, default=5)
+    p.add_argument("--memory", action="store_true", help="child peak memory (A8)")
+    p.add_argument("--cancel", type=float, default=0.0,
+                   help="cancel scan after N s and load after --cancel-load s (A9)")
+    p.add_argument("--cancel-load", type=float, default=4.0)
+    p.add_argument("--output")
+    p.set_defaults(func=cmd_timing)
     p = sub.add_parser("channels")
     p.add_argument("--blf-dir", default=str(DEFAULT_BLF_DIR))
     p.add_argument("--only", nargs="*")

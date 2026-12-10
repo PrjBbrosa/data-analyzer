@@ -18,9 +18,19 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import numpy as np
-import pandas as pd
 
 from .channel_frame import ChannelFrame, UnsupportedChannelFrameOperation
+
+
+def _pandas():
+    """pandas only for the explicit DataFrame views of a LazyZohFrame.
+
+    Importing it costs about 0.5 s per import child; scanning, probing and
+    decoding a CAN log never needs it.
+    """
+    import pandas
+
+    return pandas
 
 _LOG = logging.getLogger(__name__)
 
@@ -381,9 +391,9 @@ class LazyZohFrame(ChannelFrame):
     def to_pandas(self):
         arrays = [self._materialize(name) for name in self._column_names]
         if not arrays:
-            return pd.DataFrame(columns=self._column_names)
+            return _pandas().DataFrame(columns=self._column_names)
         stacked = np.column_stack([np.asarray(arr, dtype=np.float64) for arr in arrays])
-        return pd.DataFrame(stacked, columns=list(self._column_names))
+        return _pandas().DataFrame(stacked, columns=list(self._column_names))
 
     def is_lazy(self):
         """True only while some column is still an unmaterialized series.
@@ -402,7 +412,7 @@ class LazyZohFrame(ChannelFrame):
 
     @property
     def columns(self):
-        return pd.Index(self._column_names)
+        return _pandas().Index(self._column_names)
 
     def __len__(self):
         return self.row_count()
@@ -422,8 +432,8 @@ class LazyZohFrame(ChannelFrame):
 
     def __getitem__(self, key):
         if isinstance(key, list):
-            return pd.DataFrame({name: self._materialize(name) for name in key})
-        return pd.Series(self._materialize(key), name=key)
+            return _pandas().DataFrame({name: self._materialize(name) for name in key})
+        return _pandas().Series(self._materialize(key), name=key)
 
     def __setitem__(self, key, value):
         arr = np.asarray(value, dtype=np.float64).reshape(-1)
@@ -1136,6 +1146,9 @@ def _raw_blf_columns(columns, t0, progress_callback=None):
     _emit_progress(progress_callback, 0, 1000)
     if n == 0:
         raise ValueError("BLF 帧不含可解析的数据字节")
+    from .import_limits import get_import_budget
+
+    budget = get_import_budget()
     order = np.argsort(columns.ids, kind="stable")
     unique_ids, group_starts = np.unique(columns.ids[order], return_index=True)
     group_ends = np.r_[group_starts[1:], n]
@@ -1151,6 +1164,8 @@ def _raw_blf_columns(columns, t0, progress_callback=None):
         lengths = columns.lengths[rows].astype(np.int64)
         width = int(lengths.max()) if rows.size else 0
         if width:
+            # One float64 column per payload byte plus the id's time array.
+            budget.reserve(8 * rows.size * (width + 1), label="CAN raw byte channels")
             ts = columns.times[rows]
             gather = columns.offsets[rows][:, None] + np.arange(width)
             inside = np.arange(width) < lengths[:, None]

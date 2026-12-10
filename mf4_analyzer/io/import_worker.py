@@ -71,7 +71,29 @@ def _publish(path, payload):
     temporary.replace(path)
 
 
+_CAN_LOG_METHODS = frozenset({
+    "scan_can_log", "probe_can_summary", "load_can_log",
+    "load_blf", "load_blf_dataframe", "probe_blf_dbc",
+})
+
+
+def _skip_python_can_mf4_writer():
+    """Keep ``import cantools`` from loading asammdf in a CAN import child.
+
+    cantools always imports its ``tester``, which imports python-can, whose
+    ``can.io.mf4`` writer imports asammdf if it is installed: about 1.3 s
+    per child on Windows, for a writer nothing here uses. python-can treats
+    asammdf as optional (``ImportError`` disables only its MF4 IO). A child
+    serves one request and exits, so marking asammdf absent is confined to
+    it. A prewarmed child that already loaded asammdf is left alone.
+    """
+    if "asammdf" not in sys.modules and "can" not in sys.modules:
+        sys.modules["asammdf"] = None
+
+
 def _dispatch(method, path, kwargs, progress, cancel_check=None):
+    if method in _CAN_LOG_METHODS:
+        _skip_python_can_mf4_writer()
     from .loader import DataLoader
     if method == "probe_mdf":
         from .source_adapters import SourceAdapterRegistry, _probe_mdf

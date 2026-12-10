@@ -335,3 +335,23 @@ def test_unsorted_timestamps_match(tmp_path):
     frames = [(t + rng.uniform(-.01, .01), aid, data) for t, aid, data in frames]
     new, old = _both(frames, _dbc(tmp_path))
     _assert_same_result(new, old)
+
+
+def test_decode_admits_its_output_before_materializing_it(tmp_path):
+    """A log whose decoded signals exceed the budget is refused with a reason."""
+    from mf4_analyzer.io import blf_format
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
+
+    dbc = _dbc(tmp_path)
+
+    frames = [(k * 0.001, 0x100, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7])) for k in range(4000)]
+    columns = CanFrameColumns.from_frames(frames)
+    for decode in (
+        lambda: blf_format._decode_blf_columns(columns, [str(dbc)], 0.0),
+        lambda: blf_format._raw_blf_columns(columns, 0.0),
+    ):
+        limits = ImportLimits(max_memory_bytes=64 * 1024, max_output_bytes=32 * 1024)
+        with budget_context(limits), pytest.raises(ImportResourceError) as caught:
+            decode()
+        assert "CAN" in str(caught.value)

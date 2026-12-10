@@ -26,11 +26,11 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 from typing import Any
 import uuid
 
 import numpy as np
-import pandas as pd
 
 from .blf_format import LazyZohFrame
 
@@ -329,7 +329,10 @@ class _Writer:
             self.files.append(spec)
             return {"kind": "scalar" if isinstance(value, np.generic) else "array",
                     "file": len(self.files) - 1, "writeable": bool(array.flags.writeable)}
-        if type(value) is pd.DataFrame:
+        # pandas is imported lazily: a CAN or array result never needs it, and
+        # no pandas object can exist before something imported pandas.
+        pd = sys.modules.get("pandas")
+        if pd is not None and type(value) is pd.DataFrame:
             # iloc/items construct Series and pandas may deepcopy attrs for
             # each column, including a WWT record store's entire sample arrays.
             # This pandas iterator exposes column buffers without finalization.
@@ -338,10 +341,10 @@ class _Writer:
             self.charge(numeric=sum(a.nbytes for a in arrays))
             return {"kind": "frame", "columns": encode(value.columns), "index": encode(value.index),
                     "arrays": [encode(a) for a in arrays], "attrs": encode(value.attrs)}
-        if type(value) is pd.RangeIndex:
+        if pd is not None and type(value) is pd.RangeIndex:
             return {"kind": "range", "start": value.start, "stop": value.stop,
                     "step": value.step, "name": encode(value.name)}
-        if type(value) in (pd.Index, pd.MultiIndex):
+        if pd is not None and type(value) in (pd.Index, pd.MultiIndex):
             numeric = not isinstance(value, pd.MultiIndex) and value.dtype.kind in "biufcmM"
             return {"kind": "multiindex" if isinstance(value, pd.MultiIndex) else "index",
                     "values": encode(value.to_numpy(copy=False) if numeric else value.tolist()),
@@ -709,6 +712,8 @@ class _Reader:
             _require(type(values) is dict and set(values) == {f.name for f in fields(cls)},
                      "dataclass field mismatch")
             return cls(**{name: decode(value) for name, value in values.items()})
+        if kind in ("range", "index", "multiindex", "frame"):
+            import pandas as pd
         if kind == "range":
             start, stop, step = node["start"], node["stop"], node["step"]
             _require(all(type(x) is int and abs(x) <= np.iinfo(np.intp).max

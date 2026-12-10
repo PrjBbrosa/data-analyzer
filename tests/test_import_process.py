@@ -1226,3 +1226,21 @@ def test_worker_hands_can_readers_a_cancel_check_that_stops_the_read(tmp_path):
                            ("load_can_log", {"dbc_paths": [str(dbc)]})):
         with pytest.raises(Stop):
             worker._dispatch(method, blf, dict(kwargs), lambda *a, **k: None, cancel)
+
+
+def test_can_child_decodes_without_loading_asammdf(tmp_path):
+    """python-can's optional MF4 writer must not cost every CAN child an asammdf import."""
+    blf, dbc = _can_log(tmp_path)
+    script = (
+        "import sys\n"
+        "from mf4_analyzer.io import import_worker as worker\n"
+        "result = worker._dispatch('load_can_log', sys.argv[1], {'dbc_paths': [sys.argv[2]]},\n"
+        "                          lambda *a, **k: None)\n"
+        "assert 'EngineSpeed' in result[1], result[1]\n"
+        "assert sys.modules.get('asammdf') is None\n"
+        "print('ok', 'cantools' in sys.modules)\n"
+    )
+    out = subprocess.run([sys.executable, "-c", script, str(blf), str(dbc)],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split() == ["ok", "True"]
