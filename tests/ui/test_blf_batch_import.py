@@ -1,4 +1,4 @@
-"""One-event BLF batch import: DBC scope and one-read decode guarantees."""
+"""One-event BLF batch import: DBC scope and two-stage (scan, decode) read guarantees."""
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +12,12 @@ from mf4_analyzer.ui_kit import load_stylesheet
 from mf4_analyzer.io import DataLoader
 from mf4_analyzer.io.blf_format import BlfDbcProbe
 from tests._helpers.blf_factory import write_raw_blf, write_sample_blf, write_two_message_dbc
+
+
+def _summary(frames):
+    from mf4_analyzer.io.can_columns import CanFrameColumns, summarize_columns
+
+    return summarize_columns(CanFrameColumns.from_frames(frames), fingerprint=(1, 2))
 
 
 def _prepare_batch(tmp_path):
@@ -58,25 +64,34 @@ def test_batch_dbc_is_confirmed_once_and_each_blf_is_read_once(
     monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
     monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(dbc)])
 
-    original_read = DataLoader.read_blf_frames
-    reads = []
+    original_scan = DataLoader.scan_can_log
+    original_load = DataLoader.load_can_log
+    scans, loads = [], []
 
-    def count_reads(path, **_kwargs):
-        reads.append(str(path))
-        return original_read(path)
+    def count_scans(path, **kwargs):
+        scans.append(str(path))
+        return original_scan(path, **kwargs)
 
-    monkeypatch.setattr(DataLoader, "read_blf_frames", staticmethod(count_reads))
+    def count_loads(path, **kwargs):
+        loads.append(str(path))
+        return original_load(path, **kwargs)
+
+    monkeypatch.setattr(DataLoader, "scan_can_log", staticmethod(count_scans))
+    monkeypatch.setattr(DataLoader, "load_can_log", staticmethod(count_loads))
     monkeypatch.setattr(
         DataLoader,
         "load_blf",
-        staticmethod(lambda *args, **kwargs: pytest.fail("batch must decode supplied frames")),
+        staticmethod(lambda *args, **kwargs: pytest.fail("batch must use the two-stage open")),
     )
 
     window._open_paths([str(first), str(second)])
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
     assert len(window.files) == 2
-    assert reads == [str(first), str(second)]
+    # Two-stage open (spec 2026-12-10 D2): one scan for the shared-DBC probe,
+    # one decode read; probing never rereads the file.
+    assert scans == [str(first), str(second)]
+    assert loads == [str(first), str(second)]
     assert all("EngineSpeed" in fd.channels for fd in window.files.values())
 
 
@@ -229,14 +244,15 @@ def test_mixed_import_registers_in_original_order_with_one_shared_dbc_choice(
         "_prompt_blf_dbc",
         lambda path: prompts.append(path) or [str(tmp_path / "bus.dbc")],
     )
+    def scan(_path, probe_dbc_sets=None, **_kwargs):
+        # The shared DBC is probed inside the scan child (follow-up T4 (a)).
+        return {"summary": _summary([(0.0, 1, b"\x00")]),
+                "probes": [SimpleNamespace(is_match=True) for _ in probe_dbc_sets]}
+
+    monkeypatch.setattr(DataLoader, "scan_can_log", staticmethod(scan))
     monkeypatch.setattr(
         DataLoader,
-        "read_blf_frames",
-        staticmethod(lambda *_args, **_kwargs: [(0.0, 1, b"\x00")]),
-    )
-    monkeypatch.setattr(
-        DataLoader,
-        "probe_blf_dbc_frames",
+        "probe_can_summary",
         staticmethod(lambda *_args, **_kwargs: SimpleNamespace(is_match=True)),
     )
     def record_steps(request, path, **kwargs):
@@ -358,14 +374,11 @@ def test_candidate_probe_deduplicates_sets_and_leaves_overflow_unverified(
 
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_blf_dbc_frames",
+        "probe_blf_dbc",
         staticmethod(probe_frames),
     )
-    frames = [(float(index), index, b"\x00") for index in range(1, 7)]
 
-    candidates = subject._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf", frames=frames,
-    )
+    candidates = subject._probe_blf_dbc_candidates(tmp_path / "sample.blf")
 
     assert len(probes) == 3
     assert len(candidates) == 5
@@ -395,8 +408,8 @@ def _local_import_broker(monkeypatch):
 
     def run(method, path, *, kwargs=None, cancel_check=None, progress_callback=None, limits=None):
         options = dict(kwargs or {})
-        if method in {"load_blf_frames", "probe_blf_dbc_frames"}:
-            path = options.pop("frames")
+        if method == "probe_can_summary":
+            path = options.pop("summary")
         if progress_callback:
             progress_callback(-1.0, "读取表格" if method == "load_csv" else "读取数据")
         return getattr(DataLoader, method)(path, **options)

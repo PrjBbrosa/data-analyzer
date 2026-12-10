@@ -482,3 +482,74 @@ def test_head_hdf_once_policy_exact_boundary_and_default_ceiling():
         dict(payload, head_hdf_memory=dict(payload["head_hdf_memory"], read=2**63)),
     ):
         assert limits.parse_resource_envelope(modified).head_hdf_memory is None
+
+
+# ---------------------------------------------------------------------------
+# CAN log decode budget wording (follow-up plan 2026-12-10 T5)
+# ---------------------------------------------------------------------------
+
+_MIB = 1024 ** 2
+
+
+def test_can_pre_check_checks_both_the_budget_and_the_output_limit():
+    from mf4_analyzer.io.import_limits import can_decode_budget_refusal
+
+    limits = ImportLimits(max_memory_bytes=1000 * _MIB, max_output_bytes=500 * _MIB)
+    assert can_decode_budget_refusal(400 * _MIB, 900 * _MIB, limits) is None
+    assert can_decode_budget_refusal(None, 900 * _MIB, limits) is None
+    over_output = can_decode_budget_refusal(600 * _MIB, 900 * _MIB, limits)
+    assert over_output.requested == 1200 * _MIB      # twice the output: output limit is half
+    assert over_output.limit == 1000 * _MIB
+    over_memory = can_decode_budget_refusal(100 * _MIB, 1100 * _MIB, limits)
+    assert over_memory.requested == 1100 * _MIB
+    assert over_memory.code == "resource_limit"
+
+
+def test_can_pre_check_text_names_size_limit_and_free_memory():
+    from mf4_analyzer.io.import_limits import can_decode_budget_refusal, resource_user_text
+
+    limits = ImportLimits(max_memory_bytes=412 * _MIB, max_output_bytes=206 * _MIB)
+    text = resource_user_text(can_decode_budget_refusal(734 * _MIB, 1100 * _MIB, limits))
+    assert text == (
+        "本次未导入此文件。这份 CAN 日志按所选 DBC 解码需要约 1,468 MiB 导入内存"
+        "（其中解码结果约 734 MiB），按当前空闲内存，单次导入最多约 412 MiB。"
+        "关闭其他程序、空闲内存达到约 5.8 GB 后再打开即可；也可以换成只含所需报文的 DBC。")
+
+
+def test_can_log_that_cannot_fit_the_capped_budget_says_so():
+    from mf4_analyzer.io.import_limits import can_decode_budget_refusal, resource_user_text
+
+    limits = ImportLimits(max_memory_bytes=2048 * _MIB, max_output_bytes=1024 * _MIB)
+    text = resource_user_text(can_decode_budget_refusal(1500 * _MIB, 1100 * _MIB, limits))
+    assert "空闲内存再多也不会提高" in text and "只含所需报文的 DBC" in text
+    assert "GB" not in text
+
+
+@pytest.mark.parametrize("label", [
+    "CAN decoded signals", "CAN retained frames", "CAN retained frames (assembly)",
+    "CAN decode working set (largest message)",
+])
+def test_can_decode_child_refusal_reads_like_the_pre_check_only_for_can_decodes(label):
+    from mf4_analyzer.io.import_limits import resource_user_text
+
+    refused = ImportResourceError(label, 2_101_253_601, 1_683_915_776)
+    can_text = resource_user_text(refused, can_log_decode=True)
+    assert can_text.startswith("本次未导入此文件。这份 CAN 日志按所选 DBC 解码至少需要约 2,004 MiB")
+    assert "约 7.9 GB 以上后再打开" in can_text
+    # The same ledger refusal outside a CAN decode keeps the general wording.
+    assert resource_user_text(refused) == (
+        "本次未导入此文件。预计导入资源需求约2004 MiB，当前预算约1606 MiB。\n"
+        "可关闭不需要的来源或其他占用内存的程序，再重新检查。重新检查后仍可能无法导入。")
+
+
+def test_can_decode_output_transfer_refusal_explains_without_numbers():
+    from mf4_analyzer.io.import_limits import (
+        output_transfer_envelope, parse_resource_envelope, resource_user_text,
+    )
+
+    facts = parse_resource_envelope(output_transfer_envelope(phase="transfer"))
+    error = type("Failure", (), {"code": "resource_limit", "resource": facts})()
+    text = resource_user_text(error, message="", can_log_decode=True)
+    assert "CAN 日志" in text and "空闲内存" in text and "只含所需报文的 DBC" in text
+    assert "输出上限" in resource_user_text(error, message="")
+    assert "CAN" not in resource_user_text(error, message="")

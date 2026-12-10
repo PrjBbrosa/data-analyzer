@@ -41,6 +41,9 @@ ASC_PHASE_PREFLIGHT = "预检"
 ASC_PHASE_FAST = "快速解析"
 ASC_PHASE_FALLBACK = "兼容解析重试"
 _WORK_PERCENT_MAX = 99
+# Estimated Python bytes per retained frame beyond its payload: the
+# (float, int, bytes) tuple and its objects, plus the channel list slot.
+_RETAINED_FRAME_BYTES = 200
 _PREFLIGHT_PERCENT_MAX = 2
 
 
@@ -61,7 +64,12 @@ class AscParseCancelled(RuntimeError):
 
 @dataclass(frozen=True)
 class AscParseOutcome:
-    """Single result object shared by UI, Batch, and the ASC reader."""
+    """Single result object shared by UI, Batch, and the ASC reader.
+
+    ``channels[k]`` is the 0-based CAN channel of ``frames[k]`` (python-can
+    numbering: ASC channel ``1`` is ``0``, as in the BLF columns), so the
+    cross-channel diagnostic works for ASC too.
+    """
 
     frames: tuple
     backend: str
@@ -70,6 +78,7 @@ class AscParseOutcome:
     warning: str | None = None
     diagnostic_context: dict = field(default_factory=dict)
     cancelled: bool = False
+    channels: tuple = ()
 
     @property
     def frame_count(self) -> int:
@@ -88,6 +97,7 @@ class _FastScanResult:
     frames: list | None
     bytes_seen: int
     fallback_reason: AscFallbackReason | None = None
+    channels: list | None = None
 
 
 def sniff_canoe_asc(path) -> bool:
@@ -152,6 +162,9 @@ def _parse_asc_canfd_tokens(tokens, timestamp, base):
     # [ts, CANFD, channel, dir|ErrorFrame, id, name_or_brs, ...]
     if len(tokens) < 5:
         return None
+    if not tokens[2].isdigit():
+        # python-can reads the channel with int(); let it decide.
+        return None
     if tokens[3].lower() == "errorframe":
         return "skip"
     rest = tokens[5:]
@@ -173,10 +186,12 @@ def _parse_asc_canfd_tokens(tokens, timestamp, base):
         aid = _parse_asc_can_id(tokens[4], base)
     except ValueError:
         return None
-    return (timestamp, aid, payload)
+    return (timestamp, aid, payload, int(tokens[2]) - 1)
 
 
 def _parse_asc_data_line(tokens, base):
+    """``(timestamp, id, payload, channel)`` with a 0-based channel, ``"skip"``
+    for lines that are not data frames, or ``None`` for unsupported syntax."""
     if len(tokens) < 2:
         return None
     try:
@@ -215,7 +230,7 @@ def _parse_asc_data_line(tokens, base):
         aid = _parse_asc_can_id(tokens[2], base)
     except ValueError:
         return None
-    return (timestamp, aid, payload)
+    return (timestamp, aid, payload, int(channel) - 1)
 
 
 def _asc_file_size(fp) -> int:
@@ -438,6 +453,7 @@ def _log_fallback(reason: AscFallbackReason | None, bytes_consumed: int):
 
 def _outcome(
     frames,
+    channels,
     *,
     backend: str,
     fallback_reason: AscFallbackReason | None = None,
@@ -454,6 +470,7 @@ def _outcome(
         )
     return AscParseOutcome(
         frames=tuple(frames or ()),
+        channels=tuple(channels or ()),
         backend=backend,
         fallback_reason=fallback_reason,
         bytes_consumed_before_fallback=int(bytes_consumed_before_fallback),
@@ -479,6 +496,7 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
     frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
     retained_bytes = 0
     frames = []
+    channels = []
     bytes_seen = 0
     last_reported = 0
     try:
@@ -505,9 +523,11 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
                             AscFallbackReason.UNSUPPORTED_SYNTAX,
                         )
                     continue
-                retained_bytes += 192 + len(parsed[2])
+                timestamp, aid, payload, channel = parsed
+                retained_bytes += _RETAINED_FRAME_BYTES + len(payload)
                 frame_budget.admit(retained_bytes)
-                frames.append(parsed)
+                frames.append((timestamp, aid, payload))
+                channels.append(channel)
                 if report_progress and (
                     len(frames) == 1 or len(frames) % 512 == 0
                 ):
@@ -521,7 +541,7 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
         return _FastScanResult(
             None, bytes_seen, AscFallbackReason.FAST_READ_FAILED,
         )
-    return _FastScanResult(frames, bytes_seen, None)
+    return _FastScanResult(frames, bytes_seen, None, channels)
 
 
 def _read_asc_frames_python_can(
@@ -537,6 +557,7 @@ def _read_asc_frames_python_can(
     frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
     retained_bytes = 0
     frames = []
+    channels = []
     reader = ASCReader(str(fp))
     report_progress = callable(progress_callback)
     total_bytes = 1
@@ -563,11 +584,12 @@ def _read_asc_frames_python_can(
                 )
             if msg.is_error_frame or msg.is_remote_frame:
                 continue
-            retained_bytes += 192 + len(msg.data)
+            retained_bytes += _RETAINED_FRAME_BYTES + len(msg.data)
             frame_budget.admit(retained_bytes)
             frames.append(
                 (float(msg.timestamp), int(msg.arbitration_id), bytes(msg.data))
             )
+            channels.append(int(msg.channel))
     except AscParseCancelled:
         raise
     finally:
@@ -579,7 +601,7 @@ def _read_asc_frames_python_can(
                 pass
     if report_progress:
         _emit_progress(progress_callback, total_bytes, total_bytes)
-    return frames
+    return frames, channels
 
 
 def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
@@ -601,7 +623,7 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
 
     if not preflight.supported:
         _log_fallback(preflight.reason, preflight.bytes_read)
-        frames = _read_asc_frames_python_can(
+        frames, channels = _read_asc_frames_python_can(
             fp,
             progress_callback=coordinator.as_callback(),
             cancel_check=cancel_check,
@@ -609,6 +631,7 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
         )
         outcome = _outcome(
             frames,
+            channels,
             backend=ASC_BACKEND_PYTHON_CAN,
             fallback_reason=preflight.reason,
             bytes_consumed_before_fallback=preflight.bytes_read,
@@ -623,13 +646,13 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
         _frame_budget=frame_budget,
     )
     if fast.frames is not None:
-        outcome = _outcome(fast.frames, backend=ASC_BACKEND_FAST)
+        outcome = _outcome(fast.frames, fast.channels, backend=ASC_BACKEND_FAST)
         coordinator.complete()
         return outcome
 
     _log_fallback(fast.fallback_reason, fast.bytes_seen)
     coordinator.enter_fallback()
-    frames = _read_asc_frames_python_can(
+    frames, channels = _read_asc_frames_python_can(
         fp,
         progress_callback=coordinator.as_callback(),
         cancel_check=cancel_check,
@@ -637,6 +660,7 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
     )
     outcome = _outcome(
         frames,
+        channels,
         backend=ASC_BACKEND_PYTHON_CAN,
         fallback_reason=fast.fallback_reason,
         bytes_consumed_before_fallback=fast.bytes_seen,
@@ -653,8 +677,9 @@ def _read_asc_frames(
     Classic and CAN FD data lines are parsed in-process after a bounded
     preflight. Formats the fast path does not recognize fall back to
     python-can's ``ASCReader`` (default parameters; timestamps stay
-    measurement-relative). Error/remote frames are dropped, matching
-    ``_read_blf_frames``. ``SV:`` system-variable lines are skipped.
+    measurement-relative). Error/remote frames are dropped, matching the
+    BLF reader (``can_columns.read_blf_columns``). ``SV:`` system-variable
+    lines are skipped.
 
     ``warning_callback``, when given, receives ``outcome.warning`` (a single
     user-facing string) whenever the read fell back to python-can — the

@@ -177,26 +177,15 @@ def test_head_rpm_injection_admitted_before_interp(tmp_path, monkeypatch):
     assert interp_calls
 
 
-def test_can_frame_batch_retains_warnings_and_legacy_callback(tmp_path, monkeypatch):
-    from mf4_analyzer.io.can_frames import CanFrameBatch
+def test_asc_columns_retain_the_reader_warning(tmp_path, monkeypatch):
     original = [(1., 123, b"\x01")]
-    observed = []
-    def read(path, *, progress_callback, warning_callback):
-        warning_callback("compatibility reader used")
-        return original
-    monkeypatch.setattr("mf4_analyzer.io.asc_can_format._read_asc_frames", read)
-    frames = DataLoader.read_blf_frames(tmp_path / "sample.asc", warning_callback=observed.append)
-    assert isinstance(frames, list) and isinstance(frames, CanFrameBatch)
-    assert frames == original and frames[0] == original[0]
-    assert frames.warnings == ("compatibility reader used",)
-    assert observed == ["compatibility reader used"]
-
-
-def test_blf_frame_batch_has_empty_warnings(tmp_path, monkeypatch):
-    monkeypatch.setattr("mf4_analyzer.io.blf_format._read_blf_frames",
-                        lambda *a, **k: [(1., 123, b"\x01")])
-    frames = DataLoader.read_blf_frames(tmp_path / "sample.blf")
-    assert isinstance(frames, list) and frames.warnings == ()
+    def read(path, *, progress_callback=None, cancel_check=None):
+        return SimpleNamespace(frames=tuple(original), channels=(0,),
+                               warning="compatibility reader used")
+    monkeypatch.setattr("mf4_analyzer.io.asc_can_format.read_asc_outcome", read)
+    columns = DataLoader.read_can_log_columns(tmp_path / "sample.asc")
+    assert list(columns) == original
+    assert columns.warnings == ("compatibility reader used",)
 
 
 @pytest.mark.parametrize("kind", ["blf", "asc-fast", "asc-fallback"])
@@ -208,7 +197,12 @@ def test_can_frame_budget_stops_accumulation(tmp_path, monkeypatch, kind):
     if kind == "asc-fast":
         _write_asc(path, [_classic_line(1.), _classic_line(2.)])
         monkeypatch.setattr("mf4_analyzer.io.asc_can_format._read_asc_frames_python_can", _forbidden)
-        read = DataLoader.read_blf_frames
+        read = DataLoader.read_can_log_columns
+    elif kind == "blf":
+        from tests._helpers.blf_factory import can_message_obj, write_blf_objects
+        path = write_blf_objects(tmp_path / "sample.blf", [
+            can_message_obj(123, b"12345678", timestamp=k) for k in range(100)])
+        read = DataLoader.read_can_log_columns
     else:
         class Reader:
             stopped = False
@@ -220,12 +214,11 @@ def test_can_frame_budget_stops_accumulation(tmp_path, monkeypatch, kind):
                     yield can.Message(timestamp=float(i), arbitration_id=123, data=b"12345678")
             def stop(self):
                 Reader.stopped = True
-        monkeypatch.setattr(can.io, "BLFReader" if kind == "blf" else "ASCReader", Reader)
-        path = path.with_suffix(".blf") if kind == "blf" else path
-        read = DataLoader.read_blf_frames if kind == "blf" else _read_asc_frames_python_can
+        monkeypatch.setattr(can.io, "ASCReader", Reader)
+        read = _read_asc_frames_python_can
     with budget_context(_limits(200)), pytest.raises(ImportResourceError):
         read(path)
-    if kind != "asc-fast":
+    if kind == "asc-fallback":
         assert Reader.stopped
 
 
@@ -275,9 +268,10 @@ def test_can_fallback_reuses_discarded_fast_frame_budget(tmp_path):
     from tests.test_asc_can_loader import _write_late_unsupported_asc
     path = _write_late_unsupported_asc(tmp_path / "late.asc", classic_before=800, classic_after=20)
     # Every retained payload is 8B, including the x line accepted by the
-    # compatibility reader. The discarded fast prefix isn't another copy.
-    with budget_context(_limits(821 * 200)):
-        frames = DataLoader.read_blf_frames(path)
+    # compatibility reader; each frame also costs 200B of tuple, objects and
+    # channel slot. The discarded fast prefix isn't another copy.
+    with budget_context(_limits(821 * (200 + 8))):
+        frames = DataLoader.read_can_log_columns(path)
     assert len(frames) == 821 and frames.warnings
 
 

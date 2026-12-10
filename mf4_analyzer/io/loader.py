@@ -864,6 +864,7 @@ CSV_LIKE_EXTS = {'.asc', '.csv', '.fdc'}
 # Sentinel matched by ProjectIOMixin when re-raising empty CAN-log reads.
 # Keep loader raises and mixin ``in str(exc)`` checks on the same constant.
 NO_CAN_FRAMES_MESSAGE = "CAN 日志没有可读的数据帧"
+CAN_LOG_CHANGED_MESSAGE = "文件在打开过程中被修改，请重新打开"
 
 
 def _budgeted_table_lines(handle, budget, *, label):
@@ -892,80 +893,165 @@ def _reserve_table_row(budget, width, *, label):
 
 class DataLoader:
     @staticmethod
-    def read_blf_frames(fp, progress_callback=None, *, warning_callback=None):
-        """Read one Vector CAN log (BLF / CANoe ASC) into reusable raw frames.
+    def read_can_log_columns(fp, progress_callback=None, *, cancel_check=None):
+        """Read one CAN log (BLF / CANoe ASC) into :class:`CanFrameColumns`.
 
-        Import coordinators that need to validate a DBC before decoding can
-        keep these frames only for the current file, avoiding a second full
-        reader pass.  Callers must treat the returned tuples as immutable.
-
-        ``warning_callback``, when given, receives a single user-facing
-        string if the CANoe ASC reader had to fall back to python-can
-        (P1-2). It is only ever invoked for the ``.asc`` path; raw BLF reads
-        have no equivalent fallback concept.
+        BLF goes through the numpy reader (spec 2026-12-10 D1). ASC keeps its
+        text parser and converts the finished frame list (D5) with its 0-based
+        channels, so the D4 cross-channel diagnostic covers ASC as well; its
+        fallback warning travels in ``warnings``.
         """
-        from .blf_format import _read_blf_frames
-        from .can_frames import CanFrameBatch
-
-        warnings = []
-
-        def collect_warning(message):
-            warnings.append(message)
-            if callable(warning_callback):
-                warning_callback(message)
+        from .can_columns import CanFrameColumns, read_blf_columns
 
         if Path(fp).suffix.lower() == ".asc":
-            from .asc_can_format import _read_asc_frames
-            frames = _read_asc_frames(
-                fp,
-                progress_callback=progress_callback,
-                warning_callback=collect_warning,
+            from .asc_can_format import read_asc_outcome
+
+            outcome = read_asc_outcome(
+                fp, progress_callback=progress_callback, cancel_check=cancel_check,
+            )
+            warnings = (outcome.warning,) if outcome.warning else ()
+            columns = CanFrameColumns.from_frames(
+                outcome.frames, channels=outcome.channels, warnings=warnings,
             )
         else:
-            frames = _read_blf_frames(fp, progress_callback=progress_callback)
-        if not frames:
+            columns = read_blf_columns(
+                fp, progress_callback=progress_callback, cancel_check=cancel_check,
+            )
+        if not len(columns):
             raise ValueError(NO_CAN_FRAMES_MESSAGE)
-        return CanFrameBatch(frames, warnings=warnings)
+        return columns
 
     @staticmethod
-    def probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_check=None):
-        """Probe a DBC set against already-read CAN-log frames."""
-        from .blf_format import _probe_blf_dbc_frames
+    def scan_can_log(fp, probe_dbc_sets=None, progress_callback=None, cancel_check=None):
+        """First stage of a CAN log open: read once, return a small summary.
 
-        if not frames:
+        The frames stay in this process; the returned
+        :class:`~mf4_analyzer.io.can_columns.CanLogSummary` carries the id
+        histogram, the probe samples, diagnostics and the file fingerprint
+        (spec 2026-12-10 D2).
+
+        ``probe_dbc_sets`` (at most ``AUTO_PROBE_LIMIT`` DBC path lists) asks
+        this same child to probe each set on the summary it just built, which
+        saves the GUI a probe child per open (follow-up plan T4 (a)). The
+        result is then ``{"summary": summary, "probes": [BlfDbcProbe, ...]}``
+        in the order of the sets, each probe exactly what
+        :meth:`probe_can_summary` returns for that summary and set.
+        """
+        from .blf_format import _emit_progress
+        from .can_columns import file_fingerprint, summarize_columns
+
+        sets = DataLoader._can_probe_sets(probe_dbc_sets)
+        read_end = 950 if sets is None else 800
+        fingerprint = file_fingerprint(fp)
+        columns = DataLoader.read_can_log_columns(
+            fp,
+            progress_callback=lambda current, total: _emit_progress(
+                progress_callback, (read_end * current) // max(1, total), 1000,
+            ),
+            cancel_check=cancel_check,
+        )
+        if file_fingerprint(fp) != fingerprint:
+            raise ValueError(CAN_LOG_CHANGED_MESSAGE)
+        summary = summarize_columns(columns, fingerprint=fingerprint)
+        del columns  # the probes need only the summary
+        if sets is None:
+            _emit_progress(progress_callback, 1000, 1000)
+            return summary
+        probes = []
+        span = (990 - read_end) / max(1, len(sets))
+        for index, paths in enumerate(sets):
+            start = read_end + index * span
+
+            def report(current, total, start=start):
+                fraction = min(1.0, current / max(1, total))
+                _emit_progress(progress_callback, int(start + span * fraction), 1000)
+
+            probes.append(DataLoader.probe_can_summary(
+                summary, paths, progress_callback=report, cancel_check=cancel_check,
+            ))
+        _emit_progress(progress_callback, 1000, 1000)
+        return {"summary": summary, "probes": probes}
+
+    @staticmethod
+    def _can_probe_sets(probe_dbc_sets):
+        """Validate ``scan_can_log``'s candidate sets; ``None`` means no probes."""
+        from ..blf_dbc_candidates import AUTO_PROBE_LIMIT
+
+        if probe_dbc_sets is None:
+            return None
+        if not isinstance(probe_dbc_sets, (list, tuple)):
+            raise TypeError("probe_dbc_sets must be a list of DBC path lists")
+        if len(probe_dbc_sets) > AUTO_PROBE_LIMIT:
+            raise ValueError(
+                f"scan_can_log probes at most {AUTO_PROBE_LIMIT} DBC sets, "
+                f"got {len(probe_dbc_sets)}")
+        sets = []
+        for paths in probe_dbc_sets:
+            if (not isinstance(paths, (list, tuple)) or not paths
+                    or not all(isinstance(path, (str, Path)) for path in paths)):
+                raise TypeError("each probe DBC set must be a non-empty list of paths")
+            sets.append([str(path) for path in paths])
+        return sets
+
+    @staticmethod
+    def probe_can_summary(summary, dbc_paths, progress_callback=None, cancel_check=None):
+        """Probe a DBC set against a scan summary; never rereads the file."""
+        from .blf_format import _probe_blf_dbc_summary
+        from .can_columns import CanLogSummary
+
+        if not isinstance(summary, CanLogSummary):
+            raise TypeError("probe_can_summary needs the CanLogSummary from scan_can_log")
+        if summary.total_frames <= 0:
             raise ValueError(NO_CAN_FRAMES_MESSAGE)
-        return _probe_blf_dbc_frames(
-            frames,
+        return _probe_blf_dbc_summary(
+            summary,
             list(dbc_paths or []),
             progress_callback=progress_callback,
             cancel_check=cancel_check,
         )
 
     @staticmethod
-    def load_blf_frames(frames, dbc_paths=None, progress_callback=None):
-        """Decode a CAN-log frame list into a :class:`~mf4_analyzer.io.channel_frame.ChannelFrame`.
+    def load_can_log(fp, dbc_paths=None, fingerprint=None, progress_callback=None,
+                     cancel_check=None):
+        """Second stage: read the log again and decode it (same result as :meth:`load_blf`).
 
-        This is the same semantic path as :meth:`load_blf`; a batch importer
-        supplies its already-read frame list rather than reading the log again.
-        Call :meth:`load_blf_dataframe` when a pandas ``DataFrame`` is required.
+        ``fingerprint`` is the one :meth:`scan_can_log` recorded; a file that
+        changed since then is refused instead of decoded.
         """
-        from .blf_format import _decode_blf_with_dbc, _raw_blf_channels
+        from .can_columns import file_fingerprint
 
-        if not frames:
-            raise ValueError(NO_CAN_FRAMES_MESSAGE)
-        t0 = min(frame[0] for frame in frames)
-        if dbc_paths:
-            return _decode_blf_with_dbc(
-                frames,
-                list(dbc_paths),
-                t0,
-                progress_callback=progress_callback,
-            )
-        return _raw_blf_channels(
-            frames,
-            t0,
-            progress_callback=progress_callback,
+        if fingerprint is not None and tuple(fingerprint) != file_fingerprint(fp):
+            raise ValueError(CAN_LOG_CHANGED_MESSAGE)
+        return DataLoader._load_can_columns(
+            fp, dbc_paths, progress_callback=progress_callback, cancel_check=cancel_check,
+            fingerprint=fingerprint,
         )
+
+    @staticmethod
+    def _load_can_columns(fp, dbc_paths, *, progress_callback, cancel_check, fingerprint=None):
+        from .blf_format import _decode_blf_columns, _emit_progress, _raw_blf_columns
+        from .can_columns import file_fingerprint
+
+        columns = DataLoader.read_can_log_columns(
+            fp,
+            progress_callback=lambda current, total: _emit_progress(
+                progress_callback, (400 * current) // max(1, total), 1000,
+            ),
+            cancel_check=cancel_check,
+        )
+        if fingerprint is not None and tuple(fingerprint) != file_fingerprint(fp):
+            raise ValueError(CAN_LOG_CHANGED_MESSAGE)
+
+        def map_decode(current, total):
+            _emit_progress(progress_callback, 400 + (600 * current) // max(1, total), 1000)
+
+        t0 = float(columns.times.min())
+        if dbc_paths:
+            return _decode_blf_columns(
+                columns, list(dbc_paths), t0,
+                progress_callback=map_decode, cancel_check=cancel_check,
+            )
+        return _raw_blf_columns(columns, t0, progress_callback=map_decode)
 
     @staticmethod
     def load_tdms(fp):
@@ -1251,27 +1337,8 @@ class DataLoader:
         A2L is deliberately not involved: plain CAN signals decode from a DBC,
         which is a separate, lighter database than the XCP-measurement A2L.
         """
-        from .blf_format import _emit_progress
-
-        def map_read(current, total):
-            _emit_progress(
-                progress_callback,
-                (400 * current) // max(1, total),
-                1000,
-            )
-
-        def map_decode(current, total):
-            _emit_progress(
-                progress_callback,
-                400 + (600 * current) // max(1, total),
-                1000,
-            )
-
-        frames = DataLoader.read_blf_frames(fp, progress_callback=map_read)
-        return DataLoader.load_blf_frames(
-            frames,
-            dbc_paths=dbc_paths,
-            progress_callback=map_decode,
+        return DataLoader._load_can_columns(
+            fp, dbc_paths, progress_callback=progress_callback, cancel_check=None,
         )
 
     @staticmethod
@@ -1316,9 +1383,11 @@ class DataLoader:
                 1000,
             )
 
-        frames = DataLoader.read_blf_frames(fp, progress_callback=map_read)
-        return DataLoader.probe_blf_dbc_frames(
-            frames,
+        summary = DataLoader.scan_can_log(
+            fp, progress_callback=map_read, cancel_check=cancel_check,
+        )
+        return DataLoader.probe_can_summary(
+            summary,
             dbc_paths,
             progress_callback=map_probe,
             cancel_check=cancel_check,

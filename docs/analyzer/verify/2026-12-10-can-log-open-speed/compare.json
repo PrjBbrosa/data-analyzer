@@ -1,0 +1,682 @@
+{
+ "environment": {
+  "head": "1daa9b61",
+  "python": "3.12.10",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "date": "2026-12-10 16:43"
+ },
+ "files": {
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L007.blf": {
+   "frames": 0,
+   "issues": [],
+   "stages_s": {
+    "read": 0.005
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 65 × 5，类型 115 × 2"
+   ],
+   "probes_compared": [],
+   "decoded_compared": []
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L029.blf": {
+   "frames": 4691,
+   "issues": [],
+   "stages_s": {
+    "read": 0.009,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 0.034
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 4，类型 31 × 6，类型 65 × 5，类型 115 × 2"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L031.blf": {
+   "frames": 15084,
+   "issues": [],
+   "stages_s": {
+    "read": 0.01,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 0.022
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 14，类型 31 × 16，类型 65 × 5，类型 115 × 2"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L028.blf": {
+   "frames": 122032,
+   "issues": [],
+   "stages_s": {
+    "read": 0.07,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 0.099
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 146，类型 31 × 148，类型 65 × 5，类型 104 × 1，类型 115 × 3"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L032.blf": {
+   "frames": 453403,
+   "issues": [],
+   "stages_s": {
+    "read": 0.291,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 0.364
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 872，类型 31 × 1,302，类型 65 × 5，类型 104 × 80，类型 115 × 7"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L030.blf": {
+   "frames": 797709,
+   "issues": [],
+   "stages_s": {
+    "read": 0.395,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 0.796
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 796，类型 31 × 841，类型 65 × 5，类型 104 × 17，类型 115 × 11"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L014.blf": {
+   "frames": 1716820,
+   "issues": [],
+   "stages_s": {
+    "read": 1.131,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 1.221
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 1,716，类型 31 × 2,366，类型 65 × 5，类型 104 × 268，类型 115 × 12"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L009.blf": {
+   "frames": 8346489,
+   "issues": [],
+   "stages_s": {
+    "read": 4.229,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 6.088
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 8,346，类型 31 × 17,355，类型 65 × 5，类型 104 × 4,016，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L037.blf": {
+   "frames": 8166417,
+   "issues": [],
+   "stages_s": {
+    "read": 4.175,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.219
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 8,166，类型 31 × 82,680，类型 65 × 5，类型 104 × 16,842，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L013.blf": {
+   "frames": 9388500,
+   "issues": [],
+   "stages_s": {
+    "read": 5.17,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.614
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,388，类型 31 × 12,831，类型 65 × 5，类型 104 × 1,505，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L012.blf": {
+   "frames": 9427346,
+   "issues": [],
+   "stages_s": {
+    "read": 5.077,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 7.549
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,428，类型 31 × 13,678，类型 65 × 5，类型 104 × 1,861，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L034.blf": {
+   "frames": 8742919,
+   "issues": [],
+   "stages_s": {
+    "read": 4.536,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 6.921
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 8,742，类型 31 × 87,244，类型 65 × 5，类型 104 × 17,830，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L011.blf": {
+   "frames": 9430477,
+   "issues": [],
+   "stages_s": {
+    "read": 4.671,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 7.317
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,430，类型 31 × 14,762，类型 65 × 5，类型 104 × 2,357，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L027.blf": {
+   "frames": 9376470,
+   "issues": [],
+   "stages_s": {
+    "read": 5.087,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 9.159
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,376，类型 31 × 9,400，类型 65 × 5，类型 104 × 12，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L003.blf": {
+   "frames": 9223018,
+   "issues": [],
+   "stages_s": {
+    "read": 4.913,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.365
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,222，类型 31 × 14,745，类型 65 × 5，类型 104 × 2,431，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L017.blf": {
+   "frames": 9378402,
+   "issues": [],
+   "stages_s": {
+    "read": 4.942,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 9.047
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,378，类型 31 × 13,433，类型 65 × 5，类型 91 × 2，类型 104 × 1,790，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L024.blf": {
+   "frames": 9363767,
+   "issues": [],
+   "stages_s": {
+    "read": 5.266,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 9.416
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,364，类型 31 × 13,039，类型 65 × 5，类型 104 × 1,590，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L021.blf": {
+   "frames": 9360920,
+   "issues": [],
+   "stages_s": {
+    "read": 5.392,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.814
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,360，类型 31 × 13,146，类型 65 × 5，类型 104 × 1,663，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L023.blf": {
+   "frames": 9365040,
+   "issues": [],
+   "stages_s": {
+    "read": 5.291,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 9.042
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,364，类型 31 × 13,149，类型 65 × 5，类型 104 × 1,637，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L033.blf": {
+   "frames": 8744363,
+   "issues": [],
+   "stages_s": {
+    "read": 4.91,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.447
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 8,744，类型 31 × 82,965，类型 65 × 5，类型 104 × 16,845，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L001.blf": {
+   "frames": 9234657,
+   "issues": [],
+   "stages_s": {
+    "read": 5.487,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 9.276
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,234，类型 31 × 13,931，类型 65 × 5，类型 104 × 2,054，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L010.blf": {
+   "frames": 9452192,
+   "issues": [],
+   "stages_s": {
+    "read": 5.373,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 9.076
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,450，类型 31 × 14,988，类型 65 × 5，类型 104 × 2,377，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L020.blf": {
+   "frames": 9364642,
+   "issues": [],
+   "stages_s": {
+    "read": 4.943,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.516
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,364，类型 31 × 13,594，类型 65 × 5，类型 104 × 1,839，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L025.blf": {
+   "frames": 9375878,
+   "issues": [],
+   "stages_s": {
+    "read": 5.079,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.663
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,376，类型 31 × 11,619，类型 65 × 5，类型 104 × 1,007，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L026.blf": {
+   "frames": 9376339,
+   "issues": [],
+   "stages_s": {
+    "read": 4.965,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.716
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,376，类型 31 × 9,558，类型 65 × 5，类型 104 × 75，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L015.blf": {
+   "frames": 9383305,
+   "issues": [],
+   "stages_s": {
+    "read": 5.054,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 9.253
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,382，类型 31 × 12,527，类型 65 × 5，类型 104 × 1,374，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L019.blf": {
+   "frames": 9368888,
+   "issues": [],
+   "stages_s": {
+    "read": 4.969,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.384
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,370，类型 31 × 13,425，类型 65 × 5，类型 104 × 1,757，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L008.blf": {
+   "frames": 9265704,
+   "issues": [],
+   "stages_s": {
+    "read": 4.916,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.712
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,264，类型 31 × 20,521，类型 65 × 5，类型 91 × 2，类型 104 × 5,000，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L005.blf": {
+   "frames": 9261779,
+   "issues": [],
+   "stages_s": {
+    "read": 4.963,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.312
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,262，类型 31 × 17,219，类型 65 × 5，类型 104 × 3,526，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L022.blf": {
+   "frames": 9366614,
+   "issues": [],
+   "stages_s": {
+    "read": 5.099,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.77
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,366，类型 31 × 12,864，类型 65 × 5，类型 104 × 1,546，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L036.blf": {
+   "frames": 8743589,
+   "issues": [],
+   "stages_s": {
+    "read": 4.684,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 7.771
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 8,744，类型 31 × 88,829，类型 65 × 5，类型 104 × 17,870，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L016.blf": {
+   "frames": 9370845,
+   "issues": [],
+   "stages_s": {
+    "read": 4.969,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.244
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,370，类型 31 × 12,679，类型 65 × 5，类型 104 × 1,486，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L002.blf": {
+   "frames": 9230413,
+   "issues": [],
+   "stages_s": {
+    "read": 4.996,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 8.595
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,230，类型 31 × 14,076，类型 65 × 5，类型 104 × 2,144，类型 115 × 8"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L018.blf": {
+   "frames": 9372885,
+   "issues": [],
+   "stages_s": {
+    "read": 4.29,
+    "decode SBW_PPV_PCAN1_V5.0_250826.dbc": 6.882
+   },
+   "warnings": [
+    "已跳过非 CAN 对象：类型 4 × 9,372，类型 31 × 13,485，类型 65 × 5，类型 104 × 1,827，类型 115 × 9"
+   ],
+   "probes_compared": [
+    "LX_PublicCANB_V11.01.00.dbc",
+    "LX_PublicCanA_V11.01.00.dbc",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ],
+   "decoded_compared": [
+    "<raw>",
+    "SBW_PPV_PCAN1_V5.0_250826.dbc"
+   ]
+  }
+ }
+}

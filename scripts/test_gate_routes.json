@@ -242,6 +242,8 @@
         "tests/test_audio_loader.py",
         "tests/test_blf_dbc_candidates.py",
         "tests/test_blf_loader.py",
+        "tests/test_can_columns.py",
+        "tests/test_can_decode.py",
         "tests/test_channel_frame.py",
         "tests/test_csv_format_sniff.py",
         "tests/test_csv_header_loading.py",

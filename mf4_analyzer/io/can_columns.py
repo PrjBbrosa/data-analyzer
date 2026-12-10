@@ -1,0 +1,928 @@
+"""Columnar CAN frame storage and a numpy Vector BLF reader.
+
+Spec: docs/analyzer/specs/2026-12-10-can-log-open-speed-spec.md (D1).
+
+``read_blf_columns`` returns the same frames as python-can's ``BLFReader``
+followed by the legacy filter (error and remote frames dropped), bit for bit:
+timestamps, 0-based channels, 29-bit ids, extended flags, lengths and payload
+bytes. Instead of one Python ``Message`` per frame it decodes whole batches of
+objects with numpy, which is what makes 200 MiB logs fit the import budget
+(41 instead of ~256 bytes per retained frame) and read several times faster.
+
+Only numpy, zlib, struct and the standard library are used here; python-can
+stays the test oracle. Behaviour that python-can leaves silent is reported:
+skipped object types, zero-padded CAN FD payloads and an incomplete file tail
+land in ``CanFrameColumns.warnings``. Malformed structure (bad signatures,
+undersized or implausibly large objects, unknown container compression) raises
+:class:`BlfFormatError` instead of guessing.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import struct
+import zlib
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+
+import numpy as np
+
+_LOG = logging.getLogger(__name__)
+
+__all__ = [
+    "BlfFormatError",
+    "CanFrameColumns",
+    "CanReadCancelled",
+    "column_bytes",
+    "read_blf_columns",
+]
+
+# Object types (python-can ``can/io/blf.py``).
+_CAN_MESSAGE = 1
+_LOG_CONTAINER = 10
+_CAN_ERROR_EXT = 73
+_CAN_MESSAGE2 = 86
+_CAN_FD_MESSAGE = 100
+_CAN_FD_MESSAGE_64 = 101
+
+_FILE_HEADER = struct.Struct("<4sLBBBBBBBBQQLL8H8H")
+_OBJ_BASE = struct.Struct("<4sHHLL")
+_CONTAINER = struct.Struct("<H6xL4x")
+_LOBJ = int.from_bytes(b"LOBJ", "little")
+
+# Bytes python-can unpacks after the object header for each type; an object
+# whose struct runs past the available data stops parsing (struct.error).
+_STRUCT_SIZE = {
+    _CAN_MESSAGE: 16,
+    _CAN_MESSAGE2: 16,
+    _CAN_ERROR_EXT: 32,
+    _CAN_FD_MESSAGE: 84,
+    _CAN_FD_MESSAGE_64: 40,
+}
+_HEADER_EXTRA = {1: 16, 2: 24}
+
+# Decompressed bytes walked per numpy batch. Bounds the temporaries; the
+# cancellation check runs at least once per batch and once per container.
+_BATCH_BYTES = 16 << 20
+_EXACT_TICKS = 1 << 53
+# Zero bytes appended after each batch so fixed-width windows never run off
+# the end: v2 header 40 + FD64 struct 40 + the largest FD64 length (255).
+_PAD = 336
+_PAD_BYTES = bytes(_PAD)
+# Largest object size field the reader honours: ``max(this, 4 x the largest
+# inflated container so far)``. Measured 2026-12-10 over the 34 X13 logs
+# (~285 M objects): the largest object is 2,048 bytes (type 115) and every
+# container inflates to at most 128 KiB, so the floor is ~8000x what real
+# files use. A larger size field is corruption: python-can would keep the
+# rest of the file as a pending tail, and here that tail would be held
+# outside the budget and walked again on every batch (O(n^2), plan F7).
+_MAX_OBJECT_BYTES = 16 << 20
+
+
+class BlfFormatError(ValueError):
+    """The file is not a BLF this reader can interpret without guessing."""
+
+
+class CanReadCancelled(Exception):
+    """``cancel_check`` asked the reader to stop."""
+
+
+def column_bytes(frame_count: int, payload_bytes: int) -> int:
+    """Retained bytes of a :class:`CanFrameColumns` with these totals."""
+    per_frame = 8 + 2 + 4 + 1 + 2 + 8  # times, channels, ids, extended, lengths, offsets
+    return int(frame_count) * per_frame + 8 + int(payload_bytes)
+
+
+def _readonly(array):
+    array = np.ascontiguousarray(array)
+    array.setflags(write=False)
+    return array
+
+
+@dataclass(frozen=True, eq=False)
+class CanFrameColumns:
+    """CAN frames as parallel arrays; frame ``k`` is row ``k`` of every column.
+
+    ``payload[offsets[k]:offsets[k + 1]]`` are the data bytes of frame ``k``.
+    Index access and iteration yield the legacy ``(timestamp, id, bytes)``
+    tuples for callers that only touch a few frames (probe samples, tests).
+    Arrays are read-only views.
+    """
+
+    times: np.ndarray
+    channels: np.ndarray
+    ids: np.ndarray
+    extended: np.ndarray
+    lengths: np.ndarray
+    payload: np.ndarray
+    offsets: np.ndarray
+    warnings: tuple[str, ...] = field(default=())
+
+    def __post_init__(self):
+        n = int(np.asarray(self.times).size)
+        typed = {
+            "times": np.float64, "channels": np.int16, "ids": np.uint32,
+            "extended": np.bool_, "lengths": np.uint16, "payload": np.uint8,
+            "offsets": np.int64,
+        }
+        for name, dtype in typed.items():
+            value = np.asarray(getattr(self, name))
+            if value.dtype != dtype or value.ndim != 1:
+                value = np.asarray(value, dtype=dtype).reshape(-1)
+            object.__setattr__(self, name, _readonly(value))
+        for name in ("channels", "ids", "extended", "lengths"):
+            if getattr(self, name).size != n:
+                raise ValueError(f"CAN column {name} has {getattr(self, name).size} rows, expected {n}")
+        if self.offsets.size != n + 1 or (n and int(self.offsets[-1]) != self.payload.size):
+            raise ValueError("CAN payload offsets do not match the payload")
+        object.__setattr__(self, "warnings", tuple(str(w) for w in self.warnings))
+
+    @classmethod
+    def from_frames(cls, frames, *, channels=None, extended=None, warnings=()):
+        """Columns from legacy ``(timestamp, id, bytes)`` tuples."""
+        frames = list(frames)
+        n = len(frames)
+        lengths = np.fromiter((len(f[2]) for f in frames), dtype=np.uint16, count=n)
+        offsets = np.zeros(n + 1, dtype=np.int64)
+        np.cumsum(lengths, out=offsets[1:])
+        return cls(
+            times=np.fromiter((f[0] for f in frames), dtype=np.float64, count=n),
+            channels=(np.zeros(n, np.int16) if channels is None
+                      else np.asarray(channels, dtype=np.int16)),
+            ids=np.fromiter((f[1] for f in frames), dtype=np.uint32, count=n),
+            extended=(np.zeros(n, bool) if extended is None
+                      else np.asarray(extended, dtype=bool)),
+            lengths=lengths,
+            payload=np.frombuffer(b"".join(bytes(f[2]) for f in frames), dtype=np.uint8),
+            offsets=offsets,
+            warnings=tuple(warnings),
+        )
+
+    @classmethod
+    def empty(cls, warnings=()):
+        return cls(np.empty(0), np.empty(0), np.empty(0), np.empty(0), np.empty(0),
+                   np.empty(0), np.zeros(1), warnings=tuple(warnings))
+
+    def __len__(self):
+        return int(self.times.size)
+
+    def __bool__(self):
+        return len(self) > 0
+
+    @property
+    def nbytes(self) -> int:
+        return int(sum(getattr(self, name).nbytes for name in (
+            "times", "channels", "ids", "extended", "lengths", "payload", "offsets")))
+
+    def frame(self, index):
+        index = int(index)
+        if index < 0:
+            index += len(self)
+        if not 0 <= index < len(self):
+            raise IndexError("CAN frame index out of range")
+        start, end = int(self.offsets[index]), int(self.offsets[index + 1])
+        return (float(self.times[index]), int(self.ids[index]),
+                self.payload[start:end].tobytes())
+
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self.frame(k) for k in range(*index.indices(len(self)))]
+        return self.frame(index)
+
+    def __iter__(self):
+        payload = self.payload.tobytes()
+        offsets = self.offsets.tolist()
+        for k, (t, aid) in enumerate(zip(self.times.tolist(), self.ids.tolist())):
+            yield (t, aid, payload[offsets[k]:offsets[k + 1]])
+
+    def take(self, indices) -> "CanFrameColumns":
+        """Rows ``indices`` (in the given order) as new columns."""
+        idx = np.asarray(indices, dtype=np.int64).reshape(-1)
+        lengths = self.lengths[idx]
+        offsets = np.zeros(idx.size + 1, dtype=np.int64)
+        np.cumsum(lengths, out=offsets[1:])
+        starts = self.offsets[idx]
+        total = int(offsets[-1])
+        if total:
+            gather = np.repeat(starts - offsets[:-1], lengths.astype(np.int64)) + np.arange(total)
+            payload = self.payload[gather]
+        else:
+            payload = np.empty(0, np.uint8)
+        return CanFrameColumns(self.times[idx], self.channels[idx], self.ids[idx],
+                               self.extended[idx], lengths, payload, offsets,
+                               warnings=self.warnings)
+
+
+# ---------------------------------------------------------------------------
+# Reader
+# ---------------------------------------------------------------------------
+
+def _systemtime_to_timestamp(values) -> float:
+    """python-can ``systemtime_to_timestamp`` (SYSTEMTIME, UTC)."""
+    year, month, _dow, day, hour, minute, second, millis = values
+    try:
+        return datetime(year, month, day, hour, minute, second, millis * 1000,
+                        tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return 0
+
+
+class _Report:
+    """Collects what python-can would have skipped silently."""
+
+    def __init__(self):
+        self.skipped_types = {}
+        self.unknown_header_versions = 0
+        self.fd64_padded = 0
+        self.tail_bytes = 0
+
+    def warnings(self):
+        out = []
+        if self.skipped_types:
+            listed = "，".join(
+                f"类型 {kind} × {count:,}" for kind, count in sorted(self.skipped_types.items()))
+            out.append(f"已跳过非 CAN 对象：{listed}")
+        if self.unknown_header_versions:
+            out.append(f"已跳过 {self.unknown_header_versions:,} 个头版本未知的对象")
+        if self.fd64_padded:
+            out.append(f"{self.fd64_padded:,} 帧 CAN FD 数据短于声明长度，已按 CANoe 行为补零")
+        if self.tail_bytes:
+            out.append(f"文件尾有不完整的对象（{self.tail_bytes:,} 字节），已忽略")
+        return tuple(out)
+
+
+class _Views:
+    """Unaligned little-endian views at *every* byte offset of one batch.
+
+    ``u32[k]`` is the uint32 starting at byte ``k``. Gathering a field for
+    all objects is then one 1-D fancy index instead of a per-byte copy.
+    """
+
+    def __init__(self, b):
+        self.b = b
+        self.u8 = b
+        self.u16 = self._view("<u2", 2)
+        self.u32 = self._view("<u4", 4)
+        self.u64 = self._view("<u8", 8)
+
+    def _view(self, dtype, width):
+        return np.ndarray((self.b.size - width + 1,), dtype=dtype, buffer=self.b, strides=(1,))
+
+    def rows(self, at, width):
+        records = np.ndarray((self.b.size - width + 1,), dtype=np.dtype((np.void, width)),
+                             buffer=self.b, strides=(1,))
+        return records[at].view(np.uint8).reshape(-1, width)
+
+
+def _walk(buf, views, n, max_object=_MAX_OBJECT_BYTES):
+    """Object starts that python-can would parse from ``buf[:n]``.
+
+    Returns ``(starts, stop)``: ``stop`` is where python-can's next search
+    begins (the tail kept for the next batch). Every ``LOBJ`` occurrence is a
+    candidate; the true chain is object -> first candidate in
+    ``[end, end + 4]`` (python-can searches ``data.index(b"LOBJ", pos, pos+8)``).
+    Signature bytes inside payloads are candidates too, which is why the
+    chain is followed rather than assumed.
+
+    An object on the chain whose size field exceeds ``max_object`` raises
+    :class:`BlfFormatError` (see ``_MAX_OBJECT_BYTES`` for the measured
+    basis). This is the one place the reader departs from python-can, which
+    would keep everything after it as tail. Candidates off the chain (``LOBJ``
+    bytes inside payloads) are never checked, so their garbage sizes are
+    harmless.
+    """
+    if n < 16:
+        if n >= 8 and buf.find(b"LOBJ", 0, 8) < 0:
+            raise BlfFormatError("BLF 数据中找不到下一个对象（LOBJ 签名错位）")
+        return np.empty(0, np.int64), 0
+    first = np.flatnonzero(views.u8[: n - 3] == 0x4C)
+    cand = first[views.u32[first] == _LOBJ]
+    if cand.size == 0 or cand[0] > 4:
+        if n >= 8:
+            raise BlfFormatError("BLF 数据中找不到下一个对象（LOBJ 签名错位）")
+        return np.empty(0, np.int64), 0
+    sizes = views.u32[cand + 8].astype(np.int64)
+    # A header cut off by the end of the data is the tail, not an object:
+    # give it an end past the data so it neither fits nor chains onward.
+    sizes[cand + 16 > n] = n + 16
+    ends = cand + sizes
+    succ = np.searchsorted(cand, ends, side="left")
+    in_range = succ < cand.size
+    gap_ok = np.zeros(cand.size, bool)
+    gap_ok[in_range] = cand[succ[in_range]] - ends[in_range] <= 4
+    simple = gap_ok & (succ == np.arange(1, cand.size + 1))
+    breaks = np.flatnonzero(~simple)
+    runs = []
+    s = 0
+    while True:
+        j = int(breaks[np.searchsorted(breaks, s)])  # the last candidate is never simple
+        runs.append((s, j + 1))
+        if not gap_ok[j]:
+            break
+        if succ[j] <= j:
+            raise BlfFormatError(f"BLF 对象尺寸无效（{int(sizes[j])} 字节）")
+        s = int(succ[j])
+    if len(runs) == 1 and runs[0][0] == 0:
+        chain = slice(0, runs[0][1])
+    else:
+        chain = np.concatenate([np.arange(a, z) for a, z in runs])
+    starts = cand[chain]
+    ch_sizes = sizes[chain]
+    ch_ends = ends[chain]
+    # Headers cut off by the end of the data carry the placeholder size above.
+    huge = np.flatnonzero((ch_sizes > max_object) & (starts + 16 <= n))
+    if huge.size:
+        raise BlfFormatError(
+            f"BLF 对象尺寸无效（{int(ch_sizes[huge[0]]):,} 字节，超过上限 {int(max_object):,} 字节）")
+    fits = ch_ends <= n
+    nfit = int(np.argmin(fits)) if not fits.all() else fits.size
+    small = np.flatnonzero(ch_sizes[:nfit] < 16)
+    if small.size:
+        raise BlfFormatError(f"BLF 对象尺寸无效（{int(ch_sizes[small[0]])} 字节）")
+    starts = starts[:nfit]
+    stop = int(ch_ends[nfit - 1]) if nfit else 0
+    if nfit == fits.size and stop + 8 <= n and buf.find(b"LOBJ", stop, stop + 8) < 0:
+        # Chain ended on its own and python-can's next search fails.
+        raise BlfFormatError("BLF 数据中找不到下一个对象（LOBJ 签名错位）")
+    return starts, stop
+
+
+def _decode_objects(views, n, starts, start_ts, report):
+    """Frames from complete objects at ``starts``; returns (columns, stop_at).
+
+    ``stop_at`` is ``None`` when every object was parsed; otherwise the start
+    of the first object whose fixed struct runs past the data, where
+    python-can stops (struct.error) and keeps the rest as tail.
+    """
+    if starts.size == 0:
+        return None, None
+    u8, u16, u32, u64 = views.u8, views.u16, views.u32, views.u64
+    hver = u16[starts + 6]
+    otype = u32[starts + 12]
+    known_header = (hver == 1) | (hver == 2)
+    payload_at = starts + np.where(hver == 2, 40, 32)
+    struct_size = np.zeros(starts.size, np.int64)
+    for kind, size in _STRUCT_SIZE.items():
+        struct_size[otype == kind] = size
+    needed = np.where(known_header, payload_at + struct_size, starts + 16)
+    stop_at = None
+    overrun = np.flatnonzero(needed > n)
+    if overrun.size:
+        cut = int(overrun[0])
+        stop_at = int(starts[cut])
+        starts, hver, otype = starts[:cut], hver[:cut], otype[:cut]
+        known_header, payload_at = known_header[:cut], payload_at[:cut]
+    unknown = int(np.count_nonzero(~known_header))
+    report.unknown_header_versions += unknown
+    classic = (otype == _CAN_MESSAGE) | (otype == _CAN_MESSAGE2)
+    fd = otype == _CAN_FD_MESSAGE
+    fd64 = otype == _CAN_FD_MESSAGE_64
+    can = classic | fd | fd64
+    if unknown:
+        can &= known_header
+    other = ~can & (otype != _CAN_ERROR_EXT)
+    if unknown:
+        other &= known_header
+    if other.any():
+        kinds, counts = np.unique(otype[other], return_counts=True)
+        for kind, count in zip(kinds.tolist(), counts.tolist()):
+            report.skipped_types[kind] = report.skipped_types.get(kind, 0) + count
+    if not can.all():
+        if not can.any():
+            return None, stop_at
+        starts, payload_at = starts[can], payload_at[can]
+        classic, fd, fd64 = classic[can], fd[can], fd64[can]
+    any_classic, any_fd, any_fd64 = bool(classic.any()), bool(fd.any()), bool(fd64.any())
+    only_fd64 = any_fd64 and not (any_classic or any_fd)
+
+    flags = u32[starts + 16]
+    ticks = u64[starts + 24]
+    times = ticks.astype(np.float64) / np.where(flags == 1, 1e5, 1e9)
+    wide = np.flatnonzero(ticks >= _EXACT_TICKS)
+    for k in wide.tolist():
+        factor = Decimal("1e-5") if flags[k] == 1 else Decimal("1e-9")
+        times[k] = float(Decimal(int(ticks[k])) * factor)
+    times += start_ts
+
+    can_id = u32[payload_at + 4]
+    if only_fd64:
+        raw_channel = u8[payload_at].astype(np.int32)
+        remote = (u32[payload_at + 12] & 0x0010) != 0
+        lengths = u8[payload_at + 2].astype(np.int64)
+        data_at = payload_at + 40
+    else:
+        raw_channel = np.where(fd64, u8[payload_at], u16[payload_at]).astype(np.int32)
+        flag8 = u8[payload_at + 2]
+        remote = (flag8 & 0x80) != 0
+        if any_fd64:
+            remote = np.where(fd64, (u32[payload_at + 12] & 0x0010) != 0, remote)
+        lengths = np.where(classic, np.minimum(u8[payload_at + 3], 8), flag8).astype(np.int64)
+        if any_fd:
+            lengths = np.where(fd, np.minimum(u8[payload_at + 14], 64), lengths)
+        data_at = payload_at + np.where(classic, 8, np.where(fd, 20, 40))
+    stored = None  # bytes actually present, when an FD64 frame needs zero padding
+    if any_fd64:
+        sel = np.flatnonzero(fd64) if not only_fd64 else slice(None)
+        f_start = starts[sel]
+        ext_offset = u8[payload_at[sel] + 35].astype(np.int64)
+        field_len = (np.where(ext_offset > 0, ext_offset, u32[f_start + 8].astype(np.int64))
+                     - u16[f_start + 4].astype(np.int64) - 40)
+        avail = np.clip(np.minimum(lengths[sel], field_len), 0, None)
+        avail = np.minimum(avail, np.clip(n - data_at[sel], 0, None))
+        if np.any(avail < lengths[sel]):
+            stored = lengths.copy()
+            stored[sel] = avail
+    if remote.any():
+        keep = ~remote
+        times, raw_channel, can_id = times[keep], raw_channel[keep], can_id[keep]
+        lengths, data_at = lengths[keep], data_at[keep]
+        if stored is not None:
+            stored = stored[keep]
+    count = int(times.size)
+    if count == 0:
+        return None, stop_at
+    channel = raw_channel - 1
+    if channel.max() > 32767 or channel.min() < -32768:
+        raise BlfFormatError("BLF 通道号超出范围")
+    width = int(lengths.max())
+    lo = int(lengths.min())
+    if width == 0:
+        payload = np.empty(0, np.uint8)
+    else:
+        rows = views.rows(data_at, width)
+        if stored is not None:
+            report.fd64_padded += int(np.count_nonzero(stored < lengths))
+            rows[np.arange(width) >= stored[:, None]] = 0
+        payload = rows.reshape(-1) if lo == width else rows[np.arange(width) < lengths[:, None]]
+    offsets = np.empty(count + 1, np.int64)
+    offsets[0] = 0
+    np.cumsum(lengths, out=offsets[1:])
+    columns = CanFrameColumns(
+        times=times,
+        channels=channel.astype(np.int16),
+        ids=can_id & np.uint32(0x1FFFFFFF),
+        extended=(can_id & np.uint32(0x80000000)) != 0,
+        lengths=lengths.astype(np.uint16),
+        payload=payload,
+        offsets=offsets,
+    )
+    return columns, stop_at
+
+
+def _inflate(method, data):
+    if method == 2:
+        try:
+            return zlib.decompressobj().decompress(data)
+        except zlib.error as exc:
+            raise BlfFormatError(f"BLF 容器数据损坏，无法解压（{exc}）") from exc
+    if method == 0:
+        return bytes(data)
+    raise BlfFormatError(f"BLF 容器使用了未知的压缩方式（{method}）")
+
+
+def _emit(progress_callback, current, total):
+    """Best-effort progress, same contract as ``blf_format._emit_progress``."""
+    if not callable(progress_callback):
+        return
+    try:
+        progress_callback(int(current), max(1, int(total)))
+    except CanReadCancelled:
+        raise
+    except Exception:
+        _LOG.debug("progress callback raised", exc_info=True)
+
+
+def _containers(stream, report):
+    """Top-level objects as python-can reads them; yields ``(method, data, position)``."""
+    while True:
+        base = stream.read(_OBJ_BASE.size)
+        if not base:
+            return
+        if len(base) < _OBJ_BASE.size:
+            report.tail_bytes += len(base)
+            return
+        signature, _hsize, _hver, size, kind = _OBJ_BASE.unpack(base)
+        if signature != b"LOBJ":
+            raise BlfFormatError("BLF 对象签名错位（缺少 LOBJ）")
+        if size < _OBJ_BASE.size:
+            raise BlfFormatError(f"BLF 对象尺寸无效（{size} 字节）")
+        body = stream.read(size - _OBJ_BASE.size)
+        stream.read(size % 4)
+        if kind != _LOG_CONTAINER:
+            report.skipped_types[kind] = report.skipped_types.get(kind, 0) + 1
+            continue
+        if len(body) < _CONTAINER.size:
+            report.tail_bytes += len(body) + _OBJ_BASE.size
+            return
+        method, _uncompressed = _CONTAINER.unpack_from(body)
+        if method not in (0, 2):
+            raise BlfFormatError(f"BLF 容器使用了未知的压缩方式（{method}）")
+        yield method, memoryview(body)[_CONTAINER.size:], stream.tell()
+
+
+def _inflate_threads():
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
+                     batch_bytes=_BATCH_BYTES) -> CanFrameColumns:
+    """Read a Vector BLF into :class:`CanFrameColumns` (python-can semantics).
+
+    Containers are inflated on a small thread pool (zlib releases the GIL)
+    while the main thread decodes the previous batch with numpy; results are
+    consumed strictly in file order.
+    """
+    from .import_limits import get_import_budget
+
+    budget = get_import_budget()
+    report = _Report()
+    path = Path(path)
+    total_bytes = max(1, path.stat().st_size)
+    # Per-batch column chunks, joined only at the end by ``_assemble_chunks``.
+    chunks = {name: [] for name in _CHUNK_FIELDS}
+
+    def cancelled():
+        if callable(cancel_check) and cancel_check():
+            raise CanReadCancelled("已取消读取 CAN 日志")
+
+    state = {"tail": b"", "largest_container": 0}
+
+    def flush(pending):
+        joined = b"".join([state["tail"], *pending, _PAD_BYTES])
+        n = len(joined) - _PAD
+        views = _Views(np.frombuffer(joined, dtype=np.uint8))
+        max_object = max(_MAX_OBJECT_BYTES, 4 * state["largest_container"])
+        starts, stop = _walk(joined, views, n, max_object)
+        columns, stop_at = _decode_objects(views, n, starts, start_ts, report)
+        if stop_at is not None:
+            stop = stop_at
+        state["tail"] = joined[stop:n]
+        if columns is not None:
+            # Keep the columns but not the batch's offsets: the final offsets
+            # are rebuilt from the lengths, so only these bytes stay alive.
+            kept = [(name, getattr(columns, name)) for name in _CHUNK_FIELDS]
+            budget.reserve(sum(array.nbytes for _name, array in kept),
+                           label="CAN retained frames")
+            for name, array in kept:
+                chunks[name].append(array)
+
+    with path.open("rb") as stream:
+        raw_header = stream.read(_FILE_HEADER.size)
+        if len(raw_header) < _FILE_HEADER.size:
+            raise BlfFormatError("不是有效的 BLF 文件（文件头不完整）")
+        header = _FILE_HEADER.unpack(raw_header)
+        if header[0] != b"LOGG":
+            raise BlfFormatError("不是有效的 BLF 文件（缺少 LOGG 签名）")
+        start_ts = _systemtime_to_timestamp(header[14:22])
+        stream.read(max(0, header[1] - _FILE_HEADER.size))
+        _emit(progress_callback, 0, total_bytes)
+        cancelled()
+        last_progress = 0
+        pending, pending_bytes = [], 0
+        source = _containers(stream, report)
+        inflight = deque()
+        # Bounded read-ahead: enough containers to keep every thread busy
+        # through one numpy batch, never the whole file.
+        max_inflight = 64 * _inflate_threads()
+        pool = ThreadPoolExecutor(max_workers=_inflate_threads(),
+                                  thread_name_prefix="blf-inflate")
+        try:
+            exhausted = False
+            while True:
+                while not exhausted and len(inflight) < max_inflight:
+                    item = next(source, None)
+                    if item is None:
+                        exhausted = True
+                        break
+                    method, data, position = item
+                    inflight.append((pool.submit(_inflate, method, data), position))
+                if not inflight:
+                    break
+                cancelled()
+                future, position = inflight.popleft()
+                data = future.result()
+                state["largest_container"] = max(state["largest_container"], len(data))
+                pending.append(data)
+                pending_bytes += len(data)
+                if pending_bytes >= batch_bytes:
+                    flush(pending)
+                    pending, pending_bytes = [], 0
+                if position - last_progress >= (1 << 20):
+                    last_progress = position
+                    _emit(progress_callback, min(position, total_bytes - 1), total_bytes)
+        finally:
+            pool.shutdown(wait=True, cancel_futures=True)
+        cancelled()
+        flush(pending)
+    tail = state["tail"]
+    if b"LOBJ" in tail[:8]:
+        report.tail_bytes += len(tail)
+    columns = _assemble_chunks(chunks, report.warnings(), budget)
+    _emit(progress_callback, total_bytes, total_bytes)
+    return columns
+
+
+_CHUNK_FIELDS = ("times", "channels", "ids", "extended", "lengths", "payload")
+
+
+def _assemble_chunks(chunks, warnings, budget):
+    """Join per-batch column chunks without holding the columns twice.
+
+    The ledger only grows, and the chunks are already charged batch by
+    batch. Each final column is allocated once and filled chunk by chunk;
+    every chunk is dropped as soon as it is copied, so each frame lives in
+    its chunk or in the final column, never both, except the one chunk
+    being copied. What is alive beyond the charged chunks is therefore the
+    new offsets column plus, at most, the largest single chunk, and that is
+    what is charged here. (The old ``concatenate(parts)`` kept every part
+    until the whole result existed and charged the full total a second time.)
+    """
+    count = sum(array.size for array in chunks["times"])
+    if count == 0:
+        return CanFrameColumns.empty(warnings)
+    several = len(chunks["times"]) > 1
+    copy_transient = max(array.nbytes for arrays in chunks.values() for array in arrays) \
+        if several else 0
+    budget.reserve(8 * (count + 1) + copy_transient, label="CAN retained frames (assembly)")
+    final = {}
+    for name in _CHUNK_FIELDS:
+        arrays = chunks[name]
+        if len(arrays) == 1:
+            final[name] = arrays.pop()
+            continue
+        out = np.empty(sum(array.size for array in arrays), dtype=arrays[0].dtype)
+        arrays.reverse()
+        at = 0
+        while arrays:
+            array = arrays.pop()
+            out[at:at + array.size] = array
+            at += array.size
+            del array
+        final[name] = out
+    offsets = np.empty(count + 1, np.int64)
+    offsets[0] = 0
+    np.cumsum(final["lengths"], out=offsets[1:])
+    return CanFrameColumns(**final, offsets=offsets, warnings=tuple(warnings))
+
+
+# ---------------------------------------------------------------------------
+# Scan summary (spec D2 / plan T3)
+# ---------------------------------------------------------------------------
+
+_SUMMARY_SCHEMA = 1
+_COLUMN_FIELDS = ("times", "channels", "ids", "extended", "lengths", "payload", "offsets")
+
+
+@dataclass(frozen=True, eq=False)
+class CanLogSummary:
+    """Everything the DBC probe needs from one CAN log, a few hundred KB.
+
+    ``_probe_blf_dbc_frames`` only reads the full id histogram and two
+    bounded samples (statistical and discovery), so probing a summary gives
+    the same :class:`~mf4_analyzer.io.blf_format.BlfDbcProbe` without moving
+    the frames between processes. ``discovery`` already excludes rows that
+    are in ``statistical``, as the probe does. ``fingerprint`` is
+    ``(size, st_mtime_ns)`` of the file that was scanned. ``payload_bytes``
+    is the payload column's size, so the probe can estimate what the decode
+    read will retain (:func:`column_bytes`, follow-up plan T5).
+    """
+
+    total_frames: int
+    id_values: np.ndarray
+    id_counts: np.ndarray
+    statistical: CanFrameColumns
+    discovery: CanFrameColumns
+    channel_id_overlap: tuple = ()
+    warnings: tuple[str, ...] = ()
+    fingerprint: tuple[int, int] = (0, 0)
+    payload_bytes: int = 0
+
+    def __post_init__(self):
+        object.__setattr__(self, "total_frames", int(self.total_frames))
+        object.__setattr__(self, "payload_bytes", int(self.payload_bytes))
+        if self.payload_bytes < 0:
+            raise ValueError("CAN payload size is negative")
+        object.__setattr__(self, "id_values", _readonly(np.asarray(self.id_values, np.uint32)))
+        object.__setattr__(self, "id_counts", _readonly(np.asarray(self.id_counts, np.int64)))
+        if self.id_values.shape != self.id_counts.shape or self.id_values.ndim != 1:
+            raise ValueError("CAN id histogram is inconsistent")
+        if int(self.id_counts.sum()) != self.total_frames:
+            raise ValueError("CAN id histogram does not add up to the frame count")
+        object.__setattr__(self, "warnings", tuple(str(w) for w in self.warnings))
+        object.__setattr__(self, "fingerprint", tuple(int(x) for x in self.fingerprint))
+        object.__setattr__(self, "channel_id_overlap", tuple(
+            (int(aid), tuple(int(c) for c in chans)) for aid, chans in self.channel_id_overlap))
+
+    def to_transport(self) -> dict:
+        """Plain dict / tuple / ndarray tree for the import transport."""
+        def cols(c):
+            return {name: np.asarray(getattr(c, name)) for name in _COLUMN_FIELDS}
+
+        return {
+            "schema": _SUMMARY_SCHEMA,
+            "total_frames": self.total_frames,
+            "id_values": np.asarray(self.id_values),
+            "id_counts": np.asarray(self.id_counts),
+            "statistical": cols(self.statistical),
+            "discovery": cols(self.discovery),
+            "channel_id_overlap": [[aid, list(chans)] for aid, chans in self.channel_id_overlap],
+            "warnings": list(self.warnings),
+            "fingerprint": list(self.fingerprint),
+            "payload_bytes": self.payload_bytes,
+        }
+
+    @classmethod
+    def from_transport(cls, value) -> "CanLogSummary":
+        """Rebuild and validate a summary that crossed a process boundary."""
+        if not isinstance(value, dict) or value.get("schema") != _SUMMARY_SCHEMA:
+            raise ValueError("CAN 日志扫描结果格式无效")
+
+        def cols(raw):
+            if not isinstance(raw, dict) or set(raw) != set(_COLUMN_FIELDS):
+                raise ValueError("CAN 日志扫描样本格式无效")
+            for name in _COLUMN_FIELDS:
+                if type(raw[name]) is not np.ndarray:
+                    raise ValueError(f"CAN 日志扫描样本字段 {name} 不是数组")
+            return CanFrameColumns(**{name: raw[name] for name in _COLUMN_FIELDS})
+
+        def ints(raw, name):
+            if type(raw) is not np.ndarray or raw.dtype.kind not in "iu":
+                raise ValueError(f"CAN 日志扫描字段 {name} 无效")
+            return raw
+
+        overlap = value.get("channel_id_overlap", [])
+        warnings = value.get("warnings", [])
+        fingerprint = value.get("fingerprint")
+        if (type(value.get("total_frames")) is not int
+                or not isinstance(overlap, (list, tuple))
+                or not all(isinstance(w, str) for w in warnings)
+                or not isinstance(fingerprint, (list, tuple)) or len(fingerprint) != 2
+                or not all(type(x) is int for x in fingerprint)
+                or type(value.get("payload_bytes")) is not int):
+            raise ValueError("CAN 日志扫描结果字段无效")
+        return cls(
+            total_frames=value["total_frames"],
+            id_values=ints(value["id_values"], "id_values"),
+            id_counts=ints(value["id_counts"], "id_counts"),
+            statistical=cols(value["statistical"]),
+            discovery=cols(value["discovery"]),
+            channel_id_overlap=tuple((aid, tuple(chans)) for aid, chans in overlap),
+            warnings=tuple(warnings),
+            fingerprint=tuple(fingerprint),
+            payload_bytes=value["payload_bytes"],
+        )
+
+
+def file_fingerprint(path) -> tuple[int, int]:
+    stat = Path(path).stat()
+    return int(stat.st_size), int(stat.st_mtime_ns)
+
+
+# Rows per chunk for the summary's id tables and discovery rows. Whole-array
+# ``np.unique`` on int64 (id, channel) keys and ``return_index`` sorts cost
+# ~24 bytes per frame of temporaries: the 8.7 M-frame L036 scan peaked at
+# 609 MB working set against 361 MB reserved (474 MB with chunks). Per chunk
+# the temporaries stay at a few MB; only the small per-chunk uniques are kept.
+_SCAN_CHUNK_ROWS = 1 << 16
+# Ids listed by name in the one cross-channel warning line; the rest are counted.
+_OVERLAP_LISTED = 10
+
+
+def _chunks(size):
+    step = max(1, int(_SCAN_CHUNK_ROWS))
+    for lo in range(0, int(size), step):
+        yield lo, lo + step
+
+
+def first_rows_per_id(ids, cap) -> tuple:
+    """Row of the first frame of every id, in row order, at most ``cap``.
+
+    Same result as ``np.sort(np.unique(ids, return_index=True)[1])[:cap]``.
+    Chunks are visited in row order, so an id's first chunk holds its first
+    row, and once ``cap`` rows are known no later chunk can displace them.
+    """
+    seen = set()
+    rows = []
+    for lo, hi in _chunks(ids.size):
+        values, first = np.unique(ids[lo:hi], return_index=True)
+        for value, row in zip(values.tolist(), first.tolist()):
+            if value not in seen:
+                seen.add(value)
+                rows.append(lo + row)
+        if len(rows) >= cap:
+            break
+    rows.sort()
+    return tuple(rows[:cap])
+
+
+def _merge_unique(parts):
+    return np.unique(np.concatenate(parts)) if len(parts) > 1 else parts[0]
+
+
+def _id_tables(columns):
+    """``(id_values, id_counts, pairs)`` of ``columns``, built chunk by chunk.
+
+    ``pairs`` are the sorted unique ``id << 16 | (channel & 0xFFFF)`` keys,
+    or ``None`` when every frame is on one channel (no overlap possible).
+    """
+    n = len(columns)
+    if n == 0:
+        return np.empty(0, np.uint32), np.empty(0, np.int64), None
+    with_pairs = int(columns.channels.min()) != int(columns.channels.max())
+    values, counts, pairs = [], [], []
+    bound = 4 * max(1, int(_SCAN_CHUNK_ROWS))
+    for lo, hi in _chunks(n):
+        ids = columns.ids[lo:hi]
+        chunk_values, chunk_counts = np.unique(ids, return_counts=True)
+        values.append(chunk_values)
+        counts.append(chunk_counts.astype(np.int64))
+        if with_pairs:
+            key = ids.astype(np.int64)
+            key <<= 16
+            key |= columns.channels[lo:hi].astype(np.int64) & 0xFFFF
+            pairs.append(np.unique(key))
+            del key
+            if sum(part.size for part in pairs) > bound:
+                pairs = [_merge_unique(pairs)]
+        if sum(part.size for part in values) > bound:
+            merged_values, merged_counts = _merge_counts(values, counts)
+            values, counts = [merged_values], [merged_counts]
+    id_values, id_counts = _merge_counts(values, counts)
+    return id_values, id_counts, (_merge_unique(pairs) if with_pairs else None)
+
+
+def _merge_counts(values, counts):
+    if len(values) == 1:
+        return values[0], counts[0]
+    merged, inverse = np.unique(np.concatenate(values), return_inverse=True)
+    total = np.zeros(merged.size, np.int64)
+    np.add.at(total, inverse.reshape(-1), np.concatenate(counts))
+    return merged, total
+
+
+def _overlap_from_pairs(pairs) -> tuple:
+    if pairs is None or not pairs.size:
+        return ()
+    ids = pairs >> 16
+    chans = (pairs & 0xFFFF).astype(np.int16)
+    out = []
+    unique_ids, starts, counts = np.unique(ids, return_index=True, return_counts=True)
+    for aid, start, count in zip(unique_ids.tolist(), starts.tolist(), counts.tolist()):
+        if count > 1:
+            out.append((int(aid), tuple(int(c) for c in chans[start:start + count])))
+    return tuple(out)
+
+
+def channel_id_overlap(columns) -> tuple:
+    """Arbitration ids seen on more than one channel (spec D4)."""
+    return _overlap_from_pairs(_id_tables(columns)[2])
+
+
+def overlap_warning(overlap) -> str | None:
+    """One diagnostic line for every id seen on several channels (spec D4).
+
+    Lists the first ``_OVERLAP_LISTED`` ids with their 1-based channels and
+    states the total, so a log with hundreds of shared ids stays one line.
+    """
+    if not overlap:
+        return None
+    listed = "、".join(
+        f"0x{aid:X}（通道 {'、'.join(str(c + 1) for c in chans)}）"
+        for aid, chans in overlap[:_OVERLAP_LISTED])
+    more = len(overlap) - _OVERLAP_LISTED
+    suffix = f" 等，另有 {more} 个未列出" if more > 0 else ""
+    return (f"{len(overlap)} 个 ID 出现在多个通道，当前按同一 DBC 合并解码："
+            f"{listed}{suffix}")
+
+
+def summarize_columns(columns, path=None, *, fingerprint=None) -> CanLogSummary:
+    """Scan summary with exactly the samples ``_probe_blf_dbc_frames`` would take."""
+    from .blf_format import _discovery_probe_indices, _statistical_probe_indices
+
+    statistical = np.asarray(_statistical_probe_indices(columns), dtype=np.int64)
+    in_statistical = set(statistical.tolist())
+    discovery = np.asarray(
+        [i for i in _discovery_probe_indices(columns) if i not in in_statistical], dtype=np.int64)
+    id_values, id_counts, pairs = _id_tables(columns)
+    overlap = _overlap_from_pairs(pairs)
+    warnings = list(columns.warnings)
+    line = overlap_warning(overlap)
+    if line:
+        warnings.append(line)
+    if fingerprint is None:
+        fingerprint = file_fingerprint(path) if path is not None else (0, 0)
+    return CanLogSummary(
+        total_frames=len(columns),
+        id_values=id_values,
+        id_counts=id_counts,
+        statistical=columns.take(statistical),
+        discovery=columns.take(discovery),
+        channel_id_overlap=overlap,
+        warnings=tuple(warnings),
+        fingerprint=fingerprint,
+        payload_bytes=int(columns.payload.size),
+    )

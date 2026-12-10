@@ -12,6 +12,7 @@ directory-collector identity; do not add fixtures there.
 from __future__ import annotations
 
 import builtins
+import itertools
 import sys
 
 import pytest
@@ -111,6 +112,26 @@ def _restore_app_style_after_test(request):
             qapp_cls = _qapplication_class()
             if qapp_cls is not None:
                 qapp_cls.__init__ = original_init
+
+
+_CACHE_DIRS = itertools.count()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_tracelab_user_cache(monkeypatch, tmp_path_factory):
+    """Point ``TRACELAB_CACHE_DIR`` at a fresh directory for every tests/ item.
+
+    ``mf4_analyzer.io.dbc_cache`` otherwise stores parsed DBCs in the
+    developer's real per-user cache (``%LOCALAPPDATA%\\TraceLab\\cache\\dbc``),
+    so a test could write there or read a stale entry left by the app.
+    ``monkeypatch.setenv`` changes ``os.environ``, which import children
+    copy when they start. The directory is only named here; the cache
+    creates it on first store, so items that never parse a DBC cost nothing.
+    Tests that need their own location still set the variable themselves.
+    """
+    root = tmp_path_factory.getbasetemp() / "tracelab-user-cache" / str(next(_CACHE_DIRS))
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(root))
+    return root
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

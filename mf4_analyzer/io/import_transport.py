@@ -26,14 +26,13 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 from typing import Any
 import uuid
 
 import numpy as np
-import pandas as pd
 
 from .blf_format import LazyZohFrame
-from .can_frames import CanFrameBatch
 
 __all__ = ["write_import_result", "read_import_result", "ImportTransportError",
            "ImportTransportLimitError"]
@@ -47,9 +46,6 @@ _MAX_FILES = 10_000
 _MAX_DEPTH = 64
 _MAX_HEADER = 4096
 _CHUNK = 64 * 1024
-# Conservative admission allowance for each reconstructed Python CAN tuple,
-# float, integer, bytes header and list pointer, in addition to its payload.
-_CAN_FRAME_OVERHEAD = 256
 _FILE_NAME = re.compile(r"[a-f0-9]{32}-(?:[0-9]+\.npy|(?:arrays|bytes)\.bin)\Z")
 _DATACLASSES = {
     "WwtRecord": "mf4_analyzer.io.wwt_document",
@@ -210,14 +206,6 @@ def _read_array(stream, spec, start):
     return array
 
 
-def _raw_can_frames(value):
-    return bool(value) and all(
-        type(row) is tuple and len(row) == 3 and type(row[0]) is float
-        and type(row[1]) is int and 0 <= row[1] <= (1 << 64) - 1
-        and type(row[2]) is bytes for row in value
-    )
-
-
 class _Writer:
     def __init__(self, directory, max_bytes, *, packed_arrays=False):
         self.directory = directory
@@ -281,27 +269,9 @@ class _Writer:
 
     def node(self, value, depth):
         encode = lambda item: self.encode(item, depth + 1)
-        if type(value) is CanFrameBatch:
-            _require(type(value.warnings) is tuple and all(type(w) is str for w in value.warnings),
-                     "invalid CAN read warnings")
-            return {"kind": "can_batch", "frames": encode(list(value)), "warnings": encode(value.warnings)}
+        if type(value).__name__ == "CanLogSummary" and type(value).__module__ == "mf4_analyzer.io.can_columns":
+            return {"kind": "can_summary", "value": encode(value.to_transport())}
         if type(value) in (list, tuple):
-            if _raw_can_frames(value):
-                count = len(value)
-                payload_size = sum(len(row[2]) for row in value)
-                # Admit before allocating column buffers or joining bytes.
-                estimate = count * (_CAN_FRAME_OVERHEAD + 24) + 8 + payload_size
-                _limit(self.numeric_bytes + estimate <= self.max_bytes,
-                       "raw CAN frame budget exceeded")
-                self.charge(numeric=count * _CAN_FRAME_OVERHEAD)
-                offsets = np.empty(count + 1, dtype=np.uint64)
-                offsets[0] = 0
-                for i, row in enumerate(value):
-                    offsets[i + 1] = int(offsets[i]) + len(row[2])
-                return {"kind": "can_frames", "container": type(value).__name__, "count": count,
-                        "times": encode(np.fromiter((r[0] for r in value), dtype=np.float64, count=count)),
-                        "ids": encode(np.fromiter((r[1] for r in value), dtype=np.uint64, count=count)),
-                        "offsets": encode(offsets), "payload": encode(b"".join(r[2] for r in value))}
             return {"kind": type(value).__name__, "items": [encode(x) for x in value]}
         if type(value) is dict:
             return {"kind": "dict", "items": [[encode(k), encode(v)] for k, v in value.items()]}
@@ -359,7 +329,10 @@ class _Writer:
             self.files.append(spec)
             return {"kind": "scalar" if isinstance(value, np.generic) else "array",
                     "file": len(self.files) - 1, "writeable": bool(array.flags.writeable)}
-        if type(value) is pd.DataFrame:
+        # pandas is imported lazily: a CAN or array result never needs it, and
+        # no pandas object can exist before something imported pandas.
+        pd = sys.modules.get("pandas")
+        if pd is not None and type(value) is pd.DataFrame:
             # iloc/items construct Series and pandas may deepcopy attrs for
             # each column, including a WWT record store's entire sample arrays.
             # This pandas iterator exposes column buffers without finalization.
@@ -368,10 +341,10 @@ class _Writer:
             self.charge(numeric=sum(a.nbytes for a in arrays))
             return {"kind": "frame", "columns": encode(value.columns), "index": encode(value.index),
                     "arrays": [encode(a) for a in arrays], "attrs": encode(value.attrs)}
-        if type(value) is pd.RangeIndex:
+        if pd is not None and type(value) is pd.RangeIndex:
             return {"kind": "range", "start": value.start, "stop": value.stop,
                     "step": value.step, "name": encode(value.name)}
-        if type(value) in (pd.Index, pd.MultiIndex):
+        if pd is not None and type(value) in (pd.Index, pd.MultiIndex):
             numeric = not isinstance(value, pd.MultiIndex) and value.dtype.kind in "biufcmM"
             return {"kind": "multiindex" if isinstance(value, pd.MultiIndex) else "index",
                     "values": encode(value.to_numpy(copy=False) if numeric else value.tolist()),
@@ -689,28 +662,14 @@ class _Reader:
         _require(type(node) is dict, "invalid graph node")
         decode = lambda item: self.decode(item, depth + 1)
         kind = node["kind"]
-        if kind == "can_batch":
-            frames, warnings = decode(node["frames"]), decode(node["warnings"])
-            _require(type(frames) is list and type(warnings) is tuple
-                     and all(type(w) is str for w in warnings), "invalid CAN frame batch")
-            return CanFrameBatch(frames, warnings=warnings)
-        if kind == "can_frames":
-            count = _integer(node["count"])
-            self.charge(count * _CAN_FRAME_OVERHEAD)
-            _require(node["container"] in ("list", "tuple"), "invalid CAN frame container")
-            times, ids, offsets = (decode(node[k]) for k in ("times", "ids", "offsets"))
-            payload = decode(node["payload"])
-            _require(type(payload) is bytes, "invalid CAN byte payload")
-            for array, dtype, size in ((times, np.float64, count), (ids, np.uint64, count),
-                                       (offsets, np.uint64, count + 1)):
-                _require(type(array) is np.ndarray and array.dtype == dtype and array.shape == (size,),
-                         "invalid packed CAN array")
-            _require(offsets[0] == 0 and offsets[-1] == len(payload), "invalid CAN payload offsets")
-            _require(all(offsets[i] <= offsets[i + 1] for i in range(count)),
-                     "nonmonotonic CAN payload offsets")
-            rows = [(float(times[i]), int(ids[i]), payload[int(offsets[i]):int(offsets[i + 1])])
-                    for i in range(count)]
-            return tuple(rows) if node["container"] == "tuple" else rows
+        if kind == "can_summary":
+            from .can_columns import CanLogSummary
+
+            raw = decode(node["value"])
+            try:
+                return CanLogSummary.from_transport(raw)
+            except (TypeError, ValueError) as exc:
+                _require(False, f"invalid CAN log summary: {exc}")
         if kind in ("tuple", "list", "dict"):
             items = node["items"]
             _require(type(items) is list, "invalid container")
@@ -753,6 +712,8 @@ class _Reader:
             _require(type(values) is dict and set(values) == {f.name for f in fields(cls)},
                      "dataclass field mismatch")
             return cls(**{name: decode(value) for name, value in values.items()})
+        if kind in ("range", "index", "multiindex", "frame"):
+            import pandas as pd
         if kind == "range":
             start, stop, step = node["start"], node["stop"], node["step"]
             _require(all(type(x) is int and abs(x) <= np.iinfo(np.intp).max

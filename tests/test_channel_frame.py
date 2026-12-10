@@ -143,8 +143,11 @@ def test_dbc_signal_named_time_is_disambiguated_not_shadowed(tmp_path, blf_stack
     dbc = write_time_named_signal_dbc(tmp_path / "clock.dbc")
     frames = make_can_frames([(5, 0x123, engine_payload())], t_start=7.0, dt=0.1)
 
-    data, channels, units = DataLoader.load_blf_frames(
-        frames, dbc_paths=[str(dbc)],
+    from mf4_analyzer.io.can_columns import CanFrameColumns
+
+    columns = CanFrameColumns.from_frames(frames)
+    data, channels, units = blf_format._decode_blf_columns(
+        columns, [str(dbc)], float(columns.times.min()),
     )
 
     assert "EngineData.Time" in channels
