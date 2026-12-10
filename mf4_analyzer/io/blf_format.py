@@ -533,12 +533,32 @@ def _assemble_blf_channels(series, units, t0, progress_callback=None):
 
 
 def _load_dbc_database(dbc_paths):
+    """Parsed cantools database for ``dbc_paths``, through the per-user cache.
+
+    The probe and decode children both need it; :mod:`.dbc_cache` serves a
+    parse from an earlier child or open while the files are unchanged.
+    """
     try:
         import cantools
     except ImportError as exc:
         raise ImportError(
             "cantools 未安装，无法用 DBC 解码 BLF。请先 pip install cantools"
         ) from exc
+    from .dbc_cache import load_database
+
+    version = getattr(cantools, "__version__", None)
+    if not version:
+        # Without a version a cached pickle could outlive a cantools upgrade.
+        return _parse_dbc_database(dbc_paths)
+    return load_database(
+        dbc_paths, _parse_dbc_database,
+        cantools_version=version, database_type=cantools.database.Database,
+    )
+
+
+def _parse_dbc_database(dbc_paths):
+    import cantools
+
     db = cantools.database.Database()
     for path in dbc_paths:
         db.add_dbc_file(str(path))
