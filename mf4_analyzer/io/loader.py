@@ -897,8 +897,9 @@ class DataLoader:
         """Read one CAN log (BLF / CANoe ASC) into :class:`CanFrameColumns`.
 
         BLF goes through the numpy reader (spec 2026-12-10 D1). ASC keeps its
-        text parser and converts the finished frame list (D5); its fallback
-        warning travels in ``warnings``.
+        text parser and converts the finished frame list (D5) with its 0-based
+        channels, so the D4 cross-channel diagnostic covers ASC as well; its
+        fallback warning travels in ``warnings``.
         """
         from .can_columns import CanFrameColumns, read_blf_columns
 
@@ -909,7 +910,9 @@ class DataLoader:
                 fp, progress_callback=progress_callback, cancel_check=cancel_check,
             )
             warnings = (outcome.warning,) if outcome.warning else ()
-            columns = CanFrameColumns.from_frames(outcome.frames, warnings=warnings)
+            columns = CanFrameColumns.from_frames(
+                outcome.frames, channels=outcome.channels, warnings=warnings,
+            )
         else:
             columns = read_blf_columns(
                 fp, progress_callback=progress_callback, cancel_check=cancel_check,
@@ -919,30 +922,76 @@ class DataLoader:
         return columns
 
     @staticmethod
-    def scan_can_log(fp, progress_callback=None, cancel_check=None):
+    def scan_can_log(fp, probe_dbc_sets=None, progress_callback=None, cancel_check=None):
         """First stage of a CAN log open: read once, return a small summary.
 
         The frames stay in this process; the returned
         :class:`~mf4_analyzer.io.can_columns.CanLogSummary` carries the id
         histogram, the probe samples, diagnostics and the file fingerprint
         (spec 2026-12-10 D2).
+
+        ``probe_dbc_sets`` (at most ``AUTO_PROBE_LIMIT`` DBC path lists) asks
+        this same child to probe each set on the summary it just built, which
+        saves the GUI a probe child per open (follow-up plan T4 (a)). The
+        result is then ``{"summary": summary, "probes": [BlfDbcProbe, ...]}``
+        in the order of the sets, each probe exactly what
+        :meth:`probe_can_summary` returns for that summary and set.
         """
         from .blf_format import _emit_progress
         from .can_columns import file_fingerprint, summarize_columns
 
+        sets = DataLoader._can_probe_sets(probe_dbc_sets)
+        read_end = 950 if sets is None else 800
         fingerprint = file_fingerprint(fp)
         columns = DataLoader.read_can_log_columns(
             fp,
             progress_callback=lambda current, total: _emit_progress(
-                progress_callback, (950 * current) // max(1, total), 1000,
+                progress_callback, (read_end * current) // max(1, total), 1000,
             ),
             cancel_check=cancel_check,
         )
         if file_fingerprint(fp) != fingerprint:
             raise ValueError(CAN_LOG_CHANGED_MESSAGE)
         summary = summarize_columns(columns, fingerprint=fingerprint)
+        del columns  # the probes need only the summary
+        if sets is None:
+            _emit_progress(progress_callback, 1000, 1000)
+            return summary
+        probes = []
+        span = (990 - read_end) / max(1, len(sets))
+        for index, paths in enumerate(sets):
+            start = read_end + index * span
+
+            def report(current, total, start=start):
+                fraction = min(1.0, current / max(1, total))
+                _emit_progress(progress_callback, int(start + span * fraction), 1000)
+
+            probes.append(DataLoader.probe_can_summary(
+                summary, paths, progress_callback=report, cancel_check=cancel_check,
+            ))
         _emit_progress(progress_callback, 1000, 1000)
-        return summary
+        return {"summary": summary, "probes": probes}
+
+    @staticmethod
+    def _can_probe_sets(probe_dbc_sets):
+        """Validate ``scan_can_log``'s candidate sets; ``None`` means no probes."""
+        from ..blf_dbc_candidates import AUTO_PROBE_LIMIT
+
+        if probe_dbc_sets is None:
+            return None
+        if not isinstance(probe_dbc_sets, (list, tuple)):
+            raise TypeError("probe_dbc_sets must be a list of DBC path lists")
+        if len(probe_dbc_sets) > AUTO_PROBE_LIMIT:
+            raise ValueError(
+                f"scan_can_log probes at most {AUTO_PROBE_LIMIT} DBC sets, "
+                f"got {len(probe_dbc_sets)}")
+        sets = []
+        for paths in probe_dbc_sets:
+            if (not isinstance(paths, (list, tuple)) or not paths
+                    or not all(isinstance(path, (str, Path)) for path in paths)):
+                raise TypeError("each probe DBC set must be a non-empty list of paths")
+            sets.append([str(path) for path in paths])
+        return sets
 
     @staticmethod
     def probe_can_summary(summary, dbc_paths, progress_callback=None, cancel_check=None):

@@ -244,11 +244,12 @@ def test_mixed_import_registers_in_original_order_with_one_shared_dbc_choice(
         "_prompt_blf_dbc",
         lambda path: prompts.append(path) or [str(tmp_path / "bus.dbc")],
     )
-    monkeypatch.setattr(
-        DataLoader,
-        "scan_can_log",
-        staticmethod(lambda *_args, **_kwargs: _summary([(0.0, 1, b"\x00")])),
-    )
+    def scan(_path, probe_dbc_sets=None, **_kwargs):
+        # The shared DBC is probed inside the scan child (follow-up T4 (a)).
+        return {"summary": _summary([(0.0, 1, b"\x00")]),
+                "probes": [SimpleNamespace(is_match=True) for _ in probe_dbc_sets]}
+
+    monkeypatch.setattr(DataLoader, "scan_can_log", staticmethod(scan))
     monkeypatch.setattr(
         DataLoader,
         "probe_can_summary",
@@ -373,14 +374,11 @@ def test_candidate_probe_deduplicates_sets_and_leaves_overflow_unverified(
 
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_can_summary",
+        "probe_blf_dbc",
         staticmethod(probe_frames),
     )
-    frames = [(float(index), index, b"\x00") for index in range(1, 7)]
 
-    candidates = subject._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf", summary=_summary(frames),
-    )
+    candidates = subject._probe_blf_dbc_candidates(tmp_path / "sample.blf")
 
     assert len(probes) == 3
     assert len(candidates) == 5

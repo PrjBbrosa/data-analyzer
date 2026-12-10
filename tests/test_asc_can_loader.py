@@ -610,3 +610,49 @@ def test_canoe_asc_sample_origin_excludes_initial_fill(tmp_path):
     frame, channels, units = DataLoader.load_blf(str(path), dbc_paths=[str(dbc)])
     source = FileData(path, frame, channels, units)
     assert not source.sample_origin_for("Speed").is_measured(0)
+
+
+@pytest.mark.parametrize("backend", ["fast", "python-can"])
+def test_asc_keeps_zero_based_channels_for_the_cross_channel_diagnostic(
+    tmp_path, monkeypatch, backend,
+):
+    """F8: ASC columns used to carry channel 0 for every frame, so the D4
+    "same id on several channels" diagnostic could never fire for ASC."""
+    import can
+    from can.io import ASCReader, ASCWriter
+
+    from mf4_analyzer.io import asc_can_format
+
+    path = tmp_path / "two-channel.asc"
+    writer = ASCWriter(str(path))
+    try:
+        for message in (
+            can.Message(arbitration_id=0x123, data=bytes(8), timestamp=1.0, channel=0),
+            can.Message(arbitration_id=0x123, data=bytes(8), timestamp=1.1, channel=1),
+            can.Message(arbitration_id=0x200, is_fd=True, data=bytes(12), timestamp=1.2,
+                        channel=1),
+            can.Message(arbitration_id=0x1ABCDEF, is_extended_id=True, data=bytes(8),
+                        timestamp=1.3, channel=0),
+        ):
+            writer.on_message_received(message)
+    finally:
+        writer.stop()
+    reader = ASCReader(str(path))
+    try:
+        oracle = [int(msg.channel) for msg in reader]
+    finally:
+        reader.stop()
+    if backend == "python-can":
+        monkeypatch.setattr(
+            asc_can_format, "_preflight_asc_format",
+            lambda _fp: asc_can_format._PreflightResult(
+                False, 0, asc_can_format.AscFallbackReason.UNSUPPORTED_SYNTAX),
+        )
+
+    columns = DataLoader.read_can_log_columns(path)
+    summary = DataLoader.scan_can_log(path)
+
+    assert oracle == [0, 1, 1, 0]
+    assert columns.channels.tolist() == oracle
+    assert summary.channel_id_overlap == ((0x123, (0, 1)),)
+    assert any("0x123（通道 1、2）" in w for w in summary.warnings)

@@ -743,7 +743,12 @@ def test_can_candidate_after_auto_probe_budget_is_selectable(qtbot, monkeypatch,
 
     def broker(method, path, *, kwargs, **unused):
         if method == 'scan_can_log':
-            return SimpleNamespace(fingerprint=(1, 2), warnings=())
+            # The first AUTO_PROBE_LIMIT candidates are probed by the scan child.
+            summary = SimpleNamespace(fingerprint=(1, 2), warnings=())
+            auto = kwargs['probe_dbc_sets']
+            probed.extend(auto)
+            return {'summary': summary,
+                    'probes': [SimpleNamespace(is_match=True, strength='strong') for _ in auto]}
         if method == 'probe_can_summary':
             probed.append(kwargs['dbc_paths'])
             return SimpleNamespace(is_match=True, strength='strong')
@@ -1912,3 +1917,223 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
         assert attempts[2][1].max_memory_bytes == default.max_memory_bytes
         assert attempts[2][1].timeout_seconds == 3600
     assert recent == ([str(first), str(second)] if choice in ("success", "timeout") else [str(second)])
+
+
+# ---------------------------------------------------------------------------
+# Follow-up plan T7: a CAN decode reader warms while the scan runs
+# ---------------------------------------------------------------------------
+
+class _RecordingReader:
+    """Coordinator-side stand-in for ``MdfImportPrewarm``; records lifecycle calls."""
+
+    def __init__(self):
+        self.events = []
+        self.running = False
+
+    def start(self, **options):
+        self.events.append(("start", options))
+
+    def accepts(self, method):
+        return False
+
+    def discard(self):
+        self.events.append(("discard",))
+
+    def close(self):
+        self.events.append(("close",))
+
+    def count(self, name):
+        return sum(event[0] == name for event in self.events)
+
+
+def _can_open_window(qtbot, monkeypatch, tmp_path, *, auto=True):
+    """Offscreen MainWindow with both idle-reader slots stubbed and an in-process broker."""
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    from mf4_analyzer.io import DataLoader
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    dbc_dir = tmp_path if auto else tmp_path / "elsewhere"
+    dbc_dir.mkdir(exist_ok=True)
+    dbc = write_two_message_dbc(dbc_dir / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    calls = []
+
+    def broker(method, path, *, kwargs=None, prewarm=None, cancel_check=None,
+               progress_callback=None, **_options):
+        reader = window._imports._can_decode_prewarm
+        calls.append((method, prewarm, reader.count("start")))
+        options = dict(kwargs or {})
+        if method == "probe_can_summary":
+            path = options.pop("summary")
+        return getattr(DataLoader, method)(path, **options)
+
+    window, errors = _main_window(qtbot, monkeypatch, broker)
+    imports = window._imports
+    main_reader, decode_reader = _RecordingReader(), _RecordingReader()
+    imports._prewarm = main_reader
+    imports._can_decode_prewarm = decode_reader
+    window.show()
+    qtbot.waitExposed(window)
+    return window, errors, blf, dbc, calls, main_reader, decode_reader
+
+
+def test_can_open_arms_the_decode_reader_at_the_scan_and_hands_it_to_the_decode(
+    qtbot, monkeypatch, tmp_path,
+):
+    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path)
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda *a, **k: "use")
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not errors
+    assert len(window.files) == 1
+    assert [(method, prewarm) for method, prewarm, _starts in calls] == [
+        ("scan_can_log", main_reader), ("load_can_log", decode_reader)]
+    # Armed before the scan's broker ran, i.e. while the scan child works.
+    assert calls[0][2] == 1
+    assert decode_reader.events[0] == ("start", {"preload_mdf": False, "preload_can": True})
+    assert decode_reader.count("start") == 1
+    # Nothing decodes after the request ends: an unclaimed reader is dropped.
+    assert decode_reader.events[-1] == ("discard",)
+    assert ("start", {"preload_mdf": False, "preload_can": True}) not in main_reader.events
+
+
+def test_user_chosen_dbc_probe_rearms_and_the_decode_still_gets_the_reader(
+    qtbot, monkeypatch, tmp_path,
+):
+    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path, auto=False)
+    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *a, **k: True)
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(dbc)])
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not errors and len(window.files) == 1
+    assert [(method, prewarm) for method, prewarm, _starts in calls] == [
+        ("scan_can_log", main_reader), ("probe_can_summary", main_reader),
+        ("load_can_log", decode_reader)]
+    assert calls[1][2] >= 1
+
+
+def test_cancelled_dbc_dialog_discards_the_decode_reader(qtbot, monkeypatch, tmp_path):
+    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path, auto=False)
+    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *a, **k: True)
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [])
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert not window.files
+    assert [method for method, _prewarm, _starts in calls] == ["scan_can_log"]
+    assert decode_reader.count("start") == 1
+    assert decode_reader.events[-1] == ("discard",)
+
+
+def test_cancel_and_close_release_the_decode_reader(qtbot, monkeypatch, tmp_path):
+    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path)
+    imports = window._imports
+    imports.cancel()
+    assert decode_reader.count("discard") == 1
+    imports.invalidate_session()
+    assert decode_reader.count("discard") == 2
+    window.hide()
+    assert decode_reader.count("discard") == 3
+    window.show()
+    imports.shutdown()
+    assert decode_reader.count("close") == 1
+    assert main_reader.count("close") == 1
+
+
+def test_closing_waits_for_a_running_decode_reader_thread(qtbot, monkeypatch, tmp_path):
+    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path)
+    imports = window._imports
+    decode_reader.running = True
+    assert imports.shutdown() is False
+    assert imports.busy
+    decode_reader.running = False
+    assert not imports.busy
+
+
+def test_ordinary_and_restore_calls_do_not_arm_the_decode_reader(qtbot, monkeypatch, tmp_path):
+    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path)
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda *a, **k: "use")
+    imports = window._imports
+    offered = []
+
+    def csv_broker(method, path, *, prewarm=None, **kwargs):
+        offered.append((method, prewarm))
+        return _csv_result()
+
+    imports.broker = csv_broker
+    path = tmp_path / "plain.csv"
+    path.write_text("Time,sig\n0,1\n.1,2\n.2,3\n")
+    window._load_one(str(path))
+    qtbot.waitUntil(lambda: not imports.busy, timeout=15000)
+    assert offered == [("load_csv", main_reader)]
+    assert decode_reader.count("start") == 0
+
+    # Project restore keeps its own cold entry for every call.
+    from mf4_analyzer.io import DataLoader
+
+    def restore_broker(method, path, *, kwargs=None, prewarm=None, **_options):
+        offered.append((method, prewarm))
+        return getattr(DataLoader, method)(path, **dict(kwargs or {}))
+
+    imports.broker = restore_broker
+    window._restoring_project = True
+    try:
+        window._load_one(str(blf))
+        qtbot.waitUntil(lambda: not imports.busy, timeout=15000)
+    finally:
+        window._restoring_project = False
+    assert [method for method, _prewarm in offered[1:]] == ["scan_can_log", "load_can_log"]
+    assert [prewarm for _method, prewarm in offered[1:]] == [None, None]
+    assert decode_reader.count("start") == 0
+
+
+def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _close_prewarm, tmp_path):
+    """Scan without an idle reader runs cold; the decode is served by warmup.json."""
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    from mf4_analyzer.io import import_process as process
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    imports = window._imports
+    _close_prewarm(prewarm)
+    prewarm.close()  # the generic idle reader stays out of this open
+    imports._prewarm_timer.stop()
+    decode = imports._can_decode_prewarm = process.MdfImportPrewarm(
+        claim_wait_seconds=process.CAN_DECODE_CLAIM_WAIT_SECONDS)
+    _close_prewarm(decode)
+    names = []
+    observed = process._launch_worker
+
+    def record_name(request, diagnostics):
+        names.append(Path(request).name)
+        return observed(request, diagnostics)
+
+    monkeypatch.setattr(process, "_launch_worker", record_name)
+    write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda *a, **k: "use")
+
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
+    qtbot.waitUntil(lambda: not decode.running, timeout=10000)
+
+    assert not errors
+    fd = next(iter(window.files.values()))
+    assert "EngineSpeed" in fd.channels
+    # The scan child and the CAN child start together, in either order. Two
+    # launches in all: the decode ran in the warmed child, not a third one.
+    assert sorted(names) == ["request.json", "warmup.json"]
+    assert all(proc.poll() is not None and not root.exists() for root, proc in launches)

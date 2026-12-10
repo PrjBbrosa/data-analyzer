@@ -427,7 +427,8 @@ def _child_peak(method, blf, dbc):
 
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONIOENCODING="utf-8")
     out = subprocess.run([sys.executable, "-c", _PEAK_SCRIPT, method, str(blf), str(dbc)],
-                         capture_output=True, text=True, env=env, cwd=ROOT, timeout=900)
+                         capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", env=env, cwd=ROOT, timeout=900)
     if out.returncode != 0:
         return {"method": method, "error": out.stderr[-2000:]}
     return json.loads(out.stdout.strip().splitlines()[-1])
@@ -492,11 +493,34 @@ def _no_modal_dialogs():
         setattr(QMessageBox, name, staticmethod(refuse_static))
 
 
-def _gui_open_once(app, blf, dbc, *, warm, log):
+def _install_idle_readers(coordinator):
+    """What ``enable_prewarm`` creates on a real screen (it skips offscreen)."""
+    install = getattr(coordinator, "_install_idle_readers", None)
+    if install is not None:
+        install()
+    else:  # trees before follow-up plan T7 have only the generic reader
+        from mf4_analyzer.io.import_process import MdfImportPrewarm
+
+        coordinator._prewarm = MdfImportPrewarm()
+
+
+def _idle_readers(coordinator):
+    return [reader for reader in (coordinator._prewarm,
+                                  getattr(coordinator, "_can_decode_prewarm", None))
+            if reader is not None]
+
+
+def _gui_open_once(app, blf, dbc, *, mode, log):
     """Selected file -> channels registered, dialogs answered instantly (A1/A2).
 
     Excluded as user dwell time: the DBC candidate confirmation and, for
     files over the heavy-load threshold, the size confirmation.
+
+    ``mode``: ``cold`` has no idle reader at all (prewarm off, as offscreen
+    or a custom broker); ``early`` has prewarm on but opens before the idle
+    reader is ready, so the scan starts cold (a file opened right after the
+    window appears); ``warm`` opens after the idle reader is ready (the first
+    open after the window has been idle).
     """
     from mf4_analyzer.ui.main_window import MainWindow
 
@@ -510,13 +534,9 @@ def _gui_open_once(app, blf, dbc, *, warm, log):
         window._confirm_heavy_load = lambda *_a, **_k: True
         window.confirm_leave_unsaved_project = lambda *_a, **_k: True
         deadline = time.monotonic() + 60
-        if warm:
-            if coordinator._prewarm is None:
-                # enable_prewarm() skips offscreen platforms; install the same
-                # idle reader the app creates on a real screen.
-                from mf4_analyzer.io.import_process import MdfImportPrewarm
-
-                coordinator._prewarm = MdfImportPrewarm()
+        if mode != "cold" and coordinator._prewarm is None:
+            _install_idle_readers(coordinator)
+        if mode == "warm":
             while True:
                 prewarm = coordinator._prewarm
                 if prewarm is not None and prewarm.accepts("scan_can_log"):
@@ -528,14 +548,14 @@ def _gui_open_once(app, blf, dbc, *, warm, log):
                 if time.monotonic() > deadline:
                     raise RuntimeError("prewarmed reader never became ready")
         else:
-            coordinator._start_prewarm = lambda: None
             coordinator._prewarm_timer.stop()
-            prewarm = coordinator._prewarm
-            if prewarm is not None:
-                prewarm.discard()
-                while prewarm.running and time.monotonic() < deadline:
-                    app.processEvents()
-                    time.sleep(0.01)
+            if mode == "cold":
+                coordinator._start_prewarm = lambda: None
+                for reader in _idle_readers(coordinator):
+                    reader.discard()
+                    while reader.running and time.monotonic() < deadline:
+                        app.processEvents()
+                        time.sleep(0.01)
         log.take()
         before = len(window.files)
         started = time.perf_counter()
@@ -555,8 +575,12 @@ def _gui_open_once(app, blf, dbc, *, warm, log):
         fd = next(iter(window.files.values()))
         return {"seconds": round(elapsed, 3), "channels": len(fd.channels), "calls": log.take()}
     finally:
-        if coordinator._prewarm is not None:
-            coordinator._prewarm.close()
+        for reader in _idle_readers(coordinator):
+            reader.close()
+        for reader in _idle_readers(coordinator):
+            # Reap before the next run so no child overlaps its timing.
+            if reader._thread is not None:
+                reader._thread.join(timeout=15)
         window.close()
         window.deleteLater()
         app.processEvents()
@@ -615,10 +639,10 @@ def cmd_timing(args) -> int:
         _isolated_settings(tmp)
         for blf in files:
             entry = {"size_mib": round(blf.stat().st_size / 2**20, 1), "modes": {}}
-            for mode in ("cold", "warm"):
+            for mode in args.modes:
                 runs = []
                 for _rep in range(args.reps):
-                    runs.append(_gui_open_once(app, blf, dbc, warm=mode == "warm", log=log))
+                    runs.append(_gui_open_once(app, blf, dbc, mode=mode, log=log))
                     status = "FAILED " + str(runs[-1]["error"])[:300] if "error" in runs[-1] else "ok"
                     print(f"{blf.name} {mode}: {runs[-1]['seconds']:.2f} s {status}", flush=True)
                     if "error" in runs[-1]:
@@ -668,6 +692,9 @@ def main(argv=None) -> int:
     p.add_argument("--dbc", default=str(DEFAULT_DBC_DIR / "SBW_PPV_PCAN1_V5.0_250826.dbc"))
     p.add_argument("--only", nargs="*")
     p.add_argument("--reps", type=int, default=5)
+    p.add_argument("--modes", nargs="+", choices=("cold", "early", "warm"),
+                   default=["cold", "early", "warm"],
+                   help="idle reader state at open; see _gui_open_once")
     p.add_argument("--memory", action="store_true", help="child peak memory (A8)")
     p.add_argument("--cancel", type=float, default=0.0,
                    help="cancel scan after N s and load after --cancel-load s (A9)")

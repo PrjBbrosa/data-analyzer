@@ -47,6 +47,14 @@ class BlfDbcProbe:
     each arbitration id, decoded only to learn which signal names this DBC
     can produce. It deliberately stays out of every ratio — a coverage
     sample is not a statistical one.
+
+    ``estimated_decoded_bytes`` / ``estimated_decode_memory_bytes`` say what
+    decoding the whole log with this DBC would cost (follow-up plan T5):
+    the decoded output that crosses the transport, and the decode child's
+    whole ledger (the reread columns, its working set and that output).
+    They come from the exact id histogram, are only a pre-check for the GUI
+    and never enter ``is_match`` / ``strength``; the child's real ledger
+    still decides. ``None`` when the probe did not get that far.
     """
 
     dbc_paths: tuple[str, ...]
@@ -62,6 +70,8 @@ class BlfDbcProbe:
     sampling_complete: bool
     estimate_unavailable_reason: str | None = None
     discovery_decoded_count: int = 0
+    estimated_decoded_bytes: int | None = None
+    estimated_decode_memory_bytes: int | None = None
 
     @property
     def sample_match_ratio(self) -> float:
@@ -533,12 +543,32 @@ def _assemble_blf_channels(series, units, t0, progress_callback=None):
 
 
 def _load_dbc_database(dbc_paths):
+    """Parsed cantools database for ``dbc_paths``, through the per-user cache.
+
+    The probe and decode children both need it; :mod:`.dbc_cache` serves a
+    parse from an earlier child or open while the files are unchanged.
+    """
     try:
         import cantools
     except ImportError as exc:
         raise ImportError(
             "cantools 未安装，无法用 DBC 解码 BLF。请先 pip install cantools"
         ) from exc
+    from .dbc_cache import load_database
+
+    version = getattr(cantools, "__version__", None)
+    if not version:
+        # Without a version a cached pickle could outlive a cantools upgrade.
+        return _parse_dbc_database(dbc_paths)
+    return load_database(
+        dbc_paths, _parse_dbc_database,
+        cantools_version=version, database_type=cantools.database.Database,
+    )
+
+
+def _parse_dbc_database(dbc_paths):
+    import cantools
+
     db = cantools.database.Database()
     for path in dbc_paths:
         db.add_dbc_file(str(path))
@@ -629,9 +659,12 @@ def _discovery_probe_indices(frames, cap=_PROBE_DECODE_CAP):
     """
     ids = getattr(frames, "ids", None)
     if isinstance(ids, np.ndarray):
-        # CanFrameColumns: first row of every id, in row order.
-        _unique, first_rows = np.unique(ids, return_index=True)
-        return tuple(int(i) for i in np.sort(first_rows)[:cap])
+        # CanFrameColumns: first row of every id, in row order, found in
+        # bounded chunks (a whole-array ``np.unique(return_index=True)`` held
+        # ~13 bytes per frame of sort temporaries).
+        from .can_columns import first_rows_per_id
+
+        return first_rows_per_id(ids, cap)
     chosen = []
     seen_ids = set()
     for index, (_timestamp, arbitration_id, _payload) in enumerate(frames):
@@ -704,6 +737,59 @@ _PROBE_SAMPLE_PROGRESS_END = 900
 _PROBE_DECODE_PROGRESS_END = 990
 
 
+def _max_signals_per_frame(node):
+    """Most signals one frame can decode through a cantools codec node."""
+    total = len(node["signals"])
+    for children in node["multiplexers"].values():
+        total += max((_max_signals_per_frame(child) for child in children.values()), default=0)
+    return total
+
+
+def _decoded_bytes_per_frame(msg):
+    """Upper-bound output bytes per frame of ``msg``, as ``can_decode`` charges it.
+
+    A plain message's signals share one time array: ``(s + 1) * 8``. A
+    multiplexed message is charged as if every signal one frame can decode
+    had its own time array: ``16`` per such signal. (Truncated frames of a
+    plain message can also split its time array; they are rare and not
+    counted.)
+    """
+    signals = len(msg.signals)
+    if not signals:
+        return 0
+    if not _message_is_multiplexed(msg):
+        return 8 * (signals + 1)
+    codecs = getattr(msg, "_codecs", None)
+    if isinstance(codecs, dict) and {"signals", "multiplexers"} <= set(codecs):
+        signals = _max_signals_per_frame(codecs)
+    return 16 * signals
+
+
+def _decode_cost_estimate(lookup, id_counts, total_frames, payload_bytes):
+    """``(decoded output, decode child ledger)`` bytes for the whole log.
+
+    Mirrors the decode child: the reread columns (:func:`column_bytes`),
+    the frame index and the largest message's working set that
+    ``decode_can_columns`` reserves, and the decoded output. Messages whose
+    display names collide go through the legacy merge and cost more; they
+    are not modelled here.
+    """
+    from .can_columns import column_bytes
+    from .can_decode import _FRAME_INDEX_BYTES, _MESSAGE_ROW_BYTES
+
+    decoded = 0
+    largest = 0
+    for aid, count in id_counts:
+        msg = lookup(aid)
+        if msg is None:
+            continue
+        decoded += int(count) * _decoded_bytes_per_frame(msg)
+        largest = max(largest, int(count) * (int(msg.length) + _MESSAGE_ROW_BYTES))
+    memory = (column_bytes(total_frames, payload_bytes) + _FRAME_INDEX_BYTES * int(total_frames)
+              + largest + decoded)
+    return decoded, memory
+
+
 def _empty_blf_dbc_probe(dbc_paths, total_frames, *, reason, **overrides):
     values = {
         "dbc_paths": tuple(str(path) for path in dbc_paths),
@@ -746,16 +832,21 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
     frame_ids = set()
     matched_frame_ids = set()
     matched_frame_count = 0
+    id_counts = defaultdict(int)
+    payload_bytes = 0
 
     step = max(1, total_frames // 80)
     _emit_progress(progress_callback, 0, _PROBE_PROGRESS_TOTAL)
     try:
-        for index, (_timestamp, arbitration_id, _payload) in enumerate(frames, 1):
+        for index, (_timestamp, arbitration_id, payload) in enumerate(frames, 1):
             if cancelled():
                 return _empty_blf_dbc_probe(
                     dbc_paths, total_frames, reason="cancelled",
                 )
             frame_ids.add(arbitration_id)
+            id_counts[arbitration_id] += 1
+            if isinstance(payload, (bytes, bytearray)):
+                payload_bytes += len(payload)  # a corrupt sample is refused below
             if lookup(arbitration_id) is not None:
                 matched_frame_count += 1
                 matched_frame_ids.add(arbitration_id)
@@ -796,6 +887,8 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
         discovery_sample=discovery_sample,
         progress_callback=progress_callback,
         cancelled=cancelled,
+        cost_estimate=_decode_cost_estimate(
+            lookup, id_counts.items(), total_frames, payload_bytes),
     )
 
 
@@ -853,20 +946,26 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
         discovery_sample=discovery_sample,
         progress_callback=progress_callback,
         cancelled=cancelled,
+        cost_estimate=_decode_cost_estimate(
+            lookup, zip(summary.id_values.tolist(), summary.id_counts.tolist()),
+            total_frames, summary.payload_bytes),
     )
 
 
 def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
                            matched_frame_count, matched_frame_id_count,
                            statistical_count, statistical_sample, discovery_sample,
-                           progress_callback, cancelled):
+                           progress_callback, cancelled, cost_estimate=(None, None)):
     """Decision layer shared by the frame-list and summary probes.
 
     Decodes the statistical sample, then (only when that sample was not the
     whole log) the discovery sample, and builds the ``BlfDbcProbe``.
     ``statistical_sample(position)`` returns ``(id, payload)`` and may raise
     ``IndexError``; ``discovery_sample()`` yields ``(id, payload)`` lazily.
+    ``cost_estimate`` is ``_decode_cost_estimate``'s pair; it is copied onto
+    the probe and decides nothing here.
     """
+    estimated_decoded, estimated_memory = cost_estimate
     complete_scan = total_frames <= _PROBE_DECODE_CAP
     sampling_strategy = (
         "complete" if complete_scan else "stratified_front_mid_tail"
@@ -973,6 +1072,8 @@ def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
             sampling_strategy="incomplete",
             sampling_complete=False,
             estimate_unavailable_reason=reason,
+            estimated_decoded_bytes=estimated_decoded,
+            estimated_decode_memory_bytes=estimated_memory,
         )
 
     probe = BlfDbcProbe(
@@ -989,6 +1090,8 @@ def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
         sampling_complete=True,
         estimate_unavailable_reason=None,
         discovery_decoded_count=discovery_decoded,
+        estimated_decoded_bytes=estimated_decoded,
+        estimated_decode_memory_bytes=estimated_memory,
     )
     # 100% means "the result exists", not "a phase finished".
     _emit_progress(
@@ -997,8 +1100,14 @@ def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
     return probe
 
 
-def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None):
-    """Decode raw CAN frames into named physical signals using one or more DBCs."""
+def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None, cancel_check=None):
+    """Decode raw CAN frames into named physical signals using one or more DBCs.
+
+    ``cancel_check`` is polled every ``can_decode._CANCEL_STRIDE`` frames and
+    raises ``CanReadCancelled``; it does not change the decoded output.
+    """
+    from .can_decode import _CANCEL_STRIDE, _raise_if_cancelled
+
     db = _load_dbc_database(dbc_paths)
     lookup = _cached_message_lookup(db)
 
@@ -1020,6 +1129,8 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None):
     step = max(1, total_frames // 80)
     _emit_progress(progress_callback, 0, 1000)
     for index, (t, aid, payload) in enumerate(frames, 1):
+        if index % _CANCEL_STRIDE == 1:
+            _raise_if_cancelled(cancel_check)
         msg = lookup(aid)
         if msg is None:
             if index % step == 0 or index == total_frames:
@@ -1103,26 +1214,22 @@ def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_c
     Same channel names, units, column order, ``Time`` axis and values
     (spec 2026-12-10 D3; ``tests/test_can_decode.py``). Messages the numpy
     path cannot reproduce exactly are decoded per frame by cantools and
-    logged. Display-name collisions between messages fall back to the whole
-    legacy path, which merges them the way it always has.
+    logged. Messages whose display names collide (same message name in two
+    DBCs) are merged frame by frame the legacy way, budgeted and cancellable;
+    the rest of the log stays vectorised.
     """
-    from .can_decode import _DisplayNameCollision, decode_can_columns
+    from .can_decode import decode_can_columns
 
     db = _load_dbc_database(dbc_paths)
     _emit_progress(progress_callback, 0, 1000)
-    try:
-        result = decode_can_columns(
-            columns,
-            db,
-            cancel_check=cancel_check,
-            progress_callback=lambda current, total: _emit_progress(
-                progress_callback, (850 * current) // max(1, total), 1000,
-            ),
-        )
-    except _DisplayNameCollision as exc:
-        _LOG.info("CAN decode: display name %s is published by two messages; "
-                  "using the per-frame path", exc)
-        return _decode_blf_with_dbc(list(columns), dbc_paths, t0, progress_callback)
+    result = decode_can_columns(
+        columns,
+        db,
+        cancel_check=cancel_check,
+        progress_callback=lambda current, total: _emit_progress(
+            progress_callback, (850 * current) // max(1, total), 1000,
+        ),
+    )
     if not result.series:
         raise ValueError(
             "选中的 DBC 与该 BLF 不匹配：没有任何帧被解码成功。\n"

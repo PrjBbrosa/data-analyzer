@@ -310,9 +310,17 @@ def _available_memory_bytes():
     return None
 
 
+# The default budget is this share of the available memory, capped; the
+# output limit is half the budget (the result exists in the child and again
+# in the GUI while it is received).
+_DEFAULT_BUDGET_CAP = 2 * _GIB
+_DEFAULT_BUDGET_FREE_SHARE = 4
+
+
 def default_limits():
     available = _available_memory_bytes()
-    memory = min(2 * _GIB, max(2, available // 4)) if available else 512 * _MIB
+    memory = (min(_DEFAULT_BUDGET_CAP, max(2, available // _DEFAULT_BUDGET_FREE_SHARE))
+              if available else 512 * _MIB)
     return ImportLimits(max_memory_bytes=memory, max_output_bytes=memory // 2)
 
 
@@ -576,6 +584,116 @@ def budget_context(limits=None):
         _CURRENT_BUDGET.reset(token)
 
 
+# ---------------------------------------------------------------------------
+# CAN log decode budget (follow-up plan 2026-12-10 T5)
+# ---------------------------------------------------------------------------
+
+#: Label of the GUI pre-check refusal, before any decode child runs.
+CAN_DECODE_ESTIMATE_LABEL = "CAN decode estimate"
+CAN_DECODED_OUTPUT_COMPONENT = "CAN decoded output (estimate)"
+CAN_DECODE_MEMORY_COMPONENT = "CAN decode memory (estimate)"
+# Ledger labels of the CAN decode child (``can_columns`` / ``can_decode``).
+_CAN_DECODE_LABEL_PREFIXES = (
+    "CAN decoded signals", "CAN decode working set", "CAN retained frames",
+)
+
+
+class CanDecodeBudgetRefusal(ImportResourceError):
+    """The probe's estimate cannot fit this import's budget; nothing was decoded.
+
+    Raised in the GUI before ``load_can_log`` is sent. ``requested`` is the
+    budget the decode needs (the child's whole ledger, or twice the decoded
+    output, which must fit the output limit of half the budget), ``limit``
+    the current budget. It is only a pre-check: a decode it lets through is
+    still admitted by the child's own ledger.
+    """
+
+    code = "resource_limit"
+    stage = "can_decode_precheck"
+
+
+def can_decode_budget_refusal(decoded_bytes, memory_bytes, limits):
+    """``CanDecodeBudgetRefusal`` when the estimate exceeds ``limits``, else None.
+
+    Both the memory budget and the output limit are checked. Without an
+    estimate (an older or incomplete probe) there is nothing to refuse on.
+    """
+    if _quantity(decoded_bytes) is None or _quantity(memory_bytes) is None:
+        return None
+    if memory_bytes <= limits.max_memory_bytes and decoded_bytes <= limits.max_output_bytes:
+        return None
+    needed = max(memory_bytes, 2 * decoded_bytes)
+    return CanDecodeBudgetRefusal(
+        CAN_DECODE_ESTIMATE_LABEL,
+        resource_kind="memory_estimate", unit="bytes",
+        requested=needed, limit=limits.max_memory_bytes,
+        phase="can_decode_precheck", estimate_basis="can_dbc_probe_estimate",
+        components=(
+            (CAN_DECODED_OUTPUT_COMPONENT, decoded_bytes, "bytes"),
+            (CAN_DECODE_MEMORY_COMPONENT, memory_bytes, "bytes"),
+            ("output limit", limits.max_output_bytes, "bytes"),
+        ),
+    )
+
+
+def _mib_text(nbytes):
+    return f"约 {max(1, (int(nbytes) + _MIB // 2) // _MIB):,} MiB"
+
+
+def can_decode_budget_text(needed_budget, current_budget, *, decoded_bytes=None,
+                           at_least=False):
+    """Plain explanation of a CAN decode that does not fit the import budget.
+
+    ``needed_budget`` is the budget the decode needs; the free memory that
+    gives it follows from ``default_limits`` (budget = free / 4, at most
+    2 GiB). ``at_least`` marks a child's refusal, whose ledger stopped at the
+    first allocation that crossed the limit.
+    """
+    need = "至少需要" if at_least else "需要"
+    decoded = (f"（其中解码结果{_mib_text(decoded_bytes)}）"
+               if _quantity(decoded_bytes) is not None else "")
+    head = (f"本次未导入此文件。这份 CAN 日志按所选 DBC 解码{need}{_mib_text(needed_budget)} "
+            f"导入内存{decoded}，")
+    if needed_budget > _DEFAULT_BUDGET_CAP:
+        return head + (
+            f"超过单次导入的上限{_mib_text(_DEFAULT_BUDGET_CAP)}（空闲内存再多也不会提高），"
+            "这份日志无法按所选 DBC 一次打开。请换成只含所需报文的 DBC。")
+    free_gb = math.ceil(needed_budget * _DEFAULT_BUDGET_FREE_SHARE * 10 / _GIB) / 10
+    after = " 以上后" if at_least else " 后"
+    return head + (f"按当前空闲内存，单次导入最多{_mib_text(current_budget)}。"
+                   f"关闭其他程序、空闲内存达到约 {free_gb:.1f} GB{after}再打开即可；"
+                   "也可以换成只含所需报文的 DBC。")
+
+
+_CAN_DECODE_OVER_OUTPUT_TEXT = (
+    "本次未导入此文件。这份 CAN 日志按所选 DBC 解码后的结果超过单次导入的输出上限"
+    "（按当前空闲内存计算）。关闭其他程序、空闲内存更多时再打开即可；"
+    "也可以换成只含所需报文的 DBC。"
+)
+
+
+def _can_decode_body(facts, can_log_decode):
+    """The CAN decode wording, or None when ``facts`` is not a CAN decode refusal."""
+    kind = facts.resource_kind
+    if (facts.label == CAN_DECODE_ESTIMATE_LABEL and kind == "memory_estimate"
+            and facts.numbers_available):
+        decoded = next((item.amount for item in facts.components
+                        if item.name == CAN_DECODED_OUTPUT_COMPONENT), None)
+        return can_decode_budget_text(facts.requested, facts.limit, decoded_bytes=decoded)
+    if not can_log_decode:
+        return None
+    if (kind == "memory_estimate" and facts.numbers_available
+            and facts.label.startswith(_CAN_DECODE_LABEL_PREFIXES)):
+        return can_decode_budget_text(facts.requested, facts.limit, at_least=True)
+    if kind == "output_transfer" and facts.numbers_available:
+        # The output limit is half the budget.
+        return can_decode_budget_text(2 * facts.requested, 2 * facts.limit,
+                                      decoded_bytes=facts.requested, at_least=True)
+    if kind == "output_transfer":
+        return _CAN_DECODE_OVER_OUTPUT_TEXT
+    return None
+
+
 def _unknown_facts(*, kind="unknown", phase="", estimate_basis="", label=""):
     return ImportResourceFacts(
         resource_kind=kind,
@@ -770,12 +888,15 @@ def _approx_mib(nbytes):
     return f"约{rounded} MiB"
 
 
-def _user_body(facts, original, *, multirate_available=False):
+def _user_body(facts, original, *, multirate_available=False, can_log_decode=False):
     if not facts.supported:
         lines = [f"本次未导入此文件。{ESTIMATE_UNAVAILABLE}。"]
         if original:
             lines.append(original)
         return "\n".join(lines)
+    can_text = _can_decode_body(facts, can_log_decode)
+    if can_text is not None:
+        return can_text
     kind = facts.resource_kind
     if multirate_available and (
         (kind == "memory_estimate" and facts.phase == "mdf_shared_axis")
@@ -857,12 +978,19 @@ def _user_body(facts, original, *, multirate_available=False):
     return f"本次未导入此文件。{ESTIMATE_UNAVAILABLE}。"
 
 
-def resource_user_text(error, *, message=None, multirate_available=False):
-    """Ordinary copy. Quantities come from structured fields, never from prose."""
+def resource_user_text(error, *, message=None, multirate_available=False,
+                       can_log_decode=False):
+    """Ordinary copy. Quantities come from structured fields, never from prose.
+
+    ``can_log_decode`` says the refused call decoded a CAN log with a DBC
+    (``load_can_log``); its budget refusals then read as the CAN pre-check
+    does. The pre-check's own refusal is recognised by its label.
+    """
     facts, original, _stage, _detail, _request_id = _coerce(error, message=message)
     if facts is None:
         return original
-    return _user_body(facts, original, multirate_available=multirate_available)
+    return _user_body(facts, original, multirate_available=multirate_available,
+                      can_log_decode=can_log_decode)
 
 
 def resource_technical_detail(error, *, message=None, stage=None, detail=None, request_id=None):
