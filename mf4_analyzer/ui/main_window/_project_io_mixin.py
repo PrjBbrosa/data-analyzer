@@ -16,7 +16,6 @@ from ...blf_dbc_candidates import (
     candidate_status,
     dbc_candidate_identity,
     deduplicate_dbc_sets,
-    summary_id_histogram,
     load_dbc_frame_ids,
     normalize_dbc_paths,
     prefilter_candidates,
@@ -1743,12 +1742,17 @@ class ProjectIOMixin:
             return True
         return not bool(self.isVisible())
 
-    def _probe_blf_dbc_candidates(
-        self, path, *, summary=None, progress_callback=None,
-    ):
+    def _probe_blf_dbc_candidates(self, path, *, progress_callback=None):
+        """Candidate DBC sets for ``path``, the first ``AUTO_PROBE_LIMIT`` probed.
+
+        Sync legacy chain (see ``resolve_blf_dbc_paths_for_batch``): each
+        probe reads the whole log in this process. There is no scan summary
+        here, so the structural prefilter has no id histogram and candidates
+        keep their recency order.
+        """
         self._begin_blf_dbc_probe_cancel_scope()
         dbc_sets = deduplicate_dbc_sets(self._candidate_blf_dbc_paths(path))
-        blf_id_counts = summary_id_histogram(summary) if summary is not None else {}
+        blf_id_counts = {}
         candidates = []
         dbc_frame_id_cache = {}
         for index, dbc_paths in enumerate(dbc_sets):
@@ -1791,18 +1795,11 @@ class ProjectIOMixin:
                     )
 
             try:
-                if summary is None:
-                    probe = DataLoader.probe_blf_dbc(
-                        str(path), candidate["paths"],
-                        progress_callback=report_candidate,
-                        cancel_check=self._blf_dbc_probe_cancelled,
-                    )
-                else:
-                    probe = DataLoader.probe_can_summary(
-                        summary, candidate["paths"],
-                        progress_callback=report_candidate,
-                        cancel_check=self._blf_dbc_probe_cancelled,
-                    )
+                probe = DataLoader.probe_blf_dbc(
+                    str(path), candidate["paths"],
+                    progress_callback=report_candidate,
+                    cancel_check=self._blf_dbc_probe_cancelled,
+                )
             except ImportError:
                 raise
             except ValueError as exc:
@@ -1906,16 +1903,13 @@ class ProjectIOMixin:
         parts.append(f"信号 {len(probe.signal_names)}")
         return " · ".join(parts)
 
-    def _accept_blf_dbc_candidate(
-        self, path, candidate, *, summary=None, progress_callback=None,
-    ):
+    def _accept_blf_dbc_candidate(self, path, candidate, *, progress_callback=None):
         """Validate a deferred candidate only after explicit user selection."""
         if candidate.get("probe") is not None:
             return list(candidate["paths"])
         validated = self._validated_blf_dbc_paths(
             path,
             candidate["paths"],
-            summary=summary,
             progress_callback=progress_callback,
         )
         if validated:
@@ -1923,7 +1917,7 @@ class ProjectIOMixin:
         action = self._ask_blf_dbc_mismatch_action(path, candidate["paths"])
         if action == "retry":
             return self._choose_blf_dbc_with_retry(
-                path, summary=summary, progress_callback=progress_callback,
+                path, progress_callback=progress_callback,
             )
         return None
 
@@ -1988,6 +1982,11 @@ class ProjectIOMixin:
         one sheet-level ``source_context``; multi-file ``individual`` therefore
         resolves via the first CAN log only (see
         ``docs/analyzer/specs/2026-08-10-batch-blf-dbc-context-reuse-spec.md``).
+
+        Legacy, test-only entry: BatchSheet uses
+        :meth:`resolve_blf_dbc_paths_for_batch_async`. This synchronous chain
+        reads the whole log in the GUI process for every probe; do not wire
+        new callers to it.
         """
         blf_paths = [
             Path(path) for path in (paths or ())
@@ -2005,10 +2004,9 @@ class ProjectIOMixin:
             return self._resolve_blf_dbc_paths(blf_paths[0])
         return None
 
-    def _resolve_blf_dbc_paths(self, path, *, summary=None, progress_callback=None):
+    def _resolve_blf_dbc_paths(self, path, *, progress_callback=None):
         candidates = self._probe_blf_dbc_candidates(
             path,
-            summary=summary,
             progress_callback=progress_callback,
         )
         if not candidates:
@@ -2019,7 +2017,7 @@ class ProjectIOMixin:
             if not self._ask_open_blf_dbc_dialog(path, message):
                 return None
             return self._choose_blf_dbc_with_retry(
-                path, summary=summary, progress_callback=progress_callback,
+                path, progress_callback=progress_callback,
             )
 
         if len(candidates) == 1:
@@ -2028,19 +2026,18 @@ class ProjectIOMixin:
                 return self._accept_blf_dbc_candidate(
                     path,
                     candidates[0],
-                    summary=summary,
                     progress_callback=progress_callback,
                 )
             if action == "choose":
                 return self._choose_blf_dbc_with_retry(
-                    path, summary=summary, progress_callback=progress_callback,
+                    path, progress_callback=progress_callback,
                 )
             return None
 
         selected = self._ask_multiple_blf_dbc_candidates(path, candidates)
         if selected == "choose":
             return self._choose_blf_dbc_with_retry(
-                path, summary=summary, progress_callback=progress_callback,
+                path, progress_callback=progress_callback,
             )
         if selected:
             selected_identity = dbc_candidate_identity(selected)
@@ -2055,32 +2052,22 @@ class ProjectIOMixin:
                 return self._accept_blf_dbc_candidate(
                     path,
                     candidate,
-                    summary=summary,
                     progress_callback=progress_callback,
                 )
             return list(selected)
         return None
 
-    def _validated_blf_dbc_paths(
-        self, path, dbc_paths, *, summary=None, progress_callback=None,
-    ):
+    def _validated_blf_dbc_paths(self, path, dbc_paths, *, progress_callback=None):
         key = list(self._canonical_blf_dbc_paths(dbc_paths))
         if not key:
             return None
         self._begin_blf_dbc_probe_cancel_scope()
         try:
-            if summary is None:
-                probe = DataLoader.probe_blf_dbc(
-                    str(path), key,
-                    progress_callback=progress_callback,
-                    cancel_check=self._blf_dbc_probe_cancelled,
-                )
-            else:
-                probe = DataLoader.probe_can_summary(
-                    summary, key,
-                    progress_callback=progress_callback,
-                    cancel_check=self._blf_dbc_probe_cancelled,
-                )
+            probe = DataLoader.probe_blf_dbc(
+                str(path), key,
+                progress_callback=progress_callback,
+                cancel_check=self._blf_dbc_probe_cancelled,
+            )
         except Exception:
             logger.warning(
                 "DBC 校验探测失败，按未验证处理: %s", key, exc_info=True,
@@ -2147,26 +2134,17 @@ class ProjectIOMixin:
             return "skip"
         return "cancel"
 
-    def _choose_blf_dbc_with_retry(
-        self, path, *, summary=None, progress_callback=None,
-    ):
+    def _choose_blf_dbc_with_retry(self, path, *, progress_callback=None):
         while True:
             dbc_paths = self._prompt_blf_dbc(path)
             if not dbc_paths:
                 return None
             try:
-                if summary is None:
-                    probe = DataLoader.probe_blf_dbc(
-                        str(path),
-                        dbc_paths,
-                        progress_callback=progress_callback,
-                    )
-                else:
-                    probe = DataLoader.probe_can_summary(
-                        summary,
-                        dbc_paths,
-                        progress_callback=progress_callback,
-                    )
+                probe = DataLoader.probe_blf_dbc(
+                    str(path),
+                    dbc_paths,
+                    progress_callback=progress_callback,
+                )
             except Exception as exc:
                 action = self._ask_blf_dbc_mismatch_action(
                     path, dbc_paths, detail=str(exc)

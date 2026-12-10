@@ -194,7 +194,7 @@ def test_load_one_reuses_persisted_recent_dbc_after_restart(qtbot, qapp, tmp_pat
 
 
 def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
-    qtbot, qapp, tmp_path,
+    qtbot, qapp, tmp_path, monkeypatch,
 ):
     """P0-1 downstream: a project-restored DBC binding must not be dropped.
 
@@ -202,6 +202,7 @@ def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
     silently discarded the DBC binding on project restore and made batch
     intake raise "CAN 日志与所选 DBC 不匹配".
     """
+    from mf4_analyzer.io.loader import DataLoader
     from mf4_analyzer.ui.main_window import MainWindow
 
     dbc = write_engine_only_dbc(tmp_path / "engine.dbc")
@@ -213,9 +214,14 @@ def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
 
     window = MainWindow()
     qtbot.addWidget(window)
-    validated = window._validated_blf_dbc_paths(
-        tmp_path / "sample.blf", [str(dbc)], summary=_summary(frames),
+    # The sync chain reads the file through probe_blf_dbc; serve it the scan
+    # summary of the in-memory frames instead of writing a 30k-frame BLF.
+    monkeypatch.setattr(
+        DataLoader, "probe_blf_dbc",
+        staticmethod(lambda _fp, paths, **kwargs: DataLoader.probe_can_summary(
+            _summary(frames), paths, **kwargs)),
     )
+    validated = window._validated_blf_dbc_paths(tmp_path / "sample.blf", [str(dbc)])
 
     assert validated == [str(dbc)]
 
@@ -292,13 +298,11 @@ def test_incomplete_candidate_is_selectable_and_says_probe_did_not_finish(
     window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_can_summary",
+        "probe_blf_dbc",
         staticmethod(lambda *_args, **_kwargs: probe),
     )
 
-    candidates = window._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf", summary=_summary(frames),
-    )
+    candidates = window._probe_blf_dbc_candidates(tmp_path / "sample.blf")
 
     assert len(candidates) == 1, "incomplete must survive the selectable filter"
     assert candidate_status(candidates[0]) == "incomplete"
@@ -327,17 +331,14 @@ def test_candidate_probe_hands_the_loader_a_live_cancel_check(
 
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_can_summary",
+        "probe_blf_dbc",
         staticmethod(probe_frames),
     )
     window = MainWindow()
     qtbot.addWidget(window)
     window.show()
     window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
-    window._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf",
-        summary=_summary(make_can_frames([(4, 0x123, engine_payload())])),
-    )
+    window._probe_blf_dbc_candidates(tmp_path / "sample.blf")
 
     assert callable(seen["cancel_check"])
     assert seen["before"] is False
@@ -402,13 +403,10 @@ def test_top3_probes_all_candidates_and_selects_better_second(
 
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_can_summary",
+        "probe_blf_dbc",
         staticmethod(probe_frames),
     )
-    frames = [(float(index), 1, b"\x00") for index in range(6)]
-    candidates = subject._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf", summary=_summary(frames),
-    )
+    candidates = subject._probe_blf_dbc_candidates(tmp_path / "sample.blf")
 
     assert len(probes) == 3
     assert candidate_status(candidates[0]) == "strong"

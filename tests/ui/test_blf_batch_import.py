@@ -373,14 +373,11 @@ def test_candidate_probe_deduplicates_sets_and_leaves_overflow_unverified(
 
     monkeypatch.setattr(
         project_io_mixin.DataLoader,
-        "probe_can_summary",
+        "probe_blf_dbc",
         staticmethod(probe_frames),
     )
-    frames = [(float(index), index, b"\x00") for index in range(1, 7)]
 
-    candidates = subject._probe_blf_dbc_candidates(
-        tmp_path / "sample.blf", summary=_summary(frames),
-    )
+    candidates = subject._probe_blf_dbc_candidates(tmp_path / "sample.blf")
 
     assert len(probes) == 3
     assert len(candidates) == 5
