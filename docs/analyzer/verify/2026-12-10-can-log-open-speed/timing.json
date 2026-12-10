@@ -1,0 +1,503 @@
+{
+ "environment": {
+  "head": "b646990f",
+  "python": "3.12.10",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "date": "2026-12-10 16:35"
+ },
+ "dbc": "SBW_PPV_PCAN1_V5.0_250826.dbc",
+ "reps": 5,
+ "qt_platform": "offscreen",
+ "files": {
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L031.blf": {
+   "size_mib": 0.3,
+   "modes": {
+    "cold": {
+     "median_s": 4.239,
+     "max_s": 4.562,
+     "failed": 0,
+     "runs": [
+      {
+       "seconds": 4.562,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=c85f1ab2b5584bd4975666c34fad6115 worker_request=9e14c3f2422545ff90539e4bb36999d8 method=scan_can_log warm=False queue_ms=0.0 setup_ms=31.0 child_ms=688.0 close_ms=0.0 receive_ms=140.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 47.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=c85f1ab2b5584bd4975666c34fad6115 worker_request=350989c7f1c149c7844d508abae92d38 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1640.0 close_ms=16.0 receive_ms=16.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'status_publish_conflicts': 2, 'arguments_and_snapshot': 109.0, 'parse_and_alignment': 906.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=c85f1ab2b5584bd4975666c34fad6115 worker_request=334ad10a1936444998cf888d7eebb95e method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1141.0 close_ms=15.0 receive_ms=532.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 437.0, 'write_result_and_snapshot': 78.0}",
+        "Import timing gui_request=c85f1ab2b5584bd4975666c34fad6115 prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 4.239,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=f51618bd90d54a6b9d2734190ed7892f worker_request=81dbc0bc39c54d40ba782b67411eae53 method=scan_can_log warm=False queue_ms=0.0 setup_ms=15.0 child_ms=703.0 close_ms=16.0 receive_ms=78.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 15.0, 'parse_and_alignment': 63.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=f51618bd90d54a6b9d2734190ed7892f worker_request=0b716129f01e44468e7769904221495c method=probe_can_summary warm=False queue_ms=0.0 setup_ms=15.0 child_ms=1594.0 close_ms=16.0 receive_ms=0.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 94.0, 'arguments_and_snapshot': 109.0, 'parse_and_alignment': 860.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=f51618bd90d54a6b9d2734190ed7892f worker_request=2761beffcd6e4a5e9a22ab151d1f017f method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1109.0 close_ms=16.0 receive_ms=500.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 390.0, 'write_result_and_snapshot': 79.0}",
+        "Import timing gui_request=f51618bd90d54a6b9d2734190ed7892f prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 4.174,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=04157c26f0b94e5690f945d18f03572b worker_request=70185bbe51e643c7830971b000cdbd77 method=scan_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=688.0 close_ms=15.0 receive_ms=78.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 79.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 62.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=04157c26f0b94e5690f945d18f03572b worker_request=74487d087e1142258edf85caead2feed method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1594.0 close_ms=16.0 receive_ms=15.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 109.0, 'parse_and_alignment': 891.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=04157c26f0b94e5690f945d18f03572b worker_request=c766dac941404f4ca0fdd5f4f615ea3e method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1078.0 close_ms=16.0 receive_ms=515.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 391.0, 'write_result_and_snapshot': 62.0}",
+        "Import timing gui_request=04157c26f0b94e5690f945d18f03572b prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 4.21,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=c53b65d2ad064fca9507071444c2f3e8 worker_request=4431e0d721a84ddeb5c7f30998522d58 method=scan_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=704.0 close_ms=15.0 receive_ms=78.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 62.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=c53b65d2ad064fca9507071444c2f3e8 worker_request=856ae67821f94ad690ab3eadcef350f9 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1656.0 close_ms=16.0 receive_ms=16.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 94.0, 'arguments_and_snapshot': 109.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 938.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=c53b65d2ad064fca9507071444c2f3e8 worker_request=9996f2cacf31419f9476d0c903b38f48 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1063.0 close_ms=15.0 receive_ms=469.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 390.0, 'write_result_and_snapshot': 63.0}",
+        "Import timing gui_request=c53b65d2ad064fca9507071444c2f3e8 prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 4.283,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=f12d6c8713f04ff7b3167428e6f961b6 worker_request=085b245e70284580b316cf5fec551769 method=scan_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=734.0 close_ms=0.0 receive_ms=78.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 63.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=f12d6c8713f04ff7b3167428e6f961b6 worker_request=97b610451cc44d3495f38ce01676a0f3 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1578.0 close_ms=0.0 receive_ms=16.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 109.0, 'parse_and_alignment': 860.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=f12d6c8713f04ff7b3167428e6f961b6 worker_request=c2468b23694b49ab8dc0dd1f9bd7cb6c method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1079.0 close_ms=0.0 receive_ms=484.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 375.0, 'write_result_and_snapshot': 78.0}",
+        "Import timing gui_request=f12d6c8713f04ff7b3167428e6f961b6 prepare_file_data_ms=0.0"
+       ]
+      }
+     ]
+    },
+    "warm": {
+     "median_s": 3.824,
+     "max_s": 4.633,
+     "failed": 0,
+     "runs": [
+      {
+       "seconds": 3.65,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=420c658cf8914a74850f10e3fc574436 worker_request=cd5ac87d98ad4f6587b10c567d20f1c3 method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=219.0 close_ms=0.0 receive_ms=94.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 0.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 31.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=420c658cf8914a74850f10e3fc574436 worker_request=0732f2e2c2b64a56babaef52b9da0659 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=32.0 child_ms=1609.0 close_ms=0.0 receive_ms=16.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 93.0, 'arguments_and_snapshot': 94.0, 'parse_and_alignment': 860.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=420c658cf8914a74850f10e3fc574436 worker_request=772a51b760fd4e8dac6342b11d8f04eb method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1062.0 close_ms=16.0 receive_ms=469.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 15.0, 'parse_and_alignment': 391.0, 'write_result_and_snapshot': 78.0}",
+        "Import timing gui_request=420c658cf8914a74850f10e3fc574436 prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 3.774,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=37d75473cebf49d0bd5d38756b4e7ec2 worker_request=fba2e99ef42d43d9b57b0f418d568ac5 method=scan_can_log warm=True queue_ms=0.0 setup_ms=15.0 child_ms=204.0 close_ms=15.0 receive_ms=78.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 31.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=37d75473cebf49d0bd5d38756b4e7ec2 worker_request=911b00fa811f470996b9e0483d9f2cda method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1625.0 close_ms=16.0 receive_ms=15.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 109.0, 'parse_and_alignment': 907.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=37d75473cebf49d0bd5d38756b4e7ec2 worker_request=11693c9d58d0457a826b140cb7f4489e method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1156.0 close_ms=0.0 receive_ms=532.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 15.0, 'parse_and_alignment': 407.0, 'write_result_and_snapshot': 78.0}",
+        "Import timing gui_request=37d75473cebf49d0bd5d38756b4e7ec2 prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 3.824,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=7aeeda29ef91408cbe985fdac1122100 worker_request=e812e853f6b54dc38517d5b8cdbaf006 method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=203.0 close_ms=16.0 receive_ms=93.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 16.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=7aeeda29ef91408cbe985fdac1122100 worker_request=abfac41a02904157abb4258484b81d9e method=probe_can_summary warm=False queue_ms=0.0 setup_ms=32.0 child_ms=1609.0 close_ms=16.0 receive_ms=15.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 94.0, 'arguments_and_snapshot': 109.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 891.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=7aeeda29ef91408cbe985fdac1122100 worker_request=793f5ffbe17d44e8bdf4306332b1e30b method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1156.0 close_ms=16.0 receive_ms=578.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 437.0, 'write_result_and_snapshot': 94.0}",
+        "Import timing gui_request=7aeeda29ef91408cbe985fdac1122100 prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 4.633,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=08959feb23734de484eca701ba78e481 worker_request=580f98f4f27f4146ae224022dbce7141 method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=204.0 close_ms=15.0 receive_ms=94.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 31.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=08959feb23734de484eca701ba78e481 worker_request=163ef6e0bd5f40a6ac132e5ba90ed8c9 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=2015.0 close_ms=16.0 receive_ms=16.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 32.0, 'runtime': 109.0, 'arguments_and_snapshot': 156.0, 'parse_and_alignment': 1141.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=08959feb23734de484eca701ba78e481 worker_request=c4bfe9fa67aa46ab8de8e18b6ea03916 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1500.0 close_ms=16.0 receive_ms=625.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 125.0, 'arguments_and_snapshot': 15.0, 'parse_and_alignment': 547.0, 'write_result_and_snapshot': 109.0}",
+        "Import timing gui_request=08959feb23734de484eca701ba78e481 prepare_file_data_ms=15.0"
+       ]
+      },
+      {
+       "seconds": 4.214,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=311f1e0901fd4184af15a0ee61b13e9f worker_request=123e33e9f06348469fa81d8ae1d3a89c method=scan_can_log warm=True queue_ms=0.0 setup_ms=16.0 child_ms=187.0 close_ms=16.0 receive_ms=94.0 output_bytes=342853 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 32.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=311f1e0901fd4184af15a0ee61b13e9f worker_request=a26d2712affd428aab4c2db57e8e148c method=probe_can_summary warm=False queue_ms=0.0 setup_ms=32.0 child_ms=1781.0 close_ms=15.0 receive_ms=16.0 output_bytes=1500 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 110.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 984.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=311f1e0901fd4184af15a0ee61b13e9f worker_request=c583791f216f404cbd95dee0eed8bef7 method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1281.0 close_ms=16.0 receive_ms=656.0 output_bytes=1350244 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 437.0, 'write_result_and_snapshot': 109.0}",
+        "Import timing gui_request=311f1e0901fd4184af15a0ee61b13e9f prepare_file_data_ms=0.0"
+       ]
+      }
+     ]
+    }
+   },
+   "peak": [
+    {
+     "method": "scan_can_log",
+     "seconds": 0.15784690016880631,
+     "peak_working_set": 43094016,
+     "peak_commit": 401088512,
+     "budget_reserved": 618452,
+     "budget_limit": 688279552
+    },
+    {
+     "method": "load_can_log",
+     "seconds": 0.7079398001078516,
+     "peak_working_set": 55930880,
+     "peak_commit": 409145344,
+     "budget_reserved": 3152564,
+     "budget_limit": 680650752
+    }
+   ],
+   "cancel": [
+    {
+     "method": "scan_can_log",
+     "cancel_after_s": 1.5,
+     "code": "finished-before-cancel"
+    },
+    {
+     "method": "load_can_log",
+     "cancel_after_s": 6.0,
+     "code": "finished-before-cancel"
+    }
+   ],
+   "progress": [
+    {
+     "method": "scan_can_log",
+     "updates": 1,
+     "monotonic": true,
+     "max_fraction": 1.0
+    },
+    {
+     "method": "load_can_log",
+     "updates": 2,
+     "monotonic": true,
+     "max_fraction": 1.0
+    }
+   ]
+  },
+  "{4x-CAN X13_SRA 12-step_LoggingBlock}_L030.blf": {
+   "size_mib": 18.2,
+   "modes": {
+    "cold": {
+     "median_s": 7.282,
+     "max_s": 9.882,
+     "failed": 0,
+     "runs": [
+      {
+       "seconds": 7.282,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=653f1b06d8ee47fab3d07acd53d6f92a worker_request=1b40e698f18043c6a4d6ced66de0aedf method=scan_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1500.0 close_ms=0.0 receive_ms=141.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 109.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 735.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=653f1b06d8ee47fab3d07acd53d6f92a worker_request=ddc50ad9620c412bb8a2aa772cc15ce2 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1844.0 close_ms=16.0 receive_ms=0.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 110.0, 'arguments_and_snapshot': 109.0, 'parse_and_alignment': 1016.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=653f1b06d8ee47fab3d07acd53d6f92a worker_request=4667d189b38b4730a0e96bfdc6693bee method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=2891.0 close_ms=15.0 receive_ms=657.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 125.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1593.0, 'write_result_and_snapshot': 454.0}",
+        "Import timing gui_request=653f1b06d8ee47fab3d07acd53d6f92a prepare_file_data_ms=15.0"
+       ]
+      },
+      {
+       "seconds": 6.916,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=534abca78bd44d76b689919c56fa841d worker_request=6d8415f4c25541d284b1906ee24866e7 method=scan_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1484.0 close_ms=16.0 receive_ms=109.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 750.0, 'write_result_and_snapshot': 47.0}",
+        "Import timing gui_request=534abca78bd44d76b689919c56fa841d worker_request=accb4668760f4661b673edf30931c12a method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1781.0 close_ms=16.0 receive_ms=15.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 93.0, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 954.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=534abca78bd44d76b689919c56fa841d worker_request=53a816147f87418a91e61a1edf703e68 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=2609.0 close_ms=16.0 receive_ms=672.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 94.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 1421.0, 'write_result_and_snapshot': 485.0}",
+        "Import timing gui_request=534abca78bd44d76b689919c56fa841d prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 6.814,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=b55bf8997bcf49918bd41bc9e399df9f worker_request=d5ddee6bfa1c4b3a93036fc3f48ad661 method=scan_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1390.0 close_ms=16.0 receive_ms=94.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 94.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 734.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=b55bf8997bcf49918bd41bc9e399df9f worker_request=2b276072a71c467e98caf71504b8a84a method=probe_can_summary warm=False queue_ms=0.0 setup_ms=32.0 child_ms=1781.0 close_ms=0.0 receive_ms=16.0 output_bytes=1503 output_files=1 status_read_conflicts=1 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 93.0, 'arguments_and_snapshot': 110.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 968.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=b55bf8997bcf49918bd41bc9e399df9f worker_request=bdf314f7e935410f90af964a3b71eebc method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=2640.0 close_ms=16.0 receive_ms=625.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 93.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1484.0, 'write_result_and_snapshot': 454.0}",
+        "Import timing gui_request=b55bf8997bcf49918bd41bc9e399df9f prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 8.909,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=60ccc01e57c04fdc94a729cb4ec251d2 worker_request=d43d335a6dc040818316fff34e24bd42 method=scan_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=1922.0 close_ms=16.0 receive_ms=156.0 output_bytes=342975 output_files=17 status_read_conflicts=1 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 110.0, 'arguments_and_snapshot': 15.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1110.0, 'write_result_and_snapshot': 47.0}",
+        "Import timing gui_request=60ccc01e57c04fdc94a729cb4ec251d2 worker_request=192a50e5b1e74561a4c36fdc69eec824 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=47.0 child_ms=2656.0 close_ms=16.0 receive_ms=0.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 125.0, 'arguments_and_snapshot': 203.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 1250.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=60ccc01e57c04fdc94a729cb4ec251d2 worker_request=fc0bb65acf024e0285f7c15afca82ffc method=load_can_log warm=False queue_ms=0.0 setup_ms=15.0 child_ms=3000.0 close_ms=16.0 receive_ms=859.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 3, 'parse_and_alignment': 1734.0, 'write_result_and_snapshot': 562.0}",
+        "Import timing gui_request=60ccc01e57c04fdc94a729cb4ec251d2 prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 9.882,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=0d2a93d150c1477db2ae68acefe6f9b2 worker_request=4680a14749804a6fa9708cdd850a0ef4 method=scan_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=2234.0 close_ms=16.0 receive_ms=219.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 125.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1218.0, 'write_result_and_snapshot': 47.0}",
+        "Import timing gui_request=0d2a93d150c1477db2ae68acefe6f9b2 worker_request=f207ba14ab3a4578ac96fa40c8c0099e method=probe_can_summary warm=False queue_ms=0.0 setup_ms=78.0 child_ms=2469.0 close_ms=16.0 receive_ms=15.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 125.0, 'status_publish_conflicts': 1, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 1110.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=0d2a93d150c1477db2ae68acefe6f9b2 worker_request=11ca3b3ac0aa40d2aac445966bb28681 method=load_can_log warm=False queue_ms=0.0 setup_ms=15.0 child_ms=3438.0 close_ms=31.0 receive_ms=953.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 2187.0, 'write_result_and_snapshot': 485.0}",
+        "Import timing gui_request=0d2a93d150c1477db2ae68acefe6f9b2 prepare_file_data_ms=0.0"
+       ]
+      }
+     ]
+    },
+    "warm": {
+     "median_s": 5.868,
+     "max_s": 10.495,
+     "failed": 0,
+     "runs": [
+      {
+       "seconds": 8.623,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=d34d91ef91944d4cb4aad12adfbab760 worker_request=d7c2e1f9fcf246d8a0b9e360dc2699ba method=scan_can_log warm=True queue_ms=0.0 setup_ms=16.0 child_ms=1093.0 close_ms=16.0 receive_ms=125.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 890.0, 'write_result_and_snapshot': 32.0}",
+        "Import timing gui_request=d34d91ef91944d4cb4aad12adfbab760 worker_request=fb814356f9734b92b3ad8b907e043aed method=probe_can_summary warm=False queue_ms=0.0 setup_ms=46.0 child_ms=2391.0 close_ms=31.0 receive_ms=16.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 157.0, 'arguments_and_snapshot': 203.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1203.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=d34d91ef91944d4cb4aad12adfbab760 worker_request=e4f35b552dcc4f4b8ebda2a2a9192f13 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=4015.0 close_ms=16.0 receive_ms=734.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 109.0, 'status_publish_conflicts': 3, 'arguments_and_snapshot': 32.0, 'parse_and_alignment': 2437.0, 'write_result_and_snapshot': 672.0}",
+        "Import timing gui_request=d34d91ef91944d4cb4aad12adfbab760 prepare_file_data_ms=0.0"
+       ]
+      },
+      {
+       "seconds": 10.495,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=663b73b80a4f4efea219d2e9840e90b8 worker_request=005cea78f8a44c598091857febeaf100 method=scan_can_log warm=True queue_ms=0.0 setup_ms=78.0 child_ms=2906.0 close_ms=78.0 receive_ms=391.0 output_bytes=342975 output_files=17 status_read_conflicts=1 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1937.0, 'write_result_and_snapshot': 469.0}",
+        "Import timing gui_request=663b73b80a4f4efea219d2e9840e90b8 worker_request=093187431c794a549176759541af28b0 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=94.0 child_ms=2797.0 close_ms=0.0 receive_ms=15.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 141.0, 'arguments_and_snapshot': 171.0, 'parse_and_alignment': 1329.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=663b73b80a4f4efea219d2e9840e90b8 worker_request=aa42d3b04fe54fa6a703d9092284c963 method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=3265.0 close_ms=16.0 receive_ms=625.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 141.0, 'arguments_and_snapshot': 15.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1875.0, 'write_result_and_snapshot': 453.0}",
+        "Import timing gui_request=663b73b80a4f4efea219d2e9840e90b8 prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 5.868,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=4f16436c24ea4ab4b9fafea50f15d499 worker_request=d486c44f09164e1daf21017be63ff988 method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=859.0 close_ms=0.0 receive_ms=109.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 672.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=4f16436c24ea4ab4b9fafea50f15d499 worker_request=2484a7e124aa4ac7a7e51c614e6d3f79 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1672.0 close_ms=0.0 receive_ms=15.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 906.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=4f16436c24ea4ab4b9fafea50f15d499 worker_request=e0cdf8590c1746ee845e27e23b26d2e4 method=load_can_log warm=False queue_ms=0.0 setup_ms=15.0 child_ms=2329.0 close_ms=15.0 receive_ms=672.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 93.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1313.0, 'write_result_and_snapshot': 390.0}",
+        "Import timing gui_request=4f16436c24ea4ab4b9fafea50f15d499 prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 5.59,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=df03ae562c684fa092624e53cf5ded28 worker_request=79e395c2687843d88b122dbc20e6bec0 method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=828.0 close_ms=16.0 receive_ms=93.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 656.0, 'write_result_and_snapshot': 32.0}",
+        "Import timing gui_request=df03ae562c684fa092624e53cf5ded28 worker_request=e186a1220e0e4cea8d486c1f1186ab35 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1578.0 close_ms=15.0 receive_ms=16.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 109.0, 'parse_and_alignment': 860.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=df03ae562c684fa092624e53cf5ded28 worker_request=0af5fcc0534e4a869fa446bf5822d934 method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=2312.0 close_ms=16.0 receive_ms=562.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1250.0, 'write_result_and_snapshot': 375.0}",
+        "Import timing gui_request=df03ae562c684fa092624e53cf5ded28 prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 5.753,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=5c2e591bfd9244c685b50bf21f507def worker_request=1b8d8077e1404a58a093e5f96aa8da01 method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=797.0 close_ms=15.0 receive_ms=78.0 output_bytes=342975 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 641.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=5c2e591bfd9244c685b50bf21f507def worker_request=c51f33e499054161934c94d47b906736 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1688.0 close_ms=15.0 receive_ms=16.0 output_bytes=1503 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 32.0, 'runtime': 93.0, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 875.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=5c2e591bfd9244c685b50bf21f507def worker_request=2aceba7d825f4d59958fb6c0912d9620 method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=2406.0 close_ms=16.0 receive_ms=578.0 output_bytes=70221658 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 47.0, 'runtime': 93.0, 'arguments_and_snapshot': 0.0, 'parse_and_alignment': 1313.0, 'write_result_and_snapshot': 406.0}",
+        "Import timing gui_request=5c2e591bfd9244c685b50bf21f507def prepare_file_data_ms=16.0"
+       ]
+      }
+     ]
+    }
+   },
+   "peak": [
+    {
+     "method": "scan_can_log",
+     "seconds": 0.6588671999052167,
+     "peak_working_set": 142204928,
+     "peak_commit": 505716736,
+     "budget_reserved": 65412186,
+     "budget_limit": 1608478720
+    },
+    {
+     "method": "load_can_log",
+     "seconds": 1.7284687000792474,
+     "peak_working_set": 313802752,
+     "peak_commit": 668381184,
+     "budget_reserved": 199427626,
+     "budget_limit": 1603414016
+    }
+   ],
+   "cancel": [
+    {
+     "method": "scan_can_log",
+     "cancel_after_s": 1.5,
+     "code": "finished-before-cancel"
+    },
+    {
+     "method": "load_can_log",
+     "cancel_after_s": 6.0,
+     "code": "finished-before-cancel"
+    }
+   ],
+   "progress": [
+    {
+     "method": "scan_can_log",
+     "updates": 4,
+     "monotonic": true,
+     "max_fraction": 1.0
+    },
+    {
+     "method": "load_can_log",
+     "updates": 6,
+     "monotonic": true,
+     "max_fraction": 1.0
+    }
+   ]
+  },
+  "{4x-CAN X13_SRA GW_LoggingBlock}_L014.blf": {
+   "size_mib": 36.6,
+   "modes": {
+    "cold": {
+     "median_s": 8.835,
+     "max_s": 8.981,
+     "failed": 0,
+     "runs": [
+      {
+       "seconds": 8.612,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=12fd8651c4384a94b1fc6313345c76a3 worker_request=4053ee7f79f54ef493ae29016f876042 method=scan_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=2047.0 close_ms=0.0 receive_ms=94.0 output_bytes=342981 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1312.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=12fd8651c4384a94b1fc6313345c76a3 worker_request=a8d35ea28b574203910ad3d23990e82c method=probe_can_summary warm=False queue_ms=0.0 setup_ms=15.0 child_ms=1735.0 close_ms=0.0 receive_ms=15.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 125.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 906.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=12fd8651c4384a94b1fc6313345c76a3 worker_request=987807ec5e3c447a9b606196971de4e8 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=3641.0 close_ms=0.0 receive_ms=890.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 32.0, 'runtime': 93.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 2234.0, 'write_result_and_snapshot': 719.0}",
+        "Import timing gui_request=12fd8651c4384a94b1fc6313345c76a3 prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 8.835,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=27888b9a13724d7385ccb2a58672217b worker_request=beb64e1f83374e70ad38eb0ff1078b3a method=scan_can_log warm=False queue_ms=0.0 setup_ms=15.0 child_ms=2032.0 close_ms=15.0 receive_ms=94.0 output_bytes=342981 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1375.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=27888b9a13724d7385ccb2a58672217b worker_request=07d83f5c62714c9bb3756dfea9dd2f44 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1750.0 close_ms=0.0 receive_ms=15.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 79.0, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 968.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=27888b9a13724d7385ccb2a58672217b worker_request=e9c258c881824c798f3e69850fdf55df method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=3719.0 close_ms=15.0 receive_ms=829.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 2313.0, 'write_result_and_snapshot': 718.0}",
+        "Import timing gui_request=27888b9a13724d7385ccb2a58672217b prepare_file_data_ms=15.0"
+       ]
+      },
+      {
+       "seconds": 8.797,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=8ead3865009d43a895c89b170c4ca8d6 worker_request=c020fece93514734a940a97c3bde1e6f method=scan_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=2078.0 close_ms=15.0 receive_ms=94.0 output_bytes=342981 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 47.0, 'runtime': 78.0, 'arguments_and_snapshot': 15.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1375.0, 'write_result_and_snapshot': 32.0}",
+        "Import timing gui_request=8ead3865009d43a895c89b170c4ca8d6 worker_request=6be9225bd47c464aae445c39f3b88519 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1735.0 close_ms=0.0 receive_ms=15.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 125.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 937.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=8ead3865009d43a895c89b170c4ca8d6 worker_request=0fb58c8c44874c56b3cbbedf371e5507 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=3734.0 close_ms=16.0 receive_ms=906.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 2281.0, 'write_result_and_snapshot': 750.0}",
+        "Import timing gui_request=8ead3865009d43a895c89b170c4ca8d6 prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 8.903,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=ff8066660a3a436a89d8eab135ee089e worker_request=e982d222350a484db95599be0314cb4d method=scan_can_log warm=False queue_ms=0.0 setup_ms=15.0 child_ms=2125.0 close_ms=16.0 receive_ms=94.0 output_bytes=342981 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 32.0, 'runtime': 78.0, 'arguments_and_snapshot': 15.0, 'parse_and_alignment': 1438.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=ff8066660a3a436a89d8eab135ee089e worker_request=c4fb71de8a2a41a1b085876149884acf method=probe_can_summary warm=False queue_ms=0.0 setup_ms=32.0 child_ms=1765.0 close_ms=0.0 receive_ms=16.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 125.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 985.0, 'write_result_and_snapshot': 0.0}",
+        "Import timing gui_request=ff8066660a3a436a89d8eab135ee089e worker_request=81c001517d86498fad74f22c457037b6 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=3750.0 close_ms=0.0 receive_ms=921.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 2312.0, 'write_result_and_snapshot': 719.0}",
+        "Import timing gui_request=ff8066660a3a436a89d8eab135ee089e prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 8.981,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=41e420c642994058854b8354179d6fcd worker_request=1783be7bf0574f3f8b914aec3e10c15a method=scan_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=2093.0 close_ms=16.0 receive_ms=78.0 output_bytes=342981 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 1375.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=41e420c642994058854b8354179d6fcd worker_request=e8783eb4ed34480c910eeb9a9a6d9e36 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1641.0 close_ms=0.0 receive_ms=15.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 47.0, 'runtime': 78.0, 'arguments_and_snapshot': 109.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 875.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=41e420c642994058854b8354179d6fcd worker_request=7f2e60effe684847813590088ca54f3b method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=3890.0 close_ms=16.0 receive_ms=875.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 2484.0, 'write_result_and_snapshot': 750.0}",
+        "Import timing gui_request=41e420c642994058854b8354179d6fcd prepare_file_data_ms=16.0"
+       ]
+      }
+     ]
+    },
+    "warm": {
+     "median_s": 8.687,
+     "max_s": 10.377,
+     "failed": 0,
+     "runs": [
+      {
+       "seconds": 8.459,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=c4361d9babc045baa4466a887e119af9 worker_request=e7fa8adcfc52441dbd95e93bf021dddb method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=1657.0 close_ms=15.0 receive_ms=94.0 output_bytes=342981 output_files=17 status_read_conflicts=1 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 0.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1468.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=c4361d9babc045baa4466a887e119af9 worker_request=0a28f9ea149e404ea08f567d74df7545 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1875.0 close_ms=0.0 receive_ms=15.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 32.0, 'runtime': 93.0, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 1000.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=c4361d9babc045baa4466a887e119af9 worker_request=f6b01863f14d46fea7fdc132c2056516 method=load_can_log warm=False queue_ms=0.0 setup_ms=0.0 child_ms=3703.0 close_ms=16.0 receive_ms=922.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 2266.0, 'write_result_and_snapshot': 765.0}",
+        "Import timing gui_request=c4361d9babc045baa4466a887e119af9 prepare_file_data_ms=15.0"
+       ]
+      },
+      {
+       "seconds": 8.624,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=94fe0e58b012465abfad240eabc7b408 worker_request=892700ba04bc41f4a2180d1470c6adae method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=1562.0 close_ms=0.0 receive_ms=109.0 output_bytes=342981 output_files=17 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 0.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 1390.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=94fe0e58b012465abfad240eabc7b408 worker_request=89370f569e724b799ffdb33f9d7df0e0 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=16.0 child_ms=1687.0 close_ms=16.0 receive_ms=0.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 32.0, 'runtime': 78.0, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 875.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=94fe0e58b012465abfad240eabc7b408 worker_request=a6b06c8d26b84e819ab5321cc1d2981b method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=3953.0 close_ms=0.0 receive_ms=1110.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 47.0, 'runtime': 78.0, 'arguments_and_snapshot': 15.0, 'status_publish_conflicts': 3, 'parse_and_alignment': 2391.0, 'write_result_and_snapshot': 875.0}",
+        "Import timing gui_request=94fe0e58b012465abfad240eabc7b408 prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 8.687,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=ce63797d21834b33961fdb878afe9c4e worker_request=7e6e24c400c54152a7f44a6f09f73795 method=scan_can_log warm=True queue_ms=0.0 setup_ms=0.0 child_ms=1640.0 close_ms=16.0 receive_ms=94.0 output_bytes=342981 output_files=17 status_read_conflicts=1 worker_timings_ms={'transport_and_admission': 16.0, 'runtime': 0.0, 'arguments_and_snapshot': 0.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 1469.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=ce63797d21834b33961fdb878afe9c4e worker_request=71e3e63b04794da1bf04b796a433e486 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1829.0 close_ms=15.0 receive_ms=16.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 125.0, 'parse_and_alignment': 953.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=ce63797d21834b33961fdb878afe9c4e worker_request=1e776637989e46f0b4b6435eaebd3a21 method=load_can_log warm=False queue_ms=0.0 setup_ms=15.0 child_ms=4000.0 close_ms=0.0 receive_ms=907.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 2484.0, 'write_result_and_snapshot': 813.0}",
+        "Import timing gui_request=ce63797d21834b33961fdb878afe9c4e prepare_file_data_ms=15.0"
+       ]
+      },
+      {
+       "seconds": 10.377,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=86cc6de63d484e878e59f0d4dc8dad3d worker_request=3275e378d37244c4a224b662468666f0 method=scan_can_log warm=True queue_ms=0.0 setup_ms=16.0 child_ms=1672.0 close_ms=15.0 receive_ms=125.0 output_bytes=342981 output_files=17 status_read_conflicts=1 worker_timings_ms={'transport_and_admission': 0.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'parse_and_alignment': 1500.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=86cc6de63d484e878e59f0d4dc8dad3d worker_request=3048db17bc86496eb2f1e0030b13ac36 method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=2281.0 close_ms=16.0 receive_ms=16.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 110.0, 'arguments_and_snapshot': 172.0, 'parse_and_alignment': 1265.0, 'write_result_and_snapshot': 16.0}",
+        "Import timing gui_request=86cc6de63d484e878e59f0d4dc8dad3d worker_request=09935f2d80b247efa7f4dcd4fe70fd10 method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=4953.0 close_ms=0.0 receive_ms=1109.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 110.0, 'arguments_and_snapshot': 15.0, 'status_publish_conflicts': 1, 'parse_and_alignment': 2922.0, 'write_result_and_snapshot': 1047.0}",
+        "Import timing gui_request=86cc6de63d484e878e59f0d4dc8dad3d prepare_file_data_ms=16.0"
+       ]
+      },
+      {
+       "seconds": 9.815,
+       "channels": 43,
+       "calls": [
+        "Import timing gui_request=e38424b97df94e459dfaa6becc7eec05 worker_request=99edb8d6d74a4dc894dff8ad99173926 method=scan_can_log warm=True queue_ms=0.0 setup_ms=15.0 child_ms=2000.0 close_ms=16.0 receive_ms=94.0 output_bytes=342981 output_files=17 status_read_conflicts=1 worker_timings_ms={'transport_and_admission': 15.0, 'runtime': 0.0, 'arguments_and_snapshot': 16.0, 'status_publish_conflicts': 2, 'parse_and_alignment': 1813.0, 'write_result_and_snapshot': 31.0}",
+        "Import timing gui_request=e38424b97df94e459dfaa6becc7eec05 worker_request=f3478e9054a24e0cb8461e521c467d2a method=probe_can_summary warm=False queue_ms=0.0 setup_ms=31.0 child_ms=1766.0 close_ms=16.0 receive_ms=15.0 output_bytes=1504 output_files=1 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 78.0, 'arguments_and_snapshot': 110.0, 'parse_and_alignment': 922.0, 'write_result_and_snapshot': 15.0}",
+        "Import timing gui_request=e38424b97df94e459dfaa6becc7eec05 worker_request=f3a7f9764c7745b59dd89d6716fca32d method=load_can_log warm=False queue_ms=0.0 setup_ms=16.0 child_ms=4469.0 close_ms=15.0 receive_ms=1235.0 output_bytes=151103024 output_files=45 status_read_conflicts=0 worker_timings_ms={'transport_and_admission': 31.0, 'runtime': 94.0, 'arguments_and_snapshot': 15.0, 'parse_and_alignment': 2922.0, 'write_result_and_snapshot': 828.0}",
+        "Import timing gui_request=e38424b97df94e459dfaa6becc7eec05 prepare_file_data_ms=15.0"
+       ]
+      }
+     ]
+    }
+   },
+   "peak": [
+    {
+     "method": "scan_can_log",
+     "seconds": 1.3937945000361651,
+     "peak_working_set": 194330624,
+     "peak_commit": 552660992,
+     "budget_reserved": 140779328,
+     "budget_limit": 598269952
+    },
+    {
+     "method": "load_can_log",
+     "seconds": 3.4163160000462085,
+     "peak_working_set": 616185856,
+     "peak_commit": 973451264,
+     "budget_reserved": 429204592,
+     "budget_limit": 596207616
+    }
+   ],
+   "cancel": [
+    {
+     "method": "scan_can_log",
+     "cancel_after_s": 1.5,
+     "code": "cancelled",
+     "cancel_to_return_s": 0.11
+    },
+    {
+     "method": "load_can_log",
+     "cancel_after_s": 6.0,
+     "code": "finished-before-cancel"
+    }
+   ],
+   "progress": [
+    {
+     "method": "scan_can_log",
+     "updates": 10,
+     "monotonic": true,
+     "max_fraction": 1.0
+    },
+    {
+     "method": "load_can_log",
+     "updates": 12,
+     "monotonic": true,
+     "max_fraction": 1.0
+    }
+   ]
+  }
+ }
+}
