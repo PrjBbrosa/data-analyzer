@@ -1357,6 +1357,7 @@ def test_can_preloaded_worker_serves_scan_and_decode_like_a_cold_child(tmp_path,
         facts = process._read_json(launches[0][0].with_name("ready.json"), 65536)
         assert facts["mdf_dependency_ms"] is None
         assert facts["can_dependency_ms"] is not None
+        assert facts["pandas_loaded"] is False
         warm_scan = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": [[str(dbc)]]},
                                prewarm=prewarm)
         assert len(launches) == 1 and launches[0][0].name == "warmup.json"
@@ -1522,6 +1523,9 @@ def test_cancel_while_waiting_for_a_preparing_child_returns_promptly(tmp_path, m
 @pytest.mark.parametrize("config", [
     {"runtime": None, "preload_mdf": True, "preload_can": True},
     {"runtime": None, "preload_mdf": False, "preload_can": 1},
+    {"runtime": None, "preload_mdf": False, "preload_family": "unknown"},
+    {"runtime": None, "preload_mdf": False, "preload_family": []},
+    {"runtime": None, "preload_mdf": False, "preload_can": True, "preload_family": "tdms"},
     {"runtime": None, "preload_can": True},
 ])
 def test_worker_refuses_an_invalid_warmup_config(tmp_path, config):
@@ -1532,3 +1536,57 @@ def test_worker_refuses_an_invalid_warmup_config(tmp_path, config):
     (root / "warmup.json").write_text(json.dumps(config), encoding="utf-8")
     assert worker.main(root / "warmup.json") == 2
     assert not (root / "ready.json").exists()
+
+
+@pytest.mark.parametrize("family,broken", [(None, False), ("tdms", False), ("tdms", True)])
+def test_ordinary_prewarm_loads_pandas_and_reports_optional_family(
+    tmp_path, monkeypatch, family, broken,
+):
+    import numpy as np
+    from pandas.testing import assert_frame_equal
+    from mf4_analyzer.io import import_process as process
+
+    method = "load_csv"
+    path = _csv(tmp_path)
+    if family == "tdms" and not broken:
+        tdms = pytest.importorskip("nptdms")
+        path = tmp_path / "samples.tdms"
+        with tdms.TdmsWriter(path) as writer:
+            writer.write_segment([tdms.ChannelObject(
+                "A", "Signal", np.arange(4.), {"wf_increment": .25})])
+        method = "load_tdms"
+    cold = run_import(method, path)
+    if broken:
+        package = tmp_path / "nptdms"
+        package.mkdir()
+        (package / "__init__.py").write_text("raise ImportError('test optional family failure')")
+        monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    launches = _observed_launches(monkeypatch)
+    idle = process.MdfImportPrewarm()
+    try:
+        options = {"preload_family": family} if family is not None else {}
+        idle.start(preload_mdf=False, **options)
+        _wait_ready(idle, method)
+        warmup, _ = launches[0]
+        facts = process._read_json(warmup.with_name("ready.json"), 65536)
+        assert facts["pandas_loaded"] is True
+        assert facts["preload_family"] == family
+        assert (facts["family_ms"] is None) == (family is None)
+        assert (facts["family_error"] is not None) == broken
+        if broken:
+            assert "test optional family failure" in facts["family_error"]
+            diagnostic = warmup.with_name("stderr.log").read_text(encoding="utf-8")
+            assert "Traceback" in diagnostic and facts["family_error"] in diagnostic
+        warm = run_import(method, path, prewarm=idle)
+        assert len(launches) == 1
+        assert_frame_equal(warm[0], cold[0])
+        assert warm[1:] == cold[1:]
+    finally:
+        _close(idle)
+
+
+def test_prewarm_rejects_combined_can_and_ordinary_family():
+    from mf4_analyzer.io.import_process import MdfImportPrewarm
+
+    with pytest.raises(ValueError, match="CAN"):
+        MdfImportPrewarm().start(preload_mdf=False, preload_can=True, preload_family="tdms")

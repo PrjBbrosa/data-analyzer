@@ -14,6 +14,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from types import MappingProxyType
 import signal
 import subprocess
 import sys
@@ -35,6 +36,11 @@ _SLOT = threading.Semaphore(1)
 _CANCEL_CHECK = ContextVar("import_cancel_check", default=None)
 IMPORT_TIMINGS_ENV = "TRACELAB_IMPORT_TIMINGS"
 MDF_IMPORT_METHODS = frozenset({"load_mf4", "load_mf4_native"})
+PRELOAD_FAMILY_BY_METHOD = MappingProxyType({
+    "load_tdms": "tdms", "load_hdf": "hdf", "load_mat": "mat",
+    "load_wwt": "wwt", "load_wwt_document": "wwt", "load_zfd": "zfd",
+    "load_csv": "tabular", "load_ascii": "tabular", "load_excel": "excel",
+})
 IMPORT_METHODS = frozenset({
     "load_mf4", "load_mf4_native", "load_csv", "load_excel", "load_ascii", "load_tdms",
     "load_wwt", "load_wwt_document", "load_zfd", "load_mat", "load_hdf",
@@ -441,16 +447,19 @@ class MdfImportPrewarm:
     def running(self):
         return self._thread is not None and self._thread.is_alive()
 
-    def start(self, *, preload_mdf=True, preload_can=False):
-        if preload_mdf and preload_can:
-            raise ValueError("an idle child preloads either MDF or CAN log readers")
+    def start(self, *, preload_mdf=True, preload_can=False, preload_family=None):
+        if preload_can and (preload_mdf or preload_family is not None):
+            raise ValueError("an idle child preloads either CAN or ordinary readers")
+        if preload_family is not None and (type(preload_family) is not str
+                                           or preload_family not in PRELOAD_FAMILY_BY_METHOD.values()):
+            raise ValueError(f"unknown import preload family: {preload_family!r}")
         with self._lock:
             if self._closed or self.running:
                 return
             self._wake.clear()
             self._preparing = CAN_LOG_METHODS if preload_can else IMPORT_METHODS
             self._thread = threading.Thread(
-                target=self._prepare, args=(preload_mdf, preload_can),
+                target=self._prepare, args=(preload_mdf, preload_can, preload_family),
                 name="mf4-import-prewarm", daemon=True,
             )
             self._thread.start()
@@ -505,9 +514,9 @@ class MdfImportPrewarm:
             self._ready = None
             return root, proc
 
-    def _prepare(self, preload_mdf, preload_can=False):
+    def _prepare(self, preload_mdf, preload_can, preload_family):
         try:
-            self._prepare_worker(preload_mdf, preload_can)
+            self._prepare_worker(preload_mdf, preload_can, preload_family)
         except (OSError, ImportProcessError, subprocess.SubprocessError):
             logger.warning("Import prewarm failed (preload_can=%s)", preload_can, exc_info=True)
         finally:
@@ -516,7 +525,7 @@ class MdfImportPrewarm:
                 self._preparing = frozenset()
                 self._changed.notify_all()
 
-    def _prepare_worker(self, preload_mdf, preload_can=False):
+    def _prepare_worker(self, preload_mdf, preload_can, preload_family):
         with ExitStack() as owner, ExitStack() as worker:
             root = Path(owner.enter_context(tempfile.TemporaryDirectory(prefix="tracelab-import-")))
             diagnostics = owner.enter_context((root / "stderr.log").open("wb"))
@@ -525,6 +534,8 @@ class MdfImportPrewarm:
             config = {"runtime": runtime, "preload_mdf": preload_mdf}
             if preload_can:
                 config["preload_can"] = True
+            if preload_family is not None:
+                config["preload_family"] = preload_family
             request_path.write_text(json.dumps(config), encoding="utf-8")
             launched = time.monotonic()
             proc = _launch_worker(request_path, diagnostics)
@@ -547,9 +558,11 @@ class MdfImportPrewarm:
                 if ready is not None and ready.get("runtime") == runtime:
                     if os.environ.get(IMPORT_TIMINGS_ENV) == "1":
                         logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s "
-                                    "can_ms=%s", (time.monotonic() - launched) * 1000,
+                                    "can_ms=%s family_ms=%s family_error=%r",
+                                    (time.monotonic() - launched) * 1000,
                                     ready.get("bootstrap_ms"), ready.get("mdf_dependency_ms"),
-                                    ready.get("can_dependency_ms"))
+                                    ready.get("can_dependency_ms"), ready.get("family_ms"),
+                                    ready.get("family_error"))
                     raw_methods = ready.get("methods")
                     if isinstance(raw_methods, list):
                         methods = frozenset(
