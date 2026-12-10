@@ -81,6 +81,20 @@ _PAD_BYTES = bytes(_PAD)
 # rest of the file as a pending tail, and here that tail would be held
 # outside the budget and walked again on every batch (O(n^2), plan F7).
 _MAX_OBJECT_BYTES = 16 << 20
+# Largest declared uncompressed size of one log container. Writers fill
+# containers to 128 KiB (python-can's ``max_container_size``, CANoe), and
+# across the 50 BLFs in testdoc (10,411 containers, 2026-12-11) the inflated
+# size always equals the declared one. Inflation stops at the declared size,
+# so a corrupt or hostile container cannot expand beyond this before any
+# check (zlib had no output limit).
+_MAX_CONTAINER_BYTES = 16 << 20
+# Read-ahead bound in bytes: compressed bodies plus declared inflated sizes
+# of containers submitted but not yet consumed (at least one is always
+# allowed). Together with the batch (pending, its joined copy and the walk
+# temporaries, measured 1.2-1.4x the batch) the read's transient working set
+# stays near ``_INFLIGHT_BYTES + 4 * _BATCH_BYTES`` whatever the file holds;
+# like the summary chunks below it is bounded rather than charged.
+_INFLIGHT_BYTES = 32 << 20
 
 
 class BlfFormatError(ValueError):
@@ -485,15 +499,20 @@ def _decode_objects(views, n, starts, start_ts, report):
     return columns, stop_at
 
 
-def _inflate(method, data):
+def _inflate(method, data, declared):
     if method == 2:
         try:
-            return zlib.decompressobj().decompress(data)
+            # One byte past the declared size is enough to tell it was exceeded.
+            inflated = zlib.decompressobj().decompress(data, declared + 1)
         except zlib.error as exc:
             raise BlfFormatError(f"BLF 容器数据损坏，无法解压（{exc}）") from exc
-    if method == 0:
-        return bytes(data)
-    raise BlfFormatError(f"BLF 容器使用了未知的压缩方式（{method}）")
+    elif method == 0:
+        inflated = bytes(data)
+    else:
+        raise BlfFormatError(f"BLF 容器使用了未知的压缩方式（{method}）")
+    if len(inflated) > declared:
+        raise BlfFormatError(f"BLF 容器解压后超过声明大小（声明 {declared} 字节），文件已损坏")
+    return inflated
 
 
 def _emit(progress_callback, current, total):
@@ -509,7 +528,7 @@ def _emit(progress_callback, current, total):
 
 
 def _containers(stream, report):
-    """Top-level objects as python-can reads them; yields ``(method, data, position)``."""
+    """Top-level objects as python-can reads them; yields ``(method, data, position, declared)``."""
     while True:
         base = stream.read(_OBJ_BASE.size)
         if not base:
@@ -530,10 +549,12 @@ def _containers(stream, report):
         if len(body) < _CONTAINER.size:
             report.tail_bytes += len(body) + _OBJ_BASE.size
             return
-        method, _uncompressed = _CONTAINER.unpack_from(body)
+        method, declared = _CONTAINER.unpack_from(body)
         if method not in (0, 2):
             raise BlfFormatError(f"BLF 容器使用了未知的压缩方式（{method}）")
-        yield method, memoryview(body)[_CONTAINER.size:], stream.tell()
+        if declared > _MAX_CONTAINER_BYTES:
+            raise BlfFormatError(f"BLF 容器声明的解压大小无效（{declared} 字节），文件已损坏")
+        yield method, memoryview(body)[_CONTAINER.size:], stream.tell(), declared
 
 
 def _inflate_threads():
@@ -598,24 +619,35 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
         source = _containers(stream, report)
         inflight = deque()
         # Bounded read-ahead: enough containers to keep every thread busy
-        # through one numpy batch, never the whole file.
+        # through one numpy batch, never the whole file, and never more than
+        # ``_INFLIGHT_BYTES`` of compressed plus declared inflated bytes.
         max_inflight = 64 * _inflate_threads()
+        inflight_bytes = 0
+        held = None
         pool = ThreadPoolExecutor(max_workers=_inflate_threads(),
                                   thread_name_prefix="blf-inflate")
         try:
             exhausted = False
             while True:
                 while not exhausted and len(inflight) < max_inflight:
-                    item = next(source, None)
-                    if item is None:
-                        exhausted = True
+                    if held is None:
+                        held = next(source, None)
+                        if held is None:
+                            exhausted = True
+                            break
+                    method, data, position, declared = held
+                    cost = len(data) + declared
+                    if inflight and inflight_bytes + cost > _INFLIGHT_BYTES:
                         break
-                    method, data, position = item
-                    inflight.append((pool.submit(_inflate, method, data), position))
+                    held = None
+                    inflight.append((pool.submit(_inflate, method, data, declared),
+                                     position, cost))
+                    inflight_bytes += cost
                 if not inflight:
                     break
                 cancelled()
-                future, position = inflight.popleft()
+                future, position, cost = inflight.popleft()
+                inflight_bytes -= cost
                 data = future.result()
                 state["largest_container"] = max(state["largest_container"], len(data))
                 pending.append(data)

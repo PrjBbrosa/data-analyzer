@@ -409,3 +409,89 @@ def test_real_x13_logs_match_python_can(name):
     if not path.exists():
         pytest.skip(f"real sample not present: {path}")
     _assert_matches_python_can(path)
+
+
+# ---------------------------------------------------------------------------
+# Cross-format import plan 2026-12-11 T3b: inflation is capped by the
+# container's declared size and read-ahead is bounded in bytes. Across the 50
+# BLFs in testdoc (10,411 containers) the inflated size always equals the
+# declared one, as python-can's and CANoe's writers produce.
+# ---------------------------------------------------------------------------
+
+def _declared_offset(index=0, raw=None):
+    """Byte offset of container ``index``'s declared uncompressed size."""
+    position = 144
+    for _ in range(index):
+        size = struct.unpack_from("<L", raw, position + 8)[0]
+        position += size + size % 4
+    return position + bf._OBJ_BASE.size + 8
+
+
+def test_container_inflating_past_its_declared_size_is_corrupt(tmp_path):
+    from mf4_analyzer.io.can_columns import BlfFormatError, read_blf_columns
+
+    path = bf.write_blf_objects(tmp_path / "bomb.blf", _mixed_objects(400), container_size=4096)
+    raw = bytearray(path.read_bytes())
+    struct.pack_into("<L", raw, _declared_offset(1, raw), 1024)
+    path.write_bytes(bytes(raw))
+    with pytest.raises(BlfFormatError, match="声明"):
+        read_blf_columns(path)
+
+
+def test_container_declaring_more_than_the_cap_is_refused_before_inflating(tmp_path, monkeypatch):
+    from mf4_analyzer.io import can_columns
+    from mf4_analyzer.io.can_columns import BlfFormatError, read_blf_columns
+
+    path = bf.write_blf_objects(tmp_path / "huge.blf", _mixed_objects(40))
+    raw = bytearray(path.read_bytes())
+    struct.pack_into("<L", raw, _declared_offset(0, raw), 0x7FFFFFF0)
+    path.write_bytes(bytes(raw))
+    inflated = []
+    real_inflate = can_columns._inflate
+    monkeypatch.setattr(can_columns, "_inflate",
+                        lambda *args: inflated.append(1) or real_inflate(*args))
+    with pytest.raises(BlfFormatError, match="声明"):
+        read_blf_columns(path)
+    assert inflated == []
+
+
+def test_container_shorter_than_declared_still_matches_python_can(tmp_path):
+    path = bf.write_blf_objects(tmp_path / "short.blf", _mixed_objects(300), container_size=4096)
+    raw = bytearray(path.read_bytes())
+    struct.pack_into("<L", raw, _declared_offset(0, raw), 8192)
+    path.write_bytes(bytes(raw))
+    _assert_matches_python_can(path)
+
+
+def test_read_ahead_is_bounded_in_declared_bytes(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from mf4_analyzer.io import can_columns
+
+    container = 1000
+    path = bf.write_blf_objects(tmp_path / "many.blf", _mixed_objects(2000), container_size=container)
+    state = {"out": 0, "max": 0}
+
+    class CountingPool(ThreadPoolExecutor):
+        def submit(self, fn, *args):
+            future = super().submit(fn, *args)
+            state["out"] += 1
+            state["max"] = max(state["max"], state["out"])
+            real_result = future.result
+
+            def result(timeout=None):
+                state["out"] -= 1
+                return real_result(timeout)
+
+            future.result = result
+            return future
+
+    monkeypatch.setattr(can_columns, "ThreadPoolExecutor", CountingPool)
+    # Three containers' declared bytes; their compressed bodies count too, so
+    # at most three are ever in flight (unbounded by bytes it was up to 256).
+    monkeypatch.setattr(can_columns, "_INFLIGHT_BYTES", 3 * container)
+    _assert_matches_python_can(path)
+    assert 1 <= state["max"] <= 3
+    monkeypatch.setattr(can_columns, "_INFLIGHT_BYTES", 1)  # one at a time still reads
+    state["max"] = 0
+    _assert_matches_python_can(path)
+    assert state["max"] == 1
