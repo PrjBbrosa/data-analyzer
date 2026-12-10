@@ -6,6 +6,8 @@
 （`.venv/Scripts/python.exe`、`QT_QPA_PLATFORM=offscreen PYTHONPATH=.`、必须带 `--basetemp`、
 不跑全量、每个 Task 一个提交）。
 
+**正确性复核补充（70461de5）**：下文 F4 / T1 的旧路径对照用于核对提速前后的行为。不同报文同名时，已复现错拼数值和单位；后续验收以独立的原生序列、时间和值为准。参见[复核报告 R3](../reviews/2026-12-10-can-import-correctness-review.md)和[后续优化计划 T4](2026-12-10-can-multi-dbc-compatibility-plan.md)。
+
 ## 1. 评审结论
 
 T0a–T5 按计划落地，没有发现对其他格式或其他模块的回归：旧 API（`read_blf_frames` /
