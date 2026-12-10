@@ -16,10 +16,13 @@ the broker. One writer owns each private directory; it publishes exactly once.
 """
 from __future__ import annotations
 
+from collections import deque
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 from dataclasses import fields
 import hashlib
 import importlib
+import io
 import json
 import math
 import os
@@ -27,6 +30,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+import threading
 from typing import Any
 import uuid
 
@@ -46,6 +50,11 @@ _MAX_FILES = 10_000
 _MAX_DEPTH = 64
 _MAX_HEADER = 4096
 _CHUNK = 64 * 1024
+_ARRAY_CHUNK = _CHUNK * 16
+_HASH_INLINE_LIMIT = 2047
+_HASH_IN_FLIGHT = 256 * 1024 * 1024
+_HASH_POOL_LOCK = threading.Lock()
+_hash_executor = None
 _FILE_NAME = re.compile(r"[a-f0-9]{32}-(?:[0-9]+\.npy|(?:arrays|bytes)\.bin)\Z")
 _DATACLASSES = {
     "WwtRecord": "mf4_analyzer.io.wwt_document",
@@ -165,28 +174,87 @@ def _digest(stream):
     return checksum.hexdigest()
 
 
-class _HashingStream:
-    """Hash bytes as the underlying stream reads or writes them."""
+def _hash_pool():
+    global _hash_executor
+    with _HASH_POOL_LOCK:
+        if _hash_executor is None:
+            _hash_executor = ThreadPoolExecutor(
+                max_workers=min(8, os.cpu_count() or 1), thread_name_prefix="import-sha256")
+        return _hash_executor
 
+
+def _array_blocks(array, fortran):
+    if array.flags.c_contiguous or array.flags.f_contiguous:
+        yield memoryview(array.ravel(order="F" if fortran else "C").view(np.uint8))
+    else:
+        with np.nditer(array, flags=["external_loop", "buffered", "zerosize_ok"], order="C",
+                       buffersize=_ARRAY_CHUNK // array.itemsize) as iterator:
+            for block in iterator:
+                yield block.tobytes()
+
+
+def _array_digest(header, array, fortran):
+    checksum = hashlib.sha256(header)
+    for block in _array_blocks(array, fortran):
+        checksum.update(block)
+    return checksum.hexdigest()
+
+
+class _HashQueue:
+    """Per-transfer backpressure for shared hash workers, in submission order."""
+
+    def __init__(self):
+        self.pending = deque()
+        self.pending_bytes = 0
+
+    def __enter__(self):
+        return self
+
+    def _finish_first(self):
+        future, size = self.pending.popleft()
+        self.pending_bytes -= size
+        future.result()
+
+    def submit(self, header, array, fortran):
+        size = len(header) + array.nbytes
+        while self.pending and self.pending_bytes + size > _HASH_IN_FLIGHT:
+            self._finish_first()
+        if size <= _HASH_INLINE_LIMIT or size > _HASH_IN_FLIGHT:
+            future = Future()
+            future.set_result(_array_digest(header, array, fortran))
+            return future
+        future = _hash_pool().submit(_array_digest, header, array, fortran)
+        self.pending.append((future, size))
+        self.pending_bytes += size
+        return future
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if exc_type is None:
+                while self.pending:
+                    self._finish_first()
+        finally:
+            # A write/read failure may leave workers holding borrowed arrays.
+            # Wait for them before releasing the transfer's inputs and files.
+            if self.pending:
+                wait([future for future, _ in self.pending])
+                self.pending.clear()
+                self.pending_bytes = 0
+
+
+class _ArrayHeader:
     def __init__(self, stream):
         self.stream = stream
-        self.digest = hashlib.sha256()
-
-    def write(self, block):
-        written = self.stream.write(block)
-        if written != len(block):
-            raise OSError("short import transport write")
-        self.digest.update(block)
-        return written
+        self.data = bytearray()
 
     def read(self, size):
         block = self.stream.read(size)
-        self.digest.update(block)
+        self.data.extend(block)
         return block
 
 
 def _read_array(stream, spec, start):
-    reader = _HashingStream(stream)
+    reader = _ArrayHeader(stream)
     version = np.lib.format.read_magic(reader)
     _require(version == (1, 0), "unsupported NumPy file version")
     shape, fortran, dtype = np.lib.format.read_array_header_1_0(
@@ -198,12 +266,10 @@ def _read_array(stream, spec, start):
     order = "F" if fortran else "C"
     array = np.empty(shape, dtype=dtype, order=order)
     target = memoryview(array.ravel(order=order).view(np.uint8))
-    for offset in range(0, len(target), _CHUNK * 16):
-        block = target[offset:offset + _CHUNK * 16]
+    for offset in range(0, len(target), _ARRAY_CHUNK):
+        block = target[offset:offset + _ARRAY_CHUNK]
         _require(stream.readinto(block) == len(block), "truncated array payload")
-        reader.digest.update(block)
-    _require(reader.digest.hexdigest() == spec["sha256"], "payload checksum mismatch")
-    return array
+    return bytes(reader.data), array, fortran
 
 
 class _Writer:
@@ -224,6 +290,8 @@ class _Writer:
         self.packed_arrays = packed_arrays
         self.array_stream = None
         self.array_path = None
+        self.hashes = _HashQueue()
+        self.array_digests = []
 
     def charge(self, *, disk=0, numeric=0):
         self.disk_bytes += disk
@@ -291,18 +359,16 @@ class _Writer:
             array = np.asarray(value)
             _, nbytes = _numeric(array.dtype.str, list(array.shape))
             self.charge(numeric=nbytes)
-            # A v1 .npy header is small and written before the payload. Check
-            # exact output size before np.save writes any numeric bytes.
-            import io
-
+            fortran = bool(array.flags.f_contiguous and not array.flags.c_contiguous)
             header = io.BytesIO()
             np.lib.format.write_array_header_1_0(header, {
-                "descr": array.dtype.str,
-                "fortran_order": bool(array.flags.f_contiguous and not array.flags.c_contiguous),
-                "shape": array.shape,
+                "descr": array.dtype.str, "fortran_order": fortran, "shape": array.shape,
             })
-            self.charge(disk=header.tell() + nbytes)
+            header = header.getvalue()
+            size = len(header) + nbytes
+            self.charge(disk=size)
             _limit(len(self.files) < _MAX_FILES, "too many transport files")
+            future = self.hashes.submit(header, array, fortran)
             if self.packed_arrays:
                 if self.array_stream is None:
                     self.array_path = self.new_file("arrays.bin")
@@ -314,19 +380,22 @@ class _Writer:
                 stream = path.open("wb")
             try:
                 offset = stream.tell()
-                writer = _HashingStream(stream)
-                np.save(writer, array, allow_pickle=False)
-                size = stream.tell() - offset
+                if stream.write(header) != len(header):
+                    raise OSError("short import transport write")
+                for block in _array_blocks(array, fortran):
+                    if stream.write(block) != len(block):
+                        raise OSError("short import transport write")
+                _require(stream.tell() - offset == size, "unexpected NumPy array size")
             finally:
                 if not self.packed_arrays:
                     stream.close()
             spec = {"path": path.name, "kind": "array", "size": size,
                     "dtype": array.dtype.str, "shape": list(array.shape), "nbytes": nbytes,
-                    "sha256": writer.digest.hexdigest()}
+                    "sha256": None}
             if self.packed_arrays:
                 spec["offset"] = offset
-            _require(size == header.tell() + nbytes, "unexpected NumPy header size")
             self.files.append(spec)
+            self.array_digests.append((spec, future))
             return {"kind": "scalar" if isinstance(value, np.generic) else "array",
                     "file": len(self.files) - 1, "writeable": bool(array.flags.writeable)}
         # pandas is imported lazily: a CAN or array result never needs it, and
@@ -494,7 +563,10 @@ class _Writer:
 
     def publish(self, value, request_id):
         try:
-            root = self.encode(value)
+            with self.hashes:
+                root = self.encode(value)
+                for spec, future in self.array_digests:
+                    spec["sha256"] = future.result()
         finally:
             if self.array_stream is not None:
                 self.array_stream.close()
@@ -529,6 +601,7 @@ def write_import_result(value: Any, directory, *, request_id: str, max_bytes: in
 
     Failure removes only files created by this call. I/O failures propagate as
     OSError so the worker can distinguish disk/permission errors from bad data.
+    Callers keep the input arrays stable until the write returns.
     """
     _arguments(request_id, max_bytes)
     directory = Path(directory)
@@ -602,6 +675,7 @@ class _Reader:
                 seen.add(name)
             self.paths.append(path)
 
+        payloads = []
         with ExitStack() as stack:
             packed_stream = None
             if packed_path is not None:
@@ -612,15 +686,23 @@ class _Reader:
             for ref, (spec, path) in enumerate(zip(self.files, self.paths)):
                 if packed_stream is not None and path == packed_path:
                     _require(packed_stream.tell() == spec["offset"], "invalid packed array boundary")
-                    self.arrays[ref] = _read_array(packed_stream, spec, spec["offset"])
+                    payloads.append((ref, _read_array(packed_stream, spec, spec["offset"])))
                     continue
                 _require(path.resolve().parent == root, "payload path escapes task directory")
                 with _open_regular(path) as stream:
                     _require(os.fstat(stream.fileno()).st_size == spec["size"], "payload file size mismatch")
                     if spec["kind"] == "array":
-                        self.arrays[ref] = _read_array(stream, spec, 0)
+                        payloads.append((ref, _read_array(stream, spec, 0)))
                     else:
                         _require(_digest(stream) == spec["sha256"], "payload checksum mismatch")
+
+        with _HashQueue() as hashes:
+            checks = []
+            for ref, (header, array, fortran) in payloads:
+                self.arrays[ref] = array
+                checks.append((ref, hashes.submit(header, array, fortran)))
+            for ref, future in checks:
+                _require(future.result() == self.files[ref]["sha256"], "payload checksum mismatch")
 
     def charge(self, size):
         self.numeric_bytes += size

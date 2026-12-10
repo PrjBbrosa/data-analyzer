@@ -266,11 +266,27 @@ def test_disk_failure_cleans_only_owned_files(tmp_path, monkeypatch):
     existing = directory / "parent-owned.txt"
     existing.write_text("keep")
 
-    def disk_full(stream, array, **kwargs):
-        stream.write(b"partial")
-        raise OSError("disk full")
+    open_file = Path.open
 
-    monkeypatch.setattr(np, "save", disk_full)
+    class FailingPayload:
+        def __init__(self, stream):
+            self.stream = stream
+
+        def tell(self):
+            return self.stream.tell()
+
+        def write(self, block):
+            self.stream.write(block[:5])
+            raise OSError("disk full")
+
+        def close(self):
+            self.stream.close()
+
+    def disk_full(path, mode="r", *args, **kwargs):
+        stream = open_file(path, mode, *args, **kwargs)
+        return FailingPayload(stream) if path.suffix == ".npy" and mode == "wb" else stream
+
+    monkeypatch.setattr(Path, "open", disk_full)
     with pytest.raises(OSError, match="disk full"):
         write_import_result(np.arange(5.), directory, request_id="a", max_bytes=BUDGET)
     assert list(directory.iterdir()) == [existing]
@@ -630,3 +646,55 @@ def test_non_mdf_broker_packs_result_arrays(tmp_path, monkeypatch, caplog):
     assert frame["B"].tolist() == [2., 4.]
     timing = next(record.message for record in caplog.records if record.message.startswith("Import timing"))
     assert "output_files=2 " in timing  # Manifest plus one array sidecar.
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_array_payload_bytes_match_numpy_save(tmp_path, packed):
+    import hashlib
+    import io
+
+    values = [np.array([[True, False]]), np.arange(18, dtype=np.uint8).reshape(3, 6)[:, ::-2],
+              np.arange(12, dtype="<f4").reshape(3, 4),
+              np.asfortranarray(np.arange(12, dtype=">f8").reshape(3, 4)),
+              np.array(13, dtype=">i4"), np.empty((0, 3)), np.datetime64("2026-12-10")]
+    directory = tmp_path / "written"
+    path = write_import_result(values, directory, request_id="golden", max_bytes=BUDGET,
+                               packed_arrays=packed)
+    manifest = json.loads(path.read_text())
+    for expected, spec in zip(values, manifest["files"], strict=True):
+        original = io.BytesIO()
+        np.save(original, np.asarray(expected), allow_pickle=False)
+        size, offset = spec["size"], spec.get("offset", 0)
+        with (directory / spec["path"]).open("rb") as stream:
+            stream.seek(offset)
+            actual = stream.read(size)
+        assert actual == original.getvalue()
+        assert spec["sha256"] == hashlib.sha256(actual).hexdigest()
+    result = read_import_result(directory, request_id="golden", max_bytes=BUDGET)
+    assert_same(values, result)
+
+
+def test_writer_drains_oldest_checksum_before_queuing_over_budget(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+    from mf4_analyzer.io import import_transport
+
+    events = []
+
+    class ObservedFuture(Future):
+        def result(self, timeout=None):
+            events.append("wait")
+            return super().result(timeout)
+
+    class Pool:
+        def submit(self, fn, *args):
+            events.append("submit")
+            future = ObservedFuture()
+            future.set_result(fn(*args))
+            return future
+
+    monkeypatch.setattr(import_transport, "_HASH_IN_FLIGHT", 256)
+    monkeypatch.setattr(import_transport, "_HASH_INLINE_LIMIT", 0)
+    monkeypatch.setattr(import_transport, "_hash_pool", Pool)
+    write_import_result([np.zeros(64, dtype=np.uint8), np.ones(64, dtype=np.uint8)], tmp_path,
+                        request_id="limit", max_bytes=BUDGET, packed_arrays=True)
+    assert events[:3] == ["submit", "wait", "submit"]
