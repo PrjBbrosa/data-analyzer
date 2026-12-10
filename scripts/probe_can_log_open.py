@@ -238,6 +238,120 @@ def _environment() -> dict:
 # compare / timing / channels (product path; filled in as the plan lands)
 # ---------------------------------------------------------------------------
 
+def _product_digests(blf: Path, dbcs, entry_ref: dict, *, skip_raw: bool, stages) -> dict:
+    """Digests of the new product path for one file, shaped like an oracle entry."""
+    from mf4_analyzer.io import blf_format as bf
+    from mf4_analyzer.io.can_columns import read_blf_columns
+
+    started = time.perf_counter()
+    columns = read_blf_columns(blf)
+    stages["read"] = time.perf_counter() - started
+    out = {"columns": _columns_digest({
+        "times": columns.times, "channels": columns.channels, "ids": columns.ids,
+        "extended": columns.extended, "lengths": columns.lengths, "payload": columns.payload,
+    }), "probes": {}, "decoded": {}, "warnings": list(columns.warnings)}
+    if not len(columns):
+        return out
+    t0 = float(columns.times.min())
+    summary = None
+    if hasattr(bf, "_probe_blf_dbc_summary"):
+        from mf4_analyzer.io.can_columns import summarize_columns
+        summary = summarize_columns(columns, blf)
+    for dbc in dbcs:
+        if dbc.name not in entry_ref.get("probes", {}):
+            continue
+        if summary is not None:
+            probe = bf._probe_blf_dbc_summary(summary, [str(dbc)])
+            out["probes"][dbc.name] = _probe_digest(probe)
+        if dbc.name in entry_ref.get("decoded", {}):
+            started = time.perf_counter()
+            try:
+                result = bf._decode_blf_columns(columns, [str(dbc)], t0)
+            except ValueError as exc:
+                out["decoded"][dbc.name] = {"error": str(exc)}
+            else:
+                out["decoded"][dbc.name] = _channels_digest(result)
+            stages[f"decode {dbc.name}"] = time.perf_counter() - started
+    if not skip_raw and "<raw>" in entry_ref.get("decoded", {}):
+        out["decoded"]["<raw>"] = _channels_digest(bf._raw_blf_columns(columns, t0))
+    return out
+
+
+def _diff(ref, got, path=""):
+    """Differences between two digest trees, ignoring legacy-defect signals."""
+    issues = []
+    if isinstance(ref, dict) and isinstance(got, dict):
+        for key in ref:
+            if key in ("seconds", "path", "size", "misaligned"):
+                continue
+            if key not in got:
+                issues.append(f"{path}/{key}: missing")
+                continue
+            issues += _diff(ref[key], got[key], f"{path}/{key}")
+        return issues
+    if ref != got:
+        issues.append(f"{path}: {ref!r} != {got!r}")
+    return issues
+
+
+def cmd_compare(args) -> int:
+    oracle = json.loads(Path(args.oracle).read_text(encoding="utf-8"))
+    dbcs = _dbcs(Path(args.dbc_dir))
+    report = {"environment": _environment(), "files": {}}
+    failures = 0
+    for blf in _blfs(Path(args.blf_dir), args.only):
+        ref = oracle["files"].get(blf.name)
+        if ref is None:
+            print(f"{blf.name}: not in oracle yet, skipped", flush=True)
+            continue
+        stages = {}
+        got = _product_digests(blf, dbcs, ref, skip_raw=args.skip_raw, stages=stages)
+        issues = []
+        issues += _diff(ref["columns"], got["columns"], "columns")
+        for dbc_name, probe in got["probes"].items():
+            issues += _diff(ref["probes"][dbc_name], probe, f"probe[{dbc_name}]")
+        for name, decoded in ref["decoded"].items():
+            if args.skip_raw and name == "<raw>":
+                continue
+            defects = set(decoded.get("misaligned", ()))
+            mine = got["decoded"].get(name)
+            if mine is None:
+                issues.append(f"decoded[{name}]: missing")
+                continue
+            if defects:
+                # The legacy path paired these signals with too few times;
+                # values must still agree, times are checked for self-consistency.
+                for sig in defects:
+                    d = mine["signals"][sig]
+                    if d["t_size"] != d["v_size"] or d["v"] != decoded["signals"][sig]["v"]:
+                        issues.append(f"decoded[{name}]/{sig}: legacy-defect signal differs in values")
+                trimmed_ref = {k: v for k, v in decoded.items() if k not in ("signals", "ref_t", "ref_t_size")}
+                trimmed_got = {k: v for k, v in mine.items() if k not in ("signals", "ref_t", "ref_t_size")}
+                issues += _diff(trimmed_ref, trimmed_got, f"decoded[{name}]")
+                for sig, d in decoded["signals"].items():
+                    if sig not in defects:
+                        issues += _diff({"v": d["v"], "unit": d["unit"]},
+                                        {"v": mine["signals"][sig]["v"], "unit": mine["signals"][sig]["unit"]},
+                                        f"decoded[{name}]/{sig}")
+            else:
+                issues += _diff(decoded, mine, f"decoded[{name}]")
+        failures += bool(issues)
+        report["files"][blf.name] = {
+            "frames": got["columns"]["frames"], "issues": issues,
+            "stages_s": {k: round(v, 3) for k, v in stages.items()},
+            "warnings": got["warnings"], "probes_compared": sorted(got["probes"]),
+            "decoded_compared": sorted(got["decoded"]),
+        }
+        status = "OK" if not issues else f"MISMATCH ({len(issues)})"
+        print(f"{blf.name}: {status} {got['columns']['frames']:,} frames "
+              f"probes={len(got['probes'])} decoded={len(got['decoded'])}", flush=True)
+        for issue in issues[:10]:
+            print("   ", issue, flush=True)
+    if args.output:
+        Path(args.output).write_text(json.dumps(report, indent=1, ensure_ascii=False), encoding="utf-8")
+    return 1 if failures else 0
+
+
 def cmd_channels(args) -> int:
     for blf in _blfs(Path(args.blf_dir), args.only):
         cols = _python_can_columns(blf)
@@ -266,6 +380,14 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true")
     p.add_argument("--skip-raw", action="store_true")
     p.set_defaults(func=cmd_oracle)
+    p = sub.add_parser("compare")
+    p.add_argument("--blf-dir", default=str(DEFAULT_BLF_DIR))
+    p.add_argument("--dbc-dir", default=str(DEFAULT_DBC_DIR))
+    p.add_argument("--oracle", default=str(VERIFY_DIR / "oracle.json"))
+    p.add_argument("--output")
+    p.add_argument("--only", nargs="*")
+    p.add_argument("--skip-raw", action="store_true")
+    p.set_defaults(func=cmd_compare)
     p = sub.add_parser("channels")
     p.add_argument("--blf-dir", default=str(DEFAULT_BLF_DIR))
     p.add_argument("--only", nargs="*")

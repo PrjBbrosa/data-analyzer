@@ -1050,6 +1050,93 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None):
     )
 
 
+def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None):
+    """Vectorised counterpart of :func:`_decode_blf_with_dbc` for frame columns.
+
+    Same channel names, units, column order, ``Time`` axis and values
+    (spec 2026-12-10 D3; ``tests/test_can_decode.py``). Messages the numpy
+    path cannot reproduce exactly are decoded per frame by cantools and
+    logged. Display-name collisions between messages fall back to the whole
+    legacy path, which merges them the way it always has.
+    """
+    from .can_decode import _DisplayNameCollision, decode_can_columns
+
+    db = _load_dbc_database(dbc_paths)
+    _emit_progress(progress_callback, 0, 1000)
+    try:
+        result = decode_can_columns(
+            columns,
+            db,
+            progress_callback=lambda current, total: _emit_progress(
+                progress_callback, (850 * current) // max(1, total), 1000,
+            ),
+        )
+    except _DisplayNameCollision as exc:
+        _LOG.info("CAN decode: display name %s is published by two messages; "
+                  "using the per-frame path", exc)
+        return _decode_blf_with_dbc(list(columns), dbc_paths, t0, progress_callback)
+    if not result.series:
+        raise ValueError(
+            "选中的 DBC 与该 BLF 不匹配：没有任何帧被解码成功。\n"
+            "请确认 DBC 是否对应这条总线，或重新打开时跳过 DBC、以原始字节查看。"
+        )
+    return _assemble_blf_channels(
+        result.series,
+        result.units,
+        t0,
+        progress_callback=lambda current, total: _emit_progress(
+            progress_callback,
+            850 + (150 * current) // max(1, total),
+            1000,
+        ),
+    )
+
+
+def _raw_blf_columns(columns, t0, progress_callback=None):
+    """Columnar counterpart of :func:`_raw_blf_channels` (same channels and values)."""
+    n = len(columns)
+    _emit_progress(progress_callback, 0, 1000)
+    if n == 0:
+        raise ValueError("BLF 帧不含可解析的数据字节")
+    order = np.argsort(columns.ids, kind="stable")
+    unique_ids, group_starts = np.unique(columns.ids[order], return_index=True)
+    group_ends = np.r_[group_starts[1:], n]
+    first_rows = order[group_starts]
+    series = {}
+    units = {}
+    total_ids = max(1, unique_ids.size)
+    id_step = max(1, total_ids // 80)
+    by_first = np.argsort(first_rows, kind="stable")
+    for index, group in enumerate(by_first.tolist(), 1):
+        aid = int(unique_ids[group])
+        rows = order[group_starts[group]:group_ends[group]]
+        lengths = columns.lengths[rows].astype(np.int64)
+        width = int(lengths.max()) if rows.size else 0
+        if width:
+            ts = columns.times[rows]
+            gather = columns.offsets[rows][:, None] + np.arange(width)
+            inside = np.arange(width) < lengths[:, None]
+            values = np.full((rows.size, width), np.nan, dtype=np.float64)
+            values[inside] = columns.payload[gather[inside]]
+            prefix = f"0x{aid:X}"
+            for b in range(width):
+                name = f"{prefix}.byte{b}"
+                series[name] = (ts, np.ascontiguousarray(values[:, b]))
+                units[name] = ""
+        if index % id_step == 0 or index == total_ids:
+            _emit_progress(progress_callback, 500 + (250 * index) // total_ids, 1000)
+    if not series:
+        raise ValueError("BLF 帧不含可解析的数据字节")
+
+    def map_assembly(current, total):
+        if current > 0:
+            _emit_progress(progress_callback, 750 + (200 * current) // max(1, total), 1000)
+
+    result = _assemble_blf_channels(series, units, t0, progress_callback=map_assembly)
+    _emit_progress(progress_callback, 1000, 1000)
+    return result
+
+
 def _raw_blf_channels(frames, t0, progress_callback=None):
     """Database-free fallback: expose each CAN id's payload bytes as channels
     (``0x1F3.byte0`` …). Values are raw bytes (0–255), not engineering units —
