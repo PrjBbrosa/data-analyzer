@@ -2137,3 +2137,32 @@ def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _clos
     # launches in all: the decode ran in the warmed child, not a third one.
     assert sorted(names) == ["request.json", "warmup.json"]
     assert all(proc.poll() is not None and not root.exists() for root, proc in launches)
+
+
+def test_recent_ordinary_format_selects_the_next_prewarm_family(qtbot, tmp_path):
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.show()
+    qtbot.waitExposed(host)
+    owner = ImportCoordinator(host, broker=lambda *args, **kwargs: None)
+    reader = owner._prewarm = _RecordingReader()
+
+    def open_file(method, name):
+        def workflow(request):
+            yield ImportCall(method, str(tmp_path / name))
+
+        owner.submit(workflow)
+        qtbot.waitUntil(lambda: not owner.busy)
+        owner._start_prewarm()
+        return reader.events[-1]
+
+    assert open_file("load_tdms", "input.tdms") == (
+        "start", {"preload_mdf": False, "preload_family": "tdms"})
+    host._restoring_project = True
+    try:
+        assert open_file("load_csv", "restore.csv") == (
+            "start", {"preload_mdf": False, "preload_family": "tdms"})
+    finally:
+        host._restoring_project = False
+    assert open_file("load_mf4", "input.mf4") == (
+        "start", {"preload_mdf": True, "preload_family": None})

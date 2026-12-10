@@ -1,0 +1,4398 @@
+{
+  "environment": {
+    "platform": "macOS-27.3-arm64-arm-64bit",
+    "python": "3.12.16"
+  },
+  "missing": [
+    "load_tdms:testdoc/63_BNB_002_Auto_20260715.tdms",
+    "load_wwt_document:testdoc/1111.wwt",
+    "load_wwt_document:testdoc/UCAN-b6_DC2E_0002.wwt",
+    "load_hdf:testdoc/2023-10-31_347#_C0203_running_1.hdf",
+    "load_mf4:testdoc/test1.mf4",
+    "load_mf4_native:testdoc/test1.mf4",
+    "load_mf4:testfile/resonance_high500degree.mf4",
+    "load_mf4_native:testfile/resonance_high500degree.mf4"
+  ],
+  "samples": {
+    "load_csv:eps_500k_x12.csv": {
+      "cold": {
+        "median_ms": 716.7,
+        "runs": [
+          {
+            "child_ms": 701.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 716.7,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 8.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 603.5,
+              "runtime": 11.8,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 8.5
+            }
+          },
+          {
+            "child_ms": 706.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 723.1,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 10.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 600.2,
+              "runtime": 11.8,
+              "transport_and_admission": 2.9,
+              "write_result_and_snapshot": 10.1
+            }
+          },
+          {
+            "child_ms": 685.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 698.9,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 8.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 591.1,
+              "runtime": 12.0,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 7.6
+            }
+          },
+          {
+            "child_ms": 685.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 699.6,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 8.2,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 593.0,
+              "runtime": 11.9,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 7.6
+            }
+          },
+          {
+            "child_ms": 704.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 719.3,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 8.4,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 603.5,
+              "runtime": 11.7,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 16.1
+            }
+          }
+        ],
+        "slowest_ms": 723.1
+      },
+      "light": {
+        "median_ms": 525.9,
+        "runs": [
+          {
+            "child_ms": 512.6,
+            "close_ms": 0.1,
+            "elapsed_ms": 525.9,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tabular",
+              "rss": 72876032,
+              "total_ms": 208.1
+            },
+            "receive_ms": 8.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 492.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.8
+            }
+          },
+          {
+            "child_ms": 511.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 524.1,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tabular",
+              "rss": 73023488,
+              "total_ms": 203.3
+            },
+            "receive_ms": 8.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 485.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.6
+            }
+          },
+          {
+            "child_ms": 539.8,
+            "close_ms": 0.1,
+            "elapsed_ms": 553.2,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.8,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tabular",
+              "rss": 72892416,
+              "total_ms": 210.3
+            },
+            "receive_ms": 8.4,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 520.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.6
+            }
+          },
+          {
+            "child_ms": 499.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 513.1,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tabular",
+              "rss": 73007104,
+              "total_ms": 213.6
+            },
+            "receive_ms": 8.0,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 483.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.4
+            }
+          },
+          {
+            "child_ms": 517.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 531.4,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tabular",
+              "rss": 72876032,
+              "total_ms": 210.3
+            },
+            "receive_ms": 8.6,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 497.1,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.7
+            }
+          }
+        ],
+        "slowest_ms": 553.2
+      },
+      "mdf": {
+        "median_ms": 524.3,
+        "runs": [
+          {
+            "child_ms": 508.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 521.9,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.9,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95371264,
+              "total_ms": 271.0
+            },
+            "receive_ms": 8.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 490.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.6
+            }
+          },
+          {
+            "child_ms": 543.8,
+            "close_ms": 0.3,
+            "elapsed_ms": 556.8,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95338496,
+              "total_ms": 269.4
+            },
+            "receive_ms": 8.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 524.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.6
+            }
+          },
+          {
+            "child_ms": 501.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 514.3,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 72.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95305728,
+              "total_ms": 265.9
+            },
+            "receive_ms": 8.6,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 481.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.8
+            }
+          },
+          {
+            "child_ms": 511.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 524.3,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 72.3,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95617024,
+              "total_ms": 265.0
+            },
+            "receive_ms": 8.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 489.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.7
+            }
+          },
+          {
+            "child_ms": 518.3,
+            "close_ms": 0.1,
+            "elapsed_ms": 531.3,
+            "method": "load_csv",
+            "output_bytes": 48006177,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 72.0,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95617024,
+              "total_ms": 273.7
+            },
+            "receive_ms": 8.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 499.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.2
+            }
+          }
+        ],
+        "slowest_ms": 556.8
+      }
+    },
+    "load_excel:eps_60k_x10.xlsx": {
+      "cold": {
+        "median_ms": 2157.3,
+        "runs": [
+          {
+            "child_ms": 2020.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 2028.5,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 2.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1927.2,
+              "runtime": 11.8,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 7.6
+            }
+          },
+          {
+            "child_ms": 2149.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 2157.3,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 2.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 2035.8,
+              "runtime": 12.7,
+              "transport_and_admission": 3.4,
+              "write_result_and_snapshot": 8.1
+            }
+          },
+          {
+            "child_ms": 2139.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 2146.8,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 2.0,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "parse_and_alignment": 2037.1,
+              "runtime": 13.3,
+              "transport_and_admission": 2.9,
+              "write_result_and_snapshot": 7.9
+            }
+          },
+          {
+            "child_ms": 2181.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 2189.0,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 2.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 2076.8,
+              "runtime": 13.1,
+              "transport_and_admission": 3.2,
+              "write_result_and_snapshot": 8.4
+            }
+          },
+          {
+            "child_ms": 2197.7,
+            "close_ms": 0.1,
+            "elapsed_ms": 2205.3,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 2.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 2090.8,
+              "runtime": 13.5,
+              "transport_and_admission": 3.3,
+              "write_result_and_snapshot": 8.0
+            }
+          }
+        ],
+        "slowest_ms": 2205.3
+      },
+      "light": {
+        "median_ms": 1853.0,
+        "runs": [
+          {
+            "child_ms": 2002.3,
+            "close_ms": 0.3,
+            "elapsed_ms": 2010.6,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 137.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 38.8,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "excel",
+              "rss": 82853888,
+              "total_ms": 267.0
+            },
+            "receive_ms": 2.3,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1983.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.3
+            }
+          },
+          {
+            "child_ms": 1995.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 2002.7,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 138.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 38.9,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "excel",
+              "rss": 83050496,
+              "total_ms": 260.0
+            },
+            "receive_ms": 2.4,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1978.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.7
+            }
+          },
+          {
+            "child_ms": 1845.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 1853.0,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 133.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 38.5,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "excel",
+              "rss": 83001344,
+              "total_ms": 260.1
+            },
+            "receive_ms": 2.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1824.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 9.2
+            }
+          },
+          {
+            "child_ms": 1810.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 1817.6,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 129.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 34.8,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "excel",
+              "rss": 83607552,
+              "total_ms": 296.6
+            },
+            "receive_ms": 2.3,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1790.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.2
+            }
+          },
+          {
+            "child_ms": 1701.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 1707.9,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 34.0,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "excel",
+              "rss": 83099648,
+              "total_ms": 240.1
+            },
+            "receive_ms": 1.8,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1683.3,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.2
+            }
+          }
+        ],
+        "slowest_ms": 2010.6
+      },
+      "mdf": {
+        "median_ms": 1746.1,
+        "runs": [
+          {
+            "child_ms": 1739.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 1746.1,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 124.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 101.5,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95420416,
+              "total_ms": 323.6
+            },
+            "receive_ms": 1.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1715.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.2
+            }
+          },
+          {
+            "child_ms": 1709.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 1716.3,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 122.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 74.5,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95567872,
+              "total_ms": 290.7
+            },
+            "receive_ms": 2.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1694.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.3
+            }
+          },
+          {
+            "child_ms": 1835.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 1843.6,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 80.9,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95469568,
+              "total_ms": 270.4
+            },
+            "receive_ms": 2.0,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.3,
+              "parse_and_alignment": 1806.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.3,
+              "write_result_and_snapshot": 6.7
+            }
+          },
+          {
+            "child_ms": 1813.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 1819.4,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 150.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 84.5,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95502336,
+              "total_ms": 326.8
+            },
+            "receive_ms": 1.8,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1791.1,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 7.2
+            }
+          },
+          {
+            "child_ms": 1707.9,
+            "close_ms": 0.1,
+            "elapsed_ms": 1714.4,
+            "method": "load_excel",
+            "output_bytes": 4805290,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.8,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95485952,
+              "total_ms": 271.1
+            },
+            "receive_ms": 1.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1691.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 6.8
+            }
+          }
+        ],
+        "slowest_ms": 1843.6
+      }
+    },
+    "load_hdf:testdoc/20260924_LS6_直驱#1 gear_running_outdoor.hdf": {
+      "cold": {
+        "median_ms": 325.4,
+        "runs": [
+          {
+            "child_ms": 302.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 338.2,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 29.4,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 175.3,
+              "runtime": 11.6,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 37.0
+            }
+          },
+          {
+            "child_ms": 301.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 342.5,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 33.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 159.4,
+              "runtime": 12.0,
+              "transport_and_admission": 2.8,
+              "write_result_and_snapshot": 49.0
+            }
+          },
+          {
+            "child_ms": 290.3,
+            "close_ms": 0.3,
+            "elapsed_ms": 324.9,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 28.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 156.5,
+              "runtime": 11.9,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 44.8
+            }
+          },
+          {
+            "child_ms": 290.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 325.4,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 28.4,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 161.2,
+              "runtime": 11.6,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 44.0
+            }
+          },
+          {
+            "child_ms": 289.8,
+            "close_ms": 0.3,
+            "elapsed_ms": 325.3,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 29.2,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 158.4,
+              "runtime": 11.8,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 44.9
+            }
+          }
+        ],
+        "slowest_ms": 342.5
+      },
+      "light": {
+        "median_ms": 134.0,
+        "runs": [
+          {
+            "child_ms": 114.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 164.8,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 59.3,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "hdf",
+              "rss": 81592320,
+              "total_ms": 269.0
+            },
+            "receive_ms": 28.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "parse_and_alignment": 54.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 46.6
+            }
+          },
+          {
+            "child_ms": 99.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 133.3,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 38.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "hdf",
+              "rss": 81592320,
+              "total_ms": 243.0
+            },
+            "receive_ms": 29.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "parse_and_alignment": 57.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 25.3
+            }
+          },
+          {
+            "child_ms": 89.2,
+            "close_ms": 0.1,
+            "elapsed_ms": 123.6,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 38.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "hdf",
+              "rss": 81772544,
+              "total_ms": 235.6
+            },
+            "receive_ms": 29.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "parse_and_alignment": 54.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 22.4
+            }
+          },
+          {
+            "child_ms": 97.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 138.5,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 39.4,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "hdf",
+              "rss": 81477632,
+              "total_ms": 235.0
+            },
+            "receive_ms": 35.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 54.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 24.2
+            }
+          },
+          {
+            "child_ms": 98.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 134.0,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 38.8,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "hdf",
+              "rss": 81575936,
+              "total_ms": 234.9
+            },
+            "receive_ms": 29.8,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 53.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 29.3
+            }
+          }
+        ],
+        "slowest_ms": 164.8
+      },
+      "mdf": {
+        "median_ms": 134.1,
+        "runs": [
+          {
+            "child_ms": 99.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 133.3,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 78.4,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95420416,
+              "total_ms": 264.9
+            },
+            "receive_ms": 28.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 54.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 23.6
+            }
+          },
+          {
+            "child_ms": 99.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 142.2,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.4,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95354880,
+              "total_ms": 272.1
+            },
+            "receive_ms": 28.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 56.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 24.2
+            }
+          },
+          {
+            "child_ms": 99.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 134.1,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.5,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95404032,
+              "total_ms": 267.2
+            },
+            "receive_ms": 28.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 57.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 26.2
+            }
+          },
+          {
+            "child_ms": 89.6,
+            "close_ms": 0.1,
+            "elapsed_ms": 123.9,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.5,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95485952,
+              "total_ms": 262.4
+            },
+            "receive_ms": 28.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 55.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 24.2
+            }
+          },
+          {
+            "child_ms": 107.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 141.1,
+            "method": "load_hdf",
+            "output_bytes": 180224152,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.0,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95436800,
+              "total_ms": 264.1
+            },
+            "receive_ms": 28.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 56.2,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 26.7
+            }
+          }
+        ],
+        "slowest_ms": 142.2
+      }
+    },
+    "load_mat:eps_1m_x10.mat": {
+      "cold": {
+        "median_ms": 299.7,
+        "runs": [
+          {
+            "child_ms": 337.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 361.2,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 17.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 227.1,
+              "runtime": 12.2,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 20.7
+            }
+          },
+          {
+            "child_ms": 277.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 299.7,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 14.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 167.9,
+              "runtime": 11.9,
+              "transport_and_admission": 2.9,
+              "write_result_and_snapshot": 21.4
+            }
+          },
+          {
+            "child_ms": 280.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 302.9,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 15.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 172.4,
+              "runtime": 12.0,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 15.3
+            }
+          },
+          {
+            "child_ms": 271.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 293.5,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 14.9,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 169.3,
+              "runtime": 12.1,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 12.5
+            }
+          },
+          {
+            "child_ms": 267.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 287.0,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 13.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 167.4,
+              "runtime": 12.1,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 11.9
+            }
+          }
+        ],
+        "slowest_ms": 361.2
+      },
+      "light": {
+        "median_ms": 72.8,
+        "runs": [
+          {
+            "child_ms": 53.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 72.8,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 40.3,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "mat",
+              "rss": 82657280,
+              "total_ms": 240.4
+            },
+            "receive_ms": 13.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 23.1,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 12.2
+            }
+          },
+          {
+            "child_ms": 45.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 64.6,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 121.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 40.4,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "mat",
+              "rss": 82771968,
+              "total_ms": 237.4
+            },
+            "receive_ms": 13.6,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 22.3,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 12.0
+            }
+          },
+          {
+            "child_ms": 53.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 73.8,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 121.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 40.0,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "mat",
+              "rss": 82690048,
+              "total_ms": 242.5
+            },
+            "receive_ms": 14.7,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "parse_and_alignment": 25.3,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 12.6
+            }
+          },
+          {
+            "child_ms": 45.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 64.9,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 121.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 40.6,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "mat",
+              "rss": 82657280,
+              "total_ms": 234.6
+            },
+            "receive_ms": 14.4,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 22.2,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.3
+            }
+          },
+          {
+            "child_ms": 53.2,
+            "close_ms": 0.1,
+            "elapsed_ms": 74.0,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 40.3,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "mat",
+              "rss": 82640896,
+              "total_ms": 240.1
+            },
+            "receive_ms": 14.4,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 23.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 12.2
+            }
+          }
+        ],
+        "slowest_ms": 74.0
+      },
+      "mdf": {
+        "median_ms": 109.4,
+        "runs": [
+          {
+            "child_ms": 88.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 107.7,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 76.0,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95338496,
+              "total_ms": 266.4
+            },
+            "receive_ms": 13.7,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 61.2,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.1
+            }
+          },
+          {
+            "child_ms": 81.1,
+            "close_ms": 0.1,
+            "elapsed_ms": 101.1,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.5,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95469568,
+              "total_ms": 267.7
+            },
+            "receive_ms": 14.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 60.2,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.2
+            }
+          },
+          {
+            "child_ms": 99.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 126.8,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.2,
+            "ready": {
+              "bootstrap_ms": 137.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 82.9,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95682560,
+              "total_ms": 294.0
+            },
+            "receive_ms": 14.1,
+            "setup_ms": 1.2,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.7,
+              "parse_and_alignment": 68.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.5,
+              "write_result_and_snapshot": 13.0
+            }
+          },
+          {
+            "child_ms": 99.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 136.5,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 121.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95338496,
+              "total_ms": 291.1
+            },
+            "receive_ms": 13.5,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 62.1,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 21.4
+            }
+          },
+          {
+            "child_ms": 89.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 109.4,
+            "method": "load_mat",
+            "output_bytes": 80006022,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.4,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95485952,
+              "total_ms": 265.3
+            },
+            "receive_ms": 14.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 62.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 11.9
+            }
+          }
+        ],
+        "slowest_ms": 136.5
+      }
+    },
+    "load_mf4:testdoc/mf4/2.W04_360_1s_rt_11201724.mf4": {
+      "cold": {
+        "median_ms": 516.9,
+        "runs": [
+          {
+            "child_ms": 485.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 518.6,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 28.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 180.8,
+              "parse_and_alignment": 134.2,
+              "runtime": 11.8,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 84.8
+            }
+          },
+          {
+            "child_ms": 478.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 514.2,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 30.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 179.7,
+              "parse_and_alignment": 127.8,
+              "runtime": 11.9,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 82.8
+            }
+          },
+          {
+            "child_ms": 476.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 516.9,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 34.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 179.0,
+              "parse_and_alignment": 126.2,
+              "runtime": 11.5,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 83.4
+            }
+          },
+          {
+            "child_ms": 477.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 512.0,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 29.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 180.2,
+              "parse_and_alignment": 126.5,
+              "runtime": 11.9,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 82.0
+            }
+          },
+          {
+            "child_ms": 477.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 517.4,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 33.9,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 180.5,
+              "parse_and_alignment": 122.5,
+              "runtime": 11.6,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 83.2
+            }
+          }
+        ],
+        "slowest_ms": 518.6
+      },
+      "light": {
+        "median_ms": 328.1,
+        "runs": [
+          {
+            "child_ms": 289.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 323.1,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72826880,
+              "total_ms": 212.0
+            },
+            "receive_ms": 28.3,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 73.6,
+              "parse_and_alignment": 124.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 82.7
+            }
+          },
+          {
+            "child_ms": 288.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 328.7,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72810496,
+              "total_ms": 210.2
+            },
+            "receive_ms": 35.1,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 74.2,
+              "parse_and_alignment": 122.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 82.8
+            }
+          },
+          {
+            "child_ms": 297.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 331.3,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72777728,
+              "total_ms": 212.0
+            },
+            "receive_ms": 28.3,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 74.1,
+              "parse_and_alignment": 126.2,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 82.7
+            }
+          },
+          {
+            "child_ms": 287.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 328.1,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72777728,
+              "total_ms": 209.9
+            },
+            "receive_ms": 35.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 74.1,
+              "parse_and_alignment": 124.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.1,
+              "write_result_and_snapshot": 82.2
+            }
+          },
+          {
+            "child_ms": 290.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 324.1,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72843264,
+              "total_ms": 205.2
+            },
+            "receive_ms": 28.6,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 73.4,
+              "parse_and_alignment": 125.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 83.3
+            }
+          }
+        ],
+        "slowest_ms": 331.3
+      },
+      "mdf": {
+        "median_ms": 266.8,
+        "runs": [
+          {
+            "child_ms": 229.5,
+            "close_ms": 0.1,
+            "elapsed_ms": 270.3,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.3,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95584256,
+              "total_ms": 267.8
+            },
+            "receive_ms": 35.6,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 126.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 81.7
+            }
+          },
+          {
+            "child_ms": 222.1,
+            "close_ms": 0.1,
+            "elapsed_ms": 256.1,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95420416,
+              "total_ms": 267.1
+            },
+            "receive_ms": 29.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 122.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 82.9
+            }
+          },
+          {
+            "child_ms": 222.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 257.0,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95567872,
+              "total_ms": 266.8
+            },
+            "receive_ms": 29.8,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 125.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 86.1
+            }
+          },
+          {
+            "child_ms": 246.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 292.7,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 124.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 82.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95469568,
+              "total_ms": 299.4
+            },
+            "receive_ms": 38.6,
+            "setup_ms": 0.8,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 136.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.3,
+              "write_result_and_snapshot": 94.1
+            }
+          },
+          {
+            "child_ms": 232.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 266.8,
+            "method": "load_mf4",
+            "output_bytes": 54040271,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 130.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 75.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95420416,
+              "total_ms": 296.5
+            },
+            "receive_ms": 29.1,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 129.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.3,
+              "write_result_and_snapshot": 81.9
+            }
+          }
+        ],
+        "slowest_ms": 292.7
+      }
+    },
+    "load_mf4_native:testdoc/mf4/2.W04_360_1s_rt_11201724.mf4": {
+      "cold": {
+        "median_ms": 416.4,
+        "runs": [
+          {
+            "child_ms": 378.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 418.4,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 33.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 179.7,
+              "parse_and_alignment": 64.1,
+              "runtime": 11.8,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 49.7
+            }
+          },
+          {
+            "child_ms": 383.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 416.4,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 27.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 183.5,
+              "parse_and_alignment": 62.9,
+              "runtime": 13.0,
+              "transport_and_admission": 3.1,
+              "write_result_and_snapshot": 49.4
+            }
+          },
+          {
+            "child_ms": 379.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 413.6,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 27.4,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 179.3,
+              "parse_and_alignment": 63.3,
+              "runtime": 12.1,
+              "transport_and_admission": 2.8,
+              "write_result_and_snapshot": 49.9
+            }
+          },
+          {
+            "child_ms": 380.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 413.4,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 27.6,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 178.9,
+              "parse_and_alignment": 63.4,
+              "runtime": 11.7,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 49.4
+            }
+          },
+          {
+            "child_ms": 380.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 419.8,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 33.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 180.8,
+              "parse_and_alignment": 64.1,
+              "runtime": 12.0,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 49.7
+            }
+          }
+        ],
+        "slowest_ms": 419.8
+      },
+      "light": {
+        "median_ms": 227.8,
+        "runs": [
+          {
+            "child_ms": 195.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 227.5,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72826880,
+              "total_ms": 207.6
+            },
+            "receive_ms": 27.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 73.9,
+              "parse_and_alignment": 65.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 49.6
+            }
+          },
+          {
+            "child_ms": 203.9,
+            "close_ms": 0.1,
+            "elapsed_ms": 236.0,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72761344,
+              "total_ms": 206.9
+            },
+            "receive_ms": 27.3,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 76.4,
+              "parse_and_alignment": 66.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 49.5
+            }
+          },
+          {
+            "child_ms": 195.6,
+            "close_ms": 0.1,
+            "elapsed_ms": 227.8,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72777728,
+              "total_ms": 212.7
+            },
+            "receive_ms": 27.4,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 74.4,
+              "parse_and_alignment": 64.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 49.6
+            }
+          },
+          {
+            "child_ms": 204.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 242.4,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72744960,
+              "total_ms": 211.4
+            },
+            "receive_ms": 33.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 74.5,
+              "parse_and_alignment": 64.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 49.6
+            }
+          },
+          {
+            "child_ms": 195.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 227.5,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 72630272,
+              "total_ms": 210.0
+            },
+            "receive_ms": 27.5,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 73.5,
+              "parse_and_alignment": 64.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 50.2
+            }
+          }
+        ],
+        "slowest_ms": 242.4
+      },
+      "mdf": {
+        "median_ms": 164.6,
+        "runs": [
+          {
+            "child_ms": 124.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 157.2,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95453184,
+              "total_ms": 269.5
+            },
+            "receive_ms": 27.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 64.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.1,
+              "write_result_and_snapshot": 49.1
+            }
+          },
+          {
+            "child_ms": 124.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 156.7,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.4,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95354880,
+              "total_ms": 271.8
+            },
+            "receive_ms": 27.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 64.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 49.3
+            }
+          },
+          {
+            "child_ms": 126.2,
+            "close_ms": 0.1,
+            "elapsed_ms": 164.6,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.3,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95469568,
+              "total_ms": 265.8
+            },
+            "receive_ms": 34.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 65.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 50.0
+            }
+          },
+          {
+            "child_ms": 133.8,
+            "close_ms": 0.1,
+            "elapsed_ms": 165.5,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.8,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95485952,
+              "total_ms": 272.5
+            },
+            "receive_ms": 27.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 68.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 50.9
+            }
+          },
+          {
+            "child_ms": 133.3,
+            "close_ms": 0.1,
+            "elapsed_ms": 165.0,
+            "method": "load_mf4_native",
+            "output_bytes": 8381092,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.8,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95453184,
+              "total_ms": 267.8
+            },
+            "receive_ms": 27.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "mdf_dependency": 0.0,
+              "parse_and_alignment": 66.1,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 49.3
+            }
+          }
+        ],
+        "slowest_ms": 165.5
+      }
+    },
+    "load_tdms:eps_240k_x8.tdms": {
+      "cold": {
+        "median_ms": 224.2,
+        "runs": [
+          {
+            "child_ms": 213.9,
+            "close_ms": 0.1,
+            "elapsed_ms": 224.2,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 4.5,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 126.2,
+              "runtime": 12.0,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 3.9
+            }
+          },
+          {
+            "child_ms": 214.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 223.8,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 4.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 122.0,
+              "runtime": 12.2,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 4.3
+            }
+          },
+          {
+            "child_ms": 216.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 225.8,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 4.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 122.5,
+              "runtime": 12.1,
+              "transport_and_admission": 2.9,
+              "write_result_and_snapshot": 4.4
+            }
+          },
+          {
+            "child_ms": 214.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 223.9,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 3.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 120.8,
+              "runtime": 12.2,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 4.1
+            }
+          },
+          {
+            "child_ms": 215.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 225.6,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 3.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 123.8,
+              "runtime": 11.9,
+              "transport_and_admission": 2.8,
+              "write_result_and_snapshot": 4.1
+            }
+          }
+        ],
+        "slowest_ms": 225.8
+      },
+      "light": {
+        "median_ms": 35.0,
+        "runs": [
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.1,
+            "elapsed_ms": 35.0,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 6.2,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tdms",
+              "rss": 75218944,
+              "total_ms": 206.1
+            },
+            "receive_ms": 3.9,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 7.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.7
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 36.6,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 6.5,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tdms",
+              "rss": 75186176,
+              "total_ms": 213.7
+            },
+            "receive_ms": 4.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 8.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.7
+            }
+          },
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.1,
+            "elapsed_ms": 35.5,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 6.2,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tdms",
+              "rss": 75169792,
+              "total_ms": 209.1
+            },
+            "receive_ms": 4.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 7.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.6
+            }
+          },
+          {
+            "child_ms": 17.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 26.8,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 7.1,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tdms",
+              "rss": 75366400,
+              "total_ms": 208.6
+            },
+            "receive_ms": 4.1,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 8.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.9
+            }
+          },
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 28.0,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 6.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "tdms",
+              "rss": 75415552,
+              "total_ms": 211.7
+            },
+            "receive_ms": 4.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 7.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.7
+            }
+          }
+        ],
+        "slowest_ms": 36.6
+      },
+      "mdf": {
+        "median_ms": 35.3,
+        "runs": [
+          {
+            "child_ms": 26.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 35.4,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.6,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95354880,
+              "total_ms": 271.0
+            },
+            "receive_ms": 4.2,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 11.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.9
+            }
+          },
+          {
+            "child_ms": 26.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 35.1,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.6,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 72.4,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95354880,
+              "total_ms": 269.6
+            },
+            "receive_ms": 4.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 11.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.5
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 35.3,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 74.3,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95485952,
+              "total_ms": 267.8
+            },
+            "receive_ms": 3.9,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 10.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.7
+            }
+          },
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 35.0,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95371264,
+              "total_ms": 263.2
+            },
+            "receive_ms": 3.7,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 11.3,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.9
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.1,
+            "elapsed_ms": 35.4,
+            "method": "load_tdms",
+            "output_bytes": 17285036,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 130.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 77.6,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95551488,
+              "total_ms": 298.4
+            },
+            "receive_ms": 4.0,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 12.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 3.9
+            }
+          }
+        ],
+        "slowest_ms": 35.4
+      }
+    },
+    "load_wwt_document:testdoc/wwt/U-Can_D6-CSER double_00479.wwt": {
+      "cold": {
+        "median_ms": 215.4,
+        "runs": [
+          {
+            "child_ms": 206.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 217.3,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 7.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 109.4,
+              "runtime": 11.8,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 8.5
+            }
+          },
+          {
+            "child_ms": 207.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 215.6,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 4.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 110.5,
+              "runtime": 11.7,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 8.5
+            }
+          },
+          {
+            "child_ms": 204.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 213.0,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 4.5,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 111.2,
+              "runtime": 11.7,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 9.1
+            }
+          },
+          {
+            "child_ms": 206.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 215.4,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 4.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 110.9,
+              "runtime": 12.1,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 8.5
+            }
+          },
+          {
+            "child_ms": 206.5,
+            "close_ms": 0.2,
+            "elapsed_ms": 214.7,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 4.2,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 110.7,
+              "runtime": 11.9,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 8.8
+            }
+          }
+        ],
+        "slowest_ms": 217.3
+      },
+      "light": {
+        "median_ms": 27.2,
+        "runs": [
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 27.2,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.6,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73154560,
+              "total_ms": 212.5
+            },
+            "receive_ms": 4.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 3.6,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 9.0
+            }
+          },
+          {
+            "child_ms": 18.9,
+            "close_ms": 0.1,
+            "elapsed_ms": 26.9,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.6,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73039872,
+              "total_ms": 203.9
+            },
+            "receive_ms": 4.3,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 3.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.9
+            }
+          },
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 27.4,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.6,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73089024,
+              "total_ms": 211.8
+            },
+            "receive_ms": 4.3,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 4.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 9.4
+            }
+          },
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.2,
+            "elapsed_ms": 27.2,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.6,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73154560,
+              "total_ms": 210.3
+            },
+            "receive_ms": 4.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 3.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.9
+            }
+          },
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.1,
+            "elapsed_ms": 35.2,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73187328,
+              "total_ms": 212.3
+            },
+            "receive_ms": 4.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 3.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 9.5
+            }
+          }
+        ],
+        "slowest_ms": 35.2
+      },
+      "mdf": {
+        "median_ms": 34.8,
+        "runs": [
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 34.8,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95469568,
+              "total_ms": 270.3
+            },
+            "receive_ms": 4.2,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.3,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.7
+            }
+          },
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 34.9,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95485952,
+              "total_ms": 264.5
+            },
+            "receive_ms": 4.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.3,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.8
+            }
+          },
+          {
+            "child_ms": 30.6,
+            "close_ms": 0.1,
+            "elapsed_ms": 38.8,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 127.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 74.6,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95305728,
+              "total_ms": 292.8
+            },
+            "receive_ms": 4.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 9.3
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 34.7,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95371264,
+              "total_ms": 267.2
+            },
+            "receive_ms": 4.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.3,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.8
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 34.1,
+            "method": "load_wwt_document",
+            "output_bytes": 2529653,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95469568,
+              "total_ms": 266.9
+            },
+            "receive_ms": 3.9,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.2,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 8.6
+            }
+          }
+        ],
+        "slowest_ms": 38.8
+      }
+    },
+    "load_wwt_document:testdoc/wwt/U-Can_EO3_000089.wwt": {
+      "cold": {
+        "median_ms": 216.3,
+        "runs": [
+          {
+            "child_ms": 206.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 216.0,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 5.2,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 109.6,
+              "runtime": 11.8,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 12.7
+            }
+          },
+          {
+            "child_ms": 207.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 216.6,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 5.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 111.1,
+              "runtime": 11.6,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 12.8
+            }
+          },
+          {
+            "child_ms": 206.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 215.9,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 5.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 109.3,
+              "runtime": 11.6,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 12.7
+            }
+          },
+          {
+            "child_ms": 206.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 216.3,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 5.2,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 110.1,
+              "runtime": 11.6,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 12.9
+            }
+          },
+          {
+            "child_ms": 207.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 216.4,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 5.2,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 110.0,
+              "runtime": 11.6,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 12.6
+            }
+          }
+        ],
+        "slowest_ms": 216.6
+      },
+      "light": {
+        "median_ms": 36.3,
+        "runs": [
+          {
+            "child_ms": 30.8,
+            "close_ms": 0.1,
+            "elapsed_ms": 40.2,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 119.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73252864,
+              "total_ms": 211.2
+            },
+            "receive_ms": 5.6,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 4.2,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 14.0
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 36.0,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.7,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73203712,
+              "total_ms": 210.2
+            },
+            "receive_ms": 5.4,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 3.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.4
+            }
+          },
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.1,
+            "elapsed_ms": 36.3,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.6,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73187328,
+              "total_ms": 207.8
+            },
+            "receive_ms": 5.6,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 3.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.4
+            }
+          },
+          {
+            "child_ms": 27.2,
+            "close_ms": 0.2,
+            "elapsed_ms": 36.5,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.8,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73138176,
+              "total_ms": 212.5
+            },
+            "receive_ms": 5.4,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 4.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.7
+            }
+          },
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 36.1,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 2.6,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "wwt",
+              "rss": 73236480,
+              "total_ms": 206.1
+            },
+            "receive_ms": 5.6,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 3.7,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.3
+            }
+          }
+        ],
+        "slowest_ms": 40.2
+      },
+      "mdf": {
+        "median_ms": 35.6,
+        "runs": [
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 35.6,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 120.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95305728,
+              "total_ms": 269.2
+            },
+            "receive_ms": 5.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 12.8
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.2,
+            "elapsed_ms": 35.5,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.0,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.6,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95354880,
+              "total_ms": 268.4
+            },
+            "receive_ms": 5.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.4,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 12.8
+            }
+          },
+          {
+            "child_ms": 35.6,
+            "close_ms": 0.1,
+            "elapsed_ms": 44.8,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.2,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95338496,
+              "total_ms": 266.5
+            },
+            "receive_ms": 5.5,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 13.6
+            }
+          },
+          {
+            "child_ms": 26.8,
+            "close_ms": 0.1,
+            "elapsed_ms": 35.6,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 73.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95354880,
+              "total_ms": 263.4
+            },
+            "receive_ms": 5.3,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 5.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 12.8
+            }
+          },
+          {
+            "child_ms": 26.7,
+            "close_ms": 0.2,
+            "elapsed_ms": 35.3,
+            "method": "load_wwt_document",
+            "output_bytes": 1740279,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.5,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 71.5,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95436800,
+              "total_ms": 268.4
+            },
+            "receive_ms": 5.1,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 6.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.1,
+              "write_result_and_snapshot": 12.7
+            }
+          }
+        ],
+        "slowest_ms": 44.8
+      }
+    },
+    "load_zfd:testdoc/RWS/Axial_000031.zfd": {
+      "cold": {
+        "median_ms": 193.3,
+        "runs": [
+          {
+            "child_ms": 188.6,
+            "close_ms": 0.2,
+            "elapsed_ms": 296.8,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 101.9,
+            "setup_ms": 3.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 105.8,
+              "runtime": 11.4,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 1.6
+            }
+          },
+          {
+            "child_ms": 188.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 193.7,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 1.2,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 103.1,
+              "runtime": 11.6,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 1.6
+            }
+          },
+          {
+            "child_ms": 187.4,
+            "close_ms": 0.2,
+            "elapsed_ms": 192.7,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 1.3,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 104.2,
+              "runtime": 11.8,
+              "transport_and_admission": 2.6,
+              "write_result_and_snapshot": 1.5
+            }
+          },
+          {
+            "child_ms": 188.1,
+            "close_ms": 0.2,
+            "elapsed_ms": 193.3,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 1.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 101.9,
+              "runtime": 11.6,
+              "transport_and_admission": 2.7,
+              "write_result_and_snapshot": 1.7
+            }
+          },
+          {
+            "child_ms": 186.9,
+            "close_ms": 0.2,
+            "elapsed_ms": 191.6,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {},
+            "receive_ms": 1.0,
+            "setup_ms": 0.5,
+            "status_read_conflicts": 0,
+            "warm": false,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 103.6,
+              "runtime": 11.9,
+              "transport_and_admission": 2.5,
+              "write_result_and_snapshot": 1.5
+            }
+          }
+        ],
+        "slowest_ms": 296.8
+      },
+      "light": {
+        "median_ms": 23.5,
+        "runs": [
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 24.8,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 118.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.2,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "zfd",
+              "rss": 72744960,
+              "total_ms": 207.9
+            },
+            "receive_ms": 1.8,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 0.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.5
+            }
+          },
+          {
+            "child_ms": 9.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 13.8,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.3,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.3,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "zfd",
+              "rss": 72859648,
+              "total_ms": 209.6
+            },
+            "receive_ms": 1.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 0.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.4
+            }
+          },
+          {
+            "child_ms": 9.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 13.7,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.1,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.2,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "zfd",
+              "rss": 72712192,
+              "total_ms": 203.5
+            },
+            "receive_ms": 1.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 0.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.4
+            }
+          },
+          {
+            "child_ms": 25.4,
+            "close_ms": 0.3,
+            "elapsed_ms": 31.5,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 115.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.2,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "zfd",
+              "rss": 72892416,
+              "total_ms": 204.0
+            },
+            "receive_ms": 1.7,
+            "setup_ms": 0.7,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "parse_and_alignment": 0.8,
+              "runtime": 0.0,
+              "transport_and_admission": 0.4,
+              "write_result_and_snapshot": 3.6
+            }
+          },
+          {
+            "child_ms": 18.5,
+            "close_ms": 0.1,
+            "elapsed_ms": 23.5,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 117.4,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": 0.2,
+              "mdf_dependency_ms": null,
+              "pandas_loaded": true,
+              "preload_family": "zfd",
+              "rss": 72761344,
+              "total_ms": 206.8
+            },
+            "receive_ms": 1.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 0.5,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.5
+            }
+          }
+        ],
+        "slowest_ms": 31.5
+      },
+      "mdf": {
+        "median_ms": 23.7,
+        "runs": [
+          {
+            "child_ms": 17.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 21.6,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.7,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.6,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95322112,
+              "total_ms": 267.2
+            },
+            "receive_ms": 1.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 0.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.4
+            }
+          },
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 23.8,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 116.8,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.7,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95502336,
+              "total_ms": 265.1
+            },
+            "receive_ms": 1.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.5
+            }
+          },
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 23.7,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 115.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.2,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95453184,
+              "total_ms": 267.2
+            },
+            "receive_ms": 1.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.2,
+              "parse_and_alignment": 0.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.3
+            }
+          },
+          {
+            "child_ms": 19.0,
+            "close_ms": 0.1,
+            "elapsed_ms": 23.7,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 115.9,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.1,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95453184,
+              "total_ms": 266.2
+            },
+            "receive_ms": 1.0,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 0.9,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.4
+            }
+          },
+          {
+            "child_ms": 18.3,
+            "close_ms": 0.2,
+            "elapsed_ms": 23.1,
+            "method": "load_zfd",
+            "output_bytes": 197428,
+            "output_files": 2,
+            "queue_ms": 0.0,
+            "ready": {
+              "bootstrap_ms": 115.2,
+              "can_dependency_ms": null,
+              "family_error": null,
+              "family_ms": null,
+              "mdf_dependency_ms": 70.6,
+              "pandas_loaded": true,
+              "preload_family": null,
+              "rss": 95453184,
+              "total_ms": 266.1
+            },
+            "receive_ms": 1.1,
+            "setup_ms": 0.6,
+            "status_read_conflicts": 0,
+            "warm": true,
+            "worker_timings_ms": {
+              "arguments_and_snapshot": 0.1,
+              "parse_and_alignment": 1.0,
+              "runtime": 0.0,
+              "transport_and_admission": 0.2,
+              "write_result_and_snapshot": 1.5
+            }
+          }
+        ],
+        "slowest_ms": 23.8
+      }
+    }
+  }
+}

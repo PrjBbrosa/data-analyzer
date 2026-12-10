@@ -302,3 +302,81 @@ def test_native_three_channel_pcm_preserves_every_sample(tmp_path):
     assert channels == ["ch0", "ch1", "ch2"] and fs == 8000
     assert units == dict.fromkeys(channels, "Pa")
     np.testing.assert_array_equal(data.to_numpy(), pcm.astype(np.float32) / np.float32(32768.))
+
+
+@pytest.mark.parametrize("kind", ["csv", "ascii"])
+def test_table_budget_batches_preserve_per_line_totals(tmp_path, kind):
+    from collections import defaultdict
+    from mf4_analyzer.io.import_limits import ImportBudget
+    from tests.test_ascii_loader import _fixed_width_text
+
+    path = tmp_path / f"budget.{kind}"
+    if kind == "csv":
+        leading = ["Time,Signal\n"]
+        rows = [f"{i},{i}\n" for i in range(4300)]
+        read = DataLoader.load_csv
+    else:
+        fixture = _fixed_width_text().splitlines(keepends=True)
+        leading, signal_rows = fixture[:13], fixture[13:]
+        rows = signal_rows * 540
+        read = DataLoader.load_ascii
+    path.write_bytes("".join(leading + rows).encode("utf-8"))
+
+    reference = ImportBudget(_limits(2_000_000))
+    text_label, row_label = f"{kind.upper()} text", f"{kind.upper()} table"
+    object_label = f"{row_label} objects and row identity"
+    for line in leading:
+        reference.reserve(len(line) * 4, label=text_label)
+    for row in rows:
+        reference.reserve(len(row) * 4, label=text_label)
+        reference.reserve_array((3,), np.float64, copies=4, label=row_label)
+        reference.reserve(2 * 64 + 64, label=object_label)
+
+    def totals(components):
+        result = defaultdict(int)
+        for label, size, _ in components:
+            result[label] += size
+        return result
+
+    with budget_context(_limits(2_000_000)) as budget:
+        read(path)
+    assert budget.used_bytes == reference.used_bytes
+    assert totals(budget._components) == totals(reference._components)
+    assert len(budget._components) == 6  # Two batches with three labels each.
+
+
+def test_pending_table_budget_limits_the_next_physical_line():
+    from io import StringIO
+    from mf4_analyzer.io.loader import _TableBudgetBatch, _budgeted_table_lines
+    from mf4_analyzer.io.import_limits import ImportBudget
+
+    class ObservedText(StringIO):
+        reads = []
+
+        def readline(self, size=-1):
+            self.reads.append(size)
+            return super().readline(size)
+
+    stream = ObservedText("0,1\n" + "x" * 1000)
+    # The first row has been read but the three charges still await the batch.
+    budget = ImportBudget(_limits(333))
+    batch = _TableBudgetBatch(budget, text_label="CSV text", row_label="CSV table", width=2)
+    lines = _budgeted_table_lines(stream, batch)
+    assert next(lines) == "0,1\n"
+    batch.add_row()
+    assert budget.used_bytes == 0
+    with pytest.raises(ImportResourceError, match="CSV"):
+        next(lines)
+    assert stream.reads == [84, 8]
+
+
+def test_table_budget_rejects_the_final_partial_block_before_pandas(tmp_path, monkeypatch):
+    path = tmp_path / "limited.csv"
+    rows = ["0,1\n"] * (4096 + 5)
+    header = "Time,Signal\n"
+    path.write_bytes((header + "".join(rows)).encode("utf-8"))
+    monkeypatch.setattr(pd, "read_csv", _forbidden)
+    # Just enough for the first flush, but not all rows of the final block.
+    first_block = len(header) * 4 + 4096 * (len(rows[0]) * 4 + 3 * 8 * 4 + 3 * 64)
+    with budget_context(_limits(first_block + 1000)), pytest.raises(ImportResourceError):
+        DataLoader.load_csv(path)

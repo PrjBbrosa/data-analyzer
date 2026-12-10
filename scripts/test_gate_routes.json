@@ -238,6 +238,7 @@
       ],
       "owner_tests": [
         "tests/test_ascii_loader.py",
+        "tests/test_batch_loader_dispatch.py",
         "tests/test_asc_can_loader.py",
         "tests/test_audio_loader.py",
         "tests/test_blf_dbc_candidates.py",
@@ -254,10 +255,18 @@
         "tests/test_head_hdf.py",
         "tests/test_head_hdf_loader.py",
         "tests/test_importer_runtime_smoke.py",
+        "tests/test_import_format_roundtrips.py",
+        "tests/test_import_limits.py",
+        "tests/test_import_process.py",
+        "tests/test_import_transport.py",
+        "tests/test_loader_resource_limits.py",
+        "tests/test_mdf_native_reader.py",
         "tests/test_io_load_notices.py",
         "tests/test_mat_format.py",
         "tests/test_mf4_loader.py",
         "tests/test_source_adapters.py",
+        "tests/test_tabular_asc_integration.py",
+        "tests/test_tabular_recovery.py",
         "tests/test_tdms_loader.py",
         "tests/test_wwt_display.py",
         "tests/test_wwt_document.py",
@@ -265,9 +274,21 @@
         "tests/test_wwt_format.py",
         "tests/test_wwt_inplace.py",
         "tests/test_wwt_writer.py",
-        "tests/test_zfd_format.py"
+        "tests/test_zfd_format.py",
+        "tests/ui/test_import_coordinator.py",
+        "tests/ui/test_load_progress_and_heavy_confirm.py",
+        "tests/ui/test_mf4_import_flow.py",
+        "tests/ui/test_wwt_import_flow.py",
+        "tests/ui/test_wwt_view_import.py"
       ],
-      "boundary_tests": [],
+      "boundary_tests": [
+        "tests/test_batch_render_import_boundary.py",
+        "tests/test_native_import_boundaries.py",
+        "tests/test_startup_import_boundary.py",
+        "tests/ui/test_import_boundaries.py",
+        "tests/ui/test_main_window_state_ownership.py",
+        "tests/ui/test_no_lambda_signal_connections.py"
+      ],
       "suggested_extra_gates": [
         "real_file"
       ],

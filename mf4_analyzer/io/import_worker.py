@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import faulthandler
 import errno
+import importlib
 import inspect
 import json
+import logging
 import os
 from pathlib import Path
 import sys
 import time
 import traceback
+from types import MappingProxyType
+from typing import NoReturn
 
 from .import_limits import (
     MAX_RESOURCE_DETAIL_CHARS, MAX_RESOURCE_MESSAGE_CHARS, ImportLimits,
@@ -18,6 +22,17 @@ from .import_limits import (
 )
 from .import_process import (CAN_LOG_METHODS, IMPORT_METHODS, IMPORT_TIMINGS_ENV,
                              MDF_IMPORT_METHODS, _read_json, _runtime_identity, source_snapshot)
+
+
+_PRELOAD_FAMILIES = MappingProxyType({
+    "tdms": ("nptdms",),
+    "hdf": ("h5py", "mf4_analyzer.io.head_hdf"),
+    "mat": ("scipy.io", "mf4_analyzer.io.mat_format"),
+    "wwt": ("mf4_analyzer.io.wwt_document",),
+    "zfd": ("mf4_analyzer.io.zfd_format",),
+    "tabular": ("mf4_analyzer.io.tabular_data",),
+    "excel": ("openpyxl", "mf4_analyzer.io.tabular_data"),
+})
 
 
 class _Cancelled(Exception):
@@ -133,7 +148,7 @@ def _initialize_runtime(runtime):
             raise ImportError("读取进程的依赖组件与主程序不一致")
 
 
-def _warm_once(root, runtime, *, preload_mdf, preload_can=False):
+def _warm_once(root, runtime, *, preload_mdf, preload_can, preload_family):
     started = time.monotonic()
     for name in ("ready.json", "ready.tmp", "request.json"):
         if (root / name).exists() or (root / name).is_symlink():
@@ -141,10 +156,12 @@ def _warm_once(root, runtime, *, preload_mdf, preload_can=False):
     if sys.platform == "win32" and not _wait_for_file(root, "admitted", 30):
         return 2
     try:
-        from . import import_transport  # preload pandas/NumPy transport
+        from . import import_transport  # noqa: F401 - preload NumPy transport
         from .loader import ensure_mdf
 
         _initialize_runtime(runtime)
+        if not preload_can:
+            import pandas  # noqa: F401 - preload a parser dependency
         imports_finished = time.monotonic()
     except (ImportError, OSError):
         with (root / "stderr.log").open("a", encoding="utf-8") as stream:
@@ -173,11 +190,28 @@ def _warm_once(root, runtime, *, preload_mdf, preload_can=False):
             methods.discard("probe_mdf")
             with (root / "stderr.log").open("a", encoding="utf-8") as stream:
                 traceback.print_exc(file=stream)
+    family_ms = family_error = None
+    if preload_family is not None:
+        family_start = time.monotonic()
+        try:
+            for module in _PRELOAD_FAMILIES[preload_family]:
+                importlib.import_module(module)
+        except (ImportError, OSError) as exc:
+            # Optional Lite Modular components may be absent. The actual
+            # request will still use its normal import and error path.
+            family_error = f"{type(exc).__name__}: {exc}"[:512]
+            with (root / "stderr.log").open("a", encoding="utf-8") as stream:
+                traceback.print_exc(file=stream)
+        family_ms = round((time.monotonic() - family_start) * 1000, 1)
     _publish(root / "ready.json", {
         "runtime": runtime,
         "bootstrap_ms": round((imports_finished - started) * 1000, 1),
         "mdf_dependency_ms": decoder_ms,
         "can_dependency_ms": can_ms,
+        "preload_family": preload_family,
+        "family_ms": family_ms,
+        "family_error": family_error,
+        "pandas_loaded": "pandas" in sys.modules,
         "methods": sorted(methods),
     })
     if not _wait_for_file(root, "request.json", 35):
@@ -206,12 +240,18 @@ def main(request_path):
     if not root.name.startswith("tracelab-import-"):
         return 2
     config = _read_json(request_path, 65536)
-    if (config is None or set(config) - {"preload_can"} != {"runtime", "preload_mdf"}
-            or any(type(config[key]) is not bool for key in config if key != "runtime")
-            or (config["preload_mdf"] and config.get("preload_can"))):
+    if config is None or set(config) - {"preload_can", "preload_family"} != {"runtime", "preload_mdf"}:
         return 2
-    return _warm_once(root, config["runtime"], preload_mdf=config["preload_mdf"],
-                      preload_can=config.get("preload_can", False))
+    preload_mdf = config["preload_mdf"]
+    preload_can = config.get("preload_can", False)
+    family = config.get("preload_family")
+    if (type(preload_mdf) is not bool or type(preload_can) is not bool
+            or (preload_mdf and preload_can)
+            or {"preload_can", "preload_family"} <= config.keys()
+            or (family is not None and (type(family) is not str or family not in _PRELOAD_FAMILIES))):
+        return 2
+    return _warm_once(root, config["runtime"], preload_mdf=preload_mdf,
+                      preload_can=preload_can, preload_family=family)
 
 
 def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
@@ -335,7 +375,7 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
             operation = "transfer"
             write_import_result(result, root / "result", request_id=request_id,
                                 max_bytes=limits.max_output_bytes,
-                                packed_arrays=request["method"] in MDF_IMPORT_METHODS)
+                                packed_arrays=True)
             mark("write_result_and_snapshot")
         outcome["state"] = "complete"
         code = 0
@@ -385,7 +425,22 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
             diagnostics.close()
 
 
+def exit_after_publish(code: int) -> NoReturn:
+    """Exit at the entry point after main has returned and closed task files.
+
+    The OS releases runtime LockFileEx leases. The child does not configure
+    project diagnostics, and the standard streams and logging are flushed here.
+    Keep this out of main: tests and probes also call main in their own process.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.flush()
+    logging.shutdown()
+    faulthandler.disable()
+    os._exit(int(code))
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit(2)
-    raise SystemExit(main(sys.argv[1]))
+    exit_after_publish(main(sys.argv[1]))

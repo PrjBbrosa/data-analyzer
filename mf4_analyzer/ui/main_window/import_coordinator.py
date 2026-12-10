@@ -200,6 +200,7 @@ class ImportCoordinator(QObject):
         self._progress_show_timer.timeout.connect(self._show_progress_dialog)
         self._prewarm = None
         self._prewarm_mdf = True
+        self._prewarm_family = None
         # Follow-up plan T7: a second idle child, CAN-preloaded, armed when a
         # CAN scan or probe starts and claimed only by the decode after it.
         self._can_decode_prewarm = None
@@ -258,7 +259,7 @@ class ImportCoordinator(QObject):
         host = self.host
         if (self._prewarm is not None and host is not None and host.isVisible()
                 and not host.isMinimized() and not self.closing and not self.busy):
-            self._prewarm.start(preload_mdf=self._prewarm_mdf)
+            self._prewarm.start(preload_mdf=self._prewarm_mdf, preload_family=self._prewarm_family)
 
     def prepare_open(self):
         """Use time spent picking or dragging a file to prepare the reader."""
@@ -470,9 +471,10 @@ class ImportCoordinator(QObject):
             # claim the idle child when that child already accepts the method;
             # otherwise the claim aborts the unused child and parses on demand.
             if not getattr(self.host, "_restoring_project", False):
-                from ...io.import_process import MDF_IMPORT_METHODS
+                from ...io.import_process import MDF_IMPORT_METHODS, PRELOAD_FAMILY_BY_METHOD
 
                 self._prewarm_mdf = call.method in MDF_IMPORT_METHODS
+                self._prewarm_family = PRELOAD_FAMILY_BY_METHOD.get(call.method)
                 reader = self._prewarm
                 if self._can_decode_prewarm is not None:
                     if call.method == "load_can_log":

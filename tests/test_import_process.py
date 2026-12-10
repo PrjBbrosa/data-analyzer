@@ -566,6 +566,11 @@ def test_hidden_entry_routes_before_gui(tmp_path, monkeypatch):
     calls = []
     worker = ModuleType("mf4_analyzer.io.import_worker")
     worker.main = lambda path: calls.append(path) or 7
+
+    def exit_after_publish(code):
+        raise SystemExit(code)
+
+    worker.exit_after_publish = exit_after_publish
     monkeypatch.setitem(sys.modules, worker.__name__, worker)
     request = tmp_path / "request.json"
     monkeypatch.setattr(sys, "argv", ["TraceLab.exe", "--import-worker-request", str(request)])
@@ -1357,6 +1362,7 @@ def test_can_preloaded_worker_serves_scan_and_decode_like_a_cold_child(tmp_path,
         facts = process._read_json(launches[0][0].with_name("ready.json"), 65536)
         assert facts["mdf_dependency_ms"] is None
         assert facts["can_dependency_ms"] is not None
+        assert facts["pandas_loaded"] is False
         warm_scan = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": [[str(dbc)]]},
                                prewarm=prewarm)
         assert len(launches) == 1 and launches[0][0].name == "warmup.json"
@@ -1522,6 +1528,9 @@ def test_cancel_while_waiting_for_a_preparing_child_returns_promptly(tmp_path, m
 @pytest.mark.parametrize("config", [
     {"runtime": None, "preload_mdf": True, "preload_can": True},
     {"runtime": None, "preload_mdf": False, "preload_can": 1},
+    {"runtime": None, "preload_mdf": False, "preload_family": "unknown"},
+    {"runtime": None, "preload_mdf": False, "preload_family": []},
+    {"runtime": None, "preload_mdf": False, "preload_can": True, "preload_family": "tdms"},
     {"runtime": None, "preload_can": True},
 ])
 def test_worker_refuses_an_invalid_warmup_config(tmp_path, config):
@@ -1532,3 +1541,151 @@ def test_worker_refuses_an_invalid_warmup_config(tmp_path, config):
     (root / "warmup.json").write_text(json.dumps(config), encoding="utf-8")
     assert worker.main(root / "warmup.json") == 2
     assert not (root / "ready.json").exists()
+
+
+@pytest.mark.parametrize("family,broken", [(None, False), ("tdms", False), ("tdms", True)])
+def test_ordinary_prewarm_loads_pandas_and_reports_optional_family(
+    tmp_path, monkeypatch, family, broken,
+):
+    import numpy as np
+    from pandas.testing import assert_frame_equal
+    from mf4_analyzer.io import import_process as process
+
+    method = "load_csv"
+    path = _csv(tmp_path)
+    if family == "tdms" and not broken:
+        tdms = pytest.importorskip("nptdms")
+        path = tmp_path / "samples.tdms"
+        with tdms.TdmsWriter(path) as writer:
+            writer.write_segment([tdms.ChannelObject(
+                "A", "Signal", np.arange(4.), {"wf_increment": .25})])
+        method = "load_tdms"
+    cold = run_import(method, path)
+    if broken:
+        package = tmp_path / "nptdms"
+        package.mkdir()
+        (package / "__init__.py").write_text("raise ImportError('test optional family failure')")
+        monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    launches = _observed_launches(monkeypatch)
+    idle = process.MdfImportPrewarm()
+    try:
+        options = {"preload_family": family} if family is not None else {}
+        idle.start(preload_mdf=False, **options)
+        _wait_ready(idle, method)
+        warmup, _ = launches[0]
+        facts = process._read_json(warmup.with_name("ready.json"), 65536)
+        assert facts["pandas_loaded"] is True
+        assert facts["preload_family"] == family
+        assert (facts["family_ms"] is None) == (family is None)
+        assert (facts["family_error"] is not None) == broken
+        if broken:
+            assert "test optional family failure" in facts["family_error"]
+            diagnostic = warmup.with_name("stderr.log").read_text(encoding="utf-8")
+            assert "Traceback" in diagnostic and facts["family_error"] in diagnostic
+        warm = run_import(method, path, prewarm=idle)
+        assert len(launches) == 1
+        assert_frame_equal(warm[0], cold[0])
+        assert warm[1:] == cold[1:]
+    finally:
+        _close(idle)
+
+
+def test_prewarm_rejects_combined_can_and_ordinary_family():
+    from mf4_analyzer.io.import_process import MdfImportPrewarm
+
+    with pytest.raises(ValueError, match="CAN"):
+        MdfImportPrewarm().start(preload_mdf=False, preload_can=True, preload_family="tdms")
+
+
+
+def test_exit_after_publish_flushes_before_exiting(monkeypatch):
+    import io
+    from mf4_analyzer.io import import_worker as worker
+
+    events = []
+
+    class Stream(io.StringIO):
+        def flush(self):
+            events.append("flush")
+
+    with monkeypatch.context() as context:
+        context.setattr(sys, "stdout", Stream())
+        context.setattr(sys, "stderr", None)
+        context.setattr(worker.logging, "shutdown", lambda: events.append("logging"))
+        context.setattr(worker.faulthandler, "disable", lambda: events.append("faulthandler"))
+        context.setattr(worker.os, "_exit", lambda code: events.append(code))
+        worker.exit_after_publish(3)
+    assert events == ["flush", "logging", "faulthandler", 3]
+
+
+@pytest.mark.parametrize("terminal,code", [
+    ("complete", None), ("failed", "data_error"), ("failed", "resource_limit"),
+    ("failed", "cancelled"),
+])
+def test_quick_worker_exit_preserves_terminal_and_buffered_stderr(tmp_path, monkeypatch, terminal, code):
+    from mf4_analyzer.io import import_process as process
+
+    script = """
+from pathlib import Path
+import sys
+from mf4_analyzer.io import import_worker as worker
+sys.stderr.reconfigure(line_buffering=False)
+sys.stderr.write("worker stderr before fast exit")
+code = sys.argv[2]
+if code == "data_error":
+    def reject(*args, **kwargs):
+        raise ValueError("bad source")
+    worker._dispatch = reject
+elif code == "resource_limit":
+    def reject(*args, **kwargs):
+        raise worker.ImportResourceError("test admission", 2, 1)
+    worker._dispatch = reject
+elif code == "cancelled":
+    Path(sys.argv[1]).with_name("cancel").touch()
+worker.exit_after_publish(worker.main(sys.argv[1]))
+"""
+    monkeypatch.setattr(process, "_worker_command",
+                        lambda request: [sys.executable, "-c", script, str(request), str(code)])
+    launches = _observed_launches(monkeypatch)
+    read_json = process._read_json
+    observed = []
+
+    def observe(path, size):
+        value = read_json(path, size)
+        if path.name == "outcome.json":
+            observed.append((value, path.with_name("stderr.log").read_bytes()))
+        return value
+
+    monkeypatch.setattr(process, "_read_json", observe)
+    if code is None:
+        frame, _, _ = run_import("load_csv", _csv(tmp_path))
+        assert frame["signal"].tolist() == [1, 2, 3]
+    else:
+        with pytest.raises(ImportProcessError) as caught:
+            run_import("load_csv", _csv(tmp_path))
+        assert caught.value.code == code
+    [(outcome, stderr)] = observed
+    assert outcome["state"] == terminal and outcome.get("code") == code
+    assert b"worker stderr before fast exit" in stderr
+    assert launches[0][1].returncode == (0 if code is None else 1)
+
+
+def test_import_child_modules_register_no_project_atexit_callbacks():
+    script = """
+import atexit
+import sys
+project = []
+original = atexit.register
+def register(function, *args, **kwargs):
+    module = sys._getframe(1).f_globals["__name__"]
+    if module.startswith("mf4_analyzer."):
+        project.append(module)
+    return original(function, *args, **kwargs)
+atexit.register = register
+from mf4_analyzer.io import import_worker, import_transport, loader
+import pandas
+import_worker._initialize_runtime(None)
+assert not project, project
+"""
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
