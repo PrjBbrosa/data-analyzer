@@ -6,12 +6,14 @@ import errno
 import importlib
 import inspect
 import json
+import logging
 import os
 from pathlib import Path
 import sys
 import time
 import traceback
 from types import MappingProxyType
+from typing import NoReturn
 
 from .import_limits import (
     MAX_RESOURCE_DETAIL_CHARS, MAX_RESOURCE_MESSAGE_CHARS, ImportLimits,
@@ -423,7 +425,22 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
             diagnostics.close()
 
 
+def exit_after_publish(code: int) -> NoReturn:
+    """Exit at the entry point after main has returned and closed task files.
+
+    The OS releases runtime LockFileEx leases. The child does not configure
+    project diagnostics, and the standard streams and logging are flushed here.
+    Keep this out of main: tests and probes also call main in their own process.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None:
+            stream.flush()
+    logging.shutdown()
+    faulthandler.disable()
+    os._exit(int(code))
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         raise SystemExit(2)
-    raise SystemExit(main(sys.argv[1]))
+    exit_after_publish(main(sys.argv[1]))

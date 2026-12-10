@@ -173,9 +173,9 @@ if __name__ == "__main__":
     if splash_payload_present and not args.startup_splash_child:
         raise SystemExit(2)
     if args.import_worker_request is not None:
-        from mf4_analyzer.io.import_worker import main as import_worker_main
+        from mf4_analyzer.io.import_worker import exit_after_publish, main as import_worker_main
 
-        raise SystemExit(import_worker_main(args.import_worker_request))
+        exit_after_publish(import_worker_main(args.import_worker_request))
     if args.startup_splash_child:
         if (
             args.startup_splash_session is None
