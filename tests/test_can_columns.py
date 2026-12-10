@@ -256,6 +256,47 @@ def test_undersized_object_is_an_explicit_error(tmp_path):
         read_blf_columns(path)
 
 
+def test_corrupt_object_size_is_an_explicit_error_not_an_unbounded_tail(tmp_path, monkeypatch):
+    """F7: a size field of ~2 GiB used to turn the rest of the file into the tail.
+
+    The reader then kept every later byte in memory, unbudgeted, and walked
+    the growing tail again on each batch (O(n^2)). It must stop at the
+    corrupt object instead.
+    """
+    from mf4_analyzer.io import can_columns
+    from mf4_analyzer.io.can_columns import BlfFormatError, read_blf_columns
+
+    objects = _mixed_objects(3000)
+    bad = bytearray(objects[50])
+    bad[8:12] = struct.pack("<L", 0x7FFFFFF0)
+    objects[50] = bytes(bad)
+    path = bf.write_blf_objects(tmp_path / "huge.blf", objects, container_size=2048)
+    walked = []
+    real_walk = can_columns._walk
+
+    def counting_walk(buf, views, n, *args):
+        walked.append(n)
+        return real_walk(buf, views, n, *args)
+
+    monkeypatch.setattr(can_columns, "_walk", counting_walk)
+    with pytest.raises(BlfFormatError, match="尺寸"):
+        read_blf_columns(path, batch_bytes=4096)
+    # Stopped on the batch that holds the corrupt object (offset ~4 KiB of a
+    # ~240 KiB stream): no later batch re-walked a retained tail.
+    assert len(walked) <= 2
+    assert sum(walked) < 4 * 4096
+
+
+def test_large_non_can_object_across_containers_still_matches(tmp_path):
+    """The size bound leaves real large objects alone (python-can skips them)."""
+    objects = _mixed_objects(20)
+    objects.insert(10, bf.other_obj(payload=bytes(300_000)))
+    path = bf.write_blf_objects(tmp_path / "big-other.blf", objects)
+    columns = _assert_matches_python_can(path)
+    assert len(columns) == 20
+    assert any("已跳过非 CAN 对象" in w for w in columns.warnings)
+
+
 def test_progress_is_monotonic_and_completes_once(tmp_path):
     from mf4_analyzer.io.can_columns import read_blf_columns
 

@@ -629,9 +629,12 @@ def _discovery_probe_indices(frames, cap=_PROBE_DECODE_CAP):
     """
     ids = getattr(frames, "ids", None)
     if isinstance(ids, np.ndarray):
-        # CanFrameColumns: first row of every id, in row order.
-        _unique, first_rows = np.unique(ids, return_index=True)
-        return tuple(int(i) for i in np.sort(first_rows)[:cap])
+        # CanFrameColumns: first row of every id, in row order, found in
+        # bounded chunks (a whole-array ``np.unique(return_index=True)`` held
+        # ~13 bytes per frame of sort temporaries).
+        from .can_columns import first_rows_per_id
+
+        return first_rows_per_id(ids, cap)
     chosen = []
     seen_ids = set()
     for index, (_timestamp, arbitration_id, _payload) in enumerate(frames):

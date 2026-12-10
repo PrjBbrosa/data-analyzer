@@ -632,6 +632,84 @@ def test_summary_is_small_and_flags_ids_on_several_channels():
     assert any("0x123" in w and "通道 1、2" in w for w in summary.warnings)
 
 
+def test_ids_on_several_channels_are_one_bounded_warning_line():
+    """F8: 200 ids shared by two channels used to emit 200 warning lines."""
+    from mf4_analyzer.io.can_columns import CanFrameColumns, summarize_columns
+
+    frames = [(k * 0.001, 0x100 + k // 2, b"\x00") for k in range(400)]
+    channels = [k % 2 for k in range(400)]
+    summary = summarize_columns(
+        CanFrameColumns.from_frames(frames, channels=channels), fingerprint=(1, 2))
+    assert len(summary.channel_id_overlap) == 200  # the diagnostic data stays complete
+    lines = [w for w in summary.warnings if "多个通道" in w or "出现在通道" in w]
+    assert len(lines) == 1
+    line = lines[0]
+    assert "200" in line
+    for aid in range(0x100, 0x10A):
+        assert f"0x{aid:X}（通道 1、2）" in line
+    assert "0x10A" not in line
+
+
+def test_summary_peak_memory_is_bounded_by_chunks_not_frames():
+    """The id histogram, channel overlap and discovery rows used full-length
+    int64 copies and whole-array sorts: ~24 bytes per frame on top of the
+    columns (an L036 scan peaked 250 MB above its reservation). They now
+    work in bounded row chunks."""
+    import tracemalloc
+
+    from mf4_analyzer.io.can_columns import CanFrameColumns, summarize_columns
+
+    n = 2_000_000
+    rng = np.random.default_rng(7)
+    ids = rng.integers(0, 600, n).astype(np.uint32) * 7
+    columns = CanFrameColumns(
+        np.arange(n, dtype=np.float64), rng.integers(0, 4, n).astype(np.int16), ids,
+        np.zeros(n, bool), np.full(n, 8, np.uint16), np.zeros(8 * n, np.uint8),
+        np.arange(n + 1, dtype=np.int64) * 8)
+    tracemalloc.start()
+    try:
+        summary = summarize_columns(columns, fingerprint=(1, 2))
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert summary.total_frames == n
+    assert len(summary.channel_id_overlap) == 600
+    # Order of magnitude: below the 4 bytes/frame of the ids column itself.
+    assert peak < columns.ids.nbytes, f"summary peak {peak:,} B for {n:,} frames"
+
+
+@pytest.mark.parametrize("chunk_rows", [1, 7, 64, 1 << 20])
+def test_chunked_summary_tables_equal_whole_array_reference(monkeypatch, chunk_rows):
+    from mf4_analyzer.io import can_columns
+    from mf4_analyzer.io.can_columns import CanFrameColumns, channel_id_overlap, summarize_columns
+
+    monkeypatch.setattr(can_columns, "_SCAN_CHUNK_ROWS", chunk_rows)
+    rng = np.random.default_rng(3)
+    n = 500
+    ids = rng.integers(0, 40, n).astype(np.uint32) * 0x101
+    channels = rng.choice(np.array([-1, 0, 1, 5, 300], np.int16), n)
+    frames = [(k * 0.01, int(i), bytes([k % 256])) for k, i in enumerate(ids.tolist())]
+    columns = CanFrameColumns.from_frames(frames, channels=channels)
+
+    pairs = np.unique((ids.astype(np.int64) << 16) | (channels.astype(np.int64) & 0xFFFF))
+    expected_overlap = []
+    for aid in np.unique(pairs >> 16).tolist():
+        chans = tuple((pairs[(pairs >> 16) == aid] & 0xFFFF).astype(np.int16).tolist())
+        if len(chans) > 1:
+            expected_overlap.append((aid, chans))
+    _u, first_rows = np.unique(ids, return_index=True)
+    values, counts = np.unique(ids, return_counts=True)
+
+    assert channel_id_overlap(columns) == tuple(expected_overlap)
+    assert blf_format._discovery_probe_indices(columns) == tuple(np.sort(first_rows).tolist())
+    assert blf_format._discovery_probe_indices(columns, cap=5) == tuple(np.sort(first_rows)[:5].tolist())
+    assert blf_format._discovery_probe_indices(columns) == blf_format._discovery_probe_indices(frames)
+    summary = summarize_columns(columns, fingerprint=(1, 2))
+    assert summary.id_values.tolist() == values.tolist()
+    assert summary.id_counts.tolist() == counts.tolist()
+    assert summary.channel_id_overlap == tuple(expected_overlap)
+
+
 X13 = Path(__file__).resolve().parents[1] / "testdoc" / "X13"
 X13_DBC = Path(__file__).resolve().parents[1] / "testdoc" / "X13 dbc"
 

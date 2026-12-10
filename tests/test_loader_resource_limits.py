@@ -180,7 +180,8 @@ def test_head_rpm_injection_admitted_before_interp(tmp_path, monkeypatch):
 def test_asc_columns_retain_the_reader_warning(tmp_path, monkeypatch):
     original = [(1., 123, b"\x01")]
     def read(path, *, progress_callback=None, cancel_check=None):
-        return SimpleNamespace(frames=tuple(original), warning="compatibility reader used")
+        return SimpleNamespace(frames=tuple(original), channels=(0,),
+                               warning="compatibility reader used")
     monkeypatch.setattr("mf4_analyzer.io.asc_can_format.read_asc_outcome", read)
     columns = DataLoader.read_can_log_columns(tmp_path / "sample.asc")
     assert list(columns) == original
@@ -267,8 +268,9 @@ def test_can_fallback_reuses_discarded_fast_frame_budget(tmp_path):
     from tests.test_asc_can_loader import _write_late_unsupported_asc
     path = _write_late_unsupported_asc(tmp_path / "late.asc", classic_before=800, classic_after=20)
     # Every retained payload is 8B, including the x line accepted by the
-    # compatibility reader. The discarded fast prefix isn't another copy.
-    with budget_context(_limits(821 * 200)):
+    # compatibility reader; each frame also costs 200B of tuple, objects and
+    # channel slot. The discarded fast prefix isn't another copy.
+    with budget_context(_limits(821 * (200 + 8))):
         frames = DataLoader.read_can_log_columns(path)
     assert len(frames) == 821 and frames.warnings
 
