@@ -698,3 +698,98 @@ def test_writer_drains_oldest_checksum_before_queuing_over_budget(tmp_path, monk
     write_import_result([np.zeros(64, dtype=np.uint8), np.ones(64, dtype=np.uint8)], tmp_path,
                         request_id="limit", max_bytes=BUDGET, packed_arrays=True)
     assert events[:3] == ["submit", "wait", "submit"]
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_equal_content_is_stored_once_but_copy_remains_independent(tmp_path, packed):
+    owner = np.arange(36, dtype=">i4").reshape(3, 12)[:, ::3]
+    duplicate = owner.copy()
+    duplicate.setflags(write=False)
+    data = [owner, duplicate, owner, np.asfortranarray(owner), np.int64(0), np.array(0)]
+    path = write_import_result(data, tmp_path, request_id="copy", max_bytes=BUDGET,
+                               packed_arrays=packed)
+    manifest = json.loads(path.read_text())
+    assert manifest["version"] == 3
+    assert [node["kind"] for node in manifest["nodes"]] == [
+        "list", "array", "array_copy", "array", "scalar", "array",
+    ]
+    assert len(manifest["files"]) == 4
+    got = read_import_result(tmp_path, request_id="copy", max_bytes=BUDGET)
+    assert_same(data, got)
+    assert got[0] is got[2] and got[1] is not got[0]
+    assert not np.shares_memory(got[0], got[1])
+    got[0][0, 0] = -1
+    assert got[1][0, 0] == 0 and not got[1].flags.writeable
+    assert got[3].flags.f_contiguous
+
+
+@pytest.mark.parametrize("edit,message", [
+    ("duplicate", "duplicate array file reference"),
+    ("no-original", "earlier original array"),
+    ("unreachable-original", "unused original array"),
+])
+def test_array_copy_and_duplicate_reference_validation(tmp_path, edit, message):
+    array = np.arange(4.)
+    path = write_import_result([array, array.copy()], tmp_path, request_id="copy",
+                               max_bytes=BUDGET, packed_arrays=True)
+    manifest = json.loads(path.read_text())
+    assert manifest["nodes"][2]["kind"] == "array_copy"
+    if edit == "duplicate":
+        manifest["nodes"][2]["kind"] = "array"
+    elif edit == "no-original":
+        manifest["nodes"][1] = {"kind": "list", "items": []}
+    else:
+        manifest["nodes"][0]["items"].pop(0)
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ImportTransportError, match=message):
+        read_import_result(tmp_path, request_id="copy", max_bytes=BUDGET)
+
+
+def test_matching_checksum_does_not_merge_distinct_wire_bytes(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_transport
+
+    left = np.zeros(6, dtype=np.float64)
+    right = np.full(6, -0., dtype=np.float64)
+    monkeypatch.setattr(import_transport, "_array_digest", lambda *args: "f" * 64)
+    path = write_import_result([left, right], tmp_path, request_id="collision",
+                               max_bytes=BUDGET, packed_arrays=True)
+    manifest = json.loads(path.read_text())
+    assert len(manifest["files"]) == 2
+    got = read_import_result(tmp_path, request_id="collision", max_bytes=BUDGET)
+    assert not np.signbit(got[0]).any()
+    assert np.signbit(got[1]).all()
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_legacy_array_manifests_remain_readable(tmp_path, version):
+    import hashlib
+
+    array = np.arange(4, dtype="<i2")
+    name = "1" * 32 + ("-0.npy" if version == 1 else "-arrays.bin")
+    payload = tmp_path / name
+    with payload.open("wb") as stream:
+        np.save(stream, array, allow_pickle=False)
+    wire = payload.read_bytes()
+    spec = {"path": name, "shape": [4], "dtype": "<i2", "kind": "array",
+            "nbytes": 8, "size": len(wire), "sha256": hashlib.sha256(wire).hexdigest()}
+    if version == 2:
+        spec["offset"] = 0
+    manifest = {"version": version, "request_id": "legacy", "root": {"ref": 0},
+                "files": [spec], "nodes": [{"kind": "array", "file": 0, "writeable": False}]}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    got = read_import_result(tmp_path, request_id="legacy", max_bytes=BUDGET)
+    np.testing.assert_array_equal(got, array)
+    assert not got.flags.writeable
+
+
+def test_array_copy_still_charges_the_logical_copy_budget(tmp_path):
+    array = np.arange(1024, dtype=np.float64)
+    tight_budget = 12_000  # One packed payload and manifest fit, two in memory do not.
+    with pytest.raises(ImportTransportLimitError, match="transport byte budget"):
+        write_import_result([array, array.copy()], tmp_path, request_id="tight",
+                            max_bytes=tight_budget, packed_arrays=True)
+    path = write_import_result([array, array.copy()], tmp_path, request_id="tight",
+                               max_bytes=BUDGET, packed_arrays=True)
+    assert path.is_file()
+    with pytest.raises(ImportTransportLimitError, match="numeric budget"):
+        read_import_result(tmp_path, request_id="tight", max_bytes=tight_budget)

@@ -43,6 +43,7 @@ __all__ = ["write_import_result", "read_import_result", "ImportTransportError",
 
 _VERSION = 1
 _PACKED_VERSION = 2
+_CONTENT_COPY_VERSION = 3
 _MAX_MANIFEST = 8 * 1024 * 1024
 _MAX_ITEMS = 500_000
 _MAX_NODES = 100_000
@@ -200,6 +201,25 @@ def _array_digest(header, array, fortran):
     return checksum.hexdigest()
 
 
+def _same_array_content(first, second, fortran):
+    # A matching digest is a candidate only. Compare the actual wire bytes,
+    # including NaN payload bits and signed zero.
+    if (first.flags.c_contiguous or first.flags.f_contiguous) and (
+            second.flags.c_contiguous or second.flags.f_contiguous):
+        left = next(_array_blocks(first, fortran))
+        right = next(_array_blocks(second, fortran))
+        # Compare small byte slices in C. memoryview.__eq__ iterates over
+        # individual elements and costs more than the duplicate disk write.
+        for start in range(0, len(left), _CHUNK):
+            stop = start + _CHUNK
+            if left[start:stop].tobytes() != right[start:stop].tobytes():
+                return False
+        return True
+    with np.nditer([first, second], flags=["external_loop", "buffered", "zerosize_ok"],
+                   order="C", buffersize=_ARRAY_CHUNK // first.itemsize) as iterator:
+        return all(a.tobytes() == b.tobytes() for a, b in iterator)
+
+
 class _HashQueue:
     """Per-transfer backpressure for shared hash workers, in submission order."""
 
@@ -211,33 +231,42 @@ class _HashQueue:
         return self
 
     def _finish_first(self):
-        future, size = self.pending.popleft()
+        future, size, on_complete = self.pending.popleft()
         self.pending_bytes -= size
-        future.result()
+        digest = future.result()
+        if on_complete is not None:
+            on_complete(digest)
 
-    def submit(self, header, array, fortran):
+    def finish(self):
+        while self.pending:
+            self._finish_first()
+
+    def submit(self, header, array, fortran, *, on_complete=None):
         size = len(header) + array.nbytes
         while self.pending and self.pending_bytes + size > _HASH_IN_FLIGHT:
             self._finish_first()
         if size <= _HASH_INLINE_LIMIT or size > _HASH_IN_FLIGHT:
             future = Future()
             future.set_result(_array_digest(header, array, fortran))
-            return future
-        future = _hash_pool().submit(_array_digest, header, array, fortran)
-        self.pending.append((future, size))
+            if not self.pending:
+                if on_complete is not None:
+                    on_complete(future.result())
+                return future
+        else:
+            future = _hash_pool().submit(_array_digest, header, array, fortran)
+        self.pending.append((future, size, on_complete))
         self.pending_bytes += size
         return future
 
     def __exit__(self, exc_type, exc, tb):
         try:
             if exc_type is None:
-                while self.pending:
-                    self._finish_first()
+                self.finish()
         finally:
             # A write/read failure may leave workers holding borrowed arrays.
             # Wait for them before releasing the transfer's inputs and files.
             if self.pending:
-                wait([future for future, _ in self.pending])
+                wait([future for future, _, _ in self.pending])
                 self.pending.clear()
                 self.pending_bytes = 0
 
@@ -291,7 +320,7 @@ class _Writer:
         self.array_stream = None
         self.array_path = None
         self.hashes = _HashQueue()
-        self.array_digests = []
+        self.array_contents = {}
 
     def charge(self, *, disk=0, numeric=0):
         self.disk_bytes += disk
@@ -346,6 +375,7 @@ class _Writer:
         if type(value) is bytes:
             self.charge(disk=len(value), numeric=len(value))
             if self.blob is None:
+                self.hashes.finish()  # Keep file indices in traversal order.
                 path = self.new_file("bytes.bin")
                 self.blob = {"path": path.name, "kind": "bytes", "size": 0}
                 self.files.append(self.blob)
@@ -365,39 +395,14 @@ class _Writer:
                 "descr": array.dtype.str, "fortran_order": fortran, "shape": array.shape,
             })
             header = header.getvalue()
-            size = len(header) + nbytes
-            self.charge(disk=size)
-            _limit(len(self.files) < _MAX_FILES, "too many transport files")
-            future = self.hashes.submit(header, array, fortran)
-            if self.packed_arrays:
-                if self.array_stream is None:
-                    self.array_path = self.new_file("arrays.bin")
-                    self.array_stream = self.array_path.open("wb")
-                path = self.array_path
-                stream = self.array_stream
-            else:
-                path = self.new_file(f"{len(self.files)}.npy")
-                stream = path.open("wb")
-            try:
-                offset = stream.tell()
-                if stream.write(header) != len(header):
-                    raise OSError("short import transport write")
-                for block in _array_blocks(array, fortran):
-                    if stream.write(block) != len(block):
-                        raise OSError("short import transport write")
-                _require(stream.tell() - offset == size, "unexpected NumPy array size")
-            finally:
-                if not self.packed_arrays:
-                    stream.close()
-            spec = {"path": path.name, "kind": "array", "size": size,
-                    "dtype": array.dtype.str, "shape": list(array.shape), "nbytes": nbytes,
-                    "sha256": None}
-            if self.packed_arrays:
-                spec["offset"] = offset
-            self.files.append(spec)
-            self.array_digests.append((spec, future))
-            return {"kind": "scalar" if isinstance(value, np.generic) else "array",
-                    "file": len(self.files) - 1, "writeable": bool(array.flags.writeable)}
+            node = {"kind": "scalar" if isinstance(value, np.generic) else "array",
+                    "writeable": bool(array.flags.writeable)}
+
+            def complete(digest):
+                self._write_array(node, header, array, fortran, digest)
+
+            self.hashes.submit(header, array, fortran, on_complete=complete)
+            return node
         # pandas is imported lazily: a CAN or array result never needs it, and
         # no pandas object can exist before something imported pandas.
         pd = sys.modules.get("pandas")
@@ -432,6 +437,47 @@ class _Writer:
             return {"kind": "dataclass", "class": name,
                     "fields": {f.name: encode(getattr(value, f.name)) for f in fields(value)}}
         raise ImportTransportError(f"unsupported transport type: {type(value).__module__}.{name}")
+
+    def _write_array(self, node, header, array, fortran, digest):
+        key = (array.dtype.str, array.shape, fortran, digest)
+        prior = self.array_contents.get(key) if node["kind"] == "array" else None
+        if prior is not None and _same_array_content(prior[1], array, fortran):
+            node.update(kind="array_copy", file=prior[0])
+            return
+
+        size = len(header) + array.nbytes
+        self.charge(disk=size)
+        _limit(len(self.files) < _MAX_FILES, "too many transport files")
+        if self.packed_arrays:
+            if self.array_stream is None:
+                self.array_path = self.new_file("arrays.bin")
+                self.array_stream = self.array_path.open("wb")
+            path = self.array_path
+            stream = self.array_stream
+        else:
+            path = self.new_file(f"{len(self.files)}.npy")
+            stream = path.open("wb")
+        try:
+            offset = stream.tell()
+            if stream.write(header) != len(header):
+                raise OSError("short import transport write")
+            for block in _array_blocks(array, fortran):
+                if stream.write(block) != len(block):
+                    raise OSError("short import transport write")
+            _require(stream.tell() - offset == size, "unexpected NumPy array size")
+        finally:
+            if not self.packed_arrays:
+                stream.close()
+        spec = {"path": path.name, "kind": "array", "size": size,
+                "dtype": array.dtype.str, "shape": list(array.shape), "nbytes": array.nbytes,
+                "sha256": digest}
+        if self.packed_arrays:
+            spec["offset"] = offset
+        self.files.append(spec)
+        ref = len(self.files) - 1
+        node["file"] = ref
+        if node["kind"] == "array":
+            self.array_contents.setdefault(key, (ref, array))
 
     def _native_node(self, value, encode):
         store = value.native_store
@@ -565,16 +611,13 @@ class _Writer:
         try:
             with self.hashes:
                 root = self.encode(value)
-                for spec, future in self.array_digests:
-                    spec["sha256"] = future.result()
         finally:
             if self.array_stream is not None:
                 self.array_stream.close()
         if self.blob is not None:
             with _open_regular(self.directory / self.blob["path"]) as stream:
                 self.blob["sha256"] = _digest(stream)
-        version = _PACKED_VERSION if self.packed_arrays else _VERSION
-        manifest = {"version": version, "request_id": request_id,
+        manifest = {"version": _CONTENT_COPY_VERSION, "request_id": request_id,
                     "root": root, "nodes": self.nodes, "files": self.files}
         temporary = self.directory / f"{self.prefix}-manifest.tmp"
         size = 0
@@ -629,6 +672,7 @@ def _unique_object(pairs):
 class _Reader:
     def __init__(self, directory, manifest, max_bytes, manifest_size):
         self.directory = directory
+        self.version = manifest["version"]
         self.nodes = manifest["nodes"]
         self.files = manifest["files"]
         _require(type(self.nodes) is list and type(self.files) is list, "invalid graph tables")
@@ -639,11 +683,13 @@ class _Reader:
         self.cache = {}
         self.arrays = {}
         self.array_mutability = {}
+        self.copied_files = set()
         self.active = set()
         self.paths = []
         disk_bytes = manifest_size
         seen = set()
-        packed = manifest["version"] == _PACKED_VERSION
+        packed = self.version == _PACKED_VERSION
+        version_three_packed = None
         packed_path = None
         packed_size = 0
         root = directory.resolve()
@@ -660,6 +706,11 @@ class _Reader:
                 _dtype, nbytes = _numeric(spec["dtype"], spec["shape"])
                 _require(_integer(spec["nbytes"]) == nbytes, "array byte count mismatch")
                 self.charge(nbytes)
+                if self.version == _CONTENT_COPY_VERSION:
+                    packed = "offset" in spec
+                    if version_three_packed is None:
+                        version_three_packed = packed
+                    _require(packed == version_three_packed, "mixed packed and separate arrays")
             else:
                 _require(spec["kind"] == "bytes", "invalid file kind")
             if packed and spec["kind"] == "array":
@@ -674,6 +725,9 @@ class _Reader:
                          and not name.endswith("-arrays.bin"), "invalid/duplicate payload path")
                 seen.add(name)
             self.paths.append(path)
+
+        if self.version == _CONTENT_COPY_VERSION:
+            self._validate_array_references()
 
         payloads = []
         with ExitStack() as stack:
@@ -703,6 +757,22 @@ class _Reader:
                 checks.append((ref, hashes.submit(header, array, fortran)))
             for ref, future in checks:
                 _require(future.result() == self.files[ref]["sha256"], "payload checksum mismatch")
+
+    def _validate_array_references(self):
+        references = set()
+        arrays = set()
+        for node in self.nodes:
+            _require(type(node) is dict, "invalid graph node")
+            kind = node["kind"]
+            if kind in ("array", "scalar", "array_copy"):
+                ref, _, _ = self.file(node, "array")
+                if kind == "array_copy":
+                    _require(ref in arrays, "array_copy requires an earlier original array node")
+                else:
+                    _require(ref not in references, "duplicate array file reference")
+                    references.add(ref)
+                    if kind == "array":
+                        arrays.add(ref)
 
     def charge(self, size):
         self.numeric_bytes += size
@@ -765,6 +835,16 @@ class _Reader:
                 return result
             values = [decode(item) for item in items]
             return tuple(values) if kind == "tuple" else values
+        if kind == "array_copy":
+            _require(self.version == _CONTENT_COPY_VERSION, "array_copy requires transport version 3")
+            ref, spec, _ = self.file(node, "array")
+            writeable = node["writeable"]
+            _require(type(writeable) is bool, "invalid array mutability")
+            self.charge(spec["nbytes"])
+            result = np.array(self.arrays[ref], copy=True)
+            result.setflags(write=writeable)
+            self.copied_files.add(ref)
+            return result
         if kind in ("array", "scalar"):
             ref, _spec, _path = self.file(node, "array")
             writeable = node["writeable"]
@@ -994,10 +1074,13 @@ def read_import_result(directory, *, request_id: str, max_bytes: int) -> Any:
         _require(len(raw) == size, "manifest changed during read")
         manifest = json.loads(raw, object_pairs_hook=_unique_object)
         _require(type(manifest) is dict and type(manifest["version"]) is int
-                 and manifest["version"] in (_VERSION, _PACKED_VERSION), "unsupported manifest version")
+                 and manifest["version"] in (_VERSION, _PACKED_VERSION, _CONTENT_COPY_VERSION),
+                 "unsupported manifest version")
         _require(manifest["request_id"] == request_id, "request ID mismatch")
         reader = _Reader(directory, manifest, max_bytes, len(raw))
-        return reader.decode(manifest["root"])
+        value = reader.decode(manifest["root"])
+        _require(reader.copied_files <= reader.array_mutability.keys(), "unused original array node")
+        return value
     except ImportTransportError:
         raise
     except (OSError, ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError) as exc:
