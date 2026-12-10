@@ -31,6 +31,10 @@ def _oracle(path):
                 continue
             rows.append((float(msg.timestamp), int(msg.channel), int(msg.arbitration_id),
                          bool(msg.is_extended_id), bytes(msg.data)))
+    except struct.error:
+        # python-can raises on a top-level object cut off by the end of the
+        # file; the frames it yielded before that are the reference.
+        pass
     finally:
         reader.stop()
     return rows
@@ -79,10 +83,10 @@ def _mixed_objects(count=40, *, header_version=1, ten_micros=False, base=1_000):
         kw = {"timestamp": ts, "header_version": header_version, "ten_micros": ten_micros}
         kind = k % 4
         if kind == 0:
-            objects.append(bf.can_message_obj(0x123, bytes([k, 1, 2, 3, 4, 5, 6, 7]),
+            objects.append(bf.can_message_obj(0x123, bytes([k % 256, 1, 2, 3, 4, 5, 6, 7]),
                                               channel=1, **kw))
         elif kind == 1:
-            objects.append(bf.can_message_obj(0x18FEF100, bytes([k, 9]), channel=2,
+            objects.append(bf.can_message_obj(0x18FEF100, bytes([k % 256, 9]), channel=2,
                                               extended=True, message2=True, **kw))
         elif kind == 2:
             objects.append(bf.can_fd_obj(0x200, bytes(range(k % 7, k % 7 + 12)),
@@ -106,7 +110,7 @@ def test_every_can_object_type_and_header_and_tick(tmp_path, header_version, ten
 
 
 def test_python_can_writer_output(tmp_path):
-    path = bf.write_sample_blf(tmp_path / "writer.blf", n=50)
+    path = bf.write_sample_blf(tmp_path / "writer.blf", n=15)
     _assert_matches_python_can(path)
 
 

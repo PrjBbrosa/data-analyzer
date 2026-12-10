@@ -364,7 +364,7 @@ def can_fd64_obj(can_id: int, data: bytes, *, channel: int = 1, extended: bool =
 
 
 def can_error_ext_obj(can_id: int = 0x10, *, channel: int = 1, **kw) -> bytes:
-    payload = _CAN_ERROR_EXT.pack(channel, 0, 0, 0, 0, 0, 8, 0, can_id, 0, b"\0" * 8)
+    payload = _CAN_ERROR_EXT.pack(channel, 0, 0, 0, 0, 8, 0, can_id, 0, b"\0" * 8)
     return blf_object(BLF_CAN_ERROR_EXT, payload, **kw)
 
 

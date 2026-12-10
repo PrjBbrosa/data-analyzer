@@ -928,6 +928,32 @@ class DataLoader:
         return CanFrameBatch(frames, warnings=warnings)
 
     @staticmethod
+    def read_can_log_columns(fp, progress_callback=None, *, cancel_check=None):
+        """Read one CAN log (BLF / CANoe ASC) into :class:`CanFrameColumns`.
+
+        BLF goes through the numpy reader (spec 2026-12-10 D1). ASC keeps its
+        text parser and converts the finished frame list (D5); its fallback
+        warning travels in ``warnings``.
+        """
+        from .can_columns import CanFrameColumns, read_blf_columns
+
+        if Path(fp).suffix.lower() == ".asc":
+            from .asc_can_format import read_asc_outcome
+
+            outcome = read_asc_outcome(
+                fp, progress_callback=progress_callback, cancel_check=cancel_check,
+            )
+            warnings = (outcome.warning,) if outcome.warning else ()
+            columns = CanFrameColumns.from_frames(outcome.frames, warnings=warnings)
+        else:
+            columns = read_blf_columns(
+                fp, progress_callback=progress_callback, cancel_check=cancel_check,
+            )
+        if not len(columns):
+            raise ValueError(NO_CAN_FRAMES_MESSAGE)
+        return columns
+
+    @staticmethod
     def probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_check=None):
         """Probe a DBC set against already-read CAN-log frames."""
         from .blf_format import _probe_blf_dbc_frames
