@@ -192,3 +192,40 @@ def test_probe_and_decode_load_the_database_through_the_cache(tmp_path, monkeypa
     assert parse.calls == 1
     assert len(_entries(tmp_path / "user-cache" / "dbc")) == 1
     _same_database(first, second)
+
+
+def _listing(directory):
+    if not directory.is_dir():
+        return None
+    return sorted((p.name, p.stat().st_mtime_ns) for p in directory.iterdir())
+
+
+def test_tests_never_touch_the_real_user_cache(tmp_path, tmp_path_factory, monkeypatch):
+    """``tests/conftest.py`` points every item, and the children it starts, elsewhere."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from mf4_analyzer.io import blf_format
+
+    isolated = dbc_cache.resolve_cache_dir()
+    assert tmp_path_factory.getbasetemp() in isolated.parents
+    with monkeypatch.context() as real_env:
+        real_env.delenv(dbc_cache.CACHE_DIR_ENV)
+        real = dbc_cache.resolve_cache_dir()
+    assert real != isolated
+    before = _listing(real)
+
+    blf_format._load_dbc_database([str(write_two_message_dbc(tmp_path / "bus.dbc"))])
+
+    assert len(_entries(isolated)) == 1
+    assert _listing(real) == before
+    root = str(Path(__file__).resolve().parents[1])
+    child = subprocess.run(
+        [sys.executable, "-c",
+         "from mf4_analyzer.io import dbc_cache; print(dbc_cache.resolve_cache_dir())"],
+        capture_output=True, text=True, check=True, cwd=root,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(
+            filter(None, [root, os.environ.get("PYTHONPATH")]))},
+    )
+    assert child.stdout.strip() == str(isolated)
