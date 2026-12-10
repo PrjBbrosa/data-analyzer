@@ -126,14 +126,97 @@ def test_parent_progress_access_denied_is_absorbed_only_briefly(tmp_path, monkey
     assert time.monotonic() - started < 5
 
 
+def _crt_access_denied():
+    """What ``open()`` raises on Windows while the file is being replaced.
+
+    The C runtime maps the failure to ``errno=EACCES`` and sets no
+    ``winerror`` at all (measured 2026-12-10).
+    """
+    return PermissionError(13, "Permission denied")
+
+
+def test_parent_progress_crt_access_denied_keeps_import_result(tmp_path, monkeypatch):
+    """errno-only EACCES (no winerror) is the real Windows replace race."""
+    from mf4_analyzer.io import import_process as process
+
+    _slow_child(monkeypatch, .2)
+    reads = _lock_parent_status_reads(
+        monkeypatch, lambda n: _crt_access_denied() if n <= 3 else None)
+    readers = []
+    real_reader = process._StatusSnapshotReader
+
+    def recording_reader(request_id):
+        reader = real_reader(request_id)
+        readers.append(reader)
+        return reader
+
+    monkeypatch.setattr(process, "_StatusSnapshotReader", recording_reader)
+    frame, channels, _ = run_import("load_csv", _csv(tmp_path))
+    assert channels == ["Time", "signal"]
+    assert frame["signal"].tolist() == [1, 2, 3]
+    assert frame["Time"].tolist() == [0, .1, .2]
+    assert len(reads) >= 4
+    assert [reader.conflicts for reader in readers] == [3]
+
+
+def test_parent_progress_persistent_crt_access_denied_surfaces_after_grace(tmp_path, monkeypatch):
+    """A genuine ACL fault looks the same, so it is absorbed only briefly."""
+    from mf4_analyzer.io import import_process as process
+
+    monkeypatch.setattr(process, "_STATUS_DENIED_GRACE_SECONDS", .05)
+    requests = _slow_child(monkeypatch, 60)
+    _lock_parent_status_reads(monkeypatch, lambda n: _crt_access_denied())
+    started = time.monotonic()
+    with pytest.raises(PermissionError) as caught:
+        run_import("load_csv", _csv(tmp_path),
+                   limits=replace(default_limits(), cancel_grace_seconds=.1))
+    assert caught.value.errno == 13
+    assert getattr(caught.value, "winerror", None) is None
+    assert requests and not requests[0].parent.exists()
+    assert time.monotonic() - started < 5
+
+
 def test_parent_progress_unrelated_permission_error_stays_visible(tmp_path, monkeypatch):
     requests = _slow_child(monkeypatch, 60)
-    _lock_parent_status_reads(monkeypatch, lambda n: PermissionError(13, "acl denied"))
+    reads = _lock_parent_status_reads(monkeypatch, lambda n: PermissionError(1, "not permitted"))
     with pytest.raises(PermissionError) as caught:
         run_import("load_csv", _csv(tmp_path),
                    limits=replace(default_limits(), cancel_grace_seconds=.1))
     assert getattr(caught.value, "winerror", None) is None
+    assert caught.value.errno == 1
+    assert len(reads) == 1
     assert requests and not requests[0].parent.exists()
+
+
+def test_prewarm_ready_read_absorbs_crt_access_denied(tmp_path, monkeypatch):
+    """ready.json is also published by os.replace; the race must not kill prewarm."""
+    from mf4_analyzer.io import import_process as process
+
+    real_read = process._read_json
+    ready_reads = []
+
+    def read(path, max_bytes):
+        if Path(path).name == "ready.json":
+            ready_reads.append(path)
+            if len(ready_reads) <= 3:
+                raise _crt_access_denied()
+        return real_read(path, max_bytes)
+
+    monkeypatch.setattr(process, "_read_json", read)
+    prewarm = process.MdfImportPrewarm()
+    try:
+        prewarm.start(preload_mdf=False)
+        deadline = time.monotonic() + 15
+        while prewarm._ready is None and prewarm.running and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert prewarm._ready is not None
+        assert len(ready_reads) >= 4
+        frame, _, _ = run_import("load_csv", _csv(tmp_path), prewarm=prewarm)
+        assert frame["signal"].tolist() == [1, 2, 3]
+    finally:
+        prewarm.close()
+        prewarm._thread.join(timeout=10)
+        assert not prewarm.running
 
 
 def test_cancel_during_progress_conflict_reaps_child(tmp_path, monkeypatch):

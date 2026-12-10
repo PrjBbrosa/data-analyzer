@@ -9,6 +9,7 @@ from dataclasses import asdict
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
+import errno
 import json
 import logging
 import os
@@ -118,6 +119,21 @@ _STATUS_DENIED_WINERROR = 5
 _STATUS_DENIED_GRACE_SECONDS = 2.0
 
 
+def _is_transient_denial(exc):
+    """Access denied that a concurrent ``os.replace`` can cause.
+
+    ``open()`` goes through the C runtime on Windows, so the delete-pending
+    replacement surfaces as ``PermissionError(errno=EACCES)`` with *no*
+    ``winerror`` at all. Matching only ``winerror == 5`` let that race fail
+    whole imports (2026-12-10 CAN log open speed spec, R4). A genuine ACL
+    fault looks identical, which is why it is still only absorbed briefly.
+    """
+    winerror = getattr(exc, "winerror", None)
+    if winerror is None:
+        return exc.errno == errno.EACCES
+    return winerror == _STATUS_DENIED_WINERROR
+
+
 class _StatusSnapshotReader:
     """Read the optional progress snapshot; a transient lock keeps the last one.
 
@@ -136,7 +152,7 @@ class _StatusSnapshotReader:
         except PermissionError as exc:
             winerror = getattr(exc, "winerror", None)
             now = time.monotonic()
-            if winerror == _STATUS_DENIED_WINERROR:
+            if _is_transient_denial(exc):
                 if self._denied_since is None:
                     self._denied_since = now
                 elif now - self._denied_since > _STATUS_DENIED_GRACE_SECONDS:
@@ -146,8 +162,9 @@ class _StatusSnapshotReader:
             self.conflicts += 1
             if self.conflicts == 1:
                 # One line per import; the final count goes into the timing log.
-                logger.warning("Import %s progress snapshot temporarily locked (winerror=%s); "
-                               "keeping the last status", self.request_id, winerror)
+                logger.warning("Import %s progress snapshot temporarily locked "
+                               "(winerror=%s errno=%s); keeping the last status",
+                               self.request_id, winerror, exc.errno)
             return None
         self._denied_since = None
         return value
@@ -475,11 +492,15 @@ class MdfImportPrewarm:
                 raise
             worker.callback(_reap_worker, proc, root, ImportLimits().cancel_grace_seconds, job)
             ready_path = root / "ready.json"
+            # ready.json is published with os.replace too, so the same brief
+            # access-denied race applies; a persistent one still raises and
+            # _prepare logs it as a failed prewarm.
+            ready_reader = _StatusSnapshotReader("prewarm")
             deadline = time.monotonic() + 30
             while not self._wake.is_set() and time.monotonic() < deadline:
                 if proc.poll() is not None:
                     break
-                ready = _read_json(ready_path, 65536)
+                ready = ready_reader.read(ready_path, 65536)
                 if ready is not None and ready.get("runtime") == runtime:
                     if os.environ.get(IMPORT_TIMINGS_ENV) == "1":
                         logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s",
