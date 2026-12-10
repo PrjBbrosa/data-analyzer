@@ -1767,3 +1767,36 @@ assert not project, project
 """
     result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
+
+
+def test_worker_reports_a_refusal_after_many_charges_as_resource_limit(tmp_path, monkeypatch):
+    """Cross-format plan 2026-12-11 T1: 250k charges of one label used to put a
+    ~15 MB ledger in outcome.json, over the 8 MiB read cap, so the parent saw
+    internal_error instead of the refusal. The next import must still work."""
+    from mf4_analyzer.io import import_process as process
+    script = '''
+import sys
+from mf4_analyzer.io import import_worker as worker
+from mf4_analyzer.io.import_limits import ImportBudget, ImportLimits
+def many_charges(*args, **kwargs):
+    budget = ImportBudget(ImportLimits(max_memory_bytes=52_000_000))
+    for _ in range(250_000):
+        budget.reserve(208, label="CAN retained frames")
+    budget.reserve(4_096, label="CAN retained frames", phase="can_scan")
+worker._dispatch = many_charges
+raise SystemExit(worker.main(sys.argv[1]))
+'''
+    error = _run_scripted_child(tmp_path, monkeypatch, script)
+    assert error.code == "resource_limit"
+    assert error.resource.resource_kind == "memory_estimate"
+    assert error.resource.unit == "bytes"
+    assert error.resource.requested == 52_004_096
+    assert error.resource.limit == 52_000_000
+    assert error.resource.phase == "can_scan"
+    assert error.resource.label == "CAN retained frames"
+    assert len(error.request_id) == 32
+    assert ("CAN retained frames", 4_096) in [
+        (item.name, item.amount) for item in error.resource.components]
+    monkeypatch.undo()
+    frame, channels, _ = run_import("load_csv", _csv(tmp_path))
+    assert frame["signal"].tolist() == [1, 2, 3]

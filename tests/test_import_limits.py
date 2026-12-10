@@ -553,3 +553,75 @@ def test_can_decode_output_transfer_refusal_explains_without_numbers():
     assert "CAN 日志" in text and "空闲内存" in text and "只含所需报文的 DBC" in text
     assert "输出上限" in resource_user_text(error, message="")
     assert "CAN" not in resource_user_text(error, message="")
+
+
+# Cross-format import plan 2026-12-11 T1: the ledger behind a refusal stays
+# bounded however many times one label is charged, and the parent (which keeps
+# only the first 32 parsed components) still sees the item that tripped it.
+
+def _envelope_after_refusal(budget, nbytes, label):
+    with pytest.raises(ImportResourceError) as caught:
+        budget.reserve(nbytes, label=label)
+    return caught.value
+
+
+def test_repeated_label_ledger_is_exact_and_bounded():
+    import json
+    from mf4_analyzer.io.import_limits import parse_resource_envelope
+
+    budget = ImportBudget(ImportLimits(max_memory_bytes=52_000_000))
+    for _ in range(250_000):
+        budget.reserve(208, label="CAN retained frames")
+    assert budget.used_bytes == 52_000_000
+    error = _envelope_after_refusal(budget, 4_096, "CAN retained frames")
+    assert budget.used_bytes == 52_000_000
+    assert error.requested == 52_004_096
+    assert error.limit == 52_000_000
+    assert error.label == "CAN retained frames"
+    assert len(error.components) <= 32
+    assert sum(item.amount for item in error.components) == 52_004_096
+    envelope = error.to_envelope()
+    assert len(json.dumps(envelope).encode("utf-8")) < 64 * 1024
+    facts = parse_resource_envelope(json.loads(json.dumps(envelope)))
+    assert facts.requested == 52_004_096 and facts.limit == 52_000_000
+    assert ("CAN retained frames", 4_096, "bytes") in [
+        (item.name, item.amount, item.unit) for item in facts.components]
+    assert len(budget._components) == 1
+    assert budget.reserve_calls == 250_000
+
+
+def test_refused_item_survives_the_parent_component_cut():
+    from mf4_analyzer.io.import_limits import parse_resource_envelope
+
+    budget = ImportBudget(ImportLimits(max_memory_bytes=40 * 1_000))
+    for index in range(40):
+        budget.reserve(1_000, label=f"stage {index:02d}")
+    error = _envelope_after_refusal(budget, 7, "the refusal")
+    facts = parse_resource_envelope(error.to_envelope())
+    names = [item.name for item in facts.components]
+    assert len(facts.components) == len(error.components) <= 32
+    assert "the refusal" in names
+    assert names[0] == "stage 00"  # first-seen order kept for what fits
+    assert sum(item.amount for item in facts.components) == 40_007
+    folded = [item for item in facts.components if item.name.startswith("其余")]
+    assert len(folded) == 1 and folded[0].unit == "bytes"
+
+
+def test_small_ledger_keeps_label_order_and_caller_components_last():
+    budget = ImportBudget(ImportLimits(max_memory_bytes=100))
+    budget.reserve(10, label="a")
+    budget.reserve(20, label="b")
+    budget.reserve(5, label="a")
+    with pytest.raises(ImportResourceError) as caught:
+        budget.reserve(80, label="c", components=(("extra", 3, "bytes"),))
+    assert [(item.name, item.amount) for item in caught.value.components] == [
+        ("a", 15), ("b", 20), ("c", 80), ("extra", 3)]
+
+
+def test_in_memory_ledger_folds_labels_past_its_cap():
+    budget = ImportBudget(ImportLimits(max_memory_bytes=10**9))
+    for index in range(1_000):
+        budget.reserve(index + 1, label=f"MAT var{index} native array")
+    assert budget.used_bytes == sum(range(1, 1_001))
+    assert len(budget._components) <= 65
+    assert sum(amount for _label, amount, _unit in budget._components) == budget.used_bytes

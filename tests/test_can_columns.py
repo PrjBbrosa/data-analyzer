@@ -362,13 +362,22 @@ def test_multi_batch_read_charges_the_columns_once(tmp_path):
     batch_bytes = 16 * 1024
     path = bf.write_blf_objects(tmp_path / "many.blf", objects, container_size=container_size)
     with budget_context() as budget:
+        # The ledger keeps one total per label, so count the batch charges here.
+        batch_charges = []
+        real_reserve = budget.reserve
+
+        def counting_reserve(nbytes, *, label, **kwargs):
+            if label == "CAN retained frames":
+                batch_charges.append(nbytes)
+            return real_reserve(nbytes, label=label, **kwargs)
+
+        budget.reserve = counting_reserve
         columns = read_blf_columns(path, batch_bytes=batch_bytes)
     assert len(columns) == frames
     _assert_matches_python_can(path)
     charged = sum(n for label, n, _unit in budget._components
                   if label.startswith("CAN retained frames"))
-    batches = sum(1 for label, _n, _unit in budget._components
-                  if label == "CAN retained frames")
+    batches = len(batch_charges)
     assert batches > 4  # the read really was split
     # A batch holds at most batch_bytes plus one container of 48-byte objects.
     largest_batch = column_bytes((batch_bytes + container_size) // 48 + 1,

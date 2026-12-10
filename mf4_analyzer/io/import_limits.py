@@ -406,14 +406,46 @@ class LifecycleRecord:
 _LIFECYCLE_KINDS = frozenset({"raw", "time", "physical", "validity"})
 
 
+_LEDGER_LABEL_CAP = 64
+LEDGER_FOLDED_LABEL = "其余分项合计"
+
+
 class ImportBudget:
     def __init__(self, limits=None):
         self.limits = limits if limits is not None else default_limits()
         self.used_bytes = 0
-        self._components = []
+        self.reserve_calls = 0
+        # Admitted bytes per (label, unit) in first-seen order. Readers may
+        # charge one label millions of times (ASC per frame); keeping one
+        # entry per call made the refusal envelope outgrow outcome.json.
+        self._ledger = {}
+        self._ledger_folded = 0
         self._lifecycle = []
         self._analysis_requests = []
         self._analysis_outstanding = 0
+
+    @property
+    def _components(self):
+        """Admitted ``(label, bytes, unit)`` totals; labels past the cap are folded."""
+        items = [(label, amount, unit) for (label, unit), amount in self._ledger.items()]
+        if self._ledger_folded:
+            items.append((LEDGER_FOLDED_LABEL, self._ledger_folded, "bytes"))
+        return tuple(items)
+
+    def _refusal_components(self, label, nbytes, components):
+        """At most ``_MAX_COMPONENTS`` items, so the parent's cut keeps the refused one.
+
+        The ledger keeps first-seen order; what does not fit is folded into one
+        total placed before the refused item and the caller's own breakdown.
+        """
+        tail = ((label, int(nbytes), "bytes"), *components)[:_MAX_COMPONENTS - 1]
+        ledger = self._components
+        room = _MAX_COMPONENTS - len(tail)
+        if len(ledger) > room:
+            keep = room - 1
+            folded = sum(amount for _label, amount, _unit in ledger[keep:])
+            ledger = (*ledger[:keep], (LEDGER_FOLDED_LABEL, folded, "bytes"))
+        return (*ledger, *tail)
 
     def reserve(self, nbytes, *, label, phase="admission",
                 estimate_basis="cumulative_admission", components=(), head_hdf_memory=None):
@@ -426,11 +458,18 @@ class ImportBudget:
                 label, requested, self.limits.max_memory_bytes,
                 resource_kind="memory_estimate", unit="bytes",
                 phase=phase, estimate_basis=estimate_basis,
-                components=(*self._components, (label, int(nbytes), "bytes"), *components),
+                components=self._refusal_components(label, nbytes, components),
                 head_hdf_memory=head_hdf_memory,
             )
         self.used_bytes = requested
-        self._components.append((label, int(nbytes), "bytes"))
+        self.reserve_calls += 1
+        key = (label, "bytes")
+        if key in self._ledger:
+            self._ledger[key] += nbytes
+        elif len(self._ledger) < _LEDGER_LABEL_CAP:
+            self._ledger[key] = int(nbytes)
+        else:
+            self._ledger_folded += nbytes
 
     def reserve_array(self, shape, dtype, *, copies=1, label, phase="admission",
                       estimate_basis="cumulative_admission"):

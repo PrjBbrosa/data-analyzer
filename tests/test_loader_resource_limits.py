@@ -342,7 +342,7 @@ def test_table_budget_batches_preserve_per_line_totals(tmp_path, kind):
         read(path)
     assert budget.used_bytes == reference.used_bytes
     assert totals(budget._components) == totals(reference._components)
-    assert len(budget._components) == 6  # Two batches with three labels each.
+    assert budget.reserve_calls == 6  # Two batches with three labels each.
 
 
 def test_pending_table_budget_limits_the_next_physical_line():
