@@ -585,3 +585,26 @@ def test_a_rule_asked_for_without_remember_still_remembers_the_set(
 
     rule = window._dbc_library.rule_for(logs)
     assert rule is not None and [Path(item).name for item in rule.files] == ["bus.dbc"]
+
+
+def test_a_filled_copy_opens_without_a_conflict_and_the_details_say_why(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    """2026-12-12: X13's SBW DBC and its _Filled copy only differ by reserve signals."""
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests.test_can_multi_dbc import _RESERVE, _engine_variant
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    plain = write_two_message_dbc(elsewhere / "bus.dbc")
+    filled = _engine_variant(elsewhere / "bus_Filled.dbc", extra=_RESERVE)
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window)  # a supplied set that matches: no dialog
+    _open(qtbot, window, blf, blf_dbc_paths=[str(plain), str(filled)])
+
+    fd = next(iter(window.files.values()))
+    assert {"EngineSpeed", "Throttle", "EngineData_Reserve0"} <= set(fd.channels)
+    assert any("0x123（EngineData）" in line and "bus_Filled.dbc 解码" in line
+               for line in fd.source_metadata["warnings"])

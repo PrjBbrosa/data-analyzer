@@ -1423,11 +1423,9 @@ class ProjectIOMixin:
             )
             if not dbc_paths or not self._imports.is_valid(request):
                 return []
-            self._refuse_can_decode_over_budget(
-                request, p,
-                can_probe if can_probe is not None
-                else probes.get(dbc_candidate_identity(dbc_paths)),
-            )
+            chosen_probe = (can_probe if can_probe is not None
+                            else probes.get(dbc_candidate_identity(dbc_paths)))
+            self._refuse_can_decode_over_budget(request, p, chosen_probe)
             method = "load_can_log"
             kwargs = {"dbc_paths": dbc_paths, "fingerprint": summary.fingerprint}
             excluded = tuple(dbc_choice.get("excluded_keys") or ())
@@ -1439,7 +1437,9 @@ class ProjectIOMixin:
                             "dbc_auto": bool(dbc_choice.get("via_rule")),
                             "dbc_excluded_keys": list(excluded),
                             "warnings": list(summary.warnings)
-                                        + self._skipped_messages_notice(excluded)}
+                                        + self._skipped_messages_notice(excluded)
+                                        + list(getattr(chosen_probe, "merged_definitions", ())
+                                               or ())}
         if explicit_native:
             from ...io.source_adapters import SourceAdapterRegistry
 

@@ -16,6 +16,13 @@ for extended frames (:func:`frame_keys`). Every definition of every key is
 kept, so a key that the selected files define in more than one way is found
 instead of being resolved by file order (:meth:`DbcSet.conflicts`).
 
+Compatible duplicates are not conflicts (2026-12-12): when every definition
+of a key has the same message name and length, and every signal they share
+is defined identically, one definition (the one with every signal) decodes
+the shared signals exactly as each of the others would. A "_Filled" copy of
+a DBC that only adds reserve signals is the common case. That definition is
+used, and :meth:`DbcSet.compatible_duplicates` says so for the import details.
+
 No cantools import at module level: the startup and extension boundaries keep
 optional CAN dependencies lazy.
 """
@@ -146,6 +153,43 @@ def _signal_signature(signal):
     )
 
 
+def _signals_by_name(message):
+    """``{signal name: signature}``, or ``None`` when a name repeats in the message."""
+    signals = {signal.name: _signal_signature(signal) for signal in message.signals}
+    return signals if len(signals) == len(message.signals) else None
+
+
+def compatible_superset(found):
+    """The definition every other one in ``found`` agrees with, or ``None``.
+
+    ``found`` are distinct ``(file index, Message)`` definitions of one key.
+    They agree when the message name and length are the same and each signal
+    name means the same bits, scaling and unit wherever it appears; the
+    returned definition then holds every signal of all of them, so it
+    decodes each shared signal to the same values and adds only signals the
+    others leave undefined. Anything else stays a conflict.
+    """
+    if len(found) < 2:
+        return None
+    first = found[0][1]
+    merged = {}
+    per_definition = []
+    for _index, message in found:
+        if message.name != first.name or int(message.length) != int(first.length):
+            return None
+        signals = _signals_by_name(message)
+        if signals is None:
+            return None
+        for name, signature in signals.items():
+            if merged.setdefault(name, signature) != signature:
+                return None
+        per_definition.append(signals)
+    for item, signals in zip(found, per_definition):
+        if len(signals) == len(merged):
+            return item
+    return None
+
+
 def definition_signature(message) -> tuple:
     """Everything that decides a message's decoded names, values and units.
 
@@ -205,8 +249,8 @@ class DbcSet:
         return DbcSet(self.paths, self.databases,
                       {key: defs for key, defs in self.definitions.items() if key not in drop})
 
-    def interpretations(self, key) -> tuple:
-        """Distinct definitions of ``key``: ``((file index, Message), ...)``, first of each kind."""
+    def _distinct_definitions(self, key) -> tuple:
+        """``((file index, Message), ...)``: the first definition of each signature."""
         definitions = self.definitions.get(int(key), ())
         if len(definitions) <= 1:
             return definitions
@@ -214,6 +258,43 @@ class DbcSet:
         for index, message in definitions:
             seen.setdefault(definition_signature(message), (index, message))
         return tuple(seen.values())
+
+    def interpretations(self, key) -> tuple:
+        """Distinct ways to read ``key``: ``((file index, Message), ...)``.
+
+        Identical copies count once, and compatible duplicates
+        (:func:`compatible_superset`) count once as the definition with
+        every signal. More than one entry is a real ambiguity.
+        """
+        found = self._distinct_definitions(key)
+        if len(found) > 1:
+            chosen = compatible_superset(found)
+            if chosen is not None:
+                return (chosen,)
+        return found
+
+    def compatible_duplicates(self, keys) -> tuple:
+        """Import-details lines for the compatible duplicates among ``keys``.
+
+        One line per frame key the log carries whose definitions differ but
+        agree (:func:`compatible_superset`): which files define it and which
+        one decodes it. Identical copies need no line.
+        """
+        lines = []
+        for key in sorted({int(k) for k in keys}):
+            found = self._distinct_definitions(key)
+            if len(found) < 2:
+                continue
+            chosen = compatible_superset(found)
+            if chosen is None:
+                continue
+            index, message = chosen
+            files = "、".join(self.file_name(item) for item, _message in found)
+            extra = len(message.signals) - min(len(other.signals) for _i, other in found)
+            lines.append(f"{format_key(key)}（{message.name}）在 {files} 中定义不同，"
+                         f"共有信号完全一致，按信号最全的 {self.file_name(index)} 解码"
+                         f"（多 {extra} 个信号）")
+        return tuple(lines)
 
     def message_for_key(self, key):
         """The one message that decodes ``key``, or ``None`` when no file defines it.

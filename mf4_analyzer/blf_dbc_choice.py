@@ -140,6 +140,9 @@ def _tooltip(candidate, record, probe) -> str:
         parts.append(f"{int(getattr(probe, 'matched_frame_id_count', 0) or 0)} 个 ID")
         parts.append(f"{len(getattr(probe, 'signal_names', ()) or ())} 个信号")
         lines.append(" · ".join(parts))
+        merged = len(getattr(probe, "merged_definitions", ()) or ())
+        if merged:
+            lines.append(f"{merged} 条报文在多个文件中重复定义，共有信号一致，已按信号最全的定义合并")
     failure = candidate.get("failure")
     if failure:
         lines.append(str(failure.get("dbc_input_error") or ""))

@@ -15,6 +15,7 @@ them, so importing this module never requires the optional CAN stack.
 """
 import logging
 from collections import defaultdict
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -56,6 +57,11 @@ class BlfDbcProbe:
     They come from the exact id histogram, are only a pre-check for the GUI
     and never enter ``is_match`` / ``strength``; the child's real ledger
     still decides. ``None`` when the probe did not get that far.
+
+    ``merged_definitions`` are the import-details lines of
+    :meth:`~mf4_analyzer.io.dbc_set.DbcSet.compatible_duplicates` for the
+    keys of this log: definitions that differ between the selected files
+    but agree on every shared signal, decoded with the fullest one.
     """
 
     dbc_paths: tuple[str, ...]
@@ -73,6 +79,7 @@ class BlfDbcProbe:
     discovery_decoded_count: int = 0
     estimated_decoded_bytes: int | None = None
     estimated_decode_memory_bytes: int | None = None
+    merged_definitions: tuple[str, ...] = ()
 
     @property
     def sample_match_ratio(self) -> float:
@@ -935,7 +942,7 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
             _timestamp, arbitration_id, payload = frames[frame_index]
             yield key_at(frame_index, arbitration_id), payload
 
-    return _probe_blf_dbc_samples(
+    probe = _probe_blf_dbc_samples(
         dbc_paths,
         lookup,
         total_frames=total_frames,
@@ -951,6 +958,7 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
             lookup, id_counts.items(), total_frames, payload_bytes),
         display_names=_display_namer(dbc),
     )
+    return _with_merged_definitions(probe, dbc, seen_keys)
 
 
 def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_check=None,
@@ -999,7 +1007,7 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
             _timestamp, _arbitration_id, payload = discovery.frame(position)
             yield int(discovery_keys[position]), payload
 
-    return _probe_blf_dbc_samples(
+    probe = _probe_blf_dbc_samples(
         dbc_paths,
         lookup,
         total_frames=total_frames,
@@ -1016,6 +1024,13 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
             total_frames, summary.payload_bytes),
         display_names=_display_namer(dbc),
     )
+    return _with_merged_definitions(probe, dbc, summary.id_values.tolist())
+
+
+def _with_merged_definitions(probe, dbc, keys):
+    """Attach the compatible-duplicate lines for ``keys`` to ``probe``."""
+    merged = dbc.compatible_duplicates(keys)
+    return dataclasses.replace(probe, merged_definitions=merged) if merged else probe
 
 
 def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,

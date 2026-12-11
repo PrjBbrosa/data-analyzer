@@ -337,6 +337,7 @@ lesson by default.
 | [CAN 日志别用逐帧 Python 对象](can-log-no-per-frame-python-objects.md) | 改 BLF / CANoe ASC 读帧、DBC 探测或解码，或新增把帧交给另一个进程 / 阶段的路径。 | `.venv/bin/python -m pytest tests/test_can_columns.py tests/test_can_decode.py tests/test_blf_loader.py -q` |
 | [worker 回调按逐行调用设计，预算明细有界](import-worker-hot-callbacks-and-bounded-ledger.md) | 改 `import_worker` 的 `cancel_check`/`progress`、给 reader 加逐行回调、改 `ImportBudget.reserve` 明细；预算拒绝却报 `internal_error`/「导入结果描述超过上限」。 | `.venv/bin/python -m pytest tests/test_import_process.py tests/test_import_limits.py -q -k "cancel_poll or hot_loop or many_charges or ledger or refused_item"` |
 | [解压与预读按声明大小封顶](import-inflate-capped-by-declared-size.md) | 改 BLF 等容器格式的解压、预读线程池或批大小；新增先解压再解析的 reader。 | `.venv/bin/python -m pytest tests/test_can_columns.py -q -k "declared or declaring or read_ahead"` |
+| [测试替身不能吞掉缝里的真实计算](ui-test-stub-must-not-swallow-the-seam.md) | 给对话框/文件选择器写 monkeypatch 替身，或新增「构造对话框 + exec_」的缝方法；真实窗口报错而测试全绿。 | `.venv/bin/python -m pytest tests/ui/test_dbc_choice_dialog.py -q -k real_dialog_seam` |
 
 ## Selection Rules
 

@@ -404,3 +404,68 @@ def test_conflict_report_and_excluded_keys_decode_the_rest(tmp_path):
     _data, channels, _units = DataLoader.load_can_log(
         str(blf), paths, fingerprint=summary.fingerprint, excluded_keys=[0x123])
     assert "Speed" in channels and "EngineSpeed" not in channels and "R" not in channels
+
+
+# ---------------------------------------------------------------------------
+# 2026-12-12: compatible duplicates ("_Filled" copies) are not conflicts
+# ---------------------------------------------------------------------------
+
+_ENGINE = ('VERSION ""\n\nBU_: ECU\n\nBO_ 291 {name}: 8 ECU\n'
+           ' SG_ EngineSpeed : 0|16@1+ (0.25,0) [0|0] "rpm" ECU\n'
+           ' SG_ Throttle : 16|8@1+ ({throttle},0) [0|0] "%" ECU\n{extra}')
+
+
+def _engine_variant(path, *, name="EngineData", throttle="0.4", extra="", drop_throttle=False):
+    text = _ENGINE.format(name=name, throttle=throttle, extra=extra)
+    if drop_throttle:
+        text = "\n".join(line for line in text.splitlines() if "Throttle" not in line) + "\n"
+    path.write_text(text, encoding="ascii")
+    return path
+
+
+_RESERVE = ' SG_ EngineData_Reserve0 : 24|8@1+ (1,0) [0|0] "" ECU\n'
+
+
+def test_a_filled_copy_is_merged_and_says_so(tmp_path):
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    plain = write_two_message_dbc(tmp_path / "bus.dbc")
+    filled = _engine_variant(tmp_path / "bus_Filled.dbc", extra=_RESERVE)
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    summary = DataLoader.scan_can_log(str(blf))
+    paths = [str(plain), str(filled)]
+
+    probe = DataLoader.probe_can_summary(summary, paths)
+    assert probe.is_match and len(probe.merged_definitions) == 1
+    line = probe.merged_definitions[0]
+    assert "0x123（EngineData）" in line and "bus_Filled.dbc 解码" in line and "多 1 个信号" in line
+    # The frame probe and the summary probe still agree field for field.
+    assert DataLoader.probe_blf_dbc(str(blf), paths) == probe
+
+    merged, channels, _units = DataLoader.load_can_log(
+        str(blf), paths, fingerprint=summary.fingerprint)
+    alone, _channels, _units = DataLoader.load_can_log(
+        str(blf), [str(plain)], fingerprint=summary.fingerprint)
+    assert {"EngineSpeed", "Throttle", "Speed", "EngineData_Reserve0"} <= set(channels)
+    for name in ("EngineSpeed", "Throttle", "Speed"):
+        assert merged[name].tolist() == alone[name].tolist()
+
+
+@pytest.mark.parametrize("variant", [
+    {"throttle": "0.5"},                                  # a shared signal differs
+    {"name": "EngineFrame", "extra": _RESERVE},           # another message name
+    {"drop_throttle": True, "extra": _RESERVE},           # neither holds every signal
+])
+def test_duplicates_that_do_not_agree_stay_conflicts(tmp_path, variant):
+    from mf4_analyzer.io.dbc_set import DbcConflictError
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    plain = write_two_message_dbc(tmp_path / "bus.dbc")
+    other = _engine_variant(tmp_path / "other.dbc", **variant)
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    summary = DataLoader.scan_can_log(str(blf))
+    with pytest.raises(DbcConflictError) as raised:
+        DataLoader.probe_can_summary(summary, [str(plain), str(other)])
+    assert [conflict.key for conflict in raised.value.conflicts] == [0x123]
