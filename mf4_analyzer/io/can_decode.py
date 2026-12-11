@@ -367,8 +367,13 @@ _FRAME_INDEX_BYTES = 4 + 8 + 4
 _MESSAGE_ROW_BYTES = 8 + 4 + 8 + 8 + 8 + 3 * 8
 
 
-def _decode_message_vectorised(msg, frames, reserve=None):
-    """``{signal: (row indices, values)}``; signals with equal rows share one index array."""
+def _decode_message_vectorised(msg, frames, reserve=None, cancel_check=None):
+    """``{signal: (row indices, values)}``; signals with equal rows share one index array.
+
+    ``cancel_check`` is polled before every signal: one id of a 200 MiB log
+    holds ~2 M frames and takes about a second, too long to stay deaf to a
+    cancel (A9).
+    """
     codecs, plans = _message_plan(msg)
     present = {}
     failed = np.zeros(frames.count, bool)
@@ -404,6 +409,7 @@ def _decode_message_vectorised(msg, frames, reserve=None):
         reserve(_decoded_output_bytes(selected.values()))
     out = {}
     for name, rows in selected.items():
+        _raise_if_cancelled(cancel_check)
         values = frames.scaled(plans[name])
         # The full-length array is dropped here, before the next signal.
         out[name] = (rows, values if rows.size == frames.count else values[rows])
@@ -466,8 +472,9 @@ def decode_can_columns(columns, dbc, *, progress_callback=None, cancel_check=Non
     extended bit). Keys with several different definitions, and messages
     that would publish the same output name, raise
     :class:`~mf4_analyzer.io.dbc_set.DbcConflictError` before any decode.
-    ``cancel_check`` is polled between keys and every ``_CANCEL_STRIDE``
-    frames of the per-frame cantools fallback.
+    ``cancel_check`` is polled after the grouping sort, between keys, before
+    every signal of a vectorised message and every ``_CANCEL_STRIDE`` frames
+    of the per-frame cantools fallback.
     """
     from .blf_format import (
         _cached_message_lookup, _decode_can_payload, _signal_display_meta,
@@ -486,6 +493,7 @@ def decode_can_columns(columns, dbc, *, progress_callback=None, cancel_check=Non
     budget.reserve(_FRAME_INDEX_BYTES * n, label="CAN decode working set (frame index)")
     keys = columns.keys
     order = np.argsort(keys, kind="stable")
+    _raise_if_cancelled(cancel_check)
     unique_ids, group_starts = np.unique(keys[order], return_index=True)
     group_ends = np.r_[group_starts[1:], n]
 
@@ -527,7 +535,7 @@ def decode_can_columns(columns, dbc, *, progress_callback=None, cancel_check=Non
         if msg is not None:
             try:
                 frames = _MessageFrames(columns, rows, msg.length, windows)
-                decoded = _decode_message_vectorised(msg, frames, reserve)
+                decoded = _decode_message_vectorised(msg, frames, reserve, cancel_check)
                 del frames
                 # Signals that share a row index share its global rows too.
                 global_rows = {}

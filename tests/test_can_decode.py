@@ -627,3 +627,54 @@ def _wide_columns(frames, rng):
         payload=rng.integers(0, 256, frames * 8, dtype=np.uint8),
         offsets=np.arange(frames + 1, dtype=np.int64) * 8,
     )
+
+
+def _scaled_events(monkeypatch, events):
+    from mf4_analyzer.io import can_decode
+
+    original = can_decode._MessageFrames.scaled
+
+    def scaled(self, plan):
+        events.append("scaled")
+        return original(self, plan)
+
+    monkeypatch.setattr(can_decode._MessageFrames, "scaled", scaled)
+
+
+def test_vectorised_decode_polls_cancel_between_the_signals_of_one_message(tmp_path, monkeypatch):
+    """A9: one id of a 200 MiB log holds ~2 M frames and takes ~1 s to decode.
+
+    Polling only between ids left the child deaf to a cancel for that long,
+    past the 0.5 s target and up to the 2 s grace, after which it was killed.
+    """
+    from mf4_analyzer.io.can_decode import decode_can_columns
+
+    signals = 16
+    events = []
+    _scaled_events(monkeypatch, events)
+    db = _dbc_set(str(_wide_message_dbc(tmp_path, signals)))
+
+    def check():
+        events.append("check")
+        return False
+
+    result = decode_can_columns(_wide_columns(2000, np.random.default_rng(5)), db,
+                                cancel_check=check)
+
+    assert len(result.series) == signals
+    assert events.count("scaled") == signals
+    assert all(not (a == b == "scaled") for a, b in zip(events, events[1:])), events
+
+
+def test_cancel_inside_one_message_stops_before_its_next_signal(tmp_path, monkeypatch):
+    from mf4_analyzer.io.can_columns import CanReadCancelled
+    from mf4_analyzer.io.can_decode import decode_can_columns
+
+    events = []
+    _scaled_events(monkeypatch, events)
+    db = _dbc_set(str(_wide_message_dbc(tmp_path, 16)))
+
+    with pytest.raises(CanReadCancelled):
+        decode_can_columns(_wide_columns(2000, np.random.default_rng(6)), db,
+                           cancel_check=lambda: events.count("scaled") >= 3)
+    assert events.count("scaled") == 3
