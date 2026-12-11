@@ -1,8 +1,9 @@
 """Floating non-blocking acknowledgement toast."""
+from functools import partial
 import logging
 
 from PyQt5.QtCore import Qt, QPropertyAnimation, QTimer
-from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel
+from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
 
@@ -19,6 +20,8 @@ class Toast(QFrame):
     """
 
     _HOLD_MS = {'info': 3500, 'success': 3500, 'warning': 5000, 'error': 7000}
+    #: A toast with buttons stays long enough to reach them.
+    _ACTION_HOLD_MS = 8000
 
     #: Final fallback clearance when no host-derived margin is available
     #: (construct-time estimate / headless hosts without chrome). Prefer a
@@ -50,6 +53,11 @@ class Toast(QFrame):
         self._msg.setTextFormat(Qt.PlainText)
         lay.addWidget(self._icon)
         lay.addWidget(self._msg)
+        self._actions_layout = QHBoxLayout()
+        self._actions_layout.setContentsMargins(0, 0, 0, 0)
+        self._actions_layout.setSpacing(4)
+        lay.addLayout(self._actions_layout)
+        self._action_buttons = []
 
         self._effect = QGraphicsOpacityEffect(self)
         self._effect.setOpacity(0.0)
@@ -102,8 +110,15 @@ class Toast(QFrame):
                     pass
         return self.DEFAULT_BOTTOM_MARGIN
 
-    def show_message(self, text, level='info'):
+    def show_message(self, text, level='info', actions=()):
+        """Show ``text``; ``actions`` are ``(label, callback)`` buttons.
+
+        A toast without actions lets clicks through to the window below; one
+        with actions takes clicks and stays longer. A clicked action runs its
+        callback once and fades the toast out.
+        """
         level = level if level in self._HOLD_MS else 'info'
+        self._set_actions(actions)
         self.setProperty('level', level)
         self._icon.setProperty('level', level)
         # Re-polish to reapply QSS based on new property value.
@@ -125,7 +140,32 @@ class Toast(QFrame):
         self._anim.setStartValue(self._effect.opacity())
         self._anim.setEndValue(1.0)
         self._anim.start()
-        self._hide_timer.start(self._HOLD_MS[level])
+        self._hide_timer.start(self._ACTION_HOLD_MS if self._action_buttons
+                               else self._HOLD_MS[level])
+
+    def _set_actions(self, actions):
+        for button in self._action_buttons:
+            button.hide()
+            button.deleteLater()
+        self._action_buttons = []
+        for label, callback in actions or ():
+            button = QPushButton(str(label), self)
+            button.setObjectName("toastAction")
+            button.setCursor(Qt.PointingHandCursor)
+            button.setFocusPolicy(Qt.NoFocus)
+            button.clicked.connect(partial(self._run_action, callback))
+            self._actions_layout.addWidget(button)
+            self._action_buttons.append(button)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, not self._action_buttons)
+
+    def action_labels(self):
+        return [button.text() for button in self._action_buttons]
+
+    def _run_action(self, callback, _checked=False):
+        self._hide_timer.stop()
+        self._fade_out()
+        # The callback may show a new toast; the fade above must not hide it.
+        callback()
 
     def _fade_out(self):
         self._anim.stop()

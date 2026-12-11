@@ -663,6 +663,28 @@ def _signal_display_meta(msg, sig_owners):
     return meta
 
 
+def _display_namer(dbc):
+    """``names(msg, raw signal names)`` -> the channel names the decode publishes.
+
+    Same rule as :func:`~mf4_analyzer.io.can_decode.decode_can_columns`
+    (:func:`_signal_display_meta` over every selected file's messages): a
+    signal named by more than one message, or named like the time axis, is
+    published as ``Message.Signal``. Probes report these names so Batch
+    discovery and the loaded source agree (review plan 2026-12-11 T2).
+    """
+    owners = dbc.signal_owners()
+    per_message = {}
+
+    def names(msg, raw):
+        meta = per_message.get(id(msg))
+        if meta is None:
+            meta = per_message[id(msg)] = (msg, _signal_display_meta(msg, owners))
+        mapping = meta[1]
+        return (mapping[name][0] if name in mapping else name for name in raw)
+
+    return names
+
+
 def _message_is_multiplexed(msg):
     checker = getattr(msg, "is_multiplexed", None)
     if not callable(checker):
@@ -927,10 +949,12 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
         cancelled=cancelled,
         cost_estimate=_decode_cost_estimate(
             lookup, id_counts.items(), total_frames, payload_bytes),
+        display_names=_display_namer(dbc),
     )
 
 
-def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_check=None):
+def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_check=None,
+                           excluded_keys=()):
     """``_probe_blf_dbc_frames`` on a :class:`~mf4_analyzer.io.can_columns.CanLogSummary`.
 
     The frame probe reads only the full id histogram and the two bounded
@@ -948,7 +972,7 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
     if total_frames <= 0:
         return _empty_blf_dbc_probe(dbc_paths, total_frames, reason="no_frames")
 
-    dbc = _load_dbc_database(dbc_paths)
+    dbc = _load_dbc_database(dbc_paths).excluding(excluded_keys)
     dbc.raise_for_conflicts(summary.id_values.tolist(), channels_for=summary.channels_for)
     lookup = _cached_message_lookup(dbc)
     _emit_progress(progress_callback, 0, _PROBE_PROGRESS_TOTAL)
@@ -990,13 +1014,15 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
         cost_estimate=_decode_cost_estimate(
             lookup, zip(summary.id_values.tolist(), summary.id_counts.tolist()),
             total_frames, summary.payload_bytes),
+        display_names=_display_namer(dbc),
     )
 
 
 def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
                            matched_frame_count, matched_frame_id_count,
                            statistical_count, statistical_sample, discovery_sample,
-                           progress_callback, cancelled, cost_estimate=(None, None)):
+                           progress_callback, cancelled, cost_estimate=(None, None),
+                           display_names=None):
     """Decision layer shared by the frame-list and summary probes.
 
     Decodes the statistical sample, then (only when that sample was not the
@@ -1005,7 +1031,13 @@ def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
     ``IndexError``; ``discovery_sample()`` yields ``(id, payload)`` lazily.
     ``cost_estimate`` is ``_decode_cost_estimate``'s pair; it is copied onto
     the probe and decides nothing here.
+    ``display_names(msg, raw names)`` maps cantools signal names to the
+    channel names the decode publishes (:func:`_display_namer`), so
+    ``BlfDbcProbe.signal_names`` lists real, loadable channels.
     """
+    if display_names is None:
+        def display_names(_msg, names):
+            return names
     estimated_decoded, estimated_memory = cost_estimate
     complete_scan = total_frames <= _PROBE_DECODE_CAP
     sampling_strategy = (
@@ -1042,9 +1074,8 @@ def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
                 numeric_values = _numeric_decoded_values(decoded)
                 if numeric_values:
                     sample_decoded += 1
-                    signal_names.update(
-                        sig_name for sig_name, _value in numeric_values
-                    )
+                    signal_names.update(display_names(
+                        msg, (sig_name for sig_name, _value in numeric_values)))
         if decode_index % decode_step == 0 or decode_index == decode_total:
             _emit_progress(
                 progress_callback,
@@ -1095,9 +1126,8 @@ def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
             numeric_values = _numeric_decoded_values(decoded)
             if numeric_values:
                 discovery_decoded += 1
-                signal_names.update(
-                    sig_name for sig_name, _value in numeric_values
-                )
+                signal_names.update(display_names(
+                    msg, (sig_name for sig_name, _value in numeric_values)))
 
     if not sampling_complete:
         return BlfDbcProbe(
@@ -1250,7 +1280,8 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None, cancel_c
     )
 
 
-def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_check=None):
+def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_check=None,
+                        excluded_keys=()):
     """Vectorised counterpart of :func:`_decode_blf_with_dbc` for frame columns.
 
     Same channel names, units, column order, ``Time`` axis and values
@@ -1262,7 +1293,8 @@ def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_c
     """
     from .can_decode import decode_can_columns
 
-    dbc = _load_dbc_database(dbc_paths)
+    # ``excluded_keys``: messages the user chose to skip after a conflict.
+    dbc = _load_dbc_database(dbc_paths).excluding(excluded_keys)
     _emit_progress(progress_callback, 0, 1000)
     result = decode_can_columns(
         columns,

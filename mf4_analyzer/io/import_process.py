@@ -63,8 +63,13 @@ CAN_DECODE_CLAIM_WAIT_SECONDS = 5.0
 
 class ImportProcessError(RuntimeError):
     def __init__(self, code, message, *, stage="", detail="", returncode=None,
-                 resource=None, request_id="", detail_truncated=False, source=None):
+                 resource=None, request_id="", detail_truncated=False, source=None,
+                 path=None, dbc_conflicts=None):
         self.code = str(code)
+        #: The DBC file a ``dbc_input_error`` / ``dbc_conflict`` is about, if known.
+        self.path = path
+        #: :func:`~mf4_analyzer.io.dbc_set.conflict_report` of a ``dbc_conflict``.
+        self.dbc_conflicts = dict(dbc_conflicts) if isinstance(dbc_conflicts, dict) else None
         self.stage = str(stage)
         self.detail = str(detail)
         self.returncode = returncode
@@ -800,7 +805,9 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             raise ImportProcessError(code, message, stage=stage, detail=detail,
                                      returncode=proc.returncode, resource=facts,
                                      request_id=request_id, detail_truncated=truncated,
-                                     source=tuple(snapshot))
+                                     source=tuple(snapshot),
+                                     path=(outcome or {}).get("dbc_path") or None,
+                                     dbc_conflicts=(outcome or {}).get("dbc_conflicts"))
         mdf_runtime = outcome.get("reader_runtime", {}).get("asammdf", {})
         if mdf_runtime.get("asammdf_reviewed") is False:
             logger.warning("Import %s used unreviewed asammdf %s; array_factor_fix=%s",

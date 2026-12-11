@@ -26,6 +26,11 @@ Rule:
 - 预读按「压缩体 + 声明解压字节」限窗（`_INFLIGHT_BYTES`），至少放行一个。
 - 改这类上限前先跑全部样本核对「声明 == 实际」（2026-12-11：50 个 BLF、10,411 个容器全部相等），
   再用逐列摘要对照改前改后。固定瞬态按项目先例压到常数上界并写明，不逐项记账。
+- 写入程序覆盖面（2026-12-11 Windows 机复核）：本机 `testdoc/` 下 34 个 BLF 的文件头
+  application id 全部是 247（v104.62，不在 python-can 的已知 id 表中），共 184,748 个容器，
+  `declared == actual` 全部成立，没有 `declared == 0`。样本只覆盖**一个**写入程序，
+  Kvaser / IPEmotion / 旧版 CANalyzer 写出的文件**仍未验证**；遇到 `declared == 0` 的
+  反例前不改上限（复核计划 2026-12-11 T6）。
 
 Verification:
 - `.venv/bin/python -m pytest tests/test_can_columns.py -q -k "declared or declaring or read_ahead"`

@@ -5,24 +5,26 @@ import json
 import logging
 import math
 import os
+from functools import partial
 from pathlib import Path
 from time import monotonic
 
 from PyQt5.QtCore import QEventLoop, QSettings, Qt
-from PyQt5.QtWidgets import QApplication, QFileDialog, QInputDialog, QMessageBox
+from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ...blf_dbc_candidates import (
     AUTO_PROBE_LIMIT,
-    candidate_status,
     dbc_candidate_identity,
     deduplicate_dbc_sets,
-    load_dbc_frame_ids,
     normalize_dbc_paths,
-    prefilter_candidates,
-    rank_candidates,
+)
+from ...blf_dbc_library import default_set_name
+from ...blf_dbc_choice import (
+    SOURCE_COMBO, SOURCE_LIBRARY, SOURCE_NEARBY, SOURCE_NEW, SOURCE_PROJECT,
+    build_candidate_views, candidate_state, coverage_of, rule_skip_reason, short_folder,
 )
 from ...io import (
-    DEFAULT_SOURCE_ADAPTER_REGISTRY, DataLoader, FileData, HAS_ASAMMDF,
+    DEFAULT_SOURCE_ADAPTER_REGISTRY, FileData, HAS_ASAMMDF,
 )
 from ...io.dbc_set import is_dbc_probe_failure
 from ...io.file_data import TimeAxisProvenance
@@ -161,6 +163,8 @@ def _restore_load_kwargs(ref, resolved, pio, path) -> dict:
     """Loader kwargs for the first saved row of one physical path."""
     dbc_paths = pio.resolve_dbc_paths(ref, path)
     load_kwargs = {"blf_dbc_paths": dbc_paths}
+    if dbc_paths and getattr(ref, "dbc_excluded_keys", None):
+        load_kwargs["blf_dbc_excluded_keys"] = tuple(ref.dbc_excluded_keys)
     if (resolved.suffix.lower() in {".csv", ".xlsx", ".xls"}
             and ref.time_source == "manual"
             and math.isfinite(float(ref.fs)) and float(ref.fs) > 0):
@@ -253,8 +257,6 @@ OPEN_FILES_FILTER = (
     f"音视频文件 ({AUDIO_VIDEO_GLOB})"
 )
 AUDIO_VIDEO_FILE_FILTER = f"音视频文件 ({AUDIO_VIDEO_GLOB})"
-BLF_DBC_RECENT_SETTINGS_KEY = "blf/recent_dbc_path_sets"
-BLF_DBC_RECENT_MAX = 20
 MF4_MULTIRATE_SETTINGS_KEY = "import/mf4_multirate"
 
 
@@ -852,6 +854,7 @@ class ProjectIOMixin:
                                 action = self._ask_blf_batch_mismatch_action(
                                     Path(fp), shared_dbc, len(paths) - index - 1,
                                     detail=(failure or {}).get("dbc_input_error", ""),
+                                    code=(failure or {}).get("code", ""),
                                 )
                                 if action == "skip":
                                     break
@@ -1376,7 +1379,9 @@ class ProjectIOMixin:
 
     def _import_one_steps(self, request, fp, *, notify=True, sampling_rate=None,
                           blf_dbc_paths=None, can_summary=None,
-                          blf_dbc_validated=False, can_probe=None, explicit_native=False):
+                          blf_dbc_validated=False, can_probe=None, explicit_native=False,
+                          force_dbc_choice=False, replace_fids=(), current_dbc_paths=None,
+                          blf_dbc_excluded_keys=()):
         from functools import partial
         from .import_coordinator import ImportCall
         from ..view_state import is_reusable_blank_view
@@ -1409,9 +1414,12 @@ class ProjectIOMixin:
                     phase="读取 CAN 帧",
                 )
             probes = dict(scan_probes)
+            dbc_choice = {}
             dbc_paths = yield from self._import_dbc_choice_steps(
                 request, p, summary, blf_dbc_paths, blf_dbc_validated,
-                scan_probes=scan_probes, probes_out=probes,
+                scan_probes=scan_probes, probes_out=probes, choice_out=dbc_choice,
+                force_dialog=force_dbc_choice, preselect=current_dbc_paths,
+                excluded_keys=blf_dbc_excluded_keys,
             )
             if not dbc_paths or not self._imports.is_valid(request):
                 return []
@@ -1422,9 +1430,16 @@ class ProjectIOMixin:
             )
             method = "load_can_log"
             kwargs = {"dbc_paths": dbc_paths, "fingerprint": summary.fingerprint}
+            excluded = tuple(dbc_choice.get("excluded_keys") or ())
+            if excluded:
+                kwargs["excluded_keys"] = list(excluded)
             can_metadata = {"source_kind": "blf" if ext == ".blf" else "canoe_asc",
                             "dbc_paths": list(dbc_paths),
-                            "warnings": list(summary.warnings)}
+                            "dbc_set_name": self._dbc_set_display_name(dbc_paths, dbc_choice),
+                            "dbc_auto": bool(dbc_choice.get("via_rule")),
+                            "dbc_excluded_keys": list(excluded),
+                            "warnings": list(summary.warnings)
+                                        + self._skipped_messages_notice(excluded)}
         if explicit_native:
             from ...io.source_adapters import SourceAdapterRegistry
 
@@ -1486,7 +1501,8 @@ class ProjectIOMixin:
         logger.info("Import request=%s path=%s registered %d groups in %.3fs",
                     request.request_id, fp, len(new_fids), monotonic() - commit_started)
         if can_log:
-            self._remember_blf_dbc_paths(dbc_paths)
+            self._record_dbc_choice(p, dbc_paths, dbc_choice)
+            self._close_replaced_can_sources(replace_fids, new_fids)
         diagnostic = aggregate_import_diagnostics(metas)
         # An accepted WWT layout already attaches its sources to the new time
         # Views. Adding them to the previous time View contaminates that View.
@@ -1506,7 +1522,10 @@ class ProjectIOMixin:
                 self.statusBar.showMessage(format_import_summary({"import_diagnostics": diagnostic}))
             else:
                 self.statusBar.showMessage(f"已加载: {p.name} | 共 {len(self.files)} 文件")
-                self.toast(f"已加载 {p.name}", "success")
+                if can_log:
+                    self._toast_can_decoded(p, dbc_paths, dbc_choice, new_fids)
+                else:
+                    self.toast(f"已加载 {p.name}", "success")
         self._toast_io_load_diagnostics(*metas)
         if outcome is not None:
             self._consume_wwt_import_outcome(outcome, source_metadatas=metas, document=document)
@@ -1535,11 +1554,13 @@ class ProjectIOMixin:
         return tuple(added)
 
     def _auto_dbc_candidate_sets(self, path, supplied=None):
-        """Candidate DBC sets in probe order: the supplied set, or history then nearby."""
-        if supplied:
-            return [list(supplied)]
-        return [list(paths) for paths in
-                deduplicate_dbc_sets(self._candidate_blf_dbc_paths(path))]
+        """Candidate DBC sets in probe order, without sets whose files are missing.
+
+        Same order as the probe loop of ``_import_dbc_choice_steps``, so the
+        scan child probes exactly the sets that loop would.
+        """
+        return [list(item["paths"]) for item in self._dbc_candidates(path, supplied)
+                if not item["missing"]]
 
     def _auto_probe_dbc_sets(self, path, supplied=None, validated=False):
         """The sets ``_import_dbc_choice_steps`` probes automatically, known before the scan.
@@ -1576,7 +1597,8 @@ class ProjectIOMixin:
 
     def _import_dbc_choice_steps(
         self, request, path, summary, supplied=None, validated=False, *, coordinator=None,
-        scan_probes=None, probes_out=None,
+        scan_probes=None, probes_out=None, choice_out=None, force_dialog=False,
+        preselect=None, excluded_keys=(),
     ):
         """Keep DBC dialogs on the GUI thread, yielding every decode probe.
 
@@ -1584,85 +1606,191 @@ class ProjectIOMixin:
         candidate identity); only the automatic candidates it lacks get a
         ``probe_can_summary`` call here. Every probe run here is also put in
         ``probes_out`` (by candidate identity), so the caller has the chosen
-        set's probe for the decode pre-check.
+        set's probe for the decode pre-check. ``choice_out`` receives what
+        the user asked for besides the paths (``remember`` / ``name`` /
+        ``rule``) and ``via_rule`` when a folder rule opened the log without
+        asking (review plan 2026-12-11 T3).
         """
-        from .import_coordinator import ImportCall
         coordinator = self._imports if coordinator is None else coordinator
         probes_out = {} if probes_out is None else probes_out
+        choice_out = {} if choice_out is None else choice_out
         if supplied and validated:
             return list(supplied)
-        sets = self._auto_dbc_candidate_sets(path, supplied)
         scan_probes = scan_probes or {}
-        candidates = [dict(paths=list(paths), probe=None, probe_attempted=False,
-                           identity=dbc_candidate_identity(paths), recent_rank=len(sets) - index)
-                      for index, paths in enumerate(sets)]
-        failed = {}
-        for candidate in candidates[:AUTO_PROBE_LIMIT]:
-            candidate["probe_attempted"] = True
-            probe = scan_probes.get(candidate["identity"])
-            if probe is None:
-                probe = yield from self._probe_dbc_steps(
-                    path, summary, candidate["paths"], "匹配 DBC")
-            if is_dbc_probe_failure(probe):
-                # An unreadable or ambiguous candidate is dropped here and
-                # never offered; the others are still checked.
-                self._note_failed_dbc_candidate(path, candidate["paths"], probe)
-                failed[candidate["identity"]] = probe
+        candidates = self._dbc_candidates(path, supplied, excluded_keys=excluded_keys)
+        probed = 0
+        for candidate in candidates:
+            if candidate["missing"] or probed >= AUTO_PROBE_LIMIT:
                 continue
-            probes_out[candidate["identity"]] = probe
-            candidate["probe"] = probe
-        candidates = [item for item in candidates
-                      if item["identity"] not in failed
-                      and ((item["probe"] is not None and item["probe"].is_match)
-                           or candidate_status(item) != "mismatch")]
-        if supplied and candidates and candidates[0]["probe"].is_match:
-            return list(supplied)
-        chosen = None
-        if supplied and failed:
-            # The caller named this set (history, project, Batch): say which
-            # file failed and why before offering the picker.
-            if self._ask_blf_dbc_error_action(path, supplied, next(iter(failed.values()))) != "retry":
-                return None
-        elif len(candidates) == 1:
-            action = self._ask_blf_dbc_candidate_action(path, candidates[0])
-            if action == "use":
-                chosen = candidates[0]["paths"]
-            elif action != "choose":
-                return None
-        elif candidates:
-            chosen = self._ask_multiple_blf_dbc_candidates(path, rank_candidates(candidates))
-            if not chosen:
-                return None
-            if chosen == "choose":
-                chosen = None
-        elif not self._ask_open_blf_dbc_dialog(
-                path, f"未找到可自动匹配 {path.name} 的 DBC。\n需要选择一个 DBC 后才能打开该文件。"):
-            return None
-        if chosen is not None:
+            probed += 1
+            yield from self._probe_dbc_candidate_steps(
+                path, summary, candidate, scan_probes, probes_out, "匹配 DBC")
+        if supplied:
+            first = candidates[0]
+            if first["probe"] is not None and first["probe"].is_match:
+                choice_out["excluded_keys"] = tuple(first["excluded_keys"])
+                return list(supplied)
+            # The caller named this set (project, Batch): the dialog shows
+            # it with its problem and offers the others unverified.
+            candidates.extend(self._dbc_candidates(path, None, skip=first["identity"]))
+        rule = None if (supplied or force_dialog) else self._dbc_folder_rule(path)
+        note = ""
+        if rule is not None:
             candidate = next((item for item in candidates
-                              if item["identity"] == dbc_candidate_identity(chosen)), None)
-            if candidate is not None and candidate["probe"] is not None and candidate["probe"].is_match:
-                return list(chosen)
+                              if item["identity"] == rule.identity), None)
+            state = "missing" if candidate is None else candidate_state(candidate)
+            if state == "strong":
+                choice_out.update(via_rule=rule.id, name=rule.name)
+                return list(candidate["paths"])
+            note = rule_skip_reason(state)
+        if not force_dialog:
+            yield from self._add_nearby_combination_steps(
+                path, summary, candidates, probes_out)
+        selected = dbc_candidate_identity(preselect) if preselect else None
         while coordinator.is_valid(request):
-            if chosen is None:
-                chosen = self._prompt_blf_dbc(path)
-            if not chosen:
+            choice = self._choose_dbc_for_log(path, summary, candidates, note=note,
+                                              selected=selected)
+            if choice is None or not choice.paths:
                 return None
-            probe = yield from self._probe_dbc_steps(path, summary, chosen, "校验 DBC")
-            if is_dbc_probe_failure(probe):
-                if self._ask_blf_dbc_error_action(path, chosen, probe) != "retry":
-                    return None
-                chosen = None
+            identity = dbc_candidate_identity(choice.paths)
+            candidate = next((item for item in candidates if item["identity"] == identity), None)
+            if candidate is None:
+                candidate = self._new_dbc_candidate(choice.paths, SOURCE_NEW)
+                candidates.append(candidate)
+            selected = identity
+            skip = self._conflict_keys_to_skip(candidate) if choice.skip_conflicts else ()
+            if skip:
+                # The user skips the conflicting messages: probe again
+                # without them; the decode excludes the same keys.
+                candidate["excluded_keys"] = tuple(skip)
+                candidate["failure"] = candidate["probe"] = None
+            if not candidate["missing"] and (
+                    choice.action == "probe"
+                    or (candidate["probe"] is None and candidate["failure"] is None)):
+                yield from self._probe_dbc_candidate_steps(
+                    path, summary, candidate, {}, probes_out, "校验 DBC")
+            if choice.action != "open":
                 continue
-            probes_out[dbc_candidate_identity(chosen)] = probe
-            if probe.is_match:
-                return list(chosen)
-            if self._ask_blf_dbc_mismatch_action(path, chosen) != "retry":
-                return None
-            chosen = None
+            if candidate_state(candidate) in ("strong", "weak"):
+                choice_out.update(remember=choice.remember, name=choice.name, rule=choice.rule,
+                                  excluded_keys=tuple(candidate["excluded_keys"]))
+                return list(candidate["paths"])
+            # Probing showed it cannot open: the card now says why.
         return None
 
-    def _probe_dbc_steps(self, path, summary, dbc_paths, phase):
+    def _probe_dbc_candidate_steps(self, path, summary, candidate, scan_probes, probes_out,
+                                   phase):
+        """Probe one candidate in place: sets ``probe`` or ``failure``."""
+        candidate["probe_attempted"] = True
+        excluded = candidate.get("excluded_keys") or ()
+        probe = None if excluded else scan_probes.get(candidate["identity"])
+        if probe is None:
+            probe = yield from self._probe_dbc_steps(
+                path, summary, candidate["paths"], phase, excluded)
+        if is_dbc_probe_failure(probe):
+            # Shown on the card in the "不能直接使用" group, not dropped.
+            self._note_failed_dbc_candidate(path, candidate["paths"], probe)
+            candidate["failure"], candidate["probe"] = probe, None
+            return
+        candidate["failure"], candidate["probe"] = None, probe
+        probes_out[candidate["identity"]] = probe
+
+    @staticmethod
+    def _conflict_keys_to_skip(candidate):
+        """The keys a conflict failure names, only when the list is complete."""
+        failure = candidate.get("failure") or {}
+        if failure.get("code") != "dbc_conflict" or not failure.get("keys_complete"):
+            return ()
+        return tuple(int(key) for key in failure.get("conflict_keys") or ())
+
+    def _new_dbc_candidate(self, paths, *sources, recent_rank=0):
+        paths = list(self._canonical_blf_dbc_paths(paths))
+        missing = [item for item in paths if not os.path.isfile(item)]
+        return dict(paths=paths, identity=dbc_candidate_identity(paths), sources=set(sources),
+                    probe=None, failure=None, probe_attempted=False, missing=missing,
+                    recent_rank=recent_rank, excluded_keys=())
+
+    def _dbc_candidates(self, path, supplied=None, *, skip=None, excluded_keys=()):
+        """Every set the dialog can show, in probe order (sets with missing files kept)."""
+        if supplied:
+            candidate = self._new_dbc_candidate(supplied, SOURCE_PROJECT, recent_rank=1)
+            candidate["excluded_keys"] = tuple(int(key) for key in excluded_keys or ())
+            return [candidate]
+        library = getattr(self, "_dbc_library", None)
+        sets = self._candidate_blf_dbc_paths(path)
+        candidates = []
+        for index, paths in enumerate(deduplicate_dbc_sets(sets)):
+            record = library.find(paths) if library is not None else None
+            candidate = self._new_dbc_candidate(
+                paths, SOURCE_LIBRARY if record is not None else SOURCE_NEARBY,
+                recent_rank=len(sets) - index)
+            if candidate["identity"] != skip:
+                candidates.append(candidate)
+        return candidates
+
+    def _dbc_folder_rule(self, path):
+        library = getattr(self, "_dbc_library", None)
+        return None if library is None else library.rule_for(Path(path).parent)
+
+    def _add_nearby_combination_steps(self, path, summary, candidates, probes_out):
+        """Offer the nearby DBCs together when each covers only part of the log (U5).
+
+        Only when no candidate already matches completely, and at least two
+        single nearby DBCs each decode something. The union is probed like
+        any set; it is offered only when it covers clearly more than the best
+        single one, and dropped quietly (with a log line) when it conflicts.
+        """
+        states = [candidate_state(item) for item in candidates]
+        if "strong" in states:
+            return
+        singles = [item for item, state in zip(candidates, states)
+                   if state == "weak" and len(item["paths"]) == 1
+                   and SOURCE_NEARBY in item["sources"]]
+        if len(singles) < 2:
+            return
+        union = [item["paths"][0] for item in singles]
+        combo = self._new_dbc_candidate(union, SOURCE_COMBO)
+        if any(item["identity"] == combo["identity"] for item in candidates):
+            return
+        yield from self._probe_dbc_candidate_steps(
+            path, summary, combo, {}, probes_out, "匹配 DBC")
+        if combo["failure"] is not None:
+            return
+        best = max((coverage_of(item["probe"]) or 0.0) for item in singles)
+        if (coverage_of(combo["probe"]) or 0.0) >= best + 0.1:
+            candidates.insert(0, combo)
+
+    def _dbc_choice_views(self, candidates, folder):
+        """Cards for the dialog; a set only the library knew disappears once forgotten."""
+        library = getattr(self, "_dbc_library", None)
+        shown = [item for item in candidates
+                 if item["sources"] - {SOURCE_LIBRARY}
+                 or (library is not None and library.find(item["paths"]) is not None)]
+        return build_candidate_views(shown, library, folder=folder)
+
+    def _choose_dbc_for_log(self, path, summary, candidates, *, note="", selected=None):
+        """Show the DBC choice dialog; returns a :class:`DbcChoice` or ``None``."""
+        from ..widgets.dbc_choice_dialog import DbcChoiceDialog
+
+        folder = Path(path).parent
+        total = int(getattr(summary, "total_frames", 0) or 0)
+        ids = len(getattr(summary, "id_values", ()) or ())
+        facts = f"{total:,} 帧 · {ids} 个 ID" if total else ""
+        dialog = DbcChoiceDialog(
+            Path(path).name, facts,
+            partial(self._dbc_choice_views, candidates, folder),
+            library=getattr(self, "_dbc_library", None), folder=folder, note=note,
+            selected=selected, pick_files=partial(self._prompt_blf_dbc, Path(path)),
+            parent=self,
+        )
+        try:
+            if dialog.exec_() != QDialog.Accepted:
+                return None
+            return dialog.choice
+        finally:
+            dialog.deleteLater()
+
+    def _probe_dbc_steps(self, path, summary, dbc_paths, phase, excluded_keys=()):
         """Probe one DBC set on ``summary``; a DBC choice problem comes back as data.
 
         Returns the ``BlfDbcProbe``, or the failure dict of
@@ -1675,6 +1803,8 @@ class ProjectIOMixin:
         from .import_coordinator import ImportCall
 
         args = {"summary": summary, "dbc_paths": list(dbc_paths)}
+        if excluded_keys:
+            args["excluded_keys"] = sorted(int(key) for key in excluded_keys)
         call = (ImportCall("probe_can_summary", str(path), args) if phase is None
                 else ImportCall("probe_can_summary", str(path), args, phase))
         try:
@@ -1684,8 +1814,15 @@ class ProjectIOMixin:
             # raises the error itself.
             if getattr(exc, "code", "") not in _DBC_CHOICE_ERROR_CODES:
                 raise
-            return {"dbc_input_error": str(exc), "code": exc.code,
-                    "path": str(getattr(exc, "path", None) or "")}
+            from ...io.dbc_set import conflict_report
+
+            failure = {"dbc_input_error": str(exc), "code": exc.code,
+                       "path": str(getattr(exc, "path", None) or "")}
+            if getattr(exc, "conflicts", None):
+                failure.update(conflict_report(exc.conflicts))
+            elif getattr(exc, "dbc_conflicts", None):
+                failure.update(exc.dbc_conflicts)
+            return failure
 
     def _note_failed_dbc_candidate(self, path, dbc_paths, failure):
         """One locatable diagnostic for an automatic candidate that was dropped."""
@@ -1793,62 +1930,108 @@ class ProjectIOMixin:
         except Exception:
             return QSettings("MF4Analyzer", "DataAnalyzer")
 
-    def _clean_blf_dbc_history(self, history):
-        cleaned = []
-        seen = set()
-        for paths in reversed(history or []):
-            key = self._canonical_blf_dbc_paths(paths)
-            identity = dbc_candidate_identity(key)
-            if not identity or identity in seen:
-                continue
-            if not all(Path(p).exists() for p in key):
-                continue
-            seen.add(identity)
-            cleaned.append(list(key))
-        cleaned.reverse()
-        return cleaned[-BLF_DBC_RECENT_MAX:]
+    def _remember_blf_dbc_paths(self, dbc_paths, *, name=None, log_path=None):
+        """Record a successful use of ``dbc_paths`` in the DBC library."""
+        library = getattr(self, "_dbc_library", None)
+        if library is None or not self._canonical_blf_dbc_paths(dbc_paths):
+            return None
+        return library.remember(dbc_paths, name=name, log_path=log_path)
 
-    def _load_recent_blf_dbc_history(self):
-        raw = self._blf_dbc_settings().value(BLF_DBC_RECENT_SETTINGS_KEY, "")
-        if not raw:
+    @staticmethod
+    def _skipped_messages_notice(excluded_keys):
+        """Import-details line for messages skipped after a DBC conflict."""
+        if not excluded_keys:
             return []
-        if isinstance(raw, (list, tuple)):
-            parsed = raw
-        else:
-            try:
-                parsed = json.loads(str(raw))
-            except (TypeError, ValueError):
-                return []
-        history = self._clean_blf_dbc_history(parsed)
-        if history != parsed:
-            self._save_recent_blf_dbc_history(history)
-        return history
+        from ...io.dbc_set import format_key
 
-    def _save_recent_blf_dbc_history(self, history=None):
-        history = self._clean_blf_dbc_history(
-            history if history is not None
-            else getattr(self, "_blf_dbc_history", [])
-        )
-        settings = self._blf_dbc_settings()
-        settings.setValue(
-            BLF_DBC_RECENT_SETTINGS_KEY,
-            json.dumps(history, ensure_ascii=False),
-        )
-        settings.sync()
-        return history
+        keys = [format_key(key) for key in sorted(excluded_keys)]
+        shown = "、".join(keys[:12]) + (f" 等 {len(keys)} 条" if len(keys) > 12 else "")
+        return [f"按选择跳过了 {len(keys)} 条有 DBC 冲突的报文，未解码：{shown}"]
 
-    def _remember_blf_dbc_paths(self, dbc_paths):
-        key = self._canonical_blf_dbc_paths(dbc_paths)
-        if not key:
+    def _dbc_set_display_name(self, dbc_paths, choice):
+        name = str((choice or {}).get("name") or "").strip()
+        if name:
+            return name
+        library = getattr(self, "_dbc_library", None)
+        record = library.find(dbc_paths) if library is not None else None
+        return record.name if record is not None else default_set_name(dbc_paths)
+
+    def _record_dbc_choice(self, log_path, dbc_paths, choice):
+        """Remember the set (unless unticked) and apply the folder-rule switch."""
+        library = getattr(self, "_dbc_library", None)
+        if library is None:
             return
-        identity = dbc_candidate_identity(key)
-        history = list(getattr(self, "_blf_dbc_history", []))
-        history = [
-            paths for paths in history
-            if dbc_candidate_identity(paths) != identity
-        ]
-        history.append(list(key))
-        self._blf_dbc_history = self._save_recent_blf_dbc_history(history)
+        choice = choice or {}
+        if choice.get("remember", True):
+            record = self._remember_blf_dbc_paths(
+                dbc_paths, name=choice.get("name") or None, log_path=log_path)
+        else:
+            record = library.find(dbc_paths)
+        if record is None or "rule" not in choice:
+            return
+        folder = Path(log_path).parent
+        if choice["rule"]:
+            library.add_rule(record.id, folder)
+        elif record.has_rule_for(folder):
+            library.remove_rule(record.id, folder)
+
+    def _toast_can_decoded(self, log_path, dbc_paths, choice, new_fids):
+        """Say which DBC decoded the log; an automatic choice is never silent."""
+        choice = choice or {}
+        name = self._dbc_set_display_name(dbc_paths, choice)
+        count = sum(len(getattr(self.files.get(fid), "channels", ()) or ())
+                    for fid in new_fids)
+        change = ("更换", partial(self._change_can_log_dbc, tuple(new_fids)))
+        if choice.get("via_rule"):
+            folder = Path(log_path).parent
+            self.toast(
+                f"自动使用 {name}（{short_folder(folder)} 文件夹）· {count} 个信号", "success",
+                actions=(change, ("不再自动", partial(
+                    self._drop_dbc_folder_rule, choice["via_rule"], str(folder)))),
+            )
+            return
+        self.toast(f"已用 {name} 解码 · {count} 个信号", "success", actions=(change,))
+
+    def _drop_dbc_folder_rule(self, record_id, folder):
+        library = getattr(self, "_dbc_library", None)
+        if library is not None:
+            library.remove_rule(record_id, folder)
+        self.toast("已取消自动，本次解码不变", "info")
+
+    def _change_can_log_dbc(self, fids):
+        """Reopen a CAN log with the DBC dialog; the new sources replace the old ones."""
+        fids = tuple(str(fid) for fid in (fids or ()) if str(fid) in self.files)
+        if not fids:
+            return None
+        fd = self.files[fids[0]]
+        path = getattr(fd, "filepath", None)
+        if path is None or not Path(path).is_file():
+            self.toast("找不到原日志文件，无法更换 DBC", "warning")
+            return None
+        current = (getattr(fd, "source_metadata", {}) or {}).get("dbc_paths") or None
+        return self._start_import_paths(
+            [str(path)],
+            load_kwargs={"force_dbc_choice": True, "replace_fids": fids,
+                         "current_dbc_paths": current},
+        )
+
+    def _close_replaced_can_sources(self, replace_fids, new_fids):
+        """Drop the sources a DBC change replaced, without the close confirmation.
+
+        The user asked for the replacement, and the new sources are attached
+        to the target View right after this, so "still used by a View" is
+        not a reason to ask. First version (review plan T3): channel
+        selections of the old sources are not carried over.
+        """
+        old = [fid for fid in (replace_fids or ()) if fid in self.files and fid not in new_fids]
+        if not old:
+            return
+        affected = self._time_view_ids_using_fids(old)
+        for fid in old:
+            self._close(fid, force=True, notify=False)
+        self._present_after_sources_closed()
+        self._reset_plot_state(scope='file')
+        self._invalidate_ultraview_previews_for_time_views(affected)
 
     def _candidate_blf_dbc_paths(self, path):
         candidates = []
@@ -1862,8 +2045,14 @@ class ProjectIOMixin:
             seen.add(identity)
             candidates.append(list(key))
 
-        for paths in reversed(getattr(self, "_blf_dbc_history", [])):
-            add(paths)
+        library = getattr(self, "_dbc_library", None)
+        if library is not None:
+            # A folder rule's set is probed first so the scan child checks it.
+            rule = library.rule_for(Path(path).parent)
+            if rule is not None:
+                add(rule.files)
+            for paths in library.path_sets():
+                add(paths)
 
         nearby = set()
         # A log batch is commonly arranged as ``<run>/<case>/<file>.blf``
@@ -1877,126 +2066,6 @@ class ProjectIOMixin:
             add([dbc])
         return candidates
 
-    def request_blf_dbc_probe_cancel(self):
-        """Ask an in-flight DBC probe to stop at its next checkpoint."""
-        self._blf_dbc_probe_cancel_requested = True
-
-    def _begin_blf_dbc_probe_cancel_scope(self):
-        """Arm the cancel predicate for one probe run.
-
-        The window's visibility at probe start is the baseline: a window
-        that was never shown (batch intake, headless callers, tests) must
-        not be read as "the user closed it".
-        """
-        self._blf_dbc_probe_cancel_requested = False
-        is_visible = getattr(self, "isVisible", None)
-        self._blf_dbc_probe_was_visible = bool(
-            is_visible() if callable(is_visible) else False
-        )
-
-    def _blf_dbc_probe_cancelled(self):
-        """Cancel predicate handed to the loader's bounded DBC probe.
-
-        Probing runs on the GUI thread while the status-bar progress pumps
-        events, so closing the window mid-probe is a real cancel signal —
-        without it a multi-candidate probe over a large log keeps decoding
-        into a window that is already gone.
-        """
-        if getattr(self, "_blf_dbc_probe_cancel_requested", False):
-            return True
-        if not getattr(self, "_blf_dbc_probe_was_visible", False):
-            return False
-        from PyQt5 import sip
-        try:
-            if sip.isdeleted(self):
-                return True
-        except (RuntimeError, TypeError):
-            return True
-        return not bool(self.isVisible())
-
-    def _probe_blf_dbc_candidates(self, path, *, progress_callback=None):
-        """Candidate DBC sets for ``path``, the first ``AUTO_PROBE_LIMIT`` probed.
-
-        Sync legacy chain (see ``resolve_blf_dbc_paths_for_batch``): each
-        probe reads the whole log in this process. There is no scan summary
-        here, so the structural prefilter has no id histogram and candidates
-        keep their recency order.
-        """
-        self._begin_blf_dbc_probe_cancel_scope()
-        dbc_sets = deduplicate_dbc_sets(self._candidate_blf_dbc_paths(path))
-        blf_id_counts = {}
-        candidates = []
-        dbc_frame_id_cache = {}
-        for index, dbc_paths in enumerate(dbc_sets):
-            try:
-                dbc_frame_ids = set()
-                for dbc_path in dbc_paths:
-                    if dbc_path not in dbc_frame_id_cache:
-                        dbc_frame_id_cache[dbc_path] = load_dbc_frame_ids([dbc_path])
-                    dbc_frame_ids.update(dbc_frame_id_cache[dbc_path])
-                dbc_frame_ids = frozenset(dbc_frame_ids)
-            except ImportError:
-                raise
-            except Exception:
-                logger.warning(
-                    "DBC 预筛解析失败，按零 ID 重叠处理: %s",
-                    dbc_paths,
-                    exc_info=True,
-                )
-                dbc_frame_ids = frozenset()
-            candidates.append({
-                "paths": list(dbc_paths),
-                "identity": dbc_candidate_identity(dbc_paths),
-                "recent_rank": len(dbc_sets) - index,
-                "dbc_frame_ids": dbc_frame_ids,
-                "probe": None,
-                "probe_attempted": False,
-            })
-        candidates = prefilter_candidates(candidates, blf_id_counts)
-
-        probe_budget = min(AUTO_PROBE_LIMIT, len(candidates))
-        progress_total = max(1, probe_budget * 1000)
-        for probe_index, candidate in enumerate(candidates[:probe_budget]):
-            candidate["probe_attempted"] = True
-
-            def report_candidate(current, total, *, index=probe_index):
-                if callable(progress_callback):
-                    progress_callback(
-                        index * 1000 + 1000 * current // max(1, total),
-                        progress_total,
-                    )
-
-            try:
-                probe = DataLoader.probe_blf_dbc(
-                    str(path), candidate["paths"],
-                    progress_callback=report_candidate,
-                    cancel_check=self._blf_dbc_probe_cancelled,
-                )
-            except ImportError:
-                raise
-            except ValueError as exc:
-                if NO_CAN_FRAMES_MESSAGE in str(exc):
-                    raise
-                continue
-            except Exception:
-                logger.warning(
-                    "DBC 候选探测失败，按未校验处理: %s",
-                    candidate["paths"],
-                    exc_info=True,
-                )
-                continue
-            candidate["probe"] = probe
-            if callable(progress_callback):
-                progress_callback((probe_index + 1) * 1000, progress_total)
-
-        if callable(progress_callback) and candidates:
-            progress_callback(progress_total, progress_total)
-        selectable = [
-            candidate for candidate in candidates
-            if candidate_status(candidate) != "mismatch"
-        ]
-        return rank_candidates(selectable)
-
     def _format_blf_dbc_paths(self, dbc_paths):
         names = [Path(p).name for p in dbc_paths]
         if len(names) == 1:
@@ -2004,76 +2073,6 @@ class ProjectIOMixin:
         return f"DBC×{len(names)}: " + ", ".join(names[:3]) + (
             "..." if len(names) > 3 else ""
         )
-
-    #: Loader reasons rendered for humans; unknown reasons pass through raw
-    #: so a new loader state is visible rather than silently swallowed.
-    _BLF_PROBE_REASON_TEXT = {
-        "cancelled": "已取消",
-        "truncated_sample": "文件截断",
-        "corrupt_sample": "样本损坏",
-        "no_frames": "无 CAN 帧",
-    }
-
-    def _format_blf_probe_reason(self, reason):
-        if not reason:
-            return ""
-        return self._BLF_PROBE_REASON_TEXT.get(str(reason), str(reason))
-
-    def _format_blf_dbc_candidate(self, candidate):
-        probe = candidate["probe"]
-        status = candidate_status(candidate)
-        if status == "unverified":
-            score = candidate.get("structural_score")
-            overlap = (
-                f" · CAN ID 预筛 {score.matched_id_count} 个"
-                if score is not None else ""
-            )
-            return (
-                f"{self._format_blf_dbc_paths(candidate['paths'])} "
-                f"· 未校验{overlap}"
-            )
-        reason = probe.estimate_unavailable_reason
-        if status == "incomplete":
-            # The probe stopped early, so neither "matches" nor "does not
-            # match" is true. Say what actually happened instead.
-            reason_text = self._format_blf_probe_reason(reason)
-            status_text = "探测未完成"
-            if reason_text:
-                status_text = f"{status_text}（{reason_text}）"
-        else:
-            status_text = {"strong": "强匹配", "weak": "弱匹配"}.get(
-                status, "不匹配",
-            )
-        parts = [
-            f"{self._format_blf_dbc_paths(candidate['paths'])}",
-            status_text,
-            (
-                f"CAN ID {probe.matched_frame_id_count}/"
-                f"{probe.total_frame_id_count}"
-            ),
-        ]
-        matched = probe.matched_frame_count
-        total = probe.total_frame_count
-        if matched is not None and total:
-            # This is the ID-overlap count (frames whose id the DBC defines),
-            # not a decode-success count — do not call it a "match" like the
-            # decode line below does.
-            parts.append(f"ID 命中 {matched}/{total}")
-        sample_n = probe.decode_sample_count
-        decoded = probe.decoded_sample_count
-        if sample_n:
-            percent = 100.0 * decoded / sample_n
-            # Only a genuinely full scan may claim full-decode confidence.
-            label = (
-                "完整解码"
-                if str(probe.sampling_strategy) == "complete"
-                else "抽样解码"
-            )
-            parts.append(f"{label} {decoded}/{sample_n} ({percent:.0f}%)")
-        elif reason and status != "incomplete":
-            parts.append(f"抽样不足（{self._format_blf_probe_reason(reason)}）")
-        parts.append(f"信号 {len(probe.signal_names)}")
-        return " · ".join(parts)
 
     def _accept_blf_dbc_candidate(self, path, candidate, *, progress_callback=None):
         """Validate a deferred candidate only after explicit user selection."""
@@ -2147,107 +2146,6 @@ class ProjectIOMixin:
 
         return coordinator.submit(workflow, on_done=done)
 
-    def resolve_blf_dbc_paths_for_batch(self, paths):
-        """Reuse the single-file CAN-log/DBC tip+picker path for BatchSheet intake.
-
-        Covers Vector BLF and evidence-matched CANoe ASC. Returns a non-empty
-        ``dbc_paths`` list, or ``None`` when the user cancels.  BatchSheet keeps
-        one sheet-level ``source_context``; multi-file ``individual`` therefore
-        resolves via the first CAN log only (see
-        ``docs/analyzer/specs/2026-08-10-batch-blf-dbc-context-reuse-spec.md``).
-
-        Legacy, test-only entry: BatchSheet uses
-        :meth:`resolve_blf_dbc_paths_for_batch_async`. This synchronous chain
-        reads the whole log in the GUI process for every probe; do not wire
-        new callers to it.
-        """
-        blf_paths = [
-            Path(path) for path in (paths or ())
-            if self._is_can_log_path(path)
-        ]
-        if not blf_paths:
-            return []
-        if len(blf_paths) == 1:
-            return self._resolve_blf_dbc_paths(blf_paths[0])
-
-        action = self._ask_blf_batch_dbc_action(blf_paths)
-        if action == "batch":
-            return self._choose_blf_dbc_with_retry(blf_paths[0])
-        if action == "individual":
-            return self._resolve_blf_dbc_paths(blf_paths[0])
-        return None
-
-    def _resolve_blf_dbc_paths(self, path, *, progress_callback=None):
-        candidates = self._probe_blf_dbc_candidates(
-            path,
-            progress_callback=progress_callback,
-        )
-        if not candidates:
-            message = (
-                f"未找到可自动匹配 {path.name} 的 DBC。\n"
-                "需要选择一个 DBC 后才能打开该 BLF。"
-            )
-            if not self._ask_open_blf_dbc_dialog(path, message):
-                return None
-            return self._choose_blf_dbc_with_retry(
-                path, progress_callback=progress_callback,
-            )
-
-        if len(candidates) == 1:
-            action = self._ask_blf_dbc_candidate_action(path, candidates[0])
-            if action == "use":
-                return self._accept_blf_dbc_candidate(
-                    path,
-                    candidates[0],
-                    progress_callback=progress_callback,
-                )
-            if action == "choose":
-                return self._choose_blf_dbc_with_retry(
-                    path, progress_callback=progress_callback,
-                )
-            return None
-
-        selected = self._ask_multiple_blf_dbc_candidates(path, candidates)
-        if selected == "choose":
-            return self._choose_blf_dbc_with_retry(
-                path, progress_callback=progress_callback,
-            )
-        if selected:
-            selected_identity = dbc_candidate_identity(selected)
-            candidate = next(
-                (
-                    item for item in candidates
-                    if item["identity"] == selected_identity
-                ),
-                None,
-            )
-            if candidate is not None:
-                return self._accept_blf_dbc_candidate(
-                    path,
-                    candidate,
-                    progress_callback=progress_callback,
-                )
-            return list(selected)
-        return None
-
-    def _validated_blf_dbc_paths(self, path, dbc_paths, *, progress_callback=None):
-        key = list(self._canonical_blf_dbc_paths(dbc_paths))
-        if not key:
-            return None
-        self._begin_blf_dbc_probe_cancel_scope()
-        try:
-            probe = DataLoader.probe_blf_dbc(
-                str(path), key,
-                progress_callback=progress_callback,
-                cancel_check=self._blf_dbc_probe_cancelled,
-            )
-        except Exception:
-            logger.warning(
-                "DBC 校验探测失败，按未验证处理: %s", key, exc_info=True,
-            )
-            return None
-        return key if probe.is_match else None
-
     def _load_blf_batch(self, paths, progress_callback=None, *, ordered_paths=None):
         """Compatibility entry into the same asynchronous batch workflow."""
         return self._start_import_paths(
@@ -2276,15 +2174,26 @@ class ProjectIOMixin:
         return "cancel"
 
     def _ask_blf_batch_mismatch_action(
-        self, path, dbc_paths, remaining_count, *, detail="",
+        self, path, dbc_paths, remaining_count, *, detail="", code="",
     ):
-        """Handle a per-file exception without silently decoding with a wrong DBC."""
+        """Handle a per-file exception without silently decoding with a wrong DBC.
+
+        ``code`` is the probe failure's code: an unreadable or ambiguous DBC
+        is titled like the single-file error (review plan T4), so the user
+        can tell it from a plain mismatch.
+        """
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle("批量 DBC 不匹配")
-        box.setText(
-            f"{self._format_blf_dbc_paths(dbc_paths)} 无法解码 {path.name}。"
-        )
+        names = self._format_blf_dbc_paths(dbc_paths)
+        if code == "dbc_conflict":
+            box.setWindowTitle("DBC 定义有歧义")
+            box.setText(f"选择的 {names} 对 {path.name} 的报文定义有歧义。")
+        elif code == "dbc_input_error":
+            box.setWindowTitle("DBC 无法读取")
+            box.setText(f"选择的 {names} 无法读取，不能用于 {path.name}。")
+        else:
+            box.setWindowTitle("批量 DBC 不匹配")
+            box.setText(f"{names} 无法解码 {path.name}。")
         if remaining_count > 0:
             informative = (
                 "可为当前文件重选 DBC，并应用到后续 "
@@ -2306,112 +2215,6 @@ class ProjectIOMixin:
         if box.clickedButton() is skip:
             return "skip"
         return "cancel"
-
-    def _choose_blf_dbc_with_retry(self, path, *, progress_callback=None):
-        while True:
-            dbc_paths = self._prompt_blf_dbc(path)
-            if not dbc_paths:
-                return None
-            try:
-                probe = DataLoader.probe_blf_dbc(
-                    str(path),
-                    dbc_paths,
-                    progress_callback=progress_callback,
-                )
-            except Exception as exc:
-                action = self._ask_blf_dbc_mismatch_action(
-                    path, dbc_paths, detail=str(exc)
-                )
-                if action == "retry":
-                    continue
-                return None
-            if probe.is_match:
-                return list(dbc_paths)
-            action = self._ask_blf_dbc_mismatch_action(path, dbc_paths)
-            if action != "retry":
-                return None
-
-    def _ask_open_blf_dbc_dialog(
-        self, path, message, icon=QMessageBox.Information
-    ):
-        box = QMessageBox(self)
-        box.setIcon(icon)
-        box.setWindowTitle("选择 DBC")
-        box.setText(message)
-        choose = box.addButton("选择 DBC", QMessageBox.AcceptRole)
-        box.addButton("取消", QMessageBox.RejectRole)
-        box.setDefaultButton(choose)
-        fit_message_box_buttons_to_text(box)
-        box.exec_()
-        return box.clickedButton() is choose
-
-    def _ask_blf_dbc_candidate_action(self, path, candidate):
-        probe = candidate["probe"]
-        status = candidate_status(candidate)
-        is_weak = status == "weak"
-        box = QMessageBox(self)
-        box.setIcon(
-            QMessageBox.Warning
-            if is_weak or status == "unverified"
-            else QMessageBox.Information
-        )
-        box.setWindowTitle("确认 DBC")
-        if status == "unverified":
-            box.setText(
-                f"{self._format_blf_dbc_paths(candidate['paths'])} 尚未完整校验 "
-                f"{path.name}。\n是否现在校验并使用？"
-            )
-            use_text = "校验并使用"
-        elif is_weak:
-            box.setText(
-                f"{self._format_blf_dbc_paths(candidate['paths'])} 只能部分匹配 "
-                f"{path.name}。\n是否仍使用该 DBC 解码？"
-            )
-            use_text = "仍然使用"
-        else:
-            box.setText(
-                f"检测到 {path.name} 可使用已匹配的 "
-                f"{self._format_blf_dbc_paths(candidate['paths'])} 解码。\n"
-                "是否使用？"
-            )
-            use_text = "使用此 DBC"
-        box.setInformativeText(self._format_blf_dbc_candidate(candidate))
-        use = box.addButton(use_text, QMessageBox.AcceptRole)
-        choose = box.addButton("选择其他 DBC", QMessageBox.ActionRole)
-        box.addButton("取消", QMessageBox.RejectRole)
-        box.setDefaultButton(use)
-        fit_message_box_buttons_to_text(box)
-        box.exec_()
-        clicked = box.clickedButton()
-        if clicked is use:
-            return "use"
-        if clicked is choose:
-            return "choose"
-        return "cancel"
-
-    def _ask_multiple_blf_dbc_candidates(self, path, candidates):
-        items = [self._format_blf_dbc_candidate(c) for c in candidates]
-        other = "选择其他 DBC..."
-        items.append(other)
-        choice, ok = QInputDialog.getItem(
-            self,
-            "选择 DBC",
-            f"检测到多个可匹配 {path.name} 的 DBC，请确认：",
-            items,
-            0,
-            False,
-        )
-        if not ok:
-            return None
-        if choice == other:
-            return "choose"
-        try:
-            idx = items.index(choice)
-        except ValueError:
-            return None
-        if idx >= len(candidates):
-            return None
-        return list(candidates[idx]["paths"])
 
     def _ask_blf_dbc_mismatch_action(self, path, dbc_paths, detail=""):
         box = QMessageBox(self)
@@ -3071,6 +2874,8 @@ class ProjectIOMixin:
                 fs=_saved_file_fs(fd),
                 time_source=str(getattr(fd, "_time_source", "") or ""),
                 dbc_refs=dbc_refs,
+                dbc_excluded_keys=[int(key) for key in
+                                   fd.source_metadata.get("dbc_excluded_keys") or ()],
                 channel_order=list(self.navigator_order.channel_order(fid)),
                 time_axis_provenance=provenance,
                 channel_edits=_channel_edit_payload(fd),

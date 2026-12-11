@@ -1,6 +1,7 @@
 """Left pane: file list (replacing QTabWidget) + channel tree."""
 import json
 import logging
+import os
 from contextlib import nullcontext
 
 import qtawesome as qta
@@ -71,6 +72,8 @@ class _FileRow(QFrame):
     attach_requested = pyqtSignal(object)  # emits every logical fid on this card
     # Keyboard equivalent of drag-reorder: rows_key, "up"|"down".
     reorder_requested = pyqtSignal(str, str)
+    # CAN log: reopen with the DBC dialog; emits every logical fid on this card.
+    dbc_change_requested = pyqtSignal(object)
     MIME_TYPE = INTERNAL_FILE_FIDS_MIME
 
     def __init__(self, fid, fd, parent=None):
@@ -130,6 +133,13 @@ class _FileRow(QFrame):
         self._lbl_meta.setFocusPolicy(Qt.NoFocus)
         meta.addWidget(self._lbl_meta, stretch=1)
         lay.addLayout(meta)
+        self._btn_dbc = self._build_dbc_chip()
+        if self._btn_dbc is not None:
+            chip_row = QHBoxLayout()
+            chip_row.setSpacing(5)
+            chip_row.addWidget(self._btn_dbc, 0, Qt.AlignLeft)
+            chip_row.addStretch(1)
+            lay.addLayout(chip_row)
 
         actions = QVBoxLayout()
         actions.setContentsMargins(0, 8, 7, 8)
@@ -169,6 +179,45 @@ class _FileRow(QFrame):
         self._attachment_available = False
         self._refresh_meta()
         self._refresh_attachment_status()
+
+    def _build_dbc_chip(self):
+        """「DBC · 组合名」 on a CAN log card; its menu lists the files and offers 更换."""
+        meta = next((getattr(fd, "source_metadata", None) or {} for fd in self._fds
+                     if (getattr(fd, "source_metadata", None) or {}).get("dbc_paths")), None)
+        if meta is None:
+            return None
+        paths = [str(path) for path in meta.get("dbc_paths") or ()]
+        name = str(meta.get("dbc_set_name") or "") or " + ".join(
+            os.path.splitext(os.path.basename(path))[0] for path in paths)
+        auto = bool(meta.get("dbc_auto"))
+        button = QToolButton(self)
+        button.setObjectName("fileRowDbc")
+        button.setProperty("auto", auto)
+        button.setText(f"DBC · {name}" + (" · 自动" if auto else ""))
+        button.setToolTip("\n".join(paths))
+        button.setAccessibleName(f"DBC {name}")
+        button.setAutoRaise(True)
+        button.setFocusPolicy(Qt.StrongFocus)
+        button.setPopupMode(QToolButton.InstantPopup)
+        menu = apply_rounded_menu_chrome(QMenu(button))
+        menu.setToolTipsVisible(True)
+        for path in paths:
+            action = menu.addAction(os.path.basename(path))
+            action.setToolTip(path)
+            action.setEnabled(False)
+        skipped = len(meta.get("dbc_excluded_keys") or ())
+        if skipped:
+            note = menu.addAction(f"跳过 {skipped} 条冲突报文")
+            note.setToolTip("详情见「导入详情」")
+            note.setEnabled(False)
+        menu.addSeparator()
+        menu.addAction("更换 DBC…", self._on_dbc_change_clicked)
+        button.setMenu(menu)
+        bind_popup_trigger(menu, button)
+        return button
+
+    def _on_dbc_change_clicked(self):
+        self.dbc_change_requested.emit(tuple(str(fid) for fid in self._fids))
 
     def _set_rows_key(self, key):
         """Set the key this row emits on close (filepath_str in grouped mode, fid in flat)."""
@@ -399,6 +448,7 @@ class FileNavigator(QWidget):
     # Bubbled from the channel pane's 编辑通道 button.
     channel_editor_requested = pyqtSignal()
     files_attach_requested = pyqtSignal(object)
+    file_dbc_change_requested = pyqtSignal(object)
     files_detach_requested = pyqtSignal(object, str)
     channel_order_requested = pyqtSignal(str, str, str, str)
     # Structured file-card reorder: (source_fids, target_fids, "before"|"after").
@@ -663,6 +713,7 @@ class FileNavigator(QWidget):
                 row.close_requested.connect(self._request_close_group)
                 row.attach_requested.connect(self._on_row_attach_requested)
                 row.reorder_requested.connect(self._on_row_reorder_requested)
+                row.dbc_change_requested.connect(self.file_dbc_change_requested)
                 insert_pos = self._file_layout.count() - 1  # before the stretch
                 self._file_layout.insertWidget(insert_pos, row)
                 self._rows[fp_str] = row
@@ -675,6 +726,7 @@ class FileNavigator(QWidget):
             row.close_requested.connect(self._request_close_group)
             row.attach_requested.connect(self._on_row_attach_requested)
             row.reorder_requested.connect(self._on_row_reorder_requested)
+            row.dbc_change_requested.connect(self.file_dbc_change_requested)
             insert_pos = self._file_layout.count() - 1  # before the stretch
             self._file_layout.insertWidget(insert_pos, row)
             self._rows[fid] = row

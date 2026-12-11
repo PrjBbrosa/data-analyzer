@@ -1,0 +1,636 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceLab · DBC 记忆与选择</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #182940;
+    --muted: #566a82;
+    --faint: #8496ab;
+    --hairline: #e5ebf2;
+    --line: #d6e0ec;
+    --accent: #2362d4;
+    --accent-soft: #edf4ff;
+    --ok: #16805a;
+    --ok-soft: #e7f6ef;
+    --warn: #a2620b;
+    --warn-soft: #fdf3e2;
+    --bad: #b4372f;
+    --bad-soft: #fcebea;
+    font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    font-size: 13px;
+    color: var(--ink);
+    background: #edf2f8;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; padding: 20px 24px 40px; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :is(button, input, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- demo chrome ---------- */
+  .demo-bar { max-width: 1180px; margin: 0 auto 12px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  .demo-bar h1 { margin: 0; font-size: 16px; font-weight: 680; }
+  .seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid #dbe3ee; border-radius: 8px; background: #e6edf6; }
+  .seg button { border: 1px solid transparent; border-radius: 5px; padding: 5px 11px; background: transparent; color: var(--muted); white-space: nowrap; }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); border-color: #d9e2ee; box-shadow: 0 1px 2px #18294012; }
+  .demo-note { max-width: 1180px; margin: 0 auto 14px; color: var(--muted); line-height: 1.6; }
+  .demo-note b { color: var(--ink); font-weight: 620; }
+
+  /* ---------- app shell ---------- */
+  .app { max-width: 1180px; margin: 0 auto; height: 700px; position: relative; display: grid; grid-template-columns: 286px 1fr; grid-template-rows: 44px 1fr;
+         background: #fff; border: 1px solid #cfdaea; border-radius: 14px; overflow: hidden; box-shadow: 0 22px 64px #1a436319, 0 2px 5px #1a436308; }
+  .titlebar { grid-column: 1 / -1; display: flex; align-items: center; gap: 18px; padding: 0 16px; background: #f8fafd; border-bottom: 1px solid #dde6f0; }
+  .titlebar .brand { font-weight: 680; }
+  .menu { display: flex; gap: 4px; }
+  .menu > div { position: relative; }
+  .menu > div > button { border: 0; background: transparent; padding: 5px 9px; border-radius: 5px; color: #34465e; }
+  .menu > div > button:hover, .menu > div > button[aria-expanded="true"] { background: #e8eef6; }
+  .dropdown { position: absolute; top: 32px; left: 0; z-index: 30; min-width: 210px; padding: 5px; background: #fff; border: 1px solid #ccd8e8; border-radius: 9px; box-shadow: 0 12px 32px #203f6630; }
+  .dropdown button { display: flex; justify-content: space-between; width: 100%; border: 0; background: transparent; text-align: left; padding: 7px 10px; border-radius: 6px; }
+  .dropdown button:hover { background: var(--accent-soft); }
+  .dropdown .sep { height: 1px; background: var(--hairline); margin: 4px 2px; }
+  .dropdown kbd { color: var(--faint); font: inherit; font-size: 12px; }
+  .side { border-right: 1px solid #e1e8f1; background: #fbfcfe; padding: 14px 12px; overflow: auto; }
+  .side h2 { margin: 0 4px 10px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  .file-card { position: relative; border: 1px solid var(--line); border-radius: 10px; padding: 10px 11px; background: #fff; margin-bottom: 9px; }
+  .file-card .fname { font-weight: 640; word-break: break-all; }
+  .file-card .fmeta { color: var(--muted); font-size: 12px; margin-top: 3px; }
+  .dbc-chip { margin-top: 8px; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border: 1px solid #c9dafb; background: var(--accent-soft); color: #1d4fae;
+              border-radius: 999px; padding: 3px 10px 3px 8px; font-size: 12px; font-weight: 560; }
+  .dbc-chip:hover { border-color: var(--accent); }
+  .dbc-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+  .dbc-chip .dot.warn { background: #d18a1c; }
+  .dbc-chip span.t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty-side { color: var(--faint); padding: 18px 6px; line-height: 1.7; }
+  .main { position: relative; padding: 18px 22px; background: #fff; overflow: hidden; }
+  .chart { height: 100%; border: 1px dashed #dbe4ef; border-radius: 10px; display: grid; place-items: center; color: var(--faint); background:
+           repeating-linear-gradient(0deg, transparent 0 59px, #f1f5fa 59px 60px), repeating-linear-gradient(90deg, transparent 0 79px, #f1f5fa 79px 80px); }
+  .chart svg { width: 92%; height: 60%; }
+
+  /* ---------- popover (file card DBC chip) ---------- */
+  .popover { position: absolute; z-index: 25; width: 360px; background: #fff; border: 1px solid #ccd8e8; border-radius: 11px; box-shadow: 0 14px 36px #203f6633; }
+  .popover header { padding: 12px 14px 10px; border-bottom: 1px solid var(--hairline); }
+  .popover header h3 { margin: 0; font-size: 14px; }
+  .popover header p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+  .popover .body { padding: 10px 14px; display: grid; gap: 8px; }
+  .popover footer { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 14px; border-top: 1px solid var(--hairline); }
+  .kv { display: grid; grid-template-columns: 66px 1fr; gap: 4px 8px; font-size: 12px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+
+  /* ---------- toast ---------- */
+  .toast { position: absolute; z-index: 20; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: 760px;
+           padding: 10px 12px 10px 16px; border-radius: 10px; background: #1c2b40; color: #f3f6fb; box-shadow: 0 12px 30px #0f1f3540; }
+  .toast .msg { line-height: 1.5; }
+  .toast .msg small { display: block; color: #a9b8cc; font-size: 12px; }
+  .toast button { border: 1px solid #45597a; background: transparent; color: #cfe0ff; border-radius: 6px; padding: 4px 10px; white-space: nowrap; }
+  .toast button:hover { background: #2b3e5a; }
+
+  /* ---------- modal ---------- */
+  .scrim { position: absolute; inset: 0; z-index: 40; background: #13233a38; display: grid; place-items: center; padding: 18px; }
+  .dialog { width: min(100%, 860px); max-height: 100%; display: flex; flex-direction: column; background: #fff; border: 1px solid #c8d5e6; border-radius: 13px; box-shadow: 0 26px 70px #10264a40; }
+  .dialog > header { padding: 15px 18px 12px; border-bottom: 1px solid var(--hairline); }
+  .dialog > header h2 { margin: 0; font-size: 15px; font-weight: 680; }
+  .log-facts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .log-facts b { color: var(--ink); font-weight: 600; }
+  .dialog > .content { overflow: auto; padding: 14px 18px; display: grid; gap: 10px; }
+  .dialog > footer { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--hairline); background: #fafbfd; border-radius: 0 0 13px 13px; }
+  .dialog > footer .opts { display: grid; gap: 6px; margin-right: auto; }
+  .check { display: flex; align-items: flex-start; gap: 7px; cursor: pointer; line-height: 1.45; }
+  .check input { margin: 2px 0 0; accent-color: var(--accent); }
+  .check small { color: var(--muted); }
+  .btn { border: 1px solid #cdd8e6; background: #fff; border-radius: 7px; padding: 6px 13px; white-space: nowrap; }
+  .btn:hover { background: #f3f6fa; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #1b55c0; }
+  .btn.primary.warn { background: #b86e0b; border-color: #b86e0b; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.link { border-color: transparent; background: transparent; color: var(--accent); padding: 4px 6px; }
+  .btn.link:hover { background: var(--accent-soft); }
+  .btn.small { padding: 3px 9px; font-size: 12px; }
+  .section-label { color: var(--muted); font-size: 12px; font-weight: 600; margin: 4px 2px -2px; }
+
+  /* candidate cards */
+  .cand { border: 1px solid var(--line); border-radius: 11px; background: #fff; }
+  .cand.sel { border-color: var(--accent); box-shadow: 0 0 0 3px #2362d41f; }
+  .cand.off { background: #fafbfc; }
+  .cand-head { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 11px 13px; cursor: pointer; }
+  .cand.off .cand-head { cursor: default; }
+  .radio { width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid #a9b8ca; border-radius: 50%; display: grid; place-items: center; }
+  .cand.sel .radio { border-color: var(--accent); }
+  .cand.sel .radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .cand.off .radio { border-style: dashed; }
+  .cand-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .cand-title strong { font-size: 13.5px; font-weight: 650; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 5px; padding: 1px 7px; font-size: 11.5px; font-weight: 560; background: #eef2f7; color: #4b5f78; white-space: nowrap; }
+  .badge.mem { background: #eef0ff; color: #4a46b8; }
+  .badge.near { background: #eaf6f5; color: #17766d; }
+  .badge.proj { background: #f3eefc; color: #6c3fb0; }
+  .badge.rule { background: #fff1db; color: #93580a; }
+  .badge.rec { background: var(--accent); color: #fff; }
+  .cand-sub { margin-top: 4px; color: var(--muted); font-size: 12px; }
+  .files { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 5px; }
+  .file-pill { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #dbe3ee; border-radius: 6px; padding: 2px 8px; font-size: 12px; background: #fbfcfe; }
+  .file-pill.missing { border-color: #efc4c0; background: var(--bad-soft); color: var(--bad); text-decoration: line-through; }
+  .status { text-align: right; min-width: 170px; }
+  .status-wrap { display: flex; gap: 6px; align-items: center; }
+  .status .meter { width: 120px; margin-left: auto; }
+  .kebab-wrap { position: relative; }
+  .kebab { border: 1px solid transparent; background: transparent; width: 26px; height: 26px; border-radius: 6px; color: var(--muted); font-size: 16px; line-height: 1; }
+  .kebab:hover, .kebab[aria-expanded="true"] { background: #eef2f7; border-color: #dbe3ee; }
+  .kebab-menu { top: 30px; left: auto; right: 0; }
+  .view-head { display: flex; align-items: center; gap: 10px; }
+  .pill { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .pill.idle { background: #eef2f7; color: var(--muted); }
+  .meter { margin-top: 7px; height: 5px; border-radius: 3px; background: #edf1f6; overflow: hidden; }
+  .meter i { display: block; height: 100%; background: var(--ok); }
+  .meter i.warn { background: #d99a2b; }
+  .evidence { margin-top: 5px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .cand-reason { margin: 0 13px 11px 45px; padding: 8px 10px; border-radius: 7px; background: var(--bad-soft); color: #8d2b24; font-size: 12px; line-height: 1.55; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+  .cand-reason.warn { background: var(--warn-soft); color: #7d4c08; }
+
+  /* combination editor */
+  .editor { margin: 0 13px 12px 45px; border-top: 1px dashed var(--line); padding-top: 10px; display: grid; gap: 6px; }
+  .editor-title { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .frow { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; padding: 6px 9px; border: 1px solid var(--hairline); border-radius: 8px; background: #fbfcfe; }
+  .frow .path { color: var(--faint); font-size: 11.5px; word-break: break-all; }
+  .frow .contrib { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .frow.conflict { border-color: #efc4c0; background: #fff7f6; }
+  .frow.missing { border-color: #efc4c0; background: #fff7f6; }
+  .x { border: 0; background: transparent; width: 24px; height: 24px; border-radius: 5px; color: var(--muted); font-size: 16px; line-height: 1; }
+  .x:hover { background: #e9eef5; color: var(--bad); }
+  .add-row { display: flex; gap: 8px; align-items: center; position: relative; }
+  .picker { position: absolute; top: 32px; left: 0; z-index: 5; width: 430px; padding: 6px; background: #fff; border: 1px solid #ccd8e8; border-radius: 9px; box-shadow: 0 12px 32px #203f6630; }
+  .picker .grp { color: var(--faint); font-size: 11.5px; padding: 6px 8px 2px; }
+  .picker button { display: grid; grid-template-columns: 1fr auto; width: 100%; border: 0; background: transparent; text-align: left; padding: 6px 8px; border-radius: 6px; }
+  .picker button:hover { background: var(--accent-soft); }
+  .picker button:disabled { opacity: .4; cursor: default; background: transparent; }
+  .picker button small { color: var(--faint); }
+  .name-row { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
+  .name-row input { flex: 1; border: 1px solid #cdd8e6; border-radius: 6px; padding: 5px 8px; }
+  .hint-line { color: var(--muted); font-size: 12px; line-height: 1.55; }
+
+  /* library */
+  .lib-intro { padding: 10px 12px; border-radius: 9px; background: #f4f7fb; color: #3f5269; line-height: 1.6; }
+  table.lib { width: 100%; border-collapse: collapse; }
+  table.lib th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  table.lib td { padding: 9px 8px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+  table.lib tr.missing td { background: #fffafa; }
+  .star { border: 0; background: transparent; font-size: 16px; color: #c2cbd7; padding: 0 2px; }
+  .star[aria-pressed="true"] { color: #e0a321; }
+  .lib-name { border: 1px solid transparent; background: transparent; border-radius: 5px; padding: 2px 5px; margin-left: -5px; font-weight: 620; text-align: left; }
+  .lib-name:hover { border-color: #cdd8e6; }
+  .lib-name-input { border: 1px solid var(--accent); border-radius: 5px; padding: 2px 5px; font-weight: 620; width: 170px; }
+  .rule-chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; background: #fff1db; color: #7d4c08; padding: 2px 4px 2px 8px; font-size: 12px; margin: 0 4px 4px 0; }
+  .rule-chip button { border: 0; background: transparent; color: inherit; padding: 0 4px; border-radius: 4px; }
+  .rule-chip button:hover { background: #f5dfb8; }
+  .muted { color: var(--muted); }
+  table.lib td:nth-child(4), table.lib td:nth-child(5) .small { white-space: nowrap; }
+  .small { font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <h1>DBC 选择 demo</h1>
+  <div class="seg" role="group" aria-label="场景">
+    <button data-scene="remembered" aria-pressed="true">① 有记忆</button>
+    <button data-scene="first">② 首次</button>
+    <button data-scene="auto">③ 自动</button>
+    <button data-scene="manage">④ 管理</button>
+  </div>
+  <button class="btn small" id="reset">重置</button>
+</div>
+<p class="demo-note" id="note"></p>
+
+<div class="app" id="app">
+  <div class="titlebar">
+    <span class="brand">TraceLab</span>
+    <nav class="menu">
+      <div>
+        <button id="fileMenuBtn" aria-expanded="false">文件</button>
+        <div class="dropdown" id="fileMenu" hidden>
+          <button data-act="open">打开…<kbd>Ctrl+O</kbd></button>
+          <button disabled>最近打开 ▸</button>
+        </div>
+      </div>
+      <div><button>视图</button></div>
+      <div><button>分析</button></div>
+      <div><button>帮助</button></div>
+    </nav>
+  </div>
+  <aside class="side">
+    <h2>文件</h2>
+    <div id="fileList"></div>
+  </aside>
+  <section class="main">
+    <div class="chart" id="chart"></div>
+  </section>
+  <div id="overlay"></div>
+</div>
+
+<script>
+/* ======================= mock data ======================= */
+const LOG_TOTAL = { frames: 58743, ids: 41 };
+const LIB_MAX = 20;
+let FILES;
+const FILES0 = {
+  "T1TP_2503.DBC":        { dir: "D:\\DBC\\整车\\T1TP",     ids: 38, frames: 57900, signals: 155 },
+  "TestRunOutput(1).dbc": { dir: "D:\\台架\\T1EJ Ramp",       ids: 3,  frames: 843,   signals: 3 },
+  "T1TP_2412.DBC":        { dir: "D:\\DBC\\整车\\T1TP\\历史", ids: 36, frames: 52100, signals: 149, clash: { "T1TP_2503.DBC": 12 } },
+  "EPS_Gen2_old.dbc":     { dir: "D:\\DBC\\旧版",             missing: true },
+  "Chassis_CAN2.dbc":     { dir: "D:\\DBC\\底盘",             ids: 0,  frames: 0,     signals: 0 },
+};
+const LOGS = {
+  a: { name: "0kph-450-500.blf", folder: "D:\\台架\\T1EJ Ramp", folderShort: "T1EJ Ramp" },
+  b: { name: "0kph-100-2.blf",   folder: "D:\\台架\\T1EJ Ramp", folderShort: "T1EJ Ramp" },
+};
+function freshLibrary() {
+  return [
+    { id: "L1", name: "T1EJ 整车 + 台架", files: ["T1TP_2503.DBC", "TestRunOutput(1).dbc"], pinned: true, last: "12-10", rules: [] },
+    { id: "L2", name: "T1TP 2412 整车", files: ["T1TP_2412.DBC"], pinned: false, last: "11-28", rules: [] },
+    { id: "L3", name: "EPS Gen2 旧版", files: ["EPS_Gen2_old.dbc"], pinned: false, last: "10-02", rules: [] },
+  ];
+}
+
+/* ======================= state ======================= */
+let S;
+function reset(scene = "remembered") {
+  FILES = JSON.parse(JSON.stringify(FILES0));
+  S = { scene, library: freshLibrary(), opened: [], dialog: null, popover: null, toast: null, menu: false };
+  if (scene === "first") S.library = [];
+  if (scene === "manage") S.library[0].rules = ["D:\\台架\\T1EJ Sine"];
+  if (scene === "auto") {
+    S.library[0].rules = [LOGS.a.folder];
+    S.opened = [{ log: "a", libId: "L1", files: S.library[0].files.slice(), via: "chosen", name: S.library[0].name }];
+  }
+  document.querySelectorAll("[data-scene]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scene === scene)));
+  if (scene === "auto") openLog("b");
+  else openLog("a");
+  if (scene === "manage") S.dialog.view = "manage";
+  render();
+}
+
+/* ======================= evaluation ======================= */
+function evaluate(files) {
+  if (!files.length) return { state: "empty" };
+  const missing = files.filter(f => FILES[f].missing);
+  if (missing.length) return { state: "missing", missing };
+  const clashes = [];
+  files.forEach(a => files.forEach(b => { const n = FILES[a].clash && FILES[a].clash[b]; if (n) clashes.push([a, b, n]); }));
+  if (clashes.length) return { state: "conflict", clashes };
+  const frames = Math.min(LOG_TOTAL.frames, files.reduce((s, f) => s + FILES[f].frames, 0));
+  const signals = files.reduce((s, f) => s + FILES[f].signals, 0);
+  if (frames === 0) return { state: "none", frames, signals };
+  return { state: frames === LOG_TOTAL.frames ? "full" : "partial", frames, signals };
+}
+const fmt = n => n.toLocaleString("en-US");
+const pct = (a, b) => (100 * a / b).toFixed(a === b ? 0 : 1);
+const usableState = ev => ev.state === "full" || ev.state === "partial";
+
+function statusPill(ev) {
+  switch (ev.state) {
+    case "full": return `<span class="pill ok">完整匹配</span>`;
+    case "partial": return `<span class="pill warn">部分 ${pct(ev.frames, LOG_TOTAL.frames)}%</span>`;
+    case "conflict": return `<span class="pill bad">有冲突</span>`;
+    case "missing": return `<span class="pill bad">找不到文件</span>`;
+    case "none": return `<span class="pill idle">不匹配</span>`;
+    default: return "";
+  }
+}
+function meter(ev) {
+  if (!usableState(ev)) return "";
+  return `<div class="meter"><i class="${ev.state === "partial" ? "warn" : ""}" style="width:${pct(ev.frames, LOG_TOTAL.frames)}%"></i></div>`;
+}
+
+/* ======================= opening flow ======================= */
+function libFor(files) {
+  const key = files.slice().sort().join("|");
+  return S.library.find(l => l.files.slice().sort().join("|") === key);
+}
+function openLog(logKey, { ignoreRules = false } = {}) {
+  const log = LOGS[logKey];
+  // A folder rule decides without asking; it is announced, never silent.
+  const ruled = !ignoreRules && S.library.find(l => l.rules.includes(log.folder) && evaluate(l.files).state === "full");
+  if (ruled) { S.dialog = null; commitOpen(logKey, ruled.files, { via: "rule", lib: ruled }); return; }
+  const cands = S.library.map(l => ({ id: l.id, lib: l, files: l.files.slice(), source: "mem" }));
+  if (!libFor(["TestRunOutput(1).dbc"])) cands.push({ id: "N1", files: ["TestRunOutput(1).dbc"], source: "near" });
+  const order = { full: 0, partial: 1, none: 2, conflict: 3, missing: 4, empty: 5 };
+  cands.sort((a, b) => {
+    const ea = evaluate(a.files), eb = evaluate(b.files);
+    return order[ea.state] - order[eb.state] || (eb.frames || 0) - (ea.frames || 0);
+  });
+  const best = cands.find(c => evaluate(c.files).state === "full");
+  const fallback = cands.find(c => usableState(evaluate(c.files)));
+  S.dialog = {
+    log: logKey, cands, sel: (best || fallback || {}).id || null, recommended: best ? best.id : null,
+    remember: true, rule: false, nameDraft: "", picker: false, edited: {},
+  };
+}
+const currentFiles = (d, c) => d.edited[c.id] || c.files;
+const autoName = files => files.map(f => f.replace(/\.(dbc|DBC)$/, "")).join(" + ");
+
+function commitOpen(logKey, files, { via, lib = null, remember = false, rule = false, name = "" } = {}) {
+  const log = LOGS[logKey];
+  if (!lib && remember) {
+    lib = libFor(files);
+    if (!lib) {
+      lib = { id: "L" + (Date.now() % 100000), name: name || autoName(files), files: files.slice(), pinned: false, last: "", rules: [] };
+      S.library.unshift(lib);
+    }
+  }
+  if (lib) {
+    lib.last = "刚刚";
+    if (rule && !lib.rules.includes(log.folder)) lib.rules.push(log.folder);
+  }
+  const shown = lib ? lib.name : autoName(files);
+  S.opened = S.opened.filter(o => o.log !== logKey);
+  S.opened.push({ log: logKey, libId: lib ? lib.id : null, files: files.slice(), via, name: shown });
+  S.dialog = null;
+  S.toast = via === "rule"
+    ? { log: logKey, rule: true, libId: lib.id, folder: log.folder, html: `自动使用 <b>${esc(shown)}</b>（${esc(log.folderShort)} 文件夹）` }
+    : { log: logKey, html: `已用 <b>${esc(shown)}</b> 解码 · ${evaluate(files).signals} 个信号` };
+}
+
+/* ======================= render ======================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NOTES = {
+  remembered: "选一个组合，点「打开」；打开后点左侧文件卡片上的 DBC 标签。",
+  first: "没有记忆时：点「＋ 添加文件」，从另一个文件夹补上整车 DBC。",
+  auto: "文件夹已设为自动：不弹窗，只提示，可一键撤销。",
+  manage: "对话框里的「管理」视图，没有单独的菜单入口。",
+};
+
+function render() {
+  $("#note").textContent = NOTES[S.scene];
+  $("#fileMenu").hidden = !S.menu;
+  $("#fileMenuBtn").setAttribute("aria-expanded", String(S.menu));
+  renderFiles();
+  $("#chart").innerHTML = S.opened.length
+    ? `<svg viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true"><polyline fill="none" stroke="#2f6fd6" stroke-width="1.6" points="${wave(0)}"/><polyline fill="none" stroke="#168b81" stroke-width="1.6" points="${wave(1)}"/></svg>`
+    : "";
+  renderOverlay();
+}
+function wave(k) {
+  const p = [];
+  for (let x = 0; x <= 600; x += 6) p.push(`${x},${100 + Math.sin(x / (k ? 37 : 23)) * (k ? 30 : 55) + Math.sin(x / 9) * 6}`);
+  return p.join(" ");
+}
+function renderFiles() {
+  if (!S.opened.length) { $("#fileList").innerHTML = `<div class="empty-side">未打开文件</div>`; return; }
+  $("#fileList").innerHTML = S.opened.map((o, i) => {
+    const log = LOGS[o.log], ev = evaluate(o.files);
+    return `<div class="file-card">
+      <div class="fname">${esc(log.name)}</div>
+      <div class="fmeta">BLF · ${ev.signals} 个信号</div>
+      <button class="dbc-chip" data-chip="${i}" aria-haspopup="dialog" title="查看或更换 DBC">
+        <span class="dot ${ev.state === "full" ? "" : "warn"}"></span><span class="t">DBC · ${esc(o.name)}</span>${o.via === "rule" ? `<span class="badge rule" style="padding:0 5px">自动</span>` : ""}
+      </button>
+    </div>`;
+  }).join("");
+}
+function renderOverlay() {
+  let h = "";
+  if (S.popover != null) h += popoverHTML(S.popover);
+  if (S.toast) h += `<div class="toast" role="status"><div class="msg">${S.toast.html}</div>
+      ${S.toast.done ? "" : `<button data-act="change" data-log="${S.toast.log}">更换</button>`}${S.toast.rule ? `<button data-act="unrule-toast">不再自动</button>` : ""}
+      <button data-act="dismiss" aria-label="关闭">×</button></div>`;
+  if (S.dialog) h += S.dialog.view === "manage" ? manageHTML(S.dialog) : chooseHTML(S.dialog);
+  $("#overlay").innerHTML = h;
+  const nameInput = document.querySelector(".lib-name-input");
+  if (nameInput) { nameInput.focus(); nameInput.select(); }
+}
+
+function popoverHTML(i) {
+  const o = S.opened[i], log = LOGS[o.log], ev = evaluate(o.files);
+  const chip = document.querySelector(`[data-chip="${i}"]`);
+  const top = chip ? chip.getBoundingClientRect().bottom - $("#app").getBoundingClientRect().top + 6 : 120;
+  return `<div class="popover" role="dialog" aria-label="DBC" style="left:14px; top:${top}px">
+    <header><h3>${esc(o.name)}</h3>${o.via === "rule" ? `<p>自动使用（${esc(log.folderShort)} 文件夹）</p>` : ""}</header>
+    <div class="body">
+      <div class="files" style="margin:0">${o.files.map(f => `<span class="file-pill" title="${esc(FILES[f].dir + "\\" + f)}">${esc(f)}</span>`).join("")}</div>
+      <div>${statusPill(ev)} <span class="muted small">${ev.signals} 个信号</span></div>
+    </div>
+    <footer><button class="btn small primary" data-act="change" data-log="${o.log}">更换 DBC…</button></footer>
+  </div>`;
+}
+
+function chooseHTML(d) {
+  const log = LOGS[d.log];
+  const sel = d.cands.find(c => c.id === d.sel);
+  const ev = evaluate(sel ? currentFiles(d, sel) : []);
+  const usable = usableState(ev);
+  const isLib = sel && sel.lib && !d.edited[sel.id];
+  const hasRule = sel && sel.lib && sel.lib.rules.includes(log.folder);
+  return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+    <header>
+      <h2 id="dlgTitle">选择 DBC · ${esc(log.name)}</h2>
+      <div class="log-facts"><span>${LOG_TOTAL.ids} 个报文 ID · ${fmt(LOG_TOTAL.frames)} 帧</span></div>
+    </header>
+    <div class="content">
+      ${d.cands.map(c => candHTML(d, c)).join("")}
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <button class="btn link" data-act="new-combo">＋ 新建组合</button>
+        ${S.library.length ? `<button class="btn link" data-act="manage">管理（${S.library.length}）</button>` : ""}
+      </div>
+      ${S.library.length >= LIB_MAX - 2 ? `<div class="hint-line">已记住 ${S.library.length}/${LIB_MAX}，将替换最久未用的组合</div>` : ""}
+    </div>
+    <footer>
+      <div class="opts">
+        <label class="check"><input type="checkbox" data-opt="remember" ${d.remember || isLib ? "checked" : ""} ${isLib ? "disabled" : ""}><span>${isLib ? "已记住" : "记住"}</span></label>
+        <label class="check"><input type="checkbox" data-opt="rule" ${d.rule || hasRule ? "checked" : ""} ${ev.state !== "full" || hasRule ? "disabled" : ""}><span>此文件夹以后自动使用</span></label>
+      </div>
+      <button class="btn" data-act="cancel">取消</button>
+      <button class="btn primary ${ev.state === "partial" ? "warn" : ""}" data-act="use" ${usable ? "" : "disabled"}>${ev.state === "partial" ? "仍然打开" : "打开"}</button>
+    </footer>
+  </div></div>`;
+}
+
+function candHTML(d, c) {
+  const files = currentFiles(d, c), ev = evaluate(files);
+  const sel = d.sel === c.id, off = ev.state === "missing";
+  const edited = !!d.edited[c.id];
+  const title = edited ? "新组合" : (c.lib ? c.lib.name : autoName(files));
+  const renaming = c.lib && d.renaming === c.lib.id;
+  const tag = edited ? ""
+    : c.id === d.recommended ? `<span class="badge rec">推荐</span>`
+    : c.source === "near" ? `<span class="badge near">同文件夹</span>`
+    : `<span class="badge mem">已记住</span>`;
+  const star = c.lib && c.lib.pinned ? `<span title="已固定" style="color:#e0a321">★</span>` : "";
+  const right = off
+    ? `<div class="status-wrap">${statusPill(ev)}<button class="btn small" data-act="locate" data-id="${c.id}">定位…</button><button class="btn small" data-act="forget" data-id="${c.id}">移除</button></div>`
+    : `<div class="status-wrap"><div class="status">${statusPill(ev)}${meter(ev)}</div>${c.lib ? kebabHTML(d, c) : ""}</div>`;
+  return `<div class="cand ${sel ? "sel" : ""} ${off ? "off" : ""}">
+    <div class="cand-head" ${off ? "" : `data-pick="${c.id}" role="radio" aria-checked="${sel}" tabindex="0"`}>
+      <span class="radio"></span>
+      <div>
+        <div class="cand-title">${star}${renaming ? `<input class="lib-name-input" data-rename="${c.lib.id}" value="${esc(c.lib.name)}" aria-label="名称">` : `<strong>${esc(title)}</strong>`}${tag}</div>
+        ${sel ? "" : `<div class="files">${files.map(f => `<span class="file-pill ${FILES[f].missing ? "missing" : ""}" title="${esc(FILES[f].dir + "\\" + f)}">${esc(f)}</span>`).join("")}</div>`}
+      </div>
+      ${right}
+    </div>
+    ${sel ? editorHTML(d, c, files, ev) : ""}
+  </div>`;
+}
+
+function kebabHTML(d, c) {
+  const l = c.lib;
+  return `<div class="kebab-wrap"><button class="kebab" data-act="kebab" data-id="${c.id}" aria-label="更多" aria-expanded="${d.menuFor === c.id}">⋯</button>
+    ${d.menuFor === c.id ? `<div class="dropdown kebab-menu" role="menu">
+      <button data-act="rename" data-id="${l.id}">改名</button>
+      <button data-act="pin" data-id="${l.id}">${l.pinned ? "取消固定" : "固定"}</button>
+      ${l.rules.length ? `<button data-act="unrule" data-id="${l.id}" data-rule="${esc(l.rules[0])}">取消自动</button>` : ""}
+      <div class="sep"></div>
+      <button data-act="forget-lib" data-id="${l.id}" style="color:var(--bad)">移除</button>
+    </div>` : ""}</div>`;
+}
+
+function editorHTML(d, c, files, ev) {
+  const clash = {};
+  if (ev.state === "conflict") ev.clashes.forEach(([a, b]) => { clash[a] = b; clash[b] = a; });
+  const rows = files.map(f => {
+    const info = FILES[f];
+    const note = info.missing ? "找不到" : clash[f] ? `与 ${esc(clash[f])} 冲突` : info.ids ? `${info.ids} 个 ID` : "无命中";
+    return `<div class="frow ${clash[f] || info.missing ? "conflict" : ""}">
+      <div title="${esc(info.dir + "\\" + f)}">${esc(f)}<div class="path">${esc(info.dir)}</div></div>
+      <span class="contrib">${note}</span>
+      <button class="x" data-act="remove-file" data-file="${esc(f)}" aria-label="移除 ${esc(f)}">×</button></div>`;
+  }).join("");
+  const showName = d.remember && !(c.lib && !d.edited[c.id]) && usableState(ev);
+  return `<div class="editor">
+    ${rows}
+    <div class="add-row">
+      <button class="btn small" data-act="toggle-picker" aria-expanded="${d.picker}">＋ 添加文件</button>
+      ${d.edited[c.id] && c.files.length ? `<button class="btn link small" data-act="revert">还原</button>` : ""}
+      ${d.picker ? pickerHTML(files) : ""}
+    </div>
+    ${showName ? `<div class="name-row"><span class="hint-line">名称</span><input data-opt="name" value="${esc(d.nameDraft || autoName(files))}" aria-label="名称"></div>` : ""}
+  </div>`;
+}
+
+function pickerHTML(files) {
+  const byDir = {};
+  Object.entries(FILES).forEach(([f, info]) => { if (!info.missing) (byDir[info.dir] = byDir[info.dir] || []).push(f); });
+  return `<div class="picker" role="menu">
+    ${Object.entries(byDir).map(([dir, list]) => `<div class="grp">${esc(dir)}</div>` + list.map(f =>
+      `<button data-act="add-file" data-file="${esc(f)}" ${files.includes(f) ? "disabled" : ""}><span>${esc(f)}</span><small>${FILES[f].ids ? `${FILES[f].ids} 个 ID` : "无命中"}</small></button>`).join("")).join("")}
+  </div>`;
+}
+
+function manageHTML(d) {
+  const rows = S.library.map(l => {
+    const missing = evaluate(l.files).state === "missing";
+    return `<tr class="${missing ? "missing" : ""}">
+      <td><button class="star" data-act="pin" data-id="${l.id}" aria-pressed="${l.pinned}" title="固定">★</button></td>
+      <td>${d.renaming === l.id ? `<input class="lib-name-input" data-rename="${l.id}" value="${esc(l.name)}">` : `<button class="lib-name" data-act="rename" data-id="${l.id}" title="改名">${esc(l.name)}</button>`}
+          <div class="files">${l.files.map(f => `<span class="file-pill ${FILES[f].missing ? "missing" : ""}" title="${esc(FILES[f].dir + "\\" + f)}">${esc(f)}</span>`).join("")}</div></td>
+      <td class="small muted">${esc(l.last || "—")}</td>
+      <td>${l.rules.length ? l.rules.map(r => `<span class="rule-chip" title="${esc(r)}">${esc(r.split("\\").pop())}<button data-act="unrule" data-id="${l.id}" data-rule="${esc(r)}" aria-label="取消自动">×</button></span>`).join("") : `<span class="small muted">—</span>`}</td>
+      <td style="text-align:right;white-space:nowrap">${missing ? `<button class="btn small" data-act="locate-lib" data-id="${l.id}">定位…</button> ` : ""}<button class="btn small" data-act="forget-lib" data-id="${l.id}">移除</button></td>
+    </tr>`;
+  }).join("");
+  return `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="libTitle">
+    <header><div class="view-head"><button class="btn small" data-act="back">‹ 返回</button><h2 id="libTitle">记住的组合</h2></div></header>
+    <div class="content">
+      ${S.library.length ? `<table class="lib"><thead><tr><th style="width:28px"></th><th>组合</th><th>最近</th><th>自动</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+        : `<div class="hint-line" style="padding:18px 4px">没有记住的组合</div>`}
+    </div>
+    <footer><div class="opts"></div><button class="btn" data-act="clear-unpinned" ${S.library.some(l => !l.pinned) ? "" : "disabled"}>清除未固定</button><button class="btn primary" data-act="back">返回</button></footer>
+  </div></div>`;
+}
+
+/* ======================= events ======================= */
+document.addEventListener("click", e => {
+  const sceneBtn = e.target.closest("[data-scene]");
+  if (sceneBtn) { reset(sceneBtn.dataset.scene); return; }
+  if (e.target.id === "reset") { reset(S.scene); return; }
+  if (e.target.id === "fileMenuBtn") { S.menu = !S.menu; render(); return; }
+  const t = e.target.closest("button, [data-pick], [data-chip]");
+  if (!t && e.target.closest(".popover, .dialog, .toast")) { if (S.dialog && S.dialog.menuFor) { S.dialog.menuFor = null; render(); } return; }
+  if (!t) { if (S.popover != null || S.menu) { S.popover = null; S.menu = false; render(); } return; }
+  const d = S.dialog, act = t.dataset.act;
+  if (t.dataset.chip != null) { S.popover = S.popover === +t.dataset.chip ? null : +t.dataset.chip; S.menu = false; render(); return; }
+  if (t.dataset.pick && d) { if (d.sel !== t.dataset.pick) { d.sel = t.dataset.pick; d.picker = false; d.rule = false; d.nameDraft = ""; d.menuFor = null; } render(); return; }
+  S.menu = false;
+  switch (act) {
+    case "open": S.popover = null; S.toast = null; openLog(S.opened.some(o => o.log === "a") ? "b" : "a"); break;
+    case "manage": d.view = "manage"; d.menuFor = null; d.picker = false; break;
+    case "back": d.view = null; d.renaming = null; break;
+    case "kebab": d.menuFor = d.menuFor === t.dataset.id ? null : t.dataset.id; break;
+    case "unrule-toast": {
+      const l = S.library.find(x => x.id === S.toast.libId);
+      if (l) l.rules = l.rules.filter(r => r !== S.toast.folder);
+      S.toast = { log: S.toast.log, done: true, html: "已取消自动" };
+      break; }
+    case "dismiss": S.toast = null; break;
+    case "change": S.popover = null; S.toast = null; openLog(t.dataset.log, { ignoreRules: true }); break;
+    case "cancel": S.dialog = null; break;
+    case "use": {
+      const c = d.cands.find(x => x.id === d.sel), files = currentFiles(d, c);
+      const lib = c.lib && !d.edited[c.id] ? c.lib : null;
+      commitOpen(d.log, files, { via: "chosen", lib, remember: !lib && d.remember, rule: d.rule, name: d.nameDraft });
+      break; }
+    case "toggle-picker": d.picker = !d.picker; break;
+    case "add-file": case "remove-file": {
+      const c = d.cands.find(x => x.id === d.sel), files = currentFiles(d, c).slice();
+      if (act === "add-file") files.push(t.dataset.file); else files.splice(files.indexOf(t.dataset.file), 1);
+      d.edited[c.id] = files; d.picker = false; d.nameDraft = "";
+      if (evaluate(files).state !== "full") d.rule = false;
+      break; }
+    case "revert": delete d.edited[d.sel]; d.nameDraft = ""; break;
+    case "new-combo": {
+      const id = "C" + Date.now();
+      d.cands.push({ id, files: [], source: "new" }); d.edited[id] = []; d.sel = id; d.picker = true; break; }
+    case "forget": case "forget-lib": {
+      const id = t.dataset.id, libId = act === "forget" ? (d.cands.find(c => c.id === id).lib || {}).id : id;
+      S.library = S.library.filter(l => l.id !== libId);
+      syncCands(d); d.menuFor = null; break; }
+    case "locate": case "locate-lib":
+      // Demo: the user points at the moved file and the set becomes usable again.
+      FILES["EPS_Gen2_old.dbc"] = { dir: "E:\\归档\\DBC", ids: 0, frames: 0, signals: 0 }; break;
+    case "pin": { const l = S.library.find(x => x.id === t.dataset.id); l.pinned = !l.pinned; d.menuFor = null; break; }
+    case "rename": d.renaming = t.dataset.id; d.menuFor = null; break;
+    case "unrule": { const l = S.library.find(x => x.id === t.dataset.id); l.rules = l.rules.filter(r => r !== t.dataset.rule); d.menuFor = null; break; }
+    case "clear-unpinned": S.library = S.library.filter(l => l.pinned); syncCands(d); break;
+  }
+  render();
+});
+document.addEventListener("change", e => {
+  const d = S.dialog; if (!d) return;
+  if (e.target.dataset.opt === "remember") { d.remember = e.target.checked; if (!d.remember) d.rule = false; render(); }
+  if (e.target.dataset.opt === "rule") { d.rule = e.target.checked; if (d.rule) d.remember = true; render(); }
+});
+document.addEventListener("input", e => { if (e.target.dataset.opt === "name" && S.dialog) S.dialog.nameDraft = e.target.value; });
+function syncCands(d) {
+  if (!d || !d.cands) return;
+  d.cands = d.cands.filter(c => !c.lib || S.library.includes(c.lib));
+  if (!d.cands.some(c => c.id === d.sel)) d.sel = (d.cands.find(c => usableState(evaluate(currentFiles(d, c)))) || {}).id || null;
+}
+function finishRename(input) {
+  if (!S.dialog || S.dialog.renaming == null) return;
+  const l = S.library.find(x => x.id === input.dataset.rename);
+  if (l && input.value.trim()) l.name = input.value.trim();
+  S.dialog.renaming = null; render();
+}
+document.addEventListener("keydown", e => {
+  const ds = e.target.dataset || {};
+  if (ds.rename && (e.key === "Enter" || e.key === "Escape")) { finishRename(e.target); return; }
+  if (ds.pick && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }
+  if (e.key === "Escape" && S.popover != null) { S.popover = null; render(); }
+});
+document.addEventListener("focusout", e => { if (e.target.dataset && e.target.dataset.rename) finishRename(e.target); });
+
+reset("remembered");
+</script>
+</body>
+</html>

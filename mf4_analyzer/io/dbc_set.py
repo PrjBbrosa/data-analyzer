@@ -33,6 +33,9 @@ EXTENDED_KEY_BIT = 0x80000000
 STANDARD_ID_MAX = 0x7FF
 #: Conflict lines listed in one message; the rest are counted.
 CONFLICTS_LISTED = 8
+#: Conflict lines and frame keys carried back to the GUI (review plan T4).
+CONFLICTS_TRANSPORTED = 200
+CONFLICT_KEYS_TRANSPORTED = 4096
 
 
 class DbcInputError(ValueError):
@@ -189,6 +192,19 @@ class DbcSet:
     def file_name(self, index) -> str:
         return os.path.basename(self.paths[index])
 
+    def excluding(self, keys) -> "DbcSet":
+        """The same files with the frame keys ``keys`` treated as undefined.
+
+        Review plan 2026-12-11 T4: the user may skip the messages a conflict
+        is about and decode the rest. Frames with these keys are then neither
+        decoded nor checked for conflicts, exactly like frames no file defines.
+        """
+        drop = {int(key) for key in keys or ()}
+        if not drop:
+            return self
+        return DbcSet(self.paths, self.databases,
+                      {key: defs for key, defs in self.definitions.items() if key not in drop})
+
     def interpretations(self, key) -> tuple:
         """Distinct definitions of ``key``: ``((file index, Message), ...)``, first of each kind."""
         definitions = self.definitions.get(int(key), ())
@@ -283,14 +299,43 @@ def conflict_message(conflicts) -> str:
             + "\n请只选择其中一份定义，或去掉重复的 DBC 后重试。")
 
 
+def conflict_keys(conflicts) -> list:
+    """Every frame key a conflict is about (both messages of a shared name)."""
+    keys = set()
+    for conflict in conflicts or ():
+        keys.add(int(conflict.key))
+        keys.update(int(key) for _file, _message, key in conflict.definitions)
+    return sorted(keys)
+
+
+def conflict_report(conflicts) -> dict:
+    """Bounded, plain description of ``conflicts`` for the GUI and the child outcome.
+
+    ``lines`` is capped at :data:`CONFLICTS_TRANSPORTED`; ``keys`` is
+    complete unless ``keys_complete`` is false (only for absurd logs), and
+    the GUI offers to skip the conflicting messages only when it is.
+    """
+    conflicts = tuple(conflicts or ())
+    keys = conflict_keys(conflicts)
+    return {"conflicts": [conflict.describe() for conflict in conflicts[:CONFLICTS_TRANSPORTED]],
+            "conflict_total": len(conflicts),
+            "conflict_keys": keys[:CONFLICT_KEYS_TRANSPORTED],
+            "keys_complete": len(keys) <= CONFLICT_KEYS_TRANSPORTED}
+
+
 def dbc_probe_failure(exc) -> dict:
     """Plain, transportable stand-in for a probe that raised :class:`DbcInputError`.
 
     ``scan_can_log`` puts it where that set's ``BlfDbcProbe`` would be.
-    ``code`` is ``"dbc_input_error"`` or ``"dbc_conflict"``.
+    ``code`` is ``"dbc_input_error"`` or ``"dbc_conflict"``; a conflict also
+    carries :func:`conflict_report`.
     """
-    return {"dbc_input_error": str(exc), "code": str(getattr(exc, "code", DbcInputError.code)),
-            "path": str(getattr(exc, "path", None) or "")}
+    failure = {"dbc_input_error": str(exc),
+               "code": str(getattr(exc, "code", DbcInputError.code)),
+               "path": str(getattr(exc, "path", None) or "")}
+    if getattr(exc, "conflicts", None):
+        failure.update(conflict_report(exc.conflicts))
+    return failure
 
 
 def is_dbc_probe_failure(probe) -> bool:

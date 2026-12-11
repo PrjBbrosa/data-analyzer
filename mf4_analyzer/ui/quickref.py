@@ -142,7 +142,11 @@ QUICKREF: Tuple[QuickGroup, ...] = (
                 "WinWert 曲线自带横坐标",
                 sub="record-only 或独立 XY 曲线在右侧显示「曲线自带」，使用文件内各自绑定的 X；原始首帧可以裁剪完整数据，点 Home 仍可查看全部。",
             ),
-            QuickRow("BLF / CANoe ASC 报文解码", sub="选择 DBC；界面会标注「完整匹配」或「抽样解码」。ASC 进度只增不减。"),
+            QuickRow(
+                "BLF / CANoe ASC 报文解码",
+                sub="在「选择 DBC」对话框里挑组合，卡片标明来源和匹配度；记住的组合在同一对话框的「管理」里改名、固定或移除。"
+                    "文件卡片上的 DBC 标签可更换。ASC 进度只增不减。",
+            ),
             QuickRow(
                 "把文件加入当前 View",
                 sub="上方是全局已打开，下方是当前 View；点文件卡片右下的 ＋ 或拖入即可加入，不会自动勾选通道。Enter/Space 激活当前行，F2 重命名。",

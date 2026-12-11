@@ -355,10 +355,10 @@ class MainWindow(
         self._project_dirty = ProjectDirtyState()
         # Isolatable factory: never construct QSettings(org, app) here.
         self._recent_files = RecentFilesStore(self._db_reference_settings)
-        try:
-            self._blf_dbc_history = self._load_recent_blf_dbc_history()
-        except Exception:
-            self._blf_dbc_history = []
+        # Remembered DBC sets for CAN logs (review plan 2026-12-11 T3); the
+        # library persists itself, mixins only call its methods.
+        from ...blf_dbc_library import DbcLibrary
+        self._dbc_library = DbcLibrary.load(self._blf_dbc_settings)
         from ..analysis_jobs import AnalysisJobService
         self._analysis_jobs = AnalysisJobService(self)
         self._last_batch_preset = None
@@ -1174,11 +1174,12 @@ class MainWindow(
         return drawer
 
     # ---- public toast helper ----
-    def toast(self, msg, level='info'):
+    def toast(self, msg, level='info', actions=()):
         """Show a transient acknowledgement toast at the bottom of the window.
 
         While the channel-editor drawer is modal and visible, paint on the
-        drawer instead — MainWindow's toast would sit *under* it.
+        drawer instead — MainWindow's toast would sit *under* it (without
+        ``actions``: the drawer's toast has no buttons).
         """
         if not msg:
             return
@@ -1190,7 +1191,7 @@ class MainWindow(
                 return
             finally:
                 self._toast_forwarding = False
-        self._toast.show_message(msg, level=level)
+        self._toast.show_message(msg, level=level, actions=actions)
 
     def _on_pin_feedback(self, message):
         """Surface P-key pin results on toast + status bar (D2)."""
@@ -1376,6 +1377,9 @@ class MainWindow(
 
     def _populate_recent_menu(self):
         self.toolbar.set_recent_entries(self._recent_files.all_entries())
+        # Choosing a recent file takes a moment: prepare the reader meanwhile,
+        # as the open dialog and a drag already do (review plan 2026-12-11 T7).
+        self._imports.prepare_open()
 
     def _clear_recent_files(self):
         self._recent_files.clear()
@@ -1439,6 +1443,7 @@ class MainWindow(
         self.navigator.file_activated.connect(self._on_file_activated)
         self.navigator.file_close_requested.connect(self._on_file_close_requested)
         self.navigator.file_group_close_requested.connect(self._close_files)
+        self.navigator.file_dbc_change_requested.connect(self._change_can_log_dbc)
         self.navigator.close_all_requested.connect(self._on_close_all_requested)
         self.navigator.files_attach_requested.connect(
             self._attach_files_from_drop

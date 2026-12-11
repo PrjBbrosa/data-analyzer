@@ -441,6 +441,13 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
         if len(detail) > MAX_RESOURCE_DETAIL_CHARS:
             detail = detail[-MAX_RESOURCE_DETAIL_CHARS:]
         outcome.update(code=kind, message=str(exc)[:MAX_RESOURCE_MESSAGE_CHARS], detail=detail)
+        if kind in ("dbc_input_error", "dbc_conflict") and getattr(exc, "path", None):
+            # The DBC file at fault, so the choice dialog marks its row.
+            outcome["dbc_path"] = str(exc.path)[:4096]
+        if kind == "dbc_conflict" and getattr(exc, "conflicts", None):
+            # Bounded list for the dialog and its "skip these messages" offer.
+            from mf4_analyzer.io.dbc_set import conflict_report
+            outcome["dbc_conflicts"] = conflict_report(exc.conflicts)
         if kind == "resource_limit" and envelope is not None:
             outcome["resource"] = envelope
         code = 1

@@ -288,6 +288,8 @@ if (-not $SkipInstall) {
 Write-Step "Recording Python and installed package versions"
 # Check both fresh and reused environments, including launches outside the repository.
 Invoke-LoggedNative -Executable $VenvPython -Arguments @("-c", "import sys, json; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from mf4_analyzer.io.asammdf_compat import preflight; Path(sys.argv[2]).write_text(json.dumps(preflight(strict=True), indent=2), encoding='utf-8')", $RepoRoot, (Join-Path $BuildEvidenceDir "asammdf-preflight.json"))
+# cantools is pinned to a range (>=42,<46); record the exact build version as evidence.
+Invoke-LoggedNative -Executable $VenvPython -Arguments @("-c", "import sys; from pathlib import Path; from importlib import metadata as m; v = next((d.version for d in m.distributions() if (d.metadata['Name'] or '').lower() == 'cantools'), 'not installed'); print('cantools', v); Path(sys.argv[1]).write_text(v + chr(10), encoding='utf-8')", (Join-Path $BuildEvidenceDir "cantools-version.txt"))
 Invoke-LoggedNative -Executable $VenvPython -Arguments @("-c", "import sys, platform; print(sys.executable); print(sys.version); print(platform.platform()); print(platform.machine())")
 Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "freeze", "--all")
 

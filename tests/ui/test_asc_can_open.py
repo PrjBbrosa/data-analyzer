@@ -14,6 +14,8 @@ from tests._helpers.blf_factory import (
 from tests.test_asc_can_loader import _write_early_unsupported_asc
 
 
+from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
+
 def test_load_one_routes_canoe_asc_with_dbc(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
 
@@ -24,12 +26,7 @@ def test_load_one_routes_canoe_asc_with_dbc(qtbot, qapp, tmp_path, monkeypatch):
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw, "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    stub_dbc_dialog(monkeypatch, mw, [dbc])
     mw._load_one(str(asc))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
@@ -46,12 +43,7 @@ def test_load_one_cancelled_dbc_leaves_canoe_asc_unopened(qtbot, qapp, tmp_path,
     asc = write_sample_asc(tmp_path / "log.asc", n=3)
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw, "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [])
+    stub_dbc_dialog(monkeypatch, mw, None)
     mw._load_one(str(asc))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
@@ -72,7 +64,9 @@ def test_tabular_asc_does_not_enter_can_log_dbc_path(qtbot, qapp, tmp_path, monk
         called.append(True)
         raise AssertionError("tabular .asc must not enter BLF/DBC resolve")
 
-    monkeypatch.setattr(mw, "_resolve_blf_dbc_paths", fail_resolve)
+    # The CAN-log chain starts with the scan; a tabular .asc never reaches it.
+    monkeypatch.setattr(mw, "_scan_can_log_steps", fail_resolve)
+    monkeypatch.setattr(mw, "_import_dbc_choice_steps", fail_resolve)
     mw._load_one(str(table))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
@@ -125,13 +119,7 @@ def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(qtbot,
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw,
-        "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    stub_dbc_dialog(monkeypatch, mw, [dbc])
     mw._load_one(str(asc))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw.save_project(proj)
@@ -144,17 +132,8 @@ def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(qtbot,
 
     mw2 = MainWindow()
     qtbot.addWidget(mw2)
-    monkeypatch.setattr(
-        mw2,
-        "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: False,
-        raising=False,
-    )
-
-    def fail_if_picker_opens(path):
-        raise AssertionError("project DBC binding should load without re-picking")
-
-    monkeypatch.setattr(mw2, "_prompt_blf_dbc", fail_if_picker_opens)
+    # No answers: the project's DBC binding must load without the dialog.
+    stub_dbc_dialog(monkeypatch, mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
 
@@ -183,12 +162,7 @@ def test_ui_fallback_reason_is_visible_when_opening_canoe_asc(qtbot,
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw, "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    stub_dbc_dialog(monkeypatch, mw, [dbc])
     mw._load_one(str(asc))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 

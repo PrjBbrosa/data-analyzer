@@ -1,0 +1,442 @@
+"""「选择 DBC」 dialog and the DBC library flows (review plan 2026-12-11 T3)."""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from mf4_analyzer.blf_dbc_choice import (
+    SOURCE_LIBRARY, SOURCE_NEARBY, DbcChoice, build_candidate_views,
+)
+from mf4_analyzer.blf_dbc_candidates import dbc_candidate_identity
+from mf4_analyzer.blf_dbc_library import DbcLibrary
+from mf4_analyzer.ui.widgets.dbc_choice_dialog import DbcChoiceDialog, _CandidateCard
+
+
+class _Settings(dict):
+    def value(self, key, default=None):
+        return self.get(key, default)
+
+    def setValue(self, key, value):
+        self[key] = value
+
+
+def _library():
+    settings = _Settings()
+    return DbcLibrary.load(lambda: settings, now=datetime.now)
+
+
+def _probe(strength, matched=100, total=100):
+    return SimpleNamespace(strength=strength, is_match=strength != "none",
+                           sampling_complete=True, total_frame_count=total,
+                           matched_frame_count=matched, matched_frame_id_count=3,
+                           signal_names=("A", "B"), sample_decode_success_ratio=matched / total)
+
+
+def _candidate(paths, *, probe=None, failure=None, sources=(SOURCE_NEARBY,), missing=()):
+    paths = [str(path) for path in paths]
+    return dict(paths=paths, identity=dbc_candidate_identity(paths), sources=set(sources),
+                probe=probe, failure=failure, probe_attempted=probe is not None or bool(failure),
+                missing=list(missing), recent_rank=0)
+
+
+def _dbc(tmp_path, name):
+    path = tmp_path / name
+    path.write_text('VERSION ""\n', encoding="ascii")
+    return str(path.resolve())
+
+
+def _dialog(qtbot, candidates, *, library=None, folder=None, picks=None, note=""):
+    picks = list(picks or [])
+    dialog = DbcChoiceDialog(
+        "log.blf", "1,000 帧 · 3 个 ID",
+        lambda: build_candidate_views(candidates, library, folder=folder),
+        library=library, folder=folder, note=note,
+        pick_files=lambda: picks.pop(0) if picks else [],
+    )
+    qtbot.addWidget(dialog)
+    return dialog
+
+
+def _cards(dialog):
+    return [item.widget() for item in
+            (dialog._cards_layout.itemAt(i) for i in range(dialog._cards_layout.count()))
+            if isinstance(item.widget(), _CandidateCard)]
+
+
+def test_strong_card_is_preselected_and_open_returns_it(qtbot, tmp_path):
+    weak = _candidate([_dbc(tmp_path, "weak.dbc")], probe=_probe("weak", 40))
+    strong = _candidate([_dbc(tmp_path, "vehicle.dbc")], probe=_probe("strong"))
+    dialog = _dialog(qtbot, [weak, strong])
+
+    cards = _cards(dialog)
+    assert [card.view.name for card in cards] == ["vehicle", "weak"]
+    assert cards[0].view.tag == "推荐" and cards[1].view.status_text == "部分 40%"
+    assert dialog._open.text() == "打开" and dialog._name.text() == "vehicle"
+
+    dialog._name.setText("整车")
+    dialog._open.click()
+    assert dialog.choice == DbcChoice("open", tuple(strong["paths"]), remember=True,
+                                      name="整车", rule=False)
+
+
+def test_weak_card_says_open_anyway_and_rule_needs_a_full_match(qtbot, tmp_path):
+    weak = _candidate([_dbc(tmp_path, "weak.dbc")], probe=_probe("weak", 40))
+    dialog = _dialog(qtbot, [weak], folder=tmp_path)
+
+    assert dialog._open.text() == "仍然打开"
+    assert not dialog._rule.isEnabled()
+
+
+def test_blocked_cards_are_grouped_and_cannot_be_opened(qtbot, tmp_path):
+    broken = _candidate([_dbc(tmp_path, "broken.dbc")],
+                        failure={"code": "dbc_conflict", "dbc_input_error": "0x123 定义不同",
+                                 "path": str(tmp_path / "broken.dbc")})
+    gone = _candidate([str(tmp_path / "gone.dbc")], missing=[str(tmp_path / "gone.dbc")])
+    dialog = _dialog(qtbot, [broken, gone])
+
+    cards = _cards(dialog)
+    assert [card.view.status_text for card in cards] == ["有冲突", "找不到文件"]
+    assert not dialog._open.isEnabled()
+    cards[1].picked.emit(cards[1].view.identity)
+    assert dialog._selected is None
+    # A conflict card can be selected to read its conflicts, never opened as is.
+    cards[0].picked.emit(cards[0].view.identity)
+    assert dialog._selected == cards[0].view.identity and not dialog._open.isEnabled()
+
+
+def test_conflict_panel_lists_folds_copies_and_offers_the_skip(qtbot, tmp_path):
+    from PyQt5.QtWidgets import QApplication
+
+    lines = [f"0x{0x100 + i:X} 有多个不同定义" for i in range(10)]
+    failure = {"code": "dbc_conflict", "dbc_input_error": "…", "path": "",
+               "conflicts": lines, "conflict_total": 11,
+               "conflict_keys": list(range(0x100, 0x10B)), "keys_complete": True}
+    pair = _candidate([_dbc(tmp_path, "a.dbc"), _dbc(tmp_path, "b.dbc")], failure=failure)
+    dialog = _dialog(qtbot, [pair])
+    _cards(dialog)[0].picked.emit(dialog._views[0].identity)
+
+    text = dialog._conflict_text.toPlainText().splitlines()
+    assert len(text) == 8 and text[0] == lines[0]
+    assert dialog._expand_button.text() == "展开其余 3 条"
+    dialog._on_expand_conflicts()
+    assert dialog._conflict_text.toPlainText().splitlines()[-1] == "另有 1 处未列出"
+    dialog._on_copy_conflicts()
+    assert QApplication.clipboard().text().count("\n") == 10
+
+    dialog._on_skip_conflicts(dialog._selected_view())
+    assert dialog.choice.action == "open" and dialog.choice.skip_conflicts
+    assert dialog.choice.paths == tuple(pair["paths"])
+
+
+def test_no_skip_offer_when_the_key_list_is_incomplete(qtbot, tmp_path):
+    failure = {"code": "dbc_conflict", "dbc_input_error": "…", "conflicts": ["x"],
+               "conflict_total": 1, "conflict_keys": [1], "keys_complete": False}
+    pair = _candidate([_dbc(tmp_path, "a.dbc")], failure=failure)
+    view = build_candidate_views([pair])[0]
+    assert view.state == "conflict" and view.skip_count == 0
+
+
+def test_an_incomplete_probe_is_selectable_and_says_so(qtbot, tmp_path):
+    """A probe that stopped early proved nothing: not a mismatch (moved from the sync chain)."""
+    probe = _probe("none")
+    probe.sampling_complete = False
+    view = build_candidate_views([_candidate([_dbc(tmp_path, "a.dbc")], probe=probe)])[0]
+    assert view.usable and view.state == "incomplete" and view.status_text == "未完成"
+
+
+def test_new_set_and_editing_files_come_back_as_probe_requests(qtbot, tmp_path):
+    a, b, c = (_dbc(tmp_path, name) for name in ("a.dbc", "b.dbc", "c.dbc"))
+    pair = _candidate([a, b], probe=_probe("strong"))
+    dialog = _dialog(qtbot, [pair], picks=[[c]])
+    dialog._on_add_files(dialog._selected_view())
+    assert dialog.choice.action == "probe" and dialog.choice.paths == (a, b, c)
+
+    dialog = _dialog(qtbot, [pair])
+    dialog._on_remove_file(dialog._selected_view(), b)
+    assert dialog.choice == DbcChoice("probe", (a,), remember=True, name="", rule=False)
+
+    dialog = _dialog(qtbot, [], picks=[[c]])
+    assert dialog._selected is None and not dialog._open.isEnabled()
+    dialog._on_new_set()
+    assert dialog.choice.action == "probe" and dialog.choice.paths == (c,)
+
+
+def test_menu_and_manage_page_edit_the_library(qtbot, tmp_path):
+    library = _library()
+    first = library.remember([_dbc(tmp_path, "first.dbc")])
+    second = library.remember([_dbc(tmp_path, "second.dbc")])
+    library.add_rule(second.id, tmp_path)
+    candidates = [_candidate(record.files, probe=_probe("strong"), sources=(SOURCE_LIBRARY,))
+                  for record in (first, second)]
+    dialog = _dialog(qtbot, candidates, library=library, folder=tmp_path)
+
+    assert dialog._selected_view().record_id == first.id and not dialog._rule.isChecked()
+    dialog._on_card_picked(dbc_candidate_identity(second.files))
+    view = dialog._selected_view()
+    assert view.record_id == second.id and view.has_rule
+    assert dialog._rule.isChecked() and dialog._manage_button.text() == "管理（2）"
+    dialog._on_pin(view)
+    assert library.get(view.record_id).pinned
+
+    dialog._show_manage()
+    assert dialog._stack.currentIndex() == 1
+    dialog._on_manage_drop_rule(second.id, library.get(second.id).folder_rules[0])
+    assert library.rule_for(tmp_path) is None
+    dialog._on_clear_unpinned()
+    assert [record.id for record in library.records] == [view.record_id]
+    dialog._show_choose()
+    assert dialog._stack.currentIndex() == 0
+
+
+def test_locating_a_missing_file_relocates_the_set_and_probes_it(qtbot, tmp_path):
+    library = _library()
+    gone = str(tmp_path / "gone.dbc")
+    record = library.remember([gone])
+    moved = _dbc(tmp_path, "moved.dbc")
+    candidate = _candidate([gone], missing=[gone], sources=(SOURCE_LIBRARY,))
+    dialog = _dialog(qtbot, [candidate], library=library, picks=[[moved]])
+
+    card = _cards(dialog)[0]
+    assert card.locate_button is not None
+    card.locate_button.click()
+    assert library.get(record.id).files == (moved,)
+    assert dialog.choice.action == "probe" and dialog.choice.paths == (moved,)
+
+
+# ---------------------------------------------------------------------------
+# Workflow: remembering, folder rules, toast, change DBC
+# ---------------------------------------------------------------------------
+
+can = pytest.importorskip("can", reason="python-can not installed (win32-gated)")
+pytest.importorskip("cantools", reason="cantools not installed")
+
+from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc  # noqa: E402
+from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
+
+
+@pytest.fixture
+def _local_broker(monkeypatch):
+    from mf4_analyzer.io import DataLoader
+    from mf4_analyzer.ui.main_window import import_coordinator
+
+    def run(method, path, *, kwargs=None, cancel_check=None, progress_callback=None,
+            limits=None, **_unused):
+        options = dict(kwargs or {})
+        if method == "probe_can_summary":
+            path = options.pop("summary")
+        return getattr(DataLoader, method)(path, **options)
+
+    monkeypatch.setattr(import_coordinator, "run_import", run)
+
+
+def _open(qtbot, window, path, **kwargs):
+    window._load_one(str(path), **kwargs)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+
+def test_remember_name_and_folder_rule_then_rule_opens_without_asking(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    dbc = write_two_message_dbc(elsewhere / "bus.dbc")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    first = write_sample_blf(logs / "a.blf", n=5)
+    second = write_sample_blf(logs / "b.blf", n=5, t_start=3.0)
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    stub_dbc_dialog(monkeypatch, window, DbcChoice("open", (str(dbc),), name="台架", rule=True))
+    _open(qtbot, window, first)
+    record = window._dbc_library.find([dbc])
+    assert record.name == "台架" and record.last_log == "a.blf"
+    assert window._dbc_library.rule_for(logs).id == record.id
+    assert "已用 台架 解码" in window._toast._msg.text()
+    assert window._toast.action_labels() == ["更换"]
+
+    stub_dbc_dialog(monkeypatch, window)  # the rule must not ask
+    _open(qtbot, window, second)
+    assert len(window.files) == 2
+    assert "自动使用 台架（logs 文件夹）" in window._toast._msg.text()
+    assert window._toast.action_labels() == ["更换", "不再自动"]
+    fd = window.files[sorted(window.files)[-1]]
+    assert fd.source_metadata["dbc_auto"] is True
+    assert fd.source_metadata["dbc_set_name"] == "台架"
+
+    window._toast._action_buttons[1].click()
+    assert window._dbc_library.rule_for(logs) is None
+    assert window._toast._msg.text() == "已取消自动，本次解码不变"
+
+
+def test_a_rule_whose_set_only_partly_matches_asks_and_says_why(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    from tests._helpers.blf_factory import write_engine_only_dbc
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    partial = write_engine_only_dbc(elsewhere / "engine.dbc")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    blf = write_sample_blf(logs / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    record = window._dbc_library.remember([partial])
+    window._dbc_library.add_rule(record.id, logs)
+
+    dialog = stub_dbc_dialog(monkeypatch, window, None)
+    _open(qtbot, window, blf)
+    assert dialog.calls[0]["note"] == "自动规则未生效：只部分匹配"
+    assert not window.files
+
+
+def test_unticking_remember_keeps_the_library_unchanged(qtbot, tmp_path, monkeypatch,
+                                                        _local_broker):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    dbc = write_two_message_dbc(elsewhere / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, DbcChoice("open", (str(dbc),), remember=False))
+    _open(qtbot, window, blf)
+    assert len(window.files) == 1 and window._dbc_library.records == []
+
+
+def test_a_set_with_missing_files_is_shown_not_probed_and_not_dropped(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    gone = tmp_path / "elsewhere" / "gone.dbc"
+    window._dbc_library.remember([gone])
+    assert window._auto_probe_dbc_sets(blf) == []
+
+    dialog = stub_dbc_dialog(monkeypatch, window, None)
+    _open(qtbot, window, blf)
+    card = dialog.view(0, "gone.dbc")
+    assert card.state == "missing" and card.record_id
+    assert window._dbc_library.find([gone]) is not None
+
+
+def test_two_partial_nearby_dbcs_are_offered_together(qtbot, tmp_path, monkeypatch,
+                                                      _local_broker):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    # Each nearby DBC defines one of the log's two messages.
+    (tmp_path / "engine.dbc").write_text(
+        'VERSION ""\n\nBU_: ECU\n\nBO_ 291 Engine: 8 ECU\n'
+        ' SG_ EngineSpeed : 0|16@1+ (1,0) [0|0] "rpm" ECU\n', encoding="ascii")
+    (tmp_path / "vehicle.dbc").write_text(
+        'VERSION ""\n\nBU_: ECU\n\nBO_ 256 Vehicle: 8 ECU\n'
+        ' SG_ Speed : 0|16@1+ (0.01,0) [0|0] "km/h" ECU\n', encoding="ascii")
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    dialog = stub_dbc_dialog(monkeypatch, window, "first")
+    _open(qtbot, window, blf)
+
+    combo = dialog.calls[0]["views"][0]
+    assert combo.tag in {"组合", "推荐"} and len(combo.paths) == 2
+    fd = next(iter(window.files.values()))
+    assert {"EngineSpeed", "Speed"} <= set(fd.channels)
+
+
+def test_change_dbc_from_the_file_card_replaces_the_source(qtbot, tmp_path, monkeypatch,
+                                                           _local_broker):
+    from mf4_analyzer.ui.file_navigator import _FileRow
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    dbc = write_two_message_dbc(elsewhere / "bus.dbc")
+    other = write_two_message_dbc(elsewhere / "other.dbc")
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, [dbc])
+    _open(qtbot, window, blf)
+    (old_fid,) = window.files
+    row = next(row for row in window.navigator.findChildren(_FileRow))
+    assert row._btn_dbc.text() == "DBC · bus"
+
+    dialog = stub_dbc_dialog(monkeypatch, window, [other])
+    row._on_dbc_change_clicked()
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert dialog.calls[0]["selected"] == dbc_candidate_identity([dbc])
+    assert old_fid not in window.files and len(window.files) == 1
+    fd = next(iter(window.files.values()))
+    assert fd.source_metadata["dbc_paths"] == [str(Path(other).resolve())]
+
+
+def test_skipping_conflicting_messages_decodes_the_rest_and_restores_from_the_project(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    import json
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    good = write_two_message_dbc(elsewhere / "bus.dbc")
+    rival = elsewhere / "rival.dbc"
+    rival.write_text('VERSION ""\n\nBU_: ECU\n\nBO_ 291 Rival: 8 ECU\n'
+                     ' SG_ R : 0|8@1+ (10,0) [0|0] "mm" ECU\n', encoding="ascii")
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    pair = (str(good), str(rival))
+    dialog = stub_dbc_dialog(monkeypatch, window, list(pair),
+                             DbcChoice("open", pair, skip_conflicts=True))
+    _open(qtbot, window, blf)
+
+    card = dialog.view(1, "rival.dbc")
+    assert card.state == "conflict" and card.skip_count == 1
+    fd = next(iter(window.files.values()))
+    assert "Speed" in fd.channels and "EngineSpeed" not in fd.channels
+    assert fd.source_metadata["dbc_excluded_keys"] == [0x123]
+    assert any("跳过了 1 条" in line and "0x123" in line
+               for line in fd.source_metadata["warnings"])
+
+    project = tmp_path / "s.tlproj"
+    window.save_project(project)
+    saved = json.loads(project.read_text(encoding="utf-8"))
+    assert saved["files"][0]["dbc_excluded_keys"] == [0x123]
+
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    stub_dbc_dialog(monkeypatch, restored)  # the saved skip must not ask again
+    restored.open_project(project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    fd = next(iter(restored.files.values()))
+    assert "Speed" in fd.channels and "EngineSpeed" not in fd.channels
+    assert fd.source_metadata["dbc_excluded_keys"] == [0x123]
+
+
+def test_candidates_dedupe_equivalent_sets_and_keep_missing_ones(qtbot, tmp_path, monkeypatch):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    a, b, c = (_dbc(tmp_path, name) for name in ("a.dbc", "b.dbc", "c.dbc"))
+    gone = str(tmp_path / "gone.dbc")
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_candidate_blf_dbc_paths",
+                        lambda _path: [[a, b], [b, a], [gone], [c]])
+
+    candidates = window._dbc_candidates(tmp_path / "x.blf")
+    assert [len(item["paths"]) for item in candidates] == [2, 1, 1]
+    assert [bool(item["missing"]) for item in candidates] == [False, True, False]
+    # Missing sets are never probed, so they do not use up the probe slots.
+    assert window._auto_dbc_candidate_sets(tmp_path / "x.blf") == [[a, b], [c]]

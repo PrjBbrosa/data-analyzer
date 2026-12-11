@@ -238,6 +238,10 @@ class ProjectFileRef:
     fs: float
     time_source: str
     dbc_refs: list = field(default_factory=list)  # list[ProjectPathRef]
+    # CAN frame keys the user chose to skip after a DBC conflict (review plan
+    # 2026-12-11 T4). Written only when non-empty; an older reader ignores it
+    # and meets the conflict again instead of misreading anything.
+    dbc_excluded_keys: list = field(default_factory=list)
     channel_order: list[str] = field(default_factory=list)
     time_axis_provenance: dict | None = None
     channel_edits: list = field(default_factory=list)
@@ -328,6 +332,8 @@ def _file_ref_to_json(ref: ProjectFileRef, schema: int = SCHEMA_VERSION) -> dict
             }
             for d in getattr(ref, "dbc_refs", [])
         ],
+        **({"dbc_excluded_keys": [int(key) for key in ref.dbc_excluded_keys]}
+           if getattr(ref, "dbc_excluded_keys", None) else {}),
         "channel_order": [
             str(name) for name in (getattr(ref, "channel_order", None) or [])
             if str(name).strip()
@@ -447,6 +453,10 @@ def load_project_from_json(path) -> ProjectDocument:
                     path_rel=d.get("path_rel"),
                 )
                 for d in f.get("dbc_refs", [])
+            ],
+            dbc_excluded_keys=[
+                int(key) for key in (f.get("dbc_excluded_keys") or [])
+                if isinstance(key, int) and not isinstance(key, bool)
             ],
             channel_order=[
                 str(name).strip()

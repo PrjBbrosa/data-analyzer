@@ -23,7 +23,10 @@ python-can==4.6.1
 # python-can 4.6.1 (BLF reader) declares wrapt~=1.10, which excludes wrapt 2.
 wrapt<2
 pya2ldb==1.0.332  # A2L 解析（import 名是 pya2l）— frozen/source contract pin
-cantools>=39
+# cantools >=45.2 merges DBC attributes across files; TraceLab parses each DBC
+# on its own (io/dbc_set.py), so both sides of 45.2 decode alike. Upper bound
+# keeps an unreviewed major out of the frozen build.
+cantools>=42,<46
 textparser
 
 # Stage 8 - Vector/XCP backend (Windows-only)

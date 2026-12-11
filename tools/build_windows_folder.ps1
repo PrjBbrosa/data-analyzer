@@ -85,6 +85,9 @@ if (-not $SkipInstall) {
 New-Item -ItemType Directory -Force -Path $EvidenceDir, $BuildEvidenceDir | Out-Null
 & $VenvPython -c "import sys, json; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from mf4_analyzer.io.asammdf_compat import preflight; Path(sys.argv[2]).write_text(json.dumps(preflight(strict=True), indent=2), encoding='utf-8')" $RepoRoot (Join-Path $BuildEvidenceDir "asammdf-preflight.json")
 if ($LASTEXITCODE -ne 0) { throw "asammdf preflight failed; check the installed version and array probe" }
+# cantools is pinned to a range (>=42,<46); record the exact build version as evidence.
+& $VenvPython -c "import sys; from pathlib import Path; from importlib import metadata as m; v = next((d.version for d in m.distributions() if (d.metadata['Name'] or '').lower() == 'cantools'), 'not installed'); print('cantools', v); Path(sys.argv[1]).write_text(v + chr(10), encoding='utf-8')" (Join-Path $BuildEvidenceDir "cantools-version.txt")
+if ($LASTEXITCODE -ne 0) { throw "cantools version probe failed" }
 & $VenvPython $RuntimeVerifier --json (Join-Path $EvidenceDir "build-api-contract.json")
 if ($LASTEXITCODE -ne 0) { throw "Pinned Vector/XCP runtime contract failed before packaging" }
 

@@ -10,6 +10,8 @@ from mf4_analyzer.ui.drawers.batch.sheet import BatchSheet
 from mf4_analyzer.ui.main_window._project_io_mixin import ProjectIOMixin
 
 
+from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
+
 def _ready_if_dbc(path, context=None):
     ctx = dict(context or {})
     if ctx.get("dbc_paths"):
@@ -144,46 +146,6 @@ def test_batch_blf_reuses_existing_context_without_new_dialog(qtbot, tmp_path, m
 
     assert calls == []
     assert sheet._source_context["dbc_paths"] == [dbc]
-
-
-def test_resolve_blf_dbc_paths_for_batch_single_delegates_to_resolve():
-    class Host(ProjectIOMixin):
-        def __init__(self):
-            self.calls = []
-
-        def _resolve_blf_dbc_paths(self, path, *, frames=None, progress_callback=None):
-            self.calls.append(str(path))
-            return ["/x.dbc"]
-
-        def _ask_blf_batch_dbc_action(self, paths):
-            raise AssertionError("single BLF must not ask batch action")
-
-    host = Host()
-    assert host.resolve_blf_dbc_paths_for_batch(["/a.blf"]) == ["/x.dbc"]
-    assert host.calls == ["/a.blf"]
-
-
-def test_resolve_blf_dbc_paths_for_batch_multi_batch_action():
-    class Host(ProjectIOMixin):
-        def __init__(self):
-            self.action = "batch"
-
-        def _ask_blf_batch_dbc_action(self, paths):
-            assert len(paths) == 2
-            return self.action
-
-        def _choose_blf_dbc_with_retry(self, path, *, frames=None, progress_callback=None):
-            return ["/batch.dbc"]
-
-        def _resolve_blf_dbc_paths(self, path, *, frames=None, progress_callback=None):
-            return ["/one.dbc"]
-
-    host = Host()
-    assert host.resolve_blf_dbc_paths_for_batch(["/a.blf", "/b.blf"]) == ["/batch.dbc"]
-    host.action = "individual"
-    assert host.resolve_blf_dbc_paths_for_batch(["/a.blf", "/b.blf"]) == ["/one.dbc"]
-    host.action = "cancel"
-    assert host.resolve_blf_dbc_paths_for_batch(["/a.blf", "/b.blf"]) is None
 
 
 def test_batch_disk_canoe_asc_resolves_dbc_via_parent_facade(qtbot, tmp_path, monkeypatch):
@@ -340,11 +302,12 @@ def test_real_parent_dbc_intake_resumes_after_supervisor(qtbot, tmp_path, monkey
             assert release.wait(3)
             return []
         assert method == 'probe_can_summary'
-        return SimpleNamespace(is_match=True)
+        return SimpleNamespace(is_match=True, strength='strong')
 
     sheet._dbc_imports.broker = broker
+    open(dbc, 'w').close()
     monkeypatch.setattr(window, '_candidate_blf_dbc_paths', lambda _path: [[dbc]])
-    monkeypatch.setattr(window, '_ask_blf_dbc_candidate_action', lambda *_args: 'use')
+    stub_dbc_dialog(monkeypatch, window, 'first')
     monkeypatch.setattr(sheet._input_panel._file_list._source_registry, 'availability_for', _ready_if_dbc)
     monkeypatch.setattr(sheet._input_panel._file_list._source_registry, 'probe_sources', _probe_ok)
     timer = QTimer(sheet)

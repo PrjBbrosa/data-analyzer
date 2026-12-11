@@ -6,6 +6,8 @@ import pytest
 from mf4_analyzer import app_meta
 
 
+from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
+
 def test_app_meta_constants():
     assert app_meta.APP_VERSION == "v8.5.1"
     assert app_meta.WINDOW_TITLE == "TraceLab v8.5.1"
@@ -1214,13 +1216,7 @@ def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw,
-        "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    stub_dbc_dialog(monkeypatch, mw, [dbc])
     mw._load_one(str(blf))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw.save_project(proj)
@@ -1233,17 +1229,8 @@ def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
 
     mw2 = MainWindow()
     qtbot.addWidget(mw2)
-    monkeypatch.setattr(
-        mw2,
-        "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: False,
-        raising=False,
-    )
-
-    def fail_if_picker_opens(path):
-        raise AssertionError("project DBC binding should load without re-picking")
-
-    monkeypatch.setattr(mw2, "_prompt_blf_dbc", fail_if_picker_opens)
+    # No answers: the project's DBC binding must load without the dialog.
+    stub_dbc_dialog(monkeypatch, mw2)
     mw2.open_project(proj)
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
 

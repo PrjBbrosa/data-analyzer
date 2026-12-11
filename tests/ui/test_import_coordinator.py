@@ -10,6 +10,8 @@ from PyQt5.QtWidgets import QWidget
 from mf4_analyzer.ui.main_window.import_coordinator import ImportCall, ImportCoordinator
 
 
+from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
+
 def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot):
     host = QWidget()
     qtbot.addWidget(host)
@@ -739,6 +741,8 @@ def test_cancel_stays_up_until_reap_and_the_next_import_is_not_cancelled(qtbot, 
 def test_can_candidate_after_auto_probe_budget_is_selectable(qtbot, monkeypatch, tmp_path):
     from types import SimpleNamespace
     sets = [[str(tmp_path / f'{i}.dbc')] for i in range(4)]
+    for (dbc,) in sets:
+        open(dbc, 'w').close()
     probed = []
 
     def broker(method, path, *, kwargs, **unused):
@@ -758,16 +762,13 @@ def test_can_candidate_after_auto_probe_budget_is_selectable(qtbot, monkeypatch,
 
     window, errors = _main_window(qtbot, monkeypatch, broker)
     monkeypatch.setattr(window, '_candidate_blf_dbc_paths', lambda path: sets)
-    selected = []
-
-    def choose(path, candidates):
-        selected.extend(candidates)
-        return sets[3]
-
-    monkeypatch.setattr(window, '_ask_multiple_blf_dbc_candidates', choose)
+    dialog = stub_dbc_dialog(monkeypatch, window, sets[3])
     window._load_one(tmp_path / 'sample.blf')
     qtbot.waitUntil(lambda: not window._imports.busy)
-    assert len(selected) == 4
+    views = dialog.calls[0]['views']
+    assert len(views) == 4
+    # Past AUTO_PROBE_LIMIT a candidate is shown unverified, not dropped.
+    assert [view.state for view in views].count('unverified') == 1
     assert probed == sets
     assert len(window.files) == 1 and not errors
 
@@ -1763,6 +1764,18 @@ def _close_prewarm():
             prewarm._thread.join(timeout=10)
 
 
+def test_opening_the_recent_menu_prepares_the_reader(qtbot, monkeypatch):
+    """Review plan 2026-12-11 T7: the recent menu warms the reader like the open dialog."""
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    calls = []
+    monkeypatch.setattr(window._imports, "prepare_open", lambda: calls.append(1))
+    window.toolbar.recent_menu_about_to_show.emit()
+    assert calls == [1]
+
+
 @pytest.mark.parametrize("phase", ["preparing", "ready"])
 def test_hiding_the_window_reaps_the_idle_reader(qtbot, monkeypatch, _close_prewarm, phase):
     window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
@@ -1983,7 +1996,7 @@ def test_can_open_arms_the_decode_reader_at_the_scan_and_hands_it_to_the_decode(
 ):
     window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
         qtbot, monkeypatch, tmp_path)
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda *a, **k: "use")
+    stub_dbc_dialog(monkeypatch, window, "first")
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -2006,8 +2019,7 @@ def test_user_chosen_dbc_probe_rearms_and_the_decode_still_gets_the_reader(
 ):
     window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
         qtbot, monkeypatch, tmp_path, auto=False)
-    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *a, **k: True)
-    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    stub_dbc_dialog(monkeypatch, window, [dbc])
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -2022,8 +2034,7 @@ def test_user_chosen_dbc_probe_rearms_and_the_decode_still_gets_the_reader(
 def test_cancelled_dbc_dialog_discards_the_decode_reader(qtbot, monkeypatch, tmp_path):
     window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
         qtbot, monkeypatch, tmp_path, auto=False)
-    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *a, **k: True)
-    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [])
+    stub_dbc_dialog(monkeypatch, window, None)
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -2064,7 +2075,7 @@ def test_closing_waits_for_a_running_decode_reader_thread(qtbot, monkeypatch, tm
 def test_ordinary_and_restore_calls_do_not_arm_the_decode_reader(qtbot, monkeypatch, tmp_path):
     window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
         qtbot, monkeypatch, tmp_path)
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda *a, **k: "use")
+    stub_dbc_dialog(monkeypatch, window, "first")
     imports = window._imports
     offered = []
 
@@ -2124,7 +2135,7 @@ def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _clos
     monkeypatch.setattr(process, "_launch_worker", record_name)
     write_two_message_dbc(tmp_path / "bus.dbc")
     blf = write_sample_blf(tmp_path / "log.blf", n=5)
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda *a, **k: "use")
+    stub_dbc_dialog(monkeypatch, window, "first")
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not imports.busy, timeout=60000)

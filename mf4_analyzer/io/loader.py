@@ -1029,8 +1029,13 @@ class DataLoader:
         return sets
 
     @staticmethod
-    def probe_can_summary(summary, dbc_paths, progress_callback=None, cancel_check=None):
-        """Probe a DBC set against a scan summary; never rereads the file."""
+    def probe_can_summary(summary, dbc_paths, progress_callback=None, cancel_check=None,
+                          excluded_keys=None):
+        """Probe a DBC set against a scan summary; never rereads the file.
+
+        ``excluded_keys``: frame keys to treat as undefined (conflicting
+        messages the user chose to skip).
+        """
         from .blf_format import _probe_blf_dbc_summary
         from .can_columns import CanLogSummary
 
@@ -1043,11 +1048,12 @@ class DataLoader:
             list(dbc_paths or []),
             progress_callback=progress_callback,
             cancel_check=cancel_check,
+            excluded_keys=tuple(excluded_keys or ()),
         )
 
     @staticmethod
     def load_can_log(fp, dbc_paths=None, fingerprint=None, progress_callback=None,
-                     cancel_check=None):
+                     cancel_check=None, excluded_keys=None):
         """Second stage: read the log again and decode it (same result as :meth:`load_blf`).
 
         ``fingerprint`` is the one :meth:`scan_can_log` recorded; a file that
@@ -1059,11 +1065,12 @@ class DataLoader:
             raise ValueError(CAN_LOG_CHANGED_MESSAGE)
         return DataLoader._load_can_columns(
             fp, dbc_paths, progress_callback=progress_callback, cancel_check=cancel_check,
-            fingerprint=fingerprint,
+            fingerprint=fingerprint, excluded_keys=excluded_keys,
         )
 
     @staticmethod
-    def _load_can_columns(fp, dbc_paths, *, progress_callback, cancel_check, fingerprint=None):
+    def _load_can_columns(fp, dbc_paths, *, progress_callback, cancel_check, fingerprint=None,
+                          excluded_keys=None):
         from .blf_format import _decode_blf_columns, _emit_progress, _raw_blf_columns
         from .can_columns import file_fingerprint
 
@@ -1085,6 +1092,7 @@ class DataLoader:
             return _decode_blf_columns(
                 columns, list(dbc_paths), t0,
                 progress_callback=map_decode, cancel_check=cancel_check,
+                excluded_keys=tuple(excluded_keys or ()),
             )
         return _raw_blf_columns(columns, t0, progress_callback=map_decode)
 

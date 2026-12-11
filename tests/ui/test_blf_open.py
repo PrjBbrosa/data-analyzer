@@ -14,6 +14,7 @@ from tests._helpers.blf_factory import (  # noqa: E402
     write_sample_blf,
     write_two_message_dbc,
 )
+from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
 
 
 def _summary(frames):
@@ -39,17 +40,13 @@ def test_load_one_routes_blf_with_dbc(qtbot, qapp, tmp_path, monkeypatch):
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    # stub the chained DBC dialog: pick our DBC
-    monkeypatch.setattr(
-        mw, "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    # No DBC nearby: the dialog offers no card and the user picks one.
+    dialog = stub_dbc_dialog(monkeypatch, mw, [dbc])
     mw._load_one(str(blf))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
     assert len(mw.files) == 1
+    assert dialog.calls[0]["views"] == []
     fd = next(iter(mw.files.values()))
     assert "EngineSpeed" in fd.channels
     assert "Speed" in fd.channels
@@ -62,12 +59,7 @@ def test_load_one_cancelled_dbc_selection_leaves_blf_unopened(qtbot, qapp, tmp_p
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw, "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [])
+    stub_dbc_dialog(monkeypatch, mw, None)
     mw._load_one(str(blf))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
@@ -106,31 +98,19 @@ def test_load_one_reuses_matching_session_dbc_after_confirmation(qtbot, qapp, tm
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw, "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    stub_dbc_dialog(monkeypatch, mw, [dbc])
     mw._load_one(str(blf1))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     assert len(mw.files) == 1
 
-    monkeypatch.setattr(
-        mw,
-        "_ask_blf_dbc_candidate_action",
-        lambda path, candidate: "use",
-        raising=False,
-    )
-
-    def fail_if_picker_opens(path):
-        raise AssertionError("matching remembered DBC should be confirmed, not re-picked")
-
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", fail_if_picker_opens)
+    # The remembered set comes back as a recommended card, not the picker.
+    dialog = stub_dbc_dialog(monkeypatch, mw, "first")
     mw._load_one(str(blf2))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
     assert len(mw.files) == 2
+    card = dialog.view(0, "bus.dbc")
+    assert card.state == "strong" and card.tag == "推荐" and card.record_id
     assert all("EngineSpeed" in fd.channels for fd in mw.files.values())
 
 
@@ -155,269 +135,65 @@ def test_load_one_reuses_persisted_recent_dbc_after_restart(qtbot, qapp, tmp_pat
 
     mw = MainWindow()
     qtbot.addWidget(mw)
-    monkeypatch.setattr(
-        mw,
-        "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: True,
-        raising=False,
-    )
-    monkeypatch.setattr(mw, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    stub_dbc_dialog(monkeypatch, mw, [dbc])
     mw._load_one(str(blf1))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     assert len(mw.files) == 1
 
     mw2 = MainWindow()
     qtbot.addWidget(mw2)
-    monkeypatch.setattr(
-        mw2,
-        "_ask_blf_dbc_candidate_action",
-        lambda path, candidate: "use",
-        raising=False,
-    )
-    monkeypatch.setattr(
-        mw2,
-        "_ask_open_blf_dbc_dialog",
-        lambda *args, **kwargs: False,
-        raising=False,
-    )
-
-    def fail_if_picker_opens(path):
-        raise AssertionError("persisted matching DBC should be confirmed, not re-picked")
-
-    monkeypatch.setattr(mw2, "_prompt_blf_dbc", fail_if_picker_opens)
+    dialog = stub_dbc_dialog(monkeypatch, mw2, "first")
     mw2._load_one(str(blf2))
     qtbot.waitUntil(lambda: not mw2._imports.busy, timeout=15000)
 
     assert len(mw2.files) == 1
+    assert dialog.view(0, "bus.dbc").tag == "推荐"
     fd = next(iter(mw2.files.values()))
     assert "EngineSpeed" in fd.channels
 
 
-def test_validated_dbc_survives_a_large_log_with_a_rare_matched_id(
+def test_a_supplied_dbc_with_a_rarely_seen_id_opens_without_asking(
     qtbot, qapp, tmp_path, monkeypatch,
 ):
-    """P0-1 downstream: a project-restored DBC binding must not be dropped.
+    """P0-1 downstream, on the async chain (review plan T5 moved it here).
 
-    ``_validated_blf_dbc_paths`` returned ``None`` for this shape, which
-    silently discarded the DBC binding on project restore and made batch
-    intake raise "CAN 日志与所选 DBC 不匹配".
+    A project-restored set whose only id is rare in a large log must not be
+    dropped: the discovery sample proves the match, so no dialog opens.
     """
+    import pandas as pd
     from mf4_analyzer.io.loader import DataLoader
     from mf4_analyzer.ui.main_window import MainWindow
 
     dbc = write_engine_only_dbc(tmp_path / "engine.dbc")
-    frames = make_can_frames([
+    blf = tmp_path / "sample.blf"
+    blf.write_bytes(b"BLF")
+    summary = _summary(make_can_frames([
         (1, 0x777, b"\x00"),
         (1, 0x123, engine_payload()),
         (29_998, 0x777, b"\x00"),
-    ])
+    ]))
+    loads = []
 
+    def scan(_fp, probe_dbc_sets=None, **_kwargs):
+        probes = [DataLoader.probe_can_summary(summary, paths) for paths in probe_dbc_sets or ()]
+        return {"summary": summary, "probes": probes} if probe_dbc_sets else summary
+
+    def load(_fp, dbc_paths=None, **_kwargs):
+        loads.append(list(dbc_paths))
+        return pd.DataFrame({"Time": [0.0, 1.0], "EngineSpeed": [800.0, 900.0]}), \
+            ["EngineSpeed"], {"EngineSpeed": "rpm"}
+
+    monkeypatch.setattr(DataLoader, "scan_can_log", staticmethod(scan))
+    monkeypatch.setattr(DataLoader, "load_can_log", staticmethod(load))
     window = MainWindow()
     qtbot.addWidget(window)
-    # The sync chain reads the file through probe_blf_dbc; serve it the scan
-    # summary of the in-memory frames instead of writing a 30k-frame BLF.
-    monkeypatch.setattr(
-        DataLoader, "probe_blf_dbc",
-        staticmethod(lambda _fp, paths, **kwargs: DataLoader.probe_can_summary(
-            _summary(frames), paths, **kwargs)),
-    )
-    validated = window._validated_blf_dbc_paths(tmp_path / "sample.blf", [str(dbc)])
+    stub_dbc_dialog(monkeypatch, window)  # must not ask
 
-    assert validated == [str(dbc)]
+    window._load_one(str(blf), blf_dbc_paths=[str(dbc)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
-
-def test_format_blf_dbc_candidate_uses_sample_copy_not_fake_exact_frames(
-    qtbot, qapp, tmp_path,
-):
-    """§4.1: a full scan must not be labelled a sample, and the two
-    different "match" numbers must not share one word."""
-    import re
-    from mf4_analyzer.io.loader import DataLoader
-    from mf4_analyzer.ui.main_window import MainWindow
-
-    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
-    blf = write_sample_blf(tmp_path / "log.blf", n=5)
-    probe = DataLoader.probe_blf_dbc(str(blf), [str(dbc)])
-    window = MainWindow()
-    qtbot.addWidget(window)
-    text = window._format_blf_dbc_candidate({
-        "paths": [str(dbc)],
-        "probe": probe,
-    })
-
-    assert re.search(r"帧\s+\d+/\d+", text) is None
-    # 10 frames is far below the decode cap: this really was a full decode.
-    assert probe.sampling_strategy == "complete"
-    assert "完整解码" in text
-    assert "抽样解码" not in text
-    # matched_frame_count counts ID hits, not decode successes.
-    assert "ID 命中" in text
-    assert "完整匹配" not in text
-
-
-def test_format_blf_dbc_candidate_says_sampled_when_the_scan_was_sampled(
-    qtbot, qapp, tmp_path,
-):
-    from mf4_analyzer.io.loader import DataLoader
-    from mf4_analyzer.ui.main_window import MainWindow
-
-    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
-    frames = make_sampled_can_frames()
-    probe = _frame_probe(frames, [str(dbc)])
-    window = MainWindow()
-    qtbot.addWidget(window)
-    text = window._format_blf_dbc_candidate({
-        "paths": [str(dbc)],
-        "probe": probe,
-    })
-
-    assert probe.sampling_strategy != "complete"
-    assert "抽样解码" in text
-    assert "完整解码" not in text
-
-
-def test_incomplete_candidate_is_selectable_and_says_probe_did_not_finish(
-    qtbot, qapp, tmp_path, monkeypatch,
-):
-    """§4.1: a cancelled probe must not be presented (or filtered) as a
-    mismatch — the user still has to be able to pick that DBC."""
-    from mf4_analyzer.blf_dbc_candidates import candidate_status
-    from mf4_analyzer.io.loader import DataLoader
-    from mf4_analyzer.ui.main_window import MainWindow
-    from mf4_analyzer.ui.main_window import _project_io_mixin as project_io_mixin
-
-    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
-    frames = make_can_frames([(20_000, 0x123, engine_payload())])
-    probe = _frame_probe(
-        frames, [str(dbc)], cancel_check=lambda: True,
-    )
-    assert probe.sampling_complete is False
-
-    window = MainWindow()
-    qtbot.addWidget(window)
-    window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
-    monkeypatch.setattr(
-        project_io_mixin.DataLoader,
-        "probe_blf_dbc",
-        staticmethod(lambda *_args, **_kwargs: probe),
-    )
-
-    candidates = window._probe_blf_dbc_candidates(tmp_path / "sample.blf")
-
-    assert len(candidates) == 1, "incomplete must survive the selectable filter"
-    assert candidate_status(candidates[0]) == "incomplete"
-    text = window._format_blf_dbc_candidate(candidates[0])
-    assert "未完成" in text
-    assert "不匹配" not in text
-    assert "已取消" in text
-
-
-def test_candidate_probe_hands_the_loader_a_live_cancel_check(
-    qtbot, qapp, tmp_path, monkeypatch,
-):
-    """§4.1: closing the window mid-probe must actually stop the probe."""
-    from mf4_analyzer.ui.main_window import MainWindow
-    from mf4_analyzer.ui.main_window import _project_io_mixin as project_io_mixin
-
-    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
-    seen = {}
-
-    def probe_frames(_frames, paths, *, cancel_check=None, **_kwargs):
-        seen["cancel_check"] = cancel_check
-        seen["before"] = cancel_check()
-        window.close()
-        seen["after"] = cancel_check()
-        return None
-
-    monkeypatch.setattr(
-        project_io_mixin.DataLoader,
-        "probe_blf_dbc",
-        staticmethod(probe_frames),
-    )
-    window = MainWindow()
-    qtbot.addWidget(window)
-    window.show()
-    window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
-    window._probe_blf_dbc_candidates(tmp_path / "sample.blf")
-
-    assert callable(seen["cancel_check"])
-    assert seen["before"] is False
-    assert seen["after"] is True
-
-
-def test_top3_probes_all_candidates_and_selects_better_second(
-    qapp, tmp_path, monkeypatch,
-):
-    import re
-    from mf4_analyzer.blf_dbc_candidates import candidate_status
-    from mf4_analyzer.io.blf_format import BlfDbcProbe
-    from mf4_analyzer.ui.main_window import _project_io_mixin as project_io_mixin
-
-    subject = object.__new__(project_io_mixin.ProjectIOMixin)
-    dbcs = []
-    for name in ("first.dbc", "better.dbc", "third.dbc"):
-        path = tmp_path / name
-        path.touch()
-        dbcs.append(str(path))
-    subject._candidate_blf_dbc_paths = lambda _path: [[path] for path in dbcs]
-    monkeypatch.setattr(
-        project_io_mixin,
-        "load_dbc_frame_ids",
-        lambda paths: {1, 2, 3},
-        raising=False,
-    )
-    probes = []
-
-    def stub_probe(dbc_path, *, matched_frames, decoded, signals, matched_ids):
-        """Real BlfDbcProbe: a new probe field cannot silently default here."""
-        return BlfDbcProbe(
-            dbc_paths=(dbc_path,),
-            total_frame_count=1000,
-            total_frame_id_count=3,
-            matched_frame_count=matched_frames,
-            matched_frame_id_count=matched_ids,
-            decode_sample_count=100,
-            sampled_matched_frame_count=decoded,
-            decoded_sample_count=decoded,
-            signal_names=signals,
-            sampling_strategy="stratified_front_mid_tail",
-            sampling_complete=True,
-        )
-
-    def probe_frames(_frames, paths, **_kwargs):
-        probes.append(tuple(paths))
-        if paths[0] == dbcs[0]:
-            return stub_probe(
-                paths[0], matched_frames=800, decoded=85,
-                signals=("a", "b"), matched_ids=3,
-            )
-        if paths[0] == dbcs[1]:
-            return stub_probe(
-                paths[0], matched_frames=950, decoded=99,
-                signals=("a", "b", "c"), matched_ids=3,
-            )
-        return stub_probe(
-            paths[0], matched_frames=200, decoded=20,
-            signals=("a",), matched_ids=1,
-        )
-
-    monkeypatch.setattr(
-        project_io_mixin.DataLoader,
-        "probe_blf_dbc",
-        staticmethod(probe_frames),
-    )
-    candidates = subject._probe_blf_dbc_candidates(tmp_path / "sample.blf")
-
-    assert len(probes) == 3
-    assert candidate_status(candidates[0]) == "strong"
-    assert candidates[0]["paths"][0] == dbcs[1]
-    text = subject._format_blf_dbc_candidate(candidates[0])
-    # A stratified probe must say so, name the ID-hit line for what it is,
-    # and never print a bare "帧 n/m" that reads as an exact decode count.
-    assert "抽样解码 99/100 (99%)" in text
-    assert "ID 命中 950/1000" in text
-    assert "完整解码" not in text
-    assert re.search(r"帧\s+\d+/\d+", text) is None
+    assert loads == [[str(dbc.resolve())]] or loads == [[str(dbc)]]
+    assert len(window.files) == 1
 
 
 def _record_broker_calls(monkeypatch):
@@ -449,11 +225,7 @@ def test_auto_matched_open_is_one_scan_with_probes_then_one_load(
     calls = _record_broker_calls(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    offered = []
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action",
-                        lambda path, candidate: offered.append(candidate) or "use")
-    monkeypatch.setattr(window, "_prompt_blf_dbc",
-                        lambda path: pytest.fail("an auto-matched DBC must not open the picker"))
+    dialog = stub_dbc_dialog(monkeypatch, window, "first")
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -461,8 +233,8 @@ def test_auto_matched_open_is_one_scan_with_probes_then_one_load(
     assert [method for method, _kwargs in calls] == ["scan_can_log", "load_can_log"]
     assert calls[0][1]["probe_dbc_sets"] == [[str(dbc.resolve())]]
     assert calls[1][1]["dbc_paths"] == [str(dbc.resolve())]
-    assert offered and offered[0]["probe"].is_match
-    assert offered[0]["probe"].strength == "strong"
+    assert dialog.calls[0]["views"][0].state == "strong"
+    assert dialog.calls[0]["views"][0].tag == "推荐"
     fd = next(iter(window.files.values()))
     assert "EngineSpeed" in fd.channels
 
@@ -481,9 +253,7 @@ def test_chosen_dbc_after_auto_probe_is_still_validated_by_a_probe_call(
     calls = _record_broker_calls(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action",
-                        lambda path, candidate: "choose")
-    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(chosen)])
+    stub_dbc_dialog(monkeypatch, window, [chosen])
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -591,7 +361,7 @@ def test_can_decode_over_the_budget_is_refused_before_the_decode_child(
     shown = _capture_resource_dialogs(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda path, candidate: "use")
+    stub_dbc_dialog(monkeypatch, window, "first")
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -656,7 +426,7 @@ def test_decode_child_budget_refusal_reads_like_the_pre_check(
     shown = _capture_resource_dialogs(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action", lambda path, candidate: "use")
+    stub_dbc_dialog(monkeypatch, window, "first")
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -692,7 +462,8 @@ def _child_style_dbc_errors(monkeypatch):
         try:
             return served(method, path, **options)
         except DbcInputError as exc:
-            raise ImportProcessError(exc.code, str(exc), stage="parse") from exc
+            raise ImportProcessError(exc.code, str(exc), stage="parse",
+                                     path=getattr(exc, "path", None)) from exc
 
     monkeypatch.setattr(import_coordinator, "run_import", run)
 
@@ -719,11 +490,7 @@ def test_unreadable_nearby_candidate_is_skipped_without_an_error(
     critical = _no_generic_error_boxes(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    offered = []
-    monkeypatch.setattr(window, "_ask_blf_dbc_candidate_action",
-                        lambda path, candidate: offered.append(candidate) or "use")
-    monkeypatch.setattr(window, "_ask_multiple_blf_dbc_candidates",
-                        lambda path, candidates: offered.extend(candidates) or candidates[0]["paths"])
+    dialog = stub_dbc_dialog(monkeypatch, window, "first")
     monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
                         lambda *args: pytest.fail("automatic candidates never ask"))
 
@@ -731,9 +498,12 @@ def test_unreadable_nearby_candidate_is_skipped_without_an_error(
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
     assert not critical
-    # The broken file was a real candidate: probed in the scan, then dropped.
+    # The broken file was a real candidate: probed in the scan, then shown
+    # as a card that cannot open, with the reason (review plan T3).
     assert any("broken.dbc" in " ".join(paths) for paths in calls[0][1]["probe_dbc_sets"])
-    assert offered and all("broken.dbc" not in " ".join(c["paths"]) for c in offered)
+    broken = dialog.view(0, "broken.dbc")
+    assert broken.state == "unreadable" and not broken.usable
+    assert dialog.calls[0]["views"][-1] is broken
     assert calls[-1][0] == "load_can_log"
     assert "broken.dbc" not in " ".join(calls[-1][1]["dbc_paths"])
     fd = next(iter(window.files.values()))
@@ -757,20 +527,16 @@ def test_chosen_unreadable_dbc_names_the_file_and_a_new_choice_opens(
     critical = _no_generic_error_boxes(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    picks = [[str(broken)], [str(good)]]
-    asked = []
-    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *args, **kwargs: True)
-    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.pop(0))
-    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
-                        lambda path, chosen, failure: asked.append((chosen, failure)) or "retry")
+    dialog = stub_dbc_dialog(monkeypatch, window, [broken], [good])
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
     assert not critical
-    (chosen, failure), = asked
-    assert chosen == [str(broken)]
-    assert failure["code"] == "dbc_input_error" and "broken.dbc" in failure["dbc_input_error"]
+    # The second showing names the file and why, on its card.
+    card = dialog.view(1, "broken.dbc")
+    assert card.state == "unreadable" and "broken.dbc" in card.failure_text
+    assert card.failure_path == str(broken)
     assert [method for method, _kwargs in calls] == [
         "scan_can_log", "probe_can_summary", "probe_can_summary", "load_can_log"]
     assert len(window.files) == 1
@@ -791,19 +557,15 @@ def test_a_supplied_dbc_set_that_became_unreadable_says_why_before_the_picker(
     critical = _no_generic_error_boxes(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    asked = []
-    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
-                        lambda path, chosen, failure: asked.append((chosen, failure)) or "retry")
-    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog",
-                        lambda *args, **kwargs: pytest.fail("the reason was already shown"))
-    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(good)])
+    dialog = stub_dbc_dialog(monkeypatch, window, [good])
 
     window._load_one(str(blf), blf_dbc_paths=[str(broken)])
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
     assert not critical
-    (chosen, failure), = asked
-    assert chosen == [str(broken)] and "bound.dbc" in failure["dbc_input_error"]
+    card = dialog.view(0, "bound.dbc")
+    assert card.tag == "工程" and card.state == "unreadable"
+    assert "bound.dbc" in card.failure_text
     fd = next(iter(window.files.values()))
     assert fd.source_metadata["dbc_paths"] == [str(good)]
 
@@ -820,9 +582,7 @@ def test_cancel_after_an_unreadable_dbc_registers_nothing(qtbot, qapp, tmp_path,
     critical = _no_generic_error_boxes(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *args, **kwargs: True)
-    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(broken)])
-    monkeypatch.setattr(window, "_ask_blf_dbc_error_action", lambda *args: "cancel")
+    stub_dbc_dialog(monkeypatch, window, [broken], None)
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
@@ -844,21 +604,14 @@ def test_ambiguous_dbc_choice_reports_a_conflict_not_a_mismatch(qtbot, qapp, tmp
     _child_style_dbc_errors(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
-    picks = [[str(good), str(rival)], [str(good)]]
-    asked = []
-    monkeypatch.setattr(window, "_ask_open_blf_dbc_dialog", lambda *args, **kwargs: True)
-    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.pop(0))
-    monkeypatch.setattr(window, "_ask_blf_dbc_error_action",
-                        lambda path, chosen, failure: asked.append(failure) or "retry")
-    monkeypatch.setattr(window, "_ask_blf_dbc_mismatch_action",
-                        lambda *args, **kwargs: pytest.fail("a conflict is not a mismatch"))
+    dialog = stub_dbc_dialog(monkeypatch, window, [good, rival], [good])
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
-    (failure,) = asked
-    assert failure["code"] == "dbc_conflict"
-    assert "rival.dbc" in failure["dbc_input_error"] and "0x123" in failure["dbc_input_error"]
+    card = dialog.view(1, "rival.dbc")
+    assert card.state == "conflict" and card.status_text == "有冲突"
+    assert "rival.dbc" in card.failure_text and "0x123" in card.failure_text
     assert len(window.files) == 1
 
 
@@ -879,17 +632,19 @@ def test_shared_dbc_reselect_after_an_unreadable_file_scans_each_log_once(
     window = MainWindow()
     qtbot.addWidget(window)
     picks = [[str(broken)], [str(good)]]
-    details = []
+    details, codes = [], []
     monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
     monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.pop(0))
     monkeypatch.setattr(window, "_ask_blf_batch_mismatch_action",
-                        lambda path, dbc, remaining, detail="": details.append(detail) or "choose")
+                        lambda path, dbc, remaining, detail="", code="":
+                        details.append(detail) or codes.append(code) or "choose")
 
     window._open_paths([str(first), str(second)])
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
     assert not critical
     assert len(details) == 1 and "broken.dbc" in details[0]
+    assert codes == ["dbc_input_error"]
     assert [method for method, _kwargs in calls] == [
         "scan_can_log", "probe_can_summary", "load_can_log", "scan_can_log", "load_can_log"]
     assert calls[3][1]["probe_dbc_sets"] == [[str(good)]]

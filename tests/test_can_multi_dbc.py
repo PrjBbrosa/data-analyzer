@@ -77,6 +77,22 @@ def _complementary(tmp_path):
     return log, vehicle, bench
 
 
+def _cantools_version():
+    import cantools
+
+    parts = []
+    for piece in str(getattr(cantools, "__version__", "0")).split(".")[:2]:
+        digits = "".join(ch for ch in piece if ch.isdigit())
+        parts.append(int(digits or 0))
+    return tuple(parts + [0] * (2 - len(parts)))
+
+
+# Upstream cantools 45.2.0 (PR #867) started merging file-level DBC attributes
+# and refusing sets whose shared definitions differ. Older releases append the
+# messages instead, so this pin of the upstream behaviour only holds there; the
+# decode tests below must pass on both sides (requirements: cantools>=42,<46).
+@pytest.mark.skipif(_cantools_version() < (45, 2),
+                    reason="cantools < 45.2 merges these files without refusing")
 def test_cantools_alone_refuses_these_files_together(tmp_path):
     import cantools
 
@@ -311,3 +327,80 @@ def test_missing_cantools_is_not_turned_into_a_dbc_error(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "cantools", None)
     with pytest.raises(ImportError):
         DataLoader.probe_can_summary(summary, [vehicle])
+
+
+# ---------------------------------------------------------------------------
+# Probe names are the channel names the decode publishes (review plan
+# 2026-12-11 T2; correctness review R4). Batch discovery lists the probe's
+# names as its channels, so a bare ``Torque`` there must not stand for the
+# ``A.Torque`` / ``B.Torque`` that the load actually produces.
+# ---------------------------------------------------------------------------
+
+def _probe_names_match_loaded_channels(fp, dbc_paths):
+    probe, channels, _units, _series = _open(fp, dbc_paths)
+    loaded = set(channels[1:])
+    assert set(probe.signal_names) == loaded
+    assert set(DataLoader.probe_blf_dbc(fp, dbc_paths).signal_names) == loaded
+    return loaded
+
+
+def test_probe_reports_qualified_names_when_one_dbc_has_two_torques(tmp_path):
+    dbc = _dbc(tmp_path / "eps.dbc",
+               'BO_ 291 A: 8 ECU\n SG_ Torque : 0|8@1+ (1,0) [0|0] "Nm" ECU\n\n'
+               'BO_ 292 B: 8 ECU\n SG_ Torque : 0|8@1+ (10,0) [0|0] "Nm" ECU\n')
+    log = _blf(tmp_path / "log.blf", [
+        (0x123, bytes([3, 0, 0, 0, 0, 0, 0, 0]), 0, 1, False),
+        (0x124, bytes([7, 0, 0, 0, 0, 0, 0, 0]), 1_000_000, 1, False),
+    ])
+    assert _probe_names_match_loaded_channels(log, [dbc]) == {"A.Torque", "B.Torque"}
+
+
+def test_adding_a_dbc_that_reuses_a_signal_name_qualifies_it_in_the_probe_too(tmp_path):
+    vehicle = _dbc(tmp_path / "vehicle.dbc",
+                   'BO_ 291 Eps: 8 ECU\n SG_ Torque : 0|8@1+ (1,0) [0|0] "Nm" ECU\n')
+    # The bench message never appears in the log, yet its Torque makes the
+    # vehicle's Torque ambiguous by name, so both sides publish Eps.Torque.
+    bench = _dbc(tmp_path / "bench.dbc",
+                 'BO_ 1024 Bench: 8 ECU\n SG_ Torque : 0|8@1+ (1,0) [0|0] "Nm" ECU\n',
+                 attribute_type="FLOAT 0 100")
+    log = _blf(tmp_path / "log.blf", [
+        (0x123, bytes([3, 0, 0, 0, 0, 0, 0, 0]), 0, 1, False),
+    ])
+    assert _probe_names_match_loaded_channels(log, [vehicle]) == {"Torque"}
+    assert _probe_names_match_loaded_channels(log, [vehicle, bench]) == {"Eps.Torque"}
+
+
+# ---------------------------------------------------------------------------
+# Review plan 2026-12-11 T4: skip the messages a conflict is about
+# ---------------------------------------------------------------------------
+
+def _rival_dbc(path):
+    """Redefines 0x123 differently from ``write_two_message_dbc``."""
+    path.write_text('VERSION ""\n\nBU_: ECU\n\nBO_ 291 Rival: 8 ECU\n'
+                    ' SG_ R : 0|8@1+ (10,0) [0|0] "mm" ECU\n', encoding="ascii")
+    return path
+
+
+def test_conflict_report_and_excluded_keys_decode_the_rest(tmp_path):
+    from mf4_analyzer.io.dbc_set import DbcConflictError, dbc_probe_failure
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    good = write_two_message_dbc(tmp_path / "bus.dbc")
+    rival = _rival_dbc(tmp_path / "rival.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    summary = DataLoader.scan_can_log(str(blf))
+    paths = [str(good), str(rival)]
+
+    with pytest.raises(DbcConflictError) as raised:
+        DataLoader.probe_can_summary(summary, paths)
+    failure = dbc_probe_failure(raised.value)
+    assert failure["code"] == "dbc_conflict" and failure["keys_complete"]
+    assert failure["conflict_keys"] == [0x123] and failure["conflict_total"] == 1
+    assert "0x123" in failure["conflicts"][0]
+
+    probe = DataLoader.probe_can_summary(summary, paths, excluded_keys=[0x123])
+    assert probe.is_match and set(probe.signal_names) == {"Speed"}
+    _data, channels, _units = DataLoader.load_can_log(
+        str(blf), paths, fingerprint=summary.fingerprint, excluded_keys=[0x123])
+    assert "Speed" in channels and "EngineSpeed" not in channels and "R" not in channels
