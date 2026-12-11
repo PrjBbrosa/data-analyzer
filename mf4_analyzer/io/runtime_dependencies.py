@@ -104,6 +104,14 @@ FROZEN_IMPORT_DEPENDENCIES = (
         component=COMPONENT_BASE,
     ),
     FrozenImportDependency(
+        package="textparser",
+        requirement_name="textparser",
+        extensions=(".blf",),
+        purpose="DBC parser error handling",
+        component=COMPONENT_BASE,
+        collection=COLLECTION_STANDARD_HOOK,
+    ),
+    FrozenImportDependency(
         package="nptdms",
         requirement_name="nptdms",
         extensions=(".tdms",),

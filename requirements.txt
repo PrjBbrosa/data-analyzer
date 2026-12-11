@@ -24,6 +24,7 @@ python-can==4.6.1
 wrapt<2
 pya2ldb==1.0.332  # A2L 解析（import 名是 pya2l）— frozen/source contract pin
 cantools>=39
+textparser
 
 # Stage 8 - Vector/XCP backend (Windows-only)
 python-can[vector]==4.6.1; sys_platform == "win32"

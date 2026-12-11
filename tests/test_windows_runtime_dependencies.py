@@ -229,6 +229,7 @@ def test_every_lazy_io_import_is_declared_in_the_frozen_contract():
         "openpyxl",
         "pandas",
         "scipy",
+        "textparser",
         "xlrd",
     }
     assert roots <= set(ownership)
@@ -237,6 +238,7 @@ def test_every_lazy_io_import_is_declared_in_the_frozen_contract():
     assert ownership["scipy"] == "matlab"
     assert ownership["h5py"] == "matlab"
     assert ownership["pandas"] == "base"
+    assert ownership["textparser"] == "base"
 
 
 def test_pandas_is_declared_as_standard_hook_not_collect_all():
