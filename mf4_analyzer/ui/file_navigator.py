@@ -8,16 +8,20 @@ import qtawesome as qta
 from PyQt5.QtCore import (
     QEvent, QMimeData, QPoint, QSignalBlocker, QSize, QTimer, Qt, pyqtSignal,
 )
-from PyQt5.QtGui import QDrag
+from PyQt5.QtGui import QColor, QDrag, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QMenu,
-    QScrollArea, QSizePolicy, QSplitter, QToolButton, QVBoxLayout, QWidget,
+    QScrollArea, QSizePolicy, QSplitter, QStyle, QStyleOptionToolButton, QToolButton,
+    QVBoxLayout, QWidget,
 )
 
+from ..blf_dbc_choice import short_set_label, status_text
+from ..blf_dbc_library import default_set_name
 from ..ui_kit.icons import Icons
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
 from .widgets import INTERNAL_FILE_FIDS_MIME, MultiFileChannelWidget
+from .widgets.elided_label import ElidedLabel as _ElidedLabel
 
 logger = logging.getLogger(__name__)
 _FILE_ORDER_BEFORE = "before"
@@ -28,42 +32,71 @@ NAVIGATOR_MIN_EXPANDED_WIDTH = 288
 NAVIGATOR_DEFAULT_EXPANDED_WIDTH = 288
 
 
-class _ElidedLabel(QLabel):
-    """QLabel that elides its text to fit available width and exposes the full
-    string via tooltip when truncation occurs."""
+class _DbcChip(QToolButton):
+    """A compact text-and-icon button with room for the DBC prefix."""
 
-    def __init__(self, text="", parent=None):
+    def __init__(self, label, parent):
         super().__init__(parent)
-        self._full_text = ""
-        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self.setMinimumWidth(0)
-        self.setText(text)
+        self._label = f"DBC · {label}"
+        self.setObjectName("fileRowDbc")
+        self.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.setText(self._label)
 
-    def setText(self, text):
-        self._full_text = text or ""
-        self._apply_elided()
+    def _outer_size(self, text):
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        option.text = text
+        metrics = self.fontMetrics()
+        icon_width = 0 if self.icon().isNull() else self.iconSize().width() + 4
+        content = QSize(metrics.horizontalAdvance(text) + icon_width, metrics.height())
+        return self.style().sizeFromContents(QStyle.CT_ToolButton, option, content, self)
 
-    def full_text(self):
-        """The complete (un-elided) string last assigned via ``setText``.
+    def sizeHint(self):
+        size = self._outer_size(self._label)
+        size.setWidth(min(260, size.width()))
+        return size
 
-        ``text()`` returns the possibly-elided string actually painted; callers
-        and tests that need the logical value should read this instead."""
-        return self._full_text
+    def minimumSizeHint(self):
+        return self._outer_size("DBC")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._apply_elided()
+        self._update_label()
 
-    def _apply_elided(self):
-        fm = self.fontMetrics()
-        avail = max(0, self.width())
-        # MF4 names share long prefixes (DC2E_0011_*); keep head+tail visible.
-        elided = fm.elidedText(self._full_text, Qt.ElideMiddle, avail)
-        super().setText(elided)
-        if elided != self._full_text:
-            self.setToolTip(self._full_text)
-        else:
-            self.setToolTip("")
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._update_label()
+
+    def _update_label(self):
+        metrics = self.fontMetrics()
+        overhead = self.minimumSizeHint().width() - metrics.horizontalAdvance("DBC")
+        budget = max(0, self.width() - overhead)
+        shown = metrics.elidedText(self._label, Qt.ElideMiddle, budget)
+        self.setText(shown if shown.startswith("DBC · ") and len(shown) > 7 else "DBC")
+
+
+def _dbc_chip_icon(state, automatic):
+    color = {"strong": "#15803d", "weak": "#b45309", "incomplete": "#b45309"}.get(state)
+    if not color and not automatic:
+        return QIcon(), QSize()
+    width = (9 if color else 0) + (12 if automatic else 0)
+    size = QSize(width, 12)
+    pixmap = QPixmap(size * 2)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    if color:
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color))
+        painter.drawEllipse(1, 3, 6, 6)
+    if automatic:
+        icon = qta.icon("mdi6.lightning-bolt", color="#1e40af")
+        painter.drawPixmap(width - 12, 0, icon.pixmap(QSize(12, 12)))
+    painter.end()
+    return QIcon(pixmap), size
 
 
 class _FileRow(QFrame):
@@ -133,13 +166,9 @@ class _FileRow(QFrame):
         self._lbl_meta.setFocusPolicy(Qt.NoFocus)
         meta.addWidget(self._lbl_meta, stretch=1)
         lay.addLayout(meta)
-        self._btn_dbc = self._build_dbc_chip()
-        if self._btn_dbc is not None:
-            chip_row = QHBoxLayout()
-            chip_row.setSpacing(5)
-            chip_row.addWidget(self._btn_dbc, 0, Qt.AlignLeft)
-            chip_row.addStretch(1)
-            lay.addLayout(chip_row)
+        self._meta_layout = meta
+        self._btn_dbc = None
+        self._refresh_dbc_chip()
 
         actions = QVBoxLayout()
         actions.setContentsMargins(0, 8, 7, 8)
@@ -180,6 +209,16 @@ class _FileRow(QFrame):
         self._refresh_meta()
         self._refresh_attachment_status()
 
+    def _refresh_dbc_chip(self):
+        if self._btn_dbc is not None:
+            self._meta_layout.removeWidget(self._btn_dbc)
+            self._btn_dbc.hide()
+            self._btn_dbc.deleteLater()
+        self._btn_dbc = self._build_dbc_chip()
+        self._lbl_meta.setMinimumWidth(46 if self._btn_dbc is not None else 0)
+        if self._btn_dbc is not None:
+            self._meta_layout.addWidget(self._btn_dbc)
+
     def _build_dbc_chip(self):
         """「DBC · 组合名」 on a CAN log card; its menu lists the files and offers 更换."""
         meta = next((getattr(fd, "source_metadata", None) or {} for fd in self._fds
@@ -187,22 +226,33 @@ class _FileRow(QFrame):
         if meta is None:
             return None
         paths = [str(path) for path in meta.get("dbc_paths") or ()]
-        name = str(meta.get("dbc_set_name") or "") or " + ".join(
-            os.path.splitext(os.path.basename(path))[0] for path in paths)
+        name = str(meta.get("dbc_set_name") or "") or default_set_name(paths)
         auto = bool(meta.get("dbc_auto"))
-        button = QToolButton(self)
-        button.setObjectName("fileRowDbc")
+        state = meta.get("dbc_match")
+        evidence = status_text(state, meta.get("dbc_coverage")) if state else ""
+        button = _DbcChip(short_set_label(name, paths), self)
         button.setProperty("auto", auto)
-        button.setText(f"DBC · {name}" + (" · 自动" if auto else ""))
-        button.setToolTip("\n".join(paths))
-        button.setAccessibleName(f"DBC {name}")
+        description = [f"DBC · {name}"]
+        if auto:
+            description.append("文件夹规则自动套用")
+        if evidence:
+            description.append(evidence)
+        button.setToolTip("\n".join([*description, *paths]))
+        button.setAccessibleName(" · ".join(description))
+        icon, size = _dbc_chip_icon(state, auto)
+        if not icon.isNull():
+            button.setIcon(icon)
+            button.setIconSize(size)
         button.setAutoRaise(True)
         button.setFocusPolicy(Qt.StrongFocus)
         button.setPopupMode(QToolButton.InstantPopup)
         menu = apply_rounded_menu_chrome(QMenu(button))
         menu.setToolTipsVisible(True)
+        if evidence:
+            menu.addAction(evidence).setEnabled(False)
         for path in paths:
-            action = menu.addAction(os.path.basename(path))
+            label = menu.fontMetrics().elidedText(os.path.basename(path), Qt.ElideMiddle, 420)
+            action = menu.addAction(label)
             action.setToolTip(path)
             action.setEnabled(False)
         skipped = len(meta.get("dbc_excluded_keys") or ())
@@ -342,6 +392,8 @@ class _FileRow(QFrame):
         self._close_import_details()
         self._fids.append(fid)
         self._fds.append(fd)
+        if self._btn_dbc is None:
+            self._refresh_dbc_chip()
         self._refresh_meta()
         self._refresh_attachment_status()
 
@@ -356,6 +408,8 @@ class _FileRow(QFrame):
             pass
         if self._fids:
             self.fid = self._fids[0]
+            if self._btn_dbc is not None:
+                self._refresh_dbc_chip()
             self._refresh_meta()
             self._refresh_attachment_status()
             return False

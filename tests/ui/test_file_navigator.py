@@ -96,6 +96,54 @@ def test_file_row_added(qapp):
     assert nav.file_list_count() == 1
 
 
+def test_can_dbc_chip_keeps_file_rows_compact_and_actions_visible(qapp, qtbot, tmp_path):
+    from PyQt5.QtCore import QPoint
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    nav = FileNavigator()
+    qtbot.addWidget(nav)
+    nav.resize(nav.default_expanded_width(), 700)
+    nav.show()
+    files = [str(tmp_path / f"{'VeryLongPublicCanBusName_' * 4}{i}.dbc") for i in range(6)]
+    plain = FakeFd(filepath=tmp_path / "a.csv")
+    single = FakeFd(filepath=tmp_path / "a.blf")
+    single.source_metadata = {"dbc_paths": files[:1]}
+    multi = FakeFd(filepath=tmp_path / "b.blf", label_suffix="CAN1")
+    multi.source_metadata = {"dbc_paths": files, "dbc_auto": True, "dbc_match": "weak",
+                             "dbc_coverage": 0.5}
+    nav.add_file("plain", plain)
+    nav.add_file("single", single)
+    nav.add_file("multi", multi)
+    nav.add_file("second", multi)
+    nav.set_attached_file_ids(["multi"])
+    nav.set_attachment_context(view_name="View 1")
+    qapp.processEvents()
+    scroll = nav._file_scroll
+    viewport = scroll.viewport()
+    row = nav._rows[str(multi.filepath)]
+    if row.fontMetrics().horizontalAdvance(Path(files[0]).stem) <= viewport.width():
+        pytest.skip("no usable font")
+    for width in (nav.default_expanded_width(), 1400, nav.default_expanded_width()):
+        nav.resize(width, 700)
+        qapp.processEvents()
+        assert scroll.horizontalScrollBar().maximum() == 0
+        for can_row in (nav._rows["single"], row):
+            assert abs(can_row.height() - nav._rows["plain"].height()) <= 2
+            for widget in (can_row._btn_dbc, can_row._btn_close, can_row._btn_attach,
+                           can_row._btn_import_details):
+                x = widget.mapTo(viewport, QPoint()).x()
+                assert widget.width() > 0 and 0 <= x <= viewport.width() - widget.width()
+    assert nav._rows["single"]._btn_dbc.icon().isNull()
+    assert not row._btn_dbc.icon().isNull()
+    assert "自动" in row._btn_dbc.accessibleName()
+    menu = row._btn_dbc.menu()
+    assert menu.actions()[0].text() == "部分 50%"
+    with qtbot.waitSignal(nav.file_dbc_change_requested) as signal:
+        menu.actions()[-1].trigger()
+    assert signal.args == [("multi", "second")]
+
+
 def test_channel_visibility_delegates_and_signal_bubbles(qapp, qtbot):
     nav = FileNavigator()
     qtbot.addWidget(nav)

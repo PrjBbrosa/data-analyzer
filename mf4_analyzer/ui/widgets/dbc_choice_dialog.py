@@ -10,18 +10,21 @@ same dialog; there is deliberately no other entry for them.
 """
 from __future__ import annotations
 
+from collections import Counter
 from functools import partial
 import os
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPoint, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
-    QMenu, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QStackedWidget,
+    QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLayout, QLineEdit,
+    QMenu, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QStackedWidget,
     QToolButton, QVBoxLayout, QWidget,
 )
 
-from ...blf_dbc_choice import DbcChoice, short_folder
+from ...blf_dbc_choice import DbcChoice, short_folder, short_set_label
 from ...blf_dbc_library import LIBRARY_MAX
+from ..hints import DBC_CARD_SELECTION_HINT
+from .elided_label import ElidedLabel
 
 
 def _basename(path) -> str:
@@ -48,28 +51,50 @@ def _clear_layout(layout) -> None:
             _clear_layout(item.layout())
 
 
+def _show_layout_widgets(layout) -> None:
+    """Make newly inserted widgets count toward size hints in this event turn."""
+    for index in range(layout.count()):
+        item = layout.itemAt(index)
+        if item.widget() is not None:
+            item.widget().show()
+        elif item.layout() is not None:
+            _show_layout_widgets(item.layout())
+
+
 class _CandidateCard(QFrame):
     """One DBC set: name, one tag, status and a coverage bar."""
 
     picked = pyqtSignal(object)
+    stepped = pyqtSignal(object, int)
+    activated = pyqtSignal(object)
 
-    def __init__(self, view, *, selected, parent=None):
+    def __init__(self, view, *, selected, label=None, folder="", parent=None):
         super().__init__(parent)
         self.view = view
         self.setObjectName("DbcChoiceCard")
         self.setProperty("selected", bool(selected))
         self.setProperty("state", view.state)
         self.setCursor(Qt.PointingHandCursor if _selectable(view) else Qt.ArrowCursor)
-        self.setToolTip(view.tooltip)
-        self.setAccessibleName(f"{view.name} {view.status_text}")
+        self.setFocusPolicy(Qt.StrongFocus if _selectable(view) else Qt.NoFocus)
+        self.setToolTip(f"{view.name}\n{view.tooltip}".rstrip())
+        self.setAccessibleName(" ".join(part for part in (view.name, folder, view.status_text) if part))
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 8, 8, 8)
         lay.setSpacing(4)
         top = QHBoxLayout()
         top.setSpacing(6)
-        name = QLabel(view.name, self)
+        name = ElidedLabel(label if label is not None else view.name, self, tooltip=self.toolTip())
         name.setObjectName("DbcChoiceCardName")
-        top.addWidget(name, 1)
+        # Keep a duplicate's distinguishing folder visible when the wide name elides.
+        name_row = QHBoxLayout()
+        name_row.setSpacing(4)
+        name_row.addWidget(name, 1)
+        if folder:
+            suffix = ElidedLabel(folder, self, tooltip=self.toolTip())
+            suffix.setObjectName("DbcChoiceCardFolder")
+            suffix.setFixedWidth(min(92, suffix.fontMetrics().horizontalAdvance(folder) + 4))
+            name_row.addWidget(suffix)
+        top.addLayout(name_row, 1)
         tag = QLabel(view.tag, self)
         tag.setObjectName("DbcChoiceTag")
         tag.setProperty("tag", view.tag)
@@ -95,16 +120,18 @@ class _CandidateCard(QFrame):
             row.addStretch(1)
             row.addWidget(self.locate_button)
             lay.addLayout(row)
-        else:
-            self.locate_button = None
+        elif view.coverage is not None:
             meter = QProgressBar(self)
             meter.setObjectName("DbcChoiceMeter")
             meter.setTextVisible(False)
             meter.setRange(0, 100)
             meter.setFixedHeight(4)
-            meter.setValue(int(round((view.coverage or 0.0) * 100)))
+            meter.setValue(int(round(view.coverage * 100)))
+            meter.setAccessibleName(view.status_text)
             meter.setProperty("state", view.state)
             lay.addWidget(meter)
+        if view.state != "missing":
+            self.locate_button = None
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and _selectable(self.view):
@@ -112,6 +139,26 @@ class _CandidateCard(QFrame):
             event.accept()
             return
         super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton and self.view.usable:
+            self.activated.emit(self.view.identity)
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event):
+        if _selectable(self.view):
+            key = event.key()
+            if key in (Qt.Key_Up, Qt.Key_Down):
+                self.stepped.emit(self.view.identity, -1 if key == Qt.Key_Up else 1)
+                event.accept()
+                return
+            if key in (Qt.Key_Return, Qt.Key_Enter):
+                self.activated.emit(self.view.identity)
+                event.accept()
+                return
+        super().keyPressEvent(event)
 
 
 class DbcChoiceDialog(QDialog):
@@ -136,11 +183,24 @@ class DbcChoiceDialog(QDialog):
         self._pick_files = pick_files
         self._selected = selected
         self._views = []
+        self._cards = {}
+        self._name_drafts = {}
+        self._choice_scroll_restore = None
+        self._conflict_reveal_pending = False
+        self._restore_card_scroll = QTimer(self)
+        self._restore_card_scroll.setSingleShot(True)
+        self._restore_card_scroll.timeout.connect(self._restore_choice_scroll)
+        self._reveal_conflicts = QTimer(self)
+        self._reveal_conflicts.setSingleShot(True)
+        self._reveal_conflicts.timeout.connect(self._scroll_to_conflicts)
+        self._fit_work_area = QTimer(self)
+        self._fit_work_area.setSingleShot(True)
+        self._fit_work_area.timeout.connect(self._keep_in_work_area)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 12)
         root.setSpacing(8)
-        title = QLabel(f"为 {log_name} 选择 DBC", self)
+        title = ElidedLabel(f"为 {log_name} 选择 DBC", self)
         title.setObjectName("DbcChoiceTitle")
         root.addWidget(title)
         self._facts = QLabel(facts, self)
@@ -157,8 +217,27 @@ class DbcChoiceDialog(QDialog):
         root.addWidget(self._stack, 1)
         self._stack.addWidget(self._build_choose_page())
         self._stack.addWidget(self._build_manage_page())
-        self.resize(520, 520)
+        desktop = (parent.screen() if parent is not None else self.screen()).availableGeometry()
+        self.resize(min(520, desktop.width() - 24), min(520, desktop.height() - 48))
         self._refresh()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._fit_work_area.start(0)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.isVisible():
+            self._fit_work_area.start(0)
+
+    def _keep_in_work_area(self):
+        desktop = self.screen().availableGeometry()
+        frame = self.frameGeometry()
+        x = max(desktop.x(), min(frame.x(), desktop.right() + 1 - frame.width()))
+        y = max(desktop.y(), min(frame.y(), desktop.bottom() + 1 - frame.height()))
+        target = QPoint(x, y)
+        if target != frame.topLeft():
+            self.move(target)
 
     # -- choose page -------------------------------------------------------
     def _build_choose_page(self):
@@ -168,22 +247,33 @@ class DbcChoiceDialog(QDialog):
         lay.setSpacing(8)
         scroll = QScrollArea(page)
         scroll.setObjectName("DbcChoiceScroll")
+        scroll.setAccessibleDescription(DBC_CARD_SELECTION_HINT)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         host = QWidget(scroll)
         host.setObjectName("DbcChoiceCards")
         self._cards_layout = QVBoxLayout(host)
+        self._cards_layout.setSizeConstraint(QLayout.SetMinimumSize)
         self._cards_layout.setContentsMargins(0, 0, 0, 0)
         self._cards_layout.setSpacing(6)
         scroll.setWidget(host)
+        self._candidate_scroll = scroll
+        scroll.verticalScrollBar().rangeChanged.connect(self._schedule_choice_scroll_restore)
         lay.addWidget(scroll, 1)
 
-        self._editor = QFrame(page)
+        self._editor_scroll = QScrollArea(page)
+        self._editor_scroll.setFrameShape(QFrame.NoFrame)
+        self._editor_scroll.setWidgetResizable(True)
+        self._editor = QFrame()
         self._editor.setObjectName("DbcChoiceEditor")
         self._editor_layout = QVBoxLayout(self._editor)
+        self._editor_layout.setSizeConstraint(QLayout.SetMinimumSize)
         self._editor_layout.setContentsMargins(10, 6, 10, 6)
         self._editor_layout.setSpacing(2)
-        lay.addWidget(self._editor)
+        self._editor_scroll.setWidget(self._editor)
+        self._editor_scroll.verticalScrollBar().rangeChanged.connect(self._schedule_conflict_reveal)
+        self._editor.installEventFilter(self)
+        lay.addWidget(self._editor_scroll)
 
         links = QHBoxLayout()
         self._new_button = QPushButton("＋ 新建组合", page)
@@ -210,6 +300,7 @@ class DbcChoiceDialog(QDialog):
         self._name = QLineEdit(page)
         self._name.setObjectName("DbcChoiceName")
         self._name.setPlaceholderText("名称")
+        self._name.textEdited.connect(self._remember_name_draft)
         footer.addWidget(self._name, 1)
         lay.addLayout(footer)
         self._rule = QCheckBox("此文件夹以后自动使用", page)
@@ -231,11 +322,21 @@ class DbcChoiceDialog(QDialog):
         return page
 
     def _refresh(self):
+        position = self._candidate_scroll.verticalScrollBar().value()
+        focused = self.focusWidget()
+        restore_focus = isinstance(focused, _CandidateCard)
         self._views = list(self._views_factory())
+        labels = [short_set_label(view.name, view.paths) for view in self._views]
+        counts = Counter(labels)
+        folders = [short_folder(os.path.dirname(view.paths[0])) if counts[label] > 1 else ""
+                   for view, label in zip(self._views, labels)]
+        folder_counts = Counter(zip(labels, folders))
+        seen_folders = Counter()
         usable = [view for view in self._views if view.usable]
         if self._selected not in {view.identity for view in self._views if _selectable(view)}:
             self._selected = usable[0].identity if usable else None
         _clear_layout(self._cards_layout)
+        self._cards.clear()
         if not self._views:
             empty = QLabel("没有找到 DBC", self)
             empty.setObjectName("DbcChoiceEmpty")
@@ -246,14 +347,22 @@ class DbcChoiceDialog(QDialog):
             pick.clicked.connect(self._on_new_set)
             self._cards_layout.addWidget(pick, 0, Qt.AlignHCenter)
         blocked_header = False
-        for view in self._views:
+        for view, label, folder in zip(self._views, labels, folders):
             if not view.usable and not blocked_header:
                 header = QLabel("不能直接使用", self)
                 header.setObjectName("DbcChoiceGroup")
                 self._cards_layout.addWidget(header)
                 blocked_header = True
-            card = _CandidateCard(view, selected=view.identity == self._selected, parent=self)
+            key = (label, folder)
+            if folder_counts[key] > 1:
+                seen_folders[key] += 1
+                folder = f"{folder} · {seen_folders[key]}"
+            card = _CandidateCard(view, selected=view.identity == self._selected,
+                                  label=label, folder=folder, parent=self)
+            self._cards[view.identity] = card
             card.picked.connect(self._on_card_picked)
+            card.stepped.connect(self._on_card_step)
+            card.activated.connect(self._on_card_activate)
             if view.record_id is not None:
                 card.menu_button.setMenu(self._card_menu(card, view))
             if card.locate_button is not None:
@@ -265,7 +374,36 @@ class DbcChoiceDialog(QDialog):
         self._manage_button.setVisible(count > 0)
         self._capacity.setText(f"已记住 {count}/{LIBRARY_MAX} · 新组合会替换最久未用的")
         self._capacity.setVisible(self._library is not None and self._library.near_capacity())
+        _show_layout_widgets(self._cards_layout)
+        self._cards_layout.activate()
         self._sync_selection()
+        self._candidate_scroll.setMinimumHeight(
+            max((card.sizeHint().height() for card in self._cards.values()), default=0)
+        )
+        if restore_focus and self._selected in self._cards:
+            self._cards[self._selected].setFocus(Qt.OtherFocusReason)
+        self._choice_scroll_restore = position
+        self._schedule_choice_scroll_restore()
+
+    def _schedule_choice_scroll_restore(self):
+        if self._choice_scroll_restore is not None:
+            self._restore_card_scroll.start(0)
+
+    def _restore_choice_scroll(self):
+        scrollbar = self._candidate_scroll.verticalScrollBar()
+        viewport = self._candidate_scroll.viewport()
+        expected_range = self._cards_layout.minimumSize().height() - viewport.height()
+        if scrollbar.maximum() < expected_range:
+            return
+        position = self._choice_scroll_restore
+        self._choice_scroll_restore = None
+        scrollbar.setValue(position)
+        self._ensure_selected_visible()
+
+    def _ensure_selected_visible(self):
+        card = self._cards.get(self._selected)
+        if card is not None:
+            self._candidate_scroll.ensureWidgetVisible(card, 0, 0)
 
     def _card_menu(self, card, view):
         menu = QMenu(card)
@@ -291,23 +429,27 @@ class DbcChoiceDialog(QDialog):
         self._open.setEnabled(view is not None and view.usable)
         self._open.setText("仍然打开" if view is not None and view.state in ("weak", "incomplete")
                            else "打开")
-        self._name.setText("" if view is None else view.name)
+        self._name.setText("" if view is None else self._name_drafts.get(view.identity, view.name))
         self._name.setEnabled(view is not None and self._remember.isChecked())
         strong = view is not None and view.state == "strong" and self._folder is not None
         self._rule.setEnabled(strong)
         self._rule.setChecked(bool(strong and view.has_rule))
-        self._rule.setText("此文件夹以后自动使用" if self._folder is None
-                           else f"「{short_folder(self._folder)}」文件夹以后自动使用")
+        folder = "" if self._folder is None else self._rule.fontMetrics().elidedText(
+            short_folder(self._folder), Qt.ElideMiddle, 160
+        )
+        self._rule.setText(f"「{folder}」文件夹以后自动使用" if folder else "此文件夹以后自动使用")
 
     def _rebuild_editor(self, view):
+        self._reveal_conflicts.stop()
+        self._conflict_reveal_pending = False
         _clear_layout(self._editor_layout)
-        self._editor.setVisible(view is not None)
+        self._editor_scroll.setVisible(view is not None)
         if view is None:
             return
         for path in view.paths:
             row = QHBoxLayout()
             row.setSpacing(6)
-            name = QLabel(_basename(path), self._editor)
+            name = ElidedLabel(_basename(path), self._editor, tooltip=path)
             name.setObjectName("DbcChoiceFile")
             name.setToolTip(path)
             row.addWidget(name, 1)
@@ -337,15 +479,31 @@ class DbcChoiceDialog(QDialog):
         self._editor_layout.addWidget(add, 0, Qt.AlignLeft)
         if view.state == "conflict" and view.conflict_lines:
             self._add_conflict_panel(view)
+        _show_layout_widgets(self._editor_layout)
+        self._editor_layout.activate()
+        self._update_editor_height()
+        self._editor_scroll.verticalScrollBar().setValue(0)
+
+    def eventFilter(self, watched, event):
+        if watched is self._editor and event.type() == QEvent.LayoutRequest:
+            self._update_editor_height()
+        return super().eventFilter(watched, event)
+
+    def _update_editor_height(self):
+        limit = min(156, self.screen().availableGeometry().height() // 4)
+        self._editor_scroll.setFixedHeight(min(limit, self._editor_layout.sizeHint().height()))
 
     def _add_conflict_panel(self, view):
         """The conflicts of the selected set: first lines, 展开, 复制, and the skip offer."""
+        self._expand_button = None
         header = QLabel(f"{view.conflict_total} 处冲突", self._editor)
         header.setObjectName("DbcChoiceConflictHeader")
         self._editor_layout.addWidget(header)
+        self._conflict_heading = header
         self._conflict_text = QPlainTextEdit(self._editor)
         self._conflict_text.setObjectName("DbcChoiceConflicts")
         self._conflict_text.setReadOnly(True)
+        self._conflict_text.setLineWrapMode(QPlainTextEdit.WidgetWidth)
         self._conflict_text.setMaximumHeight(140)
         self._conflict_lines = list(view.conflict_lines)
         more = view.conflict_total - len(self._conflict_lines)
@@ -386,8 +544,46 @@ class DbcChoiceDialog(QDialog):
     # -- choose page actions -------------------------------------------------
     def _on_card_picked(self, identity):
         if any(view.identity == identity and _selectable(view) for view in self._views):
-            self._selected = identity
-            self._sync_selection()
+            if identity != self._selected:
+                self._selected = identity
+                self._sync_selection()
+            self._ensure_selected_visible()
+
+    def _on_card_step(self, identity, step):
+        selectable = [view.identity for view in self._views if _selectable(view)]
+        index = selectable.index(identity) + step
+        if 0 <= index < len(selectable):
+            target = selectable[index]
+            self._on_card_picked(target)
+            self._cards[target].setFocus(Qt.OtherFocusReason)
+
+    def _on_card_activate(self, identity):
+        self._on_card_picked(identity)
+        view = self._selected_view()
+        if view.usable:
+            self._on_open()
+        elif view.conflict_lines:
+            if self._expand_button is not None:
+                self._on_expand_conflicts()
+            self._conflict_reveal_pending = True
+            self._schedule_conflict_reveal()
+
+    def _schedule_conflict_reveal(self):
+        if self._conflict_reveal_pending:
+            self._reveal_conflicts.start(0)
+
+    def _scroll_to_conflicts(self):
+        scroll = self._editor_scroll
+        scrollbar = scroll.verticalScrollBar()
+        expected_range = self._editor_layout.minimumSize().height() - scroll.viewport().height()
+        if scrollbar.maximum() < expected_range:
+            return
+        self._conflict_reveal_pending = False
+        scrollbar.setValue(self._conflict_heading.y())
+
+    def _remember_name_draft(self, text):
+        if self._selected is not None:
+            self._name_drafts[self._selected] = text
 
     def _on_remember_toggled(self, checked):
         self._name.setEnabled(bool(checked) and self._selected_view() is not None)
@@ -451,6 +647,7 @@ class DbcChoiceDialog(QDialog):
         text, ok = QInputDialog.getText(self, "改名", "名称", QLineEdit.Normal, view.name)
         if ok and text.strip() and self._library is not None:
             self._library.rename(view.record_id, text)
+            self._name_drafts.pop(view.identity, None)
             self._refresh()
 
     def _on_pin(self, view):
@@ -523,6 +720,8 @@ class DbcChoiceDialog(QDialog):
             lay.addWidget(pin)
             name = QLineEdit(record.name, row)
             name.setObjectName("DbcLibraryName")
+            name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+            name.setToolTip(record.name)
             name.editingFinished.connect(partial(self._on_manage_rename, record.id, name))
             lay.addWidget(name, 1)
             missing = record.missing_files()
@@ -531,13 +730,21 @@ class DbcChoiceDialog(QDialog):
             files.setProperty("missing", bool(missing))
             files.setToolTip("\n".join(record.files))
             lay.addWidget(files)
-            for rule in record.folder_rules:
-                chip = QToolButton(row)
-                chip.setObjectName("DbcLibraryRule")
-                chip.setText(f"{short_folder(rule)} ×")
-                chip.setToolTip(f"自动：{rule}")
-                chip.clicked.connect(partial(self._on_manage_drop_rule, record.id, rule))
-                lay.addWidget(chip)
+            if record.folder_rules:
+                rules = QToolButton(row)
+                rules.setObjectName("DbcLibraryRule")
+                rules.setText(f"{len(record.folder_rules)} 个文件夹")
+                rules.setAccessibleName("管理自动使用的文件夹")
+                rules.setPopupMode(QToolButton.InstantPopup)
+                menu = QMenu(rules)
+                menu.setToolTipsVisible(True)
+                for rule in record.folder_rules:
+                    label = menu.fontMetrics().elidedText(short_folder(rule), Qt.ElideMiddle, 320)
+                    action = menu.addAction(f"撤销自动 · {label}",
+                                            partial(self._on_manage_drop_rule, record.id, rule))
+                    action.setToolTip(rule)
+                rules.setMenu(menu)
+                lay.addWidget(rules)
             remove = QToolButton(row)
             remove.setObjectName("DbcLibraryRemove")
             remove.setText("移除")
@@ -555,6 +762,10 @@ class DbcChoiceDialog(QDialog):
 
     def _on_manage_rename(self, record_id, editor):
         self._library.rename(record_id, editor.text())
+        record = self._library.get(record_id)
+        if record is not None:
+            editor.setText(record.name)
+            editor.setToolTip(record.name)
 
     def _on_manage_drop_rule(self, record_id, rule):
         self._library.remove_rule(record_id, rule)

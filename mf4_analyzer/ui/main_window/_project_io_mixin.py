@@ -22,6 +22,7 @@ from ...blf_dbc_library import default_set_name
 from ...blf_dbc_choice import (
     SOURCE_COMBO, SOURCE_LIBRARY, SOURCE_NEARBY, SOURCE_NEW, SOURCE_PROJECT,
     build_candidate_views, candidate_state, coverage_of, rule_skip_reason, short_folder,
+    short_set_label,
 )
 from ...io import (
     DEFAULT_SOURCE_ADAPTER_REGISTRY, FileData, HAS_ASAMMDF,
@@ -1440,6 +1441,9 @@ class ProjectIOMixin:
                                         + self._skipped_messages_notice(excluded)
                                         + list(getattr(chosen_probe, "merged_definitions", ())
                                                or ())}
+            if chosen_probe is not None and not is_dbc_probe_failure(chosen_probe):
+                can_metadata["dbc_match"] = candidate_state({"probe": chosen_probe})
+                can_metadata["dbc_coverage"] = coverage_of(chosen_probe)
         if explicit_native:
             from ...io.source_adapters import SourceAdapterRegistry
 
@@ -1995,7 +1999,8 @@ class ProjectIOMixin:
     def _toast_can_decoded(self, log_path, dbc_paths, choice, new_fids):
         """Say which DBC decoded the log; an automatic choice is never silent."""
         choice = choice or {}
-        name = self._dbc_set_display_name(dbc_paths, choice)
+        full_name = self._dbc_set_display_name(dbc_paths, choice)
+        name = short_set_label(full_name, dbc_paths)
         count = sum(len(getattr(self.files.get(fid), "channels", ()) or ())
                     for fid in new_fids)
         change = ("更换", partial(self._change_can_log_dbc, tuple(new_fids)))
@@ -2005,9 +2010,11 @@ class ProjectIOMixin:
                 f"自动使用 {name}（{short_folder(folder)} 文件夹）· {count} 个信号", "success",
                 actions=(change, ("不再自动", partial(
                     self._drop_dbc_folder_rule, choice["via_rule"], str(folder)))),
+                tooltip=full_name,
             )
             return
-        self.toast(f"已用 {name} 解码 · {count} 个信号", "success", actions=(change,))
+        self.toast(f"已用 {name} 解码 · {count} 个信号", "success",
+                   actions=(change,), tooltip=full_name)
 
     def _drop_dbc_folder_rule(self, record_id, folder):
         library = getattr(self, "_dbc_library", None)
@@ -2243,8 +2250,15 @@ class ProjectIOMixin:
         import sys as _sys
         _pkg = _sys.modules.get('mf4_analyzer.ui.main_window')
         _QFileDialog = getattr(_pkg, 'QFileDialog', QFileDialog) if _pkg is not None else QFileDialog
+        path = Path(path)
+        library = self._dbc_library
+        start = next(
+            (folder for paths in library.path_sets()
+             if (folder := Path(paths[0]).parent).is_dir()),
+            path.parent,
+        )
         dbcs, _ = _QFileDialog.getOpenFileNames(
-            self, f"为 {path.name} 选择 DBC（取消则不打开）", "",
+            self, f"为 {path.name} 选择 DBC 文件", str(start),
             "CAN 数据库 (*.dbc);;所有文件 (*)",
         )
         return list(dbcs)

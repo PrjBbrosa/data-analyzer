@@ -139,6 +139,178 @@ def test_no_skip_offer_when_the_key_list_is_incomplete(qtbot, tmp_path):
     assert view.state == "conflict" and view.skip_count == 0
 
 
+def test_long_dbc_candidates_and_conflict_details_fit_viewport(qapp, qtbot, tmp_path):
+    from PyQt5.QtCore import QPoint, Qt
+    from PyQt5.QtWidgets import QLabel, QProgressBar, QScrollArea
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    paths = [_dbc(tmp_path, f"{'PublicCanBus_' * 9}{i}.dbc") for i in range(6)]
+    library = _library()
+    library.remember(paths[:1])
+    weak = _candidate(paths[:1], probe=_probe("weak", 50))
+    strong = _candidate(paths[1:2], probe=_probe("strong"))
+    missing = _candidate([str(tmp_path / "missing.dbc")], missing=["missing.dbc"])
+    conflict = _candidate(paths, failure={"code": "dbc_conflict", "conflicts": ["冲突"] * 12,
+                                          "conflict_total": 12})
+    folder = tmp_path / ("UnusuallyLongLoggingDirectoryName_" * 12)
+    dialog = _dialog(qtbot, [weak, strong, missing, conflict], library=library, folder=folder)
+    dialog.show()
+    qapp.processEvents()
+    scroll = dialog.findChild(QScrollArea, "DbcChoiceScroll")
+    viewport = scroll.viewport()
+    cards = _cards(dialog)
+    label = cards[0].findChild(QLabel, "DbcChoiceCardName")
+    if label.fontMetrics().horizontalAdvance(cards[0].view.name) <= viewport.width():
+        pytest.skip("no usable font")
+    assert dialog.width() == 520
+    assert folder.name not in dialog._rule.text()
+    assert dialog._rule.toolTip() == str(folder)
+    assert scroll.horizontalScrollBar().maximum() == 0
+    for card in cards:
+        for widget in (card, card.findChild(QLabel, "DbcChoiceStatus"),
+                       card.menu_button, card.locate_button, card.findChild(QProgressBar)):
+            if widget is not None and widget.isVisible():
+                x = widget.mapTo(viewport, QPoint()).x()
+                assert 0 <= x <= viewport.width() - widget.width()
+    for card, expected in zip(cards, (1.0, 0.5)):
+        meter = card.findChild(QProgressBar)
+        pixels = meter.grab().toImage()
+        color = "#16a34a" if expected == 1.0 else "#d97706"
+        fill = sum(pixels.pixelColor(x, pixels.height() // 2).name() == color
+                   for x in range(pixels.width()))
+        assert fill / pixels.width() == pytest.approx(expected, abs=0.025)
+    editor_scroll = dialog._editor_scroll
+    assert editor_scroll.verticalScrollBar().maximum() == 0
+    assert editor_scroll.viewport().height() >= dialog._editor_layout.sizeHint().height()
+    compact = label.text()
+    dialog.resize(1000, dialog.height())
+    qapp.processEvents()
+    assert len(label.text()) > len(compact)
+    dialog.resize(520, 520)
+    cards[-1].setFocus()
+    qtbot.keyClick(cards[-1], Qt.Key_Return)
+    qtbot.waitUntil(lambda: editor_scroll.verticalScrollBar().value() > 0)
+    assert dialog._expand_button.isHidden()
+    assert (dialog._conflict_text.mapTo(editor_scroll.viewport(), QPoint()).y()
+            < editor_scroll.viewport().height() // 2)
+    assert viewport.height() >= cards[-1].height()
+    assert dialog.rect().contains(dialog._open.mapTo(dialog, dialog._open.rect().bottomRight()))
+    cards[0].picked.emit(cards[0].view.identity)
+    qapp.processEvents()
+    assert viewport.height() > cards[0].height()
+
+
+def test_dbc_keyboard_keeps_draft_and_distinguishes_same_names(qapp, qtbot, tmp_path):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QLabel
+
+    folders = [tmp_path / "north", tmp_path / "south"]
+    for folder in folders:
+        folder.mkdir()
+    paths = [_dbc(folder, "Shared.dbc") for folder in folders]
+    candidates = [_candidate([path], probe=_probe("strong")) for path in paths]
+    blocked = _candidate(paths, failure={"code": "dbc_conflict", "conflicts": ["冲突"],
+                                        "conflict_total": 1})
+    library = _library()
+    for path in paths:
+        library.remember([path])
+    dialog = _dialog(qtbot, candidates + [blocked], library=library)
+    dialog.show()
+    qapp.processEvents()
+    first, second, conflict = _cards(dialog)
+    assert [card.findChild(QLabel, "DbcChoiceCardFolder").text()
+            for card in (first, second)] == ["north", "south"]
+    assert first.focusPolicy() == Qt.StrongFocus
+    qtbot.keyClicks(dialog._name, " draft")
+    first.setFocus()
+    qtbot.keyClick(first, Qt.Key_Down)
+    assert dialog._selected == second.view.identity
+    # Tab can leave focus on a card before it becomes the selection.
+    conflict.setFocus()
+    qtbot.keyClick(conflict, Qt.Key_Return)
+    qapp.processEvents()
+    assert dialog.isVisible() and dialog.choice is None and dialog._conflict_text.isVisible()
+    qtbot.keyClick(conflict, Qt.Key_Up)
+    qtbot.keyClick(second, Qt.Key_Up)
+    assert dialog._name.text() == "Shared draft"
+    dialog._on_pin(first.view)
+    qapp.processEvents()
+    first = next(card for card in _cards(dialog) if card.view.identity == first.view.identity)
+    assert first.hasFocus()
+    qtbot.keyClick(first, Qt.Key_Return)
+    assert dialog.choice.paths == first.view.paths and dialog.choice.name == "Shared draft"
+
+    dialog = _dialog(qtbot, candidates, library=library)
+    dialog.show()
+    qapp.processEvents()
+    card = next(item for item in _cards(dialog) if item.view.paths == (paths[1],))
+    qtbot.mouseDClick(card, Qt.LeftButton)
+    assert dialog.choice.paths == (paths[1],)
+
+
+def test_dbc_manage_long_folder_rules_keep_remove_and_each_rule_accessible(qapp, qtbot, tmp_path):
+    from PyQt5.QtWidgets import QScrollArea, QToolButton
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    library = _library()
+    path = _dbc(tmp_path, "a.dbc")
+    record = library.remember([path])
+    folders = [tmp_path / ("LongFolderName" * 8 + str(i)) for i in range(8)]
+    for folder in folders:
+        library.add_rule(record.id, folder)
+    dialog = _dialog(qtbot, [_candidate([path], probe=_probe("strong"))], library=library)
+    dialog.show()
+    dialog._show_manage()
+    qapp.processEvents()
+    scroll = dialog._stack.currentWidget().findChild(QScrollArea)
+    remove = scroll.findChild(QToolButton, "DbcLibraryRemove")
+    if remove.fontMetrics().horizontalAdvance(folders[0].name) <= scroll.viewport().width():
+        pytest.skip("no usable font")
+    assert scroll.horizontalScrollBar().maximum() == 0
+    rules = scroll.findChild(QToolButton, "DbcLibraryRule")
+    assert len(rules.menu().actions()) == 8
+    rule = next(action for action in rules.menu().actions() if str(folders[-1]) in action.toolTip())
+    rule.trigger()
+    assert len(library.get(record.id).folder_rules) == 7
+    dialog._show_choose()
+    assert dialog.findChild(QScrollArea, "DbcChoiceScroll").horizontalScrollBar().maximum() == 0
+
+
+def test_pinning_candidate_keeps_scrolled_selection_in_view(qapp, qtbot, tmp_path):
+    from PyQt5.QtCore import QPoint
+    from PyQt5.QtWidgets import QScrollArea
+
+    library = _library()
+    candidates = []
+    for i in range(18):
+        path = _dbc(tmp_path, f"DBC-{i:02}.dbc")
+        library.remember([path])
+        candidates.append(_candidate([path], probe=_probe("strong")))
+    dialog = _dialog(qtbot, candidates, library=library)
+    dialog.show()
+    qapp.processEvents()
+    scroll = dialog.findChild(QScrollArea, "DbcChoiceScroll")
+    last = _cards(dialog)[-1]
+    identity = last.view.identity
+    last.picked.emit(identity)
+    scrollbar = scroll.verticalScrollBar()
+    scrollbar.setValue(scrollbar.maximum())
+    previous = scrollbar.value()
+    assert previous > 0
+    dialog._on_pin(last.view)
+    qapp.processEvents()
+    qtbot.waitUntil(lambda: not dialog._restore_card_scroll.isActive())
+    last = next(card for card in _cards(dialog) if card.view.identity == identity)
+    viewport = scroll.viewport()
+    assert dialog._selected == identity
+    assert scrollbar.value() == previous
+    assert viewport.rect().contains(last.mapTo(viewport, QPoint()))
+    assert viewport.rect().contains(last.mapTo(viewport, last.rect().bottomRight()))
+
+
 def test_an_incomplete_probe_is_selectable_and_says_so(qtbot, tmp_path):
     """A probe that stopped early proved nothing: not a mismatch (moved from the sync chain)."""
     probe = _probe("none")
@@ -289,6 +461,8 @@ def test_remember_name_and_folder_rule_then_rule_opens_without_asking(
     fd = window.files[sorted(window.files)[-1]]
     assert fd.source_metadata["dbc_auto"] is True
     assert fd.source_metadata["dbc_set_name"] == "台架"
+    assert fd.source_metadata["dbc_match"] == "strong"
+    assert fd.source_metadata["dbc_coverage"] == 1.0
 
     window._toast._action_buttons[1].click()
     assert window._dbc_library.rule_for(logs) is None

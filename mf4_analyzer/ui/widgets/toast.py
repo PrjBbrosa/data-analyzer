@@ -2,7 +2,7 @@
 from functools import partial
 import logging
 
-from PyQt5.QtCore import Qt, QPropertyAnimation, QTimer
+from PyQt5.QtCore import QEvent, QPoint, Qt, QPropertyAnimation, QTimer
 from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
@@ -58,6 +58,10 @@ class Toast(QFrame):
         self._actions_layout.setSpacing(4)
         lay.addLayout(self._actions_layout)
         self._action_buttons = []
+        self._full_message = ""
+        self._detail_tooltip = ""
+        if parent is not None:
+            parent.installEventFilter(self)
 
         self._effect = QGraphicsOpacityEffect(self)
         self._effect.setOpacity(0.0)
@@ -110,7 +114,7 @@ class Toast(QFrame):
                     pass
         return self.DEFAULT_BOTTOM_MARGIN
 
-    def show_message(self, text, level='info', actions=()):
+    def show_message(self, text, level='info', actions=(), *, tooltip=""):
         """Show ``text``; ``actions`` are ``(label, callback)`` buttons.
 
         A toast without actions lets clicks through to the window below; one
@@ -125,8 +129,9 @@ class Toast(QFrame):
         self.style().unpolish(self); self.style().polish(self)
         self._icon.style().unpolish(self._icon); self._icon.style().polish(self._icon)
         self._icon.setText(self._GLYPHS[level])
-        self._msg.setText(text)
-        self.adjustSize()
+        self._full_message = text
+        self._detail_tooltip = tooltip
+        self._msg.setAccessibleName(f"{text}\n{tooltip}" if tooltip else text)
         self._reposition()
         self.show()
         self.raise_()
@@ -145,6 +150,7 @@ class Toast(QFrame):
 
     def _set_actions(self, actions):
         for button in self._action_buttons:
+            self._actions_layout.removeWidget(button)
             button.hide()
             button.deleteLater()
         self._action_buttons = []
@@ -155,6 +161,7 @@ class Toast(QFrame):
             button.setFocusPolicy(Qt.NoFocus)
             button.clicked.connect(partial(self._run_action, callback))
             self._actions_layout.addWidget(button)
+            button.show()
             self._action_buttons.append(button)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, not self._action_buttons)
 
@@ -180,8 +187,32 @@ class Toast(QFrame):
 
     def _reposition(self):
         parent = self.parentWidget()
+        text = self._full_message
+        if parent is not None:
+            bounds = parent.rect()
+            if parent.isVisible():
+                origin = parent.mapToGlobal(QPoint())
+                work_area = parent.screen().availableGeometry().translated(-origin)
+                visible = bounds.intersected(work_area)
+                if not visible.isEmpty():
+                    bounds = visible
+            layout = self.layout()
+            chrome = layout.sizeHint().width() - self._msg.sizeHint().width()
+            width = max(0, bounds.width() - 16 - chrome)
+            text = self._msg.fontMetrics().elidedText(text, Qt.ElideMiddle, width)
+        self._msg.setText(text)
+        self._msg.setToolTip(self._detail_tooltip or (
+            self._full_message if text != self._full_message else ""
+        ))
+        self.adjustSize()
         if parent is None:
             return
-        x = (parent.width() - self.width()) // 2
-        y = parent.height() - self.height() - self._resolved_bottom_margin()
-        self.move(max(8, x), max(8, y))
+        x = bounds.x() + (bounds.width() - self.width()) // 2
+        y = bounds.bottom() + 1 - self.height() - self._resolved_bottom_margin()
+        self.move(max(bounds.x() + 8, x), max(bounds.y() + 8, y))
+
+    def eventFilter(self, watched, event):
+        if (watched is self.parentWidget() and event.type() in (QEvent.Resize, QEvent.Move)
+                and self.isVisible()):
+            self._reposition()
+        return super().eventFilter(watched, event)

@@ -3,6 +3,15 @@
 from types import SimpleNamespace
 
 
+def test_short_set_label_only_compacts_default_multi_file_names():
+    from mf4_analyzer.blf_dbc_choice import short_set_label
+
+    assert short_set_label("A", ("A.dbc",)) == "A"
+    assert short_set_label("A + B", ("A.dbc", "B.dbc")) == "A 等 2 个"
+    assert short_set_label("台架 A + B", ("A.dbc", "B.dbc")) == "台架 A + B"
+    assert short_set_label("A + B", ("B.dbc", "A.dbc")) == "A + B"
+
+
 def _probe(
     *, strength, decoded_ratio, signal_count, decoded_signal_count=None,
     exact_coverage=None, sample_ratio=None,

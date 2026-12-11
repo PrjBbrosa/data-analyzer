@@ -66,7 +66,10 @@ def test_load_one_cancelled_dbc_selection_leaves_blf_unopened(qtbot, qapp, tmp_p
     assert len(mw.files) == 0
 
 
-def test_dbc_picker_title_says_cancel_does_not_open_file(qtbot, qapp, tmp_path, monkeypatch):
+@pytest.mark.parametrize("remembered", ["recent", "deleted", "none"])
+def test_dbc_picker_starts_in_the_most_recent_available_directory(
+    qtbot, qapp, tmp_path, monkeypatch, remembered,
+):
     from mf4_analyzer.ui.main_window import MainWindow
     import mf4_analyzer.ui.main_window as main_window_package
 
@@ -74,17 +77,22 @@ def test_dbc_picker_title_says_cancel_does_not_open_file(qtbot, qapp, tmp_path, 
 
     class FakeFileDialog:
         @staticmethod
-        def getOpenFileNames(_parent, title, _start, _filter):
-            captured["title"] = title
+        def getOpenFileNames(_parent, title, start, _filter):
+            captured.update(title=title, start=start)
             return [], ""
 
     monkeypatch.setattr(main_window_package, "QFileDialog", FakeFileDialog)
     window = MainWindow()
     qtbot.addWidget(window)
 
+    recent = tmp_path / "dbc"
+    if remembered == "recent":
+        recent.mkdir()
+    if remembered != "none":
+        window._dbc_library.remember([recent / "a.dbc"])
     assert window._prompt_blf_dbc(tmp_path / "sample.blf") == []
-    assert "取消则不打开" in captured["title"]
-    assert "原始字节" not in captured["title"]
+    assert captured == {"title": "为 sample.blf 选择 DBC 文件",
+                        "start": str(recent if remembered == "recent" else tmp_path)}
 
 
 def test_load_one_reuses_matching_session_dbc_after_confirmation(qtbot, qapp, tmp_path, monkeypatch):

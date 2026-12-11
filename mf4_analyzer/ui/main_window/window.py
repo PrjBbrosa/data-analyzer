@@ -1174,7 +1174,7 @@ class MainWindow(
         return drawer
 
     # ---- public toast helper ----
-    def toast(self, msg, level='info', actions=()):
+    def toast(self, msg, level='info', actions=(), *, tooltip=""):
         """Show a transient acknowledgement toast at the bottom of the window.
 
         While the channel-editor drawer is modal and visible, paint on the
@@ -1191,7 +1191,10 @@ class MainWindow(
                 return
             finally:
                 self._toast_forwarding = False
-        self._toast.show_message(msg, level=level, actions=actions)
+        if tooltip:
+            self._toast.show_message(msg, level=level, actions=actions, tooltip=tooltip)
+        else:
+            self._toast.show_message(msg, level=level, actions=actions)
 
     def _on_pin_feedback(self, message):
         """Surface P-key pin results on toast + status bar (D2)."""

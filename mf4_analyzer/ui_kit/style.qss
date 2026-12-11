@@ -2840,6 +2840,8 @@ QFrame#DbcChoiceCard[state="unreadable"], QFrame#DbcChoiceCard[state="mismatch"]
     background-color: #fafafa;
 }
 QLabel#DbcChoiceCardName { font-weight: 600; color: #111827; }
+QFrame#DbcChoiceCard:focus { border-color: {{CONTROL_ACCENT_DARK}}; }
+QLabel#DbcChoiceCardFolder { font-size: 11px; color: #64748b; }
 QLabel#DbcChoiceTag {
     border-radius: 4px;
     padding: 0px 5px;
@@ -2883,6 +2885,7 @@ QToolButton#DbcLibraryRule {
     background-color: #eef2f7;
 }
 QToolButton#fileRowDbc {
+    min-height: 0px;
     border-radius: 4px;
     padding: 0px 6px;
     font-size: 11px;

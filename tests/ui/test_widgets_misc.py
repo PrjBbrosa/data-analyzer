@@ -51,11 +51,71 @@ def test_toast_starts_hidden(qapp, qtbot, host):
     assert not toast.isVisible()
 
 
+def test_long_toast_keeps_both_actions_in_host_after_resize(qapp, qtbot, host):
+    from PyQt5.QtCore import QPoint, Qt
+
+    toast = Toast(host)
+    text = "DBC_Long_Combination_" * 30
+    if toast._msg.fontMetrics().horizontalAdvance(text) <= host.width():
+        pytest.skip("no usable font")
+    clicked = []
+
+    def change_dbc():
+        clicked.append("changed")
+
+    actions = (("更换", change_dbc), ("不再自动", clicked.clear))
+    toast.show_message(text, actions=actions)
+    host.resize(300, 300)
+    qapp.processEvents()
+    assert host.rect().contains(toast.geometry())
+    assert toast._msg.text() != text and toast._msg.toolTip() == text
+    for button in toast._action_buttons:
+        x = button.mapTo(host, QPoint()).x()
+        assert 0 <= x <= host.width() - button.width()
+    qtbot.mouseClick(toast._action_buttons[0], Qt.LeftButton)
+    assert clicked == ["changed"]
+    toast.show_message(text, actions=actions)
+    qtbot.mouseClick(toast._action_buttons[1], Qt.LeftButton)
+    assert clicked == []
+
+
 def test_toast_show_message_sets_text_and_shows(qapp, qtbot, host):
     toast = Toast(host)
     toast.show_message("已保存工程")
     assert toast.isVisible()
     assert toast._msg.text() == "已保存工程"
+
+
+def test_toast_replacement_reserves_space_for_new_actions(qapp, qtbot, host):
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    host.resize(900, 400)
+    toast = Toast(host)
+    text = "自动使用 base 等 6 个（fixture 文件夹）· 2 个信号"
+    if toast._msg.fontMetrics().horizontalAdvance(text) < 100:
+        pytest.skip("no usable font")
+    toast.show_message("导入警告" * 20, level="warning")
+    toast.show_message(text, "success", actions=(("更换", host.update), ("不再自动", host.update)))
+    qapp.processEvents()
+    assert toast._msg.text() == text
+    assert toast._msg.contentsRect().width() >= toast._msg.fontMetrics().horizontalAdvance(text)
+    assert all(toast.rect().contains(button.geometry()) for button in toast._action_buttons)
+
+
+def test_toast_actions_stay_on_screen_when_the_host_exceeds_the_work_area(qapp, qtbot, host):
+    from PyQt5.QtCore import QPoint, QRect
+
+    area = host.screen().availableGeometry()
+    host.move(area.topLeft())
+    host.resize(area.width() + 160, area.height() + 160)
+    toast = Toast(host)
+    text = "长名称 CAN 解码组合" * 85
+    if toast._msg.fontMetrics().horizontalAdvance(text) <= host.width():
+        pytest.skip("no usable font")
+    toast.show_message(text, actions=(("更换", host.update), ("不再自动", host.update)))
+    qapp.processEvents()
+    assert area.contains(QRect(toast.mapToGlobal(QPoint()), toast.size()))
 
 
 def test_toast_level_sets_property_and_glyph(qapp, qtbot, host):

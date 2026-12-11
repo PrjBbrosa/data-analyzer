@@ -145,6 +145,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             QuickRow(
                 "BLF / CANoe ASC 报文解码",
                 sub="在「选择 DBC」对话框里挑组合，卡片标明来源和匹配度；记住的组合在同一对话框的「管理」里改名、固定或移除。"
+                    "聚焦候选卡片后可用 ↑/↓ 切换，Enter 或双击打开可用组合。"
                     "文件卡片上的 DBC 标签可更换。ASC 进度只增不减。",
             ),
             QuickRow(

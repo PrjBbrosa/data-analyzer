@@ -36,6 +36,7 @@ CURSOR_CURVE_POINTS_LABEL = "放大时显示采样点"
 CURSOR_CURVE_POINTS_UNAVAILABLE = "当前图需使用时间横轴并含可显示采样点的原生 MF4 曲线"
 CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
 CURSOR_FREE_SNAP_HINT = "按住 {key} 临时取消吸附"
+DBC_CARD_SELECTION_HINT = "↑/↓ 选择 DBC · Enter 或双击打开可用组合"
 CURSOR_SAMPLE_RING_HINTS = {
     "off": "空心圆标记游标读数采用的实测点",
     "single": "空心圆标记读数采用的实测点",

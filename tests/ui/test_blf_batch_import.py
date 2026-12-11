@@ -95,6 +95,26 @@ def test_batch_dbc_is_confirmed_once_and_each_blf_is_read_once(
     assert all("EngineSpeed" in fd.channels for fd in window.files.values())
 
 
+def test_cancel_shared_dbc_picker_leaves_both_logs_unopened(qtbot, tmp_path, monkeypatch):
+    from mf4_analyzer.ui import main_window
+
+    _, first, second = _prepare_batch(tmp_path)
+    window = main_window.MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    requests = []
+
+    def cancel_picker(parent, title, start, extension_filter):
+        requests.append((title, start))
+        return [], ""
+
+    monkeypatch.setattr(main_window.QFileDialog, "getOpenFileNames", staticmethod(cancel_picker))
+    window._open_paths([str(first), str(second)])
+    qtbot.waitUntil(lambda: not window._imports.busy)
+    assert requests == [("为 first.blf 选择 DBC 文件", str(tmp_path))]
+    assert window.files == {}
+
+
 def test_later_drop_starts_a_fresh_batch_dbc_decision(
     qapp, qtbot, tmp_path, monkeypatch,
 ):

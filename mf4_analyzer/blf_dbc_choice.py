@@ -209,3 +209,11 @@ def rule_skip_reason(state) -> str:
 
 def short_folder(folder) -> str:
     return os.path.basename(os.path.normpath(os.fspath(folder))) or os.fspath(folder)
+
+
+def short_set_label(name: str, paths) -> str:
+    """Compact a generated set name for display while preserving custom names."""
+    if len(paths) >= 2 and name == default_set_name(paths):
+        first = os.path.splitext(os.path.basename(paths[0]))[0]
+        return f"{first} 等 {len(paths)} 个"
+    return name
