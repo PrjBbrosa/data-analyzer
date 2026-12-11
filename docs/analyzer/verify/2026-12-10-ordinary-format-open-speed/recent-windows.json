@@ -1,0 +1,49 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10"
+  },
+  "missing": [],
+  "samples": {
+    "load_mf4:testdoc/test1.mf4": {
+      "gui": {
+        "median_ms": 1632.6,
+        "runs": [
+          {
+            "elapsed_ms": 1632.6,
+            "imports": [
+              {
+                "child_ms": 1437.0,
+                "close_ms": 0.0,
+                "gui_request": "1feff8fa385d4652af2f1404dc27b412",
+                "method": "load_mf4",
+                "output_bytes": 13793313,
+                "output_files": 2,
+                "queue_ms": 0.0,
+                "receive_ms": 32.0,
+                "setup_ms": 16.0,
+                "status_read_conflicts": 0,
+                "warm": false,
+                "worker_request": "6e163aaebd144225a8db3e85c96e2309",
+                "worker_timings_ms": {
+                  "arguments_and_snapshot": 16.0,
+                  "mdf_dependency": 594.0,
+                  "parse_and_alignment": 500.0,
+                  "runtime": 31.0,
+                  "transport_and_admission": 16.0,
+                  "write_result_and_snapshot": 31.0
+                }
+              },
+              {
+                "gui_request": "1feff8fa385d4652af2f1404dc27b412",
+                "prepare_file_data_ms": 0.0
+              }
+            ],
+            "registered": 1
+          }
+        ],
+        "slowest_ms": 1632.6
+      }
+    }
+  }
+}
