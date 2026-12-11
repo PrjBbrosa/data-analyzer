@@ -79,7 +79,7 @@ def test_strong_card_is_preselected_and_open_returns_it(qtbot, tmp_path):
     dialog._name.setText("整车")
     dialog._open.click()
     assert dialog.choice == DbcChoice("open", tuple(strong["paths"]), remember=True,
-                                      name="整车", rule=False)
+                                      name="整车", rule=None)
 
 
 def test_weak_card_says_open_anyway_and_rule_needs_a_full_match(qtbot, tmp_path):
@@ -147,6 +147,27 @@ def test_an_incomplete_probe_is_selectable_and_says_so(qtbot, tmp_path):
     assert view.usable and view.state == "incomplete" and view.status_text == "未完成"
 
 
+def test_rule_and_remember_switches_follow_each_other(qtbot, tmp_path):
+    """A folder rule belongs to a remembered set (2026-12-12 review)."""
+    strong = _candidate([_dbc(tmp_path, "vehicle.dbc")], probe=_probe("strong"))
+    dialog = _dialog(qtbot, [strong], folder=tmp_path)
+    dialog._remember.setChecked(False)
+    dialog._rule.setChecked(True)
+    assert dialog._remember.isChecked()
+    dialog._remember.setChecked(False)
+    assert not dialog._rule.isChecked()
+    dialog._rule.setChecked(True)
+    dialog._open.click()
+    assert dialog.choice.remember and dialog.choice.rule is True
+
+
+def test_a_switch_that_could_not_be_used_leaves_the_rule_alone(qtbot, tmp_path):
+    weak = _candidate([_dbc(tmp_path, "weak.dbc")], probe=_probe("weak", 40))
+    dialog = _dialog(qtbot, [weak], folder=tmp_path)
+    dialog._open.click()
+    assert dialog.choice.rule is None
+
+
 def test_new_set_and_editing_files_come_back_as_probe_requests(qtbot, tmp_path):
     a, b, c = (_dbc(tmp_path, name) for name in ("a.dbc", "b.dbc", "c.dbc"))
     pair = _candidate([a, b], probe=_probe("strong"))
@@ -156,7 +177,7 @@ def test_new_set_and_editing_files_come_back_as_probe_requests(qtbot, tmp_path):
 
     dialog = _dialog(qtbot, [pair])
     dialog._on_remove_file(dialog._selected_view(), b)
-    assert dialog.choice == DbcChoice("probe", (a,), remember=True, name="", rule=False)
+    assert dialog.choice == DbcChoice("probe", (a,), remember=True, name="", rule=None)
 
     dialog = _dialog(qtbot, [], picks=[[c]])
     assert dialog._selected is None and not dialog._open.isEnabled()
@@ -440,3 +461,127 @@ def test_candidates_dedupe_equivalent_sets_and_keep_missing_ones(qtbot, tmp_path
     assert [bool(item["missing"]) for item in candidates] == [False, True, False]
     # Missing sets are never probed, so they do not use up the probe slots.
     assert window._auto_dbc_candidate_sets(tmp_path / "x.blf") == [[a, b], [c]]
+
+
+def test_the_real_dialog_seam_builds_its_header_from_a_scan_summary(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    """The stub replaces ``_choose_dbc_for_log``; this runs the real one.
+
+    ``CanScanSummary.id_values`` is a numpy array: testing its truth value
+    raised "truth value of an array ... is ambiguous" as soon as a real log
+    reached the dialog (2026-12-12, X13 BLF with a conflicting DBC folder).
+    """
+    import re
+    from PyQt5.QtWidgets import QDialog, QMessageBox
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    shown, errors = [], []
+    monkeypatch.setattr(DbcChoiceDialog, "exec_",
+                        lambda dialog: shown.append(dialog._facts.text()) or QDialog.Rejected)
+    monkeypatch.setattr(QMessageBox, "critical",
+                        staticmethod(lambda *args, **kwargs: errors.append(args)))
+    window = MainWindow()
+    qtbot.addWidget(window)
+    _open(qtbot, window, blf)
+
+    assert errors == []
+    assert len(shown) == 1 and re.fullmatch(r"[\d,]+ 帧 · \d+ 个 ID", shown[0]), shown
+    assert window.files == {}
+
+
+
+def _incomplete(probe):
+    """What blf_format returns when the probe sample stops early."""
+    import dataclasses
+
+    return dataclasses.replace(
+        probe, decode_sample_count=0, sampled_matched_frame_count=0,
+        decoded_sample_count=0, discovery_decoded_count=0, signal_names=(),
+        sampling_strategy="incomplete", sampling_complete=False,
+        estimate_unavailable_reason="corrupt_sample")
+
+
+def test_opening_an_incomplete_card_decodes_instead_of_asking_again(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    """The probe proved nothing either way; 「仍然打开」 decides (2026-12-12 review).
+
+    Before, the dialog came back unchanged after every 打开.
+    """
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    real = window._probe_dbc_steps
+
+    def incomplete(path, summary, paths, phase, excluded_keys=()):
+        probe = yield from real(path, summary, paths, phase, excluded_keys)
+        return probe if isinstance(probe, dict) else _incomplete(probe)
+
+    monkeypatch.setattr(window, "_auto_probe_dbc_sets", lambda *_a, **_k: [])
+    monkeypatch.setattr(window, "_probe_dbc_steps", incomplete)
+    dialog = stub_dbc_dialog(monkeypatch, window, [str(dbc)])
+    _open(qtbot, window, blf)
+
+    assert [view.state for view in dialog.calls[0]["views"]] == ["incomplete"]
+    assert len(dialog.calls) == 1 and len(window.files) == 1
+
+
+def test_opening_the_rule_set_on_a_partial_match_keeps_the_folder_rule(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    """The rule switch is disabled for a partial match; that must not mean "remove"."""
+    from PyQt5.QtWidgets import QDialog
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.blf_factory import write_engine_only_dbc
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    engine = write_engine_only_dbc(elsewhere / "engine.dbc")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    blf = write_sample_blf(logs / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    record = window._dbc_library.remember([str(engine)])
+    window._dbc_library.add_rule(record.id, logs)
+    seen = []
+
+    def open_the_rule_set(dialog):
+        view = next(v for v in dialog._views if v.record_id == record.id)
+        dialog._on_card_picked(view.identity)
+        seen.append((view.state, dialog._rule.isEnabled(), dialog._open.text()))
+        dialog._on_open()
+        return QDialog.Accepted
+
+    monkeypatch.setattr(DbcChoiceDialog, "exec_", open_the_rule_set)
+    _open(qtbot, window, blf)
+
+    assert seen == [("weak", False, "仍然打开")]
+    assert len(window.files) == 1
+    assert window._dbc_library.rule_for(logs).id == record.id
+
+
+def test_a_rule_asked_for_without_remember_still_remembers_the_set(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    elsewhere = tmp_path / "dbc"
+    elsewhere.mkdir()
+    dbc = write_two_message_dbc(elsewhere / "bus.dbc")
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    blf = write_sample_blf(logs / "a.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window,
+                    DbcChoice("open", (str(dbc),), remember=False, rule=True))
+    _open(qtbot, window, blf)
+
+    rule = window._dbc_library.rule_for(logs)
+    assert rule is not None and [Path(item).name for item in rule.files] == ["bus.dbc"]

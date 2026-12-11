@@ -35,13 +35,17 @@ class DbcChoice:
     built or edited a set; check it on the scan summary and show the dialog
     again with it selected). ``skip_conflicts`` opens a conflicting set
     without the messages its conflicts are about (review plan T4).
+
+    ``rule`` is the folder-rule switch: ``True`` sets the rule, ``False``
+    removes it, and ``None`` (the switch could not be used, e.g. the set
+    does not match this log completely) leaves an existing rule as it is.
     """
 
     action: str
     paths: tuple[str, ...]
     remember: bool = True
     name: str = ""
-    rule: bool = False
+    rule: bool | None = None
     skip_conflicts: bool = False
 
 

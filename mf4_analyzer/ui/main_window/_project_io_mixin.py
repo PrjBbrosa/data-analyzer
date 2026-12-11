@@ -1671,7 +1671,9 @@ class ProjectIOMixin:
                     path, summary, candidate, {}, probes_out, "校验 DBC")
             if choice.action != "open":
                 continue
-            if candidate_state(candidate) in ("strong", "weak"):
+            # "incomplete": the probe stopped early and proved nothing either
+            # way; like "仍然打开" on a partial match, the user's choice decides.
+            if candidate_state(candidate) in ("strong", "weak", "incomplete"):
                 choice_out.update(remember=choice.remember, name=choice.name, rule=choice.rule,
                                   excluded_keys=tuple(candidate["excluded_keys"]))
                 return list(candidate["paths"])
@@ -1768,16 +1770,27 @@ class ProjectIOMixin:
                  or (library is not None and library.find(item["paths"]) is not None)]
         return build_candidate_views(shown, library, folder=folder)
 
+    @staticmethod
+    def _dbc_log_facts(summary):
+        """「N 帧 · M 个 ID」 for the dialog header; empty without a scan.
+
+        ``id_values`` is a numpy array (``CanScanSummary``): count it with
+        ``len``, never test its truth value.
+        """
+        total = int(getattr(summary, "total_frames", 0) or 0)
+        if not total:
+            return ""
+        id_values = getattr(summary, "id_values", None)
+        ids = 0 if id_values is None else len(id_values)
+        return f"{total:,} 帧 · {ids} 个 ID"
+
     def _choose_dbc_for_log(self, path, summary, candidates, *, note="", selected=None):
         """Show the DBC choice dialog; returns a :class:`DbcChoice` or ``None``."""
         from ..widgets.dbc_choice_dialog import DbcChoiceDialog
 
         folder = Path(path).parent
-        total = int(getattr(summary, "total_frames", 0) or 0)
-        ids = len(getattr(summary, "id_values", ()) or ())
-        facts = f"{total:,} 帧 · {ids} 个 ID" if total else ""
         dialog = DbcChoiceDialog(
-            Path(path).name, facts,
+            Path(path).name, self._dbc_log_facts(summary),
             partial(self._dbc_choice_views, candidates, folder),
             library=getattr(self, "_dbc_library", None), folder=folder, note=note,
             selected=selected, pick_files=partial(self._prompt_blf_dbc, Path(path)),
@@ -1962,15 +1975,19 @@ class ProjectIOMixin:
         if library is None:
             return
         choice = choice or {}
-        if choice.get("remember", True):
+        rule = choice.get("rule")
+        # A folder rule needs a remembered set, so asking for one remembers it.
+        if choice.get("remember", True) or rule:
             record = self._remember_blf_dbc_paths(
                 dbc_paths, name=choice.get("name") or None, log_path=log_path)
         else:
             record = library.find(dbc_paths)
-        if record is None or "rule" not in choice:
+        if record is None or rule is None:
+            # ``None``: the switch was not offered (partial match, no dialog):
+            # an existing rule stays.
             return
         folder = Path(log_path).parent
-        if choice["rule"]:
+        if rule:
             library.add_rule(record.id, folder)
         elif record.has_rule_for(folder):
             library.remove_rule(record.id, folder)
@@ -2073,24 +2090,6 @@ class ProjectIOMixin:
         return f"DBC×{len(names)}: " + ", ".join(names[:3]) + (
             "..." if len(names) > 3 else ""
         )
-
-    def _accept_blf_dbc_candidate(self, path, candidate, *, progress_callback=None):
-        """Validate a deferred candidate only after explicit user selection."""
-        if candidate.get("probe") is not None:
-            return list(candidate["paths"])
-        validated = self._validated_blf_dbc_paths(
-            path,
-            candidate["paths"],
-            progress_callback=progress_callback,
-        )
-        if validated:
-            return validated
-        action = self._ask_blf_dbc_mismatch_action(path, candidate["paths"])
-        if action == "retry":
-            return self._choose_blf_dbc_with_retry(
-                path, progress_callback=progress_callback,
-            )
-        return None
 
     def resolve_blf_dbc_paths_for_batch_async(self, paths, *, coordinator, on_resolved):
         """Resolve sheet intake through its own cancellable supervisor lifecycle."""

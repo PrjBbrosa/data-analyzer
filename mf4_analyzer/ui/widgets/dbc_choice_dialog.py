@@ -214,6 +214,7 @@ class DbcChoiceDialog(QDialog):
         lay.addLayout(footer)
         self._rule = QCheckBox("此文件夹以后自动使用", page)
         self._rule.setToolTip("" if self._folder is None else str(self._folder))
+        self._rule.toggled.connect(self._on_rule_toggled)
         lay.addWidget(self._rule)
 
         buttons = QHBoxLayout()
@@ -288,7 +289,8 @@ class DbcChoiceDialog(QDialog):
         view = self._selected_view()
         self._rebuild_editor(view)
         self._open.setEnabled(view is not None and view.usable)
-        self._open.setText("仍然打开" if view is not None and view.state == "weak" else "打开")
+        self._open.setText("仍然打开" if view is not None and view.state in ("weak", "incomplete")
+                           else "打开")
         self._name.setText("" if view is None else view.name)
         self._name.setEnabled(view is not None and self._remember.isChecked())
         strong = view is not None and view.state == "strong" and self._folder is not None
@@ -389,12 +391,20 @@ class DbcChoiceDialog(QDialog):
 
     def _on_remember_toggled(self, checked):
         self._name.setEnabled(bool(checked) and self._selected_view() is not None)
+        if not checked and self._rule.isChecked():
+            # A folder rule belongs to a remembered set: forgetting it drops the rule.
+            self._rule.setChecked(False)
+
+    def _on_rule_toggled(self, checked):
+        if checked and not self._remember.isChecked():
+            self._remember.setChecked(True)
 
     def _finish(self, action, paths, *, skip_conflicts=False):
         self.choice = DbcChoice(
             action=action, paths=tuple(paths), remember=self._remember.isChecked(),
             name=self._name.text().strip(),
-            rule=self._rule.isEnabled() and self._rule.isChecked(),
+            # A switch the user could not use says nothing about the rule.
+            rule=self._rule.isChecked() if self._rule.isEnabled() else None,
             skip_conflicts=skip_conflicts,
         )
         self.accept()
