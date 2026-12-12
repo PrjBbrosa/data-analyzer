@@ -212,6 +212,69 @@ QComboBox::down-arrow:disabled {
     image: url("{{ICON_COMBO_DOWN_DISABLED}}");
 }
 
+/* Steppers of spin boxes that keep their buttons. The input-family rule
+ * above hands QSpinBox to the stylesheet engine; undeclared ::up-button /
+ * ::down-button then painted a bare gutter line with no arrows (Cockpit
+ * settings, 2026-12-12). Same gutter chrome and icon cache as the combo
+ * drop-down. NoButtons spin boxes draw none of this, and the compact rules
+ * below still collapse it. tests/ui_kit/test_qss_subcontrol_coverage.py */
+QSpinBox::up-button,
+QDoubleSpinBox::up-button {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 18px;
+    border: none;
+    border-left: 1px solid #eef2f7;
+    border-top-right-radius: 6px;
+    background-color: #fafbfd;
+}
+QSpinBox::down-button,
+QDoubleSpinBox::down-button {
+    subcontrol-origin: padding;
+    subcontrol-position: bottom right;
+    width: 18px;
+    border: none;
+    border-left: 1px solid #eef2f7;
+    border-bottom-right-radius: 6px;
+    background-color: #fafbfd;
+}
+QSpinBox::up-button:hover,
+QSpinBox::down-button:hover,
+QDoubleSpinBox::up-button:hover,
+QDoubleSpinBox::down-button:hover { background-color: #eef2f7; }
+QSpinBox::up-button:pressed,
+QSpinBox::down-button:pressed,
+QDoubleSpinBox::up-button:pressed,
+QDoubleSpinBox::down-button:pressed { background-color: #d8e4f5; }
+QSpinBox::up-arrow,
+QDoubleSpinBox::up-arrow {
+    image: url("{{ICON_SPIN_UP_REST}}");
+    width: 10px;
+    height: 10px;
+}
+QSpinBox::up-arrow:hover,
+QDoubleSpinBox::up-arrow:hover { image: url("{{ICON_SPIN_UP_HOVER}}"); }
+QSpinBox::up-arrow:pressed,
+QDoubleSpinBox::up-arrow:pressed { image: url("{{ICON_SPIN_UP_PRESS}}"); }
+QSpinBox::up-arrow:disabled,
+QSpinBox::up-arrow:off,
+QDoubleSpinBox::up-arrow:disabled,
+QDoubleSpinBox::up-arrow:off { image: url("{{ICON_SPIN_UP_DISABLED}}"); }
+QSpinBox::down-arrow,
+QDoubleSpinBox::down-arrow {
+    image: url("{{ICON_SPIN_DOWN_REST}}");
+    width: 10px;
+    height: 10px;
+}
+QSpinBox::down-arrow:hover,
+QDoubleSpinBox::down-arrow:hover { image: url("{{ICON_SPIN_DOWN_HOVER}}"); }
+QSpinBox::down-arrow:pressed,
+QDoubleSpinBox::down-arrow:pressed { image: url("{{ICON_SPIN_DOWN_PRESS}}"); }
+QSpinBox::down-arrow:disabled,
+QSpinBox::down-arrow:off,
+QDoubleSpinBox::down-arrow:disabled,
+QDoubleSpinBox::down-arrow:off { image: url("{{ICON_SPIN_DOWN_DISABLED}}"); }
+
 /* Spin boxes that opt-in via ``setProperty('compact', True)`` are
  * rendered as plain editable text fields — the right-gutter stepper
  * buttons were removed (2026-04-29). Users interact via keyboard /
@@ -970,6 +1033,24 @@ QToolButton[menuCaret="true"]::menu-indicator:open {
 QToolButton[menuCaret="true"]::menu-indicator:disabled {
     image: url("{{ICON_COMBO_DOWN_DISABLED}}");
 }
+/* Tab-bar scroll arrows are QToolButtons: the button rule above gave them
+ * a 32 px pill box inside a 24 px tab bar, so they were clipped and
+ * overlapped (UltraView Board tabs, 2026-12-12). Reset them to flat
+ * arrow cells. tests/ui_kit/test_qss_subcontrol_coverage.py */
+QTabBar::scroller {
+    width: 36px;
+}
+QTabBar QToolButton {
+    min-height: 0px;
+    min-width: 0px;
+    padding: 0px;
+    border: none;
+    border-radius: 0px;
+    background-color: #ffffff;
+}
+QTabBar QToolButton:hover { background-color: #eef2f7; }
+QTabBar QToolButton:pressed { background-color: #d8e4f5; }
+QTabBar QToolButton:disabled { background-color: #ffffff; }
 #chartToolbar QToolButton[navActive="true"] {
     background-color: #e8efff;
     border-color: {{CONTROL_ACCENT}};
