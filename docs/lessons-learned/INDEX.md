@@ -159,6 +159,7 @@ lesson by default.
 | [Stateful Icon Buttons Need active QSS And String Attrs](codex-stateful-icon-button-active-qss.md) | Adding or changing a non-checkable icon `QToolButton` whose on/off | See lesson |
 | [Fixed-size bytearray headers must use equal-length slice assigns](codex-bytearray-slice-assign-fixed-size.md) | Packing fixed binary headers with `bytearray(N)` and slice assignment. | See lesson |
 | [QSS Combined qproperty Flags Need Quotes](qss-qproperty-combined-flags-need-quotes.md) | Editing `mf4_analyzer/ui_kit/style.qss` (or any app-wide QSS template), | See lesson |
+| [QSS 类型规则接管原生子控件](qss-type-rule-owns-native-subcontrols.md) | 在 `style.qss` 加/改带盒模型属性的裸类型规则、给按钮挂菜单，或控件出现多余字形 / 缺箭头 / 箭头被裁。 | `pytest tests/ui_kit/test_qss_subcontrol_coverage.py tests/ui/test_menu_button_contract.py`；Cocoa `scripts/probe_ui_chrome.py menu-buttons subcontrols` |
 | [FFT Preview Zoom Is View-Only](fft-preview-zoom-no-auto-arm-time-range.md) | Changing FFT time-preview pan/zoom wiring, shared `chk_range` | See lesson |
 | [Confirm Controller Draft Before Compute](analysis-compute-confirm-unchecked-local-range.md) | Wiring analysis compute entry points (`do_fft` / `do_fft_time` / | See lesson |
 | [「全部」按模式分流：时域用已绘时长，分析页回 full](time-range-all-uses-plotted-extent.md) | Changing Inspector「全部」/ `_plotted_time_extent` / analysis-mode framing | See lesson |
@@ -239,6 +240,7 @@ lesson by default.
 | [Reparented Batch Controls Must Keep Run Locks and Guidance Ownership](codex-batch-reparented-controls-and-guidance-lifecycle.md) | Moving controls across Qt parents or adding validation-driven guidance. | See lesson |
 | [Wrapped Hint Minimum Follows Current Width](wrapped-hint-minimum-follows-current-width.md) | A wrapped hint inside a nested form is intermittently compressed. | See lesson |
 | [Clamp Hover Popup X Before Selecting Its Vertical Side](codex-hover-popup-horizontal-clamp-before-flip.md) | Anchored hover popups flicker near screen edges or in maximized windows. | See lesson |
+| [悬停浮层锚点是整个触发控件](hover-popup-anchor-is-the-trigger-not-a-line.md) | 写或改 tooltip / 悬停卡片；提示盖住按钮或鼠标指针（常见于底部状态栏、最大化窗口）。 | `pytest tests/ui_kit/test_hover_placement.py tests/ui/test_glass_tooltip.py`；Cocoa `scripts/probe_ui_chrome.py tooltip` |
 | [Preserve Initially Empty Shared Source Mappings](batch-preserve-empty-source-mapping.md) | A dialog retains a source mapping owned by the main window. | See lesson |
 | [Batch First Show Must Settle Scrollbar Gutters](batch-first-show-scrollbar-settlement.md) | Changing Batch window startup or scroll-pane geometry. | See lesson |
 | [Binary count fields keep official width and remaining-byte bounds](zfd-int32-count-before-allocate.md) | Reading a binary measurement format whose records declare a sample count, especially ZFD / ZFGE2 or any format that also has a historical marker-scan parser. | See lesson |

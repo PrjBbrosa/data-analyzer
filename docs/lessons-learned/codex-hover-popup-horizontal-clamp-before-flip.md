@@ -3,7 +3,7 @@ id: codex-hover-popup-horizontal-clamp-before-flip
 status: active
 owners: [codex]
 keywords: [tooltip, preset, hover, flicker, screen-edge, geometry]
-paths: [mf4_analyzer/ui_kit/dialog_geometry.py, mf4_analyzer/ui/inspector_sections/presets.py]
+paths: [mf4_analyzer/ui_kit/dialog_geometry.py, mf4_analyzer/ui/inspector_sections/presets.py, mf4_analyzer/ui_kit/hover_placement.py, mf4_analyzer/ui_kit/glass_tooltip.py]
 checks: [git diff --check]
 tests: [tests/ui_kit/test_dialog_geometry.py, tests/ui/test_preset_bar_lifecycle.py, tests/ui/test_hover_card_screen_fit.py]
 ---
