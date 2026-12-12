@@ -30,17 +30,11 @@ from ...io import (
 from ...io.dbc_set import is_dbc_probe_failure
 from ...io.file_data import TimeAxisProvenance
 from ...io.import_diagnostics import (
-    aggregate_import_diagnostics, format_import_summary,
-    uncovered_legacy_metadata,
+    aggregate_import_diagnostics, summarize_import_notice,
 )
 from ...io.loader import (
     AUDIO_VIDEO_EXTS,
     NO_CAN_FRAMES_MESSAGE,
-    format_dropped_channels_notice,
-    format_fs_estimated_notice,
-    format_renamed_channels_notice,
-    format_skipped_channels_notice,
-    format_skipped_vars_notice,
 )
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 
@@ -802,6 +796,7 @@ class ProjectIOMixin:
             self._begin_compute_progress("加载文件", total=0, token=token, process_events=False)
             loaded_count = 0
             diagnostic_count = 0
+            notice_fids = []
             self._wwt_import.begin_open_batch()
             try:
                 first = str(paths[0]) if paths else ""
@@ -891,10 +886,9 @@ class ProjectIOMixin:
                     if fids:
                         request.loaded_files += 1
                         loaded_count += 1
-                        diagnostic = aggregate_import_diagnostics(
-                            self.files[fid].source_metadata for fid in fids
-                        )
-                        diagnostic_count += bool(diagnostic and diagnostic["state"] != "complete")
+                        if self._file_card_notice(list(fids)).tone != "none":
+                            diagnostic_count += 1
+                            notice_fids.append(fids[0])
                         self._recent_files.record_file(str(fp))
                     else:
                         request.skipped_files += 1
@@ -913,6 +907,10 @@ class ProjectIOMixin:
                         )
                     else:
                         self.toast(f"已加载 {loaded_count} 个文件", "success")
+                    if notice_fids:
+                        # No notice card for a batch (2026-12-12 decision):
+                        # the summary toast plus a badge flash per card.
+                        self._flash_import_badges(notice_fids)
             finally:
                 from PyQt5 import sip
                 if not sip.isdeleted(self):
@@ -1207,88 +1205,51 @@ class ProjectIOMixin:
         if callable(refresh_chip):
             refresh_chip()
 
-    def _toast_io_load_diagnostics(self, *source_metadatas):
-        """Surface load-time diagnostics that previously lived only in metadata.
+    def _file_card_notice(self, fids):
+        """What the file card holding ``fids`` says about its import.
 
-        Template: HDF ``dropped_channels`` → formatter → warning toast. Same
-        exit for WWT/TDMS skips, MAT skipped vars, ZFD estimated fs,
-        collision renames, and HDF ``warnings`` (A5 factor estimates).
-        Aggregates across multi-group loads into one toast per diagnostic
-        kind; file-level lists copied into every raster group are deduped.
+        Prefers the card's own notice so the popup, the badge and the
+        details dialog always agree; falls back to the sources' metadata
+        when no card exists (headless hosts).
         """
-        if getattr(self, "_restoring_project", False):
-            return
-        aggregate = aggregate_import_diagnostics(source_metadatas)
-        summary = format_import_summary({"import_diagnostics": aggregate})
-        if summary:
-            self.toast(summary, "warning")
-        dropped = []
-        skipped_channels = []
-        skipped_vars = []
-        renamed = []
-        load_warnings = []
-        fs_estimated = False
-        seen_skip_names = set()
-        seen_var_names = set()
-        seen_dropped_keys = set()
-        seen_renamed_keys = set()
-        seen_warning_texts = set()
-        for smeta in source_metadatas:
-            if not smeta:
-                continue
-            smeta = uncovered_legacy_metadata(smeta)
-            for entry in smeta.get("dropped_channels") or []:
-                key = (
-                    entry.get("name") if isinstance(entry, dict) else entry
-                )
-                if key in seen_dropped_keys:
-                    continue
-                seen_dropped_keys.add(key)
-                dropped.append(entry)
-            for entry in smeta.get("skipped_channels") or []:
-                key = (
-                    entry.get("name") if isinstance(entry, dict) else entry
-                )
-                if key in seen_skip_names:
-                    continue
-                seen_skip_names.add(key)
-                skipped_channels.append(entry)
-            for entry in smeta.get("skipped_vars") or []:
-                key = (
-                    entry.get("name") if isinstance(entry, dict) else entry
-                )
-                if key in seen_var_names:
-                    continue
-                seen_var_names.add(key)
-                skipped_vars.append(entry)
-            for entry in smeta.get("renamed_channels") or []:
-                if isinstance(entry, dict):
-                    key = (entry.get("original"), entry.get("renamed"))
-                else:
-                    key = entry
-                if key in seen_renamed_keys:
-                    continue
-                seen_renamed_keys.add(key)
-                renamed.append(entry)
-            for entry in smeta.get("warnings") or []:
-                text = str(entry).strip()
-                if not text or text in seen_warning_texts:
-                    continue
-                seen_warning_texts.add(text)
-                load_warnings.append(text)
-            if smeta.get("fs_estimated"):
-                fs_estimated = True
+        navigator = getattr(self, "navigator", None)
+        row = None if navigator is None or not fids else navigator.file_row_for(fids[0])
+        if row is not None and row.import_notice() is not None:
+            return row.import_notice()
+        files = getattr(self, "files", {})
+        return summarize_import_notice(
+            files[fid].source_metadata for fid in fids if fid in files)
 
-        for notice in (
-            format_dropped_channels_notice(dropped),
-            format_skipped_channels_notice(skipped_channels),
-            format_skipped_vars_notice(skipped_vars),
-            format_fs_estimated_notice(fs_estimated),
-            format_renamed_channels_notice(renamed),
-            *load_warnings,
-        ):
-            if notice:
-                self.toast(notice, "warning")
+    def _show_import_notice(self, fids, notice):
+        """One notice card per single-file import (import-feedback plan T4).
+
+        Replaces the old run of warning toasts, which replaced each other in
+        the same frame so only the last one was ever readable. While the
+        channel-editor drawer is modal the card would sit under it: the
+        drawer gets a one-line toast instead (it cannot carry buttons) and
+        the badge keeps the details.
+        """
+        if not notice.groups or getattr(self, "_restoring_project", False):
+            return
+        host = getattr(self, "_channel_editor_toast_host", None)
+        if callable(host) and host() is not None:
+            self.toast(notice.status_line, "warning")
+            return
+        row = self.navigator.file_row_for(fids[0]) if fids else None
+        if row is None:
+            self.toast(notice.status_line, "warning")
+            return
+        self._import_notice.show_notice(
+            notice, row.import_badge(),
+            on_details=row.show_import_details, on_folded=row.flash_import_badge,
+        )
+
+    def _flash_import_badges(self, fids):
+        """End of a multi-file open: point at every card with a notice."""
+        notice_card = getattr(self, "_import_notice", None)
+        if notice_card is not None and notice_card.motion_reduced():
+            return 0
+        return self.navigator.flash_import_badges(fids)
 
     def _consume_wwt_import_outcome(self, outcome, *, source_metadatas=(), document=None):
         """Surface degraded-data diagnostics from a WWT View import."""
@@ -1297,15 +1258,24 @@ class ProjectIOMixin:
         summary = getattr(outcome, "summary", "") or ""
         structured = aggregate_import_diagnostics(source_metadatas)
         if structured is not None:
-            from ...io.wwt_document import format_wwt_import_summary
+            from ...io.wwt_document import format_wwt_import_summary, is_skipped_record_issue
 
             covered = {
                 (issue["code"], issue.get("wwt_detail", ""))
                 for issue in structured["issues"]
             }
+            # A record the structured diagnostics already report as skipped
+            # is on the notice card; repeating it here under another code
+            # (``unknown_record`` vs ``skipped_channel``) double-reports it.
+            skipped = [issue for issue in structured["issues"]
+                       if issue.get("action") == "skipped"]
+            records = {issue["record_index"] for issue in skipped
+                       if issue.get("record_index") is not None}
+            names = {str(issue["channel"]) for issue in skipped if issue.get("channel")}
             remaining = [
                 issue for issue in outcome.issues
                 if (issue.code, issue.detail) not in covered
+                and not is_skipped_record_issue(issue, records=records, names=names)
             ]
             summary = format_wwt_import_summary(
                 remaining, document=document, accepted=outcome.accepted,
@@ -1522,15 +1492,22 @@ class ProjectIOMixin:
         self._note_user_project_mutation()
         self._update_info()
         if notify and not self._restoring_project:
-            if diagnostic and diagnostic["state"] != "complete":
-                self.statusBar.showMessage(format_import_summary({"import_diagnostics": diagnostic}))
+            notice = self._file_card_notice(new_fids)
+            if notice.tone == "warn":
+                self.statusBar.showMessage(notice.status_line)
+                self._show_import_notice(new_fids, notice)
             else:
-                self.statusBar.showMessage(f"已加载: {p.name} | 共 {len(self.files)} 文件")
+                # Info-only notes (unit conversions) tint the badge blue and
+                # take the status line; they never pop the card.
+                self.statusBar.showMessage(
+                    notice.status_line or f"已加载: {p.name} | 共 {len(self.files)} 文件")
                 if can_log:
                     self._toast_can_decoded(p, dbc_paths, dbc_choice, new_fids)
                 else:
                     self.toast(f"已加载 {p.name}", "success")
-        self._toast_io_load_diagnostics(*metas)
+        # WWT View-layout notes (formulas, view cap) concern the created
+        # Views, not the file's data: they stay a bottom toast. Data issues
+        # are structured and already on the notice card.
         if outcome is not None:
             self._consume_wwt_import_outcome(outcome, source_metadatas=metas, document=document)
         return new_fids

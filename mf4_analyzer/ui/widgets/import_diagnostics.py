@@ -3,10 +3,16 @@ from __future__ import annotations
 
 import json
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout
+import qtawesome as qta
+from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtWidgets import (
+    QApplication, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QScrollArea, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
+)
 
-from ...io.import_diagnostics import get_import_diagnostics, uncovered_legacy_metadata
+from ...io.import_diagnostics import (
+    get_import_diagnostics, summarize_import_notice, uncovered_legacy_metadata,
+)
 from ...io.loader import (
     format_dropped_channels_notice, format_renamed_channels_notice,
     format_skipped_channels_notice, format_skipped_vars_notice,
@@ -83,24 +89,144 @@ def import_details_text(sources):
     return "\n".join(lines).strip()
 
 
+#: tone -> (icon, color) for the dialog header; matches the file-card badge.
+_TONE_ICONS = {
+    "warn": ("mdi6.alert-circle", "#b45309"),
+    "info": ("mdi6.information", "#2563eb"),
+    "none": ("mdi6.information-outline", "#64748b"),
+}
+
+
+class _ExampleDisclosure(QWidget):
+    """Heading-less toggle that shows a group's example names on demand."""
+
+    def __init__(self, group, parent=None):
+        super().__init__(parent)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 2, 0, 0)
+        lay.setSpacing(4)
+        self.toggle = QToolButton(self)
+        self.toggle.setObjectName("importDetailsDisclosure")
+        self.toggle.setCheckable(True)
+        self.toggle.setAutoRaise(True)
+        self.toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.toggle.setIconSize(QSize(14, 14))
+        self.toggle.setText(f"查看示例（{len(group.examples)} 个）")
+        self.toggle.toggled.connect(self._set_open)
+        lay.addWidget(self.toggle, 0, Qt.AlignLeft)
+        lines = list(group.examples)
+        if group.total > len(group.examples):
+            lines.append(f"……共 {group.total:,} 项，完整列表可用「复制全部」导出")
+        self.body = QLabel("\n".join(lines), self)
+        self.body.setObjectName("importDetailsExamples")
+        self.body.setTextFormat(Qt.PlainText)
+        self.body.setWordWrap(True)
+        self.body.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(self.body)
+        self._set_open(False)
+
+    def _set_open(self, opened):
+        self.toggle.setIcon(qta.icon(
+            "mdi6.chevron-down" if opened else "mdi6.chevron-right", color="#475569"))
+        self.body.setVisible(bool(opened))
+
+
 class ImportDiagnosticsDialog(QDialog):
+    """Grouped import details for one file card.
+
+    Groups come from :func:`summarize_import_notice` (counted by kind, examples
+    behind a disclosure). The per-source plain text stays available through
+    「复制全部」 for bug reports.
+    """
+
     def __init__(self, sources, parent=None):
         super().__init__(parent)
         self.setWindowTitle("导入详情")
         self.setAttribute(Qt.WA_DeleteOnClose)
-        self.resize(640, 440)
+        self.resize(560, 460)
+        self._plain_text = import_details_text(sources)
+        self.notice = summarize_import_notice(metadata for _, _, metadata in sources)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
-        heading = QLabel("本次读取的结果与异常", self)
-        heading.setWordWrap(True)
-        layout.addWidget(heading)
-        self._details = QPlainTextEdit(self)
-        self._details.setReadOnly(True)
-        self._details.setPlainText(import_details_text(sources))
-        self._details.setAccessibleName("导入结果与异常明细")
-        layout.addWidget(self._details, 1)
+        layout.setContentsMargins(22, 18, 22, 14)
+        layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        icon = QLabel(self)
+        name, color = _TONE_ICONS[self.notice.tone]
+        icon.setPixmap(qta.icon(name, color=color).pixmap(22, 22))
+        header.addWidget(icon, 0, Qt.AlignTop)
+        title = QLabel(self.notice.title or "导入详情", self)
+        title.setObjectName("importDetailsTitle")
+        header.addWidget(title, 1)
+        layout.addLayout(header)
+
+        labels = list(dict.fromkeys(label for _, label, _ in sources))
+        source = QLabel("、".join(labels), self)
+        source.setObjectName("importDetailsSource")
+        source.setWordWrap(True)
+        source.setTextFormat(Qt.PlainText)
+        layout.addWidget(source)
+        rule = QFrame(self)
+        rule.setFrameShape(QFrame.HLine)
+        rule.setObjectName("importDetailsRule")
+        layout.addWidget(rule)
+
+        content = QWidget()
+        body = QVBoxLayout(content)
+        body.setContentsMargins(0, 0, 6, 0)
+        body.setSpacing(4)
+        self._group_headings = []
+        if self.notice.unknown:
+            body.addWidget(self._paragraph("部分来源未记录导入诊断，不代表已确认无异常。", content))
+        if not self.notice.groups and not self.notice.unknown:
+            body.addWidget(self._paragraph("本次读取没有发现需要注意的问题。", content))
+        for group in self.notice.groups:
+            heading = QLabel(group.heading, content)
+            heading.setObjectName("importDetailsHeading")
+            heading.setWordWrap(True)
+            heading.setTextFormat(Qt.PlainText)
+            body.addSpacing(8)
+            body.addWidget(heading)
+            self._group_headings.append(heading)
+            if group.explanation:
+                body.addWidget(self._paragraph(group.explanation, content))
+            if group.examples:
+                body.addWidget(_ExampleDisclosure(group, content))
+        body.addStretch(1)
+        scroll = QScrollArea(self)
+        scroll.setObjectName("importDetailsScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
+
         buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
         buttons.button(QDialogButtonBox.Close).setText("关闭")
-        buttons.rejected.connect(self.close)
+        self._copy = QPushButton("复制全部", self)
+        self._copy.setToolTip("复制各来源的完整导入记录，便于反馈问题")
+        self._copy.clicked.connect(self._copy_all)
+        buttons.addButton(self._copy, QDialogButtonBox.ActionRole)
+        buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    @staticmethod
+    def _paragraph(text, parent):
+        label = QLabel(text, parent)
+        label.setObjectName("importDetailsText")
+        label.setWordWrap(True)
+        label.setTextFormat(Qt.PlainText)
+        label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        return label
+
+    def plain_text(self):
+        """Per-source plain record (what 「复制全部」 puts on the clipboard)."""
+        return self._plain_text
+
+    def group_headings(self):
+        return [label.text() for label in self._group_headings]
+
+    def _copy_all(self, _checked=False):
+        QApplication.clipboard().setText(self._plain_text)
+        self._copy.setText("已复制")

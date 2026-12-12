@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
 
 from ..blf_dbc_choice import short_set_label, status_text
 from ..blf_dbc_library import default_set_name
+from ..io.import_diagnostics import summarize_import_notice
 from ..ui_kit.icons import Icons
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
@@ -31,6 +32,16 @@ _FILE_ORDER_AFTER = "after"
 # chrome). Content still wins if a future font/style needs more.
 NAVIGATOR_MIN_EXPANDED_WIDTH = 288
 NAVIGATOR_DEFAULT_EXPANDED_WIDTH = 288
+
+
+#: How long the import badge stays highlighted after a notice folds into it.
+_BADGE_FLASH_MS = 450
+# tone -> (icon, color, base tooltip). Grey is the long-standing look.
+_IMPORT_BADGE = {
+    "warn": ("mdi6.alert-circle", "#b45309", "导入提示"),
+    "info": ("mdi6.information", "#2563eb", "导入说明"),
+    "none": ("mdi6.information-outline", "#899db5", "导入详情"),
+}
 
 
 class _DbcChip(QToolButton):
@@ -149,10 +160,17 @@ class _FileRow(QFrame):
         self._btn_import_details.setFixedSize(24, 24)
         self._btn_import_details.setProperty("role", "icon")
         self._btn_import_details.setAutoRaise(True)
-        self._btn_import_details.setToolTip("导入详情")
-        self._btn_import_details.setAccessibleName("导入详情")
+        self._btn_import_details.setFocusPolicy(Qt.StrongFocus)
         self._btn_import_details.clicked.connect(self._show_import_details)
         top.addWidget(self._btn_import_details)
+        self._import_notice = None
+        # Single-shot owner of the badge flash, so repeated flashes restart
+        # one timer instead of stacking lambdas.
+        self._badge_flash_timer = QTimer(self)
+        self._badge_flash_timer.setSingleShot(True)
+        self._badge_flash_timer.setInterval(_BADGE_FLASH_MS)
+        self._badge_flash_timer.timeout.connect(self._end_badge_flash)
+        self._refresh_import_state()
         lay.addLayout(top)
 
         meta = QHBoxLayout()
@@ -357,6 +375,55 @@ class _FileRow(QFrame):
     def _on_close_clicked(self):
         self.close_requested.emit(self._rows_key)
 
+    def _refresh_import_state(self):
+        """Tint the import badge from this card's sources (see notice plan)."""
+        notice = summarize_import_notice(
+            getattr(fd, "source_metadata", {}) or {} for fd in self._fds)
+        self._import_notice = notice
+        icon, color, label = _IMPORT_BADGE[notice.tone]
+        if notice.tone != "none":
+            tooltip = f"{label}：{notice.summary}"
+        elif notice.unknown:
+            tooltip = "导入详情\n导入诊断未记录，不代表已确认无异常"
+        else:
+            tooltip = label
+        button = self._btn_import_details
+        button.setIcon(qta.icon(icon, color=color))
+        button.setToolTip(tooltip)
+        button.setAccessibleName(tooltip.replace("\n", "；"))
+        button.setProperty("importState", notice.tone)
+        button.style().unpolish(button)
+        button.style().polish(button)
+
+    def import_notice(self):
+        return self._import_notice
+
+    def import_badge(self):
+        return self._btn_import_details
+
+    def flash_import_badge(self):
+        """Briefly highlight the badge so the eye lands where details live."""
+        button = self._btn_import_details
+        button.setProperty("flash", True)
+        button.style().unpolish(button)
+        button.style().polish(button)
+        self._badge_flash_timer.start()
+
+    def _end_badge_flash(self):
+        button = self._btn_import_details
+        button.setProperty("flash", False)
+        button.style().unpolish(button)
+        button.style().polish(button)
+
+    def _on_import_details_finished(self, _result=0):
+        # Return focus to the badge that opened the details (keyboard users).
+        if self.isVisible() and self._btn_import_details.isVisible():
+            self._btn_import_details.setFocus(Qt.OtherFocusReason)
+
+    def show_import_details(self):
+        """Open (or raise) this card's import details dialog."""
+        self._show_import_details()
+
     def _show_import_details(self):
         from .widgets.import_diagnostics import ImportDiagnosticsDialog
 
@@ -375,6 +442,7 @@ class _FileRow(QFrame):
             for fid, fd in zip(self._fids, self._fds)
         ]
         dialog = ImportDiagnosticsDialog(sources, self)
+        dialog.finished.connect(self._on_import_details_finished)
         dialog.show()
 
     def _close_import_details(self):
@@ -396,6 +464,7 @@ class _FileRow(QFrame):
             self._refresh_dbc_chip()
         self._refresh_meta()
         self._refresh_attachment_status()
+        self._refresh_import_state()
 
     def remove_fid(self, fid):
         """Remove a fid from this group. Returns True if the group is now empty."""
@@ -412,6 +481,7 @@ class _FileRow(QFrame):
                 self._refresh_dbc_chip()
             self._refresh_meta()
             self._refresh_attachment_status()
+            self._refresh_import_state()
             return False
         return True
 
@@ -1052,6 +1122,29 @@ class FileNavigator(QWidget):
     def refresh_file(self, fid, fd, channel_order=None):
         """Refresh channel rows for an existing file without changing cards."""
         self.channel_list.refresh_file(fid, fd, channel_order=channel_order)
+
+    def file_row_for(self, fid):
+        """The file card holding logical source ``fid`` (or ``None``)."""
+        key = self._fid_to_key.get(fid)
+        return None if key is None else self._rows.get(key)
+
+    def import_badge_for(self, fid):
+        row = self.file_row_for(fid)
+        return None if row is None else row.import_badge()
+
+    def file_list_viewport(self):
+        return self._file_scroll.viewport()
+
+    def flash_import_badges(self, fids):
+        """Highlight the badge of every card holding one of ``fids`` once."""
+        rows = []
+        for fid in fids:
+            row = self.file_row_for(fid)
+            if row is not None and row not in rows:
+                rows.append(row)
+        for row in rows:
+            row.flash_import_badge()
+        return len(rows)
 
     def remove_file(self, fid, *, emit=True):
         rows_key = self._fid_to_key.pop(fid, None)

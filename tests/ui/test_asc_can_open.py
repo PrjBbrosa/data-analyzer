@@ -151,7 +151,8 @@ def test_ui_fallback_reason_is_visible_when_opening_canoe_asc(qtbot,
     element — not just ``logger.warning`` (the previous version of this
     test only asserted on ``caplog``, which a user never sees) and not
     ``statusBar.showMessage`` (review P1-5: that surface is logic-only and
-    paints nothing). It must land on the toast.
+    paints nothing). It lands on the import notice card beside the file
+    rail (2026-12-12 notice plan), which also keeps it behind the badge.
     """
     from mf4_analyzer.ui.main_window import MainWindow
 
@@ -167,8 +168,13 @@ def test_ui_fallback_reason_is_visible_when_opening_canoe_asc(qtbot,
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
     assert len(mw.files) == 1
-    assert mw._toast.property("level") == "warning"
-    assert "兼容解析重试" in mw._toast._msg.text()
+    card = mw._import_notice
+    assert card.isVisibleTo(mw)
+    shown = card._summary.text() + card._summary.toolTip()
+    assert "兼容解析重试" in shown or any(
+        "兼容解析重试" in group.heading for group in card.notice().groups)
+    row = next(iter(mw.navigator._rows.values()))
+    assert "兼容解析重试" in row.import_badge().toolTip()
 
 
 @pytest.fixture(autouse=True)

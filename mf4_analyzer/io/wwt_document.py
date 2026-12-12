@@ -178,6 +178,22 @@ def _issue_record_index(issue: WwtIssue) -> int | None:
     return None
 
 
+def is_skipped_record_issue(issue: WwtIssue, *, records=(), names=()) -> bool:
+    """True when ``issue`` reports a record already listed as skipped.
+
+    The structured import diagnostics name a skipped record by index and
+    channel; the View-import outcome may report the same record as
+    ``unknown_record`` / ``skipped_channel`` with only the name in ``detail``.
+    """
+    index = _issue_record_index(issue)
+    if index is not None and index in records:
+        return True
+    if issue.code not in {CODE_UNKNOWN_RECORD, CODE_SKIPPED_CHANNEL}:
+        return False
+    name = _skip_channel_name(issue.detail)
+    return bool(name) and name in names and "显示块" not in str(issue.detail or "")
+
+
 def _record_from_issue(issue: WwtIssue, document) -> WwtRecord | None:
     records = getattr(document, "records", None) or ()
     index = _issue_record_index(issue)

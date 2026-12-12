@@ -342,6 +342,7 @@ lesson by default.
 | [测试替身不能吞掉缝里的真实计算](ui-test-stub-must-not-swallow-the-seam.md) | 给对话框/文件选择器写 monkeypatch 替身，或新增「构造对话框 + exec_」的缝方法；真实窗口报错而测试全绿。 | `.venv/bin/python -m pytest tests/ui/test_dbc_choice_dialog.py -q -k real_dialog_seam` |
 | [Size Qt Scroll Content After Deferred Layout](qt-scroll-content-after-deferred-layout.md) | A Qt scroll panel rebuilds its children and caps its height. | See lesson |
 | [Compact QSS Link Button Clips CJK](qss-compact-link-button-clips-cjk.md) | 无边框紧凑文字按钮（复制/展开/添加文件）或省略名称后跟标签的行。 | `rg -n 'DbcChoiceConflictAction' -A3 mf4_analyzer/ui_kit/style.qss`; 原生平台 `grab()` 截图放大核对 |
+| [单例 Toast 循环连发只剩最后一条](single-toast-loop-shows-only-the-last-notice.md) | 一次操作要报告多条提示、在循环里调 `toast()`，或两个出口可能报告同一对象（导入诊断、WWT 布局结果）。 | `.venv/bin/python -m pytest tests/ui/test_import_diagnostics.py tests/ui/test_project_session.py -q -k "notice or reports or warns_once"` |
 
 ## Selection Rules
 

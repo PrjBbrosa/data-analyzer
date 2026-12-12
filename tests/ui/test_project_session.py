@@ -1450,8 +1450,13 @@ def test_file_and_channel_removal_prune_persisted_channel_axis_groups():
     assert "channel_axis_groups" not in state.axis_opts
 
 
-def test_load_wwt_toasts_skipped_channels(qtbot, qapp, tmp_path, monkeypatch):
-    """Real degraded skip (unknown tag) still surfaces as one 未导入 summary."""
+def test_load_wwt_reports_skipped_channels_once(qtbot, qapp, tmp_path, monkeypatch):
+    """Real degraded skip (unknown tag) surfaces once: on the notice card.
+
+    The View-import outcome names the same record as ``unknown_record``; it
+    must not repeat it as a bottom toast next to the card.
+    """
+    from tests._helpers.import_notice import capture_notices, notice_text
     import numpy as np
 
     from mf4_analyzer.ui.main_window import MainWindow
@@ -1469,6 +1474,7 @@ def test_load_wwt_toasts_skipped_channels(qtbot, qapp, tmp_path, monkeypatch):
     qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
+    notices = capture_notices(monkeypatch, mw)
     monkeypatch.setattr(mw._wwt_import, "_ask_layout", lambda *a, **k: True)
     mw._load_one(str(p))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -1482,12 +1488,9 @@ def test_load_wwt_toasts_skipped_channels(qtbot, qapp, tmp_path, monkeypatch):
     assert "Mystery" in skipped
     assert "Mystery" not in aux_names
 
-    warn = [(m, lv) for m, lv in toasts if lv in {"warning", "warn"}]
-    mystery = [
-        msg for msg, _lv in warn
-        if "Mystery" in msg and ("未导入" in msg or "unknown_record" in msg)
-    ]
-    assert len(mystery) == 1, toasts
+    assert len(notices) == 1
+    assert notice_text(notices[0]).count("Mystery") == 1, notices
+    assert not [msg for msg, _lv in toasts if "Mystery" in msg], toasts
 
 
 def test_retained_auxiliary_does_not_toast_skipped(qtbot, qapp, tmp_path, monkeypatch):
@@ -1498,8 +1501,11 @@ def test_retained_auxiliary_does_not_toast_skipped(qtbot, qapp, tmp_path, monkey
     path = wwt.channel_xy_with_auxiliaries(tmp_path / "aux.wwt")
     mw = MainWindow()
     qtbot.addWidget(mw)
+    from tests._helpers.import_notice import capture_notices, notice_text
+
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
+    notices = capture_notices(monkeypatch, mw)
     monkeypatch.setattr(mw._wwt_import, "_ask_layout", lambda *a, **k: True)
     monkeypatch.setattr(mw, "plot_time", lambda *a, **k: None)
     monkeypatch.setattr(mw, "_apply_active_view", lambda *a, **k: None)
@@ -1534,6 +1540,8 @@ def test_retained_auxiliary_does_not_toast_skipped(qtbot, qapp, tmp_path, monkey
         if "未导入" in msg and any(name in msg for name in aux_names)
     ]
     assert leaked == [], warn
+    shown = "\n".join(notice_text(notice) for notice in notices)
+    assert not any(name in shown for name in aux_names), notices
 
 
 def test_load_zfd_illegal_dt_rejects_and_does_not_register(qtbot, qapp, tmp_path, monkeypatch):
@@ -1581,6 +1589,8 @@ def test_load_zfd_slow_dt_loads_without_estimate_toast(qtbot, qapp, tmp_path, mo
     warn = [(m, lv) for m, lv in toasts if lv == "warning"]
     assert not any("估算" in m for m, _ in warn), toasts
     assert any(lv == "success" and "已加载" in m for m, lv in toasts)
+    row = next(iter(mw.navigator._rows.values()))
+    assert "估算" not in row.import_badge().toolTip()
 
 
 def test_load_zfd_truncated_keeps_existing_source(qtbot, qapp, tmp_path, monkeypatch):
@@ -1649,12 +1659,13 @@ def test_open_project_zfd_truncated_file_is_visible_and_unregistered(qtbot,
     assert not any("已加载" in m and lv == "success" for m, lv in toasts)
 
 
-def test_load_hdf_toasts_renamed_channels_summary(qtbot, qapp, tmp_path, monkeypatch):
-    """D4: silent [idx] renames must toast a single summary after load."""
+def test_load_hdf_reports_renamed_channels_summary(qtbot, qapp, tmp_path, monkeypatch):
+    """D4: silent [idx] renames surface as one notice group after load."""
     import numpy as np
 
     from mf4_analyzer.ui.main_window import MainWindow
     from tests._helpers.head_hdf_factory import write_head_hdf
+    from tests._helpers.import_notice import capture_notices, group_headings
 
     n = 4
     dup = lambda s: {
@@ -1669,19 +1680,22 @@ def test_load_hdf_toasts_renamed_channels_summary(qtbot, qapp, tmp_path, monkeyp
     qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
+    notices = capture_notices(monkeypatch, mw)
     mw._load_one(str(hdf))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
-    warn = [(m, lv) for m, lv in toasts if lv == "warning"]
-    assert any(m == "1 个通道重名，已加序号区分" for m, _ in warn), toasts
+    assert len(notices) == 1, toasts
+    assert "重名通道 · 1 个" in group_headings(notices[0])
+    assert not [m for m, lv in toasts if lv == "warning"], toasts
 
 
-def test_load_mat_toasts_skipped_vars(qtbot, qapp, tmp_path, monkeypatch):
-    """D3: MAT skipped_vars must toast like HDF dropped_channels."""
+def test_load_mat_reports_skipped_vars(qtbot, qapp, tmp_path, monkeypatch):
+    """D3: MAT skipped_vars surface like HDF dropped_channels."""
     import numpy as np
     from scipy.io import savemat
 
     from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.import_notice import capture_notices
 
     p = tmp_path / "skip.mat"
     savemat(str(p), {
@@ -1693,28 +1707,23 @@ def test_load_mat_toasts_skipped_vars(qtbot, qapp, tmp_path, monkeypatch):
     qtbot.addWidget(mw)
     toasts = []
     monkeypatch.setattr(mw, "toast", lambda msg, level="info": toasts.append((msg, level)))
+    notices = capture_notices(monkeypatch, mw)
     mw._load_one(str(p))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
-    warn = [(m, lv) for m, lv in toasts if lv == "warning"]
-    assert any("变量未导入" in m and "notes" in m for m, _ in warn), toasts
+    assert len(notices) == 1, toasts
+    groups = {g.code: g for g in notices[0].groups}
+    assert groups["legacy:skipped_vars"].heading == "未导入变量 · 1 个"
+    assert groups["legacy:skipped_vars"].examples == ("notes",)
 
 
-def test_toast_io_load_diagnostics_dedupes_file_level_dropped_across_groups(
-    qtbot, qapp, monkeypatch,
-):
+def test_import_notice_dedupes_file_level_dropped_across_groups():
     """HDF dropped/renamed lists are file-level and copied into every raster group.
 
-    Three groups × two dropped channels must toast 「2 个」 once, not 「6 个」.
+    Three groups × two dropped channels must count 「2 个」 once, not 「6 个」.
     """
-    from mf4_analyzer.ui.main_window import MainWindow
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
 
-    mw = MainWindow()
-    qtbot.addWidget(mw)
-    toasts = []
-    monkeypatch.setattr(
-        mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
-    )
     smeta = {
         "dropped_channels": [
             {"name": "CAN 1@SQuadriga", "reason": "non-FLOAT32: UINT32"},
@@ -1724,33 +1733,22 @@ def test_toast_io_load_diagnostics_dedupes_file_level_dropped_across_groups(
             {"original": "Speed", "renamed": "Speed [2]"},
         ],
     }
-    mw._toast_io_load_diagnostics(smeta, smeta, smeta)
+    notice = summarize_import_notice([smeta, smeta, smeta])
+    groups = {g.code: g for g in notice.groups}
+    assert groups["legacy:dropped_channels"].heading == "未导入通道 · 2 个"
+    assert groups["legacy:dropped_channels"].examples == ("CAN 1@SQuadriga", "Label")
+    assert groups["legacy:renamed_channels"].heading == "重名通道 · 1 个"
+    assert groups["legacy:renamed_channels"].examples == ("Speed → Speed [2]",)
 
-    warn = [m for m, lv in toasts if lv == "warning"]
-    dropped = [m for m in warn if "未导入" in m]
-    renamed = [m for m in warn if "重名" in m]
-    assert dropped == ["2 个通道未导入：CAN 1@SQuadriga、Label"], toasts
-    assert renamed == ["1 个通道重名，已加序号区分"], toasts
 
+def test_import_notice_surfaces_and_dedupes_source_warnings():
+    """File-level HDF warnings are reported once across raster groups."""
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
 
-def test_toast_io_load_diagnostics_surfaces_and_dedupes_source_warnings(
-    qtbot, qapp, monkeypatch,
-):
-    """File-level HDF warnings are toasted once across raster groups."""
-    from mf4_analyzer.ui.main_window import MainWindow
-
-    mw = MainWindow()
-    qtbot.addWidget(mw)
-    toasts = []
-    monkeypatch.setattr(
-        mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
-    )
     warning = "通道 L 含非有限样本，已原样保留"
     smeta = {"warnings": [warning]}
-    mw._toast_io_load_diagnostics(smeta, smeta, smeta)
-
-    warn = [m for m, lv in toasts if lv == "warning"]
-    assert warn.count(warning) == 1, toasts
+    notice = summarize_import_notice([smeta, smeta, smeta])
+    assert [g.heading for g in notice.groups] == [warning]
 
 
 def test_load_hdf_rejects_incomplete_ch_order(qtbot, qapp, tmp_path, monkeypatch):
@@ -1775,9 +1773,10 @@ def test_load_hdf_rejects_incomplete_ch_order(qtbot, qapp, tmp_path, monkeypatch
     assert any("不再按 1 估算" in str(args) for args in crits)
 
 
-def test_load_zfd_toasts_renamed_channels_summary(qtbot, qapp, tmp_path, monkeypatch):
-    """F5: ZFD in-group [marker_id] renames must toast like HDF/WWT/TDMS."""
+def test_load_zfd_reports_renamed_channels_summary(qtbot, qapp, tmp_path, monkeypatch):
+    """F5: ZFD in-group [marker_id] renames surface like HDF/WWT/TDMS."""
     from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.import_notice import capture_notices, group_headings
     from tests.test_zfd_format import _write_zfd_duplicate_names
 
     zfd = _write_zfd_duplicate_names(tmp_path / "dup.zfd")
@@ -1787,11 +1786,12 @@ def test_load_zfd_toasts_renamed_channels_summary(qtbot, qapp, tmp_path, monkeyp
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
     )
+    notices = capture_notices(monkeypatch, mw)
     mw._load_one(str(zfd))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
 
-    warn = [m for m, lv in toasts if lv == "warning"]
-    assert any(m == "1 个通道重名，已加序号区分" for m in warn), toasts
+    assert len(notices) == 1, toasts
+    assert "重名通道 · 1 个" in group_headings(notices[0])
 
 
 def test_close_all_cancel_keeps_ultraview_board(qapp, qtbot, monkeypatch):

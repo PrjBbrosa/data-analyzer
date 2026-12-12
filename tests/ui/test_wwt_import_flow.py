@@ -598,10 +598,13 @@ def test_window_position_overlap_does_not_block_ordinary_view_creation(qtbot,
     path = wwt.multi_window_overlap_and_formula(tmp_path / "overlap.wwt")
     mw = MainWindow()
     qtbot.addWidget(mw)
+    from tests._helpers.import_notice import capture_notices, notice_text
+
     toasts = []
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
     )
+    cards = capture_notices(monkeypatch, mw)
     asked = _stub_wwt_ui(mw, monkeypatch, accept=True)
     mw._load_one(str(path))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
@@ -609,6 +612,7 @@ def test_window_position_overlap_does_not_block_ordinary_view_creation(qtbot,
     assert "重叠" not in asked[0][0]
     assert len(_winwert_views(mw)) == wwt.MULTI_WINDOW_COUNT
     warn = [(m, lv) for m, lv in toasts if lv in {"warning", "warn"}]
+    warn += [(notice_text(card), "warning") for card in cards]
     leaked = [
         msg for msg, _lv in warn
         if "exact_overlap" in str(msg)
@@ -762,17 +766,24 @@ def test_two_missing_formula_refs_emit_one_grouped_chinese_summary(qtbot,
     path = wwt.catalog_32_unresolved_k51_k52(tmp_path / "eo3.wwt")
     mw = MainWindow()
     qtbot.addWidget(mw)
+    from tests._helpers.import_notice import capture_notices, notice_text
+
     toasts = []
     monkeypatch.setattr(
         mw, "toast", lambda msg, level="info": toasts.append((msg, level)),
     )
+    cards = capture_notices(monkeypatch, mw)
     _stub_wwt_ui(mw, monkeypatch, accept=True)
     mw._load_one(str(path))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     qapp.processEvents()
-    warn = _user_warning_blob(toasts)
-    assert warn
-    _assert_formula_user_copy(warn)
+    # One grouped notice (2026-12-12 notice plan); the View-layout toast
+    # must not repeat what the card already says.
+    assert len(cards) == 1
+    groups = {g.code: g for g in cards[0].groups}
+    assert groups["missing_formula_ref"].heading == "未生成的 WinWert 公式通道 · 2 个"
+    _assert_formula_user_copy(notice_text(cards[0]))
+    assert not _user_warning_blob(toasts)
 
 
 def test_optional_customer_wwt_import_smoke_when_present(qtbot, qapp, tmp_path, monkeypatch):

@@ -145,3 +145,135 @@ def test_legacy_facts_are_only_removed_when_physical_issue_covers_them():
     assert remaining["skipped_channels"] == [{"name": "A", "record_index": 2}]
     assert remaining["warnings"] == ["independent"]
     assert len(metadata["skipped_channels"]) == 2
+
+
+# --- file-card notice summary (2026-12-12 import-feedback-notice plan, Task 1)
+
+def _mf4_skips(code, count, reason="仅有单点"):
+    return [make_import_issue(code, f"通道 G.Ch{i} {reason}，已跳过", severity="partial",
+                              action="skipped", group="G", channel=f"Ch{i}",
+                              group_index=0, channel_index=i)
+            for i in range(count)]
+
+
+def test_notice_groups_issues_by_code_and_counts_them():
+    from mf4_analyzer.io.import_diagnostics import NOTICE_EXAMPLE_LIMIT, summarize_import_notice
+
+    metadata = {"source_path": "/data/run.mf4"}
+    set_import_diagnostics(metadata, _mf4_skips("single_sample", 1243)
+                           + _mf4_skips("no_time_overlap", 2, "无重叠"))
+    notice = summarize_import_notice([metadata])
+    assert notice.tone == "warn" and notice.title == "部分导入"
+    assert [(g.code, g.total) for g in notice.groups] == [
+        ("single_sample", 1243), ("no_time_overlap", 2)]
+    single = notice.groups[0]
+    assert single.heading == "单点通道 · 1,243 个"
+    assert "Ch0" not in single.heading
+    assert len(single.examples) == NOTICE_EXAMPLE_LIMIT
+    assert single.examples[0] == "G.Ch0"
+    assert notice.summary == "单点通道 · 1,243 个；与时间轴无重叠的通道 · 2 个"
+    assert notice.status_line.startswith("部分导入：单点通道")
+    assert not notice.unknown
+
+
+def test_notice_counts_legacy_facts_once_when_structured_issue_covers_them():
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
+
+    issues = _mf4_skips("single_sample", 3)
+    metadata = {"source_path": "/data/run.mf4", "skipped_channels": [
+        {"name": "G.Ch0", "group_index": 0, "channel_index": 0},
+        {"name": "Comment", "group_index": 1, "channel_index": 0},
+    ]}
+    set_import_diagnostics(metadata, issues)
+    notice = summarize_import_notice([metadata])
+    totals = {g.code: g.total for g in notice.groups}
+    assert totals == {"single_sample": 3, "legacy:skipped_channels": 1}
+    assert notice.groups[1].examples == ("Comment",)
+
+
+def test_notice_counts_shared_file_issues_once_across_logical_sources():
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
+
+    first = {"source_path": "/data/x.wwt"}
+    set_import_diagnostics(first, [make_import_issue(
+        "empty_time_record", "1 条空时间轴", record_index=5)])
+    notice = summarize_import_notice([first, dict(first)])
+    assert [(g.code, g.total) for g in notice.groups] == [("empty_time_record", 1)]
+
+
+def test_notice_tone_mapping():
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
+
+    clean = {}
+    set_import_diagnostics(clean, [])
+    notice = summarize_import_notice([clean])
+    assert (notice.tone, notice.unknown, notice.groups) == ("none", False, ())
+    assert notice.status_line == ""
+
+    unknown = summarize_import_notice([{}])
+    assert (unknown.tone, unknown.unknown) == ("none", True)
+    assert summarize_import_notice([clean, {}]).unknown
+
+    info = {}
+    set_import_diagnostics(info, [make_import_issue(
+        "time_unit_converted", "时间列 Time 已从 ms 转换为秒", action="unit_converted",
+        channel="Time", original_unit="ms", output_unit="s", scale=0.001)])
+    notice = summarize_import_notice([info])
+    assert (notice.tone, notice.title) == ("info", "导入说明")
+    assert notice.groups[0].examples == ("Time：ms → s",)
+
+    warn = {}
+    set_import_diagnostics(warn, [make_import_issue("nonfinite_samples", "通道 A 含 1 个无效样本",
+                                                    severity="partial", channel="A")])
+    assert summarize_import_notice([warn]).tone == "warn"
+
+
+def test_estimated_sampling_rate_is_always_a_warning():
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
+
+    metadata = {"fs_estimated": True}
+    set_import_diagnostics(metadata, [])
+    notice = summarize_import_notice([metadata])
+    assert notice.tone == "warn" and notice.title == "导入提示"
+    assert "估算" in notice.groups[0].heading
+    # Legacy-only formats (no structured payload) still surface their facts.
+    legacy = summarize_import_notice([{"fs_estimated": True, "skipped_vars": ["a", "b"]}])
+    assert legacy.unknown and legacy.tone == "warn" and legacy.title == "部分导入"
+    assert {g.code for g in legacy.groups} == {"legacy:fs_estimated", "legacy:skipped_vars"}
+
+
+def test_unregistered_code_falls_back_to_its_message():
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
+
+    one = {}
+    set_import_diagnostics(one, [make_import_issue("odd_thing", "发生了一件怪事")])
+    assert summarize_import_notice([one]).groups[0].heading == "发生了一件怪事"
+    many = {}
+    set_import_diagnostics(many, [make_import_issue("odd_thing", f"怪事 {i}") for i in range(3)])
+    group = summarize_import_notice([many]).groups[0]
+    assert group.heading == "同类提示 · 3 项" and group.examples == ("怪事 0", "怪事 1", "怪事 2")
+
+
+def test_summary_mentions_remaining_kinds_and_puts_warnings_first():
+    from mf4_analyzer.io.import_diagnostics import summarize_import_notice
+
+    metadata = {"renamed_channels": [{"original": "A", "renamed": "A_1"}],
+                "warnings": ["系数为估算"]}
+    set_import_diagnostics(metadata, [
+        make_import_issue("time_unit_converted", "时间换算", action="unit_converted", channel="t"),
+        *_mf4_skips("single_sample", 2),
+    ])
+    notice = summarize_import_notice([metadata])
+    assert notice.groups[-1].code == "time_unit_converted"
+    assert notice.summary.endswith("；另有 2 类")
+
+
+def test_import_diagnostics_module_stays_gui_free():
+    import subprocess
+    import sys
+
+    code = ("import sys, mf4_analyzer.io.import_diagnostics as m; "
+            "m.summarize_import_notice([{}]); "
+            "assert 'PyQt5' not in sys.modules, sorted(k for k in sys.modules if 'PyQt' in k)")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr

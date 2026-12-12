@@ -15,13 +15,34 @@ def _window(qtbot):
 
 
 def _capture(monkeypatch, window):
-    notices = []
+    """Everything the user is told, as ``(message, level)``.
 
-    def capture_notice(message, level="info"):
+    Toasts land as themselves. The import notice card (2026-12-12 notice
+    plan) lands once per line the user can read on it: each alignment
+    warning is its own example in the 「其他提示」 group, or the heading when
+    there is only one. ``notices.cards`` keeps the card objects.
+    """
+    notices = _Notices()
+    cards = []
+
+    def capture_notice(message, level="info", **_kwargs):
         notices.append((message, level))
 
+    def capture_card(notice, _badge, **_kwargs):
+        cards.append(notice)
+        for group in notice.groups:
+            lines = group.examples if group.code == "legacy:warnings" and group.examples \
+                else (group.heading,)
+            notices.extend((line, "warning") for line in lines)
+
     monkeypatch.setattr(window, "toast", capture_notice)
+    monkeypatch.setattr(window._import_notice, "show_notice", capture_card)
+    notices.cards = cards
     return notices
+
+
+class _Notices(list):
+    pass
 
 
 def test_load_mf4_warns_on_alignment(qapp, qtbot, tmp_path, monkeypatch):
@@ -61,7 +82,9 @@ def test_load_mf4_duplicate_times_keep_every_value(
         for message, level in notices
     )
     assert not any("最后值" in message for message, _level in notices)
-    assert any(level == "success" for _message, level in notices)
+    # Nothing was lost: one card that reads 「导入提示」, not 「部分导入」.
+    # (The old success toast was immediately covered by the warning toast.)
+    assert [card.title for card in notices.cards] == ["导入提示"]
 
 
 def test_load_mf4_warns_when_a_clock_regresses(
@@ -126,8 +149,10 @@ def test_load_mf4_alignment_warnings_stay_bounded(
         or "时间范围" in message
         or "端点填充" in message
     ]
+    assert alignment, notices  # the card really carries them
     assert len(alignment) <= 3
     assert len(alignment) == len(set(alignment))
+    assert len(notices.cards) == 1
 
 
 def test_load_mf4_time_named_signal_is_selectable(qapp, qtbot, tmp_path):

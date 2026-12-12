@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import (
     QStatusBar,
     QWidget,
 )
-from PyQt5.QtCore import QEvent, QEventLoop, QTimer, Qt
+from PyQt5.QtCore import QEvent, QEventLoop, QPoint, QRect, QTimer, Qt
 
 # Nested plot/compute calls receive this instead of the live import token.
 # Finishing or updating it must not clear the status-bar import cancel slot.
@@ -738,6 +738,9 @@ class MainWindow(
         # chrome heights (status + View tabs), not a construct-time magic number.
         from ..widgets import Toast
         self._toast = Toast(self, margin_provider=self._toast_bottom_chrome_clearance)
+        from ..widgets.import_notice import ImportNoticeCard
+        self._import_notice = ImportNoticeCard(
+            self, geometry_provider=self._import_notice_geometry)
         from ..markup import CopyThumbnail
         self._copy_thumbnail = CopyThumbnail(self)
         self._copy_thumbnail.clicked.connect(self._open_markup_editor)
@@ -1139,6 +1142,27 @@ class MainWindow(
             from ..widgets import Toast
             return Toast.DEFAULT_BOTTOM_MARGIN
         return total
+
+    def _import_notice_geometry(self):
+        """Rects (in window coordinates) the import notice card anchors to."""
+        from ..widgets.import_notice import NoticeGeometry
+
+        def rect_of(widget):
+            if widget is None or not widget.isVisible() or widget.width() <= 0:
+                return None
+            return QRect(widget.mapTo(self, QPoint(0, 0)), widget.size())
+
+        navigator = getattr(self, "navigator", None)
+        rail = rect_of(navigator)
+        viewport = None
+        if rail is not None:
+            viewport = rect_of(navigator.file_list_viewport())
+        return NoticeGeometry(
+            host=self.rect(), rail=rail,
+            strip=rect_of(getattr(self, "_strip_left", None)),
+            viewport=viewport, chart=rect_of(getattr(self, "chart_stack", None)),
+            bottom_clearance=self._toast_bottom_chrome_clearance(),
+        )
 
     def _visible_view_tabbar(self):
         chart = getattr(self, "chart_stack", None)
