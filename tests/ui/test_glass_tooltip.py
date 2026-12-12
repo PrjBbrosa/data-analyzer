@@ -97,3 +97,59 @@ def test_long_tooltip_stays_inside_injected_work_area(qapp, qtbot, monkeypatch):
     )
     assert safe.contains_rect(frame)
     assert popup._label.text()
+
+
+def test_status_bar_tooltip_clears_the_button_and_the_cursor(qapp, qtbot, monkeypatch):
+    """2026-12-12 Cocoa: a status-bar button at the work-area bottom got a
+    tooltip flipped onto itself, covering the cursor."""
+    from PyQt5.QtCore import QRect
+
+    available = IntRect(0, 34, 1470, 922)
+    monkeypatch.setattr(
+        "mf4_analyzer.ui_kit.dialog_geometry.resolve_available_rect",
+        lambda **_kwargs: available,
+    )
+    popup = _GlassTooltipPopup.instance()
+    qtbot.addWidget(popup)
+    trigger = QRect(1412, 932, 57, 22)
+    cursor = trigger.center()
+    popup.show_for("检查更新\nTraceLab", trigger, cursor)
+    qapp.processEvents()
+    frame = popup.frameGeometry()
+    safe = available.adjusted(SCREEN_MARGIN, SCREEN_MARGIN, -SCREEN_MARGIN, -SCREEN_MARGIN)
+    assert safe.contains_rect(as_rect(frame))
+    assert not frame.contains(cursor)
+    assert not frame.intersects(trigger)
+
+
+def test_tooltip_popup_lets_mouse_input_through(qapp, qtbot):
+    from PyQt5.QtCore import Qt
+
+    popup = _GlassTooltipPopup.instance()
+    qtbot.addWidget(popup)
+    assert popup.windowFlags() & Qt.WindowTransparentForInput
+    assert popup.testAttribute(Qt.WA_TransparentForMouseEvents)
+
+
+def test_filter_passes_the_whole_widget_and_the_cursor(qapp, qtbot, monkeypatch):
+    from PyQt5.QtCore import QRect
+    from PyQt5.QtGui import QHelpEvent
+
+    seen = []
+    monkeypatch.setattr(
+        _GlassTooltipPopup, "show_for",
+        lambda self, text, anchor, cursor=None: seen.append((text, anchor, cursor)),
+    )
+    widget = QWidget()
+    qtbot.addWidget(widget)
+    widget.resize(57, 22)
+    widget.setToolTip("检查更新")
+    widget.show()
+    qapp.processEvents()
+    centre = widget.rect().center()
+    event = QHelpEvent(QEvent.ToolTip, centre, widget.mapToGlobal(centre))
+    assert _TooltipEventFilter().eventFilter(widget, event) is True
+    text, anchor, cursor = seen[-1]
+    assert text == "检查更新"
+    assert anchor == QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
+    assert cursor == widget.mapToGlobal(centre)

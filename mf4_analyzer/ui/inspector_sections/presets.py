@@ -6,7 +6,7 @@ from functools import partial
 from html import escape
 
 from PyQt5 import sip
-from PyQt5.QtCore import QPoint, QRectF, QSettings, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QPoint, QRect, QRectF, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import (
     QApplication,
@@ -27,11 +27,10 @@ from ...ui_kit.dialog_geometry import (
     FrameInsets,
     IntRect,
     SCREEN_MARGIN,
-    apply_plan,
     client_budget,
-    plan_geometry,
     resolve_available_rect,
 )
+from ...ui_kit.hover_placement import place_hover_popup, plan_hover
 from ...ui_kit.menus import apply_rounded_menu_chrome
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ..analysis_preset_slots import notify_slot_changed, preset_slot_bus
@@ -1204,43 +1203,28 @@ class PresetBar(QWidget):
             return
         try:
             center = btn.mapToGlobal(btn.rect().center())
-            top_left = btn.mapToGlobal(btn.rect().topLeft())
-            anchor_h = max(1, btn.height())
+            trigger = QRect(btn.mapToGlobal(QPoint(0, 0)), btn.size())
+            row = self.rect().translated(self.mapToGlobal(self.rect().topLeft()))
         except RuntimeError:
             return
         available = resolve_available_rect(
             anchor_global=center, widget=card, parent=btn,
         )
         card._fit_to_budget(available)
-        width = max(1, card.width())
-        height = max(1, card.height())
-        anchor = IntRect(
-            center.x() - width // 2, top_left.y(), width, anchor_h,
-        )
-        plan = plan_geometry(
+        # Shared hover placement: above the button first, then below; when
+        # neither fits a full summary, beside the whole preset row so every
+        # slot stays reachable.
+        frame = plan_hover(
             available,
-            (width, height),
-            frame=FrameInsets(),
-            margin=SCREEN_MARGIN,
-            anchor=anchor,
-            position="above",
+            (max(1, card.width()), max(1, card.height())),
+            trigger,
+            prefer="above",
             gap=10,
+            side_gap=10,
+            avoid=row,
+            margin=SCREEN_MARGIN,
         )
-        row = self.rect().translated(self.mapToGlobal(self.rect().topLeft()))
-        if plan.frame.to_qrect().intersects(row):
-            # Neither vertical side fits a full summary. Keep the whole
-            # preset row accessible by trying its left and right sides.
-            for x in (row.left() - width - 10, row.right() + 1 + 10):
-                side = plan_geometry(
-                    available, (width, height), frame=FrameInsets(),
-                    margin=SCREEN_MARGIN,
-                    host=IntRect(x, center.y() - height // 2, width, height),
-                    position="center",
-                )
-                if not side.frame.to_qrect().intersects(row):
-                    plan = side
-                    break
-        apply_plan(card, plan)
+        place_hover_popup(card, frame, margin=SCREEN_MARGIN)
 
     def _hide_hover(self):
         self._cancel_scheduled_hover()

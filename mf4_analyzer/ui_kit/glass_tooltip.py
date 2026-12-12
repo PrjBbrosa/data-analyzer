@@ -2,10 +2,12 @@
 
 Call ``install_glass_tooltips(app)`` once after QApplication is created.
 All widgets that have a toolTip() set will use the glass popup instead of
-the native Qt tooltip, positioned just below the hovered widget.
+the native Qt tooltip. Placement goes through ``hover_placement.plan_hover``:
+anchored on the whole hovered widget (or the cursor, for tall widgets),
+never over the cursor, and the popup lets mouse input through.
 """
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QObject, QPoint, QTimer, Qt
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QTimer, Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import (
     QApplication, QFrame, QLabel, QProxyStyle, QScrollArea, QStyle,
@@ -16,11 +18,11 @@ from .dialog_geometry import (
     FrameInsets,
     IntRect,
     SCREEN_MARGIN,
-    apply_plan,
+    as_rect,
     client_budget,
-    plan_geometry,
     resolve_available_rect,
 )
+from .hover_placement import make_input_transparent, place_hover_popup, plan_hover
 
 _PREFERRED_WIDTH = 380
 _LAYOUT_H_MARGINS = 24
@@ -28,6 +30,7 @@ _LAYOUT_V_MARGINS = 12
 _LIST_SUMMARY_TRIGGER = 12
 _LIST_SUMMARY_KEEP = 8
 _TOOLTIP_WAKE_DELAY_MS = 350
+_TOOLTIP_GAP = 5
 _tooltip_wake_style = None
 
 
@@ -74,6 +77,9 @@ class _GlassTooltipPopup(QWidget):
         self.destroyed.connect(type(self)._clear_instance)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        # Display only: if a cramped screen forces it near the cursor it must
+        # not take the pointer from the widget (Leave → hide → Enter loop).
+        make_input_transparent(self)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(12, 6, 12, 6)
@@ -134,11 +140,21 @@ class _GlassTooltipPopup(QWidget):
             cls._instance = popup
         return popup
 
-    def show_for(self, text, anchor):
-        """Show tooltip with *text* anchored just below *anchor* (global coords)."""
+    def show_for(self, text, anchor, cursor=None):
+        """Show *text* for the hovered widget's global rectangle *anchor*.
+
+        *anchor* is a ``QRect``/``IntRect`` (the trigger) or a ``QPoint``
+        (a bare point, treated as a 1 px trigger). *cursor* is the pointer
+        hotspot; the popup never contains it.
+        """
         if self._closing:
             return
-        available = resolve_available_rect(anchor_global=anchor, widget=self)
+        if isinstance(anchor, QPoint):
+            trigger = IntRect(anchor.x(), anchor.y(), 1, 1)
+        else:
+            trigger = as_rect(anchor)
+        centre = QPoint(trigger.x + trigger.width // 2, trigger.y + trigger.height // 2)
+        available = resolve_available_rect(anchor_global=centre, widget=self)
         budget = client_budget(available, FrameInsets(), SCREEN_MARGIN)
         max_frame_w = min(_PREFERRED_WIDTH, max(1, budget.width))
         max_label_w = max(1, max_frame_w - _LAYOUT_H_MARGINS)
@@ -160,18 +176,11 @@ class _GlassTooltipPopup(QWidget):
         frame_w = inner_w + _LAYOUT_H_MARGINS
         frame_h = shown_h + _LAYOUT_V_MARGINS
         self.resize(frame_w, frame_h)
-        point = anchor if isinstance(anchor, QPoint) else QPoint(int(anchor.x()), int(anchor.y()))
-        placed = IntRect(point.x() - frame_w // 2, point.y(), max(1, frame_w), 1)
-        plan = plan_geometry(
-            available,
-            (frame_w, frame_h),
-            frame=FrameInsets(),
-            margin=SCREEN_MARGIN,
-            anchor=placed,
-            position="below",
-            gap=0,
+        frame = plan_hover(
+            available, (frame_w, frame_h), trigger,
+            cursor=cursor, gap=_TOOLTIP_GAP, margin=SCREEN_MARGIN,
         )
-        apply_plan(self, plan)
+        place_hover_popup(self, frame, margin=SCREEN_MARGIN)
         self.show()
         self._hide_timer.stop()
 
@@ -213,14 +222,16 @@ class _TooltipEventFilter(QObject):
             except RuntimeError:
                 return False
             if text:
-                # Anchor: center-bottom of widget + 5 px gap
+                # The whole widget is the trigger (not a point under it), so a
+                # popup that has to flip above lands above the widget instead
+                # of on it; the cursor position keeps tall widgets' tips near
+                # the pointer and the pointer itself uncovered.
                 try:
-                    anchor = watched.mapToGlobal(
-                        QPoint(watched.width() // 2, watched.height() + 5)
-                    )
+                    trigger = QRect(watched.mapToGlobal(QPoint(0, 0)), watched.size())
                 except RuntimeError:
                     return False
-                _GlassTooltipPopup.instance().show_for(text, anchor)
+                cursor = event.globalPos() if hasattr(event, "globalPos") else None
+                _GlassTooltipPopup.instance().show_for(text, trigger, cursor)
                 return True  # suppress native tooltip
 
         elif etype in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide):
