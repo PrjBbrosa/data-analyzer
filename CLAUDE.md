@@ -190,6 +190,20 @@ spec 再改测试，并在提交里写清为什么。
   `border:` 简写会把基线 `border-radius` 打成 0（Qt 不是 CSS）。白名单只许缩小；
   扫描含 `#id[attr]`（按 objectName 反查 `setObjectName` 所属类）和
   `::sub-control:state`。
+- **QSS 子控件覆盖表** `tests/ui_kit/test_qss_subcontrol_coverage.py`：裸类型规则
+  （`QToolButton {border…}`）一旦带盒模型属性，Qt 就用样式表引擎画整个控件，没声明的
+  子控件退回基础样式默认画法（2026-12-12：菜单按钮右下角大 V、Board 标签滚动箭头被裁、
+  采集设置数值框无箭头）。被接管的类型必须在 `REQUIRED` 里声明子控件，或在
+  `FALLBACK_ACCEPTED` 写明为什么接受默认画法；`REQUIRED` 只许增长。
+- **菜单按钮只走工厂** `tests/ui/test_menu_button_contract.py`：`setPopupMode` /
+  `setMenu` 只许出现在 `ui_kit/menu_button.py`（`make_menu_button` / `attach_menu`），
+  基线 `::menu-indicator` 不画任何东西，要箭头用 `caret=True`，**不许把 ▾ 写进按钮文字**，
+  也不许按 objectName 单独打指示器补丁。手写箭头的历史点位（`TYPED_CARETS`）只许缩小。
+- **悬停浮层避让** `tests/ui_kit/test_hover_placement.py` + `tests/ui/test_glass_tooltip.py`：
+  tooltip / 悬停卡片一律用 `ui_kit/hover_placement.plan_hover` 定位——锚点是整个触发控件
+  （高控件用光标），不覆盖触发控件、不包含光标点；浮层只展示，必须
+  `make_input_transparent`。外观验收用 `scripts/probe_ui_chrome.py`（Cocoa 真机，
+  offscreen 下退出码 2），修前修后各跑一次比像素/哈希。
 - **`.connect(lambda` 棘轮** `tests/ui/test_no_lambda_signal_connections.py`：AST 冻结
   `ui/` + `acquisition_ui/` 的 lambda 信号连接数，只许缩小（`window.py` 2026-12 为 27，具体额度以测试文件为准）。
   新连接改 bound method / `functools.partial`，不要把 `self` 关进 lambda。
