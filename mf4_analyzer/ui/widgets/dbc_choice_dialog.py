@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
 from ...blf_dbc_choice import DbcChoice, short_folder, short_set_label
 from ...blf_dbc_library import LIBRARY_MAX
 from ...ui_kit.control_style import set_control_role
+from ...ui_kit.menu_button import attach_menu
 from ..hints import DBC_CARD_SELECTION_HINT
 from .elided_label import ElidedLabel
 
@@ -221,7 +222,7 @@ class _CandidateCard(QFrame):
         self.menu_button.setObjectName("DbcChoiceCardMore")
         self.menu_button.setText("⋯")
         self.menu_button.setAutoRaise(True)
-        self.menu_button.setPopupMode(QToolButton.InstantPopup)
+        attach_menu(self.menu_button, None, caret=False)
         self.menu_button.setAccessibleName("更多")
         self.menu_button.setToolTip("改名 / 固定 / 移除")
         set_control_role(self.menu_button, "icon", size="compact")
@@ -528,7 +529,7 @@ class DbcChoiceDialog(QDialog):
             card.stepped.connect(self._on_card_step)
             card.activated.connect(self._on_card_activate)
             if view.record_id is not None:
-                card.menu_button.setMenu(self._card_menu(card, view))
+                attach_menu(card.menu_button, self._card_menu(card, view), caret=False)
             if card.locate_button is not None:
                 card.locate_button.clicked.connect(partial(self._on_locate, view))
             self._cards_layout.addWidget(card)
@@ -985,7 +986,6 @@ class DbcChoiceDialog(QDialog):
                 rules.setObjectName("DbcLibraryRule")
                 rules.setText(f"{len(record.folder_rules)} 个文件夹")
                 rules.setAccessibleName("管理自动使用的文件夹")
-                rules.setPopupMode(QToolButton.InstantPopup)
                 menu = QMenu(rules)
                 menu.setToolTipsVisible(True)
                 for rule in record.folder_rules:
@@ -993,7 +993,7 @@ class DbcChoiceDialog(QDialog):
                     action = menu.addAction(f"撤销自动 · {label}",
                                             partial(self._on_manage_drop_rule, record.id, rule))
                     action.setToolTip(rule)
-                rules.setMenu(menu)
+                attach_menu(rules, menu, caret=True)
                 lay.addWidget(rules)
             remove = QToolButton(row)
             remove.setObjectName("DbcLibraryRemove")

@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from mf4_analyzer.ui_kit.menu_button import attach_menu
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 # Module-level constants mirrored from window module for convenience.
 from ._defs import MODE_SEGMENTS
@@ -129,13 +130,12 @@ class ToolbarMixin:
         self._overflow_btn.setToolTip("更多")
         self._overflow_btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self._overflow_btn.setFixedSize(30, 30)
-        self._overflow_btn.setPopupMode(QToolButton.InstantPopup)
         # Submenu arrow ("模式 ▶ …") needs the wider QSS right gutter.
         self._overflow_menu = apply_rounded_menu_chrome(
             QMenu(self._overflow_btn), gutter="check",
         )
         self._overflow_menu.setObjectName("cockpitToolbarOverflowMenu")
-        self._overflow_btn.setMenu(self._overflow_menu)
+        attach_menu(self._overflow_btn, self._overflow_menu, caret=False)
         self._overflow_btn.setVisible(False)
         layout.addWidget(self._overflow_btn)
 

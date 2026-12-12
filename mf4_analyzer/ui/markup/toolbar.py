@@ -29,6 +29,8 @@ from PyQt5.QtWidgets import (
 
 import qtawesome as qta
 
+from ...ui_kit.menu_button import attach_menu
+
 # One row per tool: id, the key that selects it, and the tooltip label.
 # Tooltips and MarkupEditor.keyPressEvent both read this table. ``select`` is
 # V (the key that switches to it); the label's first letter is not the key.
@@ -174,7 +176,6 @@ def build_toolbar(editor) -> QWidget:
     editor._style_button = QToolButton(center_group)
     editor._style_button.setObjectName("markupStyleButton")
     editor._style_button.setToolTip("样式（颜色 / 线宽） · [ ] 调线宽")
-    editor._style_button.setPopupMode(QToolButton.InstantPopup)
     _toolbar_chip(
         editor._style_button,
         size=STYLE_BUTTON_SIZE,
@@ -200,7 +201,9 @@ def build_toolbar(editor) -> QWidget:
     style_action = QWidgetAction(style_menu)
     style_action.setDefaultWidget(build_style_panel(editor, style_menu))
     style_menu.addAction(style_action)
-    editor._style_button.setMenu(style_menu)
+    # Icon button: the palette swatch already says "styles"; no caret. The
+    # menu owns its transparent shell (above), so no shared chrome either.
+    attach_menu(editor._style_button, style_menu, caret=False, chrome=False)
     center_layout.addWidget(editor._style_button)
     editor._refresh_style_button_icon()
 

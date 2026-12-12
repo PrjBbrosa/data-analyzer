@@ -42,6 +42,7 @@ from ...ui_kit.dialog_geometry import (
     nudge_into_work_area,
     plan_for_widget,
 )
+from ...ui_kit.menu_button import attach_menu
 from ...ui_kit.menus import apply_rounded_menu_chrome
 from ...ui_kit.widgets import SearchField
 from ..channel_config_transfer import (
@@ -436,10 +437,9 @@ class ChannelConfigManagerDialog(QDialog):
         head_layout.addWidget(copy, 1)
         self.btn_export = QToolButton(head)
         self.btn_export.setObjectName("channelConfigHtmlExport")
-        self.btn_export.setText("导出 ▾")
-        self.btn_export.setPopupMode(QToolButton.InstantPopup)
+        self.btn_export.setText("导出")
         self._control(self.btn_export)
-        self.btn_export.setMenu(self._build_export_menu())
+        attach_menu(self.btn_export, self._build_export_menu(), caret=True)
         head_layout.addWidget(self.btn_export)
         self.btn_rename = QPushButton("重命名", head)
         self._control(self.btn_rename)

@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui.ultraview_state import LAYOUT_SLOTS
+from mf4_analyzer.ui_kit.menu_button import attach_menu
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 
 LAYOUT_LABELS_ZH = {
@@ -101,7 +102,6 @@ class BoardToolbar(QFrame):
         self._export = QToolButton(self)
         self._export.setObjectName("ultraViewExportButton")
         self._export.setText("导出 PNG")
-        self._export.setPopupMode(QToolButton.InstantPopup)
         self._export.setToolButtonStyle(Qt.ToolButtonTextOnly)
         export_menu = QMenu(self._export)
         apply_rounded_menu_chrome(export_menu)
@@ -109,13 +109,12 @@ class BoardToolbar(QFrame):
         act_2x = export_menu.addAction("导出 PNG 2×")
         act_1x.triggered.connect(self._on_export_1x)
         act_2x.triggered.connect(self._on_export_2x)
-        self._export.setMenu(export_menu)
+        attach_menu(self._export, export_menu, caret=True)
         layout.addWidget(self._export, 0)
 
         self._display = QToolButton(self)
         self._display.setObjectName("ultraViewDisplayButton")
         self._display.setText("显示")
-        self._display.setPopupMode(QToolButton.InstantPopup)
         self._display.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self._display.setToolTip("显示标题和来源")
         display_menu = QMenu(self._display)
@@ -132,7 +131,7 @@ class BoardToolbar(QFrame):
         self._act_titles.toggled.connect(self.show_titles_toggled)
         self._act_sources.toggled.connect(self.show_sources_toggled)
         self._act_card_actions.toggled.connect(self.show_card_actions_toggled)
-        self._display.setMenu(display_menu)
+        attach_menu(self._display, display_menu, caret=True)
         layout.addWidget(self._display, 0)
 
         self._presentation = QPushButton("演示", self)

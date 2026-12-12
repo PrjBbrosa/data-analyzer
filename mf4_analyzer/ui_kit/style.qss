@@ -2951,7 +2951,6 @@ QLabel#DbcChoiceStatus[state="unreadable"], QLabel#DbcChoiceStatus[state="mismat
     background-color: #fef2f2;
 }
 QToolButton#DbcChoiceCardMore { font-size: 14px; }
-QToolButton#DbcChoiceCardMore::menu-indicator { image: none; width: 0px; }
 QProgressBar#DbcChoiceMeter {
     border-width: 0px;
     border-radius: 1px;
@@ -3066,7 +3065,6 @@ QToolButton#fileRowDbc {
 }
 QToolButton#fileRowDbc:hover { background-color: #e2e8f0; }
 QToolButton#fileRowDbc[auto="true"] { color: #1e40af; }
-QToolButton#fileRowDbc::menu-indicator { width: 0px; }
 
 Inspector QPushButton[role="choice"] {
     min-height: 28px;

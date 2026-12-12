@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 from ..blf_dbc_choice import short_set_label, status_text
 from ..blf_dbc_library import default_set_name
 from ..ui_kit.icons import Icons
+from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
 from .widgets import INTERNAL_FILE_FIDS_MIME, MultiFileChannelWidget
@@ -245,7 +246,6 @@ class _FileRow(QFrame):
             button.setIconSize(size)
         button.setAutoRaise(True)
         button.setFocusPolicy(Qt.StrongFocus)
-        button.setPopupMode(QToolButton.InstantPopup)
         menu = apply_rounded_menu_chrome(QMenu(button))
         menu.setToolTipsVisible(True)
         if evidence:
@@ -262,7 +262,7 @@ class _FileRow(QFrame):
             note.setEnabled(False)
         menu.addSeparator()
         menu.addAction("更换 DBC…", self._on_dbc_change_clicked)
-        button.setMenu(menu)
+        attach_menu(button, menu, caret=False)
         bind_popup_trigger(menu, button)
         return button
 

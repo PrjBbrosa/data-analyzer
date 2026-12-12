@@ -159,3 +159,28 @@ def test_menu_gets_the_rounded_popup_shell_unless_opted_out(production_styleshee
     other = make_menu_button(None, "样式", own, caret=False, chrome=False)
     qtbot.addWidget(other)
     assert (own.windowFlags() & POPUP_SHELL_FLAGS) != POPUP_SHELL_FLAGS
+
+
+def test_caret_room_outranks_object_specific_padding(production_stylesheet, qtbot):
+    """``QToolButton#x {padding: 0 5px}`` outranks the property selector; the
+    caret must still get its room (the 「1 个文件夹」 overlap of 2026-12-12)."""
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.setStyleSheet("QToolButton#tightMenuButton { padding: 0px 5px; }")
+    plain = QToolButton(host)
+    plain.setObjectName("tightMenuButton")
+    plain.setText("1 个文件夹")
+    caret = make_menu_button(host, "1 个文件夹", QMenu(host), object_name="tightMenuButton")
+    host.show()
+    QApplication.processEvents()
+    assert caret.sizeHint().width() >= plain.sizeHint().width() + 12
+
+
+def test_foreign_widget_stylesheet_is_refused_not_overwritten(production_stylesheet, qtbot):
+    button = QToolButton()
+    qtbot.addWidget(button)
+    button.setText("导出")
+    button.setStyleSheet("QToolButton { color: red; }")
+    with pytest.raises(ValueError):
+        attach_menu(button, QMenu(button), caret=True)
+    assert button.styleSheet() == "QToolButton { color: red; }"

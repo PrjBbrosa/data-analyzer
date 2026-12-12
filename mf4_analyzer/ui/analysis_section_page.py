@@ -41,6 +41,7 @@ from .widgets.ultraview_entry import (
 )
 from ..ui_kit.motion import POLICY_LIGHT
 from ..ui_kit.qt_lifecycle import as_weak_callable
+from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
 
 logger = logging.getLogger(__name__)
@@ -471,9 +472,8 @@ class AnalysisSectionPage(QWidget):
         row.addWidget(self.btn_view_expand, 0, Qt.AlignVCenter)
         self.btn_compare_options = self._make_command(
             "对比选项", "联动、色阶与展开操作；各 View 的参数保持独立")
-        self.btn_compare_options.setPopupMode(QToolButton.InstantPopup)
         options_menu = apply_rounded_menu_chrome(QMenu(self.btn_compare_options))
-        self.btn_compare_options.setMenu(options_menu)
+        attach_menu(self.btn_compare_options, options_menu, caret=True)
         self._compare_menu_actions = []
         for button in (self.btn_link, self.btn_lock_levels, self.btn_view_link,
                        self.btn_view_levels, self.btn_view_expand):

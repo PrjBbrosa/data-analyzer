@@ -20,6 +20,9 @@ from .menus import apply_rounded_menu_chrome
 
 MENU_CARET_PROPERTY = "menuCaret"
 CARET_GLYPHS = ("▾", "▼", "⌄")
+# 6 px right inset + 12 px caret + 4 px gap to the text (style.qss).
+CARET_ROOM_PX = 22
+_CARET_ROOM_QSS = f"QToolButton {{ padding-right: {CARET_ROOM_PX}px; }}"
 
 
 def attach_menu(
@@ -51,6 +54,17 @@ def attach_menu(
     value = "true" if caret else "none"
     if button.property(MENU_CARET_PROPERTY) != value:
         button.setProperty(MENU_CARET_PROPERTY, value)
+        # Room for the caret. Object-specific rules (``QToolButton#x
+        # {padding: 0 5px}``) outrank ``QToolButton[menuCaret="true"]`` and
+        # would let the caret sit on the text; a widget's own stylesheet wins
+        # regardless of specificity and only overrides this one property.
+        own = button.styleSheet()
+        if own and own != _CARET_ROOM_QSS:
+            raise ValueError(
+                f"menu button {button.objectName() or button.text()!r} already has its "
+                "own stylesheet; fold its rules into style.qss instead"
+            )
+        button.setStyleSheet(_CARET_ROOM_QSS if caret else "")
         style = button.style()
         if style is not None:
             style.unpolish(button)
