@@ -511,6 +511,25 @@
       ]
     },
     {
+      "id": "menu_button",
+      "label": "menu-button factory",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/menu_button.py"
+      ],
+      "supersedes": [
+        "ui_kit"
+      ],
+      "owner_tests": [
+        "tests/ui_kit/test_menu_button.py",
+        "tests/ui/test_menu_button_contract.py"
+      ],
+      "boundary_tests": [
+        "tests/ui_kit/test_qss_border_shorthand.py",
+        "tests/ui/test_import_boundaries.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
       "id": "ui_kit",
       "label": "UI kit",
       "source_paths": [
