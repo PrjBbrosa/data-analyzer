@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceLab · DBC 选择对话框精致化 · 前后对比</title>
+<link rel="icon" href="data:,">
+<style>
+  /* 两侧都按真实 Qt 的 12px 基准 + Microsoft YaHei 渲染；对话框尺寸与现状一致（520 × 520）。
+     「优化后」只用 QSS 能表达的东西：圆角、1px 边、纯色/线性渐变底、dashed 边；
+     对话框内部没有 box-shadow（Qt QSS 不支持），层次靠底色分层 + hairline。 */
+  :root {
+    color-scheme: light;
+    --accent: #1769E0; --accent-hi: #2D7FF9; --accent-dark: #135ABD; --accent-border: #0F5FD2;
+    --accent-wash: #EDF5FF; --accent-line-soft: #A9C9F2;
+    --line: #D5DEEA; --line-hover: #AFC4DF; --text: #253247; --muted: #64748B;
+    --track: #EEF1F6; --disabled-bg: #F3F5F8; --disabled-line: #E2E7EE;
+    --ink: #111827; --hair: #eef2f7; --tray: #f5f7fa;
+    --ok: #15803d; --ok-wash: #ecfdf3; --ok-bar: #16a34a;
+    --warn: #b45309; --warn-wash: #fff7ea; --warn-bar: #d97706;
+    --bad: #c2312b; --bad-wash: #fff2f2;
+    font-family: "Microsoft YaHei", "Segoe UI", "PingFang SC", sans-serif;
+    font-size: 12px; color: var(--ink); background: #e9eef5;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 22px 28px 48px; }
+  button, input { font: inherit; color: inherit; }
+
+  /* ---------- demo chrome ---------- */
+  .bar { max-width: 1140px; margin: 0 auto 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+  .bar h1 { margin: 0; font-size: 16px; font-weight: 700; }
+  .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 8px; background: #dfe6ef; }
+  .seg button { border: 0; border-radius: 6px; padding: 5px 12px; background: transparent; color: #475569; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px #0f172a1a; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; color: #475569; cursor: pointer; user-select: none; }
+  .lead { max-width: 1140px; margin: 0 auto 18px; color: #475569; line-height: 1.7; }
+  .stage { max-width: 1140px; margin: 0 auto; display: grid; grid-template-columns: repeat(2, 520px); justify-content: space-between; gap: 28px; }
+  .col h2 { margin: 0 0 8px; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .col h2 span { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; }
+  .pill.before { background: #e2e8f0; color: #475569; }
+  .pill.after { background: var(--accent); color: #fff; }
+
+  /* 系统窗口阴影是 OS 画的，两边一样 */
+  .win { width: 520px; height: 520px; background: #fff; border: 1px solid #c9d3df; border-radius: 8px; overflow: hidden;
+         box-shadow: 0 18px 48px #0f172a26, 0 2px 6px #0f172a14; display: flex; flex-direction: column; position: relative; }
+  .elide { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+  /* =========================================================
+     BEFORE — 按 dbc_choice_dialog.py + style.qss 的现状还原
+     ========================================================= */
+  .b { padding: 14px 16px 12px; gap: 8px; }
+  .b .title { font-size: 14px; font-weight: 700; }
+  .b > :not(.cards) { flex: none; }
+  .b .facts { color: #6b7280; margin-top: -4px; }
+  .b .cards { flex: 1 1 auto; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; min-height: 56px; }
+  .b .card { border: 1px solid #dfe5ee; border-radius: 8px; background: #fff; padding: 8px 8px 8px 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; flex: none; }
+  .b .card.sel { border-color: var(--accent); background: #f2f7ff; }
+  .b .card.blocked { background: #fafafa; }
+  .b .top { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+  .b .name { font-weight: 600; flex: 1; }
+  .b .tag { border-radius: 4px; padding: 0 5px; font-size: 11px; color: #475569; background: #eef2f7; }
+  .b .tag.rec { color: #fff; background: var(--accent); }
+  .b .status { font-size: 11px; color: #475569; }
+  .b .status.strong { color: var(--ok); } .b .status.weak { color: var(--warn); }
+  .b .status.conflict, .b .status.missing { color: #dc2626; }
+  .qbtn { min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px; font-weight: 600; color: var(--text);
+          background: linear-gradient(#fff, #F8FAFD); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+  .qbtn:hover { background: var(--accent-wash); border-color: var(--line-hover); }
+  .b .more { width: 46px; padding: 4px 6px; }
+  .b .more::after { content: ""; border: 4px solid transparent; border-top-color: #475569; margin-top: 5px; }
+  .b .meter { height: 4px; border-radius: 2px; background: #eef2f7; overflow: hidden; }
+  .b .meter i { display: block; height: 100%; border-radius: 2px; background: var(--ok-bar); }
+  .b .meter.weak i { background: var(--warn-bar); }
+  .b .group { color: #6b7280; font-weight: 600; padding-top: 6px; flex: none; }
+  .b .locate { align-self: flex-end; }
+  .b .editor { flex: none; max-height: 156px; overflow-y: scroll; border-radius: 6px; background: #f6f8fb; padding: 6px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .b .frow { display: flex; align-items: center; gap: 6px; min-height: 34px; }
+  .b .frow .elide { flex: 1; }
+  .b .frow .x { width: 42px; }
+  .b .fstate { color: #dc2626; font-size: 11px; }
+  .link { border: 0; background: transparent; color: var(--accent); font-weight: 600; padding: 2px 4px; cursor: pointer; text-align: left; }
+  .link:hover { text-decoration: underline; }
+  .b .conf-h { color: #dc2626; font-weight: 600; }
+  .b .conf { font-family: Consolas, monospace; font-size: 11px; background: #fff; border: 1px solid #dfe5ee; border-radius: 7px; padding: 4px 6px; white-space: pre-wrap; max-height: 140px; overflow: auto; }
+  .b .links, .b .foot, .b .btns { display: flex; align-items: center; gap: 8px; flex: none; }
+  .b .links { justify-content: space-between; }
+  .b .btns { justify-content: flex-end; }
+  .chk { display: inline-flex; align-items: center; gap: 8px; color: #334155; cursor: pointer; user-select: none; }
+  .chk input { appearance: none; width: 16px; height: 16px; margin: 0; border: 1px solid #94a3b8; border-radius: 4px; background: #fff; display: grid; place-content: center; cursor: pointer; }
+  .chk input:checked { border-color: var(--accent); background: var(--accent); }
+  .chk input:checked::after { content: ""; width: 8px; height: 4px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+  .chk input:disabled { border-color: #dfe5ee; background: #f5f7fb; cursor: default; }
+  .chk.dis { color: #94a3b8; cursor: default; }
+  .b .namebox { flex: 1; min-height: 32px; padding: 3px 8px; border: 1px solid #dfe5ee; border-radius: 7px; min-width: 0; }
+
+  /* =========================================================
+     AFTER — 只用 QSS 能做的手段
+     ========================================================= */
+  .a .head { padding: 14px 18px 12px; border-bottom: 1px solid var(--hair); display: flex; flex-direction: column; gap: 3px; flex: none; }
+  .a .head-row { display: flex; align-items: center; gap: 10px; }
+  .a .title { font-size: 14px; font-weight: 700; flex: 1; }
+  .a .facts { color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .a .facts b { font-weight: 600; color: #334155; }
+  .a .dot-sep { width: 3px; height: 3px; border-radius: 50%; background: #cbd5e1; }
+
+  .a .body { flex: 1; overflow-y: auto; background: var(--tray); padding: 10px 18px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .a .sec { display: flex; align-items: center; justify-content: space-between; min-height: 24px; color: var(--muted); font-size: 11px; font-weight: 600; flex: none; }
+  .a .sec + .sec, .a .card + .sec { margin-top: 6px; }
+  .quiet { height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+  .quiet:hover { background: var(--accent-wash); border-color: var(--line-hover); color: var(--text); }
+  .quiet .n { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #e2e8f0; color: #475569; font-size: 10px; display: inline-grid; place-content: center; }
+
+  .a .card { flex: none; background: #fff; border: 1px solid #e3e8ef; border-radius: 8px; cursor: pointer; }
+  .a .card:hover { border-color: #c9d5e4; }
+  .a .card.sel { border-color: var(--accent); background: #fff; }
+  .a .card.blocked { background: #fbfcfd; }
+  .a .card.blocked .name { color: #475569; }
+  .a .hd { display: grid; grid-template-columns: 16px 1fr auto auto; column-gap: 10px; row-gap: 2px; align-items: center; padding: 9px 6px 9px 12px; }
+  .a .radio { width: 16px; height: 16px; border-radius: 8px; border: 1px solid #b6c2d1; background: #fff; grid-column: 1; grid-row: 1 / span 2; align-self: start; margin-top: 1px; }
+  .a .card.sel .radio { border: 5px solid var(--accent); }
+  .a .card.blocked .radio { border-style: dashed; border-color: #cbd5e1; background: transparent; }
+  .a .card.blocked.sel .radio { border: 5px solid #94a3b8; border-style: solid; }
+  .a .nm { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .a .name { font-size: 12px; font-weight: 600; }
+  .a .tag { flex: none; height: 18px; line-height: 16px; padding: 0 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; color: #475569; background: #fff; border: 1px solid #e2e8f0; }
+  .a .tag.rec { color: var(--accent); background: var(--accent-wash); border-color: #cfe0f7; }
+  .a .meta { grid-column: 2; grid-row: 2; color: var(--muted); font-size: 11px; display: flex; gap: 6px; align-items: center; min-width: 0; }
+  .a .st { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+  .a .st::before { content: ""; width: 6px; height: 6px; border-radius: 3px; background: currentColor; }
+  .a .st.strong { color: var(--ok); background: var(--ok-wash); }
+  .a .st.weak { color: var(--warn); background: var(--warn-wash); }
+  .a .st.conflict, .a .st.missing { color: var(--bad); background: var(--bad-wash); }
+  .ibtn { grid-row: 1 / span 2; width: 26px; height: 26px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #64748b; cursor: pointer; display: grid; place-content: center; font-size: 14px; line-height: 1; }
+  .ibtn:hover { background: var(--accent-wash); border-color: var(--line-hover); color: var(--text); }
+  .ibtn.ghost { visibility: hidden; }
+  .a .hd > .ibtn { grid-column: 4; grid-row: 1 / span 2; }
+  .a .hd > .locate { grid-column: 3; grid-row: 1 / span 2; }
+  .a .meter { grid-column: 2 / -1; grid-row: 3; margin: 6px 8px 0 0; height: 3px; border-radius: 2px; background: #edf1f6; overflow: hidden; }
+  .a .meter i { display: block; height: 100%; border-radius: 2px; background: var(--ok-bar); }
+  .a .meter.weak i { background: var(--warn-bar); }
+
+  .a .files { margin: 0 10px 10px 38px; padding-top: 6px; border-top: 1px solid var(--hair); display: flex; flex-direction: column; }
+  .a .frow { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 2px 0 0; border-radius: 6px; }
+  .a .frow:hover { background: #f6f8fb; }
+  .a .frow:hover .x { visibility: visible; }
+  .a .fic { flex: none; width: 16px; height: 18px; border-radius: 3px; border: 1px solid #cbd5e1; background: #fff; color: #64748b; font-size: 7px; font-weight: 700; display: grid; place-content: center; letter-spacing: -.2px; }
+  .a .fn { flex: 1; color: #1f2937; }
+  .a .fstate { flex: none; font-size: 11px; font-weight: 600; color: var(--bad); }
+  .a .x { width: 22px; height: 22px; font-size: 13px; visibility: hidden; grid-row: auto; }
+  .a .x:hover { background: var(--bad-wash); border-color: #f3c4c4; color: var(--bad); }
+  .a .add { align-self: flex-start; margin-top: 2px; margin-left: -6px; color: var(--accent); }
+  .a .add:hover { color: var(--accent-dark); }
+  .a .conf { margin: 4px 0 2px; border: 1px solid #f3d2d2; border-radius: 6px; background: #fffafa; }
+  .a .conf-h { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 10px; color: var(--bad); font-weight: 600; font-size: 11px; border-bottom: 1px solid #f6e1e1; }
+  .a .conf pre { margin: 0; padding: 6px 10px; font: 11px/1.6 Consolas, "Microsoft YaHei", monospace; color: #4b5563; white-space: pre-wrap; }
+  .a .conf .skip { display: flex; justify-content: flex-end; padding: 0 6px 6px; }
+  .a .locate { height: 24px; font-size: 11px; padding: 0 10px; min-height: 0; }
+
+  .a .new { flex: none; margin-top: 2px; height: 40px; border: 1px dashed #c3cfdd; border-radius: 8px; background: transparent; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: var(--accent); font-weight: 600; cursor: pointer; }
+  .a .new:hover { background: var(--accent-wash); border-color: var(--accent-line-soft); }
+  .a .new small { color: var(--muted); font-weight: 400; font-size: 11px; }
+  .a .new .plus { width: 16px; height: 16px; border-radius: 8px; background: var(--accent-wash); display: grid; place-content: center; font-size: 13px; line-height: 1; }
+
+  .a .foot { flex: none; padding: 10px 18px 12px; border-top: 1px solid var(--hair); background: #fff; display: flex; flex-direction: column; gap: 8px; }
+  .a .opt { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+  .a .opt .chk { flex: none; }
+  .a .namebox { flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid #dfe5ee; border-radius: 6px; background: #fff; }
+  .a .namebox:hover { border-color: #b7c4d3; }
+  .a .namebox:focus { outline: 0; border-color: var(--accent); }
+  .a .namebox:disabled { background: #f5f7fb; border-color: #eef2f7; color: #94a3b8; }
+  .a .why { color: #94a3b8; font-size: 11px; }
+  .a .act { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .a .warn { flex: 1; color: var(--warn); font-size: 11px; display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .a .warn .bang { flex: none; width: 14px; height: 14px; border-radius: 7px; background: var(--warn-wash); border: 1px solid #f5d9a8; font-size: 9px; font-weight: 700; display: grid; place-content: center; }
+  .btn2 { min-width: 76px; height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); font-weight: 600; cursor: pointer; }
+  .btn2:hover { background: var(--accent-wash); border-color: var(--line-hover); }
+  .btn1 { min-width: 88px; height: 32px; padding: 0 16px; border: 1px solid var(--accent-border); border-radius: 8px; color: #fff; font-weight: 600; cursor: pointer;
+          background: linear-gradient(var(--accent-hi), var(--accent)); }
+  .btn1:hover { background: var(--accent-hi); border-color: var(--accent); }
+  .btn1:active { background: var(--accent-dark); }
+  .btn1:disabled { color: var(--muted); background: var(--disabled-bg); border-color: var(--disabled-line); cursor: default; }
+
+  /* ---------- 标注 ---------- */
+  [data-n] { position: relative; }
+  .annot [data-n]::after { content: attr(data-n); position: absolute; top: -7px; left: -7px; width: 16px; height: 16px; border-radius: 8px; background: #db2777; color: #fff;
+          font: 700 10px/16px "Segoe UI", sans-serif; text-align: center; z-index: 5; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
+
+  .annot .head[data-n]::after, .annot .foot[data-n]::after { top: 4px; left: 4px; }
+  .notes { max-width: 1140px; margin: 26px auto 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; }
+  .notes h3 { grid-column: 1 / -1; margin: 0 0 2px; font-size: 13px; }
+  .note { background: #fff; border: 1px solid #dde4ee; border-radius: 10px; padding: 10px 14px 11px; display: grid; grid-template-columns: 22px 1fr; gap: 2px 8px; line-height: 1.6; }
+  .note .k { grid-row: 1 / span 3; width: 18px; height: 18px; margin-top: 2px; border-radius: 9px; background: #db2777; color: #fff; font: 700 10px/18px "Segoe UI", sans-serif; text-align: center; }
+  .note b { font-size: 12.5px; }
+  .note .was { color: #64748b; }
+  .note .qt { color: #475569; font-size: 11px; background: #f6f8fb; border-radius: 6px; padding: 3px 8px; margin-top: 3px; }
+  .note code { font-family: Consolas, monospace; font-size: 11px; color: #0f3f8f; }
+</style>
+</head>
+<body class="annot">
+
+<div class="bar">
+  <h1>DBC 选择对话框 · 精致化前后对比</h1>
+  <div class="seg" id="scenario" role="group" aria-label="场景">
+    <button aria-pressed="true" data-s="shot">截图场景（1 个组合）</button>
+    <button aria-pressed="false" data-s="many">多候选（含冲突 / 缺文件）</button>
+  </div>
+  <label class="toggle"><input type="checkbox" id="annot" checked> 显示改动标注</label>
+</div>
+<p class="lead">两侧数据相同、都可点击：点卡片选中，「多候选」里点有冲突的卡片看冲突面板。左边按 <code>dbc_choice_dialog.py</code> + <code>style.qss</code> 现状还原，右边是建议方案。
+右边只用 Qt QSS 能表达的手段（圆角、1px 边、底色分层、dashed 边、现有 <code>role</code> 按钮体系），对话框内部不靠 box-shadow，所以能原样落到 PyQt。</p>
+
+<div class="stage">
+  <div class="col">
+    <h2><span class="pill before">优化前</span> 现状 <span>— 520 × 520</span></h2>
+    <div class="win b" id="before"></div>
+  </div>
+  <div class="col">
+    <h2><span class="pill after">优化后</span> 建议 <span>— 同尺寸</span></h2>
+    <div class="win a" id="after"></div>
+  </div>
+</div>
+
+<div class="notes">
+  <h3>改了什么（编号对应右侧标注）</h3>
+  <div class="note"><span class="k">1</span><b>三段式骨架：头 / 列表 / 底栏</b>
+    <span class="was">现状所有东西平铺在一块白底上，列表 stretch 出一大块空白，底部控件挤成一团。</span>
+    <span class="qt">头、底栏白底 + <code>#eef2f7</code> hairline；中段 <code>#f5f7fa</code> 托盘底，白卡片浮在上面——层次靠底色而不是阴影。</span></div>
+  <div class="note"><span class="k">2</span><b>文件列表收进选中卡片（解决「点击后堆积」）</b>
+    <span class="was">现状选中后在列表下方另开一个固定 156px 的编辑区，自带滚动条、首行被截断，和卡片之间隔着空白。</span>
+    <span class="qt">选中卡片原地展开文件行；整窗只有一个滚动区。卡片内放一个 <code>setVisible(selected)</code> 的子 QWidget，去掉 <code>_editor_scroll</code>。</span></div>
+  <div class="note"><span class="k">3</span><b>卡片两行信息层级 + 单选圆点</b>
+    <span class="was">名称、标签、状态、⋯ 挤一行；选中只靠蓝边 + 浅蓝底，与橙色进度条撞色。</span>
+    <span class="qt">第一行名称 + 标签，第二行「6 个文件 · 上次 12-10 · X13」；左侧 16px 圆点（QLabel 圆角边框，选中 5px accent 边）；选中只换边色，底保持白。</span></div>
+  <div class="note"><span class="k">4</span><b>状态做成胶囊，进度条变细</b>
+    <span class="was">「部分 50%」是一行彩色小字，4px 进度条颜色与选中态冲突。</span>
+    <span class="qt">状态 = 圆点 + 文字 + 同色 wash 底（QLabel 圆角 11px）；进度条 3px、与名称左对齐，不再顶到卡片边。</span></div>
+  <div class="note"><span class="k">5</span><b>图标按钮去框：⋯ 和 ×</b>
+    <span class="was">⋯ 是带边框、带下拉三角的 46px 按钮；每个文件后面一个带框的 × 方块，一列 6 个很重。</span>
+    <span class="qt">走现有 <code>role="icon"</code>：透明底无边框，hover 才出 wash；<code>::menu-indicator { width: 0 }</code> 去三角；× 只在行 hover 时显示（行 enter/leave 事件切 <code>setVisible</code>，或常驻浅灰）。</span></div>
+  <div class="note"><span class="k">6</span><b>「新建组合」做成列表末尾的虚线占位卡；「管理」挪到列表标题右侧</b>
+    <span class="was">两个蓝色粗体链接悬在列表和底栏之间，像遗落的文字。</span>
+    <span class="qt">QPushButton <code>border: 1px dashed</code> 是 QSS 原生支持的；「管理」用 <code>role="quiet"</code> + 计数徽标。</span></div>
+  <div class="note"><span class="k">7</span><b>底栏：记住 / 自动规则对齐成两行设置，禁用时说原因</b>
+    <span class="was">「记住」和 32px 宽输入框抢视觉；文件夹规则灰掉但不说为什么。</span>
+    <span class="qt">输入框降到 28px；规则行右侧补一句「完整匹配后可用」灰字（与 <code>_sync_selection</code> 里 <code>strong</code> 判据同源）。</span></div>
+  <div class="note"><span class="k">8</span><b>主次按钮分开 + 风险提示前置</b>
+    <span class="was">「取消」「仍然打开」长得一模一样（对话框没给按钮设 role）。</span>
+    <span class="qt">打开 = <code>role="primary"</code>，取消 = 普通/<code>secondary</code>；部分匹配时左侧一行橙字说明后果，而不只靠按钮文案「仍然打开」。注意 primary 走 36px CTA 轨，若要和取消同高需登记 <code>CONTROL_HEIGHT_EXCEPTIONS</code> 或两者都用 36px。</span></div>
+</div>
+
+<script>
+const F = {
+  A1: "LX_PublicCanA_V11.01.00.dbc", A2: "LX_PublicCanA_V11.01.00_Filled.dbc",
+  B1: "LX_PublicCANB_V11.01.00.dbc", B2: "LX_PublicCANB_V11.01.00_Filled.dbc",
+  S1: "SBW_PPV_PCAN1_V5.0_250826.dbc", S2: "SBW_PPV_PCAN1_V5.0_250826_Filled.dbc",
+};
+const SIX = { id: "six", name: "LX_PublicCanA_V11.01.00 等 6 个", tag: "已记住", state: "weak", cov: .5, usable: true, record: true,
+  files: [F.A1, F.A2, F.B1, F.B2, F.S1, F.S2], last: "12-10", folder: "X13",
+  draft: "SBW_PPV_PCAN1_V5.0_250826 + SBW_PPV_PCAN1_V5.0_250826_Filled" };
+const SCENES = {
+  shot: [SIX],
+  many: [
+    { id: "rec", name: "X13 整车 CAN", tag: "推荐", state: "strong", cov: 1, usable: true, record: true, files: [F.A1, F.B1, F.S1], last: "今天", folder: "X13", draft: "X13 整车 CAN" },
+    SIX,
+    { id: "near", name: "SBW_PPV_PCAN1_V5.0_250826", tag: "同文件夹", state: "weak", cov: .32, usable: true, record: false, files: [F.S1], folder: "X13", draft: "SBW_PPV_PCAN1_V5.0_250826" },
+    { id: "conf", name: "LX_PublicCANB 组合", tag: "组合", state: "conflict", usable: false, record: true, files: [F.B1, F.B2], failure: F.B2, last: "12-02", folder: "X12",
+      conflicts: ["0x1A3 EPS_Status：两个文件的 DLC 不同（8 ≠ 6）", "0x2B0 SAS_Angle：信号 SteerAngle 起始位不同（16 ≠ 24）", "0x3C1 MotTq_Req：周期定义不同（10 ms ≠ 20 ms）"], skip: 3, draft: "LX_PublicCANB 组合" },
+    { id: "miss", name: "EPS_Chassis_V2", tag: "已记住", state: "missing", usable: false, record: true, files: ["EPS_Chassis_V2.dbc", "EPS_Body_V2.dbc"], missing: ["EPS_Body_V2.dbc"], last: "11-27", folder: "Archive", draft: "EPS_Chassis_V2" },
+  ],
+};
+const STATUS = { strong: "完整匹配", weak: v => `部分 ${Math.round(v.cov * 100)}%`, conflict: "有冲突", missing: "找不到文件" };
+const statusText = v => typeof STATUS[v.state] === "function" ? STATUS[v.state](v) : STATUS[v.state];
+const selectable = v => v.usable || v.state === "conflict";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+let scene = "shot";
+const sel = { before: null, after: null };
+function views() { return SCENES[scene]; }
+function ensureSel(side) {
+  const vs = views();
+  if (!vs.some(v => v.id === sel[side] && selectable(v))) sel[side] = (vs.find(v => v.usable) || {}).id ?? null;
+  return vs.find(v => v.id === sel[side]) || null;
+}
+const LOG = "{4x-CAN X13_SRA 12-step_LoggingBlock}_L032.blf";
+
+/* ---------------- BEFORE ---------------- */
+function renderBefore() {
+  const vs = views(), cur = ensureSel("before");
+  let cards = "", blocked = false;
+  for (const v of vs) {
+    if (!v.usable && !blocked) { cards += `<div class="group">不能直接使用</div>`; blocked = true; }
+    cards += `<div class="card ${v.id === sel.before ? "sel" : ""} ${v.usable ? "" : "blocked"}" data-id="${v.id}">
+      <div class="top"><span class="name elide">${esc(v.name)}</span><span class="tag ${v.tag === "推荐" ? "rec" : ""}">${v.tag}</span>
+        <span class="status ${v.state}">${statusText(v)}</span>${v.record ? `<button class="qbtn more" tabindex="-1">⋯</button>` : ""}</div>
+      ${v.state === "missing" ? `<button class="qbtn locate">定位…</button>` : v.cov != null ? `<div class="meter ${v.state}"><i style="width:${v.cov * 100}%"></i></div>` : ""}
+    </div>`;
+  }
+  let editor = "";
+  if (cur) {
+    editor = cur.files.map(f => `<div class="frow"><span class="elide">${esc(f)}</span>
+      ${cur.failure === f ? `<span class="fstate">有冲突</span>` : ""}${cur.files.length > 1 ? `<button class="qbtn x">×</button>` : ""}</div>`).join("")
+      + `<button class="link" style="align-self:flex-start">＋ 添加文件</button>`;
+    if (cur.conflicts) editor += `<div class="conf-h">${cur.conflicts.length} 处冲突</div><div class="conf">${esc(cur.conflicts.join("\n"))}</div>
+      <div style="display:flex;gap:6px;align-items:center"><button class="link">复制</button><span style="flex:1"></span><button class="qbtn">跳过这 ${cur.skip} 条报文并打开</button></div>`;
+  }
+  const strong = cur && cur.state === "strong";
+  const weak = cur && cur.state === "weak";
+  document.getElementById("before").innerHTML = `
+    <div class="title elide">为 ${esc(LOG)} 选择 DBC</div>
+    <div class="facts">453,403 帧 · 4 个 ID</div>
+    <div class="cards">${cards}<div style="flex:1"></div></div>
+    ${cur ? `<div class="editor">${editor}</div>` : ""}
+    <div class="links"><button class="link">＋ 新建组合</button><button class="link">管理（${vs.filter(v => v.record).length}）</button></div>
+    <div class="foot"><label class="chk"><input type="checkbox" checked> 记住</label><input class="namebox" value="${esc(cur ? cur.draft : "")}"></div>
+    <label class="chk ${strong ? "" : "dis"}" style="flex:none"><input type="checkbox" ${strong ? "" : "disabled"}> 「X13」文件夹以后自动使用</label>
+    <div class="btns"><button class="qbtn">取消</button><button class="qbtn" ${cur && cur.usable ? "" : "disabled style='color:#64748b;background:#F3F5F8;border-color:#E2E7EE'"}>${weak ? "仍然打开" : "打开"}</button></div>`;
+  for (const c of document.querySelectorAll("#before .card")) c.addEventListener("click", e => {
+    if (e.target.closest("button")) return;
+    const v = views().find(x => x.id === c.dataset.id);
+    if (selectable(v)) { sel.before = v.id; renderBefore(); }
+  });
+}
+
+/* ---------------- AFTER ---------------- */
+function cardAfter(v, isSel, first) {
+  const metaBits = [`${v.files.length} 个文件`];
+  if (v.last) metaBits.push(`上次 ${v.last}`);
+  if (v.folder) metaBits.push(v.folder);
+  const meta = metaBits.map(esc).join(`<span class="dot-sep"></span>`);
+  const n = (k) => first ? ` data-n="${k}"` : "";
+  let right = v.state === "missing"
+    ? `<button class="btn2 locate" style="grid-row:1 / span 2">定位…</button>`
+    : `<span class="st ${v.state}"${n(4)}>${statusText(v)}</span>`;
+  let html = `<div class="card ${isSel ? "sel" : ""} ${v.usable ? "" : "blocked"}" data-id="${v.id}"${n(3)}>
+    <div class="hd">
+      <span class="radio"></span>
+      <div class="nm"><span class="name elide">${esc(v.name)}</span><span class="tag ${v.tag === "推荐" ? "rec" : ""}">${v.tag}</span></div>
+      ${right}
+      <button class="ibtn ${v.record ? "" : "ghost"}" title="改名 / 固定 / 移除"${n(5)}>⋯</button>
+      <div class="meta">${meta}</div>
+      ${v.cov != null && v.state !== "missing" ? `<div class="meter ${v.state}"><i style="width:${v.cov * 100}%"></i></div>` : ""}
+    </div>`;
+  if (isSel) {
+    html += `<div class="files"${n(2)}>` + v.files.map(f => {
+      const st = v.missing?.includes(f) ? "找不到" : v.failure === f ? "有冲突" : "";
+      return `<div class="frow"><span class="fic">DBC</span><span class="fn elide" title="${esc(f)}">${esc(f)}</span>${st ? `<span class="fstate">${st}</span>` : ""}
+        ${v.files.length > 1 ? `<button class="ibtn x" title="从组合中移除">×</button>` : ""}</div>`;
+    }).join("") + `<button class="quiet add">＋ 添加文件</button>`;
+    if (v.conflicts) html += `<div class="conf"><div class="conf-h">${v.conflicts.length} 处冲突<button class="quiet" style="height:20px">复制</button></div>
+      <pre>${esc(v.conflicts.join("\n"))}</pre><div class="skip"><button class="btn2" style="height:28px">跳过这 ${v.skip} 条报文并打开</button></div></div>`;
+    html += `</div>`;
+  }
+  return html + `</div>`;
+}
+function renderAfter() {
+  const vs = views(), cur = ensureSel("after");
+  const usable = vs.filter(v => v.usable), blocked = vs.filter(v => !v.usable);
+  let firstDone = false;
+  const mk = v => { const h = cardAfter(v, v.id === sel.after, !firstDone && v.id === sel.after); if (v.id === sel.after) firstDone = true; return h; };
+  const records = vs.filter(v => v.record).length;
+  let body = `<div class="sec"><span>候选组合 · ${usable.length}</span><button class="quiet"${' data-n="6"'}>管理 <span class="n">${records}</span></button></div>`;
+  body += usable.map(mk).join("");
+  if (blocked.length) body += `<div class="sec"><span>不能直接使用 · ${blocked.length}</span></div>` + blocked.map(mk).join("");
+  body += `<button class="new"><span class="plus">＋</span>新建组合 <small>从任意文件夹选一个或多个 DBC</small></button>`;
+  const strong = cur && cur.state === "strong";
+  const weak = cur && cur.state === "weak";
+  const conflict = cur && cur.state === "conflict";
+  const warn = weak ? `<span class="warn"><span class="bang">!</span><span class="elide">只有 ${Math.round(cur.cov * 100)}% 的报文能解码，其余保留为原始帧</span></span>`
+    : conflict ? `<span class="warn" style="color:var(--bad)"><span class="bang" style="background:var(--bad-wash);border-color:#f3c4c4">!</span><span class="elide">有冲突的组合不能直接打开</span></span>`
+    : `<span class="warn"></span>`;
+  document.getElementById("after").innerHTML = `
+    <div class="head" data-n="1">
+      <div class="head-row"><span class="title elide" title="${esc(LOG)}">为 ${esc(LOG)} 选择 DBC</span></div>
+      <div class="facts"><b>453,403</b> 帧<span class="dot-sep"></span><b>4</b> 个 ID</div>
+    </div>
+    <div class="body">${body}</div>
+    <div class="foot" data-n="7">
+      <div class="opt"><label class="chk"><input type="checkbox" id="rem" checked> 记住为</label><input class="namebox" id="nm" value="${esc(cur ? cur.draft : "")}" ${cur ? "" : "disabled"}></div>
+      <div class="opt"><label class="chk ${strong ? "" : "dis"}"><input type="checkbox" ${strong ? "" : "disabled"}> 「X13」文件夹以后自动使用</label>${strong ? "" : `<span class="why">完整匹配后可用</span>`}</div>
+      <div class="act" data-n="8">${warn}<button class="btn2">取消</button><button class="btn1" ${cur && cur.usable ? "" : "disabled"}>${weak ? "仍然打开" : "打开"}</button></div>
+    </div>`;
+  const root = document.getElementById("after");
+  root.querySelector(".body .new").setAttribute("data-n", "6");
+  for (const c of root.querySelectorAll(".card")) c.addEventListener("click", e => {
+    if (e.target.closest("button")) return;
+    if (e.target.closest(".files")) return;
+    const v = views().find(x => x.id === c.dataset.id);
+    if (selectable(v)) { sel.after = v.id; renderAfter(); }
+  });
+  root.querySelector("#rem").addEventListener("change", e => { root.querySelector("#nm").disabled = !e.target.checked; });
+}
+
+function render() { renderBefore(); renderAfter(); }
+document.getElementById("scenario").addEventListener("click", e => {
+  const b = e.target.closest("button[data-s]"); if (!b) return;
+  scene = b.dataset.s; sel.before = sel.after = null;
+  for (const x of document.querySelectorAll("#scenario button")) x.setAttribute("aria-pressed", String(x === b));
+  render();
+});
+document.getElementById("annot").addEventListener("change", e => document.body.classList.toggle("annot", e.target.checked));
+render();
+</script>
+</body>
+</html>

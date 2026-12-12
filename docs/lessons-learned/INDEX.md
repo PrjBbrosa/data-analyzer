@@ -339,6 +339,7 @@ lesson by default.
 | [解压与预读按声明大小封顶](import-inflate-capped-by-declared-size.md) | 改 BLF 等容器格式的解压、预读线程池或批大小；新增先解压再解析的 reader。 | `.venv/bin/python -m pytest tests/test_can_columns.py -q -k "declared or declaring or read_ahead"` |
 | [测试替身不能吞掉缝里的真实计算](ui-test-stub-must-not-swallow-the-seam.md) | 给对话框/文件选择器写 monkeypatch 替身，或新增「构造对话框 + exec_」的缝方法；真实窗口报错而测试全绿。 | `.venv/bin/python -m pytest tests/ui/test_dbc_choice_dialog.py -q -k real_dialog_seam` |
 | [Size Qt Scroll Content After Deferred Layout](qt-scroll-content-after-deferred-layout.md) | A Qt scroll panel rebuilds its children and caps its height. | See lesson |
+| [Compact QSS Link Button Clips CJK](qss-compact-link-button-clips-cjk.md) | 无边框紧凑文字按钮（复制/展开/添加文件）或省略名称后跟标签的行。 | `rg -n 'DbcChoiceConflictAction' -A3 mf4_analyzer/ui_kit/style.qss`; 原生平台 `grab()` 截图放大核对 |
 
 ## Selection Rules
 

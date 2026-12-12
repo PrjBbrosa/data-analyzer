@@ -72,6 +72,8 @@ class CandidateView:
     skip_count: int = 0
     #: Messages this set is already probed without.
     skipped: int = 0
+    #: ISO timestamp the remembered set was last opened with ("" when never).
+    last_used: str = ""
 
     @property
     def usable(self) -> bool:
@@ -190,6 +192,7 @@ def build_candidate_views(candidates, library=None, *, folder=None):
             skip_count=(len(failure.get("conflict_keys") or ())
                         if state == "conflict" and failure.get("keys_complete") else 0),
             skipped=skipped,
+            last_used="" if record is None else str(record.last_used or ""),
         ))
     return views
 

@@ -181,25 +181,34 @@ def test_long_dbc_candidates_and_conflict_details_fit_viewport(qapp, qtbot, tmp_
         fill = sum(pixels.pixelColor(x, pixels.height() // 2).name() == color
                    for x in range(pixels.width()))
         assert fill / pixels.width() == pytest.approx(expected, abs=0.025)
-    editor_scroll = dialog._editor_scroll
-    assert editor_scroll.verticalScrollBar().maximum() == 0
-    assert editor_scroll.viewport().height() >= dialog._editor_layout.sizeHint().height()
+    # The selected card opens in place: its files sit inside the card, and the
+    # candidate list stays the dialog's only scroll area.
+    selected = dialog._cards[dialog._selected]
+    assert selected.details.isVisible()
+    assert selected.details.geometry().bottom() < selected.details_host.height()
+    assert selected.height() >= selected.head.height() + selected.details.height()
+    assert all(not card.details_host.isVisible() for card in cards if card is not selected)
     compact = label.text()
     dialog.resize(1000, dialog.height())
     qapp.processEvents()
     assert len(label.text()) > len(compact)
     dialog.resize(520, 520)
+    qapp.processEvents()
     cards[-1].setFocus()
     qtbot.keyClick(cards[-1], Qt.Key_Return)
-    qtbot.waitUntil(lambda: editor_scroll.verticalScrollBar().value() > 0)
+    qtbot.waitUntil(lambda: not dialog._conflict_reveal_pending)
+    qapp.processEvents()
     assert dialog._expand_button.isHidden()
-    assert (dialog._conflict_text.mapTo(editor_scroll.viewport(), QPoint()).y()
-            < editor_scroll.viewport().height() // 2)
-    assert viewport.height() >= cards[-1].height()
+    heading = dialog._conflict_heading.mapTo(viewport, QPoint()).y()
+    text = dialog._conflict_text
+    text_bottom = text.mapTo(viewport, QPoint(0, text.height())).y()
+    assert 0 <= heading and text_bottom <= viewport.height()
+    # Opening a long conflicting set must not stretch the dialog (it did, to 551 × 616).
+    assert (dialog.width(), dialog.height()) == (520, 520)
     assert dialog.rect().contains(dialog._open.mapTo(dialog, dialog._open.rect().bottomRight()))
     cards[0].picked.emit(cards[0].view.identity)
     qapp.processEvents()
-    assert viewport.height() > cards[0].height()
+    assert viewport.height() > cards[0].collapsed_height()
 
 
 def test_dbc_keyboard_keeps_draft_and_distinguishes_same_names(qapp, qtbot, tmp_path):
@@ -296,6 +305,9 @@ def test_pinning_candidate_keeps_scrolled_selection_in_view(qapp, qtbot, tmp_pat
     last = _cards(dialog)[-1]
     identity = last.view.identity
     last.picked.emit(identity)
+    # The picked card opens in place; read the range once that layout settles.
+    qtbot.waitUntil(lambda: not dialog._selection_reveal_pending)
+    qapp.processEvents()
     scrollbar = scroll.verticalScrollBar()
     scrollbar.setValue(scrollbar.maximum())
     previous = scrollbar.value()
