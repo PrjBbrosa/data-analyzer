@@ -938,6 +938,38 @@ QToolButton:disabled {
     background-color: {{CONTROL_DISABLED_BG}};
     border-color: {{CONTROL_DISABLED_LINE}};
 }
+/* Menu buttons. The rule above hands every button to the stylesheet
+ * engine, which then paints an undeclared ::menu-indicator with the base
+ * style's default arrow in the bottom-right corner — the stray "V" of
+ * 2026-12-12. Baseline: no indicator. A caret is opt-in through
+ * ui_kit/menu_button.attach_menu (menuCaret="true"); the glyph is the
+ * combo's down arrow so both "opens a list" affordances match. Never type
+ * ▾ into the text. Plan: docs/analyzer/plans/
+ * 2026-12-12-ui-chrome-native-subcontrol-and-hover-placement-plan.md */
+QToolButton::menu-indicator,
+QPushButton::menu-indicator {
+    image: none;
+    width: 0px;
+    height: 0px;
+}
+QToolButton[menuCaret="true"] {
+    padding-right: 22px;
+}
+QToolButton[menuCaret="true"]::menu-indicator {
+    image: url("{{ICON_COMBO_DOWN_REST}}");
+    width: 12px;
+    height: 12px;
+    subcontrol-origin: padding;
+    subcontrol-position: center right;
+    right: 6px;
+}
+QToolButton[menuCaret="true"]::menu-indicator:hover,
+QToolButton[menuCaret="true"]::menu-indicator:open {
+    image: url("{{ICON_COMBO_DOWN_HOVER}}");
+}
+QToolButton[menuCaret="true"]::menu-indicator:disabled {
+    image: url("{{ICON_COMBO_DOWN_DISABLED}}");
+}
 #chartToolbar QToolButton[navActive="true"] {
     background-color: #e8efff;
     border-color: {{CONTROL_ACCENT}};
