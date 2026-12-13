@@ -15,6 +15,7 @@ CONTROL_COLORS = MappingProxyType({
     "CONTROL_ACCENT_HI": "#2D7FF9",
     "CONTROL_ACCENT_STRONG": "#135ABD",
     "CONTROL_ACCENT_BORDER": "#0F5FD2",
+    "CONTROL_ACCENT_SURFACE_TOP": "#FFFFFF",
     "CONTROL_ACCENT_WASH": "#EDF5FF",
     "CONTROL_ACCENT_INK": "#0F3F8F",
     "CONTROL_SURFACE_TOP": "#FFFFFF",
@@ -215,6 +216,7 @@ PLOT_COLORS = MappingProxyType({
     # Plot chrome painted by pyqtgraph canvases (spec §3.4). Light values are
     # the literals those canvases used before; data colors are not here.
     "PLOT_BG": "#ffffff",
+    "PLOT_SHARED_GRID_PEN": "#b4b4b4",
     "PLOT_AXIS_LINE": "#9ca3af",
     "PLOT_CURSOR_LINE": "#111827",
     "PLOT_CURSOR_A": "#2563eb",

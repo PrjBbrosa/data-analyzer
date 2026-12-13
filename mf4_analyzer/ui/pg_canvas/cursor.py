@@ -1553,7 +1553,7 @@ class CursorController(_CanvasBackref):
             if marker is None:
                 continue
             points[id(marker)].append((float(sample_time), float(value)))
-            colors[id(marker)].append(display_data_color(str(color or CURVE_FALLBACK_COLOR)))
+            colors[id(marker)].append(display_data_color(color or CURVE_FALLBACK_COLOR))
         # Spec 2026-12-04 §5.3: hollow ring in the channel colour (white
         # fill, 2 px channel-coloured outline), one per channel reading.
         fill = pg.mkBrush(PLOT_COLORS["PLOT_BG"])

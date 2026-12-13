@@ -346,6 +346,7 @@ lesson by default.
 | [Heatmap Slice Readout Must Fit Its Visible Column](heatmap-slice-readout-measures-content.md) | Changing the FFT-vs-Time or Order fixed-coordinate readout, its font, or the shared colorbar column. | See lesson |
 | [QSS 检查要覆盖带模板键的基础规则](qss-tokenized-rule-coverage.md) | 新增或修改 QSS 规则解析、样式契约测试时。 | `pytest tests/ui_kit/test_combo_corner_radius.py` |
 | [局部 QSS 叠层不能重写主题已管的状态](qss-local-overlay-forks-theme-state.md) | 给控件加局部 `setStyleSheet` 叠层（动画、选中板），同一状态已由主题键取色时。 | `pytest tests/ui/test_batch_header_render.py`；替代色 Cocoa 重拍 |
+| [Qt 字形探针用局部底色或同布局差分](qt-glyph-probes-compare-local-background.md) | 修改 Qt 截图中对文字范围、下拉箭头或步进器字形的自动判定。 | See lesson |
 
 ## Selection Rules
 

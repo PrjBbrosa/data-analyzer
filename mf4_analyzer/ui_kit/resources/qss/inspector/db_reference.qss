@@ -32,7 +32,7 @@
 #dbReferenceModeBadge {
     border: 2px solid {{WORKSPACE_DB_REFERENCE_MODE_BADGE_EDGE}};
     border-radius: 8px;
-    background-color: {{CONTROL_ACCENT}};
+    background-color: {{WORKSPACE_DB_REFERENCE_MODE_BADGE_AUTO_BG}};
     color: {{WORKSPACE_DB_REFERENCE_MODE_BADGE_TEXT}};
     font-size: 9px;
     font-weight: 800;

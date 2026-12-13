@@ -22,8 +22,8 @@ QFrame#cockpitToolbarBand QPushButton[cockpitAction="connect"] {
     max-height: 32px;
     padding: 0 20px;
     border-radius: 8px;
-    background-color: {{CONTROL_ACCENT}};
-    border-color: {{CONTROL_ACCENT}};
+    background-color: {{COCKPIT_TOOLBAR_CONNECT_BG}};
+    border-color: {{COCKPIT_TOOLBAR_CONNECT_EDGE}};
     color: {{COCKPIT_TOOLBAR_CONNECT_TEXT}};
     font-size: 13px;
 }

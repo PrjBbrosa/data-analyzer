@@ -71,6 +71,7 @@ def _isolate_qsettings(tmp_dir: Path) -> None:
     """
     from PyQt5.QtCore import QSettings
 
+    import mf4_analyzer.theme_choice as _theme_choice
     import mf4_analyzer.ui.batch_settings as _batch_settings_mod
     import mf4_analyzer.ui.inspector_sections as _pkg
     import mf4_analyzer.ui.inspector_sections._helpers as _helpers_mod
@@ -93,6 +94,7 @@ def _isolate_qsettings(tmp_dir: Path) -> None:
         if hasattr(mod, "_preset_settings"):
             mod._preset_settings = _temp_settings
     _batch_settings_mod._default_settings = _temp_settings
+    _theme_choice._settings = _temp_settings
 
     QSettings.setDefaultFormat(QSettings.IniFormat)
     QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(tmp_dir))
@@ -163,6 +165,67 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _visible_widgets(root, dpr):
+    """Record device-pixel bounds with parent clipping for later inspection."""
+    from PyQt5.QtCore import QPoint, QRect
+    from PyQt5.QtWidgets import QWidget
+
+    records = []
+    for widget in (root, *root.findChildren(QWidget)):
+        if not widget.isVisibleTo(root) or widget.window() is not root.window():
+            continue
+        point = widget.mapTo(root, QPoint())
+        bounds = QRect(point, widget.size()).intersected(root.rect())
+        ancestor = widget.parentWidget()
+        while widget is not root and ancestor is not None and ancestor is not root:
+            bounds = bounds.intersected(QRect(ancestor.mapTo(root, QPoint()), ancestor.size()))
+            ancestor = ancestor.parentWidget()
+        if not bounds.isEmpty():
+            records.append({
+                "name": widget.objectName(),
+                "class": type(widget).__name__,
+                "role": widget.property("role"),
+                "checked": widget.isChecked() if hasattr(widget, "isChecked") else None,
+                "rect": [round(v * dpr) for v in bounds.getRect()],
+            })
+    return records
+
+
+def _plot_pixels(root, dpr):
+    """Record only colormap pixels. The surrounding chart chrome is audited."""
+    from mf4_analyzer.ui.pg_canvas.heatmap_canvas import PgHeatmapCanvas
+
+    canvases = root.findChildren(PgHeatmapCanvas)
+    if isinstance(root, PgHeatmapCanvas):
+        canvases.insert(0, root)
+    regions = []
+    for canvas in canvases:
+        if not canvas.isVisibleTo(root) or canvas.window() is not root.window():
+            continue
+        items = [(
+            canvas._plot.getViewBox(), "heatmap data viewport",
+        )] if canvas.has_plotted_result() else []
+        if canvas._cbar is not None and canvas._cbar.bar.isVisible():
+            items.append((canvas._cbar.bar, "heatmap colormap legend"))
+        for item, reason in items:
+            rect = _scene_item_rect(root, canvas._glw, item, dpr)
+            if rect:
+                regions.append({"rect": rect, "reason": reason})
+    return regions
+
+
+def _scene_item_rect(root, layout, item, dpr):
+    from PyQt5.QtCore import QPoint, QRect
+
+    viewport = layout.viewport()
+    origin = viewport.mapTo(root, QPoint())
+    bounds = layout.mapFromScene(item.sceneBoundingRect()).boundingRect()
+    bounds.translate(origin)
+    bounds = bounds.adjusted(-1, -1, 1, 1)
+    bounds = bounds.intersected(QRect(origin, viewport.size())).intersected(root.rect())
+    return None if bounds.isEmpty() else [round(v * dpr) for v in bounds.getRect()]
+
+
 def _capture(widget, output_dir: Path, name: str, app) -> dict:
     _stop_timers_and_animations(widget)
     _pump(app, 6)
@@ -177,6 +240,8 @@ def _capture(widget, output_dir: Path, name: str, app) -> dict:
         "height": int(pixmap.height()),
         "logical_size": [widget.width(), widget.height()],
         "dpr": pixmap.devicePixelRatio(),
+        "widgets": _visible_widgets(widget, pixmap.devicePixelRatio()),
+        "content": _plot_pixels(widget, pixmap.devicePixelRatio()),
         "bytes": path.stat().st_size,
     }
     print(

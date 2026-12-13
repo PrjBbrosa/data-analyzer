@@ -281,7 +281,7 @@ class MethodButtonGroup(QWidget):
             buttons=buttons,
             duration_name="selection_navigation",
             style=SelectionIndicatorStyle(
-                fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
+                fill=CONTROL_COLORS["CONTROL_ACCENT_SURFACE_TOP"],
                 fill_bottom=CONTROL_COLORS["CONTROL_ACCENT_WASH"],
                 hover_fill=CONTROL_COLORS["CONTROL_SELECT_HOVER_TOP"],
                 hover_fill_bottom=CONTROL_COLORS["CONTROL_SELECT_HOVER_BOTTOM"],

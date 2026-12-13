@@ -85,11 +85,19 @@ def test_default_colors_never_merge_and_read_on_the_plot():
     report = build_report()
     assert report["merges"] == []
     assert report["weakest_contrast"][0] >= 4.5
-    # Near pairs are for real-image review, not a pass/fail; keep the list
-    # from growing silently (screening line 0.04, spec §3.4).
-    assert len(report["near"]) <= 4, report["near"]
+    # T7 captures the formerly close colors on real plots. Keep the
+    # calibrated defaults above the numeric screening line.
+    assert report["near"] == [], report["near"]
     for palette in FILE_PALETTES:
-        assert len({display_color("graphite", c) for c in palette}) == len(set(palette))
+        assert len({display_color("graphite", color, file_palette_default=True)
+                    for color in palette}) == len(set(palette))
+
+
+def test_palette_calibration_requires_explicit_provenance():
+    color = "#ef4444"
+    assert display_color("graphite", color, file_palette_default=True) == "#ffc1ba"
+    assert display_color("graphite", color) == "#ffada5"
+    assert display_color("precision_light", color, file_palette_default=True) is color
 
 
 def test_module_is_gui_neutral():

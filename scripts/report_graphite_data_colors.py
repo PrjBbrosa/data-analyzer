@@ -76,20 +76,27 @@ def all_defaults():
 
 
 def build_report():
-    shown = {c: display_color("graphite", c) for c in all_defaults()}
+    file_colors = {color for palette in FILE_PALETTES for color in palette}
+    file_shown = {color: display_color("graphite", color, file_palette_default=True)
+                  for color in sorted(file_colors)}
+    other_shown = {color: display_color("graphite", color)
+                   for color in sorted(set(_view_palette()) | set(_axis_group_palette()))}
+    entries = sorted(set(file_shown.items()) | set(other_shown.items()))
     merges = sorted(
-        (a, b) for a, b in itertools.combinations(shown, 2)
-        if a.lower() != b.lower() and shown[a] == shown[b]
+        {(a, b) for (a, drawn_a), (b, drawn_b) in itertools.combinations(entries, 2)
+         if a.lower() != b.lower() and drawn_a == drawn_b}
     )
-    near = [
-        {"group": group, "a": a, "b": b, "shown_a": shown[a], "shown_b": shown[b],
-         "before": round(distance(a, b), 4), "after": round(distance(shown[a], shown[b]), 4)}
-        for group, a, b in checked_pairs()
-        if distance(shown[a], shown[b]) < SCREENING_LINE
-    ]
-    weakest = min((round(contrast(v, PLOT_BG), 2), k, v) for k, v in shown.items())
-    return {"shown": shown, "merges": merges, "near": near, "weakest_contrast": weakest,
-            "checked_pairs": len(checked_pairs())}
+    near = []
+    pairs = checked_pairs()
+    for group, a, b in pairs:
+        shown = other_shown if group in ("view", "axis group") else file_shown
+        after = distance(shown[a], shown[b])
+        if after < SCREENING_LINE:
+            near.append({"group": group, "a": a, "b": b, "shown_a": shown[a], "shown_b": shown[b],
+                         "before": round(distance(a, b), 4), "after": round(after, 4)})
+    weakest = min((round(contrast(v, PLOT_BG), 2), k, v) for k, v in entries)
+    return {"shown": file_shown, "view_and_axis_shown": other_shown, "merges": merges,
+            "near": near, "weakest_contrast": weakest, "checked_pairs": len(pairs)}
 
 
 def main(argv=None):

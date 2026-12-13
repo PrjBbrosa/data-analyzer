@@ -17,8 +17,8 @@ QWidget#cockpitDisconnectedCanvas QLabel#cockpitDisconnectedCopy {
 QWidget#cockpitDisconnectedCanvas QPushButton[cockpitAction="connect"] {
     min-height: 32px;
     padding: 4px 14px;
-    background-color: {{CONTROL_ACCENT}};
-    border-color: {{CONTROL_ACCENT}};
+    background-color: {{COCKPIT_DISCONNECTED_CANVAS_CONNECT_BG}};
+    border-color: {{COCKPIT_DISCONNECTED_CANVAS_CONNECT_EDGE}};
     color: {{COCKPIT_DISCONNECTED_CANVAS_CONNECT_TEXT}};
 }
 

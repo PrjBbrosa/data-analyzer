@@ -30,3 +30,25 @@ def test_toolbar_shows_logo(qapp):
     pm = tb._logo_label.pixmap()
     assert pm is not None and not pm.isNull()
     assert tb._logo_label.toolTip() == "博世华域转向系统有限公司\n仅限公司内使用"
+
+
+def test_graphite_logo_preserves_lockup_with_readable_type():
+    import numpy as np
+    from PyQt5.QtGui import QImage
+
+    from mf4_analyzer.app_meta import asset_path
+
+    def pixels(filename):
+        image = QImage(str(asset_path("branding", filename))).convertToFormat(QImage.Format_RGBA8888)
+        assert not image.isNull()
+        return np.frombuffer(image.constBits().asstring(image.sizeInBytes()), dtype=np.uint8).reshape(
+            image.height(), image.width(), 4)
+
+    light = pixels("bosch_hasco_logo.png")
+    dark = pixels("bosch_hasco_logo_graphite.png")
+    assert light.shape == dark.shape == (171, 1860, 4)
+    glyphs = (light[:, :1110, 3] == 255) & (light[:, :1110, :3].max(axis=2) < 30)
+    assert np.count_nonzero(glyphs) > 30_000
+    assert tuple(np.median(dark[:, :1110][glyphs], axis=0)) == (227, 225, 220, 255)
+    mark = light[:, 1175:, 3] == 255
+    assert np.max(np.abs(light[:, 1175:][mark].astype(int) - dark[:, 1175:][mark])) <= 2

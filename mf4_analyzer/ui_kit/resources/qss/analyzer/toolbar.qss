@@ -138,7 +138,7 @@ Toolbar QPushButton[segment]:hover {
 Toolbar QPushButton[segment]:checked {
     background-color: qlineargradient(
         x1: 0, y1: 0, x2: 0, y2: 1,
-        stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_ACCENT_WASH}}
+        stop: 0 {{CONTROL_ACCENT_SURFACE_TOP}}, stop: 1 {{CONTROL_ACCENT_WASH}}
     );
     color: {{CONTROL_ACCENT}};
     /* Base segment rules use border:none; longhands recreate the frame

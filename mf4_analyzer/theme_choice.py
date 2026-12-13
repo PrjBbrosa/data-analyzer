@@ -38,7 +38,7 @@ def _validated(name: object, source: str) -> str | None:
     text = str(name)
     if text in THEME_IDS:
         return text
-    logger.warning("ignoring unknown theme %r from %s; using %s", text, source, DEFAULT_THEME)
+    logger.warning("ignoring unknown theme %r from %s", text, source)
     return None
 
 
@@ -47,7 +47,7 @@ def select_theme(name: object) -> None:
     global _selected
     chosen = _validated(name, "select_theme")
     if _frozen is not None:
-        if (chosen or DEFAULT_THEME) != _frozen and os.environ.get(ENV_VAR) is None:
+        if (environment_theme_override() or chosen or DEFAULT_THEME) != _frozen:
             raise RuntimeError(
                 f"theme already frozen as {_frozen!r}; select_theme must run before ui_kit is imported"
             )
@@ -63,6 +63,11 @@ def active_theme_name() -> str:
     return _frozen
 
 
+def environment_theme_override() -> str | None:
+    name = os.environ.get(ENV_VAR)
+    return name if name in THEME_IDS else None
+
+
 def _settings():
     from PyQt5.QtCore import QSettings
 
@@ -75,10 +80,22 @@ def read_theme_preference() -> str | None:
     return _validated(value, f"QSettings {SETTINGS_KEY}")
 
 
-def write_theme_preference(name: str) -> None:
-    """Persist a theme id for the next start; unknown ids are rejected."""
+def write_theme_preference(name: str) -> bool:
+    """Persist a theme id for the next start and report the backend result."""
     if name not in THEME_IDS:
         raise ValueError(f"unknown theme {name!r}")
     settings = _settings()
+    before = settings.value(SETTINGS_KEY)
     settings.setValue(SETTINGS_KEY, name)
     settings.sync()
+    if settings.status() != settings.NoError:
+        logger.warning("could not write theme preference %r: QSettings status %s",
+                       name, settings.status())
+        # Qt settings objects can share an in-process cache even after a failed
+        # sync. Restore its previous value before the menu reads it again.
+        if before is None:
+            settings.remove(SETTINGS_KEY)
+        else:
+            settings.setValue(SETTINGS_KEY, before)
+        return False
+    return True

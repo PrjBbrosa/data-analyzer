@@ -54,8 +54,52 @@ OPERATIONS = {
 }
 
 
+def _file_palette_projection():
+    import pandas as pd
+
+    from mf4_analyzer.io.file_data import FileData
+    from mf4_analyzer.ui.pg_canvas._shared import _view_state_channel_key
+    from mf4_analyzer.ui.pg_canvas.canvas import TimeDomainCanvasPG
+    from mf4_analyzer.ui.widgets.channel_tree import MultiFileChannelWidget
+
+    channels = ["first", "second", "torque"]
+    frame = pd.DataFrame({name: np.arange(120, dtype=float) for name in channels})
+    sources = MultiFileChannelWidget()
+    sources.add_file("f1", FileData("defaults.csv", frame, channels, {}, idx=2, fs=100))
+    sources.add_file("f2", FileData("override.csv", frame, channels, {}, idx=0, fs=100))
+    sources.set_attached_file_ids(["f1", "f2"])
+    sources.set_channel_colors({("f2", "torque"): "#ef4444"})
+    sources.set_checked_channels([("f1", "torque"), ("f2", "torque")])
+    checked = sources.get_checked_channels()
+
+    analyzer = PgLineCanvas()
+    entries = [_entry(fid, color) for fid, _, color in checked]
+    analyzer.plot_spectra(entries, xlim=(0.0, 500.0), amp_label="Amplitude", title="FFT")
+    spectrum = [curve.opts["pen"].color().name() for curve in analyzer._amp_curves]
+    analyzer.plot_time_preview(entries, title="Time preview")
+    report = {
+        "stored": [str(color) for _, _, color in checked],
+        "overrides": [[fid, channel, color]
+                      for (fid, channel), color in sources.get_channel_color_overrides().items()],
+        "spectrum": spectrum,
+        "preview": [curve.opts["pen"].color().name() for curve in analyzer._time_curves],
+    }
+    t = np.arange(120, dtype=float) / 100
+    canvas = TimeDomainCanvasPG()
+    canvas.plot_channels([(channel, True, t, t, color, "Nm", fid) for fid, channel, color in checked],
+                         mode="subplot")
+    report["time"] = [
+        canvas._channel_lines[_view_state_channel_key(fid, channel)][1].plot_data_item.opts["pen"].color().name()
+        for fid, channel, _ in checked
+    ]
+    return report
+
+
 def main():
     appearances, operation = json.loads(sys.argv[1]), sys.argv[2]
+    if operation == "file_palette":
+        print(json.dumps(_file_palette_projection(), sort_keys=True))
+        return
     edit, accept = OPERATIONS[operation]
     canvas = PgLineCanvas()
     canvas.resize(640, 480)

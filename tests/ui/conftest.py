@@ -681,6 +681,7 @@ def _isolate_qsettings(request):
     tmp_path = request.getfixturevalue("tmp_path")
     monkeypatch = request.getfixturevalue("monkeypatch")
     from PyQt5.QtCore import QSettings
+    import mf4_analyzer.theme_choice as _theme_choice
     import mf4_analyzer.ui.batch_settings as _batch_settings_mod
     import mf4_analyzer.ui.inspector_sections as _pkg
     import mf4_analyzer.ui.inspector_sections._helpers as _helpers_mod
@@ -704,6 +705,7 @@ def _isolate_qsettings(request):
     # store. Tests that assert ON the persistence still inject their own
     # ``BatchPanelPrefsStore``; this only covers the implicit default.
     monkeypatch.setattr(_batch_settings_mod, "_default_settings", _temp_settings)
+    monkeypatch.setattr(_theme_choice, "_settings", _temp_settings)
 
     previous_default_format = QSettings.defaultFormat()
     QSettings.setDefaultFormat(QSettings.IniFormat)

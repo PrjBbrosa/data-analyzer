@@ -179,6 +179,11 @@ QUICKREF: Tuple[QuickGroup, ...] = (
                 gesture="底栏「?」或键盘 ?",
             ),
             QuickRow("软件说明书", gesture="状态栏右侧书本图标"),
+            QuickRow(
+                "切换外观",
+                sub="选择 Precision Light 或石墨，重启后生效。启动画面、速查和软件说明仍为浅色。复制或保存当前图表跟随界面外观，批处理图片使用独立的输出设置。",
+                gesture="状态栏「设置」",
+            ),
         ),
     ),
     # 2 — 五个分析工作区 + 只读总览 (wide, spans two columns)

@@ -30,6 +30,7 @@ tree) and compare the JSON verdicts; PNGs and sha256 go to ``--out``::
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -48,6 +49,7 @@ EXPECTED_CARET = {
     "ultraViewExportButton": True,
     "ultraViewDisplayButton": True,
     "analysisCompareToggle": True,
+    "surfaceAppearanceSettings": True,
     "markupStyleButton": False,
     "cockpitToolbarOverflow": False,
     "DbcChoiceCardMore": False,
@@ -280,18 +282,34 @@ def _diff_bbox(a, b):
     return (min(xs), min(ys), max(xs), max(ys)), count
 
 
-def _text_ink_right(image, limit_x: int) -> int:
-    """Rightmost dark (text) pixel left of ``limit_x``; -1 when none."""
-    from PyQt5.QtGui import QColor
+def _text_ink_right(label, blank) -> int:
+    """Rightmost text pixel in two otherwise identical button renders."""
+    bbox, count = _diff_bbox(label, blank)
+    if count < 0:
+        raise ValueError("text and blank grabs must have the same size")
+    return -1 if bbox is None else bbox[2]
 
-    right = -1
-    for y in range(image.height()):
-        for x in range(min(limit_x, image.width())):
-            color = QColor.fromRgba(image.pixel(x, y))
-            # Transparent backgrounds grab as rgba(0,0,0,0): not ink.
-            if color.alpha() > 128 and color.lightness() < 140 and x > right:
-                right = x
-    return right
+
+def _stepper_ink_pixels(image, rect) -> int:
+    """Count pixels contrasting with the modal fill inside one stepper."""
+    from PyQt5.QtCore import QRect
+
+    dpr = image.devicePixelRatio()
+    inner = rect.adjusted(3, 3, -3, -3)
+    bounds = QRect(round(inner.x() * dpr), round(inner.y() * dpr),
+                   round(inner.width() * dpr), round(inner.height() * dpr))
+    bounds = bounds.intersected(image.rect())
+    colors = Counter(
+        (color.red(), color.green(), color.blue())
+        for y in range(bounds.top(), bounds.bottom() + 1)
+        for x in range(bounds.left(), bounds.right() + 1)
+        if (color := image.pixelColor(x, y)).alpha() > 128
+    )
+    if not colors:
+        return 0
+    background = colors.most_common(1)[0][0]
+    return sum(count for rgb, count in colors.items()
+               if max(abs(a - b) for a, b in zip(rgb, background)) > _DIFF_TOLERANCE)
 
 
 def _judge_button(button, out: Path, key: str, dpr: float) -> dict:
@@ -308,6 +326,16 @@ def _judge_button(button, out: Path, key: str, dpr: float) -> dict:
     button.setMenu(None)
     button.setPopupMode(QToolButton.DelayedPopup)
     without_menu = button.grab().toImage()
+    text = button.text()
+    text_right = -1
+    if EXPECTED_CARET.get(name) and text:
+        # A blank string can recenter the icon. Hide only the label ink so
+        # both grabs keep the original content layout and all other painting.
+        sheet = button.styleSheet()
+        button.setStyleSheet(sheet + "\nQToolButton { color: transparent; }")
+        blank = button.grab().toImage()
+        button.setStyleSheet(sheet)
+        text_right = _text_ink_right(without_menu, blank)
     button.setMenu(menu)
     button.setPopupMode(mode)
     button.setMinimumSize(min_size)
@@ -316,7 +344,6 @@ def _judge_button(button, out: Path, key: str, dpr: float) -> dict:
     _save(without_menu, out / f"menu_{key}_{name}_nomenu.png")
     bbox, count = _diff_bbox(with_menu, without_menu)
     expected = EXPECTED_CARET.get(name)
-    text = button.text()
     record = {
         "host": key, "object_name": name, "text": text,
         "size": [button.width(), button.height()],
@@ -347,8 +374,10 @@ def _judge_button(button, out: Path, key: str, dpr: float) -> dict:
                 reasons.append(f"caret centre y={centre:.1f} vs button centre {height_l / 2.0:.1f}")
             if y1 >= height_l - 1 or x1 >= width_l - 1:
                 reasons.append("caret touches or leaves the button edge")
-            text_right = _text_ink_right(without_menu, bbox[0]) / dpr
+            text_right /= dpr
             record["text_right_logical"] = round(text_right, 1)
+            if text and text_right < 0:
+                reasons.append("button paints no visible label")
             if text_right >= 0 and x0 - text_right < _CARET_TEXT_GAP_PX:
                 reasons.append(f"caret starts {x0 - text_right:.1f}px after the text (< {_CARET_TEXT_GAP_PX})")
     record["pass"] = not reasons
@@ -390,6 +419,10 @@ def run_menu_buttons(app, out: Path) -> dict:
             # their own (UltraView board toolbar); judge the compare row only.
             scope = host.findChildren(QWidget, "analysisCompareRow")
         buttons = [b for root in scope for b in root.findChildren(QToolButton)]
+        if key == "main_window":
+            settings = host.findChild(QToolButton, "surfaceAppearanceSettings")
+            if settings is not None:
+                buttons.append(settings)
         for button in buttons:
             if button.menu() is None:
                 continue
@@ -483,7 +516,6 @@ def run_tooltip(app, out: Path) -> dict:
 
 def run_subcontrols(app, out: Path) -> dict:
     from PyQt5.QtCore import QPoint, QRect
-    from PyQt5.QtGui import QColor
     from PyQt5.QtWidgets import (
         QAbstractSpinBox, QStyle, QStyleOptionSpinBox, QTabBar, QToolButton,
     )
@@ -491,7 +523,6 @@ def run_subcontrols(app, out: Path) -> dict:
     from mf4_analyzer.acquisition_ui.settings_dialog import SettingsDialog
     from mf4_analyzer.ui.chart_stack.ultraview.board_switcher import BoardSwitcher
 
-    dpr = app.primaryScreen().devicePixelRatio()
     report = {}
 
     switcher = BoardSwitcher()
@@ -551,31 +582,21 @@ def run_subcontrols(app, out: Path) -> dict:
         opt.stepEnabled = QAbstractSpinBox.StepUpEnabled | QAbstractSpinBox.StepDownEnabled
         up = spin.style().subControlRect(QStyle.CC_SpinBox, opt, QStyle.SC_SpinBoxUp, spin)
         down = spin.style().subControlRect(QStyle.CC_SpinBox, opt, QStyle.SC_SpinBoxDown, spin)
-        dark = 0
-        for r in (up, down):
-            # Count only the interior: the gutter's own border lines are
-            # not an arrow (the broken stepper paints lines and nothing else).
-            inner = r.adjusted(3, 3, -3, -3)
-            for y in range(int(inner.top() * dpr), int((inner.bottom() + 1) * dpr)):
-                for x in range(int(inner.left() * dpr), int((inner.right() + 1) * dpr)):
-                    if 0 <= x < image.width() and 0 <= y < image.height():
-                        c = QColor.fromRgba(image.pixel(x, y))
-                        # Disabled arrows are pale (#cbd5e1) but still
-                        # far from the gutter fill (>= #f5f7fb).
-                        if c.alpha() > 128 and c.lightness() < 225:
-                            dark += 1
+        arrow_ink = {name: _stepper_ink_pixels(image, rect)
+                     for name, rect in (("up", up), ("down", down))}
         reasons = []
         if up.width() <= 4 or down.width() <= 4:
             reasons.append("stepper gutter collapsed")
-        if dark < 6:
-            reasons.append("stepper paints no visible arrows")
+        for name, count in arrow_ink.items():
+            if count < 3:
+                reasons.append(f"{name} stepper paints no visible arrow")
         if up.intersects(down):
             reasons.append("up/down steppers overlap")
         name = spin.objectName() or f"spin{idx}"
         sha = _save(image, out / f"subcontrol_spin_{idx}_{name}.png")
         spin_results.append({
             "spin": name, "up": list(up.getRect()), "down": list(down.getRect()),
-            "dark_arrow_pixels": dark, "sha256": sha, "pass": not reasons, "reasons": reasons,
+            "arrow_pixels": arrow_ink, "sha256": sha, "pass": not reasons, "reasons": reasons,
         })
     report["settings_spinboxes"] = spin_results
     report["pass"] = report["board_tab_scroll"]["pass"] and bool(spin_results) and all(

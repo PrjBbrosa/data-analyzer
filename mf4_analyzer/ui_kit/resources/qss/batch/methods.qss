@@ -24,7 +24,7 @@ QWidget#BatchMethodGroup QPushButton[batchMethod]:hover {
 QWidget#BatchMethodGroup QPushButton[batchMethod]:checked {
     background-color: qlineargradient(
         x1: 0, y1: 0, x2: 0, y2: 1,
-        stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_ACCENT_WASH}}
+        stop: 0 {{CONTROL_ACCENT_SURFACE_TOP}}, stop: 1 {{CONTROL_ACCENT_WASH}}
     );
     border-color: {{CONTROL_ACCENT_HI}};
     color: {{CONTROL_ACCENT}};

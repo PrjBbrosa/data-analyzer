@@ -64,10 +64,12 @@ def main() -> int:
 
     import numpy as np
     from PyQt5.QtCore import QSize, Qt
+    from PyQt5.QtGui import QColor
     from PyQt5.QtWidgets import QApplication, QCheckBox, QComboBox, QLineEdit, QPushButton, QWidget
 
     from capture_qss_offscreen_baseline import (
-        _disable_qt_chrome_noise, _isolate_qsettings, _stop_timers_and_animations,
+        _disable_qt_chrome_noise, _isolate_qsettings, _plot_pixels,
+        _scene_item_rect, _stop_timers_and_animations, _visible_widgets,
     )
 
     app = QApplication.instance() or QApplication([])
@@ -87,10 +89,12 @@ def main() -> int:
 
     from tests._helpers.mf4_factory import write_signal_groups_mf4
     from mf4_analyzer.ui.main_window import MainWindow
+    from mf4_analyzer.ui.data_color import display_data_color
     from mf4_analyzer.ui.pinned_cursor_state import empty_collection, next_record
     from mf4_analyzer.ui.widgets.pill_switch import PillSwitch
     from mf4_analyzer.ui_kit.control_style import set_control_role
     from mf4_analyzer.ui_kit.motion import POLICY_LIGHT
+    from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
     def pump(seconds=0.25):
         end = time.time() + seconds
@@ -107,7 +111,9 @@ def main() -> int:
         path = out / f"{name}.png"
         pixmap.save(str(path), "PNG")
         shots.append({"name": path.name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                      "size": [pixmap.width(), pixmap.height()], "dpr": pixmap.devicePixelRatio()})
+                      "size": [pixmap.width(), pixmap.height()], "dpr": pixmap.devicePixelRatio(),
+                      "widgets": _visible_widgets(widget, pixmap.devicePixelRatio()),
+                      "content": _plot_pixels(widget, pixmap.devicePixelRatio())})
         print("[shot]", path.name)
         return pixmap.toImage()
 
@@ -176,6 +182,18 @@ def main() -> int:
         stack._pinned_cursors.toggle_record_panel(canvas, record.record_id)
     pump(0.6)
     image = shot(window, "time-overlay")
+    if theme == "graphite":
+        bounds = _scene_item_rect(window, canvas._glw, canvas._x_master_handle.view_box,
+                                  image.devicePixelRatio())
+        if bounds:
+            inks = [display_data_color(color) for color in GRAPHITE_SAMPLE_CURVES]
+            inks.extend(PLOT_COLORS[key] for key in ("PLOT_AXIS_LINE", "PLOT_CURSOR_A", "PLOT_CURSOR_B"))
+            shots[-1]["content"].append({
+                "rect": bounds,
+                "rgb": [QColor(color).getRgb()[:3] for color in inks],
+                "background_rgb": QColor(PLOT_COLORS["PLOT_BG"]).getRgb()[:3],
+                "reason": "display-mapped sample curve colors inside the plot data bounds",
+            })
     sample(image, window, window, "window", dx=4, dy=window.height() - 4)
     sample(image, window, window.toolbar, "toolbar", dx=window.toolbar.width() * 0.62, dy=6)
     sample(image, window, window.toolbar.btn_add, "open_button", fx=0.15)
@@ -199,6 +217,8 @@ def main() -> int:
     deadline = time.time() + 20
     while not fft_canvas.has_result() and time.time() < deadline:
         pump(0.1)
+    if not fft_canvas.has_result():
+        raise RuntimeError("theme sample FFT never produced a result")
     pump(0.6)
     ctx = window.inspector.fft_ctx
     checks = [box for box in window.inspector.findChildren(QCheckBox) if box.isVisible()]

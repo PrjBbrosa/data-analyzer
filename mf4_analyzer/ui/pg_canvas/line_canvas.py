@@ -2229,7 +2229,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 antialias=False)
             curve.setOpacity(1.0)
             curve._spectrum_entry = e
-            curve._source_color = str(e.get('color') or FFT_CURVE_FALLBACK_COLOR)
+            curve._source_color = e.get('color') or FFT_CURVE_FALLBACK_COLOR
             remember_stored_color(curve, curve._source_color)
             curve._appearance_key = self._appearance_key_for_entry(e)
             curve._prepared_line_range = prepared
@@ -2905,7 +2905,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         for curve in self._role_curves(role):
             source = getattr(curve, "_source_color", None)
             if source:
-                self._recolor_curve(curve, str(source))
+                self._recolor_curve(curve, source)
 
     def _recolor_curve(self, curve, color: str) -> None:
         width = 1.5
@@ -3302,7 +3302,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 pass
         self._time_grid_lines = []
         alpha_int = max(1, min(255, int(round(_OVERLAY_GRID_ALPHA * 255))))
-        pen = pg.mkPen(color=(180, 180, 180, alpha_int), width=1)
+        grid_color = pg.mkColor(PLOT_COLORS["PLOT_SHARED_GRID_PEN"])
+        grid_color.setAlpha(alpha_int)
+        pen = pg.mkPen(color=grid_color, width=1)
         lines = []
         for i in range(1, n):
             line = pg.InfiniteLine(pos=i / n, angle=0, movable=False, pen=pen)
@@ -3669,7 +3671,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 aux_vb.addItem(curve)
             curve._channel_name = e.get('label', '')
             curve._overlay_source = self._entry_source(e)
-            curve._source_color = str(e.get('color') or FFT_CURVE_FALLBACK_COLOR)
+            curve._source_color = e.get('color') or FFT_CURVE_FALLBACK_COLOR
             remember_stored_color(curve, curve._source_color)
             curve._appearance_key = self._appearance_key_for_entry(e)
             self._time_curves.append(curve)
@@ -4625,7 +4627,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         for index, ((label, _snapped, amp), entry) in enumerate(
             zip(rows, self._entries)
         ):
-            color = escape(display_data_color(str(entry.get('color', FFT_CURVE_FALLBACK_COLOR))))
+            color = escape(display_data_color(entry.get('color', FFT_CURVE_FALLBACK_COLOR)))
             value = f'{amp:.4g}'
             delta = '' if index == 0 else f'  Δ{amp - base_amp:+.4g}'
             parts.append(
@@ -4702,7 +4704,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 b_amp,
                 b_amp - a_amp,
                 '',
-                str(entry.get('color', FFT_CURVE_FALLBACK_COLOR)),
+                entry.get('color', FFT_CURVE_FALLBACK_COLOR),
             ))
         return rows
 
@@ -4713,7 +4715,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             identity=identity,
             source_label="",
             channel_label=str(channel_name or display_label or ""),
-            color=str(entry.get("color", FFT_CURVE_FALLBACK_COLOR) or FFT_CURVE_FALLBACK_COLOR),
+            color=entry.get("color") or FFT_CURVE_FALLBACK_COLOR,
             unit_suffix="",
             **values,
         )

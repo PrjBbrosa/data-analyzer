@@ -12,6 +12,8 @@ from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
 
 import pyqtgraph as pg
+
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color
 
 from mf4_analyzer.qt_chart_fonts import CHART_FONT_PT
@@ -887,7 +889,9 @@ class OverlayAxisManager(_CanvasBackref):
 
         n = self._current_overlay_divisions()
         alpha_int = max(1, min(255, int(round(_OVERLAY_GRID_ALPHA * 255))))
-        pen = pg.mkPen(color=(180, 180, 180, alpha_int), width=1)
+        grid_color = pg.mkColor(PLOT_COLORS["PLOT_SHARED_GRID_PEN"])
+        grid_color.setAlpha(alpha_int)
+        pen = pg.mkPen(color=grid_color, width=1)
         lines = []
         for i in range(1, n):
             line = pg.InfiniteLine(

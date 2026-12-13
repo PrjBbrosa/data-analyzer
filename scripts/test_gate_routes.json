@@ -514,14 +514,17 @@
       "id": "menu_button",
       "label": "menu-button factory",
       "source_paths": [
-        "mf4_analyzer/ui_kit/menu_button.py"
+        "mf4_analyzer/ui_kit/menu_button.py",
+        "mf4_analyzer/ui_kit/appearance_menu.py",
+        "scripts/probe_theme_startup.py"
       ],
       "supersedes": [
         "ui_kit"
       ],
       "owner_tests": [
         "tests/ui_kit/test_menu_button.py",
-        "tests/ui/test_menu_button_contract.py"
+        "tests/ui/test_menu_button_contract.py",
+        "tests/ui/test_appearance_settings.py"
       ],
       "boundary_tests": [
         "tests/ui_kit/test_qss_border_shorthand.py",
@@ -538,7 +541,11 @@
         "mf4_analyzer/ui_kit/stylesheet.py",
         "mf4_analyzer/ui_kit/themes/",
         "mf4_analyzer/theme_choice.py",
-        "mf4_analyzer/ui_kit/theme_paint.py"
+        "mf4_analyzer/ui_kit/theme_paint.py",
+        "mf4_analyzer/data_display_color.py",
+        "mf4_analyzer/ui/data_color.py",
+        "scripts/probe_theme_coverage.py",
+        "scripts/probe_ui_chrome.py"
       ],
       "supersedes": [
         "ui_kit"
@@ -553,6 +560,10 @@
         "tests/ui_kit/test_qss_theme.py",
         "tests/ui_kit/test_theme_registry.py",
         "tests/ui_kit/test_theme_roles.py",
+        "tests/ui_kit/test_theme_contrast.py",
+        "tests/ui_kit/test_theme_coverage_probe.py",
+        "tests/ui/test_chart_color_readback.py",
+        "tests/test_data_display_color.py",
         "tests/ui_kit/test_qss_literal_ratchet.py",
         "tests/ui/test_python_color_literal_ratchet.py",
         "tests/ui_kit/test_qss_subcontrol_coverage.py",

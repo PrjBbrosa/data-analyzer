@@ -30,9 +30,17 @@ _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
 _GRAPHITE_LIGHTNESS = ((0.0, 0.50), (0.35, 0.64), (0.80, 0.93), (1.0, 0.97))
 _NEUTRAL_CHROMA = 0.02
 
-# Stored color (lowercase #rrggbb) -> hand-calibrated graphite display color.
-# Empty until a real-image review moves a near pair apart.
-_GRAPHITE_CALIBRATED: dict[str, str] = {}
+# File palette colors that needed more separation in the T7 overlay probe.
+# This table is used only when the caller knows the color came from a file
+# palette slot. The same hex entered by a user follows the continuous map.
+_GRAPHITE_CALIBRATED = {
+    "#6d28d9": "#aa91ff",
+    "#ef4444": "#ffc1ba",
+    "#f87171": "#ffd5d2",
+    "#f97316": "#ffd8c5",
+    "#fb7185": "#ffc2c7",
+    "#fb923c": "#ffc9a5",
+}
 
 
 def _to_linear(c: float) -> float:
@@ -116,7 +124,7 @@ def _graphite(rgb) -> str:
     return to_hex(at(low))
 
 
-def display_color(theme_id: str, color: str) -> str:
+def display_color(theme_id: str, color: str, *, file_palette_default: bool = False) -> str:
     """The color to paint stored ``color`` with under ``theme_id``.
 
     Precision Light returns ``color`` itself (the same object, never a cached
@@ -128,13 +136,16 @@ def display_color(theme_id: str, color: str) -> str:
         raise ValueError(f"unknown theme {theme_id!r}")
     if theme_id == "precision_light":
         return color
-    return _graphite_display(color)
+    return _graphite_display(color, file_palette_default)
 
 
 @lru_cache(maxsize=4096)
-def _graphite_display(color: str) -> str:
+def _graphite_display(color: str, file_palette_default: bool) -> str:
     rgb = parse_hex(color)
     if rgb is None:
         return color
-    key = to_hex(rgb)
-    return _GRAPHITE_CALIBRATED.get(key) or _graphite(rgb)
+    if file_palette_default:
+        calibrated = _GRAPHITE_CALIBRATED.get(to_hex(rgb))
+        if calibrated is not None:
+            return calibrated
+    return _graphite(rgb)

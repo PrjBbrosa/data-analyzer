@@ -780,12 +780,18 @@ class MainWindow(
         from PyQt5.QtCore import Qt, QSize
         from PyQt5.QtWidgets import QToolButton
         from ...ui_kit.icons import Icons
+        from ...ui_kit.appearance_menu import make_appearance_settings_button
         from ... import app_meta
+        from ..hints import APPEARANCE_SETTINGS_HINT
 
         # 软件说明 icon sits to the LEFT of the version/update affordance.
-        # Permanent widgets pack left→right in add order, so add this one
-        # FIRST and the update button SECOND. 操作速查入口在 hint bar 左侧。
+        # Permanent widgets pack left to right in add order. 操作速查在 hint bar 左侧。
         import qtawesome as qta
+
+        settings = make_appearance_settings_button(self.statusBar, self.toast)
+        settings.setToolTip(APPEARANCE_SETTINGS_HINT)
+        settings.setCursor(Qt.PointingHandCursor)
+        self.statusBar.addPermanentWidget(settings)
 
         self._help_btn = QToolButton(self)
         self._help_btn.setObjectName("surfaceHelpButton")
@@ -811,6 +817,7 @@ class MainWindow(
         self.statusBar.addPermanentWidget(self._update_btn)
         status_layout = self.statusBar.layout()
         if status_layout is not None:
+            status_layout.setAlignment(settings, Qt.AlignVCenter)
             status_layout.setAlignment(self._help_btn, Qt.AlignVCenter)
             status_layout.setAlignment(self._update_btn, Qt.AlignVCenter)
 

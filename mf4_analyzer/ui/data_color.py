@@ -15,14 +15,22 @@ from mf4_analyzer.ui_kit.themes.active import THEME_ID
 STORED_COLOR_ATTR = "_tracelab_stored_color"
 
 
+class FilePaletteColor(str):
+    """A live file-default color, carried through the existing curve rows.
+
+    Only the file palette projection creates this value. A project or chart
+    override supplies an ordinary string even if it contains the same RGB.
+    """
+
+
 def display_data_color(stored: str) -> str:
     """The color a stored data color is painted with in the active theme."""
-    return display_color(THEME_ID, stored)
+    return display_color(THEME_ID, stored, file_palette_default=isinstance(stored, FilePaletteColor))
 
 
 def remember_stored_color(item, color: str) -> str:
     """Record ``color`` as ``item``'s effective stored color and return it."""
-    value = str(color or "")
+    value = color if isinstance(color, str) else str(color or "")
     setattr(item, STORED_COLOR_ATTR, value)
     return value
 
@@ -30,4 +38,4 @@ def remember_stored_color(item, color: str) -> str:
 def stored_curve_color(item) -> str | None:
     """``item``'s effective stored color, or ``None`` if it never recorded one."""
     value = getattr(item, STORED_COLOR_ATTR, None)
-    return str(value) if value else None
+    return value if value else None

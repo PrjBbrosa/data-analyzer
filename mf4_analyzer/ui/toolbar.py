@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
 from .. import app_meta
 from ..ui_kit.control_style import CONTROL_COLORS, CONTROL_THEME_COLORS
 from ..ui_kit.icons import Icons
-from ..ui_kit.themes.active import SURFACE_COLORS
+from ..ui_kit.themes.active import SURFACE_COLORS, THEME_ID
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger
 from ..ui_kit.motion import POLICY_LIGHT, resolve_policy
@@ -285,7 +285,9 @@ class Toolbar(QWidget):
 
         self._logo_label = _LogoLabel(self)
         self._logo_label.setToolTip("博世华域转向系统有限公司\n仅限公司内使用")
-        _logo_src = QPixmap(str(app_meta.asset_path("branding", "bosch_hasco_logo.png")))
+        logo_filename = ("bosch_hasco_logo_graphite.png" if THEME_ID == "graphite"
+                         else "bosch_hasco_logo.png")
+        _logo_src = QPixmap(str(app_meta.asset_path("branding", logo_filename)))
         if not _logo_src.isNull():
             _app = QApplication.instance()
             _dpr = _app.devicePixelRatio() if _app is not None else 1.0
@@ -719,7 +721,7 @@ class Toolbar(QWidget):
             buttons=buttons,
             duration_name="selection_navigation",
             style=SelectionIndicatorStyle(
-                fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
+                fill=CONTROL_COLORS["CONTROL_ACCENT_SURFACE_TOP"],
                 fill_bottom=CONTROL_COLORS["CONTROL_ACCENT_WASH"],
                 border=CONTROL_COLORS["CONTROL_ACCENT_HI"],
                 disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
