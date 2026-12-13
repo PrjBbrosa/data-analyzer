@@ -23,7 +23,7 @@ from mf4_analyzer.diagnostics import throttled
 
 from .control_style import CONTROL_THEME_COLORS
 from .qss_source import QSS_RESOURCE, merge_qss_values, read_qss_template
-from .themes.precision_light import THEME_NAME
+from .themes.active import THEME_NAME
 from .ultraview_style import ULTRAVIEW_PALETTE
 
 try:

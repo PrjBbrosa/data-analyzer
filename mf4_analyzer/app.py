@@ -368,6 +368,10 @@ def main():
 
         from PyQt5.QtWidgets import QApplication
 
+        from mf4_analyzer.theme_choice import read_theme_preference, select_theme
+
+        # Theme colors bind when ui_kit imports, so choose before the GUI loads.
+        select_theme(read_theme_preference())
         MainWindow = _import_symbol("ui", "MainWindow")
         setup_chinese_font = _import_symbol("ui_kit", "setup_chinese_font")
         load_stylesheet = _import_symbol("ui_kit", "load_stylesheet")

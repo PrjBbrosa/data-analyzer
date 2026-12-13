@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.diagnostics import throttled
 
-from .themes.precision_light import CONTROL_COLORS, CONTROL_ICON_COLORS
+from .themes.active import CONTROL_COLORS, CONTROL_ICON_COLORS
 
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")

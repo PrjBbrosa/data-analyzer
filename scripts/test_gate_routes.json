@@ -536,7 +536,8 @@
         "mf4_analyzer/ui_kit/resources/qss/",
         "mf4_analyzer/ui_kit/qss_source.py",
         "mf4_analyzer/ui_kit/stylesheet.py",
-        "mf4_analyzer/ui_kit/themes/"
+        "mf4_analyzer/ui_kit/themes/",
+        "mf4_analyzer/theme_choice.py"
       ],
       "supersedes": [
         "ui_kit"
@@ -549,6 +550,7 @@
         "tests/ui_kit/test_qss_selector_liveness.py",
         "tests/ui_kit/test_qss_source.py",
         "tests/ui_kit/test_qss_theme.py",
+        "tests/ui_kit/test_theme_registry.py",
         "tests/ui_kit/test_qss_subcontrol_coverage.py",
         "tests/ui_kit/test_stylesheet_parses.py",
         "tests/ui_kit/test_selection_signature.py",

@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
-from ...ui_kit.themes.import_feedback import IMPORT_FEEDBACK_COLORS
+from ...ui_kit.themes.active import IMPORT_FEEDBACK_COLORS
 
 _LOG = logging.getLogger(__name__)
 

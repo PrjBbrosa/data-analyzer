@@ -89,6 +89,10 @@ def _run_demo() -> int:
     """Start the Cockpit demo window."""
     from PyQt5.QtWidgets import QApplication
 
+    from mf4_analyzer.theme_choice import read_theme_preference, select_theme
+
+    # Theme colors bind when ui_kit imports, so choose before the GUI loads.
+    select_theme(read_theme_preference())
     from can_logger.p0.a2l_probe import MeasurementSummary
     from mf4_analyzer.acquisition_ui.main_window import CockpitMainWindow
     from mf4_analyzer.ui_kit import load_stylesheet, setup_chinese_font

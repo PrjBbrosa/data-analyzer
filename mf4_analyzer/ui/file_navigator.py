@@ -23,8 +23,7 @@ from ..ui_kit.icons import Icons
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
-from ..ui_kit.themes.dialogs import DBC_COLORS
-from ..ui_kit.themes.import_feedback import IMPORT_FEEDBACK_COLORS
+from ..ui_kit.themes.active import DBC_COLORS, IMPORT_FEEDBACK_COLORS
 from .widgets import INTERNAL_FILE_FIDS_MIME, MultiFileChannelWidget
 from .widgets.elided_label import ElidedLabel as _ElidedLabel
 

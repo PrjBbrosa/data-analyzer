@@ -11,11 +11,16 @@ from types import MappingProxyType
 from typing import Protocol
 
 from .qss_source import merge_qss_values
-from .themes.batch import BATCH_COLORS
-from .themes.dialogs import DBC_COLORS, EXPRESSION_COLORS
-from .themes.import_feedback import IMPORT_FEEDBACK_COLORS
-from .themes.precision_light import CONTROL_COLORS, CONTROL_ICON_COLORS, SURFACE_COLORS
-from .themes.view_chrome import VIEW_CHROME_COLORS
+from .themes.active import (
+    BATCH_COLORS,
+    CONTROL_COLORS,
+    CONTROL_ICON_COLORS,
+    DBC_COLORS,
+    EXPRESSION_COLORS,
+    IMPORT_FEEDBACK_COLORS,
+    SURFACE_COLORS,
+    VIEW_CHROME_COLORS,
+)
 
 
 CONTROL_ROLES = (

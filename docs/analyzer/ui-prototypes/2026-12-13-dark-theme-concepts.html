@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>TraceLab 暗色主题概念 · 8 套方案</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --page: #EEF1F5; --page-text: #1E293B; --page-muted: #64748B; --page-card: #FFFFFF; --page-line: #D8DEE7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--page-text);
+         font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 28px 24px 60px; }
+  h1 { font-size: 24px; font-weight: 600; margin: 0 0 4px; }
+  .lede { color: var(--page-muted); margin: 0 0 20px; max-width: 860px; }
+
+  .picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .pick { border: 1px solid var(--page-line); background: var(--page-card); color: var(--page-text);
+          border-radius: 999px; padding: 6px 14px 6px 8px; cursor: pointer; display: flex; align-items: center; gap: 8px;
+          font: inherit; font-size: 13px; }
+  .pick .dot { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.15); }
+  .pick[aria-pressed="true"] { border-color: #1769E0; box-shadow: 0 0 0 2px rgba(23,105,224,.18); }
+  .pick:focus-visible { outline: 2px solid #1769E0; outline-offset: 2px; }
+
+  .about { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-bottom: 14px; }
+  .about > div { background: var(--page-card); border: 1px solid var(--page-line); border-radius: 12px; padding: 12px 14px; }
+  .about h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--page-muted); }
+  .about .name { font-size: 18px; font-weight: 600; margin: 0; }
+  .about p { margin: 2px 0 0; font-size: 13px; }
+  .about ul { margin: 0; padding-left: 18px; font-size: 13px; }
+  .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .badge { font-size: 12px; border-radius: 6px; padding: 1px 8px; background: #EEF2F7; color: #334155; }
+  .badge.pass { background: #E7F6EE; color: #166534; }
+  .badge.warn { background: #FFF6E0; color: #92400E; }
+  .badge.fail { background: #FDECEC; color: #991B1B; }
+
+  /* ---------- the mock app; everything below reads theme vars ---------- */
+  .app { --r: 8px; position: relative; overflow: hidden; border-radius: 14px; background: var(--win); color: var(--text);
+         font-family: var(--font); font-size: 12.5px; line-height: 1.45; box-shadow: 0 20px 50px rgba(15,23,42,.25);
+         transition: background .25s, color .25s; }
+  .app .num { font-family: var(--num-font); font-variant-numeric: tabular-nums; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .brand { font-weight: 700; letter-spacing: .3px; display: flex; align-items: center; gap: 6px; }
+  .brand i { width: 14px; height: 14px; border-radius: 4px; background: var(--accent-fill); display: inline-block; }
+  .filechip { border: 1px solid var(--line); border-radius: var(--r); padding: 2px 8px; color: var(--text2); }
+  .tabs { display: flex; gap: 2px; margin-left: 8px; background: var(--win); border: 1px solid var(--line); border-radius: calc(var(--r) + 2px); padding: 2px; }
+  .tab { padding: 3px 11px; border-radius: var(--r); color: var(--text2); }
+  .tab.on { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+  .sp { flex: 1; }
+  .btn { border: 1px solid var(--line-strong); background: var(--raised); color: var(--text); border-radius: var(--r); padding: 3px 11px; font: inherit; }
+  .btn.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+  .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: transparent; }
+
+  .body { display: grid; grid-template-columns: 210px minmax(0, 1fr) 222px; gap: 10px; padding: 10px; }
+  .pane { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; }
+  .pane h4 { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--text3); letter-spacing: .4px; }
+  .group { display: flex; align-items: center; gap: 6px; color: var(--text2); margin: 2px 0 4px; }
+  .ch { display: flex; align-items: center; gap: 7px; padding: 4px 6px; border-radius: calc(var(--r) - 2px); }
+  .ch .sw { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+  .ch .u { margin-left: auto; color: var(--text3); font-size: 11px; }
+  .ch.sel { background: var(--sel-bg); color: var(--sel-text); }
+  .ch.off { color: var(--text3); }
+  .ch:not(.sel):not(.off):hover { background: var(--hover); }
+  .box { width: 12px; height: 12px; border: 1px solid var(--line-strong); border-radius: 3px; flex: none; display: grid; place-items: center; }
+  .box.on { background: var(--accent-fill); border-color: transparent; }
+  .box.on::after { content: ""; width: 5px; height: 3px; border: 1.6px solid var(--on-accent); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+  .warnpill { margin-top: 10px; background: var(--warn-bg); color: var(--warn-text); border-radius: calc(var(--r) - 2px); padding: 6px 8px; font-size: 11.5px; }
+
+  .plots { display: grid; grid-template-rows: auto auto; gap: 10px; min-width: 0; }
+  .plotcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 8px; min-width: 0; }
+  .plothead { display: flex; align-items: center; gap: 10px; margin: 0 2px 6px; color: var(--text2); font-size: 11.5px; }
+  .plothead b { color: var(--text); font-weight: 600; }
+  .legend { display: flex; gap: 10px; margin-left: auto; }
+  .legend span { display: flex; align-items: center; gap: 4px; }
+  .legend i { width: 12px; height: 2px; display: inline-block; border-radius: 1px; }
+  .plotarea { position: relative; background: var(--plot); border-radius: calc(var(--r) - 3px); overflow: hidden; }
+  .plotarea svg { display: block; width: 100%; height: auto; }
+  .readout { position: absolute; top: 8px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: calc(var(--r) - 2px);
+             padding: 5px 8px; font-size: 11px; line-height: 1.5; min-width: 132px; }
+  .readout div { display: flex; gap: 8px; } .readout div span:last-child { margin-left: auto; }
+  .row2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+
+  .field { margin-bottom: 9px; }
+  .field label { display: block; color: var(--text2); font-size: 11.5px; margin-bottom: 3px; }
+  .input { display: flex; align-items: center; justify-content: space-between; background: var(--input); border: 1px solid var(--line-strong);
+           border-radius: calc(var(--r) - 2px); padding: 3px 8px; }
+  .input .caret { width: 6px; height: 6px; border-right: 1.5px solid var(--text2); border-bottom: 1.5px solid var(--text2); transform: rotate(45deg) translateY(-2px); }
+  .input.focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--input); border: 1px solid var(--line-strong); border-radius: calc(var(--r) - 2px); padding: 2px; }
+  .seg span { text-align: center; padding: 2px 0; border-radius: calc(var(--r) - 4px); color: var(--text2); }
+  .seg span.on { background: var(--raised); color: var(--text); box-shadow: 0 0 0 1px var(--line-strong); }
+  .toggle { display: flex; align-items: center; justify-content: space-between; margin: 10px 0; color: var(--text2); }
+  .sw-t { width: 30px; height: 17px; border-radius: 9px; background: var(--accent-fill); position: relative; }
+  .sw-t::after { content: ""; position: absolute; right: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--on-accent); }
+  .actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .kv { display: flex; justify-content: space-between; color: var(--text2); padding: 2px 0; }
+  .kv b { color: var(--text); font-weight: 500; }
+  .sep { height: 1px; background: var(--line); margin: 10px 0; }
+
+  .status { display: flex; align-items: center; gap: 12px; padding: 5px 12px; background: var(--panel); border-top: 1px solid var(--line); color: var(--text2); font-size: 11.5px; }
+  .prog { width: 120px; height: 5px; border-radius: 3px; background: var(--input); overflow: hidden; }
+  .prog i { display: block; width: 64%; height: 100%; background: var(--accent-fill); }
+  .ok { color: var(--ok); }
+  .toast { position: absolute; right: 252px; bottom: 44px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: var(--r);
+           padding: 8px 12px; display: flex; gap: 8px; align-items: center; box-shadow: 0 10px 30px rgba(0,0,0,.35); font-size: 12px; }
+  .toast i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+
+  /* ---------- per-concept flourishes ---------- */
+  .app.fx-blueprint { background-color: var(--win);
+    background-image: linear-gradient(rgba(190,215,255,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(190,215,255,.07) 1px, transparent 1px);
+    background-size: 16px 16px; }
+  .app.fx-blueprint .pane, .app.fx-blueprint .plotcard { border-style: dashed; background: rgba(21,48,90,.82); }
+  .app.fx-blueprint .pane h4, .app.fx-blueprint .plothead b { text-transform: uppercase; letter-spacing: 1.2px; }
+  .app.fx-blueprint .tab.on { box-shadow: inset 0 -2px 0 #1A2A40; }
+
+  .app.fx-aurora { background:
+      radial-gradient(600px 300px at 12% -10%, rgba(139,92,246,.35), transparent 70%),
+      radial-gradient(500px 300px at 95% 10%, rgba(34,211,238,.22), transparent 70%),
+      radial-gradient(700px 300px at 60% 120%, rgba(255,107,203,.18), transparent 70%), var(--win); }
+  .app.fx-aurora .pane, .app.fx-aurora .plotcard, .app.fx-aurora .bar, .app.fx-aurora .status {
+      background: rgba(34,31,61,.62); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .app.fx-aurora .bar, .app.fx-aurora .status { background: rgba(26,24,48,.55); }
+
+  .app.fx-phosphor .plotarea::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: repeating-linear-gradient(0deg, rgba(0,0,0,.16) 0 1px, transparent 1px 3px); }
+  .app.fx-phosphor .brand, .app.fx-phosphor .ok { text-shadow: 0 0 8px rgba(75,242,160,.55); }
+
+  .app.fx-avionics .pane, .app.fx-avionics .plotcard { border-color: var(--line); box-shadow: inset 0 0 0 1px rgba(255,159,28,.06); }
+  .app.fx-avionics .pane h4, .app.fx-avionics .plothead b { color: var(--accent); letter-spacing: 1.4px; text-transform: uppercase; }
+  .app.fx-avionics .readout { border-color: var(--cursor); }
+
+  .app.fx-espresso .pane, .app.fx-espresso .plotcard { box-shadow: 0 1px 0 rgba(255,235,210,.04) inset; }
+
+  /* ---------- overview grid ---------- */
+  h2 { font-size: 17px; font-weight: 600; margin: 34px 0 10px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .card { background: var(--page-card); border: 1px solid var(--page-line); border-radius: 12px; overflow: hidden; cursor: pointer; text-align: left; padding: 0; font: inherit; color: inherit; }
+  .card:hover { border-color: #9FB7D8; }
+  .card:focus-visible { outline: 2px solid #1769E0; outline-offset: 2px; }
+  .thumb { height: 104px; display: grid; grid-template-columns: 54px 1fr; gap: 6px; padding: 8px; }
+  .thumb .l { border-radius: 5px; }
+  .thumb .r { border-radius: 5px; position: relative; overflow: hidden; }
+  .thumb svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .card .meta { padding: 8px 12px 12px; }
+  .card .meta b { font-size: 14px; }
+  .card .meta p { margin: 2px 0 6px; color: var(--page-muted); font-size: 12.5px; }
+  .strip { display: flex; height: 10px; border-radius: 4px; overflow: hidden; }
+  .strip i { flex: 1; }
+  .note { color: var(--page-muted); font-size: 12.5px; margin-top: 18px; }
+  @media (max-width: 1080px) { .body { grid-template-columns: 180px minmax(0, 1fr); } .inspector { display: none; } .about { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TraceLab 暗色主题 · 8 个概念方案</h1>
+  <p class="lede">都不是纯黑：背景分层，正文用柔白。点上面的色块或下面的卡片切换方案。曲线色、色图、网格和游标都跟着主题一起换；对比度徽章是按 WCAG 公式实时算出来的。数据是合成的 EPS 信号（方向盘扭矩、电机转速、电机扭矩）。</p>
+
+  <div class="picker" id="picker" role="group" aria-label="选择主题"></div>
+
+  <div class="about">
+    <div><h3>方案</h3><p class="name" id="aName"></p><p id="aTag"></p><div class="badges" id="aBadges"></div></div>
+    <div><h3>好在哪</h3><ul id="aPros"></ul></div>
+    <div><h3>要当心</h3><ul id="aRisks"></ul></div>
+  </div>
+
+  <div class="app" id="app">
+    <div class="bar">
+      <div class="brand"><i></i>TraceLab</div>
+      <span class="filechip">EPS_Rig_0312.mf4</span>
+      <div class="tabs"><span class="tab on">时域</span><span class="tab">FFT</span><span class="tab">FFT vs Time</span><span class="tab">阶次</span><span class="tab">FRF</span><span class="tab">UltraView</span></div>
+      <span class="sp"></span>
+      <button class="btn" type="button">导出</button>
+      <button class="btn primary" type="button">导入</button>
+    </div>
+    <div class="body">
+      <div class="pane">
+        <h4>通道</h4>
+        <div class="group">▾ EPS_Rig_0312 · 1000 Hz</div>
+        <div class="ch sel"><span class="box on"></span><span class="sw" data-c="0"></span>方向盘扭矩<span class="u">Nm</span></div>
+        <div class="ch"><span class="box on"></span><span class="sw" data-c="1"></span>电机转速<span class="u">rpm</span></div>
+        <div class="ch"><span class="box on"></span><span class="sw" data-c="2"></span>电机扭矩<span class="u">Nm</span></div>
+        <div class="ch"><span class="box"></span><span class="sw" data-c="3"></span>齿条位移<span class="u">mm</span></div>
+        <div class="ch off"><span class="box"></span><span class="sw" style="background:var(--text3)"></span>车速 (单点)<span class="u">km/h</span></div>
+        <div class="group" style="margin-top:8px">▸ CAN_Bus_A · 12 信号</div>
+        <div class="warnpill">时间戳有抖动，按平均采样率 999.6 Hz 计算</div>
+      </div>
+
+      <div class="plots">
+        <div class="plotcard">
+          <div class="plothead"><b>时域</b><span class="num">0.00 – 10.00 s</span>
+            <div class="legend" id="legend"></div></div>
+          <div class="plotarea" id="timeArea"></div>
+        </div>
+        <div class="row2">
+          <div class="plotcard"><div class="plothead"><b>FFT</b><span>电机扭矩 · Hanning</span></div><div class="plotarea" id="fftArea"></div></div>
+          <div class="plotcard"><div class="plothead"><b>阶次图</b><span>base = 电机转速</span></div><div class="plotarea" id="mapArea"></div></div>
+        </div>
+      </div>
+
+      <div class="pane inspector">
+        <h4>分析参数</h4>
+        <div class="field"><label>窗函数</label><div class="input"><span>Hanning</span><span class="caret"></span></div></div>
+        <div class="field"><label>FFT 点数</label><div class="input focus"><span class="num">4096</span><span class="caret"></span></div></div>
+        <div class="field"><label>重叠</label><div class="input"><span class="num">50 %</span></div></div>
+        <div class="field"><label>纵轴</label><div class="seg"><span>线性</span><span class="on">dB</span><span>对数</span></div></div>
+        <div class="toggle"><span>峰值吸附</span><span class="sw-t"></span></div>
+        <div class="sep"></div>
+        <div class="kv"><span>游标 t</span><b class="num">6.218 s</b></div>
+        <div class="kv"><span>Δt</span><b class="num">1.375 s</b></div>
+        <div class="kv"><span>主峰</span><b class="num">37.5 Hz</b></div>
+        <div class="actions"><button class="btn primary" type="button">计算</button><button class="btn" type="button">重置</button><button class="btn danger" type="button">删除 View</button></div>
+      </div>
+    </div>
+    <div class="status">
+      <span class="prog"><i></i></span><span>正在建立包络缓存… 64%</span>
+      <span class="sp"></span><span class="ok">● 已加载 3 / 5 通道</span><span class="num">1000 Hz · 10.0 s</span>
+    </div>
+    <div class="toast"><i></i>View 已保存</div>
+  </div>
+
+  <h2>八个方案一览</h2>
+  <div class="grid" id="grid"></div>
+  <p class="note">这是概念草样，不是实现：颜色直接写在本页里，没有接入 <code>ui_kit/themes</code>。挑中方向后，再把色值落成按用途命名的 token。</p>
+</div>
+
+<script>
+const THEMES = [
+  { id: "dusk", name: "黄昏 Precision Dusk", tag: "板岩蓝灰，Precision Light 的直系暗色版，稳妥的基线。",
+    pros: ["品牌色延续，用户切过来不陌生", "层级清楚：窗口 < 面板 < 浮层逐级变亮", "色值最容易从现有 token 映射过来"],
+    risks: ["个性最弱，像很多 IDE 的默认暗色", "强调蓝在大面积选中区要压低饱和度"],
+    v: { win:"#1B2029", panel:"#222833", raised:"#2A313D", input:"#1D232C", plot:"#161B22", line:"#343D4B", lineStrong:"#465163",
+         text:"#DCE3EC", text2:"#9AA7B8", text3:"#6B7788", accent:"#5B9BFF", accentFill:"#2563EB", onAccent:"#FFFFFF",
+         selBg:"#1E3352", selText:"#CFE0FF", hover:"#28303C", warnBg:"#3A2E17", warnText:"#F2C66D", danger:"#F0707E", ok:"#4FD1A1",
+         grid:"#262E39", axis:"#8592A4", cursor:"#E6EBF2", r:"8px" },
+    curves:["#5EA2FF","#F2A65A","#5FD3A8","#C792EA"], cmap:["#161B22","#1E3A5F","#2F6FB0","#5FD3A8","#F2E58C"] },
+
+  { id: "blueprint", name: "蓝图 Blueprint", tag: "工程制图纸：深海军蓝底、细网格、虚线框、等宽数字，荧光黄当记号笔。",
+    pros: ["工程软件味最重，和测量数据很搭", "黄色游标在蓝底上极其醒目", "网格底纹让空白区也有“坐标感”"],
+    risks: ["底色饱和度高，久看比灰色累", "全大写标题和虚线边框会显得忙，要克制用量", "红色系曲线在蓝底上发紫"],
+    fx: "fx-blueprint", mono: true,
+    v: { win:"#102445", panel:"#15305A", raised:"#1D3D6E", input:"#122A50", plot:"#0F2A52", line:"#4E6E9E", lineStrong:"#6A8BBB",
+         text:"#EEF4FF", text2:"#AFC6E8", text3:"#7C9AC6", accent:"#FFD34D", accentFill:"#FFD34D", onAccent:"#1A2A40",
+         selBg:"#24508F", selText:"#FFFFFF", hover:"#1B3A68", warnBg:"#4A3B12", warnText:"#FFD34D", danger:"#FF9A9A", ok:"#7FE3FF",
+         grid:"#21457A", axis:"#A9C2E6", cursor:"#FFD34D", r:"0px" },
+    curves:["#FFFFFF","#7FE3FF","#FFD34D","#FF9EC4"], cmap:["#0F2A52","#1F4F8F","#3E8FD6","#9FE3FF","#FFFFFF"] },
+
+  { id: "phosphor", name: "荧光示波器 Phosphor", tag: "向 CRT 示波器致敬：墨绿底、荧光绿主迹线、轻微辉光和扫描线。",
+    pros: ["一眼就是“测量仪器”，台架现场很有氛围", "绿色迹线在暗底上最省眼", "辉光让细迹线在高 DPI 下也够亮"],
+    risks: ["整体偏单色，四条以上曲线难区分", "辉光滤镜会增加绘制成本，要过 ink 预算和真机计时", "红绿色弱用户要注意主迹线与警告色"],
+    fx: "fx-phosphor", glow: true,
+    v: { win:"#121C1A", panel:"#172421", raised:"#1F302B", input:"#13201D", plot:"#0B1513", line:"#2A3D38", lineStrong:"#3B544D",
+         text:"#D3EDE3", text2:"#8AAEA2", text3:"#5E7E75", accent:"#3DDC97", accentFill:"#2FC584", onAccent:"#04170F",
+         selBg:"#173A2E", selText:"#B9F5DA", hover:"#1C2D29", warnBg:"#3A3214", warnText:"#F5D06A", danger:"#FF7A6B", ok:"#3DDC97",
+         grid:"#16302A", axis:"#6E9488", cursor:"#B9F5DA", r:"4px" },
+    curves:["#4BF2A0","#F5C451","#5AD7F0","#E88BFF"], cmap:["#0B1513","#0F3D2C","#1F8A5A","#4BF2A0","#E8FFC8"] },
+
+  { id: "espresso", name: "暖墨夜读 Espresso", tag: "暖棕灰底，琥珀强调色，蓝光最少，适合深夜长时间看数据。",
+    pros: ["色温低，夜里最不刺眼", "琥珀色有“高级仪表”的质感", "和白底导出图放在一起也不冲突"],
+    risks: ["暖底上蓝色曲线显脏，要挑偏青的蓝", "和 Precision Light 的冷蓝品牌感断开", "警告黄与强调琥珀距离近，要靠形状区分"],
+    fx: "fx-espresso",
+    v: { win:"#221E1A", panel:"#2A2520", raised:"#342E28", input:"#25211D", plot:"#1C1916", line:"#3F372F", lineStrong:"#54493F",
+         text:"#ECE3D7", text2:"#B6A898", text3:"#857766", accent:"#E8AE62", accentFill:"#E0A458", onAccent:"#2A1C0C",
+         selBg:"#4A3622", selText:"#F6D7AE", hover:"#312B25", warnBg:"#45351A", warnText:"#F2C66D", danger:"#EC8A78", ok:"#A6CC92",
+         grid:"#2C2620", axis:"#9A8B7A", cursor:"#F6E7D2", r:"10px" },
+    curves:["#E8AE62","#7FC3CB","#E08F8F","#B9CF86"], cmap:["#1C1916","#4A2C1E","#9A4F2A","#E0A458","#FBE7B5"] },
+
+  { id: "aurora", name: "极光 Aurora", tag: "深靛紫底，背后有极光色晕，面板是毛玻璃，霓虹曲线带辉光。",
+    pros: ["最有记忆点，演示和截图很出彩", "霓虹色在暗底上区分度很高", "毛玻璃让层级有景深"],
+    risks: ["Qt 做真实背景模糊很贵，实际只能用静态渐变近似", "霓虹色印到报告里会很怪，导出必须走白底主题", "装饰重，长时间分析会分心"],
+    fx: "fx-aurora", glow: true,
+    v: { win:"#1A1830", panel:"#221F3D", raised:"#2D2954", input:"#1D1A36", plot:"#15132A", line:"#3A3563", lineStrong:"#4E4880",
+         text:"#E9E6FF", text2:"#ABA6D9", text3:"#7A75AC", accent:"#A78BFA", accentFill:"linear-gradient(90deg,#7C3AED,#0E7490)", onAccent:"#FFFFFF",
+         selBg:"#352E6E", selText:"#E2DBFF", hover:"#2A2650", warnBg:"#3E2F2A", warnText:"#FFC37A", danger:"#FF6B9A", ok:"#34E0C0",
+         grid:"#25224A", axis:"#8E89C4", cursor:"#F0EDFF", r:"14px" },
+    curves:["#22D3EE","#FF6BCB","#B6F36A","#FFB547"], cmap:["#15132A","#3B1E6E","#8B2FA8","#FF6BCB","#FFE29A"] },
+
+  { id: "moss", name: "苔原 Moss", tag: "橄榄灰绿底，鼠尾草绿强调色，安静、自然，像纸质实验记录本的夜间版。",
+    pros: ["低饱和，最耐看", "和 EPS 台架、实验室场景气质贴近", "暖冷中性，曲线色好挑"],
+    risks: ["绿色强调色和“成功/正常”语义撞车，要换个形状或位置区分", "偏灰时容易显得“旧”"],
+    v: { win:"#1D221E", panel:"#242A25", raised:"#2D342E", input:"#1F2520", plot:"#191E1A", line:"#38413A", lineStrong:"#4B564D",
+         text:"#E3E8DE", text2:"#A6B1A2", text3:"#768273", accent:"#9DCB8C", accentFill:"#8FBF7F", onAccent:"#14200F",
+         selBg:"#2F4229", selText:"#D5EBC9", hover:"#2A312B", warnBg:"#3D3719", warnText:"#E6CF72", danger:"#E58A7A", ok:"#8FBF7F",
+         grid:"#283029", axis:"#8C9888", cursor:"#EEF3E8", r:"8px" },
+    curves:["#A8D88F","#E8B86B","#7EC4CF","#D79AC0"], cmap:["#191E1A","#25402F","#4F7F4A","#A8D88F","#F1F5C8"] },
+
+  { id: "hybrid", name: "暗框浅纸 Graphite + Paper", tag: "界面框架是石墨灰，绘图区保留一张柔和的“纸”。不全暗，但大幅降低框架亮度。",
+    pros: ["改动最小：曲线色、ink 视觉、导出图都能沿用浅色那套", "截图贴进报告最自然", "数据区读数最清楚"],
+    risks: ["屏幕上有大块亮区，夜里仍会刺眼", "“暗框亮心”的边界要处理好，否则像没做完", "游标、标注要两套色：框上一套、纸上一套"],
+    v: { win:"#2A2E34", panel:"#32373E", raised:"#3B4149", input:"#2D3238", plot:"#F1F0EC", line:"#474E58", lineStrong:"#5A626E",
+         text:"#E5E8EC", text2:"#A9B1BB", text3:"#7B848F", accent:"#6EA3FF", accentFill:"#2F6BD8", onAccent:"#FFFFFF",
+         selBg:"#2E4466", selText:"#D6E5FF", hover:"#383E46", warnBg:"#463A1E", warnText:"#F2C66D", danger:"#F08A8A", ok:"#6FD3A8",
+         grid:"#DEDCD5", axis:"#6B6A64", cursor:"#C2410C", r:"8px", plotText:"#3D3C38", readBg:"#FFFFFF", readText:"#2A2A28", readLine:"#D6D3CB" },
+    curves:["#1F5FBF","#D9480F","#2B8A3E","#7B3FB8"], cmap:["#F1F0EC","#BFD7EA","#5E9BD1","#1F5FBF","#0B2E66"] },
+
+  { id: "avionics", name: "航电 Avionics MFD", tag: "飞机多功能显示器：深藏青底、琥珀色标题、品红游标、绿色迹线，数字全等宽。",
+    pros: ["信息密度高时依然有秩序", "品红游标和任何曲线都不撞色", "“仪表感”最强，适合采集 Cockpit 实时监看"],
+    risks: ["色彩语义多（琥珀/品红/绿/青），需要一张严格的用途表", "大写等宽标题对中文不起作用，要另想强调手法", "过于“硬核”，普通分析可能嫌冷"],
+    fx: "fx-avionics", mono: true,
+    v: { win:"#141C26", panel:"#1A2430", raised:"#22303F", input:"#16202B", plot:"#0E151D", line:"#2D3B4D", lineStrong:"#3E5068",
+         text:"#D9E4F0", text2:"#93A7BC", text3:"#62778C", accent:"#FFA733", accentFill:"#FF9F1C", onAccent:"#1A1200",
+         selBg:"#3A2A10", selText:"#FFD08A", hover:"#1F2B39", warnBg:"#3D2C0C", warnText:"#FFB84D", danger:"#FF5C7A", ok:"#2EE59D",
+         grid:"#1A2634", axis:"#7088A2", cursor:"#FF4DD2", r:"2px" },
+    curves:["#2EE59D","#00D1FF","#FF4DD2","#F4F7FA"], cmap:["#0E151D","#103A4A","#0E7C86","#2EE59D","#F7FF8A"] },
+];
+
+/* ---------- synthetic EPS data ---------- */
+const N = 420, T = 10;
+const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+const t = Array.from({ length: N }, (_, i) => i * T / (N - 1));
+const rpm = t.map(x => x < 2 ? 200 + 300 * x : x < 7 ? 800 + 180 * (x - 2) : 1700 - 60 * (x - 7));
+const sig = [
+  t.map(x => 3.1 * Math.sin(2 * Math.PI * 0.55 * x) * (1 + 0.25 * Math.sin(0.4 * x)) + 0.12 * (rnd() - 0.5)),
+  rpm.map(r => r / 420 - 2.4),
+  t.map((x, i) => 2.3 * Math.sin(2 * Math.PI * 0.55 * x - 0.55) + 0.35 * Math.sin(2 * Math.PI * 6.5 * x) + 0.25 * (rnd() - 0.5)),
+];
+const names = ["方向盘扭矩", "电机转速", "电机扭矩"];
+
+/* ---------- color helpers ---------- */
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const lum = h => { const c = hex(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const lerp = (a, b, k) => { const A = hex(a), B = hex(b); return "rgb(" + A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(",") + ")"; };
+const cmapAt = (stops, v) => { v = Math.max(0, Math.min(0.9999, v)); const s = v * (stops.length - 1), i = Math.floor(s); return lerp(stops[i], stops[i + 1], s - i); };
+const solid = v => v.startsWith("#") ? v : "#7C3AED";
+
+/* ---------- plots ---------- */
+const NS = "http://www.w3.org/2000/svg";
+const glowDef = id => `<defs><filter id="${id}" x="-5%" y="-20%" width="110%" height="140%"><feGaussianBlur stdDeviation="1.8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+
+function axes(W, H, L, B, th, xt, yt) {
+  const v = th.v, ptext = v.plotText || v.axis;
+  let s = "";
+  if (th.id === "blueprint") for (let x = L; x <= W - 8; x += 12) s += `<line x1="${x}" y1="8" x2="${x}" y2="${H - B}" stroke="${v.grid}" stroke-width=".5" opacity=".45"/>`;
+  xt.forEach(([x, lab]) => s += `<line x1="${x}" y1="8" x2="${x}" y2="${H - B}" stroke="${v.grid}"/><text x="${x}" y="${H - B + 14}" fill="${ptext}" font-size="10" text-anchor="middle">${lab}</text>`);
+  yt.forEach(([y, lab]) => s += `<line x1="${L}" y1="${y}" x2="${W - 8}" y2="${y}" stroke="${v.grid}"/><text x="${L - 6}" y="${y + 3}" fill="${ptext}" font-size="10" text-anchor="end">${lab}</text>`);
+  return s;
+}
+
+function drawTime(th) {
+  const W = 760, H = 210, L = 34, B = 20, v = th.v;
+  const X = x => L + (x / T) * (W - L - 8), Y = y => 8 + (1 - (y + 4.5) / 9) * (H - B - 8);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="时域曲线">${th.glow ? glowDef("g1") : ""}`;
+  s += axes(W, H, L, B, th, [0, 2, 4, 6, 8, 10].map(k => [X(k), k + (k === 10 ? " s" : "")]), [-4, -2, 0, 2, 4].map(k => [Y(k), k]));
+  sig.forEach((ys, ci) => { s += `<path d="M${ys.map((y, i) => X(t[i]).toFixed(1) + " " + Y(y).toFixed(1)).join("L")}" fill="none" stroke="${th.curves[ci]}" stroke-width="1.5" stroke-linejoin="round" ${th.glow ? 'filter="url(#g1)"' : ""}/>`; });
+  const c1 = 6.218, c0 = 4.843;
+  s += `<line x1="${X(c0)}" y1="8" x2="${X(c0)}" y2="${H - B}" stroke="${v.cursor}" stroke-dasharray="3 3" opacity=".55"/>`;
+  s += `<line x1="${X(c1)}" y1="8" x2="${X(c1)}" y2="${H - B}" stroke="${v.cursor}" stroke-width="1.2"/>`;
+  sig.forEach((ys, ci) => { const i = Math.round(c1 / T * (N - 1)); s += `<circle cx="${X(c1)}" cy="${Y(ys[i])}" r="3.2" fill="${v.plot}" stroke="${th.curves[ci]}" stroke-width="1.6"/>`; });
+  s += `</svg>`;
+  const i = Math.round(c1 / T * (N - 1));
+  const vals = [sig[0][i].toFixed(2) + " Nm", Math.round(rpm[i]) + " rpm", sig[2][i].toFixed(2) + " Nm"];
+  const rb = v.readBg || v.raised, rt = v.readText || v.text, rl = v.readLine || v.lineStrong;
+  s += `<div class="readout num" style="left:${(X(c1) / W * 100 + 1.2).toFixed(1)}%;background:${rb};color:${rt};border-color:${th.id === "avionics" ? v.cursor : rl}">
+    <div style="opacity:.75"><span>t = 6.218 s</span><span>Δ 1.375 s</span></div>
+    ${vals.map((val, k) => `<div><span style="color:${th.curves[k]}">●</span><span>${names[k]}</span><span>${val}</span></div>`).join("")}</div>`;
+  return s;
+}
+
+function drawFFT(th) {
+  const W = 380, H = 150, L = 30, B = 20, v = th.v;
+  const fx = f => L + f / 200 * (W - L - 8), fy = d => 8 + (1 - (d + 90) / 90) * (H - B - 8);
+  const pts = [];
+  for (let f = 0; f <= 200; f += 0.8) {
+    let d = -78 + 6 * Math.sin(f * 0.21) * Math.cos(f * 0.05) + 5 * (rnd() - 0.5);
+    [[6.5, 52], [37.5, 62], [75, 40], [112.5, 30], [150, 22]].forEach(([p, a]) => d = Math.max(d, -90 + a * Math.exp(-((f - p) ** 2) / 3)));
+    pts.push([fx(f), fy(d)]);
+  }
+  const c = th.curves[2];
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="FFT 频谱">${th.glow ? glowDef("g2") : ""}`;
+  s += axes(W, H, L, B, th, [0, 50, 100, 150, 200].map(k => [fx(k), k]), [0, -30, -60, -90].map(k => [fy(k), k]));
+  s += `<path d="M${fx(0)} ${fy(-90)}L${pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L")}L${fx(200)} ${fy(-90)}Z" fill="${c}" opacity=".14"/>`;
+  s += `<path d="M${pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L")}" fill="none" stroke="${c}" stroke-width="1.3" ${th.glow ? 'filter="url(#g2)"' : ""}/>`;
+  s += `<circle cx="${fx(37.5)}" cy="${fy(-28)}" r="3" fill="${v.cursor}"/><text x="${fx(37.5) + 6}" y="${fy(-28) - 4}" fill="${v.plotText || v.text}" font-size="10">37.5 Hz</text>`;
+  return s + `</svg>`;
+}
+
+function drawMap(th) {
+  const W = 380, H = 150, L = 30, B = 20, cols = 56, rows = 26;
+  const cw = (W - L - 8) / cols, rh = (H - B - 8) / rows;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="阶次彩图">`;
+  const r2 = (() => { let q = 11; return () => (q = (q * 48271) % 2147483647) / 2147483647; })();
+  for (let cx = 0; cx < cols; cx++) {
+    const i = Math.round(cx / (cols - 1) * (N - 1)), f1 = rpm[i] / 60;
+    for (let ry = 0; ry < rows; ry++) {
+      const f = (rows - 1 - ry) / (rows - 1) * 200;
+      let e = 0.12 + 0.08 * r2();
+      [[1, .55], [2, .9], [4, .65], [6, .4]].forEach(([k, a]) => e += a * Math.exp(-((f - k * f1) ** 2) / 60));
+      e += 0.45 * Math.exp(-((f - 37.5) ** 2) / 30);
+      s += `<rect x="${(L + cx * cw).toFixed(2)}" y="${(8 + ry * rh).toFixed(2)}" width="${(cw + .4).toFixed(2)}" height="${(rh + .4).toFixed(2)}" fill="${cmapAt(th.cmap, e)}"/>`;
+    }
+  }
+  const ptext = th.v.plotText || th.v.axis;
+  [0, 5, 10].forEach(k => s += `<text x="${L + k / 10 * (W - L - 8)}" y="${H - 6}" fill="${ptext}" font-size="10" text-anchor="middle">${k}${k === 10 ? " s" : ""}</text>`);
+  [0, 100, 200].forEach(k => s += `<text x="${L - 6}" y="${8 + (1 - k / 200) * (H - B - 8) + 3}" fill="${ptext}" font-size="10" text-anchor="end">${k}</text>`);
+  return s + `</svg>`;
+}
+
+/* ---------- apply ---------- */
+const app = document.getElementById("app");
+function apply(th) {
+  const v = th.v, st = app.style;
+  const map = { win: v.win, panel: v.panel, raised: v.raised, input: v.input, plot: v.plot, line: v.line, "line-strong": v.lineStrong,
+    text: v.text, text2: v.text2, text3: v.text3, accent: v.accent, "accent-fill": v.accentFill, "on-accent": v.onAccent,
+    "sel-bg": v.selBg, "sel-text": v.selText, hover: v.hover, "warn-bg": v.warnBg, "warn-text": v.warnText, danger: v.danger, ok: v.ok, cursor: v.cursor, r: v.r,
+    font: th.mono ? '"SF Mono", Menlo, "PingFang SC", monospace' : '-apple-system, "PingFang SC", "Microsoft YaHei", sans-serif',
+    "num-font": '"SF Mono", Menlo, Consolas, monospace' };
+  Object.entries(map).forEach(([k, val]) => st.setProperty("--" + k, val));
+  app.className = "app " + (th.fx || "");
+  document.querySelectorAll(".sw[data-c]").forEach(el => el.style.background = th.curves[+el.dataset.c]);
+  document.getElementById("legend").innerHTML = names.map((n, k) => `<span><i style="background:${th.curves[k]}"></i>${n}</span>`).join("");
+  document.getElementById("timeArea").innerHTML = drawTime(th);
+  document.getElementById("fftArea").innerHTML = drawFFT(th);
+  document.getElementById("mapArea").innerHTML = drawMap(th);
+
+  document.getElementById("aName").textContent = th.name;
+  document.getElementById("aTag").textContent = th.tag;
+  document.getElementById("aPros").innerHTML = th.pros.map(p => `<li>${p}</li>`).join("");
+  document.getElementById("aRisks").innerHTML = th.risks.map(p => `<li>${p}</li>`).join("");
+  const checks = [
+    ["正文/面板", ratio(v.text, v.panel), 7], ["次要/面板", ratio(v.text2, v.panel), 4.5], ["弱化/面板", ratio(v.text3, v.panel), 3],
+    ["按钮字/强调", ratio(v.onAccent, solid(v.accentFill)), 4.5], ["警告字/警告底", ratio(v.warnText, v.warnBg), 4.5],
+    ["曲线最弱/绘图区", Math.min(...th.curves.map(c => ratio(c, v.plot))), 3], ["游标/绘图区", ratio(v.cursor, v.plot), 3],
+  ];
+  document.getElementById("aBadges").innerHTML = checks.map(([n, r, need]) => {
+    const cls = r >= need ? "pass" : r >= need * 0.8 ? "warn" : "fail";
+    return `<span class="badge ${cls}" title="目标 ≥ ${need}:1">${n} ${r.toFixed(1)}:1</span>`; }).join("");
+  document.querySelectorAll(".pick").forEach(b => b.setAttribute("aria-pressed", b.dataset.id === th.id));
+  history.replaceState(null, "", "#" + th.id);
+}
+
+/* ---------- picker + overview ---------- */
+const picker = document.getElementById("picker"), grid = document.getElementById("grid");
+THEMES.forEach(th => {
+  const v = th.v, b = document.createElement("button");
+  b.className = "pick"; b.type = "button"; b.dataset.id = th.id;
+  b.innerHTML = `<span class="dot" style="background:linear-gradient(135deg, ${v.panel} 50%, ${solid(v.accentFill)} 50%)"></span>${th.name}`;
+  b.addEventListener("click", () => apply(th));
+  picker.appendChild(b);
+
+  const c = document.createElement("button");
+  c.className = "card"; c.type = "button";
+  const wave = sig[0].filter((_, i) => i % 6 === 0).map((y, i, a) => `${(i / (a.length - 1) * 100).toFixed(1)} ${(50 - y * 11).toFixed(1)}`).join("L");
+  const wave2 = sig[2].filter((_, i) => i % 6 === 0).map((y, i, a) => `${(i / (a.length - 1) * 100).toFixed(1)} ${(52 - y * 11).toFixed(1)}`).join("L");
+  c.innerHTML = `<div class="thumb" style="background:${v.win}">
+      <div class="l" style="background:${v.panel};border:1px solid ${v.line}"></div>
+      <div class="r" style="background:${v.plot};border:1px solid ${v.line}">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M${wave}" fill="none" stroke="${th.curves[0]}" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+        <path d="M${wave2}" fill="none" stroke="${th.curves[1]}" stroke-width="1.4" vector-effect="non-scaling-stroke"/>
+        <line x1="62" y1="0" x2="62" y2="100" stroke="${v.cursor}" stroke-width="1" vector-effect="non-scaling-stroke"/></svg></div></div>
+    <div class="meta"><b>${th.name}</b><p>${th.tag}</p>
+      <div class="strip">${[v.win, v.panel, v.raised, v.plot, solid(v.accentFill), ...th.curves].map(x => `<i style="background:${x}"></i>`).join("")}</div></div>`;
+  c.addEventListener("click", () => { apply(th); window.scrollTo({ top: 0, behavior: "smooth" }); });
+  grid.appendChild(c);
+});
+apply(THEMES.find(x => "#" + x.id === location.hash) || THEMES[0]);
+</script>
+</body>
+</html>
