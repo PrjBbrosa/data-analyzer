@@ -3,6 +3,6 @@
 QCheckBox,
 QRadioButton {
     spacing: 8px;
-    color: #334155;
+    color: {{SURFACE_SECONDARY_TEXT}};
     background-color: transparent;
 }

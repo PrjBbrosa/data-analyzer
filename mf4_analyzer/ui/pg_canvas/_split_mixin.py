@@ -1,6 +1,7 @@
 """Shared split/collapse controls and layout alignment for two-row canvases."""
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from PyQt5.QtCore import QPointF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QFrame, QWidget
@@ -42,7 +43,7 @@ class _SplitDivider(QWidget):
         try:
             y = self.height() / 2.0
             hot = self._hot()
-            color = QColor("#2563eb") if hot else QColor("#c7d2e2")
+            color = QColor(PLOT_COLORS["PLOT_SPLIT_HOT"] if hot else PLOT_COLORS["PLOT_SPLIT_LINE"])
             painter.setPen(QPen(color, 2.0 if hot else 1.0))
             painter.drawLine(QPointF(0.0, y), QPointF(float(self.width()), y))
         finally:
@@ -122,7 +123,7 @@ class _CollapsedRail(QFrame):
         painter = QPainter(self)
         try:
             painter.setRenderHint(QPainter.Antialiasing, True)
-            color = QColor("#2563eb") if self._hover else QColor("#7b8699")
+            color = QColor(PLOT_COLORS["PLOT_SPLIT_HOT"] if self._hover else PLOT_COLORS["PLOT_SPLIT_GRIP"])
             cx, cy = self.width() / 2.0, self.height() / 2.0
             hw, hh = 4.5, 2.5
             pts = [QPointF(cx, cy - hh), QPointF(cx + hw, cy + hh),

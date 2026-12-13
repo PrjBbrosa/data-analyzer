@@ -44,6 +44,7 @@ from mf4_analyzer.acquisition_ui.widgets.escalation_bar import (
     effective_chip_levels,
 )
 from mf4_analyzer.acquisition_ui.widgets.health_popover import HealthPopover
+from ...ui_kit.themes.active import COCKPIT_COLORS
 
 
 # Spec §Health Strip: tooltip MUST quote one field from the backing
@@ -61,10 +62,10 @@ PREFLIGHT_NOTE = "数字仅供参考·实际录制按真实样本累计"
 # carries an objectName for QSS hooks if the design needs to add a
 # hairline border later.
 _LEVEL_BG = {
-    "green": "#16a34a",
-    "yellow": "#d97706",
-    "red": "#dc2626",
-    "off": "#94a3b8",
+    "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+    "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+    "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
 }
 
 

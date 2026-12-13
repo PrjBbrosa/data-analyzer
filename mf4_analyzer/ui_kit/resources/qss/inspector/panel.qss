@@ -1,8 +1,8 @@
 
 /* ============ Inspector ============ */
 Inspector {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 7px;
 }
 QScrollArea#inspectorScroll {
@@ -13,7 +13,7 @@ QScrollArea#inspectorScroll > QWidget > QWidget {
     background-color: transparent;
 }
 QWidget#inspectorScrollBody {
-    background-color: #fafbfc;
+    background-color: {{INSPECTOR_BODY_BG}};
     border: none;
 }
 Inspector QWidget[inspectorFieldHost="true"] {
@@ -44,7 +44,7 @@ Inspector QGroupBox#axisSettingsGroup {
 Inspector QGroupBox#paramsSectionBody {
     margin-top: 0;
     padding-top: 9px;
-    border-top: 1px solid #dfe5ee;
+    border-top: 1px solid {{SURFACE_FIELD_EDGE}};
 }
 /* The merged preset/params section sits inside the lower params card.
  * Its wrapper widgets must not repaint the global QWidget/QFrame white or
@@ -61,16 +61,16 @@ Inspector QToolButton#inspectorCollapser {
     text-align: left;
     padding: 4px 6px;
     font-weight: 600;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     border: none;
     background-color: transparent;
 }
 Inspector QToolButton#inspectorCollapser:checked,
 Inspector QToolButton#inspectorCollapser:pressed {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
 }
 Inspector QToolButton#inspectorCollapser:hover {
-    background-color: #eef2f7;
+    background-color: {{SURFACE_SUBTLE_BG}};
 }
 Inspector QGroupBox::title {
     subcontrol-origin: margin;
@@ -78,11 +78,11 @@ Inspector QGroupBox::title {
     left: 0;
     right: 0;
     padding: 2px 0 6px 0;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 600;
     background-color: transparent;
-    border-bottom: 1px solid #dfe5ee;
+    border-bottom: 1px solid {{SURFACE_FIELD_EDGE}};
 }
 
 /* The same underline rhythm for our custom group-header rows
@@ -91,12 +91,12 @@ Inspector QGroupBox::title {
  * when a group title needs an inline action button (R3 #9). */
 Inspector QFrame#inspectorGroupHeader {
     border: none;
-    border-bottom: 1px solid #dfe5ee;
+    border-bottom: 1px solid {{SURFACE_FIELD_EDGE}};
     background-color: transparent;
     padding: 2px 0;
 }
 Inspector QFrame#inspectorGroupHeader QLabel#inspectorGroupTitle {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 600;
     background-color: transparent;
@@ -111,8 +111,8 @@ Inspector QFrame#inspectorGroupHeader QLabel#inspectorGroupTitle {
 Inspector QFrame#fftSignalCard,
 Inspector QFrame#orderSignalCard,
 Inspector QFrame#fftTimeSignalCard {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
     padding: 0;
 }
@@ -133,20 +133,20 @@ Inspector QFrame#timeDomainSettingsCard {
  * ② 时间范围·滤波. Same white-card treatment as the analysis sig-cards. */
 Inspector QFrame#timeXaxisCard,
 Inspector QFrame#timeRangeFilterCard {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
     padding: 0;
 }
 
 Inspector QFrame#xaxisDropHint {
-    background-color: #eff6ff;
-    border: 1px solid #bfdbfe;
+    background-color: {{WORKSPACE_XAXIS_DROP_HINT_BG}};
+    border: 1px solid {{WORKSPACE_XAXIS_DROP_HINT_EDGE}};
     border-radius: 4px;
 }
 
 Inspector QLabel#xaxisDropHintText {
-    color: #1f3f77;
+    color: {{WORKSPACE_XAXIS_DROP_HINT_TEXT}};
     font-size: 11px;
     background-color: transparent;
 }
@@ -165,15 +165,15 @@ Inspector QToolButton#xaxisDropHintClose {
     background-color: transparent;
     border: none;
     border-radius: 3px;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 13px;
     font-weight: 600;
     padding: 0;
 }
 
 Inspector QToolButton#xaxisDropHintClose:hover {
-    background-color: #dbeafe;
-    color: #1f3f77;
+    background-color: {{WORKSPACE_XAXIS_DROP_HINT_CLOSE_BG_HOVER}};
+    color: {{WORKSPACE_XAXIS_DROP_HINT_CLOSE_TEXT_HOVER}};
 }
 
 Inspector QWidget#timeRangeToggleRow,
@@ -209,8 +209,8 @@ Inspector QFrame#frfFactsCard,
 Inspector QFrame#fftFactsCard,
 Inspector QFrame#fftTimeFactsCard,
 Inspector QFrame#orderFactsCard {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
 }
 
@@ -224,7 +224,7 @@ Inspector QLabel#frfEffectiveFacts,
 Inspector QLabel#fftEffectiveFacts,
 Inspector QLabel#fftTimeEffectiveFacts,
 Inspector QLabel#orderEffectiveFacts {
-    color: #334155;
+    color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 11px;
     background: transparent;
 }
@@ -232,7 +232,7 @@ Inspector QLabel#frfFactsPlaceholder,
 Inspector QLabel#fftFactsPlaceholder,
 Inspector QLabel#fftTimeFactsPlaceholder,
 Inspector QLabel#orderFactsPlaceholder {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     font-size: 11px;
     background: transparent;
 }
@@ -240,7 +240,7 @@ Inspector QLabel#frfEffectiveFacts[factsState="stale"],
 Inspector QLabel#fftEffectiveFacts[factsState="stale"],
 Inspector QLabel#fftTimeEffectiveFacts[factsState="stale"],
 Inspector QLabel#orderEffectiveFacts[factsState="stale"] {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
 }
 Inspector QFrame#frfFactsCard QLabel[factsRole="warning"],
 Inspector QFrame#fftFactsCard QLabel[factsRole="warning"],
@@ -260,20 +260,20 @@ Inspector QFrame#frfFactsCard QLabel[factsRole="warning"][factsState="stale"],
 Inspector QFrame#fftFactsCard QLabel[factsRole="warning"][factsState="stale"],
 Inspector QFrame#fftTimeFactsCard QLabel[factsRole="warning"][factsState="stale"],
 Inspector QFrame#orderFactsCard QLabel[factsRole="warning"][factsState="stale"] {
-    background-color: #f8fafc;
-    border-color: #e2e8f0;
-    color: #94a3b8;
+    background-color: {{WORKSPACE_FRF_FACTS_CARD_LABEL_WARNING_STALE_BG}};
+    border-color: {{SURFACE_SOFT_DIVIDER}};
+    color: {{SURFACE_DISABLED_TEXT}};
 }
 
 Inspector QLabel#frfDelayRetention {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     background: transparent;
     padding-left: 88px;
 }
 
 Inspector QLabel#frfSisoBadge {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     font-weight: 700;
     background: transparent;
@@ -285,15 +285,15 @@ Inspector QFrame#frfSystemFlow {
 }
 Inspector QLabel#frfSignalRole {
     min-width: 44px;
-    color: #1f2937;
+    color: {{WORKSPACE_FRF_SIGNAL_ROLE_TEXT}};
     font-weight: 700;
     background: transparent;
 }
-Inspector QLabel#frfInputDot { color: #2563eb; background: transparent; }
-Inspector QLabel#frfOutputDot { color: #f97316; background: transparent; }
+Inspector QLabel#frfInputDot { color: {{WORKSPACE_FRF_INPUT_DOT_TEXT}}; background: transparent; }
+Inspector QLabel#frfOutputDot { color: {{WORKSPACE_FRF_OUTPUT_DOT_TEXT}}; background: transparent; }
 Inspector QLabel#frfFlowInput,
 Inspector QLabel#frfFlowOutput {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     background: transparent;
 }
@@ -306,10 +306,10 @@ Inspector QLabel#frfFlowArrow {
 Inspector QLabel#frfFlowBlock {
     min-height: 28px;
     padding: 2px 6px;
-    border: 1px solid #9cbbe9;
+    border: 1px solid {{WORKSPACE_FRF_FLOW_BLOCK_EDGE}};
     border-radius: 6px;
-    background: #f5f8ff;
-    color: #245aa5;
+    background: {{SURFACE_HOVER_TINT}};
+    color: {{WORKSPACE_FRF_FLOW_BLOCK_TEXT}};
     font-size: 11px;
     font-weight: 700;
 }
@@ -336,7 +336,7 @@ Inspector QWidget#axisHeaderRange {
 }
 /* 自动 / 最小 / 最大 column headers above the axis grid — muted + small. */
 Inspector QLabel[axisHeader="true"] {
-    color: #97a1b2;
+    color: {{WORKSPACE_INSPECTOR_AXIS_HEADER_TEXT}};
     font-size: 11px;
     font-weight: 500;
     background-color: transparent;

@@ -34,15 +34,19 @@ from PyQt5.QtWidgets import (
 
 from ...ui_kit.dialog_geometry import move_in_screen
 from ...ui_kit.popup_shell import apply_popup_shell
+from ...ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
+from ..view_state import DEFAULT_VIEW_COLOR
+from ..data_color import display_data_color
+from ...ui_kit.theme_paint import theme_qcolor
 
 _SCREEN_MARGIN = 8
 _ANCHOR_GAP = 4
 _FALLBACK_AVAILABLE_GEOMETRY = QRect(0, 0, 1920, 1080)
 _SURFACE_RADIUS = 12.0
-_SURFACE_BG = QColor("#ffffff")
-_SURFACE_BORDER = QColor("#bfcfe1")
-_SEPARATOR = QColor("#c9d5e3")
-_FOOTER_BG = QColor("#f8fafc")
+_SURFACE_BG = QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
+_SURFACE_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_SURFACE_BORDER"])
+_SEPARATOR = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_SEPARATOR"])
+_FOOTER_BG = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_FOOTER_BG"])
 _KEEP_ONE_TIP = "至少保留一个 View"
 _FRAME_GUARD = 1
 # Floor: two compact 「关闭其他 / 关闭全部」 stay clickable. Ceiling: long
@@ -52,11 +56,11 @@ PANEL_MAX_WIDTH = 316
 _FOOTER_BUTTON_HEIGHT = 24
 _ROW_HEIGHT = 36
 _CHIP_PAD = 18
-_CLOSE_FILL = QColor("#fff0f2")
-_CLOSE_BORDER = QColor("#dfa0a9")
-_CLOSE_INK = QColor("#bf3447")
-_CLOSE_IDLE = QColor("#7a899d")
-_CLOSE_DISABLED = QColor("#c5ced8")
+_CLOSE_FILL = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_FILL"])
+_CLOSE_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_BORDER"])
+_CLOSE_INK = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_INK"])
+_CLOSE_IDLE = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_IDLE"])
+_CLOSE_DISABLED = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_DISABLED"])
 
 
 @dataclass(frozen=True)
@@ -567,15 +571,15 @@ class _OverflowSurface(QFrame):
 def _row_swatch_pixmap(hex_color: str, partner_color=None):
     from PyQt5.QtGui import QPixmap
 
-    color = QColor(hex_color)
+    color = QColor(display_data_color(hex_color))
     if not color.isValid():
-        color = QColor("#2d7ff9")
+        color = QColor(display_data_color(DEFAULT_VIEW_COLOR))
     pixmap = QPixmap(28, 16)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing, True)
     rect = QRectF(0.5, 0.5, 27, 15)
-    partner = QColor(partner_color) if partner_color else None
+    partner = QColor(display_data_color(partner_color)) if partner_color else None
     if partner is not None and partner.isValid():
         clip = QPainterPath()
         clip.addRoundedRect(rect, 4, 4)
@@ -583,9 +587,9 @@ def _row_swatch_pixmap(hex_color: str, partner_color=None):
         mid = rect.center().x()
         painter.fillRect(QRectF(rect.left(), rect.top(), mid - rect.left(), rect.height()), color)
         painter.fillRect(QRectF(mid, rect.top(), rect.right() - mid, rect.height()), partner)
-        painter.fillRect(QRectF(mid - 0.5, rect.top(), 1.0, rect.height()), QColor("#ffffff"))
+        painter.fillRect(QRectF(mid - 0.5, rect.top(), 1.0, rect.height()), QColor(SURFACE_COLORS["SURFACE_PANEL_BG"]))
         painter.setClipping(False)
-        painter.setPen(QPen(QColor(0, 0, 0, 40), 1))
+        painter.setPen(QPen(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_SWATCH_RING"], 40), 1))
         painter.setBrush(Qt.NoBrush)
         painter.drawRoundedRect(rect, 4, 4)
     else:

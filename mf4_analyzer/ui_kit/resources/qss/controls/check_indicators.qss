@@ -2,25 +2,25 @@
 QCheckBox::indicator {
     width: 16px;
     height: 16px;
-    border: 1px solid #94a3b8;
+    border: 1px solid {{CONTROL_CHECK_RIM}};
     border-radius: 4px;
-    background-color: #ffffff;
+    background-color: {{CONTROL_CHECK_BOX_BG}};
 }
 QCheckBox::indicator:hover {
-    border-color: {{CONTROL_ACCENT}};
-    background-color: #f8fbff;
+    border-color: {{CONTROL_CHECK_HOVER_RIM}};
+    background-color: {{CONTROL_CHECK_HOVER_BG}};
 }
 QCheckBox::indicator:checked {
-    border-color: {{CONTROL_ACCENT}};
-    background-color: {{CONTROL_ACCENT}};
+    border-color: {{CONTROL_CHECKED_BG}};
+    background-color: {{CONTROL_CHECKED_BG}};
     image: url("{{ICON_CHECKBOX_CHECKED}}");
 }
 QCheckBox::indicator:disabled {
-    border-color: #dfe5ee;
-    background-color: #f5f7fb;
+    border-color: {{CONTROL_CHECK_DISABLED_RIM}};
+    background-color: {{CONTROL_CHECK_DISABLED_BG}};
 }
 QCheckBox::indicator:checked:disabled {
-    border-color: #dfe5ee;
-    background-color: #e2e8f0;
+    border-color: {{CONTROL_CHECK_DISABLED_RIM}};
+    background-color: {{CONTROL_CHECKED_DISABLED_BG}};
     image: url("{{ICON_CHECKBOX_CHECKED_DISABLED}}");
 }

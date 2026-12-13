@@ -53,7 +53,10 @@ from ...ui_kit.icons import Icons
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ...ui_kit.widgets import SearchField
 from .. import hints
+from .._color_utils import DEFAULT_CHANNEL_COLOR, RECORD_CURVE_FALLBACK_COLOR
 from ..axis_group_palette import axis_group_color
+from ..data_color import display_data_color
+from ...ui_kit.themes.active import SURFACE_COLORS
 from ..channel_drag import (
     INTERNAL_CHANNEL_MIME,
     decode_channel_drag,
@@ -63,6 +66,7 @@ from .channel_config_bar import ChannelConfigBar
 # ``MultiFileChannelWidget`` resolves these through *this* module's globals, so
 # a dev script that swaps the swatch renderer must rebind them here.
 from ._swatches import _fmt_rate, _swatch_icon
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 
 INTERNAL_FILE_FIDS_MIME = "application/x-tracelab-file-fids"
@@ -203,10 +207,10 @@ class _ChannelLeafDelegate(QStyledItemDelegate):
     PARENT_TEXT_GAP = 9
     CELL_RIGHT_INSET = 7
     PTS_LEFT_INSET = 4
-    SELECTED_BG = QColor("#b7d3f2")
-    TEXT = QColor("#111827")
-    MUTED = QColor("#64748b")
-    CHECK_BORDER = QColor("#b8c1ce")
+    SELECTED_BG = QColor(SURFACE_COLORS["CHANNEL_ROW_SELECTED_BG"])
+    TEXT = QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"])
+    MUTED = QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"])
+    CHECK_BORDER = QColor(SURFACE_COLORS["CHANNEL_CHECK_RIM"])
 
     @staticmethod
     def _channel_data(index):
@@ -341,7 +345,7 @@ class _ChannelLeafDelegate(QStyledItemDelegate):
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(QPen(self.CHECK_BORDER, 1.0))
-        painter.setBrush(QColor("#ffffff"))
+        painter.setBrush(QColor(SURFACE_COLORS["SURFACE_INPUT_BG"]))
         painter.drawRoundedRect(rect.adjusted(0, 0, -1, -1), 1.5, 1.5)
         if checked:
             painter.setPen(QPen(self.TEXT, 2.05, Qt.SolidLine, Qt.RoundCap,
@@ -564,8 +568,8 @@ class _CheckTolerantTree(QTreeWidget):
     _EXPANDER_PARENT_KINDS = (
         "file", "source", "raster", RECORD_GROUP_KIND, SINGLE_POINT_GROUP_KIND,
     )
-    _EXPANDER_INK = QColor("#334155")
-    _DISABLED_EXPANDER_INK = QColor("#94a3b8")
+    _EXPANDER_INK = QColor(SURFACE_COLORS["SURFACE_SECONDARY_TEXT"])
+    _DISABLED_EXPANDER_INK = QColor(SURFACE_COLORS["SURFACE_DISABLED_TEXT"])
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -944,9 +948,9 @@ class _CheckTolerantTree(QTreeWidget):
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QBrush(QColor(axis_group_color(gid))))
+        painter.setBrush(QBrush(QColor(display_data_color(axis_group_color(gid)))))
         painter.drawRoundedRect(badge, 3, 3)
-        painter.setPen(QPen(QColor('#ffffff')))
+        painter.setPen(QPen(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_TREE_AXIS_BADGE_TEXT"])))
         f = painter.font()
         f.setPointSizeF(7.5)
         f.setBold(True)
@@ -1378,8 +1382,8 @@ class MultiFileChannelWidget(QWidget):
             ci.setData(0, Qt.UserRole, ('channel', fid, ch))
             ci.setIcon(0, _swatch_icon(color))
             ci.setToolTip(0, _channel_tip(ch, fd))
-            ci.setForeground(0, QBrush(QColor('#111827')))
-            ci.setForeground(1, QBrush(QColor('#64748b')))
+            ci.setForeground(0, QBrush(QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"])))
+            ci.setForeground(1, QBrush(QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"])))
             (singles if count == 1 else leaves).append(ci)
         if not leaves:
             leaves, singles = singles, []
@@ -1392,7 +1396,7 @@ class MultiFileChannelWidget(QWidget):
             group.setData(0, Qt.UserRole, (SINGLE_POINT_GROUP_KIND, fid))
             group.setFlags(group.flags() & ~Qt.ItemIsUserCheckable)
             group.setToolTip(0, SINGLE_POINT_GROUP_TIP)
-            group.setForeground(0, QBrush(QColor('#64748b')))
+            group.setForeground(0, QBrush(QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"])))
             parent.addChild(group)
             for ci in singles:
                 group.addChild(ci)
@@ -1814,15 +1818,15 @@ class MultiFileChannelWidget(QWidget):
                     or str(fid)
                 )
         label = f"{channel}  ·  {source}" if source else str(channel)
-        color = QColor(self._colors.get((fid, channel), "#1f77b4"))
+        color = QColor(display_data_color(self._colors.get((fid, channel), DEFAULT_CHANNEL_COLOR)))
         pixmap = QPixmap(240, 28)
-        pixmap.fill(QColor("#f8fafc"))
+        pixmap.fill(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_TREE_DRAG_PREVIEW_BG"]))
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
         painter.drawEllipse(8, 8, 12, 12)
-        painter.setPen(QColor("#111827"))
+        painter.setPen(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_TREE_DRAG_PREVIEW_TEXT"]))
         text_rect = QRect(26, 0, 206, 28)
         painter.drawText(
             text_rect,
@@ -2852,10 +2856,10 @@ class MultiFileChannelWidget(QWidget):
             record_index = int(row.get("record_index"))
         except (TypeError, ValueError):
             return None
-        color = str(row.get("color") or "#64748b")
+        color = str(row.get("color") or RECORD_CURVE_FALLBACK_COLOR)
         parsed = QColor(color)
         if not parsed.isValid():
-            color = "#64748b"
+            color = RECORD_CURVE_FALLBACK_COLOR
         return {
             "binding_id": binding_id,
             "owner_fid": owner_fid,
@@ -3001,7 +3005,7 @@ class MultiFileChannelWidget(QWidget):
                 row["record_index"],
             ),
         )
-        item.setForeground(0, QBrush(QColor("#111827")))
+        item.setForeground(0, QBrush(QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"])))
         return item
 
     def _apply_record_binding_presentation(self, item, view_id, row):
@@ -3107,7 +3111,7 @@ class MultiFileChannelWidget(QWidget):
                 and item.checkState(0) == Qt.Checked
             ):
                 fid, ch = data[1], data[2]
-                result.append((fid, ch, self._colors.get((fid, ch), '#1f77b4')))
+                result.append((fid, ch, self._colors.get((fid, ch), DEFAULT_CHANNEL_COLOR)))
         return result
 
     # ---- overlay shared-axis groups -------------------------------------

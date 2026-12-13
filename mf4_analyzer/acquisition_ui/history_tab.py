@@ -46,6 +46,7 @@ from mf4_analyzer.acquisition.manifest import (
 )
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.widgets import SearchField
+from ..ui_kit.themes.active import COCKPIT_COLORS
 
 logger = logging.getLogger(__name__)
 
@@ -214,10 +215,10 @@ class _HistoryTableModel(QAbstractTableModel):
         if role == Qt.ForegroundRole and index.column() == COL_STATUS:
             status = info.status if info is not None else STATUS_RESOLVING
             if status == STATUS_MISSING:
-                return QBrush(QColor("#dc2626"))
+                return QBrush(QColor(COCKPIT_COLORS["COCKPIT_FILE_MISSING_TEXT"]))
             if status == STATUS_RESOLVING:
-                return QBrush(QColor("#64748b"))
-            return QBrush(QColor("#166534"))
+                return QBrush(QColor(COCKPIT_COLORS["COCKPIT_FILE_RESOLVING_TEXT"]))
+            return QBrush(QColor(COCKPIT_COLORS["COCKPIT_FILE_PRESENT_TEXT"]))
         if role == Qt.TextAlignmentRole and index.column() in (COL_SIZE, COL_STATUS):
             return Qt.AlignCenter
         if role != Qt.DisplayRole:

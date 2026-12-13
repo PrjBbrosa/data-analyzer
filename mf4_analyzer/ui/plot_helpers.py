@@ -17,10 +17,16 @@ import numpy as np
 
 from mf4_analyzer.ui.time_xaxis import CHANNEL_MODE, TIME_MODE
 from mf4_analyzer.ui.cursor_display_model import enabled_value_fields
+from mf4_analyzer.ui.data_color import display_data_color
+from mf4_analyzer.ui._color_utils import UNKNOWN_CURVE_COLOR
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
+_READOUT_MUTED = PLOT_COLORS["PLOT_READOUT_MUTED"]
+_READOUT_CAPTION = PLOT_COLORS["PLOT_READOUT_CAPTION"]
 
 _DUAL_TABLE_OPEN = (
     '<table cellspacing="0" cellpadding="0" '
-    'style="font-size:11px; color:#111827;">'
+    f'style="font-size:11px; color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">'
 )
 _DUAL_MINI_TABLE_OPEN = (
     '<table cellspacing="0" cellpadding="0" style="font-size:11px;">'
@@ -261,11 +267,12 @@ def _format_single_cursor_channel_html(channel_name, value, unit_suffix, color, 
     """
     from html import escape
 
+    color = display_data_color(color)
     prefix, rest = _split_prefixed_label(channel_name)
     mark = "≈ " if approximate else ""
     if prefix is not None:
         return (
-            f'<span style="color:#64748b;">{escape(prefix)}</span> '
+            f'<span style="color:{_READOUT_CAPTION};">{escape(prefix)}</span> '
             f'<span style="color:{color};">'
             f'{escape(rest)}=<b>{mark}{value:.4g}{escape(unit_suffix)}</b>'
             f'</span>'
@@ -283,7 +290,7 @@ def _channel_name_html(channel_name, color):
     prefix, rest = _split_prefixed_label(channel_name)
     if prefix is not None:
         return (
-            f'<span style="color:#64748b;">{escape(prefix)}</span>'
+            f'<span style="color:{_READOUT_CAPTION};">{escape(prefix)}</span>'
             f'<br/><b style="color:{color};">{escape(rest)}</b>'
         )
     return f'<b style="color:{color};">{escape(channel_name)}</b>'
@@ -294,8 +301,9 @@ def _unpack_time_dual_row(row):
         ch, mn, mx, avg, delta, u, color = row[:7]
     else:
         ch, mn, mx, avg, delta, u = row[:6]
-        color = '#111827'
-    return ch, mn, mx, avg, delta, u, color
+        color = UNKNOWN_CURVE_COLOR
+    # Rows carry the stored channel color; the readout paints its display color.
+    return ch, mn, mx, avg, delta, u, display_data_color(color)
 
 
 def _cursor_value_attr(attr):
@@ -330,7 +338,7 @@ def _format_time_dual_block(
     )
     cell = (f'padding:1px 8px 1px 0; color:{color}; font-family:'
             '\'SF Mono\',Menlo,Consolas,monospace;')
-    lab = 'padding:1px 4px 1px 0; color:#94a3b8;'
+    lab = f'padding:1px 4px 1px 0; color:{_READOUT_MUTED};'
     if options is None:
         parts.append(
             f'<tr>'
@@ -365,7 +373,7 @@ def _format_time_dual_block(
 def _format_custom_x_dual_block(parts, *, index, row, options=None):
     from html import escape
 
-    color = row.color or '#111827'
+    color = display_data_color(row.color or UNKNOWN_CURVE_COLOR)
     unit = row.unit_suffix or ''
     top_pad = '8px' if index > 0 else '0'
     parts.append(
@@ -374,7 +382,7 @@ def _format_custom_x_dual_block(parts, *, index, row, options=None):
     )
     cell = (f'padding:1px 8px 1px 0; color:{color}; font-family:'
             '\'SF Mono\',Menlo,Consolas,monospace;')
-    lab = 'padding:1px 4px 1px 0; color:#94a3b8;'
+    lab = f'padding:1px 4px 1px 0; color:{_READOUT_MUTED};'
     if row.status and not row.branches:
         parts.append(
             f'<tr><td colspan="4" style="{lab}">{escape(row.status)}</td></tr>'
@@ -453,7 +461,7 @@ def _format_dual_mini_html(rows, options=None):
     if any(dual_row_is_custom_x(row) for row in rows or ()):
         parts = [_DUAL_MINI_TABLE_OPEN]
         for i, row in enumerate(rows):
-            color = getattr(row, "color", "#111827") or '#111827'
+            color = display_data_color(getattr(row, "color", UNKNOWN_CURVE_COLOR) or UNKNOWN_CURVE_COLOR)
             top_pad = '5px' if i > 0 else '0'
             name = str(getattr(row, "channel_name", "") or "")
             if ']' in name and name.startswith('['):
@@ -476,12 +484,12 @@ def _format_dual_mini_html(rows, options=None):
                 if options is None:
                     parts.append(
                         f'<tr><td></td><td colspan="2" style="padding-left:4px; '
-                        f'color:#94a3b8;">{escape(row.status)}</td></tr>'
+                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
                     )
                 else:
                     parts.append(
                         f'<tr><td colspan="3" style="padding-left:4px; '
-                        f'color:#94a3b8;">{escape(row.status)}</td></tr>'
+                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
                     )
                 continue
             unit = getattr(row, "unit_suffix", "") or ""
@@ -521,12 +529,12 @@ def _format_dual_mini_html(rows, options=None):
                 if options is None:
                     parts.append(
                         f'<tr><td></td><td colspan="2" style="padding-left:4px; '
-                        f'color:#94a3b8;">{escape(row.status)}</td></tr>'
+                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
                     )
                 else:
                     parts.append(
                         f'<tr><td colspan="3" style="padding-left:4px; '
-                        f'color:#94a3b8;">{escape(row.status)}</td></tr>'
+                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
                     )
         parts.append('</table>')
         return ''.join(parts)

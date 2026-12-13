@@ -261,3 +261,49 @@ def test_missing_packaged_fallback_is_a_release_resource_failure(qapp, monkeypat
     monkeypatch.setattr(icons, "_PACKAGED_FALLBACK_DIR", Path("/not-a-real-qss-icon-resource"))
     with pytest.raises(icons.IconFallbackResourceError, match="release-resource failure"):
         icons.ensure_icon_cache()
+
+
+def test_every_theme_ships_a_complete_fallback_set_in_its_own_colors():
+    """Each theme's read-only fallbacks exist and carry that theme's arrow colors.
+
+    Precision Light keeps the original folder; other themes use a subfolder, so
+    an unwritable cache never shows light-theme glyphs on a dark surface.
+    """
+    import json
+    import subprocess
+    import sys
+
+    from mf4_analyzer.theme_choice import THEME_IDS
+
+    probe = (
+        "import json, os\n"
+        "from PyQt5.QtGui import QImage\n"
+        "from PyQt5.QtWidgets import QApplication\n"
+        "app = QApplication([])\n"
+        "from mf4_analyzer.ui_kit import icons\n"
+        "out = {'dir': str(icons.packaged_fallback_dir()), 'glyphs': {}}\n"
+        "for key, path in icons.packaged_icon_fallback_paths().items():\n"
+        "    color = dict((k, c) for k, _i, c in icons._ARROW_SPECS)[key]\n"
+        "    image = QImage(path)\n"
+        "    best = (0, None)\n"
+        "    for y in range(image.height()):\n"
+        "        for x in range(image.width()):\n"
+        "            px = image.pixelColor(x, y)\n"
+        "            if px.alpha() > best[0]:\n"
+        "                best = (px.alpha(), px.name())\n"
+        "    out['glyphs'][key] = [color.lower(), best[1]]\n"
+        "print(json.dumps(out))\n"
+    )
+    for theme in THEME_IDS:
+        env = dict(os.environ, TRACELAB_THEME=theme, QT_QPA_PLATFORM="offscreen")
+        result = subprocess.run(
+            [sys.executable, "-c", probe], env=env, cwd=Path(__file__).resolve().parents[2],
+            capture_output=True, text=True, timeout=60, check=True,
+        )
+        report = json.loads(result.stdout.strip().splitlines()[-1])
+        expected_dir = icons._PACKAGED_FALLBACK_DIR
+        if theme != "precision_light":
+            expected_dir = expected_dir / theme
+        assert Path(report["dir"]) == expected_dir, theme
+        for key, (spec, ink) in report["glyphs"].items():
+            assert ink == spec, (theme, key, spec, ink)

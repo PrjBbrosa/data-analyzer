@@ -26,6 +26,7 @@ reach this module via ``analysis_axes``.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from html import escape
 import logging
 from math import ceil
@@ -72,8 +73,9 @@ def _slice_value_text(value: float) -> str:
 
 def _slice_readout_html(heading: str, value: str, pixels: int) -> str:
     return (
-        f'<span style="color:#647187;">{escape(heading)}</span><br>'
-        f'<span style="font-size:{pixels}px;font-weight:800;color:#1f3b63;">'
+        f'<span style="color:{PLOT_COLORS["PLOT_SLICE_READOUT_CAPTION"]};">{escape(heading)}</span><br>'
+        f'<span style="font-size:{pixels}px;font-weight:800;'
+        f'color:{PLOT_COLORS["PLOT_SLICE_READOUT_VALUE"]};">'
         f'{value}</span>'
     )
 

@@ -36,25 +36,12 @@ from mf4_analyzer.ui.plot_helpers import (
     _interp_cursor_value,
 )
 
-# Color constants re-exported for any consumer that imported them from here.
-CHART_FACE = '#ffffff'
-AXIS_TEXT = '#475569'
-AXIS_LINE = '#cbd5e1'
-GRID_LINE = '#d7dee8'
-PRIMARY = '#1769e0'
-DANGER = '#dc2626'
 
 __all__ = [
     # chart keyword constants
     'CHART_TIGHT_LAYOUT_KW',
     'AXIS_HIT_MARGIN_PX',
     # color constants
-    'CHART_FACE',
-    'AXIS_TEXT',
-    'AXIS_LINE',
-    'GRID_LINE',
-    'PRIMARY',
-    'DANGER',
     # signal envelope helpers
     'build_envelope',
     '_is_monotonic_array',

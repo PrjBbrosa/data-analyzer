@@ -1,18 +1,18 @@
 
 QLabel#BatchAnalysisChoiceLabel {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }
 QWidget#BatchParamCell { background-color: transparent; }
 QLabel#BatchParamLabel {
-    color: #556378;
+    color: {{BATCH_PARAM_LABEL_TEXT}};
     font-size: 10px;
     font-weight: 600;
     background-color: transparent;
 }
 QLabel#BatchParamColumnTitle {
-    color: #334155;
+    color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 11px;
     font-weight: 700;
     background-color: transparent;
@@ -25,7 +25,7 @@ QPushButton#BatchAnalysisPresetCard {
     /* Same quiet button chrome as the single-analysis preset strip.  Batch
      * keeps its two-line content and 66px hit target, not a second visual
      * button family. */
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 8px;
     background-color: qlineargradient(
         x1: 0, y1: 0, x2: 0, y2: 1,
@@ -41,7 +41,7 @@ QPushButton#BatchAnalysisPresetCard[compact="true"] {
     max-height: 28px;
 }
 QPushButton#BatchAnalysisPresetCard:hover {
-    border-color: #b7c4d3;
+    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
     background-color: {{CONTROL_ACCENT_WASH}};
 }
 QPushButton#BatchAnalysisPresetCard:checked {
@@ -62,13 +62,13 @@ QPushButton#BatchAnalysisPresetCard:checked:disabled {
 QLabel#BatchPresetSyncBadge {
     padding: 3px 7px;
     border-radius: 9px;
-    color: #087f5b;
-    background-color: #e9fbf3;
+    color: {{BATCH_PRESET_SYNC_BADGE_TEXT}};
+    background-color: {{BATCH_PRESET_SYNC_BADGE_BG}};
     font-size: 10px;
     font-weight: 700;
 }
 QLabel#BatchPresetState {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 10px;
 }
 QLabel#BatchPresetState[modified="true"] { color: {{SURFACE_WARNING_TEXT}}; }
@@ -77,15 +77,15 @@ QPushButton#BatchGroupingCard {
     padding: 0;
     border: 1px solid {{SURFACE_GROUP_BORDER}};
     border-radius: 9px;
-    background-color: #ffffff;
-    color: #334155;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 10px;
     font-weight: 700;
     text-align: left;
 }
 QPushButton#BatchGroupingCard:hover {
-    border-color: #9fc1ee;
-    background-color: #f8fbff;
+    border-color: {{BATCH_GROUPING_CARD_EDGE_HOVER}};
+    background-color: {{BATCH_GROUPING_CARD_BG_HOVER}};
 }
 QPushButton#BatchGroupingCard:checked {
     border-color: {{CONTROL_SELECT_LINE}};

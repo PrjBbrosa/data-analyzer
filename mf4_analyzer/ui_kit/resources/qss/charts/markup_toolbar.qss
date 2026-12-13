@@ -3,7 +3,7 @@
  * the selected tool is a solid accent fill. Width/colour chips live in the
  * style popup, not here. */
 QWidget#markupEditorToolbar {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QWidget#markupEditorToolbar QToolButton {
     /* 36px outer: 34 content + 1px border × 2. Explicit min/max so the
@@ -15,10 +15,10 @@ QWidget#markupEditorToolbar QToolButton {
     padding: 0;
     border-width: 1px;
     border-style: solid;
-    border-color: #dfe5ee;
+    border-color: {{SURFACE_FIELD_EDGE}};
     border-radius: 7px;
-    background-color: #ffffff;
-    color: #334155;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_SECONDARY_TEXT}};
 }
 QWidget#markupEditorToolbar QToolButton#markupStyleButton {
     min-width: 50px;
@@ -39,10 +39,10 @@ QWidget#markupEditorToolbar QToolButton:checked:hover,
 QWidget#markupEditorToolbar QToolButton:checked:pressed {
     background-color: {{CONTROL_ACCENT}};
     border-color: {{CONTROL_ACCENT}};
-    color: #ffffff;
+    color: {{WORKSPACE_MARKUP_EDITOR_TOOLBAR_TOOL_BUTTON_TEXT_CHECKED}};
 }
 QWidget#markupEditorToolbar QToolButton#markupCloseButton:hover,
 QWidget#markupEditorToolbar QToolButton#markupCloseButton:pressed {
-    background-color: #fee2e2;
-    border-color: #dc2626;
+    background-color: {{WORKSPACE_MARKUP_CLOSE_BUTTON_BG_HOVER}};
+    border-color: {{WORKSPACE_MARKUP_CLOSE_BUTTON_EDGE_HOVER}};
 }

@@ -54,6 +54,25 @@ load_style_qss = _source["read_qss_template"]
 iter_style_fragments = _source["iter_qss_fragments"]
 
 
+def load_rendered_light_qss() -> str:
+    """The default sheet with its color/size tokens filled in, icon tokens kept.
+
+    Visual-contract tests that pin Precision Light values (``#ffffff`` panel,
+    a block's ``border-bottom``) read this: since the graphite migration the
+    template carries ``{{TOKEN}}`` placeholders, which both hide the light
+    value and cut a brace-walked block short. The rendered text is the exact
+    pre-migration sheet (the T0 light hash gate pins it).
+    """
+    from mf4_analyzer.ui_kit.control_style import CONTROL_QSS_TOKENS
+    from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_QSS_TOKENS
+
+    values = {**CONTROL_QSS_TOKENS, **ULTRAVIEW_QSS_TOKENS}
+    return _TOKEN_RE.sub(
+        lambda m: str(values.get(m.group(0)[2:-2], m.group(0))),
+        load_style_qss(),
+    )
+
+
 def strip_qss_comments(text: str) -> str:
     """Remove ``/* ... */`` comments (including the retired-name notes)."""
     return _COMMENT_RE.sub("", text)

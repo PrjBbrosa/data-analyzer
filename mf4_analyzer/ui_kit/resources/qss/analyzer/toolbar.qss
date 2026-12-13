@@ -2,8 +2,8 @@
 /* Toolbar */
 Toolbar#surfaceTopBar,
 QWidget#surfaceTopBar {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 8px;
 }
 /* Left action group + logo group: transparent so they sit on the tray band
@@ -72,27 +72,27 @@ Toolbar QPushButton#toolbarOpenCaret {
     padding: 2px 2px;
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
-    border-left: 1px solid rgba(255,255,255,0.35);
+    border-left: 1px solid {{CONTROL_OPEN_DIVIDER}};
 }
 Toolbar QPushButton#toolbarOpenMain:hover {
-    background-color: {{CONTROL_ACCENT_HI}};
+    background-color: {{CONTROL_OPEN_HOVER_BG}};
 }
 Toolbar QPushButton#toolbarOpenMain:pressed {
-    background-color: {{CONTROL_ACCENT_STRONG}};
+    background-color: {{CONTROL_OPEN_PRESSED_BG}};
 }
 Toolbar QPushButton#toolbarOpenCaret:hover {
-    background-color: {{CONTROL_ACCENT_HI}};
-    border-left: 1px solid rgba(255,255,255,0.35);
+    background-color: {{CONTROL_OPEN_HOVER_BG}};
+    border-left: 1px solid {{CONTROL_OPEN_DIVIDER}};
 }
 Toolbar QPushButton#toolbarOpenCaret:pressed {
-    background-color: {{CONTROL_ACCENT_STRONG}};
-    border-left: 1px solid rgba(255,255,255,0.35);
+    background-color: {{CONTROL_OPEN_PRESSED_BG}};
+    border-left: 1px solid {{CONTROL_OPEN_DIVIDER}};
 }
 Toolbar QPushButton#toolbarOpenCaret[expanded="true"] {
-    background-color: {{CONTROL_ACCENT_STRONG}};
+    background-color: {{CONTROL_OPEN_PRESSED_BG}};
     border-left-width: 1px;
     border-left-style: solid;
-    border-left-color: rgba(255,255,255,0.35);
+    border-left-color: {{CONTROL_OPEN_DIVIDER}};
 }
 Toolbar QPushButton[role="panel-toggle"] {
     min-width: 0;
@@ -103,11 +103,11 @@ Toolbar QPushButton[role="panel-toggle"] {
     background-color: transparent;
 }
 Toolbar QPushButton[role="panel-toggle"]:hover {
-    background-color: #f5f7fb;
-    border-color: #dfe5ee;
+    background-color: {{SURFACE_MUTED_FILL}};
+    border-color: {{SURFACE_FIELD_EDGE}};
 }
 Toolbar QPushButton[role="panel-toggle"]:checked {
-    background-color: #e8efff;
+    background-color: {{WORKSPACE_TOOLBAR_PANEL_TOGGLE_BG_CHECKED}};
     border-color: {{CONTROL_ACCENT}};
     border-radius: 3px;
 }
@@ -123,7 +123,7 @@ Toolbar QPushButton[segment="order"] {
     border: none;
     border-radius: 6px;
     background-color: transparent;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 13px;
     font-weight: 700;
 }
@@ -132,8 +132,8 @@ Toolbar QPushButton[segment][compact="true"] {
     padding: 2px 6px;
 }
 Toolbar QPushButton[segment]:hover {
-    background-color: #eef2f7;
-    color: #334155;
+    background-color: {{SURFACE_SUBTLE_BG}};
+    color: {{SURFACE_SECONDARY_TEXT}};
 }
 Toolbar QPushButton[segment]:checked {
     background-color: qlineargradient(
@@ -156,13 +156,13 @@ QWidget#modeSegment {
  * equal QHBoxLayout gaps place the boundary markers symmetrically rather than
  * relying on hand-tuned absolute offsets. */
 Toolbar QFrame#toolbarModeZone {
-    background-color: #fbfcff;
+    background-color: {{SURFACE_RAISED_TINT}};
     border-radius: 7px;
 }
 Toolbar QFrame#modeZoneDivider {
-    background-color: #fbfcff;
-    border-left: 1px solid #e2e8f0;
-    border-right: 1px solid #e2e8f0;
+    background-color: {{SURFACE_RAISED_TINT}};
+    border-left: 1px solid {{SURFACE_SOFT_DIVIDER}};
+    border-right: 1px solid {{SURFACE_SOFT_DIVIDER}};
     border-radius: 3px;
 }
 Toolbar QFrame#modeZoneDividerTick {
@@ -171,7 +171,7 @@ Toolbar QFrame#modeZoneDividerTick {
     border-radius: 2px;
 }
 Toolbar QFrame#modeActiveDot {
-    background-color: #1677ff;
-    border: 1px solid #ffffff;
+    background-color: {{WORKSPACE_MODE_ACTIVE_DOT_BG}};
+    border: 1px solid {{WORKSPACE_MODE_ACTIVE_DOT_EDGE}};
     border-radius: 3px;
 }

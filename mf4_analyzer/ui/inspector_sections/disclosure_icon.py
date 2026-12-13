@@ -7,8 +7,9 @@ time-domain chart-settings handle must use the same pixmap.
 """
 from PyQt5.QtCore import QPointF, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
-_CHEVRON_COLOR = QColor("#475569")
+_CHEVRON_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_INSPECTOR_DISCLOSURE_ICON"])
 _LOGICAL = 12
 
 

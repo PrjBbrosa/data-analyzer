@@ -16,7 +16,7 @@ QLineEdit#recentOpenSearch {
 QLabel#recentOpenCount {
     min-width: 74px;
     background-color: transparent;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
 }
 QTableView#recentOpenTable {
@@ -72,7 +72,7 @@ QHeaderView#recentOpenHeader::section {
 }
 QLabel#recentOpenKeyHelp {
     background-color: transparent;
-    color: #718198;
+    color: {{WORKSPACE_RECENT_OPEN_KEY_HELP_TEXT}};
     font-size: 11px;
 }
 QPushButton#recentOpenClear {
@@ -106,7 +106,7 @@ QLabel#recentOpenEmptyTitle {
 }
 QLabel#recentOpenEmptyCopy {
     background-color: transparent;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 12px;
     min-height: 16px;
 }

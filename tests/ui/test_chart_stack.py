@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import QSizePolicy
 
 from mf4_analyzer.ui_kit import load_stylesheet
 from mf4_analyzer.ui.chart_stack import ChartStack, _CURSOR_HTML_SEP
-from tests.ui_kit._qss_parse import load_style_qss
+from tests.ui_kit._qss_parse import load_rendered_light_qss, load_style_qss
 
 
 def _cursor_settings(tmp_path, name="cursor-stack.ini"):
@@ -2572,7 +2572,7 @@ def test_frequency_controls_spacer_has_toolbar_background_rule():
 
 
 def test_chart_toolbar_disabled_nav_buttons_have_visible_style():
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
 
     assert "QWidget#chartToolbar QToolButton:disabled" in qss
     assert "border: 1px solid #e5eaf2;" in qss

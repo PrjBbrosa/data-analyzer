@@ -1,0 +1,101 @@
+"""Graphite display mapping for data colors (spec §3.4, plan T6b)."""
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import os
+from pathlib import Path
+import random
+import subprocess
+import sys
+
+import pytest
+
+from mf4_analyzer._palette import FILE_PALETTES
+from mf4_analyzer.data_display_color import display_color, oklab, parse_hex
+from scripts.report_graphite_data_colors import (
+    PLOT_BG, all_defaults, build_report, contrast,
+)
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def _sample(n=400, seed=7):
+    rng = random.Random(seed)
+    return [f"#{rng.randrange(1 << 24):06x}" for _ in range(n)]
+
+
+def test_precision_light_is_the_identity_even_for_odd_inputs():
+    for color in [*all_defaults(), "#2563EB", "#abc", "red", "", "not a color"]:
+        assert display_color("precision_light", color) is color
+
+
+def test_graphite_returns_lowercase_hex_and_keeps_non_hex_inputs():
+    assert display_color("graphite", "#2563EB") == display_color("graphite", "#2563eb")
+    assert display_color("graphite", "#abc") == display_color("graphite", "#aabbcc")
+    for value in ("red", "", "#12345", "rgb(1,2,3)"):
+        assert display_color("graphite", value) == value
+    for color in _sample():
+        assert parse_hex(display_color("graphite", color)) is not None
+
+
+def test_unknown_theme_raises():
+    with pytest.raises(ValueError):
+        display_color("graphite-v2", "#2563eb")
+
+
+def test_cache_is_isolated_per_theme():
+    color = "#2563eb"
+    dark = display_color("graphite", color)
+    assert display_color("precision_light", color) == color != dark
+    assert display_color("graphite", color) == dark
+
+
+def test_lightness_is_monotone_and_greys_stay_neutral_and_ordered():
+    shown = [display_color("graphite", g) for g in ("#000000", "#555555", "#888888", "#ffffff")]
+    lightness = [oklab(parse_hex(c))[0] for c in shown]
+    assert lightness == sorted(lightness) and len(set(shown)) == 4
+    for color in shown:
+        r, g, b = parse_hex(color)
+        assert r == g == b
+    pairs = itertools.combinations(_sample(150), 2)
+    for a, b in pairs:
+        la, lb = oklab(parse_hex(a))[0], oklab(parse_hex(b))[0]
+        sa, sb = (oklab(parse_hex(display_color("graphite", c)))[0] for c in (a, b))
+        if la + 1e-3 < lb:
+            assert sa <= sb + 2e-3, (a, b)
+
+
+def test_hue_is_kept_for_saturated_colors():
+    for color in all_defaults():
+        _, a, b = oklab(parse_hex(color))
+        if math.hypot(a, b) < 0.08:
+            continue
+        _, a2, b2 = oklab(parse_hex(display_color("graphite", color)))
+        delta = abs(math.atan2(b, a) - math.atan2(b2, a2))
+        assert min(delta, 2 * math.pi - delta) < 0.12, color
+
+
+def test_old_hard_clip_collision_is_gone():
+    assert display_color("graphite", "#8B5CF6") != display_color("graphite", "#6D28D9")
+
+
+def test_default_colors_never_merge_and_read_on_the_plot():
+    report = build_report()
+    assert report["merges"] == []
+    assert report["weakest_contrast"][0] >= 4.5
+    # Near pairs are for real-image review, not a pass/fail; keep the list
+    # from growing silently (screening line 0.04, spec §3.4).
+    assert len(report["near"]) <= 4, report["near"]
+    for palette in FILE_PALETTES:
+        assert len({display_color("graphite", c) for c in palette}) == len(set(palette))
+
+
+def test_module_is_gui_neutral():
+    code = ("import sys, json; import mf4_analyzer.data_display_color;"
+            "print(json.dumps(sorted(m for m in sys.modules if m.startswith(('PyQt5','mf4_analyzer.ui')))))")
+    env = dict(os.environ, PYTHONPATH=str(REPO))
+    out = subprocess.run([sys.executable, "-c", code], cwd=REPO, env=env,
+                         capture_output=True, text=True, check=True, timeout=60)
+    assert json.loads(out.stdout.strip().splitlines()[-1]) == []

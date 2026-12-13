@@ -25,14 +25,16 @@ from PyQt5.QtWidgets import QWidget
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 
 from .free_grid import HANDLE_NAMES, handle_visual_rects, Rect
+from ....ui_kit.themes.active import DECORATIVE_EFFECTS, SURFACE_COLORS, ULTRAVIEW_COLORS
+from ....ui_kit.theme_paint import theme_qcolor
 
-LEGAL_FILL = QColor(45, 127, 249, 40)
-LEGAL_PEN = QColor("#2d7ff9")
-ILLEGAL_FILL = QColor(255, 32, 56, 40)
-ILLEGAL_PEN = QColor("#ff2038")
-HANDLE_FILL = QColor("#ffffff")
-HANDLE_EDGE = QColor("#2d7ff9")
-MARQUEE_FILL = QColor(45, 127, 249, 24)
+LEGAL_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_LEGAL"], 40)
+LEGAL_PEN = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_LEGAL"])
+ILLEGAL_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ILLEGAL"], 40)
+ILLEGAL_PEN = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ILLEGAL"])
+HANDLE_FILL = QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
+HANDLE_EDGE = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_HANDLE_EDGE"])
+MARQUEE_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_MARQUEE"], 24)
 GHOST_OPACITY = 1.0
 CONTINUE_BAND_PX = 72
 _PREVIEW_DIRTY_MARGIN = 48
@@ -41,8 +43,8 @@ _BADGE_PAD_Y = 4
 _BRAND = QColor(titanium_color("brand"))
 _COPPER = QColor(titanium_color("copper"))
 _INK = QColor(titanium_color("ink"))
-ORIGIN_MASK_FILL = QColor(246, 248, 247, 200)
-ORIGIN_MASK_PEN = QColor(15, 23, 42, 36)
+ORIGIN_MASK_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ORIGIN_MASK_FILL"], 200)
+ORIGIN_MASK_PEN = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ORIGIN_MASK_EDGE"], 36)
 
 PREVIEW_MOVER_VALID = "mover_valid"
 PREVIEW_DISPLACED_WARNING = "displaced_warning"
@@ -422,14 +424,17 @@ class GhostOverlay(QWidget):
             rect, start, end = _band_geometry(viewport, side, band)
             if rect.width() <= 0 or rect.height() <= 0:
                 continue
-            inner = QColor(_BRAND)
-            inner.setAlpha(0)
-            outer = QColor(_BRAND)
-            outer.setAlpha(48)
-            gradient = QLinearGradient(start[0], start[1], end[0], end[1])
-            gradient.setColorAt(0.0, outer)
-            gradient.setColorAt(1.0, inner)
-            painter.fillRect(rect, gradient)
+            # The edge line below carries the cue; graphite drops the fade wash
+            # behind it (no decorative gradient, spec §3.3).
+            if DECORATIVE_EFFECTS:
+                inner = QColor(_BRAND)
+                inner.setAlpha(0)
+                outer = QColor(_BRAND)
+                outer.setAlpha(48)
+                gradient = QLinearGradient(start[0], start[1], end[0], end[1])
+                gradient.setColorAt(0.0, outer)
+                gradient.setColorAt(1.0, inner)
+                painter.fillRect(rect, gradient)
             line = QColor(_BRAND)
             line.setAlpha(90)
             painter.setPen(QPen(line, 1, Qt.DotLine))
@@ -468,7 +473,7 @@ class GhostOverlay(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(fill)
         painter.drawRoundedRect(chip, 4, 4)
-        painter.setPen(QColor("#ffffff"))
+        painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_CHIP_TEXT"]))
         painter.drawText(
             chip.adjusted(_BADGE_PAD_X, 0, -_BADGE_PAD_X, 0),
             Qt.AlignVCenter | Qt.AlignLeft,
@@ -507,7 +512,7 @@ class GhostOverlay(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(ILLEGAL_PEN))
         painter.drawRoundedRect(chip, 4, 4)
-        painter.setPen(QColor("#ffffff"))
+        painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_CHIP_TEXT"]))
         painter.drawText(
             chip.adjusted(_BADGE_PAD_X, 0, -_BADGE_PAD_X, 0),
             Qt.AlignVCenter | Qt.AlignLeft,

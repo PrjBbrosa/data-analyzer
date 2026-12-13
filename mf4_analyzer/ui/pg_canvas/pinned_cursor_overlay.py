@@ -5,6 +5,8 @@ not resample DSP, and does not join ``iter_transient_overlay_items``.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from dataclasses import dataclass, replace
 from typing import Callable
 
@@ -50,7 +52,7 @@ _TETHER_Z = 795
 _TETHER_CLEARANCE = 6.0
 _TETHER_STUB = 8.0
 _TETHER_PORT_RADIUS = 2.25
-_TETHER_COLOR = "#607892"
+_TETHER_COLOR = PLOT_COLORS["PLOT_PIN_TETHER"]
 # White-background AA dash composites (offscreen, 2026-09-20): old idle
 # 1.0px/α118 landed at min luminance ~223 on white; 1.5px/α220 lands ~166
 # and 2.0px/α250 ~120. Keep the neutral tether hue; position lines stay
@@ -60,19 +62,19 @@ _TETHER_ACTIVE_WIDTH = 2.0
 _TETHER_IDLE_ALPHA = 220
 _TETHER_ACTIVE_ALPHA = 250
 _TETHER_IDLE_PORT_ALPHA = 200
-_SINGLE_COLOR = "#54749d"
-_A_COLOR = "#2563eb"
-_B_COLOR = "#dc2626"
-_LABEL_COLLAPSED_FILL = "#F8FAFC"
-_LABEL_COLLAPSED_BORDER = "#AAB7C8"
-_LABEL_COLLAPSED_INK = "#56657A"
-_LABEL_OPEN_FILL = "#E5EFFF"
-_LABEL_OPEN_BORDER = "#6592CF"
-_LABEL_OPEN_INK = "#164878"
-_LABEL_ACTIVE_FILL = "#2167C7"
-_LABEL_ACTIVE_BORDER = "#174D98"
-_LABEL_ACTIVE_INK = "#FFFFFF"
-_LABEL_ACTIVE_RING = "#D3E2F7"
+_SINGLE_COLOR = PLOT_COLORS["PLOT_PIN_SINGLE"]
+_A_COLOR = PLOT_COLORS["PLOT_CURSOR_A"]
+_B_COLOR = PLOT_COLORS["PLOT_CURSOR_B"]
+_LABEL_COLLAPSED_FILL = PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_FILL"]
+_LABEL_COLLAPSED_BORDER = PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_EDGE"]
+_LABEL_COLLAPSED_INK = PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_INK"]
+_LABEL_OPEN_FILL = PLOT_COLORS["PLOT_PIN_LABEL_OPEN_FILL"]
+_LABEL_OPEN_BORDER = PLOT_COLORS["PLOT_PIN_LABEL_OPEN_EDGE"]
+_LABEL_OPEN_INK = PLOT_COLORS["PLOT_PIN_LABEL_OPEN_INK"]
+_LABEL_ACTIVE_FILL = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_FILL"]
+_LABEL_ACTIVE_BORDER = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_EDGE"]
+_LABEL_ACTIVE_INK = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_INK"]
+_LABEL_ACTIVE_RING = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_RING"]
 _FAINT_ALPHA = 110
 _HIGHLIGHT_ALPHA = 220
 
@@ -113,7 +115,7 @@ def _extrema_pen(alpha):
     key = int(alpha)
     pen = _EXTREMA_PEN_CACHE.get(key)
     if pen is None:
-        pen = pg.mkPen(QColor(255, 255, 255, key), width=1.0)
+        pen = pg.mkPen(theme_qcolor(PLOT_COLORS["PLOT_BG"], key), width=1.0)
         _EXTREMA_PEN_CACHE[key] = pen
     return pen
 
@@ -1937,7 +1939,7 @@ class PinnedCursorOverlay(_CanvasBackref):
         # makes only the single-record chrome blue; dual A/B keep their own
         # established semantic colours.
         if endpoint_key == "x":
-            color = "#006bea" if highlighted else _SINGLE_COLOR
+            color = PLOT_COLORS["PLOT_PIN_SELECTED"] if highlighted else _SINGLE_COLOR
             width = 2.25 if highlighted else 1.5
             return _pen(color, alpha=255, width=width)
         alpha = _HIGHLIGHT_ALPHA if highlighted else _FAINT_ALPHA

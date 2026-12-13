@@ -6,5 +6,5 @@
 }
 #reviewFileName,
 #reviewPreflight {
-    color: #6b7280;
+    color: {{COCKPIT_REVIEW_FILE_NAME_TEXT}};
 }

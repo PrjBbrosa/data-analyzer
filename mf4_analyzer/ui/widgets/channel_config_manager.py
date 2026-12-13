@@ -52,6 +52,7 @@ from ..channel_config_transfer import (
     parse_transfer,
     serialize_transfer,
 )
+from ...ui_kit.themes.active import DIALOG_COLORS
 
 
 def _display_updated(value: str) -> str:
@@ -928,11 +929,11 @@ class ChannelConfigManagerDialog(QDialog):
                 unit.setToolTip("当前 View 中该通道单位不一致，显示第一个非空单位")
             self.channel_table.setItem(row, 2, unit)
             if self._preview.target_file_count == 0:
-                status, color = "无可用 View", "#64748b"
+                status, color = "无可用 View", DIALOG_COLORS["DIALOG_CHANNEL_CONFIG_NO_VIEW_TEXT"]
             elif self._preview.matches(channel):
-                status, color = "●  已匹配", "#527065"
+                status, color = "●  已匹配", DIALOG_COLORS["DIALOG_CHANNEL_CONFIG_MATCHED_TEXT"]
             else:
-                status, color = "●  缺失", "#956012"
+                status, color = "●  缺失", DIALOG_COLORS["DIALOG_CHANNEL_CONFIG_MISSING_TEXT"]
             match = QTableWidgetItem(status)
             match.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
             match.setForeground(QColor(color))
@@ -960,7 +961,7 @@ class ChannelConfigManagerDialog(QDialog):
             self.channel_table.setCellWidget(row, 4, remove_cell)
             if channel in self._chosen_channels:
                 for column in range(1, 4):
-                    self.channel_table.item(row, column).setBackground(QColor("#edf5ff"))
+                    self.channel_table.item(row, column).setBackground(QColor(DIALOG_COLORS["DIALOG_CHANNEL_CONFIG_CHOSEN_ROW_BG"]))
         self.empty_channels.setVisible(not visible)
         self.channel_table.setVisible(bool(visible))
         selected_visible = sum(1 for name in visible if name in self._chosen_channels)

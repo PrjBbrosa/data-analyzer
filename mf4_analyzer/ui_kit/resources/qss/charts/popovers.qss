@@ -2,24 +2,24 @@
 /* Drawers / popovers */
 QDialog#DrawerSurface,
 QDialog#SheetSurface {
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 12px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 /* A rounded popover fill can ride on an inner QFrame so a translucent shell
  * keeps transparent (not boxed) corners. */
 QFrame#TickDensitySurface {
-    border: 1px solid #b7c8dc;
+    border: 1px solid {{WORKSPACE_TICK_DENSITY_SURFACE_EDGE}};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#TickDensitySurface QLabel#tickDensityTitle {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 13px;
     font-weight: 700;
 }
 QFrame#TickDensitySurface QLabel#tickDensityScope {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
 }
 QFrame#TickDensitySurface QFrame#tickDensityPresetHost {
@@ -50,75 +50,75 @@ QFrame#TickDensitySurface QFrame#tickDensityAxisRow {
     background-color: transparent;
 }
 QFrame#TickDensitySurface QLabel#tickDensityAxisLabel {
-    color: #334155;
+    color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 12px;
     font-weight: 700;
 }
 QFrame#TickDensitySurface QSlider::groove:horizontal {
     height: 5px;
     border-radius: 2px;
-    background-color: #d8e4f5;
+    background-color: {{WORKSPACE_TICK_DENSITY_SURFACE_SLIDER_GROOVE_BG_HORIZONTAL}};
 }
 QFrame#TickDensitySurface QSlider::handle:horizontal {
     width: 14px;
     height: 14px;
     margin: -5px 0;
-    border: 2px solid #0b7af3;
+    border: 2px solid {{WORKSPACE_TICK_DENSITY_SURFACE_SLIDER_HANDLE_EDGE_HORIZONTAL}};
     border-radius: 7px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#TickDensitySurface QSpinBox#tickDensitySpin {
     min-height: 24px;
-    border: 1px solid #dde5f0;
+    border: 1px solid {{WORKSPACE_TICK_DENSITY_SPIN_EDGE}};
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_EMPHASIS_TEXT}};
     font-weight: 700;
 }
 QFrame#TickDensitySurface QPushButton#tickDensityResetButton {
     min-height: 28px;
-    border: 1px solid #dde5f0;
+    border: 1px solid {{WORKSPACE_TICK_DENSITY_RESET_BUTTON_EDGE}};
     border-radius: 6px;
-    background-color: #ffffff;
-    color: #475569;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_BADGE_TEXT}};
     font-size: 12px;
 }
 QFrame#TickDensitySurface QPushButton#tickDensityResetButton:hover {
-    border-color: #b7c8dc;
-    background-color: #f8fbff;
+    border-color: {{WORKSPACE_TICK_DENSITY_RESET_BUTTON_EDGE_HOVER}};
+    background-color: {{WORKSPACE_TICK_DENSITY_RESET_BUTTON_BG_HOVER}};
 }
 
 QDialog#ChartOptionsDialog {
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 12px;
-    background-color: #f5f7fb;
+    background-color: {{SURFACE_MUTED_FILL}};
 }
 
 QDialog#ChartOptionsDialog QLabel#chartOptionsTitle {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 15px;
     font-weight: 700;
     background-color: transparent;
 }
 
 QDialog#ChartOptionsDialog QLabel#chartOptionsSubtitle {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 12px;
     background-color: transparent;
 }
 
 QDialog#ChartOptionsDialog QTabWidget#chartOptionsTabs {
-    background-color: #f5f7fb;
+    background-color: {{SURFACE_MUTED_FILL}};
 }
 
 QDialog#ChartOptionsDialog QTabBar {
-    background-color: #f5f7fb;
+    background-color: {{SURFACE_MUTED_FILL}};
 }
 
 QDialog#ChartOptionsDialog QTabWidget::pane {
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     top: -1px;
 }
 
@@ -126,29 +126,29 @@ QDialog#ChartOptionsDialog QTabBar::tab {
     min-height: 24px;
     padding: 4px 14px;
     margin-right: 4px;
-    border: 1px solid #dfe5ee;
-    border-bottom-color: #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
+    border-bottom-color: {{SURFACE_FIELD_EDGE}};
     border-top-left-radius: 7px;
     border-top-right-radius: 7px;
-    background-color: #f8fafc;
-    color: #475569;
+    background-color: {{WORKSPACE_CHART_OPTIONS_DIALOG_TAB_BAR_TAB_BG}};
+    color: {{SURFACE_BADGE_TEXT}};
     font-weight: 600;
 }
 
 QDialog#ChartOptionsDialog QTabBar::tab:selected {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     color: {{CONTROL_ACCENT_INK}};
-    border-bottom-color: #ffffff;
+    border-bottom-color: {{WORKSPACE_CHART_OPTIONS_DIALOG_TAB_BAR_TAB_EDGE_BOTTOM_SELECTED}};
 }
 
 QDialog#ChartOptionsDialog QFrame#chartOptionsGroup {
     border: 1px solid {{SURFACE_GROUP_BORDER}};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 
 QDialog#ChartOptionsDialog QLabel#chartOptionsGroupTitle {
-    color: #0f2749;
+    color: {{WORKSPACE_CHART_OPTIONS_GROUP_TITLE_TEXT}};
     font-weight: 700;
     background-color: transparent;
 }

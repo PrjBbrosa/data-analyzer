@@ -4,26 +4,26 @@ QToolButton[role="primary"] {
     min-height: {{CONTROL_H_CTA_BUTTON_CONTENT}};
     background-color: qlineargradient(
         x1: 0, y1: 0, x2: 0, y2: 1,
-        stop: 0 {{CONTROL_ACCENT_HI}}, stop: 1 {{CONTROL_ACCENT}}
+        stop: 0 {{CONTROL_PRIMARY_BG_TOP}}, stop: 1 {{CONTROL_PRIMARY_BG}}
     );
-    border-color: {{CONTROL_ACCENT_BORDER}};
-    color: {{CONTROL_SURFACE_TOP}};
+    border-color: {{CONTROL_PRIMARY_BORDER}};
+    color: {{CONTROL_PRIMARY_TEXT}};
 }
 QPushButton[role="primary"]:hover,
 QToolButton[role="primary"]:hover {
-    background-color: {{CONTROL_ACCENT_HI}};
-    border-color: {{CONTROL_ACCENT}};
+    background-color: {{CONTROL_PRIMARY_BG_HOVER}};
+    border-color: {{CONTROL_PRIMARY_HOVER_BORDER}};
 }
 QPushButton[role="primary"]:pressed,
 QToolButton[role="primary"]:pressed {
-    background-color: {{CONTROL_ACCENT_STRONG}};
-    border-color: {{CONTROL_ACCENT_STRONG}};
+    background-color: {{CONTROL_PRIMARY_BG_PRESSED}};
+    border-color: {{CONTROL_PRIMARY_BG_PRESSED}};
 }
 QPushButton[role="primary"]:checked,
 QToolButton[role="primary"]:checked {
-    background-color: {{CONTROL_ACCENT}};
-    border-color: {{CONTROL_ACCENT_BORDER}};
-    color: {{CONTROL_SURFACE_TOP}};
+    background-color: {{CONTROL_PRIMARY_BG}};
+    border-color: {{CONTROL_PRIMARY_BORDER}};
+    color: {{CONTROL_PRIMARY_TEXT}};
 }
 QPushButton[role="primary"]:disabled,
 QToolButton[role="primary"]:disabled {

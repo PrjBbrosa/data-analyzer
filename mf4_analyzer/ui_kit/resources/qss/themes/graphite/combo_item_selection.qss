@@ -1,0 +1,9 @@
+/* Graphite only (follows controls/input_subcontrols.qss).
+ * Qt's combo menu delegate paints the selected row through the combo's own
+ * ::item rule and otherwise falls back to the combo's text-selection color.
+ * Light keeps the two identical; graphite separates the dropdown row
+ * (selection role) from text selection inside inputs (spec §3.3). */
+QComboBox::item:selected {
+    background-color: {{CONTROL_ITEM_SELECTED_BG}};
+    color: {{CONTROL_ITEM_SELECTED_TEXT}};
+}

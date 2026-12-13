@@ -9,39 +9,39 @@
     border: none;
 }
 #dbReferenceEditor[error="true"] {
-    border-color: #dc2626;
-    background-color: #fdf2f2;
+    border-color: {{WORKSPACE_DB_REFERENCE_EDITOR_ERROR_EDGE}};
+    background-color: {{WORKSPACE_DB_REFERENCE_EDITOR_ERROR_BG}};
 }
 #dbReferenceManageButton {
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 8px;
-    background-color: #fafbfc;
-    color: #374151;
+    background-color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_BG}};
+    color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_TEXT}};
 }
 #dbReferenceManageButton:hover {
-    border-color: #b7c4d3;
-    background-color: #eef4fb;
+    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
+    background-color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_BG_HOVER}};
 }
 #dbReferenceManageButton:pressed {
-    background-color: #dbe9fb;
+    background-color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_BG_PRESSED}};
 }
 /* Auto (blue) / Manual (amber) badge — a small 16px circle anchored to the
  * manage button's corner; only ONE extra visual accent (spec §17.2: no
  * second primary-color block besides the existing control blue). Amber
  * reuses the project's existing warning token (#d97706, see toastIcon). */
 #dbReferenceModeBadge {
-    border: 2px solid #ffffff;
+    border: 2px solid {{WORKSPACE_DB_REFERENCE_MODE_BADGE_EDGE}};
     border-radius: 8px;
     background-color: {{CONTROL_ACCENT}};
-    color: #ffffff;
+    color: {{WORKSPACE_DB_REFERENCE_MODE_BADGE_TEXT}};
     font-size: 9px;
     font-weight: 800;
 }
 #dbReferenceModeBadge[mode="manual"] {
-    background-color: #d97706;
+    background-color: {{WORKSPACE_DB_REFERENCE_MODE_BADGE_MANUAL_BG}};
 }
 #dbReferenceSourceLabel {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     background-color: transparent;
 }

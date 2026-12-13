@@ -14,6 +14,8 @@ from PyQt5.QtWidgets import (
 
 from .commands import _GeometryCommand, _MoveCommand
 from .items import _ArrowAnnotationItem
+from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_qcolor
 
 
 class _MarkupGraphicsView(QGraphicsView):
@@ -150,10 +152,10 @@ class _MarkupGraphicsView(QGraphicsView):
         self._rubber_origin = QPointF(point)
         band = QGraphicsRectItem()
         band.setData(0, "rubber_band")
-        pen = QPen(QColor("#1769e0"), 1, Qt.DashLine)
+        pen = QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_CROP_EDGE"]), 1, Qt.DashLine)
         pen.setCosmetic(True)
         band.setPen(pen)
-        band.setBrush(QBrush(QColor(23, 105, 224, 28)))
+        band.setBrush(QBrush(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_MARKUP_RUBBER_BAND_FILL"], 28)))
         band.setZValue(70)
         band.setAcceptedMouseButtons(Qt.NoButton)
         band.setFlag(QGraphicsItem.ItemIsSelectable, False)
@@ -422,8 +424,8 @@ class _MarkupGraphicsView(QGraphicsView):
         # Dash stays on the crop box and the rubber band only.
         if tool == "crop":
             item = QGraphicsRectItem(QRectF(point, point))
-            item.setPen(QPen(QColor("#1769e0"), 1, Qt.DashLine))
-            item.setBrush(QBrush(QColor(23, 105, 224, 38)))
+            item.setPen(QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_CROP_EDGE"]), 1, Qt.DashLine))
+            item.setBrush(QBrush(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_MARKUP_CROP_FILL"], 38)))
         elif tool == "rect":
             item = QGraphicsRectItem(QRectF(point, point))
             item.setPen(self._editor._pen())

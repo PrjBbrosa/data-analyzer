@@ -49,6 +49,7 @@ from ....signal.analysis_defaults import (
     DEFAULT_FFT_T_WIN_S,
     normalize_overlap_fraction,
 )
+from ....ui_kit.themes.active import BATCH_COLORS
 
 
 _METHODS: tuple[tuple[str, str], ...] = (
@@ -552,10 +553,10 @@ class _GroupingCard(QPushButton):
         return painted_semantic_hex(self._COLORS[index], enabled=self.isEnabled())
 
     def _draw_frame(self, painter: QPainter, rect: QRectF) -> None:
-        painter.setPen(QPen(QColor("#c9d6e5"), 1))
-        painter.setBrush(QColor("#ffffff"))
+        painter.setPen(QPen(QColor(BATCH_COLORS["BATCH_GROUPING_PREVIEW_EDGE"]), 1))
+        painter.setBrush(QColor(BATCH_COLORS["BATCH_GROUPING_PREVIEW_BG"]))
         painter.drawRoundedRect(rect, 2, 2)
-        painter.setPen(QPen(QColor("#e3e9f1"), 1))
+        painter.setPen(QPen(QColor(BATCH_COLORS["BATCH_GROUPING_PREVIEW_DIVIDER"]), 1))
         painter.drawLine(
             QPointF(rect.left() + 4, rect.center().y()),
             QPointF(rect.right() - 4, rect.center().y()),
@@ -581,8 +582,8 @@ class _GroupingCard(QPushButton):
         self._draw_frame(painter, rect)
         painter.setFont(QFont(self.font().family(), 6, QFont.Bold))
         tag = "F1" if self._mode == "source" else "S1"
-        painter.setPen(QPen(QColor(painted_semantic_hex("#c8dbf7", enabled=enabled)), 1))
-        painter.setBrush(QColor(painted_semantic_hex("#eaf2ff", enabled=enabled)))
+        painter.setPen(QPen(QColor(painted_semantic_hex(BATCH_COLORS["BATCH_GROUPING_PREVIEW_TAG_EDGE"], enabled=enabled)), 1))
+        painter.setBrush(QColor(painted_semantic_hex(BATCH_COLORS["BATCH_GROUPING_PREVIEW_TAG_BG"], enabled=enabled)))
         tag_rect = QRectF(rect.left() + 4, rect.top() + 4, 19, 11)
         painter.drawRoundedRect(tag_rect, 2, 2)
         painter.setPen(QColor(painted_state_hex(
@@ -603,14 +604,14 @@ class _GroupingCard(QPushButton):
         if self._mode == "source":
             for index, label in enumerate(self.preview_row_labels()):
                 if index:
-                    painter.setPen(QPen(QColor("#d8e2ee"), 0.8, Qt.DotLine))
+                    painter.setPen(QPen(QColor(BATCH_COLORS["BATCH_GROUPING_PREVIEW_ROW_DIVIDER"]), 0.8, Qt.DotLine))
                     divider_y = rows_top + index * row_height
                     painter.drawLine(
                         QPointF(rect.left() + 4, divider_y),
                         QPointF(rect.right() - 4, divider_y),
                     )
                 row_top = rows_top + index * row_height
-                painter.setPen(QColor("#607087"))
+                painter.setPen(QColor(BATCH_COLORS["BATCH_GROUPING_PREVIEW_ROW_LABEL"]))
                 painter.drawText(
                     QRectF(rect.left() + 4, row_top, 14, row_height),
                     Qt.AlignLeft | Qt.AlignVCenter, label,
@@ -632,14 +633,14 @@ class _GroupingCard(QPushButton):
             painter.setBrush(QColor(self._category_hex(index)))
             painter.setPen(Qt.NoPen)
             painter.drawEllipse(QPointF(legend_x, rect.top() + 9), 2, 2)
-            painter.setPen(QColor("#607087"))
+            painter.setPen(QColor(BATCH_COLORS["BATCH_GROUPING_PREVIEW_ROW_LABEL"]))
             painter.drawText(QRectF(legend_x + 3, rect.top() + 4, 15, 9), Qt.AlignLeft, label)
         # The legend dots above are filled, so drop their brush before stroking
         # the lanes; otherwise every lane is flooded with the last dot's colour.
         painter.setBrush(Qt.NoBrush)
         for index, _label in enumerate(self.preview_row_labels()):
             if index:
-                painter.setPen(QPen(QColor("#d8e2ee"), 0.8, Qt.DotLine))
+                painter.setPen(QPen(QColor(BATCH_COLORS["BATCH_GROUPING_PREVIEW_ROW_DIVIDER"]), 0.8, Qt.DotLine))
                 divider_y = rows_top + index * row_height
                 painter.drawLine(
                     QPointF(rect.left() + 4, divider_y),
@@ -669,14 +670,14 @@ class _GroupingCard(QPushButton):
             enabled=enabled,
             checked=checked,
             accent=PAINTED_GROUPING_RADIO,
-            idle="#9caec4",
+            idle=BATCH_COLORS["BATCH_GROUPING_RADIO_IDLE"],
             disabled_checked=CONTROL_COLORS["CONTROL_ACCENT_LINE_SOFT"],
         )
         title_ink = painted_state_hex(
             enabled=enabled,
             checked=checked,
             accent=PAINTED_GROUPING_TITLE,
-            idle="#172033",
+            idle=BATCH_COLORS["BATCH_GROUPING_TITLE_IDLE"],
         )
         formula_ink = painted_state_hex(
             enabled=enabled,
@@ -689,7 +690,7 @@ class _GroupingCard(QPushButton):
 
         content = QRectF(self.rect()).adjusted(8, 7, -8, -7)
         radio_rect = QRectF(content.left(), content.top() + 1, 13, 13)
-        painter.setBrush(QColor("#ffffff"))
+        painter.setBrush(QColor(BATCH_COLORS["BATCH_GROUPING_RADIO_BG"]))
         painter.setPen(QPen(QColor(radio_ink), 1))
         painter.drawEllipse(radio_rect)
         if checked:

@@ -5,8 +5,8 @@ QFrame#cockpitToolbarBand {
     min-height: 50px;
     max-height: 50px;
     padding: 0;
-    border-bottom: 1px solid #eef2f7;
-    background-color: #ffffff;
+    border-bottom: 1px solid {{SURFACE_HAIRLINE}};
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#cockpitToolbarBand QPushButton,
 QFrame#cockpitToolbarBand QToolButton {
@@ -24,7 +24,7 @@ QFrame#cockpitToolbarBand QPushButton[cockpitAction="connect"] {
     border-radius: 8px;
     background-color: {{CONTROL_ACCENT}};
     border-color: {{CONTROL_ACCENT}};
-    color: #ffffff;
+    color: {{COCKPIT_TOOLBAR_CONNECT_TEXT}};
     font-size: 13px;
 }
 QFrame#cockpitToolbarBand QPushButton[cockpitAction="record"],
@@ -33,9 +33,9 @@ QFrame#cockpitToolbarBand QPushButton[cockpitAction="stop"] {
     max-height: 32px;
     padding: 0 18px;
     border-radius: 8px;
-    background-color: #dc2626;
-    border-color: #dc2626;
-    color: #ffffff;
+    background-color: {{COCKPIT_TOOLBAR_RECORD_BG}};
+    border-color: {{COCKPIT_TOOLBAR_RECORD_EDGE}};
+    color: {{COCKPIT_TOOLBAR_RECORD_TEXT}};
     font-size: 13px;
 }
 QFrame#cockpitToolbarBand QPushButton[cockpitAction="disabled"] {
@@ -43,9 +43,9 @@ QFrame#cockpitToolbarBand QPushButton[cockpitAction="disabled"] {
     max-height: 32px;
     padding: 0 18px;
     border-radius: 8px;
-    color: #94a3b8;
-    background-color: #f5f7fb;
-    border-color: #eef2f7;
+    color: {{SURFACE_DISABLED_TEXT}};
+    background-color: {{SURFACE_MUTED_FILL}};
+    border-color: {{SURFACE_HAIRLINE}};
 }
 QWidget#cockpitToolbarSpacer {
     background-color: transparent;
@@ -56,7 +56,7 @@ QFrame#cockpitToolbarSeparator {
     max-width: 1px;
     min-height: 22px;
     max-height: 22px;
-    background-color: #dfe5ee;
+    background-color: {{COCKPIT_TOOLBAR_SEPARATOR_BG}};
     border: none;
 }
 QToolButton#cockpitSettingsButton {
@@ -72,10 +72,10 @@ QLabel#cockpitTransportStatusChip {
     min-height: 30px;
     max-height: 30px;
     padding: 0 10px;
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 7px;
-    background-color: #f8fafc;
-    color: #64748b;
+    background-color: {{COCKPIT_TRANSPORT_STATUS_CHIP_BG}};
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 12px;
     font-weight: 700;
 }
@@ -85,9 +85,9 @@ QLabel#cockpitTransportStatusChip[transportState="unconfigured"] {
     color: {{SURFACE_WARNING_STRONG_TEXT}};
 }
 QLabel#cockpitTransportStatusChip[transportState="configured"] {
-    background-color: #e9fbf3;
-    border-color: #a7f3d0;
-    color: #065f46;
+    background-color: {{COCKPIT_TRANSPORT_STATUS_CHIP_CONFIGURED_BG}};
+    border-color: {{COCKPIT_TRANSPORT_STATUS_CHIP_CONFIGURED_EDGE}};
+    color: {{COCKPIT_TRANSPORT_STATUS_CHIP_CONFIGURED_TEXT}};
 }
 
 QFrame#cockpitSelector,
@@ -98,9 +98,9 @@ QPushButton#cockpitSelectorOutput {
     min-height: 28px;
     max-height: 28px;
     padding: 0;
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     text-align: left;
 }
 QFrame#cockpitSelector:hover,
@@ -108,21 +108,21 @@ QFrame#cockpitSelectorA2l:hover,
 QFrame#cockpitSelectorOutput:hover,
 QPushButton#cockpitSelectorA2l:hover,
 QPushButton#cockpitSelectorOutput:hover {
-    border-color: #b7c4d3;
-    background-color: #fbfdff;
+    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
+    background-color: {{COCKPIT_SELECTOR_BG_HOVER}};
 }
 QFrame#cockpitSelector:disabled,
 QPushButton#cockpitSelectorOutput:disabled {
-    color: #94a3b8;
-    background-color: #f8fafc;
-    border-color: #eef2f7;
+    color: {{SURFACE_DISABLED_TEXT}};
+    background-color: {{COCKPIT_SELECTOR_BG_DISABLED}};
+    border-color: {{SURFACE_HAIRLINE}};
 }
 QFrame#cockpitSelector QLabel#cockpitSelectorKey,
 QFrame#cockpitSelectorA2l QLabel#cockpitSelectorKey,
 QFrame#cockpitSelectorOutput QLabel#cockpitSelectorKey,
 QPushButton#cockpitSelectorA2l QLabel#cockpitSelectorKey,
 QPushButton#cockpitSelectorOutput QLabel#cockpitSelectorKey {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }
@@ -131,13 +131,13 @@ QFrame#cockpitSelectorA2l QLabel#cockpitSelectorValue,
 QFrame#cockpitSelectorOutput QLabel#cockpitSelectorValue,
 QPushButton#cockpitSelectorA2l QLabel#cockpitSelectorValue,
 QPushButton#cockpitSelectorOutput QLabel#cockpitSelectorValue {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 600;
 }
 QPushButton#cockpitSelectorA2l QLabel#cockpitSelectorCaret,
 QPushButton#cockpitSelectorOutput QLabel#cockpitSelectorCaret {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 10px;
 }
 
@@ -174,22 +174,22 @@ QLabel#cockpitRecIndicator {
     min-height: 32px;
     max-height: 32px;
     padding: 0 14px;
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 8px;
-    background-color: #f8fafc;
-    color: #64748b;
+    background-color: {{COCKPIT_REC_INDICATOR_BG}};
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 13px;
     font-weight: 700;
 }
 QLabel#cockpitRecIndicator[recState="off"] {
-    background-color: #f8fafc;
-    border-color: #dfe5ee;
-    color: #64748b;
+    background-color: {{COCKPIT_REC_INDICATOR_OFF_BG}};
+    border-color: {{SURFACE_FIELD_EDGE}};
+    color: {{SURFACE_CAPTION_TEXT}};
 }
 QLabel#cockpitRecIndicator[recState="recording"] {
-    background-color: #fef2f2;
-    border-color: #fecaca;
-    color: #b91c1c;
+    background-color: {{COCKPIT_REC_INDICATOR_RECORDING_BG}};
+    border-color: {{COCKPIT_REC_INDICATOR_RECORDING_EDGE}};
+    color: {{COCKPIT_REC_INDICATOR_RECORDING_TEXT}};
 }
 QLabel#cockpitRecIndicator[recState="warn"] {
     background-color: {{SURFACE_WARNING_BG}};
@@ -197,7 +197,7 @@ QLabel#cockpitRecIndicator[recState="warn"] {
     color: {{SURFACE_WARNING_STRONG_TEXT}};
 }
 QLabel#cockpitRecIndicator[recState="error"] {
-    background-color: #fee2e2;
-    border-color: #fca5a5;
-    color: #991b1b;
+    background-color: {{COCKPIT_REC_INDICATOR_ERROR_BG}};
+    border-color: {{COCKPIT_REC_INDICATOR_ERROR_EDGE}};
+    color: {{COCKPIT_REC_INDICATOR_ERROR_TEXT}};
 }

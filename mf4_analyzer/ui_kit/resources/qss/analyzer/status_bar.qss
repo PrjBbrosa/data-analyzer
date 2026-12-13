@@ -1,8 +1,8 @@
 
 QStatusBar#surfaceStatusBar {
-    background-color: #ffffff;
-    color: #64748b;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_CAPTION_TEXT}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 8px;
 }
 
@@ -23,19 +23,19 @@ QStatusBar#surfaceStatusBar QLabel#plotRiskLabel {
 }
 
 QStatusBar#surfaceStatusBar QLabel#plotRiskLabel[riskLevel="warning"] {
-    color: #8a4b00;
-    background-color: #fff7df;
+    color: {{WORKSPACE_PLOT_RISK_LABEL_WARNING_TEXT}};
+    background-color: {{WORKSPACE_PLOT_RISK_LABEL_WARNING_BG}};
     border-width: 1px;
     border-style: solid;
-    border-color: #f0c56a;
+    border-color: {{WORKSPACE_PLOT_RISK_LABEL_WARNING_EDGE}};
 }
 
 QStatusBar#surfaceStatusBar QLabel#plotRiskLabel[riskLevel="danger"] {
-    color: #b42318;
-    background-color: #fef2f2;
+    color: {{WORKSPACE_PLOT_RISK_LABEL_DANGER_TEXT}};
+    background-color: {{WORKSPACE_PLOT_RISK_LABEL_DANGER_BG}};
     border-width: 1px;
     border-style: solid;
-    border-color: #f3a7a0;
+    border-color: {{WORKSPACE_PLOT_RISK_LABEL_DANGER_EDGE}};
 }
 
 QStatusBar#surfaceStatusBar QWidget#computeProgressWidget {
@@ -46,7 +46,7 @@ QStatusBar#surfaceStatusBar QWidget#computeProgressWidget {
 }
 
 QStatusBar#surfaceStatusBar QLabel#computeProgressLabel {
-    color: #4b5f78;
+    color: {{WORKSPACE_COMPUTE_PROGRESS_LABEL_TEXT}};
     font-size: 12px;
     font-weight: 600;
     /* Qt QSS: combined flag values in qproperty-* MUST be quoted. Unquoted
@@ -67,14 +67,14 @@ QStatusBar#surfaceStatusBar QProgressBar#computeProgressBar {
     max-width: 160px;
     min-height: 8px;
     max-height: 8px;
-    border: 1px solid #c9d8ea;
+    border: 1px solid {{WORKSPACE_COMPUTE_PROGRESS_BAR_EDGE}};
     border-radius: 4px;
-    background-color: #eef4fb;
+    background-color: {{WORKSPACE_COMPUTE_PROGRESS_BAR_BG}};
 }
 
 QStatusBar#surfaceStatusBar QProgressBar#computeProgressBar::chunk {
     border-radius: 4px;
-    background-color: #1a7be8;
+    background-color: {{WORKSPACE_COMPUTE_PROGRESS_BAR_CHUNK_BG}};
 }
 
 QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
@@ -84,30 +84,30 @@ QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
     background-color: transparent;
     border-width: 1px;
     border-style: solid;
-    border-color: #c9d8ea;
+    border-color: {{WORKSPACE_COMPUTE_PROGRESS_CANCEL_EDGE}};
     border-radius: 5px;
-    color: #2a3f5b;
+    color: {{WORKSPACE_COMPUTE_PROGRESS_CANCEL_TEXT}};
     font-size: 12px;
     font-weight: 600;
 }
 
 QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel:disabled {
-    color: #94a3b8;
-    border-color: #e2e8f0;
+    color: {{SURFACE_DISABLED_TEXT}};
+    border-color: {{SURFACE_SOFT_DIVIDER}};
 }
 
 /* The import dialog is not in the status bar, so the selector above does
    not apply. QStyleSheetStyle otherwise paints the groove and the chunk
    the same white as the dialog, and busy cannot be told from 100%. */
 QProgressBar#importProgressBar {
-    border: 1px solid #c9d8ea;
+    border: 1px solid {{WORKSPACE_IMPORT_PROGRESS_BAR_EDGE}};
     border-radius: 4px;
-    background-color: #eef4fb;
+    background-color: {{WORKSPACE_IMPORT_PROGRESS_BAR_BG}};
 }
 
 QProgressBar#importProgressBar::chunk {
     border-radius: 3px;
-    background-color: #1a7be8;
+    background-color: {{WORKSPACE_IMPORT_PROGRESS_BAR_CHUNK_BG}};
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
@@ -117,16 +117,16 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
     background-color: transparent;
     border: none;
     border-radius: 5px;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-weight: 700;
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover {
-    background-color: #f5f7fb;
+    background-color: {{SURFACE_MUTED_FILL}};
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:pressed {
-    background-color: #eef2f7;
+    background-color: {{SURFACE_SUBTLE_BG}};
 }
 
 /* 软件说明 icon, left of the version/update affordance. */
@@ -140,9 +140,9 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton {
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:hover {
-    background-color: #f5f7fb;
+    background-color: {{SURFACE_MUTED_FILL}};
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:pressed {
-    background-color: #eef2f7;
+    background-color: {{SURFACE_SUBTLE_BG}};
 }

@@ -49,6 +49,8 @@ from .widgets_common import (
     extract_ref_strings,
     make_ref_mime,
 )
+from ....ui_kit.themes.active import DECORATIVE_EFFECTS, ULTRAVIEW_COLORS
+from ....ui_kit.theme_paint import theme_qcolor
 
 # The library stays a narrow on-canvas overlay.  ``UltraViewPage`` imports the
 # default instead of carrying a second geometry literal, so this is the one
@@ -56,8 +58,8 @@ from .widgets_common import (
 LIBRARY_DEFAULT_WIDTH = 360
 LIBRARY_MAX_WIDTH = 400
 LIBRARY_MODE_GROUPS = "groups"
-_LIBRARY_PIN_REST = QColor("#6B7D8E")
-_LIBRARY_PIN_ACTIVE = QColor("#3E709C")
+_LIBRARY_PIN_REST = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_PIN_REST"])
+_LIBRARY_PIN_ACTIVE = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_PIN_ACTIVE"])
 
 # View-library geometry. Every value below is an **outer-frame** height, QSS
 # stroke included. Qt's `min-height` is content-box, so the matching rule in
@@ -204,12 +206,13 @@ class LibraryRowWidget(QFrame):
         if (self.property("selected") == "true") != selected:
             _set_flag(self, "selected", selected)
         effect = self.graphicsEffect()
-        if selected:
+        # Graphite marks selection with the QSS state alone: no soft shadow (spec §3.3).
+        if selected and DECORATIVE_EFFECTS:
             if effect is None:
                 shadow = QGraphicsDropShadowEffect(self)
                 shadow.setBlurRadius(10)
                 shadow.setOffset(0, 2)
-                shadow.setColor(QColor(62, 112, 145, 52))
+                shadow.setColor(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_SELECTED_SHADOW"], 52))
                 self.setGraphicsEffect(shadow)
             return
         if effect is not None:

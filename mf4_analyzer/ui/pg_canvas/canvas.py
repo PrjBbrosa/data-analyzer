@@ -52,6 +52,8 @@ from __future__ import annotations
 # R7: pin the Qt binding before pyqtgraph runs its own probe. Setdefault
 # (not setitem) so the user can override this from the environment when
 # debugging.
+from mf4_analyzer.ui._color_utils import PLACEHOLDER_CURVE_COLOR
+from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
 import os as _os
 _os.environ.setdefault("PYQTGRAPH_QT_LIB", "PyQt5")
 
@@ -134,7 +136,9 @@ from mf4_analyzer.ui.pg_canvas.viewbox import (
 from mf4_analyzer.ui.pg_canvas import renderer as _renderer
 from mf4_analyzer.ui.pg_canvas.overlay_axes import OverlayAxisManager
 from mf4_analyzer.ui_kit.axis_metrics import pin_left_axes_to_common_width
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from mf4_analyzer.ui.axis_group_palette import axis_group_color
+from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color
 from mf4_analyzer.ui.pg_canvas.native_axes import tag_axis_group
 from mf4_analyzer.ui.pg_canvas.quality import (
     QualityManager,
@@ -438,7 +442,7 @@ class TimeDomainCanvasPG(QWidget):
         self._empty_hint_text = ""
         # Quiet background to match the matplotlib CHART_FACE; the actual
         # chart surface stays white.
-        self._glw.setBackground("#ffffff")
+        self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
         # Enlarge the drawing area: pyqtgraph's central layout defaults to a
         # 9px outer gutter + 8px inter-row spacing, which is wasted chrome.
         # Axis tick text lives in each PlotItem's own reserved band (not this
@@ -861,7 +865,7 @@ class TimeDomainCanvasPG(QWidget):
             )
             label = pg.TextItem(
                 html=(
-                    f'<span style="color:#64748b;font-size:11pt">{escaped}</span>'
+                    f'<span style="color:{PLOT_COLORS["PLOT_EMPTY_TEXT"]};font-size:11pt">{escaped}</span>'
                 ),
                 anchor=(0.5, 0.5),
             )
@@ -884,7 +888,7 @@ class TimeDomainCanvasPG(QWidget):
             handle, is_bottom=is_bottom,
         )
         self._subplot_label_specs.append(
-            (handle, name or reason, "#9aa0a6", "")
+            (handle, name or reason, PLACEHOLDER_CURVE_COLOR, "")
         )
 
     def plot_channels(
@@ -1905,12 +1909,12 @@ class TimeDomainCanvasPG(QWidget):
             return
         if self._cursor.ax is not None:
             a_items = self._ensure_cursor_items(
-                "_cursor_a_items", color="#2563eb", width=1.1
+                "_cursor_a_items", color=PLOT_COLORS["PLOT_CURSOR_A"], width=1.1
             )
             self._set_cursor_items_pos(a_items, self._cursor.ax)
         if self._cursor.bx is not None:
             b_items = self._ensure_cursor_items(
-                "_cursor_b_items", color="#dc2626", width=1.1
+                "_cursor_b_items", color=PLOT_COLORS["PLOT_CURSOR_B"], width=1.1
             )
             self._set_cursor_items_pos(b_items, self._cursor.bx)
         self._emit_dual_cursor_html()
@@ -3838,7 +3842,7 @@ class TimeDomainCanvasPG(QWidget):
         hint = pg.LabelItem(justify="center")
         hint.setText(
             self._empty_hint_text,
-            color="#64748b",
+            color=PLOT_COLORS["PLOT_EMPTY_TEXT"],
             size="12pt",
         )
         self._glw.addItem(hint, row=0, col=0)
@@ -5186,16 +5190,17 @@ class TimeDomainCanvasPG(QWidget):
                     label_text = f"{str(name)}{unit_suffix}"
                 text_item = pg.TextItem(
                     text=f"● {label_text}",
-                    color=pg.mkColor(color),
+                    color=pg.mkColor(display_data_color(color)),
                     anchor=(0, 0),
-                    fill=pg.mkBrush(255, 255, 255, 220),
-                    border=pg.mkPen(color=color, width=0.8),
+                    fill=pg.mkBrush(theme_qcolor(PLOT_COLORS["PLOT_LABEL_FILL"], 220)),
+                    border=pg.mkPen(color=display_data_color(color), width=0.8),
                 )
                 _apply_pg_text_item_font(text_item)
                 if shared:
                     text_item.setHtml("".join(
                         '<p style="margin:0; color:{}; white-space:pre">● {}{}</p>'.format(
-                            pg.mkColor(member_color).name(), escape(str(member_name)),
+                            pg.mkColor(display_data_color(member_color)).name(),
+                            escape(str(member_name)),
                             escape(f" ({member_unit})") if member_unit else "",
                         )
                         for member_name, member_color, member_unit in members

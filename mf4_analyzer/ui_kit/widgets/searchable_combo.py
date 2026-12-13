@@ -17,6 +17,7 @@ from PyQt5.QtGui import QColor, QFont
 from PyQt5.QtWidgets import QComboBox, QCompleter, QStyledItemDelegate, QStyle
 
 from ..combo_popup_shell import prepare_combo_popup
+from ..themes.active import WORKSPACE_COLORS
 
 
 _TOKEN_SPLIT_RE = re.compile(r"[\s_\-:./\\|,;()[\]{}]+")
@@ -177,11 +178,11 @@ class _FuzzyCompleter(QCompleter):
 class _TwoLineChannelDelegate(QStyledItemDelegate):
     ROW_HEIGHT = 48
     # Class-level color constants — avoid per-row QColor() in paint().
-    _MAIN_COLOR = QColor("#111827")
-    _META_COLOR = QColor("#64748b")
-    _HIGHLIGHT_COLOR = QColor("#0b73e7")
-    _META_SELECTED = QColor("#dbeafe")
-    _HIGHLIGHT_SELECTED = QColor("#bfdbfe")
+    _MAIN_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MAIN_TEXT"])
+    _META_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_META_TEXT"])
+    _HIGHLIGHT_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MATCH_TEXT"])
+    _META_SELECTED = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_META_SELECTED_TEXT"])
+    _HIGHLIGHT_SELECTED = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MATCH_SELECTED_TEXT"])
 
     def sizeHint(self, option, index):
         size = super().sizeHint(option, index)

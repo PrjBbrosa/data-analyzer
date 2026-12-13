@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import os
 import stat
@@ -23,6 +24,9 @@ from typing import Any
 from PyQt5.QtCore import QBuffer, QIODevice, QThread
 from PyQt5.QtGui import QImage, QImageReader
 from PyQt5.QtWidgets import QApplication
+
+from mf4_analyzer.theme_choice import DEFAULT_THEME, THEME_IDS
+from mf4_analyzer.ui_kit.themes.active import THEME_ID
 
 from ...ultraview_state import PreviewMeta, UltraViewRef, parse_ref_payload
 from .preview_store import (
@@ -44,6 +48,11 @@ MAX_SIDECAR_ARCHIVE_BYTES = 64 * 1024 * 1024
 MAX_SIDECAR_MANIFEST_BYTES = 1024 * 1024
 MAX_SIDECAR_COMPRESSION_RATIO = 100
 _MIN_VALID_EDGE = 8
+# Spec §3.4: a preview PNG keeps the theme it was captured in; it is not
+# repainted. Entries saved before the field existed were Precision Light.
+_LEGACY_PREVIEW_THEME = DEFAULT_THEME
+
+logger = logging.getLogger(__name__)
 _HEX_DIGEST_LENGTH = 64
 
 
@@ -83,6 +92,8 @@ class SidecarImagePayload:
     meta: PreviewMeta
     width: int
     height: int
+    # Theme the PNG was captured in; publish refuses any other theme.
+    theme: str = _LEGACY_PREVIEW_THEME
 
 
 @dataclass(frozen=True)
@@ -91,6 +102,9 @@ class SidecarOpenResult:
     images: tuple[SidecarImagePayload, ...]
     rejected_refs: tuple[UltraViewRef, ...]
     warnings: tuple[SidecarWarning, ...] = ()
+    # Valid entries captured in another (or an unknown) theme. They are not
+    # an error: the card shows its empty state until a fresh capture lands.
+    theme_skipped_refs: tuple[UltraViewRef, ...] = ()
 
 
 class _SidecarRejected(ValueError):
@@ -267,6 +281,9 @@ def _record_entry(record: PreviewRecord) -> tuple[dict[str, Any], bytes]:
                 "title": record.title,
                 "source_summary": record.source_summary,
                 "tab_color": record.tab_color,
+                # The store only holds captures of this process's theme:
+                # sidecar entries of another theme are refused before publish.
+                "theme": THEME_ID,
             },
             "width": width,
             "height": height,
@@ -536,6 +553,14 @@ def _parse_meta(ref: UltraViewRef, raw: object) -> PreviewMeta:
     )
 
 
+def _entry_theme(raw_meta: object) -> str | None:
+    """Theme id of one entry; legacy when absent, ``None`` when unknown."""
+    if not isinstance(raw_meta, Mapping) or "theme" not in raw_meta:
+        return _LEGACY_PREVIEW_THEME
+    value = raw_meta.get("theme")
+    return value if isinstance(value, str) and value in THEME_IDS else None
+
+
 @dataclass(frozen=True)
 class _ManifestEntry:
     ref: UltraViewRef
@@ -546,6 +571,7 @@ class _ManifestEntry:
     height: int
     byte_count: int
     sha256: str
+    theme: str | None
 
 
 def _parse_manifest(
@@ -605,6 +631,7 @@ def _parse_manifest(
                 height=height,
                 byte_count=byte_count,
                 sha256=sha256,
+                theme=_entry_theme(raw_entry.get("meta")),
             )
         )
         seen_refs.add(ref)
@@ -645,6 +672,8 @@ def _decode_png(image_bytes: bytes, *, width: int, height: int) -> QImage:
 
 def publish_sidecar_image(store: PreviewStore, payload: SidecarImagePayload) -> None:
     """Decode one validated PNG onto the GUI thread and publish it."""
+    if payload.theme != THEME_ID:
+        raise _SidecarRejected("preview_theme_mismatch", str(payload.theme))
     image = _decode_png(payload.image_bytes, width=payload.width, height=payload.height)
     if not store.publish(
         payload.ref,
@@ -694,8 +723,12 @@ def open_preview_sidecar(
             images: list[SidecarImagePayload] = []
             rejected: list[UltraViewRef] = []
             warnings: list[SidecarWarning] = []
+            theme_skipped: list[UltraViewRef] = []
             for entry in entries:
                 if entry.ref not in wanted:
+                    continue
+                if entry.theme != THEME_ID:
+                    theme_skipped.append(entry.ref)
                     continue
                 try:
                     image_bytes = archive.read(entry.image)
@@ -712,6 +745,7 @@ def open_preview_sidecar(
                             meta=entry.meta,
                             width=entry.width,
                             height=entry.height,
+                            theme=entry.theme,
                         )
                     )
                 except (OSError, RuntimeError, _SidecarRejected) as exc:
@@ -722,11 +756,18 @@ def open_preview_sidecar(
                         _warning(code, detail, ref=entry.ref, path=archive_path)
                     )
                     continue
+            if theme_skipped:
+                logger.info(
+                    "UltraView preview sidecar: %d preview(s) captured in another "
+                    "theme stay unpublished until recaptured (current %s)",
+                    len(theme_skipped), THEME_ID,
+                )
             return SidecarOpenResult(
                 True,
                 tuple(images),
                 tuple(rejected),
                 tuple(warnings),
+                tuple(theme_skipped),
             )
     except (OSError, zipfile.BadZipFile, _SidecarRejected) as exc:
         code = exc.code if isinstance(exc, _SidecarRejected) else "sidecar_invalid"

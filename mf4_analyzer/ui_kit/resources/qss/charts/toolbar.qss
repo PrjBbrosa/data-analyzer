@@ -8,7 +8,7 @@ QToolButton#chartToolbarEdgeButton {
     padding: 0;
     border: 1px solid {{CHART_EDGE_BORDER}};
     border-radius: 7px;
-    background-color: #f8fbff;
+    background-color: {{CHART_EDGE_BUTTON_BG}};
     color: {{CHART_EDGE_TEXT}};
     font-size: 17px;
     font-weight: 700;
@@ -36,8 +36,8 @@ QWidget#chartToolbar {
 QLabel#timeAxisProvenanceChip {
     padding: 2px 8px;
     border-radius: 9px;
-    color: #33425c;
-    background-color: #eef2f7;
+    color: {{CHART_CHIP_TEXT}};
+    background-color: {{SURFACE_SUBTLE_BG}};
     font-size: 9px;
     font-weight: 700;
 }
@@ -46,31 +46,31 @@ QWidget#chartToolbar QToolButton {
     padding: 2px 4px;
 }
 QWidget#chartToolbar QToolButton#chartTickDensityButton {
-    color: #334155;
-    border: 1px solid #b7c8dc;
+    color: {{SURFACE_SECONDARY_TEXT}};
+    border: 1px solid {{CHART_TICK_BUTTON_EDGE}};
     border-radius: 7px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     padding: 0;
 }
 QWidget#chartToolbar QToolButton#chartTickDensityButton:hover {
-    color: #0b7af3;
-    border-color: #0b7af3;
+    color: {{CHART_TICK_BUTTON_HOVER}};
+    border-color: {{CHART_TICK_BUTTON_HOVER}};
     background-color: {{SURFACE_SELECTED_BG}};
 }
 QWidget#chartToolbar QToolButton#chartTickDensityButton:pressed,
 QWidget#chartToolbar QToolButton#chartTickDensityButton:focus,
 QWidget#chartToolbar QToolButton#chartTickDensityButton:checked {
-    color: #334155;
-    border-color: #b7c8dc;
-    background-color: #ffffff;
+    color: {{SURFACE_SECONDARY_TEXT}};
+    border-color: {{CHART_TICK_BUTTON_EDGE}};
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton {
-    color: #334155;
+    color: {{SURFACE_SECONDARY_TEXT}};
     border-width: 1px;
     border-style: solid;
-    border-color: #cbd5e1;
+    border-color: {{SURFACE_STRONG_HAIRLINE}};
     border-radius: 7px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     padding: 0;
 }
 QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton:hover {
@@ -79,7 +79,7 @@ QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton:hover {
     background-color: {{SURFACE_SELECTED_BG}};
 }
 QWidget#chartToolbar QToolButton:disabled {
-    border: 1px solid #e5eaf2;
+    border: 1px solid {{CHART_TOOL_DISABLED_EDGE}};
     border-radius: 6px;
-    background-color: #f8fafc;
+    background-color: {{CHART_TOOL_DISABLED_BG}};
 }

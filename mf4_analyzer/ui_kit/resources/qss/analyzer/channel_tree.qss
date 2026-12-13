@@ -4,10 +4,10 @@
  * insets from visualRect. Non-zero QSS padding made macOS selected
  * checkable rows shift relative to siblings. */
 QTreeWidget#channelTree {
-    border: 1px solid #eef2f7;
+    border: 1px solid {{SURFACE_HAIRLINE}};
     border-radius: 9px;
-    background-color: #ffffff;
-    alternate-background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
+    alternate-background-color: {{SURFACE_PANEL_BG}};
     outline: none;
 }
 QTreeWidget#channelTree::item {
@@ -18,8 +18,8 @@ QTreeWidget#channelTree::item {
     padding: 0;
 }
 QTreeWidget#channelTree::item:selected {
-    background-color: #b7d3f2;
-    color: #111827;
+    background-color: {{CHANNEL_ROW_SELECTED_BG}};
+    color: {{SURFACE_BODY_TEXT}};
     /* Do not set border-radius on ::item:selected or ::branch:selected.
      * Qt rounds each cell and the branch slot independently, so a selected
      * file row became a circle around the expander and a pill around the
@@ -27,16 +27,16 @@ QTreeWidget#channelTree::item:selected {
      * still owns the 9px outer radius. */
 }
 QTreeWidget#channelTree::branch:selected {
-    background-color: #b7d3f2;
+    background-color: {{CHANNEL_ROW_SELECTED_BG}};
 }
 
 QHeaderView::section {
     min-height: 24px;
     padding: 4px 8px;
     border: none;
-    border-bottom: 1px solid #eef2f7;
+    border-bottom: 1px solid {{SURFACE_HAIRLINE}};
     background-color: transparent;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }

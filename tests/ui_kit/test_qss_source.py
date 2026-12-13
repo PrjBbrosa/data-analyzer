@@ -13,7 +13,7 @@ def test_application_template_is_readable():
 
 @pytest.mark.parametrize('key', ['CONTROL_ACENT', 'ICON_COMBO_DWON_REST'])
 def test_unknown_key_aborts_before_install(monkeypatch, key):
-    monkeypatch.setattr(stylesheet, 'read_qss_template', lambda: '{{' + key + '}}')
+    monkeypatch.setattr(stylesheet, 'read_qss_template', lambda *_theme: '{{' + key + '}}')
     monkeypatch.setattr(stylesheet, 'ensure_icon_cache', dict)
     with pytest.raises(qss_source.QssSourceError, match=key):
         stylesheet.load_stylesheet(None)

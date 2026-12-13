@@ -25,6 +25,10 @@ from PyQt5.QtGui import (
     QRadialGradient,
 )
 
+from mf4_analyzer.ui_kit.themes.active import DECORATIVE_EFFECTS
+from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
+from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
+from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 from mf4_analyzer.ui.ultraview_state import (
     GRID_COLUMNS,
     LAYOUT_MODE_FREE_GRID,
@@ -57,18 +61,18 @@ from .preview_store import PreviewStore
 TITLE_BAND = 36
 MAX_EXPORT_EDGE = 8192
 MAX_EXPORT_PIXELS = 16_000_000
-BOARD_BG = QColor("#F7F8F7")
-BOARD_BG_DEEP = QColor("#E9EFF1")
-CARD_BG = QColor(255, 255, 254, 118)
-CARD_BORDER = QColor(255, 255, 255, 166)
-CARD_FOOTER_WASH = QColor(237, 242, 242, 126)
-TITLE_COLOR = QColor("#1b2430")
-MUTED_COLOR = QColor("#5b6775")
-PLACEHOLDER_BG = QColor("#e8edf4")
+BOARD_BG = QColor(titanium_color("canvas"))
+BOARD_BG_DEEP = QColor(titanium_color("canvas_deep"))
+CARD_BG = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_BG"], 118)
+CARD_BORDER = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_EDGE"], 166)
+CARD_FOOTER_WASH = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_FOOTER_WASH"], 126)
+TITLE_COLOR = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_TITLE"])
+MUTED_COLOR = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_MUTED_TEXT"])
+PLACEHOLDER_BG = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_PLACEHOLDER_BG"])
 STATUS_COLORS = {
-    STATUS_STALE: QColor("#b45309"),
-    STATUS_MISSING: QColor("#64748b"),
-    STATUS_ORPHANED: QColor("#b42318"),
+    STATUS_STALE: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_STALE_TEXT"]),
+    STATUS_MISSING: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_MISSING_TEXT"]),
+    STATUS_ORPHANED: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_ORPHANED_TEXT"]),
 }
 STATUS_TEXT = {
     STATUS_STALE: "源已变化",
@@ -357,27 +361,35 @@ def _draw_export_canvas(painter: QPainter, width: int, height: int) -> None:
     no desktop backdrop, so it paints the same restrained paper, glow, dot and
     grid material first, then lets the card alpha blend into that fixed base.
     """
-    gradient = QLinearGradient(0, 0, width, height)
-    gradient.setColorAt(0.0, BOARD_BG)
-    gradient.setColorAt(1.0, BOARD_BG_DEEP)
-    painter.fillRect(0, 0, width, height, gradient)
-    for center_x, center_y, radius, color in (
-        (width * 0.16, height * 0.04, max(width, height) * 0.46, QColor(31, 104, 128, 31)),
-        (width * 0.88, height * 0.09, max(width, height) * 0.42, QColor(238, 151, 58, 25)),
-        (width * 0.64, height * 1.04, max(width, height) * 0.48, QColor(197, 76, 64, 16)),
-    ):
-        glow = QRadialGradient(center_x, center_y, radius)
-        glow.setColorAt(0.0, color)
-        edge = QColor(color)
-        edge.setAlpha(0)
-        glow.setColorAt(1.0, edge)
-        painter.fillRect(0, 0, width, height, glow)
+    # Graphite exports the flat board fill: no gradient wash or glow (spec §3.3),
+    # matching the live CanvasHost backdrop.
+    if not DECORATIVE_EFFECTS:
+        painter.fillRect(0, 0, width, height, BOARD_BG)
+    else:
+        gradient = QLinearGradient(0, 0, width, height)
+        gradient.setColorAt(0.0, BOARD_BG)
+        gradient.setColorAt(1.0, BOARD_BG_DEEP)
+        painter.fillRect(0, 0, width, height, gradient)
+        for center_x, center_y, radius, color in (
+            (width * 0.16, height * 0.04, max(width, height) * 0.46,
+             theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_BRAND"], 31)),
+            (width * 0.88, height * 0.09, max(width, height) * 0.42,
+             theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_GLOW_ATTENTION"], 25)),
+            (width * 0.64, height * 1.04, max(width, height) * 0.48,
+             theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_GLOW_BASE"], 16)),
+        ):
+            glow = QRadialGradient(center_x, center_y, radius)
+            glow.setColorAt(0.0, color)
+            edge = QColor(color)
+            edge.setAlpha(0)
+            glow.setColorAt(1.0, edge)
+            painter.fillRect(0, 0, width, height, glow)
     painter.setPen(Qt.NoPen)
-    painter.setBrush(QColor(44, 82, 93, 43))
+    painter.setBrush(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_DOT"], 43))
     for y in range(10, height, 22):
         for x in range(10, width, 22):
             painter.drawRect(x, y, 1, 1)
-    grid_pen = QPen(QColor(38, 74, 86, 26))
+    grid_pen = QPen(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GRID"], 26))
     grid_pen.setWidthF(1.0)
     painter.setPen(grid_pen)
     for x in range(0, width + 1, 110):

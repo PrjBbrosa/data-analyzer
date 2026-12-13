@@ -6,6 +6,7 @@ read-only WWT record store on the owner FileData. The canvas never imports
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR
 import json
 import math
 from collections import Counter
@@ -873,7 +874,7 @@ def native_plot_rows(file_data, channels, *, fid, colors=None):
     from .sample_point_policy import sample_points_supported
 
     rows = []
-    palette = "#1769e0"
+    palette = CURVE_FALLBACK_COLOR
     for channel in channels:
         series = read_signal(file_data, channel)
         query = make_native_query(file_data, series)

@@ -36,6 +36,7 @@ from ..view_state import (
     normalize_chart_appearance,
 )
 from . import view_activation
+from .._color_utils import RECORD_CURVE_FALLBACK_COLOR
 
 
 _MIN_RESTORED_X_DATA_FRACTION = 0.5
@@ -1207,7 +1208,7 @@ class ViewMixin:
                 "record_index": int(record_index),
                 "name": str(getattr(binding, "display_name", "") or binding_id),
                 "unit": str(getattr(binding, "unit", "") or ""),
-                "color": str(getattr(binding, "color", "") or "#64748b"),
+                "color": str(getattr(binding, "color", "") or RECORD_CURVE_FALLBACK_COLOR),
                 "visible": binding_id not in hidden,
             })
         if not rows:

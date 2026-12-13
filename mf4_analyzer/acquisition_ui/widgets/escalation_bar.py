@@ -44,6 +44,8 @@ from mf4_analyzer.acquisition_capture.preflight_estimates import (
     band_rec_last_rx_age_s,
     band_ring_buffer,
 )
+from ...ui_kit.themes.active import COCKPIT_COLORS, SURFACE_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 # Severity ranking for "worst wins" folding. ``off`` and ``green`` are equally
 # non-alarming for escalation purposes.
@@ -164,14 +166,14 @@ def effective_chip_levels(
 # surface color follows the escalation level, not a global QSS property rule.
 _BAR_STYLE = {
     "yellow": (
-        "#escalationBar { background: #fef3e2; border-top: 1px solid #f0b866; }"
+        theme_text("#escalationBar { background: {{COCKPIT_ESCALATION_CAUTION_BG}}; border-top: 1px solid {{COCKPIT_ESCALATION_CAUTION_EDGE}}; }")
     ),
     "red": (
-        "#escalationBar { background: #fdeceb; border-top: 1px solid #ef9a9a; }"
+        theme_text("#escalationBar { background: {{COCKPIT_ESCALATION_FAULT_BG}}; border-top: 1px solid {{COCKPIT_ESCALATION_FAULT_EDGE}}; }")
     ),
 }
-_TEXT_COLOR = {"yellow": "#92610a", "red": "#9a1c1c"}
-_DOT_COLOR = {"yellow": "#d97706", "red": "#dc2626"}
+_TEXT_COLOR = {"yellow": COCKPIT_COLORS["COCKPIT_ESCALATION_CAUTION_TEXT"], "red": COCKPIT_COLORS["COCKPIT_ESCALATION_FAULT_TEXT"]}
+_DOT_COLOR = {"yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"], "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"]}
 
 
 class EscalationBar(QWidget):
@@ -354,10 +356,10 @@ class EscalationBar(QWidget):
 
     def _apply_level_style(self, level: str) -> None:
         self.setStyleSheet(_BAR_STYLE.get(level, ""))
-        dot = _DOT_COLOR.get(level, "#94a3b8")
+        dot = _DOT_COLOR.get(level, COCKPIT_COLORS["COCKPIT_LEVEL_OFF"])
         self._dot.setStyleSheet(
             f"background-color: {dot}; border-radius: 4px;"
         )
-        text = _TEXT_COLOR.get(level, "#334155")
+        text = _TEXT_COLOR.get(level, SURFACE_COLORS["SURFACE_SECONDARY_TEXT"])
         self._message.setStyleSheet(f"color: {text};")
         self.setProperty("level", level)

@@ -25,7 +25,9 @@ from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.diagnostics import throttled
 
-from .themes.active import CONTROL_COLORS, CONTROL_ICON_COLORS
+from .themes.active import CONTROL_COLORS, CONTROL_ICON_COLORS, CONTROL_ROLE_COLORS
+from .themes.active import WORKSPACE_COLORS
+from .theme_paint import theme_qcolor
 
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
@@ -46,14 +48,14 @@ def icon_device_pixel_ratio() -> float:
     return ratio if ratio and ratio >= 1.0 else 1.0
 
 
-BLUE = QColor('#1769E0')
-GRAY = QColor('#475569')
-MUTED = QColor('#64748B')
-RED = QColor('#DC2626')
-GREEN = QColor('#059669')
-AMBER = QColor('#D97706')
-CHEVRON = QColor('#7B8798')
-LASER_DOT_COLOR = QColor('#E6364D')
+BLUE = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_ACCENT"])
+GRAY = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_NEUTRAL"])
+MUTED = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_MUTED"])
+RED = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_FAULT"])
+GREEN = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_OK"])
+AMBER = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CAUTION"])
+CHEVRON = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CHEVRON"])
+LASER_DOT_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_LASER_DOT"])
 LASER_DOT_CORE_DIAMETER = 8.0
 LASER_DOT_HALO_DIAMETER = 20.0
 LASER_DOT_OPTION = "B"
@@ -84,7 +86,7 @@ def paint_laser_glow(
     painter.drawEllipse(center, mid_r, mid_r)
     painter.setBrush(fill)
     painter.drawEllipse(center, core_r, core_r)
-    highlight = QColor(255, 255, 255, 210)
+    highlight = theme_qcolor(WORKSPACE_COLORS["WORKSPACE_ICON_LASER_HIGHLIGHT"], 210)
     painter.setBrush(highlight)
     painter.drawEllipse(
         QPointF(center.x() - core_r * 0.28, center.y() - core_r * 0.28),
@@ -190,7 +192,7 @@ def _padlock(p, color):
 def _axis_letter(p, letter, color=None):
     """Overlay a single letter on the lock body."""
     if color is None:
-        color = QColor(255, 255, 255)
+        color = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_AXIS_LETTER"])
     f = QFont()
     f.setPointSizeF(6.5)
     f.setBold(True)
@@ -270,7 +272,7 @@ class Icons:
             p.setPen(Qt.NoPen)
             p.setBrush(QBrush(fill))
             p.drawEllipse(QRectF(margin, margin, size - 2 * margin, size - 2 * margin))
-            p.setPen(_pen(QColor("#ffffff"), 1.45))
+            p.setPen(_pen(QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CLEAR_FIELD_GLYPH"]), 1.45))
             p.setBrush(Qt.NoBrush)
             pad = size * 0.34
             p.drawLine(QPointF(pad, pad), QPointF(size - pad, size - pad))
@@ -1006,7 +1008,7 @@ class Icons:
             p.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 1.6, 1.6)
             # front card filled white
             p.setPen(_pen(BLUE, 1.4))
-            p.setBrush(QBrush(QColor(255, 255, 255)))
+            p.setBrush(QBrush(QColor(WORKSPACE_COLORS["WORKSPACE_ICON_COPY_IMAGE_BG"])))
             p.drawRoundedRect(QRectF(6.5, 6.5, 11, 11), 1.6, 1.6)
             # tiny mountain inside front card
             p.setPen(_pen(BLUE, 1.3))
@@ -1043,11 +1045,11 @@ class Icons:
         with _painting() as (pix, p):
             p.setPen(Qt.NoPen)
             # two stacked red squares
-            p.setBrush(QBrush(QColor(255, 59, 48, 110)))
+            p.setBrush(QBrush(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_ICON_CLOSE_ALL_FILL"], 110)))
             p.drawRoundedRect(QRectF(1, 5, 13, 13), 3, 3)
             p.setBrush(QBrush(RED))
             p.drawRoundedRect(QRectF(6, 2, 13, 13), 3, 3)
-            p.setPen(_pen(QColor(255, 255, 255), 1.6))
+            p.setPen(_pen(QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CLOSE_ALL_GLYPH"]), 1.6))
             p.drawLine(QPointF(10, 6), QPointF(15, 11))
             p.drawLine(QPointF(15, 6), QPointF(10, 11))
         return QIcon(pix)
@@ -1113,7 +1115,7 @@ class Icons:
     def panel_left(cls):
         """Sidebar-left icon: outer rect + left panel divider + left fill."""
         with _painting() as (pix, p):
-            pen = _pen(QColor("#64748b"), 1.4)
+            pen = _pen(QColor(WORKSPACE_COLORS["WORKSPACE_ICON_PANEL_GLYPH"]), 1.4)
             p.setPen(pen)
             # outer rect
             p.drawRoundedRect(QRectF(2, 2, 16, 16), 2, 2)
@@ -1121,7 +1123,7 @@ class Icons:
             p.drawLine(QPointF(7, 2), QPointF(7, 18))
             # left panel fill
             p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(QColor(100, 116, 139, 60)))
+            p.setBrush(QBrush(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_ICON_PANEL_FILL"], 60)))
             p.drawRect(QRectF(2, 2, 5, 16))
         return QIcon(pix)
 
@@ -1129,12 +1131,12 @@ class Icons:
     def panel_right(cls):
         """Sidebar-right icon: outer rect + right panel divider + right fill."""
         with _painting() as (pix, p):
-            pen = _pen(QColor("#64748b"), 1.4)
+            pen = _pen(QColor(WORKSPACE_COLORS["WORKSPACE_ICON_PANEL_GLYPH"]), 1.4)
             p.setPen(pen)
             p.drawRoundedRect(QRectF(2, 2, 16, 16), 2, 2)
             p.drawLine(QPointF(13, 2), QPointF(13, 18))
             p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(QColor(100, 116, 139, 60)))
+            p.setBrush(QBrush(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_ICON_PANEL_FILL"], 60)))
             p.drawRect(QRectF(13, 2, 5, 16))
         return QIcon(pix)
 
@@ -1240,7 +1242,7 @@ _ARROW_SPECS = (
     ("ICON_COMBO_DOWN_PRESS",    "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_PRESSED"]),
     ("ICON_COMBO_DOWN_DISABLED", "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_DISABLED"]),
     # Checkbox indicator glyphs
-    ("ICON_CHECKBOX_CHECKED",          "mdi6.check", CONTROL_COLORS["CONTROL_SURFACE_TOP"]),
+    ("ICON_CHECKBOX_CHECKED",          "mdi6.check", CONTROL_ROLE_COLORS["CONTROL_CHECK_MARK"]),
     ("ICON_CHECKBOX_CHECKED_DISABLED", "mdi6.check", CONTROL_ICON_COLORS["CONTROL_CHECK_DISABLED_INK"]),
 )
 
@@ -1252,6 +1254,20 @@ QSS_ICON_KEYS = frozenset(key for key, _icon, _color in _ARROW_SPECS)
 _LOGICAL_ARROW_PX = 12
 _PACKAGED_FALLBACK_RENDER_PX = 24
 _PACKAGED_FALLBACK_DIR = Path(__file__).resolve().parent / "resources" / "qss_icons"
+
+
+def packaged_fallback_dir(theme_id: str | None = None) -> Path:
+    """Read-only fallback folder for ``theme_id`` (default: the active theme).
+
+    Precision Light keeps the original ``qss_icons`` folder; every other theme
+    has its own subfolder, because the glyph colors come from that theme's
+    ``_ARROW_SPECS`` values (graphite spec §3.6).
+    """
+    if theme_id is None:
+        from .themes.active import THEME_ID as theme_id
+    if theme_id == "precision_light":
+        return _PACKAGED_FALLBACK_DIR
+    return _PACKAGED_FALLBACK_DIR / theme_id
 
 
 class IconFallbackResourceError(RuntimeError):
@@ -1312,7 +1328,7 @@ def packaged_icon_fallback_paths() -> dict[str, str]:
         if placeholder in seen:
             raise RuntimeError(f"duplicate QSS icon placeholder: {placeholder}")
         seen.add(placeholder)
-        path = _PACKAGED_FALLBACK_DIR / _fallback_filename(placeholder)
+        path = packaged_fallback_dir() / _fallback_filename(placeholder)
         try:
             status = _png_status(path)
         except _IconCacheFilesystemError as exc:
@@ -1383,7 +1399,7 @@ def generate_packaged_icon_fallbacks(output_dir: Path | None = None) -> dict[str
         )
     import qtawesome as qta
 
-    target_dir = Path(output_dir) if output_dir is not None else _PACKAGED_FALLBACK_DIR
+    target_dir = Path(output_dir) if output_dir is not None else packaged_fallback_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
     generated: dict[str, Path] = {}
     for placeholder, icon_name, color in _ARROW_SPECS:

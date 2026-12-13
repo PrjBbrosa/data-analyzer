@@ -1,19 +1,22 @@
 # 石墨暗色主题（Graphite）设计规格
 
-2026-12-13 · 已定稿：§6 的 D1–D6 由用户于 2026-12-13 全部按推荐确认 · 前置：[QSS 分模块与主题管理](../plans/2026-12-13-qss-modularization-and-theme-plan.md)（已实施，基线 `876a1a6f`）
+2026-12-13 · 评审修订版（T2 后，待实施）· [实施计划](../plans/2026-12-13-graphite-dark-theme-plan.md) · 前置：[QSS 分模块与主题管理](../plans/2026-12-13-qss-modularization-and-theme-plan.md)（基线 `876a1a6f`）
+
+§6 的 D1–D6 是此前确认的产品决策。本版细化实现和验收，替换原 §3.4 的统一截断算法，不改变这些决策。T1、T2 已完成启动选择和键名迁移；当前石墨只有占位灰，不是视觉样板。
 
 视觉方向已由用户选定：[石墨克制版 demo](../ui-prototypes/2026-12-13-graphite-theme-demo.html) 中的「石墨」变体。被否决的方向与理由见 [8 套概念 demo](../ui-prototypes/2026-12-13-dark-theme-concepts.html)：霓虹、辉光、渐变、毛玻璃、Tailwind 默认色组合「电子味 / AI 味」过重。
 
 ## 1. 要交付什么
 
-一套与 Precision Light 并列、启动时选定的暗色主题。界面框架、绘图区、游标与标注都转暗。底色是近乎无色相的石墨灰，不是纯黑。批处理导出的图保持白底。
+在现有 TraceLab 布局上提供与 Precision Light 并列、启动时选定的暗色主题。框架、绘图区、游标与标注都转暗，底色接近中性石墨灰，不是纯黑。Demo 是色彩、层级与强调规则的参照，不要求把实际工作区改成 HTML 的三图排版，也不改现有控件尺寸。Batch 输出独立于应用主题。
 
 **成功标准**
 
 1. 选石墨启动后，Analyzer、Inspector、Batch、UltraView、Cockpit、常用对话框没有残留的浅色块。例外只有 §5 列出的范围外界面。
-2. 选 Precision Light 时，渲染出的样式表文本与改动前**逐字节相同**，截图零像素差。暗色主题不能拿浅色主题的回归做代价。
-3. 每对关键前景/背景都满足 §3.3 的对比度门槛，由测试按公式机械检查。
-4. 项目文件格式不变。旧项目在石墨下打开，曲线可读；切回浅色后颜色和原来一样。
+2. Precision Light 在同平台、字体、DPR、数据和状态下，固定图标路径后的渲染样式表与 T0 逐字节相同，既有场景截图零像素差。新增「外观」入口单独验收，不能借此放宽其余场景。
+3. 关键颜色对满足 §3.3，且在真实控件中能辨认焦点、选中、禁用、图标和曲线；不能只验色表或亮块数量。
+4. 项目业务格式不变。跨主题重开后，原始色和用户显式修改之外的外观配置不变；不同来源的曲线可分辨，UltraView 不显示另一主题的缓存图。
+5. 先在真实 Qt 工作区验证石墨样板，再批量迁移。T2.6 证明方向可行，不代表所有界面交付。
 
 ## 2. 为什么现在做，代价有多大
 
@@ -21,20 +24,20 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 
 | 位置 | 写死的颜色 | 已经走 token 的 |
 | --- | --- | --- |
-| QSS 分片 | 949 处（`dialogs/` 225、`analyzer/` 138、`ultraview/` 136、`cockpit/` 113、`charts/` 107、`batch/` 98、`inspector/` 72、`controls/` 45、`base/` 15），另有 26 处 `rgba()` | 639 处，171 种键 |
+| QSS 分片 | 去注释后 928 处六位 HEX + 26 处 `rgba()`，共 954 处（分目录见计划 T3） | 639 处，171 种键 |
 | Python（`ui/`、`ui_kit/`、`acquisition_ui/`，不含 `themes/`） | 约 520 处六位色串，另有 81 处 `QColor(r, g, b)` | — |
-| 绘图层 | 4 个画布直接 `setBackground("#ffffff")`；游标、读数 HTML、空态提示、备注点、钉住游标标签、坐标轴中性色都写死在 `ui/pg_canvas/*` | — |
+| 绘图层 | 4 个画布直接 `setBackground("#ffffff")`；游标、读数 HTML、空态提示、备注点、钉住游标标签、坐标轴中性色分布在 `ui/pg_canvas/*` 与 `ui/_axis_handle.py` | — |
 | 局部调色板 | 7 处 `setPalette`；应用只设了 Fusion，没有设应用级 `QPalette` | — |
 
-所以这项工作的主体是**迁移**：把有主题意义的颜色收进 token。定色板只占一小部分。迁移本身也有长期价值：今后改任何一个界面颜色，都只需要改一处。
+执行以 T0 清单为准：65 个 QSS 分片；Python 宽口径包括主题定义和数据色，共 946 处色串、81 处 RGB 构造。计数不覆盖所有绘制路径，例如 `Qt.white`、渐变、静态 PNG 和缓存图片。按用途迁移，不按相同 RGB 合并。
 
 ## 3. 设计
 
 ### 3.1 主题选择：启动时定一次，重启生效
 
-- 新增 `ui_kit/themes/registry.py` 登记可用主题：`precision_light`（默认）和 `graphite`。两者提供**同一组**颜色组：`CONTROL_COLORS`、`SURFACE_COLORS`、`CONTROL_ICON_COLORS`、`VIEW_CHROME_COLORS`、`BATCH_COLORS`、`DBC_COLORS`、`EXPRESSION_COLORS`、`IMPORT_FEEDBACK_COLORS`，以及新增的 `PLOT_COLORS`、`APP_PALETTE`。
-- 新增 `ui_kit/themes/active.py`，在首次导入时确定生效主题，之后冻结。优先级：环境变量 `TRACELAB_THEME`（测试和探针用）> QSettings `appearance/theme` > 默认值。未知值记一条 `logger.warning` 后回落到默认主题，不能静默把两套主题的键混在一起。
-- 消费者（`control_style.py`、`ultraview_style.py`、`icons.py`、画布）只从 `active` 读取，不再直接 import `precision_light`。现有模块在导入时就把颜色绑定成模块常量，所以生效主题必须在 `ui_kit` 被导入之前确定。`app.py` 和 `acquisition_ui/__main__.py` 都要满足这个时序。
+- 沿用 T1 的 `mf4_analyzer/theme_choice.py` 登记主题 id；不再建第二份 registry。`ui_kit/themes/active.py` 首次读取时冻结并导出颜色组。现有八组为 `CONTROL_COLORS`、`SURFACE_COLORS`、`CONTROL_ICON_COLORS`、`VIEW_CHROME_COLORS`、`BATCH_COLORS`、`DBC_COLORS`、`EXPRESSION_COLORS`、`IMPORT_FEEDBACK_COLORS`。后续接入 UltraView 框架色、QSS 透明色、`PLOT_COLORS` 和 `APP_PALETTE`，保留现有消费者导入路径。
+- `app.py` 和 `acquisition_ui/__main__.py` 的 GUI 入口在导入 `ui_kit` 前调用 `select_theme(read_theme_preference())`。按有效值优先：`TRACELAB_THEME`（测试和探针）> QSettings `appearance/theme` > `precision_light`。未知值记 warning，跳过该来源；无有效值才用默认。不得逐键混用主题。
+- 消费者从 `active` 或其语义接口读取。独立进程验证实际启动时序，不能只搜入口文件的字符串顺序。
 - **不做**运行中热切换。全局 QSS 一变，所有控件都要 repolish；手绘缓存、图标缓存、画布 pen 也都要重建。代价和风险都高（参见 `docs/lessons-learned/test-mainwindow-must-be-owned.md` 记录的全量 repolish 拖慢问题）。
 - 读取偏好只用 `PyQt5.QtCore`。`tests/test_startup_import_boundary.py` 的禁入清单（pandas / asammdf / openpyxl / xlrd）保持不变。
 
@@ -42,9 +45,22 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 
 在加第二套主题之前，先把描述颜色本身的键名改成描述用途的键名。否则在暗色主题里，「PALE_BLUE」这个键取的是深色值，名字会误导后来的维护者。改名只改名字，浅色主题的取值不变，渲染文本逐字节不变。T2 实际改了 9 个键：`CONTROL_ACCENT_DARK` → `CONTROL_ACCENT_STRONG`、`SURFACE_ACTION_BLUE` → `SURFACE_APPLIED_ACCENT`、`SURFACE_SELECTED_PALE_BLUE` → `SURFACE_SELECTED_BG`、`SURFACE_BLUE_GREY_BORDER` → `SURFACE_GROUP_BORDER`、`SURFACE_COOL_BG` → `SURFACE_ROW_DIVIDER`（它其实一直被当作行分隔线用）、`SURFACE_COOL_BORDER` → `SURFACE_CHIP_BORDER`、`SURFACE_ACCENT_PALE_BG` → `SURFACE_ACCENT_TINT_BG`、`SURFACE_WARNING_DARK_TEXT` → `SURFACE_WARNING_STRONG_TEXT`、`SURFACE_DARK_TEXT` → `SURFACE_EMPHASIS_TEXT`。今后新增键也按这个规则命名，`tests/ui_kit/test_theme_registry.py` 会拦截含颜色词的键名。
 
+**T2.5 还要拆分已有键的用途。** 改名没有解决共用同一键的不同角色。浅色可以同值，石墨必须能独立调节。下表是消费契约，不要求另建一套样式系统。
+
+| 角色 | 石墨常态 | 必须同步的路径 |
+| --- | --- | --- |
+| 主操作底 / 字 | `#4F6E96` / `#FFFFFF` | 计算、绘图、对话框确认；以实际按钮为准，不以 MotionButton 演示代替 |
+| 普通操作底 / 字 | 浮层色 / 正文色 | 主窗「打开」及其箭头、保存、批处理；不得与计算争主色 |
+| 焦点 / 当前页 / 选中行边线 | `#7A9CC6` | 输入框焦点、当前 tab 标记、通道行左边线，不改变行宽 |
+| 选中底 / 字 | `#33383F` / `#E8ECF1` | 列表、下拉项；编辑框文本选区独立验证 |
+| 勾选底 / 勾、开关轨道 / 滑块 | `#A3A19B` / `#26272A` | indicator、PNG、PillSwitch；进度条也用中性灰 |
+| 普通表面 / 反白文字 | 分别取面板或浮层色 / 白字 | 不能再靠 `CONTROL_SURFACE_TOP` 同时表达两者 |
+
+逐项检查常态、悬停、按下、选中、焦点、禁用和动画开关下的有效状态。保留浅色的渐变端点、大小写、空格与透明度原文；石墨可用等色端点或主题专用绘制分支得到纯色。透明色作为单独的 QSS 值组校验，保留现有 0–1 小数和 0–255 整数的原串；不传给只接受六位 HEX 的混色、图标或 `QColor(str)` 接口。手绘透明色显式组合 RGB 与 alpha。颜色组与几何 token 分离。
+
 ### 3.3 石墨色板
 
-锚点取值来自 demo，已通过 demo 内置的 WCAG 计算：
+锚点来自 Demo。按其公式复算：正文、次要、弱化文字对面板分别为 10.39、5.26、3.40；主按钮为 5.25。白字放在焦点色上只有 2.84，不能用焦点色代替主按钮底。
 
 | 角色 | 值 | 角色 | 值 |
 | --- | --- | --- | --- |
@@ -60,23 +76,35 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 
 **规则**（与 demo 一致，评审时逐条核对）：
 
-- 底色近乎无色相：HSL 饱和度 ≤ 6%。
-- 强调色低饱和，一屏只出现在四处：当前 tab、选中行的左边线、焦点框、唯一的主按钮。勾选框、开关、进度条一律用中性灰。
-- 不用渐变、辉光、毛玻璃、`box-shadow` 装饰。圆角沿用现有尺寸契约，不放大。
+- 窗口、面板、浮层、输入框、绘图区的 HSL 饱和度 ≤ 6%；选中底等状态色不是中性基底。
+- 常态界面只在当前 tab、选中行左边线、焦点框、主操作四类位置使用强调色；同一活动操作区最多一个填充主按钮。主窗口有计算或绘图时，「打开」为普通操作。数据色、游标 A/B、风险提示不计作界面强调。
+- 石墨的界面装饰不用渐变、辉光、磨砂玻璃或投影。覆盖 QSS、局部样式、QPainter、动效、UltraView 实时背景与合成输出；不误删热图色阶或用户绘制内容。圆角沿用现有尺寸契约。
 - 浅色主题里的「浅底深字」语义块（警告、信息、成功），在暗色主题里改成「深底 + 左边线或文字着色」，不再反色成大块亮底。
 
 **对比度门槛**（新增 `tests/ui_kit/test_theme_contrast.py`，两套主题都要跑）：正文/面板 ≥ 7:1；次要文字/面板 ≥ 4.5:1；弱化文字、禁用文字/面板 ≥ 3:1；主按钮字/主按钮底 ≥ 4.5:1；游标、网格以外的绘图元素/绘图区 ≥ 3:1。网格只设上限（≤ 1.5:1，不能抢数据）。浅色主题现有取值里如果有不达标的，登记为既有例外，名单只许缩小，不顺手改浅色的外观。
 
+按最终背景检查，不只比 token。弱化字 `#827F79` 对选中底和浮层分别只有 2.96、2.98，改用次要字色或独立状态色达到 3:1。焦点线、必要图标与相邻底色 ≥ 3:1；主按钮正常、悬停、按下的字均 ≥ 4.5:1。半透明前景按实际合成色计算，截图取实心区域，不逐个要求抗锯齿边缘像素达标。网格须可见，不能靠与底色相同通过上限。
+
 ### 3.4 绘图层
 
 - 新增 `PLOT_COLORS` 组，包括背景、网格、坐标轴线、坐标轴文字、游标线、游标 A/B、读数框底/边/字/弱化字、空态提示字/边、备注点、过期标记、钉住游标标签各状态、框选与缩放矩形。四个画布的背景、`_axis_handle.PG_AXIS_NEUTRAL_COLOR`、读数 HTML 里的 `<span style="color:…">` 全部改成从这一组读取。浅色主题的取值等于现在写死的值。
-- **数据色存浅色、显示时适配**。`_palette.FILE_PALETTES`、`view_state._PALETTE` 和项目文件里的 `colors` / `tab_color` 都保持原值，项目 schema 不升级。新增纯函数 `display_color(stored_hex, theme)`，放在 GUI 中立的位置（拟放 `mf4_analyzer/render_profile.py` 旁的新模块，不 import Qt）：
-  - 浅色主题：原样返回。
-  - 石墨主题：转到 OKLCH 后把亮度提到 ≥ 0.74、色度压到 ≤ 0.11，色相不变，结果缓存。
+**存储、显示与编辑**
 
-  它同时覆盖默认色板和用户自选色，也就不需要维护一张槽位映射表。所有**画出来**的数据色都经过它：曲线 pen、图例色块、通道树色标、View tab 色点、坐标轴组色。**写回**项目和 `_ChannelKeyDict` 的永远是存储值，所以「显示色」不会被当成身份或存档。
-- 热力图、彩图的 colormap 由用户选择，不跟随主题。石墨下绘图区底色和 colormap 最低端不一样，这是预期效果。
-- 批处理导出（`batch_render_qt/_theme.py`）**不跟随**主题，保持白底，用于报告。`tests/test_batch_qt_render_parity.py` 比较的是数据范围、视图中心、墨迹不重叠这些几何事实，与颜色无关，所以不受影响。
+- 原始色（来源色板或项目值）、显式覆盖色、显示色是三种不同的值。有效存储色 = 有覆盖用覆盖，否则用原始色。只有绘制边界做一次显示映射；编辑器读取有效存储色，提交按用户输入与原始色比较，取消恢复原值。不得从 pen、光栅、图标或已转换的颜色反推存档。
+- `ui/_axis_handle.py` 的 `get_color()` 目前读 pen，`pg_canvas/line_canvas.py::_commit_chart_options` 用它与 `_source_color` 比较。评审探针仅把 pen 从 `#2563EB` 改为 `#86AAF1`，只提交标题就产生了额外的 `line_colors`。必须隔离此读回路径，含频谱和时域预览。不要把显示色改写为新的来源色来消除差异。
+- 项目 `colors`、`tab_color`、`chart_appearances.*.line_colors` 以及 `_ChannelKeyDict` 保留存储语义和复合身份；未设置的覆盖仍保持缺省。浅色恒等，切回浅色只体现用户实际做过的编辑。
+
+**可辨识的数据色**
+
+- 在 GUI 中立模块提供可缓存的纯映射，不引入 Qt 或读取全局偏好；显式传入主题、有效色及必要的色板来源/槽位。保留 `_palette.FILE_PALETTES`、`view_state._PALETTE`、轴组原色与顺序。默认色使用人工校准的石墨对应色，使用已有来源信息，不凭显示名、RGB 相似度或通道名猜来源。来源不可判定时走自定义色路径，不增加项目字段。
+- 自定义色使用连续、单调的明度映射，优先保留色相与明度顺序，按 sRGB 色域压缩色度，灰色保持中性。不可统一硬截断：旧算法模拟中 `#8B5CF6` 和 `#6D28D9` 均变成 `#AD9EEA`。灰阶 `#000000 / #555555 / #888888` 转换后应依次变亮且互异。沿用现有输入解析和错误反馈；不承诺任意相近输入量化后都不同。
+- 对五套默认色板逐槽比较跨文件同序号、同文件不同序号，另查全部不同原色的精确碰撞。相同原色或原有循环复用单列；不同原色不能新合并。记录最终 8 位颜色的 OKLab 欧氏距离（L 取 0–1），小于 0.04 的受检组合列入实图复核，不能仅凭背景对比度放行。该数值是筛查线，不是视觉通过证明。
+- 同一对象的曲线、密集光栅、图例、通道树、View 色点、轴组、读数与 Pin 使用一致的显示色，强调/弱化只改变约定的状态。适用于 UltraView 数据层和 Cockpit 迹线。热图 colormap 仍由用户选择，不为匹配 Demo 改色。
+
+**预览、复制与导出**
+
+- UltraView 的 sidecar 保存的是 PNG，不会随主题自动重绘。仅给非权威预览元数据增加可选主题标识，缺失视为历史浅色；未知或与当前主题不同的图在发布前拒用，显示当前主题空态，待对应画布可用且稳定时重新捕获。不得反色旧 PNG、伪造分析结果、强制重算或更改项目业务 schema。同主题仍复用，保留原有校验与过期判定。
+- 屏幕复制和共用同一捕获路径的显式保存随屏幕，包括单窗、双窗拼缝、读数、Pin、切片和标注。Batch 独立：`OutputPanel.get_outputs()` 现有 GUI 配置固定白底；`batch_render_qt/_theme.py` 仍按传入的 `white / transparent / dark` 渲染。既不把 GUI 主题传给 Batch，也不改 Batch 配置能力。实际 PNG 检查底色、透明度、曲线，不以几何 parity 代替。
 - **ink 成本判据不变**。ink 计算的是垂直墨迹量，与底色无关；`dense_raster` 的光栅底是透明的（`image.fill(Qt.transparent)`），不会把白底烘进缓存。但 AA 的视觉效果和深底上的细线可见度需要在 Cocoa 真机上看一遍，`_INK_AA_*` 等常量不动。
 
 ### 3.5 Qt 原生部分
@@ -87,21 +115,20 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 
 ### 3.6 护栏（沿用仓库的棘轮写法）
 
-- **主题键一致**：两套主题的每个颜色组键集合完全相同，值都是合法颜色。缺键直接失败，不能回落到浅色。
-- **QSS 字面色棘轮**：按分片冻结写死色值的出现次数，只许减少。迁移完成的分片记为 0。现有 `test_qss_palette_ratchet.py` 的 208 种上限继续有效。
-- **Python 字面色棘轮**：AST 扫描 `ui/`、`ui_kit/`、`acquisition_ui/` 里的六位色串和 `QColor(r, g, b)` 字面量，按文件冻结，只许减少。白名单只放**数据色**模块：`_palette.py`、`view_state._PALETTE`、`colormaps/`、`ui_kit/themes/`、`ultraview_style.ULTRAVIEW_PALETTE` 里的图层数据色，以及 `batch_render_qt/`。
-- **浅色回归**：浅色下渲染样式表的 SHA-256 在每个 Task 前后都要相同，截图零像素差（`scripts/capture_qss_offscreen_baseline.py`）。
-- **石墨覆盖**：在 `TRACELAB_THEME=graphite` 的独立进程里，对代表场景截图，统计「亮度 > 0.85 的像素块」。允许的亮块只有 §5 的范围外界面和用户内容，用来机械地抓漏网的浅色块。
+- **主题完整性**：两套主题按组键集相同、值类型合法；缺键直接失败。分别检查 HEX、RGBA、原生调色板角色和 UltraView；禁止具体主题直连。动态缓存和只读回退 PNG 都要能辨认，品牌资源需单独检查。
+- **字面色**：QSS 去注释后按分片统计 HEX 和 `rgba()`，并同步下调旧的不同 HEX 数量上限（初始 208）。Python 按文件冻结六位色串和 RGB 构造，另查 Qt 命名色、元组、内联 HTML/QSS、图像填充与资源。主题定义、数据色/兼容色表和 §5 例外按符号或最小范围登记，不得整文件豁免混合的界面色。
+- **浅色**：固定路径的 QSS SHA-256 和同环境 T0 截图逐项相同。另保留真实资源路径的渲染检查。带数据的新场景在修改对应代码前冻结浅色参考。
+- **石墨**：独立进程覆盖空态和带数据场景；亮块筛查、关键区域真实取色、交互状态、跨主题重开及前台目视分别留证。纯白按钮字、用户内容和 §5 例外按位置说明，不能屏蔽整个画布。
 
 ## 4. 量化预期
 
-- QSS 写死色值从 949 降到 0；Python 侧可主题化的字面色降到 0，只剩白名单里的数据色。
-- 浅色主题外观零变化。
-- 启动成本：样式表安装次数还是 1 次；石墨只多一次 `setPalette`。`display_color` 带缓存，曲线重绘不额外分配。`scripts/benchmark_timedomain_interaction.py --assert-standards` 在两套主题下都必须过，上限不放宽。
+- QSS 写死色值按 T0 同一口径从 954 降到 0；Python 可主题化的字面色归零，剩余项逐项归类。覆盖已接入 token 但用途错误的控件。
+- 浅色外观不变；石墨满足 §3.3–3.4，旧项目不增加非用户意图的颜色覆盖。
+- 启动仍只安装一次样式表；仅石墨增加应用调色板安装。颜色映射缓存按全部有效输入区分，不在逐点或每帧重复换算。`scripts/benchmark_timedomain_interaction.py --assert-standards` 两套主题均须通过，不放宽现有限制。
 
 ## 5. 首期范围外（写进用户文档）
 
-启动画面与速查面板的「晴空」玻璃风格（`qt_panel_style.py`，受启动导入边界约束）、应用内 HTML 帮助页、批处理导出图、macOS 原生对话框。它们在石墨下保持浅色，是有意为之。
+启动画面与速查面板的「晴空」玻璃风格（`qt_panel_style.py`）、应用内 HTML 帮助页首期保持浅色；Batch 导出沿用独立输出契约；macOS 原生文件和颜色选择对话框跟随系统。普通 tooltip、菜单、下拉弹窗和 UltraView 预览不在豁免范围。
 
 ## 6. 产品决策（2026-12-13 用户确认，全部采纳推荐）
 

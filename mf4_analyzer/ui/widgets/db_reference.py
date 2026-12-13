@@ -31,12 +31,13 @@ from PyQt5.QtWidgets import (
 
 from ... import db_reference
 from .compact_spinbox import no_buttons
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 # Same slate tone as the chart-stack toolbar icon family (mf4_analyzer/ui/
 # chart_stack/_helpers.py ``_ICON_COLOR``) — the manage button must not read
 # as a second primary-blue accent block (spec §17.2); only the badge carries
 # the primary blue/amber.
-_MANAGE_ICON_COLOR = "#374151"
+_MANAGE_ICON_COLOR = WORKSPACE_COLORS["WORKSPACE_DB_REFERENCE_MANAGE_ICON"]
 
 _INVALID_TOOLTIP = "reference 必须是有限正数"
 

@@ -22,10 +22,11 @@ from types import MappingProxyType, ModuleType
 mode, cache = sys.argv[1:]
 kit = Path('mf4_analyzer/ui_kit/themes')
 # Install a per-process test group before any ui_kit or widget module reads it.
-if mode in ('badge', 'accent'):
+if mode in ('badge', 'accent', 'primary'):
     filename, group, key, value = {
         'badge': ('import_feedback', 'IMPORT_FEEDBACK_COLORS', 'IMPORT_BADGE_WARN_INK', '#c31db6'),
         'accent': ('precision_light', 'CONTROL_COLORS', 'CONTROL_ACCENT', '#15826a'),
+        'primary': ('precision_light', 'CONTROL_ROLE_COLORS', 'CONTROL_PRIMARY_BORDER', '#15826a'),
     }[mode]
     name = 'mf4_analyzer.ui_kit.themes.' + filename
     module = ModuleType(name)
@@ -99,14 +100,15 @@ def image_info(image, key):
             'expected_ink': QColor(key).name() in result}
 
 dbc, dbc_size = _dbc_chip_icon('strong', True)
-selected = '#15826a' if mode == 'accent' else '#1769e0'
+primary_ink = '#15826a' if mode == 'primary' else '#1769e0'
+painted_ink = '#15826a' if mode == 'accent' else '#1769e0'
 badge_ink = '#c31db6' if mode == 'badge' else '#956b37'
 print(json.dumps({
     'badge': image_info(badge.icon().pixmap(QSize(24, 24)).toImage(), badge_ink),
     'notice': image_info(notice.grab().toImage(), '#b45309'),
     'dbc': image_info(dbc.pixmap(dbc_size * 2).toImage(), '#15803d'),
-    'primary': image_info(primary.grab().toImage(), selected),
-    'painted': image_info(painted.grab().toImage(), selected),
+    'primary': image_info(primary.grab().toImage(), primary_ink),
+    'painted': image_info(painted.grab().toImage(), painted_ink),
     'theme': qss_identity()['qss_theme_sha256'],
     'sheet': hashlib.sha256(app.styleSheet().encode()).hexdigest(),
     'paths': paths,
@@ -140,6 +142,7 @@ def test_import_badge_only_and_shared_accent_use_the_same_theme_as_the_widgets(t
     warm = _run_probe('default', tmp_path)
     badge = _run_probe('badge', tmp_path)
     accent = _run_probe('accent', tmp_path)
+    primary = _run_probe('primary', tmp_path)
     read_only = _run_probe('read-only', tmp_path)
     assert default == warm
     assert badge['badge']['expected_ink'] and default['badge']['expected_ink']
@@ -150,9 +153,17 @@ def test_import_badge_only_and_shared_accent_use_the_same_theme_as_the_widgets(t
     assert badge['theme'] != default['theme']
     assert badge['cache_mtimes'] == default['cache_mtimes']
     assert accent['theme'] != default['theme'] and accent['sheet'] != default['sheet']
-    for widget in ('primary', 'painted'):
-        assert accent[widget]['sha'] != default[widget]['sha']
+    assert accent['painted']['sha'] != default['painted']['sha']
     assert accent['painted']['expected_ink'] and default['painted']['expected_ink']
+    # Roles are split: the shared accent no longer recolors the primary action,
+    # and the primary border recolors only the primary action (spec §3.2 T2.5).
+    assert accent['primary'] == default['primary']
+    assert primary['theme'] != default['theme'] and primary['sheet'] != default['sheet']
+    assert primary['primary']['sha'] != default['primary']['sha']
+    assert primary['primary']['expected_ink']
+    for widget in ('badge', 'notice', 'dbc', 'painted'):
+        assert primary[widget] == default[widget]
+    assert primary['paths'] == default['paths']
     for widget in ('badge', 'notice', 'dbc', 'primary', 'painted'):
         assert accent[widget]['size'] == badge[widget]['size'] == default[widget]['size']
     changed = {key for key, path in accent['paths'].items() if path != default['paths'][key]}

@@ -22,6 +22,7 @@ from .render_profile import (
 )
 
 import pyqtgraph as pg
+from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color
 
 from .ticks_math import _quantize_range_key
 from mf4_analyzer.signal.envelope import straddling_segment
@@ -781,9 +782,11 @@ class Renderer(_CanvasBackref):
                 if query is not None and getattr(query, "point_marker", False):
                     line_facade.plot_data_item.setSymbol("o")
                     line_facade.plot_data_item.setSymbolSize(8)
-                    line_facade.plot_data_item.setSymbolBrush(pg.mkBrush(color))
+                    line_facade.plot_data_item.setSymbolBrush(
+                        pg.mkBrush(display_data_color(color))
+                    )
                     line_facade.plot_data_item.setSymbolPen(
-                        pg.mkPen(color, width=1)
+                        pg.mkPen(display_data_color(color), width=1)
                     )
                 elif sync_points:
                     sample_points.apply(
@@ -791,7 +794,7 @@ class Renderer(_CanvasBackref):
                         line_facade.plot_data_item,
                         self._dense_raster,
                         active=bool(point_mode),
-                        color=color,
+                        color=display_data_color(color),
                         finite_points=(
                             point_slice.finite_points
                             if point_slice is not None else 0
@@ -828,7 +831,7 @@ class Renderer(_CanvasBackref):
                         line_facade.plot_data_item,
                         env_t,
                         env_s,
-                        color=color,
+                        color=display_data_color(color),
                         source_revision=source_revision,
                         generation=self._interaction_generation,
                         data_rect=(float(xlim[0]), float(xlim[1])),

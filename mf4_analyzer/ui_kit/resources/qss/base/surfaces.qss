@@ -15,19 +15,19 @@
 QMainWindow { background-color: {{SURFACE_DISABLED_BG}}; }
 
 QWidget {
-    background-color: #ffffff;
-    color: #111827;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_BODY_TEXT}};
     font-family: "Microsoft YaHei", "Segoe UI", "PingFang SC", "SF Pro Text", sans-serif;
     font-size: 12px;
 }
 
 QWidget:disabled {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
 }
 
 QFrame,
 QGroupBox {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 
 /* QLabel inherits QFrame, so strip the default white fill — labels live
@@ -40,14 +40,14 @@ QLabel {
 QSplitter::handle { margin: 0; background-color: {{SURFACE_DISABLED_BG}}; }
 QSplitter::handle:horizontal { width: 3px; margin: 0; }
 QSplitter::handle:vertical { height: 3px; margin: 0; }
-QSplitter::handle:hover { background-color: #cbd5e1; }
+QSplitter::handle:hover { background-color: {{SURFACE_STRONG_HAIRLINE}}; }
 
 /* Scroll areas */
 QScrollArea { border: none; background: transparent; }
 
 QScrollBar:vertical { width: 8px; margin: 1px; border: none; background: transparent; }
 QScrollBar::handle:vertical { min-height: 28px; border-radius: 4px; background: {{SURFACE_MUTED_BORDER}}; }
-QScrollBar::handle:vertical:hover { background: #aeb9c8; }
+QScrollBar::handle:vertical:hover { background: {{SURFACE_SCROLL_HANDLE_HOVER}}; }
 QScrollBar::add-line:vertical,
 QScrollBar::sub-line:vertical,
 QScrollBar::add-page:vertical,
@@ -55,7 +55,7 @@ QScrollBar::sub-page:vertical { height: 0; background: transparent; }
 
 QScrollBar:horizontal { height: 8px; margin: 1px; border: none; background: transparent; }
 QScrollBar::handle:horizontal { min-width: 28px; border-radius: 4px; background: {{SURFACE_MUTED_BORDER}}; }
-QScrollBar::handle:horizontal:hover { background: #aeb9c8; }
+QScrollBar::handle:horizontal:hover { background: {{SURFACE_SCROLL_HANDLE_HOVER}}; }
 QScrollBar::add-line:horizontal,
 QScrollBar::sub-line:horizontal,
 QScrollBar::add-page:horizontal,

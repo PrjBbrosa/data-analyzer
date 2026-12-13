@@ -11,7 +11,8 @@ from PyQt5.QtCore import QEvent, Qt, QSize, QRectF
 from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import QAbstractButton, QLabel
 
-from ...ui_kit.control_style import CONTROL_COLORS
+from ...ui_kit.control_style import CONTROL_THEME_COLORS
+from ...ui_kit.themes.active import DECORATIVE_EFFECTS
 from ...ui_kit.motion import (
     POLICY_OFF,
     ValueDriver,
@@ -21,7 +22,7 @@ from ...ui_kit.motion import (
 
 
 def _token(name):
-    return QColor(CONTROL_COLORS[name])
+    return QColor(CONTROL_THEME_COLORS[name])
 
 
 def _mix_color(start, end, progress):
@@ -170,40 +171,40 @@ class PillSwitch(QAbstractButton):
     def _enabled_ink(self, on):
         if on:
             if self.isDown():
-                track_top = _token("CONTROL_ACCENT")
-                track_bottom = _token("CONTROL_ACCENT_STRONG")
-                border = _token("CONTROL_ACCENT_STRONG")
+                track_top = _token("CONTROL_SWITCH_ON_BG")
+                track_bottom = _token("CONTROL_SWITCH_ON_PRESSED")
+                border = _token("CONTROL_SWITCH_ON_PRESSED")
             elif self.underMouse():
-                track_top = _token("CONTROL_ACCENT_HI")
-                track_bottom = _token("CONTROL_ACCENT_HI")
-                border = _token("CONTROL_ACCENT_BORDER")
+                track_top = _token("CONTROL_SWITCH_ON_BG_TOP")
+                track_bottom = _token("CONTROL_SWITCH_ON_BG_TOP")
+                border = _token("CONTROL_SWITCH_ON_BORDER")
             else:
-                track_top = _token("CONTROL_ACCENT_HI")
-                track_bottom = _token("CONTROL_ACCENT")
-                border = _token("CONTROL_ACCENT_BORDER")
-            knob_top = _token("CONTROL_SURFACE_TOP")
-            knob_bottom = _token("CONTROL_SURFACE_BOTTOM")
+                track_top = _token("CONTROL_SWITCH_ON_BG_TOP")
+                track_bottom = _token("CONTROL_SWITCH_ON_BG")
+                border = _token("CONTROL_SWITCH_ON_BORDER")
+            knob_top = _token("CONTROL_SWITCH_KNOB_ON")
+            knob_bottom = _token("CONTROL_SWITCH_KNOB_ON_SHADE")
             knob_border = _token("CONTROL_LINE")
         elif self.isDown():
             track_top = _token("CONTROL_TRACK")
             track_bottom = _token("CONTROL_TRACK")
             border = _token("CONTROL_LINE_HOVER")
-            knob_top = _token("CONTROL_SURFACE_TOP")
-            knob_bottom = _token("CONTROL_SURFACE_BOTTOM")
+            knob_top = _token("CONTROL_SWITCH_KNOB_OFF")
+            knob_bottom = _token("CONTROL_SWITCH_KNOB_OFF_SHADE")
             knob_border = _token("CONTROL_LINE_HOVER")
         elif self.underMouse():
             track_top = _token("CONTROL_SURFACE_TOP")
             track_bottom = _token("CONTROL_SURFACE_BOTTOM")
             border = _token("CONTROL_LINE_HOVER")
-            knob_top = _token("CONTROL_SURFACE_TOP")
-            knob_bottom = _token("CONTROL_SURFACE_BOTTOM")
+            knob_top = _token("CONTROL_SWITCH_KNOB_OFF")
+            knob_bottom = _token("CONTROL_SWITCH_KNOB_OFF_SHADE")
             knob_border = _token("CONTROL_LINE")
         else:
             track_top = _token("CONTROL_SURFACE_BOTTOM")
             track_bottom = _token("CONTROL_TRACK")
             border = _token("CONTROL_TRACK_LINE")
-            knob_top = _token("CONTROL_SURFACE_TOP")
-            knob_bottom = _token("CONTROL_SURFACE_BOTTOM")
+            knob_top = _token("CONTROL_SWITCH_KNOB_OFF")
+            knob_bottom = _token("CONTROL_SWITCH_KNOB_OFF_SHADE")
             knob_border = _token("CONTROL_LINE")
         return (
             track_top,
@@ -229,8 +230,8 @@ class PillSwitch(QAbstractButton):
             track_top = _token("CONTROL_DISABLED_BG")
             track_bottom = _token("CONTROL_TRACK")
             border = _token("CONTROL_DISABLED_LINE")
-            knob_top = _token("CONTROL_SURFACE_TOP")
-            knob_bottom = _token("CONTROL_SURFACE_BOTTOM")
+            knob_top = _token("CONTROL_SWITCH_KNOB_OFF")
+            knob_bottom = _token("CONTROL_SWITCH_KNOB_OFF_SHADE")
             knob_border = _token("CONTROL_DISABLED_LINE")
         elif interpolate:
             off_ink = self._enabled_ink(False)
@@ -257,7 +258,7 @@ class PillSwitch(QAbstractButton):
         track_gradient.setColorAt(0.0, track_top)
         track_gradient.setColorAt(1.0, track_bottom)
         painter.setPen(QPen(border, 1.0))
-        painter.setBrush(track_gradient)
+        painter.setBrush(track_gradient if DECORATIVE_EFFECTS else track_top)
         painter.drawRoundedRect(rect, radius, radius)
 
         diameter = rect.height() - 4.0
@@ -275,7 +276,8 @@ class PillSwitch(QAbstractButton):
         knob_gradient.setColorAt(0.72, knob_top)
         knob_gradient.setColorAt(1.0, knob_bottom)
         painter.setPen(QPen(knob_border, 1.0))
-        painter.setBrush(knob_gradient)
+        # Graphite paints the track and knob flat (no gradient, spec §3.3).
+        painter.setBrush(knob_gradient if DECORATIVE_EFFECTS else knob_top)
         painter.drawEllipse(knob_rect)
 
 

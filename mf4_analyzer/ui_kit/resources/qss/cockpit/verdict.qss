@@ -1,36 +1,36 @@
 
 QFrame#rightPanelPage {
     border: none;
-    border-left: 1px solid #eef2f7;
-    background-color: #ffffff;
+    border-left: 1px solid {{SURFACE_HAIRLINE}};
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#rightMetricSection {
     border: none;
-    border-bottom: 1px solid #eef2f7;
+    border-bottom: 1px solid {{SURFACE_HAIRLINE}};
     border-radius: 0;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#rightMetricSection QLabel#rightMetricTitle {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 800;
 }
 QFrame#rightVerdictBanner {
     min-height: 34px;
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 8px;
-    background-color: #f8fafc;
+    background-color: {{COCKPIT_RIGHT_VERDICT_BANNER_BG}};
 }
 QFrame#rightVerdictBanner QLabel {
-    color: #475569;
+    color: {{SURFACE_BADGE_TEXT}};
     font-weight: 800;
 }
 QFrame#rightVerdictBanner[verdict="ready"] {
-    background-color: #f0fdf4;
-    border-color: #bbf7d0;
+    background-color: {{COCKPIT_RIGHT_VERDICT_BANNER_READY_BG}};
+    border-color: {{COCKPIT_RIGHT_VERDICT_BANNER_READY_EDGE}};
 }
 QFrame#rightVerdictBanner[verdict="ready"] QLabel {
-    color: #166534;
+    color: {{COCKPIT_RIGHT_VERDICT_BANNER_LABEL_READY_TEXT}};
 }
 QFrame#rightVerdictBanner[verdict="warn"] {
     background-color: {{SURFACE_WARNING_BG}};
@@ -40,9 +40,9 @@ QFrame#rightVerdictBanner[verdict="warn"] QLabel {
     color: {{SURFACE_WARNING_STRONG_TEXT}};
 }
 QFrame#rightVerdictBanner[verdict="error"] {
-    background-color: #fef2f2;
-    border-color: #fecaca;
+    background-color: {{COCKPIT_RIGHT_VERDICT_BANNER_ERROR_BG}};
+    border-color: {{COCKPIT_RIGHT_VERDICT_BANNER_ERROR_EDGE}};
 }
 QFrame#rightVerdictBanner[verdict="error"] QLabel {
-    color: #991b1b;
+    color: {{COCKPIT_RIGHT_VERDICT_BANNER_LABEL_ERROR_TEXT}};
 }

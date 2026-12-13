@@ -2,10 +2,10 @@
 QFrame#cursorPill {
     border: none;
     background: transparent;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
 }
 QFrame#cursorPill QLabel#cursorPillPrimary {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 600;
     background: transparent;
@@ -14,10 +14,10 @@ QFrame#cursorPill QLabel#cursorPillDetail {
     background: transparent;
 }
 QFrame#cursorDisplayPopover {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     border-width: 1px;
     border-style: solid;
-    border-color: #d8e0eb;
+    border-color: {{CURSOR_POPOVER_EDGE}};
     border-radius: 10px;
 }
 QFrame#cursorDisplayPopover QLabel,
@@ -25,38 +25,38 @@ QFrame#cursorDisplayHint {
     background-color: transparent;
 }
 QFrame#cursorDisplayDivider {
-    background-color: #e5eaf2;
+    background-color: {{CURSOR_POPOVER_DIVIDER}};
     border: none;
 }
 QLabel#cursorDisplayPopoverTitle {
-    color: #172033;
+    color: {{CURSOR_POPOVER_TITLE}};
     font-size: 13px;
     font-weight: 700;
 }
 QLabel#cursorDisplayPopoverGroup {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 10px;
     font-weight: 600;
 }
 QLabel#cursorDisplayRingLabel {
-    color: #172033;
+    color: {{CURSOR_POPOVER_TITLE}};
     font-size: 12px;
     font-weight: 600;
 }
 QLabel#cursorDisplayRingIcon {
-    color: #007d65;
+    color: {{CURSOR_POPOVER_RING}};
     font-size: 14px;
     font-weight: 700;
 }
 QLabel#cursorDisplayOptionTitle {
-    color: #475569;
+    color: {{SURFACE_BADGE_TEXT}};
     font-size: 11px;
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption {
-    background-color: #ffffff;
-    border: 1px solid #dde5f0;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{CURSOR_OPTION_EDGE}};
     border-radius: 5px;
-    color: #475569;
+    color: {{SURFACE_BADGE_TEXT}};
     font-size: 11px;
     min-height: 20px;
     padding: 1px 4px;
@@ -64,12 +64,12 @@ QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption {
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:checked {
     background-color: {{VIEW_MENU_SELECTED_BG}};
-    border-color: #bfd4f8;
+    border-color: {{CURSOR_OPTION_CHECKED_EDGE}};
     color: {{VIEW_MENU_CURRENT_TEXT}};
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:hover,
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption:focus {
-    border-color: #93b4ef;
+    border-color: {{CURSOR_OPTION_FOCUS_EDGE}};
 }
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption::indicator {
     width: 9px;
@@ -80,6 +80,6 @@ QFrame#cursorDisplayPopover QToolButton[role="quiet"] {
     padding: 0;
 }
 QLabel#cursorDisplayPopoverNote {
-    color: #556378;
+    color: {{CURSOR_POPOVER_NOTE}};
     font-size: 11px;
 }

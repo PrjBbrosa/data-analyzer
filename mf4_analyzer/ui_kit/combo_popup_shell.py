@@ -12,63 +12,65 @@ from PyQt5.QtGui import QColor, QPalette
 from PyQt5.QtWidgets import QComboBox, QFrame
 
 from .popup_shell import apply_popup_shell
+from .themes.active import CONTROL_ROLE_COLORS, SURFACE_COLORS
+from .theme_paint import theme_text
 
 
 _MAX_QWIDGET_SIZE = 16777215
 
-_POPUP_VIEW_QSS = """
-QAbstractItemView {
+_POPUP_VIEW_QSS = f"""
+QAbstractItemView {{
     padding: 4px;
-    border: 1px solid #cbd5e1;
+    border: 1px solid {SURFACE_COLORS["SURFACE_STRONG_HAIRLINE"]};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {SURFACE_COLORS["SURFACE_PANEL_BG"]};
     outline: none;
     selection-background-color: transparent;
-    selection-color: #111827;
-}
-QAbstractItemView::item {
+    selection-color: {SURFACE_COLORS["SURFACE_BODY_TEXT"]};
+}}
+QAbstractItemView::item {{
     min-height: 24px;
     padding: 4px 8px;
     border: none;
     border-radius: 6px;
-    background-color: #ffffff;
-    color: #111827;
-}
+    background-color: {SURFACE_COLORS["SURFACE_PANEL_BG"]};
+    color: {SURFACE_COLORS["SURFACE_BODY_TEXT"]};
+}}
 QAbstractItemView::item:hover,
-QAbstractItemView::item:selected {
+QAbstractItemView::item:selected {{
     border: none;
     border-radius: 6px;
-    background-color: #1769e0;
-    color: #ffffff;
-}
+    background-color: {CONTROL_ROLE_COLORS["CONTROL_ITEM_SELECTED_BG"]};
+    color: {CONTROL_ROLE_COLORS["CONTROL_ITEM_SELECTED_TEXT"]};
+}}
 """
 
-_CHANNEL_CONFIG_POPUP_VIEW_QSS = """
+_CHANNEL_CONFIG_POPUP_VIEW_QSS = theme_text("""
 QAbstractItemView {
     padding: 6px;
-    border: 1px solid #cbd5e1;
+    border: 1px solid {{SURFACE_STRONG_HAIRLINE}};
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     outline: none;
     selection-background-color: transparent;
-    selection-color: #111827;
+    selection-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_SELECTION_TEXT}};
 }
 QAbstractItemView::item {
     min-height: 30px;
     padding: 5px 10px;
     border: none;
     border-radius: 7px;
-    background-color: #ffffff;
-    color: #111827;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_BODY_TEXT}};
 }
 QAbstractItemView::item:hover,
 QAbstractItemView::item:selected {
     border: none;
     border-radius: 7px;
-    background-color: #e8f1ff;
-    color: #0f3f8f;
+    background-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_BG}};
+    color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_TEXT}};
 }
-"""
+""")
 
 
 def _apply_shell(window):
@@ -102,16 +104,25 @@ def _apply_view_chrome(view, *, popup_qss=_POPUP_VIEW_QSS):
     view.setAttribute(Qt.WA_StyledBackground, True)
     if view.styleSheet() != popup_qss:
         view.setStyleSheet(popup_qss)
+    # Item delegates paint the selected row with the palette Highlight, which
+    # the combo inherits from its text-selection color; dropdown rows use the
+    # item-selection role instead (the two differ in graphite, spec §3.3).
+    view_palette = view.palette()
+    view_palette.setColor(QPalette.Highlight, QColor(CONTROL_ROLE_COLORS["CONTROL_ITEM_SELECTED_BG"]))
+    view_palette.setColor(
+        QPalette.HighlightedText, QColor(CONTROL_ROLE_COLORS["CONTROL_ITEM_SELECTED_TEXT"])
+    )
+    view.setPalette(view_palette)
 
     viewport = view.viewport()
     if viewport is not None:
         palette = viewport.palette()
-        white = QColor("#ffffff")
-        palette.setColor(QPalette.Base, white)
-        palette.setColor(QPalette.Window, white)
+        surface = SURFACE_COLORS["SURFACE_PANEL_BG"]
+        palette.setColor(QPalette.Base, QColor(surface))
+        palette.setColor(QPalette.Window, QColor(surface))
         viewport.setPalette(palette)
         viewport.setAutoFillBackground(True)
-        viewport.setStyleSheet("background-color: #ffffff;")
+        viewport.setStyleSheet(f"background-color: {surface};")
 
 
 def _sync_popup_width(combo, view):

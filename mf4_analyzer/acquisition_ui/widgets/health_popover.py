@@ -28,11 +28,13 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ...ui_kit.themes.active import COCKPIT_COLORS
+from ...ui_kit.theme_paint import theme_qcolor, theme_text
 
 # Match cursor_pill.py so the two floating surfaces look identical.
 _POPOVER_RADIUS = 9.0
-_POPOVER_BG = QColor(255, 255, 255, 245)
-_POPOVER_BORDER = QColor("#d8e0eb")
+_POPOVER_BG = theme_qcolor(COCKPIT_COLORS["COCKPIT_HEALTH_POPOVER_BG"], 245)
+_POPOVER_BORDER = QColor(COCKPIT_COLORS["COCKPIT_HEALTH_POPOVER_EDGE"])
 
 # Gap below the anchor chip and horizontal clamp margin inside the host.
 _POPOVER_GAP = 6
@@ -49,10 +51,10 @@ _NOTE_H = 24
 # health_strip) so this module has no back-dependency on the strip that
 # constructs it.
 _LEVEL_DOT = {
-    "green": "#16a34a",
-    "yellow": "#d97706",
-    "red": "#dc2626",
-    "off": "#94a3b8",
+    "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+    "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+    "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
 }
 
 
@@ -99,7 +101,7 @@ class HealthPopover(QFrame):
         self._note = QLabel("", self)
         self._note.setObjectName("healthPopoverNote")
         self._note.setWordWrap(True)
-        self._note.setStyleSheet("color: #64748b;")
+        self._note.setStyleSheet(theme_text("color: {{SURFACE_CAPTION_TEXT}};"))
         self._note.setVisible(False)
         outer.addWidget(self._note)
 

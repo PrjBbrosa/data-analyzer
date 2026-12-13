@@ -43,10 +43,13 @@ from ..ui_kit.motion import POLICY_LIGHT
 from ..ui_kit.qt_lifecycle import as_weak_callable
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
+from .view_state import DEFAULT_VIEW_COLOR
+from ..ui_kit.theme_paint import theme_text
+from ..ui_kit.themes.active import PLOT_COLORS
 
 logger = logging.getLogger(__name__)
 
-_FOCUS_ACCENT = "#2d7ff9"
+_FOCUS_ACCENT = DEFAULT_VIEW_COLOR
 # A comparison region narrower than this stacks its own 1–2 panes vertically.
 # The single-view page stays horizontal; the threshold applies only while a
 # cross-view pair is mounted.
@@ -72,10 +75,10 @@ class AnalysisPageReadiness:
 # no-gray-bg-embedded-widgets): an embedded custom QWidget hosting the
 # tabbar + toggles must NOT paint the default platform grey, so the row
 # frame stays translucent and only the buttons carry chrome.
-_COMPARE_ROW_QSS = """
+_COMPARE_ROW_QSS = theme_text("""
 QWidget#analysisCompareRow {
-    background-color: #fbfcff;
-    border-top: 1px solid #dbe3ee;
+    background-color: {{SURFACE_RAISED_TINT}};
+    border-top: 1px solid {{VIEW_DOCK_EDGE}};
     /* Same reason as #timeViewBottomDock in style.qss: this row is the last
      * child of the ChartStack card and spans its full width, so an opaque
      * fill with square corners would overpaint the card's rounded bottom
@@ -87,20 +90,20 @@ QToolButton#analysisCompareToggle {
     min-height: 22px;
     max-height: 22px;
     background: transparent;
-    border: 1px solid #d4d8de;
+    border: 1px solid {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_EDGE}};
     border-radius: 4px;
     padding: 0 8px;
-    color: #5b6471;
+    color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_TEXT}};
     font-size: 11px;
 }
-QToolButton#analysisCompareToggle:hover { border-color: #b6c6e6; }
+QToolButton#analysisCompareToggle:hover { border-color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_HOVER_EDGE}}; }
 QToolButton#analysisCompareToggle:checked {
-    background: #eaf2ff;
-    border-color: #2d7ff9;
-    color: #1f5fd0;
+    background: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_BG}};
+    border-color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_EDGE}};
+    color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_TEXT}};
 }
-QToolButton#analysisCompareToggle:disabled { color: #b8bdc6; }
-"""
+QToolButton#analysisCompareToggle:disabled { color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_DISABLED_TEXT}}; }
+""")
 
 
 def _toolbar_peers(page_ref, card_ref):
@@ -383,13 +386,13 @@ class AnalysisSectionPage(QWidget):
         self._prepare_banner.setAlignment(Qt.AlignCenter)
         self._prepare_banner.setWordWrap(True)
         self._prepare_banner.setStyleSheet(
-            "QLabel#analysisPrepareBanner {"
-            " background-color: rgba(251, 252, 255, 230);"
-            " color: #5b6471;"
+            theme_text("QLabel#analysisPrepareBanner {"
+            " background-color: {{WORKSPACE_ANALYSIS_PREPARE_BANNER_BG_TINT}};"
+            " color: {{WORKSPACE_ANALYSIS_PREPARE_BANNER_TEXT}};"
             " font-size: 13px;"
             " padding: 16px;"
             " border: none;"
-            "}"
+            "}")
         )
         self._prepare_banner.hide()
         if not self._defer_charts:
@@ -891,7 +894,8 @@ class AnalysisSectionPage(QWidget):
         width = sum(pix.width() for pix in pixes) + gap * (len(pixes) - 1)
         height = max(pix.height() for pix in pixes)
         out = QPixmap(width, height)
-        out.fill(Qt.white)
+        # Screen copies follow the screen (spec D3): plot background seam.
+        out.fill(QColor(PLOT_COLORS["PLOT_BG"]))
         painter = QPainter(out)
         x = 0
         for pix in pixes:

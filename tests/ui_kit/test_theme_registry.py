@@ -20,7 +20,12 @@ from mf4_analyzer.ui_kit.themes import active, graphite
 
 REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "mf4_analyzer"
-CONCRETE_THEMES = ("batch", "dialogs", "import_feedback", "precision_light", "view_chrome", "graphite")
+# Every theme module except the ``active`` facade; derived from the package so a
+# new area module (T3 adds some) is guarded without editing this list.
+CONCRETE_THEMES = tuple(sorted(
+    path.stem for path in (REPO / "mf4_analyzer/ui_kit/themes").glob("*.py")
+    if path.stem not in ("__init__", "active")
+))
 HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
@@ -116,6 +121,25 @@ def test_every_theme_provides_the_same_valid_keys():
             assert not bad, (name, group, bad)
 
 
+def test_every_theme_provides_valid_alpha_values_in_the_light_form():
+    """rgba() groups keep their own validation; hex helpers never see them."""
+    from mf4_analyzer.ui_kit.control_style import CONTROL_THEME_COLORS, parse_qss_rgba
+
+    for group in active.ALPHA_GROUP_NAMES:
+        light = getattr(active, group)
+        assert light and not set(light) & set(CONTROL_THEME_COLORS), group
+        for name, module in {"precision_light": active, "graphite": graphite}.items():
+            values = getattr(module, group)
+            assert isinstance(values, MappingProxyType), (name, group)
+            assert set(values) == set(light), (name, group, set(values) ^ set(light))
+            for key, value in values.items():
+                parse_qss_rgba(value)
+                # Each key keeps the light alpha form (0–1 decimal or 0–255
+                # integer), so both parse paths stay exercised per theme.
+                alpha, light_alpha = value.rsplit(",", 1)[1], light[key].rsplit(",", 1)[1]
+                assert ("." in alpha) == ("." in light_alpha), (name, key)
+
+
 @pytest.mark.parametrize("theme", ["precision_light", "graphite"])
 def test_each_theme_reaches_controls_icons_and_diagnostics(theme):
     probe = _run(
@@ -125,7 +149,8 @@ def test_each_theme_reaches_controls_icons_and_diagnostics(theme):
         "from mf4_analyzer.ui_kit.themes import active, graphite\n"
         "from mf4_analyzer.ui_kit import control_style, icons, layout_diagnostics, stylesheet\n"
         "from mf4_analyzer.ui_kit.qss_source import read_qss_template\n"
-        "stylesheet.render_application_qss(read_qss_template(), {k: 'x' for k in icons.ensure_icon_cache()})\n"
+        "stylesheet.render_application_qss(read_qss_template(active.THEME_ID),\n"
+        "    {k: 'x' for k in icons.ensure_icon_cache()})\n"
         "print(json.dumps({'id': active.THEME_ID, 'name': layout_diagnostics.THEME_NAME,\n"
         "  'accent': control_style.CONTROL_THEME_COLORS['CONTROL_ACCENT'],\n"
         "  'icon_accent': icons.CONTROL_COLORS['CONTROL_ACCENT'],\n"
@@ -154,8 +179,19 @@ def test_theme_keys_name_a_purpose_not_a_color():
 
 
 def _theme_imports(path):
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    yield from _theme_imports_in(path.read_text(encoding="utf-8"))
+
+
+def _theme_imports_in(source):
+    tree = ast.parse(source)
     for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                parts = alias.name.split(".")
+                if "themes" in parts:
+                    tail = parts[parts.index("themes") + 1:]
+                    if tail and tail[0] in CONCRETE_THEMES:
+                        yield node.lineno, alias.name
         if isinstance(node, ast.ImportFrom) and node.module:
             parts = node.module.split(".")
             if "themes" in parts:
@@ -177,6 +213,26 @@ def test_consumers_read_colors_only_through_the_active_theme():
         for line, module in _theme_imports(path)
     ]
     assert offenders == []
+
+
+@pytest.mark.parametrize("source", [
+    "from mf4_analyzer.ui_kit.themes.graphite import CONTROL_ROLE_COLORS",
+    "from ..ui_kit.themes import precision_light",
+    "from .themes.precision_light import QSS_ALPHA_COLORS",
+    "import mf4_analyzer.ui_kit.themes.graphite",
+    "import mf4_analyzer.ui_kit.themes.precision_light as light",
+])
+def test_import_guard_catches_both_import_forms(source):
+    assert list(_theme_imports_in(source)), source
+
+
+@pytest.mark.parametrize("source", [
+    "from mf4_analyzer.ui_kit.themes.active import CONTROL_ROLE_COLORS",
+    "import mf4_analyzer.ui_kit.themes.active",
+    "from .themes import active",
+])
+def test_import_guard_allows_the_active_theme(source):
+    assert list(_theme_imports_in(source)) == []
 
 
 @pytest.mark.parametrize("entry, before", [

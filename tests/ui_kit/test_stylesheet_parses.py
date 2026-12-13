@@ -21,13 +21,16 @@ from mf4_analyzer.ui_kit.qss_source import read_qss_template
 from mf4_analyzer.ui_kit.stylesheet import render_application_qss
 
 
-def _rendered_sheet() -> str:
+def _rendered_sheet(theme=None) -> str:
+    # Every theme has the same keys, so the active values render any theme's
+    # manifest (its overlays included) for a syntax check.
     dummy_icons = {name: "/nonexistent/guard-dummy.png" for name in QSS_ICON_KEYS}
-    return render_application_qss(read_qss_template(), dummy_icons)
+    return render_application_qss(read_qss_template(theme), dummy_icons)
 
 
-def test_rendered_stylesheet_has_no_leftover_placeholders():
-    rendered = _rendered_sheet()
+@pytest.mark.parametrize("theme", [None, "graphite"])
+def test_rendered_stylesheet_has_no_leftover_placeholders(theme):
+    rendered = _rendered_sheet(theme)
     assert "{{" not in rendered and "}}" not in rendered, (
         "unresolved {{TOKEN}} left in rendered style.qss — it would fail the "
         "whole application stylesheet parse"
@@ -58,8 +61,9 @@ def _assert_rendered_stylesheet_parses_with_a_live_widget(qapp, sheet):
         QCoreApplication.sendPostedEvents(probe, QEvent.DeferredDelete)
 
 
-def test_rendered_stylesheet_parses_with_a_live_widget(qapp):
-    _assert_rendered_stylesheet_parses_with_a_live_widget(qapp, _rendered_sheet())
+@pytest.mark.parametrize("theme", [None, "graphite"])
+def test_rendered_stylesheet_parses_with_a_live_widget(qapp, theme):
+    _assert_rendered_stylesheet_parses_with_a_live_widget(qapp, _rendered_sheet(theme))
 
 
 def test_live_stylesheet_parse_keeps_preexisting_qt_message_handler(qapp):

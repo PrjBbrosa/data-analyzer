@@ -23,6 +23,8 @@ from mf4_analyzer.ui.ultraview_state import (
     ULTRAVIEW_REF_MIME,
     parse_ref_payload,
 )
+from ...data_color import display_data_color
+from ....ui_kit.themes.active import ULTRAVIEW_COLORS
 
 STATUS_LABELS_ZH = {
     "fresh": "最新",
@@ -191,14 +193,16 @@ def _accept_ultraview_drag(event) -> bool:
 class _ColorDot(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._color = QColor("#94a3b8")
+        self._color = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_COLOR_DOT_FALLBACK"])
         self.setFixedSize(8, 8)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
 
     def set_color(self, color: str) -> None:
-        self._color = QColor(color) if color else QColor("#94a3b8")
+        # ``color`` is a stored View color; the dot paints its display color.
+        self._color = (QColor(display_data_color(color)) if color
+                       else QColor(ULTRAVIEW_COLORS["ULTRAVIEW_COLOR_DOT_FALLBACK"]))
         if not self._color.isValid():
-            self._color = QColor("#94a3b8")
+            self._color = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_COLOR_DOT_FALLBACK"])
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802

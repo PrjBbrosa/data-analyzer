@@ -15,6 +15,10 @@ verified on the time-domain canvas history).
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui._color_utils import FFT_CURVE_FALLBACK_COLOR, REMARK_FALLBACK_COLOR
+from PyQt5.QtGui import QColor
+from mf4_analyzer.ui.data_color import display_data_color
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 import logging
 import math
 from collections.abc import Mapping
@@ -382,7 +386,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         # (TimeDomainCanvasPG, canvas.py:198) and the matplotlib
         # CHART_FACE; full style parity is arbitrated in the P1 visual
         # acceptance task.
-        self._glw.setBackground("#ffffff")
+        self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
         self._glw.ci.setContentsMargins(2, 2, 2, 2)
         self._glw.ci.setSpacing(2)
         lay = QVBoxLayout(self)
@@ -641,15 +645,15 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             # here so the axis is never unlabeled before the first render.
             self._slice_plot.setLabel('left', 'Amplitude (dB)')
             self._slice_curve = self._slice_plot.plot(
-                pen=pg.mkPen('#2563eb', width=1.2))
+                pen=pg.mkPen(display_data_color(FFT_CURVE_FALLBACK_COLOR), width=1.2))
             # Marker on the 2D map at the slice position. Draggable (live
             # re-slice) AND click-positioned. angle flips with direction:
             # 90 (vertical) for an X slice, 0 (horizontal) for a Y slice.
             self._slice_marker = pg.InfiniteLine(
                 angle=90,
                 movable=True,
-                pen=pg.mkPen('#e03131', width=1),
-                hoverPen=pg.mkPen('#ff3b30', width=3),
+                pen=pg.mkPen(PLOT_COLORS["PLOT_SLICE_MARKER"], width=1),
+                hoverPen=pg.mkPen(PLOT_COLORS["PLOT_SLICE_MARKER_HOVER"], width=3),
             )
             self._plot.addItem(self._slice_marker)
             self._slice_marker.setVisible(False)
@@ -2686,7 +2690,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             x=sx,
             y=sy,
             z=val,
-            color="#dc2626",
+            color=REMARK_FALLBACK_COLOR,
             unit_x=self._axis_label_unit(self._x_label),
             unit_y=self._axis_label_unit(self._y_label),
             unit_z=self._z_unit(),
@@ -3032,7 +3036,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         if rect.width() < 2 or rect.height() < 2:
             return self.grab_full_view()
         target = QPixmap(int(rect.width() * scale), int(rect.height() * scale))
-        target.fill(Qt.white)
+        target.fill(QColor(PLOT_COLORS["PLOT_BG"]))
         painter = QPainter(target)
         painter.setRenderHint(QPainter.Antialiasing)
         # scene.render(painter, target_rect, source_rect): map the row-0

@@ -1,8 +1,8 @@
 
 QFrame#leftPane {
     border: none;
-    border-right: 1px solid #eef2f7;
-    background-color: #ffffff;
+    border-right: 1px solid {{SURFACE_HAIRLINE}};
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QListWidget#measurementList::indicator {
     width: 0;
@@ -13,17 +13,17 @@ QFrame#measurementRow {
     background-color: transparent;
 }
 QLabel#measurementName {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 650;
 }
 QLabel#measurementDetail {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 10px;
     font-weight: 500;
 }
 QLabel#measurementEventPrefix {
-    color: #475569;
+    color: {{SURFACE_BADGE_TEXT}};
     font-size: 12px;
     font-weight: 800;
 }
@@ -39,18 +39,18 @@ QComboBox#measurementEventSelect,
 QComboBox#batchEventSelect {
     min-height: 24px;
     padding: 1px 6px;
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 7px;
-    background-color: #ffffff;
-    color: #111827;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }
 QComboBox#measurementEventSelect:disabled,
 QComboBox#batchEventSelect:disabled {
-    color: #94a3b8;
-    background-color: #f8fafc;
-    border-color: #eef2f7;
+    color: {{SURFACE_DISABLED_TEXT}};
+    background-color: {{COCKPIT_MEASUREMENT_EVENT_SELECT_BG_DISABLED}};
+    border-color: {{SURFACE_HAIRLINE}};
 }
 QPushButton#filterChip,
 QToolButton#filterChip,
@@ -58,32 +58,32 @@ QCheckBox#filterChip {
     min-height: 22px;
     max-height: 22px;
     padding: 0 9px;
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 11px;
-    background-color: #f8fafc;
-    color: #475569;
+    background-color: {{COCKPIT_FILTER_CHIP_BG}};
+    color: {{SURFACE_BADGE_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }
 QPushButton#filterChip:hover,
 QToolButton#filterChip:hover,
 QCheckBox#filterChip:hover {
-    background-color: #eef2f7;
-    border-color: #b7c4d3;
+    background-color: {{SURFACE_SUBTLE_BG}};
+    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
 }
 QPushButton#filterChip:checked,
 QToolButton#filterChip:checked,
 QCheckBox#filterChip:checked {
     color: {{CONTROL_ACCENT_INK}};
-    background-color: #e8efff;
-    border-color: #93b4ef;
+    background-color: {{COCKPIT_FILTER_CHIP_BG_CHECKED}};
+    border-color: {{COCKPIT_FILTER_CHIP_EDGE_CHECKED}};
 }
 QPushButton#filterChip:disabled,
 QToolButton#filterChip:disabled,
 QCheckBox#filterChip:disabled {
-    color: #94a3b8;
-    background-color: #f8fafc;
-    border-color: #eef2f7;
+    color: {{SURFACE_DISABLED_TEXT}};
+    background-color: {{COCKPIT_FILTER_CHIP_BG_DISABLED}};
+    border-color: {{SURFACE_HAIRLINE}};
 }
 QCheckBox#filterChip::indicator {
     width: 0;
@@ -92,8 +92,8 @@ QCheckBox#filterChip::indicator {
 QFrame#leftBatchBar {
     min-height: 32px;
     padding: 5px 8px;
-    border: 1px solid #bfdbfe;
+    border: 1px solid {{COCKPIT_LEFT_BATCH_BAR_EDGE}};
     border-radius: 8px;
-    background-color: #eff6ff;
+    background-color: {{COCKPIT_LEFT_BATCH_BAR_BG}};
     color: {{CONTROL_ACCENT_INK}};
 }

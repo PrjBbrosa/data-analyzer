@@ -4,37 +4,37 @@
  * white header and footer around a tray-coloured list of white cards; depth
  * comes from the surfaces and hairlines, not shadows. */
 QFrame#DbcChoiceHeader {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     border-style: solid;
-    border-color: #eef2f7;
+    border-color: {{SURFACE_HAIRLINE}};
     border-width: 0px 0px 1px 0px;
 }
-QFrame#DbcChoiceBody { background-color: #f5f7fa; }
+QFrame#DbcChoiceBody { background-color: {{DIALOG_DBC_CHOICE_BODY_BG}}; }
 QFrame#DbcChoiceFooter {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     border-style: solid;
-    border-color: #eef2f7;
+    border-color: {{SURFACE_HAIRLINE}};
     border-width: 1px 0px 0px 0px;
 }
 QWidget#DbcChoiceCards { background-color: transparent; }
-QLabel#DbcChoiceTitle { font-size: 14px; font-weight: 700; color: #111827; }
-QLabel#DbcChoiceFacts { color: #64748b; font-size: 12px; }
-QLabel#DbcChoiceCapacity { color: #64748b; font-size: 11px; }
+QLabel#DbcChoiceTitle { font-size: 14px; font-weight: 700; color: {{SURFACE_BODY_TEXT}}; }
+QLabel#DbcChoiceFacts { color: {{SURFACE_CAPTION_TEXT}}; font-size: 12px; }
+QLabel#DbcChoiceCapacity { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; }
 QLabel#DbcChoiceNote { color: {{SURFACE_WARNING_TEXT}}; font-size: 12px; }
-QLabel#DbcChoiceSection { color: #64748b; font-size: 11px; font-weight: 600; }
-QLabel#DbcChoiceGroup { color: #64748b; font-size: 11px; font-weight: 600; padding-top: 6px; }
-QLabel#DbcChoiceEmpty { color: #64748b; padding: 18px; }
+QLabel#DbcChoiceSection { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; font-weight: 600; }
+QLabel#DbcChoiceGroup { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; font-weight: 600; padding-top: 6px; }
+QLabel#DbcChoiceEmpty { color: {{SURFACE_CAPTION_TEXT}}; padding: 18px; }
 QPushButton#DbcChoiceManage { font-size: 11px; padding: 0px 8px; }
 
 QFrame#DbcChoiceCard {
     border-width: 1px;
     border-style: solid;
-    border-color: #e2e8f0;
+    border-color: {{SURFACE_SOFT_DIVIDER}};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
-QFrame#DbcChoiceCard[blocked="true"] { background-color: #fafbfc; }
-QFrame#DbcChoiceCard:hover { border-color: #cbd5e1; }
+QFrame#DbcChoiceCard[blocked="true"] { background-color: {{DIALOG_DBC_CHOICE_CARD_BLOCKED_BG}}; }
+QFrame#DbcChoiceCard:hover { border-color: {{SURFACE_STRONG_HAIRLINE}}; }
 QFrame#DbcChoiceCard[selected="true"],
 QFrame#DbcChoiceCard[selected="true"]:hover { border-color: {{CONTROL_ACCENT}}; }
 QFrame#DbcChoiceCard:focus { border-color: {{CONTROL_ACCENT_STRONG}}; }
@@ -43,9 +43,9 @@ QWidget#DbcChoiceDetailsHost { background-color: transparent; }
 QLabel#DbcChoiceRadio {
     border-width: 1px;
     border-style: solid;
-    border-color: #b8c2d0;
+    border-color: {{DIALOG_DBC_CHOICE_RADIO_EDGE}};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QLabel#DbcChoiceRadio[selected="true"] {
     border-width: 5px;
@@ -53,31 +53,31 @@ QLabel#DbcChoiceRadio[selected="true"] {
 }
 QLabel#DbcChoiceRadio[blocked="true"] {
     border-style: dashed;
-    border-color: #cbd5e1;
+    border-color: {{SURFACE_STRONG_HAIRLINE}};
     background-color: transparent;
 }
 QLabel#DbcChoiceRadio[blocked="true"][selected="true"] {
     border-width: 5px;
     border-style: solid;
-    border-color: #94a3b8;
+    border-color: {{DIALOG_DBC_CHOICE_RADIO_BLOCKED_SELECTED_EDGE}};
 }
-QLabel#DbcChoiceCardName { font-weight: 600; color: #111827; }
+QLabel#DbcChoiceCardName { font-weight: 600; color: {{SURFACE_BODY_TEXT}}; }
 QLabel#DbcChoiceCardFolder,
-QLabel#DbcChoiceCardMeta { font-size: 11px; color: #64748b; }
+QLabel#DbcChoiceCardMeta { font-size: 11px; color: {{SURFACE_CAPTION_TEXT}}; }
 QLabel#DbcChoiceTag {
     border-width: 1px;
     border-style: solid;
-    border-color: #e2e8f0;
+    border-color: {{SURFACE_SOFT_DIVIDER}};
     border-radius: 4px;
     padding: 0px 5px;
     font-size: 11px;
     font-weight: 600;
-    color: #475569;
-    background-color: #ffffff;
+    color: {{SURFACE_BADGE_TEXT}};
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QLabel#DbcChoiceTag[tag="推荐"] {
     color: {{CONTROL_ACCENT}};
-    border-color: #bfd7f7;
+    border-color: {{DIALOG_DBC_CHOICE_TAG_EDGE}};
     background-color: {{CONTROL_ACCENT_WASH}};
 }
 QLabel#DbcChoiceStatus {
@@ -86,32 +86,32 @@ QLabel#DbcChoiceStatus {
     border-radius: 10px;
     font-size: 11px;
     font-weight: 600;
-    color: #475569;
-    background-color: #f1f5f9;
+    color: {{SURFACE_BADGE_TEXT}};
+    background-color: {{DIALOG_DBC_CHOICE_STATUS_BG}};
 }
-QLabel#DbcChoiceStatus[state="strong"] { color: {{DBC_MATCH_SUCCESS_TEXT}}; background-color: #f0fdf4; }
+QLabel#DbcChoiceStatus[state="strong"] { color: {{DBC_MATCH_SUCCESS_TEXT}}; background-color: {{DIALOG_DBC_CHOICE_STATUS_STRONG_BG}}; }
 QLabel#DbcChoiceStatus[state="weak"], QLabel#DbcChoiceStatus[state="incomplete"] {
     color: {{SURFACE_WARNING_TEXT}};
-    background-color: #fff7e7;
+    background-color: {{DIALOG_DBC_CHOICE_STATUS_WEAK_BG}};
 }
 QLabel#DbcChoiceStatus[state="missing"], QLabel#DbcChoiceStatus[state="conflict"],
 QLabel#DbcChoiceStatus[state="unreadable"], QLabel#DbcChoiceStatus[state="mismatch"] {
-    color: #dc2626;
-    background-color: #fef2f2;
+    color: {{DIALOG_DBC_CHOICE_STATUS_MISSING_TEXT}};
+    background-color: {{DIALOG_DBC_CHOICE_STATUS_MISSING_BG}};
 }
 QToolButton#DbcChoiceCardMore { font-size: 14px; }
 QProgressBar#DbcChoiceMeter {
     border-width: 0px;
     border-radius: 1px;
-    background-color: #eef2f7;
+    background-color: {{SURFACE_SUBTLE_BG}};
 }
-QProgressBar#DbcChoiceMeter::chunk { border-radius: 1px; background-color: #16a34a; }
-QProgressBar#DbcChoiceMeter[state="weak"]::chunk { background-color: #d97706; }
+QProgressBar#DbcChoiceMeter::chunk { border-radius: 1px; background-color: {{DIALOG_DBC_CHOICE_METER_CHUNK_BG}}; }
+QProgressBar#DbcChoiceMeter[state="weak"]::chunk { background-color: {{DIALOG_DBC_CHOICE_METER_WEAK_CHUNK_BG}}; }
 
 QFrame#DbcChoiceDetails {
     background-color: transparent;
     border-style: solid;
-    border-color: #eef2f7;
+    border-color: {{SURFACE_HAIRLINE}};
     border-width: 1px 0px 0px 0px;
 }
 QWidget#DbcChoiceFileRow { border-radius: 6px; background-color: transparent; }
@@ -119,19 +119,19 @@ QWidget#DbcChoiceFileRow:hover { background-color: {{DBC_FILE_ROW_HOVER_BG}}; }
 QLabel#DbcChoiceFileIcon {
     border-width: 1px;
     border-style: solid;
-    border-color: #cbd5e1;
+    border-color: {{SURFACE_STRONG_HAIRLINE}};
     border-radius: 3px;
     font-size: 8px;
     font-weight: 700;
-    color: #64748b;
-    background-color: #ffffff;
+    color: {{SURFACE_CAPTION_TEXT}};
+    background-color: {{SURFACE_PANEL_BG}};
 }
-QLabel#DbcChoiceFile { color: #1f2937; font-size: 12px; }
-QLabel#DbcChoiceFileState { color: #dc2626; font-size: 11px; font-weight: 600; }
+QLabel#DbcChoiceFile { color: {{DIALOG_DBC_CHOICE_FILE_TEXT}}; font-size: 12px; }
+QLabel#DbcChoiceFileState { color: {{DIALOG_DBC_CHOICE_FILE_STATE_TEXT}}; font-size: 11px; font-weight: 600; }
 QToolButton#DbcChoiceFileRemove { font-size: 13px; }
 QToolButton#DbcChoiceFileRemove:hover {
     color: {{CONTROL_DANGER}};
-    border-color: #fecaca;
+    border-color: {{DIALOG_DBC_CHOICE_FILE_REMOVE_EDGE_HOVER}};
     background-color: {{CONTROL_DANGER_WASH}};
 }
 QPushButton#DbcChoiceAddFile,
@@ -155,14 +155,14 @@ QPushButton#DbcChoiceConflictAction:hover {
 QFrame#DbcChoiceConflictPanel {
     border-width: 1px;
     border-style: solid;
-    border-color: #fecaca;
+    border-color: {{DIALOG_DBC_CHOICE_CONFLICT_PANEL_EDGE}};
     border-radius: 6px;
-    background-color: #fdf2f2;
+    background-color: {{DIALOG_DBC_CHOICE_CONFLICT_PANEL_BG}};
 }
-QLabel#DbcChoiceConflictHeader { color: #dc2626; font-size: 11px; font-weight: 600; }
+QLabel#DbcChoiceConflictHeader { color: {{DIALOG_DBC_CHOICE_CONFLICT_HEADER_TEXT}}; font-size: 11px; font-weight: 600; }
 QPlainTextEdit#DbcChoiceConflicts {
     font-size: 11px;
-    color: #4b5f78;
+    color: {{DIALOG_DBC_CHOICE_CONFLICTS_TEXT}};
     border-width: 0px;
     background-color: transparent;
 }
@@ -173,7 +173,7 @@ QPushButton#DbcChoiceNew {
     text-align: left;
     border-width: 1px;
     border-style: dashed;
-    border-color: #c8d4e3;
+    border-color: {{DIALOG_DBC_CHOICE_NEW_EDGE}};
     border-radius: 8px;
     color: {{CONTROL_ACCENT}};
     background-color: transparent;
@@ -183,24 +183,24 @@ QPushButton#DbcChoiceNew:hover {
     background-color: {{CONTROL_ACCENT_WASH}};
 }
 
-QLabel#DbcChoiceRuleWhy { color: #94a3b8; font-size: 11px; }
+QLabel#DbcChoiceRuleWhy { color: {{SURFACE_DISABLED_TEXT}}; font-size: 11px; }
 QLabel#DbcChoiceWarning { font-size: 11px; font-weight: 600; color: {{SURFACE_WARNING_TEXT}}; }
-QLabel#DbcChoiceWarning[level="error"] { color: #dc2626; }
+QLabel#DbcChoiceWarning[level="error"] { color: {{DIALOG_DBC_CHOICE_WARNING_ERROR_TEXT}}; }
 QPushButton#DbcChoiceCancel { min-width: 52px; }
 QPushButton#DbcChoiceOpen { min-width: 64px; }
 
 QFrame#DbcLibraryRow {
     border-width: 1px;
     border-style: solid;
-    border-color: #e2e8f0;
+    border-color: {{SURFACE_SOFT_DIVIDER}};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
-QToolButton#DbcLibraryPin[pinned="true"] { color: #d97706; }
-QLabel#DbcLibraryFiles[missing="true"] { color: #dc2626; }
+QToolButton#DbcLibraryPin[pinned="true"] { color: {{DIALOG_DBC_LIBRARY_PIN_PINNED_TEXT}}; }
+QLabel#DbcLibraryFiles[missing="true"] { color: {{DIALOG_DBC_LIBRARY_FILES_MISSING_TEXT}}; }
 QToolButton#DbcLibraryRule {
     border-radius: 4px;
     padding: 0px 5px;
     font-size: 11px;
-    background-color: #eef2f7;
+    background-color: {{SURFACE_SUBTLE_BG}};
 }

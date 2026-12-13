@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 
 from ..channel_config import ChannelSelectionConfig
 from ...ui_kit.combo_popup_shell import prepare_combo_popup
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 
 CONFIG_NAME_ROLE = Qt.UserRole + 1
@@ -43,7 +44,7 @@ class _ChannelConfigItemDelegate(QStyledItemDelegate):
         painter.setRenderHint(QPainter.Antialiasing, True)
 
         if kind == "separator":
-            painter.setPen(QColor("#dfe5ee"))
+            painter.setPen(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_SEPARATOR"]))
             painter.drawLine(rect.left() + 12, rect.center().y(), rect.right() - 12, rect.center().y())
             painter.restore()
             return
@@ -53,7 +54,7 @@ class _ChannelConfigItemDelegate(QStyledItemDelegate):
         surface = rect.adjusted(4, 2, -4, -2)
         if selected or hovered:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#dbeafe") if selected else QColor("#f1f5f9"))
+            painter.setBrush(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_ROW_SELECTED_BG"]) if selected else QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_ROW_HOVER_BG"]))
             painter.drawRoundedRect(surface, 7, 7)
 
         title = str(index.data(CONFIG_NAME_ROLE) or index.data(Qt.DisplayRole) or "")
@@ -66,18 +67,18 @@ class _ChannelConfigItemDelegate(QStyledItemDelegate):
             font = QFont(option.font)
             font.setWeight(QFont.DemiBold)
             painter.setFont(font)
-            painter.setPen(QColor("#0f3f8f") if selected else QColor("#1f2937"))
+            painter.setPen(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_TITLE_SELECTED_TEXT"]) if selected else QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_TITLE_TEXT"]))
             painter.drawText(title_rect, Qt.AlignVCenter | Qt.AlignLeft, title)
             meta_font = QFont(option.font)
             meta_font.setPointSizeF(max(8.5, meta_font.pointSizeF() - 1))
             painter.setFont(meta_font)
-            painter.setPen(QColor("#1769e0") if selected else QColor("#64748b"))
+            painter.setPen(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_COUNT_SELECTED_TEXT"]) if selected else QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_COUNT_TEXT"]))
             painter.drawText(count_rect, Qt.AlignVCenter | Qt.AlignRight, f"{count} 个通道")
         else:
             font = QFont(option.font)
             font.setWeight(QFont.Medium)
             painter.setFont(font)
-            painter.setPen(QColor("#475569"))
+            painter.setPen(QColor(WORKSPACE_COLORS["WORKSPACE_CHANNEL_CONFIG_BAR_PLACEHOLDER_TEXT"]))
             painter.drawText(surface.adjusted(10, 0, -10, 0), Qt.AlignVCenter | Qt.AlignLeft, title)
         painter.restore()
 

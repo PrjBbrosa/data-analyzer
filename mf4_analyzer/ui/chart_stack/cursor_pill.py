@@ -25,37 +25,47 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QRectF, QSizeF
 
 from ._helpers import _format_mini_html
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
+_PLOT_READOUT_TEXT = PLOT_COLORS["PLOT_READOUT_TEXT"]
+_PLOT_READOUT_SEP = PLOT_COLORS["PLOT_READOUT_SEPARATOR"]
+_PLOT_READOUT_MUTED = PLOT_COLORS["PLOT_READOUT_MUTED"]
+_PLOT_READOUT_CAPTION = PLOT_COLORS["PLOT_READOUT_CAPTION"]
 from .cursor_table_layout import choose_table_layout, compute_wcap
+from ..data_color import display_data_color
+from ...ui_kit.themes.active import QSS_ALPHA_COLORS, WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_qcolor, theme_text
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
 _CURSOR_PILL_RADIUS = 9.0
-_CURSOR_PILL_BG = QColor(255, 255, 255, 235)
-_PINNED_CURSOR_PILL_BG = QColor(255, 255, 255)
-_CURSOR_PILL_BORDER = QColor("#d8e0eb")
+_CURSOR_PILL_BG = QColor(PLOT_COLORS["PLOT_PILL_BG"])
+_CURSOR_PILL_BG.setAlpha(235)
+_PINNED_CURSOR_PILL_BG = QColor(PLOT_COLORS["PLOT_PILL_BG"])
+_CURSOR_PILL_BORDER = QColor(PLOT_COLORS["PLOT_PILL_EDGE"])
 
 # Gap kept between packed title actions and the pill edge.
 _TOGGLE_EDGE_GAP = 4
 _ACTION_BTN = 16
-_CURSOR_PILL_HIGHLIGHT = QColor("#6591df")
+_CURSOR_PILL_HIGHLIGHT = QColor(PLOT_COLORS["PLOT_PILL_HIGHLIGHT"])
 _MODE_OPTION_LABELS = {"mini": "数值", "full": "完整"}
-_MODE_CONTROL_QSS = """
-QFrame#cursorPillModeControl {
-    background-color: #edf1f6;
+_MODE_CONTROL_QSS = f"""
+QFrame#cursorPillModeControl {{
+    background-color: {PLOT_COLORS["PLOT_PILL_MODE_TRACK"]};
     border-width: 0px;
     border-style: solid;
     border-color: transparent;
     border-radius: 4px;
-}
-QPushButton#cursorPillModeOption {
+}}
+QPushButton#cursorPillModeOption {{
     background-color: transparent;
     border-width: 1px;
     border-style: solid;
     border-color: transparent;
     border-radius: 3px;
-    color: #56657A;
+    color: {PLOT_COLORS["PLOT_PILL_MODE_TEXT"]};
     font-size: 10px;
     font-weight: 600;
     padding-top: 1px;
@@ -63,37 +73,37 @@ QPushButton#cursorPillModeOption {
     padding-left: 6px;
     padding-right: 6px;
     min-height: 16px;
-}
-QPushButton#cursorPillModeOption:hover:!checked {
-    background-color: rgba(255, 255, 255, 0.55);
-}
-QPushButton#cursorPillModeOption:checked {
-    background-color: #ffffff;
+}}
+QPushButton#cursorPillModeOption:hover:!checked {{
+    background-color: {QSS_ALPHA_COLORS['WORKSPACE_CURSOR_PILL_MODE_OPTION_HOVER_BG_TINT']};
+}}
+QPushButton#cursorPillModeOption:checked {{
+    background-color: {PLOT_COLORS["PLOT_PILL_MODE_CHECKED_BG"]};
     border-width: 1px;
     border-style: solid;
-    border-color: #c3cfdd;
-    color: #175598;
-}
-QPushButton#cursorPillModeOption:focus {
+    border-color: {PLOT_COLORS["PLOT_PILL_MODE_CHECKED_EDGE"]};
+    color: {PLOT_COLORS["PLOT_PILL_MODE_CHECKED_TEXT"]};
+}}
+QPushButton#cursorPillModeOption:focus {{
     border-width: 1px;
     border-style: solid;
-    border-color: #2167C7;
-}
-QPushButton#cursorPillModeOption:checked:focus {
+    border-color: {PLOT_COLORS["PLOT_PILL_MODE_FOCUS"]};
+}}
+QPushButton#cursorPillModeOption:checked:focus {{
     border-width: 1px;
     border-style: solid;
-    border-color: #2167C7;
-    background-color: #ffffff;
-}
+    border-color: {PLOT_COLORS["PLOT_PILL_MODE_FOCUS"]};
+    background-color: {PLOT_COLORS["PLOT_PILL_MODE_CHECKED_BG"]};
+}}
 """
-_PIN_CHROME_QSS = """
+_PIN_CHROME_QSS = theme_text("""
 QPushButton#cursorPillPin, QPushButton#cursorPillClose {
-    background: rgba(100, 116, 139, 0.15);
+    background: {{WORKSPACE_CURSOR_PILL_PIN_BG_TINT}};
     border-width: 1px;
     border-style: solid;
-    border-color: rgba(100, 116, 139, 0.3);
+    border-color: {{WORKSPACE_CURSOR_PILL_PIN_EDGE_TINT}};
     border-radius: 3px;
-    color: #475569;
+    color: {{SURFACE_BADGE_TEXT}};
     font-size: 10px;
     font-weight: 700;
     padding: 0px;
@@ -104,22 +114,22 @@ QPushButton#cursorPillPin, QPushButton#cursorPillClose {
 }
 QPushButton#cursorPillPin[pinned="false"]:hover,
 QPushButton#cursorPillClose:hover {
-    background: rgba(100, 116, 139, 0.25);
+    background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_HOVER_BG_TINT}};
 }
 QPushButton#cursorPillPin[pinned="false"]:pressed,
 QPushButton#cursorPillClose:pressed {
-    background: rgba(100, 116, 139, 0.40);
+    background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_PRESSED_BG_TINT}};
 }
 QPushButton#cursorPillPin[pinned="true"] {
-    background: #427de4;
-    border-color: #427de4;
-    color: #ffffff;
+    background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_BG}};
+    border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_EDGE}};
+    color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_TEXT}};
 }
 QPushButton#cursorPillPin[pinned="true"]:hover {
-    background: #3b73d4;
-    border-color: #3b73d4;
+    background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_HOVER_BG}};
+    border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_HOVER_EDGE}};
 }
-"""
+""")
 
 _PIN_CHROME_INVALIDATE_EVENTS = frozenset(
     event_type
@@ -132,7 +142,7 @@ _PIN_CHROME_INVALIDATE_EVENTS = frozenset(
     if event_type is not None
 )
 
-_CURSOR_HTML_SEP = '<span style="color:#cbd5e1;">  &nbsp;│&nbsp;  </span>'
+_CURSOR_HTML_SEP = f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
 
 _COLOR_RE = re.compile(r'color:\s*([^;"\']+)')
 _BOLD_VALUE_RE = re.compile(r'<b[^>]*>(.*?)</b>', re.S)
@@ -140,7 +150,7 @@ _TAG_RE = re.compile(r'<[^>]+>')
 
 # Colours the canvas uses for chrome rather than for a channel — the dimmed
 # "[file]" prefix. Skipped when picking the colour that represents a channel.
-_CURSOR_PREFIX_COLORS = {"#64748b"}
+_CURSOR_PREFIX_COLORS = {PLOT_COLORS["PLOT_READOUT_CAPTION"].lower()}
 
 _MINI_VALUE_FONT = "font-family:'SF Mono',Menlo,Consolas,monospace;"
 
@@ -173,15 +183,16 @@ def _frequency_cursor_label(label):
 def _format_frequency_dual_html(rows):
     """Full FFT A/B readout: one compact table block per spectrum curve."""
     parts = ['<table cellspacing="0" cellpadding="0" '
-             'style="font-size:11px; color:#111827;">']
+             f'style="font-size:11px; color:{_PLOT_READOUT_TEXT};">']
     for index, row in enumerate(rows):
         label, a_value, b_value, delta, unit, color = row[:6]
+        color = display_data_color(color)
         top_pad = '7px' if index else '0'
         name = escape(str(label or '曲线'))
         unit_html = escape(str(unit or ''))
         cell = (f'padding:1px 8px 1px 0; color:{color}; font-family:'
                 "'SF Mono',Menlo,Consolas,monospace;")
-        label_cell = 'padding:1px 4px 1px 0; color:#94a3b8;'
+        label_cell = f'padding:1px 4px 1px 0; color:{_PLOT_READOUT_MUTED};'
         parts.append(
             f'<tr><td colspan="6" style="padding-top:{top_pad}; '
             f'padding-bottom:2px;"><b style="color:{color};">{name}</b></td></tr>'
@@ -204,6 +215,7 @@ def _format_frequency_mini_html(rows):
     parts = ['<table cellspacing="0" cellpadding="0" style="font-size:11px;">']
     for index, row in enumerate(rows):
         label, _a_value, _b_value, delta, unit, color = row[:6]
+        color = display_data_color(color)
         top_pad = '5px' if index else '0'
         name = escape(_frequency_cursor_label(label))
         unit_html = escape(str(unit or ''))
@@ -238,7 +250,7 @@ def single_cursor_channel_color(part):
     """
     colors = [m.group(1).strip() for m in _COLOR_RE.finditer(part or '')]
     if not colors:
-        return '#111827'
+        return _PLOT_READOUT_TEXT
     value_match = _BOLD_VALUE_RE.search(part or '')
     if value_match:
         before_value = part[:value_match.start()]
@@ -1015,7 +1027,7 @@ class CursorPill(QFrame):
     def _display_primary_html(self):
         text = self._primary_original
         if text and self._cursor_step_text and self._pin_role == "live":
-            text += f'&nbsp;&nbsp;<span style="color:#64748b;">{escape(self._cursor_step_text)}</span>'
+            text += f'&nbsp;&nbsp;<span style="color:{_PLOT_READOUT_CAPTION};">{escape(self._cursor_step_text)}</span>'
         return text
 
     # ---- primary budget (R7) ---------------------------------------------
@@ -1671,7 +1683,7 @@ class CursorPill(QFrame):
                     ceil(self._measure_body_text(_OUT_OF_SPACE_TEXT)) + self._title_chrome_width())
         self._pane_content_width = width
         self._detail.setMaximumWidth(ceil(width))
-        html = f'<span style="font-size:11px;color:#64748b;">{_OUT_OF_SPACE_TEXT}</span>'
+        html = f'<span style="font-size:11px;color:{_PLOT_READOUT_CAPTION};">{_OUT_OF_SPACE_TEXT}</span>'
         self._apply_table_html(projection, 0, html)
         height = ceil(self._detail.document.size().height()) + 15
         minimum_width = (ceil(self._measure_body_text(_OUT_OF_SPACE_TEXT))
@@ -2038,11 +2050,11 @@ class _QualityStatusIndicator(QFrame):
     """Small hoverable AA status dot overlaid on the chart card chrome."""
 
     _COLORS = {
-        "idle": QColor("#9ca3af"),
-        "preview": QColor("#60a5fa"),
-        "green": QColor("#22c55e"),
-        "yellow": QColor("#f59e0b"),
-        "red": QColor("#ef4444"),
+        "idle": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_IDLE"]),
+        "preview": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_PREVIEW"]),
+        "green": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_OK"]),
+        "yellow": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_CAUTION"]),
+        "red": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_FAULT"]),
     }
 
     def __init__(self, parent=None):
@@ -2077,7 +2089,7 @@ class _QualityStatusIndicator(QFrame):
             painter.setRenderHint(QPainter.Antialiasing, True)
             rect = QRectF(self.rect()).adjusted(5.0, 5.0, -5.0, -5.0)
             painter.setBrush(self._COLORS.get(self._state, self._COLORS["idle"]))
-            painter.setPen(QPen(QColor(255, 255, 255, 230), 1.0))
+            painter.setPen(QPen(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_RING"], 230), 1.0))
             painter.drawEllipse(rect)
         finally:
             painter.end()

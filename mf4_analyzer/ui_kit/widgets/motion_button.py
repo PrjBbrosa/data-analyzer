@@ -13,8 +13,9 @@ from PyQt5.QtCore import QEvent, QRect, QSize, Qt
 from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import QPushButton, QStyle, QStyleOptionButton, QStyleOptionFocusRect
 
-from mf4_analyzer.ui_kit.control_style import CONTROL_COLORS, CONTROL_HEIGHTS, set_control_role
+from mf4_analyzer.ui_kit.control_style import CONTROL_HEIGHTS, CONTROL_THEME_COLORS, set_control_role
 from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themes.active import DECORATIVE_EFFECTS
 from mf4_analyzer.ui_kit.motion import (
     MotionPolicy,
     POLICY_OFF,
@@ -36,7 +37,7 @@ _RADIUS = 8.0
 
 
 def _token(name: str, alpha: int = 255) -> QColor:
-    color = QColor(CONTROL_COLORS[name])
+    color = QColor(CONTROL_THEME_COLORS[name])
     color.setAlpha(alpha)
     return color
 
@@ -70,25 +71,25 @@ def _build_chrome_table() -> dict[str, dict[str, _Chrome]]:
     return {
         "primary": {
             "idle": _gradient(
-                _token("CONTROL_ACCENT_HI"),
-                _token("CONTROL_ACCENT"),
-                _token("CONTROL_ACCENT_BORDER"),
-                _token("CONTROL_SURFACE_TOP"),
+                _token("CONTROL_PRIMARY_BG_TOP"),
+                _token("CONTROL_PRIMARY_BG"),
+                _token("CONTROL_PRIMARY_BORDER"),
+                _token("CONTROL_PRIMARY_TEXT"),
             ),
             "hover": _solid(
-                _token("CONTROL_ACCENT_HI"),
-                _token("CONTROL_ACCENT"),
-                _token("CONTROL_SURFACE_TOP"),
+                _token("CONTROL_PRIMARY_BG_HOVER"),
+                _token("CONTROL_PRIMARY_HOVER_BORDER"),
+                _token("CONTROL_PRIMARY_TEXT"),
             ),
             "pressed": _solid(
-                _token("CONTROL_ACCENT_STRONG"),
-                _token("CONTROL_ACCENT_STRONG"),
-                _token("CONTROL_SURFACE_TOP"),
+                _token("CONTROL_PRIMARY_BG_PRESSED"),
+                _token("CONTROL_PRIMARY_BG_PRESSED"),
+                _token("CONTROL_PRIMARY_TEXT"),
             ),
             "checked": _solid(
-                _token("CONTROL_ACCENT"),
-                _token("CONTROL_ACCENT_BORDER"),
-                _token("CONTROL_SURFACE_TOP"),
+                _token("CONTROL_PRIMARY_BG"),
+                _token("CONTROL_PRIMARY_BORDER"),
+                _token("CONTROL_PRIMARY_TEXT"),
             ),
             "disabled": disabled,
         },
@@ -373,7 +374,8 @@ class MotionButton(QPushButton):
 
     def _paint_chrome(self, painter: QPainter, chrome: _Chrome) -> None:
         rect = self.rect().adjusted(0, 0, -1, -1)
-        if chrome.fill_top == chrome.fill_bottom:
+        # Graphite paints the chrome flat (no gradient, spec §3.3).
+        if chrome.fill_top == chrome.fill_bottom or not DECORATIVE_EFFECTS:
             brush = chrome.fill_top
         else:
             brush = QLinearGradient(rect.topLeft(), rect.bottomLeft())

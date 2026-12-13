@@ -1,6 +1,6 @@
 QWidget#BatchCompactFooter {
-    border-top: 1px solid #e2e8f0;
-    background-color: #fbfcfe;
+    border-top: 1px solid {{SURFACE_SOFT_DIVIDER}};
+    background-color: {{BATCH_COMPACT_FOOTER_BG}};
 }
 QWidget#BatchCompactFooter QPushButton,
 QDialog#BatchPreviewDialog QPushButton {

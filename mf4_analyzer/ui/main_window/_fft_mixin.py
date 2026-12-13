@@ -1,5 +1,6 @@
 """FFTMixin: FFT spectrum compute, cache, and render methods for MainWindow."""
 
+from mf4_analyzer.ui._color_utils import FFT_CURVE_FALLBACK_COLOR
 import inspect
 from dataclasses import replace
 
@@ -898,7 +899,7 @@ class FFTMixin:
             sig_label = self.inspector.fft_ctx.combo_sig.currentText()
             entry = {
                 'label': sig_label,
-                'color': '#2563eb',
+                'color': FFT_CURVE_FALLBACK_COLOR,
                 'freq': freq,
                 'amp': amp_disp,
                 'amp_for_xlim': amp,

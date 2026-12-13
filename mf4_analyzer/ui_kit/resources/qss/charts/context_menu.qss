@@ -15,9 +15,9 @@ QMenu#pgContextMenu {
     padding-right: 8px;
     padding-bottom: 8px;
     padding-left: 8px;
-    border: 1px solid rgba(177, 195, 217, 200);
+    border: 1px solid {{WORKSPACE_PG_CONTEXT_MENU_EDGE_TINT}};
     border-radius: 14px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QMenu#pgContextMenu::item {
     min-height: 30px;
@@ -26,10 +26,10 @@ QMenu#pgContextMenu::item {
     padding-bottom: 6px;
     padding-left: 14px;
     border-radius: 9px;
-    color: #172033;
+    color: {{WORKSPACE_PG_CONTEXT_MENU_ITEM_TEXT}};
 }
 QMenu#pgContextMenu::item:selected {
-    background-color: #e8efff;
+    background-color: {{WORKSPACE_PG_CONTEXT_MENU_ITEM_BG_SELECTED}};
     color: {{CONTROL_ACCENT_INK}};
 }
 QMenu#pgContextMenu::item:checked {
@@ -39,5 +39,5 @@ QMenu#pgContextMenu::item:checked {
 QMenu#pgContextMenu::separator {
     height: 1px;
     margin: 6px 12px;
-    background-color: rgba(148, 163, 184, 90);
+    background-color: {{WORKSPACE_PG_CONTEXT_MENU_SEPARATOR_BG_TINT}};
 }

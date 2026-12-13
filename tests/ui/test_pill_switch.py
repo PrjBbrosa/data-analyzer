@@ -11,7 +11,7 @@ from PyQt5.QtTest import QSignalSpy, QTest
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from mf4_analyzer.ui.widgets.pill_switch import PillSwitch, PillSwitchLabel
-from mf4_analyzer.ui_kit.control_style import CONTROL_COLORS
+from mf4_analyzer.ui_kit.control_style import CONTROL_THEME_COLORS
 from mf4_analyzer.ui_kit.motion import (
     POLICY_LIGHT,
     POLICY_OFF,
@@ -99,11 +99,11 @@ def test_pill_switch_off_and_on_tracks_use_the_shared_control_palette(qtbot, che
     border = _logical_pixel(image, 1, 22, 2)
 
     if checked:
-        assert _distance(track_top, QColor(CONTROL_COLORS["CONTROL_ACCENT_HI"])) < 42
-        assert _distance(track_bottom, QColor(CONTROL_COLORS["CONTROL_ACCENT"])) < 42
+        assert _distance(track_top, QColor(CONTROL_THEME_COLORS["CONTROL_SWITCH_ON_BG_TOP"])) < 42
+        assert _distance(track_bottom, QColor(CONTROL_THEME_COLORS["CONTROL_SWITCH_ON_BG"])) < 42
         # The 1px antialiased rounded edge blends with the transparent render
         # target, so allow a small coverage tolerance at this exact boundary.
-        assert _distance(border, QColor(CONTROL_COLORS["CONTROL_ACCENT_BORDER"])) < 64
+        assert _distance(border, QColor(CONTROL_THEME_COLORS["CONTROL_SWITCH_ON_BORDER"])) < 64
     else:
         # The off track deliberately remains cold-grey rather than becoming
         # a second weak blue action.  Its boundary remains visible.
@@ -208,7 +208,7 @@ def test_pill_switch_painter_has_no_timer_or_qsettings_side_effect_path(qtbot):
     assert "QSettings" not in source
     assert "QTimer" not in source
     assert not [child for child in switch.children() if child.metaObject().className() == "QTimer"]
-    assert "CONTROL_COLORS" in source
+    assert "CONTROL_THEME_COLORS" in source
 
 
 def _motion_driver(switch: PillSwitch) -> ValueDriver:
@@ -294,8 +294,8 @@ def test_user_mouse_click_animates_160ms_from_displayed_knob(qtbot, qapp, dpr):
 
     sample_x = 40 if mid_x < 22 else 4
     mid_track = _logical_pixel(_render_at_dpr(switch, dpr), dpr, sample_x, 5)
-    off_hi = QColor(CONTROL_COLORS["CONTROL_SURFACE_BOTTOM"])
-    on_hi = QColor(CONTROL_COLORS["CONTROL_ACCENT_HI"])
+    off_hi = QColor(CONTROL_THEME_COLORS["CONTROL_SURFACE_BOTTOM"])
+    on_hi = QColor(CONTROL_THEME_COLORS["CONTROL_SWITCH_ON_BG_TOP"])
     assert _distance(mid_track, off_hi) > 8
     assert _distance(mid_track, on_hi) > 8
 

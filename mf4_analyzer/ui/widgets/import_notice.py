@@ -27,6 +27,8 @@ from PyQt5.QtWidgets import (
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
 from ...ui_kit.themes.active import IMPORT_FEEDBACK_COLORS
+from ...ui_kit.themes.active import DECORATIVE_EFFECTS, WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_qcolor
 
 _LOG = logging.getLogger(__name__)
 
@@ -186,11 +188,13 @@ class ImportNoticeCard(QFrame):
             button.setFocusPolicy(Qt.TabFocus)
             button.installEventFilter(self)
 
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(22)
-        shadow.setOffset(0, 6)
-        shadow.setColor(QColor(30, 52, 72, 46))
-        self.setGraphicsEffect(shadow)
+        # Graphite separates the card by its border alone: no soft shadow (spec §3.3).
+        if DECORATIVE_EFFECTS:
+            shadow = QGraphicsDropShadowEffect(self)
+            shadow.setBlurRadius(22)
+            shadow.setOffset(0, 6)
+            shadow.setColor(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_IMPORT_NOTICE_SHADOW"], 46))
+            self.setGraphicsEffect(shadow)
 
         self._hold = QTimer(self)
         self._hold.setSingleShot(True)

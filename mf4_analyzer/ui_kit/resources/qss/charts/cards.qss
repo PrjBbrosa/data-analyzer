@@ -1,14 +1,14 @@
 
 /* ============ Chart stack ============ */
-ChartStack { background-color: #ffffff; border: 1px solid #dbe2eb; border-radius: 7px; }
+ChartStack { background-color: {{SURFACE_PANEL_BG}}; border: 1px solid {{SURFACE_PANEL_EDGE}}; border-radius: 7px; }
 
 QWidget#timeDomainPage {
     background-color: transparent;
 }
 
 QWidget#timeViewBottomDock {
-    background-color: #fbfcff;
-    border-top: 1px solid #dbe3ee;
+    background-color: {{SURFACE_RAISED_TINT}};
+    border-top: 1px solid {{VIEW_DOCK_EDGE}};
     /* The dock is the LAST child of the ChartStack card and spans its full
      * width, so its opaque fill lands on the card's rounded bottom corners.
      * Without matching radii it squares them off (and the shell background
@@ -20,9 +20,9 @@ QWidget#timeViewBottomDock {
 }
 
 QWidget#chartCard {
-    border: 1px solid #d3dbe6;
+    border: 1px solid {{SURFACE_DIVIDER}};
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 
 /* Side-by-side compare: the focus cue is a 3px overlay accent strip painted
@@ -32,16 +32,16 @@ QWidget#chartCard {
  * no data-area dimming. */
 QWidget#chartCard[focused="true"] {
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 
 QWidget#chartCard[dropZone="plot"] {
     border-color: {{CONTROL_ACCENT}};
-    background-color: #f5f8ff;
+    background-color: {{SURFACE_HOVER_TINT}};
 }
 
 QFrame#xaxisDropHighlight {
-    background-color: rgba(45, 127, 249, 48);
+    background-color: {{WORKSPACE_XAXIS_DROP_HIGHLIGHT_BG_TINT}};
     border-top-width: 2px;
     border-top-style: solid;
     border-top-color: {{CONTROL_ACCENT}};
@@ -52,8 +52,8 @@ QFrame#xaxisDropHighlight {
  * with the heatmap, freeing this column). Holds the X/Y direction switch +
  * the current fixed value / meaning. */
 QWidget#slicePanel {
-    background-color: #fbfcff;
-    border: 1px solid #dfe5ee;
+    background-color: {{SURFACE_RAISED_TINT}};
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 7px;
 }
 QWidget#sliceDirToggle {
@@ -82,7 +82,7 @@ QWidget#sliceDirToggle QPushButton[role="slice-seg"]:checked {
     color: {{CONTROL_TEXT_ON_SELECT}};
 }
 QLabel#sliceHint {
-    color: #33425c;
+    color: {{CHART_CHIP_TEXT}};
     font-size: 9px;
     background: transparent;
 }
@@ -94,10 +94,10 @@ QWidget#plotSplitDivider {
     border: none;
 }
 QFrame#plotCollapsedRail {
-    background-color: #f3f5f8;
+    background-color: {{PLOT_RAIL_BG}};
     border: none;
-    border-top: 1px solid #e2e6eb;
+    border-top: 1px solid {{PLOT_RAIL_EDGE}};
 }
 QFrame#plotCollapsedRail:hover {
-    background-color: #e7ecf2;
+    background-color: {{PLOT_RAIL_HOVER_BG}};
 }

@@ -7,9 +7,9 @@
  * pgContextMenu below keeps its own larger Precision Light metrics. */
 QMenu {
     padding: 4px;
-    border: 1px solid rgba(190, 205, 225, 210);
+    border: 1px solid {{MENU_BORDER_TINT}};
     border-radius: 10px;
-    background-color: rgba(255, 255, 255, 238);
+    background-color: {{MENU_PANEL_TINT}};
 }
 QMenu::item {
     min-height: 20px;
@@ -20,11 +20,11 @@ QMenu[gutter="check"]::item {
     padding-right: 22px;
 }
 QMenu::item:selected {
-    background-color: rgba(232, 239, 255, 230);
-    color: #111827;
+    background-color: {{MENU_ITEM_SELECTED_TINT}};
+    color: {{SURFACE_BODY_TEXT}};
 }
 QMenu::separator {
     height: 1px;
     margin: 4px 8px;
-    background-color: rgba(148, 163, 184, 155);
+    background-color: {{MENU_SEPARATOR_TINT}};
 }

@@ -15,5 +15,5 @@ QToolButton[role="tool"] {
     min-width: 0;
     min-height: 0;
     padding: 1px 4px;
-    border-color: #dfe5ee;
+    border-color: {{SURFACE_FIELD_EDGE}};
 }

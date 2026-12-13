@@ -7,8 +7,8 @@ QPushButton[role="preset-load"] {
     font-weight: 600;
 }
 QPushButton[role="preset-load"][filled="true"] {
-    background-color: #ffffff;
-    border-color: #b7c4d3;
+    background-color: {{SURFACE_PANEL_BG}};
+    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
     color: {{CONTROL_ACCENT_INK}};
 }
 QPushButton[role="preset-load"][applied="true"] {
@@ -18,21 +18,21 @@ QPushButton[role="preset-load"][applied="true"] {
     font-weight: 700;
 }
 QPushButton[role="preset-load"][applied="true"]:hover {
-    background-color: #dbeafe;
-    border-color: #0a66d4;
+    background-color: {{WORKSPACE_PRESET_LOAD_APPLIED_BG_HOVER}};
+    border-color: {{WORKSPACE_PRESET_LOAD_APPLIED_EDGE_HOVER}};
 }
 QPushButton[role="preset-load"]:disabled {
-    color: #a3aebd;
+    color: {{WORKSPACE_PRESET_LOAD_TEXT_DISABLED}};
     background-color: transparent;
     border-style: dashed;
-    border-color: #cbd5e1;
+    border-color: {{SURFACE_STRONG_HAIRLINE}};
 }
 /* Unit recommendation is a corner badge only; the button body is reserved
    for the actually applied preset state. */
 QLabel#presetRecommendBadge {
-    color: #ffffff;
-    background-color: #10b981;
-    border: 1px solid #059669;
+    color: {{WORKSPACE_PRESET_RECOMMEND_BADGE_TEXT}};
+    background-color: {{WORKSPACE_PRESET_RECOMMEND_BADGE_BG}};
+    border: 1px solid {{WORKSPACE_PRESET_RECOMMEND_BADGE_EDGE}};
     border-radius: 7px;
     font-size: 9px;
     font-weight: 800;
@@ -42,12 +42,12 @@ QPushButton[role="preset-save"] {
     padding: 2px 6px;
     font-size: 11px;
     font-weight: 500;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     background-color: transparent;
     border-color: transparent;
 }
 QPushButton[role="preset-save"]:hover {
-    color: #334155;
-    background-color: #eef2f7;
-    border-color: #dfe5ee;
+    color: {{SURFACE_SECONDARY_TEXT}};
+    background-color: {{SURFACE_SUBTLE_BG}};
+    border-color: {{SURFACE_FIELD_EDGE}};
 }

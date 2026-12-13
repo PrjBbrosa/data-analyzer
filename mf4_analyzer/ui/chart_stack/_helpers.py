@@ -9,6 +9,7 @@ import qtawesome as qta
 
 from .. import hints
 from ..image_utils import pixmap_as_device_pixels
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 # ---------------------------------------------------------------------------
 # Module-level constants (shared across sub-modules)
@@ -21,8 +22,8 @@ from ..image_utils import pixmap_as_device_pixels
 _HIDPI_EXPORT_SCALE = 2.0
 
 # Icon colour tokens (match Precision Light palette)
-_ICON_COLOR  = '#374151'
-_ICON_ACTIVE = '#2563eb'
+_ICON_COLOR  = WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON"]
+_ICON_ACTIVE = WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON_ACTIVE"]
 _TOOLBAR_COMPACT_WIDTH = 1500
 _QT_WIDGETSIZE_MAX = 16777215
 _STATS_STRIP_ENABLED = False

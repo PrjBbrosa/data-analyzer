@@ -49,6 +49,7 @@ from .. import db_reference
 from ..list_text import split_list_text
 from .widgets.db_reference import ScientificReferenceSpinBox
 from .widgets.pill_switch import PillSwitch, PillSwitchLabel
+from ..ui_kit.themes.active import DIALOG_COLORS
 
 
 _COL_QUANTITY, _COL_UNIT, _COL_REFERENCE, _COL_SOURCE, _COL_DELETE = range(5)
@@ -60,8 +61,8 @@ _TABLE_SOURCE_WIDTH = 60
 _TABLE_DELETE_WIDTH = 78
 _TABLE_ROW_HEIGHT = 40
 
-_CLOSE_ICON_COLOR = "#5b6472"
-_ERROR_CELL_BG = QColor("#fdf2f2")
+_CLOSE_ICON_COLOR = DIALOG_COLORS["DIALOG_DB_REFERENCE_CLOSE_ICON"]
+_ERROR_CELL_BG = QColor(DIALOG_COLORS["DIALOG_DB_REFERENCE_ERROR_CELL_BG"])
 
 _custom_id_seq = count(1)
 

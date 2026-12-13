@@ -8,7 +8,7 @@ from PyQt5.QtWidgets import QMenu
 
 from mf4_analyzer.ui_kit.menus import add_rounded_submenu, apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.popup_shell import POPUP_SHELL_FLAGS
-from tests.ui_kit._qss_parse import load_style_qss
+from tests.ui_kit._qss_parse import load_style_qss, neutralize_qss_tokens
 
 
 
@@ -34,7 +34,8 @@ def _global_qmenu_item_block(qss: str) -> str:
 
 
 def test_global_qmenu_uses_compact_option_a_tokens():
-    qss = load_style_qss()
+    # ``{{TOKEN}}`` closing braces would end the ``[^}]*`` body early.
+    qss = neutralize_qss_tokens(load_style_qss())
     menu = _global_qmenu_block(qss)
     item = _global_qmenu_item_block(qss)
 

@@ -26,6 +26,7 @@ from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
 from ..ui_kit.themes.active import DBC_COLORS, IMPORT_FEEDBACK_COLORS
 from .widgets import INTERNAL_FILE_FIDS_MIME, MultiFileChannelWidget
 from .widgets.elided_label import ElidedLabel as _ElidedLabel
+from ..ui_kit.themes.active import WORKSPACE_COLORS
 
 logger = logging.getLogger(__name__)
 _FILE_ORDER_BEFORE = "before"
@@ -161,7 +162,7 @@ class _FileRow(QFrame):
         top.addWidget(self._lbl_name, stretch=1)
         self._btn_import_details = QToolButton(self)
         self._btn_import_details.setObjectName("fileRowImportDetails")
-        self._btn_import_details.setIcon(qta.icon("mdi6.information-outline", color="#899db5"))
+        self._btn_import_details.setIcon(qta.icon("mdi6.information-outline", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_IMPORT_DETAILS_ICON"]))
         self._btn_import_details.setIconSize(QSize(16, 16))
         self._btn_import_details.setFixedSize(24, 24)
         self._btn_import_details.setProperty("role", "icon")
@@ -343,21 +344,21 @@ class _FileRow(QFrame):
         target = self._attachment_target or "当前 View"
         if not self._attachment_available:
             state = "unavailable"
-            icon = qta.icon("mdi6.plus", color="#94a3b8")
+            icon = qta.icon("mdi6.plus", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACH_UNAVAILABLE_ICON"])
             tooltip = "没有可接收的 View；请先选择目标 View"
             accessible = tooltip
             enabled = False
             attachment_text = ""
         elif total and attached_count == total:
             state = "attached"
-            icon = qta.icon("mdi6.check", color="#899db5")
+            icon = qta.icon("mdi6.check", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACHED_ICON"])
             tooltip = f"已加入 {target}"
             accessible = tooltip
             enabled = False
             attachment_text = ""
         else:
             state = "partial" if attached_count else "available"
-            icon = qta.icon("mdi6.plus", color="#1769e0")
+            icon = qta.icon("mdi6.plus", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACH_ICON"])
             missing = total - attached_count
             if attached_count:
                 attachment_text = f"已加入 {attached_count}/{total} 轨"
@@ -1380,7 +1381,7 @@ class FileNavigator(QWidget):
         count = sum(1 for flag in flags if flag)
         self.btn_auto_attach.setIcon(qta.icon(
             "mdi.link-variant" if enabled else "mdi.link-variant-off",
-            color="#4b6078" if enabled else "#8b98aa",
+            color=WORKSPACE_COLORS["WORKSPACE_FILE_AUTO_ATTACH_ON_ICON"] if enabled else WORKSPACE_COLORS["WORKSPACE_FILE_AUTO_ATTACH_OFF_ICON"],
         ))
         tooltip = (
             f"已启用 {count} 项文件范围跟随 · 点击调整"

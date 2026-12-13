@@ -17,6 +17,7 @@ from ...io.loader import (
     format_dropped_channels_notice, format_renamed_channels_notice,
     format_skipped_channels_notice, format_skipped_vars_notice,
 )
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 
 _STATE_LABELS = {"complete": "正常导入", "warning": "导入提示", "partial": "部分导入"}
@@ -91,9 +92,9 @@ def import_details_text(sources):
 
 #: tone -> (icon, color) for the dialog header; matches the file-card badge.
 _TONE_ICONS = {
-    "warn": ("mdi6.alert-circle", "#b45309"),
-    "info": ("mdi6.information", "#2563eb"),
-    "none": ("mdi6.information-outline", "#64748b"),
+    "warn": ("mdi6.alert-circle", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_WARN"]),
+    "info": ("mdi6.information", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_INFO"]),
+    "none": ("mdi6.information-outline", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_NONE"]),
 }
 
 
@@ -127,7 +128,7 @@ class _ExampleDisclosure(QWidget):
 
     def _set_open(self, opened):
         self.toggle.setIcon(qta.icon(
-            "mdi6.chevron-down" if opened else "mdi6.chevron-right", color="#475569"))
+            "mdi6.chevron-down" if opened else "mdi6.chevron-right", color=WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_DISCLOSURE_ICON"]))
         self.body.setVisible(bool(opened))
 
 

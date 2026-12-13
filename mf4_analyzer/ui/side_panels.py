@@ -12,6 +12,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRectF, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QCursor, QPainter, QPen
 from PyQt5.QtWidgets import QApplication, QFrame, QVBoxLayout, QWidget
+from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
 
 
 class PanelState(Enum):
@@ -104,11 +105,11 @@ class SidePanelStrip(QFrame):
     pin_requested = pyqtSignal(object)   # Side
 
     WIDTH_PX = 10
-    PILL_FILL = "#ffffff"
-    PILL_HOVER_FILL = "#f8fbff"
-    PILL_BORDER = "#dbe2eb"
-    PILL_HOVER_BORDER = "#9fc5ff"
-    CHEVRON_COLOR = "#1769e0"
+    PILL_FILL = SURFACE_COLORS["SURFACE_PANEL_BG"]
+    PILL_HOVER_FILL = WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_PILL_HOVER_BG"]
+    PILL_BORDER = SURFACE_COLORS["SURFACE_PANEL_EDGE"]
+    PILL_HOVER_BORDER = WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_PILL_HOVER_EDGE"]
+    CHEVRON_COLOR = WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_CHEVRON"]
     PILL_RADIUS = 3.0
 
     def __init__(self, side, hover_delay_ms=150, parent=None):

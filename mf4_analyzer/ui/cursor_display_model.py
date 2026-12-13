@@ -10,10 +10,11 @@ from dataclasses import dataclass, fields
 from math import isfinite
 
 from .pinned_cursor_state import PinnedCursorBinding
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 
-CURSOR_MAX_MARKER_COLOR = "#dc2626"
-CURSOR_MIN_MARKER_COLOR = "#16a34a"
+CURSOR_MAX_MARKER_COLOR = PLOT_COLORS["PLOT_CURSOR_MAX_MARKER"]
+CURSOR_MIN_MARKER_COLOR = PLOT_COLORS["PLOT_CURSOR_MIN_MARKER"]
 
 
 @dataclass(frozen=True)

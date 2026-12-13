@@ -11,7 +11,11 @@ import math
 from typing import Protocol, runtime_checkable
 
 
-PG_AXIS_NEUTRAL_COLOR = "#9ca3af"
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
+from .data_color import display_data_color, remember_stored_color, stored_curve_color
+
+PG_AXIS_NEUTRAL_COLOR = PLOT_COLORS["PLOT_AXIS_LINE"]
 PG_AXIS_NEUTRAL_WIDTH = 1.0
 
 
@@ -147,6 +151,19 @@ class _PgLineHandle:
         return ""
 
     def get_color(self) -> str:
+        """The curve's stored color; the pen only answers for items that never
+        recorded one (spec §3.4: the painted color is not read back)."""
+        stored = stored_curve_color(self._pdi)
+        if stored:
+            try:
+                from PyQt5.QtGui import QColor
+
+                color = QColor(stored)
+                if color.isValid():
+                    return color.name()
+            except ImportError:
+                pass
+            return stored
         pen = self._pdi.opts.get("pen") if hasattr(self._pdi, "opts") else None
         if pen is None:
             pen = getattr(self._pdi, "_tracelab_dense_native_pen", None)
@@ -189,17 +206,19 @@ class _PgLineHandle:
                     style = pen.style()
             except Exception:
                 pass
+        remember_stored_color(self._pdi, color)
+        painted = display_data_color(color)
         try:
             import pyqtgraph as pg
 
-            kwargs = {"color": color, "width": width}
+            kwargs = {"color": painted, "width": width}
             if style is not None:
                 kwargs["style"] = style
             self._pdi.setPen(pg.mkPen(**kwargs))
         except Exception:
             # Last-resort: rely on setPen accepting a raw color string.
             try:
-                self._pdi.setPen(color)
+                self._pdi.setPen(painted)
             except Exception:
                 pass
 
@@ -794,7 +813,7 @@ class PgAxisHandle:
         except Exception:
             pass
         try:
-            axis.setTextPen(pg.mkPen(color=color))
+            axis.setTextPen(pg.mkPen(color=display_data_color(color)))
         except Exception:
             pass
         owner = getattr(self, "_owner_canvas", None)

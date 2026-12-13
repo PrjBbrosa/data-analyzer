@@ -59,6 +59,7 @@ from ..expression_help import (
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from ..widgets.expression_check_tip import ExpressionCheckTip
 from ._expression_check import ExpressionCheckRunner
+from ...ui_kit.themes.active import DIALOG_COLORS, SURFACE_COLORS
 
 # Hover text for the ? badge — same reference the pinnable help card renders,
 # so the two can never drift apart (see ui/expression_help.py).
@@ -593,9 +594,9 @@ class ChannelEditorDialog(QDialog):
         QSS ``::item:selected`` does not always override that, so a selected
         channel would vanish against ``#ffffff``.
         """
-        ink = QColor("#111827")
+        ink = QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"])
         wash = QColor(CONTROL_COLORS["CONTROL_ACCENT_WASH"])
-        white = QColor("#ffffff")
+        white = QColor(DIALOG_COLORS["DIALOG_CHANNEL_EDITOR_LIST_BG"])
         for widget in (list_widget, list_widget.viewport()):
             if widget is None:
                 continue

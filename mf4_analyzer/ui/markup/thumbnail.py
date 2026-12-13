@@ -18,6 +18,8 @@ from PyQt5.QtWidgets import (
 )
 
 import qtawesome as qta
+from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 
 class CopyThumbnail(QWidget):
@@ -50,7 +52,7 @@ class CopyThumbnail(QWidget):
         self._close = QToolButton(self)
         self._close.setObjectName("copyThumbnailClose")
         self._close.setText("")
-        self._close.setIcon(qta.icon("ph.x", color="#475569"))
+        self._close.setIcon(qta.icon("ph.x", color=WORKSPACE_COLORS["WORKSPACE_MARKUP_COPY_THUMBNAIL_CLOSE_ICON"]))
         self._close.setIconSize(QSize(14, 14))
         self._close.setFixedSize(28, 28)
         self._close.setAutoRaise(True)
@@ -89,15 +91,15 @@ class CopyThumbnail(QWidget):
         self._close.raise_()
 
         self.setStyleSheet(
-            """
+            theme_text("""
             QWidget#copyThumbnail {
-                background: #ffffff;
-                border: 1px solid #dfe5ee;
+                background: {{SURFACE_PANEL_BG}};
+                border: 1px solid {{SURFACE_FIELD_EDGE}};
                 border-radius: 10px;
             }
             QLabel#copyThumbnailPreview {
-                background: #f7f9fc;
-                border: 1px solid #dfe5ee;
+                background: {{WORKSPACE_MARKUP_COPY_THUMBNAIL_PREVIEW_BG}};
+                border: 1px solid {{SURFACE_FIELD_EDGE}};
                 border-radius: 8px;
             }
             QWidget#copyThumbnailCloseWrap {
@@ -106,27 +108,27 @@ class CopyThumbnail(QWidget):
             }
             QToolButton#copyThumbnailClose {
                 padding: 0;
-                background-color: #ffffff;
+                background-color: {{SURFACE_PANEL_BG}};
                 border-width: 1px;
                 border-style: solid;
-                border-color: #dfe5ee;
+                border-color: {{SURFACE_FIELD_EDGE}};
                 border-radius: 6px;
             }
             QToolButton#copyThumbnailClose:hover,
             QToolButton#copyThumbnailClose:pressed {
-                background-color: #fee2e2;
-                border-color: #dc2626;
+                background-color: {{WORKSPACE_MARKUP_COPY_THUMBNAIL_CLOSE_HOVER_BG}};
+                border-color: {{WORKSPACE_MARKUP_COPY_THUMBNAIL_CLOSE_HOVER_EDGE}};
             }
             QProgressBar#copyThumbnailCountdown {
-                background: #edf2f7;
+                background: {{WORKSPACE_MARKUP_COPY_THUMBNAIL_COUNTDOWN_BG}};
                 border: none;
                 border-radius: 2px;
             }
             QProgressBar#copyThumbnailCountdown::chunk {
-                background: #1769e0;
+                background: {{WORKSPACE_MARKUP_COPY_THUMBNAIL_COUNTDOWN_CHUNK_BG}};
                 border-radius: 2px;
             }
-            """
+            """)
         )
 
         self._hide_timer = QTimer(self)

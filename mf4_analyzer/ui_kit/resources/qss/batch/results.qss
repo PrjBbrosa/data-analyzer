@@ -14,25 +14,25 @@ QWidget#BatchCompactFooter QPushButton#BatchFooterLocate:hover {
 }
 QLabel#BatchFooterStateDot {
     border-radius: 4px;
-    background-color: #0ea875;
+    background-color: {{BATCH_FOOTER_STATE_DOT_BG}};
 }
-QLabel#BatchFooterStateDot[state="blocked"] { background-color: #ef8c00; }
+QLabel#BatchFooterStateDot[state="blocked"] { background-color: {{BATCH_FOOTER_STATE_DOT_BLOCKED_BG}}; }
 QLabel#BatchFooterStateDot[state="running"] { background-color: {{CONTROL_ACCENT}}; }
 QLabel#BatchFooterStateDot[state="cancelling"] { background-color: {{SURFACE_DANGER_ACTIVE}}; }
-QLabel#BatchFooterStateDot[state="partial"] { background-color: #ef8c00; }
-QLabel#BatchFooterStateDot[state="cancelled"] { background-color: #64748b; }
-QLabel#BatchFooterStatus { color: #334155; font-size: 11px; font-weight: 700; }
-QLabel#BatchFooterTaskSummary { color: #64748b; font-size: 11px; }
+QLabel#BatchFooterStateDot[state="partial"] { background-color: {{BATCH_FOOTER_STATE_DOT_PARTIAL_BG}}; }
+QLabel#BatchFooterStateDot[state="cancelled"] { background-color: {{BATCH_FOOTER_STATE_DOT_CANCELLED_BG}}; }
+QLabel#BatchFooterStatus { color: {{SURFACE_SECONDARY_TEXT}}; font-size: 11px; font-weight: 700; }
+QLabel#BatchFooterTaskSummary { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; }
 QProgressBar#BatchFooterProgress {
     min-height: 7px;
     max-height: 7px;
     border: none;
     border-radius: 3px;
-    background-color: #e7edf5;
+    background-color: {{BATCH_FOOTER_PROGRESS_BG}};
 }
 QProgressBar#BatchFooterProgress::chunk {
     border-radius: 3px;
-    background-color: {{CONTROL_ACCENT}};
+    background-color: {{CONTROL_PROGRESS_CHUNK}};
 }
 QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry {
     min-height: 0;
@@ -49,14 +49,14 @@ QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry:hover {
     background-color: transparent;
 }
 QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry:disabled {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     background-color: transparent;
 }
 QWidget#BatchResultDetails {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     border-top-width: 1px;
     border-top-style: solid;
-    border-top-color: #bccfe8;
+    border-top-color: {{BATCH_RESULT_DETAILS_EDGE_TOP}};
 }
 QLabel#BatchResultDetailsTitle {
     color: {{SURFACE_EMPHASIS_TEXT}};
@@ -65,24 +65,24 @@ QLabel#BatchResultDetailsTitle {
     background-color: transparent;
 }
 QLabel#BatchResultDetailsCaption {
-    color: #7890ab;
+    color: {{BATCH_RESULT_DETAILS_CAPTION_TEXT}};
     font-size: 11px;
     background-color: transparent;
 }
 QListWidget#BatchResultDetailsList {
-    background-color: #ffffff;
-    color: #111827;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_BODY_TEXT}};
     outline: none;
     border-width: 1px;
     border-style: solid;
     border-color: {{BATCH_RESULT_LIST_BORDER}};
     border-radius: 6px;
     selection-background-color: {{BATCH_RESULT_SELECTED_BG}};
-    selection-color: #111827;
+    selection-color: {{BATCH_RESULT_DETAILS_LIST_SELECTION_TEXT}};
 }
 QListWidget#BatchResultDetailsList::item {
     padding: 8px;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     background-color: transparent;
 }
 QListWidget#BatchResultDetailsList::item:hover,
@@ -103,7 +103,7 @@ QLabel#BatchResultDetailsStatus[tone="success"] { color: {{BATCH_RESULT_SUCCESS}
 QLabel#BatchResultDetailsMessage,
 QLabel#BatchResultDetailsSource,
 QLabel#BatchResultDetailsIO {
-    color: #334155;
+    color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 11px;
     background-color: transparent;
 }

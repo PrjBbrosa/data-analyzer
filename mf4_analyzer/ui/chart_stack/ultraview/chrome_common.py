@@ -17,15 +17,17 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
+from ....ui_kit.themes.active import ULTRAVIEW_COLORS
+from ....ui_kit.theme_paint import theme_qcolor
 
 
 UV_CANVAS = QColor(titanium_color("canvas"))
 UV_CANVAS_DEEP = QColor(titanium_color("canvas_deep"))
-UV_DOT = QColor(44, 82, 93, 43)
-UV_GRID = QColor(38, 74, 86, 26)
-UV_GLOW_TEAL = QColor(31, 104, 128, 28)
-UV_GLOW_SELECTED = QColor(66, 98, 255, 22)
-UV_GLOW_MIST = QColor(36, 105, 124, 18)
+UV_DOT = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_DOT"], 43)
+UV_GRID = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GRID"], 26)
+UV_GLOW_TEAL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_BRAND"], 28)
+UV_GLOW_SELECTED = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_SELECTED"], 22)
+UV_GLOW_MIST = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_MIST"], 18)
 UV_PAPER = QColor(titanium_color("surface_solid"))
 UV_BRAND = QColor(titanium_color("brand"))
 UV_BRAND_DEEP = QColor(titanium_color("brand_deep"))
@@ -34,9 +36,9 @@ UV_SELECTED_INK = QColor(titanium_color("selected_ink"))
 UV_SELECTED_WASH = QColor(titanium_color("selected_wash"))
 UV_DANGER = QColor(titanium_color("danger"))
 UV_WASH = QColor(titanium_color("surface_tint"))
-UV_LINE = QColor(50, 86, 97, 59)
-UV_LINE_STRONG = QColor(42, 78, 89, 94)
-UV_FROST = QColor(255, 255, 254, 118)
+UV_LINE = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE"], 59)
+UV_LINE_STRONG = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE_STRONG"], 94)
+UV_FROST = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_FROST"], 118)
 UV_INK = QColor(titanium_color("ink"))
 UV_MUTED = QColor(titanium_color("muted"))
 UV_PRESENTATION_ICON = UV_SELECTED

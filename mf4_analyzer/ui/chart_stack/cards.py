@@ -22,6 +22,7 @@ from ...ui_kit.widgets.selection_indicator import (
     SelectionIndicatorStyle,
 )
 from .. import hints
+from ..data_color import display_data_color
 from ..file_navigator import _ElidedLabel
 from ..pg_canvases import TimeDomainCanvasPG
 from ..pg_canvas._shared import (
@@ -50,6 +51,7 @@ from .cursor_display import (
     CursorDisplayOptions,
     CursorDisplayPopover,
 )
+from ...ui_kit.theme_paint import theme_text
 
 
 class _TimePlotDiagnosticsPill(QFrame):
@@ -65,14 +67,14 @@ class _TimePlotDiagnosticsPill(QFrame):
         self.setObjectName("timePlotDiagnosticsPill")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setStyleSheet(
-            "QFrame#timePlotDiagnosticsPill {"
-            "background:#fff7e6;border:1px solid #f0b44d;"
+            theme_text("QFrame#timePlotDiagnosticsPill {"
+            "background:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_BG}};border:1px solid {{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_EDGE}};"
             "border-radius:9px;}"
             "QToolButton#timePlotDiagnosticsButton {"
-            "border:0;background:transparent;color:#7a4b00;"
+            "border:0;background:transparent;color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_BUTTON_TEXT}};"
             "font-weight:600;padding:3px 7px;text-align:left;}"
             "QLabel#timePlotDiagnosticsDetails {"
-            "color:#65420c;padding:0 8px 6px 8px;}"
+            "color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_DETAILS_TEXT}};padding:0 8px 6px 8px;}")
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -610,7 +612,7 @@ class _ChartCard(QWidget):
             return
         if color:
             bar.setStyleSheet(
-                f"background-color:{color};"
+                f"background-color:{display_data_color(color)};"
                 "border-top-left-radius:11px;border-top-right-radius:11px;"
             )
             self._position_focus_bar()

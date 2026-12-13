@@ -13,58 +13,86 @@ from __future__ import annotations
 
 from types import MappingProxyType
 
+from mf4_analyzer.data_display_color import display_color, parse_hex, to_hex
+
+from .themes.active import THEME_ID, ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
+
+
+# Frame roles follow the active theme; the analysis category colors (time /
+# fft / fft_time / frf / order and their wash/line) are data colors and stay
+# literal here, so a theme cannot repaint an analysis family by accident.
+_FRAME = {**ULTRAVIEW_FRAME_COLORS, **ULTRAVIEW_FRAME_ALPHA}
+
+# Analysis category colours identify the analysis kind (data, spec §3.4).
+# Precision Light keeps these values; other themes map the main colour like
+# any data colour and derive the wash and line from it on their own surface.
+_CATEGORY_COLORS = {
+    "time": ("#3D79EF", "#F5F8FF", "#A6C0F5"),
+    "fft": ("#8B5FD5", "#F8F5FD", "#BBA5E3"),
+    "fft_time": ("#00A998", "#F2FAF8", "#8BCDC3"),
+    "frf": ("#E28735", "#FFF9F2", "#EFC494"),
+    "order": ("#B75B4D", "#FCF6F4", "#D9ABA3"),
+}
+_CATEGORY_WASH_WEIGHT = 0.14
+_CATEGORY_LINE_WEIGHT = 0.45
+
+
+def _mix(color: str, base: str, weight: float) -> str:
+    """``weight`` of ``color`` over ``base`` (both ``#RRGGBB``)."""
+    fg, bg = parse_hex(color), parse_hex(base)
+    return to_hex(tuple(f * weight + b * (1.0 - weight) for f, b in zip(fg, bg)))
+
+
+def _category_colors() -> dict[str, str]:
+    out = {}
+    surface = _FRAME["ULTRAVIEW_FRAME_SURFACE_SOLID"]
+    for role, (main, wash, line) in _CATEGORY_COLORS.items():
+        if THEME_ID != "precision_light":
+            main = display_color(THEME_ID, main).upper()
+            wash = _mix(main, surface, _CATEGORY_WASH_WEIGHT).upper()
+            line = _mix(main, surface, _CATEGORY_LINE_WEIGHT).upper()
+        out[role] = main
+        out[f"{role}_wash"] = wash
+        out[f"{role}_line"] = line
+    return out
 
 ULTRAVIEW_PALETTE = MappingProxyType(
     {
-        "canvas": "#F7F8F7",
-        "canvas_deep": "#E9EFF1",
-        "canvas_dot": "rgba(44, 82, 93, 43)",
-        "canvas_line": "rgba(38, 74, 86, 26)",
-        "glow_teal": "rgba(31, 104, 128, 28)",
-        "glow_selected": "rgba(66, 98, 255, 22)",
-        "glow_mist": "rgba(36, 105, 124, 18)",
-        "surface": "rgba(255, 255, 254, 232)",
-        "surface_frost": "rgba(255, 255, 254, 118)",
-        "surface_frost_edge": "rgba(255, 255, 255, 166)",
-        "surface_solid": "#FFFEFD",
-        "surface_soft": "#EDF2F2",
-        "surface_tint": "#E9F1F3",
-        "ink": "#183039",
-        "muted": "#66787E",
-        "quiet": "#87969A",
-        "line": "rgba(50, 86, 97, 59)",
-        "line_strong": "rgba(42, 78, 89, 94)",
-        "brand": "#24697C",
-        "brand_deep": "#174F5E",
-        "selected": "#4262FF",
-        "selected_ink": "#314EE8",
-        "selected_wash": "#E9EDFF",
-        "selected_hover": "#DDE3FF",
-        "selected_line": "#BDC9FF",
-        "success": "#198565",
-        "warning": "#DC861F",
-        "danger": "#C94F4A",
-        "danger_wash": "#FBEDEC",
-        "time": "#3D79EF",
-        "time_wash": "#F5F8FF",
-        "time_line": "#A6C0F5",
-        "fft": "#8B5FD5",
-        "fft_wash": "#F8F5FD",
-        "fft_line": "#BBA5E3",
-        "fft_time": "#00A998",
-        "fft_time_wash": "#F2FAF8",
-        "fft_time_line": "#8BCDC3",
-        "frf": "#E28735",
-        "frf_wash": "#FFF9F2",
-        "frf_line": "#EFC494",
-        "order": "#B75B4D",
-        "order_wash": "#FCF6F4",
-        "order_line": "#D9ABA3",
+        "canvas": _FRAME["ULTRAVIEW_FRAME_CANVAS"],
+        "canvas_deep": _FRAME["ULTRAVIEW_FRAME_CANVAS_DEEP"],
+        "canvas_dot": _FRAME["ULTRAVIEW_FRAME_CANVAS_DOT"],
+        "canvas_line": _FRAME["ULTRAVIEW_FRAME_CANVAS_LINE"],
+        "glow_teal": _FRAME["ULTRAVIEW_FRAME_GLOW_BRAND"],
+        "glow_selected": _FRAME["ULTRAVIEW_FRAME_GLOW_SELECTED"],
+        "glow_mist": _FRAME["ULTRAVIEW_FRAME_GLOW_MIST"],
+        "surface": _FRAME["ULTRAVIEW_FRAME_SURFACE"],
+        "surface_frost": _FRAME["ULTRAVIEW_FRAME_SURFACE_FROST"],
+        "surface_frost_edge": _FRAME["ULTRAVIEW_FRAME_SURFACE_FROST_EDGE"],
+        "surface_solid": _FRAME["ULTRAVIEW_FRAME_SURFACE_SOLID"],
+        "surface_soft": _FRAME["ULTRAVIEW_FRAME_SURFACE_SOFT"],
+        "surface_tint": _FRAME["ULTRAVIEW_FRAME_SURFACE_TINT"],
+        "ink": _FRAME["ULTRAVIEW_FRAME_INK"],
+        "muted": _FRAME["ULTRAVIEW_FRAME_MUTED"],
+        "quiet": _FRAME["ULTRAVIEW_FRAME_QUIET"],
+        "line": _FRAME["ULTRAVIEW_FRAME_LINE"],
+        "line_strong": _FRAME["ULTRAVIEW_FRAME_LINE_STRONG"],
+        "brand": _FRAME["ULTRAVIEW_FRAME_BRAND"],
+        "brand_deep": _FRAME["ULTRAVIEW_FRAME_BRAND_DEEP"],
+        "selected": _FRAME["ULTRAVIEW_FRAME_SELECTED"],
+        "selected_ink": _FRAME["ULTRAVIEW_FRAME_SELECTED_INK"],
+        "selected_wash": _FRAME["ULTRAVIEW_FRAME_SELECTED_WASH"],
+        "selected_hover": _FRAME["ULTRAVIEW_FRAME_SELECTED_HOVER"],
+        "selected_line": _FRAME["ULTRAVIEW_FRAME_SELECTED_LINE"],
+        "success": _FRAME["ULTRAVIEW_FRAME_SUCCESS"],
+        "warning": _FRAME["ULTRAVIEW_FRAME_WARNING"],
+        "danger": _FRAME["ULTRAVIEW_FRAME_DANGER"],
+        "danger_wash": _FRAME["ULTRAVIEW_FRAME_DANGER_WASH"],
+        **_category_colors(),
         # Safety / collision wall. Not a regular selected-state colour.
-        "copper": "#BE594C",
+        "copper": _FRAME["ULTRAVIEW_FRAME_COLLISION_WALL"],
         # Legacy name kept so older call sites and warning-adjacent paint
         # still resolve. Regular chrome must not use this as a selected fill.
-        "amber": "#E58F32",
+        "amber": _FRAME["ULTRAVIEW_FRAME_LEGACY_ATTENTION"],
     }
 )
 

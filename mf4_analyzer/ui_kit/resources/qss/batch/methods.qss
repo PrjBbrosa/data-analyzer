@@ -39,13 +39,13 @@ QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:hover {
 QWidget#BatchMethodGroup QPushButton[batchMethod]:pressed,
 QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:pressed {
     background-color: {{BATCH_METHOD_PRESSED}};
-    color: #ffffff;
+    color: {{BATCH_METHOD_CHIP_TEXT_PRESSED}};
 }
 QWidget#BatchMethodGroup QPushButton[batchMethod]:focus {
     border-color: {{CONTROL_ACCENT}};
 }
 QWidget#BatchMethodGroup QPushButton[batchMethod]:disabled {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     background-color: transparent;
     border-color: transparent;
 }

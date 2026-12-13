@@ -1,14 +1,14 @@
 
 StatsStrip {
     margin: 8px 10px 10px;
-    border: 1px solid #eef2f7;
+    border: 1px solid {{SURFACE_HAIRLINE}};
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
-StatsStrip QLabel { color: #475569; }
+StatsStrip QLabel { color: {{SURFACE_BADGE_TEXT}}; }
 StatsStrip QTreeWidget {
-    border: 1px solid #eef2f7;
+    border: 1px solid {{SURFACE_HAIRLINE}};
     border-radius: 8px;
-    background-color: #ffffff;
-    alternate-background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
+    alternate-background-color: {{SURFACE_PANEL_BG}};
 }

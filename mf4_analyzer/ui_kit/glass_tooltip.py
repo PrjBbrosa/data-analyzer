@@ -23,6 +23,8 @@ from .dialog_geometry import (
     resolve_available_rect,
 )
 from .hover_placement import make_input_transparent, place_hover_popup, plan_hover
+from .themes.active import DECORATIVE_EFFECTS, WORKSPACE_COLORS
+from .theme_paint import theme_qcolor, theme_text
 
 _PREFERRED_WIDTH = 380
 _LAYOUT_H_MARGINS = 24
@@ -99,7 +101,7 @@ class _GlassTooltipPopup(QWidget):
         self._label.setTextFormat(Qt.PlainText)
         self._label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self._label.setStyleSheet(
-            "background: transparent; color: #1e293b; font-size: 12px;"
+            theme_text("background: transparent; color: {{WORKSPACE_GLASS_TOOLTIP_TEXT}}; font-size: 12px;")
         )
         self._scroll.setWidget(self._label)
         lay.addWidget(self._scroll)
@@ -200,11 +202,13 @@ class _GlassTooltipPopup(QWidget):
             10.0, 10.0,
         )
 
-        # Frosted glass: semi-transparent white fill
-        p.fillPath(path, QColor(255, 255, 255, 230))
+        # Precision Light: frosted, slightly translucent fill. Graphite: opaque
+        # (no frosted glass, spec §3.3).
+        fill_alpha = 230 if DECORATIVE_EFFECTS else 255
+        p.fillPath(path, theme_qcolor(WORKSPACE_COLORS["WORKSPACE_GLASS_TOOLTIP_FILL"], fill_alpha))
 
         # Subtle cool border
-        pen = QPen(QColor(209, 219, 235, 200))
+        pen = QPen(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_GLASS_TOOLTIP_EDGE"], 200))
         pen.setWidthF(1.0)
         p.setPen(pen)
         p.drawPath(path)

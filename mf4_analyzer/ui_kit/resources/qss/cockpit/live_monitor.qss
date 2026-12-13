@@ -1,16 +1,16 @@
 
 QWidget#cockpitDisconnectedCanvas {
-    border: 1px dashed #cbd5e1;
+    border: 1px dashed {{SURFACE_STRONG_HAIRLINE}};
     border-radius: 10px;
-    background-color: #f8fafc;
+    background-color: {{COCKPIT_DISCONNECTED_CANVAS_BG}};
 }
 QWidget#cockpitDisconnectedCanvas QLabel#cockpitDisconnectedTitle {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 16px;
     font-weight: 800;
 }
 QWidget#cockpitDisconnectedCanvas QLabel#cockpitDisconnectedCopy {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 12px;
     font-weight: 500;
 }
@@ -19,16 +19,16 @@ QWidget#cockpitDisconnectedCanvas QPushButton[cockpitAction="connect"] {
     padding: 4px 14px;
     background-color: {{CONTROL_ACCENT}};
     border-color: {{CONTROL_ACCENT}};
-    color: #ffffff;
+    color: {{COCKPIT_DISCONNECTED_CANVAS_CONNECT_TEXT}};
 }
 
 QFrame#liveSignalCard {
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 8px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#liveSignalCard[recording="true"] {
-    border-left: 1px solid #dc2626;
+    border-left: 1px solid {{COCKPIT_LIVE_SIGNAL_CARD_RECORDING_EDGE_LEFT}};
 }
 QLabel#liveCardSwatch {
     min-width: 10px;
@@ -36,67 +36,67 @@ QLabel#liveCardSwatch {
     min-height: 10px;
     max-height: 10px;
     border-radius: 5px;
-    background-color: #2563eb;
+    background-color: {{COCKPIT_LIVE_CARD_SWATCH_BG}};
 }
 QLabel#liveCardName {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 700;
 }
 QLabel#liveCardUnit,
 QLabel#liveCardRaster,
 QLabel#liveCardStats {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }
 QLabel#liveCardValue {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 16px;
     font-weight: 800;
 }
 QFrame#liveSignalCard[focusState="active"] {
     border-color: {{CONTROL_ACCENT}};
-    background-color: #f8fbff;
+    background-color: {{COCKPIT_LIVE_SIGNAL_CARD_ACTIVE_BG}};
 }
 QFrame#liveSignalCard[focusState="context"] {
-    border-color: #e2e8f0;
+    border-color: {{SURFACE_SOFT_DIVIDER}};
 }
 QPushButton#liveFocusPreviousButton,
 QPushButton#liveFocusNextButton,
 QPushButton#liveFocusCollapseButton {
     min-height: 22px;
     padding: 1px 6px;
-    border: 1px solid #bfd4f8;
+    border: 1px solid {{COCKPIT_LIVE_FOCUS_PREVIOUS_BUTTON_EDGE}};
     border-radius: 5px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     color: {{CONTROL_ACCENT}};
     font-size: 11px;
     font-weight: 700;
 }
 QPushButton#liveFocusCollapseButton {
-    color: #475569;
+    color: {{SURFACE_BADGE_TEXT}};
     border-color: {{SURFACE_MUTED_BORDER}};
 }
 
 /* Live monitor pinned-count bar (2026-07-08 §G6). */
-#liveMonitorSummary { padding: 4px 12px; color: #6b7280; }
+#liveMonitorSummary { padding: 4px 12px; color: {{COCKPIT_LIVE_MONITOR_SUMMARY_TEXT}}; }
 
 QFrame#liveFocusShell {
-    border-bottom: 1px solid #dbeafe;
-    background-color: #f5f8ff;
+    border-bottom: 1px solid {{COCKPIT_LIVE_FOCUS_SHELL_EDGE_BOTTOM}};
+    background-color: {{SURFACE_HOVER_TINT}};
 }
 QLabel#liveFocusBar {
-    color: #1f3f77;
+    color: {{COCKPIT_LIVE_FOCUS_BAR_TEXT}};
     font-size: 12px;
     font-weight: 700;
 }
 QPushButton#liveFocusBackButton {
     min-height: 28px;
     padding: 3px 12px;
-    border: 1px solid #bfd4f8;
+    border: 1px solid {{COCKPIT_LIVE_FOCUS_BACK_BUTTON_EDGE}};
     border-radius: 6px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     color: {{CONTROL_ACCENT}};
     font-weight: 700;
 }

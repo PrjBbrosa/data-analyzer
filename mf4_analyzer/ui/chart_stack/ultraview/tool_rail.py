@@ -49,6 +49,7 @@ from .chrome_common import (
     _ultraview_icon_color,
 )
 from .floating_layout import RAIL_CONTENT_HEIGHT, RAIL_WIDTH, RAIL_WIDTH_COMPACT
+from ....ui_kit.theme_paint import theme_text
 
 
 PANEL_LIBRARY = "library"
@@ -693,7 +694,7 @@ class ToolRail(QFrame):
         divider.setObjectName(object_name)
         divider.setFrameShape(QFrame.NoFrame)
         divider.setFixedHeight(1)
-        divider.setStyleSheet("background-color: rgba(50, 86, 97, 59); border: 0;")
+        divider.setStyleSheet(theme_text("background-color: {{ULTRAVIEW_TOOL_RAIL_DIVIDER_BG_TINT}}; border: 0;"))
         inner.addWidget(divider)
         layout.addWidget(wrap, 0)
         self._divider_spacers.append(wrap)

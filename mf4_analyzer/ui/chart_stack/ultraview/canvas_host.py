@@ -21,6 +21,8 @@ from PyQt5.QtGui import (
 )
 from PyQt5.QtWidgets import QFrame, QWidget
 
+from mf4_analyzer.ui_kit.themes.active import DECORATIVE_EFFECTS
+
 from .chrome_common import (
     UV_BRAND,
     UV_BRAND_DEEP,
@@ -266,21 +268,23 @@ class CanvasHost(QFrame):
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(0.0, 0.0, float(width), float(height))
 
-        base = QLinearGradient(rect.topLeft(), rect.bottomRight())
-        base.setColorAt(0.0, UV_CANVAS)
-        base.setColorAt(1.0, UV_CANVAS_DEEP)
-        painter.fillRect(rect, base)
-        for center, radius, color in (
-            (QPointF(width * 0.16, height * 0.04), max(width, height) * 0.46, UV_GLOW_TEAL),
-            (QPointF(width * 0.88, height * 0.09), max(width, height) * 0.42, UV_GLOW_SELECTED),
-            (QPointF(width * 0.64, height * 1.04), max(width, height) * 0.48, UV_GLOW_MIST),
-        ):
-            glow = QRadialGradient(center, radius)
-            glow.setColorAt(0.0, color)
-            edge = QColor(color)
-            edge.setAlpha(0)
-            glow.setColorAt(1.0, edge)
-            painter.fillRect(rect, glow)
+        # Graphite keeps the flat canvas fill: no gradient wash or glow (spec §3.3).
+        if DECORATIVE_EFFECTS:
+            base = QLinearGradient(rect.topLeft(), rect.bottomRight())
+            base.setColorAt(0.0, UV_CANVAS)
+            base.setColorAt(1.0, UV_CANVAS_DEEP)
+            painter.fillRect(rect, base)
+            for center, radius, color in (
+                (QPointF(width * 0.16, height * 0.04), max(width, height) * 0.46, UV_GLOW_TEAL),
+                (QPointF(width * 0.88, height * 0.09), max(width, height) * 0.42, UV_GLOW_SELECTED),
+                (QPointF(width * 0.64, height * 1.04), max(width, height) * 0.48, UV_GLOW_MIST),
+            ):
+                glow = QRadialGradient(center, radius)
+                glow.setColorAt(0.0, color)
+                edge = QColor(color)
+                edge.setAlpha(0)
+                glow.setColorAt(1.0, edge)
+                painter.fillRect(rect, glow)
 
         key = (UV_CANVAS.name(), UV_DOT.rgba(), dpr)
         if self._dot_tile is None or self._dot_tile_key != key:
@@ -306,23 +310,24 @@ class CanvasHost(QFrame):
         for y in range(0, height + 1, coarse_pitch):
             painter.drawLine(0, y, width, y)
 
-        horizon = QPainterPath(QPointF(0.0, height * 0.15))
-        horizon.cubicTo(
-            width * 0.18, height * 0.10, width * 0.25, height * 0.20, width * 0.42, height * 0.14
-        )
-        horizon.cubicTo(
-            width * 0.58, height * 0.08, width * 0.73, height * 0.20, float(width), height * 0.12
-        )
-        horizon_gradient = QLinearGradient(0.0, 0.0, float(width), 0.0)
-        for stop, color in ((0.0, UV_BRAND), (0.55, UV_SELECTED), (1.0, UV_BRAND_DEEP)):
-            faint = QColor(color)
-            faint.setAlpha(36)
-            horizon_gradient.setColorAt(stop, faint)
-        horizon_pen = QPen(horizon_gradient, 1.0, Qt.DashLine)
-        horizon_pen.setDashPattern((2.0, 6.0))
-        painter.setPen(horizon_pen)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawPath(horizon)
+        if DECORATIVE_EFFECTS:
+            horizon = QPainterPath(QPointF(0.0, height * 0.15))
+            horizon.cubicTo(
+                width * 0.18, height * 0.10, width * 0.25, height * 0.20, width * 0.42, height * 0.14
+            )
+            horizon.cubicTo(
+                width * 0.58, height * 0.08, width * 0.73, height * 0.20, float(width), height * 0.12
+            )
+            horizon_gradient = QLinearGradient(0.0, 0.0, float(width), 0.0)
+            for stop, color in ((0.0, UV_BRAND), (0.55, UV_SELECTED), (1.0, UV_BRAND_DEEP)):
+                faint = QColor(color)
+                faint.setAlpha(36)
+                horizon_gradient.setColorAt(stop, faint)
+            horizon_pen = QPen(horizon_gradient, 1.0, Qt.DashLine)
+            horizon_pen.setDashPattern((2.0, 6.0))
+            painter.setPen(horizon_pen)
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPath(horizon)
         painter.end()
         return background
 

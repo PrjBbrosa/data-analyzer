@@ -40,7 +40,9 @@ from tests.ui_kit._qss_parse import load_style_qss, strip_qss_comments
 # onto the identical VIEW_MENU_SELECTED_BG token, the other five onto the
 # nearest existing spelling or token (dE 1.8-10.4; Cocoa before/after in
 # docs/analyzer/verify/2026-12-06-known-red-visual/).
-MAX_DISTINCT_HEX_LITERALS = 208
+# 2026-12-13: graphite T2.6 moved the sample-area literals onto theme keys;
+# T3 batches moved the rest by directory (208 -> 0 distinct).
+MAX_DISTINCT_HEX_LITERALS = 0
 
 # Not preceded/followed by another hex digit, so #11223344 is not #112233.
 _HEX6_RE = re.compile(r"(?<![0-9a-fA-F])#([0-9a-fA-F]{6})(?![0-9a-fA-F])")

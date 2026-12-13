@@ -41,6 +41,7 @@ from .chrome_common import (
     UV_WASH,
     _InlineNameEditor,
 )
+from ....ui_kit.themes.active import ULTRAVIEW_COLORS
 
 
 BOARD_POPOVER_WIDTH = 260
@@ -117,8 +118,8 @@ def layout_thumbnail_icon(layout_id: str) -> QIcon:
     gutter = 2.4
     hero = str(layout_id) in _HERO_LAYOUT_IDS
     slot_line = QColor(UV_BRAND.red(), UV_BRAND.green(), UV_BRAND.blue(), 55)
-    aux_fill = QColor("#E2EAEC")
-    hero_fill = QColor("#C9DBDE")
+    aux_fill = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_AUX_FILL"])
+    hero_fill = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_HERO_FILL"])
     for index, (left, top, width, height) in enumerate(cells):
         x = inset.x() + left * inset.width() + gutter
         y = inset.y() + top * inset.height() + gutter
@@ -164,7 +165,7 @@ class _BoardListDelegate(QStyledItemDelegate):
             painter.drawRoundedRect(QRectF(rect), 6, 6)
         elif hovered:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor("#F7FAFC"))
+            painter.setBrush(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_HOVER_BG"]))
             painter.drawRoundedRect(QRectF(rect), 6, 6)
         check_rect = QRect(rect.left() + 4, rect.top(), 16, rect.height())
         painter.setPen(UV_BRAND if current else Qt.transparent)

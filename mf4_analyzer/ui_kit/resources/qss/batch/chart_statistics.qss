@@ -1,24 +1,24 @@
 /* 图内统计 · 方案 A（对齐 HTML 原型）：淡蓝 chip + 圆点，不是实心勾选框 */
 QLabel#BatchChartStatisticsRowLabel {
-    color: #556378;
+    color: {{BATCH_CHART_STATISTICS_ROW_LABEL_TEXT}};
     font-size: 10px;
     font-weight: 600;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsSpinLab {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     font-size: 10px;
     font-weight: 700;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsDash,
 QLabel#BatchChartStatisticsUnit {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     font-size: 10px;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsNote {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 10px;
     background-color: transparent;
 }
@@ -29,25 +29,25 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric {
     padding: 0 9px 0 7px;
     border: 1px solid {{SURFACE_CHIP_BORDER}};
     border-radius: 999px;
-    background-color: #ffffff;
-    color: #64748b;
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:hover {
-    border-color: #c8d4e3;
-    color: #334155;
+    border-color: {{BATCH_CHART_STATISTICS_METRIC_EDGE_HOVER}};
+    color: {{SURFACE_SECONDARY_TEXT}};
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:checked {
-    border-color: #cfe0f8;
+    border-color: {{BATCH_CHART_STATISTICS_METRIC_EDGE_CHECKED}};
     background-color: {{SURFACE_ACCENT_TINT_BG}};
-    color: #0f56bd;
+    color: {{BATCH_CHART_STATISTICS_METRIC_TEXT_CHECKED}};
     font-weight: 700;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:disabled {
-    color: #94a3b8;
-    background-color: #f8fafc;
-    border-color: #e2e8f0;
+    color: {{SURFACE_DISABLED_TEXT}};
+    background-color: {{BATCH_CHART_STATISTICS_METRIC_BG_DISABLED}};
+    border-color: {{SURFACE_SOFT_DIVIDER}};
 }
 /* 压过全局 16px 蓝底白勾，做成 HTML .mchip .dot */
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric::indicator {
@@ -55,37 +55,37 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric::indicator {
     height: 8px;
     border: none;
     border-radius: 4px;
-    background-color: #94a3b8;
+    background-color: {{BATCH_CHART_STATISTICS_METRIC_INDICATOR_BG}};
     image: none;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric::indicator:hover {
-    background-color: #64748b;
+    background-color: {{BATCH_CHART_STATISTICS_METRIC_INDICATOR_BG_HOVER}};
     image: none;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric::indicator:checked {
-    background-color: #5b8fd4;
+    background-color: {{BATCH_CHART_STATISTICS_METRIC_INDICATOR_BG_CHECKED}};
     image: none;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric::indicator:disabled {
-    background-color: #cbd5e1;
+    background-color: {{BATCH_CHART_STATISTICS_METRIC_INDICATOR_BG_DISABLED}};
     image: none;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric::indicator:checked:disabled {
-    background-color: #cbd5e1;
+    background-color: {{BATCH_CHART_STATISTICS_METRIC_INDICATOR_BG_CHECKED_DISABLED}};
     image: none;
 }
 QLabel#BatchChartStatisticsRangeSummary {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 10px;
 }
 QWidget#BatchChartStatisticsContextField {
     min-height: 28px;
     border: 1px solid {{SURFACE_CHIP_BORDER}};
     border-radius: 7px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QLabel#BatchChartStatisticsContextPrefix {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     font-size: 10px;
     font-weight: 700;
     background-color: transparent;
@@ -96,7 +96,7 @@ QLabel#BatchChartStatisticsContext {
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsContextUnit {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     font-size: 10px;
     background-color: transparent;
 }

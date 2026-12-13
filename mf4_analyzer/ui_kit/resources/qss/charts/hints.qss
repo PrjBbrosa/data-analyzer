@@ -7,12 +7,12 @@
  * reads as a quiet status footer rather than another piece of toolbar. */
 QFrame#chartHintBar {
     background-color: transparent;
-    border-top: 1px solid #d3dbe6;
+    border-top: 1px solid {{SURFACE_DIVIDER}};
 }
 /* When docked into the rounded status bar, keep an opaque fill so a crushed
  * status message cannot peek as a glyph remnant to the left of ``?``. */
 QStatusBar#surfaceStatusBar QFrame#chartHintBar {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     border-top: none;
 }
 QFrame#chartHintBar QToolButton#chartHintQuickrefButton {
@@ -28,29 +28,29 @@ QFrame#chartHintBar QToolButton#chartHintQuickrefButton {
     padding-left: 0;
     /* Clear the status-bar border-radius so the circle is not shaved. */
     margin: 0 4px 0 4px;
-    background-color: #eff6ff;
-    border: 1px solid #bfdbfe;
+    background-color: {{WORKSPACE_CHART_HINT_QUICKREF_BUTTON_BG}};
+    border: 1px solid {{WORKSPACE_CHART_HINT_QUICKREF_BUTTON_EDGE}};
     border-radius: 8px;
     color: {{CONTROL_ACCENT}};
     font-size: 11px;
     font-weight: 800;
 }
 QFrame#chartHintBar QToolButton#chartHintQuickrefButton:hover {
-    background-color: #dbeafe;
-    border-color: #60a5fa;
+    background-color: {{WORKSPACE_CHART_HINT_QUICKREF_BUTTON_BG_HOVER}};
+    border-color: {{WORKSPACE_CHART_HINT_QUICKREF_BUTTON_EDGE_HOVER}};
 }
 QFrame#chartHintBar QToolButton#chartHintQuickrefButton:pressed {
-    background-color: #bfdbfe;
+    background-color: {{WORKSPACE_CHART_HINT_QUICKREF_BUTTON_BG_PRESSED}};
 }
 QFrame#chartHintBar QLabel#chartHintContext {
-    color: #2563eb;
+    color: {{WORKSPACE_CHART_HINT_CONTEXT_TEXT}};
     font-size: 11px;
     font-weight: 500;
     padding: 2px 8px;
     background-color: transparent;
 }
 QFrame#chartHintBar QLabel#chartHintDiscovery {
-    color: #2563eb;
+    color: {{WORKSPACE_CHART_HINT_DISCOVERY_TEXT}};
     font-size: 11px;
     font-weight: 600;
     padding: 2px 8px;
@@ -59,7 +59,7 @@ QFrame#chartHintBar QLabel#chartHintDiscovery {
 
 QWidget#timeViewBottomDock QFrame#chartHintBar {
     background-color: transparent;
-    border-top: 1px solid #d3dbe6;
+    border-top: 1px solid {{SURFACE_DIVIDER}};
 }
 
 QWidget#timeViewBottomDock QFrame#chartHintBar QLabel#chartHintContext,

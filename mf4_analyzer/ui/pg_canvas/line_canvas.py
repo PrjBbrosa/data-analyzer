@@ -7,6 +7,8 @@ breaks grab_pixmap exports on this project.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR, FFT_CURVE_FALLBACK_COLOR, REMARK_FALLBACK_COLOR
+from mf4_analyzer.ui_kit.theme_paint import theme_qcolor, theme_text
 from html import escape
 from contextlib import contextmanager
 from functools import partial
@@ -21,6 +23,8 @@ from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 import pyqtgraph as pg
 
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
 from mf4_analyzer.ui._axis_handle import (
     PG_AXIS_NEUTRAL_COLOR,
     PG_AXIS_NEUTRAL_WIDTH,
@@ -31,6 +35,11 @@ from mf4_analyzer.ui._axis_handle import (
 )
 from mf4_analyzer.ui.analysis_view_state import normalize_pane_chart_appearances
 from mf4_analyzer.ui.chart_appearance_model import appearance_channel_key
+from mf4_analyzer.ui.data_color import (
+    display_data_color,
+    remember_stored_color,
+    stored_curve_color,
+)
 from mf4_analyzer.signal.envelope import build_envelope, build_peak_trace
 from mf4_analyzer.signal.display_ranges import (
     line_amplitude_limits,
@@ -182,10 +191,11 @@ class _IdleQualityActivity:
         return bool(self._held_buttons) or self._drag_depth > 0
 
 
-_DUAL_CURSOR_DELTA_STYLE = (
-    "color:#0b7af3; background-color:#e8f1ff; font-weight:700;"
+_DUAL_CURSOR_DELTA_STYLE = theme_text(
+    "color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; "
+    "background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;"
 )
-_CURSOR_HTML_SEP = '<span style="color:#cbd5e1;">  &nbsp;│&nbsp;  </span>'
+_CURSOR_HTML_SEP = f'<span style="color:{PLOT_COLORS["PLOT_READOUT_SEPARATOR"]};">  &nbsp;│&nbsp;  </span>'
 
 
 # Fallback envelope bucket count used when the time-preview plot area has no
@@ -257,9 +267,9 @@ _TIME_AXIS_LABEL_MAX_CHARS = 14
 # (file palette: blues/greens/reds/oranges/cyans/purples/slate) nor for the
 # red remark dot (#dc2626). The marker text is fixed by product copy.
 _STALE_MARKER_TEXT = "结果已过期，请重新计算"
-_STALE_MARKER_TEXT_COLOR = "#6b7280"      # neutral slate-500, UI chrome
-_STALE_MARKER_FILL = (243, 244, 246, 235)  # gray-100 translucent banner
-_STALE_MARKER_BORDER = "#9ca3af"          # gray-400 hairline
+_STALE_MARKER_TEXT_COLOR = PLOT_COLORS["PLOT_STALE_TEXT"]
+_STALE_MARKER_FILL = theme_qcolor(PLOT_COLORS["PLOT_STALE_FILL"], 235)  # translucent banner
+_STALE_MARKER_BORDER = PLOT_COLORS["PLOT_STALE_EDGE"]
 # Opacity applied to the amp curves while stale (dim, not hidden).
 _STALE_CURVE_OPACITY = 0.28
 
@@ -391,7 +401,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         super().__init__(parent)
         self.analysis_range_adapter = None
         self._glw = _WheelDeltaGraphicsLayoutWidget(self, owner_canvas=self)
-        self._glw.setBackground("#ffffff")
+        self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
         self._glw.ci.setContentsMargins(2, 2, 2, 2)
         self._glw.ci.setSpacing(2)
         lay = QVBoxLayout(self)
@@ -438,9 +448,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
         self._amp_curves = []
         self._time_curves = []
-        self._cursor_lines = self._make_frequency_cursor_lines("#64748b")
-        self._cursor_a_lines = self._make_frequency_cursor_lines("#1769e0")
-        self._cursor_b_lines = self._make_frequency_cursor_lines("#d97706")
+        self._cursor_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_CURSOR_HOVER"])
+        self._cursor_a_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_A"])
+        self._cursor_b_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_B"])
         self._pinned_overlay = PinnedCursorOverlay(self, kind="frequency")
         self._cursor_mode = "off"
         self._cursor_a_frequency = None
@@ -2198,7 +2208,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             (min(b[0] for b in bounds), max(b[1] for b in bounds)) if bounds else None
         )
         for e, prepared in zip(self._entries, prepared_ranges):
-            pen = pg.mkPen(e.get('color', '#2563eb'), width=1.5)
+            pen = pg.mkPen(display_data_color(e.get('color', FFT_CURVE_FALLBACK_COLOR)), width=1.5)
             # Peak-hold spectra are 1 pt/px polylines. Round joins fatten the
             # vertices into a filled look; mitre/flat keeps the stroke a line.
             pen.setJoinStyle(Qt.MiterJoin)
@@ -2219,7 +2229,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 antialias=False)
             curve.setOpacity(1.0)
             curve._spectrum_entry = e
-            curve._source_color = str(e.get('color') or '#2563eb')
+            curve._source_color = str(e.get('color') or FFT_CURVE_FALLBACK_COLOR)
+            remember_stored_color(curve, curve._source_color)
             curve._appearance_key = self._appearance_key_for_entry(e)
             curve._prepared_line_range = prepared
             curve._prepared_display_revision = self._spectrum_display_revision
@@ -2351,7 +2362,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             banner = pg.TextItem(
                 _STALE_MARKER_TEXT,
                 color=_STALE_MARKER_TEXT_COLOR,
-                fill=pg.mkBrush(*_STALE_MARKER_FILL),
+                fill=pg.mkBrush(_STALE_MARKER_FILL),
                 border=pg.mkPen(_STALE_MARKER_BORDER, width=1),
                 anchor=(0.5, 0.0),
             )
@@ -2904,7 +2915,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 width = float(pen.widthF() or width)
         except (TypeError, ValueError):
             width = 1.5
-        new_pen = pg.mkPen(color, width=width)
+        remember_stored_color(curve, color)
+        new_pen = pg.mkPen(display_data_color(color), width=width)
         new_pen.setJoinStyle(Qt.MiterJoin)
         new_pen.setCapStyle(Qt.FlatCap)
         curve.setPen(new_pen)
@@ -3189,7 +3201,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # Frame line stays neutral; the tick TEXT follows the curve colour so a
         # glance maps each right axis to its trace (no channel-name clutter).
         axis.setPen(pg.mkPen(color=PG_AXIS_NEUTRAL_COLOR, width=PG_AXIS_NEUTRAL_WIDTH))
-        axis.setTextPen(pg.mkPen(color=color))
+        axis.setTextPen(pg.mkPen(color=display_data_color(color)))
         text = _middle_ellipsis(str(label or "").strip(), max_chars=_TIME_AXIS_LABEL_MAX_CHARS)
         if text:
             try:
@@ -3640,8 +3652,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             t_env, sig_env = build_envelope(
                 t, sig, xlim=None, pixel_width=pixel_width)
             width = 1.9 if i == self._selected_time_entry_idx else 1.5
-            color = e.get('color', '#2563eb')
-            pen = pg.mkPen(color, width=width)
+            color = e.get('color', FFT_CURVE_FALLBACK_COLOR)
+            pen = pg.mkPen(display_data_color(color), width=width)
             if i == 0:
                 # First source keeps the plot's own left axis.
                 curve = self._plot_time.plot(t_env, sig_env, pen=pen,
@@ -3657,7 +3669,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 aux_vb.addItem(curve)
             curve._channel_name = e.get('label', '')
             curve._overlay_source = self._entry_source(e)
-            curve._source_color = str(e.get('color') or '#2563eb')
+            curve._source_color = str(e.get('color') or FFT_CURVE_FALLBACK_COLOR)
+            remember_stored_color(curve, curve._source_color)
             curve._appearance_key = self._appearance_key_for_entry(e)
             self._time_curves.append(curve)
             x_bounds.append((float(t[0]), float(t[-1])))
@@ -4607,12 +4620,12 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             return ""
         base_amp = rows[0][2]
         parts = [
-            f'<span style="color:#111827;">f={rows[0][1]:.2f} Hz</span>'
+            f'<span style="color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">f={rows[0][1]:.2f} Hz</span>'
         ]
         for index, ((label, _snapped, amp), entry) in enumerate(
             zip(rows, self._entries)
         ):
-            color = escape(str(entry.get('color', '#2563eb')))
+            color = escape(display_data_color(str(entry.get('color', FFT_CURVE_FALLBACK_COLOR))))
             value = f'{amp:.4g}'
             delta = '' if index == 0 else f'  Δ{amp - base_amp:+.4g}'
             parts.append(
@@ -4689,7 +4702,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 b_amp,
                 b_amp - a_amp,
                 '',
-                str(entry.get('color', '#2563eb')),
+                str(entry.get('color', FFT_CURVE_FALLBACK_COLOR)),
             ))
         return rows
 
@@ -4700,7 +4713,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             identity=identity,
             source_label="",
             channel_label=str(channel_name or display_label or ""),
-            color=str(entry.get("color", "#2563eb") or "#2563eb"),
+            color=str(entry.get("color", FFT_CURVE_FALLBACK_COLOR) or FFT_CURVE_FALLBACK_COLOR),
             unit_suffix="",
             **values,
         )
@@ -4828,7 +4841,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             return ""
 
     @staticmethod
-    def _curve_color(curve, fallback="#1769e0") -> str:
+    def _curve_color(curve, fallback=CURVE_FALLBACK_COLOR) -> str:
+        """The curve's stored color (what remarks and editors keep)."""
+        stored = stored_curve_color(curve)
+        if stored:
+            return stored
         try:
             pen = curve.opts.get('pen')
             color = pen.color()
@@ -4903,7 +4920,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             vb=self._plot_amp.vb,
             x=float(freq[idx]),
             y=float(amp[idx]),
-            color=entry.get("color", "#2563eb"),
+            color=entry.get("color", FFT_CURVE_FALLBACK_COLOR),
             unit_x="Hz",
             unit_y=self._amp_y_unit(),
             plot=self._plot_amp,
@@ -5015,7 +5032,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             vb=vb,
             x=float(x),
             y=float(y),
-            color=color or "#dc2626",
+            color=color or REMARK_FALLBACK_COLOR,
             unit_x=unit_x,
             unit_y=unit_y,
             label_dx=label_dx,
@@ -5060,7 +5077,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             sx, sy = float(freq_arr[idx]), float(amp_arr[idx])
             dy = abs(sy - y)
             if best is None or dy < best[0]:
-                best = (dy, sx, sy, e.get('color', '#2563eb'), e)
+                best = (dy, sx, sy, e.get('color', FFT_CURVE_FALLBACK_COLOR), e)
         if best is None:
             return
         _dy, sx, sy, color, entry = best
@@ -5124,7 +5141,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 dy = pt.y() - scene_pos.y()
                 d2 = dx * dx + dy * dy
                 if best is None or d2 < best[0]:
-                    best = (d2, sx, sy, e.get('color', '#2563eb'), e)
+                    best = (d2, sx, sy, e.get('color', FFT_CURVE_FALLBACK_COLOR), e)
         return best
 
     def _add_amp_remark_at_scene(self, scene_pos) -> None:
@@ -5387,10 +5404,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         try:
             pen = curve.opts.get("pen")
             if pen is not None:
-                pen.setColor(color)
+                remember_stored_color(curve, color.name())
+                pen.setColor(QColor(display_data_color(color.name())))
                 curve.setPen(pen)
             axis = self._time_overlay_axes[idx - 1]
-            axis.setTextPen(pg.mkPen(color=color))
+            axis.setTextPen(pg.mkPen(color=display_data_color(color.name())))
         except Exception:
             pass
         if idx < len(self._entries):

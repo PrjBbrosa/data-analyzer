@@ -12,6 +12,7 @@ from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
 
 import pyqtgraph as pg
+from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color
 
 from mf4_analyzer.qt_chart_fonts import CHART_FONT_PT
 from mf4_analyzer.ui_kit.axis_metrics import (
@@ -387,7 +388,7 @@ class OverlayAxisManager(_CanvasBackref):
                 is_monotonic=is_monotonic,
             )
         width = float(self._overlay_default_lw)
-        pen = pg.mkPen(color=color, width=width)
+        pen = pg.mkPen(color=display_data_color(color), width=width)
         primary_vb = pi.getViewBox() if hasattr(pi, "getViewBox") else None
         target_vb = axis_handle.view_box
         connect_kw = _finite_connect_kw(bind_s)
@@ -402,11 +403,12 @@ class OverlayAxisManager(_CanvasBackref):
                 add_line_item(pdi)
         else:
             pdi = pi.plot(bind_t, bind_s, pen=pen, name=name, **connect_kw)
+        remember_stored_color(pdi, color)
         if query is not None and query.point_marker:
             pdi.setSymbol("o")
             pdi.setSymbolSize(8)
-            pdi.setSymbolBrush(pg.mkBrush(color))
-            pdi.setSymbolPen(pg.mkPen(color, width=1))
+            pdi.setSymbolBrush(pg.mkBrush(display_data_color(color)))
+            pdi.setSymbolPen(pg.mkPen(display_data_color(color), width=1))
         # IDENTITY is the composite (data_id, name) key so two same-named
         # channels from differently-truncated files never overwrite each other
         # (multi-file same-name root fix); the display ``name`` is recorded for
@@ -502,7 +504,7 @@ class OverlayAxisManager(_CanvasBackref):
             )
         style = Qt.DashLine if dash else Qt.SolidLine
         pen = pg.mkPen(
-            color=color, width=self._overlay_default_lw, style=style
+            color=display_data_color(color), width=self._overlay_default_lw, style=style
         )
         primary_vb = pi.getViewBox() if hasattr(pi, "getViewBox") else None
         target_vb = source_handle.view_box
@@ -518,6 +520,7 @@ class OverlayAxisManager(_CanvasBackref):
                 add_line_item(pdi)
         else:
             pdi = pi.plot(bind_t, bind_s, pen=pen, name=name, **connect_kw)
+        remember_stored_color(pdi, color)
         try:
             pdi.setVisible(bool(visible))
         except Exception:
@@ -669,7 +672,7 @@ class OverlayAxisManager(_CanvasBackref):
         except Exception:
             pass
         try:
-            axis.setTextPen(pg.mkPen(color=color))
+            axis.setTextPen(pg.mkPen(color=display_data_color(color)))
         except Exception:
             pass
 
@@ -694,8 +697,8 @@ class OverlayAxisManager(_CanvasBackref):
             if self._channel_name_for_handle(handle) != display_name:
                 continue
             try:
-                item.setColor(pg.mkColor(color))
-                item.border = pg.mkPen(color=color, width=0.8)
+                item.setColor(pg.mkColor(display_data_color(color)))
+                item.border = pg.mkPen(color=display_data_color(color), width=0.8)
                 item.update()
             except Exception:
                 pass

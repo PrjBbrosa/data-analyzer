@@ -11,6 +11,7 @@ from pathlib import Path
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFont, QPainter, QPen
 from PyQt5.QtWidgets import QWidget
+from ..ui_kit.themes.active import WORKSPACE_COLORS
 
 
 def iter_local_paths(mime) -> list[str]:
@@ -45,7 +46,7 @@ def has_supported_drop_suffix(paths, *, suffixes: set[str]) -> bool:
 class DropOverlay(QWidget):
     """Semi-transparent drop highlight painted without stylesheet fill."""
 
-    _ACCENT = QColor(37, 99, 235)
+    _ACCENT = QColor(WORKSPACE_COLORS["WORKSPACE_DROP_OVERLAY_ACCENT"])
 
     def __init__(self, parent=None, *, message: str = "松手导入文件"):
         super().__init__(parent)

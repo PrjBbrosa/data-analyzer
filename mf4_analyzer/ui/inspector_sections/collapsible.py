@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QWIDGETSIZE_MAX,
     QWidget,
 )
+from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
 
 from mf4_analyzer.ui_kit.motion import (
     POLICY_OFF,
@@ -134,12 +135,14 @@ class _CollapsibleParamSection(QWidget):
             self.btn_collapser.setStyleSheet(
                 "QToolButton#inspectorCollapser { "
                 "  text-align: left; padding: 4px 6px; font-weight: 600; "
-                "  color: #111827; "
+                f"  color: {SURFACE_COLORS['SURFACE_BODY_TEXT']}; "
                 "  border: none; background: transparent; "
                 "}"
-                "QToolButton#inspectorCollapser:hover { background: #eef2f7; }"
+                "QToolButton#inspectorCollapser:hover { background: "
+                f"{SURFACE_COLORS['SURFACE_SUBTLE_BG']}; }}"
                 "QToolButton#inspectorCollapser:checked,"
-                "QToolButton#inspectorCollapser:pressed { color: #111827; }"
+                "QToolButton#inspectorCollapser:pressed { color: "
+                f"{SURFACE_COLORS['SURFACE_BODY_TEXT']}; }}"
             )
         except Exception:  # pragma: no cover - defensive on Qt style failures
             pass
@@ -152,7 +155,8 @@ class _CollapsibleParamSection(QWidget):
         self._summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._summary.setMinimumWidth(0)
         self._summary.setStyleSheet(
-            "QLabel#inspectorParamSummary { color: #64748b; font-size: 11px; }"
+            "QLabel#inspectorParamSummary { color: "
+            f"{SURFACE_COLORS['SURFACE_CAPTION_TEXT']}; font-size: 11px; }}"
         )
         header_lay.addWidget(self._summary, 1)
         root.addWidget(header)

@@ -54,6 +54,8 @@ _PALETTE = [
     "#2d7ff9", "#e8590c", "#2f9e44", "#9c36b5", "#e03131", "#1098ad",
     "#f08c00", "#c2255c", "#5c940d", "#5f3dc4", "#0ca678", "#495057",
 ]
+# Fallback when a View has no colour yet: the first View colour (data, not chrome).
+DEFAULT_VIEW_COLOR = _PALETTE[0]
 
 
 def default_view_tab_color(index: int) -> str:

@@ -4,7 +4,7 @@ import weakref
 from functools import partial
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QImage, QPainter, QPixmap
+from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QHBoxLayout, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -16,7 +16,7 @@ from ..pg_canvas.line_canvas import PgLineCanvas
 from ..widgets import StatsStrip
 from ..analysis_section_page import AnalysisSectionPage
 from ..analysis_view_state import AnalysisViewState
-from ..view_state import ViewManager
+from ..view_state import DEFAULT_VIEW_COLOR, ViewManager
 from .ultraview.page import UltraViewPage
 from .page_transition import PageTransitionController, PresentationToken
 
@@ -65,6 +65,7 @@ from ..plot_helpers import (
 )
 from .toolbar import PgNavigationToolbar
 from ...ui_kit.motion import POLICY_LIGHT, POLICY_OFF, MotionPolicy
+from ...ui_kit.themes.active import PLOT_COLORS
 from ...ui_kit.qt_lifecycle import as_weak_callable
 from ..channel_drag import INTERNAL_CHANNEL_MIME, decode_channel_drag
 
@@ -220,7 +221,7 @@ class ChartStack(QWidget):
         # _install_focus_filter / eventFilter). Outside split mode the
         # focused card is always the primary and the property is unset.
         self._focused_card = self._time_card
-        self._focus_accent = "#2d7ff9"
+        self._focus_accent = DEFAULT_VIEW_COLOR
         self._install_focus_filter(self._time_card)
         # V7 Step 1: the three analysis sections become per-section
         # AnalysisSectionPage instances (QSplitter pane container + per-section
@@ -840,7 +841,8 @@ class ChartStack(QWidget):
             left.width() + gap + right.width(),
             max(left.height(), right.height()),
         )
-        out.fill(Qt.white)
+        # The seam follows the screen (spec D3): plot background, not white.
+        out.fill(QColor(PLOT_COLORS["PLOT_BG"]))
         painter = QPainter(out)
         painter.drawPixmap(0, 0, left)
         painter.drawPixmap(left.width() + gap, 0, right)
@@ -934,7 +936,7 @@ class ChartStack(QWidget):
 
     def set_focus_accent(self, color):
         """Set the top-line accent color for the currently focused time card."""
-        self._focus_accent = color or "#2d7ff9"
+        self._focus_accent = color or DEFAULT_VIEW_COLOR
         self._refresh_focus_borders()
 
     def _refresh_focus_borders(self):

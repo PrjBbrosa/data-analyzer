@@ -46,16 +46,17 @@ from mf4_analyzer.acquisition_ui.preflight_view_data import (  # noqa: F401 (re-
     _humanize_duration_s,
     build_preflight_rows,
 )
+from ...ui_kit.themes.active import COCKPIT_COLORS
 
 
 # Display tokens. Color tokens stay in this file because they are
 # strictly band-derived from threshold constants — no free numeric
 # literal lives here.
 _LEVEL_COLOR = {
-    "green": "#16a34a",
-    "yellow": "#d97706",
-    "red": "#dc2626",
-    "off": "#94a3b8",
+    "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+    "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+    "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
 }
 
 
@@ -292,7 +293,7 @@ class DisconnectedPage(_BasePanelPage):
 
         if first_failure:
             self._failure.setText(
-                f'<span style="color:#dc2626; font-weight:600;">'
+                f'<span style="color:{COCKPIT_COLORS["COCKPIT_FIRST_FAILURE_TEXT"]}; font-weight:600;">'
                 f"首个未通过: {first_failure}</span>"
             )
         else:

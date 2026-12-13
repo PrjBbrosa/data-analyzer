@@ -44,6 +44,7 @@ from .layouts import (
 )
 from .card_widgets import CardViewModel
 from .widgets_common import STATUS_LABELS_ZH
+from ....ui_kit.themes.active import SURFACE_COLORS, ULTRAVIEW_COLORS
 
 
 class FreeGridMinimap(QFrame):
@@ -117,11 +118,11 @@ class FreeGridMinimap(QFrame):
         painter = QPainter(self)
         try:
             painter.setRenderHint(QPainter.Antialiasing, True)
-            painter.fillRect(self.rect(), QColor("#ffffff"))
-            painter.setPen(QColor("#d7dee8"))
+            painter.fillRect(self.rect(), QColor(SURFACE_COLORS["SURFACE_PANEL_BG"]))
+            painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_EDGE"]))
             painter.drawRect(5, 5, self.width() - 10, self.height() - 10)
-            painter.setBrush(QColor("#bcd5f5"))
-            painter.setPen(QColor("#6da3d9"))
+            painter.setBrush(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_PLACEMENT_FILL"]))
+            painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_PLACEMENT_EDGE"]))
             for item in self._placements:
                 x, y, width, height = rect_to_pixels(
                     item.rect, self._metrics, self._origin_offset()
@@ -131,7 +132,7 @@ class FreeGridMinimap(QFrame):
                     max(1, int(width * sx)), max(1, int(height * sy)),
                 )
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QColor("#1769e0"))
+            painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_VIEWPORT_EDGE"]))
             painter.drawRect(
                 int(6 + self._viewport.x() * sx),
                 int(6 + self._viewport.y() * sy),
@@ -391,22 +392,22 @@ class BoardOverview(QFrame):
         else:
             image_size = BASE_BOARD_SIZE
         image = QImage(*image_size, QImage.Format_ARGB32)
-        image.fill(QColor("#f5f7fb"))
+        image.fill(QColor(SURFACE_COLORS["SURFACE_MUTED_FILL"]))
         painter = QPainter(image)
         try:
             painter.setRenderHint(QPainter.Antialiasing, True)
             for slot_id, (x, y, width, height) in self._slot_rects().items():
                 model = self._models.get(slot_id)
-                painter.setPen(QColor("#d7dee8"))
-                painter.setBrush(QColor("#ffffff"))
+                painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_EDGE"]))
+                painter.setBrush(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_BG"]))
                 painter.drawRoundedRect(x, y, width, height, 5, 5)
                 if model is None:
-                    painter.setPen(QColor("#64748b"))
+                    painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_HINT_TEXT"]))
                     painter.drawText(QRect(x, y, width, height), Qt.AlignCenter, "空槽")
                     continue
                 header_h = CARD_HEADER_HEIGHT if model.show_title else 0
                 footer_h = CARD_FOOTER_HEIGHT if model.show_source else 0
-                painter.setPen(QColor("#1b2430"))
+                painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_TITLE_TEXT"]))
                 if header_h:
                     painter.drawText(QRect(x + 8, y, width - 16, header_h), Qt.AlignVCenter | Qt.AlignLeft, model.title or model.view_id)
                 raw = model.image if isinstance(model.image, QImage) else None
@@ -414,11 +415,11 @@ class BoardOverview(QFrame):
                 if raw is not None and not raw.isNull():
                     painter.drawImage(image_rect, raw)
                 else:
-                    painter.setPen(QColor("#64748b"))
+                    painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_HINT_TEXT"]))
                     painter.drawText(image_rect, Qt.AlignCenter, STATUS_LABELS_ZH.get(model.status, "尚无可用结果"))
                 if footer_h:
-                    painter.fillRect(x + 1, y + height - footer_h, width - 2, footer_h, QColor("#eef2f7"))
-                    painter.setPen(QColor("#5b6775"))
+                    painter.fillRect(x + 1, y + height - footer_h, width - 2, footer_h, QColor(SURFACE_COLORS["SURFACE_SUBTLE_BG"]))
+                    painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_SOURCE_TEXT"]))
                     painter.drawText(QRect(x + 8, y + height - footer_h, width - 16, footer_h), Qt.AlignVCenter | Qt.AlignLeft, model.source_summary)
         finally:
             painter.end()

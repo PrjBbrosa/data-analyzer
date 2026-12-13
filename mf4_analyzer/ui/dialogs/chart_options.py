@@ -31,6 +31,7 @@ from ...ui_kit.dialog_geometry import fit_window, nudge_into_work_area
 from .._axis_handle import make_handle
 from .._color_utils import is_color_like as _is_color_like
 from .._color_utils import to_hex as _to_hex
+from .._color_utils import CURVE_PICKER_DEFAULT_COLOR
 from ...colormaps import DEFAULT_HEATMAP_CMAP, list_colormap_specs
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 
@@ -485,7 +486,7 @@ class ChartOptionsDialog(QDialog):
             self.combo_curve.setEnabled(False)
 
         self.edit_curve_color = self._grow_field(QLineEdit(group))
-        self.edit_curve_color.setPlaceholderText("#1769e0")
+        self.edit_curve_color.setPlaceholderText(CURVE_PICKER_DEFAULT_COLOR)
         self.btn_curve_color = QPushButton("选择", group)
         self.btn_curve_color.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         color_row = QWidget(group)
@@ -1346,7 +1347,7 @@ class ChartOptionsDialog(QDialog):
         initial_color = (
             QColor(_to_hex(initial))
             if _is_color_like(initial)
-            else QColor("#1769e0")
+            else QColor(CURVE_PICKER_DEFAULT_COLOR)
         )
         color = QColorDialog.getColor(
             initial_color,

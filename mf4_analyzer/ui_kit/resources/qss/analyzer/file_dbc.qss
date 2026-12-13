@@ -3,8 +3,8 @@ QToolButton#fileRowDbc {
     border-radius: 4px;
     padding: 0px 6px;
     font-size: 11px;
-    color: #475569;
-    background-color: #eef2f7;
+    color: {{SURFACE_BADGE_TEXT}};
+    background-color: {{SURFACE_SUBTLE_BG}};
 }
-QToolButton#fileRowDbc:hover { background-color: #e2e8f0; }
+QToolButton#fileRowDbc:hover { background-color: {{WORKSPACE_FILE_ROW_DBC_BG_HOVER}}; }
 QToolButton#fileRowDbc[auto="true"] { color: {{DBC_FILE_AUTO_INK}}; }

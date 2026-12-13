@@ -57,6 +57,8 @@ from mf4_analyzer.acquisition_ui.widgets.live_downsampler import (
     RollingDisplayBuckets,
 )
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
+from mf4_analyzer.ui.data_color import display_data_color
+from mf4_analyzer.ui_kit.themes.active import COCKPIT_COLORS
 from mf4_analyzer.ui_kit.ticks_math import _fmt_tick, _frame_to_nice
 
 
@@ -77,10 +79,10 @@ STATS_WINDOW_LABEL_RECORDING = "最近 30s"
 # reads identically wherever it appears. ``set_connection_checklist``
 # accepts only these keys; any other string falls back to ``off`` grey.
 _CHECKLIST_STATE_BG = {
-    "ok": "#16a34a",
-    "pending": "#d97706",
-    "error": "#dc2626",
-    "off": "#94a3b8",
+    "ok": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+    "pending": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+    "error": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
 }
 
 # Unified live visible-window length (2026-07-10 cockpit-live-preview
@@ -129,7 +131,7 @@ _CARD_TRACE_COLORS = (
 _STATS_COLLAPSE_MIN_CARD_W = 430
 
 # Spec §A: recording state collapses into the swatch — solid red fill.
-_RECORDING_SWATCH_COLOR = "#dc2626"
+_RECORDING_SWATCH_COLOR = COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"]
 
 # Spec §F: drop bus time-channels (``t [n:m]``) from the auto-cards seed.
 # The capture core still accepts them; this is purely a UI-layer
@@ -138,7 +140,8 @@ _TIME_CHANNEL_RE = re.compile(r"^t\s*\[\d+:\d+\]$")
 
 
 def _trace_color_for_index(index: int) -> QColor:
-    return QColor(_CARD_TRACE_COLORS[index % len(_CARD_TRACE_COLORS)])
+    # Trace colours identify data: paint their display colour (spec §3.4).
+    return QColor(display_data_color(_CARD_TRACE_COLORS[index % len(_CARD_TRACE_COLORS)]))
 
 
 def _format_raster_display(raster: str | None) -> str:
@@ -831,7 +834,7 @@ class Sparkline(QWidget):
 
         # Faint reference grid, now scoped to the plot rect so it aligns
         # with the trace instead of the full widget.
-        painter.setPen(QPen(QColor("#e5e7eb"), 0.8))
+        painter.setPen(QPen(QColor(COCKPIT_COLORS["COCKPIT_SPARK_GRID"]), 0.8))
         for division in range(1, self._grid_divisions):
             fraction = division / self._grid_divisions
             y = plot_h * fraction
@@ -925,7 +928,7 @@ class Sparkline(QWidget):
         span = hi - lo
         if span <= 0 or left_gutter <= 0:
             return
-        painter.setPen(QPen(QColor("#9aa4b2")))
+        painter.setPen(QPen(QColor(COCKPIT_COLORS["COCKPIT_SPARK_AXIS_TEXT"])))
         painter.setFont(self._small_font())
         fm = painter.fontMetrics()
         text_h = float(fm.height())
@@ -948,7 +951,7 @@ class Sparkline(QWidget):
         full_h: float,
     ) -> None:
         """Honest ``最近 30s`` label along the bottom of the plot rect."""
-        painter.setPen(QPen(QColor("#9aa4b2")))
+        painter.setPen(QPen(QColor(COCKPIT_COLORS["COCKPIT_SPARK_AXIS_TEXT"])))
         painter.setFont(self._small_font())
         painter.drawText(
             QRectF(left_gutter, plot_h, max(1.0, plot_w - 2.0), full_h - plot_h),
@@ -962,7 +965,7 @@ class Sparkline(QWidget):
         """Centered ``无样本`` hint before the first sample ever arrives."""
         if self._sample_state != "no-data":
             return
-        painter.setPen(QPen(QColor("#9aa4b2")))
+        painter.setPen(QPen(QColor(COCKPIT_COLORS["COCKPIT_SPARK_AXIS_TEXT"])))
         painter.setFont(self._small_font())
         painter.drawText(
             QRectF(left_gutter, 0.0, plot_w, plot_h),
@@ -982,7 +985,7 @@ class Sparkline(QWidget):
         """
         if self._sample_state != "stale" or self._stale_age is None:
             return
-        painter.setPen(QPen(QColor("#b0713a")))
+        painter.setPen(QPen(QColor(COCKPIT_COLORS["COCKPIT_SPARK_STALE_TEXT"])))
         painter.setFont(self._small_font())
         painter.drawText(
             QRectF(left_gutter, 1.0, max(1.0, plot_w - 4.0), 14.0),
@@ -1649,7 +1652,7 @@ class LiveCardGrid(QWidget):
 
             value = QLabel(detail or "", self._checklist_frame)
             value.setObjectName("cockpitChecklistDetail")
-            value.setStyleSheet("color: #64748b;")
+            value.setStyleSheet(f"color: {COCKPIT_COLORS['COCKPIT_CHECKLIST_DETAIL_TEXT']};")
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
             grid.addWidget(led, row_idx, 0, Qt.AlignVCenter | Qt.AlignHCenter)

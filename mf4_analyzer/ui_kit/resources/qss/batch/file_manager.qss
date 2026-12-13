@@ -1,22 +1,22 @@
 QFrame#BatchInlineFileManager {
     border: 1px solid {{SURFACE_GROUP_BORDER}};
     border-radius: 9px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QLabel#BatchSectionTitle { color: {{SURFACE_STRONG_TEXT}}; font-size: 12px; font-weight: 700; }
-QLabel#BatchSectionNote { color: #94a3b8; font-size: 10px; }
-QLabel#BatchFileFacts { color: #64748b; font-size: 9px; }
+QLabel#BatchSectionNote { color: {{SURFACE_DISABLED_TEXT}}; font-size: 10px; }
+QLabel#BatchFileFacts { color: {{SURFACE_CAPTION_TEXT}}; font-size: 9px; }
 QLabel#BatchFileReadyPill {
     padding: 3px 7px;
     border-radius: 9px;
-    color: #5e6e83;
-    background-color: #eef2f7;
+    color: {{BATCH_FILE_READY_PILL_TEXT}};
+    background-color: {{SURFACE_SUBTLE_BG}};
     font-size: 9px;
     font-weight: 700;
 }
 QLabel#BatchFileReadyPill[status="ready"] {
-    color: #087453;
-    background-color: #e9f8f2;
+    color: {{BATCH_FILE_READY_PILL_READY_TEXT}};
+    background-color: {{BATCH_FILE_READY_PILL_READY_BG}};
 }
 QLabel#BatchFileReadyPill[status="error"] {
     color: {{CONTROL_DANGER}};
@@ -54,15 +54,15 @@ QPushButton#BatchFileRecent {
     border-bottom-left-radius: 0;
 }
 QPushButton#BatchFileAddLoaded {
-    color: #0f56bd;
-    border-color: #bdd2f0;
-    background-color: #f5f8ff;
+    color: {{BATCH_FILE_ADD_LOADED_TEXT}};
+    border-color: {{BATCH_FILE_ADD_LOADED_EDGE}};
+    background-color: {{SURFACE_HOVER_TINT}};
 }
 QPushButton#BatchFileRowRemove {
     border: none;
     border-radius: 6px;
-    color: #64748b;
-    background-color: #f5f7fb;
+    color: {{SURFACE_CAPTION_TEXT}};
+    background-color: {{SURFACE_MUTED_FILL}};
     padding: 0;
 }
 QPushButton#BatchFileRowRemove { background-color: transparent; }
@@ -79,42 +79,42 @@ QListWidget#BatchFileList {
 }
 QLabel#BatchFileEmptyState {
     border-top: 1px solid {{SURFACE_ROW_DIVIDER}};
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 10px;
 }
 QWidget#BatchStructuredFileRow {
     border-bottom: 1px solid {{SURFACE_ROW_DIVIDER}};
 }
-QLabel#BatchFileStateDot { border-radius: 4px; background-color: #f0a100; }
-QLabel#BatchFileStateDot[ready="true"] { background-color: #0ea875; }
+QLabel#BatchFileStateDot { border-radius: 4px; background-color: {{BATCH_FILE_STATE_DOT_BG}}; }
+QLabel#BatchFileStateDot[ready="true"] { background-color: {{BATCH_FILE_STATE_DOT_READY_BG}}; }
 QLabel#BatchFileStateDot[failed="true"] { background-color: {{SURFACE_DANGER_ACTIVE}}; }
 QLabel#BatchFileRowName { color: {{SURFACE_STRONG_TEXT}}; font-size: 10px; font-weight: 700; }
-QLabel#BatchFileRowPath { color: #64748b; font-size: 8px; }
-QLabel#BatchFileRowState { color: #9a6800; font-size: 9px; }
-QLabel#BatchFileRowState[ready="true"] { color: #087453; }
+QLabel#BatchFileRowPath { color: {{SURFACE_CAPTION_TEXT}}; font-size: 8px; }
+QLabel#BatchFileRowState { color: {{BATCH_FILE_ROW_STATE_TEXT}}; font-size: 9px; }
+QLabel#BatchFileRowState[ready="true"] { color: {{BATCH_FILE_ROW_STATE_READY_TEXT}}; }
 QLabel#BatchFileRowState[failed="true"] { color: {{CONTROL_DANGER}}; }
 QWidget#BatchFilterSummary {
     border: 1px solid {{SURFACE_CHIP_BORDER}};
     border-radius: 8px;
-    background-color: #fafbfd;
+    background-color: {{SURFACE_SECTION_BG}};
 }
 QLabel#BatchFilterSummaryTitle {
     color: {{SURFACE_STRONG_TEXT}};
     font-size: 11px;
     font-weight: 700;
 }
-QLabel#BatchFilterSummaryNote { color: #64748b; font-size: 10px; }
+QLabel#BatchFilterSummaryNote { color: {{SURFACE_CAPTION_TEXT}}; font-size: 10px; }
 /* Option C soft separator: pale within-card hairline + quiet caption.
  * Used above optional Batch add-ons (slice / chart stats / preprocessing…). */
 QWidget#BatchOptionalEyebrow {
     background-color: transparent;
 }
 QWidget#BatchOptionalEyebrowRule {
-    background-color: #eef2f7;
+    background-color: {{SURFACE_SUBTLE_BG}};
     border: none;
 }
 QLabel#BatchOptionalEyebrowLabel {
-    color: #94a3b8;
+    color: {{SURFACE_DISABLED_TEXT}};
     font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.4px;

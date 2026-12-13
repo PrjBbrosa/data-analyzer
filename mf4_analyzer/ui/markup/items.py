@@ -13,6 +13,7 @@ from PyQt5.QtGui import (
     QPolygonF,
 )
 from PyQt5.QtWidgets import QGraphicsItem, QGraphicsTextItem
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 _HIT_TOLERANCE = 12.0
 
@@ -48,9 +49,9 @@ class _ArrowAnnotationItem(QGraphicsItem):
         painter.setBrush(QBrush(self._color))
         painter.drawPolygon(self._arrow_head())
         if self.isSelected():
-            handle_pen = QPen(QColor("#1769e0"), 1)
+            handle_pen = QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_HANDLE_EDGE"]), 1)
             painter.setPen(handle_pen)
-            painter.setBrush(QBrush(QColor("#ffffff")))
+            painter.setBrush(QBrush(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_HANDLE_BG"])))
             for point in (self.start, self.end):
                 painter.drawRect(QRectF(point.x() - 4, point.y() - 4, 8, 8))
 

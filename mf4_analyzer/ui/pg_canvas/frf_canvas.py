@@ -6,6 +6,10 @@ and owns the three linked plotting surfaces.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui._color_utils import FRF_COHERENCE_COLOR, FRF_RESPONSE_COLOR
+from mf4_analyzer.ui.data_color import display_data_color
+from mf4_analyzer.ui_kit.theme_paint import preblend, theme_text
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from html import escape
 import logging
 
@@ -127,8 +131,9 @@ _STATE_TEXT = {
     "error": "计算失败",
 }
 
-_DUAL_CURSOR_DELTA_STYLE = (
-    "color:#0b7af3; background-color:#e8f1ff; font-weight:700;"
+_DUAL_CURSOR_DELTA_STYLE = theme_text(
+    "color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; "
+    "background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;"
 )
 
 
@@ -230,13 +235,16 @@ class PgFrfCanvas(QWidget):
         self._plot_coherence.setLabel("left", "Coherence")
         self._plot_coherence.setYRange(0.0, 1.0, padding=0)
         self._plot_coherence.vb.enableAutoRange(axis="y", enable=False)
-        normal_pen = pg.mkPen("#1769e0", width=1.6)
+        response_color = display_data_color(FRF_RESPONSE_COLOR)
+        normal_pen = pg.mkPen(response_color, width=1.6)
         # Preblend the old alpha-70 blue onto FrfStackedPlotHost's white
         # surface (also used by captures). Opaque ink lets pyqtgraph use its
         # fast drawLines path while interactive AA is off; translucent wide
         # strokes forced drawPath even on every cursor-only repaint.
-        faded_pen = pg.mkPen("#bfd6f6", width=1.4)
-        coherence_pen = pg.mkPen("#0f9f83", width=1.5)
+        faded_pen = pg.mkPen(
+            preblend(response_color, PLOT_COLORS["PLOT_BG"], 70), width=1.4
+        )
+        coherence_pen = pg.mkPen(display_data_color(FRF_COHERENCE_COLOR), width=1.5)
         # AA-OFF at construction (spec 2026-08-15 §3.4): a freshly built FRF
         # used to paint its first frame antialiased from inside the call that
         # created it, which is how a 2k-bin noisy result charged 527 ms to a
@@ -344,13 +352,13 @@ class PgFrfCanvas(QWidget):
             pos=_DEFAULT_DISPLAY["coherence_threshold"],
             angle=0,
             movable=False,
-            pen=pg.mkPen("#d97706", width=1.2, style=Qt.DashLine),
+            pen=pg.mkPen(PLOT_COLORS["PLOT_THRESHOLD_LINE"], width=1.2, style=Qt.DashLine),
         )
         self._plot_coherence.addItem(self._threshold_line)
 
-        self._cursor_lines = self._make_cursor_lines("#64748b")
-        self._cursor_a_lines = self._make_cursor_lines("#1769e0")
-        self._cursor_b_lines = self._make_cursor_lines("#d97706")
+        self._cursor_lines = self._make_cursor_lines(PLOT_COLORS["PLOT_CURSOR_HOVER"])
+        self._cursor_a_lines = self._make_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_A"])
+        self._cursor_b_lines = self._make_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_B"])
         self._pinned_overlay = PinnedCursorOverlay(self, kind="frf")
         self._cursor_mode = "off"
         self._cursor_a_frequency = None
@@ -1640,20 +1648,20 @@ class PgFrfCanvas(QWidget):
                 "magnitude": (
                     self._plot_magnitude,
                     self._draw_magnitude,
-                    "#1769e0",
+                    FRF_RESPONSE_COLOR,
                     "dB" if str(self._display_params.get("magnitude_scale")).lower() == "db"
                     else self._ratio_unit_label(),
                 ),
                 "phase": (
                     self._plot_phase,
                     self._draw_phase,
-                    "#1769e0",
+                    FRF_RESPONSE_COLOR,
                     "deg",
                 ),
                 "coherence": (
                     self._plot_coherence,
                     self._draw_coherence,
-                    "#0f9f83",
+                    FRF_COHERENCE_COLOR,
                     "",
                 ),
             }[str(panel)]

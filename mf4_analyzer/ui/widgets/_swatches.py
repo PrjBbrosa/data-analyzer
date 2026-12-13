@@ -8,6 +8,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QBrush, QColor, QIcon, QPainter, QPen, QPixmap
 
 from ...ui_kit.icons import icon_device_pixel_ratio
+from ..data_color import display_data_color
 
 
 def _fmt_rate(fs):
@@ -42,8 +43,9 @@ def _swatch_pixmap(color, size=11, ratio=None):
     pix.fill(Qt.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.Antialiasing, True)
-    p.setPen(QPen(QColor(color), 1))
-    p.setBrush(QBrush(QColor(color)))
+    painted = QColor(display_data_color(color))
+    p.setPen(QPen(painted, 1))
+    p.setBrush(QBrush(painted))
     # Coordinates stay in LOGICAL units; the painter is scaled by the pixmap's
     # devicePixelRatio automatically.
     p.drawRoundedRect(2, 2, size - 4, size - 4, 3, 3)

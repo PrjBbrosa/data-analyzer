@@ -77,6 +77,35 @@ QSS_MANIFEST = (
     "analyzer/recent_open.qss",
 )
 
+QSS_THEME_OVERLAYS = {
+    # theme id -> ((anchor fragment, overlay fragment), ...). An overlay adds
+    # rules only that theme needs and follows its anchor in the cascade, so the
+    # default sheet carries no extra bytes. Overlays may set colors only.
+    "graphite": (
+        ("analyzer/toolbar.qss", "themes/graphite/toolbar_open.qss"),
+        ("controls/input_subcontrols.qss", "themes/graphite/combo_item_selection.qss"),
+    ),
+}
+
+
+def qss_manifest(theme=None):
+    """Return the cascade order for ``theme``: the base list plus its overlays."""
+    overlays = QSS_THEME_OVERLAYS.get(theme, ())
+    order = []
+    for name in QSS_MANIFEST:
+        order.append(name)
+        order.extend(overlay for anchor, overlay in overlays if anchor == name)
+    if len(order) != len(QSS_MANIFEST) + len(overlays):
+        raise QssSourceError(f"{QSS_RESOURCE}: overlay anchor missing for theme {theme!r}")
+    return tuple(order)
+
+
+def all_qss_fragments():
+    """Every fragment any theme reads; the inventory and frozen build hold all."""
+    return QSS_MANIFEST + tuple(
+        overlay for pairs in QSS_THEME_OVERLAYS.values() for _anchor, overlay in pairs
+    )
+
 
 class QssFragment(NamedTuple):
     path: str
@@ -126,13 +155,14 @@ def iter_qss_fragments(root=None, manifest=None):
         first_line += line_count
 
 
-def read_qss_template() -> str:
-    return "".join(fragment.text for fragment in iter_qss_fragments())
+def read_qss_template(theme=None) -> str:
+    """Concatenate the sheet for ``theme``; ``None`` is the base (default) sheet."""
+    return "".join(fragment.text for fragment in iter_qss_fragments(manifest=qss_manifest(theme)))
 
 
 def locate_qss_token(token: str) -> str:
     marker = "{{" + token + "}}"
-    for fragment in iter_qss_fragments():
+    for fragment in iter_qss_fragments(manifest=all_qss_fragments()):
         offset = fragment.text.find(marker)
         if offset >= 0:
             line = fragment.text.count("\n", 0, offset) + 1
@@ -153,7 +183,7 @@ def merge_qss_values(*groups):
 
 def validate_qss_inventory(root: Path, manifest=None) -> None:
     """Check exact names (including case) in the source or frozen data tree."""
-    manifest = QSS_MANIFEST if manifest is None else manifest
+    manifest = all_qss_fragments() if manifest is None else manifest
     actual = {
         path.relative_to(root).as_posix() for path in root.rglob("*")
         if path.is_file() and path.suffix.lower() == ".qss"

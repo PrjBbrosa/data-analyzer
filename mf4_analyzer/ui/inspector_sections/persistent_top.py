@@ -41,6 +41,9 @@ from ._helpers import (
     _settings_bool,
     _AxisRangeHost,
 )
+from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
+from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 
 class RangeEditQuery:
@@ -143,12 +146,14 @@ class PersistentTop(QWidget):
             self.btn_collapser.setStyleSheet(
                 "QToolButton#inspectorCollapser { "
                 "  text-align: left; padding: 4px 6px; font-weight: 600; "
-                "  color: #111827; "
+                f"  color: {SURFACE_COLORS['SURFACE_BODY_TEXT']}; "
                 "  border: none; background: transparent; "
                 "}"
-                "QToolButton#inspectorCollapser:hover { background: #eef2f7; }"
+                "QToolButton#inspectorCollapser:hover { background: "
+                f"{SURFACE_COLORS['SURFACE_SUBTLE_BG']}; }}"
                 "QToolButton#inspectorCollapser:checked,"
-                "QToolButton#inspectorCollapser:pressed { color: #111827; }"
+                "QToolButton#inspectorCollapser:pressed { color: "
+                f"{SURFACE_COLORS['SURFACE_BODY_TEXT']}; }}"
             )
         except Exception:  # pragma: no cover — defensive on Qt style failures
             pass
@@ -253,11 +258,11 @@ class PersistentTop(QWidget):
         self.btn_range_max.setAutoRaise(True)
         self.btn_range_max.setCursor(Qt.PointingHandCursor)
         self.btn_range_max.setStyleSheet(
-            "QToolButton#inspectorRangeMax { "
+            theme_text("QToolButton#inspectorRangeMax { "
             "  padding: 2px 8px; border: none; background: transparent; "
-            "  color: #2563eb; font-weight: 600; "
+            "  color: {{WORKSPACE_INSPECTOR_RANGE_MAX_TEXT}}; font-weight: 600; "
             "}"
-            "QToolButton#inspectorRangeMax:hover { background: #eef2f7; }"
+            "QToolButton#inspectorRangeMax:hover { background: {{SURFACE_SUBTLE_BG}}; }")
         )
         self.btn_range_max.hide()
         self.combo_range = QComboBox(self)
@@ -312,7 +317,7 @@ class PersistentTop(QWidget):
         self.lbl_range_status.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.lbl_range_status.setWordWrap(False)
         self.lbl_range_status.setTextInteractionFlags(Qt.NoTextInteraction)
-        _status_color = QColor("#64748b")
+        _status_color = QColor(WORKSPACE_COLORS["WORKSPACE_INSPECTOR_STATUS_TEXT"])
         _status_palette = self.lbl_range_status.palette()
         _status_palette.setColor(QPalette.WindowText, _status_color)
         self.lbl_range_status.setPalette(_status_palette)

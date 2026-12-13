@@ -13,9 +13,18 @@ from PyQt5.QtWidgets import QApplication
 
 import pyqtgraph as pg
 
+from mf4_analyzer.ui.data_color import display_data_color
+from mf4_analyzer.ui._color_utils import (
+    CURVE_FALLBACK_COLOR,
+    REMARK_FALLBACK_COLOR,
+    UNKNOWN_CURVE_COLOR,
+)
+from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
 
 _ANNOTATION_CURSOR = None
-_REMARK_DOT_COLOR = "#dc2626"
+_REMARK_DOT_COLOR = PLOT_COLORS["PLOT_REMARK_DOT"]
 # Click tolerance (scene px) around a label's anchor point, used when the
 # cursor is near a label but not over any of its scene items.
 _LABEL_HIT_RADIUS_PX = 12
@@ -28,7 +37,7 @@ class RemarkPoint:
     vb: object
     x: float
     y: float
-    color: str = _REMARK_DOT_COLOR
+    color: str = REMARK_FALLBACK_COLOR
     unit_x: str = ""
     unit_y: str = ""
     # A log-scaled plot stores ``x`` in its transformed ViewBox coordinate,
@@ -53,13 +62,13 @@ def _annotation_pen_cursor():
     try:
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(
-            QPen(QColor("#1769e0"), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            QPen(QColor(PLOT_COLORS["PLOT_ANNOTATION_CURSOR_PEN"]), 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
         )
         painter.drawLine(6, 18, 17, 7)
         painter.drawLine(14, 6, 18, 10)
         painter.drawLine(5, 19, 9, 19)
         painter.setPen(
-            QPen(QColor("#1e293b"), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+            QPen(QColor(PLOT_COLORS["PLOT_ANNOTATION_CURSOR_TIP"]), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
         )
         painter.drawEllipse(3, 17, 4, 4)
     finally:
@@ -119,7 +128,7 @@ def remark_label_offset(remark) -> tuple[float, float] | None:
 def format_remark_label(point: RemarkPoint) -> str:
     """Return the shared X=/Y=/Z= HTML label for point remarks."""
 
-    y_color = escape(str(point.color or "#1769e0"), quote=True)
+    y_color = escape(display_data_color(str(point.color or CURVE_FALLBACK_COLOR)), quote=True)
     display_x = point.x if point.display_x is None else point.display_x
     rows = [
         f"<div>X={_value_with_unit(display_x, point.unit_x)}</div>",
@@ -170,14 +179,18 @@ class RemarkArtist:
         leader = pg.PlotDataItem(
             x=[point.x, lx],
             y=[point.y, ly],
-            pen=pg.mkPen(point.color or _REMARK_DOT_COLOR, width=1.0, style=Qt.DashLine),
+            pen=pg.mkPen(
+                display_data_color(point.color or REMARK_FALLBACK_COLOR),
+                width=1.0,
+                style=Qt.DashLine,
+            ),
         )
         vb.addItem(leader)
         text = pg.TextItem(
             html=format_remark_label(point),
-            color=point.color or "#111827",
-            fill=pg.mkBrush(255, 255, 255, 210),
-            border=pg.mkPen(point.color or "#111827", width=0.8),
+            color=display_data_color(point.color or UNKNOWN_CURVE_COLOR),
+            fill=pg.mkBrush(theme_qcolor(PLOT_COLORS["PLOT_LABEL_FILL"], 210)),
+            border=pg.mkPen(display_data_color(point.color or UNKNOWN_CURVE_COLOR), width=0.8),
         )
         text.setPos(lx, ly)
         text.setFlag(text.ItemIsMovable, True)

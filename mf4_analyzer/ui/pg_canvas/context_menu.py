@@ -28,6 +28,8 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui.pg_canvas._shared import show_major_grid_left_bottom_only
+from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 
 _PG_CONTEXT_ACTIONS = {
@@ -102,8 +104,8 @@ _PG_MOUSE_MODE_ICONS = {
     _PG_MOUSE_MODE_PAN: "mdi.cursor-move",
     _PG_MOUSE_MODE_ZOOM: "mdi.magnify-plus-outline",
 }
-_PG_ICON_COLOR = "#374151"
-_PG_ICON_ACTIVE = "#2563eb"
+_PG_ICON_COLOR = WORKSPACE_COLORS["WORKSPACE_CONTEXT_MENU_ICON"]
+_PG_ICON_ACTIVE = WORKSPACE_COLORS["WORKSPACE_CONTEXT_MENU_ICON_ACTIVE"]
 _INLINE_TRACK_WIDTH = 72
 _INLINE_MIDDLE_WIDTH = 24
 _INLINE_LABEL_WIDTH = 40
@@ -169,7 +171,7 @@ def _resolve_custom_action(
     return None
 
 _MOUSE_MODE_TOGGLE_QSS = (
-    "QWidget#pgMouseModeToggleRow {"
+    theme_text("QWidget#pgMouseModeToggleRow {"
     " background: transparent;"
     "}"
     "QToolButton {"
@@ -180,48 +182,48 @@ _MOUSE_MODE_TOGGLE_QSS = (
     " margin: 0px;"
     "}"
     "QToolButton:hover {"
-    " background: #f1f5f9;"
+    " background: {{WORKSPACE_CONTEXT_MENU_MOUSE_MODE_TOGGLE_HOVER_BG}};"
     "}"
     "QToolButton:checked {"
-    " background: #e8f0ff;"
-    " border: 1px solid #2563eb;"
-    "}"
+    " background: {{SURFACE_ACTIVE_TINT_BG}};"
+    " border: 1px solid {{WORKSPACE_CONTEXT_MENU_MOUSE_MODE_TOGGLE_CHECKED_EDGE}};"
+    "}")
 )
 
 _INLINE_PANEL_QSS = (
-    "QWidget#pgContextInlinePanel {"
+    theme_text("QWidget#pgContextInlinePanel {"
     " background: transparent;"
     "}"
     "QLabel#pgContextInlineLabel {"
-    " color: #94a3b8;"
+    " color: {{SURFACE_DISABLED_TEXT}};"
     " font-size: 12px;"
     " font-weight: 600;"
     " background: transparent;"
     "}"
     "QPushButton, QLineEdit, QToolButton {"
-    " border: 1px solid #d6e0ec;"
+    " border: 1px solid {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_PUSH_BUTTON_EDGE}};"
     " border-radius: 8px;"
-    " background: #ffffff;"
-    " color: #334155;"
+    " background: {{SURFACE_PANEL_BG}};"
+    " color: {{SURFACE_SECONDARY_TEXT}};"
     " padding: 0px 4px;"
     "}"
     "QPushButton:hover, QToolButton:hover {"
-    " background: #f8fafc;"
+    " background: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_PUSH_BUTTON_HOVER_BG}};"
     "}"
     "QToolButton:checked {"
-    " background: #e8f0ff;"
-    " border-color: #2563eb;"
-    " color: #2563eb;"
+    " background: {{SURFACE_ACTIVE_TINT_BG}};"
+    " border-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_CHECKED_EDGE}};"
+    " color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_CHECKED_TEXT}};"
     "}"
     "QToolButton:disabled {"
-    " color: #94a3b8;"
-    " background: #f1f5f9;"
-    " border-color: #d6e0ec;"
+    " color: {{SURFACE_DISABLED_TEXT}};"
+    " background: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_DISABLED_BG}};"
+    " border-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_DISABLED_EDGE}};"
     "}"
     "QLineEdit {"
-    " color: #111827;"
-    " selection-background-color: #bfdbfe;"
-    "}"
+    " color: {{SURFACE_BODY_TEXT}};"
+    " selection-background-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_LINE_EDIT_SELECTION_BG}};"
+    "}")
 )
 
 
@@ -665,7 +667,7 @@ class _PgContextInlinePanel(QWidget):
         dash = QLabel("—", self)
         dash.setAlignment(Qt.AlignCenter)
         dash.setFixedWidth(_INLINE_MIDDLE_WIDTH)
-        dash.setStyleSheet("background: transparent; color: #94a3b8;")
+        dash.setStyleSheet(theme_text("background: transparent; color: {{SURFACE_DISABLED_TEXT}};"))
 
         self._refresh_range_edits(axis, min_edit, max_edit)
         min_edit.editingFinished.connect(
@@ -827,16 +829,16 @@ class _PgContextInlinePanel(QWidget):
 
 
 _CUSTOM_ACTION_QSS = (
-    "QWidget#pgContextCustomActionButton { background: transparent; }"
+    theme_text("QWidget#pgContextCustomActionButton { background: transparent; }"
     "QToolButton#pgContextCustomActionMain {"
-    " border: 1px solid #d6e0ec; border-radius: 7px;"
-    " background: #ffffff; padding: 0px; }"
+    " border: 1px solid {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_EDGE}}; border-radius: 7px;"
+    " background: {{SURFACE_PANEL_BG}}; padding: 0px; }"
     "QToolButton#pgContextCustomActionMain:hover {"
-    " border-color: #0b7af3; background: #f3f7ff; }"
+    " border-color: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_HOVER_EDGE}}; background: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_HOVER_BG}}; }"
     "QToolButton#pgContextCustomActionMain:disabled {"
-    " border-color: #e5eaf2; background: #f8fafc; }"
+    " border-color: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_DISABLED_EDGE}}; background: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_DISABLED_BG}}; }"
     "QToolButton#pgContextCustomActionCaret {"
-    " border: none; background: transparent; color: #64748b; padding: 0px; }"
+    " border: none; background: transparent; color: {{SURFACE_CAPTION_TEXT}}; padding: 0px; }")
 )
 
 
@@ -937,15 +939,15 @@ class _PgCustomActionButton(QWidget):
         card = QFrame(host)
         card.setObjectName("pgContextActionListCard")
         card.setStyleSheet(
-            "QFrame#pgContextActionListCard {"
-            " background: #ffffff; border: 1px solid #d6e0ec;"
+            theme_text("QFrame#pgContextActionListCard {"
+            " background: {{SURFACE_PANEL_BG}}; border: 1px solid {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_CARD_EDGE}};"
             " border-radius: 8px; }"
             "QToolButton { border: 1px solid transparent; border-radius: 6px;"
-            " background: transparent; color: #334155; text-align: left;"
+            " background: transparent; color: {{SURFACE_SECONDARY_TEXT}}; text-align: left;"
             " padding: 4px 10px; font-size: 13px; }"
-            "QToolButton:hover { background: #f3f7ff; }"
-            "QToolButton:checked { color: #2563eb; background: #eef4ff; }"
-            "QToolButton:disabled { color: #b8c2d0; }"
+            "QToolButton:hover { background: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_HOVER_BG}}; }"
+            "QToolButton:checked { color: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_CHECKED_TEXT}}; background: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_CHECKED_BG}}; }"
+            "QToolButton:disabled { color: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_DISABLED_TEXT}}; }")
         )
         outer.addWidget(card)
         col = QVBoxLayout(card)

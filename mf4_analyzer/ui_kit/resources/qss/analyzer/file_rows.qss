@@ -1,22 +1,22 @@
 
 /* ============ Left navigator ============ */
 FileNavigator {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 7px;
 }
 QWidget#fileArea {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
 }
 QWidget#channelCard {
-    background-color: #ffffff;
-    border: 1px solid #dbe2eb;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
 }
 QWidget#channelCard[dropActive="true"] {
-    background-color: #f5f8ff;
+    background-color: {{SURFACE_HOVER_TINT}};
     border-width: 2px;
     border-color: {{CONTROL_ACCENT}};
 }
@@ -28,7 +28,7 @@ QScrollArea#fileScroll > QWidget > QWidget { background-color: transparent; }
 
 /* Pane-level heading — 13/700, breathe via padding-right for tracking */
 QLabel#paneHeader {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 13px;
     font-weight: 700;
     padding-right: 6px;
@@ -39,7 +39,7 @@ QLabel#paneCount {
     padding: 0 4px;
     border: none;
     background-color: transparent;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
     font-weight: 600;
 }
@@ -47,20 +47,20 @@ QLabel#paneCount {
 /* File rows — every card carries its own outline so idle / hover / active
  * differ by border tone + background, not by "frame vs no frame". */
 #fileRow {
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 #fileRow:hover {
-    border-color: #b7c4d3;
-    background-color: #ffffff;
+    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
+    background-color: {{SURFACE_PANEL_BG}};
 }
 #fileRow[active="true"] {
     /* Selection is shown by the light-blue tint alone. Keep the card outline a
      * NEUTRAL gray here (not blue) so the selected card reads as a soft tint
      * rather than a hard blue frame. */
-    border-color: #b7c4d3;
-    background-color: #f5f8ff;
+    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
+    background-color: {{SURFACE_HOVER_TINT}};
 }
 #fileRow:focus,
 #fileRow[active="true"]:focus {
@@ -71,12 +71,12 @@ QLabel#paneCount {
 }
 
 QLabel#fileRowName {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 13px;
     font-weight: 700;
 }
 QLabel#fileRowMeta {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
 }
 QLabel#fileRowAttachment {
@@ -108,5 +108,5 @@ QFrame#fileTreeInsertLine {
 
 QLineEdit#channelSearch {
     min-height: {{CONTROL_H_BASE_INPUT_CONTENT}};
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }

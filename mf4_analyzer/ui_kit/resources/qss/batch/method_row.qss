@@ -1,8 +1,8 @@
 QWidget#BatchMethodRow {
-    background-color: #e3efff;
-    border-top: 1px solid #cbd5e1;
-    border-left: 4px solid #1769dd;
-    border-bottom: 1px solid #b2cdf3;
+    background-color: {{BATCH_METHOD_ROW_BG}};
+    border-top: 1px solid {{SURFACE_STRONG_HAIRLINE}};
+    border-left: 4px solid {{BATCH_METHOD_ROW_EDGE_LEFT}};
+    border-bottom: 1px solid {{BATCH_METHOD_ROW_EDGE_BOTTOM}};
 }
 QWidget#BatchMethodCaption {
     min-width: 128px;
@@ -16,8 +16,8 @@ QLabel#BatchMethodStepNumber {
     max-width: 21px;
     min-height: 22px;
     max-height: 22px;
-    background-color: #1769dd;
-    color: #ffffff;
+    background-color: {{BATCH_METHOD_STEP_NUMBER_BG}};
+    color: {{BATCH_METHOD_STEP_NUMBER_TEXT}};
     border-radius: 5px;
     font-size: 11px;
     font-weight: 600;
@@ -30,6 +30,6 @@ QLabel#BatchMethodStepLabel {
 }
 QLabel#BatchMethodHint {
     background-color: transparent;
-    color: #3b6089;
+    color: {{BATCH_METHOD_HINT_TEXT}};
     font-size: 12px;
 }

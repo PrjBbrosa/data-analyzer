@@ -10,8 +10,9 @@ from PyQt5.QtWidgets import (
 )
 
 from .. import app_meta
-from ..ui_kit.control_style import CONTROL_COLORS
+from ..ui_kit.control_style import CONTROL_COLORS, CONTROL_THEME_COLORS
 from ..ui_kit.icons import Icons
+from ..ui_kit.themes.active import SURFACE_COLORS
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger
 from ..ui_kit.motion import POLICY_LIGHT, resolve_policy
@@ -20,6 +21,8 @@ from ..ui_kit.widgets.selection_indicator import (
     SelectionIndicatorStyle,
 )
 from .widgets.recent_open_popup import RecentOpenPopup
+from ..ui_kit.themes.active import WORKSPACE_COLORS
+from ..ui_kit.theme_paint import theme_text
 
 _MODE_LABELS = {
     "time": "时域",
@@ -65,7 +68,7 @@ def _make_sep(parent):
     sep = QFrame(parent)
     sep.setFrameShape(QFrame.VLine)
     sep.setFixedWidth(1)
-    sep.setStyleSheet("background: #eef2f7; border: none;")
+    sep.setStyleSheet(theme_text("background: {{SURFACE_SUBTLE_BG}}; border: none;"))
     return sep
 
 
@@ -364,8 +367,8 @@ class Toolbar(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setPen(QColor("#dbe2eb"))
-        painter.setBrush(QColor("#ffffff"))
+        painter.setPen(QColor(SURFACE_COLORS["SURFACE_PANEL_EDGE"]))
+        painter.setBrush(QColor(SURFACE_COLORS["SURFACE_PANEL_BG"]))
         painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
         painter.end()
         super().paintEvent(event)
@@ -482,16 +485,17 @@ class Toolbar(QWidget):
 
         self.btn_add = QPushButton("打开", host)
         self.btn_add.setObjectName("toolbarOpenMain")
-        self.btn_add.setIcon(Icons.add_file(QColor("#ffffff")))
-        # Opening data is the primary entry point; retain its filled cue while
-        # save/save-as/batch remain secondary file actions.
+        self.btn_add.setIcon(Icons.add_file(QColor(CONTROL_THEME_COLORS["CONTROL_OPEN_TEXT"])))
+        # Opening data is the primary entry point; Precision Light keeps its
+        # filled cue while save/save-as/batch remain secondary file actions.
+        # Graphite recolors it as an ordinary action through its QSS overlay.
         self.btn_add.setProperty("role", "primary")
         self.btn_add.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         self.btn_add.setToolTip("打开数据文件或项目（.tlproj）")
 
         self.btn_open_caret = QPushButton(host)
         self.btn_open_caret.setObjectName("toolbarOpenCaret")
-        self.btn_open_caret.setIcon(Icons.chevron_down(QColor("#ffffff")))
+        self.btn_open_caret.setIcon(Icons.chevron_down(QColor(CONTROL_THEME_COLORS["CONTROL_OPEN_TEXT"])))
         self.btn_open_caret.setProperty("role", "primary")
         self.btn_open_caret.setFixedWidth(_SAVE_CARET_WIDTH)
         self.btn_open_caret.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -573,7 +577,7 @@ class Toolbar(QWidget):
 
         self.btn_save_caret = QPushButton(host)
         self.btn_save_caret.setObjectName("toolbarSaveCaret")
-        self.btn_save_caret.setIcon(Icons.chevron_down(QColor("#1769E0")))
+        self.btn_save_caret.setIcon(Icons.chevron_down(QColor(WORKSPACE_COLORS["WORKSPACE_TOOLBAR_SAVE_CARET"])))
         self.btn_save_caret.setFixedWidth(_SAVE_CARET_WIDTH)
         self.btn_save_caret.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.btn_save_caret.setToolTip("项目操作")

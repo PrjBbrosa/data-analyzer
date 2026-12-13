@@ -19,6 +19,7 @@ from ._helpers import (
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from ..widgets.pill_switch import PillSwitch, PillSwitchLabel
 from ...signal.filters import FilterSpec
+from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
 
 _KIND_MAP = {"低通": "low", "高通": "high", "带通": "band", "带阻": "bandstop"}
 
@@ -91,7 +92,7 @@ class FilterPanel(QWidget):
             "滤波", self._enable_switch, self, object_name="filterEnableLabel"
         )
         self._title_label.setStyleSheet(
-            "font-weight:600; color:#1f2d3d; background:transparent;"
+            f"font-weight:600; color:{SURFACE_COLORS['FILTER_LABEL_TEXT']}; background:transparent;"
         )
         title_row.addWidget(self._title_label, 0)
         title_row.addStretch(1)

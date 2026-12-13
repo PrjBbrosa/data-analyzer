@@ -56,11 +56,13 @@ from mf4_analyzer.acquisition_capture.search import (
 from mf4_analyzer.acquisition_capture.session import SelectedMeasurement
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.widgets import SearchField
+from ...ui_kit.themes.active import COCKPIT_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 
-_SELECTED_ROW_BG = QColor("#EAF2FF")
+_SELECTED_ROW_BG = QColor(COCKPIT_COLORS["COCKPIT_EVENT_SELECTED_ROW_BG"])
 _EVENT_TIME_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(us|ms|s)", re.IGNORECASE)
-_MATCH_HIGHLIGHT_STYLE = "color:#1769E0;font-weight:600;"
+_MATCH_HIGHLIGHT_STYLE = theme_text("color:{{COCKPIT_EVENT_MATCH_TEXT}};font-weight:600;")
 
 
 def _highlight_name_html(name: str, spans: Sequence[tuple[int, int]]) -> str:

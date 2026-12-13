@@ -8,7 +8,7 @@ QPushButton#inspectorHelpLink {
     background: transparent;
     border: none;
     padding: 2px 8px;
-    color: #5b6472;
+    color: {{WORKSPACE_INSPECTOR_HELP_LINK_TEXT}};
     font-size: 12px;
     text-align: right;
 }
@@ -16,7 +16,7 @@ QPushButton#inspectorHelpLink {
 QPushButton#inspectorHelpLink QLabel#inspectorHelpMark,
 QPushButton#inspectorHelpLink QLabel#inspectorHelpText {
     background: transparent;
-    color: #5b6472;
+    color: {{WORKSPACE_INSPECTOR_HELP_MARK_TEXT}};
     font-size: 12px;
 }
 
@@ -29,20 +29,20 @@ QPushButton#inspectorHelpLink QLabel#inspectorHelpMark {
 }
 
 QPushButton#inspectorHelpLink:hover {
-    color: #2563eb;
+    color: {{WORKSPACE_INSPECTOR_HELP_LINK_TEXT_HOVER}};
     text-decoration: underline;
 }
 
 QPushButton#inspectorHelpLink:hover QLabel#inspectorHelpMark,
 QPushButton#inspectorHelpLink:hover QLabel#inspectorHelpText {
-    color: #2563eb;
+    color: {{WORKSPACE_INSPECTOR_HELP_MARK_TEXT_HOVER}};
 }
 
 QPushButton#inspectorHelpLink:pressed {
-    color: #1d4ed8;
+    color: {{WORKSPACE_INSPECTOR_HELP_LINK_TEXT_PRESSED}};
 }
 
 QPushButton#inspectorHelpLink:pressed QLabel#inspectorHelpMark,
 QPushButton#inspectorHelpLink:pressed QLabel#inspectorHelpText {
-    color: #1d4ed8;
+    color: {{WORKSPACE_INSPECTOR_HELP_MARK_TEXT_PRESSED}};
 }

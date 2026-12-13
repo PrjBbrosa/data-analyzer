@@ -5,6 +5,8 @@ from PyQt5.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from ...ui_kit.dialog_geometry import move_in_screen
 from ...ui_kit.popup_shell import apply_popup_shell
+from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 
 class ExpressionCheckTip(QWidget):
@@ -26,12 +28,12 @@ class ExpressionCheckTip(QWidget):
             label.setTextFormat(Qt.PlainText)
             label.setWordWrap(True)
             layout.addWidget(label)
-        self.body_label.setStyleSheet("color: #637186; background: transparent; font-size: 12px;")
+        self.body_label.setStyleSheet(theme_text("color: {{WORKSPACE_EXPRESSION_CHECK_TIP_HINT_TEXT}}; background: transparent; font-size: 12px;"))
 
     def show_message(self, title, body, state):
         self.title_label.setText(title)
         self.body_label.setText(body)
-        color = {"ok": "#248653", "error": "#ca414b"}.get(state, "#172132")
+        color = {"ok": WORKSPACE_COLORS["WORKSPACE_EXPRESSION_CHECK_TIP_OK_TEXT"], "error": WORKSPACE_COLORS["WORKSPACE_EXPRESSION_CHECK_TIP_ERROR_TEXT"]}.get(state, WORKSPACE_COLORS["WORKSPACE_EXPRESSION_CHECK_TIP_TEXT"])
         self.title_label.setStyleSheet(
             f"color: {color}; background: transparent; font-size: 12px; font-weight: 600;"
         )
@@ -83,6 +85,6 @@ class ExpressionCheckTip(QWidget):
         # top-level windows. The outer corner pixels stay transparent.
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QPen(QColor("#d5dfe9"), 1))
-        painter.setBrush(QColor("#ffffff"))
+        painter.setPen(QPen(QColor(WORKSPACE_COLORS["WORKSPACE_EXPRESSION_CHECK_TIP_EDGE"]), 1))
+        painter.setBrush(QColor(WORKSPACE_COLORS["WORKSPACE_EXPRESSION_CHECK_TIP_BG"]))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 6, 6)

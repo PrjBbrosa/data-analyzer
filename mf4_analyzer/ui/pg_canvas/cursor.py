@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR
 import time as _time
 from dataclasses import dataclass, replace
 from math import ceil
@@ -21,6 +22,7 @@ from .cursor_sampling import (
 )
 
 import pyqtgraph as pg
+from mf4_analyzer.ui.data_color import display_data_color
 
 from mf4_analyzer.signal.custom_x_paths import (
     REASON_EMPTY,
@@ -62,6 +64,13 @@ from mf4_analyzer.ui.time_xaxis import (
     native_sample_statistics,
     query_native_cursor,
 )
+
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
+_PLOT_READOUT_TEXT = PLOT_COLORS["PLOT_READOUT_TEXT"]
+_PLOT_READOUT_SEP = PLOT_COLORS["PLOT_READOUT_SEPARATOR"]
+_PLOT_READOUT_MUTED = PLOT_COLORS["PLOT_READOUT_MUTED"]
+_PLOT_READOUT_CAPTION = PLOT_COLORS["PLOT_READOUT_CAPTION"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -621,12 +630,12 @@ class CursorController(_CanvasBackref):
         """Position A/B InfiniteLines from current ``_ax``/``_bx``."""
         if self._ax is not None:
             a_items = self._ensure_cursor_items(
-                "_cursor_a_items", color="#2563eb", width=1.1
+                "_cursor_a_items", color=PLOT_COLORS["PLOT_CURSOR_A"], width=1.1
             )
             self._set_cursor_items_pos(a_items, self._ax)
         if self._bx is not None:
             b_items = self._ensure_cursor_items(
-                "_cursor_b_items", color="#dc2626", width=1.1
+                "_cursor_b_items", color=PLOT_COLORS["PLOT_CURSOR_B"], width=1.1
             )
             self._set_cursor_items_pos(b_items, self._bx)
         else:
@@ -690,7 +699,7 @@ class CursorController(_CanvasBackref):
         if x_value is None:
             return
         items = self._ensure_cursor_items(
-            "_cursor_line_items", color="#111827", width=1.0,
+            "_cursor_line_items", color=PLOT_COLORS["PLOT_CURSOR_LINE"], width=1.0,
         )
         self._set_cursor_items_pos(items, x_value)
 
@@ -828,7 +837,7 @@ class CursorController(_CanvasBackref):
                 [point[1] for point in points],
                 symbol=[point[3] for point in points],
                 size=10,
-                pen=[pg.mkPen("#ffffff", width=1.2) for _ in points],
+                pen=[pg.mkPen(PLOT_COLORS["PLOT_BG"], width=1.2) for _ in points],
                 brush=[pg.mkBrush(point[2]) for point in points],
             )
             marker.setVisible(True)
@@ -1169,7 +1178,7 @@ class CursorController(_CanvasBackref):
             # The dotted guide previews where a click will place A/B.
             x = self._snap_cursor_x(viewport_pos, x, free=free)[0]
             hover_items = self._ensure_cursor_items(
-                "_cursor_line_items", color="#64748b", width=1.0, style=Qt.DotLine
+                "_cursor_line_items", color=PLOT_COLORS["PLOT_CURSOR_HOVER"], width=1.0, style=Qt.DotLine
             )
             self._set_cursor_items_pos(hover_items, x)
             # Preview the rings a click here would give A/B: same exact-hit
@@ -1182,7 +1191,7 @@ class CursorController(_CanvasBackref):
             if reference is not None:
                 self._keyboard.reference_key = reference
             items = self._ensure_cursor_items(
-                "_cursor_line_items", color="#111827", width=1.0
+                "_cursor_line_items", color=PLOT_COLORS["PLOT_CURSOR_LINE"], width=1.0
             )
             self._set_cursor_items_pos(items, x)
             self._emit_single_cursor_html(x)
@@ -1213,14 +1222,14 @@ class CursorController(_CanvasBackref):
             self._ax = x
             self._placing = "B"
             a_items = self._ensure_cursor_items(
-                "_cursor_a_items", color="#2563eb", width=1.1
+                "_cursor_a_items", color=PLOT_COLORS["PLOT_CURSOR_A"], width=1.1
             )
             self._set_cursor_items_pos(a_items, x)
         else:
             self._bx = x
             self._placing = "A"
             b_items = self._ensure_cursor_items(
-                "_cursor_b_items", color="#dc2626", width=1.1
+                "_cursor_b_items", color=PLOT_COLORS["PLOT_CURSOR_B"], width=1.1
             )
             self._set_cursor_items_pos(b_items, x)
         self._emit_dual_cursor_html()
@@ -1544,10 +1553,10 @@ class CursorController(_CanvasBackref):
             if marker is None:
                 continue
             points[id(marker)].append((float(sample_time), float(value)))
-            colors[id(marker)].append(str(color or "#1769e0"))
+            colors[id(marker)].append(display_data_color(str(color or CURVE_FALLBACK_COLOR)))
         # Spec 2026-12-04 §5.3: hollow ring in the channel colour (white
         # fill, 2 px channel-coloured outline), one per channel reading.
-        fill = pg.mkBrush("#ffffff")
+        fill = pg.mkBrush(PLOT_COLORS["PLOT_BG"])
         for marker in markers:
             owned = points[id(marker)]
             if not owned:
@@ -1832,16 +1841,16 @@ class CursorController(_CanvasBackref):
         return () if sample is None else sample.channels
 
     def _emit_single_cursor_html(self, x):
-        sep = ('<span style="color:#cbd5e1;">  &nbsp;│&nbsp;  </span>')
+        sep = (f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>')
         custom_x = self._is_custom_x_cursor()
         if custom_x:
             parts = [
-                f'<span style="color:#111827;">'
+                f'<span style="color:{_PLOT_READOUT_TEXT};">'
                 f'X={self._format_cursor_axis_number(x)}'
                 f'{self._cursor_x_unit_suffix()}</span>'
             ]
         else:
-            parts = [f'<span style="color:#111827;">t={x:.4f}s</span>']
+            parts = [f'<span style="color:{_PLOT_READOUT_TEXT};">t={x:.4f}s</span>']
         channel_parts, rows, rings = self._collect_single_cursor(x)
         parts.extend(channel_parts)
         self._sync_native_sample_markers(rings)
@@ -2107,8 +2116,8 @@ class CursorController(_CanvasBackref):
                 self._ax, self._bx,
             )
         if info:
-            primary_html = ('<span style="color:#cbd5e1;">  &nbsp;│&nbsp;  </span>'
-                            .join(f'<span style="color:#111827;">{p}</span>' for p in info))
+            primary_html = (f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
+                            .join(f'<span style="color:{_PLOT_READOUT_TEXT};">{p}</span>' for p in info))
         else:
             primary_html = "Click A"
         self.cursor_info.emit(primary_html)

@@ -11,8 +11,8 @@ QTabBar QToolButton {
     padding: 0px;
     border: none;
     border-radius: 0px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
-QTabBar QToolButton:hover { background-color: #eef2f7; }
-QTabBar QToolButton:pressed { background-color: #d8e4f5; }
-QTabBar QToolButton:disabled { background-color: #ffffff; }
+QTabBar QToolButton:hover { background-color: {{SURFACE_SUBTLE_BG}}; }
+QTabBar QToolButton:pressed { background-color: {{WORKSPACE_TAB_BAR_TOOL_BUTTON_BG_PRESSED}}; }
+QTabBar QToolButton:disabled { background-color: {{SURFACE_PANEL_BG}}; }

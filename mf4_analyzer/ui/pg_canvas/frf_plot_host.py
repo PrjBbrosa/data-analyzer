@@ -8,6 +8,7 @@ implementation every time the analysis plotting contract evolves.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from PyQt5.QtCore import QTimer
 
 from .analysis_axes import _apply_neutral_axis_frame, _make_analysis_plot
@@ -26,7 +27,7 @@ class FrfStackedPlotHost:
     def __init__(self, owner):
         self._owner = owner
         self.widget = _WheelDeltaGraphicsLayoutWidget(owner, owner_canvas=owner)
-        self.widget.setBackground("#ffffff")
+        self.widget.setBackground(PLOT_COLORS["PLOT_BG"])
         self.widget.ci.setContentsMargins(2, 2, 2, 2)
         self.widget.ci.setSpacing(2)
         self.plots = tuple(

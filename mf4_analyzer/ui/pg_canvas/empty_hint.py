@@ -19,10 +19,13 @@ from __future__ import annotations
 
 import pyqtgraph as pg
 
+from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
-_HINT_TEXT_COLOR = '#6b7280'
-_HINT_FILL = (255, 255, 255, 220)
-_HINT_BORDER_COLOR = '#d1d5db'
+
+_HINT_TEXT_COLOR = PLOT_COLORS["PLOT_HINT_TEXT"]
+_HINT_FILL = theme_qcolor(PLOT_COLORS["PLOT_HINT_FILL"], 220)
+_HINT_BORDER_COLOR = PLOT_COLORS["PLOT_HINT_EDGE"]
 # Above every plotted curve/image so the hint is never painted under data that
 # happens to still be on the plot when the hint goes up.
 _HINT_Z = 1000
@@ -33,7 +36,7 @@ def make_hint_item() -> pg.TextItem:
     hint = pg.TextItem(
         '',
         color=_HINT_TEXT_COLOR,
-        fill=pg.mkBrush(*_HINT_FILL),
+        fill=pg.mkBrush(_HINT_FILL),
         border=pg.mkPen(_HINT_BORDER_COLOR, width=1),
         anchor=(0.5, 0.5),
     )

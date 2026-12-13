@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ....ui_kit.themes.active import BATCH_COLORS
 
 
 EMPTY_DETAIL_MESSAGE = "未提供详细原因"
@@ -297,8 +298,8 @@ class BatchResultDetailsPanel(QWidget):
         self._list.setTextElideMode(Qt.ElideRight)
         self._list.currentRowChanged.connect(self._on_current_row_changed)
         palette = self._list.palette()
-        palette.setColor(QPalette.HighlightedText, QColor("#111827"))
-        palette.setColor(QPalette.Highlight, QColor("#e9f2ff"))
+        palette.setColor(QPalette.HighlightedText, QColor(BATCH_COLORS["BATCH_RESULT_LIST_SELECTED_TEXT"]))
+        palette.setColor(QPalette.Highlight, QColor(BATCH_COLORS["BATCH_RESULT_LIST_SELECTED_BG"]))
         self._list.setPalette(palette)
         self._list.viewport().setPalette(palette)
 
@@ -459,10 +460,10 @@ class BatchResultDetailsPanel(QWidget):
             item = QListWidgetItem(_row_list_label(row))
             tone = _status_tone(row)
             color = {
-                "error": QColor("#a44541"),
-                "skip": QColor("#94641b"),
-                "success": QColor("#168065"),
-            }.get(tone, QColor("#334155"))
+                "error": QColor(BATCH_COLORS["BATCH_RESULT_ERROR_TEXT"]),
+                "skip": QColor(BATCH_COLORS["BATCH_RESULT_SKIP_TEXT"]),
+                "success": QColor(BATCH_COLORS["BATCH_RESULT_SUCCESS_TEXT"]),
+            }.get(tone, QColor(BATCH_COLORS["BATCH_RESULT_TEXT"]))
             item.setForeground(color)
             self._list.addItem(item)
         if selected >= 0 and self._rows:

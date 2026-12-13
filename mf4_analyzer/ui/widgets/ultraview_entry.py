@@ -30,15 +30,17 @@ from PyQt5.QtWidgets import (
     QSizePolicy,
     QWidget,
 )
+from ...ui_kit.themes.active import DECORATIVE_EFFECTS, ULTRAVIEW_COLORS
+from ...ui_kit.theme_paint import theme_qcolor
 
 ENTRY_HEIGHT = 30
 LABEL_TEXT = "UltraView"
 ACCESSIBLE_NAME = "打开 UltraView"
 TOOLTIP = "打开 UltraView（跨 View 只读对照，不重新计算）"
 EDITED_TOOLTIP = "打开 UltraView（已编辑）"
-SPECTRUM_STOPS = ((0.0, "#0969DC"), (0.52, "#734EE6"), (1.0, "#BD299F"))
+SPECTRUM_STOPS = ((0.0, ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SPECTRUM_START"]), (0.52, ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SPECTRUM_MID"]), (1.0, ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SPECTRUM_END"]))
 # TL, TR, BL, BR — Electric Spectrum mapped onto the 2×2 board, not a wash.
-TILE_COLORS = ("#0969DC", "#734EE6", "#734EE6", "#BD299F")
+TILE_COLORS = (ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SPECTRUM_START"], ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SPECTRUM_MID"], ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SPECTRUM_MID"], ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SPECTRUM_END"])
 
 # HTML A used a 27px portal in a 38px mock rail. The product View rail is
 # 30px (same as ViewTabBar / the 22px "+" chip centered in that band), so
@@ -63,25 +65,25 @@ _UNDERLINE_HEIGHT = 2.0
 _UNDERLINE_GAP = 2.0
 _UNDERLINE_REST_SCALE = 0.45
 _UNDERLINE_REST_OPACITY = 0.54
-_FOCUS_RING = QColor(20, 120, 247, 71)
-_PORTAL_INSET = QColor(97, 97, 196, 43)
-_PORTAL_INSET_PRESSED = QColor(99, 91, 215, 82)
-_PORTAL_INNER = QColor(255, 255, 255, 242)
-_PORTAL_SHADOW = QColor(91, 83, 205, 43)
-_EDITED_DOT = QColor("#18A861")
-_EDITED_DOT_RING = QColor("#FFFFFF")
+_FOCUS_RING = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_FOCUS_RING"], 71)
+_PORTAL_INSET = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_PORTAL_RING"], 43)
+_PORTAL_INSET_PRESSED = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_PORTAL_RING_PRESSED"], 82)
+_PORTAL_INNER = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_PORTAL_INNER"], 242)
+_PORTAL_SHADOW = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_PORTAL_SHADOW"], 43)
+_EDITED_DOT = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_EDITED_DOT"])
+_EDITED_DOT_RING = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_BADGE_RING"])
 _EDITED_DOT_SIZE = 7.0
-_UNPLACED_BADGE = QColor("#E8590C")
-_UNPLACED_BADGE_TEXT = QColor("#FFFFFF")
-_UNPLACED_BADGE_RING = QColor("#FFFFFF")
+_UNPLACED_BADGE = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_UNPLACED_BADGE"])
+_UNPLACED_BADGE_TEXT = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_UNPLACED_BADGE_TEXT"])
+_UNPLACED_BADGE_RING = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_BADGE_RING"])
 UNPLACED_BADGE_TOOLTIP = "未放置 View，点击角标打开托盘"
-_DISABLED_FILL = QColor("#F4F6F9")
-_DISABLED_BORDER = QColor("#C5CDD8")
-_DISABLED_INK = QColor("#8A97A8")
+_DISABLED_FILL = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_DISABLED_FILL"])
+_DISABLED_BORDER = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_DISABLED_EDGE"])
+_DISABLED_INK = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_DISABLED_INK"])
 # Same hairline as View 栏 section-anchor rule; global QFrame { #fff } would
 # otherwise paint this 1px sibling white and make it disappear on the rail.
 SEPARATOR_HEIGHT = 18
-_SEPARATOR_COLOR = QColor("#C8D2E0")
+_SEPARATOR_COLOR = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_SEPARATOR"])
 _SEPARATOR_OBJECT_NAME = "ultraViewEntrySeparator"
 
 __all__ = [
@@ -405,6 +407,13 @@ class UltraViewEntryButton(QAbstractButton):
             painted = _modulate(QColor(color), saturate=saturate, contrast=contrast)
             gradient.setColorAt(float(stop), painted)
 
+    def _spectrum_brush(self, gradient: QLinearGradient, *, saturate: float, contrast: float):
+        """The spectrum gradient, or its middle stop as a flat fill (spec §3.3)."""
+        if not DECORATIVE_EFFECTS:
+            return _modulate(QColor(SPECTRUM_STOPS[1][1]), saturate=saturate, contrast=contrast)
+        self._fill_spectrum(gradient, saturate=saturate, contrast=contrast)
+        return gradient
+
     def _paint_portal(
         self,
         painter: QPainter,
@@ -413,18 +422,25 @@ class UltraViewEntryButton(QAbstractButton):
         saturate: float,
         contrast: float,
     ) -> None:
-        if self.isDown() and self.isEnabled():
+        if self.isDown() and self.isEnabled() and DECORATIVE_EFFECTS:
             shadow = portal.adjusted(-0.5, 1.5, 0.5, 2.5)
             painter.setPen(Qt.NoPen)
             painter.setBrush(_PORTAL_SHADOW)
             painter.drawRoundedRect(shadow, _PORTAL_RADIUS, _PORTAL_RADIUS)
 
-        if self.isEnabled():
+        if self.isEnabled() and not DECORATIVE_EFFECTS:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(_modulate(
+                theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_WASH_MID"], 31),
+                saturate=saturate,
+                contrast=contrast,
+            ))
+        elif self.isEnabled():
             fill = _css_linear_gradient(portal, 140.0)
             wash = (
-                (0.0, QColor(9, 105, 220, 33)),
-                (0.55, QColor(115, 78, 230, 31)),
-                (1.0, QColor(189, 41, 159, 31)),
+                (0.0, theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_WASH_START"], 33)),
+                (0.55, theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_WASH_MID"], 31)),
+                (1.0, theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_WASH_END"], 31)),
             )
             for stop, color in wash:
                 fill.setColorAt(
@@ -458,7 +474,7 @@ class UltraViewEntryButton(QAbstractButton):
             -(_PORTAL_INNER_INSET + 0.5),
             -(_PORTAL_INNER_INSET + 0.5),
         )
-        painter.setPen(QPen(_PORTAL_INNER if self.isEnabled() else QColor(255, 255, 255, 180), 1.0))
+        painter.setPen(QPen(_PORTAL_INNER if self.isEnabled() else theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_ENTRY_PORTAL_INNER"], 180), 1.0))
         painter.drawRoundedRect(inner, _PORTAL_INNER_RADIUS, _PORTAL_INNER_RADIUS)
 
     def _paint_quad(
@@ -504,9 +520,8 @@ class UltraViewEntryButton(QAbstractButton):
         bounds = path.boundingRect()
         if self.isEnabled():
             gradient = _css_linear_gradient(bounds, 100.0)
-            self._fill_spectrum(gradient, saturate=saturate, contrast=contrast)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(gradient)
+            painter.setBrush(self._spectrum_brush(gradient, saturate=saturate, contrast=contrast))
         else:
             painter.setPen(Qt.NoPen)
             painter.setBrush(_DISABLED_INK)
@@ -524,8 +539,7 @@ class UltraViewEntryButton(QAbstractButton):
         painter.setOpacity(opacity if self.isEnabled() else 0.35)
         if self.isEnabled():
             gradient = QLinearGradient(underline.left(), 0.0, underline.right(), 0.0)
-            self._fill_spectrum(gradient, saturate=saturate, contrast=contrast)
-            painter.setBrush(gradient)
+            painter.setBrush(self._spectrum_brush(gradient, saturate=saturate, contrast=contrast))
         else:
             painter.setBrush(_DISABLED_INK)
         painter.setPen(Qt.NoPen)

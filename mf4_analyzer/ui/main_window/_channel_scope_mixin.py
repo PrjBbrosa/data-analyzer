@@ -1,6 +1,7 @@
 """Focused TimeDomain View file-attachment behavior."""
 from __future__ import annotations
 
+from mf4_analyzer.ui._color_utils import DEFAULT_CHANNEL_COLOR
 import json
 
 from PyQt5.QtWidgets import QInputDialog, QLineEdit, QMessageBox
@@ -482,7 +483,7 @@ class ChannelScopeMixin:
         mode = self.chart_stack.plot_mode_for_canvas(canvas)
         colors = self.navigator.get_channel_colors()
         rows = [
-            (fid, channel, colors.get((fid, channel), "#1f77b4"))
+            (fid, channel, colors.get((fid, channel), DEFAULT_CHANNEL_COLOR))
             for fid, channel in resolution.matched
         ]
         risk = self._estimate_current_time_overlay_risk(mode, rows)

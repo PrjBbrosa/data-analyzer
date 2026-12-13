@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
 
 # ---------------------------------------------------------------------------
 # Expression help content
@@ -123,51 +124,51 @@ _MONO = '"SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", monospace'
 
 _QSS = f"""
 QFrame#exprHelpCard {{
-    background-color: #ffffff;
-    border: 1px solid #dfe5ee;
+    background-color: {SURFACE_COLORS['SURFACE_PANEL_BG']};
+    border: 1px solid {SURFACE_COLORS['SURFACE_FIELD_EDGE']};
     border-radius: 10px;
 }}
 QWidget#exprHelpHeader {{ background-color: transparent; }}
 QLabel#exprHelpTitle {{
-    color: #111827;
+    color: {SURFACE_COLORS['SURFACE_BODY_TEXT']};
     font-size: 12px;
     font-weight: 600;
     background-color: transparent;
 }}
 QLabel#exprHelpSubtitle {{
-    color: #4b6b9a;
+    color: {WORKSPACE_COLORS['WORKSPACE_EXPRESSION_HELP_SUBTITLE_TEXT']};
     font-size: 11px;
     background-color: transparent;
 }}
 QLabel#exprHelpSection {{
-    color: #64748b;
+    color: {SURFACE_COLORS['SURFACE_CAPTION_TEXT']};
     font-size: 11px;
     font-weight: 600;
     background-color: transparent;
 }}
 QLabel#exprHelpCode {{
-    color: #0f3f8f;
+    color: {WORKSPACE_COLORS['WORKSPACE_EXPRESSION_HELP_CODE_TEXT']};
     font-family: {_MONO};
     font-size: 11px;
     background-color: transparent;
 }}
 QLabel#exprHelpText {{
-    color: #475569;
+    color: {SURFACE_COLORS['SURFACE_BADGE_TEXT']};
     font-size: 11px;
     background-color: transparent;
 }}
 QLabel#exprHelpFoot {{
-    color: #94a3b8;
+    color: {SURFACE_COLORS['SURFACE_DISABLED_TEXT']};
     font-size: 10px;
     background-color: transparent;
 }}
 QFrame#exprHelpRule {{
-    background-color: #eef2f7;
+    background-color: {SURFACE_COLORS['SURFACE_SUBTLE_BG']};
     border: none;
     max-height: 1px;
 }}
 QToolButton#exprHelpClose {{
-    color: #64748b;
+    color: {SURFACE_COLORS['SURFACE_CAPTION_TEXT']};
     /* padding:0 is load-bearing: without it the styled QToolButton's content
      * rect collapses at this 18px size and Qt logs "QPainter::begin: Paint
      * device returned engine == 0" on every repaint. */
@@ -180,8 +181,8 @@ QToolButton#exprHelpClose {{
     font-size: 13px;
 }}
 QToolButton#exprHelpClose:hover {{
-    color: #b42318;
-    background-color: #fdf4f3;
+    color: {WORKSPACE_COLORS['WORKSPACE_EXPRESSION_HELP_CLOSE_HOVER_TEXT']};
+    background-color: {WORKSPACE_COLORS['WORKSPACE_EXPRESSION_HELP_CLOSE_HOVER_BG']};
 }}
 """
 
@@ -243,7 +244,7 @@ class ReferenceHelpPopup(QWidget):
         self._close_btn.clicked.connect(self.close_card)
         try:
             import qtawesome as qta
-            self._close_btn.setIcon(qta.icon("mdi.close", color="#64748b"))
+            self._close_btn.setIcon(qta.icon("mdi.close", color=WORKSPACE_COLORS["WORKSPACE_EXPRESSION_HELP_CLOSE_ICON"]))
             self._close_btn.setIconSize(QSize(13, 13))
         except Exception:
             # Same fallback as the quickref panel: a text glyph keeps the

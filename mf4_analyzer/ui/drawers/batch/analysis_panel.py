@@ -18,6 +18,8 @@ from .method_buttons import DynamicParamForm, MethodButtonGroup
 from .chart_statistics_panel import ChartStatisticsPanel
 from .optional_eyebrow import BatchOptionalEyebrow
 from .slice_panel import SlicePanel
+from ....ui_kit.themes.active import BATCH_COLORS
+from ....ui_kit.theme_paint import theme_text
 
 
 _METHOD_TO_KIND = {
@@ -100,7 +102,7 @@ class _PresetCard(QPushButton):
             enabled=enabled,
             checked=checked,
             accent=PAINTED_CARD_ACCENT,
-            idle="#111827",
+            idle=BATCH_COLORS["BATCH_ANALYSIS_CARD_TITLE_TEXT"],
         )))
         painter.setFont(QFont(
             self.font().family(), self._TITLE_POINT_SIZE, QFont.Bold,
@@ -114,8 +116,8 @@ class _PresetCard(QPushButton):
             painter.setPen(QColor(painted_state_hex(
                 enabled=enabled,
                 checked=checked,
-                accent="#506d93",
-                idle="#64748b",
+                accent=BATCH_COLORS["BATCH_ANALYSIS_CARD_SUMMARY_ACCENT"],
+                idle=BATCH_COLORS["BATCH_ANALYSIS_CARD_SUMMARY_TEXT"],
             )))
             painter.setFont(QFont(self.font().family(), self._SUMMARY_POINT_SIZE))
             painter.drawText(
@@ -202,7 +204,7 @@ class AnalysisPanel(QWidget):
 
         params_head = QHBoxLayout()
         self._params_title = QLabel("参数", self)
-        self._params_title.setStyleSheet("color:#475569;font-size:12px;")
+        self._params_title.setStyleSheet(theme_text("color:{{SURFACE_BADGE_TEXT}};font-size:12px;"))
         self._preset_state = QLabel("未应用预设", self)
         self._preset_state.setObjectName("BatchPresetState")
         params_head.addWidget(self._params_title)

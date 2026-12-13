@@ -61,6 +61,7 @@ from ..time_xaxis import (
 from ..navigator_order import NavigatorOrderState
 from ..recent_files import RecentFilesStore
 from .. import hints
+from .._color_utils import FFT_CURVE_FALLBACK_COLOR, PLACEHOLDER_CURVE_COLOR
 
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ._sentinel import _INSPECTOR_TIME_RANGE
@@ -80,6 +81,7 @@ from ._frf_mixin import FrfMixin
 from ._channel_scope_mixin import ChannelScopeMixin
 from ._project_io_mixin import ProjectIOMixin
 from ._view_mixin import ViewMixin
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 
 # v2: default off (glyph-only ``?``). Bumped so prior "on" prefs do not keep
@@ -128,7 +130,7 @@ class TimePlotSlot:
             True,
             np.array([], dtype=float),
             np.array([], dtype=float),
-            "#9aa0a6",
+            PLACEHOLDER_CURVE_COLOR,
             "",
             str(fid),
             {
@@ -787,7 +789,7 @@ class MainWindow(
 
         self._help_btn = QToolButton(self)
         self._help_btn.setObjectName("surfaceHelpButton")
-        self._help_btn.setIcon(qta.icon('mdi.book-open-variant', color='#5b6472'))
+        self._help_btn.setIcon(qta.icon('mdi.book-open-variant', color=WORKSPACE_COLORS["WORKSPACE_TOOLBAR_HELP_ICON"]))
         self._help_btn.setIconSize(QSize(18, 18))
         self._help_btn.setAutoRaise(True)
         self._help_btn.setCursor(Qt.PointingHandCursor)
@@ -1865,12 +1867,12 @@ class MainWindow(
             for item in checked:
                 if len(item) < 2:
                     continue
-                color = item[2] if len(item) >= 3 else '#2563eb'
+                color = item[2] if len(item) >= 3 else FFT_CURVE_FALLBACK_COLOR
                 sources.append((item[0], item[1], color))
         else:
             sig = self.inspector.fft_ctx.current_signal()
             if sig:
-                sources.append((sig[0], sig[1], '#2563eb'))
+                sources.append((sig[0], sig[1], FFT_CURVE_FALLBACK_COLOR))
 
         entries = []
         for fid, ch, color in sources:
@@ -1879,7 +1881,7 @@ class MainWindow(
                 continue
             entries.append({
                 'label': f"{self._file_display_name(fid)} · {ch}",
-                'color': color or '#2563eb',
+                'color': color or FFT_CURVE_FALLBACK_COLOR,
                 'time': t,
                 'signal': sig,
                 'fid': fid,
@@ -2050,7 +2052,7 @@ class MainWindow(
         t, sig = self._fft_trace_for_source(fid, ch, time_range=time_range)
         return {
             'label': label,
-            'color': color or '#2563eb',
+            'color': color or FFT_CURVE_FALLBACK_COLOR,
             'freq': freq,
             'amp': amp_disp,
             'amp_for_xlim': amp,

@@ -1,42 +1,42 @@
 QWidget#BatchPipelineStrip {
-    background-color: #f5f7fa;
-    border-bottom: 1px solid #e8edf2;
+    background-color: {{BATCH_PIPELINE_STRIP_BG}};
+    border-bottom: 1px solid {{BATCH_PIPELINE_STRIP_EDGE_BOTTOM}};
 }
 QFrame#BatchPipelineStage {
     background-color: transparent;
     border: none;
 }
 QFrame#BatchPipelineDivider {
-    background-color: #dce2ea;
+    background-color: {{BATCH_PIPELINE_DIVIDER_BG}};
     border: none;
 }
 QLabel#BatchPipelineNumber {
-    background-color: #64748b;
-    color: #ffffff;
+    background-color: {{BATCH_PIPELINE_NUMBER_BG}};
+    color: {{BATCH_PIPELINE_NUMBER_TEXT}};
     border-radius: 5px;
     font-size: 11px;
     font-weight: 600;
 }
 QLabel#BatchPipelineTitle {
     background-color: transparent;
-    color: #475569;
+    color: {{SURFACE_BADGE_TEXT}};
     font-size: 12px;
     font-weight: 600;
 }
 QLabel#BatchPipelineFact {
     background-color: transparent;
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
 }
 QFrame#BatchPipelineStage[stageIndex="3"] QLabel#BatchPipelineNumber {
-    background-color: #009b78;
+    background-color: {{BATCH_PIPELINE_NUMBER_3_BG}};
 }
 QFrame#BatchPipelineStage[stageIndex="3"] QLabel#BatchPipelineTitle {
-    color: #007d65;
+    color: {{BATCH_PIPELINE_TITLE_3_TEXT}};
 }
 QFrame#BatchPipelineStage[stageIndex="4"] QLabel#BatchPipelineNumber {
-    background-color: #ed8500;
+    background-color: {{BATCH_PIPELINE_NUMBER_4_BG}};
 }
 QFrame#BatchPipelineStage[stageIndex="4"] QLabel#BatchPipelineTitle {
-    color: #ad5c00;
+    color: {{BATCH_PIPELINE_TITLE_4_TEXT}};
 }

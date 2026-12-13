@@ -12,13 +12,13 @@ QFrame#sidePanelStrip:hover {
     background-color: transparent;
 }
 QFrame#peekOverlay {
-    background-color: #ffffff;
-    border: 1px solid #d3d8df;
+    background-color: {{SURFACE_PANEL_BG}};
+    border: 1px solid {{WORKSPACE_PEEK_OVERLAY_EDGE}};
     border-radius: 10px;
 }
 
 /* Frame seams (Rule B): anchor the bottom bands so View tab + hint are not floating. */
-QFrame#chartHintBar { border-top: 1px solid #d3dbe6; }
+QFrame#chartHintBar { border-top: 1px solid {{SURFACE_DIVIDER}}; }
 QWidget#viewTabBar { border: none; }
 
 /* Central tray backdrop — the three rounded panels float on this. */

@@ -30,6 +30,8 @@ from mf4_analyzer.ui.ultraview_state import (
 )
 
 from .author_geometry import board_box_to_pixels
+from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
+
 from .author_style import DEFAULT_THEME, font_candidates, ink_color, sticky_colors
 from .free_grid import GridMetrics
 
@@ -402,7 +404,7 @@ class BoardTextEditor(_BoundedPlainTextEdit):
             "QPlainTextEdit#ultraViewBoardTextEditor {"
             f"color: rgb({foreground[0]}, {foreground[1]}, {foreground[2]});"
             f"background: {fill};"
-            "border: 1px solid rgb(53, 99, 232); border-radius: 4px;"
+            f"border: 1px solid {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_LAYER_SELECTION']}; border-radius: 4px;"
             "padding: 6px;"
             f"font-family: '{family}';"
             f"font-size: {size_px}px;"

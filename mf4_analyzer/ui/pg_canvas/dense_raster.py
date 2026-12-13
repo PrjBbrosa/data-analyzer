@@ -13,6 +13,7 @@ from weakref import WeakSet
 
 import numpy as np
 import pyqtgraph as pg
+from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color
 from PyQt5.QtCore import QObject, Qt, QThread, QTimer
 from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QTransform
 from PyQt5.QtWidgets import QApplication, QGraphicsPixmapItem
@@ -541,7 +542,9 @@ class DenseDiscreteRasterLayer(QObject):
             try:
                 x, y = pdi.getData()
                 row = self.canvas.channel_data.get(ck)
-                color = row[2]
+                # The raster is painted, so it takes the display color; its
+                # cache key below carries that color (spec §3.4).
+                color = display_data_color(row[2])
             except Exception:
                 self._remove_entry(ck)
                 continue

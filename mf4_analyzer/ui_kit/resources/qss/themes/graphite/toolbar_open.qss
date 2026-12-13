@@ -1,0 +1,19 @@
+/* Graphite only (follows analyzer/toolbar.qss).
+ * 打开 and its caret are an ordinary action here: one filled primary per
+ * working area belongs to 计算/绘图 (spec §3.3). Geometry and the hover,
+ * pressed and expanded rules stay in analyzer/toolbar.qss; this sets colors. */
+Toolbar QPushButton#toolbarOpenMain,
+Toolbar QPushButton#toolbarOpenCaret {
+    background-color: {{CONTROL_OPEN_BG}};
+    border-color: {{CONTROL_OPEN_BORDER}};
+    color: {{CONTROL_OPEN_TEXT}};
+}
+Toolbar QPushButton#toolbarOpenCaret {
+    border-left-color: {{CONTROL_OPEN_DIVIDER}};
+}
+Toolbar QPushButton#toolbarOpenMain:disabled,
+Toolbar QPushButton#toolbarOpenCaret:disabled {
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+    color: {{CONTROL_TEXT_MUTED}};
+}

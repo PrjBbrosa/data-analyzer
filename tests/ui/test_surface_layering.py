@@ -11,7 +11,7 @@ from mf4_analyzer.ui.side_panels import SidePanelStrip
 from mf4_analyzer.ui_kit.control_style import CONTROL_QSS_TOKENS
 from mf4_analyzer.ui_kit.icons import render_qss_template
 from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_QSS_TOKENS
-from tests.ui_kit._qss_parse import load_style_qss
+from tests.ui_kit._qss_parse import load_rendered_light_qss, load_style_qss
 
 
 
@@ -136,7 +136,7 @@ def test_surface_mode_segment_has_no_outer_border():
 
 
 def test_surface_mode_buttons_use_readable_centered_type():
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
     match = re.search(
         r'Toolbar QPushButton\[segment="time"\],\s*'
         r'Toolbar QPushButton\[segment="fft"\],\s*'
@@ -197,7 +197,7 @@ def test_surface_file_area_is_outer_card_aligned_with_channel_card(qapp, qtbot):
         assert file_area.geometry().x() == channel_card.geometry().x()
         assert file_area.geometry().width() == channel_card.geometry().width()
 
-        qss = load_style_qss()
+        qss = load_rendered_light_qss()
         file_area_block = _qss_block(qss, "QWidget#fileArea")
         assert "background-color: #ffffff;" in file_area_block
         assert "border: 1px solid #dbe2eb;" in file_area_block
@@ -232,7 +232,7 @@ def test_surface_side_panel_strip_is_transparent_host_for_pill():
 
 
 def test_surface_qss_uses_compact_radius_scale():
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
 
     topbar_block = _qss_block(qss, "QWidget#surfaceTopBar")
     status_block = _qss_block(qss, "QStatusBar#surfaceStatusBar")

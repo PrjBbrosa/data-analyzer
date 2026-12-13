@@ -3,7 +3,7 @@
 QFrame#importNotice {
     border: 1px solid {{IMPORT_NOTICE_LINE}};
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#importNotice[tone="warn"] { border-color: {{IMPORT_NOTICE_WARN_LINE}}; }
 QFrame#importNotice[tone="info"] { border-color: {{IMPORT_NOTICE_INFO_LINE}}; }

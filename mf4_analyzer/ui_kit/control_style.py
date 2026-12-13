@@ -7,19 +7,26 @@ owners of action semantics, layouts, icons, and business state.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import re
 from types import MappingProxyType
 from typing import Protocol
 
 from .qss_source import merge_qss_values
 from .themes.active import (
     BATCH_COLORS,
+    COCKPIT_COLORS,
     CONTROL_COLORS,
     CONTROL_ICON_COLORS,
+    CONTROL_ROLE_COLORS,
     DBC_COLORS,
+    DIALOG_COLORS,
     EXPRESSION_COLORS,
     IMPORT_FEEDBACK_COLORS,
+    QSS_ALPHA_COLORS,
     SURFACE_COLORS,
+    ULTRAVIEW_COLORS,
     VIEW_CHROME_COLORS,
+    WORKSPACE_COLORS,
 )
 
 
@@ -119,10 +126,51 @@ _CONTROL_HEIGHT_QSS_TOKENS = {
 CONTROL_THEME_COLORS: Mapping[str, str] = MappingProxyType(merge_qss_values(
     CONTROL_COLORS, SURFACE_COLORS, BATCH_COLORS, VIEW_CHROME_COLORS,
     DBC_COLORS, EXPRESSION_COLORS, IMPORT_FEEDBACK_COLORS, CONTROL_ICON_COLORS,
+    CONTROL_ROLE_COLORS, WORKSPACE_COLORS, DIALOG_COLORS, ULTRAVIEW_COLORS,
+    COCKPIT_COLORS,
 ))
+"""Every themed ``#RRGGBB`` value; safe for hex helpers and ``QColor(str)``."""
+
+_QSS_RGBA = re.compile(
+    r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3}|\d*\.\d+)\s*\)"
+)
+
+
+def parse_qss_rgba(value: str) -> tuple[int, int, int, int]:
+    """Return (r, g, b, alpha 0–255) for a QSS ``rgba()`` value, or raise.
+
+    QSS reads a decimal alpha as 0–1 and an integer alpha as 0–255; both
+    spellings stay verbatim in the sheet. Hand-painted code that needs a
+    translucent color composes RGB and alpha itself instead of parsing QSS.
+    """
+    match = _QSS_RGBA.fullmatch(str(value))
+    if match is None:
+        raise ValueError(f"expected QSS rgba(r, g, b, a), got {value!r}")
+    rgb = tuple(int(channel) for channel in match.group(1, 2, 3))
+    alpha_text = match.group(4)
+    if "." in alpha_text:
+        alpha = float(alpha_text)
+        if alpha > 1.0:
+            raise ValueError(f"decimal alpha must be 0–1: {value!r}")
+        alpha_255 = round(alpha * 255)
+    else:
+        alpha_255 = int(alpha_text)
+    if any(channel > 255 for channel in (*rgb, alpha_255)):
+        raise ValueError(f"rgba channel out of range: {value!r}")
+    return (*rgb, alpha_255)
+
+
+def _checked_alpha_group(group: Mapping[str, str]) -> Mapping[str, str]:
+    for key, value in group.items():
+        try:
+            parse_qss_rgba(value)
+        except ValueError as exc:
+            raise ValueError(f"{key}: {exc}") from None
+    return group
+
 
 CONTROL_QSS_TOKENS: Mapping[str, str] = MappingProxyType(merge_qss_values(
-    CONTROL_THEME_COLORS, _CONTROL_HEIGHT_QSS_TOKENS,
+    CONTROL_THEME_COLORS, _checked_alpha_group(QSS_ALPHA_COLORS), _CONTROL_HEIGHT_QSS_TOKENS,
 ))
 """Compatibility export of QSS colors and independent height tracks."""
 

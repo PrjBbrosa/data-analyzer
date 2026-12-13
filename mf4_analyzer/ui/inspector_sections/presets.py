@@ -54,14 +54,16 @@ from .preset_state import (
     resolve_preset_target,
     validate_preset_baseline,
 )
+from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 _AXIS_LABELS = {
     "fft": {"x": "频率 X", "y": "幅值 Y"},
     "fft_time": {"x": "时间 X", "y": "频率 Y", "z": "色阶 Z"},
     "order": {"x": "时间 X", "y": "阶次 Y", "z": "色阶 Z"},
 }
-_DIFF_PURPLE = "#a28acb"
-_DIFF_AMBER = "#e8ae48"
+_DIFF_PURPLE = WORKSPACE_COLORS["WORKSPACE_PRESET_PARAM_DIFF"]
+_DIFF_AMBER = WORKSPACE_COLORS["WORKSPACE_PRESET_AXIS_DIFF"]
 _DIFF_DOT_PX = 7
 _DIFF_DOT_GAP = 4
 logger = logging.getLogger(__name__)
@@ -130,43 +132,43 @@ class _PresetHoverCard(QFrame):
         # blurs the card and visually merges adjacent lines (title + subtitle
         # piling on top of each other). The card's elevation now comes from the
         # panel border alone, which is DPR-correct.
-        self.setStyleSheet("""
+        self.setStyleSheet(theme_text("""
             QFrame#presetHoverCard {
                 border: none;
                 background: transparent;
             }
             QFrame#presetHoverPanel {
-                border: 1px solid rgba(160, 177, 200, 245);
+                border: 1px solid {{WORKSPACE_PRESET_HOVER_PANEL_EDGE_TINT}};
                 border-radius: 8px;
-                background-color: #ffffff;
+                background-color: {{SURFACE_PANEL_BG}};
             }
             QFrame#presetHoverSection {
-                border: 1px solid #d5dfeb;
+                border: 1px solid {{WORKSPACE_PRESET_HOVER_SECTION_EDGE}};
                 border-radius: 7px;
-                background-color: rgba(248, 251, 255, 232);
+                background-color: {{WORKSPACE_PRESET_HOVER_SECTION_BG_TINT}};
             }
             QLabel#presetHoverTitle {
-                color: #172033;
+                color: {{WORKSPACE_PRESET_HOVER_TITLE_TEXT}};
                 font-size: 15px;
                 font-weight: 800;
                 background: transparent;
             }
             QLabel#presetHoverSub,
             QLabel#presetHoverFooter {
-                color: #647086;
+                color: {{WORKSPACE_PRESET_HOVER_SUB_TEXT}};
                 font-size: 12px;
                 background: transparent;
             }
             QLabel#presetHoverBadge {
                 padding: 3px 8px;
                 border-radius: 11px;
-                color: #047857;
-                background-color: #e9f9f1;
+                color: {{WORKSPACE_PRESET_HOVER_BADGE_TEXT}};
+                background-color: {{WORKSPACE_PRESET_HOVER_BADGE_BG}};
                 font-size: 12px;
                 font-weight: 700;
             }
             QLabel#presetHoverSectionTitle {
-                color: #1f3b63;
+                color: {{WORKSPACE_PRESET_HOVER_SECTION_TITLE_TEXT}};
                 font-size: 12px;
                 font-weight: 800;
                 background: transparent;
@@ -176,22 +178,22 @@ class _PresetHoverCard(QFrame):
             }
             QLabel#presetChip {
                 padding: 3px 7px;
-                border: 1px solid #d5dfeb;
+                border: 1px solid {{WORKSPACE_PRESET_CHIP_EDGE}};
                 border-radius: 10px;
-                background-color: #f1f6fc;
+                background-color: {{WORKSPACE_PRESET_CHIP_BG}};
                 font-size: 12px;
             }
             QLabel#presetChip[diff="param"] {
                 border-width: 1px;
                 border-style: solid;
-                border-color: #a28acb;
+                border-color: {{WORKSPACE_PRESET_CHIP_PARAM_EDGE}};
             }
             QLabel#presetChip[diff="axis"] {
                 border-width: 1px;
                 border-style: solid;
-                border-color: #e8ae48;
+                border-color: {{WORKSPACE_PRESET_CHIP_AXIS_EDGE}};
             }
-        """)
+        """))
 
     def set_summary(self, *, name, params, kind, label_map, current_params=None,
                     builtin=False, blurb='', status_note='', owned_only=True):
@@ -310,8 +312,8 @@ class _PresetHoverCard(QFrame):
         chip.style().polish(chip)
         chip.setTextFormat(Qt.RichText)
         chip.setText(
-            f'<span style="color:#61708a;font-weight:600;">{escape(str(label))}</span> '
-            f'<span style="color:#0b73e7;font-weight:800;">{escape(str(value))}</span>'
+            f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_LABEL_TEXT"]};font-weight:600;">{escape(str(label))}</span> '
+            f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_VALUE_TEXT"]};font-weight:800;">{escape(str(value))}</span>'
         )
         return chip
 
@@ -1293,10 +1295,10 @@ class PresetBar(QWidget):
             label = self._SUMMARY_LABELS.get(k, str(k))
             items.append(
                 '<span style="display:inline-block;margin:2px 4px 2px 0;'
-                'padding:2px 6px;border:1px solid #d5dfeb;'
-                'border-radius:8px;background:#f1f6fc;">'
-                f'<span style="color:#61708a;">{escape(label)}</span> '
-                f'<span style="color:#0b73e7;font-weight:700;">{escape(val)}</span>'
+                f'padding:2px 6px;border:1px solid {WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_EDGE"]};'
+                f'border-radius:8px;background:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_BG"]};">'
+                f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_LABEL_TEXT"]};">{escape(label)}</span> '
+                f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_VALUE_TEXT"]};font-weight:700;">{escape(val)}</span>'
                 '</span>'
             )
         suffix = (
@@ -1306,11 +1308,11 @@ class PresetBar(QWidget):
         )
         return (
             '<html><body style="font-family:Microsoft YaHei UI, PingFang SC, sans-serif;'
-            'font-size:12px;line-height:1.55;color:#172033;">'
+            f'font-size:12px;line-height:1.55;color:{WORKSPACE_COLORS["WORKSPACE_PRESET_SUMMARY_TEXT"]};">'
             f'<div style="font-weight:700;font-size:13px;margin-bottom:3px;">{escape(name)}</div>'
-            '<div style="color:#647086;margin-bottom:6px;">已保存参数快照 · 不保存信号与 Fs</div>'
+            f'<div style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_SUMMARY_SUB_TEXT"]};margin-bottom:6px;">已保存参数快照 · 不保存信号与 Fs</div>'
             f'<div>{"".join(items)}</div>'
-            f'<div style="color:#647086;margin-top:6px;">{escape(suffix)}</div>'
+            f'<div style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_SUMMARY_SUB_TEXT"]};margin-top:6px;">{escape(suffix)}</div>'
             '</body></html>'
         )
 

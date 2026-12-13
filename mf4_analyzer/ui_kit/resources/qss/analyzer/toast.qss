@@ -1,24 +1,24 @@
 
 /* ============ Toast (floating acknowledgement) ============ */
 QFrame#toast {
-    border: 1px solid #dfe5ee;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
     border-radius: 10px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#toast[level="success"] {
-    border-color: #a7d4b1;
-    background-color: #eaf7ee;
+    border-color: {{WORKSPACE_TOAST_SUCCESS_EDGE}};
+    background-color: {{WORKSPACE_TOAST_SUCCESS_BG}};
 }
 QFrame#toast[level="warning"] {
-    border-color: #f0d090;
-    background-color: #fdf6e3;
+    border-color: {{WORKSPACE_TOAST_WARNING_EDGE}};
+    background-color: {{WORKSPACE_TOAST_WARNING_BG}};
 }
 QFrame#toast[level="error"] {
-    border-color: #e8a8a8;
-    background-color: #fbecec;
+    border-color: {{WORKSPACE_TOAST_ERROR_EDGE}};
+    background-color: {{WORKSPACE_TOAST_ERROR_BG}};
 }
 QLabel#toastText {
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 600;
     background: transparent;
@@ -28,14 +28,14 @@ QLabel#toastIcon {
     max-width: 18px;
     qproperty-alignment: AlignCenter;
     border-radius: 9px;
-    color: #ffffff;
+    color: {{WORKSPACE_TOAST_ICON_TEXT}};
     background-color: {{CONTROL_ACCENT}};
     font-weight: 700;
     font-size: 12px;
 }
-QLabel#toastIcon[level="success"] { background-color: #16a34a; }
-QLabel#toastIcon[level="warning"] { background-color: #d97706; color: #ffffff; }
-QLabel#toastIcon[level="error"]   { background-color: #dc2626; }
+QLabel#toastIcon[level="success"] { background-color: {{WORKSPACE_TOAST_ICON_SUCCESS_BG}}; }
+QLabel#toastIcon[level="warning"] { background-color: {{WORKSPACE_TOAST_ICON_WARNING_BG}}; color: {{WORKSPACE_TOAST_ICON_WARNING_TEXT}}; }
+QLabel#toastIcon[level="error"]   { background-color: {{WORKSPACE_TOAST_ICON_ERROR_BG}}; }
 QPushButton#toastAction {
     border-width: 0px;
     border-radius: 6px;
@@ -45,4 +45,4 @@ QPushButton#toastAction {
     font-size: 12px;
     font-weight: 600;
 }
-QPushButton#toastAction:hover { background-color: rgba(23, 105, 224, 0.10); }
+QPushButton#toastAction:hover { background-color: {{WORKSPACE_TOAST_ACTION_BG_HOVER_TINT}}; }

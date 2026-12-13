@@ -2,7 +2,7 @@
 import pytest
 
 from mf4_analyzer.ui.inspector import Inspector
-from tests.ui_kit._qss_parse import load_style_qss
+from tests.ui_kit._qss_parse import load_rendered_light_qss, load_style_qss
 
 
 def _load_production_stylesheet(qapp):
@@ -2520,7 +2520,7 @@ def test_inspector_groupbox_title_has_underline_and_compact_padding():
     """Inspector QGroupBox::title rule must carry a 1px hairline underline
     and the tightened 12px / 600 weight typography (R3 #3-B).
     """
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
     # Find the Inspector QGroupBox::title block.
     import re
     m = re.search(
@@ -2543,7 +2543,7 @@ def test_combo_popup_style_removes_native_outer_focus_frame():
     """
     import re
 
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
     popup = re.search(
         r"QComboBox\s+QAbstractItemView\s*\{([^}]*)\}",
         qss,
@@ -3426,7 +3426,7 @@ def test_time_domain_settings_card_qss_matches_contextual_cards():
     transparent."""
     import re
 
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
     outer = re.search(
         r"Inspector\s+QFrame#timeDomainSettingsCard\s*\{([^}]*)\}",
         qss,
@@ -3527,7 +3527,7 @@ def test_analysis_params_panels_share_unified_tint():
     (``params_card``) of all three analysis modes shares one #eef4ff tint so
     the lower Inspector panels read consistently. The contextual hosts
     themselves are now transparent — the two stacked cards carry the tint."""
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
     for object_name in (
         "fftParamsCard",
         "fftTimeParamsCard",
@@ -3545,7 +3545,7 @@ def test_checkbox_text_background_is_transparent():
     """Checkbox labels such as the axis-row 自动 text should not paint a
     separate rectangle over the contextual panel background."""
     import re
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
     m = re.search(r"QCheckBox,\s*QRadioButton\s*\{([^}]*)\}", qss, re.DOTALL)
     assert m, "QCheckBox/QRadioButton rule not found"
     block = m.group(1)
@@ -3579,7 +3579,7 @@ def test_checkbox_indicator_has_visible_checked_state():
     checked_block = _body("QCheckBox::indicator:checked {")
     assert "width: 16px" in base_block or "width: 18px" in base_block
     assert "border:" in base_block
-    assert "{{CONTROL_ACCENT}}" in checked_block
+    assert "{{CONTROL_CHECKED_BG}}" in checked_block
     assert "image:" in checked_block
 
 

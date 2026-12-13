@@ -49,19 +49,22 @@ from . import hints
 from ..ui_kit.icons import Icons, icon_device_pixel_ratio
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.motion import MotionPolicy, POLICY_OFF, ValueDriver, duration_ms, resolve_policy
-from .view_state import MAX_VIEWS
+from .view_state import DEFAULT_VIEW_COLOR, MAX_VIEWS
+from .data_color import display_data_color
 from .widgets.view_overflow_popup import ViewOverflowPopup, ViewOverflowRow
+from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
+from ..ui_kit.theme_paint import theme_qcolor
 
 _KEEP_ONE_VIEW_TIP = "至少保留一个 View"
-_CLOSE_INK = QColor("#bf3447")
-_CLOSE_SOFT = QColor("#fff0f2")
-_CLOSE_BORDER = QColor("#e5a8b0")
-_CLOSE_PRESSED = QColor("#ffe3e7")
+_CLOSE_INK = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_INK"])
+_CLOSE_SOFT = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_HOVER_BG"])
+_CLOSE_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_EDGE"])
+_CLOSE_PRESSED = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_PRESSED_BG"])
 _CLOSE_VISUAL_SIZE = 18
 _CLOSE_HIT_SIZE = 20
 _MARKER_HEIGHT = 2
 _MARKER_INSET = 3
-_MARKER_COLOR = QColor("#2563eb")
+_MARKER_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_DROP_MARKER"])
 
 # Shared bottom-rail band (TimeDomain dock + analysis compare row). The
 # 26px tab strip is vertically centered inside this; the left navigator's
@@ -1815,9 +1818,9 @@ def _tab_color_pixmap(hex_color: str, ratio=None, partner_color=None) -> QPixmap
     When ``partner_color`` is given the dot is split left (own color) / right
     (partner color) with a thin white gap, marking a merge HOST that contains
     the partner View. The partner (source) View keeps a solid dot."""
-    color = QColor(hex_color)
+    color = QColor(display_data_color(hex_color))
     if not color.isValid():
-        color = QColor("#2d7ff9")
+        color = QColor(display_data_color(DEFAULT_VIEW_COLOR))
 
     if ratio is None:
         ratio = icon_device_pixel_ratio()
@@ -1849,10 +1852,12 @@ def _paint_tab_swatch(
     color_value,
     partner_value=None,
 ) -> None:
-    color = color_value if isinstance(color_value, QColor) else QColor(color_value)
+    # Stored View colors arrive as text; a QColor is already painted.
+    color = (color_value if isinstance(color_value, QColor)
+             else QColor(display_data_color(color_value)))
     if not color.isValid():
-        color = QColor("#2d7ff9")
-    partner = QColor(partner_value) if partner_value else None
+        color = QColor(display_data_color(DEFAULT_VIEW_COLOR))
+    partner = QColor(display_data_color(partner_value)) if partner_value else None
     if partner is not None and partner.isValid():
         clip = QPainterPath()
         clip.addRoundedRect(rect, 2, 2)
@@ -1866,10 +1871,10 @@ def _paint_tab_swatch(
             QRectF(mid, rect.top(), rect.right() - mid, rect.height()), partner
         )
         painter.fillRect(
-            QRectF(mid - 0.5, rect.top(), 1.0, rect.height()), QColor("#ffffff")
+            QRectF(mid - 0.5, rect.top(), 1.0, rect.height()), QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
         )
         painter.restore()
-        painter.setPen(QPen(QColor(0, 0, 0, 60), 1))
+        painter.setPen(QPen(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_SWATCH_RING"], 60), 1))
         painter.setBrush(Qt.NoBrush)
         painter.drawRoundedRect(rect, 2, 2)
         return

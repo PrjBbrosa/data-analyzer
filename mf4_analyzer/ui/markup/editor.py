@@ -67,6 +67,8 @@ from .toolbar import (
     tool_for_key,
 )
 from .view import _MarkupGraphicsView
+from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.theme_paint import theme_qcolor
 
 _HIT_TOLERANCE = 12.0
 _HIT_SCREEN_PX = 8.0
@@ -163,8 +165,8 @@ class MarkupEditor(QWidget):
         "text": "ph.text-t",
         "number": "ph.number-square-one",
     }
-    _TOOL_ICON_COLOR = "#334155"          # idle glyph on the white chip
-    _TOOL_ICON_COLOR_ACTIVE = "#ffffff"   # selected glyph on the solid accent chip
+    _TOOL_ICON_COLOR = WORKSPACE_COLORS["WORKSPACE_MARKUP_TOOL_ICON"]          # idle glyph on the white chip
+    _TOOL_ICON_COLOR_ACTIVE = WORKSPACE_COLORS["WORKSPACE_MARKUP_TOOL_ICON_ACTIVE"]   # selected glyph on the solid accent chip
     _HANDLE_CURSORS = {
         "tl": Qt.SizeFDiagCursor,
         "br": Qt.SizeFDiagCursor,
@@ -764,7 +766,7 @@ class MarkupEditor(QWidget):
         for width, button in getattr(self, "_width_buttons", {}).items():
             active = width == self._stroke_width
             button.setChecked(active)
-            button.setIcon(self._width_icon(width, "#ffffff" if active else "#374151"))
+            button.setIcon(self._width_icon(width, WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON_ACTIVE"] if active else WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON"]))
 
     def _add_markup_item(self, item):
         item.setZValue(1)
@@ -1011,8 +1013,8 @@ class MarkupEditor(QWidget):
             self._crop_item = QGraphicsRectItem()
             self._crop_item.setData(0, "crop_overlay")
             self._crop_item.setZValue(40)
-            self._crop_item.setPen(QPen(QColor("#1769e0"), 1, Qt.DashLine))
-            self._crop_item.setBrush(QBrush(QColor(23, 105, 224, 38)))
+            self._crop_item.setPen(QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_CROP_EDGE"]), 1, Qt.DashLine))
+            self._crop_item.setBrush(QBrush(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_MARKUP_CROP_FILL"], 38)))
             self._crop_item.setAcceptedMouseButtons(Qt.NoButton)
             self._scene.addItem(self._crop_item)
         self._crop_item.setRect(self._active_crop_rect)
@@ -1098,11 +1100,11 @@ class MarkupEditor(QWidget):
         handle._target = target
         handle.setZValue(80)
         handle.setPos(point)
-        pen = QPen(QColor("#1769e0"))
+        pen = QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_HANDLE_EDGE"]))
         pen.setCosmetic(True)
         pen.setWidthF(1.0)
         handle.setPen(pen)
-        handle.setBrush(QBrush(QColor("#ffffff")))
+        handle.setBrush(QBrush(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_HANDLE_BG"])))
         self._scene.addItem(handle)
         self._handles.append(handle)
 
@@ -1268,13 +1270,13 @@ class MarkupEditor(QWidget):
         pix = self._icon_canvas(18, 18)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setPen(QPen(QColor("#d0d7e2"), 1))
+        painter.setPen(QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON_EDGE"]), 1))
         painter.setBrush(QBrush(color))
         painter.drawEllipse(QRectF(3, 3, 12, 12))
         painter.end()
         return QIcon(pix)
 
-    def _width_icon(self, width: int, color: str = "#374151"):
+    def _width_icon(self, width: int, color: str = WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON"]):
         pix = self._icon_canvas(24, 18)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -1287,11 +1289,11 @@ class MarkupEditor(QWidget):
         pix = self._icon_canvas(44, 18)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setPen(QPen(QColor("#d0d7e2"), 1))
+        painter.setPen(QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON_EDGE"]), 1))
         painter.setBrush(QBrush(QColor(color)))
         painter.drawEllipse(QRectF(2, 4, 11, 11))
         painter.setPen(
-            QPen(QColor("#374151"), max(1, int(width)), Qt.SolidLine, Qt.RoundCap)
+            QPen(QColor(WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON"]), max(1, int(width)), Qt.SolidLine, Qt.RoundCap)
         )
         painter.drawLine(QPointF(20, 9), QPointF(40, 9))
         painter.end()

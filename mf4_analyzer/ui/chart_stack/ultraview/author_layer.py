@@ -29,6 +29,8 @@ from .author_geometry import (
 from .author_render import draw_author_objects, shape_path
 from .author_style import DEFAULT_THEME, pen_color
 from .free_grid import GridMetrics
+from ....ui_kit.themes.active import ULTRAVIEW_COLORS
+from ....ui_kit.theme_paint import theme_qcolor
 
 
 BoardPoint = tuple[float, float]
@@ -39,8 +41,8 @@ _LOD_FULL = "full"
 _LOD_COMPACT = "compact"
 _LOD_MINIMAL = "minimal"
 _KNOWN_LODS = {_LOD_FULL, _LOD_COMPACT, _LOD_MINIMAL}
-_SELECTION_COLOR = QColor(53, 99, 232)
-_GUIDE_COLOR = QColor(53, 99, 232, 185)
+_SELECTION_COLOR = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LAYER_SELECTION"])
+_GUIDE_COLOR = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LAYER_SELECTION"], 185)
 
 
 @dataclass(frozen=True)

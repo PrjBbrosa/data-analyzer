@@ -10,6 +10,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import QFrame, QPushButton, QWidget
 
+from ..themes.active import DECORATIVE_EFFECTS
 from ..motion import (
     DURATION_MS,
     MotionPolicy,
@@ -116,7 +117,8 @@ class _SelectionPlate(QFrame):
         box = indicator._paint_rect(self.rect())
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
-        if fill_bottom is not None:
+        # Graphite paints the indicator flat (no gradient, spec §3.3).
+        if fill_bottom is not None and DECORATIVE_EFFECTS:
             gradient = QLinearGradient(box.left(), box.top(), box.left(), box.bottom())
             gradient.setColorAt(0.0, QColor(fill))
             gradient.setColorAt(1.0, QColor(fill_bottom))

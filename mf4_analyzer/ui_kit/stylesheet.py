@@ -1,12 +1,14 @@
 """Prepare and install the shared Analyzer and Cockpit stylesheet."""
 import re
 
+from .app_palette import install_app_palette
 from .combo_popup_shell import install_combo_popup_shell
 from .control_style import CONTROL_QSS_TOKENS
 from .icons import ensure_icon_cache, render_qss_template
 from .layout_diagnostics import record_qss_identity
 from .message_box_buttons import install_message_box_button_roles
 from .qss_source import QssSourceError, locate_qss_token, merge_qss_values, read_qss_template
+from .themes.active import APP_PALETTE, THEME_ID
 from .ultraview_style import ULTRAVIEW_QSS_TOKENS
 
 
@@ -30,7 +32,13 @@ def render_application_qss(template, icon_paths):
 
 def load_stylesheet(app):
     """Install one complete sheet after QApplication and Fusion are ready."""
-    template = read_qss_template()
+    # A dark theme's application palette goes in first, once, so QSS and every
+    # corner QSS does not reach start from the same colors; Precision Light
+    # installs none (spec §3.5).
+    install_app_palette(app, APP_PALETTE)
+    # The active theme's overlays join the same single install; there is no
+    # second sheet and no widget-local override.
+    template = read_qss_template(THEME_ID)
     stylesheet = render_application_qss(template, ensure_icon_cache())
     app.setStyleSheet(stylesheet)
     record_qss_identity(app, template)

@@ -56,6 +56,7 @@ from mf4_analyzer.acquisition.manifest import sha256_file
 from mf4_analyzer.acquisition.preflight import PreflightResult, analyze_mf4
 from mf4_analyzer.acquisition_capture.session import SessionSummary
 from mf4_analyzer.ui_kit.message_box_buttons import fit_message_box_buttons_to_text
+from ..ui_kit.theme_paint import theme_text
 
 logger = logging.getLogger(__name__)
 
@@ -184,8 +185,8 @@ class ReviewModal(QDialog):
             banner = QLabel(AUTO_STOP_BANNER_TEXT, self)
             banner.setObjectName("reviewAutoStopBanner")
             banner.setStyleSheet(
-                "background: #fef3c7; color: #92400e; "
-                "padding: 6px 10px; border-radius: 4px; font-weight: 600;"
+                theme_text("background: {{COCKPIT_AUTO_STOP_BANNER_BG}}; color: {{COCKPIT_AUTO_STOP_BANNER_TEXT}}; "
+                "padding: 6px 10px; border-radius: 4px; font-weight: 600;")
             )
             root.addWidget(banner)
             self._auto_stop_banner: QLabel | None = banner

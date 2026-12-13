@@ -24,6 +24,7 @@ from mf4_analyzer.ui.ultraview_state import (
 
 from .author_geometry import board_box_to_pixels, board_point_to_pixels, connector_route_points
 from .author_style import (
+    DEFAULT_INK_PALETTE,
     DEFAULT_THEME,
     TRANSPARENT_TOKEN,
     font_candidates,
@@ -505,7 +506,7 @@ def _qcolor(value: object) -> QColor:
             return QColor(*(int(component) for component in value))
         except (TypeError, ValueError):
             pass
-    return QColor(24, 48, 57)
+    return QColor(*ink_color(DEFAULT_INK_PALETTE))
 
 
 @lru_cache(maxsize=3)

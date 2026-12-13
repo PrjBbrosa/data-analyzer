@@ -7,7 +7,7 @@ from mf4_analyzer.ui.chart_stack import ChartStack
 from mf4_analyzer.ui.view_state import ViewManager
 from mf4_analyzer.ui.view_tabbar import ViewTabBar
 from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF
-from tests.ui_kit._qss_parse import load_style_qss
+from tests.ui_kit._qss_parse import load_rendered_light_qss
 
 
 def _host_clickables(host):
@@ -70,7 +70,7 @@ def test_time_bottom_dock_has_compare_row_chrome(qtbot):
     assert type(dock) is QWidget  # not QFrame
     assert not dock.testAttribute(Qt.WA_TranslucentBackground)
     assert dock.testAttribute(Qt.WA_StyledBackground)
-    qss = load_style_qss()
+    qss = load_rendered_light_qss()
     # The dock block itself carries the top divider (not only the hint bar).
     dock_block = qss.split("QWidget#timeViewBottomDock {", 1)[1].split("}", 1)[0]
     assert "border-top: 1px solid #dbe3ee;" in dock_block

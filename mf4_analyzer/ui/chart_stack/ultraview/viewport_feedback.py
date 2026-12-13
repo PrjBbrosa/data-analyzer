@@ -48,6 +48,7 @@ from .ghost_overlay import (
     _coerce_preview_item,
     _style_for_role,
 )
+from ....ui_kit.themes.active import DECORATIVE_EFFECTS, ULTRAVIEW_COLORS
 
 _BADGE_PAD_X = 8
 _BADGE_PAD_Y = 4
@@ -665,14 +666,17 @@ class ViewportFeedbackSurface(QWidget):
             rect, start, end = _band_geometry(viewport, side, band)
             if rect.width() <= 0 or rect.height() <= 0:
                 continue
-            inner = QColor(_BRAND)
-            inner.setAlpha(0)
-            outer = QColor(_BRAND)
-            outer.setAlpha(48)
-            gradient = QLinearGradient(start[0], start[1], end[0], end[1])
-            gradient.setColorAt(0.0, outer)
-            gradient.setColorAt(1.0, inner)
-            painter.fillRect(rect, gradient)
+            # The edge line below carries the cue; graphite drops the fade wash
+            # behind it (no decorative gradient, spec §3.3).
+            if DECORATIVE_EFFECTS:
+                inner = QColor(_BRAND)
+                inner.setAlpha(0)
+                outer = QColor(_BRAND)
+                outer.setAlpha(48)
+                gradient = QLinearGradient(start[0], start[1], end[0], end[1])
+                gradient.setColorAt(0.0, outer)
+                gradient.setColorAt(1.0, inner)
+                painter.fillRect(rect, gradient)
             line = QColor(_BRAND)
             line.setAlpha(90)
             painter.setPen(QPen(line, 1, Qt.DotLine))
@@ -710,7 +714,7 @@ class ViewportFeedbackSurface(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(fill)
         painter.drawRoundedRect(chip, 4, 4)
-        painter.setPen(QColor("#ffffff"))
+        painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_CHIP_TEXT"]))
         painter.drawText(
             chip.adjusted(_BADGE_PAD_X, 0, -_BADGE_PAD_X, 0),
             Qt.AlignVCenter | Qt.AlignLeft,
@@ -753,7 +757,7 @@ class ViewportFeedbackSurface(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(ILLEGAL_PEN))
         painter.drawRoundedRect(chip, 4, 4)
-        painter.setPen(QColor("#ffffff"))
+        painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_CHIP_TEXT"]))
         painter.drawText(
             chip.adjusted(_BADGE_PAD_X, 0, -_BADGE_PAD_X, 0),
             Qt.AlignVCenter | Qt.AlignLeft,

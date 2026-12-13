@@ -6,9 +6,9 @@ QMenu#ultraViewBoardContextMenu {
     padding-right: 8px;
     padding-bottom: 8px;
     padding-left: 8px;
-    border: 1px solid rgba(177, 195, 217, 200);
+    border: 1px solid {{ULTRAVIEW_BOARD_MENU_EDGE_TINT}};
     border-radius: 14px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 QMenu#ultraViewBoardContextMenu::item {
     min-height: 30px;
@@ -17,14 +17,14 @@ QMenu#ultraViewBoardContextMenu::item {
     padding-bottom: 6px;
     padding-left: 14px;
     border-radius: 9px;
-    color: #172033;
+    color: {{ULTRAVIEW_BOARD_MENU_ITEM_TEXT}};
 }
 QMenu#ultraViewBoardContextMenu::item:selected {
-    background-color: #e8efff;
+    background-color: {{ULTRAVIEW_BOARD_MENU_ITEM_BG_SELECTED}};
     color: {{CONTROL_ACCENT_INK}};
 }
 QMenu#ultraViewBoardContextMenu::separator {
     height: 1px;
     margin: 6px 12px;
-    background-color: rgba(148, 163, 184, 90);
+    background-color: {{ULTRAVIEW_BOARD_MENU_SEPARATOR_BG_TINT}};
 }

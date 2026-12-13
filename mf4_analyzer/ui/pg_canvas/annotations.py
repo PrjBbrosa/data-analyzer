@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR
 import json
 from math import isfinite
 
@@ -343,7 +344,7 @@ class AnnotationManager(_CanvasBackref):
                 vb=None,
                 x=float(x_value),
                 y=float(y_value),
-                color=str(color or "#1769e0"),
+                color=str(color or CURVE_FALLBACK_COLOR),
                 unit_x="s",
             )
         )

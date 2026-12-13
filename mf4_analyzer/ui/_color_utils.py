@@ -36,6 +36,23 @@ _CYCLE_COLORS = {
         ]
     )
 }
+# Curve colours used when a curve arrives without one. They identify data, so they
+# stay the same in every theme (graphite spec §3.6: data colours are not chrome).
+DEFAULT_CHANNEL_COLOR = _TABLEAU_COLORS["tab:blue"]
+RECORD_CURVE_FALLBACK_COLOR = "#64748b"
+FFT_CURVE_FALLBACK_COLOR = "#2563eb"
+PLACEHOLDER_CURVE_COLOR = "#9aa0a6"
+# Suggested colour when the user opens the curve colour picker on an empty field.
+CURVE_PICKER_DEFAULT_COLOR = "#1769e0"
+# Fallback channel colour when a readout row arrives without one.
+UNKNOWN_CURVE_COLOR = "#111827"
+# Curve colour used when a time/FFT curve or remark arrives without one.
+CURVE_FALLBACK_COLOR = "#1769e0"
+REMARK_FALLBACK_COLOR = "#dc2626"
+# FRF series colours (magnitude/phase share one, coherence its own).
+FRF_RESPONSE_COLOR = "#1769e0"
+FRF_COHERENCE_COLOR = "#0f9f83"
+
 _BASE_COLORS = {
     "b": "#0000ff",
     "g": "#008000",

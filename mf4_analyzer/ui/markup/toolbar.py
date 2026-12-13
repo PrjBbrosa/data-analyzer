@@ -30,6 +30,8 @@ from PyQt5.QtWidgets import (
 import qtawesome as qta
 
 from ...ui_kit.menu_button import attach_menu
+from ...ui_kit.themes.active import SURFACE_COLORS
+from ...ui_kit.theme_paint import theme_text
 
 # One row per tool: id, the key that selects it, and the tooltip label.
 # Tooltips and MarkupEditor.keyPressEvent both read this table. ``select`` is
@@ -79,8 +81,8 @@ TOOL_BUTTON_SIZE = QSize(36, 36)
 TOOL_ICON_SIZE = QSize(18, 18)
 STYLE_BUTTON_SIZE = QSize(52, 36)
 STYLE_ICON_SIZE = QSize(32, 14)
-_GLYPH = "#334155"
-_CLOSE_GLYPH = "#475569"
+_GLYPH = SURFACE_COLORS["SURFACE_SECONDARY_TEXT"]
+_CLOSE_GLYPH = SURFACE_COLORS["SURFACE_BADGE_TEXT"]
 
 
 def _toolbar_chip(
@@ -101,14 +103,14 @@ def _toolbar_chip(
 def compact_tool_button_qss() -> str:
     # Style-popup width chips only. Toolbar tools use style.qss.
     return (
-        "QToolButton {"
+        theme_text("QToolButton {"
         "padding: 0px;"
-        "border: 1px solid #c9d6ea; border-radius: 6px;"
-        "background: #ffffff;"
+        "border: 1px solid {{WORKSPACE_MARKUP_COMPACT_EDGE}}; border-radius: 6px;"
+        "background: {{SURFACE_PANEL_BG}};"
         "}"
-        "QToolButton:hover { background: #eef4ff; border-color: #1769e0; }"
+        "QToolButton:hover { background: {{WORKSPACE_MARKUP_COMPACT_HOVER_BG}}; border-color: {{WORKSPACE_MARKUP_COMPACT_HOVER_EDGE}}; }"
         # Selected width: solid accent fill behind the white (contrast) glyph.
-        "QToolButton:checked { background: #1769e0; border-color: #1769e0; }"
+        "QToolButton:checked { background: {{WORKSPACE_MARKUP_COMPACT_CHECKED_BG}}; border-color: {{WORKSPACE_MARKUP_COMPACT_CHECKED_EDGE}}; }")
     )
 
 
@@ -116,13 +118,13 @@ def color_button_qss() -> str:
     # Same rounded chip as the tools; selected swatch gets a blue ring
     # (not a fill) so the colour stays readable.
     return (
-        "QToolButton {"
+        theme_text("QToolButton {"
         "padding: 0px;"
-        "border: 1px solid #c9d6ea; border-radius: 6px;"
-        "background: #ffffff;"
+        "border: 1px solid {{WORKSPACE_MARKUP_COLOR_BUTTON_EDGE}}; border-radius: 6px;"
+        "background: {{SURFACE_PANEL_BG}};"
         "}"
-        "QToolButton:hover { background: #eef4ff; border-color: #1769e0; }"
-        "QToolButton:checked { border: 2px solid #1769e0; background: #eaf2ff; }"
+        "QToolButton:hover { background: {{WORKSPACE_MARKUP_COLOR_BUTTON_HOVER_BG}}; border-color: {{WORKSPACE_MARKUP_COLOR_BUTTON_HOVER_EDGE}}; }"
+        "QToolButton:checked { border: 2px solid {{WORKSPACE_MARKUP_COLOR_BUTTON_CHECKED_EDGE}}; background: {{WORKSPACE_MARKUP_COLOR_BUTTON_CHECKED_BG}}; }")
     )
 
 
@@ -255,11 +257,11 @@ def build_toolbar(editor) -> QWidget:
     done_btn.setObjectName("markupDoneButton")
     done_btn.setProperty("variant", "primary")
     done_btn.setStyleSheet(
-        "QPushButton#markupDoneButton {"
-        "background: #1769e0; color: white; border: none;"
+        theme_text("QPushButton#markupDoneButton {"
+        "background: {{WORKSPACE_MARKUP_DONE_BUTTON_BG}}; color: {{WORKSPACE_MARKUP_DONE_BUTTON_TEXT}}; border: none;"
         "border-radius: 6px; padding: 6px 14px; font-weight: 600;"
         "}"
-        "QPushButton#markupDoneButton:hover { background: #0f5ec8; }"
+        "QPushButton#markupDoneButton:hover { background: {{WORKSPACE_MARKUP_DONE_BUTTON_HOVER_BG}}; }")
     )
     done_btn.clicked.connect(editor.finish_and_copy)
     right_layout.addWidget(done_btn)
@@ -285,11 +287,11 @@ def build_style_panel(editor, menu) -> QWidget:
     # shell, so it carries the rounded background/border itself.
     panel.setAttribute(Qt.WA_StyledBackground, True)
     panel.setStyleSheet(
-        "QWidget#markupStylePanel {"
-        "background: #ffffff;"
-        "border: 1px solid #c9d6ea;"
+        theme_text("QWidget#markupStylePanel {"
+        "background: {{SURFACE_PANEL_BG}};"
+        "border: 1px solid {{WORKSPACE_MARKUP_STYLE_PANEL_EDGE}};"
         "border-radius: 10px;"
-        "}"
+        "}")
     )
     outer = QVBoxLayout(panel)
     outer.setContentsMargins(12, 10, 12, 12)

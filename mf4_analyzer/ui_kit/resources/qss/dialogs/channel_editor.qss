@@ -8,22 +8,22 @@
  * primary 确定 reuses the global [role="primary"] blue (CONTROL_ACCENT). */
 QDialog#ChannelEditorDialog,
 QDialog#DrawerSurface #ChannelEditorDialog {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 #ChannelEditorDialog QWidget#channelEditorFileBar {
-    border-bottom: 1px solid #eef2f7;
-    background-color: #fbfcfe;
+    border-bottom: 1px solid {{SURFACE_HAIRLINE}};
+    background-color: {{DIALOG_CHANNEL_EDITOR_FILE_BAR_BG}};
 }
 #ChannelEditorDialog QWidget#channelEditorFooter {
-    border-top: 1px solid #eef2f7;
-    background-color: #fbfcfe;
+    border-top: 1px solid {{SURFACE_HAIRLINE}};
+    background-color: {{DIALOG_CHANNEL_EDITOR_FOOTER_BG}};
 }
 #ChannelEditorDialog QScrollArea#channelEditorScroll {
     border: none;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 #ChannelEditorDialog QWidget#channelEditorBody {
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
 }
 /* Group titles: 12/600 with a 1px hairline underline (matches Inspector). */
 #ChannelEditorDialog QGroupBox {
@@ -39,14 +39,14 @@ QDialog#DrawerSurface #ChannelEditorDialog {
     left: 0;
     right: 0;
     padding: 2px 0 6px 0;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
     font-weight: 600;
     background-color: transparent;
-    border-bottom: 1px solid #dfe5ee;
+    border-bottom: 1px solid {{SURFACE_FIELD_EDGE}};
 }
 #ChannelEditorDialog QLabel#channelEditorCount {
-    color: #64748b;
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 12px;
     background-color: transparent;
 }
@@ -107,48 +107,48 @@ QDialog#DrawerSurface #ChannelEditorDialog {
     color: {{CONTROL_ACCENT_INK}};
 }
 #ChannelEditorDialog QLabel#channelExprHint {
-    color: #7b8794;
+    color: {{DIALOG_CHANNEL_EXPR_HINT_TEXT}};
     font-size: 11px;
     font-weight: 400;
     background-color: transparent;
 }
 #ChannelEditorDialog QListWidget#channelExportList {
-    border: 1px solid #eef2f7;
+    border: 1px solid {{SURFACE_HAIRLINE}};
     border-radius: 7px;
-    background-color: #ffffff;
+    background-color: {{SURFACE_PANEL_BG}};
     outline: none;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     selection-background-color: {{CONTROL_ACCENT_WASH}};
-    selection-color: #111827;
+    selection-color: {{DIALOG_CHANNEL_EXPORT_LIST_SELECTION_TEXT}};
 }
 #ChannelEditorDialog QListWidget#channelExportList::item {
     padding: 3px 6px;
     border-radius: 5px;
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     background-color: transparent;
 }
 #ChannelEditorDialog QListWidget#channelExportList::item:hover,
 #ChannelEditorDialog QListWidget#channelExportList::item:selected,
 #ChannelEditorDialog QListWidget#channelExportList::item:selected:active {
     background-color: {{CONTROL_ACCENT_WASH}};
-    color: #111827;
+    color: {{SURFACE_BODY_TEXT}};
     border-radius: 5px;
 }
 #ChannelEditorDialog QPushButton[role="create"] {
     color: {{CONTROL_ACCENT_INK}};
-    border-color: #cdddf6;
-    background-color: #f5f8ff;
+    border-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_CREATE_EDGE}};
+    background-color: {{SURFACE_HOVER_TINT}};
 }
 #ChannelEditorDialog QPushButton[role="create"]:hover {
-    border-color: #93b4ef;
-    background-color: #e8efff;
+    border-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_CREATE_EDGE_HOVER}};
+    background-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_CREATE_BG_HOVER}};
 }
 #ChannelEditorDialog QPushButton[role="danger"] {
-    color: #b42318;
-    border-color: #f1c9c4;
-    background-color: #fdf4f3;
+    color: {{DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_TEXT}};
+    border-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_EDGE}};
+    background-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_BG}};
 }
 #ChannelEditorDialog QPushButton[role="danger"]:hover {
-    border-color: #e3a8a1;
-    background-color: #fbe9e7;
+    border-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_EDGE_HOVER}};
+    background-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_BG_HOVER}};
 }
