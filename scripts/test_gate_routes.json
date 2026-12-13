@@ -592,6 +592,18 @@
       "suggested_extra_gates": []
     },
     {
+      "id": "qss_query_tool",
+      "label": "QSS lookup command",
+      "source_paths": [
+        "scripts/inspect_qss.py"
+      ],
+      "owner_tests": [
+        "tests/ui_kit/test_qss_theme.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
       "id": "qss_import_feedback",
       "label": "Import feedback styles",
       "source_paths": [
@@ -600,11 +612,48 @@
         "mf4_analyzer/ui_kit/themes/import_feedback.py"
       ],
       "supersedes": [
-        "qss_analyzer"
+        "qss_analyzer",
+        "qss_shared"
       ],
       "owner_tests": [
         "tests/ui/test_file_navigator.py",
         "tests/ui/test_import_notice.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_dialog_theme",
+      "label": "DBC and expression theme",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/themes/dialogs.py"
+      ],
+      "supersedes": [
+        "qss_shared"
+      ],
+      "owner_tests": [
+        "tests/ui/test_dbc_choice_dialog.py",
+        "tests/ui/test_file_navigator.py",
+        "tests/ui/test_channel_editor_expression.py",
+        "tests/ui/test_channel_expression_check.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_view_theme",
+      "label": "View, recent files, chart and channel chrome",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/themes/view_chrome.py"
+      ],
+      "supersedes": [
+        "qss_shared"
+      ],
+      "owner_tests": [
+        "tests/ui/test_view_tabbar.py",
+        "tests/ui/test_recent_open_popup.py",
+        "tests/ui/test_chart_stack.py",
+        "tests/ui/test_channel_config_manager.py"
       ],
       "boundary_tests": [],
       "suggested_extra_gates": []
@@ -668,7 +717,12 @@
       "id": "qss_batch",
       "label": "Batch styles",
       "source_paths": [
-        "mf4_analyzer/ui_kit/resources/qss/batch/"
+        "mf4_analyzer/ui_kit/resources/qss/batch/",
+        "mf4_analyzer/ui_kit/themes/batch.py",
+        "mf4_analyzer/ui/drawers/batch/method_buttons.py"
+      ],
+      "supersedes": [
+        "qss_shared"
       ],
       "owner_tests": [
         "tests/ui/test_batch_header_render.py",

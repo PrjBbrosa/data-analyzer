@@ -697,3 +697,35 @@ def test_qss_manifest_routes_to_shared_controls_and_platform_boundaries():
     assert shlex.split(report.commands[1])[-2:] == [
         'tests/acquisition_ui/test_visual_stylesheet_contract.py', '-q',
     ]
+
+
+def test_feature_themes_select_their_own_consumers(monkeypatch):
+    from scripts import select_test_gate as gate
+
+    # No test helpers change between these selections. Scan this snapshot once.
+    graph = gate.scan_test_helper_graph(REPO_ROOT)
+    monkeypatch.setattr(gate, "scan_test_helper_graph", lambda root: graph)
+    expected = {
+        "batch": {"test_batch_method_buttons", "test_batch_header_render", "test_batch_compact_contract"},
+        "dialogs": {"test_dbc_choice_dialog", "test_channel_editor_expression", "test_file_navigator"},
+        "view_chrome": {"test_view_tabbar", "test_recent_open_popup", "test_chart_stack", "test_channel_config_manager"},
+        "import_feedback": {"test_file_navigator", "test_import_notice"},
+    }
+    for theme, owners in expected.items():
+        path = f"mf4_analyzer/ui_kit/themes/{theme}.py"
+        report = select_gate([FileChange(path, "modify")], repo_root=REPO_ROOT, routes_path=REAL_ROUTES)
+        selected = {Path(node).stem for node in report.selected}
+        assert not report.unmapped
+        assert owners | {"test_qss_scope", "test_stylesheet_parses", "test_qss_theme"} <= selected, theme
+        unrelated = set.union(*expected.values()) - owners
+        assert not selected.intersection(unrelated | {"test_icon_cache", "test_visual_stylesheet_contract"}), theme
+
+    # A feature's narrower route must not suppress another file's shared gate.
+    mixed = select_gate([
+        FileChange("mf4_analyzer/ui_kit/themes/batch.py", "modify"),
+        FileChange("mf4_analyzer/ui_kit/themes/precision_light.py", "modify"),
+    ], repo_root=REPO_ROOT, routes_path=REAL_ROUTES)
+    assert expected["batch"] | {"test_icon_cache", "test_visual_stylesheet_contract"} <= {
+        Path(node).stem for node in mixed.selected
+    }
+    assert len(mixed.commands) == 2

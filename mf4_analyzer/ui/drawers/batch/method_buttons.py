@@ -66,20 +66,14 @@ _METHOD_TAB_MIN_WIDTH_PX = 58
 _METHOD_ROW_HEIGHT_PX = 40
 _METHOD_TAB_MIN_HEIGHT_PX = 28
 
-# Suppress static checked fill while the shared plate owns that chrome.
-# Longhands only: a ``border:`` shorthand here would zero the 5px radius.
+# The plate owns the checked fill except while pressed. Leave the pressed
+# background and text to batch/methods.qss in both motion modes.
 _MOTION_PILL_HOST_QSS = """
 QWidget#BatchMethodGroup QPushButton[batchMethod]:checked {
-    background-color: transparent;
     border-color: transparent;
 }
-QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:hover {
+QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:!pressed {
     background-color: transparent;
-    border-color: transparent;
-}
-QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:pressed {
-    background-color: #0f4ea9;
-    color: #ffffff;
 }
 QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:disabled,
 QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:disabled:hover,

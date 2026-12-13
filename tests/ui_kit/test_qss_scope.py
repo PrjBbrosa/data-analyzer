@@ -87,6 +87,12 @@ CROSS_DOMAIN_IDS = {
 # Descendant matches can reach child dialogs, SearchField icons or nested tabs.
 DIALOG_DESCENDANTS = {
     "batch/footer.qss": ({"QDialog#BatchPreviewDialog QPushButton"}, "test_batch_compact_contract"),
+    # Only the defaults table's headers and per-row delete actions share chrome.
+    "dialogs/db_reference_defaults.qss": ({
+        "QDialog#DbReferenceDefaultsDialog QTableWidget#dbReferenceDialogTable " + target
+        for target in ("QHeaderView::section", 'QPushButton[role="danger"]',
+                       'QPushButton[role="danger"]:hover')
+    }, "test_db_reference_controls"),
     "dialogs/message.qss": ({
         f'QDialog#appMessageDialog QPushButton[messageBoxRole="{role}"]{state}'
         for role in ("neutral", "primary", "warning", "danger") for state in ("", ":hover")
@@ -117,10 +123,30 @@ DIALOG_DESCENDANTS = {
         '#ChannelEditorDialog QPushButton[role="danger"]:hover',
     }, "test_channel_editor"),
 }
-_DIALOG_WIDE = re.compile(r"^(?:QDialog#\w+|#\w*Dialog)\s+Q\w+(?![\w#])")
+
+
+def _wide_dialog_target(selector, dialog_ids):
+    # A named container in the middle doesn't narrow the final target to an ID.
+    # Keep attribute values (including spaces, > and #) out of this decision.
+    chain = re.split(r"[\s>+~]+", re.sub(r"\[[^]]*\]", "[]", selector))
+    if len(chain) < 2 or "#" in chain[-1]:
+        return False
+    for ancestor in chain[:-1]:
+        if re.match(r"QDialog\b", ancestor):
+            return True
+        for name in re.findall(r"#([\w-]+)", ancestor):
+            if name in dialog_ids or name.endswith("Dialog"):
+                return True
+    return False
 
 
 def fragment_scope_errors(parts):
+    parts = list(parts)
+    # Match #id even when QDialog is only declared in another fragment.
+    dialog_ids = {
+        name for part in parts for _, group, _ in iter_located_qss_rules(part.text)
+        for name in re.findall(r"\bQDialog#([\w-]+)", group)
+    }
     errors = []
     ids = defaultdict(lambda: defaultdict(list))
     scopes = set()
@@ -144,7 +170,7 @@ def fragment_scope_errors(parts):
                         scopes.add((part.path, selector))
                         if (part.path, selector) not in UNSCOPED:
                             errors.append(f"{location}: selector {selector!r} has no {domain} anchor")
-                if _DIALOG_WIDE.match(selector):
+                if _wide_dialog_target(selector, dialog_ids):
                     wide.add((part.path, selector))
                     allowed, _test = DIALOG_DESCENDANTS.get(part.path, (set(), ""))
                     if selector not in allowed:
@@ -513,3 +539,25 @@ def test_private_combo_shell_and_dynamic_plot_swatch_have_local_owners():
         allowed = LOCAL_STYLES[name]
         assert allowed
         assert not _excess_local_styles(name, (PACKAGE_ROOT / name).read_text(encoding='utf-8'), allowed)
+
+
+@pytest.mark.parametrize("selector", [
+    "#channelConfigManagerHtml QLineEdit",
+    "QDialog#channelConfigManagerHtml > QToolButton",
+    "#channelConfigManagerHtml>QWidget>QToolButton:hover",
+    "QDialog#channelConfigManagerHtml QFrame#channelConfigHtmlHeader QLineEdit",
+    '#channelConfigManagerHtml[active="true"] QWidget > QPushButton[role="primary"]',
+    "QDialog#channelConfigManagerHtml QLineEdit#channelConfigHtmlConfigSearch, "
+    "#channelConfigManagerHtml QLineEdit",
+])
+def test_dialog_descendants_cannot_bypass_nested_control_guard(selector):
+    parts = _with_appended_rule(iter_style_fragments(), "dialogs/channel_config.qss",
+                                selector + " { min-height: 55px; }")
+    assert any("dialogs/channel_config.qss:" in error and "nested dialog controls" in error
+               for error in fragment_scope_errors(parts))
+
+
+def test_dialog_descendant_with_an_explicit_target_stays_scoped():
+    parts = _with_appended_rule(iter_style_fragments(), "dialogs/channel_config.qss",
+                                "#channelConfigManagerHtml > QWidget QLineEdit#channelConfigHtmlConfigSearch:focus {}")
+    assert not fragment_scope_errors(parts)

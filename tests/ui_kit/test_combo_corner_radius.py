@@ -11,7 +11,7 @@
    就要多一条、漏配的机会就多一个；收敛成一档之后 gutter 只剩一条规则。
 
 2. **契约层** ``test_every_combo_radius_override_has_matching_dropdown_radius``
-   ——静态解析 ``style.qss``：每个 combo **实际生效**的 ``::drop-down`` 圆角
+   ——静态解析拼接后的 QSS：每个 combo **实际生效**的 ``::drop-down`` 圆角
    （自己的规则，没有则回退到全局那条）必须 = 框半径 − 1px 边框宽。这条防的是
    「以后新增一个 combo 皮肤、改了 radius 却忘了补 gutter」——那是本 bug 的
    复发路径，光靠像素测试只能覆盖当下已知的几个选择器。
@@ -28,22 +28,12 @@ from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QComboBox, QDialog, QVBoxLayout, QWidget
 
 from mf4_analyzer.ui_kit import load_stylesheet
-from tests.ui_kit._qss_parse import load_style_qss
+from tests.ui_kit._qss_parse import iter_qss_rule_blocks, split_selector_list
 
 
 # 子控件按 padding box 定位（已被 1px 边框内缩一圈），所以它的弧比父框的弧
 # 正好小一个边框宽。实测 7px 会在填充与边框之间留一圈羽化缝，6px 才严丝合缝。
 BORDER_WIDTH_PX = 1
-
-
-_BLOCK_RE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.S)
-_COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
-
-
-def _blocks():
-    text = _COMMENT_RE.sub("", load_style_qss())
-    for selectors, body in _BLOCK_RE.findall(text):
-        yield selectors.strip(), body
 
 
 def _px(body, prop):
@@ -58,12 +48,9 @@ def _combo_selectors(selectors):
     ``QComboBox QAbstractItemView`` 命中的是弹出列表——后者是另一个 widget，
     没有 ::drop-down 子控件，不该被要求配 gutter 圆角。
     """
-    for sel in selectors.split(","):
-        sel = " ".join(sel.split())
-        if not sel:
-            continue
-        target = sel.split()[-1]
-        if target.startswith("QComboBox"):
+    for sel in split_selector_list(selectors):
+        target = re.split(r"[\s>+~]+", re.sub(r"\[[^]]*\]", "[]", sel))[-1]
+        if re.match(r"QComboBox\b", target):
             yield sel
 
 
@@ -73,11 +60,11 @@ def _combo_selectors(selectors):
 COMBO_RADIUS_PX = 7
 
 
-def _radius_maps():
+def _radius_maps(text=None):
     frame_radius = {}
     gutter_radius = {}
 
-    for selectors, body in _blocks():
+    for selectors, body in iter_qss_rule_blocks(text):
         for sel in _combo_selectors(selectors):
             if "::drop-down" in sel:
                 base = sel.replace("::drop-down", "")
@@ -91,7 +78,7 @@ def _radius_maps():
                 if radius is not None:
                     frame_radius[sel] = radius
 
-    assert frame_radius, "没解析到任何 QComboBox 的 border-radius，解析器坏了"
+    assert "QComboBox" in frame_radius, "未解析到普通 QComboBox 的基础圆角"
     return frame_radius, gutter_radius
 
 
@@ -104,6 +91,10 @@ def test_all_combos_share_one_corner_radius():
     一条；这条测试保证以后不会又长出第二档。
     """
     frame_radius, _ = _radius_maps()
+    _assert_uniform_radius(frame_radius)
+
+
+def _assert_uniform_radius(frame_radius):
     off_spec = {
         sel: radius
         for sel, radius in frame_radius.items()
@@ -113,7 +104,7 @@ def test_all_combos_share_one_corner_radius():
         "下拉框圆角必须统一为 "
         f"{COMBO_RADIUS_PX}px，但这些规则另立了值：\n  "
         + "\n  ".join(f"{sel} → {radius}px" for sel, radius in sorted(off_spec.items()))
-        + "\n（改半径就得同步改 ::drop-down 的补偿值，见 style.qss 顶部注释）"
+        + "\n（改半径就得同步改 ::drop-down 的补偿值，见 controls/input_subcontrols.qss）"
     )
 
 
@@ -126,6 +117,10 @@ def test_every_combo_radius_override_has_matching_dropdown_radius():
     """
     frame_radius, gutter_radius = _radius_maps()
 
+    _assert_matching_gutter(frame_radius, gutter_radius)
+
+
+def _assert_matching_gutter(frame_radius, gutter_radius):
     base = gutter_radius.get("QComboBox")
     assert base, (
         "全局 `QComboBox::drop-down` 必须显式给出右侧两个圆角——"
@@ -145,7 +140,7 @@ def test_every_combo_radius_override_has_matching_dropdown_radius():
                     f"（父 {radius}px − {BORDER_WIDTH_PX}px 边框）"
                 )
 
-    assert not problems, "style.qss 圆角契约不符：\n  " + "\n  ".join(problems)
+    assert not problems, "QSS 圆角契约不符：\n  " + "\n  ".join(problems)
 
 
 def _corner_ink_ratio(qapp, widget, host, radius_px):
@@ -254,3 +249,23 @@ def test_import_dialog_combo_joins_the_shared_radius(qapp):
     finally:
         dialog.close()
         qapp.setStyleSheet(previous)
+
+
+def test_tokenized_input_radius_drift_is_detected():
+    sheet = """
+        QLineEdit, QComboBox, QSpinBox {
+            min-height: {{CONTROL_H_BASE_INPUT_CONTENT}};
+            border-radius: 9px;
+            selection-color: {{CONTROL_TEXT}};
+        }
+        QComboBox#other { border-radius: 7px; }
+        QComboBox::drop-down {
+            border-top-right-radius: 6px;
+            border-bottom-right-radius: 6px;
+        }
+    """
+    frames, gutters = _radius_maps(sheet)
+    with pytest.raises(AssertionError, match="QComboBox → 9px"):
+        _assert_uniform_radius(frames)
+    with pytest.raises(AssertionError, match="QComboBox 的框是 9px"):
+        _assert_matching_gutter(frames, gutters)

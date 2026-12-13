@@ -344,6 +344,8 @@ lesson by default.
 | [Compact QSS Link Button Clips CJK](qss-compact-link-button-clips-cjk.md) | 无边框紧凑文字按钮（复制/展开/添加文件）或省略名称后跟标签的行。 | `rg -n 'DbcChoiceConflictAction' -A3 mf4_analyzer/ui_kit/style.qss`; 原生平台 `grab()` 截图放大核对 |
 | [单例 Toast 循环连发只剩最后一条](single-toast-loop-shows-only-the-last-notice.md) | 一次操作要报告多条提示、在循环里调 `toast()`，或两个出口可能报告同一对象（导入诊断、WWT 布局结果）。 | `.venv/bin/python -m pytest tests/ui/test_import_diagnostics.py tests/ui/test_project_session.py -q -k "notice or reports or warns_once"` |
 | [Heatmap Slice Readout Must Fit Its Visible Column](heatmap-slice-readout-measures-content.md) | Changing the FFT-vs-Time or Order fixed-coordinate readout, its font, or the shared colorbar column. | See lesson |
+| [QSS 检查要覆盖带模板键的基础规则](qss-tokenized-rule-coverage.md) | 新增或修改 QSS 规则解析、样式契约测试时。 | `pytest tests/ui_kit/test_combo_corner_radius.py` |
+| [局部 QSS 叠层不能重写主题已管的状态](qss-local-overlay-forks-theme-state.md) | 给控件加局部 `setStyleSheet` 叠层（动画、选中板），同一状态已由主题键取色时。 | `pytest tests/ui/test_batch_header_render.py`；替代色 Cocoa 重拍 |
 
 ## Selection Rules
 

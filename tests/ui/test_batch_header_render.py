@@ -102,3 +102,33 @@ def test_selected_method_still_responds_visually_when_pressed(header, qtbot):
         assert _button_image(active).pixelColor(6, 10) != hover_color
     finally:
         qtbot.mouseRelease(active, Qt.LeftButton, pos=active.rect().center())
+
+
+def test_batch_pressed_uses_theme_with_and_without_motion(qapp, qtbot, monkeypatch):
+    from mf4_analyzer.ui.drawers.batch.method_buttons import MethodButtonGroup
+    from mf4_analyzer.ui_kit import stylesheet
+    from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF
+
+    color = "#ab29ef"
+    monkeypatch.setattr(stylesheet, "CONTROL_QSS_TOKENS", {
+        **stylesheet.CONTROL_QSS_TOKENS, "BATCH_METHOD_PRESSED": color,
+    })
+    previous = qapp.styleSheet()
+    try:
+        load_stylesheet(qapp)
+        group = MethodButtonGroup()
+        qtbot.addWidget(group)
+        group.show()
+        for policy in (POLICY_OFF, POLICY_LIGHT):
+            group.set_motion_policy(policy)
+            qapp.processEvents()
+            for key in ("time", "fft"):
+                button = group._buttons[key]
+                assert button.isChecked() == (key == "fft")
+                try:
+                    button.setDown(True)
+                    assert _button_image(button).pixelColor(6, 10) == QColor(color), (policy, key)
+                finally:
+                    button.setDown(False)
+    finally:
+        qapp.setStyleSheet(previous)
