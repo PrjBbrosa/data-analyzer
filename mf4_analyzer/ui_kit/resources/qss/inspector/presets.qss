@@ -12,9 +12,9 @@ QPushButton[role="preset-load"][filled="true"] {
     color: {{CONTROL_ACCENT_INK}};
 }
 QPushButton[role="preset-load"][applied="true"] {
-    color: {{SURFACE_ACTION_BLUE}};
-    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
-    border-color: {{SURFACE_ACTION_BLUE}};
+    color: {{SURFACE_APPLIED_ACCENT}};
+    background-color: {{SURFACE_SELECTED_BG}};
+    border-color: {{SURFACE_APPLIED_ACCENT}};
     font-weight: 700;
 }
 QPushButton[role="preset-load"][applied="true"]:hover {

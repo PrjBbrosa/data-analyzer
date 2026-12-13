@@ -19,8 +19,8 @@ QMessageBox QPushButton[messageBoxRole="primary"] {
     color: {{CONTROL_SURFACE_TOP}};
 }
 QMessageBox QPushButton[messageBoxRole="primary"]:hover {
-    background-color: {{CONTROL_ACCENT_DARK}};
-    border-color: {{CONTROL_ACCENT_DARK}};
+    background-color: {{CONTROL_ACCENT_STRONG}};
+    border-color: {{CONTROL_ACCENT_STRONG}};
 }
 QMessageBox QPushButton[messageBoxRole="warning"] {
     background-color: #d97706;

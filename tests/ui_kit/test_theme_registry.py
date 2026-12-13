@@ -138,6 +138,21 @@ def test_each_theme_reaches_controls_icons_and_diagnostics(theme):
     assert probe["name"] == ("Graphite" if theme == "graphite" else "Precision Light")
 
 
+COLOR_WORDS = re.compile(
+    r"(?:^|_)(BLUE|PALE|DARK|LIGHT|GREY|GRAY|COOL|WARM|RED|GREEN|WHITE|BLACK|AMBER|ORANGE|"
+    r"SLATE|NAVY|PURPLE|YELLOW|TEAL|CYAN|PINK)(?:_|$)"
+)
+
+
+def test_theme_keys_name_a_purpose_not_a_color():
+    """A key read by two themes must not promise one look (spec §3.2)."""
+    from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_QSS_TOKENS
+
+    keys = {key for group in active.COLOR_GROUP_NAMES for key in getattr(active, group)}
+    keys |= set(ULTRAVIEW_QSS_TOKENS)
+    assert sorted(key for key in keys if COLOR_WORDS.search(key)) == []
+
+
 def _theme_imports(path):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     for node in ast.walk(tree):

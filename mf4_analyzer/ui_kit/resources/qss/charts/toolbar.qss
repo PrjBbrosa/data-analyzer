@@ -55,7 +55,7 @@ QWidget#chartToolbar QToolButton#chartTickDensityButton {
 QWidget#chartToolbar QToolButton#chartTickDensityButton:hover {
     color: #0b7af3;
     border-color: #0b7af3;
-    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
+    background-color: {{SURFACE_SELECTED_BG}};
 }
 QWidget#chartToolbar QToolButton#chartTickDensityButton:pressed,
 QWidget#chartToolbar QToolButton#chartTickDensityButton:focus,
@@ -76,7 +76,7 @@ QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton {
 QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton:hover {
     color: {{CONTROL_ACCENT}};
     border-color: {{CONTROL_ACCENT}};
-    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
+    background-color: {{SURFACE_SELECTED_BG}};
 }
 QWidget#chartToolbar QToolButton:disabled {
     border: 1px solid #e5eaf2;

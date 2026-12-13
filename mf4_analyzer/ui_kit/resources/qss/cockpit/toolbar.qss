@@ -82,7 +82,7 @@ QLabel#cockpitTransportStatusChip {
 QLabel#cockpitTransportStatusChip[transportState="unconfigured"] {
     background-color: {{SURFACE_WARNING_BG}};
     border-color: {{SURFACE_WARNING_BORDER}};
-    color: {{SURFACE_WARNING_DARK_TEXT}};
+    color: {{SURFACE_WARNING_STRONG_TEXT}};
 }
 QLabel#cockpitTransportStatusChip[transportState="configured"] {
     background-color: #e9fbf3;
@@ -194,7 +194,7 @@ QLabel#cockpitRecIndicator[recState="recording"] {
 QLabel#cockpitRecIndicator[recState="warn"] {
     background-color: {{SURFACE_WARNING_BG}};
     border-color: {{SURFACE_WARNING_BORDER}};
-    color: {{SURFACE_WARNING_DARK_TEXT}};
+    color: {{SURFACE_WARNING_STRONG_TEXT}};
 }
 QLabel#cockpitRecIndicator[recState="error"] {
     background-color: #fee2e2;

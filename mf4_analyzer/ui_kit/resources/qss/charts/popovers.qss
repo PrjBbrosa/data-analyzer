@@ -72,7 +72,7 @@ QFrame#TickDensitySurface QSpinBox#tickDensitySpin {
     border: 1px solid #dde5f0;
     border-radius: 6px;
     background-color: #ffffff;
-    color: {{SURFACE_DARK_TEXT}};
+    color: {{SURFACE_EMPHASIS_TEXT}};
     font-weight: 700;
 }
 QFrame#TickDensitySurface QPushButton#tickDensityResetButton {
@@ -142,7 +142,7 @@ QDialog#ChartOptionsDialog QTabBar::tab:selected {
 }
 
 QDialog#ChartOptionsDialog QFrame#chartOptionsGroup {
-    border: 1px solid {{SURFACE_BLUE_GREY_BORDER}};
+    border: 1px solid {{SURFACE_GROUP_BORDER}};
     border-radius: 8px;
     background-color: #ffffff;
 }

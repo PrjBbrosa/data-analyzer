@@ -29,8 +29,8 @@ QDialog#appMessageDialog QPushButton[messageBoxRole="primary"] {
     color: {{CONTROL_SURFACE_TOP}};
 }
 QDialog#appMessageDialog QPushButton[messageBoxRole="primary"]:hover {
-    background-color: {{CONTROL_ACCENT_DARK}};
-    border-color: {{CONTROL_ACCENT_DARK}};
+    background-color: {{CONTROL_ACCENT_STRONG}};
+    border-color: {{CONTROL_ACCENT_STRONG}};
 }
 QDialog#appMessageDialog QPushButton[messageBoxRole="warning"] {
     background-color: #d97706;

@@ -123,7 +123,7 @@ QWidget#viewTabBar QPushButton#viewTabPlus {
     border: 1px solid #cbd5e1;
     border-radius: 4px;
     background-color: #ffffff;
-    color: {{SURFACE_DARK_TEXT}};
+    color: {{SURFACE_EMPHASIS_TEXT}};
     font-weight: 700;
 }
 
@@ -161,7 +161,7 @@ QWidget#viewTabBar QPushButton#viewTabOverflow {
     border: 1px solid #cbd5e1;
     border-radius: 4px;
     background-color: #ffffff;
-    color: {{SURFACE_DARK_TEXT}};
+    color: {{SURFACE_EMPHASIS_TEXT}};
     font-weight: 700;
 }
 

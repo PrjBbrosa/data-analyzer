@@ -16,8 +16,8 @@ QToolButton[role="primary"]:hover {
 }
 QPushButton[role="primary"]:pressed,
 QToolButton[role="primary"]:pressed {
-    background-color: {{CONTROL_ACCENT_DARK}};
-    border-color: {{CONTROL_ACCENT_DARK}};
+    background-color: {{CONTROL_ACCENT_STRONG}};
+    border-color: {{CONTROL_ACCENT_STRONG}};
 }
 QPushButton[role="primary"]:checked,
 QToolButton[role="primary"]:checked {
@@ -53,7 +53,7 @@ QPushButton[role="create"]:hover,
 QToolButton[role="create"]:hover {
     background-color: {{CONTROL_ACCENT_WASH}};
     border-color: {{CONTROL_ACCENT}};
-    color: {{CONTROL_ACCENT_DARK}};
+    color: {{CONTROL_ACCENT_STRONG}};
 }
 QPushButton[role="secondary"]:pressed,
 QToolButton[role="secondary"]:pressed,
@@ -72,7 +72,7 @@ QPushButton[role="create"]:checked,
 QToolButton[role="create"]:checked {
     background-color: {{CONTROL_ACCENT_WASH}};
     border-color: {{CONTROL_ACCENT}};
-    color: {{CONTROL_ACCENT_DARK}};
+    color: {{CONTROL_ACCENT_STRONG}};
 }
 QPushButton[role="secondary"]:disabled,
 QToolButton[role="secondary"]:disabled,

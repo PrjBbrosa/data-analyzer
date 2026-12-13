@@ -37,7 +37,7 @@ QFrame#DbcChoiceCard[blocked="true"] { background-color: #fafbfc; }
 QFrame#DbcChoiceCard:hover { border-color: #cbd5e1; }
 QFrame#DbcChoiceCard[selected="true"],
 QFrame#DbcChoiceCard[selected="true"]:hover { border-color: {{CONTROL_ACCENT}}; }
-QFrame#DbcChoiceCard:focus { border-color: {{CONTROL_ACCENT_DARK}}; }
+QFrame#DbcChoiceCard:focus { border-color: {{CONTROL_ACCENT_STRONG}}; }
 QWidget#DbcChoiceCardHead,
 QWidget#DbcChoiceDetailsHost { background-color: transparent; }
 QLabel#DbcChoiceRadio {
@@ -148,7 +148,7 @@ QPushButton#DbcChoiceConflictAction {
 }
 QPushButton#DbcChoiceAddFile:hover,
 QPushButton#DbcChoiceConflictAction:hover {
-    color: {{CONTROL_ACCENT_DARK}};
+    color: {{CONTROL_ACCENT_STRONG}};
     border-color: {{CONTROL_ACCENT_LINE_SOFT}};
     background-color: {{CONTROL_ACCENT_WASH}};
 }

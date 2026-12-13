@@ -106,3 +106,9 @@
 - **T0 基线**：HEAD `393bc795`。浅色渲染样式表（图标路径替换为固定假路径）SHA-256 为 `d3918547…b7a641`，共 190,680 字符，连跑两次结果一致。字面色清单：QSS 954 处（含 `rgba()`，已去注释），`ui/`、`ui_kit/`、`acquisition_ui/` 的 Python 字符串字面量里有 946 处六位色值（含 `themes/` 和数据色模块，比 spec §2 里「约 520」的口径宽），另有 81 处 `QColor(r,g,b)`、7 处 `setPalette`。13 张 offscreen 截图；整表门与共用控件门共 552 条全部通过。证据位于 `.state/graphite-theme/`，探针脚本是 `.state/graphite-theme/theme_probe.py`。
 - **T1 实现**：`theme_choice.py` 的优先级为 `TRACELAB_THEME` > `select_theme` > 默认值，首次解析后冻结，冻结后再选不同主题会抛 `RuntimeError`，未知主题名会写 warning 后回落。`themes/active.py` 按主题 id 导出 8 个颜色组和 `THEME_NAME`。`themes/graphite.py` 暂用两档占位灰。`control_style`、`icons`、`layout_diagnostics`、`file_navigator`、`import_notice` 改为从 `active` 读取。`app.py` 和 Cockpit 演示入口在加载 GUI 之前调用 `select_theme(read_theme_preference())`。新增 `tests/ui_kit/test_theme_registry.py`（15 条），并登记到 `qss_sheet` 路由。
 - **T1 验证**：浅色渲染 SHA 与 T0 相同；13 张截图 SHA 与 T0 逐张相同。聚焦门 831 条通过、1 条失败；采集契约 2 条通过；门禁路由测试 27 条通过。唯一的失败是 `test_dbc_choice_dialog.py::test_long_dbc_candidates_and_conflict_details_fit_viewport`，在未改动的 `393bc795` 临时 worktree 上同样失败，属既有红，与 QSS 模块化计划 §6 的记录一致。石墨占位截图证实，目前只有已经接入 token 的少量控件变灰，其余界面仍是浅色，等待 T2–T6 迁移。
+
+### 2026-12-13 · T2（工作区态，基于 `5a74d5a5`）
+
+- **改名**：用颜色命名的 9 个键全部改成按用途命名，对照表见 spec §3.2，也存在 `.state/graphite-theme/t2-renames.json`。`SURFACE_COOL_BG` 实际一直被当作行分隔线使用，所以改名为 `SURFACE_ROW_DIVIDER`。改动范围：21 个 QSS 分片、`precision_light.py`、`control_style.py`、`pill_switch.py`、`motion_button.py`，以及 2 个测试断言。旧名只在历史 spec/plan 中残留，按规则不改。没有发现动态拼接键名的写法。
+- **护栏**：`test_theme_registry.py` 新增 `test_theme_keys_name_a_purpose_not_a_color`，检查所有主题键和 UltraView token 都不含颜色词；用 9 个旧名做反例，全部会被拦下。
+- **验证**：浅色渲染 SHA 仍是 `d3918547…b7a641`，13 张截图与 T0 逐张相同。`select_test_gate --from-diff` 选出的 owner 用例，加上 `pill_switch` 的两组用例（该文件在路由表里没有登记），共 1437 条通过、1 条失败；失败的仍是 T1 记录的既有红（DBC 视口），采集契约 2 条通过。没有跑全量。

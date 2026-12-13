@@ -1,5 +1,5 @@
 QFrame#BatchInlineFileManager {
-    border: 1px solid {{SURFACE_BLUE_GREY_BORDER}};
+    border: 1px solid {{SURFACE_GROUP_BORDER}};
     border-radius: 9px;
     background-color: #ffffff;
 }
@@ -72,18 +72,18 @@ QPushButton#BatchFileRowRemove:hover {
 }
 QListWidget#BatchFileList {
     border: none;
-    border-top: 1px solid {{SURFACE_COOL_BG}};
+    border-top: 1px solid {{SURFACE_ROW_DIVIDER}};
     border-radius: 0;
     outline: none;
     padding: 4px;
 }
 QLabel#BatchFileEmptyState {
-    border-top: 1px solid {{SURFACE_COOL_BG}};
+    border-top: 1px solid {{SURFACE_ROW_DIVIDER}};
     color: #64748b;
     font-size: 10px;
 }
 QWidget#BatchStructuredFileRow {
-    border-bottom: 1px solid {{SURFACE_COOL_BG}};
+    border-bottom: 1px solid {{SURFACE_ROW_DIVIDER}};
 }
 QLabel#BatchFileStateDot { border-radius: 4px; background-color: #f0a100; }
 QLabel#BatchFileStateDot[ready="true"] { background-color: #0ea875; }
@@ -94,7 +94,7 @@ QLabel#BatchFileRowState { color: #9a6800; font-size: 9px; }
 QLabel#BatchFileRowState[ready="true"] { color: #087453; }
 QLabel#BatchFileRowState[failed="true"] { color: {{CONTROL_DANGER}}; }
 QWidget#BatchFilterSummary {
-    border: 1px solid {{SURFACE_COOL_BORDER}};
+    border: 1px solid {{SURFACE_CHIP_BORDER}};
     border-radius: 8px;
     background-color: #fafbfd;
 }

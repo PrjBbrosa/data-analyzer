@@ -81,8 +81,8 @@ def _build_chrome_table() -> dict[str, dict[str, _Chrome]]:
                 _token("CONTROL_SURFACE_TOP"),
             ),
             "pressed": _solid(
-                _token("CONTROL_ACCENT_DARK"),
-                _token("CONTROL_ACCENT_DARK"),
+                _token("CONTROL_ACCENT_STRONG"),
+                _token("CONTROL_ACCENT_STRONG"),
                 _token("CONTROL_SURFACE_TOP"),
             ),
             "checked": _solid(
@@ -102,7 +102,7 @@ def _build_chrome_table() -> dict[str, dict[str, _Chrome]]:
             "hover": _solid(
                 _token("CONTROL_ACCENT_WASH"),
                 _token("CONTROL_ACCENT"),
-                _token("CONTROL_ACCENT_DARK"),
+                _token("CONTROL_ACCENT_STRONG"),
             ),
             "pressed": _solid(
                 _token("CONTROL_TRACK"),
@@ -112,7 +112,7 @@ def _build_chrome_table() -> dict[str, dict[str, _Chrome]]:
             "checked": _solid(
                 _token("CONTROL_ACCENT_WASH"),
                 _token("CONTROL_ACCENT"),
-                _token("CONTROL_ACCENT_DARK"),
+                _token("CONTROL_ACCENT_STRONG"),
             ),
             "disabled": disabled,
         },

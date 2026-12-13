@@ -171,8 +171,8 @@ class PillSwitch(QAbstractButton):
         if on:
             if self.isDown():
                 track_top = _token("CONTROL_ACCENT")
-                track_bottom = _token("CONTROL_ACCENT_DARK")
-                border = _token("CONTROL_ACCENT_DARK")
+                track_bottom = _token("CONTROL_ACCENT_STRONG")
+                border = _token("CONTROL_ACCENT_STRONG")
             elif self.underMouse():
                 track_top = _token("CONTROL_ACCENT_HI")
                 track_bottom = _token("CONTROL_ACCENT_HI")

@@ -59,7 +59,7 @@ QWidget#BatchResultDetails {
     border-top-color: #bccfe8;
 }
 QLabel#BatchResultDetailsTitle {
-    color: {{SURFACE_DARK_TEXT}};
+    color: {{SURFACE_EMPHASIS_TEXT}};
     font-size: 13px;
     font-weight: 700;
     background-color: transparent;

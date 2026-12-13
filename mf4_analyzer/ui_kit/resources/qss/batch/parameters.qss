@@ -45,9 +45,9 @@ QPushButton#BatchAnalysisPresetCard:hover {
     background-color: {{CONTROL_ACCENT_WASH}};
 }
 QPushButton#BatchAnalysisPresetCard:checked {
-    border-color: {{SURFACE_ACTION_BLUE}};
-    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
-    color: {{SURFACE_ACTION_BLUE}};
+    border-color: {{SURFACE_APPLIED_ACCENT}};
+    background-color: {{SURFACE_SELECTED_BG}};
+    color: {{SURFACE_APPLIED_ACCENT}};
 }
 QPushButton#BatchAnalysisPresetCard:disabled {
     color: {{CONTROL_TEXT_MUTED}};
@@ -75,7 +75,7 @@ QLabel#BatchPresetState[modified="true"] { color: {{SURFACE_WARNING_TEXT}}; }
 QPushButton#BatchGroupingCard {
     min-height: 132px;
     padding: 0;
-    border: 1px solid {{SURFACE_BLUE_GREY_BORDER}};
+    border: 1px solid {{SURFACE_GROUP_BORDER}};
     border-radius: 9px;
     background-color: #ffffff;
     color: #334155;

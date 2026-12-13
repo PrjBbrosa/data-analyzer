@@ -5,7 +5,7 @@ QLabel#batchPreviewWarnings {
     background-color: {{SURFACE_WARNING_BG}};
     border: 1px solid {{SURFACE_WARNING_BORDER}};
     border-radius: 6px;
-    color: {{SURFACE_WARNING_DARK_TEXT}};
+    color: {{SURFACE_WARNING_STRONG_TEXT}};
     padding: 6px 10px;
     font-size: 12px;
 }

@@ -40,7 +40,7 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 
 ### 3.2 语义键按用途命名
 
-在加第二套主题之前，先把描述颜色本身的键名改成描述用途的键名。比如 `SURFACE_SELECTED_PALE_BLUE` 改为 `SURFACE_SELECTED_BG`，`SURFACE_DARK_TEXT` 改为 `SURFACE_STRONG_TEXT_ALT`，`SURFACE_WARNING_DARK_TEXT` 改为 `SURFACE_WARNING_STRONG_TEXT`。否则在暗色主题里，「PALE_BLUE」这个键取的是深色值，名字会误导后来的维护者。改名只改名字，浅色主题的取值不变，渲染文本逐字节不变。
+在加第二套主题之前，先把描述颜色本身的键名改成描述用途的键名。否则在暗色主题里，「PALE_BLUE」这个键取的是深色值，名字会误导后来的维护者。改名只改名字，浅色主题的取值不变，渲染文本逐字节不变。T2 实际改了 9 个键：`CONTROL_ACCENT_DARK` → `CONTROL_ACCENT_STRONG`、`SURFACE_ACTION_BLUE` → `SURFACE_APPLIED_ACCENT`、`SURFACE_SELECTED_PALE_BLUE` → `SURFACE_SELECTED_BG`、`SURFACE_BLUE_GREY_BORDER` → `SURFACE_GROUP_BORDER`、`SURFACE_COOL_BG` → `SURFACE_ROW_DIVIDER`（它其实一直被当作行分隔线用）、`SURFACE_COOL_BORDER` → `SURFACE_CHIP_BORDER`、`SURFACE_ACCENT_PALE_BG` → `SURFACE_ACCENT_TINT_BG`、`SURFACE_WARNING_DARK_TEXT` → `SURFACE_WARNING_STRONG_TEXT`、`SURFACE_DARK_TEXT` → `SURFACE_EMPHASIS_TEXT`。今后新增键也按这个规则命名，`tests/ui_kit/test_theme_registry.py` 会拦截含颜色词的键名。
 
 ### 3.3 石墨色板
 

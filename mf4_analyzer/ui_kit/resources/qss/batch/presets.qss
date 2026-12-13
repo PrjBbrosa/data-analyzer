@@ -14,7 +14,7 @@ QWidget#BatchCompactToolbar QPushButton {
 }
 QWidget#BatchCompactToolbar QPushButton:hover {
     background-color: {{BATCH_TOOLBAR_HOVER_BG}};
-    color: {{SURFACE_DARK_TEXT}};
+    color: {{SURFACE_EMPHASIS_TEXT}};
 }
 QWidget#BatchCompactToolbar QPushButton:pressed {
     background-color: #e2e8f0;
@@ -28,4 +28,4 @@ QWidget#BatchCompactToolbar QPushButton:disabled {
     border-color: transparent;
     color: #94a3b8;
 }
-QLabel#BatchToolbarTitle { color: {{SURFACE_DARK_TEXT}}; font-size: 13px; font-weight: 700; }
+QLabel#BatchToolbarTitle { color: {{SURFACE_EMPHASIS_TEXT}}; font-size: 13px; font-weight: 700; }

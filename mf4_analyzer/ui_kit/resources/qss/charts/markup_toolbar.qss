@@ -27,11 +27,11 @@ QWidget#markupEditorToolbar QToolButton#markupStyleButton {
     max-height: 34px;
 }
 QWidget#markupEditorToolbar QToolButton:hover {
-    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
+    background-color: {{SURFACE_SELECTED_BG}};
     border-color: {{CONTROL_ACCENT}};
 }
 QWidget#markupEditorToolbar QToolButton:pressed {
-    background-color: {{SURFACE_ACCENT_PALE_BG}};
+    background-color: {{SURFACE_ACCENT_TINT_BG}};
     border-color: {{CONTROL_ACCENT}};
 }
 QWidget#markupEditorToolbar QToolButton:checked,

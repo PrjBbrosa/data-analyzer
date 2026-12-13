@@ -90,7 +90,7 @@ def test_message_box_primary_and_danger_use_shared_control_tokens():
     danger_hover = _qss_body(qss, 'QMessageBox QPushButton[messageBoxRole="danger"]:hover')
 
     assert "{{CONTROL_ACCENT}}" in primary
-    assert "{{CONTROL_ACCENT_DARK}}" in primary_hover
+    assert "{{CONTROL_ACCENT_STRONG}}" in primary_hover
     assert "{{CONTROL_DANGER}}" in danger
     assert "{{CONTROL_DANGER_WASH}}" in danger_hover
 

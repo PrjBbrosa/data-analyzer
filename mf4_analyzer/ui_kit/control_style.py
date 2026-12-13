@@ -127,7 +127,7 @@ CONTROL_QSS_TOKENS: Mapping[str, str] = MappingProxyType(merge_qss_values(
 """Compatibility export of QSS colors and independent height tracks."""
 
 # Exact accents consumed by Batch's hand-painted previews.
-PAINTED_CARD_ACCENT = SURFACE_COLORS["SURFACE_ACTION_BLUE"]
+PAINTED_CARD_ACCENT = SURFACE_COLORS["SURFACE_APPLIED_ACCENT"]
 PAINTED_GROUPING_RADIO = CONTROL_COLORS["CONTROL_ACCENT"]
 PAINTED_GROUPING_TITLE = BATCH_COLORS["BATCH_PAINTED_GROUPING_TITLE"]
 

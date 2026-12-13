@@ -37,7 +37,7 @@ QFrame#rightVerdictBanner[verdict="warn"] {
     border-color: {{SURFACE_WARNING_BORDER}};
 }
 QFrame#rightVerdictBanner[verdict="warn"] QLabel {
-    color: {{SURFACE_WARNING_DARK_TEXT}};
+    color: {{SURFACE_WARNING_STRONG_TEXT}};
 }
 QFrame#rightVerdictBanner[verdict="error"] {
     background-color: #fef2f2;

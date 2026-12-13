@@ -27,7 +27,7 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric {
     max-height: 26px;
     spacing: 5px;
     padding: 0 9px 0 7px;
-    border: 1px solid {{SURFACE_COOL_BORDER}};
+    border: 1px solid {{SURFACE_CHIP_BORDER}};
     border-radius: 999px;
     background-color: #ffffff;
     color: #64748b;
@@ -40,7 +40,7 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:hover {
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:checked {
     border-color: #cfe0f8;
-    background-color: {{SURFACE_ACCENT_PALE_BG}};
+    background-color: {{SURFACE_ACCENT_TINT_BG}};
     color: #0f56bd;
     font-weight: 700;
 }
@@ -80,7 +80,7 @@ QLabel#BatchChartStatisticsRangeSummary {
 }
 QWidget#BatchChartStatisticsContextField {
     min-height: 28px;
-    border: 1px solid {{SURFACE_COOL_BORDER}};
+    border: 1px solid {{SURFACE_CHIP_BORDER}};
     border-radius: 7px;
     background-color: #ffffff;
 }

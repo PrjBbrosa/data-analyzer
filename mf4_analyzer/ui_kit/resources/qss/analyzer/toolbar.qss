@@ -78,18 +78,18 @@ Toolbar QPushButton#toolbarOpenMain:hover {
     background-color: {{CONTROL_ACCENT_HI}};
 }
 Toolbar QPushButton#toolbarOpenMain:pressed {
-    background-color: {{CONTROL_ACCENT_DARK}};
+    background-color: {{CONTROL_ACCENT_STRONG}};
 }
 Toolbar QPushButton#toolbarOpenCaret:hover {
     background-color: {{CONTROL_ACCENT_HI}};
     border-left: 1px solid rgba(255,255,255,0.35);
 }
 Toolbar QPushButton#toolbarOpenCaret:pressed {
-    background-color: {{CONTROL_ACCENT_DARK}};
+    background-color: {{CONTROL_ACCENT_STRONG}};
     border-left: 1px solid rgba(255,255,255,0.35);
 }
 Toolbar QPushButton#toolbarOpenCaret[expanded="true"] {
-    background-color: {{CONTROL_ACCENT_DARK}};
+    background-color: {{CONTROL_ACCENT_STRONG}};
     border-left-width: 1px;
     border-left-style: solid;
     border-left-color: rgba(255,255,255,0.35);

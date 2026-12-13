@@ -169,7 +169,7 @@ QTableWidget#channelConfigHtmlChannelTable {
 QTableWidget#channelConfigHtmlChannelTable::item {
     padding: 0 8px;
     border: none;
-    border-bottom: 1px solid {{SURFACE_COOL_BG}};
+    border-bottom: 1px solid {{SURFACE_ROW_DIVIDER}};
     background-color: #ffffff;
 }
 QTableWidget#channelConfigHtmlChannelTable::item:hover { background-color: #f8fbff; }
@@ -255,8 +255,8 @@ QDialog#channelConfigManagerHtml QToolButton[role="primary"] {
 }
 QDialog#channelConfigManagerHtml QPushButton[role="primary"]:hover,
 QDialog#channelConfigManagerHtml QToolButton[role="primary"]:hover {
-    border-color: {{CONTROL_ACCENT_DARK}};
-    background-color: {{CONTROL_ACCENT_DARK}};
+    border-color: {{CONTROL_ACCENT_STRONG}};
+    background-color: {{CONTROL_ACCENT_STRONG}};
 }
 QPushButton#channelConfigHtmlDeleteConfig,
 QPushButton#channelConfigHtmlDeleteConfigs,
