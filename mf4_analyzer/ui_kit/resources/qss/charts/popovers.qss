@@ -1,0 +1,154 @@
+
+/* Drawers / popovers */
+QDialog#DrawerSurface,
+QDialog#SheetSurface {
+    border: 1px solid #dfe5ee;
+    border-radius: 12px;
+    background-color: #ffffff;
+}
+/* A rounded popover fill can ride on an inner QFrame so a translucent shell
+ * keeps transparent (not boxed) corners. */
+QFrame#TickDensitySurface {
+    border: 1px solid #b7c8dc;
+    border-radius: 8px;
+    background-color: #ffffff;
+}
+QFrame#TickDensitySurface QLabel#tickDensityTitle {
+    color: #111827;
+    font-size: 13px;
+    font-weight: 700;
+}
+QFrame#TickDensitySurface QLabel#tickDensityScope {
+    color: #64748b;
+    font-size: 11px;
+}
+QFrame#TickDensitySurface QFrame#tickDensityPresetHost {
+    background-color: {{CONTROL_TRACK}};
+    border: 1px solid {{CONTROL_TRACK_LINE}};
+    border-radius: 7px;
+}
+QFrame#TickDensitySurface QPushButton[role="tick-density-preset"] {
+    min-height: 28px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+    font-size: 12px;
+    font-weight: 700;
+}
+QFrame#TickDensitySurface QPushButton[role="tick-density-preset"]:hover {
+    border-color: transparent;
+    background-color: transparent;
+    color: {{CONTROL_TEXT}};
+}
+QFrame#TickDensitySurface QPushButton[role="tick-density-preset"]:checked {
+    color: {{CONTROL_TEXT_ON_SELECT}};
+    border-color: {{CONTROL_SELECT_LINE}};
+    background-color: {{CONTROL_SURFACE_TOP}};
+}
+QFrame#TickDensitySurface QFrame#tickDensityAxisRow {
+    background-color: transparent;
+}
+QFrame#TickDensitySurface QLabel#tickDensityAxisLabel {
+    color: #334155;
+    font-size: 12px;
+    font-weight: 700;
+}
+QFrame#TickDensitySurface QSlider::groove:horizontal {
+    height: 5px;
+    border-radius: 2px;
+    background-color: #d8e4f5;
+}
+QFrame#TickDensitySurface QSlider::handle:horizontal {
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    border: 2px solid #0b7af3;
+    border-radius: 7px;
+    background-color: #ffffff;
+}
+QFrame#TickDensitySurface QSpinBox#tickDensitySpin {
+    min-height: 24px;
+    border: 1px solid #dde5f0;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: {{SURFACE_DARK_TEXT}};
+    font-weight: 700;
+}
+QFrame#TickDensitySurface QPushButton#tickDensityResetButton {
+    min-height: 28px;
+    border: 1px solid #dde5f0;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: #475569;
+    font-size: 12px;
+}
+QFrame#TickDensitySurface QPushButton#tickDensityResetButton:hover {
+    border-color: #b7c8dc;
+    background-color: #f8fbff;
+}
+
+QDialog#ChartOptionsDialog {
+    border: 1px solid #dfe5ee;
+    border-radius: 12px;
+    background-color: #f5f7fb;
+}
+
+QDialog#ChartOptionsDialog QLabel#chartOptionsTitle {
+    color: #111827;
+    font-size: 15px;
+    font-weight: 700;
+    background-color: transparent;
+}
+
+QDialog#ChartOptionsDialog QLabel#chartOptionsSubtitle {
+    color: #64748b;
+    font-size: 12px;
+    background-color: transparent;
+}
+
+QDialog#ChartOptionsDialog QTabWidget#chartOptionsTabs {
+    background-color: #f5f7fb;
+}
+
+QDialog#ChartOptionsDialog QTabBar {
+    background-color: #f5f7fb;
+}
+
+QDialog#ChartOptionsDialog QTabWidget::pane {
+    border: 1px solid #dfe5ee;
+    border-radius: 8px;
+    background-color: #ffffff;
+    top: -1px;
+}
+
+QDialog#ChartOptionsDialog QTabBar::tab {
+    min-height: 24px;
+    padding: 4px 14px;
+    margin-right: 4px;
+    border: 1px solid #dfe5ee;
+    border-bottom-color: #dfe5ee;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    background-color: #f8fafc;
+    color: #475569;
+    font-weight: 600;
+}
+
+QDialog#ChartOptionsDialog QTabBar::tab:selected {
+    background-color: #ffffff;
+    color: {{CONTROL_ACCENT_INK}};
+    border-bottom-color: #ffffff;
+}
+
+QDialog#ChartOptionsDialog QFrame#chartOptionsGroup {
+    border: 1px solid {{SURFACE_BLUE_GREY_BORDER}};
+    border-radius: 8px;
+    background-color: #ffffff;
+}
+
+QDialog#ChartOptionsDialog QLabel#chartOptionsGroupTitle {
+    color: #0f2749;
+    font-weight: 700;
+    background-color: transparent;
+}

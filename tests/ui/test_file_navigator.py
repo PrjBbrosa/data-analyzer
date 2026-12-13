@@ -286,6 +286,7 @@ def test_file_card_actions_do_not_expand_into_empty_file_list(qapp, qtbot):
 
 from unittest.mock import patch
 from PyQt5.QtCore import Qt
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def test_channel_search_filters(qapp, qtbot):
@@ -1365,7 +1366,7 @@ def test_focus_ring_is_visible_for_keyboard_focus(qapp):
     row = _FileRow("f0", FakeFd(filename="focus-me.csv"))
     assert row.focusPolicy() & Qt.TabFocus
     assert row.accessibleName() == "focus-me.csv"
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     focus_idx = qss.find("#fileRow:focus")
     assert focus_idx != -1
     focus_block = qss[focus_idx:focus_idx + 240]

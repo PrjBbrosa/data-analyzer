@@ -1,0 +1,53 @@
+
+QFrame#healthStrip {
+    border: none;
+    border-bottom: 1px solid #eef2f7;
+    background-color: #f5f7fb;
+}
+QFrame#healthChip {
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0;
+    border: 1px solid #dfe5ee;
+    border-radius: 13px;
+    background-color: #ffffff;
+}
+QFrame#healthChip[level="green"] {
+    border-color: #bbf7d0;
+    background-color: #f0fdf4;
+}
+QFrame#healthChip[level="yellow"] {
+    border-color: {{SURFACE_WARNING_BORDER}};
+    background-color: {{SURFACE_WARNING_BG}};
+}
+QFrame#healthChip[level="red"] {
+    border-color: #fecaca;
+    background-color: #fef2f2;
+}
+QFrame#healthChip[level="off"] {
+    border-color: #e2e8f0;
+    background-color: #f8fafc;
+}
+QLabel#healthChipLed {
+    min-width: 8px;
+    max-width: 8px;
+    min-height: 8px;
+    max-height: 8px;
+    border-radius: 4px;
+    background-color: #94a3b8;
+}
+QLabel#healthChipLabel {
+    color: #334155;
+    font-size: 11px;
+    font-weight: 800;
+}
+QLabel#healthChipValue {
+    color: #475569;
+    font-size: 11px;
+    font-weight: 600;
+}
+QLabel#healthSummary {
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}

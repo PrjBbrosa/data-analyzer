@@ -1,0 +1,112 @@
+
+/* ============ Left navigator ============ */
+FileNavigator {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 7px;
+}
+QWidget#fileArea {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 6px;
+}
+QWidget#channelCard {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 6px;
+}
+QWidget#channelCard[dropActive="true"] {
+    background-color: #f5f8ff;
+    border-width: 2px;
+    border-color: {{CONTROL_ACCENT}};
+}
+QScrollArea#fileScroll {
+    background-color: transparent;
+    border: none;
+}
+QScrollArea#fileScroll > QWidget > QWidget { background-color: transparent; }
+
+/* Pane-level heading — 13/700, breathe via padding-right for tracking */
+QLabel#paneHeader {
+    color: #111827;
+    font-size: 13px;
+    font-weight: 700;
+    padding-right: 6px;
+}
+/* Numeric count — no fill, colored text only */
+QLabel#paneCount {
+    min-width: 14px;
+    padding: 0 4px;
+    border: none;
+    background-color: transparent;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* File rows — every card carries its own outline so idle / hover / active
+ * differ by border tone + background, not by "frame vs no frame". */
+#fileRow {
+    border: 1px solid #dfe5ee;
+    border-radius: 10px;
+    background-color: #ffffff;
+}
+#fileRow:hover {
+    border-color: #b7c4d3;
+    background-color: #ffffff;
+}
+#fileRow[active="true"] {
+    /* Selection is shown by the light-blue tint alone. Keep the card outline a
+     * NEUTRAL gray here (not blue) so the selected card reads as a soft tint
+     * rather than a hard blue frame. */
+    border-color: #b7c4d3;
+    background-color: #f5f8ff;
+}
+#fileRow:focus,
+#fileRow[active="true"]:focus {
+    border-color: {{CONTROL_ACCENT}};
+}
+#fileRow QToolButton[role="icon"]:focus {
+    border-color: {{CONTROL_ACCENT}};
+}
+
+QLabel#fileRowName {
+    color: #111827;
+    font-size: 13px;
+    font-weight: 700;
+}
+QLabel#fileRowMeta {
+    color: #64748b;
+    font-size: 11px;
+}
+QLabel#fileRowAttachment {
+    color: {{CONTROL_ACCENT}};
+    font-size: 11px;
+    font-weight: 600;
+}
+QToolButton#fileRowAttach[attachmentState="attached"] {
+    background-color: transparent;
+    border-color: transparent;
+}
+/* Import badge flash: the notice card just folded into this badge. */
+QToolButton#fileRowImportDetails[flash="true"] {
+    background-color: {{IMPORT_BADGE_WARN_FLASH_BG}};
+    border-color: {{IMPORT_BADGE_WARN_FLASH_LINE}};
+    border-radius: 12px;
+}
+QToolButton#fileRowImportDetails[flash="true"][importState="info"] {
+    background-color: {{IMPORT_BADGE_INFO_FLASH_BG}};
+    border-color: {{IMPORT_BADGE_INFO_FLASH_LINE}};
+}
+QFrame#fileInsertLine,
+QFrame#channelInsertLine,
+QFrame#fileTreeInsertLine {
+    background-color: {{CONTROL_ACCENT}};
+    min-height: 2px;
+    max-height: 2px;
+}
+
+QLineEdit#channelSearch {
+    min-height: {{CONTROL_H_BASE_INPUT_CONTENT}};
+    background-color: #ffffff;
+}

@@ -12,37 +12,18 @@ styling decision.
 """
 from __future__ import annotations
 
-import re
-from pathlib import Path
-
-from PyQt5.QtCore import qInstallMessageHandler, qWarning
+import pytest
+from PyQt5.QtCore import QCoreApplication, QEvent, qInstallMessageHandler, qWarning
 from PyQt5.QtWidgets import QWidget
 
-from mf4_analyzer.ui_kit.control_style import CONTROL_QSS_TOKENS
-from mf4_analyzer.ui_kit.icons import render_qss_template
-from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_QSS_TOKENS
-
-_QSS_PATH = (
-    Path(__file__).resolve().parents[2] / "mf4_analyzer" / "ui_kit" / "style.qss"
-)
+from mf4_analyzer.ui_kit.icons import QSS_ICON_KEYS
+from mf4_analyzer.ui_kit.qss_source import read_qss_template
+from mf4_analyzer.ui_kit.stylesheet import render_application_qss
 
 
 def _rendered_sheet() -> str:
-    """Render the template the way load_stylesheet does.
-
-    Icon placeholders get a dummy path — ``url(...)`` with a missing file
-    parses fine; what must never survive rendering is a bare ``{{...}}``.
-    """
-    template = _QSS_PATH.read_text(encoding="utf-8")
-    placeholders = set(re.findall(r"\{\{([A-Z0-9_]+)\}\}", template))
-    dummy_icons = {
-        name: "/nonexistent/guard-dummy.png"
-        for name in placeholders
-        if name not in CONTROL_QSS_TOKENS and name not in ULTRAVIEW_QSS_TOKENS
-    }
-    return render_qss_template(
-        template, {**CONTROL_QSS_TOKENS, **ULTRAVIEW_QSS_TOKENS, **dummy_icons}
-    )
+    dummy_icons = {name: "/nonexistent/guard-dummy.png" for name in QSS_ICON_KEYS}
+    return render_application_qss(read_qss_template(), dummy_icons)
 
 
 def test_rendered_stylesheet_has_no_leftover_placeholders():
@@ -53,7 +34,7 @@ def test_rendered_stylesheet_has_no_leftover_placeholders():
     )
 
 
-def _assert_rendered_stylesheet_parses_with_a_live_widget(qapp):
+def _assert_rendered_stylesheet_parses_with_a_live_widget(qapp, sheet):
     messages: list[str] = []
     previous_handler = qInstallMessageHandler(
         lambda _mode, _ctx, text: messages.append(text)
@@ -62,7 +43,7 @@ def _assert_rendered_stylesheet_parses_with_a_live_widget(qapp):
     probe = QWidget()
     try:
         probe.show()  # a polished widget forces the otherwise-lazy parse
-        qapp.setStyleSheet(_rendered_sheet())
+        qapp.setStyleSheet(sheet)
         qapp.processEvents()
         parse_errors = [m for m in messages if "parse" in m.lower()]
         assert parse_errors == [], (
@@ -72,12 +53,13 @@ def _assert_rendered_stylesheet_parses_with_a_live_widget(qapp):
     finally:
         qInstallMessageHandler(previous_handler)
         qapp.setStyleSheet(old_sheet)
+        probe.close()
         probe.deleteLater()
-        qapp.processEvents()
+        QCoreApplication.sendPostedEvents(probe, QEvent.DeferredDelete)
 
 
 def test_rendered_stylesheet_parses_with_a_live_widget(qapp):
-    _assert_rendered_stylesheet_parses_with_a_live_widget(qapp)
+    _assert_rendered_stylesheet_parses_with_a_live_widget(qapp, _rendered_sheet())
 
 
 def test_live_stylesheet_parse_keeps_preexisting_qt_message_handler(qapp):
@@ -88,9 +70,18 @@ def test_live_stylesheet_parse_keeps_preexisting_qt_message_handler(qapp):
 
     original_handler = qInstallMessageHandler(preceding_handler)
     try:
-        _assert_rendered_stylesheet_parses_with_a_live_widget(qapp)
+        _assert_rendered_stylesheet_parses_with_a_live_widget(qapp, _rendered_sheet())
         received.clear()  # Ignore unrelated offscreen layout messages.
         qWarning("stylesheet-parse-handler-survives")
         assert received == ["stylesheet-parse-handler-survives"]
     finally:
         qInstallMessageHandler(original_handler)
+
+
+def test_real_qt_polish_rejects_a_broken_rule(qapp):
+    previous = qapp.styleSheet()
+    with pytest.raises(AssertionError, match="failed to parse"):
+        _assert_rendered_stylesheet_parses_with_a_live_widget(
+            qapp, _rendered_sheet() + "QWidget { qproperty-alignment: AlignVCenter | AlignLeft; }"
+        )
+    assert qapp.styleSheet() == previous

@@ -9,7 +9,6 @@ family was wired in ``61053293`` and removed from production in
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 from PyQt5.QtGui import QColor
@@ -17,9 +16,9 @@ from PyQt5.QtWidgets import QApplication, QFrame, QHBoxLayout, QPushButton, QWid
 
 from mf4_analyzer.ui_kit import load_stylesheet
 from mf4_analyzer.ui_kit.control_style import CONTROL_COLORS
+from tests.ui_kit._qss_parse import load_style_qss
 
 
-_QSS_PATH = Path(__file__).resolve().parents[2] / "mf4_analyzer" / "ui_kit" / "style.qss"
 
 _FAMILIES = (
     ("choice", 'QFrame#segmentedChoice QPushButton[role="choice"]', "segmentedChoice", "role", "choice"),
@@ -92,7 +91,7 @@ def _checked_pill_row_colors(button: QPushButton) -> set[str]:
 
 
 def test_all_family_qss_selectors_share_the_same_normal_and_checked_tokens():
-    qss = _QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     for _name, selector, _root, _property, _value in _FAMILIES:
         normal = _selector_body(qss, selector)
         hover = _selector_body(qss, selector + ":hover")
@@ -149,7 +148,7 @@ def test_all_selection_families_render_the_same_checked_pill_pixels(production_s
 
 def test_batch_grouping_card_keeps_a_one_pixel_border_when_checked():
     """Checked state must keep the base 1px frame (color only — no border: shorthand)."""
-    qss = _QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     checked = _selector_body(qss, "QPushButton#BatchGroupingCard:checked")
     assert "border: 2px" not in checked
     assert "border-color: {{CONTROL_SELECT_LINE}}" in checked
@@ -158,7 +157,7 @@ def test_batch_grouping_card_keeps_a_one_pixel_border_when_checked():
 
 
 def test_batch_method_tabs_keep_the_toolbar_selection_finish():
-    qss = _QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     selector = 'QWidget#BatchMethodGroup QPushButton[batchMethod]'
     checked = _selector_body(qss, selector + ":checked")
     assert "{{CONTROL_SURFACE_TOP}}" in checked

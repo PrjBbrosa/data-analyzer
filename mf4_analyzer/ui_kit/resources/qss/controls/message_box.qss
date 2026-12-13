@@ -1,0 +1,43 @@
+
+QMessageBox QPushButton {
+    min-width: 52px;
+    min-height: 24px;
+    padding: 2px 10px;
+}
+QMessageBox QPushButton[messageBoxRole="neutral"] {
+    background-color: #ffffff;
+    border-color: #dfe5ee;
+    color: #111827;
+}
+QMessageBox QPushButton[messageBoxRole="neutral"]:hover {
+    background-color: #f5f7fb;
+    border-color: #b7c4d3;
+}
+QMessageBox QPushButton[messageBoxRole="primary"] {
+    background-color: {{CONTROL_ACCENT}};
+    border-color: {{CONTROL_ACCENT_BORDER}};
+    color: {{CONTROL_SURFACE_TOP}};
+}
+QMessageBox QPushButton[messageBoxRole="primary"]:hover {
+    background-color: {{CONTROL_ACCENT_DARK}};
+    border-color: {{CONTROL_ACCENT_DARK}};
+}
+QMessageBox QPushButton[messageBoxRole="warning"] {
+    background-color: #d97706;
+    border-color: #d97706;
+    color: #ffffff;
+}
+QMessageBox QPushButton[messageBoxRole="warning"]:hover {
+    background-color: {{SURFACE_WARNING_TEXT}};
+    border-color: {{SURFACE_WARNING_TEXT}};
+}
+QMessageBox QPushButton[messageBoxRole="danger"] {
+    background-color: {{CONTROL_DANGER}};
+    border-color: {{CONTROL_DANGER}};
+    color: {{CONTROL_SURFACE_TOP}};
+}
+QMessageBox QPushButton[messageBoxRole="danger"]:hover {
+    background-color: {{CONTROL_DANGER_WASH}};
+    border-color: {{CONTROL_DANGER}};
+    color: {{CONTROL_DANGER}};
+}

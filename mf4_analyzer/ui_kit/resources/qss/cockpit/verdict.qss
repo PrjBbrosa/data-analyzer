@@ -1,0 +1,48 @@
+
+QFrame#rightPanelPage {
+    border: none;
+    border-left: 1px solid #eef2f7;
+    background-color: #ffffff;
+}
+QFrame#rightMetricSection {
+    border: none;
+    border-bottom: 1px solid #eef2f7;
+    border-radius: 0;
+    background-color: #ffffff;
+}
+QFrame#rightMetricSection QLabel#rightMetricTitle {
+    color: #111827;
+    font-size: 12px;
+    font-weight: 800;
+}
+QFrame#rightVerdictBanner {
+    min-height: 34px;
+    border: 1px solid #dfe5ee;
+    border-radius: 8px;
+    background-color: #f8fafc;
+}
+QFrame#rightVerdictBanner QLabel {
+    color: #475569;
+    font-weight: 800;
+}
+QFrame#rightVerdictBanner[verdict="ready"] {
+    background-color: #f0fdf4;
+    border-color: #bbf7d0;
+}
+QFrame#rightVerdictBanner[verdict="ready"] QLabel {
+    color: #166534;
+}
+QFrame#rightVerdictBanner[verdict="warn"] {
+    background-color: {{SURFACE_WARNING_BG}};
+    border-color: {{SURFACE_WARNING_BORDER}};
+}
+QFrame#rightVerdictBanner[verdict="warn"] QLabel {
+    color: {{SURFACE_WARNING_DARK_TEXT}};
+}
+QFrame#rightVerdictBanner[verdict="error"] {
+    background-color: #fef2f2;
+    border-color: #fecaca;
+}
+QFrame#rightVerdictBanner[verdict="error"] QLabel {
+    color: #991b1b;
+}

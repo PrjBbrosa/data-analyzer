@@ -1,0 +1,37 @@
+"""View menus, chart edges, recent files and channel-table chrome."""
+from types import MappingProxyType
+
+
+VIEW_CHROME_COLORS = MappingProxyType({
+    "VIEW_MENU_NAME_HOVER": "#164fae",
+    "VIEW_MENU_NAME": "#17243a",
+    "VIEW_MENU_ACTION_HOVER_TEXT": "#174f9f",
+    "CHART_EDGE_HOVER_TEXT": "#175db5",
+    "VIEW_MENU_CURRENT_TEXT": "#2259aa",
+    "VIEW_MENU_ACTION_TEXT": "#344860",
+    "RECENT_CLEAR_TEXT": "#52677f",
+    "CHART_EDGE_TEXT": "#58708f",
+    "VIEW_MENU_CLOSE_TEXT": "#7a899d",
+    "VIEW_MENU_ACTION_HOVER_BORDER": "#9eb8df",
+    "VIEW_MENU_DANGER_HOVER_TEXT": "#a62537",
+    "VIEW_MENU_DISABLED_TEXT": "#a6b0be",
+    "RECENT_CLEAR_DISABLED_TEXT": "#a6b1bf",
+    "CHART_EDGE_HOVER_BORDER": "#a9c5ea",
+    "VIEW_MENU_DANGER_TEXT": "#bf3447",
+    "CHART_EDGE_DISABLED_TEXT": "#c4ceda",
+    "VIEW_MENU_CLOSE_DISABLED_TEXT": "#c5ced8",
+    "VIEW_MENU_ACTION_BORDER": "#c6d2df",
+    "CHART_EDGE_BORDER": "#d5e0ec",
+    "VIEW_MENU_DANGER_HOVER_BORDER": "#d88691",
+    "VIEW_MENU_CURRENT_BG": "#dce9ff",
+    "VIEW_MENU_DISABLED_BORDER": "#dde4ec",
+    "VIEW_MENU_CLOSE_HOVER_BORDER": "#dfa0a9",
+    "RECENT_CLEAR_HOVER_BORDER": "#dfabb2",
+    "CHART_EDGE_PRESSED_BG": "#dfeeff",
+    "VIEW_MENU_DANGER_BORDER": "#e2aeb5",
+    "VIEW_MENU_CLOSE_FOCUS_BORDER": "#e5a8b0",
+    "CHANNEL_TABLE_SELECTED_BG": "#e8f1fb",
+    "VIEW_MENU_SELECTED_BG": "#edf4ff",
+    "VIEW_MENU_DISABLED_BG": "#f2f5f8",
+    "RECENT_CLEAR_HOVER_BG": "#fff4f5",
+})

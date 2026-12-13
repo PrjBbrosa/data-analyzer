@@ -530,6 +530,180 @@
       "suggested_extra_gates": []
     },
     {
+      "id": "qss_sheet",
+      "label": "Application QSS",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/",
+        "mf4_analyzer/ui_kit/qss_source.py",
+        "mf4_analyzer/ui_kit/stylesheet.py",
+        "mf4_analyzer/ui_kit/themes/"
+      ],
+      "supersedes": [
+        "ui_kit"
+      ],
+      "owner_tests": [
+        "tests/ui_kit/test_qss_border_shorthand.py",
+        "tests/ui_kit/test_qss_duplicate_selectors.py",
+        "tests/ui_kit/test_qss_palette_ratchet.py",
+        "tests/ui_kit/test_qss_scope.py",
+        "tests/ui_kit/test_qss_selector_liveness.py",
+        "tests/ui_kit/test_qss_source.py",
+        "tests/ui_kit/test_qss_theme.py",
+        "tests/ui_kit/test_qss_subcontrol_coverage.py",
+        "tests/ui_kit/test_stylesheet_parses.py",
+        "tests/ui_kit/test_selection_signature.py",
+        "tests/ui_kit/test_control_height_scale.py",
+        "tests/ui_kit/test_combo_corner_radius.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_import_boundaries.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_shared",
+      "label": "Shared styles and theme",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/base/",
+        "mf4_analyzer/ui_kit/resources/qss/controls/",
+        "mf4_analyzer/ui_kit/qss_source.py",
+        "mf4_analyzer/ui_kit/stylesheet.py",
+        "mf4_analyzer/ui_kit/themes/"
+      ],
+      "owner_tests": [
+        "tests/ui_kit/test_menu_button.py",
+        "tests/ui_kit/test_search_field.py",
+        "tests/ui_kit/test_segmented_choice.py",
+        "tests/ui_kit/test_control_button_render.py",
+        "tests/ui/test_menu_button_contract.py",
+        "tests/ui/test_combo_popup_shell.py",
+        "tests/ui/test_qmenu_density.py",
+        "tests/ui/test_channel_config_manager.py",
+        "tests/ui/test_surface_layering.py",
+        "tests/ui/test_batch_header_render.py",
+        "tests/acquisition_ui/test_visual_stylesheet_contract.py"
+      ],
+      "boundary_tests": [
+        "tests/ui_kit/test_control_style.py",
+        "tests/ui_kit/test_icon_cache.py",
+        "tests/ui_kit/test_layout_diagnostics.py",
+        "tests/ui_kit/test_ultraview_style.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_import_feedback",
+      "label": "Import feedback styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/analyzer/import_notice.qss",
+        "mf4_analyzer/ui_kit/resources/qss/analyzer/file_rows.qss",
+        "mf4_analyzer/ui_kit/themes/import_feedback.py"
+      ],
+      "supersedes": [
+        "qss_analyzer"
+      ],
+      "owner_tests": [
+        "tests/ui/test_file_navigator.py",
+        "tests/ui/test_import_notice.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_analyzer",
+      "label": "Analyzer styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/analyzer/"
+      ],
+      "owner_tests": [
+        "tests/ui/test_file_navigator.py",
+        "tests/ui/test_toolbar.py",
+        "tests/ui/test_view_tabbar.py",
+        "tests/ui/test_surface_layering.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_inspector",
+      "label": "Inspector styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/inspector/"
+      ],
+      "owner_tests": [
+        "tests/ui/test_inspector.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_dialogs",
+      "label": "Dialogs styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/dialogs/"
+      ],
+      "owner_tests": [
+        "tests/ui/test_channel_config_manager.py",
+        "tests/ui/test_channel_editor_expression.py",
+        "tests/ui/test_dbc_choice_dialog.py",
+        "tests/ui/test_message_box_buttons.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_charts",
+      "label": "Charts styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/charts/"
+      ],
+      "owner_tests": [
+        "tests/ui/test_surface_layering.py",
+        "tests/ui/test_chart_stack.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_batch",
+      "label": "Batch styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/batch/"
+      ],
+      "owner_tests": [
+        "tests/ui/test_batch_header_render.py",
+        "tests/ui/test_batch_method_buttons.py",
+        "tests/ui/test_batch_compact_contract.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_ultraview",
+      "label": "Ultraview styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/ultraview/"
+      ],
+      "owner_tests": [
+        "tests/ui/test_ultraview_chrome.py",
+        "tests/ui_kit/test_ultraview_style.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "qss_cockpit",
+      "label": "Cockpit styles",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resources/qss/cockpit/"
+      ],
+      "owner_tests": [
+        "tests/acquisition_ui/test_visual_stylesheet_contract.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
       "id": "ui_kit",
       "label": "UI kit",
       "source_paths": [

@@ -42,7 +42,7 @@ $EntryScript = Join-Path $RepoRoot "MF4 Data Analyzer V1.py"
 $Requirements = Join-Path $RepoRoot "requirements.txt"
 $AcquisitionRequirements = Join-Path $RepoRoot "requirements-windows-acquisition.txt"
 $RuntimeVerifier = Join-Path $RepoRoot "scripts\verify_windows_acquisition_runtime.py"
-$StyleQss = Join-Path $RepoRoot "mf4_analyzer\ui_kit\style.qss"
+$QssSource = Join-Path $RepoRoot "mf4_analyzer\ui_kit\qss_source.py"
 $QssIconFallbackDir = Join-Path $RepoRoot "mf4_analyzer\ui_kit\resources"
 $IconsDir = Join-Path $RepoRoot "assets\icons"
 $AppIcon = Join-Path $IconsDir "tracelab.ico"
@@ -63,7 +63,7 @@ $EvidenceDir = Join-Path $RepoRoot "docs\analyzer\acquisition\evidence\vector-xc
 $BuildEvidenceDir = Join-Path $RepoRoot ".state\build-evidence"
 # Default output: dist\TraceLab8.5.1\TraceLab8.5.1.exe (override with -Version or -AppName)
 
-foreach ($RequiredPath in @($EntryScript, $Requirements, $AcquisitionRequirements, $RuntimeVerifier, $StyleQss, $RuntimeHookPyxcp, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool)) {
+foreach ($RequiredPath in @($EntryScript, $Requirements, $AcquisitionRequirements, $RuntimeVerifier, $QssSource, $RuntimeHookPyxcp, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool)) {
     if (-not (Test-Path $RequiredPath)) {
         throw "Required file not found: $RequiredPath"
     }
@@ -169,12 +169,15 @@ foreach ($RequiredVendorPath in @($Pya2lPackage, $Pya2lMetadata)) {
     }
 }
 
+Write-Step "Verifying source QSS fragments"
+& $VenvPython $QssSource
+if ($LASTEXITCODE -ne 0) { throw "Source QSS inventory verification failed" }
+
 Write-Step "Building folder-style exe with PyInstaller"
 $BundlePolicyArgsJson = & $VenvPython $BundlePolicyTool --pyinstaller-args-json --flavor full
 if ($LASTEXITCODE -ne 0) { throw "Could not resolve bundle policy arguments" }
 $BundlePolicyArgs = [string[]](ConvertFrom-Json -InputObject $BundlePolicyArgsJson)
 Copy-Item -LiteralPath $BundlePolicyTool -Destination $BuildEvidenceDir
-$AddDataStyle = "$StyleQss;mf4_analyzer\ui_kit"
 $AddDataQssIconFallbacks = "$QssIconFallbackDir;mf4_analyzer\ui_kit\resources"
 $AddDataIcons = "$IconsDir;assets\icons"
 $BrandingDir = Join-Path $RepoRoot "assets\branding"
@@ -315,7 +318,6 @@ $PyInstallerArgs += @(
     "--distpath", $DistDir,
     "--workpath", $WorkDir,
     "--specpath", $SpecDir,
-    "--add-data", $AddDataStyle,
     "--add-data", $AddDataQssIconFallbacks,
     "--add-data", $AddDataIcons,
     "--add-data", $AddDataBranding,
@@ -362,6 +364,11 @@ if ($PyInstallerExitCode -ne 0) {
 if (-not (Test-Path $ExePath)) {
     throw "Build finished but exe was not found: $ExePath"
 }
+
+Write-Step "Verifying frozen QSS fragments"
+$FrozenQssDir = Join-Path $OutputDir "_internal\mf4_analyzer\ui_kit\resources\qss"
+& $VenvPython $QssSource --resource-dir $FrozenQssDir
+if ($LASTEXITCODE -ne 0) { throw "Frozen QSS inventory verification failed" }
 
 Write-Step "Verifying required Qt platform plugins"
 $QtPlatformsDir = Join-Path $OutputDir "_internal\PyQt5\Qt5\plugins\platforms"

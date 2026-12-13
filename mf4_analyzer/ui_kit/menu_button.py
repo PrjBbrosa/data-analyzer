@@ -62,7 +62,7 @@ def attach_menu(
         if own and own != _CARET_ROOM_QSS:
             raise ValueError(
                 f"menu button {button.objectName() or button.text()!r} already has its "
-                "own stylesheet; fold its rules into style.qss instead"
+                "own stylesheet; move its rules to the owning QSS fragment"
             )
         button.setStyleSheet(_CARET_ROOM_QSS if caret else "")
         style = button.style()

@@ -1,0 +1,18 @@
+/* Tab-bar scroll arrows are QToolButtons: the button rule above gave them
+ * a 32 px pill box inside a 24 px tab bar, so they were clipped and
+ * overlapped (UltraView Board tabs, 2026-12-12). Reset them to flat
+ * arrow cells. tests/ui_kit/test_qss_subcontrol_coverage.py */
+QTabBar::scroller {
+    width: 36px;
+}
+QTabBar QToolButton {
+    min-height: 0px;
+    min-width: 0px;
+    padding: 0px;
+    border: none;
+    border-radius: 0px;
+    background-color: #ffffff;
+}
+QTabBar QToolButton:hover { background-color: #eef2f7; }
+QTabBar QToolButton:pressed { background-color: #d8e4f5; }
+QTabBar QToolButton:disabled { background-color: #ffffff; }

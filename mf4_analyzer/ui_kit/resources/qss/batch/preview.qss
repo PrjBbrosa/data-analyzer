@@ -1,0 +1,11 @@
+/* 代表最终图预览对话框里的警告条——沿用项目既有的低饱和琥珀警示色
+ * （见 cockpitRecIndicator[recState="warn"] / rightVerdictBanner[verdict="warn"]）。
+ * 只在 result.warnings 非空时显示，空时整块隐藏、不占位。 */
+QLabel#batchPreviewWarnings {
+    background-color: {{SURFACE_WARNING_BG}};
+    border: 1px solid {{SURFACE_WARNING_BORDER}};
+    border-radius: 6px;
+    color: {{SURFACE_WARNING_DARK_TEXT}};
+    padding: 6px 10px;
+    font-size: 12px;
+}

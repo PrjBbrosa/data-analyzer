@@ -1,0 +1,31 @@
+QWidget#BatchCompactToolbar {
+    border: none;
+    background-color: #ffffff;
+}
+/* The preset buttons are secondary chrome, so they run shorter than the
+ * footer's action buttons and let the toolbar row sit at 36px. */
+QWidget#BatchCompactToolbar QPushButton {
+    min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
+    padding: 2px 10px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background-color: transparent;
+    color: #475569;
+}
+QWidget#BatchCompactToolbar QPushButton:hover {
+    background-color: {{BATCH_TOOLBAR_HOVER_BG}};
+    color: {{SURFACE_DARK_TEXT}};
+}
+QWidget#BatchCompactToolbar QPushButton:pressed {
+    background-color: #e2e8f0;
+    color: {{BATCH_TOOLBAR_PRESSED_TEXT}};
+}
+QWidget#BatchCompactToolbar QPushButton:focus {
+    border-color: {{CONTROL_ACCENT}};
+}
+QWidget#BatchCompactToolbar QPushButton:disabled {
+    background-color: transparent;
+    border-color: transparent;
+    color: #94a3b8;
+}
+QLabel#BatchToolbarTitle { color: {{SURFACE_DARK_TEXT}}; font-size: 13px; font-weight: 700; }

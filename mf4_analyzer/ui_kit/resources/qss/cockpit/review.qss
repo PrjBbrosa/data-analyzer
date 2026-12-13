@@ -1,0 +1,10 @@
+
+/* Acquisition review modal hierarchy (2026-07-08 G4). */
+#reviewTitle {
+    font-size: 15px;
+    font-weight: 700;
+}
+#reviewFileName,
+#reviewPreflight {
+    color: #6b7280;
+}

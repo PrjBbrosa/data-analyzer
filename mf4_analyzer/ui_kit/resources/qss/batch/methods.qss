@@ -1,0 +1,51 @@
+
+/* Compact method tabs: a blue row with the single-file toolbar selection finish.
+ * Explicit states prevent generic QPushButton rules repainting this chrome. */
+QWidget#BatchMethodGroup {
+    background-color: transparent;
+    border: none;
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod] {
+    min-height: 28px;
+    max-height: 32px;
+    margin: 0;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background-color: transparent;
+    color: {{BATCH_METHOD_TEXT}};
+    font-size: 13px;
+    font-weight: 500;
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod]:hover {
+    background-color: {{BATCH_METHOD_HOVER_BG}};
+    color: {{BATCH_METHOD_HOVER_TEXT}};
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod]:checked {
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_ACCENT_WASH}}
+    );
+    border-color: {{CONTROL_ACCENT_HI}};
+    color: {{CONTROL_ACCENT}};
+    font-weight: 600;
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:hover {
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 {{CONTROL_SELECT_HOVER_TOP}}, stop: 1 {{CONTROL_SELECT_HOVER_BOTTOM}}
+    );
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod]:pressed,
+QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:pressed {
+    background-color: {{BATCH_METHOD_PRESSED}};
+    color: #ffffff;
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod]:focus {
+    border-color: {{CONTROL_ACCENT}};
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod]:disabled {
+    color: #94a3b8;
+    background-color: transparent;
+    border-color: transparent;
+}

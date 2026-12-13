@@ -1,7 +1,6 @@
 """Focused contract tests for UltraView floating presentation chrome."""
 from __future__ import annotations
 
-from pathlib import Path
 
 from types import SimpleNamespace
 
@@ -58,6 +57,7 @@ from mf4_analyzer.ui.chart_stack.ultraview.floating_layout import (
 )
 from mf4_analyzer.ui.chart_stack.ultraview.widgets import LAYOUT_LABELS_ZH, CompareRail, make_ref_mime
 from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_TITANIUM
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def test_floating_chrome_dimension_contracts(qtbot):
@@ -818,13 +818,12 @@ def test_overflow_menu_is_deleted_after_closing_instead_of_leaking_per_open(qtbo
 
 
 _EXIT_FILL = QColor("#E9EDFF")
-_QSS_PATH = Path(__file__).resolve().parents[2] / "mf4_analyzer" / "ui_kit" / "style.qss"
 
 
 def test_board_context_menu_qss_matches_pg_density():
     import re
 
-    qss = re.sub(r"/\*.*?\*/", "", _QSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+    qss = re.sub(r"/\*.*?\*/", "", load_style_qss(), flags=re.S)
     assert "QMenu#ultraViewBoardContextMenu" in qss
     assert "QMenu#ultraViewBoardContextMenu::item" in qss
     assert "min-height: 30px" in qss
@@ -833,7 +832,7 @@ def test_board_context_menu_qss_matches_pg_density():
 def test_presentation_exit_qss_does_not_use_page_descendant_id():
     import re
 
-    qss = re.sub(r"/\*.*?\*/", "", _QSS_PATH.read_text(encoding="utf-8"), flags=re.S)
+    qss = re.sub(r"/\*.*?\*/", "", load_style_qss(), flags=re.S)
     assert "QWidget#ultraViewPage[presentation" not in qss
     assert "QToolButton#ultraViewGlobalPresentationButton" not in qss
     assert 'QToolButton[chrome="ultraview"][role="presentationExit"]' in qss

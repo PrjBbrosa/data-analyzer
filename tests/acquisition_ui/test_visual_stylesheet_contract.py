@@ -1,15 +1,14 @@
 """Text contract for Acquisition Cockpit scoped QSS selectors."""
 
 from __future__ import annotations
+from tests.ui_kit._qss_parse import load_style_qss
 
-from pathlib import Path
 
 
-STYLE_PATH = Path("mf4_analyzer/ui_kit/style.qss")
 
 
 def _stylesheet() -> str:
-    return STYLE_PATH.read_text(encoding="utf-8")
+    return load_style_qss()
 
 
 def test_cockpit_visual_selector_contract_is_present():

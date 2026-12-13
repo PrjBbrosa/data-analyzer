@@ -36,7 +36,12 @@ def test_environment_facts_include_qt_and_qss_not_user_paths(qapp):
     assert "pyqt" in facts
     assert "screens" in facts
     identity = qss_identity()
-    assert identity["qss_sha256"]
+    assert len(identity["qss_sha256"]) == 16
+    assert identity["qss_path"] == "mf4_analyzer/ui_kit/resources/qss"
+    assert int(identity["qss_bytes"]) > 0
+    assert identity["qss_theme"] == "Precision Light"
+    assert len(identity["qss_theme_sha256"]) == 16
+    assert not any("/.mf4-analyzer-cache/" in value for value in identity.values())
     dumped = json.dumps(facts)
     assert "MF4Analyzer" not in dumped
     assert "/Users/" not in dumped or "qss_path" in facts

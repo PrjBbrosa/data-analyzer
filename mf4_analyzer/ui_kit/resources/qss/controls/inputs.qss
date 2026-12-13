@@ -1,0 +1,42 @@
+
+/* Inputs */
+QLineEdit,
+QComboBox,
+QSpinBox,
+QDoubleSpinBox {
+    /* 24px content + 3px vertical padding × 2 + 1px border × 2 = 32px. */
+    min-height: {{CONTROL_H_BASE_INPUT_CONTENT}};
+    padding: 3px 8px;
+    border: 1px solid #dfe5ee;
+    border-radius: 7px;
+    background-color: #ffffff;
+    selection-background-color: {{CONTROL_ACCENT}};
+    selection-color: #ffffff;
+}
+QLineEdit:hover,
+QComboBox:hover,
+QSpinBox:hover,
+QDoubleSpinBox:hover { border-color: #b7c4d3; }
+QLineEdit:focus,
+QComboBox:focus,
+QSpinBox:focus,
+QDoubleSpinBox:focus { border-color: {{CONTROL_ACCENT}}; }
+QLineEdit:disabled,
+QComboBox:disabled,
+QSpinBox:disabled,
+QDoubleSpinBox:disabled,
+QLineEdit:read-only,
+QSpinBox[readOnly="true"],
+QDoubleSpinBox[readOnly="true"] {
+    color: #94a3b8;
+    background-color: #f5f7fb;
+    border-color: #eef2f7;
+}
+QLineEdit:read-only:hover,
+QLineEdit:read-only:focus,
+QSpinBox[readOnly="true"]:hover,
+QSpinBox[readOnly="true"]:focus,
+QDoubleSpinBox[readOnly="true"]:hover,
+QDoubleSpinBox[readOnly="true"]:focus {
+    border-color: #eef2f7;
+}

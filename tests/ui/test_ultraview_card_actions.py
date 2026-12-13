@@ -32,6 +32,7 @@ from mf4_analyzer.ui.ultraview_state import (
     UltraViewRef,
 )
 from mf4_analyzer.ui_kit import load_stylesheet
+from tests.ui_kit._qss_parse import load_style_qss
 
 _REMOVE_TIP = "从当前 Board 移除（不删除源 View）"
 _FULL_ACTIONS = ("open", "focus", "fit", "remove", "more")
@@ -176,7 +177,7 @@ def test_card_action_bar_uses_font_awesome_and_marks_existing_remove_as_danger(
     remove = card.action_button("remove")
     assert remove is not None
     assert remove.property("danger") == "true"
-    stylesheet = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    stylesheet = load_style_qss()
     assert '[role="cardAction"][danger="true"]' not in stylesheet
 
 

@@ -1,0 +1,154 @@
+
+/* ============ Channel editor (narrow 方案 A drawer body) ============
+ * Scoped to #ChannelEditorDialog so the create/danger button accents and
+ * the three-band (file bar / scroll body / footer) chrome never leak into
+ * the global QPushButton cascade. Tokens mirror the prototype:
+ * create  = CONTROL_ACCENT_INK text / #cdddf6 border / #f5f8ff fill
+ * danger  = #b42318 text / #f1c9c4 border / #fdf4f3 fill
+ * primary 确定 reuses the global [role="primary"] blue (CONTROL_ACCENT). */
+QDialog#ChannelEditorDialog,
+QDialog#DrawerSurface #ChannelEditorDialog {
+    background-color: #ffffff;
+}
+#ChannelEditorDialog QWidget#channelEditorFileBar {
+    border-bottom: 1px solid #eef2f7;
+    background-color: #fbfcfe;
+}
+#ChannelEditorDialog QWidget#channelEditorFooter {
+    border-top: 1px solid #eef2f7;
+    background-color: #fbfcfe;
+}
+#ChannelEditorDialog QScrollArea#channelEditorScroll {
+    border: none;
+    background-color: #ffffff;
+}
+#ChannelEditorDialog QWidget#channelEditorBody {
+    background-color: #ffffff;
+}
+/* Group titles: 12/600 with a 1px hairline underline (matches Inspector). */
+#ChannelEditorDialog QGroupBox {
+    margin-top: 6px;
+    padding: 18px 0 4px;
+    border: none;
+    background-color: transparent;
+    font-weight: 600;
+}
+#ChannelEditorDialog QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 0;
+    right: 0;
+    padding: 2px 0 6px 0;
+    color: #111827;
+    font-size: 12px;
+    font-weight: 600;
+    background-color: transparent;
+    border-bottom: 1px solid #dfe5ee;
+}
+#ChannelEditorDialog QLabel#channelEditorCount {
+    color: #64748b;
+    font-size: 12px;
+    background-color: transparent;
+}
+/* 自定义表达式 row: monospace so ()/^/* read unambiguously, plus a dim
+ * one-line cheatsheet under it (variables + the most-used functions). */
+#ChannelEditorDialog QLineEdit#channelExprEdit {
+    font-family: "SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", monospace;
+    font-size: 12px;
+}
+#ChannelEditorDialog QLineEdit#channelExprEdit[checkState="ok"] {
+    border-color: {{EXPR_CHECK_OK}};
+    background-color: {{EXPR_CHECK_OK_BG}};
+}
+#ChannelEditorDialog QLineEdit#channelExprEdit[checkState="error"] {
+    border-color: {{EXPR_CHECK_ERROR}};
+    background-color: {{EXPR_CHECK_ERROR_BG}};
+}
+#ChannelEditorDialog QToolButton#channelExprCheck {
+    /* Qt QSS sizes the content; the two 1px borders make 28px outside. */
+    min-width: 26px; max-width: 26px;
+    min-height: 26px; max-height: 26px;
+    padding: 0;
+    border: 1px solid {{EXPR_CHECK_BORDER}};
+    border-radius: 5px;
+    background-color: {{EXPR_CHECK_BG}};
+    color: {{EXPR_CHECK_TEXT}};
+    font-size: 16px;
+}
+#ChannelEditorDialog QToolButton#channelExprCheck:hover {
+    background-color: {{EXPR_CHECK_HOVER_BG}};
+}
+#ChannelEditorDialog QToolButton#channelExprCheck[checkState="ok"] {
+    color: {{EXPR_CHECK_OK}};
+    border-color: {{EXPR_CHECK_OK_BORDER}};
+}
+#ChannelEditorDialog QToolButton#channelExprCheck[checkState="error"] {
+    color: {{EXPR_CHECK_ERROR}};
+    border-color: {{EXPR_CHECK_ERROR_BORDER}};
+}
+/* Bare ? glyph next to the expression input — no chrome, just the accent
+ * color as the "there is help here" cue. Hover shows the reference through
+ * the app-wide glass tooltip; clicking pins it as a draggable card
+ * (ui/expression_help.py), and the checked state deepens the glyph.
+ * padding:0 + explicit min/max sizing keep the styled QToolButton's content
+ * rect from collapsing (Qt would log QPainter::begin engine == 0). */
+#ChannelEditorDialog QToolButton#channelExprHelp {
+    color: {{CONTROL_ACCENT}};
+    border: none;
+    background-color: transparent;
+    padding: 0;
+    min-width: 18px; max-width: 18px;
+    min-height: 18px; max-height: 18px;
+    font-size: 14px;
+    font-weight: 700;
+}
+#ChannelEditorDialog QToolButton#channelExprHelp:hover,
+#ChannelEditorDialog QToolButton#channelExprHelp:checked {
+    color: {{CONTROL_ACCENT_INK}};
+}
+#ChannelEditorDialog QLabel#channelExprHint {
+    color: #7b8794;
+    font-size: 11px;
+    font-weight: 400;
+    background-color: transparent;
+}
+#ChannelEditorDialog QListWidget#channelExportList {
+    border: 1px solid #eef2f7;
+    border-radius: 7px;
+    background-color: #ffffff;
+    outline: none;
+    color: #111827;
+    selection-background-color: {{CONTROL_ACCENT_WASH}};
+    selection-color: #111827;
+}
+#ChannelEditorDialog QListWidget#channelExportList::item {
+    padding: 3px 6px;
+    border-radius: 5px;
+    color: #111827;
+    background-color: transparent;
+}
+#ChannelEditorDialog QListWidget#channelExportList::item:hover,
+#ChannelEditorDialog QListWidget#channelExportList::item:selected,
+#ChannelEditorDialog QListWidget#channelExportList::item:selected:active {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    color: #111827;
+    border-radius: 5px;
+}
+#ChannelEditorDialog QPushButton[role="create"] {
+    color: {{CONTROL_ACCENT_INK}};
+    border-color: #cdddf6;
+    background-color: #f5f8ff;
+}
+#ChannelEditorDialog QPushButton[role="create"]:hover {
+    border-color: #93b4ef;
+    background-color: #e8efff;
+}
+#ChannelEditorDialog QPushButton[role="danger"] {
+    color: #b42318;
+    border-color: #f1c9c4;
+    background-color: #fdf4f3;
+}
+#ChannelEditorDialog QPushButton[role="danger"]:hover {
+    border-color: #e3a8a1;
+    background-color: #fbe9e7;
+}

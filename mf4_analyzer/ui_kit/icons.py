@@ -25,6 +25,8 @@ from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.diagnostics import throttled
 
+from .themes.precision_light import CONTROL_COLORS, CONTROL_ICON_COLORS
+
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
 
@@ -1220,27 +1222,29 @@ class Icons:
 # Each entry: (placeholder_key, qtawesome_icon_name, color_hex)
 _ARROW_SPECS = (
     # Spin box up arrow
-    ("ICON_SPIN_UP_REST",     "mdi6.menu-up",   "#475569"),
-    ("ICON_SPIN_UP_HOVER",    "mdi6.menu-up",   "#1769e0"),
-    ("ICON_SPIN_UP_PRESS",    "mdi6.menu-up",   "#1349a8"),
-    ("ICON_SPIN_UP_DISABLED", "mdi6.menu-up",   "#cbd5e1"),
+    ("ICON_SPIN_UP_REST",     "mdi6.menu-up",   CONTROL_ICON_COLORS["CONTROL_ARROW_REST"]),
+    ("ICON_SPIN_UP_HOVER",    "mdi6.menu-up",   CONTROL_COLORS["CONTROL_ACCENT"]),
+    ("ICON_SPIN_UP_PRESS",    "mdi6.menu-up",   CONTROL_ICON_COLORS["CONTROL_ARROW_PRESSED"]),
+    ("ICON_SPIN_UP_DISABLED", "mdi6.menu-up",   CONTROL_ICON_COLORS["CONTROL_ARROW_DISABLED"]),
     # Spin box down arrow
-    ("ICON_SPIN_DOWN_REST",     "mdi6.menu-down", "#475569"),
-    ("ICON_SPIN_DOWN_HOVER",    "mdi6.menu-down", "#1769e0"),
-    ("ICON_SPIN_DOWN_PRESS",    "mdi6.menu-down", "#1349a8"),
-    ("ICON_SPIN_DOWN_DISABLED", "mdi6.menu-down", "#cbd5e1"),
+    ("ICON_SPIN_DOWN_REST",     "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_REST"]),
+    ("ICON_SPIN_DOWN_HOVER",    "mdi6.menu-down", CONTROL_COLORS["CONTROL_ACCENT"]),
+    ("ICON_SPIN_DOWN_PRESS",    "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_PRESSED"]),
+    ("ICON_SPIN_DOWN_DISABLED", "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_DISABLED"]),
     # Combo drop-down arrow (separate filenames so QSS can wire them
     # independently if we ever want a different combo glyph; today they
     # share mdi6.menu-down so the cached PNGs are byte-identical to spin
     # down's PNGs but live under their own filename hash).
-    ("ICON_COMBO_DOWN_REST",     "mdi6.menu-down", "#475569"),
-    ("ICON_COMBO_DOWN_HOVER",    "mdi6.menu-down", "#1769e0"),
-    ("ICON_COMBO_DOWN_PRESS",    "mdi6.menu-down", "#1349a8"),
-    ("ICON_COMBO_DOWN_DISABLED", "mdi6.menu-down", "#cbd5e1"),
+    ("ICON_COMBO_DOWN_REST",     "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_REST"]),
+    ("ICON_COMBO_DOWN_HOVER",    "mdi6.menu-down", CONTROL_COLORS["CONTROL_ACCENT"]),
+    ("ICON_COMBO_DOWN_PRESS",    "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_PRESSED"]),
+    ("ICON_COMBO_DOWN_DISABLED", "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_DISABLED"]),
     # Checkbox indicator glyphs
-    ("ICON_CHECKBOX_CHECKED",          "mdi6.check", "#ffffff"),
-    ("ICON_CHECKBOX_CHECKED_DISABLED", "mdi6.check", "#94a3b8"),
+    ("ICON_CHECKBOX_CHECKED",          "mdi6.check", CONTROL_COLORS["CONTROL_SURFACE_TOP"]),
+    ("ICON_CHECKBOX_CHECKED_DISABLED", "mdi6.check", CONTROL_ICON_COLORS["CONTROL_CHECK_DISABLED_INK"]),
 )
+
+QSS_ICON_KEYS = frozenset(key for key, _icon, _color in _ARROW_SPECS)
 
 # Logical (CSS pixel) icon size. The actual rendered PNG is scaled up by
 # devicePixelRatio so the QSS ``image:`` rule still resolves to a crisp

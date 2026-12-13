@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QApplication, QCheckBox, QComboBox, QHBoxLayout, QWi
 
 import mf4_analyzer.ui_kit.icons as icons
 import mf4_analyzer.ui_kit.stylesheet as stylesheet
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 @pytest.fixture
@@ -21,9 +22,7 @@ def qapp():
 
 
 def _qss_placeholders() -> set[str]:
-    template = (Path(icons.__file__).resolve().parent / "style.qss").read_text(
-        encoding="utf-8"
-    )
+    template = load_style_qss()
     return set(re.findall(r"\{\{(ICON_[A-Z0-9_]+)\}\}", template))
 
 

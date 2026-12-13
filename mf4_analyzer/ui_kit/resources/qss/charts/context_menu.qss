@@ -1,0 +1,43 @@
+
+/* ---- TimeDomain right-click context menu (方案 A · Precision Light) ----
+ * Native pyqtgraph QMenu reshaped in pg_canvases.redesign_pg_context_menu.
+ * objectName 'pgContextMenu' is set on the assembled menu AND each promoted
+ * submenu (网格 / 鼠标操作). White surface, hairline light border, comfortable
+ * row height, light-blue selected state — kept distinct from data-series
+ * colors. Rounded corners ride on WA_TranslucentBackground + this radius
+ * (native shell rounding may be imperfect on some platforms — accepted, per
+ * the design's native-path decision).
+ * Long-form per-side padding (not the shorthand) so a later global QMenu
+ * padding tweak cannot silently clobber one side
+ * (lesson 2026-04-27-qss-padding-overrides-setcontentsmargins). */
+QMenu#pgContextMenu {
+    padding-top: 8px;
+    padding-right: 8px;
+    padding-bottom: 8px;
+    padding-left: 8px;
+    border: 1px solid rgba(177, 195, 217, 200);
+    border-radius: 14px;
+    background-color: #ffffff;
+}
+QMenu#pgContextMenu::item {
+    min-height: 30px;
+    padding-top: 6px;
+    padding-right: 30px;
+    padding-bottom: 6px;
+    padding-left: 14px;
+    border-radius: 9px;
+    color: #172033;
+}
+QMenu#pgContextMenu::item:selected {
+    background-color: #e8efff;
+    color: {{CONTROL_ACCENT_INK}};
+}
+QMenu#pgContextMenu::item:checked {
+    color: {{CONTROL_ACCENT_INK}};
+    font-weight: 600;
+}
+QMenu#pgContextMenu::separator {
+    height: 1px;
+    margin: 6px 12px;
+    background-color: rgba(148, 163, 184, 90);
+}

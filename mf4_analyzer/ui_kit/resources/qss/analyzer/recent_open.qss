@@ -1,0 +1,112 @@
+
+/* Recent-open searchable popup. Keep selectors #recentOpen* only so this
+ * chrome cannot restyle global QMenu / QTableView / QToolButton families.
+ * SearchField icons stay under the existing high-specificity role=search
+ * rules; do not retarget #searchFieldIconButton here. */
+QFrame#recentOpenPopup,
+QFrame#recentOpenSurface,
+QWidget#recentOpenSearchBar,
+QWidget#recentOpenFooter,
+QWidget#recentOpenEmpty {
+    background-color: transparent;
+}
+QLineEdit#recentOpenSearch {
+    font-size: 12px;
+}
+QLabel#recentOpenCount {
+    min-width: 74px;
+    background-color: transparent;
+    color: #64748b;
+    font-size: 11px;
+}
+QTableView#recentOpenTable {
+    background-color: transparent;
+    border-width: 0px;
+    border-style: none;
+    outline: none;
+    gridline-color: transparent;
+}
+QTableView#recentOpenTable::item {
+    background-color: transparent;
+    border-width: 0px;
+    border-style: none;
+    padding: 0px;
+}
+QTableView#recentOpenTable::item:selected,
+QTableView#recentOpenTable::item:hover,
+QTableView#recentOpenTable::item:focus {
+    background-color: transparent;
+    border-width: 0px;
+    border-style: none;
+    outline: none;
+}
+QTableView#recentOpenTable QScrollBar:vertical {
+    width: 8px;
+    margin: 4px 1px 4px 0;
+    background-color: transparent;
+}
+QTableView#recentOpenTable QScrollBar::handle:vertical {
+    min-height: 20px;
+    border-radius: 4px;
+    background-color: {{POPUP_SCROLL_HANDLE}};
+}
+QTableView#recentOpenTable QScrollBar::add-line:vertical,
+QTableView#recentOpenTable QScrollBar::sub-line:vertical {
+    height: 0px;
+    background-color: transparent;
+}
+QTableView#recentOpenTable QScrollBar::add-page:vertical,
+QTableView#recentOpenTable QScrollBar::sub-page:vertical {
+    background-color: transparent;
+}
+QHeaderView#recentOpenHeader {
+    background-color: {{CONTROL_SURFACE_BOTTOM}};
+    border-width: 0px;
+    border-style: none;
+}
+QHeaderView#recentOpenHeader::section {
+    background-color: transparent;
+    border-width: 0px;
+    border-style: none;
+    padding: 0px;
+}
+QLabel#recentOpenKeyHelp {
+    background-color: transparent;
+    color: #718198;
+    font-size: 11px;
+}
+QPushButton#recentOpenClear {
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0 10px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: transparent;
+    border-radius: 7px;
+    background-color: transparent;
+    color: {{RECENT_CLEAR_TEXT}};
+    font-size: 11px;
+    font-weight: 650;
+}
+QPushButton#recentOpenClear:hover {
+    border-color: {{RECENT_CLEAR_HOVER_BORDER}};
+    background-color: {{RECENT_CLEAR_HOVER_BG}};
+    color: {{CONTROL_DANGER}};
+}
+QPushButton#recentOpenClear:disabled {
+    border-color: transparent;
+    background-color: transparent;
+    color: {{RECENT_CLEAR_DISABLED_TEXT}};
+}
+QLabel#recentOpenEmptyTitle {
+    background-color: transparent;
+    color: {{CONTROL_TEXT}};
+    font-size: 14px;
+    min-height: 20px;
+}
+QLabel#recentOpenEmptyCopy {
+    background-color: transparent;
+    color: #64748b;
+    font-size: 12px;
+    min-height: 16px;
+}

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt
 from PyQt5.QtGui import QColor, QImage, QPainter
@@ -59,6 +58,7 @@ from tests.ui.test_ultraview_page import (
     _select_card,
     _send_mouse_move,
 )
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def _refresh(page) -> None:
@@ -352,7 +352,7 @@ def test_mode_and_panel_buttons_render_start_and_end_pixels(qtbot, qapp):
     end = QColor(image.pixelColor(button.width() - 9, button.height() - 9))
     assert start.blue() >= start.red()
     assert end.blue() >= end.red()
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     assert "UV_SELECTED_WASH" in qss
     del host
 

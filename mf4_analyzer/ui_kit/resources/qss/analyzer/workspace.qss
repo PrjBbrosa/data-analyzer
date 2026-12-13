@@ -1,0 +1,25 @@
+
+/* Collapsible side panels: transparent host; SidePanelStrip paints a
+   white rounded pill and blue chevron in Python for crisp corners. */
+QFrame#sidePanelStrip {
+    background-color: transparent;
+    border: none;
+}
+QFrame#sidePanelStrip[side="right"] {
+    border: none;
+}
+QFrame#sidePanelStrip:hover {
+    background-color: transparent;
+}
+QFrame#peekOverlay {
+    background-color: #ffffff;
+    border: 1px solid #d3d8df;
+    border-radius: 10px;
+}
+
+/* Frame seams (Rule B): anchor the bottom bands so View tab + hint are not floating. */
+QFrame#chartHintBar { border-top: 1px solid #d3dbe6; }
+QWidget#viewTabBar { border: none; }
+
+/* Central tray backdrop — the three rounded panels float on this. */
+QWidget#centralTray { background-color: {{SURFACE_DISABLED_BG}}; }

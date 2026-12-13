@@ -26,13 +26,14 @@ from PyQt5.QtWidgets import (
 )
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
+from ...ui_kit.themes.import_feedback import IMPORT_FEEDBACK_COLORS
 
 _LOG = logging.getLogger(__name__)
 
 #: tone -> (icon, color) for the floating notice and its fold animation.
 _TONE_ICONS = {
-    "warn": ("mdi6.alert-circle", "#b45309"),
-    "info": ("mdi6.information", "#2563eb"),
+    "warn": ("mdi6.alert-circle", IMPORT_FEEDBACK_COLORS["IMPORT_NOTICE_WARN_INK"]),
+    "info": ("mdi6.information", IMPORT_FEEDBACK_COLORS["IMPORT_INFO_INK"]),
 }
 
 _MAX_WIDTH = 360

@@ -766,9 +766,11 @@ def select_gate(
 
     commands: list[str] = []
     if selected:
-        commands.append(
-            shlex.join([python, "-m", "pytest", *selected, "-q"])
-        )
+        main = [node for node in selected if not node.startswith("tests/acquisition_ui/")]
+        acquisition = [node for node in selected if node.startswith("tests/acquisition_ui/")]
+        for nodes in (main, acquisition):
+            if nodes:
+                commands.append(shlex.join([python, "-m", "pytest", *nodes, "-q"]))
     elif unmapped:
         commands.append(
             "# no focused pytest command; unmapped paths require coordinator inspection"

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -135,12 +136,21 @@ TIMING_FIELDS = (
     "paint_intervals_ms",
     "paint_work_ms",
 )
+_QSS_SOURCE_PATH = "mf4_analyzer/ui_kit/qss_source.py"
+_qss_source = runpy.run_path(str(REPO_ROOT / _QSS_SOURCE_PATH))
 SNAPSHOT_PATHS = (
     "mf4_analyzer/ui_kit/motion.py",
     "mf4_analyzer/ui_kit/widgets/selection_indicator.py",
     "mf4_analyzer/ui_kit/widgets/segmented_choice.py",
     "mf4_analyzer/ui_kit/control_style.py",
-    "mf4_analyzer/ui_kit/style.qss",
+    _QSS_SOURCE_PATH,
+    "mf4_analyzer/ui_kit/stylesheet.py",
+    "mf4_analyzer/ui_kit/icons.py",
+    "mf4_analyzer/ui_kit/ultraview_style.py",
+    *(path.relative_to(REPO_ROOT).as_posix() for path in sorted(
+        (REPO_ROOT / "mf4_analyzer/ui_kit/themes").glob("*.py")
+    )),
+    *(f"{_qss_source['QSS_RESOURCE']}/{name}" for name in _qss_source["QSS_MANIFEST"]),
     "mf4_analyzer/ui/toolbar.py",
     "mf4_analyzer/ui/drawers/batch/method_buttons.py",
     "mf4_analyzer/ui/inspector_sections/contextual_frf.py",

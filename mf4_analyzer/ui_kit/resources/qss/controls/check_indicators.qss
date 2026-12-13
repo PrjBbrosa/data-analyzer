@@ -1,0 +1,26 @@
+
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    background-color: #ffffff;
+}
+QCheckBox::indicator:hover {
+    border-color: {{CONTROL_ACCENT}};
+    background-color: #f8fbff;
+}
+QCheckBox::indicator:checked {
+    border-color: {{CONTROL_ACCENT}};
+    background-color: {{CONTROL_ACCENT}};
+    image: url("{{ICON_CHECKBOX_CHECKED}}");
+}
+QCheckBox::indicator:disabled {
+    border-color: #dfe5ee;
+    background-color: #f5f7fb;
+}
+QCheckBox::indicator:checked:disabled {
+    border-color: #dfe5ee;
+    background-color: #e2e8f0;
+    image: url("{{ICON_CHECKBOX_CHECKED_DISABLED}}");
+}

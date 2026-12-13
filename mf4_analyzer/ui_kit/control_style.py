@@ -10,6 +10,13 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Protocol
 
+from .qss_source import merge_qss_values
+from .themes.batch import BATCH_COLORS
+from .themes.dialogs import DBC_COLORS, EXPRESSION_COLORS
+from .themes.import_feedback import IMPORT_FEEDBACK_COLORS
+from .themes.precision_light import CONTROL_COLORS, CONTROL_ICON_COLORS, SURFACE_COLORS
+from .themes.view_chrome import VIEW_CHROME_COLORS
+
 
 CONTROL_ROLES = (
     "primary",
@@ -20,33 +27,6 @@ CONTROL_ROLES = (
     "choice",
 )
 """The only standard semantic roles for generic action controls."""
-
-CONTROL_COLORS: Mapping[str, str] = MappingProxyType({
-    "CONTROL_ACCENT": "#1769E0",
-    "CONTROL_ACCENT_HI": "#2D7FF9",
-    "CONTROL_ACCENT_DARK": "#135ABD",
-    "CONTROL_ACCENT_BORDER": "#0F5FD2",
-    "CONTROL_ACCENT_WASH": "#EDF5FF",
-    "CONTROL_ACCENT_INK": "#0F3F8F",
-    "CONTROL_SURFACE_TOP": "#FFFFFF",
-    "CONTROL_SURFACE_BOTTOM": "#F8FAFD",
-    "CONTROL_LINE": "#D5DEEA",
-    "CONTROL_LINE_HOVER": "#AFC4DF",
-    "CONTROL_TEXT": "#253247",
-    "CONTROL_TEXT_MUTED": "#64748B",
-    "CONTROL_DANGER": "#B42335",
-    "CONTROL_DANGER_WASH": "#FFF2F3",
-    "CONTROL_DISABLED_BG": "#F3F5F8",
-    "CONTROL_DISABLED_LINE": "#E2E7EE",
-    "CONTROL_ACCENT_LINE_SOFT": "#A9C9F2",
-    "CONTROL_TRACK": "#EEF1F6",
-    "CONTROL_TRACK_LINE": "#DDE3EC",
-    "CONTROL_SELECT_LINE": "#CDD8E8",
-    "CONTROL_TEXT_ON_SELECT": "#12437F",
-    "CONTROL_SELECT_HOVER_TOP": "#F5FAFF",
-    "CONTROL_SELECT_HOVER_BOTTOM": "#D5E8FF",
-})
-"""Canonical control palette; QSS and hand-painted controls read this map."""
 
 CONTROL_HEIGHTS: Mapping[str, int] = MappingProxyType({
     "compact": 24,
@@ -131,94 +111,20 @@ _CONTROL_HEIGHT_QSS_TOKENS = {
     ),
 }
 
-CONTROL_QSS_TOKENS: Mapping[str, str] = MappingProxyType({
-    **CONTROL_COLORS,
-    **_CONTROL_HEIGHT_QSS_TOKENS,
-    # Shared surface colors (3+ sites) and local interaction-state families.
-    # Keep exact RGB values; do not grow an anonymous palette in style.qss.
-    "BATCH_FOOTER_LINK": "#086dda",
-    "BATCH_TOOLBAR_PRESSED_TEXT": "#0f172a",
-    "BATCH_METHOD_PRESSED": "#0f4ea9",
-    "BATCH_METHOD_HOVER_TEXT": "#164d91",
-    "VIEW_MENU_NAME_HOVER": "#164fae",
-    "BATCH_RESULT_SUCCESS": "#168065",
-    "VIEW_MENU_NAME": "#17243a",
-    "VIEW_MENU_ACTION_HOVER_TEXT": "#174f9f",
-    "CHART_EDGE_HOVER_TEXT": "#175db5",
-    "VIEW_MENU_CURRENT_TEXT": "#2259aa",
-    "BATCH_RESULT_SELECTED_TEXT": "#225b9c",
-    "BATCH_METHOD_TEXT": "#335780",
-    "VIEW_MENU_ACTION_TEXT": "#344860",
-    "RECENT_CLEAR_TEXT": "#52677f",
-    "CHART_EDGE_TEXT": "#58708f",
-    "VIEW_MENU_CLOSE_TEXT": "#7a899d",
-    "BATCH_RESULT_WARNING": "#94641b",
-    "VIEW_MENU_ACTION_HOVER_BORDER": "#9eb8df",
-    "BATCH_RESULT_ERROR": "#a44541",
-    "VIEW_MENU_DANGER_HOVER_TEXT": "#a62537",
-    "VIEW_MENU_DISABLED_TEXT": "#a6b0be",
-    "RECENT_CLEAR_DISABLED_TEXT": "#a6b1bf",
-    "CHART_EDGE_HOVER_BORDER": "#a9c5ea",
-    "VIEW_MENU_DANGER_TEXT": "#bf3447",
-    "CHART_EDGE_DISABLED_TEXT": "#c4ceda",
-    "VIEW_MENU_CLOSE_DISABLED_TEXT": "#c5ced8",
-    "POPUP_SCROLL_HANDLE": "#c5d0dc",
-    "VIEW_MENU_ACTION_BORDER": "#c6d2df",
-    "BATCH_METHOD_HOVER_BG": "#d0e4ff",
-    "CHART_EDGE_BORDER": "#d5e0ec",
-    "VIEW_MENU_DANGER_HOVER_BORDER": "#d88691",
-    "BATCH_RESULT_LIST_BORDER": "#dce7f5",
-    "VIEW_MENU_CURRENT_BG": "#dce9ff",
-    "VIEW_MENU_DISABLED_BORDER": "#dde4ec",
-    "VIEW_MENU_CLOSE_HOVER_BORDER": "#dfa0a9",
-    "RECENT_CLEAR_HOVER_BORDER": "#dfabb2",
-    "CHART_EDGE_PRESSED_BG": "#dfeeff",
-    "VIEW_MENU_DANGER_BORDER": "#e2aeb5",
-    "VIEW_MENU_CLOSE_FOCUS_BORDER": "#e5a8b0",
-    "CHANNEL_TABLE_SELECTED_BG": "#e8f1fb",
-    "BATCH_RESULT_SELECTED_BG": "#e9f2ff",
-    "VIEW_MENU_SELECTED_BG": "#edf4ff",
-    "BATCH_TOOLBAR_HOVER_BG": "#f1f4f8",
-    "VIEW_MENU_DISABLED_BG": "#f2f5f8",
-    "RECENT_CLEAR_HOVER_BG": "#fff4f5",
-    "SURFACE_DISABLED_BG": "#f2f4f7",
-    "SURFACE_MUTED_BORDER": "#d7dee8",
-    "SURFACE_ACTION_BLUE": "#0b73e7",
-    "SURFACE_SELECTED_PALE_BLUE": "#e8f1ff",
-    "SURFACE_WARNING_TEXT": "#b45309",
-    "SURFACE_BLUE_GREY_BORDER": "#d7e2f0",
-    "SURFACE_STRONG_TEXT": "#26344a",
-    "SURFACE_DANGER_BG": "#fff0f2",
-    "SURFACE_DANGER_ACTIVE": "#dc3f52",
-    "SURFACE_COOL_BG": "#edf1f6",
-    "SURFACE_COOL_BORDER": "#dbe4ef",
-    "SURFACE_ACCENT_PALE_BG": "#eaf2ff",
-    "SURFACE_WARNING_BG": "#fffbeb",
-    "SURFACE_WARNING_BORDER": "#fde68a",
-    "SURFACE_WARNING_DARK_TEXT": "#92400e",
-    "SURFACE_DARK_TEXT": "#1e293b",
-    # Expression validation is one rest/hover/ok/error interaction family
-    # (qss-consolidation spec §3.3). Preserve its shipped RGBs while keeping
-    # the stylesheet literal palette at its existing shrink-only floor.
-    "EXPR_CHECK_OK": "#248653",
-    "EXPR_CHECK_OK_BG": "#f5fcf7",
-    "EXPR_CHECK_ERROR": "#ca414b",
-    "EXPR_CHECK_ERROR_BG": "#fff7f7",
-    "EXPR_CHECK_BORDER": "#cdd9e9",
-    "EXPR_CHECK_BG": "#f8faff",
-    "EXPR_CHECK_TEXT": "#516b8b",
-    "EXPR_CHECK_HOVER_BG": "#edf4ff",
-    "EXPR_CHECK_OK_BORDER": "#9ccbb0",
-    "EXPR_CHECK_ERROR_BORDER": "#e3acb1",
-})
-"""QSS placeholders derived from :data:`CONTROL_COLORS` and height tracks."""
+CONTROL_THEME_COLORS: Mapping[str, str] = MappingProxyType(merge_qss_values(
+    CONTROL_COLORS, SURFACE_COLORS, BATCH_COLORS, VIEW_CHROME_COLORS,
+    DBC_COLORS, EXPRESSION_COLORS, IMPORT_FEEDBACK_COLORS, CONTROL_ICON_COLORS,
+))
 
-# Exact interaction accents used by Batch self-painted cards while enabled.
-# Disabled paint must not emit these RGB values — QStyle chrome can disable
-# itself, but hand-drawn title / radio / formula ink does not.
-PAINTED_CARD_ACCENT = "#0b73e7"
-PAINTED_GROUPING_RADIO = "#1769e0"
-PAINTED_GROUPING_TITLE = "#0f56bd"
+CONTROL_QSS_TOKENS: Mapping[str, str] = MappingProxyType(merge_qss_values(
+    CONTROL_THEME_COLORS, _CONTROL_HEIGHT_QSS_TOKENS,
+))
+"""Compatibility export of QSS colors and independent height tracks."""
+
+# Exact accents consumed by Batch's hand-painted previews.
+PAINTED_CARD_ACCENT = SURFACE_COLORS["SURFACE_ACTION_BLUE"]
+PAINTED_GROUPING_RADIO = CONTROL_COLORS["CONTROL_ACCENT"]
+PAINTED_GROUPING_TITLE = BATCH_COLORS["BATCH_PAINTED_GROUPING_TITLE"]
 
 
 def _parse_hex_rgb(color: str) -> tuple[int, int, int]:

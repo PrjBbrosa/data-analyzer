@@ -1,0 +1,27 @@
+"""Independent colors for file import badges, their flash and notice cards."""
+from types import MappingProxyType
+
+
+IMPORT_FEEDBACK_COLORS = MappingProxyType({
+    "IMPORT_BADGE_WARN_INK": "#956b37",
+    "IMPORT_BADGE_IDLE_INK": "#899db5",
+    "IMPORT_INFO_INK": "#2563eb",
+    "IMPORT_NOTICE_WARN_INK": "#b45309",
+    "IMPORT_BADGE_WARN_FLASH_BG": "#ffefc7",
+    "IMPORT_BADGE_WARN_FLASH_LINE": "#e0c07a",
+    "IMPORT_BADGE_INFO_FLASH_BG": "#dbeafe",
+    "IMPORT_BADGE_INFO_FLASH_LINE": "#93b4ef",
+    "IMPORT_NOTICE_LINE": "#d3dbe6",
+    "IMPORT_NOTICE_WARN_LINE": "#e0c07a",
+    "IMPORT_NOTICE_INFO_LINE": "#a7bfea",
+    "IMPORT_NOTICE_TITLE": "#1f2e44",
+    "IMPORT_NOTICE_SUMMARY": "#405269",
+    "IMPORT_NOTICE_FOLD_TEXT": "#556378",
+    "IMPORT_NOTICE_FOLD_HOVER_BG": "#eef2f7",
+    "IMPORT_NOTICE_DETAILS_WARN_TEXT": "#8a4b00",
+    "IMPORT_NOTICE_DETAILS_WARN_BG": "#ffefc7",
+    "IMPORT_NOTICE_DETAILS_WARN_HOVER_BG": "#f0d7aa",
+    "IMPORT_NOTICE_DETAILS_INFO_TEXT": "#315c98",
+    "IMPORT_NOTICE_DETAILS_INFO_BG": "#e8f0ff",
+    "IMPORT_NOTICE_DETAILS_INFO_HOVER_BG": "#dbeafe",
+})

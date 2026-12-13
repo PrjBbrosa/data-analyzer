@@ -1,0 +1,10 @@
+QToolButton#fileRowDbc {
+    min-height: 0px;
+    border-radius: 4px;
+    padding: 0px 6px;
+    font-size: 11px;
+    color: #475569;
+    background-color: #eef2f7;
+}
+QToolButton#fileRowDbc:hover { background-color: #e2e8f0; }
+QToolButton#fileRowDbc[auto="true"] { color: {{DBC_FILE_AUTO_INK}}; }

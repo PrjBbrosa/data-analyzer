@@ -1,0 +1,177 @@
+
+/* Toolbar */
+Toolbar#surfaceTopBar,
+QWidget#surfaceTopBar {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 8px;
+}
+/* Left action group + logo group: transparent so they sit on the tray band
+ * (no white box; lets the logo embed into the tray). */
+Toolbar QWidget#toolbarLeftGroup,
+Toolbar QWidget#toolbarRightGroup {
+    background-color: transparent;
+    border: none;
+}
+Toolbar QPushButton {
+    min-width: 0;
+    min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
+    padding: 2px 12px;
+}
+/* “打开” stays content-sized (never stretch it to 批处理's 3-character
+ * width). Horizontal padding matches the toolbar row: the 10px hug
+ * left the solid chip looking cramped; 12px is the slight extra air
+ * that still reads narrower than 保存 / 批处理. */
+Toolbar QPushButton[role="primary"] {
+    min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
+    padding: 2px 12px;
+}
+/* Save + Save-As share one secondary chip. Inner controls keep the same
+ * compact height as neighboring toolbar buttons; the caret is not a second
+ * labeled action. */
+Toolbar QWidget#toolbarSaveSplit {
+    background-color: transparent;
+    border: none;
+}
+Toolbar QPushButton#toolbarSaveMain {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    padding-left: 10px;
+    padding-right: 4px;
+    border-right-width: 0;
+}
+Toolbar QPushButton#toolbarSaveCaret {
+    min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
+    padding: 2px 2px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+Toolbar QLabel#toolbarProjectSession {
+    color: {{CONTROL_ACCENT_INK}};
+    background-color: {{CONTROL_ACCENT_WASH}};
+    border: 1px solid {{CONTROL_ACCENT_LINE_SOFT}};
+    border-radius: 8px;
+    padding: 2px 9px;
+    min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
+}
+/* Open + recent-files share one primary chip. Hover/pressed rewrite only
+ * background-color so Qt does not reset the split radii via border:. */
+Toolbar QWidget#toolbarOpenSplit {
+    background-color: transparent;
+    border: none;
+}
+Toolbar QPushButton#toolbarOpenMain {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    padding-left: 10px;
+    padding-right: 4px;
+    border-right-width: 0;
+}
+Toolbar QPushButton#toolbarOpenCaret {
+    min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
+    padding: 2px 2px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-left: 1px solid rgba(255,255,255,0.35);
+}
+Toolbar QPushButton#toolbarOpenMain:hover {
+    background-color: {{CONTROL_ACCENT_HI}};
+}
+Toolbar QPushButton#toolbarOpenMain:pressed {
+    background-color: {{CONTROL_ACCENT_DARK}};
+}
+Toolbar QPushButton#toolbarOpenCaret:hover {
+    background-color: {{CONTROL_ACCENT_HI}};
+    border-left: 1px solid rgba(255,255,255,0.35);
+}
+Toolbar QPushButton#toolbarOpenCaret:pressed {
+    background-color: {{CONTROL_ACCENT_DARK}};
+    border-left: 1px solid rgba(255,255,255,0.35);
+}
+Toolbar QPushButton#toolbarOpenCaret[expanded="true"] {
+    background-color: {{CONTROL_ACCENT_DARK}};
+    border-left-width: 1px;
+    border-left-style: solid;
+    border-left-color: rgba(255,255,255,0.35);
+}
+Toolbar QPushButton[role="panel-toggle"] {
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background-color: transparent;
+}
+Toolbar QPushButton[role="panel-toggle"]:hover {
+    background-color: #f5f7fb;
+    border-color: #dfe5ee;
+}
+Toolbar QPushButton[role="panel-toggle"]:checked {
+    background-color: #e8efff;
+    border-color: {{CONTROL_ACCENT}};
+    border-radius: 3px;
+}
+Toolbar QPushButton[segment="time"],
+Toolbar QPushButton[segment="fft"],
+Toolbar QPushButton[segment="fft_time"],
+Toolbar QPushButton[segment="frf"],
+Toolbar QPushButton[segment="order"] {
+    min-width: 60px;
+    min-height: 24px;
+    margin: 0 1px;
+    padding: 2px 10px;
+    border: none;
+    border-radius: 6px;
+    background-color: transparent;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 700;
+}
+Toolbar QPushButton[segment][compact="true"] {
+    min-width: 28px;
+    padding: 2px 6px;
+}
+Toolbar QPushButton[segment]:hover {
+    background-color: #eef2f7;
+    color: #334155;
+}
+Toolbar QPushButton[segment]:checked {
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_ACCENT_WASH}}
+    );
+    color: {{CONTROL_ACCENT}};
+    /* Base segment rules use border:none; longhands recreate the frame
+     * without the border: shorthand that would zero the 6px radius. */
+    border-width: 1px;
+    border-style: solid;
+    border-color: {{CONTROL_ACCENT_HI}};
+}
+QWidget#modeSegment {
+    padding: 2px;
+    background-color: transparent;
+}
+/* The toolbar has three peer zones: file actions, analysis mode, and
+ * brand/panel controls.  The mode zone is sized by its contents; its two
+ * equal QHBoxLayout gaps place the boundary markers symmetrically rather than
+ * relying on hand-tuned absolute offsets. */
+Toolbar QFrame#toolbarModeZone {
+    background-color: #fbfcff;
+    border-radius: 7px;
+}
+Toolbar QFrame#modeZoneDivider {
+    background-color: #fbfcff;
+    border-left: 1px solid #e2e8f0;
+    border-right: 1px solid #e2e8f0;
+    border-radius: 3px;
+}
+Toolbar QFrame#modeZoneDividerTick {
+    background-color: {{CONTROL_ACCENT_HI}};
+    border: none;
+    border-radius: 2px;
+}
+Toolbar QFrame#modeActiveDot {
+    background-color: #1677ff;
+    border: 1px solid #ffffff;
+    border-radius: 3px;
+}

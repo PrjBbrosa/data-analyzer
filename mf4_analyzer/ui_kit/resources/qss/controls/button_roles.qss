@@ -1,0 +1,230 @@
+
+QPushButton[role="primary"],
+QToolButton[role="primary"] {
+    min-height: {{CONTROL_H_CTA_BUTTON_CONTENT}};
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 {{CONTROL_ACCENT_HI}}, stop: 1 {{CONTROL_ACCENT}}
+    );
+    border-color: {{CONTROL_ACCENT_BORDER}};
+    color: {{CONTROL_SURFACE_TOP}};
+}
+QPushButton[role="primary"]:hover,
+QToolButton[role="primary"]:hover {
+    background-color: {{CONTROL_ACCENT_HI}};
+    border-color: {{CONTROL_ACCENT}};
+}
+QPushButton[role="primary"]:pressed,
+QToolButton[role="primary"]:pressed {
+    background-color: {{CONTROL_ACCENT_DARK}};
+    border-color: {{CONTROL_ACCENT_DARK}};
+}
+QPushButton[role="primary"]:checked,
+QToolButton[role="primary"]:checked {
+    background-color: {{CONTROL_ACCENT}};
+    border-color: {{CONTROL_ACCENT_BORDER}};
+    color: {{CONTROL_SURFACE_TOP}};
+}
+QPushButton[role="primary"]:disabled,
+QToolButton[role="primary"]:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+}
+
+QPushButton[role="secondary"],
+QToolButton[role="secondary"],
+QPushButton[role="accent"],
+QToolButton[role="accent"],
+QPushButton[role="create"],
+QToolButton[role="create"] {
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_ACCENT_WASH}}
+    );
+    border-color: {{CONTROL_ACCENT_LINE_SOFT}};
+    color: {{CONTROL_ACCENT}};
+}
+QPushButton[role="secondary"]:hover,
+QToolButton[role="secondary"]:hover,
+QPushButton[role="accent"]:hover,
+QToolButton[role="accent"]:hover,
+QPushButton[role="create"]:hover,
+QToolButton[role="create"]:hover {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    border-color: {{CONTROL_ACCENT}};
+    color: {{CONTROL_ACCENT_DARK}};
+}
+QPushButton[role="secondary"]:pressed,
+QToolButton[role="secondary"]:pressed,
+QPushButton[role="accent"]:pressed,
+QToolButton[role="accent"]:pressed,
+QPushButton[role="create"]:pressed,
+QToolButton[role="create"]:pressed {
+    background-color: {{CONTROL_TRACK}};
+    border-color: {{CONTROL_ACCENT_LINE_SOFT}};
+}
+QPushButton[role="secondary"]:checked,
+QToolButton[role="secondary"]:checked,
+QPushButton[role="accent"]:checked,
+QToolButton[role="accent"]:checked,
+QPushButton[role="create"]:checked,
+QToolButton[role="create"]:checked {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    border-color: {{CONTROL_ACCENT}};
+    color: {{CONTROL_ACCENT_DARK}};
+}
+QPushButton[role="secondary"]:disabled,
+QToolButton[role="secondary"]:disabled,
+QPushButton[role="accent"]:disabled,
+QToolButton[role="accent"]:disabled,
+QPushButton[role="create"]:disabled,
+QToolButton[role="create"]:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+}
+
+QPushButton[role="quiet"],
+QToolButton[role="quiet"],
+QPushButton[role="icon"],
+QToolButton[role="icon"] {
+    border-color: transparent;
+    background-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QPushButton[role="quiet"]:hover,
+QToolButton[role="quiet"]:hover,
+QPushButton[role="icon"]:hover,
+QToolButton[role="icon"]:hover {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    border-color: {{CONTROL_LINE_HOVER}};
+    color: {{CONTROL_TEXT}};
+}
+QPushButton[role="quiet"]:pressed,
+QToolButton[role="quiet"]:pressed,
+QPushButton[role="icon"]:pressed,
+QToolButton[role="icon"]:pressed {
+    background-color: {{CONTROL_TRACK}};
+    border-color: {{CONTROL_TRACK_LINE}};
+}
+QPushButton[role="quiet"]:checked,
+QToolButton[role="quiet"]:checked,
+QPushButton[role="icon"]:checked,
+QToolButton[role="icon"]:checked {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    border-color: {{CONTROL_SELECT_LINE}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}
+QPushButton[role="quiet"]:disabled,
+QToolButton[role="quiet"]:disabled,
+QPushButton[role="icon"]:disabled,
+QToolButton[role="icon"]:disabled {
+    background-color: transparent;
+    border-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+}
+
+/* Icon roles deliberately have no fixed outer size: a 24px/28px caller
+ * geometry stays authoritative. These values are calibrated against the real
+ * 16px-icon QToolButton style hint: its fixed 24px host stays 24×24 and no
+ * longer clips because the hint asks for 29×27. */
+QPushButton[role="icon"],
+QToolButton[role="icon"] {
+    min-width: {{CONTROL_H_ICON_HINT_CONTENT}};
+    min-height: {{CONTROL_H_ICON_HINT_CONTENT}};
+    padding: 0;
+}
+
+QPushButton[role="danger"],
+QToolButton[role="danger"],
+QPushButton[role="destructive"],
+QToolButton[role="destructive"] {
+    color: {{CONTROL_DANGER}};
+    border-color: {{CONTROL_DANGER}};
+    background-color: {{CONTROL_SURFACE_TOP}};
+}
+QPushButton[role="danger"]:hover,
+QToolButton[role="danger"]:hover,
+QPushButton[role="destructive"]:hover,
+QToolButton[role="destructive"]:hover {
+    background-color: {{CONTROL_DANGER_WASH}};
+    border-color: {{CONTROL_DANGER}};
+}
+QPushButton[role="danger"]:pressed,
+QToolButton[role="danger"]:pressed,
+QPushButton[role="destructive"]:pressed,
+QToolButton[role="destructive"]:pressed {
+    background-color: {{CONTROL_DANGER_WASH}};
+    border-color: {{CONTROL_DANGER}};
+}
+QPushButton[role="danger"]:checked,
+QToolButton[role="danger"]:checked,
+QPushButton[role="destructive"]:checked,
+QToolButton[role="destructive"]:checked {
+    background-color: {{CONTROL_DANGER_WASH}};
+    border-color: {{CONTROL_DANGER}};
+    color: {{CONTROL_DANGER}};
+}
+QPushButton[role="danger"]:disabled,
+QToolButton[role="danger"]:disabled,
+QPushButton[role="destructive"]:disabled,
+QToolButton[role="destructive"]:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+}
+
+QPushButton[role="choice"],
+QToolButton[role="choice"] {
+    background-color: transparent;
+    border-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QPushButton[role="choice"]:hover,
+QToolButton[role="choice"]:hover {
+    background-color: {{CONTROL_TRACK}};
+    border-color: {{CONTROL_TRACK_LINE}};
+    color: {{CONTROL_TEXT}};
+}
+QPushButton[role="choice"]:pressed,
+QToolButton[role="choice"]:pressed {
+    background-color: {{CONTROL_TRACK}};
+    border-color: {{CONTROL_SELECT_LINE}};
+}
+QPushButton[role="choice"]:checked,
+QToolButton[role="choice"]:checked {
+    background-color: {{CONTROL_SURFACE_TOP}};
+    border-color: {{CONTROL_SELECT_LINE}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}
+QPushButton[role="choice"]:disabled,
+QToolButton[role="choice"]:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+}
+
+/* An explicit helper size is an opt-in track override.  Role defaults above
+ * still keep an unannotated primary on cta and ordinary actions on base. */
+QPushButton[controlSize="compact"],
+QToolButton[controlSize="compact"] {
+    min-height: {{CONTROL_H_COMPACT_STANDARD_BUTTON_CONTENT}};
+}
+QPushButton[controlSize="base"],
+QToolButton[controlSize="base"] {
+    min-height: {{CONTROL_H_BASE_BUTTON_CONTENT}};
+}
+QPushButton[controlSize="cta"],
+QToolButton[controlSize="cta"] {
+    min-height: {{CONTROL_H_CTA_BUTTON_CONTENT}};
+}
+/* Icon-only QToolButtons have additional Qt icon chrome in their size hint.
+ * Keep the calibrated 19px floor so fixed 24px and 28px callers remain
+ * authoritative without clipping their 16px glyphs. */
+QPushButton[role="icon"][controlSize="compact"],
+QToolButton[role="icon"][controlSize="compact"] {
+    min-width: {{CONTROL_H_ICON_HINT_CONTENT}};
+    min-height: {{CONTROL_H_ICON_HINT_CONTENT}};
+    padding: 0;
+}

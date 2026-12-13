@@ -28,12 +28,12 @@ Pitfalls copied from spec §5.1 (2026-08-15-qss-consolidation-spec):
 from __future__ import annotations
 
 import ast
+import runpy
 import re
 from collections.abc import Iterator
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-STYLE_QSS_PATH = REPO_ROOT / "mf4_analyzer" / "ui_kit" / "style.qss"
 PACKAGE_ROOT = REPO_ROOT / "mf4_analyzer"
 
 _COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
@@ -48,14 +48,10 @@ _MASK_CALL_RE = re.compile(
 )
 
 
-def style_qss_path() -> Path:
-    """Return the production ``style.qss`` path."""
-    return STYLE_QSS_PATH
-
-
-def load_style_qss() -> str:
-    """Read ``mf4_analyzer/ui_kit/style.qss`` as UTF-8."""
-    return STYLE_QSS_PATH.read_text(encoding="utf-8")
+# Load by path so inventory and query scripts can run without Qt installed.
+_source = runpy.run_path(str(PACKAGE_ROOT / "ui_kit" / "qss_source.py"))
+load_style_qss = _source["read_qss_template"]
+iter_style_fragments = _source["iter_qss_fragments"]
 
 
 def strip_qss_comments(text: str) -> str:
@@ -72,7 +68,7 @@ def neutralize_qss_tokens(text: str) -> str:
     return _TOKEN_RE.sub("__TOKEN__", text)
 
 
-def mask_qss_url_and_gradient_parens(text: str) -> str:
+def mask_qss_url_and_gradient_parens(text: str, *, preserve_offsets=False) -> str:
     """Replace ``url(...)`` and Qt gradient calls with a placeholder.
 
     Inner commas and ``stop:`` must not participate in selector splitting.
@@ -87,8 +83,8 @@ def mask_qss_url_and_gradient_parens(text: str) -> str:
             break
         out.append(text[i:match.start()])
         close_at = _closing_paren_index(text, match.end() - 1)
-        out.append("__MASKED_CALL__")
         i = len(text) if close_at is None else close_at + 1
+        out.append(_blank(text[match.start():i]) if preserve_offsets else "__MASKED_CALL__")
     return "".join(out)
 
 
@@ -140,6 +136,29 @@ def iter_qss_rule_blocks(text: str | None = None) -> Iterator[tuple[str, str]]:
         selector = match.group(1).strip()
         if selector:
             yield selector, match.group(2)
+
+
+def _blank(text: str) -> str:
+    return "".join("\n" if char == "\n" else " " for char in text)
+
+
+def iter_located_qss_rules(text: str) -> Iterator[tuple[int, str, str]]:
+    """Yield fragment-local selector lines and original declarations."""
+    prepared = _COMMENT_RE.sub(lambda match: _blank(match.group()), text)
+    if "/*" in prepared or "*/" in prepared:
+        raise ValueError("unclosed or unmatched comment")
+    prepared = _TOKEN_RE.sub(lambda match: _blank(match.group()), prepared)
+    prepared = mask_qss_url_and_gradient_parens(prepared, preserve_offsets=True)
+    cursor = 0
+    for match in _BLOCK_RE.finditer(prepared):
+        group = match.group(1)
+        if prepared[cursor:match.start()].strip() or not group.strip() or ";" in group:
+            raise ValueError("incomplete rule or selector")
+        start = match.start(1) + len(group) - len(group.lstrip())
+        yield text.count("\n", 0, start) + 1, group.strip(), text[match.start(2):match.end(2)]
+        cursor = match.end()
+    if prepared[cursor:].strip():
+        raise ValueError("incomplete rule or selector")
 
 
 def duplicate_selector_counts(text: str | None = None) -> dict[str, int]:

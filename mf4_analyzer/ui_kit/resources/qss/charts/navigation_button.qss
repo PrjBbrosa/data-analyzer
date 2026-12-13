@@ -1,0 +1,4 @@
+#chartToolbar QToolButton[navActive="true"] {
+    background-color: #e8efff;
+    border-color: {{CONTROL_ACCENT}};
+}

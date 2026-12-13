@@ -1,0 +1,369 @@
+
+/* ============ Inspector ============ */
+Inspector {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 7px;
+}
+QScrollArea#inspectorScroll {
+    border: none;
+    background-color: transparent;
+}
+QScrollArea#inspectorScroll > QWidget > QWidget {
+    background-color: transparent;
+}
+QWidget#inspectorScrollBody {
+    background-color: #fafbfc;
+    border: none;
+}
+Inspector QWidget[inspectorFieldHost="true"] {
+    background-color: transparent;
+}
+
+/* QGroupBox: no frame. Separation comes from a 12/600 title with a
+ * 1px hairline underline (R3 #3-B compactification). The underline
+ * replaces the heavier 13/700 typography while keeping enough air
+ * between the underline and the first control row. */
+Inspector QGroupBox {
+    margin-top: 6px;
+    padding: 18px 2px 8px;
+    border: none;
+    border-radius: 0;
+    background-color: transparent;
+    font-weight: 600;
+}
+/* 坐标轴设置: drop the 2px right padding so the fluid range editors line up
+ * with the card's form fields (色图 / 信号) on the right edge. */
+Inspector QGroupBox#axisSettingsGroup {
+    padding-right: 0;
+}
+/* Title-less 谱参数 / 时频参数 group nested inside a _CollapsibleParamSection:
+ * the section header already renders the title, so drop the empty title band
+ * (6px margin + 18px top padding) and carry a hairline divider above the
+ * expanded detail fields — matches docs/mockups/tf-params-merged-section.html. */
+Inspector QGroupBox#paramsSectionBody {
+    margin-top: 0;
+    padding-top: 9px;
+    border-top: 1px solid #dfe5ee;
+}
+/* The merged preset/params section sits inside the lower params card.
+ * Its wrapper widgets must not repaint the global QWidget/QFrame white or
+ * base-gray surfaces over that card; leave the card surface visible through
+ * the header, persistent preset strip, and expanded body. */
+Inspector QWidget#inspectorParamSection,
+Inspector QWidget#inspectorParamHeader,
+Inspector QWidget#inspectorParamPersistentHost,
+Inspector QWidget#inspectorPresetBar,
+Inspector QFrame#inspectorParamBody {
+    background-color: transparent;
+}
+Inspector QToolButton#inspectorCollapser {
+    text-align: left;
+    padding: 4px 6px;
+    font-weight: 600;
+    color: #111827;
+    border: none;
+    background-color: transparent;
+}
+Inspector QToolButton#inspectorCollapser:checked,
+Inspector QToolButton#inspectorCollapser:pressed {
+    color: #111827;
+}
+Inspector QToolButton#inspectorCollapser:hover {
+    background-color: #eef2f7;
+}
+Inspector QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    left: 0;
+    right: 0;
+    padding: 2px 0 6px 0;
+    color: #111827;
+    font-size: 12px;
+    font-weight: 600;
+    background-color: transparent;
+    border-bottom: 1px solid #dfe5ee;
+}
+
+/* The same underline rhythm for our custom group-header rows
+ * (QFrame#inspectorGroupHeader) so the visual matches across the
+ * native QGroupBox flavour and the QFrame-with-button flavour used
+ * when a group title needs an inline action button (R3 #9). */
+Inspector QFrame#inspectorGroupHeader {
+    border: none;
+    border-bottom: 1px solid #dfe5ee;
+    background-color: transparent;
+    padding: 2px 0;
+}
+Inspector QFrame#inspectorGroupHeader QLabel#inspectorGroupTitle {
+    color: #111827;
+    font-size: 12px;
+    font-weight: 600;
+    background-color: transparent;
+}
+
+/* 2026-04-26 R3 紧凑化 fix-2:
+ * The sig-card QFrames (fftSignalCard / orderSignalCard / fftTimeSignalCard)
+ * are wrappers that group "分析信号" / "信号源" header + fields. They now render
+ * as white inner cards on the neutral Inspector body, while preserving the
+ * paired object-name rule required by the wrapper-QFrame lesson.
+ */
+Inspector QFrame#fftSignalCard,
+Inspector QFrame#orderSignalCard,
+Inspector QFrame#fftTimeSignalCard {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 6px;
+    padding: 0;
+}
+
+/* 2026-06-22 卡片重组: timeDomainSettingsCard is now a TRANSPARENT outer host
+ * that stacks the persistent top (which owns the two white cards below) and
+ * the time contextual (「绘图」). The white surfaces moved to the inner
+ * timeXaxisCard / timeRangeFilterCard so the two settings cards read as
+ * independent panels instead of one combined block. */
+Inspector QFrame#timeDomainSettingsCard {
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
+    padding: 0;
+}
+
+/* The two independent time-domain settings cards: ① 横坐标 and
+ * ② 时间范围·滤波. Same white-card treatment as the analysis sig-cards. */
+Inspector QFrame#timeXaxisCard,
+Inspector QFrame#timeRangeFilterCard {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 6px;
+    padding: 0;
+}
+
+Inspector QFrame#xaxisDropHint {
+    background-color: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 4px;
+}
+
+Inspector QLabel#xaxisDropHintText {
+    color: #1f3f77;
+    font-size: 11px;
+    background-color: transparent;
+}
+
+Inspector QWidget#timeXaxisGroup {
+    background-color: transparent;
+}
+
+Inspector QToolButton#xaxisDropHintRestore {
+    font-size: 11px;
+    padding: 1px 5px;
+    min-height: 16px;
+}
+
+Inspector QToolButton#xaxisDropHintClose {
+    background-color: transparent;
+    border: none;
+    border-radius: 3px;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0;
+}
+
+Inspector QToolButton#xaxisDropHintClose:hover {
+    background-color: #dbeafe;
+    color: #1f3f77;
+}
+
+Inspector QWidget#timeRangeToggleRow,
+Inspector QWidget#inspectorPairField {
+    background-color: transparent;
+    border: none;
+}
+
+/* 2026-06-13 分析信号/谱参数 split: each analysis contextual is now a
+ * transparent host for two stacked, full-width cards — the white
+ * analysis-signal card (sig_card) on top and the white parameter card
+ * (params_card) below, separated by an 8px #f5f7fb gutter (root spacing).
+ * The visible borders/backdrops live on those two cards so they read as two
+ * independent panels instead of the old card-inside-a-card; dropping the
+ * outer border also lets the analysis-signal card span the pane edge-to-edge
+ * (the wider frame the user asked for). */
+QWidget#fftContextual,
+QWidget#fftTimeContextual,
+QWidget#orderContextual,
+QWidget#frfContextual {
+    border: none;
+    background-color: transparent;
+}
+
+/* Lower parameter panel (谱参数 / 时频参数 + 坐标轴设置 + 预设 + action). */
+Inspector QFrame#fftParamsCard,
+Inspector QFrame#fftTimeParamsCard,
+Inspector QFrame#orderParamsCard,
+Inspector QFrame#frfSignalCard,
+Inspector QFrame#frfParamsCard,
+Inspector QFrame#frfDisplayCard,
+Inspector QFrame#frfFactsCard,
+Inspector QFrame#fftFactsCard,
+Inspector QFrame#fftTimeFactsCard,
+Inspector QFrame#orderFactsCard {
+    background-color: #ffffff;
+    border: 1px solid #dbe2eb;
+    border-radius: 6px;
+}
+
+/* Resident 有效事实 block (spec §5.3/§13): read-only measured numbers plus
+ * whatever the numeric core warned about. Stale = the compute parameters
+ * moved on but nothing was recomputed, so the numbers stay readable and only
+ * drop to the project's existing muted token. The warning list reuses the
+ * batch preview's amber trio (batchPreviewWarnings) — same meaning, same
+ * colours, no new token. */
+Inspector QLabel#frfEffectiveFacts,
+Inspector QLabel#fftEffectiveFacts,
+Inspector QLabel#fftTimeEffectiveFacts,
+Inspector QLabel#orderEffectiveFacts {
+    color: #334155;
+    font-size: 11px;
+    background: transparent;
+}
+Inspector QLabel#frfFactsPlaceholder,
+Inspector QLabel#fftFactsPlaceholder,
+Inspector QLabel#fftTimeFactsPlaceholder,
+Inspector QLabel#orderFactsPlaceholder {
+    color: #94a3b8;
+    font-size: 11px;
+    background: transparent;
+}
+Inspector QLabel#frfEffectiveFacts[factsState="stale"],
+Inspector QLabel#fftEffectiveFacts[factsState="stale"],
+Inspector QLabel#fftTimeEffectiveFacts[factsState="stale"],
+Inspector QLabel#orderEffectiveFacts[factsState="stale"] {
+    color: #94a3b8;
+}
+Inspector QFrame#frfFactsCard QLabel[factsRole="warning"],
+Inspector QFrame#fftFactsCard QLabel[factsRole="warning"],
+Inspector QFrame#fftTimeFactsCard QLabel[factsRole="warning"],
+Inspector QFrame#orderFactsCard QLabel[factsRole="warning"] {
+    background-color: {{SURFACE_WARNING_BG}};
+    border: 1px solid {{SURFACE_WARNING_BORDER}};
+    border-radius: 6px;
+    color: {{SURFACE_WARNING_DARK_TEXT}};
+    padding: 6px 10px;
+    font-size: 11px;
+}
+/* A stale warning describes numbers that are no longer current, so it drops
+ * out of the live amber alongside the facts it belongs to — otherwise it
+ * keeps competing for attention with whatever the next run reports. */
+Inspector QFrame#frfFactsCard QLabel[factsRole="warning"][factsState="stale"],
+Inspector QFrame#fftFactsCard QLabel[factsRole="warning"][factsState="stale"],
+Inspector QFrame#fftTimeFactsCard QLabel[factsRole="warning"][factsState="stale"],
+Inspector QFrame#orderFactsCard QLabel[factsRole="warning"][factsState="stale"] {
+    background-color: #f8fafc;
+    border-color: #e2e8f0;
+    color: #94a3b8;
+}
+
+Inspector QLabel#frfDelayRetention {
+    color: #64748b;
+    font-size: 11px;
+    background: transparent;
+    padding-left: 88px;
+}
+
+Inspector QLabel#frfSisoBadge {
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 700;
+    background: transparent;
+}
+Inspector QFrame#frfSignalRow,
+Inspector QFrame#frfSystemFlow {
+    border: none;
+    background: transparent;
+}
+Inspector QLabel#frfSignalRole {
+    min-width: 44px;
+    color: #1f2937;
+    font-weight: 700;
+    background: transparent;
+}
+Inspector QLabel#frfInputDot { color: #2563eb; background: transparent; }
+Inspector QLabel#frfOutputDot { color: #f97316; background: transparent; }
+Inspector QLabel#frfFlowInput,
+Inspector QLabel#frfFlowOutput {
+    color: #64748b;
+    font-size: 11px;
+    background: transparent;
+}
+Inspector QLabel#frfFlowArrow {
+    color: {{CONTROL_ACCENT}};
+    font-size: 15px;
+    font-weight: 700;
+    background: transparent;
+}
+Inspector QLabel#frfFlowBlock {
+    min-height: 28px;
+    padding: 2px 6px;
+    border: 1px solid #9cbbe9;
+    border-radius: 6px;
+    background: #f5f8ff;
+    color: #245aa5;
+    font-size: 11px;
+    font-weight: 700;
+}
+/* The mapping swap is a textual action, not icon-only toolbar chrome.
+ * Its own height floor must win over the compact [role="tool"] rule. */
+Inspector QPushButton[role="frf-swap"] {
+    min-height: 19px;
+    padding: 1px 8px;
+}
+
+/* The axis-settings grid is always hosted inside the params_card, so
+ * its blank cells stay transparent and let the white card show through —
+ * no separate white table rows over the panel. */
+Inspector QWidget#axisRow,
+Inspector QWidget#axisRowLine,
+Inspector QWidget#axisAutoCell,
+Inspector QWidget#axisRangeHost,
+Inspector QWidget#axisRangeSummaryPage,
+Inspector QWidget#axisManualRangePage,
+Inspector QWidget#axisUnitLine,
+Inspector QWidget#axisHeaderRow,
+Inspector QWidget#axisHeaderRange {
+    background-color: transparent;
+}
+/* 自动 / 最小 / 最大 column headers above the axis grid — muted + small. */
+Inspector QLabel[axisHeader="true"] {
+    color: #97a1b2;
+    font-size: 11px;
+    font-weight: 500;
+    background-color: transparent;
+}
+
+/* Inspector numeric fields are typed inputs, not stepper controls. Keep
+ * QComboBox drop-down arrows above; only spinbox stepper chrome is
+ * removed. Selectors are scoped to [compact="true"] (Wave 5, P8-O1) so
+ * the global rules above and these Inspector overrides are gated by the
+ * same dynamic property — see compact_spinbox.no_buttons / __init__. */
+Inspector QSpinBox[compact="true"],
+Inspector QDoubleSpinBox[compact="true"] {
+    padding-right: 8px;
+}
+Inspector QSpinBox[compact="true"]::up-button,
+Inspector QDoubleSpinBox[compact="true"]::up-button,
+Inspector QSpinBox[compact="true"]::down-button,
+Inspector QDoubleSpinBox[compact="true"]::down-button {
+    width: 0;
+    border: none;
+    image: none;
+}
+Inspector QSpinBox[compact="true"]::up-arrow,
+Inspector QDoubleSpinBox[compact="true"]::up-arrow,
+Inspector QSpinBox[compact="true"]::down-arrow,
+Inspector QDoubleSpinBox[compact="true"]::down-arrow {
+    image: none;
+    width: 0;
+    height: 0;
+}

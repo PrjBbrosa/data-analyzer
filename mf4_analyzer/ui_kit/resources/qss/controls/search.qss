@@ -1,0 +1,48 @@
+/* Search is an input-family semantic, not a separate height family.  Named
+ * search selectors retain their local colour/chrome only and must resolve to
+ * this same base content height. Side icon buttons are child QToolButtons
+ * owned by SearchField (not Qt stock clear / addAction widgets). */
+QLineEdit[role="search"] {
+    min-height: {{CONTROL_H_BASE_INPUT_CONTENT}};
+    padding-left: 4px;
+    padding-right: 4px;
+}
+QToolButton#searchFieldIconButton {
+    background: transparent;
+    border: none;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+    min-height: 0;
+    max-width: 18px;
+    max-height: 18px;
+}
+QToolButton#searchFieldIconButton:hover,
+QToolButton#searchFieldIconButton:pressed,
+QToolButton#searchFieldIconButton:checked,
+QToolButton#searchFieldIconButton:disabled {
+    background: transparent;
+    border: none;
+    color: inherit;
+}
+/* QDialog#id QToolButton is (1,0,2) and otherwise paints SearchField's
+ * 18px magnifier as a white 8px chip. Attribute + descendant ID is (1,1,2). */
+QLineEdit[role="search"] QToolButton#searchFieldIconButton {
+    min-width: 0;
+    max-width: 18px;
+    min-height: 0;
+    max-height: 18px;
+    padding: 0;
+    margin: 0;
+    border-width: 0px;
+    border-style: none;
+    border-radius: 0;
+    background-color: transparent;
+}
+QLineEdit[role="search"] QToolButton#searchFieldIconButton:hover,
+QLineEdit[role="search"] QToolButton#searchFieldIconButton:pressed,
+QLineEdit[role="search"] QToolButton#searchFieldIconButton:checked,
+QLineEdit[role="search"] QToolButton#searchFieldIconButton:disabled {
+    background-color: transparent;
+    border-color: transparent;
+}

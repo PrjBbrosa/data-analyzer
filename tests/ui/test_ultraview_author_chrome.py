@@ -1,7 +1,6 @@
 """Focused contracts for UltraView's authoring rail and creation popovers."""
 from __future__ import annotations
 
-from pathlib import Path
 
 import pytest
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt
@@ -61,6 +60,7 @@ from mf4_analyzer.ui.ultraview_state import BoardBox, ShapeObject, StickyObject,
 from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
 from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_TITANIUM
 from tests.ui.test_ultraview_page import _Harness, _prepare_free_grid
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def test_creation_rail_is_independent_from_panel_selection_and_starts_disabled(qtbot):
@@ -620,7 +620,7 @@ def test_author_active_hover_and_pressed_keep_blue_wash(qtbot, qapp):
     pressed = _button_image(sticky)
     pressed_color = pressed.pixelColor(2, 2)
     assert pressed_color.blue() >= pressed_color.red()
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     assert 'primaryFill="true"]:hover' in qss
     assert "UV_SELECTED_WASH" in qss
 

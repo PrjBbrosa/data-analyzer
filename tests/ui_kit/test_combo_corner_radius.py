@@ -28,22 +28,20 @@ from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QComboBox, QDialog, QVBoxLayout, QWidget
 
 from mf4_analyzer.ui_kit import load_stylesheet
-from mf4_analyzer.ui_kit.stylesheet import Path as _stylesheet_path_cls  # noqa: F401
+from tests.ui_kit._qss_parse import load_style_qss
 
-import mf4_analyzer.ui_kit.stylesheet as _stylesheet_mod
 
 # 子控件按 padding box 定位（已被 1px 边框内缩一圈），所以它的弧比父框的弧
 # 正好小一个边框宽。实测 7px 会在填充与边框之间留一圈羽化缝，6px 才严丝合缝。
 BORDER_WIDTH_PX = 1
 
-_QSS_PATH = _stylesheet_mod.Path(_stylesheet_mod.__file__).resolve().parent / "style.qss"
 
 _BLOCK_RE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.S)
 _COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
 
 
 def _blocks():
-    text = _COMMENT_RE.sub("", _QSS_PATH.read_text(encoding="utf-8"))
+    text = _COMMENT_RE.sub("", load_style_qss())
     for selectors, body in _BLOCK_RE.findall(text):
         yield selectors.strip(), body
 

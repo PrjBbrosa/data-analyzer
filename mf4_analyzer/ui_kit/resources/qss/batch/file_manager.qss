@@ -1,0 +1,122 @@
+QFrame#BatchInlineFileManager {
+    border: 1px solid {{SURFACE_BLUE_GREY_BORDER}};
+    border-radius: 9px;
+    background-color: #ffffff;
+}
+QLabel#BatchSectionTitle { color: {{SURFACE_STRONG_TEXT}}; font-size: 12px; font-weight: 700; }
+QLabel#BatchSectionNote { color: #94a3b8; font-size: 10px; }
+QLabel#BatchFileFacts { color: #64748b; font-size: 9px; }
+QLabel#BatchFileReadyPill {
+    padding: 3px 7px;
+    border-radius: 9px;
+    color: #5e6e83;
+    background-color: #eef2f7;
+    font-size: 9px;
+    font-weight: 700;
+}
+QLabel#BatchFileReadyPill[status="ready"] {
+    color: #087453;
+    background-color: #e9f8f2;
+}
+QLabel#BatchFileReadyPill[status="error"] {
+    color: {{CONTROL_DANGER}};
+    background-color: {{SURFACE_DANGER_BG}};
+}
+/* The outer frame exclusively paints this rounded surface.  Its touching
+ * children remain transparent so they cannot square off the parent's arc. */
+QWidget#BatchInlineFileManagerBody,
+QListWidget#BatchFileList,
+QListWidget#BatchFileList::viewport,
+QWidget#BatchStructuredFileRow,
+QWidget#BatchFileRowCopy,
+QLabel#BatchFileEmptyState {
+    background-color: transparent;
+}
+QPushButton#BatchFileAddLoaded {
+    min-height: 24px;
+    padding: 3px 8px;
+}
+QWidget#BatchFileDiskSplit {
+    background-color: transparent;
+}
+QPushButton#BatchFileAddDisk {
+    min-height: 24px;
+    padding: 3px 8px;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    border-right-width: 0;
+}
+QPushButton#BatchFileRecent {
+    min-height: 24px;
+    min-width: 0;
+    padding: 3px 2px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+QPushButton#BatchFileAddLoaded {
+    color: #0f56bd;
+    border-color: #bdd2f0;
+    background-color: #f5f8ff;
+}
+QPushButton#BatchFileRowRemove {
+    border: none;
+    border-radius: 6px;
+    color: #64748b;
+    background-color: #f5f7fb;
+    padding: 0;
+}
+QPushButton#BatchFileRowRemove { background-color: transparent; }
+QPushButton#BatchFileRowRemove:hover {
+    color: {{SURFACE_DANGER_ACTIVE}};
+    background-color: {{SURFACE_DANGER_BG}};
+}
+QListWidget#BatchFileList {
+    border: none;
+    border-top: 1px solid {{SURFACE_COOL_BG}};
+    border-radius: 0;
+    outline: none;
+    padding: 4px;
+}
+QLabel#BatchFileEmptyState {
+    border-top: 1px solid {{SURFACE_COOL_BG}};
+    color: #64748b;
+    font-size: 10px;
+}
+QWidget#BatchStructuredFileRow {
+    border-bottom: 1px solid {{SURFACE_COOL_BG}};
+}
+QLabel#BatchFileStateDot { border-radius: 4px; background-color: #f0a100; }
+QLabel#BatchFileStateDot[ready="true"] { background-color: #0ea875; }
+QLabel#BatchFileStateDot[failed="true"] { background-color: {{SURFACE_DANGER_ACTIVE}}; }
+QLabel#BatchFileRowName { color: {{SURFACE_STRONG_TEXT}}; font-size: 10px; font-weight: 700; }
+QLabel#BatchFileRowPath { color: #64748b; font-size: 8px; }
+QLabel#BatchFileRowState { color: #9a6800; font-size: 9px; }
+QLabel#BatchFileRowState[ready="true"] { color: #087453; }
+QLabel#BatchFileRowState[failed="true"] { color: {{CONTROL_DANGER}}; }
+QWidget#BatchFilterSummary {
+    border: 1px solid {{SURFACE_COOL_BORDER}};
+    border-radius: 8px;
+    background-color: #fafbfd;
+}
+QLabel#BatchFilterSummaryTitle {
+    color: {{SURFACE_STRONG_TEXT}};
+    font-size: 11px;
+    font-weight: 700;
+}
+QLabel#BatchFilterSummaryNote { color: #64748b; font-size: 10px; }
+/* Option C soft separator: pale within-card hairline + quiet caption.
+ * Used above optional Batch add-ons (slice / chart stats / preprocessing…). */
+QWidget#BatchOptionalEyebrow {
+    background-color: transparent;
+}
+QWidget#BatchOptionalEyebrowRule {
+    background-color: #eef2f7;
+    border: none;
+}
+QLabel#BatchOptionalEyebrowLabel {
+    color: #94a3b8;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    background-color: transparent;
+}

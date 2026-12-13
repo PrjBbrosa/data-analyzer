@@ -1,0 +1,148 @@
+
+QStatusBar#surfaceStatusBar {
+    background-color: #ffffff;
+    color: #64748b;
+    border: 1px solid #dbe2eb;
+    border-radius: 8px;
+}
+
+QStatusBar#surfaceStatusBar::item {
+    border-width: 0px;
+    border-style: none;
+}
+
+QStatusBar#surfaceStatusBar QLabel#plotRiskLabel {
+    min-height: 20px;
+    max-height: 22px;
+    padding: 1px 8px;
+    margin: 0 4px;
+    border-radius: 5px;
+    font-size: 12px;
+    font-weight: 700;
+    qproperty-alignment: AlignCenter;
+}
+
+QStatusBar#surfaceStatusBar QLabel#plotRiskLabel[riskLevel="warning"] {
+    color: #8a4b00;
+    background-color: #fff7df;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #f0c56a;
+}
+
+QStatusBar#surfaceStatusBar QLabel#plotRiskLabel[riskLevel="danger"] {
+    color: #b42318;
+    background-color: #fef2f2;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #f3a7a0;
+}
+
+QStatusBar#surfaceStatusBar QWidget#computeProgressWidget {
+    background-color: transparent;
+    margin: 0 4px;
+    min-width: 248px;
+    max-width: 520px;
+}
+
+QStatusBar#surfaceStatusBar QLabel#computeProgressLabel {
+    color: #4b5f78;
+    font-size: 12px;
+    font-weight: 600;
+    /* Qt QSS: combined flag values in qproperty-* MUST be quoted. Unquoted
+     * `A | B` fails the WHOLE application stylesheet parse (every widget
+     * falls back to platform defaults) — guarded by
+     * tests/ui_kit/test_stylesheet_parses.py. */
+    qproperty-alignment: 'AlignVCenter | AlignLeft';
+    /* Keep '%' clear of the rounded progress-bar tip (see ComputeProgressWidget
+     * _SPACING / _TEXT_PAD). Vertical padding keeps the glyph descent inside
+     * the label; a contents-rect mask used to shave ~1px off the bottom. */
+    padding-top: 1px;
+    padding-right: 6px;
+    padding-bottom: 2px;
+}
+
+QStatusBar#surfaceStatusBar QProgressBar#computeProgressBar {
+    min-width: 160px;
+    max-width: 160px;
+    min-height: 8px;
+    max-height: 8px;
+    border: 1px solid #c9d8ea;
+    border-radius: 4px;
+    background-color: #eef4fb;
+}
+
+QStatusBar#surfaceStatusBar QProgressBar#computeProgressBar::chunk {
+    border-radius: 4px;
+    background-color: #1a7be8;
+}
+
+QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
+    min-height: 20px;
+    max-height: 22px;
+    padding: 0 8px;
+    background-color: transparent;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #c9d8ea;
+    border-radius: 5px;
+    color: #2a3f5b;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel:disabled {
+    color: #94a3b8;
+    border-color: #e2e8f0;
+}
+
+/* The import dialog is not in the status bar, so the selector above does
+   not apply. QStyleSheetStyle otherwise paints the groove and the chunk
+   the same white as the dialog, and busy cannot be told from 100%. */
+QProgressBar#importProgressBar {
+    border: 1px solid #c9d8ea;
+    border-radius: 4px;
+    background-color: #eef4fb;
+}
+
+QProgressBar#importProgressBar::chunk {
+    border-radius: 3px;
+    background-color: #1a7be8;
+}
+
+QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
+    min-height: 20px;
+    max-height: 22px;
+    padding: 0 7px;
+    background-color: transparent;
+    border: none;
+    border-radius: 5px;
+    color: #111827;
+    font-weight: 700;
+}
+
+QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover {
+    background-color: #f5f7fb;
+}
+
+QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:pressed {
+    background-color: #eef2f7;
+}
+
+/* 软件说明 icon, left of the version/update affordance. */
+QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton {
+    min-height: 20px;
+    max-height: 22px;
+    padding: 0 5px;
+    background-color: transparent;
+    border: none;
+    border-radius: 5px;
+}
+
+QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:hover {
+    background-color: #f5f7fb;
+}
+
+QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:pressed {
+    background-color: #eef2f7;
+}

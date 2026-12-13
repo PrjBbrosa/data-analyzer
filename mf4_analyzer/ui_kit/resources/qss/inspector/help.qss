@@ -1,0 +1,48 @@
+
+/* Right-aligned '?  使用说明' link at the bottom of each analysis panel. */
+QFrame#inspectorHelpRow {
+    background: transparent;
+}
+
+QPushButton#inspectorHelpLink {
+    background: transparent;
+    border: none;
+    padding: 2px 8px;
+    color: #5b6472;
+    font-size: 12px;
+    text-align: right;
+}
+
+QPushButton#inspectorHelpLink QLabel#inspectorHelpMark,
+QPushButton#inspectorHelpLink QLabel#inspectorHelpText {
+    background: transparent;
+    color: #5b6472;
+    font-size: 12px;
+}
+
+QPushButton#inspectorHelpLink QLabel#inspectorHelpMark {
+    /* Latin '?' sits high against CJK cap-height; nudge it down. */
+    padding-top: 2px;
+    padding-right: 0;
+    padding-bottom: 0;
+    padding-left: 0;
+}
+
+QPushButton#inspectorHelpLink:hover {
+    color: #2563eb;
+    text-decoration: underline;
+}
+
+QPushButton#inspectorHelpLink:hover QLabel#inspectorHelpMark,
+QPushButton#inspectorHelpLink:hover QLabel#inspectorHelpText {
+    color: #2563eb;
+}
+
+QPushButton#inspectorHelpLink:pressed {
+    color: #1d4ed8;
+}
+
+QPushButton#inspectorHelpLink:pressed QLabel#inspectorHelpMark,
+QPushButton#inspectorHelpLink:pressed QLabel#inspectorHelpText {
+    color: #1d4ed8;
+}

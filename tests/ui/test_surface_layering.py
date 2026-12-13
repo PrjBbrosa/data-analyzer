@@ -1,4 +1,3 @@
-from pathlib import Path
 import re
 
 from PyQt5.QtCore import Qt
@@ -12,14 +11,14 @@ from mf4_analyzer.ui.side_panels import SidePanelStrip
 from mf4_analyzer.ui_kit.control_style import CONTROL_QSS_TOKENS
 from mf4_analyzer.ui_kit.icons import render_qss_template
 from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_QSS_TOKENS
+from tests.ui_kit._qss_parse import load_style_qss
 
 
-QSS_PATH = Path("mf4_analyzer/ui_kit/style.qss")
 
 
 def _rendered_qss():
     return render_qss_template(
-        QSS_PATH.read_text(encoding="utf-8"),
+        load_style_qss(),
         {**CONTROL_QSS_TOKENS, **ULTRAVIEW_QSS_TOKENS},
     )
 
@@ -129,7 +128,7 @@ def test_surface_global_scrollbars_are_slim_and_quiet():
 
 
 def test_surface_mode_segment_has_no_outer_border():
-    qss = QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     block = _qss_block(qss, "QWidget#modeSegment")
 
     assert "border:" not in block
@@ -137,7 +136,7 @@ def test_surface_mode_segment_has_no_outer_border():
 
 
 def test_surface_mode_buttons_use_readable_centered_type():
-    qss = QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     match = re.search(
         r'Toolbar QPushButton\[segment="time"\],\s*'
         r'Toolbar QPushButton\[segment="fft"\],\s*'
@@ -198,7 +197,7 @@ def test_surface_file_area_is_outer_card_aligned_with_channel_card(qapp, qtbot):
         assert file_area.geometry().x() == channel_card.geometry().x()
         assert file_area.geometry().width() == channel_card.geometry().width()
 
-        qss = QSS_PATH.read_text(encoding="utf-8")
+        qss = load_style_qss()
         file_area_block = _qss_block(qss, "QWidget#fileArea")
         assert "background-color: #ffffff;" in file_area_block
         assert "border: 1px solid #dbe2eb;" in file_area_block
@@ -218,7 +217,7 @@ def test_surface_collapsed_rails_use_compact_affordance_widths():
 
 
 def test_surface_side_panel_strip_is_transparent_host_for_pill():
-    qss = QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     block = _qss_block(qss, "QFrame#sidePanelStrip")
     hover = _qss_block(qss, "QFrame#sidePanelStrip:hover")
@@ -233,7 +232,7 @@ def test_surface_side_panel_strip_is_transparent_host_for_pill():
 
 
 def test_surface_qss_uses_compact_radius_scale():
-    qss = QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     topbar_block = _qss_block(qss, "QWidget#surfaceTopBar")
     status_block = _qss_block(qss, "QStatusBar#surfaceStatusBar")
@@ -411,7 +410,7 @@ def test_surface_version_affordance_is_transparent_icon_text(qapp, qtbot):
         assert btn.text() == app_meta.APP_VERSION
         assert btn.styleSheet() == ""
 
-        qss = QSS_PATH.read_text(encoding="utf-8")
+        qss = load_style_qss()
         block = _qss_block(qss, "QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton")
         assert "background-color: transparent;" in block
         assert "border: none;" in block

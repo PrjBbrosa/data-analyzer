@@ -1,0 +1,102 @@
+
+QWidget#cockpitDisconnectedCanvas {
+    border: 1px dashed #cbd5e1;
+    border-radius: 10px;
+    background-color: #f8fafc;
+}
+QWidget#cockpitDisconnectedCanvas QLabel#cockpitDisconnectedTitle {
+    color: #111827;
+    font-size: 16px;
+    font-weight: 800;
+}
+QWidget#cockpitDisconnectedCanvas QLabel#cockpitDisconnectedCopy {
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 500;
+}
+QWidget#cockpitDisconnectedCanvas QPushButton[cockpitAction="connect"] {
+    min-height: 32px;
+    padding: 4px 14px;
+    background-color: {{CONTROL_ACCENT}};
+    border-color: {{CONTROL_ACCENT}};
+    color: #ffffff;
+}
+
+QFrame#liveSignalCard {
+    border: 1px solid #dfe5ee;
+    border-radius: 8px;
+    background-color: #ffffff;
+}
+QFrame#liveSignalCard[recording="true"] {
+    border-left: 1px solid #dc2626;
+}
+QLabel#liveCardSwatch {
+    min-width: 10px;
+    max-width: 10px;
+    min-height: 10px;
+    max-height: 10px;
+    border-radius: 5px;
+    background-color: #2563eb;
+}
+QLabel#liveCardName {
+    color: #111827;
+    font-size: 12px;
+    font-weight: 700;
+}
+QLabel#liveCardUnit,
+QLabel#liveCardRaster,
+QLabel#liveCardStats {
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}
+QLabel#liveCardValue {
+    color: #111827;
+    font-size: 16px;
+    font-weight: 800;
+}
+QFrame#liveSignalCard[focusState="active"] {
+    border-color: {{CONTROL_ACCENT}};
+    background-color: #f8fbff;
+}
+QFrame#liveSignalCard[focusState="context"] {
+    border-color: #e2e8f0;
+}
+QPushButton#liveFocusPreviousButton,
+QPushButton#liveFocusNextButton,
+QPushButton#liveFocusCollapseButton {
+    min-height: 22px;
+    padding: 1px 6px;
+    border: 1px solid #bfd4f8;
+    border-radius: 5px;
+    background-color: #ffffff;
+    color: {{CONTROL_ACCENT}};
+    font-size: 11px;
+    font-weight: 700;
+}
+QPushButton#liveFocusCollapseButton {
+    color: #475569;
+    border-color: {{SURFACE_MUTED_BORDER}};
+}
+
+/* Live monitor pinned-count bar (2026-07-08 §G6). */
+#liveMonitorSummary { padding: 4px 12px; color: #6b7280; }
+
+QFrame#liveFocusShell {
+    border-bottom: 1px solid #dbeafe;
+    background-color: #f5f8ff;
+}
+QLabel#liveFocusBar {
+    color: #1f3f77;
+    font-size: 12px;
+    font-weight: 700;
+}
+QPushButton#liveFocusBackButton {
+    min-height: 28px;
+    padding: 3px 12px;
+    border: 1px solid #bfd4f8;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: {{CONTROL_ACCENT}};
+    font-weight: 700;
+}

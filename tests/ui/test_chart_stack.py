@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QSizePolicy
 
 from mf4_analyzer.ui_kit import load_stylesheet
 from mf4_analyzer.ui.chart_stack import ChartStack, _CURSOR_HTML_SEP
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def _cursor_settings(tmp_path, name="cursor-stack.ini"):
@@ -1739,7 +1740,7 @@ def test_pg_toolbar_home_restores_global_x_and_y_from_raw_data(qapp, qtbot):
 
 
 def test_chart_choice_checked_qss_uses_shared_selection_signature():
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     selector = 'QWidget#chartToolbar QPushButton[role="chart-choice"]:checked'
     try:
         start = qss.index(selector)
@@ -2547,7 +2548,7 @@ def test_dblclick_second_subplot_opens_options_for_that_axis(qapp, qtbot, monkey
 
 
 def test_time_controls_spacer_has_toolbar_background_rule():
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     match = re.search(
         r"QWidget#chartToolbar QWidget#chartTimeControlsSpacer\s*\{(?P<body>[^}]*)\}",
@@ -2559,7 +2560,7 @@ def test_time_controls_spacer_has_toolbar_background_rule():
 
 
 def test_frequency_controls_spacer_has_toolbar_background_rule():
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     match = re.search(
         r"QWidget#chartToolbar QWidget#chartFrequencyControlsSpacer\s*\{(?P<body>[^}]*)\}",
@@ -2571,7 +2572,7 @@ def test_frequency_controls_spacer_has_toolbar_background_rule():
 
 
 def test_chart_toolbar_disabled_nav_buttons_have_visible_style():
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     assert "QWidget#chartToolbar QToolButton:disabled" in qss
     assert "border: 1px solid #e5eaf2;" in qss

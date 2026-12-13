@@ -1,0 +1,59 @@
+"""Precision Light shared control and surface colors."""
+from types import MappingProxyType
+
+
+THEME_NAME = "Precision Light"
+
+CONTROL_COLORS = MappingProxyType({
+    "CONTROL_ACCENT": "#1769E0",
+    "CONTROL_ACCENT_HI": "#2D7FF9",
+    "CONTROL_ACCENT_DARK": "#135ABD",
+    "CONTROL_ACCENT_BORDER": "#0F5FD2",
+    "CONTROL_ACCENT_WASH": "#EDF5FF",
+    "CONTROL_ACCENT_INK": "#0F3F8F",
+    "CONTROL_SURFACE_TOP": "#FFFFFF",
+    "CONTROL_SURFACE_BOTTOM": "#F8FAFD",
+    "CONTROL_LINE": "#D5DEEA",
+    "CONTROL_LINE_HOVER": "#AFC4DF",
+    "CONTROL_TEXT": "#253247",
+    "CONTROL_TEXT_MUTED": "#64748B",
+    "CONTROL_DANGER": "#B42335",
+    "CONTROL_DANGER_WASH": "#FFF2F3",
+    "CONTROL_DISABLED_BG": "#F3F5F8",
+    "CONTROL_DISABLED_LINE": "#E2E7EE",
+    "CONTROL_ACCENT_LINE_SOFT": "#A9C9F2",
+    "CONTROL_TRACK": "#EEF1F6",
+    "CONTROL_TRACK_LINE": "#DDE3EC",
+    "CONTROL_SELECT_LINE": "#CDD8E8",
+    "CONTROL_TEXT_ON_SELECT": "#12437F",
+    "CONTROL_SELECT_HOVER_TOP": "#F5FAFF",
+    "CONTROL_SELECT_HOVER_BOTTOM": "#D5E8FF",
+})
+"""Canonical control palette; QSS and hand-painted controls read this map."""
+
+SURFACE_COLORS = MappingProxyType({
+    "POPUP_SCROLL_HANDLE": "#c5d0dc",
+    "SURFACE_DISABLED_BG": "#f2f4f7",
+    "SURFACE_MUTED_BORDER": "#d7dee8",
+    "SURFACE_ACTION_BLUE": "#0b73e7",
+    "SURFACE_SELECTED_PALE_BLUE": "#e8f1ff",
+    "SURFACE_WARNING_TEXT": "#b45309",
+    "SURFACE_BLUE_GREY_BORDER": "#d7e2f0",
+    "SURFACE_STRONG_TEXT": "#26344a",
+    "SURFACE_DANGER_BG": "#fff0f2",
+    "SURFACE_DANGER_ACTIVE": "#dc3f52",
+    "SURFACE_COOL_BG": "#edf1f6",
+    "SURFACE_COOL_BORDER": "#dbe4ef",
+    "SURFACE_ACCENT_PALE_BG": "#eaf2ff",
+    "SURFACE_WARNING_BG": "#fffbeb",
+    "SURFACE_WARNING_BORDER": "#fde68a",
+    "SURFACE_WARNING_DARK_TEXT": "#92400e",
+    "SURFACE_DARK_TEXT": "#1e293b",
+})
+
+CONTROL_ICON_COLORS = MappingProxyType({
+    "CONTROL_ARROW_REST": "#475569",
+    "CONTROL_ARROW_PRESSED": "#1349a8",
+    "CONTROL_ARROW_DISABLED": "#cbd5e1",
+    "CONTROL_CHECK_DISABLED_INK": "#94a3b8",
+})

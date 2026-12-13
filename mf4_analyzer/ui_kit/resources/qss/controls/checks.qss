@@ -1,0 +1,8 @@
+
+/* Checks */
+QCheckBox,
+QRadioButton {
+    spacing: 8px;
+    color: #334155;
+    background-color: transparent;
+}

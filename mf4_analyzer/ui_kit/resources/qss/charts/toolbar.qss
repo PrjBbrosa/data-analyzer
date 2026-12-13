@@ -1,0 +1,85 @@
+
+/* Chart toolbar - compact spacing & padding for the pyqtgraph toolbar. */
+QScrollArea#chartToolbarScrollHost {
+    background: transparent;
+    border: none;
+}
+QToolButton#chartToolbarEdgeButton {
+    padding: 0;
+    border: 1px solid {{CHART_EDGE_BORDER}};
+    border-radius: 7px;
+    background-color: #f8fbff;
+    color: {{CHART_EDGE_TEXT}};
+    font-size: 17px;
+    font-weight: 700;
+}
+QToolButton#chartToolbarEdgeButton:hover {
+    border-color: {{CHART_EDGE_HOVER_BORDER}};
+    background-color: {{CONTROL_ACCENT_WASH}};
+    color: {{CHART_EDGE_HOVER_TEXT}};
+}
+QToolButton#chartToolbarEdgeButton:pressed {
+    background-color: {{CHART_EDGE_PRESSED_BG}};
+}
+QToolButton#chartToolbarEdgeButton:disabled {
+    border-color: transparent;
+    background-color: transparent;
+    color: {{CHART_EDGE_DISABLED_TEXT}};
+}
+QToolBar#chartToolbar,
+QWidget#chartToolbar {
+    background-color: transparent;
+    border: none;
+    spacing: 1px;
+    padding: 1px;
+}
+QLabel#timeAxisProvenanceChip {
+    padding: 2px 8px;
+    border-radius: 9px;
+    color: #33425c;
+    background-color: #eef2f7;
+    font-size: 9px;
+    font-weight: 700;
+}
+QToolBar#chartToolbar QToolButton,
+QWidget#chartToolbar QToolButton {
+    padding: 2px 4px;
+}
+QWidget#chartToolbar QToolButton#chartTickDensityButton {
+    color: #334155;
+    border: 1px solid #b7c8dc;
+    border-radius: 7px;
+    background-color: #ffffff;
+    padding: 0;
+}
+QWidget#chartToolbar QToolButton#chartTickDensityButton:hover {
+    color: #0b7af3;
+    border-color: #0b7af3;
+    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
+}
+QWidget#chartToolbar QToolButton#chartTickDensityButton:pressed,
+QWidget#chartToolbar QToolButton#chartTickDensityButton:focus,
+QWidget#chartToolbar QToolButton#chartTickDensityButton:checked {
+    color: #334155;
+    border-color: #b7c8dc;
+    background-color: #ffffff;
+}
+QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton {
+    color: #334155;
+    border-width: 1px;
+    border-style: solid;
+    border-color: #cbd5e1;
+    border-radius: 7px;
+    background-color: #ffffff;
+    padding: 0;
+}
+QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton:hover {
+    color: {{CONTROL_ACCENT}};
+    border-color: {{CONTROL_ACCENT}};
+    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
+}
+QWidget#chartToolbar QToolButton:disabled {
+    border: 1px solid #e5eaf2;
+    border-radius: 6px;
+    background-color: #f8fafc;
+}

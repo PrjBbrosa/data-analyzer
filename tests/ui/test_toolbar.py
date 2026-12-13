@@ -2,6 +2,7 @@ from PyQt5.QtWidgets import QWidget
 
 from mf4_analyzer.ui.toolbar import Toolbar
 from mf4_analyzer.ui_kit.motion import DURATION_MS
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def test_toolbar_constructs(qapp):
@@ -123,9 +124,8 @@ def test_toolbar_exposes_five_exact_mode_names_and_keys(qtbot):
 
 
 def test_toolbar_frf_unselected_uses_the_same_segment_style_as_other_modes():
-    from pathlib import Path
 
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     selector = qss[qss.index('Toolbar QPushButton[segment="time"]'):qss.index('Toolbar QPushButton[segment]:hover')]
     assert 'Toolbar QPushButton[segment="frf"]' in selector
     assert 'Toolbar QPushButton[segment="ultraview"]' not in selector

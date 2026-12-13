@@ -1,4 +1,3 @@
-from pathlib import Path
 
 import pytest
 from PyQt5.QtCore import (
@@ -52,6 +51,7 @@ from mf4_analyzer.ui.widgets.view_overflow_popup import (
     ViewOverflowPopup,
     ViewOverflowRow,
 )
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def _manager_with_views(count=2, active=0):
@@ -165,7 +165,7 @@ def test_view_tabbar_chrome_is_shared_outside_time_domain_dock():
     ViewTabBar instances embedded in other section rows fell back to platform
     tab styling.
     """
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     required_selectors = [
         "QWidget#viewTabBar {",

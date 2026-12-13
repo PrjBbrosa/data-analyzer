@@ -14,13 +14,17 @@ import logging
 import os
 import platform
 import sys
-from pathlib import Path
 
 from PyQt5.QtCore import QT_VERSION_STR, PYQT_VERSION_STR
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import QApplication, QPushButton, QWidget
 
 from mf4_analyzer.diagnostics import throttled
+
+from .control_style import CONTROL_THEME_COLORS
+from .qss_source import QSS_RESOURCE, merge_qss_values, read_qss_template
+from .themes.precision_light import THEME_NAME
+from .ultraview_style import ULTRAVIEW_PALETTE
 
 try:
     from PyQt5 import sip
@@ -29,7 +33,7 @@ except ImportError:  # pragma: no cover
 
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
-_QSS_PATH = Path(__file__).resolve().parent / "style.qss"
+_QSS_IDENTITY_PROPERTY = "_tracelab_qss_identity"
 _ENV_EMITTED = False
 _QT_OVERRIDE_KEYS = (
     "QT_ENABLE_HIGHDPI_SCALING",
@@ -53,15 +57,28 @@ def detailed_layout_enabled() -> bool:
     return os.environ.get("TRACELAB_LAYOUT_DIAGNOSTICS") == "1"
 
 
-def qss_identity() -> dict[str, str]:
-    if not _QSS_PATH.is_file():
-        return {"qss_path": str(_QSS_PATH), "qss_sha256": "", "qss_bytes": "0"}
-    data = _QSS_PATH.read_bytes()
+def _qss_identity(template: str) -> dict[str, str]:
+    data = template.encode("utf-8")
+    theme_data = json.dumps(
+        merge_qss_values(CONTROL_THEME_COLORS, ULTRAVIEW_PALETTE), sort_keys=True,
+    ).encode("utf-8")
     return {
-        "qss_path": "mf4_analyzer/ui_kit/style.qss",
+        "qss_path": QSS_RESOURCE,
         "qss_sha256": hashlib.sha256(data).hexdigest()[:16],
         "qss_bytes": str(len(data)),
+        "qss_theme": THEME_NAME,
+        "qss_theme_sha256": hashlib.sha256(theme_data).hexdigest()[:16],
     }
+
+
+def record_qss_identity(app: QApplication, template: str) -> None:
+    app.setProperty(_QSS_IDENTITY_PROPERTY, _qss_identity(template))
+
+
+def qss_identity() -> dict[str, str]:
+    app = QApplication.instance()
+    identity = app.property(_QSS_IDENTITY_PROPERTY) if app is not None else None
+    return identity if identity is not None else _qss_identity(read_qss_template())
 
 
 def _alive(widget) -> bool:

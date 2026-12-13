@@ -1,0 +1,11 @@
+QWidget#BatchCompactFooter {
+    border-top: 1px solid #e2e8f0;
+    background-color: #fbfcfe;
+}
+QWidget#BatchCompactFooter QPushButton,
+QDialog#BatchPreviewDialog QPushButton {
+    min-height: {{CONTROL_H_CTA_BUTTON_CONTENT}};
+    min-width: 76px;
+    padding: 4px 14px;
+    font-weight: 700;
+}

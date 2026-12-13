@@ -1,0 +1,26 @@
+
+/* Saved-channel config controls sit in the 30px time-domain View rail
+ * (28px buttons + 2px host inset). Global QPushButton/QComboBox box math
+ * (min-height + padding + border) would inflate setFixedHeight(28) back
+ * to 32px; min-height:0 lets the widget's fixed outer height win, same
+ * trick as [role="tool"]. */
+QPushButton#channelConfigSave,
+QPushButton#channelConfigApply {
+    /* Qt stylesheet widths exclude padding and borders.  46 + 16 + 2 gives
+     * an actual 64px action button: readable, but leaves the rail width to
+     * the selector. */
+    min-width: 46px;
+    max-width: 46px;
+    min-height: 0;
+    padding: 2px 8px;
+}
+QComboBox#channelConfigCombo {
+    min-height: 0;
+    padding: 2px 8px;
+}
+QComboBox#channelConfigCombo QLineEdit {
+    min-height: 0;
+    padding: 0 4px;
+    border: none;
+    background: transparent;
+}

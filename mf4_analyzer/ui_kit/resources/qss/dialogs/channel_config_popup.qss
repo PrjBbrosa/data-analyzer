@@ -1,0 +1,8 @@
+
+/* Saved-channel configuration picker: its delegate owns row contents, while
+ * this surface rule supplies the quiet rounded shell around those aligned rows. */
+QComboBox[popupStyle="channel-config"] QAbstractItemView::item {
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+}

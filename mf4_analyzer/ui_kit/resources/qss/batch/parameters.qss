@@ -1,0 +1,104 @@
+
+QLabel#BatchAnalysisChoiceLabel {
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}
+QWidget#BatchParamCell { background-color: transparent; }
+QLabel#BatchParamLabel {
+    color: #556378;
+    font-size: 10px;
+    font-weight: 600;
+    background-color: transparent;
+}
+QLabel#BatchParamColumnTitle {
+    color: #334155;
+    font-size: 11px;
+    font-weight: 700;
+    background-color: transparent;
+}
+QPushButton#BatchAnalysisPresetCard {
+    /* 54px content + 5px top/bottom padding + 1px borders = 66px surface. */
+    min-height: 54px;
+    max-height: 54px;
+    padding: 5px 7px;
+    /* Same quiet button chrome as the single-analysis preset strip.  Batch
+     * keeps its two-line content and 66px hit target, not a second visual
+     * button family. */
+    border: 1px solid #dfe5ee;
+    border-radius: 8px;
+    background-color: qlineargradient(
+        x1: 0, y1: 0, x2: 0, y2: 1,
+        stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_SURFACE_BOTTOM}}
+    );
+    color: {{CONTROL_TEXT}};
+    font-size: 10px;
+    font-weight: 600;
+}
+/* Compact cards retain a 40px outer surface under the shared card chrome. */
+QPushButton#BatchAnalysisPresetCard[compact="true"] {
+    min-height: 28px;
+    max-height: 28px;
+}
+QPushButton#BatchAnalysisPresetCard:hover {
+    border-color: #b7c4d3;
+    background-color: {{CONTROL_ACCENT_WASH}};
+}
+QPushButton#BatchAnalysisPresetCard:checked {
+    border-color: {{SURFACE_ACTION_BLUE}};
+    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
+    color: {{SURFACE_ACTION_BLUE}};
+}
+QPushButton#BatchAnalysisPresetCard:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+}
+QPushButton#BatchAnalysisPresetCard:checked:disabled {
+    border-color: {{CONTROL_DISABLED_LINE}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}
+QLabel#BatchPresetSyncBadge {
+    padding: 3px 7px;
+    border-radius: 9px;
+    color: #087f5b;
+    background-color: #e9fbf3;
+    font-size: 10px;
+    font-weight: 700;
+}
+QLabel#BatchPresetState {
+    color: #64748b;
+    font-size: 10px;
+}
+QLabel#BatchPresetState[modified="true"] { color: {{SURFACE_WARNING_TEXT}}; }
+QPushButton#BatchGroupingCard {
+    min-height: 132px;
+    padding: 0;
+    border: 1px solid {{SURFACE_BLUE_GREY_BORDER}};
+    border-radius: 9px;
+    background-color: #ffffff;
+    color: #334155;
+    font-size: 10px;
+    font-weight: 700;
+    text-align: left;
+}
+QPushButton#BatchGroupingCard:hover {
+    border-color: #9fc1ee;
+    background-color: #f8fbff;
+}
+QPushButton#BatchGroupingCard:checked {
+    border-color: {{CONTROL_SELECT_LINE}};
+    background-color: {{CONTROL_TRACK}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}
+QPushButton#BatchGroupingCard:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+}
+QPushButton#BatchGroupingCard:checked:disabled {
+    border-color: {{CONTROL_DISABLED_LINE}};
+    background-color: {{CONTROL_DISABLED_BG}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}

@@ -603,7 +603,12 @@ def test_real_extra_gates_quote_spaced_interpreter_via_select_gate(tmp_path):
     assert focused_tokens[0] == python
     assert focused_tokens[1:3] == ["-m", "pytest"]
     assert focused_tokens[-1] == "-q"
-    assert report.commands[0] == shlex.join([python, "-m", "pytest", *report.selected, "-q"])
+    assert report.commands == [
+        shlex.join([python, "-m", "pytest", *[
+            node for node in report.selected if node.startswith("tests/acquisition_ui/") == acquisition
+        ], "-q"])
+        for acquisition in (False, True)
+    ]
 
     real_tokens = shlex.split(extra["real_file"]["command"])
     completed = subprocess.run(
@@ -662,3 +667,33 @@ def test_explicit_route_keeps_independent_owner_matches(tmp_path):
     assert "tests/test_head_hdf.py" not in report.selected
     assert "tests/test_filters.py" in report.selected
     assert "tests/test_signal_no_gui_import.py" in report.selected
+
+
+def test_qss_fragment_routes_to_whole_sheet_and_owning_controls():
+    report = select_gate(
+        [FileChange('mf4_analyzer/ui_kit/resources/qss/analyzer/import_notice.qss', 'modify')],
+        repo_root=REPO_ROOT, routes_path=REAL_ROUTES,
+    )
+    assert report.unmapped == []
+    assert {'tests/ui_kit/test_qss_scope.py', 'tests/ui_kit/test_stylesheet_parses.py',
+            'tests/ui/test_import_notice.py', 'tests/ui/test_file_navigator.py'} <= set(report.selected)
+    assert 'tests/ui/test_batch_method_buttons.py' not in report.selected
+    assert 'tests/ui_kit/test_icon_cache.py' not in report.selected
+
+
+def test_qss_manifest_routes_to_shared_controls_and_platform_boundaries():
+    report = select_gate(
+        [FileChange('mf4_analyzer/ui_kit/qss_source.py', 'modify')],
+        repo_root=REPO_ROOT, routes_path=REAL_ROUTES,
+    )
+    assert report.unmapped == []
+    assert {'tests/ui_kit/test_qss_scope.py', 'tests/ui_kit/test_combo_corner_radius.py',
+            'tests/ui_kit/test_segmented_choice.py', 'tests/ui/test_surface_layering.py',
+            'tests/acquisition_ui/test_visual_stylesheet_contract.py'} <= set(report.selected)
+    assert 'tests/ui/test_inspector.py' not in report.selected
+
+    assert len(report.commands) == 2
+    assert 'tests/acquisition_ui/' not in report.commands[0]
+    assert shlex.split(report.commands[1])[-2:] == [
+        'tests/acquisition_ui/test_visual_stylesheet_contract.py', '-q',
+    ]

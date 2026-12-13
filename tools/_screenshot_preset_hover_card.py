@@ -37,27 +37,17 @@ _configure_high_dpi()
 
 from PyQt5.QtWidgets import QApplication, QLabel  # noqa: E402
 
-from mf4_analyzer.ui_kit.icons import ensure_icon_cache  # noqa: E402
+from mf4_analyzer.ui_kit.stylesheet import load_stylesheet  # noqa: E402
 from mf4_analyzer.ui.inspector_sections import (  # noqa: E402
     _PresetHoverCard,
     PresetBar,
 )
 
 
-def _load_qss(app: QApplication) -> None:
-    qss_path = REPO_ROOT / "mf4_analyzer" / "ui_kit" / "style.qss"
-    template = qss_path.read_text(encoding="utf-8")
-    icon_paths = ensure_icon_cache()
-    rendered = template
-    for key, value in icon_paths.items():
-        rendered = rendered.replace("{{" + key + "}}", value)
-    app.setStyleSheet(rendered)
-
-
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setStyle("Fusion")
-    _load_qss(app)
+    load_stylesheet(app)
 
     card = _PresetHoverCard()
     # Optionally re-attach the old drop-shadow effect to demonstrate the

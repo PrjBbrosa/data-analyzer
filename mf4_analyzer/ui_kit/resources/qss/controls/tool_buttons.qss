@@ -1,0 +1,19 @@
+
+/* 2026-04-26 R3 紧凑化 fix-4: tool buttons are icon-only chrome
+ * around 16x16 icons; outer chrome must hug the icon, not pad to a
+ * full 30x30 button. We let setFixedSize(24, 24) on the host widget
+ * govern the outer dimensions and only ask QSS for tight internal
+ * padding and to override the heavier 26px global min-height. The
+ * absence of min-width / min-height here matters: with the global
+ * "QPushButton{min-height:26px}" rule above, even setFixedSize is
+ * inflated by Qt's CSS sizing math (min-height + padding + border).
+ * Setting min-* to 0 here lets setFixedSize win. This selector is
+ * scoped via [role="tool"] — toolbar / segment / primary /
+ * preset-load buttons keep their own padding rules. */
+QPushButton[role="tool"],
+QToolButton[role="tool"] {
+    min-width: 0;
+    min-height: 0;
+    padding: 1px 4px;
+    border-color: #dfe5ee;
+}

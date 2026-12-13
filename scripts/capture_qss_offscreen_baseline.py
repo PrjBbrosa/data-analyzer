@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Capture an offscreen QSS visual baseline for style.qss consolidation.
-
-Task 0 of ``docs/analyzer/plans/2026-08-15-qss-consolidation-plan.md``.
-Task 2 uses these PNG hashes as the "zero-pixel-change" control when
-deleting dead QSS rules.
+"""Capture representative QSS scenes and record their geometry and PNG hashes.
 
 Output is PNG files plus a sha256 manifest JSON. Default destination is a
 temp directory; this script refuses to write under tracked ``docs/`` paths
@@ -179,6 +175,8 @@ def _capture(widget, output_dir: Path, name: str, app) -> dict:
         "sha256": _sha256_file(path),
         "width": int(pixmap.width()),
         "height": int(pixmap.height()),
+        "logical_size": [widget.width(), widget.height()],
+        "dpr": pixmap.devicePixelRatio(),
         "bytes": path.stat().st_size,
     }
     print(
@@ -243,6 +241,76 @@ def _batch_sheet(tmp_dir: Path):
     return BatchSheet(None, files={}, current_preset=None, prefs_store=store)
 
 
+def _capture_component_scenes(app, output_dir, tmp_root):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QComboBox, QPushButton, QVBoxLayout, QWidget
+
+    from mf4_analyzer.io.import_diagnostics import make_import_issue, set_import_diagnostics
+    from mf4_analyzer.ui.widgets.import_notice import ImportNoticeCard
+    from mf4_analyzer.ui_kit.widgets.search_field import SearchField
+    from mf4_analyzer.ui_kit.widgets.segmented_choice import SegmentedChoice
+    from scripts.probe_ui_chrome import (
+        _host_board_toolbar, _host_cockpit, _host_file_navigator,
+    )
+
+    controls = QWidget()
+    controls.resize(360, 140)
+    layout = QVBoxLayout(controls)
+    search = SearchField("查找通道", controls)
+    search.setText("Torque")
+    layout.addWidget(search)
+    combo = QComboBox(controls)
+    combo.addItems(["线性", "对数"])
+    layout.addWidget(combo)
+    model = QComboBox(controls)
+    model.addItems(["自动", "手动"])
+    choice = SegmentedChoice(controls)
+    choice.bind(model)
+    layout.addWidget(choice)
+
+    feedback = QWidget()
+    feedback.resize(720, 270)
+    metadata = {}
+    set_import_diagnostics(metadata, [make_import_issue("single_sample", "单点通道", count=2)])
+    nav = _host_file_navigator(tmp_root, metadata=metadata)
+    nav.setParent(feedback)
+    nav.setGeometry(0, 0, 288, 260)
+    row = nav.file_row_for("can")
+    badge = row.import_badge()
+    card = ImportNoticeCard(feedback)
+    card.set_reduced_motion(True)
+    feedback.show()
+    card.show_notice(row.import_notice(), badge)
+    details = card.findChild(QPushButton, "importNoticeDetails")
+
+    shots = []
+    for name, host in (
+        ("shared-controls", controls),
+        ("import-notice", feedback),
+        ("ultraview-toolbar", _host_board_toolbar(tmp_root)),
+        ("cockpit", _host_cockpit(tmp_root)),
+    ):
+        host.show()
+        _pump(app)
+        if host is feedback:
+            details.setFocus()
+        shots.append(_capture(host, output_dir, name, app))
+        if host is controls:
+            combo.showPopup()
+            _pump(app)
+            popup = combo.view().window()
+            assert popup.isVisible() and popup.testAttribute(Qt.WA_TranslucentBackground)
+            shots.append(_capture(popup, output_dir, "shared-combo-popup", app))
+            combo.hidePopup()
+        if host is feedback:
+            card.fold()
+            row.flash_import_badge()
+            shots.append(_capture(host, output_dir, "import-badge-flash", app))
+        host.close()
+        _pump(app, 4)
+    return shots
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Capture offscreen QSS baseline PNGs + sha256 manifest"
@@ -275,6 +343,7 @@ def main() -> int:
     _isolate_qsettings(tmp_root)
 
     from mf4_analyzer.ui_kit.fonts import setup_chinese_font
+    from mf4_analyzer.ui_kit.qss_source import QSS_RESOURCE, read_qss_template
     from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
 
     setup_chinese_font()
@@ -324,22 +393,24 @@ def main() -> int:
 
     window.close()
     _pump(app, 4)
+    shots.extend(_capture_component_scenes(app, output_dir, tmp_root))
 
-    qss_path = REPO / "mf4_analyzer" / "ui_kit" / "style.qss"
-    qss_text = qss_path.read_text(encoding="utf-8")
+    qss_text = read_qss_template()
+    qss_bytes = qss_text.encode("utf-8")
     meta = _git_meta()
     manifest = {
         "captured_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "repo": str(REPO),
         "branch": meta["branch"],
         "head": meta["head"],
-        "platform": os.environ.get("QT_QPA_PLATFORM", ""),
+        "platform": app.platformName(),
+        "font": {"family": app.font().family(), "point_size": app.font().pointSizeF()},
         "window_size": list(WINDOW_SIZE),
         "style_qss": {
-            "path": "mf4_analyzer/ui_kit/style.qss",
+            "path": QSS_RESOURCE,
             "lines": qss_text.count("\n"),
-            "bytes": qss_path.stat().st_size,
-            "sha256": _sha256_file(qss_path),
+            "bytes": len(qss_bytes),
+            "sha256": hashlib.sha256(qss_bytes).hexdigest(),
         },
         "loader": "mf4_analyzer.ui_kit.stylesheet.load_stylesheet",
         "shots": shots,

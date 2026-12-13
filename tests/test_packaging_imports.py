@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import runpy
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -79,8 +83,8 @@ def test_pyinstaller_spec_lists_new_modules_and_style_data():
 
     for module_name in REQUIRED_HIDDEN_IMPORTS:
         assert module_name in text
-    assert "mf4_analyzer.ui_kit.style.qss" not in text
-    assert "ui_kit" in text and "style.qss" in text
+    assert "style.qss" not in text
+    assert "ui_kit" in text and "resources" in text
     assert "widgets.*" not in text
     assert (
         'collect_submodules("mf4_analyzer.acquisition_ui.widgets")' in text
@@ -94,7 +98,7 @@ def test_windows_build_script_lists_new_modules_and_widget_collection():
 
     for module_name in REQUIRED_HIDDEN_IMPORTS:
         assert module_name in text
-    assert "mf4_analyzer\\ui_kit\\style.qss" in text
+    assert "mf4_analyzer\\ui_kit\\resources" in text
     assert "widgets.*" not in text
     assert "--collect-submodules" in text
     assert "mf4_analyzer.acquisition_ui.widgets" in text
@@ -104,13 +108,33 @@ def test_windows_build_script_lists_new_modules_and_widget_collection():
     assert '"--hidden-import", "pyqtgraph"' in text
 
 
-def test_windows_build_scripts_collect_packaged_qss_icon_fallbacks():
-    """Read-only QSS fallbacks must ship independently of the writable cache."""
+@pytest.mark.parametrize("script_name", [
+    "build_windows_folder.ps1",
+    "build_windows_folder_lite.ps1",
+    "build_windows_folder_lite_modular.ps1",
+])
+def test_windows_build_scripts_collect_and_validate_shared_qss_resources(script_name):
     assert len(list(QSS_ICON_FALLBACK_DIR.glob("*.png"))) == 14
-    for script_name in ("build_windows_folder.ps1", "build_windows_folder_lite.ps1"):
-        text = (REPO_ROOT / "tools" / script_name).read_text(encoding="utf-8")
-        assert "mf4_analyzer\\ui_kit\\resources" in text
-        assert '"--add-data", $AddDataQssIconFallbacks' in text
+    text = (REPO_ROOT / "tools" / script_name).read_text(encoding="utf-8")
+    assert "style.qss" not in text
+    assert '"--add-data", $AddDataQssIconFallbacks' in text
+    assert '"_internal\\mf4_analyzer\\ui_kit\\resources\\qss"' in text
+    assert '"mf4_analyzer\\ui_kit\\qss_source.py"' in text
+    assert text.index('Verifying source QSS fragments') < text.index('"-m", "PyInstaller"')
+    assert text.index('"-m", "PyInstaller"') < text.index('Verifying frozen QSS fragments')
+
+
+def test_qss_resource_validation_uses_installed_paths_from_any_cwd(tmp_path):
+    validator = REPO_ROOT / "mf4_analyzer" / "ui_kit" / "qss_source.py"
+    manifest = runpy.run_path(str(validator))["QSS_MANIFEST"]
+    root = tmp_path / "app/_internal/mf4_analyzer/ui_kit/resources"
+    shutil.copytree(QSS_ICON_FALLBACK_DIR.parent, root)
+    args = [sys.executable, str(validator), "--resource-dir", str(root / "qss")]
+    subprocess.run(args, cwd=tmp_path, check=True, capture_output=True)
+    assert (root / "qss_icons/icon_checkbox_checked.png").is_file()
+    (root / "qss" / manifest[0]).unlink()
+    result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1 and manifest[0] in result.stderr
 
 
 @pytest.mark.parametrize("script_name", [

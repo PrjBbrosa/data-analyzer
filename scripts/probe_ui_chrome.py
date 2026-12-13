@@ -195,7 +195,7 @@ def _host_dbc_manage(tmp):
     return dialog
 
 
-def _host_file_navigator(tmp):
+def _host_file_navigator(tmp, *, metadata=None):
     from mf4_analyzer.ui.file_navigator import FileNavigator
 
     class _Fd:
@@ -205,7 +205,10 @@ def _host_file_navigator(tmp):
             self.filepath = Path(filepath)
             self.label_suffix = ""
             self.fs = 1000.0
-            self.source_metadata = {"dbc_paths": [str(Path(tmp) / "vehicle.dbc")]}
+            self.source_metadata = {
+                "dbc_paths": [str(Path(tmp) / "vehicle.dbc")],
+                **(metadata or {}),
+            }
 
         @property
         def data(self):

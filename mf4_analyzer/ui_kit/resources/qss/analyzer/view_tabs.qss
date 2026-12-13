@@ -1,0 +1,377 @@
+
+QWidget#viewTabBar {
+    background-color: transparent;
+    border: none;
+}
+
+/* Quiet section identity (time / fft / fft_time / frf / order). Display-only:
+ * soft icon badge + label + 1px rule, then a real gap before View tabs.
+ * Matches the HTML option-B quiet anchor; no section rainbow / wash. */
+QWidget#viewTabBar QWidget#viewSectionAnchor {
+    background-color: transparent;
+    border: none;
+    margin: 0 4px 0 0;
+}
+
+QWidget#viewTabBar QLabel#viewSectionAnchorIcon {
+    background-color: #e8f0ff;
+    border: none;
+    border-radius: 5px;
+    padding: 0;
+    margin: 0;
+}
+
+QWidget#viewTabBar QLabel#viewSectionAnchorLabel {
+    background-color: transparent;
+    border: none;
+    color: #3d4f66;
+    font-size: 12px;
+    font-weight: 600;
+    /* CJK line boxes keep empty descent below the glyph; 1px top pad drops
+     * the ink onto the same midline as Latin "View N" in the tab. */
+    padding: 1px 0 0 0;
+    margin: 0;
+}
+
+QWidget#viewTabBar QFrame#viewSectionAnchorRule {
+    background-color: #c8d2e0;
+    border: none;
+    margin: 0 0 0 2px;
+    min-width: 1px;
+    max-width: 1px;
+}
+
+QWidget#viewTabBar QTabBar#viewTabs {
+    background-color: transparent;
+}
+
+/* Roomy density (default). NOTE these numbers do NOT decide when the bar
+ * degrades: min-width 58px is a floor the real content clears anyway (a
+ * "View 10" tab measures ~91px with its dot, padding and margins), so the
+ * roomy/compact/overflow choice is made in ViewTabBar._sync_tabbar_width from
+ * a measured sizeHint() against a measured row budget. */
+QWidget#viewTabBar QTabBar#viewTabs::tab {
+    min-width: 58px;
+    height: 20px;
+    margin: 3px 2px 1px 0;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background-color: transparent;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* Compact density — ViewTabBar._set_density sets density="compact" once the
+ * roomy strip no longer fits the row. The label drops to the View's ordinal and
+ * its full name moves into the tab tooltip, so this rule only trims the box.
+ * Past 10 Views the dot colour is a secondary cue at best; the tooltip is the
+ * only reliable way back to the name, which is why it is not optional. */
+QWidget#viewTabBar QTabBar#viewTabs[density="compact"]::tab {
+    min-width: 30px;
+    padding: 0 5px;
+}
+
+QWidget#viewTabBar QTabBar#viewTabs::tab:hover {
+    background-color: #eef4ff;
+    border-color: #c7d7f2;
+    color: #1f3b68;
+}
+
+QWidget#viewTabBar QTabBar#viewTabs::tab:selected {
+    background-color: #e8f0ff;
+    border-color: #a7bfea;
+    border-bottom: 2px solid #2563eb;
+    color: #173262;
+}
+
+/* Light motion paints the 2px marker. Keep selected thickness so hit
+ * geometry is unchanged; hide the static blue so the two never stack. */
+QWidget#viewTabBar QTabBar#viewTabs[paintedMarker="true"]::tab:selected {
+    border-bottom: 2px solid #e8f0ff;
+}
+
+/* Inline rename editor — floats over the tab on double-click. It MUST look
+ * like the user is typing directly on the selected tab, NOT a separate white
+ * popover box. Mirror the ::tab:selected chrome (tinted blue fill, soft blue
+ * border, rounded corners) and match the tab's text metrics so the caret sits
+ * where the label text is. The geometry is set in view_tabbar.py to cover the
+ * tab's text region; padding here keeps the text horizontally aligned with the
+ * label it replaces. */
+QWidget#viewTabBar QLineEdit#viewTabRenameEditor {
+    background-color: #e8f0ff;
+    border: 1px solid #a7bfea;
+    border-radius: 4px;
+    padding: 0 9px;
+    color: #173262;
+    font-size: 12px;
+    font-weight: 600;
+    selection-background-color: #2563eb;
+    selection-color: #ffffff;
+}
+
+QWidget#viewTabBar QPushButton#viewTabPlus {
+    /* Qt's QSS dimensions describe the content box. With the border and
+     * margins below, 24×22 produces the existing 28×28 outer + button. */
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 22px;
+    max-height: 22px;
+    margin: 3px 0 1px 2px;
+    padding: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    background-color: #ffffff;
+    color: {{SURFACE_DARK_TEXT}};
+    font-weight: 700;
+}
+
+QWidget#viewTabBar QPushButton#viewTabPlus:hover {
+    background-color: #e8f0ff;
+    border-color: #a7bfea;
+    color: #173262;
+}
+
+/* Disabled = View count hit that manager's cap (ViewManager.max_views — 12 for
+ * time domain, view_state.MAX_VIEWS for the analysis sections; do NOT hard-code
+ * a number here). _update_plus_state already calls setEnabled(False); this rule
+ * makes that visually obvious (greyed fill, edge and glyph) so the user sees the
+ * cap rather than a still-bright button. */
+QWidget#viewTabBar QPushButton#viewTabPlus:disabled {
+    background-color: #f1f5f9;
+    border-color: #e2e8f0;
+    color: #b8c2d0;
+}
+
+/* Permanent View-management entry: "⋯" while every tab fits and "»N" once N
+ * tail Views are retired into the same popup. Retired tabs use setTabVisible,
+ * never removeTab: the QTabBar index IS the ViewManager index for
+ * switch/reorder/rename/context-menu. Its fixed compact width matches + and
+ * _tabs_budget permanently reserves that width so the entry never jitters or
+ * compresses when the label changes. */
+QWidget#viewTabBar QPushButton#viewTabOverflow {
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 22px;
+    max-height: 22px;
+    margin: 3px 0 1px 2px;
+    padding: 0;
+    font-size: 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 4px;
+    background-color: #ffffff;
+    color: {{SURFACE_DARK_TEXT}};
+    font-weight: 700;
+}
+
+QWidget#viewTabBar QPushButton#viewTabOverflow:hover {
+    background-color: #e8f0ff;
+    border-color: #a7bfea;
+    color: #173262;
+}
+
+QWidget#viewTabBar QPushButton#viewTabOverflow[expanded="true"] {
+    background-color: #e8f0ff;
+    border-color: #a7bfea;
+    color: #173262;
+}
+
+QFrame#viewOverflowPopup {
+    background-color: transparent;
+}
+
+QFrame#viewOverflowSurface {
+    background-color: transparent;
+}
+
+QWidget#viewOverflowHeader {
+    background-color: transparent;
+}
+
+QLabel#viewOverflowTitle {
+    color: #142238;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+QLabel#viewOverflowCount {
+    padding: 4px 7px;
+    border-radius: 6px;
+    background-color: {{VIEW_MENU_SELECTED_BG}};
+    color: #2358a6;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+QScrollArea#viewOverflowList {
+    background-color: transparent;
+}
+
+QScrollArea#viewOverflowList QScrollBar:vertical {
+    width: 8px;
+    margin: 4px 1px 4px 0;
+    background-color: transparent;
+}
+
+QScrollArea#viewOverflowList QScrollBar::handle:vertical {
+    min-height: 20px;
+    border-radius: 4px;
+    background-color: {{POPUP_SCROLL_HANDLE}};
+}
+
+QScrollArea#viewOverflowList QScrollBar::add-line:vertical,
+QScrollArea#viewOverflowList QScrollBar::sub-line:vertical {
+    height: 0px;
+    background-color: transparent;
+}
+
+QScrollArea#viewOverflowList QScrollBar::add-page:vertical,
+QScrollArea#viewOverflowList QScrollBar::sub-page:vertical {
+    background-color: transparent;
+}
+
+QWidget#viewOverflowListWell {
+    background-color: transparent;
+}
+
+QWidget#viewOverflowListHost {
+    background-color: #ffffff;
+}
+
+QWidget#viewOverflowRow {
+    min-height: 36px;
+    border-radius: 8px;
+    background-color: transparent;
+}
+
+QWidget#viewOverflowRow[current="true"] {
+    background-color: {{VIEW_MENU_SELECTED_BG}};
+}
+
+QPushButton#viewOverflowRowName {
+    padding: 4px 2px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background-color: transparent;
+    color: {{VIEW_MENU_NAME}};
+    text-align: left;
+}
+
+QPushButton#viewOverflowRowName:hover {
+    color: {{VIEW_MENU_NAME_HOVER}};
+}
+
+QPushButton#viewOverflowRowName:focus {
+    border-color: #a7bfea;
+}
+
+QLabel#viewOverflowCurrentChip {
+    padding: 3px 6px;
+    border-radius: 5px;
+    background-color: {{VIEW_MENU_CURRENT_BG}};
+    color: {{VIEW_MENU_CURRENT_TEXT}};
+    font-size: 9px;
+    font-weight: 700;
+}
+
+QPushButton#viewOverflowRowClose {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+    color: {{VIEW_MENU_CLOSE_TEXT}};
+    font-size: 16px;
+}
+
+QPushButton#viewOverflowRowClose:hover {
+    border-color: {{VIEW_MENU_CLOSE_HOVER_BORDER}};
+    background-color: {{SURFACE_DANGER_BG}};
+    color: {{VIEW_MENU_DANGER_TEXT}};
+}
+
+QPushButton#viewOverflowRowClose:focus {
+    border-color: {{VIEW_MENU_CLOSE_FOCUS_BORDER}};
+}
+
+QPushButton#viewOverflowRowClose:disabled {
+    color: {{VIEW_MENU_CLOSE_DISABLED_TEXT}};
+}
+
+QWidget#viewOverflowFooter {
+    background-color: transparent;
+}
+
+QPushButton#viewOverflowCloseOthers {
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 8px;
+    border: 1px solid {{VIEW_MENU_ACTION_BORDER}};
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: {{VIEW_MENU_ACTION_TEXT}};
+    font-size: 11px;
+}
+
+QPushButton#viewOverflowCloseOthers:hover {
+    border-color: {{VIEW_MENU_ACTION_HOVER_BORDER}};
+    background-color: {{VIEW_MENU_SELECTED_BG}};
+    color: {{VIEW_MENU_ACTION_HOVER_TEXT}};
+}
+
+QPushButton#viewOverflowCloseAll {
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0 8px;
+    border: 1px solid {{VIEW_MENU_DANGER_BORDER}};
+    border-radius: 6px;
+    background-color: #ffffff;
+    font-size: 11px;
+    color: {{VIEW_MENU_DANGER_TEXT}};
+}
+
+QPushButton#viewOverflowCloseAll:hover {
+    border-color: {{VIEW_MENU_DANGER_HOVER_BORDER}};
+    background-color: {{SURFACE_DANGER_BG}};
+    color: {{VIEW_MENU_DANGER_HOVER_TEXT}};
+}
+
+QPushButton#viewOverflowCloseOthers:disabled,
+QPushButton#viewOverflowCloseAll:disabled {
+    border-color: {{VIEW_MENU_DISABLED_BORDER}};
+    background-color: {{VIEW_MENU_DISABLED_BG}};
+    color: {{VIEW_MENU_DISABLED_TEXT}};
+}
+
+/* Cancel-merge button (right side of the View tab bar).
+ * The merge relation lives in the button tooltip/accessibility text, not as a
+ * persistent status sentence. The button still needs an explicit QSS
+ * background/border, otherwise the macOS native push-button bezel can render an
+ * empty rounded box and the label disappears. */
+QWidget#viewTabBar QLabel#viewSplitChip {
+    color: #5a6478;
+    padding: 0 6px;
+    margin: 3px 0 1px 0;
+}
+
+QWidget#viewTabBar QPushButton#viewSplitClear {
+    min-height: 22px;
+    margin: 3px 2px 1px 0;
+    padding: 0 10px;
+    border: 1px solid #fb7185;
+    border-radius: 5px;
+    background-color: #fef2f2;
+    color: #be123c;
+    font-weight: 600;
+}
+
+QWidget#viewTabBar QPushButton#viewSplitClear:hover {
+    background-color: #ffe4e6;
+    border-color: #f43f5e;
+    color: #9f1239;
+}
+
+QWidget#viewTabBar QPushButton#viewSplitClear:pressed {
+    background-color: #fecdd3;
+    border-color: #e11d48;
+    color: #881337;
+}

@@ -1,0 +1,47 @@
+
+/* ============ dB reference compound control (2026-07-12 db-reference) ====
+ * Scoped strictly to objectName — no generic QToolButton/QLineEdit/
+ * QDoubleSpinBox rule is touched (Task 3 constraint). Root + source line
+ * stay transparent so the surrounding fftParamsCard/fftTimeParamsCard/
+ * orderParamsCard white surface reads through continuously (spec §17.2). */
+#dbReferenceControl {
+    background-color: transparent;
+    border: none;
+}
+#dbReferenceEditor[error="true"] {
+    border-color: #dc2626;
+    background-color: #fdf2f2;
+}
+#dbReferenceManageButton {
+    border: 1px solid #dfe5ee;
+    border-radius: 8px;
+    background-color: #fafbfc;
+    color: #374151;
+}
+#dbReferenceManageButton:hover {
+    border-color: #b7c4d3;
+    background-color: #eef4fb;
+}
+#dbReferenceManageButton:pressed {
+    background-color: #dbe9fb;
+}
+/* Auto (blue) / Manual (amber) badge — a small 16px circle anchored to the
+ * manage button's corner; only ONE extra visual accent (spec §17.2: no
+ * second primary-color block besides the existing control blue). Amber
+ * reuses the project's existing warning token (#d97706, see toastIcon). */
+#dbReferenceModeBadge {
+    border: 2px solid #ffffff;
+    border-radius: 8px;
+    background-color: {{CONTROL_ACCENT}};
+    color: #ffffff;
+    font-size: 9px;
+    font-weight: 800;
+}
+#dbReferenceModeBadge[mode="manual"] {
+    background-color: #d97706;
+}
+#dbReferenceSourceLabel {
+    color: #64748b;
+    font-size: 11px;
+    background-color: transparent;
+}

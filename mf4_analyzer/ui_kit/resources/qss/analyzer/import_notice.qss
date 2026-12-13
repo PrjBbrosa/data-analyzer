@@ -1,0 +1,54 @@
+
+/* ============ Import notice card (plan 2026-12-12-import-feedback-notice) ============ */
+QFrame#importNotice {
+    border: 1px solid {{IMPORT_NOTICE_LINE}};
+    border-radius: 10px;
+    background-color: #ffffff;
+}
+QFrame#importNotice[tone="warn"] { border-color: {{IMPORT_NOTICE_WARN_LINE}}; }
+QFrame#importNotice[tone="info"] { border-color: {{IMPORT_NOTICE_INFO_LINE}}; }
+QLabel#importNoticeTitle {
+    color: {{IMPORT_NOTICE_TITLE}};
+    font-size: 14px;
+    font-weight: 700;
+    background: transparent;
+}
+QLabel#importNoticeSummary {
+    color: {{IMPORT_NOTICE_SUMMARY}};
+    font-size: 13px;
+    background: transparent;
+}
+QPushButton#importNoticeFold {
+    border-width: 1px;
+    border-style: solid;
+    border-color: transparent;
+    border-radius: 6px;
+    padding: 3px 10px;
+    min-height: 0px;
+    font-size: 12px;
+    color: {{IMPORT_NOTICE_FOLD_TEXT}};
+    background-color: transparent;
+}
+QPushButton#importNoticeFold:hover { background-color: {{IMPORT_NOTICE_FOLD_HOVER_BG}}; }
+QPushButton#importNoticeFold:focus,
+QPushButton#importNoticeDetails:focus { border-color: {{CONTROL_ACCENT}}; }
+QPushButton#importNoticeDetails {
+    border-width: 1px;
+    border-style: solid;
+    border-color: transparent;
+    border-radius: 6px;
+    padding: 3px 10px;
+    min-height: 0px;
+    font-size: 12px;
+    font-weight: 600;
+    color: {{IMPORT_NOTICE_DETAILS_WARN_TEXT}};
+    background-color: {{IMPORT_NOTICE_DETAILS_WARN_BG}};
+}
+QPushButton#importNoticeDetails:hover { background-color: {{IMPORT_NOTICE_DETAILS_WARN_HOVER_BG}}; }
+QFrame#importNotice[tone="info"] QPushButton#importNoticeDetails {
+    color: {{IMPORT_NOTICE_DETAILS_INFO_TEXT}};
+    background-color: {{IMPORT_NOTICE_DETAILS_INFO_BG}};
+}
+QFrame#importNotice[tone="info"] QPushButton#importNoticeDetails:hover {
+    background-color: {{IMPORT_NOTICE_DETAILS_INFO_HOVER_BG}};
+}

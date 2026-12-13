@@ -1,0 +1,42 @@
+
+/* Channel tree — remove zebra stripe + flat header.
+ * Horizontal item padding stays 0: the leaf delegate owns checkbox / Pts
+ * insets from visualRect. Non-zero QSS padding made macOS selected
+ * checkable rows shift relative to siblings. */
+QTreeWidget#channelTree {
+    border: 1px solid #eef2f7;
+    border-radius: 9px;
+    background-color: #ffffff;
+    alternate-background-color: #ffffff;
+    outline: none;
+}
+QTreeWidget#channelTree::item {
+    min-height: 24px;
+    /* Vertical padding here shortens the delegate fill relative to the
+     * branch gutter, so keep it 0. Horizontal padding stays 0 for the
+     * same reason as the comment on the tree rule above. */
+    padding: 0;
+}
+QTreeWidget#channelTree::item:selected {
+    background-color: #b7d3f2;
+    color: #111827;
+    /* Do not set border-radius on ::item:selected or ::branch:selected.
+     * Qt rounds each cell and the branch slot independently, so a selected
+     * file row became a circle around the expander and a pill around the
+     * display-column close/eye. Keep the fill rectangular; the tree widget
+     * still owns the 9px outer radius. */
+}
+QTreeWidget#channelTree::branch:selected {
+    background-color: #b7d3f2;
+}
+
+QHeaderView::section {
+    min-height: 24px;
+    padding: 4px 8px;
+    border: none;
+    border-bottom: 1px solid #eef2f7;
+    background-color: transparent;
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}

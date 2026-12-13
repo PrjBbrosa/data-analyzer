@@ -1,0 +1,203 @@
+/* Acquisition Cockpit v3 shell. These selectors are object-name/property
+ * scoped so Analyzer's Toolbar and global QPushButton rules keep their
+ * existing cascade. */
+QFrame#cockpitToolbarBand {
+    min-height: 50px;
+    max-height: 50px;
+    padding: 0;
+    border-bottom: 1px solid #eef2f7;
+    background-color: #ffffff;
+}
+QFrame#cockpitToolbarBand QPushButton,
+QFrame#cockpitToolbarBand QToolButton {
+    min-height: 28px;
+    max-height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QFrame#cockpitToolbarBand QPushButton[cockpitAction="connect"] {
+    min-height: 32px;
+    max-height: 32px;
+    padding: 0 20px;
+    border-radius: 8px;
+    background-color: {{CONTROL_ACCENT}};
+    border-color: {{CONTROL_ACCENT}};
+    color: #ffffff;
+    font-size: 13px;
+}
+QFrame#cockpitToolbarBand QPushButton[cockpitAction="record"],
+QFrame#cockpitToolbarBand QPushButton[cockpitAction="stop"] {
+    min-height: 32px;
+    max-height: 32px;
+    padding: 0 18px;
+    border-radius: 8px;
+    background-color: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+    font-size: 13px;
+}
+QFrame#cockpitToolbarBand QPushButton[cockpitAction="disabled"] {
+    min-height: 32px;
+    max-height: 32px;
+    padding: 0 18px;
+    border-radius: 8px;
+    color: #94a3b8;
+    background-color: #f5f7fb;
+    border-color: #eef2f7;
+}
+QWidget#cockpitToolbarSpacer {
+    background-color: transparent;
+    border: none;
+}
+QFrame#cockpitToolbarSeparator {
+    min-width: 1px;
+    max-width: 1px;
+    min-height: 22px;
+    max-height: 22px;
+    background-color: #dfe5ee;
+    border: none;
+}
+QToolButton#cockpitSettingsButton {
+    min-width: 30px;
+    max-width: 30px;
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0;
+    border-radius: 6px;
+}
+
+QLabel#cockpitTransportStatusChip {
+    min-height: 30px;
+    max-height: 30px;
+    padding: 0 10px;
+    border: 1px solid #dfe5ee;
+    border-radius: 7px;
+    background-color: #f8fafc;
+    color: #64748b;
+    font-size: 12px;
+    font-weight: 700;
+}
+QLabel#cockpitTransportStatusChip[transportState="unconfigured"] {
+    background-color: {{SURFACE_WARNING_BG}};
+    border-color: {{SURFACE_WARNING_BORDER}};
+    color: {{SURFACE_WARNING_DARK_TEXT}};
+}
+QLabel#cockpitTransportStatusChip[transportState="configured"] {
+    background-color: #e9fbf3;
+    border-color: #a7f3d0;
+    color: #065f46;
+}
+
+QFrame#cockpitSelector,
+QFrame#cockpitSelectorA2l,
+QFrame#cockpitSelectorOutput,
+QPushButton#cockpitSelectorA2l,
+QPushButton#cockpitSelectorOutput {
+    min-height: 28px;
+    max-height: 28px;
+    padding: 0;
+    border: 1px solid #dfe5ee;
+    border-radius: 6px;
+    background-color: #ffffff;
+    text-align: left;
+}
+QFrame#cockpitSelector:hover,
+QFrame#cockpitSelectorA2l:hover,
+QFrame#cockpitSelectorOutput:hover,
+QPushButton#cockpitSelectorA2l:hover,
+QPushButton#cockpitSelectorOutput:hover {
+    border-color: #b7c4d3;
+    background-color: #fbfdff;
+}
+QFrame#cockpitSelector:disabled,
+QPushButton#cockpitSelectorOutput:disabled {
+    color: #94a3b8;
+    background-color: #f8fafc;
+    border-color: #eef2f7;
+}
+QFrame#cockpitSelector QLabel#cockpitSelectorKey,
+QFrame#cockpitSelectorA2l QLabel#cockpitSelectorKey,
+QFrame#cockpitSelectorOutput QLabel#cockpitSelectorKey,
+QPushButton#cockpitSelectorA2l QLabel#cockpitSelectorKey,
+QPushButton#cockpitSelectorOutput QLabel#cockpitSelectorKey {
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 600;
+}
+QFrame#cockpitSelector QLabel#cockpitSelectorValue,
+QFrame#cockpitSelectorA2l QLabel#cockpitSelectorValue,
+QFrame#cockpitSelectorOutput QLabel#cockpitSelectorValue,
+QPushButton#cockpitSelectorA2l QLabel#cockpitSelectorValue,
+QPushButton#cockpitSelectorOutput QLabel#cockpitSelectorValue {
+    color: #111827;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#cockpitSelectorA2l QLabel#cockpitSelectorCaret,
+QPushButton#cockpitSelectorOutput QLabel#cockpitSelectorCaret {
+    color: #64748b;
+    font-size: 10px;
+}
+
+QWidget#cockpitModeSegment {
+    min-height: 32px;
+    max-height: 32px;
+    padding: 2px;
+    border: 1px solid {{CONTROL_TRACK_LINE}};
+    border-radius: 7px;
+    background-color: {{CONTROL_TRACK}};
+}
+QWidget#cockpitModeSegment QPushButton[cockpitMode] {
+    min-width: 56px;
+    min-height: 26px;
+    max-height: 26px;
+    margin: 0 1px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QWidget#cockpitModeSegment QPushButton[cockpitMode]:hover {
+    color: {{CONTROL_TEXT}};
+    background-color: transparent;
+}
+QWidget#cockpitModeSegment QPushButton[cockpitMode]:checked {
+    color: {{CONTROL_TEXT_ON_SELECT}};
+    background-color: {{CONTROL_SURFACE_TOP}};
+    border-color: {{CONTROL_SELECT_LINE}};
+}
+
+QLabel#cockpitRecIndicator {
+    min-height: 32px;
+    max-height: 32px;
+    padding: 0 14px;
+    border: 1px solid #dfe5ee;
+    border-radius: 8px;
+    background-color: #f8fafc;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 700;
+}
+QLabel#cockpitRecIndicator[recState="off"] {
+    background-color: #f8fafc;
+    border-color: #dfe5ee;
+    color: #64748b;
+}
+QLabel#cockpitRecIndicator[recState="recording"] {
+    background-color: #fef2f2;
+    border-color: #fecaca;
+    color: #b91c1c;
+}
+QLabel#cockpitRecIndicator[recState="warn"] {
+    background-color: {{SURFACE_WARNING_BG}};
+    border-color: {{SURFACE_WARNING_BORDER}};
+    color: {{SURFACE_WARNING_DARK_TEXT}};
+}
+QLabel#cockpitRecIndicator[recState="error"] {
+    background-color: #fee2e2;
+    border-color: #fca5a5;
+    color: #991b1b;
+}

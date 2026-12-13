@@ -53,7 +53,7 @@ def test_windows_folder_build_script_uses_onedir_pyinstaller_contract():
         "--onedir",
         "--windowed",
         "--add-data",
-        "style.qss",
+        "qss_source.py",
         "--hidden-import",
         "qtawesome",
         "MF4 Data Analyzer V1.py",
@@ -284,7 +284,7 @@ def test_windows_build_bat_wraps_powershell_with_execution_policy_bypass():
 
 def test_lite_build_script_uses_onedir_pyinstaller_contract():
     """The analyzer-only ("lite") build shares the frozen contract that matters
-    for the Analyzer half: onedir/windowed, style.qss + help bundled inside,
+    for the Analyzer half: onedir/windowed, QSS resources + help bundled inside,
     qtawesome collected, and all data-import dependencies are collected through
     the shared frozen-import contract."""
     script = ROOT / "tools" / "build_windows_folder_lite.ps1"
@@ -297,7 +297,7 @@ def test_lite_build_script_uses_onedir_pyinstaller_contract():
         "--onedir",
         "--windowed",
         "--add-data",
-        "style.qss",
+        "qss_source.py",
         "mf4_analyzer\\help",
         "--hidden-import",
         "qtawesome",

@@ -2,15 +2,14 @@
 from __future__ import annotations
 
 import re
-from pathlib import Path
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QMenu
 
 from mf4_analyzer.ui_kit.menus import add_rounded_submenu, apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.popup_shell import POPUP_SHELL_FLAGS
+from tests.ui_kit._qss_parse import load_style_qss
 
-QSS_PATH = Path(__file__).resolve().parents[2] / "mf4_analyzer" / "ui_kit" / "style.qss"
 
 
 def _global_qmenu_block(qss: str) -> str:
@@ -35,7 +34,7 @@ def _global_qmenu_item_block(qss: str) -> str:
 
 
 def test_global_qmenu_uses_compact_option_a_tokens():
-    qss = QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     menu = _global_qmenu_block(qss)
     item = _global_qmenu_item_block(qss)
 
@@ -59,7 +58,7 @@ def test_global_qmenu_uses_compact_option_a_tokens():
 
 
 def test_pg_context_menu_keeps_independent_larger_metrics():
-    qss = QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     match = re.search(
         r"^QMenu#pgContextMenu::item\s*\{(?P<body>[^}]*)\}",
         qss,

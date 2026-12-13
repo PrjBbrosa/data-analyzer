@@ -1,0 +1,62 @@
+/* ==== MF4 Analyzer — Precision Light visual system (tray/floating-panels) ====
+ * Tray / panel depth:
+ *   tray  {{SURFACE_DISABLED_BG}}   backdrop (QMainWindow base, central tray, splitter gaps)
+ *   panel/card #ffffff   floating blocks (FileNavigator, ChartStack, Inspector) + cards, inputs, tree, menus
+ *   divider    #d3dbe6   splitter line, panel seams, frame seams, card edges (stronger)
+ *   hairline   #eef2f7   within-card sub-section separators (soft)
+ *   accent CONTROL_ACCENT  ·  accent-wash #e8efff   (interaction only)
+ * Text / hierarchy — by size + weight only, no background fills:
+ *   pane / card title  13px / 700   #111827
+ *   body               12px / 400   #111827
+ *   caption / meta     11px / 600   #64748b
+ *   numeric badge      11px / 600   #475569  (no fill)
+ */
+
+QMainWindow { background-color: {{SURFACE_DISABLED_BG}}; }
+
+QWidget {
+    background-color: #ffffff;
+    color: #111827;
+    font-family: "Microsoft YaHei", "Segoe UI", "PingFang SC", "SF Pro Text", sans-serif;
+    font-size: 12px;
+}
+
+QWidget:disabled {
+    color: #94a3b8;
+}
+
+QFrame,
+QGroupBox {
+    background-color: #ffffff;
+}
+
+/* QLabel inherits QFrame, so strip the default white fill — labels live
+ * inline on whatever surface contains them. */
+QLabel {
+    background-color: transparent;
+}
+
+/* Splitter — tray color fills the gap so the panels float apart */
+QSplitter::handle { margin: 0; background-color: {{SURFACE_DISABLED_BG}}; }
+QSplitter::handle:horizontal { width: 3px; margin: 0; }
+QSplitter::handle:vertical { height: 3px; margin: 0; }
+QSplitter::handle:hover { background-color: #cbd5e1; }
+
+/* Scroll areas */
+QScrollArea { border: none; background: transparent; }
+
+QScrollBar:vertical { width: 8px; margin: 1px; border: none; background: transparent; }
+QScrollBar::handle:vertical { min-height: 28px; border-radius: 4px; background: {{SURFACE_MUTED_BORDER}}; }
+QScrollBar::handle:vertical:hover { background: #aeb9c8; }
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical { height: 0; background: transparent; }
+
+QScrollBar:horizontal { height: 8px; margin: 1px; border: none; background: transparent; }
+QScrollBar::handle:horizontal { min-width: 28px; border-radius: 4px; background: {{SURFACE_MUTED_BORDER}}; }
+QScrollBar::handle:horizontal:hover { background: #aeb9c8; }
+QScrollBar::add-line:horizontal,
+QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:horizontal,
+QScrollBar::sub-page:horizontal { width: 0; background: transparent; }

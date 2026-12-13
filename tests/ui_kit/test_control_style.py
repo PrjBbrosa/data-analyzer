@@ -21,11 +21,11 @@ from mf4_analyzer.ui_kit.control_style import (
     set_control_role,
 )
 import mf4_analyzer.ui_kit.stylesheet as stylesheet
-from mf4_analyzer.ui_kit.icons import render_qss_template
+from mf4_analyzer.ui_kit.icons import QSS_ICON_KEYS, render_qss_template
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_QSS_PATH = _REPO_ROOT / "mf4_analyzer" / "ui_kit" / "style.qss"
 _CONTROL_STYLE_IMPORT_TIMEOUT_S = 30
 
 _EXPECTED_COLOR_TOKENS = {
@@ -156,9 +156,13 @@ def test_stylesheet_merges_control_and_icon_tokens_without_api_churn(monkeypatch
 
     class _Application:
         def setStyleSheet(self, value):
+            assert "stylesheet" not in captured
             captured["stylesheet"] = value
 
-    monkeypatch.setattr(stylesheet, "ensure_icon_cache", lambda: {"ICON_COMBO_DOWN_REST": "/tmp/down.png"})
+        def setProperty(self, name, value):
+            captured[name] = value
+
+    monkeypatch.setattr(stylesheet, "ensure_icon_cache", lambda: {key: f"/tmp/{key}.png" for key in QSS_ICON_KEYS})
     monkeypatch.setattr(stylesheet, "install_combo_popup_shell", lambda app: None)
     monkeypatch.setattr(stylesheet, "install_message_box_button_roles", lambda app: None)
 
@@ -173,7 +177,7 @@ def test_stylesheet_merges_control_and_icon_tokens_without_api_churn(monkeypatch
 
 
 def test_generic_button_qss_uses_control_tokens_and_has_no_tool_alias():
-    qss = _QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     button_block = qss[
         qss.index('QPushButton[role="primary"]')
         :qss.index("QMessageBox QPushButton")

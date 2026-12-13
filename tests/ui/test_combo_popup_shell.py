@@ -8,7 +8,6 @@ an application event filter (install_combo_popup_shell), so this asserts
 the central mechanism covers plain QComboBox AND SearchableComboBox
 without any per-call-site opt-in.
 """
-from pathlib import Path
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QComboBox
@@ -20,6 +19,7 @@ from mf4_analyzer.ui_kit.combo_popup_shell import (
 )
 from mf4_analyzer.ui_kit.popup_shell import apply_popup_shell
 from mf4_analyzer.ui_kit.widgets.searchable_combo import SearchableComboBox
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def _assert_shell(window):
@@ -84,7 +84,7 @@ def test_prepare_combo_popup_sets_first_frame_view_chrome(qapp):
 
 
 def test_combo_popup_global_qss_draws_inner_rounded_border():
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     selector = "QComboBox QAbstractItemView {"
     start = qss.index(selector)
     block = qss[start:qss.index("}", start)]

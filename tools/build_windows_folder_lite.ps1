@@ -221,7 +221,7 @@ if ($env:OS -ne "Windows_NT") {
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).ProviderPath
 $EntryScript = Join-Path $RepoRoot "MF4 Data Analyzer V1.py"
 $Requirements = Join-Path $RepoRoot "requirements.txt"
-$StyleQss = Join-Path $RepoRoot "mf4_analyzer\ui_kit\style.qss"
+$QssSource = Join-Path $RepoRoot "mf4_analyzer\ui_kit\qss_source.py"
 $QssIconFallbackDir = Join-Path $RepoRoot "mf4_analyzer\ui_kit\resources"
 $IconsDir = Join-Path $RepoRoot "assets\icons"
 $AppIcon = Join-Path $IconsDir "tracelab.ico"
@@ -265,7 +265,7 @@ Copy-Item -LiteralPath $PSCommandPath -Destination $BuildEvidenceDir
 # Default output: dist\TraceLabAnalyzer8.5.1\TraceLabAnalyzer8.5.1.exe
 # (override with -Version or -AppName)
 
-foreach ($RequiredPath in @($EntryScript, $Requirements, $StyleQss, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool, $ImporterSmokeTool)) {
+foreach ($RequiredPath in @($EntryScript, $Requirements, $QssSource, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool, $ImporterSmokeTool)) {
     if (-not (Test-Path $RequiredPath)) {
         throw "Required file not found: $RequiredPath"
     }
@@ -316,11 +316,13 @@ try {
 } catch {
     throw "Frozen import dependency arguments were not valid JSON: $_"
 }
+Write-Step "Verifying source QSS fragments"
+Invoke-LoggedNative -Executable $VenvPython -Arguments @($QssSource)
+
 Write-Step "Building analyzer-only folder-style exe with PyInstaller"
 $BundlePolicyArgsJson = Invoke-LoggedNative -Executable $VenvPython -Arguments @($BundlePolicyTool, "--pyinstaller-args-json", "--flavor", "lite") -CaptureStdout
 $BundlePolicyArgs = [string[]](ConvertFrom-Json -InputObject $BundlePolicyArgsJson)
 Copy-Item -LiteralPath $BundlePolicyTool -Destination $BuildEvidenceDir
-$AddDataStyle = "$StyleQss;mf4_analyzer\ui_kit"
 $AddDataQssIconFallbacks = "$QssIconFallbackDir;mf4_analyzer\ui_kit\resources"
 $AddDataIcons = "$IconsDir;assets\icons"
 $BrandingDir = Join-Path $RepoRoot "assets\branding"
@@ -425,7 +427,6 @@ $PyInstallerArgs += @(
     "--distpath", $DistDir,
     "--workpath", $WorkDir,
     "--specpath", $SpecDir,
-    "--add-data", $AddDataStyle,
     "--add-data", $AddDataQssIconFallbacks,
     "--add-data", $AddDataIcons,
     "--add-data", $AddDataBranding,
@@ -474,6 +475,10 @@ Invoke-LoggedNative -Executable $VenvPython -Arguments $PyInstallerArgs
 if (-not (Test-Path $ExePath)) {
     throw "Build finished but exe was not found: $ExePath"
 }
+
+Write-Step "Verifying frozen QSS fragments"
+$FrozenQssDir = Join-Path $OutputDir "_internal\mf4_analyzer\ui_kit\resources\qss"
+Invoke-LoggedNative -Executable $VenvPython -Arguments @($QssSource, "--resource-dir", $FrozenQssDir)
 
 Write-Step "Verifying required Qt platform plugins"
 $QtPlatformsDir = Join-Path $OutputDir "_internal\PyQt5\Qt5\plugins\platforms"

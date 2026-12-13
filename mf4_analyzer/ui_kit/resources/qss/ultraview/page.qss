@@ -1,0 +1,453 @@
+
+/* UltraView page */
+QWidget#ultraViewPage {
+    background-color: {{UV_CANVAS}};
+}
+QWidget#ultraViewBoardGrid,
+QWidget#ultraViewFreeGrid,
+QFrame#ultraViewUnplacedTray,
+QFrame#ultraViewBoardToolbar,
+QFrame#ultraViewCompareRail {
+    background-color: {{UV_SURFACE_SOLID}};
+}
+QFrame#ultraViewFreeGridMinimap {
+    border: 1px solid {{UV_LINE}};
+    border-radius: 8px;
+    background-color: {{UV_SURFACE}};
+}
+QLabel#ultraViewLibraryTitle,
+QLabel#ultraViewBoardName,
+QLabel#ultraViewFocusTitle {
+    color: {{UV_INK}};
+    font-size: 13px;
+    font-weight: 700;
+}
+QLabel#ultraViewLibraryCount,
+QToolButton#ultraViewLibrarySectionHead,
+QLabel#ultraViewCardSource,
+QLabel#ultraViewAxisWarning {
+    color: {{UV_MUTED}};
+    font-size: 11px;
+}
+/* Second line of a View row: the checked-channel list. Quieter than the
+ * name above it, and set in the row widget's fixed-pitch font. */
+/* #8291a5 is the shared "muted secondary note" ink (channelConfigHtmlPreviewNote);
+ * the row's channel summary is the same role, so it reuses that literal rather
+ * than minting a near-identical one (palette ratchet). */
+QLabel#ultraViewLibraryMeta {
+    color: {{UV_QUIET}};
+    font-size: 11px;
+}
+/* Hairlines: shape is QFrame.HLine, ink is this background — the native
+ * sunken groove would read as a bevel here. Height is pinned in code
+ * (setFixedHeight(1)); Qt already insets them past their host's own stroke. */
+QFrame#ultraViewLibraryHeadRule,
+QFrame#ultraViewLibrarySectionRule {
+    border: none;
+    background-color: {{UV_LINE}};
+}
+QLabel#ultraViewLibrarySectionTitle {
+    color: {{UV_INK}};
+    font-size: 12px;
+    font-weight: 700;
+}
+QFrame#ultraViewLibrarySection {
+    border: 1px solid {{UV_LINE}};
+    border-radius: 10px;
+    background-color: {{UV_SURFACE_SOLID}};
+}
+/* Analysis category colour only aids scanning.  It never owns identity,
+ * selection, add/remove buttons, or the chart signal itself. */
+QFrame#ultraViewLibrarySection[section="time"] {
+    border-color: {{UV_TIME_LINE}};
+    background-color: {{UV_TIME_WASH}};
+}
+QFrame#ultraViewLibrarySection[section="fft"] {
+    border-color: {{UV_FFT_LINE}};
+    background-color: {{UV_FFT_WASH}};
+}
+QFrame#ultraViewLibrarySection[section="fft_time"] {
+    border-color: {{UV_FFT_TIME_LINE}};
+    background-color: {{UV_FFT_TIME_WASH}};
+}
+QFrame#ultraViewLibrarySection[section="frf"] {
+    border-color: {{UV_FRF_LINE}};
+    background-color: {{UV_FRF_WASH}};
+}
+QFrame#ultraViewLibrarySection[section="order"] {
+    border-color: {{UV_ORDER_LINE}};
+    background-color: {{UV_ORDER_WASH}};
+}
+QFrame#ultraViewLibrarySectionHead[section="time"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_TIME}}; }
+QFrame#ultraViewLibrarySectionHead[section="fft"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_FFT}}; }
+QFrame#ultraViewLibrarySectionHead[section="fft_time"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_FFT_TIME}}; }
+QFrame#ultraViewLibrarySectionHead[section="frf"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_FRF}}; }
+QFrame#ultraViewLibrarySectionHead[section="order"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_ORDER}}; }
+QFrame#ultraViewLibrarySectionHead {
+    /* Outer frame is LIBRARY_SECTION_HEAD_HEIGHT (32), pinned in code by
+     * setFixedHeight. Qt's min-height is content-box, but this rule turns all
+     * four borders off and declares no padding, so content box == frame box
+     * and the value is the constant itself, not `constant - 2`. */
+    min-height: 32px;
+    background-color: transparent;
+    border-top: none;
+    border-right: none;
+    border-bottom: none;
+    border-left: none;
+}
+QToolButton#ultraViewLibrarySectionToggle {
+    min-width: 22px;
+    max-width: 22px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+}
+QToolButton#ultraViewLibrarySectionHead {
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0px 8px 0px 8px;
+    margin: 0;
+    border-top: none;
+    border-right: none;
+    border-bottom: none;
+    border-left: none;
+    border-radius: 0;
+    background-color: transparent;
+    color: {{UV_INK}};
+    font-weight: 700;
+    text-align: left;
+}
+QToolButton#ultraViewLibrarySectionHead:checked {
+    background-color: transparent;
+    color: {{UV_INK}};
+}
+QToolButton#ultraViewLibrarySectionHead:hover,
+QToolButton#ultraViewLibrarySectionHead:checked:hover {
+    background-color: #f7fafc;
+    color: #315e85;
+}
+QToolButton#ultraViewLibrarySectionHead:pressed,
+QToolButton#ultraViewLibrarySectionHead:checked:pressed {
+    background-color: #eaf2f8;
+    color: #315e85;
+}
+QToolButton#ultraViewLibraryPin {
+    min-width: 24px;
+    max-width: 24px;
+    min-height: 24px;
+    max-height: 24px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background-color: transparent;
+}
+QToolButton#ultraViewLibraryPin:hover {
+    background-color: #f5f7fb;
+    border-color: #d6e0eb;
+}
+QToolButton#ultraViewLibraryPin:checked,
+QToolButton#ultraViewLibraryPin[active="true"] {
+    background-color: #eaf2f8;
+    border-color: #c7d4df;
+}
+QToolButton#ultraViewLibraryPin:checked:hover,
+QToolButton#ultraViewLibraryPin[active="true"]:hover {
+    background-color: #dceaf3;
+    border-color: #3e709c;
+}
+QLineEdit#ultraViewLibrarySearch {
+    /* LIBRARY_SEARCH_HEIGHT (34) is the outer frame; 32 + 1px border x2.
+     * The vertical padding inherited from the base input rule counts into the
+     * frame box as well, so it is zeroed here — leaving it at 3px would make
+     * Qt resolve a 40px minimum and silently outvote setFixedHeight(34). */
+    min-height: 32px;
+    padding-top: 0px;
+    padding-bottom: 0px;
+    border: 1px solid #c7d4df;
+    border-radius: 9px;
+    background-color: #fcfdfe;
+}
+QFrame#ultraViewLibraryRow {
+    /* LIBRARY_ROW_HEIGHT (46) is the outer frame; 44 + 1px border x2. */
+    min-height: 44px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background-color: transparent;
+}
+QFrame#ultraViewLibraryRow:hover {
+    background-color: #f8fafc;
+}
+QFrame#ultraViewLibraryRow[onBoard="true"] {
+    background-color: transparent;
+}
+QFrame#ultraViewLibraryRow[selected="true"] {
+    border-color: {{UV_SELECTED_LINE}};
+    background-color: {{UV_SELECTED_WASH}};
+}
+QToolButton#ultraViewLibraryAdd {
+    /* LIBRARY_ROW_ACTION_SIZE (23) is the outer box; 21 + 1px border x2.
+     * The old pairing (setFixedSize(18) against min-width 18) rendered 20 and
+     * left code and stylesheet disagreeing about the same button. */
+    min-width: 21px;
+    max-width: 21px;
+    min-height: 21px;
+    max-height: 21px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid #d6e0eb;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: #405269;
+    font-size: 14px;
+    font-weight: 700;
+}
+/* Add / remove stay tellable apart by hue, not by shouting: the Tailwind
+ * alert green/red were the loudest thing on a paper-and-slate panel. */
+/* Washes reuse the existing positive-affordance family (#e9f8f2 is
+ * BatchFileReadyPill[status="ready"], #eaf7ee is toast[level="success"]) — same
+ * semantic role, so this is a real merge, not ratchet golf. The remove washes
+ * below stay their own literals on purpose: the nearest existing neighbours are
+ * toast/rec *error* colours, and aliasing to them would put back exactly the
+ * alarm tone this batch removed.
+ * Hover and pressed change wash + stroke only; the glyph ink is constant. */
+QToolButton#ultraViewLibraryAdd[action="add"] {
+    background-color: #e9f8f2;
+    border-color: #a5c6b4;
+    color: #3b7c5c;
+}
+QToolButton#ultraViewLibraryAdd[action="add"]:hover {
+    background-color: #eaf7ee;
+    border-color: #4c936f;
+    color: #3b7c5c;
+}
+QToolButton#ultraViewLibraryAdd[action="add"]:pressed {
+    background-color: #eaf7ee;
+    border-color: #3b7c5c;
+    color: #3b7c5c;
+}
+QToolButton#ultraViewLibraryAdd[action="remove"] {
+    background-color: #faf0ee;
+    border-color: #d8b3ae;
+    color: #9c5a4e;
+}
+QToolButton#ultraViewLibraryAdd[action="remove"]:hover {
+    background-color: #f5e4e0;
+    border-color: #b87a6c;
+    color: #9c5a4e;
+}
+QToolButton#ultraViewLibraryAdd[action="remove"]:pressed {
+    background-color: #f5e4e0;
+    border-color: #9c5a4e;
+    color: #9c5a4e;
+}
+QWidget#ultraViewCard {
+    background-color: #ffffff;
+    border: 1px solid #d6e0eb;
+    border-radius: 10px;
+}
+QWidget#ultraViewCard[selected="true"] {
+    border-color: {{CONTROL_ACCENT_HI}};
+}
+QWidget#ultraViewCard[replacementArmed="true"] {
+    border-color: {{CONTROL_ACCENT_HI}};
+    background-color: #f5f8ff;
+}
+QWidget#ultraViewCard[orphaned="true"] {
+    border-color: #e2b15a;
+}
+QWidget#ultraViewCard[dropActive="true"] {
+    background-color: #f5f8ff;
+    border-width: 2px;
+    border-style: solid;
+    border-color: {{CONTROL_ACCENT}};
+}
+QWidget#ultraViewCard[status="stale"] QLabel#ultraViewCardStatus {
+    color: #8a5609;
+}
+QToolButton#ultraViewCardSyncButton {
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0 6px 0 4px;
+    border: 1px solid #e0c07a;
+    border-radius: 6px;
+    background-color: #fff7e7;
+    color: #8a5609;
+    font-size: 11px;
+}
+QToolButton#ultraViewCardSyncButton:hover {
+    background-color: #ffefc7;
+    border-color: #c4921a;
+}
+QToolButton#ultraViewCardSyncButton:pressed {
+    background-color: #f3d89a;
+    border-color: #8a5609;
+}
+QToolButton#ultraViewCardSyncButton:focus {
+    border-color: #8a5609;
+}
+QWidget#ultraViewCardHeader,
+QWidget#ultraViewCardFooter {
+    background-color: transparent;
+}
+QToolButton#ultraViewCardTypeChip {
+    padding: 0 6px;
+    border: 1px solid #d6e0eb;
+    border-radius: 4px;
+    background-color: #f5f7fb;
+    color: #334155;
+    font-size: 10px;
+    font-weight: 600;
+}
+QToolButton#ultraViewCardTypeChip:hover,
+QToolButton#ultraViewCardTypeChip:focus {
+    border-color: #9bb6cb;
+    background-color: #eaf2f8;
+    color: #3e709c;
+}
+QLabel#ultraViewZoomLabel {
+    color: #475569;
+    font-size: 11px;
+    min-width: 42px;
+}
+QToolButton#ultraViewZoomOutButton,
+QToolButton#ultraViewZoomInButton,
+QToolButton#ultraViewZoomFitButton,
+QToolButton#ultraViewZoomResetButton {
+    min-height: 24px;
+    padding: 2px 8px;
+    border: 1px solid #d6e0eb;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: #334155;
+}
+QToolButton#ultraViewZoomOutButton:hover,
+QToolButton#ultraViewZoomInButton:hover,
+QToolButton#ultraViewZoomFitButton:hover,
+QToolButton#ultraViewZoomResetButton:hover {
+    background-color: #eef4fb;
+    border-color: #cbd5e1;
+}
+QFrame#ultraViewCardActionBar {
+    background-color: rgba(255, 255, 254, 182);
+    border: 1px solid rgba(255, 255, 255, 210);
+    border-radius: 10px;
+}
+QFrame#ultraViewCardActionBar QToolButton[chrome="ultraview"][role="cardAction"] {
+    min-width: 22px;
+    max-width: 22px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0;
+    margin: 0;
+    border: none;
+    border-radius: 6px;
+    background-color: transparent;
+}
+QFrame#ultraViewCardActionBar QToolButton[chrome="ultraview"][role="cardAction"]:hover {
+    background-color: #eaf2f8;
+}
+QFrame#ultraViewCardActionBar QToolButton[chrome="ultraview"][role="cardAction"]:pressed {
+    background-color: #dce8f0;
+}
+QFrame#ultraViewCardActionBar QToolButton[chrome="ultraview"][role="cardAction"]:focus {
+    background-color: #eaf2f8;
+}
+QFrame#ultraViewCardActionBar QToolButton[chrome="ultraview"][role="cardAction"]:disabled {
+    background-color: transparent;
+}
+QLabel#ultraViewCardImage {
+    background-color: transparent;
+    color: #64748b;
+    padding: 8px;
+}
+QWidget#ultraViewEmptySlot {
+    background-color: #f7fafc;
+    border: 1px dashed #d6e0eb;
+    border-radius: 10px;
+    color: #64748b;
+}
+QWidget#ultraViewEmptySlot:hover {
+    border-color: #3e709c;
+    color: #3e709c;
+    background-color: #eaf2f8;
+}
+QWidget#ultraViewEmptySlot[dropActive="true"] {
+    background-color: #eaf2f8;
+    border-width: 2px;
+    border-style: dashed;
+    border-color: #3e709c;
+    color: #3e709c;
+}
+QPushButton#ultraViewTrayTitle {
+    border: none;
+    border-radius: 0;
+    background-color: #ffffff;
+    color: #111827;
+    font-weight: 700;
+    text-align: left;
+    padding: 6px 10px;
+}
+QFrame#ultraViewTrayItem {
+    min-height: 40px;
+    border: 1px solid #d6e0eb;
+    border-radius: 8px;
+    background-color: #ffffff;
+}
+QFrame#ultraViewTrayItem QToolButton {
+    min-width: 0;
+    min-height: 22px;
+    max-height: 24px;
+    padding: 2px 8px;
+    margin: 0;
+    border: 1px solid #d6e0eb;
+    border-radius: 6px;
+    background-color: #ffffff;
+    color: #334155;
+    font-weight: 600;
+}
+QFrame#ultraViewTrayItem QToolButton:hover {
+    background-color: #eef4fb;
+    border-color: #cbd5e1;
+}
+QFrame#ultraViewCompareRail QPushButton#ultraViewCompareButton {
+    min-height: 26px;
+    padding: 4px 10px;
+    border: 1px solid #d6e0eb;
+    border-radius: 8px;
+    background-color: #ffffff;
+    color: #405269;
+    text-align: left;
+}
+QFrame#ultraViewCompareRail QPushButton#ultraViewCompareButton:checked {
+    border-color: #9bb6cb;
+    background-color: #eaf2f8;
+    color: #315e85;
+}
+QFrame#ultraViewFocusLayer {
+    background-color: rgba(22, 33, 47, 140);
+}
+QFrame#ultraViewFocusPanel {
+    background-color: #ffffff;
+    border: 1px solid #d6e0eb;
+    border-radius: 10px;
+}
+QPushButton#ultraViewOpenSourceButton {
+    border: 1px solid #3e709c;
+    border-radius: 8px;
+    background-color: #3e709c;
+    color: #ffffff;
+    font-weight: 700;
+    padding: 4px 10px;
+}
+QLabel#ultraViewFocusSyncing {
+    background-color: rgba(23, 38, 58, 200);
+    color: #ffffff;
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 11px;
+}

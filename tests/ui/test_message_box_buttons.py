@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from PyQt5.QtWidgets import QMessageBox
 
@@ -8,6 +7,7 @@ from mf4_analyzer.ui_kit.message_box_buttons import (
     install_message_box_button_roles,
     prepare_message_box_buttons,
 )
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def _question_box(text: str) -> QMessageBox:
@@ -69,7 +69,7 @@ def test_installed_filter_tags_message_box_buttons_on_show(qapp):
 
 
 def test_message_box_button_qss_contract_is_present():
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     assert 'QMessageBox QPushButton[messageBoxRole="primary"]' in qss
     assert 'QMessageBox QPushButton[messageBoxRole="warning"]' in qss
@@ -82,7 +82,7 @@ def _qss_body(qss: str, selector: str) -> str:
 
 
 def test_message_box_primary_and_danger_use_shared_control_tokens():
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
 
     primary = _qss_body(qss, 'QMessageBox QPushButton[messageBoxRole="primary"]')
     primary_hover = _qss_body(qss, 'QMessageBox QPushButton[messageBoxRole="primary"]:hover')

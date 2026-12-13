@@ -1,0 +1,53 @@
+
+/* Preset slot buttons inside FFT/Order contextual */
+QPushButton[role="preset-load"] {
+    min-width: 46px;
+    min-height: 26px;
+    padding: 3px 4px;
+    font-weight: 600;
+}
+QPushButton[role="preset-load"][filled="true"] {
+    background-color: #ffffff;
+    border-color: #b7c4d3;
+    color: {{CONTROL_ACCENT_INK}};
+}
+QPushButton[role="preset-load"][applied="true"] {
+    color: {{SURFACE_ACTION_BLUE}};
+    background-color: {{SURFACE_SELECTED_PALE_BLUE}};
+    border-color: {{SURFACE_ACTION_BLUE}};
+    font-weight: 700;
+}
+QPushButton[role="preset-load"][applied="true"]:hover {
+    background-color: #dbeafe;
+    border-color: #0a66d4;
+}
+QPushButton[role="preset-load"]:disabled {
+    color: #a3aebd;
+    background-color: transparent;
+    border-style: dashed;
+    border-color: #cbd5e1;
+}
+/* Unit recommendation is a corner badge only; the button body is reserved
+   for the actually applied preset state. */
+QLabel#presetRecommendBadge {
+    color: #ffffff;
+    background-color: #10b981;
+    border: 1px solid #059669;
+    border-radius: 7px;
+    font-size: 9px;
+    font-weight: 800;
+}
+QPushButton[role="preset-save"] {
+    min-height: 22px;
+    padding: 2px 6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #64748b;
+    background-color: transparent;
+    border-color: transparent;
+}
+QPushButton[role="preset-save"]:hover {
+    color: #334155;
+    background-color: #eef2f7;
+    border-color: #dfe5ee;
+}

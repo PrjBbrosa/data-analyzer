@@ -1,0 +1,121 @@
+QWidget#BatchCompactFooter QPushButton#BatchFooterLocate {
+    min-height: 0;
+    min-width: 0;
+    padding: 0 4px;
+    border: none;
+    background-color: transparent;
+    color: {{BATCH_FOOTER_LINK}};
+    font-size: 12px;
+    font-weight: 500;
+}
+QWidget#BatchCompactFooter QPushButton#BatchFooterLocate:hover {
+    color: {{CONTROL_ACCENT}};
+    background-color: transparent;
+}
+QLabel#BatchFooterStateDot {
+    border-radius: 4px;
+    background-color: #0ea875;
+}
+QLabel#BatchFooterStateDot[state="blocked"] { background-color: #ef8c00; }
+QLabel#BatchFooterStateDot[state="running"] { background-color: {{CONTROL_ACCENT}}; }
+QLabel#BatchFooterStateDot[state="cancelling"] { background-color: {{SURFACE_DANGER_ACTIVE}}; }
+QLabel#BatchFooterStateDot[state="partial"] { background-color: #ef8c00; }
+QLabel#BatchFooterStateDot[state="cancelled"] { background-color: #64748b; }
+QLabel#BatchFooterStatus { color: #334155; font-size: 11px; font-weight: 700; }
+QLabel#BatchFooterTaskSummary { color: #64748b; font-size: 11px; }
+QProgressBar#BatchFooterProgress {
+    min-height: 7px;
+    max-height: 7px;
+    border: none;
+    border-radius: 3px;
+    background-color: #e7edf5;
+}
+QProgressBar#BatchFooterProgress::chunk {
+    border-radius: 3px;
+    background-color: {{CONTROL_ACCENT}};
+}
+QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry {
+    min-height: 0;
+    min-width: 0;
+    padding: 0 4px;
+    border: none;
+    background-color: transparent;
+    color: {{BATCH_FOOTER_LINK}};
+    font-size: 12px;
+    font-weight: 500;
+}
+QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry:hover {
+    color: {{CONTROL_ACCENT}};
+    background-color: transparent;
+}
+QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry:disabled {
+    color: #94a3b8;
+    background-color: transparent;
+}
+QWidget#BatchResultDetails {
+    background-color: #ffffff;
+    border-top-width: 1px;
+    border-top-style: solid;
+    border-top-color: #bccfe8;
+}
+QLabel#BatchResultDetailsTitle {
+    color: {{SURFACE_DARK_TEXT}};
+    font-size: 13px;
+    font-weight: 700;
+    background-color: transparent;
+}
+QLabel#BatchResultDetailsCaption {
+    color: #7890ab;
+    font-size: 11px;
+    background-color: transparent;
+}
+QListWidget#BatchResultDetailsList {
+    background-color: #ffffff;
+    color: #111827;
+    outline: none;
+    border-width: 1px;
+    border-style: solid;
+    border-color: {{BATCH_RESULT_LIST_BORDER}};
+    border-radius: 6px;
+    selection-background-color: {{BATCH_RESULT_SELECTED_BG}};
+    selection-color: #111827;
+}
+QListWidget#BatchResultDetailsList::item {
+    padding: 8px;
+    color: #111827;
+    background-color: transparent;
+}
+QListWidget#BatchResultDetailsList::item:hover,
+QListWidget#BatchResultDetailsList::item:selected,
+QListWidget#BatchResultDetailsList::item:selected:active {
+    background-color: {{BATCH_RESULT_SELECTED_BG}};
+    color: {{BATCH_RESULT_SELECTED_TEXT}};
+    border-radius: 4px;
+}
+QLabel#BatchResultDetailsStatus {
+    font-size: 12px;
+    font-weight: 700;
+    background-color: transparent;
+}
+QLabel#BatchResultDetailsStatus[tone="error"] { color: {{BATCH_RESULT_ERROR}}; }
+QLabel#BatchResultDetailsStatus[tone="skip"] { color: {{BATCH_RESULT_WARNING}}; }
+QLabel#BatchResultDetailsStatus[tone="success"] { color: {{BATCH_RESULT_SUCCESS}}; }
+QLabel#BatchResultDetailsMessage,
+QLabel#BatchResultDetailsSource,
+QLabel#BatchResultDetailsIO {
+    color: #334155;
+    font-size: 11px;
+    background-color: transparent;
+}
+QLabel#BatchResultDetailsMessage[tone="error"] { color: {{BATCH_RESULT_ERROR}}; }
+QLabel#BatchResultDetailsMessage[tone="skip"] { color: {{BATCH_RESULT_WARNING}}; }
+QLabel#BatchResultDetailsMessage[tone="success"] { color: {{BATCH_RESULT_SUCCESS}}; }
+QLabel#BatchResultDetailsWarnings,
+QLabel#BatchResultDetailsFrfReason {
+    font-size: 11px;
+    background-color: transparent;
+    color: {{BATCH_RESULT_WARNING}};
+}
+QWidget#BatchResultDetailsActions {
+    background-color: transparent;
+}

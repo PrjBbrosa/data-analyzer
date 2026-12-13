@@ -1,0 +1,21 @@
+
+/* File-scope follow link: active = persistent wash; idle = icon only.
+ * Generic role="icon" hover/pressed washes must not steal either state —
+ * hover used to erase the active tint, and a click on the idle (all-off)
+ * icon flashed a misleading "on" background. */
+QToolButton#autoAttachFiles[active="true"],
+QToolButton#autoAttachFiles[active="true"]:hover,
+QToolButton#autoAttachFiles[active="true"]:pressed,
+QToolButton#autoAttachFiles[active="true"]:focus {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    border: 1px solid {{CONTROL_SELECT_LINE}};
+    border-radius: 6px;
+}
+QToolButton#autoAttachFiles[active="false"],
+QToolButton#autoAttachFiles[active="false"]:hover,
+QToolButton#autoAttachFiles[active="false"]:pressed,
+QToolButton#autoAttachFiles[active="false"]:focus {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}

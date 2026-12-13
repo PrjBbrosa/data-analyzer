@@ -1,0 +1,103 @@
+
+/* ============ Chart stack ============ */
+ChartStack { background-color: #ffffff; border: 1px solid #dbe2eb; border-radius: 7px; }
+
+QWidget#timeDomainPage {
+    background-color: transparent;
+}
+
+QWidget#timeViewBottomDock {
+    background-color: #fbfcff;
+    border-top: 1px solid #dbe3ee;
+    /* The dock is the LAST child of the ChartStack card and spans its full
+     * width, so its opaque fill lands on the card's rounded bottom corners.
+     * Without matching radii it squares them off (and the shell background
+     * stops showing through) — see tests/ui/test_surface_layering.py
+     * ::test_surface_top_bottom_and_panels_render_rounded_corners. Keep in
+     * sync with ChartStack's border-radius above. */
+    border-bottom-left-radius: 7px;
+    border-bottom-right-radius: 7px;
+}
+
+QWidget#chartCard {
+    border: 1px solid #d3dbe6;
+    border-radius: 6px;
+    background-color: #ffffff;
+}
+
+/* Side-by-side compare: the focus cue is a 3px overlay accent strip painted
+ * by _ChartCard.set_focus_marker (raised above the canvas), NOT a QSS card
+ * border — a card border is hidden behind the full-bleed pyqtgraph canvas. So
+ * the focused card keeps the plain #chartCard look here; no frame, no tint,
+ * no data-area dimming. */
+QWidget#chartCard[focused="true"] {
+    border-radius: 6px;
+    background-color: #ffffff;
+}
+
+QWidget#chartCard[dropZone="plot"] {
+    border-color: {{CONTROL_ACCENT}};
+    background-color: #f5f8ff;
+}
+
+QFrame#xaxisDropHighlight {
+    background-color: rgba(45, 127, 249, 48);
+    border-top-width: 2px;
+    border-top-style: solid;
+    border-top-color: {{CONTROL_ACCENT}};
+}
+
+/* 2026-06-13 slice info panel — sits in the colorbar column below the
+ * colorbar (the slice plot's right edge is pulled in to align its time axis
+ * with the heatmap, freeing this column). Holds the X/Y direction switch +
+ * the current fixed value / meaning. */
+QWidget#slicePanel {
+    background-color: #fbfcff;
+    border: 1px solid #dfe5ee;
+    border-radius: 7px;
+}
+QWidget#sliceDirToggle {
+    background-color: {{CONTROL_TRACK}};
+    border: 1px solid {{CONTROL_TRACK_LINE}};
+    border-radius: 8px;
+}
+QWidget#sliceDirToggle QPushButton[role="slice-seg"] {
+    border: 1px solid transparent;
+    background: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+    font-size: 9px;
+    font-weight: 700;
+    /* Keep the old 18px outer segment after reserving a stable border. */
+    min-height: 16px;
+    padding: 0 3px;
+    border-radius: 7px;
+}
+QWidget#sliceDirToggle QPushButton[role="slice-seg"]:hover {
+    background-color: transparent;
+    color: {{CONTROL_TEXT}};
+}
+QWidget#sliceDirToggle QPushButton[role="slice-seg"]:checked {
+    background-color: {{CONTROL_SURFACE_TOP}};
+    border-color: {{CONTROL_SELECT_LINE}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}
+QLabel#sliceHint {
+    color: #33425c;
+    font-size: 9px;
+    background: transparent;
+}
+
+/* 2026-06-14 折叠下图后的底部细带（drawer 风格，复刻 #sidePanelStrip 淡色）。
+ * #plotSplitDivider 仍画自身 1px 拖拽线。 */
+QWidget#plotSplitDivider {
+    background: transparent;
+    border: none;
+}
+QFrame#plotCollapsedRail {
+    background-color: #f3f5f8;
+    border: none;
+    border-top: 1px solid #e2e6eb;
+}
+QFrame#plotCollapsedRail:hover {
+    background-color: #e7ecf2;
+}

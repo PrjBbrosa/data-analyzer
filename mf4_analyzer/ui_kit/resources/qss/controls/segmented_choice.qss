@@ -1,0 +1,55 @@
+
+/* ============ Shared segmented-choice signature ============
+ * The host owns the recessed track; segments reserve their border in every
+ * state and only the checked segment becomes a raised white pill.  This is
+ * intentionally placed after Inspector-local rules so a SegmentedChoice used
+ * in that panel cannot fall back to the historic solid-blue choice styling. */
+QFrame#segmentedChoice {
+    border: 1px solid {{CONTROL_TRACK_LINE}};
+    border-radius: 7px;
+    background-color: {{CONTROL_TRACK}};
+}
+QFrame#segmentedChoice QPushButton[role="choice"] {
+    /* 26px outer segment = 20px content + 2px padding × 2 + 1px border × 2. */
+    min-height: 20px;
+    padding: 2px 5px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+    font-weight: 700;
+}
+QFrame#segmentedChoice QPushButton[role="choice"]:hover {
+    background-color: transparent;
+    border-color: transparent;
+    color: {{CONTROL_TEXT}};
+}
+QFrame#segmentedChoice QPushButton[role="choice"]:checked {
+    background-color: {{CONTROL_SURFACE_TOP}};
+    border-color: {{CONTROL_SELECT_LINE}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}
+QFrame#segmentedChoice QPushButton[role="choice"]:disabled {
+    background-color: transparent;
+    border-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QFrame#segmentedChoice QPushButton[role="choice"]:disabled:hover,
+QFrame#segmentedChoice QPushButton[role="choice"]:disabled:pressed,
+QFrame#segmentedChoice QPushButton[role="choice"]:disabled:focus {
+    background-color: transparent;
+    border-color: transparent;
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QFrame#segmentedChoice QPushButton[role="choice"]:checked:disabled {
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QFrame#segmentedChoice QPushButton[role="choice"]:checked:disabled:hover,
+QFrame#segmentedChoice QPushButton[role="choice"]:checked:disabled:pressed,
+QFrame#segmentedChoice QPushButton[role="choice"]:checked:disabled:focus {
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+    color: {{CONTROL_TEXT_MUTED}};
+}

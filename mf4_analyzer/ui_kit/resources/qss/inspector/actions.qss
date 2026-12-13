@@ -1,0 +1,11 @@
+
+Inspector QPushButton[role="choice"] {
+    min-height: 28px;
+    font-weight: 700;
+}
+Inspector QPushButton[role="choice"]:checked {
+    background-color: {{CONTROL_SURFACE_TOP}};
+    border-color: {{CONTROL_SELECT_LINE}};
+    color: {{CONTROL_TEXT_ON_SELECT}};
+}
+Inspector QPushButton[role="primary"] { min-height: {{CONTROL_H_CTA_BUTTON_CONTENT}}; }

@@ -2,6 +2,7 @@
 import pytest
 
 from mf4_analyzer.ui.inspector import Inspector
+from tests.ui_kit._qss_parse import load_style_qss
 
 
 def _load_production_stylesheet(qapp):
@@ -1834,10 +1835,8 @@ def test_collapsible_param_section_defaults_collapsed_persists_and_keeps_persist
 
 
 def test_collapsible_param_section_background_hosts_have_qss_contract(qapp):
-    from pathlib import Path
     from PyQt5.QtWidgets import QFrame, QWidget
     from mf4_analyzer.ui.inspector_sections import _CollapsibleParamSection
-    import mf4_analyzer.ui_kit as ui_kit
 
     section = _CollapsibleParamSection("谱参数", "tests/params_style_contract")
 
@@ -1854,9 +1853,7 @@ def test_collapsible_param_section_background_hosts_have_qss_contract(qapp):
         assert widget is not None
         assert widget.objectName() == object_name
 
-    qss = (Path(ui_kit.__file__).resolve().parent / "style.qss").read_text(
-        encoding="utf-8"
-    )
+    qss = load_style_qss()
     for selector in (
         "Inspector QWidget#inspectorParamSection",
         "Inspector QWidget#inspectorParamHeader",
@@ -2523,9 +2520,7 @@ def test_inspector_groupbox_title_has_underline_and_compact_padding():
     """Inspector QGroupBox::title rule must carry a 1px hairline underline
     and the tightened 12px / 600 weight typography (R3 #3-B).
     """
-    from pathlib import Path
-    qss_path = Path(__file__).resolve().parents[2] / "mf4_analyzer" / "ui_kit" / "style.qss"
-    qss = qss_path.read_text(encoding="utf-8")
+    qss = load_style_qss()
     # Find the Inspector QGroupBox::title block.
     import re
     m = re.search(
@@ -2546,10 +2541,9 @@ def test_combo_popup_style_removes_native_outer_focus_frame():
     focus rectangle must be suppressed while the custom rounded list border
     remains visible.
     """
-    from pathlib import Path
     import re
 
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     popup = re.search(
         r"QComboBox\s+QAbstractItemView\s*\{([^}]*)\}",
         qss,
@@ -2830,12 +2824,11 @@ def test_tooltip_qss_does_not_draw_square_outer_frame(qapp):
     native QToolTip chrome back into a square painted surface.
     """
     import re
-    from pathlib import Path
 
     from PyQt5.QtCore import Qt
     from mf4_analyzer.ui_kit.glass_tooltip import _GlassTooltipPopup
 
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     native_tooltip_rules = re.findall(
         r"(?m)(?:^|[,{]\s*)QToolTip\b[^{]*\{",
         qss,
@@ -3431,10 +3424,9 @@ def test_time_domain_settings_card_qss_matches_contextual_cards():
     """2026-06-22 卡片重组: the white-card treatment moved from the single
     timeDomainSettingsCard to the two inner cards; the outer host is now
     transparent."""
-    from pathlib import Path
     import re
 
-    qss = Path("mf4_analyzer/ui_kit/style.qss").read_text(encoding="utf-8")
+    qss = load_style_qss()
     outer = re.search(
         r"Inspector\s+QFrame#timeDomainSettingsCard\s*\{([^}]*)\}",
         qss,
@@ -3508,11 +3500,7 @@ def test_signal_card_qframes_have_no_white_bleed(qapp):
     rule exists in the project's stylesheet (and is not silently dropped
     in a future refactor).
     """
-    import pathlib
-    qss_path = pathlib.Path(__file__).resolve().parents[2] / (
-        "mf4_analyzer/ui_kit/style.qss"
-    )
-    qss = qss_path.read_text(encoding="utf-8")
+    qss = load_style_qss()
     for object_name in (
         "fftSignalCard",
         "orderSignalCard",
@@ -3530,11 +3518,7 @@ def test_signal_card_qframes_have_no_white_bleed(qapp):
 
 def test_order_contextual_old_tinted_background_removed():
     """Order Inspector should no longer carry the old orange/gray tint."""
-    import pathlib
-    qss_path = pathlib.Path(__file__).resolve().parents[2] / (
-        "mf4_analyzer/ui_kit/style.qss"
-    )
-    qss = qss_path.read_text(encoding="utf-8")
+    qss = load_style_qss()
     assert "#fff5e8" not in qss
 
 
@@ -3543,11 +3527,7 @@ def test_analysis_params_panels_share_unified_tint():
     (``params_card``) of all three analysis modes shares one #eef4ff tint so
     the lower Inspector panels read consistently. The contextual hosts
     themselves are now transparent — the two stacked cards carry the tint."""
-    import pathlib
-    qss_path = pathlib.Path(__file__).resolve().parents[2] / (
-        "mf4_analyzer/ui_kit/style.qss"
-    )
-    qss = qss_path.read_text(encoding="utf-8")
+    qss = load_style_qss()
     for object_name in (
         "fftParamsCard",
         "fftTimeParamsCard",
@@ -3564,12 +3544,8 @@ def test_analysis_params_panels_share_unified_tint():
 def test_checkbox_text_background_is_transparent():
     """Checkbox labels such as the axis-row 自动 text should not paint a
     separate rectangle over the contextual panel background."""
-    import pathlib
     import re
-    qss_path = pathlib.Path(__file__).resolve().parents[2] / (
-        "mf4_analyzer/ui_kit/style.qss"
-    )
-    qss = qss_path.read_text(encoding="utf-8")
+    qss = load_style_qss()
     m = re.search(r"QCheckBox,\s*QRadioButton\s*\{([^}]*)\}", qss, re.DOTALL)
     assert m, "QCheckBox/QRadioButton rule not found"
     block = m.group(1)
@@ -3578,12 +3554,8 @@ def test_checkbox_text_background_is_transparent():
 
 def test_time_range_rows_have_transparent_style_rule():
     """The time-range row hosts follow their parent analysis-time panel."""
-    import pathlib
     import re
-    qss_path = pathlib.Path(__file__).resolve().parents[2] / (
-        "mf4_analyzer/ui_kit/style.qss"
-    )
-    qss = qss_path.read_text(encoding="utf-8")
+    qss = load_style_qss()
     m = re.search(
         r"Inspector\s+QWidget#timeRangeToggleRow,\s*"
         r"Inspector\s+QWidget#inspectorPairField\s*\{([^}]*)\}",
@@ -3596,11 +3568,7 @@ def test_time_range_rows_have_transparent_style_rule():
 
 def test_checkbox_indicator_has_visible_checked_state():
     """Checkboxes need an explicit, high-contrast indicator under QSS."""
-    import pathlib
-    qss_path = pathlib.Path(__file__).resolve().parents[2] / (
-        "mf4_analyzer/ui_kit/style.qss"
-    )
-    qss = qss_path.read_text(encoding="utf-8")
+    qss = load_style_qss()
     # Do not brace-pair: ``{{CONTROL_*}}`` / ``{{ICON_*}}`` interrupt ``}``.
     # Same newline-then-"}" slice as tests/ui_kit/test_selection_signature.py.
     def _body(selector: str) -> str:

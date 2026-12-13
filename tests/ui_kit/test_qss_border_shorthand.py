@@ -23,9 +23,9 @@ import functools
 import re
 from collections.abc import Mapping
 from pathlib import Path
+from tests.ui_kit._qss_parse import load_style_qss
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_QSS_PATH = _REPO_ROOT / "mf4_analyzer" / "ui_kit" / "style.qss"
 _PACKAGE_ROOT = _REPO_ROOT / "mf4_analyzer"
 
 # Frozen at Task 14 (E2). THIS SET MAY ONLY SHRINK — a new entry means a state
@@ -179,7 +179,7 @@ def _prepare_sheet(text: str) -> str:
 
 
 def _parse_sheet() -> str:
-    return _prepare_sheet(_QSS_PATH.read_text(encoding="utf-8"))
+    return _prepare_sheet(load_style_qss())
 
 
 def _baseline_radius_selectors(text: str) -> set[str]:

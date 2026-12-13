@@ -18,10 +18,13 @@ from PyQt5.QtWidgets import (
 from ..blf_dbc_choice import short_set_label, status_text
 from ..blf_dbc_library import default_set_name
 from ..io.import_diagnostics import summarize_import_notice
+from ..ui_kit.control_style import CONTROL_QSS_TOKENS
 from ..ui_kit.icons import Icons
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
+from ..ui_kit.themes.dialogs import DBC_COLORS
+from ..ui_kit.themes.import_feedback import IMPORT_FEEDBACK_COLORS
 from .widgets import INTERNAL_FILE_FIDS_MIME, MultiFileChannelWidget
 from .widgets.elided_label import ElidedLabel as _ElidedLabel
 
@@ -38,9 +41,9 @@ NAVIGATOR_DEFAULT_EXPANDED_WIDTH = 288
 _BADGE_FLASH_MS = 450
 # tone -> (icon, color, base tooltip). Grey is the long-standing look.
 _IMPORT_BADGE = {
-    "warn": ("mdi6.alert-circle-outline", "#956b37", "导入提示"),
-    "info": ("mdi6.information", "#2563eb", "导入说明"),
-    "none": ("mdi6.information-outline", "#899db5", "导入详情"),
+    "warn": ("mdi6.alert-circle-outline", IMPORT_FEEDBACK_COLORS["IMPORT_BADGE_WARN_INK"], "导入提示"),
+    "info": ("mdi6.information", IMPORT_FEEDBACK_COLORS["IMPORT_INFO_INK"], "导入说明"),
+    "none": ("mdi6.information-outline", IMPORT_FEEDBACK_COLORS["IMPORT_BADGE_IDLE_INK"], "导入详情"),
 }
 
 
@@ -90,7 +93,11 @@ class _DbcChip(QToolButton):
 
 
 def _dbc_chip_icon(state, automatic):
-    color = {"strong": "#15803d", "weak": "#b45309", "incomplete": "#b45309"}.get(state)
+    color = {
+        "strong": DBC_COLORS["DBC_MATCH_SUCCESS_TEXT"],
+        "weak": CONTROL_QSS_TOKENS["SURFACE_WARNING_TEXT"],
+        "incomplete": CONTROL_QSS_TOKENS["SURFACE_WARNING_TEXT"],
+    }.get(state)
     if not color and not automatic:
         return QIcon(), QSize()
     width = (9 if color else 0) + (12 if automatic else 0)
@@ -105,7 +112,7 @@ def _dbc_chip_icon(state, automatic):
         painter.setBrush(QColor(color))
         painter.drawEllipse(1, 3, 6, 6)
     if automatic:
-        icon = qta.icon("mdi6.lightning-bolt", color="#1e40af")
+        icon = qta.icon("mdi6.lightning-bolt", color=DBC_COLORS["DBC_FILE_AUTO_INK"])
         painter.drawPixmap(width - 12, 0, icon.pixmap(QSize(12, 12)))
     painter.end()
     return QIcon(pixmap), size

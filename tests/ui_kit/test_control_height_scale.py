@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 from PyQt5.QtWidgets import QApplication, QComboBox, QDoubleSpinBox, QLineEdit, QPushButton, QSpinBox
 
 from mf4_analyzer.ui_kit import load_stylesheet
 from mf4_analyzer.ui_kit.control_style import CONTROL_HEIGHTS, set_control_role
+from tests.ui_kit._qss_parse import load_style_qss
 
 
-_QSS_PATH = Path(__file__).resolve().parents[2] / "mf4_analyzer" / "ui_kit" / "style.qss"
 
 
 @pytest.fixture(scope="session")
@@ -73,7 +72,7 @@ def test_search_role_has_base_height_without_a_text_control_maximum(production_s
         field.hide()
         field.deleteLater()
 
-    qss = _QSS_PATH.read_text(encoding="utf-8")
+    qss = load_style_qss()
     for selector in (
         'QLineEdit[role="search"]',
         "QDialog#channelConfigManagerHtml QPushButton,",
