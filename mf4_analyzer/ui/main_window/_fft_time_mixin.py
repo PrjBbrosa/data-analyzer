@@ -17,7 +17,11 @@ from ...signal.analysis_defaults import (
     AUTO_NFFT_POLICY_VERSION,
     DEFAULT_FFT_T_WIN_S,
 )
-from ...signal.spectrogram import spectrogram_facts_from_result
+from ...signal.spectrogram import (
+    SpectrogramAnalyzer, SpectrogramBudgetError, spectrogram_facts_from_result,
+)
+from ...spectrogram_resources import SpectrogramDisplayBudgetError, spectrogram_resources
+from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..compute_feedback import ComputeOutcome
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ._sentinel import _INSPECTOR_TIME_RANGE
@@ -276,21 +280,17 @@ class FFTTimeMixin:
         """
         try:
             source = self.inspector.fft_time_ctx.current_signal()
-            top = self.inspector.top
-            preview_range = top.range_values() if top.range_enabled() else None
-            _fid, _ch, t, sig, _fd = self._fft_time_signal_for(
-                source, time_range=preview_range,
-            )
-            if sig is None or len(sig) < 2:
+            fd = self.files.get(source[0]) if source else None
+            if fd is None or getattr(fd, 'is_native', False):
                 return None
             top = self.inspector.top
+            t = fd.time_array
+            if t is None:
+                return None
             if top.range_enabled():
-                _t, sig = self._mask_time_range(
-                    t, sig, time_range=top.range_values()
-                )
-                if sig is None or len(sig) < 2:
-                    return None
-            return int(len(sig))
+                lo, hi = top.range_values()
+                return int(np.count_nonzero((t >= lo) & (t <= hi)))
+            return len(t)
         except Exception:
             return None
 
@@ -400,6 +400,7 @@ class FFTTimeMixin:
             )
             return
         self._fft_time_outcome = None
+        self.inspector.fft_time_ctx.clear_budget_details()
         state = self._analysis_state_for_dispatch('fft_time')
         self._clear_analysis_view_viewports(state)
         ctx = self.inspector.fft_time_ctx
@@ -613,6 +614,28 @@ class FFTTimeMixin:
         if outcome is not None:
             outcome.skipped.append(reason)
 
+    def _on_fft_time_job_skipped(self, ctx, message):
+        request = ctx.get('request_snapshot')
+        if request is not None:
+            state = self._analysis_state_by_id('fft_time', ctx.get('view_id'))
+            pane_idx = int(ctx.get('pane_idx', 0))
+            if state is None or not 0 <= pane_idx < len(state.panes):
+                return
+            pane = state.panes[pane_idx]
+            if (request.revision != pane.request_revision
+                    or ctx.get('pane_token') != _fft_time_pane_token(pane)):
+                return
+        fid, ch = ctx["fid"], ctx["channel"]
+        fd = self.files.get(fid)
+        source_label = f'{getattr(fd, "filename", fid)} · {ch}'
+        panel = self.inspector.fft_time_ctx
+        panel.record_budget_detail((fid, ch), source_label, message)
+        if getattr(self, '_fft_time_outcome', None) is None:
+            self.toast(f'{source_label}无法计算时频图，详情见 Inspector', 'warning')
+        else:
+            self._record_fft_time_skip(f'时频任务超限或不可计算（{source_label}，详情见 Inspector）')
+        panel.mark_effective_facts_stale()
+
     def _build_fft_time_job(
         self, pane_idx, fid, ch, raw_params, *, time_range=_INSPECTOR_TIME_RANGE,
         signal_getter=None, display_params=None,
@@ -711,32 +734,39 @@ class FFTTimeMixin:
             nfft_requested = int(p['nfft_effective'])
         n_samples = len(sig)
         nfft_mode = 'auto' if auto else 'fixed'
+        auto_window = float(p['t_win_s']) if auto else None
 
-        def job(
-            worker, _sig=sig, _t=t, _params=params, _ch=ch, _unit=unit,
-            _requested=nfft_requested, _n_samples=n_samples,
-            _mode=nfft_mode, _decision=decision, _time_facts=time_facts,
-        ):
-            from ...signal import SpectrogramAnalyzer
-            result = SpectrogramAnalyzer.compute(
-                _sig, _t, _params, channel_name=_ch, unit=_unit,
-                progress_callback=worker.progress.emit,
-                cancel_token=worker.cancelled,
-            )
-            result.effective = spectrogram_facts_from_result(
-                result,
-                nfft_requested=_requested,
-                n_samples=_n_samples,
-                nfft_mode=_mode,
-                decision=_decision,
-            )
-            if _time_facts is not None:
-                from dataclasses import replace
-                result.effective = replace(result.effective, time_axis=_time_facts)
-            return result
+        def prepare():
+            try:
+                estimate, reservation = spectrogram_resources.admit_compute(
+                    n_samples, params, auto_window=auto_window)
+            except SpectrogramBudgetError as issue:
+                # Keep the kernel's validation precedence for a rejected job.
+                try:
+                    SpectrogramAnalyzer.validate_inputs(sig, t, params)
+                except ValueError as invalid_input:
+                    raise AnalysisJobSkipped(str(invalid_input)) from invalid_input
+                raise AnalysisJobSkipped(issue.user_text) from issue
+
+            def job(worker):
+                result = SpectrogramAnalyzer.compute(
+                    sig, t, params, channel_name=ch, unit=unit,
+                    progress_callback=worker.progress.emit,
+                    cancel_token=worker.cancelled,
+                    max_amplitude_bytes=estimate.max_amplitude_bytes,
+                )
+                result.effective = spectrogram_facts_from_result(
+                    result, nfft_requested=nfft_requested, n_samples=n_samples,
+                    nfft_mode=nfft_mode, decision=decision,
+                )
+                if time_facts is not None:
+                    result.effective = replace(result.effective, time_axis=time_facts)
+                return result
+
+            return job, reservation.release
 
         render_params = {**p, **dict(display_params or {})}
-        return job, {
+        return DeferredAnalysisJob(prepare), {
             'fid': fid,
             'channel': ch,
             'params': p,
@@ -750,7 +780,7 @@ class FFTTimeMixin:
         Display fields are NOT part of the cache key; this is the sole
         place they are read.
         """
-        self._render_fft_time_on(self.canvas_fft_time, result, p, source=source)
+        return self._render_fft_time_on(self.canvas_fft_time, result, p, source=source)
 
     def _fft_time_label_resolution(self, source, p):
         """Resolve this render's dB reference (spec §15 C2, Task 7): each
@@ -993,7 +1023,25 @@ class FFTTimeMixin:
             self._fft_time_render_inputs(canvas, result, p, source, resolution, color_policy=policy),
             db_value=float(resolution.value),
         )
-        self._paint_fft_time_heatmap(canvas, result, inputs)
+        db = inputs.amplitude_mode == "amplitude_db"
+        cache_matches = getattr(canvas, "has_spectrogram_db_cache", None)
+        amplitude_bytes = getattr(getattr(result, "amplitude", None), "nbytes", 0)
+        db_hit = bool(db and callable(cache_matches) and cache_matches(result, inputs.db_value))
+        try:
+            reservation = self._reserve_fft_time_display(canvas, amplitude_bytes, db, db_hit, inputs.z_auto)
+        except SpectrogramDisplayBudgetError as issue:
+            fid, ch = source or ("", "时频图")
+            fd = self.files.get(fid)
+            source_label = f'{getattr(fd, "filename", fid)} · {ch}' if fid else str(ch)
+            self.inspector.fft_time_ctx.record_budget_detail((fid, ch), source_label, str(issue))
+            if getattr(self, '_fft_time_outcome', None) is None:
+                self.toast("当前内存不足，已保留原图。详情见 Inspector", "warning")
+            else:
+                self._record_fft_time_skip(f'时频图重绘超限（{source_label}，详情见 Inspector）')
+            self.statusBar.showMessage(str(issue))
+            return False
+        with reservation:
+            self._paint_fft_time_heatmap(canvas, result, inputs)
         complete = getattr(self, "_complete_heatmap_color_render", None)
         if policy is not None and callable(complete):
             complete("fft_time", canvas, policy)
@@ -1008,6 +1056,22 @@ class FFTTimeMixin:
             commit = getattr(self, "_commit_heatmap_reveal", None)
             if callable(commit):
                 commit("fft_time", canvas, inputs, result)
+        return True
+
+    def _reserve_fft_time_display(self, canvas, amplitude_bytes, db, db_hit, z_auto):
+        try:
+            return spectrogram_resources.admit_display(
+                amplitude_bytes, db=db, db_cache_hit=db_hit, z_auto=z_auto)
+        except SpectrogramDisplayBudgetError:
+            cache = self.analysis_caches['fft_time']
+            dropped = cache.discard_unpinned()
+            discard = getattr(canvas, "discard_unused_spectrogram_db_cache", None)
+            if callable(discard) and not db_hit:
+                dropped += discard()
+            if not dropped:
+                raise
+            return spectrogram_resources.admit_display(
+                amplitude_bytes, db=db, db_cache_hit=db_hit, z_auto=z_auto)
 
     # ---- FFT vs Time coordinator events --------------------------------
     def _on_fft_time_render_requested(self, ctx, result, cache_hit):
@@ -1020,11 +1084,6 @@ class FFTTimeMixin:
         stays under the old key, and its pin is removed.
         """
         outcome = getattr(self, '_fft_time_outcome', None)
-        if outcome is not None:
-            if cache_hit:
-                outcome.cached += 1
-            else:
-                outcome.computed += 1
         decision = self._fft_time_completion_decision(ctx)
         if decision == 'reject':
             self._unpublish_analysis_completion('fft_time', ctx)
@@ -1032,13 +1091,18 @@ class FFTTimeMixin:
         state = self._analysis_state_by_id('fft_time', ctx.get('view_id'))
         pane_idx = ctx.get('pane_idx', 0)
         request = ctx.get('request_snapshot')
+        pane = None
         if request is not None:
+            pane = state.panes[int(pane_idx)]
+            previous_binding = pane.result_binding
             key = ctx.get('analysis_key')
-            if not bind_result(state.panes[int(pane_idx)], request, (key,) if key is not None else ()):
+            if not bind_result(pane, request, (key,) if key is not None else ()):
                 self._unpublish_analysis_completion('fft_time', ctx)
                 return
-            self._replace_analysis_pane_pins('fft_time', state.view_id, int(pane_idx), (key,))
+            proposed_binding = pane.result_binding
         if decision == 'keep':
+            if pane is not None:
+                self._replace_analysis_pane_pins('fft_time', state.view_id, int(pane_idx), (key,))
             return
         source = ctx.get('source')
         p = self._fft_time_completion_display_params(state, ctx)
@@ -1048,15 +1112,29 @@ class FFTTimeMixin:
         except (TypeError, ValueError):
             pane_idx = 0
         canvas = self._canvas_for_completion('fft_time', state.view_id, pane_idx)
+        rendered = None
         if canvas is not None:
-            self._render_fft_time_on(canvas, result, p, source=source)
+            rendered = self._render_fft_time_on(canvas, result, p, source=source)
         elif not self._comparison_routes('fft_time'):
             page = self._analysis_page('fft_time')
             if page is not None and 0 <= pane_idx < page.pane_count():
-                self._render_fft_time_on(
+                rendered = self._render_fft_time_on(
                     page.pane_canvas(pane_idx), result, p, source=source)
             else:
-                self._render_fft_time(result, p, source=source)
+                rendered = self._render_fft_time(result, p, source=source)
+        if rendered is False:
+            if pane is not None and pane.result_binding is proposed_binding:
+                pane.result_binding = previous_binding
+            self._unpublish_analysis_completion('fft_time', ctx)
+            self.inspector.fft_time_ctx.mark_effective_facts_stale()
+            return
+        if pane is not None and pane.result_binding is proposed_binding:
+            self._replace_analysis_pane_pins('fft_time', state.view_id, pane_idx, (key,))
+        if outcome is not None:
+            if cache_hit:
+                outcome.cached += 1
+            else:
+                outcome.computed += 1
         if not self._completion_updates_focus('fft_time', ctx):
             return
         nfft = getattr(getattr(result, 'params', None), 'nfft', None)

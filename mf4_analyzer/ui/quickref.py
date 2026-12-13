@@ -536,6 +536,10 @@ QUICKREF: Tuple[QuickGroup, ...] = (
         rows=(
             QuickRow("取频率 / 阶次切片", gesture="点击谱图某时刻"),
             QuickRow(
+                "时频图内存预检",
+                sub="Inspector 显示预计幅值矩阵大小。额度不足时保留原图，并提示可用重叠率或实际计算选区。",
+            ),
+            QuickRow(
                 "切片跟随谱图视野",
                 sub="切片始终跟随主图当前时间 / 频率 / 阶次范围；Home 同步查看全部",
                 gesture="缩放 / 平移 / Home",

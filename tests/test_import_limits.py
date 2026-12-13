@@ -391,6 +391,7 @@ def test_timeout_is_not_the_memory_recheck_action():
 def test_windows_memory_query_initializes_structure_length(monkeypatch):
     import ctypes
     from types import SimpleNamespace
+    from mf4_analyzer import system_memory
     from mf4_analyzer.io import import_limits as limits
 
     def unsupported(_name):
@@ -403,8 +404,8 @@ def test_windows_memory_query_initializes_structure_length(monkeypatch):
         status.available_phys = 8 * 1024 ** 3
         return 1
 
-    monkeypatch.setattr(limits.os, "sysconf", unsupported)
-    monkeypatch.setattr(limits.sys, "platform", "win32")
+    monkeypatch.setattr(system_memory.os, "sysconf", unsupported)
+    monkeypatch.setattr(system_memory.sys, "platform", "win32")
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=SimpleNamespace(
         GlobalMemoryStatusEx=query)), raising=False)
     assert limits.default_limits().max_memory_bytes == 2 * 1024 ** 3

@@ -62,6 +62,14 @@ class AnalysisResultCache:
     def clear(self) -> None:
         self._store.clear()
 
+    def discard_unpinned(self) -> int:
+        """Release results eligible for LRU eviction under memory pressure."""
+        pinned = frozenset(self._pinned_provider()) if self._pinned_provider is not None else ()
+        unpinned = [key for key in self._store if key not in pinned]
+        for key in unpinned:
+            del self._store[key]
+        return len(unpinned)
+
 
 @dataclass(frozen=True)
 class FrfCacheKey:

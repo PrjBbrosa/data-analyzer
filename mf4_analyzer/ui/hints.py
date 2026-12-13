@@ -807,6 +807,14 @@ _HINTS = (
         priority=100,
     ),
     Hint(
+        id="spectrogram.memory_budget",
+        text="时频内存超限时，右栏显示可用参数",
+        surface="context",
+        modes=frozenset({"fft_time"}),
+        chart_kinds=frozenset({"fft_time"}),
+        priority=60,
+    ),
+    Hint(
         id="annotation.mode",
         text="左键添加标注 · 右键删除最近一处 · 只改焦点",
         surface="context",

@@ -15,7 +15,9 @@ should import this module directly instead of going through those aliases.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from typing import Any, Mapping, Sequence
 import logging
 import math
@@ -1135,7 +1137,8 @@ def compute_order_time_dataframe(sig, rpm, time, fs, params):
 
 
 def compute_fft_time_spectro(sig, time, fs, params, *,
-                              channel_name='') -> "_Spectro2D":
+                              channel_name='', resource_scope=None,
+                              output_peak=None, cancel_token=None) -> "_Spectro2D":
     """Compute one-sided FFT-vs-time spectrogram and return a ``_Spectro2D``.
 
     ``SpectrogramAnalyzer.compute`` returns ``amplitude`` with shape
@@ -1146,6 +1149,7 @@ def compute_fft_time_spectro(sig, time, fs, params, *,
     ``BatchRunner._write_image``.
     """
     from .signal.spectrogram import SpectrogramAnalyzer, SpectrogramParams
+    from .spectrogram_resources import BATCH_IMAGE_PEAK_MULTIPLE, spectrogram_resources
     sig, _spec = apply_filter_if_enabled(sig, fs, params)
     axis = uniform_time_axis_for_spectrogram(time, fs, len(sig))
     time, fs, axis_warnings = axis
@@ -1174,10 +1178,29 @@ def compute_fft_time_spectro(sig, time, fs, params, *,
         remove_mean=bool(params.get('remove_mean', True)),
         weighting=str(params.get('weighting', 'None')),
     )
-    result = SpectrogramAnalyzer.compute(
-        signal=sig, time=time, params=sp,
-        channel_name=channel_name or 'signal',
-    )
+    auto_window = params.get('t_win_s', DEFAULT_FFT_T_WIN_S) if auto else None
+    multiple, additional_bytes = output_peak or (BATCH_IMAGE_PEAK_MULTIPLE, 0)
+    try:
+        estimate, hold = spectrogram_resources.admit_compute(
+            len(sig), sp, auto_window=auto_window, peak_multiple=multiple,
+            output_bytes=additional_bytes,
+        )
+    except ValueError:
+        SpectrogramAnalyzer.validate_inputs(sig, time, sp)
+        raise
+    # A full Batch item keeps its lease until data/image publication finishes.
+    # Standalone callers hold it only through compute and packaging.
+    cancel_check = (None if cancel_token is None else
+                    partial(check_cancel, cancel_token, "compute"))
+    with ExitStack() as local:
+        (resource_scope if resource_scope is not None else local).enter_context(hold)
+        result = SpectrogramAnalyzer.compute(
+            signal=sig, time=time, params=sp,
+            channel_name=channel_name or 'signal',
+            max_amplitude_bytes=estimate.max_amplitude_bytes,
+            cancel_token=cancel_check,
+        )
+        matrix = np.asarray(result.amplitude.T, dtype=float)
     metadata = dict(getattr(result, 'metadata', {}) or {})
     metadata['effective_fs'] = float(fs)
     if axis_warnings:
@@ -1203,7 +1226,7 @@ def compute_fft_time_spectro(sig, time, fs, params, *,
     return _Spectro2D(
         x=np.asarray(result.times, dtype=float),
         y=np.asarray(result.frequencies, dtype=float),
-        matrix=np.asarray(result.amplitude.T, dtype=float),
+        matrix=matrix,
         x_name='time_s',
         y_name='frequency_hz',
         metadata=metadata,

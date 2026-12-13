@@ -17,6 +17,24 @@ from .analysis_worker import AnalysisComputeWorker
 Job = Callable[[AnalysisComputeWorker], object]
 
 
+class AnalysisJobSkipped(ValueError):
+    """An expected refusal discovered just before launching a queued job."""
+
+
+@dataclass(frozen=True)
+class DeferredAnalysisJob:
+    """Preflight on the service thread when previous work has drained."""
+
+    prepare: Callable[[], tuple[Job, Callable[[], None]]]
+
+    def __call__(self, worker):
+        work, release = self.prepare()
+        try:
+            return work(worker)
+        finally:
+            release()
+
+
 @dataclass
 class _QueuedJob:
     job: Job | None
@@ -32,6 +50,7 @@ class _ActiveRun:
     run_id: int
     worker: AnalysisComputeWorker
     thread: QThread
+    release: Callable[[], None] | None = None
     relay: "_RunRelay | None" = None
 
 
@@ -90,6 +109,7 @@ class AnalysisJobService(QObject):
 
     finished = pyqtSignal(str, object, object)
     failed = pyqtSignal(str, object, object)
+    skipped = pyqtSignal(str, object, str)
     progress = pyqtSignal(str, int, int)
 
     _PROGRESS_TOTAL = 1000
@@ -212,12 +232,16 @@ class AnalysisJobService(QObject):
             thread = state.thread
             if worker is not None:
                 worker.cancel()
-            if thread is None or not thread.isRunning():
+            if thread is None:
                 continue
-            thread.quit()
-            if not thread.wait(2000):
-                thread.terminate()
-                thread.wait(500)
+            if thread.isRunning():
+                thread.quit()
+                if not thread.wait(2000):
+                    thread.terminate()
+                    thread.wait(500)
+            run = self._thread_runs.get(id(thread))
+            if run is not None and not thread.isRunning():
+                self._release_run(run)
 
     def _state_for(self, section: str) -> _SectionState:
         return self._sections.setdefault(section, _SectionState())
@@ -239,17 +263,22 @@ class AnalysisJobService(QObject):
             queued = state.queue.pop(0)
             if queued.generation != state.generation:
                 continue
+            release = None
+            if isinstance(queued.job, DeferredAnalysisJob):
+                try:
+                    queued.job, release = queued.job.prepare()
+                except AnalysisJobSkipped as skip:
+                    self.skipped.emit(section, queued.ctx, str(skip))
+                    queued.job = None
             if queued.job is None:
-                state.completed_jobs = min(
-                    state.completed_jobs + 1, state.total_jobs
-                )
+                state.completed_jobs = min(state.completed_jobs + 1, state.total_jobs)
                 self._emit_progress(section, state, 0.0)
                 continue
-            self._start_run(section, state, queued)
+            self._start_run(section, state, queued, release=release)
             return
 
     def _start_run(
-        self, section: str, state: _SectionState, queued: _QueuedJob
+        self, section: str, state: _SectionState, queued: _QueuedJob, *, release=None
     ) -> None:
         worker = AnalysisComputeWorker(queued.job)
         thread = QThread(self)
@@ -263,6 +292,7 @@ class AnalysisJobService(QObject):
             run_id=state.next_run_id,
             worker=worker,
             thread=thread,
+            release=release,
         )
         state.worker = worker
         state.thread = thread
@@ -284,6 +314,7 @@ class AnalysisJobService(QObject):
         thread.start()
 
     def _on_worker_finished(self, run: _ActiveRun, result) -> None:
+        self._release_run(run)
         if not self._is_current_generation(run):
             return
         self.finished.emit(run.section, run.ctx, result)
@@ -305,6 +336,7 @@ class AnalysisJobService(QObject):
         self._emit_progress(run.section, state, fraction)
 
     def _on_thread_finished(self, run: _ActiveRun) -> None:
+        self._release_run(run)
         self._thread_runs.pop(id(run.thread), None)
         self._worker_runs.pop(id(run.worker), None)
         state = self._state_for(run.section)
@@ -323,6 +355,12 @@ class AnalysisJobService(QObject):
         except RuntimeError:
             pass
         self._start_next(run.section)
+
+    @staticmethod
+    def _release_run(run: _ActiveRun) -> None:
+        if run.release is not None:
+            release, run.release = run.release, None
+            release()
 
     def progress_counts(self, section: str) -> tuple[int, int]:
         """Return ``(completed_jobs, total_jobs)`` for the active batch."""

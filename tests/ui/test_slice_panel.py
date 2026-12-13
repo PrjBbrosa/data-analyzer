@@ -610,3 +610,43 @@ def test_slice_direction_backstop_does_not_poison_the_other_signature(
         _assert_idle_interval(canvas)
     finally:
         canvas.deleteLater()
+
+
+@pytest.mark.parametrize('label,readout,value', [
+    ('Frequency (Hz)', 'Hz', 2753.12),
+    ('Order', 'Order', 10000.12),
+    ('很长的自定义坐标轴 A&B <sensor> (ms)', 'ms', -123456.12),
+])
+def test_slice_readout_fits_real_qss_column(qtbot, qapp, label, readout, value):
+    from PyQt5.QtGui import QTextDocument
+    from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
+
+    old_sheet = qapp.styleSheet()
+    try:
+        load_stylesheet(qapp)
+        canvas = PgHeatmapCanvas(with_slice=True)
+        qtbot.addWidget(canvas)
+        canvas.resize(720, 520)
+        canvas.show()
+        canvas.plot_or_update_heatmap(
+            matrix=_matrix(), x_extent=X_EXTENT,
+            y_extent=(value - 1, value + 1),
+            x_label='Time (s)', y_label=label,
+            amplitude_mode='amplitude', z_auto=True,
+        )
+        canvas._slice_y_idx = ROWS // 2
+        canvas.set_slice_direction('y')
+        qapp.processEvents()
+
+        hint = canvas._slice_hint
+        doc = QTextDocument()
+        doc.setDocumentMargin(0)
+        doc.setDefaultFont(hint.font())
+        doc.setHtml(hint.text())
+        assert readout in doc.toPlainText()
+        assert str(value) in doc.toPlainText()
+        assert doc.idealWidth() <= hint.contentsRect().width()
+        assert doc.size().height() <= hint.contentsRect().height()
+        assert canvas.rect().contains(canvas._slice_panel.geometry())
+    finally:
+        qapp.setStyleSheet(old_sheet)

@@ -13,7 +13,7 @@ Data contracts (presets, item/run results, progress events) live in
 """
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
@@ -5712,6 +5712,7 @@ class BatchRunner:
                 degraded_reason=degraded_reason,
             )
 
+        resources = ExitStack()
         try:
             self._check_cancel(cancel_token, "preprocess")
             sig, time, fs = self._task_channel_arrays(
@@ -5859,6 +5860,16 @@ class BatchRunner:
                     _merge_canonical_analysis_facts(effective_params, facts_obj)
                 image_payload = ('fft', fft_df)
             elif method == 'fft_time':
+                from .spectrogram_resources import (
+                    BATCH_IMAGE_PEAK_MULTIPLE, BATCH_TABLE_PEAK_MULTIPLE,
+                )
+
+                peak_multiple = (BATCH_TABLE_PEAK_MULTIPLE if 'data' in effective_outputs
+                                 else BATCH_IMAGE_PEAK_MULTIPLE)
+                image_bytes = 0
+                if 'image' in effective_outputs:
+                    width, height = preset.outputs.resolved_image_dimensions()
+                    image_bytes = width * height * 12  # Qt canvas, composited image, encode
                 effective_nfft = self._resolve_effective_nfft(
                     method, len(sig), fs, effective_params,
                 )
@@ -5876,6 +5887,8 @@ class BatchRunner:
                 self._check_cancel(cancel_token, "compute")
                 spectro = self._compute_fft_time_spectro(
                     sig, time, fs, compute_params, channel_name=signal_name,
+                    resource_scope=resources, output_peak=(peak_multiple, image_bytes),
+                    cancel_token=cancel_token,
                 )
                 spectro_meta = dict(getattr(spectro, 'metadata', None) or {})
                 axis_warnings = tuple(spectro_meta.get('axis_warnings') or ())
@@ -6145,7 +6158,10 @@ class BatchRunner:
                 artifact_facts=published_facts,
             )
         finally:
-            reservation.release()
+            try:
+                resources.close()
+            finally:
+                reservation.release()
 
     def _slice_workbook_factory(
         self,

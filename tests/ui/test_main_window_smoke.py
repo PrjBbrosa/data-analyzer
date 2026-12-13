@@ -181,6 +181,7 @@ def test_fft_time_dispatch_uses_effective_auto_nfft(qapp, qtbot, monkeypatch):
         unit="",
         progress_callback=None,
         cancel_token=None,
+        max_amplitude_bytes=None,
     ):
         seen["nfft"] = params.nfft
         seen["ctx_nfft"] = ctx["render_params"]["nfft"]
@@ -3497,7 +3498,7 @@ def test_fft_time_force_bypasses_cache(qtbot, monkeypatch):
     monkeypatch.setattr(spectrogram_mod.SpectrogramAnalyzer, 'compute', staticmethod(fake_compute))
     monkeypatch.setattr(
         win, '_get_fft_time_signal',
-        lambda: ('f1', 'ch', np.linspace(0, 0.1, 2), np.ones(2), object()),
+        lambda: ('f1', 'ch', np.arange(12) / 100.0, np.ones(12), object()),
     )
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'get_params', lambda: p)
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params', lambda: p)
@@ -5350,3 +5351,74 @@ def test_close_single_wwt_source_filters_all_time_views_and_keeps_sibling(
         qapp.processEvents()
     assert record_binding_count(win.navigator) == 0
     assert all(role[3] != owner_fid for role in record_binding_roles(win.navigator))
+
+
+def test_fft_time_budget_skip_does_not_start_worker_or_replace_picture(qtbot, monkeypatch):
+    import numpy as np
+    import mf4_analyzer.spectrogram_resources as resources
+    from mf4_analyzer.signal.spectrogram import SpectrogramAnalyzer, SpectrogramParams
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.toolbar._set_mode('fft_time')
+    fs = 100.0
+    time = np.arange(32) / fs
+    signal = np.sin(12 * time)
+    params = dict(_fft_time_base_params(), fs=fs, nfft=8, nfft_mode='fixed', overlap=.5)
+    seed = SpectrogramAnalyzer.compute(signal, time, SpectrogramParams(fs, 8, overlap=.5), 'ch')
+    win.canvas_fft_time.plot_result(seed, amplitude_mode='amplitude')
+    monkeypatch.setattr(win, '_get_fft_time_signal',
+                        lambda **_: ('f1', 'ch', time, signal, object()))
+    monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params', lambda: params)
+    monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
+    notices = []
+    monkeypatch.setattr(win, 'toast', lambda message, level: notices.append((message, level)))
+    calls = []
+    compute = SpectrogramAnalyzer.compute
+
+    def counted(*args, **kwargs):
+        calls.append(kwargs['max_amplitude_bytes'])
+        return compute(*args, **kwargs)
+
+    monkeypatch.setattr(SpectrogramAnalyzer, 'compute', staticmethod(counted))
+    monkeypatch.setattr(resources, 'available_memory_bytes', lambda: 0)
+
+    win.do_fft_time(force=True)
+
+    assert calls == []
+    assert win._analysis_jobs.progress_token('fft_time') is None
+    assert win.canvas_fft_time._result is seed
+    assert 'MiB' in win.inspector.fft_time_ctx.lbl_budget.text()
+    assert any(level == 'warning' and 'Inspector' in message for message, level in notices)
+
+    monkeypatch.setattr(resources, 'available_memory_bytes', lambda: 8 * 1024**3)
+    win.do_fft_time(force=True)
+    qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy('fft_time'), timeout=5000)
+    assert calls == [128 * 1024**2]
+    assert win._analysis_jobs.progress_token('fft_time') is None
+
+
+def test_fft_time_display_budget_keeps_existing_matrix(qtbot, monkeypatch):
+    import numpy as np
+    import mf4_analyzer.spectrogram_resources as resources
+    from mf4_analyzer.signal.spectrogram import SpectrogramAnalyzer, SpectrogramParams
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.toolbar._set_mode('fft_time')
+    time = np.arange(32) / 100
+    params = SpectrogramParams(100, 8, overlap=.5)
+    result = SpectrogramAnalyzer.compute(np.sin(12 * time), time, params, 'ch')
+    canvas = win.canvas_fft_time
+    canvas.plot_result(result, amplitude_mode='amplitude')
+    original = canvas._matrix_disp
+    monkeypatch.setattr(resources, 'available_memory_bytes', lambda: 0)
+    display = dict(win.inspector.fft_time_ctx.get_params(), amplitude_mode='amplitude_db')
+    win._analysis_state_for_dispatch('fft_time').params = display
+
+    rendered = win._render_fft_time_on(canvas, result, display)
+
+    assert rendered is False
+    assert canvas._matrix_disp is original
+    assert canvas._db_cache is None
+    assert '重绘预计新增' in win.inspector.fft_time_ctx.lbl_budget.text()

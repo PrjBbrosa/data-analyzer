@@ -424,3 +424,57 @@ def test_parallel_sections_leave_no_global_sender_in_bounded_child():
     out = result.stdout + result.stderr
     assert result.returncode == 0, out
     assert "parallel-sender-ok" in result.stdout, out
+
+
+def test_deferred_analysis_admission_follows_cancelled_generation(qtbot, service):
+    from mf4_analyzer.ui.analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
+
+    entered = threading.Event()
+    tick = threading.Event()
+    prepared = []
+    released = []
+    results = []
+    skipped = []
+
+    def wait_until_cancelled(worker):
+        entered.set()
+        while not worker.cancelled():
+            tick.wait(.005)
+        return "stale"
+
+    def prepare_live():
+        prepared.append("live")
+        return lambda worker: "live", lambda: released.append("live")
+
+    def prepare_denied():
+        assert released == ["cancelled"]
+        raise AnalysisJobSkipped("memory")
+
+    def prepare_cancelled():
+        prepared.append("cancelled")
+        return wait_until_cancelled, lambda: released.append("cancelled")
+
+    def record_finished(_section, _ctx, result):
+        results.append(result)
+
+    def record_skipped(_section, ctx, reason):
+        skipped.append((ctx, reason))
+
+    service.finished.connect(record_finished)
+    service.skipped.connect(record_skipped)
+    service.submit_batch("fft_time", [
+        (DeferredAnalysisJob(prepare_cancelled), "cancelled"),
+        (DeferredAnalysisJob(prepare_live), "discarded"),
+    ])
+    qtbot.waitUntil(entered.is_set)
+    service.submit_batch("fft_time", [
+        (DeferredAnalysisJob(prepare_denied), "denied"),
+        (DeferredAnalysisJob(prepare_live), "accepted"),
+    ], replace=True)
+    qtbot.waitUntil(lambda: not service.is_busy("fft_time"))
+
+    assert prepared == ["cancelled", "live"]
+    assert released == ["cancelled", "live"]
+    assert results == ["live"]
+    assert skipped == [("denied", "memory")]
+    assert service.progress_counts("fft_time") == (2, 2)

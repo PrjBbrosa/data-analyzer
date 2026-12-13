@@ -664,8 +664,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             self._slice_panel.setObjectName("slicePanel")
             self._slice_panel.setAttribute(Qt.WA_StyledBackground, True)
             pl = QVBoxLayout(self._slice_panel)
-            pl.setContentsMargins(6, 5, 6, 5)
-            pl.setSpacing(9)   # roomier toggle -> readout gap (was 4, too tight)
+            pl.setContentsMargins(6, 3, 6, 3)
+            pl.setSpacing(4)
             # No title row: the toggle already says what this is. The toggle and
             # readout are centred at a shared narrow width (panel fills the whole
             # colorbar column, far wider than the content needs).
@@ -1299,13 +1299,10 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             valid &= mask
         self._matrix_amp_valid = valid
 
-        bounds = _finite_data_bounds(m)
-        if bounds is None:
-            # No finite cells: ImageItem still needs a finite window. This is
-            # the leaf no-data placeholder (B5); the shared helper returns None.
-            auto_vmin, auto_vmax = 0.0, 1.0
-        else:
-            auto_vmin, auto_vmax = bounds
+        # FFT-vs-Time already resolved its limits, including the all-invalid
+        # placeholder. Avoid scanning and copying the same matrix again.
+        if z_auto and (vmin is None or vmax is None):
+            auto_vmin, auto_vmax = _finite_data_bounds(m) or (0.0, 1.0)
         if vmin is None:
             vmin = float(z_floor) if not z_auto else auto_vmin
         if vmax is None:
@@ -1766,6 +1763,16 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
                 return ('id', id(result))
         return ('epoch', token)
 
+    def has_spectrogram_db_cache(self, result, reference):
+        return (self._db_cache is not None
+                and self._db_cache[0] == (self._result_db_token(result), float(reference)))
+
+    def discard_unused_spectrogram_db_cache(self) -> bool:
+        if self._db_cache is None or self._db_cache[1] is self._matrix_disp:
+            return False
+        self._db_cache = None
+        return True
+
     def plot_result(
         self, result, *, amplitude_mode='amplitude_db', cmap=DEFAULT_HEATMAP_CMAP,
         z_auto=False, z_floor=-80.0, z_ceiling=0.0, freq_range=None,
@@ -2121,6 +2128,11 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._position_collapse_ctrl()
         self._refresh_bottom_x_ticks()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._position_slice_panel()
+
     def hideEvent(self, event):
         self._cancel_presentation_paint_ack()
         super().hideEvent(event)
@@ -2209,6 +2221,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         C3 audit table in docs/analyzer/verify/pg-slice-dedup-anchors.md.
         """
         self._split_aligned = False
+        if self._slice_plot is not None:
+            self._slice._set_slice_readout_column(self._slice._readout_column_width)
         self.prepare_split_layout_alignment(None)
         if not getattr(self, '_bottom_collapsed', False):
             self._unify_stacked_left_axes()
@@ -2239,6 +2253,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         metrics = {
             'left_axis_width': max(left_widths) if left_widths else 0.0,
             'colorbar_axis_width': self._colorbar_axis_width(),
+            'slice_readout_column_width': self._slice._readout_column_width,
             'main_bottom_axis_height': (
                 bottom_heights[0] if bottom_heights else 0.0
             ),
@@ -2289,8 +2304,11 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         slice_bottom_axis_height: float | None = None,
         slice_right_reserve: float | None = None,
         colorbar_axis_width: float | None = None,
+        slice_readout_column_width: float | None = None,
     ) -> None:
         self._split_aligned = True
+        if slice_readout_column_width and self._slice_plot is not None:
+            self._slice._set_slice_readout_column(slice_readout_column_width)
         if colorbar_axis_width is not None and self._cbar is not None:
             self._cbar.axis.setWidth(float(colorbar_axis_width))
             activate_item_layouts((self._cbar,))
@@ -2302,6 +2320,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         if slice_right_reserve is not None:
             self._set_slice_right_spacer(float(slice_right_reserve))
         self._activate_graphics_layout()
+        if slice_right_reserve is not None:
+            self._position_slice_panel()
 
     def _alignment_left_axes(self):
         axes = [self._plot.getAxis('left')]

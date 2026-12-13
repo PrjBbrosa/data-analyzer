@@ -26,12 +26,15 @@ reach this module via ``analysis_axes``.
 """
 from __future__ import annotations
 
+from html import escape
 import logging
+from math import ceil
 
 import numpy as np
 import pyqtgraph as pg
 from PyQt5 import sip
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QTextDocument
 from PyQt5.QtWidgets import QApplication, QHBoxLayout, QPushButton, QWidget
 
 from mf4_analyzer.render_profile import envelope_ink_dev_px
@@ -56,6 +59,23 @@ from mf4_analyzer.ui.pg_canvas.quality_backstop import AaFrameLatch
 
 
 logger = logging.getLogger(__name__)
+
+_SLICE_PANEL_GAP = 6
+_SLICE_PANEL_INSET = 4
+_SLICE_EMPTY_TEXT = '点击图中选择切片'
+
+
+def _slice_value_text(value: float) -> str:
+    text = f'{round(float(value), 2):.2f}'.rstrip('0').rstrip('.')
+    return '0' if text in ('', '-0') else text
+
+
+def _slice_readout_html(heading: str, value: str, pixels: int) -> str:
+    return (
+        f'<span style="color:#647187;">{escape(heading)}</span><br>'
+        f'<span style="font-size:{pixels}px;font-weight:800;color:#1f3b63;">'
+        f'{value}</span>'
+    )
 
 
 class _SliceDirToggle(QWidget):
@@ -139,10 +159,18 @@ class _SliceStrip(_CanvasBackref):
         "_slice_ink_allowed",
         "_slice_ink_dev_px",
         "_slice_ink_seeded",
+        "_readout_layout_key",
+        "_readout_heading",
+        "_readout_pixels",
+        "_readout_column_width",
     })
 
     def __init__(self, canvas):
         super().__init__(canvas)
+        self._readout_layout_key = None
+        self._readout_heading = ''
+        self._readout_pixels = 14
+        self._readout_column_width = 0
         # Separate from the 150 ms idle timer. QTimer.start(int) permanently
         # rewrites interval, so a 0 ms settle must not reuse that timer.
         self._slice_discrete_aa_timer = QTimer(canvas)
@@ -801,7 +829,7 @@ class _SliceStrip(_CanvasBackref):
             self._apply_slice_amp_range(visible_line_values(
                 xc, m[idx, :], (lo, hi), valid_mask=self._matrix_amp_valid[idx, :]))
             if refresh_chrome:
-                self._slice_plot.setLabel('bottom', self._x_label or 'Time (s)')
+                self._set_slice_axis_label('bottom', self._x_label or 'Time (s)')
                 self._slice_marker_updating = True
                 try:
                     self._slice_marker.setAngle(0)
@@ -822,7 +850,7 @@ class _SliceStrip(_CanvasBackref):
             self._apply_slice_amp_range(visible_line_values(
                 yc, m[:, idx], (lo, hi), valid_mask=self._matrix_amp_valid[:, idx]))
             if refresh_chrome:
-                self._slice_plot.setLabel('bottom', self._y_label or 'Frequency (Hz)')
+                self._set_slice_axis_label('bottom', self._y_label or 'Frequency (Hz)')
                 self._slice_marker_updating = True
                 try:
                     self._slice_marker.setAngle(90)
@@ -833,16 +861,20 @@ class _SliceStrip(_CanvasBackref):
         self._apply_slice_curve_aa_state()
         if not refresh_chrome:
             return
-        amp_label = self._current_amplitude_axis_label()
-        self._slice_plot.setLabel('left', amp_label)
-        _hide_plot_title(self._slice_plot)
+        self._set_slice_axis_label('left', self._current_amplitude_axis_label())
+        if self._slice_plot.titleLabel.isVisible():
+            _hide_plot_title(self._slice_plot)
         self._slice_marker.setVisible(True)
+        if self._prepare_readout_layout(fixed_lbl):
+            if not self._split_aligned:
+                self._align_slice_to_main()
+            self._position_slice_panel()
+            self.layout_geometry_changed.emit()
         self._update_slice_hint(fixed_lbl, fixed_val)
-        if self._slice_panel is not None and self._slice_panel.isHidden():
-            self._slice_panel.show()
-        self._align_slice_to_main()
-        self._position_slice_panel()
-        self.layout_geometry_changed.emit()
+
+    def _set_slice_axis_label(self, edge, text):
+        if self._slice_plot.getAxis(edge).labelText != text:
+            self._slice_plot.setLabel(edge, text)
 
     def _on_slice_marker_dragged(self, *_args) -> None:
         """Marker drag → snap to the nearest index along the active axis and
@@ -869,22 +901,67 @@ class _SliceStrip(_CanvasBackref):
         self._apply_slice()
         self.schedule_idle_quality()
 
+    def _prepare_readout_layout(self, label: str) -> bool:
+        hint = self._slice_hint
+        if hint is None:
+            return False
+        axis_range = None
+        if self._extents is not None:
+            axis_range = self._extents[:2] if self._slice_dir == 'x' else self._extents[2:]
+        font = hint.font()
+        key = (label, axis_range, font.toString(), hint.devicePixelRatioF())
+        if key == self._readout_layout_key:
+            return False
+        self._readout_layout_key = key
+
+        doc = QTextDocument()
+        doc.setDocumentMargin(0)
+        doc.setDefaultFont(font)
+        margins = self._slice_panel.layout().contentsMargins()
+        padding = margins.left() + margins.right() + 2
+        # Use the natural colorbar column as the width available before we
+        # reserve any extra room. The added width is shared by both plots.
+        natural = max(70, ceil(self._cbar.effectiveSizeHint(Qt.PreferredSize).width())
+                      if self._cbar else 0)
+        if axis_range is None:
+            doc.setPlainText(_SLICE_EMPTY_TEXT)
+            self._readout_column_width = ceil(doc.idealWidth()) + padding
+            hint.setText(_SLICE_EMPTY_TEXT)
+            hint.setToolTip('')
+        else:
+            prefix, unit = self._short_axis_label(label)
+            heading = f'{prefix} ({unit})' if unit else prefix
+            # Reserve a sign, all integer places and both fractional places
+            # even if the current selection has trailing zeros.
+            largest = max(abs(v) for v in axis_range)
+            places = len(f'{largest:.2f}'.split('.')[0])
+            widest = ('-' if min(axis_range) < 0 else '') + '8' * places + '.88'
+            doc.setHtml(escape(heading))
+            if prefix not in ('Time', 'Freq', 'Order') and doc.idealWidth() > natural - padding:
+                heading = unit or self._slice_dir.upper()
+            for pixels in (14, 13, 12):
+                doc.setHtml(_slice_readout_html(heading, widest, pixels))
+                if doc.idealWidth() <= natural - padding:
+                    break
+            self._readout_heading = heading
+            self._readout_pixels = pixels
+            self._readout_column_width = ceil(doc.idealWidth()) + padding
+            hint.setToolTip(escape(label))
+        self._readout_column_width = max(64, self._readout_column_width)
+        if self._cbar is not None and not self._split_aligned:
+            self._set_slice_readout_column(self._readout_column_width)
+        return True
+
+    def _set_slice_readout_column(self, width: float) -> None:
+        # pyqtgraph inserts the vertical colorbar into PlotItem column 5.
+        self._plot.layout.setColumnMinimumWidth(
+            5, width + _SLICE_PANEL_GAP + _SLICE_PANEL_INSET)
+
     def _update_slice_hint(self, label: str, value: float) -> None:
-        if self._slice_hint is None:
-            return
-        prefix, unit = self._short_axis_label(label)
-        unit_part = f' {unit}' if unit else ''
-        # At most 2 decimals, trailing zeros trimmed (3.00 -> 3, 4.0336 -> 4.03).
-        vtxt = f'{round(float(value), 2):.2f}'.rstrip('0').rstrip('.')
-        if vtxt in ('', '-0'):
-            vtxt = '0'
-        # Single centred line: 'Prefix = <value> unit', value emphasised.
-        self._slice_hint.setText(
-            f'<span style="color:#8a94a6;">{prefix} = </span>'
-            f'<span style="font-size:14px;font-weight:800;color:#1f3b63;">'
-            f'{vtxt}</span>'
-            f'<span style="color:#8a94a6;">{unit_part}</span>'
-        )
+        if self._slice_hint is not None:
+            self._slice_hint.setText(_slice_readout_html(
+                self._readout_heading or label, _slice_value_text(value),
+                self._readout_pixels))
 
     def _select_slice_at(self, x: float, y: float) -> None:
         """Position the slice at a clicked map point, respecting direction and
@@ -944,30 +1021,29 @@ class _SliceStrip(_CanvasBackref):
             return
         if self._slice_panel is None or self._slice_plot is None:
             return
-        try:
-            srect = self._slice_plot.vb.sceneBoundingRect()
-        except Exception:
+        fixed_x = self._slice_dir == 'x'
+        label = self._x_label if fixed_x else self._y_label
+        value = self._slice_x_val if fixed_x else self._slice_y_val
+        if self._prepare_readout_layout(label):
+            if value is not None:
+                self._update_slice_hint(label, value)
+            if not self._split_aligned:
+                self._align_slice_to_main()
+            self.layout_geometry_changed.emit()
+        slice_rect = self._slice_plot.sceneBoundingRect()
+        right = max(self._slice_plot.vb.sceneBoundingRect().right(),
+                    self._plot.vb.sceneBoundingRect().right())
+        x = ceil(right) + _SLICE_PANEL_GAP
+        y = max(0, ceil(slice_rect.top()) + 2)
+        w = max(0, self.width() - x - _SLICE_PANEL_INSET)
+        h = max(0, min(self.height(), int(slice_rect.bottom())) - y - 2)
+        if w <= 0 or h <= 0:
+            self._slice_panel.hide()
             return
-        cbar_left = None
-        if self._cbar is not None:
-            try:
-                cbar_left = float(self._cbar.sceneBoundingRect().left())
-            except Exception:
-                cbar_left = None
-        if cbar_left is not None and cbar_left > srect.right():
-            x = int(cbar_left) - 2
-        else:
-            x = int(srect.right()) + 6
-        margin = 4
-        y = int(srect.top())
-        w = max(70, int(self.width() - x - margin))
-        h = max(40, int(srect.height()))
         self._slice_panel.setGeometry(x, y, w, h)
-        # Clamp the centred toggle to the available content width so it never
-        # clips on a very narrow column (margins are 6 each side).
         if self._slice_toggle is not None:
             self._slice_toggle.setFixedWidth(
-                min(self._slice_toggle_w, max(52, w - 12)))
+                min(self._slice_toggle_w, max(0, w - 12)))
         self._slice_panel.show()
         self._slice_panel.raise_()
 

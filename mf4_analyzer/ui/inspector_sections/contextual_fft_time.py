@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
     QFormLayout,
     QFrame,
     QGroupBox,
+    QLabel,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -306,6 +307,13 @@ class FFTTimeContextual(QWidget):
             placeholder="尚无计算结果；点击『计算时频图』后在此显示实际参数。",
             summary_refresh=self._refresh_tf_summary,
         )
+        self._budget_details = {}
+        self.lbl_budget = QLabel(self._facts_card)
+        self.lbl_budget.setObjectName("fftTimeBudget")
+        self.lbl_budget.setTextFormat(Qt.PlainText)
+        self.lbl_budget.setWordWrap(True)
+        self.lbl_budget.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._facts_card.layout().addWidget(self.lbl_budget)
         root.addStretch()
 
         # 2026-04-27 fix-4: unify label-column width across the sig_card
@@ -333,31 +341,70 @@ class FFTTimeContextual(QWidget):
         return self._tf_section.is_expanded()
 
     def _tf_summary_text(self):
+        return self._tf_summary_values(self._preview_sample_count())[0]
+
+    def _tf_summary_values(self, n_samples):
         nfft_text = self.combo_nfft.currentText()
+        nfft = None
         if nfft_text == self._AUTO_NFFT_LABEL:
-            preview = self._nfft_preview()
+            preview = self._nfft_preview(n_samples=n_samples)
             if preview is None:
                 nfft_text = f"{self._AUTO_NFFT_LABEL}(待数据)"
             elif getattr(self, "_auto_nfft_preview_is_target", False):
                 nfft_text = f"{self._AUTO_NFFT_LABEL}(目标 {preview})"
             else:
+                nfft = preview
                 nfft_text = f"{self._AUTO_NFFT_LABEL}({preview})"
+        else:
+            nfft = int(nfft_text)
         suffix = " · 已缩短" if getattr(self, "_facts_shortened", False) else ""
         return (
             f"{nfft_text} · "
             f"{self.combo_win.currentText()} · "
             f"{self.spin_overlap.value()}%"
-            f"{suffix}"
+            f"{suffix}", nfft
         )
 
     def _refresh_tf_summary(self):
-        self._tf_section.set_summary(self._tf_summary_text())
+        n_samples = self._preview_sample_count()
+        summary, nfft = self._tf_summary_values(n_samples)
+        self._tf_section.set_summary(summary)
+        self._refresh_budget_line(n_samples, nfft)
+
+    def _refresh_budget_line(self, n_samples, nfft):
+        from ...signal.spectrogram import estimate_spectrogram
+
+        if self._budget_details:
+            text = "\n".join(f"{label}：{detail}" for label, detail in self._budget_details.values())
+        elif self.current_signal() is None:
+            text = ""
+        elif n_samples is None or nfft is None:
+            text = "计算内存：待核算，计算前会检查实际样本和可用额度。"
+        else:
+            estimate = estimate_spectrogram(n_samples, nfft, self.spin_overlap.value() / 100)
+            text = (f"预计幅值 {estimate.amplitude_bytes / (1024 ** 2):.2f} MiB · "
+                    f"{estimate.frames:,} 帧。可用额度在计算前核算。"
+                    if estimate.frames else "样本不足，请扩大计算选区。")
+        self.lbl_budget.setText(text)
+        self.lbl_budget.setVisible(bool(text))
+        self._facts_card.setVisible(
+            bool(text or self._effective_facts_rows or self._effective_warnings))
+
+    def record_budget_detail(self, source, label, text):
+        self._budget_details[source] = (label, text)
+        self._refresh_tf_summary()
+
+    def clear_budget_details(self):
+        self._budget_details.clear()
+        self._refresh_tf_summary()
 
     def _on_preset_param_changed(self, *_):
         if not self._applying_preset:
             self._color_projection.note_edit(self.sender())
             # Refresh baseline difference dots; do not reverse-match another slot.
             self.preset_bar.sync_match(clear_recommendation=True)
+        if self.sender() not in self._display_param_widgets:
+            self._budget_details.clear()
         self._refresh_tf_summary()
         if self._applying_preset:
             return
@@ -450,6 +497,8 @@ class FFTTimeContextual(QWidget):
         self._sync_axis_enabled()
 
     def _on_sig_index_changed(self):
+        self._budget_details.clear()
+        self._refresh_tf_summary()
         self.signal_changed.emit(self.combo_sig.currentData())
 
     # ---- public API consumed by MainWindow / tests ----
@@ -480,6 +529,9 @@ class FFTTimeContextual(QWidget):
             self.combo_sig.setCurrentIndex(keep_idx)
         finally:
             self.combo_sig.blockSignals(old)
+        if self.combo_sig.currentData() != prev:
+            self._budget_details.clear()
+        self._refresh_tf_summary()
         # Re-attach signal_changed listener exactly once.
         try:
             self.combo_sig.currentIndexChanged.disconnect(
@@ -518,18 +570,14 @@ class FFTTimeContextual(QWidget):
         self._auto_nfft_provider = as_weak_callable(provider)
         self._refresh_tf_summary()
 
-    def _nfft_preview(self):
+    def _nfft_preview(self, *, n_samples=_PRESERVE_CANDIDATE_SELECTION):
         from ...signal import requested_auto_nfft, resolve_auto_nfft
 
         self._auto_nfft_preview_is_target = False
         fs = float(self.spin_fs.value())
         t_win = float(self._t_win_s)
-        n_samples = None
-        if self._auto_nfft_provider is not None:
-            try:
-                n_samples = self._auto_nfft_provider()
-            except Exception:
-                n_samples = None
+        if n_samples is _PRESERVE_CANDIDATE_SELECTION:
+            n_samples = self._preview_sample_count()
         if n_samples is not None and int(n_samples) > 1:
             overlap = float(self.spin_overlap.value()) / 100.0
             try:
@@ -545,6 +593,14 @@ class FFTTimeContextual(QWidget):
             self._auto_nfft_preview_is_target = True
             return int(requested_auto_nfft(fs, t_win, purpose="fft_time"))
         except ValueError:
+            return None
+
+    def _preview_sample_count(self):
+        if self._auto_nfft_provider is None:
+            return None
+        try:
+            return self._auto_nfft_provider()
+        except (AttributeError, RuntimeError, ValueError):
             return None
 
     def compute_params(self):

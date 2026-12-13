@@ -186,7 +186,7 @@ def test_batch_fft_uses_filtered_signal_when_filter_enabled(monkeypatch):
 def test_batch_fft_time_uses_filtered_signal_when_filter_enabled(monkeypatch):
     captured = {}
 
-    def fake_compute(signal, time, params, channel_name="signal"):
+    def fake_compute(signal, time, params, channel_name="signal", **_kwargs):
         captured["std"] = float(np.std(signal))
         return type("SpectroResult", (), {
             "times": np.array([0.0]),
@@ -1000,17 +1000,17 @@ def test_non_time_renderer_warning_reaches_item_and_manifest(
 
 
 def test_fft_time_amplitude_ceiling_emits_failed_item(tmp_path, monkeypatch):
-    """If the spectrogram analyzer rejects huge inputs (ValueError on
-    >64 MB amplitude matrix), batch must surface that as a per-item
-    failure rather than aborting the whole run."""
+    """An expected memory refusal belongs to the individual Batch item."""
     fd = _make_file(tmp_path, fs=1024.0)
     from mf4_analyzer.batch import AnalysisPreset, BatchOutput, BatchRunner
     from mf4_analyzer.signal import spectrogram as sp_mod
+    from mf4_analyzer import spectrogram_resources
 
     def boom(*args, **kwargs):
-        raise ValueError("spectrogram amplitude matrix exceeds 64 MB")
+        pytest.fail("Batch started the analyzer after a budget refusal")
 
     monkeypatch.setattr(sp_mod.SpectrogramAnalyzer, "compute", boom)
+    monkeypatch.setattr(spectrogram_resources, "available_memory_bytes", lambda: 0)
 
     preset = AnalysisPreset.free_config(
         name="boom",
@@ -1023,7 +1023,10 @@ def test_fft_time_amplitude_ceiling_emits_failed_item(tmp_path, monkeypatch):
     preset = dataclasses.replace(preset, file_ids=(1,))
     result = BatchRunner({1: fd}).run(preset, tmp_path / "out")
     assert result.status in ("partial", "blocked")
-    assert any("64 MB" in (b or "") for b in result.blocked)
+    assert len(result.items) == 1
+    assert result.items[0].status == "failed"
+    assert "当前幅值额度 0.00 MiB" in result.items[0].message
+    assert any("当前幅值额度 0.00 MiB" in (b or "") for b in result.blocked)
 
 
 # ---------------------------------------------------------------------------

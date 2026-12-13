@@ -1433,6 +1433,7 @@ class MainWindow(
             self._on_fft_time_render_requested
         )
         self._fft_time_coordinator.failed.connect(self._on_fft_time_failed)
+        self._fft_time_coordinator.skipped.connect(self._on_fft_time_job_skipped)
         self._fft_time_coordinator.batch_started.connect(
             self._on_fft_time_batch_started
         )
@@ -2823,6 +2824,8 @@ class MainWindow(
 
     def _on_user_range_committed(self, lo, hi):
         self._apply_user_range_commit((lo, hi))
+        if self.chart_stack.current_mode() == 'fft_time':
+            self.inspector.fft_time_ctx.clear_budget_details()
 
     def _on_user_range_invalid(self):
         top = self.inspector.top
@@ -3028,6 +3031,8 @@ class MainWindow(
                 self._mark_analysis_pane_pending(mode, state, pane_idx)
             if mode == 'fft':
                 self._refresh_fft_time_preview(clear_spectrum=False)
+            elif mode == 'fft_time':
+                self.inspector.fft_time_ctx.clear_budget_details()
             return
         canvas = self.chart_stack.focused_canvas()
         xaxis_draft = self._snapshot_xaxis_controls()

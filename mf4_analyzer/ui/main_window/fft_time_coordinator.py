@@ -54,6 +54,7 @@ class FftTimeCoordinator(QObject):
 
     render_requested = pyqtSignal(object, object, bool)
     failed = pyqtSignal(object, object)
+    skipped = pyqtSignal(object, str)
     batch_started = pyqtSignal(int, object)
 
     _SECTION = "fft_time"
@@ -78,6 +79,9 @@ class FftTimeCoordinator(QObject):
 
         job_service.finished.connect(self._on_job_finished)
         job_service.failed.connect(self._on_job_failed)
+        skipped = getattr(job_service, "skipped", None)
+        if skipped is not None:
+            skipped.connect(self._on_job_skipped)
 
     def request_batch(self, candidates, *, replace: bool = False) -> int:
         """Resolve ``candidates`` from cache or queue them as one batch.
@@ -249,6 +253,12 @@ class FftTimeCoordinator(QObject):
         if pending is None:
             return
         self.failed.emit(pending, error)
+
+    def _on_job_skipped(self, section: str, ctx, message: str) -> None:
+        if section == self._SECTION:
+            pending = self._take_current_pending(ctx)
+            if pending is not None:
+                self.skipped.emit(pending, message)
 
     def _take_current_pending(self, ctx):
         if not isinstance(ctx, Mapping):

@@ -321,6 +321,9 @@ class TestFallbackKeyAlignsPrimaryKey:
                 return 2
 
         class _Ctx:
+            def clear_budget_details(self_):
+                pass
+
             def get_params(self_):
                 return {
                     'fs': 10.0,

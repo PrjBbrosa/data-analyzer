@@ -102,7 +102,7 @@ def test_batch_fft_time_passes_weighting_to_spectrogram_params(monkeypatch):
 
     class FakeSpectrogramAnalyzer:
         @staticmethod
-        def compute(signal, time, params, channel_name):
+        def compute(signal, time, params, channel_name, **_kwargs):
             return SimpleNamespace(
                 times=np.array([0.0, 0.1]),
                 frequencies=np.array([100.0, 200.0]),

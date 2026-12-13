@@ -11,7 +11,7 @@ mode. It owns:
   * the ``SpectrogramResult`` payload returned to the canvas;
   * frame construction (uniform-time validation, hop computation,
     frame center times);
-  * the 64 MB float32 amplitude memory ceiling;
+  * the default 64 MiB float32 amplitude memory ceiling;
   * the ``amplitude_to_db`` conversion helper.
 
 Display-only state lives on the canvas, never on params or result —
@@ -44,7 +44,7 @@ from .validation import require_finite_samples
 
 # Hard ceiling on the rendered float32 amplitude matrix size.
 # 64 MB ~ 16 M cells, e.g. 4097-bin x 4096-frame.
-_MAX_AMPLITUDE_BYTES = 64 * 1024 * 1024
+DEFAULT_MAX_AMPLITUDE_BYTES = 64 * 1024 * 1024
 
 # Default relative-jitter tolerance for the time-axis uniformity check.
 # Hoisted to module scope (T2, 2026-04-26) so the FileData pre-flight in
@@ -76,6 +76,114 @@ class SpectrogramParams:
 
     def __post_init__(self):
         _validate_weighting(self.weighting)
+
+
+@dataclass(frozen=True)
+class SpectrogramAllocation:
+    n_samples: int
+    nfft: int
+    overlap: float
+    hop: int
+    freq_bins: int
+    frames: int
+    amplitude_bytes: int
+    max_amplitude_bytes: int
+
+    @property
+    def fits(self) -> bool:
+        return self.frames > 0 and self.amplitude_bytes <= self.max_amplitude_bytes
+
+
+def estimate_spectrogram(n_samples: int, nfft: int, overlap: float, *,
+                         max_amplitude_bytes: int = DEFAULT_MAX_AMPLITUDE_BYTES
+                         ) -> SpectrogramAllocation:
+    """Exact O(1) shape including the final, non-duplicate tail frame."""
+    from .adaptive import spectrogram_analysis_hop, spectrogram_frame_count_from_hop
+
+    n_samples, nfft = int(n_samples), int(nfft)
+    if nfft <= 1:
+        raise ValueError('nfft must be > 1')
+    if not (0 <= float(overlap) < 1):
+        raise ValueError('overlap must be >= 0 and < 1')
+    hop = spectrogram_analysis_hop(nfft, overlap)
+    frames = spectrogram_frame_count_from_hop(n_samples, nfft, hop)
+    bins = nfft // 2 + 1
+    return SpectrogramAllocation(n_samples, nfft, float(overlap), hop, bins,
+                                 frames, bins * frames * 4, int(max_amplitude_bytes))
+
+
+def spectrogram_budget_advice(estimate: SpectrogramAllocation, *,
+                              fs=None, auto_window=None) -> str:
+    """Advise on changing the actual compute settings. Never changes them."""
+    from .adaptive import AUTO_MIN_NFFT, requested_auto_nfft, resolve_auto_nfft
+
+    mib = 1024 ** 2
+    msg = (f'预计 {estimate.amplitude_bytes / mib:.2f} MiB，'
+           f'当前幅值额度 {estimate.max_amplitude_bytes / mib:.2f} MiB。')
+    if not estimate.frames:
+        return '样本不足，请扩大计算选区。'
+    budget = estimate.max_amplitude_bytes
+    has_fs = fs is not None and np.isfinite(fs) and fs > 0
+    if auto_window is not None and not has_fs:
+        return msg + '缺少有效采样率，无法复算自动 NFFT。'
+
+    def candidate(samples, overlap):
+        nfft = estimate.nfft
+        if auto_window is not None:
+            decision = resolve_auto_nfft(fs, samples, auto_window, overlap,
+                                         purpose='fft_time')
+            if decision.effective_nfft is None:
+                return None
+            nfft = int(decision.effective_nfft)
+        try:
+            return estimate_spectrogram(samples, nfft, overlap, max_amplitude_bytes=budget)
+        except ValueError:  # A tiny fixed window may have no hop at a UI overlap.
+            return None
+
+    if budget < (estimate.nfft // 2 + 1) * 4 and auto_window is None:
+        return msg + f'NFFT {estimate.nfft} 连一帧也放不下，请释放内存或调整窗长。'
+    if budget < (AUTO_MIN_NFFT // 2 + 1) * 4 and auto_window is not None:
+        return msg + '自动 NFFT 的最短窗也放不下一帧，请释放内存。'
+    current_percent = estimate.overlap * 100
+    for percent in range(min(95, int(current_percent + 1e-9)), -1, -1):
+        other = candidate(estimate.n_samples, percent / 100)
+        if other is not None and other.fits:
+            nfft_text = (f'保持 NFFT {estimate.nfft}' if other.nfft == estimate.nfft
+                         else f'复算后自动 NFFT 为 {other.nfft}')
+            return (msg + f'可将重叠率从 {current_percent:g}% 调至 {percent}%，'
+                    f'{nfft_text}。')
+
+    if auto_window is None:
+        frames = budget // ((estimate.nfft // 2 + 1) * 4)
+        limit = estimate.nfft + (frames - 1) * estimate.hop
+    else:
+        # A shorter selection can move into another auto-NFFT window band.
+        # Search one upper candidate per possible window, then resolve the
+        # actual choice again with the proposed selection and overlap.
+        limit = 0
+        nfft = requested_auto_nfft(fs, auto_window, purpose='fft_time')
+        while nfft >= AUTO_MIN_NFFT:
+            frames = budget // ((nfft // 2 + 1) * 4)
+            hop = estimate_spectrogram(nfft, nfft, estimate.overlap).hop
+            samples = min(estimate.n_samples - 1, nfft + (frames - 1) * hop)
+            if frames > 0 and samples >= nfft:
+                other = candidate(samples, estimate.overlap)
+                if other is not None and other.fits:
+                    limit = max(limit, samples)
+            nfft //= 2
+        if not limit:
+            return msg + '当前额度下没有可建议的自动 NFFT 选区，请释放内存或调整重叠率和选区。'
+    duration = (f'（均匀采样时约 {(limit - 1) / fs:.3f} s）' if has_fs else
+                '（采样率未知，按有效样本数选择）')
+    return msg + f'重叠率降至 0% 仍不够，请将当前计算选区缩至 {limit:,} 个样本{duration}。'
+
+
+class SpectrogramBudgetError(ValueError):
+    def __init__(self, estimate: SpectrogramAllocation, *, fs=None, auto_window=None):
+        self.estimate = estimate
+        self.user_text = spectrogram_budget_advice(estimate, fs=fs, auto_window=auto_window)
+        super().__init__(f'memory ceiling exceeded: {estimate.freq_bins} bins x '
+                         f'{estimate.frames} frames. {self.user_text}')
 
 
 @dataclass
@@ -328,9 +436,12 @@ class SpectrogramAnalyzer:
         ref = float(reference)
         if ref <= 0:
             raise ValueError('db_reference must be > 0')
-        amp = np.asarray(amplitude, dtype=float)
-        eps = np.finfo(float).tiny
-        return 20.0 * np.log10(np.maximum(amp, eps) / ref)
+        out = np.array(amplitude, dtype=float, copy=True)
+        np.maximum(out, np.finfo(float).tiny, out=out)
+        np.divide(out, ref, out=out)
+        np.log10(out, out=out)
+        np.multiply(out, 20.0, out=out)
+        return out[()] if out.ndim == 0 else out
 
     @staticmethod
     def _validate_time_axis(t, fs: float, tolerance: float) -> np.ndarray:
@@ -359,6 +470,28 @@ class SpectrogramAnalyzer:
         return arr
 
     @staticmethod
+    def validate_inputs(signal, time, params, time_jitter_tolerance=DEFAULT_TIME_JITTER_TOLERANCE):
+        weighting = _validate_weighting(params.weighting)
+        fs = float(params.fs)
+        if fs <= 0:
+            raise ValueError('fs must be > 0')
+        nfft = int(params.nfft)
+        if nfft <= 1:
+            raise ValueError('nfft must be > 1')
+        if not (0 <= float(params.overlap) < 1):
+            raise ValueError('overlap must be >= 0 and < 1')
+        sig = np.asarray(signal, dtype=float)
+        if sig.ndim != 1:
+            raise ValueError('signal must be one-dimensional')
+        require_finite_samples(sig)
+        t = SpectrogramAnalyzer._validate_time_axis(time, fs, time_jitter_tolerance)
+        if sig.size != t.size:
+            raise ValueError('signal and time must have the same length')
+        if sig.size < nfft:
+            raise ValueError('signal is shorter than nfft')
+        return sig, t, fs, nfft, weighting
+
+    @staticmethod
     def compute(
         signal,
         time,
@@ -368,7 +501,9 @@ class SpectrogramAnalyzer:
         progress_callback: Optional[Callable[[int, int], None]] = None,
         cancel_token: Optional[Callable[[], bool]] = None,
         time_jitter_tolerance: float = DEFAULT_TIME_JITTER_TOLERANCE,
-        max_amplitude_bytes: int = _MAX_AMPLITUDE_BYTES,
+        max_amplitude_bytes: int = DEFAULT_MAX_AMPLITUDE_BYTES,
+        *,
+        auto_window: float | None = None,
     ) -> SpectrogramResult:
         """Compute the 2D spectrogram for ``signal`` on uniform ``time``.
 
@@ -404,9 +539,9 @@ class SpectrogramAnalyzer:
             changes.
         max_amplitude_bytes : int, optional
             Pre-flight ceiling on the float32 amplitude matrix size.
-            Default 64 MB. Oversized requests raise ``ValueError``
-            with frame count and MB estimate so the UI can suggest
-            reducing nfft, overlap, or selected time range.
+            Default 64 MiB. Oversized requests raise ``SpectrogramBudgetError``.
+        auto_window : float, optional
+            Original automatic window duration for budget advice only.
 
         Returns
         -------
@@ -421,44 +556,14 @@ class SpectrogramAnalyzer:
         RuntimeError
             If ``cancel_token`` returns truthy mid-compute.
         """
-        weighting = _validate_weighting(params.weighting)
-        fs = float(params.fs)
-        if fs <= 0:
-            raise ValueError('fs must be > 0')
-        nfft = int(params.nfft)
-        if nfft <= 1:
-            raise ValueError('nfft must be > 1')
-        if not (0 <= float(params.overlap) < 1):
-            raise ValueError('overlap must be >= 0 and < 1')
-
-        sig = np.asarray(signal, dtype=float)
-        if sig.ndim != 1:
-            raise ValueError('signal must be one-dimensional')
-        require_finite_samples(sig)
-        t = SpectrogramAnalyzer._validate_time_axis(time, fs, time_jitter_tolerance)
-        if sig.size != t.size:
-            raise ValueError('signal and time must have the same length')
-        if sig.size < nfft:
-            raise ValueError('signal is shorter than nfft')
-
-        from .adaptive import spectrogram_analysis_hop
-
-        hop = spectrogram_analysis_hop(nfft, params.overlap)
+        sig, t, fs, nfft, weighting = SpectrogramAnalyzer.validate_inputs(
+            signal, time, params, time_jitter_tolerance)
+        estimate = estimate_spectrogram(
+            sig.size, nfft, params.overlap, max_amplitude_bytes=max_amplitude_bytes)
+        if not estimate.fits:
+            raise SpectrogramBudgetError(estimate, fs=fs, auto_window=auto_window)
+        hop, total, freq_bins = estimate.hop, estimate.frames, estimate.freq_bins
         starts = SpectrogramAnalyzer._frame_starts(sig.size, nfft, hop)
-        total = int(starts.size)
-        if total <= 0:
-            raise ValueError('no complete spectrogram frames')
-
-        freq_bins = nfft // 2 + 1
-        estimated_bytes = freq_bins * total * 4  # float32
-        if estimated_bytes > int(max_amplitude_bytes):
-            raise ValueError(
-                f'memory ceiling exceeded: '
-                f'{freq_bins} bins x {total} frames ~= '
-                f'{estimated_bytes / (1024 * 1024):.1f} MB '
-                f'(ceiling {int(max_amplitude_bytes) / (1024 * 1024):.0f} MB). '
-                f'Reduce nfft, overlap, or selected time range.'
-            )
 
         amplitude = np.empty((freq_bins, total), dtype=np.float32)
         times = np.empty(total, dtype=float)

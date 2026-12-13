@@ -11,10 +11,9 @@ from dataclasses import asdict, dataclass, replace
 import errno
 import math
 import operator
-import os
-import re
-import subprocess
 import sys
+
+from ..system_memory import available_memory_bytes as _available_memory_bytes
 
 
 _MIB = 1024 ** 2
@@ -272,42 +271,6 @@ class ImportLimits:
             value = getattr(self, name)
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be finite and positive")
-
-
-def _available_memory_bytes():
-    try:
-        available = int(os.sysconf("SC_AVPHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
-        if available >= 0:
-            return available
-    except (OSError, ValueError, AttributeError):
-        pass
-    if sys.platform == "darwin":
-        try:
-            result = subprocess.run(
-                ["/usr/bin/vm_stat"], capture_output=True, text=True,
-                timeout=1, check=True,
-            )
-            page = re.search(r"page size of (\d+) bytes", result.stdout)
-            counts = re.findall(r"Pages (?:free|inactive):\s+(\d+)\.", result.stdout)
-            if page and len(counts) == 2:
-                return int(page.group(1)) * sum(map(int, counts))
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
-    if sys.platform == "win32":
-        import ctypes
-        class MemoryStatus(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [
-                (name, ctypes.c_ulonglong) for name in (
-                    "total_phys", "available_phys", "total_page", "available_page",
-                    "total_virtual", "available_virtual", "extended_virtual")]
-        status = MemoryStatus()
-        status.length = ctypes.sizeof(status)
-        query = ctypes.windll.kernel32.GlobalMemoryStatusEx
-        query.argtypes = [ctypes.POINTER(MemoryStatus)]
-        query.restype = ctypes.c_int
-        if query(ctypes.byref(status)) and status.available_phys <= status.total_phys:
-            return int(status.available_phys)
-    return None
 
 
 # The default budget is this share of the available memory, capped; the

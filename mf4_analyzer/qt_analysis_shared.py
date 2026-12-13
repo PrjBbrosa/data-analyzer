@@ -175,12 +175,14 @@ def _finite_data_bounds(matrix):
     window (B5). All-non-finite input returns ``None`` — callers take the
     no-data branch; this helper does not invent ``0..1``.
     """
-    arr = np.asarray(matrix, dtype=float)
-    finite = arr[np.isfinite(arr)]
-    if finite.size == 0:
+    arr = np.asarray(matrix)
+    if arr.dtype not in (np.dtype(np.float32), np.dtype(np.float64)):
+        arr = np.asarray(arr, dtype=float)
+    valid = np.isfinite(arr)
+    lo = float(np.min(arr, where=valid, initial=np.inf))
+    if lo == np.inf:
         return None
-    lo = float(np.nanmin(finite))
-    hi = float(np.nanmax(finite))
+    hi = float(np.max(arr, where=valid, initial=-np.inf))
     span = hi - lo
     magnitude = max(abs(lo), abs(hi))
     if not (span > magnitude * _DEGENERATE_SPAN_RATIO and span > 0.0):
@@ -220,11 +222,17 @@ def _robust_db_ceiling(matrix, pct=_AUTO_CEILING_PCT):
     ``_finite_data_bounds``); returns ``None`` when the matrix has no finite
     values (callers take the no-data branch — B5).
     """
+    result = _finite_db_percentile_and_peak(matrix, pct)
+    return None if result is None else result[0]
+
+
+def _finite_db_percentile_and_peak(matrix, pct):
     arr = np.asarray(matrix, dtype=float)
     finite = arr[np.isfinite(arr)]
     if finite.size == 0:
         return None
-    return float(np.percentile(finite, pct))
+    peak = float(np.max(finite))
+    return float(np.percentile(finite, pct, overwrite_input=True)), peak
 
 
 def _auto_db_window(matrix):
@@ -239,12 +247,10 @@ def _auto_db_window(matrix):
     all resolve the window here. Display-only: callers clamp colours, never
     the stored matrix. Returns ``None`` when nothing is finite (B5).
     """
-    anchor = _robust_db_ceiling(matrix, _AUTO_CEILING_PCT)
-    if anchor is None:
+    result = _finite_db_percentile_and_peak(matrix, _AUTO_CEILING_PCT)
+    if result is None:
         return None
-    finite = np.asarray(matrix, dtype=float)
-    finite = finite[np.isfinite(finite)]
-    peak = float(np.max(finite))
+    anchor, peak = result
     return (
         anchor - _AUTO_SPAN_DB,
         min(peak, anchor + _AUTO_CEILING_HEADROOM_DB),
