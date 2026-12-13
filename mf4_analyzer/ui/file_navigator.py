@@ -38,7 +38,7 @@ NAVIGATOR_DEFAULT_EXPANDED_WIDTH = 288
 _BADGE_FLASH_MS = 450
 # tone -> (icon, color, base tooltip). Grey is the long-standing look.
 _IMPORT_BADGE = {
-    "warn": ("mdi6.alert-circle", "#b45309", "导入提示"),
+    "warn": ("mdi6.alert-circle-outline", "#956b37", "导入提示"),
     "info": ("mdi6.information", "#2563eb", "导入说明"),
     "none": ("mdi6.information-outline", "#899db5", "导入详情"),
 }

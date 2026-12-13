@@ -29,7 +29,7 @@ from ...ui_kit.qt_lifecycle import as_weak_callable
 
 _LOG = logging.getLogger(__name__)
 
-#: tone -> (icon, color). Same mapping as the file-card badge.
+#: tone -> (icon, color) for the floating notice and its fold animation.
 _TONE_ICONS = {
     "warn": ("mdi6.alert-circle", "#b45309"),
     "info": ("mdi6.information", "#2563eb"),
