@@ -539,7 +539,13 @@ def test_facts_source_has_no_qt_or_chart_stack_imports():
     assert "pyqtgraph" not in blob
     assert "chart_stack" not in blob
     assert "PyQt5" not in blob
-    assert "plot_helpers" in blob
+    assert "plot_helpers" not in blob
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "cursor_display_model"
+        and any(alias.name == "_cursor_identity_parts" for alias in node.names)
+        for node in ast.walk(tree)
+    )
 
 
 def test_pinned_cursor_facts_import_does_not_load_qt():

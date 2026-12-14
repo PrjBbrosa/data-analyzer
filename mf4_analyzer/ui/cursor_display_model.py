@@ -6,15 +6,43 @@ Presentation HTML, the settings popover, and QSettings persistence stay in
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, fields
 from math import isfinite
 
 from .pinned_cursor_state import PinnedCursorBinding
-from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 
-CURSOR_MAX_MARKER_COLOR = PLOT_COLORS["PLOT_CURSOR_MAX_MARKER"]
-CURSOR_MIN_MARKER_COLOR = PLOT_COLORS["PLOT_CURSOR_MIN_MARKER"]
+_MARKER_ROLES = {
+    "CURSOR_MAX_MARKER_COLOR": "PLOT_CURSOR_MAX_MARKER",
+    "CURSOR_MIN_MARKER_COLOR": "PLOT_CURSOR_MIN_MARKER",
+}
+
+
+def __getattr__(name):
+    # Preserve the existing color exports for drawing code without importing
+    # the Qt UI kit when a consumer needs only the cursor facts or identities.
+    if name not in _MARKER_ROLES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
+    return PLOT_COLORS[_MARKER_ROLES[name]]
+
+
+def _cursor_identity_parts(identity):
+    """Return ``(source_id, channel)`` from a composite identity, else ``(None, None)``."""
+    parsed = identity
+    if isinstance(parsed, str):
+        try:
+            parsed = json.loads(parsed)
+        except (TypeError, ValueError):
+            return None, None
+    if isinstance(parsed, (tuple, list)) and len(parsed) == 2:
+        source_id, channel = parsed[0], parsed[1]
+        source_s = "" if source_id is None else str(source_id)
+        channel_s = "" if channel is None else str(channel)
+        return source_s, channel_s
+    return None, None
 
 
 @dataclass(frozen=True)

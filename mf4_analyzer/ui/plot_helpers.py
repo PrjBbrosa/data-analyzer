@@ -10,13 +10,12 @@ calls continue to work without change.
 """
 
 from dataclasses import dataclass, field
-import json
 import re
 
 import numpy as np
 
 from mf4_analyzer.ui.time_xaxis import CHANNEL_MODE, TIME_MODE
-from mf4_analyzer.ui.cursor_display_model import enabled_value_fields
+from mf4_analyzer.ui.cursor_display_model import _cursor_identity_parts, enabled_value_fields
 from mf4_analyzer.ui.data_color import display_data_color
 from mf4_analyzer.ui._color_utils import UNKNOWN_CURVE_COLOR
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
@@ -133,22 +132,6 @@ _FID_LABEL_RE = re.compile(r"^f\d+$")
 
 def _is_internal_fid(text):
     return bool(_FID_LABEL_RE.fullmatch(str(text or "").strip()))
-
-
-def _cursor_identity_parts(identity):
-    """Return ``(source_id, channel)`` from a composite identity, else ``(None, None)``."""
-    parsed = identity
-    if isinstance(parsed, str):
-        try:
-            parsed = json.loads(parsed)
-        except (TypeError, ValueError):
-            return None, None
-    if isinstance(parsed, (tuple, list)) and len(parsed) == 2:
-        source_id, channel = parsed[0], parsed[1]
-        source_s = "" if source_id is None else str(source_id)
-        channel_s = "" if channel is None else str(channel)
-        return source_s, channel_s
-    return None, None
 
 
 def _reject_fid_label(text):

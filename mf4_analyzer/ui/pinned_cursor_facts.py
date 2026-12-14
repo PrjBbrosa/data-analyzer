@@ -13,8 +13,8 @@ from .cursor_display_model import (
     CursorDisplayChannel,
     FrequencyCursorChannel,
     PinnedCursorSample,
+    _cursor_identity_parts,
 )
-from .plot_helpers import _cursor_identity_parts
 
 
 HIDDEN_CHANNEL_TEXT = "已隐藏"
