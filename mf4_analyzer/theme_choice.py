@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_THEME = "precision_light"
 THEME_IDS = ("precision_light", "graphite")
-THEME_LABELS = {"precision_light": "Precision Light", "graphite": "石墨"}
+THEME_LABELS = {"precision_light": "浮光", "graphite": "夜曲"}
 ENV_VAR = "TRACELAB_THEME"
 SETTINGS_KEY = "appearance/theme"
 # Same store as ``mf4_analyzer.ui.recent_files.SETTINGS_ORG/SETTINGS_APP``;

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from PyQt5.QtCore import QSettings
 
+from ..theme_choice import THEME_LABELS
 from .command_registry import CommandId, native_text_for
 
 
@@ -175,7 +176,7 @@ _SHORTCUTS = {
 _HINTS = (
     Hint(
         id="toolbar.theme_toggle",
-        text="顶部太阳／月亮可切换浅色或石墨",
+        text=f"顶部太阳／月亮切换{THEME_LABELS['precision_light']}或{THEME_LABELS['graphite']}",
         surface="discovery",
         priority=18,
     ),

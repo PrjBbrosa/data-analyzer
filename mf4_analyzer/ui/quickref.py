@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Tuple
 
+from ..theme_choice import THEME_LABELS
 from . import hints
 from .command_registry import CommandId
 
@@ -181,7 +182,10 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             QuickRow("软件说明书", gesture="状态栏右侧书本图标"),
             QuickRow(
                 "切换外观",
-                sub="即时切换 Precision Light 或石墨，并记住选择。启动画面、速查和软件说明仍为浅色。复制或保存当前图表跟随界面外观，批处理图片使用独立的输出设置。",
+                sub=(
+                    f"即时切换「{THEME_LABELS['precision_light']}」（浅色）或「{THEME_LABELS['graphite']}」（深色），并记住选择。"
+                    "启动画面、速查和软件说明仍为浅色。复制或保存当前图表跟随界面外观，批处理图片使用独立的输出设置。"
+                ),
                 gesture="顶部工具栏 Logo 左侧的太阳／月亮",
             ),
         ),

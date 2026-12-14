@@ -1,8 +1,10 @@
-"""Precision Light shared control and surface colors."""
+"""Shared control and surface colors for the light theme."""
 from types import MappingProxyType
 
+from ...theme_choice import THEME_LABELS
 
-THEME_NAME = "Precision Light"
+
+THEME_NAME = THEME_LABELS["precision_light"]
 # Gradients, glow, frosted glass and soft shadows on painted chrome (graphite
 # turns them off, spec §3.3).
 DECORATIVE_EFFECTS = True

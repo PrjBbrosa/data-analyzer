@@ -10,11 +10,9 @@ from .native_window import present_now
 from .theme_runtime import switch_theme
 from .themes.active import CONTROL_COLORS, SURFACE_COLORS
 
-_TARGET_WORDS = {"graphite": "石墨", "precision_light": "浅色"}
-
 
 def switching_message(target: str) -> str:
-    return f"正在切换到{_TARGET_WORDS[target]}外观…"
+    return f"正在切换到「{theme_choice.THEME_LABELS[target]}」…"
 
 
 class _ThemeVeil(QWidget):
@@ -138,9 +136,9 @@ class _ThemeToggleButton(QToolButton):
         return "graphite" if theme_choice.active_theme_name() == "precision_light" else "precision_light"
 
     def refresh_theme(self):
-        dark = self._target() == "graphite"
-        label = "切换到石墨" if dark else "切换到浅色"
-        self.setIcon(Icons.theme_moon() if dark else Icons.theme_sun())
+        target = self._target()
+        label = f"切换到{theme_choice.THEME_LABELS[target]}"
+        self.setIcon(Icons.theme_moon() if target == "graphite" else Icons.theme_sun())
         self.setToolTip(label)
         self.setAccessibleName(label)
 
@@ -164,7 +162,7 @@ class _ThemeToggleButton(QToolButton):
                 label = theme_choice.THEME_LABELS[next_theme]
                 notify = getattr(window, "toast", None)
                 if notify is not None:
-                    notify(f"未能保存外观，下次启动仍为 {label}。", "error")
+                    notify(f"未能保存外观，下次启动仍为「{label}」。", "error")
         finally:
             QApplication.restoreOverrideCursor()
             self.setEnabled(True)

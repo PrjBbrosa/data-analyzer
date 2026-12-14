@@ -174,7 +174,7 @@ def test_each_theme_reaches_controls_icons_and_diagnostics(theme):
     assert probe["id"] == theme
     expected = probe["graphite_accent"] if theme == "graphite" else "#1769E0"
     assert probe["accent"] == probe["icon_accent"] == expected
-    assert probe["name"] == ("Graphite" if theme == "graphite" else "Precision Light")
+    assert probe["name"] == ("夜曲" if theme == "graphite" else "浮光")
 
 
 COLOR_WORDS = re.compile(

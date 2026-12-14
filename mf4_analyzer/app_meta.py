@@ -9,7 +9,7 @@ APP_VERSION = "v8.5.1"
 WINDOW_TITLE = f"{APP_NAME} {APP_VERSION}"
 APP_CREDIT = "GC02689"
 
-# Feishu release/download page opened by the status-bar update icon.
+# Feishu release/download page opened by the status-bar version button.
 RELEASE_URL = "https://jcnubq178nzc.feishu.cn/wiki/LkfAwEotfiSO6GktmPvcYPRznhd"
 
 

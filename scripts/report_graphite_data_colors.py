@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from mf4_analyzer._palette import FILE_PALETTES  # noqa: E402
 from mf4_analyzer.data_display_color import display_color, oklab, parse_hex  # noqa: E402
+from mf4_analyzer.theme_choice import THEME_LABELS  # noqa: E402
 
 SCREENING_LINE = 0.04
 PLOT_BG = "#202124"
@@ -107,7 +108,7 @@ def main(argv=None):
     if args.json:
         print(json.dumps(report, indent=2))
         return 0
-    print(f"# Graphite data colors\n\nchecked pairs: {report['checked_pairs']}; "
+    print(f"# {THEME_LABELS['graphite']} data colors\n\nchecked pairs: {report['checked_pairs']}; "
           f"exact merges of different originals: {len(report['merges'])}; "
           f"weakest contrast on {PLOT_BG}: {report['weakest_contrast']}\n")
     print(f"## Below the {SCREENING_LINE} screening line (real-image review)\n")

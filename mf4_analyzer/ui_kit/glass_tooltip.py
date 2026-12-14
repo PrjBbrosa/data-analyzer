@@ -22,7 +22,9 @@ from .dialog_geometry import (
     client_budget,
     resolve_available_rect,
 )
-from .hover_placement import make_input_transparent, place_hover_popup, plan_hover
+from .hover_placement import (
+    POSITION_ABOVE, POSITION_BELOW, make_input_transparent, place_hover_popup, plan_hover,
+)
 from .themes.active import decorative_effects, WORKSPACE_COLORS
 from .theme_paint import theme_qcolor, set_themed_style
 
@@ -34,6 +36,12 @@ _LIST_SUMMARY_KEEP = 8
 _TOOLTIP_WAKE_DELAY_MS = 350
 _TOOLTIP_GAP = 5
 _tooltip_wake_style = None
+# Opt in to a high-contrast tooltip that appears above the widget on hover or Tab focus.
+EMPHASIZED_TOOLTIP_PROPERTY = "emphasizedToolTip"
+_LABEL_STYLE = "background: transparent; color: {{WORKSPACE_GLASS_TOOLTIP_TEXT}}; font-size: 12px;"
+_EMPHASIZED_LABEL_STYLE = (
+    "background: transparent; color: {{WORKSPACE_EMPHASIZED_TOOLTIP_TEXT}}; font-size: 13px;"
+)
 
 
 def _wrap_anywhere(text, font, max_width):
@@ -100,7 +108,8 @@ class _GlassTooltipPopup(QWidget):
         self._label.setWordWrap(True)
         self._label.setTextFormat(Qt.PlainText)
         self._label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        set_themed_style(self._label, "background: transparent; color: {{WORKSPACE_GLASS_TOOLTIP_TEXT}}; font-size: 12px;")
+        self._emphasized = False
+        set_themed_style(self._label, _LABEL_STYLE)
         self._scroll.setWidget(self._label)
         lay.addWidget(self._scroll)
 
@@ -140,7 +149,7 @@ class _GlassTooltipPopup(QWidget):
             cls._instance = popup
         return popup
 
-    def show_for(self, text, anchor, cursor=None):
+    def show_for(self, text, anchor, cursor=None, *, emphasized=False):
         """Show *text* for the hovered widget's global rectangle *anchor*.
 
         *anchor* is a ``QRect``/``IntRect`` (the trigger) or a ``QPoint``
@@ -149,6 +158,10 @@ class _GlassTooltipPopup(QWidget):
         """
         if self._closing:
             return
+        if self._emphasized != emphasized:
+            self._emphasized = emphasized
+            set_themed_style(self._label, _EMPHASIZED_LABEL_STYLE if emphasized else _LABEL_STYLE)
+            self.update()
         if isinstance(anchor, QPoint):
             trigger = IntRect(anchor.x(), anchor.y(), 1, 1)
         else:
@@ -179,6 +192,7 @@ class _GlassTooltipPopup(QWidget):
         frame = plan_hover(
             available, (frame_w, frame_h), trigger,
             cursor=cursor, gap=_TOOLTIP_GAP, margin=SCREEN_MARGIN,
+            prefer=POSITION_ABOVE if emphasized else POSITION_BELOW,
         )
         place_hover_popup(self, frame, margin=SCREEN_MARGIN)
         self.show()
@@ -194,11 +208,16 @@ class _GlassTooltipPopup(QWidget):
 
         r = self.rect().adjusted(1, 1, -1, -1)
         path = QPainterPath()
+        radius = 5.0 if self._emphasized else 10.0
         path.addRoundedRect(
             float(r.x()), float(r.y()),
             float(r.width()), float(r.height()),
-            10.0, 10.0,
+            radius, radius,
         )
+
+        if self._emphasized:
+            p.fillPath(path, theme_qcolor(WORKSPACE_COLORS["WORKSPACE_EMPHASIZED_TOOLTIP_FILL"]))
+            return
 
         # Precision Light: frosted, slightly translucent fill. Graphite: opaque
         # (no frosted glass, spec §3.3).
@@ -213,12 +232,17 @@ class _GlassTooltipPopup(QWidget):
 
 
 class _TooltipEventFilter(QObject):
-    """Application-level event filter that intercepts QEvent.ToolTip."""
+    """Application-level glass tooltips, with keyboard access for emphasized triggers."""
 
     def eventFilter(self, watched, event):  # noqa: N802
         etype = event.type()
 
-        if etype == QEvent.ToolTip:
+        keyboard_focus = (
+            etype == QEvent.FocusIn
+            and event.reason() in (Qt.TabFocusReason, Qt.BacktabFocusReason)
+            and watched.property(EMPHASIZED_TOOLTIP_PROPERTY)
+        )
+        if etype == QEvent.ToolTip or keyboard_focus:
             try:
                 text = watched.toolTip()
             except RuntimeError:
@@ -233,10 +257,15 @@ class _TooltipEventFilter(QObject):
                 except RuntimeError:
                     return False
                 cursor = event.globalPos() if hasattr(event, "globalPos") else None
-                _GlassTooltipPopup.instance().show_for(text, trigger, cursor)
-                return True  # suppress native tooltip
+                _GlassTooltipPopup.instance().show_for(
+                    text, trigger, cursor,
+                    emphasized=bool(watched.property(EMPHASIZED_TOOLTIP_PROPERTY)),
+                )
+                return etype == QEvent.ToolTip  # suppress native tooltip only
 
-        elif etype in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide):
+        elif etype in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide) or (
+            etype == QEvent.FocusOut and watched.property(EMPHASIZED_TOOLTIP_PROPERTY)
+        ):
             popup = _GlassTooltipPopup.existing()
             if popup is not None and popup.isVisible():
                 popup.schedule_hide()
@@ -257,6 +286,8 @@ class _TooltipWakeStyle(QProxyStyle):
 
     def styleHint(self, hint, option=None, widget=None, returnData=None):  # noqa: N802
         if hint == QStyle.SH_ToolTip_WakeUpDelay:
+            if widget is not None and widget.property(EMPHASIZED_TOOLTIP_PROPERTY):
+                return 0
             return _TOOLTIP_WAKE_DELAY_MS
         return super().styleHint(hint, option, widget, returnData)
 

@@ -775,18 +775,14 @@ class MainWindow(
         self._quickref_panel.toggle(anchor_widget=self)
 
     def _install_update_indicator(self):
-        """Far-right status-bar update affordance: a cloud-download icon
-        (no text, hover '检查更新') + the app version, linking to the release
-        page."""
-        from PyQt5.QtCore import Qt, QSize
+        """Link the displayed app version to the release page."""
+        from PyQt5.QtCore import QSize
         from PyQt5.QtWidgets import QToolButton
-        from ...ui_kit.icons import Icons
-        from ... import app_meta
+
+        from ...ui_kit.glass_tooltip import EMPHASIZED_TOOLTIP_PROPERTY
 
         # 软件说明 icon sits to the LEFT of the version/update affordance.
         # Permanent widgets pack left to right in add order. 操作速查在 hint bar 左侧。
-        import qtawesome as qta
-
         self._help_btn = QToolButton(self)
         self._help_btn.setObjectName("surfaceHelpButton")
         self._help_btn.setIcon(themed_qta('mdi.book-open-variant', lambda: WORKSPACE_COLORS["WORKSPACE_TOOLBAR_HELP_ICON"]))
@@ -799,13 +795,12 @@ class MainWindow(
 
         self._update_btn = QToolButton(self)
         self._update_btn.setObjectName("surfaceVersionButton")
-        self._update_btn.setIcon(Icons.cloud_download())
-        self._update_btn.setIconSize(QSize(18, 18))
-        self._update_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._update_btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self._update_btn.setText(app_meta.APP_VERSION)
         self._update_btn.setAutoRaise(True)
         self._update_btn.setCursor(Qt.PointingHandCursor)
         self._update_btn.setToolTip(f"检查更新\n{app_meta.APP_CREDIT}")
+        self._update_btn.setProperty(EMPHASIZED_TOOLTIP_PROPERTY, True)
         self._update_btn.clicked.connect(self._open_release_page)
 
         self.statusBar.addPermanentWidget(self._update_btn)
@@ -1203,12 +1198,9 @@ class MainWindow(
     def refresh_theme(self):
         import qtawesome as qta
 
-        from ...ui_kit.icons import Icons
-
         self._help_btn.setIcon(qta.icon(
             "mdi.book-open-variant", color=WORKSPACE_COLORS["WORKSPACE_TOOLBAR_HELP_ICON"],
         ))
-        self._update_btn.setIcon(Icons.cloud_download())
         self._ultraview._refresh_theme()
 
     def toast(self, msg, level='info', actions=(), *, tooltip=""):

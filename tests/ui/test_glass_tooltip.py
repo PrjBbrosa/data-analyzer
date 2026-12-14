@@ -1,10 +1,12 @@
 import pytest
 from PyQt5 import sip
-from PyQt5.QtCore import QCoreApplication, QEvent, QPoint
+from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt
+from PyQt5.QtGui import QFocusEvent, QHelpEvent
 from PyQt5.QtWidgets import QStyle, QWidget
 
 from mf4_analyzer.ui_kit.dialog_geometry import IntRect, SCREEN_MARGIN, as_rect
 from mf4_analyzer.ui_kit.glass_tooltip import (
+    EMPHASIZED_TOOLTIP_PROPERTY,
     _GlassTooltipPopup,
     _TooltipEventFilter,
     _install_tooltip_wake_policy,
@@ -65,7 +67,7 @@ def test_shutdown_stops_hide_timer_and_rejects_late_show(qapp):
     assert _GlassTooltipPopup.existing() is None
 
 
-def test_tooltip_wake_policy_is_shared_and_preserves_fall_asleep_delay(qapp):
+def test_tooltip_wake_policy_is_shared_and_preserves_fall_asleep_delay(qapp, qtbot):
     qapp.setStyle("Fusion")
     style_name_before = qapp.style().objectName()
     fall_asleep_before = qapp.style().styleHint(
@@ -75,6 +77,10 @@ def test_tooltip_wake_policy_is_shared_and_preserves_fall_asleep_delay(qapp):
     style = _install_tooltip_wake_policy(qapp)
 
     assert style.styleHint(QStyle.SH_ToolTip_WakeUpDelay) == 350
+    button = QWidget()
+    qtbot.addWidget(button)
+    button.setProperty(EMPHASIZED_TOOLTIP_PROPERTY, True)
+    assert style.styleHint(QStyle.SH_ToolTip_WakeUpDelay, widget=button) == 0
     assert style.styleHint(QStyle.SH_ToolTip_FallAsleepDelay) == fall_asleep_before
     assert style.objectName() == style_name_before
     assert _install_tooltip_wake_policy(qapp) is style
@@ -102,8 +108,6 @@ def test_long_tooltip_stays_inside_injected_work_area(qapp, qtbot, monkeypatch):
 def test_status_bar_tooltip_clears_the_button_and_the_cursor(qapp, qtbot, monkeypatch):
     """2026-12-12 Cocoa: a status-bar button at the work-area bottom got a
     tooltip flipped onto itself, covering the cursor."""
-    from PyQt5.QtCore import QRect
-
     available = IntRect(0, 34, 1470, 922)
     monkeypatch.setattr(
         "mf4_analyzer.ui_kit.dialog_geometry.resolve_available_rect",
@@ -123,33 +127,53 @@ def test_status_bar_tooltip_clears_the_button_and_the_cursor(qapp, qtbot, monkey
 
 
 def test_tooltip_popup_lets_mouse_input_through(qapp, qtbot):
-    from PyQt5.QtCore import Qt
-
     popup = _GlassTooltipPopup.instance()
     qtbot.addWidget(popup)
     assert popup.windowFlags() & Qt.WindowTransparentForInput
     assert popup.testAttribute(Qt.WA_TransparentForMouseEvents)
 
 
-def test_filter_passes_the_whole_widget_and_the_cursor(qapp, qtbot, monkeypatch):
-    from PyQt5.QtCore import QRect
-    from PyQt5.QtGui import QHelpEvent
-
+@pytest.mark.parametrize("keyboard", [False, True])
+def test_filter_anchors_on_the_whole_widget(qapp, qtbot, monkeypatch, keyboard):
     seen = []
-    monkeypatch.setattr(
-        _GlassTooltipPopup, "show_for",
-        lambda self, text, anchor, cursor=None: seen.append((text, anchor, cursor)),
-    )
+
+    def capture(_popup, text, anchor, cursor=None, *, emphasized=False):
+        seen.append((text, anchor, cursor, emphasized))
+
+    monkeypatch.setattr(_GlassTooltipPopup, "show_for", capture)
     widget = QWidget()
     qtbot.addWidget(widget)
     widget.resize(57, 22)
     widget.setToolTip("检查更新")
+    widget.setProperty(EMPHASIZED_TOOLTIP_PROPERTY, keyboard)
     widget.show()
     qapp.processEvents()
     centre = widget.rect().center()
-    event = QHelpEvent(QEvent.ToolTip, centre, widget.mapToGlobal(centre))
-    assert _TooltipEventFilter().eventFilter(widget, event) is True
-    text, anchor, cursor = seen[-1]
+    if keyboard:
+        event = QFocusEvent(QEvent.FocusIn, Qt.TabFocusReason)
+    else:
+        event = QHelpEvent(QEvent.ToolTip, centre, widget.mapToGlobal(centre))
+    assert _TooltipEventFilter().eventFilter(widget, event) is (not keyboard)
+    text, anchor, cursor, emphasized = seen[-1]
     assert text == "检查更新"
     assert anchor == QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
-    assert cursor == widget.mapToGlobal(centre)
+    assert cursor == (None if keyboard else widget.mapToGlobal(centre))
+    assert emphasized is keyboard
+
+
+def test_emphasized_tooltip_prefers_above_when_both_sides_fit(qapp, qtbot, monkeypatch):
+    monkeypatch.setattr(
+        "mf4_analyzer.ui_kit.glass_tooltip.resolve_available_rect",
+        lambda **_kwargs: IntRect(0, 0, 800, 600),
+    )
+    popup = _GlassTooltipPopup.instance()
+    qtbot.addWidget(popup)
+    trigger = QRect(600, 250, 65, 26)
+    popup.show_for("检查更新\nGC02689", trigger, trigger.center(), emphasized=True)
+    assert popup.frameGeometry().bottom() < trigger.top()
+    assert popup._label.text() == "检查更新\nGC02689"
+    assert popup._label.font().pixelSize() == 13
+
+    popup.show_for("软件说明", trigger, trigger.center())
+    assert popup.frameGeometry().top() > trigger.bottom()
+    assert popup._label.font().pixelSize() == 12

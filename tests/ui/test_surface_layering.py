@@ -396,7 +396,7 @@ def test_batch_inline_file_manager_keeps_rounded_border_arcs_with_real_children(
         panel.setStyleSheet("")
 
 
-def test_surface_version_affordance_is_transparent_icon_text(qapp, qtbot):
+def test_surface_version_affordance_is_compact_text(qapp, qtbot):
     win = _apply_widget_qss(MainWindow())
     try:
         qtbot.addWidget(win)
@@ -410,14 +410,16 @@ def test_surface_version_affordance_is_transparent_icon_text(qapp, qtbot):
         assert btn.text() == app_meta.APP_VERSION
         assert btn.styleSheet() == ""
 
-        qss = load_style_qss()
+        qss = _rendered_qss()
         block = _qss_block(qss, "QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton")
-        assert "background-color: transparent;" in block
-        assert "border: none;" in block
-        assert "border-radius: 5px;" in block
+        assert f"background-color: {CONTROL_QSS_TOKENS['CONTROL_ACCENT_WASH']};" in block
+        assert "border-radius: 4px;" in block
+        assert btn.font().pixelSize() == 15
 
         btn_rect = btn.geometry()
         bar_rect = win.statusBar.rect()
+        assert btn_rect.height() == 26
+        assert btn_rect.width() <= 76
         assert bar_rect.right() - btn_rect.right() >= 4
         assert bar_rect.bottom() - btn_rect.bottom() >= 2
     finally:

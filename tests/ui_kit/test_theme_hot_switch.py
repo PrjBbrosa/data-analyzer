@@ -188,7 +188,8 @@ def _run(root):
         assert switch_theme(app, "precision_light") is True
     assert app.palette() == fusion
     text = render_application_qss(read_qss_template(), {key: f"ICON/{key}" for key in QSS_ICON_KEYS})
-    assert hashlib.sha256(text.encode()).hexdigest() == "d391854753cc6c87f26a040a2903b75528948e3b01584a37c0bd01bf05b7a641"
+    # Includes the approved text-only version button in the status bar.
+    assert hashlib.sha256(text.encode()).hexdigest() == "c61d65946829297d2fa6a36d9e8c9d32ad65c553f6b9c49ae7656cfbcdda8faf"
 
 
 if __name__ == "__main__":

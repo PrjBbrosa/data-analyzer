@@ -21,7 +21,9 @@ def test_appearance_action_is_left_of_logo_and_keeps_the_mode_zone_centered(qtbo
         logo = toolbar._logo_label
         assert toggle.geometry().right() < logo.geometry().left()
         assert toggle.width() == toggle.height() == 28
-    assert toggle.accessibleName() == toggle.toolTip() == "切换到石墨"
+    assert toggle.accessibleName() == toggle.toolTip() == "切换到夜曲"
+    assert theme_toggle.switching_message("graphite") == "正在切换到「夜曲」…"
+    assert theme_toggle.switching_message("precision_light") == "正在切换到「浮光」…"
 
 
 def test_preference_write_failure_keeps_action_available_and_reports_restart_theme(qtbot, monkeypatch):
@@ -42,4 +44,4 @@ def test_preference_write_failure_keeps_action_available_and_reports_restart_the
     button.click()
     assert button.isEnabled()
     assert "未能保存" in messages[-1][0]
-    assert "Precision Light" in messages[-1][0]
+    assert "「浮光」" in messages[-1][0]

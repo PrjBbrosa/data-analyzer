@@ -111,22 +111,29 @@ QProgressBar#importProgressBar::chunk {
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
-    min-height: 20px;
-    max-height: 22px;
+    min-height: 24px;
+    max-height: 24px;
     padding: 0 7px;
-    background-color: transparent;
-    border: none;
-    border-radius: 5px;
-    color: {{SURFACE_BODY_TEXT}};
-    font-weight: 700;
+    background-color: {{CONTROL_ACCENT_WASH}};
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: {{WORKSPACE_VERSION_BUTTON_TEXT}};
+    font-size: 15px;
+    font-weight: 600;
 }
 
-QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover {
-    background-color: {{SURFACE_MUTED_FILL}};
+QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover,
+QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:focus {
+    background-color: {{CONTROL_SELECT_HOVER_BOTTOM}};
+    color: {{CONTROL_ACCENT_INK}};
+}
+
+QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:focus {
+    border-color: {{CONTROL_ACCENT_BORDER}};
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:pressed {
-    background-color: {{SURFACE_SUBTLE_BG}};
+    background-color: {{CONTROL_ACCENT_LINE_SOFT}};
 }
 
 /* 软件说明 icon, left of the version/update affordance. */

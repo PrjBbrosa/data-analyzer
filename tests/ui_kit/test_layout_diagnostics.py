@@ -39,7 +39,7 @@ def test_environment_facts_include_qt_and_qss_not_user_paths(qapp):
     assert len(identity["qss_sha256"]) == 16
     assert identity["qss_path"] == "mf4_analyzer/ui_kit/resources/qss"
     assert int(identity["qss_bytes"]) > 0
-    assert identity["qss_theme"] == "Precision Light"
+    assert identity["qss_theme"] == "浮光"
     assert len(identity["qss_theme_sha256"]) == 16
     assert not any("/.mf4-analyzer-cache/" in value for value in identity.values())
     dumped = json.dumps(facts)

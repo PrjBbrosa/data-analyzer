@@ -12,5 +12,8 @@ def test_update_button_opens_release_url(qtbot, qapp, monkeypatch):
     qtbot.addWidget(mw)
     assert mw._update_btn.toolTip() == f"检查更新\n{app_meta.APP_CREDIT}"
     assert mw._update_btn.text() == app_meta.APP_VERSION
+    assert mw._update_btn.icon().isNull()
+    mw.refresh_theme()
+    assert mw._update_btn.icon().isNull()
     mw._update_btn.click()
     assert captured["url"] == app_meta.RELEASE_URL

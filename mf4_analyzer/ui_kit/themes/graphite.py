@@ -1,8 +1,10 @@
-"""Graphite's semantic colors (see the graphite theme specification §3.3)."""
+"""Semantic colors for the dark theme (see the graphite theme spec §3.3)."""
 from types import MappingProxyType
 
+from ...theme_choice import THEME_LABELS
 
-THEME_NAME = "Graphite"
+
+THEME_NAME = THEME_LABELS["graphite"]
 DECORATIVE_EFFECTS = False
 
 # Spec §3.3 anchors.
@@ -1122,6 +1124,9 @@ WORKSPACE_COLORS = MappingProxyType({
     "WORKSPACE_GLASS_TOOLTIP_EDGE": _LINE_STRONG,
     "WORKSPACE_GLASS_TOOLTIP_FILL": _RAISED,
     "WORKSPACE_GLASS_TOOLTIP_TEXT": _TEXT,
+    "WORKSPACE_EMPHASIZED_TOOLTIP_FILL": _RAISED,
+    "WORKSPACE_EMPHASIZED_TOOLTIP_TEXT": _PRIMARY_TEXT,
+    "WORKSPACE_VERSION_BUTTON_TEXT": _INFO,
     "WORKSPACE_IMPORT_DIAGNOSTICS_DISCLOSURE_ICON": _TEXT,
     "WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_INFO": _TEXT,
     "WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_NONE": _TEXT,
