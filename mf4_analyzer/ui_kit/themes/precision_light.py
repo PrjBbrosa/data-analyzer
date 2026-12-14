@@ -9,6 +9,9 @@ DECORATIVE_EFFECTS = True
 # Precision Light installs no application QPalette (spec §3.5): Fusion's own
 # palette stays exactly as before.
 APP_PALETTE = None
+# Native window frame (title bar and border, drawn by the OS): light, with the
+# system's own caption, caption text and border colors.
+NATIVE_FRAME = MappingProxyType({"dark": False, "caption": None, "text": None, "border": None})
 
 CONTROL_COLORS = MappingProxyType({
     "CONTROL_ACCENT": "#1769E0",

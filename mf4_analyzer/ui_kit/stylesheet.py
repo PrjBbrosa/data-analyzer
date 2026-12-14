@@ -9,6 +9,7 @@ from .control_style import CONTROL_QSS_TOKENS
 from .icons import ensure_icon_cache, render_qss_template
 from .layout_diagnostics import record_qss_identity
 from .message_box_buttons import install_message_box_button_roles
+from .native_window import install_native_frame
 from .qss_source import QssSourceError, locate_qss_token, merge_qss_values, read_qss_template
 from .themes.active import app_palette, theme_id
 from .ultraview_style import ULTRAVIEW_QSS_TOKENS
@@ -51,6 +52,9 @@ def load_stylesheet(app):
     # Static QMessageBox helpers build transient boxes; tag their buttons
     # centrally so QSS can style Yes/confirm differently from No/cancel.
     install_message_box_button_roles(app)
+    # Title bars and window borders are drawn by the OS, not QSS; theme them
+    # too, for the windows that exist and every one shown later.
+    install_native_frame(app)
 
 
 def prepare_stylesheet():

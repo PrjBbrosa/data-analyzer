@@ -1,0 +1,217 @@
+"""Make the OS-drawn window frame follow the application theme.
+
+QSS styles only the client area. The title bar and the window border belong
+to the platform: Windows needs a DWM attribute on every top-level window, and
+macOS takes one appearance on ``NSApp`` for all windows and system panels.
+Other platforms (offscreen tests, X11) are left alone.
+
+Plan: docs/analyzer/plans/2026-12-14-theme-switch-feedback-and-native-frame-plan.md
+"""
+from __future__ import annotations
+
+import ctypes
+import logging
+
+from PyQt5.QtCore import QEvent, QObject, Qt
+from PyQt5.QtGui import QGuiApplication
+
+from .themes import active
+
+_LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
+
+DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+# Windows 10 1809–1909 shipped the same switch under this number.
+DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19
+# Windows 11 only; Windows 10 rejects them and keeps the dark caption above.
+DWMWA_BORDER_COLOR = 34
+DWMWA_CAPTION_COLOR = 35
+DWMWA_TEXT_COLOR = 36
+# SDK name DWMWA_COLOR_DEFAULT: a sentinel that hands the attribute back to
+# the system, not a color value.
+DWM_USE_SYSTEM_DEFAULT = 0xFFFFFFFF
+
+# NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED: redraws the non-client
+# frame only, so the client area (and Qt) sees no paint or geometry change.
+_SWP_REFRESH_FRAME = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+_FRAMED_TYPES = (Qt.Window, Qt.Dialog, Qt.Sheet, Qt.Drawer, Qt.Tool)
+_EPOCH_PROPERTY = "_tracelabNativeFrameEpoch"
+
+_filter_ref = []
+_unsupported_logged = []
+
+
+def colorref(hex_color: str) -> int:
+    """``#RRGGBB`` as a Win32 COLORREF (0x00BBGGRR)."""
+    value = hex_color.lstrip("#")
+    red, green, blue = (int(value[index:index + 2], 16) for index in range(0, 6, 2))
+    return red | (green << 8) | (blue << 16)
+
+
+def has_native_frame(widget) -> bool:
+    """A top-level window whose caption and border the OS draws."""
+    if not widget.isWindow() or widget.windowFlags() & Qt.FramelessWindowHint:
+        return False
+    return widget.windowType() in _FRAMED_TYPES
+
+
+def _platform(platform):
+    return platform if platform is not None else QGuiApplication.platformName()
+
+
+class _WindowsApi:
+    """The two Win32 calls used here; tests inject a fake with the same shape."""
+
+    def __init__(self):
+        from ctypes import wintypes
+
+        dwm = ctypes.windll.dwmapi  # type: ignore[attr-defined]
+        # HWND is pointer-sized; ctypes' implicit int truncates it on Win64.
+        dwm.DwmSetWindowAttribute.argtypes = (
+            wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+        dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        user32.SetWindowPos.argtypes = (
+            wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
+            ctypes.c_int, ctypes.c_int, wintypes.UINT)
+        user32.SetWindowPos.restype = wintypes.BOOL
+        self._dwm = dwm
+        self._user32 = user32
+
+    def set_attribute(self, hwnd: int, attribute: int, value: int) -> int:
+        # BOOL and COLORREF are both 32-bit.
+        data = ctypes.c_uint32(value)
+        return int(self._dwm.DwmSetWindowAttribute(
+            hwnd, attribute, ctypes.byref(data), ctypes.sizeof(data)))
+
+    def refresh_frame(self, hwnd: int) -> None:
+        # A visible window keeps its old caption until the frame is redrawn.
+        self._user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, _SWP_REFRESH_FRAME)
+
+
+_api_ref = []
+
+
+def _windows_api():
+    if not _api_ref:
+        _api_ref.append(_WindowsApi())
+    return _api_ref[0]
+
+
+def apply_frame_to_hwnd(api, hwnd: int, frame) -> bool:
+    """Set the caption mode and colors on one native window."""
+    dark = 1 if frame["dark"] else 0
+    result = api.set_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, dark)
+    if result != 0:
+        result = api.set_attribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY, dark)
+    if result != 0:
+        if not _unsupported_logged:
+            _unsupported_logged.append(True)
+            _LOGGER.warning("native dark caption unsupported (HRESULT 0x%08X); "
+                            "window frames keep the system look", result & 0xFFFFFFFF)
+        return False
+    for attribute, key in ((DWMWA_CAPTION_COLOR, "caption"),
+                           (DWMWA_TEXT_COLOR, "text"),
+                           (DWMWA_BORDER_COLOR, "border")):
+        color = frame[key]
+        # Windows 10 returns E_INVALIDARG here; its dark caption is set above.
+        api.set_attribute(hwnd, attribute,
+                          DWM_USE_SYSTEM_DEFAULT if color is None else colorref(color))
+    return True
+
+
+def _apply_widget(widget, frame, api, *, refresh: bool) -> bool:
+    try:
+        hwnd = int(widget.winId())
+        applied = apply_frame_to_hwnd(api, hwnd, frame)
+        if applied and refresh:
+            api.refresh_frame(hwnd)
+    except OSError:
+        # A window torn down between the Qt check and the Win32 call; the
+        # next Show of a live window applies again.
+        _LOGGER.exception("native frame update failed for %s", type(widget).__name__)
+        return False
+    widget.setProperty(_EPOCH_PROPERTY, active.theme_epoch())
+    return applied
+
+
+def _apply_cocoa(frame) -> None:
+    from ..qt_panel_cocoa import _runtime, _send
+
+    objc = _runtime()
+    name = b"NSAppearanceNameDarkAqua" if frame["dark"] else b"NSAppearanceNameAqua"
+    string = _send(objc.objc_getClass(b"NSString"), "stringWithUTF8String:",
+                   types=(ctypes.c_char_p,), values=(name,))
+    appearance = _send(objc.objc_getClass(b"NSAppearance"), "appearanceNamed:",
+                       types=(ctypes.c_void_p,), values=(string,))
+    application = _send(objc.objc_getClass(b"NSApplication"), "sharedApplication")
+    _send(application, "setAppearance:", None, (ctypes.c_void_p,), (appearance,))
+
+
+def apply_native_frame(app, *, platform=None, api=None) -> int:
+    """Bring every existing native frame to the active theme.
+
+    Returns the number of windows updated (1 on macOS, where one call covers
+    the application).
+    """
+    frame = active.native_frame()
+    name = _platform(platform)
+    if name == "cocoa":
+        _apply_cocoa(frame)
+        return 1
+    if name != "windows":
+        return 0
+    api = api or _windows_api()
+    updated = 0
+    for widget in app.topLevelWidgets():
+        if not has_native_frame(widget) or not widget.testAttribute(Qt.WA_WState_Created):
+            continue
+        if _apply_widget(widget, frame, api, refresh=widget.isVisible()):
+            updated += 1
+    return updated
+
+
+class _NativeFrameFilter(QObject):
+    """Theme each Windows top-level window as it first shows.
+
+    Qt delivers ``Show`` before the native window appears, so the caption is
+    already dark on its first frame.
+    """
+
+    def __init__(self, parent, api):
+        super().__init__(parent)
+        self._api = api
+
+    def eventFilter(self, obj, event):
+        if (event.type() == QEvent.Show and obj.isWidgetType() and has_native_frame(obj)
+                and obj.property(_EPOCH_PROPERTY) != active.theme_epoch()):
+            _apply_widget(obj, active.native_frame(), self._api, refresh=False)
+        return False
+
+
+def install_native_frame(app, *, platform=None, api=None):
+    """Apply the active theme's frame now and to every window shown later."""
+    name = _platform(platform)
+    if name == "windows" and not _filter_ref:
+        api = api or _windows_api()
+        filt = _NativeFrameFilter(app, api)
+        app.installEventFilter(filt)
+        _filter_ref.append(filt)
+    apply_native_frame(app, platform=name, api=api)
+    return _filter_ref[0] if _filter_ref else None
+
+
+def present_now(widget, rect=None) -> None:
+    """Put a synchronous ``repaint()`` on screen while the GUI thread is busy.
+
+    Windows and X11 flush the backing store straight to the window. macOS
+    composes through Core Animation, which commits only when the run loop
+    turns; commit the pending transaction here instead.
+    """
+    if rect is None:
+        widget.repaint()
+    else:
+        widget.repaint(rect)
+    if QGuiApplication.platformName() == "cocoa":
+        from ..qt_panel_cocoa import _runtime, _send
+
+        _send(_runtime().objc_getClass(b"CATransaction"), "flush", None)

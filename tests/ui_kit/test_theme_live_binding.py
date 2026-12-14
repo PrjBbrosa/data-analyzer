@@ -10,8 +10,8 @@ GROUPS = frozenset((*active.COLOR_GROUP_NAMES, *active.ALPHA_GROUP_NAMES,
                     "ULTRAVIEW_PALETTE", "ULTRAVIEW_TITANIUM", "ULTRAVIEW_QSS_TOKENS"))
 ACCESSORS = {"theme_text", "theme_qcolor", "titanium_color", "ultraview_color",
              "display_data_color", "app_palette", "theme_id", "theme_name",
-             "decorative_effects", "_build_chrome_table"}
-SCALARS = {"THEME_ID", "THEME_NAME", "APP_PALETTE", "DECORATIVE_EFFECTS"}
+             "decorative_effects", "native_frame", "_build_chrome_table"}
+SCALARS = {"THEME_ID", "THEME_NAME", "APP_PALETTE", "DECORATIVE_EFFECTS", "NATIVE_FRAME"}
 
 
 def _modules():

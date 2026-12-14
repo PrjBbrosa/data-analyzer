@@ -1,0 +1,161 @@
+"""The OS-drawn window frame follows the application theme."""
+import logging
+
+import pytest
+from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtWidgets import QDialog, QMainWindow, QWidget
+
+from mf4_analyzer.ui_kit import native_window
+from mf4_analyzer.ui_kit.native_window import (
+    DWMWA_BORDER_COLOR,
+    DWMWA_CAPTION_COLOR,
+    DWM_USE_SYSTEM_DEFAULT,
+    DWMWA_TEXT_COLOR,
+    DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY,
+    apply_frame_to_hwnd,
+    apply_native_frame,
+    colorref,
+    has_native_frame,
+)
+from mf4_analyzer.ui_kit.themes import graphite, precision_light
+
+GRAPHITE = graphite.NATIVE_FRAME
+LIGHT = precision_light.NATIVE_FRAME
+
+
+class FakeApi:
+    def __init__(self, failing=()):
+        self.calls = []
+        self.refreshed = []
+        self._failing = set(failing)
+
+    def set_attribute(self, hwnd, attribute, value):
+        self.calls.append((hwnd, attribute, value))
+        return -2147024809 if attribute in self._failing else 0  # E_INVALIDARG
+
+    def refresh_frame(self, hwnd):
+        self.refreshed.append(hwnd)
+
+    def attributes(self, hwnd):
+        return {attribute: value for target, attribute, value in self.calls if target == hwnd}
+
+
+def test_colorref_is_blue_green_red():
+    assert colorref("#26272A") == 0x2A2726
+    assert colorref("#ff0080") == 0x8000FF
+
+
+def test_graphite_sets_a_dark_caption_in_its_own_colors():
+    api = FakeApi()
+    assert apply_frame_to_hwnd(api, 7, GRAPHITE)
+    assert api.attributes(7) == {
+        DWMWA_USE_IMMERSIVE_DARK_MODE: 1,
+        DWMWA_CAPTION_COLOR: colorref(GRAPHITE["caption"]),
+        DWMWA_TEXT_COLOR: colorref(GRAPHITE["text"]),
+        DWMWA_BORDER_COLOR: colorref(GRAPHITE["border"]),
+    }
+
+
+def test_precision_light_restores_the_system_caption():
+    api = FakeApi()
+    assert apply_frame_to_hwnd(api, 7, LIGHT)
+    assert api.attributes(7) == {
+        DWMWA_USE_IMMERSIVE_DARK_MODE: 0,
+        DWMWA_CAPTION_COLOR: DWM_USE_SYSTEM_DEFAULT,
+        DWMWA_TEXT_COLOR: DWM_USE_SYSTEM_DEFAULT,
+        DWMWA_BORDER_COLOR: DWM_USE_SYSTEM_DEFAULT,
+    }
+
+
+def test_early_windows_10_falls_back_to_the_legacy_attribute():
+    api = FakeApi(failing={DWMWA_USE_IMMERSIVE_DARK_MODE})
+    assert apply_frame_to_hwnd(api, 7, GRAPHITE)
+    assert (7, DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY, 1) in api.calls
+
+
+def test_windows_10_rejecting_caption_colors_still_counts_as_dark():
+    api = FakeApi(failing={DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_BORDER_COLOR})
+    assert apply_frame_to_hwnd(api, 7, GRAPHITE)
+
+
+def test_windows_without_dark_captions_logs_once_and_sets_no_colors(caplog, monkeypatch):
+    monkeypatch.setattr(native_window, "_unsupported_logged", [])
+    api = FakeApi(failing={DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY})
+    with caplog.at_level(logging.WARNING, logger="mf4_analyzer.diagnostics"):
+        assert not apply_frame_to_hwnd(api, 7, GRAPHITE)
+        assert not apply_frame_to_hwnd(api, 8, GRAPHITE)
+    assert len([r for r in caplog.records if "dark caption unsupported" in r.message]) == 1
+    assert {attribute for _, attribute, _ in api.calls} == {
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY}
+
+
+def test_only_os_framed_top_level_windows_qualify(qtbot):
+    window = QMainWindow()
+    dialog = QDialog()
+    tool = QWidget(None, Qt.Tool)
+    frameless = QDialog(None, Qt.Dialog | Qt.FramelessWindowHint)
+    popup = QWidget(None, Qt.Popup)
+    tooltip = QWidget(None, Qt.ToolTip)
+    child = QWidget(window)
+    for widget in (window, dialog, tool, frameless, popup, tooltip):
+        qtbot.addWidget(widget)
+    assert [has_native_frame(w) for w in (window, dialog, tool)] == [True] * 3
+    assert [has_native_frame(w) for w in (frameless, popup, tooltip, child)] == [False] * 4
+
+
+def test_switch_updates_created_windows_and_refreshes_only_visible_ones(qtbot, qapp):
+    shown = QMainWindow()
+    hidden = QDialog()
+    never_created = QDialog()
+    for widget in (shown, hidden, never_created):
+        qtbot.addWidget(widget)
+    shown.show()
+    hidden.winId()
+    api = FakeApi()
+    apply_native_frame(qapp, platform="windows", api=api)
+    touched = {hwnd for hwnd, _, _ in api.calls}
+    assert int(shown.winId()) in touched
+    assert int(hidden.winId()) in touched
+    assert not never_created.testAttribute(Qt.WA_WState_Created)
+    assert int(shown.winId()) in api.refreshed
+    assert int(hidden.winId()) not in api.refreshed
+
+
+def test_new_windows_are_themed_on_first_show_once_per_theme(qtbot, monkeypatch):
+    api = FakeApi()
+    filt = native_window._NativeFrameFilter(None, api)
+    dialog = QDialog()
+    qtbot.addWidget(dialog)
+    show = QEvent(QEvent.Show)
+    assert filt.eventFilter(dialog, show) is False
+    assert filt.eventFilter(dialog, show) is False
+    hwnd = int(dialog.winId())
+    assert [attribute for target, attribute, _ in api.calls
+            if target == hwnd].count(DWMWA_USE_IMMERSIVE_DARK_MODE) == 1
+    assert api.refreshed == []
+    # A theme change makes the next Show apply again.
+    monkeypatch.setattr(native_window.active, "theme_epoch", lambda: -1)
+    filt.eventFilter(dialog, show)
+    assert [attribute for target, attribute, _ in api.calls
+            if target == hwnd].count(DWMWA_USE_IMMERSIVE_DARK_MODE) == 2
+    popup = QWidget(None, Qt.Popup)
+    qtbot.addWidget(popup)
+    filt.eventFilter(popup, show)
+    assert int(popup.winId()) not in {target for target, _, _ in api.calls}
+
+
+def test_macos_sets_one_application_appearance(qapp, monkeypatch):
+    frames = []
+    monkeypatch.setattr(native_window, "_apply_cocoa", frames.append)
+    assert apply_native_frame(qapp, platform="cocoa") == 1
+    assert frames == [native_window.active.native_frame()]
+
+
+@pytest.mark.parametrize("platform", ["offscreen", "xcb"])
+def test_other_platforms_are_left_alone(qapp, monkeypatch, platform):
+    monkeypatch.setattr(native_window, "_windows_api", lambda: pytest.fail("Win32 used"))
+    monkeypatch.setattr(native_window, "_apply_cocoa", lambda _frame: pytest.fail("AppKit used"))
+    monkeypatch.setattr(native_window, "_filter_ref", [])
+    assert apply_native_frame(qapp, platform=platform) == 0
+    assert native_window.install_native_frame(qapp, platform=platform) is None

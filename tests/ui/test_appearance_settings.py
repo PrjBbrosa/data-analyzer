@@ -31,7 +31,7 @@ def test_preference_write_failure_keeps_action_available_and_reports_restart_the
     button = window.findChild(QToolButton, "toolbarThemeToggle")
     messages = []
 
-    def simulate_switch(_app, name):
+    def simulate_switch(_app, name, *, progress=None):
         assert name == "graphite"
         assert not button.isEnabled()
         return False

@@ -327,7 +327,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
     },
 
     { "id": "interface", "sec": "界面导览", "kicker": "THE WINDOW", "title": "界面分三块，<c>各管一件事</c>", "foot": "顶部工具栏：左边管文件与项目，中间切视图，右上是品牌与更新",
-      "blocks": [ { "type": "raw", "html": "<img class='realshot reveal' src='assets/time-panel.webp' alt='TraceLab v8.2.1 时域主界面的真机截图'><div class='shotcap reveal'>v8.2.1 真机界面：左侧管理文件与通道，中间查看与操作图表，右侧集中设置当前图表。</div><div class='shotcap reveal'><b>外观</b>：点击顶部工具栏博世 Logo 左侧的太阳或月亮，即时切换 Precision Light 和石墨。关闭应用后会记住选择。TRACELAB_THEME 只影响启动时的外观。启动画面、操作速查和软件说明保持浅色。同进程 Cockpit 随工作区切换，macOS 原生文件及颜色对话框随系统。复制和保存当前图表沿用工作区外观，批处理图片按独立的输出设置绘制。</div>" } ] },
+      "blocks": [ { "type": "raw", "html": "<img class='realshot reveal' src='assets/time-panel.webp' alt='TraceLab v8.2.1 时域主界面的真机截图'><div class='shotcap reveal'>v8.2.1 真机界面：左侧管理文件与通道，中间查看与操作图表，右侧集中设置当前图表。</div><div class='shotcap reveal'><b>外观</b>：点击顶部工具栏博世 Logo 左侧的太阳或月亮，即时切换 Precision Light 和石墨。关闭应用后会记住选择。TRACELAB_THEME 只影响启动时的外观。启动画面、操作速查和软件说明保持浅色。同进程 Cockpit 随工作区切换。切换时窗口中央显示进度；窗口标题栏和对话框边框一起变深或变浅，macOS 原生文件及颜色对话框也随所选外观。Windows 的文件选择对话框由系统绘制，仍随 Windows 自身的深浅色设置。复制和保存当前图表沿用工作区外观，批处理图片按独立的输出设置绘制。</div>" } ] },
 
     { "id": "load", "sec": "第一步", "kicker": "STEP 1 · LOAD", "title": "第一步 · 打开你的<c>数据</c>", "foot": "TraceLab", "density": "compact",
       "blocks": [
@@ -884,7 +884,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 
   "changelog": [
     { "v": "v8.5.1", "date": "2026-12-10", "items": [
-      "工具栏新增太阳／月亮按钮，即时切换浅色和石墨，保留已加载数据、视图、游标与 Pin。",
+      "工具栏新增太阳／月亮按钮，即时切换浅色和石墨，保留已加载数据、视图、游标与 Pin。切换时窗口中央显示进度，窗口标题栏和对话框边框随外观一起变深或变浅。",
       "常用格式打开更快，覆盖 MF4、WWT、TDMS、HDF、MAT、ZFD 和表格文件。",
       "BLF 和 CAN ASC 分阶段扫描、匹配 DBC 和解码，常用 DBC 可复用解析缓存，连续打开日志更快。",
       "打开 BLF / CAN ASC 时在一个对话框里选择 DBC：每个候选标明来源（推荐、已记住、同文件夹）和匹配度，读不了或有冲突的组合说明原因。记住的组合可以改名、固定或移除；文件找不到时可重新定位，不再在启动时悄悄删掉。可让某个文件夹的日志自动使用某个组合，自动使用时会提示，并可一键取消。文件卡片显示所用 DBC，可直接更换。",

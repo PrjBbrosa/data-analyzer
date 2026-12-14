@@ -2,21 +2,92 @@
 
 import gc
 import logging
+import math
 from time import perf_counter
 
 from PyQt5 import sip
-from PyQt5.QtCore import QThread, Qt
+from PyQt5.QtCore import QObject, QThread, Qt
 from PyQt5.QtWidgets import QApplication, QComboBox, QMenu, QToolTip
 
 from .. import theme_choice
 from . import control_style, ultraview_style
 from .combo_popup_shell import prepare_combo_popup
+from .native_window import apply_native_frame
 from .stylesheet import apply_stylesheet, prepare_stylesheet
 from .theme_paint import refresh_themed_style
 from .themes import active
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
 _switching = False
+
+# Progress milestones: the stylesheet call is ~80% of a switch (plan H0).
+_SHEET_START = 0.08
+_SHEET_END = 0.85
+_REPORT_INTERVAL_S = 0.05
+# Estimate for the first switch's stylesheet phase; each switch replaces it.
+_sheet_estimate_s = 1.4
+
+
+class _Progress:
+    """Monotonic, throttled progress reports to an optional callback."""
+
+    def __init__(self, callback):
+        self._callback = callback
+        self._value = 0.0
+        self._reported_at = None
+
+    @property
+    def enabled(self):
+        return self._callback is not None
+
+    def due(self):
+        return self._callback is not None and (
+            self._reported_at is None or perf_counter() - self._reported_at >= _REPORT_INTERVAL_S)
+
+    def report(self, value, *, throttle=False):
+        if self._callback is None or (throttle and not self.due()):
+            return
+        self._value = max(self._value, min(value, 1.0))
+        self._reported_at = perf_counter()
+        try:
+            self._callback(self._value)
+        except Exception:
+            # Feedback is cosmetic. An exception must neither abort the switch
+            # nor escape the event filter below (PyQt aborts the process on
+            # an exception in a Qt virtual), so log it and stop reporting.
+            _LOGGER.exception("theme switch progress callback failed; no further progress")
+            self._callback = None
+
+
+# Widgets sampled for the heartbeat. An application-wide Python filter would
+# cross into Python for every one of the tens of thousands of events the
+# repolish sends (about 90 ms on Cocoa); a sample keeps ~50 ms ticks for a
+# fraction of that.
+_HEARTBEAT_SAMPLES = 200
+
+
+class _SheetHeartbeat(QObject):
+    """Report progress from inside ``app.setStyleSheet``.
+
+    Qt repolishes every widget inside that single call and sends each one
+    events synchronously, so a filter on a sample of widgets gets control
+    regularly along the way. It only reports; it never consumes an event.
+    """
+
+    def __init__(self, progress, expected_s):
+        super().__init__()
+        self._progress = progress
+        self._expected_s = max(expected_s, 0.05)
+        self._start = perf_counter()
+
+    def eventFilter(self, _obj, _event):
+        if self._progress.due():
+            elapsed = perf_counter() - self._start
+            # Approaches the phase end without reaching it: about 86% of the
+            # phase at the expected time, so a slow switch still moves.
+            fraction = 1.0 - math.exp(-2.0 * elapsed / self._expected_s)
+            self._progress.report(_SHEET_START + (_SHEET_END - _SHEET_START) * fraction)
+        return False
 
 
 def _dismiss_transients(app):
@@ -39,9 +110,11 @@ def _activate(name):
     ultraview_style._refresh_theme_tokens()
 
 
-def _refresh_widgets(widgets):
+def _refresh_widgets(widgets, progress):
     refreshed = 0
-    for widget in widgets:
+    total = max(len(widgets), 1)
+    for index, widget in enumerate(widgets):
+        progress.report(_SHEET_END + (1.0 - _SHEET_END) * index / total, throttle=True)
         if sip.isdeleted(widget):
             continue
         combo_prepared = isinstance(widget, QComboBox) and widget.property("_tracelabPopupPrepared")
@@ -56,10 +129,41 @@ def _refresh_widgets(widgets):
     return refreshed
 
 
-def switch_theme(app, name: str) -> bool | None:
+def _apply_sheet(app, prepared, progress):
+    global _sheet_estimate_s
+    # Hold a Python wrapper for every widget across the repolish. Python event
+    # filters see the events it sends to each widget; for a widget with no
+    # live wrapper sip builds one per event and drops it again. Holding them
+    # took a Cocoa switch from ~1720 ms to ~1265 ms (plan §4).
+    widgets = app.allWidgets()
+    heartbeat = None
+    sampled = []
+    if progress.enabled:
+        heartbeat = _SheetHeartbeat(progress, _sheet_estimate_s)
+        sampled = widgets[::max(1, len(widgets) // _HEARTBEAT_SAMPLES)]
+        for widget in sampled:
+            widget.installEventFilter(heartbeat)
+    start = perf_counter()
+    try:
+        apply_stylesheet(app, prepared, restore_palette=True)
+    finally:
+        if heartbeat is not None:
+            for widget in sampled:
+                if not sip.isdeleted(widget):
+                    widget.removeEventFilter(heartbeat)
+            heartbeat.deleteLater()
+        del widgets, sampled
+    _sheet_estimate_s = perf_counter() - start
+    return _sheet_estimate_s
+
+
+def switch_theme(app, name: str, *, progress=None) -> bool | None:
     """Apply the theme and return the preference write result.
 
-    A reentrant request or selecting the active theme returns None.
+    ``progress`` receives non-decreasing fractions in [0, 1] while the GUI
+    thread is busy, ending with 1.0 on success; a caller can repaint a
+    feedback surface from it but must not process events. A reentrant
+    request or selecting the active theme returns None.
     """
     global _switching
     if app is not QApplication.instance() or QThread.currentThread() != app.thread():
@@ -71,8 +175,10 @@ def switch_theme(app, name: str) -> bool | None:
         return None
 
     start = perf_counter()
+    reporter = _Progress(progress)
     _switching = True
     try:
+        reporter.report(0.0)
         _dismiss_transients(app)
         try:
             _activate(name)
@@ -82,7 +188,12 @@ def switch_theme(app, name: str) -> bool | None:
             # the live widgets still use, then let the resource error surface.
             _activate(previous)
             raise
-        apply_stylesheet(app, prepared, restore_palette=True)
+        # The OS-drawn frames first: the visible ones then change together
+        # with the client area rather than after it.
+        apply_native_frame(app)
+        reporter.report(_SHEET_START)
+        sheet_s = _apply_sheet(app, prepared, reporter)
+        reporter.report(_SHEET_END)
         # Parents can own child presentation, so finish those hooks before
         # notifying surfaces such as MainWindow that capture the final frame.
         # A cyclic GC pass during the walk can collect a Python-owned widget,
@@ -95,13 +206,18 @@ def switch_theme(app, name: str) -> bool | None:
         try:
             live = [widget for widget in app.allWidgets() if not sip.isdeleted(widget)]
             widgets = sorted(live, key=_is_window)
-            refreshed = _refresh_widgets(widgets)
+            walk_start = perf_counter()
+            refreshed = _refresh_widgets(widgets, reporter)
+            walk_s = perf_counter() - walk_start
         finally:
             if collecting:
                 gc.enable()
         saved = theme_choice.write_theme_preference(name)
-        _LOGGER.info("theme switched %s → %s in %.1f ms (%d widgets, saved=%s)",
-                     previous, name, (perf_counter() - start) * 1000, refreshed, saved)
+        reporter.report(1.0)
+        _LOGGER.info("theme switched %s → %s in %.1f ms (sheet %.1f ms, hooks %.1f ms; "
+                     "%d widgets, saved=%s)",
+                     previous, name, (perf_counter() - start) * 1000, sheet_s * 1000,
+                     walk_s * 1000, refreshed, saved)
         return saved
     finally:
         _switching = False

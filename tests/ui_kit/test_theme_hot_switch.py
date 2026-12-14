@@ -117,6 +117,16 @@ def _run(root):
     real_refresh = window.toolbar.refresh_theme
     nested = []
 
+    from PyQt5.QtCore import Qt
+    from mf4_analyzer.ui_kit import theme_toggle
+    progress = []
+    real_set_progress = theme_toggle._ThemeVeil.set_progress
+
+    def record_progress(veil, fraction):
+        cursor = QApplication.overrideCursor()
+        progress.append((veil.message, fraction, cursor.shape() if cursor else None))
+        real_set_progress(veil, fraction)
+
     def refresh_with_nested_request():
         nested.append(switch_theme(app, initial))
         real_refresh()
@@ -124,9 +134,19 @@ def _run(root):
     with (patch.object(app, "processEvents", side_effect=AssertionError("nested event loop")),
           patch.object(QApplication, "processEvents", side_effect=AssertionError("nested event loop")),
           patch.object(canvas, "_refresh_visible_data", side_effect=AssertionError("replot")),
-          patch.object(window.toolbar, "refresh_theme", refresh_with_nested_request)):
+          patch.object(window.toolbar, "refresh_theme", refresh_with_nested_request),
+          patch.object(theme_toggle._ThemeVeil, "set_progress", record_progress)):
         button.click()
         assert nested == [None]
+        # The veil reports the whole switch, monotonically, under a wait
+        # cursor, including from inside the single setStyleSheet call.
+        assert {message for message, _, _ in progress} == {theme_toggle.switching_message(other)}
+        fractions = [fraction for _, fraction, _ in progress]
+        assert fractions == sorted(fractions) and fractions[0] <= 0.1 and fractions[-1] == 1.0
+        from mf4_analyzer.ui_kit.theme_runtime import _SHEET_END, _SHEET_START
+        assert any(_SHEET_START < fraction < _SHEET_END for fraction in fractions), fractions
+        assert {shape for _, _, shape in progress} == {Qt.WaitCursor}
+        assert QApplication.overrideCursor() is None
         assert not menu.isVisible()
         assert theme_id() == other
         assert theme_choice.read_theme_preference() == other

@@ -90,10 +90,15 @@ def decorative_effects() -> bool:
     return _THEMES[theme_id()].DECORATIVE_EFFECTS
 
 
+def native_frame():
+    """How the OS should draw window title bars and borders for this theme."""
+    return _THEMES[theme_id()].NATIVE_FRAME
+
+
 _load(theme_id())
 set_current_theme(theme_id())
 
 __all__ = [
-    "theme_id", "theme_epoch", "theme_name", "app_palette", "decorative_effects",
+    "theme_id", "theme_epoch", "theme_name", "app_palette", "decorative_effects", "native_frame",
     "COLOR_GROUP_NAMES", "ALPHA_GROUP_NAMES", *_GROUP_NAMES,
 ]

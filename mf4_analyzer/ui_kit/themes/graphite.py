@@ -1280,6 +1280,10 @@ WORKSPACE_COLORS = MappingProxyType({
 })
 
 
+# Native window frame (title bar and border, drawn by the OS): dark, and on
+# Windows 11 the caption takes the window tone so it runs into the toolbar band.
+NATIVE_FRAME = MappingProxyType({"dark": True, "caption": _WINDOW, "text": _TEXT, "border": _LINE})
+
 # Application QPalette (spec §3.5): what Fusion paints where no QSS rule
 # reaches (bare item views, rich-text links, scroll-bar grooves, bevels).
 # Every value comes from a token above. Plain role names apply to the Active

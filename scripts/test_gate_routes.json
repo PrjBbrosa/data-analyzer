@@ -517,7 +517,9 @@
         "mf4_analyzer/ui_kit/menu_button.py",
         "mf4_analyzer/ui_kit/theme_toggle.py",
         "mf4_analyzer/ui_kit/theme_runtime.py",
-        "scripts/probe_theme_startup.py"
+        "mf4_analyzer/ui_kit/native_window.py",
+        "scripts/probe_theme_startup.py",
+        "scripts/probe_native_frame.py"
       ],
       "supersedes": [
         "ui_kit"
@@ -525,7 +527,10 @@
       "owner_tests": [
         "tests/ui_kit/test_menu_button.py",
         "tests/ui/test_menu_button_contract.py",
-        "tests/ui/test_appearance_settings.py"
+        "tests/ui/test_appearance_settings.py",
+        "tests/ui_kit/test_native_window.py",
+        "tests/ui_kit/test_theme_switch_progress.py",
+        "tests/ui_kit/test_theme_hot_switch.py"
       ],
       "boundary_tests": [
         "tests/ui_kit/test_qss_border_shorthand.py",
