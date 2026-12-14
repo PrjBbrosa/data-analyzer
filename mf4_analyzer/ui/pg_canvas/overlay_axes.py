@@ -24,7 +24,7 @@ from mf4_analyzer.ui_kit.axis_metrics import (
     axis_tick_texts,
 )
 from mf4_analyzer.ui._axis_handle import (
-    PG_AXIS_NEUTRAL_COLOR,
+    pg_axis_neutral_color,
     PG_AXIS_NEUTRAL_WIDTH,
     PgAxisHandle,
     _PgLineHandle,
@@ -649,7 +649,7 @@ class OverlayAxisManager(_CanvasBackref):
         for ck, name, (handle, _line) in self._channel_lines.composite_items():
             row = self.channel_data.get(ck)
             unit = row[3] if row is not None else ""
-            color = row[2] if row is not None else PG_AXIS_NEUTRAL_COLOR
+            color = row[2] if row is not None else pg_axis_neutral_color()
             try:
                 handle.set_ylabel(self._overlay_axis_label(handle, name, unit))
                 _apply_pg_axis_font(handle.y_axis_item())
@@ -669,7 +669,7 @@ class OverlayAxisManager(_CanvasBackref):
         _apply_pg_axis_font(axis)
         try:
             axis.setPen(
-                pg.mkPen(color=PG_AXIS_NEUTRAL_COLOR, width=PG_AXIS_NEUTRAL_WIDTH)
+                pg.mkPen(color=pg_axis_neutral_color(), width=PG_AXIS_NEUTRAL_WIDTH)
             )
         except Exception:
             pass

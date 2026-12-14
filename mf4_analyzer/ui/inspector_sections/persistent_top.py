@@ -43,7 +43,7 @@ from ._helpers import (
 )
 from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
 from ...ui_kit.themes.active import WORKSPACE_COLORS
-from ...ui_kit.theme_paint import theme_text
+from ...ui_kit.theme_paint import set_themed_style
 
 
 class RangeEditQuery:
@@ -143,18 +143,16 @@ class PersistentTop(QWidget):
         # Stylistic tweak — left-align the text so the arrow + label hug
         # the leading edge as a normal collapser would.
         try:
-            self.btn_collapser.setStyleSheet(
-                "QToolButton#inspectorCollapser { "
+            set_themed_style(self.btn_collapser, "QToolButton#inspectorCollapser { "
                 "  text-align: left; padding: 4px 6px; font-weight: 600; "
-                f"  color: {SURFACE_COLORS['SURFACE_BODY_TEXT']}; "
+                f"  color: {{{{SURFACE_BODY_TEXT}}}}; "
                 "  border: none; background: transparent; "
                 "}"
                 "QToolButton#inspectorCollapser:hover { background: "
-                f"{SURFACE_COLORS['SURFACE_SUBTLE_BG']}; }}"
+                f"{{{{SURFACE_SUBTLE_BG}}}}; }}"
                 "QToolButton#inspectorCollapser:checked,"
                 "QToolButton#inspectorCollapser:pressed { color: "
-                f"{SURFACE_COLORS['SURFACE_BODY_TEXT']}; }}"
-            )
+                f"{{{{SURFACE_BODY_TEXT}}}}; }}")
         except Exception:  # pragma: no cover — defensive on Qt style failures
             pass
         root.addWidget(self.btn_collapser)
@@ -257,13 +255,11 @@ class PersistentTop(QWidget):
         self.btn_range_max.setToolTip(self._TIME_RANGE_MAX_TIP)
         self.btn_range_max.setAutoRaise(True)
         self.btn_range_max.setCursor(Qt.PointingHandCursor)
-        self.btn_range_max.setStyleSheet(
-            theme_text("QToolButton#inspectorRangeMax { "
+        set_themed_style(self.btn_range_max, "QToolButton#inspectorRangeMax { "
             "  padding: 2px 8px; border: none; background: transparent; "
             "  color: {{WORKSPACE_INSPECTOR_RANGE_MAX_TEXT}}; font-weight: 600; "
             "}"
             "QToolButton#inspectorRangeMax:hover { background: {{SURFACE_SUBTLE_BG}}; }")
-        )
         self.btn_range_max.hide()
         self.combo_range = QComboBox(self)
         self.combo_range.addItem("全时段")
@@ -317,10 +313,7 @@ class PersistentTop(QWidget):
         self.lbl_range_status.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.lbl_range_status.setWordWrap(False)
         self.lbl_range_status.setTextInteractionFlags(Qt.NoTextInteraction)
-        _status_color = QColor(WORKSPACE_COLORS["WORKSPACE_INSPECTOR_STATUS_TEXT"])
-        _status_palette = self.lbl_range_status.palette()
-        _status_palette.setColor(QPalette.WindowText, _status_color)
-        self.lbl_range_status.setPalette(_status_palette)
+        self.refresh_theme()
         _status_h = max(18, self.lbl_range_status.fontMetrics().height() + 4)
         self.lbl_range_status.setFixedHeight(_status_h)
         self._range_status_host.setFixedHeight(_status_h)
@@ -408,6 +401,12 @@ class PersistentTop(QWidget):
             self._combo_xaxis_ch, self.edit_xlabel,
         ):
             w.setMaximumWidth(_LONG_FIELD_MAX_WIDTH)
+
+    def refresh_theme(self):
+        _status_color = QColor(WORKSPACE_COLORS["WORKSPACE_INSPECTOR_STATUS_TEXT"])
+        _status_palette = self.lbl_range_status.palette()
+        _status_palette.setColor(QPalette.WindowText, _status_color)
+        self.lbl_range_status.setPalette(_status_palette)
 
     def _wire(self):
         self.combo_xaxis.currentIndexChanged.connect(

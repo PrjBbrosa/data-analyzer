@@ -1,7 +1,7 @@
 """Shared selected-background plate. Geometry and interpolation only."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from weakref import ref
 
@@ -10,7 +10,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import QFrame, QPushButton, QWidget
 
-from ..themes.active import DECORATIVE_EFFECTS
+from ..themes.active import decorative_effects
 from ..motion import (
     DURATION_MS,
     MotionPolicy,
@@ -102,6 +102,13 @@ class _SelectionPlate(QFrame):
         self._indicator_ref = ref(indicator)
         self.hide()
 
+    def refresh_theme(self):
+        indicator = self._indicator_ref()
+        if indicator is not None and not sip.isdeleted(indicator):
+            if indicator._theme_style is not None:
+                indicator._style = indicator._theme_style()
+            self.update()
+
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         if event.type() == QEvent.EnabledChange:
@@ -118,7 +125,7 @@ class _SelectionPlate(QFrame):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         # Graphite paints the indicator flat (no gradient, spec §3.3).
-        if fill_bottom is not None and DECORATIVE_EFFECTS:
+        if fill_bottom is not None and decorative_effects():
             gradient = QLinearGradient(box.left(), box.top(), box.left(), box.bottom())
             gradient.setColorAt(0.0, QColor(fill))
             gradient.setColorAt(1.0, QColor(fill_bottom))
@@ -139,12 +146,14 @@ class SelectionIndicator(QObject):
         *,
         buttons: Sequence[QPushButton],
         duration_name: str,
-        style: SelectionIndicatorStyle,
+        style: SelectionIndicatorStyle | Callable[[], SelectionIndicatorStyle],
     ) -> None:
         if not isinstance(host, QWidget):
             raise TypeError("SelectionIndicator host must be a QWidget")
-        if not isinstance(style, SelectionIndicatorStyle):
-            raise TypeError("style must be SelectionIndicatorStyle")
+        style_factory = style if callable(style) else None
+        initial_style = style_factory() if style_factory is not None else style
+        if not isinstance(initial_style, SelectionIndicatorStyle):
+            raise TypeError("style must resolve to SelectionIndicatorStyle")
         if duration_name not in DURATION_MS:
             known = ", ".join(sorted(DURATION_MS))
             raise ValueError(
@@ -153,7 +162,8 @@ class SelectionIndicator(QObject):
         super().__init__(host)
         self._host = host
         self._duration_name = duration_name
-        self._style = style
+        self._theme_style = style_factory
+        self._style = initial_style
         self._policy = resolve_policy(None)
         self._buttons = tuple(buttons)
         for button in self._buttons:

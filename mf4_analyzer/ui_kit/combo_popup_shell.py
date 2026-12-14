@@ -18,7 +18,8 @@ from .theme_paint import theme_text
 
 _MAX_QWIDGET_SIZE = 16777215
 
-_POPUP_VIEW_QSS = f"""
+def _popup_view_qss():
+    return f"""
 QAbstractItemView {{
     padding: 4px;
     border: 1px solid {SURFACE_COLORS["SURFACE_STRONG_HAIRLINE"]};
@@ -45,32 +46,35 @@ QAbstractItemView::item:selected {{
 }}
 """
 
-_CHANNEL_CONFIG_POPUP_VIEW_QSS = theme_text("""
-QAbstractItemView {
-    padding: 6px;
-    border: 1px solid {{SURFACE_STRONG_HAIRLINE}};
-    border-radius: 10px;
-    background-color: {{SURFACE_PANEL_BG}};
-    outline: none;
-    selection-background-color: transparent;
-    selection-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_SELECTION_TEXT}};
-}
-QAbstractItemView::item {
-    min-height: 30px;
-    padding: 5px 10px;
-    border: none;
-    border-radius: 7px;
-    background-color: {{SURFACE_PANEL_BG}};
-    color: {{SURFACE_BODY_TEXT}};
-}
-QAbstractItemView::item:hover,
-QAbstractItemView::item:selected {
-    border: none;
-    border-radius: 7px;
-    background-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_BG}};
-    color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_TEXT}};
-}
-""")
+
+def _channel_config_popup_view_qss():
+    return theme_text("""
+    QAbstractItemView {
+        padding: 6px;
+        border: 1px solid {{SURFACE_STRONG_HAIRLINE}};
+        border-radius: 10px;
+        background-color: {{SURFACE_PANEL_BG}};
+        outline: none;
+        selection-background-color: transparent;
+        selection-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_SELECTION_TEXT}};
+    }
+    QAbstractItemView::item {
+        min-height: 30px;
+        padding: 5px 10px;
+        border: none;
+        border-radius: 7px;
+        background-color: {{SURFACE_PANEL_BG}};
+        color: {{SURFACE_BODY_TEXT}};
+    }
+    QAbstractItemView::item:hover,
+    QAbstractItemView::item:selected {
+        border: none;
+        border-radius: 7px;
+        background-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_BG}};
+        color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_TEXT}};
+    }
+    """)
+
 
 
 def _apply_shell(window):
@@ -95,19 +99,20 @@ def _int_property(widget, name):
     return value if value > 0 else None
 
 
-def _apply_view_chrome(view, *, popup_qss=_POPUP_VIEW_QSS):
+def _apply_view_chrome(view, *, popup_qss=None):
     if view is None:
         return
     view.setFrameShape(QFrame.NoFrame)
     view.setLineWidth(0)
     view.setMidLineWidth(0)
     view.setAttribute(Qt.WA_StyledBackground, True)
-    if view.styleSheet() != popup_qss:
-        view.setStyleSheet(popup_qss)
+    stylesheet = _popup_view_qss() if popup_qss is None else popup_qss
+    if view.styleSheet() != stylesheet:
+        view.setStyleSheet(stylesheet)
     # Item delegates paint the selected row with the palette Highlight, which
     # the combo inherits from its text-selection color; dropdown rows use the
     # item-selection role instead (the two differ in graphite, spec §3.3).
-    view_palette = view.palette()
+    view_palette = QPalette()
     view_palette.setColor(QPalette.Highlight, QColor(CONTROL_ROLE_COLORS["CONTROL_ITEM_SELECTED_BG"]))
     view_palette.setColor(
         QPalette.HighlightedText, QColor(CONTROL_ROLE_COLORS["CONTROL_ITEM_SELECTED_TEXT"])
@@ -116,7 +121,7 @@ def _apply_view_chrome(view, *, popup_qss=_POPUP_VIEW_QSS):
 
     viewport = view.viewport()
     if viewport is not None:
-        palette = viewport.palette()
+        palette = QPalette()
         surface = SURFACE_COLORS["SURFACE_PANEL_BG"]
         palette.setColor(QPalette.Base, QColor(surface))
         palette.setColor(QPalette.Window, QColor(surface))
@@ -172,10 +177,11 @@ def prepare_combo_popup(combo):
     """
     if not isinstance(combo, QComboBox):
         return combo
+    combo.setProperty("_tracelabPopupPrepared", True)
     popup_qss = (
-        _CHANNEL_CONFIG_POPUP_VIEW_QSS
+        _channel_config_popup_view_qss()
         if combo.property("popupStyle") == "channel-config"
-        else _POPUP_VIEW_QSS
+        else _popup_view_qss()
     )
     for view in _popup_views(combo):
         _apply_view_chrome(view, popup_qss=popup_qss)

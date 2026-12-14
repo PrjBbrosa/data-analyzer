@@ -15,7 +15,9 @@ from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 from .data_color import display_data_color, remember_stored_color, stored_curve_color
 
-PG_AXIS_NEUTRAL_COLOR = PLOT_COLORS["PLOT_AXIS_LINE"]
+def pg_axis_neutral_color() -> str:
+    return PLOT_COLORS["PLOT_AXIS_LINE"]
+
 PG_AXIS_NEUTRAL_WIDTH = 1.0
 
 
@@ -808,7 +810,7 @@ class PgAxisHandle:
             return
         try:
             axis.setPen(
-                pg.mkPen(color=PG_AXIS_NEUTRAL_COLOR, width=PG_AXIS_NEUTRAL_WIDTH)
+                pg.mkPen(color=pg_axis_neutral_color(), width=PG_AXIS_NEUTRAL_WIDTH)
             )
         except Exception:
             pass

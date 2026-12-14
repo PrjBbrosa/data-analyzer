@@ -55,7 +55,7 @@ def test_healthy_cache_is_decodable_and_not_rewritten(qapp, tmp_path, monkeypatc
     monkeypatch.setattr(icons, "_icon_cache_dir", lambda: _cache_dir(cache_dir))
 
     first = icons.ensure_icon_cache()
-    expected = {placeholder for placeholder, _name, _color in icons._ARROW_SPECS}
+    expected = {placeholder for placeholder, _name, _color in icons._arrow_specs()}
     assert set(first) == expected
     assert _qss_placeholders() <= set(first)
     assert all("\\" not in path for path in first.values())
@@ -193,7 +193,7 @@ def test_font_registration_failure_uses_packaged_fallbacks_and_renders_qss(
     try:
         stylesheet.load_stylesheet(qapp)
         assert "{{ICON_" not in qapp.styleSheet()
-        assert set(fallbacks) == {placeholder for placeholder, _name, _color in icons._ARROW_SPECS}
+        assert set(fallbacks) == {placeholder for placeholder, _name, _color in icons._arrow_specs()}
         assert all(icons._png_status(Path(path)) == "valid" for path in fallbacks.values())
         assert fallbacks["ICON_COMBO_DOWN_REST"] in qapp.styleSheet()
         assert fallbacks["ICON_CHECKBOX_CHECKED"] in qapp.styleSheet()
@@ -233,7 +233,7 @@ def test_font_resource_read_failure_uses_decodable_packaged_fallbacks(
 
     paths = icons.ensure_icon_cache()
     assert paths == icons.packaged_icon_fallback_paths()
-    assert len(paths) == len(icons._ARROW_SPECS) == 14
+    assert len(paths) == len(icons._arrow_specs()) == 14
     assert all(icons._png_status(Path(path)) == "valid" for path in paths.values())
     assert not list(cache_dir.glob("*.png"))
 
@@ -248,8 +248,8 @@ def test_unknown_qtawesome_icon_is_not_downgraded_to_a_packaged_fallback(
     packaged = next(iter(icons.packaged_icon_fallback_paths().values()))
     monkeypatch.setattr(
         icons,
-        "_ARROW_SPECS",
-        ((placeholder, "mdi6.this-icon-does-not-exist", "#475569"),),
+        "_arrow_specs",
+        lambda: ((placeholder, "mdi6.this-icon-does-not-exist", "#475569"),),
     )
     monkeypatch.setattr(icons, "packaged_icon_fallback_paths", lambda: {placeholder: packaged})
 
@@ -283,7 +283,7 @@ def test_every_theme_ships_a_complete_fallback_set_in_its_own_colors():
         "from mf4_analyzer.ui_kit import icons\n"
         "out = {'dir': str(icons.packaged_fallback_dir()), 'glyphs': {}}\n"
         "for key, path in icons.packaged_icon_fallback_paths().items():\n"
-        "    color = dict((k, c) for k, _i, c in icons._ARROW_SPECS)[key]\n"
+        "    color = dict((k, c) for k, _i, c in icons._arrow_specs())[key]\n"
         "    image = QImage(path)\n"
         "    best = (0, None)\n"
         "    for y in range(image.height()):\n"

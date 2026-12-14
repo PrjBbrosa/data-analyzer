@@ -43,10 +43,18 @@ _SCREEN_MARGIN = 8
 _ANCHOR_GAP = 4
 _FALLBACK_AVAILABLE_GEOMETRY = QRect(0, 0, 1920, 1080)
 _SURFACE_RADIUS = 12.0
-_SURFACE_BG = QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
-_SURFACE_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_SURFACE_BORDER"])
-_SEPARATOR = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_SEPARATOR"])
-_FOOTER_BG = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_FOOTER_BG"])
+def _surface_bg():
+    return QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
+
+def _surface_border():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_SURFACE_BORDER"])
+
+def _separator():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_SEPARATOR"])
+
+def _footer_bg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_FOOTER_BG"])
+
 _KEEP_ONE_TIP = "至少保留一个 View"
 _FRAME_GUARD = 1
 # Floor: two compact 「关闭其他 / 关闭全部」 stay clickable. Ceiling: long
@@ -56,11 +64,21 @@ PANEL_MAX_WIDTH = 316
 _FOOTER_BUTTON_HEIGHT = 24
 _ROW_HEIGHT = 36
 _CHIP_PAD = 18
-_CLOSE_FILL = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_FILL"])
-_CLOSE_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_BORDER"])
-_CLOSE_INK = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_INK"])
-_CLOSE_IDLE = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_IDLE"])
-_CLOSE_DISABLED = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_DISABLED"])
+def _close_fill():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_FILL"])
+
+def _close_border():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_BORDER"])
+
+def _close_ink():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_INK"])
+
+def _close_idle():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_IDLE"])
+
+def _close_disabled():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_OVERFLOW_POPUP_CLOSE_DISABLED"])
+
 
 
 @dataclass(frozen=True)
@@ -482,13 +500,13 @@ class _OverflowListWell(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.fillRect(self.rect(), _SURFACE_BG)
+        painter.fillRect(self.rect(), _surface_bg())
         # Outset the stroke by 0.5px into the contents-margin pad so the 1px
         # line stays inside this widget's clip and is not covered by the scroll.
         well = QRectF(self.contentsRect()).adjusted(-0.5, -0.5, 0.5, 0.5)
         if well.width() > 2 and well.height() > 2:
             painter.setRenderHint(QPainter.Antialiasing, False)
-            painter.setPen(QPen(_SEPARATOR, 1))
+            painter.setPen(QPen(_separator(), 1))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(well)
         painter.end()
@@ -525,15 +543,15 @@ class _OverflowCloseButton(QPushButton):
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
         if not self.isEnabled():
-            ink = _CLOSE_DISABLED
+            ink = _close_disabled()
             fill = None
             border = None
         elif self._hovered or self.isDown():
-            ink = _CLOSE_INK
-            fill = _CLOSE_FILL
-            border = _CLOSE_BORDER
+            ink = _close_ink()
+            fill = _close_fill()
+            border = _close_border()
         else:
-            ink = _CLOSE_IDLE
+            ink = _close_idle()
             fill = None
             border = None
         if fill is not None:
@@ -556,14 +574,14 @@ class _OverflowSurface(QFrame):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
         path.addRoundedRect(rect, _SURFACE_RADIUS, _SURFACE_RADIUS)
-        painter.fillPath(path, _SURFACE_BG)
+        painter.fillPath(path, _surface_bg())
         footer = self.findChild(QWidget, "viewOverflowFooter")
         if footer is not None:
             painter.save()
             painter.setClipPath(path)
-            painter.fillRect(QRectF(footer.geometry()), _FOOTER_BG)
+            painter.fillRect(QRectF(footer.geometry()), _footer_bg())
             painter.restore()
-        painter.setPen(QPen(_SURFACE_BORDER, 1))
+        painter.setPen(QPen(_surface_border(), 1))
         painter.drawPath(path)
         painter.end()
 

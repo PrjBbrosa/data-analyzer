@@ -64,6 +64,7 @@ from .. import hints
 from .._color_utils import FFT_CURVE_FALLBACK_COLOR, PLACEHOLDER_CURVE_COLOR
 
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
+from ...ui_kit.themed_icon import themed_qta
 from ._sentinel import _INSPECTOR_TIME_RANGE
 from ._state_holders import (
     CustomXAxisState,
@@ -780,22 +781,15 @@ class MainWindow(
         from PyQt5.QtCore import Qt, QSize
         from PyQt5.QtWidgets import QToolButton
         from ...ui_kit.icons import Icons
-        from ...ui_kit.appearance_menu import make_appearance_settings_button
         from ... import app_meta
-        from ..hints import APPEARANCE_SETTINGS_HINT
 
         # 软件说明 icon sits to the LEFT of the version/update affordance.
         # Permanent widgets pack left to right in add order. 操作速查在 hint bar 左侧。
         import qtawesome as qta
 
-        settings = make_appearance_settings_button(self.statusBar, self.toast)
-        settings.setToolTip(APPEARANCE_SETTINGS_HINT)
-        settings.setCursor(Qt.PointingHandCursor)
-        self.statusBar.addPermanentWidget(settings)
-
         self._help_btn = QToolButton(self)
         self._help_btn.setObjectName("surfaceHelpButton")
-        self._help_btn.setIcon(qta.icon('mdi.book-open-variant', color=WORKSPACE_COLORS["WORKSPACE_TOOLBAR_HELP_ICON"]))
+        self._help_btn.setIcon(themed_qta('mdi.book-open-variant', lambda: WORKSPACE_COLORS["WORKSPACE_TOOLBAR_HELP_ICON"]))
         self._help_btn.setIconSize(QSize(18, 18))
         self._help_btn.setAutoRaise(True)
         self._help_btn.setCursor(Qt.PointingHandCursor)
@@ -817,7 +811,6 @@ class MainWindow(
         self.statusBar.addPermanentWidget(self._update_btn)
         status_layout = self.statusBar.layout()
         if status_layout is not None:
-            status_layout.setAlignment(settings, Qt.AlignVCenter)
             status_layout.setAlignment(self._help_btn, Qt.AlignVCenter)
             status_layout.setAlignment(self._update_btn, Qt.AlignVCenter)
 
@@ -1207,6 +1200,17 @@ class MainWindow(
         return drawer
 
     # ---- public toast helper ----
+    def refresh_theme(self):
+        import qtawesome as qta
+
+        from ...ui_kit.icons import Icons
+
+        self._help_btn.setIcon(qta.icon(
+            "mdi.book-open-variant", color=WORKSPACE_COLORS["WORKSPACE_TOOLBAR_HELP_ICON"],
+        ))
+        self._update_btn.setIcon(Icons.cloud_download())
+        self._ultraview._refresh_theme()
+
     def toast(self, msg, level='info', actions=(), *, tooltip=""):
         """Show a transient acknowledgement toast at the bottom of the window.
 

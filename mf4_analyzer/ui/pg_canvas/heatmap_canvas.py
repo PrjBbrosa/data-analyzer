@@ -19,6 +19,7 @@ from mf4_analyzer.ui._color_utils import FFT_CURVE_FALLBACK_COLOR, REMARK_FALLBA
 from PyQt5.QtGui import QColor
 from mf4_analyzer.ui.data_color import display_data_color
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from .theme_refresh import recolor_axis_frame, recolor_curve, recolor_lines
 import logging
 import math
 from collections.abc import Mapping
@@ -1181,6 +1182,24 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
     # ------------------------------------------------------------------
     # empty hint (source/params selected, result cache not ready)
     # ------------------------------------------------------------------
+    def refresh_theme(self):
+        self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
+        recolor_axis_frame(self._plot)
+        if getattr(self, "_slice_plot", None) is not None:
+            recolor_axis_frame(self._slice_plot)
+        if self._slice_curve is not None:
+            recolor_curve(self._slice_curve, stored=FFT_CURVE_FALLBACK_COLOR)
+            recolor_lines((self._slice_marker,), "PLOT_SLICE_MARKER")
+            self._slice_marker.setHoverPen(
+                pg.mkPen(PLOT_COLORS["PLOT_SLICE_MARKER_HOVER"], width=3),
+            )
+            if self._slice_marker.isVisible():
+                slice_axis = self._y_label if self._slice_dir == "y" else self._x_label
+                self._update_slice_hint(slice_axis, self._slice_marker.value())
+        self._empty_hint.refresh_theme()
+        self._project_remarks()
+        self._glw.update()
+
     def _store_empty_hint_state(self, item, text: str) -> None:
         self._empty_hint_item = item
         self._empty_hint_text = text

@@ -415,6 +415,7 @@ def test_view_compact_tabs_ranks_between_coaxis_custom_action_and_batch_export()
         "chart_options.empty_title",
         "panel.hover_peek",
         "chart_options.reset_open",
+        "toolbar.theme_toggle",
         "chart_options.shared_axis",
     ]
 

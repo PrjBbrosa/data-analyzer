@@ -19,7 +19,8 @@ from PyQt5.QtWidgets import (
 
 import qtawesome as qta
 from ...ui_kit.themes.active import WORKSPACE_COLORS
-from ...ui_kit.theme_paint import theme_text
+from ...ui_kit.themed_icon import themed_qta
+from ...ui_kit.theme_paint import set_themed_style
 
 
 class CopyThumbnail(QWidget):
@@ -52,7 +53,7 @@ class CopyThumbnail(QWidget):
         self._close = QToolButton(self)
         self._close.setObjectName("copyThumbnailClose")
         self._close.setText("")
-        self._close.setIcon(qta.icon("ph.x", color=WORKSPACE_COLORS["WORKSPACE_MARKUP_COPY_THUMBNAIL_CLOSE_ICON"]))
+        self._close.setIcon(themed_qta("ph.x", lambda: WORKSPACE_COLORS["WORKSPACE_MARKUP_COPY_THUMBNAIL_CLOSE_ICON"]))
         self._close.setIconSize(QSize(14, 14))
         self._close.setFixedSize(28, 28)
         self._close.setAutoRaise(True)
@@ -90,8 +91,7 @@ class CopyThumbnail(QWidget):
         layout.addWidget(self._progress)
         self._close.raise_()
 
-        self.setStyleSheet(
-            theme_text("""
+        set_themed_style(self, """
             QWidget#copyThumbnail {
                 background: {{SURFACE_PANEL_BG}};
                 border: 1px solid {{SURFACE_FIELD_EDGE}};
@@ -129,7 +129,6 @@ class CopyThumbnail(QWidget):
                 border-radius: 2px;
             }
             """)
-        )
 
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)

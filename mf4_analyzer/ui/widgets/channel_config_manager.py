@@ -959,9 +959,7 @@ class ChannelConfigManagerDialog(QDialog):
             remove.installEventFilter(self)
             remove_layout.addWidget(remove)
             self.channel_table.setCellWidget(row, 4, remove_cell)
-            if channel in self._chosen_channels:
-                for column in range(1, 4):
-                    self.channel_table.item(row, column).setBackground(QColor(DIALOG_COLORS["DIALOG_CHANNEL_CONFIG_CHOSEN_ROW_BG"]))
+        self.refresh_theme()
         self.empty_channels.setVisible(not visible)
         self.channel_table.setVisible(bool(visible))
         selected_visible = sum(1 for name in visible if name in self._chosen_channels)
@@ -975,6 +973,14 @@ class ChannelConfigManagerDialog(QDialog):
             if restore_focus:
                 self.channel_table.setFocus(Qt.OtherFocusReason)
         set_unique_default_button(self.btn_save, self)
+
+    def refresh_theme(self):
+        chosen = QColor(DIALOG_COLORS["DIALOG_CHANNEL_CONFIG_CHOSEN_ROW_BG"])
+        for row in range(self.channel_table.rowCount()):
+            cell = self.channel_table.cellWidget(row, 4)
+            if cell is not None and cell.property("chosen"):
+                for column in range(1, 4):
+                    self.channel_table.item(row, column).setBackground(chosen)
 
     def _channel_name_for_widget(self, obj) -> str | None:
         widget = obj

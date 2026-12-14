@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from html import escape
 import json
 import math
@@ -24,12 +25,12 @@ from PyQt5.QtWidgets import (
 
 from ..data_color import display_data_color
 from ...ui_kit.dialog_geometry import fit_popover
+from ...ui_kit.themed_icon import themed_qta
 
 from .. import hints
 from ..pinned_cursor_facts import _finite, _frequency_sample_channel_kind
 from ..cursor_display_model import (
-    CURSOR_MAX_MARKER_COLOR,
-    CURSOR_MIN_MARKER_COLOR,
+    cursor_marker_color,
     CursorDisplayBlock,
     CursorDisplayBranch,
     CursorDisplayChannel,
@@ -51,13 +52,22 @@ from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from ...ui_kit.themes.active import WORKSPACE_COLORS
 from ...ui_kit.theme_paint import theme_qcolor, theme_text
 
-_PLOT_READOUT_TEXT = PLOT_COLORS["PLOT_READOUT_TEXT"]
-_PLOT_READOUT_SEP = PLOT_COLORS["PLOT_READOUT_SEPARATOR"]
-_PLOT_READOUT_MUTED = PLOT_COLORS["PLOT_READOUT_MUTED"]
-_PLOT_READOUT_CAPTION = PLOT_COLORS["PLOT_READOUT_CAPTION"]
+def _plot_readout_text() -> str:
+    return PLOT_COLORS["PLOT_READOUT_TEXT"]
 
-_POPOVER_BG = theme_qcolor(WORKSPACE_COLORS["WORKSPACE_CURSOR_POPOVER_BG"], 248)
-_POPOVER_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_CURSOR_POPOVER_EDGE"])
+def _plot_readout_sep() -> str:
+    return PLOT_COLORS["PLOT_READOUT_SEPARATOR"]
+
+def _plot_readout_muted() -> str:
+    return PLOT_COLORS["PLOT_READOUT_MUTED"]
+
+
+def _popover_bg():
+    return theme_qcolor(WORKSPACE_COLORS["WORKSPACE_CURSOR_POPOVER_BG"], 248)
+
+def _popover_border():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_CURSOR_POPOVER_EDGE"])
+
 _POPOVER_RADIUS = 10.0
 _DOT_MARKER = "●"
 
@@ -359,11 +369,11 @@ def _metric_cells(rows, color: str) -> str:
     for row in rows:
         if not row.value:
             parts.append(
-                f'<td style="color:{_PLOT_READOUT_MUTED};padding-right:10px;">{escape(row.label)}</td>'
+                f'<td style="color:{_plot_readout_muted()};padding-right:10px;">{escape(row.label)}</td>'
             )
             continue
         parts.append(
-            f'<td style="color:{_PLOT_READOUT_MUTED};padding-right:4px;">{escape(row.label)}</td>'
+            f'<td style="color:{_plot_readout_muted()};padding-right:4px;">{escape(row.label)}</td>'
             f'<td style="color:{color};font-family:Consolas,monospace;padding-right:10px;">'
             f'{escape(row.value)}</td>'
         )
@@ -432,7 +442,7 @@ def _compact_block_html(
             for extra in rows[1:]:
                 if extra.role == "detail":
                     out.append(
-                        f'<tr><td colspan="2" style="color:{_PLOT_READOUT_MUTED};font-size:10px;">'
+                        f'<tr><td colspan="2" style="color:{_plot_readout_muted()};font-size:10px;">'
                         f'{escape(extra.value)}</td></tr>'
                     )
         out.append('</table>')
@@ -488,7 +498,7 @@ def _compact_block_html(
             cells = ""
             if label:
                 cells += (
-                    f'<td style="color:{_PLOT_READOUT_MUTED};padding-right:4px;">'
+                    f'<td style="color:{_plot_readout_muted()};padding-right:4px;">'
                     f'{escape(label)}</td>'
                 )
             cells += _metric_cells(group_rows, color)
@@ -498,7 +508,7 @@ def _compact_block_html(
         for label, group_rows in groups:
             if label:
                 cells += (
-                    f'<td style="color:{_PLOT_READOUT_MUTED};padding-right:4px;">'
+                    f'<td style="color:{_plot_readout_muted()};padding-right:4px;">'
                     f'{escape(label)}</td>'
                 )
             cells += _metric_cells(group_rows, color)
@@ -517,7 +527,7 @@ def _block_html(
     x_mode: str = "time",
     omit_visible_source_prefix: bool = False,
 ) -> str:
-    color = escape(block.color or _PLOT_READOUT_TEXT, quote=True)
+    color = escape(block.color or _plot_readout_text(), quote=True)
     compact = bool(mini) or cursor_mode == "single"
     if compact:
         return _compact_block_html(
@@ -540,7 +550,7 @@ def _block_html(
 
         def append_metric_pair(rows):
             values = " · ".join(
-                f'<span style="color:{_PLOT_READOUT_MUTED};">{escape(row.label)}</span> '
+                f'<span style="color:{_plot_readout_muted()};">{escape(row.label)}</span> '
                 f'<span style="color:{color};font-family:Consolas,monospace;">'
                 f'{escape(row.value)}</span>'
                 for row in rows
@@ -557,7 +567,7 @@ def _block_html(
                     pending = []
                 out.append(
                     '<tr>'
-                    f'<td colspan="4" style="color:{_PLOT_READOUT_MUTED};">{escape(row.label)}</td>'
+                    f'<td colspan="4" style="color:{_plot_readout_muted()};">{escape(row.label)}</td>'
                     '</tr>'
                 )
                 continue
@@ -576,19 +586,19 @@ def _block_html(
                     out.append('</tr><tr>')
                 first_cell = False
                 out.append(
-                    f'<td colspan="2" style="color:{_PLOT_READOUT_MUTED};padding-right:10px;">'
+                    f'<td colspan="2" style="color:{_plot_readout_muted()};padding-right:10px;">'
                     f'{escape(row.label)}</td>'
                 )
                 continue
             first_cell = False
             if not row.value:
                 out.append(
-                    f'<td colspan="2" style="color:{_PLOT_READOUT_MUTED};padding-right:10px;">'
+                    f'<td colspan="2" style="color:{_plot_readout_muted()};padding-right:10px;">'
                     f'{escape(row.label)}</td>'
                 )
                 continue
             out.append(
-                f'<td style="color:{_PLOT_READOUT_MUTED};padding-right:4px;">{escape(row.label)}</td>'
+                f'<td style="color:{_plot_readout_muted()};padding-right:4px;">{escape(row.label)}</td>'
                 f'<td style="color:{color};font-family:Consolas,monospace;padding-right:10px;">'
                 f'{escape(row.value)}</td>'
             )
@@ -598,8 +608,12 @@ def _block_html(
 
 
 _VALUE_FONT_STYLE = "font-family:'SF Mono',Menlo,Consolas,monospace;"
-_TABLE_FALLBACK_COLOR = _PLOT_READOUT_TEXT
-_TABLE_SECONDARY_COLOR = _PLOT_READOUT_MUTED
+def _table_fallback_color():
+    return _plot_readout_text()
+
+def _table_secondary_color():
+    return _plot_readout_muted()
+
 
 
 def _shared_value_cell(width, value, *, color, bold=False, top_pad="0"):
@@ -607,7 +621,7 @@ def _shared_value_cell(width, value, *, color, bold=False, top_pad="0"):
     value_html = escape(value)
     if value.startswith(f"{_NEAR} "):
         value_html = (
-            f'<span style="color:{_TABLE_SECONDARY_COLOR};">{_NEAR}</span>'
+            f'<span style="color:{_table_secondary_color()};">{_NEAR}</span>'
             f' {escape(value[2:])}'
         )
     return (
@@ -651,7 +665,7 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
     columns = slots + branch_columns + int(horizontal)
     rows = []
 
-    def branch_cell(label, top_pad="0", color=_TABLE_SECONDARY_COLOR):
+    def branch_cell(label, top_pad="0", color=_table_secondary_color()):
         return (f'<td width="{int(branch_width)}" '
                 f'style="padding-top:{top_pad};color:{color};">'
                 f'{escape(label) or "&nbsp;"}</td>')
@@ -660,18 +674,18 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
         cells = []
         if horizontal:
             cells.append(f'<td width="{int(plan.signal_column_width)}" '
-                         f'style="color:{_TABLE_SECONDARY_COLOR};">&nbsp;</td>')
+                         f'style="color:{_table_secondary_color()};">&nbsp;</td>')
         if has_branch:
             cells.append(branch_cell("方向"))
         cells.extend(
             f'<td width="{int(plan.column_width)}" align="right" '
-            f'style="color:{_TABLE_SECONDARY_COLOR};">{escape(label)}</td>'
+            f'style="color:{_table_secondary_color()};">{escape(label)}</td>'
             for label in labels
         )
         rows.append('<tr>' + ''.join(cells) + '</tr>')
 
     for index, block in enumerate(shown_blocks):
-        color = escape(block.color or _TABLE_FALLBACK_COLOR, quote=True)
+        color = escape(block.color or _table_fallback_color(), quote=True)
         if projection.mini and not projection.retain_mini_labels:
             name = ""
         elif header_lines is not None and index < len(header_lines):
@@ -700,7 +714,7 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
                 # Small print spans the whole table: squeezed into the value
                 # slot it wraps per word (seen on Cocoa, 2026-12-04).
                 rows.append(f'<tr><td colspan="{columns}" style="padding-top:{cell_pad};'
-                            f'color:{_TABLE_SECONDARY_COLOR};font-size:10px;">'
+                            f'color:{_table_secondary_color()};font-size:10px;">'
                             f'{escape(row.detail)}</td></tr>')
             elif row.diagnostic:
                 rows.append('<tr>' + leading +
@@ -717,7 +731,7 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
                     items = list(zip(labels, values))[offset:offset + max(1, plan.pairs_per_row)]
                     for label, value in items:
                         cells += (f'<td width="{int(plan.label_column_width)}" '
-                                  f'style="color:{_TABLE_SECONDARY_COLOR};">{escape(label)}</td>')
+                                  f'style="color:{_table_secondary_color()};">{escape(label)}</td>')
                         cells += _shared_value_cell(plan.value_column_width, value, color=color, bold=label == 'Δ')
                     missing = slots - 2 * len(items)
                     if missing:
@@ -754,7 +768,7 @@ def render_cursor_presentation(
         omitted = len(projection.blocks) - len(shown)
         if omitted:
             parts.append(
-                f'<div style="color:{_PLOT_READOUT_CAPTION};padding-top:4px;">'
+                f'<div style="color:{PLOT_COLORS["PLOT_READOUT_CAPTION"]};padding-top:4px;">'
                 f'{_omitted_summary(projection, omitted)}</div>'
             )
         return "".join(parts)
@@ -780,7 +794,7 @@ def render_cursor_presentation(
     omitted = len(projection.blocks) - len(shown)
     if omitted:
         parts.append(
-            f'<div style="color:{_PLOT_READOUT_CAPTION};padding-top:4px;">'
+            f'<div style="color:{PLOT_COLORS["PLOT_READOUT_CAPTION"]};padding-top:4px;">'
             f'{_omitted_summary(projection, omitted)}</div>'
         )
     parts.append('</div>')
@@ -1058,18 +1072,18 @@ def live_pin_hint_text(cursor_mode: str, *, dual_complete: bool = True) -> str:
 def pin_status_primary_html(intent, status_text) -> str:
     tag = (
         f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_CURSOR_PIN_TEXT"]};">P{intent.ordinal}</span>'
-        f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
+        f'<span style="color:{_plot_readout_sep()};">  &nbsp;│&nbsp;  </span>'
     )
     return (
         tag
-        + f'<span style="color:{_PLOT_READOUT_CAPTION};">{escape(str(status_text))}</span>'
+        + f'<span style="color:{PLOT_COLORS["PLOT_READOUT_CAPTION"]};">{escape(str(status_text))}</span>'
     )
 
 
 def pin_primary_html(intent) -> str:
     tag = (
         f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_CURSOR_PIN_TEXT"]};">P{intent.ordinal}</span>'
-        f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
+        f'<span style="color:{_plot_readout_sep()};">  &nbsp;│&nbsp;  </span>'
     )
     return tag + pin_coord_html(intent)
 
@@ -1093,7 +1107,7 @@ def pin_coord_html(intent) -> str:
 def pin_format_coord_html(domain, x, unit) -> str:
     value = _finite(x)
     text = "—" if value is None else pin_format_value(domain, value, unit)
-    return f'<span style="color:{_PLOT_READOUT_TEXT};">{text}</span>'
+    return f'<span style="color:{_plot_readout_text()};">{text}</span>'
 
 
 def pin_format_dual_html(domain, ax, bx, unit) -> str:
@@ -1102,9 +1116,9 @@ def pin_format_dual_html(domain, ax, bx, unit) -> str:
     a_text = "—" if a is None else pin_format_number(domain, a, unit)
     b_text = "—" if b is None else pin_format_number(domain, b, unit)
     return (
-        f'<span style="color:{_PLOT_READOUT_TEXT};">A={a_text}</span>'
-        f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
-        f'<span style="color:{_PLOT_READOUT_TEXT};">B={b_text}</span>'
+        f'<span style="color:{_plot_readout_text()};">A={a_text}</span>'
+        f'<span style="color:{_plot_readout_sep()};">  &nbsp;│&nbsp;  </span>'
+        f'<span style="color:{_plot_readout_text()};">B={b_text}</span>'
     )
 
 
@@ -1149,8 +1163,12 @@ _FRF_DELTA_ATTR = {
     "phase": "delta_phase_deg",
     "coherence": "delta_coherence",
 }
-_FRF_TITLE_SEP = f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
-_FRF_DELTA_STYLE = theme_text("color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;")
+def _frf_title_sep():
+    return f'<span style="color:{_plot_readout_sep()};">  &nbsp;│&nbsp;  </span>'
+
+def _frf_delta_style():
+    return theme_text("color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;")
+
 
 
 def _format_frf_number(value, spec: str) -> str:
@@ -1201,7 +1219,7 @@ def _frf_metric_block(
         identity=identity,
         qualified_label=label,
         channel_label=label,
-        color=_PLOT_READOUT_TEXT,
+        color=_plot_readout_text(),
         visible_rows=visible,
         tooltip_rows=tooltip,
         metric_texts=metric_texts,
@@ -1260,7 +1278,7 @@ def frf_live_primary_html(facts: FrfLiveCursorFacts | None) -> str:
     if facts.awaiting_b:
         return (
             f"A={_format_frf_frequency(facts.a_frequency_hz)} Hz"
-            f"{_FRF_TITLE_SEP}点击 B 选择第二点"
+            f"{_frf_title_sep()}点击 B 选择第二点"
         )
     sample = facts.sample
     if sample is None:
@@ -1268,10 +1286,10 @@ def frf_live_primary_html(facts: FrfLiveCursorFacts | None) -> str:
     if facts.mode == "single" or sample.a is None or sample.b is None:
         return f"f={_format_frf_frequency(sample.frequency_hz)} Hz"
     delta = _format_frf_number(sample.delta_frequency_hz, "+g")
-    return _FRF_TITLE_SEP.join((
+    return _frf_title_sep().join((
         f"A={_format_frf_frequency(sample.a.frequency_hz)} Hz",
         f"B={_format_frf_frequency(sample.b.frequency_hz)} Hz",
-        f'<span style="{_FRF_DELTA_STYLE}">Δf={delta} Hz</span>',
+        f'<span style="{_frf_delta_style()}">Δf={delta} Hz</span>',
     ))
 
 
@@ -1349,8 +1367,8 @@ class CursorDisplayPopover(QFrame):
         ("show_delta_value", "Δ", "显示差值（B − A）"),
     )
     _MARKER_ICONS = {
-        "show_max_point": ("mdi.rhombus", CURSOR_MAX_MARKER_COLOR),
-        "show_min_point": ("mdi.circle", CURSOR_MIN_MARKER_COLOR),
+        "show_max_point": ("mdi.rhombus", "max"),
+        "show_min_point": ("mdi.circle", "min"),
     }
 
     def __init__(self, parent=None):
@@ -1487,8 +1505,8 @@ class CursorDisplayPopover(QFrame):
             check.setToolTip(description)
             marker = self._MARKER_ICONS.get(name)
             if marker is not None:
-                icon, color = marker
-                check.setIcon(qta.icon(icon, color=color))
+                icon, kind = marker
+                check.setIcon(themed_qta(icon, partial(cursor_marker_color, kind)))
                 check.setIconSize(QSize(11, 11))
             check.toggled.connect(self._on_toggle)
             self._checks[name] = check
@@ -1584,8 +1602,8 @@ class CursorDisplayPopover(QFrame):
         try:
             painter.setRenderHint(QPainter.Antialiasing, True)
             rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            painter.setBrush(_POPOVER_BG)
-            painter.setPen(QPen(_POPOVER_BORDER, 1.0))
+            painter.setBrush(_popover_bg())
+            painter.setPen(QPen(_popover_border(), 1.0))
             painter.drawRoundedRect(rect, _POPOVER_RADIUS, _POPOVER_RADIUS)
         finally:
             painter.end()

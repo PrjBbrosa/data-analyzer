@@ -246,9 +246,9 @@ def test_dual_primary_regroups_into_fragments_when_narrow(qapp, qtbot):
         '│<span style="color:#111827;">ΔT=123456789012.3456s</span>'
         '│<span style="color:#111827;">1/ΔT=0.20Hz</span>'
     )
-    from mf4_analyzer.ui.chart_stack.cursor_pill import _CURSOR_HTML_SEP
+    from mf4_analyzer.ui.chart_stack.cursor_pill import _cursor_html_sep
 
-    pill.set_primary(_CURSOR_HTML_SEP.join(
+    pill.set_primary(_cursor_html_sep().join(
         f'<span style="color:#111827;">{p}</span>' for p in (
             "A=123456789012.3456s", "B=123456789012.3456s",
             "ΔT=123456789012.3456s", "1/ΔT=0.20Hz",
@@ -659,10 +659,10 @@ def test_long_underscore_name_uses_two_lines_before_elision(qapp, qtbot, product
 
 @pytest.mark.parametrize('width', [360, 500, 800])
 def test_primary_paint_bounds_reserve_actual_toggle_margin(qapp, qtbot, production_style, width):
-    from mf4_analyzer.ui.chart_stack.cursor_pill import _CURSOR_HTML_SEP
+    from mf4_analyzer.ui.chart_stack.cursor_pill import _cursor_html_sep
     parent, pill = make_pill(qtbot, width)
     fields = ('A=28.2041s', 'B=24.7643s', 'ΔT=-3.4399s', '1/ΔT=0.29Hz')
-    pill.set_primary(_CURSOR_HTML_SEP.join(fields))
+    pill.set_primary(_cursor_html_sep().join(fields))
     pill.set_display_projection(projection())
     pill.show()
     qapp.processEvents()
@@ -687,9 +687,9 @@ def test_primary_paint_bounds_reserve_actual_toggle_margin(qapp, qtbot, producti
 @pytest.mark.parametrize('width,height', [(120, 240), (400, 55)])
 def test_unfit_numeric_or_primary_summary_uses_space_state(qapp, qtbot, production_style,
                                                           width, height):
-    from mf4_analyzer.ui.chart_stack.cursor_pill import _CURSOR_HTML_SEP
+    from mf4_analyzer.ui.chart_stack.cursor_pill import _cursor_html_sep
     parent, pill = make_pill(qtbot, width, height)
-    pill.set_primary(_CURSOR_HTML_SEP.join(('A=28.2041s', 'B=24.7643s',
+    pill.set_primary(_cursor_html_sep().join(('A=28.2041s', 'B=24.7643s',
                                           'ΔT=-3.4399s', '1/ΔT=0.29Hz')))
     channels = (replace(CHANNELS[0], min_value=-1.234e-308,
                         max_value=-1.234e-308, avg_value=-1.234e-308, delta=-1.234e-308),)
@@ -921,12 +921,12 @@ def test_font_and_role_changes_invalidate_title_chrome_width(
 
 @pytest.mark.parametrize("mini", [False, True])
 def test_compact_pinned_dual_keeps_time_fragments(qapp, qtbot, production_style, mini):
-    from mf4_analyzer.ui.chart_stack.cursor_pill import _CURSOR_HTML_SEP
+    from mf4_analyzer.ui.chart_stack.cursor_pill import _cursor_html_sep
     parent, pill = make_pill(qtbot, 900)
     pill.set_pin_role("pinned")
     fragments = ["P1 A <b>1.2345 s</b>", "B <b>2.3456 s</b>",
                  "ΔT <b>1.1111 s</b>", "1/ΔT <b>0.9000 Hz</b>"]
-    pill.set_primary(_CURSOR_HTML_SEP.join(fragments))
+    pill.set_primary(_cursor_html_sep().join(fragments))
     pill.set_display_projection(build_cursor_presentation(
         CHANNELS[:1], CursorDisplayOptions(), cursor_mode="dual",
         x_mode="time", mini=mini))
@@ -961,7 +961,7 @@ def test_pinned_close_uses_rounded_square_fill(qapp, qtbot, production_style):
 @pytest.mark.parametrize("mini", [True, False])
 def test_pinned_header_centers_actions_and_releases_body_width(
         qapp, qtbot, production_style, width, mini):
-    from mf4_analyzer.ui.chart_stack.cursor_pill import _CURSOR_HTML_SEP
+    from mf4_analyzer.ui.chart_stack.cursor_pill import _cursor_html_sep
     from mf4_analyzer.ui.cursor_display_model import CursorDisplayBranch
     parent, pill = make_pill(qtbot, width)
     channels = (
@@ -971,7 +971,7 @@ def test_pinned_header_centers_actions_and_releases_body_width(
             CursorDisplayBranch("X↓", delta_value=.002515))),
     )
     pill.set_pin_role("pinned")
-    pill.set_primary(_CURSOR_HTML_SEP.join([
+    pill.set_primary(_cursor_html_sep().join([
         "P1", "A <b>1.2345 s</b>", "B <b>2.3456 s</b>",
         "ΔT <b>1.1111 s</b>", "1/ΔT <b>0.9000 Hz</b>"]))
     pill.set_display_projection(build_cursor_presentation(

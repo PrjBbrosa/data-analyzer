@@ -12,7 +12,7 @@ from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import QAbstractButton, QLabel
 
 from ...ui_kit.control_style import CONTROL_THEME_COLORS
-from ...ui_kit.themes.active import DECORATIVE_EFFECTS
+from ...ui_kit.themes.active import decorative_effects
 from ...ui_kit.motion import (
     POLICY_OFF,
     ValueDriver,
@@ -258,7 +258,7 @@ class PillSwitch(QAbstractButton):
         track_gradient.setColorAt(0.0, track_top)
         track_gradient.setColorAt(1.0, track_bottom)
         painter.setPen(QPen(border, 1.0))
-        painter.setBrush(track_gradient if DECORATIVE_EFFECTS else track_top)
+        painter.setBrush(track_gradient if decorative_effects() else track_top)
         painter.drawRoundedRect(rect, radius, radius)
 
         diameter = rect.height() - 4.0
@@ -277,7 +277,7 @@ class PillSwitch(QAbstractButton):
         knob_gradient.setColorAt(1.0, knob_bottom)
         painter.setPen(QPen(knob_border, 1.0))
         # Graphite paints the track and knob flat (no gradient, spec §3.3).
-        painter.setBrush(knob_gradient if DECORATIVE_EFFECTS else knob_top)
+        painter.setBrush(knob_gradient if decorative_effects() else knob_top)
         painter.drawEllipse(knob_rect)
 
 

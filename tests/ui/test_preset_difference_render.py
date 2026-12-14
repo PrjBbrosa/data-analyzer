@@ -8,7 +8,7 @@ from mf4_analyzer.ui.inspector_sections.presets import (
     PresetBar,
     _DIFF_DOT_GAP,
     _DIFF_DOT_PX,
-    _DIFF_PURPLE,
+    _diff_purple,
 )
 
 
@@ -121,7 +121,7 @@ def test_diff_dots_paint_circles_not_filled_squares(qtbot):
         f"read as squares: {corners!r}"
     )
     center = QColor(img.pixelColor(w // 2, h // 2))
-    expected = QColor(_DIFF_PURPLE)
+    expected = QColor(_diff_purple())
     assert center.alpha() >= 200
     assert abs(center.red() - expected.red()) < 40
     assert abs(center.green() - expected.green()) < 40

@@ -34,6 +34,7 @@ from mf4_analyzer.ui.ultraview_state import (
     STATUS_STALE,
 )
 from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themed_icon import themed_qta
 from mf4_analyzer.ui_kit.menus import add_rounded_submenu, apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 
@@ -67,8 +68,12 @@ from .widgets_common import (
 
 REPLACE_HOVER_MS = 600
 
-_CARD_ICON = titanium_color("muted")
-_CARD_DANGER = titanium_color("danger")
+def _card_icon():
+    return titanium_color("muted")
+
+def _card_danger():
+    return titanium_color("danger")
+
 
 class ReplaceHoverController(QObject):
     """Arm a replacement ring after a sustained hover. No lambda slots."""
@@ -207,31 +212,31 @@ class _CardActionBar(QFrame):
             (
                 "open",
                 "ultraViewCardOpenButton",
-                qta.icon("fa5s.external-link-alt", color=_CARD_ICON),
+                themed_qta("fa5s.external-link-alt", _card_icon),
                 "打开原 View",
             ),
             (
                 "focus",
                 "ultraViewCardFocusButton",
-                qta.icon("fa5s.expand", color=_CARD_ICON),
+                themed_qta("fa5s.expand", _card_icon),
                 "临时放大预览",
             ),
             (
                 "fit",
                 "ultraViewCardFitButton",
-                qta.icon("fa5s.vector-square", color=_CARD_ICON),
+                themed_qta("fa5s.vector-square", _card_icon),
                 self._FIT_TOOLTIP,
             ),
             (
                 "remove",
                 "ultraViewCardRemoveButton",
-                qta.icon("fa5s.trash-alt", color=_CARD_DANGER),
+                themed_qta("fa5s.trash-alt", _card_danger),
                 self._REMOVE_TOOLTIP,
             ),
             (
                 "more",
                 "ultraViewCardMoreButton",
-                qta.icon("fa5s.ellipsis-v", color=_CARD_ICON),
+                themed_qta("fa5s.ellipsis-v", _card_icon),
                 "更多卡片操作",
             ),
         ):

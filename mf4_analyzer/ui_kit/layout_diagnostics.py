@@ -23,7 +23,7 @@ from mf4_analyzer.diagnostics import throttled
 
 from .control_style import CONTROL_THEME_COLORS
 from .qss_source import QSS_RESOURCE, merge_qss_values, read_qss_template
-from .themes.active import QSS_ALPHA_COLORS, THEME_ID, THEME_NAME
+from .themes.active import QSS_ALPHA_COLORS, theme_id, theme_name
 from .ultraview_style import ULTRAVIEW_PALETTE
 
 try:
@@ -67,7 +67,7 @@ def _qss_identity(template: str) -> dict[str, str]:
         "qss_path": QSS_RESOURCE,
         "qss_sha256": hashlib.sha256(data).hexdigest()[:16],
         "qss_bytes": str(len(data)),
-        "qss_theme": THEME_NAME,
+        "qss_theme": theme_name(),
         "qss_theme_sha256": hashlib.sha256(theme_data).hexdigest()[:16],
     }
 
@@ -79,7 +79,7 @@ def record_qss_identity(app: QApplication, template: str) -> None:
 def qss_identity() -> dict[str, str]:
     app = QApplication.instance()
     identity = app.property(_QSS_IDENTITY_PROPERTY) if app is not None else None
-    return identity if identity is not None else _qss_identity(read_qss_template(THEME_ID))
+    return identity if identity is not None else _qss_identity(read_qss_template(theme_id()))
 
 
 def _alive(widget) -> bool:

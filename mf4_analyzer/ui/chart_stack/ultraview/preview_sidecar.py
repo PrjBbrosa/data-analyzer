@@ -26,7 +26,7 @@ from PyQt5.QtGui import QImage, QImageReader
 from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.theme_choice import DEFAULT_THEME, THEME_IDS
-from mf4_analyzer.ui_kit.themes.active import THEME_ID
+from mf4_analyzer.ui_kit.themes.active import theme_id
 
 from ...ultraview_state import PreviewMeta, UltraViewRef, parse_ref_payload
 from .preview_store import (
@@ -283,7 +283,7 @@ def _record_entry(record: PreviewRecord) -> tuple[dict[str, Any], bytes]:
                 "tab_color": record.tab_color,
                 # The store only holds captures of this process's theme:
                 # sidecar entries of another theme are refused before publish.
-                "theme": THEME_ID,
+                "theme": theme_id(),
             },
             "width": width,
             "height": height,
@@ -672,7 +672,7 @@ def _decode_png(image_bytes: bytes, *, width: int, height: int) -> QImage:
 
 def publish_sidecar_image(store: PreviewStore, payload: SidecarImagePayload) -> None:
     """Decode one validated PNG onto the GUI thread and publish it."""
-    if payload.theme != THEME_ID:
+    if payload.theme != theme_id():
         raise _SidecarRejected("preview_theme_mismatch", str(payload.theme))
     image = _decode_png(payload.image_bytes, width=payload.width, height=payload.height)
     if not store.publish(
@@ -727,7 +727,7 @@ def open_preview_sidecar(
             for entry in entries:
                 if entry.ref not in wanted:
                     continue
-                if entry.theme != THEME_ID:
+                if entry.theme != theme_id():
                     theme_skipped.append(entry.ref)
                     continue
                 try:
@@ -760,7 +760,7 @@ def open_preview_sidecar(
                 logger.info(
                     "UltraView preview sidecar: %d preview(s) captured in another "
                     "theme stay unpublished until recaptured (current %s)",
-                    len(theme_skipped), THEME_ID,
+                    len(theme_skipped), theme_id(),
                 )
             return SidecarOpenResult(
                 True,

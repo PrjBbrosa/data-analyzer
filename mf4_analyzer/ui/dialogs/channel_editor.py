@@ -382,7 +382,7 @@ class ChannelEditorDialog(QDialog):
         self.list_export.setObjectName("channelExportList")
         self.list_export.setMinimumHeight(108)
         self.list_export.setMaximumHeight(140)
-        self._paint_export_list_on_white(self.list_export)
+        self.refresh_theme()
         gxl.addWidget(self.list_export)
         # 兼容旧引用（对齐测试等）：删除与导出共用勾选列表
         self.list_rm = self.list_export
@@ -585,6 +585,9 @@ class ChannelEditorDialog(QDialog):
         self.edit_grid_step.clear()
         self._sync_cross_clock_options()
         self._invalidate_expression_check()
+
+    def refresh_theme(self):
+        self._paint_export_list_on_white(self.list_export)
 
     @staticmethod
     def _paint_export_list_on_white(list_widget):

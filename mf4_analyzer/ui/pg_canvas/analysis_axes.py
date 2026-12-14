@@ -48,7 +48,7 @@ from mf4_analyzer.qt_analysis_shared import (  # noqa: F401
 )
 from mf4_analyzer.qt_chart_fonts import CHART_FONT_PT
 from mf4_analyzer.ui._axis_handle import (
-    PG_AXIS_NEUTRAL_COLOR,
+    pg_axis_neutral_color,
     PG_AXIS_NEUTRAL_WIDTH,
 )
 from mf4_analyzer.ui.pg_canvas._shared import (
@@ -529,7 +529,7 @@ def _apply_neutral_axis_frame(plot) -> None:
     vb.setBorder(None)
     vb.border = None
     frame_pen = pg.mkPen(
-        color=PG_AXIS_NEUTRAL_COLOR,
+        color=pg_axis_neutral_color(),
         width=PG_AXIS_NEUTRAL_WIDTH,
     )
     for side in ('left', 'bottom', 'top', 'right'):

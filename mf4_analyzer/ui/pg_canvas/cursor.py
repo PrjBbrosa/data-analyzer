@@ -38,8 +38,7 @@ from mf4_analyzer.signal.custom_x_paths import (
     sample_custom_x_dual_delta_from_paths,
 )
 from mf4_analyzer.ui.cursor_display_model import (
-    CURSOR_MAX_MARKER_COLOR,
-    CURSOR_MIN_MARKER_COLOR,
+    cursor_marker_color,
     CursorDisplayBranch,
     CursorDisplayChannel,
     CursorDisplayOptions,
@@ -67,10 +66,6 @@ from mf4_analyzer.ui.time_xaxis import (
 
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
-_PLOT_READOUT_TEXT = PLOT_COLORS["PLOT_READOUT_TEXT"]
-_PLOT_READOUT_SEP = PLOT_COLORS["PLOT_READOUT_SEPARATOR"]
-_PLOT_READOUT_MUTED = PLOT_COLORS["PLOT_READOUT_MUTED"]
-_PLOT_READOUT_CAPTION = PLOT_COLORS["PLOT_READOUT_CAPTION"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -626,6 +621,21 @@ class CursorController(_CanvasBackref):
         self._emit_dual_cursor_html()
         self.draw_idle()
 
+    def refresh_theme(self):
+        from .theme_refresh import recolor_lines
+
+        recolor_lines(self._cursor_a_items, "PLOT_CURSOR_A")
+        recolor_lines(self._cursor_b_items, "PLOT_CURSOR_B")
+        for line in self._cursor_line_items:
+            role = "PLOT_CURSOR_HOVER" if line.pen.style() == Qt.DotLine else "PLOT_CURSOR_LINE"
+            recolor_lines((line,), role)
+        if self._dual:
+            self._emit_dual_cursor_html()
+        else:
+            x = next((item.value() for item in self._cursor_line_items if item.isVisible()), None)
+            if x is not None:
+                self._emit_single_cursor_html(x)
+
     def _redraw_dual_placement_items(self):
         """Position A/B InfiniteLines from current ``_ax``/``_bx``."""
         if self._ax is not None:
@@ -821,9 +831,9 @@ class CursorController(_CanvasBackref):
             handle = pair[0]
             points = points_by_handle.setdefault(handle, [])
             if options.show_min_point:
-                points.append((min_x, min_y, CURSOR_MIN_MARKER_COLOR, "o"))
+                points.append((min_x, min_y, cursor_marker_color("min"), "o"))
             if options.show_max_point:
-                points.append((max_x, max_y, CURSOR_MAX_MARKER_COLOR, "d"))
+                points.append((max_x, max_y, cursor_marker_color("max"), "d"))
         for marker, handle in zip(markers, [
             h for h in self.axes_list if not getattr(h, "placeholder", False)
         ]):
@@ -1841,16 +1851,16 @@ class CursorController(_CanvasBackref):
         return () if sample is None else sample.channels
 
     def _emit_single_cursor_html(self, x):
-        sep = (f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>')
+        sep = (f'<span style="color:{PLOT_COLORS["PLOT_READOUT_SEPARATOR"]};">  &nbsp;│&nbsp;  </span>')
         custom_x = self._is_custom_x_cursor()
         if custom_x:
             parts = [
-                f'<span style="color:{_PLOT_READOUT_TEXT};">'
+                f'<span style="color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">'
                 f'X={self._format_cursor_axis_number(x)}'
                 f'{self._cursor_x_unit_suffix()}</span>'
             ]
         else:
-            parts = [f'<span style="color:{_PLOT_READOUT_TEXT};">t={x:.4f}s</span>']
+            parts = [f'<span style="color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">t={x:.4f}s</span>']
         channel_parts, rows, rings = self._collect_single_cursor(x)
         parts.extend(channel_parts)
         self._sync_native_sample_markers(rings)
@@ -2116,8 +2126,8 @@ class CursorController(_CanvasBackref):
                 self._ax, self._bx,
             )
         if info:
-            primary_html = (f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
-                            .join(f'<span style="color:{_PLOT_READOUT_TEXT};">{p}</span>' for p in info))
+            primary_html = (f'<span style="color:{PLOT_COLORS["PLOT_READOUT_SEPARATOR"]};">  &nbsp;│&nbsp;  </span>'
+                            .join(f'<span style="color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">{p}</span>' for p in info))
         else:
             primary_html = "Click A"
         self.cursor_info.emit(primary_html)

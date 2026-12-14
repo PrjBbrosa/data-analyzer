@@ -14,7 +14,7 @@ from mf4_analyzer.ui_kit.dialog_geometry import (
     fit_window,
     install_geometry_relayout,
 )
-from ....ui_kit.theme_paint import theme_text
+from ....ui_kit.theme_paint import set_themed_style
 
 #: 渲染层产出的警告可能带 ``slice.position_clamped: `` 这类机器标识前缀；
 #: 界面上只保留冒号后的人话部分。前缀本身只由点分小写标识符构成、不含空格，
@@ -137,7 +137,7 @@ class BatchPreviewDialog(QDialog):
         self._image.setObjectName("batchPreviewImage")
         self._image.setAlignment(Qt.AlignCenter)
         self._image.setMinimumSize(0, 0)
-        self._image.setStyleSheet(theme_text("background:{{BATCH_PREVIEW_IMAGE_BG}}; border:1px solid {{BATCH_PREVIEW_IMAGE_EDGE}};"))
+        set_themed_style(self._image, "background:{{BATCH_PREVIEW_IMAGE_BG}}; border:1px solid {{BATCH_PREVIEW_IMAGE_EDGE}};")
         self._scroll = QScrollArea(self)
         self._scroll.setObjectName("batchPreviewImageScroll")
         self._scroll.setWidgetResizable(True)

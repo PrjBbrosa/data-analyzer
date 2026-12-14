@@ -533,7 +533,7 @@ def test_pg_axis_handle_rebuild_legend_stays_available_without_dialog_tab(qtbot,
 
 def test_pg_chart_options_curve_color_syncs_owning_axis_color(qtbot, qapp):
     from mf4_analyzer.ui.dialogs import ChartOptionsDialog
-    from mf4_analyzer.ui._axis_handle import PG_AXIS_NEUTRAL_COLOR
+    from mf4_analyzer.ui._axis_handle import pg_axis_neutral_color
 
     canvas = _pg_canvas_with_one_curve(qapp)
     qtbot.addWidget(canvas)
@@ -547,7 +547,7 @@ def test_pg_chart_options_curve_color_syncs_owning_axis_color(qtbot, qapp):
     dlg.apply_changes()
 
     assert line.get_color().lower() == "#123456"
-    assert axis.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+    assert axis.pen().color().name().lower() == pg_axis_neutral_color()
     assert axis.textPen().color().name().lower() == "#123456"
 
     seen = []

@@ -27,7 +27,7 @@ app = QApplication([])
 from mf4_analyzer.ui.chart_stack.ultraview import preview_sidecar as sidecar  # noqa: E402
 from mf4_analyzer.ui.chart_stack.ultraview.preview_store import PreviewStore  # noqa: E402
 from mf4_analyzer.ui.ultraview_state import PreviewMeta, make_ref  # noqa: E402
-from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS, THEME_ID  # noqa: E402
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS, theme_id  # noqa: E402
 
 REF = make_ref("time", "view-a")
 
@@ -54,7 +54,7 @@ def save(project, workspace_path):
     with zipfile.ZipFile(archive) as bundle:
         manifest = json.loads(bundle.read("manifest.json"))
     themes = [entry["meta"].get("theme") for entry in manifest["entries"]]
-    return {"theme": THEME_ID, "descriptor": saved.descriptor, "themes": themes}
+    return {"theme": theme_id(), "descriptor": saved.descriptor, "themes": themes}
 
 
 def open_(project, workspace_path, descriptor_path):
@@ -64,7 +64,7 @@ def open_(project, workspace_path, descriptor_path):
     store = PreviewStore()
     restored = sidecar.restore_preview_sidecar(project, workspace, store, descriptor)
     return {
-        "theme": THEME_ID,
+        "theme": theme_id(),
         "ok": opened.ok,
         "images": [item.ref.view_id for item in opened.images],
         "skipped": [ref.view_id for ref in opened.theme_skipped_refs],
@@ -108,7 +108,7 @@ def seams():
     split = stack_module.ChartStack._combined_split_pixmap(_Stack()).toImage()
     composed = AnalysisSectionPage._compose_pixmaps(None, [left, right], 1.0).toImage()
     return {
-        "theme": THEME_ID,
+        "theme": theme_id(),
         "plot_bg": QColor(PLOT_COLORS["PLOT_BG"]).name(),
         "split_size": [split.width(), split.height()],
         "split_seam": QColor(split.pixel(44, 5)).name(),
@@ -126,9 +126,9 @@ def batch(out_dir):
     from tests.test_batch_render_qt import _context, _qt_api, _time_spec
 
     *_, render_batch_image, _ = _qt_api()
-    result = {"theme": THEME_ID}
+    result = {"theme": theme_id()}
     for background in ("white", "transparent", "dark"):
-        target = Path(out_dir) / f"{THEME_ID}-{background}.png"
+        target = Path(out_dir) / f"{theme_id()}-{background}.png"
         render_batch_image(("time", _time_spec(count=1)), target,
                            options=BatchRenderOptions(width_px=480, height_px=320, dpi=96,
                                                       background=background),

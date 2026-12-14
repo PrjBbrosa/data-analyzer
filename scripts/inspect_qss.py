@@ -42,6 +42,7 @@ def _widget_theme_references(path, field):
         if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Dict)
         for target in stmt.targets if isinstance(target, ast.Name)
     }
+    builders = {stmt.name: stmt for stmt in tree.body if isinstance(stmt, ast.FunctionDef)}
     for method in ast.walk(tree):
         if not isinstance(method, ast.FunctionDef):
             continue
@@ -52,9 +53,14 @@ def _widget_theme_references(path, field):
             continue
         locations.update(uses)
         for access in ast.walk(method):
-            if not isinstance(access, ast.Subscript) or not isinstance(access.value, ast.Name):
+            if isinstance(access, ast.Subscript) and isinstance(access.value, ast.Name):
+                expr = tables.get(access.value.id, access)
+            elif isinstance(access, ast.Call) and isinstance(access.func, ast.Name):
+                expr = builders.get(access.func.id)
+                if expr is None:
+                    continue
+            else:
                 continue
-            expr = tables.get(access.value.id, access)
             for read in ast.walk(expr):
                 if not (isinstance(read, ast.Subscript) and isinstance(read.slice, ast.Constant)
                         and isinstance(read.slice.value, str) and read.slice.value.isupper()):

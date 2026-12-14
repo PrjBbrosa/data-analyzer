@@ -1,6 +1,8 @@
 """A visible binary choice bound to a hidden, compatibility-state QComboBox."""
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+
 from collections.abc import Sequence
 
 from PyQt5 import sip
@@ -22,7 +24,8 @@ from .selection_indicator import SelectionIndicator, SelectionIndicatorStyle
 # Suppress the QSS checked pill while the shared moving plate owns that chrome.
 # Longhand colors only: a ``border:`` shorthand here would zero radius.
 # Disabled checked text is muted here; the plate owns the disabled fill.
-_MOTION_PILL_HOST_QSS = f"""
+def _motion_pill_host_qss():
+    return f"""
 QFrame#segmentedChoice QPushButton[role="choice"]:checked {{
     background-color: transparent;
     border-color: transparent;
@@ -38,11 +41,22 @@ QFrame#segmentedChoice QPushButton[role="choice"]:checked:disabled:focus {{
 """
 
 
+
 def _is_living(obj) -> bool:
     try:
         return obj is not None and not sip.isdeleted(obj)
     except RuntimeError:
         return False
+
+
+def _selection_style():
+    return SelectionIndicatorStyle(
+        fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
+        border=CONTROL_COLORS["CONTROL_SELECT_LINE"],
+        disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
+        disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
+        radius=5,
+    )
 
 
 class SegmentedChoice(QFrame):
@@ -298,9 +312,9 @@ class SegmentedChoice(QFrame):
 
     def _apply_motion_chrome(self) -> None:
         if self._motion_policy.interpolates():
-            self.setStyleSheet(_MOTION_PILL_HOST_QSS)
+            set_themed_style(self, _motion_pill_host_qss)
             return
-        self.setStyleSheet("")
+        set_themed_style(self, "")
 
     def _current_button(self) -> QPushButton | None:
         combo = self._combo
@@ -321,13 +335,7 @@ class SegmentedChoice(QFrame):
             self,
             buttons=self._buttons,
             duration_name="selection_control",
-            style=SelectionIndicatorStyle(
-                fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
-                border=CONTROL_COLORS["CONTROL_SELECT_LINE"],
-                disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
-                disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
-                radius=5,
-            ),
+            style=_selection_style,
         )
         self._indicator = helper
         helper.set_motion_policy(self._motion_policy)

@@ -289,7 +289,14 @@ class _LocalStyles(ast.NodeVisitor):
     visit_ClassDef = visit_FunctionDef = visit_AsyncFunctionDef = _visit_scope
 
     def visit_Call(self, node):
-        if isinstance(node.func, ast.Attribute) and node.func.attr == 'setStyleSheet':
+        # ``set_themed_style(widget, template)`` installs the same widget-local
+        # sheet, rebuilt on theme changes; it counts against the same owner.
+        if isinstance(node.func, ast.Name) and node.func.id == 'set_themed_style' and node.args:
+            value = node.args[1] if len(node.args) > 1 else None
+            if not (isinstance(value, ast.Constant) and value.value == ''):
+                scope = '.'.join(self.scope) or '<module>'
+                self.calls[(scope, ast.unparse(node.args[0]))].append(node.lineno)
+        elif isinstance(node.func, ast.Attribute) and node.func.attr == 'setStyleSheet':
             value = node.args[0] if node.args else None
             scope = '.'.join(self.scope) or '<module>'
             # Qt resets are not local overrides. Application installation has
@@ -494,7 +501,12 @@ LOCAL_STYLES = {
         ('attach_menu', 'button'): 1,
     },
     'ui_kit/stylesheet.py': {
-        ('load_stylesheet', 'app'): 1,
+        ('apply_stylesheet', 'app'): 1,
+    },
+    # The one applier behind set_themed_style; each owner's call is counted
+    # at its own set_themed_style site above, never here.
+    'ui_kit/theme_paint.py': {
+        ('refresh_themed_style', 'widget'): 1,
     },
     'ui_kit/widgets/segmented_choice.py': {
         ('SegmentedChoice._apply_motion_chrome', 'self'): 1,
@@ -510,7 +522,7 @@ def test_widget_local_qss_is_a_per_owner_ratchet():
     errors = []
     for path in PACKAGE_ROOT.rglob('*.py'):
         text = path.read_text(encoding='utf-8')
-        if 'setStyleSheet' not in text:
+        if 'setStyleSheet' not in text and 'set_themed_style' not in text:
             continue
         name = path.relative_to(PACKAGE_ROOT).as_posix()
         allowed = LOCAL_STYLES.get(name, {})

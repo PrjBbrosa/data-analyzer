@@ -187,6 +187,10 @@ def grouped_source_raster_tooltip(fd) -> str:
     )
 
 
+def _channel_selected_bg():
+    return QColor(SURFACE_COLORS["CHANNEL_ROW_SELECTED_BG"])
+
+
 class _ChannelLeafDelegate(QStyledItemDelegate):
     """Paint channel leaves with one invariant three-column geometry.
 
@@ -207,10 +211,18 @@ class _ChannelLeafDelegate(QStyledItemDelegate):
     PARENT_TEXT_GAP = 9
     CELL_RIGHT_INSET = 7
     PTS_LEFT_INSET = 4
-    SELECTED_BG = QColor(SURFACE_COLORS["CHANNEL_ROW_SELECTED_BG"])
-    TEXT = QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"])
-    MUTED = QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"])
-    CHECK_BORDER = QColor(SURFACE_COLORS["CHANNEL_CHECK_RIM"])
+    @property
+    def SELECTED_BG(self):
+        return _channel_selected_bg()
+    @property
+    def TEXT(self):
+        return QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"])
+    @property
+    def MUTED(self):
+        return QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"])
+    @property
+    def CHECK_BORDER(self):
+        return QColor(SURFACE_COLORS["CHANNEL_CHECK_RIM"])
 
     @staticmethod
     def _channel_data(index):
@@ -568,8 +580,12 @@ class _CheckTolerantTree(QTreeWidget):
     _EXPANDER_PARENT_KINDS = (
         "file", "source", "raster", RECORD_GROUP_KIND, SINGLE_POINT_GROUP_KIND,
     )
-    _EXPANDER_INK = QColor(SURFACE_COLORS["SURFACE_SECONDARY_TEXT"])
-    _DISABLED_EXPANDER_INK = QColor(SURFACE_COLORS["SURFACE_DISABLED_TEXT"])
+    @property
+    def _EXPANDER_INK(self):
+        return QColor(SURFACE_COLORS["SURFACE_SECONDARY_TEXT"])
+    @property
+    def _DISABLED_EXPANDER_INK(self):
+        return QColor(SURFACE_COLORS["SURFACE_DISABLED_TEXT"])
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -815,7 +831,7 @@ class _CheckTolerantTree(QTreeWidget):
         # around the chevron.  Channel and record-binding leaves retain their
         # existing branch-gutter behavior and never get a disclosure glyph.
         if selected and (is_parent or is_channel or is_record_binding):
-            painter.fillRect(rect, _ChannelLeafDelegate.SELECTED_BG)
+            painter.fillRect(rect, _channel_selected_bg())
         if is_parent and item.childCount() > 0:
             slot = self._branch_slot_rect(rect)
             option = self._branch_style_option(
@@ -891,7 +907,7 @@ class _CheckTolerantTree(QTreeWidget):
     @staticmethod
     def _branch_slot_background(option, selected):
         if selected:
-            return _ChannelLeafDelegate.SELECTED_BG
+            return _channel_selected_bg()
         group = (
             QPalette.Active
             if option.state & QStyle.State_Enabled
@@ -3636,6 +3652,13 @@ class MultiFileChannelWidget(QWidget):
         if not changed_keys:
             return
 
+        self._refresh_color_swatches(changed_keys)
+
+    def refresh_theme(self):
+        self._refresh_color_swatches(self._colors)
+        self.tree.viewport().update()
+
+    def _refresh_color_swatches(self, changed_keys):
         # Update icons in tree. ``setIcon`` mutates item data, so QTreeWidget
         # fires ``itemChanged`` — which ``_on_item_changed`` turns into a
         # ``channels_changed`` emit (a full time-domain replot). A color swatch

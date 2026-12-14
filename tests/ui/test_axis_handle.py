@@ -213,7 +213,7 @@ def test_pg_axis_handle_rebuild_legend_idempotent(qapp):
 
 
 def test_pg_axis_handle_sync_line_axis_color(qapp):
-    from mf4_analyzer.ui._axis_handle import PG_AXIS_NEUTRAL_COLOR
+    from mf4_analyzer.ui._axis_handle import pg_axis_neutral_color
 
     handle, canvas = _pg_time_handle(qapp)
     line = handle.get_lines()[0]
@@ -221,7 +221,7 @@ def test_pg_axis_handle_sync_line_axis_color(qapp):
 
     handle.sync_line_axis_color(line, "#123456")
 
-    assert axis.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+    assert axis.pen().color().name().lower() == pg_axis_neutral_color()
     assert axis.textPen().color().name().lower() == "#123456"
     assert canvas.channel_data["speed"][2].lower() == "#123456"
 

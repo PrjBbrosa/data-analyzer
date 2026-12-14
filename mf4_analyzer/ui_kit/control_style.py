@@ -123,13 +123,9 @@ _CONTROL_HEIGHT_QSS_TOKENS = {
     ),
 }
 
-CONTROL_THEME_COLORS: Mapping[str, str] = MappingProxyType(merge_qss_values(
-    CONTROL_COLORS, SURFACE_COLORS, BATCH_COLORS, VIEW_CHROME_COLORS,
-    DBC_COLORS, EXPRESSION_COLORS, IMPORT_FEEDBACK_COLORS, CONTROL_ICON_COLORS,
-    CONTROL_ROLE_COLORS, WORKSPACE_COLORS, DIALOG_COLORS, ULTRAVIEW_COLORS,
-    COCKPIT_COLORS,
-))
-"""Every themed ``#RRGGBB`` value; safe for hex helpers and ``QColor(str)``."""
+_theme_colors: dict[str, str] = {}
+CONTROL_THEME_COLORS: Mapping[str, str] = MappingProxyType(_theme_colors)
+"""Every themed hex value, safe for hex helpers and QColor(str)."""
 
 _QSS_RGBA = re.compile(
     r"rgba\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3}|\d*\.\d+)\s*\)"
@@ -169,15 +165,37 @@ def _checked_alpha_group(group: Mapping[str, str]) -> Mapping[str, str]:
     return group
 
 
-CONTROL_QSS_TOKENS: Mapping[str, str] = MappingProxyType(merge_qss_values(
-    CONTROL_THEME_COLORS, _checked_alpha_group(QSS_ALPHA_COLORS), _CONTROL_HEIGHT_QSS_TOKENS,
-))
-"""Compatibility export of QSS colors and independent height tracks."""
+_qss_tokens: dict[str, str] = {}
+CONTROL_QSS_TOKENS: Mapping[str, str] = MappingProxyType(_qss_tokens)
+
+
+def _refresh_theme_tokens() -> None:
+    colors = merge_qss_values(
+        CONTROL_COLORS, SURFACE_COLORS, BATCH_COLORS, VIEW_CHROME_COLORS,
+        DBC_COLORS, EXPRESSION_COLORS, IMPORT_FEEDBACK_COLORS, CONTROL_ICON_COLORS,
+        CONTROL_ROLE_COLORS, WORKSPACE_COLORS, DIALOG_COLORS, ULTRAVIEW_COLORS,
+        COCKPIT_COLORS,
+    )
+    qss = merge_qss_values(colors, _checked_alpha_group(QSS_ALPHA_COLORS),
+                           _CONTROL_HEIGHT_QSS_TOKENS)
+    _theme_colors.clear()
+    _theme_colors.update(colors)
+    _qss_tokens.clear()
+    _qss_tokens.update(qss)
+
+
+_refresh_theme_tokens()
 
 # Exact accents consumed by Batch's hand-painted previews.
-PAINTED_CARD_ACCENT = SURFACE_COLORS["SURFACE_APPLIED_ACCENT"]
-PAINTED_GROUPING_RADIO = CONTROL_COLORS["CONTROL_ACCENT"]
-PAINTED_GROUPING_TITLE = BATCH_COLORS["BATCH_PAINTED_GROUPING_TITLE"]
+def painted_card_accent() -> str:
+    return SURFACE_COLORS["SURFACE_APPLIED_ACCENT"]
+
+def painted_grouping_radio() -> str:
+    return CONTROL_COLORS["CONTROL_ACCENT"]
+
+def painted_grouping_title() -> str:
+    return BATCH_COLORS["BATCH_PAINTED_GROUPING_TITLE"]
+
 
 
 def _parse_hex_rgb(color: str) -> tuple[int, int, int]:

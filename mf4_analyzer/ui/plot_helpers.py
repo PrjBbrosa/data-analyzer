@@ -20,13 +20,16 @@ from mf4_analyzer.ui.data_color import display_data_color
 from mf4_analyzer.ui._color_utils import UNKNOWN_CURVE_COLOR
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
-_READOUT_MUTED = PLOT_COLORS["PLOT_READOUT_MUTED"]
-_READOUT_CAPTION = PLOT_COLORS["PLOT_READOUT_CAPTION"]
+def _readout_muted() -> str:
+    return PLOT_COLORS["PLOT_READOUT_MUTED"]
 
-_DUAL_TABLE_OPEN = (
-    '<table cellspacing="0" cellpadding="0" '
-    f'style="font-size:11px; color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">'
-)
+
+def _dual_table_open():
+    return (
+        '<table cellspacing="0" cellpadding="0" '
+        f'style="font-size:11px; color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">'
+    )
+
 _DUAL_MINI_TABLE_OPEN = (
     '<table cellspacing="0" cellpadding="0" style="font-size:11px;">'
 )
@@ -255,7 +258,7 @@ def _format_single_cursor_channel_html(channel_name, value, unit_suffix, color, 
     mark = "≈ " if approximate else ""
     if prefix is not None:
         return (
-            f'<span style="color:{_READOUT_CAPTION};">{escape(prefix)}</span> '
+            f'<span style="color:{PLOT_COLORS["PLOT_READOUT_CAPTION"]};">{escape(prefix)}</span> '
             f'<span style="color:{color};">'
             f'{escape(rest)}=<b>{mark}{value:.4g}{escape(unit_suffix)}</b>'
             f'</span>'
@@ -273,7 +276,7 @@ def _channel_name_html(channel_name, color):
     prefix, rest = _split_prefixed_label(channel_name)
     if prefix is not None:
         return (
-            f'<span style="color:{_READOUT_CAPTION};">{escape(prefix)}</span>'
+            f'<span style="color:{PLOT_COLORS["PLOT_READOUT_CAPTION"]};">{escape(prefix)}</span>'
             f'<br/><b style="color:{color};">{escape(rest)}</b>'
         )
     return f'<b style="color:{color};">{escape(channel_name)}</b>'
@@ -321,7 +324,7 @@ def _format_time_dual_block(
     )
     cell = (f'padding:1px 8px 1px 0; color:{color}; font-family:'
             '\'SF Mono\',Menlo,Consolas,monospace;')
-    lab = f'padding:1px 4px 1px 0; color:{_READOUT_MUTED};'
+    lab = f'padding:1px 4px 1px 0; color:{_readout_muted()};'
     if options is None:
         parts.append(
             f'<tr>'
@@ -365,7 +368,7 @@ def _format_custom_x_dual_block(parts, *, index, row, options=None):
     )
     cell = (f'padding:1px 8px 1px 0; color:{color}; font-family:'
             '\'SF Mono\',Menlo,Consolas,monospace;')
-    lab = f'padding:1px 4px 1px 0; color:{_READOUT_MUTED};'
+    lab = f'padding:1px 4px 1px 0; color:{_readout_muted()};'
     if row.status and not row.branches:
         parts.append(
             f'<tr><td colspan="4" style="{lab}">{escape(row.status)}</td></tr>'
@@ -411,7 +414,7 @@ def _format_dual_html(rows, options=None):
     show a channel title plus ``X↑`` / ``X↓`` / ``全程`` subrows and never a
     single-value △ column.
     """
-    parts = [_DUAL_TABLE_OPEN]
+    parts = [_dual_table_open()]
     for i, row in enumerate(rows):
         if dual_row_is_custom_x(row):
             _format_custom_x_dual_block(parts, index=i, row=row, options=options)
@@ -467,12 +470,12 @@ def _format_dual_mini_html(rows, options=None):
                 if options is None:
                     parts.append(
                         f'<tr><td></td><td colspan="2" style="padding-left:4px; '
-                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
+                        f'color:{_readout_muted()};">{escape(row.status)}</td></tr>'
                     )
                 else:
                     parts.append(
                         f'<tr><td colspan="3" style="padding-left:4px; '
-                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
+                        f'color:{_readout_muted()};">{escape(row.status)}</td></tr>'
                     )
                 continue
             unit = getattr(row, "unit_suffix", "") or ""
@@ -512,12 +515,12 @@ def _format_dual_mini_html(rows, options=None):
                 if options is None:
                     parts.append(
                         f'<tr><td></td><td colspan="2" style="padding-left:4px; '
-                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
+                        f'color:{_readout_muted()};">{escape(row.status)}</td></tr>'
                     )
                 else:
                     parts.append(
                         f'<tr><td colspan="3" style="padding-left:4px; '
-                        f'color:{_READOUT_MUTED};">{escape(row.status)}</td></tr>'
+                        f'color:{_readout_muted()};">{escape(row.status)}</td></tr>'
                     )
         parts.append('</table>')
         return ''.join(parts)

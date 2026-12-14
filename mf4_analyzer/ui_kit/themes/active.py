@@ -1,57 +1,10 @@
-"""The color groups of the theme this process runs with.
+"""Stable, read-only views of the running theme's color groups."""
+from types import MappingProxyType
 
-Every consumer outside ``ui_kit/themes/`` reads colors from here, never from
-a concrete theme module (``tests/ui_kit/test_theme_registry.py`` guards it).
-The theme is resolved once by :mod:`mf4_analyzer.theme_choice` when this
-module is first imported; entry points must call ``select_theme`` before
-importing ``ui_kit``.
-"""
-from ...theme_choice import active_theme_name
+from ...theme_choice import DEFAULT_THEME, active_theme_name, set_current_theme
+from . import batch, cockpit, dialogs, graphite, import_feedback, precision_light, ultraview
+from . import view_chrome, workspace
 
-THEME_ID = active_theme_name()
-
-if THEME_ID == "graphite":
-    from .graphite import (
-        APP_PALETTE,
-        BATCH_COLORS,
-        COCKPIT_COLORS,
-        CONTROL_COLORS,
-        CONTROL_ICON_COLORS,
-        CONTROL_ROLE_COLORS,
-        DBC_COLORS,
-        DECORATIVE_EFFECTS,
-        DIALOG_COLORS,
-        EXPRESSION_COLORS,
-        IMPORT_FEEDBACK_COLORS,
-        PLOT_COLORS,
-        QSS_ALPHA_COLORS,
-        SURFACE_COLORS,
-        THEME_NAME,
-        ULTRAVIEW_COLORS,
-        ULTRAVIEW_FRAME_ALPHA,
-        ULTRAVIEW_FRAME_COLORS,
-        VIEW_CHROME_COLORS,
-        WORKSPACE_COLORS,
-    )
-else:
-    from .batch import BATCH_COLORS
-    from .cockpit import COCKPIT_COLORS
-    from .dialogs import DBC_COLORS, DIALOG_COLORS, EXPRESSION_COLORS
-    from .import_feedback import IMPORT_FEEDBACK_COLORS
-    from .precision_light import (
-        APP_PALETTE,
-        CONTROL_COLORS,
-        CONTROL_ICON_COLORS,
-        CONTROL_ROLE_COLORS,
-        DECORATIVE_EFFECTS,
-        PLOT_COLORS,
-        QSS_ALPHA_COLORS,
-        SURFACE_COLORS,
-        THEME_NAME,
-    )
-    from .ultraview import ULTRAVIEW_COLORS, ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
-    from .view_chrome import VIEW_CHROME_COLORS
-    from .workspace import WORKSPACE_COLORS
 
 COLOR_GROUP_NAMES = (
     "CONTROL_COLORS",
@@ -75,10 +28,72 @@ COLOR_GROUP_NAMES = (
 ALPHA_GROUP_NAMES = ("QSS_ALPHA_COLORS", "ULTRAVIEW_FRAME_ALPHA")
 """rgba() groups: QSS-only, never passed to hex helpers or ``QColor(str)``."""
 
-# ``APP_PALETTE`` is ``None`` for a theme that installs no application QPalette
-# (Precision Light), else role -> hex for ``app_palette.build_app_palette``.
+_LIGHT_AREA_MODULES = {
+    "BATCH_COLORS": batch,
+    "COCKPIT_COLORS": cockpit,
+    "DBC_COLORS": dialogs,
+    "DIALOG_COLORS": dialogs,
+    "EXPRESSION_COLORS": dialogs,
+    "IMPORT_FEEDBACK_COLORS": import_feedback,
+    "ULTRAVIEW_COLORS": ultraview,
+    "ULTRAVIEW_FRAME_ALPHA": ultraview,
+    "ULTRAVIEW_FRAME_COLORS": ultraview,
+    "VIEW_CHROME_COLORS": view_chrome,
+    "WORKSPACE_COLORS": workspace,
+}
+_THEMES = {DEFAULT_THEME: precision_light, "graphite": graphite}
+_GROUP_NAMES = COLOR_GROUP_NAMES + ALPHA_GROUP_NAMES
+_LIGHT_GROUPS = {
+    group: getattr(_LIGHT_AREA_MODULES.get(group, precision_light), group)
+    for group in _GROUP_NAMES
+}
+_groups = {group: {} for group in _GROUP_NAMES}
+# Bumped on every load so cached theme renderings (themed icons) can tell a
+# rebuild is due without comparing colors.
+_epoch = 0
+globals().update({group: MappingProxyType(values) for group, values in _groups.items()})
+
+
+def _load(name: str) -> None:
+    """Validate the whole theme before replacing any live values."""
+    global _epoch
+    module = _THEMES[name]
+    values = (_LIGHT_GROUPS if name == DEFAULT_THEME
+              else {group: getattr(module, group) for group in _GROUP_NAMES})
+    for group, colors in values.items():
+        if colors.keys() != _LIGHT_GROUPS[group].keys():
+            raise ValueError(f"{name}.{group} has incompatible keys: {colors.keys() ^ _LIGHT_GROUPS[group].keys()}")
+    for group, colors in values.items():
+        _groups[group].clear()
+        _groups[group].update(colors)
+    _epoch += 1
+
+
+def theme_epoch() -> int:
+    """Count of theme loads in this process; changes whenever colors do."""
+    return _epoch
+
+
+def theme_id() -> str:
+    return active_theme_name()
+
+
+def theme_name() -> str:
+    return _THEMES[theme_id()].THEME_NAME
+
+
+def app_palette():
+    return _THEMES[theme_id()].APP_PALETTE
+
+
+def decorative_effects() -> bool:
+    return _THEMES[theme_id()].DECORATIVE_EFFECTS
+
+
+_load(theme_id())
+set_current_theme(theme_id())
 
 __all__ = [
-    "THEME_ID", "THEME_NAME", "DECORATIVE_EFFECTS", "APP_PALETTE", "COLOR_GROUP_NAMES", "ALPHA_GROUP_NAMES",
-    *COLOR_GROUP_NAMES, *ALPHA_GROUP_NAMES,
+    "theme_id", "theme_epoch", "theme_name", "app_palette", "decorative_effects",
+    "COLOR_GROUP_NAMES", "ALPHA_GROUP_NAMES", *_GROUP_NAMES,
 ]

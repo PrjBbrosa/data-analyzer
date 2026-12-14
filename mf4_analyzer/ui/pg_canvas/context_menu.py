@@ -28,8 +28,9 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui.pg_canvas._shared import show_major_grid_left_bottom_only
+from ...ui_kit.themed_icon import themed_icon, themed_qta
 from ...ui_kit.themes.active import WORKSPACE_COLORS
-from ...ui_kit.theme_paint import theme_text
+from ...ui_kit.theme_paint import theme_text, set_themed_style
 
 
 _PG_CONTEXT_ACTIONS = {
@@ -104,8 +105,9 @@ _PG_MOUSE_MODE_ICONS = {
     _PG_MOUSE_MODE_PAN: "mdi.cursor-move",
     _PG_MOUSE_MODE_ZOOM: "mdi.magnify-plus-outline",
 }
-_PG_ICON_COLOR = WORKSPACE_COLORS["WORKSPACE_CONTEXT_MENU_ICON"]
-_PG_ICON_ACTIVE = WORKSPACE_COLORS["WORKSPACE_CONTEXT_MENU_ICON_ACTIVE"]
+def _pg_icon_color() -> str:
+    return WORKSPACE_COLORS["WORKSPACE_CONTEXT_MENU_ICON"]
+
 _INLINE_TRACK_WIDTH = 72
 _INLINE_MIDDLE_WIDTH = 24
 _INLINE_LABEL_WIDTH = 40
@@ -136,6 +138,19 @@ _CUSTOM_ACTION_CONTROLLER_METHODS = {
     "forward": "forward",
     "export": "save_figure",
 }
+
+
+def _render_mouse_mode_icon(mode):
+    return qta.icon(
+        _PG_MOUSE_MODE_ICONS[mode],
+        color=_pg_icon_color(),
+        color_on=WORKSPACE_COLORS["WORKSPACE_CONTEXT_MENU_ICON_ACTIVE"],
+    )
+
+
+def _mouse_mode_icon(mode):
+    """Pan/zoom glyph with its checked color; both follow the running theme."""
+    return themed_icon(partial(_render_mouse_mode_icon, mode))
 
 
 def _load_custom_action(settings=None):
@@ -170,61 +185,61 @@ def _resolve_custom_action(
         return fn if callable(fn) else None
     return None
 
-_MOUSE_MODE_TOGGLE_QSS = (
-    theme_text("QWidget#pgMouseModeToggleRow {"
-    " background: transparent;"
-    "}"
-    "QToolButton {"
-    " border: 1px solid transparent;"
-    " border-radius: 5px;"
-    " background: transparent;"
-    " padding: 2px;"
-    " margin: 0px;"
-    "}"
-    "QToolButton:hover {"
-    " background: {{WORKSPACE_CONTEXT_MENU_MOUSE_MODE_TOGGLE_HOVER_BG}};"
-    "}"
-    "QToolButton:checked {"
-    " background: {{SURFACE_ACTIVE_TINT_BG}};"
-    " border: 1px solid {{WORKSPACE_CONTEXT_MENU_MOUSE_MODE_TOGGLE_CHECKED_EDGE}};"
-    "}")
-)
+def _mouse_mode_toggle_qss():
+    return theme_text("QWidget#pgMouseModeToggleRow {"
+        " background: transparent;"
+        "}"
+        "QToolButton {"
+        " border: 1px solid transparent;"
+        " border-radius: 5px;"
+        " background: transparent;"
+        " padding: 2px;"
+        " margin: 0px;"
+        "}"
+        "QToolButton:hover {"
+        " background: {{WORKSPACE_CONTEXT_MENU_MOUSE_MODE_TOGGLE_HOVER_BG}};"
+        "}"
+        "QToolButton:checked {"
+        " background: {{SURFACE_ACTIVE_TINT_BG}};"
+        " border: 1px solid {{WORKSPACE_CONTEXT_MENU_MOUSE_MODE_TOGGLE_CHECKED_EDGE}};"
+        "}")
 
-_INLINE_PANEL_QSS = (
-    theme_text("QWidget#pgContextInlinePanel {"
-    " background: transparent;"
-    "}"
-    "QLabel#pgContextInlineLabel {"
-    " color: {{SURFACE_DISABLED_TEXT}};"
-    " font-size: 12px;"
-    " font-weight: 600;"
-    " background: transparent;"
-    "}"
-    "QPushButton, QLineEdit, QToolButton {"
-    " border: 1px solid {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_PUSH_BUTTON_EDGE}};"
-    " border-radius: 8px;"
-    " background: {{SURFACE_PANEL_BG}};"
-    " color: {{SURFACE_SECONDARY_TEXT}};"
-    " padding: 0px 4px;"
-    "}"
-    "QPushButton:hover, QToolButton:hover {"
-    " background: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_PUSH_BUTTON_HOVER_BG}};"
-    "}"
-    "QToolButton:checked {"
-    " background: {{SURFACE_ACTIVE_TINT_BG}};"
-    " border-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_CHECKED_EDGE}};"
-    " color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_CHECKED_TEXT}};"
-    "}"
-    "QToolButton:disabled {"
-    " color: {{SURFACE_DISABLED_TEXT}};"
-    " background: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_DISABLED_BG}};"
-    " border-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_DISABLED_EDGE}};"
-    "}"
-    "QLineEdit {"
-    " color: {{SURFACE_BODY_TEXT}};"
-    " selection-background-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_LINE_EDIT_SELECTION_BG}};"
-    "}")
-)
+
+def _inline_panel_qss():
+    return theme_text("QWidget#pgContextInlinePanel {"
+        " background: transparent;"
+        "}"
+        "QLabel#pgContextInlineLabel {"
+        " color: {{SURFACE_DISABLED_TEXT}};"
+        " font-size: 12px;"
+        " font-weight: 600;"
+        " background: transparent;"
+        "}"
+        "QPushButton, QLineEdit, QToolButton {"
+        " border: 1px solid {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_PUSH_BUTTON_EDGE}};"
+        " border-radius: 8px;"
+        " background: {{SURFACE_PANEL_BG}};"
+        " color: {{SURFACE_SECONDARY_TEXT}};"
+        " padding: 0px 4px;"
+        "}"
+        "QPushButton:hover, QToolButton:hover {"
+        " background: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_PUSH_BUTTON_HOVER_BG}};"
+        "}"
+        "QToolButton:checked {"
+        " background: {{SURFACE_ACTIVE_TINT_BG}};"
+        " border-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_CHECKED_EDGE}};"
+        " color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_CHECKED_TEXT}};"
+        "}"
+        "QToolButton:disabled {"
+        " color: {{SURFACE_DISABLED_TEXT}};"
+        " background: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_DISABLED_BG}};"
+        " border-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_TOOL_BUTTON_DISABLED_EDGE}};"
+        "}"
+        "QLineEdit {"
+        " color: {{SURFACE_BODY_TEXT}};"
+        " selection-background-color: {{WORKSPACE_CONTEXT_MENU_INLINE_PANEL_LINE_EDIT_SELECTION_BG}};"
+        "}")
+
 
 
 def _sync_mouse_mode_toggle_buttons(buttons, current):
@@ -498,7 +513,7 @@ class _PgContextInlinePanel(QWidget):
         self.setObjectName("pgContextInlinePanel")
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAutoFillBackground(False)
-        self.setStyleSheet(_INLINE_PANEL_QSS)
+        set_themed_style(self, _inline_panel_qss)
         self._range_edits = []
 
         layout = QGridLayout(self)
@@ -548,11 +563,7 @@ class _PgContextInlinePanel(QWidget):
             if mode == _PG_MOUSE_MODE_ZOOM
             else "pgContextPanButton"
         )
-        button.setIcon(qta.icon(
-            _PG_MOUSE_MODE_ICONS[mode],
-            color=_PG_ICON_COLOR,
-            color_on=_PG_ICON_ACTIVE,
-        ))
+        button.setIcon(_mouse_mode_icon(mode))
         button.setIconSize(QSize(18, 18))
         button.setToolButtonStyle(Qt.ToolButtonIconOnly)
         button.setCheckable(True)
@@ -667,7 +678,7 @@ class _PgContextInlinePanel(QWidget):
         dash = QLabel("—", self)
         dash.setAlignment(Qt.AlignCenter)
         dash.setFixedWidth(_INLINE_MIDDLE_WIDTH)
-        dash.setStyleSheet(theme_text("background: transparent; color: {{SURFACE_DISABLED_TEXT}};"))
+        set_themed_style(dash, "background: transparent; color: {{SURFACE_DISABLED_TEXT}};")
 
         self._refresh_range_edits(axis, min_edit, max_edit)
         min_edit.editingFinished.connect(
@@ -828,18 +839,18 @@ class _PgContextInlinePanel(QWidget):
             pass
 
 
-_CUSTOM_ACTION_QSS = (
-    theme_text("QWidget#pgContextCustomActionButton { background: transparent; }"
-    "QToolButton#pgContextCustomActionMain {"
-    " border: 1px solid {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_EDGE}}; border-radius: 7px;"
-    " background: {{SURFACE_PANEL_BG}}; padding: 0px; }"
-    "QToolButton#pgContextCustomActionMain:hover {"
-    " border-color: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_HOVER_EDGE}}; background: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_HOVER_BG}}; }"
-    "QToolButton#pgContextCustomActionMain:disabled {"
-    " border-color: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_DISABLED_EDGE}}; background: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_DISABLED_BG}}; }"
-    "QToolButton#pgContextCustomActionCaret {"
-    " border: none; background: transparent; color: {{SURFACE_CAPTION_TEXT}}; padding: 0px; }")
-)
+def _custom_action_qss():
+    return theme_text("QWidget#pgContextCustomActionButton { background: transparent; }"
+        "QToolButton#pgContextCustomActionMain {"
+        " border: 1px solid {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_EDGE}}; border-radius: 7px;"
+        " background: {{SURFACE_PANEL_BG}}; padding: 0px; }"
+        "QToolButton#pgContextCustomActionMain:hover {"
+        " border-color: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_HOVER_EDGE}}; background: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_HOVER_BG}}; }"
+        "QToolButton#pgContextCustomActionMain:disabled {"
+        " border-color: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_DISABLED_EDGE}}; background: {{WORKSPACE_CONTEXT_MENU_CUSTOM_ACTION_MAIN_DISABLED_BG}}; }"
+        "QToolButton#pgContextCustomActionCaret {"
+        " border: none; background: transparent; color: {{SURFACE_CAPTION_TEXT}}; padding: 0px; }")
+
 
 
 class _PgCustomActionButton(QWidget):
@@ -853,7 +864,7 @@ class _PgCustomActionButton(QWidget):
         self.setObjectName("pgContextCustomActionButton")
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAutoFillBackground(False)
-        self.setStyleSheet(_CUSTOM_ACTION_QSS)
+        set_themed_style(self, _custom_action_qss)
         self._menu = menu
         self._controller = controller
         self._view_all_handler = view_all_handler
@@ -904,7 +915,7 @@ class _PgCustomActionButton(QWidget):
         label = _CUSTOM_ACTION_LABELS.get(self._action_id, "")
         handler = self._resolve(self._action_id)
         if icon_name:
-            self._main.setIcon(qta.icon(icon_name, color=_PG_ICON_COLOR))
+            self._main.setIcon(themed_qta(icon_name, _pg_icon_color))
             self._main.setText("")
         else:
             self._main.setText("+")
@@ -938,8 +949,7 @@ class _PgCustomActionButton(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         card = QFrame(host)
         card.setObjectName("pgContextActionListCard")
-        card.setStyleSheet(
-            theme_text("QFrame#pgContextActionListCard {"
+        set_themed_style(card, "QFrame#pgContextActionListCard {"
             " background: {{SURFACE_PANEL_BG}}; border: 1px solid {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_CARD_EDGE}};"
             " border-radius: 8px; }"
             "QToolButton { border: 1px solid transparent; border-radius: 6px;"
@@ -948,7 +958,6 @@ class _PgCustomActionButton(QWidget):
             "QToolButton:hover { background: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_HOVER_BG}}; }"
             "QToolButton:checked { color: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_CHECKED_TEXT}}; background: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_CHECKED_BG}}; }"
             "QToolButton:disabled { color: {{WORKSPACE_CONTEXT_MENU_ACTION_LIST_ITEM_DISABLED_TEXT}}; }")
-        )
         outer.addWidget(card)
         col = QVBoxLayout(card)
         col.setContentsMargins(6, 6, 6, 6)
@@ -959,7 +968,7 @@ class _PgCustomActionButton(QWidget):
             item.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             icon_name = _CUSTOM_ACTION_ICONS.get(action_id)
             if icon_name:
-                item.setIcon(qta.icon(icon_name, color=_PG_ICON_COLOR))
+                item.setIcon(themed_qta(icon_name, _pg_icon_color))
                 item.setIconSize(QSize(16, 16))
             item.setText(_CUSTOM_ACTION_LABELS.get(action_id, action_id))
             item.setCheckable(True)
@@ -1137,11 +1146,7 @@ def _add_mouse_mode_toggle_row(menu, controller):
 
     def _make_button(mode):
         label, _tip = _PG_MOUSE_MODE_LABELS[mode]
-        icon = qta.icon(
-            _PG_MOUSE_MODE_ICONS[mode],
-            color=_PG_ICON_COLOR,
-            color_on=_PG_ICON_ACTIVE,
-        )
+        icon = _mouse_mode_icon(mode)
         btn = QToolButton(row)
         btn.setIcon(icon)
         btn.setIconSize(QSize(18, 18))
@@ -1162,7 +1167,7 @@ def _add_mouse_mode_toggle_row(menu, controller):
     group.addButton(btn_pan)
 
     _sync_mouse_mode_toggle_buttons([btn_zoom, btn_pan], current)
-    row.setStyleSheet(_MOUSE_MODE_TOGGLE_QSS)
+    set_themed_style(row, _mouse_mode_toggle_qss)
 
     def _select_zoom(_checked=False):
         try:

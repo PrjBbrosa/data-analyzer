@@ -164,16 +164,22 @@ def effective_chip_levels(
 
 # Precision-Light tinted bands. Kept on the widget (dynamic stylesheet) so the
 # surface color follows the escalation level, not a global QSS property rule.
-_BAR_STYLE = {
-    "yellow": (
-        theme_text("#escalationBar { background: {{COCKPIT_ESCALATION_CAUTION_BG}}; border-top: 1px solid {{COCKPIT_ESCALATION_CAUTION_EDGE}}; }")
-    ),
-    "red": (
-        theme_text("#escalationBar { background: {{COCKPIT_ESCALATION_FAULT_BG}}; border-top: 1px solid {{COCKPIT_ESCALATION_FAULT_EDGE}}; }")
-    ),
-}
-_TEXT_COLOR = {"yellow": COCKPIT_COLORS["COCKPIT_ESCALATION_CAUTION_TEXT"], "red": COCKPIT_COLORS["COCKPIT_ESCALATION_FAULT_TEXT"]}
-_DOT_COLOR = {"yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"], "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"]}
+def _bar_style():
+    return {
+        "yellow": (
+            theme_text("#escalationBar { background: {{COCKPIT_ESCALATION_CAUTION_BG}}; border-top: 1px solid {{COCKPIT_ESCALATION_CAUTION_EDGE}}; }")
+        ),
+        "red": (
+            theme_text("#escalationBar { background: {{COCKPIT_ESCALATION_FAULT_BG}}; border-top: 1px solid {{COCKPIT_ESCALATION_FAULT_EDGE}}; }")
+        ),
+    }
+
+def _text_color():
+    return {"yellow": COCKPIT_COLORS["COCKPIT_ESCALATION_CAUTION_TEXT"], "red": COCKPIT_COLORS["COCKPIT_ESCALATION_FAULT_TEXT"]}
+
+def _dot_color():
+    return {"yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"], "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"]}
+
 
 
 class EscalationBar(QWidget):
@@ -354,12 +360,15 @@ class EscalationBar(QWidget):
         if top:
             self.details_requested.emit(top[0].source_chip)
 
+    def refresh_theme(self):
+        self._apply_level_style(self.property("level") or "off")
+
     def _apply_level_style(self, level: str) -> None:
-        self.setStyleSheet(_BAR_STYLE.get(level, ""))
-        dot = _DOT_COLOR.get(level, COCKPIT_COLORS["COCKPIT_LEVEL_OFF"])
+        self.setStyleSheet(_bar_style().get(level, ""))
+        dot = _dot_color().get(level, COCKPIT_COLORS["COCKPIT_LEVEL_OFF"])
         self._dot.setStyleSheet(
             f"background-color: {dot}; border-radius: 4px;"
         )
-        text = _TEXT_COLOR.get(level, SURFACE_COLORS["SURFACE_SECONDARY_TEXT"])
+        text = _text_color().get(level, SURFACE_COLORS["SURFACE_SECONDARY_TEXT"])
         self._message.setStyleSheet(f"color: {text};")
         self.setProperty("level", level)

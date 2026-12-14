@@ -25,6 +25,22 @@ def theme_text(template: str) -> str:
     return _TOKEN_RE.sub(lambda match: CONTROL_QSS_TOKENS[match.group(1)], template)
 
 
+def set_themed_style(widget, template):
+    """Install a widget-owned template or a zero-argument style builder."""
+    widget._tracelab_theme_style = template
+    refresh_themed_style(widget)
+
+
+def refresh_themed_style(widget) -> bool:
+    template = getattr(widget, "_tracelab_theme_style", None)
+    if template is None:
+        return False
+    stylesheet = template() if callable(template) else theme_text(template)
+    if widget.styleSheet() != stylesheet:
+        widget.setStyleSheet(stylesheet)
+    return True
+
+
 def theme_qcolor(color: str, alpha: int = 255) -> QColor:
     """Return ``QColor(color)`` with ``alpha`` (0–255) applied."""
     qcolor = QColor(color)

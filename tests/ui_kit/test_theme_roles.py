@@ -284,5 +284,5 @@ def test_motion_button_primary_chrome_reads_primary_keys(qapp, monkeypatch, key,
 def test_check_mark_icon_reads_the_check_mark_role():
     from mf4_analyzer.ui_kit import icons
 
-    spec = {key: color for key, _name, color in icons._ARROW_SPECS}
+    spec = {key: color for key, _name, color in icons._arrow_specs()}
     assert spec["ICON_CHECKBOX_CHECKED"] == active.CONTROL_ROLE_COLORS["CONTROL_CHECK_MARK"]

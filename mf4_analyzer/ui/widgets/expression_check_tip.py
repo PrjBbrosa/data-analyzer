@@ -6,7 +6,7 @@ from PyQt5.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 from ...ui_kit.dialog_geometry import move_in_screen
 from ...ui_kit.popup_shell import apply_popup_shell
 from ...ui_kit.themes.active import WORKSPACE_COLORS
-from ...ui_kit.theme_paint import theme_text
+from ...ui_kit.theme_paint import set_themed_style
 
 
 class ExpressionCheckTip(QWidget):
@@ -28,7 +28,7 @@ class ExpressionCheckTip(QWidget):
             label.setTextFormat(Qt.PlainText)
             label.setWordWrap(True)
             layout.addWidget(label)
-        self.body_label.setStyleSheet(theme_text("color: {{WORKSPACE_EXPRESSION_CHECK_TIP_HINT_TEXT}}; background: transparent; font-size: 12px;"))
+        set_themed_style(self.body_label, "color: {{WORKSPACE_EXPRESSION_CHECK_TIP_HINT_TEXT}}; background: transparent; font-size: 12px;")
 
     def show_message(self, title, body, state):
         self.title_label.setText(title)

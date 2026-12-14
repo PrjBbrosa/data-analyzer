@@ -8,7 +8,7 @@ from PyQt5.QtGui import QColor, QImage
 from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.ui.chart_stack.ultraview.compositor import (
-    BOARD_BG,
+    board_bg,
     BOARD_PADDING,
     TITLE_BAND,
     ComposeError,
@@ -334,7 +334,7 @@ def test_negative_column_card_is_present_in_export(qapp):
     assert slot[0] == metrics.padding
     assert slot[0] + slot[2] == image.width() - metrics.padding
     ink = 0
-    bg = BOARD_BG.rgb()
+    bg = board_bg().rgb()
     for y in range(slot[1], slot[1] + slot[3]):
         for x in range(slot[0], slot[0] + slot[2]):
             if image.pixel(x, y) != bg:

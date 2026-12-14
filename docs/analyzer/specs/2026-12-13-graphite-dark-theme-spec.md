@@ -33,12 +33,12 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 
 ## 3. 设计
 
-### 3.1 主题选择：启动时定一次，重启生效
+### 3.1 主题选择与运行中切换（2026-12-14 修订）
 
-- 沿用 T1 的 `mf4_analyzer/theme_choice.py` 登记主题 id；不再建第二份 registry。`ui_kit/themes/active.py` 首次读取时冻结并导出颜色组。现有八组为 `CONTROL_COLORS`、`SURFACE_COLORS`、`CONTROL_ICON_COLORS`、`VIEW_CHROME_COLORS`、`BATCH_COLORS`、`DBC_COLORS`、`EXPRESSION_COLORS`、`IMPORT_FEEDBACK_COLORS`。后续接入 UltraView 框架色、QSS 透明色、`PLOT_COLORS` 和 `APP_PALETTE`，保留现有消费者导入路径。
+- 沿用 `mf4_analyzer/theme_choice.py` 登记主题 id。`ui_kit/themes/active.py` 保留颜色组对象的身份，切换时原地更新。消费者在使用时读取颜色与调色板。
 - `app.py` 和 `acquisition_ui/__main__.py` 的 GUI 入口在导入 `ui_kit` 前调用 `select_theme(read_theme_preference())`。按有效值优先：`TRACELAB_THEME`（测试和探针）> QSettings `appearance/theme` > `precision_light`。未知值记 warning，跳过该来源；无有效值才用默认。不得逐键混用主题。
 - 消费者从 `active` 或其语义接口读取。独立进程验证实际启动时序，不能只搜入口文件的字符串顺序。
-- **不做**运行中热切换。全局 QSS 一变，所有控件都要 repolish；手绘缓存、图标缓存、画布 pen 也都要重建。代价和风险都高（参见 `docs/lessons-learned/test-mainwindow-must-be-owned.md` 记录的全量 repolish 拖慢问题）。
+- 保留冷启动选题优先级。工具栏 Logo 左侧的太阳／月亮按钮即时切换 Precision Light 与石墨，并保存偏好。全局 QSS、调色板、手绘控件及同进程 Cockpit 同步刷新。保留数据、缩放、选中、Pin 和未保存修改。 `TRACELAB_THEME` 仅决定启动主题。实施和验收见[主题热切换计划](../plans/2026-12-14-theme-hot-switch-plan.md)。
 - 读取偏好只用 `PyQt5.QtCore`。`tests/test_startup_import_boundary.py` 的禁入清单（pandas / asammdf / openpyxl / xlrd）保持不变。
 
 ### 3.2 语义键按用途命名
@@ -125,6 +125,9 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 - QSS 写死色值按 T0 同一口径从 954 降到 0；Python 可主题化的字面色归零，剩余项逐项归类。覆盖已接入 token 但用途错误的控件。
 - 浅色外观不变；石墨满足 §3.3–3.4，旧项目不增加非用户意图的颜色覆盖。
 - 启动仍只安装一次样式表；仅石墨增加应用调色板安装。颜色映射缓存按全部有效输入区分，不在逐点或每帧重复换算。`scripts/benchmark_timedomain_interaction.py --assert-standards` 两套主题均须通过，不放宽现有限制。
+- 切换耗时以 Cocoa 标准场景的五次全局 QSS 重装中位数为下界。本机 Cocoa 实测中位数为 1,370 ms（1,363–1,387 ms）。
+- 完整切换事务（2026-12-14 H8 实测，Cocoa @ dpr 2.0，H0 标准场景，每方向 5 次，两种启动主题各一轮）：中位数 1,655–1,688 ms，全部 25 个读数落在 1,633–1,694 ms。比 QSS 重装下界多约 300 ms（约 20%），这部分是控件钩子、图标和画布重着色。**门槛：完整事务中位数 ≤ 1,900 ms**，即实测值加约 12% 余量。超过门槛先查新增的 `refresh_theme` 钩子，不放宽门槛。耗时由全局 repolish 主导，截图盖层负责遮住这段时间。盖层移除前后的首帧对比见 H8 记录：没有白闪，也没有半新半旧的中间帧。
+- 切换不影响交互性能：`benchmark_timedomain_interaction.py --assert-standards` 两套主题的读数都不比 T9 差。`pan_settle` 超限（224/214 ms，门槛 150 ms）是 T9 已有的既有红，与切换无关，另行处理。
 
 ## 5. 首期范围外（写进用户文档）
 
@@ -134,7 +137,7 @@ QSS 模块化已经把模板拆成 65 个分片，主题值集中到了 `ui_kit/
 
 | # | 问题 | 结论 |
 | --- | --- | --- |
-| D1 | 入口放在哪，怎么生效 | 设置里加「外观：Precision Light / 石墨」，提示重启后生效。首期不跟随系统、不热切换 |
+| D1 | 入口放在哪，怎么生效 | 2026-12-14 修订。工具栏 Logo 左侧的太阳／月亮按钮即时切换并保存偏好。启动仍按 §3.1 选择主题。本期无系统外观联动。 |
 | D2 | 绘图区跟不跟着暗 | 跟着暗（`#202124`），这是选石墨的意义所在 |
 | D3 | 画布右键「复制图片」出来是什么底色 | 跟随屏幕（暗底）。需要白底图走批处理导出。以后如有需要，再加一个「复制为白底」选项 |
 | D4 | 旧项目里的自定义曲线颜色怎么处理 | 存储不动，显示时用 `display_color` 自动提亮。切回浅色后完全复原 |

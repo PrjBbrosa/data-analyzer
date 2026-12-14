@@ -10,6 +10,9 @@ Reference content lives next to each card and is also rendered as the badge
 hover tooltip (via ``help_tooltip_text`` / ``param_help_tooltip_text``) so the
 two surfaces cannot drift apart.
 """
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+from mf4_analyzer.ui_kit.themed_icon import themed_qta
+
 from PyQt5.QtCore import QPoint, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QFrame,
@@ -122,7 +125,8 @@ def param_help_tooltip_text():
 
 _MONO = '"SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", monospace'
 
-_QSS = f"""
+def _qss():
+    return f"""
 QFrame#exprHelpCard {{
     background-color: {SURFACE_COLORS['SURFACE_PANEL_BG']};
     border: 1px solid {SURFACE_COLORS['SURFACE_FIELD_EDGE']};
@@ -187,6 +191,7 @@ QToolButton#exprHelpClose:hover {{
 """
 
 
+
 class ReferenceHelpPopup(QWidget):
     """Frameless card shell: drag by the header, close with × or Esc.
 
@@ -212,7 +217,7 @@ class ReferenceHelpPopup(QWidget):
         # own QSS background, so a child frame has to paint it).
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
-        self.setStyleSheet(_QSS)
+        set_themed_style(self, _qss)
         self._build()
         self.resize(self.WIDTH, self.sizeHint().height())
 
@@ -244,7 +249,7 @@ class ReferenceHelpPopup(QWidget):
         self._close_btn.clicked.connect(self.close_card)
         try:
             import qtawesome as qta
-            self._close_btn.setIcon(qta.icon("mdi.close", color=WORKSPACE_COLORS["WORKSPACE_EXPRESSION_HELP_CLOSE_ICON"]))
+            self._close_btn.setIcon(themed_qta("mdi.close", lambda: WORKSPACE_COLORS["WORKSPACE_EXPRESSION_HELP_CLOSE_ICON"]))
             self._close_btn.setIconSize(QSize(13, 13))
         except Exception:
             # Same fallback as the quickref panel: a text glyph keeps the

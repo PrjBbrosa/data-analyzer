@@ -91,7 +91,7 @@ from mf4_analyzer.signal._envelope_cutils import (  # noqa: F401
     positions_envelope,  # re-exported via the pg_canvases shim + renderer monkeypatch seam
 )
 from mf4_analyzer.ui._axis_handle import (
-    PG_AXIS_NEUTRAL_COLOR,
+    pg_axis_neutral_color,
     PG_AXIS_NEUTRAL_WIDTH,
     PgAxisHandle,
 )
@@ -137,8 +137,9 @@ from mf4_analyzer.ui.pg_canvas import renderer as _renderer
 from mf4_analyzer.ui.pg_canvas.overlay_axes import OverlayAxisManager
 from mf4_analyzer.ui_kit.axis_metrics import pin_left_axes_to_common_width
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from .theme_refresh import recolor_axis_frame, recolor_curve, recolor_lines
 from mf4_analyzer.ui.axis_group_palette import axis_group_color
-from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color
+from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color, stored_curve_color
 from mf4_analyzer.ui.pg_canvas.native_axes import tag_axis_group
 from mf4_analyzer.ui.pg_canvas.quality import (
     QualityManager,
@@ -2421,7 +2422,7 @@ class TimeDomainCanvasPG(QWidget):
         vb = _ModifierWheelViewBox(owner_canvas=self)
         vb.setBorder(
             pg.mkPen(
-                color=PG_AXIS_NEUTRAL_COLOR,
+                color=pg_axis_neutral_color(),
                 width=PG_AXIS_NEUTRAL_WIDTH,
             )
         )
@@ -2473,7 +2474,7 @@ class TimeDomainCanvasPG(QWidget):
                 _apply_pg_axis_font(axis)
                 axis.setPen(
                     pg.mkPen(
-                        color=PG_AXIS_NEUTRAL_COLOR,
+                        color=pg_axis_neutral_color(),
                         width=PG_AXIS_NEUTRAL_WIDTH,
                     )
                 )
@@ -3832,6 +3833,38 @@ class TimeDomainCanvasPG(QWidget):
                 raise recovery_error from error
             raise
         self._layout_recovery_count += 1
+
+    def refresh_theme(self):
+        self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
+        # Neutral frames first; channel axes then take their tick text color.
+        for item in tuple(self._glw.ci.items):
+            if isinstance(item, pg.PlotItem):
+                recolor_axis_frame(item)
+        raster = self._dense_raster
+        had_raster = bool(raster.entries)
+        for key in tuple(raster.entries):
+            raster._remove_entry(key)
+        for key, _name, (axis, line) in self._channel_lines.composite_items():
+            row = self.channel_data.get(key)
+            if row is None:
+                continue
+            item = line.plot_data_item
+            color = stored_curve_color(item) or row[2]
+            recolor_curve(item, stored=color)
+            self._overlay_axes._apply_pg_axis_style(axis, color)
+        if had_raster:
+            raster.refresh_all(self._interaction_generation)
+        for line in self._overlay_axes._overlay_grid_lines:
+            recolor_lines((line,), "PLOT_SHARED_GRID_PEN", alpha=line.pen.color().alpha())
+        self._cursor.refresh_theme()
+        self._pinned_overlay.reproject()
+        self._project_remarks()
+        self._recheck_subplot_label_placement()
+        if self._empty_hint_item is not None:
+            self._empty_hint_item.setText(
+                self._empty_hint_text, color=PLOT_COLORS["PLOT_EMPTY_TEXT"], size="12pt",
+            )
+        self._glw.update()
 
     def show_empty_hint(self, text):
         """Replace the chart with a centered, non-interactive empty-state hint."""

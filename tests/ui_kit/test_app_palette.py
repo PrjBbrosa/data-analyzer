@@ -122,9 +122,9 @@ app = QApplication([])
 app.setStyle("Fusion")
 from mf4_analyzer.ui_kit import install_glass_tooltips, load_stylesheet
 from mf4_analyzer.ui_kit.app_palette import install_app_palette
-from mf4_analyzer.ui_kit.themes.active import APP_PALETTE
+from mf4_analyzer.ui_kit.themes.active import app_palette
 if MODE == "bare":
-    install_app_palette(app, APP_PALETTE)  # no application QSS at all
+    install_app_palette(app, app_palette())  # no application QSS at all
 else:
     load_stylesheet(app)
     install_glass_tooltips(app)

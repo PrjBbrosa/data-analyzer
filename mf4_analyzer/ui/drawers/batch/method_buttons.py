@@ -32,8 +32,8 @@ from ...widgets.compact_spinbox import CompactDoubleSpinBox, no_buttons
 from ...widgets.pill_switch import PillSwitch
 from ....ui_kit.control_style import (
     CONTROL_COLORS,
-    PAINTED_GROUPING_RADIO,
-    PAINTED_GROUPING_TITLE,
+    painted_grouping_radio,
+    painted_grouping_title,
     painted_semantic_hex,
     painted_state_hex,
 )
@@ -91,6 +91,20 @@ def _is_living(obj) -> bool:
         return obj is not None and not sip.isdeleted(obj)
     except RuntimeError:
         return False
+
+
+def _selection_style():
+    return SelectionIndicatorStyle(
+        fill=CONTROL_COLORS["CONTROL_ACCENT_SURFACE_TOP"],
+        fill_bottom=CONTROL_COLORS["CONTROL_ACCENT_WASH"],
+        hover_fill=CONTROL_COLORS["CONTROL_SELECT_HOVER_TOP"],
+        hover_fill_bottom=CONTROL_COLORS["CONTROL_SELECT_HOVER_BOTTOM"],
+        border=CONTROL_COLORS["CONTROL_ACCENT_HI"],
+        focus_border=CONTROL_COLORS["CONTROL_ACCENT"],
+        disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
+        disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
+        radius=5,
+    )
 
 
 class MethodButtonGroup(QWidget):
@@ -280,17 +294,7 @@ class MethodButtonGroup(QWidget):
             self,
             buttons=buttons,
             duration_name="selection_navigation",
-            style=SelectionIndicatorStyle(
-                fill=CONTROL_COLORS["CONTROL_ACCENT_SURFACE_TOP"],
-                fill_bottom=CONTROL_COLORS["CONTROL_ACCENT_WASH"],
-                hover_fill=CONTROL_COLORS["CONTROL_SELECT_HOVER_TOP"],
-                hover_fill_bottom=CONTROL_COLORS["CONTROL_SELECT_HOVER_BOTTOM"],
-                border=CONTROL_COLORS["CONTROL_ACCENT_HI"],
-                focus_border=CONTROL_COLORS["CONTROL_ACCENT"],
-                disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
-                disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
-                radius=5,
-            ),
+            style=_selection_style,
         )
         self._indicator = helper
         helper.set_motion_policy(self._motion_policy)
@@ -589,8 +593,8 @@ class _GroupingCard(QPushButton):
         painter.setPen(QColor(painted_state_hex(
             enabled=enabled,
             checked=False,
-            accent=PAINTED_GROUPING_TITLE,
-            idle=PAINTED_GROUPING_TITLE,
+            accent=painted_grouping_title(),
+            idle=painted_grouping_title(),
             disabled_idle=CONTROL_COLORS["CONTROL_TEXT_MUTED"],
         )))
         painter.drawText(tag_rect, Qt.AlignCenter, tag)
@@ -669,21 +673,21 @@ class _GroupingCard(QPushButton):
         radio_ink = painted_state_hex(
             enabled=enabled,
             checked=checked,
-            accent=PAINTED_GROUPING_RADIO,
+            accent=painted_grouping_radio(),
             idle=BATCH_COLORS["BATCH_GROUPING_RADIO_IDLE"],
             disabled_checked=CONTROL_COLORS["CONTROL_ACCENT_LINE_SOFT"],
         )
         title_ink = painted_state_hex(
             enabled=enabled,
             checked=checked,
-            accent=PAINTED_GROUPING_TITLE,
+            accent=painted_grouping_title(),
             idle=BATCH_COLORS["BATCH_GROUPING_TITLE_IDLE"],
         )
         formula_ink = painted_state_hex(
             enabled=enabled,
             checked=True,
-            accent=PAINTED_GROUPING_TITLE,
-            idle=PAINTED_GROUPING_TITLE,
+            accent=painted_grouping_title(),
+            idle=painted_grouping_title(),
             disabled_checked=CONTROL_COLORS["CONTROL_TEXT_MUTED"],
             disabled_idle=CONTROL_COLORS["CONTROL_TEXT_MUTED"],
         )

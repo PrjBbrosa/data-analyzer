@@ -160,6 +160,52 @@ def test_toolbar_mode_zone_keeps_symmetric_divider_gaps_and_fixed_height(qtbot, 
     assert tb._mode_active_dots["fft"].isVisible()
 
 
+def test_toolbar_theme_toggle_keeps_its_square_under_the_icon_role_qss(qtbot, qapp):
+    """The role QSS min-size replaces setFixedSize on polish; sizeHint holds 28 px."""
+    from PyQt5.QtWidgets import QToolButton
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    tb = Toolbar()
+    qtbot.addWidget(tb)
+    tb.resize(1440, 44)
+    tb.show()
+    qtbot.wait(20)
+    toggle = tb.findChild(QToolButton, "toolbarThemeToggle")
+    assert toggle.property("role") == "icon"
+    assert (toggle.width(), toggle.height()) == (28, 28)
+    assert toggle.geometry().right() < tb._logo_label.mapTo(
+        toggle.parentWidget(), tb._logo_label.rect().topLeft()).x()
+
+
+def test_toolbar_checked_segment_size_follows_the_click(qtbot, qapp):
+    """:checked adds a border, so the newly checked segment must be re-measured.
+
+    Without a repolish on the mode change the old segment kept the checked size
+    and the new one its unchecked size until a global repolish (theme switch)
+    moved them, so the same screen rendered differently before and after.
+    """
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    tb = Toolbar()
+    qtbot.addWidget(tb)
+    tb.resize(1440, 44)
+    tb.show()
+    qtbot.wait(20)
+    checked_size = tb.btn_mode_time.size()
+    unchecked_size = tb.btn_mode_fft.size()
+    assert checked_size != unchecked_size
+
+    tb.btn_mode_fft.click()
+    qtbot.wait(20)
+
+    assert tb.btn_mode_fft.size() == checked_size
+    assert tb.btn_mode_time.size() == unchecked_size
+
+
 def test_toolbar_mode_zone_recenters_when_top_actions_change(qtbot, qapp):
     """Future additions on either side must rebalance the mirrored hosts."""
     from PyQt5.QtWidgets import QPushButton

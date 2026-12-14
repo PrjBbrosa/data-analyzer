@@ -185,6 +185,9 @@ class PreviewStore(QObject):
         self._enforce_budget()
         return True
 
+    def references(self) -> tuple[UltraViewRef, ...]:
+        return tuple(self._records)
+
     def get(self, ref: UltraViewRef) -> PreviewRecord | None:
         return self._records.get(ref)
 

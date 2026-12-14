@@ -26,7 +26,8 @@ from mf4_analyzer.ui_kit.popup_shell import apply_popup_shell
 from mf4_analyzer.ui_kit.control_style import CONTROL_HEIGHTS
 from mf4_analyzer.ui_kit.widgets import SearchField
 from ....ui_kit.themes.active import BATCH_COLORS
-from ....ui_kit.theme_paint import theme_text
+from ....ui_kit.theme_paint import set_themed_style
+from ....ui_kit.themed_icon import themed_glyph
 
 
 # Signal names are code identifiers; a monospace face lines up the ``_xds16`` /
@@ -38,9 +39,15 @@ _MONO = '"SF Mono","Menlo",monospace'
 # integer neighbour and matches the repo's existing px-based rules.
 _MONO_PX = "12px"
 
-_ARROW_REST = QColor(BATCH_COLORS["BATCH_SIGNAL_PICKER_ARROW_REST"])
-_ARROW_HOVER = QColor(BATCH_COLORS["BATCH_SIGNAL_PICKER_ARROW_HOVER"])
-_ARROW_DISABLED = QColor(BATCH_COLORS["BATCH_SIGNAL_PICKER_ARROW_DISABLED"])
+def _arrow_rest():
+    return QColor(BATCH_COLORS["BATCH_SIGNAL_PICKER_ARROW_REST"])
+
+def _arrow_hover():
+    return QColor(BATCH_COLORS["BATCH_SIGNAL_PICKER_ARROW_HOVER"])
+
+def _arrow_disabled():
+    return QColor(BATCH_COLORS["BATCH_SIGNAL_PICKER_ARROW_DISABLED"])
+
 
 
 class _TriggerFrame(QFrame):
@@ -124,13 +131,15 @@ class _ArrowButton(QPushButton):
         key = (self._expanded, self._hovered, enabled)
         icon = self._icon_cache.get(key)
         if icon is None:
+            # Cache the state's icon, not its pixels: a themed glyph repaints
+            # in the running theme, so the cache needs no theme in its key.
             color = (
-                _ARROW_HOVER if enabled and self._hovered
-                else _ARROW_REST if enabled
-                else _ARROW_DISABLED
+                _arrow_hover if enabled and self._hovered
+                else _arrow_rest if enabled
+                else _arrow_disabled
             )
             factory = Icons.chevron_up if self._expanded else Icons.chevron_down
-            icon = factory(color)
+            icon = themed_glyph(factory, color)
             self._icon_cache[key] = icon
         self.setIcon(icon)
 
@@ -173,14 +182,14 @@ class SignalPickerPopup(QWidget):
     # sunken grey — that grey (#eef2f7) sat darker than even the *disabled*
     # global input fill, so users read the resting trigger as read-only.
     _TRIGGER_REST_QSS = (
-        theme_text("#SignalPickerTrigger {border:1px solid {{SURFACE_FIELD_EDGE}}; border-radius:7px;"
+        "#SignalPickerTrigger {border:1px solid {{SURFACE_FIELD_EDGE}}; border-radius:7px;"
         " background:{{SURFACE_PANEL_BG}};}"
         "#SignalPickerTrigger:hover {background:{{BATCH_SIGNAL_PICKER_TRIGGER_HOVER_BG}};"
-        " border-color:{{SURFACE_FIELD_HOVER_EDGE}};}")
+        " border-color:{{SURFACE_FIELD_HOVER_EDGE}};}"
     )
     _TRIGGER_ACTIVE_QSS = (
-        theme_text("#SignalPickerTrigger {border:2px solid {{BATCH_SIGNAL_PICKER_TRIGGER_EDGE}}; border-radius:7px;"
-        " background:{{SURFACE_PANEL_BG}};}")
+        "#SignalPickerTrigger {border:2px solid {{BATCH_SIGNAL_PICKER_TRIGGER_EDGE}}; border-radius:7px;"
+        " background:{{SURFACE_PANEL_BG}};}"
     )
     # Disabled skin — same recipe as QLineEdit:disabled in style.qss. Applied
     # explicitly from _apply_trigger_style() rather than left to a bare
@@ -188,8 +197,8 @@ class SignalPickerPopup(QWidget):
     # its own, and a QFrame disabled mid-expand must not keep showing the
     # blue focus ring.
     _TRIGGER_DISABLED_QSS = (
-        theme_text("#SignalPickerTrigger {border:1px solid {{SURFACE_HAIRLINE}}; border-radius:7px;"
-        " background:{{SURFACE_MUTED_FILL}};}")
+        "#SignalPickerTrigger {border:1px solid {{SURFACE_HAIRLINE}}; border-radius:7px;"
+        " background:{{SURFACE_MUTED_FILL}};}"
     )
     _TRIGGER_REST_MARGINS = (8, 0, 4, 0)
     _TRIGGER_ACTIVE_MARGINS = (7, 0, 3, 0)
@@ -198,16 +207,16 @@ class SignalPickerPopup(QWidget):
     # signal name and disabled text never re-measures the elision budget
     # against a different font.  Only the colour differs.
     _SUMMARY_QSS = (
-        theme_text("#SignalPickerSummary {background:transparent; border:none;"
-        " color:{{BATCH_SIGNAL_PICKER_SUMMARY_TEXT}}; font-family:") + _MONO + ";"
-        " font-size:" + _MONO_PX + theme_text(";}"
-        "#SignalPickerSummary:disabled {color:{{SURFACE_DISABLED_TEXT}};}")
+        "#SignalPickerSummary {background:transparent; border:none;"
+        " color:{{BATCH_SIGNAL_PICKER_SUMMARY_TEXT}}; font-family:" + _MONO + ";"
+        " font-size:" + _MONO_PX + ";}"
+        "#SignalPickerSummary:disabled {color:{{SURFACE_DISABLED_TEXT}};}"
     )
     _SUMMARY_PLACEHOLDER_QSS = (
-        theme_text("#SignalPickerSummary {background:transparent; border:none;"
-        " color:{{SURFACE_CAPTION_TEXT}}; font-family:") + _MONO + ";"
-        " font-size:" + _MONO_PX + theme_text(";}"
-        "#SignalPickerSummary:disabled {color:{{SURFACE_DISABLED_TEXT}};}")
+        "#SignalPickerSummary {background:transparent; border:none;"
+        " color:{{SURFACE_CAPTION_TEXT}}; font-family:" + _MONO + ";"
+        " font-size:" + _MONO_PX + ";}"
+        "#SignalPickerSummary:disabled {color:{{SURFACE_DISABLED_TEXT}};}"
     )
 
     def __init__(
@@ -267,10 +276,11 @@ class SignalPickerPopup(QWidget):
         self._overflow_label = QLabel(self._trigger)
         self._overflow_label.setObjectName("SignalPickerOverflow")
         self._overflow_label.setAlignment(Qt.AlignCenter)
-        self._overflow_label.setStyleSheet(
-            theme_text("#SignalPickerOverflow {color:{{BATCH_SIGNAL_PICKER_OVERFLOW_TEXT}}; background:{{BATCH_SIGNAL_PICKER_OVERFLOW_BG}};"
+        set_themed_style(
+            self._overflow_label,
+            "#SignalPickerOverflow {color:{{BATCH_SIGNAL_PICKER_OVERFLOW_TEXT}}; background:{{BATCH_SIGNAL_PICKER_OVERFLOW_BG}};"
             " border:1px solid {{BATCH_SIGNAL_PICKER_OVERFLOW_EDGE}}; border-radius:6px; padding:3px 7px;"
-            " font-family:") + _MONO + "; font-size:11px; font-weight:600;}"
+            " font-family:" + _MONO + "; font-size:11px; font-weight:600;}",
         )
         self._overflow_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self._overflow_label.hide()
@@ -279,11 +289,9 @@ class SignalPickerPopup(QWidget):
         self._arrow_button = _ArrowButton(self._trigger)
         self._arrow_button.setObjectName("SignalPickerArrow")
         self._arrow_button.setToolTip("展开信号列表")
-        self._arrow_button.setStyleSheet(
-            theme_text("#SignalPickerArrow {border:none; border-radius:6px;"
+        set_themed_style(self._arrow_button, "#SignalPickerArrow {border:none; border-radius:6px;"
             " background:transparent; padding:0;}"
             "#SignalPickerArrow:hover {background:{{SURFACE_SUBTLE_BG}};}")
-        )
         self._arrow_button.clicked.connect(self._toggle_popup)
         self._trigger_layout.addWidget(self._arrow_button)
         outer.addWidget(self._trigger, 1)
@@ -316,10 +324,8 @@ class SignalPickerPopup(QWidget):
         self._surface = QFrame(self._popup)
         self._surface.setObjectName("SignalPickerSurface")
         self._surface.setAttribute(Qt.WA_StyledBackground, True)
-        self._surface.setStyleSheet(
-            theme_text("#SignalPickerSurface {background:{{SURFACE_PANEL_BG}}; border:1px solid {{SURFACE_STRONG_HAIRLINE}};"
+        set_themed_style(self._surface, "#SignalPickerSurface {background:{{SURFACE_PANEL_BG}}; border:1px solid {{SURFACE_STRONG_HAIRLINE}};"
             " border-radius:9px;}")
-        )
         shell_lay.addWidget(self._surface)
 
         pop_lay = QVBoxLayout(self._surface)
@@ -348,25 +354,24 @@ class SignalPickerPopup(QWidget):
         # Names are middle-elided to the popup width instead (same treatment
         # as the collapsed summary), with the full name on the tooltip.
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self._list.setStyleSheet(
-            theme_text("#SignalPickerList {border:none; background:transparent;"
+        set_themed_style(
+            self._list,
+            "#SignalPickerList {border:none; background:transparent;"
             " outline:none;}"
             "#SignalPickerList::item {border-radius:5px;}"
             "#SignalPickerList::item:hover {background:{{BATCH_SIGNAL_PICKER_LIST_ITEM_HOVER_BG}};}"
             "#SignalPickerList QCheckBox {background:transparent;"
             " color:{{BATCH_SIGNAL_PICKER_LIST_TEXT}}; spacing:8px; padding:2px 7px;"
-            " font-family:") + _MONO + "; font-size:" + _MONO_PX + theme_text(";}"
-            "#SignalPickerList QCheckBox:disabled {color:{{BATCH_SIGNAL_PICKER_LIST_DISABLED_TEXT}};}")
+            " font-family:" + _MONO + "; font-size:" + _MONO_PX + ";}"
+            "#SignalPickerList QCheckBox:disabled {color:{{BATCH_SIGNAL_PICKER_LIST_DISABLED_TEXT}};}",
         )
         pop_lay.addWidget(self._list, 1)
 
         self._empty_label = QLabel("无匹配信号", self._surface)
         self._empty_label.setObjectName("SignalPickerEmpty")
         self._empty_label.setAlignment(Qt.AlignCenter)
-        self._empty_label.setStyleSheet(
-            theme_text("#SignalPickerEmpty {color:{{BATCH_SIGNAL_PICKER_EMPTY_TEXT}}; background:transparent;"
+        set_themed_style(self._empty_label, "#SignalPickerEmpty {color:{{BATCH_SIGNAL_PICKER_EMPTY_TEXT}}; background:transparent;"
             " padding:14px 8px;}")
-        )
         self._empty_label.hide()
         pop_lay.addWidget(self._empty_label)
 
@@ -377,15 +382,13 @@ class SignalPickerPopup(QWidget):
         self._notice = QWidget(self._surface)
         self._notice.setObjectName("SignalPickerNotice")
         self._notice.setAttribute(Qt.WA_StyledBackground, True)
-        self._notice.setStyleSheet(
-            theme_text("#SignalPickerNotice {background:{{BATCH_SIGNAL_PICKER_NOTICE_BG}};"
+        set_themed_style(self._notice, "#SignalPickerNotice {background:{{BATCH_SIGNAL_PICKER_NOTICE_BG}};"
             " border-top:1px solid {{BATCH_SIGNAL_PICKER_NOTICE_EDGE}};}"
             "#SignalPickerNoticeText {color:{{BATCH_SIGNAL_PICKER_NOTICE_TEXT}}; background:transparent;}"
             "#SignalPickerNotice QPushButton {border:1px solid {{BATCH_SIGNAL_PICKER_NOTICE_BUTTON_EDGE}};"
             " background:{{BATCH_SIGNAL_PICKER_NOTICE_BUTTON_BG}}; color:{{BATCH_SIGNAL_PICKER_NOTICE_TEXT}}; padding:3px 8px;"
             " border-radius:5px;}"
             "#SignalPickerNotice QPushButton:hover {background:{{BATCH_SIGNAL_PICKER_NOTICE_BUTTON_HOVER_BG}};}")
-        )
         notice_lay = QHBoxLayout(self._notice)
         notice_lay.setContentsMargins(10, 7, 10, 7)
         notice_lay.setSpacing(8)
@@ -409,8 +412,7 @@ class SignalPickerPopup(QWidget):
         self._foot = QWidget(self._surface)
         self._foot.setObjectName("SignalPickerFoot")
         self._foot.setAttribute(Qt.WA_StyledBackground, True)
-        self._foot.setStyleSheet(
-            theme_text("#SignalPickerFoot {background:{{SURFACE_SECTION_BG}};"
+        set_themed_style(self._foot, "#SignalPickerFoot {background:{{SURFACE_SECTION_BG}};"
             " border-top:1px solid {{BATCH_SIGNAL_PICKER_FOOT_EDGE}};}"
             "#SignalPickerFootStats {color:{{BATCH_SIGNAL_PICKER_FOOT_STATS_TEXT}}; background:transparent;}"
             "#SignalPickerFoot QPushButton {border:none; background:transparent;"
@@ -418,7 +420,6 @@ class SignalPickerPopup(QWidget):
             "#SignalPickerFoot QPushButton:hover {background:{{BATCH_SIGNAL_PICKER_FOOT_HOVER_BG}};}"
             "#SignalPickerFoot QPushButton:disabled {color:{{BATCH_SIGNAL_PICKER_FOOT_DISABLED_TEXT}};"
             " background:transparent;}")
-        )
         foot_lay = QHBoxLayout(self._foot)
         foot_lay.setContentsMargins(10, 7, 10, 7)
         foot_lay.setSpacing(10)
@@ -586,17 +587,17 @@ class SignalPickerPopup(QWidget):
             # Disabled always wins, even mid-expand/focus: a locked panel
             # (BatchSheet.lock_editing) must not keep showing the blue
             # active ring underneath the greyed-out contents.
-            self._trigger.setStyleSheet(self._TRIGGER_DISABLED_QSS)
+            set_themed_style(self._trigger, self._TRIGGER_DISABLED_QSS)
             self._trigger.setCursor(Qt.ArrowCursor)
             self._trigger_layout.setContentsMargins(*self._TRIGGER_REST_MARGINS)
             return
         self._trigger.setCursor(Qt.PointingHandCursor)
         active = self._expanded or self._trigger.hasFocus()
         if active:
-            self._trigger.setStyleSheet(self._TRIGGER_ACTIVE_QSS)
+            set_themed_style(self._trigger, self._TRIGGER_ACTIVE_QSS)
             self._trigger_layout.setContentsMargins(*self._TRIGGER_ACTIVE_MARGINS)
         else:
-            self._trigger.setStyleSheet(self._TRIGGER_REST_QSS)
+            set_themed_style(self._trigger, self._TRIGGER_REST_QSS)
             self._trigger_layout.setContentsMargins(*self._TRIGGER_REST_MARGINS)
 
     def _reset_search(self) -> None:
@@ -913,7 +914,7 @@ class SignalPickerPopup(QWidget):
         if placeholder == self._summary_is_placeholder:
             return
         self._summary_is_placeholder = placeholder
-        self._summary_label.setStyleSheet(
+        set_themed_style(self._summary_label,
             self._SUMMARY_PLACEHOLDER_QSS if placeholder else self._SUMMARY_QSS
         )
 

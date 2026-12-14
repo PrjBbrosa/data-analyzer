@@ -25,7 +25,7 @@ from PyQt5.QtGui import (
     QRadialGradient,
 )
 
-from mf4_analyzer.ui_kit.themes.active import DECORATIVE_EFFECTS
+from mf4_analyzer.ui_kit.themes.active import decorative_effects
 from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
 from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
@@ -61,19 +61,37 @@ from .preview_store import PreviewStore
 TITLE_BAND = 36
 MAX_EXPORT_EDGE = 8192
 MAX_EXPORT_PIXELS = 16_000_000
-BOARD_BG = QColor(titanium_color("canvas"))
-BOARD_BG_DEEP = QColor(titanium_color("canvas_deep"))
-CARD_BG = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_BG"], 118)
-CARD_BORDER = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_EDGE"], 166)
-CARD_FOOTER_WASH = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_FOOTER_WASH"], 126)
-TITLE_COLOR = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_TITLE"])
-MUTED_COLOR = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_MUTED_TEXT"])
-PLACEHOLDER_BG = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_PLACEHOLDER_BG"])
-STATUS_COLORS = {
-    STATUS_STALE: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_STALE_TEXT"]),
-    STATUS_MISSING: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_MISSING_TEXT"]),
-    STATUS_ORPHANED: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_ORPHANED_TEXT"]),
-}
+def board_bg():
+    return QColor(titanium_color("canvas"))
+
+def board_bg_deep():
+    return QColor(titanium_color("canvas_deep"))
+
+def card_bg():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_BG"], 118)
+
+def card_border():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_EDGE"], 166)
+
+def card_footer_wash():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_FOOTER_WASH"], 126)
+
+def title_color():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_TITLE"])
+
+def muted_color():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_MUTED_TEXT"])
+
+def placeholder_bg():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_PLACEHOLDER_BG"])
+
+def status_colors():
+    return {
+        STATUS_STALE: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_STALE_TEXT"]),
+        STATUS_MISSING: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_MISSING_TEXT"]),
+        STATUS_ORPHANED: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_ORPHANED_TEXT"]),
+    }
+
 STATUS_TEXT = {
     STATUS_STALE: "源已变化",
     STATUS_MISSING: "尚无可用结果",
@@ -251,7 +269,7 @@ def compose_board(
     if image.isNull():
         raise ComposeError("allocation_failed", f"无法分配 {width}×{height} 合成图")
     image.setDevicePixelRatio(1.0)
-    image.fill(BOARD_BG)
+    image.fill(board_bg())
     painter = QPainter(image)
     try:
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -292,7 +310,7 @@ def _draw_board(painter, board, records, statuses, factor: int, *, title: bool) 
         font.setPixelSize(max(12, 16 * factor))
         font.setBold(True)
         painter.setFont(font)
-        painter.setPen(TITLE_COLOR)
+        painter.setPen(title_color())
         painter.drawText(
             QRect(
                 BOARD_PADDING * factor,
@@ -363,12 +381,12 @@ def _draw_export_canvas(painter: QPainter, width: int, height: int) -> None:
     """
     # Graphite exports the flat board fill: no gradient wash or glow (spec §3.3),
     # matching the live CanvasHost backdrop.
-    if not DECORATIVE_EFFECTS:
-        painter.fillRect(0, 0, width, height, BOARD_BG)
+    if not decorative_effects():
+        painter.fillRect(0, 0, width, height, board_bg())
     else:
         gradient = QLinearGradient(0, 0, width, height)
-        gradient.setColorAt(0.0, BOARD_BG)
-        gradient.setColorAt(1.0, BOARD_BG_DEEP)
+        gradient.setColorAt(0.0, board_bg())
+        gradient.setColorAt(1.0, board_bg_deep())
         painter.fillRect(0, 0, width, height, gradient)
         for center_x, center_y, radius, color in (
             (width * 0.16, height * 0.04, max(width, height) * 0.46,
@@ -400,11 +418,11 @@ def _draw_export_canvas(painter: QPainter, width: int, height: int) -> None:
 
 def _draw_slot(painter, board, slot, ref, records, statuses, factor: int) -> None:
     x, y, w, h = slot
-    painter.setPen(QPen(CARD_BORDER, max(1, factor)))
-    painter.setBrush(CARD_BG)
+    painter.setPen(QPen(card_border(), max(1, factor)))
+    painter.setBrush(card_bg())
     painter.drawRoundedRect(x, y, w, h, 4 * factor, 4 * factor)
     if ref is None:
-        painter.setPen(MUTED_COLOR)
+        painter.setPen(muted_color())
         font = QFont()
         font.setPixelSize(max(10, 12 * factor))
         painter.setFont(font)
@@ -416,7 +434,7 @@ def _draw_slot(painter, board, slot, ref, records, statuses, factor: int) -> Non
     footer_h = CARD_FOOTER_HEIGHT * factor if board.show_sources else 0
     if board.show_titles:
         _draw_header(painter, ref, record, status, x, y, w, header_h, factor)
-        painter.fillRect(x + 8 * factor, y + header_h - 3 * factor, 36 * factor, 2 * factor, TITLE_COLOR)
+        painter.fillRect(x + 8 * factor, y + header_h - 3 * factor, 36 * factor, 2 * factor, title_color())
     else:
         _draw_status_only(painter, status, x, y, w, header_h, factor)
     image_y = y + header_h
@@ -437,7 +455,7 @@ def _draw_header(painter, ref, record, status, x, y, w, h, factor) -> None:
     font = QFont()
     font.setPixelSize(max(10, 12 * factor))
     painter.setFont(font)
-    painter.setPen(TITLE_COLOR)
+    painter.setPen(title_color())
     painter.drawText(
         QRect(x + 8 * factor, y, w - 16 * factor, h),
         Qt.AlignVCenter | Qt.AlignLeft,
@@ -451,7 +469,7 @@ def _draw_status_only(painter, status, x, y, w, h, factor) -> None:
 
 
 def _draw_status_chip(painter, status, x, y, w, h, factor) -> None:
-    color = STATUS_COLORS.get(status)
+    color = status_colors().get(status)
     if color is not None:
         painter.fillRect(
             x + w - 14 * factor,
@@ -466,7 +484,7 @@ def _draw_status_chip(painter, status, x, y, w, h, factor) -> None:
     font = QFont()
     font.setPixelSize(max(9, 11 * factor))
     painter.setFont(font)
-    painter.setPen(STATUS_COLORS.get(status, MUTED_COLOR))
+    painter.setPen(status_colors().get(status, muted_color()))
     painter.drawText(
         QRect(x + 8 * factor, y, w - 16 * factor, h),
         Qt.AlignVCenter | Qt.AlignRight,
@@ -475,14 +493,14 @@ def _draw_status_chip(painter, status, x, y, w, h, factor) -> None:
 
 
 def _draw_footer(painter, ref, record, x, y, w, h, factor) -> None:
-    painter.fillRect(x + 1 * factor, y, w - 2 * factor, h, CARD_FOOTER_WASH)
+    painter.fillRect(x + 1 * factor, y, w - 2 * factor, h, card_footer_wash())
     summary = getattr(record, "source_summary", "") if record is not None else ""
     section = SECTION_LABELS_ZH.get(ref.section, ref.section)
     text = str(summary or section)
     font = QFont()
     font.setPixelSize(max(9, 11 * factor))
     painter.setFont(font)
-    painter.setPen(MUTED_COLOR)
+    painter.setPen(muted_color())
     painter.drawText(
         QRect(x + 8 * factor, y, w - 16 * factor, h),
         Qt.AlignVCenter | Qt.AlignLeft,
@@ -496,11 +514,11 @@ def _draw_preview(painter, record, status, x, y, w, h, factor) -> None:
     image = getattr(record, "image", None) if record is not None else None
     usable = PreviewStore.image_valid(image) and status != STATUS_MISSING
     if not usable:
-        painter.fillRect(x, y, w, h, PLACEHOLDER_BG)
+        painter.fillRect(x, y, w, h, placeholder_bg())
         font = QFont()
         font.setPixelSize(max(10, 12 * factor))
         painter.setFont(font)
-        painter.setPen(MUTED_COLOR)
+        painter.setPen(muted_color())
         painter.drawText(
             QRect(x, y, w, h),
             Qt.AlignCenter,

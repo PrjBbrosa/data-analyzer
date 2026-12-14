@@ -21,19 +21,19 @@ from PyQt5.QtGui import (
 )
 from PyQt5.QtWidgets import QFrame, QWidget
 
-from mf4_analyzer.ui_kit.themes.active import DECORATIVE_EFFECTS
+from mf4_analyzer.ui_kit.themes.active import decorative_effects
 
 from .chrome_common import (
-    UV_BRAND,
-    UV_BRAND_DEEP,
-    UV_CANVAS,
-    UV_CANVAS_DEEP,
-    UV_DOT,
-    UV_GLOW_MIST,
-    UV_GLOW_SELECTED,
-    UV_GLOW_TEAL,
-    UV_GRID,
-    UV_SELECTED,
+    uv_brand,
+    uv_brand_deep,
+    uv_canvas,
+    uv_canvas_deep,
+    uv_dot,
+    uv_glow_mist,
+    uv_glow_selected,
+    uv_glow_teal,
+    uv_grid,
+    uv_selected,
     _set_flag,
 )
 
@@ -239,6 +239,9 @@ class CanvasHost(QFrame):
                 self.set_overlay_geometry(key, overlay.geometry())
         self.reassert_stacking()
 
+    def refresh_theme(self):
+        self._invalidate_canvas_background()
+
     def paintEvent(self, event) -> None:  # noqa: N802
         """Paint the cached UltraView canvas beneath all Qt children."""
         painter = QPainter(self)
@@ -263,21 +266,21 @@ class CanvasHost(QFrame):
             max(1, int(round(height * dpr))),
         )
         background.setDevicePixelRatio(dpr)
-        background.fill(UV_CANVAS)
+        background.fill(uv_canvas())
         painter = QPainter(background)
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(0.0, 0.0, float(width), float(height))
 
         # Graphite keeps the flat canvas fill: no gradient wash or glow (spec §3.3).
-        if DECORATIVE_EFFECTS:
+        if decorative_effects():
             base = QLinearGradient(rect.topLeft(), rect.bottomRight())
-            base.setColorAt(0.0, UV_CANVAS)
-            base.setColorAt(1.0, UV_CANVAS_DEEP)
+            base.setColorAt(0.0, uv_canvas())
+            base.setColorAt(1.0, uv_canvas_deep())
             painter.fillRect(rect, base)
             for center, radius, color in (
-                (QPointF(width * 0.16, height * 0.04), max(width, height) * 0.46, UV_GLOW_TEAL),
-                (QPointF(width * 0.88, height * 0.09), max(width, height) * 0.42, UV_GLOW_SELECTED),
-                (QPointF(width * 0.64, height * 1.04), max(width, height) * 0.48, UV_GLOW_MIST),
+                (QPointF(width * 0.16, height * 0.04), max(width, height) * 0.46, uv_glow_teal()),
+                (QPointF(width * 0.88, height * 0.09), max(width, height) * 0.42, uv_glow_selected()),
+                (QPointF(width * 0.64, height * 1.04), max(width, height) * 0.48, uv_glow_mist()),
             ):
                 glow = QRadialGradient(center, radius)
                 glow.setColorAt(0.0, color)
@@ -286,7 +289,7 @@ class CanvasHost(QFrame):
                 glow.setColorAt(1.0, edge)
                 painter.fillRect(rect, glow)
 
-        key = (UV_CANVAS.name(), UV_DOT.rgba(), dpr)
+        key = (uv_canvas().name(), uv_dot().rgba(), dpr)
         if self._dot_tile is None or self._dot_tile_key != key:
             pitch = max(1, int(round(_DOT_PITCH_PX * dpr)))
             tile = QPixmap(pitch, pitch)
@@ -294,14 +297,14 @@ class CanvasHost(QFrame):
             tile.fill(Qt.transparent)
             dots = QPainter(tile)
             dots.setPen(Qt.NoPen)
-            dots.setBrush(UV_DOT)
+            dots.setBrush(uv_dot())
             dots.drawRect(10, 10, 2, 2)
             dots.end()
             self._dot_tile = tile
             self._dot_tile_key = key
         painter.drawTiledPixmap(QRectF(rect), self._dot_tile)
 
-        grid_pen = QPen(UV_GRID)
+        grid_pen = QPen(uv_grid())
         grid_pen.setWidthF(1.0)
         painter.setPen(grid_pen)
         coarse_pitch = _DOT_PITCH_PX * 5
@@ -310,7 +313,7 @@ class CanvasHost(QFrame):
         for y in range(0, height + 1, coarse_pitch):
             painter.drawLine(0, y, width, y)
 
-        if DECORATIVE_EFFECTS:
+        if decorative_effects():
             horizon = QPainterPath(QPointF(0.0, height * 0.15))
             horizon.cubicTo(
                 width * 0.18, height * 0.10, width * 0.25, height * 0.20, width * 0.42, height * 0.14
@@ -319,7 +322,7 @@ class CanvasHost(QFrame):
                 width * 0.58, height * 0.08, width * 0.73, height * 0.20, float(width), height * 0.12
             )
             horizon_gradient = QLinearGradient(0.0, 0.0, float(width), 0.0)
-            for stop, color in ((0.0, UV_BRAND), (0.55, UV_SELECTED), (1.0, UV_BRAND_DEEP)):
+            for stop, color in ((0.0, uv_brand()), (0.55, uv_selected()), (1.0, uv_brand_deep())):
                 faint = QColor(color)
                 faint.setAlpha(36)
                 horizon_gradient.setColorAt(stop, faint)

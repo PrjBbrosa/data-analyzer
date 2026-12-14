@@ -41,8 +41,12 @@ _LOD_FULL = "full"
 _LOD_COMPACT = "compact"
 _LOD_MINIMAL = "minimal"
 _KNOWN_LODS = {_LOD_FULL, _LOD_COMPACT, _LOD_MINIMAL}
-_SELECTION_COLOR = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LAYER_SELECTION"])
-_GUIDE_COLOR = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LAYER_SELECTION"], 185)
+def _selection_color():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LAYER_SELECTION"])
+
+def _guide_color():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LAYER_SELECTION"], 185)
+
 
 
 @dataclass(frozen=True)
@@ -312,7 +316,7 @@ class AuthorPaintLayer(QWidget):
         model: AuthorLayerModel,
         metrics: GridMetrics,
     ) -> None:
-        pen = QPen(_GUIDE_COLOR)
+        pen = QPen(_guide_color())
         pen.setWidthF(1.0)
         pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
@@ -331,7 +335,7 @@ class AuthorPaintLayer(QWidget):
         visible = [QPointF(*point) for point in points if point is not None]
         if len(visible) < 2:
             return
-        draft_pen = QPen(_GUIDE_COLOR)
+        draft_pen = QPen(_guide_color())
         draft_pen.setWidthF(2.0)
         draft_pen.setCapStyle(Qt.RoundCap)
         draft_pen.setJoinStyle(Qt.RoundJoin)
@@ -358,7 +362,7 @@ class AuthorPaintLayer(QWidget):
         path = shape_path(model.draft_shape, rect)
         if path.isEmpty():
             return
-        pen = QPen(_GUIDE_COLOR)
+        pen = QPen(_guide_color())
         pen.setWidthF(1.5)
         pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
@@ -384,7 +388,7 @@ class AuthorPaintLayer(QWidget):
         for point in points[1:]:
             path.lineTo(point)
         if self._live_stroke_role == "overlay":
-            pen = QPen(_GUIDE_COLOR)
+            pen = QPen(_guide_color())
             pen.setWidthF(2.0)
             pen.setStyle(Qt.DashLine)
             pen.setCapStyle(Qt.RoundCap)
@@ -439,7 +443,7 @@ class AuthorPaintLayer(QWidget):
         model: AuthorLayerModel,
         metrics: GridMetrics,
     ) -> None:
-        pen = QPen(_SELECTION_COLOR)
+        pen = QPen(_selection_color())
         pen.setWidthF(1.5)
         if model.lod == _LOD_COMPACT:
             pen.setStyle(Qt.DashLine)
@@ -453,7 +457,7 @@ class AuthorPaintLayer(QWidget):
             if rect.width() > 0.0 and rect.height() > 0.0:
                 painter.drawRect(rect)
         if model.text_handle_boxes:
-            painter.setBrush(_SELECTION_COLOR)
+            painter.setBrush(_selection_color())
             for box in model.text_handle_boxes:
                 pixel = board_box_to_pixels(box, metrics, origin_offset=model.origin_offset)
                 if pixel is None:

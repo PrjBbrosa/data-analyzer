@@ -23,9 +23,9 @@ from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 
-_HINT_TEXT_COLOR = PLOT_COLORS["PLOT_HINT_TEXT"]
-_HINT_FILL = theme_qcolor(PLOT_COLORS["PLOT_HINT_FILL"], 220)
-_HINT_BORDER_COLOR = PLOT_COLORS["PLOT_HINT_EDGE"]
+def _hint_fill():
+    return theme_qcolor(PLOT_COLORS["PLOT_HINT_FILL"], 220)
+
 # Above every plotted curve/image so the hint is never painted under data that
 # happens to still be on the plot when the hint goes up.
 _HINT_Z = 1000
@@ -35,9 +35,9 @@ def make_hint_item() -> pg.TextItem:
     """Build the centred grey hint label (text filled in by the caller)."""
     hint = pg.TextItem(
         '',
-        color=_HINT_TEXT_COLOR,
-        fill=pg.mkBrush(_HINT_FILL),
-        border=pg.mkPen(_HINT_BORDER_COLOR, width=1),
+        color=PLOT_COLORS["PLOT_HINT_TEXT"],
+        fill=pg.mkBrush(_hint_fill()),
+        border=pg.mkPen(PLOT_COLORS["PLOT_HINT_EDGE"], width=1),
         anchor=(0.5, 0.5),
     )
     hint.setZValue(_HINT_Z)
@@ -107,6 +107,14 @@ class EmptyHintOverlay:
                 pass
         self._publish()
         self.reposition()
+
+    def refresh_theme(self) -> None:
+        if self._item is None:
+            return
+        self._item.fill = pg.mkBrush(_hint_fill())
+        self._item.border = pg.mkPen(PLOT_COLORS["PLOT_HINT_EDGE"], width=1)
+        self._item.setColor(PLOT_COLORS["PLOT_HINT_TEXT"])
+        self._item.update()
 
     def reposition(self, *_args) -> None:
         if self._item is None or not self._text:

@@ -21,34 +21,78 @@ from ....ui_kit.themes.active import ULTRAVIEW_COLORS
 from ....ui_kit.theme_paint import theme_qcolor
 
 
-UV_CANVAS = QColor(titanium_color("canvas"))
-UV_CANVAS_DEEP = QColor(titanium_color("canvas_deep"))
-UV_DOT = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_DOT"], 43)
-UV_GRID = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GRID"], 26)
-UV_GLOW_TEAL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_BRAND"], 28)
-UV_GLOW_SELECTED = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_SELECTED"], 22)
-UV_GLOW_MIST = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_MIST"], 18)
-UV_PAPER = QColor(titanium_color("surface_solid"))
-UV_BRAND = QColor(titanium_color("brand"))
-UV_BRAND_DEEP = QColor(titanium_color("brand_deep"))
-UV_SELECTED = QColor(titanium_color("selected"))
-UV_SELECTED_INK = QColor(titanium_color("selected_ink"))
-UV_SELECTED_WASH = QColor(titanium_color("selected_wash"))
-UV_DANGER = QColor(titanium_color("danger"))
-UV_WASH = QColor(titanium_color("surface_tint"))
-UV_LINE = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE"], 59)
-UV_LINE_STRONG = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE_STRONG"], 94)
-UV_FROST = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_FROST"], 118)
-UV_INK = QColor(titanium_color("ink"))
-UV_MUTED = QColor(titanium_color("muted"))
-UV_PRESENTATION_ICON = UV_SELECTED
+def uv_canvas():
+    return QColor(titanium_color("canvas"))
+
+def uv_canvas_deep():
+    return QColor(titanium_color("canvas_deep"))
+
+def uv_dot():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_DOT"], 43)
+
+def uv_grid():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GRID"], 26)
+
+def uv_glow_teal():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_BRAND"], 28)
+
+def uv_glow_selected():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_SELECTED"], 22)
+
+def uv_glow_mist():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_MIST"], 18)
+
+def uv_paper():
+    return QColor(titanium_color("surface_solid"))
+
+def uv_brand():
+    return QColor(titanium_color("brand"))
+
+def uv_brand_deep():
+    return QColor(titanium_color("brand_deep"))
+
+def uv_selected():
+    return QColor(titanium_color("selected"))
+
+def uv_selected_ink():
+    return QColor(titanium_color("selected_ink"))
+
+def uv_selected_wash():
+    return QColor(titanium_color("selected_wash"))
+
+def uv_danger():
+    return QColor(titanium_color("danger"))
+
+def uv_wash():
+    return QColor(titanium_color("surface_tint"))
+
+def uv_line():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE"], 59)
+
+def uv_line_strong():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE_STRONG"], 94)
+
+def uv_frost():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_FROST"], 118)
+
+def uv_ink():
+    return QColor(titanium_color("ink"))
+
+def uv_muted():
+    return QColor(titanium_color("muted"))
+
+def uv_presentation_icon():
+    return uv_selected()
+
 # Compatibility seam for the card module.  Keep only this import alias while
 # widgets moves to the role palette; all paint decisions above use ``UV_*``.
-ULTRAVIEW_MUTED = UV_MUTED
+def ultraview_muted():
+    return uv_muted()
+
 
 def _ultraview_icon_color(*, active: bool) -> QColor:
     """Rest icons stay muted; current-tool / open-panel icons pick up selected blue."""
-    return QColor(UV_SELECTED if active else UV_MUTED)
+    return QColor(uv_selected() if active else uv_muted())
 
 def _repolish(widget: QWidget) -> None:
     """Refresh QSS after a dynamic-property state change."""

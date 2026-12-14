@@ -159,9 +159,9 @@ def test_compare_row_has_bar_chrome_like_time_dock(page):
     row = page._compare_row
     # No longer translucent (that suppressed any background fill).
     assert not row.testAttribute(Qt.WA_TranslucentBackground)
-    from mf4_analyzer.ui.analysis_section_page import _COMPARE_ROW_QSS
-    assert "#fbfcff" in _COMPARE_ROW_QSS
-    assert "border-top" in _COMPARE_ROW_QSS
+    from mf4_analyzer.ui.analysis_section_page import _compare_row_qss
+    assert "#fbfcff" in _compare_row_qss()
+    assert "border-top" in _compare_row_qss()
 
 
 @pytest.mark.parametrize(

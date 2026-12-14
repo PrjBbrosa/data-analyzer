@@ -39,8 +39,8 @@ def _isolated_settings(path):
 
 def _child(args):
     _isolated_settings(args.preferences)
-    from PyQt5.QtCore import QPoint, QTimer
-    from PyQt5.QtWidgets import QApplication, QLabel, QMainWindow, QToolButton, QWidget
+    from PyQt5.QtCore import QTimer
+    from PyQt5.QtWidgets import QApplication, QMainWindow, QToolButton, QWidget
 
     original_exec = QApplication.exec_
 
@@ -50,7 +50,7 @@ def _child(args):
 
         def capture():
             from mf4_analyzer.theme_choice import active_theme_name, read_theme_preference
-            from mf4_analyzer.ui_kit.themes.active import THEME_ID
+            from mf4_analyzer.ui_kit.themes.active import theme_id
 
             windows = [w for w in app.topLevelWidgets() if isinstance(w, QMainWindow) and w.isVisible()]
             if not windows:
@@ -69,24 +69,18 @@ def _child(args):
             y = round(6 * dpr)
             fill = Counter(image.pixelColor(x, y).name()
                            for x in range(image.width() // 4, 3 * image.width() // 4)).most_common(1)[0][0]
-            report = {"theme": THEME_ID, "platform": app.platformName(), "dpr": dpr,
+            report = {"theme": theme_id(), "platform": app.platformName(), "dpr": dpr,
                       "panel_pixel": fill, "saved_before": read_theme_preference()}
             if args.selection:
-                button = window.findChild(QToolButton, "surfaceAppearanceSettings")
-                menu = button.menu()
-                action = next(a for a in menu.actions() if a.data() == args.selection)
+                from mf4_analyzer.ui_kit.motion import POLICY_OFF
+
+                window.toolbar.set_motion_policy(POLICY_OFF)
+                button = window.findChild(QToolButton, "toolbarThemeToggle")
                 before = app.styleSheet()
-                action.trigger()
-                report.update(saved_after=read_theme_preference(), same_sheet=before == app.styleSheet(),
-                              same_theme=THEME_ID == active_theme_name(),
-                              summary=menu.findChild(QLabel, "appearanceThemeSummary").text().splitlines())
-                menu.popup(button.mapToGlobal(QPoint(0, 0)))
-                app.processEvents()
-                menu_path = args.output_dir / f"{args.case}-menu.png"
-                if not menu.isVisible() or not menu.grab().save(str(menu_path)):
-                    app.exit(3)
-                    return
-                menu.hide()
+                button.click()
+                report.update(saved_after=read_theme_preference(),
+                              changed_sheet=before != app.styleSheet(),
+                              theme_after=active_theme_name())
             output = args.output_dir
             capture_path = output / f"{args.case}-{args.entry}.png"
             if not window.grab().save(str(capture_path)):
@@ -152,7 +146,7 @@ def _matrix(args):
                 assert data["theme"] == expected, (case, entry, data)
                 assert data["panel_pixel"] == EXPECTED_PANEL[entry][expected], (case, entry, data)
                 if selection:
-                    assert data["saved_after"] == selection and data["same_sheet"] and data["same_theme"], data
+                    assert data["saved_after"] == selection and data["changed_sheet"] and data["theme_after"] == selection, data
                 results.append({"case": case, "entry": entry, **data})
     (args.output_dir / "report.json").write_text(
         json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

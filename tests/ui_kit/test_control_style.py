@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from PyQt5.QtGui import QPalette
 from PyQt5.QtWidgets import QApplication, QPushButton
 
 from mf4_analyzer.ui_kit.control_style import (
@@ -162,6 +163,11 @@ def test_stylesheet_merges_control_and_icon_tokens_without_api_churn(monkeypatch
 
         def setProperty(self, name, value):
             captured[name] = value
+
+        def palette(self):
+            # load_stylesheet keeps the Fusion palette to restore on a switch
+            # back to Precision Light.
+            return QPalette()
 
     monkeypatch.setattr(stylesheet, "ensure_icon_cache", lambda: {key: f"/tmp/{key}.png" for key in QSS_ICON_KEYS})
     monkeypatch.setattr(stylesheet, "install_combo_popup_shell", lambda app: None)

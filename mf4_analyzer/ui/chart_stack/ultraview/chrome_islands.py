@@ -6,6 +6,8 @@ placement.
 """
 from __future__ import annotations
 
+from functools import partial
+
 import qtawesome as qta
 from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QFont
@@ -19,11 +21,12 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph, themed_qta
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 
 from .chrome_common import (
-    UV_MUTED,
-    UV_PRESENTATION_ICON,
+    uv_muted,
+    uv_presentation_icon,
     _ElidedLabel,
     _InlineNameEditor,
     _icon_button,
@@ -73,7 +76,7 @@ class BoardIsland(QFrame):
         self._menu = _icon_button(
             self,
             object_name="ultraViewBoardMenuButton",
-            icon=Icons.chevron_down(UV_MUTED),
+            icon=themed_glyph(Icons.chevron_down, uv_muted),
             tooltip="切换或管理 Board",
             accessible_name="切换或管理当前 Board",
         )
@@ -82,7 +85,7 @@ class BoardIsland(QFrame):
         self._add = _icon_button(
             self,
             object_name="ultraViewBoardAddButton",
-            icon=Icons.ultraview_add(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_add, uv_muted),
             tooltip="新建 Board",
             accessible_name="新建 Board",
         )
@@ -131,7 +134,7 @@ class BoardIsland(QFrame):
         """Project overlay-open chrome without making the chevron checkable."""
         active = bool(opened)
         _set_flag(self._menu, "panelOpen", active)
-        self._menu.setIcon(Icons.chevron_down(_ultraview_icon_color(active=active)))
+        self._menu.setIcon(themed_glyph(Icons.chevron_down, partial(_ultraview_icon_color, active=active)))
 
     def begin_inline_rename(self) -> None:
         """Overlay a line edit on the name; commit emits ``rename_requested``."""
@@ -208,7 +211,7 @@ class GlobalIsland(QFrame):
         self._display = _icon_button(
             self,
             object_name="ultraViewGlobalDisplayButton",
-            icon=Icons.ultraview_display(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_display, uv_muted),
             tooltip="显示标题和来源",
             accessible_name="显示标题和来源",
         )
@@ -218,7 +221,7 @@ class GlobalIsland(QFrame):
         self._export = _icon_button(
             self,
             object_name="ultraViewGlobalExportButton",
-            icon=Icons.export(UV_MUTED),
+            icon=themed_glyph(Icons.export, uv_muted),
             tooltip="复制或导出 Board",
             accessible_name="复制或导出 Board",
         )
@@ -228,7 +231,7 @@ class GlobalIsland(QFrame):
         self._presentation = _icon_button(
             self,
             object_name="ultraViewGlobalPresentationButton",
-            icon=Icons.ultraview_presentation(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_presentation, uv_muted),
             tooltip="进入演示",
             accessible_name="进入演示",
         )
@@ -256,6 +259,12 @@ class GlobalIsland(QFrame):
         self._export.setVisible(bool(visible))
         self.updateGeometry()
 
+    def refresh_theme(self):
+        active = next((name for name, button in (("display", self._display),
+                                                ("export", self._export)) if button.isChecked()), None)
+        self.set_active_panel(active)
+        self._sync_presentation(self._presentation.isChecked())
+
     def set_active_panel(self, panel_id: str | None) -> None:
         key = str(panel_id or "")
         for name, button in (("display", self._display), ("export", self._export)):
@@ -266,14 +275,12 @@ class GlobalIsland(QFrame):
             _set_flag(button, "panelOpen", is_open)
             _set_flag(button, "modeActive", False)
             _set_flag(button, "active", False)
-        self._display.setIcon(
-            Icons.ultraview_display(
-                UV_PRESENTATION_ICON if key == "display" else UV_MUTED
-            )
-        )
-        self._export.setIcon(
-            Icons.export(UV_PRESENTATION_ICON if key == "export" else UV_MUTED)
-        )
+        self._display.setIcon(themed_glyph(
+            Icons.ultraview_display, uv_presentation_icon if key == "display" else uv_muted,
+        ))
+        self._export.setIcon(themed_glyph(
+            Icons.export, uv_presentation_icon if key == "export" else uv_muted,
+        ))
 
     def sizeHint(self) -> QSize:  # noqa: N802
         visible = [
@@ -301,11 +308,9 @@ class GlobalIsland(QFrame):
         if self._presentation.property("role") != role:
             self._presentation.setProperty("role", role)
             _repolish(self._presentation)
-        self._presentation.setIcon(
-            Icons.ultraview_presentation(
-                UV_PRESENTATION_ICON if checked else UV_MUTED
-            )
-        )
+        self._presentation.setIcon(themed_glyph(
+            Icons.ultraview_presentation, uv_presentation_icon if checked else uv_muted,
+        ))
         if not checked:
             self._presentation.setDown(False)
         self._presentation.setToolTip("退出演示" if checked else "进入演示")
@@ -332,7 +337,7 @@ class NavigationIsland(QFrame):
         self._overview = _icon_button(
             self,
             object_name="ultraViewNavOverviewButton",
-            icon=Icons.ultraview_overview(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_overview, uv_muted),
             tooltip="查看整板概览",
             accessible_name="查看整板概览",
         )
@@ -341,7 +346,7 @@ class NavigationIsland(QFrame):
         self._zoom_out = _icon_button(
             self,
             object_name="ultraViewNavZoomOutButton",
-            icon=Icons.ultraview_zoom_out(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_zoom_out, uv_muted),
             tooltip="缩小画布",
             accessible_name="缩小画布",
         )
@@ -360,7 +365,7 @@ class NavigationIsland(QFrame):
         self._zoom_in = _icon_button(
             self,
             object_name="ultraViewNavZoomInButton",
-            icon=Icons.ultraview_zoom_in(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_zoom_in, uv_muted),
             tooltip="放大画布",
             accessible_name="放大画布",
         )
@@ -369,7 +374,7 @@ class NavigationIsland(QFrame):
         self._fit = _icon_button(
             self,
             object_name="ultraViewNavFitButton",
-            icon=Icons.ultraview_fit(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_fit, uv_muted),
             tooltip="适应内容：只缩放画布，不改卡片；最高 300%",
             accessible_name="适应内容：只缩放画布，不改卡片；最高 300%",
         )
@@ -378,12 +383,20 @@ class NavigationIsland(QFrame):
         self._reset = _icon_button(
             self,
             object_name="ultraViewNavResetButton",
-            icon=Icons.ultraview_reset_zoom(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_reset_zoom, uv_muted),
             tooltip="恢复 100% 缩放",
             accessible_name="恢复 100% 缩放",
         )
         self._reset.clicked.connect(self.zoom_reset_requested)
         layout.addWidget(self._reset, 0)
+
+    def refresh_theme(self):
+        ink = uv_muted()
+        self._overview.setIcon(Icons.ultraview_overview(ink))
+        self._zoom_out.setIcon(Icons.ultraview_zoom_out(ink))
+        self._zoom_in.setIcon(Icons.ultraview_zoom_in(ink))
+        self._fit.setIcon(Icons.ultraview_fit(ink))
+        self._reset.setIcon(Icons.ultraview_reset_zoom(ink))
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(*DEFAULT_NAVIGATION_ISLAND_SIZE)
@@ -426,7 +439,7 @@ class StatusIsland(QFrame):
         self._quickref = _icon_button(
             self,
             object_name="ultraViewStatusHelpButton",
-            icon=Icons.ultraview_help(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_help, uv_muted),
             tooltip="操作速查",
             accessible_name="打开 UltraView 操作速查",
         )
@@ -497,11 +510,11 @@ class CardContextIsland(QFrame):
         self._stale = False
         self._fit_enabled = False
         for action, object_name, icon, tooltip in (
-            ("open", "ultraViewContextOpenButton", qta.icon("fa5s.external-link-alt", color=UV_MUTED), "打开原 View"),
-            ("sync", "ultraViewContextSyncButton", qta.icon("fa5s.sync-alt", color=UV_MUTED), "同步到最新预览"),
-            ("focus", "ultraViewContextFocusButton", qta.icon("fa5s.expand", color=UV_MUTED), "临时放大预览"),
-            ("fit", "ultraViewContextFitButton", qta.icon("fa5s.vector-square", color=UV_MUTED), self._FIT_TOOLTIP),
-            ("more", "ultraViewContextMoreButton", qta.icon("fa5s.ellipsis-v", color=UV_MUTED), "更多卡片操作"),
+            ("open", "ultraViewContextOpenButton", themed_qta("fa5s.external-link-alt", uv_muted), "打开原 View"),
+            ("sync", "ultraViewContextSyncButton", themed_qta("fa5s.sync-alt", uv_muted), "同步到最新预览"),
+            ("focus", "ultraViewContextFocusButton", themed_qta("fa5s.expand", uv_muted), "临时放大预览"),
+            ("fit", "ultraViewContextFitButton", themed_qta("fa5s.vector-square", uv_muted), self._FIT_TOOLTIP),
+            ("more", "ultraViewContextMoreButton", themed_qta("fa5s.ellipsis-v", uv_muted), "更多卡片操作"),
         ):
             button = _icon_button(
                 self,

@@ -3,6 +3,7 @@ import json
 import logging
 import os
 from contextlib import nullcontext
+from functools import partial
 
 import qtawesome as qta
 from PyQt5.QtCore import (
@@ -20,6 +21,7 @@ from ..blf_dbc_library import default_set_name
 from ..io.import_diagnostics import summarize_import_notice
 from ..ui_kit.control_style import CONTROL_QSS_TOKENS
 from ..ui_kit.icons import Icons
+from ..ui_kit.themed_icon import themed_qta
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
@@ -40,11 +42,17 @@ NAVIGATOR_DEFAULT_EXPANDED_WIDTH = 288
 #: How long the import badge stays highlighted after a notice folds into it.
 _BADGE_FLASH_MS = 450
 # tone -> (icon, color, base tooltip). Grey is the long-standing look.
-_IMPORT_BADGE = {
-    "warn": ("mdi6.alert-circle-outline", IMPORT_FEEDBACK_COLORS["IMPORT_BADGE_WARN_INK"], "导入提示"),
-    "info": ("mdi6.information", IMPORT_FEEDBACK_COLORS["IMPORT_INFO_INK"], "导入说明"),
-    "none": ("mdi6.information-outline", IMPORT_FEEDBACK_COLORS["IMPORT_BADGE_IDLE_INK"], "导入详情"),
-}
+def _import_badge():
+    return {
+        "warn": ("mdi6.alert-circle-outline", IMPORT_FEEDBACK_COLORS["IMPORT_BADGE_WARN_INK"], "导入提示"),
+        "info": ("mdi6.information", IMPORT_FEEDBACK_COLORS["IMPORT_INFO_INK"], "导入说明"),
+        "none": ("mdi6.information-outline", IMPORT_FEEDBACK_COLORS["IMPORT_BADGE_IDLE_INK"], "导入详情"),
+    }
+
+
+def _import_badge_ink(tone):
+    return _import_badge()[tone][1]
+
 
 
 class _DbcChip(QToolButton):
@@ -112,7 +120,7 @@ def _dbc_chip_icon(state, automatic):
         painter.setBrush(QColor(color))
         painter.drawEllipse(1, 3, 6, 6)
     if automatic:
-        icon = qta.icon("mdi6.lightning-bolt", color=DBC_COLORS["DBC_FILE_AUTO_INK"])
+        icon = themed_qta("mdi6.lightning-bolt", lambda: DBC_COLORS["DBC_FILE_AUTO_INK"])
         painter.drawPixmap(width - 12, 0, icon.pixmap(QSize(12, 12)))
     painter.end()
     return QIcon(pixmap), size
@@ -162,7 +170,7 @@ class _FileRow(QFrame):
         top.addWidget(self._lbl_name, stretch=1)
         self._btn_import_details = QToolButton(self)
         self._btn_import_details.setObjectName("fileRowImportDetails")
-        self._btn_import_details.setIcon(qta.icon("mdi6.information-outline", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_IMPORT_DETAILS_ICON"]))
+        self._btn_import_details.setIcon(themed_qta("mdi6.information-outline", lambda: WORKSPACE_COLORS["WORKSPACE_FILE_ROW_IMPORT_DETAILS_ICON"]))
         self._btn_import_details.setIconSize(QSize(16, 16))
         self._btn_import_details.setFixedSize(24, 24)
         self._btn_import_details.setProperty("role", "icon")
@@ -344,21 +352,21 @@ class _FileRow(QFrame):
         target = self._attachment_target or "当前 View"
         if not self._attachment_available:
             state = "unavailable"
-            icon = qta.icon("mdi6.plus", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACH_UNAVAILABLE_ICON"])
+            icon = themed_qta("mdi6.plus", lambda: WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACH_UNAVAILABLE_ICON"])
             tooltip = "没有可接收的 View；请先选择目标 View"
             accessible = tooltip
             enabled = False
             attachment_text = ""
         elif total and attached_count == total:
             state = "attached"
-            icon = qta.icon("mdi6.check", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACHED_ICON"])
+            icon = themed_qta("mdi6.check", lambda: WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACHED_ICON"])
             tooltip = f"已加入 {target}"
             accessible = tooltip
             enabled = False
             attachment_text = ""
         else:
             state = "partial" if attached_count else "available"
-            icon = qta.icon("mdi6.plus", color=WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACH_ICON"])
+            icon = themed_qta("mdi6.plus", lambda: WORKSPACE_COLORS["WORKSPACE_FILE_ROW_ATTACH_ICON"])
             missing = total - attached_count
             if attached_count:
                 attachment_text = f"已加入 {attached_count}/{total} 轨"
@@ -382,12 +390,17 @@ class _FileRow(QFrame):
     def _on_close_clicked(self):
         self.close_requested.emit(self._rows_key)
 
+    def refresh_theme(self):
+        self._refresh_import_state()
+        self._refresh_dbc_chip()
+        self._refresh_attachment_status()
+
     def _refresh_import_state(self):
         """Tint the import badge from this card's sources (see notice plan)."""
         notice = summarize_import_notice(
             getattr(fd, "source_metadata", {}) or {} for fd in self._fds)
         self._import_notice = notice
-        icon, color, label = _IMPORT_BADGE[notice.tone]
+        icon, _color, label = _import_badge()[notice.tone]
         if notice.tone != "none":
             tooltip = f"{label}：{notice.summary}"
         elif notice.unknown:
@@ -395,7 +408,7 @@ class _FileRow(QFrame):
         else:
             tooltip = label
         button = self._btn_import_details
-        button.setIcon(qta.icon(icon, color=color))
+        button.setIcon(themed_qta(icon, partial(_import_badge_ink, notice.tone)))
         button.setToolTip(tooltip)
         button.setAccessibleName(tooltip.replace("\n", "；"))
         button.setProperty("importState", notice.tone)
@@ -1379,9 +1392,11 @@ class FileNavigator(QWidget):
         )
         enabled = any(flags)
         count = sum(1 for flag in flags if flag)
-        self.btn_auto_attach.setIcon(qta.icon(
+        ink_key = ("WORKSPACE_FILE_AUTO_ATTACH_ON_ICON" if enabled
+                   else "WORKSPACE_FILE_AUTO_ATTACH_OFF_ICON")
+        self.btn_auto_attach.setIcon(themed_qta(
             "mdi.link-variant" if enabled else "mdi.link-variant-off",
-            color=WORKSPACE_COLORS["WORKSPACE_FILE_AUTO_ATTACH_ON_ICON"] if enabled else WORKSPACE_COLORS["WORKSPACE_FILE_AUTO_ATTACH_OFF_ICON"],
+            partial(WORKSPACE_COLORS.__getitem__, ink_key),
         ))
         tooltip = (
             f"已启用 {count} 项文件范围跟随 · 点击调整"

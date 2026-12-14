@@ -24,7 +24,6 @@ from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 
 _ANNOTATION_CURSOR = None
-_REMARK_DOT_COLOR = PLOT_COLORS["PLOT_REMARK_DOT"]
 # Click tolerance (scene px) around a label's anchor point, used when the
 # cursor is near a label but not over any of its scene items.
 _LABEL_HIT_RADIUS_PX = 12
@@ -162,8 +161,8 @@ class RemarkArtist:
             x=[point.x],
             y=[point.y],
             size=8,
-            pen=pg.mkPen(_REMARK_DOT_COLOR, width=1.5),
-            brush=pg.mkBrush(_REMARK_DOT_COLOR),
+            pen=pg.mkPen(PLOT_COLORS["PLOT_REMARK_DOT"], width=1.5),
+            brush=pg.mkBrush(PLOT_COLORS["PLOT_REMARK_DOT"]),
             pxMode=True,
         )
         vb.addItem(dot)

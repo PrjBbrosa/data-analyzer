@@ -11,17 +11,18 @@ category washes stay on their own roles and are not a selected-state.
 """
 from __future__ import annotations
 
+from collections import ChainMap
 from types import MappingProxyType
 
 from mf4_analyzer.data_display_color import display_color, parse_hex, to_hex
 
-from .themes.active import THEME_ID, ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
+from .themes.active import theme_id, ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
 
 
 # Frame roles follow the active theme; the analysis category colors (time /
 # fft / fft_time / frf / order and their wash/line) are data colors and stay
 # literal here, so a theme cannot repaint an analysis family by accident.
-_FRAME = {**ULTRAVIEW_FRAME_COLORS, **ULTRAVIEW_FRAME_ALPHA}
+
 
 # Analysis category colours identify the analysis kind (data, spec §3.4).
 # Precision Light keeps these values; other themes map the main colour like
@@ -43,12 +44,12 @@ def _mix(color: str, base: str, weight: float) -> str:
     return to_hex(tuple(f * weight + b * (1.0 - weight) for f, b in zip(fg, bg)))
 
 
-def _category_colors() -> dict[str, str]:
+def _category_colors(frame) -> dict[str, str]:
     out = {}
-    surface = _FRAME["ULTRAVIEW_FRAME_SURFACE_SOLID"]
+    surface = frame["ULTRAVIEW_FRAME_SURFACE_SOLID"]
     for role, (main, wash, line) in _CATEGORY_COLORS.items():
-        if THEME_ID != "precision_light":
-            main = display_color(THEME_ID, main).upper()
+        if theme_id() != "precision_light":
+            main = display_color(theme_id(), main).upper()
             wash = _mix(main, surface, _CATEGORY_WASH_WEIGHT).upper()
             line = _mix(main, surface, _CATEGORY_LINE_WEIGHT).upper()
         out[role] = main
@@ -56,93 +57,100 @@ def _category_colors() -> dict[str, str]:
         out[f"{role}_line"] = line
     return out
 
-ULTRAVIEW_PALETTE = MappingProxyType(
-    {
-        "canvas": _FRAME["ULTRAVIEW_FRAME_CANVAS"],
-        "canvas_deep": _FRAME["ULTRAVIEW_FRAME_CANVAS_DEEP"],
-        "canvas_dot": _FRAME["ULTRAVIEW_FRAME_CANVAS_DOT"],
-        "canvas_line": _FRAME["ULTRAVIEW_FRAME_CANVAS_LINE"],
-        "glow_teal": _FRAME["ULTRAVIEW_FRAME_GLOW_BRAND"],
-        "glow_selected": _FRAME["ULTRAVIEW_FRAME_GLOW_SELECTED"],
-        "glow_mist": _FRAME["ULTRAVIEW_FRAME_GLOW_MIST"],
-        "surface": _FRAME["ULTRAVIEW_FRAME_SURFACE"],
-        "surface_frost": _FRAME["ULTRAVIEW_FRAME_SURFACE_FROST"],
-        "surface_frost_edge": _FRAME["ULTRAVIEW_FRAME_SURFACE_FROST_EDGE"],
-        "surface_solid": _FRAME["ULTRAVIEW_FRAME_SURFACE_SOLID"],
-        "surface_soft": _FRAME["ULTRAVIEW_FRAME_SURFACE_SOFT"],
-        "surface_tint": _FRAME["ULTRAVIEW_FRAME_SURFACE_TINT"],
-        "ink": _FRAME["ULTRAVIEW_FRAME_INK"],
-        "muted": _FRAME["ULTRAVIEW_FRAME_MUTED"],
-        "quiet": _FRAME["ULTRAVIEW_FRAME_QUIET"],
-        "line": _FRAME["ULTRAVIEW_FRAME_LINE"],
-        "line_strong": _FRAME["ULTRAVIEW_FRAME_LINE_STRONG"],
-        "brand": _FRAME["ULTRAVIEW_FRAME_BRAND"],
-        "brand_deep": _FRAME["ULTRAVIEW_FRAME_BRAND_DEEP"],
-        "selected": _FRAME["ULTRAVIEW_FRAME_SELECTED"],
-        "selected_ink": _FRAME["ULTRAVIEW_FRAME_SELECTED_INK"],
-        "selected_wash": _FRAME["ULTRAVIEW_FRAME_SELECTED_WASH"],
-        "selected_hover": _FRAME["ULTRAVIEW_FRAME_SELECTED_HOVER"],
-        "selected_line": _FRAME["ULTRAVIEW_FRAME_SELECTED_LINE"],
-        "success": _FRAME["ULTRAVIEW_FRAME_SUCCESS"],
-        "warning": _FRAME["ULTRAVIEW_FRAME_WARNING"],
-        "danger": _FRAME["ULTRAVIEW_FRAME_DANGER"],
-        "danger_wash": _FRAME["ULTRAVIEW_FRAME_DANGER_WASH"],
-        **_category_colors(),
+_palette: dict[str, str] = {}
+_qss_tokens: dict[str, str] = {}
+ULTRAVIEW_PALETTE = MappingProxyType(_palette)
+ULTRAVIEW_TITANIUM = ULTRAVIEW_PALETTE
+ULTRAVIEW_QSS_TOKENS = MappingProxyType(_qss_tokens)
+
+
+def _refresh_theme_tokens() -> None:
+    frame = ChainMap(ULTRAVIEW_FRAME_COLORS, ULTRAVIEW_FRAME_ALPHA)
+    palette = {
+        "canvas": frame["ULTRAVIEW_FRAME_CANVAS"],
+        "canvas_deep": frame["ULTRAVIEW_FRAME_CANVAS_DEEP"],
+        "canvas_dot": frame["ULTRAVIEW_FRAME_CANVAS_DOT"],
+        "canvas_line": frame["ULTRAVIEW_FRAME_CANVAS_LINE"],
+        "glow_teal": frame["ULTRAVIEW_FRAME_GLOW_BRAND"],
+        "glow_selected": frame["ULTRAVIEW_FRAME_GLOW_SELECTED"],
+        "glow_mist": frame["ULTRAVIEW_FRAME_GLOW_MIST"],
+        "surface": frame["ULTRAVIEW_FRAME_SURFACE"],
+        "surface_frost": frame["ULTRAVIEW_FRAME_SURFACE_FROST"],
+        "surface_frost_edge": frame["ULTRAVIEW_FRAME_SURFACE_FROST_EDGE"],
+        "surface_solid": frame["ULTRAVIEW_FRAME_SURFACE_SOLID"],
+        "surface_soft": frame["ULTRAVIEW_FRAME_SURFACE_SOFT"],
+        "surface_tint": frame["ULTRAVIEW_FRAME_SURFACE_TINT"],
+        "ink": frame["ULTRAVIEW_FRAME_INK"],
+        "muted": frame["ULTRAVIEW_FRAME_MUTED"],
+        "quiet": frame["ULTRAVIEW_FRAME_QUIET"],
+        "line": frame["ULTRAVIEW_FRAME_LINE"],
+        "line_strong": frame["ULTRAVIEW_FRAME_LINE_STRONG"],
+        "brand": frame["ULTRAVIEW_FRAME_BRAND"],
+        "brand_deep": frame["ULTRAVIEW_FRAME_BRAND_DEEP"],
+        "selected": frame["ULTRAVIEW_FRAME_SELECTED"],
+        "selected_ink": frame["ULTRAVIEW_FRAME_SELECTED_INK"],
+        "selected_wash": frame["ULTRAVIEW_FRAME_SELECTED_WASH"],
+        "selected_hover": frame["ULTRAVIEW_FRAME_SELECTED_HOVER"],
+        "selected_line": frame["ULTRAVIEW_FRAME_SELECTED_LINE"],
+        "success": frame["ULTRAVIEW_FRAME_SUCCESS"],
+        "warning": frame["ULTRAVIEW_FRAME_WARNING"],
+        "danger": frame["ULTRAVIEW_FRAME_DANGER"],
+        "danger_wash": frame["ULTRAVIEW_FRAME_DANGER_WASH"],
+        **_category_colors(frame),
         # Safety / collision wall. Not a regular selected-state colour.
-        "copper": _FRAME["ULTRAVIEW_FRAME_COLLISION_WALL"],
+        "copper": frame["ULTRAVIEW_FRAME_COLLISION_WALL"],
         # Legacy name kept so older call sites and warning-adjacent paint
         # still resolve. Regular chrome must not use this as a selected fill.
-        "amber": _FRAME["ULTRAVIEW_FRAME_LEGACY_ATTENTION"],
+        "amber": frame["ULTRAVIEW_FRAME_LEGACY_ATTENTION"],
     }
-)
-
-# Compatibility alias. New code should use ULTRAVIEW_PALETTE / ultraview_color.
-ULTRAVIEW_TITANIUM = ULTRAVIEW_PALETTE
-
-
-ULTRAVIEW_QSS_TOKENS = MappingProxyType(
-    {
-        "UV_CANVAS": ULTRAVIEW_PALETTE["canvas"],
-        "UV_CANVAS_DEEP": ULTRAVIEW_PALETTE["canvas_deep"],
-        "UV_SURFACE": ULTRAVIEW_PALETTE["surface"],
-        "UV_FROST": ULTRAVIEW_PALETTE["surface_frost"],
-        "UV_FROST_EDGE": ULTRAVIEW_PALETTE["surface_frost_edge"],
-        "UV_SURFACE_SOLID": ULTRAVIEW_PALETTE["surface_solid"],
-        "UV_SURFACE_SOFT": ULTRAVIEW_PALETTE["surface_soft"],
-        "UV_SURFACE_TINT": ULTRAVIEW_PALETTE["surface_tint"],
-        "UV_INK": ULTRAVIEW_PALETTE["ink"],
-        "UV_MUTED": ULTRAVIEW_PALETTE["muted"],
-        "UV_QUIET": ULTRAVIEW_PALETTE["quiet"],
-        "UV_LINE": ULTRAVIEW_PALETTE["line"],
-        "UV_LINE_STRONG": ULTRAVIEW_PALETTE["line_strong"],
-        "UV_BRAND": ULTRAVIEW_PALETTE["brand"],
-        "UV_BRAND_DEEP": ULTRAVIEW_PALETTE["brand_deep"],
-        "UV_SELECTED": ULTRAVIEW_PALETTE["selected"],
-        "UV_SELECTED_INK": ULTRAVIEW_PALETTE["selected_ink"],
-        "UV_SELECTED_WASH": ULTRAVIEW_PALETTE["selected_wash"],
-        "UV_SELECTED_HOVER": ULTRAVIEW_PALETTE["selected_hover"],
-        "UV_SELECTED_LINE": ULTRAVIEW_PALETTE["selected_line"],
-        "UV_SUCCESS": ULTRAVIEW_PALETTE["success"],
-        "UV_WARNING": ULTRAVIEW_PALETTE["warning"],
-        "UV_DANGER": ULTRAVIEW_PALETTE["danger"],
-        "UV_DANGER_WASH": ULTRAVIEW_PALETTE["danger_wash"],
-        "UV_TIME": ULTRAVIEW_PALETTE["time"],
-        "UV_TIME_WASH": ULTRAVIEW_PALETTE["time_wash"],
-        "UV_TIME_LINE": ULTRAVIEW_PALETTE["time_line"],
-        "UV_FFT": ULTRAVIEW_PALETTE["fft"],
-        "UV_FFT_WASH": ULTRAVIEW_PALETTE["fft_wash"],
-        "UV_FFT_LINE": ULTRAVIEW_PALETTE["fft_line"],
-        "UV_FFT_TIME": ULTRAVIEW_PALETTE["fft_time"],
-        "UV_FFT_TIME_WASH": ULTRAVIEW_PALETTE["fft_time_wash"],
-        "UV_FFT_TIME_LINE": ULTRAVIEW_PALETTE["fft_time_line"],
-        "UV_FRF": ULTRAVIEW_PALETTE["frf"],
-        "UV_FRF_WASH": ULTRAVIEW_PALETTE["frf_wash"],
-        "UV_FRF_LINE": ULTRAVIEW_PALETTE["frf_line"],
-        "UV_ORDER": ULTRAVIEW_PALETTE["order"],
-        "UV_ORDER_WASH": ULTRAVIEW_PALETTE["order_wash"],
-        "UV_ORDER_LINE": ULTRAVIEW_PALETTE["order_line"],
+    tokens = {
+        "UV_CANVAS": palette["canvas"],
+        "UV_CANVAS_DEEP": palette["canvas_deep"],
+        "UV_SURFACE": palette["surface"],
+        "UV_FROST": palette["surface_frost"],
+        "UV_FROST_EDGE": palette["surface_frost_edge"],
+        "UV_SURFACE_SOLID": palette["surface_solid"],
+        "UV_SURFACE_SOFT": palette["surface_soft"],
+        "UV_SURFACE_TINT": palette["surface_tint"],
+        "UV_INK": palette["ink"],
+        "UV_MUTED": palette["muted"],
+        "UV_QUIET": palette["quiet"],
+        "UV_LINE": palette["line"],
+        "UV_LINE_STRONG": palette["line_strong"],
+        "UV_BRAND": palette["brand"],
+        "UV_BRAND_DEEP": palette["brand_deep"],
+        "UV_SELECTED": palette["selected"],
+        "UV_SELECTED_INK": palette["selected_ink"],
+        "UV_SELECTED_WASH": palette["selected_wash"],
+        "UV_SELECTED_HOVER": palette["selected_hover"],
+        "UV_SELECTED_LINE": palette["selected_line"],
+        "UV_SUCCESS": palette["success"],
+        "UV_WARNING": palette["warning"],
+        "UV_DANGER": palette["danger"],
+        "UV_DANGER_WASH": palette["danger_wash"],
+        "UV_TIME": palette["time"],
+        "UV_TIME_WASH": palette["time_wash"],
+        "UV_TIME_LINE": palette["time_line"],
+        "UV_FFT": palette["fft"],
+        "UV_FFT_WASH": palette["fft_wash"],
+        "UV_FFT_LINE": palette["fft_line"],
+        "UV_FFT_TIME": palette["fft_time"],
+        "UV_FFT_TIME_WASH": palette["fft_time_wash"],
+        "UV_FFT_TIME_LINE": palette["fft_time_line"],
+        "UV_FRF": palette["frf"],
+        "UV_FRF_WASH": palette["frf_wash"],
+        "UV_FRF_LINE": palette["frf_line"],
+        "UV_ORDER": palette["order"],
+        "UV_ORDER_WASH": palette["order_wash"],
+        "UV_ORDER_LINE": palette["order_line"],
     }
-)
+    _palette.clear()
+    _palette.update(palette)
+    _qss_tokens.clear()
+    _qss_tokens.update(tokens)
+
+
+_refresh_theme_tokens()
 
 
 def ultraview_color(role: str) -> str:

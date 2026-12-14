@@ -33,6 +33,7 @@ from PyQt5.QtWidgets import (
 
 from mf4_analyzer.ui_kit.dialog_geometry import SCREEN_MARGIN
 from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph, themed_qta
 from mf4_analyzer.ui_kit.popup_shell import apply_popup_shell
 
 from .author_render import shape_path
@@ -68,14 +69,25 @@ from .author_tools import (
     normalize_pointer_mode,
 )
 from ....ui_kit.themes.active import QSS_ALPHA_COLORS, ULTRAVIEW_COLORS
-from ....ui_kit.theme_paint import theme_qcolor, theme_text
+from ....ui_kit.theme_paint import theme_qcolor, set_themed_style
 
 _FLYOUT_RADIUS = 16
 _TOOLBAR_RADIUS = 12
-_SURFACE = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SURFACE"])
-_LINE = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LINE"], 40)
-_SELECTION_BLUE = ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION"]
-_INK = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"])
+def _surface():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SURFACE"])
+
+def _line():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LINE"], 40)
+
+def _selection_blue() -> str:
+    return ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION"]
+
+def _selection_blue_qcolor():
+    return QColor(_selection_blue())
+
+def _ink():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"])
+
 _STICKY_FLYOUT_MIN_WIDTH = 128
 _SHAPE_FLYOUT_MIN_WIDTH = 168
 _SHAPE_FLYOUT_MAX_WIDTH = 176
@@ -137,15 +149,17 @@ def paint_swatch_appearance(
     painter.drawRoundedRect(box, radius, radius)
 
 
-_DRAW_TOOL_STYLE = (
-    "QToolButton {"
-    f"min-width: {_DRAW_CELL}px; max-width: {_DRAW_CELL}px; "
-    f"min-height: {_DRAW_CELL}px; max-height: {_DRAW_CELL}px; "
-    "padding: 0; margin: 0;"
-    "background-color: transparent; border: 0; border-radius: 8px; }"
-    f"QToolButton:checked {{ background-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_TOOL_CHECKED_BG']}; }}"
-    f"QToolButton:hover {{ background-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_TOOL_HOVER_BG']}; }}"
-)
+def _draw_tool_style():
+    return (
+        "QToolButton {"
+        f"min-width: {_DRAW_CELL}px; max-width: {_DRAW_CELL}px; "
+        f"min-height: {_DRAW_CELL}px; max-height: {_DRAW_CELL}px; "
+        "padding: 0; margin: 0;"
+        "background-color: transparent; border: 0; border-radius: 8px; }"
+        f"QToolButton:checked {{ background-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_TOOL_CHECKED_BG']}; }}"
+        f"QToolButton:hover {{ background-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_TOOL_HOVER_BG']}; }}"
+    )
+
 
 
 class ToolFlyoutSurface(QFrame):
@@ -318,8 +332,8 @@ class ToolFlyoutSurface(QFrame):
         painter.setRenderHint(QPainter.Antialiasing, True)
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect().adjusted(0, 0, -1, -1)), _FLYOUT_RADIUS, _FLYOUT_RADIUS)
-        painter.fillPath(path, _SURFACE)
-        painter.setPen(_LINE)
+        painter.fillPath(path, _surface())
+        painter.setPen(_line())
         painter.drawPath(path)
 
 
@@ -354,10 +368,11 @@ class PointerPopover(ToolFlyoutSurface):
             row.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             row.setFixedHeight(36)
             row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-            glyph = (
-                Icons.ultraview_author_laser(QColor(_SELECTION_BLUE))
+            glyph = themed_glyph(
+                Icons.ultraview_author_laser
                 if mode == POINTER_MODE_LASER
-                else Icons.ultraview_author_select(QColor(_SELECTION_BLUE))
+                else Icons.ultraview_author_select,
+                _selection_blue_qcolor,
             )
             row.setIcon(glyph)
             row.setIconSize(QSize(18, 18))
@@ -401,7 +416,7 @@ class PointerPopover(ToolFlyoutSurface):
             if mark is not None:
                 mark.setText("✓" if selected else "")
                 mark.setStyleSheet(
-                    f"color: {_SELECTION_BLUE}; font-weight: 800;" if selected else "color: transparent;"
+                    f"color: {_selection_blue()}; font-weight: 800;" if selected else "color: transparent;"
                 )
             row.style().unpolish(row)
             row.style().polish(row)
@@ -478,16 +493,14 @@ class StickyPopover(ToolFlyoutSurface):
             button.setFixedSize(_STICKY_SWATCH, _STICKY_SWATCH)
             button.setToolTip(f"便签颜色：{token}")
             button.setAccessibleName(f"便签颜色：{token}")
-            button.setStyleSheet(
-                "QToolButton {"
+            set_themed_style(button, "QToolButton {"
                 f"background-color: rgb({fill[0]}, {fill[1]}, {fill[2]});"
                 "min-width: 44px; max-width: 44px; min-height: 44px; max-height: 44px;"
                 "padding: 0; margin: 0;"
                 "border-width: 2px; border-style: solid;"
                 f"border-color: rgb({border[0]}, {border[1]}, {border[2]});"
                 "border-radius: 8px; }"
-                f"QToolButton:checked {{ border-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_SELECTION']}; }}"
-            )
+                f"QToolButton:checked {{ border-color: {{{{ULTRAVIEW_AUTHOR_SELECTION}}}}; }}")
             button.clicked.connect(self._on_palette_clicked)
             self._palette_buttons[token] = button
             grid.addWidget(button, index // 2, index % 2)
@@ -496,7 +509,7 @@ class StickyPopover(ToolFlyoutSurface):
         self._stack = QToolButton(self._content)
         self._stack.setObjectName("ultraViewStickyStackButton")
         self._stack.setText("Stack")
-        self._stack.setIcon(qta.icon("fa5s.layer-group", color=ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"]))
+        self._stack.setIcon(themed_qta("fa5s.layer-group", lambda: ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"]))
         self._stack.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self._stack.setCheckable(True)
         self._stack.setFixedHeight(38)
@@ -560,14 +573,12 @@ class _ShapeCellButton(QToolButton):
         self.setProperty("catalogFamily", "shape")
         self.setToolTip(f"{zh} · {en}")
         self.setAccessibleName(zh)
-        self.setStyleSheet(
-            theme_text("QToolButton {"
+        set_themed_style(self, "QToolButton {"
             "background-color: {{ULTRAVIEW_AUTHOR_TOOL_BG}};"
             "min-width: 0; min-height: 0; padding: 0; margin: 0;"
             "border-width: 1px; border-style: solid; border-color: {{ULTRAVIEW_AUTHOR_TOOL_EDGE_TINT}};"
             "border-radius: 8px; }"
             "QToolButton:checked { border-color: {{ULTRAVIEW_AUTHOR_SELECTION}}; }")
-        )
 
     def shape_type(self) -> str:
         return self._shape
@@ -671,7 +682,7 @@ class _CatalogRow(QToolButton):
         elif self.underMouse():
             painter.fillPath(fill, QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_TOOL_HOVER_BG"]))
         icon_box = QRectF(12.0, (rect.height() - 20.0) / 2.0, 20.0, 20.0)
-        painter.setPen(QPen(_INK, 1.6))
+        painter.setPen(QPen(_ink(), 1.6))
         painter.setBrush(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION_WASH"], 28) if self._family == "shape" else Qt.NoBrush)
         if self._family == "shape":
             path = shape_path(
@@ -696,13 +707,13 @@ class _CatalogRow(QToolButton):
             if self._kind in {"arrow", "elbow_arrow"}:
                 tip = path.currentPosition()
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(_INK)
+                painter.setBrush(_ink())
                 painter.drawPolygon(QPolygonF([
                     tip,
                     QPointF(tip.x() - 6.0, tip.y() - 3.5),
                     QPointF(tip.x() - 6.0, tip.y() + 3.5),
                 ]))
-        title_color = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION"]) if self.isChecked() else _INK
+        title_color = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION"]) if self.isChecked() else _ink()
         title_left = 46.0
         shortcut_inset = 12.0
         shortcut_reserve = 28.0 if self._shortcut else shortcut_inset
@@ -793,7 +804,7 @@ class ShapePopover(ToolFlyoutSurface):
                 divider.setObjectName("ultraViewShapeCatalogDivider")
                 divider.setFrameShape(QFrame.NoFrame)
                 divider.setFixedHeight(1)
-                divider.setStyleSheet(theme_text("background-color: {{ULTRAVIEW_AUTHOR_CELL_BG_TINT}}; border: 0;"))
+                set_themed_style(divider, "background-color: {{ULTRAVIEW_AUTHOR_CELL_BG_TINT}}; border: 0;")
                 layout.addWidget(divider)
                 after = QWidget(host)
                 after.setFixedHeight(6)
@@ -847,14 +858,12 @@ class _ConnectorCellButton(QToolButton):
         self.setProperty("catalogFamily", "connector")
         self.setToolTip(f"{zh} · {en}")
         self.setAccessibleName(zh)
-        self.setStyleSheet(
-            theme_text("QToolButton {"
+        set_themed_style(self, "QToolButton {"
             "background-color: {{ULTRAVIEW_AUTHOR_TOOL_BG}};"
             "min-width: 0; min-height: 0; padding: 0; margin: 0;"
             "border-width: 1px; border-style: solid; border-color: {{ULTRAVIEW_AUTHOR_TOOL_EDGE_TINT}};"
             "border-radius: 8px; }"
             "QToolButton:checked { border-color: {{ULTRAVIEW_AUTHOR_SELECTION}}; }")
-        )
 
     def connector_type(self) -> str:
         return self._kind
@@ -979,7 +988,7 @@ def _draw_subtool_icon(tool: str) -> QIcon:
     factory = factories.get(str(tool))
     if factory is None:
         return QIcon()
-    return factory(color=QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"]))
+    return themed_glyph(factory, _ink)
 
 
 def _preset_dot_diameter(width_px: float) -> float:
@@ -1037,7 +1046,7 @@ class _DrawPresetButton(QToolButton):
         center = box.center()
         outer_r = min(box.width(), box.height()) / 2.0
         if self.isChecked():
-            painter.setPen(QPen(QColor(_SELECTION_BLUE), 2.0))
+            painter.setPen(QPen(QColor(_selection_blue()), 2.0))
         else:
             painter.setPen(QPen(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_LINE"], 50), 1.0))
         painter.setBrush(Qt.NoBrush)
@@ -1060,7 +1069,7 @@ class _DrawSessionButton(QToolButton):
         self.setProperty("drawTool", self._tool)
         self.setCheckable(True)
         self.setAutoFillBackground(False)
-        self.setStyleSheet(_DRAW_TOOL_STYLE)
+        set_themed_style(self, _draw_tool_style)
         # Apply fixed geometry after the local QSS: its min-width: 0 is a
         # deliberate reset of the global button chrome, not permission for Qt
         # to shrink this icon target back to its 31px size hint.
@@ -1178,7 +1187,7 @@ class DrawPopover(ToolFlyoutSurface):
         divider = QFrame(tools)
         divider.setObjectName("ultraViewDrawCatalogDivider")
         divider.setFixedHeight(1)
-        divider.setStyleSheet(theme_text("background-color: {{ULTRAVIEW_AUTHOR_ROW_BG_TINT}}; border: 0;"))
+        set_themed_style(divider, "background-color: {{ULTRAVIEW_AUTHOR_ROW_BG_TINT}}; border: 0;")
         tool_col.addSpacing(8)
         tool_col.addWidget(divider)
         tool_col.addSpacing(8)
@@ -1238,15 +1247,13 @@ class DrawPopover(ToolFlyoutSurface):
             button.setAccessibleName(f"画笔颜色：{token}")
             rgb = ink_color(token, DEFAULT_THEME)
             radius = _DRAW_COLOR // 2
-            button.setStyleSheet(
-                "QToolButton {"
+            set_themed_style(button, "QToolButton {"
                 f"background-color: rgb({rgb[0]}, {rgb[1]}, {rgb[2]});"
                 "min-width: 20px; max-width: 20px; min-height: 20px; max-height: 20px;"
                 "padding: 0; margin: 0;"
-                f"border-width: 2px; border-style: solid; border-color: {QSS_ALPHA_COLORS['ULTRAVIEW_AUTHOR_ROW_EDGE_TINT']};"
+                f"border-width: 2px; border-style: solid; border-color: {{{{ULTRAVIEW_AUTHOR_ROW_EDGE_TINT}}}};"
                 f"border-radius: {radius}px; }}"
-                f"QToolButton:checked {{ border-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_SELECTION']}; }}"
-            )
+                f"QToolButton:checked {{ border-color: {{{{ULTRAVIEW_AUTHOR_SELECTION}}}}; }}")
             button.setChecked(token == current)
             button.clicked.connect(self._on_color_clicked)
             self._color_buttons[token] = button
@@ -1427,7 +1434,7 @@ class _PreviewChoiceButton(QToolButton):
             painter.fillPath(fill, QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_TOOL_CHECKED_BG"]))
         elif self.underMouse():
             painter.fillPath(fill, QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_TOOL_HOVER_BG"]))
-        text_color = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION"]) if self.isChecked() else _INK
+        text_color = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION"]) if self.isChecked() else _ink()
         preview = QRectF(10.0, 7.0, 28.0, 20.0)
         # Font-size rows are numbers only — a baseline preview made them look
         # like line-width and squeezed larger digits off the narrow column.
@@ -1449,7 +1456,7 @@ class _PreviewChoiceButton(QToolButton):
         elided = metrics.elidedText(self._label, Qt.ElideRight, int(text_box.width()))
         painter.drawText(text_box, int(Qt.AlignVCenter | Qt.AlignLeft), elided)
         if self.isChecked():
-            painter.setPen(QPen(QColor(_SELECTION_BLUE), 1.6))
+            painter.setPen(QPen(QColor(_selection_blue()), 1.6))
             painter.drawText(
                 QRectF(rect.right() - 20.0, 0.0, 16.0, rect.height()),
                 int(Qt.AlignCenter),
@@ -1458,7 +1465,7 @@ class _PreviewChoiceButton(QToolButton):
 
     def _paint_preview(self, painter: QPainter, box: QRectF) -> None:
         painter.save()
-        painter.setPen(QPen(_INK, 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.setPen(QPen(_ink(), 1.5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.setBrush(Qt.NoBrush)
         value = self._value
         role = self._presentation
@@ -1467,11 +1474,11 @@ class _PreviewChoiceButton(QToolButton):
                 width = max(1.0, float(value or 2))
             except (TypeError, ValueError):
                 width = 2.0
-            painter.setPen(QPen(_INK, width, Qt.SolidLine, Qt.RoundCap))
+            painter.setPen(QPen(_ink(), width, Qt.SolidLine, Qt.RoundCap))
             mid = box.center().y()
             painter.drawLine(QPointF(box.left(), mid), QPointF(box.right(), mid))
         elif role == "dash":
-            pen = QPen(_INK, 2.0, Qt.DashLine if value == "dashed" else Qt.SolidLine, Qt.RoundCap)
+            pen = QPen(_ink(), 2.0, Qt.DashLine if value == "dashed" else Qt.SolidLine, Qt.RoundCap)
             if value == "dotted":
                 pen.setStyle(Qt.DotLine)
             painter.setPen(pen)
@@ -1497,7 +1504,7 @@ class _PreviewChoiceButton(QToolButton):
                 head.lineTo(box.right() - 8, mid - 4)
                 head.lineTo(box.right() - 8, mid + 4)
                 head.closeSubpath()
-                painter.setBrush(_INK)
+                painter.setBrush(_ink())
                 painter.drawPath(head)
         elif role == "align":
             y0 = box.top() + 4
@@ -1512,7 +1519,7 @@ class _PreviewChoiceButton(QToolButton):
             if value == "number":
                 painter.drawText(box, int(Qt.AlignVCenter | Qt.AlignLeft), "1.")
             elif value == "bullet":
-                painter.setBrush(_INK)
+                painter.setBrush(_ink())
                 painter.drawEllipse(QPointF(box.left() + 6, y), 2.2, 2.2)
             else:
                 painter.drawLine(QPointF(box.left(), y), QPointF(box.right(), y))
@@ -1556,7 +1563,7 @@ class _SwatchChip(QToolButton):
         paint_swatch_appearance(painter, box, self._appearance, radius=4.0)
         if self.isChecked():
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(QColor(_SELECTION_BLUE), 2.0))
+            painter.setPen(QPen(QColor(_selection_blue()), 2.0))
             painter.drawRoundedRect(box, 4.0, 4.0)
 
 
@@ -1828,7 +1835,7 @@ class _FormatButton(QToolButton):
                     icon_name = "fa5s.lock"
                 elif control.key == "lock":
                     icon_name = "fa5s.unlock"
-                self.setIcon(qta.icon(icon_name, color=ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"]))
+                self.setIcon(themed_qta(icon_name, _ink))
                 self.setIconSize(QSize(18, 18))
             else:
                 self.setIcon(QIcon())
@@ -1874,7 +1881,7 @@ class _FormatButton(QToolButton):
             if path.isEmpty() and kind in {"square", "wide"}:
                 path = QPainterPath()
                 path.addRoundedRect(box, 4.0 if kind == "square" else 8.0, 4.0)
-            painter.setPen(QPen(_INK, 1.4))
+            painter.setPen(QPen(_ink(), 1.4))
             painter.setBrush(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SELECTION_WASH"], 28))
             if not path.isEmpty():
                 painter.drawPath(path)
@@ -1952,8 +1959,8 @@ class SelectionToolbar(QFrame):
         painter.setRenderHint(QPainter.Antialiasing, True)
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect().adjusted(0, 0, -1, -1)), _TOOLBAR_RADIUS, _TOOLBAR_RADIUS)
-        painter.fillPath(path, _SURFACE)
-        painter.setPen(_LINE)
+        painter.fillPath(path, _surface())
+        painter.setPen(_line())
         painter.drawPath(path)
 
     def kind(self) -> str:

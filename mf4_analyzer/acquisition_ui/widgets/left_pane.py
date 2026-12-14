@@ -60,9 +60,13 @@ from ...ui_kit.themes.active import COCKPIT_COLORS
 from ...ui_kit.theme_paint import theme_text
 
 
-_SELECTED_ROW_BG = QColor(COCKPIT_COLORS["COCKPIT_EVENT_SELECTED_ROW_BG"])
+def _selected_row_bg():
+    return QColor(COCKPIT_COLORS["COCKPIT_EVENT_SELECTED_ROW_BG"])
+
 _EVENT_TIME_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(us|ms|s)", re.IGNORECASE)
-_MATCH_HIGHLIGHT_STYLE = theme_text("color:{{COCKPIT_EVENT_MATCH_TEXT}};font-weight:600;")
+def _match_highlight_style():
+    return theme_text("color:{{COCKPIT_EVENT_MATCH_TEXT}};font-weight:600;")
+
 
 
 def _highlight_name_html(name: str, spans: Sequence[tuple[int, int]]) -> str:
@@ -77,7 +81,7 @@ def _highlight_name_html(name: str, spans: Sequence[tuple[int, int]]) -> str:
             chunks.append(_html.escape(name[cursor:start]))
         if end > start:
             chunks.append(
-                f'<span style="{_MATCH_HIGHLIGHT_STYLE}">'
+                f'<span style="{_match_highlight_style()}">'
                 f"{_html.escape(name[start:end])}</span>"
             )
         cursor = end
@@ -474,8 +478,12 @@ class LeftPane(QFrame):
         item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
         item.setCheckState(Qt.Checked if m.name in self._selected_names else Qt.Unchecked)
         if m.name in self._selected_names:
-            item.setBackground(QBrush(_SELECTED_ROW_BG))
+            item.setBackground(QBrush(_selected_row_bg()))
         return item
+
+    def refresh_theme(self):
+        for name in tuple(self._row_items):
+            self._update_row_for(name)
 
     def _update_row_for(self, name: str) -> None:
         item = self._row_items.get(name)
@@ -486,7 +494,7 @@ class LeftPane(QFrame):
         old_list_blocked = self._list.blockSignals(True)
         item.setData(Qt.UserRole + 1, self._row_text_for(measurement))
         item.setCheckState(Qt.Checked if selected else Qt.Unchecked)
-        item.setBackground(QBrush(_SELECTED_ROW_BG) if selected else QBrush())
+        item.setBackground(QBrush(_selected_row_bg()) if selected else QBrush())
         self._list.blockSignals(old_list_blocked)
 
         row = self._list.itemWidget(item)

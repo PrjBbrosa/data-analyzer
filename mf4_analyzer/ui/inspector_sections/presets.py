@@ -55,15 +55,16 @@ from .preset_state import (
     validate_preset_baseline,
 )
 from ...ui_kit.themes.active import WORKSPACE_COLORS
-from ...ui_kit.theme_paint import theme_text
+from ...ui_kit.theme_paint import set_themed_style
 
 _AXIS_LABELS = {
     "fft": {"x": "频率 X", "y": "幅值 Y"},
     "fft_time": {"x": "时间 X", "y": "频率 Y", "z": "色阶 Z"},
     "order": {"x": "时间 X", "y": "阶次 Y", "z": "色阶 Z"},
 }
-_DIFF_PURPLE = WORKSPACE_COLORS["WORKSPACE_PRESET_PARAM_DIFF"]
-_DIFF_AMBER = WORKSPACE_COLORS["WORKSPACE_PRESET_AXIS_DIFF"]
+def _diff_purple() -> str:
+    return WORKSPACE_COLORS["WORKSPACE_PRESET_PARAM_DIFF"]
+
 _DIFF_DOT_PX = 7
 _DIFF_DOT_GAP = 4
 logger = logging.getLogger(__name__)
@@ -132,7 +133,7 @@ class _PresetHoverCard(QFrame):
         # blurs the card and visually merges adjacent lines (title + subtitle
         # piling on top of each other). The card's elevation now comes from the
         # panel border alone, which is DPR-correct.
-        self.setStyleSheet(theme_text("""
+        set_themed_style(self, """
             QFrame#presetHoverCard {
                 border: none;
                 background: transparent;
@@ -193,7 +194,7 @@ class _PresetHoverCard(QFrame):
                 border-style: solid;
                 border-color: {{WORKSPACE_PRESET_CHIP_AXIS_EDGE}};
             }
-        """))
+        """)
 
     def set_summary(self, *, name, params, kind, label_map, current_params=None,
                     builtin=False, blurb='', status_note='', owned_only=True):
@@ -648,8 +649,8 @@ class PresetBar(QWidget):
         self._param_dots = {}
         self._axis_dots = {}
         for n, ld in self._load_btns.items():
-            self._param_dots[n] = self._make_diff_dot(ld, _DIFF_PURPLE)
-            self._axis_dots[n] = self._make_diff_dot(ld, _DIFF_AMBER)
+            self._param_dots[n] = self._make_diff_dot(ld, _diff_purple())
+            self._axis_dots[n] = self._make_diff_dot(ld, WORKSPACE_COLORS["WORKSPACE_PRESET_AXIS_DIFF"])
         self._refresh_states()
         preset_slot_bus().changed.connect(self._on_shared_slot_changed)
 

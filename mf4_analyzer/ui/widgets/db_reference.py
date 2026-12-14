@@ -32,12 +32,12 @@ from PyQt5.QtWidgets import (
 from ... import db_reference
 from .compact_spinbox import no_buttons
 from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.themed_icon import themed_qta
 
 # Same slate tone as the chart-stack toolbar icon family (mf4_analyzer/ui/
 # chart_stack/_helpers.py ``_ICON_COLOR``) — the manage button must not read
 # as a second primary-blue accent block (spec §17.2); only the badge carries
 # the primary blue/amber.
-_MANAGE_ICON_COLOR = WORKSPACE_COLORS["WORKSPACE_DB_REFERENCE_MANAGE_ICON"]
 
 _INVALID_TOOLTIP = "reference 必须是有限正数"
 
@@ -292,7 +292,7 @@ class DbReferenceControl(QWidget):
 
         self.manage_button = QToolButton(row)
         self.manage_button.setObjectName("dbReferenceManageButton")
-        self.manage_button.setIcon(qta.icon("mdi.tune-vertical", color=_MANAGE_ICON_COLOR))
+        self.manage_button.setIcon(themed_qta("mdi.tune-vertical", lambda: WORKSPACE_COLORS["WORKSPACE_DB_REFERENCE_MANAGE_ICON"]))
         self.manage_button.setIconSize(QSize(16, 16))
         self.manage_button.setToolTip("管理 dB reference 默认值")
         self.manage_button.setAccessibleName("管理 dB reference 默认值")

@@ -37,7 +37,6 @@ CURSOR_CURVE_POINTS_UNAVAILABLE = "当前图需使用时间横轴并含可显示
 CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
 CURSOR_FREE_SNAP_HINT = "按住 {key} 临时取消吸附"
 DBC_CARD_SELECTION_HINT = "↑/↓ 选择 DBC · Enter 或双击打开可用组合"
-APPEARANCE_SETTINGS_HINT = "切换外观，重启后生效"
 CURSOR_SAMPLE_RING_HINTS = {
     "off": "空心圆标记游标读数采用的实测点",
     "single": "空心圆标记读数采用的实测点",
@@ -174,6 +173,12 @@ _SHORTCUTS = {
 }
 
 _HINTS = (
+    Hint(
+        id="toolbar.theme_toggle",
+        text="顶部太阳／月亮可切换浅色或石墨",
+        surface="discovery",
+        priority=18,
+    ),
     Hint(
         id="startup.splash_panel",
         text="启动面板在主窗前关闭，表示启动中",

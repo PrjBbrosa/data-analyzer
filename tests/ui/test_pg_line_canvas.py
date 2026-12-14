@@ -2487,7 +2487,7 @@ def test_set_tick_density_clamps_at_spinbox_maxima(canvas):
 
 def test_line_plots_draw_full_neutral_axis_frame_without_viewbox_overlap(qapp):
     from mf4_analyzer.ui._axis_handle import (
-        PG_AXIS_NEUTRAL_COLOR,
+        pg_axis_neutral_color,
         PG_AXIS_NEUTRAL_WIDTH,
     )
 
@@ -2497,7 +2497,7 @@ def test_line_plots_draw_full_neutral_axis_frame_without_viewbox_overlap(qapp):
             assert getattr(plot.getViewBox(), "border", None) is None
             for side in ("left", "bottom", "top", "right"):
                 axis = plot.getAxis(side)
-                assert axis.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+                assert axis.pen().color().name().lower() == pg_axis_neutral_color()
                 assert axis.pen().widthF() == pytest.approx(PG_AXIS_NEUTRAL_WIDTH)
             assert plot.getAxis("top").isVisible()
             assert plot.getAxis("right").isVisible()

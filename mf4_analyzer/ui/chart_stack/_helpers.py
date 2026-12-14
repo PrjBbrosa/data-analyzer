@@ -9,6 +9,7 @@ import qtawesome as qta
 
 from .. import hints
 from ..image_utils import pixmap_as_device_pixels
+from ...ui_kit.themed_icon import themed_icon
 from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 # ---------------------------------------------------------------------------
@@ -22,8 +23,21 @@ from ...ui_kit.themes.active import WORKSPACE_COLORS
 _HIDPI_EXPORT_SCALE = 2.0
 
 # Icon colour tokens (match Precision Light palette)
-_ICON_COLOR  = WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON"]
-_ICON_ACTIVE = WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON_ACTIVE"]
+def _icon_color() -> str:
+    return WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON"]
+
+def _icon_active() -> str:
+    return WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON_ACTIVE"]
+
+
+def _render_tool_icon(name: str, active: bool):
+    return qta.icon(name, color=_icon_active() if active else _icon_color())
+
+
+def _tool_icon(name: str, *, active: bool = False):
+    """Chart toolbar glyph that repaints in the new theme after a switch."""
+    return themed_icon(partial(_render_tool_icon, name, bool(active)))
+
 _TOOLBAR_COMPACT_WIDTH = 1500
 _QT_WIDGETSIZE_MAX = 16777215
 _STATS_STRIP_ENABLED = False
@@ -156,8 +170,7 @@ def _apply_mdi_icons(toolbar, active_key=''):
         if icon_name is None:
             continue
         is_active = key == active_key
-        color = _ICON_ACTIVE if is_active else _ICON_COLOR
-        act.setIcon(qta.icon(icon_name, color=color))
+        act.setIcon(_tool_icon(icon_name, active=is_active))
         btn = toolbar.widgetForAction(act)
         if isinstance(btn, QToolButton):
             btn.setProperty("navActive", bool(is_active))

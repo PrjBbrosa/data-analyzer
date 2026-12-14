@@ -515,7 +515,8 @@
       "label": "menu-button factory",
       "source_paths": [
         "mf4_analyzer/ui_kit/menu_button.py",
-        "mf4_analyzer/ui_kit/appearance_menu.py",
+        "mf4_analyzer/ui_kit/theme_toggle.py",
+        "mf4_analyzer/ui_kit/theme_runtime.py",
         "scripts/probe_theme_startup.py"
       ],
       "supersedes": [
@@ -542,6 +543,8 @@
         "mf4_analyzer/ui_kit/themes/",
         "mf4_analyzer/theme_choice.py",
         "mf4_analyzer/ui_kit/theme_paint.py",
+        "mf4_analyzer/ui_kit/themed_icon.py",
+        "mf4_analyzer/ui/pg_canvas/theme_refresh.py",
         "mf4_analyzer/data_display_color.py",
         "mf4_analyzer/ui/data_color.py",
         "scripts/probe_theme_coverage.py",
@@ -559,6 +562,10 @@
         "tests/ui_kit/test_qss_source.py",
         "tests/ui_kit/test_qss_theme.py",
         "tests/ui_kit/test_theme_registry.py",
+        "tests/ui_kit/test_theme_live_binding.py",
+        "tests/ui_kit/test_theme_hot_switch.py",
+        "tests/ui_kit/test_themed_icon_sites.py",
+        "tests/ui/test_theme_refresh.py",
         "tests/ui_kit/test_theme_roles.py",
         "tests/ui_kit/test_theme_contrast.py",
         "tests/ui_kit/test_theme_coverage_probe.py",

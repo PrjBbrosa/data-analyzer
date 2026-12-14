@@ -28,7 +28,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..cursor_display_model import CURSOR_MAX_MARKER_COLOR, CURSOR_MIN_MARKER_COLOR
+from ..cursor_display_model import cursor_marker_color
 from ._backref import _CanvasBackref
 
 
@@ -52,7 +52,6 @@ _TETHER_Z = 795
 _TETHER_CLEARANCE = 6.0
 _TETHER_STUB = 8.0
 _TETHER_PORT_RADIUS = 2.25
-_TETHER_COLOR = PLOT_COLORS["PLOT_PIN_TETHER"]
 # White-background AA dash composites (offscreen, 2026-09-20): old idle
 # 1.0px/α118 landed at min luminance ~223 on white; 1.5px/α220 lands ~166
 # and 2.0px/α250 ~120. Keep the neutral tether hue; position lines stay
@@ -62,19 +61,6 @@ _TETHER_ACTIVE_WIDTH = 2.0
 _TETHER_IDLE_ALPHA = 220
 _TETHER_ACTIVE_ALPHA = 250
 _TETHER_IDLE_PORT_ALPHA = 200
-_SINGLE_COLOR = PLOT_COLORS["PLOT_PIN_SINGLE"]
-_A_COLOR = PLOT_COLORS["PLOT_CURSOR_A"]
-_B_COLOR = PLOT_COLORS["PLOT_CURSOR_B"]
-_LABEL_COLLAPSED_FILL = PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_FILL"]
-_LABEL_COLLAPSED_BORDER = PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_EDGE"]
-_LABEL_COLLAPSED_INK = PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_INK"]
-_LABEL_OPEN_FILL = PLOT_COLORS["PLOT_PIN_LABEL_OPEN_FILL"]
-_LABEL_OPEN_BORDER = PLOT_COLORS["PLOT_PIN_LABEL_OPEN_EDGE"]
-_LABEL_OPEN_INK = PLOT_COLORS["PLOT_PIN_LABEL_OPEN_INK"]
-_LABEL_ACTIVE_FILL = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_FILL"]
-_LABEL_ACTIVE_BORDER = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_EDGE"]
-_LABEL_ACTIVE_INK = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_INK"]
-_LABEL_ACTIVE_RING = PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_RING"]
 _FAINT_ALPHA = 110
 _HIGHLIGHT_ALPHA = 220
 
@@ -134,7 +120,7 @@ def _extrema_brush(color, alpha):
 def _leader_pen():
     global _LEADER_PEN
     if _LEADER_PEN is None:
-        color = QColor(_SINGLE_COLOR)
+        color = QColor(PLOT_COLORS["PLOT_PIN_SINGLE"])
         color.setAlpha(255)
         _LEADER_PEN = QPen(color, 1.5)
     return _LEADER_PEN
@@ -142,7 +128,7 @@ def _leader_pen():
 
 def _tether_pen(highlighted=False):
     return _pen(
-        _TETHER_COLOR,
+        PLOT_COLORS["PLOT_PIN_TETHER"],
         alpha=_TETHER_ACTIVE_ALPHA if highlighted else _TETHER_IDLE_ALPHA,
         width=_TETHER_ACTIVE_WIDTH if highlighted else _TETHER_IDLE_WIDTH,
     )
@@ -193,32 +179,32 @@ def axis_label_chrome(*, panel_open, highlighted) -> AxisLabelChrome:
     """
     if panel_open and highlighted:
         return AxisLabelChrome(
-            fill=_LABEL_ACTIVE_FILL,
-            border=_LABEL_ACTIVE_BORDER,
-            ink=_LABEL_ACTIVE_INK,
-            ring=_LABEL_ACTIVE_RING,
+            fill=PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_FILL"],
+            border=PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_EDGE"],
+            ink=PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_INK"],
+            ring=PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_RING"],
             pip_filled=True,
         )
     if panel_open:
         return AxisLabelChrome(
-            fill=_LABEL_OPEN_FILL,
-            border=_LABEL_OPEN_BORDER,
-            ink=_LABEL_OPEN_INK,
+            fill=PLOT_COLORS["PLOT_PIN_LABEL_OPEN_FILL"],
+            border=PLOT_COLORS["PLOT_PIN_LABEL_OPEN_EDGE"],
+            ink=PLOT_COLORS["PLOT_PIN_LABEL_OPEN_INK"],
             ring=None,
             pip_filled=True,
         )
     if highlighted:
         return AxisLabelChrome(
-            fill=_LABEL_COLLAPSED_FILL,
-            border=_LABEL_COLLAPSED_BORDER,
-            ink=_LABEL_COLLAPSED_INK,
-            ring=_LABEL_ACTIVE_RING,
+            fill=PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_FILL"],
+            border=PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_EDGE"],
+            ink=PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_INK"],
+            ring=PLOT_COLORS["PLOT_PIN_LABEL_ACTIVE_RING"],
             pip_filled=False,
         )
     return AxisLabelChrome(
-        fill=_LABEL_COLLAPSED_FILL,
-        border=_LABEL_COLLAPSED_BORDER,
-        ink=_LABEL_COLLAPSED_INK,
+        fill=PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_FILL"],
+        border=PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_EDGE"],
+        ink=PLOT_COLORS["PLOT_PIN_LABEL_COLLAPSED_INK"],
         ring=None,
         pip_filled=False,
     )
@@ -1003,6 +989,9 @@ class PinnedAxisLabel(QFrame):
         x = chip.left() + left
         y = chip.center().y() - _LABEL_PIP / 2.0
         return QRectF(x, y, _LABEL_PIP, _LABEL_PIP)
+
+    def refresh_theme(self):
+        self._sync_chrome()
 
     def _sync_chrome(self):
         if not _alive(self) or not _alive(self._caption):
@@ -1876,10 +1865,10 @@ class PinnedCursorOverlay(_CanvasBackref):
 
     def _endpoint_color(self, key):
         if key == "a":
-            return _A_COLOR
+            return PLOT_COLORS["PLOT_CURSOR_A"]
         if key == "b":
-            return _B_COLOR
-        return _SINGLE_COLOR
+            return PLOT_COLORS["PLOT_CURSOR_B"]
+        return PLOT_COLORS["PLOT_PIN_SINGLE"]
 
     def _sync_lines(self) -> None:
         boxes = self._line_viewboxes()
@@ -1939,7 +1928,7 @@ class PinnedCursorOverlay(_CanvasBackref):
         # makes only the single-record chrome blue; dual A/B keep their own
         # established semantic colours.
         if endpoint_key == "x":
-            color = PLOT_COLORS["PLOT_PIN_SELECTED"] if highlighted else _SINGLE_COLOR
+            color = PLOT_COLORS["PLOT_PIN_SELECTED"] if highlighted else PLOT_COLORS["PLOT_PIN_SINGLE"]
             width = 2.25 if highlighted else 1.5
             return _pen(color, alpha=255, width=width)
         alpha = _HIGHLIGHT_ALPHA if highlighted else _FAINT_ALPHA
@@ -2007,11 +1996,11 @@ class PinnedCursorOverlay(_CanvasBackref):
                 alpha = _HIGHLIGHT_ALPHA if emphasized else _FAINT_ALPHA
                 if show_min:
                     bucket.append((
-                        fact.min_x, fact.min_y, CURSOR_MIN_MARKER_COLOR, "o", size, alpha,
+                        fact.min_x, fact.min_y, cursor_marker_color("min"), "o", size, alpha,
                     ))
                 if show_max:
                     bucket.append((
-                        fact.max_x, fact.max_y, CURSOR_MAX_MARKER_COLOR, "d", size, alpha,
+                        fact.max_x, fact.max_y, cursor_marker_color("max"), "d", size, alpha,
                     ))
         for marker, handle in zip(self._extrema_items, handles):
             points = points_by_handle.get(id(handle), [])

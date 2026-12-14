@@ -27,16 +27,18 @@ from PyQt5.QtWidgets import (
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
 from ...ui_kit.themes.active import IMPORT_FEEDBACK_COLORS
-from ...ui_kit.themes.active import DECORATIVE_EFFECTS, WORKSPACE_COLORS
+from ...ui_kit.themes.active import decorative_effects, WORKSPACE_COLORS
 from ...ui_kit.theme_paint import theme_qcolor
 
 _LOG = logging.getLogger(__name__)
 
 #: tone -> (icon, color) for the floating notice and its fold animation.
-_TONE_ICONS = {
-    "warn": ("mdi6.alert-circle", IMPORT_FEEDBACK_COLORS["IMPORT_NOTICE_WARN_INK"]),
-    "info": ("mdi6.information", IMPORT_FEEDBACK_COLORS["IMPORT_INFO_INK"]),
-}
+def _tone_icons():
+    return {
+        "warn": ("mdi6.alert-circle", IMPORT_FEEDBACK_COLORS["IMPORT_NOTICE_WARN_INK"]),
+        "info": ("mdi6.information", IMPORT_FEEDBACK_COLORS["IMPORT_INFO_INK"]),
+    }
+
 
 _MAX_WIDTH = 360
 _MARGIN = 8
@@ -188,13 +190,7 @@ class ImportNoticeCard(QFrame):
             button.setFocusPolicy(Qt.TabFocus)
             button.installEventFilter(self)
 
-        # Graphite separates the card by its border alone: no soft shadow (spec §3.3).
-        if DECORATIVE_EFFECTS:
-            shadow = QGraphicsDropShadowEffect(self)
-            shadow.setBlurRadius(22)
-            shadow.setOffset(0, 6)
-            shadow.setColor(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_IMPORT_NOTICE_SHADOW"], 46))
-            self.setGraphicsEffect(shadow)
+        self._apply_shadow()
 
         self._hold = QTimer(self)
         self._hold.setSingleShot(True)
@@ -224,6 +220,30 @@ class ImportNoticeCard(QFrame):
     def is_animating(self):
         return self._flight is not None
 
+    def _paint_tone_icon(self, tone):
+        # A pixmap, because the fold animation lifts it off as a flying mark.
+        self._icon_tone = tone
+        name, color = _tone_icons()[tone]
+        self._icon.setPixmap(qta.icon(name, color=color).pixmap(_ICON_PX, _ICON_PX))
+
+    def _apply_shadow(self):
+        # Graphite separates the card by its border alone: no soft shadow
+        # (spec §3.3). Re-run on a theme change, which can add or drop it.
+        if not decorative_effects():
+            self.setGraphicsEffect(None)
+            return
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 6)
+        shadow.setColor(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_IMPORT_NOTICE_SHADOW"], 46))
+        self.setGraphicsEffect(shadow)
+
+    def refresh_theme(self):
+        self._apply_shadow()
+        tone = getattr(self, "_icon_tone", None)
+        if tone is not None:
+            self._paint_tone_icon(tone)
+
     def show_notice(self, notice, badge, *, on_details=None, on_folded=None):
         """Show ``notice`` anchored to ``badge`` (a file card's import badge)."""
         self._cancel_flight()
@@ -236,9 +256,8 @@ class ImportNoticeCard(QFrame):
         # Weak: a closed file card must not stay alive through the notice.
         self._on_details = as_weak_callable(on_details)
         self._on_folded = as_weak_callable(on_folded)
-        tone = notice.tone if notice.tone in _TONE_ICONS else "warn"
-        name, color = _TONE_ICONS[tone]
-        self._icon.setPixmap(qta.icon(name, color=color).pixmap(_ICON_PX, _ICON_PX))
+        tone = notice.tone if notice.tone in _tone_icons() else "warn"
+        self._paint_tone_icon(tone)
         self.setProperty("tone", tone)
         for widget in (self, self._btn_details):
             widget.style().unpolish(widget)

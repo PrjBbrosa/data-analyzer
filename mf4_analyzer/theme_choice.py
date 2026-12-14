@@ -1,15 +1,7 @@
-"""Which UI theme this process uses, chosen once before ``ui_kit`` loads.
+"""Resolve the startup theme and track the current GUI theme.
 
-Import-safe: stdlib only at module import (``PyQt5.QtCore`` is imported inside
-the preference helpers), so entry points can call it before any GUI module.
-
-Theme colors are bound into module constants when ``ui_kit`` is imported, so
-the choice is frozen the first time :func:`active_theme_name` runs. A later
-:func:`select_theme` with a different name is a programming error, not a
-silent switch. Switching themes therefore takes a restart (spec D1).
-
-Priority: ``TRACELAB_THEME`` (tests and probes) > :func:`select_theme`
-(entry points pass the saved preference) > :data:`DEFAULT_THEME`.
+Import-safe: preference helpers import QtCore on demand.
+Startup priority is TRACELAB_THEME, the saved selection, then the default.
 """
 from __future__ import annotations
 
@@ -28,8 +20,8 @@ SETTINGS_KEY = "appearance/theme"
 SETTINGS_ORG = "MF4Analyzer"
 SETTINGS_APP = "DataAnalyzer"
 
-_selected: str | None = None
-_frozen: str | None = None
+_startup: str | None = None
+_current: str | None = None
 
 
 def _validated(name: object, source: str) -> str | None:
@@ -43,24 +35,25 @@ def _validated(name: object, source: str) -> str | None:
 
 
 def select_theme(name: object) -> None:
-    """Record the entry point's choice; ``None`` or unknown keeps the default."""
-    global _selected
-    chosen = _validated(name, "select_theme")
-    if _frozen is not None:
-        if (environment_theme_override() or chosen or DEFAULT_THEME) != _frozen:
-            raise RuntimeError(
-                f"theme already frozen as {_frozen!r}; select_theme must run before ui_kit is imported"
-            )
-        return
-    _selected = chosen
+    """Record the entry point's startup preference before importing the UI."""
+    global _startup
+    _startup = _validated(name, "select_theme")
+
+
+def startup_theme_name() -> str:
+    return _validated(os.environ.get(ENV_VAR), ENV_VAR) or _startup or DEFAULT_THEME
 
 
 def active_theme_name() -> str:
-    """Resolve and freeze the theme for this process."""
-    global _frozen
-    if _frozen is None:
-        _frozen = _validated(os.environ.get(ENV_VAR), ENV_VAR) or _selected or DEFAULT_THEME
-    return _frozen
+    return _current or startup_theme_name()
+
+
+def set_current_theme(name: str) -> None:
+    """Record the running theme after its groups have been loaded."""
+    if name not in THEME_IDS:
+        raise ValueError(f"unknown theme {name!r}")
+    global _current
+    _current = name
 
 
 def environment_theme_override() -> str | None:
@@ -92,7 +85,7 @@ def write_theme_preference(name: str) -> bool:
         logger.warning("could not write theme preference %r: QSettings status %s",
                        name, settings.status())
         # Qt settings objects can share an in-process cache even after a failed
-        # sync. Restore its previous value before the menu reads it again.
+        # sync. Restore its previous value before it is read again.
         if before is None:
             settings.remove(SETTINGS_KEY)
         else:

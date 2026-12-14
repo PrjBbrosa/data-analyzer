@@ -12,6 +12,7 @@ from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from PyQt5.QtCore import QTimer
 
 from .analysis_axes import _apply_neutral_axis_frame, _make_analysis_plot
+from .theme_refresh import recolor_axis_frame
 from ._shared import show_major_grid_left_bottom_only
 from .viewbox import _ModifierWheelViewBox, _WheelDeltaGraphicsLayoutWidget
 from mf4_analyzer.ui_kit.axis_metrics import (
@@ -57,6 +58,12 @@ class FrfStackedPlotHost:
         self._alignment_timer.setSingleShot(True)
         self._alignment_timer.setInterval(0)
         self._alignment_timer.timeout.connect(self.reset_alignment)
+
+    def refresh_theme(self):
+        self.widget.setBackground(PLOT_COLORS["PLOT_BG"])
+        for plot in self.plots:
+            recolor_axis_frame(plot)
+        self.widget.update()
 
     def schedule_alignment(self) -> None:
         if self._alignment_pending:

@@ -25,26 +25,50 @@ from PyQt5.QtWidgets import QWidget
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 
 from .free_grid import HANDLE_NAMES, handle_visual_rects, Rect
-from ....ui_kit.themes.active import DECORATIVE_EFFECTS, SURFACE_COLORS, ULTRAVIEW_COLORS
+from ....ui_kit.themes.active import decorative_effects, SURFACE_COLORS, ULTRAVIEW_COLORS
 from ....ui_kit.theme_paint import theme_qcolor
 
-LEGAL_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_LEGAL"], 40)
-LEGAL_PEN = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_LEGAL"])
-ILLEGAL_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ILLEGAL"], 40)
-ILLEGAL_PEN = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ILLEGAL"])
-HANDLE_FILL = QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
-HANDLE_EDGE = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_HANDLE_EDGE"])
-MARQUEE_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_MARQUEE"], 24)
+def legal_fill():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_LEGAL"], 40)
+
+def legal_pen():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_LEGAL"])
+
+def illegal_fill():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ILLEGAL"], 40)
+
+def illegal_pen():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ILLEGAL"])
+
+def handle_fill():
+    return QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
+
+def handle_edge():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_HANDLE_EDGE"])
+
+def marquee_fill():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_MARQUEE"], 24)
+
 GHOST_OPACITY = 1.0
 CONTINUE_BAND_PX = 72
 _PREVIEW_DIRTY_MARGIN = 48
 _BADGE_PAD_X = 8
 _BADGE_PAD_Y = 4
-_BRAND = QColor(titanium_color("brand"))
-_COPPER = QColor(titanium_color("copper"))
-_INK = QColor(titanium_color("ink"))
-ORIGIN_MASK_FILL = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ORIGIN_MASK_FILL"], 200)
-ORIGIN_MASK_PEN = theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ORIGIN_MASK_EDGE"], 36)
+def _brand():
+    return QColor(titanium_color("brand"))
+
+def _copper():
+    return QColor(titanium_color("copper"))
+
+def _ink():
+    return QColor(titanium_color("ink"))
+
+def origin_mask_fill():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ORIGIN_MASK_FILL"], 200)
+
+def origin_mask_pen():
+    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_ORIGIN_MASK_EDGE"], 36)
+
 
 PREVIEW_MOVER_VALID = "mover_valid"
 PREVIEW_DISPLACED_WARNING = "displaced_warning"
@@ -426,16 +450,16 @@ class GhostOverlay(QWidget):
                 continue
             # The edge line below carries the cue; graphite drops the fade wash
             # behind it (no decorative gradient, spec §3.3).
-            if DECORATIVE_EFFECTS:
-                inner = QColor(_BRAND)
+            if decorative_effects():
+                inner = QColor(_brand())
                 inner.setAlpha(0)
-                outer = QColor(_BRAND)
+                outer = QColor(_brand())
                 outer.setAlpha(48)
                 gradient = QLinearGradient(start[0], start[1], end[0], end[1])
                 gradient.setColorAt(0.0, outer)
                 gradient.setColorAt(1.0, inner)
                 painter.fillRect(rect, gradient)
-            line = QColor(_BRAND)
+            line = QColor(_brand())
             line.setAlpha(90)
             painter.setPen(QPen(line, 1, Qt.DotLine))
             painter.setBrush(Qt.NoBrush)
@@ -448,7 +472,7 @@ class GhostOverlay(QWidget):
             else:
                 painter.drawLine(rect.left(), rect.bottom() - 1, rect.right(), rect.bottom() - 1)
         if self._hint_copy:
-            painter.setPen(_INK)
+            painter.setPen(_ink())
             box = viewport.adjusted(12, 12, -12, -12)
             painter.drawText(box, Qt.AlignTop | Qt.AlignHCenter, self._hint_copy)
 
@@ -469,7 +493,7 @@ class GhostOverlay(QWidget):
         x = anchor.left() + 6
         y = anchor.top() + 6
         chip = QRect(x, y, width, height)
-        fill = QColor(ILLEGAL_PEN if not legal else LEGAL_PEN)
+        fill = QColor(illegal_pen() if not legal else legal_pen())
         painter.setPen(Qt.NoPen)
         painter.setBrush(fill)
         painter.drawRoundedRect(chip, 4, 4)
@@ -484,8 +508,8 @@ class GhostOverlay(QWidget):
         """Static wash over live cards. Overlay-owned; no widget opacity."""
         if not self._origin_masks:
             return
-        painter.setPen(QPen(ORIGIN_MASK_PEN, 1))
-        painter.setBrush(ORIGIN_MASK_FILL)
+        painter.setPen(QPen(origin_mask_pen(), 1))
+        painter.setBrush(origin_mask_fill())
         for rect in self._origin_masks:
             painter.drawRect(rect)
 
@@ -510,7 +534,7 @@ class GhostOverlay(QWidget):
         height = metrics.height() + 2 * _BADGE_PAD_Y
         chip = QRect(anchor.left() + 6, anchor.top() + 6, width, height)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(ILLEGAL_PEN))
+        painter.setBrush(QColor(illegal_pen()))
         painter.drawRoundedRect(chip, 4, 4)
         painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_GHOST_CHIP_TEXT"]))
         painter.drawText(
@@ -524,7 +548,7 @@ class GhostOverlay(QWidget):
             return
         bounds = self._safety_bounds_rect
         clip = self._viewport_rect if self._viewport_rect is not None else self.rect()
-        painter.setPen(QPen(_COPPER, 2, Qt.DashLine))
+        painter.setPen(QPen(_copper(), 2, Qt.DashLine))
         painter.setBrush(Qt.NoBrush)
         if "left" in self._safety_sides:
             painter.drawLine(bounds.left(), clip.top(), bounds.left(), clip.bottom())
@@ -588,28 +612,28 @@ class GhostOverlay(QWidget):
                 mark = self._highlights[0]
                 cx = mark.right() - 16
                 cy = mark.top() + 16
-                mark_pen = QPen(ILLEGAL_PEN, 2)
+                mark_pen = QPen(illegal_pen(), 2)
                 painter.setPen(mark_pen)
                 painter.setBrush(Qt.NoBrush)
                 painter.drawEllipse(cx - 7, cy - 7, 14, 14)
                 painter.drawLine(cx - 4, cy - 4, cx + 4, cy + 4)
                 painter.drawLine(cx + 4, cy - 4, cx - 4, cy + 4)
             if self._ring_rect is not None:
-                painter.setPen(QPen(LEGAL_PEN, 3))
+                painter.setPen(QPen(legal_pen(), 3))
                 painter.setBrush(Qt.NoBrush)
                 painter.drawRoundedRect(self._ring_rect.adjusted(-6, -6, 6, 6), 10, 10)
             if self._marquee is not None:
-                painter.setPen(QPen(LEGAL_PEN, 1, Qt.DashLine))
-                painter.setBrush(MARQUEE_FILL)
+                painter.setPen(QPen(legal_pen(), 1, Qt.DashLine))
+                painter.setBrush(marquee_fill())
                 painter.drawRect(self._marquee)
             if not self._highlights:
-                painter.setPen(QPen(LEGAL_PEN, 1))
+                painter.setPen(QPen(legal_pen(), 1))
                 painter.setBrush(Qt.NoBrush)
                 for rect in self._selection_rects:
                     painter.drawRect(rect.adjusted(1, 1, -1, -1))
             if self._handles_rect is not None:
-                painter.setBrush(HANDLE_FILL)
-                painter.setPen(QPen(HANDLE_EDGE, 1))
+                painter.setBrush(handle_fill())
+                painter.setPen(QPen(handle_edge(), 1))
                 box = (
                     self._handles_rect.x(),
                     self._handles_rect.y(),
@@ -673,10 +697,10 @@ def _coerce_preview_item(
 
 def _style_for_role(role: str) -> tuple[QColor, QColor, Qt.PenStyle, int]:
     if role == PREVIEW_DISPLACED_WARNING:
-        return ILLEGAL_FILL, ILLEGAL_PEN, Qt.SolidLine, 2
+        return illegal_fill(), illegal_pen(), Qt.SolidLine, 2
     if role == PREVIEW_COLLISION_REJECT:
-        return ILLEGAL_FILL, ILLEGAL_PEN, Qt.DashLine, 4
-    return LEGAL_FILL, LEGAL_PEN, Qt.SolidLine, 2
+        return illegal_fill(), illegal_pen(), Qt.DashLine, 4
+    return legal_fill(), legal_pen(), Qt.SolidLine, 2
 
 
 def _band_geometry(

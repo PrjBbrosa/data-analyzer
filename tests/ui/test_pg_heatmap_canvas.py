@@ -1217,7 +1217,7 @@ def test_heatmap_plots_draw_full_neutral_axis_frame_without_viewbox_overlap(
     qapp, with_slice
 ):
     from mf4_analyzer.ui._axis_handle import (
-        PG_AXIS_NEUTRAL_COLOR,
+        pg_axis_neutral_color,
         PG_AXIS_NEUTRAL_WIDTH,
     )
 
@@ -1231,7 +1231,7 @@ def test_heatmap_plots_draw_full_neutral_axis_frame_without_viewbox_overlap(
             assert getattr(plot.getViewBox(), "border", None) is None
             for side in ("left", "bottom", "top", "right"):
                 axis = plot.getAxis(side)
-                assert axis.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+                assert axis.pen().color().name().lower() == pg_axis_neutral_color()
                 assert axis.pen().widthF() == pytest.approx(PG_AXIS_NEUTRAL_WIDTH)
             assert plot.getAxis("top").isVisible()
             assert plot.getAxis("right").isVisible()
@@ -2332,7 +2332,7 @@ def test_slice_right_frame_visible_after_colorbar_reserve(qapp):
     right (aligned with the heatmap). Regression: the width>0 branch previously
     set a fully-transparent pen, leaving the box open on the right."""
     from mf4_analyzer.ui._axis_handle import (
-        PG_AXIS_NEUTRAL_COLOR,
+        pg_axis_neutral_color,
         PG_AXIS_NEUTRAL_WIDTH,
     )
 
@@ -2357,7 +2357,7 @@ def test_slice_right_frame_visible_after_colorbar_reserve(qapp):
     assert ax.isVisible()
     # Pen must NOT be transparent — the frame line is what closes the box.
     assert ax.pen().color().alpha() > 0
-    assert ax.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+    assert ax.pen().color().name().lower() == pg_axis_neutral_color()
     assert ax.pen().widthF() == pytest.approx(PG_AXIS_NEUTRAL_WIDTH)
     # Tick text stays hidden; the right axis is a frame line only.
     assert ax.style.get('showValues') is False
@@ -2373,7 +2373,7 @@ def test_slice_right_frame_visible_after_colorbar_reserve(qapp):
 def test_slice_right_frame_visible_without_colorbar_reserve(qapp):
     """The slice right frame remains visible when the colorbar column is absent."""
     from mf4_analyzer.ui._axis_handle import (
-        PG_AXIS_NEUTRAL_COLOR,
+        pg_axis_neutral_color,
         PG_AXIS_NEUTRAL_WIDTH,
     )
 
@@ -2403,7 +2403,7 @@ def test_slice_right_frame_visible_without_colorbar_reserve(qapp):
     ax = c._slice_plot.getAxis('right')
     assert ax.isVisible()
     assert ax.pen().color().alpha() > 0
-    assert ax.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+    assert ax.pen().color().name().lower() == pg_axis_neutral_color()
     assert ax.pen().widthF() == pytest.approx(PG_AXIS_NEUTRAL_WIDTH)
     assert ax.style.get('showValues') is False
     assert ax.width() == pytest.approx(PG_AXIS_NEUTRAL_WIDTH, abs=0.5)

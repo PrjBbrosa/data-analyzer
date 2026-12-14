@@ -1,14 +1,16 @@
 """Prepare and install the shared Analyzer and Cockpit stylesheet."""
 import re
 
-from .app_palette import install_app_palette
+from PyQt5.QtGui import QPalette
+
+from .app_palette import build_app_palette
 from .combo_popup_shell import install_combo_popup_shell
 from .control_style import CONTROL_QSS_TOKENS
 from .icons import ensure_icon_cache, render_qss_template
 from .layout_diagnostics import record_qss_identity
 from .message_box_buttons import install_message_box_button_roles
 from .qss_source import QssSourceError, locate_qss_token, merge_qss_values, read_qss_template
-from .themes.active import APP_PALETTE, THEME_ID
+from .themes.active import app_palette, theme_id
 from .ultraview_style import ULTRAVIEW_QSS_TOKENS
 
 
@@ -32,16 +34,14 @@ def render_application_qss(template, icon_paths):
 
 def load_stylesheet(app):
     """Install one complete sheet after QApplication and Fusion are ready."""
-    # A dark theme's application palette goes in first, once, so QSS and every
-    # corner QSS does not reach start from the same colors; Precision Light
-    # installs none (spec §3.5).
-    install_app_palette(app, APP_PALETTE)
-    # The active theme's overlays join the same single install; there is no
-    # second sheet and no widget-local override.
-    template = read_qss_template(THEME_ID)
-    stylesheet = render_application_qss(template, ensure_icon_cache())
-    app.setStyleSheet(stylesheet)
-    record_qss_identity(app, template)
+    # Resolve and validate the sheet before touching the application, so a
+    # broken template or icon resource aborts with Qt state unchanged.
+    prepared = prepare_stylesheet()
+    if not hasattr(app, "_tracelab_fusion_palette"):
+        # Precision Light installs no palette; a later switch back to it
+        # restores this Fusion palette instead of keeping Graphite's.
+        app._tracelab_fusion_palette = QPalette(app.palette())
+    apply_stylesheet(app, prepared)
     # The QSS above rounds the inner QComboBox list, but the popup's
     # top-level window stays a square, natively shadowed rectangle that
     # leaks behind the rounded corners. Install the shared event filter
@@ -51,3 +51,21 @@ def load_stylesheet(app):
     # Static QMessageBox helpers build transient boxes; tag their buttons
     # centrally so QSS can style Yes/confirm differently from No/cancel.
     install_message_box_button_roles(app)
+
+
+def prepare_stylesheet():
+    """Resolve the inputs before mutating the application's Qt state."""
+    template = read_qss_template(theme_id())
+    palette = app_palette()
+    return (template, render_application_qss(template, ensure_icon_cache()),
+            build_app_palette(palette) if palette is not None else None)
+
+
+def apply_stylesheet(app, prepared, *, restore_palette=False):
+    template, stylesheet, palette = prepared
+    if palette is not None:
+        app.setPalette(palette)
+    elif restore_palette:
+        app.setPalette(app._tracelab_fusion_palette)
+    app.setStyleSheet(stylesheet)
+    record_qss_identity(app, template)

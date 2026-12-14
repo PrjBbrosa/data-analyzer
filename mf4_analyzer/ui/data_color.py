@@ -10,7 +10,7 @@ editor mistaking the painted color for a user edit.
 from __future__ import annotations
 
 from mf4_analyzer.data_display_color import display_color
-from mf4_analyzer.ui_kit.themes.active import THEME_ID
+from mf4_analyzer.ui_kit.themes.active import theme_id
 
 STORED_COLOR_ATTR = "_tracelab_stored_color"
 
@@ -25,7 +25,7 @@ class FilePaletteColor(str):
 
 def display_data_color(stored: str) -> str:
     """The color a stored data color is painted with in the active theme."""
-    return display_color(THEME_ID, stored, file_palette_default=isinstance(stored, FilePaletteColor))
+    return display_color(theme_id(), stored, file_palette_default=isinstance(stored, FilePaletteColor))
 
 
 def remember_stored_color(item, color: str) -> str:

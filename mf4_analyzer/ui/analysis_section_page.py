@@ -44,7 +44,7 @@ from ..ui_kit.qt_lifecycle import as_weak_callable
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from .view_state import DEFAULT_VIEW_COLOR
-from ..ui_kit.theme_paint import theme_text
+from ..ui_kit.theme_paint import theme_text, set_themed_style
 from ..ui_kit.themes.active import PLOT_COLORS
 
 logger = logging.getLogger(__name__)
@@ -75,35 +75,37 @@ class AnalysisPageReadiness:
 # no-gray-bg-embedded-widgets): an embedded custom QWidget hosting the
 # tabbar + toggles must NOT paint the default platform grey, so the row
 # frame stays translucent and only the buttons carry chrome.
-_COMPARE_ROW_QSS = theme_text("""
-QWidget#analysisCompareRow {
-    background-color: {{SURFACE_RAISED_TINT}};
-    border-top: 1px solid {{VIEW_DOCK_EDGE}};
-    /* Same reason as #timeViewBottomDock in style.qss: this row is the last
-     * child of the ChartStack card and spans its full width, so an opaque
-     * fill with square corners would overpaint the card's rounded bottom
-     * corners. Radii track ChartStack's border-radius (7px). */
-    border-bottom-left-radius: 7px;
-    border-bottom-right-radius: 7px;
-}
-QToolButton#analysisCompareToggle {
-    min-height: 22px;
-    max-height: 22px;
-    background: transparent;
-    border: 1px solid {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_EDGE}};
-    border-radius: 4px;
-    padding: 0 8px;
-    color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_TEXT}};
-    font-size: 11px;
-}
-QToolButton#analysisCompareToggle:hover { border-color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_HOVER_EDGE}}; }
-QToolButton#analysisCompareToggle:checked {
-    background: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_BG}};
-    border-color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_EDGE}};
-    color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_TEXT}};
-}
-QToolButton#analysisCompareToggle:disabled { color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_DISABLED_TEXT}}; }
-""")
+def _compare_row_qss():
+    return theme_text("""
+    QWidget#analysisCompareRow {
+        background-color: {{SURFACE_RAISED_TINT}};
+        border-top: 1px solid {{VIEW_DOCK_EDGE}};
+        /* Same reason as #timeViewBottomDock in style.qss: this row is the last
+         * child of the ChartStack card and spans its full width, so an opaque
+         * fill with square corners would overpaint the card's rounded bottom
+         * corners. Radii track ChartStack's border-radius (7px). */
+        border-bottom-left-radius: 7px;
+        border-bottom-right-radius: 7px;
+    }
+    QToolButton#analysisCompareToggle {
+        min-height: 22px;
+        max-height: 22px;
+        background: transparent;
+        border: 1px solid {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_EDGE}};
+        border-radius: 4px;
+        padding: 0 8px;
+        color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_TEXT}};
+        font-size: 11px;
+    }
+    QToolButton#analysisCompareToggle:hover { border-color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_HOVER_EDGE}}; }
+    QToolButton#analysisCompareToggle:checked {
+        background: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_BG}};
+        border-color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_EDGE}};
+        color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_CHECKED_TEXT}};
+    }
+    QToolButton#analysisCompareToggle:disabled { color: {{WORKSPACE_ANALYSIS_COMPARE_TOGGLE_DISABLED_TEXT}}; }
+    """)
+
 
 
 def _toolbar_peers(page_ref, card_ref):
@@ -385,15 +387,13 @@ class AnalysisSectionPage(QWidget):
         self._prepare_banner.setObjectName("analysisPrepareBanner")
         self._prepare_banner.setAlignment(Qt.AlignCenter)
         self._prepare_banner.setWordWrap(True)
-        self._prepare_banner.setStyleSheet(
-            theme_text("QLabel#analysisPrepareBanner {"
+        set_themed_style(self._prepare_banner, "QLabel#analysisPrepareBanner {"
             " background-color: {{WORKSPACE_ANALYSIS_PREPARE_BANNER_BG_TINT}};"
             " color: {{WORKSPACE_ANALYSIS_PREPARE_BANNER_TEXT}};"
             " font-size: 13px;"
             " padding: 16px;"
             " border: none;"
             "}")
-        )
         self._prepare_banner.hide()
         if not self._defer_charts:
             self._cards = [self._make_card()]
@@ -432,7 +432,7 @@ class AnalysisSectionPage(QWidget):
         # background (not the old WA_TranslucentBackground + transparent QSS)
         # is what paints the bar — WA_StyledBackground keeps it from falling
         # back to the platform grey (lesson no-gray-bg-embedded-widgets).
-        self._compare_row.setStyleSheet(_COMPARE_ROW_QSS)
+        set_themed_style(self._compare_row, _compare_row_qss)
         row = QHBoxLayout(self._compare_row)
         row.setContentsMargins(0, 0, 8, 0)
         row.setSpacing(6)

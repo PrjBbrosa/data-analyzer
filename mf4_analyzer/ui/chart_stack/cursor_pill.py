@@ -27,31 +27,36 @@ from PyQt5.QtCore import QRectF, QSizeF
 from ._helpers import _format_mini_html
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
-_PLOT_READOUT_TEXT = PLOT_COLORS["PLOT_READOUT_TEXT"]
-_PLOT_READOUT_SEP = PLOT_COLORS["PLOT_READOUT_SEPARATOR"]
-_PLOT_READOUT_MUTED = PLOT_COLORS["PLOT_READOUT_MUTED"]
-_PLOT_READOUT_CAPTION = PLOT_COLORS["PLOT_READOUT_CAPTION"]
 from .cursor_table_layout import choose_table_layout, compute_wcap
 from ..data_color import display_data_color
 from ...ui_kit.themes.active import QSS_ALPHA_COLORS, WORKSPACE_COLORS
-from ...ui_kit.theme_paint import theme_qcolor, theme_text
+from ...ui_kit.theme_paint import theme_qcolor, theme_text, set_themed_style
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
 _CURSOR_PILL_RADIUS = 9.0
-_CURSOR_PILL_BG = QColor(PLOT_COLORS["PLOT_PILL_BG"])
-_CURSOR_PILL_BG.setAlpha(235)
-_PINNED_CURSOR_PILL_BG = QColor(PLOT_COLORS["PLOT_PILL_BG"])
-_CURSOR_PILL_BORDER = QColor(PLOT_COLORS["PLOT_PILL_EDGE"])
+def _cursor_pill_bg():
+    return QColor(PLOT_COLORS["PLOT_PILL_BG"])
+
+_cursor_pill_bg().setAlpha(235)
+def _pinned_cursor_pill_bg():
+    return QColor(PLOT_COLORS["PLOT_PILL_BG"])
+
+def _cursor_pill_border():
+    return QColor(PLOT_COLORS["PLOT_PILL_EDGE"])
+
 
 # Gap kept between packed title actions and the pill edge.
 _TOGGLE_EDGE_GAP = 4
 _ACTION_BTN = 16
-_CURSOR_PILL_HIGHLIGHT = QColor(PLOT_COLORS["PLOT_PILL_HIGHLIGHT"])
+def _cursor_pill_highlight():
+    return QColor(PLOT_COLORS["PLOT_PILL_HIGHLIGHT"])
+
 _MODE_OPTION_LABELS = {"mini": "数值", "full": "完整"}
-_MODE_CONTROL_QSS = f"""
+def _mode_control_qss():
+    return f"""
 QFrame#cursorPillModeControl {{
     background-color: {PLOT_COLORS["PLOT_PILL_MODE_TRACK"]};
     border-width: 0px;
@@ -96,40 +101,43 @@ QPushButton#cursorPillModeOption:checked:focus {{
     background-color: {PLOT_COLORS["PLOT_PILL_MODE_CHECKED_BG"]};
 }}
 """
-_PIN_CHROME_QSS = theme_text("""
-QPushButton#cursorPillPin, QPushButton#cursorPillClose {
-    background: {{WORKSPACE_CURSOR_PILL_PIN_BG_TINT}};
-    border-width: 1px;
-    border-style: solid;
-    border-color: {{WORKSPACE_CURSOR_PILL_PIN_EDGE_TINT}};
-    border-radius: 3px;
-    color: {{SURFACE_BADGE_TEXT}};
-    font-size: 10px;
-    font-weight: 700;
-    padding: 0px;
-    min-width: 16px;
-    min-height: 16px;
-    max-width: 16px;
-    max-height: 16px;
-}
-QPushButton#cursorPillPin[pinned="false"]:hover,
-QPushButton#cursorPillClose:hover {
-    background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_HOVER_BG_TINT}};
-}
-QPushButton#cursorPillPin[pinned="false"]:pressed,
-QPushButton#cursorPillClose:pressed {
-    background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_PRESSED_BG_TINT}};
-}
-QPushButton#cursorPillPin[pinned="true"] {
-    background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_BG}};
-    border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_EDGE}};
-    color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_TEXT}};
-}
-QPushButton#cursorPillPin[pinned="true"]:hover {
-    background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_HOVER_BG}};
-    border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_HOVER_EDGE}};
-}
-""")
+
+def _pin_chrome_qss():
+    return theme_text("""
+    QPushButton#cursorPillPin, QPushButton#cursorPillClose {
+        background: {{WORKSPACE_CURSOR_PILL_PIN_BG_TINT}};
+        border-width: 1px;
+        border-style: solid;
+        border-color: {{WORKSPACE_CURSOR_PILL_PIN_EDGE_TINT}};
+        border-radius: 3px;
+        color: {{SURFACE_BADGE_TEXT}};
+        font-size: 10px;
+        font-weight: 700;
+        padding: 0px;
+        min-width: 16px;
+        min-height: 16px;
+        max-width: 16px;
+        max-height: 16px;
+    }
+    QPushButton#cursorPillPin[pinned="false"]:hover,
+    QPushButton#cursorPillClose:hover {
+        background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_HOVER_BG_TINT}};
+    }
+    QPushButton#cursorPillPin[pinned="false"]:pressed,
+    QPushButton#cursorPillClose:pressed {
+        background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_PRESSED_BG_TINT}};
+    }
+    QPushButton#cursorPillPin[pinned="true"] {
+        background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_BG}};
+        border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_EDGE}};
+        color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_TEXT}};
+    }
+    QPushButton#cursorPillPin[pinned="true"]:hover {
+        background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_HOVER_BG}};
+        border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_HOVER_EDGE}};
+    }
+    """)
+
 
 _PIN_CHROME_INVALIDATE_EVENTS = frozenset(
     event_type
@@ -142,7 +150,9 @@ _PIN_CHROME_INVALIDATE_EVENTS = frozenset(
     if event_type is not None
 )
 
-_CURSOR_HTML_SEP = f'<span style="color:{_PLOT_READOUT_SEP};">  &nbsp;│&nbsp;  </span>'
+def _cursor_html_sep():
+    return f'<span style="color:{PLOT_COLORS["PLOT_READOUT_SEPARATOR"]};">  &nbsp;│&nbsp;  </span>'
+
 
 _COLOR_RE = re.compile(r'color:\s*([^;"\']+)')
 _BOLD_VALUE_RE = re.compile(r'<b[^>]*>(.*?)</b>', re.S)
@@ -150,7 +160,9 @@ _TAG_RE = re.compile(r'<[^>]+>')
 
 # Colours the canvas uses for chrome rather than for a channel — the dimmed
 # "[file]" prefix. Skipped when picking the colour that represents a channel.
-_CURSOR_PREFIX_COLORS = {PLOT_COLORS["PLOT_READOUT_CAPTION"].lower()}
+def _cursor_prefix_colors():
+    return {PLOT_COLORS["PLOT_READOUT_CAPTION"].lower()}
+
 
 _MINI_VALUE_FONT = "font-family:'SF Mono',Menlo,Consolas,monospace;"
 
@@ -183,7 +195,7 @@ def _frequency_cursor_label(label):
 def _format_frequency_dual_html(rows):
     """Full FFT A/B readout: one compact table block per spectrum curve."""
     parts = ['<table cellspacing="0" cellpadding="0" '
-             f'style="font-size:11px; color:{_PLOT_READOUT_TEXT};">']
+             f'style="font-size:11px; color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">']
     for index, row in enumerate(rows):
         label, a_value, b_value, delta, unit, color = row[:6]
         color = display_data_color(color)
@@ -192,7 +204,7 @@ def _format_frequency_dual_html(rows):
         unit_html = escape(str(unit or ''))
         cell = (f'padding:1px 8px 1px 0; color:{color}; font-family:'
                 "'SF Mono',Menlo,Consolas,monospace;")
-        label_cell = f'padding:1px 4px 1px 0; color:{_PLOT_READOUT_MUTED};'
+        label_cell = f'padding:1px 4px 1px 0; color:{PLOT_COLORS["PLOT_READOUT_MUTED"]};'
         parts.append(
             f'<tr><td colspan="6" style="padding-top:{top_pad}; '
             f'padding-bottom:2px;"><b style="color:{color};">{name}</b></td></tr>'
@@ -250,7 +262,7 @@ def single_cursor_channel_color(part):
     """
     colors = [m.group(1).strip() for m in _COLOR_RE.finditer(part or '')]
     if not colors:
-        return _PLOT_READOUT_TEXT
+        return PLOT_COLORS["PLOT_READOUT_TEXT"]
     value_match = _BOLD_VALUE_RE.search(part or '')
     if value_match:
         before_value = part[:value_match.start()]
@@ -259,10 +271,10 @@ def single_cursor_channel_color(part):
             for m in _COLOR_RE.finditer(before_value)
         ]
         for color in reversed(value_colors):
-            if color.lower() not in _CURSOR_PREFIX_COLORS:
+            if color.lower() not in _cursor_prefix_colors():
                 return color
     for color in reversed(colors):
-        if color.lower() not in _CURSOR_PREFIX_COLORS:
+        if color.lower() not in _cursor_prefix_colors():
             return color
     return colors[-1]
 
@@ -319,7 +331,7 @@ def format_single_cursor_variants(text):
     not show it as a hover tooltip. Text with no separator has no per-channel
     detail and passes straight through as the primary line.
     """
-    parts = [part for part in (text or '').split(_CURSOR_HTML_SEP) if part]
+    parts = [part for part in (text or '').split(_cursor_html_sep()) if part]
     if len(parts) <= 1:
         return text, '', '', ''
     full_rows = ['<table cellspacing="0" cellpadding="0">']
@@ -356,7 +368,7 @@ def format_cursor_info(text, mode):
     else is the primary line verbatim. ``mode`` is required here — resolving it
     from live state is the caller's job.
     """
-    if mode != 'single' or _CURSOR_HTML_SEP not in (text or ''):
+    if mode != 'single' or _cursor_html_sep() not in (text or ''):
         return text, ''
     primary, detail, _mini_detail, _tooltip = format_single_cursor_variants(text)
     return primary, detail
@@ -453,7 +465,7 @@ class _CursorDisplayModeControl(QFrame):
         self.setCursor(Qt.ArrowCursor)
         self.setFocusPolicy(Qt.NoFocus)
         self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self.setStyleSheet(_MODE_CONTROL_QSS)
+        set_themed_style(self, _mode_control_qss)
         self._mode = "full"
         layout = QHBoxLayout(self)
         layout.setContentsMargins(2, 1, 2, 1)
@@ -681,8 +693,8 @@ class CursorPill(QFrame):
         self._close_btn.setToolTip("删除这一张 Pin")
         self._close_btn.setAccessibleName("删除这一张 Pin")
         self._close_btn.clicked.connect(self._emit_close)
-        self._pin_btn.setStyleSheet(_PIN_CHROME_QSS)
-        self._close_btn.setStyleSheet(_PIN_CHROME_QSS)
+        set_themed_style(self._pin_btn, _pin_chrome_qss)
+        set_themed_style(self._close_btn, _pin_chrome_qss)
         self._mode_control = _CursorDisplayModeControl(self)
         self._toggle_btn = self._mode_control
         self._mode_control.mode_chosen.connect(self.set_display_mode)
@@ -940,6 +952,10 @@ class CursorPill(QFrame):
         self._refresh_pin_role_style(force=force)
         self._sync_pin_hint_geometry(force=force)
 
+    def refresh_theme(self):
+        self._refresh_pin_role_style(force=True)
+        self.update()
+
     def _refresh_pin_role_style(self, *, force=False):
         """Re-evaluate pin-button QSS for the current role. Skip if unchanged."""
         token = "true" if self._pin_role == "pinned" else "false"
@@ -996,10 +1012,10 @@ class CursorPill(QFrame):
             # must not blend with the plot ink underneath; live hover chrome
             # keeps its established translucent treatment.
             painter.setBrush(
-                _PINNED_CURSOR_PILL_BG
-                if self._pin_role == "pinned" else _CURSOR_PILL_BG
+                _pinned_cursor_pill_bg()
+                if self._pin_role == "pinned" else _cursor_pill_bg()
             )
-            border = _CURSOR_PILL_HIGHLIGHT if self._highlighted else _CURSOR_PILL_BORDER
+            border = _cursor_pill_highlight() if self._highlighted else _cursor_pill_border()
             painter.setPen(QPen(border, 1.4 if self._highlighted else 1.0))
             painter.drawRoundedRect(rect, _CURSOR_PILL_RADIUS, _CURSOR_PILL_RADIUS)
         finally:
@@ -1027,7 +1043,7 @@ class CursorPill(QFrame):
     def _display_primary_html(self):
         text = self._primary_original
         if text and self._cursor_step_text and self._pin_role == "live":
-            text += f'&nbsp;&nbsp;<span style="color:{_PLOT_READOUT_CAPTION};">{escape(self._cursor_step_text)}</span>'
+            text += f'&nbsp;&nbsp;<span style="color:{PLOT_COLORS["PLOT_READOUT_CAPTION"]};">{escape(self._cursor_step_text)}</span>'
         return text
 
     # ---- primary budget (R7) ---------------------------------------------
@@ -1077,7 +1093,7 @@ class CursorPill(QFrame):
 
     def _apply_pinned_primary_layout(self, text, budget, reserve):
         """Reserve controls on the header only; subsequent rows use full width."""
-        fragments = [part for part in text.split(_CURSOR_HTML_SEP) if part]
+        fragments = [part for part in text.split(_cursor_html_sep()) if part]
         # Identity always owns the controls row. Never repack it alongside
         # changing coordinates merely because this frame happens to fit.
         first = fragments.pop(0) if fragments else ""
@@ -1124,12 +1140,12 @@ class CursorPill(QFrame):
             return text
         if self._primary_stable_width(text) <= budget:
             return text
-        segments = [part for part in text.split(_CURSOR_HTML_SEP) if part]
+        segments = [part for part in text.split(_cursor_html_sep()) if part]
         if not 3 <= len(segments) <= 4:
             return text
         grouped = (
-            _CURSOR_HTML_SEP.join(segments[:2]) + "<br>"
-            + _CURSOR_HTML_SEP.join(segments[2:])
+            _cursor_html_sep().join(segments[:2]) + "<br>"
+            + _cursor_html_sep().join(segments[2:])
         )
         if self._primary_stable_width(grouped) <= budget:
             return grouped
@@ -1616,7 +1632,7 @@ class CursorPill(QFrame):
         )
         # Give the title enough room for its widest indivisible fragment plus
         # actions, independently of the numeric grid's intrinsic width.
-        fragments = [part for part in self._display_primary_html().split(_CURSOR_HTML_SEP)
+        fragments = [part for part in self._display_primary_html().split(_cursor_html_sep())
                      if part]
         primary_min = max((self._primary_stable_width(part) for part in fragments),
                           default=0.0)
@@ -1683,7 +1699,7 @@ class CursorPill(QFrame):
                     ceil(self._measure_body_text(_OUT_OF_SPACE_TEXT)) + self._title_chrome_width())
         self._pane_content_width = width
         self._detail.setMaximumWidth(ceil(width))
-        html = f'<span style="font-size:11px;color:{_PLOT_READOUT_CAPTION};">{_OUT_OF_SPACE_TEXT}</span>'
+        html = f'<span style="font-size:11px;color:{PLOT_COLORS["PLOT_READOUT_CAPTION"]};">{_OUT_OF_SPACE_TEXT}</span>'
         self._apply_table_html(projection, 0, html)
         height = ceil(self._detail.document.size().height()) + 15
         minimum_width = (ceil(self._measure_body_text(_OUT_OF_SPACE_TEXT))
@@ -2049,7 +2065,9 @@ class CursorPill(QFrame):
 class _QualityStatusIndicator(QFrame):
     """Small hoverable AA status dot overlaid on the chart card chrome."""
 
-    _COLORS = {
+    @property
+    def _COLORS(self):
+        return {
         "idle": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_IDLE"]),
         "preview": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_PREVIEW"]),
         "green": QColor(WORKSPACE_COLORS["WORKSPACE_QUALITY_STATUS_OK"]),

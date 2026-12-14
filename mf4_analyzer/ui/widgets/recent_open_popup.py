@@ -74,27 +74,69 @@ _FRAME_GUARD = 1
 _SURFACE_RADIUS = 12.0
 _FALLBACK_AVAILABLE_GEOMETRY = QRect(0, 0, 1920, 1080)
 
-_SURFACE_BG = QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
-_SURFACE_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_SURFACE_BORDER"])
-_FOOTER_BG = QColor(SURFACE_COLORS["SURFACE_SECTION_BG"])
-_HEADER_BG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_HEADER_BG"])
-_HEADER_INK = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_HEADER_INK"])
-_HEADER_HINT = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_HEADER_HINT"])
-_DIVIDER = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_DIVIDER"])
-_ROW_HOVER = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ROW_HOVER"])
-_ROW_CURRENT = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ROW_CURRENT"])
-_ACCENT = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ACCENT"])
-_INK = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_INK"])
-_INK_MUTED = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_INK_MUTED"])
-_INK_QUIET = QColor(SURFACE_COLORS["SURFACE_DISABLED_TEXT"])
-_MARK_BG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MARK_BG"])
-_MARK_FG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MARK_FG"])
-_BADGE_BG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_BADGE_BG"])
-_BADGE_FG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_BADGE_FG"])
-_MISSING_BG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MISSING_BG"])
-_MISSING_FG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MISSING_FG"])
-_ICON_FILE_BG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ICON_FILE_BG"])
-_ICON_PROJECT_BG = QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ICON_PROJECT_BG"])
+def _surface_bg():
+    return QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
+
+def _surface_border():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_SURFACE_BORDER"])
+
+def _footer_bg():
+    return QColor(SURFACE_COLORS["SURFACE_SECTION_BG"])
+
+def _header_bg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_HEADER_BG"])
+
+def _header_ink():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_HEADER_INK"])
+
+def _header_hint():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_HEADER_HINT"])
+
+def _divider():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_DIVIDER"])
+
+def _row_hover():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ROW_HOVER"])
+
+def _row_current():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ROW_CURRENT"])
+
+def _accent():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ACCENT"])
+
+def _ink():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_INK"])
+
+def _ink_muted():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_INK_MUTED"])
+
+def _ink_quiet():
+    return QColor(SURFACE_COLORS["SURFACE_DISABLED_TEXT"])
+
+def _mark_bg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MARK_BG"])
+
+def _mark_fg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MARK_FG"])
+
+def _badge_bg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_BADGE_BG"])
+
+def _badge_fg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_BADGE_FG"])
+
+def _missing_bg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MISSING_BG"])
+
+def _missing_fg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_MISSING_FG"])
+
+def _icon_file_bg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ICON_FILE_BG"])
+
+def _icon_project_bg():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_RECENT_OPEN_POPUP_ICON_PROJECT_BG"])
+
 
 _COL_NAME = 0
 _COL_PATH = 1
@@ -788,12 +830,12 @@ class _RecentHeaderView(QHeaderView):
 
     def paintSection(self, painter, rect, logicalIndex):
         painter.save()
-        painter.fillRect(rect, _HEADER_BG)
+        painter.fillRect(rect, _header_bg())
         font = QFont(painter.font())
         font.setPixelSize(11)
         font.setBold(True)
         painter.setFont(font)
-        painter.setPen(_HEADER_INK)
+        painter.setPen(_header_ink())
         text_rect = rect.adjusted(12 if logicalIndex == _COL_NAME else 10, 0, -8, 0)
         if logicalIndex == _COL_NAME:
             painter.drawText(
@@ -802,13 +844,13 @@ class _RecentHeaderView(QHeaderView):
             hint_font = QFont(font)
             hint_font.setBold(False)
             painter.setFont(hint_font)
-            painter.setPen(_HEADER_HINT)
+            painter.setPen(_header_hint())
             painter.drawText(
                 text_rect.adjusted(0, 0, -10, 0),
                 Qt.AlignVCenter | Qt.AlignRight,
                 self._sort_hint,
             )
-            painter.setPen(QPen(_DIVIDER, 1))
+            painter.setPen(QPen(_divider(), 1))
             x = rect.right()
             painter.drawLine(x, rect.top(), x, rect.bottom())
         else:
@@ -841,17 +883,17 @@ class _RecentRowDelegate(QStyledItemDelegate):
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = option.rect
         if current:
-            painter.fillRect(rect, _ROW_CURRENT)
+            painter.fillRect(rect, _row_current())
         elif hovered:
-            painter.fillRect(rect, _ROW_HOVER)
+            painter.fillRect(rect, _row_hover())
         else:
-            painter.fillRect(rect, _SURFACE_BG)
+            painter.fillRect(rect, _surface_bg())
         if current and index.column() == _COL_NAME:
             bar = QRect(rect.left(), rect.top() + 7, 3, rect.height() - 14)
-            painter.fillRect(bar, _ACCENT)
+            painter.fillRect(bar, _accent())
         if index.column() == _COL_NAME:
             self._paint_name(painter, rect, match, missing)
-            painter.setPen(QPen(_DIVIDER, 1))
+            painter.setPen(QPen(_divider(), 1))
             x = rect.right()
             painter.drawLine(x, rect.top(), x, rect.bottom())
         else:
@@ -863,7 +905,7 @@ class _RecentRowDelegate(QStyledItemDelegate):
         icon_box = QRect(rect.left() + 8, rect.center().y() - 11, 22, 22)
         is_project = match.entry.kind == KIND_PROJECT
         painter.setPen(Qt.NoPen)
-        painter.setBrush(_ICON_PROJECT_BG if is_project else _ICON_FILE_BG)
+        painter.setBrush(_icon_project_bg() if is_project else _icon_file_bg())
         painter.drawRoundedRect(QRectF(icon_box), 6, 6)
         icon = popup._project_icon if is_project else popup._file_icon
         icon.paint(painter, icon_box.adjusted(3, 3, -3, -3))
@@ -874,7 +916,7 @@ class _RecentRowDelegate(QStyledItemDelegate):
         text_left = icon_box.right() + 8
         text_right = rect.right() - 8 - (badge_w + 6 if badge_w else 0)
         text_rect = QRect(text_left, rect.top(), max(8, text_right - text_left), rect.height())
-        color = _INK_QUIET if missing else _INK
+        color = _ink_quiet() if missing else _ink()
         self._draw_elided(
             painter,
             text_rect,
@@ -888,9 +930,9 @@ class _RecentRowDelegate(QStyledItemDelegate):
         if is_project:
             badge = QRect(rect.right() - 8 - 32, rect.center().y() - 10, 32, 20)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_MISSING_BG if missing else _BADGE_BG)
+            painter.setBrush(_missing_bg() if missing else _badge_bg())
             painter.drawRoundedRect(QRectF(badge), 5, 5)
-            painter.setPen(_MISSING_FG if missing else _BADGE_FG)
+            painter.setPen(_missing_fg() if missing else _badge_fg())
             font = QFont(painter.font())
             font.setPixelSize(10)
             font.setBold(True)
@@ -902,9 +944,9 @@ class _RecentRowDelegate(QStyledItemDelegate):
         if missing:
             badge = QRect(rect.right() - 8 - 44, rect.center().y() - 10, 44, 20)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(_MISSING_BG)
+            painter.setBrush(_missing_bg())
             painter.drawRoundedRect(QRectF(badge), 5, 5)
-            painter.setPen(_MISSING_FG)
+            painter.setPen(_missing_fg())
             font = QFont(painter.font())
             font.setPixelSize(10)
             font.setBold(True)
@@ -914,7 +956,7 @@ class _RecentRowDelegate(QStyledItemDelegate):
         else:
             text_right = rect.right() - 8
         text_rect = QRect(text_left, rect.top(), max(8, text_right - text_left), rect.height())
-        color = _INK_QUIET if missing else _INK_MUTED
+        color = _ink_quiet() if missing else _ink_muted()
         self._draw_elided(
             painter,
             text_rect,
@@ -965,9 +1007,9 @@ class _RecentRowDelegate(QStyledItemDelegate):
             if is_mark:
                 painter.fillRect(
                     QRect(x, rect.center().y() - fm.height() // 2 + 1, width, fm.height() - 2),
-                    _MARK_BG,
+                    _mark_bg(),
                 )
-                painter.setPen(_MARK_FG)
+                painter.setPen(_mark_fg())
             else:
                 painter.setPen(color)
             painter.drawText(chunk_rect, Qt.AlignVCenter | Qt.AlignLeft, chunk)
@@ -987,19 +1029,19 @@ class _RecentOpenSurface(QFrame):
         rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         path = QPainterPath()
         path.addRoundedRect(rect, _SURFACE_RADIUS, _SURFACE_RADIUS)
-        painter.fillPath(path, _SURFACE_BG)
+        painter.fillPath(path, _surface_bg())
         footer = self.findChild(QWidget, "recentOpenFooter")
         if footer is not None:
             painter.save()
             painter.setClipPath(path)
-            painter.fillRect(QRectF(footer.geometry()), _FOOTER_BG)
+            painter.fillRect(QRectF(footer.geometry()), _footer_bg())
             painter.restore()
         header = self.findChild(QWidget, "recentOpenSearchBar")
         if header is not None:
             painter.save()
             painter.setClipPath(path)
-            painter.fillRect(QRectF(header.geometry()), _SURFACE_BG)
+            painter.fillRect(QRectF(header.geometry()), _surface_bg())
             painter.restore()
-        painter.setPen(QPen(_SURFACE_BORDER, 1))
+        painter.setPen(QPen(_surface_border(), 1))
         painter.drawPath(path)
         painter.end()

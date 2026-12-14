@@ -727,7 +727,7 @@ def test_cursor_display_settings_icon_is_list_checks_not_chart_options_tune(
 ):
     import qtawesome as qta
     from mf4_analyzer.ui.chart_stack import ChartStack
-    from mf4_analyzer.ui.chart_stack._helpers import _ICON_COLOR
+    from mf4_analyzer.ui.chart_stack._helpers import _icon_color
 
     stack = ChartStack()
     qtbot.addWidget(stack)
@@ -738,10 +738,10 @@ def test_cursor_display_settings_icon_is_list_checks_not_chart_options_tune(
     size = button.iconSize()
     actual = button.icon().pixmap(size).toImage()
     expected = qta.icon(
-        "mdi.format-list-checks", color=_ICON_COLOR,
+        "mdi.format-list-checks", color=_icon_color(),
     ).pixmap(size).toImage()
     chart_options = qta.icon(
-        "mdi.tune-vertical", color=_ICON_COLOR,
+        "mdi.tune-vertical", color=_icon_color(),
     ).pixmap(size).toImage()
     assert actual == expected
     assert actual != chart_options
@@ -868,10 +868,7 @@ def test_custom_x_mini_defaults_to_delta_then_falls_back_to_avg():
 
 
 def test_popover_labels_stats_with_readout_symbols_and_marks_extrema(qapp, qtbot):
-    from mf4_analyzer.ui.cursor_display_model import (
-        CURSOR_MAX_MARKER_COLOR,
-        CURSOR_MIN_MARKER_COLOR,
-    )
+    from mf4_analyzer.ui.cursor_display_model import cursor_marker_color
 
     popover = CursorDisplayPopover()
     qtbot.addWidget(popover)
@@ -883,8 +880,8 @@ def test_popover_labels_stats_with_readout_symbols_and_marks_extrema(qapp, qtbot
     ]
     assert "差值" in popover.checkbox("show_delta_value").accessibleName()
     for name, color in (
-        ("show_max_point", CURSOR_MAX_MARKER_COLOR),
-        ("show_min_point", CURSOR_MIN_MARKER_COLOR),
+        ("show_max_point", cursor_marker_color("max")),
+        ("show_min_point", cursor_marker_color("min")),
     ):
         check = popover.checkbox(name)
         image = check.icon().pixmap(check.iconSize()).toImage()

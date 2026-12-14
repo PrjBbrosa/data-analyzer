@@ -70,8 +70,7 @@ from .preview_dialog import BatchPreviewDialog
 from .result_details import BatchResultDetailsPanel, result_has_detail_payload
 from .runner_thread import BatchPreviewThread, BatchRunnerThread
 from .task_list import TaskListWidget
-from ....ui_kit.themes.active import BATCH_COLORS
-from ....ui_kit.theme_paint import theme_text
+from ....ui_kit.theme_paint import set_themed_style
 
 
 _METHOD_LABELS: dict[str, str] = {
@@ -423,11 +422,9 @@ class BatchSheet(QDialog):
         self._handoff_notice.setSizePolicy(
             QSizePolicy.Expanding, QSizePolicy.Preferred,
         )
-        self._handoff_notice.setStyleSheet(
-            theme_text("QLabel#BatchHandoffNotice { color:{{BATCH_HANDOFF_NOTICE_TEXT}};"
+        set_themed_style(self._handoff_notice, "QLabel#BatchHandoffNotice { color:{{BATCH_HANDOFF_NOTICE_TEXT}};"
             " background:{{BATCH_HANDOFF_NOTICE_BG}}; border:1px solid {{BATCH_HANDOFF_NOTICE_EDGE}};"
             " border-radius:4px; padding:4px 6px; }")
-        )
         self._handoff_notice.hide()
         self._handoff_notice_row_inserted = False
         self._analysis_panel = AnalysisPanel(self)
@@ -441,7 +438,7 @@ class BatchSheet(QDialog):
             self._output_panel.set_reference_catalog(store.snapshot())
 
         def scrolling_pane(
-            panel: QWidget, name: str, background: str, *, last: bool = False,
+            panel: QWidget, name: str, background_role: str, *, last: bool = False,
         ) -> QScrollArea:
             panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
             scroll = QScrollArea(detail)
@@ -452,8 +449,9 @@ class BatchSheet(QDialog):
             scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             scroll.setMinimumSize(0, 0)
             scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
-            right_border = "0" if last else theme_text("1px solid {{BATCH_PANE_DIVIDER}}")
-            scroll.setStyleSheet(
+            right_border = "0" if last else "1px solid {{BATCH_PANE_DIVIDER}}"
+            background = "{{" + background_role + "}}"
+            set_themed_style(scroll,
                 f"QScrollArea#{name} {{ border:0; border-right:{right_border};"
                 f" background:{background}; }}"
                 f"QScrollArea#{name} QWidget#qt_scrollarea_viewport {{"
@@ -465,13 +463,13 @@ class BatchSheet(QDialog):
             return scroll
 
         self._input_scroll = scrolling_pane(
-            self._input_panel, "BatchInputScroll", BATCH_COLORS["BATCH_INPUT_PANE_BG"],
+            self._input_panel, "BatchInputScroll", "BATCH_INPUT_PANE_BG",
         )
         self._analysis_scroll = scrolling_pane(
-            self._analysis_panel, "BatchAnalysisScroll", BATCH_COLORS["BATCH_ANALYSIS_PANE_BG"],
+            self._analysis_panel, "BatchAnalysisScroll", "BATCH_ANALYSIS_PANE_BG",
         )
         self._output_scroll = scrolling_pane(
-            self._output_panel, "BatchOutputScroll", BATCH_COLORS["BATCH_OUTPUT_PANE_BG"], last=True,
+            self._output_panel, "BatchOutputScroll", "BATCH_OUTPUT_PANE_BG", last=True,
         )
         detail_lay.addWidget(self._input_scroll, 29)
         detail_lay.addWidget(self._analysis_scroll, 39)

@@ -29,12 +29,16 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 from ...ui_kit.themes.active import COCKPIT_COLORS
-from ...ui_kit.theme_paint import theme_qcolor, theme_text
+from ...ui_kit.theme_paint import theme_qcolor, set_themed_style
 
 # Match cursor_pill.py so the two floating surfaces look identical.
 _POPOVER_RADIUS = 9.0
-_POPOVER_BG = theme_qcolor(COCKPIT_COLORS["COCKPIT_HEALTH_POPOVER_BG"], 245)
-_POPOVER_BORDER = QColor(COCKPIT_COLORS["COCKPIT_HEALTH_POPOVER_EDGE"])
+def _popover_bg():
+    return theme_qcolor(COCKPIT_COLORS["COCKPIT_HEALTH_POPOVER_BG"], 245)
+
+def _popover_border():
+    return QColor(COCKPIT_COLORS["COCKPIT_HEALTH_POPOVER_EDGE"])
+
 
 # Gap below the anchor chip and horizontal clamp margin inside the host.
 _POPOVER_GAP = 6
@@ -50,12 +54,14 @@ _NOTE_H = 24
 # Row LED colours per health level — kept local (not imported from
 # health_strip) so this module has no back-dependency on the strip that
 # constructs it.
-_LEVEL_DOT = {
-    "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
-    "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
-    "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
-    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
-}
+def _level_dot():
+    return {
+        "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+        "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+        "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+        "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
+    }
+
 
 
 class HealthPopover(QFrame):
@@ -101,7 +107,7 @@ class HealthPopover(QFrame):
         self._note = QLabel("", self)
         self._note.setObjectName("healthPopoverNote")
         self._note.setWordWrap(True)
-        self._note.setStyleSheet(theme_text("color: {{SURFACE_CAPTION_TEXT}};"))
+        set_themed_style(self._note, "color: {{SURFACE_CAPTION_TEXT}};")
         self._note.setVisible(False)
         outer.addWidget(self._note)
 
@@ -126,7 +132,7 @@ class HealthPopover(QFrame):
             led = QLabel(self)
             led.setObjectName("healthPopoverLed")
             led.setFixedSize(8, 8)
-            colour = _LEVEL_DOT.get(str(level), _LEVEL_DOT["off"])
+            colour = _level_dot().get(str(level), _level_dot()["off"])
             led.setStyleSheet(f"background-color: {colour}; border-radius: 4px;")
             key_label = QLabel(str(key), self)
             key_label.setObjectName("healthPopoverKey")
@@ -249,8 +255,8 @@ class HealthPopover(QFrame):
         try:
             painter.setRenderHint(QPainter.Antialiasing, True)
             rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            painter.setBrush(_POPOVER_BG)
-            painter.setPen(QPen(_POPOVER_BORDER, 1.0))
+            painter.setBrush(_popover_bg())
+            painter.setPen(QPen(_popover_border(), 1.0))
             painter.drawRoundedRect(rect, _POPOVER_RADIUS, _POPOVER_RADIUS)
         finally:
             painter.end()

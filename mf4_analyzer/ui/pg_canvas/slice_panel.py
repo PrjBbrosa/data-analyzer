@@ -42,7 +42,7 @@ from mf4_analyzer.render_profile import envelope_ink_dev_px
 from mf4_analyzer.signal.display_ranges import line_amplitude_limits, visible_line_values
 
 from mf4_analyzer.ui._axis_handle import (
-    PG_AXIS_NEUTRAL_COLOR,
+    pg_axis_neutral_color,
     PG_AXIS_NEUTRAL_WIDTH,
 )
 from mf4_analyzer.ui.pg_canvas._backref import _CanvasBackref
@@ -1054,7 +1054,7 @@ class _SliceStrip(_CanvasBackref):
             return
         axis = self._slice_plot.getAxis('right')
         frame_pen = pg.mkPen(
-            color=PG_AXIS_NEUTRAL_COLOR, width=PG_AXIS_NEUTRAL_WIDTH)
+            color=pg_axis_neutral_color(), width=PG_AXIS_NEUTRAL_WIDTH)
         transparent = pg.mkPen((0, 0, 0, 0))
         if width is None:
             # _align_slice_to_main 在测量 colorbar 内缩量之前会先调用本分支做一次

@@ -4,6 +4,8 @@ FFT 频域法天然零相位，故 UI 无「零相位」勾选。容器及所有
 （QSS background:transparent + WA_TranslucentBackground + paintEvent 兜底），
 避免嵌入到时间范围卡时出现默认灰底。
 """
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QComboBox, QCheckBox,
@@ -91,9 +93,7 @@ class FilterPanel(QWidget):
         self._title_label = PillSwitchLabel(
             "滤波", self._enable_switch, self, object_name="filterEnableLabel"
         )
-        self._title_label.setStyleSheet(
-            f"font-weight:600; color:{SURFACE_COLORS['FILTER_LABEL_TEXT']}; background:transparent;"
-        )
+        set_themed_style(self._title_label, f"font-weight:600; color:{{{{FILTER_LABEL_TEXT}}}}; background:transparent;")
         title_row.addWidget(self._title_label, 0)
         title_row.addStretch(1)
         title_row.addWidget(self._enable_switch, 0)

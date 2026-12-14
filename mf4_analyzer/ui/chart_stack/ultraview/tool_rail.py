@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Sequence
+from functools import partial
 
 from PyQt5.QtCore import QPoint, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPalette, QPen
@@ -20,6 +21,7 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui.ultraview_state import ULTRAVIEW_REF_MIME, parse_ref_payload
 
 from .author_chrome import (
@@ -37,19 +39,19 @@ from .author_tools import (
     normalize_pointer_mode,
 )
 from .chrome_common import (
-    UV_BRAND,
-    UV_FROST,
-    UV_LINE_STRONG,
-    UV_MUTED,
-    UV_PRESENTATION_ICON,
-    UV_SELECTED,
+    uv_brand,
+    uv_frost,
+    uv_line_strong,
+    uv_muted,
+    uv_presentation_icon,
+    uv_selected,
     _icon_button,
     _repolish,
     _set_flag,
     _ultraview_icon_color,
 )
 from .floating_layout import RAIL_CONTENT_HEIGHT, RAIL_WIDTH, RAIL_WIDTH_COMPACT
-from ....ui_kit.theme_paint import theme_text
+from ....ui_kit.theme_paint import set_themed_style
 
 
 PANEL_LIBRARY = "library"
@@ -120,11 +122,11 @@ def _author_tool_icon(
 ) -> QIcon:
     """Return one compact outline icon. Draw stays a canonical pen on the rail."""
     del draw_subtool
-    color = UV_SELECTED if active else UV_MUTED
+    color = uv_selected if active else uv_muted
     if str(tool) == AUTHOR_TOOL_SELECT and (
         active and normalize_pointer_mode(pointer_mode) == POINTER_MODE_LASER
     ):
-        return Icons.ultraview_author_laser(color)
+        return themed_glyph(Icons.ultraview_author_laser, color)
     factories = {
         AUTHOR_TOOL_SELECT: Icons.ultraview_author_select,
         AUTHOR_TOOL_STICKY: Icons.ultraview_author_sticky,
@@ -134,7 +136,7 @@ def _author_tool_icon(
         AUTHOR_TOOL_DRAW: Icons.ultraview_author_draw,
     }
     factory = factories.get(str(tool), Icons.ultraview_author_select)
-    return factory(color)
+    return themed_glyph(factory, color)
 
 
 class _AuthorToolButton(QToolButton):
@@ -306,7 +308,7 @@ class ToolRail(QFrame):
                 self._free_grid = _rail_button(
                     self,
                     object_name="ultraViewRailFreeGridButton",
-                    icon=Icons.ultraview_free_grid(UV_MUTED),
+                    icon=themed_glyph(Icons.ultraview_free_grid, uv_muted),
                     tooltip="切换自由网格（12 列基准网格）",
                     accessible_name="切换自由网格（12 列基准网格）",
                 )
@@ -326,7 +328,7 @@ class ToolRail(QFrame):
             button = _rail_button(
                 self,
                 object_name=f"ultraViewRail{short_name}Button",
-                icon=icon_factory(UV_MUTED),
+                icon=icon_factory(uv_muted()),
                 tooltip=tooltip,
                 accessible_name=tooltip,
             )
@@ -356,7 +358,7 @@ class ToolRail(QFrame):
         self._sync_all = _rail_button(
             self,
             object_name="ultraViewRailSyncAllButton",
-            icon=Icons.ultraview_sync(UV_MUTED),
+            icon=themed_glyph(Icons.ultraview_sync, uv_muted),
             tooltip="一键更新源",
             accessible_name="一键更新全部已变化的预览",
         )
@@ -373,6 +375,10 @@ class ToolRail(QFrame):
         self._sync_all_badge.hide()
         self.set_stale_count(0)
         self.set_active_panel(None)
+        self._sync_creation_states()
+
+    def refresh_theme(self):
+        self._sync_button_states()
         self._sync_creation_states()
 
     def panel_button(self, panel_id: str) -> QToolButton | None:
@@ -511,9 +517,9 @@ class ToolRail(QFrame):
         self._sync_all.setAccessibleName(
             "一键更新全部已变化的预览" if value else "一键更新源（当前没有已变化预览）"
         )
-        self._sync_all.setIcon(
-            Icons.ultraview_sync(_ultraview_icon_color(active=value > 0))
-        )
+        self._sync_all.setIcon(themed_glyph(
+            Icons.ultraview_sync, partial(_ultraview_icon_color, active=value > 0),
+        ))
         self._position_badges()
 
     def stale_count(self) -> int:
@@ -613,7 +619,7 @@ class ToolRail(QFrame):
             if factory is not None:
                 filled = button is self._primary_fill_button()
                 if filled:
-                    button.setIcon(factory(UV_PRESENTATION_ICON))
+                    button.setIcon(factory(uv_presentation_icon()))
                 else:
                     button.setIcon(
                         factory(_ultraview_icon_color(active=mode_active or panel_open))
@@ -625,20 +631,18 @@ class ToolRail(QFrame):
         _set_flag(self._free_grid, "panelOpen", False)
         _set_flag(self._free_grid, "active", False)
         filled_free = self._free_grid is self._primary_fill_button()
-        self._free_grid.setIcon(
-            Icons.ultraview_free_grid(
-                UV_PRESENTATION_ICON if filled_free else (
-                    UV_BRAND if self._free_grid_enabled else UV_MUTED
-                )
-            )
-        )
+        self._free_grid.setIcon(themed_glyph(
+            Icons.ultraview_free_grid,
+            uv_presentation_icon if filled_free else (
+                uv_brand if self._free_grid_enabled else uv_muted
+            ),
+        ))
         sync_all = getattr(self, "_sync_all", None)
         if sync_all is not None:
-            sync_all.setIcon(
-                Icons.ultraview_sync(
-                    _ultraview_icon_color(active=self._stale_count > 0)
-                )
-            )
+            sync_all.setIcon(themed_glyph(
+                Icons.ultraview_sync,
+                partial(_ultraview_icon_color, active=self._stale_count > 0),
+            ))
         self._sync_primary_fill()
 
     def _sync_creation_states(self) -> None:
@@ -694,7 +698,7 @@ class ToolRail(QFrame):
         divider.setObjectName(object_name)
         divider.setFrameShape(QFrame.NoFrame)
         divider.setFixedHeight(1)
-        divider.setStyleSheet(theme_text("background-color: {{ULTRAVIEW_TOOL_RAIL_DIVIDER_BG_TINT}}; border: 0;"))
+        set_themed_style(divider, "background-color: {{ULTRAVIEW_TOOL_RAIL_DIVIDER_BG_TINT}}; border: 0;")
         inner.addWidget(divider)
         layout.addWidget(wrap, 0)
         self._divider_spacers.append(wrap)
@@ -798,8 +802,8 @@ class ToolRail(QFrame):
             float(RAIL_RADIUS),
             float(RAIL_RADIUS),
         )
-        painter.fillPath(path, UV_FROST)
-        painter.setPen(QPen(UV_LINE_STRONG, 1.0))
+        painter.fillPath(path, uv_frost())
+        painter.setPen(QPen(uv_line_strong(), 1.0))
         painter.drawPath(path)
 
     def set_compact(self, compact: bool) -> None:

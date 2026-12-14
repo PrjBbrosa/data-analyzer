@@ -61,12 +61,14 @@ PREFLIGHT_NOTE = "数字仅供参考·实际录制按真实样本累计"
 # string property + global stylesheet rule. The chip frame itself
 # carries an objectName for QSS hooks if the design needs to add a
 # hairline border later.
-_LEVEL_BG = {
-    "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
-    "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
-    "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
-    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
-}
+def _level_bg():
+    return {
+        "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+        "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+        "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+        "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
+    }
+
 
 
 class HealthChip(QFrame):
@@ -141,7 +143,7 @@ class HealthChip(QFrame):
 
     def set_level(self, level: HealthLevel) -> None:
         """Repaint the LED for the given level. The chip label is invariant."""
-        bg = _LEVEL_BG.get(level, _LEVEL_BG["off"])
+        bg = _level_bg().get(level, _level_bg()["off"])
         self._led.setStyleSheet(
             f"background-color: {bg}; border-radius: 5px;"
         )
@@ -151,6 +153,9 @@ class HealthChip(QFrame):
         self._led.setProperty("level", level)
         self.style().unpolish(self)
         self.style().polish(self)
+
+    def refresh_theme(self):
+        self.set_level(self.property("level") or "off")
 
     def set_value(self, text: str) -> None:
         self._value.setText(text if text else "--")
@@ -273,8 +278,11 @@ class PreflightPill(QFrame):
     def label_text(self) -> str:
         return self._label.text()
 
+    def refresh_theme(self):
+        self._set_led(self.level())
+
     def _set_led(self, level: HealthLevel) -> None:
-        bg = _LEVEL_BG.get(level, _LEVEL_BG["off"])
+        bg = _level_bg().get(level, _level_bg()["off"])
         self._led.setStyleSheet(f"background-color: {bg}; border-radius: 5px;")
         self.setProperty("level", level)
         self._led.setProperty("level", level)

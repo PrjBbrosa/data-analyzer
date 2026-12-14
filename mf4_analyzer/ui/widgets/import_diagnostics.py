@@ -17,7 +17,12 @@ from ...io.loader import (
     format_dropped_channels_notice, format_renamed_channels_notice,
     format_skipped_channels_notice, format_skipped_vars_notice,
 )
+from ...ui_kit.themed_icon import themed_qta
 from ...ui_kit.themes.active import WORKSPACE_COLORS
+
+
+def _disclosure_ink():
+    return WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_DISCLOSURE_ICON"]
 
 
 _STATE_LABELS = {"complete": "正常导入", "warning": "导入提示", "partial": "部分导入"}
@@ -91,11 +96,13 @@ def import_details_text(sources):
 
 
 #: tone -> (icon, color) for the dialog header; matches the file-card badge.
-_TONE_ICONS = {
-    "warn": ("mdi6.alert-circle", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_WARN"]),
-    "info": ("mdi6.information", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_INFO"]),
-    "none": ("mdi6.information-outline", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_NONE"]),
-}
+def _tone_icons():
+    return {
+        "warn": ("mdi6.alert-circle", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_WARN"]),
+        "info": ("mdi6.information", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_INFO"]),
+        "none": ("mdi6.information-outline", WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_TONE_ICONS_NONE"]),
+    }
+
 
 
 class _ExampleDisclosure(QWidget):
@@ -127,8 +134,10 @@ class _ExampleDisclosure(QWidget):
         self._set_open(False)
 
     def _set_open(self, opened):
-        self.toggle.setIcon(qta.icon(
-            "mdi6.chevron-down" if opened else "mdi6.chevron-right", color=WORKSPACE_COLORS["WORKSPACE_IMPORT_DIAGNOSTICS_DISCLOSURE_ICON"]))
+        self.toggle.setIcon(themed_qta(
+            "mdi6.chevron-down" if opened else "mdi6.chevron-right",
+            _disclosure_ink,
+        ))
         self.body.setVisible(bool(opened))
 
 
@@ -154,7 +163,7 @@ class ImportDiagnosticsDialog(QDialog):
         header = QHBoxLayout()
         header.setSpacing(10)
         icon = QLabel(self)
-        name, color = _TONE_ICONS[self.notice.tone]
+        name, color = _tone_icons()[self.notice.tone]
         icon.setPixmap(qta.icon(name, color=color).pixmap(22, 22))
         header.addWidget(icon, 0, Qt.AlignTop)
         title = QLabel(self.notice.title or "导入详情", self)

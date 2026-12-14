@@ -25,8 +25,8 @@ from ._helpers import (
     _install_nav_shortcuts,
     _install_button_shortcut,
     _vline,
-    _ICON_COLOR,
-    _ICON_ACTIVE,
+    _icon_color,
+    _icon_active,
     _TOOLBAR_COMPACT_WIDTH,
     _QT_WIDGETSIZE_MAX,
     _NAV_SHORTCUTS,
@@ -37,7 +37,7 @@ from ._helpers import (
 from .cursor_pill import (
     CursorPill,
     _QualityStatusIndicator,
-    _CURSOR_HTML_SEP,
+    _cursor_html_sep,
 )
 from .toolbar import (
     DEFAULT_CHART_TICK_DENSITY,
@@ -49,6 +49,18 @@ from .cards import (
     TimeChartCard,
 )
 from .stack import ChartStack
+
+def __getattr__(name):
+    # The old re-exports remain readable for third-party callers. Internal
+    # consumers use the live accessors, without a module-level color snapshot.
+    if name == "_CURSOR_HTML_SEP":
+        return _cursor_html_sep()
+    if name == "_ICON_COLOR":
+        return _icon_color()
+    if name == "_ICON_ACTIVE":
+        return _icon_active()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     # Application-level public names

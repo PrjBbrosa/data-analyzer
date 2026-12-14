@@ -303,8 +303,10 @@ def test_highlight_and_split_are_cached_by_text_query():
     assert _split_combo_label.cache_info().hits >= 1
 
 
-def test_delegate_exposes_class_level_colors():
+def test_delegate_reads_the_active_theme_colors(qapp):
+    # The colors are read per paint so a theme switch repaints the rows.
     from mf4_analyzer.ui_kit.widgets.searchable_combo import _TwoLineChannelDelegate
 
-    assert _TwoLineChannelDelegate._MAIN_COLOR.name() == "#111827"
-    assert _TwoLineChannelDelegate._HIGHLIGHT_COLOR.name() == "#0b73e7"
+    delegate = _TwoLineChannelDelegate()
+    assert delegate._MAIN_COLOR.name() == "#111827"
+    assert delegate._HIGHLIGHT_COLOR.name() == "#0b73e7"

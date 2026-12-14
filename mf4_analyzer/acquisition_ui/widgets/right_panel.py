@@ -52,16 +52,18 @@ from ...ui_kit.themes.active import COCKPIT_COLORS
 # Display tokens. Color tokens stay in this file because they are
 # strictly band-derived from threshold constants — no free numeric
 # literal lives here.
-_LEVEL_COLOR = {
-    "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
-    "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
-    "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
-    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
-}
+def _level_color():
+    return {
+        "green": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+        "yellow": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+        "red": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+        "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
+    }
+
 
 
 def _format_band_value(level: str, text: str) -> str:
-    color = _LEVEL_COLOR.get(level, _LEVEL_COLOR["off"])
+    color = _level_color().get(level, _level_color()["off"])
     return f'<span style="color:{color}; font-weight:600;">{text}</span>'
 
 

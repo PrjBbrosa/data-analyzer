@@ -18,7 +18,7 @@ from mf4_analyzer.ui.chart_stack.ultraview.free_grid import (
 )
 from mf4_analyzer.ui.chart_stack.ultraview.ghost_overlay import (
     GhostOverlay,
-    ILLEGAL_PEN,
+    illegal_pen,
     PREVIEW_COLLISION_REJECT,
     PREVIEW_DISPLACED_WARNING,
     PREVIEW_MOVER_VALID,
@@ -623,7 +623,7 @@ def test_illegal_overlay_roles_do_not_use_global_legal_for_neighbors(qtbot):
     )
     rendered = _overlay_image(overlay)
     assert _count_matching(rendered, _border_strip(QRect(*neighbor)), _is_illegal_stroke) >= 4
-    assert ILLEGAL_PEN.red() > 200
+    assert illegal_pen().red() > 200
 
 
 def test_drag_ghost_steps_with_the_pointer_while_the_outline_snaps(qtbot):

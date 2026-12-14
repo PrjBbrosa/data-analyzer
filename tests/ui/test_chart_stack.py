@@ -989,9 +989,9 @@ def test_cursor_pill_snapshot_restore_preserves_single_mini_variants(qapp, qtbot
 
 
 def test_cursor_pill_toggle_qss_has_distinct_full_and_mini_rules():
-    from mf4_analyzer.ui.chart_stack.cursor_pill import _MODE_CONTROL_QSS
+    from mf4_analyzer.ui.chart_stack.cursor_pill import _mode_control_qss
 
-    qss = _MODE_CONTROL_QSS
+    qss = _mode_control_qss()
     assert "QPushButton#cursorPillModeOption:checked" in qss
     assert "QPushButton#cursorPillModeOption:focus" in qss
     assert "border-width:" in qss

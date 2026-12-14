@@ -1,4 +1,6 @@
 """Collapsible parameter section widget for inspector contextuals."""
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QSize, Qt
 from PyQt5.QtGui import QPainter, QRegion
@@ -132,18 +134,16 @@ class _CollapsibleParamSection(QWidget):
         self.btn_collapser.setIconSize(QSize(12, 12))
         self.btn_collapser.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         try:
-            self.btn_collapser.setStyleSheet(
-                "QToolButton#inspectorCollapser { "
+            set_themed_style(self.btn_collapser, "QToolButton#inspectorCollapser { "
                 "  text-align: left; padding: 4px 6px; font-weight: 600; "
-                f"  color: {SURFACE_COLORS['SURFACE_BODY_TEXT']}; "
+                f"  color: {{{{SURFACE_BODY_TEXT}}}}; "
                 "  border: none; background: transparent; "
                 "}"
                 "QToolButton#inspectorCollapser:hover { background: "
-                f"{SURFACE_COLORS['SURFACE_SUBTLE_BG']}; }}"
+                f"{{{{SURFACE_SUBTLE_BG}}}}; }}"
                 "QToolButton#inspectorCollapser:checked,"
                 "QToolButton#inspectorCollapser:pressed { color: "
-                f"{SURFACE_COLORS['SURFACE_BODY_TEXT']}; }}"
-            )
+                f"{{{{SURFACE_BODY_TEXT}}}}; }}")
         except Exception:  # pragma: no cover - defensive on Qt style failures
             pass
         self.btn_collapser.toggled.connect(self.set_expanded)
@@ -154,10 +154,8 @@ class _CollapsibleParamSection(QWidget):
         self._summary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self._summary.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._summary.setMinimumWidth(0)
-        self._summary.setStyleSheet(
-            "QLabel#inspectorParamSummary { color: "
-            f"{SURFACE_COLORS['SURFACE_CAPTION_TEXT']}; font-size: 11px; }}"
-        )
+        set_themed_style(self._summary, "QLabel#inspectorParamSummary { color: "
+            f"{{{{SURFACE_CAPTION_TEXT}}}}; font-size: 11px; }}")
         header_lay.addWidget(self._summary, 1)
         root.addWidget(header)
 

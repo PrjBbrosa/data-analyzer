@@ -50,6 +50,7 @@ from ..list_text import split_list_text
 from .widgets.db_reference import ScientificReferenceSpinBox
 from .widgets.pill_switch import PillSwitch, PillSwitchLabel
 from ..ui_kit.themes.active import DIALOG_COLORS
+from ..ui_kit.themed_icon import themed_qta
 
 
 _COL_QUANTITY, _COL_UNIT, _COL_REFERENCE, _COL_SOURCE, _COL_DELETE = range(5)
@@ -61,8 +62,9 @@ _TABLE_SOURCE_WIDTH = 60
 _TABLE_DELETE_WIDTH = 78
 _TABLE_ROW_HEIGHT = 40
 
-_CLOSE_ICON_COLOR = DIALOG_COLORS["DIALOG_DB_REFERENCE_CLOSE_ICON"]
-_ERROR_CELL_BG = QColor(DIALOG_COLORS["DIALOG_DB_REFERENCE_ERROR_CELL_BG"])
+def _error_cell_bg():
+    return QColor(DIALOG_COLORS["DIALOG_DB_REFERENCE_ERROR_CELL_BG"])
+
 
 _custom_id_seq = count(1)
 
@@ -233,7 +235,7 @@ class DbReferenceDefaultsDialog(QDialog):
         header.addLayout(title_box, 1)
         self._btn_close = QToolButton(self)
         self._btn_close.setObjectName("dbReferenceDialogClose")
-        self._btn_close.setIcon(qta.icon("mdi.close", color=_CLOSE_ICON_COLOR))
+        self._btn_close.setIcon(themed_qta("mdi.close", lambda: DIALOG_COLORS["DIALOG_DB_REFERENCE_CLOSE_ICON"]))
         self._btn_close.setAutoRaise(True)
         self._btn_close.setToolTip("关闭")
         self._btn_close.setAccessibleName("关闭")
@@ -587,6 +589,10 @@ class DbReferenceDefaultsDialog(QDialog):
         self.view_mode_committed.emit(new_mode)
         self.accept()
 
+    def refresh_theme(self):
+        if self._row_errors:
+            self._show_row_errors(self._row_errors)
+
     def _show_row_errors(self, errors):
         self._row_errors = dict(errors)
         lines = []
@@ -597,7 +603,7 @@ class DbReferenceDefaultsDialog(QDialog):
             for col in (_COL_QUANTITY, _COL_UNIT):
                 item = self.table.item(i, col)
                 if item is not None:
-                    item.setBackground(QBrush(_ERROR_CELL_BG))
+                    item.setBackground(QBrush(_error_cell_bg()))
                     item.setToolTip(errors[i])
             spin = self._reference_editors[i] if i < len(self._reference_editors) else None
             if spin is not None:

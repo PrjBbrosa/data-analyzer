@@ -34,9 +34,10 @@ from mf4_analyzer.ui.ultraview_state import (
     section_search_haystack,
 )
 from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.widgets import SearchField
 
-from .chrome import ULTRAVIEW_MUTED
+from .chrome import ultraview_muted
 from .widgets_common import (
     STATUS_LABELS_ZH,
     _ColorDot,
@@ -49,7 +50,7 @@ from .widgets_common import (
     extract_ref_strings,
     make_ref_mime,
 )
-from ....ui_kit.themes.active import DECORATIVE_EFFECTS, ULTRAVIEW_COLORS
+from ....ui_kit.themes.active import decorative_effects, ULTRAVIEW_COLORS
 from ....ui_kit.theme_paint import theme_qcolor
 
 # The library stays a narrow on-canvas overlay.  ``UltraViewPage`` imports the
@@ -58,8 +59,12 @@ from ....ui_kit.theme_paint import theme_qcolor
 LIBRARY_DEFAULT_WIDTH = 360
 LIBRARY_MAX_WIDTH = 400
 LIBRARY_MODE_GROUPS = "groups"
-_LIBRARY_PIN_REST = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_PIN_REST"])
-_LIBRARY_PIN_ACTIVE = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_PIN_ACTIVE"])
+def _library_pin_rest():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_PIN_REST"])
+
+def _library_pin_active():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_PIN_ACTIVE"])
+
 
 # View-library geometry. Every value below is an **outer-frame** height, QSS
 # stroke included. Qt's `min-height` is content-box, so the matching rule in
@@ -207,7 +212,7 @@ class LibraryRowWidget(QFrame):
             _set_flag(self, "selected", selected)
         effect = self.graphicsEffect()
         # Graphite marks selection with the QSS state alone: no soft shadow (spec §3.3).
-        if selected and DECORATIVE_EFFECTS:
+        if selected and decorative_effects():
             if effect is None:
                 shadow = QGraphicsDropShadowEffect(self)
                 shadow.setBlurRadius(10)
@@ -325,9 +330,9 @@ class _LibrarySectionHeader(QFrame):
     def _sync_arrow(self, expanded: bool) -> None:
         self._expanded = bool(expanded)
         self._toggle.setIcon(
-            Icons.chevron_down(ULTRAVIEW_MUTED)
+            themed_glyph(Icons.chevron_down, ultraview_muted)
             if self._expanded
-            else Icons.chevron_right(ULTRAVIEW_MUTED)
+            else themed_glyph(Icons.chevron_right, ultraview_muted)
         )
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
@@ -534,7 +539,7 @@ class ViewLibraryPanel(QFrame):
         self.pin_toggled.emit(bool(checked))
 
     def _sync_pin(self, pinned: bool) -> None:
-        self._pin.setIcon(Icons.ultraview_pin(_LIBRARY_PIN_ACTIVE if pinned else _LIBRARY_PIN_REST))
+        self._pin.setIcon(themed_glyph(Icons.ultraview_pin, _library_pin_active if pinned else _library_pin_rest))
         value = "true" if pinned else "false"
         if self._pin.property("active") != value:
             self._pin.setProperty("active", value)

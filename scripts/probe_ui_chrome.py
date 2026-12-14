@@ -49,7 +49,6 @@ EXPECTED_CARET = {
     "ultraViewExportButton": True,
     "ultraViewDisplayButton": True,
     "analysisCompareToggle": True,
-    "surfaceAppearanceSettings": True,
     "markupStyleButton": False,
     "cockpitToolbarOverflow": False,
     "DbcChoiceCardMore": False,
@@ -419,10 +418,6 @@ def run_menu_buttons(app, out: Path) -> dict:
             # their own (UltraView board toolbar); judge the compare row only.
             scope = host.findChildren(QWidget, "analysisCompareRow")
         buttons = [b for root in scope for b in root.findChildren(QToolButton)]
-        if key == "main_window":
-            settings = host.findChild(QToolButton, "surfaceAppearanceSettings")
-            if settings is not None:
-                buttons.append(settings)
         for button in buttons:
             if button.menu() is None:
                 continue

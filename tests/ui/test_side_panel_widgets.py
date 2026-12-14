@@ -57,11 +57,11 @@ def test_strip_renders_porcelain_pill_with_blue_chevron(qapp, qtbot):
         painter.end()
 
         fill = image.pixelColor(strip.width() // 2, 10)
-        assert fill.name().lower() == SidePanelStrip.PILL_FILL
+        assert fill.name().lower() == strip.PILL_FILL
         assert fill.alpha() == 255
         assert image.pixelColor(0, 0).alpha() <= 12
 
-        target = QColor(SidePanelStrip.CHEVRON_COLOR)
+        target = QColor(strip.CHEVRON_COLOR)
         has_blue = False
         for y in range(image.height()):
             for x in range(image.width()):

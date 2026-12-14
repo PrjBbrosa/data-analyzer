@@ -9,7 +9,7 @@ import qtawesome as qta
 
 from mf4_analyzer.ui.ultraview_state import ULTRAVIEW_PAGE_OBJECT_NAME
 
-from .chrome import ULTRAVIEW_MUTED
+from .chrome import ultraview_muted
 from .feedback import (
     FEEDBACK_DISPLACED_OFFSCREEN,
     FEEDBACK_NO_LEGAL_LAYOUT,

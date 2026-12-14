@@ -777,6 +777,10 @@ def test_card_context_and_board_row_use_normalized_font_awesome_icons(qtbot, mon
     context = CardContextIsland()
     qtbot.addWidget(context)
     context.show()
+    # Themed icons render on first paint (and again after a theme change),
+    # so draw each one to observe the glyph it asks qtawesome for.
+    for button in context.findChildren(QToolButton):
+        button.icon().pixmap(16, 16)
     assert calls[:5] == [
         "fa5s.external-link-alt",
         "fa5s.sync-alt",
@@ -785,7 +789,9 @@ def test_card_context_and_board_row_use_normalized_font_awesome_icons(qtbot, mon
         "fa5s.ellipsis-v",
     ]
 
-    ultraview_chrome._BoardListDelegate()
+    delegate = ultraview_chrome._BoardListDelegate()
+    for icon in (delegate._copy_icon, delegate._delete_icon):
+        icon.pixmap(16, 16)
     assert calls[-2:] == ["fa5s.clone", "fa5s.trash-alt"]
 
 

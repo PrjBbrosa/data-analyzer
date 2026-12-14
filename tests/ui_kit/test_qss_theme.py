@@ -184,7 +184,7 @@ def test_qss_query_locates_the_import_badge_from_a_qt_free_python():
     assert 'tests/ui_kit/test_qss_theme.py:' in result.stdout
     assert re.search(r'value .*themes/import_feedback\.py:\d+\s+"IMPORT_BADGE_WARN_INK"', result.stdout)
     assert 'def _refresh_import_state(' in result.stdout
-    assert '_IMPORT_BADGE[notice.tone]' in result.stdout
+    assert '_import_badge()[notice.tone]' in result.stdout
 
 
 def test_qss_query_finds_bare_widget_types():

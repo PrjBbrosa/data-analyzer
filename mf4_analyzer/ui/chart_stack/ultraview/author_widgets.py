@@ -7,6 +7,8 @@ Page's viewport gesture router distinguish real text input from canvas space.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+
 from functools import lru_cache
 
 from PyQt5.QtCore import QRect, Qt, pyqtSignal
@@ -400,19 +402,17 @@ class BoardTextEditor(_BoundedPlainTextEdit):
         # Pin font-* in the stylesheet so polish cannot restore the app default
         # (that mismatch yields near-zero glyph advance and stacked letters).
         # Then mirror the same metrics onto the document with FontPixelSize.
-        self.setStyleSheet(
-            "QPlainTextEdit#ultraViewBoardTextEditor {"
+        set_themed_style(self, "QPlainTextEdit#ultraViewBoardTextEditor {"
             f"color: rgb({foreground[0]}, {foreground[1]}, {foreground[2]});"
             f"background: {fill};"
-            f"border: 1px solid {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_LAYER_SELECTION']}; border-radius: 4px;"
+            f"border: 1px solid {{{{ULTRAVIEW_AUTHOR_LAYER_SELECTION}}}}; border-radius: 4px;"
             "padding: 6px;"
             f"font-family: '{family}';"
             f"font-size: {size_px}px;"
             f"font-weight: {700 if bold else 400};"
             f"font-style: {'italic' if italic else 'normal'};"
             f"text-decoration: {'underline' if underline else 'none'};"
-            "}"
-        )
+            "}")
         font = QFont(family)
         font.setPixelSize(size_px)
         font.setBold(bold)

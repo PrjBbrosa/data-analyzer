@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import QPushButton, QStyle, QStyleOptionButton, QStyleOptio
 
 from mf4_analyzer.ui_kit.control_style import CONTROL_HEIGHTS, CONTROL_THEME_COLORS, set_control_role
 from mf4_analyzer.ui_kit.icons import Icons
-from mf4_analyzer.ui_kit.themes.active import DECORATIVE_EFFECTS
+from mf4_analyzer.ui_kit.themes.active import decorative_effects
 from mf4_analyzer.ui_kit.motion import (
     MotionPolicy,
     POLICY_OFF,
@@ -182,7 +182,6 @@ def _build_chrome_table() -> dict[str, dict[str, _Chrome]]:
     }
 
 
-_CHROME = _build_chrome_table()
 
 
 def _mix_channel(start: int, end: int, amount: float) -> int:
@@ -237,6 +236,7 @@ class MotionButton(QPushButton):
         super().__init__(*args, **kwargs)
         self._motion_policy = POLICY_OFF
         self._filter_window = None
+        self._theme_chrome = _build_chrome_table()
         self._hover_driver = ValueDriver(self, on_value=self._on_chrome_value)
         self._press_driver = ValueDriver(self, on_value=self._on_chrome_value)
         self._hover_driver.snap(0.0)
@@ -347,6 +347,10 @@ class MotionButton(QPushButton):
             return
         self._press_driver.go(0.0, duration_ms=duration_ms("release", self._motion_policy))
 
+    def refresh_theme(self):
+        self._theme_chrome = _build_chrome_table()
+        self.update()
+
     def _on_chrome_value(self, _value) -> None:
         self.update()
 
@@ -357,7 +361,7 @@ class MotionButton(QPushButton):
         return ""
 
     def _displayed_chrome(self) -> _Chrome:
-        table = _CHROME[self._chrome_role()]
+        table = self._theme_chrome[self._chrome_role()]
         if not self.isEnabled():
             return table["disabled"]
         if self.isChecked():
@@ -375,7 +379,7 @@ class MotionButton(QPushButton):
     def _paint_chrome(self, painter: QPainter, chrome: _Chrome) -> None:
         rect = self.rect().adjusted(0, 0, -1, -1)
         # Graphite paints the chrome flat (no gradient, spec §3.3).
-        if chrome.fill_top == chrome.fill_bottom or not DECORATIVE_EFFECTS:
+        if chrome.fill_top == chrome.fill_bottom or not decorative_effects():
             brush = chrome.fill_top
         else:
             brush = QLinearGradient(rect.topLeft(), rect.bottomLeft())

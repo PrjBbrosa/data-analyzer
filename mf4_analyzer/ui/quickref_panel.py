@@ -23,6 +23,8 @@ No native backdrop or outer drop shadow: both can leak past the card corners.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+
 from functools import partial
 
 from PyQt5 import sip
@@ -423,7 +425,7 @@ class QuickRefPanel(QWidget):
         # on FocusOut (a child-owned focus would make clearFocus a no-op — see
         # lesson 2026-04-27-popup-clearfocus-needs-strongfocus-on-popup-itself).
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setStyleSheet(_qss())
+        set_themed_style(self, _qss)
 
         self._build()
         self._install_view_cycle_shortcuts()

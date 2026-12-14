@@ -456,6 +456,9 @@ class UltraViewCoordinator(QObject):
         """Compatibility shim. Product paths must call reset or shutdown."""
         self.reset_project_state()
 
+    def _refresh_theme(self) -> None:
+        self._capture._refresh_theme()
+
     def schedule_idle_capture(self, ref, widget=None) -> None:
         return self._capture.schedule_idle_capture(ref, widget)
 

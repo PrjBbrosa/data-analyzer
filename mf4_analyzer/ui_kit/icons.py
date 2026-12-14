@@ -6,6 +6,8 @@ the PyQt app independent from web/icon-font packages.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from functools import partial, wraps
+import inspect
 import logging
 from pathlib import Path
 
@@ -24,10 +26,12 @@ from PyQt5.QtGui import (
 from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.diagnostics import throttled
+from mf4_analyzer.theme_choice import active_theme_name
 
 from .themes.active import CONTROL_COLORS, CONTROL_ICON_COLORS, CONTROL_ROLE_COLORS
 from .themes.active import WORKSPACE_COLORS
 from .theme_paint import theme_qcolor
+from .themed_icon import themed_icon
 
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
@@ -48,14 +52,24 @@ def icon_device_pixel_ratio() -> float:
     return ratio if ratio and ratio >= 1.0 else 1.0
 
 
-BLUE = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_ACCENT"])
-GRAY = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_NEUTRAL"])
-MUTED = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_MUTED"])
-RED = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_FAULT"])
-GREEN = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_OK"])
-AMBER = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CAUTION"])
-CHEVRON = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CHEVRON"])
-LASER_DOT_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_LASER_DOT"])
+def _accent_icon_color():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_ICON_ACCENT"])
+
+def _neutral_icon_color():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_ICON_NEUTRAL"])
+
+def _muted_icon_color():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_ICON_MUTED"])
+
+def _fault_icon_color():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_ICON_FAULT"])
+
+def _chevron_color():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CHEVRON"])
+
+def _laser_dot_color():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_ICON_LASER_DOT"])
+
 LASER_DOT_CORE_DIAMETER = 8.0
 LASER_DOT_HALO_DIAMETER = 20.0
 LASER_DOT_OPTION = "B"
@@ -70,7 +84,7 @@ def paint_laser_glow(
     color=None,
 ):
     """Draw option-B glowing disc. Core/halo stay in the same 8/20 ratio."""
-    fill = QColor(color or LASER_DOT_COLOR)
+    fill = QColor(color or _laser_dot_color())
     core_r = max(0.5, float(core_diameter) / 2.0)
     halo_r = max(core_r, float(halo_diameter) / 2.0)
     painter.save()
@@ -122,7 +136,9 @@ def _pen(color, w=1.5):
     return pen
 
 
-def _line_icon(draw, color=GRAY, size=20):
+def _line_icon(draw, color=None, size=20):
+    if color is None:
+        color = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_NEUTRAL"])
     with _painting(size) as (pix, p):
         p.setPen(_pen(color, 1.7))
         p.setBrush(Qt.NoBrush)
@@ -168,7 +184,9 @@ def _ultraview_icon(draw):
     return icon
 
 
-def _ultraview_line_icon(draw, color=GRAY, pen_width=1.85):
+def _ultraview_line_icon(draw, color=None, pen_width=1.85):
+    if color is None:
+        color = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_NEUTRAL"])
     def paint(painter):
         painter.setPen(_pen(color, pen_width))
         painter.setBrush(Qt.NoBrush)
@@ -201,7 +219,7 @@ def _axis_letter(p, letter, color=None):
     p.drawText(QRectF(4, 8, 12, 9), Qt.AlignCenter, letter)
 
 
-def _line_edit_action_icon(draw, *, logical=16, color=MUTED, filled=False):
+def _line_edit_action_icon(draw, *, logical=16, color=None, filled=False):
     """Crisp square icon sized for QLineEdit leading/trailing actions.
 
     Hard-coding the shared ``_canvas(20)`` path left empty margin that made
@@ -209,6 +227,8 @@ def _line_edit_action_icon(draw, *, logical=16, color=MUTED, filled=False):
     This helper paints into a tight ``logical`` box at >=2× DPR so Windows
     100–150% scaling stays sharp.
     """
+    if color is None:
+        color = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_MUTED"])
     ratio = max(float(icon_device_pixel_ratio()), 2.0)
     physical = max(1, int(round(logical * ratio)))
     pix = QPixmap(physical, physical)
@@ -232,23 +252,47 @@ def _line_edit_action_icon(draw, *, logical=16, color=MUTED, filled=False):
 
 class Icons:
     @classmethod
+    def theme_sun(cls):
+        def draw(painter):
+            painter.drawEllipse(QRectF(6.5, 6.5, 7, 7))
+            for angle in range(0, 360, 45):
+                painter.save()
+                painter.translate(10, 10)
+                painter.rotate(angle)
+                painter.drawLine(QPointF(0, -6), QPointF(0, -8))
+                painter.restore()
+
+        return _line_icon(draw)
+
+    @classmethod
+    def theme_moon(cls):
+        def draw(painter):
+            moon = QPainterPath(QPointF(13.7, 2.9))
+            moon.cubicTo(5.7, 1.6, 1.9, 8.7, 5.0, 14.1)
+            moon.cubicTo(8.2, 19.3, 15.9, 17.9, 17.1, 11.8)
+            moon.cubicTo(11.1, 14, 8.6, 6.4, 13.7, 2.9)
+            painter.drawPath(moon)
+
+        return _line_icon(draw)
+
+    @classmethod
     def lock_x(cls):
         with _painting() as (pix, p):
-            _padlock(p, BLUE)
+            _padlock(p, _accent_icon_color())
             _axis_letter(p, 'X')
         return QIcon(pix)
 
     @classmethod
     def lock_y(cls):
         with _painting() as (pix, p):
-            _padlock(p, BLUE)
+            _padlock(p, _accent_icon_color())
             _axis_letter(p, 'Y')
         return QIcon(pix)
 
     @classmethod
     def search(cls, color=None):
         """Leading magnifier for shared SearchField — stroke AA, not font glyph."""
-        stroke = color or MUTED
+        stroke = color or _muted_icon_color()
 
         def draw(p, size):
             # Optically center the lens; handle stays inside the square.
@@ -265,7 +309,7 @@ class Icons:
     @classmethod
     def clear_field(cls, color=None):
         """Trailing clear affordance: soft disc + crisp X (replaces Qt stock)."""
-        fill = color or MUTED
+        fill = color or _muted_icon_color()
 
         def draw(p, size):
             margin = size * 0.12
@@ -288,7 +332,7 @@ class Icons:
             p.drawLine(QPointF(7, 10), QPointF(11, 10))
             p.drawLine(QPointF(15, 10), QPointF(19, 10))
             p.drawLine(QPointF(17, 8), QPointF(17, 12))
-        return _line_icon(draw, color or BLUE)
+        return _line_icon(draw, color or _accent_icon_color())
 
     @classmethod
     def file(cls):
@@ -297,7 +341,7 @@ class Icons:
             p.drawLine(QPointF(8, 7), QPointF(13, 7))
             p.drawLine(QPointF(8, 10), QPointF(13, 10))
             p.drawLine(QPointF(8, 13), QPointF(11, 13))
-        return _line_icon(draw, MUTED)
+        return _line_icon(draw, _muted_icon_color())
 
     @classmethod
     def edit_channels(cls):
@@ -308,13 +352,13 @@ class Icons:
             p.drawLine(QPointF(4, 14), QPointF(7, 14))
             p.drawLine(QPointF(11, 14), QPointF(18, 14))
             p.drawEllipse(QRectF(7, 12, 4, 4))
-        return _line_icon(draw, GRAY)
+        return _line_icon(draw, _neutral_icon_color())
 
     @classmethod
     def eye_open(cls):
         """Visible-channel glyph for the TimeDomain channel tree."""
         with _painting() as (pix, p):
-            p.setPen(_pen(BLUE, 1.45))
+            p.setPen(_pen(_accent_icon_color(), 1.45))
             p.setBrush(Qt.NoBrush)
             eye = QPainterPath()
             eye.moveTo(3, 10)
@@ -323,7 +367,7 @@ class Icons:
             eye.closeSubpath()
             p.drawPath(eye)
             p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(BLUE))
+            p.setBrush(QBrush(_accent_icon_color()))
             p.drawEllipse(QRectF(8, 8, 4, 4))
         return QIcon(pix)
 
@@ -331,7 +375,7 @@ class Icons:
     def eye_closed(cls):
         """Hidden-channel glyph: quiet eye contour with an explicit slash."""
         with _painting() as (pix, p):
-            p.setPen(_pen(MUTED, 1.45))
+            p.setPen(_pen(_muted_icon_color(), 1.45))
             p.setBrush(Qt.NoBrush)
             p.drawArc(QRectF(4, 5, 12, 10), 200 * 16, 140 * 16)
             p.drawLine(QPointF(4, 4), QPointF(16, 16))
@@ -344,12 +388,12 @@ class Icons:
             p.drawLine(QPointF(6, 8), QPointF(10, 12))
             p.drawLine(QPointF(14, 8), QPointF(10, 12))
             p.drawRoundedRect(QRectF(4, 14, 12, 4), 1.5, 1.5)
-        return _line_icon(draw, color or GRAY)
+        return _line_icon(draw, color or _neutral_icon_color())
 
     @classmethod
     def expand_focus(cls, color=None):
         """Four corner brackets for UltraView temporary-focus / expand."""
-        stroke = color or BLUE
+        stroke = color or _accent_icon_color()
 
         def draw(p, size):
             p.setPen(_pen(stroke, 2.05))
@@ -378,14 +422,14 @@ class Icons:
     def batch(cls):
         """Task-queue glyph for batch processing."""
         with _painting() as (pix, p):
-            p.setPen(_pen(GRAY, 1.45))
+            p.setPen(_pen(_neutral_icon_color(), 1.45))
             p.setBrush(Qt.NoBrush)
             for y in (5, 10, 15):
                 p.drawRoundedRect(QRectF(3, y - 1.6, 3.2, 3.2), 0.9, 0.9)
                 p.drawLine(QPointF(8, y), QPointF(13.5, y))
 
             p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(GRAY))
+            p.setBrush(QBrush(_neutral_icon_color()))
             play = QPainterPath()
             play.moveTo(15, 6.2)
             play.lineTo(18, 10)
@@ -402,7 +446,7 @@ class Icons:
             path.cubicTo(5, 3, 8, 17, 10, 10)
             path.cubicTo(12, 3, 15, 17, 17, 10)
             p.drawPath(path)
-        return _line_icon(draw, BLUE)
+        return _line_icon(draw, _accent_icon_color())
 
     @classmethod
     def mode_fft(cls):
@@ -412,13 +456,13 @@ class Icons:
             p.drawLine(QPointF(9, 17), QPointF(9, 4))
             p.drawLine(QPointF(13, 17), QPointF(13, 11))
             p.drawLine(QPointF(17, 17), QPointF(17, 6))
-        return _line_icon(draw, BLUE)
+        return _line_icon(draw, _accent_icon_color())
 
     @classmethod
     def mode_frf(cls):
         """Input -> transfer block -> output, legible at toolbar size."""
         with _painting() as (pix, p):
-            p.setPen(_pen(BLUE, 1.35))
+            p.setPen(_pen(_accent_icon_color(), 1.35))
             p.setBrush(Qt.NoBrush)
             p.drawLine(QPointF(2.5, 10), QPointF(6.0, 10))
             p.drawRoundedRect(QRectF(6.0, 5.5, 7.5, 9.0), 1.4, 1.4)
@@ -438,7 +482,7 @@ class Icons:
             for x in (4, 10, 16):
                 for y in (4, 10, 16):
                     p.drawRect(QRectF(x, y, 3, 3))
-        return _line_icon(draw, BLUE)
+        return _line_icon(draw, _accent_icon_color())
 
     @classmethod
     def mode_fft_time(cls):
@@ -453,7 +497,7 @@ class Icons:
             p.drawLine(QPointF(5, 14), QPointF(16, 14))
             p.drawLine(QPointF(5, 10), QPointF(13, 10))
             p.drawLine(QPointF(5, 6), QPointF(15, 6))
-        return _line_icon(draw, BLUE)
+        return _line_icon(draw, _accent_icon_color())
 
     @classmethod
     def mode_ultraview(cls):
@@ -462,7 +506,7 @@ class Icons:
             for x in (3, 11):
                 for y in (3, 9, 15):
                     p.drawRoundedRect(QRectF(x, y, 6, 4), 0.8, 0.8)
-        return _line_icon(draw, BLUE)
+        return _line_icon(draw, _accent_icon_color())
 
     # UltraView narrow-rail actions.  These deliberately remain programmatic
     # line icons rather than Unicode/emoji glyphs: the rail is icon-only and
@@ -471,7 +515,7 @@ class Icons:
     @classmethod
     def ultraview_library(cls, color=None):
         """Stacked preview rows for opening the UltraView View library."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(3.2, 3.0, 13.6, 14.0), 2.0, 2.0)
@@ -487,7 +531,7 @@ class Icons:
     @classmethod
     def ultraview_pin(cls, color=None):
         """Tack used to keep the View library open while clicking the board."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawEllipse(QRectF(6.6, 3.0, 6.8, 6.8))
@@ -499,7 +543,7 @@ class Icons:
     @classmethod
     def ultraview_layout(cls, color=None):
         """Unequal board cells for template/free-grid layout selection."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(2.8, 3.0, 14.4, 14.0), 1.8, 1.8)
@@ -512,7 +556,7 @@ class Icons:
     @classmethod
     def ultraview_free_grid(cls, color=None):
         """Even 3-by-4 cells standing in for the 12-column free grid."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(2.8, 3.0, 14.4, 14.0), 1.8, 1.8)
@@ -528,7 +572,7 @@ class Icons:
     @classmethod
     def ultraview_filter(cls, color=None):
         """Funnel glyph for the transient compare/filter popover."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             path = QPainterPath()
@@ -546,7 +590,7 @@ class Icons:
     @classmethod
     def ultraview_unplaced(cls, color=None):
         """Card descending into a tray for the unplaced-card panel."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(4.0, 3.0, 12.0, 7.3), 1.4, 1.4)
@@ -560,7 +604,7 @@ class Icons:
     @classmethod
     def ultraview_author_sticky(cls, color=None):
         """Outline sticky note with a folded corner; not a solid square."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             note = QPainterPath()
@@ -579,7 +623,7 @@ class Icons:
     @classmethod
     def ultraview_author_text(cls, color=None):
         """Compact sans-serif T; not a serif capital A."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawLine(QPointF(3.6, 3.8), QPointF(16.4, 3.8))
@@ -592,7 +636,7 @@ class Icons:
     @classmethod
     def ultraview_author_shapes(cls, color=None):
         """Outline square, circle, and triangle sharing one stroke."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(3.5, 9.0, 6.8, 7.0), 0.9, 0.9)
@@ -609,7 +653,7 @@ class Icons:
     @classmethod
     def ultraview_author_draw(cls, color=None):
         """Canonical outline pen. Rail glyph does not follow the subtool."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             shaft = QPainterPath()
@@ -631,7 +675,7 @@ class Icons:
     @classmethod
     def ultraview_draw_pen(cls, color=None):
         """Draw-popover pen: enlarged nib, shaft, and baseline stroke."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.setPen(_pen(c, 1.45))
@@ -654,7 +698,7 @@ class Icons:
     @classmethod
     def ultraview_draw_highlighter(cls, color=None):
         """Draw-popover highlighter: enlarged chisel and a thick mark."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.setPen(_pen(c, 1.45))
@@ -682,7 +726,7 @@ class Icons:
     @classmethod
     def ultraview_draw_eraser(cls, color=None):
         """Draw-popover eraser: enlarged tilted rubber with a divider band."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.setPen(_pen(c, 1.45))
@@ -701,7 +745,7 @@ class Icons:
     @classmethod
     def ultraview_draw_lasso(cls, color=None):
         """Draw-popover lasso: enlarged dashed loop with a visible tail."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.setBrush(Qt.NoBrush)
@@ -728,7 +772,7 @@ class Icons:
     @classmethod
     def ultraview_author_select(cls, color=None):
         """B2 pointer: a larger, optically centred outline cursor."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             path = QPainterPath()
@@ -758,7 +802,7 @@ class Icons:
                 QPointF(10.0, 10.0),
                 core_diameter=core,
                 halo_diameter=halo,
-                color=LASER_DOT_COLOR,
+                color=_laser_dot_color(),
             )
 
         return _ultraview_icon(draw)
@@ -766,7 +810,7 @@ class Icons:
     @classmethod
     def ultraview_author_connector(cls, color=None):
         """Outline arrow used only when Connector is constructed on a test rail."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawLine(QPointF(3.6, 10.0), QPointF(14.4, 10.0))
@@ -782,7 +826,7 @@ class Icons:
     @classmethod
     def ultraview_display(cls, color=None):
         """Eye with metadata lines for title/source display options."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             eye = QPainterPath()
@@ -803,7 +847,7 @@ class Icons:
     @classmethod
     def ultraview_presentation(cls, color=None):
         """Projection screen with play mark for presentation mode."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(3.0, 3.0, 14.0, 10.5), 1.6, 1.6)
@@ -823,7 +867,7 @@ class Icons:
     @classmethod
     def ultraview_overview(cls, color=None):
         """Nine compact cells for whole-board overview/minimap navigation."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             for x in (3.0, 8.3, 13.6):
@@ -835,7 +879,7 @@ class Icons:
     @classmethod
     def ultraview_fit(cls, color=None):
         """Inward brackets for fitting the complete board into the viewport."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawLine(QPointF(3.0, 7.4), QPointF(3.0, 3.0))
@@ -852,7 +896,7 @@ class Icons:
     @classmethod
     def ultraview_fit_to_image(cls, color=None):
         """Card frame collapsing onto an inner preview rectangle."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRect(QRectF(3.0, 3.5, 14.0, 13.0))
@@ -865,7 +909,7 @@ class Icons:
     @classmethod
     def ultraview_reset_zoom(cls, color=None):
         """Return-to-baseline target, used for UltraView's 100% control."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawEllipse(QRectF(3.5, 3.5, 13.0, 13.0))
@@ -880,7 +924,7 @@ class Icons:
     @classmethod
     def ultraview_zoom_out(cls, color=None):
         """Magnifier-minus for reducing the board viewport scale."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0))
@@ -892,7 +936,7 @@ class Icons:
     @classmethod
     def ultraview_zoom_in(cls, color=None):
         """Magnifier-plus for increasing the board viewport scale."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0))
@@ -905,7 +949,7 @@ class Icons:
     @classmethod
     def ultraview_help(cls, color=None):
         """Question-mark-in-circle help affordance, drawn without a font glyph."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.setPen(_pen(c, 1.55))
@@ -926,7 +970,7 @@ class Icons:
     @classmethod
     def ultraview_add(cls, color=None):
         """Plain plus for creating a Board; not the add-file document glyph."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawLine(QPointF(10.0, 3.5), QPointF(10.0, 16.5))
@@ -937,7 +981,7 @@ class Icons:
     @classmethod
     def ultraview_open_source(cls, color=None):
         """Open the source View from a selected UltraView card."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(3.0, 5.5, 11.0, 11.0), 1.6, 1.6)
@@ -950,7 +994,7 @@ class Icons:
     @classmethod
     def ultraview_remove_from_board(cls, color=None):
         """Minus-from-board: drop this card from the current Board only."""
-        c = color or GRAY
+        c = color or _neutral_icon_color()
 
         def draw(p):
             p.drawRoundedRect(QRectF(3.0, 5.5, 11.0, 11.0), 1.6, 1.6)
@@ -961,7 +1005,7 @@ class Icons:
     @classmethod
     def ultraview_sync(cls, color=None):
         """Recapture the live source View into this UltraView card."""
-        c = color or BLUE
+        c = color or _accent_icon_color()
 
         def draw(p):
             p.drawArc(QRectF(3.0, 3.0, 14.0, 14.0), 50 * 16, 260 * 16)
@@ -989,12 +1033,12 @@ class Icons:
             p.drawLine(QPointF(3, 10), QPointF(7, 10))
             p.drawLine(QPointF(13, 10), QPointF(17, 10))
             p.drawEllipse(QRectF(6, 6, 8, 8))
-        return _line_icon(draw, GRAY)
+        return _line_icon(draw, _neutral_icon_color())
 
     @classmethod
     def axis_lock(cls):
         with _painting() as (pix, p):
-            _padlock(p, GRAY)
+            _padlock(p, _neutral_icon_color())
         return QIcon(pix)
 
     @classmethod
@@ -1003,15 +1047,15 @@ class Icons:
         as image' action."""
         with _painting() as (pix, p):
             # back card
-            p.setPen(_pen(MUTED, 1.3))
+            p.setPen(_pen(_muted_icon_color(), 1.3))
             p.setBrush(Qt.NoBrush)
             p.drawRoundedRect(QRectF(2.5, 2.5, 11, 11), 1.6, 1.6)
             # front card filled white
-            p.setPen(_pen(BLUE, 1.4))
+            p.setPen(_pen(_accent_icon_color(), 1.4))
             p.setBrush(QBrush(QColor(WORKSPACE_COLORS["WORKSPACE_ICON_COPY_IMAGE_BG"])))
             p.drawRoundedRect(QRectF(6.5, 6.5, 11, 11), 1.6, 1.6)
             # tiny mountain inside front card
-            p.setPen(_pen(BLUE, 1.3))
+            p.setPen(_pen(_accent_icon_color(), 1.3))
             path = QPainterPath()
             path.moveTo(8, 15.5)
             path.lineTo(10.5, 12)
@@ -1020,7 +1064,7 @@ class Icons:
             path.lineTo(16, 15.5)
             p.drawPath(path)
             # sun dot
-            p.setBrush(QBrush(BLUE))
+            p.setBrush(QBrush(_accent_icon_color()))
             p.setPen(Qt.NoPen)
             p.drawEllipse(QPointF(14.5, 9), 0.9, 0.9)
         return QIcon(pix)
@@ -1030,7 +1074,7 @@ class Icons:
         def draw(p):
             for y in (6, 10, 14):
                 p.drawPoint(QPointF(10, y))
-        icon = _line_icon(draw, color or GRAY)
+        icon = _line_icon(draw, color or _neutral_icon_color())
         return icon
 
     @classmethod
@@ -1038,7 +1082,7 @@ class Icons:
         def draw(p):
             p.drawLine(QPointF(6, 6), QPointF(14, 14))
             p.drawLine(QPointF(14, 6), QPointF(6, 14))
-        return _line_icon(draw, RED)
+        return _line_icon(draw, _fault_icon_color())
 
     @classmethod
     def close_all(cls):
@@ -1047,7 +1091,7 @@ class Icons:
             # two stacked red squares
             p.setBrush(QBrush(theme_qcolor(WORKSPACE_COLORS["WORKSPACE_ICON_CLOSE_ALL_FILL"], 110)))
             p.drawRoundedRect(QRectF(1, 5, 13, 13), 3, 3)
-            p.setBrush(QBrush(RED))
+            p.setBrush(QBrush(_fault_icon_color()))
             p.drawRoundedRect(QRectF(6, 2, 13, 13), 3, 3)
             p.setPen(_pen(QColor(WORKSPACE_COLORS["WORKSPACE_ICON_CLOSE_ALL_GLYPH"]), 1.6))
             p.drawLine(QPointF(10, 6), QPointF(15, 11))
@@ -1057,7 +1101,7 @@ class Icons:
     @classmethod
     def plot(cls):
         with _painting() as (pix, p):
-            p.setPen(_pen(BLUE, 1.6))
+            p.setPen(_pen(_accent_icon_color(), 1.6))
             path = QPainterPath()
             path.moveTo(3, 15)
             path.lineTo(7, 9)
@@ -1065,7 +1109,7 @@ class Icons:
             path.lineTo(17, 4)
             p.drawPath(path)
             # axis baseline
-            p.setPen(_pen(GRAY, 1.0))
+            p.setPen(_pen(_neutral_icon_color(), 1.0))
             p.drawLine(QPointF(3, 17), QPointF(17, 17))
             p.drawLine(QPointF(3, 17), QPointF(3, 4))
         return QIcon(pix)
@@ -1080,7 +1124,7 @@ class Icons:
           label rect (10, 3) × 8×8
           two text-lines inside the label rect
         """
-        c = color or GRAY
+        c = color or _neutral_icon_color()
         def draw(p):
             p.setPen(_pen(c, 1.45))
             p.setBrush(Qt.NoBrush)
@@ -1109,7 +1153,7 @@ class Icons:
             p.drawLine(QPointF(10.0, 9.5), QPointF(10.0, 16.8))
             p.drawLine(QPointF(7.4, 14.0), QPointF(10.0, 16.8))
             p.drawLine(QPointF(12.6, 14.0), QPointF(10.0, 16.8))
-        return _line_icon(draw, GRAY)
+        return _line_icon(draw, _neutral_icon_color())
 
     @classmethod
     def panel_left(cls):
@@ -1154,7 +1198,7 @@ class Icons:
         def draw(p):
             p.drawLine(QPointF(5, 8), QPointF(10, 13))
             p.drawLine(QPointF(10, 13), QPointF(15, 8))
-        return _line_icon(draw, color or CHEVRON)
+        return _line_icon(draw, color or _chevron_color())
 
     @classmethod
     def chevron_right(cls, color=None):
@@ -1166,7 +1210,7 @@ class Icons:
         def draw(p):
             p.drawLine(QPointF(8, 5), QPointF(13, 10))
             p.drawLine(QPointF(13, 10), QPointF(8, 15))
-        return _line_icon(draw, color or CHEVRON)
+        return _line_icon(draw, color or _chevron_color())
 
     @classmethod
     def chevron_up(cls, color=None):
@@ -1175,7 +1219,7 @@ class Icons:
         def draw(p):
             p.drawLine(QPointF(5, 12), QPointF(10, 7))
             p.drawLine(QPointF(10, 7), QPointF(15, 12))
-        return _line_icon(draw, color or CHEVRON)
+        return _line_icon(draw, color or _chevron_color())
 
     @classmethod
     def save_disk(cls):
@@ -1193,7 +1237,33 @@ class Icons:
             p.drawRect(QRectF(7.5, 4, 4, 3))
             # bottom label panel
             p.drawRect(QRectF(6.5, 10.5, 7, 5.5))
-        return _line_icon(draw, GRAY)
+        return _line_icon(draw, _neutral_icon_color())
+
+
+def _follow_theme_unless_colored(method):
+    """Build an uncolored ``Icons`` glyph lazily so it follows theme switches.
+
+    Every ``Icons`` method takes no argument or one ``color``. Without a
+    color the glyph reads its default from the running theme, so the result
+    is a themed icon re-rendered after a switch. A caller-supplied color was
+    already read by the caller; those call sites wrap themselves in
+    ``themed_icon`` (``tests/ui_kit/test_themed_icon_sites.py``).
+    """
+    takes_color = "color" in inspect.signature(method).parameters
+
+    @wraps(method)
+    def build(cls, *args, **kwargs):
+        if args or kwargs.get("color") is not None:
+            return method(cls, *args, **kwargs)
+        return themed_icon(partial(method, cls))
+
+    return build if takes_color else wraps(method)(lambda cls: themed_icon(partial(method, cls)))
+
+
+for _name, _member in list(vars(Icons).items()):
+    if isinstance(_member, classmethod):
+        setattr(Icons, _name, classmethod(_follow_theme_unless_colored(_member.__func__)))
+del _name, _member
 
 
 # =============================================================================
@@ -1222,31 +1292,37 @@ class Icons:
 # stylesheet-load time (see mf4_analyzer/ui_kit/stylesheet.py).
 
 # Each entry: (placeholder_key, qtawesome_icon_name, color_hex)
-_ARROW_SPECS = (
-    # Spin box up arrow
-    ("ICON_SPIN_UP_REST",     "mdi6.menu-up",   CONTROL_ICON_COLORS["CONTROL_ARROW_REST"]),
-    ("ICON_SPIN_UP_HOVER",    "mdi6.menu-up",   CONTROL_COLORS["CONTROL_ACCENT"]),
-    ("ICON_SPIN_UP_PRESS",    "mdi6.menu-up",   CONTROL_ICON_COLORS["CONTROL_ARROW_PRESSED"]),
-    ("ICON_SPIN_UP_DISABLED", "mdi6.menu-up",   CONTROL_ICON_COLORS["CONTROL_ARROW_DISABLED"]),
-    # Spin box down arrow
-    ("ICON_SPIN_DOWN_REST",     "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_REST"]),
-    ("ICON_SPIN_DOWN_HOVER",    "mdi6.menu-down", CONTROL_COLORS["CONTROL_ACCENT"]),
-    ("ICON_SPIN_DOWN_PRESS",    "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_PRESSED"]),
-    ("ICON_SPIN_DOWN_DISABLED", "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_DISABLED"]),
-    # Combo drop-down arrow (separate filenames so QSS can wire them
-    # independently if we ever want a different combo glyph; today they
-    # share mdi6.menu-down so the cached PNGs are byte-identical to spin
-    # down's PNGs but live under their own filename hash).
-    ("ICON_COMBO_DOWN_REST",     "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_REST"]),
-    ("ICON_COMBO_DOWN_HOVER",    "mdi6.menu-down", CONTROL_COLORS["CONTROL_ACCENT"]),
-    ("ICON_COMBO_DOWN_PRESS",    "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_PRESSED"]),
-    ("ICON_COMBO_DOWN_DISABLED", "mdi6.menu-down", CONTROL_ICON_COLORS["CONTROL_ARROW_DISABLED"]),
-    # Checkbox indicator glyphs
-    ("ICON_CHECKBOX_CHECKED",          "mdi6.check", CONTROL_ROLE_COLORS["CONTROL_CHECK_MARK"]),
-    ("ICON_CHECKBOX_CHECKED_DISABLED", "mdi6.check", CONTROL_ICON_COLORS["CONTROL_CHECK_DISABLED_INK"]),
-)
+def _arrow_roles():
+    return (
+        # Spin box up arrow
+        ("ICON_SPIN_UP_REST",     "mdi6.menu-up",   CONTROL_ICON_COLORS, "CONTROL_ARROW_REST"),
+        ("ICON_SPIN_UP_HOVER",    "mdi6.menu-up",   CONTROL_COLORS, "CONTROL_ACCENT"),
+        ("ICON_SPIN_UP_PRESS",    "mdi6.menu-up",   CONTROL_ICON_COLORS, "CONTROL_ARROW_PRESSED"),
+        ("ICON_SPIN_UP_DISABLED", "mdi6.menu-up",   CONTROL_ICON_COLORS, "CONTROL_ARROW_DISABLED"),
+        # Spin box down arrow
+        ("ICON_SPIN_DOWN_REST",     "mdi6.menu-down", CONTROL_ICON_COLORS, "CONTROL_ARROW_REST"),
+        ("ICON_SPIN_DOWN_HOVER",    "mdi6.menu-down", CONTROL_COLORS, "CONTROL_ACCENT"),
+        ("ICON_SPIN_DOWN_PRESS",    "mdi6.menu-down", CONTROL_ICON_COLORS, "CONTROL_ARROW_PRESSED"),
+        ("ICON_SPIN_DOWN_DISABLED", "mdi6.menu-down", CONTROL_ICON_COLORS, "CONTROL_ARROW_DISABLED"),
+        # Combo drop-down arrow (separate filenames so QSS can wire them
+        # independently if we ever want a different combo glyph; today they
+        # share mdi6.menu-down so the cached PNGs are byte-identical to spin
+        # down's PNGs but live under their own filename hash).
+        ("ICON_COMBO_DOWN_REST",     "mdi6.menu-down", CONTROL_ICON_COLORS, "CONTROL_ARROW_REST"),
+        ("ICON_COMBO_DOWN_HOVER",    "mdi6.menu-down", CONTROL_COLORS, "CONTROL_ACCENT"),
+        ("ICON_COMBO_DOWN_PRESS",    "mdi6.menu-down", CONTROL_ICON_COLORS, "CONTROL_ARROW_PRESSED"),
+        ("ICON_COMBO_DOWN_DISABLED", "mdi6.menu-down", CONTROL_ICON_COLORS, "CONTROL_ARROW_DISABLED"),
+        # Checkbox indicator glyphs
+        ("ICON_CHECKBOX_CHECKED",          "mdi6.check", CONTROL_ROLE_COLORS, "CONTROL_CHECK_MARK"),
+        ("ICON_CHECKBOX_CHECKED_DISABLED", "mdi6.check", CONTROL_ICON_COLORS, "CONTROL_CHECK_DISABLED_INK"),
+    )
 
-QSS_ICON_KEYS = frozenset(key for key, _icon, _color in _ARROW_SPECS)
+
+def _arrow_specs():
+    return tuple((token, icon, colors[role]) for token, icon, colors, role in _arrow_roles())
+
+
+QSS_ICON_KEYS = frozenset(key for key, _icon, _colors, _role in _arrow_roles())
 
 # Logical (CSS pixel) icon size. The actual rendered PNG is scaled up by
 # devicePixelRatio so the QSS ``image:`` rule still resolves to a crisp
@@ -1261,10 +1337,10 @@ def packaged_fallback_dir(theme_id: str | None = None) -> Path:
 
     Precision Light keeps the original ``qss_icons`` folder; every other theme
     has its own subfolder, because the glyph colors come from that theme's
-    ``_ARROW_SPECS`` values (graphite spec §3.6).
+    ``_arrow_specs`` values (graphite spec §3.6).
     """
     if theme_id is None:
-        from .themes.active import THEME_ID as theme_id
+        theme_id = active_theme_name()
     if theme_id == "precision_light":
         return _PACKAGED_FALLBACK_DIR
     return _PACKAGED_FALLBACK_DIR / theme_id
@@ -1289,7 +1365,7 @@ def _qss_path(path: Path) -> str:
 
 
 def _fallback_filename(placeholder: str) -> str:
-    """Stable static-resource filename derived from an ``_ARROW_SPECS`` key."""
+    """Stable static-resource filename derived from an ``_arrow_specs`` key."""
     return f"{placeholder.lower()}.png"
 
 
@@ -1317,14 +1393,14 @@ def packaged_icon_fallback_paths() -> dict[str, str]:
 
     The files are a release resource rather than a best-effort cache. They are
     generated by :func:`generate_packaged_icon_fallbacks` from
-    ``_ARROW_SPECS`` and collected in both Windows flavors. A missing or
+    ``_arrow_specs`` and collected in both Windows flavors. A missing or
     corrupt file therefore raises a visible release-resource error so a smoke
     test cannot pass with unresolved/invisible QSS images.
     """
     paths: dict[str, str] = {}
     failures: list[str] = []
     seen: set[str] = set()
-    for placeholder, _icon_name, _color in _ARROW_SPECS:
+    for placeholder, _icon_name, _color in _arrow_specs():
         if placeholder in seen:
             raise RuntimeError(f"duplicate QSS icon placeholder: {placeholder}")
         seen.add(placeholder)
@@ -1379,13 +1455,13 @@ def _cache_fallback_diagnostic(
 
 def _icon_cache_dir():
     """Return (and create if missing) the per-user icon cache directory."""
-    out = Path.home() / ".mf4-analyzer-cache" / "icons"
+    out = Path.home() / ".mf4-analyzer-cache" / "icons" / active_theme_name()
     out.mkdir(parents=True, exist_ok=True)
     return out
 
 
 def generate_packaged_icon_fallbacks(output_dir: Path | None = None) -> dict[str, Path]:
-    """Generate static fallback PNGs directly from ``_ARROW_SPECS``.
+    """Generate static fallback PNGs directly from ``_arrow_specs``.
 
     This maintenance-only helper is intentionally never called during app
     startup: production treats these as read-only release resources. Run it
@@ -1402,7 +1478,7 @@ def generate_packaged_icon_fallbacks(output_dir: Path | None = None) -> dict[str
     target_dir = Path(output_dir) if output_dir is not None else packaged_fallback_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
     generated: dict[str, Path] = {}
-    for placeholder, icon_name, color in _ARROW_SPECS:
+    for placeholder, icon_name, color in _arrow_specs():
         pixmap = qta.icon(icon_name, color=color).pixmap(
             _PACKAGED_FALLBACK_RENDER_PX,
             _PACKAGED_FALLBACK_RENDER_PX,
@@ -1435,7 +1511,7 @@ def ensure_icon_cache():
 
     Behavior:
 
-    * Cache directory is ``~/.mf4-analyzer-cache/icons/``. PNG filenames
+    * Cache directory is ``~/.mf4-analyzer-cache/icons/<theme>/``. PNG filenames
       embed (icon_name, color_hex, pixel_size, qtawesome.__version__) so a
       qtawesome upgrade or palette change automatically re-generates without
       manual invalidation.
@@ -1477,7 +1553,7 @@ def ensure_icon_cache():
     try:
         import qtawesome as qta
     except ImportError as exc:
-        for placeholder, _icon_name, _color in _ARROW_SPECS:
+        for placeholder, _icon_name, _color in _arrow_specs():
             _cache_fallback_diagnostic(placeholder, "qtawesome_import", exc)
         return fallback_paths
 
@@ -1496,7 +1572,7 @@ def ensure_icon_cache():
     try:
         out_dir = _icon_cache_dir()
     except OSError as exc:
-        for placeholder, _icon_name, _color in _ARROW_SPECS:
+        for placeholder, _icon_name, _color in _arrow_specs():
             _cache_fallback_diagnostic(placeholder, "cache_directory", exc)
         return fallback_paths
     paths = {}
@@ -1509,7 +1585,7 @@ def ensure_icon_cache():
     renderer_failure: Exception | None = None
     renderer_failure_stage: str | None = None
 
-    for placeholder, icon_name, color in _ARROW_SPECS:
+    for placeholder, icon_name, color in _arrow_specs():
         out_path = _cache_icon_path(out_dir, icon_name, color, size_px, qta_version)
         try:
             status = _png_status(out_path)
@@ -1586,7 +1662,7 @@ def ensure_icon_cache():
         # console even before any logging.basicConfig has run.
         print(
             f"[mf4_analyzer.ui_kit.icons] generated {generated}/"
-            f"{len(_ARROW_SPECS)} subcontrol-arrow PNGs in {elapsed:.2f}s "
+            f"{len(QSS_ICON_KEYS)} subcontrol-arrow PNGs in {elapsed:.2f}s "
             f"(cache: {out_dir})",
         )
 

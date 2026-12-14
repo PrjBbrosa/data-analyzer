@@ -1,0 +1,137 @@
+"""Icons built from theme colors must rebuild when the theme changes.
+
+An icon factory call that bakes a color at construction keeps the old theme
+after a hot switch (2026-12-14: chart toolbar, search field and UltraView card
+icons stayed Precision Light on Graphite). A call site is live when it is the
+argument of ``themed_icon(...)``, sits in a function handed to ``themed_icon``
+(directly or through ``partial``) or in a ``refresh_theme`` method, or is an
+``Icons.<name>()`` call without a color (``Icons`` wraps those itself).
+Everything else is listed in ``BAKED`` with a reason, and the list only
+shrinks.
+"""
+import ast
+from pathlib import Path
+
+PACKAGE = Path(__file__).resolve().parents[2] / "mf4_analyzer"
+SKIPPED_PARTS = {"themes", "batch_render_qt"}
+SKIPPED_FILES = {"ui_kit/icons.py", "ui_kit/themed_icon.py"}
+REFRESH_METHODS = {"refresh_theme", "_refresh_theme"}
+
+# path:enclosing function -> reason. Pixmap snapshots are refreshed by their
+# owner; the rest are rebuilt on every state change that can follow a switch.
+BAKED = {
+    "ui/widgets/import_diagnostics.py:__init__":
+        "modal dialog; the theme button is unreachable while it is open",
+    "ui/widgets/import_notice.py:_paint_tone_icon":
+        "pixmap the fold animation lifts off; ImportNoticeCard.refresh_theme repaints it",
+    "ui/quickref_panel.py:_refresh_header_icons":
+        "literal colors the panel keeps in both themes; nothing to follow",
+}
+
+
+def _icon_call(node):
+    name = ast.unparse(node.func)
+    if name in {"qta.icon", "qtawesome.icon"}:
+        return True
+    if name.startswith("Icons."):
+        colored = node.args or any(keyword.arg == "color" for keyword in node.keywords)
+        return bool(colored)
+    return False
+
+
+def _themed_factories(tree):
+    """Names of functions handed to ``themed_icon`` directly or via ``partial``."""
+    names = set()
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and ast.unparse(node.func) == "themed_icon" and node.args):
+            continue
+        factory = node.args[0]
+        if isinstance(factory, ast.Call) and ast.unparse(factory.func) == "partial" and factory.args:
+            factory = factory.args[0]
+        if isinstance(factory, ast.Name):
+            names.add(factory.id)
+        elif isinstance(factory, ast.Attribute):
+            names.add(factory.attr)
+    return names
+
+
+def _baked_sites():
+    for path in sorted(PACKAGE.rglob("*.py")):
+        relative = path.relative_to(PACKAGE).as_posix()
+        if relative in SKIPPED_FILES or SKIPPED_PARTS & set(path.relative_to(PACKAGE).parts):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        factories = _themed_factories(tree)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and _icon_call(node)):
+                continue
+            current, live, function = node, False, "<module>"
+            while current in parents:
+                current = parents[current]
+                if isinstance(current, ast.Call) and ast.unparse(current.func) == "themed_icon":
+                    live = True
+                if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if function == "<module>":
+                        function = current.name
+                    if current.name in REFRESH_METHODS or current.name in factories:
+                        live = True
+            if not live:
+                yield f"{relative}:{function}", node.lineno
+
+
+def test_theme_colored_icons_rebuild_on_theme_change():
+    found = {}
+    for key, line in _baked_sites():
+        found.setdefault(key, []).append(line)
+    unexpected = {key: lines for key, lines in found.items() if key not in BAKED}
+    assert not unexpected, (
+        "wrap the factory in themed_icon(...) so the colors are read at paint time: "
+        f"{unexpected}"
+    )
+    resolved = set(BAKED) - set(found)
+    assert not resolved, f"remove resolved entries from BAKED: {sorted(resolved)}"
+
+
+_PROBE = """
+import sys
+from PyQt5.QtWidgets import QApplication
+app = QApplication([])
+import qtawesome as qta
+from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themed_icon import themed_icon
+from mf4_analyzer.ui_kit.themes import active
+from mf4_analyzer import theme_choice
+
+def ink(icon):
+    image = icon.pixmap(32, 32).toImage()
+    best = None
+    for y in range(image.height()):
+        for x in range(image.width()):
+            color = image.pixelColor(x, y)
+            if color.alpha() > 200 and (best is None or color.alpha() > best.alpha()):
+                best = color
+    return best.name()
+
+plain = Icons.search()
+colored = themed_icon(lambda: qta.icon("mdi.eraser", color=active.WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON"]))
+before = ink(plain), ink(colored)
+active._load("graphite"); theme_choice.set_current_theme("graphite")
+after = ink(plain), ink(colored)
+active._load("precision_light"); theme_choice.set_current_theme("precision_light")
+again = ink(plain), ink(colored)
+assert before[0] != after[0] and before[1] != after[1], (before, after)
+assert again == before, (before, again)
+"""
+
+
+def test_themed_icons_repaint_in_the_new_theme(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", TRACELAB_THEME="precision_light",
+               PYTHONPATH=str(PACKAGE.parent))
+    result = subprocess.run([sys.executable, "-c", _PROBE], env=env, cwd=tmp_path,
+                            capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr

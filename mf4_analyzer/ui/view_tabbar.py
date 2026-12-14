@@ -56,15 +56,25 @@ from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
 from ..ui_kit.theme_paint import theme_qcolor
 
 _KEEP_ONE_VIEW_TIP = "至少保留一个 View"
-_CLOSE_INK = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_INK"])
-_CLOSE_SOFT = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_HOVER_BG"])
-_CLOSE_BORDER = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_EDGE"])
-_CLOSE_PRESSED = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_PRESSED_BG"])
+def _close_ink():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_INK"])
+
+def _close_soft():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_HOVER_BG"])
+
+def _close_border():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_EDGE"])
+
+def _close_pressed():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_PRESSED_BG"])
+
 _CLOSE_VISUAL_SIZE = 18
 _CLOSE_HIT_SIZE = 20
 _MARKER_HEIGHT = 2
 _MARKER_INSET = 3
-_MARKER_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_DROP_MARKER"])
+def _marker_color():
+    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_DROP_MARKER"])
+
 
 # Shared bottom-rail band (TimeDomain dock + analysis compare row). The
 # 26px tab strip is vertically centered inside this; the left navigator's
@@ -654,6 +664,14 @@ class ViewTabBar(QWidget):
         self.refresh()
         self._connect_focus_window_deactivate()
 
+    def _paint_section_icon(self) -> None:
+        # A label pixmap is a snapshot, so a theme change repaints it here.
+        self._section_icon_host.setPixmap(self._section_icon_factory().pixmap(12, 12))
+
+    def refresh_theme(self) -> None:
+        if getattr(self, "_section_icon_host", None) is not None:
+            self._paint_section_icon()
+
     def _make_section_anchor(self, section: str) -> QWidget:
         key = str(section)
         try:
@@ -689,7 +707,9 @@ class ViewTabBar(QWidget):
         icon_host.setFocusPolicy(Qt.NoFocus)
         icon_host.setFixedSize(18, 18)
         icon_host.setAlignment(Qt.AlignCenter)
-        icon_host.setPixmap(icon_factory().pixmap(12, 12))
+        self._section_icon_host = icon_host
+        self._section_icon_factory = icon_factory
+        self._paint_section_icon()
         row.addWidget(icon_host, 0, Qt.AlignVCenter)
 
         label = QLabel(label_text, anchor)
@@ -1843,7 +1863,7 @@ def _tab_spacer_icon() -> QIcon:
 
 
 def _paint_tab_marker(painter: QPainter, rect: QRectF) -> None:
-    painter.fillRect(rect, _MARKER_COLOR)
+    painter.fillRect(rect, _marker_color())
 
 
 def _paint_tab_swatch(
@@ -1885,14 +1905,14 @@ def _paint_tab_swatch(
 
 def _paint_tab_close_button(painter: QPainter, rect: QRectF, *, pressed=False) -> None:
     """Paint the product close affordance; callers own the target geometry."""
-    fill = _CLOSE_PRESSED if pressed else _CLOSE_SOFT
+    fill = _close_pressed() if pressed else _close_soft()
     border_rect = QRectF(rect).adjusted(0.5, 0.5, -0.5, -0.5)
-    painter.setPen(QPen(_CLOSE_BORDER, 1))
+    painter.setPen(QPen(_close_border(), 1))
     painter.setBrush(fill)
     painter.drawRoundedRect(border_rect, 4, 4)
     center = rect.center()
     arm = 4.0
-    painter.setPen(QPen(_CLOSE_INK, 1.5, Qt.SolidLine, Qt.RoundCap))
+    painter.setPen(QPen(_close_ink(), 1.5, Qt.SolidLine, Qt.RoundCap))
     painter.drawLine(
         QPointF(center.x() - arm, center.y() - arm),
         QPointF(center.x() + arm, center.y() + arm),

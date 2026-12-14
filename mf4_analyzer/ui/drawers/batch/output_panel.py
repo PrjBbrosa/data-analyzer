@@ -34,7 +34,8 @@ from ...inspector_sections._helpers import (
 from ..._axis_defaults import z_range_for
 from .render_style_popover import RenderStylePopover
 from ....ui_kit.themes.active import BATCH_COLORS
-from ....ui_kit.theme_paint import theme_text
+from ....ui_kit.themed_icon import themed_qta
+from ....ui_kit.theme_paint import set_themed_style
 
 
 _GENERIC_DB_Z_RANGE = (-80.0, 0.0)
@@ -116,7 +117,7 @@ class OutputPanel(QWidget):
         super().__init__(parent)
         self.setObjectName("BatchOutputPanel")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(theme_text("""
+        set_themed_style(self, """
 QWidget#BatchOutputPanel {
     background-color: {{SURFACE_PANEL_BG}};
 }
@@ -143,7 +144,7 @@ QWidget#BatchExportCard QLabel#batchOutputDataOnlyNote {
     font-size: 10px;
     padding: 1px 0;
 }
-"""))
+""")
 
         outer = QVBoxLayout(self)
         self._outer_layout = outer
@@ -176,7 +177,7 @@ QWidget#BatchExportCard QLabel#batchOutputDataOnlyNote {
         self._btn_restore_defaults.setSizePolicy(
             QSizePolicy.Maximum, QSizePolicy.Fixed,
         )
-        self._btn_restore_defaults.setStyleSheet(theme_text("""
+        set_themed_style(self._btn_restore_defaults, """
 QPushButton#batchOutputRestoreDefaults {
     border: none;
     background: transparent;
@@ -193,7 +194,7 @@ QPushButton#batchOutputRestoreDefaults:hover {
     color: {{BATCH_OUTPUT_RESTORE_DEFAULTS_HOVER_TEXT}};
     text-decoration: underline;
 }
-"""))
+""")
         self._btn_restore_defaults.clicked.connect(self.restore_defaults_requested)
         section_head_lay.addWidget(self._btn_restore_defaults)
         outer.addWidget(section_head)
@@ -239,11 +240,11 @@ QPushButton#batchOutputRestoreDefaults:hover {
         self._btn_output_settings.setCheckable(True)
         self._btn_output_settings.setFixedSize(28, 28)
         self._btn_output_settings.setIcon(
-            qta.icon("mdi.tune-vertical", color=BATCH_COLORS["BATCH_OUTPUT_SETTINGS_ICON"])
+            themed_qta("mdi.tune-vertical", lambda: BATCH_COLORS["BATCH_OUTPUT_SETTINGS_ICON"])
         )
         self._btn_output_settings.setIconSize(QSize(15, 15))
         self._btn_output_settings.setToolTip("固定导出规则")
-        self._btn_output_settings.setStyleSheet(theme_text("""
+        set_themed_style(self._btn_output_settings, """
 QPushButton#batchOutputSettingsButton {
     border: 1px solid transparent;
     border-radius: 6px;
@@ -257,7 +258,7 @@ QPushButton#batchOutputSettingsButton:checked {
     background-color: {{BATCH_OUTPUT_SETTINGS_BUTTON_HOVER_BG}};
     border-color: {{BATCH_OUTPUT_SETTINGS_BUTTON_HOVER_EDGE}};
 }
-"""))
+""")
 
         export_host = QWidget(self)
         export_host.setObjectName("BatchExportCard")
@@ -291,9 +292,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._output_summary.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Preferred,
         )
-        self._output_summary.setStyleSheet(
-            theme_text("color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
-        )
+        set_themed_style(self._output_summary, "color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
         export_lay.addWidget(self._output_summary)
 
         self._data_only_note = QLabel(export_host)
@@ -305,9 +304,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._data_only_note.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Preferred,
         )
-        self._data_only_note.setStyleSheet(
-            theme_text("color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
-        )
+        set_themed_style(self._data_only_note, "color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
         self._data_only_note.hide()
         export_lay.addWidget(self._data_only_note)
         self._xlsx_warning = QLabel(export_host)
@@ -315,7 +312,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._xlsx_warning.setWordWrap(True)
         self._xlsx_warning.setMinimumWidth(0)
         self._xlsx_warning.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._xlsx_warning.setStyleSheet(theme_text("color:{{BATCH_XLSX_WARNING_TEXT}};font-size:11px;"))
+        set_themed_style(self._xlsx_warning, "color:{{BATCH_XLSX_WARNING_TEXT}};font-size:11px;")
         self._xlsx_warning.hide()
         export_lay.addWidget(self._xlsx_warning)
         form.addRow("导出内容", export_host)
@@ -326,7 +323,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._output_settings.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Minimum,
         )
-        self._output_settings.setStyleSheet(theme_text("""
+        set_themed_style(self._output_settings, """
 QFrame#batchOutputSettings {
     background-color: {{BATCH_OUTPUT_SETTINGS_BG}};
     border: 1px solid {{BATCH_OUTPUT_SETTINGS_EDGE}};
@@ -337,7 +334,7 @@ QPushButton#batchOutputSettingsButton:checked {
     background-color: {{BATCH_OUTPUT_SETTINGS_BUTTON_CHECKED_BG}};
     border-color: {{BATCH_OUTPUT_SETTINGS_BUTTON_CHECKED_EDGE}};
 }
-"""))
+""")
         settings_form = QFormLayout(self._output_settings)
         settings_form.setContentsMargins(8, 8, 8, 8)
         settings_form.setHorizontalSpacing(8)
@@ -432,9 +429,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._output_preview = QLabel("运行预览：等待完整配置", self)
         self._output_preview.setObjectName("batchOutputPreview")
         self._output_preview.setWordWrap(True)
-        self._output_preview.setStyleSheet(
-            theme_text("color:{{SURFACE_BADGE_TEXT}};font-size:11px;padding:4px 0;")
-        )
+        set_themed_style(self._output_preview, "color:{{SURFACE_BADGE_TEXT}};font-size:11px;padding:4px 0;")
         outer.addWidget(self._output_preview)
 
         self.db_reference_control = make_db_reference_control(self)
@@ -589,9 +584,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._render_style_summary.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Preferred,
         )
-        self._render_style_summary.setStyleSheet(
-            theme_text("color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
-        )
+        set_themed_style(self._render_style_summary, "color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
         layout.addWidget(self._render_style_summary, 1)
 
         self._btn_render_style = QPushButton("刻度与字体", row)
@@ -599,12 +592,12 @@ QPushButton#batchOutputSettingsButton:checked {
         self._btn_render_style.setCheckable(True)
         # Same glyph as the time-domain chart's 刻度密度 button so the two
         # entries read as the same control in two places.
-        self._btn_render_style.setIcon(qta.icon("ri.ruler-2-line", color=BATCH_COLORS["BATCH_RENDER_STYLE_ICON"]))
+        self._btn_render_style.setIcon(themed_qta("ri.ruler-2-line", lambda: BATCH_COLORS["BATCH_RENDER_STYLE_ICON"]))
         self._btn_render_style.setIconSize(QSize(14, 14))
         self._btn_render_style.setToolTip("设置导出图片的刻度密度与字体大小")
         self._btn_render_style.setMinimumWidth(0)
         self._btn_render_style.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        self._btn_render_style.setStyleSheet(theme_text("""
+        set_themed_style(self._btn_render_style, """
 QPushButton#batchRenderStyleButton {
     border: 1px solid {{BATCH_RENDER_STYLE_BUTTON_EDGE}};
     border-radius: 6px;
@@ -618,7 +611,7 @@ QPushButton#batchRenderStyleButton:checked {
     background-color: {{BATCH_RENDER_STYLE_BUTTON_HOVER_BG}};
     border-color: {{BATCH_RENDER_STYLE_BUTTON_HOVER_EDGE}};
 }
-"""))
+""")
         self._btn_render_style.clicked.connect(self._on_render_style_clicked)
         layout.addWidget(self._btn_render_style)
 
@@ -939,7 +932,7 @@ QPushButton#batchRenderStyleButton:checked {
     def _flatten_axis_group_chrome(self, axis_group: QWidget) -> None:
         axis_group.setTitle("坐标范围")
         axis_group.setProperty("batchAxisCard", True)
-        axis_group.setStyleSheet(theme_text("""
+        set_themed_style(axis_group, """
 QGroupBox#axisSettingsGroup {
     margin-top: 14px;
     padding: 17px 9px 9px 9px;
@@ -978,7 +971,7 @@ QGroupBox#axisSettingsGroup QLabel[axisHeader="true"] {
 QGroupBox#axisSettingsGroup QWidget#axisRow {
     border-bottom: 1px solid {{BATCH_AXIS_ROW_EDGE}};
 }
-"""))
+""")
 
     def _is_method_default_z_state(self) -> bool:
         if self.combo_amp_unit.currentText() != "dB":

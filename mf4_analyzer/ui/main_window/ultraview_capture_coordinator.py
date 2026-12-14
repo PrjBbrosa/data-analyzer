@@ -27,6 +27,7 @@ from ...ultraview_core.board_ops import (
     active_board,
     all_refs,
     free_grid_placement_for,
+    membership_set,
     placed_ref_set,
     set_workspace_preview_sidecar,
 )
@@ -1541,6 +1542,17 @@ class UltraViewCaptureCoordinator(QObject):
         next_value = int(self._presentation_revision.get(ref, 0) or 0) + 1
         self._presentation_revision[ref] = next_value
         return next_value
+
+    def _refresh_theme(self) -> None:
+        if self._inactive():
+            return
+        refs = set(self._store.references())
+        for board in self._workspace.boards:
+            refs.update(membership_set(board))
+        for ref in sorted(refs, key=lambda value: (value.section, value.view_id)):
+            self.invalidate_preview(ref)
+            self._push_preview(ref)
+            self.schedule_idle_capture(ref)
 
     def invalidate_preview(self, ref: UltraViewRef) -> None:
         """Drop stored pixels and in-flight grabs. Board membership is unchanged.

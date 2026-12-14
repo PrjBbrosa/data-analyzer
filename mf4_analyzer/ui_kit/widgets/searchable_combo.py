@@ -178,11 +178,21 @@ class _FuzzyCompleter(QCompleter):
 class _TwoLineChannelDelegate(QStyledItemDelegate):
     ROW_HEIGHT = 48
     # Class-level color constants — avoid per-row QColor() in paint().
-    _MAIN_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MAIN_TEXT"])
-    _META_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_META_TEXT"])
-    _HIGHLIGHT_COLOR = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MATCH_TEXT"])
-    _META_SELECTED = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_META_SELECTED_TEXT"])
-    _HIGHLIGHT_SELECTED = QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MATCH_SELECTED_TEXT"])
+    @property
+    def _MAIN_COLOR(self):
+        return QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MAIN_TEXT"])
+    @property
+    def _META_COLOR(self):
+        return QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_META_TEXT"])
+    @property
+    def _HIGHLIGHT_COLOR(self):
+        return QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MATCH_TEXT"])
+    @property
+    def _META_SELECTED(self):
+        return QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_META_SELECTED_TEXT"])
+    @property
+    def _HIGHLIGHT_SELECTED(self):
+        return QColor(WORKSPACE_COLORS["WORKSPACE_SEARCHABLE_COMBO_MATCH_SELECTED_TEXT"])
 
     def sizeHint(self, option, index):
         size = super().sizeHint(option, index)

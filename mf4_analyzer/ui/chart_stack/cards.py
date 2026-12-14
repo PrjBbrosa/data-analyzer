@@ -40,8 +40,9 @@ from ._helpers import (
     _install_nav_shortcuts,
     _install_button_shortcut,
     _vline,
-    _ICON_COLOR,
-    _ICON_ACTIVE,
+    _icon_color,
+    _icon_active,
+    _tool_icon,
     _TOOLBAR_COMPACT_WIDTH,
     CHART_HINT_BAR_HEIGHT,
 )
@@ -51,8 +52,21 @@ from .cursor_display import (
     CursorDisplayOptions,
     CursorDisplayPopover,
 )
-from ...ui_kit.theme_paint import theme_text
+from ...ui_kit.theme_paint import set_themed_style
+from ...ui_kit.themed_icon import themed_icon
 
+
+
+def _render_annotation_icon(compact: bool, enabled: bool):
+    color = _icon_active() if enabled else _icon_color()
+    if compact:
+        return Icons.annotate(QColor(color))
+    return qta.icon("mdi.map-marker-plus-outline", color=color)
+
+
+def _annotation_icon(*, compact: bool, enabled: bool):
+    """Annotation toggle glyph; the colors are read when it paints."""
+    return themed_icon(partial(_render_annotation_icon, bool(compact), bool(enabled)))
 
 class _TimePlotDiagnosticsPill(QFrame):
     """Compact, card-owned summary for partially rendered TimeDomain plots.
@@ -66,8 +80,7 @@ class _TimePlotDiagnosticsPill(QFrame):
         super().__init__(parent)
         self.setObjectName("timePlotDiagnosticsPill")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setStyleSheet(
-            theme_text("QFrame#timePlotDiagnosticsPill {"
+        set_themed_style(self, "QFrame#timePlotDiagnosticsPill {"
             "background:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_BG}};border:1px solid {{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_EDGE}};"
             "border-radius:9px;}"
             "QToolButton#timePlotDiagnosticsButton {"
@@ -75,7 +88,6 @@ class _TimePlotDiagnosticsPill(QFrame):
             "font-weight:600;padding:3px 7px;text-align:left;}"
             "QLabel#timePlotDiagnosticsDetails {"
             "color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_DETAILS_TEXT}};padding:0 8px 6px 8px;}")
-        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -321,7 +333,7 @@ class _ChartCard(QWidget):
         # if save action isn't found). This keeps them beside the nav icons.
         self._options_btn = QToolButton(self.toolbar)
         self._options_btn.setObjectName("chartOptionsButton")
-        self._options_btn.setIcon(qta.icon('mdi.tune-vertical', color=_ICON_COLOR))
+        self._options_btn.setIcon(_tool_icon('mdi.tune-vertical'))
         self._options_btn.setIconSize(QSize(18, 18))
         self._options_btn.setFixedSize(QSize(32, 32))
         self._options_btn.setToolTip("图表选项")
@@ -329,7 +341,7 @@ class _ChartCard(QWidget):
         self._options_btn.clicked.connect(self.open_chart_options)
         self._options_btn.setAttribute(Qt.WA_AlwaysShowToolTips, True)
         self._copy_btn = QToolButton(self.toolbar)
-        self._copy_btn.setIcon(qta.icon('mdi.content-copy', color=_ICON_COLOR))
+        self._copy_btn.setIcon(_tool_icon('mdi.content-copy'))
         self._copy_btn.setIconSize(QSize(18, 18))
         self._copy_btn.setFixedSize(QSize(32, 32))
         self._copy_btn.setToolTip("复制为图片（含游标线和读数）")
@@ -344,9 +356,7 @@ class _ChartCard(QWidget):
         )
         self._tick_density_btn = QToolButton(self.toolbar)
         self._tick_density_btn.setObjectName("chartTickDensityButton")
-        self._tick_density_btn.setIcon(
-            qta.icon('ri.ruler-2-line', color=_ICON_COLOR)
-        )
+        self._tick_density_btn.setIcon(_tool_icon('ri.ruler-2-line'))
         self._tick_density_btn.setIconSize(QSize(18, 18))
         self._tick_density_btn.setFixedSize(QSize(32, 32))
         default_x, default_y = self._tick_density_popover.density()
@@ -750,7 +760,7 @@ class _ChartCard(QWidget):
     def _install_compact_annotation_control_after(self, after_action):
         self._annotation_btn = QToolButton(self.toolbar)
         self._annotation_btn.setObjectName("chartAnnotationButton")
-        self._annotation_btn.setIcon(Icons.annotate(QColor(_ICON_COLOR)))
+        self._annotation_btn.setIcon(_annotation_icon(compact=True, enabled=False))
         self._annotation_btn.setIconSize(QSize(18, 18))
         self._annotation_btn.setFixedSize(QSize(32, 32))
         self._annotation_btn.setCheckable(True)
@@ -765,9 +775,7 @@ class _ChartCard(QWidget):
     def _install_compact_clear_annotation_control_after(self, after_action):
         self._clear_annotation_btn = QToolButton(self.toolbar)
         self._clear_annotation_btn.setObjectName("chartAnnotationClearButton")
-        self._clear_annotation_btn.setIcon(
-            qta.icon('mdi.eraser', color=_ICON_COLOR)
-        )
+        self._clear_annotation_btn.setIcon(_tool_icon('mdi.eraser'))
         self._clear_annotation_btn.setIconSize(QSize(18, 18))
         self._clear_annotation_btn.setFixedSize(QSize(32, 32))
         self._clear_annotation_btn.setAutoRaise(True)
@@ -811,12 +819,10 @@ class _ChartCard(QWidget):
         enabled = bool(enabled)
         btn.blockSignals(True)
         btn.setChecked(enabled)
-        icon_color = _ICON_ACTIVE if enabled else _ICON_COLOR
-        if btn.property("compactAnnotation"):
-            btn.setIcon(Icons.annotate(QColor(icon_color)))
-        else:
+        compact = bool(btn.property("compactAnnotation"))
+        if not compact:
             btn.setText("关闭" if enabled else "开启")
-            btn.setIcon(qta.icon("mdi.map-marker-plus-outline", color=icon_color))
+        btn.setIcon(_annotation_icon(compact=compact, enabled=enabled))
         btn.blockSignals(False)
 
     def sync_annotation_button(self):
@@ -1217,19 +1223,22 @@ def _is_living(obj) -> bool:
         return False
 
 
-_CHART_CHOICE_INDICATOR_STYLE = SelectionIndicatorStyle(
-    fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
-    border=CONTROL_COLORS["CONTROL_SELECT_LINE"],
-    disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
-    disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
-    radius=6,
-    inset=(2, 0, 2, 0),
-    compact_inset=(1, 0, 1, 0),
-)
+def _chart_choice_indicator_style():
+    return SelectionIndicatorStyle(
+        fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
+        border=CONTROL_COLORS["CONTROL_SELECT_LINE"],
+        disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
+        disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
+        radius=6,
+        inset=(2, 0, 2, 0),
+        compact_inset=(1, 0, 1, 0),
+    )
+
 
 # Suppress static checked fill while Light interpolates. Longhands only:
 # a ``border:`` shorthand here would zero radius.
-_CHART_CHOICE_MOTION_QSS = f"""
+def _chart_choice_motion_qss():
+    return f"""
 QWidget#chartToolbar QPushButton[role="chart-choice"]:checked {{
     background-color: transparent;
     border-color: transparent;
@@ -1243,6 +1252,7 @@ QWidget#chartToolbar QPushButton[role="chart-choice"]:checked:disabled:focus {{
     color: {CONTROL_COLORS["CONTROL_TEXT_MUTED"]};
 }}
 """
+
 
 
 class _ChartChoiceMotionMixin:
@@ -1278,7 +1288,7 @@ class _ChartChoiceMotionMixin:
         if not _is_living(toolbar):
             return
         if self._motion_policy.interpolates():
-            toolbar.setStyleSheet(_CHART_CHOICE_MOTION_QSS)
+            set_themed_style(toolbar, _chart_choice_motion_qss)
             return
         toolbar.setStyleSheet("")
 
@@ -1294,7 +1304,7 @@ class _ChartChoiceMotionMixin:
             toolbar,
             buttons=buttons,
             duration_name="selection_control",
-            style=_CHART_CHOICE_INDICATOR_STYLE,
+            style=_chart_choice_indicator_style,
         )
         self._choice_indicators[name] = helper
         helper.set_motion_policy(self._motion_policy)
@@ -1423,9 +1433,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         self._cursor_display_settings_btn.setAccessibleName("游标显示设置")
         self._cursor_display_settings_btn.setToolTip("游标显示设置")
         self._cursor_display_settings_btn.setAutoRaise(True)
-        self._cursor_display_settings_btn.setIcon(
-            qta.icon('mdi.format-list-checks', color=_ICON_COLOR)
-        )
+        self._cursor_display_settings_btn.setIcon(_tool_icon('mdi.format-list-checks'))
         self._cursor_display_settings_btn.setIconSize(QSize(15, 15))
         self._cursor_display_settings_btn.setFixedSize(28, 28)
         self._cursor_display_settings_btn.clicked.connect(

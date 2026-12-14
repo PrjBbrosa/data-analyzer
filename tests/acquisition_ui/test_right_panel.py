@@ -155,8 +155,8 @@ def test_disconnected_page_localizes_status_copy(qtbot):
         first_failure=None,
         selection_count=0,
     )
-    assert rp_module._LEVEL_COLOR["off"] in page._row_hw.text()
-    assert rp_module._LEVEL_COLOR["off"] in page._row_xcp.text()
+    assert rp_module._level_color()["off"] in page._row_hw.text()
+    assert rp_module._level_color()["off"] in page._row_xcp.text()
 
 
 def _snapshot(
@@ -519,8 +519,8 @@ def test_idle_page_zero_capacity_event_renders_red_100(qapp):
     )
     rendered = panel.idle_page._row_daq.text()
     assert "100.0%" in rendered
-    # Red color token per ``_LEVEL_COLOR``.
-    assert rp_module._LEVEL_COLOR["red"] in rendered
+    # Red color token per ``_level_color()``.
+    assert rp_module._level_color()["red"] in rendered
     panel.close()
 
 

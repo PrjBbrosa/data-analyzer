@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import Callable
 
 from PyQt5.QtCore import QLineF, QPointF, QRect, QRectF, QSettings, QSize, Qt, QTimer
@@ -38,6 +39,7 @@ from PyQt5.QtWidgets import (
 import qtawesome as qta
 
 from ...ui_kit.icons import icon_device_pixel_ratio
+from ...ui_kit.themed_icon import themed_icon
 from ..command_registry import _unique_key_bindings
 from ..image_utils import pixmap_as_device_pixels as _shared_pixmap_as_device_pixels
 
@@ -165,8 +167,12 @@ class MarkupEditor(QWidget):
         "text": "ph.text-t",
         "number": "ph.number-square-one",
     }
-    _TOOL_ICON_COLOR = WORKSPACE_COLORS["WORKSPACE_MARKUP_TOOL_ICON"]          # idle glyph on the white chip
-    _TOOL_ICON_COLOR_ACTIVE = WORKSPACE_COLORS["WORKSPACE_MARKUP_TOOL_ICON_ACTIVE"]   # selected glyph on the solid accent chip
+    @property
+    def _TOOL_ICON_COLOR(self):
+        return WORKSPACE_COLORS["WORKSPACE_MARKUP_TOOL_ICON"]          # idle glyph on the white chip
+    @property
+    def _TOOL_ICON_COLOR_ACTIVE(self):
+        return WORKSPACE_COLORS["WORKSPACE_MARKUP_TOOL_ICON_ACTIVE"]   # selected glyph on the solid accent chip
     _HANDLE_CURSORS = {
         "tl": Qt.SizeFDiagCursor,
         "br": Qt.SizeFDiagCursor,
@@ -747,6 +753,9 @@ class MarkupEditor(QWidget):
         return color_button_qss()
 
     def _tool_icon(self, tool: str, active: bool) -> QIcon:
+        return themed_icon(partial(self._render_tool_icon, tool, bool(active)))
+
+    def _render_tool_icon(self, tool: str, active: bool) -> QIcon:
         color = self._TOOL_ICON_COLOR_ACTIVE if active else self._TOOL_ICON_COLOR
         return qta.icon(self._TOOL_ICONS[tool], color=color)
 
@@ -1276,7 +1285,9 @@ class MarkupEditor(QWidget):
         painter.end()
         return QIcon(pix)
 
-    def _width_icon(self, width: int, color: str = WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON"]):
+    def _width_icon(self, width: int, color: str | None = None):
+        if color is None:
+            color = WORKSPACE_COLORS["WORKSPACE_MARKUP_STYLE_ICON"]
         pix = self._icon_canvas(24, 18)
         painter = QPainter(pix)
         painter.setRenderHint(QPainter.Antialiasing, True)

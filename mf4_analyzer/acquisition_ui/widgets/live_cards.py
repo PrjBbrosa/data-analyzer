@@ -22,6 +22,8 @@ gaps rather than bridging them.
 
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+
 import math
 import re
 import time
@@ -78,12 +80,14 @@ STATS_WINDOW_LABEL_RECORDING = "最近 30s"
 # strip uses (``health_strip._LEVEL_BG``) so a green/amber/red/grey dot
 # reads identically wherever it appears. ``set_connection_checklist``
 # accepts only these keys; any other string falls back to ``off`` grey.
-_CHECKLIST_STATE_BG = {
-    "ok": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
-    "pending": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
-    "error": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
-    "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
-}
+def _checklist_state_bg():
+    return {
+        "ok": COCKPIT_COLORS["COCKPIT_LEVEL_OK"],
+        "pending": COCKPIT_COLORS["COCKPIT_LEVEL_CAUTION"],
+        "error": COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"],
+        "off": COCKPIT_COLORS["COCKPIT_LEVEL_OFF"],
+    }
+
 
 # Unified live visible-window length (2026-07-10 cockpit-live-preview
 # spec §A2/A4). Idle AND recording both trim the sparkline buffer to the
@@ -131,7 +135,6 @@ _CARD_TRACE_COLORS = (
 _STATS_COLLAPSE_MIN_CARD_W = 430
 
 # Spec §A: recording state collapses into the swatch — solid red fill.
-_RECORDING_SWATCH_COLOR = COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"]
 
 # Spec §F: drop bus time-channels (``t [n:m]``) from the auto-cards seed.
 # The capture core still accepts them; this is purely a UI-layer
@@ -1115,6 +1118,7 @@ class LiveSignalCard(QFrame):
         self._name = name
         self._unit = unit
         self._raster = raster
+        self._visual_index = card_index
         self._trace_color = _trace_color_for_index(card_index)
         self.setProperty("traceColor", self._trace_color.name())
         self._recording = False
@@ -1280,6 +1284,7 @@ class LiveSignalCard(QFrame):
         self.setFixedHeight(max(0, height))
 
     def set_visual_index(self, card_index: int) -> None:
+        self._visual_index = card_index
         self._trace_color = _trace_color_for_index(card_index)
         self.setProperty("traceColor", self._trace_color.name())
         self._spark.set_trace_color(self._trace_color)
@@ -1301,7 +1306,7 @@ class LiveSignalCard(QFrame):
         the trace color.
         """
         if self._recording:
-            fill = _RECORDING_SWATCH_COLOR
+            fill = COCKPIT_COLORS["COCKPIT_LEVEL_FAULT"]
         else:
             fill = self._trace_color.name()
         # ``traceColor`` is read by tests + QSS attribute selectors; we
@@ -1404,6 +1409,15 @@ class LiveSignalCard(QFrame):
     # ------------------------------------------------------------------
     # Refresh
     # ------------------------------------------------------------------
+
+    def refresh_theme(self):
+        # The trace color is the display mapping of a palette slot, so it is
+        # re-derived from the slot, not kept from the previous theme.
+        self._trace_color = _trace_color_for_index(self._visual_index)
+        self.setProperty("traceColor", self._trace_color.name())
+        self._spark.set_trace_color(self._trace_color)
+        self._apply_trace_color()
+        self._spark.request_repaint()
 
     def refresh(self) -> None:
         """Recompute stats label and trim to the honest live window.
@@ -1637,7 +1651,7 @@ class LiveCardGrid(QWidget):
             return
 
         for row_idx, (key, label, state, detail) in enumerate(rows):
-            bg = _CHECKLIST_STATE_BG.get(state, _CHECKLIST_STATE_BG["off"])
+            bg = _checklist_state_bg().get(state, _checklist_state_bg()["off"])
             led = QLabel(self._checklist_frame)
             led.setObjectName("cockpitChecklistLed")
             led.setFixedSize(8, 8)
@@ -1652,7 +1666,7 @@ class LiveCardGrid(QWidget):
 
             value = QLabel(detail or "", self._checklist_frame)
             value.setObjectName("cockpitChecklistDetail")
-            value.setStyleSheet(f"color: {COCKPIT_COLORS['COCKPIT_CHECKLIST_DETAIL_TEXT']};")
+            set_themed_style(value, f"color: {{{{COCKPIT_CHECKLIST_DETAIL_TEXT}}}};")
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
 
             grid.addWidget(led, row_idx, 0, Qt.AlignVCenter | Qt.AlignHCenter)

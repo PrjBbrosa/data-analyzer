@@ -10,6 +10,7 @@ from mf4_analyzer.ui._color_utils import FRF_COHERENCE_COLOR, FRF_RESPONSE_COLOR
 from mf4_analyzer.ui.data_color import display_data_color
 from mf4_analyzer.ui_kit.theme_paint import preblend, theme_text
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from .theme_refresh import recolor_curve, recolor_frequency_cursors, recolor_lines, recolor_pen
 from html import escape
 import logging
 
@@ -131,10 +132,12 @@ _STATE_TEXT = {
     "error": "计算失败",
 }
 
-_DUAL_CURSOR_DELTA_STYLE = theme_text(
-    "color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; "
-    "background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;"
-)
+def _dual_cursor_delta_style():
+    return theme_text(
+        "color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; "
+        "background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;"
+    )
+
 
 
 def _finite_singleton_mask(x_values, y_values) -> np.ndarray:
@@ -425,6 +428,22 @@ class PgFrfCanvas(QWidget):
             )
         self.set_state("empty")
         self._plot_host.schedule_alignment()
+
+    def refresh_theme(self):
+        self._plot_host.refresh_theme()
+        response = display_data_color(FRF_RESPONSE_COLOR)
+        faded = preblend(response, PLOT_COLORS["PLOT_BG"], 70)
+        for curve in (self._magnitude_curve, self._phase_curve):
+            curve.setPen(recolor_pen(curve.opts["pen"], response))
+        for curve in (self._magnitude_low_curve, self._phase_low_curve):
+            curve.setPen(recolor_pen(curve.opts["pen"], faded))
+        recolor_curve(self._coherence_curve, stored=FRF_COHERENCE_COLOR)
+        recolor_lines((self._threshold_line,), "PLOT_THRESHOLD_LINE")
+        recolor_frequency_cursors(self)
+        self._empty_hint.refresh_theme()
+        self._project_remarks()
+        self._pinned_overlay.reproject()
+        self._project_frequency_cursors()
 
     def _store_empty_hint_state(self, item, text):
         self._empty_hint_item = item
@@ -2173,7 +2192,7 @@ class PgFrfCanvas(QWidget):
             phase = self._draw_phase[b_index] - self._draw_phase[a_index]
             coherence = self._draw_coherence[b_index] - self._draw_coherence[a_index]
             return (
-                f'<span style="{_DUAL_CURSOR_DELTA_STYLE}">'
+                f'<span style="{_dual_cursor_delta_style()}">'
                 "ΔY："
                 f"Δ|H|={magnitude:+.5g}{escape(self._magnitude_unit_suffix())} | "
                 f"Δphase={phase:+.5g}° | "
@@ -2181,7 +2200,7 @@ class PgFrfCanvas(QWidget):
                 "</span>"
             )
         return (
-            f'<span style="{_DUAL_CURSOR_DELTA_STYLE}">'
+            f'<span style="{_dual_cursor_delta_style()}">'
             "ΔY："
             f"Δ|H|={self._format_frf_qty(sample.delta_magnitude, '+.5g')}"
             f"{escape(sample.magnitude_unit)} | "
@@ -2227,7 +2246,7 @@ class PgFrfCanvas(QWidget):
         primary = (
             f"A={sample.a.frequency_hz:g} Hz | "
             f"B={sample.b.frequency_hz:g} Hz | "
-            f'<span style="{_DUAL_CURSOR_DELTA_STYLE}">'
+            f'<span style="{_dual_cursor_delta_style()}">'
             f"Δf={delta:+g} Hz</span>"
         )
         self.cursor_info.emit(primary)

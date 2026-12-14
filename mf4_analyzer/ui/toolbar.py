@@ -12,7 +12,9 @@ from PyQt5.QtWidgets import (
 from .. import app_meta
 from ..ui_kit.control_style import CONTROL_COLORS, CONTROL_THEME_COLORS
 from ..ui_kit.icons import Icons
-from ..ui_kit.themes.active import SURFACE_COLORS, THEME_ID
+from ..ui_kit.themed_icon import themed_glyph
+from ..ui_kit.theme_toggle import make_theme_toggle_button
+from ..ui_kit.themes.active import SURFACE_COLORS, theme_id
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger
 from ..ui_kit.motion import POLICY_LIGHT, resolve_policy
@@ -22,7 +24,7 @@ from ..ui_kit.widgets.selection_indicator import (
 )
 from .widgets.recent_open_popup import RecentOpenPopup
 from ..ui_kit.themes.active import WORKSPACE_COLORS
-from ..ui_kit.theme_paint import theme_text
+from ..ui_kit.theme_paint import set_themed_style
 
 _MODE_LABELS = {
     "time": "时域",
@@ -68,7 +70,7 @@ def _make_sep(parent):
     sep = QFrame(parent)
     sep.setFrameShape(QFrame.VLine)
     sep.setFixedWidth(1)
-    sep.setStyleSheet(theme_text("background: {{SURFACE_SUBTLE_BG}}; border: none;"))
+    set_themed_style(sep, "background: {{SURFACE_SUBTLE_BG}}; border: none;")
     return sep
 
 
@@ -128,6 +130,18 @@ class _LogoLabel(QLabel):
         if event.button() == Qt.LeftButton:
             self._register_click()
         super().mouseDoubleClickEvent(event)
+
+
+def _selection_style():
+    return SelectionIndicatorStyle(
+        fill=CONTROL_COLORS["CONTROL_ACCENT_SURFACE_TOP"],
+        fill_bottom=CONTROL_COLORS["CONTROL_ACCENT_WASH"],
+        border=CONTROL_COLORS["CONTROL_ACCENT_HI"],
+        disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
+        disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
+        radius=6,
+        inset=(1, 0, 1, 0),
+    )
 
 
 class Toolbar(QWidget):
@@ -285,16 +299,8 @@ class Toolbar(QWidget):
 
         self._logo_label = _LogoLabel(self)
         self._logo_label.setToolTip("博世华域转向系统有限公司\n仅限公司内使用")
-        logo_filename = ("bosch_hasco_logo_graphite.png" if THEME_ID == "graphite"
-                         else "bosch_hasco_logo.png")
-        _logo_src = QPixmap(str(app_meta.asset_path("branding", logo_filename)))
-        if not _logo_src.isNull():
-            _app = QApplication.instance()
-            _dpr = _app.devicePixelRatio() if _app is not None else 1.0
-            _dpr = _dpr if _dpr and _dpr >= 1.0 else 1.0
-            _scaled = _logo_src.scaledToWidth(int(190 * _dpr), Qt.SmoothTransformation)
-            _scaled.setDevicePixelRatio(_dpr)
-            self._logo_label.setPixmap(_scaled)
+        right.addWidget(make_theme_toggle_button(self), 0, Qt.AlignVCenter)
+        self._refresh_logo()
         right.addWidget(self._logo_label)
 
         # A right widget of the same fixed width as left_widget keeps the
@@ -374,6 +380,38 @@ class Toolbar(QWidget):
         painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
         painter.end()
         super().paintEvent(event)
+
+    def _refresh_logo(self):
+        logo_filename = ("bosch_hasco_logo_graphite.png" if theme_id() == "graphite"
+                         else "bosch_hasco_logo.png")
+        _logo_src = QPixmap(str(app_meta.asset_path("branding", logo_filename)))
+        if not _logo_src.isNull():
+            _app = QApplication.instance()
+            _dpr = _app.devicePixelRatio() if _app is not None else 1.0
+            _dpr = _dpr if _dpr and _dpr >= 1.0 else 1.0
+            _scaled = _logo_src.scaledToWidth(int(190 * _dpr), Qt.SmoothTransformation)
+            _scaled.setDevicePixelRatio(_dpr)
+            self._logo_label.setPixmap(_scaled)
+
+    def refresh_theme(self):
+        self._refresh_logo()
+        self.btn_toggle_nav.setIcon(Icons.panel_left())
+        self.btn_toggle_inspector.setIcon(Icons.panel_right())
+        self.btn_batch.setIcon(Icons.batch())
+        self.btn_save_project.setIcon(Icons.save_disk())
+        self.btn_save_project_as.setIcon(Icons.save_disk())
+        self.btn_save_caret.setIcon(Icons.chevron_down(
+            QColor(WORKSPACE_COLORS["WORKSPACE_TOOLBAR_SAVE_CARET"]),
+        ))
+        ink = QColor(CONTROL_THEME_COLORS["CONTROL_OPEN_TEXT"])
+        self.btn_add.setIcon(Icons.add_file(ink))
+        self.btn_open_caret.setIcon(Icons.chevron_down(ink))
+        for mode, button in self._mode_button_pairs():
+            button.setIcon(getattr(Icons, f"mode_{mode}")())
+        # Paddings differ between themes, so the measured chip and side-host
+        # widths are re-taken; otherwise the mode zone keeps the old centering.
+        self._left_action_chip_width = None
+        self._schedule_mirror_sync()
 
     def _sync_mirror(self):
         """Balance both side hosts so the analysis mode zone stays centered."""
@@ -487,7 +525,7 @@ class Toolbar(QWidget):
 
         self.btn_add = QPushButton("打开", host)
         self.btn_add.setObjectName("toolbarOpenMain")
-        self.btn_add.setIcon(Icons.add_file(QColor(CONTROL_THEME_COLORS["CONTROL_OPEN_TEXT"])))
+        self.btn_add.setIcon(themed_glyph(Icons.add_file, lambda: QColor(CONTROL_THEME_COLORS["CONTROL_OPEN_TEXT"])))
         # Opening data is the primary entry point; Precision Light keeps its
         # filled cue while save/save-as/batch remain secondary file actions.
         # Graphite recolors it as an ordinary action through its QSS overlay.
@@ -497,7 +535,7 @@ class Toolbar(QWidget):
 
         self.btn_open_caret = QPushButton(host)
         self.btn_open_caret.setObjectName("toolbarOpenCaret")
-        self.btn_open_caret.setIcon(Icons.chevron_down(QColor(CONTROL_THEME_COLORS["CONTROL_OPEN_TEXT"])))
+        self.btn_open_caret.setIcon(themed_glyph(Icons.chevron_down, lambda: QColor(CONTROL_THEME_COLORS["CONTROL_OPEN_TEXT"])))
         self.btn_open_caret.setProperty("role", "primary")
         self.btn_open_caret.setFixedWidth(_SAVE_CARET_WIDTH)
         self.btn_open_caret.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
@@ -579,7 +617,7 @@ class Toolbar(QWidget):
 
         self.btn_save_caret = QPushButton(host)
         self.btn_save_caret.setObjectName("toolbarSaveCaret")
-        self.btn_save_caret.setIcon(Icons.chevron_down(QColor(WORKSPACE_COLORS["WORKSPACE_TOOLBAR_SAVE_CARET"])))
+        self.btn_save_caret.setIcon(themed_glyph(Icons.chevron_down, lambda: QColor(WORKSPACE_COLORS["WORKSPACE_TOOLBAR_SAVE_CARET"])))
         self.btn_save_caret.setFixedWidth(_SAVE_CARET_WIDTH)
         self.btn_save_caret.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self.btn_save_caret.setToolTip("项目操作")
@@ -662,8 +700,18 @@ class Toolbar(QWidget):
             mode = "time"
         if mode == self._current_mode:
             return
+        previous = mapping.get(self._current_mode)
         self._current_mode = mode
         mapping[mode].setChecked(True)
+        # :checked adds a 1px border in the segment QSS, so a checked button
+        # is 2px larger. Qt does not re-measure on a pseudo-state change, so
+        # repolish both buttons; otherwise the new segment keeps its unchecked
+        # size until the next global repolish (a theme switch) moves it.
+        for button in (previous, mapping[mode]):
+            if button is not None:
+                button.style().unpolish(button)
+                button.style().polish(button)
+                button.updateGeometry()
         self._sync_mode_active_dots()
         self._follow_indicator(animate=animate)
         self.mode_changed.emit(mode)
@@ -720,15 +768,7 @@ class Toolbar(QWidget):
             self._mode_segment,
             buttons=buttons,
             duration_name="selection_navigation",
-            style=SelectionIndicatorStyle(
-                fill=CONTROL_COLORS["CONTROL_ACCENT_SURFACE_TOP"],
-                fill_bottom=CONTROL_COLORS["CONTROL_ACCENT_WASH"],
-                border=CONTROL_COLORS["CONTROL_ACCENT_HI"],
-                disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
-                disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
-                radius=6,
-                inset=(1, 0, 1, 0),
-            ),
+            style=_selection_style,
         )
         self._indicator = helper
         helper.set_motion_policy(self._motion_policy)

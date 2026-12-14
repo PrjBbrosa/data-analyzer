@@ -7837,7 +7837,7 @@ class TestTimeDomainCanvasPGVisualStyleDefaults:
 
     def test_line_width_and_left_axis_keeps_neutral_axis_pen(self, qapp):
         from PyQt5.QtCore import QCoreApplication
-        from mf4_analyzer.ui._axis_handle import PG_AXIS_NEUTRAL_COLOR
+        from mf4_analyzer.ui._axis_handle import pg_axis_neutral_color
 
         canvas = _pg_canvas(qapp)
         color = "#1769e0"
@@ -7849,13 +7849,13 @@ class TestTimeDomainCanvasPGVisualStyleDefaults:
         assert pen.widthF() == pytest.approx(1.5)
 
         left = handle.plot_item.getAxis("left")
-        assert left.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+        assert left.pen().color().name().lower() == pg_axis_neutral_color()
         assert left.textPen().color().name().lower() == color
 
     def test_plot_items_draw_full_neutral_viewbox_frame(self, qapp):
         from PyQt5.QtCore import QCoreApplication
         from mf4_analyzer.ui._axis_handle import (
-            PG_AXIS_NEUTRAL_COLOR,
+            pg_axis_neutral_color,
             PG_AXIS_NEUTRAL_WIDTH,
         )
 
@@ -7866,7 +7866,7 @@ class TestTimeDomainCanvasPGVisualStyleDefaults:
         for handle in canvas.axes_list:
             border = getattr(handle.plot_item.getViewBox(), "border", None)
             assert border is not None, "each subplot needs a full plot frame"
-            assert border.color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+            assert border.color().name().lower() == pg_axis_neutral_color()
             assert border.widthF() == pytest.approx(PG_AXIS_NEUTRAL_WIDTH)
 
     def test_plot_items_hide_native_auto_fit_buttons(self, qapp):
@@ -8480,7 +8480,7 @@ class TestOverlayGridSingleAxis:
 
     def test_overlay_disables_y_grid_keeps_x_grid(self, qapp):
         from PyQt5.QtCore import QCoreApplication
-        from mf4_analyzer.ui._axis_handle import PG_AXIS_NEUTRAL_COLOR
+        from mf4_analyzer.ui._axis_handle import pg_axis_neutral_color
         from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
         canvas = TimeDomainCanvasPG()
@@ -8514,10 +8514,10 @@ class TestOverlayGridSingleAxis:
             assert not ax_item.grid, (
                 f"overlay aux axis Y grid must be OFF; grid={ax_item.grid!r}"
             )
-        assert left.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
-        assert right.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+        assert left.pen().color().name().lower() == pg_axis_neutral_color()
+        assert right.pen().color().name().lower() == pg_axis_neutral_color()
         for ax_item in canvas._overlay_axes.aux_axes:
-            assert ax_item.pen().color().name().lower() == PG_AXIS_NEUTRAL_COLOR
+            assert ax_item.pen().color().name().lower() == pg_axis_neutral_color()
         canvas.deleteLater()
 
     def test_overlay_y_grid_off_is_idempotent_across_rebuild(self, qapp):

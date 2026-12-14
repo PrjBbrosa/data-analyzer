@@ -105,11 +105,21 @@ class SidePanelStrip(QFrame):
     pin_requested = pyqtSignal(object)   # Side
 
     WIDTH_PX = 10
-    PILL_FILL = SURFACE_COLORS["SURFACE_PANEL_BG"]
-    PILL_HOVER_FILL = WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_PILL_HOVER_BG"]
-    PILL_BORDER = SURFACE_COLORS["SURFACE_PANEL_EDGE"]
-    PILL_HOVER_BORDER = WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_PILL_HOVER_EDGE"]
-    CHEVRON_COLOR = WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_CHEVRON"]
+    @property
+    def PILL_FILL(self):
+        return SURFACE_COLORS["SURFACE_PANEL_BG"]
+    @property
+    def PILL_HOVER_FILL(self):
+        return WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_PILL_HOVER_BG"]
+    @property
+    def PILL_BORDER(self):
+        return SURFACE_COLORS["SURFACE_PANEL_EDGE"]
+    @property
+    def PILL_HOVER_BORDER(self):
+        return WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_PILL_HOVER_EDGE"]
+    @property
+    def CHEVRON_COLOR(self):
+        return WORKSPACE_COLORS["WORKSPACE_SIDE_PANEL_CHEVRON"]
     PILL_RADIUS = 3.0
 
     def __init__(self, side, hover_delay_ms=150, parent=None):

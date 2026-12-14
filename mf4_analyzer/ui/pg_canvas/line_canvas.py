@@ -24,9 +24,12 @@ from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 import pyqtgraph as pg
 
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from .theme_refresh import (
+    recolor_axis_frame, recolor_curve, recolor_frequency_cursors, recolor_lines,
+)
 
 from mf4_analyzer.ui._axis_handle import (
-    PG_AXIS_NEUTRAL_COLOR,
+    pg_axis_neutral_color,
     PG_AXIS_NEUTRAL_WIDTH,
     PgAxisHandle,
     _engineering_to_view_limits,
@@ -191,11 +194,15 @@ class _IdleQualityActivity:
         return bool(self._held_buttons) or self._drag_depth > 0
 
 
-_DUAL_CURSOR_DELTA_STYLE = theme_text(
-    "color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; "
-    "background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;"
-)
-_CURSOR_HTML_SEP = f'<span style="color:{PLOT_COLORS["PLOT_READOUT_SEPARATOR"]};">  &nbsp;│&nbsp;  </span>'
+def _dual_cursor_delta_style():
+    return theme_text(
+        "color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; "
+        "background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;"
+    )
+
+def _cursor_html_sep():
+    return f'<span style="color:{PLOT_COLORS["PLOT_READOUT_SEPARATOR"]};">  &nbsp;│&nbsp;  </span>'
+
 
 
 # Fallback envelope bucket count used when the time-preview plot area has no
@@ -267,9 +274,9 @@ _TIME_AXIS_LABEL_MAX_CHARS = 14
 # (file palette: blues/greens/reds/oranges/cyans/purples/slate) nor for the
 # red remark dot (#dc2626). The marker text is fixed by product copy.
 _STALE_MARKER_TEXT = "结果已过期，请重新计算"
-_STALE_MARKER_TEXT_COLOR = PLOT_COLORS["PLOT_STALE_TEXT"]
-_STALE_MARKER_FILL = theme_qcolor(PLOT_COLORS["PLOT_STALE_FILL"], 235)  # translucent banner
-_STALE_MARKER_BORDER = PLOT_COLORS["PLOT_STALE_EDGE"]
+def _stale_marker_fill():
+    return theme_qcolor(PLOT_COLORS["PLOT_STALE_FILL"], 235)
+  # translucent banner
 # Opacity applied to the amp curves while stale (dim, not hidden).
 _STALE_CURVE_OPACITY = 0.28
 
@@ -2148,6 +2155,24 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     # ------------------------------------------------------------------
     # empty hint (source/params selected, result cache not ready)
     # ------------------------------------------------------------------
+    def refresh_theme(self):
+        self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
+        for plot in (self._plot_amp, self._plot_time):
+            recolor_axis_frame(plot)
+        for curve in self._interactive_curves():
+            recolor_curve(curve)
+        for axis, curve in zip(self._time_overlay_axes, self._time_curves[1:]):
+            axis.setPen(pg.mkPen(pg_axis_neutral_color(), width=PG_AXIS_NEUTRAL_WIDTH))
+            axis.setTextPen(pg.mkPen(display_data_color(self._curve_color(curve))))
+        for line in self._time_grid_lines:
+            recolor_lines((line,), "PLOT_SHARED_GRID_PEN", alpha=line.pen.color().alpha())
+        recolor_frequency_cursors(self)
+        self._empty_hint.refresh_theme()
+        self._project_remarks()
+        self._pinned_overlay.reproject()
+        self._project_frequency_cursors()
+        self._glw.update()
+
     def _store_empty_hint_state(self, item, text: str) -> None:
         self._empty_hint_item = item
         self._empty_hint_text = text
@@ -2361,9 +2386,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             # data-space POSITION must be re-pinned on range/resize changes.
             banner = pg.TextItem(
                 _STALE_MARKER_TEXT,
-                color=_STALE_MARKER_TEXT_COLOR,
-                fill=pg.mkBrush(_STALE_MARKER_FILL),
-                border=pg.mkPen(_STALE_MARKER_BORDER, width=1),
+                color=PLOT_COLORS["PLOT_STALE_TEXT"],
+                fill=pg.mkBrush(_stale_marker_fill()),
+                border=pg.mkPen(PLOT_COLORS["PLOT_STALE_EDGE"], width=1),
                 anchor=(0.5, 0.0),
             )
             banner.setZValue(1000)
@@ -3200,7 +3225,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         _apply_pg_axis_font(axis)
         # Frame line stays neutral; the tick TEXT follows the curve colour so a
         # glance maps each right axis to its trace (no channel-name clutter).
-        axis.setPen(pg.mkPen(color=PG_AXIS_NEUTRAL_COLOR, width=PG_AXIS_NEUTRAL_WIDTH))
+        axis.setPen(pg.mkPen(color=pg_axis_neutral_color(), width=PG_AXIS_NEUTRAL_WIDTH))
         axis.setTextPen(pg.mkPen(color=display_data_color(color)))
         text = _middle_ellipsis(str(label or "").strip(), max_chars=_TIME_AXIS_LABEL_MAX_CHARS)
         if text:
@@ -4297,7 +4322,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             try:
                 plot.showAxis('right', True)
                 frame_pen = pg.mkPen(
-                    color=PG_AXIS_NEUTRAL_COLOR, width=PG_AXIS_NEUTRAL_WIDTH)
+                    color=pg_axis_neutral_color(), width=PG_AXIS_NEUTRAL_WIDTH)
                 axis.setPen(frame_pen)
                 axis.setStyle(showValues=False, tickLength=0)
                 axis.setWidth(1)
@@ -4634,7 +4659,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 f'<span style="color:{color};">{escape(str(label))}='
                 f'<b>{value}{delta}</b></span>'
             )
-        return _CURSOR_HTML_SEP.join(parts)
+        return _cursor_html_sep().join(parts)
 
     def set_dual_cursor_frequencies(self, a_frequency, b_frequency) -> str:
         a_value = self._nearest_frequency(a_frequency)
@@ -4661,10 +4686,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         a_value, b_value, channels = evaluated
         self._cursor_b_frequency = b_value
         self._show_frequency_cursor_lines(self._cursor_b_lines, b_value)
-        primary = _CURSOR_HTML_SEP.join((
+        primary = _cursor_html_sep().join((
             f"A <b>{a_value:g} Hz</b>",
             f"B <b>{b_value:g} Hz</b>",
-            f'<span style="{_DUAL_CURSOR_DELTA_STYLE}">'
+            f'<span style="{_dual_cursor_delta_style()}">'
             f"Δf={b_value - a_value:+g} Hz</span>",
         ))
         self.cursor_info.emit(primary)
@@ -4782,7 +4807,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         return (
             f"A：{escape(self.format_readout(a_value))}<br>"
             f"B：{escape(self.format_readout(b_value))}<br>"
-            f'<span style="{_DUAL_CURSOR_DELTA_STYLE}">'
+            f'<span style="{_dual_cursor_delta_style()}">'
             f"ΔY：{delta_html}</span>"
         )
 

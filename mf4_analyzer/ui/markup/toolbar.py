@@ -30,8 +30,9 @@ from PyQt5.QtWidgets import (
 import qtawesome as qta
 
 from ...ui_kit.menu_button import attach_menu
+from ...ui_kit.themed_icon import themed_qta
 from ...ui_kit.themes.active import SURFACE_COLORS
-from ...ui_kit.theme_paint import theme_text
+from ...ui_kit.theme_paint import theme_text, set_themed_style
 
 # One row per tool: id, the key that selects it, and the tooltip label.
 # Tooltips and MarkupEditor.keyPressEvent both read this table. ``select`` is
@@ -81,8 +82,6 @@ TOOL_BUTTON_SIZE = QSize(36, 36)
 TOOL_ICON_SIZE = QSize(18, 18)
 STYLE_BUTTON_SIZE = QSize(52, 36)
 STYLE_ICON_SIZE = QSize(32, 14)
-_GLYPH = SURFACE_COLORS["SURFACE_SECONDARY_TEXT"]
-_CLOSE_GLYPH = SURFACE_COLORS["SURFACE_BADGE_TEXT"]
 
 
 def _toolbar_chip(
@@ -169,7 +168,7 @@ def build_toolbar(editor) -> QWidget:
     close_btn = QToolButton(left_group)
     close_btn.setObjectName("markupCloseButton")
     close_btn.setText("")
-    close_btn.setIcon(qta.icon("ph.x", color=_CLOSE_GLYPH))
+    close_btn.setIcon(themed_qta("ph.x", lambda: SURFACE_COLORS["SURFACE_BADGE_TEXT"]))
     close_btn.setToolTip("关闭（有未完成标注时会确认）")
     _toolbar_chip(close_btn)
     close_btn.clicked.connect(editor.request_close)
@@ -233,7 +232,7 @@ def build_toolbar(editor) -> QWidget:
     undo_btn = QToolButton(center_group)
     undo_btn.setObjectName("markupUndoButton")
     undo_btn.setText("")
-    undo_btn.setIcon(qta.icon("ph.arrow-counter-clockwise", color=_GLYPH))
+    undo_btn.setIcon(themed_qta("ph.arrow-counter-clockwise", lambda: SURFACE_COLORS["SURFACE_SECONDARY_TEXT"]))
     undo_btn.setToolTip("撤销 (Ctrl+Z)")
     _toolbar_chip(undo_btn)
     undo_btn.clicked.connect(editor._undo_stack.undo)
@@ -242,7 +241,7 @@ def build_toolbar(editor) -> QWidget:
     redo_btn = QToolButton(center_group)
     redo_btn.setObjectName("markupRedoButton")
     redo_btn.setText("")
-    redo_btn.setIcon(qta.icon("ph.arrow-clockwise", color=_GLYPH))
+    redo_btn.setIcon(themed_qta("ph.arrow-clockwise", lambda: SURFACE_COLORS["SURFACE_SECONDARY_TEXT"]))
     redo_btn.setToolTip("重做 (Ctrl+Y)")
     _toolbar_chip(redo_btn)
     redo_btn.clicked.connect(editor._undo_stack.redo)
@@ -256,13 +255,11 @@ def build_toolbar(editor) -> QWidget:
     done_btn = QPushButton("完成复制", right_group)
     done_btn.setObjectName("markupDoneButton")
     done_btn.setProperty("variant", "primary")
-    done_btn.setStyleSheet(
-        theme_text("QPushButton#markupDoneButton {"
+    set_themed_style(done_btn, "QPushButton#markupDoneButton {"
         "background: {{WORKSPACE_MARKUP_DONE_BUTTON_BG}}; color: {{WORKSPACE_MARKUP_DONE_BUTTON_TEXT}}; border: none;"
         "border-radius: 6px; padding: 6px 14px; font-weight: 600;"
         "}"
         "QPushButton#markupDoneButton:hover { background: {{WORKSPACE_MARKUP_DONE_BUTTON_HOVER_BG}}; }")
-    )
     done_btn.clicked.connect(editor.finish_and_copy)
     right_layout.addWidget(done_btn)
 
@@ -286,13 +283,11 @@ def build_style_panel(editor, menu) -> QWidget:
     # The panel is the only visible surface inside the transparent menu
     # shell, so it carries the rounded background/border itself.
     panel.setAttribute(Qt.WA_StyledBackground, True)
-    panel.setStyleSheet(
-        theme_text("QWidget#markupStylePanel {"
+    set_themed_style(panel, "QWidget#markupStylePanel {"
         "background: {{SURFACE_PANEL_BG}};"
         "border: 1px solid {{WORKSPACE_MARKUP_STYLE_PANEL_EDGE}};"
         "border-radius: 10px;"
         "}")
-    )
     outer = QVBoxLayout(panel)
     outer.setContentsMargins(12, 10, 12, 12)
     outer.setSpacing(8)
@@ -309,7 +304,7 @@ def build_style_panel(editor, menu) -> QWidget:
         button.setAutoRaise(True)
         button.setCheckable(True)
         button.setFixedSize(QSize(30, 30))
-        button.setStyleSheet(color_button_qss())
+        set_themed_style(button, color_button_qss)
         button.clicked.connect(
             lambda checked=False, c=color, m=menu: (
                 editor.set_color(QColor(c)),
@@ -337,7 +332,7 @@ def build_style_panel(editor, menu) -> QWidget:
         button.setAutoRaise(True)
         button.setCheckable(True)
         button.setFixedSize(QSize(34, 30))
-        button.setStyleSheet(compact_tool_button_qss())
+        set_themed_style(button, compact_tool_button_qss)
         button.clicked.connect(
             lambda checked=False, w=width, m=menu: (
                 editor.set_stroke_width(w),

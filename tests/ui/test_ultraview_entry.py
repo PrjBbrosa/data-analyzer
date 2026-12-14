@@ -25,8 +25,8 @@ from mf4_analyzer.ui.widgets.ultraview_entry import (
     LABEL_TEXT,
     PORTAL_SIZE,
     SEPARATOR_HEIGHT,
-    SPECTRUM_STOPS,
-    TILE_COLORS,
+    spectrum_stops,
+    tile_colors,
     TOOLTIP,
     UltraViewEntryButton,
     UltraViewRailFitter,
@@ -229,7 +229,7 @@ def test_unplaced_badge_click_opens_tray_without_emitting_clicked(qtbot) -> None
     assert button.toolTip().startswith("未放置")
 
 
-@pytest.mark.parametrize("stop", SPECTRUM_STOPS)
+@pytest.mark.parametrize("stop", spectrum_stops())
 @pytest.mark.parametrize("background", (_WHITE, _RAIL))
 def test_spectrum_stops_meet_wcag_contrast(stop, background) -> None:
     _position, color = stop
@@ -271,7 +271,7 @@ def test_grab_contains_spectrum_and_keeps_quiet_chrome(qtbot) -> None:
     def pixel(x: int, y: int) -> QColor:
         return QColor(image.pixelColor(x, y))
 
-    found = {color: False for _stop, color in SPECTRUM_STOPS}
+    found = {color: False for _stop, color in spectrum_stops()}
     magenta_hits = 0
     sampled = 0
     for y in range(gy, gy + gh):
@@ -359,11 +359,11 @@ def test_portal_mark_matches_option_a_board_not_capsule(qtbot) -> None:
     for y in range(gy, gy + gh):
         for x in range(gx, gx + pad + portal):
             color = _pixel(image, x, y)
-            if _channel_distance(color, QColor(TILE_COLORS[0])) <= 36:
+            if _channel_distance(color, QColor(tile_colors()[0])) <= 36:
                 blue_hits.append((x, y))
-            elif _channel_distance(color, QColor(TILE_COLORS[1])) <= 36:
+            elif _channel_distance(color, QColor(tile_colors()[1])) <= 36:
                 violet_hits.append((x, y))
-            elif _channel_distance(color, QColor(TILE_COLORS[3])) <= 36:
+            elif _channel_distance(color, QColor(tile_colors()[3])) <= 36:
                 magenta_hits.append((x, y))
     assert blue_hits and violet_hits and magenta_hits
 
@@ -382,8 +382,8 @@ def test_portal_mark_matches_option_a_board_not_capsule(qtbot) -> None:
 
     portal_center = _pixel(image, gx + pad + portal // 2, gy + gh // 2)
     assert _channel_distance(portal_center, host_fill) > 8
-    assert _channel_distance(portal_center, QColor(TILE_COLORS[0])) > 60
-    assert _channel_distance(portal_center, QColor(TILE_COLORS[3])) > 60
+    assert _channel_distance(portal_center, QColor(tile_colors()[0])) > 60
+    assert _channel_distance(portal_center, QColor(tile_colors()[3])) > 60
 
     gap = _pixel(image, gx + pad + portal + 3 * dpr, gy + gh // 2)
     assert _channel_distance(gap, host_fill) <= 28
@@ -418,7 +418,7 @@ def test_compact_portal_keeps_quad_and_drops_wordmark(qtbot) -> None:
     gy = origin.y() * dpr
     gw = button.width() * dpr
     gh = button.height() * dpr
-    found = {color: False for color in TILE_COLORS}
+    found = {color: False for color in tile_colors()}
     for y in range(gy, gy + gh):
         for x in range(gx, gx + gw):
             color = _pixel(image, x, y)

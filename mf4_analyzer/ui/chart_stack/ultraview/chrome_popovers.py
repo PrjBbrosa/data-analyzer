@@ -28,17 +28,18 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.icons import icon_device_pixel_ratio
+from mf4_analyzer.ui_kit.themed_icon import themed_qta
 from mf4_analyzer.ui.ultraview_state import LAYOUT_SLOTS
 
 from .chrome_common import (
-    UV_BRAND,
-    UV_CANVAS_DEEP,
-    UV_DANGER,
-    UV_INK,
-    UV_LINE,
-    UV_MUTED,
-    UV_PAPER,
-    UV_WASH,
+    uv_brand,
+    uv_canvas_deep,
+    uv_danger,
+    uv_ink,
+    uv_line,
+    uv_muted,
+    uv_paper,
+    uv_wash,
     _InlineNameEditor,
 )
 from ....ui_kit.themes.active import ULTRAVIEW_COLORS
@@ -107,17 +108,17 @@ def layout_thumbnail_icon(layout_id: str) -> QIcon:
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing, True)
-    painter.setPen(UV_LINE)
-    painter.setBrush(UV_PAPER)
+    painter.setPen(uv_line())
+    painter.setBrush(uv_paper())
     painter.drawRoundedRect(QRectF(0.5, 0.5, logical_w - 1.0, logical_h - 1.0), 7, 7)
     inset = QRectF(5.0, 5.0, logical_w - 10.0, logical_h - 10.0)
     painter.setPen(Qt.NoPen)
-    painter.setBrush(UV_CANVAS_DEEP)
+    painter.setBrush(uv_canvas_deep())
     painter.drawRoundedRect(inset, 4, 4)
     cells = _LAYOUT_THUMB_SCHEMES.get(str(layout_id), _LAYOUT_THUMB_SCHEMES["grid_2x2"])
     gutter = 2.4
     hero = str(layout_id) in _HERO_LAYOUT_IDS
-    slot_line = QColor(UV_BRAND.red(), UV_BRAND.green(), UV_BRAND.blue(), 55)
+    slot_line = QColor(uv_brand().red(), uv_brand().green(), uv_brand().blue(), 55)
     aux_fill = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_AUX_FILL"])
     hero_fill = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_HERO_FILL"])
     for index, (left, top, width, height) in enumerate(cells):
@@ -143,8 +144,8 @@ class _BoardListDelegate(QStyledItemDelegate):
         # Duplicating a Board preserves its layout/reference collection; it is
         # not an image-copy operation.  Use one normalised Font Awesome family
         # for both compact row actions so their optical boxes match.
-        self._copy_icon = qta.icon("fa5s.clone", color=UV_MUTED)
-        self._delete_icon = qta.icon("fa5s.trash-alt", color=UV_DANGER)
+        self._copy_icon = themed_qta("fa5s.clone", uv_muted)
+        self._delete_icon = themed_qta("fa5s.trash-alt", uv_danger)
 
     def set_hovered_row(self, row: int) -> None:
         self._hovered_row = int(row)
@@ -160,21 +161,21 @@ class _BoardListDelegate(QStyledItemDelegate):
         hovered = index.row() == self._hovered_row
         current = bool(index.data(_BOARD_CURRENT_ROLE))
         if selected:
-            painter.setPen(UV_BRAND)
-            painter.setBrush(UV_WASH)
+            painter.setPen(uv_brand())
+            painter.setBrush(uv_wash())
             painter.drawRoundedRect(QRectF(rect), 6, 6)
         elif hovered:
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_HOVER_BG"]))
             painter.drawRoundedRect(QRectF(rect), 6, 6)
         check_rect = QRect(rect.left() + 4, rect.top(), 16, rect.height())
-        painter.setPen(UV_BRAND if current else Qt.transparent)
+        painter.setPen(uv_brand() if current else Qt.transparent)
         painter.drawText(check_rect, Qt.AlignCenter, "✓" if current else "")
         copy_rect, delete_rect = self.action_rects(option.rect)
         name_rect = self.name_rect(option.rect)
         metrics = option.fontMetrics
         name = metrics.elidedText(str(index.data(Qt.DisplayRole) or ""), Qt.ElideRight, name_rect.width())
-        painter.setPen(UV_INK)
+        painter.setPen(uv_ink())
         painter.drawText(name_rect, Qt.AlignVCenter | Qt.AlignLeft, name)
         self._paint_icon(painter, self._copy_icon, copy_rect)
         self._paint_icon(painter, self._delete_icon, delete_rect)

@@ -297,11 +297,7 @@ class BatchResultDetailsPanel(QWidget):
         self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._list.setTextElideMode(Qt.ElideRight)
         self._list.currentRowChanged.connect(self._on_current_row_changed)
-        palette = self._list.palette()
-        palette.setColor(QPalette.HighlightedText, QColor(BATCH_COLORS["BATCH_RESULT_LIST_SELECTED_TEXT"]))
-        palette.setColor(QPalette.Highlight, QColor(BATCH_COLORS["BATCH_RESULT_LIST_SELECTED_BG"]))
-        self._list.setPalette(palette)
-        self._list.viewport().setPalette(palette)
+        self.refresh_theme()
 
         self._body_host = QWidget(self._splitter)
         self._body_host.setObjectName("BatchResultDetailsBodyHost")
@@ -389,6 +385,13 @@ class BatchResultDetailsPanel(QWidget):
         self._list.installEventFilter(self)
         self._body_scroll.installEventFilter(self)
         self.hide()
+
+    def refresh_theme(self):
+        palette = self._list.palette()
+        palette.setColor(QPalette.HighlightedText, QColor(BATCH_COLORS["BATCH_RESULT_LIST_SELECTED_TEXT"]))
+        palette.setColor(QPalette.Highlight, QColor(BATCH_COLORS["BATCH_RESULT_LIST_SELECTED_BG"]))
+        self._list.setPalette(palette)
+        self._list.viewport().setPalette(palette)
 
     def eventFilter(self, obj, event):  # noqa: N802 - Qt override
         if (

@@ -14,19 +14,21 @@ from .pinned_cursor_state import PinnedCursorBinding
 
 
 _MARKER_ROLES = {
-    "CURSOR_MAX_MARKER_COLOR": "PLOT_CURSOR_MAX_MARKER",
-    "CURSOR_MIN_MARKER_COLOR": "PLOT_CURSOR_MIN_MARKER",
+    "max": "PLOT_CURSOR_MAX_MARKER",
+    "min": "PLOT_CURSOR_MIN_MARKER",
 }
 
 
-def __getattr__(name):
-    # Preserve the existing color exports for drawing code without importing
-    # the Qt UI kit when a consumer needs only the cursor facts or identities.
-    if name not in _MARKER_ROLES:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+def cursor_marker_color(kind: str) -> str:
+    """Extremum marker color (``"max"`` or ``"min"``) in the running theme.
+
+    Read at draw time: the theme can change while the window is open. The UI
+    kit is imported here, not at module import, so consumers that need only
+    the cursor facts or identities stay free of Qt.
+    """
     from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
-    return PLOT_COLORS[_MARKER_ROLES[name]]
+    return PLOT_COLORS[_MARKER_ROLES[kind]]
 
 
 def _cursor_identity_parts(identity):
@@ -362,8 +364,7 @@ def cursor_display_channel_from_dual_row(row, *, source_label_resolver=None):
 
 
 __all__ = [
-    "CURSOR_MAX_MARKER_COLOR",
-    "CURSOR_MIN_MARKER_COLOR",
+    "cursor_marker_color",
     "CursorDisplayBlock",
     "CursorDisplayBranch",
     "CursorDisplayChannel",

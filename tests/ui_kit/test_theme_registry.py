@@ -1,4 +1,4 @@
-"""Theme choice is frozen before ui_kit loads, and every theme has the same keys.
+"""Theme choice can change after ui_kit loads, and every theme has the same keys.
 
 Spec: docs/analyzer/specs/2026-12-13-graphite-dark-theme-spec.md §3.1 / §3.6.
 """
@@ -30,7 +30,7 @@ HEX = re.compile(r"#[0-9a-fA-F]{6}")
 
 
 def _fresh_theme_choice():
-    """Load theme_choice as a new module so its freeze state starts empty."""
+    """Load theme_choice as a new module so its startup and current state start empty."""
     spec = importlib.util.spec_from_file_location("_theme_choice_under_test", PACKAGE / "theme_choice.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -48,16 +48,28 @@ def _run(code, theme=None):
     return json.loads(result.stdout.splitlines()[-1])
 
 
-def test_choice_defaults_then_freezes(monkeypatch):
-    monkeypatch.delenv("TRACELAB_THEME", raising=False)
-    choice = _fresh_theme_choice()
-    assert choice.active_theme_name() == "precision_light"
-    choice.select_theme("precision_light")  # same name after freeze is fine
-    with pytest.raises(RuntimeError, match="frozen"):
-        choice.select_theme("graphite")
+def test_switch_updates_existing_group_imports():
+    _run("""
+import json
+from mf4_analyzer.theme_choice import set_current_theme
+from mf4_analyzer.ui_kit.themes import active, graphite
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+
+before = dict(PLOT_COLORS)
+active._load("graphite")
+set_current_theme("graphite")
+assert PLOT_COLORS is active.PLOT_COLORS
+assert PLOT_COLORS == graphite.PLOT_COLORS
+assert PLOT_COLORS != before
+assert active.theme_id() == "graphite"
+active._load("precision_light")
+set_current_theme("precision_light")
+assert PLOT_COLORS == before
+print(json.dumps(True))
+""", theme="precision_light")
 
 
-def test_selection_applies_until_first_read(monkeypatch):
+def test_selection_sets_startup_preference(monkeypatch):
     monkeypatch.delenv("TRACELAB_THEME", raising=False)
     choice = _fresh_theme_choice()
     choice.select_theme(None)
@@ -70,7 +82,9 @@ def test_environment_overrides_selection(monkeypatch):
     choice = _fresh_theme_choice()
     choice.select_theme("precision_light")
     assert choice.active_theme_name() == "graphite"
-    choice.select_theme("precision_light")  # env wins, so no frozen error
+    choice.set_current_theme("precision_light")
+    assert choice.active_theme_name() == "precision_light"
+    assert choice.startup_theme_name() == "graphite"
 
 
 def test_unknown_names_warn_and_keep_default(monkeypatch, caplog):
@@ -110,7 +124,7 @@ def test_theme_choice_imports_only_stdlib():
 
 def test_every_theme_provides_the_same_valid_keys():
     themes = {"precision_light": active, "graphite": graphite}
-    assert active.THEME_ID == "precision_light"
+    assert active.theme_id() == "precision_light"
     for group in active.COLOR_GROUP_NAMES:
         light = getattr(active, group)
         for name, module in themes.items():
@@ -149,9 +163,9 @@ def test_each_theme_reaches_controls_icons_and_diagnostics(theme):
         "from mf4_analyzer.ui_kit.themes import active, graphite\n"
         "from mf4_analyzer.ui_kit import control_style, icons, layout_diagnostics, stylesheet\n"
         "from mf4_analyzer.ui_kit.qss_source import read_qss_template\n"
-        "stylesheet.render_application_qss(read_qss_template(active.THEME_ID),\n"
+        "stylesheet.render_application_qss(read_qss_template(active.theme_id()),\n"
         "    {k: 'x' for k in icons.ensure_icon_cache()})\n"
-        "print(json.dumps({'id': active.THEME_ID, 'name': layout_diagnostics.THEME_NAME,\n"
+        "print(json.dumps({'id': active.theme_id(), 'name': layout_diagnostics.theme_name(),\n"
         "  'accent': control_style.CONTROL_THEME_COLORS['CONTROL_ACCENT'],\n"
         "  'icon_accent': icons.CONTROL_COLORS['CONTROL_ACCENT'],\n"
         "  'graphite_accent': graphite.CONTROL_COLORS['CONTROL_ACCENT']}))",

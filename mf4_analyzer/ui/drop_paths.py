@@ -46,7 +46,9 @@ def has_supported_drop_suffix(paths, *, suffixes: set[str]) -> bool:
 class DropOverlay(QWidget):
     """Semi-transparent drop highlight painted without stylesheet fill."""
 
-    _ACCENT = QColor(WORKSPACE_COLORS["WORKSPACE_DROP_OVERLAY_ACCENT"])
+    @property
+    def _ACCENT(self):
+        return QColor(WORKSPACE_COLORS["WORKSPACE_DROP_OVERLAY_ACCENT"])
 
     def __init__(self, parent=None, *, message: str = "松手导入文件"):
         super().__init__(parent)
