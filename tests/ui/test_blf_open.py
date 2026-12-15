@@ -320,7 +320,7 @@ def test_shared_dbc_batch_asks_before_opening_partial_source(qtbot, tmp_path, mo
     def confirm(box):
         assert len(window.files) == 1
         prompts.append((box.text(), box.informativeText()))
-        label = "仍然打开" if answer == "open" else "跳过此文件"
+        label = "仍然打开" if answer == "open" else "跳过"
         next(button for button in box.buttons() if button.text() == label).click()
         return 0
 

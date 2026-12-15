@@ -178,13 +178,14 @@ def test_qss_query_locates_the_import_badge_from_a_qt_free_python():
         [sys.executable, '-S', str(REPO / 'scripts/inspect_qss.py'), 'fileRowImportDetails'],
         cwd=REPO, check=True, capture_output=True, text=True, timeout=20,
     )
-    assert 'analyzer/file_rows.qss:' in result.stdout and '[flash="true"]' in result.stdout
-    assert 'themes/import_feedback.py:' in result.stdout.replace('\\', '/')
-    assert 'self._btn_import_details = QToolButton' in result.stdout
-    assert 'tests/ui_kit/test_qss_theme.py:' in result.stdout
-    assert re.search(r'value .*themes/import_feedback\.py:\d+\s+"IMPORT_BADGE_WARN_INK"', result.stdout)
-    assert 'def _refresh_import_state(' in result.stdout
-    assert '_import_badge()[notice.tone]' in result.stdout
+    output = result.stdout.replace('\\', '/')
+    assert 'analyzer/file_rows.qss:' in output and '[flash="true"]' in output
+    assert 'themes/import_feedback.py:' in output
+    assert 'self._btn_import_details = QToolButton' in output
+    assert 'tests/ui_kit/test_qss_theme.py:' in output
+    assert re.search(r'value .*themes/import_feedback\.py:\d+\s+"IMPORT_BADGE_WARN_INK"', output)
+    assert 'def _refresh_import_state(' in output
+    assert '_import_badge()[notice.tone]' in output
 
 
 def test_qss_query_finds_bare_widget_types():

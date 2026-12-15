@@ -2507,6 +2507,7 @@ class ProjectIOMixin:
         elif code == "dbc_partial":
             box.setWindowTitle("确认 DBC 覆盖")
             box.setText(f"{path.name} 需要确认 {names} 的覆盖结果。")
+            box.setProperty("messageBoxConfirmRole", "warning")
         else:
             box.setWindowTitle("批量 DBC 不匹配")
             box.setText(f"{names} 无法解码 {path.name}。")
@@ -2522,9 +2523,13 @@ class ProjectIOMixin:
         box.setInformativeText(informative + (f"\n{detail}" if detail else ""))
         open_partial = (box.addButton("仍然打开", QMessageBox.AcceptRole)
                         if code == "dbc_partial" else None)
+        skip_text = "跳过此文件"
+        stop_text = "停止剩余导入"
+        if open_partial is not None:
+            choose_text, skip_text, stop_text = "重选", "跳过", "停止导入"
         choose = box.addButton(choose_text, QMessageBox.AcceptRole)
-        skip = box.addButton("跳过此文件", QMessageBox.ActionRole)
-        box.addButton("停止剩余导入", QMessageBox.RejectRole)
+        skip = box.addButton(skip_text, QMessageBox.ActionRole)
+        box.addButton(stop_text, QMessageBox.RejectRole)
         fit_message_box_buttons_to_text(box)
         box.setDefaultButton(choose)
         box.exec_()
