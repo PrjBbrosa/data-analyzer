@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from mf4_analyzer.io.source_adapters import AdapterAvailability, SourceDescriptor
+from mf4_analyzer.io.source_adapters import (
+    AdapterAvailability, SourceDescriptor, canonical_source_path,
+)
 from mf4_analyzer.ui.drawers.batch.sheet import BatchSheet
 from mf4_analyzer.ui.main_window._project_io_mixin import ProjectIOMixin
 
@@ -63,8 +65,9 @@ def test_batch_disk_blf_resolves_dbc_via_parent_facade(qtbot, tmp_path, monkeypa
     sheet._add_disk_paths_with_blf_context([str(blf)])
     # The registry probe runs on the global QThreadPool; wait on the loaded
     # state instead of a fixed tick so a busy pool cannot flake the test.
+    disk_paths = (canonical_source_path(blf),)
     qtbot.waitUntil(
-        lambda: sheet._input_panel._file_list.loaded_disk_paths() == (str(blf),),
+        lambda: sheet._input_panel._file_list.loaded_disk_paths() == disk_paths,
         timeout=5000,
     )
 
@@ -105,14 +108,15 @@ def test_batch_blf_cancel_skips_blf_but_keeps_other_files(qtbot, tmp_path, monke
     )
 
     sheet._add_disk_paths_with_blf_context([str(blf), str(other)])
+    other_disk_path = canonical_source_path(other)
     qtbot.waitUntil(
-        lambda: str(other) in sheet._input_panel._file_list.loaded_disk_paths(),
+        lambda: other_disk_path in sheet._input_panel._file_list.loaded_disk_paths(),
         timeout=5000,
     )
 
     assert calls == [[str(blf)]]
     assert "dbc_paths" not in sheet._source_context
-    assert str(blf) not in sheet._input_panel._file_list.loaded_disk_paths()
+    assert canonical_source_path(blf) not in sheet._input_panel._file_list.loaded_disk_paths()
     assert "已取消 CAN 日志的 DBC 选择" in sheet._last_toast_text
 
 
@@ -139,8 +143,9 @@ def test_batch_blf_reuses_existing_context_without_new_dialog(qtbot, tmp_path, m
     )
 
     sheet._add_disk_paths_with_blf_context([str(blf)])
+    disk_paths = (canonical_source_path(blf),)
     qtbot.waitUntil(
-        lambda: sheet._input_panel._file_list.loaded_disk_paths() == (str(blf),),
+        lambda: sheet._input_panel._file_list.loaded_disk_paths() == disk_paths,
         timeout=5000,
     )
 
@@ -172,8 +177,9 @@ def test_batch_disk_canoe_asc_resolves_dbc_via_parent_facade(qtbot, tmp_path, mo
     )
 
     sheet._add_disk_paths_with_blf_context([str(asc)])
+    disk_paths = (canonical_source_path(asc),)
     qtbot.waitUntil(
-        lambda: sheet._input_panel._file_list.loaded_disk_paths() == (str(asc),),
+        lambda: sheet._input_panel._file_list.loaded_disk_paths() == disk_paths,
         timeout=5000,
     )
 
@@ -222,9 +228,9 @@ def test_batch_mixed_blf_and_canoe_asc_resolves_dbc_once(qtbot, tmp_path, monkey
     )
 
     sheet._add_disk_paths_with_blf_context([str(blf), str(asc)])
+    disk_paths = {canonical_source_path(blf), canonical_source_path(asc)}
     qtbot.waitUntil(
-        lambda: set(sheet._input_panel._file_list.loaded_disk_paths())
-        == {str(blf), str(asc)},
+        lambda: set(sheet._input_panel._file_list.loaded_disk_paths()) == disk_paths,
         timeout=5000,
     )
 
@@ -267,13 +273,14 @@ def test_batch_canoe_asc_cancel_keeps_tabular_asc(qtbot, tmp_path, monkeypatch):
     )
 
     sheet._add_disk_paths_with_blf_context([str(canoe), str(table)])
+    table_disk_path = canonical_source_path(table)
     qtbot.waitUntil(
-        lambda: str(table) in sheet._input_panel._file_list.loaded_disk_paths(),
+        lambda: table_disk_path in sheet._input_panel._file_list.loaded_disk_paths(),
         timeout=5000,
     )
 
     assert calls == [[str(canoe)]]
-    assert str(canoe) not in sheet._input_panel._file_list.loaded_disk_paths()
+    assert canonical_source_path(canoe) not in sheet._input_panel._file_list.loaded_disk_paths()
     assert "已取消 CAN 日志的 DBC 选择" in sheet._last_toast_text
 
 
@@ -335,7 +342,8 @@ def test_real_parent_dbc_intake_resumes_after_supervisor(qtbot, tmp_path, monkey
         assert sheet._input_panel._file_list.loaded_disk_paths() == ()
         release.set()
         qtbot.waitUntil(lambda: not sheet._dbc_imports.busy)
-        qtbot.waitUntil(lambda: sheet._input_panel._file_list.loaded_disk_paths() == (str(path),))
+        disk_paths = (canonical_source_path(path),)
+        qtbot.waitUntil(lambda: sheet._input_panel._file_list.loaded_disk_paths() == disk_paths)
         assert calls == ['scan_can_log', 'probe_can_summary']
         assert sheet._source_context['dbc_paths'] == [dbc]
     finally:

@@ -6,6 +6,7 @@ from PyQt5.QtGui import QKeyEvent
 from PyQt5.QtWidgets import QApplication, QFrame, QToolButton, QWidget
 
 from mf4_analyzer.io.import_diagnostics import ImportNotice, NoticeGroup
+from mf4_analyzer.qt_chart_fonts import ensure_drawable_cjk_fonts
 from mf4_analyzer.ui.widgets.import_notice import (
     ImportNoticeCard, NoticeGeometry, plan_notice_position,
 )
@@ -104,11 +105,19 @@ def test_card_shows_beside_rail_without_covering_it(scene):
 
 def test_long_summary_is_trimmed_to_three_lines_with_full_tooltip(scene):
     host, rail, badge, card, folded, details = scene
+    font_state = ensure_drawable_cjk_fonts()
+    if not font_state.family:
+        pytest.skip("Qt cannot load a drawable Chinese font for the import notice summary")
+    font = card._summary.font()
+    font.setFamily(font_state.family)
+    card._summary.setFont(font)
+    metrics = card._summary.fontMetrics()
+    assert metrics.horizontalAdvance("第类提示个") > 0, font_state
+
     text = "；".join(f"第 {i} 类提示 · {i * 37:,} 个" for i in range(40))
     _show(card, badge, folded, details, _notice(summary=text))
     shown = card._summary.text()
     assert shown.endswith("…") and card._summary.toolTip() == text
-    metrics = card._summary.fontMetrics()
     assert card._summary.heightForWidth(card._summary.width()) <= metrics.lineSpacing() * 3 + 8
 
 

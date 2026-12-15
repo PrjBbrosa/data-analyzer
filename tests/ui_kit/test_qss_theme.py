@@ -30,8 +30,8 @@ if mode in ('badge', 'accent', 'primary'):
     }[mode]
     name = 'mf4_analyzer.ui_kit.themes.' + filename
     module = ModuleType(name)
-    module.__dict__.update({k: v for k, v in runpy.run_path(str(kit / (filename + '.py'))).items()
-                            if not k.startswith('__')})
+    theme_values = runpy.run_path(str(kit / (filename + '.py')), run_name=name)
+    module.__dict__.update({k: v for k, v in theme_values.items() if not k.startswith('__')})
     setattr(module, group, MappingProxyType({**getattr(module, group), key: value}))
     sys.modules[name] = module
 
