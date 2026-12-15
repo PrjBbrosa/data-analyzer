@@ -7,13 +7,55 @@ import sys
 import pytest
 
 
-@pytest.mark.parametrize("initial", ["precision_light", "graphite"])
-def test_hot_switch_is_reversible_without_replotting(initial, tmp_path):
+def _run_case(initial, tmp_path, *args):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", TRACELAB_THEME=initial,
                PYTHONPATH=str(Path(__file__).resolve().parents[2]))
-    result = subprocess.run([sys.executable, __file__, str(tmp_path)], env=env,
+    result = subprocess.run([sys.executable, __file__, str(tmp_path), *args], env=env,
                             capture_output=True, text=True, timeout=90)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("initial", ["precision_light", "graphite"])
+def test_hot_switch_is_reversible_without_replotting(initial, tmp_path):
+    _run_case(initial, tmp_path)
+
+
+@pytest.mark.parametrize("initial", ["precision_light", "graphite"])
+def test_first_visit_to_preloaded_fft_after_switch(initial, tmp_path):
+    _run_case(initial, tmp_path, "first-visit")
+
+
+def _check_first_visit(app, window):
+    from PyQt5.QtCore import QEvent, QPoint
+    from PyQt5.QtGui import QColor
+    from PyQt5.QtWidgets import QToolButton
+    from mf4_analyzer.ui_kit.motion import POLICY_OFF
+    from mf4_analyzer.ui_kit.themes.active import CONTROL_COLORS, theme_id
+
+    stack = window.chart_stack
+    stack.set_page_transition_motion_policy(POLICY_OFF)
+    stack.ensure_analysis_page_ready("fft")
+    card = stack.peek_analysis_card("fft")
+    unit = window.inspector.fft_ctx.choice_amp_y
+    assert not card.isVisible() and not unit.isVisible()
+    initial = theme_id()
+    window.findChild(QToolButton, "toolbarThemeToggle").click()
+    assert theme_id() != initial
+    window.toolbar._set_mode("fft")
+    app.processEvents()
+
+    # Sample the composite, where a transparent checked button sits above
+    # the moving plate. The button palette alone misses a stale plate.
+    for host, button in ((card.toolbar, card._cursor_buttons["off"]),
+                         (unit, unit.buttons()[0])):
+        assert button.isVisible() and button.isChecked()
+        image = host.grab().toImage()
+        point = button.mapTo(host, QPoint(8, button.height() // 2))
+        assert image.pixelColor(point * image.devicePixelRatio()) == QColor(
+            CONTROL_COLORS["CONTROL_SURFACE_TOP"])
+    window.close()
+    window.deleteLater()
+    app.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 def _run(root):
@@ -49,6 +91,8 @@ def _run(root):
     window.resize(1260, 810)
     window.show()
     window.toolbar.set_motion_policy(POLICY_OFF)
+    if "first-visit" in sys.argv:
+        return _check_first_visit(app, window)
     time = np.arange(400) / 100
     for index in range(2):
         path = root / f"source-{index}.csv"
@@ -188,8 +232,8 @@ def _run(root):
         assert switch_theme(app, "precision_light") is True
     assert app.palette() == fusion
     text = render_application_qss(read_qss_template(), {key: f"ICON/{key}" for key in QSS_ICON_KEYS})
-    # Includes the text-only status bar version and the transparent message body.
-    assert hashlib.sha256(text.encode()).hexdigest() == "d0020f497e510d79faa98390d968689581e7c68816f105750428421a973e41cf"
+    # Includes the tick-density slider's minimum height and focus outline.
+    assert hashlib.sha256(text.encode()).hexdigest() == "c4b8f419245a34e0e7f672d595c0291566d1729b5e061766f4292f45c4df98ec"
 
 
 if __name__ == "__main__":

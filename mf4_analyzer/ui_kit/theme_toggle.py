@@ -8,7 +8,7 @@ from .. import theme_choice
 from .icons import Icons
 from .native_window import present_now
 from .theme_runtime import switch_theme
-from .themes.active import CONTROL_COLORS, SURFACE_COLORS
+from .themes.active import CONTROL_COLORS, CONTROL_ROLE_COLORS, SURFACE_COLORS
 
 
 def switching_message(target: str) -> str:
@@ -38,8 +38,8 @@ class _ThemeVeil(QWidget):
             "edge": QColor(SURFACE_COLORS["SURFACE_PANEL_EDGE"]),
             "text": QColor(CONTROL_COLORS["CONTROL_TEXT"]),
             "muted": QColor(CONTROL_COLORS["CONTROL_TEXT_MUTED"]),
-            "track": QColor(CONTROL_COLORS["CONTROL_TRACK"]),
-            "fill": QColor(CONTROL_COLORS["CONTROL_ACCENT"]),
+            "track": QColor(SURFACE_COLORS["SURFACE_THEME_PROGRESS_TRACK"]),
+            "fill": QColor(CONTROL_ROLE_COLORS["CONTROL_PROGRESS_CHUNK"]),
         }
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         # Fully covered by the frame: nothing below it needs painting.

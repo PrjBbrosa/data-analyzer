@@ -43,7 +43,7 @@ QFrame#TickDensitySurface QPushButton[role="tick-density-preset"]:hover {
 }
 QFrame#TickDensitySurface QPushButton[role="tick-density-preset"]:checked {
     color: {{CONTROL_TEXT_ON_SELECT}};
-    border-color: {{CONTROL_SELECT_LINE}};
+    border-color: {{CONTROL_SEGMENT_LINE}};
     background-color: {{CONTROL_SURFACE_TOP}};
 }
 QFrame#TickDensitySurface QFrame#tickDensityAxisRow {
@@ -53,6 +53,17 @@ QFrame#TickDensitySurface QLabel#tickDensityAxisLabel {
     color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 12px;
     font-weight: 700;
+}
+/* The handle extends 5px beyond each side of the 5px groove. Reserve
+ * room even when the platform returns a smaller native slider height. */
+QFrame#TickDensitySurface QSlider:horizontal {
+    min-height: 19px;
+    padding: 0 3px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+}
+QFrame#TickDensitySurface QSlider:horizontal:focus {
+    border-color: {{CONTROL_FOCUS_LINE}};
 }
 QFrame#TickDensitySurface QSlider::groove:horizontal {
     height: 5px;
@@ -65,7 +76,7 @@ QFrame#TickDensitySurface QSlider::handle:horizontal {
     margin: -5px 0;
     border: 2px solid {{WORKSPACE_TICK_DENSITY_SURFACE_SLIDER_HANDLE_EDGE_HORIZONTAL}};
     border-radius: 7px;
-    background-color: {{SURFACE_PANEL_BG}};
+    background-color: {{WORKSPACE_TICK_DENSITY_SURFACE_SLIDER_HANDLE_BG_HORIZONTAL}};
 }
 QFrame#TickDensitySurface QSpinBox#tickDensitySpin {
     min-height: 24px;

@@ -78,7 +78,7 @@ QWidget#sliceDirToggle QPushButton[role="slice-seg"]:hover {
 }
 QWidget#sliceDirToggle QPushButton[role="slice-seg"]:checked {
     background-color: {{CONTROL_SURFACE_TOP}};
-    border-color: {{CONTROL_SELECT_LINE}};
+    border-color: {{CONTROL_SEGMENT_LINE}};
     color: {{CONTROL_TEXT_ON_SELECT}};
 }
 QLabel#sliceHint {

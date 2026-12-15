@@ -17,6 +17,7 @@ from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
 from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 from mf4_analyzer.ui_kit.control_style import CONTROL_COLORS
 from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF, POLICY_REDUCED
+from mf4_analyzer.ui_kit.theme_paint import refresh_themed_style
 
 
 def _mapped(host: QWidget, button: QPushButton) -> QRect:
@@ -452,7 +453,7 @@ def test_ancestor_disabled_uses_disabled_chrome_and_deletelater_stops(qapp):
     qapp.processEvents()
     assert helper._effective_chrome() == (
         CONTROL_COLORS["CONTROL_SURFACE_TOP"],
-        CONTROL_COLORS["CONTROL_SELECT_LINE"],
+        CONTROL_COLORS["CONTROL_SEGMENT_LINE"],
     )
 
     helpers = [item for item in card._choice_indicators.values() if item is not None]
@@ -502,11 +503,13 @@ def test_narrow_hidden_and_policy_restore_do_not_relayout_canvas(qtbot, qapp):
     assert "background-color: transparent" in card.toolbar.styleSheet()
     assert "border:" not in card.toolbar.styleSheet().replace("border-color", "")
     card.set_motion_policy(POLICY_OFF)
+    refresh_themed_style(card.toolbar)
     assert card.toolbar.styleSheet() == ""
     assert _indicator(card, "plot")._plate is None or _indicator(
         card, "plot"
     )._plate.isHidden()
     card.set_motion_policy(POLICY_REDUCED)
+    refresh_themed_style(card.toolbar)
     assert card.toolbar.styleSheet() == ""
     card.set_motion_policy(POLICY_LIGHT)
     assert "background-color: transparent" in card.toolbar.styleSheet()

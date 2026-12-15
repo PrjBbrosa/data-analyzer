@@ -105,8 +105,7 @@ class _SelectionPlate(QFrame):
     def refresh_theme(self):
         indicator = self._indicator_ref()
         if indicator is not None and not sip.isdeleted(indicator):
-            if indicator._theme_style is not None:
-                indicator._style = indicator._theme_style()
+            indicator._refresh_style()
             self.update()
 
     def changeEvent(self, event) -> None:
@@ -400,8 +399,15 @@ class SelectionIndicator(QObject):
             return None
         return QRect(button.mapTo(host, QPoint(0, 0)), button.size())
 
+    def _refresh_style(self) -> None:
+        if self._theme_style is not None:
+            self._style = self._theme_style()
+
     def _ensure_plate(self) -> _SelectionPlate:
         if self._plate is None or sip.isdeleted(self._plate):
+            # Hidden pages can switch themes before a plate exists to receive
+            # refresh_theme(). Resolve once at creation, never on animation ticks.
+            self._refresh_style()
             self._plate = _SelectionPlate(self._host, self)
         self._stack()
         return self._plate

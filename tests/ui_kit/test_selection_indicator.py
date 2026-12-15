@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -152,6 +153,34 @@ def test_style_is_frozen_strings_and_int():
     assert style.radius == 5
     with pytest.raises(Exception):
         style.fill = "#000000"
+
+
+def test_first_and_rebuilt_plate_take_current_factory_colors(qtbot, qapp):
+    host, buttons = _make_host(qtbot, qapp, (80, 80))
+    host.hide()
+    for button in buttons:
+        button.setText("")
+        button.setStyleSheet("background-color: transparent; border: none;")
+    current = _style()
+    indicator = SelectionIndicator(
+        host, buttons=buttons, duration_name="selection_control", style=lambda: current,
+    )
+    indicator.set_motion_policy(POLICY_LIGHT)
+    indicator.follow(buttons[0])
+    assert indicator._plate is None
+
+    # A switch while hidden has no plate QWidget to receive refresh_theme.
+    for fill, border in (("#36373B", "#83878F"), ("#FFFFFF", "#CDD8E8")):
+        current = replace(current, fill=fill, border=border)
+        host.show()
+        qapp.processEvents()
+        image = host.grab().toImage()
+        assert _pixel(image, 8, 12) == QColor(fill)
+        assert _pixel(image, 0, 12) == QColor(border)
+        host.hide()
+        indicator._plate.deleteLater()
+        qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert sip.isdeleted(indicator._plate)
 
 
 @pytest.mark.parametrize(

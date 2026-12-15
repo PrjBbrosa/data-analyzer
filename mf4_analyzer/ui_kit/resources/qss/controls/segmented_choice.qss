@@ -26,7 +26,7 @@ QFrame#segmentedChoice QPushButton[role="choice"]:hover {
 }
 QFrame#segmentedChoice QPushButton[role="choice"]:checked {
     background-color: {{CONTROL_SURFACE_TOP}};
-    border-color: {{CONTROL_SELECT_LINE}};
+    border-color: {{CONTROL_SEGMENT_LINE}};
     color: {{CONTROL_TEXT_ON_SELECT}};
 }
 QFrame#segmentedChoice QPushButton[role="choice"]:disabled {

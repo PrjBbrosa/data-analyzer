@@ -1749,7 +1749,7 @@ def test_chart_choice_checked_qss_uses_shared_selection_signature():
         raise AssertionError(selector) from exc
 
     assert 'background-color: {{CONTROL_SURFACE_TOP}};' in body
-    assert 'border-color: {{CONTROL_SELECT_LINE}};' in body
+    assert 'border-color: {{CONTROL_SEGMENT_LINE}};' in body
     assert 'color: {{CONTROL_TEXT_ON_SELECT}};' in body
     assert '#e8efff' not in body
     assert '#2563eb' not in body

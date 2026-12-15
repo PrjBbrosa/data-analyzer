@@ -26,7 +26,7 @@ QWidget#chartToolbar QPushButton[role="chart-choice"]:hover {
 }
 QWidget#chartToolbar QPushButton[role="chart-choice"]:checked {
     background-color: {{CONTROL_SURFACE_TOP}};
-    border-color: {{CONTROL_SELECT_LINE}};
+    border-color: {{CONTROL_SEGMENT_LINE}};
     color: {{CONTROL_TEXT_ON_SELECT}};
 }
 

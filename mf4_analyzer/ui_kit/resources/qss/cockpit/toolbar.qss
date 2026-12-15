@@ -167,7 +167,7 @@ QWidget#cockpitModeSegment QPushButton[cockpitMode]:hover {
 QWidget#cockpitModeSegment QPushButton[cockpitMode]:checked {
     color: {{CONTROL_TEXT_ON_SELECT}};
     background-color: {{CONTROL_SURFACE_TOP}};
-    border-color: {{CONTROL_SELECT_LINE}};
+    border-color: {{CONTROL_SEGMENT_LINE}};
 }
 
 QLabel#cockpitRecIndicator {

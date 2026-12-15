@@ -1226,7 +1226,7 @@ def _is_living(obj) -> bool:
 def _chart_choice_indicator_style():
     return SelectionIndicatorStyle(
         fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
-        border=CONTROL_COLORS["CONTROL_SELECT_LINE"],
+        border=CONTROL_COLORS["CONTROL_SEGMENT_LINE"],
         disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
         disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
         radius=6,
@@ -1290,7 +1290,7 @@ class _ChartChoiceMotionMixin:
         if self._motion_policy.interpolates():
             set_themed_style(toolbar, _chart_choice_motion_qss)
             return
-        toolbar.setStyleSheet("")
+        set_themed_style(toolbar, "")
 
     def _ensure_choice_indicator(self, name):
         helper = self._choice_indicators.get(name)

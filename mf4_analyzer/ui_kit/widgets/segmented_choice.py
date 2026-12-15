@@ -52,7 +52,7 @@ def _is_living(obj) -> bool:
 def _selection_style():
     return SelectionIndicatorStyle(
         fill=CONTROL_COLORS["CONTROL_SURFACE_TOP"],
-        border=CONTROL_COLORS["CONTROL_SELECT_LINE"],
+        border=CONTROL_COLORS["CONTROL_SEGMENT_LINE"],
         disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
         disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
         radius=5,

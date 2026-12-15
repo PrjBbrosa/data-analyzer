@@ -129,6 +129,23 @@ def test_visible_grid_is_quieter_than_data(theme):
         assert 1.0 < _ratio(grid, plot) <= 1.5, (key, grid)
 
 
+@pytest.mark.parametrize("ink,background", [
+    ("CONTROL_SEGMENT_LINE", "CONTROL_TRACK"),
+    ("CONTROL_SEGMENT_LINE", "CONTROL_SURFACE_TOP"),
+    ("PLOT_PILL_MODE_CHECKED_EDGE", "PLOT_PILL_MODE_CHECKED_BG"),
+    ("PLOT_PILL_MODE_CHECKED_EDGE", "PLOT_PILL_MODE_TRACK"),
+    ("SURFACE_SCROLL_HANDLE", "SURFACE_PANEL_BG"),
+    ("SURFACE_SCROLL_HANDLE_HOVER", "SURFACE_PANEL_BG"),
+    ("POPUP_SCROLL_HANDLE", "SURFACE_PANEL_BG"),
+    ("WORKSPACE_TICK_DENSITY_SURFACE_SLIDER_GROOVE_BG_HORIZONTAL", "SURFACE_PANEL_BG"),
+    ("WORKSPACE_TICK_DENSITY_SURFACE_SLIDER_HANDLE_BG_HORIZONTAL",
+     "WORKSPACE_TICK_DENSITY_SURFACE_SLIDER_GROOVE_BG_HORIZONTAL"),
+])
+def test_graphite_active_control_outlines_and_tracks(ink, background):
+    values = _theme_values(graphite)
+    assert _ratio(_rgb(values[ink]), _rgb(values[background])) >= 3.0
+
+
 def test_graphite_bases_are_neutral_and_active_states_are_ordered():
     values = _theme_values(graphite)
     for color in (graphite.APP_PALETTE["Window"], values["SURFACE_PANEL_BG"],

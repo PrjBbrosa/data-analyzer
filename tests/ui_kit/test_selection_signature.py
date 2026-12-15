@@ -1,8 +1,7 @@
 """Five-family contracts for the shared selected-segment visual signature.
 
-Batch method tabs left this pill family in the 2026-09-09 method-first
-layout: they use compact text + a short underline instead of a filled
-choice pill. The former ``frfSegmentChoice`` / ``role="frf-segment"``
+Batch method tabs share the main toolbar's accent gradient and border.
+The former ``frfSegmentChoice`` / ``role="frf-segment"``
 family was wired in ``61053293`` and removed from production in
 ``79588591`` (global control visual system).
 """
@@ -103,7 +102,7 @@ def test_all_family_qss_selectors_share_the_same_normal_and_checked_tokens():
         assert "{{CONTROL_TRACK}}" not in hover
         for token in (
             "{{CONTROL_SURFACE_TOP}}",
-            "{{CONTROL_SELECT_LINE}}",
+            "{{CONTROL_SEGMENT_LINE}}",
             "{{CONTROL_TEXT_ON_SELECT}}",
         ):
             assert token in checked, (selector, token)
@@ -139,7 +138,7 @@ def test_all_selection_families_render_the_same_checked_pill_pixels(production_s
             # Search the rendered center row for the two actual pill inks
             # instead of treating that unpainted margin as a third signature.
             assert CONTROL_COLORS["CONTROL_SURFACE_TOP"] in row_colors, family[0]
-            assert CONTROL_COLORS["CONTROL_SELECT_LINE"] in row_colors, family[0]
+            assert CONTROL_COLORS["CONTROL_SEGMENT_LINE"] in row_colors, family[0]
     finally:
         for root in widgets:
             root.hide()
@@ -160,8 +159,10 @@ def test_batch_method_tabs_keep_the_toolbar_selection_finish():
     qss = load_style_qss()
     selector = 'QWidget#BatchMethodGroup QPushButton[batchMethod]'
     checked = _selector_body(qss, selector + ":checked")
-    assert "{{CONTROL_SURFACE_TOP}}" in checked
+    assert "{{CONTROL_ACCENT_SURFACE_TOP}}" in checked
+    assert "{{CONTROL_ACCENT_WASH}}" in checked
     assert "{{CONTROL_SELECT_LINE}}" not in checked
+    assert "{{CONTROL_SEGMENT_LINE}}" not in checked
     assert "{{CONTROL_ACCENT}}" in checked
     assert "{{CONTROL_ACCENT_HI}}" in checked
     assert "QFrame#BatchMethodUnderline" not in qss
