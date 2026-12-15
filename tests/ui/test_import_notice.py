@@ -112,11 +112,10 @@ def test_long_summary_is_trimmed_to_three_lines_with_full_tooltip(scene):
     assert card._summary.heightForWidth(card._summary.width()) <= metrics.lineSpacing() * 3 + 8
 
 
-def test_hover_and_focus_pause_the_hold_and_resume_from_remaining(scene, qtbot):
+def test_hover_and_focus_pause_the_hold_and_resume_from_remaining(scene):
     host, rail, badge, card, folded, details = scene
     _show(card, badge, folded, details)
-    card._host_active = True
-    card._resume()
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
     assert card._hold.isActive()
     QApplication.sendEvent(card, QEvent(QEvent.Enter))
     assert not card._hold.isActive()
@@ -128,22 +127,28 @@ def test_hover_and_focus_pause_the_hold_and_resume_from_remaining(scene, qtbot):
     assert not card._hold.isActive()
     QApplication.sendEvent(card._btn_details, QEvent(QEvent.FocusOut))
     assert card._hold.isActive()
-    QApplication.sendEvent(host, QEvent(QEvent.WindowDeactivate))
-    assert not card._hold.isActive()
-    QApplication.sendEvent(host, QEvent(QEvent.WindowActivate))
-    assert card._hold.isActive()
 
 
 def test_hold_elapses_into_a_fold_flight_then_badge_callback(scene, qtbot):
     host, rail, badge, card, folded, details = scene
     card.HOLD_MS = 50
     _show(card, badge, folded, details)
-    card._host_active = True
-    card._resume()
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
     qtbot.waitUntil(lambda: not card.isVisible(), timeout=2000)
     assert card.is_animating()
     qtbot.waitUntil(lambda: folded == [1], timeout=2000)
     assert not card.is_animating()
+
+
+def test_notice_auto_folds_after_the_window_deactivates(scene, qtbot):
+    host, rail, badge, card, folded, details = scene
+    card.HOLD_MS = 50
+    card.set_reduced_motion(True)
+    _show(card, badge, folded, details)
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
+    QApplication.sendEvent(host, QEvent(QEvent.WindowDeactivate))
+    qtbot.waitUntil(lambda: folded == [1], timeout=1000)
+    assert not card.isVisible()
 
 
 def test_reduced_motion_folds_without_a_flight(scene):

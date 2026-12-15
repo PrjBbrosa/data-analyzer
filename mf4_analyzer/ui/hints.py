@@ -337,7 +337,7 @@ _HINTS = (
     ),
     Hint(
         id="file.import_details",
-        text="导入提示收起后，点文件卡片图标可再看",
+        text="导入提示自动收起，点文件卡片图标再看",
         surface="discovery",
         priority=43,
     ),

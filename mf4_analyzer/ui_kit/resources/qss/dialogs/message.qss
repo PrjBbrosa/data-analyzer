@@ -5,6 +5,10 @@
 QDialog#appMessageDialog {
     background-color: {{CONTROL_SURFACE_TOP}};
 }
+QScrollArea#appMessageBody QWidget#qt_scrollarea_viewport,
+QWidget#appMessageBodyHost {
+    background-color: transparent;
+}
 QDialog#appMessageDialog QLabel#appMessageText {
     font-weight: 600;
     color: {{CONTROL_TEXT}};

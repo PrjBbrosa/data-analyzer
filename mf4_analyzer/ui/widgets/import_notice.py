@@ -2,7 +2,7 @@
 
 One card per import: icon, title, one summary line, 「收起」 and 「查看详情」.
 It sits beside the file rail next to the card's import badge, holds for
-``HOLD_MS`` (paused while hovered, focused or the window is inactive), then
+``HOLD_MS`` (paused while hovered or focused), then
 folds into the badge: a small mark flies from the card icon to the badge and
 the badge flashes, so the user learns where the details live.
 
@@ -129,7 +129,7 @@ def _fit_lines(text, metrics, width, lines):
 class ImportNoticeCard(QFrame):
     """Floating import notice that folds into a file card's badge."""
 
-    HOLD_MS = 8000
+    HOLD_MS = 3000
     FLIGHT_MS = 300
 
     def __init__(self, host, *, geometry_provider=None):
@@ -149,7 +149,6 @@ class ImportNoticeCard(QFrame):
         self._remaining = self.HOLD_MS
         self._hovered = False
         self._focus_inside = False
-        self._host_active = True
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(14, 12, 12, 8)
@@ -271,8 +270,6 @@ class ImportNoticeCard(QFrame):
         self._remaining = self.HOLD_MS
         self._hovered = self.underMouse()
         self._focus_inside = False
-        window = self.window()
-        self._host_active = window is None or window.isActiveWindow() or not window.isVisible()
         self._resume()
 
     def fold(self, *, by_user=False):
@@ -304,7 +301,7 @@ class ImportNoticeCard(QFrame):
 
     # -- hold timer ---------------------------------------------------------
     def _paused(self):
-        return self._hovered or self._focus_inside or not self._host_active
+        return self._hovered or self._focus_inside
 
     def _resume(self):
         if not self.isVisible() or self._hold.isActive() or self._paused():
@@ -350,12 +347,6 @@ class ImportNoticeCard(QFrame):
         elif watched is self.parentWidget():
             if kind in (QEvent.Resize, QEvent.Move, QEvent.LayoutRequest) and self.isVisible():
                 self._place()
-            elif kind == QEvent.WindowDeactivate:
-                self._host_active = False
-                self._pause()
-            elif kind == QEvent.WindowActivate:
-                self._host_active = True
-                self._resume()
         return super().eventFilter(watched, event)
 
     # -- actions ------------------------------------------------------------
