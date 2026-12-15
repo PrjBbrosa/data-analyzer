@@ -428,6 +428,41 @@ def test_batch_can_choices_stay_with_each_log(qtbot, tmp_path, monkeypatch, acti
         assert not picks
 
 
+@pytest.mark.parametrize("confirm", [True, False])
+def test_batch_shared_members_require_confirmation_for_partial_coverage(
+    qtbot, tmp_path, monkeypatch, confirm,
+):
+    from mf4_analyzer.blf_dbc_candidates import dbc_candidate_identity
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.blf_factory import write_raw_blf, write_sample_blf, write_two_message_dbc
+
+    dbc = str(write_two_message_dbc(tmp_path / "bus.dbc"))
+    complete = write_sample_blf(tmp_path / "complete.blf", n=5)
+    partial = write_raw_blf(tmp_path / "partial.blf", frames=[
+        (0x100 if index < 4 else 0x500, bytes(8), 1 + index * .1)
+        for index in range(5)
+    ])
+    window = MainWindow()
+    qtbot.addWidget(window)
+    sheet = BatchSheet(window, files={})
+    qtbot.addWidget(sheet)
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda _paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda _path: [dbc])
+    dialogs = stub_dbc_dialog(monkeypatch, window, "first" if confirm else None)
+
+    sheet._add_disk_paths_with_blf_context([str(complete), str(partial)])
+    qtbot.waitUntil(lambda: not sheet._dbc_imports.busy, timeout=15000)
+    assert len(dialogs.calls) == 1
+    call = dialogs.calls[0]
+    assert call["path"] == partial
+    assert call["selected"] == dbc_candidate_identity((dbc,))
+    (card,) = call["views"]
+    assert card.state == "weak" and card.coverage == pytest.approx(.8)
+    assert set(sheet._source_context["can_sources"]) == {
+        canonical_source_path(path) for path in ([complete, partial] if confirm else [complete])
+    }
+
+
 def test_readded_can_row_ignores_the_previous_dbc_probe(qtbot, tmp_path, monkeypatch):
     from types import SimpleNamespace
 

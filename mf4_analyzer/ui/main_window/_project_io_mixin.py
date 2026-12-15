@@ -21,6 +21,7 @@ from ...blf_dbc_candidates import (
     normalize_dbc_paths,
 )
 from ...blf_dbc_library import default_set_name
+from ...blf_dbc_discovery import DbcCandidateList, discover_dbc_selection, discover_dbc_sets
 from ...blf_dbc_choice import (
     SOURCE_COMBO, SOURCE_LIBRARY, SOURCE_NEARBY, SOURCE_NEW, SOURCE_PROJECT,
     build_candidate_views, candidate_state, coverage_of, folder_rule_refusal,
@@ -1417,16 +1418,19 @@ class ProjectIOMixin:
                     p, project_dbc_members,
                 )
                 blf_dbc_paths = [str(member.preferred_path) for member in project_dbc_members]
+            discovery = None
+            if not (blf_dbc_paths and blf_dbc_validated):
+                discovery = yield from self._discover_dbc_steps(p, blf_dbc_paths)
             if summary is None:
                 needs_project_check = any(
                     member.state != "resolved" or member.sha256 is not None
                     for member in (project_dbc_members or ())
                 )
                 probe_sets = [] if needs_project_check else self._auto_probe_dbc_sets(
-                    p, blf_dbc_paths, blf_dbc_validated
+                    p, blf_dbc_paths, blf_dbc_validated, discovery=discovery,
                 )
                 summary, scan_probes = yield from self._scan_can_log_steps(
-                    fp, probe_sets, phase="读取 CAN 帧",
+                    fp, probe_sets, phase="读取 CAN 帧", discovery=discovery,
                 )
             probes = dict(scan_probes)
             dbc_choice = {}
@@ -1435,11 +1439,13 @@ class ProjectIOMixin:
                 scan_probes=scan_probes, probes_out=probes, choice_out=dbc_choice,
                 force_dialog=force_dbc_choice, preselect=current_dbc_paths,
                 excluded_keys=blf_dbc_excluded_keys, project_members=project_dbc_members,
+                discovery=discovery,
             )
             if not dbc_paths or not self._imports.is_valid(request):
                 return []
+            chosen_identity = dbc_choice.get("candidate_identity")
             chosen_probe = (can_probe if can_probe is not None
-                            else probes.get(dbc_candidate_identity(dbc_paths)))
+                            else probes.get(chosen_identity or dbc_candidate_identity(dbc_paths)))
             self._refuse_can_decode_over_budget(request, p, chosen_probe)
             method = "load_can_log"
             kwargs = {"dbc_paths": dbc_paths, "fingerprint": summary.fingerprint}
@@ -1603,7 +1609,7 @@ class ProjectIOMixin:
         return [list(item["paths"]) for item in self._dbc_candidates(path, supplied)
                 if not item["missing"]]
 
-    def _auto_probe_dbc_sets(self, path, supplied=None, validated=False):
+    def _auto_probe_dbc_sets(self, path, supplied=None, validated=False, *, discovery=None):
         """The sets ``_import_dbc_choice_steps`` probes automatically, known before the scan.
 
         Candidates depend only on the DBC history and the folders around the
@@ -1611,9 +1617,11 @@ class ProjectIOMixin:
         """
         if supplied and validated:
             return []
+        if discovery is not None:
+            return [list(item.paths) for item in discovery.probe_sets(AUTO_PROBE_LIMIT, supplied=supplied)]
         return self._auto_dbc_candidate_sets(path, supplied)[:AUTO_PROBE_LIMIT]
 
-    def _scan_can_log_steps(self, fp, probe_sets, *, phase=None):
+    def _scan_can_log_steps(self, fp, probe_sets, *, phase=None, discovery=None):
         """Scan a CAN log, probing ``probe_sets`` in the same child.
 
         Returns ``(summary, probes)`` where ``probes`` maps each set's
@@ -1632,9 +1640,29 @@ class ProjectIOMixin:
                 or len(result["probes"]) != len(probe_sets)):
             raise TypeError("scan_can_log with probe_dbc_sets returned an unexpected result")
         return result["summary"], {
-            dbc_candidate_identity(paths): probe
+            (dbc_candidate_identity(paths) if discovery is None else discovery.set_for(paths).identity): probe
             for paths, probe in zip(probe_sets, result["probes"])
         }
+
+    def _discover_dbc_steps(self, path, supplied=None):
+        from .import_coordinator import ImportCall
+
+        library = getattr(self, "_dbc_library", None)
+        records = tuple(library.records) if library is not None else ()
+        return (yield ImportCall(
+            "discover_dbc_sets", path, phase="查找 DBC",
+            local=partial(discover_dbc_sets, path, records, supplied=tuple(supplied or ())),
+        ))
+
+    @staticmethod
+    def _discover_dbc_selection_steps(path, discovery, paths, *, refresh_missing=False):
+        from .import_coordinator import ImportCall
+
+        return (yield ImportCall(
+            "discover_dbc_selection", path, phase="核对 DBC 位置",
+            local=partial(discover_dbc_selection, discovery, tuple(paths),
+                          refresh_missing=refresh_missing),
+        ))
 
     def _read_project_dbc_digests(self, path, locations):
         from .import_coordinator import ImportCall
@@ -1665,7 +1693,8 @@ class ProjectIOMixin:
     def _import_dbc_choice_steps(
         self, request, path, summary, supplied=None, validated=False, *, coordinator=None,
         scan_probes=None, probes_out=None, choice_out=None, force_dialog=False,
-        preselect=None, excluded_keys=(), project_members=None,
+        preselect=None, excluded_keys=(), project_members=None, discovery=None,
+        require_complete_supplied_match=False,
     ):
         """Keep DBC dialogs on the GUI thread, yielding every decode probe.
 
@@ -1683,8 +1712,12 @@ class ProjectIOMixin:
         choice_out = {} if choice_out is None else choice_out
         if supplied and validated:
             return list(supplied)
+        if discovery is None:
+            discovery = yield from self._discover_dbc_steps(path, supplied)
         scan_probes = scan_probes or {}
-        candidates = self._dbc_candidates(path, supplied, excluded_keys=excluded_keys)
+        candidates = self._dbc_candidates(
+            path, supplied, excluded_keys=excluded_keys, discovery=discovery,
+        )
         restoring = project_members is not None
         project_digests = tuple(member.sha256 for member in (project_members or ()))
         has_project_digests = any(digest is not None for digest in project_digests)
@@ -1724,8 +1757,11 @@ class ProjectIOMixin:
                 path, summary, candidate, scan_probes, probes_out, "匹配 DBC")
         if supplied:
             first = candidates[0]
-            if first["probe"] is not None and first["probe"].is_match:
+            matched = first["probe"] is not None and first["probe"].is_match
+            if matched and (not require_complete_supplied_match
+                            or candidate_match_facts(first).auto_eligible):
                 choice_out["excluded_keys"] = tuple(first["excluded_keys"])
+                choice_out["candidate_identity"] = first["identity"]
                 if restoring and not has_project_digests:
                     choice_out["legacy_project_binding"] = True
                 return list(supplied)
@@ -1738,20 +1774,29 @@ class ProjectIOMixin:
                 note += " 更换组合可能改变解码结果。"
             # The caller named this set (project, Batch): the dialog shows
             # it with its problem and offers the others unverified.
-            candidates.extend(self._dbc_candidates(path, None, skip=first["identity"]))
-        rule = None if (supplied or force_dialog or restoring) else self._dbc_folder_rule(path)
+            candidates.extend(self._dbc_candidates(
+                path, None, skip=first["identity"], discovery=discovery,
+            ))
+        rule = None if (supplied or force_dialog or restoring) else self._dbc_folder_rule(path, discovery)
         if rule is not None:
+            rule_identity = discovery.set_for(rule.files).identity
             candidate = next((item for item in candidates
-                              if item["identity"] == rule.identity), None)
-            refusal = folder_rule_refusal(candidate, rule, Path(path).parent)
+                              if item["identity"] == rule_identity), None)
+            refusal = folder_rule_refusal(candidate, rule, Path(path).parent, discovery=discovery)
             if not refusal:
-                choice_out.update(via_rule=rule.id, name=rule.name)
+                choice_out.update(via_rule=rule.id, name=rule.name, candidate_identity=rule_identity)
                 return list(candidate["paths"])
             note = rule_skip_reason(refusal)
         if not force_dialog:
             yield from self._add_nearby_combination_steps(
                 path, summary, candidates, probes_out)
-        selected = dbc_candidate_identity(preselect) if preselect else None
+        selected = None
+        if preselect:
+            item = discovery.set_for(preselect)
+            if item is None:
+                discovery, item = yield from self._discover_dbc_selection_steps(path, discovery, preselect)
+                candidates.discovery = discovery
+            selected = item.identity
         while coordinator.is_valid(request):
             choice = self._choose_dbc_for_log(path, summary, candidates, note=note,
                                               selected=selected, restoring=restoring)
@@ -1763,14 +1808,31 @@ class ProjectIOMixin:
                 return None
             if not choice.paths:
                 return None
-            identity = dbc_candidate_identity(choice.paths)
+            item = discovery.set_for(choice.paths)
+            relocating = choice.action == "relocate" or choice.relocate_record_id is not None
+            if item is None or relocating:
+                discovery, item = yield from self._discover_dbc_selection_steps(
+                    path, discovery, choice.paths, refresh_missing=relocating,
+                )
+                candidates.discovery = discovery
+            identity = item.identity
             candidate = next((item for item in candidates if item["identity"] == identity), None)
             action = choice.action
+            if choice.relocate_record_id is not None:
+                library = getattr(self, "_dbc_library", None)
+                record = None if library is None else library.get(choice.relocate_record_id)
+                if record is not None:
+                    library.relocate_resolved(record.id, item.paths)
+                    if candidate is None:
+                        candidate = item.candidate(SOURCE_LIBRARY)
+                        candidates.append(candidate)
+                    else:
+                        candidate["missing"] = list(item.missing)
+                        candidate["failure"] = candidate["probe"] = None
             if restoring and action == "relocate":
                 pending = next((item["project_relocate"] for item in candidates
                                 if item.get("project_relocate")), ())
-                candidate = self._new_dbc_candidate(choice.paths, SOURCE_PROJECT)
-                candidate["excluded_keys"] = tuple(excluded_keys)
+                candidate = item.candidate(SOURCE_PROJECT, excluded_keys=excluded_keys)
                 candidate["project_relocate"] = tuple(dict.fromkeys(
                     (*pending[1:], *candidate["missing"])
                 ))
@@ -1783,12 +1845,12 @@ class ProjectIOMixin:
                         )
                     else:
                         note = "重新定位的 DBC 内容与工程记录不一致，更换后可能改变解码结果。"
-                candidates = [item for item in candidates if item["identity"] != identity
-                              and not item.get("project_relocate")]
+                candidates[:] = [item for item in candidates if item["identity"] != identity
+                                 and not item.get("project_relocate")]
                 candidates.append(candidate)
                 action = "probe"
             if candidate is None:
-                candidate = self._new_dbc_candidate(choice.paths, SOURCE_NEW)
+                candidate = item.candidate(SOURCE_NEW)
                 candidates.append(candidate)
             selected = identity
             if (restoring and excluded_keys and candidate is not original
@@ -1826,7 +1888,8 @@ class ProjectIOMixin:
                         and getattr(candidate.get("probe"), "is_match", False))):
                 choice_out.update(remember=choice.remember, name=choice.name,
                                   rule=choice.rule if facts.auto_eligible else None,
-                                  excluded_keys=tuple(candidate["excluded_keys"]))
+                                  excluded_keys=tuple(candidate["excluded_keys"]),
+                                  candidate_identity=identity)
                 return list(candidate["paths"])
             # Probing showed it cannot open: the card now says why.
         return None
@@ -1889,8 +1952,18 @@ class ProjectIOMixin:
                     probe=None, failure=None, probe_attempted=False, missing=missing,
                     recent_rank=recent_rank, excluded_keys=())
 
-    def _dbc_candidates(self, path, supplied=None, *, skip=None, excluded_keys=()):
+    def _dbc_candidates(self, path, supplied=None, *, skip=None, excluded_keys=(), discovery=None):
         """Every set the dialog can show, in probe order (sets with missing files kept)."""
+        if discovery is not None:
+            if supplied:
+                item = discovery.set_for(supplied)
+                items = [item.candidate(SOURCE_PROJECT, recent_rank=1, excluded_keys=excluded_keys)]
+            else:
+                items = [
+                    item.candidate(recent_rank=len(discovery.candidates) - index)
+                    for index, item in enumerate(discovery.candidates) if item.identity != skip
+                ]
+            return DbcCandidateList(items, discovery)
         if supplied:
             candidate = self._new_dbc_candidate(supplied, SOURCE_PROJECT, recent_rank=1)
             candidate["excluded_keys"] = tuple(int(key) for key in excluded_keys or ())
@@ -1907,8 +1980,15 @@ class ProjectIOMixin:
                 candidates.append(candidate)
         return candidates
 
-    def _dbc_folder_rule(self, path):
+    def _dbc_folder_rule(self, path, discovery=None):
         library = getattr(self, "_dbc_library", None)
+        if library is not None and discovery is not None:
+            saved = discovery.rule
+            live = None if saved is None else library.get(saved.id)
+            if (live is not None and live.files == saved.files
+                    and any(map(discovery.matches_folder, live.folder_rules))):
+                return live
+            return None
         return None if library is None else library.rule_for(Path(path).parent)
 
     def _add_nearby_combination_steps(self, path, summary, candidates, probes_out):
@@ -1928,7 +2008,9 @@ class ProjectIOMixin:
         if len(singles) < 2:
             return
         union = [item["paths"][0] for item in singles]
-        combo = self._new_dbc_candidate(union, SOURCE_COMBO)
+        discovery = getattr(candidates, "discovery", None)
+        combo = (self._new_dbc_candidate(union, SOURCE_COMBO) if discovery is None
+                 else discovery.set_for(union).candidate(SOURCE_COMBO))
         if any(item["identity"] == combo["identity"] for item in candidates):
             return
         yield from self._probe_dbc_candidate_steps(
@@ -1942,6 +2024,14 @@ class ProjectIOMixin:
     def _dbc_choice_views(self, candidates, folder):
         """Cards for the dialog; a set only the library knew disappears once forgotten."""
         library = getattr(self, "_dbc_library", None)
+        discovery = getattr(candidates, "discovery", None)
+        if discovery is not None:
+            records = discovery.record_index(library.records if library is not None else ())
+            shown = [item for item in candidates if item["sources"] - {SOURCE_LIBRARY}
+                     or item["identity"] in records]
+            return build_candidate_views(
+                shown, folder=folder, records_by_identity=records, discovery=discovery,
+            )
         shown = [item for item in candidates
                  if item["sources"] - {SOURCE_LIBRARY}
                  or (library is not None and library.find(item["paths"]) is not None)]
@@ -1967,12 +2057,14 @@ class ProjectIOMixin:
         from ..widgets.dbc_choice_dialog import DbcChoiceDialog
 
         folder = Path(path).parent
+        discovery = getattr(candidates, "discovery", None)
         dialog = DbcChoiceDialog(
             Path(path).name, self._dbc_log_facts(summary),
             partial(self._dbc_choice_views, candidates, folder),
             library=getattr(self, "_dbc_library", None), folder=folder, note=note,
             selected=selected, pick_files=partial(self._prompt_blf_dbc, Path(path)),
             restoring=restoring, parent=self,
+            missing_for_record=None if discovery is None else discovery.missing_for_record,
         )
         try:
             if dialog.exec_() != QDialog.Accepted:
@@ -2235,37 +2327,10 @@ class ProjectIOMixin:
         self._invalidate_ultraview_previews_for_time_views(affected)
 
     def _candidate_blf_dbc_paths(self, path):
-        candidates = []
-        seen = set()
-
-        def add(paths):
-            key = self._canonical_blf_dbc_paths(paths)
-            identity = dbc_candidate_identity(key)
-            if not identity or identity in seen:
-                return
-            seen.add(identity)
-            candidates.append(list(key))
-
         library = getattr(self, "_dbc_library", None)
-        if library is not None:
-            # A folder rule's set is probed first so the scan child checks it.
-            rule = library.rule_for(Path(path).parent)
-            if rule is not None:
-                add(rule.files)
-            for paths in library.path_sets():
-                add(paths)
-
-        nearby = set()
-        # A log batch is commonly arranged as ``<run>/<case>/<file>.blf``
-        # with shared DBCs at ``<run>``.  Search only the immediate small
-        # ancestor scope; do not turn an import into an expensive home-folder
-        # crawl.
-        for folder in list(Path(path).parents)[:4]:
-            for pattern in ("*.dbc", "*.DBC"):
-                nearby.update(folder.glob(pattern))
-        for dbc in sorted(nearby, key=lambda p: p.name.lower()):
-            add([dbc])
-        return candidates
+        records = tuple(library.records) if library is not None else ()
+        discovery = discover_dbc_sets(path, records, cancel_check=lambda: False)
+        return [list(item.paths) for item in discovery.candidates]
 
     def _format_blf_dbc_paths(self, dbc_paths):
         names = [Path(p).name for p in dbc_paths]
@@ -2314,7 +2379,6 @@ class ProjectIOMixin:
                 if coordinator.is_valid(request):
                     on_resolved({})
                 return
-            shared_identity = dbc_candidate_identity(shared_paths) if shared_paths else None
             shared_binding = None
             sources = {}
             for index, path in enumerate(paths, 1):
@@ -2323,6 +2387,8 @@ class ProjectIOMixin:
                 coordinator.note_file(request, index=index, total=len(paths), path=str(path),
                                       phase="读取 CAN 帧")
                 try:
+                    discovery = yield from self._discover_dbc_steps(path, shared_paths)
+                    shared_identity = discovery.set_for(shared_paths).identity if shared_paths else None
                     summary = yield ImportCall("scan_can_log", str(path), phase="读取 CAN 帧")
                     preprobes = {}
                     while shared_paths and coordinator.is_valid(request):
@@ -2335,7 +2401,11 @@ class ProjectIOMixin:
                             break
                         retry = self._ask_blf_dbc_error_action(path, shared_paths, probe) == "retry"
                         shared_paths = self._prompt_blf_dbc(path) if retry else None
-                        shared_identity = dbc_candidate_identity(shared_paths) if shared_paths else None
+                        if shared_paths:
+                            discovery, revised = yield from self._discover_dbc_selection_steps(
+                                path, discovery, shared_paths,
+                            )
+                            shared_identity = revised.identity
                     if action == "batch" and not shared_paths:
                         request.skipped_files += len(paths) - index + 1
                         break
@@ -2343,11 +2413,13 @@ class ProjectIOMixin:
                     chosen = yield from self._import_dbc_choice_steps(
                         request, path, summary, supplied=shared_paths, coordinator=coordinator,
                         scan_probes=preprobes, probes_out=probes, choice_out=choice,
+                        discovery=discovery, preselect=shared_paths,
+                        require_complete_supplied_match=(action == "batch"),
                     )
                     if not chosen:
                         request.skipped_files += 1
                         continue
-                    chosen_identity = dbc_candidate_identity(chosen)
+                    chosen_identity = choice["candidate_identity"]
                     probe = probes.get(chosen_identity)
                     binding = getattr(probe, "dbc_binding", None)
                     if binding is None:

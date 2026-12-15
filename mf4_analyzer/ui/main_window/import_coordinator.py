@@ -54,6 +54,7 @@ class ImportCall:
     phase: str = '读取数据'
     transform: object = None
     multirate_available: bool = False
+    local: object = None
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,10 @@ class _Supervisor(QThread):
 
     def run(self):
         try:
+            if self.call.local is not None:
+                if not self.request.cancel_event.is_set():
+                    self.value = self.call.local(cancel_check=self.request.cancel_event.is_set)
+                return
             if self.limits is None:
                 from ...io.import_limits import default_limits
                 self.limits = default_limits()
@@ -457,15 +462,24 @@ class ImportCoordinator(QObject):
             )
             return
         request.path = str(call.path)
-        request.source_path = str(call.path)
-        if head_hdf_attempt is None:
-            request.source_snapshot = self._capture_source_snapshot(call.path)
         request.worker_request_id = uuid4().hex
         self._last_call = call
         self.note_call_started(request, call)
         broker = self.broker
-        if broker is _default_broker:
-            broker = partial(broker, diagnostic_id=request.request_id)
+        if call.local is None:
+            request.source_path = request.path
+            if head_hdf_attempt is None:
+                request.source_snapshot = self._capture_source_snapshot(call.path)
+            if broker is _default_broker:
+                broker = partial(broker, diagnostic_id=request.request_id)
+            broker = self._broker_with_prewarm(call, broker)
+        thread = self._thread = _Supervisor(broker, call, request, head_hdf_attempt=head_hdf_attempt)
+        relay = self._relay = _RunRelay(self, request, thread)
+        thread.progress.connect(relay.progress)
+        thread.finished.connect(relay.finished)
+        thread.start()
+
+    def _broker_with_prewarm(self, call, broker):
         if self._prewarm is not None:
             # Project restore keeps its own cold entry. An ordinary call may
             # claim the idle child when that child already accepts the method;
@@ -485,11 +499,7 @@ class ImportCoordinator(QObject):
             else:
                 for reader in self._idle_readers():
                     reader.discard()
-        thread = self._thread = _Supervisor(broker, call, request, head_hdf_attempt=head_hdf_attempt)
-        relay = self._relay = _RunRelay(self, request, thread)
-        thread.progress.connect(relay.progress)
-        thread.finished.connect(relay.finished)
-        thread.start()
+        return broker
 
     def _choose_timeout_retry(self, request):
         """The previous process is already reaped; only an explicit choice retries."""

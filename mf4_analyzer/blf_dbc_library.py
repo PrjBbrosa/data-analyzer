@@ -266,7 +266,11 @@ class DbcLibrary:
         old = os.path.normcase(missing_path)
         files = normalize_dbc_paths(
             new_path if os.path.normcase(path) == old else path for path in record.files)
-        self._update(record_id, files=files, rule_digests=())
+        self.relocate_resolved(record_id, files)
+
+    def relocate_resolved(self, record_id, files) -> None:
+        """Persist paths already resolved by this request's discovery worker."""
+        self._update(record_id, files=tuple(files), rule_digests=())
 
     def forget(self, record_id) -> None:
         before = len(self.records)

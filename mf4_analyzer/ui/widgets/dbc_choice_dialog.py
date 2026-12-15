@@ -307,7 +307,8 @@ class DbcChoiceDialog(QDialog):
     """
 
     def __init__(self, log_name, facts, views_factory, *, library=None, folder=None,
-                 note="", selected=None, pick_files=None, restoring=False, parent=None):
+                 note="", selected=None, pick_files=None, restoring=False,
+                 missing_for_record=None, parent=None):
         super().__init__(parent)
         self.setObjectName("DbcChoiceDialog")
         self.setWindowTitle("选择 DBC")
@@ -315,6 +316,7 @@ class DbcChoiceDialog(QDialog):
         self.choice = None
         self._views_factory = views_factory
         self._library = library
+        self._missing_for_record = missing_for_record
         self._folder = folder
         self._pick_files = pick_files
         self._restoring = restoring
@@ -855,13 +857,14 @@ class DbcChoiceDialog(QDialog):
         if checked and not self._remember.isChecked():
             self._remember.setChecked(True)
 
-    def _finish(self, action, paths, *, skip_conflicts=False):
+    def _finish(self, action, paths, *, skip_conflicts=False, relocate_record_id=None):
         self.choice = DbcChoice(
             action=action, paths=tuple(paths), remember=self._remember.isChecked(),
             name=self._name.text().strip(),
             # A switch the user could not use says nothing about the rule.
             rule=self._rule.isChecked() if self._rule.isEnabled() else None,
             skip_conflicts=skip_conflicts,
+            relocate_record_id=relocate_record_id,
         )
         self.accept()
 
@@ -904,6 +907,10 @@ class DbcChoiceDialog(QDialog):
         if self._restoring:
             paths = tuple(picked[0] if path == targets[0] else path for path in view.paths)
             self._finish("relocate" if view.project_relocate else "probe", paths)
+            return
+        if self._missing_for_record is not None:
+            paths = (picked[0] if path == targets[0] else path for path in view.paths)
+            self._finish("probe", paths, relocate_record_id=view.record_id)
             return
         self._library.relocate(view.record_id, view.missing[0], picked[0])
         record = self._library.get(view.record_id)
@@ -1005,7 +1012,8 @@ class DbcChoiceDialog(QDialog):
             name.setToolTip(record.name)
             name.editingFinished.connect(partial(self._on_manage_rename, record.id, name))
             lay.addWidget(name, 1)
-            missing = record.missing_files()
+            missing = (record.missing_files() if self._missing_for_record is None
+                       else self._missing_for_record(record))
             files = QLabel(f"缺 {len(missing)} 个文件" if missing else f"{len(record.files)} 个文件", row)
             files.setObjectName("DbcLibraryFiles")
             files.setProperty("missing", bool(missing))

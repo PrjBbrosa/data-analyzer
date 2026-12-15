@@ -49,6 +49,7 @@ class DbcChoice:
     name: str = ""
     rule: bool | None = None
     skip_conflicts: bool = False
+    relocate_record_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,14 +89,15 @@ def candidate_state(candidate) -> str:
     return candidate_match_facts(candidate).state
 
 
-def folder_rule_refusal(candidate, record, folder):
+def folder_rule_refusal(candidate, record, folder, *, discovery=None):
     """Empty means this new log may open under its folder's confirmed rule."""
     if candidate is None:
         return "missing"
     facts = candidate_match_facts(candidate)
     if not facts.auto_eligible:
         return facts.state
-    expected = record.digests_for_rule(folder)
+    expected = (record.digests_for_rule(folder) if discovery is None
+                else discovery.current_rule_digests(record))
     if expected is None:
         return "legacy_rule"
     observed = record.binding_digests(getattr(candidate["probe"], "dbc_binding", None))
@@ -193,7 +195,8 @@ def _tooltip(candidate, record, probe, facts) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def build_candidate_views(candidates, library=None, *, folder=None):
+def build_candidate_views(candidates, library=None, *, folder=None,
+                          records_by_identity=None, discovery=None):
     """Cards in display order: usable sets ranked, then the ones that cannot open."""
     facts_by_identity = {candidate["identity"]: candidate_match_facts(candidate)
                          for candidate in candidates}
@@ -202,7 +205,10 @@ def build_candidate_views(candidates, library=None, *, folder=None):
     ordered = rank_candidates(usable) + blocked
     views = []
     for index, candidate in enumerate(ordered):
-        record = library.find(candidate["paths"]) if library is not None else None
+        if records_by_identity is not None:
+            record = records_by_identity.get(candidate["identity"])
+        else:
+            record = library.find(candidate["paths"]) if library is not None else None
         probe = candidate.get("probe")
         facts = facts_by_identity[candidate["identity"]]
         state = facts.state
@@ -212,6 +218,10 @@ def build_candidate_views(candidates, library=None, *, folder=None):
         text = match_facts_label(facts)
         if skipped and state in USABLE_STATES:
             text = f"{text} · 跳过 {skipped} 条"
+        has_rule = False
+        if record is not None and folder is not None:
+            has_rule = (record.has_rule_for(folder) if discovery is None
+                        else any(map(discovery.matches_folder, record.folder_rules)))
         views.append(CandidateView(
             identity=candidate["identity"],
             paths=tuple(candidate["paths"]),
@@ -224,8 +234,7 @@ def build_candidate_views(candidates, library=None, *, folder=None):
             tooltip=_tooltip(candidate, record, probe, facts),
             record_id=None if record is None else record.id,
             pinned=bool(record is not None and record.pinned),
-            has_rule=bool(record is not None and folder is not None
-                          and record.has_rule_for(folder)),
+            has_rule=has_rule,
             auto_eligible=facts.auto_eligible,
             missing=tuple(candidate.get("missing") or ()),
             project_relocate=tuple(candidate.get("project_relocate") or ()),
