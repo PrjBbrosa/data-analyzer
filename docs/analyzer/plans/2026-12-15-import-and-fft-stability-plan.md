@@ -1,8 +1,8 @@
 # TraceLab 稳定性实施计划 · 项目恢复、CAN 导入与 FFT vs Time
 
-2026-12-15 · 待执行 · 基线 `f6a96fd00fde5b3caf0d7f8b3e0da82b5437d4a0`（8.5.2）
+2026-12-15 · 评审基线 `f6a96fd00fde5b3caf0d7f8b3e0da82b5437d4a0`（8.5.2）
 
-[产品与技术规格](../specs/2026-12-15-import-and-fft-stability-spec.md) · 以下任务均未实施。建议作为 8.5.3 维护范围，实际发版单独决定。
+[产品与技术规格](../specs/2026-12-15-import-and-fft-stability-spec.md) · [执行与验收记录](../verify/2026-12-15-import-and-fft-stability.md)。下文保留实施前的任务分解和通过条件。建议作为 8.5.3 维护范围，实际发版单独决定。
 
 ## 1　执行顺序
 

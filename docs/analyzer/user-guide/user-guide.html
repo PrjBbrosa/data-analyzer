@@ -1382,6 +1382,7 @@
   <section class="card" id="batch">
     <h2>7 · 批处理抽屉</h2>
     <div class="h2-sub">对多个文件跑同一套 Pipeline，结果统一写到一个目录。</div>
+    <p>从磁盘添加多份 BLF 或 CANoe ASC 时，可统一选择 DBC 组合或逐个选择。两种方式都逐份校验日志，已确认跳过的冲突报文只对对应来源生效。续跑会核对任务涉及的 CAN 配置，配置变化的任务会重新计算。</p>
 
     <div class="grid-3">
       <div class="info-box" style="background:var(--surface-2);border:1px solid var(--line);padding:12px;border-radius:10px">
@@ -1467,7 +1468,17 @@
 
     <details class="faq">
       <summary>FFT vs Time 跑得慢，能中断吗？</summary>
-      <div class="faq-body">能。计算在后台线程跑，每一帧都会查取消标志。运行中再次点该按钮即可取消，或切走当前模式也会触发取消。</div>
+      <div class="faq-body">能。FFT vs Time 在后台计算和校验。额度不足时保留上一次的图、通道和参数，Inspector 显示可用的重叠率或计算范围。可取消当前请求，再降低重叠率或缩短选区后重试。</div>
+    </details>
+
+    <details class="faq">
+      <summary>CAN 日志何时会自动使用 DBC？</summary>
+      <div class="faq-body">启用当前文件夹的规则后，DBC 内容一致、帧键和帧完整覆盖且统计抽样全部通过时才会自动使用。部分覆盖可以手动确认。文件卡片上的 DBC 菜单可更换组合或取消自动使用。</div>
+    </details>
+
+    <details class="faq">
+      <summary>重新打开工程时 DBC 找不到或变更了怎么办？</summary>
+      <div class="faq-body">重新定位原 DBC，或确认选择其他组合。也可以跳过此来源或取消恢复。没有摘要的旧工程只能核对原路径，主动保存后会补齐本次实际使用的摘要。旧版软件重新保存工程可能丢失这些摘要。</div>
     </details>
 
     <details class="faq">

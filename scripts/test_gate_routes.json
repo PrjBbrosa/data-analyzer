@@ -234,7 +234,12 @@
       "id": "io",
       "label": "IO/real-file",
       "source_paths": [
-        "mf4_analyzer/io/"
+        "mf4_analyzer/io/",
+        "mf4_analyzer/blf_dbc_candidates.py",
+        "mf4_analyzer/blf_dbc_choice.py",
+        "mf4_analyzer/blf_dbc_discovery.py",
+        "mf4_analyzer/blf_dbc_library.py",
+        "mf4_analyzer/ui/main_window/import_coordinator.py"
       ],
       "owner_tests": [
         "tests/test_ascii_loader.py",
@@ -242,12 +247,16 @@
         "tests/test_asc_can_loader.py",
         "tests/test_audio_loader.py",
         "tests/test_blf_dbc_candidates.py",
+        "tests/test_blf_dbc_discovery.py",
+        "tests/test_blf_dbc_library.py",
         "tests/test_blf_loader.py",
         "tests/test_can_columns.py",
         "tests/test_can_decode.py",
+        "tests/test_can_multi_dbc.py",
         "tests/test_channel_frame.py",
         "tests/test_csv_format_sniff.py",
         "tests/test_csv_header_loading.py",
+        "tests/test_dbc_cache.py",
         "tests/test_excel_loader.py",
         "tests/test_file_data_audio.py",
         "tests/test_file_data_short_name_ellipsis.py",
@@ -276,6 +285,7 @@
         "tests/test_wwt_writer.py",
         "tests/test_zfd_format.py",
         "tests/ui/test_import_coordinator.py",
+        "tests/ui/test_import_coordinator_local.py",
         "tests/ui/test_load_progress_and_heavy_confirm.py",
         "tests/ui/test_mf4_import_flow.py",
         "tests/ui/test_wwt_import_flow.py",
