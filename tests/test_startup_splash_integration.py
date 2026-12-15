@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -124,6 +125,8 @@ def _stub_app_gui(monkeypatch, app_mod, *, calls: list[str], window_factory=None
     monkeypatch.setitem(sys.modules, "mf4_analyzer.startup_timing", fake_timing)
 
     class _FakeApp:
+        aboutToQuit = Mock()
+
         def __init__(self, _argv):
             calls.append("QApplication")
 
@@ -138,6 +141,9 @@ def _stub_app_gui(monkeypatch, app_mod, *, calls: list[str], window_factory=None
             return 0
 
     class _FakeWindow:
+        def deleteLater(self):
+            calls.append("window-delete")
+
         def __init__(self):
             calls.append("MainWindow")
 

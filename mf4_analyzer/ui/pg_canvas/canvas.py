@@ -2494,7 +2494,6 @@ class TimeDomainCanvasPG(QWidget):
         # to 1 px by _unify_subplot_bottom_axis_heights().
         pi.getAxis("bottom").setStyle(autoReduceTextSpace=False)
         _hide_native_auto_button(pi)
-        _localize_pg_context_menu(getattr(vb, "menu", None))
         _localize_pg_context_menu(getattr(pi, "ctrlMenu", None))
         _localize_pg_context_actions(getattr(pi.scene(), "contextMenu", []))
         try:

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from numbers import Integral
 
-from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QSignalBlocker, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -648,9 +648,13 @@ class FFTContextual(QWidget):
         the current unit still clears stale numbers (§1.5 idempotency).
         """
         y_min, y_max = y_range_for(text)
-        self.chk_y_auto.setChecked(True)
-        self.spin_y_min.setValue(y_min)
-        self.spin_y_max.setValue(y_max)
+        # The combo's preset relay runs next. Publish one complete display
+        # change instead of rerendering for each intermediate axis value.
+        with (QSignalBlocker(self.chk_y_auto), QSignalBlocker(self.spin_y_min),
+              QSignalBlocker(self.spin_y_max)):
+            self.chk_y_auto.setChecked(True)
+            self.spin_y_min.setValue(y_min)
+            self.spin_y_max.setValue(y_max)
         self._sync_axis_enabled()
 
     def _apply_amp_y_value(self, value):

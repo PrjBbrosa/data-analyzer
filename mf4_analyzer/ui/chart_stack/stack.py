@@ -1635,6 +1635,9 @@ class ChartStack(QWidget):
             source_section, target_section,
         ):
             return None
+        deadline = self._page_transition.navigation_deadline(
+            same_section=source_section == target_section,
+        )
         overlay_rect = self.page_transition_plot_surface_rect()
         self._clear_page_transition_ready_fence()
         source = self._crop_page_transition_pixmap(
@@ -1649,6 +1652,7 @@ class ChartStack(QWidget):
             source_pixmap=source,
             pane_signature=pane_signature,
             overlay_rect=overlay_rect,
+            fade_deadline=deadline,
         )
         self._page_transition_target = token
         if token is not None:

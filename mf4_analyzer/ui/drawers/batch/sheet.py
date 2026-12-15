@@ -399,8 +399,44 @@ class BatchSheet(FirstPaintDialog):
         self._detail_host = detail
         self._detail_lay = detail_lay
 
+        # Give each pane its final stylesheet ancestry before constructing
+        # its controls. Moving a populated form into the viewport triggers
+        # recursive StyleChange and a second polish of the entire subtree.
+        def scrolling_pane(
+            name: str, background_role: str, *, last: bool = False,
+        ) -> QScrollArea:
+            scroll = QScrollArea(detail)
+            scroll.setObjectName(name)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setWidgetResizable(True)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            scroll.setMinimumSize(0, 0)
+            scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
+            right_border = "0" if last else "1px solid {{BATCH_PANE_DIVIDER}}"
+            background = "{{" + background_role + "}}"
+            set_themed_style(scroll,
+                f"QScrollArea#{name} {{ border:0; border-right:{right_border};"
+                f" background:{background}; }}"
+                f"QScrollArea#{name} QWidget#qt_scrollarea_viewport {{"
+                f" background:{background}; }}"
+                f"QScrollArea#{name} > QWidget > QWidget {{"
+                f" background:{background}; }}"
+            )
+            return scroll
+
+        self._input_scroll = scrolling_pane(
+            "BatchInputScroll", "BATCH_INPUT_PANE_BG",
+        )
+        self._analysis_scroll = scrolling_pane(
+            "BatchAnalysisScroll", "BATCH_ANALYSIS_PANE_BG",
+        )
+        self._output_scroll = scrolling_pane(
+            "BatchOutputScroll", "BATCH_OUTPUT_PANE_BG", last=True,
+        )
         self._input_panel = InputPanel(
-            self, files=self._files, source_registry=self._source_registry,
+            self._input_scroll.viewport(), files=self._files,
+            source_registry=self._source_registry,
             source_context=self._source_context,
         )
         recent_store = getattr(parent, "_recent_files", None)
@@ -428,50 +464,23 @@ class BatchSheet(FirstPaintDialog):
             " border-radius:4px; padding:4px 6px; }")
         self._handoff_notice.hide()
         self._handoff_notice_row_inserted = False
-        self._analysis_panel = AnalysisPanel(self)
+        self._analysis_panel = AnalysisPanel(self._analysis_scroll.viewport())
         self._analysis_panel.mount_method_selector(self._method_tabs_layout)
         self._analysis_panel.set_weighting_options(
             self._weighting_options_from_parent()
         )
-        self._output_panel = OutputPanel(self)
+        self._output_panel = OutputPanel(self._output_scroll.viewport())
         store = getattr(parent, "db_reference_store", None) if parent else None
         if store is not None:
             self._output_panel.set_reference_catalog(store.snapshot())
 
-        def scrolling_pane(
-            panel: QWidget, name: str, background_role: str, *, last: bool = False,
-        ) -> QScrollArea:
+        for scroll, panel in (
+            (self._input_scroll, self._input_panel),
+            (self._analysis_scroll, self._analysis_panel),
+            (self._output_scroll, self._output_panel),
+        ):
             panel.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-            scroll = QScrollArea(detail)
-            scroll.setObjectName(name)
-            scroll.setFrameShape(QFrame.NoFrame)
-            scroll.setWidgetResizable(True)
-            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-            scroll.setMinimumSize(0, 0)
-            scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
-            right_border = "0" if last else "1px solid {{BATCH_PANE_DIVIDER}}"
-            background = "{{" + background_role + "}}"
-            set_themed_style(scroll,
-                f"QScrollArea#{name} {{ border:0; border-right:{right_border};"
-                f" background:{background}; }}"
-                f"QScrollArea#{name} QWidget#qt_scrollarea_viewport {{"
-                f" background:{background}; }}"
-                f"QScrollArea#{name} > QWidget > QWidget {{"
-                f" background:{background}; }}"
-            )
             scroll.setWidget(panel)
-            return scroll
-
-        self._input_scroll = scrolling_pane(
-            self._input_panel, "BatchInputScroll", "BATCH_INPUT_PANE_BG",
-        )
-        self._analysis_scroll = scrolling_pane(
-            self._analysis_panel, "BatchAnalysisScroll", "BATCH_ANALYSIS_PANE_BG",
-        )
-        self._output_scroll = scrolling_pane(
-            self._output_panel, "BatchOutputScroll", "BATCH_OUTPUT_PANE_BG", last=True,
-        )
         detail_lay.addWidget(self._input_scroll, 29)
         detail_lay.addWidget(self._analysis_scroll, 39)
         detail_lay.addWidget(self._output_scroll, 32)

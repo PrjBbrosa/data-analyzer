@@ -41,6 +41,33 @@ def _make_canvas(qtbot, rows, mode):
     return canvas
 
 
+@pytest.mark.parametrize("mode", ["subplot", "overlay"])
+def test_time_viewboxes_build_only_requested_menu(qtbot, qapp, mode):
+    canvas = _make_canvas(qtbot, _rows(), mode)
+    boxes = [axis.view_box for axis in canvas.axes_list]
+    if mode == "overlay":
+        boxes.append(canvas._x_master_handle.view_box)
+    assert all(box.menuEnabled() and box.menu is None for box in boxes)
+
+    # A context request from a child item may precede a direct right-click.
+    target = boxes[0]
+    target.setXRange(0.2, 0.4, padding=0)
+    actions = target.getContextMenus(None)
+    menu = target.getMenu(None)
+    assert actions and actions == menu.actions()
+    assert menu.objectName() == "pgContextMenu"
+    assert target.getMenu(None) is menu
+    assert all(box.menu is None for box in boxes[1:])
+
+    # Disabled menus (remarks, placeholder rows) must stay unavailable.
+    other = boxes[1]
+    other.setMenuEnabled(False)
+    assert other.getMenu(None) is None
+    assert other.getContextMenus(None) == []
+    other.setMenuEnabled(True)
+    assert other.getMenu(None) is not None
+
+
 def test_repeated_quality_disable_emits_nothing_and_skips_scene_scan(
     qtbot, qapp, monkeypatch
 ):

@@ -644,3 +644,75 @@ def test_real_heatmap_repeat_fade_keeps_dark_plot_pixels(qtbot):
             assert float(rgb(host.grab())[dark].mean()) < 30
         controller.cancel("heatmap-pixel-probe-complete")
         QApplication.processEvents()
+
+
+@pytest.mark.parametrize("late_phase", ["restore", "snapshot"])
+def test_late_target_hands_off_live_after_ack_without_extra_fade(
+    qtbot, monkeypatch, late_phase,
+):
+    """A slow restore saves the target grab; a slow grab saves the fade."""
+    from mf4_analyzer.ui.chart_stack import page_transition
+
+    now = [10.0]
+    monkeypatch.setattr(page_transition, "monotonic", lambda: now[0])
+    chart_stack = _stack(qtbot)
+    token, calls = _begin_light_transition(chart_stack, monkeypatch)
+    controller = chart_stack.page_transition()
+    finished = []
+    controller.transition_finished.connect(finished.append)
+    fence = _NaturalPaintFence()
+    assert chart_stack.request_page_transition_target(token, [fence])
+    if late_phase == "restore":
+        now[0] += 0.300
+    else:
+        capture = controller.capture_local_endpoint
+
+        def slow_capture(widget, *, exclude_overlay=False):
+            now[0] += 0.300
+            return capture(widget, exclude_overlay=exclude_overlay)
+
+        monkeypatch.setattr(controller, "capture_local_endpoint", slow_capture)
+
+    assert controller.input_state() == "pending"
+    fence.acknowledge()
+    assert controller._overlay.isVisible()
+    assert not finished  # Never drop the cover inside the paint callback.
+    QApplication.processEvents()
+    assert finished == [token]
+    assert len(calls) == (1 if late_phase == "restore" else 2)
+    assert controller.image_bytes() == 0
+    assert not controller._overlay.isVisible()
+    assert controller.input_state() == "idle"
+    assert chart_stack._page_transition_target is None
+    assert chart_stack._discrete_quality_hold_token is None
+    assert chart_stack._page_transition_content_slots == []
+
+
+def test_navigation_fade_charges_both_captures_against_budget(qtbot, monkeypatch):
+    from mf4_analyzer.ui.chart_stack import page_transition
+
+    now = [10.0]
+    monkeypatch.setattr(page_transition, "monotonic", lambda: now[0])
+    chart_stack = _stack(qtbot)
+    chart_stack.set_page_transition_motion_policy(POLICY_LIGHT)
+    chart_stack.set_page_transition_enabled_sections(("time",))
+    controller = chart_stack.page_transition()
+
+    def capture(widget, *, exclude_overlay=False):
+        now[0] += 0.020
+        return _frame(widget, "#204080" if not exclude_overlay else "#d08020")
+
+    monkeypatch.setattr(controller, "capture_local_endpoint", capture)
+    token = chart_stack.begin_page_transition(
+        source_section="time", source_view_id="A",
+        target_section="time", target_view_id="B",
+    )
+    fence = _NaturalPaintFence()
+    assert chart_stack.request_page_transition_target(token, [fence])
+    now[0] += 0.050
+    fence.acknowledge()
+    QApplication.processEvents()
+    assert controller.is_active()
+    assert controller._driver.clock().duration() == 70
+    assert controller._overlay._progress == 0.0
+    controller.cancel("test-complete")

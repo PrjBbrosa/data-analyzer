@@ -2,14 +2,15 @@
 
 Business owners commit their View/Section state before this controller sees a
 request. The controller holds the outgoing pixmap until a natural target
-paint, then queues one target snapshot and crossfades the complete pair. It
-never restores axes, submits compute, or persists state.
+paint, then crossfades the complete pair if navigation time permits. It never
+restores axes, submits compute, or persists state.
 """
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
+from time import monotonic
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QPainter, QPixmap, QRegion
@@ -32,6 +33,11 @@ PAGE_TRANSITION_ENABLED_SECTIONS = ("time", "fft", "fft_time", "frf", "order")
 
 _LOG = logging.getLogger(__name__)
 
+# Leave time within the 200 ms View switch goal for the final live expose.
+# Below three frames at 60 Hz a fade costs a second grab for very little motion.
+_VIEW_HANDOFF_MS = 160
+_MIN_FADE_MS = 50
+
 
 @dataclass(frozen=True)
 class PresentationToken:
@@ -44,6 +50,7 @@ class PresentationToken:
     rect: QRect
     device_pixel_ratio: float
     pane_signature: tuple = ()
+    fade_deadline: float | None = field(default=None, compare=False)
 
 
 class TransitionOverlay(QWidget):
@@ -306,6 +313,13 @@ class PageTransitionController(QObject):
             painter.end()
         return frame
 
+    def navigation_deadline(self, *, same_section: bool) -> float:
+        """Budget from before the outgoing grab, including page restoration."""
+        budget = duration_ms("page_transition", self._policy)
+        if same_section:
+            budget = min(budget, _VIEW_HANDOFF_MS)
+        return monotonic() + budget / 1000
+
     def begin_transition(
         self,
         *,
@@ -316,6 +330,7 @@ class PageTransitionController(QObject):
         source_pixmap: QPixmap | None,
         pane_signature: tuple = (),
         overlay_rect: QRect | None = None,
+        fade_deadline: float | None = None,
     ) -> PresentationToken | None:
         """Begin one request and return the exact token a target must ack."""
         generation = self._generation + 1
@@ -336,7 +351,8 @@ class PageTransitionController(QObject):
             section=str(source_section), view_id=str(source_view_id), **common,
         )
         target = PresentationToken(
-            section=str(target_section), view_id=str(target_view_id), **common,
+            section=str(target_section), view_id=str(target_view_id),
+            fade_deadline=fade_deadline, **common,
         )
         if not self.begin_departure(
             source, source_pixmap, overlay_rect=overlay,
@@ -729,6 +745,13 @@ class PageTransitionController(QObject):
             return
         if self._frozen_input_targets:
             return
+        # This callback runs after the natural paint and pin commit. An
+        # expensive restore can use the whole navigation budget. Reveal the
+        # live page without re-rendering it into a second pixmap in that case.
+        deadline = token.fade_deadline
+        if deadline is not None and (deadline - monotonic()) * 1000 < _MIN_FADE_MS:
+            self._finish()
+            return
         if not self._overlay.has_target():
             frame = self.capture_local_endpoint(self._host, exclude_overlay=True)
             # A grab can flush layouts and invalidate this presentation.
@@ -748,6 +771,12 @@ class PageTransitionController(QObject):
             progress = self._overlay._progress
             self._overlay.set_target(target)
             self._overlay.set_progress(progress)
+        duration = duration_ms("page_transition", self._policy)
+        if deadline is not None:
+            duration = min(duration, round((deadline - monotonic()) * 1000))
+            if duration < _MIN_FADE_MS:
+                self._finish()
+                return
         self._thaw_input_target_updates()
         frozen = []
         for widget in self._input_targets:
@@ -759,11 +788,9 @@ class PageTransitionController(QObject):
                 continue
         self._frozen_input_targets = frozen
         # The outgoing cover stays fully opaque until BOTH endpoints exist.
-        # In particular, a slow snapshot must not consume animation time.
+        # Even a shortened fade starts at zero, never partway through a blend.
         self._driver.snap(0.0)
-        self._driver.go(
-            1.0, duration_ms=duration_ms("page_transition", self._policy),
-        )
+        self._driver.go(1.0, duration_ms=duration)
 
     def _thaw_input_target_updates(self) -> None:
         for widget in self._frozen_input_targets:

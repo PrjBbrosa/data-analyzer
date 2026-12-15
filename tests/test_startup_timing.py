@@ -492,3 +492,26 @@ def test_measurement_tool_exception_is_not_reported_as_an_application_crash():
     assert outcome["ok"] is False
     assert outcome["error"].startswith("measurement tool failed:")
     assert "exited" not in outcome["error"]
+
+
+def test_probe_response_keeps_qt_notified_socket_nonblocking():
+    """Winsock rejects FIONBIO=0 while Qt watches the descriptor."""
+    from mf4_analyzer import startup_timing
+
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        writer.setblocking(False)
+
+        class WatchedSocket:
+            def setblocking(self, enabled):
+                if enabled:
+                    raise OSError(10022, "WSAAsyncSelect is active")
+
+            def sendall(self, data):
+                writer.sendall(data)
+
+        startup_timing.write_probe_response(WatchedSocket(), token="measured")
+        reader.settimeout(1)
+        reply = json.loads(reader.recv(4096))
+        assert reply["token"] == "measured" and reply["ok"] is True
+        assert writer.getblocking() is False

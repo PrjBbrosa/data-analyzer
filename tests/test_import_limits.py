@@ -626,3 +626,21 @@ def test_in_memory_ledger_folds_labels_past_its_cap():
     assert budget.used_bytes == sum(range(1, 1_001))
     assert len(budget._components) <= 65
     assert sum(amount for _label, amount, _unit in budget._components) == budget.used_bytes
+
+
+@pytest.mark.parametrize("requested,limit", [
+    (294_017_268, 294_017_024),
+    (332_430_092, 332_429_312),
+])
+def test_cumulative_memory_refusal_does_not_claim_rounded_equal_totals(requested, limit):
+    limits = _limits_api()
+    budget = ImportBudget(ImportLimits(max_memory_bytes=limit))
+    budget.reserve(limit - 1024, label="CSV text")
+    with pytest.raises(ImportResourceError) as caught:
+        budget.reserve(requested - budget.used_bytes, label="CSV table objects and row identity")
+    facts = limits.parse_resource_envelope(caught.value.to_envelope())
+    text = limits.resource_user_text(facts)
+    assert text.count("MiB") == 1
+    assert "超过" in text and "完整" in text
+    detail = limits.resource_technical_detail(facts)
+    assert f"{requested:,} bytes" in detail and f"{limit:,} bytes" in detail

@@ -32,6 +32,77 @@ def test_fft_explicit_cache_hit_creates_binding(win, monkeypatch):
     assert pane.result_binding.request.sources == ((fid, channel),)
 
 
+def test_fft_repeat_confirms_request_without_rebuilding_unchanged_picture(win, monkeypatch):
+    page, state = _prepare(win, "fft")
+    pane = state.panes[0]
+    canvas = page.pane_canvas(0)
+    calls = []
+    for obj, name in ((win, "_fft_compute_arrays"), (canvas, "plot_spectra"),
+                      (canvas, "_plot_time_preview_entries"), (win, "_emit_compute_feedback")):
+        original = getattr(obj, name)
+
+        def record(*args, method=original, label=name, **kwargs):
+            calls.append(label)
+            return method(*args, **kwargs)
+
+        monkeypatch.setattr(obj, name, record)
+
+    win.do_fft()
+    binding = pane.result_binding
+    baseline = canvas.capture_xy_viewport()
+    previews = calls.count("_plot_time_preview_entries")
+    win.do_fft()
+    assert pane.result_binding.request.revision > binding.request.revision
+    assert pane.result_binding.keys == binding.keys
+    assert win._analysis_pins[("fft", state.view_id, 0)] == set(binding.keys)
+    assert calls.count("_emit_compute_feedback") == 2
+    assert calls.count("_fft_compute_arrays") == 1
+    assert calls.count("plot_spectra") == 1
+    assert calls.count("_plot_time_preview_entries") == previews
+
+    canvas._plot_amp.setXRange(20, 50, padding=0)
+    win.do_fft()
+    assert calls.count("plot_spectra") == 2
+    assert canvas.capture_xy_viewport() == baseline
+    canvas.full_reset()
+    win.do_fft()
+    assert calls.count("plot_spectra") == 3
+    assert canvas._amp_curves and canvas._time_curves
+
+    canvas.mark_spectrum_stale()
+    win.do_fft()
+    assert not canvas.is_spectrum_stale()
+    assert calls.count("plot_spectra") == 4
+    win.analysis_caches["fft"].clear()
+    win.do_fft()
+    assert calls.count("plot_spectra") == 5
+    assert calls.count("_fft_compute_arrays") == 2
+
+
+def test_fft_amp_toggle_renders_only_final_axis_values(win, monkeypatch):
+    page, _state = _prepare(win, "fft")
+    ctx = win.inspector.fft_ctx
+    canvas = page.pane_canvas(0)
+    win.do_fft()
+    ctx.chk_y_auto.setChecked(False)
+    ctx.spin_y_min.setValue(-5)
+    ctx.spin_y_max.setValue(50)
+    original = canvas.plot_spectra
+    renders = []
+
+    def record(entries, **kwargs):
+        renders.append((kwargs['y_auto'], kwargs['y_min'], kwargs['y_max']))
+        return original(entries, **kwargs)
+
+    monkeypatch.setattr(canvas, "plot_spectra", record)
+    monkeypatch.setattr(win, "_fft_compute_arrays", lambda *a, **k: pytest.fail("display computed"))
+    for unit in ("dB", "Linear"):
+        renders.clear()
+        ctx.combo_amp_y.setCurrentText(unit)
+        assert renders == [(True, ctx.spin_y_min.value(), ctx.spin_y_max.value())]
+        assert canvas._spectrum_db == (unit == "dB")
+
+
 def test_fft_partial_success_authorizes_only_successful_source_then_failure_retains_it(win, monkeypatch):
     _page, state = _prepare(win, "fft")
     fids = list(win.files)
@@ -218,3 +289,37 @@ def test_heatmap_legacy_single_cache_hit_binds_without_worker(win, section, monk
         win._do_order_time_single()
     assert pane.result_binding.keys == (key,)
     assert pane.result_binding.request.sources == ((fid, channel),)
+
+
+def test_repeated_four_source_fft_keeps_preview_extent(win, qapp, tmp_path):
+    """The second click used to add extra margins to the same time preview."""
+    from tests._helpers.import_tasks import wait_for_imports
+    from tools.fluency_scene import generate_scene
+
+    generate_scene(tmp_path)
+    win._load_one(str(tmp_path / "ramp.csv"))
+    wait_for_imports(win)
+    page, state = _prepare(win, "fft")
+    win.resize(1450, 850)
+    win.show()
+    qapp.processEvents()
+    fid = next(key for key, data in win.files.items() if "channel0" in data.data.columns)
+    sources = [(fid, f"channel{i}") for i in range(4)]
+    win.navigator.set_checked_channels(sources)
+    qapp.processEvents()
+    canvas = page.pane_canvas(0)
+    win.do_fft()
+    qapp.processEvents()
+    assert len(canvas._time_curves) == 4
+    binding = state.panes[0].result_binding
+    assert binding.request.sources == tuple(sources)
+    extent = canvas.get_time_preview_xlim()
+    assert extent == pytest.approx((0, 9.9999))
+    for _ in range(2):
+        win.do_fft()
+        qapp.processEvents()
+        current = state.panes[0].result_binding
+        assert current.request.revision > binding.request.revision
+        assert current.keys == binding.keys
+        assert canvas.get_time_preview_xlim() == pytest.approx(extent)
+        binding = current

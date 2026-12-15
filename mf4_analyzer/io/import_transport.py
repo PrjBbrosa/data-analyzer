@@ -626,13 +626,36 @@ class _Writer:
         size = 0
         with temporary.open("xb") as stream:
             self.created.append(temporary)
-            for chunk in json.JSONEncoder(ensure_ascii=True, allow_nan=False,
-                                          separators=(",", ":")).iterencode(manifest):
-                data = chunk.encode("utf-8")
-                size += len(data)
-                _limit(size <= _MAX_MANIFEST, "manifest too large")
+            # A large channel catalog can yield hundreds of thousands of
+            # individual punctuation tokens. Batch the disk charges and writes
+            # without ever materializing an unbounded manifest. ensure_ascii
+            # makes the character count exactly the encoded byte count.
+            remaining = self.max_bytes - self.disk_bytes
+            pending = bytearray()
+
+            def write_block(data):
                 self.charge(disk=len(data))
                 stream.write(data)
+
+            for chunk in json.JSONEncoder(ensure_ascii=True, allow_nan=False,
+                                          separators=(",", ":")).iterencode(manifest):
+                size += len(chunk)
+                if size > _MAX_MANIFEST:
+                    raise ImportTransportLimitError("manifest too large")
+                if size > remaining:
+                    raise ImportTransportLimitError("import transport byte budget exceeded")
+                if len(chunk) >= _CHUNK:
+                    if pending:
+                        write_block(pending)
+                        pending.clear()
+                    write_block(chunk.encode("ascii"))
+                else:
+                    pending.extend(chunk.encode("ascii"))
+                    if len(pending) >= _CHUNK:
+                        write_block(pending)
+                        pending.clear()
+            if pending:
+                write_block(pending)
             stream.flush()
             os.fsync(stream.fileno())
         target = self.directory / "manifest.json"

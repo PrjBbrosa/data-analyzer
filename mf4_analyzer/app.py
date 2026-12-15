@@ -312,6 +312,7 @@ def _arm_startup_observation(app, window, feedback=None, handover=None) -> None:
                 return
             if request.get("cmd") != "interactive_probe":
                 return
+            self._notifier.setEnabled(False)
             token = str(request.get("token") or "")
             # Respond on a later event-loop turn (queued interaction).
             QTimer.singleShot(0, lambda: self._respond(token))
@@ -323,14 +324,14 @@ def _arm_startup_observation(app, window, feedback=None, handover=None) -> None:
             try:
                 st.write_probe_response(self._sock, token=token, ok=True)
                 st.mark(st.STAGE_INTERACTIVE_PROBE_HANDLED, token=token)
-            except Exception as exc:
-                print(f"startup timing probe response failed: {exc}", file=sys.stderr)
+            except (OSError, st.StartupTimingError):
+                logging.getLogger(__name__).exception("startup timing probe response failed")
             finally:
-                if self._notifier is not None:
-                    self._notifier.setEnabled(False)
+                self._sock.close()
+                self._sock = None
                 if st.exit_after_probe():
-                    # Measurement runs only; never the default product path.
-                    QTimer.singleShot(0, app.quit)
+                    # Run the normal window shutdown (including idle workers).
+                    QTimer.singleShot(0, window.close)
 
     observer = _StartupObserver()
     window.installEventFilter(observer)
@@ -400,6 +401,10 @@ def main():
             sys.exit(code)
         feedback.publish(STAGE_PREPARING_WORKSPACE)
         window = MainWindow()
+        # The startup handover and exception hook retain the window beyond
+        # exec_(). Destroy its Qt children while the GUI dispatcher and SIP
+        # are still alive, after any close veto or worker shutdown has settled.
+        app.aboutToQuit.connect(window.deleteLater)
         startup_mark(STAGE_MAINWINDOW_CONSTRUCTED)
         install_excepthooks(on_error=lambda text: window.toast(text, "error"))
         from mf4_analyzer.startup_handover import StartupHandover

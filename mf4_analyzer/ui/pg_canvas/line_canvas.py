@@ -489,6 +489,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # repin so tick labels realign to the shared graticule (overlay snap).
         self._time_y_needs_repin = False
         self._entries = []
+        self._fft_picture = None
         self._selected_time_entry_idx = None
         self._remarks = []
         self._remark_intent = AnalysisRemarkStore()
@@ -2156,6 +2157,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     # empty hint (source/params selected, result cache not ready)
     # ------------------------------------------------------------------
     def refresh_theme(self):
+        self._fft_picture = None
         self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
         for plot in (self._plot_amp, self._plot_time):
             recolor_axis_frame(plot)
@@ -2178,6 +2180,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._empty_hint_text = text
 
     def show_empty_hint(self, text: str) -> None:
+        self._fft_picture = None
         self._empty_hint.show(text)
 
     def _reposition_empty_hint(self, *_args) -> None:
@@ -2187,6 +2190,38 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._empty_hint.clear()
 
     # ------------------------------------------------------------------
+    def _fft_picture_geometry(self):
+        geometry = self._presentation_paint_ack_geometry_key()
+        if geometry is None:
+            return None
+        return geometry, tuple(tuple(vb.viewRange()[1]) for vb in self._time_overlay_vbs)
+
+    def remember_fft_picture(self, binding):
+        """Retain only the binding and geometry of this explicit calculation."""
+        self._fft_picture = (binding, self._fft_picture_geometry())
+
+    def can_reuse_fft_picture(self, previous, entries):
+        """Only reuse a live full overlay, including the unmodified preview."""
+        if (self._fft_picture is None or self._fft_picture[0] is not previous
+                or self._fft_picture[1] is None or self._spectrum_stale
+                or self._spectrum_curves_dirty or self._spectrum_y_dirty
+                or len(entries) != len(self._entries)
+                or len(entries) != len(self._amp_curves)
+                or len(entries) != len(self._time_curves)
+                or self._fft_picture[1] != self._fft_picture_geometry()):
+            return False
+        for old, new in zip(self._entries, entries):
+            # The raw FFT arrays identify the actual cached result. A dB
+            # conversion and the time-range slices may return fresh arrays.
+            if (old['freq'] is not new['freq']
+                    or old['amp_for_xlim'] is not new['amp_for_xlim']
+                    or any(old[key] != new[key] for key in (
+                        'fid', 'channel', 'label', 'color', 'db_reference_resolution'))
+                    or any(not np.array_equal(old[key], new[key], equal_nan=True)
+                           for key in ('amp', 'time', 'signal'))):
+                return False
+        return True
+
     def plot_spectra(self, entries, *, xlim, amp_label, title,
                      y_auto=True, y_min=0.0, y_max=0.0):
         """Plot FFT curves and show all source time traces below."""
@@ -2358,6 +2393,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         Idempotent and a no-op when there is no computed spectrum."""
         if not self._amp_curves:
             return
+        self._fft_picture = None
         self._spectrum_stale = True
         for c in self._amp_curves:
             try:
@@ -2620,6 +2656,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         )
 
     def set_tick_density(self, x, y) -> None:
+        self._fft_picture = None
         try:
             x_n = max(3, int(x))
             y_n = max(3, int(y))
@@ -2641,8 +2678,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
     def set_user_appearances(self, appearances) -> None:
         """Install the current pane's overrides. Plot/reset reapplies them."""
+        previous = self._user_appearances
         self._user_appearances = normalize_pane_chart_appearances(appearances)
         self._merge_axis_scale_session()
+        if self._user_appearances != previous:
+            self._fft_picture = None
 
     def note_chart_axis_scale(self, role: str, axis: str, scale: str) -> None:
         """Remember a scale the open chart-options dialog just applied.
@@ -2948,6 +2988,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
     def apply_user_appearance(self, spec, *, role: str = "spectrum") -> None:
         """Apply one role's user overrides. Does not touch browse ranges."""
+        self._fft_picture = None
         if role not in {"spectrum", "preview"}:
             return
         cleaned = normalize_pane_chart_appearances({role: spec or {}}).get(role, {})
@@ -3613,6 +3654,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
     def _plot_time_preview_entries(self, entries, selected_idx=None,
                                    title="时域预览") -> None:
+        self._fft_picture = None
         for c in self._time_curves:
             try:
                 self._plot_time.removeItem(c)
@@ -3851,6 +3893,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                     self._manual_amp_viewport = captured
 
     def _invalidate_spectrum_display_generation(self) -> None:
+        self._fft_picture = None
         self._cancel_section_reveal()
         self._cancel_presentation_paint_ack()
         self._spectrum_display_generation += 1

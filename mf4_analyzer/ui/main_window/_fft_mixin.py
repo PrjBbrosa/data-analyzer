@@ -680,6 +680,7 @@ class FFTMixin:
         outcome = ComputeOutcome()
         for pane_idx in self._dispatch_pane_indices('fft', state):
             pane = state.panes[pane_idx]
+            previous = pane.result_binding
             mark_pending(pane)
             request = snapshot_request(state, pane)
             sources = request.sources
@@ -689,6 +690,7 @@ class FFTMixin:
             entries = []
             successful_sources = []
             successful_keys = []
+            all_cached = True
             time_range = self._dispatch_time_range('fft', state, pane_idx)
             for fid, ch in sources:
                 fd = self.files.get(fid)
@@ -716,6 +718,7 @@ class FFTMixin:
                     fid, ch, effective_params, time_range)
                 result = cache.get(key)
                 if result is None:
+                    all_cached = False
                     try:
                         progress_token = self._begin_compute_progress("FFT 计算中")
                         try:
@@ -752,7 +755,21 @@ class FFTMixin:
             elif not successful_keys and request.revision == pane.request_revision:
                 mark_pending(pane)
             if accepted and canvas is not None:
-                self._plot_fft_entries(entries, canvas)
+                # A cache hit only authorizes the result. Reuse a complete
+                # picture on the very same pane after re-binding and pinning.
+                binding = pane.result_binding
+                complete = len(successful_keys) == len(sources)
+                reuse = getattr(canvas, "can_reuse_fft_picture", None)
+                if not (
+                    complete and all_cached and previous is not None
+                    and not previous.stale and previous.keys == binding.keys
+                    and previous.request.params == request.params
+                    and callable(reuse) and reuse(previous, entries)
+                ):
+                    self._plot_fft_entries(entries, canvas)
+                remember = getattr(canvas, "remember_fft_picture", None)
+                if complete and callable(remember):
+                    remember(binding)
                 notify_ultraview_plot(self, "fft", "fft-plot")
         self._sync_fft_effective_facts(state)
 

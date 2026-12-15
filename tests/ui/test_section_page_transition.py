@@ -384,6 +384,11 @@ def test_time_single_pane_user_switch_keeps_light_and_matches_off_terminal(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
     """Same production entry as test_time_tab_switch_completes_natural_fade."""
+    # Exercise the two-endpoint branch even on slow builders. The Qt animation
+    # clock and the actual paint/commit fences remain live.
+    from mf4_analyzer.ui.chart_stack import page_transition
+
+    monkeypatch.setattr(page_transition, "monotonic", lambda: 10.0)
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
     fid = _fid(window)
     _set_checked(window, "speed")

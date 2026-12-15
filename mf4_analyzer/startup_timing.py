@@ -366,11 +366,7 @@ def write_probe_response(
     }
     payload.update(extra)
     raw = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
-    sock.setblocking(True)
-    try:
-        sock.sendall(raw)
-    finally:
-        try:
-            sock.setblocking(False)
-        except OSError:
-            pass
+    # Qt watches this descriptor with WSAAsyncSelect on Windows. Switching
+    # it to blocking mode can fail with WSAEINVAL (10022). This is a single
+    # small loopback response. Report a stalled peer instead of blocking Qt.
+    sock.sendall(raw)

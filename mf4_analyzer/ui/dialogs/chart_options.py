@@ -250,8 +250,8 @@ class ChartOptionsDialog(FirstPaintDialog):
         tab_bar.setDrawBase(False)
         tab_bar.setAutoFillBackground(False)
         tab_bar.setAttribute(Qt.WA_StyledBackground, True)
-        self.tabs.addTab(self._scrollable_tab(self._axes_tab()), "坐标轴")
-        self.tabs.addTab(self._scrollable_tab(self._appearance_tab()), "图形")
+        self._add_scrollable_tab("坐标轴", self._axes_tab)
+        self._add_scrollable_tab("图形", self._appearance_tab)
         root.addWidget(self.tabs, 1)
 
         actions = QHBoxLayout()
@@ -320,16 +320,18 @@ class ChartOptionsDialog(FirstPaintDialog):
                 self, parent=self.parentWidget(), content_minimum=(240, 200),
             )
 
-    def _scrollable_tab(self, page):
-        scroll = QScrollArea(self)
+    def _add_scrollable_tab(self, title, build_page):
+        # Mount the lightweight scroll area first. Adding a populated tab
+        # would reparent every field through two styled containers.
+        scroll = QScrollArea(self.tabs)
         scroll.setObjectName("chartOptionsScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        scroll.setWidget(page)
-        return scroll
+        self.tabs.addTab(scroll, title)
+        scroll.setWidget(build_page(scroll.viewport()))
 
     def _fit_to_available_height(self):
         hint = self.sizeHint()
@@ -396,30 +398,30 @@ class ChartOptionsDialog(FirstPaintDialog):
                 widget.setEnabled(False)
                 widget.setToolTip(_COLOR_DISABLED_TIP)
 
-    def _axes_tab(self):
-        page = QWidget(self)
+    def _axes_tab(self, parent):
+        page = QWidget(parent)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(8, 10, 8, 8)
         lay.setSpacing(10)
 
-        lay.addWidget(self._basic_group())
-        lay.addWidget(self._axis_group("X 轴", "x"))
-        lay.addWidget(self._axis_group("Y 轴", "y"))
+        lay.addWidget(self._basic_group(page))
+        lay.addWidget(self._axis_group(page, "X 轴", "x"))
+        lay.addWidget(self._axis_group(page, "Y 轴", "y"))
         lay.addStretch(1)
         return page
 
-    def _appearance_tab(self):
-        page = QWidget(self)
+    def _appearance_tab(self, parent):
+        page = QWidget(parent)
         lay = QVBoxLayout(page)
         lay.setContentsMargins(8, 10, 8, 8)
         lay.setSpacing(10)
-        lay.addWidget(self._curve_group())
-        lay.addWidget(self._mappable_group())
+        lay.addWidget(self._curve_group(page))
+        lay.addWidget(self._mappable_group(page))
         lay.addStretch(1)
         return page
 
-    def _basic_group(self):
-        group = self._group_frame("基础信息")
+    def _basic_group(self, parent):
+        group = self._group_frame(parent)
         box = QVBoxLayout(group)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(8)
@@ -434,8 +436,8 @@ class ChartOptionsDialog(FirstPaintDialog):
         box.addWidget(self.chk_grid)
         return group
 
-    def _axis_group(self, group_title, axis):
-        group = self._group_frame(group_title)
+    def _axis_group(self, parent, group_title, axis):
+        group = self._group_frame(parent)
         box = QVBoxLayout(group)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(8)
@@ -465,8 +467,8 @@ class ChartOptionsDialog(FirstPaintDialog):
         setattr(self, f"chk_{axis}_auto", chk_auto)
         return group
 
-    def _curve_group(self):
-        group = self._group_frame("曲线")
+    def _curve_group(self, parent):
+        group = self._group_frame(parent)
         box = QVBoxLayout(group)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(8)
@@ -505,8 +507,8 @@ class ChartOptionsDialog(FirstPaintDialog):
         box.addLayout(form)
         return group
 
-    def _mappable_group(self):
-        group = self._group_frame("色图与色阶")
+    def _mappable_group(self, parent):
+        group = self._group_frame(parent)
         box = QVBoxLayout(group)
         box.setContentsMargins(10, 8, 10, 10)
         box.setSpacing(8)
@@ -535,8 +537,8 @@ class ChartOptionsDialog(FirstPaintDialog):
             self.spin_color_max.setEnabled(False)
         return group
 
-    def _group_frame(self, _title):
-        frame = QFrame(self)
+    def _group_frame(self, parent):
+        frame = QFrame(parent)
         frame.setObjectName("chartOptionsGroup")
         frame.setAttribute(Qt.WA_StyledBackground, True)
         return frame

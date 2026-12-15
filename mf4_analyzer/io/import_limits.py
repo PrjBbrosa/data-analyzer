@@ -911,9 +911,20 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
         }[kind]
         return reason + "可在文件区的链接菜单勾选「多采样率（仅 MF4）」，再打开此文件。"
     if kind == "memory_estimate" and facts.numbers_available:
+        requested = _approx_mib(facts.requested)
+        limit = _approx_mib(facts.limit)
+        if facts.requested > facts.limit and requested == limit:
+            # A cumulative reservation stops on the first over-budget batch.
+            # The rejected total does not cover the rest of the file.
+            message = (
+                f"读取过程中累计估算已超过当前预算（{limit}），完整导入所需内存尚未确定。"
+                if facts.estimate_basis == "cumulative_admission"
+                else f"预计导入资源需求已超过当前预算（{limit}）。"
+            )
+        else:
+            message = f"预计导入资源需求{requested}，当前预算{limit}。"
         return (
-            f"本次未导入此文件。预计导入资源需求{_approx_mib(facts.requested)}，"
-            f"当前预算{_approx_mib(facts.limit)}。\n"
+            f"本次未导入此文件。{message}\n"
             "可关闭不需要的来源或其他占用内存的程序，再重新检查。重新检查后仍可能无法导入。"
         )
     if kind == "memory_estimate":

@@ -5,6 +5,7 @@ import runpy
 import sys
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import Mock
 
 import pytest
 
@@ -193,11 +194,13 @@ def test_app_module_main_marks_python_entry_when_launched_directly(monkeypatch):
 
     def _capture_arm(_app, _window, feedback=None, handover=None):
         calls.append("arm")
-        armed.append(("arm", feedback, handover))
+        armed.append(("arm", feedback, _window))
 
     monkeypatch.setattr(app_mod, "_arm_startup_observation", _capture_arm)
 
     class _FakeApp:
+        aboutToQuit = Mock()
+
         def __init__(self, _argv):
             calls.append("QApplication")
 
@@ -212,6 +215,9 @@ def test_app_module_main_marks_python_entry_when_launched_directly(monkeypatch):
             return 0
 
     class _FakeWindow:
+        def deleteLater(self):
+            calls.append("window-delete")
+
         def __init__(self):
             calls.append("MainWindow")
 
@@ -271,6 +277,7 @@ def test_app_module_main_marks_python_entry_when_launched_directly(monkeypatch):
     assert calls.index("mark:mainwindow_constructed") < calls.index("show")
     assert calls.index("arm") < calls.index("show")
     assert len(armed) == 1
+    _FakeApp.aboutToQuit.connect.assert_called_once_with(armed[0][2].deleteLater)
     assert armed[0][0] == "arm"
     assert armed[0][1] is not None
     assert "feedback:close" in calls

@@ -575,22 +575,26 @@ class MainWindow(
         root.setContentsMargins(5, 3, 5, 5)
         root.setSpacing(3)
 
-        self.toolbar = Toolbar(self)
+        self.toolbar = Toolbar(cw)
         root.addWidget(self.toolbar)
 
         from PyQt5.QtWidgets import QHBoxLayout
         from ..side_panels import Side, SidePanelStrip, PeekOverlay, SidePanelController
 
-        splitter = QSplitter(Qt.Horizontal, self)
+        # Mount each pane under its final owner from the start. Reparenting
+        # a populated pane makes Qt restyle every descendant. QSplitter
+        # automatically inserts direct widget children in creation order.
+        strip_row = QWidget(cw)
+        splitter = QSplitter(Qt.Horizontal, strip_row)
         self.splitter = splitter
-        self.navigator = FileNavigator(self)
+        self.navigator = FileNavigator(splitter)
         # Real product startup defers the four analysis chart cards unless the
         # TRACELAB_EAGER_ANALYSIS_CHARTS diagnostic forces eager construction.
         # Unit tests that construct ChartStack() directly keep the eager default.
         from .startup_coordinator import eager_analysis_charts
 
         self.chart_stack = ChartStack(
-            self, defer_analysis_charts=not eager_analysis_charts(),
+            splitter, defer_analysis_charts=not eager_analysis_charts(),
         )
         self.chart_stack.register_analysis_page_ready_hook(
             self._on_analysis_page_ready
@@ -602,10 +606,7 @@ class MainWindow(
             PAGE_TRANSITION_ENABLED_SECTIONS,
         )
         self.chart_stack.set_source_label_resolver(self._cursor_fid_short_name)
-        self.inspector = Inspector(self)
-        splitter.addWidget(self.navigator)
-        splitter.addWidget(self.chart_stack)
-        splitter.addWidget(self.inspector)
+        self.inspector = Inspector(splitter)
         nav_min = self.navigator.expanded_minimum_width()
         nav_default = self.navigator.default_expanded_width()
         inspector_w = int(self.inspector.minimumWidth())
@@ -628,7 +629,6 @@ class MainWindow(
         # toolbar's vertical band.
         self._strip_left = SidePanelStrip(Side.LEFT)
         self._strip_right = SidePanelStrip(Side.RIGHT)
-        strip_row = QWidget(self)
         self._strip_row = strip_row
         row = QHBoxLayout(strip_row)
         row.setContentsMargins(0, 0, 0, 0)

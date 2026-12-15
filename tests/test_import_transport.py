@@ -793,3 +793,29 @@ def test_array_copy_still_charges_the_logical_copy_budget(tmp_path):
     assert path.is_file()
     with pytest.raises(ImportTransportLimitError, match="numeric budget"):
         read_import_result(tmp_path, request_id="tight", max_bytes=tight_budget)
+
+
+def test_manifest_many_fragments_billed_in_blocks_and_exact_limit_preserved(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_transport as transport
+
+    charges = []
+    original = transport._Writer.charge
+
+    def record(writer, **kwargs):
+        charges.append(kwargs["disk"])
+        return original(writer, **kwargs)
+
+    monkeypatch.setattr(transport._Writer, "charge", record)
+    value = [{"通道": i, "unit": "°C"} for i in range(2000)]
+    assert roundtrip(value, tmp_path / "ordinary") == value
+    payload = (tmp_path / "ordinary" / "manifest.json").read_bytes()
+    assert sum(charges) == len(payload)
+    assert len(charges) <= 1 + len(payload) // transport._CHUNK
+    assert roundtrip(value, tmp_path / "exact", budget=len(payload)) == value
+    with pytest.raises(ImportTransportLimitError):
+        roundtrip(value, tmp_path / "short", budget=len(payload) - 1)
+    assert not list((tmp_path / "short").iterdir())
+    monkeypatch.setattr(transport, "_MAX_MANIFEST", len(payload) - 1)
+    with pytest.raises(ImportTransportLimitError):
+        roundtrip(value, tmp_path / "large")
+    assert not list((tmp_path / "large").iterdir())

@@ -34,7 +34,6 @@ from mf4_analyzer.ui.plot_helpers import _middle_ellipsis
 from mf4_analyzer.ui.chart_defaults import DEFAULT_CHART_TICK_DENSITY
 
 from ._shared import _subplot_ylabel_text, _view_state_channel_key
-from .context_menu import _localize_pg_context_menu
 from .fonts import _apply_pg_axis_font, _pg_chart_font
 from .render_profile import (
     bucket_width_for,
@@ -47,8 +46,7 @@ from .ticks_math import (
     _frame_to_nice,
     _nice_per_div,
 )
-from .time_frame import _TimeRightAxis
-from .viewbox import _ModifierWheelViewBox
+from .time_frame import _TimeRightAxis, _TimeViewBox
 
 
 _OVERLAY_GRID_ALPHA = 0.28
@@ -272,8 +270,7 @@ class OverlayAxisManager(_CanvasBackref):
 
     def _add_overlay_axis_handle(self, primary_plot, index):
         """Create one dedicated Y axis/ViewBox for an overlay channel."""
-        aux_vb = _ModifierWheelViewBox(owner_canvas=self._c)
-        _localize_pg_context_menu(getattr(aux_vb, "menu", None))
+        aux_vb = _TimeViewBox(owner_canvas=self._c)
         if index == 0:
             try:
                 primary_plot.showAxis("left")
