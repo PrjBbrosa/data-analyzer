@@ -300,6 +300,45 @@ def test_shared_dbc_batch_probes_each_log_inside_its_scan(
     assert len(window.files) == 2
 
 
+@pytest.mark.parametrize("answer", ["open", "skip"])
+def test_shared_dbc_batch_asks_before_opening_partial_source(qtbot, tmp_path, monkeypatch, answer):
+    from PyQt5.QtWidgets import QMessageBox
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    full = write_sample_blf(tmp_path / "full.blf")
+    partial = write_raw_blf(tmp_path / "partial.blf", frames=[
+        (0x100, bytes(8), 1.0), (0x123, bytes(8), 1.1), (0x321, bytes(8), 1.2),
+    ])
+    calls = _record_broker_calls(monkeypatch)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    prompts = []
+
+    def confirm(box):
+        assert len(window.files) == 1
+        prompts.append((box.text(), box.informativeText()))
+        label = "仍然打开" if answer == "open" else "跳过此文件"
+        next(button for button in box.buttons() if button.text() == label).click()
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec_", confirm)
+    window._open_paths([str(full), str(partial)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    saved = [method for method, _kwargs in calls]
+    expected = ["scan_can_log", "load_can_log", "scan_can_log"]
+    if answer == "open":
+        expected.append("load_can_log")
+    assert saved == expected
+    assert len(window.files) == (2 if answer == "open" else 1)
+    assert len(prompts) == 1
+    message, details = prompts[0]
+    assert partial.name in message and "帧 2/3" in details
+
+
 # ---------------------------------------------------------------------------
 # Follow-up plan T5: refuse a decode that cannot fit before it runs
 # ---------------------------------------------------------------------------

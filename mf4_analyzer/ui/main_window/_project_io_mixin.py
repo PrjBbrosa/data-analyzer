@@ -865,14 +865,26 @@ class ProjectIOMixin:
                                         fp, summary, shared_dbc, None)
                                 failure = probe if is_dbc_probe_failure(probe) else None
                                 if failure is None and probe.is_match:
+                                    facts = candidate_match_facts({"probe": probe})
+                                    action = "open"
+                                    if not facts.auto_eligible:
+                                        details = " · ".join(filter(None, (
+                                            match_facts_label(facts), match_facts_detail(facts),
+                                        )))
+                                        action = self._ask_blf_batch_mismatch_action(
+                                            Path(fp), shared_dbc, len(paths) - index - 1,
+                                            detail=details, code="dbc_partial",
+                                        )
+                                else:
+                                    action = self._ask_blf_batch_mismatch_action(
+                                        Path(fp), shared_dbc, len(paths) - index - 1,
+                                        detail=(failure or {}).get("dbc_input_error", ""),
+                                        code=(failure or {}).get("code", ""),
+                                    )
+                                if action == "open":
                                     options.update(can_summary=summary, blf_dbc_paths=shared_dbc,
                                                    blf_dbc_validated=True, can_probe=probe)
                                     break
-                                action = self._ask_blf_batch_mismatch_action(
-                                    Path(fp), shared_dbc, len(paths) - index - 1,
-                                    detail=(failure or {}).get("dbc_input_error", ""),
-                                    code=(failure or {}).get("code", ""),
-                                )
                                 if action == "skip":
                                     break
                                 if action != "choose":
@@ -2492,6 +2504,9 @@ class ProjectIOMixin:
         elif code == "dbc_input_error":
             box.setWindowTitle("DBC 无法读取")
             box.setText(f"选择的 {names} 无法读取，不能用于 {path.name}。")
+        elif code == "dbc_partial":
+            box.setWindowTitle("确认 DBC 覆盖")
+            box.setText(f"{path.name} 需要确认 {names} 的覆盖结果。")
         else:
             box.setWindowTitle("批量 DBC 不匹配")
             box.setText(f"{names} 无法解码 {path.name}。")
@@ -2505,15 +2520,20 @@ class ProjectIOMixin:
             informative = "可为当前文件重选 DBC；已加载文件不会被悄悄替换。"
             choose_text = "重选当前 DBC"
         box.setInformativeText(informative + (f"\n{detail}" if detail else ""))
+        open_partial = (box.addButton("仍然打开", QMessageBox.AcceptRole)
+                        if code == "dbc_partial" else None)
         choose = box.addButton(choose_text, QMessageBox.AcceptRole)
         skip = box.addButton("跳过此文件", QMessageBox.ActionRole)
         box.addButton("停止剩余导入", QMessageBox.RejectRole)
         fit_message_box_buttons_to_text(box)
         box.setDefaultButton(choose)
         box.exec_()
-        if box.clickedButton() is choose:
+        clicked = box.clickedButton()
+        if open_partial is not None and clicked is open_partial:
+            return "open"
+        if clicked is choose:
             return "choose"
-        if box.clickedButton() is skip:
+        if clicked is skip:
             return "skip"
         return "cancel"
 
