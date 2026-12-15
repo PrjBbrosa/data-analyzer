@@ -55,7 +55,7 @@ from ...ui_kit.widgets import SearchField
 from .. import hints
 from .._color_utils import DEFAULT_CHANNEL_COLOR, RECORD_CURVE_FALLBACK_COLOR
 from ..axis_group_palette import axis_group_color
-from ..data_color import FilePaletteColor, display_data_color
+from ..data_color import display_data_color, file_palette_colors
 from ...ui_kit.themes.active import SURFACE_COLORS
 from ..channel_drag import (
     INTERNAL_CHANNEL_MIME,
@@ -1383,11 +1383,11 @@ class MultiFileChannelWidget(QWidget):
         multi-record channel, so a file of nothing but single points still
         lists them flat. Colors follow the original channel order either way.
         """
-        palette = fd.get_color_palette()
+        palette = file_palette_colors(fd.get_color_palette())
         leaves = []
         singles = []
         for i, ch in enumerate(fd.get_signal_channels()):
-            color = FilePaletteColor(palette[i % len(palette)])
+            color = palette[i % len(palette)]
             self._colors[(fid, ch)] = color
             count = int(native_counts.get(ch, 0)) if native_counts is not None else None
             ci = QTreeWidgetItem([ch, str(count if count is not None else n_rows)])
@@ -3595,11 +3595,11 @@ class MultiFileChannelWidget(QWidget):
             if not callable(getter) or not callable(palette_getter):
                 continue
             channels = list(getter() or ())
-            palette = list(palette_getter() or ())
+            palette = file_palette_colors(palette_getter() or ())
             if not channels or not palette:
                 continue
             for index, channel in enumerate(channels):
-                defaults[(fid, channel)] = FilePaletteColor(palette[index % len(palette)])
+                defaults[(fid, channel)] = palette[index % len(palette)]
         return defaults
 
     def get_channel_color_overrides(self):

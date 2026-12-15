@@ -21,6 +21,8 @@ from functools import lru_cache
 import math
 import re
 
+from ._palette import FILE_PALETTES
+
 THEMES = ("precision_light", "graphite")
 
 _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
@@ -30,17 +32,33 @@ _HEX = re.compile(r"#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
 _GRAPHITE_LIGHTNESS = ((0.0, 0.50), (0.35, 0.64), (0.80, 0.93), (1.0, 0.97))
 _NEUTRAL_CHROMA = 0.02
 
-# File palette colors that needed more separation in the T7 overlay probe.
+# File palette colors that need more separation in curves and swatches.
 # This table is used only when the caller knows the color came from a file
 # palette slot. The same hex entered by a user follows the continuous map.
 _GRAPHITE_CALIBRATED = {
+    "#334155": "#919694",
     "#6d28d9": "#aa91ff",
-    "#ef4444": "#ffc1ba",
-    "#f87171": "#ffd5d2",
-    "#f97316": "#ffd8c5",
-    "#fb7185": "#ffc2c7",
-    "#fb923c": "#ffc9a5",
+    "#8b5cf6": "#d0adff",
+    "#9f1239": "#fb5f9d",
+    "#a78bfa": "#ddc7ff",
+    "#b91c1c": "#ff7364",
+    "#be123c": "#f276aa",
+    "#c2410c": "#f39b4e",
+    "#dc2626": "#ff8c79",
+    "#ea580c": "#ffc469",
+    "#ef4444": "#ffaf9d",
+    "#f43f5e": "#ffacda",
+    "#f87171": "#ffceca",
+    "#f97316": "#ffd585",
+    "#fb7185": "#ffc6ef",
+    "#fb923c": "#ffe6aa",
 }
+# Extra display slots after the original eight. Offset their order per file
+# palette so the first extended channel also differs across files.
+_GRAPHITE_EXTRA_CHANNEL_COLORS = (
+    "#b6dd48", "#ea64dd", "#3bc9c8", "#e5ebf2",
+    "#50b548", "#f2db45", "#bd78f6", "#bc9d83",
+)
 
 
 def _to_linear(c: float) -> float:
@@ -137,6 +155,17 @@ def display_color(theme_id: str, color: str, *, file_palette_default: bool = Fal
     if theme_id == "precision_light":
         return color
     return _graphite_display(color, file_palette_default)
+
+
+def graphite_file_palette(palette: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ordered dark display slots for a source palette."""
+    shown = tuple(display_color("graphite", c, file_palette_default=True) for c in palette)
+    for index, original in enumerate(FILE_PALETTES):
+        if palette == tuple(original):
+            extra = _GRAPHITE_EXTRA_CHANNEL_COLORS
+            offset = index * 3 % len(extra)
+            return shown + extra[offset:] + extra[:offset]
+    return shown
 
 
 @lru_cache(maxsize=4096)

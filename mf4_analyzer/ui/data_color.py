@@ -9,7 +9,7 @@ editor mistaking the painted color for a user edit.
 """
 from __future__ import annotations
 
-from mf4_analyzer.data_display_color import display_color
+from mf4_analyzer.data_display_color import display_color, graphite_file_palette
 from mf4_analyzer.ui_kit.themes.active import theme_id
 
 STORED_COLOR_ATTR = "_tracelab_stored_color"
@@ -22,10 +22,30 @@ class FilePaletteColor(str):
     override supplies an ordinary string even if it contains the same RGB.
     """
 
+    __slots__ = ("graphite_color",)
+
+    def __new__(cls, color: str, graphite_color: str | None = None):
+        value = super().__new__(cls, color)
+        value.graphite_color = graphite_color
+        return value
+
+
+def file_palette_colors(palette) -> tuple[FilePaletteColor, ...]:
+    """Pair each display slot with its original, persisted light color."""
+    original = tuple(palette)
+    return tuple(
+        FilePaletteColor(original[index % len(original)], dark_color)
+        for index, dark_color in enumerate(graphite_file_palette(original))
+    )
+
 
 def display_data_color(stored: str) -> str:
     """The color a stored data color is painted with in the active theme."""
-    return display_color(theme_id(), stored, file_palette_default=isinstance(stored, FilePaletteColor))
+    theme = theme_id()
+    from_palette = isinstance(stored, FilePaletteColor)
+    if theme == "graphite" and from_palette and stored.graphite_color is not None:
+        return stored.graphite_color
+    return display_color(theme, stored, file_palette_default=from_palette)
 
 
 def remember_stored_color(item, color: str) -> str:

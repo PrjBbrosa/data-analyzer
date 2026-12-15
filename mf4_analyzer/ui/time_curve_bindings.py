@@ -838,7 +838,7 @@ def bound_time_plot_rows(
             successful.add(y_key)
         color = binding.color
         if y_key is not None and channel_colors is not None:
-            color = str(channel_colors.get(y_key) or color)
+            color = channel_colors.get(y_key) or color
         row_name = binding.display_name
         if y_key is not None:
             # Canvas/View range identity follows the same raw/prefixed channel
@@ -880,7 +880,7 @@ def native_plot_rows(file_data, channels, *, fid, colors=None):
         query = make_native_query(file_data, series)
         color = palette
         if colors is not None:
-            color = str(colors.get(channel) or palette)
+            color = colors.get(channel) or palette
         name = channel
         prefix = getattr(file_data, "get_prefixed_channel", None)
         if callable(prefix):

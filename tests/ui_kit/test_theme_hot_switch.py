@@ -96,8 +96,12 @@ def _run(root):
     time = np.arange(400) / 100
     for index in range(2):
         path = root / f"source-{index}.csv"
-        np.savetxt(path, np.column_stack((time, np.sin(time + index))), delimiter=",",
-                   header="time,Torque", comments="")
+        channels = ["Torque"]
+        if index == 0:
+            channels.extend([f"Aux{i}" for i in range(2, 9)] + ["Ninth"])
+        samples = [np.sin(time + index + slot) for slot in range(len(channels))]
+        np.savetxt(path, np.column_stack((time, *samples)), delimiter=",",
+                   header=",".join(["time", *channels]), comments="")
         window._load_one(str(path))
         deadline = monotonic() + 20
         while window._imports.busy and monotonic() < deadline:
@@ -107,6 +111,8 @@ def _run(root):
 
     keys = [(fid, "Torque") for fid in window.files]
     assert len(keys) == 2
+    first_fid = keys[0][0]
+    keys.append((first_fid, "Ninth"))
     window.channel_list.set_checked_channels(keys)
     stack = window.chart_stack
     canvas = stack.canvas_time
@@ -148,9 +154,21 @@ def _run(root):
     original_qss = app.styleSheet()
     original_palette = QPalette(app.palette())
     pen_items = [line.plot_data_item for _, _, (_, line) in canvas._channel_lines.composite_items()]
-    assert len(pen_items) == 2
+    assert len(pen_items) == 3
     stored = [stored_curve_color(item) for item in pen_items]
     assert all(stored)
+    from mf4_analyzer.ui.pg_canvas._shared import _view_state_channel_key
+
+    def same_file_pens_match():
+        fd = window.files[first_fid]
+        pens = []
+        for channel in ("Torque", "Ninth"):
+            key = _view_state_channel_key(first_fid, fd.get_prefixed_channel(channel))
+            _, line = canvas._channel_lines[key]
+            pens.append(line.plot_data_item.opts["pen"].color())
+        return pens[0] == pens[1]
+
+    assert same_file_pens_match() == (initial == "precision_light")
 
     menu = QMenu(window)
     menu.addAction("temporary")
@@ -211,6 +229,7 @@ def _run(root):
         assert [stored_curve_color(item) for item in pen_items] == stored
         for item, color in zip(pen_items, stored):
             assert item.opts["pen"].color().name().lower() == display_data_color(color).lower()
+        assert same_file_pens_match() == (other == "precision_light")
         assert canvas.get_visible_xlim() == bounds[0]
         assert canvas.get_visible_ylims() == bounds[1]
         assert canvas.snapshot_cursor_placement() == cursor

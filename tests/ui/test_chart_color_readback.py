@@ -181,7 +181,7 @@ def test_light_graphite_light_round_trip_keeps_only_the_users_edit(operation):
 
 @pytest.mark.parametrize("theme,expected", [
     ("precision_light", ["#ef4444", "#ef4444"]),
-    ("graphite", ["#ffc1ba", "#ffada5"]),
+    ("graphite", ["#ffaf9d", "#ffada5"]),
 ])
 def test_same_hex_paints_as_default_or_override_by_source_identity(theme, expected):
     report = _theme_process(theme, {}, "file_palette")
