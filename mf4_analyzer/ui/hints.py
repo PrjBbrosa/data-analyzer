@@ -664,12 +664,21 @@ _HINTS = (
     ),
     Hint(
         id="subplot.scroll",
-        text="图内滚轮平移 Y · 右侧滚动条浏览分屏",
+        text="滚轮平移 Y · 空格 + 滚轮浏览分屏",
         surface="context",
         modes=frozenset({"time"}),
         plot_modes=frozenset({"subplot"}),
         requires=frozenset({"subplot_scrollable"}),
         priority=125,
+    ),
+    Hint(
+        id="subplot.locate",
+        text="右键已绘制的通道 → 定位到波形",
+        surface="context",
+        modes=frozenset({"time"}),
+        plot_modes=frozenset({"subplot"}),
+        requires=frozenset({"subplot_scrollable"}),
+        priority=105,
     ),
     Hint(
         id="subplot.scroll_cursor",

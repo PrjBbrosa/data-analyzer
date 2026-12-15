@@ -7,8 +7,10 @@ from math import ceil
 import os
 
 from PyQt5.QtCore import QElapsedTimer, QRect, QRectF, QSignalBlocker, Qt, QTimer
-from PyQt5.QtGui import QFontMetricsF
-from PyQt5.QtWidgets import QStyleOptionGraphicsItem
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen
+from PyQt5.QtWidgets import QStyleOptionGraphicsItem, QWidget
+
+from mf4_analyzer.ui_kit.themes.active import CONTROL_COLORS
 
 from ._backref import _CanvasBackref
 from .fonts import _pg_chart_font
@@ -53,11 +55,39 @@ class TimeGraphicsLayout(_WheelDeltaGraphicsLayoutWidget):
         self._owner_canvas._subplot_viewport.paint_axis(painter, rect)
 
 
+class _WaveformOutline(QWidget):
+    """Short-lived navigation feedback outside the captured graphics scene."""
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.hide)
+        self.hide()
+
+    def flash(self, rect):
+        self.setGeometry(rect)
+        self.show()
+        self.raise_()
+        self._timer.start(900)
+
+    def dismiss(self):
+        self._timer.stop()
+        self.hide()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor(CONTROL_COLORS["CONTROL_ACCENT"]), 2))
+        painter.drawRect(self.rect().adjusted(1, 1, -1, -1))
+        painter.end()
+
+
 class SubplotViewport(_CanvasBackref):
     _owned_names = frozenset({
         "enabled", "rows", "bar", "row_height", "_spans", "_offset_anchor",
         "_scope", "_active", "_frame", "_idle", "_last_sent", "_band",
-        "_last_projection",
+        "_last_projection", "_outline",
     })
 
     def __init__(self, canvas):
@@ -73,6 +103,7 @@ class SubplotViewport(_CanvasBackref):
         self._band = 0
         self.row_height = 0.0
         self.bar = SubplotScrollBar(canvas)
+        self._outline = _WaveformOutline(canvas)
         self.bar.setRange(0, 0)
         self.bar.valueChanged.connect(self._scroll)
         self._frame = QTimer(canvas)
@@ -86,6 +117,7 @@ class SubplotViewport(_CanvasBackref):
         self._glw.sigDeviceRangeChanged.connect(self._on_resize)
 
     def clear(self):
+        self._outline.dismiss()
         self._idle.stop()
         self._frame.stop()
         self._last_projection.invalidate()
@@ -127,6 +159,7 @@ class SubplotViewport(_CanvasBackref):
 
     def restore_anchor(self, anchor):
         """Project an incoming View without replaying the outgoing gesture."""
+        self._outline.dismiss()
         self._idle.stop()
         if not self._spans:
             return None
@@ -139,6 +172,7 @@ class SubplotViewport(_CanvasBackref):
 
     def bind(self, anchor=None):
         """Use the actual axes, including empty rows and shared-axis curves."""
+        self._outline.dismiss()
         if not self.enabled:
             return
         self._offset_anchor = anchor or self.anchor()
@@ -154,6 +188,21 @@ class SubplotViewport(_CanvasBackref):
             rows.append(SubplotRow(identity, keys, tuple(k for k, visible in curves if visible)))
         self.rows = tuple(rows)
 
+    def reveal(self, handle):
+        """Keep a fully visible row still. Center clipped rows within scroll limits."""
+        box = handle.view_box.sceneBoundingRect()
+        if self._band:
+            self.bar.reset_gesture()
+            top, height = self.bar.value(), self.bar.pageStep()
+            if box.top() < top - 1 or box.bottom() > top + height + 1:
+                self.bar.setValue(round(box.center().y() - height / 2))
+        rect = self._glw.mapFromScene(box).boundingRect()
+        bounds = self.host_rect() or self._glw.viewport().rect()
+        self._outline.flash(rect.intersected(bounds))
+
+    def has_navigation_chrome(self):
+        return bool(self._band) or self._outline.isVisible()
+
     def _on_resize(self):
         # GraphicsView.resizeEvent resets both the scene rect and the central
         # widget. Reapply the viewport before the first exposed frame.
@@ -163,6 +212,7 @@ class SubplotViewport(_CanvasBackref):
                 self._fit_subplot_badges()
 
     def layout(self):
+        self._outline.dismiss()
         if not self.enabled or not self.rows:
             return
         view = self._glw
@@ -230,6 +280,7 @@ class SubplotViewport(_CanvasBackref):
 
     def _scroll(self, value):
         if self._band:
+            self._outline.dismiss()
             self._cursor.cancel_pending_hover()
             self._move_scene()
             self._select_rows(moving=True)

@@ -243,3 +243,55 @@ def test_drop_into_fixed_axis_uses_real_viewport(qapp, qtbot, loaded_csv):
     _, drop = _drop_on(qapp, chart._glw.viewport(), mime, rect.center())
     assert drop.isAccepted()
     assert window._custom_xaxis_spec.channel == "speed"
+
+
+def test_locate_uses_real_sources_and_visible_group_members(canvas, qapp):
+    from PyQt5.QtGui import QImage
+
+    def signal(fid, channel, **meta):
+        ref = dict(kind="channel", fid=fid, channel=channel)
+        return row(f"[same] {channel}", fid, appearance_ref=ref, **meta)
+
+    data = [signal("a", "torque"), signal("a", "angle", axis_group=7),
+            signal("b", "torque", axis_group=7), signal("b", "hidden", visible=False)]
+    canvas.plot_channels(data, mode="subplot")
+    qapp.processEvents()
+    view = canvas._subplot_viewport
+    screen = canvas.grab().toImage()
+    base = canvas.grab_pixmap().toImage().convertToFormat(QImage.Format_RGB32)
+    assert not canvas.locate_waveform("b", "hidden")
+    assert not canvas.locate_waveform("b", "angle")
+    assert canvas.locate_waveform("a", "torque")
+    first = view._outline.geometry()
+    assert canvas.grab().toImage().copy(first) != screen.copy(first)
+    # The graphics widget and its outer canvas use different QImage formats.
+    assert canvas.grab_pixmap().toImage().convertToFormat(QImage.Format_RGB32) == base
+    assert canvas.locate_waveform("b", "torque")
+    second = view._outline.geometry()
+    assert first.bottom() < second.top()
+    assert canvas.locate_waveform("a", "angle")
+    assert view._outline.geometry() == second
+    canvas.clear()
+    assert not view._outline.isVisible()
+
+
+def test_locate_when_only_filtered_companion_is_visible(canvas):
+    canvas.plot_channels([
+        row("speed", visible=False, appearance_ref=dict(kind="channel", fid="file", channel="speed")),
+        row("filtered", companion_of="speed",
+            appearance_ref=dict(kind="companion", fid="file", channel="speed")),
+    ], mode="subplot")
+    assert canvas.locate_waveform("file", "speed")
+    assert not canvas.locate_waveform("file", "filtered")
+
+
+def test_locate_partial_row_centers_and_manual_scroll_clears_outline(canvas):
+    rows = [row(str(i), appearance_ref=dict(kind="channel", fid="file", channel=str(i)))
+            for i in range(18)]
+    canvas.plot_channels(rows, mode="subplot")
+    view = canvas._subplot_viewport
+    view.bar.setValue(round(view.row_height * 6.6))
+    assert canvas.locate_waveform("file", "6")
+    assert abs(view._outline.geometry().center().y() - view.bar.height() / 2) <= 2
+    view.bar.setValue(view.bar.value() + 10)
+    assert not view._outline.isVisible()

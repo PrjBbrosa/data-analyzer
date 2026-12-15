@@ -180,3 +180,70 @@ def test_close_reorder_and_reopen_do_not_reuse_scroll_position(
     assert manager.get(0).view_id == before
     assert canvas._subplot_viewport.bar.maximum() > 0
     assert canvas._subplot_viewport.bar.value() == 0
+
+
+def _locate_menu(window, monkeypatch, qapp, index, *, extra=None):
+    from PyQt5.QtWidgets import QMenu
+    from tests.ui.test_channel_name_copy import _open_menu
+
+    widget = window.channel_list
+    root = widget._file_items[next(iter(window.files))]
+    root.setExpanded(True)
+    item = root.child(index)
+    widget.tree.setCurrentItem(item)
+    if extra is not None:
+        root.child(extra).setSelected(True)
+    labels = []
+
+    def choose(menu, *_args):
+        labels.extend(a.text() for a in menu.actions())
+        return next((a for a in menu.actions() if a.text() == "定位到波形" and a.isEnabled()), None)
+
+    monkeypatch.setattr(QMenu, "exec_", choose)
+    _open_menu(window.navigator, item, qapp)
+    return labels
+
+
+def test_locate_menu_reveals_actual_row_without_editing_view(window, monkeypatch, qapp, qtbot):
+    canvas = window.canvas_time
+    view = canvas._subplot_viewport
+    checked = _checked_pairs(window)
+    window.navigator.set_checked_channels(checked[1:4] + checked[6:])
+    window._ch_changed()
+    qapp.processEvents()
+    original = _checked_pairs(window)
+    bounds = [(h, h.get_xlim(), h.get_ylim()) for h in canvas.axes_list]
+    assert "定位到波形" in _locate_menu(window, monkeypatch, qapp, 12)
+    assert view.bar.value() == view.bar.maximum() > 0
+    assert view._outline.isVisible()
+    rect = canvas._glw.mapFromScene(canvas.axes_list[-1].view_box.sceneBoundingRect()).boundingRect()
+    assert rect.contains(view._outline.geometry().center())
+    assert _checked_pairs(window) == original
+    assert bounds == [(h, h.get_xlim(), h.get_ylim()) for h in canvas.axes_list]
+    assert "定位到波形" not in _locate_menu(window, monkeypatch, qapp, 0)
+    assert "定位到波形" not in _locate_menu(window, monkeypatch, qapp, 12, extra=11)
+    old = view.bar.value()
+    _locate_menu(window, monkeypatch, qapp, 11)
+    assert view.bar.value() == old
+    qtbot.waitUntil(lambda: not view._outline.isVisible(), timeout=1800)
+
+
+def test_locate_menu_uses_focused_pane_and_only_time_subplots(window, qapp, monkeypatch):
+    stack = window.chart_stack
+    window._on_view_duplicate(0)
+    window._switch_view(0)
+    window.view_manager.set_split(1)
+    stack.set_focused_card(stack._secondary_card)
+    qapp.processEvents()
+    right = stack.secondary_canvas()._subplot_viewport
+    assert "定位到波形" in _locate_menu(window, monkeypatch, qapp, 12)
+    assert right.bar.value() == right.bar.maximum() > 0
+    assert window.canvas_time._subplot_viewport.bar.value() == 0
+    monkeypatch.setattr(window, "_confirm_overlay_risk", lambda _risk: True)
+    stack._secondary_card.set_plot_mode("overlay")
+    qapp.processEvents()
+    assert stack.secondary_canvas()._overlay_mode
+    assert "定位到波形" not in _locate_menu(window, monkeypatch, qapp, 12)
+    assert not right._outline.isVisible()
+    stack.set_mode("fft")
+    assert "定位到波形" not in _locate_menu(window, monkeypatch, qapp, 12)

@@ -1024,8 +1024,8 @@ class Renderer(_CanvasBackref):
         def _grab_first_good():
             # Never hide the rail for a grab: hideEvent would release an
             # active drag and reset wheel routing during an automatic preview.
-            position = getattr(self._c, "subplot_capture_position", None)
-            if callable(position) and position() is not None:
+            view = getattr(self._c, "_subplot_viewport", None)
+            if view is not None and view.has_navigation_chrome():
                 targets = (self._glw,)
             else:
                 targets = (self._c, getattr(self, "_glw", None))

@@ -1144,6 +1144,7 @@ class MultiFileChannelWidget(QWidget):
         # time-domain-specific.
         self._time_channel_visibility_available = True
         self._projection_role = "time"
+        self._waveform_locator = None
         self._channel_checks_editable = True
         # Cache of the (role, checks_editable, visibility_available) tuple
         # last fully replayed to chrome/icons by ``set_projection_role``.
@@ -2646,6 +2647,10 @@ class MultiFileChannelWidget(QWidget):
         self._update_config_context()
         self.channels_changed.emit()
 
+    def set_waveform_locator(self, locator):
+        """Ask the owning window about the focused plot when the menu opens."""
+        self._waveform_locator = locator
+
     def _on_context_menu(self, pos):
         """Right-click channel actions, including single-channel name copy.
 
@@ -2678,6 +2683,12 @@ class MultiFileChannelWidget(QWidget):
             | Qt.NoDropShadowWindowHint
         )
         menu.setAttribute(Qt.WA_TranslucentBackground, True)
+        act_locate = None
+        if (len(sel_keys) == 1 and self._projection_role == "time"
+                and item.checkState(0) == Qt.Checked and (fid, ch) not in self._hidden_channels
+                and self._waveform_locator is not None
+                and self._waveform_locator(fid, ch, check_only=True)):
+            act_locate = menu.addAction("定位到波形")
         act_copy_name = menu.addAction("复制通道名") if len(sel_keys) == 1 else None
         act_primary = menu.addAction("设为左轴") if len(sel_keys) == 1 else None
         act_merge = menu.addAction("合并为共轴") if can_merge else None
@@ -2694,7 +2705,9 @@ class MultiFileChannelWidget(QWidget):
         chosen = menu.exec_(self.tree.viewport().mapToGlobal(pos))
         if chosen is None:
             return
-        if act_copy_name is not None and chosen is act_copy_name:
+        if act_locate is not None and chosen is act_locate:
+            self._waveform_locator(fid, ch)
+        elif act_copy_name is not None and chosen is act_copy_name:
             QApplication.clipboard().setText(str(ch))
         elif act_primary is not None and chosen is act_primary:
             self.primary_channel_requested.emit(fid, ch)

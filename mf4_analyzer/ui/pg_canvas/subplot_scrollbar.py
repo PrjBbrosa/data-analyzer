@@ -26,6 +26,7 @@ class SubplotScrollBar(QScrollBar):
         self.setFocusPolicy(Qt.NoFocus)
         self.setAccessibleName("上下浏览分屏波形")
         self.setContextMenuPolicy(Qt.NoContextMenu)
+        self._space_down = False
         self._surface = None
         self._plot_pos = None
         self._last_wheel = 0.0
@@ -33,6 +34,7 @@ class SubplotScrollBar(QScrollBar):
         self.hide()
 
     def reset_gesture(self):
+        self._space_down = False
         self._surface = None
         self._plot_pos = None
         self._remainder = 0.0
@@ -140,10 +142,22 @@ class SubplotScrollBar(QScrollBar):
             return self._route_wheel(event, on_rail=False)
         if kind in (QEvent.FocusOut, QEvent.WindowDeactivate):
             self.reset_gesture()
-        if (kind == QEvent.KeyPress and event.modifiers() == Qt.NoModifier
-                and event.key() in (Qt.Key_PageUp, Qt.Key_PageDown)
-                and QApplication.focusWidget() in self._targets()
-                and QApplication.activePopupWidget() is None):
+        if kind == QEvent.KeyRelease and event.key() == Qt.Key_Space and self._space_down:
+            # Keep the wheel owner until ScrollEnd, including trackpad inertia.
+            if not event.isAutoRepeat():
+                self._space_down = False
+            event.accept()
+            return True
+        if (kind != QEvent.KeyPress or event.modifiers() != Qt.NoModifier
+                or QApplication.focusWidget() not in self._targets()
+                or QApplication.activePopupWidget() is not None):
+            return False
+        if event.key() == Qt.Key_Space:
+            if not event.isAutoRepeat():
+                self._space_down = True
+            event.accept()
+            return True
+        if event.key() in (Qt.Key_PageUp, Qt.Key_PageDown):
             self._page(1 if event.key() == Qt.Key_PageDown else -1)
             event.accept()
             return True
@@ -167,13 +181,26 @@ class SubplotScrollBar(QScrollBar):
             )
 
     def _route_wheel(self, event, *, on_rail):
-        """Lock each gesture to the rail, X band or plot until its final event."""
+        """Lock trackpad gestures to the action selected at their start."""
         phase = event.phase()
         now = time.monotonic()
         on_axis = not on_rail and event.pos().y() >= self.height()
+        surface = "rail" if on_rail else "axis" if on_axis else "plot"
+        if surface == "plot" and self._space_down and not (event.modifiers() or event.buttons()):
+            surface = "space"
+        dy = event.pixelDelta().y()
+        angle = event.angleDelta().y()
+        # Mouse notches have no phases. Respond to a key change on the next
+        # notch, but keep an unphased pixel tail scrolling after Space is up.
+        key_change = (
+            (self._surface == "plot" and surface == "space")
+            or (self._surface == "space" and surface == "plot"
+                and (event.modifiers() or (angle and not dy)))
+        )
         if (self._surface is None or phase == Qt.ScrollBegin
-                or (phase == Qt.NoScrollPhase and now - self._last_wheel > self._WHEEL_GAP)):
-            self._surface = "rail" if on_rail else "axis" if on_axis else "plot"
+                or (phase == Qt.NoScrollPhase
+                    and (key_change or now - self._last_wheel > self._WHEEL_GAP))):
+            self._surface = surface
             self._remainder = 0.0
         if not (on_rail or on_axis):
             self._plot_pos = event.pos()
@@ -181,13 +208,12 @@ class SubplotScrollBar(QScrollBar):
         owner = self._surface
         if phase == Qt.ScrollEnd:
             self._surface = None
-        dy = event.pixelDelta().y()
-        angle = event.angleDelta().y()
+        browsing = owner in ("rail", "space")
         if (not (dy or angle) or self.isSliderDown()
-                or ((on_rail or owner == "rail") and (event.modifiers() or event.buttons()))):
+                or ((on_rail or browsing) and (event.modifiers() or event.buttons()))):
             event.accept()
             return True
-        if owner == "rail":
+        if browsing:
             step = dy or angle * self.singleStep() / 120.0
             distance = self._remainder - step
             pixels = round(distance)

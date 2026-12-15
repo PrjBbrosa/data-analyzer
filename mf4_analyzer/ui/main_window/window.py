@@ -1506,6 +1506,7 @@ class MainWindow(
         self.navigator.channel_config_selection_changed.connect(
             self._on_channel_config_selection_changed
         )
+        self.channel_list.set_waveform_locator(self._locate_waveform)
         self.navigator.primary_channel_requested.connect(
             self._on_primary_channel_requested
         )
@@ -2598,6 +2599,15 @@ class MainWindow(
         finally:
             if cur_xlim is not None:
                 self._safe_restore_primary_xlim(cur_xlim)
+
+    def _locate_waveform(self, fid, ch, *, check_only=False):
+        stack = self.chart_stack
+        if stack.current_mode() != "time":
+            return False
+        canvas = stack.focused_canvas()
+        if stack.plot_mode_for_canvas(canvas) != "subplot":
+            return False
+        return canvas.locate_waveform(fid, ch, check_only=check_only)
 
     def _on_primary_channel_requested(self, fid, ch):
         """User picked 设为左轴 on a channel. Make it the overlay primary

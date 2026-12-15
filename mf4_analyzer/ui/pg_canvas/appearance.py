@@ -235,6 +235,16 @@ class AppearanceManager(_CanvasBackref):
             return self._unavailable(target.reason or REASON_MISSING_IDENTITY)
         return target
 
+    def visible_waveform_handle(self, fid, channel):
+        """Resolve the original source even when only its filtered curve is shown."""
+        source = (str(fid), str(channel))
+        for key, _, (handle, line) in self._channel_lines.composite_items():
+            ref = self._identities.get(key)
+            if (ref is not None and ref.kind in (KIND_CHANNEL, KIND_COMPANION)
+                    and (ref.fid, ref.channel) == source and line.plot_data_item.isVisible()):
+                return handle
+        return None
+
     def companion_source_key(self, curve_key):
         """Return the companion's exact ``(fid, channel)`` source, or None."""
         if curve_key is None:

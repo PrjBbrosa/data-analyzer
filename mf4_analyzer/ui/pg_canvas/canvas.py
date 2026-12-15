@@ -1429,6 +1429,17 @@ class TimeDomainCanvasPG(QWidget):
     def cursor_data_revision(self):
         return self._cursor._cursor_data_revision
 
+    def locate_waveform(self, fid, channel, *, check_only=False):
+        view = self._subplot_viewport
+        if not view.rows:
+            return False
+        handle = self._appearance.visible_waveform_handle(fid, channel)
+        if handle is None or handle not in self.axes_list:
+            return False
+        if not check_only:
+            view.reveal(handle)
+        return True
+
     def subplot_cursor_keys(self):
         return self._subplot_viewport.cursor_keys()
 
