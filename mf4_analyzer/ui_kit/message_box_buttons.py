@@ -8,7 +8,9 @@ accent while keeping cancel/no buttons neutral.
 from PyQt5.QtCore import QEvent, QObject
 from PyQt5.QtWidgets import QMessageBox, QPushButton
 
+from .application_events import install_application_event_filter
 
+_ROLE_EVENTS = (QEvent.Polish, QEvent.Show, QEvent.ChildAdded)
 _DANGER_WORDS = (
     "删除",
     "移除",
@@ -125,7 +127,7 @@ def fit_message_box_buttons_to_text(box, *, content_slack: int = 8):
 
 class _MessageBoxButtonRoleFilter(QObject):
     def eventFilter(self, obj, event):  # noqa: N802
-        if event.type() in (QEvent.Polish, QEvent.Show, QEvent.ChildAdded):
+        if event.type() in _ROLE_EVENTS:
             if isinstance(obj, QMessageBox):
                 prepare_message_box_buttons(obj)
         return False
@@ -139,6 +141,6 @@ def install_message_box_button_roles(app):
     if _filter_ref:
         return _filter_ref[0]
     filt = _MessageBoxButtonRoleFilter(app)
-    app.installEventFilter(filt)
+    install_application_event_filter(app, filt, _ROLE_EVENTS)
     _filter_ref.append(filt)
     return filt

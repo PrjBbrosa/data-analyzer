@@ -11,12 +11,14 @@ from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtGui import QColor, QPalette
 from PyQt5.QtWidgets import QComboBox, QFrame
 
+from .application_events import install_application_event_filter
 from .popup_shell import apply_popup_shell
 from .themes.active import CONTROL_ROLE_COLORS, SURFACE_COLORS
 from .theme_paint import theme_text
 
 
 _MAX_QWIDGET_SIZE = 16777215
+_POPUP_PREPARE_EVENTS = (QEvent.Polish, QEvent.Show, QEvent.MouseButtonPress, QEvent.FocusIn)
 
 def _popup_view_qss():
     return f"""
@@ -195,12 +197,7 @@ class _ComboPopupShellFilter(QObject):
 
     def eventFilter(self, obj, event):
         event_type = event.type()
-        if event_type in (
-            QEvent.Polish,
-            QEvent.Show,
-            QEvent.MouseButtonPress,
-            QEvent.FocusIn,
-        ):
+        if event_type in _POPUP_PREPARE_EVENTS:
             if isinstance(obj, QComboBox):
                 prepare_combo_popup(obj)
         if event_type == QEvent.Show:
@@ -218,6 +215,6 @@ def install_combo_popup_shell(app):
     if _filter_ref:
         return _filter_ref[0]
     filt = _ComboPopupShellFilter(app)
-    app.installEventFilter(filt)
+    install_application_event_filter(app, filt, _POPUP_PREPARE_EVENTS)
     _filter_ref.append(filt)
     return filt

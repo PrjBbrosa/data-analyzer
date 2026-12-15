@@ -19,6 +19,8 @@ from typing import Callable, Optional
 from PyQt5.QtCore import QEvent, QObject, QTimer, Qt
 from PyQt5.QtWidgets import QApplication
 
+from ...ui_kit.application_events import install_application_event_filter, remove_application_event_filter
+
 logger = logging.getLogger(__name__)
 
 ENV_DISABLE_IDLE_PRELOAD = "TRACELAB_DISABLE_IDLE_PRELOAD"
@@ -29,6 +31,8 @@ INPUT_QUIET_MS = 200
 STEP_GAP_MS = 25
 # First kick after the window has had a chance to paint / accept input.
 START_DELAY_MS = 0
+_ACTIVITY_EVENTS = (QEvent.KeyPress, QEvent.KeyRelease, QEvent.MouseButtonPress,
+                    QEvent.MouseButtonDblClick, QEvent.Wheel, QEvent.TabletPress)
 
 
 def _env_truthy(name: str) -> bool:
@@ -175,14 +179,7 @@ class StartupCoordinator(QObject):
         if self._closed:
             return False
         et = event.type()
-        if et in (
-            QEvent.KeyPress,
-            QEvent.KeyRelease,
-            QEvent.MouseButtonPress,
-            QEvent.MouseButtonDblClick,
-            QEvent.Wheel,
-            QEvent.TabletPress,
-        ):
+        if et in _ACTIVITY_EVENTS:
             self.note_activity()
         elif et == QEvent.MouseMove:
             buttons = getattr(event, "buttons", None)
@@ -197,7 +194,7 @@ class StartupCoordinator(QObject):
         app = QApplication.instance()
         if app is None:
             return
-        app.installEventFilter(self)
+        install_application_event_filter(app, self, (*_ACTIVITY_EVENTS, QEvent.MouseMove))
         self._app_filter_installed = True
 
     def _remove_activity_filter(self) -> None:
@@ -205,7 +202,7 @@ class StartupCoordinator(QObject):
             return
         app = QApplication.instance()
         if app is not None:
-            app.removeEventFilter(self)
+            remove_application_event_filter(app, self)
         self._app_filter_installed = False
 
     def _enqueue(self, section: str, *, front: bool) -> None:

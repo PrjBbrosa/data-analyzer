@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from .application_events import install_application_event_filter
 from .dialog_geometry import (
     FrameInsets,
     IntRect,
@@ -231,6 +232,9 @@ class _GlassTooltipPopup(QWidget):
         p.drawPath(path)
 
 
+_TOOLTIP_DISMISS_EVENTS = (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide)
+
+
 class _TooltipEventFilter(QObject):
     """Application-level glass tooltips, with keyboard access for emphasized triggers."""
 
@@ -263,7 +267,7 @@ class _TooltipEventFilter(QObject):
                 )
                 return etype == QEvent.ToolTip  # suppress native tooltip only
 
-        elif etype in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide) or (
+        elif etype in _TOOLTIP_DISMISS_EVENTS or (
             etype == QEvent.FocusOut and watched.property(EMPHASIZED_TOOLTIP_PROPERTY)
         ):
             popup = _GlassTooltipPopup.existing()
@@ -317,4 +321,6 @@ def install_glass_tooltips(app=None):
         raise RuntimeError("QApplication must exist before install_glass_tooltips()")
     _install_tooltip_wake_policy(target)
     _filter = _TooltipEventFilter()
-    target.installEventFilter(_filter)
+    install_application_event_filter(
+        target, _filter, (QEvent.ToolTip, QEvent.FocusIn, QEvent.FocusOut, *_TOOLTIP_DISMISS_EVENTS),
+    )

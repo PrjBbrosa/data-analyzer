@@ -11,6 +11,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PyQt5.QtGui import QCursor, QKeyEvent
 from PyQt5.QtWidgets import QApplication, QWidget
 
+from ....ui_kit.application_events import install_application_event_filter, remove_application_event_filter
 from ...pg_canvas.frf_canvas import PgFrfCanvas
 from ...pg_canvas.heatmap_canvas import PgHeatmapCanvas
 from ...pg_canvas.line_canvas import PgLineCanvas
@@ -76,7 +77,7 @@ class PinKeyRouter(QObject):
         app = QApplication.instance()
         if app is None:
             return
-        app.installEventFilter(self)
+        install_application_event_filter(app, self, _KEY_EVENTS)
         self._filter_installed = True
 
     def remove_application_filter(self) -> None:
@@ -85,7 +86,7 @@ class PinKeyRouter(QObject):
         app = QApplication.instance()
         if app is not None:
             try:
-                app.removeEventFilter(self)
+                remove_application_event_filter(app, self)
             except RuntimeError:
                 pass
         self._filter_installed = False

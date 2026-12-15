@@ -1,5 +1,6 @@
 """Prepare and install the shared Analyzer and Cockpit stylesheet."""
 import re
+from time import perf_counter
 
 from PyQt5.QtGui import QPalette
 
@@ -65,11 +66,21 @@ def prepare_stylesheet():
             build_app_palette(palette) if palette is not None else None)
 
 
-def apply_stylesheet(app, prepared, *, restore_palette=False):
+def apply_stylesheet(app, prepared, *, restore_palette=False, reinstall=False):
     template, stylesheet, palette = prepared
+    start = perf_counter()
     if palette is not None:
         app.setPalette(palette)
     elif restore_palette:
         app.setPalette(app._tracelab_fusion_palette)
+    palette_end = perf_counter()
+    if reinstall:
+        # Qt 5 repolishes cached objects and recursively revisits their
+        # descendants when replacing a nonempty global sheet. Clearing it
+        # first makes Qt use its style installation path instead.
+        app.setStyleSheet("")
+    clear_end = perf_counter()
     app.setStyleSheet(stylesheet)
+    install_end = perf_counter()
     record_qss_identity(app, template)
+    return palette_end - start, clear_end - palette_end, install_end - clear_end

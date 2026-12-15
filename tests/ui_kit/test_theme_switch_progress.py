@@ -6,9 +6,17 @@ import sys
 
 
 def test_a_failing_progress_callback_is_logged_and_the_switch_completes(tmp_path):
+    _run_subprocess(tmp_path, "progress")
+
+
+def test_windows_reinstalls_the_stylesheet_and_restores_it_after_failure(tmp_path):
+    _run_subprocess(tmp_path, "windows")
+
+
+def _run_subprocess(tmp_path, case):
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", TRACELAB_THEME="precision_light",
                PYTHONPATH=str(Path(__file__).resolve().parents[2]))
-    result = subprocess.run([sys.executable, __file__, str(tmp_path)], env=env,
+    result = subprocess.run([sys.executable, __file__, str(tmp_path), case], env=env,
                             capture_output=True, text=True, timeout=90)
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -56,5 +64,106 @@ def _run(root):
     assert switch_theme(app, "graphite") is True
 
 
+def _run_windows(root):
+    from unittest.mock import patch
+
+    from PyQt5.QtCore import Qt, QVariantAnimation
+    from PyQt5.QtGui import QPalette
+    from PyQt5.QtWidgets import QApplication, QToolBar, QWidget
+
+    from mf4_analyzer import theme_choice
+    from mf4_analyzer.ui_kit import theme_runtime
+    from mf4_analyzer.ui_kit.layout_diagnostics import qss_identity
+    from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
+    from mf4_analyzer.ui_kit.theme_toggle import _ThemeVeil, make_theme_toggle_button
+    from mf4_analyzer.ui_kit.themes.active import theme_id
+    from scripts.capture_qss_offscreen_baseline import _isolate_qsettings
+
+    app = QApplication([])
+    app.setStyle("Fusion")
+    _isolate_qsettings(root)
+    real_set_sheet = app.setStyleSheet
+    real_set_palette = app.setPalette
+    calls = []
+    frames = []
+    failed_target = None
+
+    def set_sheet(sheet):
+        calls.append(("sheet", sheet))
+        if failed_target is not None and sheet == failed_target:
+            assert app.styleSheet() == ""
+            raise RuntimeError("target stylesheet failed after clearing")
+        real_set_sheet(sheet)
+
+    def set_palette(palette):
+        calls.append(("palette", QPalette(palette)))
+        real_set_palette(palette)
+
+    with (patch.object(app, "platformName", return_value="windows") as platform,
+          patch.object(app, "setStyleSheet", side_effect=set_sheet),
+          patch.object(app, "setPalette", side_effect=set_palette),
+          patch.object(theme_runtime, "apply_native_frame", side_effect=lambda _app: frames.append(theme_id()))):
+        load_stylesheet(app)
+        light_sheet = app.styleSheet()
+        assert calls == [("sheet", light_sheet)]
+
+        window = QWidget()
+        window.resize(540, 380)
+        toolbar = QToolBar(window)
+        button = make_theme_toggle_button(toolbar)
+        toolbar.addWidget(button)
+        window.show()
+        calls.clear()
+
+        progress = []
+        assert theme_runtime.switch_theme(app, "graphite", progress=progress.append) is True
+        graphite_sheet = app.styleSheet()
+        graphite_palette = QPalette(app.palette())
+        graphite_identity = qss_identity()
+        assert calls == [("palette", graphite_palette), ("sheet", ""), ("sheet", graphite_sheet)]
+        assert frames == ["graphite"]
+        assert progress[0] == 0 and progress[-1] == 1 and progress == sorted(progress)
+
+        calls.clear()
+        failed_target = light_sheet
+        try:
+            button._switch()
+        except RuntimeError as error:
+            assert str(error) == "target stylesheet failed after clearing"
+        else:
+            raise AssertionError("Expected the stylesheet failure to propagate")
+        assert calls == [("palette", app._tracelab_fusion_palette), ("sheet", ""),
+                         ("sheet", light_sheet), ("palette", graphite_palette),
+                         ("sheet", graphite_sheet)]
+        assert theme_id() == theme_choice.active_theme_name() == "graphite"
+        assert theme_choice.read_theme_preference() == "graphite"
+        assert frames == ["graphite", "precision_light", "graphite"]
+        assert app.styleSheet() == graphite_sheet
+        assert app.palette() == graphite_palette
+        assert qss_identity() == graphite_identity
+        assert app.overrideCursor() is None and button.isEnabled()
+        assert all(not veil.isVisible() for veil in window.findChildren(_ThemeVeil))
+
+        veil = _ThemeVeil(window, "precision_light")
+        card = veil.card_rect().toAlignedRect()
+        with patch.object(QApplication, "platformName", return_value="windows"):
+            veil.fade()
+        assert veil.geometry() == card
+        assert veil._frame.isNull()
+        assert not veil.testAttribute(Qt.WA_OpaquePaintEvent)
+        animation = veil.findChild(QVariantAnimation)
+        assert animation.duration() == 100
+        assert veil.graphicsEffect() is None
+        animation.stop()
+        veil.hide()
+        veil.deleteLater()
+
+        failed_target = None
+        platform.return_value = "offscreen"
+        calls.clear()
+        assert theme_runtime.switch_theme(app, "precision_light") is True
+        assert calls == [("palette", app._tracelab_fusion_palette), ("sheet", light_sheet)]
+
+
 if __name__ == "__main__":
-    _run(Path(sys.argv[1]))
+    {"progress": _run, "windows": _run_windows}[sys.argv[2]](Path(sys.argv[1]))

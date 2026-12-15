@@ -15,6 +15,7 @@ import logging
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtGui import QGuiApplication
 
+from .application_events import install_application_event_filter
 from .themes import active
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
@@ -194,7 +195,7 @@ def install_native_frame(app, *, platform=None, api=None):
     if name == "windows" and not _filter_ref:
         api = api or _windows_api()
         filt = _NativeFrameFilter(app, api)
-        app.installEventFilter(filt)
+        install_application_event_filter(app, filt, (QEvent.Show,))
         _filter_ref.append(filt)
     apply_native_frame(app, platform=name, api=api)
     return _filter_ref[0] if _filter_ref else None

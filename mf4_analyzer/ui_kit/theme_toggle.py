@@ -1,7 +1,7 @@
 """Toolbar action for switching the running application theme."""
 
-from PyQt5.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt
-from PyQt5.QtGui import QColor, QFont, QPainter, QPen
+from PyQt5.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, QVariantAnimation
+from PyQt5.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication, QGraphicsOpacityEffect, QToolButton, QWidget
 
 from .. import theme_choice
@@ -31,6 +31,7 @@ class _ThemeVeil(QWidget):
         self._frame = frame
         self._message = switching_message(target)
         self._fraction = 0.0
+        self._card_opacity = 1.0
         self._font = QFont(window.font())
         self._colors = {
             "card": QColor(SURFACE_COLORS["SURFACE_PANEL_BG"]),
@@ -71,6 +72,7 @@ class _ThemeVeil(QWidget):
         colors = self._colors
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self._frame)
+        painter.setOpacity(self._card_opacity)
         painter.setRenderHint(QPainter.Antialiasing)
         card = self.card_rect()
         painter.setPen(QPen(colors["edge"], 1))
@@ -95,12 +97,28 @@ class _ThemeVeil(QWidget):
             painter.drawRoundedRect(filled, 3, 3)
         painter.end()
 
+    def _set_card_opacity(self, opacity):
+        self._card_opacity = opacity
+        self.update()
+
     def fade(self):
-        effect = QGraphicsOpacityEffect(self)
-        effect.setOpacity(1)
-        self.setGraphicsEffect(effect)
-        animation = QPropertyAnimation(effect, b"opacity", self)
-        animation.setDuration(150)
+        if QApplication.platformName() == "windows":
+            # The new frame is ready. Reveal it immediately and animate the
+            # small progress card, avoiding a full-window opacity layer on
+            # every frame of the fade.
+            card = self.card_rect().toAlignedRect()
+            self._frame = QPixmap()
+            self.setAttribute(Qt.WA_OpaquePaintEvent, False)
+            self.setGeometry(card)
+            animation = QVariantAnimation(self)
+            animation.valueChanged.connect(self._set_card_opacity)
+            animation.setDuration(100)
+        else:
+            effect = QGraphicsOpacityEffect(self)
+            effect.setOpacity(1)
+            self.setGraphicsEffect(effect)
+            animation = QPropertyAnimation(effect, b"opacity", self)
+            animation.setDuration(150)
         animation.setStartValue(1.0)
         animation.setEndValue(0.0)
         animation.setEasingCurve(QEasingCurve.OutCubic)

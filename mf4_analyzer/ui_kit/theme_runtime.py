@@ -7,6 +7,7 @@ from time import perf_counter
 
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, QThread, Qt
+from PyQt5.QtGui import QPalette
 from PyQt5.QtWidgets import QApplication, QComboBox, QMenu, QToolTip
 
 from .. import theme_choice
@@ -67,11 +68,10 @@ _HEARTBEAT_SAMPLES = 200
 
 
 class _SheetHeartbeat(QObject):
-    """Report progress from inside ``app.setStyleSheet``.
+    """Report progress while Qt clears and/or installs the stylesheet.
 
-    Qt repolishes every widget inside that single call and sends each one
-    events synchronously, so a filter on a sample of widgets gets control
-    regularly along the way. It only reports; it never consumes an event.
+    Qt sends widget events synchronously during style changes. A filter
+    on a sample of widgets reports periodically without consuming events.
     """
 
     def __init__(self, progress, expected_s):
@@ -129,7 +129,7 @@ def _refresh_widgets(widgets, progress):
     return refreshed
 
 
-def _apply_sheet(app, prepared, progress):
+def _apply_sheet(app, prepared, progress, *, reinstall):
     global _sheet_estimate_s
     # Hold a Python wrapper for every widget across the repolish. Python event
     # filters see the events it sends to each widget; for a widget with no
@@ -145,7 +145,7 @@ def _apply_sheet(app, prepared, progress):
             widget.installEventFilter(heartbeat)
     start = perf_counter()
     try:
-        apply_stylesheet(app, prepared, restore_palette=True)
+        phases = apply_stylesheet(app, prepared, restore_palette=True, reinstall=reinstall)
     finally:
         if heartbeat is not None:
             for widget in sampled:
@@ -154,7 +154,7 @@ def _apply_sheet(app, prepared, progress):
             heartbeat.deleteLater()
         del widgets, sampled
     _sheet_estimate_s = perf_counter() - start
-    return _sheet_estimate_s
+    return _sheet_estimate_s, phases
 
 
 def switch_theme(app, name: str, *, progress=None) -> bool | None:
@@ -180,6 +180,9 @@ def switch_theme(app, name: str, *, progress=None) -> bool | None:
     try:
         reporter.report(0.0)
         _dismiss_transients(app)
+        previous_sheet = app.styleSheet() if app.platformName() == "windows" else ""
+        previous_palette = QPalette(app.palette()) if previous_sheet else None
+        prepare_start = perf_counter()
         try:
             _activate(name)
             prepared = prepare_stylesheet()
@@ -188,11 +191,24 @@ def switch_theme(app, name: str, *, progress=None) -> bool | None:
             # the live widgets still use, then let the resource error surface.
             _activate(previous)
             raise
+        prepare_s = perf_counter() - prepare_start
         # The OS-drawn frames first: the visible ones then change together
         # with the client area rather than after it.
-        apply_native_frame(app)
-        reporter.report(_SHEET_START)
-        sheet_s = _apply_sheet(app, prepared, reporter)
+        frame_start = perf_counter()
+        try:
+            apply_native_frame(app)
+            frame_s = perf_counter() - frame_start
+            reporter.report(_SHEET_START)
+            sheet_s, (palette_s, clear_s, install_s) = _apply_sheet(
+                app, prepared, reporter, reinstall=bool(previous_sheet),
+            )
+        except Exception:
+            if previous_sheet:
+                _activate(previous)
+                app.setPalette(previous_palette)
+                app.setStyleSheet(previous_sheet)
+                apply_native_frame(app)
+            raise
         reporter.report(_SHEET_END)
         # Parents can own child presentation, so finish those hooks before
         # notifying surfaces such as MainWindow that capture the final frame.
@@ -212,12 +228,17 @@ def switch_theme(app, name: str, *, progress=None) -> bool | None:
         finally:
             if collecting:
                 gc.enable()
+        save_start = perf_counter()
         saved = theme_choice.write_theme_preference(name)
+        save_s = perf_counter() - save_start
         reporter.report(1.0)
         _LOGGER.info("theme switched %s → %s in %.1f ms (sheet %.1f ms, hooks %.1f ms; "
-                     "%d widgets, saved=%s)",
+                     "%d widgets, saved=%s) "
+                     "[prepare %.1f ms, native frame %.1f ms, palette %.1f ms, "
+                     "clear %.1f ms, install %.1f ms, save %.1f ms]",
                      previous, name, (perf_counter() - start) * 1000, sheet_s * 1000,
-                     walk_s * 1000, refreshed, saved)
+                     walk_s * 1000, refreshed, saved, prepare_s * 1000, frame_s * 1000,
+                     palette_s * 1000, clear_s * 1000, install_s * 1000, save_s * 1000)
         return saved
     finally:
         _switching = False

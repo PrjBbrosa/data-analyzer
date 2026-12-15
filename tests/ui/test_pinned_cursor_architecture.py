@@ -287,8 +287,10 @@ def test_conftest_sentinel_uses_controller_filter_install_flag():
     assert "self._router.install_application_filter()" in controller_src
     assert "self._router.remove_application_filter()" in controller_src
     assert "app.installEventFilter(self)" not in controller_src
-    assert "app.installEventFilter(self)" in router_src
-    assert "app.removeEventFilter(self)" in router_src
+    assert "install_application_event_filter(" not in controller_src
+    assert "remove_application_event_filter(" not in controller_src
+    assert "install_application_event_filter(app, self, _KEY_EVENTS)" in router_src
+    assert "remove_application_event_filter(app, self)" in router_src
 
 
 def test_owner_state_splits_committed_logic_from_presentation_maps():
