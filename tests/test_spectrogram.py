@@ -20,6 +20,68 @@ import pytest
 
 from mf4_analyzer.signal.spectrogram import SpectrogramAnalyzer, SpectrogramParams
 
+
+@pytest.mark.parametrize("size", (2_000_000, 6_915_638))
+def test_budget_refusal_bounds_dtype_conversion_and_validation(size):
+    import tracemalloc
+
+    time_storage = np.empty(size * 2, dtype=np.float64)
+    time = time_storage[::2]
+    time[:] = np.arange(size, dtype=np.float64) / 16_000
+    signal = np.ones(size, dtype=np.int16)
+    params = SpectrogramParams(16_000, 8192, overlap=.8)
+
+    tracemalloc.start()
+    try:
+        with pytest.raises(ValueError, match="memory ceiling exceeded"):
+            SpectrogramAnalyzer.compute(signal, time, params, "input", max_amplitude_bytes=1)
+        _current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert peak <= 8 * 1024**2
+
+
+@pytest.mark.parametrize("offset", (65_535, 65_536, 65_537, 131_103))
+def test_chunked_validation_keeps_error_precedence_and_cross_boundary_spacing(offset):
+    signal = np.ones(131_104, dtype=np.int16)
+    time = np.arange(signal.size, dtype=float) / 1024
+    time[offset] = time[offset - 1]
+    params = SpectrogramParams(1024, 8192, overlap=.8)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        SpectrogramAnalyzer.compute(signal, time, params, "test", max_amplitude_bytes=1)
+
+    signal = signal.astype(np.float32)
+    time[offset] = np.inf
+    signal[-1] = np.nan
+    with pytest.raises(ValueError, match="signal 含 1 个"):
+        SpectrogramAnalyzer.compute(signal, time, params, "test", max_amplitude_bytes=1)
+    signal[-1] = 1
+    with pytest.raises(ValueError, match="time 含 1 个"):
+        SpectrogramAnalyzer.compute(signal, time, params, "test", max_amplitude_bytes=1)
+
+
+@pytest.mark.parametrize("factor", (.999, 1.001))
+def test_chunked_validation_matches_jitter_threshold_at_boundary(factor):
+    signal = np.ones(65_540)
+    time = np.arange(signal.size, dtype=float) / 1024
+    time[65_536:] += .001 / 1024 * factor
+    params = SpectrogramParams(1024, 8192, overlap=.8)
+    assert (np.max(np.abs(np.diff(time) - 1 / 1024)) * 1024 > .001) == (factor > 1)
+    with pytest.raises(ValueError, match="relative_jitter" if factor > 1 else "memory ceiling"):
+        SpectrogramAnalyzer.compute(signal, time, params, "test", max_amplitude_bytes=1)
+
+
+def test_budget_refusal_checks_cancellation_at_next_sample_block():
+    signal = np.ones(150_000)
+    time = np.arange(signal.size, dtype=float) / 1024
+    params = SpectrogramParams(1024, 8192, overlap=.8)
+    checks = iter((False, True))
+    with pytest.raises(RuntimeError, match="cancelled"):
+        SpectrogramAnalyzer.compute(
+            signal, time, params, "test", max_amplitude_bytes=1,
+            cancel_token=lambda: next(checks),
+        )
 # Product default float32 amplitude ceiling (64 MiB), asserted independently of
 # the private ``_MAX_AMPLITUDE_BYTES`` name so renaming cannot hide a change.
 _DEFAULT_AMPLITUDE_CEILING_BYTES = 64 * 1024 * 1024

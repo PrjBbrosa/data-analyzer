@@ -226,6 +226,7 @@ class _FakeWorker:
         self.progress = _FakeSignal()
         self.finished = _FakeSignal()
         self.failed = _FakeSignal()
+        self.skipped = _FakeSignal()
         self.cancelled = False
         self.__class__.instances.append(self)
 
@@ -478,3 +479,35 @@ def test_deferred_analysis_admission_follows_cancelled_generation(qtbot, service
     assert results == ["live"]
     assert skipped == [("denied", "memory")]
     assert service.progress_counts("fft_time") == (2, 2)
+
+
+def test_background_skip_uses_current_generation_and_completes_last_item(qtbot, service):
+    from mf4_analyzer.ui.analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
+
+    entered = threading.Event()
+    tick = threading.Event()
+    skipped = []
+    released = []
+
+    def skip_in_worker(worker):
+        entered.set()
+        while not worker.cancelled():
+            tick.wait(.01)
+        raise AnalysisJobSkipped("ignored")
+
+    def skip_replacement(_worker):
+        raise AnalysisJobSkipped("budget")
+
+    def capture_skip(_section, ctx, message):
+        skipped.append((ctx, message))
+
+    service.skipped.connect(capture_skip)
+    service.submit("fft_time", DeferredAnalysisJob(
+        lambda: (skip_in_worker, lambda: released.append("cancelled")),
+    ), "cancelled")
+    qtbot.waitUntil(entered.is_set)
+    service.submit("fft_time", skip_replacement, "replacement", replace=True)
+    qtbot.waitUntil(lambda: not service.is_busy("fft_time"))
+    assert skipped == [("replacement", "budget")]
+    assert released == ["cancelled"]
+    assert service.progress_counts("fft_time") == (1, 1)

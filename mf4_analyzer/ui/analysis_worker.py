@@ -16,10 +16,15 @@ from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot
 logger = logging.getLogger(__name__)
 
 
+class AnalysisJobSkipped(ValueError):
+    """An expected refusal during preflight or background validation."""
+
+
 class AnalysisComputeWorker(QObject):
     progress = pyqtSignal(int, int)
     finished = pyqtSignal(object)
     failed = pyqtSignal(str)
+    skipped = pyqtSignal(str)
 
     def __init__(self, job):
         """``job(worker) -> result``; raise to land in ``failed``."""
@@ -42,6 +47,8 @@ class AnalysisComputeWorker(QObject):
     def run(self):
         try:
             result = self._job(self)
+        except AnalysisJobSkipped as exc:
+            self.skipped.emit(str(exc))
         except Exception as exc:
             logger.exception("analysis compute job failed")
             self.failed.emit(str(exc))

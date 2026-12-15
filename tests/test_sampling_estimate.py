@@ -65,6 +65,17 @@ def test_gap_threshold_is_eight_median_intervals():
     assert se.estimate_sampling(over).gap_count == 1
 
 
+@pytest.mark.parametrize("size", (65_536, 65_537, 131_103))
+def test_bounded_rate_matches_sample_percentile_and_segment_mean(size):
+    rng = np.random.default_rng(119)
+    intervals = rng.uniform(.001, .002, size=size - 1)
+    intervals[65_534:65_537] = .06
+    time = np.concatenate(([25.0], 25.0 + np.cumsum(intervals)))
+    actual_intervals = np.diff(time)
+    expected = se.estimate_sampling(time)
+    actual = se.bounded_segment_mean(time, actual_intervals.min(), actual_intervals.max())
+    assert actual == (expected.fs, expected.gap_count)
+
 @pytest.mark.parametrize(
     "time",
     [

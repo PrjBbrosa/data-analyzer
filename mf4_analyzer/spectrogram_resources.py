@@ -81,8 +81,8 @@ class SpectrogramResources:
     def admit_compute(self, n_samples, params, *, auto_window=None,
                       peak_multiple=GUI_PEAK_MULTIPLE, output_bytes=0):
         estimate = estimate_spectrogram(n_samples, params.nfft, params.overlap)
-        # Validation can hold diff, subtract and abs arrays. Also reserve
-        # coordinates, frame starts and one FFT's working arrays.
+        # Keep headroom for admitted source conversion and clock rebuilding,
+        # along with coordinates, frame starts and one FFT's working arrays.
         scratch = n_samples * 24 + (estimate.frames + estimate.nfft) * 64
         fallback_peak = max(scratch + DEFAULT_MAX_AMPLITUDE_BYTES,
                             output_bytes + peak_multiple * DEFAULT_MAX_AMPLITUDE_BYTES)

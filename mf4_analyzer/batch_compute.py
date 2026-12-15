@@ -46,7 +46,7 @@ from .signal.fft import (
 )
 from .analysis_time_axis import analysis_rebuild_provenance
 from .io.file_data import time_axis_spacing_stats
-from .sampling_estimate import estimate_sampling
+from .sampling_estimate import SamplingEstimate, bounded_segment_mean, estimate_sampling
 from .signal.frf import (
     FrfCancelled,
     FrfParams,
@@ -89,7 +89,7 @@ class BatchFrfDataError(ValueError):
 class UniformTimeAxisResult:
     """Spectrogram-safe axis plus optional auto-rebuild provenance."""
 
-    time: np.ndarray
+    time: np.ndarray | None
     fs: float
     warnings: tuple[str, ...] = ()
     time_axis: dict[str, Any] | None = None
@@ -598,7 +598,7 @@ def suggest_fs_from_time_axis(time, fallback_fs):
     return float(estimated_fs(time, fallback=float(fallback_fs)))
 
 
-def uniform_time_axis_for_spectrogram(time, fs, length):
+def uniform_time_axis_for_spectrogram(time, fs, length, *, materialize=True, cancel_token=None):
     """Return a spectrogram-safe time axis, matching Fs, and audit warnings.
 
     Batch FFT-vs-Time mirrors the single-file UX: jittered MF4
@@ -610,9 +610,9 @@ def uniform_time_axis_for_spectrogram(time, fs, length):
     fs = float(fs)
     if time is None:
         return UniformTimeAxisResult(
-            np.arange(int(length), dtype=float) / fs, fs, (),
+            np.arange(int(length), dtype=float) / fs if materialize else None, fs, (),
         )
-    time_arr = np.asarray(time, dtype=float)
+    time_arr = np.asarray(time, dtype=float if materialize else None)
     if time_arr.size < 2:
         return UniformTimeAxisResult(time_arr, fs, ())
 
@@ -624,18 +624,24 @@ def uniform_time_axis_for_spectrogram(time, fs, length):
     try:
         SpectrogramAnalyzer._validate_time_axis(
             time_arr, fs, DEFAULT_TIME_JITTER_TOLERANCE,
+            materialize=False, cancel_token=cancel_token,
         )
         return UniformTimeAxisResult(time_arr, fs, ())
     except ValueError as exc:
         if 'non-uniform time axis' not in str(exc):
             raise
 
-    spacing = time_axis_spacing_stats(time_arr, fs)
+    spacing = time_axis_spacing_stats(time_arr, fs, cancel_token=cancel_token)
     if spacing is None:
         relative_jitter = float("nan")
     else:
         relative_jitter, _dt_min, _dt_max = spacing
-    estimate = estimate_sampling(time_arr)
+    if materialize:
+        estimate = estimate_sampling(time_arr)
+    else:
+        rate, gaps = ((None, 0) if spacing is None else
+                      bounded_segment_mean(time_arr, spacing[1], spacing[2], cancel_token=cancel_token))
+        estimate = SamplingEstimate("gapped" if gaps else "jittered", rate, gap_count=gaps)
     suggested = estimate.fs if estimate.fs is not None else fs
     if not (np.isfinite(suggested) and suggested > 0):
         suggested = fs
@@ -653,7 +659,7 @@ def uniform_time_axis_for_spectrogram(time, fs, length):
         estimate=estimate,
     )
     return UniformTimeAxisResult(
-        np.arange(len(time_arr), dtype=float) / suggested,
+        np.arange(len(time_arr), dtype=float) / suggested if materialize else time_arr,
         suggested,
         (warning,),
         time_axis,
@@ -1150,9 +1156,19 @@ def compute_fft_time_spectro(sig, time, fs, params, *,
     """
     from .signal.spectrogram import SpectrogramAnalyzer, SpectrogramParams
     from .spectrogram_resources import BATCH_IMAGE_PEAK_MULTIPLE, spectrogram_resources
-    sig, _spec = apply_filter_if_enabled(sig, fs, params)
-    axis = uniform_time_axis_for_spectrogram(time, fs, len(sig))
+    cancel_check = (None if cancel_token is None else
+                    partial(check_cancel, cancel_token, "compute"))
+    filter_fs = fs
+    filter_spec = filter_spec_from_params(params)
+    if filter_spec is not None:
+        from .signal import filters
+        filter_spec, _message = filters.nyquist_guard(filter_spec, filter_fs)
+    sig = np.asarray(sig)
+    axis = uniform_time_axis_for_spectrogram(
+        time, fs, len(sig), materialize=False, cancel_token=cancel_check,
+    )
     time, fs, axis_warnings = axis
+    rebuild_origin = 0.0 if time is None or axis_warnings else None
     auto = recipe_nfft_is_auto(params)
     decision = None
     nfft_mode = 'auto' if auto else (
@@ -1186,14 +1202,20 @@ def compute_fft_time_spectro(sig, time, fs, params, *,
             output_bytes=additional_bytes,
         )
     except ValueError:
-        SpectrogramAnalyzer.validate_inputs(sig, time, sp)
+        SpectrogramAnalyzer.validate_inputs(
+            sig, time, sp, materialize=False, cancel_token=cancel_check,
+            rebuild_origin=rebuild_origin,
+        )
         raise
     # A full Batch item keeps its lease until data/image publication finishes.
     # Standalone callers hold it only through compute and packaging.
-    cancel_check = (None if cancel_token is None else
-                    partial(check_cancel, cancel_token, "compute"))
     with ExitStack() as local:
         (resource_scope if resource_scope is not None else local).enter_context(hold)
+        if rebuild_origin is not None:
+            clock_count = len(sig) if time is None else len(time)
+            time = np.arange(clock_count, dtype=float) / fs
+        if filter_spec is not None:
+            sig = filters.apply(sig, filter_spec, filter_fs)
         result = SpectrogramAnalyzer.compute(
             signal=sig, time=time, params=sp,
             channel_name=channel_name or 'signal',

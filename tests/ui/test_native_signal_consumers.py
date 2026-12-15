@@ -399,6 +399,7 @@ def test_fft_time_request_range_is_resolved_before_quality_rejection():
         files={"f": FileData.from_native_store("fft-inside.mf4", inside)},
         _record_fft_time_skip=lambda reason: skipped.append(reason),
         _normalize_analysis_time_range=lambda value: value,
+        _resolve_fft_time_effective_params=FFTTimeMixin._resolve_fft_time_effective_params,
     )
     job_host._fft_time_signal_for = (
         lambda source, time_range=None: FFTTimeMixin._fft_time_signal_for(
@@ -406,12 +407,15 @@ def test_fft_time_request_range_is_resolved_before_quality_rejection():
         )
     )
     result = FFTTimeMixin._build_fft_time_job(
-        job_host, 0, "f", "sig", {}, time_range=(0.25, 1.5),
+        job_host, 0, "f", "sig",
+        dict(nfft=4, window="hanning", overlap=.5, remove_mean=True),
+        time_range=(0.25, 1.5),
     )
-    assert result is None
-    assert skipped
-    assert skipped[0] != "源通道缺失"
-    assert "失效" in skipped[0]
+    from mf4_analyzer.ui.analysis_jobs import AnalysisJobSkipped
+    job, _ctx = result
+    with pytest.raises(AnalysisJobSkipped, match="失效"):
+        job(SimpleNamespace(cancelled=lambda: False))
+    assert skipped == []
 
 
 def test_invalid_sample_stays_broken_after_refresh_and_markers_stay_on_their_axis(qapp):

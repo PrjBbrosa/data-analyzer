@@ -14,6 +14,45 @@ import numpy as np
 from .io.file_data import build_time_axis_provenance, time_axis_spacing_stats
 from .sampling_estimate import estimate_sampling
 from .signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
+from .signal.validation import SAMPLE_VALIDATION_BLOCK, SelectedSamples, count_nonfinite_samples
+
+
+def select_spectrogram_samples(time, signal, time_range):
+    """Describe an inclusive selection without copying its signal or clock."""
+    if time_range is None or time is None:
+        return time, signal
+    if len(signal) != len(time):
+        raise ValueError('signal and time must have the same length')
+    lo, hi = time_range
+    count, first, stop = 0, None, 0
+    for start in range(0, len(time), SAMPLE_VALIDATION_BLOCK):
+        axis = time[start:start + SAMPLE_VALIDATION_BLOCK]
+        hits = (axis >= lo) & (axis <= hi)
+        hit_count = int(np.count_nonzero(hits))
+        if hit_count:
+            if first is None:
+                first = start + int(np.argmax(hits))
+            stop = start + axis.size - int(np.argmax(hits[::-1]))
+            count += hit_count
+    if first is None:
+        return time[:0], signal[:0]
+    if stop - first == count:
+        return time[first:stop], signal[first:stop]
+    return (
+        SelectedSamples(time, time, lo, hi, count, first, stop),
+        SelectedSamples(signal, time, lo, hi, count, first, stop),
+    )
+
+
+def analysis_time_axis_needs_rebuild(time, fs, *, cancel_token=None):
+    """Validate the original clock and check its spacing without building a grid."""
+    axis = time if isinstance(time, SelectedSamples) else np.asarray(time)
+    if axis.ndim != 1 or count_nonfinite_samples(axis, cancel_token=cancel_token):
+        raise ValueError('分析时间轴必须是一维有限数值')
+    if not np.isfinite(fs) or fs <= 0:
+        raise ValueError('分析采样率必须为正有限数值')
+    stats = time_axis_spacing_stats(axis, fs, cancel_token=cancel_token)
+    return stats is not None and (stats[1] <= 0 or stats[0] > DEFAULT_TIME_JITTER_TOLERANCE)
 
 
 def prepare_analysis_time_axis(
@@ -30,19 +69,12 @@ def prepare_analysis_time_axis(
     ``target_fs`` forces a rebuild at that rate (``reason='manual'``).
     """
     axis = np.asarray(time, dtype=float)
-    if axis.ndim != 1 or not np.all(np.isfinite(axis)):
-        raise ValueError('分析时间轴必须是一维有限数值')
     fs = float(fs)
-    if not np.isfinite(fs) or fs <= 0:
-        raise ValueError('分析采样率必须为正有限数值')
+    nonuniform = analysis_time_axis_needs_rebuild(axis, fs)
     if target_fs is not None:
         target_fs = float(target_fs)
         if not np.isfinite(target_fs) or target_fs <= 0:
             raise ValueError('分析采样率必须为正有限数值')
-    stats = time_axis_spacing_stats(axis, fs)
-    nonuniform = stats is not None and (
-        stats[1] <= 0 or stats[0] > DEFAULT_TIME_JITTER_TOLERANCE
-    )
     if target_fs is None and not nonuniform:
         return axis, fs, None
     if target_fs is None:

@@ -65,13 +65,15 @@ class SignalSeries:
 
 def read_signal(
     source, channel_key, span=None, representation="physical", segment=None,
-    *, neighbor_halo=0,
+    *, neighbor_halo=0, contiguous_only=False,
 ):
     """Return one channel's time, values, validity, and sampling facts.
 
     ``neighbor_halo`` keeps that many samples outside a time span so alignment
     can see the bracketing points. The output of a later resample still has to
     stay inside the requested coverage; this only widens the read.
+    ``contiguous_only`` refuses a native selection spanning multiple clock
+    segments before any disjoint sample-index array is built.
     """
     file_data = source.file_data if isinstance(source, JobSourceHold) else source
     if getattr(file_data, "source_closed", False):
@@ -86,17 +88,19 @@ def read_signal(
     if store is not None:
         return _read_native(
             file_data, store, channel_key, span, representation, segment,
-            neighbor_halo,
+            neighbor_halo, contiguous_only,
         )
     return _read_legacy(
         file_data, channel_key, span, representation, segment, neighbor_halo,
     )
 
 
-def _read_native(file_data, store, channel_key, span, representation, segment, neighbor_halo=0):
+def _read_native(file_data, store, channel_key, span, representation, segment,
+                 neighbor_halo=0, contiguous_only=False):
     if channel_key in file_data.logical_channels:
         return read_logical_channel(file_data.logical_channels[channel_key], span, segment,
-                                    representation, neighbor_halo=neighbor_halo)
+                                    representation, neighbor_halo=neighbor_halo,
+                                    contiguous_only=contiguous_only)
     if channel_key in file_data.logical_hidden:
         raise SignalAccessError(f"通道 {channel_key!r} 已删除")
     try:
@@ -133,10 +137,12 @@ def _read_native(file_data, store, channel_key, span, representation, segment, n
         source_id=store.source_id,
         axis_id=axis.axis_id,
         neighbor_halo=neighbor_halo,
+        contiguous_only=contiguous_only,
     )
 
 
-def read_logical_channel(record, span=None, segment=None, representation="physical", *, neighbor_halo=0):
+def read_logical_channel(record, span=None, segment=None, representation="physical", *,
+                         neighbor_halo=0, contiguous_only=False):
     """Read a staged or applied recipe through the same span/halo contract."""
     if representation != record["representation"]:
         raise SignalAccessError("派生通道只有创建时的数值表示，不能冒充原始 raw/physical")
@@ -150,6 +156,7 @@ def read_logical_channel(record, span=None, segment=None, representation="physic
             "time", "values", "validity", "segments", "unit", "sampling", "revision",
             "physical_key", "public_name", "representation", "source_id", "axis_id",
         )}, span=span, segment=segment, neighbor_halo=neighbor_halo,
+        contiguous_only=contiguous_only,
     )
 
 
@@ -323,9 +330,9 @@ def _legacy_revision(file_data, name, time, values):
 
 def _assemble(*, time, values, validity, segments, span, segment, unit, sampling,
               revision, physical_key, public_name, representation, source_id,
-              neighbor_halo=0, axis_id=""):
+              neighbor_halo=0, axis_id="", contiguous_only=False):
     chosen = _choose_segment(segments, segment)
-    index = _select(time, segments, chosen, span, neighbor_halo)
+    index = _select(time, segments, chosen, span, neighbor_halo, contiguous_only)
     part_time = _take(time, index)
     part_values = _take(values, index)
     part_validity = None if validity is None else _take(validity, index)
@@ -373,10 +380,12 @@ def _choose_segment(segments, segment):
     return (segments[segment],)
 
 
-def _select(time, segments, chosen, span, neighbor_halo=0):
+def _select(time, segments, chosen, span, neighbor_halo=0, contiguous_only=False):
     n = int(np.asarray(time).shape[0])
     halo = int(neighbor_halo or 0)
     if span is None:
+        if contiguous_only and len(chosen) > 1:
+            raise SignalAccessError("native 复位或分段时间轴不能按序号合成一根分析轴")
         if len(chosen) == len(segments):
             return slice(0, n)
         if len(chosen) == 1:
@@ -411,6 +420,8 @@ def _select(time, segments, chosen, span, neighbor_halo=0):
             right = min(int(part.shape[0]), right + halo)
         if right > left:
             ranges.append((item.start + left, item.start + right))
+    if contiguous_only and len(ranges) > 1:
+        raise SignalAccessError("native 复位或分段时间轴不能按序号合成一根分析轴")
     return _merge_ranges(ranges)
 
 

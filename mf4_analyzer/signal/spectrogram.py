@@ -39,7 +39,7 @@ import numpy as np
 
 from .fft import one_sided_amplitude
 from .weighting import _validate_weighting, a_weighting_gain_linear
-from .validation import require_finite_samples
+from .validation import SelectedSamples, require_finite_samples, sample_spacing_stats
 
 
 # Hard ceiling on the rendered float32 amplitude matrix size.
@@ -393,6 +393,17 @@ def spectrogram_facts_from_result(
     )
 
 
+@dataclass(frozen=True)
+class _SpectrogramClock:
+    size: int
+    fs: float
+    origin: float
+
+    def __getitem__(self, item):
+        start, stop, step = item.indices(self.size)
+        return self.origin + np.arange(start, stop, step, dtype=float) / self.fs
+
+
 class SpectrogramAnalyzer:
     """GUI-free analyzer for the FFT vs Time 2D mode.
 
@@ -444,16 +455,22 @@ class SpectrogramAnalyzer:
         return out[()] if out.ndim == 0 else out
 
     @staticmethod
-    def _validate_time_axis(t, fs: float, tolerance: float) -> np.ndarray:
-        arr = np.asarray(t, dtype=float)
+    def _validate_time_axis(t, fs: float, tolerance: float, *,
+                            materialize=True, cancel_token=None) -> np.ndarray:
+        arr = t if isinstance(t, SelectedSamples) else np.asarray(t)
         if arr.ndim != 1:
             raise ValueError('time axis must be one-dimensional')
+        SpectrogramAnalyzer._check_time_blocks(arr, fs, tolerance, cancel_token)
+        return np.asarray(arr, dtype=float) if materialize else arr
+
+    @staticmethod
+    def _check_time_blocks(arr, fs, tolerance, cancel_token):
         if arr.size < 2:
             raise ValueError('time axis is too short')
-        require_finite_samples(arr, "time")
-        nominal_dt = 1.0 / float(fs)
-        dt = np.diff(arr)
-        if np.any(dt <= 0):
+        require_finite_samples(arr, "time", bounded=True, cancel_token=cancel_token)
+        relative_jitter, minimum_step, _maximum_step = sample_spacing_stats(
+            arr, fs, cancel_token=cancel_token)
+        if minimum_step <= 0:
             # A non-monotonic axis is the extreme case of non-uniform —
             # we surface it under the same "non-uniform" banner so the
             # UI can give one consistent rebuild-time-axis prompt.
@@ -461,16 +478,13 @@ class SpectrogramAnalyzer:
                 'non-uniform time axis: time samples must be strictly '
                 'increasing'
             )
-        relative_jitter = float(np.max(np.abs(dt - nominal_dt)) / nominal_dt)
         if relative_jitter > tolerance:
             raise ValueError(
                 f'non-uniform time axis: relative_jitter={relative_jitter:.3g} '
                 f'exceeds tolerance={tolerance:.3g}'
             )
-        return arr
-
     @staticmethod
-    def validate_inputs(signal, time, params, time_jitter_tolerance=DEFAULT_TIME_JITTER_TOLERANCE):
+    def _validate_parameters(params):
         weighting = _validate_weighting(params.weighting)
         fs = float(params.fs)
         if fs <= 0:
@@ -480,16 +494,31 @@ class SpectrogramAnalyzer:
             raise ValueError('nfft must be > 1')
         if not (0 <= float(params.overlap) < 1):
             raise ValueError('overlap must be >= 0 and < 1')
-        sig = np.asarray(signal, dtype=float)
+        return fs, nfft, weighting
+
+    @staticmethod
+    def validate_inputs(signal, time, params, time_jitter_tolerance=DEFAULT_TIME_JITTER_TOLERANCE,
+                        *, materialize=True, cancel_token=None, rebuild_origin=None):
+        fs, nfft, weighting = SpectrogramAnalyzer._validate_parameters(params)
+        sig = signal if isinstance(signal, SelectedSamples) else np.asarray(signal)
         if sig.ndim != 1:
             raise ValueError('signal must be one-dimensional')
-        require_finite_samples(sig)
-        t = SpectrogramAnalyzer._validate_time_axis(time, fs, time_jitter_tolerance)
+        require_finite_samples(sig, bounded=True, cancel_token=cancel_token)
+        if rebuild_origin is None:
+            t = SpectrogramAnalyzer._validate_time_axis(
+                time, fs, time_jitter_tolerance, materialize=materialize, cancel_token=cancel_token)
+        else:
+            # The rejected operation would have rebuilt this axis. Validate
+            # that same synthetic clock in blocks, including origin rounding.
+            t = _SpectrogramClock(len(sig) if time is None else len(time), fs, rebuild_origin)
+            SpectrogramAnalyzer._check_time_blocks(t, fs, time_jitter_tolerance, cancel_token)
+            if materialize:
+                t = t[:]
         if sig.size != t.size:
             raise ValueError('signal and time must have the same length')
         if sig.size < nfft:
             raise ValueError('signal is shorter than nfft')
-        return sig, t, fs, nfft, weighting
+        return np.asarray(sig, dtype=float) if materialize else sig, t, fs, nfft, weighting
 
     @staticmethod
     def compute(
@@ -556,10 +585,20 @@ class SpectrogramAnalyzer:
         RuntimeError
             If ``cancel_token`` returns truthy mid-compute.
         """
+        fs, nfft, _weighting = SpectrogramAnalyzer._validate_parameters(params)
+        signal = np.asarray(signal)
+        try:
+            estimate = estimate_spectrogram(
+                signal.size, nfft, params.overlap, max_amplitude_bytes=max_amplitude_bytes)
+        except ValueError:
+            # Keep a malformed sample or axis ahead of a hop error.
+            SpectrogramAnalyzer.validate_inputs(
+                signal, time, params, time_jitter_tolerance,
+                materialize=False, cancel_token=cancel_token)
+            raise
         sig, t, fs, nfft, weighting = SpectrogramAnalyzer.validate_inputs(
-            signal, time, params, time_jitter_tolerance)
-        estimate = estimate_spectrogram(
-            sig.size, nfft, params.overlap, max_amplitude_bytes=max_amplitude_bytes)
+            signal, time, params, time_jitter_tolerance,
+            materialize=estimate.fits, cancel_token=cancel_token)
         if not estimate.fits:
             raise SpectrogramBudgetError(estimate, fs=fs, auto_window=auto_window)
         hop, total, freq_bins = estimate.hop, estimate.frames, estimate.freq_bins

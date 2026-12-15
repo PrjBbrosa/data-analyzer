@@ -19,6 +19,7 @@ import numpy as np
 from .signal.numeric_precision import integers_exact_in_float64
 from .sampling_estimate import estimate_sampling
 from .signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
+from .signal.validation import sample_blocks, sample_spacing_stats
 
 # Zero-phase Chebyshev type II. sosfiltfilt applies the design twice, so each
 # pass is specified at half the product ripple and stopband. The product
@@ -602,6 +603,7 @@ def prepare_signal(
     byte_limit=None,
     resource_budget=None,
     cancel_check=None,
+    borrow_native=False,
 ) -> PreparedSignal:
     """Prepare one channel. Hash and growing copies happen only after admission."""
     values_arr = np.asarray(values)
@@ -653,6 +655,10 @@ def prepare_signal(
             requested_range=_endpoint_range(time_arr),
             **identity,
         )
+    if borrow_native:
+        if policy != "native" or intent != "passthrough" or values_arr.flags.writeable or time_arr.flags.writeable:
+            raise ValueError("借用分析样本要求原生直通的只读视图")
+        return _borrow_native_samples(values_arr, time_arr, invalid, float(fs), identity, cancel_check)
     token, blocked = _open_request(resource_budget, plan.peak_bytes, "prepare_signal")
     if blocked:
         return _reject(
@@ -1746,6 +1752,8 @@ def prepare_read_series(
     target_fs=None,
     byte_limit=None,
     requested_range=None,
+    borrow_native=False,
+    cancel_check=None,
 ):
     sampling = getattr(series, "sampling", None)
     fs = None
@@ -1777,6 +1785,8 @@ def prepare_read_series(
         gaps=gaps,
         invalid=getattr(series, "validity", None),
         byte_limit=byte_limit,
+        borrow_native=borrow_native,
+        cancel_check=cancel_check,
     )
 
 
@@ -2192,6 +2202,33 @@ def load_native_channel(
     )
 
 
+def _borrow_native_samples(values, time, invalid, fs, identity, cancel_check):
+    """Validate a read-only contiguous native selection without copying it."""
+    count = values.size
+    requested = _endpoint_range(time)
+    common = dict(input_count=count, requested_range=requested, **identity)
+    if invalid is not None and any(np.any(block) for block in sample_blocks(invalid, cancel_check)):
+        return _reject("样本含失效位，默认不跨失效计算", quality="invalid", **common)
+    for array in (values, time):
+        if any(not np.all(np.isfinite(block)) for block in sample_blocks(array, cancel_check)):
+            return _reject("样本含非有限值，默认拒绝计算", quality="nonfinite", **common)
+    if values.dtype.kind in "iu" and values.dtype.itemsize >= 8:
+        if any(not integers_exact_in_float64(block) for block in sample_blocks(values, cancel_check)):
+            return _reject(
+                "整数样本不能精确表示为 float64；未启动计算，请缩小范围或选择可精确表示的通道",
+                quality="integer_precision", **common,
+            )
+    jitter, min_step, _max_step = sample_spacing_stats(time, fs, cancel_token=cancel_check)
+    if min_step <= 0:
+        return _reject("native 不按序号重建时间轴；不均匀、复位或缺口需要显式生成均匀分析数据",
+                       quality="time", **common)
+    if jitter > DEFAULT_TIME_JITTER_TOLERANCE:
+        return _reject("native 不按序号重建时间轴；不均匀时间需要显式生成均匀分析数据",
+                       quality="time", **common)
+    common = dict(identity, original_values_hash="", original_time_hash="")
+    return _ready_passthrough(values, time, fs, "native", count, requested, common)
+
+
 def _passthrough(values, time, source_fs, policy, input_count, requested, common):
     time_f = np.asarray(time, dtype=np.float64)
     if not np.all(np.isfinite(time_f)) or np.any(np.diff(time_f) <= 0):
@@ -2226,15 +2263,19 @@ def _passthrough(values, time, source_fs, policy, input_count, requested, common
         )
     copied_values = np.array(values, dtype=np.float64, copy=True)
     copied_time = np.array(time_f, dtype=np.float64, copy=True)
+    return _ready_passthrough(copied_values, copied_time, source_fs, policy, input_count, requested, common)
+
+
+def _ready_passthrough(values, time, source_fs, policy, input_count, requested, common):
     return _ready(
-        copied_values,
-        copied_time,
+        values,
+        time,
         method="same_axis_passthrough",
         source_fs=float(source_fs),
         target_fs=float(source_fs),
         input_count=input_count,
         requested_range=requested,
-        effective_range=_range_of(copied_time),
+        effective_range=_endpoint_range(time),
         quality="finite",
         provenance={
             "value_source": "unchanged_samples",

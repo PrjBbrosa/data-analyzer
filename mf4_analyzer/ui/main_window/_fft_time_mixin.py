@@ -8,6 +8,10 @@ import numpy as np
 _FFT_TIME_PANE_TOKENS = itertools.count(1)
 
 from ... import db_reference
+from ...analysis_time_axis import (
+    analysis_time_axis_needs_rebuild, prepare_analysis_time_axis, select_spectrogram_samples,
+)
+from ...io.signal_access import SignalAccessError, TimeSpan, read_signal
 from ...signal import (
     nfft_facts_signature,
     nfft_facts_signature_from_decision,
@@ -20,6 +24,7 @@ from ...signal.analysis_defaults import (
 from ...signal.spectrogram import (
     SpectrogramAnalyzer, SpectrogramBudgetError, spectrogram_facts_from_result,
 )
+from ...signal.validation import SelectedSamples, count_nonfinite_samples
 from ...spectrogram_resources import SpectrogramDisplayBudgetError, spectrogram_resources
 from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..compute_feedback import ComputeOutcome
@@ -46,6 +51,30 @@ def _fft_time_pane_token(pane):
     token = next(_FFT_TIME_PANE_TOKENS)
     pane._fft_time_pane_token = token
     return token
+
+
+def _fft_time_native_input(owner, source, time_range):
+    fd = owner.files.get(source[0]) if source else None
+    if fd is None or not getattr(fd, "is_native", False):
+        return fd, None
+    series = read_signal(
+        fd, source[1], span=TimeSpan(*time_range) if time_range is not None else None,
+        contiguous_only=True,
+    )
+    if series.values.size < 2:
+        from ...analysis_signal_prepare import prepare_read_series
+        issue = prepare_read_series(series)
+        raise SignalAccessError(issue.reason)
+    if series.sampling.status != "known" or series.sampling.fs_hz is None:
+        raise SignalAccessError("采样率未知，不能把序号间隔当成采样率")
+    return fd, series
+
+
+def _native_spectrogram_params(params, series):
+    return dict(
+        params, fs=series.sampling.fs_hz,
+        prepare_method="same_axis_passthrough", prepare_policy="native",
+    )
 
 
 class FFTTimeMixin:
@@ -165,35 +194,31 @@ class FFTTimeMixin:
     def _fft_time_effective_params_for_source(self, p, fid, ch, time_range):
         """Resolve params for cache lookup without starting a worker."""
         rng = self._normalize_analysis_time_range(time_range)
-        _fid, _ch, t, sig, _fd = self._fft_time_signal_for((fid, ch), time_range=rng)
+        try:
+            fd, series = _fft_time_native_input(self, (fid, ch), rng)
+        except SignalAccessError as issue:
+            self._native_prepare_block = str(issue)
+            return None
+        if series is not None:
+            t, sig = series.time, series.values
+            p = _native_spectrogram_params(p, series)
+        else:
+            _fid, _ch, t, sig, fd = self._fft_time_signal_for((fid, ch), time_range=rng)
+            p = dict(p, fs=float(getattr(fd, 'fs', p['fs'])))
         if sig is None or len(sig) < 2:
             return None
         if rng is not None:
-            t, sig = self._mask_time_range(t, sig, time_range=rng)
+            if series is None:
+                try:
+                    t, sig = select_spectrogram_samples(t, sig, rng)
+                except ValueError as issue:
+                    self._native_prepare_block = str(issue)
+                    return None
             if len(sig) < 2:
                 return None
             compute_time_range = rng
         else:
             compute_time_range = (float(t[0]), float(t[-1]))
-        if getattr(_fd, "is_native", False):
-            from ...analysis_signal_prepare import load_native_channel
-            prepared = load_native_channel(_fd, ch, rng)
-            if prepared.status != "ready" or prepared.source_fs is None:
-                return None
-            fs = prepared.source_fs
-            p = dict(
-                p, fs=fs, prepare_method=prepared.method, prepare_policy="native",
-            )
-        else:
-            from ...analysis_time_axis import prepare_analysis_time_axis
-            try:
-                _axis, fs, _facts = prepare_analysis_time_axis(
-                    t, float(getattr(_fd, 'fs', p['fs'])),
-                    materialize=False,
-                )
-            except ValueError:
-                return None
-            p = dict(p, fs=fs)
         return (
             self._resolve_fft_time_effective_params(p, len(sig)),
             compute_time_range,
@@ -264,8 +289,8 @@ class FFTTimeMixin:
             return fid, ch, prepared.time, prepared.values, fd
         if not hasattr(fd, 'data') or ch not in fd.data.columns:
             return None, None, None, None, None
-        t = np.asarray(fd.time_array, dtype=float)
-        sig = np.asarray(fd.data[ch].to_numpy(copy=False), dtype=float)
+        t = np.asarray(fd.time_array)
+        sig = np.asarray(fd.data[ch].to_numpy(copy=False))
         return fid, ch, t, sig, fd
 
     def _fft_time_preview_n_samples(self):
@@ -289,7 +314,8 @@ class FFTTimeMixin:
                 return None
             if top.range_enabled():
                 lo, hi = top.range_values()
-                return int(np.count_nonzero((t >= lo) & (t <= hi)))
+                selected, _ = select_spectrogram_samples(t, t, (lo, hi))
+                return len(selected)
             return len(t)
         except Exception:
             return None
@@ -505,16 +531,26 @@ class FFTTimeMixin:
         if compute_time_range is None and self.inspector.top.range_enabled():
             compute_time_range = self.inspector.top.range_values()
         rng = self._normalize_analysis_time_range(compute_time_range)
+        ctx = self.inspector.fft_time_ctx
+        source = ctx.current_signal()
         try:
-            fid, ch, t, sig, fd = self._get_fft_time_signal(time_range=rng)
-        except TypeError:
-            fid, ch, t, sig, fd = self._get_fft_time_signal()
+            fd, series = _fft_time_native_input(self, source, rng)
+        except SignalAccessError as issue:
+            self.toast(str(issue), "warning")
+            return
+        if series is not None:
+            fid, ch = source
+            t, sig = series.time, series.values
+        else:
+            try:
+                fid, ch, t, sig, fd = self._get_fft_time_signal(time_range=rng)
+            except TypeError:
+                fid, ch, t, sig, fd = self._get_fft_time_signal()
         if sig is None or len(sig) < 2:
             reason = getattr(self, "_native_prepare_block", None)
             self._native_prepare_block = None
             self.toast(reason or "请选择有效信号", "warning")
             return
-        ctx = self.inspector.fft_time_ctx
         compute_getter = getattr(ctx, 'compute_params', None)
         compute_p = (
             compute_getter() if callable(compute_getter) else ctx.get_params()
@@ -523,34 +559,19 @@ class FFTTimeMixin:
         display_p = (
             display_getter() if callable(display_getter) else ctx.get_params()
         )
-        if rng is not None:
-            t, sig = self._mask_time_range(t, sig, time_range=rng)
-        if sig is None or len(sig) < 2:
-            self.toast("当前范围内样本不足。请扩大或取消时间范围。", "warning")
-            return
-        if getattr(fd, "is_native", False):
-            from ...analysis_signal_prepare import load_native_channel
-            prepared = load_native_channel(fd, ch, rng)
-            if prepared.status != "ready" or prepared.source_fs is None:
-                self.toast(prepared.reason or "时间轴无效", "warning")
-                return
-            t, sig = prepared.time, prepared.values
-            analysis_fs = prepared.source_fs
-            compute_p = dict(
-                compute_p, fs=analysis_fs,
-                prepare_method=prepared.method, prepare_policy="native",
-            )
-        else:
-            from ...analysis_time_axis import prepare_analysis_time_axis
+        if rng is not None and series is None:
             try:
-                _axis, analysis_fs, _facts = prepare_analysis_time_axis(
-                    t, float(getattr(fd, 'fs', compute_p['fs'])),
-                    materialize=False,
-                )
+                t, sig = select_spectrogram_samples(t, sig, rng)
             except ValueError as issue:
                 self.toast(str(issue), "warning")
                 return
-            compute_p = dict(compute_p, fs=analysis_fs)
+        if sig is None or len(sig) < 2:
+            self.toast("当前范围内样本不足。请扩大或取消时间范围。", "warning")
+            return
+        if series is not None:
+            compute_p = _native_spectrogram_params(compute_p, series)
+        else:
+            compute_p = dict(compute_p, fs=float(getattr(fd, 'fs', compute_p['fs'])))
         effective_compute_p = self._resolve_fft_time_effective_params(
             compute_p, len(sig))
         render_p = {**effective_compute_p, **display_p}
@@ -651,7 +672,14 @@ class FFTTimeMixin:
             else:
                 time_range = None
         rng = self._normalize_analysis_time_range(time_range)
-        if signal_getter is None:
+        try:
+            fd, series = _fft_time_native_input(self, (fid, ch), rng)
+        except SignalAccessError as issue:
+            self._record_fft_time_skip(str(issue))
+            return None
+        if series is not None:
+            t, sig = series.time, series.values
+        elif signal_getter is None:
             fid, ch, t, sig, fd = self._fft_time_signal_for((fid, ch), time_range=rng)
         else:
             try:
@@ -666,42 +694,22 @@ class FFTTimeMixin:
         if len(sig) < 2:
             self._record_fft_time_skip("信号过短，请选择样本更多的通道")
             return None
-        if not getattr(fd, "is_native", False) and not self._check_uniform_or_prompt(fd, 'fft_time'):
-            self._record_fft_time_skip("时间轴无效")
-            return None
-        if rng is not None:
-            t, sig = self._mask_time_range(t, sig, time_range=rng)
-            if len(sig) < 2:
-                self._record_fft_time_skip("样本不足，请扩大或取消时间范围")
-                return None
-        if getattr(fd, "is_native", False):
-            from ...analysis_signal_prepare import load_native_channel
-            prepared = load_native_channel(fd, ch, rng)
-            if prepared.status != "ready" or prepared.source_fs is None:
-                self._record_fft_time_skip(prepared.reason or "时间轴无效")
-                return None
-            t, sig = prepared.time, prepared.values
-            analysis_fs = prepared.source_fs
-            time_facts = {
-                "method": prepared.method,
-                "policy": "native",
-                **prepared.provenance,
-            }
-            raw_params = dict(
-                raw_params, fs=analysis_fs,
-                prepare_method=prepared.method, prepare_policy="native",
-            )
-        else:
-            from ...analysis_time_axis import prepare_analysis_time_axis
+        native = series is not None
+        original_time = None if native else getattr(fd, "time_array", None)
+        if rng is not None and not native:
             try:
-                t, analysis_fs, time_facts = prepare_analysis_time_axis(
-                    t, float(getattr(fd, 'fs', raw_params['fs'])),
-                    time_source=getattr(fd, '_time_source', 'column'),
-                )
+                t, sig = select_spectrogram_samples(t, sig, rng)
             except ValueError as issue:
                 self._record_fft_time_skip(str(issue))
                 return None
-            raw_params = dict(raw_params, fs=analysis_fs)
+            if len(sig) < 2:
+                self._record_fft_time_skip("样本不足，请扩大或取消时间范围")
+                return None
+        time_source = getattr(fd, '_time_source', 'column')
+        if native:
+            raw_params = _native_spectrogram_params(raw_params, series)
+        else:
+            raw_params = dict(raw_params, fs=float(getattr(fd, 'fs', raw_params['fs'])))
         p = self._resolve_fft_time_effective_params(raw_params, len(sig))
         decision = p.get('nfft_decision')
         if p.get('nfft_effective') is None:
@@ -736,21 +744,66 @@ class FFTTimeMixin:
         nfft_mode = 'auto' if auto else 'fixed'
         auto_window = float(p['t_win_s']) if auto else None
 
+        def check_original_clock(cancel_token):
+            # Preserve the file-level preflight for non-finite timestamps
+            # outside the selected interval as well as inside it.
+            if original_time is not None:
+                axis = np.asarray(original_time)
+                if axis.ndim != 1 or count_nonfinite_samples(axis, cancel_token=cancel_token):
+                    raise ValueError("分析时间轴包含无效数值。")
+
+        def prepare_native(cancel_token):
+            from ...analysis_signal_prepare import DEFAULT_PREPARE_BYTE_LIMIT, prepare_read_series
+            prepared = prepare_read_series(
+                series, borrow_native=True, cancel_check=cancel_token,
+                byte_limit=DEFAULT_PREPARE_BYTE_LIMIT,
+            )
+            if prepared.status != "ready":
+                raise AnalysisJobSkipped(prepared.reason)
+            return {"method": prepared.method, "policy": "native", **prepared.provenance}
+
+        def validate_rejected(worker, budget_text):
+            token = worker.cancelled
+            try:
+                check_original_clock(token)
+                rebuild_origin = None
+                if native:
+                    prepare_native(token)
+                elif analysis_time_axis_needs_rebuild(t, params.fs, cancel_token=token):
+                    rebuild_origin = float(t.first if isinstance(t, SelectedSamples) else t[0])
+                SpectrogramAnalyzer.validate_inputs(
+                    sig, t, params, materialize=False, cancel_token=token,
+                    rebuild_origin=rebuild_origin,
+                )
+            except ValueError as invalid_input:
+                raise AnalysisJobSkipped(str(invalid_input)) from invalid_input
+            raise AnalysisJobSkipped(budget_text)
+
         def prepare():
             try:
                 estimate, reservation = spectrogram_resources.admit_compute(
                     n_samples, params, auto_window=auto_window)
             except SpectrogramBudgetError as issue:
-                # Keep the kernel's validation precedence for a rejected job.
-                try:
-                    SpectrogramAnalyzer.validate_inputs(sig, t, params)
-                except ValueError as invalid_input:
-                    raise AnalysisJobSkipped(str(invalid_input)) from invalid_input
-                raise AnalysisJobSkipped(issue.user_text) from issue
+                def rejected(worker, text=issue.user_text):
+                    return validate_rejected(worker, text)
+
+                return rejected, None
 
             def job(worker):
+                axis = t
+                if native:
+                    facts = prepare_native(worker.cancelled)
+                else:
+                    try:
+                        check_original_clock(worker.cancelled)
+                        axis, _fs, facts = prepare_analysis_time_axis(
+                            t, params.fs, time_source=time_source,
+                        )
+                    except ValueError as invalid_input:
+                        raise AnalysisJobSkipped(str(invalid_input)) from invalid_input
+                values = np.asarray(sig) if isinstance(sig, SelectedSamples) else sig
                 result = SpectrogramAnalyzer.compute(
-                    sig, t, params, channel_name=ch, unit=unit,
+                    values, axis, params, channel_name=ch, unit=unit,
                     progress_callback=worker.progress.emit,
                     cancel_token=worker.cancelled,
                     max_amplitude_bytes=estimate.max_amplitude_bytes,
@@ -759,8 +812,8 @@ class FFTTimeMixin:
                     result, nfft_requested=nfft_requested, n_samples=n_samples,
                     nfft_mode=nfft_mode, decision=decision,
                 )
-                if time_facts is not None:
-                    result.effective = replace(result.effective, time_axis=time_facts)
+                if facts is not None:
+                    result.effective = replace(result.effective, time_axis=facts)
                 return result
 
             return job, reservation.release

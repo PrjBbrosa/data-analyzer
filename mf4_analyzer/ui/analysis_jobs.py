@@ -11,28 +11,25 @@ from typing import Callable
 
 from PyQt5.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
 
-from .analysis_worker import AnalysisComputeWorker
+from .analysis_worker import AnalysisComputeWorker, AnalysisJobSkipped
 
 
 Job = Callable[[AnalysisComputeWorker], object]
-
-
-class AnalysisJobSkipped(ValueError):
-    """An expected refusal discovered just before launching a queued job."""
 
 
 @dataclass(frozen=True)
 class DeferredAnalysisJob:
     """Preflight on the service thread when previous work has drained."""
 
-    prepare: Callable[[], tuple[Job, Callable[[], None]]]
+    prepare: Callable[[], tuple[Job, Callable[[], None] | None]]
 
     def __call__(self, worker):
         work, release = self.prepare()
         try:
             return work(worker)
         finally:
-            release()
+            if release is not None:
+                release()
 
 
 @dataclass
@@ -86,6 +83,10 @@ class _RunRelay(QObject):
     @pyqtSlot(str)
     def on_worker_failed(self, error: str) -> None:
         self._service._on_worker_failed(self._run, error)
+
+    @pyqtSlot(str)
+    def on_worker_skipped(self, reason: str) -> None:
+        self._service._on_worker_skipped(self._run, reason)
 
     @pyqtSlot(int, int)
     def on_worker_progress(self, current: int, total: int) -> None:
@@ -305,8 +306,10 @@ class AnalysisJobService(QObject):
         thread.started.connect(worker.run)
         worker.finished.connect(thread.quit)
         worker.failed.connect(thread.quit)
+        worker.skipped.connect(thread.quit)
         worker.finished.connect(relay.on_worker_finished)
         worker.failed.connect(relay.on_worker_failed)
+        worker.skipped.connect(relay.on_worker_skipped)
         worker.progress.connect(relay.on_worker_progress)
         thread.finished.connect(worker.deleteLater)
         thread.finished.connect(relay.on_thread_finished)
@@ -323,6 +326,10 @@ class AnalysisJobService(QObject):
         if not self._is_current_generation(run):
             return
         self.failed.emit(run.section, run.ctx, str(error))
+
+    def _on_worker_skipped(self, run: _ActiveRun, reason: str) -> None:
+        if self._is_current_generation(run):
+            self.skipped.emit(run.section, run.ctx, reason)
 
     def _on_worker_progress(
         self, run: _ActiveRun, current: int, total: int

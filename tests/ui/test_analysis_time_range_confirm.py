@@ -624,6 +624,7 @@ def test_fft_time_job_omitted_range_uses_pane_not_shared_draft(
         unit="",
         progress_callback=None,
         cancel_token=None,
+        max_amplitude_bytes=None,
     ):
         seen.append((len(sig), float(time[0]), float(time[-1])))
         return DummyResult()

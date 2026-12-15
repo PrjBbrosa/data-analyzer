@@ -109,7 +109,7 @@ def _optional_float(value):
     return number
 
 
-def time_axis_spacing_stats(time_array, fs):
+def time_axis_spacing_stats(time_array, fs, *, cancel_token=None):
     """Return ``(relative_jitter, dt_min, dt_max)`` or ``None``.
 
     ``relative_jitter`` is ``max|dt - 1/fs| / (1/fs)``, the same quantity
@@ -117,18 +117,14 @@ def time_axis_spacing_stats(time_array, fs):
     """
     if time_array is None:
         return None
-    arr = np.asarray(time_array, dtype=float)
+    from ..signal.validation import SelectedSamples, sample_spacing_stats
+    arr = time_array if isinstance(time_array, SelectedSamples) else np.asarray(time_array)
     if arr.ndim != 1 or arr.size < 2:
         return None
     sample_rate = _optional_float(fs)
     if sample_rate is None or sample_rate <= 0:
         return None
-    dt = np.diff(arr)
-    if dt.size == 0:
-        return None
-    nominal_dt = 1.0 / sample_rate
-    relative_jitter = float(np.max(np.abs(dt - nominal_dt)) / nominal_dt)
-    return relative_jitter, float(np.min(dt)), float(np.max(dt))
+    return sample_spacing_stats(arr, sample_rate, cancel_token=cancel_token)
 
 
 @dataclass(frozen=True)

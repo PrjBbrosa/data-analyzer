@@ -5353,7 +5353,8 @@ def test_close_single_wwt_source_filters_all_time_views_and_keeps_sibling(
     assert all(role[3] != owner_fid for role in record_binding_roles(win.navigator))
 
 
-def test_fft_time_budget_skip_does_not_start_worker_or_replace_picture(qtbot, monkeypatch):
+def test_fft_time_budget_skip_validates_in_worker_and_keeps_picture(qtbot, monkeypatch):
+    import threading
     import numpy as np
     import mf4_analyzer.spectrogram_resources as resources
     from mf4_analyzer.signal.spectrogram import SpectrogramAnalyzer, SpectrogramParams
@@ -5374,18 +5375,29 @@ def test_fft_time_budget_skip_does_not_start_worker_or_replace_picture(qtbot, mo
     notices = []
     monkeypatch.setattr(win, 'toast', lambda message, level: notices.append((message, level)))
     calls = []
+    validation_threads = []
     compute = SpectrogramAnalyzer.compute
+    validate = SpectrogramAnalyzer.validate_inputs
 
     def counted(*args, **kwargs):
         calls.append(kwargs['max_amplitude_bytes'])
         return compute(*args, **kwargs)
 
+    def counted_validation(*args, **kwargs):
+        validation_threads.append(threading.get_ident())
+        return validate(*args, **kwargs)
+
     monkeypatch.setattr(SpectrogramAnalyzer, 'compute', staticmethod(counted))
+    monkeypatch.setattr(SpectrogramAnalyzer, 'validate_inputs', staticmethod(counted_validation))
     monkeypatch.setattr(resources, 'available_memory_bytes', lambda: 0)
 
     win.do_fft_time(force=True)
+    qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy('fft_time'), timeout=5000)
 
     assert calls == []
+    assert len(validation_threads) == 1
+    assert validation_threads[0] != threading.get_ident()
+    assert len(resources.spectrogram_resources._active) == 0
     assert win._analysis_jobs.progress_token('fft_time') is None
     assert win.canvas_fft_time._result is seed
     assert 'MiB' in win.inspector.fft_time_ctx.lbl_budget.text()

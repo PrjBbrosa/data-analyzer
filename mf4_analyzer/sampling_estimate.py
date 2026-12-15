@@ -83,6 +83,60 @@ def _segment_drift(time_f, start, stop) -> float:
     return worst / mean_dt
 
 
+def bounded_segment_mean(time, dt_min, dt_max, *, cancel_token=None):
+    """Return the segment-mean rate and gap count without a diff-sized buffer.
+
+    The caller has already checked finiteness and interval extrema. Search
+    positive float64 interval bit patterns to find the exact median used by
+    the gap rule, then stream segment endpoints in recording order.
+    """
+    from .signal.validation import check_sample_validation_cancelled
+
+    if not (0 < dt_min <= dt_max < np.inf):
+        return None, 0
+
+    def interval_blocks():
+        for start in range(0, time.size - 1, _BLOCK - 1):
+            check_sample_validation_cancelled(cancel_token)
+            stop = start + _BLOCK
+            yield start, np.diff(np.asarray(time[start:stop], dtype=np.float64))
+
+    def at_rank(rank):
+        lo = int(np.float64(dt_min).view(np.uint64))
+        hi = int(np.float64(dt_max).view(np.uint64))
+        while lo < hi:
+            midpoint = (lo + hi) // 2
+            pivot = np.uint64(midpoint).view(np.float64)
+            count = sum(np.count_nonzero(block <= pivot) for _, block in interval_blocks())
+            if count > rank:
+                hi = midpoint
+            else:
+                lo = midpoint + 1
+        return np.uint64(lo).view(np.float64)
+
+    n_steps = time.size - 1
+    median = at_rank(n_steps // 2)
+    if n_steps % 2 == 0:
+        lower = at_rank(n_steps // 2 - 1)
+        median = median - (median - lower) * 0.5
+    boundary = GAP_FACTOR * median
+    n_intervals, span, n_gaps, segment_start = 0, 0.0, 0, 0
+    for start, block in interval_blocks():
+        gaps = np.flatnonzero(block > boundary)
+        n_gaps += gaps.size
+        for offset in gaps:
+            segment_stop = start + int(offset)
+            if segment_stop > segment_start:
+                n_intervals += segment_stop - segment_start
+                span += float(time[segment_stop]) - float(time[segment_start])
+            segment_start = segment_stop + 1
+    end = time.size - 1
+    if end > segment_start:
+        n_intervals += end - segment_start
+        span += float(time[end]) - float(time[segment_start])
+    return (n_intervals / span, n_gaps) if n_intervals and span > 0 else (None, 0)
+
+
 def estimate_sampling(time, *, include_drift=True) -> SamplingEstimate:
     """Mean sampling rate of ``time``, ignoring recording gaps.
 
