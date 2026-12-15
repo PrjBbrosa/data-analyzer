@@ -71,7 +71,7 @@ from pathlib import Path
 import tempfile
 from collections.abc import Mapping, Sequence
 
-from ..io.can_binding import valid_dbc_sha256
+from ..io.can_binding import normalize_excluded_keys, valid_dbc_sha256
 from .pinned_cursor_state import (
     collection_from_dict,
     collection_to_dict,
@@ -339,7 +339,7 @@ def _file_ref_to_json(ref: ProjectFileRef, schema: int = SCHEMA_VERSION) -> dict
             }
             for d in getattr(ref, "dbc_refs", [])
         ],
-        **({"dbc_excluded_keys": [int(key) for key in ref.dbc_excluded_keys]}
+        **({"dbc_excluded_keys": list(normalize_excluded_keys(ref.dbc_excluded_keys))}
            if getattr(ref, "dbc_excluded_keys", None) else {}),
         "channel_order": [
             str(name) for name in (getattr(ref, "channel_order", None) or [])
@@ -465,10 +465,7 @@ def load_project_from_json(path) -> ProjectDocument:
                 )
                 for d in f.get("dbc_refs", [])
             ],
-            dbc_excluded_keys=[
-                int(key) for key in (f.get("dbc_excluded_keys") or [])
-                if isinstance(key, int) and not isinstance(key, bool)
-            ],
+            dbc_excluded_keys=list(normalize_excluded_keys(f.get("dbc_excluded_keys") or [])),
             channel_order=[
                 str(name).strip()
                 for name in (f.get("channel_order") or [])

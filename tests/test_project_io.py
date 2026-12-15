@@ -78,6 +78,17 @@ def test_project_tracks_present_dbc_digest_fields(tmp_path, stored_digest):
     )
 
 
+@pytest.mark.parametrize("key", [True, -1, 0x40000123, 0x900, "291"])
+def test_invalid_project_dbc_exclusion_cannot_silently_change_decode(tmp_path, key):
+    project = tmp_path / "session.tlproj"
+    payload = pio.project_document_to_payload(_doc())
+    payload["files"][0]["dbc_excluded_keys"] = [key]
+    project.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="无效的 CAN 排除帧键"):
+        pio.load_project_from_json(project)
+
+
 def test_schema_version_written(tmp_path):
     path = tmp_path / "s.tlproj"
     pio.save_project_to_json(_doc(), path)
