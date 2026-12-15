@@ -58,6 +58,26 @@ def test_project_resolves_dbc_members_in_selection_order(tmp_path):
     ]
 
 
+@pytest.mark.parametrize("stored_digest", [None, "", "a" * 63, "A" * 64, "a" * 64])
+def test_project_tracks_present_dbc_digest_fields(tmp_path, stored_digest):
+    project = tmp_path / "session.tlproj"
+    dbc = tmp_path / "vehicle.dbc"
+    dbc.touch()
+    payload = pio.project_document_to_payload(_doc())
+    payload["files"][0]["dbc_refs"] = [{
+        "path_abs": str(dbc), "path_rel": dbc.name, "sha256": stored_digest,
+    }]
+    project.write_text(json.dumps(payload), encoding="utf-8")
+    doc = pio.load_project_from_json(project)
+    member = pio.resolve_dbc_members(doc.files[0], project)[0]
+    expected = "resolved" if stored_digest == "a" * 64 else "invalid_digest"
+    assert member.state == expected
+    assert pio.project_document_to_payload(doc)["schema_version"] == pio.SCHEMA_VERSION
+    assert pio.project_document_to_payload(doc)["files"][0]["dbc_refs"][0]["sha256"] == (
+        stored_digest if expected == "resolved" else ""
+    )
+
+
 def test_schema_version_written(tmp_path):
     path = tmp_path / "s.tlproj"
     pio.save_project_to_json(_doc(), path)

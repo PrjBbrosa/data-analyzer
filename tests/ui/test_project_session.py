@@ -1190,15 +1190,17 @@ def test_open_project_keeps_simultaneous_file_time_and_does_not_rescale(qtbot,
     assert any("手动采样率" in notice for notice in mw3._project_restore_health.timebase_notices)
 
 
-def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
-        qapp, tmp_path, monkeypatch):
+@pytest.mark.parametrize(("suffix", "legacy"), [("blf", False), ("blf", True), ("asc", False)])
+def test_project_roundtrip_restores_can_dbc_binding_without_picker(
+    qtbot, qapp, tmp_path, monkeypatch, suffix, legacy,
+):
     pytest.importorskip("can", reason="python-can not installed (win32-gated)")
     pytest.importorskip("cantools", reason="cantools not installed")
 
     from PyQt5.QtCore import QSettings
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.ui import project_io as pio
-    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+    from tests._helpers.blf_factory import write_sample_asc, write_sample_blf, write_two_message_dbc
 
     settings = QSettings(str(tmp_path / "recent-dbc.ini"), QSettings.IniFormat)
     settings.clear()
@@ -1212,18 +1214,25 @@ def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
     dbc_dir = tmp_path / "dbc"
     dbc_dir.mkdir()
     dbc = write_two_message_dbc(dbc_dir / "bus.dbc")
-    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    writer = write_sample_blf if suffix == "blf" else write_sample_asc
+    log = writer(tmp_path / f"log.{suffix}", n=5)
     proj = tmp_path / "s.tlproj"
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "cache"))
 
     mw = MainWindow()
     qtbot.addWidget(mw)
     stub_dbc_dialog(monkeypatch, mw, [dbc])
-    mw._load_one(str(blf))
+    mw._load_one(str(log))
     qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
     mw.save_project(proj)
 
     doc = pio.load_project_from_json(proj)
-    assert doc.files[0].dbc_refs
+    digest = hashlib.sha256(dbc.read_bytes()).hexdigest()
+    assert doc.files[0].dbc_refs[0].sha256 == digest
+    if legacy:
+        payload = json.loads(proj.read_text(encoding="utf-8"))
+        del payload["files"][0]["dbc_refs"][0]["sha256"]
+        proj.write_text(json.dumps(payload), encoding="utf-8")
 
     settings.clear()
     settings.sync()
@@ -1239,6 +1248,13 @@ def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
     fd = next(iter(mw2.files.values()))
     assert "EngineSpeed" in fd.channels
     assert fd.source_metadata["dbc_paths"] == [str(dbc.resolve())]
+    assert fd.source_metadata["dbc_binding"]["members"][0]["sha256"] == digest
+    assert not mw2._project_session_is_dirty()
+    assert any("无法核验历史" in warning for warning in fd.source_metadata["warnings"]) is legacy
+    if legacy:
+        assert pio.load_project_from_json(proj).files[0].dbc_refs[0].sha256 is None
+        assert mw2.save_project(proj)
+        assert pio.load_project_from_json(proj).files[0].dbc_refs[0].sha256 == digest
 
 
 @pytest.mark.parametrize(
@@ -1343,6 +1359,200 @@ def test_missing_project_dbc_does_not_use_folder_rule(
     assert project.read_bytes() == original_project
     assert restored._dbc_library.records == before_records
     assert restored._dbc_library.rule_for(logs) == before_rule
+
+
+@pytest.fixture
+def saved_can_project(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "cache"))
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    log = write_sample_blf(tmp_path / "log.blf", n=5)
+    project = tmp_path / "s.tlproj"
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, [dbc])
+    window._load_one(str(log))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert len(window.files) == 1
+    assert window.save_project(project)
+    return window, project, dbc, log
+
+
+@pytest.mark.parametrize("failure", ["changed_bytes", "invalid_digest", "partial_digest"])
+def test_saved_project_dbc_must_have_consistent_content_evidence(
+    qtbot, tmp_path, monkeypatch, saved_can_project, failure,
+):
+    import os
+    from PyQt5.QtWidgets import QMessageBox
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    window, project, dbc, _log = saved_can_project
+    original = dbc.read_bytes()
+    payload = json.loads(project.read_text(encoding="utf-8"))
+    saved_digest = hashlib.sha256(original).hexdigest()
+    assert payload["files"][0]["dbc_refs"][0]["sha256"] == saved_digest
+    if failure == "changed_bytes":
+        stat = dbc.stat()
+        dbc.write_bytes(original.replace(b"(0.01,", b"(0.02,"))
+        os.utime(dbc, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        assert dbc.stat().st_size == stat.st_size and dbc.stat().st_mtime_ns == stat.st_mtime_ns
+        assert window.save_project(project)
+        saved = json.loads(project.read_text(encoding="utf-8"))
+        assert saved["files"][0]["dbc_refs"][0]["sha256"] == saved_digest
+    elif failure == "invalid_digest":
+        payload["files"][0]["dbc_refs"][0]["sha256"] = None
+        project.write_text(json.dumps(payload), encoding="utf-8")
+    else:
+        other_dbc = tmp_path / "another.dbc"
+        other_dbc.write_bytes(original)
+        payload["files"][0]["dbc_refs"].append({
+            "path_abs": str(other_dbc), "path_rel": other_dbc.name,
+        })
+        project.write_text(json.dumps(payload), encoding="utf-8")
+
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args, **_kwargs: None)
+    dialog = stub_dbc_dialog(monkeypatch, restored, None)
+    before_restore = project.read_bytes()
+    restored.open_project(project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    assert len(dialog.calls) == 1
+    assert not restored.files and restored._project_path is None
+    assert project.read_bytes() == before_restore
+
+
+def test_project_prefers_the_dbc_location_with_the_saved_digest(
+    qtbot, tmp_path, monkeypatch, saved_can_project,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _window, project, dbc, _log = saved_can_project
+    new_folder = tmp_path / "moved"
+    new_folder.mkdir()
+    (new_folder / dbc.name).write_bytes(dbc.read_bytes().replace(b"(0.01,", b"(0.02,"))
+    relocated_project = project.rename(new_folder / project.name)
+
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    stub_dbc_dialog(monkeypatch, restored)
+    restored.open_project(relocated_project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    fd = next(iter(restored.files.values()))
+    assert fd.data["Speed"].iloc[0] == pytest.approx(20)
+    assert fd.source_metadata["dbc_paths"] == [str(dbc.resolve())]
+
+
+def test_project_does_not_share_a_reload_between_different_dbc_bindings(
+    qtbot, tmp_path, monkeypatch, saved_can_project,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _window, project, dbc, _log = saved_can_project
+    other = tmp_path / "another.dbc"
+    changed = dbc.read_bytes().replace(b"(0.01,", b"(0.02,")
+    other.write_bytes(changed)
+    payload = json.loads(project.read_text(encoding="utf-8"))
+    row = dict(payload["files"][0], fid="f1", dbc_refs=[{
+        "path_abs": str(other), "path_rel": other.name,
+        "sha256": hashlib.sha256(changed).hexdigest(),
+    }])
+    payload["files"].append(row)
+    project.write_text(json.dumps(payload), encoding="utf-8")
+
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    stub_dbc_dialog(monkeypatch, restored)
+    restored.open_project(project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    assert [fd.data["Speed"].iloc[0] for fd in restored.files.values()] == pytest.approx([20, 40])
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_project_replacement_asks_whether_to_keep_previous_dbc_exclusions(
+    qtbot, tmp_path, monkeypatch, saved_can_project, keep,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _window, project, dbc, _log = saved_can_project
+    payload = json.loads(project.read_text(encoding="utf-8"))
+    payload["files"][0]["dbc_excluded_keys"] = [0x123]
+    project.write_text(json.dumps(payload), encoding="utf-8")
+    replacement = tmp_path / "replacement.dbc"
+    replacement.write_bytes(dbc.read_bytes().replace(b"(0.01,", b"(0.02,"))
+    dbc.unlink()
+
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    answers = []
+    monkeypatch.setattr(
+        restored, "_confirm_project_dbc_exclusions", lambda keys: answers.append(keys) or keep,
+    )
+    stub_dbc_dialog(monkeypatch, restored, [replacement])
+    restored.open_project(project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    fd = next(iter(restored.files.values()))
+    assert answers == [(0x123,)]
+    assert fd.data["Speed"].iloc[0] == pytest.approx(40)
+    assert ("EngineSpeed" in fd.channels) is not keep
+    assert fd.source_metadata["dbc_binding"]["excluded_keys"] == ([0x123] if keep else [])
+
+
+def test_can_decode_refuses_dbc_changed_after_the_gui_probe(
+    qtbot, monkeypatch, saved_can_project,
+):
+    from PyQt5.QtWidgets import QMessageBox
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _window, _project, dbc, log = saved_can_project
+    before = dbc.read_bytes()
+    opened = MainWindow()
+    qtbot.addWidget(opened)
+    broker = opened._imports.broker
+    attempted = []
+
+    def replace_before_decode(method, path, *, kwargs, **options):
+        if method == "load_can_log":
+            attempted.append(kwargs["dbc_binding"])
+            dbc.write_bytes(before.replace(b"(0.01,", b"(0.02,"))
+        return broker(method, path, kwargs=kwargs, **options)
+
+    monkeypatch.setattr(opened._imports, "broker", replace_before_decode)
+    messages = []
+    monkeypatch.setattr(QMessageBox, "critical", lambda _window, title, text: messages.append((title, text)))
+    stub_dbc_dialog(monkeypatch, opened, [dbc])
+    opened._load_one(str(log))
+    qtbot.waitUntil(lambda: not opened._imports.busy, timeout=15000)
+    assert len(attempted) == 1
+    assert not opened.files
+    assert opened._imports.failures[-1]["code"] == "dbc_changed"
+    assert messages[0][0] == "DBC 已变化"
+
+
+def test_project_preserves_explicit_raw_can_payload_mode(qtbot, monkeypatch, saved_can_project):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _window, project, _dbc, _log = saved_can_project
+    payload = json.loads(project.read_text(encoding="utf-8"))
+    payload["files"][0]["can_decode_mode"] = "raw"
+    payload["files"][0]["dbc_refs"] = []
+    project.write_text(json.dumps(payload), encoding="utf-8")
+
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    stub_dbc_dialog(monkeypatch, restored)
+    restored.open_project(project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    fd = next(iter(restored.files.values()))
+    assert any("byte0" in channel for channel in fd.channels)
+    assert fd.source_metadata["can_decode_mode"] == "raw"
+    assert restored.save_project(project)
+    assert json.loads(project.read_text(encoding="utf-8"))["files"][0]["can_decode_mode"] == "raw"
 
 
 def test_open_project_skips_missing(qtbot, qapp, tmp_path, monkeypatch):

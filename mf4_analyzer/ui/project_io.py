@@ -22,7 +22,8 @@ Stable top-level keys (exactly :data:`PROJECT_PAYLOAD_KEYS`):
   UltraView is not a source workspace and falls back to ``time`` on load).
 * ``files`` — ``ProjectFileRef`` rows: ``fid``, ``path_abs``, ``path_rel``,
   ``fs``, ``time_source``, optional ``time_axis_provenance`` (additive;
-  absent in older v3 documents), ``dbc_refs[{path_abs, path_rel}]``,
+  absent in older v3 documents), ``dbc_refs[{path_abs, path_rel, sha256?}]``,
+  optional ``can_decode_mode="raw"`` for explicit CAN payload-byte mode,
   ``channel_order`` (navigator order is semantic), optional
   ``channel_edits`` (ordered derive/remove recipes, omitted when empty).
   The native policy and cross-clock recipe features raise the write version
@@ -70,6 +71,7 @@ from pathlib import Path
 import tempfile
 from collections.abc import Mapping, Sequence
 
+from ..io.can_binding import valid_dbc_sha256
 from .pinned_cursor_state import (
     collection_from_dict,
     collection_to_dict,
@@ -228,6 +230,9 @@ class UnsupportedProjectVersion(ValueError):
 class ProjectPathRef:
     path_abs: str
     path_rel: str | None
+    # None means the field was absent. An invalid present digest is retained
+    # as an empty marker so legacy replay cannot authorize the member.
+    sha256: str | None = None
 
 
 @dataclass
@@ -253,6 +258,7 @@ class ProjectFileRef:
     physical_keys: list = field(default_factory=list)
     alignment_intents: list = field(default_factory=list)
     suspended_channels: list = field(default_factory=list)
+    can_decode_mode: str = ""
 
 
 @dataclass
@@ -329,6 +335,7 @@ def _file_ref_to_json(ref: ProjectFileRef, schema: int = SCHEMA_VERSION) -> dict
             {
                 "path_abs": d.path_abs,
                 "path_rel": d.path_rel,
+                **({"sha256": d.sha256} if d.sha256 is not None else {}),
             }
             for d in getattr(ref, "dbc_refs", [])
         ],
@@ -339,6 +346,8 @@ def _file_ref_to_json(ref: ProjectFileRef, schema: int = SCHEMA_VERSION) -> dict
             if str(name).strip()
         ],
     }
+    if ref.can_decode_mode == "raw":
+        payload["can_decode_mode"] = "raw"
     group = str(getattr(ref, "source_group", "") or "").strip()
     if group and group != "root":
         payload["source_group"] = group
@@ -451,6 +460,8 @@ def load_project_from_json(path) -> ProjectDocument:
                 ProjectPathRef(
                     path_abs=str(d["path_abs"]),
                     path_rel=d.get("path_rel"),
+                    sha256=(d["sha256"] if valid_dbc_sha256(d.get("sha256")) else "")
+                    if "sha256" in d else None,
                 )
                 for d in f.get("dbc_refs", [])
             ],
@@ -473,6 +484,7 @@ def load_project_from_json(path) -> ProjectDocument:
             physical_keys=_identity_rows(f.get("physical_keys"), version),
             alignment_intents=_dict_rows(f.get("alignment_intents"), version),
             suspended_channels=_name_rows(f.get("suspended_channels"), version),
+            can_decode_mode="raw" if f.get("can_decode_mode") == "raw" else "",
         )
         for f in raw.get("files", [])
     ]
@@ -512,10 +524,12 @@ def make_relative(path_abs: str, project_path) -> str | None:
         return None
 
 
-def make_path_ref(path_abs: str, project_path) -> ProjectPathRef:
+def make_path_ref(path_abs: str, project_path, *, sha256=None) -> ProjectPathRef:
+    absolute = os.path.abspath(path_abs) if sha256 is not None else str(Path(path_abs).resolve())
     return ProjectPathRef(
-        path_abs=str(Path(path_abs).resolve()),
-        path_rel=make_relative(str(Path(path_abs).resolve()), project_path),
+        path_abs=absolute,
+        path_rel=make_relative(absolute, project_path),
+        sha256=sha256,
     )
 
 
@@ -564,9 +578,12 @@ class DbcMemberResolution:
 
     declared_path: Path
     paths: tuple[Path, ...]
+    sha256: str | None = None
 
     @property
     def state(self) -> str:
+        if self.sha256 is not None and not valid_dbc_sha256(self.sha256):
+            return "invalid_digest"
         if len(self.paths) > 1:
             return "ambiguous"
         return "resolved" if self.paths else "missing"
@@ -583,11 +600,20 @@ def resolve_dbc_members(ref: ProjectFileRef, project_path) -> tuple[DbcMemberRes
     for dbc_ref in ref.dbc_refs:
         relative = project_dir / dbc_ref.path_rel if dbc_ref.path_rel else None
         absolute = Path(dbc_ref.path_abs) if dbc_ref.path_abs else None
-        candidates = (relative, absolute)
-        paths = tuple(dict.fromkeys(path.resolve() for path in candidates
-                                    if path is not None and path.is_file()))
+        existing = {}
+        for path in (relative, absolute):
+            if path is not None:
+                resolved = Path(os.path.realpath(path))
+                try:
+                    if resolved.is_file():
+                        existing[resolved] = None
+                except OSError:
+                    # An inaccessible candidate still belongs to the saved set.
+                    continue
         declared = absolute or relative or project_dir
-        members.append(DbcMemberResolution(declared.resolve(), paths))
+        members.append(DbcMemberResolution(
+            Path(os.path.realpath(declared)), tuple(existing), dbc_ref.sha256,
+        ))
     return tuple(members)
 
 
