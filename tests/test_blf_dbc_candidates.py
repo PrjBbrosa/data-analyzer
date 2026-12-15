@@ -1,6 +1,9 @@
 """Pure contracts for bounded BLF/DBC candidate selection."""
 
 from types import SimpleNamespace
+from dataclasses import replace
+
+import pytest
 
 
 def test_short_set_label_only_compacts_default_multi_file_names():
@@ -97,6 +100,47 @@ def test_auto_probe_limit_is_three():
     from mf4_analyzer.blf_dbc_candidates import AUTO_PROBE_LIMIT
 
     assert AUTO_PROBE_LIMIT == 3
+
+
+@pytest.mark.parametrize(
+    ("changes", "excluded", "expected"),
+    [
+        ({}, (), "strong"),
+        ({"total_frame_count": 0, "total_frame_id_count": 0}, (), "unverified"),
+        ({"matched_frame_count": 4, "matched_frame_id_count": 4}, (), "weak"),
+        ({"total_frame_count": 10000, "matched_frame_count": 9999}, (), "weak"),
+        ({"decoded_sample_count": 4}, (), "weak"),
+        ({"decoded_sample_count": 0, "discovery_decoded_count": 1}, (), "weak"),
+        ({"decode_sample_count": 0, "decoded_sample_count": 0, "discovery_decoded_count": 1},
+         (), "unverified"),
+        ({"scan_complete": False}, (), "incomplete"),
+        ({}, (0x123,), "weak"),
+        ({"signal_names": (), "decoded_sample_count": 0}, (), "mismatch"),
+    ],
+)
+def test_match_evidence_keeps_exact_coverage_and_sampling_separate(changes, excluded, expected):
+    from mf4_analyzer.blf_dbc_candidates import candidate_match_facts
+    from mf4_analyzer.io.blf_format import BlfDbcProbe
+
+    full = BlfDbcProbe(("test.dbc",), 5, 5, 5, 5, 5, 5, 5, ("Speed",), "bounded", True)
+    probe = replace(full, **changes)
+    facts = candidate_match_facts({"probe": probe, "excluded_keys": excluded})
+
+    assert facts.state == expected
+    assert facts.auto_eligible == (expected == "strong")
+
+
+def test_near_complete_coverage_shows_the_exact_frame_count():
+    from mf4_analyzer.blf_dbc_candidates import candidate_match_facts
+    from mf4_analyzer.blf_dbc_choice import match_facts_detail, match_facts_label
+    from mf4_analyzer.io.blf_format import BlfDbcProbe
+
+    probe = BlfDbcProbe(("test.dbc",), 10000, 5, 9999, 4, 5, 5, 5,
+                        ("Speed",), "bounded", True)
+    facts = candidate_match_facts({"probe": probe})
+
+    assert match_facts_label(facts) == "部分覆盖 · 9,999/10,000 帧"
+    assert match_facts_detail(facts) == "帧键 4/5 · 帧 9,999/10,000 · 抽样 5/5"
 
 
 def test_strong_candidate_ranks_before_weak_recent_candidate():

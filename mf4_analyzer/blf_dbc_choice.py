@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import os
 
-from .blf_dbc_candidates import candidate_status, rank_candidates
+from .blf_dbc_candidates import candidate_match_facts, rank_candidates
 from .blf_dbc_library import default_set_name
 
 #: Where a candidate came from; a set can have several sources.
@@ -64,6 +64,7 @@ class CandidateView:
     record_id: str | None = None
     pinned: bool = False
     has_rule: bool = False
+    auto_eligible: bool = False
     missing: tuple[str, ...] = ()
     project_relocate: tuple[str, ...] = ()
     failure_path: str = ""
@@ -84,14 +85,23 @@ class CandidateView:
 
 
 def candidate_state(candidate) -> str:
-    if candidate.get("missing"):
+    return candidate_match_facts(candidate).state
+
+
+def folder_rule_refusal(candidate, record, folder):
+    """Empty means this new log may open under its folder's confirmed rule."""
+    if candidate is None:
         return "missing"
-    if candidate.get("project_relocate"):
-        return "location_unconfirmed"
-    failure = candidate.get("failure")
-    if failure:
-        return "conflict" if failure.get("code") == "dbc_conflict" else "unreadable"
-    return candidate_status(candidate)
+    facts = candidate_match_facts(candidate)
+    if not facts.auto_eligible:
+        return facts.state
+    expected = record.digests_for_rule(folder)
+    if expected is None:
+        return "legacy_rule"
+    observed = record.binding_digests(getattr(candidate["probe"], "dbc_binding", None))
+    if observed != expected:
+        return "changed"
+    return ""
 
 
 def coverage_of(probe) -> float | None:
@@ -110,16 +120,43 @@ def status_text(state, coverage=None) -> str:
     if state == "weak" and coverage is not None:
         return f"部分 {int(round(coverage * 100))}%"
     return {
-        "strong": "完整匹配",
+        "strong": "完整覆盖 · 抽样通过",
         "weak": "部分匹配",
         "unverified": "未校验",
         "incomplete": "未完成",
         "mismatch": "不匹配",
         "conflict": "有冲突",
         "unreadable": "无法读取",
+        "changed": "DBC 内容已变化",
         "missing": "找不到文件",
         "location_unconfirmed": "位置待确认",
     }.get(state, state)
+
+
+def match_facts_label(facts) -> str:
+    if facts.state != "weak":
+        return status_text(facts.state)
+    if facts.frames and facts.keys:
+        matched, total = facts.frames
+        if matched < total:
+            percent = 100 * matched // total
+            if percent >= 99 or percent == 0:
+                return f"部分覆盖 · {matched:,}/{total:,} 帧"
+            return f"部分覆盖 {percent}%"
+        if facts.keys[0] < facts.keys[1]:
+            return f"部分覆盖 · {facts.keys[0]:,}/{facts.keys[1]:,} 帧键"
+        if facts.samples and facts.samples[0] < facts.samples[1]:
+            return f"完整覆盖 · 抽样 {facts.samples[0]:,}/{facts.samples[1]:,}"
+    return "部分覆盖"
+
+
+def match_facts_detail(facts) -> str:
+    lines = []
+    for label, pair in (("帧键", facts.keys), ("帧", facts.frames), ("抽样", facts.samples)):
+        if pair is not None:
+            hit, total = pair
+            lines.append(f"{label} {hit:,}/{total:,}")
+    return " · ".join(lines)
 
 
 def _tag(candidate, record, recommended) -> str:
@@ -137,15 +174,11 @@ def _tag(candidate, record, recommended) -> str:
     return "新建"
 
 
-def _tooltip(candidate, record, probe) -> str:
+def _tooltip(candidate, record, probe, facts) -> str:
     lines = list(candidate["paths"])
     if probe is not None:
-        total = int(getattr(probe, "total_frame_count", 0) or 0)
-        matched = getattr(probe, "matched_frame_count", None)
-        parts = []
-        if matched is not None and total:
-            parts.append(f"命中 {matched:,}/{total:,} 帧")
-        parts.append(f"{int(getattr(probe, 'matched_frame_id_count', 0) or 0)} 个 ID")
+        details = match_facts_detail(facts)
+        parts = [details] if details else []
         parts.append(f"{len(getattr(probe, 'signal_names', ()) or ())} 个信号")
         lines.append(" · ".join(parts))
         merged = len(getattr(probe, "merged_definitions", ()) or ())
@@ -162,18 +195,21 @@ def _tooltip(candidate, record, probe) -> str:
 
 def build_candidate_views(candidates, library=None, *, folder=None):
     """Cards in display order: usable sets ranked, then the ones that cannot open."""
-    usable = [c for c in candidates if candidate_state(c) in USABLE_STATES]
-    blocked = [c for c in candidates if candidate_state(c) not in USABLE_STATES]
+    facts_by_identity = {candidate["identity"]: candidate_match_facts(candidate)
+                         for candidate in candidates}
+    usable = [c for c in candidates if facts_by_identity[c["identity"]].state in USABLE_STATES]
+    blocked = [c for c in candidates if facts_by_identity[c["identity"]].state not in USABLE_STATES]
     ordered = rank_candidates(usable) + blocked
     views = []
     for index, candidate in enumerate(ordered):
         record = library.find(candidate["paths"]) if library is not None else None
         probe = candidate.get("probe")
-        state = candidate_state(candidate)
-        coverage = coverage_of(probe)
+        facts = facts_by_identity[candidate["identity"]]
+        state = facts.state
+        coverage = facts.frames[0] / facts.frames[1] if facts.frames else None
         failure = candidate.get("failure") or {}
         skipped = len(candidate.get("excluded_keys") or ())
-        text = status_text(state, coverage)
+        text = match_facts_label(facts)
         if skipped and state in USABLE_STATES:
             text = f"{text} · 跳过 {skipped} 条"
         views.append(CandidateView(
@@ -185,11 +221,12 @@ def build_candidate_views(candidates, library=None, *, folder=None):
             state=state,
             status_text=text,
             coverage=coverage,
-            tooltip=_tooltip(candidate, record, probe),
+            tooltip=_tooltip(candidate, record, probe, facts),
             record_id=None if record is None else record.id,
             pinned=bool(record is not None and record.pinned),
             has_rule=bool(record is not None and folder is not None
                           and record.has_rule_for(folder)),
+            auto_eligible=facts.auto_eligible,
             missing=tuple(candidate.get("missing") or ()),
             project_relocate=tuple(candidate.get("project_relocate") or ()),
             failure_path=str(failure.get("path") or ""),
@@ -210,6 +247,8 @@ def rule_skip_reason(state) -> str:
         "missing": "自动规则未生效：找不到文件",
         "conflict": "自动规则未生效：DBC 有冲突",
         "unreadable": "自动规则未生效：DBC 无法读取",
+        "changed": "自动规则未生效：DBC 内容已变化",
+        "legacy_rule": "自动规则需要确认：缺少 DBC 内容摘要",
         "weak": "自动规则未生效：只部分匹配",
         "mismatch": "自动规则未生效：不匹配",
         "incomplete": "自动规则未生效：校验未完成",

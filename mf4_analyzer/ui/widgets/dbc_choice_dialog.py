@@ -32,7 +32,7 @@ from ...blf_dbc_choice import DbcChoice, short_folder, short_set_label
 from ...blf_dbc_library import LIBRARY_MAX
 from ...ui_kit.control_style import set_control_role
 from ...ui_kit.menu_button import attach_menu
-from ..hints import DBC_CARD_SELECTION_HINT
+from ..hints import DBC_CARD_SELECTION_HINT, DBC_FOLDER_RULE_HINT
 from .elided_label import ElidedLabel
 
 
@@ -88,9 +88,7 @@ def _footer_warning(view):
     if view is None:
         return "", ""
     if view.state == "weak":
-        if view.coverage is not None:
-            return f"只有约 {int(round(view.coverage * 100))}% 的帧能用这组 DBC 解码", "warn"
-        return "只部分匹配，部分报文无法解码", "warn"
+        return f"{view.status_text}，确认后打开", "warn"
     if view.state == "incomplete":
         return "探测未完成，匹配程度未知", "warn"
     if not view.usable:
@@ -239,7 +237,7 @@ class _CandidateCard(QFrame):
             meter.setTextVisible(False)
             meter.setRange(0, 100)
             meter.setFixedHeight(3)
-            meter.setValue(int(round(view.coverage * 100)))
+            meter.setValue(int(view.coverage * 100))
             meter.setAccessibleName(view.status_text)
             meter.setProperty("state", view.state)
             grid.setRowMinimumHeight(2, 4)
@@ -456,7 +454,7 @@ class DbcChoiceDialog(QDialog):
         self._rule.toggled.connect(self._on_rule_toggled)
         self._rule.setVisible(not self._restoring)
         rule_row.addWidget(self._rule)
-        self._rule_why = QLabel("完整匹配后可用", footer)
+        self._rule_why = QLabel(DBC_FOLDER_RULE_HINT, footer)
         self._rule_why.setObjectName("DbcChoiceRuleWhy")
         rule_row.addWidget(self._rule_why)
         rule_row.addStretch(1)
@@ -636,7 +634,7 @@ class DbcChoiceDialog(QDialog):
         _repolish(self._warning)
         self._name.setText("" if view is None else self._name_drafts.get(view.identity, view.name))
         self._name.setEnabled(view is not None and self._remember.isChecked())
-        strong = (not self._restoring and view is not None and view.state == "strong"
+        strong = (not self._restoring and view is not None and view.auto_eligible
                   and self._folder is not None)
         self._rule.setEnabled(strong)
         self._rule.setChecked(bool(strong and view.has_rule))
@@ -826,6 +824,16 @@ class DbcChoiceDialog(QDialog):
             self._reveal_conflicts.start(0)
 
     def _scroll_to_conflicts(self):
+        if not self._conflict_reveal_pending:
+            return
+        # The expanded conflict text invalidates nested layouts. Settle them
+        # from the inside out before comparing the scroll area's range.
+        card = self._cards[self._selected]
+        self._conflict_text.parentWidget().layout().activate()
+        card.details_layout.activate()
+        card.details_host.layout().activate()
+        card.layout().activate()
+        self._cards_layout.activate()
         if not self._layout_settled():
             return
         self._conflict_reveal_pending = False

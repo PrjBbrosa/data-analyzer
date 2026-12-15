@@ -21,6 +21,7 @@ from typing import Callable, Iterable
 from uuid import uuid4
 
 from .blf_dbc_candidates import dbc_candidate_identity, normalize_dbc_paths
+from .io.can_binding import valid_dbc_sha256
 
 #: Settings key of the record list (JSON, most recently used first).
 LIBRARY_SETTINGS_KEY = "blf/dbc_library_v1"
@@ -60,6 +61,7 @@ class DbcSetRecord:
     last_used: str = ""
     last_log: str = ""
     folder_rules: tuple[str, ...] = ()
+    rule_digests: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
     @property
     def identity(self) -> tuple[str, ...]:
@@ -72,10 +74,24 @@ class DbcSetRecord:
         target = folder_identity(folder)
         return any(folder_identity(rule) == target for rule in self.folder_rules)
 
+    def digests_for_rule(self, folder) -> tuple[str, ...] | None:
+        target = folder_identity(folder)
+        return next((digests for rule, digests in self.rule_digests
+                     if folder_identity(rule) == target), None)
+
+    def binding_digests(self, dbc_binding) -> tuple[str, ...] | None:
+        if dbc_binding is None:
+            return None
+        by_member = {os.path.normcase(member.path): member.sha256
+                     for member in dbc_binding.members}
+        digests = tuple(by_member.get(os.path.normcase(path)) for path in self.files)
+        return digests if all(map(valid_dbc_sha256, digests)) else None
+
     def to_json(self) -> dict:
         return {"id": self.id, "name": self.name, "files": list(self.files),
                 "pinned": self.pinned, "last_used": self.last_used,
-                "last_log": self.last_log, "folder_rules": list(self.folder_rules)}
+                "last_log": self.last_log, "folder_rules": list(self.folder_rules),
+                **({"rule_digests": dict(self.rule_digests)} if self.rule_digests else {})}
 
     @classmethod
     def from_json(cls, value) -> "DbcSetRecord | None":
@@ -87,6 +103,13 @@ class DbcSetRecord:
             return None
         rules = tuple(str(rule) for rule in (value.get("folder_rules") or ())
                       if isinstance(rule, str) and rule)
+        evidence = value.get("rule_digests")
+        rule_digests = tuple(
+            (rule, tuple(digests))
+            for rule, digests in (evidence.items() if isinstance(evidence, dict) else ())
+            if rule in rules and isinstance(digests, (list, tuple))
+            and len(digests) == len(files) and all(map(valid_dbc_sha256, digests))
+        )
         return cls(
             id=str(value.get("id") or uuid4().hex),
             name=str(value.get("name") or "").strip() or default_set_name(files),
@@ -95,6 +118,7 @@ class DbcSetRecord:
             last_used=str(value.get("last_used") or ""),
             last_log=str(value.get("last_log") or ""),
             folder_rules=rules,
+            rule_digests=rule_digests,
         )
 
 
@@ -199,15 +223,26 @@ class DbcLibrary:
     def set_pinned(self, record_id, pinned) -> None:
         self._update(record_id, pinned=bool(pinned))
 
-    def add_rule(self, record_id, folder) -> None:
+    def add_rule(self, record_id, folder, *, dbc_binding=None) -> None:
         """Assign ``folder`` to this set; a folder has at most one set."""
+        record = self.get(record_id)
+        if record is None:
+            return
+        new_digests = record.binding_digests(dbc_binding)
+        if dbc_binding is not None and new_digests is None:
+            raise ValueError("文件夹规则需要已确认的 DBC 内容摘要")
         target = folder_identity(folder)
         for index, record in enumerate(self.records):
             kept = tuple(rule for rule in record.folder_rules if folder_identity(rule) != target)
+            digests = tuple((rule, hashes) for rule, hashes in record.rule_digests
+                            if folder_identity(rule) != target)
             if record.id == record_id:
-                kept = (*kept, os.path.realpath(os.path.abspath(os.fspath(folder))))
-            if kept != record.folder_rules:
-                self.records[index] = replace(record, folder_rules=kept)
+                canonical = os.path.realpath(os.path.abspath(os.fspath(folder)))
+                kept = (*kept, canonical)
+                if new_digests is not None:
+                    digests = (*digests, (canonical, new_digests))
+            if kept != record.folder_rules or digests != record.rule_digests:
+                self.records[index] = replace(record, folder_rules=kept, rule_digests=digests)
         self.save()
 
     def remove_rule(self, record_id, folder) -> None:
@@ -215,8 +250,13 @@ class DbcLibrary:
         if record is None:
             return
         target = folder_identity(folder)
-        self._update(record_id, folder_rules=tuple(
-            rule for rule in record.folder_rules if folder_identity(rule) != target))
+        self._update(
+            record_id,
+            folder_rules=tuple(rule for rule in record.folder_rules
+                               if folder_identity(rule) != target),
+            rule_digests=tuple((rule, hashes) for rule, hashes in record.rule_digests
+                               if folder_identity(rule) != target),
+        )
 
     def relocate(self, record_id, missing_path, new_path) -> None:
         """Point a set at a file that moved; the order of the set is kept."""
@@ -226,7 +266,7 @@ class DbcLibrary:
         old = os.path.normcase(missing_path)
         files = normalize_dbc_paths(
             new_path if os.path.normcase(path) == old else path for path in record.files)
-        self._update(record_id, files=files)
+        self._update(record_id, files=files, rule_digests=())
 
     def forget(self, record_id) -> None:
         before = len(self.records)

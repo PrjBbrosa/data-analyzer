@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
 
 from ...blf_dbc_candidates import (
     AUTO_PROBE_LIMIT,
+    candidate_match_facts,
     dbc_candidate_identity,
     deduplicate_dbc_sets,
     normalize_dbc_paths,
@@ -22,8 +23,8 @@ from ...blf_dbc_candidates import (
 from ...blf_dbc_library import default_set_name
 from ...blf_dbc_choice import (
     SOURCE_COMBO, SOURCE_LIBRARY, SOURCE_NEARBY, SOURCE_NEW, SOURCE_PROJECT,
-    build_candidate_views, candidate_state, coverage_of, rule_skip_reason, short_folder,
-    short_set_label,
+    build_candidate_views, candidate_state, coverage_of, folder_rule_refusal,
+    match_facts_detail, match_facts_label, rule_skip_reason, short_folder, short_set_label,
 )
 from ...io import (
     DEFAULT_SOURCE_ADAPTER_REGISTRY, FileData, HAS_ASAMMDF,
@@ -1452,6 +1453,7 @@ class ProjectIOMixin:
                             "dbc_paths": list(dbc_paths),
                             "dbc_set_name": self._dbc_set_display_name(dbc_paths, dbc_choice),
                             "dbc_auto": bool(dbc_choice.get("via_rule")),
+                            "dbc_rule_id": dbc_choice.get("via_rule"),
                             "dbc_excluded_keys": list(excluded),
                             "warnings": list(summary.warnings)
                                         + self._skipped_messages_notice(excluded)
@@ -1460,7 +1462,10 @@ class ProjectIOMixin:
             if dbc_choice.get("legacy_project_binding"):
                 can_metadata["warnings"].append(_LEGACY_PROJECT_DBC_WARNING)
             if chosen_probe is not None and not is_dbc_probe_failure(chosen_probe):
-                can_metadata["dbc_match"] = candidate_state({"probe": chosen_probe})
+                facts = candidate_match_facts({"probe": chosen_probe, "excluded_keys": excluded})
+                can_metadata["dbc_match"] = facts.state
+                can_metadata["dbc_match_label"] = match_facts_label(facts)
+                can_metadata["dbc_match_detail"] = match_facts_detail(facts)
                 can_metadata["dbc_coverage"] = coverage_of(chosen_probe)
         if explicit_native:
             from ...io.source_adapters import SourceAdapterRegistry
@@ -1524,7 +1529,11 @@ class ProjectIOMixin:
                     request.request_id, fp, len(new_fids), monotonic() - commit_started)
         if can_log and not project_can_raw:
             if project_dbc_members is None:
-                self._record_dbc_choice(p, dbc_paths, dbc_choice)
+                actual = metas[0].get("dbc_binding") if metas else None
+                self._record_dbc_choice(
+                    p, dbc_paths, dbc_choice,
+                    dbc_binding=CanDecodeBinding.from_payload(actual) if actual is not None else None,
+                )
             self._close_replaced_can_sources(replace_fids, new_fids)
         diagnostic = aggregate_import_diagnostics(metas)
         # An accepted WWT layout already attaches its sources to the new time
@@ -1545,6 +1554,8 @@ class ProjectIOMixin:
             if notice.tone == "warn":
                 self.statusBar.showMessage(notice.status_line)
                 self._show_import_notice(new_fids, notice)
+                if can_log and not project_can_raw and dbc_choice.get("via_rule"):
+                    self._toast_can_decoded(p, dbc_paths, dbc_choice, new_fids)
             else:
                 # Info-only notes (unit conversions) tint the badge blue and
                 # take the status line; they never pop the card.
@@ -1732,11 +1743,11 @@ class ProjectIOMixin:
         if rule is not None:
             candidate = next((item for item in candidates
                               if item["identity"] == rule.identity), None)
-            state = "missing" if candidate is None else candidate_state(candidate)
-            if state == "strong":
+            refusal = folder_rule_refusal(candidate, rule, Path(path).parent)
+            if not refusal:
                 choice_out.update(via_rule=rule.id, name=rule.name)
                 return list(candidate["paths"])
-            note = rule_skip_reason(state)
+            note = rule_skip_reason(refusal)
         if not force_dialog:
             yield from self._add_nearby_combination_steps(
                 path, summary, candidates, probes_out)
@@ -1809,8 +1820,12 @@ class ProjectIOMixin:
                 continue
             # "incomplete": the probe stopped early and proved nothing either
             # way; like "仍然打开" on a partial match, the user's choice decides.
-            if candidate_state(candidate) in ("strong", "weak", "incomplete"):
-                choice_out.update(remember=choice.remember, name=choice.name, rule=choice.rule,
+            facts = candidate_match_facts(candidate)
+            if (facts.state in ("strong", "weak", "incomplete")
+                    or (facts.state == "unverified"
+                        and getattr(candidate.get("probe"), "is_match", False))):
+                choice_out.update(remember=choice.remember, name=choice.name,
+                                  rule=choice.rule if facts.auto_eligible else None,
                                   excluded_keys=tuple(candidate["excluded_keys"]))
                 return list(candidate["paths"])
             # Probing showed it cannot open: the card now says why.
@@ -2134,7 +2149,7 @@ class ProjectIOMixin:
         record = library.find(dbc_paths) if library is not None else None
         return record.name if record is not None else default_set_name(dbc_paths)
 
-    def _record_dbc_choice(self, log_path, dbc_paths, choice):
+    def _record_dbc_choice(self, log_path, dbc_paths, choice, *, dbc_binding=None):
         """Remember the set (unless unticked) and apply the folder-rule switch."""
         library = getattr(self, "_dbc_library", None)
         if library is None:
@@ -2153,7 +2168,8 @@ class ProjectIOMixin:
             return
         folder = Path(log_path).parent
         if rule:
-            library.add_rule(record.id, folder)
+            if record.binding_digests(dbc_binding) is not None:
+                library.add_rule(record.id, folder, dbc_binding=dbc_binding)
         elif record.has_rule_for(folder):
             library.remove_rule(record.id, folder)
 

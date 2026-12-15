@@ -111,7 +111,9 @@ def test_can_dbc_chip_keeps_file_rows_compact_and_actions_visible(qapp, qtbot, t
     single.source_metadata = {"dbc_paths": files[:1]}
     multi = FakeFd(filepath=tmp_path / "b.blf", label_suffix="CAN1")
     multi.source_metadata = {"dbc_paths": files, "dbc_auto": True, "dbc_match": "weak",
-                             "dbc_coverage": 0.5}
+                             "dbc_coverage": 0.5, "dbc_rule_id": "rule-1",
+                             "dbc_match_label": "部分覆盖 50%",
+                             "dbc_match_detail": "帧键 1/2 · 帧 50/100 · 抽样 50/100"}
     nav.add_file("plain", plain)
     nav.add_file("single", single)
     nav.add_file("multi", multi)
@@ -138,7 +140,13 @@ def test_can_dbc_chip_keeps_file_rows_compact_and_actions_visible(qapp, qtbot, t
     assert not row._btn_dbc.icon().isNull()
     assert "自动" in row._btn_dbc.accessibleName()
     menu = row._btn_dbc.menu()
-    assert menu.actions()[0].text() == "部分 50%"
+    assert menu.actions()[0].text() == "部分覆盖 50%"
+    assert "抽样 50/100" in row._btn_dbc.toolTip()
+    revoke = next(action for action in menu.actions() if action.text() == "不再自动")
+    with qtbot.waitSignal(nav.file_dbc_rule_remove_requested) as rule:
+        revoke.trigger()
+    assert rule.args == ["rule-1", str(tmp_path)]
+    assert not revoke.isVisible()
     with qtbot.waitSignal(nav.file_dbc_change_requested) as signal:
         menu.actions()[-1].trigger()
     assert signal.args == [("multi", "second")]

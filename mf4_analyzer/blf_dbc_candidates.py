@@ -25,6 +25,63 @@ class StructuralScore:
     matched_id_count: int = 0
 
 
+@dataclass(frozen=True)
+class DbcMatchFacts:
+    """Exact frame/key overlap and independent statistical decode evidence."""
+
+    state: str
+    frames: tuple[int, int] | None = None
+    keys: tuple[int, int] | None = None
+    samples: tuple[int, int] | None = None
+
+    @property
+    def auto_eligible(self):
+        return self.state == "strong"
+
+
+def candidate_match_facts(candidate) -> DbcMatchFacts:
+    """User-visible coverage and rule eligibility, independent of ranking."""
+    failure = candidate.get("failure") or {}
+    if candidate.get("missing"):
+        return DbcMatchFacts("missing")
+    if candidate.get("project_relocate"):
+        return DbcMatchFacts("location_unconfirmed")
+    if failure:
+        state = {"dbc_conflict": "conflict", "dbc_changed": "changed"}.get(failure.get("code"))
+        return DbcMatchFacts(state or "unreadable")
+    probe = candidate.get("probe")
+    if probe is None:
+        return DbcMatchFacts("unverified")
+
+    def count_pair(matched_name, total_name):
+        matched = getattr(probe, matched_name, None)
+        total = getattr(probe, total_name, None)
+        if matched is None or total is None or not 0 <= matched <= total or total <= 0:
+            return None
+        return int(matched), int(total)
+
+    frames = count_pair("matched_frame_count", "total_frame_count")
+    keys = count_pair("matched_frame_id_count", "total_frame_id_count")
+    samples = count_pair("decoded_sample_count", "decode_sample_count")
+    if (not getattr(probe, "sampling_complete", False)
+            or not getattr(probe, "scan_complete", True)
+            or getattr(probe, "estimate_unavailable_reason", None)):
+        state = "incomplete"
+    elif frames is None or keys is None:
+        state = "unverified"
+    elif not probe.is_match:
+        state = "mismatch"
+    elif samples is None:
+        state = "unverified"
+    elif (candidate.get("excluded_keys")
+          or getattr(getattr(probe, "dbc_binding", None), "excluded_keys", ())
+          or any(hit != total for hit, total in (frames, keys, samples))):
+        state = "weak"
+    else:
+        state = "strong"
+    return DbcMatchFacts(state, frames, keys, samples)
+
+
 def _real_path(path) -> str:
     return os.path.realpath(os.path.abspath(os.fspath(path)))
 

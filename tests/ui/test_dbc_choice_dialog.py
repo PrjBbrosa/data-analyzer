@@ -32,6 +32,8 @@ def _probe(strength, matched=100, total=100):
     return SimpleNamespace(strength=strength, is_match=strength != "none",
                            sampling_complete=True, total_frame_count=total,
                            matched_frame_count=matched, matched_frame_id_count=3,
+                           total_frame_id_count=3, decoded_sample_count=matched,
+                           decode_sample_count=total,
                            signal_names=("A", "B"), sample_decode_success_ratio=matched / total)
 
 
@@ -73,7 +75,7 @@ def test_strong_card_is_preselected_and_open_returns_it(qtbot, tmp_path):
 
     cards = _cards(dialog)
     assert [card.view.name for card in cards] == ["vehicle", "weak"]
-    assert cards[0].view.tag == "推荐" and cards[1].view.status_text == "部分 40%"
+    assert cards[0].view.tag == "推荐" and cards[1].view.status_text == "部分覆盖 40%"
     assert dialog._open.text() == "打开" and dialog._name.text() == "vehicle"
 
     dialog._name.setText("整车")
@@ -533,6 +535,48 @@ def test_a_rule_whose_set_only_partly_matches_asks_and_says_why(
     _open(qtbot, window, blf)
     assert dialog.calls[0]["note"] == "自动规则未生效：只部分匹配"
     assert not window.files
+
+
+def test_confirmed_folder_rule_cannot_open_eighty_percent_or_changed_dbc(
+    qtbot, tmp_path, monkeypatch, _local_broker,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.blf_factory import write_raw_blf
+
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    dbc = tmp_path / "bus.dbc"
+    definitions = 'VERSION ""\n\nBU_: ECU\n\n' + "".join(
+        f'BO_ {key} Msg{key}: 8 ECU\n SG_ Value{key} : 0|8@1+ (1,0) [0|255] "" ECU\n'
+        for key in range(256, 260)
+    )
+    dbc.write_text(definitions)
+    frames = [(key, bytes(8), 1.0 + index * 0.1)
+              for index, key in enumerate(range(256, 261))]
+    full_log = write_raw_blf(logs / "full.blf", frames=frames[:4])
+    partial_log = write_raw_blf(logs / "partial.blf", frames=frames)
+    changed_log = write_raw_blf(logs / "changed.blf", frames=frames[:4])
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    stub_dbc_dialog(monkeypatch, window, DbcChoice("open", (str(dbc),), rule=True))
+    _open(qtbot, window, full_log)
+    saved = window._dbc_library.rule_for(logs)
+    assert saved.digests_for_rule(logs) is not None
+
+    dialog = stub_dbc_dialog(monkeypatch, window, None)
+    _open(qtbot, window, partial_log)
+    assert dialog.calls[0]["note"] == "自动规则未生效：只部分匹配"
+    assert dialog.calls[0]["views"][0].status_text == "部分覆盖 80%"
+    assert not dialog.calls[0]["views"][0].auto_eligible
+    assert len(window.files) == 1
+
+    dbc.write_text(definitions.replace("(1,0)", "(2,0)"))
+    dialog = stub_dbc_dialog(monkeypatch, window, None)
+    _open(qtbot, window, changed_log)
+    assert dialog.calls[0]["note"] == "自动规则未生效：DBC 内容已变化"
+    assert len(window.files) == 1
+    assert window._dbc_library.rule_for(logs) == saved
 
 
 def test_unticking_remember_keeps_the_library_unchanged(qtbot, tmp_path, monkeypatch,
