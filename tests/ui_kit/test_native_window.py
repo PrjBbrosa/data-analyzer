@@ -3,6 +3,7 @@ import logging
 
 import pytest
 from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtGui import QColor, QHideEvent, QPaintEvent, QPalette, QShowEvent
 from PyQt5.QtWidgets import QDialog, QMainWindow, QWidget
 
 from mf4_analyzer.ui_kit import native_window
@@ -143,6 +144,42 @@ def test_new_windows_are_themed_on_first_show_once_per_theme(qtbot, monkeypatch)
     qtbot.addWidget(popup)
     filt.eventFilter(popup, show)
     assert int(popup.winId()) not in {target for target, _, _ in api.calls}
+
+
+def test_dark_dialog_primes_only_until_first_paint_or_hide(qtbot, monkeypatch):
+    monkeypatch.setattr(native_window, "_platform", lambda platform: "windows")
+    monkeypatch.setattr(native_window.active, "native_frame", lambda: GRAPHITE)
+    dialog = native_window.FirstPaintDialog()
+    qtbot.addWidget(dialog)
+    palette = dialog.palette()
+    palette.setColor(QPalette.Window, QColor("#2a2b2e"))
+    dialog.setPalette(palette)
+    fills = []
+
+    class ClientBackground:
+        def fill(self, hwnd, color):
+            fills.append((hwnd, color))
+            return True
+
+    monkeypatch.setattr(native_window, "_windows_client_background", ClientBackground)
+    msg = native_window.wintypes.MSG()
+    msg.hWnd = 71
+    msg.message = native_window._WM_WINDOWPOSCHANGED
+    dialog.showEvent(QShowEvent())
+    dialog.nativeEvent(b"windows_generic_MSG", native_window.ctypes.addressof(msg))
+    dialog.paintEvent(QPaintEvent(dialog.rect()))
+    dialog.nativeEvent(b"windows_generic_MSG", native_window.ctypes.addressof(msg))
+    assert fills == [(71, colorref("#2a2b2e"))]
+
+    msg.hWnd = 72
+    dialog.showEvent(QShowEvent())
+    dialog.nativeEvent(b"windows_generic_MSG", native_window.ctypes.addressof(msg))
+    dialog.hideEvent(QHideEvent())
+    monkeypatch.setattr(native_window.active, "native_frame", lambda: LIGHT)
+    dialog.showEvent(QShowEvent())
+    dialog.nativeEvent(b"windows_generic_MSG", native_window.ctypes.addressof(msg))
+    assert fills[-1] == (72, colorref("#2a2b2e"))
+    assert len(fills) == 2
 
 
 def test_macos_sets_one_application_appearance(qapp, monkeypatch):

@@ -24,7 +24,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QCoreApplication, QEvent, QEventLoop, QTimer, Qt, QUrl
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QVBoxLayout, QWidget,
 )
@@ -33,6 +33,7 @@ from ....batch import AnalysisPreset, BatchOutput, BatchRunner, logger as _batch
 from ....batch_grouping import group_render_tasks
 from ....qt_analysis_shared import amplitude_mode_is_db
 from ....ui_kit.qt_lifecycle import weak_bound
+from ....ui_kit.native_window import FirstPaintDialog
 from ....batch_preset_io import (
     UnsupportedPresetVersion, load_preset_from_json, save_preset_to_json,
 )
@@ -211,7 +212,7 @@ class GroupingCountSnapshot:
 _EMPTY_GROUP_COUNTS = {"none": 0, "source": 0, "channel": 0}
 
 
-class BatchSheet(QDialog):
+class BatchSheet(FirstPaintDialog):
     def __init__(self, parent, files, current_preset=None, prefs_store=None):
         """``prefs_store`` is the injection seam for
         :class:`~mf4_analyzer.ui.batch_settings.BatchPanelPrefsStore`; tests

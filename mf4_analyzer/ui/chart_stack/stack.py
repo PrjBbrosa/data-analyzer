@@ -33,6 +33,7 @@ from ._helpers import (
 )
 from .cards import _ChartCard, FrequencyCursorCard, FrfChartCard, TimeChartCard
 from .cursor_pill import (
+    _cursor_html_sep,
     CursorPill,
     format_cursor_info,
     format_single_cursor_variants,
@@ -1522,6 +1523,10 @@ class ChartStack(QWidget):
         hold_updates = target is not None and self.stack.updatesEnabled()
         if hold_updates:
             self.stack.setUpdatesEnabled(False)
+        if self.current_mode() == "time":
+            for canvas in (self.canvas_time, self.secondary_canvas()):
+                if canvas is not None:
+                    self._cancel_legacy_detail_fallback(canvas)
         try:
             self.stack.setCurrentIndex(idx)
             self._page_transition.raise_overlay()
@@ -2626,19 +2631,17 @@ class ChartStack(QWidget):
         if self.current_mode() != "time":
             pill.set_cursor_step_text("")
         if not text:
-            self._cancel_legacy_detail_fallback(source)
-            if source is not None:
-                self._pending_fft_primary.pop(source, None)
-                self._pending_cursor_primary.pop(source, None)
-                if self._is_managed_frequency_canvas(source):
-                    self._drop_cursor_canvas_state(source)
+            self._drop_cursor_canvas_state(self.canvas_time if source is None else source)
             self._update_pill_content(pill, card, pill.clear)
             return
         if self._is_managed_frequency_canvas(source):
             primary, _detail = self._format_cursor_info_for_pill(text, mode)
             self._pending_fft_primary[source] = primary
             return
-        managed = self._is_managed_time_canvas(source)
+        if mode == "single" and self._is_managed_time_canvas(source):
+            self._schedule_legacy_detail_fallback(source, pill, card, "single", text)
+            return
+
         def update():
             if mode == 'single':
                 primary, detail, mini_detail, tooltip = (
@@ -2646,16 +2649,7 @@ class ChartStack(QWidget):
                 )
                 pill.set_primary(primary)
                 self._remember_cursor_primary(source, primary)
-                if managed:
-                    # Rows normally arrive synchronously after cursor_info.
-                    # Delay the legacy fallback one event turn so that path
-                    # remains a single structured projection write.
-                    self._schedule_legacy_detail_fallback(
-                        source, pill, card, "single",
-                        (detail, mini_detail, tooltip),
-                    )
-                else:
-                    pill.set_single_detail_html(detail, mini_detail, tooltip)
+                pill.set_single_detail_html(detail, mini_detail, tooltip)
             else:
                 primary, _detail = self._format_cursor_info_for_pill(text, mode)
                 pill.set_primary(primary)
@@ -2710,8 +2704,10 @@ class ChartStack(QWidget):
             # replace this legacy fallback when they arrive.
             pill = self._pill_for_canvas(source)
             card = self._card_for_canvas(source)
+            pending = self._cancel_legacy_detail_fallback(source)
+            title = pending[2] if pending is not None and pending[1] == "single" else None
             self._schedule_legacy_detail_fallback(
-                source, pill, card, "dual", text,
+                source, pill, card, "dual", (title, text),
             )
             return
         pill = self._pill_for_canvas(source)
@@ -2760,16 +2756,22 @@ class ChartStack(QWidget):
             return
         source = self.canvas_time if source is None else source
         self._pinned_cursors.clear_live_suppressed(source)
-        self._cancel_legacy_detail_fallback(source)
+        pending = self._cancel_legacy_detail_fallback(source)
         self._active_cursor_card = self._card_for_canvas(source)
         channels = tuple(rows or ())
+        if pending is not None and pending[1] == "single":
+            text = pending[2]
+            primary = next((part for part in text.split(_cursor_html_sep()) if part), text)
+        else:
+            cached = self._cursor_snapshot(source)
+            primary = cached[3] if cached is not None and cached[0] == "single" else ""
         self._cursor_rows_by_canvas[source] = (
             "single",
             self._cursor_x_mode(source, channels),
             channels,
-            self._primary_for_stored_rows(source),
+            primary,
         )
-        self._refresh_cursor_projection(source)
+        self._refresh_cursor_projection(source, primary=primary)
 
     def _cursor_x_mode(self, source, channels):
         if any(getattr(channel, "branches", ()) for channel in channels):
@@ -2791,6 +2793,7 @@ class ChartStack(QWidget):
     def _drop_cursor_canvas_state(self, source):
         if source is None:
             return
+        self._cancel_legacy_detail_fallback(source)
         self._cursor_rows_by_canvas.pop(source, None)
         self._pending_fft_primary.pop(source, None)
         self._pending_cursor_primary.pop(source, None)
@@ -2886,13 +2889,13 @@ class ChartStack(QWidget):
 
     def _cancel_legacy_detail_fallback(self, source):
         source = self.canvas_time if source is None else source
-        self._legacy_detail_pending.pop(source, None)
+        return self._legacy_detail_pending.pop(source, None)
 
     def _schedule_legacy_detail_fallback(self, source, pill, card, mode, payload):
         """Render legacy detail only when rows do not arrive this event turn."""
         source = self.canvas_time if source is None else source
         token = object()
-        self._legacy_detail_pending[source] = token
+        self._legacy_detail_pending[source] = (token, mode, payload)
         QTimer.singleShot(
             0,
             partial(
@@ -2904,22 +2907,34 @@ class ChartStack(QWidget):
     def _apply_legacy_detail_fallback(
         self, source, token, pill, card, mode, payload
     ):
-        if self._legacy_detail_pending.get(source) is not token:
+        pending = self._legacy_detail_pending.get(source)
+        if pending is None or pending[0] is not token:
             return
         self._legacy_detail_pending.pop(source, None)
+        if not self._cursor_source_on_screen(source) or (
+            mode == "single" and self._cursor_mode_for_canvas(source) != mode
+        ):
+            return
         # A compatibility-only emission supersedes old structured rows before
         # the user can toggle between the full and mini variants.
         self._drop_cursor_canvas_state(source)
 
         def update():
             if mode == "single":
-                detail, mini_detail, tooltip = payload
+                primary, detail, mini_detail, tooltip = (
+                    self._format_single_cursor_variants_for_pill(payload)
+                )
+                pill.set_primary(primary)
                 pill.set_single_detail_html(detail, mini_detail, tooltip)
             else:
-                pill.set_detail_html(payload)
+                title, detail = payload
+                if title is not None:
+                    primary, _detail = self._format_cursor_info_for_pill(title, "single")
+                    pill.set_primary(primary)
+                pill.set_detail_html(detail)
             if (
                 self._cursor_pill_visible_for_mode(self.current_mode(), source)
-                and (payload or pill.primary_text())
+                and (detail or pill.primary_text())
             ):
                 pill.setVisible(True)
 
@@ -3343,6 +3358,7 @@ class ChartStack(QWidget):
             self._pill_secondary, self._secondary_card
         )
         self._cursor_rows_by_canvas.clear()
+        self._legacy_detail_pending.clear()
         self._pending_fft_primary.clear()
         self._pending_cursor_primary.clear()
         self._pinned_cursors.reflow_visible()

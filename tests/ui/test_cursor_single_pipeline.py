@@ -107,18 +107,46 @@ def test_single_move_applies_projection_exactly_once(qapp, qtbot):
     _plot_speed(cs.canvas_time)
     qapp.processEvents()
 
-    calls = {"apply": 0}
+    calls = {"apply": 0, "commits": 0}
     original = cs._pill._apply_display_projection
+    original_commit = cs._update_pill_content
 
     def apply_projection(*args, **kwargs):
         calls["apply"] += 1
         return original(*args, **kwargs)
 
+    def commit(*args, **kwargs):
+        calls["commits"] += 1
+        return original_commit(*args, **kwargs)
+
     cs._pill._apply_display_projection = apply_projection
+    cs._update_pill_content = commit
     cs.canvas_time._emit_single_cursor_html(0.5)
     qapp.processEvents()
 
-    assert calls["apply"] == 1
+    assert calls == {"apply": 1, "commits": 1}
+
+
+def test_single_cursor_commits_each_frame_and_drops_cleared_title(qapp, qtbot):
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(900, 420)
+    cs.show()
+    canvas = cs.canvas_time
+    cs.set_cursor_mode_for_canvas(canvas, "single")
+    _plot_speed(canvas)
+    qapp.processEvents()
+    for x in (0., .5):
+        canvas._emit_single_cursor_html(x)
+        assert f"t={x:.4f}s" in cs._pill.primary_text()
+        assert str(int(1 + 2 * x)) in cs._pill._detail.document.toPlainText()
+    canvas.cursor_info.emit("stale title")
+    cs.clear_cursor_pill()
+    qapp.processEvents()
+    assert not cs._pill.isVisible()
+    canvas.single_cursor_rows.emit(canvas.evaluate_single_cursor(1.))
+    assert cs._pill.primary_text() == ""
+    assert "3" in cs._pill._detail.document.toPlainText()
 
 
 def test_live_dual_emit_projects_once_without_legacy_detail(qapp, qtbot):

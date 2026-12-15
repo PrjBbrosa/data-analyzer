@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import ctypes
 import logging
+from ctypes import wintypes
 
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtGui import QGuiApplication
+from PyQt5.QtWidgets import QDialog
 
 from .application_events import install_application_event_filter
 from .themes import active
@@ -36,6 +38,7 @@ DWM_USE_SYSTEM_DEFAULT = 0xFFFFFFFF
 _SWP_REFRESH_FRAME = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
 _FRAMED_TYPES = (Qt.Window, Qt.Dialog, Qt.Sheet, Qt.Drawer, Qt.Tool)
 _EPOCH_PROPERTY = "_tracelabNativeFrameEpoch"
+_WM_WINDOWPOSCHANGED = 0x0047
 
 _filter_ref = []
 _unsupported_logged = []
@@ -199,6 +202,98 @@ def install_native_frame(app, *, platform=None, api=None):
         _filter_ref.append(filt)
     apply_native_frame(app, platform=name, api=api)
     return _filter_ref[0] if _filter_ref else None
+
+
+class _WindowsClientBackground:
+    def __init__(self):
+        self._user32 = ctypes.WinDLL("user32")
+        self._gdi32 = ctypes.WinDLL("gdi32")
+        for function, result, args in (
+            (self._user32.IsWindowVisible, wintypes.BOOL, (wintypes.HWND,)),
+            (self._user32.GetDC, wintypes.HDC, (wintypes.HWND,)),
+            (self._user32.ReleaseDC, ctypes.c_int, (wintypes.HWND, wintypes.HDC)),
+            (self._user32.GetClientRect, wintypes.BOOL,
+             (wintypes.HWND, ctypes.POINTER(wintypes.RECT))),
+            (self._user32.FillRect, ctypes.c_int,
+             (wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH)),
+            (self._gdi32.CreateSolidBrush, wintypes.HBRUSH, (wintypes.DWORD,)),
+            (self._gdi32.DeleteObject, wintypes.BOOL, (wintypes.HGDIOBJ,)),
+        ):
+            function.argtypes = args
+            function.restype = result
+
+    def fill(self, hwnd, color):
+        if not self._user32.IsWindowVisible(hwnd):
+            return True
+        rect = wintypes.RECT()
+        if not self._user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            return False
+        dc = self._user32.GetDC(hwnd)
+        if not dc:
+            return False
+        try:
+            brush = self._gdi32.CreateSolidBrush(color)
+            if not brush:
+                return False
+            try:
+                return bool(self._user32.FillRect(dc, ctypes.byref(rect), brush))
+            finally:
+                self._gdi32.DeleteObject(brush)
+        finally:
+            self._user32.ReleaseDC(hwnd, dc)
+
+
+_client_background_ref = []
+
+
+def _windows_client_background():
+    if not _client_background_ref:
+        _client_background_ref.append(_WindowsClientBackground())
+    return _client_background_ref[0]
+
+
+class FirstPaintDialog(QDialog):
+    """Prime the client surface of an opted-in dark Windows dialog."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._first_paint_color = None
+
+    def showEvent(self, event):
+        if (not event.spontaneous() and _platform(None) == "windows"
+                and active.native_frame()["dark"] and has_native_frame(self)
+                and not self.testAttribute(Qt.WA_TranslucentBackground)):
+            self._first_paint_color = colorref(self.palette().window().color().name())
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        self._first_paint_color = None
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        self._first_paint_color = None
+        super().paintEvent(event)
+
+    def nativeEvent(self, event_type, message):
+        color = self._first_paint_color
+        if color is not None and event_type == b"windows_generic_MSG":
+            msg = wintypes.MSG.from_address(int(message))
+            # This arrives after the native surface exists and before Qt's
+            # backing-store paint. Qt still handles the full native message.
+            if (msg.message == _WM_WINDOWPOSCHANGED
+                    and not self._prime_client(msg.hWnd, color)):
+                self._first_paint_color = None
+        return super().nativeEvent(event_type, message)
+
+    def _prime_client(self, hwnd, color):
+        try:
+            if _windows_client_background().fill(hwnd, color):
+                return True
+        except (OSError, AttributeError):
+            _LOGGER.exception("native client fill unavailable for %s", type(self).__name__)
+            return False
+        _LOGGER.warning("native client fill failed for %s", type(self).__name__)
+        return False
 
 
 def present_now(widget, rect=None) -> None:

@@ -9,7 +9,7 @@ from math import ceil
 
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QPointF, QTimer, Qt
+from PyQt5.QtCore import QPoint, QPointF, QTimer, Qt
 
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
@@ -158,6 +158,8 @@ class CursorController(_CanvasBackref):
         "_bx",
         "_placing",
         "_last_t",
+        "_pending_hover",
+        "_hover_timer",
         "_cursor_line_items",
         "_cursor_a_items",
         "_cursor_b_items",
@@ -230,6 +232,11 @@ class CursorController(_CanvasBackref):
         self._bx = None
         self._placing = "A"
         self._last_t = 0
+        self._pending_hover = None
+        self._hover_timer = QTimer(canvas)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.setTimerType(Qt.PreciseTimer)
+        self._hover_timer.timeout.connect(self._flush_pending_hover)
         self._cursor_line_items = []
         self._cursor_a_items = []
         self._cursor_b_items = []
@@ -329,6 +336,7 @@ class CursorController(_CanvasBackref):
         return self._dual_cursor_extreme_markers
 
     def clear_items(self):
+        self.cancel_pending_hover()
         self._remove_cursor_items(self._cursor_line_items)
         self._remove_cursor_items(self._cursor_a_items)
         self._remove_cursor_items(self._cursor_b_items)
@@ -348,6 +356,7 @@ class CursorController(_CanvasBackref):
         self.dual_cursor_rows.emit([])
 
     def reset_all_state(self):
+        self.cancel_pending_hover()
         self._clear_keyboard_cursor()
         self._free_hover = None
         self._keyboard.step_level = 0
@@ -361,6 +370,7 @@ class CursorController(_CanvasBackref):
         self._dual_cursor_extreme_points = ()
 
     def set_x_axis_context(self, context):
+        self.cancel_pending_hover()
         self._x_axis_context = context
         if self._is_custom_x_cursor():
             self._clear_keyboard_cursor()
@@ -377,6 +387,7 @@ class CursorController(_CanvasBackref):
         keys only. ``channel`` is the composite identity used in
         ``channel_data``.
         """
+        self.cancel_pending_hover()
         self._cursor_data_revision += 1
         self._measured_sample_axes.clear()
         self._native_step_axes.clear()
@@ -500,6 +511,7 @@ class CursorController(_CanvasBackref):
         """Toggle single-cursor visibility."""
         self._cursor_visible = bool(v)
         if not self._cursor_visible:
+            self.cancel_pending_hover()
             if reset_step:
                 self._keyboard.step_level = 0
             self._hide_cursor_items(self._cursor_line_items)
@@ -523,6 +535,7 @@ class CursorController(_CanvasBackref):
         A/B placement and cursor_info stay so View restore and the next
         hover still work.
         """
+        self.cancel_pending_hover()
         self._hide_cursor_items(self._cursor_line_items)
         self._hide_cursor_items(self._cursor_a_items)
         self._hide_cursor_items(self._cursor_b_items)
@@ -538,6 +551,7 @@ class CursorController(_CanvasBackref):
         wipe; ``snapshot_placement()`` returns the stored A/B regardless of
         mode (D3 2026-08-16 revision).
         """
+        self.cancel_pending_hover()
         self._dual = bool(en)
         # Either direction retires the hover marker: entering dual, the
         # single cursor is gone; leaving dual, the next hover redraws it.
@@ -563,6 +577,7 @@ class CursorController(_CanvasBackref):
 
     def reset_cursor_state(self):
         """Drop dual-cursor placement and request a redraw."""
+        self.cancel_pending_hover()
         self._ax = None
         self._bx = None
         self._placing = "A"
@@ -1053,6 +1068,7 @@ class CursorController(_CanvasBackref):
         return None
 
     def _hold_keyboard_cursor(self, x, viewport_pos):
+        self.cancel_pending_hover()
         state = self._keyboard
         taking_over = state.held_x is None
         state.held_x = x
@@ -1133,6 +1149,7 @@ class CursorController(_CanvasBackref):
             return False
         try:
             if event_or_pos.buttons() & Qt.LeftButton:
+                self.cancel_pending_hover()
                 return False
             viewport_pos = event_or_pos.pos()
         except Exception:
@@ -1145,6 +1162,15 @@ class CursorController(_CanvasBackref):
             self._clear_keyboard_cursor()
             self._keyboard.reference_key = reference
             self._last_t = 0
+        x = self._cursor_data_x_from_viewport_pos(viewport_pos)
+        if x is None:
+            self.cancel_pending_hover()
+            return False
+        pending = self._pending_hover
+        if not free and pending is not None and pending[1]:
+            if _within_drift(viewport_pos, pending[0]):
+                return True
+            self.cancel_pending_hover()
         latched = self._free_hover
         if latched is not None and not free:
             # Option/Alt released: the free line stays until the pointer
@@ -1153,17 +1179,39 @@ class CursorController(_CanvasBackref):
                 return True
             self._free_hover = None
             self._last_t = 0
-        x = self._cursor_data_x_from_viewport_pos(viewport_pos)
-        if x is None:
-            return False
         now = _time.monotonic() * 1000
-        if now - self._last_t < _CURSOR_REFRESH_MS:
+        remaining = _CURSOR_REFRESH_MS - (now - self._last_t)
+        if remaining > 0:
+            if not self._dual:
+                self._pending_hover = (QPoint(viewport_pos), free)
+                if not self._hover_timer.isActive():
+                    self._hover_timer.start(ceil(remaining))
             return True
+        self.cancel_pending_hover()
+        self._present_hover(viewport_pos, x, free, now)
+        return True
+
+    def cancel_pending_hover(self):
+        self._hover_timer.stop()
+        self._pending_hover = None
+
+    def _flush_pending_hover(self):
+        pending = self._pending_hover
+        if pending is None:
+            return
+        self.cancel_pending_hover()
+        if not self._cursor_visible or self._dual or self.keyboard_cursor_x() is not None:
+            return
+        viewport_pos, free = pending
+        x = self._cursor_data_x_from_viewport_pos(viewport_pos)
+        if x is not None:
+            self._present_hover(viewport_pos, x, free, _time.monotonic() * 1000)
+
+    def _present_hover(self, viewport_pos, x, free, now):
         self._last_t = now
         if free:
             self._free_hover = _FreeHoverState(x, QPointF(viewport_pos))
         self._render_hover(viewport_pos, x, free=free)
-        return True
 
     def suspend_cursor_snap(self, viewport_pos):
         """Option/Alt pressed over the plot: put the line at the pointer.
@@ -1178,9 +1226,8 @@ class CursorController(_CanvasBackref):
         x = self._cursor_data_x_from_viewport_pos(viewport_pos)
         if x is None:
             return False
-        self._free_hover = _FreeHoverState(x, QPointF(viewport_pos))
-        self._last_t = _time.monotonic() * 1000
-        self._render_hover(viewport_pos, x, free=True)
+        self.cancel_pending_hover()
+        self._present_hover(viewport_pos, x, True, _time.monotonic() * 1000)
         return True
 
     def _render_hover(self, viewport_pos, x, *, free):

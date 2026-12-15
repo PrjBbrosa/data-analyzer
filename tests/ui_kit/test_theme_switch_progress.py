@@ -65,6 +65,7 @@ def _run(root):
 
 
 def _run_windows(root):
+    from types import SimpleNamespace
     from unittest.mock import patch
 
     from PyQt5.QtCore import Qt, QVariantAnimation
@@ -72,7 +73,7 @@ def _run_windows(root):
     from PyQt5.QtWidgets import QApplication, QToolBar, QWidget
 
     from mf4_analyzer import theme_choice
-    from mf4_analyzer.ui_kit import theme_runtime
+    from mf4_analyzer.ui_kit import theme_runtime, theme_toggle
     from mf4_analyzer.ui_kit.layout_diagnostics import qss_identity
     from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
     from mf4_analyzer.ui_kit.theme_toggle import _ThemeVeil, make_theme_toggle_button
@@ -165,7 +166,23 @@ def _run_windows(root):
         veil.deleteLater()
 
         failed_target = None
+        calls.clear()
+        toolbar.motion_policy = lambda: SimpleNamespace(interpolates=lambda: True)
+
+        def note_presentation(widget, rect=None):
+            if widget is window:
+                visible_veils = [v for v in window.findChildren(_ThemeVeil) if v.isVisible()]
+                assert len(visible_veils) == 1 and visible_veils[0]._frame.isNull()
+                frames.append(("client", app.styleSheet()))
+
+        with (patch.object(QApplication, "platformName", return_value="windows"),
+              patch.object(theme_toggle, "present_now", side_effect=note_presentation)):
+            button._switch()
+        assert frames[-2:] == [("client", light_sheet), ("precision_light", light_sheet)]
+        assert theme_choice.read_theme_preference() == "precision_light"
+
         platform.return_value = "offscreen"
+        assert theme_runtime.switch_theme(app, "graphite") is True
         calls.clear()
         assert theme_runtime.switch_theme(app, "precision_light") is True
         assert calls == [("palette", app._tracelab_fusion_palette), ("sheet", light_sheet)]

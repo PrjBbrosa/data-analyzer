@@ -166,12 +166,33 @@ class _ThemeToggleButton(QToolButton):
         target = self._target()
         veil = None
         succeeded = False
+        app = QApplication.instance()
+
+        def finish_veil(animate):
+            nonlocal veil
+            if animate:
+                veil.fade()
+            else:
+                veil.hide()
+                veil.deleteLater()
+            veil = None
+
+        def present_windows_client():
+            # The full-window snapshot still covers the new Qt styles until
+            # it gives way to the small progress card.
+            finish_veil(self._toolbar.motion_policy().interpolates())
+            present_now(window)
+
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             if window.isVisible():
                 veil = _ThemeVeil(window, target)
-            saved = switch_theme(QApplication.instance(), target,
-                                 progress=veil.set_progress if veil is not None else None)
+            saved = switch_theme(
+                app, target,
+                progress=veil.set_progress if veil is not None else None,
+                present=(present_windows_client
+                         if veil is not None and app.platformName() == "windows" else None),
+            )
             succeeded = saved is not None
             if saved is False:
                 next_theme = (theme_choice.environment_theme_override()
@@ -185,11 +206,7 @@ class _ThemeToggleButton(QToolButton):
             QApplication.restoreOverrideCursor()
             self.setEnabled(True)
             if veil is not None:
-                if succeeded and self._toolbar.motion_policy().interpolates():
-                    veil.fade()
-                else:
-                    veil.hide()
-                    veil.deleteLater()
+                finish_veil(succeeded and self._toolbar.motion_policy().interpolates())
 
 
 def make_theme_toggle_button(toolbar):

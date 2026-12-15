@@ -9,7 +9,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QColorDialog,
     QComboBox,
-    QDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -28,6 +27,7 @@ from PyQt5.QtGui import QColor, QValidator
 
 from ...ui_kit.dialog_button_defaults import set_unique_default_button
 from ...ui_kit.dialog_geometry import fit_window, nudge_into_work_area
+from ...ui_kit.native_window import FirstPaintDialog
 from .._axis_handle import make_handle
 from .._color_utils import is_color_like as _is_color_like
 from .._color_utils import to_hex as _to_hex
@@ -178,7 +178,7 @@ class _ChartFloatSpin(CompactDoubleSpinBox):
         self._edited_text = text
 
 
-class ChartOptionsDialog(QDialog):
+class ChartOptionsDialog(FirstPaintDialog):
     """Inspector-styled lightweight chart options dialog for one axes."""
 
     SCALE_TO_TEXT = {

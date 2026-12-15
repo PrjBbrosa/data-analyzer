@@ -157,13 +157,15 @@ def _apply_sheet(app, prepared, progress, *, reinstall):
     return _sheet_estimate_s, phases
 
 
-def switch_theme(app, name: str, *, progress=None) -> bool | None:
+def switch_theme(app, name: str, *, progress=None, present=None) -> bool | None:
     """Apply the theme and return the preference write result.
 
     ``progress`` receives non-decreasing fractions in [0, 1] while the GUI
     thread is busy, ending with 1.0 on success; a caller can repaint a
     feedback surface from it but must not process events. A reentrant
     request or selecting the active theme returns None.
+    ``present`` may publish the prepared client frame before the native
+    frame changes, without dispatching input or timers.
     """
     global _switching
     if app is not QApplication.instance() or QThread.currentThread() != app.thread():
@@ -214,25 +216,28 @@ def switch_theme(app, name: str, *, progress=None) -> bool | None:
         collecting = gc.isenabled()
         gc.disable()
         try:
-            live = [widget for widget in app.allWidgets() if not sip.isdeleted(widget)]
-            widgets = sorted(live, key=_is_window)
-            walk_start = perf_counter()
-            refreshed = _refresh_widgets(widgets, reporter)
-            walk_s = perf_counter() - walk_start
+            try:
+                live = [widget for widget in app.allWidgets() if not sip.isdeleted(widget)]
+                widgets = sorted(live, key=_is_window)
+                walk_start = perf_counter()
+                refreshed = _refresh_widgets(widgets, reporter)
+                walk_s = perf_counter() - walk_start
+            finally:
+                if collecting:
+                    gc.enable()
+            if present is not None:
+                reporter.report(1.0)
+                present()
         finally:
-            if collecting:
-                gc.enable()
-            # The OS-drawn frames last. Windows shows a caption change at once,
-            # but the client area only repaints after this function returns, so
-            # changing them first left the title bar ahead for seconds. In the
-            # finally block: the new sheet is installed even if a hook raised.
+            # The new sheet is installed even if a refresh hook raised.
             frame_start = perf_counter()
             apply_native_frame(app)
             frame_s = perf_counter() - frame_start
         save_start = perf_counter()
         saved = theme_choice.write_theme_preference(name)
         save_s = perf_counter() - save_start
-        reporter.report(1.0)
+        if present is None:
+            reporter.report(1.0)
         _LOGGER.info("theme switched %s → %s in %.1f ms (sheet %.1f ms, hooks %.1f ms; "
                      "%d widgets, saved=%s) "
                      "[prepare %.1f ms, native frame %.1f ms, palette %.1f ms, "

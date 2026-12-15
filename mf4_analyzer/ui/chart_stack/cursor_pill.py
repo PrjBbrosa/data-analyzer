@@ -9,8 +9,9 @@ hover tooltip on the table; the visible face, the P button, and the
 """
 import logging
 import re
+from dataclasses import replace
 from html import escape, unescape
-from math import ceil
+from math import ceil, floor
 
 from PyQt5.QtCore import QEvent, QRect, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import (
@@ -27,7 +28,7 @@ from PyQt5.QtCore import QRectF, QSizeF
 from ._helpers import _format_mini_html
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
-from .cursor_table_layout import choose_table_layout, compute_wcap
+from .cursor_table_layout import _VALUE_CELL_PAD_RIGHT, choose_table_layout, compute_wcap
 from ..data_color import display_data_color
 from ...ui_kit.themes.active import QSS_ALPHA_COLORS, WORKSPACE_COLORS
 from ...ui_kit.theme_paint import theme_qcolor, theme_text, set_themed_style
@@ -661,6 +662,7 @@ class CursorPill(QFrame):
         self._frame_envelope_size = QSize()
         self._name_elisions = ()
         self._pane_content_width = 0.0
+        self._settled_detail_height = None
         # ChartStack supplies the owning canvas's mapped safe rectangle for
         # managed pills. Standalone/compatibility users retain the parent
         # contents-rect fallback in ``safe_rect`` below.
@@ -1349,6 +1351,7 @@ class CursorPill(QFrame):
         self._name_elisions = ()
         self._text_measure_cache = {}
         self._pane_content_width = 0.0
+        self._settled_detail_height = None
         self._space_hidden = False
         self._primary.setMinimumHeight(0)
 
@@ -1450,7 +1453,8 @@ class CursorPill(QFrame):
                 tail += 1
         return f"{text[:max(1, head - 1)]}{marker}{text[-max(1, tail - 1):]}"
 
-    def _apply_display_projection(self, category, count, *, table_html=None):
+    def _apply_display_projection(self, category, count, *, table_html=None,
+                                  settle_geometry=True):
         from .cursor_display import render_cursor_presentation, visible_block_label
 
         projection = self._display_projection
@@ -1478,6 +1482,8 @@ class CursorPill(QFrame):
                 header_overrides=header_overrides,
             ))
         self._detail.setVisible(bool(projection.blocks))
+        if not settle_geometry:
+            return
         self._detail.updateGeometry()
         if self.layout() is not None:
             self.layout().activate()
@@ -1569,10 +1575,18 @@ class CursorPill(QFrame):
         )
         # Start from the pane's *ceiling*.  It becomes the settled content
         # width below once the table's actual grid width is known.
-        self._pane_content_width = content
         # Structural change resets retained geometry. Branch/status rows are
         # sampled content: their removal clears the text, not the size reserve.
+        live_value = (
+            self._pin_role == "live" and projection.cursor_mode == "single"
+            and projection.x_mode == "time" and len(projection.metric_labels) == 1
+        )
         signature = self._layout_signature_for(projection)
+        if live_value:
+            signature += (tuple(
+                tuple((row.branch_label, row.diagnostic, row.detail) for row in block.table_rows)
+                for block in projection.blocks
+            ),)
         if signature != self._layout_signature:
             self._layout_signature = signature
             self._value_envelope_width = 0.0
@@ -1580,9 +1594,22 @@ class CursorPill(QFrame):
             self._primary_envelope_height = 0.0
             self._branch_envelope_width = 0.0
             self._frame_envelope_size = QSize()
+            self._settled_detail_height = None
             self._primary.setMinimumHeight(0)
             self._text_measure_cache = {}
         envelope = self._refresh_value_envelope(projection)
+        # The title can own a wider pane than the numeric grid.
+        fragments = [part for part in self._display_primary_html().split(_cursor_html_sep())
+                     if part]
+        primary_min = max((self._primary_stable_width(part) for part in fragments),
+                          default=0.0)
+        title_width = ceil(primary_min) + self._title_chrome_width()
+        if live_value and self._update_live_value_table(
+            projection, envelope, title_width, safe, preserved_right, preserved_top,
+        ):
+            return
+
+        self._pane_content_width = content
         label_widths = tuple(
             self._measure_body_text(label)
             for label in projection.metric_labels
@@ -1606,6 +1633,20 @@ class CursorPill(QFrame):
         if plan.required_width > content:
             self._show_space_state(projection, safe, preserved_right, preserved_top)
             return
+        if live_value and plan.kind in ("horizontal", "grouped"):
+            # Reserve the sign and approximate marker where the current
+            # structure can fit them. Use surplus title width for the value
+            # column so its right edge follows the pane, not token length.
+            marker_width = self._measure_mono_text("≈ -")
+            used = max(0, floor(min(content, title_width) - _TABLE_EDGE_CLEARANCE))
+            extra = floor(min(content - plan.required_width, max(
+                marker_width - max(0, plan.column_width - _VALUE_CELL_PAD_RIGHT - envelope),
+                used - plan.required_width,
+            )))
+            if extra > 0:
+                plan = replace(plan, column_width=plan.column_width + extra,
+                               required_width=plan.required_width + extra)
+                self._table_plan = plan
         self._name_elisions = tuple(
             self._fit_name_html(
                 visible_block_label(
@@ -1632,16 +1673,12 @@ class CursorPill(QFrame):
         )
         # Give the title enough room for its widest indivisible fragment plus
         # actions, independently of the numeric grid's intrinsic width.
-        fragments = [part for part in self._display_primary_html().split(_cursor_html_sep())
-                     if part]
-        primary_min = max((self._primary_stable_width(part) for part in fragments),
-                          default=0.0)
         if self._pin_role == "pinned":
             identity_width = self._primary_stable_width(fragments[0]) if fragments else 0
             pane = max(table_width, ceil(primary_min),
                        ceil(identity_width) + self._title_chrome_width())
         else:
-            pane = max(table_width, ceil(primary_min) + self._title_chrome_width())
+            pane = max(table_width, title_width)
         self._primary_envelope_width = max(self._primary_envelope_width, pane)
         pane = min(wcap - _PILL_LEFT_MARGIN - _PILL_RIGHT_MARGIN,
                    self._primary_envelope_width)
@@ -1673,11 +1710,12 @@ class CursorPill(QFrame):
                 high = count - 1
         chosen = low
         final_html = self._table_html_for_count(projection, chosen)
-        if self._measure_html(final_html, table_width)[1] > available:
+        _measured_w, detail_h = self._measure_html(final_html, table_width)
+        if detail_h > available:
             self._show_space_state(projection, safe, preserved_right, preserved_top)
             return
         self._apply_table_html(projection, chosen, final_html)
-        _measured_w, detail_h = self._measure_html(final_html, table_width)
+        self._settled_detail_height = detail_h
         # ``setTextWidth`` makes documentSize().width() equal its constraint,
         # so it is intentionally not used to choose frame width here.
         frame_w = int(ceil(pane)) + _PILL_LEFT_MARGIN + _PILL_RIGHT_MARGIN
@@ -1692,8 +1730,32 @@ class CursorPill(QFrame):
         self._settle_position(preserved_right, preserved_top, safe)
         self._set_space_hidden(False)
 
+    def _update_live_value_table(self, projection, envelope, title_width, safe,
+                                 preserved_right, preserved_top):
+        plan = self._table_plan
+        if (self._settled_detail_height is None or plan is None
+                or plan.kind not in ("horizontal", "grouped")
+                or envelope > int(plan.column_width) - _VALUE_CELL_PAD_RIGHT
+                or title_width > self._primary_envelope_width):
+            return False
+        pane = min(640, safe.width()) - _PILL_LEFT_MARGIN - _PILL_RIGHT_MARGIN
+        pane = min(pane, self._primary_envelope_width)
+        self._apply_primary_layout(pane)
+        if self._primary_doc_size().height() > self._primary_envelope_height:
+            return False
+        chosen = self._visible_channel_count
+        self._apply_table_html(
+            projection, chosen, self._table_html_for_count(projection, chosen),
+            settle_geometry=False,
+        )
+        if self._detail.document.size().height() != self._settled_detail_height:
+            return False
+        self._settle_position(preserved_right, preserved_top, safe)
+        return True
+
     def _show_space_state(self, projection, safe, preserved_right, preserved_top):
         """Keep an unfit readout explicit without splitting a numeric token."""
+        self._settled_detail_height = None
         self._primary.hide()
         width = min(max(1, safe.width() - 20),
                     ceil(self._measure_body_text(_OUT_OF_SPACE_TEXT)) + self._title_chrome_width())
@@ -1722,9 +1784,9 @@ class CursorPill(QFrame):
             bool(projection.omit_visible_source_prefix),
             bool(projection.retain_mini_labels),
             self.font().key(), self._detail.font().key(), self._primary.font().key(),
-            self.logicalDpiX(), self.logicalDpiY(),
+            self.logicalDpiX(), self.logicalDpiY(), self.devicePixelRatioF(),
             projection.metric_labels,
-            tuple((str(block.identity), block.channel_label, block.qualified_label,
+            tuple((block.identity, block.channel_label, block.qualified_label,
                    block.unit_text)
                   for block in projection.blocks),
         )
@@ -1801,9 +1863,10 @@ class CursorPill(QFrame):
             header_lines=self._name_elisions,
         )
 
-    def _apply_table_html(self, projection, count, html):
+    def _apply_table_html(self, projection, count, html, *, settle_geometry=True):
         category = "natural" if count >= len(projection.blocks) else "constrained"
-        self._apply_display_projection(category, count, table_html=html)
+        self._apply_display_projection(category, count, table_html=html,
+                                       settle_geometry=settle_geometry)
 
     def _fit_name_html(self, name, plan, unit=""):
         # Raw text crosses the renderer seam. Reserve all actual adjacent ink

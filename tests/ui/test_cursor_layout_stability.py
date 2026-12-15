@@ -1,5 +1,6 @@
 """Continuous value updates must not repack the painted cursor card."""
 import pytest
+from PyQt5.QtCore import QEvent, QObject
 from PyQt5.QtWidgets import QWidget
 
 from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation, pin_primary_html
@@ -104,6 +105,48 @@ def test_live_same_precision_coordinates_keep_width_from_first_frame(card, qapp)
         sizes.append(pill.size())
         assert f'{t:.4f}' in pill._primary.document.toPlainText()
     assert all(size == sizes[0] for size in sizes)
+
+
+@pytest.mark.parametrize("mini", [True, False])
+def test_live_values_reuse_painted_grid(card, qapp, monkeypatch, mini):
+    _host, pill = card
+    pill.set_pin_role("live")
+    pill.set_live_hint("按 P 固定当前读数")
+    render(pill, 31.581, value=8.9, mini=mini)
+    qapp.processEvents()
+
+    changes = []
+
+    class Watch(QObject):
+        def eventFilter(self, widget, event):
+            if event.type() in (QEvent.Move, QEvent.Resize):
+                changes.append(event.type())
+            return False
+
+    watcher = Watch(pill)
+    pill.installEventFilter(watcher)
+    measurements = []
+    measure = pill._detail.measure_document
+
+    def measure_document(html, width):
+        measurements.append(html)
+        return measure(html, width)
+
+    monkeypatch.setattr(pill._detail, "measure_document", measure_document)
+    edges = []
+    for index, value in enumerate([-8.9, 8.9] * 4):
+        render(pill, 31.581 + index * .0001, value=value, mini=mini)
+        qapp.processEvents()
+        doc = pill._detail.document
+        block = doc.find(str(value)).block()
+        assert block.isValid() and block.text() == str(value)
+        bounds = doc.documentLayout().blockBoundingRect(block)
+        assert doc.size().height() <= pill._detail.contentsRect().height()
+        assert bounds.right() <= pill._detail.contentsRect().width()
+        edges.append(bounds.right())
+    assert max(edges) - min(edges) <= 1 / pill.devicePixelRatioF()
+    assert len(measurements) == 8
+    assert changes == []
 
 
 def test_measure_span_cache_is_bounded_and_structural_change_drops_it(card, qapp):

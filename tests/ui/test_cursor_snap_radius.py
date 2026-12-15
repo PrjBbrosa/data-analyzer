@@ -5,9 +5,12 @@ Plan: docs/analyzer/plans/2026-12-05-cursor-sample-snap-radius-plan.md
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
-from PyQt5.QtCore import QCoreApplication, QPoint, QPointF, Qt
+from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt
+from PyQt5.QtGui import QMouseEvent
 
 from mf4_analyzer.ui.pg_canvas.cursor import _SAMPLE_SNAP_RADIUS_PX
 
@@ -69,6 +72,100 @@ def _line_x(canvas):
 
 def _raw_x(canvas, pos):
     return canvas._cursor_data_x_from_viewport_pos(pos)
+
+
+@pytest.fixture
+def hover_clock(monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import cursor
+
+    clock = SimpleNamespace(seconds=1.0)
+    monkeypatch.setattr(cursor, "_time", SimpleNamespace(monotonic=lambda: clock.seconds))
+    return clock
+
+
+def _viewport_move(canvas, pos, modifiers=Qt.NoModifier):
+    event = QMouseEvent(
+        QEvent.MouseMove, QPointF(pos), Qt.NoButton, Qt.NoButton, modifiers,
+    )
+    assert QCoreApplication.sendEvent(canvas._glw.viewport(), event)
+
+
+def test_hover_refresh_delivers_only_latest_position(canvas, hover_clock, qtbot):
+    expected = []
+    labels = []
+    canvas.single_cursor_rows.connect(expected.append)
+    canvas.cursor_info.connect(labels.append)
+    _viewport_move(canvas, _at(canvas, 3.))
+    expected_rows = expected.pop()
+    expected_label = labels[-1]
+
+    hover_clock.seconds = 2.0
+    _viewport_move(canvas, _at(canvas, 1.))
+    assert _line_x(canvas) == 1.
+    hover_clock.seconds = 2.010
+    _viewport_move(canvas, _at(canvas, 2.))
+    hover_clock.seconds = 2.020
+    _viewport_move(canvas, _at(canvas, 3.))
+    assert _line_x(canvas) == 1.
+    assert len(expected) == 1
+
+    hover_clock.seconds = 2.034
+    qtbot.waitUntil(lambda: len(expected) == 2, timeout=500)
+    assert _line_x(canvas) == 3.
+    assert expected[-1] == expected_rows
+    assert labels[-1] == expected_label
+    assert canvas._cursor._native_sample_markers[0].isVisible()
+
+    hover_clock.seconds = 2.040
+    _viewport_move(canvas, _at(canvas, 2.))
+    hover_clock.seconds = 2.070
+    _viewport_move(canvas, _at(canvas, 4.))
+    qtbot.wait(50)
+    assert _line_x(canvas) == 4.
+    assert len(expected) == 3
+
+
+def test_pending_alt_position_latches_after_release(canvas, hover_clock, qtbot):
+    _viewport_move(canvas, _at(canvas, 1.))
+    hover_clock.seconds = 1.010
+    anchor = _at(canvas, 2., dx_px=6)
+    _viewport_move(canvas, anchor, Qt.AltModifier)
+    hover_clock.seconds = 1.020
+    _viewport_move(canvas, anchor - QPoint(2, 0))
+    free_x = _raw_x(canvas, anchor)
+    hover_clock.seconds = 1.035
+    qtbot.waitUntil(lambda: _line_x(canvas) == pytest.approx(free_x), timeout=500)
+    assert canvas.data_x_from_viewport_pos(anchor - QPoint(2, 0)) == pytest.approx(free_x)
+    hover_clock.seconds = 1.040
+    _viewport_move(canvas, anchor - QPoint(6, 0))
+    assert _line_x(canvas) == 2.
+
+
+@pytest.mark.parametrize("invalidate", ["leave", "consume", "keyboard", "hide", "dual", "data"])
+def test_pending_hover_is_retired_on_context_change(canvas, hover_clock, qtbot, invalidate):
+    _viewport_move(canvas, _at(canvas, 1.))
+    hover_clock.seconds = 1.010
+    _viewport_move(canvas, _at(canvas, 3.))
+    if invalidate == "leave":
+        QCoreApplication.sendEvent(canvas._glw.viewport(), QEvent(QEvent.Leave))
+    elif invalidate == "consume":
+        canvas.hide_live_cursor_items()
+    elif invalidate == "keyboard":
+        assert canvas.step_single_cursor(1)
+    elif invalidate == "hide":
+        canvas.hide()
+    elif invalidate == "dual":
+        canvas.set_dual_cursor_mode(True)
+    else:
+        canvas.invalidate_custom_x_path_cache()
+    rows = []
+    canvas.single_cursor_rows.connect(rows.append)
+    hover_clock.seconds = 1.050
+    qtbot.wait(50)
+    if invalidate == "keyboard":
+        assert [row[0].current_value for row in rows] == [2.]
+    else:
+        assert not rows
 
 
 def test_samples_are_far_apart_in_this_fixture(canvas):

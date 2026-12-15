@@ -4264,6 +4264,7 @@ class TimeDomainCanvasPG(QWidget):
                     # Return False so the GraphicsView still processes the
                     # event for its own bookkeeping; we do not consume it.
             elif event.type() == QEvent.MouseButtonPress:
+                self._cursor.cancel_pending_hover()
                 annotation_result = self._annotations._handle_annotation_mouse_press(event)
                 if annotation_result is not None:
                     return annotation_result
@@ -4278,8 +4279,10 @@ class TimeDomainCanvasPG(QWidget):
             elif event.type() == QEvent.MouseMove:
                 annotation_result = self._annotations._handle_annotation_mouse_move(event)
                 if annotation_result is not None:
+                    self._cursor.cancel_pending_hover()
                     return annotation_result
                 if self._overlay_axes._handle_overlay_mouse_move(event):
+                    self._cursor.cancel_pending_hover()
                     return True
                 if self._handle_cursor_mouse_move(event):
                     return True
@@ -4292,6 +4295,8 @@ class TimeDomainCanvasPG(QWidget):
                 if self._handle_overlay_mouse_release(event):
                     return True
                 self.schedule_idle_quality()
+            elif event.type() == QEvent.Leave:
+                self._cursor.cancel_pending_hover()
         except Exception:
             pass
         return super().eventFilter(obj, event)
@@ -5441,6 +5446,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def hideEvent(self, event):
         """A hidden viewport cannot supply presentation paint evidence."""
+        self._cursor.cancel_pending_hover()
         self._invalidate_presentation_paint_ack()
         super().hideEvent(event)
 
