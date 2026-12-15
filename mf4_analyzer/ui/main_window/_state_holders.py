@@ -209,6 +209,7 @@ class ProjectFileRestoreResult:
     skipped_channel_edits: list = field(default_factory=list)
     unverified_sources: list[str] = field(default_factory=list)
     missing_sources: list[str] = field(default_factory=list)
+    rebound_dbc_fids: set[str] = field(default_factory=set)
 
 
 @dataclass

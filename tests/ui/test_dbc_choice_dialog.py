@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from mf4_analyzer.blf_dbc_choice import (
-    SOURCE_LIBRARY, SOURCE_NEARBY, DbcChoice, build_candidate_views,
+    SOURCE_LIBRARY, SOURCE_NEARBY, SOURCE_PROJECT, DbcChoice, build_candidate_views,
 )
 from mf4_analyzer.blf_dbc_candidates import dbc_candidate_identity
 from mf4_analyzer.blf_dbc_library import DbcLibrary
@@ -409,6 +409,37 @@ def test_locating_a_missing_file_relocates_the_set_and_probes_it(qtbot, tmp_path
     card.locate_button.click()
     assert library.get(record.id).files == (moved,)
     assert dialog.choice.action == "probe" and dialog.choice.paths == (moved,)
+
+
+def test_locating_a_project_dbc_keeps_other_members_and_library_rules(qtbot, tmp_path):
+    from PyQt5.QtWidgets import QPushButton
+
+    library = _library()
+    present = _dbc(tmp_path, "present.dbc")
+    missing = str(tmp_path / "missing.dbc")
+    moved = _dbc(tmp_path, "moved.dbc")
+    record = library.remember([present, missing])
+    library.add_rule(record.id, tmp_path)
+    before = library.get(record.id)
+    candidate = _candidate([present, missing], missing=[missing], sources=(SOURCE_PROJECT,))
+    candidate["project_relocate"] = (missing,)
+
+    dialog = DbcChoiceDialog(
+        "log.blf", "10 帧 · 2 个 ID",
+        lambda: build_candidate_views([candidate], library, folder=tmp_path),
+        library=library, folder=tmp_path, restoring=True, pick_files=lambda: [moved],
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+
+    card = _cards(dialog)[0]
+    assert not card.menu_button.isVisible() and not dialog._rule.isVisible()
+    assert dialog.findChild(QPushButton, "DbcChoiceSkipSource").isVisible()
+    assert dialog.findChild(QPushButton, "DbcChoiceCancel").text() == "取消恢复"
+    assert card.locate_button.isVisible() and card.locate_button.toolTip() == missing
+    card.locate_button.click()
+    assert library.get(record.id) == before
+    assert dialog.choice.action == "relocate" and dialog.choice.paths == (present, moved)
 
 
 # ---------------------------------------------------------------------------

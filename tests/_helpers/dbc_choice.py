@@ -26,13 +26,13 @@ class DbcDialogStub:
         self.answers = list(answers)
         self.calls = []
 
-    def __call__(self, path, summary, candidates, *, note="", selected=None):
+    def __call__(self, path, summary, candidates, *, note="", selected=None, restoring=False):
         views = self.window._dbc_choice_views(candidates, Path(path).parent)
         # Build everything the real seam builds from the summary, so a
         # summary-shape bug cannot hide behind the stub.
         facts = self.window._dbc_log_facts(summary)
         self.calls.append({"path": Path(path), "views": views, "note": note,
-                           "selected": selected, "facts": facts})
+                           "selected": selected, "facts": facts, "restoring": restoring})
         if not self.answers:
             pytest.fail(f"unexpected DBC dialog for {path}: {[v.name for v in views]}")
         answer = self.answers.pop(0)

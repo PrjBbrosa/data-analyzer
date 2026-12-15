@@ -156,10 +156,12 @@ def _signal_name_set(fd) -> frozenset:
 
 def _restore_load_kwargs(ref, resolved, pio, path) -> dict:
     """Loader kwargs for the first saved row of one physical path."""
-    dbc_paths = pio.resolve_dbc_paths(ref, path)
-    load_kwargs = {"blf_dbc_paths": dbc_paths}
-    if dbc_paths and getattr(ref, "dbc_excluded_keys", None):
-        load_kwargs["blf_dbc_excluded_keys"] = tuple(ref.dbc_excluded_keys)
+    members = pio.resolve_dbc_members(ref, path)
+    load_kwargs = {
+        "project_dbc_members": members,
+        "blf_dbc_paths": [str(member.preferred_path) for member in members],
+        "blf_dbc_excluded_keys": tuple(ref.dbc_excluded_keys),
+    }
     if (resolved.suffix.lower() in {".csv", ".xlsx", ".xls"}
             and ref.time_source == "manual"
             and math.isfinite(float(ref.fs)) and float(ref.fs) > 0):
@@ -1352,7 +1354,7 @@ class ProjectIOMixin:
                           blf_dbc_paths=None, can_summary=None,
                           blf_dbc_validated=False, can_probe=None, explicit_native=False,
                           force_dbc_choice=False, replace_fids=(), current_dbc_paths=None,
-                          blf_dbc_excluded_keys=()):
+                          blf_dbc_excluded_keys=(), project_dbc_members=None):
         from functools import partial
         from .import_coordinator import ImportCall
         from ..view_state import is_reusable_blank_view
@@ -1380,9 +1382,14 @@ class ProjectIOMixin:
             summary = can_summary
             scan_probes = {}
             if summary is None:
+                binding_unresolved = any(
+                    member.state != "resolved" for member in (project_dbc_members or ())
+                )
+                probe_sets = [] if binding_unresolved else self._auto_probe_dbc_sets(
+                    p, blf_dbc_paths, blf_dbc_validated
+                )
                 summary, scan_probes = yield from self._scan_can_log_steps(
-                    fp, self._auto_probe_dbc_sets(p, blf_dbc_paths, blf_dbc_validated),
-                    phase="读取 CAN 帧",
+                    fp, probe_sets, phase="读取 CAN 帧",
                 )
             probes = dict(scan_probes)
             dbc_choice = {}
@@ -1390,7 +1397,7 @@ class ProjectIOMixin:
                 request, p, summary, blf_dbc_paths, blf_dbc_validated,
                 scan_probes=scan_probes, probes_out=probes, choice_out=dbc_choice,
                 force_dialog=force_dbc_choice, preselect=current_dbc_paths,
-                excluded_keys=blf_dbc_excluded_keys,
+                excluded_keys=blf_dbc_excluded_keys, project_members=project_dbc_members,
             )
             if not dbc_paths or not self._imports.is_valid(request):
                 return []
@@ -1475,7 +1482,8 @@ class ProjectIOMixin:
         logger.info("Import request=%s path=%s registered %d groups in %.3fs",
                     request.request_id, fp, len(new_fids), monotonic() - commit_started)
         if can_log:
-            self._record_dbc_choice(p, dbc_paths, dbc_choice)
+            if project_dbc_members is None:
+                self._record_dbc_choice(p, dbc_paths, dbc_choice)
             self._close_replaced_can_sources(replace_fids, new_fids)
         diagnostic = aggregate_import_diagnostics(metas)
         # An accepted WWT layout already attaches its sources to the new time
@@ -1579,7 +1587,7 @@ class ProjectIOMixin:
     def _import_dbc_choice_steps(
         self, request, path, summary, supplied=None, validated=False, *, coordinator=None,
         scan_probes=None, probes_out=None, choice_out=None, force_dialog=False,
-        preselect=None, excluded_keys=(),
+        preselect=None, excluded_keys=(), project_members=None,
     ):
         """Keep DBC dialogs on the GUI thread, yielding every decode probe.
 
@@ -1599,9 +1607,25 @@ class ProjectIOMixin:
             return list(supplied)
         scan_probes = scan_probes or {}
         candidates = self._dbc_candidates(path, supplied, excluded_keys=excluded_keys)
+        restoring = project_members is not None
+        unresolved = [member for member in (project_members or ()) if member.state != "resolved"]
+        note = ""
+        if unresolved:
+            original = candidates[0]
+            original["project_relocate"] = tuple(str(member.preferred_path) for member in unresolved)
+            ambiguous = [member for member in unresolved if member.state == "ambiguous"]
+            if ambiguous:
+                locations = "\n".join(str(item) for member in ambiguous for item in member.paths)
+                original["failure"] = {
+                    "code": "dbc_input_error",
+                    "dbc_input_error": f"工程相对位置与原位置都存在，请确认要使用的文件。\n{locations}",
+                }
+            note = "工程保存的 DBC 需要确认。请选择新位置、其他组合或跳过此来源。"
+        elif restoring and not supplied:
+            note = "工程没有保存 DBC 组合。请选择此来源的解码配置。"
         probed = 0
         for candidate in candidates:
-            if candidate["missing"] or probed >= AUTO_PROBE_LIMIT:
+            if candidate["missing"] or candidate.get("project_relocate") or probed >= AUTO_PROBE_LIMIT:
                 continue
             probed += 1
             yield from self._probe_dbc_candidate_steps(
@@ -1614,8 +1638,7 @@ class ProjectIOMixin:
             # The caller named this set (project, Batch): the dialog shows
             # it with its problem and offers the others unverified.
             candidates.extend(self._dbc_candidates(path, None, skip=first["identity"]))
-        rule = None if (supplied or force_dialog) else self._dbc_folder_rule(path)
-        note = ""
+        rule = None if (supplied or force_dialog or restoring) else self._dbc_folder_rule(path)
         if rule is not None:
             candidate = next((item for item in candidates
                               if item["identity"] == rule.identity), None)
@@ -1629,12 +1652,32 @@ class ProjectIOMixin:
                 path, summary, candidates, probes_out)
         selected = dbc_candidate_identity(preselect) if preselect else None
         while coordinator.is_valid(request):
+            restore_options = {"restoring": True} if restoring else {}
             choice = self._choose_dbc_for_log(path, summary, candidates, note=note,
-                                              selected=selected)
-            if choice is None or not choice.paths:
+                                              selected=selected, **restore_options)
+            if not coordinator.is_valid(request):
+                return None
+            if choice is None:
+                if restoring:
+                    request.cancel_event.set()
+                return None
+            if not choice.paths:
                 return None
             identity = dbc_candidate_identity(choice.paths)
             candidate = next((item for item in candidates if item["identity"] == identity), None)
+            action = choice.action
+            if restoring and action == "relocate":
+                pending = next((item["project_relocate"] for item in candidates
+                                if item.get("project_relocate")), ())
+                candidate = self._new_dbc_candidate(choice.paths, SOURCE_PROJECT)
+                candidate["excluded_keys"] = tuple(excluded_keys)
+                candidate["project_relocate"] = tuple(dict.fromkeys(
+                    (*pending[1:], *candidate["missing"])
+                ))
+                candidates = [item for item in candidates if item["identity"] != identity
+                              and not item.get("project_relocate")]
+                candidates.append(candidate)
+                action = "probe"
             if candidate is None:
                 candidate = self._new_dbc_candidate(choice.paths, SOURCE_NEW)
                 candidates.append(candidate)
@@ -1645,12 +1688,12 @@ class ProjectIOMixin:
                 # without them; the decode excludes the same keys.
                 candidate["excluded_keys"] = tuple(skip)
                 candidate["failure"] = candidate["probe"] = None
-            if not candidate["missing"] and (
-                    choice.action == "probe"
+            if not candidate["missing"] and not candidate.get("project_relocate") and (
+                    action == "probe"
                     or (candidate["probe"] is None and candidate["failure"] is None)):
                 yield from self._probe_dbc_candidate_steps(
                     path, summary, candidate, {}, probes_out, "校验 DBC")
-            if choice.action != "open":
+            if action != "open" or candidate.get("project_relocate"):
                 continue
             # "incomplete": the probe stopped early and proved nothing either
             # way; like "仍然打开" on a partial match, the user's choice decides.
@@ -1765,7 +1808,8 @@ class ProjectIOMixin:
         ids = 0 if id_values is None else len(id_values)
         return f"{total:,} 帧 · {ids} 个 ID"
 
-    def _choose_dbc_for_log(self, path, summary, candidates, *, note="", selected=None):
+    def _choose_dbc_for_log(self, path, summary, candidates, *, note="", selected=None,
+                            restoring=False):
         """Show the DBC choice dialog; returns a :class:`DbcChoice` or ``None``."""
         from ..widgets.dbc_choice_dialog import DbcChoiceDialog
 
@@ -1775,7 +1819,7 @@ class ProjectIOMixin:
             partial(self._dbc_choice_views, candidates, folder),
             library=getattr(self, "_dbc_library", None), folder=folder, note=note,
             selected=selected, pick_files=partial(self._prompt_blf_dbc, Path(path)),
-            parent=self,
+            restoring=restoring, parent=self,
         )
         try:
             if dialog.exec_() != QDialog.Accepted:
@@ -2927,6 +2971,7 @@ class ProjectIOMixin:
         skipped_channel_edits = []
         unverified_sources = []
         missing_sources = []
+        rebound_dbc_fids = set()
         refs_by_key = {}
         loaded_fids = {}
         key_order = []
@@ -2942,12 +2987,26 @@ class ProjectIOMixin:
                 refs_by_key[key] = [ref]
                 key_order.append(key)
                 try:
+                    restore_kwargs = _restore_load_kwargs(ref, resolved, pio, path)
                     loaded_fids[key] = yield from self._import_one_steps(
                         request, key, notify=False,
                         explicit_native=_restore_requests_native(ref, resolved),
-                        **_restore_load_kwargs(ref, resolved, pio, path),
+                        **restore_kwargs,
                     )
+                    if not self._imports.is_valid(request):
+                        return
                     request.loaded_files += bool(loaded_fids[key])
+                    for fid in loaded_fids[key]:
+                        metadata = self.files[fid].source_metadata
+                        dbc_paths = metadata.get("dbc_paths")
+                        if dbc_paths and (
+                            any(member.state != "resolved"
+                                for member in restore_kwargs["project_dbc_members"])
+                            or list(dbc_paths) != restore_kwargs["blf_dbc_paths"]
+                            or tuple(metadata.get("dbc_excluded_keys") or ())
+                            != restore_kwargs["blf_dbc_excluded_keys"]
+                        ):
+                            rebound_dbc_fids.add(fid)
                 except Exception as exc:
                     self._imports.record_failure(request, exc)
                     if getattr(exc, "code", "") == "cancelled":
@@ -3050,6 +3109,7 @@ class ProjectIOMixin:
             skipped_channel_edits=skipped_channel_edits,
             unverified_sources=unverified_sources,
             missing_sources=missing_sources,
+            rebound_dbc_fids=rebound_dbc_fids,
         )
 
     def _apply_verified_file_ref(self, fd, ref, new_fid, timebase_notices):
@@ -3275,6 +3335,9 @@ class ProjectIOMixin:
                             self._note_user_project_mutation()
                 if dirty is not None:
                     dirty.end_restore()
+            if self._imports.is_valid(request) and restore.rebound_dbc_fids:
+                self._note_user_project_mutation()
+                self.toast("DBC 绑定已更新，请保存项目以保留此配置。", "info")
 
         def done(status, value):
             self._project_import_done(status, value)
@@ -3476,6 +3539,14 @@ class ProjectIOMixin:
             self._recent_files.record_project(str(path))
             if dirty is not None:
                 baseline = self._assemble_project_document(path)
+                rebound = restore.rebound_dbc_fids
+                if rebound:
+                    saved_by_fid = {fid_map.get(ref.fid): ref for ref in doc.files}
+                    for ref in baseline.files:
+                        if ref.fid in rebound:
+                            saved = saved_by_fid[ref.fid]
+                            ref.dbc_refs = saved.dbc_refs
+                            ref.dbc_excluded_keys = saved.dbc_excluded_keys
                 dirty.adopt_restored_session(
                     path=path,
                     digest=pio.canonical_project_digest(baseline),

@@ -1,6 +1,7 @@
 # tests/ui/test_project_session.py
 import hashlib
 import json
+from pathlib import Path
 import pytest
 
 from mf4_analyzer import app_meta
@@ -1238,6 +1239,110 @@ def test_project_roundtrip_restores_blf_dbc_binding_without_picker(qtbot,
     fd = next(iter(mw2.files.values()))
     assert "EngineSpeed" in fd.channels
     assert fd.source_metadata["dbc_paths"] == [str(dbc.resolve())]
+
+
+@pytest.mark.parametrize(
+    ("answer", "with_rule", "two_members"),
+    [
+        ("cancel", True, False),
+        ("skip", False, False),
+        ("locate", True, True),
+        ("replace", True, False),
+    ],
+)
+def test_missing_project_dbc_does_not_use_folder_rule(
+    qtbot, tmp_path, monkeypatch, answer, with_rule, two_members,
+):
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+
+    from PyQt5.QtCore import QSettings
+    from PyQt5.QtWidgets import QMessageBox
+    from mf4_analyzer.blf_dbc_choice import DbcChoice
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.blf_factory import (
+        write_engine_only_dbc, write_sample_blf, write_two_message_dbc,
+    )
+
+    settings = QSettings(str(tmp_path / "recent-dbc.ini"), QSettings.IniFormat)
+    monkeypatch.setattr(MainWindow, "_blf_dbc_settings", lambda self: settings)
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "cache"))
+    dbc_a = write_two_message_dbc(tmp_path / "a.dbc")
+    original_dbc = dbc_a.read_bytes()
+    assert original_dbc.count(b"(0.01,") == 1
+    dbc_b = tmp_path / "b.dbc"
+    dbc_b.write_bytes(original_dbc.replace(b"(0.01,", b"(0.02,"))
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    log = write_sample_blf(logs / "a.blf", n=5)
+    csv = tmp_path / "keep.csv"
+    _write_csv(csv)
+    project = tmp_path / "s.tlproj"
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    saved_paths = (str(dbc_a),)
+    if two_members:
+        saved_paths = (str(write_engine_only_dbc(tmp_path / "engine.dbc")), *saved_paths)
+    stub_dbc_dialog(monkeypatch, window, DbcChoice("open", saved_paths, remember=False))
+    window._load_one(str(log))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    initial_fd = next(iter(window.files.values()))
+    assert initial_fd.data["Speed"].iloc[0] == pytest.approx(20)
+    assert initial_fd.channel_units["Speed"] == "km/h"
+    window._load_one(str(csv))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert window.save_project(project)
+    original_project = project.read_bytes()
+    moved = dbc_a.rename(tmp_path / "moved.dbc")
+    before_rule = None
+    if with_rule:
+        before_rule = window._dbc_library.remember([dbc_b])
+        window._dbc_library.add_rule(before_rule.id, logs)
+        before_rule = window._dbc_library.rule_for(logs)
+
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    before_records = list(restored._dbc_library.records)
+    if answer == "locate":
+        relocated = (*saved_paths[:-1], str(moved))
+        choice = stub_dbc_dialog(
+            monkeypatch, restored, DbcChoice("relocate", relocated), DbcChoice("open", relocated),
+        )
+    else:
+        choice = stub_dbc_dialog(monkeypatch, restored, {
+            "cancel": None,
+            "skip": DbcChoice("skip_source", ()),
+            "replace": DbcChoice("open", (str(dbc_b),), rule=True),
+        }[answer])
+    monkeypatch.setattr(QMessageBox, "warning", lambda *_args, **_kwargs: None)
+    restored.open_project(project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+
+    loaded_can = [fd for fd in restored.files.values() if "Speed" in fd.channels]
+    unexpected_samples = [fd.data["Speed"].tolist() for fd in loaded_can]
+    assert len(choice.calls) == (2 if answer == "locate" else 1), (
+        f"project published {unexpected_samples} without confirmation"
+    )
+    saved_view = choice.view(0, "a.dbc")
+    assert saved_view.state == "missing"
+    assert saved_view.paths == tuple(str(Path(path).resolve()) for path in saved_paths)
+    assert saved_view.missing == (str(dbc_a.resolve()),)
+    if answer == "cancel":
+        assert not restored.files and restored._project_path is None
+    elif answer == "skip":
+        assert [fd.filename for fd in restored.files.values()] == [csv.name]
+        assert restored._project_restore_health.missing_paths == [str(log)]
+    else:
+        assert len(loaded_can) == 1
+        assert len(restored.files) == 2
+        assert loaded_can[0].channel_units["Speed"] == "km/h"
+        expected = [20, 20, 21, 22, 23] if answer == "locate" else [40, 40, 42, 44, 46]
+        assert unexpected_samples[0] == pytest.approx(expected)
+        assert restored._project_session_is_dirty()
+    assert project.read_bytes() == original_project
+    assert restored._dbc_library.records == before_records
+    assert restored._dbc_library.rule_for(logs) == before_rule
 
 
 def test_open_project_skips_missing(qtbot, qapp, tmp_path, monkeypatch):

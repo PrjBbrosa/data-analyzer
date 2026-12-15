@@ -35,6 +35,8 @@ class DbcChoice:
     built or edited a set; check it on the scan summary and show the dialog
     again with it selected). ``skip_conflicts`` opens a conflicting set
     without the messages its conflicts are about (review plan T4).
+    Project restore also accepts ``"relocate"`` for repairing the saved set
+    and ``"skip_source"`` for continuing without this log.
 
     ``rule`` is the folder-rule switch: ``True`` sets the rule, ``False``
     removes it, and ``None`` (the switch could not be used, e.g. the set
@@ -63,6 +65,7 @@ class CandidateView:
     pinned: bool = False
     has_rule: bool = False
     missing: tuple[str, ...] = ()
+    project_relocate: tuple[str, ...] = ()
     failure_path: str = ""
     failure_text: str = ""
     #: Conflict lines (bounded), their total, and how many messages a skip drops
@@ -83,6 +86,8 @@ class CandidateView:
 def candidate_state(candidate) -> str:
     if candidate.get("missing"):
         return "missing"
+    if candidate.get("project_relocate"):
+        return "location_unconfirmed"
     failure = candidate.get("failure")
     if failure:
         return "conflict" if failure.get("code") == "dbc_conflict" else "unreadable"
@@ -113,6 +118,7 @@ def status_text(state, coverage=None) -> str:
         "conflict": "有冲突",
         "unreadable": "无法读取",
         "missing": "找不到文件",
+        "location_unconfirmed": "位置待确认",
     }.get(state, state)
 
 
@@ -185,6 +191,7 @@ def build_candidate_views(candidates, library=None, *, folder=None):
             has_rule=bool(record is not None and folder is not None
                           and record.has_rule_for(folder)),
             missing=tuple(candidate.get("missing") or ()),
+            project_relocate=tuple(candidate.get("project_relocate") or ()),
             failure_path=str(failure.get("path") or ""),
             failure_text=str(failure.get("dbc_input_error") or ""),
             conflict_lines=tuple(str(line) for line in failure.get("conflicts") or ()),

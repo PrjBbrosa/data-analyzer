@@ -30,6 +30,34 @@ def test_roundtrip(tmp_path):
     assert loaded.view_manager["active"] == 0
 
 
+def test_project_resolves_dbc_members_in_selection_order(tmp_path):
+    project = tmp_path / "session.tlproj"
+    relative = tmp_path / "relative.dbc"
+    absolute = tmp_path / "absolute.dbc"
+    relative.touch()
+    absolute.touch()
+    ref = _doc().files[0]
+    assert pio.resolve_dbc_members(ref, project) == ()
+
+    ref.dbc_refs = [
+        pio.ProjectPathRef(str(tmp_path / "gone-absolute.dbc"), relative.name),
+        pio.ProjectPathRef(str(absolute), "gone-relative.dbc"),
+        pio.ProjectPathRef(str(tmp_path / "missing.dbc"), "missing.dbc"),
+        pio.ProjectPathRef(str(absolute), relative.name),
+    ]
+    members = pio.resolve_dbc_members(ref, project)
+    assert [item.state for item in members] == ["resolved", "resolved", "missing", "ambiguous"]
+    assert [item.preferred_path for item in members] == [
+        relative.resolve(), absolute.resolve(), (tmp_path / "missing.dbc").resolve(), relative.resolve(),
+    ]
+    assert members[-1].paths == (relative.resolve(), absolute.resolve())
+    assert pio.resolve_dbc_paths(ref, project) == []
+    ref.dbc_refs.pop(2)
+    assert pio.resolve_dbc_paths(ref, project) == [
+        str(relative.resolve()), str(absolute), str(relative.resolve()),
+    ]
+
+
 def test_schema_version_written(tmp_path):
     path = tmp_path / "s.tlproj"
     pio.save_project_to_json(_doc(), path)

@@ -558,6 +558,39 @@ def resolve_dbc_paths(ref: ProjectFileRef, project_path) -> list[str]:
     return paths
 
 
+@dataclass(frozen=True)
+class DbcMemberResolution:
+    """One declared DBC and the existing locations found for it."""
+
+    declared_path: Path
+    paths: tuple[Path, ...]
+
+    @property
+    def state(self) -> str:
+        if len(self.paths) > 1:
+            return "ambiguous"
+        return "resolved" if self.paths else "missing"
+
+    @property
+    def preferred_path(self) -> Path:
+        return self.paths[0] if self.paths else self.declared_path
+
+
+def resolve_dbc_members(ref: ProjectFileRef, project_path) -> tuple[DbcMemberResolution, ...]:
+    """Keep declaration order and distinguish missing members from no binding."""
+    project_dir = Path(project_path).parent
+    members = []
+    for dbc_ref in ref.dbc_refs:
+        relative = project_dir / dbc_ref.path_rel if dbc_ref.path_rel else None
+        absolute = Path(dbc_ref.path_abs) if dbc_ref.path_abs else None
+        candidates = (relative, absolute)
+        paths = tuple(dict.fromkeys(path.resolve() for path in candidates
+                                    if path is not None and path.is_file()))
+        declared = absolute or relative or project_dir
+        members.append(DbcMemberResolution(declared.resolve(), paths))
+    return tuple(members)
+
+
 def _encode_channel_key(fid: str, channel: str) -> str:
     # Matches ui.view_state._encode_channel_key exactly.
     return json.dumps([fid, channel], ensure_ascii=False, separators=(",", ":"))

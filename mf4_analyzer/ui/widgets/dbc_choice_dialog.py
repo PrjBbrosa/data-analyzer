@@ -207,11 +207,11 @@ class _CandidateCard(QFrame):
         status = QLabel(view.status_text, self.head)
         status.setObjectName("DbcChoiceStatus")
         status.setProperty("state", view.state)
-        if view.state == "missing":
+        if view.state == "missing" or view.project_relocate:
             grid.addWidget(status, 0, 2, Qt.AlignRight | Qt.AlignVCenter)
             self.locate_button = QPushButton("定位…", self.head)
             self.locate_button.setObjectName("DbcChoiceLocate")
-            self.locate_button.setToolTip("\n".join(view.missing))
+            self.locate_button.setToolTip("\n".join(view.project_relocate or view.missing))
             set_control_role(self.locate_button, "secondary", size="compact")
             grid.addWidget(self.locate_button, 1, 2, Qt.AlignRight | Qt.AlignVCenter)
         else:
@@ -309,7 +309,7 @@ class DbcChoiceDialog(QDialog):
     """
 
     def __init__(self, log_name, facts, views_factory, *, library=None, folder=None,
-                 note="", selected=None, pick_files=None, parent=None):
+                 note="", selected=None, pick_files=None, restoring=False, parent=None):
         super().__init__(parent)
         self.setObjectName("DbcChoiceDialog")
         self.setWindowTitle("选择 DBC")
@@ -319,6 +319,7 @@ class DbcChoiceDialog(QDialog):
         self._library = library
         self._folder = folder
         self._pick_files = pick_files
+        self._restoring = restoring
         self._selected = selected
         self._views = []
         self._cards = {}
@@ -439,11 +440,13 @@ class DbcChoiceDialog(QDialog):
         self._remember = QCheckBox("记住为", footer)
         self._remember.setChecked(True)
         self._remember.toggled.connect(self._on_remember_toggled)
+        self._remember.setVisible(not self._restoring)
         remember_row.addWidget(self._remember)
         self._name = QLineEdit(footer)
         self._name.setObjectName("DbcChoiceName")
         self._name.setPlaceholderText("名称")
         self._name.textEdited.connect(self._remember_name_draft)
+        self._name.setVisible(not self._restoring)
         remember_row.addWidget(self._name, 1)
         foot_lay.addLayout(remember_row)
         rule_row = QHBoxLayout()
@@ -451,6 +454,7 @@ class DbcChoiceDialog(QDialog):
         self._rule = QCheckBox("此文件夹以后自动使用", footer)
         self._rule.setToolTip("" if self._folder is None else str(self._folder))
         self._rule.toggled.connect(self._on_rule_toggled)
+        self._rule.setVisible(not self._restoring)
         rule_row.addWidget(self._rule)
         self._rule_why = QLabel("完整匹配后可用", footer)
         self._rule_why.setObjectName("DbcChoiceRuleWhy")
@@ -463,7 +467,13 @@ class DbcChoiceDialog(QDialog):
         self._warning = ElidedLabel("", footer)
         self._warning.setObjectName("DbcChoiceWarning")
         buttons.addWidget(self._warning, 1)
-        cancel = QPushButton("取消", footer)
+        if self._restoring:
+            skip = QPushButton("跳过此来源", footer)
+            skip.setObjectName("DbcChoiceSkipSource")
+            skip.setAutoDefault(False)
+            skip.clicked.connect(partial(self._finish, "skip_source", ()))
+            buttons.addWidget(skip)
+        cancel = QPushButton("取消恢复" if self._restoring else "取消", footer)
         cancel.setObjectName("DbcChoiceCancel")
         cancel.setAutoDefault(False)
         cancel.clicked.connect(self.reject)
@@ -528,8 +538,10 @@ class DbcChoiceDialog(QDialog):
             card.picked.connect(self._on_card_picked)
             card.stepped.connect(self._on_card_step)
             card.activated.connect(self._on_card_activate)
-            if view.record_id is not None:
+            if view.record_id is not None and not self._restoring:
                 attach_menu(card.menu_button, self._card_menu(card, view), caret=False)
+            elif self._restoring:
+                card.menu_button.hide()
             if card.locate_button is not None:
                 card.locate_button.clicked.connect(partial(self._on_locate, view))
             self._cards_layout.addWidget(card)
@@ -539,9 +551,10 @@ class DbcChoiceDialog(QDialog):
         self._section.setText(f"候选组合 · {len(usable)}" if self._views else "候选组合")
         count = 0 if self._library is None else len(self._library.records)
         self._manage_button.setText(f"管理（{count}）")
-        self._manage_button.setVisible(count > 0)
+        self._manage_button.setVisible(count > 0 and not self._restoring)
         self._capacity.setText(f"已记住 {count}/{LIBRARY_MAX} · 新组合会替换最久未用的")
-        self._capacity.setVisible(self._library is not None and self._library.near_capacity())
+        self._capacity.setVisible(not self._restoring and self._library is not None
+                                  and self._library.near_capacity())
         _show_layout_widgets(self._cards_layout)
         self._cards_layout.activate()
         self._sync_selection()
@@ -623,10 +636,12 @@ class DbcChoiceDialog(QDialog):
         _repolish(self._warning)
         self._name.setText("" if view is None else self._name_drafts.get(view.identity, view.name))
         self._name.setEnabled(view is not None and self._remember.isChecked())
-        strong = view is not None and view.state == "strong" and self._folder is not None
+        strong = (not self._restoring and view is not None and view.state == "strong"
+                  and self._folder is not None)
         self._rule.setEnabled(strong)
         self._rule.setChecked(bool(strong and view.has_rule))
-        self._rule_why.setVisible(self._folder is not None and view is not None and not strong)
+        self._rule_why.setVisible(not self._restoring and self._folder is not None
+                                  and view is not None and not strong)
         folder = "" if self._folder is None else self._rule.fontMetrics().elidedText(
             short_folder(self._folder), Qt.ElideMiddle, 160
         )
@@ -870,10 +885,17 @@ class DbcChoiceDialog(QDialog):
             self._finish("probe", kept)
 
     def _on_locate(self, view):
-        if self._library is None or view.record_id is None or not view.missing:
+        targets = view.project_relocate or view.missing
+        if not targets:
+            return
+        if not self._restoring and (self._library is None or view.record_id is None):
             return
         picked = self._picked_paths()
         if not picked:
+            return
+        if self._restoring:
+            paths = tuple(picked[0] if path == targets[0] else path for path in view.paths)
+            self._finish("relocate" if view.project_relocate else "probe", paths)
             return
         self._library.relocate(view.record_id, view.missing[0], picked[0])
         record = self._library.get(view.record_id)
