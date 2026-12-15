@@ -179,7 +179,7 @@ def test_qss_query_locates_the_import_badge_from_a_qt_free_python():
         cwd=REPO, check=True, capture_output=True, text=True, timeout=20,
     )
     assert 'analyzer/file_rows.qss:' in result.stdout and '[flash="true"]' in result.stdout
-    assert 'themes/import_feedback.py:' in result.stdout
+    assert 'themes/import_feedback.py:' in result.stdout.replace('\\', '/')
     assert 'self._btn_import_details = QToolButton' in result.stdout
     assert 'tests/ui_kit/test_qss_theme.py:' in result.stdout
     assert re.search(r'value .*themes/import_feedback\.py:\d+\s+"IMPORT_BADGE_WARN_INK"', result.stdout)
