@@ -17,13 +17,11 @@ Behavior contract (★ from the spec):
 Rounded corners WITHOUT ``WA_TranslucentBackground`` on the panel
 itself (that breaks the widget's own QSS background → gray box on macOS, per
 CLAUDE.md). Instead the translucency lives on the OUTER frameless window and the
-white card surface rides on an inner ``QFrame#quickrefCard`` child whose QSS
+card surface rides on an inner ``QFrame#quickrefCard`` child whose QSS
 background therefore stays intact — the same split used by ``glass_tooltip``.
 No native backdrop or outer drop shadow: both can leak past the card corners.
 """
 from __future__ import annotations
-
-from mf4_analyzer.ui_kit.theme_paint import set_themed_style
 
 from functools import partial
 
@@ -44,178 +42,164 @@ from PyQt5.QtWidgets import (
 
 from . import quickref
 from .command_registry import CommandId, bindings_for
+from ..ui_kit.theme_paint import set_themed_style
+from ..ui_kit.themed_icon import themed_qta
+from ..ui_kit.themes.active import QUICKREF_COLORS
 from ..ui_kit.widgets import SearchField
 
-
-# --- Precision Light tokens (read from ui_kit/style.qss; do NOT hardcode the
-# mockup's approximate hexes). ---
-_TRAY = "#f7faff"          # search field rest (blue-white, not tray gray)
-_CARD = "#ffffff"          # floating card
-_SUB = "#ffffff"           # group sub-card; keep panel off the old gray fill
-_DIVIDER = "#dbe5f2"       # card edge / strong seam
-_HAIRLINE = "#e9eff7"      # within-card soft separators
-_INK = "#111827"           # body / title
-_INK2 = "#475569"          # secondary text
-_INK3 = "#64748b"          # caption / meta
-_ICON = "#5b6472"          # line-icon gray
-_ACCENT = "#1769e0"        # chrome accent (selection / primary)
-_ACCENT_WASH = "#e8efff"   # accent wash
-_SOON_BG = "#eef1ff"
-_SOON_FG = "#5b6bd6"
-_CHIP_BORDER = "#dfe5ee"
 
 # The card fills the transparent shell; no outer shadow gutter.
 _CARD_RADIUS = 14
 _SHELL_MARGIN = 0
 
 
-def _qss():
-    """Stylesheet scoped to the panel's object names.
-
-    Scoped so it cannot leak into the global cascade and so the inner
-    ``#quickrefCard`` (not the translucent outer window) carries the white fill.
-    """
-    return f"""
-    QFrame#quickrefCard {{
-        background-color: {_CARD};
-        border: 1px solid {_DIVIDER};
-        border-radius: {_CARD_RADIUS}px;
-    }}
-    QWidget#quickrefHeader {{ background-color: transparent; }}
-    QLabel#quickrefTitle {{
-        color: {_INK}; font-size: 18px; font-weight: 700;
+# Scoped to the panel's object names so it cannot leak into the global cascade.
+# The inner ``#quickrefCard`` (not the translucent outer window) carries the
+# card fill. ``{{KEY}}`` resolves through the active theme.
+_QSS = """
+    QFrame#quickrefCard {
+        background-color: {{QUICKREF_CARD_BG}};
+        border: 1px solid {{QUICKREF_CARD_EDGE}};
+        border-radius: 14px;
+    }
+    QWidget#quickrefHeader { background-color: transparent; }
+    QLabel#quickrefTitle {
+        color: {{QUICKREF_TITLE_TEXT}}; font-size: 18px; font-weight: 700;
         background: transparent;
-    }}
-    QLabel#quickrefSubtitle {{
-        color: {_INK3}; font-size: 12px; background: transparent;
-    }}
-    QLineEdit#quickrefSearch {{
+    }
+    QLabel#quickrefSubtitle {
+        color: {{QUICKREF_CAPTION_TEXT}}; font-size: 12px; background: transparent;
+    }
+    QLineEdit#quickrefSearch {
         min-height: 22px;
         padding: 4px 10px;
-        border: 1px solid #e2eaf5;
+        border: 1px solid {{QUICKREF_SEARCH_EDGE}};
         border-radius: 9px;
-        background-color: {_TRAY};
-        color: {_INK};
-        selection-background-color: {_ACCENT};
-        selection-color: #ffffff;
-    }}
-    QLineEdit#quickrefSearch:focus {{
-        border-color: {_ACCENT};
-        background-color: #ffffff;
-    }}
-    QToolButton#quickrefPin, QToolButton#quickrefClose {{
+        background-color: {{QUICKREF_SEARCH_BG}};
+        color: {{QUICKREF_TITLE_TEXT}};
+        selection-background-color: {{QUICKREF_ACCENT}};
+        selection-color: {{QUICKREF_SELECTION_TEXT}};
+    }
+    QLineEdit#quickrefSearch:focus {
+        border-color: {{QUICKREF_ACCENT}};
+        background-color: {{QUICKREF_SEARCH_BG_FOCUS}};
+    }
+    QToolButton#quickrefPin, QToolButton#quickrefClose {
         min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px;
         padding: 0;
         border: 1px solid transparent;
         border-radius: 7px;
         background-color: transparent;
-    }}
-    QToolButton#quickrefPin:hover, QToolButton#quickrefClose:hover {{
-        background-color: {_HAIRLINE};
-        border-color: {_CHIP_BORDER};
-    }}
-    QToolButton#quickrefPin:checked {{
-        background-color: {_ACCENT_WASH};
-        border-color: {_ACCENT};
-    }}
-    QToolButton#quickrefBottomHintsToggle {{
+    }
+    QToolButton#quickrefPin:hover, QToolButton#quickrefClose:hover {
+        background-color: {{QUICKREF_HAIRLINE}};
+        border-color: {{QUICKREF_CHIP_EDGE}};
+    }
+    QToolButton#quickrefPin:checked {
+        background-color: {{QUICKREF_ACCENT_WASH}};
+        border-color: {{QUICKREF_ACCENT}};
+    }
+    QToolButton#quickrefBottomHintsToggle {
         min-height: 28px;
         padding: 0 9px;
-        border: 1px solid {_CHIP_BORDER};
+        border: 1px solid {{QUICKREF_CHIP_EDGE}};
         border-radius: 7px;
-        background-color: #ffffff;
-        color: {_INK3};
+        background-color: {{QUICKREF_TOGGLE_BG}};
+        color: {{QUICKREF_CAPTION_TEXT}};
         font-size: 11px;
         font-weight: 600;
-    }}
-    QToolButton#quickrefBottomHintsToggle:hover {{
-        background-color: {_HAIRLINE};
-        border-color: #b9c9e5;
-    }}
-    QToolButton#quickrefBottomHintsToggle:checked {{
-        background-color: {_ACCENT_WASH};
-        border-color: {_ACCENT};
-        color: {_ACCENT};
-    }}
-    QFrame#quickrefHeaderSep {{
-        background-color: {_HAIRLINE};
+    }
+    QToolButton#quickrefBottomHintsToggle:hover {
+        background-color: {{QUICKREF_HAIRLINE}};
+        border-color: {{QUICKREF_TOGGLE_EDGE_HOVER}};
+    }
+    QToolButton#quickrefBottomHintsToggle:checked {
+        background-color: {{QUICKREF_ACCENT_WASH}};
+        border-color: {{QUICKREF_ACCENT}};
+        color: {{QUICKREF_ACCENT_TEXT}};
+    }
+    QFrame#quickrefHeaderSep {
+        background-color: {{QUICKREF_HAIRLINE}};
         max-height: 1px; min-height: 1px; border: none;
-    }}
-    QScrollArea#quickrefScroll {{ border: none; background: transparent; }}
-    QScrollArea#quickrefScroll > QWidget > QWidget {{ background: transparent; }}
-    QWidget#quickrefBody {{ background-color: transparent; }}
+    }
+    QScrollArea#quickrefScroll { border: none; background: transparent; }
+    QScrollArea#quickrefScroll > QWidget > QWidget { background: transparent; }
+    QWidget#quickrefBody { background-color: transparent; }
 
-    QFrame#quickrefGroup {{
-        background-color: {_SUB};
-        border: 1px solid #e2eaf5;
+    /* The sheet's bare QWidget rule paints every plain QWidget, so the row
+       containers have to opt out or they cover their card. */
+    QWidget#quickrefRow { background: transparent; }
+    QFrame#quickrefGroup {
+        background-color: {{QUICKREF_GROUP_BG}};
+        border: 1px solid {{QUICKREF_GROUP_EDGE}};
         border-radius: 11px;
-    }}
-    QLabel#quickrefGroupTitle {{
-        color: #3a3f47; font-size: 13px; font-weight: 700;
+    }
+    QLabel#quickrefGroupTitle {
+        color: {{QUICKREF_GROUP_TITLE_TEXT}}; font-size: 13px; font-weight: 700;
         background: transparent;
-    }}
-    QLabel#quickrefGroupNote {{
-        color: {_INK3}; font-size: 11px; background: transparent;
-    }}
-    QLabel#quickrefGroupDot {{
+    }
+    QLabel#quickrefGroupNote {
+        color: {{QUICKREF_CAPTION_TEXT}}; font-size: 11px; background: transparent;
+    }
+    QLabel#quickrefGroupDot {
         min-width: 8px; max-width: 8px; min-height: 8px; max-height: 8px;
-        border-radius: 3px; background-color: {_ACCENT};
-    }}
-    QLabel#quickrefDesc {{
-        color: {_INK2}; font-size: 13px; background: transparent;
-    }}
-    QLabel#quickrefDesc[mode="true"] {{
-        color: {_INK}; font-weight: 700;
-    }}
-    QLabel#quickrefSub {{
-        color: {_INK3}; font-size: 11px; background: transparent;
-    }}
-    QLabel#quickrefKbd {{
-        background-color: #ffffff;
-        border: 1px solid {_CHIP_BORDER};
+        border-radius: 3px; background-color: {{QUICKREF_ACCENT}};
+    }
+    QLabel#quickrefDesc {
+        color: {{QUICKREF_BODY_TEXT}}; font-size: 13px; background: transparent;
+    }
+    QLabel#quickrefDesc[mode="true"] {
+        color: {{QUICKREF_TITLE_TEXT}}; font-weight: 700;
+    }
+    QLabel#quickrefSub {
+        color: {{QUICKREF_CAPTION_TEXT}}; font-size: 11px; background: transparent;
+    }
+    QLabel#quickrefKbd {
+        background-color: {{QUICKREF_CHIP_BG}};
+        border: 1px solid {{QUICKREF_CHIP_EDGE}};
         border-radius: 6px;
         padding: 1px 7px;
-        color: {_INK2};
+        color: {{QUICKREF_BODY_TEXT}};
         font-size: 12px;
-    }}
-    QLabel#quickrefGesture {{
-        background-color: {_ACCENT_WASH};
-        color: {_ACCENT};
+    }
+    QLabel#quickrefGesture {
+        background-color: {{QUICKREF_ACCENT_WASH}};
+        color: {{QUICKREF_ACCENT_TEXT}};
         border-radius: 6px;
         padding: 1px 8px;
         font-size: 12px;
         font-weight: 600;
-    }}
-    QLabel#quickrefSoon {{
-        background-color: {_SOON_BG};
-        color: {_SOON_FG};
+    }
+    QLabel#quickrefSoon {
+        background-color: {{QUICKREF_SOON_BG}};
+        color: {{QUICKREF_SOON_TEXT}};
         border-radius: 5px;
         padding: 0px 6px;
         font-size: 10px;
         font-weight: 700;
-    }}
-    QLabel#quickrefPlus {{
-        color: {_INK3}; font-size: 11px; background: transparent;
-    }}
-    QFrame#quickrefRowSep {{
-        background-color: {_HAIRLINE};
+    }
+    QLabel#quickrefPlus {
+        color: {{QUICKREF_CAPTION_TEXT}}; font-size: 11px; background: transparent;
+    }
+    QFrame#quickrefRowSep {
+        background-color: {{QUICKREF_HAIRLINE}};
         max-height: 1px; min-height: 1px; border: none;
-    }}
-    QFrame#quickrefModeBar {{
+    }
+    QFrame#quickrefModeBar {
         border-radius: 2px;
         min-width: 3px; max-width: 3px;
-    }}
-    QFrame#quickrefFoot {{
-        background-color: #f8fbff;
+    }
+    QFrame#quickrefFoot {
+        background-color: {{QUICKREF_FOOT_BG}};
         border: none;
-        border-top: 1px solid {_HAIRLINE};
-        border-bottom-left-radius: {_CARD_RADIUS}px;
-        border-bottom-right-radius: {_CARD_RADIUS}px;
-    }}
-    QLabel#quickrefFootText {{
-        color: {_INK3}; font-size: 12px; background: transparent;
-    }}
-    """
+        border-top: 1px solid {{QUICKREF_HAIRLINE}};
+        border-bottom-left-radius: 14px;
+        border-bottom-right-radius: 14px;
+    }
+    QLabel#quickrefFootText {
+        color: {{QUICKREF_CAPTION_TEXT}}; font-size: 12px; background: transparent;
+    }
+"""
 
 
 def _kbd_label(text: str) -> QLabel:
@@ -303,7 +287,7 @@ class _GroupCard(QFrame):
 
     def _build_row(self, qrow) -> QWidget:
         container = QWidget()
-        container.setAttribute(Qt.WA_StyledBackground, False)
+        container.setObjectName("quickrefRow")
 
         if qrow.accent:
             # Mode row: stacked desc + sub with a left color bar (the four modes).
@@ -390,7 +374,7 @@ class QuickRefPanel(QWidget):
     """Frameless, non-modal, pinnable quick-reference card.
 
     Construct once (lazily) and ``toggle()`` to show/hide. The translucency
-    rides on this outer window; the white surface is the inner
+    rides on this outer window; the card surface is the inner
     ``#quickrefCard`` so its QSS background survives (CLAUDE.md gotcha).
     """
 
@@ -425,7 +409,7 @@ class QuickRefPanel(QWidget):
         # on FocusOut (a child-owned focus would make clearFocus a no-op — see
         # lesson 2026-04-27-popup-clearfocus-needs-strongfocus-on-popup-itself).
         self.setFocusPolicy(Qt.StrongFocus)
-        set_themed_style(self, _qss)
+        set_themed_style(self, _QSS)
 
         self._build()
         self._install_view_cycle_shortcuts()
@@ -557,22 +541,21 @@ class QuickRefPanel(QWidget):
 
     def _refresh_header_icons(self):
         from PyQt5.QtCore import QSize
-        try:
-            import qtawesome as qta
-            self._pin_btn.setIcon(
-                qta.icon(
-                    "mdi.pin" if self._pinned else "mdi.pin-outline",
-                    color=(_ACCENT if self._pinned else _ICON),
-                )
+
+        self._pin_btn.setIcon(
+            themed_qta(
+                "mdi.pin" if self._pinned else "mdi.pin-outline",
+                partial(
+                    QUICKREF_COLORS.__getitem__,
+                    "QUICKREF_ACCENT" if self._pinned else "QUICKREF_ICON",
+                ),
             )
-            self._pin_btn.setIconSize(QSize(18, 18))
-            self._close_btn.setIcon(qta.icon("mdi.close", color=_ICON))
-            self._close_btn.setIconSize(QSize(18, 18))
-        except Exception:
-            # qtawesome absent (shouldn't happen in this app) — fall back to text
-            # glyphs so the buttons stay usable.
-            self._pin_btn.setText("📌")
-            self._close_btn.setText("✕")
+        )
+        self._pin_btn.setIconSize(QSize(18, 18))
+        self._close_btn.setIcon(
+            themed_qta("mdi.close", partial(QUICKREF_COLORS.__getitem__, "QUICKREF_ICON"))
+        )
+        self._close_btn.setIconSize(QSize(18, 18))
 
     def _build_body(self) -> QWidget:
         scroll = QScrollArea()

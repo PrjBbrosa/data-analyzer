@@ -89,16 +89,14 @@ EXEMPT = {
     ("mf4_analyzer/ui/markup/toolbar.py", "_PALETTE"): "data",
     ("mf4_analyzer/ui/markup/editor.py", "MarkupEditor.__init__"): "data",
     ("mf4_analyzer/ui/markup/serialization.py", "deserialize_item"): "data",
-    # Spec §5: startup splash and the quick-reference panel stay light in phase one.
+    # Spec §5: the startup splash stays light in phase one. The quick-reference
+    # panel follows the theme; only its mode tag colors stay fixed (mid tones
+    # that read on both surfaces).
     ("mf4_analyzer/ui/startup_splash.py", "StartupSplash._paint_card"): "spec5",
     ("mf4_analyzer/ui/startup_splash.py", "StartupSplash._paint_tips"): "spec5",
     **{("mf4_analyzer/ui/quickref.py", s): "spec5" for s in (
         "_MODE_TIME", "_MODE_FFT", "_MODE_FFT_TIME", "_MODE_FRF", "_MODE_ORDER",
         "_MODE_ULTRAVIEW",
-    )},
-    **{("mf4_analyzer/ui/quickref_panel.py", s): "spec5" for s in (
-        "_TRAY", "_CARD", "_SUB", "_DIVIDER", "_HAIRLINE", "_INK", "_INK2", "_INK3",
-        "_ICON", "_ACCENT", "_ACCENT_WASH", "_SOON_BG", "_SOON_FG", "_CHIP_BORDER", "_qss",
     )},
 }
 

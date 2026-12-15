@@ -34,7 +34,7 @@
   - Windows 新窗口：应用级过滤器在顶层窗口 `QEvent.Show` 时施加（Qt 在 show_sys 之前派发 Show，原生窗口出现前就已改好，不闪白）；按主题 epoch 去重。只处理有原生外框的顶层窗口（排除 Frameless / Popup / ToolTip / SplashScreen）。
   - macOS：`NSApp.appearance = DarkAqua / Aqua`，一处设置覆盖所有窗口和系统文件对话框。
   - 其他平台（offscreen 测试、Linux）：no-op。
-- 施加时机：`load_stylesheet`（启动）和 `switch_theme`（热切换，在 `setStyleSheet` 前）。
+- 施加时机：`load_stylesheet`（启动）和 `switch_theme`（热切换，在 `setStyleSheet` 前）。2026-12-15 修订：热切换改在样式表和控件钩子之后施加；Windows 上标题栏立即生效，原顺序会让它比界面内容早变约两秒（Windows 实测）。
 - 已知不可控：Windows 原生文件选择对话框由系统画，跟系统深浅色设置走。
 
 ## 3. 任务

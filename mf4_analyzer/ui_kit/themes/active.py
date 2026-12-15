@@ -2,8 +2,8 @@
 from types import MappingProxyType
 
 from ...theme_choice import DEFAULT_THEME, active_theme_name, set_current_theme
-from . import batch, cockpit, dialogs, graphite, import_feedback, precision_light, ultraview
-from . import view_chrome, workspace
+from . import batch, cockpit, dialogs, graphite, import_feedback, precision_light, quickref
+from . import ultraview, view_chrome, workspace
 
 
 COLOR_GROUP_NAMES = (
@@ -22,6 +22,7 @@ COLOR_GROUP_NAMES = (
     "ULTRAVIEW_COLORS",
     "ULTRAVIEW_FRAME_COLORS",
     "COCKPIT_COLORS",
+    "QUICKREF_COLORS",
 )
 """Hex groups every theme must provide with identical key sets."""
 
@@ -35,6 +36,7 @@ _LIGHT_AREA_MODULES = {
     "DIALOG_COLORS": dialogs,
     "EXPRESSION_COLORS": dialogs,
     "IMPORT_FEEDBACK_COLORS": import_feedback,
+    "QUICKREF_COLORS": quickref,
     "ULTRAVIEW_COLORS": ultraview,
     "ULTRAVIEW_FRAME_ALPHA": ultraview,
     "ULTRAVIEW_FRAME_COLORS": ultraview,

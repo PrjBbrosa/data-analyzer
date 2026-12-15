@@ -569,6 +569,7 @@
         "tests/ui_kit/test_theme_registry.py",
         "tests/ui_kit/test_theme_live_binding.py",
         "tests/ui_kit/test_theme_hot_switch.py",
+        "tests/ui/test_quickref_theme.py",
         "tests/ui_kit/test_themed_icon_sites.py",
         "tests/ui/test_theme_refresh.py",
         "tests/ui_kit/test_theme_roles.py",

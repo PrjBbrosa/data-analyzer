@@ -24,8 +24,6 @@ BAKED = {
         "modal dialog; the theme button is unreachable while it is open",
     "ui/widgets/import_notice.py:_paint_tone_icon":
         "pixmap the fold animation lifts off; ImportNoticeCard.refresh_theme repaints it",
-    "ui/quickref_panel.py:_refresh_header_icons":
-        "literal colors the panel keeps in both themes; nothing to follow",
 }
 
 

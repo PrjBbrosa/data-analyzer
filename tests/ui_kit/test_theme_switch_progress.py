@@ -99,10 +99,13 @@ def _run_windows(root):
         calls.append(("palette", QPalette(palette)))
         real_set_palette(palette)
 
+    def apply_frame(_app):
+        frames.append((theme_id(), app.styleSheet()))
+
     with (patch.object(app, "platformName", return_value="windows") as platform,
           patch.object(app, "setStyleSheet", side_effect=set_sheet),
           patch.object(app, "setPalette", side_effect=set_palette),
-          patch.object(theme_runtime, "apply_native_frame", side_effect=lambda _app: frames.append(theme_id()))):
+          patch.object(theme_runtime, "apply_native_frame", side_effect=apply_frame)):
         load_stylesheet(app)
         light_sheet = app.styleSheet()
         assert calls == [("sheet", light_sheet)]
@@ -121,7 +124,9 @@ def _run_windows(root):
         graphite_palette = QPalette(app.palette())
         graphite_identity = qss_identity()
         assert calls == [("palette", graphite_palette), ("sheet", ""), ("sheet", graphite_sheet)]
-        assert frames == ["graphite"]
+        # The OS draws the caption at once, while the client area waits for the
+        # sheet; changing it first left the title bar ahead for seconds.
+        assert frames == [("graphite", graphite_sheet)]
         assert progress[0] == 0 and progress[-1] == 1 and progress == sorted(progress)
 
         calls.clear()
@@ -137,7 +142,8 @@ def _run_windows(root):
                          ("sheet", graphite_sheet)]
         assert theme_id() == theme_choice.active_theme_name() == "graphite"
         assert theme_choice.read_theme_preference() == "graphite"
-        assert frames == ["graphite", "precision_light", "graphite"]
+        # A failed switch never reaches the frames, so there is nothing to undo.
+        assert frames == [("graphite", graphite_sheet)]
         assert app.styleSheet() == graphite_sheet
         assert app.palette() == graphite_palette
         assert qss_identity() == graphite_identity

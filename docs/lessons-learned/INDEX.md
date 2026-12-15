@@ -7,6 +7,7 @@ lesson by default.
 
 | Lesson | Trigger | Checks |
 | --- | --- | --- |
+| [裸 QWidget 样式会盖住浮层里的容器](qss-bare-qwidget-rule-paints-plain-containers.md) | 浮层或卡片里出现成条的底色块；只在深色主题出现；给普通 `QWidget` 容器设了 `WA_StyledBackground False` 却没用。 | `pytest tests/ui/test_quickref_theme.py` |
 | [MF4 共轴保留原始值](import-mf4-shared-axis-keeps-raw-values.md) | 改多时钟共轴对齐、参考轴选择、重复时间戳或公共轴统计。 | `pytest tests/test_shared_axis_alignment.py tests/test_mf4_loader.py` |
 | [Codex Review Report Contract](codex-review-report-contract.md) | Review-only code/plan/spec/commit reports with citations or fixed verdicts. | `git show`, `rg -n`, `nl -ba`, report heading check |
 | [Codex Plan And Spec Literal Evidence](codex-plan-spec-literal-evidence.md) | Plan/spec rev verification, checklists, proceed/no-go reviews. | Full-artifact read, retired-identifier grep, checklist pass |

@@ -20,7 +20,8 @@ Precision Light 反而是黑标题栏。offscreen 截图矩阵完全看不到外
 
 Rule: 主题模块用 `NATIVE_FRAME` 声明外框明暗和颜色，经 `ui_kit/native_window.py` 施加：
 Windows 逐窗口设置 DWM 属性（`Show` 时设置，在原生窗口出现之前），macOS 设置一次
-`NSApp.appearance`。新的顶层窗口不需要单独处理；无边框窗口和弹出层不在其列。外框验收只能
+`NSApp.appearance`。热切换时放在样式表装完、控件钩子跑完之后再施加：DWM 立刻重画标题栏，
+而客户区要等切换函数返回才重绘。新的顶层窗口不需要单独处理；无边框窗口和弹出层不在其列。外框验收只能
 在真机上做。
 
 Verification: `pytest tests/ui_kit/test_native_window.py`；真机运行

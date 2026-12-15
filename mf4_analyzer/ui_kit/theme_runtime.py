@@ -192,12 +192,7 @@ def switch_theme(app, name: str, *, progress=None) -> bool | None:
             _activate(previous)
             raise
         prepare_s = perf_counter() - prepare_start
-        # The OS-drawn frames first: the visible ones then change together
-        # with the client area rather than after it.
-        frame_start = perf_counter()
         try:
-            apply_native_frame(app)
-            frame_s = perf_counter() - frame_start
             reporter.report(_SHEET_START)
             sheet_s, (palette_s, clear_s, install_s) = _apply_sheet(
                 app, prepared, reporter, reinstall=bool(previous_sheet),
@@ -207,7 +202,6 @@ def switch_theme(app, name: str, *, progress=None) -> bool | None:
                 _activate(previous)
                 app.setPalette(previous_palette)
                 app.setStyleSheet(previous_sheet)
-                apply_native_frame(app)
             raise
         reporter.report(_SHEET_END)
         # Parents can own child presentation, so finish those hooks before
@@ -228,6 +222,13 @@ def switch_theme(app, name: str, *, progress=None) -> bool | None:
         finally:
             if collecting:
                 gc.enable()
+            # The OS-drawn frames last. Windows shows a caption change at once,
+            # but the client area only repaints after this function returns, so
+            # changing them first left the title bar ahead for seconds. In the
+            # finally block: the new sheet is installed even if a hook raised.
+            frame_start = perf_counter()
+            apply_native_frame(app)
+            frame_s = perf_counter() - frame_start
         save_start = perf_counter()
         saved = theme_choice.write_theme_preference(name)
         save_s = perf_counter() - save_start
