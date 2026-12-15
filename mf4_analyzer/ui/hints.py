@@ -132,6 +132,7 @@ class HintState:
     amp_disparate: bool = False  # one curve dwarfed by another (range ratio big)
     colorbar_dead: bool = False  # heatmap colour window collapsed to ~one colour
     clipped: bool = False        # a plotted signal looks saturated / clipped
+    subplot_scrollable: bool = False
     # dB-reference-defaults migration nudge (spec 2026-07-12 S5): the section's
     # CURRENT analysis View mode/value ("manual"/"auto" + the compound
     # control's numeric value) plus whether the focused source's Auto
@@ -660,6 +661,25 @@ _HINTS = (
         modes=frozenset({"time"}),
         plot_modes=frozenset({"overlay"}),
         priority=100,
+    ),
+    Hint(
+        id="subplot.scroll",
+        text="图内滚轮平移 Y · 右侧滚动条浏览分屏",
+        surface="context",
+        modes=frozenset({"time"}),
+        plot_modes=frozenset({"subplot"}),
+        requires=frozenset({"subplot_scrollable"}),
+        priority=125,
+    ),
+    Hint(
+        id="subplot.scroll_cursor",
+        text="游标读本屏 · P 固定整个 View 的测量",
+        surface="context",
+        modes=frozenset({"time"}),
+        plot_modes=frozenset({"subplot"}),
+        cursor_modes=frozenset({"single", "dual"}),
+        requires=frozenset({"subplot_scrollable"}),
+        priority=110,
     ),
     Hint(
         id="subplot.wheel_target",
@@ -1741,6 +1761,8 @@ def _matches_state(hint, state):
     if hint.chart_kinds and state.chart_kind not in hint.chart_kinds:
         return False
     if "annotation_on" in hint.requires and not state.annotation_on:
+        return False
+    if "subplot_scrollable" in hint.requires and not state.subplot_scrollable:
         return False
     return True
 

@@ -1532,6 +1532,14 @@ class PinnedCursorOverlay(_CanvasBackref):
     def _reproject_geometry(self, *_args) -> None:
         self._reproject(full=False)
 
+    def on_subplot_scroll(self, _value):
+        # The panel and axis captions are widgets. Only their connectors
+        # live in the moving scene. Keep data lines and extrema untouched.
+        if self._leader_items:
+            self._sync_leaders(self._layout)
+        if self._tethers:
+            self._sync_tethers()
+
     def _stop_geom_timer(self) -> None:
         timer = getattr(self, "_geom_timer", None)
         if _alive(timer):
@@ -1723,6 +1731,15 @@ class PinnedCursorOverlay(_CanvasBackref):
         return mapped
 
     def _host_rect(self):
+        if self._kind == "time":
+            host = self._c.subplot_cursor_host_rect()
+            if host is not None:
+                # The fixed axis covers real rows. Keep captions above it
+                # even when only a sliver of the bottom row is exposed.
+                axis = self._c.subplot_axis_rect()
+                host.setLeft(axis.left())
+                host.setRight(min(host.right(), axis.right()))
+                return host
         if self._kind == "frequency":
             provider = getattr(self._c, "frequency_cursor_host_rect", None)
             if callable(provider):
@@ -1808,6 +1825,22 @@ class PinnedCursorOverlay(_CanvasBackref):
         except (RuntimeError, TypeError, ValueError):
             return None
 
+    def _axis_edit_geometry(self):
+        """Map label edits to the exposed part of the lowest data row."""
+        if self._kind == "time":
+            host = self._c.subplot_cursor_host_rect()
+            if host is not None:
+                visible = self._c._glw.mapToScene(host).boundingRect()
+                for vb in reversed(self._line_viewboxes()):
+                    rect = self._scene_rect(vb)
+                    if rect is not None:
+                        exposed = rect.intersected(visible)
+                        if exposed.height() > 1:
+                            return vb, exposed
+                return None, None
+        vb = self._bottom_viewbox()
+        return vb, self._scene_rect(vb)
+
     def bottom_axis_global_to_viewport(self, global_pos):
         """Map an axis-label global X into the bottom data ViewBox.
 
@@ -1818,18 +1851,17 @@ class PinnedCursorOverlay(_CanvasBackref):
         """
         canvas = self._c
         glw = getattr(canvas, "_glw", None)
-        vb = self._bottom_viewbox()
-        if not _alive(glw) or not _alive(vb):
+        if not _alive(glw):
             return None
         try:
+            _, rect = self._axis_edit_geometry()
+            if rect is None:
+                return None
             viewport = glw.viewport()
             if not _alive(viewport):
                 return None
             raw = viewport.mapFromGlobal(QPoint(global_pos))
             scene = glw.mapToScene(raw)
-            rect = vb.sceneBoundingRect()
-            if not rect.isValid():
-                return None
             return glw.mapFromScene(QPointF(scene.x(), rect.center().y()))
         except (RuntimeError, TypeError, AttributeError, ValueError):
             return None
@@ -1838,13 +1870,12 @@ class PinnedCursorOverlay(_CanvasBackref):
         """Return an in-data viewport point for a persisted physical X."""
         canvas = self._c
         glw = getattr(canvas, "_glw", None)
-        vb = self._bottom_viewbox()
         view_x = self._view_x(physical_x)
-        if view_x is None or not _alive(glw) or not _alive(vb):
+        if view_x is None or not _alive(glw):
             return None
         try:
-            rect = vb.sceneBoundingRect()
-            if not rect.isValid():
+            vb, rect = self._axis_edit_geometry()
+            if rect is None:
                 return None
             view_y = vb.mapSceneToView(rect.center()).y()
             scene = vb.mapViewToScene(QPointF(view_x, view_y))

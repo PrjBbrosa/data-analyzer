@@ -21,6 +21,8 @@ class PresentationRuntimeFacts:
     # Stable pinned-cursor presentation (intent, full/mini, anchors,
     # result revision). Hover highlight is never included.
     pin_fingerprint: tuple | None = None
+    # Last visible time-domain scroll frame. Hidden hosts can be resized.
+    subplot_position: tuple | None = None
 
 
 class PresentationRuntimeLedger:

@@ -2,6 +2,7 @@
 import logging
 import weakref
 from functools import partial
+from typing import NamedTuple
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
@@ -75,6 +76,17 @@ logger = logging.getLogger(__name__)
 # ``None`` is a valid stored primary (clear this source). Omit the argument
 # to leave the live pill primary unchanged.
 _CURSOR_PRIMARY_UNSET = object()
+
+
+class _ScopedCursorSnapshot(NamedTuple):
+    """Keep the full measurement and the scope already painted for this pane."""
+
+    mode: str
+    x_mode: str
+    channels: tuple
+    primary: str
+    revision: int
+    scope: tuple
 
 
 class ChartStack(QWidget):
@@ -400,6 +412,9 @@ class ChartStack(QWidget):
         )
         self.canvas_time.single_cursor_rows.connect(
             partial(self._on_single_cursor_rows, source=self.canvas_time)
+        )
+        self.canvas_time.subplot_scope_changed.connect(
+            partial(self._on_subplot_scope_changed, self.canvas_time)
         )
         self.canvas_time.cursor_step_text_changed.connect(
             partial(self._on_cursor_step_text_changed, source=self.canvas_time)
@@ -1070,6 +1085,11 @@ class ChartStack(QWidget):
         glw = getattr(canvas, "_glw", None)
         if glw is None:
             return None
+        fixed_band = getattr(canvas, "subplot_axis_rect", None)
+        if callable(fixed_band):
+            rect = fixed_band()
+            if rect is not None:
+                return rect
         seen = set()
         bottom_rects = []
         handles = list(getattr(canvas, "axes_list", []) or [])
@@ -1283,6 +1303,9 @@ class ChartStack(QWidget):
             )
             canvas.single_cursor_rows.connect(
                 partial(self._on_single_cursor_rows, source=canvas)
+            )
+            canvas.subplot_scope_changed.connect(
+                partial(self._on_subplot_scope_changed, canvas)
             )
             canvas.cursor_step_text_changed.connect(
                 partial(self._on_cursor_step_text_changed, source=canvas)
@@ -2378,6 +2401,13 @@ class ChartStack(QWidget):
             and rel_y < canvas_h
         )
 
+    def prepare_subplot_capture(self, canvas):
+        """Flush pending row projection before copying pixels or hashing them."""
+        if isinstance(canvas, TimeDomainCanvasPG) and canvas.subplot_capture_position() is not None:
+            # The coalesced scope signal can be a frame behind. The existing
+            # projection cache makes a second call for the same scope a no-op.
+            self._on_subplot_scope_changed(canvas)
+
     def _composite_cursor_pill_onto(self, pix, canvas):
         """Paint overlapping live/pinned pills and Pn labels onto ``pix``.
 
@@ -2388,6 +2418,7 @@ class ChartStack(QWidget):
         """
         if pix is None or pix.isNull() or canvas is None:
             return
+        self.prepare_subplot_capture(canvas)
         try:
             canvas_w = max(1, int(canvas.width()))
             canvas_h = max(1, int(canvas.height()))
@@ -2802,6 +2833,16 @@ class ChartStack(QWidget):
         cached = self._cursor_rows_by_canvas.get(source)
         if cached is None:
             return None
+        if (isinstance(cached, _ScopedCursorSnapshot)
+                and cached.revision != source.cursor_data_revision()):
+            # A pending viewport notification may outlive a data replacement.
+            # Invalidate only this source, never a different section's pill.
+            self._cursor_rows_by_canvas.pop(source)
+            if self._cursor_source_on_screen(source):
+                self._clear_cursor_pill_content(
+                    self._pill_for_canvas(source), self._card_for_canvas(source),
+                )
+            return None
         cursor_mode, x_mode, channels = cached[:3]
         primary = cached[3] if len(cached) > 3 else None
         return cursor_mode, x_mode, channels, primary
@@ -2812,10 +2853,11 @@ class ChartStack(QWidget):
         cached = self._cursor_snapshot(source)
         if cached is None:
             return
-        cursor_mode, x_mode, channels, _old = cached
-        self._cursor_rows_by_canvas[source] = (
-            cursor_mode, x_mode, channels, text,
-        )
+        rows = self._cursor_rows_by_canvas[source]
+        if isinstance(rows, _ScopedCursorSnapshot):
+            self._cursor_rows_by_canvas[source] = rows._replace(primary=text)
+        else:
+            self._cursor_rows_by_canvas[source] = (*cached[:3], text)
 
     def _primary_for_stored_rows(self, source):
         pending = self._pending_cursor_primary.pop(source, None)
@@ -2826,6 +2868,21 @@ class ChartStack(QWidget):
             return cached[3]
         return ""
 
+    def _on_subplot_scope_changed(self, source):
+        """Reproject the last measurement without synthesizing a hover or Pin."""
+        if not self._cursor_source_on_screen(source):
+            return
+        cached = self._cursor_snapshot(source)
+        if (cached is None or cached[0] != self._cursor_mode_for_canvas(source)
+                or not cached[3] or self._pinned_cursors.is_live_suppressed(source)):
+            return
+        # A hover may have already drawn the new rows during this frame.
+        snapshot = self._cursor_rows_by_canvas[source]
+        previous = snapshot.scope if isinstance(snapshot, _ScopedCursorSnapshot) else None
+        if previous == source.subplot_cursor_keys():
+            return
+        self._refresh_cursor_projection(source, primary=cached[3])
+
     def _refresh_cursor_projection(self, source, primary=_CURSOR_PRIMARY_UNSET):
         if self._pinned_cursors.is_live_suppressed(source):
             return
@@ -2835,6 +2892,7 @@ class ChartStack(QWidget):
         cursor_mode, x_mode, channels, cached_primary = cached
         pill = self._pill_for_canvas(source)
         card = self._card_for_canvas(source)
+        scope_keys = None
         if x_mode == "frequency":
             projection = build_fft_cursor_presentation(
                 channels,
@@ -2849,22 +2907,38 @@ class ChartStack(QWidget):
                 awaiting_b=bool(getattr(facts, "awaiting_b", False)),
             )
         else:
+            if isinstance(source, TimeDomainCanvasPG):
+                scope_keys = source.subplot_cursor_keys()
             projection = build_cursor_presentation(
                 channels,
                 self._cursor_display_options,
                 cursor_mode=cursor_mode,
                 x_mode=x_mode,
                 mini=pill.display_mode() == "mini",
+                scope_keys=scope_keys,
             )
         apply_primary = primary is not _CURSOR_PRIMARY_UNSET
-        if apply_primary:
-            primary_text = primary or ""
-        else:
-            primary_text = None
+        primary_text = primary if apply_primary else None
+        if scope_keys is not None:
+            self._cursor_rows_by_canvas[source] = _ScopedCursorSnapshot(
+                *cached, source.cursor_data_revision(), scope_keys,
+            )
+            primary_text = primary if apply_primary else cached_primary
+        elif isinstance(self._cursor_rows_by_canvas[source], _ScopedCursorSnapshot):
+            self._cursor_rows_by_canvas[source] = cached
+            primary_text = primary if apply_primary else cached_primary
+            apply_primary = True
+        # A partial A/B measurement has a header, but no values to filter.
+        # Keep the cache unadorned so successive updates never stack captions.
+        if scope_keys is not None and primary_text and (channels or cursor_mode == "single"):
+            count = len(projection.blocks)
+            caption = f"本屏 {count}/{len(channels)}" if count else "本屏无可读曲线"
+            primary_text += _cursor_html_sep() + caption
+            apply_primary = True
 
         def update():
             if apply_primary:
-                pill._primary_original = primary_text
+                pill._primary_original = primary_text or ""
             pill.set_pin_role("live")
             dual_complete = True
             if x_mode == "frf":
@@ -2875,9 +2949,10 @@ class ChartStack(QWidget):
                 dual_complete = bool(
                     isinstance(snap, dict) and snap.get("bx") is not None
                 )
-            pill.set_live_hint(
-                live_pin_hint_text(cursor_mode, dual_complete=dual_complete)
-            )
+            hint = live_pin_hint_text(cursor_mode, dual_complete=dual_complete)
+            if scope_keys is not None and hint:
+                hint = "按 P 固定当前 View 的测量"
+            pill.set_live_hint(hint)
             pill.set_display_projection(projection)
             if self._cursor_pill_visible_for_mode(self.current_mode(), source) and (
                 channels or pill.primary_text() or primary_text
@@ -2941,7 +3016,7 @@ class ChartStack(QWidget):
         self._update_pill_content(pill, card, update)
 
     def _on_primary_cursor_pill_display_mode_changed(self, mode):
-        source = getattr(self._active_cursor_card, "canvas", None)
+        source = self._canvas_for_live_pill(self._pill)
         if source is None:
             source = self.canvas_time
         self._on_cursor_pill_display_mode_changed(mode, source=source)
@@ -3286,9 +3361,14 @@ class ChartStack(QWidget):
             return pill.set_safe_rect(safe)
         if canvas is None or canvas.width() <= 0 or canvas.height() <= 0:
             return pill.set_safe_rect(None)
+        host = canvas.rect()
+        if isinstance(canvas, TimeDomainCanvasPG):
+            viewport = canvas.subplot_cursor_host_rect()
+            if viewport is not None:
+                host = viewport
         try:
-            top_left = canvas.mapTo(self.stack, canvas.rect().topLeft())
-            bottom_right = canvas.mapTo(self.stack, canvas.rect().bottomRight())
+            top_left = canvas.mapTo(self.stack, host.topLeft())
+            bottom_right = canvas.mapTo(self.stack, host.bottomRight())
         except (RuntimeError, TypeError):
             return pill.set_safe_rect(None)
         mapped = QRect(top_left, bottom_right).intersected(

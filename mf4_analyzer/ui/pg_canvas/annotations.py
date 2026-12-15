@@ -328,6 +328,7 @@ class AnnotationManager(_CanvasBackref):
             unit_y=unit or "",
         )
         remark = self._artist.add(point)
+        self._subplot_viewport.prepare_label(remark["text"])
         source = _source_tuple(ck)
         if source is not None:
             remark["source"] = source
@@ -459,12 +460,19 @@ class AnnotationManager(_CanvasBackref):
         from PyQt5.QtCore import QPointF as _QPointF
         if not self.remarks or scene_pos is None:
             return
-        best_idx, best_dist = 0, float('inf')
+        target = None
+        if self.subplot_cursor_host_rect() is not None:
+            # An empty row must not delete a remark from another row, which
+            # can be completely outside the scrolling viewport.
+            target = self._axis_handle_at_scene_pos(scene_pos)
+            if target is None:
+                return
+        best_idx, best_dist = None, float('inf')
         try:
             sp = scene_pos.toPoint() if hasattr(scene_pos, 'toPoint') else scene_pos
             for i, r in enumerate(self.remarks):
                 vb = r.get('vb')
-                if vb is None:
+                if vb is None or (target is not None and vb is not target.view_box):
                     continue
                 lpos = r['text'].pos()
                 s = vb.mapViewToScene(_QPointF(lpos.x(), lpos.y()))
@@ -473,7 +481,8 @@ class AnnotationManager(_CanvasBackref):
                     best_dist, best_idx = d, i
         except Exception:
             return
-        self._remove_remark_by_index(best_idx)
+        if best_idx is not None:
+            self._remove_remark_by_index(best_idx)
 
     def _remove_remark_by_index(self, idx):
         try:
@@ -690,6 +699,7 @@ class AnnotationManager(_CanvasBackref):
             remark = self._artist.add(point)
         except Exception:
             return
+        self._subplot_viewport.prepare_label(remark["text"])
         if source is not None:
             remark["source"] = source
         self.remarks.append(remark)

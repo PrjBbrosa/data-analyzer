@@ -77,6 +77,7 @@ from PyQt5.QtCore import (
     pyqtSlot,
 )
 from PyQt5.QtGui import (
+    QFontMetricsF,
     QPainterPath,
     QPen,
     QPixmap,
@@ -123,6 +124,7 @@ from mf4_analyzer.ui.pg_canvas.appearance import AppearanceManager
 from mf4_analyzer.ui.pg_canvas.cursor import CursorController
 from mf4_analyzer.ui.pg_canvas.pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.pg_canvas.sample_points import SamplePointLayer
+from mf4_analyzer.ui.pg_canvas.subplot_viewport import SubplotViewport, TimeGraphicsLayout
 from mf4_analyzer.ui.pg_canvas.ticks_math import (
     _quantize_range_key,
     _frame_to_nice,
@@ -383,6 +385,9 @@ class TimeDomainCanvasPG(QWidget):
     """Pyqtgraph-backed drop-in for ``canvases.TimeDomainCanvas``."""
 
     # Signal contract (design §3.1 — frozen by W0 contract test).
+    subplot_scope_changed = pyqtSignal()
+    subplot_anchor_changed = pyqtSignal(object)
+    subplot_position_settled = pyqtSignal()
     cursor_info = pyqtSignal(str)
     single_cursor_rows = pyqtSignal(object)
     cursor_time_axis_changed = pyqtSignal(bool)
@@ -439,7 +444,7 @@ class TimeDomainCanvasPG(QWidget):
         # GraphicsLayoutWidget is the host for one or more PlotItem rows.
         # We keep it as a child rather than subclassing so this widget
         # itself can carry pyqtSignals without metaclass conflicts.
-        self._glw = _WheelDeltaGraphicsLayoutWidget(
+        self._glw = TimeGraphicsLayout(
             self, owner_canvas=self,
         )
         self._empty_hint_item = None
@@ -763,6 +768,8 @@ class TimeDomainCanvasPG(QWidget):
         self._dense_raster = DenseDiscreteRasterLayer(self)
         self._quality = QualityManager(self)
         self._renderer = Renderer(self)
+        self._subplot_viewport = SubplotViewport(self)
+        self._subplot_viewport.bar.valueChanged.connect(self._pinned_overlay.on_subplot_scroll)
         # Resident paint timer (spec §4.4). Installed after _quality exists
         # because a timed frame calls straight into it. _glw is built once in
         # this constructor and is never replaced (clear() only empties it), so
@@ -846,6 +853,7 @@ class TimeDomainCanvasPG(QWidget):
         pi = self._add_plot_item(row=row, col=0)
         handle = PgAxisHandle(plot_item=pi, owner_canvas=self)
         handle.placeholder = True
+        handle.placeholder_key = _view_state_channel_key(payload["data_id"], payload["name"])
         self.axes_list.append(handle)
         reason = str(payload.get("reason") or "无法绘制")
         name = str(payload.get("name") or "")
@@ -945,6 +953,7 @@ class TimeDomainCanvasPG(QWidget):
 
         report_progress(0)
         self.disable_interactive_quality()
+        scroll_anchor = self._subplot_viewport.anchor()
         self.clear()
         self.set_cursor_x_axis_context(x_axis_context)
 
@@ -1367,6 +1376,12 @@ class TimeDomainCanvasPG(QWidget):
             if self._overlay_mode:
                 self._overlay_axes._connect_overlay_view_sync()
 
+        if mode == "subplot":
+            self._subplot_viewport.bind(scroll_anchor)
+            if self._subplot_viewport.enabled and not self._subplot_label_specs:
+                # A single survivor has no subplot unifier. Realize its
+                # restored axis title band before the first grab or drop.
+                self.axes_list[0].plot_item.layout.activate()
         if self._subplot_label_specs:
             self._settle_subplot_layout(
                 defer_axis_finalize=defer_axis_finalize,
@@ -1411,9 +1426,35 @@ class TimeDomainCanvasPG(QWidget):
         self._last_full_rebuild_reason = full_rebuild_reason
         report_progress(1000)
 
+    def cursor_data_revision(self):
+        return self._cursor._cursor_data_revision
+
+    def subplot_cursor_keys(self):
+        return self._subplot_viewport.cursor_keys()
+
+    def subplot_cursor_host_rect(self):
+        return self._subplot_viewport.host_rect()
+
+    def subplot_capture_position(self):
+        """Pixel-affecting viewport facts for previews, never project state."""
+        view = self._subplot_viewport
+        if view.host_rect() is None:
+            return None
+        bar = view.bar
+        return bar.value(), bar.maximum(), bar.pageStep(), bar.x()
+
+    def subplot_axis_rect(self):
+        return self._subplot_viewport.axis_rect()
+
+    def restore_subplot_anchor(self, anchor):
+        return self._subplot_viewport.restore_anchor(anchor)
+
     def nudge_signals(self) -> dict:
         """Situational signals for the footer nudge surface (see hints.py)."""
-        return dict(getattr(self, "_nudge_signals", {}) or {})
+        signals = dict(getattr(self, "_nudge_signals", {}) or {})
+        if self._subplot_viewport.host_rect() is not None:
+            signals["subplot_scrollable"] = True
+        return signals
 
     def appearance_target_for_handle(self, handle):
         """Stable group/channel/binding identity for ``handle``, or unavailable."""
@@ -1837,6 +1878,7 @@ class TimeDomainCanvasPG(QWidget):
 
         self._teardown_inside_labels()
         self._subplot_label_specs = active_specs
+        self._subplot_viewport.bind()
         self._settle_subplot_layout()
         invalid_realized_geometry = False
         try:
@@ -1858,6 +1900,8 @@ class TimeDomainCanvasPG(QWidget):
             return failure
 
         self._restore_dual_cursor_items()
+        if self._subplot_viewport.enabled:
+            self._cursor.refresh_single_after_selection()
         self._project_remarks()
 
         probe_w = self._overlay_axes._initial_bind_pixel_width()
@@ -3646,6 +3690,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def clear(self):
         """Tear down the chart. Mirrors TimeDomainCanvas.clear."""
+        self._subplot_viewport.clear()
         # Any outstanding natural-paint proof belongs to the outgoing chart
         # generation.  Never allow the rebuild's later viewport update to ack
         # it as if it had painted the old final target.
@@ -4257,6 +4302,16 @@ class TimeDomainCanvasPG(QWidget):
         (double-click in the axis-label gutter) falls back to the
         active/primary axis so the gesture is never a dead click.
         """
+        # The fixed band covers real scene rows. Never let a hover, a
+        # fresh click or a context menu start interacting with them. A drag
+        # already captured in the plot must still receive its release.
+        if event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick,
+                            QEvent.MouseMove, QEvent.ContextMenu):
+            host = self.subplot_cursor_host_rect()
+            if (host is not None and event.pos().y() > host.bottom()
+                    and (event.type() != QEvent.MouseMove or not event.buttons())):
+                self._cursor.cancel_pending_hover()
+                return True
         try:
             if event.type() == QEvent.MouseButtonDblClick:
                 if event.button() == Qt.LeftButton:
@@ -5148,6 +5203,9 @@ class TimeDomainCanvasPG(QWidget):
 
     def _on_axis_title_changed(self, handle, title):
         self._update_inside_label_visibility_for_handle(handle, title)
+        if self._subplot_viewport.rows:
+            self._settle_layout()
+            self._subplot_viewport.layout()
 
     def _update_inside_label_visibility_for_handle(self, handle, title=None):
         if title is None:
@@ -5178,6 +5236,43 @@ class TimeDomainCanvasPG(QWidget):
             if row is not None:
                 members.append((name, row[2], row[3]))
         return members
+
+    def _fit_subplot_badges(self):
+        """Keep long labels and shared-axis legends inside their own row."""
+        for handle, item in zip(self._inside_label_handles, self._inside_label_items):
+            vb = handle.view_box
+            if not item.isVisible():
+                continue
+            self._position_inside_label_item(handle, item)
+            if vb.sceneBoundingRect().contains(item.sceneBoundingRect()):
+                continue
+            fm = QFontMetricsF(item.textItem.font())
+            # The badge has a 4px inset and a document margin on each side.
+            budget = max(1, int(vb.width()) - 20)
+            lines = max(1, int((vb.height() - 16) / fm.height()))
+            members = self._subplot_legend_members(handle)
+            if len(members) > 1:
+                shown = len(members) if len(members) <= lines else lines - 1
+                parts = []
+                for name, color, unit in members[:shown]:
+                    suffix = f" ({unit})" if unit else ""
+                    text = fm.elidedText(f"● {name}{suffix}", Qt.ElideMiddle, budget)
+                    parts.append(
+                        '<p style="margin:0; color:{}; white-space:pre">{}</p>'.format(
+                            pg.mkColor(display_data_color(color)).name(), escape(text),
+                        )
+                    )
+                if shown < len(members):
+                    parts.append(f'<p style="margin:0">+{len(members) - shown} 条曲线</p>')
+                item.setHtml("".join(parts))
+            else:
+                full = item.toolTip() or item.toPlainText()
+                item.setToolTip(full)
+                text = full if lines > 1 else full.replace("\n", " ")
+                item.setPlainText("\n".join(
+                    fm.elidedText(line, Qt.ElideMiddle, budget)
+                    for line in text.splitlines()[:lines]
+                ))
 
     def _recheck_subplot_label_placement(self):
         """Place subplot Y labels either OUTSIDE (default AxisItem
@@ -5238,6 +5333,7 @@ class TimeDomainCanvasPG(QWidget):
                             scene.addItem(text_item)
                         else:
                             vb.addItem(text_item, ignoreBounds=True)
+                        self._subplot_viewport.prepare_label(text_item)
                         text_item.setZValue(1000)
                         title_text = ""
                         try:
@@ -5285,6 +5381,8 @@ class TimeDomainCanvasPG(QWidget):
         self._unify_subplot_bottom_axis_heights()
         self._unify_subplot_left_axis_widths()
         self._settle_layout()
+        if self._subplot_viewport.enabled:
+            self._fit_subplot_badges()
 
     def _subplot_geometry_is_observable(self):
         """Return whether realized subplot geometry can be measured at all.
@@ -5413,6 +5511,7 @@ class TimeDomainCanvasPG(QWidget):
             bottom.setHeight(None if index == count - 1 else 1.0)
             handle.view_box.setPreferredHeight(preferred)
         self._settle_layout()
+        self._subplot_viewport.layout()
 
     def resizeEvent(self, event):
         """Keep border dragging transform/paint-only until one quiet settle."""

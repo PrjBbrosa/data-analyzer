@@ -728,6 +728,20 @@ class CursorController(_CanvasBackref):
         )
         self._set_cursor_items_pos(items, x_value)
 
+    def refresh_single_after_selection(self):
+        """Retain the live X across a change of rows, never across a Pin."""
+        if not self._cursor_visible or self._dual:
+            return
+        self.cancel_pending_hover()
+        # A removed row may now have a hidden parent. Check whether the
+        # line itself was visible before the selection delta hid that row.
+        for item in self._cursor_line_items:
+            if item.isVisibleTo(item.parentItem()):
+                x = item.value()
+                self.sync_single_cursor_line(x)
+                self._emit_single_cursor_html(x)
+                return
+
     def _cursor_item_owner(self, item):
         owner = self._cursor_item_owners.get(id(item))
         if owner is not None:
@@ -868,6 +882,11 @@ class CursorController(_CanvasBackref):
             marker.setVisible(True)
 
     def _cursor_data_x_from_viewport_pos(self, viewport_pos):
+        # The fixed axis is painted in front of other rows. Keyboard and
+        # Pin queries can bypass the canvas mouse-event filter entirely.
+        host = self.subplot_cursor_host_rect()
+        if host is not None and not host.contains(viewport_pos):
+            return None
         scene_pos = self._viewport_pos_to_scene(viewport_pos)
         handle = self._axis_handle_at_scene_pos(scene_pos)
         if handle is None or handle.view_box is None:

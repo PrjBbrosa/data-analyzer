@@ -839,6 +839,7 @@ def build_cursor_presentation(
     x_mode: str,
     mini: bool,
     layout_category: str = "natural",
+    scope_keys=None,
 ) -> CursorPresentation:
     """Build a deterministic, calculation-free cursor-result projection."""
     if cursor_mode not in {"single", "dual"}:
@@ -846,7 +847,12 @@ def build_cursor_presentation(
     if x_mode not in {"time", "custom"}:
         raise ValueError("x_mode must be time or custom")
     channel_list = tuple(channels)
+    # Qualify names for the full View even when only one of two like-named
+    # channels falls inside the current viewport.
     omit_prefix = cursor_result_source_count(channel_list) <= 1
+    if scope_keys is not None:
+        by_key = {channel.identity: channel for channel in channel_list}
+        channel_list = tuple(by_key[key] for key in scope_keys if key in by_key)
     enabled = enabled_value_fields(options)
     displayed_fields = enabled
     if cursor_mode == "single":

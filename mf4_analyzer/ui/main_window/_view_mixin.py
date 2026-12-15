@@ -169,11 +169,24 @@ class ViewMixin:
         self._switch_view(idx)
 
     def _connect_canvas_range_signals(self, canvas):
+        anchor_changed = getattr(canvas, "subplot_anchor_changed", None)
+        if anchor_changed is not None:
+            anchor_changed.connect(partial(self._remember_subplot_anchor, canvas))
         visible_range_changed = getattr(canvas, 'visible_range_changed', None)
         if visible_range_changed is not None:
             visible_range_changed.connect(
                 lambda c=canvas: self._capture_canvas_ranges_for_bound_view(c)
             )
+
+    def _remember_subplot_anchor(self, canvas, anchor):
+        # Capture synchronously: a tab switch can precede scroll idle, and
+        # either pane can be scrolled without moving keyboard focus.
+        if self._time_render_busy():
+            return
+        manager = self.view_manager
+        idx = manager.active if canvas is self.canvas_time else manager.split_with
+        if idx is not None and 0 <= idx < len(manager.views):
+            self._view_focus.remember_subplot_anchor(manager.get(idx), anchor)
 
     def _connect_channel_color_sync(self, canvas):
         """Wire a time canvas's recolor signal back to the navigator so the
@@ -1122,6 +1135,11 @@ class ViewMixin:
                     yt,
                     reframe_overlay_y=not bool(restored_axis_handles),
                 )
+                restore_anchor = getattr(canvas, "restore_subplot_anchor", None)
+                if callable(restore_anchor):
+                    anchor = restore_anchor(self._view_focus.subplot_anchor(state))
+                    if anchor is not None or not canvas.axes_list:
+                        self._view_focus.remember_subplot_anchor(state, anchor)
                 canvas.settle_view_restore()
                 restore_placement = getattr(canvas, "restore_cursor_placement", None)
                 if callable(restore_placement):

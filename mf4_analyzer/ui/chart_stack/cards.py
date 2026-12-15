@@ -986,7 +986,7 @@ class _ChartCard(QWidget):
     # HintState fields the canvas may supply as situational nudge signals.
     _NUDGE_SIGNAL_KEYS = frozenset({
         "channel_count", "same_unit", "has_axis_group",
-        "amp_disparate", "colorbar_dead", "clipped",
+        "amp_disparate", "colorbar_dead", "clipped", "subplot_scrollable",
         "db_reference_mode", "db_reference_value",
         "db_reference_source_resolvable",
     })

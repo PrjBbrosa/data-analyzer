@@ -14,6 +14,7 @@ from mf4_analyzer.ui.pg_canvas.overlay_axes import OverlayAxisManager
 from mf4_analyzer.ui.pg_canvas.pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.pg_canvas.quality import QualityManager
 from mf4_analyzer.ui.pg_canvas.renderer import Renderer
+from mf4_analyzer.ui.pg_canvas.subplot_viewport import SubplotViewport
 from mf4_analyzer.ui.pg_canvas.tick_density import TickDensityController
 from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
@@ -23,6 +24,7 @@ PG_CANVAS_ROOT = (
 )
 
 EXPECTED_WRITE_THROUGH = {
+    "SubplotViewport": set(),
     "Renderer": {
         "_display_x_coverage",
         "_display_x_coverage_by_channel",
@@ -62,6 +64,7 @@ EXPECTED_WRITE_THROUGH = {
 }
 
 COLLABORATOR_CLASSES = (
+    SubplotViewport,
     Renderer,
     OverlayAxisManager,
     CursorController,

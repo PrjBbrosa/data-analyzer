@@ -995,7 +995,8 @@ class Renderer(_CanvasBackref):
         ``auto_preview=True`` (also implied by :func:`auto_preview_grab_scope`)
         keeps each curve's current antialiasing. Explicit copy, export, and
         save-image keep the default and still force AA when it is affordable.
-        The grabbed widget is unchanged: the outer canvas, then ``_glw``.
+        During vertical scrolling only the plotting widget is captured: its
+        foreground contains the fixed X axis, its sibling rail is navigation.
 
         Order of attempts:
         1. ``QWidget.grab()`` on the outer widget (covers GraphicsLayoutWidget
@@ -1021,7 +1022,14 @@ class Renderer(_CanvasBackref):
         eff_scale = _capped_hidpi_scale(base_w, scale) if affordable else 1.0
 
         def _grab_first_good():
-            for target in (self._c, getattr(self, "_glw", None)):
+            # Never hide the rail for a grab: hideEvent would release an
+            # active drag and reset wheel routing during an automatic preview.
+            position = getattr(self._c, "subplot_capture_position", None)
+            if callable(position) and position() is not None:
+                targets = (self._glw,)
+            else:
+                targets = (self._c, getattr(self, "_glw", None))
+            for target in targets:
                 if target is None:
                     continue
                 try:

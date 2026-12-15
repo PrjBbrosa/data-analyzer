@@ -1133,8 +1133,8 @@ class CursorPill(QFrame):
     def _primary_for_budget(self, text, budget):
         """Regroup the separator-delimited primary into whole fragments (R7).
 
-        Only readouts with 3–4 ``│``-separated segments (time dual A/B and
-        ΔT/1/ΔT) are regrouped; everything else passes through unchanged and
+        Dual readouts have 3–4 ``│``-separated segments (A/B and ΔT/1/ΔT)
+        plus an optional fifth subplot count. Other text passes unchanged and
         relies on word wrap. Segments are the existing formatting contract —
         no value is parsed or recomputed.
         """
@@ -1143,7 +1143,8 @@ class CursorPill(QFrame):
         if self._primary_stable_width(text) <= budget:
             return text
         segments = [part for part in text.split(_cursor_html_sep()) if part]
-        if not 3 <= len(segments) <= 4:
+        scoped = len(segments) == 5 and segments[-1].startswith("本屏")
+        if not scoped and not 3 <= len(segments) <= 4:
             return text
         grouped = (
             _cursor_html_sep().join(segments[:2]) + "<br>"
@@ -1151,6 +1152,11 @@ class CursorPill(QFrame):
         )
         if self._primary_stable_width(grouped) <= budget:
             return grouped
+        if scoped:
+            paired = "<br>".join(_cursor_html_sep().join(segments[i:i+2])
+                                  for i in range(0, len(segments), 2))
+            if self._primary_stable_width(paired) <= budget:
+                return paired
         each = "<br>".join(segments)
         if self._primary_stable_width(each) <= budget:
             return each

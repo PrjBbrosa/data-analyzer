@@ -81,6 +81,24 @@ class ViewFocusState:
     primary: int | None = None
     secondary: int | None = None
     focused: int | None = None
+    # Session-only. Reopening a saved project can reuse all its View ids.
+    _subplot_anchors: dict[str, tuple[Any, Any]] = field(default_factory=dict, repr=False)
+
+    def remember_subplot_anchor(self, state, anchor) -> None:
+        if anchor is None:
+            self._subplot_anchors.pop(state.view_id, None)
+        else:
+            self._subplot_anchors[state.view_id] = state, anchor
+
+    def subplot_anchor(self, state):
+        owner, anchor = self._subplot_anchors.get(state.view_id, (None, None))
+        return anchor if owner is state else None
+
+    def prune_subplot_anchors(self, manager) -> None:
+        live = {state.view_id: state for state in manager.views}
+        for key, (owner, _) in list(self._subplot_anchors.items()):
+            if live.get(key) is not owner:
+                del self._subplot_anchors[key]
 
     def bind(self, *, active: int | None, partner: int | None) -> None:
         """Mirror the manager's active/split pair, keeping focus on a bound pane.

@@ -1000,3 +1000,32 @@ def test_channel_project_persistence_hint_fits_the_footer():
     hint = next(item for item in hints.all_hints() if item.id == "channel.project_persistence")
     assert hint.text == "派生通道随项目保存"
     assert hints.hint_display_width(hint.text) <= hints.HINT_MAX_WIDTH
+
+
+def test_time_scroll_hints_follow_actual_overflow_and_cursor(qapp, qtbot):
+    import numpy as np
+    from mf4_analyzer.ui.chart_stack import ChartStack
+
+    stack = ChartStack()
+    qtbot.addWidget(stack)
+    stack.resize(860, 530)
+    stack.show()
+    stack.set_mode("time")
+    qapp.processEvents()
+    canvas = stack.canvas_time
+    canvas._subplot_viewport.enabled = True
+    t = np.arange(10.)
+    rows = [(str(i), True, t, t + i, "#1267da", "V", "test") for i in range(14)]
+
+    def scroll_tips():
+        return {h.id for h in hints.rotation_hints(stack._time_card._hint_state())
+                if h.id.startswith("subplot.scroll")}
+
+    canvas.plot_channels(rows[:2], mode="subplot")
+    assert not scroll_tips()
+    canvas.plot_channels(rows, mode="subplot")
+    assert scroll_tips() == {"subplot.scroll"}
+    stack.set_cursor_mode_for_canvas(canvas, "single")
+    assert scroll_tips() == {"subplot.scroll", "subplot.scroll_cursor"}
+    canvas.plot_channels(rows, mode="overlay")
+    assert not scroll_tips()

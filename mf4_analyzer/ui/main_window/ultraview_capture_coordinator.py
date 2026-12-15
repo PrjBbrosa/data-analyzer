@@ -93,6 +93,7 @@ _PIXEL_AFFECTING_SIGNALS = frozenset(
         "markup_revision_changed",
         "dual_cursor_info",
         "manual_zoom_changed",
+        "subplot_position_settled",
     }
 )
 # Section/View switches call these while UltraView is closed. They have no
@@ -205,6 +206,11 @@ def read_markup_revision(widget) -> int:
     if widget is None or not _alive(widget):
         return 0
     return collect_widget_capture_facts(widget).markup_revision
+
+
+def _subplot_position(widget):
+    reader = getattr(widget, "subplot_capture_position", None)
+    return reader() if callable(reader) else None
 
 
 def _freeze_pair(value):
@@ -641,6 +647,16 @@ class UltraViewCaptureCoordinator(QObject):
             return
         self._try_publish_now(ref, canvas, "leaving-bound-canvas")
 
+    def _capture_digest(self, ref, widget):
+        # A switch can capture the outgoing View before its cursor frame
+        # timer fires. Hash the same readout that will be composited.
+        if ref.section == "time" and _subplot_position(widget) is not None:
+            stack = getattr(self._window, "chart_stack", None)
+            prepare = getattr(stack, "prepare_subplot_capture", None)
+            if callable(prepare):
+                prepare(widget)
+        return self.current_digest_for(ref)
+
     def request_capture(self, ref, widget, reason: str) -> None:
         if self._inactive():
             return
@@ -666,7 +682,7 @@ class UltraViewCaptureCoordinator(QObject):
             self._warn_capture(ref, widget, reason, "no-result")
             self._push_preview(ref, usable=False)
             return
-        digest = self.current_digest_for(ref)
+        digest = self._capture_digest(ref, widget)
         if digest is None:
             self._warn_capture(ref, widget, reason, "digest-unavailable")
             return
@@ -1509,6 +1525,7 @@ class UltraViewCaptureCoordinator(QObject):
             rows.append(
                 (
                     _visible_range_fact(host),
+                    _subplot_position(host),
                     _markup_fact(host),
                     _dual_cursor_fact(host),
                     self._dual_cursor_text_by_host.get(ident),
@@ -1602,6 +1619,8 @@ class UltraViewCaptureCoordinator(QObject):
                 if _channel_pair(key) is not None
             ],
             "plot_mode": str(state.plot_mode or ""),
+            **({"subplot_position": facts.subplot_position}
+               if facts.subplot_position is not None else {}),
             "xlim": self._pair(state.xlim),
             "ylims": {
                 str(name): self._pair(span)
@@ -1891,7 +1910,7 @@ class UltraViewCaptureCoordinator(QObject):
             self._warn_capture(ref, widget, reason, "no-result")
             self._push_preview(ref, usable=False)
             return False
-        digest = self.current_digest_for(ref)
+        digest = self._capture_digest(ref, widget)
         if digest is None:
             self._warn_capture(ref, widget, reason, "digest-unavailable")
             return False
@@ -1959,7 +1978,7 @@ class UltraViewCaptureCoordinator(QObject):
         bound = self.bound_ref_for(widget)
         if bound is not None and bound != ref:
             return False
-        current = self.current_digest_for(ref)
+        current = self._capture_digest(ref, widget)
         if current != digest:
             self._warn_capture(ref, widget, reason, "digest-changed")
             self._requeue_after_digest_change(ref, widget, reason)
@@ -2058,7 +2077,9 @@ class UltraViewCaptureCoordinator(QObject):
         grab_pres = getattr(stack, "grab_presentation_pixmap", None)
         scale = self._grab_scale(widget, ref)
         reuse_source = getattr(stack, "transition_source_pixmap_for", None)
-        if ref is not None and callable(reuse_source):
+        # A transition endpoint is a screen crop, including its scroll rail.
+        # Use the current plot frame for overflowing subplot stacks instead.
+        if ref is not None and callable(reuse_source) and _subplot_position(widget) is None:
             try:
                 pixmap = reuse_source(
                     ref.section, ref.view_id, widget, scale=scale,
@@ -2154,6 +2175,7 @@ class UltraViewCaptureCoordinator(QObject):
                 "dual_cursor_info",
                 "markup_revision_changed",
                 "manual_zoom_changed",
+                "subplot_position_settled",
             ):
                 signal = getattr(host, name, None)
                 if signal is None:
@@ -2299,6 +2321,7 @@ class UltraViewCaptureCoordinator(QObject):
             cursor_geometry=geometry,
             pill_fingerprint=pill,
             pin_fingerprint=pins,
+            subplot_position=_subplot_position(widget),
         )
 
     def _runtime_facts_for(self, ref: UltraViewRef) -> PresentationRuntimeFacts:
@@ -2322,6 +2345,7 @@ class UltraViewCaptureCoordinator(QObject):
                     stored.pill_fingerprint if stored is not None else None
                 ),
                 pin_fingerprint=pin_fingerprint,
+                subplot_position=stored.subplot_position if stored is not None else None,
             )
             self._runtime.commit(ref, facts)
             return facts

@@ -1659,6 +1659,9 @@ class MainWindow(
         self.view_manager.active_changed.connect(self._apply_active_view)
         self.view_manager.split_changed.connect(self._on_view_split)
         self.view_manager.views_changed.connect(
+            partial(self._view_focus.prune_subplot_anchors, self.view_manager)
+        )
+        self.view_manager.views_changed.connect(
             self._on_project_semantic_views_changed
         )
         self._install_view_shortcuts()

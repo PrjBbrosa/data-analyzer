@@ -1,0 +1,334 @@
+"""Presentation-only viewport for a time-domain stack of existing axes."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import ceil
+import os
+
+from PyQt5.QtCore import QElapsedTimer, QRect, QRectF, QSignalBlocker, Qt, QTimer
+from PyQt5.QtGui import QFontMetricsF
+from PyQt5.QtWidgets import QStyleOptionGraphicsItem
+
+from ._backref import _CanvasBackref
+from .fonts import _pg_chart_font
+from .subplot_scrollbar import SubplotScrollBar
+from .viewbox import _WheelDeltaGraphicsLayoutWidget
+
+
+@dataclass(frozen=True)
+class SubplotRow:
+    identity: tuple
+    members: tuple[str, ...]
+    keys: tuple[str, ...]  # Cursor-eligible curves, excluding hidden companions.
+
+
+@dataclass(frozen=True)
+class RowAnchor:
+    rows: tuple[SubplotRow, ...]
+    index: int
+    fraction: float
+
+    def resolve(self, rows):
+        """Match the previous top row, then surviving members or neighbours."""
+        if not rows or not self.rows:
+            return 0, 0.0
+        by_id = {row.identity: i for i, row in enumerate(rows)}
+        by_key = {key: i for i, row in enumerate(rows) for key in row.members}
+        for old in (*range(self.index, len(self.rows)), *range(self.index - 1, -1, -1)):
+            row = self.rows[old]
+            index = by_id.get(row.identity)
+            if index is None:
+                index = next((by_key[k] for k in row.members if k in by_key), None)
+            if index is not None:
+                return index, self.fraction if old == self.index else 0.0
+        return 0, 0.0
+
+
+class TimeGraphicsLayout(_WheelDeltaGraphicsLayoutWidget):
+    """Paint the actual last row's X axis at the viewport edge, at 1:1 scale."""
+
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter, rect)
+        self._owner_canvas._subplot_viewport.paint_axis(painter, rect)
+
+
+class SubplotViewport(_CanvasBackref):
+    _owned_names = frozenset({
+        "enabled", "rows", "bar", "row_height", "_spans", "_offset_anchor",
+        "_scope", "_active", "_frame", "_idle", "_last_sent", "_band",
+        "_last_projection",
+    })
+
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        # Allow a process-local fallback for comparing legacy layouts.
+        self.enabled = os.getenv("TRACELAB_TIME_SCROLL", "1") != "0"
+        self.rows = ()
+        self._spans = ()
+        self._offset_anchor = None
+        self._scope = None
+        self._last_sent = None
+        self._active = ()
+        self._band = 0
+        self.row_height = 0.0
+        self.bar = SubplotScrollBar(canvas)
+        self.bar.setRange(0, 0)
+        self.bar.valueChanged.connect(self._scroll)
+        self._frame = QTimer(canvas)
+        self._frame.setSingleShot(True)
+        self._frame.setTimerType(Qt.PreciseTimer)
+        self._last_projection = QElapsedTimer()
+        self._frame.timeout.connect(self._notify)
+        self._idle = QTimer(canvas)
+        self._idle.setSingleShot(True)
+        self._idle.timeout.connect(self._on_scroll_idle)
+        self._glw.sigDeviceRangeChanged.connect(self._on_resize)
+
+    def clear(self):
+        self._idle.stop()
+        self._frame.stop()
+        self._last_projection.invalidate()
+        self._last_sent = None
+        self._offset_anchor = None
+        self.rows = ()
+        self._release()
+
+    def _release(self):
+        if not self._band:
+            return
+        self._band = 0
+        self.bar.reset_gesture()
+        self.bar.hide()
+        self.bar.setRange(0, 0)
+        self._spans = ()
+        self._scope = None
+        self._active = ()
+        self.row_height = 0.0
+        bounds = QRectF(self._glw.viewport().rect())
+        self._glw.ci.setGeometry(bounds)
+        self._glw.setSceneRect(bounds)
+
+    def anchor(self):
+        if not self._spans:
+            return None
+        pos = self.bar.value()
+        for i, (top, bottom) in enumerate(self._spans):
+            if bottom > pos:
+                return RowAnchor(self.rows, i, max(0, pos - top) / (bottom - top))
+        return None
+
+    def _anchor_position(self, anchor):
+        if not anchor:
+            return 0
+        index, fraction = anchor.resolve(self.rows)
+        top, bottom = self._spans[index]
+        return round(top + fraction * (bottom - top)) if fraction or index else 0
+
+    def restore_anchor(self, anchor):
+        """Project an incoming View without replaying the outgoing gesture."""
+        self._idle.stop()
+        if not self._spans:
+            return None
+        self.bar.reset_gesture()
+        with QSignalBlocker(self.bar):
+            self.bar.setValue(self._anchor_position(anchor))
+        self._move_scene()
+        self._finish_scroll()
+        return self.anchor()
+
+    def bind(self, anchor=None):
+        """Use the actual axes, including empty rows and shared-axis curves."""
+        if not self.enabled:
+            return
+        self._offset_anchor = anchor or self.anchor()
+        members = {}
+        for key, _, (handle, line) in self._channel_lines.composite_items():
+            members.setdefault(handle, []).append((key, line.plot_data_item.isVisible()))
+        rows = []
+        for handle in self.axes_list:
+            curves = members.get(handle, ())
+            keys = tuple(key for key, _ in curves)
+            identity = (getattr(handle, "axis_group", None), keys,
+                        getattr(handle, "placeholder_key", None))
+            rows.append(SubplotRow(identity, keys, tuple(k for k, visible in curves if visible)))
+        self.rows = tuple(rows)
+
+    def _on_resize(self):
+        # GraphicsView.resizeEvent resets both the scene rect and the central
+        # widget. Reapply the viewport before the first exposed frame.
+        if self.rows:
+            self.layout()
+            if not self._band:
+                self._fit_subplot_badges()
+
+    def layout(self):
+        if not self.enabled or not self.rows:
+            return
+        view = self._glw
+        width, height = view.viewport().width(), view.viewport().height()
+        count = len(self.rows)
+        if count != len(self.axes_list) or width <= 0 or height <= 0:
+            return
+        anchor = self._offset_anchor or self.anchor()
+        self._offset_anchor = None
+        axis = self.axes_list[-1].plot_item.getAxis("bottom")
+        band = min(height - 1, ceil(axis.height()) + 3)
+        available = height - band
+        # A 2-line badge, breathing room and at least two more lines of plot.
+        line = QFontMetricsF(_pg_chart_font()).height()
+        titles = sum(h.plot_item.titleLabel.height() for h in self.axes_list
+                     if h.plot_item.titleLabel.isVisible())
+        minimum = max(90, ceil(4 * line + 12)) + titles / count
+        capacity = max(1, int(available // minimum))
+        if count <= capacity or width <= self.bar.WIDTH:
+            self._release()
+            self._notify_later()
+            return
+
+        self._band = band
+        self.row_height = max(minimum, available / capacity)
+        extra = round(count * self.row_height - available)
+        plot_width = width - self.bar.WIDTH
+        view.ci.setGeometry(QRectF(0, 0, plot_width, height + extra))
+        self._settle_layout()
+        self._spans = tuple(
+            (rect.top(), rect.bottom())
+            for rect in (h.view_box.sceneBoundingRect() for h in self.axes_list)
+        )
+        with QSignalBlocker(self.bar):
+            self.bar.setGeometry(plot_width, 0, self.bar.WIDTH, available)
+            self.bar.setPageStep(available)
+            self.bar.setSingleStep(round(self.row_height / 3))
+            self.bar.setRange(0, extra)
+            self.bar.setValue(self._anchor_position(anchor))
+        self._fit_subplot_badges()
+        self.bar.show()
+        self.bar.raise_()
+        self._move_scene()
+        self._finish_scroll()
+
+    def prepare_label(self, item):
+        """Keep the viewport translation on a TextItem's very first paint."""
+        if not self.enabled:
+            return
+        scene = item.scene()
+        # pyqtgraph 0.13/0.14 binds lazily in TextItem.paint, then replaces
+        # the painter's *viewport* transform with the scene transform. Bind
+        # once here so a newly revealed badge/remark keeps its fill in place.
+        if scene is not None and getattr(item, "_lastScene", scene) is None:
+            scene.sigPrepareForPaint.connect(item.updateTransform)
+            item._lastScene = scene
+            item.updateTransform()
+
+    def _move_scene(self):
+        # The native QGraphicsView mapping moves curves, scene-level badges,
+        # markers and hit tests together without a range or layout mutation.
+        view = self._glw
+        view.setSceneRect(0, self.bar.value(), view.viewport().width(), view.viewport().height())
+        view.viewport().update()
+
+    def _scroll(self, value):
+        if self._band:
+            self._cursor.cancel_pending_hover()
+            self._move_scene()
+            self._select_rows(moving=True)
+            self._idle.start(85)
+            self.subplot_anchor_changed.emit(self.anchor())
+
+    def _finish_scroll(self):
+        if self._band:
+            self._select_rows(moving=False)
+
+    def _on_scroll_idle(self):
+        self._finish_scroll()
+        # The settled half-row rule can change the membership once more.
+        # Publish this projection before capture observers see the final frame.
+        self._frame.stop()
+        self._notify()
+        # A small movement changes the captured pixels even if no row crossed
+        # the cursor threshold. Layout/restore calls _finish_scroll directly.
+        if self._band and self.isVisible():
+            self.subplot_position_settled.emit()
+
+    def _select_rows(self, *, moving):
+        start = self.bar.value()
+        length = self.bar.pageStep()
+        active = []
+        for index, (top, bottom) in enumerate(self._spans):
+            if top >= start + length:
+                break
+            if bottom <= start:
+                continue
+            visible = min(bottom, start + length) - max(top, start)
+            threshold = .5
+            if moving:
+                threshold = .45 if index in self._active else .55
+            if visible >= threshold * min(length, bottom - top):
+                active.append(index)
+        self._active = tuple(active)
+        self._scope = tuple(key for i in active for key in self.rows[i].keys)
+        self._notify_later()
+
+    def _notify_later(self):
+        if self._scope != self._last_sent and not self._frame.isActive():
+            # Rate-limit starts, not completions. Long labels can take an
+            # entire frame to project. Don't charge another 16 ms after that.
+            elapsed = self._last_projection.elapsed() if self._last_projection.isValid() else 16
+            self._frame.start(max(0, 16 - elapsed))
+
+    def _notify(self):
+        if self._scope != self._last_sent:
+            self._last_sent = self._scope
+            self._last_projection.start()
+            self.subplot_scope_changed.emit()
+
+    def cursor_keys(self):
+        return self._scope
+
+    def range_text(self):
+        if not self._active:
+            return f"共 {len(self.rows)} 行"
+        return f"第 {self._active[0] + 1}–{self._active[-1] + 1} 行，共 {len(self.rows)} 行"
+
+    def host_rect(self):
+        if self._band:
+            return QRect(0, 0, self.bar.x(), self.bar.pageStep())
+        return None
+
+    def axis_rect(self):
+        if self._band:
+            axis = self.axes_list[-1].plot_item.getAxis("bottom")
+            rect = axis.mapRectToScene(axis.rect()).toAlignedRect()
+            rect.moveTop(self.bar.pageStep())
+            return rect
+        return None
+
+    def paint_axis(self, painter, exposed):
+        # At the very bottom the native axis is already in place. Painting
+        # over it would erase the last ViewBox's one-pixel bottom frame.
+        if not self._band or self.bar.value() == self.bar.maximum():
+            return
+        dest = QRectF(0, self.bar.value() + self.bar.pageStep(),
+                      self._glw.viewport().width(), self._band)
+        if not exposed.intersects(dest):
+            return
+        # Paint only the native AxisItem and its label. Rendering a slice
+        # of the whole scene here also repaints the last row's frame and Y
+        # labels (their bounding rects include grid and tick overhang).
+        axis = self.axes_list[-1].plot_item.getAxis("bottom")
+        painter.save()
+        try:
+            painter.setClipRect(dest, Qt.IntersectClip)
+            painter.fillRect(dest, self._glw.backgroundBrush())
+            painter.translate(0, self.bar.value() - self.bar.maximum())
+            for item in (axis, axis.label):
+                if item.isVisible():
+                    painter.save()
+                    try:
+                        painter.setWorldTransform(item.sceneTransform(), True)
+                        item.paint(painter, QStyleOptionGraphicsItem(), self._glw.viewport())
+                    finally:
+                        painter.restore()
+        finally:
+            painter.restore()
