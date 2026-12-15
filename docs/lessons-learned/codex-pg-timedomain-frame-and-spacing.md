@@ -4,34 +4,31 @@ status: active
 owners: [codex]
 keywords: [pyqtgraph, timedomain, subplot, ViewBox, AxisItem, frame, spacing]
 paths:
-  - mf4_analyzer/ui/pg_canvases.py
+  - mf4_analyzer/ui/pg_canvas/canvas.py
+  - mf4_analyzer/ui/pg_canvas/time_frame.py
+  - mf4_analyzer/ui/pg_canvas/overlay_axes.py
   - tests/ui/test_pg_timedomain_canvas.py
+  - tests/ui/test_time_canvas_frame_pixels.py
 checks:
-  - rg -n "setBorder|_unify_subplot_bottom_axis_heights|test_dense_subplots_do_not_reserve_hidden_xaxis_label_height|test_two_subplots_do_not_reserve_hidden_top_axis_height|test_plot_items_draw_full_neutral_viewbox_frame" mf4_analyzer/ui/pg_canvases.py tests/ui/test_pg_timedomain_canvas.py
+  - rg -n "_unify_subplot_bottom_axis_heights|_TimeFrameViewBox" mf4_analyzer/ui/pg_canvas
 tests:
-  - .\.venv\Scripts\python.exe -m pytest tests/ui/test_pg_timedomain_canvas.py::TestTimeDomainCanvasPGVisualStyleDefaults tests/ui/test_pg_timedomain_canvas.py::TestOverlayGridSingleAxis -q
+  - .venv/bin/python -m pytest tests/ui/test_pg_timedomain_canvas.py::TestTimeDomainCanvasPGVisualStyleDefaults tests/ui/test_pg_timedomain_canvas.py::TestOverlayGridSingleAxis tests/ui/test_time_canvas_frame_pixels.py tests/ui/test_axis_frame_alignment.py -q
 ---
 
 # Pyqtgraph TimeDomain Frame And Dense Spacing
 
-Trigger: Touching pyqtgraph TimeDomain PlotItem/ViewBox frame styling,
-subplot bottom-axis heights, hidden X tick labels, or dense multi-channel
-subplot layout.
+Trigger: Touching time-domain subplot layout, retained rows or frame strokes.
 
-Past failure: The pyqtgraph TimeDomain canvas visually lost the top plot
-frame because the ViewBox border used a too-light default pen, and subplot mode
-had large blank vertical gaps because hidden upper X axes reserved the same full
-tick-label height as the visible bottom X axis. The first fix carved out the
-two-row case to keep equal ViewBox heights, but that reserve IS the gap — a
-two-channel plot showed a wide blank band between the rows.
+Past failure: Equal PlotItem cells cost the last ViewBox its X label band.
+Reserving the band everywhere opened a gap. Reapplying old minimum heights
+after a channel change also brought back unequal heights. Axis coordinates
+alone missed the extra half-pixel stroke from pyqtgraph 0.14 ViewBox.paint.
 
-Rule: Use the ViewBox border for the full plot frame with the project neutral
-axis pen. For two or more subplot rows, collapse the hidden upper bottom-axis
-heights to ~1 px so only the final row reserves X tick/label space — favour
-flush adjacency over pixel-equal ViewBox heights (the bottom row ends up
-~one-axis-height shorter, which is the intended stacked-shared-X look). Do not
-special-case the two-row count.
+Rule: Give the visible ViewBoxes equal flexible space and keep the X labels
+only on the last row. Release hidden-row clamps when reusing a plot. Keep
+one neutral frame and let the axes touching it paint ticks, grids and labels.
+Outer overlay axes still need their own strokes.
 
-Verification: Run the targeted visual-style and overlay-grid tests, and inspect
-a rendered two-row and dense subplot screenshot when changing this area. See
-docs/superpowers/specs/2026-06-02-subplot-vertical-spacing-design.md.
+Verification: Measure ViewBox heights before the first paint, after resize
+and when changing the last visible row. Inspect 2× rendered pixels on all
+four sides and on the outer axes. See the [plan](../analyzer/plans/2026-12-15-time-canvas-equal-height-and-frame-plan.md).

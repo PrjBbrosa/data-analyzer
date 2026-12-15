@@ -47,6 +47,7 @@ from .ticks_math import (
     _frame_to_nice,
     _nice_per_div,
 )
+from .time_frame import _TimeRightAxis
 from .viewbox import _ModifierWheelViewBox
 
 
@@ -280,7 +281,8 @@ class OverlayAxisManager(_CanvasBackref):
                 pass
             axis_item = primary_plot.getAxis("left")
         else:
-            axis_item = pg.AxisItem("right")
+            # Only the innermost right axis shares the plot frame.
+            axis_item = _TimeRightAxis("right") if index == 1 else pg.AxisItem("right")
             try:
                 axis_item.enableAutoSIPrefix(False)
             except Exception:

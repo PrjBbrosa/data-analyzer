@@ -7474,6 +7474,8 @@ class TestTimeDomainCanvasPGSelectionDelta:
     def _assert_upper_bottom_axes_collapsed(self, canvas):
         handles = list(canvas.axes_list)
         assert len(handles) >= 2
+        heights = [handle.view_box.height() for handle in handles]
+        assert max(heights) - min(heights) <= 1.0, heights
         for handle in handles[:-1]:
             axis = handle.plot_item.getAxis("bottom")
             assert float(axis.height()) <= 4.0
@@ -7786,12 +7788,7 @@ class TestTimeDomainCanvasPGVisualStyleDefaults:
         assert "Time" in getattr(last_bottom, "labelText", "")
 
     def test_two_subplots_do_not_reserve_hidden_top_axis_height(self, qapp):
-        """Two-channel subplot mode must not open a large blank band between
-        the rows: the hidden top row collapses its bottom-axis reserve and only
-        the bottom row keeps the X tick/label height. The two plots sit flush
-        and stay close in height (the bottom row is shorter only by its X-axis
-        band). See
-        docs/superpowers/specs/2026-06-02-subplot-vertical-spacing-design.md."""
+        """The shared X axis must cost neither a blank band nor plot height."""
         from PyQt5.QtCore import QCoreApplication
 
         canvas = _pg_canvas(qapp)
@@ -7810,9 +7807,53 @@ class TestTimeDomainCanvasPGVisualStyleDefaults:
         bottom_vb = canvas.axes_list[1].view_box.sceneBoundingRect()
         gap = bottom_vb.top() - top_vb.bottom()
         assert gap < 12.0, "subplots must sit flush, not split by a blank band"
-        # The bottom plot is shorter only by ~its reserved X-axis band, not by
-        # the layout handing the collapsed top row extra cell height.
-        assert top_vb.height() - bottom_vb.height() <= visible_bottom + 8.0
+        assert top_vb.height() == pytest.approx(bottom_vb.height(), abs=1.0)
+
+    @pytest.mark.parametrize("count", [2, 3, 5, 8])
+    def test_subplot_equal_plot_heights_before_paint_and_after_resize(
+        self, qapp, qtbot, count,
+    ):
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(960, 600)
+        rows = _five_channel_rows()
+        rows += [(f"extra-{i}", *row[1:]) for i, row in enumerate(rows[:3])]
+        canvas.plot_channels(rows[:count], mode="subplot")
+
+        def check_geometry():
+            plots = [handle.plot_item for handle in canvas.axes_list]
+            assert len(plots) == count
+            heights = [plot.vb.height() for plot in plots]
+            assert max(heights) - min(heights) <= 1.0, heights
+            bottom = plots[-1].getAxis("bottom")
+            assert bottom.height() > 20.0
+            assert bottom.label.isVisible() and bottom.style["showValues"]
+            # The stack must use the available space, including after growth.
+            assert sum(heights) > canvas._glw.viewport().height() * 0.75
+
+        check_geometry()  # No event pass to mask a stale first frame.
+        canvas.grab()
+        qapp.processEvents()
+        check_geometry()
+        canvas.axes_list[0].set_title("Reference")
+        canvas.resize(820, 900)
+        qapp.processEvents()
+        canvas._on_resize_settled()
+        check_geometry()
+
+    def test_hidden_subplot_has_equal_heights_on_show_before_resize_settle(
+        self, qapp, qtbot,
+    ):
+        from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+        canvas = TimeDomainCanvasPG()
+        qtbot.addWidget(canvas)
+        canvas.plot_channels(_five_channel_rows()[:2], mode="subplot")
+        canvas.resize(928, 763)
+        canvas.show()
+        top, bottom = [handle.view_box.height() for handle in canvas.axes_list]
+        assert top > 300.0
+        assert top == pytest.approx(bottom, abs=1.0)
 
     def test_dense_subplots_do_not_reserve_hidden_xaxis_label_height(self, qapp):
         from PyQt5.QtCore import QCoreApplication

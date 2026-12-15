@@ -12,8 +12,8 @@ pyqtgraph actually hands to ``drawPicture``.
    ``1.0`` were drawn on top of each other. Before the slack was restored both
    were simply missing, which is why nothing caught it.
 
-2. "每个图左边框多了一条竖线" — the time-domain canvas draws a ``vb.setBorder``
-   frame AND lets its axes stroke their own lines. pyqtgraph 0.14 pushes the
+2. "每个图左边框多了一条竖线" — the time-domain canvas used to draw a
+   ``vb.setBorder`` frame AND let its axes stroke their own lines. pyqtgraph 0.14 pushes the
    axis line one pixel outwards (``left_offset = -1.0`` etc. in
    ``generateDrawSpecs``), so the pair separates into two strokes; on a Retina
    display that is two device-pixel columns with a white one between them.
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import pyqtgraph as pg
 import pytest
+from PyQt5.QtCore import Qt
 
 
 # Explicit ticks whose first and last values sit exactly on the view range
@@ -167,18 +168,18 @@ def _axis_line_scene(axis, painted):
 
 
 def test_bordered_plot_draws_one_stroke_per_shared_edge(qapp, painted):
-    """Time-domain canvas: the axis lines must land on the ViewBox border.
-
-    ``_add_plot_item`` gives every subplot a ``vb.setBorder`` frame, so the
-    left/bottom axis lines are duplicates of it. They have to coincide, or the
-    plot shows a doubled edge.
-    """
+    """Keep ticks and labels, leaving the shared stroke to the ViewBox."""
     canvas, plots = _stacked_time_domain_canvas(qapp)
     try:
         plot = plots[0]
         view = plot.getViewBox()
-        assert view.border is not None, "precondition: this plot has a border"
+        assert view.border.style() != Qt.NoPen
         frame = view.mapRectToScene(view.rect())
+        for side in ("left", "bottom"):
+            axis_spec, ticks, labels = painted(plot.getAxis(side))
+            assert axis_spec[0].style() == Qt.NoPen
+            assert ticks and any(pen.style() != Qt.NoPen for pen, *_ in ticks)
+            assert labels
 
         left_p1, left_p2 = _axis_line_scene(plot.getAxis("left"), painted)
         for point in (left_p1, left_p2):

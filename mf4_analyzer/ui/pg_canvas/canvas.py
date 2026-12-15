@@ -129,6 +129,11 @@ from mf4_analyzer.ui.pg_canvas.ticks_math import (
     pad_y_extent,
 )
 from mf4_analyzer.ui.pg_canvas.tick_density import TickDensityController
+from mf4_analyzer.ui.pg_canvas.time_frame import (
+    _TimeBottomAxis,
+    _TimeFrameViewBox,
+    _TimeLeftAxis,
+)
 from mf4_analyzer.ui.pg_canvas.viewbox import (
     _ModifierWheelViewBox,  # noqa: F401
     _WheelDeltaGraphicsLayoutWidget,
@@ -157,8 +162,6 @@ from mf4_analyzer.ui.pg_canvas.renderer import (  # noqa: F401
     _capped_hidpi_scale,
 )
 from mf4_analyzer.ui.pg_canvas._shared import (  # noqa: F401
-    BorderAlignedAxisItem,
-    GridLabelSlackAxisItem,
     _ChannelKeyDict,
     _hide_native_auto_button,
     _subplot_ylabel_text,
@@ -543,7 +546,6 @@ class TimeDomainCanvasPG(QWidget):
         # fall back to the existing structural rebuild.
         self._subplot_retained_order = []
         self._subplot_retained_handles = {}
-        self._subplot_row_constraints = {}
         # Nested display-update suppression around full rebuilds. Depth is
         # not reset by clear(): the caller that entered the scope still
         # owns the restore in finally.
@@ -1535,19 +1537,9 @@ class TimeDomainCanvasPG(QWidget):
             self._subplot_retained_handles = {
                 key: self._channel_lines[key][0] for key in order
             }
-            self._subplot_row_constraints = {}
-            for key, handle in self._subplot_retained_handles.items():
-                pi = getattr(handle, "plot_item", None)
-                if pi is None:
-                    continue
-                self._subplot_row_constraints[key] = (
-                    float(pi.minimumHeight()),
-                    float(pi.maximumHeight()),
-                )
         else:
             self._subplot_retained_order = []
             self._subplot_retained_handles = {}
-            self._subplot_row_constraints = {}
 
     def try_apply_selection_delta(
         self, rows, *, mode, render_context_key=None,
@@ -1774,10 +1766,6 @@ class TimeDomainCanvasPG(QWidget):
             self._attach_axis_handle_callbacks(handle)
             self._subplot_retained_order.append(key)
             self._subplot_retained_handles[key] = handle
-            pi = handle.plot_item
-            self._subplot_row_constraints[key] = (
-                float(pi.minimumHeight()), float(pi.maximumHeight()),
-            )
             self._selection_bound_keys.add(key)
             self._selection_row_signatures[key] = parsed[key]["signature"]
             added.append(key)
@@ -1797,11 +1785,10 @@ class TimeDomainCanvasPG(QWidget):
                 if pair is not None else None
             )
             if active:
-                minimum, maximum = self._subplot_row_constraints.get(
-                    key, (0.0, 16777215.0),
-                )
-                pi.setMaximumHeight(maximum)
-                pi.setMinimumHeight(minimum)
+                # Remove the hidden-row clamp. A saved minimum would include
+                # the X-axis band from this row's previous position.
+                pi.setMaximumHeight(-1)
+                pi.setMinimumHeight(-1)
                 pi.show()
                 if pdi is not None:
                     pdi.setVisible(True)
@@ -2412,14 +2399,14 @@ class TimeDomainCanvasPG(QWidget):
                 menu.removeAction(action)
 
     def _add_plot_item(self, *, row, col):
-        """Add a PlotItem hosted by our ``_ModifierWheelViewBox``.
+        """Add a PlotItem hosted by our ``_TimeFrameViewBox``.
 
         Mirrors ``GraphicsLayoutWidget.addPlot`` but injects the custom
         ViewBox so wheel events route through ``_handle_wheel_dispatch``
         (T6 requirement 4). Also installs a ``sigMouseClicked`` hook on
         the scene for blank-click deselect in overlay mode.
         """
-        vb = _ModifierWheelViewBox(owner_canvas=self)
+        vb = _TimeFrameViewBox(owner_canvas=self)
         vb.setBorder(
             pg.mkPen(
                 color=pg_axis_neutral_color(),
@@ -2432,18 +2419,15 @@ class TimeDomainCanvasPG(QWidget):
         # silently DELETES the topmost/bottommost Y tick values; the subclass
         # restores it and keeps the restored end labels inside their own row.
         #
-        # Both visible axes also have to sit on the ``vb.setBorder`` frame
-        # above instead of one pixel outside it (pyqtgraph 0.14 offsets the
-        # axis line outwards, which showed up as a doubled left edge on
-        # Retina). Top/right keep the stock AxisItem — they are hidden here,
-        # so they stroke nothing to double up with.
+        # The main ViewBox draws all four edges once. Axes touching the
+        # frame still paint their ticks, grid and labels.
         pi = self._glw.addPlot(
             row=row,
             col=col,
             viewBox=vb,
             axisItems={
-                "left": GridLabelSlackAxisItem(orientation="left"),
-                "bottom": BorderAlignedAxisItem(orientation="bottom"),
+                "left": _TimeLeftAxis(orientation="left"),
+                "bottom": _TimeBottomAxis(orientation="bottom"),
             },
         )
         # Keep the bottom-axis text reserve stable while interaction-time
@@ -3759,7 +3743,6 @@ class TimeDomainCanvasPG(QWidget):
         self._last_selection_delta = None
         self._subplot_retained_order = []
         self._subplot_retained_handles = {}
-        self._subplot_row_constraints = {}
         self._curve_path_cache.clear()
         self._last_range_key.clear()
         self._line_ink_state.clear()
@@ -5407,63 +5390,24 @@ class TimeDomainCanvasPG(QWidget):
         pin_left_axes_to_common_width(left_axes, layout_owners=layout_owners)
 
     def _unify_subplot_bottom_axis_heights(self):
-        """Collapse hidden upper subplot bottom-axis reserves and balance rows.
+        """Keep the shared X axis below a stack of equal-height ViewBoxes.
 
-        Only the bottom subplot shows X tick values and the X label, yet every
-        subplot's bottom AxisItem still consumes layout height. Letting the
-        hidden upper rows reserve a full tick/label height opens a large blank
-        band between rows — most visible in two-row mode. Reserve the X
-        tick/label height only on the final row and collapse the hidden upper
-        rows to ~1 px, so subplots sit flush regardless of row count.
-
-        After collapsing, give every grid row equal preferred height + stretch
-        so QGraphicsGridLayout keeps the ViewBoxes the same size instead of
-        handing the collapsed rows extra cell height (which leaves the bottom
-        plot cramped). The bottom ViewBox stays ~one-axis-height shorter than
-        the rows above it — the intended stacked-shared-X look, favouring flush
-        adjacency over pixel-equal heights. The preferred height is a constant:
-        equal values distribute proportionally, so rows stay balanced at any
-        canvas size without reading live geometry. See
-        docs/superpowers/specs/2026-06-02-subplot-vertical-spacing-design.md.
-
-        A unique remaining row is still the bottom axis: it must release any
-        leftover 1 px pin (``setHeight(None)``) and still activate the layout.
-        Skipping that when ``len(bottom_axes) < 2`` left a former upper row
-        occupying the X-axis band after 3→1 / 2→1 reuse.
+        Each PlotItem adds its own fixed axis/title space to its ViewBox's
+        preferred height. Share the widget's height upper bound between
+        ViewBoxes so Qt always shrinks equal flexible portions, preserving
+        the fixed bands. A hint based on the current viewport is too small
+        when building hidden or growing the window before resize settles.
         """
         if not self._subplot_label_specs:
             return
-        bottom_axes = []
-        for handle in self.axes_list:
-            pi = getattr(handle, "plot_item", None)
-            if pi is None:
-                continue
-            try:
-                axis = pi.getAxis("bottom")
-            except Exception:
-                axis = None
-            if axis is not None:
-                bottom_axes.append(axis)
-        if not bottom_axes:
-            return
-        for axis in bottom_axes[:-1]:
-            try:
-                axis.setHeight(1.0)
-            except Exception:
-                pass
-        try:
-            bottom_axes[-1].setHeight(None)
-        except Exception:
-            pass
-        try:
-            layout = self._glw.ci.layout
-            for row in range(layout.rowCount()):
-                layout.setRowStretchFactor(row, 1)
-                layout.setRowPreferredHeight(row, 100.0)
-            layout.invalidate()
-            layout.activate()
-        except Exception:
-            pass
+        count = len(self.axes_list)
+        preferred = self._glw.maximumHeight() / count if count > 1 else -1
+        for index, handle in enumerate(self.axes_list):
+            # A sole survivor may still have the 1 px pin of an upper row.
+            bottom = handle.plot_item.getAxis("bottom")
+            bottom.setHeight(None if index == count - 1 else 1.0)
+            handle.view_box.setPreferredHeight(preferred)
+        self._settle_layout()
 
     def resizeEvent(self, event):
         """Keep border dragging transform/paint-only until one quiet settle."""
