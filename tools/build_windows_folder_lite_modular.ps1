@@ -11,6 +11,22 @@ param(
     [switch]$NativeStartupLauncher
 )
 
+# Default delivery uses the Lite build and ships its PyAV files separately.
+# An explicit -DependencyProfile modular (or existing manager/config arguments)
+# selects the installer-based experimental build below.
+if (-not $PSBoundParameters.ContainsKey("DependencyProfile") -and -not $ManagerSource -and -not $RepositoryConfig) {
+    if ($Flavor -ne "lite") {
+        throw "Split-media delivery requires the Lite build."
+    }
+    if (-not $AppName) {
+        $AppName = "TraceLabAnalyzer${Version}-lite-modular"
+    }
+    & (Join-Path $PSScriptRoot "build_windows_folder_lite.ps1") -Version $Version -AppName $AppName `
+        -Console:$Console -SkipInstall:$SkipInstall -KeepPrevious:$KeepPrevious `
+        -NativeStartupLauncher:$NativeStartupLauncher -SplitMedia
+    return
+}
+
 # Experimental analyzer-only ("lite") + modular Windows build.
 #
 # Copy of tools/build_windows_folder_lite.ps1 for VM freeze trials. Do not use

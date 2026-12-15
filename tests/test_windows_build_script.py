@@ -721,6 +721,7 @@ def test_frozen_render_smoke_runs_after_every_packaged_tree_mutation(filename):
         if "_lite" in filename else "& $VenvPython $BatchRenderSmokeTool"
     )
     smoke = text.index(smoke_command)
+    delivery_only = set()
     assert "--prune-internal" not in text
     if filename == "build_windows_folder.ps1":
         assert (
@@ -737,10 +738,20 @@ def test_frozen_render_smoke_runs_after_every_packaged_tree_mutation(filename):
         assert importer > smoke
         assert "verify_lite_importer_runtime.py" in text
         assert text.index("$ImporterSmokeTool") < smoke
+        assert text.index("Move-Item -LiteralPath (Join-Path $InternalDir $Name)") < smoke
+        delivery_only = {
+            'New-Item -ItemType Directory -Path $ArchiveStage | Out-Null',
+            'New-Item -ItemType Directory -Force -Path $ReleaseRoot | Out-Null',
+            'Move-Item -LiteralPath $ArchiveStage -Destination $ReleaseDir',
+            'Remove-Item -LiteralPath $MediaStage -Force -Recurse',
+        }
+        rollback = 'Move-Item -LiteralPath (Join-Path $MediaStage $Name) -Destination $InternalDir'
+        assert text.index(rollback) > text.index("if (-not $BuildSucceeded)")
+        delivery_only.add(rollback)
 
     for line in text[smoke:].splitlines()[1:]:
         match = mutation_command.match(line)
-        if match and "$PackagedSmokeJson" not in line:
+        if match and "$PackagedSmokeJson" not in line and line.strip() not in delivery_only:
             pytest.fail(
                 f"{filename} mutates the finalized package after render smoke: "
                 f"{line.strip()}"

@@ -138,14 +138,35 @@ def _evaluate_result(output: Path) -> tuple[int, dict[str, object]]:
     return 0, {"ok": True, "result": result}
 
 
+def _evaluate_split_base(output: Path, exit_code: int) -> tuple[int, dict[str, object]]:
+    from mf4_analyzer.io.source_adapters import optional_native_import_message
+
+    result = json.loads(output.read_text(encoding="utf-8")) if output.is_file() else {}
+    expected_error = optional_native_import_message("av", adapter_key="media")
+    files = result.get("files", [])
+    valid = (
+        exit_code == 1
+        and result.get("error") == expected_error
+        and [Path(record["path"]).name for record in files] == list(_FIXTURE_NAMES[:2])
+        and all(record.get("channels", 0) > 0 for record in files)
+    )
+    if not valid:
+        return 1, {
+            "ok": False,
+            "error": f"expected both MAT imports and a missing-PyAV WAV error, got {result!r}",
+        }
+    return 0, {"ok": True, "result": result}
+
+
 def verify(
     exe: Path,
     *,
     diagnostics_dir: Path | None = None,
     evidence_json: Path | None = None,
     timeout: float = 60,
+    expect_no_media: bool = False,
 ) -> int:
-    """Run the frozen import child against all generated fixtures.
+    """Verify bundled importers, or both MAT types and missing PyAV in a split base.
 
     Probe truth is the exit code plus ``result.json``. Console streams are
     best-effort and must not be required for a windowed executable.
@@ -177,6 +198,8 @@ def verify(
             return 2
         fixtures_dir = directory / "fixtures"
         paths = create_fixtures(fixtures_dir)
+        if expect_no_media:
+            paths = paths[:3]  # Read both MAT samples before the expected WAV failure.
         output = directory / "result.json"
         command = [str(exe), "--importer-runtime-smoke"]
         for path in paths:
@@ -220,7 +243,11 @@ def verify(
             }
             return_code = 1
         else:
-            if completed.returncode != 0:
+            if expect_no_media:
+                return_code, evidence = _evaluate_split_base(output, completed.returncode)
+                evidence["exit_code"] = completed.returncode
+                evidence["result_json"] = str(output)
+            elif completed.returncode != 0:
                 detail = output.read_text(encoding="utf-8") if output.is_file() else ""
                 evidence = {
                     "ok": False,
@@ -266,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--evidence-json", type=Path)
     parser.add_argument("--timeout", type=float, default=60)
+    parser.add_argument("--expect-no-media", action="store_true")
     args = parser.parse_args(argv)
     if not args.exe.is_file():
         parser.error(f"frozen executable not found: {args.exe}")
@@ -278,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         diagnostics_dir=args.diagnostics_dir,
         evidence_json=args.evidence_json,
         timeout=args.timeout,
+        expect_no_media=args.expect_no_media,
     )
 
 

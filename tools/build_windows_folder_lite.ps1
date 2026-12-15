@@ -4,7 +4,8 @@ param(
     [switch]$Console,
     [switch]$SkipInstall,
     [switch]$KeepPrevious,
-    [switch]$NativeStartupLauncher
+    [switch]$NativeStartupLauncher,
+    [switch]$SplitMedia
 )
 
 # Analyzer-only ("lite") Windows build.
@@ -26,6 +27,9 @@ param(
 # The final console line prints the unique run directory; share that whole
 # directory when reporting a build failure (logs may contain local paths).
 
+if ($SplitMedia -and -not $AppName) {
+    $AppName = "TraceLabAnalyzer${Version}-lite-modular"
+}
 if (-not $AppName) {
     $AppName = "TraceLabAnalyzer$Version"
 }
@@ -64,6 +68,34 @@ function Invoke-LoggedNative {
         throw "Native command failed with exit code ${nativeExitCode}: $Executable"
     }
     if ($CaptureStdout) { return $stdout }
+}
+
+function Get-SplitMediaArchiver {
+    $Portable = Join-Path $RepoRoot ".build-tools\7zip\7za.exe"
+    if (Test-Path -LiteralPath $Portable -PathType Leaf) {
+        return (Resolve-Path -LiteralPath $Portable).ProviderPath
+    }
+    $Command = Get-Command 7z.exe, 7za.exe -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($Command) { return $Command.Source }
+    foreach ($Folder in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        if ($Folder) {
+            $Installed = Join-Path $Folder "7-Zip\7z.exe"
+            if (Test-Path -LiteralPath $Installed -PathType Leaf) { return $Installed }
+        }
+    }
+    throw "Split-media builds need 7-Zip. Install it or place the standalone 7za.exe in .build-tools\7zip."
+}
+
+function Write-SplitMediaArchive {
+    param([string]$Source, [string]$Archive, [string[]]$Members)
+    Push-Location -LiteralPath $Source
+    try {
+        Invoke-LoggedNative -Executable $SevenZip -Arguments (@("a", "-t7z", "-mx=9", "-ms=on", "-mmt=2", "-bsp0", $Archive, "--") + $Members)
+    } finally {
+        Pop-Location
+    }
+    Invoke-LoggedNative -Executable $SevenZip -Arguments @("t", "-bsp0", $Archive)
 }
 
 function ConvertTo-Win32ArgumentList {
@@ -238,6 +270,12 @@ $OutputDir = Join-Path $DistDir $AppName
 $ExePath = Join-Path $OutputDir "$AppName.exe"
 $BuildRunId = "$(Get-Date -Format 'yyyyMMdd-HHmmss-fff')-$([guid]::NewGuid().ToString('N'))"
 $BuildEvidenceDir = Join-Path $RepoRoot ".state\build-evidence\lite\$BuildRunId"
+if ($SplitMedia) {
+    $WorkDir = Join-Path $RepoRoot "build\pyinstaller-lite-split-media"
+    $SpecDir = Join-Path $RepoRoot "build\spec-lite-split-media"
+    $BuildEvidenceDir = Join-Path $RepoRoot ".state\build-evidence\lite-split-media\$BuildRunId"
+    $MediaStage = Join-Path $DistDir ".media-$BuildRunId"
+}
 $BuildLog = Join-Path $BuildEvidenceDir "build.log"
 $BuildStartedAt = Get-Date
 $script:BuildStage = "Initializing"
@@ -246,6 +284,7 @@ $script:ExeGenerated = $false
 $script:PostCheckResults = New-Object System.Collections.ArrayList
 $BuildSucceeded = $false
 $BuildLocationPushed = $false
+$MovedMedia = @()
 New-Item -ItemType Directory -Force -Path $BuildEvidenceDir | Out-Null
 Start-Transcript -LiteralPath $BuildLog -NoClobber | Out-Host
 try {
@@ -256,7 +295,10 @@ Write-Host "Evidence: $BuildEvidenceDir"
 Write-Host "Repo: $RepoRoot"
 Write-Host "Working directory: $((Get-Location).Path)"
 Write-Host "PowerShell: $($PSVersionTable.PSVersion); OS: $([Environment]::OSVersion)"
-Write-Host "Version=$Version AppName=$AppName Console=$Console SkipInstall=$SkipInstall KeepPrevious=$KeepPrevious"
+Write-Host "Version=$Version AppName=$AppName Console=$Console SkipInstall=$SkipInstall KeepPrevious=$KeepPrevious SplitMedia=$SplitMedia"
+if ($SplitMedia) {
+    $SevenZip = Get-SplitMediaArchiver
+}
 if (Get-Command git -ErrorAction SilentlyContinue) {
     & git -C $RepoRoot rev-parse HEAD | Out-Host
     & git -C $RepoRoot status --short | Out-Host
@@ -513,10 +555,37 @@ Write-Step "Pruning unused bundle payloads"
 Invoke-LoggedNative -Executable $VenvPython -Arguments @($BundlePolicyTool, "--flavor", "lite", "--exe", $ExePath, "--report", (Join-Path $BuildEvidenceDir "bundle-prune.json"))
 
 $script:ExeGenerated = $true
+if ($SplitMedia) {
+    Write-Step "Verifying copy-in media before separating it from the Lite folder"
+    Invoke-IndependentPostCheck -Name "importer-with-media" -Executable $VenvPython -Arguments @($ImporterSmokeTool, "--exe", $ExePath, "--evidence-json", (Join-Path $BuildEvidenceDir "importer-with-media.json"), "--diagnostics-dir", (Join-Path $BuildEvidenceDir "importer-with-media")) -TimeoutSeconds 120
+    if ((Get-PostCheckStatus "importer-with-media") -ne "passed") {
+        throw "The frozen EXE could not read MAT, WAV and MP4 with its bundled media."
+    }
+
+    $InternalDir = Join-Path $OutputDir "_internal"
+    $MediaMetadata = @(Get-ChildItem -LiteralPath $InternalDir -Directory -Filter "av-*.dist-info")
+    if ($MediaMetadata.Count -ne 1) {
+        throw "Expected one bundled PyAV metadata directory; found $($MediaMetadata.Count)."
+    }
+    $MediaNames = @("av", "av.libs", $MediaMetadata[0].Name)
+    foreach ($Name in $MediaNames) {
+        if (-not (Test-Path -LiteralPath (Join-Path $InternalDir $Name) -PathType Container)) {
+            throw "Missing bundled PyAV directory: $Name"
+        }
+    }
+    New-Item -ItemType Directory -Path $MediaStage | Out-Null
+    foreach ($Name in $MediaNames) {
+        Move-Item -LiteralPath (Join-Path $InternalDir $Name) -Destination $MediaStage
+        $MovedMedia += $Name
+    }
+}
+
 Write-Step "Verifying frozen batch rendering and importer runtime (independent post-checks)"
 Invoke-IndependentPostCheck -Name "offscreen" -Executable $VenvPython -Arguments @($BatchRenderSmokeTool, "--exe", $ExePath, "--platform", "offscreen", "--evidence-json", $BatchRenderOffscreenSmokeEvidence, "--diagnostics-dir", (Join-Path $BuildEvidenceDir "render-offscreen")) -TimeoutSeconds 300
 Invoke-IndependentPostCheck -Name "windows" -Executable $VenvPython -Arguments @($BatchRenderSmokeTool, "--exe", $ExePath, "--platform", "windows", "--evidence-json", $BatchRenderWindowsSmokeEvidence, "--diagnostics-dir", (Join-Path $BuildEvidenceDir "render-windows")) -TimeoutSeconds 300
-Invoke-IndependentPostCheck -Name "importer" -Executable $VenvPython -Arguments @($ImporterSmokeTool, "--exe", $ExePath, "--evidence-json", $ImporterSmokeEvidence, "--diagnostics-dir", (Join-Path $BuildEvidenceDir "importer-smoke")) -TimeoutSeconds 120
+$ImporterArguments = @($ImporterSmokeTool, "--exe", $ExePath, "--evidence-json", $ImporterSmokeEvidence, "--diagnostics-dir", (Join-Path $BuildEvidenceDir "importer-smoke"))
+if ($SplitMedia) { $ImporterArguments += "--expect-no-media" }
+Invoke-IndependentPostCheck -Name "importer" -Executable $VenvPython -Arguments $ImporterArguments -TimeoutSeconds 120
 Write-PostCheckSummary
 if (-not (Test-AllPostChecksPassed)) {
     throw "Post-build checks failed; EXE generated; see evidence under $BuildEvidenceDir"
@@ -526,6 +595,22 @@ if ($NativeStartupLauncher) {
     . (Join-Path $PSScriptRoot "startup_launcher_package.ps1")
     Install-TraceLabStartupLauncher -AppName $AppName -OutputDir $OutputDir -RepoRoot $RepoRoot -Python $VenvPython
     $ExePath = Join-Path $OutputDir "$AppName.exe"
+}
+
+if ($SplitMedia) {
+    Write-Step "Creating the Lite download and matching copy-in av.7z"
+    $ArchiveStage = Join-Path $MediaStage "delivery"
+    New-Item -ItemType Directory -Path $ArchiveStage | Out-Null
+    $BaseMembers = @(Get-ChildItem -LiteralPath $OutputDir -Force -Name)
+    $MainArchive = "$AppName.7z"
+    Write-SplitMediaArchive -Source $OutputDir -Archive (Join-Path $ArchiveStage $MainArchive) -Members $BaseMembers
+    Write-SplitMediaArchive -Source $MediaStage -Archive (Join-Path $ArchiveStage "av.7z") -Members $MediaNames
+    $ReleaseRoot = Join-Path $DistDir "$AppName-delivery"
+    New-Item -ItemType Directory -Force -Path $ReleaseRoot | Out-Null
+    $ReleaseDir = Join-Path $ReleaseRoot $BuildRunId
+    Move-Item -LiteralPath $ArchiveStage -Destination $ReleaseDir
+    Write-Host "Main download: $(Join-Path $ReleaseDir $MainArchive)"
+    Write-Host "Optional media: $(Join-Path $ReleaseDir 'av.7z') (extract into _internal)"
 }
 
 Write-Step "Build output"
@@ -542,6 +627,18 @@ $BuildSucceeded = $true
     Write-Host $_.ScriptStackTrace
     throw
 } finally {
+    if ($SplitMedia -and (Test-Path -LiteralPath $MediaStage)) {
+        try {
+            if (-not $BuildSucceeded) {
+                foreach ($Name in $MovedMedia) {
+                    Move-Item -LiteralPath (Join-Path $MediaStage $Name) -Destination $InternalDir
+                }
+            }
+            Remove-Item -LiteralPath $MediaStage -Force -Recurse
+        } catch {
+            Write-Warning "Could not clean or restore the PyAV staging folder ${MediaStage}: $_"
+        }
+    }
     try {
         Save-BuildDiagnostics
     } catch {

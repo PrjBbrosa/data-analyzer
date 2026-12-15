@@ -85,6 +85,29 @@ def test_double_click_builds_have_defaults_and_keep_the_result_visible():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows PowerShell 5.1")
+def test_modular_default_forwards_to_lite_split_media(tmp_path):
+    modular = tmp_path / MODULAR.name
+    modular.write_bytes(MODULAR.read_bytes())
+    (tmp_path / LITE.name).write_text(
+        "param($Version, $AppName, [switch]$Console, [switch]$SkipInstall, "
+        "[switch]$KeepPrevious, [switch]$NativeStartupLauncher, [switch]$SplitMedia)\n"
+        "@{name=$AppName; version=$Version; split=[bool]$SplitMedia; "
+        "skip=[bool]$SkipInstall} | ConvertTo-Json -Compress\n",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(modular),
+         "-Version", "1.2.3", "-SkipInstall"],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(result.stdout) == {
+        "name": "TraceLabAnalyzer1.2.3-lite-modular", "version": "1.2.3",
+        "split": True, "skip": True,
+    }
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows PowerShell 5.1")
 @pytest.mark.parametrize("mode", ["default", "custom_config", "explicit_manager", "failed_manager", "missing_output", "missing_explicit"])
 def test_modular_manager_preparation(tmp_path, mode):
     """Execute real preparation with only the expensive installer build stubbed."""
@@ -122,7 +145,7 @@ def test_modular_manager_preparation(tmp_path, mode):
         preparation + '\nSet-Content (Join-Path $RepoRoot "selected-manager.txt") $ManagerSource\n'
         '} finally { Stop-Transcript | Out-Null }\n', encoding="utf-8",
     )
-    args = ["-SkipInstall", "-Console"]
+    args = ["-DependencyProfile", "modular", "-SkipInstall", "-Console"]
     custom = repo / "publisher config.json"
     custom.write_text("{}", encoding="utf-8")
     if mode == "custom_config":

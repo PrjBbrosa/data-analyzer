@@ -174,6 +174,14 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 - 导入 `.mat`：支持 MATLAB v4-v7，并通过 HDF5 兼容 v7.3；识别显式时间变量，不猜测工程单位。
 - Windows 同时提供完整包 `TraceLab8.5.1` 与仅分析功能的轻量包 `TraceLabAnalyzer8.5.1`。
 
+## Windows Lite 拆包
+
+运行 [Modular 打包脚本](tools/build_windows_folder_lite_modular.bat) 后，在 `dist/TraceLabAnalyzer<版本>-lite-modular-delivery/` 下的本次构建目录获取主包和 `av.7z`。主包保留 Lite 的常用数据导入和 MAT 支持。需要 WAV、MP3、FLAC 或视频音轨导入时，退出程序，把同次构建的 `av.7z` 解压到 EXE 同级的 `_internal`，再启动程序。
+
+构建机需要 [7-Zip](https://www.7-zip.org/download.html)。也可使用 7-Zip Extra，将独立的 `7za.exe` 放到仓库的 `.build-tools/7zip/`。
+
+旧的扩展管理器构建仍可通过 `-DependencyProfile modular` 启动。
+
 ## 数据导入约束
 
 - 分隔型 ASCII 必须带可识别的时间列；固定宽度 ASCII 必须带已验证的采样间隔。软件不会猜测采样率。

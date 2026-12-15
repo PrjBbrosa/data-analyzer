@@ -48,6 +48,29 @@ def test_generated_fixtures_exercise_legacy_v73_and_audio_imports(tmp_path):
     assert [record["channels"] for record in result["files"]] == [2, 2, 1, 1]
 
 
+@pytest.mark.parametrize(
+    ("samples", "exit_code", "missing_av", "accepted"),
+    [(2, 1, True, True), (1, 1, True, False), (2, 1, False, False), (2, 0, True, False)],
+)
+def test_split_base_requires_both_mat_imports_and_the_missing_av_error(
+    tmp_path, samples, exit_code, missing_av, accepted,
+):
+    from mf4_analyzer.io.source_adapters import optional_native_import_message
+    from tools.verify_lite_importer_runtime import _evaluate_split_base
+
+    output = tmp_path / "result.json"
+    files = [
+        {"path": str(tmp_path / name), "channels": 2}
+        for name in ("legacy.mat", "sample-v73.mat")[:samples]
+    ]
+    error = optional_native_import_message("av", adapter_key="media") if missing_av else "damaged WAV"
+    output.write_text(json.dumps({"files": files, "error": error}), encoding="utf-8")
+
+    code, evidence = _evaluate_split_base(output, exit_code)
+    assert (code == 0) is accepted
+    assert evidence["ok"] is accepted
+
+
 @pytest.mark.parametrize("failure", ["exit", "timeout"])
 def test_importer_verifier_preserves_result_fixtures_and_logs(tmp_path, monkeypatch, failure):
     pytest.importorskip("h5py")
