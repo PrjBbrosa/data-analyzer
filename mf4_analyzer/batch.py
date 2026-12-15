@@ -54,6 +54,7 @@ from .batch_manifest import (
     RetryScope,
     artifact_facts,
     auto_nfft_policy_is_current,
+    can_source_facts_match,
     derive_summary,
     find_resumable_entry,
     find_resumable_group,
@@ -97,8 +98,11 @@ from .io.source_adapters import (
     DEFAULT_SOURCE_ADAPTER_REGISTRY,
     LoadedSource,
     SourceUnavailableError,
+    batch_can_source,
     canonical_source_path,
 )
+from .io.can_binding import CanDecodeBinding
+from .io.loader import DataLoader
 # Re-exported (not called directly here) so
 # ``monkeypatch.setattr("mf4_analyzer.batch.FFTAnalyzer.compute_fft", ...)``
 # keeps resolving: it patches the same class object batch_compute imports.
@@ -440,29 +444,19 @@ class _RunReporter:
 
     # -- manifest ----------------------------------------------------------
 
-    def _source_path(self, source_key, fd=None):
-        if fd is not None:
-            value = getattr(fd, 'filepath', None)
-            if value not in (None, ''):
-                return value
-        physical_key = self._runner._physical_for_source(source_key)
-        if physical_key is None:
-            return None
-        return self._runner._physical_paths.get(physical_key, physical_key)
-
-    def record(self, item, source_key, fd=None) -> None:
+    def record(self, item, source_key, fd=None, *, resumed_entry=None) -> None:
         recorder = self._recorder
         if recorder is None:
             return
         preset = self._preset
-        source_path = self._source_path(source_key, fd)
+        source_path = self._runner._source_path_for_facts(source_key, fd)
         source_identity = item.source_identity
         if not source_identity and source_path not in (None, ''):
             source_identity = str(
                 Path(source_path).expanduser().resolve(strict=False)
             )
-        source = source_file_facts(
-            source_path,
+        source = self._runner._task_source_facts(
+            source_key, fd, path=source_path, preset=preset,
             source_identity=source_identity or f"file_id:{source_key!r}",
         )
         source.update({
@@ -484,7 +478,7 @@ class _RunReporter:
                 item,
                 rpm_signal[0],
                 rpm_fd,
-                source_identity=self._source_path(rpm_signal[0], rpm_fd) or "",
+                source_identity=self._runner._source_path_for_facts(rpm_signal[0], rpm_fd) or "",
             )
         artifacts = dict(item.artifact_facts or {})
         if item.status == 'done':
@@ -531,7 +525,7 @@ class _RunReporter:
                 ):
                     item.status = 'cancelled'
                     item.message = 'cancelled during artifact checksum'
-        unit = ''
+        unit = str((resumed_entry or {}).get('channel_unit') or '')
         if fd is not None:
             unit = str(
                 (getattr(fd, 'channel_units', None) or {}).get(
@@ -593,6 +587,9 @@ class BatchRunner:
             source_registry or DEFAULT_SOURCE_ADAPTER_REGISTRY
         )
         self._source_context = dict(source_context or {})
+        if 'can_sources' in self._source_context:
+            self._source_context['can_sources'] = dict(self._source_context['can_sources'])
+        self._can_run_bindings: dict[str, CanDecodeBinding | None] = {}
         self._disk_cache: dict[str, object] = {}
         self._source_cache: dict[object, _ResolvedSource] = {}
         self._source_channel_cache: dict[object, frozenset[str]] = {}
@@ -1530,11 +1527,16 @@ class BatchRunner:
         """Run with import cancellation scoped to this invocation/thread."""
         from .io.import_process import import_context
         with import_context(cancel_check=cancel_token.is_set if cancel_token is not None else None):
-            return self._run_impl(
-                preset, output_dir, progress_callback, on_event=on_event,
-                cancel_token=cancel_token, resume_manifest=resume_manifest,
-                retry_failed_manifest=retry_failed_manifest,
-            )
+            try:
+                return self._run_impl(
+                    preset, output_dir, progress_callback, on_event=on_event,
+                    cancel_token=cancel_token, resume_manifest=resume_manifest,
+                    retry_failed_manifest=retry_failed_manifest,
+                )
+            finally:
+                self._source_cache.clear()
+                self._disk_cache.clear()
+                self._can_run_bindings.clear()
 
     def _run_impl(self, preset, output_dir,
             progress_callback: Callable[[int, int], None] | None = None,
@@ -2262,11 +2264,13 @@ class BatchRunner:
                     )
                 ).strip().lower()
                 reservation_stem = member.identity.stem
-                prior_data = (
-                    prior_data_entries.get(task_id) or {}
-                ).get('artifacts', {}).get('data') or {}
+                prior_entry = prior_data_entries.get(task_id) or {}
+                prior_data = prior_entry.get('artifacts', {}).get('data') or {}
                 prior_data_path = prior_data.get('path')
-                if prior_data_path:
+                if prior_data_path and can_source_facts_match(
+                    prior_entry.get('source') or {},
+                    self._group_member_source_facts(member, verify=True),
+                ):
                     reservation_stem = Path(prior_data_path).stem
                     conflict_policy = 'overwrite'
                 try:
@@ -2308,7 +2312,7 @@ class BatchRunner:
                         data_reservation.release()
                 items.append(item)
                 reporter.record(
-                    item, source_key, self._known_file_data(source_key),
+                    item, source_key, self._known_file_data(source_key), resumed_entry=entry,
                 )
                 if data_conflict_status == 'failed':
                     blocked.append(
@@ -2644,6 +2648,17 @@ class BatchRunner:
                     prior_group = prior_group_entries.get(group_id) or {}
                     prior_artifact = prior_group.get('artifact') or {}
                     prior_image_path = prior_artifact.get('path')
+                    if prior_image_path:
+                        prior_sources = {
+                            entry['task_id']: entry['source']
+                            for entry in prior_group.get('members', ())
+                        }
+                        group_can_match = all(can_source_facts_match(
+                            prior_sources.get(member.identity.task_id, {}),
+                            self._group_member_source_facts(member, verify=True),
+                        ) for member in group.members)
+                        if not group_can_match:
+                            prior_image_path = None
                     outcome = self._render_group(
                         group,
                         results,
@@ -3020,9 +3035,9 @@ class BatchRunner:
             source_path = (
                 getattr(fd, 'filepath', None) if fd is not None else None
             )
-            source_stat = source_file_facts(
-                source_path,
-                source_identity=slot['identity'].source_identity,
+            source_stat = self._task_source_facts(
+                slot['source_key'], fd, path=source_path, preset=preset,
+                source_identity=slot['identity'].source_identity, verify=True,
             )
             slot['resumed'] = _resume_if_auto_nfft_current(
                 find_resumable_entry(
@@ -3058,9 +3073,9 @@ class BatchRunner:
                     )
                     members.append(GroupMemberResumeFact(
                         task_id=member.identity.task_id,
-                        source=source_file_facts(
-                            source_path,
-                            source_identity=member.identity.source_identity,
+                        source=self._task_source_facts(
+                            slot['source_key'], fd, path=source_path, preset=preset,
+                            source_identity=member.identity.source_identity, verify=True,
                         ),
                     ))
                 group_slot['resumed'] = find_resumable_group(
@@ -3737,7 +3752,7 @@ class BatchRunner:
             )
 
             if resume_data is not None:
-                resumed_item = self._resume_item(
+                resumed = self._resume_item(
                     preset,
                     source_key,
                     signal_name,
@@ -3752,12 +3767,13 @@ class BatchRunner:
                         index, message='cancelled during resume checksum',
                     )
                     break
-                if resumed_item is not None:
+                if resumed is not None:
+                    resumed_item, resumed_entry = resumed
                     resumed_item.started_at = utc_now()
                     resumed_item.finished_at = resumed_item.started_at
                     items.append(resumed_item)
                     fd = self._known_file_data(source_key)
-                    reporter.record(resumed_item, source_key, fd)
+                    reporter.record(resumed_item, source_key, fd, resumed_entry=resumed_entry)
                     reporter.emit(BatchProgressEvent(
                         kind='task_resumed',
                         task_index=index,
@@ -4210,17 +4226,86 @@ class BatchRunner:
         )
         return (physical,)
 
-    def _group_member_source_facts(self, member: RenderTask) -> dict[str, Any]:
-        source_key = member.source_key
-        fd = self._known_file_data(source_key)
+    def _source_path_for_facts(self, source_key, fd):
         path = getattr(fd, 'filepath', None) if fd is not None else None
         if path in (None, ''):
             physical_key = self._physical_for_source(source_key)
             if physical_key is not None:
                 path = self._physical_paths.get(physical_key, physical_key)
-        return source_file_facts(
-            path,
-            source_identity=member.identity.source_identity,
+        return path
+
+    def _can_binding_fact(self, source_key, fd, sources, *, verify):
+        path = sources['path']
+        metadata = getattr(fd, 'source_metadata', {}) or {}
+        payload = metadata.get('dbc_binding')
+        source_kind = metadata.get('source_kind') or metadata.get('adapter_key')
+        suffix = Path(path).suffix.lower() if path else ''
+        if payload is None and source_kind not in {'blf', 'canoe_asc'}:
+            if suffix not in {'.blf', '.asc'} or source_kind:
+                return None
+            if suffix == '.asc':
+                if canonical_source_path(path) not in self._source_context.get('can_sources', {}):
+                    adapter = DEFAULT_SOURCE_ADAPTER_REGISTRY.adapter_for(path)
+                    if adapter.key != 'blf':
+                        return None
+
+        binding = CanDecodeBinding.from_payload(payload) if payload is not None else None
+        if binding is None and path and (fd is None or isinstance(fd, _LoadFailure)):
+            key = canonical_source_path(path)
+            if verify and key not in self._can_run_bindings:
+                selected = batch_can_source(path, self._source_context)
+                log_fingerprint = (sources['size'], sources['mtime_ns'])
+                if selected is not None and selected.fingerprint in (None, log_fingerprint):
+                    binding = self._verify_batch_can_binding(selected.binding)
+                self._can_run_bindings[key] = binding
+            else:
+                binding = self._can_run_bindings.get(key)
+
+        excluded = list(binding.excluded_keys) if binding is not None else []
+        return {
+            'source_id': source_key,
+            'path': path,
+            'size': sources['size'],
+            'mtime_ns': sources['mtime_ns'],
+            'sha256': binding.configuration_digest if binding is not None else None,
+            'excluded_keys': excluded,
+            'reason': '已排除冲突报文' if excluded else '',
+        }
+
+    @staticmethod
+    def _verify_batch_can_binding(binding):
+        observed = DataLoader.read_dbc_digests(None, binding.paths)
+        digests = tuple(observed.get(path) for path in binding.paths)
+        if any(digest is None or member.sha256 not in (None, digest)
+               for member, digest in zip(binding.members, digests)):
+            return None
+        return CanDecodeBinding.from_paths(binding.paths, binding.excluded_keys, sha256s=digests)
+
+    def _task_source_facts(self, source_key, fd=None, *, source_identity,
+                           preset=None, path=None, verify=False):
+        if fd is None:
+            fd = self._known_file_data(source_key)
+        if path in (None, ''):
+            path = self._source_path_for_facts(source_key, fd)
+        facts = source_file_facts(path, source_identity=source_identity)
+        target = self._can_binding_fact(source_key, fd, facts, verify=verify)
+        bindings = {'target': target} if target is not None else {}
+        rpm = getattr(preset, 'rpm_signal', None)
+        if getattr(preset, 'method', None) == 'order_time' and rpm and rpm[0] != source_key:
+            rpm_key = rpm[0]
+            rpm_fd = self._known_file_data(rpm_key)
+            rpm_path = self._source_path_for_facts(rpm_key, rpm_fd)
+            rpm_source = source_file_facts(rpm_path, source_identity=str(rpm_key))
+            rpm_binding = self._can_binding_fact(rpm_key, rpm_fd, rpm_source, verify=verify)
+            if rpm_binding is not None:
+                bindings['rpm'] = rpm_binding
+        if bindings:
+            facts['can_bindings'] = bindings
+        return facts
+
+    def _group_member_source_facts(self, member: RenderTask, *, verify=False) -> dict[str, Any]:
+        return self._task_source_facts(
+            member.source_key, source_identity=member.identity.source_identity, verify=verify,
         )
 
     @staticmethod
@@ -4239,7 +4324,7 @@ class BatchRunner:
                     not isinstance(value, int) or isinstance(value, bool)
                 ):
                     return False
-        return all(
+        return can_source_facts_match(previous, current) and all(
             previous[key] == current[key]
             for key in ('identity', 'size', 'mtime_ns')
         )
@@ -4294,9 +4379,9 @@ class BatchRunner:
                     strict=False,
                 )
             )
-            current_source = source_file_facts(
-                allowed_paths[canonical_path],
-                source_identity=current_identity,
+            current_source = self._task_source_facts(
+                source_id, path=allowed_paths[canonical_path],
+                source_identity=current_identity, preset=preset, verify=True,
             )
             if not self._strict_source_facts_match(source, current_source):
                 return []
@@ -4337,7 +4422,7 @@ class BatchRunner:
 
         if manifest is None:
             return None
-        current_source = self._group_member_source_facts(member)
+        current_source = self._group_member_source_facts(member, verify=True)
         candidates = [
             entry for entry in manifest.get('entries', ())
             if entry.get('task_id') == member.identity.task_id
@@ -4419,7 +4504,7 @@ class BatchRunner:
             members = tuple(
                 GroupMemberResumeFact(
                     task_id=member.identity.task_id,
-                    source=self._group_member_source_facts(member),
+                    source=self._group_member_source_facts(member, verify=True),
                 )
                 for member in group.members
             )
@@ -4758,6 +4843,9 @@ class BatchRunner:
         for source in sources:
             self._source_cache[source.source_id] = source
             self._source_locators.setdefault(source.source_id, physical_key)
+            payload = source.file_data.source_metadata.get('dbc_binding')
+            if payload is not None:
+                self._can_run_bindings[canonical_source_path(raw_path)] = CanDecodeBinding.from_payload(payload)
         return sources
 
     def _evict_physical(self, physical_key: str) -> None:
@@ -5578,15 +5666,10 @@ class BatchRunner:
         for member in group.members:
             source_key = member.source_key
             fd = self._known_file_data(source_key)
-            path = getattr(fd, 'filepath', None) if fd is not None else None
-            if path in (None, ''):
-                physical_key = self._physical_for_source(source_key)
-                if physical_key is not None:
-                    path = self._physical_paths.get(physical_key, physical_key)
             members.append({
                 'task_id': member.identity.task_id,
-                'source': source_file_facts(
-                    path,
+                'source': self._task_source_facts(
+                    source_key, fd,
                     source_identity=member.identity.source_identity,
                 ),
             })
@@ -6522,9 +6605,9 @@ class BatchRunner:
                 )
             else:
                 continue
-            current_source = source_file_facts(
-                source_path,
-                source_identity=identity.source_identity,
+            current_source = self._task_source_facts(
+                source_key, fd, path=source_path, preset=preset,
+                source_identity=identity.source_identity, verify=True,
             )
             matched = _resume_if_auto_nfft_current(
                 find_resumable_entry(
@@ -6547,7 +6630,7 @@ class BatchRunner:
             artifacts = dict(matched.get('artifacts') or {})
             data = artifacts.get('data') or {}
             image = artifacts.get('image') or {}
-            return BatchItemResult(
+            item = BatchItemResult(
                 method=preset.method,
                 file_id=source_key,
                 file_name=str(
@@ -6575,6 +6658,7 @@ class BatchRunner:
                 degraded_reason=str(matched.get('degraded_reason') or ''),
                 artifact_facts=artifacts,
             )
+            return item, matched
         return None
 
     # ---- batch_compute compatibility aliases -----------------------------

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from mf4_analyzer.io.source_adapters import (
-    AdapterAvailability, SourceDescriptor, canonical_source_path,
+    AdapterAvailability, SourceDescriptor, batch_can_source, canonical_source_path,
 )
 from mf4_analyzer.ui.drawers.batch.sheet import BatchSheet
 from mf4_analyzer.ui.main_window._project_io_mixin import ProjectIOMixin
@@ -15,8 +15,7 @@ from mf4_analyzer.ui.main_window._project_io_mixin import ProjectIOMixin
 from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
 
 def _ready_if_dbc(path, context=None):
-    ctx = dict(context or {})
-    if ctx.get("dbc_paths"):
+    if batch_can_source(path, context) is not None:
         return AdapterAvailability("ready", "")
     return AdapterAvailability(
         "limited",
@@ -26,6 +25,7 @@ def _ready_if_dbc(path, context=None):
 
 
 def _probe_ok(path, *, context=None):
+    selection = batch_can_source(path, context)
     return (SourceDescriptor(
         source_id="blf-1",
         source_path=str(path),
@@ -36,7 +36,7 @@ def _probe_ok(path, *, context=None):
         fs=None,
         metadata={
             "adapter_key": "blf",
-            "dbc_paths": list((context or {}).get("dbc_paths", ())),
+            "dbc_paths": list(selection.binding.paths) if selection else [],
         },
     ),)
 
@@ -284,6 +284,186 @@ def test_batch_canoe_asc_cancel_keeps_tabular_asc(qtbot, tmp_path, monkeypatch):
     assert "已取消 CAN 日志的 DBC 选择" in sheet._last_toast_text
 
 
+def _conflicting_dbc_pair(tmp_path):
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    from tests._helpers.blf_factory import write_two_message_dbc
+
+    dbc_dir = tmp_path / "dbcs"
+    dbc_dir.mkdir()
+    bus = write_two_message_dbc(dbc_dir / "bus.dbc")
+    rival = dbc_dir / "rival.dbc"
+    rival.write_text('VERSION ""\n\nBU_: ECU\n\nBO_ 291 Rival: 8 ECU\n'
+                     ' SG_ R : 0|8@1+ (10,0) [0|0] "mm" ECU\n', encoding="ascii")
+    return str(bus), str(rival)
+
+
+@pytest.mark.parametrize("extension", ["blf", "asc"])
+def test_real_can_batch_preserves_conflict_skip_in_preview_and_export(
+    qtbot, tmp_path, monkeypatch, extension,
+):
+    from dataclasses import replace
+
+    import numpy as np
+    import pandas as pd
+
+    from mf4_analyzer.batch import AnalysisPreset, BatchOutput
+    from mf4_analyzer.batch_manifest import load_batch_manifest
+    from mf4_analyzer.blf_dbc_choice import DbcChoice
+    from mf4_analyzer.io import source_adapters
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.blf_factory import write_sample_asc, write_sample_blf
+
+    pair = _conflicting_dbc_pair(tmp_path)
+    writer = write_sample_blf if extension == "blf" else write_sample_asc
+    path = writer(tmp_path / f"capture.{extension}", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    sheet = BatchSheet(window, files={})
+    qtbot.addWidget(sheet)
+    dialog = stub_dbc_dialog(monkeypatch, window, list(pair),
+                             DbcChoice("open", pair, skip_conflicts=True))
+    errors = []
+    monkeypatch.setattr(window, "_show_async_import_error", errors.append)
+    intake_calls, adapter_calls = [], []
+    intake_broker, adapter_broker = sheet._dbc_imports.broker, source_adapters.run_import
+
+    def trace_intake(method, path, **kwargs):
+        intake_calls.append(method)
+        return intake_broker(method, path, **kwargs)
+
+    def trace_adapter(method, path, **kwargs):
+        adapter_calls.append(method)
+        return adapter_broker(method, path, **kwargs)
+
+    sheet._dbc_imports.broker = trace_intake
+    monkeypatch.setattr(source_adapters, "run_import", trace_adapter)
+
+    sheet._add_disk_paths_with_blf_context([str(path)])
+    files = sheet._input_panel._file_list
+    qtbot.waitUntil(
+        lambda: not sheet._dbc_imports.busy and not files.has_pending_probe(),
+        timeout=15000,
+    )
+
+    assert not errors
+    assert dialog.view(1, "rival.dbc").skip_count == 1
+    assert files.loaded_disk_paths() == (canonical_source_path(path),), files.row_state(str(path))
+    (row,) = files.loaded_rows()
+    assert row.channels == {"Speed"}
+    preset = replace(
+        AnalysisPreset.free_config(
+            name="Conflict skip", method="time", target_signals=("Speed",),
+            outputs=BatchOutput(export_data=True, export_image=False),
+        ),
+        source_ids=(row.source_id,), source_paths=(row.path,),
+    )
+    runner = sheet._make_runner()
+    preview = runner.plan_render_tasks(preset)
+    assert [(task.source_key, task.channel) for task in preview] == [(row.source_id, "Speed")]
+    batch = runner.run(preset, tmp_path / "out")
+    (item,) = batch.items
+    assert item.status == "done", item.message
+    (entry,) = load_batch_manifest(batch.manifest_path)["entries"]
+    assert entry["channel_unit"] == "km/h"
+    assert entry["source"]["can_bindings"]["target"]["excluded_keys"] == [0x123]
+    trace = pd.read_csv(item.data_path)
+    assert trace.columns.tolist() == ["time_s", "series", "value"]
+    assert trace["series"].unique().tolist() == ["original"]
+    finite = trace["value"].notna()
+    assert trace.loc[finite, "value"].tolist() == [20, 21, 22, 23, 24]
+    assert trace.loc[finite, "time_s"].iloc[0] == pytest.approx(0.05)
+    np.testing.assert_allclose(np.diff(trace.loc[finite, "time_s"]), 0.1, atol=1e-7)
+    assert intake_calls == ["scan_can_log", "probe_can_summary", "probe_can_summary"]
+    assert adapter_calls == ["load_can_log"]
+
+
+@pytest.mark.parametrize("action", ["individual", "batch", "cancel_first"])
+def test_batch_can_choices_stay_with_each_log(qtbot, tmp_path, monkeypatch, action):
+    from mf4_analyzer.blf_dbc_choice import DbcChoice
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.blf_factory import write_sample_asc, write_sample_blf
+
+    pair = _conflicting_dbc_pair(tmp_path)
+    blf = write_sample_blf(tmp_path / "capture.blf", n=5)
+    asc = write_sample_asc(tmp_path / "capture.asc", n=5)
+    table = tmp_path / "table.csv"
+    table.write_text("Time,Other\n0,1\n0.1,2\n", encoding="ascii")
+    window = MainWindow()
+    qtbot.addWidget(window)
+    sheet = BatchSheet(window, files={})
+    qtbot.addWidget(sheet)
+    picks = []
+    batch_action = "individual" if action == "cancel_first" else action
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: batch_action)
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: picks.append(path) or list(pair))
+    skip = DbcChoice("open", pair, skip_conflicts=True)
+    answers = {
+        "individual": (list(pair), skip, [pair[0]]),
+        "batch": (skip, [pair[0]]),
+        "cancel_first": (None, [pair[0]]),
+    }
+    dialogs = stub_dbc_dialog(monkeypatch, window, *answers[action])
+
+    sheet._add_disk_paths_with_blf_context([str(blf), str(table), str(asc)])
+    files = sheet._input_panel._file_list
+    qtbot.waitUntil(lambda: not sheet._dbc_imports.busy and not files.has_pending_probe(), timeout=15000)
+
+    by_path = {row.path: row for row in files.loaded_rows()}
+    asc_key, table_key, blf_key = map(canonical_source_path, (asc, table, blf))
+    assert by_path[table_key].channels == {"Other"}
+    assert by_path[asc_key].channels == {"EngineSpeed", "Throttle", "Speed"}
+    bindings = sheet._source_context["can_sources"]
+    assert bindings[asc_key].binding.excluded_keys == ()
+    assert bindings[asc_key].binding.paths == (pair[0],)
+    assert (blf_key in by_path) == (action != "cancel_first")
+    if action != "cancel_first":
+        assert by_path[blf_key].channels == {"Speed"}
+        assert bindings[blf_key].binding.excluded_keys == (0x123,)
+    assert not dialogs.answers
+    if action == "batch":
+        assert picks == [blf]
+        assert dialogs.view(1, "rival.dbc").skip_count == 1
+    else:
+        assert not picks
+
+
+def test_readded_can_row_ignores_the_previous_dbc_probe(qtbot, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    sheet = BatchSheet(None, files={})
+    qtbot.addWidget(sheet)
+    path = tmp_path / "capture.blf"
+    path.write_bytes(b"fixture")
+    key = canonical_source_path(path)
+    file_list = sheet._input_panel._file_list
+    pending = []
+    file_list._pool = SimpleNamespace(start=pending.append)
+    monkeypatch.setattr(file_list._source_registry, "availability_for", _ready_if_dbc)
+
+    supplied = []
+
+    def probe(path, *, context):
+        binding = batch_can_source(path, context).binding
+        supplied.append(Path(binding.paths[0]).stem)
+        return frozenset({supplied[-1]})
+
+    monkeypatch.setattr(file_list._source_registry, "probe_sources", probe)
+    for name in ("old", "new"):
+        file_list.set_source_context({"dbc_paths": [str(tmp_path / f"{name}.dbc")]})
+        file_list.add_disk_path(str(path))
+        file_list._start_probe(key)
+        if name == "old":
+            file_list.remove_path(key)
+
+    old, new = pending
+    new.run()
+    old.run()
+    assert supplied == ["new", "old"]
+    (row,) = file_list.loaded_rows()
+    assert row.channels == {"new"}
+
+
 @pytest.mark.parametrize('entry', ['disk', 'files', 'sources'])
 def test_real_parent_dbc_intake_resumes_after_supervisor(qtbot, tmp_path, monkeypatch, entry):
     from threading import Event
@@ -345,7 +525,7 @@ def test_real_parent_dbc_intake_resumes_after_supervisor(qtbot, tmp_path, monkey
         disk_paths = (canonical_source_path(path),)
         qtbot.waitUntil(lambda: sheet._input_panel._file_list.loaded_disk_paths() == disk_paths)
         assert calls == ['scan_can_log', 'probe_can_summary']
-        assert sheet._source_context['dbc_paths'] == [dbc]
+        assert sheet._source_context['can_sources'][disk_paths[0]].binding.paths == (dbc,)
     finally:
         release.set()
         qtbot.waitUntil(lambda: not sheet._dbc_imports.busy)

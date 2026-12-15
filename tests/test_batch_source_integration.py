@@ -223,6 +223,207 @@ def test_live_source_id_with_parallel_path_never_reloads_physical_file(tmp_path)
     ]
 
 
+def test_can_batch_resume_revalidates_dbc_and_only_recomputes_changed_source(tmp_path):
+    import copy
+    import os
+
+    from mf4_analyzer.batch_manifest import load_batch_manifest
+    from mf4_analyzer.io.can_binding import CanDecodeBinding, valid_dbc_sha256
+    from mf4_analyzer.io.source_adapters import (
+        DEFAULT_SOURCE_ADAPTER_REGISTRY, BatchCanSource, canonical_source_path,
+    )
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    dbc = write_two_message_dbc(tmp_path / "source.dbc")
+    blf = write_sample_blf(tmp_path / "source.blf")
+    table = tmp_path / "source.csv"
+    table.write_text("Time,Speed\n0,9\n0.1,10\n", encoding="ascii")
+    registry = DEFAULT_SOURCE_ADAPTER_REGISTRY
+    scope_path = canonical_source_path(blf)
+    table_source, = registry.probe_sources(table)
+    preset = AnalysisPreset.free_config(
+        name="CAN resume", method="time", target_signals=("Speed",),
+        outputs=BatchOutput(export_data=True, export_image=False, resume_policy="manifest"),
+    )
+
+    def capture():
+        (descriptor,) = registry.probe_sources(blf, context={"dbc_paths": [str(dbc)]})
+        binding = CanDecodeBinding.from_payload(descriptor.metadata["dbc_binding"])
+        return descriptor, binding
+
+    def runner_for(binding, files=None):
+        context = {"can_sources": {scope_path: BatchCanSource(binding)}}
+        return BatchRunner(files or {}, source_context=context)
+
+    def run(descriptor, runner, manifest=None, *, output="out"):
+        ordered = (descriptor, table_source)
+        runner.seed_source_channels({source.source_id: source.channel_names for source in ordered})
+        scoped = replace(preset, source_ids=tuple(source.source_id for source in ordered),
+                         source_paths=tuple(source.source_path for source in ordered))
+        result = runner.run(scoped, tmp_path / output, resume_manifest=manifest)
+        return {item.file_id: item for item in result.items}, load_batch_manifest(result.manifest_path)
+
+    descriptor, original = capture()
+    disk_runner = runner_for(original)
+    first, manifest = run(descriptor, disk_runner)
+    assert {item.status for item in first.values()} == {"done"}
+    by_id = {entry["source_id"]: entry for entry in manifest["entries"]}
+    evidence = by_id[descriptor.source_id]["source"]["can_bindings"]["target"]
+    assert valid_dbc_sha256(evidence["sha256"])
+    assert by_id[descriptor.source_id]["channel_unit"] == "km/h"
+    assert "can_bindings" not in by_id[table_source.source_id]["source"]
+    unchanged, unchanged_manifest = run(descriptor, disk_runner, manifest)
+    assert {item.status for item in unchanged.values()} == {"resumed"}
+    unchanged_can = next(entry for entry in unchanged_manifest["entries"]
+                         if entry["source_id"] == descriptor.source_id)
+    assert unchanged_can["channel_unit"] == "km/h"
+
+    old_manifest = copy.deepcopy(manifest)
+    old_can = next(entry for entry in old_manifest["entries"] if entry["source_id"] == descriptor.source_id)
+    old_can["source"].pop("can_bindings")
+    old_results, _ = run(descriptor, disk_runner, old_manifest)
+    assert old_results[descriptor.source_id].status == "done"
+    assert old_results[table_source.source_id].status == "resumed"
+
+    before_bytes = Path(first[descriptor.source_id].data_path).read_bytes()
+    (live,) = registry.load_sources(blf, context={"dbc_binding": original})
+    live_runner = runner_for(original, files={live.source_id: live.file_data})
+    live_first, live_manifest = run(descriptor, live_runner, output="live")
+    assert live_first[descriptor.source_id].status == "done"
+    original_stat = dbc.stat()
+    previous_contents = dbc.read_bytes()
+    modified = previous_contents.replace(b"(0.01,", b"(0.02,")
+    assert modified != previous_contents
+    dbc.write_bytes(modified)
+    os.utime(dbc, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+    assert dbc.stat().st_size == original_stat.st_size
+    assert dbc.stat().st_mtime_ns == original_stat.st_mtime_ns
+    stale, _ = run(descriptor, disk_runner, manifest)
+    assert stale[descriptor.source_id].status == "failed"
+    assert f"DBC「{dbc.name}」已变化" in stale[descriptor.source_id].message
+    assert stale[table_source.source_id].status == "resumed"
+    live_resumed, _ = run(descriptor, live_runner, live_manifest, output="live")
+    assert live_resumed[descriptor.source_id].status == "resumed"
+    assert Path(live_resumed[descriptor.source_id].data_path).read_bytes() == before_bytes
+
+    new_descriptor, new_binding = capture()
+    assert new_descriptor.source_id == descriptor.source_id
+    updated, fresh_manifest = run(new_descriptor, runner_for(new_binding), manifest)
+    assert updated[descriptor.source_id].status == "done"
+    assert updated[table_source.source_id].status == "resumed"
+    data = pd.read_csv(updated[descriptor.source_id].data_path)
+    assert data["value"].dropna().iloc[0] == 40.0
+    assert Path(first[descriptor.source_id].data_path).read_bytes() == before_bytes
+    new_evidence = next(entry for entry in fresh_manifest["entries"]
+                        if entry["source_id"] == descriptor.source_id)["source"]["can_bindings"]["target"]
+    assert new_evidence["sha256"] != evidence["sha256"]
+
+
+def test_order_batch_resume_requires_the_paired_can_rpm_binding(tmp_path):
+    from struct import pack
+
+    from mf4_analyzer.batch_manifest import load_batch_manifest
+    from mf4_analyzer.io.can_binding import CanDecodeBinding
+    from mf4_analyzer.io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY
+    from tests._helpers.blf_factory import speed_payload, write_raw_blf, write_two_message_dbc
+
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    target = _file_data(tmp_path / "target.csv", ("signal",), time=0.1 + np.arange(60) / 100)
+    target.data.to_csv(target.filepath, index=False)
+    rpm_dbc = write_two_message_dbc(tmp_path / "rpm.dbc")
+    frames = []
+    for index in range(75):
+        time = 1.0 + index / 100
+        engine = pack("<H", 4000 + index) + bytes(6)
+        frames.append((0x123, engine, time))
+        frames.append((0x100, speed_payload(), time + 0.005))
+    rpm_log = write_raw_blf(tmp_path / "rpm.blf", frames=frames)
+    registry = DEFAULT_SOURCE_ADAPTER_REGISTRY
+    (speed,) = registry.probe_sources(rpm_log, context={"dbc_paths": [str(rpm_dbc)]})
+    preset = AnalysisPreset.from_current_single(
+        name="order with CAN RPM", method="order_time", signal=("target", "signal"),
+        rpm_signal=(speed.source_id, "EngineSpeed"),
+        params={"nfft": 64, "samples_per_rev": 32, "max_order": 2.0,
+                "order_res": 0.5, "time_res": 0.1},
+        outputs=BatchOutput(export_data=True, export_image=False, resume_policy="manifest"),
+    )
+    preset = replace(preset, source_ids=(speed.source_id,), source_paths=(str(rpm_log),))
+
+    def run(binding, resume=None):
+        runner = BatchRunner({"target": target}, source_context={"dbc_binding": binding})
+        runner.seed_source_channels({speed.source_id: speed.channel_names})
+        return runner.run(preset, tmp_path / "out", resume_manifest=resume)
+
+    original = CanDecodeBinding.from_payload(speed.metadata["dbc_binding"])
+    first = run(original)
+    (item,) = first.items
+    assert item.status == "done", item.message
+    manifest = load_batch_manifest(first.manifest_path)
+    (entry,) = manifest["entries"]
+    assert set(entry["source"]["can_bindings"]) == {"rpm"}
+    assert entry["source"]["can_bindings"]["rpm"]["sha256"] == original.configuration_digest
+    (resumed,) = run(original, manifest).items
+    assert resumed.status == "resumed", resumed.message
+
+    changed = CanDecodeBinding.from_paths(original.paths, (0x100,),
+                                         sha256s=tuple(member.sha256 for member in original.members))
+    (updated,) = run(changed, manifest).items
+    assert updated.status == "done", updated.message
+    assert updated.data_path != item.data_path
+
+
+def test_grouped_can_recompute_keeps_previous_table_and_image(tmp_path):
+    from mf4_analyzer.io.can_binding import CanDecodeBinding
+    from mf4_analyzer.io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY, BatchCanSource
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    pytest.importorskip("PyQt5")
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "can.blf")
+    table = tmp_path / "table.csv"
+    table.write_text("Time,Speed\n0,9\n0.1,10\n", encoding="ascii")
+    registry = DEFAULT_SOURCE_ADAPTER_REGISTRY
+    (can,) = registry.probe_sources(blf, context={"dbc_paths": [str(dbc)]})
+    (csv,) = registry.probe_sources(table)
+    base = AnalysisPreset.free_config(
+        name="Grouped CAN resume", method="time", target_signals=("Speed",),
+        params={"render_group_by": "channel"},
+        outputs=BatchOutput(export_data=True, export_image=True, image_size="custom",
+                            image_width=960, image_height=540, resume_policy="manifest"),
+    )
+    preset = replace(base, source_ids=(can.source_id, csv.source_id),
+                     source_paths=(can.source_path, csv.source_path))
+
+    def run(binding, manifest=None):
+        runner = BatchRunner({}, source_context={"can_sources": {can.source_path: BatchCanSource(binding)}})
+        runner.seed_source_channels({can.source_id: can.channel_names, csv.source_id: csv.channel_names})
+        result = runner.run(preset, tmp_path / "out", resume_manifest=manifest)
+        assert result.status == "done", result.blocked
+        items = {item.file_id: item for item in result.items}
+        (group,) = result.render_groups
+        return result.manifest_path, items, group
+
+    before = CanDecodeBinding.from_payload(can.metadata["dbc_binding"])
+    first_manifest, first_items, first_group = run(before)
+    assert first_group.status == "done", first_group.message
+    old_can = Path(first_items[can.source_id].data_path)
+    old_image = Path(first_group.image_path)
+    old_bytes = {path: path.read_bytes() for path in (old_can, old_image)}
+
+    after = replace(before, excluded_keys=(0x123,))
+    _, next_items, next_group = run(after, first_manifest)
+    assert next_group.status == "done", next_group.message
+    assert Path(next_items[can.source_id].data_path) != old_can
+    assert Path(next_group.image_path) != old_image
+    assert next_items[csv.source_id].data_path == first_items[csv.source_id].data_path
+    assert {path: path.read_bytes() for path in old_bytes} == old_bytes
+
+
 def test_source_paths_expand_explicit_signals_across_all_logical_sources(tmp_path):
     physical_path = tmp_path / "path-only-groups.hdf"
     registry = _Registry({

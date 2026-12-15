@@ -16,6 +16,7 @@ import numpy as np
 
 from .app_meta import APP_VERSION
 from .batch_output import atomic_write
+from .io.can_binding import valid_dbc_sha256
 from .signal.analysis_defaults import AUTO_NFFT_POLICY_VERSION
 
 
@@ -627,7 +628,21 @@ def _source_stat_matches(previous: Mapping, current: Mapping) -> bool:
             continue
         if current.get(key) != prior_value:
             return False
-    return True
+    return can_source_facts_match(previous, current)
+
+
+def can_source_facts_match(previous: Mapping, current: Mapping) -> bool:
+    """CAN results require matching decode evidence for every participating source."""
+    if "can_bindings" not in previous and "can_bindings" not in current:
+        return True
+    old = previous.get("can_bindings")
+    new = current.get("can_bindings")
+    return (
+        isinstance(old, Mapping) and isinstance(new, Mapping) and bool(new)
+        and all(isinstance(fact, Mapping) and valid_dbc_sha256(fact.get("sha256"))
+                for fact in new.values())
+        and old == new
+    )
 
 
 def _artifact_matches(
@@ -823,7 +838,7 @@ def find_resumable_group(
             if any(
                 previous_source[key] != current.source[key]
                 for key in ("identity", "size", "mtime_ns")
-            ):
+            ) or not can_source_facts_match(previous_source, current.source):
                 return None
             member_entry = entries_by_task.get(current.task_id)
             if not auto_nfft_policy_is_current(

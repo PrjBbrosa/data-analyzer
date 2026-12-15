@@ -16,7 +16,6 @@ Two widgets:
 """
 from __future__ import annotations
 from functools import partial
-from ....ui_kit.qt_lifecycle import as_weak_callable
 
 import math
 import os
@@ -117,17 +116,18 @@ class _TargetStack(QStackedWidget):
 class _ProbeSignals(QObject):
     """Signal carrier for ``_ProbeRunnable``; lives on the UI thread."""
 
-    finished = pyqtSignal(str, object)   # (path, descriptors_or_legacy_channels)
-    failed = pyqtSignal(str, str)        # (path, error_msg)
+    finished = pyqtSignal(str, object, object)  # (path, token, descriptors)
+    failed = pyqtSignal(str, object, str)       # (path, token, error_msg)
 
 
 class _ProbeRunnable(QRunnable):
     """Probe logical source descriptors on a thread-pool worker."""
 
-    def __init__(self, path: str, probe_fn) -> None:
+    def __init__(self, path: str, probe_fn, token) -> None:
         super().__init__()
         self._path = path
         self._probe_fn = probe_fn
+        self._token = token
         self.signals = _ProbeSignals()
 
     def run(self) -> None:  # noqa: D401 (Qt naming)
@@ -141,9 +141,9 @@ class _ProbeRunnable(QRunnable):
             else:
                 hint = "请检查文件后重新添加，悬停可查看原因。"
             msg = f"{hint}\n{type(exc).__name__}: {exc}"
-            self.signals.failed.emit(self._path, msg)
+            self.signals.failed.emit(self._path, self._token, msg)
             return
-        self.signals.finished.emit(self._path, result)
+        self.signals.finished.emit(self._path, self._token, result)
 
 
 def _default_probe_signals_for(
@@ -173,7 +173,7 @@ class _FileRow:
     __slots__ = (
         "source_id", "path", "group_id", "display_name", "state", "fid",
         "channels", "units", "metadata", "availability", "probe_cost",
-        "error", "label", "_item",
+        "error", "label", "_item", "probe_token",
     )
 
     def __init__(
@@ -205,6 +205,7 @@ class _FileRow:
         self.probe_cost = str(probe_cost or "")
         self.error = error
         self.label = ""
+        self.probe_token = None
         self._item: QListWidgetItem | None = None
 
 
@@ -362,9 +363,7 @@ class FileListWidget(QWidget):
         )
         self._source_context = dict(source_context or {})
 
-        self._probe_signals_for = lambda path: self._source_registry.probe_sources(
-            path, context=self._source_context,
-        )
+        self._probe_signals_for = None
         self._pool = QThreadPool.globalInstance()
         # Optional BatchSheet hook: resolve BLF/DBC before add_disk_path.
         self._disk_paths_handler = None
@@ -437,14 +436,6 @@ class FileListWidget(QWidget):
     def set_source_context(self, source_context: dict | None) -> None:
         """Replace probe/availability context (e.g. BLF ``dbc_paths``)."""
         self._source_context = dict(source_context or {})
-        # Hold the probe helper weakly: a plain lambda here is a self-cycle
-        # that outlives the C++ side under parentless pytest-qt teardown.
-        self._probe_signals_for = as_weak_callable(self._probe_signals_with_context)
-
-    def _probe_signals_with_context(self, path):
-        return self._source_registry.probe_sources(
-            path, context=self._source_context,
-        )
 
     def set_disk_paths_handler(self, handler) -> None:
         """Optional ``handler(list[str])`` invoked instead of bare disk adds."""
@@ -658,10 +649,26 @@ class FileListWidget(QWidget):
         self.stateChanged.emit(path, STATE_PROBING)
         self._after_change()
 
-        runnable = _ProbeRunnable(path, self._probe_signals_for)
-        runnable.signals.finished.connect(self._on_probe_finished)
-        runnable.signals.failed.connect(self._on_probe_failed)
+        row.probe_token = object()
+        probe = self._probe_signals_for or partial(
+            self._source_registry.probe_sources, context=self._source_context,
+        )
+        runnable = _ProbeRunnable(path, probe, row.probe_token)
+        runnable.signals.finished.connect(self._on_current_probe_finished)
+        runnable.signals.failed.connect(self._on_current_probe_failed)
         self._pool.start(runnable)
+
+    def _on_current_probe_finished(self, path, token, channels) -> None:
+        row = self._row_for_path(path)
+        if row is not None and row.probe_token is token:
+            row.probe_token = None
+            self._on_probe_finished(path, channels)
+
+    def _on_current_probe_failed(self, path, token, error) -> None:
+        row = self._row_for_path(path)
+        if row is not None and row.probe_token is token:
+            row.probe_token = None
+            self._on_probe_failed(path, error)
 
     def _on_probe_finished(self, path: str, channels) -> None:
         row_key = next(

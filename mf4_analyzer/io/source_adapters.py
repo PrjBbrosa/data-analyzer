@@ -25,10 +25,12 @@ import math
 import os
 from pathlib import Path
 import sys
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 import numpy as np
 
+from .can_binding import CanDecodeBinding, resolve_can_binding
+from .can_columns import file_fingerprint
 from .channel_frame import (
     frame_column_names,
     frame_get_column,
@@ -46,6 +48,9 @@ from .loader import (
     assign_mf4_public_signal_names,
     unique_mdf_channel_locations,
 )
+
+if TYPE_CHECKING:
+    from .blf_format import BlfDbcProbe
 
 
 class UnsupportedSourceFormatError(ValueError):
@@ -239,6 +244,29 @@ def optional_native_import_message(package: str, *, adapter_key: str) -> str:
 def canonical_source_path(path: os.PathLike[str] | str) -> str:
     """Return the canonical physical-path identity used by every adapter."""
     return os.path.normcase(os.path.realpath(os.path.abspath(os.fspath(path))))
+
+
+@dataclass(frozen=True)
+class BatchCanSource:
+    """A confirmed decode binding and the probe of the same on-disk log."""
+
+    binding: CanDecodeBinding
+    probe: BlfDbcProbe | None = None
+    fingerprint: tuple[int, int] | None = None
+
+
+def batch_can_source(path, context: Mapping[str, object] | None) -> BatchCanSource | None:
+    context = context or {}
+    if "can_sources" in context:
+        selected = context["can_sources"].get(canonical_source_path(path))
+        if selected is not None and not isinstance(selected, BatchCanSource):
+            raise TypeError("CAN 来源配置必须包含经确认的 DBC 绑定")
+        return selected
+    binding = resolve_can_binding(
+        context.get("dbc_paths"), context.get("dbc_excluded_keys"),
+        dbc_binding=context.get("dbc_binding"),
+    )
+    return BatchCanSource(binding) if binding is not None else None
 
 
 def stable_source_id(adapter_key: str, source_path: str, group_id: str) -> str:
@@ -615,8 +643,15 @@ def _probe_blf(
     adapter: "SourceAdapter",
     context: Mapping[str, object],
 ) -> tuple[SourceDescriptor, ...]:
-    dbc_paths = tuple(str(item) for item in context.get("dbc_paths", ()) if item)
-    result = run_import("probe_blf_dbc", path, kwargs={"dbc_paths": list(dbc_paths)})
+    selection = batch_can_source(path, context)
+    if selection is None:
+        raise SourceUnavailableError("CAN 日志需要已确认的 DBC 解码配置。")
+    result = selection.probe
+    if result is not None and selection.fingerprint is not None:
+        if file_fingerprint(path) != selection.fingerprint:
+            raise SourceUnavailableError("CAN 日志已变化，请重新添加并匹配 DBC。")
+    else:
+        result = run_import("probe_blf_dbc", path, kwargs=_can_broker_kwargs(selection))
     if not result.is_match:
         raise ValueError("CAN 日志与所选 DBC 不匹配，无法生成信号级来源")
     canonical = canonical_source_path(path)
@@ -625,6 +660,7 @@ def _probe_blf(
     source_kind = (
         "canoe_asc" if Path(path).suffix.lower() == ".asc" else "blf"
     )
+    binding = getattr(result, "dbc_binding", None) or selection.binding
     return (SourceDescriptor(
         source_id=stable_source_id(adapter.key, canonical, group_id),
         source_path=canonical,
@@ -637,11 +673,21 @@ def _probe_blf(
             "adapter_key": adapter.key,
             "probe_cost": adapter.probe_cost,
             "source_kind": source_kind,
-            "dbc_paths": dbc_paths,
+            "dbc_paths": binding.paths,
+            "dbc_binding": binding.to_payload(),
             "dbc_strength": str(result.strength),
             "decoded_signal_count": len(names),
         },
     ),)
+
+
+def _can_broker_kwargs(selection: BatchCanSource | None) -> dict:
+    if selection is None:
+        return {"dbc_paths": []}
+    binding = selection.binding
+    if binding.excluded_keys or any(member.sha256 is not None for member in binding.members):
+        return {"dbc_binding": binding.to_payload()}
+    return {"dbc_paths": list(binding.paths)}
 
 
 @dataclass(frozen=True)
@@ -737,12 +783,20 @@ class SourceAdapter:
             )
         return AdapterAvailability("ready")
 
-    def _require_ready(self, context: Mapping[str, object] | None) -> dict:
+    def _require_ready(self, path, context: Mapping[str, object] | None) -> dict:
         normalized = dict(context or {})
-        availability = self.availability(normalized)
+        availability = self.availability(self._availability_context(path, normalized))
         if not availability.is_ready:
             raise SourceUnavailableError(availability.reason)
         return normalized
+
+    def _availability_context(self, path, context):
+        if self.key != "blf" or not context:
+            return context
+        if "can_sources" not in context and not context.get("dbc_binding"):
+            return context
+        selection = batch_can_source(path, context)
+        return {**context, "dbc_paths": selection.binding.paths if selection else ()}
 
     def probe_sources(
         self,
@@ -750,7 +804,7 @@ class SourceAdapter:
         *,
         context: Mapping[str, object] | None = None,
     ) -> tuple[SourceDescriptor, ...]:
-        normalized = self._require_ready(context)
+        normalized = self._require_ready(path, context)
         text_path = os.fspath(path)
         if self.key == "mdf":
             try:
@@ -781,12 +835,19 @@ class SourceAdapter:
         *,
         context: Mapping[str, object] | None = None,
     ) -> tuple[LoadedSource, ...]:
-        normalized = self._require_ready(context)
+        normalized = self._require_ready(path, context)
         text_path = os.fspath(path)
         # Explicit module-level broker seam for callers/tests. Production
         # always isolates parsing; no patched-loader detection or fallback.
-        kwargs = {"dbc_paths": list(normalized.get("dbc_paths", ()))} if self.key == "blf" else {}
-        result = run_import(self.loader_name, text_path, kwargs=kwargs)
+        method = self.loader_name
+        kwargs = {}
+        if self.key == "blf":
+            selection = batch_can_source(text_path, normalized)
+            kwargs = _can_broker_kwargs(selection)
+            if selection is not None and selection.fingerprint is not None:
+                method = "load_can_log"
+                kwargs["fingerprint"] = selection.fingerprint
+        result = run_import(method, text_path, kwargs=kwargs)
         if self.return_shape == "groups":
             return self._loaded_groups(text_path, result)
         return (self._loaded_single(text_path, result),)
@@ -888,6 +949,11 @@ class SourceAdapter:
             source_metadata = dict(result[4] or {})
         else:
             source_metadata = _frame_source_metadata(data)
+        binding = getattr(data, "dbc_binding", None)
+        if binding is not None:
+            source_metadata["dbc_binding"] = binding.to_payload()
+            source_metadata["dbc_paths"] = list(binding.paths)
+            source_metadata["dbc_excluded_keys"] = list(binding.excluded_keys)
         source_metadata.update({
             "adapter_key": self.key,
             "capability_notes": self.capability_notes,
@@ -1111,7 +1177,8 @@ class SourceAdapterRegistry:
         path_or_extension: os.PathLike[str] | str,
         context: Mapping[str, object] | None = None,
     ) -> AdapterAvailability:
-        return self.adapter_for(path_or_extension).availability(context)
+        adapter = self._adapter_with_can_selection(path_or_extension, context)
+        return adapter.availability(adapter._availability_context(path_or_extension, context))
 
     def probe_sources(
         self,
@@ -1119,7 +1186,7 @@ class SourceAdapterRegistry:
         *,
         context: Mapping[str, object] | None = None,
     ) -> tuple[SourceDescriptor, ...]:
-        return self.adapter_for(path).probe_sources(path, context=context)
+        return self._adapter_with_can_selection(path, context).probe_sources(path, context=context)
 
     def load_sources(
         self,
@@ -1127,7 +1194,13 @@ class SourceAdapterRegistry:
         *,
         context: Mapping[str, object] | None = None,
     ) -> tuple[LoadedSource, ...]:
-        return self.adapter_for(path).load_sources(path, context=context)
+        return self._adapter_with_can_selection(path, context).load_sources(path, context=context)
+
+    def _adapter_with_can_selection(self, path, context):
+        if (context and "can_sources" in context
+                and batch_can_source(path, context) is not None):
+            return self._by_extension[".blf"]
+        return self.adapter_for(path)
 
 
 DEFAULT_SOURCE_ADAPTER_REGISTRY = SourceAdapterRegistry.default()
@@ -1135,6 +1208,7 @@ DEFAULT_SOURCE_ADAPTER_REGISTRY = SourceAdapterRegistry.default()
 
 __all__ = [
     "AdapterAvailability",
+    "BatchCanSource",
     "DEFAULT_SOURCE_ADAPTER_REGISTRY",
     "LoadedSource",
     "OPEN_EXTENSION_MANAGER_ACTION",
@@ -1146,6 +1220,7 @@ __all__ = [
     "SourceUnavailableError",
     "UnsupportedSourceFormatError",
     "bind_extension_runtime",
+    "batch_can_source",
     "current_extension_runtime",
     "optional_native_import_message",
     "canonical_source_path",

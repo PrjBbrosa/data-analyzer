@@ -40,7 +40,7 @@ from ....batch_recipe import TIME_RENDER_DEFAULTS, normalize_batch_params
 from ....batch_validation import (
     ValidationIssue, validate_outputs, validate_recipe,
 )
-from ....io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY
+from ....io.source_adapters import DEFAULT_SOURCE_ADAPTER_REGISTRY, canonical_source_path
 from ...batch_settings import BatchPanelPrefs, BatchPanelPrefsStore
 from ...drop_paths import (
     DropOverlay,
@@ -855,10 +855,44 @@ class BatchSheet(QDialog):
         """Resume intake after DBC resolution; no parser runs on the GUI thread."""
         selected = [str(path) for path in (paths or ()) if path]
         blf_paths = self._blf_paths_among(selected)
-        if not blf_paths or self._source_context.get("dbc_paths"):
+        if not blf_paths:
             continuation(selected)
             return
-        others = [path for path in selected if path not in set(blf_paths)]
+        injected = getattr(self, "_blf_dbc_resolver", None)
+        resolver = getattr(self.parent(), "resolve_blf_dbc_bindings_for_batch_async", None)
+        if callable(resolver) and not callable(injected):
+            file_list = self._input_panel._file_list
+            path_keys = {path: canonical_source_path(path) for path in blf_paths}
+            new_paths = {}
+            for path, key in path_keys.items():
+                if not file_list.row_state(path):
+                    new_paths.setdefault(key, path)
+            if not new_paths:
+                continuation(selected)
+                return
+
+            def bindings_resolved(bindings):
+                bindings = bindings or {}
+                context = dict(self._source_context)
+                sources = dict(context.get("can_sources", {}))
+                sources.update(bindings)
+                context["can_sources"] = sources
+                self._set_source_context(context)
+                skipped = new_paths.keys() - bindings.keys()
+                accepted = [path for path in selected if path_keys.get(path) not in skipped]
+                if len(accepted) != len(selected):
+                    self._toast("已取消 CAN 日志的 DBC 选择", kind="info")
+                continuation(accepted)
+
+            resolver(tuple(new_paths.values()), coordinator=self._dbc_imports,
+                     on_resolved=bindings_resolved)
+            return
+
+        if self._source_context.get("dbc_paths"):
+            continuation(selected)
+            return
+        can_paths = set(blf_paths)
+        others = [path for path in selected if path not in can_paths]
 
         def resolved(dbc_paths):
             if dbc_paths:
@@ -872,7 +906,6 @@ class BatchSheet(QDialog):
 
         # Explicit legacy injection seam. The real MainWindow path below is
         # always asynchronous and never falls back to its synchronous facade.
-        injected = getattr(self, "_blf_dbc_resolver", None)
         if callable(injected):
             resolved(injected(blf_paths))
             return

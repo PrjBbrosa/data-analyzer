@@ -2276,7 +2276,21 @@ class ProjectIOMixin:
         )
 
     def resolve_blf_dbc_paths_for_batch_async(self, paths, *, coordinator, on_resolved):
-        """Resolve sheet intake through its own cancellable supervisor lifecycle."""
+        """Compatibility callback for clients that still expect one path list."""
+
+        def as_paths(sources):
+            source = next(iter(sources.values()), None)
+            on_resolved(list(source.binding.paths) if source is not None else None)
+
+        return self.resolve_blf_dbc_bindings_for_batch_async(
+            paths, coordinator=coordinator, on_resolved=as_paths,
+        )
+
+    def resolve_blf_dbc_bindings_for_batch_async(self, paths, *, coordinator, on_resolved):
+        """Resolve each CAN source, sharing only the explicitly picked DBC members."""
+        from ...io.dbc_set import DbcChangedError
+        from ...io.import_process import ImportProcessError
+        from ...io.source_adapters import BatchCanSource, canonical_source_path
         from .import_coordinator import ImportCall
 
         paths = [Path(path) for path in paths if self._is_can_log_path(path)]
@@ -2291,37 +2305,69 @@ class ProjectIOMixin:
                 phase="读取 CAN 帧",
             )
             if not paths:
-                on_resolved([])
+                on_resolved({})
                 return
-            path = paths[0]
             action = self._ask_blf_batch_dbc_action(paths) if len(paths) > 1 else "individual"
-            chosen = None
-            if action in {"batch", "individual"}:
-                summary = yield ImportCall("scan_can_log", str(path), phase="读取 CAN 帧")
-                if action == "individual":
-                    chosen = yield from self._import_dbc_choice_steps(
-                        request, path, summary, coordinator=coordinator,
-                    )
-                else:
-                    while coordinator.is_valid(request):
-                        chosen = self._prompt_blf_dbc(path)
-                        if not chosen:
-                            break
+            shared_paths = self._prompt_blf_dbc(paths[0]) if action == "batch" else None
+            if action == "cancel" or (action == "batch" and not shared_paths):
+                request.skipped_files += len(paths)
+                if coordinator.is_valid(request):
+                    on_resolved({})
+                return
+            shared_identity = dbc_candidate_identity(shared_paths) if shared_paths else None
+            shared_binding = None
+            sources = {}
+            for index, path in enumerate(paths, 1):
+                if not coordinator.is_valid(request):
+                    return
+                coordinator.note_file(request, index=index, total=len(paths), path=str(path),
+                                      phase="读取 CAN 帧")
+                try:
+                    summary = yield ImportCall("scan_can_log", str(path), phase="读取 CAN 帧")
+                    preprobes = {}
+                    while shared_paths and coordinator.is_valid(request):
+                        options = {} if shared_binding is None else {"dbc_binding": shared_binding}
                         probe = yield from self._probe_dbc_steps(
-                            path, summary, chosen, "校验 DBC")
-                        if is_dbc_probe_failure(probe):
-                            action = self._ask_blf_dbc_error_action(path, chosen, probe)
-                        elif probe.is_match:
+                            path, summary, shared_paths, "校验 DBC", **options,
+                        )
+                        if index != 1 or not is_dbc_probe_failure(probe) or probe["code"] != "dbc_input_error":
+                            preprobes[shared_identity] = probe
                             break
-                        else:
-                            action = self._ask_blf_dbc_mismatch_action(path, chosen)
-                        chosen = None
-                        if action != "retry":
-                            break
+                        retry = self._ask_blf_dbc_error_action(path, shared_paths, probe) == "retry"
+                        shared_paths = self._prompt_blf_dbc(path) if retry else None
+                        shared_identity = dbc_candidate_identity(shared_paths) if shared_paths else None
+                    if action == "batch" and not shared_paths:
+                        request.skipped_files += len(paths) - index + 1
+                        break
+                    probes, choice = {}, {}
+                    chosen = yield from self._import_dbc_choice_steps(
+                        request, path, summary, supplied=shared_paths, coordinator=coordinator,
+                        scan_probes=preprobes, probes_out=probes, choice_out=choice,
+                    )
+                    if not chosen:
+                        request.skipped_files += 1
+                        continue
+                    chosen_identity = dbc_candidate_identity(chosen)
+                    probe = probes.get(chosen_identity)
+                    binding = getattr(probe, "dbc_binding", None)
+                    if binding is None:
+                        binding = CanDecodeBinding.from_paths(chosen, choice.get("excluded_keys", ()))
+                    elif chosen_identity == shared_identity:
+                        members_only = replace(binding, excluded_keys=())
+                        if (shared_binding is not None and shared_binding.configuration_digest
+                                != members_only.configuration_digest):
+                            raise DbcChangedError(binding.paths[0])
+                        shared_binding = members_only
+                    sources[canonical_source_path(path)] = BatchCanSource(
+                        binding, probe, getattr(summary, "fingerprint", None),
+                    )
+                except (DbcChangedError, ImportProcessError, OSError) as exc:
+                    if getattr(exc, "code", "") == "cancelled" or not coordinator.is_valid(request):
+                        return
+                    coordinator.record_failure(request, exc)
+                    self._show_async_import_error(exc)
             if coordinator.is_valid(request):
-                on_resolved(chosen)
-                if not chosen:
-                    request.skipped_files += 1
+                on_resolved(sources)
 
         def done(status, value):
             if status == "failed" and isinstance(value, Exception):
