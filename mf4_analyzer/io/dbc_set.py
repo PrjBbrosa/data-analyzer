@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+import io
 import os
 
 import numpy as np
@@ -72,6 +73,13 @@ class DbcConflictError(DbcInputError):
     def __init__(self, message, *, conflicts=()):
         super().__init__(message)
         self.conflicts = tuple(conflicts)
+
+
+class DbcChangedError(DbcInputError):
+    code = "dbc_changed"
+
+    def __init__(self, path):
+        super().__init__(f"DBC「{os.path.basename(path)}」已变化，请重新匹配", path=path)
 
 
 @dataclass(frozen=True)
@@ -215,9 +223,10 @@ class DbcSet:
     paths: tuple
     databases: tuple
     definitions: dict = field(repr=False)
+    binding: object = None
 
     @classmethod
-    def build(cls, paths, databases) -> "DbcSet":
+    def build(cls, paths, databases, *, binding=None) -> "DbcSet":
         paths = tuple(str(path) for path in paths)
         databases = tuple(databases)
         if len(paths) != len(databases):
@@ -226,7 +235,8 @@ class DbcSet:
         for index, database in enumerate(databases):
             for message in database.messages:
                 definitions[message_key(message)].append((index, message))
-        return cls(paths, databases, {key: tuple(defs) for key, defs in definitions.items()})
+        return cls(paths, databases, {key: tuple(defs) for key, defs in definitions.items()},
+                   binding=binding)
 
     @property
     def messages(self) -> list:
@@ -247,7 +257,8 @@ class DbcSet:
         if not drop:
             return self
         return DbcSet(self.paths, self.databases,
-                      {key: defs for key, defs in self.definitions.items() if key not in drop})
+                      {key: defs for key, defs in self.definitions.items() if key not in drop},
+                      binding=self.binding)
 
     def _distinct_definitions(self, key) -> tuple:
         """``((file index, Message), ...)``: the first definition of each signature."""
@@ -423,12 +434,27 @@ def is_dbc_probe_failure(probe) -> bool:
     return isinstance(probe, dict) and "dbc_input_error" in probe
 
 
-def parse_dbc_file(path):
-    """One DBC file as its own cantools ``Database`` (no cross-file merge).
+def read_dbc_file(path):
+    """Read the bytes consumed by both the content check and the parser."""
+    path = os.fspath(path)
+    name = os.path.basename(path) or path
+    if os.path.isdir(path):
+        raise DbcInputError(f"DBC「{name}」是一个文件夹，请选择 .dbc 文件", path=path)
+    try:
+        with open(path, "rb") as stream:
+            return stream.read()
+    except FileNotFoundError as exc:
+        raise DbcInputError(f"找不到 DBC 文件「{name}」", path=path) from exc
+    except PermissionError as exc:
+        raise DbcInputError(f"没有权限读取 DBC 文件「{name}」", path=path) from exc
+    except IsADirectoryError as exc:
+        raise DbcInputError(f"DBC「{name}」是一个文件夹，请选择 .dbc 文件", path=path) from exc
+    except OSError as exc:
+        raise DbcInputError(f"无法读取 DBC 文件「{name}」：{exc.strerror or exc}", path=path) from exc
 
-    Known input problems become :class:`DbcInputError` naming the file;
-    anything else propagates unchanged.
-    """
+
+def parse_dbc_file(path, *, content=None):
+    """Parse one DBC into its own cantools database."""
     import cantools
 
     try:
@@ -436,25 +462,14 @@ def parse_dbc_file(path):
         parse_errors = (cantools.errors.Error, textparser.ParseError)
     except ImportError:
         parse_errors = (cantools.errors.Error,)
-    path = os.fspath(path)
-    name = os.path.basename(path) or path
-    if os.path.isdir(path):
-        raise DbcInputError(f"DBC「{name}」是一个文件夹，请选择 .dbc 文件", path=path)
+    if content is None:
+        content = read_dbc_file(path)
     database = cantools.database.Database()
     try:
-        database.add_dbc_file(path)
-    except FileNotFoundError as exc:
-        raise DbcInputError(f"找不到 DBC 文件「{name}」", path=path) from exc
-    except PermissionError as exc:
-        raise DbcInputError(f"没有权限读取 DBC 文件「{name}」", path=path) from exc
-    except IsADirectoryError as exc:
-        raise DbcInputError(f"DBC「{name}」是一个文件夹，请选择 .dbc 文件", path=path) from exc
-    except UnicodeDecodeError as exc:
-        raise DbcInputError(f"DBC 文件「{name}」的文字编码无法识别：{exc.reason}",
-                            path=path) from exc
+        # Match cantools add_dbc_file's cp1252, replacement and universal newlines.
+        with io.TextIOWrapper(io.BytesIO(content), encoding="cp1252", errors="replace") as stream:
+            database.add_dbc(stream)
     except parse_errors as exc:
+        name = os.path.basename(path) or path
         raise DbcInputError(f"DBC 文件「{name}」格式有误：{exc}", path=path) from exc
-    except OSError as exc:
-        raise DbcInputError(f"无法读取 DBC 文件「{name}」：{exc.strerror or exc}",
-                            path=path) from exc
     return database

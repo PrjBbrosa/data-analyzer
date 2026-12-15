@@ -135,6 +135,7 @@ class CanFrameColumns:
     payload: np.ndarray
     offsets: np.ndarray
     warnings: tuple[str, ...] = field(default=())
+    scan_complete: bool = True
 
     def __post_init__(self):
         n = int(np.asarray(self.times).size)
@@ -240,7 +241,7 @@ class CanFrameColumns:
             payload = np.empty(0, np.uint8)
         return CanFrameColumns(self.times[idx], self.channels[idx], self.ids[idx],
                                self.extended[idx], lengths, payload, offsets,
-                               warnings=self.warnings)
+                               warnings=self.warnings, scan_complete=self.scan_complete)
 
 
 # ---------------------------------------------------------------------------
@@ -665,7 +666,8 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
     tail = state["tail"]
     if b"LOBJ" in tail[:8]:
         report.tail_bytes += len(tail)
-    columns = _assemble_chunks(chunks, report.warnings(), budget)
+    scan_complete = not (report.tail_bytes or report.unknown_header_versions)
+    columns = _assemble_chunks(chunks, report.warnings(), budget, scan_complete=scan_complete)
     _emit(progress_callback, total_bytes, total_bytes)
     return columns
 
@@ -673,7 +675,7 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
 _CHUNK_FIELDS = ("times", "channels", "ids", "extended", "lengths", "payload")
 
 
-def _assemble_chunks(chunks, warnings, budget):
+def _assemble_chunks(chunks, warnings, budget, *, scan_complete):
     """Join per-batch column chunks without holding the columns twice.
 
     The ledger only grows, and the chunks are already charged batch by
@@ -710,7 +712,8 @@ def _assemble_chunks(chunks, warnings, budget):
     offsets = np.empty(count + 1, np.int64)
     offsets[0] = 0
     np.cumsum(final["lengths"], out=offsets[1:])
-    return CanFrameColumns(**final, offsets=offsets, warnings=tuple(warnings))
+    return CanFrameColumns(**final, offsets=offsets, warnings=tuple(warnings),
+                           scan_complete=scan_complete)
 
 
 # ---------------------------------------------------------------------------
@@ -751,6 +754,7 @@ class CanLogSummary:
     warnings: tuple[str, ...] = ()
     fingerprint: tuple[int, int] = (0, 0)
     payload_bytes: int = 0
+    scan_complete: bool = True
 
     def __post_init__(self):
         object.__setattr__(self, "total_frames", int(self.total_frames))
@@ -801,6 +805,7 @@ class CanLogSummary:
             "warnings": list(self.warnings),
             "fingerprint": list(self.fingerprint),
             "payload_bytes": self.payload_bytes,
+            "scan_complete": self.scan_complete,
         }
 
     @classmethod
@@ -830,7 +835,8 @@ class CanLogSummary:
                 or not all(isinstance(w, str) for w in warnings)
                 or not isinstance(fingerprint, (list, tuple)) or len(fingerprint) != 2
                 or not all(type(x) is int for x in fingerprint)
-                or type(value.get("payload_bytes")) is not int):
+                or type(value.get("payload_bytes")) is not int
+                or type(value.get("scan_complete", False)) is not bool):
             raise ValueError("CAN 日志扫描结果字段无效")
         return cls(
             total_frames=value["total_frames"],
@@ -842,6 +848,7 @@ class CanLogSummary:
             warnings=tuple(warnings),
             fingerprint=tuple(fingerprint),
             payload_bytes=value["payload_bytes"],
+            scan_complete=value.get("scan_complete", False),
         )
 
 
@@ -1004,4 +1011,5 @@ def summarize_columns(columns, path=None, *, fingerprint=None) -> CanLogSummary:
         warnings=tuple(warnings),
         fingerprint=fingerprint,
         payload_bytes=int(columns.payload.size),
+        scan_complete=columns.scan_complete,
     )

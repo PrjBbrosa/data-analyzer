@@ -1,6 +1,7 @@
 """Real supervised children fail without killing or blocking their caller."""
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -1215,6 +1216,43 @@ def test_can_log_scan_with_candidates_probes_like_separate_probe_calls(tmp_path,
         assert asdict(probe) == asdict(separate)
         assert probe.strength == separate.strength
     assert [probe.is_match for probe in probes] == [True, True, False]
+
+
+@pytest.mark.parametrize("suffix", [".blf", ".asc"])
+def test_can_binding_is_observed_in_child_and_verified_at_decode(tmp_path, suffix):
+    from hashlib import sha256
+
+    from tests._helpers.blf_factory import write_sample_asc, write_sample_blf, write_two_message_dbc
+
+    pytest.importorskip("can")
+    pytest.importorskip("cantools")
+    write_log = write_sample_blf if suffix == ".blf" else write_sample_asc
+    log = write_log(tmp_path / f"capture{suffix}")
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    before = dbc.read_bytes()
+    changed = before.replace(b"(0.01,0.0)", b"(0.02,0.0)")
+    assert changed != before and len(changed) == len(before)
+
+    scan = run_import("scan_can_log", log, kwargs={"probe_dbc_sets": [[str(dbc)]]})
+    binding = scan["probes"][0].dbc_binding
+    assert binding.members[0].sha256 == sha256(before).hexdigest()
+    missing = str(tmp_path / "missing.dbc")
+    assert run_import("read_dbc_digests", log, kwargs={"dbc_paths": [str(dbc), missing]}) == {
+        str(dbc): binding.members[0].sha256, missing: None,
+    }
+    options = {"fingerprint": scan["summary"].fingerprint, "dbc_binding": binding.to_payload()}
+    result, channels, units = run_import("load_can_log", log, kwargs=options)
+    assert result.dbc_binding == binding
+    assert result.get_column("Speed")[0] == 20.0
+    assert "Speed" in channels and units["Speed"] == "km/h"
+
+    stat = dbc.stat()
+    dbc.write_bytes(changed)
+    os.utime(dbc, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_can_log", log, kwargs=options)
+    assert caught.value.code == "dbc_changed"
+    assert caught.value.path == str(dbc)
 
 
 def _multi_dbc_case(tmp_path):

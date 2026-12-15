@@ -17,9 +17,12 @@ import logging
 from collections import defaultdict
 import dataclasses
 from dataclasses import dataclass
+import functools
+import hashlib
 
 import numpy as np
 
+from .can_binding import CanDecodeBinding, DbcMember, resolve_can_binding
 from .channel_frame import ChannelFrame, UnsupportedChannelFrameOperation
 from .dbc_set import frame_key
 
@@ -80,6 +83,8 @@ class BlfDbcProbe:
     estimated_decoded_bytes: int | None = None
     estimated_decode_memory_bytes: int | None = None
     merged_definitions: tuple[str, ...] = ()
+    dbc_binding: CanDecodeBinding | None = None
+    scan_complete: bool = True
 
     @property
     def sample_match_ratio(self) -> float:
@@ -347,7 +352,7 @@ class LazyZohFrame(ChannelFrame):
 
     is_channel_frame = True
 
-    def __init__(self, ref_t, series, column_names):
+    def __init__(self, ref_t, series, column_names, *, dbc_binding=None):
         self._ref_t = np.asarray(ref_t, dtype=np.float64)
         self._series = dict(series)
         self._column_names = list(column_names)
@@ -355,6 +360,7 @@ class LazyZohFrame(ChannelFrame):
         self._cache = {_TIME_AXIS_NAME: self._ref_t}
         self._zoh_materializations = 0
         self._sample_origins = {}
+        self.dbc_binding = dbc_binding
 
     def _reject_ambiguous_columns(self):
         seen = set()
@@ -397,7 +403,7 @@ class LazyZohFrame(ChannelFrame):
         kept_series = {
             name: pair for name, pair in self._series.items() if name in kept
         }
-        out = LazyZohFrame(self._ref_t, kept_series, kept)
+        out = LazyZohFrame(self._ref_t, kept_series, kept, dbc_binding=self.dbc_binding)
         out._cache = {
             name: arr for name, arr in self._cache.items() if name in kept
         }
@@ -525,7 +531,7 @@ class LazyZohFrame(ChannelFrame):
         return arr
 
 
-def _assemble_blf_channels(series, units, t0, progress_callback=None):
+def _assemble_blf_channels(series, units, t0, progress_callback=None, *, dbc_binding=None):
     """Fold per-signal ``{name: (abs_t, v)}`` into a shared-time-axis frame.
 
     Mirrors ``load_mf4``: the longest series (most samples) defines the common
@@ -546,11 +552,11 @@ def _assemble_blf_channels(series, units, t0, progress_callback=None):
             _emit_progress(progress_callback, index, total_series)
     ref_t = prepared[ref_name][0]
     column_names = [_TIME_AXIS_NAME, *prepared.keys()]
-    frame = LazyZohFrame(ref_t, prepared, column_names)
+    frame = LazyZohFrame(ref_t, prepared, column_names, dbc_binding=dbc_binding)
     return frame, column_names, units
 
 
-def _load_dbc_database(dbc_paths):
+def _load_dbc_database(dbc_paths, *, dbc_binding=None):
     """The selected DBC files as one :class:`~mf4_analyzer.io.dbc_set.DbcSet`.
 
     Each file is parsed into its own cantools database (multi-DBC plan T1:
@@ -567,30 +573,38 @@ def _load_dbc_database(dbc_paths):
             "cantools 未安装，无法用 DBC 解码 BLF。请先 pip install cantools"
         ) from exc
     from .dbc_cache import load_database
-    from .dbc_set import DbcSet
+    from .dbc_set import DbcChangedError, DbcSet, read_dbc_file
 
     version = getattr(cantools, "__version__", None)
-    paths = [str(path) for path in dbc_paths]
+    binding = resolve_can_binding(dbc_paths, dbc_binding=dbc_binding)
+    if binding is None:
+        return DbcSet.build((), ())
     databases = []
-    for path in paths:
+    members = []
+    for member in binding.members:
+        path = member.path
+        content = read_dbc_file(path)
+        digest = hashlib.sha256(content).hexdigest()
+        if member.sha256 is not None and member.sha256 != digest:
+            raise DbcChangedError(path)
+        members.append(DbcMember(path, digest))
+        parse = functools.partial(_parse_dbc_database, path, content=content)
         if not version:
             # Without a version a cached pickle could outlive a cantools upgrade.
-            databases.append(_parse_dbc_database([path]))
+            databases.append(parse())
             continue
         databases.append(load_database(
-            [path], _parse_dbc_database,
+            path, digest, parse,
             cantools_version=version, database_type=cantools.database.Database,
         ))
-    return DbcSet.build(paths, databases)
+    observed = CanDecodeBinding(tuple(members), binding.excluded_keys)
+    return DbcSet.build(observed.paths, databases, binding=observed)
 
 
-def _parse_dbc_database(dbc_paths):
-    """Parse ONE DBC file, given as a one-element list (the cache's call shape)."""
+def _parse_dbc_database(path, *, content=None):
     from .dbc_set import parse_dbc_file
 
-    if len(dbc_paths) != 1:
-        raise ValueError("DBC files are parsed one at a time")
-    return parse_dbc_file(dbc_paths[0])
+    return parse_dbc_file(path, content=content)
 
 
 def _decode_can_payload(msg, payload):
@@ -962,7 +976,7 @@ def _probe_blf_dbc_frames(frames, dbc_paths, progress_callback=None, cancel_chec
 
 
 def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_check=None,
-                           excluded_keys=()):
+                           excluded_keys=(), *, dbc_binding=None):
     """``_probe_blf_dbc_frames`` on a :class:`~mf4_analyzer.io.can_columns.CanLogSummary`.
 
     The frame probe reads only the full id histogram and the two bounded
@@ -970,7 +984,8 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
     (spec 2026-12-10 A7) without the frames crossing processes.
     """
     total_frames = int(summary.total_frames)
-    dbc_paths = tuple(str(path) for path in dbc_paths)
+    binding = resolve_can_binding(dbc_paths, excluded_keys, dbc_binding=dbc_binding)
+    dbc_paths = () if binding is None else binding.paths
 
     def cancelled():
         return callable(cancel_check) and bool(cancel_check())
@@ -980,7 +995,9 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
     if total_frames <= 0:
         return _empty_blf_dbc_probe(dbc_paths, total_frames, reason="no_frames")
 
-    dbc = _load_dbc_database(dbc_paths).excluding(excluded_keys)
+    dbc = _load_dbc_database(dbc_paths, dbc_binding=binding)
+    if binding is not None:
+        dbc = dbc.excluding(binding.excluded_keys)
     dbc.raise_for_conflicts(summary.id_values.tolist(), channels_for=summary.channels_for)
     lookup = _cached_message_lookup(dbc)
     _emit_progress(progress_callback, 0, _PROBE_PROGRESS_TOTAL)
@@ -1024,13 +1041,17 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
             total_frames, summary.payload_bytes),
         display_names=_display_namer(dbc),
     )
-    return _with_merged_definitions(probe, dbc, summary.id_values.tolist())
+    return _with_merged_definitions(
+        probe, dbc, summary.id_values.tolist(), scan_complete=summary.scan_complete,
+    )
 
 
-def _with_merged_definitions(probe, dbc, keys):
-    """Attach the compatible-duplicate lines for ``keys`` to ``probe``."""
-    merged = dbc.compatible_duplicates(keys)
-    return dataclasses.replace(probe, merged_definitions=merged) if merged else probe
+def _with_merged_definitions(probe, dbc, keys, *, scan_complete=True):
+    """Attach the compatible-duplicate lines and observed members to the probe."""
+    return dataclasses.replace(
+        probe, merged_definitions=dbc.compatible_duplicates(keys), dbc_binding=dbc.binding,
+        scan_complete=scan_complete,
+    )
 
 
 def _probe_blf_dbc_samples(dbc_paths, lookup, *, total_frames, frame_id_count,
@@ -1296,7 +1317,7 @@ def _decode_blf_with_dbc(frames, dbc_paths, t0, progress_callback=None, cancel_c
 
 
 def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_check=None,
-                        excluded_keys=()):
+                        excluded_keys=(), *, dbc_binding=None):
     """Vectorised counterpart of :func:`_decode_blf_with_dbc` for frame columns.
 
     Same channel names, units, column order, ``Time`` axis and values
@@ -1309,7 +1330,10 @@ def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_c
     from .can_decode import decode_can_columns
 
     # ``excluded_keys``: messages the user chose to skip after a conflict.
-    dbc = _load_dbc_database(dbc_paths).excluding(excluded_keys)
+    binding = resolve_can_binding(dbc_paths, excluded_keys, dbc_binding=dbc_binding)
+    dbc = _load_dbc_database(dbc_paths, dbc_binding=binding)
+    if binding is not None:
+        dbc = dbc.excluding(binding.excluded_keys)
     _emit_progress(progress_callback, 0, 1000)
     result = decode_can_columns(
         columns,
@@ -1328,6 +1352,7 @@ def _decode_blf_columns(columns, dbc_paths, t0, progress_callback=None, cancel_c
         result.series,
         result.units,
         t0,
+        dbc_binding=dbc.binding,
         progress_callback=lambda current, total: _emit_progress(
             progress_callback,
             850 + (150 * current) // max(1, total),

@@ -66,6 +66,8 @@ _DATACLASSES = {
     "WwtCurveDisplay": "mf4_analyzer.io.wwt_display",
     "WwtDisplayWindow": "mf4_analyzer.io.wwt_display",
     "BlfDbcProbe": "mf4_analyzer.io.blf_format",
+    "CanDecodeBinding": "mf4_analyzer.io.can_binding",
+    "DbcMember": "mf4_analyzer.io.can_binding",
     "SourceDescriptor": "mf4_analyzer.io.source_adapters",
     "SampleOrigin": "mf4_analyzer.io.sample_origin",
     "SampleOriginTable": "mf4_analyzer.io.sample_origin",
@@ -429,7 +431,8 @@ class _Writer:
             # pre-existing derived columns/cache, without calling those APIs.
             return {"kind": "lazy_zoh", "time": encode(value._ref_t),
                     "series": encode(value._series), "columns": encode(value._column_names),
-                    "cache": encode(value._cache), "count": value._zoh_materializations}
+                    "cache": encode(value._cache), "count": value._zoh_materializations,
+                    "dbc_binding": encode(value.dbc_binding)}
         if _is_native_result(value):
             return self._native_node(value, encode)
         name = type(value).__name__
@@ -922,7 +925,12 @@ class _Reader:
             _require(all(name == "Time" or name in series or name in cache for name in columns),
                      "missing CAN column data")
             _require("Time" not in cache or cache["Time"] is time, "CAN Time identity mismatch")
-            frame = LazyZohFrame(time, series, columns)
+            from .can_binding import CanDecodeBinding
+
+            binding = decode(node["dbc_binding"]) if "dbc_binding" in node else None
+            _require(binding is None or type(binding) is CanDecodeBinding,
+                     "invalid lazy CAN binding")
+            frame = LazyZohFrame(time, series, columns, dbc_binding=binding)
             frame._cache = cache
             frame._zoh_materializations = _integer(node["count"])
             return frame

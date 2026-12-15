@@ -1029,8 +1029,29 @@ class DataLoader:
         return sets
 
     @staticmethod
-    def probe_can_summary(summary, dbc_paths, progress_callback=None, cancel_check=None,
-                          excluded_keys=None):
+    def read_dbc_digests(fp, dbc_paths, cancel_check=None):
+        """Resolve saved member alternatives without parsing a log or DBC."""
+        from hashlib import sha256
+
+        from .dbc_set import DbcInputError, read_dbc_file
+
+        digests = {}
+        for path in dbc_paths:
+            if cancel_check is not None and cancel_check():
+                break
+            path = str(path)
+            if path in digests:
+                continue
+            try:
+                digests[path] = sha256(read_dbc_file(path)).hexdigest()
+            except DbcInputError:
+                # The caller shows all missing/unreadable alternatives together.
+                digests[path] = None
+        return digests
+
+    @staticmethod
+    def probe_can_summary(summary, dbc_paths=None, progress_callback=None, cancel_check=None,
+                          excluded_keys=None, *, dbc_binding=None):
         """Probe a DBC set against a scan summary; never rereads the file.
 
         ``excluded_keys``: frame keys to treat as undefined (conflicting
@@ -1049,11 +1070,12 @@ class DataLoader:
             progress_callback=progress_callback,
             cancel_check=cancel_check,
             excluded_keys=tuple(excluded_keys or ()),
+            dbc_binding=dbc_binding,
         )
 
     @staticmethod
     def load_can_log(fp, dbc_paths=None, fingerprint=None, progress_callback=None,
-                     cancel_check=None, excluded_keys=None):
+                     cancel_check=None, excluded_keys=None, *, dbc_binding=None):
         """Second stage: read the log again and decode it (same result as :meth:`load_blf`).
 
         ``fingerprint`` is the one :meth:`scan_can_log` recorded; a file that
@@ -1065,15 +1087,17 @@ class DataLoader:
             raise ValueError(CAN_LOG_CHANGED_MESSAGE)
         return DataLoader._load_can_columns(
             fp, dbc_paths, progress_callback=progress_callback, cancel_check=cancel_check,
-            fingerprint=fingerprint, excluded_keys=excluded_keys,
+            fingerprint=fingerprint, excluded_keys=excluded_keys, dbc_binding=dbc_binding,
         )
 
     @staticmethod
     def _load_can_columns(fp, dbc_paths, *, progress_callback, cancel_check, fingerprint=None,
-                          excluded_keys=None):
+                          excluded_keys=None, dbc_binding=None):
         from .blf_format import _decode_blf_columns, _emit_progress, _raw_blf_columns
+        from .can_binding import resolve_can_binding
         from .can_columns import file_fingerprint
 
+        binding = resolve_can_binding(dbc_paths, excluded_keys, dbc_binding=dbc_binding)
         columns = DataLoader.read_can_log_columns(
             fp,
             progress_callback=lambda current, total: _emit_progress(
@@ -1088,11 +1112,11 @@ class DataLoader:
             _emit_progress(progress_callback, 400 + (600 * current) // max(1, total), 1000)
 
         t0 = float(columns.times.min())
-        if dbc_paths:
+        if binding is not None:
             return _decode_blf_columns(
-                columns, list(dbc_paths), t0,
+                columns, binding.paths, t0,
                 progress_callback=map_decode, cancel_check=cancel_check,
-                excluded_keys=tuple(excluded_keys or ()),
+                dbc_binding=binding,
             )
         return _raw_blf_columns(columns, t0, progress_callback=map_decode)
 
@@ -1364,7 +1388,8 @@ class DataLoader:
         return load_native_mdf(fp, ensure_mdf(), source_id)
 
     @staticmethod
-    def load_blf(fp, dbc_paths=None, progress_callback=None):
+    def load_blf(fp, dbc_paths=None, progress_callback=None, *, excluded_keys=None,
+                 dbc_binding=None, cancel_check=None):
         """Load a Vector CAN log (BLF / CANoe ASC) as a ChannelFrame.
 
         Returns ``(frame, channels, units)`` where ``frame`` is a
@@ -1381,11 +1406,13 @@ class DataLoader:
         which is a separate, lighter database than the XCP-measurement A2L.
         """
         return DataLoader._load_can_columns(
-            fp, dbc_paths, progress_callback=progress_callback, cancel_check=None,
+            fp, dbc_paths, progress_callback=progress_callback, cancel_check=cancel_check,
+            excluded_keys=excluded_keys, dbc_binding=dbc_binding,
         )
 
     @staticmethod
-    def load_blf_dataframe(fp, dbc_paths=None, progress_callback=None):
+    def load_blf_dataframe(fp, dbc_paths=None, progress_callback=None, *, excluded_keys=None,
+                           dbc_binding=None, cancel_check=None):
         """Load a CAN log and materialize every column into a pandas DataFrame.
 
         Prefer :meth:`load_blf` when only some channels will be read. This
@@ -1396,6 +1423,9 @@ class DataLoader:
             fp,
             dbc_paths=dbc_paths,
             progress_callback=progress_callback,
+            excluded_keys=excluded_keys,
+            dbc_binding=dbc_binding,
+            cancel_check=cancel_check,
         )
         pd = _pandas()
         if hasattr(data, "to_pandas"):
@@ -1408,7 +1438,8 @@ class DataLoader:
         return data, channels, units
 
     @staticmethod
-    def probe_blf_dbc(fp, dbc_paths, progress_callback=None, cancel_check=None):
+    def probe_blf_dbc(fp, dbc_paths=None, progress_callback=None, cancel_check=None, *,
+                      excluded_keys=None, dbc_binding=None):
         """Return a lightweight compatibility probe for a BLF and DBC path list."""
         from .blf_format import _emit_progress
 
@@ -1434,6 +1465,8 @@ class DataLoader:
             dbc_paths,
             progress_callback=map_probe,
             cancel_check=cancel_check,
+            excluded_keys=excluded_keys,
+            dbc_binding=dbc_binding,
         )
 
     @staticmethod

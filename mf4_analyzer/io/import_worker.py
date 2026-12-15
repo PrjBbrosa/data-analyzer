@@ -69,7 +69,7 @@ def _is_reader_data_error(exc, method):
 
 
 def _dbc_input_error_code(exc):
-    """``"dbc_input_error"`` / ``"dbc_conflict"`` for a DBC choice problem, else ``None``.
+    """Return the specific code for a DBC choice problem, else ``None``.
 
     Reads the class from ``sys.modules`` only: a child that never loaded
     the DBC layer cannot have raised it.
@@ -441,7 +441,7 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
         if len(detail) > MAX_RESOURCE_DETAIL_CHARS:
             detail = detail[-MAX_RESOURCE_DETAIL_CHARS:]
         outcome.update(code=kind, message=str(exc)[:MAX_RESOURCE_MESSAGE_CHARS], detail=detail)
-        if kind in ("dbc_input_error", "dbc_conflict") and getattr(exc, "path", None):
+        if kind in ("dbc_input_error", "dbc_conflict", "dbc_changed") and getattr(exc, "path", None):
             # The DBC file at fault, so the choice dialog marks its row.
             outcome["dbc_path"] = str(exc.path)[:4096]
         if kind == "dbc_conflict" and getattr(exc, "conflicts", None):

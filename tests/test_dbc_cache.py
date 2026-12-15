@@ -1,4 +1,6 @@
 """Per-user parsed-DBC cache (follow-up plan 2026-12-10 T4 (b))."""
+from functools import partial
+from hashlib import sha256
 import os
 import pickle
 
@@ -19,15 +21,19 @@ class _CountingParser:
         self.calls = 0
         self._parse = _parse_dbc_database
 
-    def __call__(self, paths):
+    def __call__(self, path, *, content=None):
         self.calls += 1
-        return self._parse(paths)
+        return self._parse(path, content=content)
 
 
-def _load(paths, parse, directory):
+def _load(path, parse, directory, *, version=cantools.__version__, database_type=None):
+    from mf4_analyzer.io.dbc_set import read_dbc_file
+
+    content = read_dbc_file(path)
     return dbc_cache.load_database(
-        paths, parse, cantools_version=cantools.__version__,
-        database_type=cantools.database.Database, directory=directory,
+        path, sha256(content).hexdigest(), partial(parse, path, content=content),
+        cantools_version=version, database_type=database_type or cantools.database.Database,
+        directory=directory,
     )
 
 
@@ -52,31 +58,31 @@ def test_hit_returns_an_equivalent_database_without_parsing(tmp_path):
     cache = tmp_path / "cache"
     parse = _CountingParser()
 
-    first = _load([str(dbc)], parse, cache)
+    first = _load(dbc, parse, cache)
     assert parse.calls == 1
     assert len(_entries(cache)) == 1
-    second = _load([str(dbc)], parse, cache)
+    second = _load(dbc, parse, cache)
 
     assert parse.calls == 1, "an unchanged DBC must be served from the cache"
     assert second is not first
     _same_database(first, second)
-    _same_database(second, parse([str(dbc)]))
+    _same_database(second, parse(dbc))
 
 
-def test_changed_mtime_or_size_misses(tmp_path):
+def test_only_changed_content_misses(tmp_path):
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     cache = tmp_path / "cache"
     parse = _CountingParser()
-    _load([str(dbc)], parse, cache)
+    _load(dbc, parse, cache)
 
     stat = dbc.stat()
     os.utime(dbc, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000))
-    _load([str(dbc)], parse, cache)
-    assert parse.calls == 2
+    _load(dbc, parse, cache)
+    assert parse.calls == 1
 
     write_engine_only_dbc(dbc)  # different content and size
-    db = _load([str(dbc)], parse, cache)
-    assert parse.calls == 3
+    db = _load(dbc, parse, cache)
+    assert parse.calls == 2
     assert [m.name for m in db.messages] == ["EngineData"]
 
 
@@ -95,13 +101,30 @@ def test_each_file_is_one_entry_that_every_combination_reuses(tmp_path, monkeypa
     assert len(_entries(tmp_path / "user-cache" / "dbc")) == 2
 
 
+def test_same_size_and_mtime_dbc_replacement_changes_decoded_values(tmp_path):
+    from mf4_analyzer.io import blf_format
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    original = dbc.read_bytes()
+    updated = original.replace(b"(0.01,0.0)", b"(0.02,0.0)")
+    assert updated != original and len(updated) == len(original)
+    stat = dbc.stat()
+    first = blf_format._load_dbc_database([dbc]).databases[0]
+
+    dbc.write_bytes(updated)
+    os.utime(dbc, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    second = blf_format._load_dbc_database([dbc]).databases[0]
+
+    assert first.decode_message(0x100, speed_payload()) == {"Speed": 20.0}
+    assert second.decode_message(0x100, speed_payload()) == {"Speed": 40.0}
+
+
 def test_cantools_version_is_part_of_the_key(tmp_path):
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     cache = tmp_path / "cache"
     parse = _CountingParser()
-    _load([str(dbc)], parse, cache)
-    dbc_cache.load_database([str(dbc)], parse, cantools_version="0.0.0-other",
-                            database_type=cantools.database.Database, directory=cache)
+    _load(dbc, parse, cache)
+    _load(dbc, parse, cache, version="0.0.0-other")
     assert parse.calls == 2
 
 
@@ -110,10 +133,10 @@ def test_corrupt_entry_falls_back_to_parsing(tmp_path, damage):
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     cache = tmp_path / "cache"
     parse = _CountingParser()
-    expected = _load([str(dbc)], parse, cache)
+    expected = _load(dbc, parse, cache)
     (entry,) = _entries(cache)
     data = entry.read_bytes()
-    key = dbc_cache.cache_key([str(dbc)], cantools.__version__)
+    key = dbc_cache.cache_key(dbc, sha256(dbc.read_bytes()).hexdigest(), cantools.__version__)
     entry.write_bytes({
         "garbage": b"not a pickle at all",
         "truncated": data[: len(data) // 2],
@@ -122,12 +145,12 @@ def test_corrupt_entry_falls_back_to_parsing(tmp_path, damage):
         "wrong_key": pickle.dumps(("other",)) + data,
     }[damage])
 
-    db = _load([str(dbc)], parse, cache)
+    db = _load(dbc, parse, cache)
 
     assert parse.calls == 2
     _same_database(db, expected)
     # The fallback parse rewrites a good entry.
-    _load([str(dbc)], parse, cache)
+    _load(dbc, parse, cache)
     assert parse.calls == 2
 
 
@@ -140,17 +163,17 @@ def test_unpicklable_database_is_returned_but_not_stored(tmp_path):
             raise TypeError("cannot pickle")
 
     value = Unpicklable()
-    assert dbc_cache.load_database([str(dbc)], lambda _paths: value, cantools_version="x",
-                                   database_type=Unpicklable, directory=cache) is value
+    assert _load(dbc, lambda path, content: value, cache, database_type=Unpicklable) is value
     assert not cache.exists() or not _entries(cache)
 
 
 def test_missing_dbc_raises_the_parser_error(tmp_path):
     from mf4_analyzer.io.dbc_set import DbcInputError
 
-    parse = _CountingParser()
+    from mf4_analyzer.io.blf_format import _load_dbc_database
+
     with pytest.raises(DbcInputError, match="missing.dbc"):
-        _load([str(tmp_path / "missing.dbc")], parse, tmp_path / "cache")
+        _load_dbc_database([str(tmp_path / "missing.dbc")])
 
 
 def test_cache_keeps_only_the_most_recent_entries(tmp_path, monkeypatch):
@@ -159,17 +182,17 @@ def test_cache_keeps_only_the_most_recent_entries(tmp_path, monkeypatch):
     parse = _CountingParser()
     dbcs = [write_two_message_dbc(tmp_path / f"{index}.dbc") for index in range(3)]
     for index, dbc in enumerate(dbcs):
-        _load([str(dbc)], parse, cache)
+        _load(dbc, parse, cache)
         for entry in _entries(cache):
             # Deterministic recency on coarse-mtime filesystems: older index = older.
             stat = entry.stat()
             os.utime(entry, ns=(stat.st_atime_ns, stat.st_mtime_ns - 10**9))
     assert len(_entries(cache)) == 2
     # The newest two are still hits; the first one was evicted.
-    _load([str(dbcs[2])], parse, cache)
-    _load([str(dbcs[1])], parse, cache)
+    _load(dbcs[2], parse, cache)
+    _load(dbcs[1], parse, cache)
     assert parse.calls == 3
-    _load([str(dbcs[0])], parse, cache)
+    _load(dbcs[0], parse, cache)
     assert parse.calls == 4
 
 

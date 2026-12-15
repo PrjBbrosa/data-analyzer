@@ -45,12 +45,12 @@ IMPORT_METHODS = frozenset({
     "load_mf4", "load_mf4_native", "load_csv", "load_excel", "load_ascii", "load_tdms",
     "load_wwt", "load_wwt_document", "load_zfd", "load_mat", "load_hdf",
     "load_audio_video", "load_blf", "load_blf_dataframe", "probe_blf_dbc", "probe_mdf",
-    "scan_can_log", "probe_can_summary", "load_can_log",
+    "scan_can_log", "probe_can_summary", "load_can_log", "read_dbc_digests",
 })
 # Requests a CAN-preloaded idle child may serve. That child marked asammdf
 # absent (import_worker._skip_python_can_mf4_writer), so nothing else fits.
 CAN_LOG_METHODS = frozenset({
-    "scan_can_log", "probe_can_summary", "load_can_log",
+    "scan_can_log", "probe_can_summary", "load_can_log", "read_dbc_digests",
     "load_blf", "load_blf_dataframe", "probe_blf_dbc",
 })
 # How long a CAN decode waits for the CAN child the coordinator armed when the

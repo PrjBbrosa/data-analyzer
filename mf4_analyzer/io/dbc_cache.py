@@ -4,8 +4,8 @@ A CAN log open parses the same DBC files in more than one import child (scan
 with its probes, then decode), and every later open parses them again. This
 module keeps a parsed ``cantools`` database as a pickle in the user's
 cache directory. The product stores one entry per DBC file
-(``blf_format._load_dbc_database``), keyed by the file's absolute path, size and
-``st_mtime_ns`` plus the cantools version, the Python version and
+(``blf_format._load_dbc_database``), keyed by the file's absolute path and
+content digest plus the cantools version, the Python version and
 :data:`CACHE_SCHEMA` (follow-up plan 2026-12-10 T4 (b)).
 
 Trust boundary: ``pickle.load`` runs code named by the file it reads. Entries
@@ -40,7 +40,8 @@ _LOG = logging.getLogger(__name__)
 
 #: Bump when the stored layout or the meaning of a key changes.
 #: 2: one entry per DBC file (multi-DBC plan T1); sets are no longer merged.
-CACHE_SCHEMA = 2
+#: 3: identify the same bytes used for parsing.
+CACHE_SCHEMA = 3
 #: Most recently used entries kept; older ones are deleted on the next store.
 MAX_ENTRIES = 32
 #: A larger pickled database is not stored (parsing it stays the fallback).
@@ -82,18 +83,9 @@ def resolve_cache_dir() -> Path:
     return base / "TraceLab" / "dbc"
 
 
-def cache_key(dbc_paths, cantools_version) -> tuple:
-    """Identity of one parse: every file's path, size and mtime, in order.
-
-    Order matters: ``add_dbc_file`` in a different order can resolve a
-    duplicate frame id differently. Raises ``OSError`` for a missing file.
-    """
-    files = []
-    for path in dbc_paths:
-        absolute = os.path.abspath(os.fspath(path))
-        stat = os.stat(absolute)
-        files.append((absolute, int(stat.st_size), int(stat.st_mtime_ns)))
-    return (CACHE_SCHEMA, str(cantools_version), tuple(sys.version_info[:2]), tuple(files))
+def cache_key(path, digest, cantools_version) -> tuple:
+    return (CACHE_SCHEMA, str(cantools_version), tuple(sys.version_info[:2]),
+            os.path.abspath(os.fspath(path)), digest)
 
 
 def _entry_path(directory: Path, key) -> Path:
@@ -101,34 +93,22 @@ def _entry_path(directory: Path, key) -> Path:
     return directory / f"{digest}{_SUFFIX}"
 
 
-def load_database(dbc_paths, parse, *, cantools_version, database_type, directory=None):
-    """Return ``parse(dbc_paths)``, served from the cache when it is still valid.
+def load_database(path, digest, parse, *, cantools_version, database_type, directory=None):
+    """Return ``parse()`` or the database cached for that byte snapshot.
 
     ``database_type`` is the class ``parse`` returns; a cached object of any
     other type is treated as a miss. ``directory`` exists for tests; product
     callers leave it ``None`` so entries come only from
     :func:`resolve_cache_dir`.
     """
-    paths = [os.fspath(path) for path in dbc_paths]
     directory = resolve_cache_dir() if directory is None else Path(directory)
-    try:
-        key = cache_key(paths, cantools_version)
-    except OSError:
-        # A missing DBC: let the parser raise its own, user-facing error.
-        return parse(paths)
+    key = cache_key(path, digest, cantools_version)
     entry = _entry_path(directory, key)
     database = _read_entry(entry, key, database_type)
     if database is not None:
         return database
-    database = parse(paths)
-    try:
-        unchanged = cache_key(paths, cantools_version) == key
-    except OSError:
-        unchanged = False
-    if unchanged:
-        _store_entry(directory, entry, key, database)
-    else:
-        _LOG.debug("DBC changed while it was parsed; not caching %s", paths)
+    database = parse()
+    _store_entry(directory, entry, key, database)
     return database
 
 
