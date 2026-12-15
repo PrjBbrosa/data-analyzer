@@ -129,7 +129,7 @@ def _fit_lines(text, metrics, width, lines):
 class ImportNoticeCard(QFrame):
     """Floating import notice that folds into a file card's badge."""
 
-    HOLD_MS = 3000
+    HOLD_MS = 1500
     FLIGHT_MS = 300
 
     def __init__(self, host, *, geometry_provider=None):

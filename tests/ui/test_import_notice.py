@@ -126,6 +126,7 @@ def test_hover_and_focus_pause_the_hold_and_resume_from_remaining(scene):
     _show(card, badge, folded, details)
     QApplication.sendEvent(card, QEvent(QEvent.Leave))
     assert card._hold.isActive()
+    assert card._hold.interval() == 1500
     QApplication.sendEvent(card, QEvent(QEvent.Enter))
     assert not card._hold.isActive()
     remaining = card._remaining
