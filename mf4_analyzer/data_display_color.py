@@ -21,6 +21,7 @@ from functools import lru_cache
 import math
 import re
 
+from ._channel_palette import CHANNEL_PALETTE_EXTENSION
 from ._palette import FILE_PALETTES
 
 THEMES = ("precision_light", "graphite")
@@ -53,12 +54,10 @@ _GRAPHITE_CALIBRATED = {
     "#fb7185": "#ffc6ef",
     "#fb923c": "#ffe6aa",
 }
-# Extra display slots after the original eight. Offset their order per file
-# palette so the first extended channel also differs across files.
-_GRAPHITE_EXTRA_CHANNEL_COLORS = (
-    "#b6dd48", "#ea64dd", "#3bc9c8", "#e5ebf2",
-    "#50b548", "#f2db45", "#bd78f6", "#bc9d83",
-)
+_LIGHT_CALIBRATED = {
+    "#f43f5e": "#c02672",
+    "#fb7185": "#d93994",
+}
 
 
 def _to_linear(c: float) -> float:
@@ -157,15 +156,28 @@ def display_color(theme_id: str, color: str, *, file_palette_default: bool = Fal
     return _graphite_display(color, file_palette_default)
 
 
-def graphite_file_palette(palette: tuple[str, ...]) -> tuple[str, ...]:
-    """Return the ordered dark display slots for a source palette."""
-    shown = tuple(display_color("graphite", c, file_palette_default=True) for c in palette)
+@lru_cache(maxsize=64)
+def file_palette_pairs(palette: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """Return the ordered (light, dark) display slots for a source palette."""
+    shown = tuple((c, display_color("graphite", c, file_palette_default=True)) for c in palette)
     for index, original in enumerate(FILE_PALETTES):
         if palette == tuple(original):
-            extra = _GRAPHITE_EXTRA_CHANNEL_COLORS
-            offset = index * 3 % len(extra)
-            return shown + extra[offset:] + extra[:offset]
+            # Rotate each group independently to retain its position in the
+            # sequence while keeping equal channel ranks distinct across files.
+            group_size = len(FILE_PALETTES)
+            extension = tuple(
+                CHANNEL_PALETTE_EXTENSION[start + (slot + index) % group_size]
+                for start in range(0, len(CHANNEL_PALETTE_EXTENSION), group_size)
+                for slot in range(group_size)
+            )
+            calibrated = tuple((_LIGHT_CALIBRATED.get(light, light), dark) for light, dark in shown)
+            return calibrated + extension
     return shown
+
+
+def graphite_file_palette(palette: tuple[str, ...]) -> tuple[str, ...]:
+    """Return the ordered dark display slots for a source palette."""
+    return tuple(dark for _, dark in file_palette_pairs(palette))
 
 
 @lru_cache(maxsize=4096)

@@ -49,11 +49,11 @@ def _row_for(fd: FileData, ch: str, fid: str, *, visible: bool):
     )
 
 
-def test_graphite_palette_separates_the_first_16_channel_swatches(qtbot, monkeypatch):
+def test_both_themes_separate_the_first_50_channel_swatches(qtbot, monkeypatch):
     from mf4_analyzer.ui import data_color
     from mf4_analyzer.ui.widgets import MultiFileChannelWidget
 
-    names = [f"channel_{i}" for i in range(17)]
+    names = [f"channel_{i}" for i in range(50)]
     time = np.arange(8, dtype=float)
     frame = pd.DataFrame({"time": time, **dict.fromkeys(names, time)})
     fd = FileData("signals.csv", frame, ["time", *names], {}, idx=0)
@@ -71,8 +71,7 @@ def test_graphite_palette_separates_the_first_16_channel_swatches(qtbot, monkeyp
         return colors
 
     dark = swatches()
-    assert len(set(dark[:16])) == 16
-    assert dark[16] == dark[0]
+    assert len(set(dark)) == len(names)
     assert widget.get_channel_color_overrides() == {}
     widget.restore_channel_color_overrides({("signals", names[8]): "#123456"})
     assert swatches()[8] == data_color.display_data_color("#123456")
@@ -81,7 +80,9 @@ def test_graphite_palette_separates_the_first_16_channel_swatches(qtbot, monkeyp
 
     monkeypatch.setattr(data_color, "theme_id", lambda: "precision_light")
     widget.refresh_theme()
-    assert swatches() == [fd.get_color_palette()[i % 8] for i in range(len(names))]
+    light = swatches()
+    assert len(set(light)) == len(names)
+    assert light[:8] == fd.get_color_palette()
 
 
 def test_canvas_emits_channel_color_changed_on_recolor(qapp):

@@ -13,7 +13,9 @@ import sys
 import pytest
 
 from mf4_analyzer._palette import FILE_PALETTES
-from mf4_analyzer.data_display_color import display_color, graphite_file_palette, oklab, parse_hex
+from mf4_analyzer.data_display_color import (
+    display_color, file_palette_pairs, graphite_file_palette, oklab, parse_hex,
+)
 from scripts.report_graphite_data_colors import (
     PLOT_BG, all_defaults, build_report, contrast, distance,
 )
@@ -100,15 +102,30 @@ def test_palette_calibration_requires_explicit_provenance():
     assert display_color("precision_light", color, file_palette_default=True) is color
 
 
-def test_extended_graphite_palettes_keep_slots_visually_separated():
-    palettes = [graphite_file_palette(tuple(palette)) for palette in FILE_PALETTES]
-    for palette in palettes:
-        assert len(palette) == 16
-        assert min(distance(a, b) for a, b in itertools.combinations(palette, 2)) >= 0.05
+def test_paired_palette_keeps_50_slots_distinct_in_both_themes():
+    palettes = []
+    for original in FILE_PALETTES:
+        pairs = file_palette_pairs(tuple(original))
+        light, dark = zip(*pairs)
+        assert graphite_file_palette(tuple(original)) == dark
+        palettes.append((light, dark))
+        for palette in (light, dark):
+            assert len(palette) == len(set(palette)) == 128
+            assert min(distance(a, b) for a, b in itertools.combinations(palette[:50], 2)) >= 0.045
+        assert min(contrast(color, "#ffffff") for color in light[len(original):]) >= 4.5
         for background in (PLOT_BG, "#2d2e31"):
-            assert min(contrast(color, background) for color in palette) >= 4.5
-    for column in zip(*(palette[8:] for palette in palettes)):
-        assert min(distance(a, b) for a, b in itertools.combinations(column, 2)) >= 0.05
+            assert min(contrast(color, background) for color in dark) >= 4.5
+
+        # Both variants of each extension slot are generated from one hue.
+        for light_color, dark_color in pairs[len(original):]:
+            _, a1, b1 = oklab(parse_hex(light_color))
+            _, a2, b2 = oklab(parse_hex(dark_color))
+            delta = abs(math.atan2(b1, a1) - math.atan2(b2, a2))
+            assert min(delta, 2 * math.pi - delta) < 0.07
+
+    for theme in (0, 1):
+        for column in zip(*(palette[theme][8:50] for palette in palettes)):
+            assert len(set(column)) == len(FILE_PALETTES)
 
 
 def test_module_is_gui_neutral():

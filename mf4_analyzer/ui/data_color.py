@@ -9,7 +9,7 @@ editor mistaking the painted color for a user edit.
 """
 from __future__ import annotations
 
-from mf4_analyzer.data_display_color import display_color, graphite_file_palette
+from mf4_analyzer.data_display_color import display_color, file_palette_pairs
 from mf4_analyzer.ui_kit.themes.active import theme_id
 
 STORED_COLOR_ATTR = "_tracelab_stored_color"
@@ -22,20 +22,24 @@ class FilePaletteColor(str):
     override supplies an ordinary string even if it contains the same RGB.
     """
 
-    __slots__ = ("graphite_color",)
+    __slots__ = ("graphite_color", "light_color")
 
-    def __new__(cls, color: str, graphite_color: str | None = None):
+    def __new__(cls, color: str, graphite_color: str | None = None, *, light_color: str | None = None):
         value = super().__new__(cls, color)
         value.graphite_color = graphite_color
+        value.light_color = light_color
         return value
 
 
 def file_palette_colors(palette) -> tuple[FilePaletteColor, ...]:
-    """Pair each display slot with its original, persisted light color."""
+    """Use legacy source colors for the original slots and light colors for extensions."""
     original = tuple(palette)
     return tuple(
-        FilePaletteColor(original[index % len(original)], dark_color)
-        for index, dark_color in enumerate(graphite_file_palette(original))
+        FilePaletteColor(
+            original[index] if index < len(original) else light,
+            dark, light_color=light,
+        )
+        for index, (light, dark) in enumerate(file_palette_pairs(original))
     )
 
 
@@ -43,8 +47,11 @@ def display_data_color(stored: str) -> str:
     """The color a stored data color is painted with in the active theme."""
     theme = theme_id()
     from_palette = isinstance(stored, FilePaletteColor)
-    if theme == "graphite" and from_palette and stored.graphite_color is not None:
-        return stored.graphite_color
+    if from_palette:
+        if theme == "graphite" and stored.graphite_color is not None:
+            return stored.graphite_color
+        if theme == "precision_light" and stored.light_color is not None:
+            return stored.light_color
     return display_color(theme, stored, file_palette_default=from_palette)
 
 
