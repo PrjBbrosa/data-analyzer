@@ -8,7 +8,16 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 
 按 `python -m pip install -r requirements.txt` 安装后运行 `python -m pip check`。避免批量升级所有过期包，以免覆盖项目钉版。更新 asammdf 前先运行 `python tools/review_asammdf_release.py --version <版本>`，按输出审核源码差异及 wheel 探针结果，然后更新 `requirements.txt`。
 
-## 8.5.1 当前版本
+## 8.5.2 当前版本
+
+- 工具栏的太阳／月亮按钮即时切换「浮光」（浅色）与「夜曲」（深色），保留已加载数据、视图、游标与 Pin。
+- 打开 BLF / CAN ASC 时在一个对话框里选择和管理 DBC，可同时选用多份互补 DBC；大型 ASC 和 BLF 日志打开更快、更省内存。
+- 导入提示汇总成一张卡片，几秒后收回到文件卡片的图标，可按类别查看和复制。
+- 时频图内存超限时给出可用参数并保留原图；切片读数不再被裁掉。
+- 修复下拉按钮多余箭头、悬停提示盖住按钮、UltraView 标签滚动箭头和采集设置数值框箭头的显示问题。
+- Windows 轻量包可拆成主包和 `av.7z`。
+
+### 8.5.1 更新
 
 - 常用格式打开更快，覆盖 MF4、WWT、TDMS、HDF、MAT、ZFD 和表格文件。
 - BLF 和 CAN ASC 分阶段扫描、匹配 DBC 和解码，常用 DBC 可复用解析缓存，连续打开日志更快。
@@ -172,7 +181,7 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 - 导入 `.wwt`：读取原生 WinWert 测量文件，保留时间轴、单位和缩放信息。
 - 导入 `.zfd`：读取 ZFGE2 / TestRunPRO 通道块；按文件声明的点数与时间轴完整读取，时基无效或不完整则明确失败。
 - 导入 `.mat`：支持 MATLAB v4-v7，并通过 HDF5 兼容 v7.3；识别显式时间变量，不猜测工程单位。
-- Windows 同时提供完整包 `TraceLab8.5.1` 与仅分析功能的轻量包 `TraceLabAnalyzer8.5.1`。
+- Windows 同时提供完整包 `TraceLab8.5.2` 与仅分析功能的轻量包 `TraceLabAnalyzer8.5.2`。
 
 ## Windows Lite 拆包
 

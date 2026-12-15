@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.5.1 · 使用说明</title>
+<title>TraceLab v8.5.2 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.5.1",
-    "versionLabel": "使用说明 · V8.5.1",
+    "version": "v8.5.2",
+    "versionLabel": "使用说明 · V8.5.2",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.1",
-    "updated": "2026-12-10",
+    "updated": "2026-12-15",
     "credit": "GC02689"
   },
   "slides": [
@@ -828,7 +828,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.5.1 · 使用说明",
+      "foot": "TraceLab v8.5.2 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -874,7 +874,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.5.1"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.5.2"
         }
       ]
     },
@@ -883,10 +883,10 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
-    { "v": "v8.5.1", "date": "2026-12-10", "items": [
+    { "v": "v8.5.2", "date": "2026-12-15", "items": [
       "工具栏新增太阳／月亮按钮，即时切换「浮光」与「夜曲」，保留已加载数据、视图、游标与 Pin。切换时窗口中央显示进度，窗口标题栏和对话框边框随外观一起变深或变浅。",
-      "常用格式打开更快，覆盖 MF4、WWT、TDMS、HDF、MAT、ZFD 和表格文件。",
-      "BLF 和 CAN ASC 分阶段扫描、匹配 DBC 和解码，常用 DBC 可复用解析缓存，连续打开日志更快。",
+      "时频图（FFT vs Time）内存超限时不再只报错：右栏提前显示预计幅值大小和帧数，超限时给出可用参数（例如调低重叠率），保留原图；可用内存有余量时放宽原先固定的 64 MiB 上限。批处理用同一套估算。",
+      "时频图和阶次图的切片读数按内容排版，时间、频率、阶次的数值和单位不再被裁掉。",
       "打开 BLF / CAN ASC 时在一个对话框里选择 DBC：每个候选标明来源（推荐、已记住、同文件夹）和匹配度，读不了或有冲突的组合说明原因。记住的组合可以改名、固定或移除；文件找不到时可重新定位，不再在启动时悄悄删掉。可让某个文件夹的日志自动使用某个组合，自动使用时会提示，并可一键取消。文件卡片显示所用 DBC，可直接更换。",
       "BLF 和 CAN ASC 可同时选用多份互补 DBC（例如整车 DBC 加台架 DBC）一起解码，不再因两份 DBC 的属性定义不同而打不开；同号的标准帧与扩展帧分别解码。所选 DBC 对日志中同一报文给出不同定义，或会把两条报文的信号合成同一条曲线时，打开前列出冲突的文件与报文，可直接重选，或跳过这些报文导入其余信号；某份 DBC 读不了时说明是哪个文件和原因。两份 DBC 只是一份比另一份多了保留位等信号、共有信号定义完全一致时（例如某个 DBC 和它的 _Filled 版本），不算冲突：按信号最全的那份解码，并在导入详情里注明。",
       "大型 CANoe ASC 日志打开更快、更省内存：实测 422 MiB、258 万帧的日志，扫描和解码各从约 16 秒降到约 7 秒，读取进程内存峰值降到约五分之一。读取超出内存预算时提示预计需求与当前预算，不再显示为内部错误。",
@@ -894,7 +894,12 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "带下拉菜单的按钮（配置管理「导出」、UltraView 导出与显示、对比选项、DBC 规则等）只在右侧画一个下拉箭头，不再在右下角多出一个大 V；只弹菜单不带箭头的按钮保持干净。",
       "状态栏帮助、版本按钮等的悬停提示不再盖住按钮和鼠标指针：放不下时改到按钮上方或侧边，提示框也不再拦截鼠标。",
       "UltraView Board 标签过多时的左右滚动箭头不再被裁切、重叠；采集设置里的数值框恢复可见的上下步进箭头。",
-      "导入提示改为一张卡片：打开的文件有未导入通道、重名、估算采样率等情况时，在文件栏旁按类别汇总显示（例如「未导入通道 · 3 个」），不再连弹多条提示、只看得到最后一条。卡片几秒后自动收回到文件卡片的图标，图标颜色表示有无提示；点图标或「查看详情」可按类别查看示例，并可「复制全部」。一次打开多个文件时只显示汇总，有提示的文件图标会闪一下；单位或时间换算这类说明不弹卡片，只在状态栏提一句。"
+      "导入提示改为一张卡片：打开的文件有未导入通道、重名、估算采样率等情况时，在文件栏旁按类别汇总显示（例如「未导入通道 · 3 个」），不再连弹多条提示、只看得到最后一条。卡片几秒后自动收回到文件卡片的图标，图标颜色表示有无提示；点图标或「查看详情」可按类别查看示例，并可「复制全部」。一次打开多个文件时只显示汇总，有提示的文件图标会闪一下；单位或时间换算这类说明不弹卡片，只在状态栏提一句。",
+      "Windows 轻量包可拆成主包和 <b>av.7z</b> 两部分：主包保留常用数据导入和 MAT 支持；需要 WAV、MP3、FLAC 或视频音轨时，退出程序，把同次构建的 av.7z 解压到 EXE 同级的 _internal。"
+    ] },
+    { "v": "v8.5.1", "date": "2026-12-10", "items": [
+      "常用格式打开更快，覆盖 MF4、WWT、TDMS、HDF、MAT、ZFD 和表格文件。",
+      "BLF 和 CAN ASC 分阶段扫描、匹配 DBC 和解码，常用 DBC 可复用解析缓存，连续打开日志更快。"
     ] },
     { "v": "v8.5.0", "date": "2026-12-04", "items": [
       "新增「多采样率（仅 MF4）」选项（文件区链接菜单，默认关，对之后新打开的 MF4 生效）：每个通道按自己的采样时钟显示，不插值到公共轴；放大到能分辨相邻记录时改画真实采样点，游标按每条记录读数。整段只有一条记录的单点通道保留原值，收在默认折叠的「单点通道」分组里。",
