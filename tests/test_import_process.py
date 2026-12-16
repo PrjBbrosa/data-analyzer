@@ -1185,6 +1185,107 @@ def test_guarded_blf_decode_pressure_reaps_child(tmp_path, monkeypatch, failure,
         assert caught.value.stage == "校验并接收读取结果"
 
 
+@pytest.mark.parametrize("rechecked", [False, True])
+def test_guarded_attempt_starts_below_full_estimate(tmp_path, monkeypatch, rechecked):
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import BlfDecodeLimits, ImportLimits, ImportMemoryAttempt
+
+    blf, dbc = _can_log(tmp_path)
+    mib = 1 << 20
+    # Rechecking the automatic allowance can leave a BLF-specific limits
+    # object on the call. The one-time grant owns all three pressure checks.
+    limits = ImportLimits(512 * mib, 128 * mib)
+    if rechecked:
+        limits = BlfDecodeLimits(512 * mib, 128 * mib, reserve_bytes=64 * mib)
+    attempt = ImportMemoryAttempt(limits, 256 * mib, 192 * mib, 64 * mib, "blf",
+                                  start_required_bytes=256 * mib)
+    requests = _slow_child(monkeypatch, 0)
+    available = attempt.start_required_bytes
+    sampled = False
+
+    def worker_rss(proc, job):
+        nonlocal available, sampled
+        sampled = True
+        available = attempt.reserve_bytes
+        return attempt.worker_bytes
+
+    def progress(_fraction, stage):
+        nonlocal available
+        if stage == "校验并接收读取结果":
+            available = attempt.reserve_bytes + attempt.receive_bytes
+
+    monkeypatch.setattr(process, "_attempt_monitor_ready", lambda: True)
+    monkeypatch.setattr(process, "_attempt_worker_rss", worker_rss)
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: available)
+
+    def transform(result):
+        assert not process._SLOT.acquire(blocking=False)
+        return result[1]
+
+    channels = run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]},
+                          import_attempt=attempt, expected_snapshot=process.source_snapshot(blf),
+                          attempt_transform=transform, progress_callback=progress)
+    assert sampled and "EngineSpeed" in channels
+    assert len(requests) == 1 and not requests[0].parent.exists()
+
+
+@pytest.mark.parametrize("start_mib,monitor_ready", [(None, True), (256, True), (256, False)])
+def test_attempt_loses_headroom_waiting_for_slot(tmp_path, monkeypatch, start_mib, monitor_ready):
+    import threading
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
+
+    source = _csv(tmp_path)
+    mib = 1 << 20
+    limits = ImportLimits(512 * mib, 128 * mib, timeout_seconds=5)
+    start = None if start_mib is None else start_mib * mib
+    attempt = ImportMemoryAttempt(limits, 256 * mib, 192 * mib, 64 * mib, "csv",
+                                  start_required_bytes=start)
+    expected = start if start is not None else limits.max_memory_bytes + attempt.reserve_bytes
+    available = expected
+    ready = True
+    occupied = threading.Semaphore(0)
+
+    def release_during_wait():
+        nonlocal available, ready
+        if ready and available == expected:
+            ready = monitor_ready
+            if ready:
+                available -= 1
+            occupied.release()
+        return False
+
+    monkeypatch.setattr(process, "_SLOT", occupied)
+    monkeypatch.setattr(process, "_attempt_monitor_ready", lambda: ready)
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: available)
+    requests = _slow_child(monkeypatch, 0)
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_csv", source, import_attempt=attempt, cancel_check=release_during_wait,
+                   expected_snapshot=process.source_snapshot(source))
+    if monitor_ready:
+        assert caught.value.resource.resource_kind == "import_memory_pressure"
+        assert caught.value.resource.limit == expected
+        assert caught.value.resource.requested == expected - 1
+    else:
+        assert caught.value.resource.resource_kind == "import_monitor_unavailable"
+    assert not requests and occupied.acquire(blocking=False)
+
+
+@pytest.mark.parametrize("start", [True, 0, -1, (64 << 20) - 1, 256.5 * (1 << 20)])
+def test_guarded_attempt_rejects_invalid_start_floor(tmp_path, monkeypatch, start):
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
+
+    source = _csv(tmp_path)
+    requests = _slow_child(monkeypatch, 0)
+    with pytest.raises(ValueError, match="start_required_bytes"):
+        attempt = ImportMemoryAttempt(ImportLimits(512 << 20, 128 << 20), 256 << 20,
+                                      192 << 20, 64 << 20, "csv", start_required_bytes=start)
+        run_import("load_csv", source, import_attempt=attempt,
+                   expected_snapshot=process.source_snapshot(source))
+    assert not requests
+
+
 def test_once_attempt_keeps_parent_transform_in_slot_and_revalidates(tmp_path, monkeypatch):
     from mf4_analyzer.io import import_process as process
     from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
@@ -1240,9 +1341,10 @@ def test_once_attempt_reaps_clean_exit_when_working_set_disappears_first(tmp_pat
 
 
 @pytest.mark.parametrize("available,rss,kind", [
-    (63 << 20, 128 << 20, "import_memory_pressure"),
+    ((64 << 20) - 1, 128 << 20, "import_memory_pressure"),
+    (None, 128 << 20, "import_monitor_unavailable"),
     (1 << 30, None, "import_monitor_unavailable"),
-    (1 << 30, 257 << 20, "worker_memory"),
+    (1 << 30, (256 << 20) + 1, "worker_memory"),
 ])
 def test_once_attempt_pressure_reaps_and_can_open_next(tmp_path, monkeypatch, available, rss, kind):
     from mf4_analyzer.io import import_process as process
@@ -1252,10 +1354,10 @@ def test_once_attempt_pressure_reaps_and_can_open_next(tmp_path, monkeypatch, av
     limits = ImportLimits(512 << 20, 128 << 20, cancel_grace_seconds=.1)
     attempt = ImportMemoryAttempt(limits=limits, worker_bytes=256 << 20,
                                   receive_bytes=192 << 20, reserve_bytes=64 << 20,
-                                  format_key="csv")
+                                  format_key="csv", start_required_bytes=256 << 20)
     with monkeypatch.context() as patch:
         requests = _slow_child(patch, 60)
-        readings = iter([1 << 30])
+        readings = iter([attempt.start_required_bytes])
         patch.setattr(process, "_available_memory_bytes", lambda: next(readings, available))
         patch.setattr(process, "_attempt_worker_rss", lambda proc, job: rss)
         with pytest.raises(ImportProcessError) as caught:
@@ -1266,9 +1368,9 @@ def test_once_attempt_pressure_reaps_and_can_open_next(tmp_path, monkeypatch, av
     assert run_import("load_csv", source)[0]["signal"].tolist() == [1, 2, 3]
 
 
-@pytest.mark.parametrize("failure", ["receive", "prepare"])
+@pytest.mark.parametrize("failure", ["before_receive", "receive", "prepare", "before_publish"])
 def test_once_attempt_checks_allocation_headroom_in_parent(tmp_path, monkeypatch, failure):
-    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io import import_process as process, import_transport
     from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
 
     source = _csv(tmp_path)
@@ -1276,8 +1378,9 @@ def test_once_attempt_checks_allocation_headroom_in_parent(tmp_path, monkeypatch
     attempt = ImportMemoryAttempt(limits=ImportLimits(512 * mib, 128 * mib),
                                   worker_bytes=256 * mib, receive_bytes=192 * mib,
                                   reserve_bytes=64 * mib, format_key="csv",
-                                  prepare_bytes=32 * mib)
+                                  prepare_bytes=32 * mib, start_required_bytes=160 * mib)
     reads = None
+    prepared = False
 
     def progress(_fraction, stage):
         nonlocal reads
@@ -1287,23 +1390,37 @@ def test_once_attempt_checks_allocation_headroom_in_parent(tmp_path, monkeypatch
     def available():
         nonlocal reads
         if reads is None:
-            return 1024 * mib
+            return attempt.start_required_bytes
         reads += 1
-        if reads == 1:
-            # Qualify to start receiving, then let availability change.
-            return 1024 * mib
-        return (63 if failure == "receive" else 80) * mib
+        if failure == "before_receive":
+            return attempt.reserve_bytes + attempt.receive_bytes - 1
+        if reads == 1 or (failure == "before_publish" and not prepared):
+            return attempt.reserve_bytes + attempt.receive_bytes
+        if failure == "prepare":
+            return attempt.reserve_bytes + attempt.prepare_bytes - 1
+        return attempt.reserve_bytes - 1
+
+    def transform(result):
+        nonlocal prepared
+        assert failure == "before_publish"
+        prepared = True
+        return result
 
     with monkeypatch.context() as patch:
         requests = _slow_child(patch, 0)
+        if failure == "before_receive":
+            patch.setattr(import_transport, "read_import_result",
+                          lambda *a, **kw: pytest.fail("received without headroom"))
         patch.setattr(process, "_available_memory_bytes", available)
         patch.setattr(process, "_attempt_worker_rss", lambda proc, job: 128 * mib)
         with pytest.raises(ImportProcessError) as caught:
             run_import("load_csv", source, import_attempt=attempt,
                        expected_snapshot=process.source_snapshot(source), progress_callback=progress,
-                       attempt_transform=lambda value: pytest.fail("prepared without headroom"))
+                       attempt_transform=transform)
         assert caught.value.resource.resource_kind == "import_memory_pressure"
-        assert caught.value.stage == ("校验并接收读取结果" if failure == "receive" else "准备导入数据")
+        receiving = failure in {"before_receive", "receive"}
+        assert caught.value.stage == ("校验并接收读取结果" if receiving else "准备导入数据")
+        assert prepared == (failure == "before_publish")
         assert requests and not requests[0].parent.exists()
     assert run_import("load_csv", source)[0]["signal"].tolist() == [1, 2, 3]
 

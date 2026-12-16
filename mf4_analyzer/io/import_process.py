@@ -741,6 +741,9 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
                 or not isinstance(import_attempt, ImportMemoryAttempt)
                 or import_memory_format(method, path) != import_attempt.format_key):
             raise ValueError("import attempt requires a matching operation, snapshot and its own limits")
+        start = import_attempt.start_required_bytes
+        if start is not None and (type(start) is not int or start <= 0 or start < import_attempt.reserve_bytes):
+            raise ValueError("start_required_bytes must be a positive integer covering the system reserve")
         limits = import_attempt.limits
         # The prewarm process already admitted its worker. A fresh job lets
         # the explicit attempt monitor its whole owned tree on Windows.
@@ -803,7 +806,9 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             raise _resource_error(output_transfer_envelope(phase="arguments", label="arguments"),
                                   str(exc), detail=str(exc), stage="准备读取参数",
                                   request_id=request_id) from exc
-        blf_guard = (method == "load_can_log" and isinstance(limits, BlfDecodeLimits)
+        # A refreshed BLF allowance may still be a BlfDecodeLimits. An explicit
+        # grant owns the worker and receive bounds even in that case.
+        blf_guard = (import_attempt is None and method == "load_can_log" and isinstance(limits, BlfDecodeLimits)
                      and limits.reserve_bytes > 0)
         monitor_worker = import_attempt is not None or method == "estimate_import_memory"
         guard = None
@@ -850,7 +855,10 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
                 receive = limits.max_output_bytes
             elif head_hdf_attempt is not None:
                 receive = head_hdf_attempt.receive_bytes
-            _require_headroom(max(limits.max_memory_bytes, receive) + reserve,
+            start_required = max(limits.max_memory_bytes, receive) + reserve
+            if import_attempt is not None and import_attempt.start_required_bytes is not None:
+                start_required = import_attempt.start_required_bytes
+            _require_headroom(start_required,
                               stage=stage, request_id=request_id, available=available, guard=guard)
         # Parent-side monitoring metadata is not part of the worker wire protocol.
         request = {"schema": 1, "request_id": request_id, "method": method,
