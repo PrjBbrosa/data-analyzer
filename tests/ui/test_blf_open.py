@@ -343,7 +343,7 @@ def test_shared_dbc_batch_asks_before_opening_partial_source(qtbot, tmp_path, mo
 # Follow-up plan T5: refuse a decode that cannot fit before it runs
 # ---------------------------------------------------------------------------
 
-def _capture_resource_dialogs(monkeypatch):
+def _capture_resource_dialogs(monkeypatch, *, recheck_first=False):
     """Record every import resource dialog's body and details, then close it."""
     from PyQt5.QtWidgets import QMessageBox
     from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
@@ -356,13 +356,86 @@ def _capture_resource_dialogs(monkeypatch):
         shown.append({"body": body, "detail": self._detailed_label.text(),
                       "actions": [button.property("appMessageActionId")
                                   for button in self._buttons.values()]})
-        self.button("close").click()
+        self.button("recheck_retry" if recheck_first and len(shown) == 1 else "close").click()
         return 0
 
     monkeypatch.setattr(AppMessageDialog, "exec_", drive)
     monkeypatch.setattr(QMessageBox, "critical",
                         lambda *args, **kwargs: pytest.fail(f"unexpected critical box: {args}"))
     return shown
+
+
+def test_blf_budget_is_per_decode_and_keeps_timeout_on_retry(qtbot, tmp_path, monkeypatch):
+    from dataclasses import replace
+    from mf4_analyzer.io import import_limits
+    from mf4_analyzer.io.import_process import ImportProcessError
+    from mf4_analyzer.ui.main_window import MainWindow, import_coordinator
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    logs = [str(write_sample_blf(tmp_path / name, n=5)) for name in ("a.blf", "b.blf")]
+    base = import_limits.ImportLimits(timeout_seconds=60)
+    monkeypatch.setattr(import_limits, "default_limits", lambda: base)
+    available = 5_744_119_808
+    monkeypatch.setattr(import_limits, "_available_memory_bytes", lambda: available)
+    served = import_coordinator.run_import
+    calls = []
+
+    def broker(method, path, *, limits, **kwargs):
+        nonlocal available
+        calls.append((method, limits.max_memory_bytes, limits.timeout_seconds))
+        if method == "load_can_log":
+            if len(calls) == 2:
+                raise ImportProcessError("timeout", "slow")
+            available = 4 << 30
+        result = served(method, path, limits=limits, **kwargs)
+        if method == "scan_can_log":
+            result["probes"] = [replace(p, estimated_decoded_bytes=750 << 20,
+                                        estimated_decode_memory_bytes=1500 << 20)
+                                for p in result["probes"]]
+        return result
+
+    monkeypatch.setattr(import_coordinator, "run_import", broker)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window._imports, "_choose_timeout_retry",
+                        lambda request: replace(request.limits, timeout_seconds=120))
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda path: [str(dbc)])
+    window._open_paths(logs)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert len(window.files) == 2
+    assert calls == [
+        ("scan_can_log", 512 << 20, 60), ("load_can_log", 2 << 30, 60),
+        ("load_can_log", 2 << 30, 120), ("scan_can_log", 512 << 20, 120),
+        ("load_can_log", 1536 << 20, 120),
+    ]
+
+
+@pytest.mark.parametrize("name, automatic, estimated", [
+    ("a.blf", True, True), ("a.blf", False, True), ("a.asc", True, True),
+    ("a.blf", True, False),
+])
+def test_blf_budget_only_expands_for_auto_with_complete_estimate(
+    tmp_path, monkeypatch, name, automatic, estimated,
+):
+    from types import SimpleNamespace
+    from mf4_analyzer.io import import_limits as policy
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    monkeypatch.setattr(policy, "_available_memory_bytes", lambda: 5_744_119_808)
+    base = policy.default_limits()
+    request = SimpleNamespace(limits=base, automatic_limits=automatic)
+    probe = SimpleNamespace(estimated_decoded_bytes=922_300_800 if estimated else None,
+                            estimated_decode_memory_bytes=1548 << 20)
+    check = MainWindow._refuse_can_decode_over_budget
+    if not estimated:
+        assert check(None, request, tmp_path / name, probe) is None
+    elif automatic and name.endswith(".blf"):
+        assert check(None, request, tmp_path / name, probe).max_memory_bytes == 2 << 30
+    else:
+        with pytest.raises(policy.CanDecodeBudgetRefusal):
+            check(None, request, tmp_path / name, probe)
+    assert request.limits is base
 
 
 def _tiny_default_limits(monkeypatch):
@@ -376,6 +449,7 @@ def _tiny_default_limits(monkeypatch):
     from mf4_analyzer.ui.main_window import import_coordinator
 
     tiny = import_limits.ImportLimits(max_memory_bytes=256, max_output_bytes=128)
+    monkeypatch.setattr(import_limits, "_available_memory_bytes", lambda: 1024)
     monkeypatch.setattr(import_limits, "default_limits", lambda: tiny)
     served = import_coordinator.run_import
     reader = import_limits.ImportLimits(max_memory_bytes=1 << 30, max_output_bytes=1 << 29)
@@ -451,6 +525,55 @@ def test_shared_dbc_batch_refuses_each_over_budget_log_before_decoding(
         _assert_plain_can_budget_text(dialog["body"])
 
 
+@pytest.mark.parametrize("free_gib, retry", [(2, False), (5, False), (8, True)])
+def test_blf_budget_recheck_skips_known_insufficient_decode(
+    qtbot, tmp_path, monkeypatch, free_gib, retry,
+):
+    from dataclasses import replace
+    from mf4_analyzer.io import import_limits as policy
+    from mf4_analyzer.io.import_process import ImportProcessError
+    from mf4_analyzer.ui.main_window import MainWindow, import_coordinator
+
+    write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    available = 4 << 30
+    monkeypatch.setattr(policy, "_available_memory_bytes", lambda: available)
+    served = import_coordinator.run_import
+    attempts = []
+    floors = []
+
+    def broker(method, path, *, limits, **kwargs):
+        nonlocal available
+        if method == "load_can_log":
+            floors.append(limits.needed_bytes)
+            attempts.append(limits.max_memory_bytes)
+            if len(attempts) == 1:
+                available = free_gib << 30
+                refused = policy.ImportResourceError("CAN decoded signals", 2004 << 20, attempts[0])
+                raise ImportProcessError("resource_limit", str(refused), stage="parse",
+                                         resource=policy.parse_resource_envelope(refused.to_envelope()))
+        result = served(method, path, limits=limits, **kwargs)
+        if method == "scan_can_log":
+            result["probes"] = [replace(p, estimated_decoded_bytes=600 << 20,
+                                        estimated_decode_memory_bytes=1200 << 20)
+                                for p in result["probes"]]
+        return result
+
+    monkeypatch.setattr(import_coordinator, "run_import", broker)
+    shown = _capture_resource_dialogs(monkeypatch, recheck_first=True)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, "first")
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert attempts == ([1536 << 20, 2 << 30] if retry else [1536 << 20])
+    # A queued retry cannot shrink below the actual refusal on admission.
+    assert floors == ([1200 << 20, 2004 << 20] if retry else [1200 << 20])
+    assert bool(window.files) == retry
+    if not retry:
+        assert len(shown) == 2 and "recheck_retry" not in shown[-1]["actions"]
+
+
 def test_decode_child_budget_refusal_reads_like_the_pre_check(
     qtbot, qapp, tmp_path, monkeypatch,
 ):
@@ -483,7 +606,7 @@ def test_decode_child_budget_refusal_reads_like_the_pre_check(
     body = shown[0]["body"]
     _assert_plain_can_budget_text(body)
     assert "至少需要约 2,004 MiB" in body and "最多约 1,606 MiB" in body
-    assert "7.9 GB" in body
+    assert "7.9 GiB" in body
     assert "2,101,253,601" in shown[0]["detail"] and "1,683,915,776" in shown[0]["detail"]
     assert "CAN decoded signals" in shown[0]["detail"]
 

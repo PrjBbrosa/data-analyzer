@@ -1,6 +1,5 @@
 """One-event BLF batch import: DBC scope and two-stage (scan, decode) read guarantees."""
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from PyQt5.QtWidgets import QMessageBox, QPushButton
@@ -10,14 +9,7 @@ pytest.importorskip("cantools", reason="cantools not installed")
 
 from mf4_analyzer.ui_kit import load_stylesheet
 from mf4_analyzer.io import DataLoader
-from mf4_analyzer.io.blf_format import BlfDbcProbe
 from tests._helpers.blf_factory import write_raw_blf, write_sample_blf, write_two_message_dbc
-
-
-def _summary(frames):
-    from mf4_analyzer.io.can_columns import CanFrameColumns, summarize_columns
-
-    return summarize_columns(CanFrameColumns.from_frames(frames), fingerprint=(1, 2))
 
 
 def _prepare_batch(tmp_path):
@@ -246,13 +238,11 @@ def test_mixed_import_registers_in_original_order_with_one_shared_dbc_choice(
 ):
     from mf4_analyzer.ui.main_window import MainWindow
 
-    paths = [
-        tmp_path / "a.csv",
-        tmp_path / "b.blf",
-        tmp_path / "c.csv",
-        tmp_path / "d.blf",
-    ]
-    for path in paths:
+    # Real probes include the coverage and sampling facts required to use
+    # a shared DBC without prompting about an incomplete match.
+    dbc, first, second = _prepare_batch(tmp_path)
+    paths = [tmp_path / "a.csv", first, tmp_path / "c.csv", second]
+    for path in (paths[0], paths[2]):
         path.touch()
     window = MainWindow()
     qtbot.addWidget(window)
@@ -262,19 +252,9 @@ def test_mixed_import_registers_in_original_order_with_one_shared_dbc_choice(
     monkeypatch.setattr(
         window,
         "_prompt_blf_dbc",
-        lambda path: prompts.append(path) or [str(tmp_path / "bus.dbc")],
+        lambda path: prompts.append(path) or [str(dbc)],
     )
-    def scan(_path, probe_dbc_sets=None, **_kwargs):
-        # The shared DBC is probed inside the scan child (follow-up T4 (a)).
-        return {"summary": _summary([(0.0, 1, b"\x00")]),
-                "probes": [SimpleNamespace(is_match=True) for _ in probe_dbc_sets]}
 
-    monkeypatch.setattr(DataLoader, "scan_can_log", staticmethod(scan))
-    monkeypatch.setattr(
-        DataLoader,
-        "probe_can_summary",
-        staticmethod(lambda *_args, **_kwargs: SimpleNamespace(is_match=True)),
-    )
     def record_steps(request, path, **kwargs):
         loaded.append(str(path))
         yield from ()

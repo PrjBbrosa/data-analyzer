@@ -40,6 +40,8 @@ RESOURCE_KINDS = frozenset({
     "file_count",
     "memory_error",
     "diagnostic_output",
+    "blf_memory_pressure",
+    "blf_monitor_unavailable",
     "head_hdf_memory_pressure",
     "head_hdf_monitor_unavailable",
 })
@@ -50,6 +52,8 @@ _KIND_UNITS = {
     "temp_disk": "bytes",
     "memory_error": "bytes",
     "diagnostic_output": "bytes",
+    "blf_memory_pressure": "bytes",
+    "blf_monitor_unavailable": "bytes",
     "head_hdf_memory_pressure": "bytes",
     "head_hdf_monitor_unavailable": "bytes",
     "channel_count": "count",
@@ -600,6 +604,53 @@ _CAN_DECODE_LABEL_PREFIXES = (
 )
 
 
+_BLF_RESERVE = 2 * _GIB
+_BLF_AUTO = "blf_dbc_probe_estimate"
+_BLF_UNKNOWN = "blf_dbc_probe_memory_unknown"
+
+
+@dataclass(frozen=True)
+class BlfDecodeLimits(ImportLimits):
+    """Parent-only automatic limits for one BLF decode with a complete estimate."""
+
+    needed_bytes: int = 0
+    reserve_bytes: int = 0
+    estimate_basis: str = _BLF_UNKNOWN
+
+    @classmethod
+    def current(cls, base, *, needed_bytes):
+        available = _quantity(_available_memory_bytes())
+        if available is None:
+            return cls(**asdict(base), needed_bytes=needed_bytes)
+        memory, reserve = cls._budget(available, needed_bytes)
+        limits = replace(base, max_memory_bytes=memory, max_output_bytes=memory // 2)
+        return cls(**asdict(limits), needed_bytes=needed_bytes, estimate_basis=_BLF_AUTO,
+                   reserve_bytes=reserve)
+
+    @staticmethod
+    def _budget(available, needed_bytes):
+        ordinary = min(_DEFAULT_BUDGET_CAP, max(2, available // _DEFAULT_BUDGET_FREE_SHARE))
+        expanded = min(_DEFAULT_BUDGET_CAP, 3 * available // 8, available - _BLF_RESERVE)
+        # Small jobs keep the ordinary share and never acquire an extra guard.
+        if needed_bytes <= ordinary or expanded <= ordinary:
+            return ordinary, 0
+        return expanded, _BLF_RESERVE
+
+    def before_start(self, available):
+        """Allow minor drift along the reserve boundary, never a partial decode."""
+        if available is not None and available < self.max_memory_bytes + self.reserve_bytes:
+            memory, _ = self._budget(available, self.needed_bytes)
+            if self.needed_bytes <= memory < self.max_memory_bytes:
+                return replace(self, max_memory_bytes=memory, max_output_bytes=memory // 2)
+        return self
+
+
+def can_decode_required_bytes(decoded_bytes, memory_bytes):
+    if _quantity(decoded_bytes) is None or _quantity(memory_bytes) is None:
+        return None
+    return max(memory_bytes, 2 * decoded_bytes)
+
+
 class CanDecodeBudgetRefusal(ImportResourceError):
     """The probe's estimate cannot fit this import's budget; nothing was decoded.
 
@@ -620,16 +671,18 @@ def can_decode_budget_refusal(decoded_bytes, memory_bytes, limits):
     Both the memory budget and the output limit are checked. Without an
     estimate (an older or incomplete probe) there is nothing to refuse on.
     """
-    if _quantity(decoded_bytes) is None or _quantity(memory_bytes) is None:
+    needed = can_decode_required_bytes(decoded_bytes, memory_bytes)
+    if needed is None:
         return None
     if memory_bytes <= limits.max_memory_bytes and decoded_bytes <= limits.max_output_bytes:
         return None
-    needed = max(memory_bytes, 2 * decoded_bytes)
     return CanDecodeBudgetRefusal(
         CAN_DECODE_ESTIMATE_LABEL,
         resource_kind="memory_estimate", unit="bytes",
         requested=needed, limit=limits.max_memory_bytes,
-        phase="can_decode_precheck", estimate_basis="can_dbc_probe_estimate",
+        phase="can_decode_precheck",
+        estimate_basis=(limits.estimate_basis if isinstance(limits, BlfDecodeLimits)
+                        else "can_dbc_probe_estimate"),
         components=(
             (CAN_DECODED_OUTPUT_COMPONENT, decoded_bytes, "bytes"),
             (CAN_DECODE_MEMORY_COMPONENT, memory_bytes, "bytes"),
@@ -643,13 +696,11 @@ def _mib_text(nbytes):
 
 
 def can_decode_budget_text(needed_budget, current_budget, *, decoded_bytes=None,
-                           at_least=False):
+                           at_least=False, estimate_basis=""):
     """Plain explanation of a CAN decode that does not fit the import budget.
 
-    ``needed_budget`` is the budget the decode needs; the free memory that
-    gives it follows from ``default_limits`` (budget = free / 4, at most
-    2 GiB). ``at_least`` marks a child's refusal, whose ledger stopped at the
-    first allocation that crossed the limit.
+    Invert the policy that admitted this call. ``at_least`` marks a child's
+    refusal at the first allocation that crossed the limit.
     """
     need = "至少需要" if at_least else "需要"
     decoded = (f"（其中解码结果{_mib_text(decoded_bytes)}）"
@@ -660,6 +711,22 @@ def can_decode_budget_text(needed_budget, current_budget, *, decoded_bytes=None,
         return head + (
             f"超过单次导入的上限{_mib_text(_DEFAULT_BUDGET_CAP)}（空闲内存再多也不会提高），"
             "这份日志无法按所选 DBC 一次打开。请换成只含所需报文的 DBC。")
+    if estimate_basis == _BLF_UNKNOWN:
+        return head + (f"本次导入上限为{_mib_text(current_budget)}。"
+                       "无法获取系统当前空闲内存，未提高上限。请稍后重试。")
+    if estimate_basis == _BLF_AUTO:
+        # Retry still uses the original probe. After a child refusal the
+        # probe may fit the ordinary share before the actual decode does,
+        # so the expansion cannot be relied on even if it was active now.
+        required = needed_budget * _DEFAULT_BUDGET_FREE_SHARE
+        if not at_least:
+            required = min(required, max((8 * needed_budget + 2) // 3,
+                                         needed_budget + _BLF_RESERVE))
+        free_gib = math.ceil(required * 10 / _GIB) / 10
+        advice = "按普通额度保守估算，建议" if at_least else "建议"
+        return head + (f"按当前空闲内存，单次导入最多{_mib_text(current_budget)}。"
+                       f"{advice}待空闲内存达到约 {free_gib:.1f} GiB 后重试。"
+                       "实际内存需求可能更高。")
     free_gb = math.ceil(needed_budget * _DEFAULT_BUDGET_FREE_SHARE * 10 / _GIB) / 10
     after = " 以上后" if at_least else " 后"
     return head + (f"按当前空闲内存，单次导入最多{_mib_text(current_budget)}。"
@@ -674,24 +741,29 @@ _CAN_DECODE_OVER_OUTPUT_TEXT = (
 )
 
 
-def _can_decode_body(facts, can_log_decode):
+def _can_decode_body(facts, can_log_decode, blf_limits):
     """The CAN decode wording, or None when ``facts`` is not a CAN decode refusal."""
     kind = facts.resource_kind
     if (facts.label == CAN_DECODE_ESTIMATE_LABEL and kind == "memory_estimate"
             and facts.numbers_available):
         decoded = next((item.amount for item in facts.components
                         if item.name == CAN_DECODED_OUTPUT_COMPONENT), None)
-        return can_decode_budget_text(facts.requested, facts.limit, decoded_bytes=decoded)
+        return can_decode_budget_text(facts.requested, facts.limit, decoded_bytes=decoded,
+                                      estimate_basis=facts.estimate_basis)
     if not can_log_decode:
         return None
+    basis = blf_limits.estimate_basis if blf_limits is not None else ""
     if (kind == "memory_estimate" and facts.numbers_available
             and facts.label.startswith(_CAN_DECODE_LABEL_PREFIXES)):
-        return can_decode_budget_text(facts.requested, facts.limit, at_least=True)
+        return can_decode_budget_text(facts.requested, facts.limit, at_least=True,
+                                      estimate_basis=basis)
     if kind == "output_transfer" and facts.numbers_available:
         # The output limit is half the budget.
         return can_decode_budget_text(2 * facts.requested, 2 * facts.limit,
-                                      decoded_bytes=facts.requested, at_least=True)
+                                      decoded_bytes=facts.requested, at_least=True, estimate_basis=basis)
     if kind == "output_transfer":
+        if blf_limits is not None:
+            return "本次未导入此文件。BLF 解码结果超过输出上限，无法估算完整导入所需的空闲内存。"
         return _CAN_DECODE_OVER_OUTPUT_TEXT
     return None
 
@@ -890,13 +962,13 @@ def _approx_mib(nbytes):
     return f"约{rounded} MiB"
 
 
-def _user_body(facts, original, *, multirate_available=False, can_log_decode=False):
+def _user_body(facts, original, *, multirate_available=False, can_log_decode=False, blf_limits=None):
     if not facts.supported:
         lines = [f"本次未导入此文件。{ESTIMATE_UNAVAILABLE}。"]
         if original:
             lines.append(original)
         return "\n".join(lines)
-    can_text = _can_decode_body(facts, can_log_decode)
+    can_text = _can_decode_body(facts, can_log_decode, blf_limits)
     if can_text is not None:
         return can_text
     kind = facts.resource_kind
@@ -939,6 +1011,11 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
         )
     if kind == "worker_memory":
         return f"本次未导入此文件。读取进程内存超过预算（{ESTIMATE_UNAVAILABLE}）。请关闭不需要的来源后重试。"
+    if kind == "blf_memory_pressure" and facts.numbers_available:
+        return (f"本次 BLF 导入已停止。系统空闲内存{_approx_mib(facts.requested)}，"
+                f"当前阶段至少需要{_approx_mib(facts.limit)}。可关闭其他程序后重试。")
+    if kind == "blf_monitor_unavailable":
+        return "本次 BLF 导入已停止。无法继续可靠地监测读取进程或系统空闲内存。"
     if kind == "head_hdf_memory_pressure" and facts.numbers_available:
         return (
             f"本次尝试已停止。系统当前可用内存{_approx_mib(facts.requested)}，"
@@ -992,7 +1069,7 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
 
 
 def resource_user_text(error, *, message=None, multirate_available=False,
-                       can_log_decode=False):
+                       can_log_decode=False, blf_limits=None):
     """Ordinary copy. Quantities come from structured fields, never from prose.
 
     ``can_log_decode`` says the refused call decoded a CAN log with a DBC
@@ -1003,7 +1080,7 @@ def resource_user_text(error, *, message=None, multirate_available=False,
     if facts is None:
         return original
     return _user_body(facts, original, multirate_available=multirate_available,
-                      can_log_decode=can_log_decode)
+                      can_log_decode=can_log_decode, blf_limits=blf_limits)
 
 
 def resource_technical_detail(error, *, message=None, stage=None, detail=None, request_id=None):

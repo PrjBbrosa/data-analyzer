@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from ._can_values import compact_event_values
+
 _LOG = logging.getLogger(__name__)
 
 # Integer signals up to this width convert to float64 exactly; wider ones
@@ -412,7 +414,9 @@ def _decode_message_vectorised(msg, frames, reserve=None, cancel_check=None):
         _raise_if_cancelled(cancel_check)
         values = frames.scaled(plans[name])
         # The full-length array is dropped here, before the next signal.
-        out[name] = (rows, values if rows.size == frames.count else values[rows])
+        if rows.size != frames.count:
+            values = values[rows]
+        out[name] = (rows, compact_event_values(values))
         del values
     return out
 

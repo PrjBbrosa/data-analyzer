@@ -36,6 +36,7 @@ import uuid
 
 import numpy as np
 
+from ._can_values import compact_event_values
 from .blf_format import LazyZohFrame
 
 __all__ = ["write_import_result", "read_import_result", "ImportTransportError",
@@ -752,8 +753,11 @@ class _Reader:
                 seen.add(name)
             self.paths.append(path)
 
+        self.can_frame_refs = set()
+        self.can_event_refs = set()
         if self.version == _CONTENT_COPY_VERSION:
             self._validate_array_references()
+            self._index_can_event_refs()
 
         payloads = []
         with ExitStack() as stack:
@@ -787,9 +791,11 @@ class _Reader:
     def _validate_array_references(self):
         references = set()
         arrays = set()
-        for node in self.nodes:
+        for index, node in enumerate(self.nodes):
             _require(type(node) is dict, "invalid graph node")
             kind = node["kind"]
+            if kind == "lazy_zoh":
+                self.can_frame_refs.add(index)
             if kind in ("array", "scalar", "array_copy"):
                 ref, _, _ = self.file(node, "array")
                 if kind == "array_copy":
@@ -799,6 +805,30 @@ class _Reader:
                     references.add(ref)
                     if kind == "array":
                         arrays.add(ref)
+
+    def _index_can_event_refs(self):
+        """Find event values by node, not file: unrelated arrays can share bytes.
+
+        Index before decoding since another container can reference an event
+        first. Normal graph, checksum and CAN state validation still apply.
+        """
+        def ref(value):
+            _require(type(value) is dict and set(value) == {"ref"}, "invalid CAN reference")
+            index = _integer(value["ref"])
+            _require(index < len(self.nodes), "invalid CAN reference")
+            return index
+
+        series_refs = {ref(self.nodes[i]["series"]) for i in self.can_frame_refs}
+        for index in series_refs:
+            series = self.nodes[index]
+            _require(series["kind"] == "dict" and type(series["items"]) is list,
+                     "invalid lazy CAN state")
+            for entry in series["items"]:
+                _require(type(entry) is list and len(entry) == 2, "invalid mapping pair")
+                pair = self.nodes[ref(entry[1])]
+                _require(pair["kind"] == "tuple" and type(pair["items"]) is list
+                         and len(pair["items"]) == 2, "invalid CAN event pair")
+                self.can_event_refs.add(ref(pair["items"][1]))
 
     def charge(self, size):
         self.numeric_bytes += size
@@ -826,7 +856,7 @@ class _Reader:
         if ref in self.cache:
             return self.cache[ref]
         self.active.add(ref)
-        result = self.node(self.nodes[ref], depth)
+        result = self.node(self.nodes[ref], depth, can_event=ref in self.can_event_refs)
         self.cache[ref] = result
         self.active.remove(ref)
         return result
@@ -836,7 +866,7 @@ class _Reader:
         _require(ref < len(self.files) and self.files[ref]["kind"] == kind, "invalid payload reference")
         return ref, self.files[ref], self.paths[ref]
 
-    def node(self, node, depth):
+    def node(self, node, depth, *, can_event=False):
         _require(type(node) is dict, "invalid graph node")
         decode = lambda item: self.decode(item, depth + 1)
         kind = node["kind"]
@@ -867,8 +897,12 @@ class _Reader:
             writeable = node["writeable"]
             _require(type(writeable) is bool, "invalid array mutability")
             self.charge(spec["nbytes"])
-            result = np.array(self.arrays[ref], copy=True)
-            result.setflags(write=writeable)
+            source = self.arrays[ref]
+            # Detach equal constants directly, without allocating a dense copy.
+            result = compact_event_values(source) if can_event and not writeable else source
+            if result is source:
+                result = np.array(source, copy=True)
+                result.setflags(write=writeable)
             self.copied_files.add(ref)
             return result
         if kind in ("array", "scalar"):
@@ -877,6 +911,8 @@ class _Reader:
             _require(type(writeable) is bool, "invalid array mutability")
             array = self.arrays[ref]
             if ref not in self.array_mutability:
+                if can_event and not writeable:
+                    array = self.arrays[ref] = compact_event_values(array)
                 array.setflags(write=writeable)
                 self.array_mutability[ref] = writeable
             _require(array.flags.writeable == writeable, "conflicting array mutability")
@@ -1111,6 +1147,7 @@ def read_import_result(directory, *, request_id: str, max_bytes: int) -> Any:
         reader = _Reader(directory, manifest, max_bytes, len(raw))
         value = reader.decode(manifest["root"])
         _require(reader.copied_files <= reader.array_mutability.keys(), "unused original array node")
+        _require(reader.can_frame_refs <= reader.cache.keys(), "unused lazy CAN node")
         return value
     except ImportTransportError:
         raise
