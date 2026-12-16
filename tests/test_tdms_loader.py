@@ -153,3 +153,52 @@ def test_tdms_sample_origin_marks_only_exactly_aligned_waveform_rows(tmp_path):
                       sample_origin=frame.attrs.get("sample_origin"))
     assert source.sample_origin_for("fast") is None
     assert source.sample_origin_for("slow").measured_slots().tolist() == [0, 2, 4]
+
+
+def test_tdms_estimate_is_metadata_only_and_bounds_result(tmp_path, monkeypatch):
+    from nptdms import TdmsFile
+
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+    from mf4_analyzer.io.import_transport import read_import_result, write_import_result
+
+    path = tmp_path / "estimated.tdms"
+    with TdmsWriter(path) as writer:
+        writer.write_segment([
+            ChannelObject("g", "fast", np.arange(512, dtype=np.int32),
+                          properties={"wf_increment": .25}),
+            ChannelObject("g", "slow", np.arange(128, dtype=np.float64),
+                          properties={"wf_increment": .5}),
+            ChannelObject("g", "text", np.array(["on", "off"]),
+                          properties={"wf_increment": 1.}),
+        ])
+    with monkeypatch.context() as patch:
+        patch.setattr(TdmsFile, "read", lambda _path: pytest.fail("materialized TDMS samples"))
+        with budget_context(ImportLimits(max_memory_bytes=4096, max_output_bytes=2048)):
+            estimate = DataLoader.estimate_tdms_memory(path)
+    assert estimate["version"] == 1 and estimate["basis"] == "tdms"
+    assert estimate["ledger_bytes"] > 4096
+    assert estimate["receive_bytes"] >= estimate["output_bytes"] + estimate["prepare_bytes"]
+
+    limits = ImportLimits(max_memory_bytes=estimate["ledger_bytes"])
+    with budget_context(limits):
+        result = DataLoader.load_tdms(path)
+    directory = tmp_path / "result"
+    write_import_result(result, directory, request_id="tdms-estimate", max_bytes=estimate["output_bytes"])
+    frame, channels, *_ = read_import_result(directory, request_id="tdms-estimate",
+                                             max_bytes=estimate["output_bytes"])
+    assert channels == ["Time", "fast", "slow"]
+    assert frame.attrs["sample_origin"].channels["slow"].measured_slots().tolist() == list(range(0, 256, 2))
+
+
+def test_tdms_estimated_ledger_preserves_read_admission(tmp_path, monkeypatch):
+    from nptdms import TdmsFile
+
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
+
+    path = tmp_path / "waveform.tdms"
+    _write_waveform_tdms(path)
+    estimate = DataLoader.estimate_tdms_memory(path)
+    monkeypatch.setattr(TdmsFile, "read", lambda _path: pytest.fail("materialized TDMS samples"))
+    limits = ImportLimits(max_memory_bytes=estimate["ledger_bytes"] - 1)
+    with budget_context(limits), pytest.raises(ImportResourceError, match="TDMS time/interpolation scratch"):
+        DataLoader.load_tdms(path)

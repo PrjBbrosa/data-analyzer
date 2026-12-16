@@ -357,7 +357,7 @@ _HINTS = (
     ),
     Hint(
         id="file.head_hdf_attempt_once",
-        text="系统余量充足时，HEAD HDF 可仅本次尝试打开",
+        text="余量足够时可「仅本次尝试打开」",
         surface="discovery",
         priority=43,
     ),

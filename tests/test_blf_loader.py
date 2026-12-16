@@ -590,7 +590,6 @@ def _summary_cases():
 @pytest.mark.parametrize("case", sorted(_summary_cases()))
 @pytest.mark.parametrize("dbc_writer", ["two_message", "engine_only"])
 def test_summary_probe_equals_frame_probe_synthetic(tmp_path, case, dbc_writer):
-    from dataclasses import asdict
     from tests._helpers.blf_factory import write_engine_only_dbc, write_two_message_dbc
 
     writer = write_two_message_dbc if dbc_writer == "two_message" else write_engine_only_dbc
@@ -598,7 +597,7 @@ def test_summary_probe_equals_frame_probe_synthetic(tmp_path, case, dbc_writer):
     frames = _summary_cases()[case]
     expected = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
     got = blf_format._probe_blf_dbc_summary(_summary_of(frames), [str(dbc)])
-    assert asdict(got) == asdict(expected)
+    assert got == expected
 
 
 def test_summary_probe_progress_and_cancel(tmp_path):
@@ -724,7 +723,6 @@ X13_DBC = Path(__file__).resolve().parents[1] / "testdoc" / "X13 dbc"
     "{4x-CAN X13_SRA GW_LoggingBlock}_L014.blf",
 ])
 def test_summary_probe_equals_frame_probe_x13(name):
-    from dataclasses import asdict
     from mf4_analyzer.io.can_columns import read_blf_columns, summarize_columns
 
     path = X13 / name
@@ -737,7 +735,7 @@ def test_summary_probe_equals_frame_probe_x13(name):
     for dbc in dbcs:
         expected = blf_format._probe_blf_dbc_frames(frames, [str(dbc)])
         got = blf_format._probe_blf_dbc_summary(summary, [str(dbc)])
-        assert asdict(got) == asdict(expected), dbc.name
+        assert got == expected, dbc.name
 
 
 # ---------------------------------------------------------------------------
@@ -831,3 +829,46 @@ def test_decode_estimate_never_changes_the_probe_decision(tmp_path):
     earlier = {k: v for k, v in asdict(probe).items() if not k.startswith("estimated_decode")}
     without = blf_format.BlfDbcProbe(**earlier)
     assert {k: v for k, v in asdict(without).items() if not k.startswith("estimated_decode")} == earlier
+
+
+def test_can_attempt_estimate_requires_a_complete_scan_and_bounds_truncation(tmp_path):
+    from dataclasses import replace
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    full_payload = engine_payload()
+    frames = [(0.003, 0x123, full_payload), (0.001, 0x123, full_payload[:2]),
+              (0.002, 0x123, full_payload)]
+    summary = _summary_of(frames)
+    probe = blf_format._probe_blf_dbc_summary(summary, [str(dbc)])
+    estimate = probe.memory_estimate
+
+    assert estimate is not None
+    assert estimate["output_bytes"] > _decoded_charge(frames, [str(dbc)])
+    assert estimate["ledger_bytes"] >= probe.estimated_decode_memory_bytes
+    assert estimate["worker_bytes"] >= estimate["ledger_bytes"]
+    assert estimate["receive_bytes"] > estimate["output_bytes"]
+    assert probe.dbc_binding.configuration_digest
+    complete_frames = [(time, key, full_payload) for time, key, _payload in frames]
+    complete_probe = blf_format._probe_blf_dbc_summary(_summary_of(complete_frames), [str(dbc)])
+    assert estimate["output_bytes"] - complete_probe.memory_estimate["output_bytes"] == 8 * len(frames)
+    incomplete = blf_format._probe_blf_dbc_summary(
+        replace(summary, scan_complete=False), [str(dbc)],
+    )
+    assert incomplete.memory_estimate is None
+    assert incomplete.estimated_decoded_bytes == probe.estimated_decoded_bytes
+
+
+def test_can_attempt_estimate_excludes_unbounded_object_decode(tmp_path):
+    dbc = tmp_path / "bus.dbc"
+    dbc.write_text(
+        'VERSION ""\nNS_ :\nBS_:\nBU_: ECU\n'
+        'BO_ 291 Wide: 8 ECU\n'
+        ' SG_ Wide : 0|64@1+ (1,0) [0|0] "" ECU\n',
+        encoding="ascii",
+    )
+    probe = blf_format._probe_blf_dbc_summary(
+        _summary_of([(0.0, 0x123, b"\x01" * 8)]), [str(dbc)],
+    )
+
+    assert probe.is_match
+    assert probe.memory_estimate is None

@@ -1185,6 +1185,168 @@ def test_guarded_blf_decode_pressure_reaps_child(tmp_path, monkeypatch, failure,
         assert caught.value.stage == "校验并接收读取结果"
 
 
+def test_once_attempt_keeps_parent_transform_in_slot_and_revalidates(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
+
+    source = _csv(tmp_path)
+    limits = ImportLimits(512 << 20, 128 << 20)
+    attempt = ImportMemoryAttempt(limits=limits, worker_bytes=256 << 20,
+                                  receive_bytes=192 << 20, reserve_bytes=64 << 20,
+                                  format_key="csv")
+    events = []
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: 1 << 30)
+    monkeypatch.setattr(process, "_attempt_worker_rss", lambda proc, job: 128 << 20)
+
+    def validate():
+        events.append("validate")
+
+    def transform(result):
+        assert not process._SLOT.acquire(blocking=False)
+        events.append("transform")
+        return result[0]["signal"].tolist()
+
+    result = run_import("load_csv", source, import_attempt=attempt,
+                        expected_snapshot=process.source_snapshot(source),
+                        attempt_validate=validate, attempt_transform=transform)
+    assert result == [1, 2, 3]
+    assert events == ["validate", "validate", "transform", "validate"]
+
+
+def test_once_attempt_reaps_clean_exit_when_working_set_disappears_first(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
+
+    source = _csv(tmp_path)
+    attempt = ImportMemoryAttempt(ImportLimits(512 << 20, 128 << 20), 256 << 20,
+                                  192 << 20, 64 << 20, "csv")
+    observed = []
+
+    def missing_working_set(proc, _job):
+        # The OS can drop the RSS information before poll sees the exit.
+        assert proc.wait(timeout=10) == 0
+        poll = proc.poll
+        observed.append(proc.pid)
+        delayed = iter((True,))
+        monkeypatch.setattr(proc, "poll", lambda: None if next(delayed, False) else poll())
+        return None
+
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: 1 << 30)
+    monkeypatch.setattr(process, "_attempt_worker_rss", missing_working_set)
+    result = run_import("load_csv", source, import_attempt=attempt,
+                        expected_snapshot=process.source_snapshot(source))
+    assert len(observed) == 1
+    assert result[0]["signal"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.parametrize("available,rss,kind", [
+    (63 << 20, 128 << 20, "import_memory_pressure"),
+    (1 << 30, None, "import_monitor_unavailable"),
+    (1 << 30, 257 << 20, "worker_memory"),
+])
+def test_once_attempt_pressure_reaps_and_can_open_next(tmp_path, monkeypatch, available, rss, kind):
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
+
+    source = _csv(tmp_path)
+    limits = ImportLimits(512 << 20, 128 << 20, cancel_grace_seconds=.1)
+    attempt = ImportMemoryAttempt(limits=limits, worker_bytes=256 << 20,
+                                  receive_bytes=192 << 20, reserve_bytes=64 << 20,
+                                  format_key="csv")
+    with monkeypatch.context() as patch:
+        requests = _slow_child(patch, 60)
+        readings = iter([1 << 30])
+        patch.setattr(process, "_available_memory_bytes", lambda: next(readings, available))
+        patch.setattr(process, "_attempt_worker_rss", lambda proc, job: rss)
+        with pytest.raises(ImportProcessError) as caught:
+            run_import("load_csv", source, import_attempt=attempt,
+                       expected_snapshot=process.source_snapshot(source))
+        assert caught.value.resource.resource_kind == kind
+        assert requests and not requests[0].parent.exists()
+    assert run_import("load_csv", source)[0]["signal"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.parametrize("failure", ["receive", "prepare"])
+def test_once_attempt_checks_allocation_headroom_in_parent(tmp_path, monkeypatch, failure):
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportMemoryAttempt
+
+    source = _csv(tmp_path)
+    mib = 1 << 20
+    attempt = ImportMemoryAttempt(limits=ImportLimits(512 * mib, 128 * mib),
+                                  worker_bytes=256 * mib, receive_bytes=192 * mib,
+                                  reserve_bytes=64 * mib, format_key="csv",
+                                  prepare_bytes=32 * mib)
+    reads = None
+
+    def progress(_fraction, stage):
+        nonlocal reads
+        if stage == "校验并接收读取结果":
+            reads = 0
+
+    def available():
+        nonlocal reads
+        if reads is None:
+            return 1024 * mib
+        reads += 1
+        if reads == 1:
+            # Qualify to start receiving, then let availability change.
+            return 1024 * mib
+        return (63 if failure == "receive" else 80) * mib
+
+    with monkeypatch.context() as patch:
+        requests = _slow_child(patch, 0)
+        patch.setattr(process, "_available_memory_bytes", available)
+        patch.setattr(process, "_attempt_worker_rss", lambda proc, job: 128 * mib)
+        with pytest.raises(ImportProcessError) as caught:
+            run_import("load_csv", source, import_attempt=attempt,
+                       expected_snapshot=process.source_snapshot(source), progress_callback=progress,
+                       attempt_transform=lambda value: pytest.fail("prepared without headroom"))
+        assert caught.value.resource.resource_kind == "import_memory_pressure"
+        assert caught.value.stage == ("校验并接收读取结果" if failure == "receive" else "准备导入数据")
+        assert requests and not requests[0].parent.exists()
+    assert run_import("load_csv", source)[0]["signal"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="requires native macOS proc_pidinfo")
+def test_darwin_working_set_observes_an_owned_reader():
+    from mf4_analyzer.io.import_process import _darwin_working_set
+
+    with subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+                          stdin=subprocess.PIPE) as child:
+        assert _darwin_working_set(os.getpid()) > 0
+        assert _darwin_working_set(child.pid) > 0
+        child.stdin.close()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows job monitor")
+def test_windows_job_working_set_includes_reader_descendant(tmp_path):
+    from mf4_analyzer.io.import_process import _admit_worker
+
+    script = """
+import pathlib, subprocess, sys, time
+root = pathlib.Path(sys.argv[1])
+while not (root / 'admitted').exists():
+    time.sleep(.01)
+target = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])
+(root / 'descendant').write_text(str(target.pid))
+target.wait()
+"""
+    with subprocess.Popen([sys.executable, "-c", script, str(tmp_path)]) as leader:
+        job = _admit_worker(leader, tmp_path)
+        try:
+            path = tmp_path / "descendant"
+            deadline = time.monotonic() + 5
+            while not path.exists() and time.monotonic() < deadline:
+                time.sleep(.01)
+            assert path.exists()
+            from mf4_analyzer.io.import_process import _windows_working_set
+
+            assert job.working_set(leader) > _windows_working_set(leader._handle)
+        finally:
+            job.close()
+
+
 def test_blf_budget_avoids_unneeded_expansion_and_absorbs_small_startup_drift(tmp_path, monkeypatch):
     from mf4_analyzer.io import import_limits as policy, import_process as process
 

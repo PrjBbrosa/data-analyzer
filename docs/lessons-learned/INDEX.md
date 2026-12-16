@@ -358,6 +358,7 @@ lesson by default.
 | [时域切换时避免逐列复制文件元数据](pandas-attrs-time-view-column-reads.md) | 修改共享时间轴的批量取列、时域绘图或 UltraView 数据签名。 | See lesson |
 | [用实际轴栏判定滚轮位置](pyqtgraph-axis-wheel-hit-area.md) | 修改 pyqtgraph 轴栏命中区域或编写轴旁滚轮测试。 | See lesson |
 | [Preserve the BLF memory floor across retries](blf-recheck-memory-floor.md) | Updating BLF memory estimates, retries or worker admission. | See lesson |
+| [Consume each borrowed MDF fragment before advancing](mdf-fragments-consume-before-advance.md) | Assembling records across fragments from asammdf or another native reader with reusable decode buffers. | See lesson |
 
 ## Selection Rules
 

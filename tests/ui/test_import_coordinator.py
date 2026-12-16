@@ -1938,6 +1938,74 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
 # Follow-up plan T7: a CAN decode reader warms while the scan runs
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("outcome", ["accepted", "closed", "replacement", "timeout", "ordinary"])
+def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypatch, tmp_path, outcome):
+    from mf4_analyzer.io import import_limits as limits, import_process as process
+    import sys
+
+    source = tmp_path / "source.mf4"
+    source.write_bytes(b"original")
+    next_file = _csv_file(tmp_path / "next.csv")
+    snapshot = tuple(process.source_snapshot(source))
+    mib = 1 << 20
+    ordinary = limits.ImportLimits(64 * mib, 32 * mib)
+    estimate = dict(version=1, basis="mf4_shared", ledger_bytes=100 * mib, worker_bytes=90 * mib,
+                    output_bytes=45 * mib, receive_bytes=100 * mib)
+    monkeypatch.setattr(limits, "default_limits", lambda: ordinary)
+    monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, (sys.platform, False, "mf4_shared"),
+                        limits.ImportMemoryCalibration(20 * mib, 20 * mib, 40 * mib, 512 * mib))
+
+    def assess(facts, budget, **kwargs):
+        return limits.plan_import_memory_attempt(
+            facts, budget, platform=sys.platform, available=512 * mib, monitoring_ready=True, **kwargs,
+        )
+
+    monkeypatch.setattr(process, "assess_import_memory_attempt", assess, raising=False)
+    calls = []
+
+    def broker(method, path, **kwargs):
+        calls.append((method, kwargs.get("limits"), kwargs.get("import_attempt")))
+        if method == "estimate_import_memory":
+            assert kwargs["kwargs"] == {"read_method": "load_mf4"}
+            return estimate
+        if method == "load_csv":
+            return _csv_result()
+        if outcome == "ordinary":
+            return _csv_result()[:3]
+        if kwargs.get("import_attempt") is None:
+            refusal = limits.ImportResourceError("MDF shared-axis", 70 * mib, 64 * mib,
+                                                 phase="mdf_shared_axis")
+            raise process.ImportProcessError("resource_limit", str(refusal), source=snapshot,
+                                             resource=limits.parse_resource_envelope(refusal.to_envelope()))
+        assert kwargs["expected_snapshot"] == snapshot
+        if outcome == "timeout":
+            raise process.ImportProcessError("timeout", "time")
+        return kwargs["attempt_transform"](_csv_result()[:3])
+
+    def choose(dialog):
+        if dialog._buttons.get("attempt_once") is None:
+            return
+        assert "电脑可能变慢" in dialog._captured_text
+        assert dialog.default_button() is dialog.button("close")
+        if outcome == "replacement":
+            source.write_bytes(b"changed after confirmation")
+        dialog.button("close" if outcome == "closed" else "attempt_once").click()
+
+    _shown, critical = _patch_message_boxes(monkeypatch, choose)
+    window, _toasts, recent = _window_for_broker(qtbot, monkeypatch, broker)
+    window._open_data_paths([str(source), str(next_file)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=10000)
+
+    assert [method for method, _limits, _attempt in calls] == [
+        "load_mf4", *([] if outcome == "ordinary" else ["estimate_import_memory"]),
+        *(["load_mf4"] if outcome in {"accepted", "timeout"} else []), "load_csv",
+    ]
+    assert calls[-1] == ("load_csv", ordinary, None)
+    assert recent == ([str(source), str(next_file)] if outcome in {"ordinary", "accepted"}
+                      else [str(next_file)])
+    assert len(critical) == int(outcome == "timeout")
+
+
 class _RecordingReader:
     """Coordinator-side stand-in for ``MdfImportPrewarm``; records lifecycle calls."""
 

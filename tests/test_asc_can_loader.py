@@ -601,6 +601,47 @@ def test_scan_summary_carries_asc_fallback_warning_only(tmp_path):
     assert DataLoader.scan_can_log(blf).warnings == ()
 
 
+@pytest.mark.parametrize("fallback", [False, True])
+def test_bounded_asc_statistics_preserve_normal_scan_facts(tmp_path, fallback):
+    import numpy as np
+
+    from mf4_analyzer.io.import_limits import ImportLimits, ImportResourceError, budget_context
+
+    path = tmp_path / "large.asc"
+    lines = [f"{i / 1000:.6f} {i % 3 + 1} 123 Rx d 8 FF 00 AA 00 00 00 00 00\n"
+             for i in range(100_000)]
+    if fallback:
+        lines[-3] = lines[-3].replace("Rx", "TxRq")
+    _write_asc(path, lines)
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    original = DataLoader.scan_can_log(path, [[str(dbc)]])
+    memory = 2560 * 1024
+    with budget_context(ImportLimits(max_memory_bytes=memory, max_output_bytes=memory // 2)):
+        with pytest.raises(ImportResourceError, match="CAN retained frames"):
+            DataLoader.scan_can_log(path)
+    with budget_context(ImportLimits(max_memory_bytes=memory, max_output_bytes=memory // 2)):
+        bounded = DataLoader.scan_can_log(path, [[str(dbc)]], stats_only=True)
+    got, expected = bounded["summary"].to_transport(), original["summary"].to_transport()
+    for name in got:
+        if name in {"statistical", "discovery"}:
+            for column in got[name]:
+                np.testing.assert_array_equal(got[name][column], expected[name][column])
+        elif isinstance(got[name], np.ndarray):
+            np.testing.assert_array_equal(got[name], expected[name])
+        else:
+            assert got[name] == expected[name], name
+    assert bounded["probes"] == original["probes"]
+    assert bounded["probes"][0].memory_estimate == original["probes"][0].memory_estimate
+
+
+def test_bounded_asc_statistics_rejects_unbounded_record(tmp_path):
+    from mf4_analyzer.io.import_limits import ImportResourceError
+
+    path = _write_asc(tmp_path / "bad.asc", ["//" + "x" * (2 << 20)])
+    with pytest.raises(ImportResourceError, match="ASC statistics record"):
+        DataLoader.scan_can_log(path, stats_only=True)
+
+
 def test_canoe_asc_sample_origin_excludes_initial_fill(tmp_path):
     from mf4_analyzer.io.file_data import FileData
     from tests._helpers.blf_factory import write_sample_asc, write_two_message_dbc

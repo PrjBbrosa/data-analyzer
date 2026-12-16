@@ -71,6 +71,44 @@ def test_table_budget_rejects_before_pandas(tmp_path, monkeypatch, kind):
         read(path)
 
 
+@pytest.mark.parametrize("kind", ["csv", "fdc", "delimited_asc", "fixed_asc"])
+def test_table_memory_preflight_counts_without_materializing_samples(tmp_path, monkeypatch, kind):
+    from tests.test_ascii_loader import _fixed_width_text
+
+    is_ascii = kind.endswith("asc")
+    path = tmp_path / ("source.asc" if is_ascii else f"source.{kind}")
+    path.write_text(_fixed_width_text() if kind == "fixed_asc" else
+                    "Time,Signal\ns,N\n" + "".join(f"{i},{2*i}\n" for i in range(800)))
+    read = DataLoader.load_ascii if is_ascii else DataLoader.load_csv
+    with budget_context(_limits(1024**2)) as ordinary:
+        read(path)
+    monkeypatch.setattr(pd, "read_csv", _forbidden)
+    monkeypatch.setattr(pd, "read_fwf", _forbidden)
+    with budget_context(_limits(1024**2)) as probe:
+        estimate = read(path, _estimate_memory=True)
+    assert probe.used_bytes == 0
+    assert estimate["basis"] == ("table_ascii" if is_ascii else "csv")
+    assert estimate["ledger_bytes"] == ordinary.used_bytes
+    assert estimate["worker_bytes"] >= estimate["ledger_bytes"]
+    assert estimate["receive_bytes"] >= estimate["output_bytes"] + estimate["prepare_bytes"]
+
+
+def test_table_memory_preflight_rejects_late_invalid_record(tmp_path, monkeypatch):
+    path = tmp_path / "invalid.csv"
+    path.write_text("Time,Signal\n" + "".join(f"{i},{i}\n" for i in range(100)) + "100,1,2\n")
+    monkeypatch.setattr(pd, "read_csv", _forbidden)
+    with budget_context(_limits(1024**2)), pytest.raises(ValueError, match="列数不一致"):
+        DataLoader.load_csv(path, _estimate_memory=True)
+
+
+def test_csv_memory_preflight_requires_time_column_or_explicit_rate(tmp_path):
+    path = tmp_path / "untimed.csv"
+    path.write_text("Speed,Signal\n" + "".join(f"{i},{i}\n" for i in range(20)))
+    with budget_context(_limits(1024**2)):
+        assert DataLoader.load_csv(path, _estimate_memory=True) is None
+        assert DataLoader.load_csv(path, _estimate_memory=True, sampling_rate=20)["basis"] == "csv"
+
+
 def test_delimited_ascii_preserves_resource_error(tmp_path):
     path = tmp_path / "limited.asc"
     path.write_text("Time,Signal\n0,1\n1,2\n")

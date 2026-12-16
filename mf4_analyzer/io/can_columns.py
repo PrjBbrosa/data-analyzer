@@ -755,12 +755,20 @@ class CanLogSummary:
     fingerprint: tuple[int, int] = (0, 0)
     payload_bytes: int = 0
     scan_complete: bool = True
+    minimum_payload_bytes: int | None = None
+    # The interactive parent binds this to the scan it started. A child-side
+    # summary never supplies it across the wire.
+    source_snapshot: tuple[int, int, int, int] | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "total_frames", int(self.total_frames))
         object.__setattr__(self, "payload_bytes", int(self.payload_bytes))
         if self.payload_bytes < 0:
             raise ValueError("CAN payload size is negative")
+        if (self.minimum_payload_bytes is not None
+                and (type(self.minimum_payload_bytes) is not int
+                     or not 0 <= self.minimum_payload_bytes <= np.iinfo(np.uint16).max)):
+            raise ValueError("CAN minimum payload size is invalid")
         object.__setattr__(self, "id_values", _readonly(np.asarray(self.id_values, np.uint32)))
         object.__setattr__(self, "id_counts", _readonly(np.asarray(self.id_counts, np.int64)))
         if self.id_values.shape != self.id_counts.shape or self.id_values.ndim != 1:
@@ -806,6 +814,7 @@ class CanLogSummary:
             "fingerprint": list(self.fingerprint),
             "payload_bytes": self.payload_bytes,
             "scan_complete": self.scan_complete,
+            "minimum_payload_bytes": self.minimum_payload_bytes,
         }
 
     @classmethod
@@ -849,6 +858,7 @@ class CanLogSummary:
             fingerprint=tuple(fingerprint),
             payload_bytes=value["payload_bytes"],
             scan_complete=value.get("scan_complete", False),
+            minimum_payload_bytes=value.get("minimum_payload_bytes"),
         )
 
 
@@ -1012,4 +1022,5 @@ def summarize_columns(columns, path=None, *, fingerprint=None) -> CanLogSummary:
         fingerprint=fingerprint,
         payload_bytes=int(columns.payload.size),
         scan_complete=columns.scan_complete,
+        minimum_payload_bytes=int(columns.lengths.min()) if len(columns) else None,
     )

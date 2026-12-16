@@ -19,6 +19,44 @@ def test_cumulative_allocation_rejects_before_reserving():
     assert budget.used_bytes == 64
 
 
+def test_once_memory_budget_uses_complete_estimate_and_live_reserve(monkeypatch):
+    from mf4_analyzer.io import import_limits as limits
+
+    gib = 1 << 30
+    mib = 1 << 20
+    ordinary = ImportLimits(2 * gib, gib)
+    estimate = dict(version=1, basis="blf", ledger_bytes=2350 * mib, worker_bytes=2000 * mib,
+                    output_bytes=1025 * mib, receive_bytes=2100 * mib, prepare_bytes=110 * mib)
+    monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, ("darwin", False, "blf"),
+                        limits.ImportMemoryCalibration(128 * mib, 64 * mib, gib, 4 * gib))
+
+    def assess(*, available=3500 * mib, facts=estimate, lower_bound=2400 * mib,
+               monitoring=True, frozen=False):
+        return limits.plan_import_memory_attempt(
+            facts, ordinary, format_key="blf", minimum_ledger=lower_bound,
+            platform="darwin", monitoring_ready=monitoring, available=available, frozen=frozen,
+        )
+
+    decision = assess(available=3424 * mib)
+    assert decision.attempt.limits.max_memory_bytes == 2400 * mib
+    assert decision.attempt.limits.max_output_bytes == 1025 * mib
+    assert decision.attempt.worker_bytes == 2192 * mib
+    assert decision.attempt.prepare_bytes == 110 * mib
+    assert decision.required == 3424 * mib
+    assert assess(available=3424 * mib - 1).attempt is None
+    assert assess(facts={**estimate, "output_bytes": 2**62}).attempt is None
+    assert assess(facts={**estimate, "ledger_bytes": True}).attempt is None
+    assert assess(facts={**estimate, "basis": "mf4_shared"}).attempt is None
+    assert assess(facts={**estimate, "prepare_bytes": 1300 * mib}).attempt is None
+    assert assess(facts={**estimate, "version": 2}).attempt is None
+    assert assess(lower_bound=5 * gib, available=10 * gib).attempt is None
+    assert assess(monitoring=False).attempt is None
+    assert assess(frozen=True).attempt is None
+    assert limits.import_memory_format("load_can_log", "log.ASC") == "canoe_asc"
+    assert limits.import_memory_format("load_ascii", "log.ASC") == "table_ascii"
+    assert limits.import_memory_format("load_mf4", "legacy.mdf") is None
+
+
 @pytest.mark.parametrize("shape", [(-1,), (2**63,), (2**32, 2**32)])
 def test_bad_shapes_never_reach_allocation(shape):
     with pytest.raises((ValueError, ImportResourceError)):

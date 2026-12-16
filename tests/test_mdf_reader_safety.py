@@ -116,6 +116,91 @@ def test_array_budget_fails_before_expansion_or_get(tmp_path, metadata_only):
     assert calls == [{"add_array_components": False, "process_bus_logging": False}]
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_mf4_memory_estimate_is_metadata_only_and_bounds_full_result(tmp_path, monkeypatch, native):
+    import numpy as np
+    from asammdf import MDF
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+    from mf4_analyzer.io.import_transport import read_import_result, write_import_result
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    # Same-clock channels share a catalog group, while the second group can
+    # supply gap timestamps. Values exercise duplicate time and preservation.
+    ref_t = [0., 1., 2., 2., 50., 51., 52., 53.]
+    path = write_signal_groups_mf4(tmp_path / "estimate.mf4", [
+        [("a", np.arange(len(ref_t), dtype=np.int16), ref_t),
+         ("b", np.arange(len(ref_t), dtype=np.float64), ref_t)],
+        [("c", np.arange(11, dtype=np.float32), np.arange(0., 55., 5.))],
+    ])
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("metadata estimate must not decode MDF measurement data")
+
+    with monkeypatch.context() as patch, budget_context(ImportLimits(max_memory_bytes=10_500)):
+        patch.setattr(MDF, "get", unexpected)
+        estimate = DataLoader.estimate_mf4_memory(path, native=native)
+
+    assert estimate["basis"] == ("mf4_native" if native else "mf4_shared")
+    assert estimate["version"] == 1
+    assert estimate["worker_bytes"] >= estimate["ledger_bytes"] > 10_500
+    assert estimate["receive_bytes"] >= estimate["output_bytes"] > 0
+    read = DataLoader.load_mf4_native if native else DataLoader.load_mf4
+    with budget_context(ImportLimits(max_memory_bytes=estimate["ledger_bytes"])) as ledger:
+        value = read(path)
+        assert ledger.used_bytes <= estimate["ledger_bytes"]
+    output = tmp_path / "transfer"
+    output.mkdir()
+    request_id = "a" * 32
+    write_import_result(value, output, request_id=request_id, max_bytes=estimate["output_bytes"])
+    result = read_import_result(output, request_id=request_id, max_bytes=estimate["output_bytes"])
+    if native:
+        for name in value.channels:
+            np.testing.assert_array_equal(result.native_store.channel(name).raw,
+                                          value.native_store.channel(name).raw)
+    else:
+        np.testing.assert_array_equal(result[0].to_numpy(), value[0].to_numpy())
+        assert result[1:] == value[1:]
+
+
+def test_mf4_memory_estimate_excludes_legacy_mdf_even_with_mf4_suffix(tmp_path):
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.mf4_factory import write_single_channel_mdf
+
+    path = write_single_channel_mdf(tmp_path / "legacy.mdf")
+    assert DataLoader.estimate_mf4_memory(path) is None
+    mislabeled = path.rename(tmp_path / "legacy.mf4")
+    assert DataLoader.estimate_mf4_memory(mislabeled) is None
+    assert DataLoader.estimate_mf4_memory(mislabeled, native=True) is None
+
+
+@pytest.mark.parametrize("version,compression", [("4.10", 0), ("4.20", 2)])
+def test_native_fragmented_read_keeps_each_record_before_buffer_reuse(tmp_path, version, compression):
+    import numpy as np
+    from asammdf import MDF, Signal
+    from mf4_analyzer.io.mdf_reader import load_native_mdf
+
+    time = np.arange(128, dtype=np.float64) / 1024
+    samples = np.arange(time.size) * 3 - 17
+    invalid = np.arange(time.size) % 11 == 3
+    path = tmp_path / "split.mf4"
+    with MDF(version=version) as mdf:
+        mdf.append([Signal(samples, time, name="voltage", invalidation_bits=invalid)])
+        mdf.save(path, compression=compression)
+
+    def factory(*args, **kwargs):
+        mdf = MDF(*args, **kwargs)
+        mdf.configure(read_fragment_size=128)
+        return mdf
+
+    factory.__module__ = "asammdf.mdf"
+    store = load_native_mdf(path, factory, "split-native").native_store
+    (channel,) = store.channels()
+    np.testing.assert_array_equal(store.axis(channel.axis_id).values, time)
+    np.testing.assert_array_equal(channel.raw, samples)
+    np.testing.assert_array_equal(channel.validity, invalid)
+
+
 @pytest.mark.parametrize("open_mode", ["probe", "shared", "native"])
 @pytest.mark.parametrize("shape", [(5,), (6, 7)])
 def test_unavailable_runtime_checks_each_array_before_expansion(

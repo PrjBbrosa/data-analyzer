@@ -243,6 +243,26 @@ def test_budget_is_checked_before_array_load(tmp_path, monkeypatch):
         read_import_result(directory, request_id="request-中文", max_bytes=1000)
 
 
+def test_guarded_receive_rechecks_before_allocating_and_between_chunks(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_transport as transport
+
+    values = np.arange(64, dtype=np.float64)
+    directory = tmp_path / "guarded"
+    write_import_result(values, directory, request_id="guarded", max_bytes=BUDGET)
+    monkeypatch.setattr(transport, "_ARRAY_CHUNK", 32)
+    checks = []
+
+    def memory_check(increment):
+        checks.append(increment)
+        if values.nbytes in checks and increment == 0:
+            raise RuntimeError("pressure during array receive")
+
+    with pytest.raises(RuntimeError, match="pressure during array receive"):
+        read_import_result(directory, request_id="guarded", max_bytes=BUDGET,
+                           memory_check=memory_check)
+    assert checks[-2:] == [values.nbytes, 0]
+
+
 @pytest.mark.parametrize("value", [np.array([object()], dtype=object), object(), {1, 2}])
 def test_unsupported_does_not_publish(tmp_path, value):
     directory = tmp_path / "transport"

@@ -6,13 +6,14 @@ Independently validate every array's layout before reopening for expansion.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import math
 from pathlib import Path
 import sys
 
 from . import asammdf_compat
-from .import_limits import get_import_budget
+from .import_limits import ImportBudget, get_import_budget
 
 
 class MdfSafetyError(ValueError):
@@ -167,25 +168,32 @@ def _validate_mdf4(mdf, budget, *, expanded=False, payload=False):
                               phase="mdf_admission", estimate_basis="declared_count")
         if payload:
             # Raw record/decompression and transient decoded storage, before get().
-            budget.reserve_array((cycles, record_size), "u1", copies=3, label="MDF record buffers",
-                                 phase="mdf_admission", estimate_basis="cumulative_admission")
+            _reserve_mdf4_records(budget, cycles, record_size)
     if not expanded:
         budget.reserve(count * 2048, label="MDF channel metadata/array expansion",
                        phase="mdf_admission", estimate_basis="cumulative_admission")
     return has_arrays
 
 
-def _reserve_shared_output(mdf, budget):
-    """Bound float conversion, aligned columns and DataFrame copies before get."""
+def _reserve_mdf4_records(budget, cycles, record_size):
+    budget.reserve_array((cycles, record_size), "u1", copies=3, label="MDF record buffers",
+                         phase="mdf_admission", estimate_basis="cumulative_admission")
+
+
+def _shared_numeric_channels(group):
     from asammdf.blocks import v4_constants as c
 
-    counts = []
-    for group in mdf.groups:
-        for channel, dependencies in zip(group.channels, group.channel_dependencies, strict=True):
-            if (channel.data_type in range(6) and not dependencies
-                    and not (channel.channel_type in (c.CHANNEL_TYPE_MASTER, c.CHANNEL_TYPE_VIRTUAL_MASTER)
-                             and channel.sync_type == c.SYNC_TYPE_TIME)):
-                counts.append(int(group.channel_group.cycles_nr))
+    for channel, dependencies in zip(group.channels, group.channel_dependencies, strict=True):
+        if (channel.data_type in range(6) and not dependencies
+                and not (channel.channel_type in (c.CHANNEL_TYPE_MASTER, c.CHANNEL_TYPE_VIRTUAL_MASTER)
+                         and channel.sync_type == c.SYNC_TYPE_TIME)):
+            yield channel
+
+
+def _reserve_shared_output(mdf, budget):
+    """Bound float conversion, aligned columns and DataFrame copies before get."""
+    counts = [int(group.channel_group.cycles_nr) for group in mdf.groups
+              for _ in _shared_numeric_channels(group)]
     maximum = max(counts, default=0)
     usable = sum(n > 1 if maximum > 1 else n > 0 for n in counts)
     budget.reserve_array((maximum, usable + 1), "f8", copies=3,
@@ -203,6 +211,176 @@ def _reserve_shared_output(mdf, budget):
                              label="MDF shared-axis sample origin",
                              phase="mdf_shared_axis",
                              estimate_basis="cumulative_admission")
+    return counts
+
+
+def reserve_shared_gap_output(budget, candidate_rows, channel_sizes):
+    sizes = tuple(channel_sizes)
+    budget.reserve_array((candidate_rows, len(sizes) + 1), "f8", copies=3,
+                         label="MDF shared-axis recording gap rows", phase="mdf_shared_axis",
+                         estimate_basis="cumulative_admission")
+    budget.reserve_array((sum(min(candidate_rows, n) for n in sizes), 2), "i4",
+                         label="MDF shared-axis recording gap sample origin",
+                         phase="mdf_shared_axis", estimate_basis="cumulative_admission")
+
+
+def _bounded_attempt_channels(mdf, *, native):
+    """Only advertise attempts for conversions with known temporary storage."""
+    from asammdf.blocks import v4_constants as c
+
+    for group in mdf.groups:
+        for channel, dependency in zip(group.channels, group.channel_dependencies, strict=True):
+            if channel.channel_type == c.CHANNEL_TYPE_VLSD:
+                return False
+            if _is_array_parent(dependency):
+                continue
+            nonnumeric = _nonnumeric(channel, mdf.version)
+            # The native reader skips these before get(). The shared reader
+            # may construct a Python object per value even if it then skips.
+            if dependency or (nonnumeric and not native) or (
+                    not nonnumeric and _raw_itemsize(channel, mdf.version) is None):
+                return False
+            plan = _conversion_plan(channel, mdf.version)
+            master = channel.channel_type in (c.CHANNEL_TYPE_MASTER, c.CHANNEL_TYPE_VIRTUAL_MASTER)
+            if plan == "identity" or (plan == "enum" and native and not master):
+                continue
+            if plan != "library" or channel.conversion.conversion_type != c.CONVERSION_TYPE_LIN:
+                return False
+    return True
+
+
+def _shared_attempt_dimensions(mdf, ledger):
+    """Return numeric frame, origin and scratch sizing from checked declarations."""
+    from asammdf.blocks import v4_constants as c
+    from .loader import MF4_ALIGNMENT_POLICY_V2, MF4_SHARED_ALIGNMENT_POLICY
+
+    counts = [n for n in _reserve_shared_output(mdf, ledger) if n]
+    if not counts:
+        return None
+    largest = max(counts)
+    active = [n for n in counts if n > 1] if largest > 1 else counts
+    rows = largest
+    origin_bytes = 0
+    axis_scratch = 0
+    origin_arrays = 0
+    if MF4_SHARED_ALIGNMENT_POLICY == MF4_ALIGNMENT_POLICY_V2:
+        clocks = []
+        for group_index, group in enumerate(mdf.groups):
+            n = int(group.channel_group.cycles_nr)
+            if n < 2:
+                continue
+            try:
+                master_index = _master_index(mdf, group_index, group)
+            except MdfSafetyError:
+                master_index = None
+            shared_master = (master_index is not None and
+                             not group.channels[master_index].flags & c.FLAG_INVALIDATION_BIT_VALID)
+            has_shared_clock = False
+            for channel in _shared_numeric_channels(group):
+                # Invalidation can give distinct subsets of the same raw
+                # clock to the alignment reader. Count them separately for
+                # the pre-deduplication charge on gap candidates.
+                if shared_master and not channel.flags & c.FLAG_INVALIDATION_BIT_VALID:
+                    has_shared_clock = True
+                else:
+                    clocks.append(n)
+            if has_shared_clock:
+                clocks.append(n)
+        if clocks:
+            rows = sum(clocks)
+            if len(clocks) > 1:
+                reserve_shared_gap_output(ledger, rows - min(clocks), active)
+        if rows > (1 << 31) - 1:
+            return None  # SampleOrigin slot indices are int32.
+        origin_bytes = 8 * sum(min(rows, n) for n in active)
+        origin_arrays = 2 * len(active)
+        # Account for unique clock arrays, gap-edge searches and the NumPy
+        # slice views of at most one candidate per timestamp in each clock.
+        axis_scratch = rows * 40 + sum(clocks) * 160
+        # At most one channel's placement temporaries and contest lists are
+        # live at a time.
+        axis_scratch += largest * 320
+    # If every potential multi-point channel ends up with just one usable
+    # timestamp, the final table can also contain the declared singleton
+    # channels. Keep that upper bound even if the estimate has multiple rows.
+    columns = len(counts) + 1
+    frame_bytes = rows * columns * 8
+    # Pending converted timestamps and values survive channel alignment.
+    prepare_bytes = 16 * sum(counts) + 64 * largest + axis_scratch
+    return frame_bytes, origin_bytes, columns + origin_arrays, prepare_bytes, rows
+
+
+def estimate_mf4_memory(path, factory, *, native=False):
+    """Bound a full read from metadata in the budgeted importer subprocess."""
+    from .import_transport import native_axis_construction_bytes, numeric_transfer_bounds
+
+    if Path(path).suffix.lower() != ".mf4" or not getattr(factory, "__module__", "").startswith("asammdf."):
+        return None
+    probe_budget = get_import_budget()
+    mdf = factory(path, add_array_components=False, process_bus_logging=False)
+    try:
+        if not str(mdf.version).startswith("4"):
+            return None
+        arrays = _validate_mdf4(mdf, probe_budget)
+        metadata_bytes = probe_budget.used_bytes
+        records = [(int(group.channel_group.cycles_nr),
+                    int(group.channel_group.samples_byte_nr) + int(group.channel_group.invalidation_bytes_nr))
+                   for group in mdf.groups]
+        if arrays:
+            mdf.close()
+            mdf = factory(path, add_array_components=True, process_bus_logging=False)
+            _validate_mdf4(mdf, probe_budget, expanded=True)
+        if not records or not _bounded_attempt_channels(mdf, native=native):
+            return None
+
+        # The estimate ledger sums future charges and allocates no payload.
+        # Actual catalog work above uses the probe's small budget.
+        ledger = ImportBudget(replace(probe_budget.limits, max_memory_bytes=sys.maxsize))
+        ledger.reserve(metadata_bytes, label="MDF channel metadata/array expansion")
+        for cycles, size in records:
+            _reserve_mdf4_records(ledger, cycles, size)
+        if native:
+            payload = _reserve_native_output(mdf, ledger)
+            if not payload:
+                return None
+            count = len(records) + 3 * sum(len(group.channels) for group in mdf.groups)
+            frame_bytes = 0
+            # Native segmentation can create one Python segment record per
+            # timestamp in each axis. The receiver rebuilds that catalog.
+            parent_prepare = native_axis_construction_bytes(cycles for cycles, _ in records)
+            transform_bytes = 0  # Native FileData is already built on receipt.
+            # A fragment accumulator can grow while the old allocation and
+            # asammdf's decompression workspace are still alive. Account for
+            # that overlap per group, in addition to the ordinary ledger.
+            fragment_growth = 2 * max(cycles * size for cycles, size in records)
+            worker_extra = parent_prepare + 128 * max(cycles for cycles, _ in records) + fragment_growth
+        else:
+            dimensions = _shared_attempt_dimensions(mdf, ledger)
+            if dimensions is None:
+                return None
+            frame_bytes, origin, count, worker_extra, rows = dimensions
+            payload = frame_bytes + origin
+            # Time Series, validation, sampling estimate and resulting metadata.
+            transform_bytes = rows * 48 + 4 * metadata_bytes
+            parent_prepare = transform_bytes
+
+        transfer = numeric_transfer_bounds(payload, count, frame_bytes=frame_bytes)
+        if transfer is None:
+            return None
+        disk, numeric, manifest = transfer
+        # The detached reader admits at most twice the numeric allowance.
+        # JSON graph objects and the reader's catalog also coexist.
+        graph = 16 * manifest + 4 * metadata_bytes
+        output = max(disk, numeric)
+        receive = 2 * numeric + graph + parent_prepare
+        worker = ledger.used_bytes + worker_extra + graph + min(payload, 16 * 1024**2)
+        if max(worker, 2 * output, receive) > sys.maxsize:
+            return None
+        return {"version": 1, "basis": "mf4_native" if native else "mf4_shared",
+                "ledger_bytes": ledger.used_bytes, "worker_bytes": worker,
+                "output_bytes": output, "receive_bytes": receive, "prepare_bytes": transform_bytes}
+    finally:
+        mdf.close()
 
 
 def open_mdf(path, factory, *, metadata_only=False, budget=None):
@@ -484,6 +662,7 @@ def _reserve_native_output(mdf, budget):
     if payload:
         budget.reserve(payload, label="MDF native write temp", phase="mdf_native",
                        estimate_basis="transport_copy")
+    return payload
 
 
 def _master_index(mdf, group_index, group):
@@ -566,28 +745,29 @@ def _group_fragment(mdf, group):
     loader = getattr(core, "_load_data", None)
     if loader is None:
         return None
-    fragments = list(loader(group))
-    if len(fragments) <= 1:
-        return fragments[0] if fragments else None
     from asammdf.blocks.utils import Fragment
 
     data = bytearray()
     invalid = bytearray()
-    has_invalid = False
+    offset = None
     count = 0
-    for fragment in fragments:
-        payload = fragment.data
-        data.extend(payload)
+    for fragment in loader(group):
+        if offset is None:
+            offset = fragment.record_offset
+        # asammdf may overwrite the same data buffer on its next yield.
+        # Accumulate bytes while this fragment still owns its record contents.
+        data.extend(fragment.data)
         record_count = int(getattr(fragment, "record_count", 0) or 0)
         if record_count > 0:
             count += record_count
         invalidation = getattr(fragment, "invalidation_data", None)
         if invalidation:
-            has_invalid = True
             invalid.extend(invalidation)
+    if offset is None:
+        return None
     if count <= 0:
         count = int(group.channel_group.cycles_nr)
-    return Fragment(bytes(data), 0, count, bytes(invalid) if has_invalid else None)
+    return Fragment(data, offset, count, invalid if invalid else None)
 
 
 def _read_fragment_argument(mdf, fragment):

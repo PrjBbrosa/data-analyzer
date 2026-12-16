@@ -865,3 +865,70 @@ def _local_import_broker(monkeypatch):
         return getattr(DataLoader, method)(path, **options)
 
     monkeypatch.setattr(import_coordinator, "run_import", run)
+
+@pytest.mark.parametrize("replace_dbc", [False, True])
+def test_interactive_blf_attempt_reuses_selected_dbc_and_checks_its_bytes(
+    qtbot, tmp_path, monkeypatch, replace_dbc,
+):
+    import os
+    import sys
+
+    from PyQt5.QtWidgets import QMessageBox
+
+    from mf4_analyzer.io import import_limits, import_process
+    from mf4_analyzer.ui.main_window import MainWindow, import_coordinator
+    from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    path = write_sample_blf(tmp_path / "log.blf", n=8)
+    _tiny_default_limits(monkeypatch)
+    calibration = import_limits.ImportMemoryCalibration(0, 0, 1 << 20, 2 << 30)
+    monkeypatch.setitem(import_limits._IMPORT_MEMORY_CALIBRATIONS,
+                        (sys.platform, bool(getattr(sys, "frozen", False)), "blf"), calibration)
+    monkeypatch.setattr(import_process, "_available_memory_bytes", lambda: 3 << 30)
+    monkeypatch.setattr(import_process, "_attempt_monitor_ready", lambda: True)
+    served = import_coordinator.run_import
+    calls = []
+
+    def broker(method, path, *, import_attempt=None, expected_snapshot=None,
+               attempt_validate=None, attempt_transform=None, **options):
+        calls.append((method, import_attempt))
+        if import_attempt is None:
+            return served(method, path, **options)
+        assert tuple(import_process.source_snapshot(path)) == expected_snapshot
+        attempt_validate()
+        result = attempt_transform(served(method, path, **options))
+        attempt_validate()
+        return result
+
+    dialog_bodies, errors = [], []
+
+    def confirm(dialog):
+        dialog_bodies.append(dialog._text_label.text())
+        if replace_dbc:
+            before = dbc.stat()
+            original = dbc.read_bytes()
+            changed = original.replace(b"rpm", b"rpx")
+            assert changed != original and len(changed) == len(original)
+            dbc.write_bytes(changed)
+            os.utime(dbc, ns=(before.st_atime_ns, before.st_mtime_ns))
+        dialog.button("attempt_once").click()
+        return 0
+
+    monkeypatch.setattr(import_coordinator, "run_import", broker)
+    monkeypatch.setattr(AppMessageDialog, "exec_", confirm)
+    monkeypatch.setattr(QMessageBox, "critical", lambda _window, title, text: errors.append((title, text)))
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, "first")
+    window._open_data_paths([str(path)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert [method for method, _ in calls] == ["scan_can_log", "load_can_log"]
+    assert calls[0][1] is None and calls[1][1].format_key == "blf"
+    assert len(dialog_bodies) == 1 and "内存不足时会停止导入" in dialog_bodies[0]
+    if replace_dbc:
+        assert not window.files and len(errors) == 1 and "DBC" in errors[0][0]
+    else:
+        assert not errors and len(window.files) == 1
+        assert "EngineSpeed" in next(iter(window.files.values())).channels

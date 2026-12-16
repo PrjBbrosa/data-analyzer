@@ -56,6 +56,10 @@ class ImportCall:
     multirate_available: bool = False
     local: object = None
     blf_limits: object = None
+    preflight_error: object = None
+    recover_resource: object = None
+    memory_estimate: object = None
+    validate_attempt: object = None
 
 
 @dataclass(frozen=True)
@@ -87,13 +91,15 @@ class ImportRequest:
     worker_request_id: str = ""
     explicit_native: bool = False
     allow_head_hdf_attempt: bool = False
+    allow_import_attempt: bool = False
     automatic_limits: bool = False
 
 
 class _Supervisor(QThread):
     progress = pyqtSignal(object)
 
-    def __init__(self, broker, call, request, *, head_hdf_attempt=None):
+    def __init__(self, broker, call, request, *, head_hdf_attempt=None,
+                 import_attempt=None, estimate_for=None):
         super().__init__()
         self.broker = broker
         self.call = call
@@ -102,6 +108,8 @@ class _Supervisor(QThread):
         self.error = None
         self.limits = request.limits
         self.head_hdf_attempt = head_hdf_attempt
+        self.import_attempt = import_attempt
+        self.estimate_for = estimate_for
 
     def report(self, *args):
         self.progress.emit(args)
@@ -115,20 +123,34 @@ class _Supervisor(QThread):
             if self.limits is None:
                 from ...io.import_limits import default_limits
                 self.limits = default_limits()
-            if self.head_hdf_attempt is None:
-                # Only the request baseline goes back through _RunRelay.
-                budget = {"limits": self.call.blf_limits or self.limits}
-            else:
+            if self.import_attempt is not None:
+                budget = {
+                    "import_attempt": self.import_attempt,
+                    "expected_snapshot": self.request.source_snapshot,
+                    "attempt_validate": self.call.validate_attempt,
+                    "attempt_transform": (partial(self.call.transform, self.call.path)
+                                          if self.call.transform is not None else None),
+                }
+            elif self.head_hdf_attempt is not None:
                 budget = {
                     "head_hdf_attempt": self.head_hdf_attempt,
                     "expected_snapshot": self.request.source_snapshot,
                 }
+            elif self.estimate_for is not None:
+                memory = min(self.limits.max_memory_bytes, 256 * 1024**2)
+                budget = {"limits": replace(self.limits, max_memory_bytes=memory,
+                                             max_output_bytes=min(memory // 2, 1024**2),
+                                             timeout_seconds=min(self.limits.timeout_seconds, 45))}
+            else:
+                # Only the request baseline goes back through _RunRelay.
+                budget = {"limits": self.call.blf_limits or self.limits}
             self.value = self.broker(
                 self.call.method, self.call.path, kwargs=self.call.kwargs,
                 cancel_check=self.request.cancel_event.is_set,
                 progress_callback=self.report, **budget,
             )
-            if self.call.transform is not None and not self.request.cancel_event.is_set():
+            if (self.import_attempt is None and self.call.transform is not None
+                    and not self.request.cancel_event.is_set()):
                 start = monotonic()
                 self.value = self.call.transform(self.call.path, self.value)
                 if os.environ.get("TRACELAB_IMPORT_TIMINGS") == "1":
@@ -159,14 +181,23 @@ class _RunRelay(QObject):
     def finished(self):
         owner, request, thread = self.owner, self.request, self.thread
         value, error, call = thread.value, thread.error, thread.call
-        request.limits = thread.limits
+        if thread.estimate_for is None:
+            request.limits = thread.limits
         thread.value = thread.error = None
         owner._thread = None
         owner._relay = None
         thread.deleteLater()
         self.deleteLater()
-        owner._advance(request, value, error, retry_call=call,
-                       attempted_once=thread.head_hdf_attempt is not None)
+        if thread.estimate_for is not None:
+            pending_call, pending_error = thread.estimate_for
+            # Mark an unavailable estimate as resolved so a refusal cannot loop.
+            call = replace(pending_call, memory_estimate=value if error is None and value else {})
+            owner._last_call = call
+            owner._advance(request, error=pending_error, retry_call=call)
+        else:
+            owner._advance(request, value, error, retry_call=call,
+                           attempted_once=thread.head_hdf_attempt is not None or thread.import_attempt is not None,
+                           memory_attempted=thread.import_attempt is not None)
 
 
 class ImportCoordinator(QObject):
@@ -339,7 +370,7 @@ class ImportCoordinator(QObject):
             self._active.cancel_event.set()
 
     def submit(self, factory, *, target=None, on_done=None, progress_callback=None,
-               limits=None, explicit_native=False, allow_head_hdf_attempt=False):
+               limits=None, explicit_native=False, allow_head_hdf_attempt=False, allow_import_attempt=False):
         if self.closing or self.host is None:
             raise RuntimeError('Import coordinator is closing')
         request = ImportRequest(
@@ -347,6 +378,7 @@ class ImportCoordinator(QObject):
             on_done=on_done, progress_callback=progress_callback, limits=limits,
             explicit_native=bool(explicit_native), automatic_limits=limits is None,
             allow_head_hdf_attempt=bool(allow_head_hdf_attempt and limits is None),
+            allow_import_attempt=bool(allow_import_attempt and limits is None),
         )
         self._queue.append(request)
         QTimer.singleShot(0, self._start_next)
@@ -370,12 +402,13 @@ class ImportCoordinator(QObject):
         request = self._active = self._queue.popleft()
         self._advance(request)
 
-    def _advance(self, request, value=None, error=None, *, retry_call=None, attempted_once=False):
+    def _advance(self, request, value=None, error=None, *, retry_call=None,
+                 attempted_once=False, memory_attempted=False):
         if not self.is_valid(request):
             self._finish(request, 'cancelled', None)
             return
         try:
-            if error is not None and getattr(error, 'code', '') == 'timeout':
+            if error is not None and getattr(error, 'code', '') == 'timeout' and not memory_attempted:
                 self.record_failure(request, error, count_file=False)
                 limits = self._choose_timeout_retry(request)
                 if limits is None:
@@ -389,16 +422,38 @@ class ImportCoordinator(QObject):
                         retry_call.blf_limits, timeout_seconds=limits.timeout_seconds))
                 self._start_call(request, retry_call)
                 return
-            if error is not None and getattr(error, 'code', '') == 'resource_limit':
-                from ...io.import_limits import ACTION_ATTEMPT_ONCE, ACTION_RECHECK_RETRY
+            if (error is not None and getattr(error, 'code', '') == 'resource_limit'
+                    and not (retry_call is not None and retry_call.recover_resource is not None
+                             and retry_call.recover_resource(error))):
+                from ...io.import_limits import (
+                    ACTION_ATTEMPT_ONCE, ACTION_RECHECK_RETRY, ImportMemoryDecision,
+                    import_memory_calibration,
+                )
 
-                action = (self._present_resource_dialog(request, error, close_only=True)
-                          if attempted_once else self._present_resource_dialog(request, error))
+                format_key = None if attempted_once else self._memory_attempt_format(request, retry_call, error)
+                calibration = import_memory_calibration(format_key) if format_key is not None else None
+                if (calibration is not None and retry_call.memory_estimate is None
+                        and format_key not in {"blf", "canoe_asc"}):
+                    self._start_call(
+                        request, ImportCall("estimate_import_memory", retry_call.path,
+                                            {"read_method": retry_call.method, **retry_call.kwargs},
+                                            phase="估算导入内存"),
+                        estimate_for=(retry_call, error),
+                    )
+                    return
+                decision = None
+                if calibration is not None:
+                    decision = self._memory_attempt_decision(retry_call, error, request, format_key)
+                elif format_key is not None:
+                    decision = ImportMemoryDecision(None, reason="当前运行环境尚未完成此格式的扩额验证。")
+                action = self._present_resource_dialog(request, error, close_only=attempted_once,
+                                                       memory_decision=decision)
                 if not self.is_valid(request):
                     self._finish(request, 'cancelled', None)
                     return
-                if action == ACTION_ATTEMPT_ONCE and not attempted_once:
-                    decision = self._head_hdf_decision(request, error)
+                if action == ACTION_ATTEMPT_ONCE and not attempted_once and (format_key is None or calibration is not None):
+                    decision = (self._memory_attempt_decision(retry_call, error, request, format_key)
+                                if format_key is not None else self._head_hdf_decision(request, error))
                     if not self._can_retry_source(request, retry_call):
                         self._present_resource_dialog(
                             request, error, close_only=True,
@@ -406,7 +461,10 @@ class ImportCoordinator(QObject):
                         )
                     elif decision is not None and decision.attempt is not None:
                         self.resume_after_user_wait(request)
-                        self._start_call(request, retry_call, head_hdf_attempt=decision.attempt)
+                        if format_key is None:
+                            self._start_call(request, retry_call, head_hdf_attempt=decision.attempt)
+                        else:
+                            self._start_call(request, retry_call, import_attempt=decision.attempt)
                         return
                     else:
                         note = (decision.user_text() if decision is not None
@@ -417,10 +475,14 @@ class ImportCoordinator(QObject):
                         return
                 if (not attempted_once and action == ACTION_RECHECK_RETRY
                         and self.accept_resource_recheck(request, retry_call)):
-                    if retry_call.blf_limits is not None:
+                    if (retry_call.blf_limits is not None
+                            or (retry_call.preflight_error is not None and request.automatic_limits
+                                and Path(retry_call.path).suffix.lower() == ".blf")):
                         from ...io.import_limits import BlfDecodeLimits
+                        needed = (retry_call.blf_limits.needed_bytes if retry_call.blf_limits is not None
+                                  else error.resource.requested)
                         refreshed = BlfDecodeLimits.current(
-                            request.limits, needed_bytes=retry_call.blf_limits.needed_bytes)
+                            request.limits, needed_bytes=needed)
                         # An enabled recheck is a byte-based memory refusal.
                         # Its ledger may already exceed the probe's estimate.
                         required = max(refreshed.needed_bytes, error.resource.requested or 0)
@@ -438,7 +500,17 @@ class ImportCoordinator(QObject):
                             retry_call = replace(
                                 retry_call, blf_limits=replace(refreshed, needed_bytes=required),
                             )
-                    if retry_call is not None:
+                    if retry_call is not None and retry_call.preflight_error is not None:
+                        refreshed = retry_call.blf_limits or request.limits
+                        if error.resource.requested > refreshed.max_memory_bytes:
+                            self._present_resource_dialog(
+                                request, error, close_only=True,
+                                retry_note="重新检查后可用额度仍然不足，未再次解码。",
+                            )
+                            retry_call = None
+                        else:
+                            retry_call = replace(retry_call, preflight_error=None)
+                    if retry_call is not None and self.is_valid(request):
                         self.resume_after_user_wait(request)
                         self._start_call(request, retry_call)
                         return
@@ -482,7 +554,8 @@ class ImportCoordinator(QObject):
             self.record_failure(request, exc)
             self._finish(request, 'failed', exc)
 
-    def _start_call(self, request, call, *, head_hdf_attempt=None):
+    def _start_call(self, request, call, *, head_hdf_attempt=None,
+                    import_attempt=None, estimate_for=None):
         if self._thread is not None:
             logger.error(
                 'Import request=%s refused a new worker before the previous one was reaped',
@@ -496,12 +569,27 @@ class ImportCoordinator(QObject):
         broker = self.broker
         if call.local is None:
             request.source_path = request.path
-            if head_hdf_attempt is None:
+            if head_hdf_attempt is None and import_attempt is None and estimate_for is None:
                 request.source_snapshot = self._capture_source_snapshot(call.path)
+            if call.preflight_error is not None and import_attempt is None:
+                from ...io.import_limits import default_limits, parse_resource_envelope
+                from ...io.import_process import ImportProcessError
+
+                refusal = call.preflight_error
+                error = ImportProcessError(
+                    "resource_limit", str(refusal), stage=getattr(refusal, "stage", ""),
+                    resource=parse_resource_envelope(refusal.to_envelope()),
+                    source=request.source_snapshot,
+                )
+                if request.limits is None:
+                    request.limits = default_limits()
+                QTimer.singleShot(0, partial(self._advance, request, error=error, retry_call=call))
+                return
             if broker is _default_broker:
                 broker = partial(broker, diagnostic_id=request.request_id)
             broker = self._broker_with_prewarm(call, broker)
-        thread = self._thread = _Supervisor(broker, call, request, head_hdf_attempt=head_hdf_attempt)
+        thread = self._thread = _Supervisor(broker, call, request, head_hdf_attempt=head_hdf_attempt,
+                                            import_attempt=import_attempt, estimate_for=estimate_for)
         relay = self._relay = _RunRelay(self, request, thread)
         thread.progress.connect(relay.progress)
         thread.finished.connect(relay.finished)
@@ -621,11 +709,41 @@ class ImportCoordinator(QObject):
             return HeadHdfAttemptDecision(None, None, None, "无法核对本次估算对应的源文件。")
         return assess_head_hdf_attempt(error.resource, request.limits)
 
+    def _memory_attempt_format(self, request, call, error):
+        from ...io.import_limits import import_memory_format
+
+        if (not request.allow_import_attempt or request.limits is None
+                or not self._can_retry_source(request, call)
+                or getattr(error, "source", None) is None
+                or tuple(error.source) != tuple(request.source_snapshot or ())):
+            return None
+        facts = getattr(error, "resource", None)
+        if (facts is None or not facts.recheck_allowed or not facts.numbers_available
+                or facts.requested <= facts.limit):
+            return None
+        format_key = import_memory_format(call.method, call.path)
+        if format_key in {"blf", "canoe_asc"} and call.validate_attempt is None:
+            return None
+        return format_key
+
+    def _memory_attempt_decision(self, call, error, request, format_key):
+        from ...io.import_process import assess_import_memory_attempt
+
+        limits = call.blf_limits or request.limits
+        if call.preflight_error is not None:
+            # The ordinary CAN preflight can have a one-file baseline that
+            # differs from the request default. Keep it out of the request.
+            ordinary = error.resource.limit
+            limits = replace(limits, max_memory_bytes=ordinary, max_output_bytes=ordinary // 2)
+        return assess_import_memory_attempt(call.memory_estimate, limits, format_key=format_key,
+                                            minimum_ledger=error.resource.requested)
+
     def _last_call_decodes_can(self) -> bool:
         """True when the refused call was a CAN log decode (follow-up plan T5)."""
         return self._last_call is not None and self._last_call.method == "load_can_log"
 
-    def _present_resource_dialog(self, request, error, *, close_only=False, retry_note=""):
+    def _present_resource_dialog(self, request, error, *, close_only=False,
+                                 retry_note="", memory_decision=None):
         from ...io.import_limits import (
             ACTION_ATTEMPT_ONCE,
             ACTION_CLOSE,
@@ -645,11 +763,17 @@ class ImportCoordinator(QObject):
         if close_only:
             actions = tuple(action for action in actions if action != ACTION_RECHECK_RETRY)
         else:
-            decision = self._head_hdf_decision(request, error)
+            decision = memory_decision or self._head_hdf_decision(request, error)
             if decision is not None:
+                if (memory_decision is not None and memory_decision.attempt is not None
+                        and self._last_call_decodes_can()):
+                    current_limit = max(1, error.resource.limit // 1024**2)
+                    text = f"按所选 DBC 解码超过当前导入预算（{current_limit:,} MiB）。"
                 text = f"{Path(request.path).name}\n{text}\n{decision.user_text()}"
                 if decision.attempt is not None:
                     actions += (ACTION_ATTEMPT_ONCE,)
+                    if memory_decision is not None:
+                        text += "\n本次将临时提高导入额度。读取期间电脑可能变慢，内存不足时会停止导入。"
         if retry_note:
             text = f"{text}\n{retry_note}"
         self.note_user_wait(request, "等待处理导入错误")
