@@ -86,6 +86,9 @@ class BlfDbcProbe:
     merged_definitions: tuple[str, ...] = ()
     dbc_binding: CanDecodeBinding | None = None
     scan_complete: bool = True
+    # Extra phase bounds for guarded retries. The older GUI estimate and
+    # probe identity keep their original meanings.
+    memory_estimate: dict[str, int] | None = dataclasses.field(default=None, compare=False)
 
     @property
     def sample_match_ratio(self) -> float:
@@ -860,6 +863,93 @@ def _decode_cost_estimate(lookup, id_counts, total_frames, payload_bytes):
     return decoded, memory
 
 
+def _guarded_decode_estimate(summary, dbc, lookup):
+    """Bound known vectorised decode, sort, sparse transport, and parent prepare.
+
+    Per-frame Python fallbacks and names that could merge are deliberately
+    outside this model. Unknown and incomplete scans keep ordinary limits.
+    Process baseline and allocator margin are calibrated separately.
+    """
+    from .can_columns import _BATCH_BYTES, _INFLIGHT_BYTES, _MAX_CONTAINER_BYTES, column_bytes
+    from .can_decode import _FRAME_INDEX_BYTES, _MESSAGE_ROW_BYTES, _Fallback, _message_plan
+    from .import_transport import numeric_transfer_bounds
+
+    frames = summary.total_frames
+    if not summary.scan_complete or frames <= 0:
+        return None
+    names = set()
+    owners = dbc.signal_owners()
+    event_bytes = time_rows = largest_ledger = largest_work = longest = 0
+    for frame_key, count in zip(summary.id_values.tolist(), summary.id_counts.tolist()):
+        if count <= 0:
+            return None
+        message = lookup(frame_key)
+        if message is None or not message.signals:
+            continue
+        try:
+            _codecs, plans = _message_plan(message)
+        except _Fallback:
+            return None
+        if any(plan.kind == "linear_int_object" for plan in plans.values()):
+            return None
+        display = [name for name, _unit in _signal_display_meta(message, owners).values()]
+        if len(display) != len(message.signals) or len(set(display)) != len(display):
+            return None
+        if names.intersection(display):
+            return None
+        names.update(display)
+
+        # Truncated frames and multiplexed branches may give each signal a
+        # different row mask and timestamp buffer. Count all signals here.
+        signals = len(display)
+        min_payload = summary.minimum_payload_bytes
+        shared_time = (min_payload is not None and min_payload >= message.length
+                       and not _message_is_multiplexed(message))
+        times = 1 if shared_time else signals
+        event_bytes += count * (signals + times) * 8
+        time_rows += count * times
+        longest = max(longest, count)
+        largest_ledger = max(largest_ledger, count * (message.length + _MESSAGE_ROW_BYTES))
+        # Padded payload matrix/gather plus retained masks, local/global row
+        # arrays, and active/cached multiplexer values in the codec walk.
+        row_scratch = 8 if shared_time else 32 * signals
+        largest_work = max(largest_work, count * (2 * message.length + _MESSAGE_ROW_BYTES
+                                                 + row_scratch))
+    if not event_bytes:
+        return None
+    transfer = numeric_transfer_bounds(event_bytes, 2 * len(names) + 1)
+    if transfer is None:
+        return None
+    disk, numeric, manifest = transfer
+    # The assembly ledger charges the offset buffer plus its largest copied
+    # chunk. No individual chunk exceeds the largest field in the full log.
+    resident = column_bytes(frames, summary.payload_bytes)
+    read_ledger = resident + max(8 * frames, summary.payload_bytes)
+    index = _FRAME_INDEX_BYTES * frames
+    ledger = read_ledger + index + largest_ledger + event_bytes
+    # Upper estimate for the BLF bounded prefetch, object tail and batches.
+    # Use this larger read allowance for CANoe too until calibrated per reader.
+    container = _MAX_CONTAINER_BYTES
+    read_peak = read_ledger + 2 * _INFLIGHT_BYTES + 4 * (_BATCH_BYTES + 5 * container)
+    decode_peak = resident + index + 32 * frames + largest_work + event_bytes
+    # Original and reordered event arrays can coexist. Cached permutations
+    # track distinct time arrays; one sort's temporary vectors are active.
+    sort_peak = resident + 2 * event_bytes + 8 * time_rows + 32 * longest
+    write_peak = event_bytes + 8 * longest + manifest
+    output = max(disk, numeric)
+    # Source time survives transfer. FileData estimates Fs using full diffs,
+    # percentile work arrays, gap indices and a Python list of gap boundaries.
+    prepare = 96 * longest
+    receive = output + prepare + manifest
+    return {
+        "ledger_bytes": ledger,
+        "worker_bytes": max(ledger, read_peak, decode_peak, sort_peak, write_peak),
+        "output_bytes": output,
+        "receive_bytes": receive,
+        "prepare_bytes": prepare,
+    }
+
+
 def _empty_blf_dbc_probe(dbc_paths, total_frames, *, reason, **overrides):
     values = {
         "dbc_paths": tuple(str(path) for path in dbc_paths),
@@ -1045,9 +1135,12 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
             total_frames, summary.payload_bytes),
         display_names=_display_namer(dbc),
     )
-    return _with_merged_definitions(
+    probe = _with_merged_definitions(
         probe, dbc, summary.id_values.tolist(), scan_complete=summary.scan_complete,
     )
+    if probe.is_match and probe.sampling_complete and probe.dbc_binding.configuration_digest:
+        probe = dataclasses.replace(probe, memory_estimate=_guarded_decode_estimate(summary, dbc, lookup))
+    return probe
 
 
 def _with_merged_definitions(probe, dbc, keys, *, scan_complete=True):

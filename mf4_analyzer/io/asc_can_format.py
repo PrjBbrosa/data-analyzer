@@ -58,6 +58,31 @@ def _retained_frame_bytes(payload_length):
 
 _ID_TYPECODE = "I" if array("I").itemsize == 4 else "L"
 _PREFLIGHT_PERCENT_MAX = 2
+# A bounded retry must never let one physical text record consume the scan's
+# memory. Real CANoe frame records are far shorter than this.
+_MAX_STATISTICS_LINE = 1 << 20
+
+
+class _AscStatisticsText:
+    def __init__(self, stream):
+        self.stream = stream
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        line = self.stream.readline(_MAX_STATISTICS_LINE + 1)
+        if len(line) > _MAX_STATISTICS_LINE:
+            raise ImportResourceError("ASC statistics record", len(line), _MAX_STATISTICS_LINE)
+        if not line:
+            raise StopIteration
+        return line
+
+    def tell(self):
+        return self.stream.tell()
+
+    def close(self):
+        self.stream.close()
 
 
 class AscFallbackReason(str, Enum):
@@ -121,6 +146,129 @@ class _AscColumnBuilder:
             offsets=offsets,
             warnings=tuple(warnings),
         )
+
+
+class _AscSummaryCounts:
+    def __init__(self, budget, cap):
+        from .dbc_set import frame_key
+
+        self.budget = budget
+        self.cap = cap
+        self.frame_key = frame_key
+        self.counts = {}
+        self.channels = {}
+        self.discovery = []
+        self.frames = self.payload_bytes = 0
+        self.minimum_payload_bytes = None
+
+    def __len__(self):
+        return self.frames
+
+    def append(self, timestamp, aid, payload, channel, extended):
+        key = self.frame_key(aid, extended)
+        if key not in self.counts:
+            # Two map entries, their numeric objects, a channel set, and
+            # (for the first keys) a retained discovery row index.
+            self.budget.reserve(512, label="ASC statistics frame keys")
+            self.counts[key] = 0
+            self.channels[key] = set()
+            if len(self.discovery) < self.cap:
+                self.discovery.append(self.frames)
+        if channel not in self.channels[key]:
+            self.budget.reserve(128, label="ASC statistics key/channel pairs")
+            self.channels[key].add(channel)
+        self.counts[key] += 1
+        self.frames += 1
+        length = len(payload)
+        self.payload_bytes += length
+        if self.minimum_payload_bytes is None or length < self.minimum_payload_bytes:
+            self.minimum_payload_bytes = length
+
+    def finish(self, warnings=()):
+        return self
+
+
+class _AscSummarySamples:
+    def __init__(self, budget, statistical, discovery):
+        self.budget = budget
+        self.statistical = _AscColumnBuilder()
+        self.discovery = _AscColumnBuilder()
+        self._stat_rows = iter(statistical)
+        self._discovery_rows = iter(discovery)
+        self._next_stat = next(self._stat_rows, -1)
+        self._next_discovery = next(self._discovery_rows, -1)
+        self.frames = 0
+
+    def __len__(self):
+        return self.frames
+
+    def append(self, timestamp, aid, payload, channel, extended):
+        sample = None
+        if self.frames == self._next_stat:
+            sample = self.statistical
+            self._next_stat = next(self._stat_rows, -1)
+        elif self.frames == self._next_discovery:
+            sample = self.discovery
+            self._next_discovery = next(self._discovery_rows, -1)
+        if sample is not None:
+            self.budget.reserve(_retained_frame_bytes(len(payload)), label="ASC statistics sample bytes")
+            sample.append(timestamp, aid, payload, channel, extended)
+        self.frames += 1
+
+    def finish(self, warnings=()):
+        return self
+
+
+def scan_asc_statistics(path, *, fingerprint, progress_callback=None, cancel_check=None):
+    """Match the ordinary histogram and exact probe samples in bounded space.
+
+    This retry does a count pass and then reads the exact positions chosen by
+    the existing probe policy. The normal one-pass scan stays unchanged.
+    """
+    import numpy as np
+
+    from .blf_format import _PROBE_DECODE_CAP, _statistical_probe_indices
+    from .can_columns import CanLogSummary, file_fingerprint, overlap_warning
+    from .import_limits import get_import_budget
+
+    cap = _PROBE_DECODE_CAP
+    budget = get_import_budget()
+    starts = read_asc_outcome(
+        path, lambda percent, _total: _emit_progress(progress_callback, percent, 200),
+        cancel_check=cancel_check, _builder_factory=lambda: _AscSummaryCounts(budget, cap),
+    )
+    counts = starts.columns
+    if not len(counts):
+        return CanLogSummary(0, np.array([], np.uint32), np.array([], np.int64),
+                             _AscColumnBuilder().finish(), _AscColumnBuilder().finish(),
+                             fingerprint=fingerprint)
+    budget.reserve(192 * min(cap, len(counts)), label="ASC statistics sample positions")
+    statistical = _statistical_probe_indices(counts)
+    in_statistical = set(statistical)
+    discovery = tuple(row for row in counts.discovery if row not in in_statistical)
+    del in_statistical
+    ends = read_asc_outcome(
+        path, lambda percent, _total: _emit_progress(progress_callback, 100 + percent, 200),
+        cancel_check=cancel_check,
+        _builder_factory=lambda: _AscSummarySamples(budget, statistical, discovery),
+    )
+    samples = ends.columns
+    if (starts.backend != ends.backend or len(counts) != len(samples)
+            or len(samples.statistical) != len(statistical) or len(samples.discovery) != len(discovery)
+            or file_fingerprint(path) != fingerprint):
+        raise ValueError("CANoe ASC 日志在统计期间发生变化，请重新打开。")
+    keys = sorted(counts.counts)
+    overlap = tuple((key, tuple(sorted(counts.channels[key]))) for key in keys
+                    if len(counts.channels[key]) > 1)
+    warnings = tuple(warning for warning in (starts.warning, overlap_warning(overlap)) if warning)
+    return CanLogSummary(
+        len(counts), np.asarray(keys, dtype=np.uint32),
+        np.asarray([counts.counts[key] for key in keys], dtype=np.int64),
+        samples.statistical.finish(warnings[:1] if starts.warning else ()),
+        samples.discovery.finish(warnings[:1] if starts.warning else ()), channel_id_overlap=overlap,
+        warnings=warnings, fingerprint=fingerprint, payload_bytes=counts.payload_bytes,
+        minimum_payload_bytes=counts.minimum_payload_bytes,
+    )
 
 
 @dataclass(frozen=True)
@@ -344,7 +492,7 @@ _PREFLIGHT_MIN_DATA_LINES = _PREFLIGHT_MAX_LINES
 _PREFLIGHT_HEADER_SAFETY_BYTES = _PREFLIGHT_BYTES * 4
 
 
-def _preflight_asc_format(fp) -> _PreflightResult:
+def _preflight_asc_format(fp, *, bounded=False) -> _PreflightResult:
     """Judge whether the fast parser can handle a bounded file prefix.
 
     Reuses the line classifiers without accumulating frames or copying the
@@ -367,7 +515,7 @@ def _preflight_asc_format(fp) -> _PreflightResult:
     data_lines_seen = 0
     try:
         with open(fp, "r", encoding="ascii", errors="replace", newline="") as fh:
-            for raw_line in fh:
+            for raw_line in (_AscStatisticsText(fh) if bounded else fh):
                 bytes_read += len(raw_line)
                 limit = (
                     _PREFLIGHT_BYTES if data_lines_seen else _PREFLIGHT_HEADER_SAFETY_BYTES
@@ -396,6 +544,8 @@ def _preflight_asc_format(fp) -> _PreflightResult:
                 data_lines_seen += 1
                 if data_lines_seen >= _PREFLIGHT_MIN_DATA_LINES:
                     break
+    except ImportResourceError:
+        raise
     except (OSError, TypeError, ValueError):
         return _PreflightResult(
             False, bytes_read, AscFallbackReason.FAST_READ_FAILED,
@@ -557,7 +707,8 @@ def _outcome(
     )
 
 
-def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _frame_budget=None):
+def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _frame_budget=None,
+                          _builder_factory=None):
     """Parse classic / CAN FD data lines without constructing python-can Messages.
 
     Returns a :class:`_FastScanResult`. ``columns is None`` means the caller
@@ -572,12 +723,12 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
     base = 16
     frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
     retained_bytes = 0
-    columns = _AscColumnBuilder()
+    columns = (_builder_factory or _AscColumnBuilder)()
     bytes_seen = 0
     last_reported = 0
     try:
         with open(fp, "r", encoding="ascii", errors="replace", newline="") as fh:
-            for raw_line in fh:
+            for raw_line in (_AscStatisticsText(fh) if _builder_factory is not None else fh):
                 _raise_if_cancelled(cancel_check)
                 bytes_seen += len(raw_line)
                 stripped = raw_line.strip()
@@ -602,8 +753,9 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
                             AscFallbackReason.UNSUPPORTED_SYNTAX,
                         )
                     continue
-                retained_bytes += _retained_frame_bytes(len(parsed[2]))
-                frame_budget.admit(retained_bytes)
+                if _builder_factory is None:
+                    retained_bytes += _retained_frame_bytes(len(parsed[2]))
+                    frame_budget.admit(retained_bytes)
                 columns.append(*parsed)
                 if report_progress and (
                     len(columns) == 1 or len(columns) % 512 == 0
@@ -624,7 +776,7 @@ def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _fra
 
 
 def _read_asc_frames_python_can(
-    fp, progress_callback=None, *, cancel_check=None, _frame_budget=None,
+    fp, progress_callback=None, *, cancel_check=None, _frame_budget=None, _builder_factory=None,
 ):
     try:
         from can.io import ASCReader
@@ -635,8 +787,13 @@ def _read_asc_frames_python_can(
 
     frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
     retained_bytes = 0
-    columns = _AscColumnBuilder()
-    reader = ASCReader(str(fp))
+    columns = (_builder_factory or _AscColumnBuilder)()
+    if _builder_factory is None:
+        reader = ASCReader(str(fp))
+    else:
+        from locale import getpreferredencoding
+
+        reader = ASCReader(_AscStatisticsText(open(fp, "r", encoding=getpreferredencoding(False))))
     report_progress = callable(progress_callback)
     total_bytes = 1
     if report_progress:
@@ -663,8 +820,9 @@ def _read_asc_frames_python_can(
             if msg.is_error_frame or msg.is_remote_frame:
                 continue
             payload = bytes(msg.data)
-            retained_bytes += _retained_frame_bytes(len(payload))
-            frame_budget.admit(retained_bytes)
+            if _builder_factory is None:
+                retained_bytes += _retained_frame_bytes(len(payload))
+                frame_budget.admit(retained_bytes)
             columns.append(float(msg.timestamp), int(msg.arbitration_id), payload,
                            int(msg.channel), bool(msg.is_extended_id))
     except AscParseCancelled:
@@ -682,7 +840,7 @@ def _read_asc_frames_python_can(
     return columns
 
 
-def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
+def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None, _builder_factory=None):
     """Parse a CANoe ASC and return a single :class:`AscParseOutcome`.
 
     External progress is 0–100, monotonically non-decreasing, and reaches
@@ -695,9 +853,11 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
     )
     coordinator.start()
     _raise_if_cancelled(cancel_check)
-    preflight = _preflight_asc_format(fp)
+    preflight = (_preflight_asc_format(fp, bounded=True) if _builder_factory is not None
+                 else _preflight_asc_format(fp))
     _raise_if_cancelled(cancel_check)
     coordinator.note_preflight(preflight.supported)
+    builder_options = {} if _builder_factory is None else {"_builder_factory": _builder_factory}
 
     if not preflight.supported:
         _log_fallback(preflight.reason, preflight.bytes_read)
@@ -706,6 +866,7 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
             progress_callback=coordinator.as_callback(),
             cancel_check=cancel_check,
             _frame_budget=frame_budget,
+            **builder_options,
         )
         outcome = _outcome(
             columns,
@@ -721,6 +882,7 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
         progress_callback=coordinator.as_callback(),
         cancel_check=cancel_check,
         _frame_budget=frame_budget,
+        **builder_options,
     )
     if fast.columns is not None:
         outcome = _outcome(fast.columns, backend=ASC_BACKEND_FAST)
@@ -734,6 +896,7 @@ def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None):
         progress_callback=coordinator.as_callback(),
         cancel_check=cancel_check,
         _frame_budget=frame_budget,
+        **builder_options,
     )
     outcome = _outcome(
         columns,

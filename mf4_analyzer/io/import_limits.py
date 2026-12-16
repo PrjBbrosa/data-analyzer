@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass, replace
 import errno
 import math
 import operator
+from pathlib import Path
+from platform import machine
 import sys
 
 from ..system_memory import available_memory_bytes as _available_memory_bytes
@@ -44,6 +46,8 @@ RESOURCE_KINDS = frozenset({
     "blf_monitor_unavailable",
     "head_hdf_memory_pressure",
     "head_hdf_monitor_unavailable",
+    "import_memory_pressure",
+    "import_monitor_unavailable",
 })
 _KIND_UNITS = {
     "memory_estimate": "bytes",
@@ -56,6 +60,8 @@ _KIND_UNITS = {
     "blf_monitor_unavailable": "bytes",
     "head_hdf_memory_pressure": "bytes",
     "head_hdf_monitor_unavailable": "bytes",
+    "import_memory_pressure": "bytes",
+    "import_monitor_unavailable": "bytes",
     "channel_count": "count",
     "file_count": "count",
 }
@@ -289,6 +295,125 @@ def default_limits():
     memory = (min(_DEFAULT_BUDGET_CAP, max(2, available // _DEFAULT_BUDGET_FREE_SHARE))
               if available else 512 * _MIB)
     return ImportLimits(max_memory_bytes=memory, max_output_bytes=memory // 2)
+
+
+_IMPORT_MEMORY_FORMATS = {
+    ("load_can_log", ".blf"): "blf",
+    ("load_can_log", ".asc"): "canoe_asc",
+    ("load_mf4", ".mf4"): "mf4_shared",
+    ("load_mf4_native", ".mf4"): "mf4_native",
+    ("load_ascii", ".asc"): "table_ascii",
+    ("load_csv", ".csv"): "csv",
+    ("load_csv", ".fdc"): "csv",
+    ("load_tdms", ".tdms"): "tdms",
+}
+
+
+def import_memory_format(method, path):
+    return _IMPORT_MEMORY_FORMATS.get((method, Path(path).suffix.lower()))
+
+
+@dataclass(frozen=True)
+class ImportMemoryCalibration:
+    worker_baseline: int
+    worker_margin: int
+    reserve_bytes: int
+    maximum_bytes: int
+    architecture: str | None = None
+
+
+# Each entry qualifies a format and runtime with the matching real import and
+# monitor evidence. Source measurements must not opt a frozen runtime in.
+# See docs/analyzer/verify/2026-12-16-import-attempt-once-validation.md.
+_IMPORT_MEMORY_CALIBRATIONS: dict[tuple[str, bool, str], ImportMemoryCalibration] = {
+    ("darwin", False, "blf"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "arm64"),
+    ("darwin", False, "canoe_asc"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "arm64"),
+    ("darwin", False, "mf4_shared"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 4 * _GIB, "arm64"),
+    ("darwin", False, "mf4_native"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 4 * _GIB, "arm64"),
+    ("darwin", False, "csv"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 5 * _GIB, "arm64"),
+    ("darwin", False, "table_ascii"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 6 * _GIB, "arm64"),
+    ("darwin", False, "tdms"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 5 * _GIB, "arm64"),
+}
+
+
+def import_memory_calibration(format_key, *, platform=None, frozen=None):
+    platform = sys.platform if platform is None else platform
+    frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    calibration = _IMPORT_MEMORY_CALIBRATIONS.get((platform, frozen, format_key))
+    if calibration is not None and calibration.architecture not in (None, machine()):
+        return None
+    return calibration
+
+
+@dataclass(frozen=True)
+class ImportMemoryAttempt:
+    limits: ImportLimits
+    worker_bytes: int
+    receive_bytes: int
+    reserve_bytes: int
+    format_key: str
+    prepare_bytes: int = 0
+
+
+@dataclass(frozen=True)
+class ImportMemoryDecision:
+    available: int | None
+    required: int | None = None
+    budget: int | None = None
+    reason: str = ""
+    attempt: ImportMemoryAttempt | None = None
+
+    def user_text(self):
+        def upward_mib(value):
+            return f"{(value + _MIB - 1) // _MIB:,} MiB"
+
+        lines = []
+        if self.budget is not None:
+            lines.append(f"预计所需导入预算 {upward_mib(self.budget)}。")
+        if self.available is not None:
+            lines.append(f"系统当前空闲内存{_approx_mib(self.available)}。")
+        if self.required is not None:
+            lines.append(f"含系统预留至少需要 {upward_mib(self.required)} 可用内存。")
+        if self.reason:
+            lines.append(self.reason)
+        return "\n".join(lines)
+
+
+def plan_import_memory_attempt(estimate, limits, *, format_key, minimum_ledger=0,
+                               available, platform, monitoring_ready, frozen=False):
+    """Assess a complete, versioned estimate in the parent for one call."""
+    available = _quantity(available)
+    fields = {"version", "basis", "ledger_bytes", "worker_bytes", "output_bytes", "receive_bytes"}
+    if (type(estimate) is not dict or set(estimate) - {"prepare_bytes"} != fields
+            or type(estimate["version"]) is not int or estimate["version"] != 1
+            or type(estimate["basis"]) is not str or estimate["basis"] != format_key
+            or any(not _quantity(estimate[name]) for name in fields - {"basis", "version"})
+            or _quantity(minimum_ledger) is None):
+        return ImportMemoryDecision(available, reason="缺少可用于本次尝试的完整内存估算。")
+    output, receive = estimate["output_bytes"], estimate["receive_bytes"]
+    prepare = _quantity(estimate.get("prepare_bytes", 0))
+    if prepare is None or output + prepare > receive:
+        return ImportMemoryDecision(available, reason="读取结果的接收内存估算不完整。")
+    calibration = import_memory_calibration(format_key, platform=platform, frozen=frozen)
+    if calibration is None:
+        return ImportMemoryDecision(available, reason="当前运行环境尚未完成此格式的扩额验证。")
+    if available is None or not monitoring_ready:
+        return ImportMemoryDecision(available, reason="当前无法可靠监测读取进程或系统可用内存。")
+    worker = estimate["worker_bytes"] + calibration.worker_baseline + calibration.worker_margin
+    memory = max(estimate["ledger_bytes"], minimum_ledger, worker, 2 * output)
+    footprint = max(memory, receive)
+    required = footprint + calibration.reserve_bytes
+    if footprint > calibration.maximum_bytes or required > sys.maxsize:
+        return ImportMemoryDecision(available, reason="超出当前运行环境已验证的导入额度。")
+    if memory <= limits.max_memory_bytes and output <= limits.max_output_bytes:
+        return ImportMemoryDecision(available, required, memory, "当前预算已足够，可重新检查并重试。")
+    if available < required:
+        return ImportMemoryDecision(available, required, memory, "当前系统余量不足以尝试打开此文件。")
+    attempt = ImportMemoryAttempt(
+        replace(limits, max_memory_bytes=memory, max_output_bytes=output),
+        worker, receive, calibration.reserve_bytes, format_key, prepare,
+    )
+    return ImportMemoryDecision(available, required, memory, attempt=attempt)
 
 
 # Cold reader baselines rounded above observations. Foreground reserve also
@@ -1016,12 +1141,12 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
                 f"当前阶段至少需要{_approx_mib(facts.limit)}。可关闭其他程序后重试。")
     if kind == "blf_monitor_unavailable":
         return "本次 BLF 导入已停止。无法继续可靠地监测读取进程或系统空闲内存。"
-    if kind == "head_hdf_memory_pressure" and facts.numbers_available:
+    if kind in {"head_hdf_memory_pressure", "import_memory_pressure"} and facts.numbers_available:
         return (
             f"本次尝试已停止。系统当前可用内存{_approx_mib(facts.requested)}，"
             f"完成当前阶段需保留{_approx_mib(facts.limit)}。"
         )
-    if kind == "head_hdf_monitor_unavailable":
+    if kind in {"head_hdf_monitor_unavailable", "import_monitor_unavailable"}:
         return "本次尝试已停止。无法继续可靠地监测读取进程或系统可用内存。"
     if kind == "memory_error":
         return f"本次未导入此文件。读取进程报告内存不足（{ESTIMATE_UNAVAILABLE}）。请关闭占用内存的程序后重试。"

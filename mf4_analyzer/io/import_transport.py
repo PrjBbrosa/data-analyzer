@@ -75,18 +75,35 @@ _DATACLASSES = {
 }
 
 
-def float_frame_transfer_bounds(frame_bytes, columns, largest_column):
-    """Bound HEAD frames with float64 columns, string labels and RangeIndex.
+def numeric_transfer_bounds(payload_bytes, array_count, *, frame_bytes=0):
+    """Bound typed numeric sidecars and optional DataFrame construction.
 
-    The writer and reader both charge each array plus the frame's numeric
-    construction allowance. Only the first copy has a sidecar on disk.
-    Metadata without numeric sidecars is bounded by the manifest limit.
+    Include all logical array bytes even if the writer deduplicates identical
+    payloads. String labels and other graph metadata fit in the manifest cap.
     """
-    if columns > _MAX_FILES:
+    if array_count > _MAX_FILES:
         return None
     manifest = _MAX_MANIFEST
-    disk = frame_bytes + columns * _MAX_HEADER + manifest
-    numeric = 2 * frame_bytes
+    # Magic, version and the encoded header length precede the bounded header.
+    disk = payload_bytes + array_count * (_MAX_HEADER + 10) + manifest
+    return disk, payload_bytes + frame_bytes, manifest
+
+
+def native_axis_construction_bytes(axis_lengths):
+    """Bound receiver segmentation objects and the largest axis scratch."""
+    total = largest = 0
+    for length in axis_lengths:
+        total += length
+        largest = max(largest, length)
+    return 384 * total + 24 * largest
+
+
+def float_frame_transfer_bounds(frame_bytes, columns, largest_column):
+    """Bound HEAD frames with float64 columns, string labels and RangeIndex."""
+    bounds = numeric_transfer_bounds(frame_bytes, columns, frame_bytes=frame_bytes)
+    if bounds is None:
+        return None
+    disk, numeric, manifest = bounds
     # np.save on a stream buffers a chunk (up to 16 MiB for float64).
     write = frame_bytes + min(largest_column, 16 * 1024**2)
     return disk, numeric, write, manifest
@@ -171,9 +188,11 @@ def _open_regular(path):
         raise
 
 
-def _digest(stream):
+def _digest(stream, memory_check=None):
     checksum = hashlib.sha256()
     while chunk := stream.read(_CHUNK):
+        if memory_check is not None:
+            memory_check(0)
         checksum.update(chunk)
     return checksum.hexdigest()
 
@@ -285,7 +304,7 @@ class _ArrayHeader:
         return block
 
 
-def _read_array(stream, spec, start):
+def _read_array(stream, spec, start, memory_check=None):
     reader = _ArrayHeader(stream)
     version = np.lib.format.read_magic(reader)
     _require(version == (1, 0), "unsupported NumPy file version")
@@ -296,9 +315,13 @@ def _read_array(stream, spec, start):
              and spec["size"] == stream.tell() - start + spec["nbytes"],
              "NumPy header disagrees with manifest")
     order = "F" if fortran else "C"
+    if memory_check is not None:
+        memory_check(spec["nbytes"])
     array = np.empty(shape, dtype=dtype, order=order)
     target = memoryview(array.ravel(order=order).view(np.uint8))
     for offset in range(0, len(target), _ARRAY_CHUNK):
+        if memory_check is not None:
+            memory_check(0)
         block = target[offset:offset + _ARRAY_CHUNK]
         _require(stream.readinto(block) == len(block), "truncated array payload")
     return bytes(reader.data), array, fortran
@@ -697,7 +720,7 @@ def _unique_object(pairs):
 
 
 class _Reader:
-    def __init__(self, directory, manifest, max_bytes, manifest_size):
+    def __init__(self, directory, manifest, max_bytes, manifest_size, memory_check=None):
         self.directory = directory
         self.version = manifest["version"]
         self.nodes = manifest["nodes"]
@@ -705,6 +728,7 @@ class _Reader:
         _require(type(self.nodes) is list and type(self.files) is list, "invalid graph tables")
         _limit(len(self.nodes) <= _MAX_NODES and len(self.files) <= _MAX_FILES, "graph table limit exceeded")
         self.max_bytes = max_bytes
+        self.memory_check = memory_check
         self.numeric_bytes = 0
         self.items = 0
         self.cache = {}
@@ -770,15 +794,16 @@ class _Reader:
             for ref, (spec, path) in enumerate(zip(self.files, self.paths)):
                 if packed_stream is not None and path == packed_path:
                     _require(packed_stream.tell() == spec["offset"], "invalid packed array boundary")
-                    payloads.append((ref, _read_array(packed_stream, spec, spec["offset"])))
+                    payloads.append((ref, _read_array(packed_stream, spec, spec["offset"], memory_check)))
                     continue
                 _require(path.resolve().parent == root, "payload path escapes task directory")
                 with _open_regular(path) as stream:
                     _require(os.fstat(stream.fileno()).st_size == spec["size"], "payload file size mismatch")
                     if spec["kind"] == "array":
-                        payloads.append((ref, _read_array(stream, spec, 0)))
+                        payloads.append((ref, _read_array(stream, spec, 0, memory_check)))
                     else:
-                        _require(_digest(stream) == spec["sha256"], "payload checksum mismatch")
+                        _require(_digest(stream, memory_check) == spec["sha256"],
+                                 "payload checksum mismatch")
 
         with _HashQueue() as hashes:
             checks = []
@@ -786,6 +811,8 @@ class _Reader:
                 self.arrays[ref] = array
                 checks.append((ref, hashes.submit(header, array, fortran)))
             for ref, future in checks:
+                if memory_check is not None:
+                    memory_check(0)
                 _require(future.result() == self.files[ref]["sha256"], "payload checksum mismatch")
 
     def _validate_array_references(self):
@@ -836,6 +863,8 @@ class _Reader:
 
     def decode(self, value, depth=0):
         self.items += 1
+        if self.memory_check is not None and self.items % 128 == 1:
+            self.memory_check(0)
         _limit(depth <= _MAX_DEPTH and self.items <= _MAX_ITEMS, "metadata depth/item limit exceeded")
         if value is None or type(value) in (str, bool, int, float):
             if type(value) is float:
@@ -899,8 +928,12 @@ class _Reader:
             self.charge(spec["nbytes"])
             source = self.arrays[ref]
             # Detach equal constants directly, without allocating a dense copy.
+            if self.memory_check is not None and can_event and not writeable:
+                self.memory_check(source.size)
             result = compact_event_values(source) if can_event and not writeable else source
             if result is source:
+                if self.memory_check is not None:
+                    self.memory_check(spec["nbytes"])
                 result = np.array(source, copy=True)
                 result.setflags(write=writeable)
             self.copied_files.add(ref)
@@ -912,6 +945,8 @@ class _Reader:
             array = self.arrays[ref]
             if ref not in self.array_mutability:
                 if can_event and not writeable:
+                    if self.memory_check is not None:
+                        self.memory_check(array.size)
                     array = self.arrays[ref] = compact_event_values(array)
                 array.setflags(write=writeable)
                 self.array_mutability[ref] = writeable
@@ -925,6 +960,8 @@ class _Reader:
             size, offset = _integer(node["size"]), _integer(node["offset"])
             _require(offset + size <= spec["size"], "bytes outside payload")
             self.charge(size)
+            if self.memory_check is not None:
+                self.memory_check(size)
             with _open_regular(path) as stream:
                 stream.seek(offset)
                 value = stream.read(size)
@@ -958,7 +995,10 @@ class _Reader:
             arrays = [decode(a) for a in node["arrays"]]
             _require(all(type(a) is np.ndarray and a.ndim == 1 and len(a) == len(index)
                          for a in arrays), "frame column length/type mismatch")
-            self.charge(sum(a.nbytes for a in arrays))
+            frame_bytes = sum(a.nbytes for a in arrays)
+            self.charge(frame_bytes)
+            if self.memory_check is not None:
+                self.memory_check(frame_bytes)
             frame = pd.DataFrame(dict(enumerate(arrays)), index=index, copy=False)
             frame.columns = columns
             attrs = decode(node["attrs"])
@@ -1099,6 +1139,8 @@ class _Reader:
             ))
         metadata = decode(node["metadata"])
         _require(type(metadata) is dict, "invalid native metadata")
+        if self.memory_check is not None:
+            self.memory_check(native_axis_construction_bytes(axis_lengths.values()))
         store = NativeSignalStore.build(source_id, axis_specs, channel_specs)
         self._check_native_sharing(store)
         return FileData.from_native_store(
@@ -1124,11 +1166,12 @@ class _Reader:
                          "native quality length mismatch")
 
 
-def read_import_result(directory, *, request_id: str, max_bytes: int) -> Any:
+def read_import_result(directory, *, request_id: str, max_bytes: int, memory_check=None) -> Any:
     """Validate identity, all payload headers/checksums and budgets, then detach.
 
     Raises ImportTransportLimitError for resource rejection, otherwise
-    ImportTransportError for missing/corrupt/unsupported result data.
+    ImportTransportError for missing/corrupt/unsupported result data. Optional
+    memory_check receives incremental allocation sizes, or zero at checkpoints.
     """
     _arguments(request_id, max_bytes)
     directory = Path(directory)
@@ -1137,15 +1180,19 @@ def read_import_result(directory, *, request_id: str, max_bytes: int) -> Any:
         with _open_regular(directory / "manifest.json") as stream:
             size = os.fstat(stream.fileno()).st_size
             _limit(size <= min(_MAX_MANIFEST, max_bytes), "manifest exceeds byte budget")
-            raw = stream.read(min(_MAX_MANIFEST, max_bytes) + 1)
+            if memory_check is not None:
+                memory_check(size)
+            raw = stream.read(size + 1)
         _require(len(raw) == size, "manifest changed during read")
         manifest = json.loads(raw, object_pairs_hook=_unique_object)
         _require(type(manifest) is dict and type(manifest["version"]) is int
                  and manifest["version"] in (_VERSION, _PACKED_VERSION, _CONTENT_COPY_VERSION),
                  "unsupported manifest version")
         _require(manifest["request_id"] == request_id, "request ID mismatch")
-        reader = _Reader(directory, manifest, max_bytes, len(raw))
+        reader = _Reader(directory, manifest, max_bytes, len(raw), memory_check)
         value = reader.decode(manifest["root"])
+        if memory_check is not None:
+            memory_check(0)
         _require(reader.copied_files <= reader.array_mutability.keys(), "unused original array node")
         _require(reader.can_frame_refs <= reader.cache.keys(), "unused lazy CAN node")
         return value

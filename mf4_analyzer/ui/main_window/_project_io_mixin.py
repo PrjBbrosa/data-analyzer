@@ -682,7 +682,8 @@ class ProjectIOMixin:
                 self.statusBar.showMessage("已取消加载")
                 self.toast("已取消加载", "info")
                 return
-        self._start_import_paths(data_files, allow_head_hdf_attempt=True)
+        self._start_import_paths(data_files, allow_head_hdf_attempt=True,
+                                 allow_import_attempt=True)
 
     def _init_import_progress(self):
         self._import_progress_token = None
@@ -801,7 +802,8 @@ class ProjectIOMixin:
 
     def _start_import_paths(self, paths, *, load_kwargs=None, notify=True,
                             progress_callback=None, limits=None,
-                            explicit_native=False, allow_head_hdf_attempt=False):
+                            explicit_native=False, allow_head_hdf_attempt=False,
+                            allow_import_attempt=False):
         """Explicit asynchronous entry; returns a request ID, never loaded data."""
         from .import_coordinator import ImportCall
         paths = list(paths)
@@ -857,7 +859,7 @@ class ProjectIOMixin:
                             # The scan child probes the shared set too; a DBC
                             # chosen after a mismatch gets its own probe call.
                             summary, scan_probes = yield from self._scan_can_log_steps(
-                                fp, [list(shared_dbc)])
+                                fp, [list(shared_dbc)], bind_attempt=request.allow_import_attempt)
                             probe = scan_probes.get(dbc_candidate_identity(shared_dbc))
                             while coordinator.is_valid(request):
                                 if probe is None:
@@ -958,6 +960,7 @@ class ProjectIOMixin:
             workflow, target=target, progress_callback=progress_callback,
             limits=limits, explicit_native=explicit_native,
             allow_head_hdf_attempt=allow_head_hdf_attempt,
+            allow_import_attempt=allow_import_attempt,
         )
 
     def _show_async_import_error(self, exc):
@@ -1416,6 +1419,7 @@ class ProjectIOMixin:
         method = "load_audio_video" if ext in AUDIO_VIDEO_EXTS else methods.get(ext, "load_csv")
         can_metadata = None
         blf_limits = None
+        preflight_error = memory_estimate = validate_attempt = None
         can_source_kind = "blf" if ext == ".blf" else "canoe_asc"
         if can_log and project_can_raw:
             method = "load_can_log"
@@ -1446,6 +1450,7 @@ class ProjectIOMixin:
                 )
                 summary, scan_probes = yield from self._scan_can_log_steps(
                     fp, probe_sets, phase="读取 CAN 帧", discovery=discovery,
+                    bind_attempt=request.allow_import_attempt,
                 )
             probes = dict(scan_probes)
             dbc_choice = {}
@@ -1461,7 +1466,6 @@ class ProjectIOMixin:
             chosen_identity = dbc_choice.get("candidate_identity")
             chosen_probe = (can_probe if can_probe is not None
                             else probes.get(chosen_identity or dbc_candidate_identity(dbc_paths)))
-            blf_limits = self._refuse_can_decode_over_budget(request, p, chosen_probe)
             method = "load_can_log"
             kwargs = {"dbc_paths": dbc_paths, "fingerprint": summary.fingerprint}
             excluded = tuple(dbc_choice.get("excluded_keys") or ())
@@ -1470,6 +1474,22 @@ class ProjectIOMixin:
             observed = getattr(chosen_probe, "dbc_binding", None)
             if observed is not None:
                 kwargs["dbc_binding"] = observed.to_payload()
+            from ...io.import_limits import CanDecodeBudgetRefusal
+
+            try:
+                blf_limits = self._refuse_can_decode_over_budget(request, p, chosen_probe)
+            except CanDecodeBudgetRefusal as refusal:
+                candidate = getattr(chosen_probe, "memory_estimate", None)
+                scan_snapshot = getattr(summary, "source_snapshot", None)
+                if not (request.allow_import_attempt and request.automatic_limits and candidate
+                        and summary.scan_complete and scan_snapshot is not None
+                        and observed is not None and observed.configuration_digest
+                        and dbc_candidate_identity(observed.paths) == dbc_candidate_identity(dbc_paths)
+                        and observed.excluded_keys == tuple(sorted(set(excluded)))):
+                    raise
+                preflight_error = refusal
+                memory_estimate = dict(candidate, version=1, basis=can_source_kind)
+                validate_attempt = partial(self._validate_can_attempt, p, scan_snapshot, observed)
             can_metadata = {"source_kind": can_source_kind,
                             "dbc_paths": list(dbc_paths),
                             "dbc_set_name": self._dbc_set_display_name(dbc_paths, dbc_choice),
@@ -1497,6 +1517,8 @@ class ProjectIOMixin:
         prepared, document = yield ImportCall(
             method, fp, kwargs, blf_limits=blf_limits,
             multirate_available=(ext == ".mf4" and method == "load_mf4" and not self._restoring_project),
+            preflight_error=preflight_error, memory_estimate=memory_estimate,
+            validate_attempt=validate_attempt,
             transform=partial(
                 self._prepare_import_result, method=method,
                 sampling_rate=sampling_rate, can_metadata=can_metadata,
@@ -1636,25 +1658,59 @@ class ProjectIOMixin:
             return [list(item.paths) for item in discovery.probe_sets(AUTO_PROBE_LIMIT, supplied=supplied)]
         return self._auto_dbc_candidate_sets(path, supplied)[:AUTO_PROBE_LIMIT]
 
-    def _scan_can_log_steps(self, fp, probe_sets, *, phase=None, discovery=None):
+    def _scan_can_log_steps(self, fp, probe_sets, *, phase=None, discovery=None,
+                            bind_attempt=False):
         """Scan a CAN log, probing ``probe_sets`` in the same child.
 
         Returns ``(summary, probes)`` where ``probes`` maps each set's
         candidate identity to its ``BlfDbcProbe``.
         """
         from .import_coordinator import ImportCall
+        from ...io.import_limits import import_memory_calibration
+        from ...io.import_process import ImportProcessError, source_snapshot
 
         options = {} if phase is None else {"phase": phase}
+        snapshot = None
+        if bind_attempt:
+            try:
+                snapshot = tuple(source_snapshot(fp))
+            except OSError:
+                # The reader still reports errors on the ordinary path.
+                pass
+
+        def bind(summary):
+            if snapshot is None or tuple(summary.fingerprint) != snapshot[2:]:
+                return summary
+            return replace(summary, source_snapshot=snapshot)
+
+        def can_recover(error):
+            resource = error.resource
+            return (error.code == "resource_limit" and resource is not None
+                    and resource.resource_kind == "memory_estimate"
+                    and resource.label == "CAN retained frames")
+
+        recover = (can_recover if snapshot is not None and Path(fp).suffix.lower() == ".asc"
+                   and import_memory_calibration("canoe_asc") is not None else None)
+        arguments = {"probe_dbc_sets": [list(paths) for paths in probe_sets]} if probe_sets else {}
+        try:
+            result = yield ImportCall("scan_can_log", fp, arguments, **options, recover_resource=recover)
+        except ImportProcessError as exc:
+            if recover is None or not recover(exc):
+                raise
+            try:
+                unchanged = tuple(source_snapshot(fp)) == snapshot
+            except OSError:
+                unchanged = False
+            if not unchanged:
+                raise ImportProcessError("source_changed", "CAN 日志已发生变化，请重新打开。") from exc
+            result = yield ImportCall("scan_can_log", fp, dict(arguments, stats_only=True),
+                                      phase="统计 CAN 帧")
         if not probe_sets:
-            summary = yield ImportCall("scan_can_log", fp, **options)
-            return summary, {}
-        result = yield ImportCall("scan_can_log", fp,
-                                  {"probe_dbc_sets": [list(paths) for paths in probe_sets]},
-                                  **options)
+            return bind(result), {}
         if (not isinstance(result, dict) or set(result) != {"summary", "probes"}
                 or len(result["probes"]) != len(probe_sets)):
             raise TypeError("scan_can_log with probe_dbc_sets returned an unexpected result")
-        return result["summary"], {
+        return bind(result["summary"]), {
             (dbc_candidate_identity(paths) if discovery is None else discovery.set_for(paths).identity): probe
             for paths, probe in zip(probe_sets, result["probes"])
         }
@@ -2168,6 +2224,28 @@ class ProjectIOMixin:
                         path, refusal.requested, refusal.limit)
             raise refusal
         return override
+
+    @staticmethod
+    def _validate_can_attempt(path, snapshot, binding):
+        """Keep a UI approval bound to its scanned log and exact DBC bytes."""
+        from hashlib import file_digest
+        from ...io.dbc_set import DbcChangedError
+        from ...io.import_process import ImportProcessError, source_snapshot
+
+        try:
+            unchanged = tuple(source_snapshot(path)) == snapshot
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            raise ImportProcessError("source_changed", "CAN 日志已发生变化，请重新打开。")
+        for member in binding.members:
+            try:
+                with Path(member.path).open("rb") as stream:
+                    digest = file_digest(stream, "sha256").hexdigest()
+            except OSError as exc:
+                raise DbcChangedError(member.path) from exc
+            if digest != member.sha256:
+                raise DbcChangedError(member.path)
 
     def _offer_extension_manager_for(self, exc) -> bool:
         from .command_coordinator import extension_import_offers_manager

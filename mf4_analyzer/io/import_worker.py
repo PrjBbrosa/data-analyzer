@@ -137,6 +137,17 @@ def _dispatch(method, path, kwargs, progress, cancel_check=None):
         from .source_adapters import SourceAdapterRegistry, _probe_mdf
         adapter = SourceAdapterRegistry.default().adapter_for(path)
         return _probe_mdf(str(path), adapter)
+    if method == "estimate_import_memory":
+        read_method = kwargs.pop("read_method", None)
+        if read_method in {"load_mf4", "load_mf4_native"} and not kwargs:
+            return DataLoader.estimate_mf4_memory(str(path), native=read_method == "load_mf4_native")
+        if read_method == "load_csv" and set(kwargs) <= {"sampling_rate"}:
+            return DataLoader.load_csv(str(path), _estimate_memory=True, **kwargs)
+        if read_method == "load_ascii" and not kwargs:
+            return DataLoader.load_ascii(str(path), _estimate_memory=True)
+        if read_method == "load_tdms" and not kwargs:
+            return DataLoader.estimate_tdms_memory(str(path))
+        raise ValueError("unsupported import memory estimate")
     function = getattr(DataLoader, method)
     params = inspect.signature(function).parameters
     if "progress_callback" in params:

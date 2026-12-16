@@ -177,6 +177,66 @@ def test_ui_fallback_reason_is_visible_when_opening_canoe_asc(qtbot,
     assert "兼容解析重试" in row.import_badge().toolTip()
 
 
+def test_interactive_canoe_asc_recovers_scan_budget_before_confirming_attempt(
+    qtbot, tmp_path, monkeypatch,
+):
+    import sys
+
+    from mf4_analyzer.io import import_limits, import_process
+    from mf4_analyzer.ui.main_window import MainWindow, import_coordinator
+    from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
+    from tests.test_asc_can_loader import _classic_line, _write_asc
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    path = _write_asc(tmp_path / "large.asc", (_classic_line(i / 1_000) for i in range(100_000)))
+    ordinary = import_limits.ImportLimits(max_memory_bytes=2560 * 1024, max_output_bytes=1280 * 1024)
+    calibration = import_limits.ImportMemoryCalibration(0, 0, 1 << 20, 2 << 30)
+    monkeypatch.setitem(import_limits._IMPORT_MEMORY_CALIBRATIONS,
+                        (sys.platform, bool(getattr(sys, "frozen", False)), "canoe_asc"), calibration)
+    monkeypatch.setattr(import_limits, "default_limits", lambda: ordinary)
+    monkeypatch.setattr(import_process, "_available_memory_bytes", lambda: 3 << 30)
+    monkeypatch.setattr(import_process, "_attempt_monitor_ready", lambda: True)
+    served = import_coordinator.run_import
+    calls, dialogs = [], []
+
+    def broker(method, path, *, kwargs, limits=None, import_attempt=None, expected_snapshot=None,
+               attempt_validate=None, attempt_transform=None, **options):
+        calls.append((method, kwargs.get("stats_only", False), import_attempt is not None))
+        if import_attempt is not None:
+            assert tuple(import_process.source_snapshot(path)) == expected_snapshot
+            attempt_validate()
+            limits = import_attempt.limits
+        try:
+            with import_limits.budget_context(limits or ordinary):
+                value = served(method, path, kwargs=kwargs, **options)
+        except import_limits.ImportResourceError as exc:
+            raise import_process.ImportProcessError(
+                "resource_limit", str(exc), resource=import_limits.parse_resource_envelope(exc.to_envelope()),
+            ) from exc
+        if import_attempt is not None:
+            value = attempt_transform(value)
+            attempt_validate()
+        return value
+
+    def confirm(dialog):
+        dialogs.append(dialog._text_label.text())
+        dialog.button("attempt_once").click()
+        return 0
+
+    monkeypatch.setattr(import_coordinator, "run_import", broker)
+    monkeypatch.setattr(AppMessageDialog, "exec_", confirm)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, [dbc])
+    window._open_data_paths([str(path)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert calls == [("scan_can_log", False, False), ("scan_can_log", True, False),
+                     ("load_can_log", False, True)]
+    assert len(dialogs) == 1 and "内存不足时会停止导入" in dialogs[0]
+    assert len(window.files) == 1 and next(iter(window.files.values())).time_array.size == 100_000
+
+
 @pytest.fixture(autouse=True)
 def _local_import_broker(monkeypatch):
     """Exercise GUI continuations with existing loader fakes; broker has its own gates."""

@@ -1,4 +1,5 @@
 """DataLoader: reads MF4 / Excel / CSV-like inputs."""
+from array import array
 from collections import defaultdict
 from collections.abc import Mapping
 import importlib.util
@@ -496,18 +497,12 @@ def _load_mf4_channels(mdf, channel_locations, *, budget):
         ref_t = reference["prepared"][0]
         reference_reason = None
     elif v2:
+        from .mdf_reader import reserve_shared_gap_output
         from .shared_axis_alignment import select_reference
 
         def reserve_gap_rows(candidate_rows):
-            budget.reserve_array(
-                (candidate_rows, len(multi) + 1), np.float64, copies=3,
-                label="MDF shared-axis recording gap rows", phase="mdf_shared_axis",
-                estimate_basis="cumulative_admission",
-            )
-            budget.reserve_array(
-                (sum(min(candidate_rows, record["prepared"][0].size) for record in multi), 2),
-                np.int32, label="MDF shared-axis recording gap sample origin",
-                phase="mdf_shared_axis", estimate_basis="cumulative_admission",
+            reserve_shared_gap_output(
+                budget, candidate_rows, (record["prepared"][0].size for record in multi),
             )
 
         choice = select_reference(
@@ -921,6 +916,58 @@ def _budgeted_table_lines(handle, batch):
         yield line
 
 
+class _TableMemoryScan:
+    """Count layout and record costs without retaining source rows or cells."""
+
+    def __init__(self, budget, *, width):
+        self.width = width
+        self.text_chars = self.rows = self.record_chars = 0
+        # CSV can retain every physical line of one quoted record. Bound the
+        # aggregate, leaving room for decoded strings and field objects.
+        self.record_limit = max(1, min(256 * 1024, budget.limits.max_memory_bytes // 64))
+
+    def lines(self, handle):
+        while True:
+            available = self.record_limit - self.record_chars
+            line = handle.readline(available + 1)
+            if not line:
+                return
+            if len(line) > available:
+                raise ValueError("表格的单条记录过长，无法完成有界内存估算")
+            self.record_chars += len(line)
+            self.text_chars += len(line)
+            yield line
+
+    def end_record(self):
+        self.record_chars = 0
+
+    def add_row(self):
+        self.rows += 1
+
+    def estimate(self, basis):
+        from .import_transport import float_frame_transfer_bounds
+
+        if self.rows == 0 or not self.width:
+            return None
+        columns = self.width + 1  # The final table can include generated time.
+        cells = columns * self.rows
+        frame_bytes = cells * 8
+        bounds = float_frame_transfer_bounds(frame_bytes, columns, self.rows * 8)
+        if bounds is None:
+            return None
+        disk, numeric, write, manifest = bounds
+        ledger = self.text_chars * 4 + cells * (4 * 8 + 64)
+        # pandas retains raw string objects during conversion and materializes
+        # a numeric frame. The fixed-width tokenizer can also retain the text
+        # records; include both plus temporary masks, indices and frame copies.
+        parser_peak = self.text_chars * 12 + cells * 160 + self.rows * 160
+        prepare = self.rows * 64
+        return dict(version=1, basis=basis, ledger_bytes=ledger,
+                    worker_bytes=max(ledger, parser_peak, write + 4 * manifest),
+                    output_bytes=max(disk, numeric), receive_bytes=max(disk, numeric) + 4 * manifest + prepare,
+                    prepare_bytes=prepare)
+
+
 class DataLoader:
     @staticmethod
     def read_can_log_columns(fp, progress_callback=None, *, cancel_check=None):
@@ -948,7 +995,8 @@ class DataLoader:
         return columns
 
     @staticmethod
-    def scan_can_log(fp, probe_dbc_sets=None, progress_callback=None, cancel_check=None):
+    def scan_can_log(fp, probe_dbc_sets=None, progress_callback=None, cancel_check=None, *,
+                     stats_only=False):
         """First stage of a CAN log open: read once, return a small summary.
 
         The frames stay in this process; the returned
@@ -973,17 +1021,26 @@ class DataLoader:
         sets = DataLoader._can_probe_sets(probe_dbc_sets)
         read_end = 950 if sets is None else 800
         fingerprint = file_fingerprint(fp)
-        columns = DataLoader.read_can_log_columns(
-            fp,
-            progress_callback=lambda current, total: _emit_progress(
-                progress_callback, (read_end * current) // max(1, total), 1000,
-            ),
-            cancel_check=cancel_check,
-        )
-        if file_fingerprint(fp) != fingerprint:
-            raise ValueError(CAN_LOG_CHANGED_MESSAGE)
-        summary = summarize_columns(columns, fingerprint=fingerprint)
-        del columns  # the probes need only the summary
+        def report_read(current, total):
+            _emit_progress(progress_callback, (read_end * current) // max(1, total), 1000)
+
+        if stats_only:
+            from .asc_can_format import scan_asc_statistics, sniff_canoe_asc
+
+            if Path(fp).suffix.lower() != ".asc" or not sniff_canoe_asc(fp):
+                raise ValueError("仅 CANoe ASC 可使用有界帧统计扫描。")
+            summary = scan_asc_statistics(fp, fingerprint=fingerprint,
+                                          progress_callback=report_read, cancel_check=cancel_check)
+            if not summary.total_frames:
+                raise ValueError(NO_CAN_FRAMES_MESSAGE)
+        else:
+            columns = DataLoader.read_can_log_columns(
+                fp, progress_callback=report_read, cancel_check=cancel_check,
+            )
+            if file_fingerprint(fp) != fingerprint:
+                raise ValueError(CAN_LOG_CHANGED_MESSAGE)
+            summary = summarize_columns(columns, fingerprint=fingerprint)
+            del columns  # the probes need only the summary
         if sets is None:
             _emit_progress(progress_callback, 1000, 1000)
             return summary
@@ -1121,6 +1178,113 @@ class DataLoader:
         return _raw_blf_columns(columns, t0, progress_callback=map_decode)
 
     @staticmethod
+    def _tdms_file_type():
+        try:
+            from nptdms import TdmsFile
+        except ImportError as exc:
+            raise ImportError(
+                "nptdms is not installed; install the application's TDMS dependency"
+            ) from exc
+        return TdmsFile
+
+    @staticmethod
+    def _tdms_admission(metadata, file_bytes, budget, *, charge):
+        """Use the same declared counts for admission and a metadata-only estimate."""
+        ledger = 0
+
+        def book(size, label):
+            nonlocal ledger
+            if charge:
+                budget.reserve(size, label=label)
+            ledger += size
+
+        largest = numeric_count = numeric_points = declared_count = 0
+        scaling_scratch = 0
+        has_strings = False
+        book(file_bytes, "TDMS input buffers")
+        for group in metadata.groups():
+            for channel in group.channels():
+                declared_count += 1
+                budget.check_channels(declared_count, label="TDMS channels")
+                count, dtype = len(channel), np.dtype(channel.dtype)
+                if dtype.hasobject:
+                    has_strings = True
+                    book(count * 72, "TDMS string objects")
+                else:
+                    book(count * dtype.itemsize, "TDMS native/scaled channel")
+                if count and dtype.kind in "iuf":
+                    numeric_count += 1
+                    numeric_points += count
+                    largest = max(largest, count)
+                    copies = 1 if dtype == np.dtype(np.float64) else 2
+                    book(count * 8 * copies, "TDMS numeric conversion and waveform time")
+                if not charge:
+                    from nptdms.scaling import LinearScaling, MultiScaling, NoOpScaling
+
+                    # nptdms may allocate intermediate vectors for scaling.
+                    # Only single-input linear/no-op chains have this bound.
+                    if channel.scaler_data_types:
+                        return None
+                    scaling = channel._scaling
+                    if scaling is not None:
+                        if (type(scaling) is not MultiScaling
+                                or any(type(item) not in {LinearScaling, NoOpScaling}
+                                       for item in scaling.scalings)):
+                            return None
+                        bytes_per_point = max(8, dtype.itemsize)
+                        scaling_scratch = max(
+                            scaling_scratch, 2 * count * bytes_per_point * len(scaling.scalings),
+                        )
+        if has_strings:
+            book(file_bytes * 4, "TDMS decoded string storage")
+        frame_bytes = largest * (numeric_count + 1) * 8
+        book(2 * frame_bytes, "TDMS shared-grid output and DataFrame")
+        book(largest * 16, "TDMS time/interpolation scratch")
+        return ledger, largest, numeric_count, numeric_points, frame_bytes, scaling_scratch
+
+    @staticmethod
+    def estimate_tdms_memory(fp):
+        """Bound the ordinary waveform route without materializing any sample."""
+        import sys
+
+        from .import_limits import get_import_budget
+        from .import_transport import numeric_transfer_bounds
+
+        file = Path(fp)
+        if file.suffix.lower() != ".tdms":
+            return None
+        metadata = DataLoader._tdms_file_type().read_metadata(str(file))
+        if metadata.file_status.incomplete_final_segment:
+            return None
+        layout = DataLoader._tdms_admission(metadata, file.stat().st_size, get_import_budget(),
+                                            charge=False)
+        if layout is None:
+            return None
+        ledger, largest, numeric_count, numeric_points, frame_bytes, scaling_scratch = layout
+        if largest < 1 or largest > np.iinfo(np.int32).max:
+            return None
+        # Each interpolated channel stores measured slot IDs and time offsets.
+        # Both may survive until transport, including alongside the dense frame.
+        origin_bytes = 8 * numeric_points
+        bounds = numeric_transfer_bounds(frame_bytes + origin_bytes, 1 + 3 * numeric_count,
+                                         frame_bytes=frame_bytes)
+        if bounds is None:
+            return None
+        disk, numeric, manifest = bounds
+        output = max(disk, numeric)
+        # FileData estimates Fs using float64 diffs, sorting and Python gap
+        # indexes after receive; reserve this increment while the frame lives.
+        prepare = 96 * largest
+        worker = (ledger + origin_bytes + scaling_scratch + 64 * largest
+                  + 2 * manifest + min(16 * 1024**2, largest * 8))
+        receive = output + 8 * manifest + prepare
+        if max(worker, receive, 2 * output) > sys.maxsize:
+            return None
+        return {"version": 1, "basis": "tdms", "ledger_bytes": ledger,
+                "worker_bytes": worker, "output_bytes": output,
+                "receive_bytes": receive, "prepare_bytes": prepare}
+
+    @staticmethod
     def load_tdms(fp):
         """Load waveform-based NI TDMS data into the shared time-axis contract.
 
@@ -1129,15 +1293,10 @@ class DataLoader:
         the longest timed numeric signal becomes the reference axis and other
         timed signals are linearly resampled just as ``load_mf4`` does.
         """
-        try:
-            from nptdms import TdmsFile
-        except ImportError as exc:
-            raise ImportError(
-                "nptdms is not installed; install the application's TDMS dependency"
-            ) from exc
         from .import_diagnostics import make_import_issue, set_import_diagnostics
         from .import_limits import get_import_budget
 
+        TdmsFile = DataLoader._tdms_file_type()
         budget = get_import_budget()
 
         def waveform_time(properties, sample_count):
@@ -1161,38 +1320,8 @@ class DataLoader:
                 return None
             return time, rate
 
-        metadata = TdmsFile.read_metadata(str(fp))
-        declared_count = 0
-        largest = 0
-        numeric_count = 0
-        has_strings = False
-        budget.reserve(Path(fp).stat().st_size, label="TDMS input buffers")
-        for group in metadata.groups():
-            for channel in group.channels():
-                declared_count += 1
-                budget.check_channels(declared_count, label="TDMS channels")
-                count, dtype = len(channel), np.dtype(channel.dtype)
-                if dtype.hasobject:
-                    has_strings = True
-                    budget.reserve(count * 72, label="TDMS string objects")
-                else:
-                    budget.reserve_array((count,), dtype, label="TDMS native/scaled channel")
-                if count and dtype.kind in "iuf":
-                    numeric_count += 1
-                    largest = max(largest, count)
-                    copies = 1 if dtype == np.dtype(np.float64) else 2
-                    budget.reserve_array((count,), np.float64, copies=copies,
-                                         label="TDMS numeric conversion and waveform time")
-        if has_strings:
-            # Variable-width strings have no byte extent in channel.dtype.
-            # TDMS stores their UTF-8 bytes in the file; include decoded text.
-            budget.reserve(Path(fp).stat().st_size * 4, label="TDMS decoded string storage")
-        # Shared-grid interpolation can expand shorter channels to the longest
-        # signal; the frame and interpolation results can coexist with raw data.
-        budget.reserve_array((largest, numeric_count + 1), np.float64, copies=2,
-                             label="TDMS shared-grid output and DataFrame")
-        budget.reserve_array((largest,), np.float64, copies=2,
-                             label="TDMS time/interpolation scratch")
+        DataLoader._tdms_admission(TdmsFile.read_metadata(str(fp)), Path(fp).stat().st_size,
+                                   budget, charge=True)
         tdms = TdmsFile.read(str(fp))
         raw_channels = []
         skipped = []
@@ -1386,6 +1515,12 @@ class DataLoader:
         canonical = canonical_source_path(fp)
         source_id = stable_source_id("mdf", canonical, "root")
         return load_native_mdf(fp, ensure_mdf(), source_id)
+
+    @staticmethod
+    def estimate_mf4_memory(fp, *, native=False):
+        from .mdf_reader import estimate_mf4_memory
+
+        return estimate_mf4_memory(fp, ensure_mdf(), native=native)
 
     @staticmethod
     def load_blf(fp, dbc_paths=None, progress_callback=None, *, excluded_keys=None,
@@ -1648,13 +1783,18 @@ class DataLoader:
         return data, names, units, fs, source_metadata
 
     @staticmethod
-    def load_csv(fp, *, sampling_rate=None):
+    def load_csv(fp, *, sampling_rate=None, _estimate_memory=False):
         import io
         from mf4_analyzer.io.csv_format import CsvLayout, _read_sniff_lines, sniff_csv_layout
 
         layout = sniff_csv_layout(fp)
         if layout is not None:
-            return DataLoader._load_csv_with_layout(fp, layout, sampling_rate=sampling_rate)
+            return DataLoader._load_csv_with_layout(
+                fp, layout, sampling_rate=sampling_rate,
+                estimate_basis="csv" if _estimate_memory else None,
+            )
+        if _estimate_memory:
+            return None
 
         pd = _pandas()
         prefix = _read_sniff_lines(Path(fp), 10)
@@ -1675,7 +1815,7 @@ class DataLoader:
         return DataLoader._load_csv_with_layout(fp, layout, sampling_rate=sampling_rate)
 
     @staticmethod
-    def load_ascii(fp):
+    def load_ascii(fp, *, _estimate_memory=False):
         """Load a tabular ASCII file, retaining detector evidence."""
         from mf4_analyzer.io.asc_can_format import sniff_canoe_asc
         from .ascii_format import sniff_fixed_width_ascii, validate_fixed_width_record
@@ -1692,6 +1832,8 @@ class DataLoader:
 
         delimited = sniff_csv_layout(fp, require_time_header=True)
         if delimited is not None:
+            if _estimate_memory:
+                return DataLoader._load_csv_with_layout(fp, delimited, estimate_basis="table_ascii")
             data, channels, units = DataLoader._load_csv_with_layout(fp, delimited)
             metadata = dict(data.attrs.get("source_metadata") or {})
             metadata.update(source_kind="ascii", ascii_kind="delimited", ascii_confidence="high")
@@ -1711,18 +1853,23 @@ class DataLoader:
                 name = f"{base}_{suffix}"; suffix += 1
             seen.add(name); channels.append(name)
         units = {name: unit for name, unit in zip(channels, layout.units) if unit}
-        pd = _pandas()
         budget.check_channels(len(channels), label="ASCII columns")
-        batch = _TableBudgetBatch(budget, text_label="ASCII text", row_label="ASCII table",
-                                  width=len(channels))
+        batch = (_TableMemoryScan(budget, width=len(channels)) if _estimate_memory else
+                 _TableBudgetBatch(budget, text_label="ASCII text", row_label="ASCII table", width=len(channels)))
         with open(fp, encoding=layout.encoding, newline="") as handle:
-            for line_number, _line in enumerate(_budgeted_table_lines(handle, batch)):
+            lines = batch.lines(handle) if _estimate_memory else _budgeted_table_lines(handle, batch)
+            for line_number, line in enumerate(lines):
+                if _estimate_memory:
+                    batch.end_record()
                 if line_number >= layout.data_row:
                     batch.add_row()
-                    conflict = validate_fixed_width_record(_line, layout.colspecs)
+                    conflict = validate_fixed_width_record(line, layout.colspecs)
                     if conflict:
                         raise ValueError(f"ASCII 第 {line_number + 1} 行{conflict}，请检查原文件列宽")
+        if _estimate_memory:
+            return batch.estimate("table_ascii")
         batch.flush()
+        pd = _pandas()
         data = pd.read_fwf(fp, colspecs=list(layout.colspecs), skiprows=layout.data_row,
                            header=None, names=channels, encoding=layout.encoding, skip_blank_lines=False)
         from .tabular_data import prepare_numeric_table
@@ -1743,37 +1890,43 @@ class DataLoader:
         return data, channels, units, fs, metadata
 
     @staticmethod
-    def _load_csv_with_layout(fp, layout, *, sampling_rate=None):
+    def _load_csv_with_layout(fp, layout, *, sampling_rate=None, estimate_basis=None):
         import csv as _csv
+        from .ascii_format import has_time_column
         from .tabular_data import prepare_numeric_table
         from .import_limits import get_import_budget
 
         budget = get_import_budget()
-        pd = _pandas()
-        skiprows = list(range(layout.header_row))
-        if layout.units_row is not None:
-            skiprows.append(layout.units_row)
-
-        source_rows = []
+        source_rows = None if estimate_basis else array("q")
         width = None
         unit_cells = []
-        batch = _TableBudgetBatch(budget, text_label="CSV text", row_label="CSV table", width=0)
+        batch = (_TableMemoryScan(budget, width=0) if estimate_basis else
+                 _TableBudgetBatch(budget, text_label="CSV text", row_label="CSV table", width=0))
         try:
             with open(fp, encoding=layout.encoding, newline="") as handle:
-                reader = _csv.reader(_budgeted_table_lines(handle, batch),
-                                     delimiter=layout.sep, strict=True)
+                lines = batch.lines(handle) if estimate_basis else _budgeted_table_lines(handle, batch)
+                reader = _csv.reader(lines, delimiter=layout.sep, strict=True)
                 while True:
                     first_line = reader.line_num
                     try:
                         row = next(reader)
                     except StopIteration:
                         break
+                    if estimate_basis:
+                        batch.end_record()
                     if first_line < layout.header_row:
                         continue
                     if first_line == layout.header_row:
                         width = len(row)
                         budget.check_channels(width, label="CSV columns")
                         batch.width = width
+                        if estimate_basis and not has_time_column(row):
+                            try:
+                                rate = float(sampling_rate)
+                            except (TypeError, ValueError):
+                                return None
+                            if not np.isfinite(rate) or rate <= 0:
+                                return None
                         continue
                     if first_line == layout.units_row:
                         unit_cells = row
@@ -1781,11 +1934,18 @@ class DataLoader:
                     if row and len(row) != width:
                         raise ValueError(f"Cannot parse CSV: 第 {first_line + 1} 行列数不一致，无法可靠导入")
                     batch.add_row()
-                    source_rows.append(first_line + 1)
+                    if source_rows is not None:
+                        source_rows.append(first_line + 1)
         except _csv.Error as exc:
             raise ValueError("Cannot parse CSV: 引号或记录结构无效") from exc
 
+        if estimate_basis:
+            return batch.estimate(estimate_basis)
         batch.flush()
+        pd = _pandas()
+        skiprows = list(range(layout.header_row))
+        if layout.units_row is not None:
+            skiprows.append(layout.units_row)
         try:
             df = pd.read_csv(
                 fp,

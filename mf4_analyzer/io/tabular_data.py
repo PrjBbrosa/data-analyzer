@@ -1,6 +1,8 @@
 """Shared CSV/Excel/ASCII numeric preparation without implicit data repair."""
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 
 from ..sampling_estimate import estimated_fs
@@ -96,7 +98,12 @@ def prepare_numeric_table(frame, *, source_kind, source_filename, units=None,
             numeric.insert(0, time_column, np.arange(len(numeric), dtype=np.float64) / rate)
             metadata["time_column"] = time_column
 
-    rows = list(source_rows) if source_rows is not None else list(range(2, len(frame) + 2))
+    if source_rows is None:
+        rows = range(2, len(frame) + 2)
+    elif isinstance(source_rows, Sequence):
+        rows = source_rows
+    else:
+        rows = list(source_rows)
     if len(rows) != len(frame):
         raise ValueError("表格行号与数据长度不一致，无法可靠导入")
     skipped = []
