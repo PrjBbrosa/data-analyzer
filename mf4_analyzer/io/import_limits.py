@@ -320,6 +320,7 @@ class ImportMemoryCalibration:
     reserve_bytes: int
     maximum_bytes: int
     architecture: str | None = None
+    staged_start: bool = False
 
 
 # Each entry qualifies a format and runtime with the matching real import and
@@ -355,6 +356,11 @@ class ImportMemoryAttempt:
     reserve_bytes: int
     format_key: str
     prepare_bytes: int = 0
+    start_required_bytes: int | None = None
+
+
+def _upward_mib(value):
+    return f"{(value + _MIB - 1) // _MIB:,} MiB"
 
 
 @dataclass(frozen=True)
@@ -364,18 +370,23 @@ class ImportMemoryDecision:
     budget: int | None = None
     reason: str = ""
     attempt: ImportMemoryAttempt | None = None
+    start_required_bytes: int | None = None
+    reserve_bytes: int | None = None
 
     def user_text(self):
-        def upward_mib(value):
-            return f"{(value + _MIB - 1) // _MIB:,} MiB"
-
         lines = []
         if self.budget is not None:
-            lines.append(f"预计所需导入预算 {upward_mib(self.budget)}。")
+            lines.append(f"预计所需导入预算 {_upward_mib(self.budget)}。")
         if self.available is not None:
-            lines.append(f"系统当前空闲内存{_approx_mib(self.available)}。")
-        if self.required is not None:
-            lines.append(f"含系统预留至少需要 {upward_mib(self.required)} 可用内存。")
+            lines.append(f"系统当前可用内存 {self.available // _MIB:,} MiB。")
+        if self.start_required_bytes is not None:
+            if self.reserve_bytes is not None:
+                lines.append(f"系统预留 {_upward_mib(self.reserve_bytes)}。")
+            lines.append(f"启动至少需要 {_upward_mib(self.start_required_bytes)} 可用内存。")
+            if self.required is not None:
+                lines.append(f"完整估算（含系统预留）为 {_upward_mib(self.required)}。")
+        elif self.required is not None:
+            lines.append(f"含系统预留至少需要 {_upward_mib(self.required)} 可用内存。")
         if self.reason:
             lines.append(self.reason)
         return "\n".join(lines)
@@ -401,7 +412,8 @@ def plan_import_memory_attempt(estimate, limits, *, format_key, minimum_ledger=0
         return ImportMemoryDecision(available, reason="当前运行环境尚未完成此格式的扩额验证。")
     if available is None or not monitoring_ready:
         return ImportMemoryDecision(available, reason="当前无法可靠监测读取进程或系统可用内存。")
-    worker = estimate["worker_bytes"] + calibration.worker_baseline + calibration.worker_margin
+    startup = calibration.worker_baseline + calibration.worker_margin
+    worker = estimate["worker_bytes"] + startup
     memory = max(estimate["ledger_bytes"], minimum_ledger, worker, 2 * output)
     footprint = max(memory, receive)
     required = footprint + calibration.reserve_bytes
@@ -409,13 +421,28 @@ def plan_import_memory_attempt(estimate, limits, *, format_key, minimum_ledger=0
         return ImportMemoryDecision(available, reason="超出当前运行环境已验证的导入额度。")
     if memory <= limits.max_memory_bytes and output <= limits.max_output_bytes:
         return ImportMemoryDecision(available, required, memory, "当前预算已足够，可重新检查并重试。")
-    if available < required:
+    # A calibrated launch need only cover cold startup. Keep the full worker
+    # ceiling and the separate post-exit receive check even on this path.
+    start_required = None
+    if calibration.staged_start:
+        start_required = calibration.reserve_bytes + startup
+        if available < start_required:
+            gap = _upward_mib(start_required - available)
+            return ImportMemoryDecision(
+                available, required, memory, f"启动还差 {gap} 可用内存。请释放内存后重新检查。",
+                start_required_bytes=start_required, reserve_bytes=calibration.reserve_bytes,
+            )
+    elif available < required:
         return ImportMemoryDecision(available, required, memory, "当前系统余量不足以尝试打开此文件。")
     attempt = ImportMemoryAttempt(
         replace(limits, max_memory_bytes=memory, max_output_bytes=output),
         worker, receive, calibration.reserve_bytes, format_key, prepare,
+        start_required_bytes=start_required,
     )
-    return ImportMemoryDecision(available, required, memory, attempt=attempt)
+    return ImportMemoryDecision(
+        available, required, memory, attempt=attempt,
+        start_required_bytes=start_required, reserve_bytes=calibration.reserve_bytes,
+    )
 
 
 # Cold reader baselines rounded above observations. Foreground reserve also

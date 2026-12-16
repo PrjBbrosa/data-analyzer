@@ -1,4 +1,5 @@
 """Allocation contracts reject bad declarations before touching arrays."""
+from dataclasses import replace
 import errno
 
 import pytest
@@ -43,7 +44,8 @@ def test_once_memory_budget_uses_complete_estimate_and_live_reserve(monkeypatch)
     assert decision.attempt.worker_bytes == 2192 * mib
     assert decision.attempt.prepare_bytes == 110 * mib
     assert decision.required == 3424 * mib
-    assert assess(available=3424 * mib - 1).attempt is None
+    legacy = assess(available=3424 * mib - 1)
+    assert legacy.attempt is None and legacy.start_required_bytes is None
     assert assess(facts={**estimate, "output_bytes": 2**62}).attempt is None
     assert assess(facts={**estimate, "ledger_bytes": True}).attempt is None
     assert assess(facts={**estimate, "basis": "mf4_shared"}).attempt is None
@@ -58,10 +60,61 @@ def test_once_memory_budget_uses_complete_estimate_and_live_reserve(monkeypatch)
 
 
 @pytest.mark.parametrize("frozen", [False, True])
+def test_l034_same_available_controls_preflight_and_choice(monkeypatch, frozen):
+    from mf4_analyzer.io import import_limits as limits
+
+    monkeypatch.setattr(limits, "machine", lambda: "AMD64")
+    key = ("win32", frozen, "blf")
+    calibration = limits._IMPORT_MEMORY_CALIBRATIONS[key]
+    monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, key, replace(calibration, staged_start=True))
+    mib = 1 << 20
+    estimate = dict(version=1, basis="blf", ledger_bytes=1_678_642_999,
+                    worker_bytes=2_211_960_719, output_bytes=883_079_490,
+                    receive_bytes=1_101_300_482, prepare_bytes=209_832_384)
+    decoded, decode_memory = 874_292_600, 1_538_756_295
+    needed = limits.can_decode_required_bytes(decoded, decode_memory)
+    assert needed == 1_748_585_200
+
+    def open_at(available):
+        monkeypatch.setattr(limits, "_available_memory_bytes", lambda: available)
+        ordinary = limits.BlfDecodeLimits.current(default_limits(), needed_bytes=needed)
+        refusal = limits.can_decode_budget_refusal(decoded, decode_memory, ordinary)
+        if refusal is None:
+            return None
+        return limits.plan_import_memory_attempt(
+            estimate, ImportLimits(ordinary.max_memory_bytes, ordinary.max_output_bytes),
+            format_key="blf", minimum_ledger=refusal.requested, platform="win32",
+            monitoring_ready=True, available=available, frozen=frozen,
+        )
+
+    for available in (4_493_889_536, 4430 * mib, 2304 * mib, 4_627_879_822,
+                      4_627_879_823, 4_627_879_824, 4_662_893_866):
+        decision = open_at(available)
+        assert decision.attempt is not None
+        assert decision.required == 4_627_879_823
+        assert decision.start_required_bytes == 2304 * mib
+        assert decision.attempt.start_required_bytes == decision.start_required_bytes
+        assert decision.attempt.limits.max_memory_bytes == 2_480_396_175
+        assert decision.attempt.limits.max_output_bytes == 883_079_490
+    low = open_at(2304 * mib - 1)
+    assert low.attempt is None and low.start_required_bytes == 2304 * mib
+    assert "还差 1 MiB" in low.user_text()
+    assert "2,048 MiB" in low.user_text()
+    assert "2,304 MiB" in low.user_text()
+    assert "4,414 MiB" in low.user_text()
+    assert "至少需要 4,414 MiB" not in low.user_text()
+    assert open_at(4_662_893_867) is None
+    assert open_at(4_662_893_868) is None
+
+
+@pytest.mark.parametrize("frozen", [False, True])
 def test_windows_x64_blf_can_offer_guarded_attempt_over_default_cap(monkeypatch, frozen):
     from mf4_analyzer.io import import_limits as limits
 
     monkeypatch.setattr(limits, "machine", lambda: "AMD64")
+    key = ("win32", frozen, "blf")
+    calibration = limits._IMPORT_MEMORY_CALIBRATIONS[key]
+    monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, key, replace(calibration, staged_start=True))
     mib = 1 << 20
     ordinary = ImportLimits(2048 * mib, 1024 * mib)
     estimate = dict(version=1, basis="blf", ledger_bytes=2400 * mib, worker_bytes=2240 * mib,
@@ -77,11 +130,42 @@ def test_windows_x64_blf_can_offer_guarded_attempt_over_default_cap(monkeypatch,
     assert decision.attempt is not None
     assert decision.attempt.limits.max_memory_bytes == 2496 * mib
     assert decision.attempt.reserve_bytes == 2048 * mib
-    assert assess(available=4544 * mib - 1).attempt is None
-    assert assess(monitoring=False).attempt is None
-    assert assess(available=8 << 30, minimum_ledger=2560 * mib + 1).attempt is None
+    assert assess(available=4544 * mib - 1).attempt is not None
+    assert assess(available=2304 * mib - 1).attempt is None
+    for denied in (assess(monitoring=False), assess(available=None),
+                   assess(available=8 << 30, minimum_ledger=2560 * mib + 1)):
+        assert denied.attempt is None and denied.start_required_bytes is None
     monkeypatch.setattr(limits, "machine", lambda: "ARM64")
-    assert assess().attempt is None
+    denied = assess()
+    assert denied.attempt is None and denied.start_required_bytes is None
+
+
+def test_staged_start_keeps_receive_peak_in_full_estimate_and_cap(monkeypatch):
+    from mf4_analyzer.io import import_limits as limits
+
+    mib = 1 << 20
+    key = ("darwin", False, "csv")
+    calibration = limits.ImportMemoryCalibration(128 * mib, 64 * mib, 1024 * mib, 4096 * mib,
+                                                  staged_start=True)
+    monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, key, calibration)
+    estimate = dict(version=1, basis="csv", ledger_bytes=1200 * mib, worker_bytes=900 * mib,
+                    output_bytes=500 * mib, receive_bytes=2000 * mib)
+
+    def assess(facts):
+        return limits.plan_import_memory_attempt(
+            facts, ImportLimits(), format_key="csv", platform="darwin",
+            available=1216 * mib, monitoring_ready=True,
+        )
+
+    decision = assess(estimate)
+    assert decision.required == 3024 * mib
+    assert decision.attempt.start_required_bytes == 1216 * mib
+    assert decision.attempt.limits.max_memory_bytes == 1200 * mib
+    assert decision.attempt.receive_bytes == 2000 * mib
+    for invalid in (dict(estimate, receive_bytes=4096 * mib + 1),
+                    {k: v for k, v in estimate.items() if k != "worker_bytes"}):
+        denied = assess(invalid)
+        assert denied.attempt is None and denied.start_required_bytes is None
 
 
 @pytest.mark.parametrize("shape", [(-1,), (2**63,), (2**32, 2**32)])
