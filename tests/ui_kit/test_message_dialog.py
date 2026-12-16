@@ -538,6 +538,31 @@ def test_import_resource_dialog_folds_details_and_copies_exact_bytes(qapp):
     assert dialog.message_result.action_id == "recheck_retry"
 
 
+def test_disabled_attempt_uses_distinct_button_fill(qtbot, qapp):
+    from mf4_analyzer.ui_kit.message_dialog import build_import_resource_dialog
+
+    previous = _load_sheet(qapp)
+    try:
+        host = QWidget()
+        qtbot.addWidget(host)
+        dialog = build_import_resource_dialog(
+            host, text="本次导入超过预算。", detail="启动余量不足",
+            action_ids=("close", "recheck_retry", "attempt_once"), attempt_enabled=False,
+        )
+        dialog.show()
+        attempt = dialog.button("attempt_once")
+        # Sample the flat fill away from the border and the centered label.
+        def fill():
+            pixels = attempt.grab().toImage()
+            return pixels.pixelColor(int(10 * pixels.devicePixelRatio()), pixels.height() // 2)
+
+        disabled = fill()
+        attempt.setEnabled(True)
+        assert fill() != disabled
+    finally:
+        qapp.setStyleSheet(previous)
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("key", [Qt.Key_Return, Qt.Key_Escape])
 def test_import_attempt_stays_visible_and_requires_consent(qtbot, enabled, key):

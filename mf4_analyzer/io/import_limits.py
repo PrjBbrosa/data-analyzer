@@ -327,8 +327,12 @@ class ImportMemoryCalibration:
 # monitor evidence. Source measurements must not opt a frozen runtime in.
 # See docs/analyzer/verify/2026-12-16-import-attempt-once-validation.md.
 _IMPORT_MEMORY_CALIBRATIONS: dict[tuple[str, bool, str], ImportMemoryCalibration] = {
-    ("win32", False, "blf"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "AMD64"),
-    ("win32", True, "blf"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "AMD64"),
+    ("win32", False, "blf"): ImportMemoryCalibration(
+        128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "AMD64", staged_start=True,
+    ),
+    ("win32", True, "blf"): ImportMemoryCalibration(
+        128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "AMD64", staged_start=True,
+    ),
     ("darwin", False, "blf"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "arm64"),
     ("darwin", False, "canoe_asc"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "arm64"),
     ("darwin", False, "mf4_shared"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 4 * _GIB, "arm64"),
@@ -1170,12 +1174,21 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
                 f"当前阶段至少需要{_approx_mib(facts.limit)}。可关闭其他程序后重试。")
     if kind == "blf_monitor_unavailable":
         return "本次 BLF 导入已停止。无法继续可靠地监测读取进程或系统空闲内存。"
-    if kind in {"head_hdf_memory_pressure", "import_memory_pressure"} and facts.numbers_available:
+    if kind in {"import_memory_pressure", "import_monitor_unavailable"}:
+        where = f"在「{facts.phase}」阶段" if facts.phase else ""
+        stopped = f"本次尝试已{where}停止。"
+        if kind == "import_monitor_unavailable":
+            return stopped + "无法继续可靠地监测读取进程或系统可用内存。"
+        if not facts.numbers_available:
+            return stopped + "系统可用内存不足。"
+        return (f"{stopped}系统当前可用内存 {facts.requested // _MIB:,} MiB，"
+                f"完成当前阶段至少需要 {_upward_mib(facts.limit)}。")
+    if kind == "head_hdf_memory_pressure" and facts.numbers_available:
         return (
             f"本次尝试已停止。系统当前可用内存{_approx_mib(facts.requested)}，"
             f"完成当前阶段需保留{_approx_mib(facts.limit)}。"
         )
-    if kind in {"head_hdf_monitor_unavailable", "import_monitor_unavailable"}:
+    if kind == "head_hdf_monitor_unavailable":
         return "本次尝试已停止。无法继续可靠地监测读取进程或系统可用内存。"
     if kind == "memory_error":
         return f"本次未导入此文件。读取进程报告内存不足（{ESTIMATE_UNAVAILABLE}）。请关闭占用内存的程序后重试。"

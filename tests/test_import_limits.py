@@ -1,5 +1,4 @@
 """Allocation contracts reject bad declarations before touching arrays."""
-from dataclasses import replace
 import errno
 
 import pytest
@@ -64,9 +63,6 @@ def test_l034_same_available_controls_preflight_and_choice(monkeypatch, frozen):
     from mf4_analyzer.io import import_limits as limits
 
     monkeypatch.setattr(limits, "machine", lambda: "AMD64")
-    key = ("win32", frozen, "blf")
-    calibration = limits._IMPORT_MEMORY_CALIBRATIONS[key]
-    monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, key, replace(calibration, staged_start=True))
     mib = 1 << 20
     estimate = dict(version=1, basis="blf", ledger_bytes=1_678_642_999,
                     worker_bytes=2_211_960_719, output_bytes=883_079_490,
@@ -112,9 +108,6 @@ def test_windows_x64_blf_can_offer_guarded_attempt_over_default_cap(monkeypatch,
     from mf4_analyzer.io import import_limits as limits
 
     monkeypatch.setattr(limits, "machine", lambda: "AMD64")
-    key = ("win32", frozen, "blf")
-    calibration = limits._IMPORT_MEMORY_CALIBRATIONS[key]
-    monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, key, replace(calibration, staged_start=True))
     mib = 1 << 20
     ordinary = ImportLimits(2048 * mib, 1024 * mib)
     estimate = dict(version=1, basis="blf", ledger_bytes=2400 * mib, worker_bytes=2240 * mib,
@@ -416,6 +409,19 @@ def test_disk_copy_is_not_the_memory_estimate_copy():
     assert limits.resource_recheck_allowed(memory) is True
     assert limits.resource_recheck_allowed(disk) is False
     assert limits.resource_action_ids(disk) == ("close", "toggle_details", "copy_diagnostics")
+
+
+def test_attempt_stop_identifies_phase_and_does_not_round_away_shortfall():
+    limits = _limits_api()
+    reserve = 2048 << 20
+    facts = dict(schema=1, resource_kind="import_memory_pressure", unit="bytes",
+                 requested=reserve - 1, limit=reserve, phase="校验并接收读取结果")
+    text = limits.resource_user_text(facts)
+    assert "2,047 MiB" in text and "2,048 MiB" in text
+    assert facts["phase"] in text
+    monitor = dict(schema=1, resource_kind="import_monitor_unavailable", unit="bytes",
+                   phase="启动读取进程")
+    assert monitor["phase"] in limits.resource_user_text(monitor)
 
 
 def test_file_count_and_worker_memory_stay_in_their_own_units():
