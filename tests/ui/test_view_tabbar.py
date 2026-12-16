@@ -2531,8 +2531,8 @@ def test_marker_follows_fast_a_b_c_from_current_displayed_value(qtbot):
     _click_tab_body(bar.tabBar(), 1)
     assert bar._marker_driver.is_active()
     assert bar._marker_view_id == manager.get(1).view_id
-    assert duration_ms("view_marker", POLICY_LIGHT) == 140
-    assert bar._marker_driver.clock().duration() == 140
+    duration = duration_ms("view_marker", POLICY_LIGHT)
+    assert bar._marker_driver.clock().duration() == duration == 100
 
     _advance_marker(bar, 35)
     mid = QRectF(bar._marker_rect)
@@ -2547,7 +2547,7 @@ def test_marker_follows_fast_a_b_c_from_current_displayed_value(qtbot):
     assert bar._marker_driver.target() == end_target
     assert bar._marker_driver.is_active()
 
-    _advance_marker(bar, 140)
+    _advance_marker(bar, duration)
     assert bar._marker_rect == end_target
     assert not bar._marker_driver.is_active()
     assert switches == [1, 2]

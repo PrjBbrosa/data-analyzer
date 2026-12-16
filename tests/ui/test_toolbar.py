@@ -711,7 +711,7 @@ def test_toolbar_production_light_uses_navigation_slide_and_keeps_five_keys(
     assert tb._mode_active_dots["fft"].isVisible()
     assert not tb._mode_active_dots["time"].isVisible()
     assert driver.is_active()
-    assert driver.clock().duration() == DURATION_MS["selection_navigation"] == 320
+    assert driver.clock().duration() == DURATION_MS["selection_navigation"] == 100
     used = driver.clock().easingCurve()
     assert used.valueForProgress(0.25) == pytest.approx(0.735, abs=0.005)
     assert used.valueForProgress(0.50) == pytest.approx(0.937, abs=0.005)
@@ -722,7 +722,7 @@ def test_toolbar_production_light_uses_navigation_slide_and_keeps_five_keys(
     clock = driver.clock()
     clock.setCurrentTime(0)
     assert pill.geometry() == _mapped_mode_rect(tb, tb.btn_mode_time)
-    clock.setCurrentTime(100)
+    clock.setCurrentTime(DURATION_MS["selection_navigation"] // 3)
     mid = pill.geometry()
     assert _mapped_mode_rect(tb, tb.btn_mode_time).x() < mid.x() < _mapped_mode_rect(
         tb, tb.btn_mode_fft
@@ -817,7 +817,7 @@ def test_toolbar_mouse_animates_program_set_mode_snaps_repeat_is_noop(
     assert tb.current_mode() == "order"
     assert list(spy) == [["order"]]
     assert driver.is_active()
-    driver.clock().setCurrentTime(100)
+    driver.clock().setCurrentTime(DURATION_MS["selection_navigation"] // 3)
     assert driver.is_active()
 
     tb._set_mode("frf")
@@ -894,7 +894,7 @@ def test_toolbar_off_and_reduced_restore_static_checked_chrome(qtbot, qapp):
 
     tb = _show_main_toolbar(qtbot, qapp)
     QTest.mouseClick(tb.btn_mode_fft, Qt.LeftButton)
-    tb._motion_driver.clock().setCurrentTime(100)
+    tb._motion_driver.clock().setCurrentTime(DURATION_MS["selection_navigation"] // 3)
     assert tb._motion_driver.is_active()
 
     tb.set_motion_policy(POLICY_REDUCED)

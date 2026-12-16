@@ -43,13 +43,13 @@ class PillSwitch(QAbstractButton):
         self._value_driver = None
         self._present = 0.0
         self._direct_activation = False
-        self._hold_presentation = False
         super().__init__(parent)
         if object_name:
             self.setObjectName(object_name)
         if accessible_name:
             self.setAccessibleName(accessible_name)
         self.setCheckable(True)
+        self.toggled.connect(self._on_user_toggle)
         self._sync_cursor()
         self.setFixedSize(44, 24)
 
@@ -65,28 +65,31 @@ class PillSwitch(QAbstractButton):
 
     def checkStateSet(self):
         super().checkStateSet()
-        if sip.isdeleted(self):
+        if sip.isdeleted(self) or self._direct_activation:
             return
-        if self._direct_activation:
-            # Consume before toggled subscribers run so their setChecked /
-            # disable / delete paths snap instead of inheriting this click.
-            self._direct_activation = False
+        self._snap_presentation_to_checked()
+
+    def _on_user_toggle(self, _checked):
+        # Qt can skip checkStateSet on a click. Commit the display target
+        # before external toggled slots do synchronous work or undo the click.
+        if not self._direct_activation:
             return
-        self._follow_checked_state(animate=False)
+        self._direct_activation = False
+        self._follow_checked_state()
 
     def nextCheckState(self):
         intended = not self.isChecked()
         self._direct_activation = True
-        self._hold_presentation = True
         try:
             super().nextCheckState()
             if sip.isdeleted(self):
                 return
-            self._follow_checked_state(animate=self.isChecked() == intended)
+            if self._direct_activation or self.isChecked() != intended:
+                # Signals were blocked or a subscriber corrected the state.
+                self._snap_presentation_to_checked()
         finally:
             if not sip.isdeleted(self):
                 self._direct_activation = False
-                self._hold_presentation = False
 
     def hideEvent(self, event):
         self._snap_presentation_to_checked()
@@ -137,15 +140,11 @@ class PillSwitch(QAbstractButton):
         self._present = end
         self.update()
 
-    def _follow_checked_state(self, *, animate=False):
+    def _follow_checked_state(self):
         if sip.isdeleted(self):
             return
         end = 1.0 if self.isChecked() else 0.0
-        if (
-            animate
-            and self._motion_policy.interpolates()
-            and self.isEnabled()
-        ):
+        if self._motion_policy.interpolates() and self.isEnabled():
             self._ensure_driver().go(
                 end, duration_ms=duration_ms("switch", self._motion_policy)
             )
@@ -221,7 +220,7 @@ class PillSwitch(QAbstractButton):
 
         on = self.isChecked()
         enabled = self.isEnabled()
-        interpolate = self._paints_interpolated() or self._hold_presentation
+        interpolate = self._paints_interpolated() or self._direct_activation
         progress = self._presentation() if interpolate else (1.0 if on else 0.0)
 
         # Each state only changes ink.  The shared 44×24 geometry, track

@@ -116,8 +116,7 @@ def test_direct_click_interpolates_on_stable_view_id_not_name_or_ordinal(qtbot):
     assert manager.views[manager.active].view_id == target_id
     assert bar._marker_view_id == target_id
     assert bar._marker_driver.is_active()
-    assert duration_ms("view_marker", POLICY_LIGHT) == 140
-    assert bar._marker_driver.clock().duration() == 140
+    assert bar._marker_driver.clock().duration() == duration_ms("view_marker", POLICY_LIGHT)
     assert bar._marker_rect.height() == 2
     _advance_marker(bar, 35)
     assert bar._marker_rect != start
@@ -188,7 +187,6 @@ def test_rapid_reverse_clicks_continue_from_displayed_position_without_queue(qtb
     _wire_switch(manager, bar)
     start = QRectF(bar._marker_rect)
     mid_target = tab_marker_rect(bar.tabBar().tabRect(1))
-    end_target = tab_marker_rect(bar.tabBar().tabRect(2))
 
     _click_tab_body(bar.tabBar(), 1)
     assert bar._marker_driver.is_active()
@@ -199,16 +197,16 @@ def test_rapid_reverse_clicks_continue_from_displayed_position_without_queue(qtb
     assert _between(mid.x(), start.x(), mid_target.x())
     assert mid.height() == 2
 
-    _click_tab_body(bar.tabBar(), 2)
-    assert switches == [1, 2]
-    assert manager.active == 2
+    _click_tab_body(bar.tabBar(), 0)
+    assert switches == [1, 0]
+    assert manager.active == 0
     assert QRectF(bar._marker_driver.clock().startValue()) == mid
-    assert bar._marker_driver.target() == end_target
+    assert bar._marker_driver.target() == start
     assert bar._marker_driver.is_active()
-    assert bar._marker_driver.clock().duration() == 140
+    assert bar._marker_driver.clock().duration() == duration_ms("view_marker", POLICY_LIGHT)
 
-    _advance_marker(bar, 140)
-    assert bar._marker_rect == end_target
+    _advance_marker(bar, duration_ms("view_marker", POLICY_LIGHT))
+    assert bar._marker_rect == start
     assert not bar._marker_driver.is_active()
 
 
@@ -309,7 +307,7 @@ def test_chartstack_user_click_interpolates_and_program_snaps(qtbot):
     _click_tab_body(bar.tabBar(), 1)
     assert manager.active == 1
     assert bar._marker_driver.is_active()
-    assert bar._marker_driver.clock().duration() == 140
+    assert bar._marker_driver.clock().duration() == duration_ms("view_marker", POLICY_LIGHT)
     assert cs._time_card.geometry() == card_geo
     assert not bar.tabBar().usesScrollButtons()
 

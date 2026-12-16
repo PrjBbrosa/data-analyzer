@@ -274,7 +274,7 @@ def test_program_set_checked_keeps_toggled_semantics_but_snaps(qtbot, qapp):
 
 
 @pytest.mark.parametrize("dpr", [1, 2])
-def test_user_mouse_click_animates_160ms_from_displayed_knob(qtbot, qapp, dpr):
+def test_user_mouse_click_animates_from_displayed_knob(qtbot, qapp, dpr):
     switch = _shown_switch(qtbot, qapp, POLICY_LIGHT)
     toggled = QSignalSpy(switch.toggled)
     _click(switch)
@@ -283,7 +283,8 @@ def test_user_mouse_click_animates_160ms_from_displayed_knob(qtbot, qapp, dpr):
 
     driver = _motion_driver(switch)
     assert driver.is_active()
-    assert driver.clock().duration() == duration_ms("switch", POLICY_LIGHT) == 160
+    duration = duration_ms("switch", POLICY_LIGHT)
+    assert driver.clock().duration() == duration == 120
     assert _knob_center_x(_render_at_dpr(switch, dpr), dpr) == pytest.approx(11.0, abs=1.0)
 
     driver.clock().setCurrentTime(40)
@@ -299,7 +300,7 @@ def test_user_mouse_click_animates_160ms_from_displayed_knob(qtbot, qapp, dpr):
     assert _distance(mid_track, off_hi) > 8
     assert _distance(mid_track, on_hi) > 8
 
-    driver.clock().setCurrentTime(160)
+    driver.clock().setCurrentTime(duration)
     assert not driver.is_active()
     assert _knob_center_x(_render_at_dpr(switch, dpr), dpr) == pytest.approx(33.0, abs=0.5)
 
@@ -370,6 +371,25 @@ def test_program_set_checked_during_user_motion_snaps(qtbot, qapp):
     assert _knob_center_x(_render_at_dpr(switch, 1), 1) == pytest.approx(11.0, abs=0.5)
 
 
+def test_user_target_is_current_when_toggled_subscribers_run(qtbot, qapp):
+    switch = _shown_switch(qtbot, qapp, POLICY_LIGHT)
+    targets = []
+
+    def capture(checked):
+        driver = switch._value_driver
+        targets.append((checked, driver.target() if driver else None))
+
+    switch.toggled.connect(capture)
+    _click(switch)
+    driver = _motion_driver(switch)
+    driver.clock().setCurrentTime(40)
+    _click(switch)
+    assert targets == [(True, 1.0), (False, 0.0)]
+    driver.clock().setCurrentTime(duration_ms("switch", POLICY_LIGHT))
+    assert not driver.is_active()
+    assert _knob_center_x(_render_at_dpr(switch, 1), 1) == pytest.approx(11.0, abs=0.5)
+
+
 def test_toggled_subscriber_rewrite_snaps_instead_of_stale_target(qtbot, qapp):
     switch = _shown_switch(qtbot, qapp, POLICY_LIGHT)
     toggled = QSignalSpy(switch.toggled)
@@ -383,6 +403,24 @@ def test_toggled_subscriber_rewrite_snaps_instead_of_stale_target(qtbot, qapp):
     assert not switch.isChecked()
     assert list(toggled) == [[True], [False]]
     assert _driver_inactive(switch)
+    assert _knob_center_x(_render_at_dpr(switch, 1), 1) == pytest.approx(11.0, abs=0.5)
+
+
+def test_blocked_click_cancels_previous_target_without_a_toggled_signal(qtbot, qapp):
+    switch = _shown_switch(qtbot, qapp, POLICY_LIGHT)
+    toggled = QSignalSpy(switch.toggled)
+    _click(switch)
+    driver = _motion_driver(switch)
+    driver.clock().setCurrentTime(40)
+    switch.blockSignals(True)
+    try:
+        _click(switch)
+    finally:
+        switch.blockSignals(False)
+    assert list(toggled) == [[True]]
+    assert not switch.isChecked()
+    assert not driver.is_active()
+    assert driver.current() == 0.0
     assert _knob_center_x(_render_at_dpr(switch, 1), 1) == pytest.approx(11.0, abs=0.5)
 
 

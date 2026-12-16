@@ -4,7 +4,7 @@ from functools import partial
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence
 from PyQt5.QtWidgets import (
-    QAction, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSizePolicy,
+    QAction, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
 from PyQt5 import sip
@@ -1235,7 +1235,7 @@ def _chart_choice_indicator_style():
     )
 
 
-# Suppress static checked fill while Light interpolates. Longhands only:
+# Under Light the plate supplies the checked fill. Longhands only:
 # a ``border:`` shorthand here would zero radius.
 def _chart_choice_motion_qss():
     return f"""
@@ -1262,6 +1262,11 @@ class _ChartChoiceMotionMixin:
         self._choice_motion_groups = {
             name: tuple(buttons) for name, buttons in groups.items()
         }
+        # Each group must keep one checked button even on a repeated click.
+        for buttons in self._choice_motion_groups.values():
+            group = QButtonGroup(self)
+            for button in buttons:
+                group.addButton(button)
         self._choice_indicators = {name: None for name in self._choice_motion_groups}
         self._motion_policy = resolve_policy(None)
 
@@ -1310,7 +1315,7 @@ class _ChartChoiceMotionMixin:
         helper.set_motion_policy(self._motion_policy)
         return helper
 
-    def _follow_choice_indicator(self, name, button, *, animate: bool) -> None:
+    def _snap_choice_indicator(self, name, button) -> None:
         policy = getattr(self, "_motion_policy", None)
         if policy is None or not policy.interpolates():
             self._teardown_choice_indicators()
@@ -1318,15 +1323,12 @@ class _ChartChoiceMotionMixin:
         helper = self._ensure_choice_indicator(name)
         if helper is None:
             return
-        helper.follow(button, animate=animate)
-        if not animate:
-            helper.snap_to_selection()
+        # Synchronous chart work can delay the first animation tick past redraw.
+        helper.follow(button, animate=False)
 
     def _snap_all_choice_indicators(self) -> None:
         for name in self._choice_motion_groups:
-            self._follow_choice_indicator(
-                name, self._choice_current_button(name), animate=False,
-            )
+            self._snap_choice_indicator(name, self._choice_current_button(name))
 
     def _teardown_choice_indicators(self) -> None:
         policy = getattr(self, "_motion_policy", resolve_policy(None))
@@ -1585,54 +1587,40 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         return self._plot_mode
 
     def _on_plot_mode_clicked(self, mode, _checked=False):
-        self._apply_plot_mode(mode, animate=True, notify=True)
+        self.set_plot_mode(mode)
 
     def set_plot_mode(self, mode):
-        self._apply_plot_mode(mode, animate=False, notify=True)
-
-    def _apply_plot_mode(self, mode, *, animate, notify):
         if mode not in ('subplot', 'overlay') or mode == self._plot_mode:
             return
         self._plot_mode = mode
-        self.btn_subplot.setChecked(mode == 'subplot')
-        self.btn_overlay.setChecked(mode == 'overlay')
+        button = self._choice_current_button("plot")
+        button.setChecked(True)
+        self._snap_choice_indicator("plot", button)
         self._refresh_bottom_hint()
-        self._follow_choice_indicator(
-            "plot",
-            self.btn_overlay if mode == "overlay" else self.btn_subplot,
-            animate=animate,
-        )
-        if notify:
-            self.plot_mode_changed.emit(mode)
+        self.plot_mode_changed.emit(mode)
 
     # ----- cursor mode -----
     def cursor_mode(self):
         return self._cursor_mode
 
     def _on_cursor_mode_clicked(self, mode, _checked=False):
-        self._apply_cursor_mode(mode, animate=True, notify=True)
+        self.set_cursor_mode(mode)
 
     def set_cursor_mode(self, mode):
-        self._apply_cursor_mode(mode, animate=False, notify=True)
-
-    def _apply_cursor_mode(self, mode, *, animate, notify):
         if mode not in ('off', 'single', 'dual') or mode == self._cursor_mode:
             return
         self._cursor_mode = mode
+        button = self._cursor_buttons[mode]
+        button.setChecked(True)
+        self._snap_choice_indicator("cursor", button)
         if mode == 'off':
             self._cursor_display_popover.hide()
         elif self._cursor_display_popover.isVisible():
             self._cursor_display_popover.set_cursor_mode(mode)
-        for k, b in self._cursor_buttons.items():
-            b.setChecked(k == mode)
         # Cursor mode is part of HintState, so refresh the bottom context
         # label whenever it flips.
         self._refresh_bottom_hint()
-        self._follow_choice_indicator(
-            "cursor", self._cursor_buttons.get(mode), animate=animate,
-        )
-        if notify:
-            self.cursor_mode_changed.emit(mode)
+        self.cursor_mode_changed.emit(mode)
 
     def cursor_display_settings_button(self):
         return self._cursor_display_settings_btn
@@ -1867,19 +1855,13 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
         return self._cursor_buttons.get(mode)
 
     def set_cursor_mode(self, mode: str, *, notify=True) -> None:
-        self._apply_cursor_mode(mode, animate=False, notify=notify)
-
-    def _apply_cursor_mode(self, mode: str, *, animate: bool, notify: bool) -> None:
         if mode not in {'off', 'single', 'dual'}:
             return
         old = self.cursor_mode()
+        self._set_cursor_buttons(mode)
         setter = getattr(self.canvas, 'set_cursor_mode', None)
         if callable(setter):
             setter(mode)
-        self._set_cursor_buttons(mode)
-        self._follow_choice_indicator(
-            "cursor", self._cursor_buttons.get(mode), animate=animate,
-        )
         if notify and old != mode:
             self.cursor_mode_changed.emit(mode)
 
@@ -1887,9 +1869,6 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
         target = self._frequency_cursor_target()
         mode = target.cursor_mode()
         self._set_cursor_buttons(mode)
-        self._follow_choice_indicator(
-            "cursor", self._cursor_buttons.get(mode), animate=False,
-        )
 
     def _frequency_cursor_target(self):
         provider = self._frequency_cursor_target_provider
@@ -1897,18 +1876,24 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
         return target if isinstance(target, FrequencyCursorCard) else self
 
     def _set_cursor_buttons(self, mode: str) -> None:
-        for key, button in self._cursor_buttons.items():
-            old = button.blockSignals(True)
-            try:
-                button.setChecked(key == mode)
-            finally:
+        # Checking the target also unchecks its exclusive sibling.
+        buttons = self._cursor_buttons
+        blocked = [(b, b.blockSignals(True)) for b in buttons.values()]
+        try:
+            buttons[mode].setChecked(True)
+        finally:
+            for button, old in blocked:
                 button.blockSignals(old)
+        self._snap_choice_indicator("cursor", buttons[mode])
 
     def _on_cursor_mode_clicked(self, mode: str, _checked=False) -> None:
         target = self._frequency_cursor_target()
-        if target is self:
-            self._apply_cursor_mode(mode, animate=True, notify=True)
+        if target.cursor_mode() == mode:
             return
+        if target is self:
+            self.set_cursor_mode(mode)
+            return
+        self._set_cursor_buttons(mode)
         target.set_cursor_mode(mode)
         self.sync_frequency_cursor_control()
 

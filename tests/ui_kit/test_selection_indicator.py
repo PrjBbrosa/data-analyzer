@@ -258,8 +258,8 @@ def test_same_target_does_not_restart(qtbot, qapp):
 @pytest.mark.parametrize(
     "duration_name, expected_ms",
     [
-        ("selection_control", 300),
-        ("selection_navigation", 320),
+        ("selection_control", 100),
+        ("selection_navigation", 100),
     ],
 )
 def test_light_follow_interpolates_rect_and_lands_exactly(
@@ -309,6 +309,47 @@ def test_light_follow_interpolates_rect_and_lands_exactly(
     assert indicator._plate.geometry() == end
     assert not driver.is_active()
     assert clock.state() == clock.Stopped
+
+
+@pytest.mark.parametrize("resume", ["window_update", "animation_tick"])
+def test_overdue_slide_lands_on_latest_target_before_replay(
+    qtbot, qapp, monkeypatch, resume,
+):
+    host, buttons = _make_host(qtbot, qapp, (40, 80, 120))
+    indicator = _make_indicator(host, buttons)
+    indicator.set_motion_policy(POLICY_LIGHT)
+    now = 10.0
+    monkeypatch.setattr(
+        "mf4_analyzer.ui_kit.widgets.selection_indicator.monotonic",
+        lambda: now, raising=False,
+    )
+    indicator.follow(buttons[0])
+    indicator.follow(buttons[1], animate=True)
+    driver = indicator.driver()
+    driver.clock().setCurrentTime(20)
+    now += 0.08
+    indicator.follow(buttons[2], animate=True)
+    now += 0.04
+    driver.clock().setCurrentTime(20)
+    assert driver.is_active()  # The superseded deadline cannot stop this slide.
+    now += 0.10
+    if resume == "window_update":
+        qapp.sendEvent(host.window(), QEvent(QEvent.UpdateRequest))
+    else:
+        driver.clock().setCurrentTime(30)
+    assert indicator._plate.geometry() == _mapped_rect(host, buttons[2])
+    assert driver.current() == driver.target()
+    assert not driver.is_active()
+
+    # Starting after an uninterrupted slide can publish the end value while
+    # Qt is still reconfiguring the stopped animation.
+    indicator.follow(buttons[1], animate=True)
+    driver.clock().setCurrentTime(driver.clock().duration())
+    indicator.follow(buttons[0], animate=True)
+    now += 0.15
+    driver.clock().setCurrentTime(10)
+    assert indicator._plate.geometry() == _mapped_rect(host, buttons[0])
+    assert not driver.is_active()
 
 
 def test_animate_false_snaps_while_visible(qtbot, qapp):
@@ -388,7 +429,7 @@ def test_hide_show_target_snaps_without_replay(qtbot, qapp):
     indicator.follow(buttons[0], animate=False)
     indicator.follow(buttons[1], animate=True)
     driver = indicator.driver()
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     assert driver.is_active()
     mid = QRect(driver.current())
     assert mid != _mapped_rect(host, buttons[1])
@@ -413,7 +454,7 @@ def test_resize_and_font_snap_and_leave_driver_inactive(qtbot, qapp):
     indicator.follow(buttons[0], animate=False)
     indicator.follow(buttons[2], animate=True)
     driver = indicator.driver()
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     assert driver.is_active()
 
     buttons[2].setFixedWidth(160)
@@ -580,7 +621,7 @@ def test_interrupt_continues_from_displayed_rect(qtbot, qapp):
     indicator.follow(buttons[0], animate=False)
     indicator.follow(buttons[2], animate=True)
     driver = indicator.driver()
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     mid = QRect(driver.current())
     assert mid not in (
         _mapped_rect(host, buttons[0]),
@@ -590,7 +631,7 @@ def test_interrupt_continues_from_displayed_rect(qtbot, qapp):
     assert driver.is_active()
     assert QRect(driver.clock().startValue()) == mid
     assert QRect(driver.target()) == _mapped_rect(host, buttons[0])
-    driver.clock().setCurrentTime(300)
+    driver.clock().setCurrentTime(100)
     assert indicator._plate.geometry() == _mapped_rect(host, buttons[0])
     assert not driver.is_active()
 
@@ -693,7 +734,7 @@ def test_mid_frame_plate_corners_do_not_leave_a_white_block(
     QTest.mouseClick(second, Qt.LeftButton)
     track = QColor(CONTROL_COLORS["CONTROL_TRACK"])
     for fraction in (0.25, 0.50):
-        driver.clock().setCurrentTime(int(300 * fraction))
+        driver.clock().setCurrentTime(int(driver.clock().duration() * fraction))
         choice.repaint()
         production_stylesheet.processEvents()
         plate = choice._selection_pill
@@ -733,7 +774,7 @@ def test_available_dpr_samples_plate_corners_on_unequal_and_disabled_buttons(
     _assert_corners_match(host, indicator._plate, track)
     indicator.follow(buttons[2], animate=True)
     indicator.follow(buttons[0], animate=True)
-    indicator.driver().clock().setCurrentTime(300)
+    indicator.driver().clock().setCurrentTime(100)
     production_stylesheet.processEvents()
     assert indicator._plate.geometry() == _mapped_rect(host, buttons[0])
     _assert_corners_match(host, indicator._plate, track)

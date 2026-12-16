@@ -400,7 +400,7 @@ def test_fft_amp_y_restore_snaps_and_click_does_not_animate_weighting(qtbot, qap
     display_after_click = list(display_spy)
     assert _driver_is_active(amp)
     assert not _driver_is_active(weighting)
-    amp._motion_driver.clock().setCurrentTime(300)
+    amp._motion_driver.clock().setCurrentTime(100)
     assert list(amp_combo_spy) == [[0]]
     assert list(amp_choice_spy) == [[0]]
     assert list(weight_combo_spy) == []
@@ -516,7 +516,7 @@ def test_motion_pill_tracks_0_25_50_100_percent_frames(qtbot, qapp):
     assert list(combo_spy) == [[1]]
     assert list(choice_spy) == [[1]]
     assert driver.is_active()
-    assert driver.clock().duration() == DURATION_MS["selection_control"] == 300
+    assert driver.clock().duration() == DURATION_MS["selection_control"] == 100
     used = driver.clock().easingCurve()
     assert used.valueForProgress(0.25) == pytest.approx(0.735, abs=0.005)
     assert used.valueForProgress(0.50) == pytest.approx(0.937, abs=0.005)
@@ -529,20 +529,20 @@ def test_motion_pill_tracks_0_25_50_100_percent_frames(qtbot, qapp):
     assert QRect(driver.current()) == first.geometry()
     assert pill.geometry() == first.geometry()
 
-    clock.setCurrentTime(75)
+    clock.setCurrentTime(25)
     mid_25 = QRect(driver.current())
     assert first.x() < mid_25.x() < second.x()
     assert pill.geometry() == mid_25
     assert mid_25 != first.geometry()
     assert mid_25 != second.geometry()
 
-    clock.setCurrentTime(150)
+    clock.setCurrentTime(50)
     mid_50 = QRect(driver.current())
     assert mid_50.x() > mid_25.x()
     assert pill.geometry() == mid_50
     assert first.x() < mid_50.x() < second.x()
 
-    clock.setCurrentTime(300)
+    clock.setCurrentTime(100)
     assert QRect(driver.current()) == second.geometry()
     assert pill.geometry() == second.geometry()
     assert not driver.is_active()
@@ -557,7 +557,7 @@ def test_motion_interrupt_continues_from_displayed_rect(qtbot, qapp):
     first, second = choice.buttons()
     driver = choice._motion_driver
     QTest.mouseClick(second, Qt.LeftButton)
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     mid = QRect(driver.current())
     assert mid not in (first.geometry(), second.geometry())
 
@@ -650,11 +650,11 @@ def test_linked_instance_snaps_while_direct_click_animates(qtbot, qapp):
     assert list(spy_a) == [[1]]
     assert list(spy_b) == [[1]]
     assert driver_a.is_active()
-    assert driver_a.clock().duration() == 300
+    assert driver_a.clock().duration() == 100
     assert not driver_b.is_active()
     assert choice_b._selection_pill.geometry() == choice_b.buttons()[1].geometry()
 
-    driver_a.clock().setCurrentTime(300)
+    driver_a.clock().setCurrentTime(100)
     assert not driver_a.is_active()
     assert not driver_b.is_active()
     assert list(spy_a) == [[1]]
@@ -686,7 +686,7 @@ def test_sync_from_blocked_combo_snaps_to_end_state(qtbot, qapp):
     first, second = choice.buttons()
     driver = choice._motion_driver
     QTest.mouseClick(second, Qt.LeftButton)
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     assert driver.is_active()
 
     combo = choice.bound_combo()
@@ -713,7 +713,7 @@ def test_resize_snaps_to_measured_button_rect_without_chasing(qtbot, qapp):
     first, second = choice.buttons()
     driver = choice._motion_driver
     QTest.mouseClick(second, Qt.LeftButton)
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     assert driver.is_active()
     assert first.width() == second.width()
 
@@ -738,7 +738,7 @@ def test_refresh_and_hide_restore_snap_without_replaying(qtbot, qapp):
     driver = choice._motion_driver
 
     QTest.mouseClick(second, Qt.LeftButton)
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     combo.setItemText(0, "Auto")
     combo.setItemText(1, "Fixed")
     choice.refresh_from_bound_combo()
@@ -815,7 +815,7 @@ def test_light_motion_has_one_plate_and_checked_text_updates_immediately(
     ]
     assert len(plates) == 1
 
-    driver.clock().setCurrentTime(300)
+    driver.clock().setCurrentTime(100)
     choice.repaint()
     assert choice._selection_pill.geometry() == second.geometry()
     assert _background_at(choice, first) == QColor(CONTROL_COLORS["CONTROL_TRACK"]).name()
@@ -1004,7 +1004,7 @@ def test_motion_light_disable_mid_animation_snaps_and_paints_disabled(
     assert pill is not None and driver is not None
 
     QTest.mouseClick(second, Qt.LeftButton)
-    driver.clock().setCurrentTime(75)
+    driver.clock().setCurrentTime(25)
     mid = QRect(driver.current())
     assert driver.is_active()
     assert mid not in (first.geometry(), second.geometry())

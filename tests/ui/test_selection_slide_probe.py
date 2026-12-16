@@ -303,6 +303,19 @@ def test_visual_helpers_cover_production_scenes(probe):
     assert set(probe.PRODUCTION_SCENE_IDS) <= set(probe.SCENE_BUILDERS)
 
 
+def test_time_card_probe_reports_immediate_feedback_for_both_groups(probe, qapp):
+    host = probe.build_c1(qapp, "light", logic_only=True)
+    try:
+        for index, target in enumerate(("overlay", "dual")):
+            entry = host.user_activate(target, index)
+            assert not probe._should_count_animation(host, target, entry)
+            assert not host.current_driver(target).is_active()
+            assert host.buttons[target].isChecked()
+            assert host.current_plate(target).geometry() == host.buttons[target].geometry()
+    finally:
+        probe.teardown_probe(app=qapp, window=host.widget)
+
+
 def test_c2_split_focus_signal_counts(probe, qapp, tmp_path):
     report = probe.run_all_scenes(
         logic_only=True,

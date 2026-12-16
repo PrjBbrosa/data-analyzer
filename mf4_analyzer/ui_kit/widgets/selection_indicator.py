@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from time import monotonic
 from weakref import ref
 
 from PyQt5 import sip
@@ -174,6 +175,7 @@ class SelectionIndicator(QObject):
         self._confirmed_rect: QRect | None = None
         self._plate: _SelectionPlate | None = None
         self._driver: ValueDriver | None = None
+        self._slide_deadline: float | None = None
         self._pointer_over_target = False
         host.installEventFilter(self)
         window = host.window()
@@ -234,13 +236,17 @@ class SelectionIndicator(QObject):
             and button.isEnabled()
         )
         if can_animate:
-            driver.go(rect, duration_ms=duration_ms(self._duration_name, self._policy))
+            duration = duration_ms(self._duration_name, self._policy)
+            self._slide_deadline = monotonic() + duration / 1000
+            driver.go(rect, duration_ms=duration)
             return
+        self._slide_deadline = None
         driver.snap(rect)
 
     def snap_to_selection(self) -> None:
         if sip.isdeleted(self):
             return
+        self._slide_deadline = None
         target = self._target
         if target is None or not _is_living(target):
             self._target = None
@@ -267,6 +273,9 @@ class SelectionIndicator(QObject):
         if sip.isdeleted(self):
             return False
         kind = event.type()
+        if kind == QEvent.UpdateRequest:
+            self._settle_overdue_slide()
+            return False
         if kind in _POINTER_EVENTS or kind in (QEvent.FocusIn, QEvent.FocusOut):
             if kind in _CHROME_EVENTS:
                 if watched is self._target:
@@ -431,12 +440,21 @@ class SelectionIndicator(QObject):
                 button.raise_()
 
     def _hide_and_stop(self) -> None:
+        self._slide_deadline = None
         driver = self._driver
         if driver is not None and _is_living(driver) and driver.is_active():
             driver.stop_and_keep()
         plate = self._plate
         if plate is not None and _is_living(plate):
             plate.hide()
+
+    def _settle_overdue_slide(self) -> bool:
+        # Synchronous slots can block before Qt starts its animation clock.
+        # The next window update or animation tick must show the latest target.
+        if self._slide_deadline is None or monotonic() < self._slide_deadline:
+            return False
+        self.snap_to_selection()
+        return True
 
     def _on_rect(self, value) -> None:
         if sip.isdeleted(self):
@@ -446,6 +464,15 @@ class SelectionIndicator(QObject):
         plate = self._plate
         if plate is None or not _is_living(plate) or value is None:
             return
+        if self._slide_deadline is not None:
+            # Qt may emit the new endpoint while configuring a stopped clock
+            # whose previous run finished. That is not a frame of this slide.
+            if not self._driver.is_active():
+                return
+            if value == self._confirmed_rect:
+                self._slide_deadline = None
+            elif self._settle_overdue_slide():
+                return
         rect = QRect(value)
         if not rect.isValid() or rect.isEmpty():
             return

@@ -71,6 +71,53 @@ def _frf_card(qtbot, qapp, **kwargs):
     return _show_card(qtbot, qapp, FrfChartCard(PgFrfCanvas()), **kwargs)
 
 
+def _assert_selection(card, name, button):
+    helper = _indicator(card, name)
+    assert [b for b in helper._buttons if b.isChecked()] == [button]
+    assert helper._target is button
+    assert helper._plate.geometry() == _mapped(card.toolbar, button)
+    assert not _driver(card, name).is_active()
+
+
+@pytest.mark.parametrize("name", ("plot", "cursor"))
+def test_clicking_selected_time_choice_keeps_exactly_one_checked(qtbot, qapp, name):
+    card = _time_card(qtbot, qapp)
+    if name == "plot":
+        button = card.btn_subplot
+        changed = QSignalSpy(card.plot_mode_changed)
+    else:
+        card.set_cursor_mode("dual")
+        button = card._cursor_buttons["dual"]
+        changed = QSignalSpy(card.cursor_mode_changed)
+    toggled = QSignalSpy(button.toggled)
+    QTest.mouseClick(button, Qt.LeftButton)
+    _assert_selection(card, name, button)
+    assert not list(toggled)
+    assert not list(changed)
+
+
+def test_time_choices_are_at_target_when_redraw_slot_runs(qtbot, qapp):
+    card = _time_card(qtbot, qapp)
+    received = []
+
+    def on_plot(mode):
+        _assert_selection(card, "plot", getattr(card, "btn_" + mode))
+        received.append(mode)
+
+    def on_cursor(mode):
+        _assert_selection(card, "cursor", card._cursor_buttons[mode])
+        received.append(mode)
+
+    card.plot_mode_changed.connect(on_plot)
+    card.cursor_mode_changed.connect(on_cursor)
+    for button in (card.btn_overlay, card.btn_subplot, card.btn_overlay,
+                   card._cursor_buttons["dual"], card._cursor_buttons["off"]):
+        QTest.mouseClick(button, Qt.LeftButton)
+    assert received == ["overlay", "subplot", "overlay", "dual", "off"]
+    _assert_selection(card, "plot", card.btn_overlay)
+    _assert_selection(card, "cursor", card._cursor_buttons["off"])
+
+
 def test_time_card_has_two_independent_choice_plates(qtbot, qapp):
     card = _time_card(qtbot, qapp)
     assert card.motion_policy() == POLICY_LIGHT
@@ -99,16 +146,13 @@ def test_time_card_has_two_independent_choice_plates(qtbot, qapp):
     cursor_driver = _driver(card, "cursor")
     QTest.mouseClick(card.btn_overlay, Qt.LeftButton)
     assert card.plot_mode() == "overlay"
-    assert plot_driver.is_active()
-    assert plot_driver.clock().duration() == 300
+    _assert_selection(card, "plot", card.btn_overlay)
     assert not cursor_driver.is_active()
     assert cursor_plate.geometry() == _mapped(card.toolbar, card._cursor_buttons["off"])
 
-    plot_driver.clock().setCurrentTime(300)
     QTest.mouseClick(card._cursor_buttons["dual"], Qt.LeftButton)
     assert card.cursor_mode() == "dual"
-    assert cursor_driver.is_active()
-    assert cursor_driver.clock().duration() == 300
+    _assert_selection(card, "cursor", card._cursor_buttons["dual"])
     assert not plot_driver.is_active()
     assert plot_plate.geometry() == _mapped(card.toolbar, card.btn_overlay)
 
@@ -132,7 +176,7 @@ def test_frequency_cards_have_one_cursor_triple_plate(qtbot, qapp, factory):
     assert "plot" not in card._choice_indicators
 
 
-def test_user_click_animates_program_setters_snap(qtbot, qapp):
+def test_user_click_and_program_setters_snap(qtbot, qapp):
     card = _time_card(qtbot, qapp)
     plot_spy = QSignalSpy(card.plot_mode_changed)
     cursor_spy = QSignalSpy(card.cursor_mode_changed)
@@ -144,16 +188,7 @@ def test_user_click_animates_program_setters_snap(qtbot, qapp):
     QTest.mouseClick(card.btn_overlay, Qt.LeftButton)
     assert card.plot_mode() == "overlay"
     assert list(plot_spy) == [["overlay"]]
-    assert plot_driver.is_active()
-    assert plot_driver.clock().duration() == 300
-    plot_driver.clock().setCurrentTime(75)
-    mid = QRect(plot_driver.current())
-    assert card.btn_subplot.x() < mid.x() < card.btn_overlay.x()
-    assert plot_plate.geometry() == mid
-    plot_driver.clock().setCurrentTime(300)
-    assert not plot_driver.is_active()
-    assert plot_plate.geometry() == _mapped(card.toolbar, card.btn_overlay)
-    assert list(plot_spy) == [["overlay"]]
+    _assert_selection(card, "plot", card.btn_overlay)
 
     card.set_plot_mode("subplot")
     assert card.plot_mode() == "subplot"
@@ -164,9 +199,7 @@ def test_user_click_animates_program_setters_snap(qtbot, qapp):
     QTest.mouseClick(card._cursor_buttons["single"], Qt.LeftButton)
     assert card.cursor_mode() == "single"
     assert list(cursor_spy) == [["single"]]
-    assert cursor_driver.is_active()
-    cursor_driver.clock().setCurrentTime(300)
-    assert not cursor_driver.is_active()
+    _assert_selection(card, "cursor", card._cursor_buttons["single"])
 
     card.set_cursor_mode("dual")
     assert card.cursor_mode() == "dual"
@@ -200,19 +233,20 @@ def test_reentrant_mode_signal_leaves_indicator_on_effective_choice(qtbot, qapp)
 
     time._on_plot_mode_clicked("overlay")
     assert time.plot_mode() == "subplot"
-    assert _indicator(time, "plot")._target is time.btn_subplot
+    _assert_selection(time, "plot", time.btn_subplot)
 
     time._on_cursor_mode_clicked("dual")
     assert time.cursor_mode() == "off"
-    assert _indicator(time, "cursor")._target is time._cursor_buttons["off"]
+    _assert_selection(time, "cursor", time._cursor_buttons["off"])
 
     fft._on_cursor_mode_clicked("dual")
     assert fft.cursor_mode() == "off"
-    assert _indicator(fft, "cursor")._target is fft._cursor_buttons["off"]
+    _assert_selection(fft, "cursor", fft._cursor_buttons["off"])
 
 
-def test_frequency_user_click_animates_setters_and_sync_snap(qtbot, qapp):
-    card = _fft_card(qtbot, qapp)
+@pytest.mark.parametrize("factory", (_fft_card, _frf_card))
+def test_frequency_user_click_setters_and_sync_snap(qtbot, qapp, factory):
+    card = factory(qtbot, qapp)
     spy = QSignalSpy(card.cursor_mode_changed)
     driver = _driver(card, "cursor")
     plate = _indicator(card, "cursor")._plate
@@ -220,6 +254,7 @@ def test_frequency_user_click_animates_setters_and_sync_snap(qtbot, qapp):
     orig = card.canvas.set_cursor_mode
 
     def _count(mode):
+        _assert_selection(card, "cursor", card._cursor_buttons[mode])
         compute["n"] += 1
         return orig(mode)
 
@@ -230,10 +265,9 @@ def test_frequency_user_click_animates_setters_and_sync_snap(qtbot, qapp):
     assert card.canvas.cursor_mode() == "single"
     assert list(spy) == [["single"]]
     assert compute["n"] == 1
-    assert driver.is_active()
-    assert driver.clock().duration() == 300
-    driver.clock().setCurrentTime(300)
-    assert not driver.is_active()
+    _assert_selection(card, "cursor", card._cursor_buttons["single"])
+    QTest.mouseClick(card._cursor_buttons["single"], Qt.LeftButton)
+    _assert_selection(card, "cursor", card._cursor_buttons["single"])
     assert compute["n"] == 1
     assert list(spy) == [["single"]]
 
@@ -268,6 +302,9 @@ def test_split_focus_target_snaps_without_source_emit(qtbot, qapp):
         return source_orig(mode)
 
     def _count_target(mode):
+        if mode == "dual":
+            _assert_selection(source, "cursor", source._cursor_buttons[mode])
+        _assert_selection(target, "cursor", target._cursor_buttons[mode])
         target_compute["n"] += 1
         return target_orig(mode)
 
@@ -300,14 +337,13 @@ def test_split_focus_target_snaps_without_source_emit(qtbot, qapp):
     assert source._cursor_buttons["single"].isChecked()
 
 
-def test_focus_target_change_snaps_in_flight_source(qtbot, qapp):
+def test_focus_target_change_updates_source_immediately(qtbot, qapp):
     source = _fft_card(qtbot, qapp)
     target = _fft_card(qtbot, qapp)
     driver = _driver(source, "cursor")
     spy = QSignalSpy(source.cursor_mode_changed)
     QTest.mouseClick(source._cursor_buttons["single"], Qt.LeftButton)
-    driver.clock().setCurrentTime(75)
-    assert driver.is_active()
+    _assert_selection(source, "cursor", source._cursor_buttons["single"])
     assert list(spy) == [["single"]]
 
     source.set_frequency_cursor_target_provider(lambda: target)
@@ -320,7 +356,7 @@ def test_focus_target_change_snaps_in_flight_source(qtbot, qapp):
     )
 
 
-def test_ctrl_digit_shortcuts_animate_and_hidden_card_does_not_steal(qtbot, qapp):
+def test_ctrl_digit_shortcuts_snap_and_hidden_card_does_not_steal(qtbot, qapp):
     holder = QWidget()
     layout = QVBoxLayout(holder)
     time = TimeChartCard(TimeDomainCanvasPG())
@@ -338,20 +374,19 @@ def test_ctrl_digit_shortcuts_animate_and_hidden_card_does_not_steal(qtbot, qapp
     plot_spy = QSignalSpy(time.plot_mode_changed)
     cursor_spy = QSignalSpy(time.cursor_mode_changed)
     fft_spy = QSignalSpy(fft.cursor_mode_changed)
-    plot_driver = _driver(time, "plot")
-    cursor_driver = _driver(time, "cursor")
 
     QTest.keyClick(time, Qt.Key_2, Qt.ControlModifier)
     assert time.plot_mode() == "overlay"
     assert list(plot_spy) == [["overlay"]]
-    assert plot_driver.is_active()
-    plot_driver.clock().setCurrentTime(300)
+    _assert_selection(time, "plot", time.btn_overlay)
+    QTest.keyClick(time, Qt.Key_2, Qt.ControlModifier)
+    assert list(plot_spy) == [["overlay"]]
+    _assert_selection(time, "plot", time.btn_overlay)
 
     QTest.keyClick(time, Qt.Key_4, Qt.ControlModifier)
     assert time.cursor_mode() == "single"
     assert list(cursor_spy) == [["single"]]
-    assert cursor_driver.is_active()
-    cursor_driver.clock().setCurrentTime(300)
+    _assert_selection(time, "cursor", time._cursor_buttons["single"])
 
     QTest.keyClick(time, Qt.Key_5, Qt.ControlModifier)
     assert time.cursor_mode() == "dual"
@@ -436,8 +471,7 @@ def test_ancestor_disabled_uses_disabled_chrome_and_deletelater_stops(qapp):
     helper = _indicator(card, "plot")
     driver = _driver(card, "plot")
     QTest.mouseClick(card.btn_overlay, Qt.LeftButton)
-    driver.clock().setCurrentTime(40)
-    assert driver.is_active()
+    _assert_selection(card, "plot", card.btn_overlay)
 
     parent.setEnabled(False)
     qapp.processEvents()
@@ -474,8 +508,7 @@ def test_narrow_hidden_and_policy_restore_do_not_relayout_canvas(qtbot, qapp):
     actions = list(card.toolbar.actions())
     plot_driver = _driver(card, "plot")
     QTest.mouseClick(card.btn_overlay, Qt.LeftButton)
-    plot_driver.clock().setCurrentTime(60)
-    assert plot_driver.is_active()
+    _assert_selection(card, "plot", card.btn_overlay)
     assert card.canvas.size() == canvas_size
 
     card.resize(520, 400)

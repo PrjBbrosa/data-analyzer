@@ -19,14 +19,14 @@ from mf4_analyzer.ui_kit.motion import (
     selection_easing,
 )
 
-_ORIGINAL_DURATION_MS = {
+_EXPECTED_DURATION_MS = {
     "hover_in": 100,
     "hover_out": 80,
     "press": 0,
     "release": 80,
-    "switch": 160,
+    "switch": 120,
     "segment": 160,
-    "view_marker": 140,
+    "view_marker": 100,
     "collapse_expand": 180,
     "collapse_collapse": 140,
     "recent_enter": 140,
@@ -157,17 +157,17 @@ def test_idle_driver_has_no_running_timer(qtbot):
     assert not MotionPolicy().enabled
 
 
-def test_selection_duration_tokens_respect_policy_and_keep_originals():
-    for name, value in _ORIGINAL_DURATION_MS.items():
+def test_selection_duration_tokens_respect_policy_and_preserve_other_timings():
+    for name, value in _EXPECTED_DURATION_MS.items():
         assert DURATION_MS[name] == value
-    assert DURATION_MS["selection_navigation"] == 320
-    assert DURATION_MS["selection_control"] == 300
+    assert DURATION_MS["selection_navigation"] == 100
+    assert DURATION_MS["selection_control"] == 100
     assert duration_ms("selection_navigation", POLICY_OFF) == 0
     assert duration_ms("selection_navigation", POLICY_REDUCED) == 0
     assert duration_ms("selection_control", POLICY_OFF) == 0
     assert duration_ms("selection_control", POLICY_REDUCED) == 0
-    assert duration_ms("selection_navigation", POLICY_LIGHT) == 320
-    assert duration_ms("selection_control", POLICY_LIGHT) == 300
+    assert duration_ms("selection_navigation", POLICY_LIGHT) == 100
+    assert duration_ms("selection_control", POLICY_LIGHT) == 100
     assert duration_ms("segment", POLICY_LIGHT) == 160
 
 

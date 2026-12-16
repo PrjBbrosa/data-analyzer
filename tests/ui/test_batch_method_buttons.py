@@ -264,7 +264,7 @@ def test_batch_binary_choice_fields_enable_light_and_program_restore_snaps(
     QTest.mouseClick(choice.buttons()[1], Qt.LeftButton)
     driver = choice._motion_driver
     assert driver is not None and driver.is_active()
-    driver.clock().setCurrentTime(300)
+    driver.clock().setCurrentTime(DURATION_MS["selection_control"])
     assert form.get_params()["estimator"] == "h2"
     assert not driver.is_active()
 
@@ -493,7 +493,7 @@ def test_method_group_production_light_uses_navigation_slide_and_order_time_key(
     QTest.mouseClick(group._buttons["order_time"], Qt.LeftButton)
     assert group.current_method() == "order_time"
     assert driver.is_active()
-    assert driver.clock().duration() == DURATION_MS["selection_navigation"] == 320
+    assert driver.clock().duration() == DURATION_MS["selection_navigation"] == 100
     used = driver.clock().easingCurve()
     assert used.valueForProgress(0.25) == pytest.approx(0.735, abs=0.005)
     assert used.valueForProgress(0.50) == pytest.approx(0.937, abs=0.005)
@@ -505,6 +505,56 @@ def test_method_group_production_light_uses_navigation_slide_and_order_time_key(
     assert pill.geometry() == _mapped_method_rect(
         group, group._buttons["order_time"]
     )
+
+
+def test_method_feedback_precedes_delivery_and_respects_reentrant_change(qtbot, qapp):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QSignalSpy
+
+    group = _show_method_group(qtbot, qapp)
+    driver = group._motion_driver
+    activated = QSignalSpy(group.methodActivated)
+    seen = []
+
+    def redirect(method):
+        seen.append((
+            method, group._buttons[method].isChecked(), driver.target(),
+            driver.is_active(),
+        ))
+        if method == "frf":
+            group.set_method("time")
+            group._buttons["time"].setFocus()
+
+    group.methodChanged.connect(redirect)
+    qtbot.keyClick(group._buttons["fft"], Qt.Key_End)
+
+    target = _mapped_method_rect(group, group._buttons["time"])
+    assert seen == [
+        ("frf", True, _mapped_method_rect(group, group._buttons["frf"]), True),
+        ("time", True, target, False),
+    ]
+    assert list(activated) == [["frf"]]
+    assert group.current_method() == "time"
+    assert group.focusWidget() is group._buttons["time"]
+    assert group._selection_pill.geometry() == target
+    assert not driver.is_active()
+
+
+def test_method_receiver_can_destroy_group_during_activation(qapp):
+    from PyQt5 import sip
+    from PyQt5.QtCore import QCoreApplication, QEvent
+
+    from mf4_analyzer.ui.drawers.batch.method_buttons import MethodButtonGroup
+
+    group = MethodButtonGroup()
+
+    def destroy_group(_method):
+        group.deleteLater()
+        QCoreApplication.sendPostedEvents(group, QEvent.DeferredDelete)
+
+    group.methodChanged.connect(destroy_group)
+    group._on_button_clicked("frf")
+    assert sip.isdeleted(group)
 
 
 def test_method_group_mouse_and_keys_animate_program_set_snaps(qtbot, qapp):
@@ -536,7 +586,7 @@ def test_method_group_mouse_and_keys_animate_program_set_snaps(qtbot, qapp):
     assert group.current_method() == "frf"
     assert list(changed)[-1] == ["frf"]
     assert driver.is_active()
-    driver.clock().setCurrentTime(100)
+    driver.clock().setCurrentTime(DURATION_MS["selection_navigation"] // 3)
     assert driver.is_active()
 
     group.set_method("fft_time")
@@ -608,7 +658,7 @@ def test_method_group_off_restores_static_checked_chrome(qtbot, qapp):
 
     group = _show_method_group(qtbot, qapp)
     QTest.mouseClick(group._buttons["frf"], Qt.LeftButton)
-    group._motion_driver.clock().setCurrentTime(80)
+    group._motion_driver.clock().setCurrentTime(DURATION_MS["selection_navigation"] // 3)
     assert group._motion_driver.is_active()
 
     group.set_motion_policy(POLICY_REDUCED)

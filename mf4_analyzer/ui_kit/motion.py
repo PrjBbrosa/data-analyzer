@@ -18,16 +18,16 @@ DURATION_MS = {
     "hover_out": 80,
     "press": 0,
     "release": 80,
-    "switch": 160,
+    "switch": 120,
     "segment": 160,
-    "view_marker": 140,
+    "view_marker": 100,
     "collapse_expand": 180,
     "collapse_collapse": 140,
     "recent_enter": 140,
     "page_enter": 140,
     "page_transition": 240,
-    "selection_navigation": 320,
-    "selection_control": 300,
+    "selection_navigation": 100,
+    "selection_control": 100,
 }
 EASING = QEasingCurve.OutCubic
 

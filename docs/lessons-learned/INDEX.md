@@ -354,6 +354,7 @@ lesson by default.
 | [整窗 repolish 期间持有控件包装](qt-hold-wrappers-across-bulk-repolish.md) | 对整个应用 `setStyleSheet`/`setPalette`/`setStyle`，或主题切换、全局样式变更慢。 | `rg -n 'widgets = app.allWidgets\(\)' mf4_analyzer/ui_kit/theme_runtime.py`；Cocoa A/B 计时 |
 | [CAN Probe and Decode Bind the DBC Bytes](can-dbc-probe-decode-content-binding.md) | Changing DBC parsing, caching, CAN probe-to-load handoff or saved project bindings. | See lesson |
 | [Time-domain preview measurements must include the first grab](timedomain-preview-cold-and-warm-grabs.md) | Changing preview, transition capture, or native pen restoration on time plots. | See lesson |
+| [Selection Feedback After Blocked Qt Paint](selection-feedback-after-blocked-qt-paint.md) | Changing an exclusive selector that also triggers synchronous layout or plot work. | See lesson |
 
 ## Selection Rules
 

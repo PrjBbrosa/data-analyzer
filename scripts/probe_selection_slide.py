@@ -1256,6 +1256,7 @@ def build_c1(app, policy: str, *, logic_only: bool) -> SceneHost:
             "plot" if target in {"subplot", "overlay"} else "cursor"
         ),
         paint_widgets=[card.toolbar],
+        animated_user=False,
     )
 
 
@@ -2109,7 +2110,7 @@ def capture_visual_scene(app, host: SceneHost, output_dir: Path) -> dict[str, An
     )
     driver = host.current_driver()
     mid_ok = True
-    if host.policy == "light" and driver is not None and _widget_alive(driver):
+    if host.animated_user and host.policy == "light" and driver is not None and _widget_alive(driver):
         buttons = list(host.buttons.values())
         if len(buttons) >= 2:
             helper = host.current_indicator()

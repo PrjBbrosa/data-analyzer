@@ -209,8 +209,11 @@ class MethodButtonGroup(QWidget):
             next_key = keys[-1]
         else:
             return False
-        self._buttons[next_key].click()
-        self._buttons[next_key].setFocus(Qt.TabFocusReason)
+        button = self._buttons[next_key]
+        button.click()
+        # A synchronous receiver may have redirected focus or closed the sheet.
+        if _is_living(button) and self._current == next_key:
+            button.setFocus(Qt.TabFocusReason)
         return True
 
     def _on_button_clicked_from_click(self, key, _checked=False):
@@ -219,7 +222,8 @@ class MethodButtonGroup(QWidget):
     def _on_button_clicked(self, method: str) -> None:
         """Apply a user selection only when it changes the active method."""
         self._apply_method(method, animate=True)
-        self.methodActivated.emit(method)
+        if _is_living(self):
+            self.methodActivated.emit(method)
 
     def set_method(self, method: str) -> None:
         if method not in self._buttons:
@@ -233,13 +237,11 @@ class MethodButtonGroup(QWidget):
         changed = method != self._current
         if changed:
             self._current = method
+        # Target the new tab before receivers rebuild the form or change it again.
+        self._follow_indicator(animate=animate)
         if changed or not animate:
             # Program set_method still emits on the same value; user repeats do not.
             self.methodChanged.emit(method)
-        if animate:
-            self._follow_indicator(animate=True)
-        else:
-            self._snap_indicator()
 
     def current_method(self) -> str:
         return self._current
