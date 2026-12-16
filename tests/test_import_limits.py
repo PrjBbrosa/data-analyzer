@@ -492,6 +492,76 @@ def test_head_hdf_once_policy_exact_boundary_and_default_ceiling():
 _MIB = 1024 ** 2
 
 
+@pytest.mark.parametrize("available, budget_mib, guarded", [
+    (0, 0, False),
+    (2 << 30, 512, False),
+    (3 << 30, 1024, True),
+    (4 << 30, 1536, True),
+    (5_744_119_808, 2048, True),
+    (8 << 30, 2048, False),
+    (None, 512, False),
+])
+def test_blf_auto_budget_preserves_other_limits_and_replays_full_decode(
+    monkeypatch, available, budget_mib, guarded,
+):
+    from mf4_analyzer.io import import_limits as policy
+
+    base = ImportLimits(max_channels=1234, timeout_seconds=91, cancel_grace_seconds=.5,
+                        max_manifest_bytes=789)
+    monkeypatch.setattr(policy, "_available_memory_bytes", lambda: available)
+    limits = policy.BlfDecodeLimits.current(base, needed_bytes=1_844_601_600)
+    assert limits.max_memory_bytes == max(2, budget_mib * _MIB)
+    assert limits.max_output_bytes == limits.max_memory_bytes // 2
+    assert limits.max_channels == 1234 and limits.timeout_seconds == 91
+    assert limits.cancel_grace_seconds == .5 and limits.max_manifest_bytes == 789
+    assert limits.reserve_bytes == (2 << 30 if guarded else 0)
+    refused = policy.can_decode_budget_refusal(922_300_800, 1548 * _MIB, limits)
+    if budget_mib == 2048:
+        assert refused is None
+    else:
+        assert refused.requested == 1_844_601_600
+        message = policy.resource_user_text(refused)
+        if available is None:
+            assert "无法" in message and "GiB" not in message
+        else:
+            assert "4.6 GiB" in message and "即可" not in message
+
+
+@pytest.mark.parametrize("needed_mib, free", [(512, "2.0"), (1024, "3.0"), (2048, "5.4")])
+def test_blf_budget_advice_inverts_each_constraint_and_observes_cap(monkeypatch, needed_mib, free):
+    from mf4_analyzer.io import import_limits as policy
+
+    monkeypatch.setattr(policy, "_available_memory_bytes", lambda: 1 << 30)
+    needed = needed_mib * _MIB
+    limits = policy.BlfDecodeLimits.current(default_limits(), needed_bytes=needed)
+    refusal = policy.can_decode_budget_refusal(1, needed, limits)
+    assert f"{free} GiB" in policy.resource_user_text(refusal)
+    impossible = policy.can_decode_budget_refusal(1, (2 << 30) + 1, limits)
+    assert "空闲内存再多也不会提高" in policy.resource_user_text(impossible)
+
+
+@pytest.mark.parametrize("kind", ["memory_estimate", "output_transfer"])
+def test_blf_child_budget_advice_covers_retry_that_loses_expansion(monkeypatch, kind):
+    from mf4_analyzer.io import import_limits as policy
+
+    # A 1,200 MiB probe expands at 4 GiB, but at 5.3 GiB it fits the ordinary
+    # share, leaving the actual 2,004 MiB requirement uncovered on retry.
+    probe = 1200 * _MIB
+    needed = 2004 * _MIB
+    available = 4 << 30
+    monkeypatch.setattr(policy, "_available_memory_bytes", lambda: available)
+    limits = policy.BlfDecodeLimits.current(default_limits(), needed_bytes=probe)
+    assert limits.reserve_bytes and limits.max_memory_bytes < needed
+    factor = 2 if kind == "output_transfer" else 1
+    refusal = ImportResourceError("CAN decoded signals", resource_kind=kind,
+                                  requested=needed // factor, limit=limits.max_memory_bytes // factor)
+    text = policy.resource_user_text(refusal, can_log_decode=True, blf_limits=limits)
+    assert "7.9 GiB" in text
+    available = (79 << 30) // 10
+    retry = policy.BlfDecodeLimits.current(default_limits(), needed_bytes=probe)
+    assert not retry.reserve_bytes and retry.max_memory_bytes >= needed
+
+
 def test_can_pre_check_checks_both_the_budget_and_the_output_limit():
     from mf4_analyzer.io.import_limits import can_decode_budget_refusal
 

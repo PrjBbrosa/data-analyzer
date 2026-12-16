@@ -1146,6 +1146,60 @@ def _can_log(tmp_path, n=15):
             write_two_message_dbc(tmp_path / "bus.dbc"))
 
 
+@pytest.mark.parametrize("failure, expected", [
+    ("start", "blf_memory_pressure"),
+    ("pressure", "blf_memory_pressure"),
+    ("receive", "blf_memory_pressure"),
+    ("missing_available", "blf_monitor_unavailable"),
+    ("missing_rss", "blf_monitor_unavailable"),
+])
+def test_guarded_blf_decode_pressure_reaps_child(tmp_path, monkeypatch, failure, expected):
+    from mf4_analyzer.io import import_limits as policy, import_process as process
+
+    blf, dbc = _can_log(tmp_path)
+    gib = 1 << 30
+    monkeypatch.setattr(policy, "_available_memory_bytes", lambda: 5_744_119_808)
+    limits = policy.BlfDecodeLimits.current(
+        policy.ImportLimits(cancel_grace_seconds=.1), needed_bytes=1_844_601_600)
+    requests = _slow_child(monkeypatch, 0 if failure == "receive" else 10)
+    readings = iter([4 * gib - (failure == "start")])
+    subsequent = {"pressure": 2 * gib - 1, "missing_available": None,
+                  "receive": 3 * gib - 1}.get(failure, 4 * gib)
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: next(readings, subsequent))
+
+    def rss(_pid):
+        return None if failure == "missing_rss" else 48 << 20
+
+    monkeypatch.setattr(process, "_rss_bytes", rss)
+    monkeypatch.setattr(process, "_windows_working_set", rss)
+    with pytest.raises(ImportProcessError) as caught:
+        run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]}, limits=limits)
+    assert caught.value.code == "resource_limit"
+    assert caught.value.resource.resource_kind == expected
+    assert "停止" in policy.resource_user_text(caught.value)
+    if failure == "start":
+        assert not requests
+    else:
+        assert requests and not requests[0].parent.exists()
+    if failure == "receive":
+        assert caught.value.stage == "校验并接收读取结果"
+
+
+def test_blf_budget_avoids_unneeded_expansion_and_absorbs_small_startup_drift(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_limits as policy, import_process as process
+
+    blf, dbc = _can_log(tmp_path)
+    monkeypatch.setattr(policy, "_available_memory_bytes", lambda: 3 << 30)
+    small = policy.BlfDecodeLimits.current(default_limits(), needed_bytes=10 << 20)
+    assert small.max_memory_bytes == 768 << 20 and small.reserve_bytes == 0
+    large = policy.BlfDecodeLimits.current(default_limits(), needed_bytes=920 << 20)
+    assert large.max_memory_bytes == 1 << 30 and large.reserve_bytes == 2 << 30
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: 3060 << 20)
+    _, channels, _ = run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]},
+                                limits=large)
+    assert "EngineSpeed" in channels
+
+
 def _same_channels(left, right):
     import numpy as np
 

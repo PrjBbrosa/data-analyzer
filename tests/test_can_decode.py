@@ -678,3 +678,22 @@ def test_cancel_inside_one_message_stops_before_its_next_signal(tmp_path, monkey
         decode_can_columns(_wide_columns(2000, np.random.default_rng(6)), db,
                            cancel_check=lambda: events.count("scaled") >= 3)
     assert events.count("scaled") == 3
+
+
+def test_constant_mux_compacts_after_selection_but_charges_every_event(tmp_path):
+    frames = [(float(k), 0x103, bytes([k % 2, 4 + k % 2, 0, 3, 0, 2, 0, 0]))
+              for k in range(8192)]
+    result, charged = _decoded_signal_charge(_columns(frames), _dbc_set(str(_dbc(tmp_path))))
+    assert not result.fallback_messages
+    assert list(result.series) == ["Mux.Sel", "C", "A", "B", "D"]
+    assert charged == 8 * (8192 * 3 + 4096 * 5)
+    t, values = result.series["A"]
+    np.testing.assert_array_equal(t, np.arange(0., 8192., 2.))
+    assert result.series["B"][0] is result.series["D"][0]
+    np.testing.assert_array_equal(result.series["Mux.Sel"][1], np.arange(8192) % 2)
+    assert values.shape == (4096,) and values.dtype == np.float64
+    assert np.all(values == 2.)
+    assert values.strides == (0,) and values.base.nbytes == 8
+    for arr in (values, values.base):
+        with pytest.raises(ValueError):
+            arr.setflags(write=True)

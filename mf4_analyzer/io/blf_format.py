@@ -22,6 +22,7 @@ import hashlib
 
 import numpy as np
 
+from ._can_values import is_compact_event_values
 from .can_binding import CanDecodeBinding, DbcMember, resolve_can_binding
 from .channel_frame import ChannelFrame, UnsupportedChannelFrameOperation
 from .dbc_set import frame_key
@@ -267,6 +268,9 @@ def _zoh_resample(ref_t, t, v):
     v = np.asarray(v, dtype=np.float64)
     if t.size == 0:
         return np.full(np.shape(ref_t), np.nan, dtype=np.float64)
+    if is_compact_event_values(v) and v.shape == t.shape and np.ndim(ref_t) == 1:
+        # Endpoint holds and duplicate timestamps all select the same bits.
+        return np.broadcast_to(v[:1], np.shape(ref_t))
     # LazyZohFrame.sample_origin_for maps the same transitions back to source records.
     idx = np.clip(np.searchsorted(t, ref_t, side="right") - 1, 0, t.size - 1)
     return v[idx]
@@ -319,7 +323,7 @@ def _sorted_time_values(t, v, t0, cache):
     v_arr = v if isinstance(v, np.ndarray) and v.dtype == np.float64 else np.asarray(
         v, dtype=np.float64,
     )
-    if order is None:
+    if order is None or (is_compact_event_values(v_arr) and v_arr.shape == rel_sorted.shape):
         return rel_sorted, v_arr
     return rel_sorted, v_arr[order]
 

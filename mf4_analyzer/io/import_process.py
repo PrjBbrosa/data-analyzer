@@ -5,7 +5,7 @@ in their coordinator's worker thread; batch callers keep a synchronous API.
 """
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import fields
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
@@ -24,7 +24,7 @@ import time
 import uuid
 
 from .import_limits import (
-    HeadHdfAttempt, ImportLimits, ImportResourceError, _available_memory_bytes,
+    BlfDecodeLimits, HeadHdfAttempt, ImportLimits, ImportResourceError, _available_memory_bytes,
     clamp_resource_detail, default_limits,
     diagnostic_output_envelope, output_transfer_envelope, parse_resource_envelope,
     plan_head_hdf_attempt, worker_memory_envelope,
@@ -373,17 +373,17 @@ def assess_head_hdf_attempt(facts, limits):
                                  platform=sys.platform, monitoring_ready=monitoring_ready)
 
 
-def _require_head_hdf_headroom(required, *, stage, request_id, available, rss=None):
+def _require_headroom(required, *, stage, request_id, available, guard, rss=None):
     if available is not None and available >= required:
         return
-    kind = "head_hdf_monitor_unavailable" if available is None else "head_hdf_memory_pressure"
+    kind = f"{guard}_monitor_unavailable" if available is None else f"{guard}_memory_pressure"
     message = ("无法读取系统可用内存，已停止本次尝试" if available is None
                else "系统可用内存低于本次尝试所需余量，已停止")
     raise _resource_error(
-        ImportResourceError("HEAD HDF", resource_kind=kind, requested=available, limit=required,
+        ImportResourceError(guard, resource_kind=kind, requested=available, limit=required,
                             phase=stage, estimate_basis="live_memory").to_envelope(),
         message, stage=stage, request_id=request_id,
-        detail=f"available={available} required={required} working_set={rss}",
+        detail=f"available={available} required={required} direct_process_working_set={rss}",
     )
 
 
@@ -675,15 +675,18 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             raise _resource_error(output_transfer_envelope(phase="arguments", label="arguments"),
                                   str(exc), detail=str(exc), stage="准备读取参数",
                                   request_id=request_id) from exc
-        request = {"schema": 1, "request_id": request_id, "method": method,
-                   "path": str(path), "snapshot": snapshot,
-                   "wait_for_admission": os.name == "nt",
-                   "limits": asdict(limits), "runtime": runtime}
+        blf_guard = (method == "load_can_log" and isinstance(limits, BlfDecodeLimits)
+                     and limits.reserve_bytes > 0)
+        guard = None
+        if blf_guard:
+            guard, reserve = "blf", limits.reserve_bytes
+        elif head_hdf_attempt is not None:
+            guard, reserve = "head_hdf", head_hdf_attempt.reserve_bytes
         request_path = root / "request.json"
         stage = "启动读取进程"
         last_status = None
         status_reader = _StatusSnapshotReader(request_id)
-        last_memory_check = started if head_hdf_attempt is None else float("-inf")
+        last_memory_check = float("-inf") if guard else started
         peak_rss = 0
         lowest_available = None
         stderr_path = root / "stderr.log"
@@ -692,11 +695,19 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         if time.monotonic() - started >= limits.timeout_seconds:
             raise ImportProcessError("timeout", "等待或准备导入超过时间预算", stage=stage)
         process_started = time.monotonic()
-        if head_hdf_attempt is not None:
-            _require_head_hdf_headroom(
-                max(limits.max_memory_bytes, head_hdf_attempt.receive_bytes) + head_hdf_attempt.reserve_bytes,
-                stage=stage, request_id=request_id, available=_available_memory_bytes(),
-            )
+        if guard:
+            available = _available_memory_bytes()
+            if blf_guard:
+                limits = limits.before_start(available)
+            receive = limits.max_output_bytes if blf_guard else head_hdf_attempt.receive_bytes
+            _require_headroom(max(limits.max_memory_bytes, receive) + reserve,
+                              stage=stage, request_id=request_id, available=available, guard=guard)
+        # Parent-side monitoring metadata is not part of the worker wire protocol.
+        request = {"schema": 1, "request_id": request_id, "method": method,
+                   "path": str(path), "snapshot": snapshot,
+                   "wait_for_admission": os.name == "nt",
+                   "limits": {f.name: getattr(limits, f.name) for f in fields(ImportLimits)},
+                   "runtime": runtime}
         if ready is None:
             request_path.write_text(json.dumps(request), encoding="utf-8")
             diagnostics = resources.enter_context(stderr_path.open("wb"))
@@ -731,23 +742,23 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             if now - last_memory_check >= .25:
                 last_memory_check = now
                 rss = (_windows_working_set(proc._handle)
-                       if sys.platform == "win32" and head_hdf_attempt is not None
+                       if sys.platform == "win32" and guard
                        else _rss_bytes(proc.pid))
-                if head_hdf_attempt is not None:
+                if guard:
                     available = _available_memory_bytes()
                     if proc.poll() is not None:
                         break  # exit and outcome win over a failed working-set lookup
                     if rss is None:
                         raise _resource_error(
                             ImportResourceError(
-                                "HEAD HDF working set", resource_kind="head_hdf_monitor_unavailable",
+                                f"{guard} working set", resource_kind=f"{guard}_monitor_unavailable",
                                 phase=stage, estimate_basis="live_memory",
                             ).to_envelope(),
                             "无法读取进程工作集，已停止本次尝试", stage=stage,
                             detail=f"working_set=None available={available}", request_id=request_id,
                         )
-                    _require_head_hdf_headroom(head_hdf_attempt.reserve_bytes, stage=stage,
-                                               request_id=request_id, available=available, rss=rss)
+                    _require_headroom(reserve, stage=stage, request_id=request_id,
+                                      available=available, guard=guard, rss=rss)
                     lowest_available = (available if lowest_available is None
                                         else min(lowest_available, available))
                 peak_rss = max(peak_rss, rss or 0)
@@ -801,7 +812,10 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
                          request_id, method, path, code, proc.returncode, stage,
                          (outcome or {}).get("reader_runtime", request["runtime"]), detail)
             if peak_rss:
-                detail = f"{detail}\n已采样的工作集峰值：{peak_rss:,} bytes"
+                # A Windows venv launcher can delegate decoding to a descendant.
+                scope = ("直接子进程工作集采样峰值（不含后代进程）" if blf_guard
+                         else "已采样的工作集峰值")
+                detail = f"{detail}\n{scope}：{peak_rss:,} bytes"
             raise ImportProcessError(code, message, stage=stage, detail=detail,
                                      returncode=proc.returncode, resource=facts,
                                      request_id=request_id, detail_truncated=truncated,
@@ -824,12 +838,9 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         receive_started = time.monotonic()
         if progress_callback is not None:
             progress_callback(-1, "校验并接收读取结果")
-        if head_hdf_attempt is not None:
-            _require_head_hdf_headroom(
-                head_hdf_attempt.receive_bytes + head_hdf_attempt.reserve_bytes,
-                stage="校验并接收读取结果", request_id=request_id,
-                available=_available_memory_bytes(),
-            )
+        if guard:
+            _require_headroom(receive + reserve, stage="校验并接收读取结果",
+                              request_id=request_id, available=_available_memory_bytes(), guard=guard)
         try:
             value = read_import_result(root / "result", request_id=request_id,
                                        max_bytes=limits.max_output_bytes)

@@ -1375,7 +1375,9 @@ def test_project_restore_and_batch_dbc_use_the_resource_dialog(
     assert len(shown) == 2
     assert shown[-1]._captured_text == resource_user_text(exc)
     assert not critical
-    assert resolved == []
+    # The legacy path-list callback signals completion with None when
+    # no source resolved. A failed scan must never return a usable DBC.
+    assert resolved == [None]
 
 
 @pytest.mark.parametrize('outcome', ['success', 'error', 'cancel', 'invalidate_session'])

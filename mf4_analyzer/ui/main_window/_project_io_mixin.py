@@ -1415,6 +1415,7 @@ class ProjectIOMixin:
                    ".zfd": "load_zfd", ".mat": "load_mat"}
         method = "load_audio_video" if ext in AUDIO_VIDEO_EXTS else methods.get(ext, "load_csv")
         can_metadata = None
+        blf_limits = None
         can_source_kind = "blf" if ext == ".blf" else "canoe_asc"
         if can_log and project_can_raw:
             method = "load_can_log"
@@ -1460,7 +1461,7 @@ class ProjectIOMixin:
             chosen_identity = dbc_choice.get("candidate_identity")
             chosen_probe = (can_probe if can_probe is not None
                             else probes.get(chosen_identity or dbc_candidate_identity(dbc_paths)))
-            self._refuse_can_decode_over_budget(request, p, chosen_probe)
+            blf_limits = self._refuse_can_decode_over_budget(request, p, chosen_probe)
             method = "load_can_log"
             kwargs = {"dbc_paths": dbc_paths, "fingerprint": summary.fingerprint}
             excluded = tuple(dbc_choice.get("excluded_keys") or ())
@@ -1494,7 +1495,7 @@ class ProjectIOMixin:
             kwargs = {}
             can_metadata = None
         prepared, document = yield ImportCall(
-            method, fp, kwargs,
+            method, fp, kwargs, blf_limits=blf_limits,
             multirate_available=(ext == ".mf4" and method == "load_mf4" and not self._restoring_project),
             transform=partial(
                 self._prepare_import_result, method=method,
@@ -2147,28 +2148,26 @@ class ProjectIOMixin:
         return "retry" if box.clickedButton() is retry else "cancel"
 
     def _refuse_can_decode_over_budget(self, request, path, probe):
-        """Raise before ``load_can_log`` when the probe's estimate cannot fit.
-
-        Follow-up plan T5: the decode child would refuse the same log only
-        after rereading it. The limits are the ones this request's children
-        run under (fixed by its first call), or a fresh default. This is a
-        pre-check only; a decode it lets through still meets the child's
-        own ledger. A probe without an estimate is not refused here.
-        """
-        from ...io.import_limits import can_decode_budget_refusal, default_limits
-
-        if probe is None:
-            return
-        limits = request.limits if request.limits is not None else default_limits()
-        refusal = can_decode_budget_refusal(
-            getattr(probe, "estimated_decoded_bytes", None),
-            getattr(probe, "estimated_decode_memory_bytes", None),
-            limits,
+        """Return a one-call BLF override or refuse before rereading the log."""
+        from ...io.import_limits import (
+            BlfDecodeLimits, can_decode_budget_refusal, can_decode_required_bytes, default_limits,
         )
+
+        decoded = getattr(probe, "estimated_decoded_bytes", None)
+        memory = getattr(probe, "estimated_decode_memory_bytes", None)
+        needed = can_decode_required_bytes(decoded, memory)
+        if needed is None:
+            return None
+        base = request.limits if request.limits is not None else default_limits()
+        override = None
+        if request.automatic_limits and path.suffix.lower() == ".blf":
+            override = BlfDecodeLimits.current(base, needed_bytes=needed)
+        refusal = can_decode_budget_refusal(decoded, memory, override or base)
         if refusal is not None:
             logger.info("CAN decode refused before reading %s: needs %d B of budget, limit %d B",
                         path, refusal.requested, refusal.limit)
             raise refusal
+        return override
 
     def _offer_extension_manager_for(self, exc) -> bool:
         from .command_coordinator import extension_import_offers_manager

@@ -6,7 +6,7 @@ run on the owning GUI thread. No waiting or event-loop pumping is used here.
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 import logging
 import os
@@ -55,6 +55,7 @@ class ImportCall:
     transform: object = None
     multirate_available: bool = False
     local: object = None
+    blf_limits: object = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ class ImportRequest:
     worker_request_id: str = ""
     explicit_native: bool = False
     allow_head_hdf_attempt: bool = False
+    automatic_limits: bool = False
 
 
 class _Supervisor(QThread):
@@ -114,7 +116,8 @@ class _Supervisor(QThread):
                 from ...io.import_limits import default_limits
                 self.limits = default_limits()
             if self.head_hdf_attempt is None:
-                budget = {"limits": self.limits}
+                # Only the request baseline goes back through _RunRelay.
+                budget = {"limits": self.call.blf_limits or self.limits}
             else:
                 budget = {
                     "head_hdf_attempt": self.head_hdf_attempt,
@@ -342,7 +345,7 @@ class ImportCoordinator(QObject):
         request = ImportRequest(
             uuid4().hex, self.generation, target, factory,
             on_done=on_done, progress_callback=progress_callback, limits=limits,
-            explicit_native=bool(explicit_native),
+            explicit_native=bool(explicit_native), automatic_limits=limits is None,
             allow_head_hdf_attempt=bool(allow_head_hdf_attempt and limits is None),
         )
         self._queue.append(request)
@@ -381,6 +384,9 @@ class ImportCoordinator(QObject):
                     self._finish(request, 'cancelled', None)
                     return
                 request.limits = limits
+                if retry_call.blf_limits is not None:
+                    retry_call = replace(retry_call, blf_limits=replace(
+                        retry_call.blf_limits, timeout_seconds=limits.timeout_seconds))
                 self._start_call(request, retry_call)
                 return
             if error is not None and getattr(error, 'code', '') == 'resource_limit':
@@ -411,9 +417,31 @@ class ImportCoordinator(QObject):
                         return
                 if (not attempted_once and action == ACTION_RECHECK_RETRY
                         and self.accept_resource_recheck(request, retry_call)):
-                    self.resume_after_user_wait(request)
-                    self._start_call(request, retry_call)
-                    return
+                    if retry_call.blf_limits is not None:
+                        from ...io.import_limits import BlfDecodeLimits
+                        refreshed = BlfDecodeLimits.current(
+                            request.limits, needed_bytes=retry_call.blf_limits.needed_bytes)
+                        # An enabled recheck is a byte-based memory refusal.
+                        # Its ledger may already exceed the probe's estimate.
+                        required = max(refreshed.needed_bytes, error.resource.requested or 0)
+                        if refreshed.max_memory_bytes < required:
+                            self._present_resource_dialog(
+                                request, error, close_only=True,
+                                retry_note="重新检查后可用额度仍然不足，未再次解码。",
+                            )
+                            if not self.is_valid(request):
+                                self._finish(request, 'cancelled', None)
+                                return
+                            retry_call = None
+                        else:
+                            # The queue-time headroom check may shrink this budget.
+                            retry_call = replace(
+                                retry_call, blf_limits=replace(refreshed, needed_bytes=required),
+                            )
+                    if retry_call is not None:
+                        self.resume_after_user_wait(request)
+                        self._start_call(request, retry_call)
+                        return
                 self.resume_after_user_wait(request)
                 try:
                     error.resource_dialog_presented = True
@@ -503,7 +531,6 @@ class ImportCoordinator(QObject):
 
     def _choose_timeout_retry(self, request):
         """The previous process is already reaped; only an explicit choice retries."""
-        from dataclasses import replace
         from PyQt5.QtWidgets import QMessageBox
         from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 
@@ -545,7 +572,9 @@ class ImportCoordinator(QObject):
         }
         if entry['code'] == 'resource_limit':
             from ...io.import_limits import resource_user_text
-            entry['user_text'] = resource_user_text(exc, can_log_decode=self._last_call_decodes_can())
+            entry['user_text'] = resource_user_text(
+                exc, can_log_decode=self._last_call_decodes_can(),
+                blf_limits=self._last_call.blf_limits if self._last_call else None)
         self.failures.append(entry)
 
     def _capture_source_snapshot(self, path):
@@ -611,6 +640,7 @@ class ImportCoordinator(QObject):
         text = resource_user_text(
             error, multirate_available=bool(self._last_call and self._last_call.multirate_available),
             can_log_decode=self._last_call_decodes_can(),
+            blf_limits=self._last_call.blf_limits if self._last_call else None,
         )
         if close_only:
             actions = tuple(action for action in actions if action != ACTION_RECHECK_RETRY)
