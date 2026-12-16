@@ -538,6 +538,35 @@ def test_import_resource_dialog_folds_details_and_copies_exact_bytes(qapp):
     assert dialog.message_result.action_id == "recheck_retry"
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("key", [Qt.Key_Return, Qt.Key_Escape])
+def test_import_attempt_stays_visible_and_requires_consent(qtbot, enabled, key):
+    from mf4_analyzer.ui_kit.message_dialog import build_import_resource_dialog
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    dialog = build_import_resource_dialog(
+        host,
+        text="本次导入超过预算。",
+        detail="当前可用内存 2,303 MiB",
+        action_ids=("close", "toggle_details", "copy_diagnostics", "recheck_retry", "attempt_once"),
+        attempt_enabled=enabled,
+    )
+    dialog.show()
+    attempt = dialog.button("attempt_once")
+    assert attempt.isVisible() and attempt.isEnabled() is enabled
+    assert dialog.button("recheck_retry").isEnabled()
+    assert dialog.default_button() is dialog.escape_button() is dialog.button("close")
+    if not enabled:
+        attempt.click()
+        assert dialog.message_result is None
+    dialog.button("toggle_details").click()
+    assert dialog._detailed_label.isVisible()
+    assert attempt.isEnabled() is enabled
+    QTest.keyClick(dialog, key)
+    assert dialog.message_result.action_id == "close"
+
+
 def test_import_resource_dialog_omits_recheck_when_the_action_is_absent(qapp):
     from mf4_analyzer.ui_kit.message_dialog import build_import_resource_dialog
 

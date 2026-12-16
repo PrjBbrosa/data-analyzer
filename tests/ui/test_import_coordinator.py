@@ -1864,7 +1864,9 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
         phase=estimate.phase, estimate_basis=limits.HEAD_HDF_ESTIMATE_BASIS,
         head_hdf_memory=estimate,
     )
-    monkeypatch.setattr(limits, "default_limits", lambda: default)
+    following = limits.ImportLimits(240 * MiB, 120 * MiB)
+    attempts = []
+    monkeypatch.setattr(limits, "default_limits", lambda: following if attempts else default)
     assessed = []
 
     def assess(facts, budget):
@@ -1875,7 +1877,6 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
         )
 
     monkeypatch.setattr(process, "assess_head_hdf_attempt", assess)
-    attempts = []
     son = tuple(process.source_snapshot(first))
 
     def broker(method, path, **kwargs):
@@ -1919,7 +1920,7 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
     if choice == "view_closed":
         assert len(attempts) == 1 and recent == []
         return
-    assert attempts[-1] == ("load_csv", default, None)
+    assert attempts[-1] == ("load_csv", following, None)
     assert sum(item[2] is not None for item in attempts) == int(
         choice in ("success", "second_failure", "timeout")
     )
@@ -1938,7 +1939,9 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
 # Follow-up plan T7: a CAN decode reader warms while the scan runs
 # ---------------------------------------------------------------------------
 
-@pytest.mark.parametrize("outcome", ["accepted", "closed", "replacement", "timeout", "ordinary"])
+@pytest.mark.parametrize("outcome", [
+    "accepted", "closed", "replacement", "timeout", "ordinary", "monitor_lost", "rechecked",
+])
 def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypatch, tmp_path, outcome):
     from mf4_analyzer.io import import_limits as limits, import_process as process
     import sys
@@ -1953,11 +1956,15 @@ def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypa
                     output_bytes=45 * mib, receive_bytes=100 * mib)
     monkeypatch.setattr(limits, "default_limits", lambda: ordinary)
     monkeypatch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, (sys.platform, False, "mf4_shared"),
-                        limits.ImportMemoryCalibration(20 * mib, 20 * mib, 40 * mib, 512 * mib))
+                        limits.ImportMemoryCalibration(20 * mib, 20 * mib, 40 * mib, 512 * mib,
+                                                       staged_start=True))
+    assessments = []
 
     def assess(facts, budget, **kwargs):
+        assessments.append(budget)
         return limits.plan_import_memory_attempt(
-            facts, budget, platform=sys.platform, available=512 * mib, monitoring_ready=True, **kwargs,
+            facts, budget, platform=sys.platform, available=512 * mib,
+            monitoring_ready=outcome != "monitor_lost" or len(assessments) == 1, **kwargs,
         )
 
     monkeypatch.setattr(process, "assess_import_memory_attempt", assess, raising=False)
@@ -1989,6 +1996,9 @@ def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypa
         assert dialog.default_button() is dialog.button("close")
         if outcome == "replacement":
             source.write_bytes(b"changed after confirmation")
+        if outcome == "rechecked" and len(_shown) == 1:
+            dialog.button("recheck_retry").click()
+            return
         dialog.button("close" if outcome == "closed" else "attempt_once").click()
 
     _shown, critical = _patch_message_boxes(monkeypatch, choose)
@@ -1998,12 +2008,16 @@ def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypa
 
     assert [method for method, _limits, _attempt in calls] == [
         "load_mf4", *([] if outcome == "ordinary" else ["estimate_import_memory"]),
-        *(["load_mf4"] if outcome in {"accepted", "timeout"} else []), "load_csv",
+        *(["load_mf4"] if outcome in {"accepted", "timeout", "rechecked"} else []), "load_csv",
     ]
     assert calls[-1] == ("load_csv", ordinary, None)
-    assert recent == ([str(source), str(next_file)] if outcome in {"ordinary", "accepted"}
+    assert recent == ([str(source), str(next_file)] if outcome in {"ordinary", "accepted", "rechecked"}
                       else [str(next_file)])
     assert len(critical) == int(outcome == "timeout")
+    if outcome == "monitor_lost":
+        assert len(_shown) == 2 and "无法可靠监测" in _shown[-1]._captured_text
+    if outcome == "rechecked":
+        assert len(_shown) == 2 and len(assessments) == 3
 
 
 class _RecordingReader:

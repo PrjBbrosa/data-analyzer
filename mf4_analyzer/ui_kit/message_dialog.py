@@ -907,6 +907,7 @@ def build_import_resource_dialog(
     text: str,
     detail: str,
     action_ids: Sequence[str],
+    attempt_enabled: bool = True,
     available_rect=None,
 ) -> AppMessageDialog:
     """Resource refusal. ``action_ids`` are the only business identity."""
@@ -938,6 +939,8 @@ def build_import_resource_dialog(
         rich_text=False,
         available_rect=available_rect,
     )
+    if "attempt_once" in action_ids:
+        dialog.button("attempt_once").setEnabled(attempt_enabled)
     dialog._detailed_label.hide()
     dialog._resource_controller = _ImportResourceDialogController(dialog, str(detail or ""))
     dialog.notify_content_changed()
