@@ -57,6 +57,33 @@ def test_once_memory_budget_uses_complete_estimate_and_live_reserve(monkeypatch)
     assert limits.import_memory_format("load_mf4", "legacy.mdf") is None
 
 
+@pytest.mark.parametrize("frozen", [False, True])
+def test_windows_x64_blf_can_offer_guarded_attempt_over_default_cap(monkeypatch, frozen):
+    from mf4_analyzer.io import import_limits as limits
+
+    monkeypatch.setattr(limits, "machine", lambda: "AMD64")
+    mib = 1 << 20
+    ordinary = ImportLimits(2048 * mib, 1024 * mib)
+    estimate = dict(version=1, basis="blf", ledger_bytes=2400 * mib, worker_bytes=2240 * mib,
+                    output_bytes=1040 * mib, receive_bytes=1350 * mib)
+
+    def assess(*, available=4544 * mib, monitoring=True, minimum_ledger=2400 * mib):
+        return limits.plan_import_memory_attempt(
+            estimate, ordinary, format_key="blf", minimum_ledger=minimum_ledger,
+            platform="win32", monitoring_ready=monitoring, available=available, frozen=frozen,
+        )
+
+    decision = assess()
+    assert decision.attempt is not None
+    assert decision.attempt.limits.max_memory_bytes == 2496 * mib
+    assert decision.attempt.reserve_bytes == 2048 * mib
+    assert assess(available=4544 * mib - 1).attempt is None
+    assert assess(monitoring=False).attempt is None
+    assert assess(available=8 << 30, minimum_ledger=2560 * mib + 1).attempt is None
+    monkeypatch.setattr(limits, "machine", lambda: "ARM64")
+    assert assess().attempt is None
+
+
 @pytest.mark.parametrize("shape", [(-1,), (2**63,), (2**32, 2**32)])
 def test_bad_shapes_never_reach_allocation(shape):
     with pytest.raises((ValueError, ImportResourceError)):
@@ -442,7 +469,7 @@ def test_windows_memory_query_initializes_structure_length(monkeypatch):
         status.available_phys = 8 * 1024 ** 3
         return 1
 
-    monkeypatch.setattr(system_memory.os, "sysconf", unsupported)
+    monkeypatch.setattr(system_memory.os, "sysconf", unsupported, raising=False)
     monkeypatch.setattr(system_memory.sys, "platform", "win32")
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=SimpleNamespace(
         GlobalMemoryStatusEx=query)), raising=False)

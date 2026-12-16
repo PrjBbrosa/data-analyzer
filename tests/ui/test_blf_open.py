@@ -866,9 +866,9 @@ def _local_import_broker(monkeypatch):
 
     monkeypatch.setattr(import_coordinator, "run_import", run)
 
-@pytest.mark.parametrize("replace_dbc", [False, True])
-def test_interactive_blf_attempt_reuses_selected_dbc_and_checks_its_bytes(
-    qtbot, tmp_path, monkeypatch, replace_dbc,
+@pytest.mark.parametrize("decision", ["open", "replace_dbc", "close"])
+def test_interactive_blf_attempt_requires_consent_and_validates_selected_dbc(
+    qtbot, tmp_path, monkeypatch, decision,
 ):
     import os
     import sys
@@ -905,14 +905,14 @@ def test_interactive_blf_attempt_reuses_selected_dbc_and_checks_its_bytes(
 
     def confirm(dialog):
         dialog_bodies.append(dialog._text_label.text())
-        if replace_dbc:
+        if decision == "replace_dbc":
             before = dbc.stat()
             original = dbc.read_bytes()
             changed = original.replace(b"rpm", b"rpx")
             assert changed != original and len(changed) == len(original)
             dbc.write_bytes(changed)
             os.utime(dbc, ns=(before.st_atime_ns, before.st_mtime_ns))
-        dialog.button("attempt_once").click()
+        dialog.button("close" if decision == "close" else "attempt_once").click()
         return 0
 
     monkeypatch.setattr(import_coordinator, "run_import", broker)
@@ -924,10 +924,14 @@ def test_interactive_blf_attempt_reuses_selected_dbc_and_checks_its_bytes(
     window._open_data_paths([str(path)])
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
+    assert len(dialog_bodies) == 1 and "内存不足时会停止导入" in dialog_bodies[0]
+    if decision == "close":
+        assert calls == [("scan_can_log", None)]
+        assert not window.files and not errors
+        return
     assert [method for method, _ in calls] == ["scan_can_log", "load_can_log"]
     assert calls[0][1] is None and calls[1][1].format_key == "blf"
-    assert len(dialog_bodies) == 1 and "内存不足时会停止导入" in dialog_bodies[0]
-    if replace_dbc:
+    if decision == "replace_dbc":
         assert not window.files and len(errors) == 1 and "DBC" in errors[0][0]
     else:
         assert not errors and len(window.files) == 1

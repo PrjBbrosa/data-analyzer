@@ -326,6 +326,8 @@ class ImportMemoryCalibration:
 # monitor evidence. Source measurements must not opt a frozen runtime in.
 # See docs/analyzer/verify/2026-12-16-import-attempt-once-validation.md.
 _IMPORT_MEMORY_CALIBRATIONS: dict[tuple[str, bool, str], ImportMemoryCalibration] = {
+    ("win32", False, "blf"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "AMD64"),
+    ("win32", True, "blf"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "AMD64"),
     ("darwin", False, "blf"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "arm64"),
     ("darwin", False, "canoe_asc"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 2560 * _MIB, "arm64"),
     ("darwin", False, "mf4_shared"): ImportMemoryCalibration(128 * _MIB, 128 * _MIB, 2 * _GIB, 4 * _GIB, "arm64"),

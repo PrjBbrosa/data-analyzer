@@ -359,6 +359,7 @@ lesson by default.
 | [用实际轴栏判定滚轮位置](pyqtgraph-axis-wheel-hit-area.md) | 修改 pyqtgraph 轴栏命中区域或编写轴旁滚轮测试。 | See lesson |
 | [Preserve the BLF memory floor across retries](blf-recheck-memory-floor.md) | Updating BLF memory estimates, retries or worker admission. | See lesson |
 | [Consume each borrowed MDF fragment before advancing](mdf-fragments-consume-before-advance.md) | Assembling records across fragments from asammdf or another native reader with reusable decode buffers. | See lesson |
+| [Verify Import Eligibility in the Delivered Windows Archive](windows-verify-delivered-import-eligibility.md) | Handing off a Windows build after enabling guarded import for a format. | See lesson |
 
 ## Selection Rules
 
