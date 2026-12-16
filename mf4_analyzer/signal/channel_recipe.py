@@ -14,7 +14,7 @@ from .channel_math import ChannelMath
 from .expression import ExpressionError, check_channel_expression
 
 SINGLE_FNS = frozenset({
-    "derivative", "integral", "scale", "offset", "moving_avg", "abs",
+    "derivative", "integral", "scale", "offset", "moving_avg", "abs", "time_shift",
 })
 DUAL_FNS = frozenset({"add", "sub", "mul", "div", "max", "min"})
 _DUAL_IMPL = {
@@ -210,6 +210,8 @@ class DeriveEntry:
             return f"{self.src} × {self.param:g}"
         if self.fn == "offset":
             return f"{self.src} + {self.param:g}"
+        if self.fn == "time_shift":
+            return f"{self.src} (t {self.param:+g} s)"
         if self.fn == "moving_avg":
             return f"moving_avg({self.src}, {self.param})"
         if self.fn == "abs":
@@ -321,7 +323,7 @@ def make_single(name, unit, fn, src, param, *, axis=None, method=None,
     fn = _text(fn, "fn")
     if fn not in SINGLE_FNS:
         raise RecipeError("unrecognized", f"不支持的单通道运算: {fn}")
-    if fn in {"scale", "offset"}:
+    if fn in {"scale", "offset", "time_shift"}:
         stored = _finite_number(param)
     elif fn == "moving_avg":
         stored = _window(param)
@@ -453,6 +455,8 @@ def evaluate_derive(entry, time, lookup) -> np.ndarray:
     if not isinstance(entry, DeriveEntry):
         entry = derive_from_dict(entry)
     if entry.kind == "single":
+        if entry.fn == "time_shift":
+            raise RecipeError("time_unavailable")
         signal = _vector(lookup(entry.src))
         if entry.fn in _TIME_FNS:
             axis = _time_axis(time, signal.size)

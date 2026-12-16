@@ -1150,6 +1150,7 @@ class ProjectIOMixin:
         from PyQt5.QtCore import QSignalBlocker
         fids = []
         old_active = self._active
+        old_minimum = self.inspector.top.spin_start.minimum()
         old_limit = self.inspector.top.spin_end.maximum()
         # add_file normally activates each row. Suppress those partial-source
         # projections until every logical group and navigator row exists.
@@ -1185,7 +1186,7 @@ class ProjectIOMixin:
                 if old_active in self.files:
                     self.navigator.set_active(old_active)
                 self._active = old_active
-                self.inspector.top.set_range_limits(0, old_limit)
+                self.inspector.top.set_range_limits(old_minimum, old_limit)
                 self._refresh_channel_dependent_controls()
                 self._update_info()
                 raise
@@ -1218,19 +1219,20 @@ class ProjectIOMixin:
                 )
                 if callable(apply_audio_default):
                     apply_audio_default((fid, signal_channels[0]))
-        if getattr(fd, "is_native", False):
+        source_lo = 0.0
+        if getattr(fd, "is_native", False) or getattr(fd, "logical_channels", None):
             from ..time_xaxis import acquisition_span
 
             span = acquisition_span(fd)
-            source_hi = None if span is None else span[1]
+            source_lo, source_hi = (0.0, None) if span is None else span
         elif fd.time_array is not None and len(fd.time_array):
             source_hi = fd.time_array[-1]
         else:
             source_hi = None
         if source_hi is not None:
+            current_lo = self.inspector.top.spin_start.minimum()
             current_hi = self.inspector.top.spin_end.maximum()
-            new_hi = max(current_hi, source_hi)
-            self.inspector.top.set_range_limits(0, new_hi)
+            self.inspector.top.set_range_limits(min(current_lo, source_lo), max(current_hi, source_hi))
             # Expanding limits is required so a longer source can display.
             # Do not write spin values: that leaked the first file's last
             # timestamp into analysis compute boxes (R1). Time-domain still
@@ -3411,6 +3413,8 @@ class ProjectIOMixin:
             self.navigator.channel_list.project_channel_order(
                 fid, self.navigator_order.channel_order(fid)
             )
+        if any(getattr(self.files[fid], "logical_channels", None) for fid in fid_map.values()):
+            self._update_time_source_range_limits()
         refresh_chip = getattr(self, "_refresh_time_axis_provenance_chips", None)
         if callable(refresh_chip):
             refresh_chip()

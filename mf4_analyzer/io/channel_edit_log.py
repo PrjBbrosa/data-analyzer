@@ -33,6 +33,8 @@ REASON_TEXT = {
     "name_taken": "输出名已被占用",
     "length_mismatch": "长度不符",
     "time_unavailable": "时间轴不可用",
+    "time_shift_precision": "平移量超出时间轴精度，无法保留采样点。请减小偏移量",
+    "independent_clock": "通道时间轴不同。请选择同一时间轴的通道",
     "non_numeric": "非数值输入",
     "expression_error": "表达式错误",
     "expression_all_invalid": "表达式结果全部无效",
@@ -87,6 +89,9 @@ def _assign(fd, name, values, unit):
 
 
 def _drop(fd, name):
+    catalog = getattr(fd, "logical_channels", None)
+    if catalog is not None:
+        catalog.pop(name, None)
     if name in _columns(fd.data):
         fd.data = fd.data.drop(columns=[name])
     channels = getattr(fd, "channels", None)
@@ -242,52 +247,36 @@ def _ensure_catalog(fd):
     return fd.logical_channels, fd.logical_hidden
 
 
-def _segment_count(series) -> int:
-    return len(tuple(getattr(series, "segments", ()) or ()))
-
-
-def _invalid_mask(series):
-    validity = getattr(series, "validity", None)
-    if validity is None:
-        return None
-    return np.asarray(validity, dtype=bool)
-
-
 def _too_wide_integer(values) -> bool:
     from ..signal.numeric_precision import integers_exact_in_float64
     return not integers_exact_in_float64(values)
 
 
-def _native_series(fd, name, representation, segment, staged):
-    from .signal_access import SignalAccessError, read_signal
+def read_derive_input(fd, name, representation="physical", segment=None, *,
+                      staged=None, table_staged=None):
+    from .signal_access import (
+        SignalAccessError, read_logical_channel, read_signal, read_table_column,
+    )
 
     try:
         if staged and name in staged:
-            from .signal_access import read_logical_channel
-            record = staged[name]
-            if not isinstance(record, dict) or "time" not in record:
-                raise RecipeError("time_unavailable")
-            series = read_logical_channel(record, segment=segment, representation=representation)
-        else:
-            series = read_signal(
-                fd, name, representation=representation or "physical", segment=segment,
-            )
+            return read_logical_channel(staged[name], segment=segment, representation=representation)
+        if table_staged and name in table_staged:
+            values, unit = table_staged[name]
+            return read_table_column(fd, name, values, unit, segment=segment,
+                                     representation=representation)
+        return read_signal(fd, name, representation=representation, segment=segment)
     except SignalAccessError as exc:
         if "segment" in str(exc):
             raise RecipeError("known_gap", str(exc)) from exc
         raise RecipeError("missing_input", str(exc)) from exc
-    values = series.values
-    if _too_wide_integer(values):
+
+def _native_series(fd, name, representation, segment, staged, table_staged=None):
+    series = read_derive_input(fd, name, representation, segment, staged=staged,
+                               table_staged=table_staged)
+    if _too_wide_integer(series.values):
         raise RecipeError("integer_precision")
-    return series, _invalid_mask(series), _segment_count(series), series.public_name
-
-
-def _axis_of(fd, name, staged):
-    if staged and name in staged:
-        return staged[name]["axis_id"]
-    if name in fd.logical_channels:
-        return fd.logical_channels[name]["axis_id"]
-    return fd.native_store.channel(name).axis_id
+    return series
 
 
 def _validate_native_intent(store, entry):
@@ -325,7 +314,7 @@ def prepare_native_cross_clock(fd, entry, staged=None):
     if not entry.source_revision:
         raise RecipeError("alignment_unfrozen")
     inputs = tuple(
-        _native_series(fd, name, representation, None, staged)[0]
+        _native_series(fd, name, representation, None, staged)
         for name, representation in zip((entry.a, entry.b), intent.representations, strict=True)
     )
     if tuple(series.axis_id for series in inputs) != intent.input_axes:
@@ -359,7 +348,63 @@ def _evaluate_cross_clock(fd, entry, staged):
     )
 
 
-def evaluate_native_channel(fd, entry, staged=None):
+def _shift_time(fd, entry, staged, table_staged):
+    first = read_derive_input(fd, entry.src, entry.representation or "physical",
+                              entry.segment, staged=staged, table_staged=table_staged)
+    if first.sampling.axis_kind != "time" or not first.time.size:
+        raise RecipeError("time_unavailable")
+    if first.values.dtype.kind not in "biuf":
+        raise RecipeError("non_numeric")
+    if first.time.size * np.dtype(float).itemsize > _native_derive_budget(fd, staged):
+        raise RecipeError("byte_limit")
+    with np.errstate(over="ignore", invalid="ignore"):
+        time = np.add(first.time, entry.param, dtype=np.float64)
+    # Preserve recorded breaks as well as monotonic runs. Translating a very
+    # large offset must not collapse distinct timestamps or overflow a clock.
+    resolved = entry.param == 0
+    for start in range(0, time.size, 65536):
+        stop = min(start + 65536, time.size)
+        original = first.time[max(0, start - 1):stop]
+        shifted = time[max(0, start - 1):stop]
+        if (not np.array_equal(np.isfinite(original), np.isfinite(shifted)) or
+            np.any((original[1:] > original[:-1]) != (shifted[1:] > shifted[:-1])) or
+            np.any((original[1:] < original[:-1]) != (shifted[1:] < shifted[:-1]))):
+            raise RecipeError("time_shift_precision")
+        resolved = resolved or bool(np.any(np.isfinite(original) & (shifted != original)))
+    if not resolved or not any(not s.has_nonfinite_time for s in first.segments):
+        raise RecipeError("time_shift_precision")
+    time.setflags(write=False)
+    values = first.values.view()
+    values.setflags(write=False)
+    validity = first.validity
+    if validity is not None:
+        validity = validity.view()
+        validity.setflags(write=False)
+    axis_basis = f"{first.axis_id}:{entry.segment}:{float(entry.param).hex()}"
+    axis_id = "shift:" + hashlib.sha256(axis_basis.encode()).hexdigest()[:24]
+    payload = {"recipe": entry.to_dict(), "input": first.revision, "axis": axis_id}
+    revision = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    segments = first.segments
+    if entry.segment is not None:
+        from dataclasses import replace
+        base = first.index_start or 0
+        segments = tuple(replace(segment, start=segment.start - base, stop=segment.stop - base)
+                         for segment in segments)
+    source_record = (staged or {}).get(entry.src) or fd.logical_channels.get(entry.src)
+    if source_record is not None:
+        origin = source_record.get("sample_origin")
+    else:
+        origin = fd.sample_origin_for(entry.src)
+    if entry.segment is not None or (origin is not None and origin.kind == "all"):
+        origin = None
+    return dict(time=time, values=values, validity=validity, segments=segments,
+                unit=entry.unit, sampling=first.sampling, axis_id=axis_id,
+                representation=first.representation, revision=revision,
+                physical_key=("derived", entry.name), public_name=entry.name,
+                source_id=first.source_id, sample_origin=origin)
+
+
+def evaluate_native_channel(fd, entry, staged=None, *, table_staged=None):
     """Return one complete, immutable recipe result, for staging or replay."""
     from ..signal.channel_recipe import derive_from_dict
     from .native_signal_store import build_segments
@@ -370,25 +415,30 @@ def evaluate_native_channel(fd, entry, staged=None):
     if entry.cross_clock is not None:
         return _evaluate_cross_clock(fd, entry, staged)
     store = fd.native_store
-    _validate_native_intent(store, entry)
+    if store is not None:
+        _validate_native_intent(store, entry)
+    if entry.fn == "time_shift":
+        return _shift_time(fd, entry, staged, table_staged)
     representation = entry.representation or "physical"
     names = list(dict.fromkeys(entry.inputs()))
     if not names:
         raise RecipeError("time_unavailable")
-    inputs = {name: _native_series(fd, name, representation, entry.segment, staged)[0]
+    inputs = {name: _native_series(fd, name, representation, entry.segment, staged, table_staged)
               for name in names}
     first = inputs[names[0]]
-    axis_id = _axis_of(fd, names[0], staged)
+    axis_id = first.axis_id
     if entry.kind != "single":
         if entry.method not in {None, "direct"}:
             raise RecipeError("alignment_unfrozen")
-        if entry.method != "direct" or any(_axis_of(fd, name, staged) != axis_id for name in names):
+        if store is not None and (entry.method != "direct" or any(
+            series.axis_id != axis_id for series in inputs.values()
+        )):
             raise RecipeError("cross_clock")
     for series in inputs.values():
-        if series.values.ndim != 1 or series.values.shape != first.time.shape:
+        if series.values.ndim != 1 or series.values.shape != series.time.shape:
             raise RecipeError("length_mismatch")
-        if not np.array_equal(series.time, first.time):
-            raise RecipeError("cross_clock")
+        if series is not first and not np.array_equal(series.time, first.time):
+            raise RecipeError("cross_clock" if store is not None else "independent_clock")
     # Reuse the native prepare admission policy before recipe copies. Existing
     # applied/staged results consume the same bounded working-set allowance.
     retained = {id(record[key]): record[key].nbytes
@@ -433,7 +483,7 @@ def evaluate_native_channel(fd, entry, staged=None):
                 segments=build_segments(first.time), unit=entry.unit, axis_id=axis_id,
                 representation=representation, sampling=first.sampling, revision=revision,
                 physical_key=("derived", entry.name), public_name=entry.name,
-                source_id=store.source_id)
+                source_id=first.source_id)
 
 
 def evaluate_native_entry(fd, entry, staged=None):
@@ -557,7 +607,8 @@ def replay(fd, entries) -> list:
             logger.warning("channel edit skipped: %s (%s)", name, reason)
             results.append(ReplayResult("skipped", reason, name, entry))
             continue
-        if name in _columns(fd.data):
+        catalog = getattr(fd, "logical_channels", None)
+        if name in _columns(fd.data) or (catalog is not None and name in catalog):
             skipped_outputs.add(name)
             # A loader column still occupying the name is not the same conflict
             # as a column this replay already deleted and then created.
@@ -573,21 +624,30 @@ def replay(fd, entries) -> list:
         try:
             if entry.cross_clock is not None:
                 raise RecipeError("cross_clock")
-            values = evaluate_derive(entry, getattr(fd, "time_array", None), lambda key: _lookup(fd, key))
+            independent = entry.fn == "time_shift" or any(
+                name in (catalog or {}) for name in entry.inputs()
+            )
+            if independent:
+                record = evaluate_native_channel(fd, entry)
+            else:
+                values = evaluate_derive(entry, getattr(fd, "time_array", None), lambda key: _lookup(fd, key))
         except RecipeError as exc:
             skipped_outputs.add(name)
             reason = _reason(exc.code, str(exc) if exc.code == "expression_error" else "")
             logger.warning("channel edit skipped: %s (%s)", name, reason)
             results.append(ReplayResult("skipped", reason, name, entry))
             continue
-        width = len(fd.data)
-        if values.size != width:
+        if not independent and values.size != len(fd.data):
             skipped_outputs.add(name)
             reason = _reason("length_mismatch")
             logger.warning("channel edit skipped: %s (%s)", name, reason)
             results.append(ReplayResult("skipped", reason, name, entry))
             continue
-        _assign(fd, name, values, entry.unit)
+        if independent:
+            catalog[name] = record
+            fd.channel_units[name] = entry.unit
+        else:
+            _assign(fd, name, values, entry.unit)
         _ephemeral(fd).discard(name)
         created.add(name)
         # A later generation of this name can recover independently of the

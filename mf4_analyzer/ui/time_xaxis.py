@@ -331,7 +331,8 @@ def resolve_custom_xaxis(
         )
     x_fid = target_fid if spec.resolver == PER_SOURCE_NAME else spec.source_fid
     x_source = files.get(str(x_fid)) if x_fid is not None else None
-    if _is_native_file(target_source) or _is_native_file(x_source):
+    from ..io.signal_access import has_independent_time
+    if has_independent_time(target_source, target_channel) or has_independent_time(x_source, x_channel):
         return _resolve_native_custom_x(
             target_fid=target_fid,
             target_channel=target_channel,
@@ -472,22 +473,10 @@ def apply_unit_cohort(
     return tuple(output)
 
 
-def _is_native_file(source) -> bool:
-    return getattr(source, "native_store", None) is not None
-
-
-def _axis_id(source, channel: str):
-    metadata = (getattr(source, "channel_metadata", None) or {}).get(channel) or {}
-    if not isinstance(metadata, Mapping):
-        return None
-    axis_id = metadata.get("axis_id")
-    return str(axis_id) if axis_id else None
-
-
-def _times_prove_relationship(y_series, x_series, y_source, x_source, y_name, x_name) -> bool:
+def _times_prove_relationship(y_series, x_series, y_source, x_source) -> bool:
     """Same clock, or pointwise-equal timestamps. Equal length is not proof."""
-    y_axis = _axis_id(y_source, y_name)
-    x_axis = _axis_id(x_source, x_name)
+    y_axis = y_series.axis_id
+    x_axis = x_series.axis_id
     if y_source is x_source and y_axis and y_axis == x_axis:
         return True
     y_time = np.asarray(y_series.time)
@@ -564,7 +553,7 @@ def _resolve_native_custom_x(
             unit=unit,
         )
     if not _times_prove_relationship(
-        y_series, x_series, target_source, x_source, target_channel, x_channel,
+        y_series, x_series, target_source, x_source,
     ):
         return _failed_resolution(
             code="time_relationship_required",
@@ -908,34 +897,52 @@ def acquisition_span(file_data):
     """Union of locatable time clocks. Non-time axes are not converted into seconds."""
     store = getattr(file_data, "native_store", None)
     if store is None:
-        time_axis = getattr(file_data, "time_array", None)
-        if time_axis is None or len(time_axis) == 0:
-            return None
-        array = np.asarray(time_axis, dtype=float)
-        finite = array[np.isfinite(array)]
-        if finite.size == 0:
-            return None
-        return (float(finite[0]), float(finite[-1]))
-    lo = None
-    hi = None
-    for axis_id in store.axis_ids():
-        axis = store.axis(axis_id)
-        if str(axis.sampling.axis_kind) != "time":
-            continue
-        array = np.asarray(axis.values)
-        if array.size == 0 or array.dtype.kind not in "biufc":
-            continue
-        finite_mask = np.isfinite(array)
-        if not bool(np.any(finite_mask)):
-            continue
-        finite = array[finite_mask]
-        axis_lo = float(np.min(finite))
-        axis_hi = float(np.max(finite))
-        lo = axis_lo if lo is None else min(lo, axis_lo)
-        hi = axis_hi if hi is None else max(hi, axis_hi)
-    if lo is None or hi is None:
+        span = _table_time_span(file_data)
+        spans = [] if span is None else [span]
+    else:
+        spans = []
+        for axis_id in store.axis_ids():
+            axis = store.axis(axis_id)
+            if axis.sampling.axis_kind == "time":
+                span = _segment_time_span(axis.values, axis.segments)
+                if span is not None:
+                    spans.append(span)
+    for record in (getattr(file_data, "logical_channels", None) or {}).values():
+        if record["sampling"].axis_kind == "time":
+            span = _segment_time_span(record["time"], record["segments"])
+            if span is not None:
+                spans.append(span)
+    if not spans:
         return None
-    return (lo, hi)
+    return min(span[0] for span in spans), max(span[1] for span in spans)
+
+
+def _segment_time_span(time, segments):
+    endpoints = [(float(time[segment.start]), float(time[segment.stop - 1]))
+                 for segment in segments if not segment.has_nonfinite_time]
+    if not endpoints:
+        return None
+    return min(pair[0] for pair in endpoints), max(pair[1] for pair in endpoints)
+
+
+def _table_time_span(file_data):
+    time = getattr(file_data, "time_array", None)
+    if time is None or len(time) == 0:
+        return None
+    first, last = float(time[0]), float(time[-1])
+    if np.isfinite(first) and np.isfinite(last):
+        return first, last
+    finite = np.asarray(time)[np.isfinite(time)]
+    return (float(finite[0]), float(finite[-1])) if finite.size else None
+
+
+def channel_time_span(file_data, channel):
+    record = (getattr(file_data, "logical_channels", None) or {}).get(channel)
+    if record is not None:
+        return _segment_time_span(record["time"], record["segments"])
+    if getattr(file_data, "native_store", None) is not None:
+        return acquisition_span(file_data)
+    return _table_time_span(file_data)
 
 
 def native_catalog_line(file_data) -> str:
@@ -966,6 +973,9 @@ def native_catalog_line(file_data) -> str:
 
 def channel_sample_count(file_data, channel=None):
     """Precomputed native count, or the legacy table length. Never scans values."""
+    record = (getattr(file_data, "logical_channels", None) or {}).get(channel)
+    if record is not None:
+        return int(record["time"].size)
     store = getattr(file_data, "native_store", None)
     if store is not None:
         counts = store.sample_counts()

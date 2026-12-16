@@ -31,6 +31,76 @@ def _fd():
     )
 
 
+@pytest.mark.parametrize("shift", [-0.025, 0.025])
+def test_time_shift_replays_on_independent_axis_for_default_import(shift):
+    from mf4_analyzer.io.signal_access import TimeSpan, read_signal
+
+    fd = _fd()
+    source = read_signal(fd, "speed")
+    entry = make_single("shifted", "rpm", "time_shift", "speed", shift)
+    result, = replay(fd, [entry.to_dict()])
+    assert result.applied, result.reason
+    assert "shifted" in fd.get_signal_channels()
+    shifted = read_signal(fd, "shifted")
+    np.testing.assert_array_equal(shifted.time, source.time + shift)
+    np.testing.assert_array_equal(shifted.values, source.values)
+    np.testing.assert_array_equal(read_signal(fd, "speed").time, source.time)
+    assert shifted.axis_id != source.axis_id
+    window = TimeSpan(shifted.time[1], shifted.time[2])
+    np.testing.assert_array_equal(read_signal(fd, "shifted", span=window).values, [1, 3])
+
+
+def test_shifted_frf_pairs_matching_timestamps_and_rejects_fractional_clock():
+    from mf4_analyzer.analysis_signal_prepare import prepare_native_frf_pair
+
+    fd = _fd()
+    entries = [make_single("one_sample", "rpm", "time_shift", "speed", 0.1),
+               make_single("fractional", "rpm", "time_shift", "speed", 0.025)]
+    assert all(result.applied for result in replay(fd, entries))
+    pair = prepare_native_frf_pair(fd, "speed", fd, "one_sample")
+    assert pair.status == "ready", pair.reason
+    np.testing.assert_allclose(pair.left.time, pair.right.time, atol=1e-14)
+    np.testing.assert_array_equal(pair.left.values, [1., 3., 6.])
+    np.testing.assert_array_equal(pair.right.values, [0., 1., 3.])
+    fractional = prepare_native_frf_pair(fd, "speed", fd, "fractional")
+    assert fractional.status == "unsupported"
+    assert "分数延时" in fractional.reason
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_time_shift_translates_mf4_without_resampling(tmp_path, native):
+    from mf4_analyzer.io.loader import DataLoader
+    from mf4_analyzer.io.signal_access import read_signal
+    from mf4_analyzer.io.source_adapters import SourceAdapterRegistry
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    path = write_signal_groups_mf4(tmp_path / "shift.mf4", [
+        [("fast", np.arange(12.), np.arange(12.) / 10)],
+        [("slow", np.array([3., 7., 15.]), np.array([0.005, 0.405, 0.805]))],
+    ])
+    if native:
+        fd = DataLoader.load_mf4_native(str(path))
+    else:
+        adapter = SourceAdapterRegistry.default().adapter_for(str(path))
+        fd = adapter.load_sources(str(path))[0].file_data
+    try:
+        original = read_signal(fd, "slow")
+        origin = fd.sample_origin_for("slow")
+        result, = replay(fd, [make_single("shifted", "", "time_shift", "slow", 0.0125)])
+        assert result.applied, result.reason
+        shifted = read_signal(fd, "shifted")
+        np.testing.assert_array_equal(shifted.time, original.time + 0.0125)
+        np.testing.assert_array_equal(shifted.values, original.values)
+        assert shifted.segments == original.segments
+        assert shifted.sampling == original.sampling
+        assert not shifted.values.flags.writeable
+        if not native:
+            assert origin is not None and origin.kind == "slots"
+            assert fd.sample_origin_for("shifted") is origin
+    finally:
+        fd.close_source()
+
+
 @pytest.mark.parametrize("grid,step,time,values", [
     ("a", None, [0, .5, 1, 1.5, 2], [2, 3, 10, 11, 16]),
     ("b", None, [0, 1, 2], [2, 10, 16]),

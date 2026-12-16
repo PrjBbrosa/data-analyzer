@@ -844,10 +844,9 @@ def _export_source(source):
 
     if isinstance(source, NativeSignalStore):
         source = FileData.from_native_store("native-export", source)
-    store = getattr(source, "native_store", None)
-    if store is None:
-        raise NativeExportError("原始采样导出需要 native 来源")
-    return source, store, read_signal
+    if getattr(source, "native_store", None) is None and not isinstance(source, FileData):
+        raise NativeExportError("采样导出需要已加载的数据来源")
+    return source, read_signal
 
 
 def _cell_text(value) -> str:
@@ -898,15 +897,15 @@ def _series_rows(source, read_signal, channels=None, staged=None, span=None):
     store = source.native_store
     rows = []
     grouped = {}
-    from .io.signal_access import read_logical_channel, SignalAccessError
-    for name in store.public_names() if channels is None else channels:
+    from .io.signal_access import SignalAccessError
+    if channels is None:
+        if store is None:
+            raise NativeExportError("请明确选择要导出的通道")
+        channels = [name for name in store.public_names()
+                    if store.channel(name).support_status == "numeric"]
+    for name in channels:
         try:
-            if staged and name in staged:
-                series = read_logical_channel(staged[name])
-            else:
-                if channels is None and store.channel(name).support_status != "numeric":
-                    continue
-                series = read_signal(source, name, representation="physical", span=span)
+            series = read_signal(source, name, representation="physical", span=span, staged=staged)
         except SignalAccessError as exc:
             raise NativeExportError(str(exc)) from exc
         grouped.setdefault(series.axis_id, []).append((name, series))
@@ -917,8 +916,10 @@ def _series_rows(source, read_signal, channels=None, staged=None, span=None):
             records = np.arange(int(series.index_start), int(series.index_start) + len(series.time))
         else:
             records = np.arange(len(series.time))
+        numeric = series.values.dtype.kind in "biufc"
         for index, (time, value) in enumerate(zip(series.time, series.values)):
-            invalid = validity is not None and bool(validity[index])
+            missing = not np.isfinite(value) if numeric else pd.isna(value)
+            invalid = (validity is not None and bool(validity[index])) or bool(missing)
             record = int(records[index])
             rows.append({
                 "channel": name,
@@ -1064,7 +1065,7 @@ def export_native_samples(source, path, *, layout="long", grid=None, channels=No
     target = Path(path)
     if target.suffix.lower() in {".png", ".pdf", ".svg"}:
         raise NativeExportError("PNG/PDF 维持原来的渲染导出，不能当作原始数值表")
-    file_data, _store, read_signal = _export_source(source)
+    file_data, read_signal = _export_source(source)
     rows, grouped = _series_rows(file_data, read_signal, channels, staged, span)
     layout = str(layout or "long")
     if layout == "uniform":

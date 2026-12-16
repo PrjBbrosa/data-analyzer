@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, QSignalBlocker, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPalette
 
 from ...io.channel_edit_log import (
@@ -34,6 +34,7 @@ from ...io.channel_edit_log import (
     ChannelEditLog,
     evaluate_native_channel,
     prepare_native_cross_clock,
+    read_derive_input,
 )
 from ...signal.channel_recipe import (
     CrossClockIntent,
@@ -66,8 +67,8 @@ from ...ui_kit.themes.active import DIALOG_COLORS, SURFACE_COLORS
 EXPR_TOOLTIP = help_tooltip_text()
 PARAM_TOOLTIP = param_help_tooltip_text()
 EXPR_HELP_HINT = "点 ? 打开可拖动的帮助卡片"
-_SINGLE_FNS = ("derivative", "integral", "scale", "offset", "moving_avg", "abs")
-_SINGLE_PREFIXES = ("d_dt_", "int_", "scaled_", "offset_", "mavg_", "abs_")
+_SINGLE_FNS = ("derivative", "integral", "scale", "offset", "moving_avg", "abs", "time_shift")
+_SINGLE_PREFIXES = ("d_dt_", "int_", "scaled_", "offset_", "mavg_", "abs_", "shifted_")
 _DUAL_FNS = ("add", "sub", "mul", "div", "max", "min")
 
 
@@ -86,6 +87,7 @@ class ChannelEditorDialog(QDialog):
     # primary #1769e0).
     # fid, channels, include_time, use_range, format ("excel" | "wwt")
     export_requested = pyqtSignal(str, list, bool, bool, str)
+    staged_export_requested = pyqtSignal(str, list, bool, bool, str, object)
     INPUT_WIDTH = 178
     PANEL_WIDTH = 336
     # Last entry of the 双通道运算 op combo — free-form expression over A/B/t.
@@ -167,7 +169,9 @@ class ChannelEditorDialog(QDialog):
         gl.addWidget(self.combo_src, 0, 1)
         gl.addWidget(QLabel("运算"), 1, 0)
         self.combo_op = QComboBox()
-        self.combo_op.addItems(["d/dt", "∫dt", "× 系数", "+ 偏移", "滑动平均", "|x| 绝对值"])
+        self.combo_op.addItems([
+            "d/dt", "∫dt", "× 系数", "数值偏移（Y）", "滑动平均", "|x| 绝对值", "时间平移（X）",
+        ])
         self.combo_op.currentIndexChanged.connect(self._sync_single_param_row)
         self._narrow(self.combo_op)
         gl.addWidget(self.combo_op, 1, 1)
@@ -433,6 +437,7 @@ class ChannelEditorDialog(QDialog):
         self.btn_export.setObjectName("channelCreateBtn")
         self.btn_export.setProperty("role", "secondary")
         self.btn_export.clicked.connect(self._on_export_clicked)
+        self.list_export.itemChanged.connect(self._sync_export_format_ui)
         action_row.addWidget(self.btn_export, 0, Qt.AlignLeft)
         action_row.addStretch(1)
         self.btn_delete = QPushButton("🗑 删除选中通道")
@@ -579,6 +584,7 @@ class ChannelEditorDialog(QDialog):
         self.list_export.clear()
         for ch in chs:
             self._append_export_item(ch, checked=True)
+        self._sync_export_format_ui()
         self.lbl.setText("新增: 0")
         self._alignment_inputs = ()
         self.combo_grid.setCurrentIndex(0)
@@ -636,25 +642,41 @@ class ChannelEditorDialog(QDialog):
             item.setHidden(not (matches_text and matches_selected))
 
     def _export_check_all(self):
-        for item in self._iter_export_items(visible_only=True):
-            item.setCheckState(Qt.Checked)
+        with QSignalBlocker(self.list_export):
+            for item in self._iter_export_items(visible_only=True):
+                item.setCheckState(Qt.Checked)
         self._apply_export_filters()
+        self._sync_export_format_ui()
 
     def _export_check_none(self):
-        for item in self._iter_export_items(visible_only=True):
-            item.setCheckState(Qt.Unchecked)
+        with QSignalBlocker(self.list_export):
+            for item in self._iter_export_items(visible_only=True):
+                item.setCheckState(Qt.Unchecked)
         self._apply_export_filters()
+        self._sync_export_format_ui()
 
     def _export_check_invert(self):
-        for item in self._iter_export_items(visible_only=True):
-            item.setCheckState(
-                Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked
-            )
+        with QSignalBlocker(self.list_export):
+            for item in self._iter_export_items(visible_only=True):
+                item.setCheckState(
+                    Qt.Unchecked if item.checkState() == Qt.Checked else Qt.Checked
+                )
         self._apply_export_filters()
+        self._sync_export_format_ui()
 
     def _export_format(self) -> str:
         data = self.combo_export_format.currentData()
         return str(data or "excel")
+
+    def _checked_export_channels(self):
+        return [item.text() for item in self._iter_export_items() if item.checkState() == Qt.Checked]
+
+    def _exports_independent_time(self, channels):
+        native = self._is_native_file()
+        return any(
+            record is not None and (not native or record["axis_id"].startswith("shift:"))
+            for record in (self._independent_record(name) for name in channels)
+        )
 
     def _sync_export_format_ui(self, *_args):
         fmt = self._export_format()
@@ -672,20 +694,27 @@ class ChannelEditorDialog(QDialog):
             )
         else:
             self.btn_export.setText("导出 Excel")
-            self.chk_export_time.setEnabled(True)
-            self.chk_export_time.setText("包含时间列")
+            mandatory = self._exports_independent_time(self._checked_export_channels())
+            if mandatory:
+                self.chk_export_time.setChecked(True)
+            self.chk_export_time.setEnabled(not mandatory)
+            self.chk_export_time.setText("包含时间列（必需）" if mandatory else "包含时间列")
             self.chk_export_range.setToolTip("")
 
     def _on_export_clicked(self):
         if self.current_fid is None:
             return
-        channels = [
-            item.text()
-            for item in self._iter_export_items()
-            if item.checkState() == Qt.Checked
-        ]
+        channels = self._checked_export_channels()
         if not channels:
             QMessageBox.information(self, "导出", "请先勾选要导出的通道。")
+            return
+        if self._exports_independent_time(channels):
+            staged = {name: self._native_staged.get(name, self.new_channels[name])
+                      for name in channels if name in self.new_channels}
+            self.staged_export_requested.emit(
+                self.current_fid, channels, self.chk_export_time.isChecked(),
+                self.chk_export_range.isChecked(), self._export_format(), staged,
+            )
             return
         if self._is_native_file():
             self._export_native_channels(channels)
@@ -710,7 +739,7 @@ class ChannelEditorDialog(QDialog):
             0: ("参数", "导数不使用参数", False, None),
             1: ("参数", "积分不使用参数", False, None),
             2: ("系数", "整体乘以该系数（换单位等）", True, 1.0),
-            3: ("偏移", "整体加上该偏移（零点对齐）", True, 0.0),
+            3: ("Y 偏移", "给每个样值加上该偏移（零点对齐）", True, 0.0),
             4: (
                 "窗长",
                 "滑动平均窗口的样点数（≥ 3，取整）。"
@@ -719,6 +748,7 @@ class ChannelEditorDialog(QDialog):
                 50.0,
             ),
             5: ("参数", "绝对值不使用参数", False, None),
+            6: ("偏移 (ms)", "正值向右移，负值向左移。1 ms = 0.001 s。", True, 0.0),
         }
         label, tip, enabled, default = specs.get(
             op, ("参数", "", False, None)
@@ -726,6 +756,7 @@ class ChannelEditorDialog(QDialog):
         self.lbl_param.setText(label)
         self.lbl_param.setToolTip(tip)
         self.spin_p.setToolTip(tip)
+        self.spin_p.setDecimals(6 if op == 6 else 2)
         self.spin_p.setEnabled(enabled)
         if enabled and default is not None:
             # Seed a sensible default when entering a param-using op so the
@@ -778,14 +809,14 @@ class ChannelEditorDialog(QDialog):
         """True only for a name that already belongs to the file, not a staged derive."""
         if self._is_native_file():
             return name in set(self.fd.get_signal_channels())
-        return name in self.fd.data.columns or name in self.fd.channels
+        return name in self.fd.data.columns or name in self.fd.channels or name in self.fd.logical_channels
 
     def _column_exists(self, name) -> bool:
         if name in self.new_channels:
             return True
         if self._is_native_file():
             return name in set(self.fd.get_signal_channels())
-        return name in self.fd.data.columns
+        return name in self.fd.data.columns or name in self.fd.logical_channels
 
     def _drop_combo_names(self, names):
         drop = {str(name) for name in names}
@@ -817,20 +848,18 @@ class ChannelEditorDialog(QDialog):
         param = None
         if fn in {"scale", "offset"}:
             param = float(p)
+        elif fn == "time_shift":
+            param = p / 1000.0
         elif fn == "moving_avg":
             param = max(int(p), 3)
         name = self._unique_name(f"{_SINGLE_PREFIXES[op]}{src}")
         try:
+            options = {}
             if self._is_native_file():
-                entry = make_single(
-                    name, self._unit_of(src), fn, src, param,
-                    axis="inherit", representation="physical",
-                    source_revision=self.fd.native_store.revision,
-                )
-                values = self._evaluate_native(entry)
-            else:
-                entry = make_single(name, self._unit_of(src), fn, src, param)
-                values = evaluate_derive(entry, self.fd.time_array, self._channel_signal)
+                options = dict(axis="inherit", representation="physical",
+                               source_revision=self.fd.native_store.revision)
+            entry = make_single(name, self._unit_of(src), fn, src, param, **options)
+            values = self._evaluate_entry(entry)
         except RecipeError as exc:
             QMessageBox.critical(self, "错误", _recipe_error_text(exc))
             return
@@ -884,7 +913,7 @@ class ChannelEditorDialog(QDialog):
 
     def _channel_signal(self, name):
         """Signal for a channel name, including ones staged in this session."""
-        if self._is_native_file():
+        if self._is_native_file() or self._independent_record(name) is not None:
             from ...io.signal_access import read_logical_channel, read_signal
             from ...signal.numeric_precision import integers_exact_in_float64
             series = (read_logical_channel(self._native_staged[name])
@@ -913,9 +942,21 @@ class ChannelEditorDialog(QDialog):
         return name
 
     def _evaluate_native(self, entry):
-        record = evaluate_native_channel(self.fd, entry, staged=self._native_staged)
+        record = evaluate_native_channel(self.fd, entry, staged=self._native_staged,
+                                         table_staged=self.new_channels)
         self._native_staged[entry.name] = record
         return record["values"]
+
+    def _independent_record(self, name):
+        if self.fd is None:
+            return None
+        return self._native_staged.get(name) or self.fd.logical_channels.get(name)
+
+    def _evaluate_entry(self, entry):
+        if (self._is_native_file() or entry.fn == "time_shift" or
+                any(self._independent_record(name) is not None for name in entry.inputs())):
+            return self._evaluate_native(entry)
+        return evaluate_derive(entry, self.fd.time_array, self._channel_signal)
 
     def _staged_axis(self, name):
         if not self._is_native_file() or not name:
@@ -1044,6 +1085,7 @@ class ChannelEditorDialog(QDialog):
         self.combo_b.addItem(name)
         self._append_export_item(name, checked=True)
         self._apply_export_filters()
+        self._sync_export_format_ui()
 
     def _create_expression(self, ch_a, ch_b):
         # A previous green check is presentation, not authority to register an
@@ -1155,6 +1197,16 @@ class ChannelEditorDialog(QDialog):
                 if len(series.segments) > 1:
                     raise ExpressionError("已知缺口不能跨接。请选择段后再计算")
                 t = np.array(series.time, copy=True)
+            elif any(self._independent_record(name) is not None for name in (a, b)):
+                inputs = [read_derive_input(self.fd, name, staged=self._native_staged,
+                                           table_staged=self.new_channels)
+                          for name in (a, b) if name is not None]
+                first = inputs[0]
+                if any(not np.array_equal(first.time, item.time) for item in inputs[1:]):
+                    raise RecipeError("independent_clock")
+                if len(first.segments) > 1:
+                    raise RecipeError("known_gap")
+                t = np.array(first.time, copy=True)
             else:
                 t = np.array(self.fd.time_array, copy=True)
             channels = {}
@@ -1231,10 +1283,9 @@ class ChannelEditorDialog(QDialog):
                         name, "", expr, left, right,
                         **self._native_binary_options(left, right),
                     )
-                    values = self._evaluate_native(entry)
                 else:
                     entry = make_expression(name, "", expr, left, right)
-                    values = evaluate_derive(entry, self.fd.time_array, self._channel_signal)
+                values = self._evaluate_entry(entry)
             except RecipeError as exc:
                 self._expr_check_message = ("检查未通过", _recipe_error_text(exc), "error")
                 title, body, state = self._expr_check_message
@@ -1280,10 +1331,9 @@ class ChannelEditorDialog(QDialog):
                     name, unit, _DUAL_FNS[op], ch_a, ch_b,
                     **self._native_binary_options(ch_a, ch_b),
                 )
-                values = self._evaluate_native(entry)
             else:
                 entry = make_dual(name, unit, _DUAL_FNS[op], ch_a, ch_b)
-                values = evaluate_derive(entry, self.fd.time_array, self._channel_signal)
+            values = self._evaluate_entry(entry)
         except RecipeError as exc:
             QMessageBox.critical(self, "错误", _recipe_error_text(exc))
             return
@@ -1319,4 +1369,5 @@ class ChannelEditorDialog(QDialog):
         self.lbl.setText(f"新增: {len(self.new_channels)}")
         self._drop_combo_names(sel)
         self._apply_export_filters()
+        self._sync_export_format_ui()
         self._sync_cross_clock_options()

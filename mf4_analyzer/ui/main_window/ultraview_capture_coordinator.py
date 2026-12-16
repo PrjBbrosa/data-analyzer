@@ -22,6 +22,7 @@ from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QWidget
 
 from ...diagnostics import throttled
+from ...io.channel_frame import frame_for_column_reads
 from ...render_profile import source_revision_for
 from ...ultraview_core.board_ops import (
     active_board,
@@ -682,6 +683,12 @@ class UltraViewCaptureCoordinator(QObject):
             self._warn_capture(ref, widget, reason, "no-result")
             self._push_preview(ref, usable=False)
             return
+        # A hidden Board has no consumer for the new Time View yet. Verify
+        # freshness on departure, open or save, using the samples live then.
+        defer_hidden = self._defer_hidden_automatic_preview(reason)
+        if defer_hidden and ref.section == "time" and reason == "time-render":
+            self._deferred_preview_refs.add(ref)
+            return
         digest = self._capture_digest(ref, widget)
         if digest is None:
             self._warn_capture(ref, widget, reason, "digest-unavailable")
@@ -693,7 +700,7 @@ class UltraViewCaptureCoordinator(QObject):
         ):
             self._deferred_preview_refs.discard(ref)
             return
-        if self._defer_hidden_automatic_preview(reason):
+        if defer_hidden:
             self._deferred_preview_refs.add(ref)
             return
         key = (ref, digest)
@@ -1707,12 +1714,15 @@ class UltraViewCaptureCoordinator(QObject):
         fd = files.get(fid) if hasattr(files, "get") else None
         if fd is None:
             return None
-        if getattr(fd, "is_native", False):
+        from ...io.signal_access import has_independent_time
+        if has_independent_time(fd, channel):
             from ...io.file_data import SourceClosedError
             from ...io.signal_access import SignalAccessError, read_signal
 
             try:
-                series = read_signal(fd, channel, representation="raw")
+                record = (getattr(fd, "logical_channels", None) or {}).get(channel)
+                representation = record["representation"] if record is not None else "raw"
+                series = read_signal(fd, channel, representation=representation)
                 return _stable_source_revision(source_revision_for(
                     series.time, series.values,
                 ))
@@ -1725,7 +1735,7 @@ class UltraViewCaptureCoordinator(QObject):
         if channel not in columns:
             return None
         time_axis = getattr(fd, "time_array", None)
-        values = _array_from_column(data[channel])
+        values = _array_from_column(frame_for_column_reads(data)[channel])
         try:
             return _stable_source_revision(source_revision_for(time_axis, values))
         except (TypeError, ValueError):
@@ -1919,11 +1929,14 @@ class UltraViewCaptureCoordinator(QObject):
             and not self._needs_focus_recapture(ref)
             and not self._needs_resolution_recapture(ref)
         ):
+            self._deferred_preview_refs.discard(ref)
             return True
         if not self._is_stable(widget, ref.section, facts=captured):
             self._warn_capture(ref, widget, reason, "unstable")
             return False
-        return self._publish_grab(ref, widget, digest, reason)
+        return self._publish_grab(
+            ref, widget, digest, reason, digest_is_current=ref.section == "time",
+        )
 
     def _queue_grab(self, key, ref, widget, digest, reason) -> None:
         if self._inactive():
@@ -1968,7 +1981,7 @@ class UltraViewCaptureCoordinator(QObject):
 
         self._start_timer(key, _after_first_turn)
 
-    def _publish_grab(self, ref, widget, digest, reason) -> bool:
+    def _publish_grab(self, ref, widget, digest, reason, *, digest_is_current=False) -> bool:
         if self._inactive():
             return False
         if not _alive(widget):
@@ -1978,8 +1991,9 @@ class UltraViewCaptureCoordinator(QObject):
         bound = self.bound_ref_for(widget)
         if bound is not None and bound != ref:
             return False
-        current = self._capture_digest(ref, widget)
-        if current != digest:
+        # Synchronous Time capture just prepared the cursor and read the
+        # live samples. A queued grab still needs a fresh digest at delivery.
+        if not digest_is_current and self._capture_digest(ref, widget) != digest:
             self._warn_capture(ref, widget, reason, "digest-changed")
             self._requeue_after_digest_change(ref, widget, reason)
             return False

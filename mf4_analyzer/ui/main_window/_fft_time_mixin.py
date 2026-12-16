@@ -11,7 +11,7 @@ from ... import db_reference
 from ...analysis_time_axis import (
     analysis_time_axis_needs_rebuild, prepare_analysis_time_axis, select_spectrogram_samples,
 )
-from ...io.signal_access import SignalAccessError, TimeSpan, read_signal
+from ...io.signal_access import SignalAccessError, TimeSpan, has_independent_time, read_signal
 from ...signal import (
     nfft_facts_signature,
     nfft_facts_signature_from_decision,
@@ -55,7 +55,7 @@ def _fft_time_pane_token(pane):
 
 def _fft_time_native_input(owner, source, time_range):
     fd = owner.files.get(source[0]) if source else None
-    if fd is None or not getattr(fd, "is_native", False):
+    if fd is None or not has_independent_time(fd, source[1]):
         return fd, None
     series = read_signal(
         fd, source[1], span=TimeSpan(*time_range) if time_range is not None else None,
@@ -280,7 +280,7 @@ class FFTTimeMixin:
         if fid not in self.files:
             return None, None, None, None, None
         fd = self.files[fid]
-        if getattr(fd, "is_native", False):
+        if has_independent_time(fd, ch):
             from ...analysis_signal_prepare import load_native_channel
             prepared = load_native_channel(fd, ch, time_range)
             if prepared.status != "ready":
@@ -306,7 +306,7 @@ class FFTTimeMixin:
         try:
             source = self.inspector.fft_time_ctx.current_signal()
             fd = self.files.get(source[0]) if source else None
-            if fd is None or getattr(fd, 'is_native', False):
+            if fd is None or has_independent_time(fd, source[1]):
                 return None
             top = self.inspector.top
             t = fd.time_array

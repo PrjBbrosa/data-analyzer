@@ -79,7 +79,7 @@ def test_ordinary_projects_still_write_schema_4_or_5(tmp_path):
     assert "sampling_policy" not in edited_raw["files"][0]
     assert NATIVE_POLICY_SCHEMA_VERSION == 6
     assert CROSS_CLOCK_RECIPE_SCHEMA_VERSION == 7
-    assert SUPPORTED_SCHEMA_VERSIONS == {1, 2, 3, 4, 5, 6, 7}
+    assert SUPPORTED_SCHEMA_VERSIONS == {1, 2, 3, 4, 5, 6, 7, 8}
 
 
 def test_native_policy_writes_schema_6_without_samples(tmp_path):

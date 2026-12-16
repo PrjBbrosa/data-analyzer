@@ -807,8 +807,6 @@ def _clock_from_parts(time, sampling, segments, *, revision, source_id, physical
 
 
 def _native_clock(file_data, channel) -> _NativeClock:
-    if not getattr(file_data, "is_native", False):
-        return _empty_clock("load_native_channel 只接受 native 来源")
     logical = getattr(file_data, "logical_channels", None) or {}
     if channel in logical:
         record = logical[channel]
@@ -824,7 +822,17 @@ def _native_clock(file_data, channel) -> _NativeClock:
         )
     store = getattr(file_data, "native_store", None)
     if store is None:
-        return _empty_clock("native 来源没有可描述的时钟")
+        from .io.native_signal_store import build_segments
+        from .io.signal_access import channel_in_source, table_sampling_facts
+
+        time = getattr(file_data, "time_array", None)
+        if time is None or not channel_in_source(file_data, channel):
+            return _empty_clock("来源没有可用的通道时间轴")
+        return _clock_from_parts(
+            time, table_sampling_facts(file_data), build_segments(time),
+            revision=str(file_data.time_axis_revision), source_id=str(file_data.filepath),
+            physical_id=channel, axis_id="table", unit=file_data.channel_units.get(channel, ""),
+        )
     from .io.native_signal_store import NativeContractError
 
     try:
@@ -925,7 +933,7 @@ def _native_coverage_hint(left, right, request):
     return frf_coverage_hint(max(left_start, right_start), min(left_stop, right_stop), request)
 
 
-def _plan_same_axis(left: _NativeClock, right: _NativeClock, request):
+def _plan_same_axis(left: _NativeClock, right: _NativeClock, request, right_offset=0):
     left_bounds = _coverage_bounds(left.origin, left.fs, left.count, request)
     right_bounds = _coverage_bounds(right.origin, right.fs, right.count, request)
     if left_bounds is None or right_bounds is None:
@@ -938,8 +946,8 @@ def _plan_same_axis(left: _NativeClock, right: _NativeClock, request):
     right_span = _index_span(right.origin, right.fs, right.count, start, stop)
     if left_span is None or right_span is None:
         return None, _native_coverage_hint(left, right, request)
-    first = max(left_span[0], right_span[0])
-    last = min(left_span[1], right_span[1])
+    first = max(left_span[0], right_span[0] + right_offset)
+    last = min(left_span[1], right_span[1] + right_offset)
     if last - first < 1:
         return None, _native_coverage_hint(left, right, request)
     effective = (
@@ -949,6 +957,8 @@ def _plan_same_axis(left: _NativeClock, right: _NativeClock, request):
     return {
         "first": first,
         "last": last,
+        "right_first": first - right_offset,
+        "right_last": last - right_offset,
         "count": last - first + 1,
         "effective": effective,
         "target_fs": float(left.fs),
@@ -1123,15 +1133,18 @@ def prepare_native_frf_pair(
             "unsupported",
             facts,
         )
-    if not _shared_origin(left.origin, right.origin):
-        return _pair(
-            "unsupported",
-            "两端原点不一致，分数延时未验证，不能对齐",
-            "unsupported",
-            "unsupported",
-            facts,
-        )
     rates_differ = not math.isclose(left.fs, right.fs, rel_tol=1e-9, abs_tol=0.0)
+    right_offset = 0
+    if not _shared_origin(left.origin, right.origin):
+        shifted = left.axis_id.startswith("shift:") or right.axis_id.startswith("shift:")
+        offset = (right.origin - left.origin) * left.fs
+        if (not shifted or rates_differ or not math.isfinite(offset) or
+                abs(offset - round(offset)) > 1e-8):
+            return _pair(
+                "unsupported", "两端原点不一致，分数延时未验证，不能对齐",
+                "unsupported", "unsupported", facts,
+            )
+        right_offset = int(round(offset))
     if rates_differ and not align_then_compute:
         return _pair(
             "unsupported",
@@ -1158,7 +1171,7 @@ def prepare_native_frf_pair(
         output_count = cross["slow_last"] - cross["slow_first"] + 1
         ratio = cross["ratio"]
     else:
-        same, reason = _plan_same_axis(left, right, requested_range)
+        same, reason = _plan_same_axis(left, right, requested_range, right_offset)
         if same is None:
             return _pair("rejected", reason, "time_relationship_required", "rejected", facts)
         cost = _combine_signal_plans(
@@ -1264,13 +1277,19 @@ def _materialize_same_axis(
     )
     right_series, right_error = _read_index(
         output_fd, output_channel,
-        right.index_base + plan["first"], right.index_base + plan["last"] + 1,
+        right.index_base + plan["right_first"], right.index_base + plan["right_last"] + 1,
     )
     if left_series is None or right_series is None:
         return _pair(
             "rejected", left_error or right_error or "native 分析输入不可用",
             "time_relationship_required", "rejected",
             {"resampled": False, "align_then_compute": bool(align_then_compute), "policy": "native"},
+        )
+    if any(series.validity is not None and np.any(series.validity)
+           for series in (left_series, right_series)):
+        return _pair(
+            "rejected", "频响选区包含失效样本，请缩小到有效段",
+            "time_relationship_required", "rejected", {"policy": "native"},
         )
     pair = prepare_pair(
         left_series.values, left_series.time, right_series.values, right_series.time,
@@ -2179,10 +2198,11 @@ def load_native_channel(
     target_fs=None,
     value_kind="unspecified",
 ):
-    """Read one native channel and prepare it. Does not call index rebuild."""
-    if not getattr(file_data, "is_native", False):
-        raise ValueError("load_native_channel 只接受 native 来源")
-    from .io.signal_access import SignalAccessError, TimeSpan, read_signal
+    """Read and prepare a channel with its own clock."""
+    from .io.signal_access import SignalAccessError, TimeSpan, has_independent_time, read_signal
+
+    if not has_independent_time(file_data, channel):
+        raise ValueError("通道没有独立时间轴")
 
     span = None
     if time_range is not None:

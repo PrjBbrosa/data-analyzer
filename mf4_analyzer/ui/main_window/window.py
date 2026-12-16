@@ -32,6 +32,7 @@ from PyQt5.QtCore import QEvent, QEventLoop, QPoint, QRect, QTimer, Qt
 _IMPORT_PROGRESS_BLOCKED = object()
 
 from ...io import DataLoader, FileData, HAS_ASAMMDF
+from ...io.channel_frame import frame_for_column_reads
 from ...signal import (
     FFTAnalyzer,
     assess_speed_for_order,
@@ -41,6 +42,7 @@ from ...signal import (
 )
 from ... import app_meta
 from ... import db_reference
+from ...io.signal_access import has_independent_time
 from ..compute_progress import ComputeProgressWidget
 from ..plot_risk import PlotRisk, PlotRiskLevel, estimate_time_overlay_risk
 from ..time_xaxis import (
@@ -54,6 +56,8 @@ from ..time_xaxis import (
     CustomXAxisSpec,
     TimePlotIssue,
     apply_unit_cohort,
+    acquisition_span,
+    channel_time_span,
     channel_unit,
     resolve_custom_xaxis,
     selection_payload,
@@ -1844,7 +1848,7 @@ class MainWindow(
             time_range = self.inspector.top.range_values()
         if time_range is _INSPECTOR_TIME_RANGE:
             time_range = None
-        if getattr(fd, "is_native", False):
+        if has_independent_time(fd, ch):
             from ...io.file_data import SourceClosedError
             from ...io.signal_access import SignalAccessError, TimeSpan, read_signal
             from ..time_xaxis import display_samples
@@ -2860,24 +2864,14 @@ class MainWindow(
         Fallback when nothing is plotted yet. Prefer
         :meth:`_plotted_time_extent` for「全部」and draft-local checks.
         """
-        lo = None
-        hi = None
-        for fd in self.files.values():
-            times = getattr(fd, 'time_array', None)
-            if times is None or len(times) == 0:
-                continue
-            try:
-                t0 = float(times[0])
-                t1 = float(times[-1])
-            except Exception:
-                continue
-            if not (np.isfinite(t0) and np.isfinite(t1)):
-                continue
-            lo = t0 if lo is None else min(lo, t0)
-            hi = t1 if hi is None else max(hi, t1)
-        if lo is None or hi is None:
+        spans = [span for fd in self.files.values() if (span := acquisition_span(fd)) is not None]
+        if not spans:
             return 0.0, 0.0
-        return float(lo), float(hi)
+        return min(span[0] for span in spans), max(span[1] for span in spans)
+
+    def _update_time_source_range_limits(self):
+        lo, hi = self._time_data_extent()
+        self.inspector.top.set_range_limits(min(0, lo), max(0, hi))
 
     def _plotted_time_extent(self):
         """Return ``(lo, hi)`` spanning channels currently drawn on the chart.
@@ -2943,16 +2937,10 @@ class MainWindow(
                 fd = self.files.get(fid)
                 if fd is None:
                     continue
-                times = getattr(fd, 'time_array', None)
-                if times is None or len(times) == 0:
+                span = channel_time_span(fd, item[1])
+                if span is None:
                     continue
-                try:
-                    t0 = float(times[0])
-                    t1 = float(times[-1])
-                except Exception:
-                    continue
-                if not (np.isfinite(t0) and np.isfinite(t1)):
-                    continue
+                t0, t1 = span
                 lo = t0 if lo is None else min(lo, t0)
                 hi = t1 if hi is None else max(hi, t1)
             if lo is not None and hi is not None and hi > lo:
@@ -2972,16 +2960,10 @@ class MainWindow(
                     fd = self.files.get(fid)
                     if fd is None:
                         continue
-                    times = getattr(fd, 'time_array', None)
-                    if times is None or len(times) == 0:
+                    span = acquisition_span(fd)
+                    if span is None:
                         continue
-                    try:
-                        t0 = float(times[0])
-                        t1 = float(times[-1])
-                    except Exception:
-                        continue
-                    if not (np.isfinite(t0) and np.isfinite(t1)):
-                        continue
+                    t0, t1 = span
                     lo = t0 if lo is None else min(lo, t0)
                     hi = t1 if hi is None else max(hi, t1)
                 if lo is not None and hi is not None and hi > lo:
@@ -3296,7 +3278,6 @@ class MainWindow(
         if fid and fid in self.files:
             fd = self.files[fid]
             from ...io.signal_access import known_sampling_hz
-            from ..time_xaxis import acquisition_span
             # Only push Fs to each contextual if its signal dropdown points at
             # the active file. A native file has no single Fs to invent when
             # nothing is selected.
@@ -3313,18 +3294,7 @@ class MainWindow(
                 fs = known_sampling_hz(fd, sig_data[1])
                 if fs is not None:
                     ctx.set_fs(fs)
-            ends = []
-            for source in self.files.values():
-                if getattr(source, "is_native", False):
-                    span = acquisition_span(source)
-                    if span is not None:
-                        ends.append(span[1])
-                    continue
-                axis = source.time_array
-                if axis is not None and len(axis):
-                    ends.append(float(axis[-1]))
-            if ends:
-                self.inspector.top.set_range_limits(0, max(ends))
+            self._update_time_source_range_limits()
         self._refresh_project_session_chrome()
 
     def _on_file_order_requested(self, fids, target_fids, placement):
@@ -3903,21 +3873,8 @@ class MainWindow(
             self.inspector.top.spin_start.setValue(0)
             self.inspector.top.spin_end.setValue(0)
         else:
-            from ..time_xaxis import acquisition_span
-
-            def _source_hi(source):
-                if getattr(source, "is_native", False):
-                    span = acquisition_span(source)
-                    return None if span is None else span[1]
-                if source.time_array is not None and len(source.time_array):
-                    return source.time_array[-1]
-                return None
-
-            max_t = max(
-                (hi for hi in (_source_hi(fd) for fd in self.files.values()) if hi is not None),
-                default=0,
-            )
-            self.inspector.top.set_range_limits(0, max_t)
+            min_t, max_t = self._time_data_extent()
+            self.inspector.top.set_range_limits(min(0, min_t), max(0, max_t))
             mode = self.chart_stack.current_mode()
             if mode not in getattr(self, "analysis_managers", {}):
                 lo, hi = self.inspector.top.range_values()
@@ -4955,7 +4912,12 @@ class MainWindow(
         except (SignalAccessError, SourceClosedError, TypeError, ValueError):
             return None
         window = (range_lo, range_hi) if range_enabled else None
-        facts = native_sample_statistics(series, time_range=window)
+        origin = fd.sample_origin_for(channel)
+        if origin is not None and origin.kind != "all":
+            from ..measured_points import measured_statistics
+            facts = measured_statistics(series.time, series.values, origin.measured_mask(), window)
+        else:
+            facts = native_sample_statistics(series, time_range=window)
         if not facts.get("valid_count"):
             return None
         return {
@@ -4996,7 +4958,7 @@ class MainWindow(
             fd = self.channel_list.get_file_data(fid)
             if fd is None or not channel_in_source(fd, channel):
                 continue
-            if getattr(fd, "is_native", False):
+            if has_independent_time(fd, channel):
                 native_stats = self._native_channel_statistics(
                     fd, channel, range_enabled, range_lo, range_hi,
                 )
@@ -5170,10 +5132,9 @@ class MainWindow(
             fd = self.channel_list.get_file_data(fid)
             if fd is None:
                 continue
-            if getattr(fd, "is_native", False):
-                source_samples = max(
-                    1, int(fd.native_store.sample_counts().get(ch, 1)),
-                )
+            if has_independent_time(fd, ch):
+                from ..time_xaxis import channel_sample_count
+                source_samples = max(1, channel_sample_count(fd, ch))
             elif ch not in fd.data.columns:
                 continue
             else:
@@ -5262,7 +5223,7 @@ class MainWindow(
                 getattr(fd, 'short_name', '') or fid
             ) if fd is not None else str(fid)
             native_curve = None
-            if fd is not None and getattr(fd, "is_native", False):
+            if has_independent_time(fd, ch):
                 from ..time_curve_bindings import load_native_checked_curve
 
                 native_curve = load_native_checked_curve(fd, ch)
@@ -5292,7 +5253,7 @@ class MainWindow(
             else:
                 source_work = max(1, len(fd.data))
                 time_axis = fd.time_array
-                sig = fd.data[ch].to_numpy(copy=False)
+                sig = frame_for_column_reads(fd.data)[ch].to_numpy(copy=False)
             if applied_x.mode == CHANNEL_MODE:
                 resolved = resolve_custom_xaxis(
                     target_fid=fid,
@@ -5475,7 +5436,8 @@ class MainWindow(
                 "channel": str(ch),
             }}
             edit_log = getattr(fd, "channel_edits", None)
-            computed = edit_log is not None and edit_log.active_derive(ch) is not None
+            recipe = edit_log.active_derive(ch) if edit_log is not None else None
+            computed = recipe is not None and recipe.fn != "time_shift"
             if computed:
                 appearance_meta["sample_kind"] = "computed"
             if native_curve is None and not computed:
@@ -5539,7 +5501,20 @@ class MainWindow(
                 # The binding keeps the original quality query. Its
                 # display_x/display_y are what the canvas draws; display_time
                 # remains the acquisition clock and is not the plot X.
-                appearance_meta["native_query"] = binding
+                origin = fd.sample_origin_for(ch)
+                if origin is None or origin.kind == "all":
+                    appearance_meta["native_query"] = binding
+                else:
+                    from ..measured_points import measured_row_mask, plotted_sample_origin
+                    selected_rows = m if range_enabled else None
+                    if applied_x.mode == CHANNEL_MODE:
+                        measured = measured_row_mask(fd, ch, row_mask=selected_rows)
+                        if measured.shape[0] == len(plotted_y):
+                            appearance_meta["measured_rows"] = measured
+                    else:
+                        projected = plotted_sample_origin(fd, ch, row_mask=selected_rows)
+                        if projected.axis_length == len(plotted_y):
+                            appearance_meta["sample_origin"] = projected
                 appearance_meta["display_binding"] = binding
                 appearance_meta["point_marker"] = binding.point_marker
                 from ..sample_point_policy import sample_points_supported
@@ -5547,7 +5522,7 @@ class MainWindow(
                 # Spec 2026-12-04 §2: time axis only; Custom-X keeps its curve.
                 appearance_meta["sample_points"] = (
                     applied_x.mode != CHANNEL_MODE
-                    and not computed
+                    and recipe is None
                     and sample_points_supported(fd)
                 )
             if gid is not None:
@@ -5644,6 +5619,7 @@ class MainWindow(
         drawer = ChannelEditorDrawer(self, self.files, self._active)
         drawer.applied.connect(self._apply_channel_edits)
         drawer.export_requested.connect(self._do_export_channels)
+        drawer.staged_export_requested.connect(self._do_export_channels)
         # Keep a live handle so toast/status during export (drawer stays open
         # by design — emit before accept) paint on the drawer, not under it.
         self._channel_editor_drawer = drawer
@@ -5744,30 +5720,34 @@ class MainWindow(
         self.toast(text, level)
         if applied_edits or (not edits and (new_channels or removed_channels)):
             self._note_user_project_mutation()
+        if self.chart_stack.current_mode() == "time":
+            self._update_time_source_range_limits()
         self._plot_time_preserving_xlim()
 
     def _do_export_channels(self, fid, channels, include_time, use_range,
-                            fmt="excel"):
+                            fmt="excel", staged=None):
         """Channel-editor export entry: ``excel`` / ``wwt`` / ``wwt_compact``."""
         key = str(fmt or "excel").lower()
         if key in ("wwt", "wwt_compact"):
             storage = "compact" if key == "wwt_compact" else "lossless"
             self._do_export_wwt(
                 fid, channels, use_range=use_range, storage=storage,
+                **({"staged": staged} if staged is not None else {}),
             )
         else:
             self._do_export_excel(
-                fid, channels, include_time=include_time, use_range=use_range
+                fid, channels, include_time=include_time, use_range=use_range,
+                **({"staged": staged} if staged is not None else {}),
             )
 
-    def _exportable_channels(self, fd, channels):
+    def _exportable_channels(self, fd, channels, staged=None):
         from ...io.signal_access import channel_in_source
         return [
             ch for ch in (channels or [])
-            if fd is not None and channel_in_source(fd, ch)
+            if fd is not None and (ch in (staged or {}) or channel_in_source(fd, ch))
         ]
 
-    def _load_native_export_series(self, fd, channels, use_range):
+    def _load_native_export_series(self, fd, channels, use_range, staged=None):
         from ...io.file_data import SourceClosedError
         from ...io.signal_access import SignalAccessError, TimeSpan, read_signal
 
@@ -5779,14 +5759,14 @@ class MainWindow(
         for channel in channels:
             try:
                 series = read_signal(
-                    fd, channel, span=span, representation="physical",
+                    fd, channel, span=span, representation="physical", staged=staged,
                 )
             except (SignalAccessError, SourceClosedError, TypeError, ValueError) as exc:
                 raise ValueError(f"通道 {channel} 读取失败，未导出：{exc}") from exc
             loaded.append((channel, series))
         return loaded
 
-    def _do_export_excel(self, fid, channels, include_time, use_range):
+    def _do_export_excel(self, fid, channels, include_time, use_range, *, staged=None):
         """Write the given channels of file ``fid`` to an Excel file. Invoked
         by the channel-editor's 导出 section (export_requested). Time column and
         time-range filter mirror the former toolbar-export behavior.
@@ -5799,8 +5779,8 @@ class MainWindow(
         from PyQt5.QtWidgets import QFileDialog, QMessageBox
         import pandas as pd
         fd = self.files.get(fid)
-        valid_channels = self._exportable_channels(fd, channels)
-        native = fd is not None and getattr(fd, "is_native", False)
+        valid_channels = self._exportable_channels(fd, channels, staged)
+        independent = staged is not None or any(has_independent_time(fd, ch) for ch in valid_channels)
         if fd is None or not valid_channels:
             self.toast("没有可导出的数据或未勾选通道", "warning")
             return
@@ -5808,7 +5788,7 @@ class MainWindow(
         if not fp:
             return
         try:
-            if native:
+            if independent:
                 from ...batch_output import export_native_samples
                 from ...io.signal_access import TimeSpan
                 span = None
@@ -5816,7 +5796,7 @@ class MainWindow(
                     lo, hi = self.inspector.top.range_values()
                     span = TimeSpan(float(lo), float(hi))
                 result = export_native_samples(
-                    fd, fp, layout="long", channels=valid_channels, span=span,
+                    fd, fp, layout="long", channels=valid_channels, span=span, staged=staged,
                 )
                 written = result.paths[0]
                 self._status_message(f"导出完成: {written.name}")
@@ -5842,7 +5822,7 @@ class MainWindow(
         except Exception as e:
             QMessageBox.critical(self, "错误", str(e))
 
-    def _do_export_wwt(self, fid, channels, *, use_range, storage="lossless"):
+    def _do_export_wwt(self, fid, channels, *, use_range, storage="lossless", staged=None):
         """Convert selected channels to a WinWert-openable ``.wwt``.
 
         走 ``io.wwt_export`` 的 clean-room 路径：正文自写（``Zeit`` + N 通道），
@@ -5853,15 +5833,17 @@ class MainWindow(
         from PyQt5.QtWidgets import QFileDialog, QMessageBox
         import numpy as np
         from ...io.wwt_export import WwtExportError, export_wwt
+        from ...io.wwt_writer import UnevenTimeAxisError, infer_zeit_params
 
         fd = self.files.get(fid)
-        valid_channels = self._exportable_channels(fd, channels)
+        valid_channels = self._exportable_channels(fd, channels, staged)
         if fd is None or not valid_channels:
             self.toast("没有可导出的数据或未勾选通道", "warning")
             return
-        if getattr(fd, "is_native", False):
+        independent = staged is not None or any(has_independent_time(fd, ch) for ch in valid_channels)
+        if independent:
             try:
-                loaded = self._load_native_export_series(fd, valid_channels, use_range)
+                loaded = self._load_native_export_series(fd, valid_channels, use_range, staged)
             except ValueError as exc:
                 self.toast(str(exc), "warning")
                 return
@@ -5875,6 +5857,20 @@ class MainWindow(
                 self.toast("所选数据含失效样本。请选择有效时间段，或改用 Excel 导出。", "warning")
                 return
             t = np.asarray(loaded[0][1].time, dtype=np.float64)
+            if len(t) >= 2 and any(item.axis_id.startswith("shift:") for _ch, item in loaded):
+                if any(item.values.dtype.kind not in "biuf" or not np.isfinite(item.values).all()
+                       for _ch, item in loaded):
+                    self.toast("所选通道含无效值。请缩小到有效时间段，或改用 Excel。", "warning")
+                    return
+                try:
+                    infer_zeit_params(t)
+                except UnevenTimeAxisError:
+                    self.toast("平移后的时间轴不等间隔。请用 Excel 保留每个时间点。", "warning")
+                    return
+                from ...signal.numeric_precision import integers_exact_in_float64
+                if any(not integers_exact_in_float64(item.values) for _ch, item in loaded):
+                    self.toast("WWT 无法精确保存所选整数样值。请改用 Excel。", "warning")
+                    return
             series = {
                 ch: np.asarray(item.values, dtype=np.float64)
                 for ch, item in loaded
@@ -5911,7 +5907,7 @@ class MainWindow(
             fp = str(fp) + ".wwt"
 
         try:
-            units = {
+            units = {ch: item.unit for ch, item in loaded} if independent else {
                 ch: (fd.channel_units.get(ch, "") or "")
                 for ch in valid_channels
             }
@@ -6364,9 +6360,11 @@ class MainWindow(
         if fid not in self.files:
             return None, None, None
         fd = self.files[fid]
-        if ch not in fd.data.columns:
+        from ...io.signal_access import SignalAccessError, channel_time_values
+        try:
+            return channel_time_values(fd, ch)
+        except SignalAccessError:
             return None, None, None
-        return fd.time_array, fd.data[ch].values, fd.fs
 
     def _get_rpm(self, n):
         data = self.inspector.order_ctx.current_rpm()

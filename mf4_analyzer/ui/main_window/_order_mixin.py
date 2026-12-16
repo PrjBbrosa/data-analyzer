@@ -4,6 +4,8 @@ from dataclasses import replace
 
 import numpy as np
 
+from ...io.signal_access import has_independent_time
+
 from PyQt5.QtWidgets import QMessageBox
 
 from ... import db_reference
@@ -49,7 +51,7 @@ class OrderMixin:
         if fid not in self.files:
             return None, None
         fd = self.files[fid]
-        if getattr(fd, "is_native", False):
+        if has_independent_time(fd, ch):
             from ...analysis_signal_prepare import load_native_channel
             if time_range is _INSPECTOR_TIME_RANGE:
                 resolver = getattr(self, "_resolve_job_time_range", None)
@@ -115,7 +117,8 @@ class OrderMixin:
         if fid not in self.files:
             return None
         fd = self.files[fid]
-        if not getattr(fd, "is_native", False) and ch not in fd.data.columns:
+        independent = has_independent_time(fd, ch)
+        if not independent and ch not in fd.data.columns:
             return None
         if p is not None and 'rpm_factor' in p:
             factor = p['rpm_factor']
@@ -131,7 +134,7 @@ class OrderMixin:
                 time_range = None
         unit = str((getattr(fd, "channel_units", None) or {}).get(ch, "") or "")
         rpm_invalid = None
-        if getattr(fd, "is_native", False):
+        if independent:
             from ...io.signal_access import SignalAccessError, TimeSpan, read_signal
             span = None
             halo = 0
@@ -161,7 +164,7 @@ class OrderMixin:
                     t_rpm, rpm, time_range=time_range)
         if t_sig is None:
             from ...signal.numeric_precision import integers_exact_in_float64
-            if getattr(fd, "is_native", False) and not integers_exact_in_float64(rpm):
+            if independent and not integers_exact_in_float64(rpm):
                 if rejections is not None:
                     rejections.append(f"{ch}: 转速整数样本不能精确表示为 float64")
                 return None
@@ -367,7 +370,7 @@ class OrderMixin:
     def _order_analysis_axis(self, fid, ch, t, sig, fs, time_range, *, materialize=True):
         """Legacy index rebuild stays on old sources. Native keeps its own clock."""
         fd = self.files.get(fid)
-        if getattr(fd, "is_native", False):
+        if has_independent_time(fd, ch):
             from ...analysis_signal_prepare import load_native_channel
             span = time_range
             if time_range is _INSPECTOR_TIME_RANGE:
@@ -640,7 +643,7 @@ class OrderMixin:
         rejections = []
         t, sig = self._order_sig_for(
             (fid, ch), time_range=time_range,
-            **({"rejections": rejections} if getattr(self.files.get(fid), "is_native", False) else {}),
+            **({"rejections": rejections} if has_independent_time(self.files.get(fid), ch) else {}),
         )
         if sig is None:
             outcome = getattr(self, '_order_outcome', None)
@@ -657,7 +660,7 @@ class OrderMixin:
         rpm = self._order_rpm_for(
             rpm_source, len(sig), time_range=time_range, t_sig=t, params=op,
             **({"rejections": rejections} if rpm_source and
-               getattr(self.files.get(rpm_source[0]), "is_native", False) else {}))
+               has_independent_time(self.files.get(rpm_source[0]), rpm_source[1]) else {}))
         if rpm is None:
             outcome = getattr(self, '_order_outcome', None)
             if outcome is not None:

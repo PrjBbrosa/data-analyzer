@@ -394,13 +394,18 @@ class FileData:
     def sample_origin_for(self, name):
         """Measured-point origin of a loaded channel, or ``None``.
 
+        Pure time translations keep their input's measured-row provenance.
         ``None`` when the source has no origin (other formats, v1 policy,
-        native layout), for derived or deleted channels, and when the frame
+        native layout), for computed or deleted channels, and when the frame
         no longer has the imported row count. After a time-axis rebuild the
         measured rows stay valid but offsets are withdrawn
         (``offset_at`` returns ``None``). Spec §5.3.
         """
-        if (self._native_store is not None or self._source_closed or name not in self.channels
+        if self._source_closed:
+            return None
+        if name in self.logical_channels:
+            return self.logical_channels[name].get("sample_origin")
+        if (self._native_store is not None or name not in self.channels
                 or self.channel_edits.active_derive(name) is not None):
             return None
         origin = self._sample_origins.get(name)
@@ -682,10 +687,13 @@ class FileData:
             return [name for name in dict.fromkeys((*self._native_store.public_names(),
                                                     *self.logical_channels))
                     if name not in self.logical_hidden or name in self.logical_channels]
+        names = self.channels
+        if self.logical_channels:
+            names = dict.fromkeys((*names, *self.logical_channels))
         if "time_column" in self.source_metadata:
             explicit = self.source_metadata.get("time_column")
-            return [c for c in self.channels if c != explicit]
-        return [c for c in self.channels if c.lower() not in _TIME_NAMES]
+            return [c for c in names if c != explicit]
+        return [c for c in names if c.lower() not in _TIME_NAMES]
 
     def get_prefixed_channel(self, ch):
         return f"[{self.short_name}] {ch}"

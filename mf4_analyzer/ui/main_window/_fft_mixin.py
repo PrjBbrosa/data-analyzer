@@ -6,6 +6,8 @@ from dataclasses import replace
 
 import numpy as np
 
+from ...io.signal_access import has_independent_time
+
 from PyQt5.QtCore import QEventLoop
 from PyQt5.QtWidgets import QApplication, QMessageBox
 
@@ -428,7 +430,7 @@ class FFTMixin:
 
     def _fft_time_facts_for_source(self, fid, ch, time_range, params):
         fd = self.files[fid]
-        if getattr(fd, "is_native", False):
+        if has_independent_time(fd, ch):
             from ...analysis_signal_prepare import load_native_channel
             prepared = load_native_channel(fd, ch, time_range)
             return {
@@ -447,9 +449,9 @@ class FFTMixin:
             time_source=getattr(fd, '_time_source', 'column'), materialize=False,
         )[2]
 
-    def _stamp_fft_prepare(self, params, facts, fd):
+    def _stamp_fft_prepare(self, params, facts):
         params['analysis_time_axis'] = facts
-        if getattr(fd, "is_native", False) and isinstance(facts, dict):
+        if isinstance(facts, dict) and facts.get("policy") == "native":
             params['prepare_method'] = facts.get('method')
             params['prepare_policy'] = 'native'
         return params
@@ -468,7 +470,7 @@ class FFTMixin:
                 time_range = self.inspector.top.range_values()
             else:
                 time_range = None
-        if getattr(fd, "is_native", False):
+        if has_independent_time(fd, ch):
             from ...analysis_signal_prepare import load_native_channel
             prepared = load_native_channel(fd, ch, time_range)
             if prepared.status != "ready" or prepared.source_fs is None:
@@ -609,7 +611,7 @@ class FFTMixin:
             pane_keys = []
             for fid, ch in sources:
                 fd = self.files.get(fid)
-                if not getattr(fd, "is_native", False) and not self._check_uniform_or_prompt(fd, "fft"):
+                if not has_independent_time(fd, ch) and not self._check_uniform_or_prompt(fd, "fft"):
                     continue
                 sig, fs = self._fft_fetch_signal(
                     fid, ch, time_range=time_range, params=fft_params)
@@ -621,7 +623,6 @@ class FFTMixin:
                 self._stamp_fft_prepare(
                     effective_params,
                     self._fft_time_facts_for_source(fid, ch, time_range, fft_params),
-                    fd,
                 )
                 key = self._fft_analysis_cache_key(
                     fid, ch, effective_params, time_range
@@ -694,13 +695,13 @@ class FFTMixin:
             time_range = self._dispatch_time_range('fft', state, pane_idx)
             for fid, ch in sources:
                 fd = self.files.get(fid)
-                if not getattr(fd, "is_native", False) and not self._check_uniform_or_prompt(fd, 'fft'):
+                if not has_independent_time(fd, ch) and not self._check_uniform_or_prompt(fd, 'fft'):
                     outcome.skipped.append("时间轴无效")
                     continue
                 rejections = []
                 sig, fs = self._fft_fetch_signal(
                     fid, ch, time_range=time_range, params=fft_params,
-                    **({"rejections": rejections} if getattr(fd, "is_native", False) else {}))
+                    **({"rejections": rejections} if has_independent_time(fd, ch) else {}))
                 if sig is None:
                     outcome.skipped.extend(rejections or ["源通道缺失"])
                     continue
@@ -712,7 +713,6 @@ class FFTMixin:
                 self._stamp_fft_prepare(
                     effective_params,
                     self._fft_time_facts_for_source(fid, ch, time_range, fft_params),
-                    fd,
                 )
                 key = self._fft_analysis_cache_key(
                     fid, ch, effective_params, time_range)
@@ -800,7 +800,7 @@ class FFTMixin:
             rng = resolver("fft" if ctx_mode == "fft" else "order")
         if rng is None and self.inspector.top.range_enabled():
             rng = self.inspector.top.range_values()
-        if getattr(fd, "is_native", False):
+        if sig_data and has_independent_time(fd, sig_data[1]):
             from ...analysis_signal_prepare import load_native_channel
             prepared = load_native_channel(fd, sig_data[1], rng)
             if (
@@ -833,7 +833,7 @@ class FFTMixin:
         fft_params = self.inspector.fft_ctx.compute_params()
         fft_params = self._resolve_fft_effective_params(
             fft_params, len(sig), fs)
-        self._stamp_fft_prepare(fft_params, time_facts, fd)
+        self._stamp_fft_prepare(fft_params, time_facts)
         win = fft_params['window']
         nfft = fft_params['nfft']
         state = self._analysis_state_for_dispatch('fft')

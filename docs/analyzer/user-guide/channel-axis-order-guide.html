@@ -318,11 +318,14 @@
         <tr><td class="k">d/dt</td><td>对时间求一阶导数</td><td class="r">无（参数留空）</td><td class="k">d_dt_</td></tr>
         <tr><td class="k">∫dt</td><td>对时间积分（梯形法）</td><td class="r">无</td><td class="k">int_</td></tr>
         <tr><td class="k">× 系数</td><td>整体乘一个常数，比如换单位</td><td class="r">系数（任意数）</td><td class="k">scaled_</td></tr>
-        <tr><td class="k">+ 偏移</td><td>加一个常数，做零点对齐</td><td class="r">偏移量</td><td class="k">offset_</td></tr>
+        <tr><td class="k">数值偏移（Y）</td><td>每个样值加一个常数，调整零点</td><td class="r">偏移量</td><td class="k">offset_</td></tr>
         <tr><td class="k">滑动平均</td><td>等长低通平滑</td><td class="r">窗长（≥ 3，取整）</td><td class="k">mavg_</td></tr>
         <tr><td class="k">|x| 绝对值</td><td>取每个样点的绝对值</td><td class="r">无</td><td class="k">abs_</td></tr>
+        <tr><td class="k">时间平移（X）</td><td>为新通道平移时间，正值右移，负值左移</td><td class="r">毫秒（ms）</td><td class="k">shifted_</td></tr>
       </tbody>
     </table>
+
+    <p>时间平移得到的通道有自己的时间轴。游标、分析和导出使用平移后的时间。时间轴不同的通道可一起导出到 Excel。保存含时间平移的项目时使用工程格式 v8，重新打开时按源通道和偏移量重建。</p>
 
     <p>点 <span class="pill">✚ 创建通道</span> 后，右下角 <em>新增: N</em> 会 +1，且新通道立刻出现在三个下拉框里（源、A、B），可继续拿它派生。单通道 / 双通道两区按钮文案相同，区别只在运算用几条源。</p>
 

@@ -3197,14 +3197,14 @@ def test_mf4_time_signal_reopen_keeps_axis_names_and_manual_fs(
     assert manual_checked == {"Time [0:1]", "sig"}
 
 
-def _write_eps_csv(path, *, torque=True, extra=()):
+def _write_eps_csv(path, *, torque=True, extra=(), count=16):
     import csv
 
     header = ["time", "rpm", *(["torque"] if torque else []), *extra]
     with open(path, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(header)
-        for index in range(16):
+        for index in range(count):
             row = [index / 10.0, float(index)]
             if torque:
                 row.append(float((index % 4) - 1))
@@ -3251,6 +3251,107 @@ def _check_only(dlg, names):
     wanted = set(names)
     for item in dlg._iter_export_items():
         item.setCheckState(Qt.Checked if item.text() in wanted else Qt.Unchecked)
+
+
+def test_time_shift_default_import_cursor_analysis_export_and_reopen(qapp, qtbot, tmp_path, monkeypatch):
+    import numpy as np
+    import pandas as pd
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QFileDialog
+
+    from mf4_analyzer.io.loader import DataLoader
+    from mf4_analyzer.io.signal_access import read_signal
+    from mf4_analyzer.ui.drawers.channel_editor_drawer import ChannelEditorDrawer
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    _silence_editor(monkeypatch)
+    source_path = tmp_path / "steer.csv"
+    project_path = tmp_path / "shifted.tlproj"
+    excel_path = tmp_path / "shifted.xlsx"
+    _write_eps_csv(source_path, count=128)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window._load_one(str(source_path))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    fid, fd = next(iter(window.files.items()))
+    assert not fd.is_native
+    source = read_signal(fd, "rpm")
+
+    drawer = ChannelEditorDrawer(window, window.files, fid)
+    qtbot.addWidget(drawer)
+    drawer.applied.connect(window._apply_channel_edits)
+    drawer.staged_export_requested.connect(window._do_export_channels)
+    dialog = drawer._inner
+    drawer.show()
+    qtbot.waitExposed(drawer)
+    assert dialog.combo_op.findText("数值偏移（Y）") >= 0
+    dialog.combo_op.setCurrentIndex(dialog.combo_op.findText("时间平移（X）"))
+    dialog.combo_src.setCurrentText("rpm")
+    dialog.spin_p.setValue(-25.25)
+    assert dialog.lbl_param.geometry().right() < dialog._param_row.geometry().left()
+    assert dialog.spin_p.width() > dialog.spin_p.fontMetrics().horizontalAdvance(dialog.spin_p.text())
+    assert not drawer.grab().isNull()
+    qtbot.mouseClick(dialog.btn_create_single, Qt.LeftButton)
+    name = "shifted_rpm"
+    offset = -0.02525
+    expected_time = source.time + offset
+    np.testing.assert_allclose(dialog._native_staged[name]["time"], expected_time)
+    _check_only(dialog, {name, "rpm"})
+    assert dialog.chk_export_time.isChecked() and not dialog.chk_export_time.isEnabled()
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(excel_path), ""))
+    dialog._on_export_clicked()
+    exported = pd.read_excel(excel_path)
+    np.testing.assert_allclose(exported.loc[exported.channel == name, "time"], expected_time)
+    np.testing.assert_allclose(exported.loc[exported.channel == "rpm", "time"], source.time)
+
+    _check_only(dialog, {name})
+    wwt_path = tmp_path / "shifted.wwt"
+    dialog.combo_export_format.setCurrentIndex(dialog.combo_export_format.findData("wwt"))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a: (str(wwt_path), ""))
+    dialog._on_export_clicked()
+    wwt = DataLoader.load_wwt(str(wwt_path))[0]["data"]
+    np.testing.assert_allclose(wwt["Time"], expected_time)
+    np.testing.assert_array_equal(wwt[name], source.values)
+
+    drawer._on_applied()
+    window.navigator.set_checked_channels([(fid, name)])
+    window.plot_time()
+    qapp.processEvents()
+    reading, = window.canvas_time._cursor.evaluate_single_cursor(expected_time[3])
+    assert reading.sample_time == pytest.approx(expected_time[3])
+    assert reading.current_value == pytest.approx(source.values[3])
+    assert window.inspector.top.spin_start.minimum() <= -0.025
+    bounds = (0.17, 0.29)
+    signal, fs = window._fft_fetch_signal(fid, name, time_range=bounds)
+    np.testing.assert_array_equal(signal, [2, 3])
+    assert fs == pytest.approx(10.0)
+    _, _, heatmap_time, heatmap_signal, _ = window._fft_time_signal_for((fid, name), bounds)
+    np.testing.assert_allclose(heatmap_time, expected_time[2:4])
+    np.testing.assert_array_equal(heatmap_signal, signal)
+    order_time, order_signal = window._order_sig_for((fid, name), bounds)
+    np.testing.assert_array_equal(order_time, heatmap_time)
+    np.testing.assert_array_equal(order_signal, signal)
+
+    window.analysis_managers["fft"].get(0).panes[0].sources = [(fid, name)]
+    assert window.save_project(project_path)
+    raw = json.loads(project_path.read_text())
+    assert raw["schema_version"] == 8
+    assert raw["files"][0]["channel_edits"] == [{
+        "op": "derive", "kind": "single", "fn": "time_shift", "name": name,
+        "param": offset, "src": "rpm", "unit": "",
+    }]
+    restored_window = MainWindow()
+    qtbot.addWidget(restored_window)
+    restored_window.open_project(project_path)
+    qtbot.waitUntil(lambda: not restored_window._imports.busy, timeout=15000)
+    _drain_analysis_restore(qapp, restored_window)
+    restored_fid, restored_fd = next(iter(restored_window.files.items()))
+    restored = read_signal(restored_fd, name)
+    np.testing.assert_allclose(restored.time, expected_time)
+    np.testing.assert_array_equal(restored.values, source.values)
+    assert (restored_fid, name) in restored_window.view_manager.get(0).checked
+    assert restored_window.analysis_managers["fft"].get(0).panes[0].sources == [(restored_fid, name)]
+    assert restored_window.inspector.top.spin_start.minimum() <= -0.025
 
 
 def test_derived_channel_roundtrip_keeps_values_view_and_analysis_sources(

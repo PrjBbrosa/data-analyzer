@@ -656,7 +656,8 @@ def resolve_time_data_ref(
         return None, TimePlotIssue("missing_owner", ref.fid)
     if ref.kind == _CHANNEL:
         channel = ref.channel
-        if getattr(owner, "native_store", None) is not None:
+        from ..io.signal_access import has_independent_time
+        if has_independent_time(owner, channel):
             from ..io.file_data import SourceClosedError
             from ..io.signal_access import SignalAccessError, read_signal
 

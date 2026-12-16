@@ -306,6 +306,12 @@ _HINTS = (
         priority=70,
     ),
     Hint(
+        id="channel.time_shift",
+        text="通道编辑可按毫秒平移时间",
+        surface="discovery",
+        priority=70,
+    ),
+    Hint(
         id="channel.expression_check",
         text="表达式旁 ✓ 可检查，点击看原因",
         surface="discovery",

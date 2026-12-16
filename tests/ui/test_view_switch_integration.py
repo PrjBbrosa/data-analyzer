@@ -207,6 +207,35 @@ def test_switch_view_preserves_per_view_channels(qtbot, qapp, loaded_csv):
     assert _checked_pairs(w) == [(fid, "torque")]
 
 
+def test_switch_view_does_not_deepcopy_file_metadata_per_channel(qtbot, qapp, loaded_csv):
+    """Both the departing preview and the incoming plot read shared-axis columns."""
+    w = _make_loaded_window(qtbot, qapp, loaded_csv)
+    frame = w.files[_fid(w)].data
+    _set_checked(w, "speed", "torque")
+    w.chart_stack.set_plot_mode("subplot")
+    w.plot_time()
+    w._on_view_duplicate(0)
+    _set_checked(w, "speed")
+    w.plot_time()
+    qapp.processEvents()
+
+    class MetadataProbe:
+        copies = 0
+
+        def __deepcopy__(self, memo):
+            self.copies += 1
+            return self
+
+    probe = MetadataProbe()
+    frame.attrs["metadata_probe"] = probe
+    for target, expected_rows in ((0, 2), (1, 1)):
+        w._switch_view(target)
+        qapp.processEvents()
+        assert len(w.canvas_time.axes_list) == expected_rows
+    assert frame.attrs["metadata_probe"] is probe
+    assert probe.copies == 0
+
+
 def test_switch_view_restores_screen_snapshot_state(qtbot, qapp, loaded_csv):
     w = _make_loaded_window(qtbot, qapp, loaded_csv)
     fid = _fid(w)

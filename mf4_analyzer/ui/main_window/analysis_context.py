@@ -257,7 +257,8 @@ class AnalysisContext:
         fd = files.get(key[0])
         if fd is None:
             return None
-        if getattr(fd, "is_native", False):
+        from ...io.signal_access import has_independent_time
+        if has_independent_time(fd, key[1]):
             from ...io.file_data import SourceClosedError
             from ...io.signal_access import SignalAccessError, read_signal
 

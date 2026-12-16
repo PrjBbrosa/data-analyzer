@@ -24,6 +24,49 @@ _CHANNEL_FRAME_IMPORT_TIMEOUT_S = 90
 _CHILD_ENV = "TRACELAB_CHANNEL_FRAME_CHILD"
 
 
+def test_column_reads_share_numeric_buffers_without_copying_source_metadata():
+    from mf4_analyzer.io.channel_frame import frame_for_column_reads
+
+    class Metadata:
+        def __deepcopy__(self, memo):
+            pytest.fail("column reads must not copy file-level metadata")
+
+    data = pd.DataFrame({
+        "count": np.array([1, 2], dtype=np.int16),
+        "speed": np.array([np.nan, 3.5], dtype=np.float32),
+    })
+    original = {name: data[name].to_numpy(copy=False) for name in data}
+    metadata = Metadata()
+    data.attrs["source_metadata"] = metadata
+    data.attrs["sample_origin"] = origin = object()
+
+    view = frame_for_column_reads(data)
+    for name, expected in original.items():
+        values = view[name].to_numpy(copy=False)
+        assert np.shares_memory(values, expected)
+        assert values.dtype == expected.dtype
+        np.testing.assert_array_equal(values, expected)
+    assert data.attrs == {"source_metadata": metadata, "sample_origin": origin}
+
+    data["count"] = [7, 8]
+    np.testing.assert_array_equal(frame_for_column_reads(data)["count"], [7, 8])
+
+
+def test_column_reads_preserve_custom_tables_and_plain_frames():
+    from mf4_analyzer.io.channel_frame import frame_for_column_reads
+
+    class CustomFrame(pd.DataFrame):
+        pass
+
+    custom = CustomFrame({"A": [1]})
+    custom.attrs["source_metadata"] = {"source_kind": "custom"}
+    t = np.array([0.0, 1.0])
+    lazy = blf_format.LazyZohFrame(t, {"A": (t, t)}, ["Time", "A"])
+    for frame in (custom, lazy, pd.DataFrame({"A": [1]})):
+        assert frame_for_column_reads(frame) is frame
+    assert lazy.zoh_materialization_count() == 0
+
+
 @pytest.fixture
 def blf_stack():
     pytest.importorskip("can", reason="python-can not installed (win32-gated)")

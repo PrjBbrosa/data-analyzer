@@ -6,6 +6,7 @@ from typing import ClassVar
 
 import numpy as np
 
+from ...io.signal_access import has_independent_time
 from ...signal.frf import (
     FrfParams,
     FrfRequestValidationError,
@@ -458,8 +459,6 @@ class FrfMixin:
 
         if input_fd is None or output_fd is None:
             raise FrfPreflightError("输入和输出必须来自同一个逻辑来源")
-        if not (getattr(input_fd, "is_native", False) and getattr(output_fd, "is_native", False)):
-            raise FrfPreflightError("输入和输出必须来自同一个逻辑来源")
         input_key = tuple(pane.input_source)
         output_key = tuple(pane.output_source)
         if input_key == output_key:
@@ -523,7 +522,8 @@ class FrfMixin:
 
         input_fd = self.files.get(pane.input_source[0]) if pane.input_source else None
         output_fd = self.files.get(pane.output_source[0]) if pane.output_source else None
-        if getattr(input_fd, "is_native", False) or getattr(output_fd, "is_native", False):
+        if ((pane.input_source and has_independent_time(input_fd, pane.input_source[1])) or
+                (pane.output_source and has_independent_time(output_fd, pane.output_source[1]))):
             return self._frf_prepare_native_pair(
                 state, pane, input_fd, output_fd, materialize=materialize,
             )

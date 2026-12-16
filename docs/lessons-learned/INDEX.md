@@ -355,6 +355,7 @@ lesson by default.
 | [CAN Probe and Decode Bind the DBC Bytes](can-dbc-probe-decode-content-binding.md) | Changing DBC parsing, caching, CAN probe-to-load handoff or saved project bindings. | See lesson |
 | [Time-domain preview measurements must include the first grab](timedomain-preview-cold-and-warm-grabs.md) | Changing preview, transition capture, or native pen restoration on time plots. | See lesson |
 | [Selection Feedback After Blocked Qt Paint](selection-feedback-after-blocked-qt-paint.md) | Changing an exclusive selector that also triggers synchronous layout or plot work. | See lesson |
+| [时域切换时避免逐列复制文件元数据](pandas-attrs-time-view-column-reads.md) | 修改共享时间轴的批量取列、时域绘图或 UltraView 数据签名。 | See lesson |
 
 ## Selection Rules
 

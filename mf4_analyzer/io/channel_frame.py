@@ -113,6 +113,19 @@ def is_tabular_frame(obj: Any) -> bool:
     return is_channel_frame(obj) or is_pandas_dataframe(obj)
 
 
+def frame_for_column_reads(obj: Any) -> Any:
+    """Borrow a table for immediate, read-only column access.
+
+    pandas deep-copies frame attrs into each selected Series. A fresh
+    DataFrame with copy=False shares the samples without propagating the
+    file's diagnostics. Keep the original for metadata and future edits.
+    """
+    pd = sys.modules.get("pandas")
+    if pd is not None and type(obj) is pd.DataFrame and obj.attrs:
+        return pd.DataFrame(obj, copy=False)
+    return obj
+
+
 def frame_column_names(obj: Any) -> list[str]:
     if is_channel_frame(obj):
         return [str(name) for name in obj.column_names()]

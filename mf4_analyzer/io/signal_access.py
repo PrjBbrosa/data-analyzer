@@ -65,7 +65,7 @@ class SignalSeries:
 
 def read_signal(
     source, channel_key, span=None, representation="physical", segment=None,
-    *, neighbor_halo=0, contiguous_only=False,
+    *, neighbor_halo=0, contiguous_only=False, staged=None,
 ):
     """Return one channel's time, values, validity, and sampling facts.
 
@@ -84,6 +84,20 @@ def read_signal(
         )
     if type(neighbor_halo) is not int or isinstance(neighbor_halo, bool) or neighbor_halo < 0:
         raise SignalAccessError("neighbor_halo 必须是非负 int")
+    if staged is not None and channel_key in staged:
+        record = staged[channel_key]
+        if isinstance(record, tuple):
+            values, unit = record
+            return read_table_column(file_data, channel_key, values, unit, span=span,
+                                     representation=representation, segment=segment,
+                                     neighbor_halo=neighbor_halo, contiguous_only=contiguous_only)
+    else:
+        record = (getattr(file_data, "logical_channels", None) or {}).get(channel_key)
+    if record is not None:
+        return read_logical_channel(
+            record, span, segment, representation, neighbor_halo=neighbor_halo,
+            contiguous_only=contiguous_only,
+        )
     store = getattr(file_data, "native_store", None)
     if store is not None:
         return _read_native(
@@ -92,15 +106,12 @@ def read_signal(
         )
     return _read_legacy(
         file_data, channel_key, span, representation, segment, neighbor_halo,
+        contiguous_only,
     )
 
 
 def _read_native(file_data, store, channel_key, span, representation, segment,
                  neighbor_halo=0, contiguous_only=False):
-    if channel_key in file_data.logical_channels:
-        return read_logical_channel(file_data.logical_channels[channel_key], span, segment,
-                                    representation, neighbor_halo=neighbor_halo,
-                                    contiguous_only=contiguous_only)
     if channel_key in file_data.logical_hidden:
         raise SignalAccessError(f"通道 {channel_key!r} 已删除")
     try:
@@ -160,9 +171,15 @@ def read_logical_channel(record, span=None, segment=None, representation="physic
     )
 
 
+def has_independent_time(file_data, channel) -> bool:
+    """Channel reads its own clock through the signal-access contract."""
+    return bool(getattr(file_data, "is_native", False) or
+                channel in (getattr(file_data, "logical_channels", None) or {}))
+
+
 def known_sampling_hz(file_data, channel):
     """Known Fs for one channel. Native files have no file-level substitute."""
-    if getattr(file_data, "is_native", False):
+    if has_independent_time(file_data, channel):
         try:
             record = file_data.logical_channels.get(channel)
             representation = record["representation"] if record is not None else "raw"
@@ -184,9 +201,9 @@ def known_sampling_hz(file_data, channel):
 
 def channel_in_source(file_data, channel) -> bool:
     """True when ``channel`` is a real column or native public name."""
+    if channel in (getattr(file_data, "logical_channels", None) or {}):
+        return True
     if getattr(file_data, "is_native", False):
-        if channel in file_data.logical_channels:
-            return True
         if channel in file_data.logical_hidden:
             return False
         try:
@@ -200,7 +217,7 @@ def channel_in_source(file_data, channel) -> bool:
 
 def channel_time_values(file_data, channel, *, representation="physical"):
     """Return ``(time, values, fs_or_none)`` without a legacy axis fallback."""
-    if getattr(file_data, "is_native", False):
+    if has_independent_time(file_data, channel):
         series = read_signal(file_data, channel, representation=representation)
         fs = None
         if series.sampling.status == "known" and series.sampling.fs_hz is not None:
@@ -213,14 +230,22 @@ def channel_time_values(file_data, channel, *, representation="physical"):
     return axis, np.asarray(values), known_sampling_hz(file_data, channel)
 
 
-def _read_legacy(file_data, channel_key, span, representation, segment, neighbor_halo=0):
-    if representation != "physical" and representation != "raw":
-        raise SignalAccessError(
-            f"representation {representation!r} 不可用，只能是 physical 或 raw"
-        )
+def _read_legacy(file_data, channel_key, span, representation, segment, neighbor_halo,
+                 contiguous_only):
     name = _legacy_name(file_data, channel_key)
+    values = frame_get_column(file_data.data, name)
+    unit = (getattr(file_data, "channel_units", None) or {}).get(name)
+    return read_table_column(file_data, name, values, unit, span=span,
+                             representation=representation, segment=segment,
+                             neighbor_halo=neighbor_halo, contiguous_only=contiguous_only)
+
+
+def read_table_column(file_data, name, values, unit, *, span=None,
+                      representation="physical", segment=None, neighbor_halo=0,
+                      contiguous_only=False):
+    """Read a shared-axis column, including a calculation staged in the editor."""
     time = np.asarray(file_data.time_array)
-    column = np.asarray(frame_get_column(file_data.data, name))
+    column = np.asarray(values)
     if time.ndim != 1 or column.ndim != 1:
         raise SignalAccessError(f"通道 {name!r} 不是一维序列")
     if int(time.shape[0]) != int(column.shape[0]):
@@ -228,8 +253,6 @@ def _read_legacy(file_data, channel_key, span, representation, segment, neighbor
             f"通道 {name!r} 长度 {column.shape[0]} 与时间轴长度 {time.shape[0]} "
             "不一致，不能用 min 截短"
         )
-    units = getattr(file_data, "channel_units", {}) or {}
-    unit = "" if units.get(name) is None else str(units.get(name))
     return _assemble(
         time=time,
         values=column,
@@ -237,14 +260,16 @@ def _read_legacy(file_data, channel_key, span, representation, segment, neighbor
         segments=build_segments(time),
         span=span,
         segment=segment,
-        unit=unit,
-        sampling=_legacy_sampling(file_data),
+        unit="" if unit is None else str(unit),
+        sampling=table_sampling_facts(file_data),
         revision=_legacy_revision(file_data, name, time, column),
         physical_key=None,
         public_name=name,
         representation=representation,
         source_id=str(getattr(file_data, "filepath", "") or ""),
         neighbor_halo=neighbor_halo,
+        axis_id="table",
+        contiguous_only=contiguous_only,
     )
 
 
@@ -289,7 +314,7 @@ def _positive_fs(value):
     return number
 
 
-def _legacy_sampling(file_data):
+def table_sampling_facts(file_data):
     meta = getattr(file_data, "source_metadata", {}) or {}
     kind = str(meta.get("source_kind") or "")
     source = str(getattr(file_data, "_time_source", "") or "")
@@ -323,8 +348,12 @@ def _legacy_revision(file_data, name, time, values):
     digest.update(str(getattr(file_data, "filepath", "")).encode("utf-8"))
     digest.update(b"\0")
     digest.update(str(name).encode("utf-8"))
-    digest.update(np.asarray(time).tobytes())
-    digest.update(np.asarray(values).tobytes())
+    for array in (np.asarray(time), np.asarray(values)):
+        if array.flags.c_contiguous and not array.dtype.hasobject:
+            digest.update(memoryview(array).cast("B"))
+        else:
+            for start in range(0, array.size, 65536):
+                digest.update(array[start:start + 65536].tobytes())
     return digest.hexdigest()
 
 

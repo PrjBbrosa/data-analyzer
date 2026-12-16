@@ -2164,6 +2164,34 @@ def test_time_capture_skips_when_canvas_has_no_curves(qapp):
     coord.deleteLater()
 
 
+def test_time_digest_reads_live_columns_without_copying_frame_attrs(qapp):
+    import pandas as pd
+
+    class Metadata:
+        def __deepcopy__(self, memo):
+            raise AssertionError("A signature must not copy the file's diagnostics")
+
+    window, coord = _make_coord()
+    state = window.view_manager.get(0)
+    state.view_id = "view-a"
+    state.checked = [("fid", "rpm"), ("fid", "torque")]
+    data = pd.DataFrame({"rpm": [1, 2, 3], "torque": [1.2, 2.3, 3.4]})
+    metadata = Metadata()
+    data.attrs["source_metadata"] = metadata
+    window.files["fid"] = SimpleNamespace(data=data, time_array=np.arange(3.0))
+    ref = _ref("view-a")
+    try:
+        initial = coord.current_digest_for(ref)
+        assert initial is not None
+        assert coord.current_digest_for(ref) == initial
+        data["rpm"] = [4, 5, 6]
+        assert coord.current_digest_for(ref) != initial
+        assert data.attrs["source_metadata"] is metadata
+    finally:
+        coord.clear()
+        coord.deleteLater()
+
+
 def test_time_digest_stable_when_numpy_wrappers_churn(qapp):
     """Presentation digest must not include ndarray ids from to_numpy wrappers."""
     window, coord = _make_coord()
@@ -3774,6 +3802,49 @@ def test_cross_view_restore_does_not_bump_outgoing_revision(qapp):
     canvas.deleteLater()
     coord.clear()
     coord.deleteLater()
+
+
+def test_hidden_time_render_defers_signatures_until_synchronous_departure(qapp, monkeypatch):
+    window, coord = _make_coord()
+    state = window.view_manager.get(0)
+    state.view_id = "view-a"
+    state.checked = [("f1", "rpm")]
+    values = np.arange(3.0)
+    window.files["f1"] = _file_data(np.arange(3.0), {"rpm": values})
+    canvas = FakeCanvas()
+    ref = _ref("view-a")
+    coord.bind_canvas(canvas, ref)
+    capture = coord._capture
+    signatures = []
+    original = capture._time_data_signatures
+
+    def counted(*args):
+        signatures.append(canvas.grab_calls)
+        return original(*args)
+
+    monkeypatch.setattr(capture, "_time_data_signatures", counted)
+    try:
+        coord.request_capture(ref, canvas, "time-render")
+        assert signatures == []
+        assert ref in capture._deferred_preview_refs
+        values[0] = 99
+        coord.offer_capture_bound_canvas(canvas, incoming_ref=_ref("view-b"))
+        assert canvas.grab_calls == 1
+        # Board status may check freshness again after publishing the image.
+        assert signatures.count(0) == 1
+        assert coord.store.get(ref).captured_digest == coord.current_digest_for(ref)
+        assert ref not in capture._deferred_preview_refs
+
+        signatures.clear()
+        coord.request_capture(ref, canvas, "time-render")
+        assert signatures == []
+        coord.offer_capture_bound_canvas(canvas, incoming_ref=_ref("view-b"))
+        assert canvas.grab_calls == 1
+        assert ref not in capture._deferred_preview_refs
+    finally:
+        canvas.deleteLater()
+        coord.clear()
+        coord.deleteLater()
 
 
 def test_hidden_automatic_switch_defers_until_ultraview_is_visible(qapp):

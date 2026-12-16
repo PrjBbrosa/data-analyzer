@@ -29,6 +29,7 @@ class ChannelEditorDrawer(QDialog):
     # Fourth argument is the ordered recipe list for this dialog session.
     applied = pyqtSignal(str, dict, set, object)
     export_requested = pyqtSignal(str, list, bool, bool, str)
+    staged_export_requested = pyqtSignal(str, list, bool, bool, str, object)
 
     # Width matches the narrow "方案 A" layout; the inner dialog scrolls when
     # content overflows, so a modest height is fine.
@@ -57,6 +58,7 @@ class ChannelEditorDrawer(QDialog):
         self._inner.accepted.connect(self._on_applied)
         self._inner.rejected.connect(self.reject)
         self._inner.export_requested.connect(self.export_requested)
+        self._inner.staged_export_requested.connect(self.staged_export_requested)
         self._inner.setMinimumWidth(0)
         preferred_h = (parent.height() - 80) if parent is not None else 520
         fit_window(

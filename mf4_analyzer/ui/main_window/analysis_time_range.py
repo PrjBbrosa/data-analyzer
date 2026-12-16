@@ -278,12 +278,15 @@ def axis_facts_from_files(files, sources):
         if fd is None:
             facts[key] = None
             continue
-        if getattr(fd, "is_native", False):
+        from ...io.signal_access import has_independent_time
+        if has_independent_time(fd, key[1]):
             from ...io.file_data import SourceClosedError
             from ...io.signal_access import SignalAccessError, read_signal
 
             try:
-                series = read_signal(fd, key[1], representation="raw")
+                record = (getattr(fd, "logical_channels", None) or {}).get(key[1])
+                representation = record["representation"] if record is not None else "raw"
+                series = read_signal(fd, key[1], representation=representation)
             except (SignalAccessError, SourceClosedError, TypeError, ValueError):
                 facts[key] = None
                 continue
