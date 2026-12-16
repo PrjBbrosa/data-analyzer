@@ -1960,3 +1960,32 @@ def test_preview_finish_does_not_clear_linear_or_auto_locks(qtbot):
     assert form._w_nfft.value() == 4096
     assert sheet._output_panel.combo_amp_unit.currentText() == "Linear"
     assert sheet._output_panel.db_reference_control.isEnabled() is False
+
+
+def test_batch_value_only_combos_skip_unused_popups(qapp, qtbot):
+    from mf4_analyzer.ui.drawers.batch.sheet import BatchSheet
+
+    load_stylesheet(qapp)
+    sheet = BatchSheet(None, files={})
+    qtbot.addWidget(sheet)
+    sheet.show()
+    form = sheet._analysis_panel._param_form
+    holders = [choice.bound_combo() for choice in form._choice_widgets.values()]
+    holders.extend([
+        form._w_render_group_by,
+        sheet._input_panel._target_policy_combo,
+        sheet._analysis_panel._chart_statistics._range_mode_combo,
+        sheet._analysis_panel._slice._axis_combo,
+    ])
+    for method in ("time", "fft", "fft_time", "order_time", "frf"):
+        sheet._analysis_panel.set_method(method)
+        for combo in holders:
+            assert combo.isHidden()
+            assert not combo.property("_tracelabPopupPrepared")
+        if method in ("fft", "frf"):
+            # A real selector also starts hidden, then returns after switching.
+            assert form._w_window.isVisible()
+            assert form._w_window.property("_tracelabPopupPrepared")
+            form._w_window.showPopup()
+            assert form._w_window.view().isVisible()
+            form._w_window.hidePopup()

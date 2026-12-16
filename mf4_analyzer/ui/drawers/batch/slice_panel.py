@@ -83,6 +83,7 @@ class SlicePanel(QWidget):
         # Hidden combo keeps preset / currentData APIs; SegmentedChoice is the
         # visible binary control (same pattern as Batch 目标策略 / 幅值单位).
         self._axis_combo = QComboBox(form_host)
+        self._axis_combo.setProperty("popupValueOnly", True)
         self._axis_combo.addItem("固定时间", "time")
         self._axis_combo.addItem("固定频率", "y")
         self._axis_choice = SegmentedChoice(form_host)

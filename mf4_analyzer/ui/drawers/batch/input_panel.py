@@ -956,6 +956,7 @@ class InputPanel(QWidget):
         form.setHorizontalSpacing(4)
 
         self._target_policy_combo = QComboBox(form_host)
+        self._target_policy_combo.setProperty("popupValueOnly", True)
         self._target_policy_combo.addItem("所有来源共有", "common")
         self._target_policy_combo.addItem("按来源可用", "available_per_source")
         self._target_policy_combo.setToolTip(

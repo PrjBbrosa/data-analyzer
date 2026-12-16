@@ -10,6 +10,7 @@ import numpy as np
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from time import monotonic
 from collections import OrderedDict
 
 from PyQt5.QtWidgets import (
@@ -4722,11 +4723,22 @@ class MainWindow(
                 process_events=not section_entry,
             )
 
+        # Returning to Time normally settles in a single event turn. Each
+        # progress update can synchronously repaint the status bar and chart.
+        # Share one interval across phases, retaining feedback on long plots.
+        last_entry_update = monotonic() if section_entry else None
+
         def phase_progress(start, stop, label):
             if progress_token is None:
                 return None
 
             def advance(current, total):
+                nonlocal last_entry_update
+                if last_entry_update is not None:
+                    now = monotonic()
+                    if now - last_entry_update < 0.05:
+                        return
+                    last_entry_update = now
                 fraction = max(0.0, min(1.0, current / max(1, total)))
                 self._update_compute_progress(
                     int(round(start + (stop - start) * fraction)),

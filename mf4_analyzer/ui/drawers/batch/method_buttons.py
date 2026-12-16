@@ -1062,6 +1062,7 @@ class DynamicParamForm(QWidget):
         self._widgets["samples_per_rev"] = self._w_samples_per_rev
 
         self._w_render_group_by = QComboBox(self)
+        self._w_render_group_by.setProperty("popupValueOnly", True)
         self._w_render_group_by.addItem("每任务", "none")
         self._w_render_group_by.addItem("按数据源", "source")
         self._w_render_group_by.addItem("按通道", "channel")
@@ -1135,6 +1136,7 @@ class DynamicParamForm(QWidget):
             label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
             cell.addWidget(label)
             if name in _BINARY_CHOICE_FIELDS:
+                widget.setProperty("popupValueOnly", True)
                 choice = SegmentedChoice(host)
                 if name == "phase_mode":
                     choice.bind(widget, labels=("展开", "±180°"))

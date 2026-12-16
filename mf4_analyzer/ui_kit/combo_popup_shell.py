@@ -199,6 +199,11 @@ class _ComboPopupShellFilter(QObject):
         event_type = event.type()
         if event_type in _POPUP_PREPARE_EVENTS:
             if isinstance(obj, QComboBox):
+                # A hidden state holder behind a segmented editor has no
+                # dropdown. Keep Show/Focus/press intact if it ever becomes
+                # a real editor, including after a method or theme switch.
+                if event_type == QEvent.Polish and obj.property("popupValueOnly"):
+                    return False
                 prepare_combo_popup(obj)
         if event_type == QEvent.Show:
             if obj.metaObject().className() == "QComboBoxPrivateContainer":

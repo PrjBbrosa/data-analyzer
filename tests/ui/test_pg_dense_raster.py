@@ -87,6 +87,34 @@ def _curve_has_no_pen(curve):
     return pen is None or pen.style() == Qt.NoPen
 
 
+def test_idle_preview_keeps_native_curve_cache_but_repairs_missing_pen(qapp, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas.renderer import auto_preview_grab_scope
+
+    canvas = _shown_canvas(qapp, [_smooth_row()])
+    try:
+        manager = canvas._dense_raster
+        manager.flush_pending(canvas._interaction_generation)
+        assert not manager.has_dense_candidates()
+        pdi = canvas._channel_lines["smooth"][1].plot_data_item
+        calls = []
+        set_pen = pdi.curve.setPen
+
+        def record(pen):
+            calls.append(pen)
+            set_pen(pen)
+
+        monkeypatch.setattr(pdi.curve, "setPen", record)
+        with auto_preview_grab_scope():
+            assert not canvas.grab_pixmap().isNull()
+        assert not calls
+        set_pen(None)
+        manager.flush_pending(canvas._interaction_generation)
+        assert pdi.curve.opts["pen"] == pdi.opts["pen"] is not None
+    finally:
+        canvas.close()
+        canvas.deleteLater()
+
+
 def test_dense_image_dpr_mapping_reaches_both_data_corners(qapp):
     image = build_dense_raster_image(
         np.array([0.0, 1.0]),

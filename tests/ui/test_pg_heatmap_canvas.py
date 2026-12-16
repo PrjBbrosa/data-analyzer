@@ -5050,3 +5050,25 @@ def test_final_lock_projection_becomes_double_click_reset_baseline(canvas):
     assert canvas.reset_colorbar_levels()
     assert canvas._cbar.levels() == (-100, 20)
     assert canvas._panel_amp_range == (-100, 20)
+
+
+def test_heatmap_alignment_fits_bottom_ticks_only_at_final_width(qtbot, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import heatmap_canvas
+
+    canvas = PgHeatmapCanvas(with_slice=True)
+    qtbot.addWidget(canvas)
+    canvas.resize(620, 620)
+    canvas.show()
+    canvas.set_tick_density(10, 8)
+    QApplication.processEvents()
+    widths = []
+    fit = heatmap_canvas._apply_target_bottom_ticks
+
+    def record(axis, *args):
+        widths.append((axis, axis.size().width()))
+        return fit(axis, *args)
+
+    monkeypatch.setattr(heatmap_canvas, "_apply_target_bottom_ticks", record)
+    canvas.reset_split_layout_alignment()
+    assert widths == [(axis, axis.size().width()) for axis in (
+        canvas._axis_bottom, canvas._slice_plot.getAxis('bottom'))]

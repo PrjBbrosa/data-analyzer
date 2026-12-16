@@ -353,6 +353,7 @@ lesson by default.
 | [标题栏和窗口边框归操作系统](theme-native-frame-is-os-owned.md) | 深色主题下标题栏/对话框外框不变暗；新增顶层窗口类型；Windows/macOS 外观验收。 | `pytest tests/ui_kit/test_native_window.py -q`；真机 `scripts/probe_native_frame.py` |
 | [整窗 repolish 期间持有控件包装](qt-hold-wrappers-across-bulk-repolish.md) | 对整个应用 `setStyleSheet`/`setPalette`/`setStyle`，或主题切换、全局样式变更慢。 | `rg -n 'widgets = app.allWidgets\(\)' mf4_analyzer/ui_kit/theme_runtime.py`；Cocoa A/B 计时 |
 | [CAN Probe and Decode Bind the DBC Bytes](can-dbc-probe-decode-content-binding.md) | Changing DBC parsing, caching, CAN probe-to-load handoff or saved project bindings. | See lesson |
+| [Time-domain preview measurements must include the first grab](timedomain-preview-cold-and-warm-grabs.md) | Changing preview, transition capture, or native pen restoration on time plots. | See lesson |
 
 ## Selection Rules
 

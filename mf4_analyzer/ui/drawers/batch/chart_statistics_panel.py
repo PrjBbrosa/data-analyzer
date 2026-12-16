@@ -80,6 +80,7 @@ class ChartStatisticsPanel(QWidget):
         self.auto_range.hide()
 
         self._range_mode_combo = QComboBox(self.range_row)
+        self._range_mode_combo.setProperty("popupValueOnly", True)
         self._range_mode_combo.addItem("自动", "auto")
         self._range_mode_combo.addItem("手动", "manual")
         self._range_mode_choice = SegmentedChoice(self.range_row)

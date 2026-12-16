@@ -482,6 +482,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._replot_callbacks = []
         self._bottom_tick_target = None
         self._bottom_tick_density = None
+        self._aligning_bottom_ticks = False
         # Slice AA starts off. A rebuild arms the strip's 0 ms discrete timer;
         # this 150 ms timer is only the interaction quiet window.
         self._slice_aa_on = False
@@ -1696,6 +1697,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             target_parent, handle, **kwargs))
 
     def _refresh_bottom_x_ticks(self, *_args) -> None:
+        if self._aligning_bottom_ticks:
+            return
         if self._bottom_tick_target is None or self._bottom_tick_density is None:
             return
         bottom_pairs = [(self._axis_bottom, self._plot.vb)]
@@ -2243,14 +2246,23 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         max, so a collapsed row's stale width may or may not leak). See the
         C3 audit table in docs/analyzer/verify/pg-slice-dedup-anchors.md.
         """
-        self._split_aligned = False
-        if self._slice_plot is not None:
-            self._slice._set_slice_readout_column(self._slice._readout_column_width)
-        self.prepare_split_layout_alignment(None)
-        if not getattr(self, '_bottom_collapsed', False):
-            self._unify_stacked_left_axes()
-            self._align_slice_to_main()
-            self._position_slice_panel()
+        # The spacer release and re-pin emit multiple synchronous sigResized
+        # signals at transient widths. Fit both axes at the final width before
+        # returning, so the first natural paint sees the settled tick labels.
+        was_aligning = self._aligning_bottom_ticks
+        self._aligning_bottom_ticks = True
+        try:
+            self._split_aligned = False
+            if self._slice_plot is not None:
+                self._slice._set_slice_readout_column(self._slice._readout_column_width)
+            self.prepare_split_layout_alignment(None)
+            if not getattr(self, '_bottom_collapsed', False):
+                self._unify_stacked_left_axes()
+                self._align_slice_to_main()
+                self._position_slice_panel()
+        finally:
+            self._aligning_bottom_ticks = was_aligning
+        self._refresh_bottom_x_ticks()
 
     def heatmap_layout_metrics(self) -> dict:
         left_widths = []

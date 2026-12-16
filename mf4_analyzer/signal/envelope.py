@@ -129,7 +129,35 @@ def build_envelope(t, sig, *, xlim, pixel_width, is_monotonic=None):
                                                           np.float64))
     out_count = 0
 
-    for b in range(n_buckets):
+    # Reduce equal-width buckets together. NumPy may copy strided inputs
+    # for argmin/argmax, so bound each reduction independently of the file
+    # size. Leave the irregular last bucket and NaN handling to the scalar
+    # path below, including its exact choice of a representative NaN.
+    first_scalar = 0
+    block_rows = 65_536 // bs
+    if (block_rows and s_vis.ndim == t_vis.ndim == 1
+            and s_vis.dtype.kind in "biuf"):
+        while first_scalar < n_buckets - 1:
+            end = min(first_scalar + block_rows, n_buckets - 1)
+            block = s_vis[first_scalar * bs:end * bs].reshape(-1, bs)
+            if block.dtype.kind == "f" and np.isnan(block).any():
+                break
+            lo = np.argmin(block, axis=1)
+            hi = np.argmax(block, axis=1)
+            # Both reductions pick the first tied sample. Keep it just
+            # once for constant buckets, preserving acquisition order.
+            indices = np.column_stack((np.minimum(lo, hi), np.maximum(lo, hi)))
+            indices += (np.arange(first_scalar, end, dtype=np.intp) * bs)[:, None]
+            keep = np.ones(indices.shape, dtype=bool)
+            keep[:, 1] = lo != hi
+            positions = indices[keep]
+            stop = out_count + len(positions)
+            out_t[out_count:stop] = t_vis[positions]
+            out_s[out_count:stop] = s_vis[positions]
+            out_count = stop
+            first_scalar = end
+
+    for b in range(first_scalar, n_buckets):
         s_start = b * bs
         # Last bucket absorbs the remainder so no samples are dropped.
         s_end = n_vis if b == n_buckets - 1 else s_start + bs

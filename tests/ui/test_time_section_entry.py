@@ -114,3 +114,28 @@ def test_section_callback_waits_for_outer_render(window, qapp, monkeypatch):
         assert window._time_render.pending_section_view is not None
     qapp.processEvents()
     assert calls == [{'section_entry': True}]
+
+
+def test_section_entry_coalesces_progress_repaints(window, monkeypatch):
+    from mf4_analyzer.ui.main_window import window as window_module
+
+    clock = [0.0]
+    monkeypatch.setattr(window_module, 'monotonic', lambda: clock[0])
+    updates = []
+    monkeypatch.setattr(window, "_update_compute_progress",
+                        lambda *args, **kw: updates.append(args))
+    window._plot_time_preserving_xlim(section_entry=True)
+    assert not updates
+    assert window._active_compute_progress_token is None
+    build = window._build_time_plot_data
+
+    def slow_build(*args, **kwargs):
+        clock[0] += 0.1
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(window, '_build_time_plot_data', slow_build)
+    window._plot_time_preserving_xlim(section_entry=True)
+    assert len(updates) == 1
+    updates.clear()
+    window._plot_time_preserving_xlim()
+    assert updates

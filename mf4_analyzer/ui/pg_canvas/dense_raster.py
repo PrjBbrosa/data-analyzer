@@ -372,7 +372,12 @@ class DenseDiscreteRasterLayer(QObject):
                     pdi.opts["pen"] = native_pen
                     pdi._tracelab_dense_native_pen = QPen(native_pen)
                 curve.setVisible(bool(pdi.isVisible()))
-                curve.setPen(native_pen)
+                # PlotCurveItem.setPen invalidates the device cache even for
+                # an identical pen. Idle previews flush every channel, so
+                # keep native AA pixels when no raster needs to be removed.
+                if (entry is not None or native_pen is None
+                        or curve.opts.get("pen") != native_pen):
+                    curve.setPen(native_pen)
             except Exception:
                 pass
 
