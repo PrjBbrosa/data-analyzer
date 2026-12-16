@@ -1,4 +1,4 @@
-"""Vertical browsing must not steal TimeDomain's existing wheel gestures."""
+"""Time-domain wheel navigation and the per-channel Y-axis hit area."""
 
 import numpy as np
 import pytest
@@ -93,6 +93,15 @@ def test_rail_signed_fractional_and_guarded_input(pane):
     assert _bounds(canvas) == bounds
 
 
+def _axis_pos(canvas, index, inset=None):
+    axis = canvas.axes_list[index].y_axis_item()
+    rect = axis.mapRectToScene(axis.rect())
+    point = rect.center()
+    if inset is not None:
+        point.setX(rect.right() + inset if axis.orientation == "left" else rect.left() - inset)
+    return canvas._glw.mapFromScene(point)
+
+
 def test_plot_and_gutter_wheel_target_visible_row_after_scroll(pane):
     canvas, bar = pane
     bar.setValue(round(2 * canvas._subplot_viewport.row_height))
@@ -101,13 +110,12 @@ def test_plot_and_gutter_wheel_target_visible_row_after_scroll(pane):
     target = canvas.axes_list[3]
     before = _bounds(canvas)
     pos = _plot_pos(canvas, 3)
-    _wheel(vp, pos=pos, angle=120)
+    _wheel(vp, pos=_axis_pos(canvas, 3, 8), angle=120)
     lo, hi = before[3][1]
     assert target.get_ylim() == pytest.approx(np.array([lo, hi]) - .1 * (hi - lo))
     new = _bounds(canvas)
     assert new[:3] + new[4:] == before[:3] + before[4:]
-    rect = target.plot_item.getAxis("left").sceneBoundingRect()
-    gutter = canvas._glw.mapFromScene(rect.center())
+    gutter = _axis_pos(canvas, 3)
     _wheel(vp, pos=gutter, pixels=-12)
     assert target.get_ylim() == pytest.approx((lo, hi))
     _wheel(vp, pos=pos, angle=120, modifiers=Qt.ShiftModifier)
@@ -131,17 +139,20 @@ def test_momentum_stays_with_starting_surface_and_end_releases(pane):
     _wheel(vp, pos=pos, phase=Qt.ScrollEnd)
     assert bar.value() == 25
     assert _bounds(canvas) == bounds
-    _wheel(vp, pos=pos, phase=Qt.ScrollBegin)
+    _wheel(vp, pos=_axis_pos(canvas, 1), phase=Qt.ScrollBegin)
     _wheel(bar, pixels=9, phase=Qt.ScrollMomentum)
     _wheel(bar, phase=Qt.ScrollEnd)
     assert bar.value() == 25
     assert canvas.axes_list[1].get_ylim() != bounds[1][1]
-    _wheel(bar, pixels=-10)
-    _wheel(vp, pos=pos, pixels=-10)
+    after = _bounds(canvas)
+    _wheel(vp, pos=pos, pixels=-10, phase=Qt.ScrollBegin)
+    _wheel(vp, pos=_axis_pos(canvas, 1), pixels=-10, phase=Qt.ScrollMomentum)
     assert bar.value() == 45
+    assert _bounds(canvas) == after
     QApplication.sendEvent(canvas, QEvent(QEvent.WindowDeactivate))
-    _wheel(vp, pos=pos, pixels=-10)
+    _wheel(vp, pos=_axis_pos(canvas, 1), pixels=-10)
     assert bar.value() == 45
+    assert _bounds(canvas) != after
 
 
 def test_drag_on_thumb_and_track_click_leave_data_ranges_untouched(pane, qtbot):
@@ -190,6 +201,36 @@ def test_page_keys_target_only_focused_pane_and_keep_one_row(pane, qtbot):
     qtbot.keyClick(canvas, Qt.Key_PageUp)
     assert bar.value() == 0
     assert _bounds(canvas) == before
+
+
+def test_hovered_pane_scrolls_independently_of_keyboard_focus(pane):
+    canvas, bar = pane
+    second = _canvas(canvas.parentWidget())
+    peer = _plot(second)
+    canvas.setFocus()
+    before = _bounds(canvas), _bounds(second)
+    _wheel(second._glw.viewport(), pos=_plot_pos(second), angle=-120)
+    assert peer.value() == peer.singleStep()
+    assert bar.value() == 0
+    assert (_bounds(canvas), _bounds(second)) == before
+
+
+def test_clipped_row_axis_hit_stops_at_the_row_edge(pane):
+    canvas, bar = pane
+    vp = canvas._glw.viewport()
+    axis = canvas.axes_list[2].y_axis_item()
+    rect = axis.mapRectToScene(axis.rect())
+    bar.setValue(round(rect.bottom()) - 10)
+    pos = canvas._glw.mapFromScene(rect.bottomLeft()) + QPoint(10, -4)
+    before = _bounds(canvas)
+    _wheel(vp, pos=pos, angle=120)
+    after = _bounds(canvas)
+    assert after[2][1] != before[2][1]
+    assert after[:2] + after[3:] == before[:2] + before[3:]
+    value = bar.value()
+    _wheel(vp, pos=pos + QPoint(0, 6), angle=-120)
+    assert _bounds(canvas) == after
+    assert bar.value() == value + bar.singleStep()
 
 
 def test_fixed_x_band_never_hits_offscreen_y_or_scrolls_while_zooming(pane):
@@ -249,11 +290,11 @@ def test_thumb_pixels_widen_in_place_and_drag_tip_stays_beside_plot(
 
 def test_unphased_wheel_timeout_releases_plot_legend_and_rail(pane, monkeypatch):
     from types import SimpleNamespace
-    from mf4_analyzer.ui.pg_canvas import subplot_scrollbar
+    from mf4_analyzer.ui.pg_canvas import time_wheel
 
     canvas, bar = pane
     now = 100.0
-    monkeypatch.setattr(subplot_scrollbar, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(time_wheel, "time", SimpleNamespace(monotonic=lambda: now))
     vp = canvas._glw.viewport()
     before = _bounds(canvas)
     _wheel(bar, pixels=-8)
@@ -264,8 +305,8 @@ def test_unphased_wheel_timeout_releases_plot_legend_and_rail(pane, monkeypatch)
     assert _bounds(canvas) == before
     now += .17
     _wheel(vp, pos=pos, angle=120)
-    assert canvas.axes_list[1].get_ylim() != before[1][1]
-    assert bar.value() == 16
+    assert _bounds(canvas) == before
+    assert bar.value() == 0
 
 
 def test_scroll_started_on_fixed_band_does_not_transfer_to_plot(pane):
@@ -280,107 +321,76 @@ def test_scroll_started_on_fixed_band_does_not_transfer_to_plot(pane):
     assert bar.value() == 0
 
 
-def test_space_wheel_switches_immediately_between_notches_and_keeps_zoom(pane, qtbot):
+def test_plot_wheel_browses_without_focus_and_never_hands_off_at_edges(pane, qtbot):
     canvas, bar = pane
-    canvas._glw.setFocus()
+    editor = QLineEdit(canvas.parentWidget())
+    canvas.parentWidget().layout().addWidget(editor)
+    editor.setFixedWidth(70)
+    editor.setFocus()
+    QApplication.processEvents()
     vp = canvas._glw.viewport()
     pos = _plot_pos(canvas)
     before = _bounds(canvas)
-    _wheel(vp, pos=pos, angle=120)
-    panned = _bounds(canvas)
-    assert panned[1][1] != before[1][1]
-    qtbot.keyPress(canvas._glw, Qt.Key_Space)
+    _wheel(vp, pos=pos, angle=-120, buttons=Qt.LeftButton)
+    _wheel(vp, pos=pos, horizontal=20)
+    assert bar.value() == 0
     _wheel(vp, pos=pos, angle=-120)
     assert bar.value() == bar.singleStep()
     _wheel(vp, pos=pos, angle=120)
-    _wheel(vp, pos=pos, angle=120)  # At the top, no handoff to Y.
+    _wheel(vp, pos=pos, angle=120)
     assert bar.value() == 0
-    assert _bounds(canvas) == panned
+    bar.setValue(bar.maximum())
+    _wheel(vp, pos=pos, angle=-120)
+    assert bar.value() == bar.maximum()
+    assert _bounds(canvas) == before
+    qtbot.keyClick(editor, Qt.Key_Space)
+    assert editor.text() == " "
+
+
+def test_notches_switch_immediately_between_band_browse_and_zoom(pane):
+    canvas, bar = pane
+    vp = canvas._glw.viewport()
+    before = _bounds(canvas)
+    _wheel(vp, pos=_axis_pos(canvas, 1, 9), angle=-120)
+    assert bar.value() == bar.singleStep()
+    assert _bounds(canvas) == before
+    _wheel(vp, pos=_axis_pos(canvas, 1, 8), angle=120)
+    panned = _bounds(canvas)
+    assert panned[1][1] != before[1][1]
+    assert bar.value() == bar.singleStep()
+    pos = _plot_pos(canvas)
     _wheel(vp, pos=pos, angle=120, modifiers=Qt.ShiftModifier)
     assert _bounds(canvas)[1][1] != panned[1][1]
     _wheel(vp, pos=pos, angle=120, modifiers=Qt.ControlModifier)
     zoomed = _bounds(canvas)
     assert zoomed[1][0] != panned[1][0]
     _wheel(vp, pos=pos, angle=-120)
-    qtbot.keyRelease(canvas._glw, Qt.Key_Space)
+    assert bar.value() == 2 * bar.singleStep()
     assert _bounds(canvas) == zoomed
-    _wheel(vp, pos=pos, angle=-120)
-    assert bar.value() == bar.singleStep()
-    assert _bounds(canvas)[1][1] != zoomed[1][1]
 
 
-def test_space_trackpad_locks_through_release_and_momentum(pane, qtbot):
-    canvas, bar = pane
-    canvas.setFocus()
-    vp = canvas._glw.viewport()
-    pos = _plot_pos(canvas)
-    before = _bounds(canvas)
-    qtbot.keyPress(canvas, Qt.Key_Space)
-    _wheel(vp, pos=pos, phase=Qt.ScrollBegin)
-    _wheel(vp, pos=pos, pixels=-43, phase=Qt.ScrollUpdate)
-    _wheel(vp, pos=pos, pixels=8, phase=Qt.ScrollUpdate)
-    assert bar.value() == 35
-    qtbot.keyRelease(canvas, Qt.Key_Space)
-    _wheel(vp, pos=pos, pixels=-12, phase=Qt.ScrollMomentum)
-    _wheel(vp, pos=pos, phase=Qt.ScrollEnd)
-    assert bar.value() == 47
-    assert _bounds(canvas) == before
-    _wheel(vp, pos=pos, phase=Qt.ScrollBegin)
-    qtbot.keyPress(canvas, Qt.Key_Space)
-    _wheel(vp, pos=pos, pixels=-8, phase=Qt.ScrollUpdate)
-    _wheel(vp, pos=pos, phase=Qt.ScrollEnd)
-    qtbot.keyRelease(canvas, Qt.Key_Space)
-    assert bar.value() == 47
-    assert _bounds(canvas)[1][1] != before[1][1]
-
-
-def test_space_wheel_focus_loss_and_text_entry(pane, qtbot):
-    canvas, bar = pane
-    editor = QLineEdit(canvas.parentWidget())
-    canvas.parentWidget().layout().addWidget(editor)
-    editor.setFixedWidth(70)
-    QApplication.processEvents()
-    vp = canvas._glw.viewport()
-    canvas.setFocus()
-    qtbot.keyPress(canvas, Qt.Key_Space)
-    _wheel(vp, angle=-120)
-    assert bar.value() == bar.singleStep()
-    editor.setFocus()
-    qtbot.keyRelease(editor, Qt.Key_Space)
-    qtbot.keyClick(editor, Qt.Key_Space)
-    assert editor.text() == " "
-    canvas.setFocus()
-    before = _bounds(canvas)
-    _wheel(vp, angle=-120)
-    assert bar.value() == bar.singleStep()
-    assert _bounds(canvas) != before
-
-
-def test_space_pixel_tail_without_phases_expires(pane, qtbot, monkeypatch):
+def test_pixel_tail_without_phases_expires(pane, monkeypatch):
     from types import SimpleNamespace
-    from mf4_analyzer.ui.pg_canvas import subplot_scrollbar
+    from mf4_analyzer.ui.pg_canvas import time_wheel
 
     now = 100.0
-    monkeypatch.setattr(subplot_scrollbar, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(time_wheel, "time", SimpleNamespace(monotonic=lambda: now))
     canvas, bar = pane
-    canvas.setFocus()
     vp = canvas._glw.viewport()
     before = _bounds(canvas)
-    qtbot.keyPress(canvas, Qt.Key_Space)
     _wheel(vp, pixels=-15)
-    qtbot.keyRelease(canvas, Qt.Key_Space)
     now += .04
-    _wheel(vp, pixels=-10)
+    _wheel(vp, pos=_axis_pos(canvas, 1), pixels=-10)
     assert bar.value() == 25
     assert _bounds(canvas) == before
     now += .17
-    _wheel(vp, pixels=-10)
+    _wheel(vp, pos=_axis_pos(canvas, 1), pixels=-10)
     assert bar.value() == 25
     assert _bounds(canvas) != before
 
 
 @pytest.mark.parametrize("mode", ["overlay", "subplot"])
-def test_space_keeps_normal_y_pan_without_scrollbar(pane, qtbot, mode):
+def test_no_scrollbar_only_axis_wheel_pans_one_channel(pane, mode):
     canvas, bar = pane
     t = np.linspace(0, 2, 101)
     canvas.plot_channels([
@@ -389,11 +399,15 @@ def test_space_keeps_normal_y_pan_without_scrollbar(pane, qtbot, mode):
     ], mode=mode)
     QApplication.processEvents()
     assert not bar.isVisible()
-    canvas._glw.setFocus()
+    vp = canvas._glw.viewport()
     before = _bounds(canvas)
-    qtbot.keyPress(canvas._glw, Qt.Key_Space)
-    _wheel(canvas._glw.viewport(), pos=_plot_pos(canvas, 0), angle=120)
-    qtbot.keyRelease(canvas._glw, Qt.Key_Space)
-    assert _bounds(canvas)[0][1] != before[0][1]
-    assert _bounds(canvas)[0][0] == before[0][0]
+    _wheel(vp, pos=_plot_pos(canvas, 0), angle=120)
+    assert _bounds(canvas) == before
+    for i in range(2):
+        before = _bounds(canvas)
+        _wheel(vp, pos=_axis_pos(canvas, i, 6), angle=120)
+        after = _bounds(canvas)
+        assert after[i][1] != before[i][1]
+        assert after[i][0] == before[i][0]
+        assert after[1 - i] == before[1 - i]
     assert bar.value() == 0

@@ -3372,7 +3372,7 @@ def test_time_preview_enables_xy_pan(canvas):
     assert canvas._plot_time.vb.state['mouseEnabled'] == [True, True]
 
 
-def test_plain_wheel_pans_time_preview_y_not_spectrum(canvas, qapp):
+def test_plain_wheel_only_pans_time_preview_axis(canvas, qapp):
     canvas.plot_spectra(
         [_entry()], xlim=(0.0, 500.0),
         amp_label='Amplitude', title='FFT',
@@ -3397,12 +3397,54 @@ def test_plain_wheel_pans_time_preview_y_not_spectrum(canvas, qapp):
         delta=120, modifiers=Qt.NoModifier,
         x_pos=0.5, y_pos=0.0, view_box=canvas._plot_time.vb,
     ) is True
+    assert canvas._plot_time.vb.viewRange()[1] == pytest.approx(time_y_before)
+    assert canvas._handle_wheel_dispatch(
+        delta=120, modifiers=Qt.NoModifier,
+        x_pos=0.5, y_pos=0.0, view_box=canvas._plot_time.vb, axis=1,
+    ) is True
     time_x_after, time_y_after = canvas._plot_time.vb.viewRange()
     assert time_x_after == pytest.approx(time_x_before)
     # Plain wheel pans Y (does not zoom span).
     assert (time_y_after[1] - time_y_after[0]) == pytest.approx(
         time_y_before[1] - time_y_before[0])
     assert time_y_after != pytest.approx(time_y_before)
+
+
+def test_preview_wheel_uses_actual_axis_columns_and_inner_margin(canvas, qapp):
+    canvas.show()
+    canvas.plot_spectra(_overlay_entries(), xlim=(0.0, 50.0),
+                        amp_label='Amplitude', title='t')
+    qapp.processEvents()
+    pairs = canvas._time_axis_pairs()
+    viewport = canvas._glw.viewport()
+
+    def ranges():
+        return [tuple(vb.viewRange()[1]) for vb, _ in pairs]
+
+    def wheel(scene):
+        pos = canvas._glw.mapFromScene(scene)
+        assert viewport.rect().contains(pos)
+        event = QWheelEvent(
+            QPointF(pos), QPointF(viewport.mapToGlobal(pos)), QPoint(), QPoint(0, 120),
+            Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False,
+        )
+        QApplication.sendEvent(viewport, event)
+
+    before = ranges()
+    wheel(canvas._plot_time.vb.sceneBoundingRect().center())
+    assert ranges() == before
+    for i, (_, axis) in enumerate(pairs):
+        rect = axis.mapRectToScene(axis.rect())
+        point = rect.center()
+        if i == 0:
+            point.setX(rect.right() + 6)
+        elif i == 1:
+            point.setX(rect.left() - 6)
+        before = ranges()
+        wheel(point)
+        after = ranges()
+        assert after[i] != before[i]
+        assert after[:i] + after[i + 1:] == before[:i] + before[i + 1:]
 
 
 def test_time_preview_gutter_wheel_targets_single_axis(canvas, qapp):

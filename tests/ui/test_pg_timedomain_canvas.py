@@ -4062,9 +4062,7 @@ class TestTimeDomainCanvasPGOverlayMode:
                 f"zoom together); before={b}, after={a}"
             )
 
-    def test_overlay_plain_wheel_pans_all_channels_together(self, qapp):
-        """Plain wheel pans EVERY overlay channel's Y together (no selection
-        needed), mirroring the all-channel zoom."""
+    def test_overlay_plain_wheel_on_curve_preserves_all_channels(self, qapp):
         from PyQt5.QtCore import QCoreApplication, QPointF, Qt
 
         canvas = _pg_canvas(qapp)
@@ -4087,10 +4085,7 @@ class TestTimeDomainCanvasPGOverlayMode:
         QCoreApplication.processEvents()
 
         after = [h.get_ylim() for h in handles]
-        for i, (b, a) in enumerate(zip(before, after)):
-            assert a != pytest.approx(b), (
-                f"channel {i}: plain wheel must pan its Y too (all together)"
-            )
+        assert after == before
 
 
 class TestOverlayPressModeSplit:
@@ -6029,7 +6024,7 @@ class TestTimeDomainCanvasPGContextMenuRedesign:
 
 class TestTimeDomainCanvasPGScroll:
     """Scroll behavior parity: Ctrl+wheel zooms X, Shift+wheel zooms Y,
-    plain wheel pans Y. Tests use two-frame strict-difference assertions
+    plain wheel at the Y axis pans one channel. Tests use two-frame strict-difference assertions
     on the visible range, not branch-reached snapshots."""
 
     def test_ctrl_wheel_zooms_x(self, qapp):
@@ -6119,7 +6114,10 @@ class TestTimeDomainCanvasPGScroll:
         y_before = selected.get_ylim()
         y_span_before = y_before[1] - y_before[0]
 
-        canvas._handle_wheel_dispatch(delta=120, modifiers=Qt.NoModifier, x_pos=0.5, y_pos=0.0)
+        canvas._handle_wheel_dispatch(
+            delta=120, modifiers=Qt.NoModifier, x_pos=0.5, y_pos=0.0,
+            axis=1, view_box=selected.view_box,
+        )
         QCoreApplication.processEvents()
 
         x_after = primary.get_xlim()
@@ -6190,7 +6188,7 @@ class TestTimeDomainCanvasPGScroll:
             modifiers=Qt.NoModifier,
             x_pos=0.5,
             y_pos=0.0,
-            view_box=target.view_box,
+            view_box=target.view_box, axis=1,
         )
         QCoreApplication.processEvents()
 
@@ -6875,7 +6873,7 @@ class TestTimeDomainCanvasPGSetDataHotPathContract:
         self, qapp, modifiers,
     ):
         canvas, _pdi = self._canvas_and_pdi(qapp)
-        vb = canvas._primary_xaxis_ax.view_box
+        vb = canvas.axes_list[0].view_box
         visible_emits = []
         canvas.visible_range_changed.connect(lambda: visible_emits.append(1))
 
@@ -6886,7 +6884,7 @@ class TestTimeDomainCanvasPGSetDataHotPathContract:
             y_pos=0.0,
             view_box=vb,
             scene_pos=None,
-            axis=None,
+            axis=1,
         )
         assert visible_emits == [1]
         assert canvas._refresh_pending is False
@@ -9064,6 +9062,7 @@ class TestAutoIdleAA:
 
         assert canvas._handle_wheel_dispatch(
             delta=120, modifiers=Qt.NoModifier, x_pos=0.5, y_pos=0.0,
+            view_box=canvas.axes_list[0].view_box, axis=1,
         ) is True
         assert canvas._quality.aa_on is False
         assert canvas._quality.timer.isActive()
@@ -12200,8 +12199,7 @@ class TestLayoutClearRecovery:
         assert len(canvas.axes_list) == 2
         assert canvas._glw.ci.layout.count() == 2
         vb = canvas._primary_xaxis_ax.view_box
-        # A plain wheel zooms the row under the pointer (Y); compare the
-        # whole view range so either axis counts as a live response.
+        # Shift-wheel zooms the row under the pointer after layout recovery.
         before = [tuple(axis) for axis in vb.viewRange()]
         scene_pos = vb.mapViewToScene(QPointF(5.0, 0.0))
         pos = QPointF(canvas._glw.mapFromScene(scene_pos))
@@ -12210,7 +12208,7 @@ class TestLayoutClearRecovery:
         )
         event = QWheelEvent(
             pos, global_pos, QPoint(0, 0), QPoint(0, 120), Qt.NoButton,
-            Qt.NoModifier, Qt.ScrollUpdate, False,
+            Qt.ShiftModifier, Qt.ScrollUpdate, False,
         )
         QApplication.sendEvent(canvas._glw.viewport(), event)
         qapp.processEvents()

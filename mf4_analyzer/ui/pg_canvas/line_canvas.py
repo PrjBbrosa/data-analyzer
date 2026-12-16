@@ -138,6 +138,7 @@ from mf4_analyzer.ui.ultraview_capture_facts import (
     quality_settled_from_status,
     widget_visible_and_sized,
 )
+from .time_wheel import TimeWheelGesture
 from .viewbox import _ModifierWheelViewBox, _WheelDeltaGraphicsLayoutWidget
 from mf4_analyzer.ui_kit.axis_metrics import (
     activate_item_layouts,
@@ -407,6 +408,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.analysis_range_adapter = None
+        self._preview_wheel = TimeWheelGesture()
         self._glw = _WheelDeltaGraphicsLayoutWidget(self, owner_canvas=self)
         self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
         self._glw.ci.setContentsMargins(2, 2, 2, 2)
@@ -2037,7 +2039,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
         * Ctrl → X zoom (any plot)
         * Time preview, no Ctrl:
-          - plain wheel → Y pan by one division (overlay sign)
+          - plain wheel → pan only the targeted Y column by one division
           - Shift → nice-step Y zoom
           - ``axis == 1`` (Y gutter) → only that ViewBox; else all time VBs
         * Spectrum row: Shift → Y zoom; plain wheel consumed (no native zoom)
@@ -2051,10 +2053,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         time_vbs = [self._plot_time.vb, *self._time_overlay_vbs]
         on_time = view_box in time_vbs and bool(self._time_curves)
 
-        if not ctrl and not on_time and not shift:
+        if not ctrl and not shift and (not on_time or axis != 1):
             if not self._aa_on:
                 self.schedule_idle_quality()
-            return True  # spectrum plain wheel: consume, no zoom
+            return True  # Keep plain wheel off the native zoom path.
 
         factor = 0.85 if step > 0 else 1.0 / 0.85
         try:
@@ -2082,7 +2084,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 if axis == 1:
                     targets = [(vb, ax) for vb, ax in pairs if vb is view_box]
                     if not targets:
-                        targets = pairs
+                        return True
                 else:
                     targets = pairs
                 n = self._effective_time_divisions()
@@ -3212,6 +3214,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     # ------------------------------------------------------------------
     def _clear_time_overlay_axes(self) -> None:
         """Tear down every aux overlay ViewBox + right axis on the time plot."""
+        self._preview_wheel.reset()
         for vb in self._time_overlay_vbs:
             try:
                 vb.clear()
@@ -5387,6 +5390,14 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             if event.type() == QEvent.MouseButtonPress:
                 self._manual_amp_viewport = self.capture_xy_viewport()
             self._note_idle_quality_event(event)
+            if event.type() in (QEvent.FocusOut, QEvent.WindowDeactivate, QEvent.Hide):
+                self._preview_wheel.reset()
+            if event.type() == QEvent.Wheel and self._time_curves:
+                scene = self._glw.mapToScene(event.pos())
+                if not self._plot_time.sceneBoundingRect().contains(scene):
+                    self._preview_wheel.reset()
+                elif self._preview_wheel.route(self, event, enumerate(self._time_axis_pairs())):
+                    return True
         try:
             if obj is viewport and event.type() == QEvent.MouseButtonDblClick:
                 if event.button() == Qt.LeftButton and not self._remark_enabled:

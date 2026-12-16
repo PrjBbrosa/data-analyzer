@@ -469,12 +469,12 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
             "wavemark": true } ] }
       ] },
 
-    { "id": "time", "sec": "看波形", "kicker": "TIME DOMAIN", "title": "看波形 · <c>时域</c>视图", "foot": "拖动平移 · 滚轮缩放 · 光标读数",
+    { "id": "time", "sec": "看波形", "kicker": "TIME DOMAIN", "title": "看波形 · <c>时域</c>视图", "foot": "拖动平移 · 滚轮浏览通道 · 光标读数",
       "blocks": [
         { "type": "when", "html": "想看信号随时间怎么变化时用它——这是打开数据后的默认视图。" },
         { "type": "cards", "cols": 3, "items": [
           { "no": "平移", "h": "左右拖动", "p": "在图上按住拖动，前后移动时间。" },
-          { "no": "缩放", "h": "滚轮放大", "p": "用鼠标滚轮放大、缩小，看清细节。" },
+          { "no": "滚轮", "h": "浏览通道", "p": "在图内滚动浏览分屏，Ctrl + 滚轮缩放时间轴，Shift + 滚轮缩放纵轴。" },
           { "no": "读数", "h": "光标取值", "p": "把光标移到某个时刻读数；停在图上按 P 可固定该读数，不必先点。" },
           { "no": "量差值", "h": "双光标", "p": "开两条光标，自动算出两点之间的差。", "accent": "teal" },
           { "no": "布局", "h": "分开 / 叠加", "p": "每个通道单独一行，或全部叠在一起对比。", "accent": "teal" },
@@ -519,7 +519,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         { "type": "when", "html": "把多条通道<b>叠在一张图</b>看时，这几招让你快速聚焦、各看各的纵向。" },
         { "type": "cards", "cols": 2, "items": [
           { "no": "框选放大", "h": "框啥放大啥", "p": "在叠加图上框一块，<b>所有通道</b>的纵向一起按这块放大——不用先选某条。" },
-          { "no": "Ctrl + 滚轮", "h": "缩时间轴", "p": "横向缩放时间轴；裸滚轮则是当前 Y 轴上下平移。", "accent": "teal" },
+          { "no": "Ctrl + 滚轮", "h": "缩时间轴", "p": "横向缩放时间轴。在 Y 轴旁直接滚动，只上下平移该轴。", "accent": "teal" },
           { "no": "Shift + 滚轮", "h": "缩 Y 轴", "p": "鼠标停在目标通道的 Y 轴区域，可缩放<b>当前这条</b>通道的纵向刻度。" },
           { "no": "GPU 加速", "h": "卡顿再开", "p": "右侧面板右下角的 <b>GPU 加速（时域图）</b>，多通道 / 高分屏卡顿时再开，导出不受影响。", "accent": "teal" }
         ] }
@@ -762,7 +762,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
                 },
                 {
                   "k": "鼠标滚轮",
-                  "v": "放大 / 缩小"
+                  "v": "图内浏览分屏 · Y 轴旁平移该轴"
                 },
                 {
                   "k": "移动光标",

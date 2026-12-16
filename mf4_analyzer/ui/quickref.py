@@ -264,8 +264,8 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             QuickRow("平移", gesture="直接拖动"),
             QuickRow(
                 "上下浏览时域分屏",
-                gesture="空格 + 滚轮 / 右侧滚动条",
-                sub="图内滚轮平移当前 Y 轴。分屏放不下时，先点一下画布，再按住空格滚动滚轮或双指上下滑动。也可按 Page Up / Page Down，或在右侧滚动条上滚动或拖动。横轴保持不动，左右窗格各自滚动。实时游标显示本屏读数，按 P 固定当前 View 的完整测量。",
+                gesture="图内滚轮 / 右侧滚动条",
+                sub="分屏放不下时，在图内滚动滚轮或双指上下滑动，也可拖动右侧滚动条。左右窗格独立滚动，坐标范围不变。聚焦画布后可按 Page Up / Page Down 翻页。实时游标显示本屏读数，按 P 固定当前 View 的完整测量。",
             ),
             QuickRow(
                 "分屏平移 / 框选",
@@ -288,14 +288,14 @@ QUICKREF: Tuple[QuickGroup, ...] = (
                 gesture="拖到最底部 X 带",
             ),
             QuickRow(
-                "单独调某通道 Y（叠加）",
-                gesture="滚轮停在该通道 Y 轴上",
-                sub="Shift+滚轮缩放，平滚轮平移",
+                "单独调 Y 轴（分屏 / 叠加）",
+                gesture="在 Y 轴刻度区或轴线旁滚动",
+                sub="滚轮上下平移该轴，Shift+滚轮缩放该轴。在叠加图内按 Shift+滚轮可一起缩放所有 Y 轴。",
             ),
             QuickRow(
                 "FFT 时域预览",
-                gesture="平滚轮 / Y 轴槽 / 右键 / 双击",
-                sub="平移·Shift缩Y·Ctrl缩X；预览缩放只查看，不改计算范围；轴槽单通道；设左轴",
+                gesture="Y 轴旁滚轮 / 右键 / 双击",
+                sub="轴旁滚轮平移单通道，Shift 缩 Y，Ctrl 缩 X。预览缩放只查看，不改计算范围。右键可设左轴。",
             ),
             QuickRow(
                 "编辑某曲线颜色/坐标（叠加）",

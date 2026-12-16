@@ -1483,14 +1483,9 @@ class OverlayAxisManager(_CanvasBackref):
         shift = bool(modifiers & Qt.ShiftModifier)
 
         if getattr(self, "_overlay_mode", False) and not ctrl:
-            # Wheel over ONE channel's Y-axis gutter (axis == 1) → scroll/zoom
-            # only THAT channel (its own axis is the natural per-channel
-            # control). Wheel over the plot AREA (axis is None) → act on EVERY
-            # channel together, like the shared X (Ctrl+wheel), so no
-            # pre-selection is needed. Each channel keeps its own range but
-            # scales by the SAME factor, anchored at the cursor's fractional
-            # viewport-Y. axes_list holds exactly the per-channel Y axes (the
-            # curveless X-master is not in it).
+            # Plain pan is restricted to a resolved Y column by the canvas.
+            # Shift over the body still zooms all channels at the same
+            # fractional viewport Y, without requiring a selection.
             single = (
                 self._axis_handle_for_view_box(view_box)
                 if axis == 1 else None

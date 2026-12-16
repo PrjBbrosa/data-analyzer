@@ -5068,7 +5068,12 @@ class TimeDomainCanvasPG(QWidget):
 
     def _handle_wheel_dispatch(self, *, delta, modifiers, x_pos, y_pos,
                                view_box=None, scene_pos=None, axis=None):
-        # Plain/Shift wheel is Y-only. Preserve its immediate Y/tick/visible
+        # Body browsing happens before scene dispatch. Never let a missed
+        # gutter fall through to a primary-axis pan or native ViewBox zoom.
+        if not modifiers & (Qt.ControlModifier | Qt.ShiftModifier):
+            if axis != 1 or self._axis_handle_for_view_box(view_box) is None:
+                return bool(self.axes_list)
+        # Axis pan / Shift-wheel is Y-only. Preserve its immediate Y/tick/visible
         # feedback; no X envelope geometry is invalidated on that path.
         if not bool(modifiers & Qt.ControlModifier):
             consumed = OverlayAxisManager._handle_wheel_dispatch(

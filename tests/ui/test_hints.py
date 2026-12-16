@@ -579,7 +579,7 @@ def test_fft_preview_hints_match_overlay_wheel_contract():
         assert hid in by_id, hid
         assert by_id[hid].modes == frozenset({"fft"})
     wheel = by_id["fft.preview_wheel"].text
-    assert "平滚轮平移" in wheel
+    assert "轴旁" in wheel and "平移 Y" in wheel
     assert "Shift" in wheel and "Ctrl" in wheel
     assert "平移 Y" in hints.flash_tip("fft.preview_source")
     manual = by_id["fft.time_range_manual"].text

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass
 from math import ceil
 import os
@@ -124,6 +125,7 @@ class SubplotViewport(_CanvasBackref):
         self._last_sent = None
         self._offset_anchor = None
         self.rows = ()
+        self.bar.reset_gesture()
         self._release()
 
     def _release(self):
@@ -173,6 +175,7 @@ class SubplotViewport(_CanvasBackref):
     def bind(self, anchor=None):
         """Use the actual axes, including empty rows and shared-axis curves."""
         self._outline.dismiss()
+        self.bar.reset_gesture()
         if not self.enabled:
             return
         self._offset_anchor = anchor or self.anchor()
@@ -341,6 +344,18 @@ class SubplotViewport(_CanvasBackref):
         if not self._active:
             return f"共 {len(self.rows)} 行"
         return f"第 {self._active[0] + 1}–{self._active[-1] + 1} 行，共 {len(self.rows)} 行"
+
+    def wheel_axis_pairs(self):
+        """Include clipped rows, even below the cursor readout threshold."""
+        handles = self.axes_list
+        start, end = 0, len(handles)
+        if self._spans:
+            top = self.bar.value()
+            start = max(0, bisect_right(self._spans, (top, float("inf"))) - 1)
+            end = bisect_right(self._spans, (top + self.bar.pageStep(),))
+        for index in range(start, end):
+            handle = handles[index]
+            yield index, (handle.view_box, handle.y_axis_item())
 
     def host_rect(self):
         if self._band:

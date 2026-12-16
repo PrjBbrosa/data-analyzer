@@ -388,7 +388,7 @@ def test_quickref_explains_the_chart_quality_dot():
 def test_quickref_fft_preview_row_matches_overlay_contract():
     group = next(g for g in quickref.QUICKREF if g.title == "图表手势")
     row = next(r for r in group.rows if r.desc == "FFT 时域预览")
-    assert "平滚轮" in (row.gesture or "")
+    assert "Y 轴旁" in (row.gesture or "")
     assert "平移" in (row.sub or "")
     assert "设左轴" in (row.sub or "")
     assert "单通道" in (row.sub or "")

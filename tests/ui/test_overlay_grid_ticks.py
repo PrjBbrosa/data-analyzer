@@ -1018,7 +1018,7 @@ class TestOverlayWheel:
             "axis-gutter wheel must NOT touch other channels"
         )
 
-    def test_selection_plain_wheel_pans_one_division(self, qapp):
+    def test_axis_plain_wheel_pans_one_division(self, qapp):
         canvas = self._overlay(qapp)
         canvas.select_overlay_channel("ch0")
         ax0 = canvas._channel_lines["ch0"][0]
@@ -1030,6 +1030,7 @@ class TestOverlayWheel:
             modifiers=Qt.NoModifier,
             x_pos=0.5,
             y_pos=0.5,
+            view_box=ax0.view_box, axis=1,
         )
 
         lo1, hi1 = ax0.get_ylim()

@@ -670,7 +670,7 @@ _HINTS = (
     ),
     Hint(
         id="subplot.scroll",
-        text="滚轮平移 Y · 空格 + 滚轮浏览分屏",
+        text="图内滚轮浏览通道 · Y 轴旁滚轮平移该轴",
         surface="context",
         modes=frozenset({"time"}),
         plot_modes=frozenset({"subplot"}),
@@ -698,7 +698,7 @@ _HINTS = (
     ),
     Hint(
         id="subplot.wheel_target",
-        text="滚轮作用于鼠标所在分屏图",
+        text="在 Y 轴旁滚动可上下平移该通道",
         surface="context",
         modes=frozenset({"time"}),
         plot_modes=frozenset({"subplot"}),
@@ -957,7 +957,7 @@ _HINTS = (
     ),
     Hint(
         id="fft.preview_wheel",
-        text="预览：平滚轮平移 Y · Shift 缩放 Y · Ctrl 缩放 X",
+        text="预览：轴旁滚轮平移 Y · Shift 缩放 Y · Ctrl 缩放 X",
         surface="context",
         tier="A",
         modes=frozenset({"fft"}),
@@ -1172,7 +1172,7 @@ _HINTS = (
     ),
     Hint(
         id="nudge.amp_disparate",
-        text="某条太小？滚轮停在它 Y 轴上单独放大",
+        text="在该通道 Y 轴上按 Shift + 滚轮单独缩放",
         surface="nudge",
         modes=frozenset({"time"}),
         plot_modes=frozenset({"overlay"}),
@@ -1564,7 +1564,7 @@ _FLASH_TIPS = {
     "spectrogram.slice_pick": "已取该帧切片 · 也可拖动切片标记线移动取样位置",
     "spectrogram.colorbar": "拖 colorbar 调色阶 · 双击重置 · 图表选项可换色图，默认 HEAD 风格 · 锁定时同步编辑，解除锁定恢复各窗格范围",
     "spectrogram.divider": "拖上下分隔条调高度 · 双击重置 · 底部可折叠/展开",
-    "fft.preview_source": "已选为时域预览的源 · 平滚轮平移 Y · Shift/Ctrl 缩放 · 右键可设左轴",
+    "fft.preview_source": "已选为时域预览的源 · 轴旁滚轮平移 Y · Shift/Ctrl 缩放 · 右键可设左轴",
     "preset.right_click": "预设槽右键可保存 / 重命名 / 重置槽位 / 恢复面板默认",
 }
 
