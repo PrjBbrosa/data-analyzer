@@ -326,6 +326,7 @@ def test_custom_action_slot_discovery_surfaces_and_retires():
         # 58030e4d: landed WWT lossless/compact export; same default-mode
         # discovery pool as custom_action_slot (priority 70 > 50).
         "channel.export_wwt_storage",
+        "channel.time_shift",
         "file.wwt_create_views",
         "view.history",
     }

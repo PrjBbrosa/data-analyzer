@@ -190,7 +190,12 @@ def test_spectrogram_params_every_field_is_consumed_by_compute():
     weighting — are genuinely read by compute, so this is a clean equality.)
     """
     from mf4_analyzer.signal.spectrogram import SpectrogramAnalyzer
-    src = inspect.getsource(SpectrogramAnalyzer.compute)
+    # compute() reads fs, nfft and weighting through its validation helpers.
+    src = "".join(inspect.getsource(step) for step in (
+        SpectrogramAnalyzer.compute,
+        SpectrogramAnalyzer.validate_inputs,
+        SpectrogramAnalyzer._validate_parameters,
+    ))
     for name in _dataclass_fields(SpectrogramParams):
         assert f'params.{name}' in src, (
             f"SpectrogramParams.{name} is never read by compute() — it is not "

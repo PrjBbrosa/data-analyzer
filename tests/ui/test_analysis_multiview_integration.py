@@ -521,6 +521,7 @@ def test_fft_time_dispatch_uses_explicit_time_range(two_file_win, monkeypatch):
         unit="",
         progress_callback=None,
         cancel_token=None,
+        max_amplitude_bytes=None,
     ):
         seen.append((len(sig), float(time[0]), float(time[-1])))
         return DummyResult()
@@ -580,6 +581,7 @@ def test_fft_time_dispatch_omitted_time_range_uses_pane_not_shared_spin(
         unit="",
         progress_callback=None,
         cancel_token=None,
+        max_amplitude_bytes=None,
     ):
         seen.append((len(sig), float(time[0]), float(time[-1])))
         return DummyResult()

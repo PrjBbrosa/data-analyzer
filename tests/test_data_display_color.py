@@ -14,7 +14,7 @@ import pytest
 
 from mf4_analyzer._palette import FILE_PALETTES
 from mf4_analyzer.data_display_color import (
-    display_color, file_palette_pairs, graphite_file_palette, oklab, parse_hex,
+    display_color, file_palette_pairs, oklab, parse_hex,
 )
 from scripts.report_graphite_data_colors import (
     PLOT_BG, all_defaults, build_report, contrast, distance,
@@ -107,7 +107,6 @@ def test_paired_palette_keeps_50_slots_distinct_in_both_themes():
     for original in FILE_PALETTES:
         pairs = file_palette_pairs(tuple(original))
         light, dark = zip(*pairs)
-        assert graphite_file_palette(tuple(original)) == dark
         palettes.append((light, dark))
         for palette in (light, dark):
             assert len(palette) == len(set(palette)) == 128

@@ -857,10 +857,11 @@ def test_analyzer_load_file_uses_the_ordinary_open_route(qtbot, monkeypatch):
     monkeypatch.setattr(win, "_start_import_paths", _start_import_paths)
     monkeypatch.setattr(win, "_load_one", _load_one)
     win.load_file("/tmp/some.mf4")
-    assert captured == [(["/tmp/some.mf4"], {"allow_head_hdf_attempt": True})]
+    options = {"allow_head_hdf_attempt": True, "allow_import_attempt": True}
+    assert captured == [(["/tmp/some.mf4"], options)]
     # Also accepts a Path.
     win.load_file(Path("/tmp/another.mf4"))
-    assert captured[-1] == ([str(Path("/tmp/another.mf4"))], {"allow_head_hdf_attempt": True})
+    assert captured[-1] == ([str(Path("/tmp/another.mf4"))], options)
 
 
 # ---------------------------------------------------------------------------

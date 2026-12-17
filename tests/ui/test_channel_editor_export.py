@@ -509,7 +509,7 @@ def test_main_window_routes_toast_and_status_to_open_channel_editor(
     host_toasts = []
     monkeypatch.setattr(
         mw._toast, "show_message",
-        lambda msg, level="info": host_toasts.append((msg, level)),
+        lambda msg, level="info", **_options: host_toasts.append((msg, level)),
     )
 
     mw.toast("没有可导出的数据或未勾选通道", "warning")
@@ -553,7 +553,7 @@ def test_channel_editor_apply_feedback_lands_on_main_window_after_close(
     host_toasts = []
     monkeypatch.setattr(
         mw._toast, "show_message",
-        lambda msg, level="info": host_toasts.append((msg, level)),
+        lambda msg, level="info", **_options: host_toasts.append((msg, level)),
     )
     status_calls = []
     orig_status = mw.statusBar.showMessage
@@ -605,7 +605,7 @@ def test_channel_editor_toast_own_failure_falls_back_once_without_recursion(
     host_toasts = []
     monkeypatch.setattr(
         mw._toast, "show_message",
-        lambda msg, level="info": host_toasts.append((msg, level)),
+        lambda msg, level="info", **_options: host_toasts.append((msg, level)),
     )
 
     class _BoomToast:

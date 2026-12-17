@@ -1,7 +1,6 @@
 """ProjectIOMixin: file load/close and .tlproj save/open for MainWindow."""
 
 import inspect
-import json
 import logging
 import math
 import os
@@ -10,8 +9,8 @@ from functools import partial
 from pathlib import Path
 from time import monotonic
 
-from PyQt5.QtCore import QEventLoop, QSettings, Qt
-from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+from PyQt5.QtCore import QSettings
+from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox
 
 from ...blf_dbc_candidates import (
     AUTO_PROBE_LIMIT,
@@ -27,19 +26,14 @@ from ...blf_dbc_choice import (
     build_candidate_views, candidate_state, coverage_of, folder_rule_refusal,
     match_facts_detail, match_facts_label, rule_skip_reason, short_folder, short_set_label,
 )
-from ...io import (
-    DEFAULT_SOURCE_ADAPTER_REGISTRY, FileData, HAS_ASAMMDF,
-)
+from ...io import DEFAULT_SOURCE_ADAPTER_REGISTRY, FileData
 from ...io.can_binding import CanDecodeBinding, valid_dbc_sha256
 from ...io.dbc_set import is_dbc_probe_failure
 from ...io.file_data import TimeAxisProvenance
 from ...io.import_diagnostics import (
     aggregate_import_diagnostics, summarize_import_notice,
 )
-from ...io.loader import (
-    AUDIO_VIDEO_EXTS,
-    NO_CAN_FRAMES_MESSAGE,
-)
+from ...io.loader import AUDIO_VIDEO_EXTS
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 
 
@@ -805,7 +799,6 @@ class ProjectIOMixin:
                             explicit_native=False, allow_head_hdf_attempt=False,
                             allow_import_attempt=False):
         """Explicit asynchronous entry; returns a request ID, never loaded data."""
-        from .import_coordinator import ImportCall
         paths = list(paths)
         coordinator = self._imports
         target = coordinator.capture_target()
@@ -2545,12 +2538,6 @@ class ProjectIOMixin:
 
         return coordinator.submit(workflow, on_done=done)
 
-    def _load_blf_batch(self, paths, progress_callback=None, *, ordered_paths=None):
-        """Compatibility entry into the same asynchronous batch workflow."""
-        return self._start_import_paths(
-            list(ordered_paths if ordered_paths is not None else paths),
-        )
-
     def _ask_blf_batch_dbc_action(self, paths):
         """Ask how one multi-file user action should resolve DBCs."""
         box = QMessageBox(self)
@@ -2627,23 +2614,6 @@ class ProjectIOMixin:
         if clicked is skip:
             return "skip"
         return "cancel"
-
-    def _ask_blf_dbc_mismatch_action(self, path, dbc_paths, detail=""):
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Warning)
-        box.setWindowTitle("DBC 不匹配")
-        box.setText(
-            f"选择的 {self._format_blf_dbc_paths(dbc_paths)} 无法解码 "
-            f"{path.name}。\n请重新选择 DBC。"
-        )
-        if detail:
-            box.setInformativeText(detail)
-        retry = box.addButton("重新选择", QMessageBox.AcceptRole)
-        box.addButton("取消", QMessageBox.RejectRole)
-        box.setDefaultButton(retry)
-        fit_message_box_buttons_to_text(box)
-        box.exec_()
-        return "retry" if box.clickedButton() is retry else "cancel"
 
     def _prompt_blf_dbc(self, path):
         """Chained DBC picker shown when opening a ``.blf``.

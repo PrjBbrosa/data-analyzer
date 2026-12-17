@@ -324,6 +324,10 @@ class TestFallbackKeyAlignsPrimaryKey:
             def clear_budget_details(self_):
                 pass
 
+            def current_signal(self_):
+                # The focused pane 1, same as _Top.range_values below.
+                return ('f1', 'sig1')
+
             def get_params(self_):
                 return {
                     'fs': 10.0,
@@ -368,6 +372,7 @@ class TestFallbackKeyAlignsPrimaryKey:
         class _Probe(FFTTimeMixin, AnalysisMixin):
             def __init__(self_):
                 cache = _RecordingCache()
+                self_.files = {}
                 self_.analysis_caches = {'fft_time': cache}
                 self_.inspector = types.SimpleNamespace(
                     fft_time_ctx=_Ctx(), top=_Top(),

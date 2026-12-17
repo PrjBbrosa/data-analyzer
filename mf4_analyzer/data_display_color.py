@@ -175,11 +175,6 @@ def file_palette_pairs(palette: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     return shown
 
 
-def graphite_file_palette(palette: tuple[str, ...]) -> tuple[str, ...]:
-    """Return the ordered dark display slots for a source palette."""
-    return tuple(dark for _, dark in file_palette_pairs(palette))
-
-
 @lru_cache(maxsize=4096)
 def _graphite_display(color: str, file_palette_default: bool) -> str:
     rgb = parse_hex(color)
