@@ -7,6 +7,8 @@ import sys
 
 import pytest
 
+from mf4_analyzer.app_meta import APP_VERSION
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,7 +59,7 @@ def test_windows_folder_build_script_uses_onedir_pyinstaller_contract():
         "--hidden-import",
         "qtawesome",
         "MF4 Data Analyzer V1.py",
-        "TraceLab8.5.2",
+        f"TraceLab{APP_VERSION.removeprefix('v')}",
     ):
         assert token in text
 
@@ -181,7 +183,8 @@ def test_vector_runbook_uses_default_build_name_and_separate_evidence_files():
         ROOT / "docs/analyzer/acquisition/runbooks/stage-8-pr4-bench.md"
     ).read_text(encoding="utf-8")
 
-    assert r".\dist\TraceLab8.5.2\TraceLab8.5.2.exe" in runbook
+    app_name = f"TraceLab{APP_VERSION.removeprefix('v')}"
+    assert rf".\dist\{app_name}\{app_name}.exe" in runbook
     assert "build-api-contract.json" in runbook
     assert "packaged-runtime-smoke.json" in runbook
     assert "MF4DataAnalyzer" not in runbook
@@ -307,14 +310,21 @@ def test_lite_build_script_uses_onedir_pyinstaller_contract():
 
 
 def test_windows_build_scripts_default_to_current_release():
-    for filename in ("build_windows_folder.ps1", "build_windows_folder_lite.ps1"):
+    version = APP_VERSION.removeprefix("v")
+    for filename in (
+        "build_windows_folder.ps1",
+        "build_windows_folder_lite.ps1",
+        "build_windows_folder_lite_modular.ps1",
+    ):
         script = ROOT / "tools" / filename
         text = script.read_text(encoding="utf-8")
 
-        assert '[string]$Version = "8.5.2"' in text
+        assert f'[string]$Version = "{version}"' in text
 
     lite_script = ROOT / "tools" / "build_windows_folder_lite.ps1"
-    assert "TraceLabAnalyzer8.5.2" in lite_script.read_text(encoding="utf-8")
+    assert f"TraceLabAnalyzer{version}" in lite_script.read_text(encoding="utf-8")
+    launcher = ROOT / "tools" / "run_windows_exe.bat"
+    assert f'set "APPNAME=TraceLab{version}"' in launcher.read_text(encoding="utf-8")
 
 
 def test_lite_build_script_omits_acquisition_and_native_deps():

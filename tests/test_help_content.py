@@ -2,6 +2,8 @@ import json
 import re
 from pathlib import Path
 
+from mf4_analyzer.app_meta import APP_VERSION
+
 HELP = Path(__file__).resolve().parents[1] / "mf4_analyzer" / "help"
 MANUAL = HELP / "TraceLab-使用说明.html"
 FRF_GUIDE = HELP / "frf-guide.html"
@@ -24,16 +26,18 @@ def _deck_data() -> dict:
 
 def test_deck_data_valid_and_version_bumped():
     d = _deck_data()
-    assert d["meta"]["version"] == "v8.5.2"
-    assert d["meta"]["updated"] == "2026-12-15"
+    assert d["meta"]["version"] == APP_VERSION
+    assert d["meta"]["updated"] == "2026-12-16"
     assert d["meta"]["docVersion"] == "3.1"
     assert [c["v"] for c in d["changelog"]][:20] == [
-        "v8.5.2", "v8.5.1", "v8.5.0", "v8.4.8", "v8.4.7", "v8.4.6", "v8.4.5", "v8.4.4", "v8.4.2", "v8.4.1", "v8.4", "v8.3.2", "v8.3.1", "v8.3.0", "v8.2.5", "v8.2.4", "v8.2.3", "v8.2.2", "v8.2.1", "v8.2.0",
+        APP_VERSION, "v8.5.2", "v8.5.1", "v8.5.0", "v8.4.8", "v8.4.7", "v8.4.6",
+        "v8.4.5", "v8.4.4", "v8.4.2", "v8.4.1", "v8.4", "v8.3.2", "v8.3.1",
+        "v8.3.0", "v8.2.5", "v8.2.4", "v8.2.3", "v8.2.2", "v8.2.1",
     ]
     current_manual, _changelog = MANUAL.read_text(encoding="utf-8").split(
         '  "changelog": [', 1,
     )
-    assert "TraceLab v8.5.2" in current_manual
+    assert f"TraceLab {APP_VERSION}" in current_manual
     assert "v8.0.0" not in current_manual.lower()
 
 
@@ -349,7 +353,7 @@ def test_local_help_image_references_decode():
 
 def test_published_guide_tracks_v821_and_real_ui_assets():
     html = PUBLISHED_GUIDE.read_text(encoding="utf-8")
-    assert "TraceLab v8.5.2" in html
+    assert f"TraceLab {APP_VERSION}" in html
     for name in ("WWT", "ZFD", "MAT", "time-panel.webp", "imports-panel.webp"):
         assert name in html
     assert "matplotlib" not in html
@@ -428,7 +432,7 @@ def test_panel_guides_cover_new_topics():
     }
     for fname, kws in checks.items():
         text = (HELP / fname).read_text(encoding="utf-8")
-        assert "TraceLab v8.5.2" in text
+        assert f"TraceLab {APP_VERSION}" in text
         for kw in kws:
             assert kw in text, f"{fname} missing: {kw}"
 
@@ -439,6 +443,7 @@ def test_frf_guide_is_mapped_and_covers_frozen_frf_contract():
     assert guide_path("frf") == FRF_GUIDE
     assert FRF_GUIDE.is_file()
     text = FRF_GUIDE.read_text(encoding="utf-8")
+    assert f"TraceLab {APP_VERSION}" in text
     for keyword in (
         "H1", "H2", "coherence", "窗长", "重叠", "df", "段数",
         "20log10", "1 ratio-unit", "output/input", "同轴直接计算",
@@ -479,7 +484,7 @@ def test_ultraview_guide_is_mapped_and_covers_readonly_board_contract():
     assert guide_path("ultraview") == path
     assert path.is_file()
     text = path.read_text(encoding="utf-8")
-    assert "TraceLab v8.5.2" in text
+    assert f"TraceLab {APP_VERSION}" in text
     for keyword in (
         "只读", "不计算", "View 库", "托盘", "加入总览",
         "打开原 View", "PNG", "缺", "孤儿", ".tlproj",

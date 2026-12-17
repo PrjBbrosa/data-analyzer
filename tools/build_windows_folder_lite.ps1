@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "8.5.2",
+    [string]$Version = "8.6.0",
     [string]$AppName = "",
     [switch]$Console,
     [switch]$SkipInstall,
@@ -84,18 +84,21 @@ function Get-SplitMediaArchiver {
             if (Test-Path -LiteralPath $Installed -PathType Leaf) { return $Installed }
         }
     }
-    throw "Split-media builds need 7-Zip. Install it or place the standalone 7za.exe in .build-tools\7zip."
 }
 
 function Write-SplitMediaArchive {
     param([string]$Source, [string]$Archive, [string[]]$Members)
+    if (-not $SplitMediaArchiver) {
+        Invoke-LoggedNative -Executable $VenvPython -Arguments (@($NativeArchiveTool, $Archive, $Source) + $Members)
+        return
+    }
     Push-Location -LiteralPath $Source
     try {
-        Invoke-LoggedNative -Executable $SevenZip -Arguments (@("a", "-t7z", "-mx=9", "-ms=on", "-mmt=2", "-bsp0", $Archive, "--") + $Members)
+        Invoke-LoggedNative -Executable $SplitMediaArchiver -Arguments (@("a", "-t7z", "-mx=9", "-ms=on", "-mmt=2", "-bsp0", $Archive, "--") + $Members)
     } finally {
         Pop-Location
     }
-    Invoke-LoggedNative -Executable $SevenZip -Arguments @("t", "-bsp0", $Archive)
+    Invoke-LoggedNative -Executable $SplitMediaArchiver -Arguments @("t", "-bsp0", $Archive)
 }
 
 function ConvertTo-Win32ArgumentList {
@@ -261,6 +264,7 @@ $RuntimeDependencyTool = Join-Path $PSScriptRoot "windows_runtime_dependencies.p
 $BundlePolicyTool = Join-Path $PSScriptRoot "windows_bundle_policy.py"
 $BatchRenderSmokeTool = Join-Path $PSScriptRoot "verify_frozen_batch_render.py"
 $ImporterSmokeTool = Join-Path $PSScriptRoot "verify_lite_importer_runtime.py"
+$NativeArchiveTool = Join-Path $PSScriptRoot "windows_native_7z.py"
 $VenvDir = Join-Path $RepoRoot ".venv-build-win"
 $VenvPython = Join-Path $VenvDir "Scripts\python.exe"
 $DistDir = Join-Path $RepoRoot "dist"
@@ -296,15 +300,12 @@ Write-Host "Repo: $RepoRoot"
 Write-Host "Working directory: $((Get-Location).Path)"
 Write-Host "PowerShell: $($PSVersionTable.PSVersion); OS: $([Environment]::OSVersion)"
 Write-Host "Version=$Version AppName=$AppName Console=$Console SkipInstall=$SkipInstall KeepPrevious=$KeepPrevious SplitMedia=$SplitMedia"
-if ($SplitMedia) {
-    $SevenZip = Get-SplitMediaArchiver
-}
 if (Get-Command git -ErrorAction SilentlyContinue) {
     & git -C $RepoRoot rev-parse HEAD | Out-Host
     & git -C $RepoRoot status --short | Out-Host
 }
 Copy-Item -LiteralPath $PSCommandPath -Destination $BuildEvidenceDir
-# Default output: dist\TraceLabAnalyzer8.5.2\TraceLabAnalyzer8.5.2.exe
+# Default output: dist\TraceLabAnalyzer8.6.0\TraceLabAnalyzer8.6.0.exe
 # (override with -Version or -AppName)
 
 foreach ($RequiredPath in @($EntryScript, $Requirements, $QssSource, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool, $ImporterSmokeTool)) {
@@ -317,6 +318,17 @@ Copy-Item -LiteralPath $Requirements -Destination $BuildEvidenceDir
 Write-Step "Preparing build environment"
 if (-not (Test-Path $VenvPython)) {
     Invoke-BasePython -Arguments @("-m", "venv", $VenvDir)
+}
+
+if ($SplitMedia) {
+    Write-Step "Checking .7z archive support"
+    $SplitMediaArchiver = Get-SplitMediaArchiver
+    if ($SplitMediaArchiver) {
+        Write-Host "Archive tool: $SplitMediaArchiver"
+    } else {
+        Invoke-LoggedNative -Executable $VenvPython -Arguments @($NativeArchiveTool, "--probe")
+        Write-Host "Archive tool: Windows archiveint.dll"
+    }
 }
 
 if (-not $SkipInstall) {

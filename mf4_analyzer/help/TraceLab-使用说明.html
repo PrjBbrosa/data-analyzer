@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.5.2 · 使用说明</title>
+<title>TraceLab v8.6.0 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.5.2",
-    "versionLabel": "使用说明 · V8.5.2",
+    "version": "v8.6.0",
+    "versionLabel": "使用说明 · V8.6.0",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.1",
-    "updated": "2026-12-15",
+    "updated": "2026-12-16",
     "credit": "GC02689"
   },
   "slides": [
@@ -828,7 +828,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.5.2 · 使用说明",
+      "foot": "TraceLab v8.6.0 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -874,7 +874,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.5.2"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.0"
         }
       ]
     },
@@ -883,6 +883,12 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
+    { "v": "v8.6.0", "date": "2026-12-16", "items": [
+      "通道编辑新增「时间平移（X）」。按毫秒填写，正值右移、负值左移，创建的派生通道随项目保存并在重开时重算。",
+      "时域分屏超出画布时，在图内直接滚动滚轮或拖动右侧滚动条即可浏览通道。时域图和 FFT 时域预览只在 Y 轴旁滚动时平移该轴。",
+      "优化 Windows 启动、切换图表和导入后的交互响应，改善两套主题的曲线配色和选中状态。",
+      "Windows Lite 拆包在找不到 7-Zip 时可使用系统自带的 7z 压缩库，生成主包和 av.7z。"
+    ] },
     { "v": "v8.5.2", "date": "2026-12-15", "items": [
       "工具栏新增太阳／月亮按钮，即时切换「浮光」与「夜曲」，保留已加载数据、视图、游标与 Pin。切换时窗口中央显示进度，界面换好时窗口标题栏和对话框边框一起变深或变浅；操作速查面板也跟随所选外观。",
       "时频图（FFT vs Time）内存超限时不再只报错：右栏提前显示预计幅值大小和帧数，超限时给出可用参数（例如调低重叠率），保留原图；可用内存有余量时放宽原先固定的 64 MiB 上限。批处理用同一套估算。",

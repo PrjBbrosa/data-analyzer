@@ -1,4 +1,5 @@
 from pathlib import Path
+import hashlib
 import json
 import subprocess
 import sys
@@ -105,6 +106,64 @@ def test_modular_default_forwards_to_lite_split_media(tmp_path):
         "name": "TraceLabAnalyzer1.2.3-lite-modular", "version": "1.2.3",
         "split": True, "skip": True,
     }
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires the Windows archive library")
+def test_split_media_archives_without_7zip(tmp_path):
+    from tools import windows_native_7z
+
+    try:
+        lib = windows_native_7z._native_api()
+    except (OSError, AttributeError):
+        pytest.skip("native archive library is unavailable")
+
+    help_page = "_internal/help/TraceLab-使用说明.html"
+    payloads = {
+        "TraceLab Test.exe": b"\0\xff\x01",
+        help_page: b"documentation",
+        "av/codec.pyd": b"codec",
+        "av.libs/media.dll": b"library",
+        "av-1.0.dist-info/METADATA": b"metadata",
+        "unselected.txt": b"exclude this file",
+    }
+    for name, data in payloads.items():
+        path = tmp_path / "source folder" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    script = tmp_path / "archive-probe.ps1"
+    helpers = LITE.read_text(encoding="utf-8").split("function Invoke-LoggedNative", 1)[1]
+    script.write_text(
+        'param([string]$VenvPython, [string]$NativeArchiveTool)\n'
+        '$ErrorActionPreference = "Stop"\nSet-StrictMode -Version Latest\n'
+        'function Invoke-LoggedNative' + helpers.split("function ConvertTo-Win32ArgumentList", 1)[0]
+        + '$RepoRoot = $PSScriptRoot\n'
+        '$env:Path = $PSScriptRoot\n'
+        '$env:ProgramFiles = $null\n${env:ProgramFiles(x86)} = $null\n'
+        '$SplitMediaArchiver = Get-SplitMediaArchiver\n'
+        '$Source = Join-Path $RepoRoot "source folder"\n'
+        'Write-SplitMediaArchive -Source $Source -Archive (Join-Path $RepoRoot "TraceLab Test.7z") '
+        '-Members @("TraceLab Test.exe", "_internal")\n'
+        'Write-SplitMediaArchive -Source $Source -Archive (Join-Path $RepoRoot "av.7z") '
+        '-Members @("av", "av.libs", "av-1.0.dist-info")\n',
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script,
+         "-VenvPython", sys.executable, "-NativeArchiveTool", windows_native_7z.__file__],
+        capture_output=True, text=True, errors="replace", timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    for archive_name, names in (
+        ("TraceLab Test.7z", ("TraceLab Test.exe", help_page)),
+        ("av.7z", ("av/codec.pyd", "av.libs/media.dll", "av-1.0.dist-info/METADATA")),
+    ):
+        archive = tmp_path / archive_name
+        assert archive.read_bytes().startswith(b"7z\xbc\xaf\x27\x1c")
+        assert windows_native_7z.read_file_hashes(lib, archive) == {
+            name: hashlib.sha256(payloads[name]).digest() for name in names
+        }
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows PowerShell 5.1")

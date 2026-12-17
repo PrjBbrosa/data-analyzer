@@ -24,8 +24,13 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.5.2. It adds runtime switching between the
-light and Graphite themes, a DBC choice dialog with multi-DBC decoding for CAN
+The current baseline is TraceLab 8.6.0. It adds time shifts for derived channels,
+continuous scrolling in split time-domain charts, and more responsive chart
+navigation and file-import handoff on Windows. The Lite split-media builder can
+use the Windows archive library to create its 7z archives.
+
+8.5.2 added runtime switching between the light and Graphite themes, a DBC
+choice dialog with multi-DBC decoding for CAN
 logs, faster and leaner opening of large ASC and BLF logs, one grouped
 import-notice card, an FFT-vs-Time memory budget with actionable limits, and a
 Windows Lite delivery that can ship media support as a separate `av.7z`.

@@ -8,7 +8,14 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 
 按 `python -m pip install -r requirements.txt` 安装后运行 `python -m pip check`。避免批量升级所有过期包，以免覆盖项目钉版。更新 asammdf 前先运行 `python tools/review_asammdf_release.py --version <版本>`，按输出审核源码差异及 wheel 探针结果，然后更新 `requirements.txt`。
 
-## 8.5.2 当前版本
+## 8.6.0 当前版本
+
+- 派生通道支持按毫秒平移时间轴，正值右移、负值左移，重新打开项目时按配方重算。
+- 时域分屏放不下时，在图内直接滚动滚轮即可浏览通道，也可拖动右侧滚动条。时域图和 FFT 时域预览都可在 Y 轴旁滚动，单独平移该轴。
+- 优化 Windows 启动、切换图表和导入后的交互响应，改善两套主题的曲线配色和选中状态。
+- Windows Lite 拆包在找不到 7-Zip 时可使用系统自带的 7z 压缩库。
+
+### 8.5.2 更新
 
 - 工具栏的太阳／月亮按钮即时切换「浮光」（浅色）与「夜曲」（深色），保留已加载数据、视图、游标与 Pin；操作速查面板和窗口标题栏随外观切换。
 - 打开 BLF / CAN ASC 时在一个对话框里选择和管理 DBC，可同时选用多份互补 DBC；大型 ASC 和 BLF 日志打开更快、更省内存。
@@ -181,13 +188,13 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 - 导入 `.wwt`：读取原生 WinWert 测量文件，保留时间轴、单位和缩放信息。
 - 导入 `.zfd`：读取 ZFGE2 / TestRunPRO 通道块；按文件声明的点数与时间轴完整读取，时基无效或不完整则明确失败。
 - 导入 `.mat`：支持 MATLAB v4-v7，并通过 HDF5 兼容 v7.3；识别显式时间变量，不猜测工程单位。
-- Windows 同时提供完整包 `TraceLab8.5.2` 与仅分析功能的轻量包 `TraceLabAnalyzer8.5.2`。
+- Windows 同时提供完整包 `TraceLab8.6.0` 与仅分析功能的轻量包 `TraceLabAnalyzer8.6.0`。
 
 ## Windows Lite 拆包
 
 运行 [Modular 打包脚本](tools/build_windows_folder_lite_modular.bat) 后，在 `dist/TraceLabAnalyzer<版本>-lite-modular-delivery/` 下的本次构建目录获取主包和 `av.7z`。主包保留 Lite 的常用数据导入和 MAT 支持。需要 WAV、MP3、FLAC 或视频音轨导入时，退出程序，把同次构建的 `av.7z` 解压到 EXE 同级的 `_internal`，再启动程序。
 
-构建机需要 [7-Zip](https://www.7-zip.org/download.html)。也可使用 7-Zip Extra，将独立的 `7za.exe` 放到仓库的 `.build-tools/7zip/`。
+脚本优先使用 [7-Zip](https://www.7-zip.org/download.html)，也支持放在仓库 `.build-tools/7zip/` 的独立版 `7za.exe`。找不到两者时，脚本会用中文文件名检测 Windows 自带的 7z 压缩库。检测通过即可打包，无需额外安装。
 
 旧的扩展管理器构建仍可通过 `-DependencyProfile modular` 启动。
 
