@@ -47,6 +47,7 @@ from ....signal.analysis_defaults import (
     ANALYSIS_WINDOW_CANDIDATES,
     DEFAULT_COHERENCE_THRESHOLD,
     DEFAULT_FFT_T_WIN_S,
+    average_overlap_fraction,
     normalize_overlap_fraction,
 )
 from ....ui_kit.themes.active import BATCH_COLORS
@@ -1554,7 +1555,7 @@ class DynamicParamForm(QWidget):
             try:
                 value = float(params["avg_overlap"])
                 self._w_avg_overlap.setValue(
-                    int(round(value * 100.0 if 0.0 <= value <= 1.0 else value))
+                    int(round(average_overlap_fraction(value) * 100.0))
                 )
             except (TypeError, ValueError):
                 pass

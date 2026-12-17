@@ -101,3 +101,42 @@ def test_zero_padded_single_frame_facts_keep_real_window(qtbot):
     assert "1 s" in text
     assert "4.096" not in text
     assert "1000 → 4096" in text
+
+
+@pytest.mark.parametrize("auto", [False, True])
+@pytest.mark.parametrize("avg_mode", ["线性平均", "峰值保持"])
+@pytest.mark.parametrize("percent", [0, 1, 2, 50, 75, 95])
+def test_overlap_field_percent_is_the_overlap_computed(qtbot, percent, avg_mode, auto):
+    """FFT-OVL-01: 1 % was read as the fraction 1.0 and clamped to 95 %."""
+    from mf4_analyzer.batch_compute import compute_fft_dataframe, fft_effective_facts_from_compute
+    from mf4_analyzer.ui.inspector_sections import FFTContextual
+
+    fs, n = 1000.0, 1024
+    sig = np.linspace(0, 2, n) * np.sin(2 * np.pi * 125 * np.arange(256, 256 + n) / fs)
+    ctx = FFTContextual()
+    qtbot.addWidget(ctx)
+    ctx.apply_params({
+        "window": "hanning", "nfft": None if auto else 512,
+        "nfft_mode": "auto" if auto else "fixed", "t_win_s": 0.25,
+        "avg_mode": avg_mode, "avg_overlap": percent,
+    })
+    params = ctx.compute_params()
+    assert params["avg_overlap"] == percent
+    result = FFTMixin()._fft_compute_arrays(sig, fs, params)
+    facts = result.effective
+    assert facts.overlap == pytest.approx(percent / 100)
+
+    if avg_mode == "线性平均":
+        expected = FFTAnalyzer.compute_averaged_fft(
+            sig, fs, "hanning", facts.nfft, percent / 100)
+    else:
+        expected = FFTAnalyzer.compute_peak_hold_fft(
+            sig, fs, win="hanning", nfft=facts.nfft, overlap=percent / 100)
+    np.testing.assert_array_equal(result[1], expected[1])
+    if not auto:
+        assert facts.frames == {0: 2, 1: 2, 2: 2, 50: 3, 75: 5, 95: 21}[percent]
+
+    frame = compute_fft_dataframe(sig, fs, params)
+    batch = fft_effective_facts_from_compute(
+        sig, fs, params, freq=frame["frequency_hz"].to_numpy())
+    assert (batch.overlap, batch.frames, batch.nfft) == (facts.overlap, facts.frames, facts.nfft)

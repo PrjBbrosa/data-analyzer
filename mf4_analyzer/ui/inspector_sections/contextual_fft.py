@@ -23,7 +23,7 @@ from ...signal.adaptive import requested_auto_nfft, resolve_auto_nfft
 from ...signal.analysis_defaults import (
     ANALYSIS_WINDOW_CANDIDATES,
     DEFAULT_FFT_T_WIN_S,
-    normalize_overlap_fraction,
+    average_overlap_fraction,
 )
 from ...ui_kit.icons import Icons
 from ...ui_kit.motion import POLICY_LIGHT
@@ -449,9 +449,7 @@ class FFTContextual(QWidget):
         return _FftAutoNfftPreview(values=values, blocked=missing)
 
     def _fft_resolve_segmented_preview_rows(self, rows, *, missing=False):
-        overlap = normalize_overlap_fraction(
-            self.spin_avg_overlap.value(), default=50,
-        )
+        overlap = average_overlap_fraction(self.spin_avg_overlap.value())
         t_win = float(self._t_win_s)
         values = []
         degraded = False

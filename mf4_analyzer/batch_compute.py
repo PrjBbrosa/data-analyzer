@@ -37,7 +37,7 @@ from .signal.analysis_defaults import (
     DEFAULT_FFT_TIME_OVERLAP,
     DEFAULT_FFT_T_WIN_S,
     DEFAULT_ORDER_RES,
-    normalize_overlap_fraction,
+    average_overlap_fraction,
 )
 from .signal.fft import (
     FFTAnalyzer,
@@ -954,8 +954,7 @@ def convert_fft_amplitude_definition(amp, *, avg_mode, requested):
 
 
 def avg_overlap_fraction(params):
-    return normalize_overlap_fraction(
-        params.get('avg_overlap', 50), default=50)
+    return average_overlap_fraction(params.get('avg_overlap', 50))
 
 
 def resolve_fft_nfft(n_samples, fs, params):

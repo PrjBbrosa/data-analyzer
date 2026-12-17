@@ -25,7 +25,7 @@ from ...signal import (
 from ...signal.analysis_defaults import (
     AUTO_NFFT_POLICY_VERSION,
     DEFAULT_FFT_T_WIN_S,
-    normalize_overlap_fraction,
+    average_overlap_fraction,
 )
 from ...signal.fft import build_fft_effective_facts
 from ...signal.spectrogram import SpectrogramAnalyzer
@@ -136,8 +136,7 @@ class FFTMixin:
             out['nfft_mode'] = 'auto'
             out['t_win_s'] = float(out.get('t_win_s', DEFAULT_FFT_T_WIN_S))
             if avg_mode in _SEGMENTED_AVG_MODES:
-                overlap = normalize_overlap_fraction(
-                    out.get('avg_overlap', 50), default=50)
+                overlap = average_overlap_fraction(out.get('avg_overlap', 50))
                 decision = resolve_auto_nfft(
                     fs,
                     n_samples,
@@ -288,8 +287,7 @@ class FFTMixin:
             fft_params, len(sig), fs)
         win = fft_params['window']
         avg_mode = fft_params.get('avg_mode', '单帧')
-        avg_overlap = normalize_overlap_fraction(
-            fft_params.get('avg_overlap', 50), default=50)
+        avg_overlap = average_overlap_fraction(fft_params.get('avg_overlap', 50))
         weighting = str(fft_params.get('weighting', 'None'))
         auto = fft_params.get('nfft_mode') == 'auto'
         decision = fft_params.get('nfft_decision')

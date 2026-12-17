@@ -79,6 +79,19 @@ def normalize_overlap_fraction(value, *, default=0.0):
     return max(0.0, min(OVERLAP_FRACTION_MAX, value))
 
 
+def average_overlap_fraction(value, *, default=50):
+    """Fraction for ``avg_overlap``, the averaging overlap stored as a percent.
+
+    ``1`` is 1 %: 100 % overlap is impossible, so the value cannot be a
+    fraction. Values below 1 are fractions written by older recipes.
+    """
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        value = float(default)
+    return normalize_overlap_fraction(value / 100.0 if value >= 1.0 else value)
+
+
 __all__ = [
     "ANALYSIS_WINDOW_CANDIDATES",
     "AUTO_4096_MAX_WINDOW_S",
@@ -95,5 +108,6 @@ __all__ = [
     "DEFAULT_FFT_T_WIN_S",
     "DEFAULT_ORDER_RES",
     "OVERLAP_FRACTION_MAX",
+    "average_overlap_fraction",
     "normalize_overlap_fraction",
 ]

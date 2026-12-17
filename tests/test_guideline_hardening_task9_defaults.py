@@ -100,6 +100,10 @@ def test_c10_overlap_normalization_is_shared():
     assert normalize_overlap_fraction(-10) == pytest.approx(0.0)
     assert avg_overlap_fraction({"avg_overlap": 80}) == pytest.approx(0.8)
     assert avg_overlap_fraction({"avg_overlap": 0.25}) == pytest.approx(0.25)
+    # The average-overlap field is a whole percent, so 1 means 1 %.
+    assert avg_overlap_fraction({"avg_overlap": 1}) == pytest.approx(0.01)
+    assert avg_overlap_fraction({"avg_overlap": 0}) == 0.0
+    assert avg_overlap_fraction({"avg_overlap": "bad"}) == pytest.approx(0.5)
 
     fft_mixin = (
         ROOT / "mf4_analyzer" / "ui" / "main_window" / "_fft_mixin.py"
@@ -107,7 +111,7 @@ def test_c10_overlap_normalization_is_shared():
     method_buttons = (
         ROOT / "mf4_analyzer" / "ui" / "drawers" / "batch" / "method_buttons.py"
     ).read_text(encoding="utf-8")
-    assert "normalize_overlap_fraction" in fft_mixin
+    assert "average_overlap_fraction" in fft_mixin
     assert "normalize_overlap_fraction" in method_buttons
     assert "overlap_pct / 100.0" not in fft_mixin
 

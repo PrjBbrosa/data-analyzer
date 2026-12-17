@@ -1665,6 +1665,17 @@ def test_fft_hides_ordinary_overlap_but_round_trips_old_payload(qtbot):
     assert form.get_params()["overlap"] == pytest.approx(0.75)
 
 
+@pytest.mark.parametrize("stored, shown", [(0, 0), (1, 1), (2, 2), (95, 95), (0.25, 25)])
+def test_average_overlap_reads_back_as_whole_percent(qtbot, stored, shown):
+    from mf4_analyzer.ui.drawers.batch.method_buttons import DynamicParamForm
+
+    form = DynamicParamForm()
+    qtbot.addWidget(form)
+    form.set_method("fft")
+    form.apply_params({"avg_mode": "线性平均", "avg_overlap": stored})
+    assert form.get_params()["avg_overlap"] == shown
+
+
 def test_single_frame_fft_amplitude_ignores_window_and_overlap():
     import numpy as np
 
