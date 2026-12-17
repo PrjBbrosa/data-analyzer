@@ -1,5 +1,7 @@
 """Time-domain wheel navigation and the per-channel Y-axis hit area."""
 
+from math import floor
+
 import numpy as np
 import pytest
 from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
@@ -102,6 +104,22 @@ def _axis_pos(canvas, index, inset=None):
     return canvas._glw.mapFromScene(point)
 
 
+def _zone_edge_pos(canvas, index, *, inside):
+    """The last whole pixel inside the Y-axis hot zone, or the first outside.
+
+    The axis column width follows the font and is usually fractional, so a
+    fixed offset of 8 px can round to either side of the boundary.
+    """
+    axis = canvas.axes_list[index].y_axis_item()
+    assert axis.orientation == "left"
+    limit = axis.mapRectToScene(axis.rect()).right() + 8
+    pos = _axis_pos(canvas, index)
+    pos.setX(floor(limit) if inside else floor(limit) + 1)
+    x = canvas._glw.mapToScene(pos).x()
+    assert (limit - 1 < x <= limit) if inside else (limit < x <= limit + 1)
+    return pos
+
+
 def test_plot_and_gutter_wheel_target_visible_row_after_scroll(pane):
     canvas, bar = pane
     bar.setValue(round(2 * canvas._subplot_viewport.row_height))
@@ -110,7 +128,7 @@ def test_plot_and_gutter_wheel_target_visible_row_after_scroll(pane):
     target = canvas.axes_list[3]
     before = _bounds(canvas)
     pos = _plot_pos(canvas, 3)
-    _wheel(vp, pos=_axis_pos(canvas, 3, 8), angle=120)
+    _wheel(vp, pos=_zone_edge_pos(canvas, 3, inside=True), angle=120)
     lo, hi = before[3][1]
     assert target.get_ylim() == pytest.approx(np.array([lo, hi]) - .1 * (hi - lo))
     new = _bounds(canvas)
@@ -351,10 +369,10 @@ def test_notches_switch_immediately_between_band_browse_and_zoom(pane):
     canvas, bar = pane
     vp = canvas._glw.viewport()
     before = _bounds(canvas)
-    _wheel(vp, pos=_axis_pos(canvas, 1, 9), angle=-120)
+    _wheel(vp, pos=_zone_edge_pos(canvas, 1, inside=False), angle=-120)
     assert bar.value() == bar.singleStep()
     assert _bounds(canvas) == before
-    _wheel(vp, pos=_axis_pos(canvas, 1, 8), angle=120)
+    _wheel(vp, pos=_zone_edge_pos(canvas, 1, inside=True), angle=120)
     panned = _bounds(canvas)
     assert panned[1][1] != before[1][1]
     assert bar.value() == bar.singleStep()

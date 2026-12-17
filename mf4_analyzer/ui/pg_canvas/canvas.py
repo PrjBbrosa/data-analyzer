@@ -124,7 +124,11 @@ from mf4_analyzer.ui.pg_canvas.appearance import AppearanceManager
 from mf4_analyzer.ui.pg_canvas.cursor import CursorController
 from mf4_analyzer.ui.pg_canvas.pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.pg_canvas.sample_points import SamplePointLayer
-from mf4_analyzer.ui.pg_canvas.subplot_viewport import SubplotViewport, TimeGraphicsLayout
+from mf4_analyzer.ui.pg_canvas.subplot_viewport import (
+    POINTER_EVENTS,
+    SubplotViewport,
+    TimeGraphicsLayout,
+)
 from mf4_analyzer.ui.pg_canvas.ticks_math import (
     _quantize_range_key,
     _frame_to_nice,
@@ -4312,16 +4316,20 @@ class TimeDomainCanvasPG(QWidget):
         (double-click in the axis-label gutter) falls back to the
         active/primary axis so the gesture is never a dead click.
         """
-        # The fixed band covers real scene rows. Never let a hover, a
-        # fresh click or a context menu start interacting with them. A drag
-        # already captured in the plot must still receive its release.
-        if event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick,
-                            QEvent.MouseMove, QEvent.ContextMenu):
-            host = self.subplot_cursor_host_rect()
-            if (host is not None and event.pos().y() > host.bottom()
-                    and (event.type() != QEvent.MouseMove or not event.buttons())):
+        # The fixed band covers real scene rows, which must never see its
+        # input. It acts on the shared X axis instead.
+        if event.type() in POINTER_EVENTS:
+            view = self._subplot_viewport
+            routed = view.band_event(event)
+            if routed is not event:
                 self._cursor.cancel_pending_hover()
+                if routed is not None and not self._filter_viewport_event(routed):
+                    view.send_to_axis(routed)
                 return True
+        return self._filter_viewport_event(event) or super().eventFilter(obj, event)
+
+    def _filter_viewport_event(self, event):
+        """Offer a viewport event to the canvas tools; True consumes it."""
         try:
             if event.type() == QEvent.MouseButtonDblClick:
                 if event.button() == Qt.LeftButton:
@@ -4364,7 +4372,7 @@ class TimeDomainCanvasPG(QWidget):
                 self._cursor.cancel_pending_hover()
         except Exception:
             pass
-        return super().eventFilter(obj, event)
+        return False
 
     def _handle_viewport_double_click(self, viewport_pos):
         """Open the chart-options dialog for the curve under ``viewport_pos``.

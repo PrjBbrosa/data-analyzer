@@ -88,7 +88,8 @@ def test_context_menu_and_channel_drop_follow_visible_plot_and_fixed_axis(
         qtbot.mouseClick(vp, Qt.RightButton, pos=point)
         _, drop = _drop_on(qapp, vp, _channel_mime("fa", "Speed"), point)
         assert drop.isAccepted()
-    assert hit_boxes == [canvas.axes_list[8].view_box]
+    # The fixed axis belongs to the last row, never to the row behind it.
+    assert hit_boxes == [canvas.axes_list[8].view_box, canvas.axes_list[-1].view_box]
     assert drops == [(canvas, ("fa", "Speed"), zone) for zone in ("plot", "xaxis")]
 
 

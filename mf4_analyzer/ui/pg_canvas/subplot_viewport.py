@@ -7,9 +7,13 @@ from dataclasses import dataclass
 from math import ceil
 import os
 
-from PyQt5.QtCore import QElapsedTimer, QRect, QRectF, QSignalBlocker, Qt, QTimer
-from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen
+from PyQt5.QtCore import QElapsedTimer, QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt, QTimer
+from PyQt5.QtGui import QColor, QFontMetricsF, QMouseEvent, QPainter, QPen
 from PyQt5.QtWidgets import QStyleOptionGraphicsItem, QWidget
+
+from . import _binding  # noqa: F401
+
+from pyqtgraph import Point
 
 from mf4_analyzer.ui_kit.themes.active import CONTROL_COLORS
 
@@ -17,6 +21,14 @@ from ._backref import _CanvasBackref
 from .fonts import _pg_chart_font
 from .subplot_scrollbar import SubplotScrollBar
 from .viewbox import _WheelDeltaGraphicsLayoutWidget
+
+_PRESS_EVENTS = (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick)
+POINTER_EVENTS = (*_PRESS_EVENTS, QEvent.MouseMove, QEvent.MouseButtonRelease,
+                  QEvent.ContextMenu)
+
+
+def _opens_chart_options(event):
+    return event.type() == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton
 
 
 @dataclass(frozen=True)
@@ -88,7 +100,7 @@ class SubplotViewport(_CanvasBackref):
     _owned_names = frozenset({
         "enabled", "rows", "bar", "row_height", "_spans", "_offset_anchor",
         "_scope", "_active", "_frame", "_idle", "_last_sent", "_band",
-        "_last_projection", "_outline",
+        "_last_projection", "_outline", "_band_press",
     })
 
     def __init__(self, canvas):
@@ -102,6 +114,9 @@ class SubplotViewport(_CanvasBackref):
         self._last_sent = None
         self._active = ()
         self._band = 0
+        # Who owns the pressed mouse: None for the plot, True for the fixed X
+        # axis, False for the empty corner beside it.
+        self._band_press = None
         self.row_height = 0.0
         self.bar = SubplotScrollBar(canvas)
         self._outline = _WaveformOutline(canvas)
@@ -369,6 +384,69 @@ class SubplotViewport(_CanvasBackref):
             rect.moveTop(self.bar.pageStep())
             return rect
         return None
+
+    def band_event(self, event):
+        """Route ``POINTER_EVENTS`` around the rows hidden under the fixed band.
+
+        Returns ``event`` itself when it belongs to the plot, None when nothing
+        may react, or a copy placed below the last row for the shared X axis.
+        Ownership is decided by the first button down and kept until the last
+        one is up, so a drag may cross the band's edge in either direction.
+        """
+        kind = event.type()
+        inside = bool(self._band) and event.pos().y() >= self.bar.pageStep()
+        if kind == QEvent.ContextMenu:
+            # pyqtgraph opens its menu from the right click, not from here.
+            return None if inside else event
+        if kind in _PRESS_EVENTS and not int(event.buttons()) & ~int(event.button()):
+            # Deciding on every first button also recovers from a release that
+            # went to a dialog.
+            axis = self.axis_rect() if inside else None
+            self._band_press = (
+                axis.left() <= event.pos().x() <= axis.right() if inside else None
+            )
+        elif kind == QEvent.MouseMove and not event.buttons():
+            self._band_press = None
+            return None if inside else event
+        owner = self._band_press
+        if not event.buttons():
+            self._band_press = None
+        if owner is None:
+            # A second button must not join a plot drag from over the band.
+            return None if inside and kind in _PRESS_EVENTS else event
+        if not owner and not _opens_chart_options(event):
+            return None
+        # Qt hit-tests with the global position, so that has to move as well.
+        below = self._below_rows()
+        return QMouseEvent(
+            kind, event.localPos() + below, event.windowPos() + below,
+            event.screenPos() + below, event.button(), event.buttons(),
+            event.modifiers(), event.source(),
+        )
+
+    def _below_rows(self):
+        """Offset from a band pixel to empty scene space under the last row."""
+        return QPointF(0, self.bar.maximum() - self.bar.value() + self._band)
+
+    def send_to_axis(self, event):
+        """Deliver a ``band_event`` copy to the native X axis and nothing else.
+
+        pyqtgraph hands drags and clicks to ``dragItem`` without a hit test.
+        Set it per event, so a lost release cannot redirect later gestures.
+        """
+        if _opens_chart_options(event):
+            return  # The canvas has shown the dialog, which may eat the release.
+        scene = self._glw.scene()
+        scene.dragItem = (
+            self.axes_list[-1].plot_item.getAxis("bottom") if self.axes_list else None
+        )
+        try:
+            self._glw.viewportEvent(event)
+            if event.type() in _PRESS_EVENTS and scene.clickEvents:
+                # The context menu opens at the recorded press.
+                scene.clickEvents[-1]._screenPos = Point(event.screenPos() - self._below_rows())
+        finally:
+            scene.dragItem = None
 
     def paint_axis(self, painter, exposed):
         # At the very bottom the native axis is already in place. Painting
