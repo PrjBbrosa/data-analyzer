@@ -290,7 +290,8 @@ spec：`docs/analyzer/specs/2026-08-08-timedomain-aa-ink-budget-spec.md`。
   保留，不拿插值点冒充测量点。别在主进程里加「顺手直接解析一下」的捷径。
 - **项目文件 schema 按内容升级、向前不兼容**：常量在 `ui/project_io.py`
   （`SCHEMA_VERSION` 4 · 含通道编辑 `CHANNEL_EDIT_SCHEMA_VERSION` 5 · 原生采样策略
-  `NATIVE_POLICY_SCHEMA_VERSION` 6），只有用到该能力的项目才写高版本，旧版打不开。
+  `NATIVE_POLICY_SCHEMA_VERSION` 6 · 跨时钟配方 `CROSS_CLOCK_RECIPE_SCHEMA_VERSION` 7 ·
+  时间平移配方 `TIME_SHIFT_RECIPE_SCHEMA_VERSION` 8），只有用到该能力的项目才写高版本，旧版打不开。
   拆分来源的恢复按组身份匹配，匹配不上就不应用并告知用户，不猜。
   动项目读写前先看 `ui/test_project_session.py` 与 `project-restore-*` 系列 lessons。
 - **错误分类**：用户/数据错误 → 明确的条目状态或可执行的 UI 提示；可恢复的基础设施失败

@@ -7,6 +7,10 @@ lesson by default.
 
 | Lesson | Trigger | Checks |
 | --- | --- | --- |
+| [转发鼠标事件时全局坐标也要一起平移](pyqt-ui-forwarded-mouse-needs-global-position.md) | 把鼠标事件转给 QGraphicsView 里另一个位置的图元。 | `pytest tests/ui/test_time_subplot_axis_band.py` |
+| [整数百分数字段不能靠「大于 1」猜单位](percent-field-needs-its-own-conversion.md) | 新增或修改百分数输入框，或让百分数和比例共用换算。 | `pytest tests/ui/test_fft_short_signal_feedback.py tests/test_guideline_hardening_task9_defaults.py` |
+| [批处理判断通道时间轴要用通道级判据](channel-clock-predicate-shared-by-batch.md) | 新增带独立时间轴的派生通道，或在批处理里按行号配对通道。 | `pytest tests/test_batch_source_integration.py -k "shift or overlap"` |
+| [导入附带的显示信息要覆盖所有已发布通道](import-display-metadata-covers-published-channels.md) | 给导入结果增加按通道的附加信息，且父进程会校验它。 | `pytest tests/test_mf4_source_transport.py tests/test_mf4_source_labels.py` |
 | [裸 QWidget 样式会盖住浮层里的容器](qss-bare-qwidget-rule-paints-plain-containers.md) | 浮层或卡片里出现成条的底色块；只在深色主题出现；给普通 `QWidget` 容器设了 `WA_StyledBackground False` 却没用。 | `pytest tests/ui/test_quickref_theme.py` |
 | [MF4 共轴保留原始值](import-mf4-shared-axis-keeps-raw-values.md) | 改多时钟共轴对齐、参考轴选择、重复时间戳或公共轴统计。 | `pytest tests/test_shared_axis_alignment.py tests/test_mf4_loader.py` |
 | [Codex Review Report Contract](codex-review-report-contract.md) | Review-only code/plan/spec/commit reports with citations or fixed verdicts. | `git show`, `rg -n`, `nl -ba`, report heading check |
