@@ -1,5 +1,7 @@
 """The multi-file channel tree: MultiFileChannelWidget and its private helpers."""
 from contextlib import contextmanager
+from dataclasses import dataclass
+from html import escape
 import json
 import logging
 from collections import Counter
@@ -87,9 +89,77 @@ SINGLE_POINT_GROUP_TIP = (
     "不自动勾选；展开后可单独勾选查看。"
 )
 _PRESENTATION_ICON_TOKEN_ROLE = Qt.UserRole + 37
+_CHANNEL_SEARCH_ROLE = Qt.UserRole + 38
+_SOURCE_PREFIX_ROLE = Qt.UserRole + 39
+_SOURCE_TIP_LINE_LENGTH = 96
 
 
-def _channel_tip(channel, fd):
+@dataclass(frozen=True)
+class _SourceLabel:
+    text: str
+    original: str
+    path: str
+    number: int
+    enabled: bool
+
+
+def _mf4_source_labels(fd, channels):
+    """Project the imported file-local source table without changing public keys."""
+    table = (getattr(fd, "source_metadata", None) or {}).get("mf4_source_labels")
+    if not table:
+        return {}
+    enabled = table["enabled"]
+    paths = table["paths"]
+    entries = table["channels"]
+    # A removed signal's public name can be reused by a derived channel.
+    active = getattr(getattr(fd, "channel_edits", None), "active_derive", None)
+    logical = getattr(fd, "logical_channels", {})
+    if logical or callable(active):
+        entries = {
+            ch: entry for ch, entry in entries.items()
+            if ch not in logical and not (callable(active) and active(ch) is not None)
+        }
+    names = {}
+    for ch in channels:
+        if ch in entries:
+            original, number = entries[ch]
+            if enabled and number:
+                names[ch] = f"[{number}] {original}"
+
+    # Include unchanged rows and recheck after adding locations: "T [0:1]"
+    # can itself be a real name. Never rename derived or unknown-source rows.
+    pending = set(names)
+    fixed = set(channels) - pending
+    while pending:
+        counts = Counter(names.get(ch, ch) for ch in channels)
+        collisions = {ch for ch in pending if counts[names[ch]] > 1}
+        if not collisions:
+            break
+        for ch in collisions:
+            position = fd.channel_metadata.get(ch, {}).get("physical_occurrence")
+            if position is None:
+                names[ch] = ch
+            else:
+                group, index = position
+                suffix = f" [{group}:{index}]"
+                names[ch] += suffix
+                while names[ch] in fixed:
+                    names[ch] += suffix
+            fixed.add(names[ch])
+        pending.difference_update(collisions)
+
+    result = {}
+    for ch in channels:
+        if ch not in entries:
+            continue
+        original, number = entries[ch]
+        path = paths[number - 1] if number else ""
+        text = names.get(ch, ch)
+        result[ch] = _SourceLabel(text, original, path, number, enabled)
+    return result
+
+
+def _channel_tip(channel, fd, source=None):
     """Full channel name (+ unit) for the row's column-0 tooltip.
 
     The Channel column stretches but stays narrow at the default dock width,
@@ -103,14 +173,34 @@ def _channel_tip(channel, fd):
         unit = (getattr(fd, "channel_units", None) or {}).get(channel) or ""
     except Exception:
         unit = ""
-    base = f"{channel} [{unit}]" if unit else str(channel)
-    log = getattr(fd, "channel_edits", None)
-    active = getattr(log, "active_derive", None)
-    entry = active(channel) if callable(active) else None
-    summary = entry.summary() if entry is not None else ""
-    if not summary:
-        return base
-    return f"{base}\n{summary}"
+    name = source.original if source else str(channel)
+    base = f"{name} [{unit}]" if unit else name
+    if source:
+        if source.path:
+            number = f" [{source.number}]" if source.enabled else ""
+            base += f"\n来源{number}  {source.path}"
+        elif source.enabled:
+            base += "\n来源未记录"
+        if channel != name:
+            base += f"\n通道  {channel}"
+    else:
+        log = getattr(fd, "channel_edits", None)
+        active = getattr(log, "active_derive", None)
+        entry = active(channel) if callable(active) else None
+        summary = entry.summary() if entry is not None else ""
+        return f"{base}\n{summary}" if summary else base
+
+    width = _SOURCE_TIP_LINE_LENGTH
+    if any(len(line) > width for line in base.splitlines()):
+        # Unbroken path components can exceed the screen width in a Qt tooltip.
+        base = "\n".join(
+            line[i:i + width] for line in base.split("\n")
+            for i in range(0, max(1, len(line)), width)
+        )
+    if "<" in base:
+        # Qt auto-detects rich text, including tags in imported signal names.
+        return "<qt>" + escape(base).replace("\n", "<br>") + "</qt>"
+    return base
 
 
 def _zeit_record_indices(fd) -> tuple[int, ...]:
@@ -440,16 +530,20 @@ class _ChannelLeafDelegate(QStyledItemDelegate):
         )
 
     def _paint_text(self, painter, rect, text, color, alignment, option,
-                    elide=Qt.ElideRight):
+                    elide=Qt.ElideRight, prefix=None):
         painter.save()
         painter.setFont(option.font)
         painter.setPen(color)
         metrics = QFontMetrics(option.font)
-        painter.drawText(
-            rect,
-            alignment,
-            metrics.elidedText(str(text or ""), elide, rect.width()),
-        )
+        label = str(text or "")
+        if prefix:
+            # Even a 42 px text cell should show "[10]" intact. The normal
+            # middle elision would collapse both "[1]" and "[10]" to "[…6".
+            available = max(0, rect.width() - metrics.horizontalAdvance(prefix))
+            label = prefix + metrics.elidedText(label[len(prefix):], elide, available)
+        else:
+            label = metrics.elidedText(label, elide, rect.width())
+        painter.drawText(rect, alignment, label)
         painter.restore()
 
     def paint(self, painter, option, index):
@@ -551,7 +645,7 @@ class _ChannelLeafDelegate(QStyledItemDelegate):
             self._paint_text(
                 painter, text, index.data(Qt.DisplayRole), self.TEXT,
                 Qt.AlignLeft | Qt.AlignVCenter, styled,
-                elide=Qt.ElideMiddle,
+                elide=Qt.ElideMiddle, prefix=index.data(_SOURCE_PREFIX_ROLE),
             )
             return
 
@@ -1387,18 +1481,27 @@ class MultiFileChannelWidget(QWidget):
         palette = file_palette_colors(fd.get_color_palette())
         leaves = []
         singles = []
-        for i, ch in enumerate(fd.get_signal_channels()):
+        channels = list(fd.get_signal_channels())
+        sources = _mf4_source_labels(fd, channels)
+        for i, ch in enumerate(channels):
+            source = sources.get(ch)
+            text = source.text if source else ch
             color = palette[i % len(palette)]
             self._colors[(fid, ch)] = color
             count = int(native_counts.get(ch, 0)) if native_counts is not None else None
-            ci = QTreeWidgetItem([ch, str(count if count is not None else n_rows)])
+            ci = QTreeWidgetItem([text, str(count if count is not None else n_rows)])
             ci.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
             ci.setTextAlignment(2, Qt.AlignCenter)
             ci.setFlags(ci.flags() | Qt.ItemIsUserCheckable)
             ci.setCheckState(0, Qt.Unchecked)
             ci.setData(0, Qt.UserRole, ('channel', fid, ch))
             ci.setIcon(0, _swatch_icon(color))
-            ci.setToolTip(0, _channel_tip(ch, fd))
+            ci.setToolTip(0, _channel_tip(ch, fd, source))
+            if source:
+                if source.enabled and source.number and text.startswith(f"[{source.number}] "):
+                    ci.setData(0, _SOURCE_PREFIX_ROLE, f"[{source.number}] ")
+                fields = (text, ch, source.original, source.path)
+                ci.setData(0, _CHANNEL_SEARCH_ROLE, "\0".join(dict.fromkeys(fields)).lower())
             ci.setForeground(0, QBrush(QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"])))
             ci.setForeground(1, QBrush(QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"])))
             (singles if count == 1 else leaves).append(ci)
@@ -3887,7 +3990,10 @@ class MultiFileChannelWidget(QWidget):
                     return False
                 if item.checkState(0) == Qt.Checked:
                     checked_count += 1
-                matches_text = not t or t in item.text(0).lower()
+                matches_text = True
+                if t:
+                    fields = item.data(0, _CHANNEL_SEARCH_ROLE) or item.text(0).lower()
+                    matches_text = t in fields
                 matches_checked = not show_checked_only or item.checkState(0) == Qt.Checked
                 visible = matches_text and matches_checked
                 _set_hidden(item, not visible)

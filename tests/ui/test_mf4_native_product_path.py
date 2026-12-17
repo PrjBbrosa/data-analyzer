@@ -494,3 +494,47 @@ def test_target_change_does_not_register_a_native_import(qtbot, monkeypatch, tmp
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     assert statuses[-1] == "cancelled"
     assert not window.files
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_mf4_source_numbers_survive_project_reopen(qtbot, monkeypatch, tmp_path, native):
+    from PyQt5.QtCore import Qt
+    from tests._helpers.mf4_factory import write_source_path_mf4
+
+    path = write_source_path_mf4(tmp_path / "redundant.mf4", channels=(
+        ("Torque", "Nm", "Z.17", (1, 2, 3, 4)),
+        ("Torque", "Nm", "Z.17", (5, 6, 7, 8)),
+        ("Torque", "Nm", "A.42", (9, 10, 11, 12)),
+    ))
+    _silence_dialogs(monkeypatch)
+    first = _window(qtbot, monkeypatch)
+    if first.navigator.mf4_multirate_enabled() != native:
+        first.navigator._act_mf4_multirate.trigger()
+    first._start_import_paths([path])
+
+    def rows(window):
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=30000)
+        assert not window._imports.failures
+        (fid, fd), = window.files.items()
+        assert fd.is_native == native
+        tree = window.navigator.channel_list
+        result = {}
+        for item in tree._iter_channel_items():
+            kind, owner, name = item.data(0, Qt.UserRole)
+            assert (kind, owner) == ("channel", fid)
+            position = tuple(fd.channel_metadata[name]["physical_occurrence"])
+            result[position] = (name, item.text(0))
+        assert {pos: row for pos, (_, row) in result.items()} == {
+            (0, 1): "[1] Torque [0:1]",
+            (0, 2): "[1] Torque [0:2]",
+            (0, 3): "[2] Torque",
+        }
+        return result
+
+    original = rows(first)
+    project = tmp_path / "redundant.tlproj"
+    assert first.save_project(project)
+    assert "mf4_source_labels" not in project.read_text(encoding="utf-8")
+    second = _window(qtbot, monkeypatch)
+    second.open_project(project)
+    assert rows(second) == original

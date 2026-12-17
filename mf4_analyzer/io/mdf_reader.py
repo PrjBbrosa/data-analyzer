@@ -190,6 +190,35 @@ def _shared_numeric_channels(group):
             yield channel
 
 
+def add_mf4_source_labels(mdf, path, metadata, published):
+    """Number physical source paths before mode-specific skips, without reading samples."""
+    if Path(path).suffix.lower() != ".mf4" or not str(getattr(mdf, "version", "")).startswith("4"):
+        return
+
+    # Enumerate physical blocks once, never channels_db aliases or UI names.
+    # Include single points even when the shared axis will omit them.
+    numbers = {}
+    for group in mdf.groups:
+        if getattr(group, "channel_group", None) is not None and group.channel_group.cycles_nr:
+            for channel in _shared_numeric_channels(group):
+                source = getattr(channel.source, "path", "") or ""
+                if source.strip():
+                    numbers.setdefault(source, len(numbers) + 1)
+
+    channels = {}
+    used = set()
+    for public, facts in published:
+        group, index = facts["physical_occurrence"]
+        channel = mdf.groups[group].channels[index]
+        number = numbers.get(getattr(channel.source, "path", ""), 0)
+        channels[public] = [channel.name, number]
+        if number:
+            used.add(number)
+    metadata["mf4_source_labels"] = {
+        "paths": list(numbers), "channels": channels, "enabled": len(used) > 1,
+    }
+
+
 def _reserve_shared_output(mdf, budget):
     """Bound float conversion, aligned columns and DataFrame copies before get."""
     counts = [int(group.channel_group.cycles_nr) for group in mdf.groups
@@ -942,7 +971,9 @@ def _native_file(mdf, path, source_id):
         "layout": "native",
         "unsupported_channels": unsupported,
     }
+    channel_metadata = store.channel_metadata()
+    add_mf4_source_labels(mdf, path, metadata, channel_metadata.items())
     return FileData.from_native_store(
         path, store, source_metadata=metadata,
-        channel_metadata=store.channel_metadata(),
+        channel_metadata=channel_metadata,
     )

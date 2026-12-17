@@ -169,6 +169,48 @@ def _is_native_result(value):
     )
 
 
+def _validate_mf4_source_labels(metadata, *, store=None, columns=None):
+    """Bind optional display references to the decoded, published signals."""
+    if type(metadata) is not dict or "mf4_source_labels" not in metadata:
+        return
+    labels = metadata["mf4_source_labels"]
+    _require(type(labels) is dict, "invalid MF4 source labels")
+    paths = labels.get("paths")
+    _require(type(paths) is list and all(type(p) is str and p.strip() for p in paths)
+             and len(set(paths)) == len(paths), "invalid MF4 source paths")
+    channels = labels.get("channels")
+    if store is not None:
+        published = set(store.public_names())
+    else:
+        published = set(columns) - {metadata.get("time_column")}
+    _require(type(channels) is dict and channels.keys() == published,
+             "MF4 source channels do not match published signals")
+    used = set()
+    seen = set()
+    for name, pair in channels.items():
+        _require(type(pair) is list and len(pair) == 2 and type(pair[0]) is str
+                 and type(pair[1]) is int and 0 <= pair[1] <= len(paths),
+                 "invalid MF4 source reference")
+        original, number = pair
+        if number:
+            used.add(number)
+        if store is not None:
+            # Store construction already checks physical occurrence uniqueness.
+            _require(store.channel(name).original_name == original,
+                     "MF4 source original name mismatch")
+        else:
+            facts = metadata["channel_metadata"][name]
+            location = facts["physical_occurrence"]
+            _require(type(location) in (tuple, list) and len(location) == 2
+                     and all(type(i) is int and i >= 0 for i in location)
+                     and tuple(location) not in seen, "invalid MF4 source occurrence")
+            seen.add(tuple(location))
+            path = facts["source_path"]
+            _require(type(path) is str and (path == paths[number - 1] if number else not path.strip()),
+                     "MF4 source path mismatch")
+    _require(labels.get("enabled") is (len(used) > 1), "invalid MF4 source display flag")
+
+
 def _open_regular(path):
     # A private task directory is a prerequisite; reject symlinks/reparse
     # escapes and nonregular files rather than blocking on a FIFO/device.
@@ -623,6 +665,8 @@ class _Writer:
             "layout": "native",
             "unsupported_channels": list(unsupported),
         }
+        if "mf4_source_labels" in value.source_metadata:
+            metadata["mf4_source_labels"] = value.source_metadata["mf4_source_labels"]
         return {
             "kind": "native",
             "path": encode(str(value.filepath)),
@@ -1003,6 +1047,7 @@ class _Reader:
             frame.columns = columns
             attrs = decode(node["attrs"])
             _require(type(attrs) is dict, "invalid frame attrs")
+            _validate_mf4_source_labels(attrs.get("source_metadata"), columns=columns)
             # pandas' attrs setter deep-copies: retain explicit graph references.
             frame.attrs.update(attrs)
             return frame
@@ -1142,6 +1187,7 @@ class _Reader:
         if self.memory_check is not None:
             self.memory_check(native_axis_construction_bytes(axis_lengths.values()))
         store = NativeSignalStore.build(source_id, axis_specs, channel_specs)
+        _validate_mf4_source_labels(metadata, store=store)
         self._check_native_sharing(store)
         return FileData.from_native_store(
             path, store, source_metadata=metadata, channel_metadata=store.channel_metadata(),

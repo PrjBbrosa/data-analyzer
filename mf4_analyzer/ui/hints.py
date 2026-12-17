@@ -374,6 +374,12 @@ _HINTS = (
         priority=42,
     ),
     Hint(
+        id="file.mf4_source_labels",
+        text="MF4 文件内来源编号，悬停查看或搜索",
+        surface="discovery",
+        priority=41,
+    ),
+    Hint(
         id="file.mf4_shared_axis",
         text="MF4 共享轴会提示时间范围",
         surface="discovery",

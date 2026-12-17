@@ -858,6 +858,7 @@ class SourceAdapter:
         store,
         *,
         context: Mapping[str, object] | None = None,
+        source_labels: Mapping[str, object] | None = None,
     ) -> tuple[LoadedSource, ...]:
         """Bind an already-built native store. Does not call ``load_mf4``.
 
@@ -890,6 +891,8 @@ class SourceAdapter:
             "renamed_channels": list(store.renamed_channels()),
             "channel_metadata": channel_metadata,
         }
+        if source_labels is not None:
+            source_metadata["mf4_source_labels"] = source_labels
         fd = FileData.from_native_store(
             canonical,
             store,
@@ -920,7 +923,9 @@ class SourceAdapter:
         store = getattr(result, "native_store", None)
         if not isinstance(store, NativeSignalStore):
             raise TypeError("load_mf4_native 必须返回带 NativeSignalStore 的结果")
-        return self.load_native_payload(text_path, store)
+        return self.load_native_payload(
+            text_path, store, source_labels=result.source_metadata.get("mf4_source_labels"),
+        )
 
     def explicit_native_method(self) -> str:
         """Broker method for a caller-explicit native read.

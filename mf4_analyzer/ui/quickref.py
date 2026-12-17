@@ -448,7 +448,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             ),
             QuickRow(
                 "看通道全名",
-                sub="名字过长时中间省略，首尾都保留",
+                sub="名字过长时中间省略，首尾都保留。MF4 来源编号仅在当前文件内有效，可悬停查看来源，也可输入来源搜索。",
                 gesture="悬停通道名",
             ),
             QuickRow(

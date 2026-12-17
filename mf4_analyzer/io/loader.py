@@ -1488,7 +1488,7 @@ class DataLoader:
         that name. Time masters are the X axis and are not signal columns.
         """
         from .import_limits import get_import_budget
-        from .mdf_reader import open_mdf
+        from .mdf_reader import add_mf4_source_labels, open_mdf
 
         budget = get_import_budget()
         mdf = open_mdf(fp, ensure_mdf(), budget=budget)
@@ -1496,7 +1496,14 @@ class DataLoader:
             channel_locations = unique_mdf_channel_locations(mdf)
             if not channel_locations:
                 raise ValueError("No channels")
-            return _load_mf4_channels(mdf, channel_locations, budget=budget)
+            frame, channels, units = _load_mf4_channels(mdf, channel_locations, budget=budget)
+            metadata = frame.attrs["source_metadata"]
+            published = (
+                (name, metadata["channel_metadata"][name])
+                for name in channels if name != metadata["time_column"]
+            )
+            add_mf4_source_labels(mdf, fp, metadata, published)
+            return frame, channels, units
         finally:
             mdf.close()
 

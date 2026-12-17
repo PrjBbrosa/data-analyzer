@@ -1378,6 +1378,13 @@ class ProjectIOMixin:
             origin = attrs.pop("sample_origin", None) if isinstance(attrs, dict) else None
             groups = [dict(data=data, channels=chs, units=units,
                            source_metadata=metadata, sample_origin=origin)]
+            if method == "load_mf4" and "mf4_source_labels" in metadata:
+                # The reader also retains diagnostics for skipped signals.
+                # Only published rows participate in physical disambiguation.
+                groups[0]["channel_metadata"] = {
+                    name: metadata["channel_metadata"][name]
+                    for name in metadata["mf4_source_labels"]["channels"]
+                }
         ext = Path(fp).suffix.lower()
         if ext in {".hdf", ".wwt", ".zfd", ".mat"}:
             self._stamp_split_source_identities(ext[1:], groups)

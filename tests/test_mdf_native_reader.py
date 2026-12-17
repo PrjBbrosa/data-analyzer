@@ -435,3 +435,21 @@ def test_versions_preserve_scalar_dtype_conversion_and_broker(tmp_path, version,
             assert channel.raw is channel.physical
     assert _sha256(path) == digest
     fd.close_source()
+
+
+def test_native_adapter_retains_file_source_labels(tmp_path):
+    from mf4_analyzer.io.source_adapters import SourceAdapterRegistry
+    from tests._helpers.mf4_factory import write_source_path_mf4
+
+    path = write_source_path_mf4(tmp_path / "sources.mf4", channels=(
+        ("a", "V", "Port.2", (1, 2, 3, 4)),
+        ("b", "V", "Port.1", (5, 6, 7, 8)),
+    ))
+    adapter = SourceAdapterRegistry.default().adapter_for(str(path))
+    loaded, = adapter.load_native_sources(path)
+    try:
+        labels = loaded.file_data.source_metadata["mf4_source_labels"]
+        assert labels["paths"] == ["Port.2", "Port.1"]
+        assert labels == loaded.metadata["mf4_source_labels"]
+    finally:
+        loaded.file_data.close_source()
