@@ -376,3 +376,17 @@ def test_recreated_output_recovers_after_an_earlier_generation_failed():
     assert [r.applied for r in results] == [False, False, True, True, True]
     np.testing.assert_array_equal(fd.data['Y'], fd.data['speed'])
     assert 'old_child' not in fd.channels
+
+
+def test_table_source_remembers_which_columns_were_computed():
+    from mf4_analyzer.io.channel_edit_log import apply_unlogged
+    from mf4_analyzer.signal.channel_recipe import RemoveEntry
+
+    fd = _fd()
+    replay(fd, [make_single("twice", "", "scale", "speed", 2.0),
+                make_single("later", "", "time_shift", "speed", 1.0)])
+    assert fd.computed_columns == {"twice"}  # ``later`` is in the logical catalog.
+    apply_unlogged(fd, {"manual": (np.zeros(4), "")}, {"twice"})
+    assert fd.computed_columns == {"manual"}
+    replay(fd, [RemoveEntry(("speed",)), make_single("speed", "", "scale", "manual", 2.0)])
+    assert fd.computed_columns == {"manual", "speed"}

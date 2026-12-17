@@ -24,10 +24,22 @@ class TableSize:
 def source_size_facts(fd, channel=None):
     """Read scalar facts from an already loaded source without copying data.
 
-    A native source reports one channel when ``channel`` is given. Without a
-    channel it uses the longest channel and a sample rate only when every
-    time axis publishes that same known rate. It does not read ``fd.fs``.
+    A channel with its own clock, such as a time-shifted one, reports that
+    clock. A native source reports one channel when ``channel`` is given.
+    Without a channel it uses the longest channel and a sample rate only when
+    every time axis publishes that same known rate. It does not read ``fd.fs``.
     """
+    record = (getattr(fd, "logical_channels", None) or {}).get(channel)
+    if record is not None:
+        sampling = record["sampling"]
+        start, end = _axis_ends(record["time"])
+        known = sampling.status == "known" and sampling.fs_hz is not None
+        return {
+            'sample_count': len(record["values"]),
+            'sample_rate': float(sampling.fs_hz) if known else None,
+            'time_start': start,
+            'time_end': end,
+        }
     if getattr(fd, "is_native", False):
         return _native_size_facts(fd, channel)
     from .io.channel_frame import frame_row_count
@@ -52,7 +64,7 @@ def _native_size_facts(fd, channel):
         axis = _axis(channel)
         count = int(counts[channel])
         rate = axis.sampling.fs_hz if axis.sampling.status == "known" else None
-        start, end = _axis_ends(axis)
+        start, end = _axis_ends(axis.values)
         return {
             'sample_count': count,
             'sample_rate': None if rate is None else float(rate),
@@ -71,7 +83,7 @@ def _native_size_facts(fd, channel):
         time_axes += 1
         if axis.sampling.status == "known" and axis.sampling.fs_hz is not None:
             rates.append(float(axis.sampling.fs_hz))
-        start, end = _axis_ends(axis)
+        start, end = _axis_ends(axis.values)
         if start is not None:
             starts.append(start)
         if end is not None:
@@ -85,8 +97,7 @@ def _native_size_facts(fd, channel):
     }
 
 
-def _axis_ends(axis):
-    values = axis.values
+def _axis_ends(values):
     if values is None or len(values) == 0:
         return None, None
     return float(values[0]), float(values[-1])

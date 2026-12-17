@@ -54,13 +54,14 @@ from .batch_manifest import (
     RetryScope,
     artifact_facts,
     auto_nfft_policy_is_current,
-    can_source_facts_match,
+    channel_edit_fact,
     derive_summary,
     find_resumable_entry,
     find_resumable_group,
     load_batch_manifest,
     retry_failed_scope,
     source_file_facts,
+    task_evidence_matches,
     utc_now,
 )
 from .batch_preprocess import (
@@ -225,6 +226,13 @@ def _resume_if_auto_nfft_current(entry, *, requested_params, method):
     ):
         return None
     return entry
+
+
+def _task_channels(signal, input_channel='', output_channel=''):
+    """The channels one task names, by role, for its resume evidence."""
+    if input_channel and output_channel:
+        return (('frf_input', input_channel), ('frf_output', output_channel))
+    return (('target', signal),)
 
 
 def _merge_canonical_analysis_facts(effective_params, payload):
@@ -457,6 +465,9 @@ class _RunReporter:
             )
         source = self._runner._task_source_facts(
             source_key, fd, path=source_path, preset=preset,
+            channels=_task_channels(
+                item.signal, item.input_signal, item.output_signal,
+            ),
             source_identity=source_identity or f"file_id:{source_key!r}",
         )
         source.update({
@@ -590,6 +601,8 @@ class BatchRunner:
         if 'can_sources' in self._source_context:
             self._source_context['can_sources'] = dict(self._source_context['can_sources'])
         self._can_run_bindings: dict[str, CanDecodeBinding | None] = {}
+        # Digests of computed channels, hashed once per run.
+        self._channel_edit_cache: dict[tuple[object, str | None], dict | None] = {}
         self._disk_cache: dict[str, object] = {}
         self._source_cache: dict[object, _ResolvedSource] = {}
         self._source_channel_cache: dict[object, frozenset[str]] = {}
@@ -1537,6 +1550,7 @@ class BatchRunner:
                 self._source_cache.clear()
                 self._disk_cache.clear()
                 self._can_run_bindings.clear()
+                self._channel_edit_cache.clear()
 
     def _run_impl(self, preset, output_dir,
             progress_callback: Callable[[int, int], None] | None = None,
@@ -1909,6 +1923,7 @@ class BatchRunner:
                             self._render_group_manifest_entry(
                                 group,
                                 failed_plan,
+                                preset,
                                 status='failed',
                                 message=str(exc),
                             )
@@ -2015,6 +2030,7 @@ class BatchRunner:
             group_recovery = {
                 group.identity.group_id: self._plan_group_recovery(
                     group,
+                    preset,
                     resume_manifest=recovery_manifest,
                     retry_scope=retry_scope,
                     image_format=str(
@@ -2030,7 +2046,7 @@ class BatchRunner:
                 member.identity.task_id: entry
                 for member in member_for_task.values()
                 for entry in [self._resumable_group_data_entry(
-                    recovery_manifest, member, cancel_token=cancel_token,
+                    recovery_manifest, member, preset, cancel_token=cancel_token,
                     requested_params=requested_params, method=preset.method,
                 )]
                 if entry is not None
@@ -2090,6 +2106,7 @@ class BatchRunner:
                             self._render_group_manifest_entry(
                                 group,
                                 effective_plan,
+                                preset,
                                 status=(
                                     'done' if reusable is not None
                                     else 'degraded'
@@ -2267,9 +2284,9 @@ class BatchRunner:
                 prior_entry = prior_data_entries.get(task_id) or {}
                 prior_data = prior_entry.get('artifacts', {}).get('data') or {}
                 prior_data_path = prior_data.get('path')
-                if prior_data_path and can_source_facts_match(
+                if prior_data_path and task_evidence_matches(
                     prior_entry.get('source') or {},
-                    self._group_member_source_facts(member, verify=True),
+                    self._group_member_source_facts(member, preset, verify=True),
                 ):
                     reservation_stem = Path(prior_data_path).stem
                     conflict_policy = 'overwrite'
@@ -2632,6 +2649,7 @@ class BatchRunner:
                             self._render_group_manifest_entry(
                                 group,
                                 effective_plan,
+                                preset,
                                 status='running',
                             )
                         )
@@ -2653,9 +2671,9 @@ class BatchRunner:
                             entry['task_id']: entry['source']
                             for entry in prior_group.get('members', ())
                         }
-                        group_can_match = all(can_source_facts_match(
+                        group_can_match = all(task_evidence_matches(
                             prior_sources.get(member.identity.task_id, {}),
-                            self._group_member_source_facts(member, verify=True),
+                            self._group_member_source_facts(member, preset, verify=True),
                         ) for member in group.members)
                         if not group_can_match:
                             prior_image_path = None
@@ -2736,6 +2754,7 @@ class BatchRunner:
                         self._render_group_manifest_entry(
                             group,
                             effective_plan,
+                            preset,
                             status=outcome.status,
                             message=outcome.message,
                             warnings=outcome.warnings,
@@ -3037,6 +3056,9 @@ class BatchRunner:
             )
             source_stat = self._task_source_facts(
                 slot['source_key'], fd, path=source_path, preset=preset,
+                channels=_task_channels(
+                    '', slot['task'].input_channel, slot['task'].output_channel,
+                ),
                 source_identity=slot['identity'].source_identity, verify=True,
             )
             slot['resumed'] = _resume_if_auto_nfft_current(
@@ -3075,6 +3097,9 @@ class BatchRunner:
                         task_id=member.identity.task_id,
                         source=self._task_source_facts(
                             slot['source_key'], fd, path=source_path, preset=preset,
+                            channels=_task_channels(
+                                member.channel, member.input_channel, member.output_channel,
+                            ),
                             source_identity=member.identity.source_identity, verify=True,
                         ),
                     ))
@@ -3633,6 +3658,7 @@ class BatchRunner:
                                 self._render_group_manifest_entry(
                                     group,
                                     effective_plan,
+                                    preset,
                                     status=outcome.status,
                                     message=outcome.message,
                                     warnings=outcome.warnings,
@@ -4281,8 +4307,40 @@ class BatchRunner:
             return None
         return CanDecodeBinding.from_paths(binding.paths, binding.excluded_keys, sha256s=digests)
 
+    def _channel_edit_facts(self, source_key, fd, channels, preset):
+        """Evidence for every computed channel the task reads, by role."""
+
+        reads = [(role, source_key, fd, name) for role, name in channels]
+        method = getattr(preset, 'method', None)
+        if method == 'order_time':
+            if preset.rpm_signal is not None:
+                rpm_key, rpm_name = preset.rpm_signal
+                rpm_fd = fd if rpm_key == source_key else self._known_file_data(rpm_key)
+                reads.append(('rpm', rpm_key, rpm_fd, rpm_name))
+            else:
+                reads.append(('rpm', source_key, fd, preset.rpm_channel))
+        elif method == 'time':
+            x_source = preset.params.get('x_source', 'time') or 'time'
+            if str(x_source).strip().lower() == 'channel':
+                x_name = str(preset.params.get('x_channel', '') or '').strip()
+                reads.append(('x', source_key, fd, x_name))
+        facts = {}
+        for role, key, source, name in reads:
+            if not (getattr(source, 'logical_channels', None)
+                    or getattr(source, 'computed_columns', None)):
+                continue
+            if role == 'rpm' and not name:
+                name = _guess_rpm_channel(source)
+            name = self._bound_signal_name(None, name, fd=source)
+            if (key, name) not in self._channel_edit_cache:
+                self._channel_edit_cache[key, name] = channel_edit_fact(source, name)
+            fact = self._channel_edit_cache[key, name]
+            if fact is not None:
+                facts[role] = fact
+        return facts
+
     def _task_source_facts(self, source_key, fd=None, *, source_identity,
-                           preset=None, path=None, verify=False):
+                           preset=None, path=None, channels=(), verify=False):
         if fd is None:
             fd = self._known_file_data(source_key)
         if path in (None, ''):
@@ -4301,11 +4359,17 @@ class BatchRunner:
                 bindings['rpm'] = rpm_binding
         if bindings:
             facts['can_bindings'] = bindings
+        edits = self._channel_edit_facts(source_key, fd, channels, preset)
+        if edits:
+            facts['channel_edits'] = edits
         return facts
 
-    def _group_member_source_facts(self, member: RenderTask, *, verify=False) -> dict[str, Any]:
+    def _group_member_source_facts(self, member: RenderTask, preset, *, verify=False) -> dict[str, Any]:
         return self._task_source_facts(
-            member.source_key, source_identity=member.identity.source_identity, verify=verify,
+            member.source_key, preset=preset, channels=_task_channels(
+                member.channel, member.input_channel, member.output_channel,
+            ),
+            source_identity=member.identity.source_identity, verify=verify,
         )
 
     @staticmethod
@@ -4324,7 +4388,7 @@ class BatchRunner:
                     not isinstance(value, int) or isinstance(value, bool)
                 ):
                     return False
-        return can_source_facts_match(previous, current) and all(
+        return task_evidence_matches(previous, current) and all(
             previous[key] == current[key]
             for key in ('identity', 'size', 'mtime_ns')
         )
@@ -4381,6 +4445,7 @@ class BatchRunner:
             )
             current_source = self._task_source_facts(
                 source_id, path=allowed_paths[canonical_path],
+                channels=_task_channels(channel),
                 source_identity=current_identity, preset=preset, verify=True,
             )
             if not self._strict_source_facts_match(source, current_source):
@@ -4413,6 +4478,7 @@ class BatchRunner:
         self,
         manifest: Mapping[str, Any] | None,
         member: RenderTask,
+        preset,
         *,
         cancel_token=None,
         requested_params: Mapping[str, Any] | None = None,
@@ -4422,7 +4488,7 @@ class BatchRunner:
 
         if manifest is None:
             return None
-        current_source = self._group_member_source_facts(member, verify=True)
+        current_source = self._group_member_source_facts(member, preset, verify=True)
         candidates = [
             entry for entry in manifest.get('entries', ())
             if entry.get('task_id') == member.identity.task_id
@@ -4467,6 +4533,7 @@ class BatchRunner:
     def _plan_group_recovery(
         self,
         group: RenderGroup,
+        preset,
         *,
         resume_manifest=None,
         retry_scope: RetryScope | None = None,
@@ -4492,7 +4559,7 @@ class BatchRunner:
             member.identity.task_id
             for member in group.members
             if self._resumable_group_data_entry(
-                resume_manifest, member, cancel_token=cancel_token,
+                resume_manifest, member, preset, cancel_token=cancel_token,
                 requested_params=requested_params, method=method,
             ) is not None
         )
@@ -4504,7 +4571,7 @@ class BatchRunner:
             members = tuple(
                 GroupMemberResumeFact(
                     task_id=member.identity.task_id,
-                    source=self._group_member_source_facts(member, verify=True),
+                    source=self._group_member_source_facts(member, preset, verify=True),
                 )
                 for member in group.members
             )
@@ -5653,6 +5720,7 @@ class BatchRunner:
         self,
         group: RenderGroup,
         effective: EffectiveOutputPlan,
+        preset,
         *,
         status: str,
         message: str = '',
@@ -5669,7 +5737,10 @@ class BatchRunner:
             members.append({
                 'task_id': member.identity.task_id,
                 'source': self._task_source_facts(
-                    source_key, fd,
+                    source_key, fd, preset=preset,
+                    channels=_task_channels(
+                        member.channel, member.input_channel, member.output_channel,
+                    ),
                     source_identity=member.identity.source_identity,
                 ),
             })
@@ -5807,6 +5878,7 @@ class BatchRunner:
             warnings_out: list[str] = []
             rpm = None
             if method == 'order_time':
+                speed_trim: list[slice] = []
                 rpm = self._rpm_values(
                     fd,
                     preset,
@@ -5814,7 +5886,10 @@ class BatchRunner:
                     target_channel=signal_name,
                     warnings_out=warnings_out,
                     time_range=requested_params.get("time_range"),
+                    trim_out=speed_trim,
                 )
+                for kept in speed_trim:
+                    sig, time = sig[kept], time[kept]
 
             x_values = None
             if method == 'time' and str(requested_params.get(
@@ -6607,6 +6682,7 @@ class BatchRunner:
                 continue
             current_source = self._task_source_facts(
                 source_key, fd, path=source_path, preset=preset,
+                channels=_task_channels(signal_name),
                 source_identity=identity.source_identity, verify=True,
             )
             matched = _resume_if_auto_nfft_current(
@@ -6745,7 +6821,16 @@ class BatchRunner:
         target_channel=None,
         warnings_out: list[str] | None = None,
         time_range=None,
+        trim_out: list[slice] | None = None,
     ):
+        """Return the speed on the target's samples.
+
+        With ``trim_out``, a time-shifted pair may return only the overlap;
+        the target slice it belongs to is appended there. Any other missing
+        speed coverage stays an error.
+        """
+        from .io.signal_access import has_independent_time, has_shifted_clock
+
         if preset.rpm_signal is not None:
             rpm_source_id, rpm_ch = preset.rpm_signal
             if target_source_id is None:
@@ -6774,7 +6859,10 @@ class BatchRunner:
             rpm, rpm_time, _rpm_fs = self._task_channel_arrays(
                 rpm_fd, rpm_ch, None, require_fs=False, time_range=time_range, neighbor_halo=1,
             )
-            if rpm_source_id == target_source_id and not getattr(fd, "is_native", False):
+            if rpm_source_id == target_source_id and not (
+                has_independent_time(fd, rpm_ch)
+                or (target_channel and has_independent_time(fd, target_channel))
+            ):
                 return rpm * factor
 
             if target_channel:
@@ -6784,6 +6872,12 @@ class BatchRunner:
             else:
                 target_time = fd.time_array
             unit = str((getattr(rpm_fd, "channel_units", None) or {}).get(rpm_ch, "") or "")
+            if trim_out is not None and (
+                has_shifted_clock(rpm_fd, rpm_ch) or has_shifted_clock(fd, target_channel)
+            ):
+                target_time = self._trim_to_speed_overlap(
+                    target_time, rpm_time, trim_out, warnings_out,
+                )
             return self._aligned_rpm(
                 target_time, rpm, rpm_time, factor,
                 unit=unit,
@@ -6812,6 +6906,12 @@ class BatchRunner:
             )
             unit = str((getattr(fd, "channel_units", None) or {}).get(rpm_channel, "") or "")
             source_id = target_source_id or getattr(fd, "source_id", None) or ""
+            if trim_out is not None and (
+                has_shifted_clock(fd, rpm_channel) or has_shifted_clock(fd, target_channel)
+            ):
+                target_time = self._trim_to_speed_overlap(
+                    target_time, rpm_time, trim_out, warnings_out,
+                )
             return self._aligned_rpm(
                 target_time, rpm, rpm_time, factor,
                 unit=unit,
@@ -6826,6 +6926,33 @@ class BatchRunner:
             return x_values
         from .analysis_signal_prepare import align_companion_clock
         return align_companion_clock(signal_time, x_values, x_time)
+
+    @staticmethod
+    def _trim_to_speed_overlap(target_time, rpm_time, trim_out, warnings_out):
+        """Keep the target samples a shifted speed channel still covers."""
+        target = np.asarray(target_time, dtype=float)
+        speed = np.asarray(rpm_time, dtype=float)
+        for axis in (target, speed):
+            if axis.size < 2 or not np.all(np.isfinite(axis)) or np.any(np.diff(axis) <= 0):
+                return target_time  # Alignment reports the invalid clock.
+        start = int(np.searchsorted(target, speed[0], side="left"))
+        stop = int(np.searchsorted(target, speed[-1], side="right"))
+        if stop - start < 2:
+            raise ValueError(
+                "时间平移后信号与转速没有重叠时段："
+                f"信号 {target[0]:.3f}–{target[-1]:.3f} s，"
+                f"转速 {speed[0]:.3f}–{speed[-1]:.3f} s。请减小平移量"
+            )
+        if start == 0 and stop == target.size:
+            return target_time
+        trim_out.append(slice(start, stop))
+        if warnings_out is not None:
+            warnings_out.append(
+                "时间平移后信号与转速只部分重叠，已按重叠时段 "
+                f"{target[start]:.3f}–{target[stop - 1]:.3f} s 计算"
+                f"（信号全长 {target[0]:.3f}–{target[-1]:.3f} s）"
+            )
+        return target[start:stop]
 
     def _aligned_rpm(
         self, target_time, rpm, rpm_time, factor, *,

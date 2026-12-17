@@ -1200,3 +1200,419 @@ def test_batch_runner_accepts_shared_origin_range(tmp_path):
     phase = frame.loc[band, "phase_deg_unwrapped"].to_numpy(dtype=float)
     assert np.max(np.abs(gain - 20.0 * np.log10(2.0))) <= 0.1
     assert np.max(np.abs(phase)) <= 1.0
+
+
+def _shifted_sweep(tmp_path, shift, *, samples=20_000):
+    """A 1 kHz speed sweep with time-shifted copies of both channels."""
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.signal.channel_recipe import make_single
+
+    time = np.arange(samples) / 1000.0
+    rpm = 1000.0 + 200.0 * time
+    source = _file_data(tmp_path / "sweep.csv", ("torque", "rpm"), time=time)
+    source.data["torque"] = np.sin(2 * np.pi * 2 * np.cumsum(rpm / 60.0) / 1000.0)
+    source.data["rpm"] = rpm
+    results = replay(source, [
+        make_single("rpm_s", "rpm", "time_shift", "rpm", shift),
+        make_single("rpm_s2", "rpm", "scale", "rpm_s", 1.0),
+        make_single("torque_s", "Nm", "time_shift", "torque", shift),
+    ])
+    assert [item.status for item in results] == ["applied"] * 3
+    return source
+
+
+def _run_order(tmp_path, source, signal, rpm, *, pinned=True):
+    params = {"nfft": 1024, "samples_per_rev": 64, "max_order": 6.0,
+              "order_res": 0.1, "time_res": 0.2}
+    outputs = BatchOutput(export_data=True, export_image=False)
+    if pinned:
+        preset = AnalysisPreset.from_current_single(
+            name="order", method="order_time", signal=("f", signal),
+            rpm_signal=("f", rpm), rpm_channel=rpm, params=params, outputs=outputs,
+        )
+    else:
+        preset = replace(AnalysisPreset.free_config(
+            name="order", method="order_time", target_signals=(signal,),
+            rpm_channel=rpm, params=params, outputs=outputs,
+        ), file_ids=("f",))
+    (item,) = BatchRunner({"f": source}).run(
+        preset, tmp_path / f"{signal}-{rpm}-{pinned}",
+    ).items
+    return item
+
+
+@pytest.fixture
+def order_input(monkeypatch):
+    """The signal clock and speed that reach the order computation."""
+    import mf4_analyzer.batch as batch_module
+
+    seen = {}
+    original = batch_module.preprocess_batch_signal
+
+    def capture(sig, time, fs, params, **kwargs):
+        seen.update(sig=np.array(sig), time=np.array(time), rpm=np.array(kwargs["rpm"]))
+        return original(sig, time, fs, params, **kwargs)
+
+    monkeypatch.setattr(batch_module, "preprocess_batch_signal", capture)
+    return seen
+
+
+@pytest.mark.parametrize("pinned", [True, False])
+@pytest.mark.parametrize("shift, signal, rpm, lo, hi", [
+    (0.5, "torque", "rpm_s", 0.5, 19.999),
+    (0.5, "torque", "rpm_s2", 0.5, 19.999),
+    (-0.5, "torque", "rpm_s", 0.0, 19.499),
+    (0.5, "torque_s", "rpm", 0.5, 19.999),
+])
+def test_batch_order_uses_the_overlap_of_time_shifted_channels(
+    tmp_path, order_input, pinned, shift, signal, rpm, lo, hi,
+):
+    source = _shifted_sweep(tmp_path, shift)
+    item = _run_order(tmp_path, source, signal, rpm, pinned=pinned)
+
+    assert item.status == "done", item.message
+    time = order_input["time"]
+    assert time[[0, -1]] == pytest.approx([lo, hi], abs=1e-9)
+    speed_shift = shift if rpm != "rpm" else 0.0
+    np.testing.assert_allclose(order_input["rpm"], 1000.0 + 200.0 * (time - speed_shift))
+    signal_shift = shift if signal == "torque_s" else 0.0
+    np.testing.assert_array_equal(
+        order_input["sig"],
+        source.data["torque"].to_numpy()[np.rint((time - signal_shift) * 1000).astype(int)],
+    )
+    (warning,) = [text for text in item.warnings if "重叠" in text]
+    assert f"{lo:.3f}–{hi:.3f} s" in warning
+
+
+def test_batch_order_keeps_the_full_range_when_both_channels_shift_together(
+    tmp_path, order_input,
+):
+    source = _shifted_sweep(tmp_path, 0.5)
+    item = _run_order(tmp_path, source, "torque_s", "rpm_s")
+
+    assert item.status == "done", item.message
+    assert not [text for text in item.warnings if "重叠" in text]
+    np.testing.assert_array_equal(order_input["sig"], source.data["torque"])
+    np.testing.assert_allclose(order_input["rpm"], source.data["rpm"])
+
+
+def test_batch_order_reports_time_shift_without_any_overlap(tmp_path):
+    item = _run_order(tmp_path, _shifted_sweep(tmp_path, 30.0), "torque", "rpm_s")
+
+    assert item.status != "done"
+    assert "没有重叠" in item.message
+
+
+def test_batch_order_trims_a_shifted_speed_from_another_source(tmp_path, order_input):
+    source = _shifted_sweep(tmp_path, 0.5)
+    target = _file_data(tmp_path / "target.csv", ("torque",), time=np.arange(20_000) / 1000.0)
+    preset = AnalysisPreset.from_current_single(
+        name="order", method="order_time", signal=("target", "torque"),
+        rpm_signal=("f", "rpm_s"), rpm_channel="rpm_s",
+        params={"nfft": 1024, "samples_per_rev": 64, "max_order": 6.0,
+                "order_res": 0.1, "time_res": 0.2},
+        outputs=BatchOutput(export_data=True, export_image=False),
+    )
+    (item,) = BatchRunner({"target": target, "f": source}).run(preset, tmp_path / "out").items
+
+    assert item.status == "done", item.message
+    time = order_input["time"]
+    assert time[[0, -1]] == pytest.approx([0.5, 19.999], abs=1e-9)
+    np.testing.assert_allclose(order_input["rpm"], 1000.0 + 200.0 * (time - 0.5))
+
+
+def test_batch_order_trims_a_shifted_native_speed(tmp_path, order_input):
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.io.native_signal_store import AxisSpec, ChannelSpec, NativeSignalStore
+    from mf4_analyzer.signal.channel_recipe import make_single
+
+    time = np.arange(20_000) / 1000.0
+    store = NativeSignalStore.build(
+        "f", [AxisSpec("t", "clk", "time", "s", time, fs_status="known", fs_hz=1000.0)],
+        [ChannelSpec(0, 1, "torque", "t", np.sin(2 * np.pi * 40 * time), unit="Nm"),
+         ChannelSpec(0, 2, "rpm", "t", 1000.0 + 200.0 * time, unit="rpm")],
+    )
+    source = FileData.from_native_store(tmp_path / "sweep.mf4", store)
+    (result,) = replay(source, [make_single("rpm_s", "rpm", "time_shift", "rpm", 0.5)])
+    assert result.status == "applied"
+    item = _run_order(tmp_path, source, "torque", "rpm_s")
+
+    assert item.status == "done", item.message
+    axis = order_input["time"]
+    assert axis[[0, -1]] == pytest.approx([0.5, 19.999], abs=1e-9)
+    np.testing.assert_allclose(order_input["rpm"], 1000.0 + 200.0 * (axis - 0.5))
+
+
+_FRF_PARAMS = {"estimator": "h1", "t_win_s": 0.5, "overlap": 0.5,
+               "nfft_mode": "auto", "window": "hanning", "detrend": "constant"}
+
+
+def _shifted_frf_source(tmp_path, shift, *, samples=4000):
+    """A 1 kHz table whose response is twice the command, plus shifted copies."""
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.signal.channel_recipe import make_single
+
+    time = np.arange(samples) / 1000.0
+    source = _file_data(tmp_path / "pair.csv", ("command", "response"), time=time)
+    noise = np.random.default_rng(7).normal(size=samples)
+    source.data["command"] = noise
+    source.data["response"] = 2.0 * noise + 0.1 * np.sin(2 * np.pi * 50 * time)
+    results = replay(source, [
+        make_single("command_s", "Nm", "time_shift", "command", shift),
+        make_single("response_s", "rpm", "time_shift", "response", shift),
+    ])
+    assert [item.status for item in results] == ["applied"] * 2
+    return source
+
+
+def _run_frf(tmp_path, source, pair, **params):
+    preset = replace(AnalysisPreset.free_config(
+        name="frf", method="frf", frf_pair_rules=(FrfPairRule(pair[0], (pair[1],)),),
+        params={**_FRF_PARAMS, **params},
+        outputs=BatchOutput(export_data=True, export_image=False),
+    ), file_ids=("f",))
+    result = BatchRunner({"f": source}).run(preset, tmp_path / "-".join(pair))
+    (item,) = result.items
+    return item
+
+
+@pytest.mark.parametrize("pair, shift, time_range, kept, lead", [
+    # kept: first/last row of the input channel; lead: output row minus input row.
+    (("command", "response_s"), 0.5, None, (500, 3999), -500),
+    (("command_s", "response"), 0.5, None, (0, 3499), 500),
+    (("command", "response_s"), -0.5, None, (0, 3499), 500),
+    (("command_s", "response_s"), 0.5, None, (0, 3999), 0),
+    # Both channels of one fractional shift still share a clock.
+    (("command_s", "response_s"), 0.00025, None, (0, 3999), 0),
+    (("command", "response_s"), 0.5, (1.0, 3.0), (1000, 3000), -500),
+    (("command", "response_s"), 0.5, (0.0, 2.0), (500, 2000), -500),
+])
+def test_batch_frf_pairs_time_shifted_table_channels_on_their_own_clock(
+    tmp_path, pair, shift, time_range, kept, lead,
+):
+    from mf4_analyzer.signal.frf import FrfParams, compute_frf
+
+    source = _shifted_frf_source(tmp_path, shift)
+    item = _run_frf(tmp_path, source, pair,
+                    **({} if time_range is None else {"time_range": list(time_range)}))
+
+    assert item.status == "done", item.message
+    first, last = kept
+    expected = compute_frf(
+        source.data["command"].to_numpy()[first:last + 1],
+        source.data["response"].to_numpy()[first + lead:last + 1 + lead],
+        fs=1000.0, params=FrfParams(**_FRF_PARAMS),
+    )
+    frame = pd.read_csv(item.data_path)
+    np.testing.assert_allclose(frame["transfer_real"], expected.transfer.real, atol=1e-9)
+    np.testing.assert_allclose(frame["transfer_imag"], expected.transfer.imag, atol=1e-9)
+    warnings = [text for text in item.warnings if "重叠" in text]
+    asked = (0.0, np.inf) if time_range is None else time_range
+    trimmed = shift in (0.5, -0.5) and pair != ("command_s", "response_s") and asked != (1.0, 3.0)
+    assert len(warnings) == int(trimmed)
+    if trimmed:
+        start = first / 1000.0 + (shift if pair[0] == "command_s" else 0.0)
+        assert f"{start:.3f}–{start + (last - first) / 1000.0:.3f} s" in warnings[0]
+
+
+@pytest.mark.parametrize("shift, time_range, reason", [
+    (0.0005, None, "分数延时"),
+    (30.0, None, "缺少共同时间段"),
+    (0.5, [0.0, 0.4], "选区内共同样本不足"),
+])
+def test_batch_frf_refuses_what_the_gui_refuses_for_shifted_channels(
+    tmp_path, shift, time_range, reason,
+):
+    source = _shifted_frf_source(tmp_path, shift)
+    params = {} if time_range is None else {"time_range": time_range}
+    item = _run_frf(tmp_path, source, ("command", "response_s"), **params)
+
+    assert item.status == "failed"
+    assert reason in item.message
+
+
+def _edited_source(path, recipes, *, channels=("torque", "rpm", "angle"), samples=4000):
+    """A table stored on disk, loaded afresh with one set of channel edits."""
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.signal.channel_recipe import make_single
+
+    source = _file_data(path, channels, time=np.arange(samples) / 1000.0)
+    source.data["rpm"] = np.linspace(1000.0, 2000.0, samples)
+    if not path.exists():
+        source.data.to_csv(path, index=False)
+    results = replay(source, [make_single(name, "", fn, src, param)
+                              for name, fn, src, param in recipes])
+    assert all(item.status == "applied" for item in results), [i.reason for i in results]
+    return source
+
+
+def _resume_preset(method, signal, *, pair=None, rpm=None, rpm_source="f", params=None,
+                   image=False, conflict_policy="auto_number"):
+    outputs = BatchOutput(export_data=True, export_image=image, resume_policy="manifest",
+                          conflict_policy=conflict_policy)
+    defaults = {
+        "fft": {"nfft": 256, "window": "hanning"},
+        "time": {},
+        "frf": _FRF_PARAMS,
+        "order_time": {"nfft": 1024, "samples_per_rev": 64, "max_order": 6.0,
+                       "order_res": 0.5, "time_res": 0.2},
+    }[method]
+    params = {**defaults, **(params or {})}
+    if method == "frf":
+        preset = AnalysisPreset.free_config(
+            name="resume", method=method, frf_pair_rules=(FrfPairRule(pair[0], (pair[1],)),),
+            params=params, outputs=outputs)
+        return replace(preset, file_ids=("f",))
+    if rpm is not None and rpm_source is not None:
+        return AnalysisPreset.from_current_single(
+            name="resume", method=method, signal=("f", signal), rpm_signal=(rpm_source, rpm),
+            rpm_channel=rpm, params=params, outputs=outputs)
+    return replace(AnalysisPreset.free_config(
+        name="resume", method=method, target_signals=(signal,), rpm_channel=rpm or "",
+        params=params, outputs=outputs), file_ids=("f",))
+
+
+_EDITS = {
+    "scale": (("d", "scale", "torque", 2.0), ("d", "scale", "torque", 3.0)),
+    "offset": (("d", "offset", "torque", 1.0), ("d", "offset", "torque", 5.0)),
+    "time_shift": (("d", "time_shift", "torque", 0.5), ("d", "time_shift", "torque", 0.7)),
+}
+
+
+@pytest.mark.parametrize("method", ["fft", "time"])
+@pytest.mark.parametrize("edit", list(_EDITS))
+def test_resume_recomputes_a_derived_channel_whose_parameter_changed(tmp_path, edit, method):
+    from mf4_analyzer.batch_manifest import load_batch_manifest
+
+    before, after = _EDITS[edit]
+    preset = _resume_preset(method, "d")
+    path = tmp_path / "a.csv"
+
+    def run(recipe, manifest=None):
+        runner = BatchRunner({"f": _edited_source(path, [recipe])})
+        result = runner.run(preset, tmp_path / "out", resume_manifest=manifest)
+        (item,) = result.items
+        return item, result.manifest_path
+
+    first, first_manifest = run(before)
+    old_bytes = Path(first.data_path).read_bytes()
+    same, _ = run(before, first_manifest)
+    assert (same.status, same.data_path) == ("resumed", first.data_path)
+
+    changed, changed_manifest = run(after, first_manifest)
+    assert changed.status == "done", changed.message
+    assert changed.data_path != first.data_path
+    if method == "time":  # A spectrum need not move with a pure time shift.
+        assert Path(changed.data_path).read_bytes() != old_bytes
+    assert Path(first.data_path).read_bytes() == old_bytes
+    again, _ = run(after, changed_manifest)
+    assert (again.status, again.data_path) == ("resumed", changed.data_path)
+
+    # Only a digest is stored, and a manifest without it proves nothing.
+    manifest = load_batch_manifest(first_manifest)
+    (entry,) = manifest["entries"]
+    fact = entry["source"]["channel_edits"]["target"]
+    assert fact["channel"] == "d" and len(fact["sha256"]) == 64
+    assert set(fact) == {"channel", "unit", "sha256"}
+    entry["source"].pop("channel_edits")
+    assert run(before, manifest)[0].status == "done"
+
+
+@pytest.mark.parametrize("role, preset, fn", [
+    (role, preset, fn) for fn in ("scale", "time_shift") for role, preset in [
+        ("rpm", _resume_preset("order_time", "torque", rpm="d")),
+        ("rpm", _resume_preset("order_time", "torque", rpm="d", rpm_source=None)),
+        ("rpm", _resume_preset("order_time", "torque", rpm="d", rpm_source="g")),
+        ("frf_input", _resume_preset("frf", None, pair=("d", "torque"))),
+        ("frf_output", _resume_preset("frf", None, pair=("torque", "d"))),
+        ("x", _resume_preset("time", "torque", params={"x_source": "channel", "x_channel": "d"})),
+    ]
+    # Custom X must cover the whole signal, so a shifted one never computes.
+    if (role, fn) != ("x", "time_shift")
+])
+def test_resume_follows_edits_of_every_channel_a_task_reads(tmp_path, role, preset, fn):
+    from mf4_analyzer.batch_manifest import load_batch_manifest
+
+    def recipe(step):
+        # ``d`` itself is the same recipe; only the channel it is built on moves.
+        return [("up", fn, "rpm", step), ("d", "offset", "up", 1.0)]
+
+    def run(step, manifest=None):
+        files = {"f": _edited_source(tmp_path / "f.csv", recipe(step)),
+                 "g": _edited_source(tmp_path / "g.csv", recipe(step))}
+        result = BatchRunner(files).run(preset, tmp_path / "out", resume_manifest=manifest)
+        (item,) = result.items
+        return item, result.manifest_path
+
+    first, manifest = run(0.25)
+    assert first.status == "done", first.message
+    (entry,) = load_batch_manifest(manifest)["entries"]
+    assert set(entry["source"]["channel_edits"]) == {role}
+    assert run(0.25, manifest)[0].status == "resumed"
+    changed, _ = run(0.5, manifest)
+    assert changed.status == "done", changed.message
+    assert changed.data_path != first.data_path
+
+
+def test_resume_keeps_unedited_channels_when_another_channel_changed(tmp_path):
+    from mf4_analyzer.batch_manifest import load_batch_manifest
+
+    preset = _resume_preset("fft", "torque")
+
+    def run(param, manifest=None):
+        source = _edited_source(tmp_path / "a.csv", [("d", "scale", "torque", param)])
+        result = BatchRunner({"f": source}).run(preset, tmp_path / "out", resume_manifest=manifest)
+        return result.items[0], result.manifest_path
+
+    _first, manifest = run(2.0)
+    (entry,) = load_batch_manifest(manifest)["entries"]
+    assert "channel_edits" not in entry["source"]
+    assert run(3.0, manifest)[0].status == "resumed"
+
+
+def test_resume_notices_a_loader_channel_replaced_by_a_recipe(tmp_path):
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.signal.channel_recipe import RemoveEntry, make_single
+
+    preset = _resume_preset("fft", "torque")
+    original = _edited_source(tmp_path / "a.csv", [])
+    manifest = BatchRunner({"f": original}).run(preset, tmp_path / "out").manifest_path
+    replaced = _edited_source(tmp_path / "a.csv", [])
+    replay(replaced, [RemoveEntry(("torque",)), make_single("torque", "", "scale", "angle", 1.0)])
+
+    (item,) = BatchRunner({"f": replaced}).run(
+        preset, tmp_path / "out", resume_manifest=manifest).items
+    assert item.status == "done", item.message
+
+
+@pytest.mark.parametrize("edited_role", ["target", "x"])
+def test_grouped_resume_recomputes_only_the_edited_member(tmp_path, edited_role):
+    pytest.importorskip("PyQt5")
+    on_x = edited_role == "x"
+    params = {"render_group_by": "channel"}
+    if on_x:
+        params.update(x_source="channel", x_channel="d")
+    base = _resume_preset("time", "torque" if on_x else "d", params=params)
+    preset = replace(base, file_ids=("f", "g"), outputs=replace(
+        base.outputs, export_image=True, image_size="custom", image_width=960, image_height=540))
+
+    def run(param, manifest=None):
+        files = {"f": _edited_source(tmp_path / "f.csv", [("d", "scale", "angle", param)]),
+                 "g": _edited_source(tmp_path / "g.csv", [("d", "scale", "angle", 2.0)])}
+        result = BatchRunner(files).run(preset, tmp_path / "out", resume_manifest=manifest)
+        assert result.status == "done", result.blocked
+        (group,) = result.render_groups
+        return {item.file_id: item for item in result.items}, group, result.manifest_path
+
+    first, first_group, manifest = run(2.0)
+    kept = {Path(path): Path(path).read_bytes()
+            for path in (first["f"].data_path, first_group.image_path)}
+    same, same_group, _ = run(2.0, manifest)
+    assert {item.status for item in same.values()} == {"resumed"}
+    assert same_group.image_path == first_group.image_path
+
+    changed, changed_group, _ = run(3.0, manifest)
+    assert (changed["f"].status, changed["g"].status) == ("done", "resumed")
+    assert changed["f"].data_path != first["f"].data_path
+    assert changed_group.image_path != first_group.image_path
+    assert all(path.read_bytes() == content for path, content in kept.items())

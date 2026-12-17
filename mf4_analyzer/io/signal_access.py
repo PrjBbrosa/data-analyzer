@@ -177,6 +177,16 @@ def has_independent_time(file_data, channel) -> bool:
                 channel in (getattr(file_data, "logical_channels", None) or {}))
 
 
+#: ``axis_id`` prefix of a time-shifted clock; recipes on top inherit the id.
+SHIFTED_AXIS_PREFIX = "shift:"
+
+
+def has_shifted_clock(file_data, channel) -> bool:
+    """The channel, or a channel it is derived from, was moved along time."""
+    record = (getattr(file_data, "logical_channels", None) or {}).get(channel)
+    return record is not None and str(record["axis_id"]).startswith(SHIFTED_AXIS_PREFIX)
+
+
 def known_sampling_hz(file_data, channel):
     """Known Fs for one channel. Native files have no file-level substitute."""
     if has_independent_time(file_data, channel):

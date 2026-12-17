@@ -178,7 +178,11 @@ def prepare_frf_task(fd, input_channel: str, output_channel: str, params) -> Pre
 
     if fd is None:
         raise BatchFrfDataError("FRF requires a loaded logical source")
-    if getattr(fd, "is_native", False):
+    from .io.signal_access import has_independent_time
+
+    if any(has_independent_time(fd, name) for name in (input_channel, output_channel)):
+        # Same split as the GUI: a native source, or a table channel that was
+        # moved along time, is paired on its own clock.
         return _prepare_native_frf_task(fd, input_channel, output_channel, params)
     input_channel = str(input_channel or "").strip()
     output_channel = str(output_channel or "").strip()
@@ -349,8 +353,29 @@ def prepare_frf_task(fd, input_channel: str, output_channel: str, params) -> Pre
     )
 
 
+def _shifted_frf_overlap_warnings(fd, channels, time, time_range) -> tuple[str, ...]:
+    """Say which period was used when a time shift cost part of the recording."""
+    from .batch_export_size import source_size_facts
+    from .io.signal_access import has_shifted_clock
+
+    if not any(has_shifted_clock(fd, channel) for channel in channels):
+        return ()
+    ends = [source_size_facts(fd, channel) for channel in channels]
+    start = min(facts["time_start"] for facts in ends)
+    stop = max(facts["time_end"] for facts in ends)
+    if time_range is not None:
+        start, stop = max(start, float(time_range[0])), min(stop, float(time_range[1]))
+    step = (time[-1] - time[0]) / (time.size - 1)
+    if time[0] - start < step and stop - time[-1] < step:
+        return ()
+    return (
+        "时间平移后输入与输出只部分重叠，已按重叠时段 "
+        f"{time[0]:.3f}–{time[-1]:.3f} s 计算",
+    )
+
+
 def _prepare_native_frf_task(fd, input_channel, output_channel, params) -> PreparedBatchFrf:
-    """Native FRF uses each prepared target rate. Alignment runs only when requested."""
+    """Pair channels on their own clocks. Alignment runs only when requested."""
     from .analysis_signal_prepare import prepare_native_frf_pair
     from .batch_frf import alignment_fact
     from .io.import_limits import active_import_budget, analysis_request_byte_limit
@@ -424,7 +449,10 @@ def _prepare_native_frf_task(fd, input_channel, output_channel, params) -> Prepa
         params=frf_params,
         input_unit=_frf_channel_unit(fd, input_channel),
         output_unit=_frf_channel_unit(fd, output_channel),
-        warnings=(),
+        # Resampling drops filter edges too; that loss is not the shift's.
+        warnings=() if pair.alignment_facts.get("resampled") else _shifted_frf_overlap_warnings(
+            fd, (input_channel, output_channel), input_time, params.get("time_range"),
+        ),
         time_axis=pair.alignment_facts,
         alignment_facts=alignment_fact(pair),
     )

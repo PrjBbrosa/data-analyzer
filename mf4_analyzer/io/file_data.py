@@ -317,6 +317,8 @@ class FileData:
         self.logical_channels = {}
         self.logical_hidden = set()
         self.session_ephemeral_channels = set()
+        # Table columns written by the channel editor rather than the loader.
+        self.computed_columns = set()
         # Shared-axis sample origin (v2 MF4 alignment). Empty for every other
         # source; see ``sample_origin_for``.
         self._sample_origins = {}

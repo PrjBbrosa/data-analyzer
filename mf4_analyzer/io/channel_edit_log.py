@@ -81,6 +81,7 @@ def _columns(frame):
 
 def _assign(fd, name, values, unit):
     fd.data[name] = np.asarray(values, dtype=float)
+    _name_set(fd, "computed_columns").add(name)
     if name not in list(fd.channels):
         fd.channels.append(name)
     units = getattr(fd, "channel_units", None)
@@ -94,6 +95,7 @@ def _drop(fd, name):
         catalog.pop(name, None)
     if name in _columns(fd.data):
         fd.data = fd.data.drop(columns=[name])
+    _name_set(fd, "computed_columns").discard(name)
     channels = getattr(fd, "channels", None)
     if isinstance(channels, list) and name in channels:
         channels.remove(name)
@@ -102,12 +104,16 @@ def _drop(fd, name):
         units.pop(name, None)
 
 
-def _ephemeral(fd):
-    names = getattr(fd, "session_ephemeral_channels", None)
+def _name_set(fd, attribute):
+    names = getattr(fd, attribute, None)
     if names is None:
         names = set()
-        fd.session_ephemeral_channels = names
+        setattr(fd, attribute, names)
     return names
+
+
+def _ephemeral(fd):
+    return _name_set(fd, "session_ephemeral_channels")
 
 
 class ChannelEditLog:
@@ -349,6 +355,8 @@ def _evaluate_cross_clock(fd, entry, staged):
 
 
 def _shift_time(fd, entry, staged, table_staged):
+    from .signal_access import SHIFTED_AXIS_PREFIX
+
     first = read_derive_input(fd, entry.src, entry.representation or "physical",
                               entry.segment, staged=staged, table_staged=table_staged)
     if first.sampling.axis_kind != "time" or not first.time.size:
@@ -381,7 +389,7 @@ def _shift_time(fd, entry, staged, table_staged):
         validity = validity.view()
         validity.setflags(write=False)
     axis_basis = f"{first.axis_id}:{entry.segment}:{float(entry.param).hex()}"
-    axis_id = "shift:" + hashlib.sha256(axis_basis.encode()).hexdigest()[:24]
+    axis_id = SHIFTED_AXIS_PREFIX + hashlib.sha256(axis_basis.encode()).hexdigest()[:24]
     payload = {"recipe": entry.to_dict(), "input": first.revision, "axis": axis_id}
     revision = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     segments = first.segments
