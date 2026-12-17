@@ -367,6 +367,13 @@ def _upward_mib(value):
     return f"{(value + _MIB - 1) // _MIB:,} MiB"
 
 
+# Reasons shown in the refusal dialog. More free memory does not lift any of
+# them, so they must not advise it; the dialog body covers the ordinary budget.
+_SPLIT_FILE_ADVICE = "可将文件拆分成较小的文件后再打开。"
+ATTEMPT_UNSUPPORTED_REASON = "当前系统上暂不支持为此格式临时提高导入额度。" + _SPLIT_FILE_ADVICE
+_ATTEMPT_NO_ESTIMATE_REASON = "无法估算完整导入所需的内存，不能临时提高导入额度。"
+
+
 @dataclass(frozen=True)
 class ImportMemoryDecision:
     available: int | None
@@ -376,6 +383,13 @@ class ImportMemoryDecision:
     attempt: ImportMemoryAttempt | None = None
     start_required_bytes: int | None = None
     reserve_bytes: int | None = None
+    # True when no amount of free memory can make the one-time attempt available.
+    attempt_ruled_out: bool = False
+
+    @classmethod
+    def unsupported(cls, available=None):
+        """This platform, build or architecture has no calibration for the format."""
+        return cls(available, reason=ATTEMPT_UNSUPPORTED_REASON, attempt_ruled_out=True)
 
     def user_text(self):
         lines = []
@@ -406,14 +420,16 @@ def plan_import_memory_attempt(estimate, limits, *, format_key, minimum_ledger=0
             or type(estimate["basis"]) is not str or estimate["basis"] != format_key
             or any(not _quantity(estimate[name]) for name in fields - {"basis", "version"})
             or _quantity(minimum_ledger) is None):
-        return ImportMemoryDecision(available, reason="缺少可用于本次尝试的完整内存估算。")
+        return ImportMemoryDecision(available, reason=_ATTEMPT_NO_ESTIMATE_REASON + _SPLIT_FILE_ADVICE,
+                                    attempt_ruled_out=True)
     output, receive = estimate["output_bytes"], estimate["receive_bytes"]
     prepare = _quantity(estimate.get("prepare_bytes", 0))
     if prepare is None or output + prepare > receive:
-        return ImportMemoryDecision(available, reason="读取结果的接收内存估算不完整。")
+        return ImportMemoryDecision(available, reason=_ATTEMPT_NO_ESTIMATE_REASON + _SPLIT_FILE_ADVICE,
+                                    attempt_ruled_out=True)
     calibration = import_memory_calibration(format_key, platform=platform, frozen=frozen)
     if calibration is None:
-        return ImportMemoryDecision(available, reason="当前运行环境尚未完成此格式的扩额验证。")
+        return ImportMemoryDecision.unsupported(available)
     if available is None or not monitoring_ready:
         return ImportMemoryDecision(available, reason="当前无法可靠监测读取进程或系统可用内存。")
     startup = calibration.worker_baseline + calibration.worker_margin
@@ -422,7 +438,10 @@ def plan_import_memory_attempt(estimate, limits, *, format_key, minimum_ledger=0
     footprint = max(memory, receive)
     required = footprint + calibration.reserve_bytes
     if footprint > calibration.maximum_bytes or required > sys.maxsize:
-        return ImportMemoryDecision(available, reason="超出当前运行环境已验证的导入额度。")
+        return ImportMemoryDecision(
+            available, reason=(f"预计所需内存超过临时提高额度的上限（{_upward_mib(calibration.maximum_bytes)}）。"
+                               + _SPLIT_FILE_ADVICE),
+            attempt_ruled_out=True)
     if memory <= limits.max_memory_bytes and output <= limits.max_output_bytes:
         return ImportMemoryDecision(available, required, memory, "当前预算已足够，可重新检查并重试。")
     # A calibrated launch need only cover cold startup. Keep the full worker
@@ -489,7 +508,7 @@ def plan_head_hdf_attempt(facts, limits, *, available, platform, monitoring_read
     available = _quantity(available)
     if (estimate is None or facts.limit != limits.max_memory_bytes
             or facts.requested != estimate.admission_bytes):
-        return HeadHdfAttemptDecision(available, None, None, "缺少可用于本次尝试的完整 HEAD HDF 内存估算。")
+        return HeadHdfAttemptDecision(available, None, None, _ATTEMPT_NO_ESTIMATE_REASON)
     if not monitoring_ready or platform not in _HEAD_HDF_CALIBRATION or available is None:
         return HeadHdfAttemptDecision(available, None, None, "当前无法可靠监测读取进程或系统可用内存。")
     baseline, margin, reserve = _HEAD_HDF_CALIBRATION[platform]
@@ -1120,7 +1139,8 @@ def _approx_mib(nbytes):
     return f"约{rounded} MiB"
 
 
-def _user_body(facts, original, *, multirate_available=False, can_log_decode=False, blf_limits=None):
+def _user_body(facts, original, *, multirate_available=False, can_log_decode=False, blf_limits=None,
+               attempt_ruled_out=False):
     if not facts.supported:
         lines = [f"本次未导入此文件。{ESTIMATE_UNAVAILABLE}。"]
         if original:
@@ -1140,6 +1160,13 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
             "memory_error": "读取文件时内存不足。",
         }[kind]
         return reason + "可在文件区的链接菜单勾选「多采样率（仅 MF4）」，再打开此文件。"
+    if (attempt_ruled_out and kind == "memory_estimate" and facts.numbers_available
+            and facts.requested > _DEFAULT_BUDGET_CAP):
+        # Neither way in is left: the automatic budget never passes its cap.
+        requested, cap = _approx_mib(facts.requested), _approx_mib(_DEFAULT_BUDGET_CAP)
+        need = "已" if requested == cap else f"{requested}，"
+        return (f"本次未导入此文件。预计导入资源需求{need}超过单次导入的上限（{cap}）。\n"
+                "关闭其他程序不会提高这个上限，重新检查后仍无法导入。")
     if kind == "memory_estimate" and facts.numbers_available:
         requested = _approx_mib(facts.requested)
         limit = _approx_mib(facts.limit)
@@ -1236,18 +1263,21 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
 
 
 def resource_user_text(error, *, message=None, multirate_available=False,
-                       can_log_decode=False, blf_limits=None):
+                       can_log_decode=False, blf_limits=None, attempt_ruled_out=False):
     """Ordinary copy. Quantities come from structured fields, never from prose.
 
     ``can_log_decode`` says the refused call decoded a CAN log with a DBC
     (``load_can_log``); its budget refusals then read as the CAN pre-check
     does. The pre-check's own refusal is recognised by its label.
+    ``attempt_ruled_out`` says no one-time attempt can follow, so a need above
+    the automatic cap must not advise freeing memory.
     """
     facts, original, _stage, _detail, _request_id = _coerce(error, message=message)
     if facts is None:
         return original
     return _user_body(facts, original, multirate_available=multirate_available,
-                      can_log_decode=can_log_decode, blf_limits=blf_limits)
+                      can_log_decode=can_log_decode, blf_limits=blf_limits,
+                      attempt_ruled_out=attempt_ruled_out)
 
 
 def resource_technical_detail(error, *, message=None, stage=None, detail=None, request_id=None):

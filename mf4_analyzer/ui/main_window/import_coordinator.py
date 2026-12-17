@@ -444,7 +444,7 @@ class ImportCoordinator(QObject):
                 if calibration is not None:
                     decision = self._memory_attempt_decision(retry_call, error, request, format_key)
                 elif format_key is not None:
-                    decision = ImportMemoryDecision(None, reason="当前运行环境尚未完成此格式的扩额验证。")
+                    decision = ImportMemoryDecision.unsupported()
                 selected_call, attempt = self._choose_resource_retry(
                     request, retry_call, error, format_key, decision, close_only=attempted_once,
                 )
@@ -794,6 +794,7 @@ class ImportCoordinator(QObject):
                 error, multirate_available=bool(self._last_call and self._last_call.multirate_available),
                 can_log_decode=self._last_call_decodes_can(),
                 blf_limits=self._last_call.blf_limits if self._last_call else None,
+                attempt_ruled_out=memory_decision is not None and memory_decision.attempt_ruled_out,
             )
         if close_only:
             actions = tuple(action for action in actions if action != ACTION_RECHECK_RETRY)

@@ -161,6 +161,55 @@ def test_staged_start_keeps_receive_peak_in_full_estimate_and_cap(monkeypatch):
         assert denied.attempt is None and denied.start_required_bytes is None
 
 
+def test_ruled_out_attempts_explain_themselves_without_internal_terms():
+    from mf4_analyzer.io import import_limits as limits
+
+    mib = 1 << 20
+    estimate = dict(version=1, basis="csv", ledger_bytes=1200 * mib, worker_bytes=900 * mib,
+                    output_bytes=500 * mib, receive_bytes=2000 * mib)
+
+    def assess(facts, **kwargs):
+        options = dict(format_key="csv", platform="darwin", available=8192 * mib,
+                       monitoring_ready=True)
+        return limits.plan_import_memory_attempt(facts, ImportLimits(), **{**options, **kwargs})
+
+    calibration = limits.ImportMemoryCalibration(128 * mib, 64 * mib, 1024 * mib, 4096 * mib)
+    unsupported = assess(estimate, platform="no-such-platform")
+    assert unsupported == limits.ImportMemoryDecision.unsupported(8192 * mib)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(limits._IMPORT_MEMORY_CALIBRATIONS, ("darwin", False, "csv"), calibration)
+        over_cap = assess(dict(estimate, receive_bytes=4096 * mib + 1))
+        assert "4,096 MiB" in over_cap.reason
+        assert not assess(estimate, available=2048 * mib).attempt_ruled_out
+        assert not assess(estimate, monitoring_ready=False).attempt_ruled_out
+    for decision in (unsupported, over_cap, assess({}), assess(dict(estimate, output_bytes=2100 * mib))):
+        assert decision.attempt is None and decision.attempt_ruled_out
+        assert "拆分" in decision.reason
+        # None of these is lifted by freeing memory or by pressing recheck.
+        for wrong in ("扩额", "验证", "运行环境", "释放", "关闭", "重新检查", "仅本次尝试"):
+            assert wrong not in decision.reason
+
+
+@pytest.mark.parametrize("ruled_out", [False, True])
+def test_memory_advice_stops_at_the_automatic_cap_only_without_an_attempt(ruled_out):
+    from mf4_analyzer.io.import_limits import resource_user_text
+
+    mib = 1 << 20
+
+    def text(requested):
+        return resource_user_text(ImportResourceError("csv", requested, 1024 * mib),
+                                  attempt_ruled_out=ruled_out)
+
+    assert "可关闭不需要的来源或其他占用内存的程序" in text(2048 * mib)
+    over = text(3000 * mib)
+    assert ("可关闭不需要的来源或其他占用内存的程序" in over) is not ruled_out
+    if ruled_out:
+        assert over == (
+            "本次未导入此文件。预计导入资源需求约3000 MiB，超过单次导入的上限（约2048 MiB）。\n"
+            "关闭其他程序不会提高这个上限，重新检查后仍无法导入。")
+        assert "需求已超过单次导入的上限（约2048 MiB）" in text(2048 * mib + 1)
+
+
 @pytest.mark.parametrize("shape", [(-1,), (2**63,), (2**32, 2**32)])
 def test_bad_shapes_never_reach_allocation(shape):
     with pytest.raises((ValueError, ImportResourceError)):

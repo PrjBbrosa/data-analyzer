@@ -2020,6 +2020,42 @@ def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypa
         assert len(_shown) == 2 and len(assessments) == 3
 
 
+@pytest.mark.parametrize("over_cap", [False, True])
+def test_uncalibrated_format_gets_advice_that_matches_its_buttons(
+    qtbot, monkeypatch, tmp_path, over_cap,
+):
+    from mf4_analyzer.io import import_limits as limits, import_process as process
+    import sys
+
+    path = _csv_file(tmp_path / "big.csv")
+    monkeypatch.delitem(limits._IMPORT_MEMORY_CALIBRATIONS,
+                        (sys.platform, bool(getattr(sys, "frozen", False)), "csv"), raising=False)
+    mib = 1 << 20
+    refusal = limits.ImportResourceError("table", (3000 if over_cap else 600) * mib, 500 * mib)
+    calls, actions = [], []
+
+    def broker(method, file_path, **kwargs):
+        calls.append(method)
+        raise process.ImportProcessError(
+            "resource_limit", str(refusal), source=tuple(process.source_snapshot(path)),
+            resource=limits.parse_resource_envelope(refusal.to_envelope()))
+
+    shown, critical = _patch_message_boxes(
+        monkeypatch, lambda dialog: actions.append(_action_ids(dialog)))
+    window, _toasts, _recent = _window_for_broker(qtbot, monkeypatch, broker)
+    window._open_data_paths([str(path)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=10000)
+
+    assert calls == ["load_csv"] and len(shown) == 1 and not critical
+    assert set(actions[0]) == {"close", "toggle_details", "copy_diagnostics", "recheck_retry"}
+    text = shown[0]._captured_text
+    # Same wording as the planner, see tests/test_import_limits.py.
+    assert text.endswith(limits.ATTEMPT_UNSUPPORTED_REASON)
+    assert "仅本次尝试" not in text and "扩额" not in text
+    assert ("可关闭不需要的来源或其他占用内存的程序" in text) is not over_cap
+    assert ("重新检查后仍无法导入" in text) is over_cap
+
+
 class _RecordingReader:
     """Coordinator-side stand-in for ``MdfImportPrewarm``; records lifecycle calls."""
 

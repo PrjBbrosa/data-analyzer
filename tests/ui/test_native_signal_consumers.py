@@ -350,12 +350,11 @@ def test_time_copy_mentions_native_samples_and_keeps_import_retry_text():
     assert native
     assert "原始采样" in native
     assert "包络" in native
-    joined = "\n".join(
-        f"{row.desc}\n{row.sub or ''}"
-        for group in QUICKREF
-        for row in group.rows
+    import_row = next(
+        row for group in QUICKREF for row in group.rows if row.desc == "导入进度与取消"
     )
-    assert "内存预估" in joined
+    for wording in ("内存超预算", "「仅本次尝试打开」", "「重新检查并重试」", "仍可能无法导入"):
+        assert wording in (import_row.sub or "")
     time_row = next(
         row for group in QUICKREF for row in group.rows if row.desc == "时域"
     )
