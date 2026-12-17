@@ -152,3 +152,34 @@ def write_array_mf4(path, shape, *, dtype="<f4", cycles=3, inverse=False,
             mdf.configure(write_fragment_size=fragment_size)
         mdf.save(path, overwrite=True, compression=compression)
     return Path(path), expected
+
+
+def write_text_to_value_mf4(path: Path, *, text_first: bool = False) -> Path:
+    """One numeric channel from ``ecuA`` and an off/on text switch from ``ecuB``.
+
+    The switch is stored as text and its conversion table yields 0/1, so its
+    raw type and its decoded type disagree about being numeric.
+    """
+    from asammdf.blocks import v4_blocks, v4_constants
+
+    t = np.arange(4) / 100.0
+
+    def source(name):
+        return Source("", name, "", Source.SOURCE_ECU, Source.BUS_TYPE_CAN)
+
+    table = v4_blocks.ChannelConversion(
+        conversion_type=v4_constants.CONVERSION_TYPE_TTAB, links_nr=6,
+        val_0=0.0, val_1=1.0, val_default=-1.0,
+    )
+    table.referenced_blocks = {"text_0": b"off", "text_1": b"on"}
+    signals = [
+        Signal(samples=np.arange(4.0), timestamps=t, name="torque", unit="Nm",
+               source=source("ecuA")),
+        Signal(samples=np.array([b"off", b"on", b"on", b"off"]), timestamps=t, name="gear",
+               encoding="latin-1", conversion=table, source=source("ecuB")),
+    ]
+    with MDF(version="4.10") as mdf:
+        for signal in reversed(signals) if text_first else signals:
+            mdf.append([signal])
+        mdf.save(str(path), overwrite=True)
+    return path

@@ -180,6 +180,9 @@ def _reserve_mdf4_records(budget, cycles, record_size):
                          phase="mdf_admission", estimate_basis="cumulative_admission")
 
 
+_MDF4_TEXT_DATA_TYPES = range(6, 10)  # latin-1, UTF-8, UTF-16 LE, UTF-16 BE
+
+
 def _shared_numeric_channels(group):
     from asammdf.blocks import v4_constants as c
 
@@ -187,6 +190,23 @@ def _shared_numeric_channels(group):
         if (channel.data_type in range(6) and not dependencies
                 and not (channel.channel_type in (c.CHANNEL_TYPE_MASTER, c.CHANNEL_TYPE_VIRTUAL_MASTER)
                          and channel.sync_type == c.SYNC_TYPE_TIME)):
+            yield channel
+
+
+def _source_label_candidates(group):
+    """Channels whose physical values are numeric, including text switches.
+
+    A text channel with a text-to-value table decodes to numbers, so the
+    shared-axis read publishes it although its raw type is a string.
+    """
+    from asammdf.blocks import v4_constants as c
+
+    numeric = {id(channel) for channel in _shared_numeric_channels(group)}
+    for channel in group.channels:
+        if id(channel) in numeric or (
+            channel.data_type in _MDF4_TEXT_DATA_TYPES and channel.conversion is not None
+            and channel.conversion.conversion_type == c.CONVERSION_TYPE_TTAB
+        ):
             yield channel
 
 
@@ -200,7 +220,7 @@ def add_mf4_source_labels(mdf, path, metadata, published):
     numbers = {}
     for group in mdf.groups:
         if getattr(group, "channel_group", None) is not None and group.channel_group.cycles_nr:
-            for channel in _shared_numeric_channels(group):
+            for channel in _source_label_candidates(group):
                 source = getattr(channel.source, "path", "") or ""
                 if source.strip():
                     numbers.setdefault(source, len(numbers) + 1)
@@ -210,7 +230,13 @@ def add_mf4_source_labels(mdf, path, metadata, published):
     for public, facts in published:
         group, index = facts["physical_occurrence"]
         channel = mdf.groups[group].channels[index]
-        number = numbers.get(getattr(channel.source, "path", ""), 0)
+        source = getattr(channel.source, "path", "") or ""
+        # Publishing follows the decoded dtype, the candidates above follow the
+        # block layout. A published recording with a path must always get a
+        # number: the parent process rejects the whole import otherwise.
+        if source.strip() and mdf.groups[group].channel_group.cycles_nr:
+            numbers.setdefault(source, len(numbers) + 1)
+        number = numbers.get(source, 0)
         channels[public] = [channel.name, number]
         if number:
             used.add(number)
@@ -770,6 +796,12 @@ def _plain_array(values):
 
 
 def _group_fragment(mdf, group):
+    """Join one MDF4 group's records so each channel decodes without rereading.
+
+    MDF2/3 yields plain tuples; ``None`` lets asammdf read those groups itself.
+    """
+    if not str(getattr(mdf, "version", "")).startswith("4"):
+        return None
     core = getattr(mdf, "_mdf", mdf)
     loader = getattr(core, "_load_data", None)
     if loader is None:
@@ -799,17 +831,6 @@ def _group_fragment(mdf, group):
     return Fragment(data, offset, count, invalid if invalid else None)
 
 
-def _read_fragment_argument(mdf, fragment):
-    if fragment is None:
-        return None
-    if str(getattr(mdf, "version", "")).startswith("4"):
-        return fragment
-    payload = getattr(fragment, "data", None)
-    if payload is None:
-        return None
-    return (bytes(payload), 0, None)
-
-
 def load_native_mdf(path, factory, source_id):
     """Read supported channels into one native FileData. Never calls load_mf4."""
     mdf = open_native_mdf(path, factory)
@@ -830,8 +851,7 @@ def _native_file(mdf, path, source_id):
     unsupported = []
     version = str(getattr(mdf, "version", ""))
     for group_index, group in enumerate(mdf.groups):
-        fragment = _group_fragment(mdf, group)
-        data = _read_fragment_argument(mdf, fragment)
+        data = _group_fragment(mdf, group)
         master_index = _master_index(mdf, group_index, group)
         master = group.channels[master_index]
         kind, unit = _axis_description(master, version)

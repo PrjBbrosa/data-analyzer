@@ -9,7 +9,7 @@ from mf4_analyzer.io.import_transport import (
 )
 from mf4_analyzer.io.loader import DataLoader
 from mf4_analyzer.io.source_adapters import SourceAdapterRegistry
-from tests._helpers.mf4_factory import write_source_path_mf4
+from tests._helpers.mf4_factory import write_source_path_mf4, write_text_to_value_mf4
 
 
 _TRANSFER = dict(request_id="source-labels", max_bytes=2**20)
@@ -93,3 +93,22 @@ def test_reject_malformed_channel_reference(path, tmp_path, native, bad_pair):
     write_import_result(result, tmp_path, **_TRANSFER)
     with pytest.raises(ImportTransportError, match="MF4 source"):
         read_import_result(tmp_path, **_TRANSFER)
+
+
+@pytest.mark.parametrize("text_first", [False, True])
+def test_text_to_value_channel_is_numbered_and_does_not_block_the_import(tmp_path, text_first):
+    path = str(write_text_to_value_mf4(tmp_path / "switch.mf4", text_first=text_first))
+    numbers = {"torque": 2, "gear": 1} if text_first else {"torque": 1, "gear": 2}
+
+    frame, names, _units = run_import("load_mf4", path)
+    native = run_import("load_mf4_native", path)
+
+    assert set(names) == {"Time", "torque", "gear"}
+    np.testing.assert_array_equal(frame["gear"], [0.0, 1.0, 1.0, 0.0])
+    labels = frame.attrs["source_metadata"]["mf4_source_labels"]
+    assert labels["channels"] == {name: [name, number] for name, number in numbers.items()}
+    assert labels["enabled"] is True
+    # The native read does not publish the switch, but must not renumber torque.
+    assert native.source_metadata["mf4_source_labels"]["channels"] == {
+        "torque": ["torque", numbers["torque"]],
+    }
