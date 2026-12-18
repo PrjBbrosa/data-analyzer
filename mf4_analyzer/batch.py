@@ -603,6 +603,7 @@ class BatchRunner:
         self._can_run_bindings: dict[str, CanDecodeBinding | None] = {}
         # Digests of computed channels, hashed once per run.
         self._channel_edit_cache: dict[tuple[object, str | None], dict | None] = {}
+        self._table_clock_cache: dict[object, bytes] = {}
         self._disk_cache: dict[str, object] = {}
         self._source_cache: dict[object, _ResolvedSource] = {}
         self._source_channel_cache: dict[object, frozenset[str]] = {}
@@ -1551,6 +1552,7 @@ class BatchRunner:
                 self._disk_cache.clear()
                 self._can_run_bindings.clear()
                 self._channel_edit_cache.clear()
+                self._table_clock_cache.clear()
 
     def _run_impl(self, preset, output_dir,
             progress_callback: Callable[[int, int], None] | None = None,
@@ -4333,7 +4335,9 @@ class BatchRunner:
                 name = _guess_rpm_channel(source)
             name = self._bound_signal_name(None, name, fd=source)
             if (key, name) not in self._channel_edit_cache:
-                self._channel_edit_cache[key, name] = channel_edit_fact(source, name)
+                self._channel_edit_cache[key, name] = channel_edit_fact(
+                    source, name, table_clock_cache=self._table_clock_cache, source_key=key,
+                )
             fact = self._channel_edit_cache[key, name]
             if fact is not None:
                 facts[role] = fact

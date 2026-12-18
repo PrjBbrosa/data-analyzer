@@ -1513,6 +1513,59 @@ def test_resume_rejects_fft_computed_with_legacy_one_percent_overlap(
     assert run(manifest)[0].status == "done"
 
 
+@pytest.mark.parametrize("change", ["rebuild", "time", "fs"])
+def test_resume_recomputes_table_derivation_after_clock_change(tmp_path, change):
+    source = _edited_source(tmp_path / "a.csv", [_EDITS["scale"][0]])
+    runner = BatchRunner({"f": source})
+    preset = _resume_preset("time" if change == "time" else "fft", "d")
+
+    def run(manifest=None):
+        result = runner.run(preset, tmp_path / "out", resume_manifest=manifest)
+        (item,) = result.items
+        return item, result.manifest_path
+
+    initial, manifest = run()
+    assert initial.status == "done", initial.message
+    assert run(manifest)[0].status == "resumed"
+    if change == "rebuild":
+        source.rebuild_time_axis(2000.0)
+    elif change == "time":
+        source.time_array = source.time_array + 0.25
+    else:
+        source.fs = 2000.0
+    changed, updated = run(manifest)
+    assert changed.status == "done", changed.message
+    if change == "rebuild":
+        assert pd.read_csv(changed.data_path)["frequency_hz"][1] == pytest.approx(2000 / 256)
+    if change == "time":
+        assert Path(initial.data_path).read_bytes() != Path(changed.data_path).read_bytes()
+    assert run(updated)[0].status == "resumed"
+
+
+def test_derived_channels_share_one_clock_digest_per_run(tmp_path, monkeypatch):
+    from mf4_analyzer import batch_manifest
+
+    source = _edited_source(tmp_path / "a.csv", [
+        ("d", "scale", "torque", 2.0), ("x", "offset", "angle", 0.5),
+    ])
+    preset = _resume_preset("time", "d", params={"x_source": "channel", "x_channel": "x"})
+    runner = BatchRunner({"f": source})
+    calls = []
+    original = batch_manifest._table_clock_digest
+
+    def count(fd, channel):
+        calls.append(channel)
+        return original(fd, channel)
+
+    monkeypatch.setattr(batch_manifest, "_table_clock_digest", count)
+    first = runner.run(preset, tmp_path / "out")
+    assert first.items[0].status == "done"
+    assert len(calls) == 1
+    second = runner.run(preset, tmp_path / "out", resume_manifest=first.manifest_path)
+    assert second.items[0].status == "resumed"
+    assert len(calls) == 2
+
+
 @pytest.mark.parametrize("method", ["fft", "time"])
 @pytest.mark.parametrize("edit", list(_EDITS))
 def test_resume_recomputes_a_derived_channel_whose_parameter_changed(tmp_path, edit, method):
@@ -1619,7 +1672,7 @@ def test_resume_notices_a_loader_channel_replaced_by_a_recipe(tmp_path):
     assert item.status == "done", item.message
 
 
-@pytest.mark.parametrize("edited_role", ["target", "x"])
+@pytest.mark.parametrize("edited_role", ["target", "x", "clock"])
 def test_grouped_resume_recomputes_only_the_edited_member(tmp_path, edited_role):
     pytest.importorskip("PyQt5")
     on_x = edited_role == "x"
@@ -1631,8 +1684,11 @@ def test_grouped_resume_recomputes_only_the_edited_member(tmp_path, edited_role)
         base.outputs, export_image=True, image_size="custom", image_width=960, image_height=540))
 
     def run(param, manifest=None):
-        files = {"f": _edited_source(tmp_path / "f.csv", [("d", "scale", "angle", param)]),
+        scale = 2.0 if edited_role == "clock" else param
+        files = {"f": _edited_source(tmp_path / "f.csv", [("d", "scale", "angle", scale)]),
                  "g": _edited_source(tmp_path / "g.csv", [("d", "scale", "angle", 2.0)])}
+        if edited_role == "clock":
+            files["f"].rebuild_time_axis(param * 500)
         result = BatchRunner(files).run(preset, tmp_path / "out", resume_manifest=manifest)
         assert result.status == "done", result.blocked
         (group,) = result.render_groups

@@ -136,12 +136,31 @@ def source_file_facts(path, *, source_identity: str) -> dict:
     return facts
 
 
-def channel_edit_fact(fd, channel) -> dict | None:
+def _update_array_digest(digest, array):
+    if array is None:
+        digest.update(b"|none")
+        return
+    array = np.asarray(array)
+    digest.update(f"|{array.dtype.str}{array.shape}".encode())
+    for start in range(0, array.size, 1 << 17):
+        digest.update(array[start:start + (1 << 17)].tobytes())
+
+
+def _table_clock_digest(fd, channel):
+    from .io.signal_access import known_sampling_hz
+
+    digest = hashlib.sha256(b"table-clock-1")
+    _update_array_digest(digest, fd.time_array)
+    digest.update(repr(known_sampling_hz(fd, channel)).encode())
+    return digest.digest()
+
+
+def channel_edit_fact(fd, channel, *, table_clock_cache=None, source_key=None) -> dict | None:
     """Evidence for a channel the user computed; ``None`` for a loaded one.
 
     The digest covers the samples the task reads, so it follows every recipe
-    upstream of the channel and also edits that kept no recipe. A channel with
-    its own clock adds its times. Other channels are covered by the file facts.
+    upstream of the channel and also edits that kept no recipe. A table clock
+    can be rebuilt without changing the file or the values of any column.
     """
     record = (getattr(fd, "logical_channels", None) or {}).get(channel)
     if record is not None:
@@ -152,13 +171,14 @@ def channel_edit_fact(fd, channel) -> dict | None:
         return None
     digest = hashlib.sha256(b"channel-edit-1")
     for array in arrays:
-        if array is None:
-            digest.update(b"|none")
-            continue
-        array = np.asarray(array)
-        digest.update(f"|{array.dtype.str}{array.shape}".encode())
-        for start in range(0, array.size, 1 << 17):
-            digest.update(array[start:start + (1 << 17)].tobytes())
+        _update_array_digest(digest, array)
+    if record is None:
+        if table_clock_cache is None or source_key is None:
+            digest.update(_table_clock_digest(fd, channel))
+        else:
+            if source_key not in table_clock_cache:
+                table_clock_cache[source_key] = _table_clock_digest(fd, channel)
+            digest.update(table_clock_cache[source_key])
     units = getattr(fd, "channel_units", None) or {}
     return {
         "channel": str(channel),
