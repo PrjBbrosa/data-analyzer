@@ -294,6 +294,11 @@ QUICKREF: Tuple[QuickGroup, ...] = (
                 sub="滚轮上下平移该轴，Shift+滚轮缩放该轴。在叠加图内按 Shift+滚轮可一起缩放所有 Y 轴。",
             ),
             QuickRow(
+                "设定 Y 范围（时域叠加）",
+                gesture="右键目标 Y 轴，输入上下限",
+                sub="只有一根 Y 轴时也可右键图内。调整刻度密度保留量程。点击「Y适应」可按当前 X 范围内的数据重新拟合。",
+            ),
+            QuickRow(
                 "FFT 时域预览",
                 gesture="Y 轴旁滚轮 / 右键 / 双击",
                 sub="轴旁滚轮平移单通道，Shift 缩 Y，Ctrl 缩 X。预览缩放只查看，不改计算范围。右键可设左轴。",

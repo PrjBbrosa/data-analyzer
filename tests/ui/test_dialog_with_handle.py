@@ -286,3 +286,96 @@ def test_dialog_layout_snapshot_matches_for_fresh_handle(qtbot, qapp):
     snap = _snapshot_widget_text(dlg)
 
     assert snap == EXPECTED_SNAPSHOT
+
+
+@pytest.fixture
+def overlay_y_canvas(qapp, qtbot):
+    from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    canvas.resize(1000, 690)
+    canvas.show()
+    t = np.arange(252) / 10
+    canvas.plot_channels([
+        ("a", True, t, np.sin(t), "#1769e0", "", "s"),
+        ("filtered", True, t, np.sin(t) / 10, "#1769e0", "", "s", {"companion_of": "a"}),
+        ("b", True, t, np.linspace(1, 100, len(t)), "#ef4444", "", "s"),
+    ], mode="overlay")
+    canvas.set_tick_density(20, 17)
+    qapp.processEvents()
+    return canvas
+
+
+def _assert_overlay_y_ticks(handle):
+    ticks = handle.y_axis_item()._tickLevels[0]
+    assert [v for v, _ in ticks] == pytest.approx(np.linspace(*handle.get_ylim(), 18))
+
+
+def test_overlay_y_apply_updates_ticks_before_close_and_after_reset(overlay_y_canvas, qtbot, qapp):
+    from PyQt5.QtCore import Qt
+    from mf4_analyzer.ui.dialogs import ChartOptionsDialog
+
+    canvas = overlay_y_canvas
+    left, right = canvas.axes_list
+    before = left.get_ylim(), right.get_ylim()
+    dialog = ChartOptionsDialog(canvas, right)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.chk_y_auto.setChecked(False)
+    dialog.spin_y_min.setValue(-2)
+    dialog.spin_y_max.setValue(2)
+    qtbot.mouseClick(dialog.btn_apply, Qt.LeftButton)
+    assert dialog.isVisible()
+    assert right.get_ylim() == pytest.approx((-2, 2))
+    _assert_overlay_y_ticks(right)
+    assert left.get_ylim() == before[0]
+    canvas.set_companion_lines_visible(False)
+    qapp.processEvents()
+    assert right.get_ylim() == pytest.approx((-2, 2))
+    qtbot.mouseClick(dialog.btn_reset, Qt.LeftButton)
+    assert right.get_ylim() == pytest.approx(before[1])
+    _assert_overlay_y_ticks(right)
+    dialog.reject()
+
+
+def test_overlay_y_auto_and_log_use_final_view_coordinates(overlay_y_canvas, qtbot, qapp):
+    from mf4_analyzer.ui.dialogs import ChartOptionsDialog
+
+    canvas = overlay_y_canvas
+    right = canvas.axes_list[1]
+    dialog = ChartOptionsDialog(canvas, right)
+    qtbot.addWidget(dialog)
+    dialog.chk_y_auto.setChecked(False)
+    dialog.combo_y_scale.setCurrentText("对数")
+    dialog.spin_y_min.setValue(1)
+    dialog.spin_y_max.setValue(1000)
+    dialog.apply_changes()
+    assert right.get_ylim() == pytest.approx((0, 3))
+    _assert_overlay_y_ticks(right)
+    ticks = right.y_axis_item()._tickLevels[0]
+    assert (float(ticks[0][1]), float(ticks[-1][1])) == (1, 1000)
+    canvas.fit_y_to_visible_x()
+    assert right.get_ylim()[0] <= 0 and 2 <= right.get_ylim()[1] < 4
+    _assert_overlay_y_ticks(right)
+    dialog.combo_y_scale.setCurrentText("线性")
+    dialog.chk_y_auto.setChecked(True)
+    dialog.apply_changes()
+    qapp.processEvents()
+    canvas.grab()
+    assert right.get_ylim()[1] >= 100
+    _assert_overlay_y_ticks(right)
+    # Qt recalculates automatic bounds again when a new X envelope arrives.
+    initial = right.get_ylim()
+    canvas.set_xlim(1, 3)
+    qtbot.waitUntil(lambda: right.get_ylim() != initial)
+    assert right.is_autorange("y")
+    _assert_overlay_y_ticks(right)
+
+
+def test_overlay_y_invalid_span_keeps_view(overlay_y_canvas):
+    handle = overlay_y_canvas.axes_list[0]
+    before = handle.get_ylim()
+    for lo, hi in [(1., np.nextafter(1., 2.)), (0., 1e-320), (-1e308, 1e308)]:
+        assert not handle.set_engineering_ylim(lo, hi)
+        assert handle.get_ylim() == before

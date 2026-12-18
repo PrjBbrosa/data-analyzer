@@ -1120,16 +1120,17 @@ class ViewMixin:
                     ),
                 )
                 axis_opts = state.axis_opts or {}
-                initial_axis_ranges = self._exceptional_initial_axis_ranges(state)
-                restored_axis_handles = canvas.restore_visible_ylims(
-                    state.ylims,
-                    initial_axis_ranges=initial_axis_ranges,
-                )
-                self._repair_log_axis_ranges(state, canvas)
                 tick_opts = axis_opts.get('tick_density') or {}
                 default_x, default_y = DEFAULT_CHART_TICK_DENSITY
                 xt = int(tick_opts.get('x', default_x))
                 yt = int(tick_opts.get('y', default_y))
+                initial_axis_ranges = self._exceptional_initial_axis_ranges(state)
+                restored_axis_handles = canvas.restore_visible_ylims(
+                    state.ylims,
+                    initial_axis_ranges=initial_axis_ranges,
+                    fit_y_divisions=yt,
+                )
+                self._repair_log_axis_ranges(state, canvas)
                 canvas.set_tick_density(
                     xt,
                     yt,

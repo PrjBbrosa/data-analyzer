@@ -4818,7 +4818,9 @@ class MainWindow(
                             render_context_key=render_context_key,
                             full_rebuild_reason=rebuild_reason,
                             x_axis_context=x_axis_context,
-                            defer_axis_finalize=defer_axis_finalize,
+                            # Overlay gets its final division count below or
+                            # at View restore. Never fit at the old density first.
+                            defer_axis_finalize=defer_axis_finalize or mode == "overlay",
                         )
             elif canvas_progress is not None:
                 canvas_progress(1, 1)
@@ -4842,8 +4844,10 @@ class MainWindow(
                             self.view_manager.get(view_idx), canvas,
                         )
                 xt, yt = self.inspector.top.tick_density()
-                if delta_result.get("applied") and mode == "overlay":
-                    canvas.set_tick_density(xt, yt, reframe_overlay_y=False)
+                if mode == "overlay":
+                    canvas.set_tick_density(
+                        xt, yt, reframe_overlay_y=not delta_result.get("applied"),
+                    )
                 else:
                     canvas.set_tick_density(xt, yt)
             # [perf-probe] 诊断探针，定位后移除。诊断行 + 强制同步首帧 paint

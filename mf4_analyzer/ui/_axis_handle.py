@@ -399,6 +399,26 @@ class PgAxisHandle:
         """Apply an engineering Y range. See ``set_engineering_xlim``."""
         return self._set_engineering_limit("y", lo, hi)
 
+    def can_set_engineering_ylim(self, scale, lo, hi) -> bool:
+        """Preflight the draft scale before a dialog commits any fields."""
+        limits = _engineering_to_view_limits(scale, lo, hi)
+        return limits is not None and self._can_display_ylim(scale, *limits)
+
+    def _can_display_ylim(self, scale, lo, hi):
+        if not self.shares_x_axis():
+            return True
+        # Overlay axes need distinct positions even at the maximum 20
+        # divisions. ViewBox.setRange widens near-equal bounds silently.
+        span = hi - lo
+        if not math.isfinite(span) or span <= 0 or span < (lo + hi) * 3e-15:
+            return False
+        if span / 20 < max(math.ulp(lo), math.ulp(hi)):
+            return False
+        if scale == "log" and (lo < -307.6 or hi > 308.2):
+            # ViewBox._effectiveLimits clamps a log axis to this interval.
+            return False
+        return math.isfinite(max(1.0, self._view_box.height()) / span)
+
     def _set_engineering_limit(self, axis: str, lo, hi) -> bool:
         limits = _engineering_to_view_limits(
             self.get_xscale() if axis == "x" else self.get_yscale(),
@@ -414,6 +434,10 @@ class PgAxisHandle:
         if axis == "x":
             self.set_xlim(*limits)
         else:
+            if not self._can_display_ylim(self.get_yscale(), *limits):
+                return False
+            if self.shares_x_axis():
+                self._owner_canvas._stop_manual_y_snap()
             self.set_ylim(*limits)
         return True
 
@@ -471,6 +495,8 @@ class PgAxisHandle:
                     restore(x_union, flush=True)
             vb.enableAutoRange(axis="x")
         elif axis == "y":
+            if self.shares_x_axis():
+                self._owner_canvas._stop_manual_y_snap()
             vb.enableAutoRange(axis="y")
             self._notify_dense_raster_y_changed()
         else:
@@ -895,6 +921,11 @@ class PgAxisHandle:
         flush = getattr(owner, "_flush_pending_refresh", None)
         if callable(flush) and bool(getattr(owner, "_refresh_pending", False)):
             flush()
+        if self.shares_x_axis():
+            if self.is_autorange("y"):
+                self._view_box.updateAutoRange()
+            owner._settle_manual_ylims()
+            owner.overlay_options_committed.emit()
         pi = self._plot_item
         if pi is None:
             return

@@ -66,6 +66,40 @@ def _finite_connect_kw(values):
     return {}
 
 
+def _pin_overlay_ticks(handle, bottom, top, divisions):
+    """Pin positions in ViewBox units and show labels in engineering units."""
+    axis = handle.y_axis_item() if hasattr(handle, "y_axis_item") else None
+    if axis is None:
+        return
+    span = top - bottom
+    if not (math.isfinite(span) and span > 0):
+        return
+    step = span / divisions
+    log_y = hasattr(handle, "get_yscale") and handle.get_yscale() == "log"
+    # Neighbouring engineering values on a log grid differ by a constant
+    # fraction. expm1 keeps that fraction for small steps.
+    relative_step = -math.expm1(-step * math.log(10.0)) if log_y else None
+    ticks = []
+    interior = [bottom + span * (k / divisions) for k in range(1, divisions)]
+    for value in (bottom, *interior, top):
+        if relative_step is not None:
+            try:
+                engineering = 10.0 ** value
+            except OverflowError:
+                engineering = math.inf
+            if 0 < engineering < math.inf:
+                spacing = max(math.ulp(engineering), engineering * relative_step)
+                label = _fmt_tick(engineering, spacing)
+            else:
+                # A zoom can extend beyond representable positive floats.
+                label = f"10^({_fmt_tick(value, step)})"
+        else:
+            label = _fmt_tick(value, step)
+        ticks.append((value, label))
+    axis.setStyle(maxTickLevel=0)
+    axis.setTicks([ticks, []])
+
+
 class OverlayAxisManager(_CanvasBackref):
     """Overlay axis binding, graticule, selection, and interaction routing."""
 
@@ -111,6 +145,7 @@ class OverlayAxisManager(_CanvasBackref):
         "_initial_bind_pixel_width",
         "_configure_subplot_bottom_axis",
         "_build_overlay_y_grid",
+        "_on_auto_y_range_changed",
         "_repin_overlay_channel_ticks",
         "_snap_overlay_channel_to_grid",
         "_stop_snap_anim",
@@ -313,6 +348,7 @@ class OverlayAxisManager(_CanvasBackref):
             pass
         self._overlay_aux_viewboxes.append(aux_vb)
         self._overlay_aux_axes.append(axis_item)
+        aux_vb.sigYRangeChanged.connect(self._on_auto_y_range_changed)
         return PgAxisHandle(
             plot_item=primary_plot,
             view_box=aux_vb,
@@ -906,17 +942,30 @@ class OverlayAxisManager(_CanvasBackref):
                 pass
         self._overlay_grid_lines = lines
 
+    def _on_auto_y_range_changed(self, view_box, limits):
+        # Explicit Auto in Chart Options stays active across X-window changes.
+        # Qt updates this one range after the visible data is replaced.
+        if not self._overlay_grid_lines or not view_box.autoRangeEnabled()[1]:
+            return
+        handle = self._axis_handle_for_view_box(view_box)
+        if handle is not None:
+            _pin_overlay_ticks(handle, *limits, self._current_overlay_divisions())
+
     def _repin_overlay_channel_ticks(self, *, reframe=True):
         """Frame overlay channels and pin their ticks to the shared graticule.
 
-        ``reframe=False`` updates ordinary tick projection without mutating an
-        already committed restore range.
+        ``reframe=False`` projects a density edit or a committed range
+        without touching the ViewBox.
         """
         if not getattr(self, "_overlay_mode", False):
             return
         allow_reframe = bool(reframe)
         n = self._current_overlay_divisions()
         for handle in list(self.axes_list):
+            if allow_reframe and handle.get_yscale() == "log" and handle.is_autorange("y"):
+                # A full redraw can switch to log mode before Qt's next paint.
+                # Resolve pending auto-range before locking the log10 limits.
+                handle.view_box.updateAutoRange()
             try:
                 lo, hi = handle.get_ylim()
             except Exception:
@@ -929,47 +978,16 @@ class OverlayAxisManager(_CanvasBackref):
                     if nice_per_div is not None
                     else None
                 )
-                if (
-                    any(
-                        candidate is not None
-                        and math.isclose(
-                            current_per_div,
-                            candidate,
-                            rel_tol=1e-9,
-                            abs_tol=0.0,
-                        )
-                        for candidate in (nice_per_div, lower_nice_per_div)
-                    )
+                if not any(
+                    candidate is not None
+                    and math.isclose(current_per_div, candidate, rel_tol=1e-9)
+                    for candidate in (nice_per_div, lower_nice_per_div)
                 ):
-                    bottom, top, per_div = lo, hi, current_per_div
-                    ticks = [bottom + k * per_div for k in range(n + 1)]
-                else:
-                    bottom, top, ticks = _frame_to_nice(lo, hi, n)
-                    per_div = (top - bottom) / n
-                try:
-                    handle.set_ylim(bottom, top)
-                except Exception:
-                    continue
-            else:
-                span = hi - lo
-                if not (math.isfinite(span) and span > 0):
-                    continue
-                bottom, top = lo, hi
-                per_div = span / n
-                ticks = [bottom + k * per_div for k in range(n + 1)]
-            axis = handle.y_axis_item() if hasattr(handle, "y_axis_item") else None
-            if axis is None:
-                continue
-            try:
-                axis.setStyle(maxTickLevel=0)
-            except Exception:
-                pass
-            try:
-                axis.setTicks([
-                    [(value, _fmt_tick(value, per_div)) for value in ticks], []
-                ])
-            except Exception:
-                pass
+                    lo, hi, _ = _frame_to_nice(lo, hi, n)
+                # Even an already nice initial range must leave Qt auto-range.
+                handle.set_ylim(lo, hi)
+                lo, hi = handle.get_ylim()
+            _pin_overlay_ticks(handle, lo, hi, n)
 
     def _snap_overlay_channel_to_grid(self, ax):
         """Snap a dragged overlay channel to its current graticule span."""
@@ -990,13 +1008,9 @@ class OverlayAxisManager(_CanvasBackref):
         if abs(bottom) < per_div * 1e-10:
             bottom = 0.0
         top = bottom + span
-        ticks = [bottom + k * per_div for k in range(n + 1)]
         try:
             ax.set_ylim(bottom, top)
-            axis = ax.y_axis_item() if hasattr(ax, "y_axis_item") else None
-            if axis is not None:
-                axis.setStyle(maxTickLevel=0)
-                axis.setTicks([[(value, _fmt_tick(value, per_div)) for value in ticks], []])
+            _pin_overlay_ticks(ax, *ax.get_ylim(), n)
         except Exception:
             pass
 
@@ -1035,14 +1049,7 @@ class OverlayAxisManager(_CanvasBackref):
             self._snap_overlay_channel_to_grid(ax)
             return
 
-        ticks = [bottom + k * per_div for k in range(n + 1)]
-        try:
-            axis = ax.y_axis_item() if hasattr(ax, "y_axis_item") else None
-            if axis is not None:
-                axis.setStyle(maxTickLevel=0)
-                axis.setTicks([[(value, _fmt_tick(value, per_div)) for value in ticks], []])
-        except Exception:
-            pass
+        _pin_overlay_ticks(ax, bottom, top, n)
 
         start_lo, start_hi = lo, hi
         anim = QVariantAnimation(self._c)
@@ -1123,18 +1130,10 @@ class OverlayAxisManager(_CanvasBackref):
                 continue
             new_lo = clo + f0 * cspan
             new_hi = clo + f1 * cspan
-            bottom, top, ticks = _frame_to_nice(new_lo, new_hi, n)
-            per_div = (top - bottom) / n
+            bottom, top, _ = _frame_to_nice(new_lo, new_hi, n)
             try:
                 handle.set_ylim(bottom, top)
-                axis = (
-                    handle.y_axis_item() if hasattr(handle, "y_axis_item") else None
-                )
-                if axis is not None:
-                    axis.setStyle(maxTickLevel=0)
-                    axis.setTicks([
-                        [(value, _fmt_tick(value, per_div)) for value in ticks], []
-                    ])
+                _pin_overlay_ticks(handle, *handle.get_ylim(), n)
             except Exception:
                 continue
         self.draw_idle()
@@ -1142,6 +1141,11 @@ class OverlayAxisManager(_CanvasBackref):
     def _teardown_overlay_aux_viewboxes(self):
         """Remove every overlay aux ViewBox and appended axis from the scene."""
         for aux_vb in list(self._overlay_aux_viewboxes):
+            try:
+                aux_vb.sigYRangeChanged.disconnect(self._on_auto_y_range_changed)
+            except (RuntimeError, TypeError):
+                # Qt may already have destroyed the view or disconnected it.
+                pass
             try:
                 scene = aux_vb.scene()
                 if scene is not None:
@@ -1528,8 +1532,6 @@ class OverlayAxisManager(_CanvasBackref):
                     raw_bottom = anchor - frac * framed_span
                     bottom = round(raw_bottom / next_per_div) * next_per_div
                     top = bottom + framed_span
-                    ticks = [bottom + k * next_per_div for k in range(n + 1)]
-                    tick_per_div = next_per_div
                 else:
                     # Plain-wheel vertical pan. Sign is NEGATED vs ``step`` so
                     # wheel-up moves the view toward LOWER Y (content scrolls
@@ -1539,23 +1541,9 @@ class OverlayAxisManager(_CanvasBackref):
                     per_div = span / n
                     bottom = lo - step * per_div
                     top = hi - step * per_div
-                    ticks = [bottom + k * per_div for k in range(n + 1)]
-                    tick_per_div = per_div
                 try:
                     target.set_ylim(bottom, top)
-                    target_axis = (
-                        target.y_axis_item()
-                        if hasattr(target, "y_axis_item")
-                        else None
-                    )
-                    if target_axis is not None:
-                        target_axis.setStyle(maxTickLevel=0)
-                        target_axis.setTicks(
-                            [[
-                                (value, _fmt_tick(value, tick_per_div))
-                                for value in ticks
-                            ], []]
-                        )
+                    _pin_overlay_ticks(target, *target.get_ylim(), n)
                     changed = True
                 except Exception:
                     continue

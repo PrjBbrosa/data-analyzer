@@ -45,12 +45,11 @@ class TickDensityController(_CanvasBackref):
         self.density = DEFAULT_CHART_TICK_DENSITY
         self.ticks_cache = {}
 
-    def set_tick_density(self, x, y, *, reframe_overlay_y=True):
+    def set_tick_density(self, x, y, *, reframe_overlay_y=False):
         """Apply inspector-controlled tick density to PG axes.
 
-        ``reframe_overlay_y`` is the generic overlay nice-grid range mutation.
-        View restore passes ``False`` after it has restored an explicit range,
-        so density repopulates ordinary ticks without reopening that viewport.
+        Density edits only project ticks. Explicit data fits may request
+        nice bounds once, before the user edits or restores the viewport.
         """
         try:
             x_n = max(3, int(x))
@@ -59,15 +58,19 @@ class TickDensityController(_CanvasBackref):
             x_n, y_n = self.density
         self.density = (x_n, y_n)
         if self._overlay_mode:
+            previous = self._overlay_axes.divisions
             self._overlay_axes.divisions = y_n
-            self._overlay_axes._build_overlay_y_grid()
+            if previous != self._overlay_axes.divisions or not self._overlay_axes.grid_lines:
+                self._overlay_axes._build_overlay_y_grid()
+            # Even at unchanged density, a new handle or a restored range
+            # needs its own explicit ticks.
             self._overlay_axes._repin_overlay_channel_ticks(
                 reframe=bool(reframe_overlay_y),
             )
-            self._apply_target_x_ticks_to_all_axes()
             realize = getattr(self._c, "_realize_overlay_axis_columns", None)
             if callable(realize):
                 realize()
+            self._apply_target_x_ticks_to_all_axes()
             self.draw_idle()
             return
         self._apply_tick_density_to_all_axes()

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from functools import partial
+from math import isfinite
+from typing import Callable, NamedTuple
 
 import qtawesome as qta
+from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QSize, Qt, QSettings
 from PyQt5.QtWidgets import (
     QAction,
@@ -429,6 +432,13 @@ def _view_range(view_box, axis):
     return float(lo), float(hi)
 
 
+class _YRangeEditor(NamedTuple):
+    """An explicit Y target. A missing range disables editing, never falls back."""
+
+    read: Callable[[], tuple[float, float] | None]
+    commit: Callable[[float, float], bool]
+
+
 def _axis_grid_enabled(plot_item, side):
     try:
         axis = plot_item.getAxis(side)
@@ -488,6 +498,7 @@ class _PgContextInlinePanel(QWidget):
         copy_image_handler=None,
         allow_y_grid=True,
         view_box=None,
+        y_editor: _YRangeEditor | None = None,
     ):
         super().__init__(menu)
         self._menu = menu
@@ -496,6 +507,7 @@ class _PgContextInlinePanel(QWidget):
             view_box if view_box is not None else getattr(plot_item, "vb", None)
         )
         self._controller = controller
+        self._y_editor = y_editor
         self._view_all_handler = view_all_handler
         self._y_autofit_handler = y_autofit_handler
         self._copy_image_handler = copy_image_handler
@@ -515,6 +527,7 @@ class _PgContextInlinePanel(QWidget):
         self.setAutoFillBackground(False)
         set_themed_style(self, _inline_panel_qss)
         self._range_edits = []
+        self._range_values = {}
 
         layout = QGridLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -533,6 +546,10 @@ class _PgContextInlinePanel(QWidget):
         self._build_range_row(layout, 2, "x")
         self._build_range_row(layout, 3, "y")
         self._build_grid_row(layout, 4)
+        self._range_error = QLabel(self)
+        self._range_error.setWordWrap(True)
+        self._range_error.hide()
+        layout.addWidget(self._range_error, 5, 0, 1, 5)
         for first, second in zip(self._range_edits, self._range_edits[1:]):
             QWidget.setTabOrder(first, second)
         if self._menu is not None:
@@ -672,6 +689,14 @@ class _PgContextInlinePanel(QWidget):
 
     def _build_range_row(self, layout, row, axis):
         label = "X范围" if axis == "x" else "Y范围"
+        if axis == "y" and self._y_editor is not None and self._y_editor.read() is None:
+            note = QLabel("请右键目标 Y 轴", self)
+            note.setAccessibleName(note.text())
+            note.setAlignment(Qt.AlignCenter)
+            note.setFixedHeight(_INLINE_CONTROL_HEIGHT)
+            layout.addWidget(note, row, 0, 1, 3)
+            self._add_label(layout, row, label)
+            return
         prefix = "X" if axis == "x" else "Y"
         min_edit = self._make_range_edit(f"pgContext{prefix}MinEdit")
         max_edit = self._make_range_edit(f"pgContext{prefix}MaxEdit")
@@ -700,7 +725,7 @@ class _PgContextInlinePanel(QWidget):
         self._add_label(layout, row, label)
 
     def _focus_adjacent_range(self, current, *, reverse=False):
-        edits = list(self._range_edits)
+        edits = [edit for edit in self._range_edits if edit.isEnabled()]
         if current not in edits:
             return False
         step = -1 if reverse else 1
@@ -747,38 +772,76 @@ class _PgContextInlinePanel(QWidget):
         except RuntimeError:
             pass
 
+    def _read_range(self, axis):
+        if self._view_box is None or sip.isdeleted(self._view_box):
+            return None
+        if axis == "y" and self._y_editor is not None:
+            return self._y_editor.read()
+        return _view_range(self._view_box, axis)
+
     def _refresh_range_edits(self, axis, min_edit, max_edit):
-        if self._view_box is None:
-            min_edit.setText("0")
-            max_edit.setText("0")
+        values = self._read_range(axis)
+        if values is None:
+            for edit in (min_edit, max_edit):
+                edit.clear()
+                edit.setEnabled(False)
             return
-        try:
-            lo, hi = _view_range(self._view_box, axis)
-        except Exception:
-            lo, hi = 0.0, 0.0
-        min_edit.setText(_format_range_value(lo))
-        max_edit.setText(_format_range_value(hi))
+        self._range_values[axis] = values
+        for edit, value in zip((min_edit, max_edit), values):
+            edit.setText(_format_range_value(value))
 
     def _apply_range(self, axis, min_edit, max_edit):
-        if self._view_box is None:
-            return
-        try:
-            lo = float(min_edit.text())
-            hi = float(max_edit.text())
-        except (TypeError, ValueError):
+        values = self._read_range(axis)
+        if values is None:
             self._refresh_range_edits(axis, min_edit, max_edit)
             return
-        if hi <= lo:
-            self._refresh_range_edits(axis, min_edit, max_edit)
+        edits = (min_edit, max_edit)
+        # The compact display is lossy. Keep an untouched endpoint exact,
+        # including when Enter is followed by editingFinished on focus loss.
+        changed = [
+            edit.isModified() or edit.text() != _format_range_value(value)
+            for edit, value in zip(edits, self._range_values[axis])
+        ]
+        if not any(changed):
             return
         try:
+            lo, hi = (
+                float(edit.text()) if dirty else original
+                for edit, dirty, original in zip(edits, changed, values)
+            )
+        except ValueError:
+            lo = hi = 0.0
+        valid = hi > lo and isfinite(hi - lo)
+        if axis == "x" or self._y_editor is None:
+            # ViewBox's quantization check adds its input limits. Overlay
+            # engineering values may still undergo a log transform first.
+            valid = valid and isfinite(lo + hi)
+        if valid and (lo, hi) != values:
             if axis == "x":
                 self._view_box.setXRange(lo, hi, padding=0)
+            elif self._y_editor is not None:
+                valid = self._y_editor.commit(lo, hi)
             else:
                 self._view_box.setYRange(lo, hi, padding=0)
-        except Exception:
-            pass
         self._refresh_range_edits(axis, min_edit, max_edit)
+        message = "" if valid else f"{axis.upper()} 范围无效，请输入递增数值"
+        if not valid and self._y_editor is not None and axis == "y" and hi > lo:
+            message = "请检查 Y 范围精度和对数轴正值"
+        for edit in edits:
+            edit.setAccessibleDescription(message)
+        if self._range_error.text() == message:
+            return
+        self._range_error.setText(message)
+        self._range_error.setVisible(not valid)
+        if self._menu is not None and self._menu.isVisible():
+            # QMenu caches QWidgetAction geometry. Announce the new status
+            # on the owning action so the feedback row isn't clipped.
+            self.layout().activate()
+            for action in self._menu.actions():
+                if isinstance(action, QWidgetAction) and action.defaultWidget() is self:
+                    action.setStatusTip(message)
+                    self._menu.adjustSize()
+                    break
 
     def _make_grid_chip(self, axis):
         chip = QToolButton(self)
@@ -1039,6 +1102,7 @@ def _make_inline_context_panel_action(
     copy_image_handler=None,
     allow_y_grid=True,
     view_box=None,
+    y_editor=None,
 ):
     panel = _PgContextInlinePanel(
         menu,
@@ -1049,6 +1113,7 @@ def _make_inline_context_panel_action(
         copy_image_handler=copy_image_handler,
         allow_y_grid=allow_y_grid,
         view_box=view_box,
+        y_editor=y_editor,
     )
     action = QWidgetAction(menu)
     action.setDefaultWidget(panel)
@@ -1271,6 +1336,7 @@ def redesign_pg_context_menu(
     allow_y_grid=True,
     keep_plot_options=False,
     view_box=None,
+    y_editor=None,
 ):
     """Reshape the assembled pyqtgraph context menu."""
     if menu is None:
@@ -1284,6 +1350,13 @@ def redesign_pg_context_menu(
         text = _clean_menu_text(action.text())
         if keep_plot_options and text in ("Plot Options", "绘图选项"):
             continue
+        if isinstance(action, QWidgetAction) and isinstance(
+            action.defaultWidget(), _PgContextInlinePanel
+        ):
+            old_panel = action.defaultWidget()
+            old_panel._remove_menu_filter()
+            old_panel._view_box = None
+            action.deleteLater()
         menu.removeAction(action)
 
     inline_action = _make_inline_context_panel_action(
@@ -1295,6 +1368,7 @@ def redesign_pg_context_menu(
         copy_image_handler=copy_image_handler,
         allow_y_grid=allow_y_grid,
         view_box=view_box,
+        y_editor=y_editor,
     )
     actions = list(menu.actions())
     if actions:

@@ -62,7 +62,7 @@ from contextlib import contextmanager
 from html import escape
 import logging
 import traceback
-from math import ceil, isfinite
+from math import ceil, isfinite, log10
 from time import monotonic
 from typing import Tuple
 
@@ -107,6 +107,7 @@ from mf4_analyzer.ui.ultraview_capture_facts import (
     widget_visible_and_sized,
 )
 from mf4_analyzer.ui.pg_canvas.context_menu import (
+    _YRangeEditor,
     _localize_pg_context_actions,
     _localize_pg_context_menu,
     redesign_pg_context_menu,
@@ -401,6 +402,7 @@ class TimeDomainCanvasPG(QWidget):
     span_selected = pyqtSignal(float, float)
     overlay_channel_selected = pyqtSignal(object)
     overlay_y_needs_selection = pyqtSignal()
+    overlay_options_committed = pyqtSignal()
     context_menu_requested = pyqtSignal()
     xrange_changed = pyqtSignal(float, float)
     visible_range_changed = pyqtSignal()
@@ -752,6 +754,7 @@ class TimeDomainCanvasPG(QWidget):
         # Private (not a W0 signal) so the contract surface is unchanged;
         # _ChartCard registers toolbar.apply_current_mouse_mode here.
         self._replot_callbacks: list = []
+        self._overlay_replot_pending = False
 
         # Design D: shared mouse-mode controller (single source of truth). The
         # right-click 鼠标操作 submenu and the top toolbar BOTH drive the same
@@ -1256,6 +1259,7 @@ class TimeDomainCanvasPG(QWidget):
                 pi.showGrid(x=True, y=False, alpha=0.28)
             except Exception:
                 pass
+            self._overlay_axes.divisions = self._tick_density_controller.density[1]
             self._overlay_axes._build_overlay_y_grid()
         else:
             # Single channel.
@@ -1403,7 +1407,11 @@ class TimeDomainCanvasPG(QWidget):
         # Bug 3: notify owners that fresh ViewBoxes exist so they can
         # re-apply pinned interaction state (toolbar pan/zoom mode). Runs
         # last so callbacks see the fully-built axes_list / x_master.
-        self._run_replot_callbacks()
+        # History reads the actual ViewBoxes. During a deferred build their
+        # ranges are still provisional until the caller supplies the density.
+        self._overlay_replot_pending = self._overlay_mode and defer_axis_finalize
+        if not self._overlay_replot_pending:
+            self._run_replot_callbacks()
         self.disable_interactive_quality()
         if not defer_first_frame:
             self._settle_sample_points_after_bind()
@@ -2150,8 +2158,9 @@ class TimeDomainCanvasPG(QWidget):
 
     def _reframe_companion_axes_after_visibility_change(self):
         self._pin_companion_axes_y_to_visible()
-        if self._overlay_mode:
-            self._repin_overlay_channel_ticks()
+        # Only companion-bearing handles were fitted. Preserve manual limits
+        # on every other axis when updating the shared grid.
+        self._settle_manual_ylims()
 
     def _visible_raw_y_extent(self, names, *, xlim=None):
         """Union ``(lo, hi)`` over the RAW ``channel_data`` of the curves in
@@ -2186,6 +2195,9 @@ class TimeDomainCanvasPG(QWidget):
             except Exception:
                 continue
             finite_mask = np.isfinite(sig)
+            log_y = self._overlay_mode and pair[0].get_yscale() == "log"
+            if log_y:
+                finite_mask &= sig > 0
             if xlim is not None:
                 try:
                     t = np.asarray(row[0], dtype=float)
@@ -2207,6 +2219,8 @@ class TimeDomainCanvasPG(QWidget):
                 continue
             wlo = float(window.min())
             whi = float(window.max())
+            if log_y:
+                wlo, whi = log10(wlo), log10(whi)
             if not (np.isfinite(wlo) and np.isfinite(whi)):
                 continue
             lo = wlo if lo is None else min(lo, wlo)
@@ -2429,6 +2443,48 @@ class TimeDomainCanvasPG(QWidget):
             return getattr(self.axes_list[0], "plot_item", None)
         return None
 
+    def _overlay_menu_y_editor(self):
+        """Bind once to the clicked axis, never to the shared grid ViewBox."""
+        axes = tuple(self.axes_list)
+        handle = self._overlay_axes._overlay_axis_handle_at_scene_pos(
+            getattr(self, "_last_rclick_scene_pos", None)
+        )
+        if handle is None and len(axes) == 1:
+            handle = axes[0]
+        generation = self._interaction_generation
+        scale = handle.get_yscale() if handle is not None else None
+
+        def current():
+            return (
+                handle is not None
+                and not sip.isdeleted(self)
+                and self._interaction_generation == generation
+                and self._overlay_mode
+                and tuple(self.axes_list) == axes
+                and not sip.isdeleted(handle.view_box)
+                and self._axis_handle_for_view_box(handle.view_box) is handle
+                and handle.get_yscale() == scale
+            )
+
+        def read():
+            if not current():
+                return None
+            try:
+                return handle.get_engineering_ylim()
+            except (ValueError, OverflowError):
+                # A previous log viewport can exceed finite engineering units.
+                return None
+
+        def commit(lo, hi):
+            if not current() or not handle.set_engineering_ylim(lo, hi):
+                return False
+            self._settle_manual_ylims()
+            handle.view_box.sigRangeChangedManually.emit([False, True])
+            self.visible_range_changed.emit()
+            return True
+
+        return _YRangeEditor(read, commit)
+
     def _redesign_context_menu_for_viewbox(self, view_box, menu):
         """Reshape the assembled right-click ``menu`` of ``view_box`` per the
         design (delegated from ``_ModifierWheelViewBox.raiseContextMenu`` so
@@ -2443,6 +2499,7 @@ class TimeDomainCanvasPG(QWidget):
             copy_image_handler=self._copy_image_handler,
             allow_y_grid=not self._overlay_mode,
             view_box=view_box,
+            y_editor=self._overlay_menu_y_editor() if self._overlay_mode else None,
         )
         self._remove_annotation_context_menu_actions(menu)
 
@@ -3014,7 +3071,9 @@ class TimeDomainCanvasPG(QWidget):
                 continue
         return out
 
-    def restore_visible_ylims(self, ylims, *, initial_axis_ranges=None):
+    def restore_visible_ylims(
+        self, ylims, *, initial_axis_ranges=None, fit_y_divisions=None,
+    ):
         """Restore Y ranges once per shared axis handle.
 
         Priority for each unique handle: any persisted member ylim (finite
@@ -3024,7 +3083,9 @@ class TimeDomainCanvasPG(QWidget):
 
         Independent handles still fit a newly plotted channel that has no
         saved ylim. A sibling on a *shared* handle must not overwrite a
-        persisted or initial range already applied to that handle.
+        persisted or initial range already applied to that handle. During
+        View restore, use the incoming division count for missing ranges
+        before the final density projection replaces the outgoing View's.
 
         Return only handles that received a persisted or initial range;
         data-fitted handles stay absent so the caller can nice-reframe them.
@@ -3120,7 +3181,8 @@ class TimeDomainCanvasPG(QWidget):
         ctrl = getattr(self, "_tick_density_controller", None)
         density = getattr(ctrl, "density", (10, 10)) if ctrl is not None else (10, 10)
         try:
-            n_y = max(3, min(20, density[1]))
+            divisions = density[1] if fit_y_divisions is None else fit_y_divisions
+            n_y = max(3, min(20, divisions))
         except (TypeError, IndexError):
             n_y = 10
 
@@ -3430,6 +3492,17 @@ class TimeDomainCanvasPG(QWidget):
         self._dense_raster.flush_pending(self._interaction_generation)
         self.draw_idle()
 
+    def _stop_manual_y_snap(self):
+        """An older drag animation must not overwrite an accepted range."""
+        if self._overlay_mode:
+            self._overlay_axes._stop_snap_anim()
+
+    def _settle_manual_ylims(self):
+        """Project final Y ranges once, after the entire edit or history step."""
+        if self._overlay_mode:
+            self._repin_overlay_channel_ticks(reframe=False)
+            self._realize_overlay_axis_columns()
+
     def _on_pg_axis_ylim_changed(self):
         """Debounce direct AxisHandle.set_ylim mutations into a fresh raster."""
         if not self._dense_raster.has_dense_candidates():
@@ -3486,8 +3559,7 @@ class TimeDomainCanvasPG(QWidget):
                 # frame_to_nice=True so Y-axis labels/grid start and end exactly
                 # at the viewport edges.
                 self._frame_handle_y(handle, extent, n_y, frame_to_nice=True)
-            if self._overlay_mode:
-                self._repin_overlay_channel_ticks()
+            self._settle_manual_ylims()
             self.draw_idle()
         finally:
             try:
@@ -3539,8 +3611,7 @@ class TimeDomainCanvasPG(QWidget):
                 self._frame_handle_y(
                     handle, extent, n_y, frame_to_nice=self._overlay_mode
                 )
-            if self._overlay_mode:
-                self._repin_overlay_channel_ticks()
+            self._settle_manual_ylims()
             self.draw_idle()
         finally:
             try:
@@ -3809,6 +3880,7 @@ class TimeDomainCanvasPG(QWidget):
         self._frame_ink_high = False
         self._last_refresh_signature = None
         self._overlay_mode = False
+        self._overlay_replot_pending = False
         # T6 — drop overlay selection + subplot label scaffolding so the
         # next plot_channels build starts from a clean slate. Inside-label
         # scene items were already removed by _teardown_inside_labels()
@@ -4213,10 +4285,13 @@ class TimeDomainCanvasPG(QWidget):
         self._span_callback = cb
         # Intentionally no widget installed. self.span_selector stays None.
 
-    def set_tick_density(self, x, y, *, reframe_overlay_y=True):
-        return self._tick_density_controller.set_tick_density(
+    def set_tick_density(self, x, y, *, reframe_overlay_y=False):
+        self._tick_density_controller.set_tick_density(
             x, y, reframe_overlay_y=reframe_overlay_y,
         )
+        if self._overlay_replot_pending:
+            self._overlay_replot_pending = False
+            self._run_replot_callbacks()
 
     # ------------------------------------------------------------------
     # Chart-options dialog (Fix 1: parity with the matplotlib path's

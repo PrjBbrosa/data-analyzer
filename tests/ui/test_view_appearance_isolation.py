@@ -784,12 +784,13 @@ def test_split_unfocused_recolor_keeps_focused_navigator_colors(
     assert w.view_manager.get(1).colors[(fid, "torque")].lower() == "#abcdef"
 
 
-def test_analysis_log_scale_does_not_leak_across_views(qapp):
+def test_analysis_log_scale_does_not_leak_across_views(qapp, qtbot):
     """View A's log axis must not remain on after reset or on a linear View B."""
     from mf4_analyzer.ui._axis_handle import PgAxisHandle
     from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
 
     canvas = PgLineCanvas()
+    qtbot.addWidget(canvas)
     canvas.resize(640, 480)
     freq = np.linspace(0.0, 500.0, 64)
     entry = {

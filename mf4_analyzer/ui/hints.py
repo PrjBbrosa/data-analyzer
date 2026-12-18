@@ -668,7 +668,7 @@ _HINTS = (
     ),
     Hint(
         id="overlay.drag_y",
-        text="双击曲线或其 Y 轴 → 改颜色/范围",
+        text="右键目标 Y 轴改范围 · 调刻度密度保留范围",
         surface="context",
         modes=frozenset({"time"}),
         plot_modes=frozenset({"overlay"}),

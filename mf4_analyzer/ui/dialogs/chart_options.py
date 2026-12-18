@@ -1008,6 +1008,11 @@ class ChartOptionsDialog(FirstPaintDialog):
         if lo >= hi:
             errors.append(f"{min_name}必须小于 {max_name}")
             invalid = True
+        if not invalid and axis == "y":
+            accepts = getattr(self.handle, "can_set_engineering_ylim", None)
+            if callable(accepts) and not accepts(self._draft_scale(axis), lo, hi):
+                errors.append("Y 轴无法显示此范围，请调整上下限或增大间距")
+                invalid = True
         if invalid:
             self._invalid_axes.append(axis)
             self._remember_focus(spin_min)

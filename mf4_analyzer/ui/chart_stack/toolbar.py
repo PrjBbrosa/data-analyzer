@@ -550,6 +550,9 @@ class PgNavigationToolbar(QToolBar):
         # we can disconnect before re-binding to fresh ViewBoxes on rebuild
         # (pyqt-ui/2026-04-25-matplotlib-axes-callbacks-lifecycle).
         self._range_conns: list = []
+        options_committed = getattr(canvas, "overlay_options_committed", None)
+        if options_committed is not None:
+            options_committed.connect(self._sync_history_baseline)
         # Compatibility only. _ChartCard hides/removes toolbar coordinates;
         # pyqtgraph hover details are surfaced elsewhere.
         self.locLabel = QLabel("", self)
@@ -737,18 +740,27 @@ class PgNavigationToolbar(QToolBar):
                 signal.emit("home" if baseline else "user", ("x", "y"))
             return
         channel_lines = getattr(canvas, "_channel_lines", None) or {}
+        restored = set()
+        stop_snap = getattr(canvas, "_stop_manual_y_snap", None)
         for key, (xlim, ylim) in snap.items():
             pair = self._pair_for_history_key(channel_lines, key)
             if not pair:
                 continue
             axis_handle = pair[0]
-            if axis_handle is None:
+            if axis_handle is None or id(axis_handle) in restored:
                 continue
+            if not restored and callable(stop_snap):
+                stop_snap()
             try:
                 axis_handle.set_xlim(*xlim)
                 axis_handle.set_ylim(*ylim)
             except Exception:
                 continue
+            restored.add(id(axis_handle))
+        settle = getattr(canvas, "_settle_manual_ylims", None)
+        if restored and callable(settle):
+            settle()
+            canvas.visible_range_changed.emit()
 
     # ----- view history ----------------------------------------------------
     def rebind_history_capture(self):
@@ -775,14 +787,22 @@ class PgNavigationToolbar(QToolBar):
                     self._range_conns.append((vb, self._on_manual_range_changed))
                 except Exception:
                     continue
+        self._sync_history_baseline()
+
+    def _sync_history_baseline(self):
+        """Keep history only when the stored ViewBox coordinates still apply."""
         token = self._history_content_token()
         if token != self._history_binding_token:
+            self.discard_pending_history()
             # A new View must not replay the previous View's stack.
             # The same channel set (a time-domain replot) keeps this token.
             self._view_stack = []
             self._view_pointer = -1
             self._history_binding_token = token
-        if not self._view_stack:
+        if not self._view_stack or (
+            len(self._view_stack) == 1 and not self._history_commit_armed
+            and getattr(self._canvas, "_overlay_mode", False)
+        ):
             snap = self._snapshot_view()
             if snap:
                 self._view_stack = [snap]
@@ -802,6 +822,14 @@ class PgNavigationToolbar(QToolBar):
         channel_lines = getattr(canvas, "_channel_lines", None)
         keys = ()
         if channel_lines is not None and hasattr(channel_lines, "composite_items"):
+            if getattr(canvas, "_overlay_mode", False):
+                # ViewBox ranges are log10 coordinates on a log axis. A
+                # regrouping also changes which channels share a viewport.
+                slots = {id(h): i for i, h in enumerate(canvas.axes_list)}
+                return ("overlay", tuple(
+                    (key, slots[id(h)], h.get_xscale(), h.get_yscale())
+                    for key, _label, (h, _) in channel_lines.composite_items()
+                ))
             keys = tuple(
                 key for key, _label, _pair in channel_lines.composite_items()
             )

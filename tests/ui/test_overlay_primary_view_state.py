@@ -206,3 +206,56 @@ def test_fft_mode_overlay_primary_survives_reproject_and_save(qapp, qtbot, tmp_p
     wait_for_imports(w2)
     fid2 = next(iter(w2.files))
     assert w2.view_manager.get(0).overlay_primary == (fid2, "pressure")
+
+
+def test_overlay_y_edit_on_secondary_survives_project_reopen(qapp, qtbot, tmp_path):
+    """A chart menu belongs to the pane it came from, even without focus."""
+    w, fid = _make_window(qapp, qtbot, tmp_path)
+    w._on_view_new()
+    qapp.processEvents()
+    _check_all_channels(w, qapp, fid)
+    w.chart_stack.set_plot_mode("overlay")
+    w.plot_time()
+    qapp.processEvents()
+    w.view_manager.set_split(0)
+    qapp.processEvents()
+    secondary = w.chart_stack.secondary_canvas()
+    primary = w.view_manager.get(w._primary_view_idx)
+    other = w.view_manager.get(w._secondary_view_idx)
+    primary_before = primary.ylims.copy()
+    handle = secondary.axes_list[1]
+    item = handle.y_axis_item()
+    secondary._last_rclick_scene_pos = item.mapToScene(item.rect().center())
+    edit = secondary._overlay_menu_y_editor()
+    assert edit.commit(-2, 2)
+    assert primary.ylims == primary_before
+    assert list(other.ylims.values()).count((-2., 2.)) == 1
+    project = tmp_path / "overlay-limits.tlproj"
+    w.save_project(project)
+    reopened = MainWindow()
+    qtbot.addWidget(reopened)
+    reopened.open_project(project)
+    wait_for_imports(reopened)
+    qapp.processEvents()
+    assert list(reopened.view_manager.get(0).ylims.values()).count((-2., 2.)) == 1
+    reopened._switch_view(0)
+    qapp.processEvents()
+    restored = reopened.canvas_time.axes_list[1]
+    assert restored.get_ylim() == (-2., 2.)
+    ticks = restored.y_axis_item()._tickLevels[0]
+    assert (ticks[0][0], ticks[-1][0]) == (-2., 2.)
+
+
+def test_overlay_back_restores_fitted_axes_after_first_menu_edit(qapp, qtbot, tmp_path):
+    w, _ = _make_window(qapp, qtbot, tmp_path)
+    canvas = w.canvas_time
+    toolbar = w.chart_stack._time_card.toolbar
+    before = [axis.get_ylim() for axis in canvas.axes_list]
+    item = canvas.axes_list[1].y_axis_item()
+    canvas._last_rclick_scene_pos = item.mapToScene(item.rect().center())
+    assert canvas._overlay_menu_y_editor().commit(-2, 2)
+    toolbar.back()
+    assert [axis.get_ylim() for axis in canvas.axes_list] == before
+    toolbar.forward()
+    assert canvas.axes_list[1].get_ylim() == (-2, 2)
+    assert canvas.axes_list[0].get_ylim() == before[0]

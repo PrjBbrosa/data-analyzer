@@ -5361,7 +5361,7 @@ class _FakeMenuEvent:
         return self._scene_pos or QPointF(0.0, 0.0)
 
 
-def _assemble_and_redesign_menu(qapp, canvas, view_box, monkeypatch):
+def _assemble_and_redesign_menu(qapp, canvas, view_box, monkeypatch, scene_pos=None):
     """Drive the REAL ``raiseContextMenu`` path (assemble Plot Options +
     Export, then reshape per design A–D) without actually popping a window.
 
@@ -5376,7 +5376,7 @@ def _assemble_and_redesign_menu(qapp, canvas, view_box, monkeypatch):
         captured["menu"] = self
 
     monkeypatch.setattr(QMenu, "popup", _fake_popup, raising=True)
-    ev = _FakeMenuEvent(view_box)
+    ev = _FakeMenuEvent(view_box, scene_pos)
     view_box.raiseContextMenu(ev)
     return captured.get("menu")
 
@@ -5907,7 +5907,10 @@ class TestTimeDomainCanvasPGContextMenuRedesign:
         aux.set_ylim(40.0, 60.0)
         QCoreApplication.processEvents()
 
-        menu = _assemble_and_redesign_menu(qapp, canvas, aux.view_box, monkeypatch)
+        axis = aux.y_axis_item()
+        menu = _assemble_and_redesign_menu(
+            qapp, canvas, aux.view_box, monkeypatch, axis.mapToScene(axis.rect().center())
+        )
         panel = _inline_panel(menu)
         y_min = _panel_edit(panel, "pgContextYMinEdit")
         y_max = _panel_edit(panel, "pgContextYMaxEdit")
@@ -5922,6 +5925,170 @@ class TestTimeDomainCanvasPGContextMenuRedesign:
 
         assert master.get_ylim() == pytest.approx((-1.0, 1.0))
         assert aux.get_ylim() == pytest.approx((42.0, 58.0))
+
+        ticks = aux.y_axis_item()._tickLevels[0]
+        assert (ticks[0][0], ticks[-1][0]) == (42, 58)
+
+    @pytest.mark.parametrize("target", ["plot", "bottom", 0, 1, 2])
+    def test_overlay_range_menu_real_click_targets_only_axis_columns(
+        self, qapp, qtbot, monkeypatch, target
+    ):
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtWidgets import QLabel, QLineEdit
+        from PyQt5.QtTest import QSignalSpy
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.resize(1000, 690)
+        canvas.plot_channels(_five_channel_rows()[:3], mode="overlay")
+        canvas.set_tick_density(20, 17)
+        qapp.processEvents()
+        master = canvas._x_master_handle
+        axes = canvas.axes_list
+        before = [h.get_ylim() for h in axes]
+        changes = QSignalSpy(canvas.visible_range_changed)
+        if target == "plot":
+            item = master.view_box
+        elif target == "bottom":
+            item = master.plot_item.getAxis("bottom")
+        else:
+            item = axes[target].y_axis_item()
+        panel = self._right_click(canvas, item, qtbot, monkeypatch)
+        if isinstance(target, str):
+            assert panel.findChild(QLineEdit, "pgContextYMinEdit") is None
+            assert any(label.text() == "请右键目标 Y 轴" for label in panel.findChildren(QLabel))
+            assert [edit.objectName() for edit in panel._range_edits] == [
+                "pgContextXMinEdit", "pgContextXMaxEdit"
+            ]
+            assert [h.get_ylim() for h in axes] == before
+        else:
+            history = QSignalSpy(axes[target].view_box.sigRangeChangedManually)
+            low = _panel_edit(panel, "pgContextYMinEdit")
+            high = _panel_edit(panel, "pgContextYMaxEdit")
+            low.setText("-2")
+            high.setText("2")
+            qtbot.keyClick(high, Qt.Key_Return)
+            high.editingFinished.emit()
+            assert len(history) == 1
+            assert len(changes) == 1
+            before[target] = (-2.0, 2.0)
+            assert [h.get_ylim() for h in axes] == before
+            ticks = axes[target].y_axis_item()._tickLevels[0]
+            assert [v for v, _ in ticks] == pytest.approx(np.linspace(-2, 2, 18))
+        assert master.get_ylim() == (0.0, 1.0)
+
+    @staticmethod
+    def _right_click(canvas, item, qtbot, monkeypatch):
+        from PyQt5.QtCore import Qt
+        from PyQt5.QtWidgets import QMenu
+
+        menus = []
+        monkeypatch.setattr(QMenu, "popup", lambda menu, *_args: menus.append(menu))
+        pos = canvas._glw.mapFromScene(item.mapToScene(item.rect().center()))
+        qtbot.mouseClick(canvas._glw.viewport(), Qt.RightButton, pos=pos)
+        assert len(menus) == 1
+        return _inline_panel(menus[0])
+
+    @pytest.mark.parametrize("location", ["plot", "bottom"])
+    def test_shared_overlay_menu_uses_engineering_values_and_retains_unedited_precision(
+        self, qapp, qtbot, monkeypatch, location
+    ):
+        from PyQt5.QtTest import QSignalSpy
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        rows = [(*row, {"axis_group": 2}) for row in _five_channel_rows()[:2]]
+        canvas.plot_channels(rows, mode="overlay")
+        axis, = canvas.axes_list
+        axis.set_yscale("log")
+        axis.set_engineering_ylim(0.123456789, 100)
+        qapp.processEvents()
+        master = canvas._x_master_handle
+        item = master.view_box if location == "plot" else master.plot_item.getAxis("bottom")
+        panel = self._right_click(canvas, item, qtbot, monkeypatch)
+        low = _panel_edit(panel, "pgContextYMinEdit")
+        high = _panel_edit(panel, "pgContextYMaxEdit")
+        assert float(low.text()) == pytest.approx(0.123456789, abs=0.0005)
+        assert high.text() == "100"
+        changes = QSignalSpy(canvas.visible_range_changed)
+        before = axis.get_ylim()
+        low.editingFinished.emit()
+        low.setText("-1")
+        low.returnPressed.emit()
+        assert not changes
+        assert axis.get_ylim() == before
+        high.setText("1000")
+        high.returnPressed.emit()
+        assert len(changes) == 1
+        assert axis.get_ylim() == pytest.approx((before[0], 3), abs=1e-13)
+        assert master.get_ylim() == (0.0, 1.0)
+        canvas.plot_channels(rows, mode="overlay")
+        new_axis, = canvas.axes_list
+        new_limits = new_axis.get_ylim()
+        high.setText("10")
+        high.returnPressed.emit()
+        assert new_axis.get_ylim() == new_limits
+        assert axis.get_ylim() == pytest.approx((before[0], 3), abs=1e-13)
+
+    def test_overlay_menu_rejects_invalid_y_before_any_write(self, qapp, qtbot, monkeypatch):
+        from PyQt5.QtTest import QSignalSpy
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.plot_channels(_five_channel_rows()[:2], mode="overlay")
+        qapp.processEvents()
+        axis = canvas.axes_list[1]
+        panel = self._right_click(canvas, axis.y_axis_item(), qtbot, monkeypatch)
+        low = _panel_edit(panel, "pgContextYMinEdit")
+        high = _panel_edit(panel, "pgContextYMaxEdit")
+        before = (low.text(), high.text())
+        limits = axis.get_ylim()
+        changed = QSignalSpy(axis.view_box.sigYRangeChanged)
+        for pair in [
+            ("", "1"), ("nan", "1"), ("-inf", "1"), ("0", "inf"),
+            ("3", "3"), ("5", "1"), ("-1e308", "1e308"), ("1", "1.0000000000000002"),
+        ]:
+            low.setText(pair[0])
+            high.setText(pair[1])
+            high.returnPressed.emit()
+            assert not changed, pair
+            assert axis.get_ylim() == limits
+            assert (low.text(), high.text()) == before
+            assert low.accessibleDescription()
+
+    def test_overlay_menu_reopen_disposes_panel_and_error_fits_popup(self, qapp, qtbot):
+        from PyQt5.QtCore import QEvent, Qt
+        from mf4_analyzer.ui.pg_canvas.context_menu import _PgContextInlinePanel
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        canvas.plot_channels(_five_channel_rows()[:2], mode="overlay")
+        qapp.processEvents()
+        item = canvas.axes_list[1].y_axis_item()
+        pos = canvas._glw.mapFromScene(item.mapToScene(item.rect().center()))
+        for _ in range(2):
+            qtbot.mouseClick(canvas._glw.viewport(), Qt.RightButton, pos=pos)
+            qapp.sendPostedEvents(None, QEvent.DeferredDelete)
+            menu = qapp.activePopupWidget()
+            assert menu is not None
+            try:
+                panel, = menu.findChildren(_PgContextInlinePanel)
+                low = _panel_edit(panel, "pgContextYMinEdit")
+                high = _panel_edit(panel, "pgContextYMaxEdit")
+                qtbot.mouseClick(low, Qt.LeftButton)
+                qtbot.keyClicks(low, "999")
+                qtbot.keyClick(low, Qt.Key_Tab)
+                assert high.hasFocus()
+                assert low.text() == "999"
+                assert not panel._range_error.isVisible()
+                qtbot.keyClick(high, Qt.Key_Return)
+                qapp.processEvents()
+                error = panel._range_error
+                assert error.isVisible()
+                assert error.visibleRegion().boundingRect() == error.rect()
+                assert error.height() >= error.fontMetrics().height()
+            finally:
+                menu.close()
 
     # ---- §B tooltip fix ----
     def test_tooltips_visible_is_false_and_actions_have_no_tooltip(

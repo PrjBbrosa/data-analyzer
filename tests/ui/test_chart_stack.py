@@ -4005,3 +4005,78 @@ def test_toolbar_scroll_host_windows_wheel_and_edge_buttons_need_no_blank_chrome
     before = scroll.value()
     qtbot.mouseClick(host._hint_left, Qt.LeftButton)
     assert scroll.value() < before
+
+
+def test_overlay_y_history_projects_shared_axis_once(qapp, qtbot, monkeypatch):
+    stack = ChartStack()
+    qtbot.addWidget(stack)
+    stack.resize(900, 640)
+    stack.show()
+    stack.set_mode("time")
+    canvas = stack.canvas_time
+    t = np.arange(252) / 10
+    canvas.plot_channels([
+        ("a", True, t, np.sin(t), "#1769e0", "", "s", {"axis_group": 2}),
+        ("b", True, t, np.cos(t), "#ef4444", "", "s", {"axis_group": 2}),
+    ], mode="overlay")
+    qapp.processEvents()
+    toolbar = stack._time_card.toolbar
+    toolbar.rebind_history_capture()
+    handle, = canvas.axes_list
+    before = handle.get_ylim()
+    handle.set_ylim(-2, 2)
+    canvas._repin_overlay_channel_ticks(reframe=False)
+    handle.view_box.sigRangeChangedManually.emit([False, True])
+    _flush_history_debounce(toolbar, qapp)
+    writes = []
+    original = handle.set_ylim
+
+    def record(lo, hi):
+        writes.append((lo, hi))
+        original(lo, hi)
+
+    monkeypatch.setattr(handle, "set_ylim", record)
+    for navigate, expected in [(toolbar.back, before), (toolbar.forward, (-2, 2))]:
+        writes.clear()
+        navigate()
+        assert handle.get_ylim() == pytest.approx(expected)
+        ticks = handle.y_axis_item()._tickLevels[0]
+        assert (ticks[0][0], ticks[-1][0]) == pytest.approx(expected)
+        assert len(writes) == 1
+        assert len(toolbar._view_stack) == 2
+
+
+def test_overlay_y_history_cannot_replay_linear_limits_as_log(qapp, qtbot):
+    from mf4_analyzer.ui.dialogs import ChartOptionsDialog
+
+    stack = ChartStack()
+    qtbot.addWidget(stack)
+    stack.set_mode("time")
+    canvas = stack.canvas_time
+    t = np.linspace(0, 1, 128)
+    canvas.plot_channels([
+        ("a", True, t, 1 + t, "#1769e0", "", "s"),
+        ("b", True, t, 1 + 999 * t, "#ef4444", "", "s"),
+    ], mode="overlay")
+    toolbar = stack._time_card.toolbar
+    handle = canvas.axes_list[1]
+    item = handle.y_axis_item()
+    canvas._last_rclick_scene_pos = item.mapToScene(item.rect().center())
+    assert canvas._overlay_menu_y_editor().commit(1, 800)
+    _flush_history_debounce(toolbar, qapp)
+    dialog = ChartOptionsDialog(canvas, handle)
+    qtbot.addWidget(dialog)
+    dialog.chk_y_auto.setChecked(False)
+    dialog.combo_y_scale.setCurrentText("对数")
+    dialog.spin_y_min.setValue(1)
+    dialog.spin_y_max.setValue(1000)
+    dialog.apply_changes()
+    assert handle.get_ylim() == pytest.approx((0, 3))
+    canvas._last_rclick_scene_pos = item.mapToScene(item.rect().center())
+    assert canvas._overlay_menu_y_editor().commit(1, 100)
+    toolbar.back()
+    assert handle.get_engineering_ylim() == pytest.approx((1, 1000))
+    toolbar.back()
+    assert handle.get_engineering_ylim() == pytest.approx((1, 1000))
+    toolbar.forward()
+    assert handle.get_engineering_ylim() == pytest.approx((1, 100))

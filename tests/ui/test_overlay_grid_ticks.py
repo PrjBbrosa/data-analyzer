@@ -267,6 +267,19 @@ class TestOverlayDivisions:
         assert canvas._overlay_axes.divisions == 12
         assert len(canvas._overlay_axes.grid_lines) == 12 - 1
 
+    def test_initial_plot_uses_density_chosen_before_overlay_exists(self, qapp, qtbot):
+        canvas = pgc.TimeDomainCanvasPG()
+        qtbot.addWidget(canvas)
+        canvas.set_tick_density(20, 17)
+        t = np.arange(20, dtype=float)
+        canvas.plot_channels([
+            ("a", True, t, t, "#1769e0", "", "f"),
+            ("b", True, t, -t, "#e07b17", "", "f"),
+        ], mode="overlay")
+        assert len(canvas._overlay_axes.grid_lines) == 16
+        for handle in canvas.axes_list:
+            assert len(handle.y_axis_item()._tickLevels[0]) == 18
+
     def test_density_clamped_to_3_20(self, qapp):
         canvas = self._overlay(qapp)
         canvas.set_tick_density(10, 99)
@@ -420,14 +433,171 @@ class TestRepinTicks:
         after = [handle.get_ylim() for handle in canvas.axes_list]
         assert after == approx_nested(before, rel=1e-12, abs=1e-12)
 
-    def test_density_change_reframes_when_new_step_is_not_nice(self, qapp):
+    @pytest.mark.parametrize("grouped", [False, True])
+    def test_toolbar_density_keeps_every_range_at_every_step(self, qapp, qtbot, grouped):
+        from mf4_analyzer.ui.main_window import MainWindow
+
+        window = MainWindow()
+        qtbot.addWidget(window)
+        canvas = window.canvas_time
+        canvas.resize(1000, 690)
+        t = np.arange(252) / 10
+        meta = {"axis_group": 2} if grouped else {}
+        rows = [
+            ("A", True, t, 0.1 * np.sin(t), "#ff5500", "", "file-a", meta),
+            ("A", True, t, (0.86 if grouped else 0.89) * np.sin(t),
+             "#908020", "", "file-b", meta),
+        ]
+        canvas.plot_channels(rows, mode="overlay")
+        qapp.processEvents()
+        assert len(canvas.axes_list) == (1 if grouped else 2)
+        if grouped:
+            canvas.axes_list[0].set_ylim(-2.0, 2.0)
+        original = [h.get_ylim() for h in canvas.axes_list]
+        xlim = canvas.get_visible_xlim()
+        samples = [row[3].copy() for row in rows]
+        pop = window.chart_stack._time_card._tick_density_popover
+
+        def check():
+            qapp.processEvents()
+            x, n = pop.density()
+            assert canvas._tick_density_controller.density == (x, n)
+            assert canvas.get_visible_xlim() == pytest.approx(xlim)
+            assert canvas._x_master_handle.get_ylim() == (0.0, 1.0)
+            assert len(canvas._overlay_axes.grid_lines) == n - 1
+            for handle, (lo, hi) in zip(canvas.axes_list, original):
+                assert handle.get_ylim() == (lo, hi)
+                ticks = handle.y_axis_item()._tickLevels[0]
+                assert (ticks[0][0], ticks[-1][0]) == (lo, hi)
+                assert [v for v, _ in ticks] == pytest.approx(np.linspace(lo, hi, n + 1))
+
+        pop._slider_x.setValue(17)
+        check()
+        for end in [16, 15] + [10, 19] * 4 + [10, 17, 3, 20, 3]:
+            while pop._slider_y.value() != end:
+                old = pop._slider_y.value()
+                pop._slider_y.setValue(old + (1 if old < end else -1))
+                check()
+        for button in (*pop._preset_buttons.values(), pop._reset_btn):
+            button.click()
+            check()
+        for row, before in zip(rows, samples):
+            np.testing.assert_array_equal(row[3], before)
+
+    def test_density_projects_non_nice_step_unless_explicitly_fitting(self, qapp, qtbot):
         canvas = self._overlay(qapp)
+        qtbot.addWidget(canvas)
         handle = canvas.axes_list[0]
         handle.set_ylim(0.0, 10.0)
 
         canvas.set_tick_density(10, 8)
 
+        assert handle.get_ylim() == (0.0, 10.0)
+        assert [v for v, _ in handle.y_axis_item()._tickLevels[0]] == [
+            k * 1.25 for k in range(9)
+        ]
+        canvas.set_tick_density(10, 8, reframe_overlay_y=True)
         assert handle.get_ylim() == pytest.approx((0.0, 12.0))
+
+    def test_log_projection_and_wheel_use_engineering_labels(self, qapp, qtbot):
+        canvas = self._overlay(qapp)
+        qtbot.addWidget(canvas)
+        handle = canvas.axes_list[0]
+        handle.set_yscale("log")
+        assert handle.set_engineering_ylim(0.01, 1000.0)
+        canvas.set_tick_density(10, 17)
+        assert handle.get_ylim() == (-2.0, 3.0)
+        for delta in (0, 120, -120):
+            if delta:
+                canvas._handle_wheel_dispatch(
+                    delta=delta, modifiers=Qt.ShiftModifier, x_pos=0.5, y_pos=0.5,
+                    view_box=handle.view_box, axis=1,
+                )
+            ticks = handle.y_axis_item()._tickLevels[0]
+            assert len(ticks) == 18
+            for value, label in ticks:
+                assert float(label) == pytest.approx(10 ** value, rel=0.01)
+
+    def test_overlay_initial_fit_uses_log_coordinates_before_first_paint(self, qapp, qtbot):
+        from tests.ui.test_pg_timedomain_canvas import _pg_canvas
+
+        canvas = _pg_canvas(qapp)
+        qtbot.addWidget(canvas)
+        t = np.linspace(0, 1, 252)
+        canvas.plot_channels([
+            ("a", True, t, t, "#1769e0", "", "f"),
+            ("b", True, t, 100 + 100 * t, "#ef4444", "", "f"),
+        ], mode="overlay", defer_axis_finalize=True)
+        handle = canvas.axes_list[1]
+        canvas.apply_chart_appearance({
+            "axes": [{"handle": handle, "y_scale": "log"}],
+        })
+        # Full redraw fits before Qt has a chance to process auto-range.
+        canvas.set_tick_density(20, 15, reframe_overlay_y=True)
+        lo, hi = handle.get_engineering_ylim()
+        assert 50 < lo <= 100 < 200 <= hi < 400
+        ticks = handle.y_axis_item()._tickLevels[0]
+        assert (ticks[0][0], ticks[-1][0]) == handle.get_ylim()
+        assert 50 < float(ticks[0][1]) <= 100
+        assert 200 <= float(ticks[-1][1]) < 400
+
+    def test_log_wheel_ticks_follow_qt_clamped_bounds(self, qapp, qtbot):
+        canvas = self._overlay(qapp)
+        qtbot.addWidget(canvas)
+        handle = canvas.axes_list[0]
+        handle.set_yscale("log")
+        assert handle.set_engineering_ylim(0.01, 1000.0)
+        canvas.set_tick_density(10, 17)
+        for _ in range(24):
+            canvas._handle_wheel_dispatch(
+                delta=-120, modifiers=Qt.ShiftModifier, x_pos=0.5, y_pos=0.5,
+                view_box=handle.view_box, axis=1,
+            )
+            ticks = handle.y_axis_item()._tickLevels[0]
+            assert (ticks[0][0], ticks[-1][0]) == handle.get_ylim()
+
+    @pytest.mark.parametrize("partial", [False, True])
+    def test_view_fits_missing_axes_once_at_incoming_density(
+        self, qapp, qtbot, monkeypatch, partial,
+    ):
+        from mf4_analyzer.ui.main_window import MainWindow
+
+        window = MainWindow()
+        qtbot.addWidget(window)
+        canvas = window.canvas_time
+        t = np.arange(101) / 100
+        rows = [
+            ("manual", True, t, t, "#1769e0", "", "fid-0"),
+            ("fitted", True, t, 2 * t - 0.5, "#e07b17", "", "fid-1"),
+        ]
+        canvas.plot_channels(rows, mode="overlay")
+        canvas.set_tick_density(20, 3)
+        state = window.view_manager.get(0)
+        state.axis_opts = {"tick_density": {"x": 20, "y": 17}}
+        state.xlim = (0.25, 0.75)
+        key = next(iter(canvas._channel_view_state_lines))
+        state.ylims = {key: (-2.0, 2.0)} if partial else {}
+
+        def plot(target, **kwargs):
+            target.plot_channels(
+                rows, mode="overlay", defer_first_frame=kwargs["defer_first_frame"],
+                defer_axis_finalize=kwargs["defer_axis_finalize"],
+            )
+            return True
+
+        monkeypatch.setattr(window, "_plot_time_on_canvas", plot)
+        window._render_view_onto_canvas(0, canvas, update_primary_ui=False)
+        qapp.processEvents()
+        assert canvas.get_visible_xlim() == pytest.approx((0.25, 0.75))
+        if partial:
+            assert canvas.axes_list[0].get_ylim() == (-2.0, 2.0)
+        # Visible samples are 0..1. Padding to -0.05..1.05 then framing
+        # at 17 divisions gives one 0.08 step per grid cell.
+        handle = canvas.axes_list[1]
+        assert handle.get_ylim() == pytest.approx((-0.08, 1.28))
+        assert [v for v, _ in handle.y_axis_item()._tickLevels[0]] == pytest.approx(
+            np.linspace(-0.08, 1.28, 18)
+        )
 
     def test_xlim_only_view_restores_nice_y_ticks(self, qapp):
         """A restored X-only View must reframe data-fit overlay Y to nice ticks."""
@@ -636,6 +806,23 @@ def _four_channel_overlay_for_wheel(qapp):
 
 
 class TestOverlayWheel:
+    @pytest.mark.parametrize("delta", [120, -120])
+    def test_non_nice_range_first_shift_wheel_moves_in_requested_direction(self, qapp, qtbot, delta):
+        canvas = self._overlay(qapp)
+        qtbot.addWidget(canvas)
+        handle, other = canvas.axes_list
+        handle.set_ylim(-2.0, 2.0)
+        before = other.get_ylim()
+        canvas.set_tick_density(10, 17)
+        assert canvas._handle_wheel_dispatch(
+            delta=delta, modifiers=Qt.ShiftModifier, x_pos=0.5, y_pos=0.5,
+            view_box=handle.view_box, axis=1,
+        )
+        lo, hi = handle.get_ylim()
+        assert (hi - lo < 4.0) if delta > 0 else (hi - lo > 4.0)
+        _assert_cursor_anchor_within_half_division((-2.0, 2.0), (lo, hi), 0.5, 17)
+        assert other.get_ylim() == before
+
     def _overlay(self, qapp):
         from tests.ui.test_pg_timedomain_canvas import _pg_canvas
 
