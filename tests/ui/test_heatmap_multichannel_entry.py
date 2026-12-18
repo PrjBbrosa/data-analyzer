@@ -269,3 +269,78 @@ def test_existing_picker_lists_views_and_computes_selection(win, qtbot, monkeypa
     run = controller.run("fft_time")
     assert run.targets == (created[1],)
     _wait_run(qtbot, win, "fft_time")
+
+
+# -- column layout (T4 follow-up) --------------------------------------------
+
+_LONG = "Lenkradmoment_Sensor_Rohwert_mit_sehr_langem_Kanalnamen"
+
+
+def _fake_plan(keys):
+    from types import SimpleNamespace
+
+    rows = [
+        SimpleNamespace(
+            key=key, target_name=f"{key[1]} · 试验 {key[0]}",
+            full_label=f"{key[0]} / {key[1]}", blockers=(), notes=("计算前检查",),
+        )
+        for key in keys
+    ]
+    return SimpleNamespace(
+        rows=rows, capacity_error="", blocked_rows=(), can_submit=bool(rows),
+        summary=lambda: f"将新建 {len(rows)} 个 View",
+    )
+
+
+def _assert_columns_fit(qtbot, dialog, width, column):
+    dialog.resize(width, 460)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    table = dialog.table
+    header = table.horizontalHeader()
+    viewport_w = table.viewport().width()
+    right = header.sectionViewportPosition(column) + header.sectionSize(column)
+    assert not table.horizontalScrollBar().isVisible(), (width, header.length(), viewport_w)
+    assert header.length() <= viewport_w, (width, header.length(), viewport_w)
+    assert 0 <= header.sectionViewportPosition(column) and right <= viewport_w, (width, right)
+    # The target column is not squeezed to nothing.
+    assert header.sectionSize(column) >= 60
+
+
+@pytest.mark.parametrize("width", [780, 560])
+def test_new_picker_target_column_visible_without_horizontal_scroll(qtbot, width):
+    from mf4_analyzer.ui.dialogs.heatmap_targets import CandidateRow
+
+    candidates = [
+        CandidateRow(("src_a", "Acc_X"), "Acc_X", "试验 A · 很长的来源名称_SFNS_40_X04", "g", "4096 Hz"),
+        CandidateRow(("src_a", _LONG), _LONG, "试验 A · 很长的来源名称_SFNS_40_X04", "Nm", "4096 Hz"),
+        CandidateRow(("src_b", "Acc_X"), "Acc_X", "试验 B", "g", "2048 Hz"),
+    ]
+    dialog = HeatmapNewTargetsDialog(
+        None, section_label="时频", header_lines=["模板  T"], candidates=candidates,
+        selected=[c.key for c in candidates], planner=_fake_plan,
+        submitter=lambda plan: None,
+    )
+    qtbot.addWidget(dialog)
+    _assert_columns_fit(qtbot, dialog, width, column=5)
+    # Long names elide in place; the full identity stays in the tooltip.
+    assert _LONG in dialog.table.item(1, 2).toolTip()
+
+
+@pytest.mark.parametrize("width", [780, 560])
+def test_existing_picker_columns_fit_without_horizontal_scroll(qtbot, width):
+    from types import SimpleNamespace
+
+    rows = [
+        SimpleNamespace(
+            view_id=f"v{i}", view_name=f"{_LONG} {i}", signal_text=f"试验 A / {_LONG}",
+            range_text="10.000–35.000 s", rpm_text="试验 A / Motor_RPM × 1",
+            params_text="NFFT 1024 · 重叠 50% · Hanning · dB", reason="", selectable=True,
+        )
+        for i in range(3)
+    ]
+    dialog = HeatmapExistingTargetsDialog(
+        None, section_label="阶次", rows=rows, submitter=lambda ids: None,
+    )
+    qtbot.addWidget(dialog)
+    _assert_columns_fit(qtbot, dialog, width, column=6)

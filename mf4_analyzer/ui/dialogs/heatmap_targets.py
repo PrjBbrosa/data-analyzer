@@ -56,7 +56,15 @@ class _CheckTable(QTableWidget):
         super().keyPressEvent(event)
 
 
-def _make_table(parent, headers) -> _CheckTable:
+def _make_table(parent, headers, *, fit_columns=(0,)) -> _CheckTable:
+    """Table whose columns always fit the viewport (no horizontal scroll).
+
+    ``fit_columns`` hold short values (check box, unit, Fs) and size to their
+    content; every other column shares the remaining width and elides long
+    names in place, the full text staying in the cell tooltip.  Sizing all
+    columns to content (the T4 draft) pushed the target column out of view
+    at common dialog widths.
+    """
     table = _CheckTable(0, len(headers), parent)
     table.setHorizontalHeaderLabels(headers)
     table.verticalHeader().setVisible(False)
@@ -66,10 +74,13 @@ def _make_table(parent, headers) -> _CheckTable:
     table.setTabKeyNavigation(False)
     table.setWordWrap(False)
     table.setTextElideMode(Qt.ElideMiddle)
+    table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
     header = table.horizontalHeader()
-    header.setSectionResizeMode(QHeaderView.Interactive)
-    header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-    header.setStretchLastSection(True)
+    for column in range(len(headers)):
+        header.setSectionResizeMode(
+            column,
+            QHeaderView.ResizeToContents if column in fit_columns else QHeaderView.Stretch,
+        )
     return table
 
 
@@ -122,6 +133,7 @@ class HeatmapNewTargetsDialog(QDialog):
 
         self.table = _make_table(
             self, ["选择", "来源", "信号", "单位", "Fs", "目标 View", "状态"],
+            fit_columns=(0, 3, 4),
         )
         self.table.setObjectName("heatmapDialogTable")
         root.addWidget(self.table, 1)
@@ -272,7 +284,6 @@ class HeatmapNewTargetsDialog(QDialog):
             status_item.setText(status)
             status_item.setToolTip(status)
         self.table.blockSignals(False)
-        self.table.resizeColumnsToContents()
         count = len(by_key)
         if plan is None or count == 0:
             self.lbl_summary.setText("未选择任何信号")
@@ -386,7 +397,6 @@ class HeatmapExistingTargetsDialog(QDialog):
             self.table.setItem(row_idx, 5, _text_item(row.params_text))
             self.table.setItem(row_idx, 6, _text_item(row.reason or "可计算"))
         self.table.blockSignals(False)
-        self.table.resizeColumnsToContents()
         if self._rows:
             self.table.setCurrentCell(0, 0)
 
@@ -465,11 +475,8 @@ class HeatmapRunStatusDialog(QDialog):
         self.lbl_summary.setObjectName("heatmapRunSummary")
         self.lbl_summary.setWordWrap(True)
         root.addWidget(self.lbl_summary)
-        self.table = _make_table(self, ["View", "状态", "原因"])
+        self.table = _make_table(self, ["View", "状态", "原因"], fit_columns=(1,))
         self.table.setObjectName("heatmapRunTable")
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         root.addWidget(self.table, 1)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
