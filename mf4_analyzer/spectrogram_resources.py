@@ -1,4 +1,10 @@
-"""Process-local admission for interactive FFT-vs-Time and Batch.
+"""Process-local admission for interactive analysis compute and Batch.
+
+FFT-vs-Time (GUI and Batch) admits through ``admit_compute`` /
+``admit_display``; Order and FRF admit their conservative pre-allocation
+bound through ``admit_peak``.  All of them share one in-flight ledger, so
+work running in different analysis sections is charged against the same
+opening memory snapshot.
 
 Result and display buffers already resident are reflected in the OS snapshot.
 Only work admitted but still in flight occupies the ledger.
@@ -26,8 +32,24 @@ BATCH_IMAGE_PEAK_MULTIPLE = 8
 BATCH_TABLE_PEAK_MULTIPLE = 16
 
 
+# Remaining allowance assumed when the OS memory probe fails for an
+# ``admit_peak`` caller: the same conservative figure ``admit_display`` uses.
+UNKNOWN_MEMORY_ANALYSIS_BYTES = GUI_PEAK_MULTIPLE * DEFAULT_MAX_AMPLITUDE_BYTES
+
+
 class SpectrogramDisplayBudgetError(ValueError):
     pass
+
+
+class AnalysisBudgetError(ValueError):
+    """An Order/FRF request refused before its large allocations."""
+
+    def __init__(self, user_text, *, needed=None, remaining=None, fallback=False):
+        super().__init__(user_text)
+        self.user_text = str(user_text)
+        self.needed = needed
+        self.remaining = remaining
+        self.fallback = bool(fallback)
 
 
 class _Reservation:
@@ -98,6 +120,41 @@ class SpectrogramResources:
                        output_bytes + peak_multiple * estimate.amplitude_bytes)
             hold = self._reserve(peak, remaining)
         return estimate, hold
+
+    def admit_peak(self, peak_bytes, *, label):
+        """Reserve a caller-estimated peak or refuse before allocation.
+
+        ``peak_bytes`` is the conservative bound of what the job will newly
+        allocate (inputs already held by the caller are resident and so
+        already reflected in the OS snapshot -- do not count them again).
+        ``None`` means the size could not be estimated: refused, never
+        treated as zero.  Returns a reservation whose ``release`` must run on
+        every exit path.
+        """
+        label = str(label or "分析")
+        if peak_bytes is None:
+            raise AnalysisBudgetError(f"{label}无法估算内存占用，未开始计算。")
+        if isinstance(peak_bytes, bool):
+            raise TypeError("peak_bytes must be an integer byte count")
+        needed = int(peak_bytes)
+        if needed != peak_bytes or needed < 0:
+            raise ValueError("peak_bytes must be a non-negative integer")
+        with self._lock:
+            remaining, fallback = self._remaining(UNKNOWN_MEMORY_ANALYSIS_BYTES)
+            if needed > remaining:
+                note = "（未能读取系统可用内存，按保守额度）" if fallback else ""
+                raise AnalysisBudgetError(
+                    f"{label}预计新增 {needed / MIB:.1f} MiB，"
+                    f"当前可用额度 {remaining / MIB:.1f} MiB{note}。"
+                    "请缩短时间范围、减少同时计算的通道或调整参数后重试。",
+                    needed=needed, remaining=remaining, fallback=fallback,
+                )
+            return self._reserve(needed, remaining)
+
+    def in_flight_bytes(self):
+        """Bytes admitted and not yet released (diagnostics and tests)."""
+        with self._lock:
+            return sum(hold.peak for hold in self._active)
 
     def admit_display(self, amplitude_bytes, *, db, db_cache_hit, z_auto):
         # Cached dB needs no second float64 matrix. Every replot can replace a

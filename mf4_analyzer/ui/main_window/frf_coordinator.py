@@ -70,6 +70,9 @@ class FrfCoordinator(QObject):
 
         job_service.finished.connect(self._on_job_finished)
         job_service.failed.connect(self._on_job_failed)
+        skipped = getattr(job_service, "skipped", None)
+        if skipped is not None:
+            skipped.connect(self._on_job_skipped)
 
     def request(self, candidate: Mapping) -> bool:
         """Render from cache or append one job to section ``frf``.
@@ -305,6 +308,11 @@ class FrfCoordinator(QObject):
         pending = self._take_current_pending(ctx)
         if pending is not None:
             self.failed.emit(pending, issue)
+
+    def _on_job_skipped(self, section: str, ctx, reason: str) -> None:
+        # A refusal before compute (memory budget) is a per-pair failure with
+        # an actionable reason, delivered through the same ``failed`` route.
+        self._on_job_failed(section, ctx, reason)
 
     def _take_current_pending(self, ctx):
         if not isinstance(ctx, Mapping):

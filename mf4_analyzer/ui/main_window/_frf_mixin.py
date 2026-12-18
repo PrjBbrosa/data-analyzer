@@ -11,10 +11,13 @@ from ...signal.frf import (
     FrfParams,
     FrfRequestValidationError,
     compute_frf,
+    estimate_frf_working_set,
     plan_frf_request,
 )
 from ...signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
 from ..time_xaxis import CHANNEL_MODE, CustomXAxisSpec
+from ...spectrogram_resources import AnalysisBudgetError, spectrogram_resources
+from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from .frf_coordinator import frf_compute_cache_params
 from .ultraview_coordinator import notify_ultraview_plot
@@ -729,7 +732,7 @@ class FrfMixin:
         # re-derive those four formulas here; that duplication is exactly
         # what let this preflight and the real validator drift apart.
         try:
-            plan_frf_request(
+            plan = plan_frf_request(
                 n_samples=len(input_values), fs=input_fs, params=params
             )
         except FrfRequestValidationError as exc:
@@ -783,6 +786,19 @@ class FrfMixin:
                     result.effective, time_axis=prepared['time_axis']))
             return result
 
+        working_bytes = estimate_frf_working_set(plan, n_samples=len(input_copy))
+        pair_label = f"频响 {output_key[1]}/{input_key[1]} "
+
+        def prepare():
+            # The four float64 copies above are already resident; reserve only
+            # compute_frf's working set, in the ledger shared with the other
+            # analysis sections, when this item reaches the queue head.
+            try:
+                hold = spectrogram_resources.admit_peak(working_bytes, label=pair_label)
+            except AnalysisBudgetError as refused:
+                raise AnalysisJobSkipped(refused.user_text) from refused
+            return job, hold.release
+
         return {
             "view_id": state.view_id,
             "pane_idx": idx,
@@ -798,7 +814,7 @@ class FrfMixin:
             "input_label": f"{input_fd.short_name} · {input_key[1]}",
             "output_label": f"{output_fd.short_name} · {output_key[1]}",
             "force": bool(force),
-            "job": job,
+            "job": DeferredAnalysisJob(prepare),
         }
 
     def do_frf(self, force=False):

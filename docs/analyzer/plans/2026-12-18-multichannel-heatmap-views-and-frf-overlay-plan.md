@@ -37,6 +37,13 @@
 - [ ] 对照 `signal/order_cot.py` 的角域长度、帧中心、输出阶次网格与临时数组、`signal/frf.py:plan_frf_request` 的分段及频域缓冲估算峰值。大分配前先用元数据和范围给保守边界，准确形状只能在准备中得到时按阶段复核。任何共享规划公式应从原实现提取并有一致性测试。保留原单项限制。对计数乘积、极端参数、空数据和未知大小失败路径给明确结果。
 - [ ] `DeferredAnalysisJob.prepare` 在服务所属线程执行，仅做轻量检查、预留和安全引用取得。大数组读取、转换和计算应在确认线程安全的数据路径上进行，不能从 worker 访问 Qt 或可变的 MainWindow。必须快照的数据只为队首一项取得。检查跳过、构建异常、取消、正常结束及 shutdown 的释放路径。
 
+> 实测说明（T1 执行，2026-12-18）：
+> - 任务服务：`submit`/`submit_batch` 现返回运行 ID（`batch_id`），新增 `cancel_batch(section, batch_id)`、`cancel_where(section, predicate(ctx))`、`outstanding(section, batch_id=None)` 与 `settled(section, ctx, outcome)`、`idle(section)` 信号；`cancel(section)`、`replace=True`、generation 语义不变。结算时机：业务项在取消时立即结算 `cancelled`，线程与预留在线程结束后释放（`is_running` 仍为真）。原实现里 `DeferredAnalysisJob.prepare` 抛出非 `AnalysisJobSkipped` 异常会冒出 `_start_next` 并卡住整个分区队列，现改为记日志、该项 `failed`、队列继续；`shutdown` 无条件释放在途预留，且不再广播结算信号。
+> - 目标账本：协调器侧的目标登记、阶段推进、单次终态与“只有最新一轮收起进度”落在新模块 `ui/analysis_run_ledger.py`（纯 Python）。本阶段只建能力与测试，接入时频/阶次/频响协调器留给 T3/T6，避免在还没有多目标入口时改动单项路径的进度行为。
+> - 资源：`spectrogram_resources` 新增 `admit_peak(peak_bytes, label)`、`AnalysisBudgetError`、`in_flight_bytes()`，与 `admit_compute`/`admit_display` 共用同一在途账本与开账快照，不重复扣已驻留字节；系统内存不可读时按 `UNKNOWN_MEMORY_ANALYSIS_BYTES`（与 `admit_display` 相同的 448 MiB）保守处理并在文案中注明。估算公式：`signal/order_cot.py` 提取 `cot_angle_step`/`cot_output_orders`（`compute` 改为调用它们）并新增 `cot_output_order_count`、`estimate_cot_working_set`；`signal/frf.py` 新增 `estimate_frf_working_set(plan)`（复用 `plan_frf_request`）与 `frf_pair_input_bytes`。一致性测试用 tracemalloc 实测峰值，要求估算 ≥ 实测且 ≤ 4 倍。
+> - 接线：`_build_order_job` 与 `_build_frf_candidate` 的 job 改为 `DeferredAnalysisJob`，队首准备时预留工作集、拒绝时以 `AnalysisJobSkipped` 给出所需/可用额度；阶次跳过经 `window._on_analysis_job_skipped` → `_on_order_job_skipped`（计入 outcome.skipped 或 warning toast），频响经 `FrfCoordinator._on_job_skipped` 走原 `failed` 路径。`import_limits` 的原生读取预算只在导入/准备自身的字节上限内生效，与本账本不重叠。
+> - 未完成、移交后续：阶次与频响的输入数组仍在构建时物化（阶次的对齐转速向量、频响的四份 float64 副本），排队等待项仍各持一份完整输入；服务层已保证只有队首执行 `prepare`，把物化移进 `prepare` 属于 T3（阶次显式目标快照）与 T6（频响“轻量预检与队首物化”）。
+
 验证用 `tests/test_spectrogram_resources.py`、`tests/ui/test_analysis_jobs.py`、`tests/ui/test_analysis_cache.py`、`tests/ui/test_analysis_cache_pinning.py`。新增跨区低额度测试，注入确定余量，断言拒绝发生在大数组构造之前，任务排队长度增加不增加完整副本数量，结束后在途额度归零。
 
 ## T2 · 热图目标规划与原子创建（S2、S3）

@@ -250,6 +250,37 @@ def plan_frf_request(*, n_samples: int, fs, params: FrfParams) -> FrfRequestPlan
     )
 
 
+def estimate_frf_working_set(plan: FrfRequestPlan, *, n_samples: int) -> int:
+    """Bound ``compute_frf``'s peak extra allocation for a validated plan.
+
+    ``plan`` must come from :func:`plan_frf_request` (the single source of
+    the segment/FFT shape).  The input and output vectors and both time axes
+    are assumed resident already.  Counted: time-axis validation work
+    (``diff``, the jitter temporaries and a bool mask, about three float64
+    vectors), segment starts, per-segment work vectors and window, the
+    complex expression peak, the spectral sums and every per-bin result,
+    mask and normalisation temporary.
+    """
+    if not isinstance(plan, FrfRequestPlan):
+        raise TypeError("plan must be FrfRequestPlan")
+    n = int(n_samples)
+    if n < 0:
+        raise ValueError("n_samples must be >= 0")
+    bins = int(plan.frequency_bins)
+    return (
+        3 * 8 * n + n
+        + 8 * int(plan.segments)
+        + 3 * 8 * int(plan.nperseg)
+        + int(plan.complex_temporary_bytes)
+        + 192 * bins
+    )
+
+
+def frf_pair_input_bytes(n_samples: int) -> int:
+    """Float64 copies of one prepared pair: two signals and two time axes."""
+    return 4 * 8 * int(n_samples)
+
+
 @dataclass(frozen=True)
 class FrfEffectiveFacts:
     """Numerical parameters and measured facts for one completed run."""
@@ -636,6 +667,8 @@ __all__ = [
     "FrfSpectralOverflow",
     "RELATIVE_DENOMINATOR_EPS_FACTOR",
     "compute_frf",
+    "estimate_frf_working_set",
+    "frf_pair_input_bytes",
     "get_frf_window",
     "magnitude_db",
     "magnitude_linear",

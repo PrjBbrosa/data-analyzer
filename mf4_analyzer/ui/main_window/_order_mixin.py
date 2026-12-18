@@ -21,6 +21,8 @@ from ...signal.order import order_facts_from_result
 from ...signal.spectrogram import SpectrogramAnalyzer
 from ..pg_canvas.heatmap_canvas import DEFAULT_HEATMAP_INTERP
 from ...qt_analysis_shared import amplitude_mode_is_db
+from ...spectrogram_resources import AnalysisBudgetError, spectrogram_resources
+from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..compute_feedback import ComputeOutcome
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ._sentinel import _INSPECTOR_TIME_RANGE
@@ -32,6 +34,28 @@ from ._state_holders import (
     widget_raster_metrics,
 )
 from .ultraview_coordinator import notify_ultraview_plot
+
+
+def _order_working_set(sig, rpm, t, params):
+    """Conservative COT bound from resident inputs, or ``None`` if unknowable.
+
+    ``max|rpm| * duration`` bounds the real revolutions (the integral of
+    ``|rpm|``) from above without allocating a length-``n`` temporary.
+    """
+    from ...signal.order_cot import estimate_cot_working_set
+
+    rpm_arr = np.asarray(rpm)
+    t_arr = np.asarray(t)
+    if rpm_arr.size == 0 or t_arr.size == 0:
+        return None
+    peak_rpm = max(float(np.max(rpm_arr)), -float(np.min(rpm_arr)))
+    duration = float(t_arr[-1]) - float(t_arr[0])
+    if not (np.isfinite(peak_rpm) and np.isfinite(duration)) or duration < 0:
+        return None
+    return estimate_cot_working_set(
+        len(sig), revolutions=peak_rpm / 60.0 * duration,
+        duration_s=duration, params=params,
+    )
 
 
 class OrderMixin:
@@ -775,7 +799,24 @@ class OrderMixin:
                 result.effective = replace(result.effective, time_axis=_time_facts)
             return result
 
-        return job, ctx
+        def prepare(_sig=sig, _rpm=rpm, _t=t_arr, _p=p, _ch=ch):
+            # Runs when this item reaches its section's queue head.  Inputs
+            # are already held by this closure (resident), so only the COT
+            # working set is reserved, against the ledger shared with
+            # FFT-vs-Time and FRF.
+            bound = _order_working_set(_sig, _rpm, _t, _p)
+            if bound is None:
+                # Non-finite or empty inputs: COT's own validation refuses
+                # them before any large allocation, with the precise reason.
+                return job, None
+            try:
+                hold = spectrogram_resources.admit_peak(
+                    bound.peak_bytes, label=f"阶次 {_ch} ")
+            except AnalysisBudgetError as refused:
+                raise AnalysisJobSkipped(refused.user_text) from refused
+            return job, hold.release
+
+        return DeferredAnalysisJob(prepare), ctx
 
     def _order_label_resolution(self, source, order_params):
         """Resolve this render's dB reference (spec §15 C3, Task 7): each
@@ -1254,7 +1295,11 @@ class OrderMixin:
         if binding.stale:
             ctx.mark_effective_facts_stale()
 
-    def _on_order_job_failed(self, _ctx, message):
+    def _on_order_job_skipped(self, ctx, reason):
+        """An expected refusal (memory budget, prepare check) for one pane."""
+        self._on_order_job_failed(ctx, reason, refused=True)
+
+    def _on_order_job_failed(self, _ctx, message, *, refused=False):
         # A single pane's failure must not abort the service FIFO batch.
         #
         # V8 minor: use the non-modal ``toast`` (symmetric with
@@ -1283,9 +1328,12 @@ class OrderMixin:
         msg = str(message)
         outcome = getattr(self, '_order_outcome', None)
         if outcome is not None:
-            outcome.failed += 1
+            if refused:
+                outcome.skipped.append(msg)
+            else:
+                outcome.failed += 1
         else:
-            self.toast(msg, "error")
+            self.toast(msg, "warning" if refused else "error")
         self.statusBar.showMessage(f"阶次分析错误: {msg}")
 
     def _on_order_job_progress(self, done, total):

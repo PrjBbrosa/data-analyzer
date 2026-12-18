@@ -57,6 +57,78 @@ class COTParams:
         _validate_weighting(self.weighting)
 
 
+def cot_angle_step(params: COTParams) -> float:
+    """Uniform angle-grid spacing in rad (one ``samples_per_rev`` sample)."""
+    return 2.0 * np.pi / params.samples_per_rev
+
+
+def cot_output_orders(params: COTParams) -> np.ndarray:
+    """User-facing order grid ``order_res .. max_order`` used by ``compute``."""
+    return np.arange(params.order_res,
+                     params.max_order + params.order_res * 0.5,
+                     params.order_res)
+
+
+def cot_output_order_count(params: COTParams) -> int:
+    """``len(cot_output_orders(params))`` without allocating the grid.
+
+    Mirrors NumPy's ``arange`` length rule ``ceil((stop - start) / step)``
+    so an extreme ``order_res`` is sized (and refused) before allocation.
+    """
+    stop = params.max_order + params.order_res * 0.5
+    return max(0, int(np.ceil((stop - params.order_res) / params.order_res)))
+
+
+@dataclass(frozen=True)
+class COTWorkingSet:
+    """Conservative pre-compute memory bound for one ``compute`` call.
+
+    ``angle_samples`` and ``orders`` follow ``compute`` exactly when
+    ``revolutions`` is exact; with ``revolutions`` from ``max|rpm| * duration``
+    they are upper bounds.  ``frames`` is always an upper bound (the real
+    count depends on the angle-domain time map).
+    """
+
+    n_samples: int
+    angle_samples: int
+    frames: int
+    orders: int
+    amplitude_bytes: int
+    peak_bytes: int
+
+
+def estimate_cot_working_set(n_samples: int, *, revolutions: float,
+                             duration_s: float, params: COTParams) -> COTWorkingSet:
+    """Bound ``COTOrderAnalyzer.compute``'s peak extra allocation.
+
+    Inputs are assumed resident already (the caller holds them).  Counted:
+    up to six length-``n`` float64 work vectors alive together (``abs_rpm``,
+    ``omega``, ``dt``, ``theta`` and the trapezoid temporaries), four
+    angle-domain float64 vectors, the float64 amplitude matrix and per-frame
+    FFT scratch.  Pure integer arithmetic: no array is allocated here.
+    """
+    n = int(n_samples)
+    if n < 0:
+        raise ValueError("n_samples must be >= 0")
+    revs = float(revolutions)
+    duration = float(duration_s)
+    if not np.isfinite(revs) or revs < 0 or not np.isfinite(duration) or duration < 0:
+        raise ValueError("revolutions and duration must be finite and >= 0")
+    # len(arange(0, theta_max, dtheta)) == ceil(theta_max / dtheta)
+    angle = int(np.ceil(revs * params.samples_per_rev)) if revs > 0 else 0
+    nfft = int(params.nfft)
+    max_points = max(angle - nfft + 1, 1)
+    frames = max_points + 1
+    step = float(params.time_res)
+    if np.isfinite(step) and step > 0.0:
+        frames = min(frames, int(np.floor(duration / step)) + 1)
+    frames = max(frames, 1)
+    orders = cot_output_order_count(params)
+    amplitude = frames * orders * 8
+    peak = 8 * (6 * n + 4 * angle) + amplitude + 64 * nfft + 64 * frames + 16 * orders
+    return COTWorkingSet(n, angle, frames, orders, amplitude, peak)
+
+
 @dataclass
 class COTResult:
     times: np.ndarray             # frame center times in seconds
@@ -108,7 +180,7 @@ class COTOrderAnalyzer:
             )
 
         # uniform angle grid
-        dtheta = 2.0 * np.pi / params.samples_per_rev
+        dtheta = cot_angle_step(params)
         theta_uniform = np.arange(0.0, theta_max, dtheta)
         if len(theta_uniform) < params.nfft:
             raise ValueError(
@@ -198,9 +270,7 @@ class COTOrderAnalyzer:
         raw_orders = np.arange(nfft // 2 + 1) * (params.samples_per_rev / nfft)
 
         # user-facing order grid (dropping below first raw order, capped at max_order)
-        out_orders = np.arange(params.order_res,
-                               params.max_order + params.order_res * 0.5,
-                               params.order_res)
+        out_orders = cot_output_orders(params)
         amp_matrix = np.zeros((n_frames, len(out_orders)), dtype=float)
 
         def _check_cancel():

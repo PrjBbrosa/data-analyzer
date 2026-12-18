@@ -1404,6 +1404,14 @@ class MainWindow(
         if callable(finisher):
             QTimer.singleShot(0, finisher)
 
+    def _on_analysis_job_skipped(self, section, ctx, reason):
+        # FFT-vs-Time and FRF receive skips through their coordinators.
+        if section == 'order':
+            self._on_order_job_skipped(ctx, reason)
+        finisher = getattr(self, "_finish_analysis_restore_if_idle", None)
+        if callable(finisher):
+            QTimer.singleShot(0, finisher)
+
     def _on_analysis_job_progress(self, section, done, total):
         if section == 'fft_time':
             self._on_fft_time_job_progress(done, total)
@@ -1438,6 +1446,7 @@ class MainWindow(
         # --- New-module wiring ---
         self._analysis_jobs.finished.connect(self._on_analysis_job_finished)
         self._analysis_jobs.failed.connect(self._on_analysis_job_failed)
+        self._analysis_jobs.skipped.connect(self._on_analysis_job_skipped)
         self._analysis_jobs.progress.connect(self._on_analysis_job_progress)
         self._fft_time_coordinator.render_requested.connect(
             self._on_fft_time_render_requested
