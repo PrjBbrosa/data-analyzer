@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TraceLab · 桌面交互对照</title>
+<link rel="icon" href="data:,">
+<style>
+:root{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#182e47;background:#eef3f8;--ink:#182e47;--line:#d1dde8;--muted:#506880;--blue:#195bc2;--soft:#eaf3ff;--bad:#a33918;--good:#00745e}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}body{font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit;border:1px solid #afc1d3;background:white;border-radius:6px;padding:5px 12px}
+button,select,summary{cursor:pointer}button:hover:not(:disabled){background:#edf5ff;border-color:#5490cd}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #609aef;outline-offset:2px}
+input{min-width:0;width:100%}input[aria-invalid=true]{border-color:var(--bad);color:var(--bad)}
+[hidden]{display:none!important}
+header{background:#142f4c;color:white}
+.wrap{max-width:1280px;margin:auto;padding:0 clamp(14px,4vw,54px)}
+.line,nav,.pair,.choices,.file{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.line,.file{justify-content:space-between}
+header .line{padding-top:17px;padding-bottom:15px}
+.brand{font-size:20px;font-weight:650;letter-spacing:-.5px;display:flex;align-items:center;gap:10px}
+.brand svg{width:38px;height:26px}
+.brand span{font-size:15px;font-weight:450;border-left:1px solid #64819d;padding-left:14px;margin-left:6px;letter-spacing:0}
+header small{color:#d0dfed}
+nav{gap:clamp(14px,3vw,40px)}
+nav button{position:relative;color:#c6d7e9;border:0;background:none;padding:9px 0 13px;font-size:15px;border-radius:0}
+nav button[aria-current=true]{color:white;font-weight:650;border-bottom:3px solid #71d6c3;padding-bottom:10px}
+nav button:hover:not(:disabled){color:white;background:none;border-color:#71d6c3}
+.intro{margin:30px 0 20px}
+h1{font-size:clamp(23px,2.6vw,32px);letter-spacing:-.035em;line-height:1.3;margin-bottom:7px}
+p,small{color:var(--muted)}
+#reset{font-size:14px}
+#tools{margin-bottom:18px}
+#tools button[aria-pressed=true],.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+#tools button[aria-pressed=true]:hover,.primary:hover:not(:disabled){background:#104a9e}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:stretch}
+article{min-width:0;border:1px solid #bfcede;border-radius:10px;background:white;overflow:hidden;display:flex;flex-direction:column}
+h2{font-size:17px;display:flex;align-items:center;gap:12px;line-height:1.5}
+h2 span{font-weight:500;font-size:13px;letter-spacing:.03em;color:#50647a;background:#e8edf3;padding:3px 9px;border-radius:5px;white-space:nowrap}
+#after h2 span{color:#006450;background:#d8f3ec}
+article>div{padding:17px 20px}
+article .surface{flex:1;border-top:1px solid var(--line);background:#f7f9fc;padding:15px 20px;font-size:14px}
+.note{font-size:14px;border-top:1px solid var(--line);color:#384f67}
+.note b{color:var(--bad)}#after .note b{color:var(--good)}
+.plot{margin:10px 0 12px;background:white;border:1px solid var(--line);border-radius:5px;padding:10px 12px 6px}
+.plot svg{width:100%;height:122px;display:block}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:#637890}
+.plot .line{font-size:12px}
+.legend{display:inline-flex;align-items:center;gap:5px}
+.legend:before{content:"";width:16px;height:2px;background:var(--blue)}
+.rows{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label,.field{display:flex;align-items:center;justify-content:space-between;gap:5px;white-space:nowrap}
+label input,.box{width:76px;text-align:right;background:white;padding:4px 9px;border:1px solid #b8cada;border-radius:5px}
+.box{display:inline-block}
+.status{min-height:40px;padding:8px 0;color:var(--muted);font-size:13px}
+.bad{color:var(--bad)}.ok{color:var(--good)}
+.subtle{font-size:13px;color:var(--muted)}
+.foot{border-top:1px solid #c5d3e0;margin:24px 0 0;padding:15px 0 32px;display:flex;align-items:baseline;gap:14px;font-size:13px}
+.foot strong{white-space:nowrap}
+.row{display:grid;grid-template-columns:32px minmax(90px,1fr) 44px;align-items:center;background:#dcebff;min-height:32px;border-bottom:1px solid white;padding:0 4px}
+.row input{width:16px;height:16px;accent-color:var(--blue);cursor:pointer;margin:auto}
+.row button{display:grid;place-items:center;padding:0;border:none;background:none;height:28px}
+.row svg{width:18px;height:18px}
+.channel{margin:10px 0}.surface input[type=search]{height:30px}.currentSearch{display:flex;align-items:center;color:#657687;background:white;padding:0 10px;height:30px;border:1px solid #b5c7d9;border-radius:6px}
+.file{padding:10px 0;border-bottom:1px solid var(--line)}
+.file:last-child{border-bottom:0}
+.notice{background:white;border:1px solid var(--line);border-radius:6px;padding:14px;margin:10px 0}
+.notice p{margin:5px 0 12px}
+.bar{min-height:44px;display:flex;gap:8px;align-items:center}
+.bar button{height:28px;min-width:44px;display:grid;place-items:center;padding:0 6px}
+.bar button[aria-pressed=true]{background:#daeaff;border-color:#618ec3;color:#144a96}
+.bar .split{display:flex}
+.split button:first-child{border-radius:5px 0 0 5px}
+.split button:last-child{min-width:0;width:24px;border-left:0;border-radius:0 5px 5px 0}
+.split.old button{height:24px}.split.old button:last-child{width:20px}
+.bar .panel{min-width:0;width:28px;padding:0}.bar .panel.old{width:22px;height:22px}
+.bar svg{width:16px;height:16px}
+.bar .modes{display:flex;align-items:center;gap:3px;flex-wrap:wrap}
+.bar.mode{flex-wrap:wrap}
+#tools label input{width:72px}
+@media(max-width:1000px){article .surface,article>div{padding:14px}.compare{gap:12px}.rows{grid-template-columns:1fr}.row{font-size:13px}}
+@media(max-width:780px){.compare{grid-template-columns:1fr}header small{display:none}nav{gap:5px 19px}nav button{font-size:14px}.intro{margin:20px 0 14px}.foot{display:block}.foot p{margin-top:6px}.bar{gap:5px}.brand span{font-size:14px}.plot svg{height:96px}.choices{gap:6px}button{padding:5px 9px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+ <div class="line"><div class="brand"><svg viewBox="0 0 40 28" aria-hidden="true"><path d="M1 15H9L14 4L19 24L25 9L29 15H39" stroke="#71d6c3" stroke-width="2.7" fill="none" stroke-linejoin="round"/></svg>TraceLab <span>桌面交互对照</span></div><small>设计演示　｜　基线 865b10f4</small></div>
+ <nav aria-label="操作场景"></nav>
+</div></header>
+<main class="wrap">
+ <div class="intro line"><div><h1></h1><p id="tip"></p></div><button id="reset">重置本场景</button></div>
+ <div id="tools" class="choices"></div>
+ <div class="compare"><article id="before"></article><article id="after"></article></div>
+ <div class="foot"><strong id="ix"></strong><p id="criteria"></p></div>
+ <p class="subtle" style="padding-bottom:24px">现状按源码和离屏探针重绘，目标为拟议行为。波形、文件与任务均为示意。页面不读取本地数据，也不代表原生界面或性能验收。</p>
+</main>
+<script>
+const $=s=>document.querySelector(s)
+const scenes=[
+ ['fft','参数与结果','重叠率改成 75%，图中用的是哪个值？','试试 75 和越界的 99。目标区可直接键入，按 Enter 提交、Esc 放弃，也可直接点计算。','IX-03 / IX-04','用 1,024 点、NFFT 512 的线性平均作对照。50% 对应 3 段，75% 对应 5 段。普通 FFT 同步执行，后台取消另用 FRF 验收。1% 的计算偏差已单列 FFT-OVL-01，尚未修复。',fft],
+ ['channels','通道选择','多选后，点一个勾会影响几路？','三行已高亮，第二路已勾但隐藏。试点复选框、眼睛，或在目标区搜索「转向」后按 Enter，再按空格。','IX-02','名称只选行，眼睛只控制显隐。这里固定三行选区，右侧按钮展开演示右键命令。实际操作先应用筛选，排除筛掉的行并保留重绘风险确认。',channels],
+ ['import','导入恢复','第二个文件失败，第三个还能继续吗？','模拟把三个文件导入 View A。左侧确认错误，右侧展开失败详情或直接重试。','IX-01','普通读错汇总到原任务区域。重试重新预检并绑定原目标，原目标已删除就暂停。需要选择 DBC、授权或处理未保存工作的对话框保留。',imports],
+ ['toolbar','按钮与窄窗','缩窄后，当前模式还看得清吗？','切换宽度，点选不同模式。试点「打开」主区与箭头，观察各自的落点。','IX-06','这里截取工具栏局部。模式按钮仍可直达，切换后当前名称跟随。只补命中不足或文字裁切的位置。尺寸来自离屏样本，实窗需另测。',toolbar],
+ ['return','切回时域','切页后，第一下缩放落在哪张图？','选择不同的旧帧条件，再切换模式和缩放。左侧解释现有取图路径，右侧展示目标处理。','IX-05','路径示意不模拟真实耗时。目标就绪后仅处理一次输入，未就绪保留原保护。应比较整段等待、最长阻塞与最后有效目标，单独缩短动画不算收益。',back]
+]
+function surface(side,title,html,note){
+ $(side?'#after':'#before').innerHTML='<div><h2><span>'+(side?'目标':'现状')+'</span>'+title+'</h2></div><div class="surface">'+html+'</div><div class="note">'+note+'</div>'
+}
+function plot(time=false,lines=[true],zoom=1){
+ let paths='',grid=''
+ for(let x=0;x<=480;x+=60)grid+='M'+x+' 0v120'
+ for(let y=0;y<=120;y+=30)grid+='M0 '+y+'h480'
+ lines.forEach((on,k)=>{
+  if(!on)return
+  let d=''
+  for(let i=0;i<=480;i++){
+   const t=i/zoom, bump=(at,w)=>Math.exp(-(((t-at)/w)**2))
+   const v=time?60+(k-1)*15+(17+13*Math.sin(t*.032+k))*Math.sin(t*(.14+.013*k)+k)+3*Math.sin(1.7*t):
+    113-4*Math.abs(Math.sin(t*2.43)*Math.cos(t*.277))-98*bump(120,3)-43*bump(240,4)-19*bump(360,5)-9*bump(75,10)
+   d+=(i?'L':'M')+i+' '+v.toFixed(2)
+  }
+  paths+='<path stroke="'+['#185dc2','#00927c','#bb5b20'][k]+'" stroke-width="1.65" vector-effect="non-scaling-stroke" d="'+d+'"/>'
+ })
+ let labels=time?['0.256','0.512','0.768','1.024','1.279 s']:['0','125','250','375','500 Hz']
+ if(zoom===2)labels=time?['0.256','0.384','0.512','0.640','0.768 s']:['0','62.5','125','187.5','250 Hz']
+ return '<div class="plot"><div class="line"><span class="legend">'+(time?'时域波形':'幅值谱')+'</span><span class="subtle">'+(time?lines.filter(Boolean).length+' 路可见':'主峰 125 Hz')+'</span></div><svg viewBox="0 0 480 120" preserveAspectRatio="none" fill="none" aria-hidden="true"><path stroke="#dfe8ef" d="'+grid+'"/>'+paths+'</svg><div class="axis">'+labels.map(x=>'<span>'+x+'</span>').join('')+'</div></div>'
+}
+function fft(){
+ $('#tools').innerHTML='<span class="subtle">重放输入</span><button id="valid">75 + Enter</button><button id="invalid">99 + Enter</button>'
+ surface(0,'每输入一位就更新参数','<div class="line"><strong>频谱　/　View A</strong><small>线性平均　NFFT 512</small></div>'+plot()+
+ '<div class="rows"><div class="field">重叠 <span class="box">50 %</span></div><div class="field">重叠率 <span class="box" id="oldVal"></span></div></div><div class="status" id="oldLog"></div><div class="subtle">「重叠」保留在 View 和预设里，不参与分段计算。</div>','<b>离屏复现</b>　键入 75 会先发布 7。试试 99，字段只会留下 9%。')
+ surface(1,'提交后再更新参数','<div class="line"><strong>频谱　/　View A</strong><small>线性平均　NFFT 512</small></div>'+plot()+
+ '<div class="line"><label>重叠率 <input id="value" inputmode="numeric" autocomplete="off" aria-describedby="feedback"> %</label><span id="applied" class="subtle"></span></div><div class="status" id="feedback" role="status"></div><div class="line"><span id="count" class="subtle"></span><button class="primary" id="compute">计算 FFT</button></div>','<b>预期</b>　非法值留在原处。改参后仍能核对图中已应用值。')
+ let saved=50,applied=50,n=0,dirty=false
+ const v=$('#value'),msg=$('#feedback')
+ function display(s,err=false){
+  msg.textContent=s; msg.className='status '+(err?'bad':'ok')
+  v.setAttribute('aria-invalid',err)
+  $('#count').textContent='参数提交 '+n+' 次'
+  $('#applied').textContent='图中已应用 '+applied+'%'
+ }
+ function status(){display(saved===applied?'参数与图中结果一致':'参数已修改，图中为上次结果')}
+ function commit(){
+  if(!/^\d+$/.test(v.value)||Number(v.value)>95){display('请输入 0–95 的整数，原结果保留',true);return false}
+  if(dirty&&saved!==Number(v.value)){saved=Number(v.value);n++}
+  dirty=false;v.value=saved;status();return true
+ }
+ v.oninput=()=>{dirty=true;display('正在编辑，尚未提交')}
+ v.onblur=commit
+ v.onkeydown=e=>{
+  if(e.isComposing)return
+  if(e.key==='Enter')commit()
+  if(e.key==='Escape'){v.value=saved;dirty=false;status()}
+ }
+ $('#compute').onclick=()=>{
+  if(!commit()){v.focus();return}
+  applied=saved; display(saved===1?'目标按 1% 计算，现有缺陷仍待修复':'结果已更新，已应用 '+saved+'%')
+ }
+ function replay(bad){
+  $('#oldVal').textContent=bad?'9 %':'75 %'
+  $('#oldLog').innerHTML=bad?'<span class="bad">输入 99　参数变化 9 → 9</span>':'输入 75　参数变化 7 → 75 → 75'
+  saved=applied=50;n=0;dirty=true;v.value=bad?'99':'75';commit()
+ }
+ $('#valid').onclick=()=>replay(false);$('#invalid').onclick=()=>replay(true);replay(false)
+}
+function channels(){
+ const names=['转向角 A','转向力矩 B','电机转速 C']
+ for(const side of [0,1]){
+  const state=[1,2,0]
+  surface(side,side?'单点只改一路':'单点触发批量确认','<div class="line"><strong>时域　/　View A</strong><small>已选中 3 行</small></div><div class="chart"></div><div class="channel" role="group" aria-label="时域多选通道" tabindex="0"></div><div class="choices actions"></div><div role="status" class="status"></div>',side?'<b>预期</b>　混合时空格补齐显示，全部可见时空格取消勾选。':'<b>当前行为</b>　勾选已选行会询问是否整组操作。')
+  const root=$(side?'#after':'#before'), tree=root.querySelector('.channel'),actions=root.querySelector('.actions')
+  tree.innerHTML=names.map((name,i)=>'<div class="row"><input aria-label="勾选'+name+'" type="checkbox"><span>'+name+'</span><button aria-label="切换'+name+'显隐"></button></div>').join('')
+  const boxes=[...tree.querySelectorAll('input')],eyes=[...tree.querySelectorAll('button')]
+  if(!side)tree.insertAdjacentHTML('beforebegin','<div class="currentSearch">搜索通道…（左侧固定三行）</div>')
+  let members=[0,1,2]
+  if(side){
+   tree.insertAdjacentHTML('beforebegin','<input type="search" aria-label="搜索目标通道" placeholder="搜索通道，试试「转向」">')
+   const search=root.querySelector('input[type=search]')
+   search.oninput=()=>{
+    members=names.map((_,i)=>i).filter(i=>names[i].toLowerCase().includes(search.value.trim().toLowerCase()))
+    Array.from(tree.children).forEach((r,i)=>r.hidden=!members.includes(i))
+    draw(members.length?'批量操作只影响匹配的 '+members.length+' 行':'无匹配通道，清空搜索可恢复')
+   }
+   search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)tree.focus()}
+  }
+  function draw(msg){
+   root.querySelector('.chart').innerHTML=plot(true,state.map(s=>s===1))
+   boxes.forEach((b,i)=>{
+    b.checked=!!state[i];b.disabled=false;eyes[i].disabled=!state[i]
+    eyes[i].innerHTML=state[i]?'<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" fill="none"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3"/>'+(state[i]===2?'<path d="M2 2L22 22"/>':'')+'</svg>':'—'
+   })
+   root.querySelector('.status').textContent=msg
+   if(side){
+    const show=members.filter(i=>state[i]!==1).length,remove=members.filter(i=>state[i]).length
+    actions.innerHTML='<button>显示所选 '+show+' 路</button><button>取消勾选 '+remove+' 路</button>'
+    actions.firstChild.disabled=!show;actions.lastChild.disabled=!remove
+    actions.firstChild.onclick=()=>batch(1);actions.lastChild.onclick=()=>batch(0)
+   }else actions.innerHTML=''
+  }
+  function batch(on){if(!members.length)return;members.forEach(i=>state[i]=on);draw((on?'已显示 ':'已取消勾选 ')+members.length+' 路');tree.focus()}
+  tree.onkeydown=e=>{
+   if(side&&e.key===' '&&e.target.tagName!=='BUTTON'&&!e.isComposing){
+    e.preventDefault();if(!e.repeat)batch(members.every(i=>state[i]===1)?0:1)
+   }
+  }
+  tree.oncontextmenu=e=>{if(side){e.preventDefault();actions.querySelector('button:not(:disabled)')?.focus()}}
+  boxes.forEach((b,i)=>{
+   b.onchange=()=>{
+    const on=+b.checked
+    if(side){state[i]=on;draw('只改动了'+names[i]);return}
+    draw('请先确认批量操作')
+    boxes.concat(eyes).forEach(el=>el.disabled=true)
+    actions.innerHTML='<button>'+(on?'全部勾选并显示':'全部取消勾选')+'</button><button>取消操作</button>'
+    actions.firstChild.onclick=()=>batch(on);actions.lastChild.onclick=()=>draw('已取消，状态不变')
+    actions.lastChild.focus()
+   }
+   eyes[i].onclick=()=>{state[i]=state[i]===1?2:1;draw('只切换了'+names[i]+'的显隐')}
+  })
+  draw(side?'列表获得焦点后可按空格':'试点第三路复选框')
+ }
+}
+function imports(){
+ for(const side of [0,1]){
+  surface(side,side?'先完成可继续的文件':'遇到读错，等待确认','<div class="line"><strong>导入文件</strong><small>目标　View A</small></div><div class="list"></div><div class="notice" role="status"></div>',side?'<b>预期</b>　失败文件没有卡片，也能从本批结果重试。':'<b>当前路径</b>　逐文件消息框中断批次，结束后仅有汇总。')
+  const root=$(side?'#after':'#before'),box=root.querySelector('.notice')
+  function files(done,fixed=false){
+   root.querySelector('.list').innerHTML=['基线.csv','试验_02.csv','复测.csv'].map((f,i)=>{
+    const err=i===1&&!fixed,waiting=i===2&&!done
+    return '<div class="file"><span>'+f+'</span><span class="'+(err?'bad':waiting?'subtle':'ok')+'">'+(err?'读取失败':waiting?'等待中':'已加入 View A')+'</span></div>'
+   }).join('')
+  }
+  files(side)
+  if(!side){
+   box.innerHTML='<strong>打开失败</strong><p>试验_02.csv 无法读取，请检查文件权限。</p><button>确定</button>'
+   box.querySelector('button').onclick=()=>{files(true);box.textContent='已加载 2 个文件，1 个文件导入失败'}
+  }else{
+   box.innerHTML='<strong>已打开 2 个文件，1 个失败</strong><details><summary>查看详情</summary><p>试验_02.csv 无读取权限。恢复权限后重试。</p></details><button class="primary">重试失败项</button>'
+   box.querySelector('button').onclick=()=>{files(true,true);box.textContent='模拟权限已恢复，重新预检后仅补入试验_02.csv。View A 共 3 个文件。'}
+  }
+ }
+}
+const modes=['时域','频谱','时频','阶次','频响']
+function icon(i){
+ const d=['M1 9h3l3-6 4 12 3-6h5','M2 16V8m5 8V3m5 13V6m5 10v-5','M1 4h9M4 9h14M8 14h8','M2 16L15 3M8 16l9-9M2 9l6-6','M1 14h5Q10 -6 13 14h6','M2 3h16v14H2zM8 3v14'][i]
+ return '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="'+d+'" stroke="currentColor" stroke-width="2" fill="none"/></svg>'
+}
+function toolbar(){
+ $('#tools').innerHTML='<button>窄窗</button><button>常规宽度</button>'
+ let focus=1,narrow=true
+ for(const side of [0,1]){
+  surface(side,side?'保留当前名称与五个入口':'窄窗收为纯图标','<strong>文件与面板入口</strong><div class="bar"><button aria-label="左面板" class="panel '+(side?'':'old')+'">'+icon(5)+'</button><div class="split '+(side?'':'old')+'"><button class="primary">打开</button><button class="primary" aria-label="最近文件">⌄</button></div></div><div class="subtle">'+(side?'面板 28 × 28　箭头 24 × 28':'面板 22 × 22　箭头 20 × 24')+'</div><div class="notice"><strong>分析模式</strong><div class="bar mode"><div class="modes"></div></div></div><div role="status" class="status"></div>',side?'<b>预期</b>　先压缩辅助信息，只有实窗放不下才评估溢出菜单。':'<b>现状</b>　选中指示保留，紧凑模式中所有文字都隐藏。')
+  const root=$(side?'#after':'#before')
+  root.querySelectorAll('.bar button').forEach((b,i)=>b.onclick=()=>{root.querySelector('.status').textContent=['切换左面板','打开文件选择器','展开最近文件'][i]+'（落点示意）'})
+  root.querySelector('.modes').innerHTML=modes.map(m=>'<button title="'+m+'" aria-label="'+m+'"></button>').join('')
+  root.querySelectorAll('.modes button').forEach((b,i)=>b.onclick=()=>{focus=i;draw()})
+ }
+ function draw(){
+  $('#tools').firstChild.setAttribute('aria-pressed',narrow)
+  $('#tools').lastChild.setAttribute('aria-pressed',!narrow)
+  document.querySelectorAll('.modes').forEach((group,side)=>{
+   group.querySelectorAll('button').forEach((b,i)=>{
+    b.innerHTML=!narrow||side&&i===focus?modes[i]:icon(i)
+    b.setAttribute('aria-pressed',i===focus)
+   })
+   group.closest('article').querySelector('.status').textContent='当前模式为'+modes[focus]+'，试试 Tab 键。'
+  })
+ }
+ $('#tools').firstChild.onclick=()=>{narrow=true;draw()}
+ $('#tools').lastChild.onclick=()=>{narrow=false;draw()};draw()
+}
+function back(){
+ $('#tools').innerHTML='<label>旧画面 <select><option>需要重新取图</option><option>已有匹配帧</option><option>快速转向</option></select></label><button id="time">回时域</button><button id="freq">进频谱</button><button id="zoom">缩放当前图</button>'
+ let time=false,z=[1,1]
+ function draw(){
+  const k=$('select').selectedIndex
+  for(const side of [0,1]){
+   const detail=side?['只更新导航，跳过额外整图取样','沿用匹配帧过渡','直接落到最后有效目标'][k]:['旧页预览或转场取图可能同步阻塞','已有过渡控制器与目标就绪检查','已有中途接续和失效保护'][k]
+   surface(side,side?'优先交还图面操作':'检查取图和绘制成本','<div class="line"><strong>'+(time?'时域　/　View A':'频谱　/　View B')+'</strong><small>倍率 '+z[+time]+'×</small></div>'+plot(time,time?[true,true,true]:[true],z[+time])+'<div class="status" role="status">'+detail+'</div>',side?'<b>预期</b>　两页各自保留倍率。缩放只作用于当前就绪图面一次。':'<b>已有能力</b>　应保留 View 恢复。仅在实测出现停顿时优化。')
+  }
+ }
+ $('select').onchange=draw;$('#time').onclick=()=>{time=true;draw()};$('#freq').onclick=()=>{time=false;draw()}
+ $('#zoom').onclick=()=>{z[+time]=3-z[+time];draw()};draw()
+}
+$('nav').innerHTML=scenes.map(s=>'<button>'+s[1]+'</button>').join('')
+function load(){
+ const scene=scenes.find(s=>s[0]===location.hash.slice(1))||scenes[0]
+ $('nav').querySelectorAll('button').forEach((b,i)=>b.setAttribute('aria-current',scenes[i]===scene))
+ $('h1').textContent=scene[2];$('#tip').textContent=scene[3];$('#ix').textContent=scene[4];$('#criteria').textContent=scene[5]
+ $('#tools').replaceChildren();scene[6]()
+}
+$('nav').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{location.hash=scenes[i][0]})
+window.onhashchange=load;$('#reset').onclick=load;load()
+</script>
+</body>
+</html>
