@@ -30,7 +30,8 @@ Rule: Keep viewport bounds, tick values, and tick text as separate concerns.
 The current phase table is: Shift-wheel selects an adjacent nice step and rounds
 the lower bound to its nearest multiple; cursor anchoring is bounded by half a
 division; plain-wheel pan moves one aligned division; repin is a no-op for an
-aligned nice range; initial/box/density framing may use `_frame_to_nice()`; and
+aligned nice range. Initial and box framing may use `_frame_to_nice()`.
+Density edits must preserve even arbitrary manual bounds.
 `PgLineCanvas` applies one delivered cursor fraction to every time-preview axis.
 Derive truthful labels from `per_div`, measure gutter/plot geometry, and dispatch
 only vertical wheel components into Y behavior. Any future phase-policy change
