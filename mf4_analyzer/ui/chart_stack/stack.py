@@ -94,6 +94,8 @@ class ChartStack(QWidget):
     plot_mode_changed = pyqtSignal(str)
     cursor_mode_changed = pyqtSignal(str)
     analysis_cursor_mode_changed = pyqtSignal(str, object, str)
+    # (canvas, {"hidden": (...), "focus": key|None}) from an FRF legend.
+    frf_pair_display_changed = pyqtSignal(object, object)
     annotation_enabled_changed = pyqtSignal(str, bool)
     image_copied = pyqtSignal(str)  # legacy status text signal
     image_captured = pyqtSignal(QPixmap)  # final pixmap for MainWindow publishing
@@ -575,6 +577,10 @@ class ChartStack(QWidget):
         if canvas is not None and hasattr(canvas, 'frf_cursor_facts'):
             canvas.frf_cursor_facts.connect(
                 partial(self._on_frf_cursor_facts, source=canvas)
+            )
+        if canvas is not None and hasattr(canvas, 'pair_display_changed'):
+            canvas.pair_display_changed.connect(
+                partial(self.frf_pair_display_changed.emit, canvas)
             )
         if (
             canvas is not None

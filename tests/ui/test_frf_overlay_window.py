@@ -1,0 +1,142 @@
+"""T7: the window draws a multi-output pane's applied group as one overlay.
+
+Spec S6.1/S6.5: pairs in selection order (not completion order), colors by
+selection index, failed pairs only as status, the user's legend actions are
+display preferences that never compute, and the facts card follows the
+current output.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from mf4_analyzer.ui.frf_overlay_model import frf_pair_color
+from mf4_analyzer.ui.main_window import MainWindow
+from tests._helpers import multichannel_fixtures as fx
+
+H_IN = ("hammer", "Hammer_Force")
+H_2F = ("hammer", "resp_2f")
+H_HALF = ("hammer", "resp_half")
+H_DELAY = ("hammer", "resp_delay")
+GROUP = (H_2F, H_HALF, H_DELAY)
+
+
+@pytest.fixture
+def frf_win(qtbot):
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.resize(1400, 900)
+    window.files.clear()
+    case = fx.frf_broadband_case()
+    fx.register_series_file(window, "hammer", [case.input, *case.outputs.values()])
+    window.toolbar._set_mode("frf")
+    manager = window.analysis_managers["frf"]
+    state = manager.get(manager.active)
+    state.attached_file_ids = ["hammer"]
+    window._refresh_analysis_candidates("frf")
+    return window, state
+
+
+def _select(win, state, outputs):
+    pane = state.panes[0]
+    pane.input_source = H_IN
+    pane.set_output_sources(list(outputs))
+    win._apply_frf_sources(state, pane_idx=0)
+    return pane
+
+
+def _compute(win, qtbot, *, submits=True):
+    # ``do_frf`` reports whether a worker was submitted (False on all-hit).
+    assert win.do_frf() is submits
+    qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy("frf"), timeout=10000)
+    qtbot.wait(5)
+
+
+def test_group_result_is_drawn_as_one_ordered_overlay(frf_win, qtbot):
+    win, state = frf_win
+    pane = _select(win, state, GROUP)
+    _compute(win, qtbot)
+
+    canvas = win.chart_stack.page_frf.pane_canvas(0)
+    assert canvas.overlay_mode() is True
+    assert canvas.pair_outputs() == GROUP
+    assert canvas.drawn_pairs() == tuple((H_IN, output) for output in GROUP)
+    keys = win.frf_bound_pair_keys(pane)
+    for index, key in enumerate(keys):
+        result = win.analysis_caches["frf"].get(key)
+        slot = canvas._slots[index]
+        positive = result.frequencies[result.frequencies > 0]
+        np.testing.assert_array_equal(slot.magnitude.xData, positive)
+        assert canvas._pair_draws[index].color == frf_pair_color(index)
+    status, _detail = canvas.overlay_status()
+    assert status == "已完成 3/3"
+    assert not canvas._legend.isHidden()
+    assert "Hammer_Force" in canvas._legend.lbl_input.text()
+
+
+def test_cache_hits_merge_into_one_redraw(frf_win, qtbot, monkeypatch):
+    win, state = frf_win
+    _select(win, state, GROUP)
+    _compute(win, qtbot)
+    canvas = win.chart_stack.page_frf.pane_canvas(0)
+    calls = []
+    original = canvas.set_results
+    monkeypatch.setattr(
+        canvas, "set_results",
+        lambda *args, **kwargs: (calls.append(1), original(*args, **kwargs))[1],
+    )
+    _compute(win, qtbot, submits=False)   # all three pairs are cache hits
+    assert len(calls) == 1
+    assert canvas.pair_outputs() == GROUP
+
+
+def test_a_failed_pair_is_status_only_and_keeps_the_others_colors(frf_win, qtbot):
+    win, state = frf_win
+    short = fx.frf_noncompliant_outputs(fx.frf_broadband_case())["one_segment"]
+    fx.register_series_file(win, "short", [short])
+    state.attached_file_ids = ["hammer", "short"]
+    win._refresh_analysis_candidates("frf")
+    bad = ("hammer", "missing_channel")
+    pane = _select(win, state, (H_2F, bad, H_DELAY))
+    _compute(win, qtbot)
+
+    canvas = win.chart_stack.page_frf.pane_canvas(0)
+    assert canvas.pair_outputs() == (H_2F, H_DELAY)
+    # Colors are by selection index: the failed second output does not
+    # shift the third output's color.
+    assert canvas._pair_draws[1].color == frf_pair_color(2)
+    status, detail = canvas.overlay_status()
+    assert status.startswith("已完成 2/3") and "1 对未完成" in status
+    assert "missing_channel" in detail
+    assert win.frf_bound_pair_keys(pane)
+
+
+def test_legend_actions_persist_display_preferences_without_computing(frf_win, qtbot):
+    win, state = frf_win
+    pane = _select(win, state, GROUP)
+    _compute(win, qtbot)
+    canvas = win.chart_stack.page_frf.pane_canvas(0)
+    submitted = []
+    win._analysis_jobs.submit_batch = lambda *a, **k: submitted.append(a) or 1
+    win._analysis_jobs.submit = lambda *a, **k: submitted.append(a) or 1
+    revision = pane.request_revision
+    binding = pane.result_binding
+
+    canvas._legend.focus_requested.emit(H_HALF)
+    canvas._legend.visibility_toggled.emit(H_DELAY, False)
+
+    assert pane.frf_focus_output == H_HALF
+    assert pane.frf_hidden_outputs == (H_DELAY,)
+    assert submitted == []
+    assert pane.request_revision == revision
+    assert pane.result_binding is binding and not binding.stale
+    # The facts card now describes the current output.
+    focus_key = win.frf_bound_pair_keys(pane)[1]
+    focus_result = win.analysis_caches["frf"].get(focus_key)
+    assert canvas.focus_result() is focus_result
+    assert f"{focus_result.effective.segments}" in win.inspector.frf_ctx.effective_facts_text()
+
+    # Re-rendering the View restores the saved display intent.
+    win._render_frf_view_from_cache(state)
+    assert canvas.focus_output() == H_HALF
+    assert canvas.hidden_outputs() == (H_DELAY,)

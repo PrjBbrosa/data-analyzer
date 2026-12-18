@@ -38,6 +38,7 @@ from .empty_hint import EmptyHintOverlay
 from .analysis_axes import _apply_axis_tick_density, _tick_counts_to_density, _visual_padded_bounds
 from .context_menu import redesign_pg_context_menu
 from .frf_plot_host import FrfStackedPlotHost
+from .frf_legend import FrfLegendRow, FrfPairLegend
 from .quality import (
     _BACKSTOP_BLACKLIST_MAX,
     _BACKSTOP_EPOCH_PROPERTY,
@@ -64,6 +65,13 @@ from mf4_analyzer.ui.cursor_display_model import (
 )
 from mf4_analyzer.ui.view_overlay_state import normalize_cursor_placement
 from mf4_analyzer.ui.pinned_cursor_state import PinnedCursorBinding
+from mf4_analyzer.ui.frf_overlay_model import (
+    FrfPairEntry,
+    normalize_key,
+    normalize_pair,
+    validate_frf_entries,
+    validate_frf_result_arrays,
+)
 from mf4_analyzer.ui.ultraview_capture_facts import (
     analysis_idle_timer_is_busy,
     build_capture_facts,
@@ -151,6 +159,161 @@ def _finite_singleton_mask(x_values, y_values) -> np.ndarray:
     return finite & ~left & ~right
 
 
+class _FrfCurveSlot:
+    """The ten plot items that draw ONE pair across the three rows.
+
+    Slot 0 is built with the canvas and keeps the historical attribute
+    names (``_magnitude_curve`` ...); a multi-output result borrows further
+    slots from a pool that only grows to the largest pair count seen, so a
+    redraw never adds plot items or signal connections.
+    """
+
+    ROW_NAMES = (
+        "magnitude", "magnitude_low", "phase", "phase_low",
+        "magnitude_low_points", "phase_low_points",
+        "magnitude_singletons", "phase_singletons",
+        "coherence_singletons", "coherence",
+    )
+    __slots__ = ROW_NAMES + ("color_key", "visible", "fade")
+
+    def __init__(self, plots, response_color, coherence_color, *,
+                 singleton_brushes=None):
+        magnitude_plot, phase_plot, coherence_plot = plots
+        normal_pen = pg.mkPen(response_color, width=1.6)
+        # Preblend the old alpha-70 blue onto FrfStackedPlotHost's white
+        # surface (also used by captures). Opaque ink lets pyqtgraph use its
+        # fast drawLines path while interactive AA is off; translucent wide
+        # strokes forced drawPath even on every cursor-only repaint.
+        faded_pen = pg.mkPen(
+            preblend(response_color, PLOT_COLORS["PLOT_BG"], 70), width=1.4
+        )
+        coherence_pen = pg.mkPen(coherence_color, width=1.5)
+        if singleton_brushes is None:
+            singleton_brushes = (
+                pg.mkBrush(response_color), pg.mkBrush(coherence_color),
+            )
+        response_brush, coherence_brush = singleton_brushes
+        # AA-OFF at construction (spec 2026-08-15 §3.4): a freshly built FRF
+        # used to paint its first frame antialiased from inside the call that
+        # created it, which is how a 2k-bin noisy result charged 527 ms to a
+        # View switch. AA now lands on the discrete timer, after the gate has
+        # seen the real geometry.
+        self.magnitude = magnitude_plot.plot(
+            [], [], pen=normal_pen, connect="finite", antialias=False
+        )
+        self.magnitude_low = magnitude_plot.plot(
+            [], [], pen=faded_pen, connect="finite", antialias=False,
+        )
+        self.phase = phase_plot.plot(
+            [], [], pen=normal_pen, connect="finite", antialias=False
+        )
+        self.phase_low = phase_plot.plot(
+            [], [], pen=faded_pen, connect="finite", antialias=False,
+        )
+        # The pale base includes every finite bin. Keep trusted runs above it
+        # without changing their z-order relative to axes and other overlays.
+        self.magnitude_low.stackBefore(self.magnitude)
+        self.phase_low.stackBefore(self.phase)
+        self.magnitude_low_points = magnitude_plot.plot(
+            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
+            symbolBrush=pg.mkBrush(faded_pen.color()),
+        )
+        self.phase_low_points = phase_plot.plot(
+            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
+            symbolBrush=pg.mkBrush(faded_pen.color()),
+        )
+        self.magnitude_singletons = magnitude_plot.plot(
+            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
+            symbolBrush=response_brush,
+        )
+        self.phase_singletons = phase_plot.plot(
+            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
+            symbolBrush=response_brush,
+        )
+        self.coherence_singletons = coherence_plot.plot(
+            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
+            symbolBrush=coherence_brush,
+        )
+        self.coherence = coherence_plot.plot(
+            [], [], pen=coherence_pen, connect="finite", antialias=False
+        )
+        self.color_key = None
+        self.visible = True
+        self.fade = True
+
+    def items(self):
+        return tuple(getattr(self, name) for name in self.ROW_NAMES)
+
+    def interactive_curves(self):
+        return (
+            self.magnitude, self.magnitude_low, self.phase, self.phase_low,
+            self.coherence,
+        )
+
+    def recolor(self, response_color, coherence_color, *, points=True) -> None:
+        faded = preblend(response_color, PLOT_COLORS["PLOT_BG"], 70)
+        for curve in (self.magnitude, self.phase):
+            curve.setPen(recolor_pen(curve.opts["pen"], response_color))
+        for curve in (self.magnitude_low, self.phase_low):
+            curve.setPen(recolor_pen(curve.opts["pen"], faded))
+        self.coherence.setPen(recolor_pen(self.coherence.opts["pen"], coherence_color))
+        if points:
+            for item in (self.magnitude_low_points, self.phase_low_points):
+                item.setSymbolBrush(pg.mkBrush(faded))
+            for item in (self.magnitude_singletons, self.phase_singletons):
+                item.setSymbolBrush(pg.mkBrush(response_color))
+            self.coherence_singletons.setSymbolBrush(pg.mkBrush(coherence_color))
+
+    def set_z(self, z: float) -> None:
+        for item in self.items():
+            item.setZValue(float(z))
+
+    def apply_visibility(self) -> None:
+        shown = bool(self.visible)
+        faded = shown and bool(self.fade)
+        for item in (
+            self.magnitude, self.phase, self.coherence,
+            self.magnitude_singletons, self.phase_singletons,
+            self.coherence_singletons,
+        ):
+            item.setVisible(shown)
+        for item in (
+            self.magnitude_low, self.phase_low,
+            self.magnitude_low_points, self.phase_low_points,
+        ):
+            item.setVisible(faded)
+
+    def clear(self) -> None:
+        for item in self.items():
+            item.setData([], [])
+
+
+class _PairDraw:
+    """Display arrays of one accepted pair (presentation only)."""
+
+    __slots__ = (
+        "pair", "output", "result", "context", "color", "detail", "label",
+        "frequencies", "magnitude", "phase", "coherence",
+    )
+
+    def __init__(self, *, pair, result, context, color="", detail="", label=""):
+        self.pair = pair
+        self.output = None if pair is None else pair[1]
+        self.result = result
+        self.context = dict(context or {})
+        self.color = str(color or "")
+        self.detail = str(detail or "")
+        self.label = str(label or "")
+        empty = np.empty(0, dtype=float)
+        self.frequencies = empty
+        self.magnitude = empty
+        self.phase = empty
+        self.coherence = empty
+
+    def valid_mask(self):
+        return np.isfinite(self.frequencies) & np.isfinite(self.magnitude)
+
+
 class _AxisShim:
     __slots__ = ("view_box",)
 
@@ -201,6 +364,10 @@ class PgFrfCanvas(QWidget):
     # chart_stack.cards attach the reader-facing quality dot to an FRF card,
     # exactly as it already does for the time-domain and FFT canvases.
     quality_status_changed = pyqtSignal(object)
+    # User display intent for a multi-output pane: ``{"hidden": (...),
+    # "focus": output_key | None}``.  Emitted only for legend / curve-hit
+    # actions, never for an automatic focus fallback, and never computes.
+    pair_display_changed = pyqtSignal(object)
     # A presentation transition may retire its cover only after this canvas'
     # GraphicsView has naturally painted the requested final content.  This is
     # deliberately separate from AA settlement and layout_geometry_changed.
@@ -227,6 +394,12 @@ class PgFrfCanvas(QWidget):
 
         self._plot_host = FrfStackedPlotHost(self)
         self._glw = self._plot_host.widget
+        # Multi-output legend strip: above the plots, never over them.
+        self._legend = FrfPairLegend(self)
+        self._legend.hide()
+        self._legend.visibility_toggled.connect(self._on_legend_visibility)
+        self._legend.focus_requested.connect(self._on_legend_focus)
+        layout.addWidget(self._legend)
         layout.addWidget(self._glw)
 
         self._plot_magnitude, self._plot_phase, self._plot_coherence = self._plot_host.plots
@@ -238,60 +411,40 @@ class PgFrfCanvas(QWidget):
         self._plot_coherence.setLabel("left", "Coherence")
         self._plot_coherence.setYRange(0.0, 1.0, padding=0)
         self._plot_coherence.vb.enableAutoRange(axis="y", enable=False)
-        response_color = display_data_color(FRF_RESPONSE_COLOR)
-        normal_pen = pg.mkPen(response_color, width=1.6)
-        # Preblend the old alpha-70 blue onto FrfStackedPlotHost's white
-        # surface (also used by captures). Opaque ink lets pyqtgraph use its
-        # fast drawLines path while interactive AA is off; translucent wide
-        # strokes forced drawPath even on every cursor-only repaint.
-        faded_pen = pg.mkPen(
-            preblend(response_color, PLOT_COLORS["PLOT_BG"], 70), width=1.4
-        )
-        coherence_pen = pg.mkPen(display_data_color(FRF_COHERENCE_COLOR), width=1.5)
-        # AA-OFF at construction (spec 2026-08-15 §3.4): a freshly built FRF
-        # used to paint its first frame antialiased from inside the call that
-        # created it, which is how a 2k-bin noisy result charged 527 ms to a
-        # View switch. AA now lands on the discrete timer below, after the
-        # gate has seen the real geometry.
-        self._magnitude_curve = self._plot_magnitude.plot(
-            [], [], pen=normal_pen, connect="finite", antialias=False
-        )
-        self._magnitude_low_curve = self._plot_magnitude.plot(
-            [], [], pen=faded_pen, connect="finite", antialias=False,
-        )
-        self._phase_curve = self._plot_phase.plot(
-            [], [], pen=normal_pen, connect="finite", antialias=False
-        )
-        self._phase_low_curve = self._plot_phase.plot(
-            [], [], pen=faded_pen, connect="finite", antialias=False,
-        )
-        # The pale base includes every finite bin. Keep trusted runs above it
-        # without changing their z-order relative to axes and other overlays.
-        self._magnitude_low_curve.stackBefore(self._magnitude_curve)
-        self._phase_low_curve.stackBefore(self._phase_curve)
-        self._magnitude_low_points = self._plot_magnitude.plot(
-            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
-            symbolBrush=pg.mkBrush(faded_pen.color()),
-        )
-        self._phase_low_points = self._plot_phase.plot(
-            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
-            symbolBrush=pg.mkBrush(faded_pen.color()),
-        )
-        self._magnitude_singleton_points = self._plot_magnitude.plot(
-            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
-            symbolBrush=pg.mkBrush(23, 105, 224, 255),
-        )
-        self._phase_singleton_points = self._plot_phase.plot(
-            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
-            symbolBrush=pg.mkBrush(23, 105, 224, 255),
-        )
-        self._coherence_singleton_points = self._plot_coherence.plot(
-            [], [], pen=None, symbol="o", symbolSize=4.5, symbolPen=None,
-            symbolBrush=pg.mkBrush(15, 159, 131, 255),
-        )
-        self._coherence_curve = self._plot_coherence.plot(
-            [], [], pen=coherence_pen, connect="finite", antialias=False
-        )
+        # Slot 0 keeps the historical single-pair colors and the literal
+        # singleton brushes; further slots come from ``_slot`` on demand.
+        self._slots = [_FrfCurveSlot(
+            self.plots,
+            display_data_color(FRF_RESPONSE_COLOR),
+            display_data_color(FRF_COHERENCE_COLOR),
+            singleton_brushes=(
+                pg.mkBrush(23, 105, 224, 255), pg.mkBrush(15, 159, 131, 255),
+            ),
+        )]
+        self._slots[0].color_key = "legacy"
+        slot = self._slots[0]
+        self._magnitude_curve = slot.magnitude
+        self._magnitude_low_curve = slot.magnitude_low
+        self._phase_curve = slot.phase
+        self._phase_low_curve = slot.phase_low
+        self._magnitude_low_points = slot.magnitude_low_points
+        self._phase_low_points = slot.phase_low_points
+        self._magnitude_singleton_points = slot.magnitude_singletons
+        self._phase_singleton_points = slot.phase_singletons
+        self._coherence_singleton_points = slot.coherence_singletons
+        self._coherence_curve = slot.coherence
+        # Multi-output overlay state (plan T7).  ``_pair_draws`` is in the
+        # pane's selection order; ``_draw_*`` below always mirror the
+        # effective focus pair so the single-pair readout, remark and range
+        # code keeps one meaning.
+        self._overlay = False
+        self._pair_draws = []
+        self._hidden_outputs = frozenset()
+        self._user_focus_output = None
+        self._focus_output = None
+        self._overlay_input_text = ""
+        self._overlay_status = ("", "")
+        self._pair_display_revision = 0
         # Keep the settled FRF curves crisp, but do not rasterize five
         # full-length AA curves on every interactive zoom frame.  This mirrors
         # the FFT canvas policy: AA drops immediately, then comes back after a
@@ -431,13 +584,19 @@ class PgFrfCanvas(QWidget):
 
     def refresh_theme(self):
         self._plot_host.refresh_theme()
-        response = display_data_color(FRF_RESPONSE_COLOR)
-        faded = preblend(response, PLOT_COLORS["PLOT_BG"], 70)
-        for curve in (self._magnitude_curve, self._phase_curve):
-            curve.setPen(recolor_pen(curve.opts["pen"], response))
-        for curve in (self._magnitude_low_curve, self._phase_low_curve):
-            curve.setPen(recolor_pen(curve.opts["pen"], faded))
-        recolor_curve(self._coherence_curve, stored=FRF_COHERENCE_COLOR)
+        if self._overlay:
+            for slot in self._slots:
+                slot.color_key = None
+            self._recolor_overlay_slots()
+        else:
+            response = display_data_color(FRF_RESPONSE_COLOR)
+            faded = preblend(response, PLOT_COLORS["PLOT_BG"], 70)
+            for curve in (self._magnitude_curve, self._phase_curve):
+                curve.setPen(recolor_pen(curve.opts["pen"], response))
+            for curve in (self._magnitude_low_curve, self._phase_low_curve):
+                curve.setPen(recolor_pen(curve.opts["pen"], faded))
+            recolor_curve(self._coherence_curve, stored=FRF_COHERENCE_COLOR)
+        self._legend.refresh_theme()
         recolor_lines((self._threshold_line,), "PLOT_THRESHOLD_LINE")
         recolor_frequency_cursors(self)
         self._empty_hint.refresh_theme()
@@ -462,13 +621,11 @@ class PgFrfCanvas(QWidget):
         return lines
 
     def _interactive_curves(self):
-        return (
-            self._magnitude_curve,
-            self._magnitude_low_curve,
-            self._phase_curve,
-            self._phase_low_curve,
-            self._coherence_curve,
-        )
+        """Every pooled slot's strokes; hidden ones simply are not judged."""
+        curves = []
+        for slot in self._slots:
+            curves.extend(slot.interactive_curves())
+        return tuple(curves)
 
     @staticmethod
     def _set_curve_aa(curve, on) -> None:
@@ -496,12 +653,19 @@ class PgFrfCanvas(QWidget):
         full-length stroke per row and must be counted — their ink is real
         ink. The scatter overlays are not: they mark isolated bins only.
         """
+        # Multi-output: every visible pair's strokes are summed into the same
+        # three rows -- the cost of an overlay is the ink of ALL its curves.
+        # Hidden pairs are skipped by the isVisible() check in the walk.
         return (
-            (self._plot_magnitude,
-             (self._magnitude_curve, self._magnitude_low_curve)),
-            (self._plot_phase,
-             (self._phase_curve, self._phase_low_curve)),
-            (self._plot_coherence, (self._coherence_curve,)),
+            (self._plot_magnitude, tuple(
+                curve for slot in self._slots
+                for curve in (slot.magnitude, slot.magnitude_low)
+            )),
+            (self._plot_phase, tuple(
+                curve for slot in self._slots
+                for curve in (slot.phase, slot.phase_low)
+            )),
+            (self._plot_coherence, tuple(slot.coherence for slot in self._slots)),
         )
 
     def _frf_draw_totals(self):
@@ -646,7 +810,7 @@ class PgFrfCanvas(QWidget):
             return None
         params = self._display_params
         return (
-            int(self._draw_frequencies.size),
+            self._drawn_bin_signature(),
             tuple(spans),
             tuple(heights),
             width,
@@ -1120,7 +1284,7 @@ class PgFrfCanvas(QWidget):
 
     def quality_status(self):
         """Return the ``{state, tooltip}`` dict consumed by the quality dot."""
-        if self._result is None or not self._draw_frequencies.size:
+        if self._result is None or not self._has_drawn_bins():
             return {
                 "state": "idle",
                 "tooltip": "无曲线",
@@ -1229,24 +1393,66 @@ class PgFrfCanvas(QWidget):
         self.set_state("stale")
 
     def set_result(self, result, display_params=None, context=None) -> None:
+        """Single-pair adapter: the historical one-result entry point."""
+        validate_frf_result_arrays(result)
+        context = dict(context or {})
+        pair = normalize_pair((context.get("input_source"), context.get("output_source")))
+        draw = _PairDraw(pair=pair, result=result, context=context)
+        self._accept_draws([draw], display_params, overlay=False)
+
+    def set_results(self, entries, display_params=None, *, focus_output=None,
+                    hidden_outputs=(), input_text="", status_text="",
+                    status_detail="") -> None:
+        """Ordered multi-output entry point (plan T7, spec S6).
+
+        ``entries`` are :class:`FrfPairEntry` in the pane's selection order.
+        Every entry is validated (dimensions, equal length within the entry,
+        unique outputs) BEFORE anything on screen changes; different pairs
+        may have different grids and lengths.  ``focus_output`` /
+        ``hidden_outputs`` are the user's saved display intent; an invalid
+        or hidden focus falls back to the first visible pair without being
+        reported as a user choice.
+        """
+        checked = validate_frf_entries(entries)
+        draws = [
+            _PairDraw(
+                pair=entry.pair, result=entry.result, context=entry.context,
+                color=entry.color, detail=entry.detail, label=entry.label,
+            )
+            for entry in checked
+        ]
+        outputs = {draw.output for draw in draws}
+        self._hidden_outputs = frozenset(
+            key for key in map(normalize_key, hidden_outputs or ())
+            if key is not None and key in outputs
+        )
+        self._user_focus_output = normalize_key(focus_output)
+        self._overlay_input_text = str(input_text or "")
+        self._overlay_status = (str(status_text or ""), str(status_detail or ""))
+        self._accept_draws(draws, display_params, overlay=True)
+
+    def _accept_draws(self, draws, display_params, *, overlay) -> None:
         from ._shared import notify_content_replacement
 
         notify_content_replacement(self)
-        frequencies = np.asarray(result.frequencies, dtype=np.float64)
-        transfer = np.asarray(result.transfer, dtype=np.complex128)
-        coherence = np.asarray(result.coherence, dtype=np.float64)
-        if frequencies.ndim != 1 or transfer.ndim != 1 or coherence.ndim != 1:
-            raise ValueError("FRF result arrays must be one-dimensional")
-        if not (frequencies.size == transfer.size == coherence.size):
-            raise ValueError("FRF result arrays must have equal length")
         self._note_presentation_content_invalidated()
         self._cancel_presentation_paint_ack()
         self._cursor_data_revision += 1
         # Point labels include panel values, so a new calculation must
         # re-snap Y. Intent stays; Qt items are a projection.
         self._drop_remark_projection()
-        self._result = result
-        self._context = dict(context or {})
+        self._overlay = bool(overlay)
+        if not self._overlay:
+            self._hidden_outputs = frozenset()
+            self._user_focus_output = None
+            self._overlay_input_text = ""
+            self._overlay_status = ("", "")
+        self._pair_draws = list(draws)
+        self._normalize_hidden_outputs()
+        self._pair_display_revision += 1
+        focus = self._resolve_focus_draw()
+        self._result = focus.result
+        self._context = dict(focus.context)
         if display_params:
             self._display_params.update(
                 self._normalise_display_params(dict(display_params))
@@ -1255,6 +1461,7 @@ class PgFrfCanvas(QWidget):
         self._hide_frequency_cursor_items()
         self.clear_empty_hint()
         self._render_result()
+        self._sync_legend()
         # Spec §3.4 step 1: the caller returns after a cheap non-AA frame; the
         # gate and (if it allows one) the AA frame land on the next event turn.
         self.arm_discrete_aa()
@@ -1300,31 +1507,33 @@ class PgFrfCanvas(QWidget):
         return dict(self._display_params)
 
     def _render_result(self) -> None:
-        result = self._result
-        if result is None:
+        if self._result is None or not self._pair_draws:
             return
-        frequencies = np.asarray(result.frequencies, dtype=np.float64)
-        transfer = np.asarray(result.transfer, dtype=np.complex128)
-        coherence = np.asarray(result.coherence, dtype=np.float64)
         log_frequency = str(self._display_params["frequency_scale"]).lower() == "log"
-        mask = frequencies > 0 if log_frequency else np.ones(frequencies.shape, dtype=bool)
-        self._draw_frequencies = frequencies[mask].copy()
-        draw_transfer = transfer[mask]
-        self._draw_coherence = coherence[mask].copy()
-
-        if str(self._display_params["magnitude_scale"]).lower() == "db":
-            magnitude = magnitude_db(draw_transfer)
+        db = str(self._display_params["magnitude_scale"]).lower() == "db"
+        unwrapped = str(self._display_params["phase_mode"]).lower() == "unwrapped"
+        for draw in self._pair_draws:
+            # Each pair on its OWN grid: never index one pair by another's
+            # bins, never fill its invalid bins.
+            frequencies, transfer, coherence = validate_frf_result_arrays(draw.result)
+            mask = frequencies > 0 if log_frequency else np.ones(frequencies.shape, dtype=bool)
+            draw.frequencies = frequencies[mask].copy()
+            draw_transfer = transfer[mask]
+            draw.coherence = coherence[mask].copy()
+            draw.magnitude = (
+                magnitude_db(draw_transfer) if db else magnitude_linear(draw_transfer)
+            )
+            draw.phase = (
+                phase_unwrapped_deg(draw_transfer) if unwrapped
+                else phase_wrapped_deg(draw_transfer)
+            )
+        self._mirror_focus_arrays()
+        if db:
             self._plot_magnitude.setLabel("left", "Magnitude (dB)")
         else:
-            magnitude = magnitude_linear(draw_transfer)
             self._plot_magnitude.setLabel(
-                "left", f"Magnitude ({self._ratio_unit_label()})"
+                "left", f"Magnitude ({self._magnitude_axis_unit()})"
             )
-        self._draw_magnitude = magnitude
-        if str(self._display_params["phase_mode"]).lower() == "unwrapped":
-            self._draw_phase = phase_unwrapped_deg(draw_transfer)
-        else:
-            self._draw_phase = phase_wrapped_deg(draw_transfer)
 
         for plot in self.plots:
             plot.setLogMode(x=log_frequency, y=False)
@@ -1333,8 +1542,266 @@ class PgFrfCanvas(QWidget):
         self._apply_curve_data()
         self._plot_coherence.setYRange(0.0, 1.0, padding=0)
         self._plot_coherence.vb.enableAutoRange(axis="y", enable=False)
-        if self._draw_frequencies.size:
+        if self._has_drawn_bins():
             self.reset_view_to_data_extents()
+
+    # -- multi-output overlay ------------------------------------------------
+
+    def _visible_draws(self):
+        return [
+            draw for draw in self._pair_draws
+            if not (self._overlay and draw.output in self._hidden_outputs)
+        ]
+
+    def _has_drawn_bins(self) -> bool:
+        return any(draw.frequencies.size for draw in self._visible_draws())
+
+    def _drawn_bin_signature(self):
+        if not self._overlay:
+            return int(self._draw_frequencies.size)
+        return tuple(
+            (draw.output, int(draw.frequencies.size)) for draw in self._visible_draws()
+        )
+
+    def _normalize_hidden_outputs(self) -> None:
+        """At least one pair stays visible; the first is shown again."""
+        if not self._overlay or not self._pair_draws:
+            self._hidden_outputs = frozenset()
+            return
+        outputs = [draw.output for draw in self._pair_draws]
+        hidden = frozenset(key for key in self._hidden_outputs if key in outputs)
+        if len(hidden) >= len(outputs):
+            hidden = hidden - {outputs[0]}
+        self._hidden_outputs = hidden
+
+    def _resolve_focus_draw(self):
+        """User focus if visible, else the first visible pair (S6.1)."""
+        visible = self._visible_draws() or self._pair_draws
+        chosen = next(
+            (draw for draw in visible if draw.output == self._user_focus_output),
+            visible[0],
+        )
+        self._focus_output = chosen.output
+        return chosen
+
+    def _focus_draw(self):
+        for draw in self._pair_draws:
+            if draw.output == self._focus_output:
+                return draw
+        return self._pair_draws[0] if self._pair_draws else None
+
+    def _mirror_focus_arrays(self) -> None:
+        draw = self._resolve_focus_draw()
+        self._result = draw.result
+        self._context = dict(draw.context)
+        self._draw_frequencies = draw.frequencies
+        self._draw_magnitude = draw.magnitude
+        self._draw_phase = draw.phase
+        self._draw_coherence = draw.coherence
+
+    def _magnitude_axis_unit(self) -> str:
+        """Linear magnitude unit.  An overlay never claims an unverified unit."""
+        if not self._overlay:
+            return self._ratio_unit_label()
+        labels = set()
+        for draw in self._visible_draws():
+            output_unit = str(draw.context.get("output_unit") or "").strip()
+            input_unit = str(draw.context.get("input_unit") or "").strip()
+            if not output_unit or not input_unit:
+                return "单位未核实"
+            labels.add("1" if output_unit == input_unit else f"{output_unit}/{input_unit}")
+        if len(labels) == 1:
+            return labels.pop()
+        return "单位不一致" if labels else "ratio"
+
+    def _slot(self, index: int) -> _FrfCurveSlot:
+        while len(self._slots) <= index:
+            self._slots.append(_FrfCurveSlot(
+                self.plots, display_data_color(FRF_RESPONSE_COLOR),
+                display_data_color(FRF_COHERENCE_COLOR),
+            ))
+        return self._slots[index]
+
+    def _recolor_overlay_slots(self) -> None:
+        for index, draw in enumerate(self._pair_draws):
+            slot = self._slot(index)
+            key = (draw.color, PLOT_COLORS["PLOT_BG"])
+            if slot.color_key == key:
+                continue
+            color = display_data_color(draw.color or FRF_RESPONSE_COLOR)
+            # Same color for a pair in all three panels (spec S6.1).
+            slot.recolor(color, color)
+            slot.color_key = key
+
+    def _restore_legacy_slot_colors(self) -> None:
+        slot = self._slots[0]
+        if slot.color_key == "legacy":
+            return
+        response = display_data_color(FRF_RESPONSE_COLOR)
+        slot.recolor(response, display_data_color(FRF_COHERENCE_COLOR), points=False)
+        for item in (slot.magnitude_low_points, slot.phase_low_points):
+            item.setSymbolBrush(pg.mkBrush(preblend(response, PLOT_COLORS["PLOT_BG"], 70)))
+        slot.magnitude_singletons.setSymbolBrush(pg.mkBrush(23, 105, 224, 255))
+        slot.phase_singletons.setSymbolBrush(pg.mkBrush(23, 105, 224, 255))
+        slot.coherence_singletons.setSymbolBrush(pg.mkBrush(15, 159, 131, 255))
+        slot.color_key = "legacy"
+
+    def _apply_slot_z(self) -> None:
+        for index, slot in enumerate(self._slots):
+            draw = self._pair_draws[index] if index < len(self._pair_draws) else None
+            focus = draw is not None and draw.output == self._focus_output
+            slot.set_z(1.0 if focus else 0.0)
+
+    def _sync_legend(self) -> None:
+        if not self._overlay:
+            self._legend.hide()
+            return
+        rows = tuple(
+            FrfLegendRow(
+                key=draw.output,
+                label=draw.label or str(draw.output[1]),
+                color=draw.color or FRF_RESPONSE_COLOR,
+                tooltip=draw.detail or draw.label,
+            )
+            for draw in self._pair_draws
+        )
+        status_text, status_detail = self._overlay_status
+        self._legend.set_pairs(
+            rows, focus=self._focus_output, hidden=self._hidden_outputs,
+            input_text=self._overlay_input_text,
+            status_text=status_text, status_detail=status_detail,
+        )
+        self._legend.show()
+
+    def set_overlay_status(self, status_text="", status_detail="") -> None:
+        """Round status beside the legend (k/N done, failures, last result)."""
+        self._overlay_status = (str(status_text or ""), str(status_detail or ""))
+        if self._overlay:
+            self._sync_legend()
+
+    def overlay_status(self) -> tuple[str, str]:
+        return self._overlay_status
+
+    def overlay_mode(self) -> bool:
+        return bool(self._overlay)
+
+    def pair_outputs(self) -> tuple:
+        """Outputs of the drawn pairs, in selection order."""
+        return tuple(draw.output for draw in self._pair_draws)
+
+    def drawn_pairs(self) -> tuple:
+        return tuple(draw.pair for draw in self._pair_draws)
+
+    def hidden_outputs(self) -> tuple:
+        return tuple(draw.output for draw in self._pair_draws
+                     if draw.output in self._hidden_outputs)
+
+    def focus_output(self):
+        return self._focus_output if self._overlay else None
+
+    def frf_overlay_signature(self):
+        """What the overlay shows: pairs in order, hidden set, focus, revision.
+
+        Display-only identity for captures (T8): it changes with visibility
+        and focus but never asks for a recompute.
+        """
+        if not self._overlay:
+            return None
+        return (
+            tuple(draw.pair for draw in self._pair_draws),
+            self.hidden_outputs(),
+            self._focus_output,
+            int(self._pair_display_revision),
+        )
+
+    def set_output_visible(self, output_key, visible, *, user=True) -> bool:
+        """Show/hide one pair in all three panels; never recomputes."""
+        if not self._overlay:
+            return False
+        key = normalize_key(output_key)
+        if key is None or key not in self.pair_outputs():
+            return False
+        hidden = set(self._hidden_outputs)
+        if visible:
+            hidden.discard(key)
+        else:
+            if len(self._pair_draws) - len(hidden | {key}) < 1:
+                # At least one pair stays visible (S6.1): refuse, resync.
+                self._sync_legend()
+                return False
+            hidden.add(key)
+        if frozenset(hidden) == self._hidden_outputs:
+            return False
+        self._hidden_outputs = frozenset(hidden)
+        self._after_pair_display_change(user=user)
+        return True
+
+    def set_focus_output(self, output_key, *, user=True) -> bool:
+        """Make one visible pair the current output; never recomputes."""
+        if not self._overlay:
+            return False
+        key = normalize_key(output_key)
+        visible = {draw.output for draw in self._visible_draws()}
+        if key is None or key not in visible:
+            return False
+        if key == self._focus_output and key == self._user_focus_output:
+            return False
+        self._user_focus_output = key
+        self._after_pair_display_change(user=user)
+        return True
+
+    def _after_pair_display_change(self, *, user) -> None:
+        self._note_presentation_content_invalidated()
+        self._cancel_presentation_paint_ack()
+        self._cursor_data_revision += 1
+        self._pair_display_revision += 1
+        self._drop_remark_projection()
+        self._mirror_focus_arrays()
+        self._apply_slot_visibility()
+        self._apply_slot_z()
+        if not str(self._display_params["magnitude_scale"]).lower() == "db":
+            self._plot_magnitude.setLabel(
+                "left", f"Magnitude ({self._magnitude_axis_unit()})"
+            )
+        self._sync_legend()
+        # A different set of visible strokes is a different picture for the
+        # AA gate (ink of all visible curves) and for the backstop key.
+        self.arm_discrete_aa()
+        self._project_remarks()
+        self._reproject_live_cursor()
+        self.layout_geometry_changed.emit()
+        self._emit_visible_range_changed()
+        if user:
+            self.pair_display_changed.emit({
+                "hidden": self.hidden_outputs(),
+                "focus": self._user_focus_output,
+            })
+
+    def _on_legend_visibility(self, output_key, visible) -> None:
+        self.set_output_visible(output_key, bool(visible), user=True)
+
+    def _on_legend_focus(self, output_key) -> None:
+        if not self.set_focus_output(output_key, user=True):
+            self._sync_legend()
+
+    def _apply_slot_visibility(self) -> None:
+        fade = bool(self._display_params["fade_low_coherence"])
+        for index, slot in enumerate(self._slots):
+            draw = self._pair_draws[index] if index < len(self._pair_draws) else None
+            slot.fade = fade
+            slot.visible = draw is not None and (
+                not self._overlay or draw.output not in self._hidden_outputs
+            )
+            slot.apply_visibility()
+
+    def _reproject_live_cursor(self) -> None:
+        """Re-read the live cursor for the new focus; no FRF math reruns."""
+        if self._cursor_mode == "single":
+            frequency = self.current_single_cursor_x()
+            if frequency is not None:
+                self.set_cursor_frequency(frequency)
+                return
+        self._project_frequency_cursors()
 
     def _ratio_unit_label(self) -> str:
         output_unit = str(self._context.get("output_unit") or "").strip()
@@ -1363,83 +1830,80 @@ class PgFrfCanvas(QWidget):
     def _apply_curve_data(self) -> None:
         threshold = float(self._display_params["coherence_threshold"])
         fade = bool(self._display_params["fade_low_coherence"])
-        low = ~np.isfinite(self._draw_coherence) | (
-            self._draw_coherence < threshold
-        )
+        if self._overlay:
+            self._recolor_overlay_slots()
+        else:
+            self._restore_legacy_slot_colors()
+        for index, draw in enumerate(self._pair_draws):
+            self._apply_slot_data(
+                self._slot(index), draw.frequencies, draw.magnitude,
+                draw.phase, draw.coherence, threshold=threshold, fade=fade,
+            )
+        for slot in self._slots[len(self._pair_draws):]:
+            slot.clear()
+        self._apply_slot_visibility()
+        self._apply_slot_z()
+
+    @staticmethod
+    def _apply_slot_data(slot, frequencies, magnitude, phase, coherence, *,
+                         threshold, fade) -> None:
+        low = ~np.isfinite(coherence) | (coherence < threshold)
         if fade:
-            high_magnitude = self._draw_magnitude.copy()
-            high_phase = self._draw_phase.copy()
+            high_magnitude = magnitude.copy()
+            high_phase = phase.copy()
             high_magnitude[low] = np.nan
             high_phase[low] = np.nan
-            low_magnitude = self._draw_magnitude
-            low_phase = self._draw_phase
-            low_only_magnitude = np.where(low, self._draw_magnitude, np.nan)
-            low_only_phase = np.where(low, self._draw_phase, np.nan)
+            low_magnitude = magnitude
+            low_phase = phase
+            low_only_magnitude = np.where(low, magnitude, np.nan)
+            low_only_phase = np.where(low, phase, np.nan)
         else:
-            high_magnitude = self._draw_magnitude
-            high_phase = self._draw_phase
+            high_magnitude = magnitude
+            high_phase = phase
             low_magnitude = np.empty(0, dtype=float)
             low_phase = np.empty(0, dtype=float)
             low_only_magnitude = np.empty(0, dtype=float)
             low_only_phase = np.empty(0, dtype=float)
-        self._magnitude_curve.setData(
-            self._draw_frequencies, high_magnitude, connect="finite"
-        )
-        self._phase_curve.setData(
-            self._draw_frequencies, high_phase, connect="finite"
-        )
-        low_x = self._draw_frequencies if fade else np.empty(0, dtype=float)
-        self._magnitude_low_curve.setData(low_x, low_magnitude, connect="finite")
-        self._phase_low_curve.setData(low_x, low_phase, connect="finite")
+        slot.magnitude.setData(frequencies, high_magnitude, connect="finite")
+        slot.phase.setData(frequencies, high_phase, connect="finite")
+        low_x = frequencies if fade else np.empty(0, dtype=float)
+        slot.magnitude_low.setData(low_x, low_magnitude, connect="finite")
+        slot.phase_low.setData(low_x, low_phase, connect="finite")
         # ScatterPlotItem computes bounds with nanmin/nanmax.  Supplying a
         # full-length all-NaN array raises during Qt auto-range, so point
         # overlays receive only actual finite low-coherence bins.  This also
         # keeps an isolated low bin visible even when line gaps surround it.
-        magnitude_singletons = _finite_singleton_mask(
-            self._draw_frequencies, high_magnitude
+        magnitude_singletons = _finite_singleton_mask(frequencies, high_magnitude)
+        phase_singletons = _finite_singleton_mask(frequencies, high_phase)
+        slot.magnitude_singletons.setData(
+            frequencies[magnitude_singletons], high_magnitude[magnitude_singletons],
         )
-        phase_singletons = _finite_singleton_mask(
-            self._draw_frequencies, high_phase
-        )
-        self._magnitude_singleton_points.setData(
-            self._draw_frequencies[magnitude_singletons],
-            high_magnitude[magnitude_singletons],
-        )
-        self._phase_singleton_points.setData(
-            self._draw_frequencies[phase_singletons], high_phase[phase_singletons]
+        slot.phase_singletons.setData(
+            frequencies[phase_singletons], high_phase[phase_singletons],
         )
         if fade:
             low_magnitude_singletons = _finite_singleton_mask(
-                self._draw_frequencies, low_only_magnitude
+                frequencies, low_only_magnitude
             )
-            low_phase_singletons = _finite_singleton_mask(
-                self._draw_frequencies, low_only_phase
-            )
-            self._magnitude_low_points.setData(
-                self._draw_frequencies[low_magnitude_singletons],
+            low_phase_singletons = _finite_singleton_mask(frequencies, low_only_phase)
+            slot.magnitude_low_points.setData(
+                frequencies[low_magnitude_singletons],
                 low_only_magnitude[low_magnitude_singletons],
             )
-            self._phase_low_points.setData(
-                self._draw_frequencies[low_phase_singletons],
+            slot.phase_low_points.setData(
+                frequencies[low_phase_singletons],
                 low_only_phase[low_phase_singletons],
             )
         else:
-            self._magnitude_low_points.setData([], [])
-            self._phase_low_points.setData([], [])
-        coherence_singletons = _finite_singleton_mask(
-            self._draw_frequencies, self._draw_coherence
+            slot.magnitude_low_points.setData([], [])
+            slot.phase_low_points.setData([], [])
+        # A missing coherence bin stays a gap (``connect="finite"``); it is
+        # never drawn as zero.
+        coherence_singletons = _finite_singleton_mask(frequencies, coherence)
+        slot.coherence_singletons.setData(
+            frequencies[coherence_singletons], coherence[coherence_singletons],
         )
-        self._coherence_singleton_points.setData(
-            self._draw_frequencies[coherence_singletons],
-            self._draw_coherence[coherence_singletons],
-        )
-        self._magnitude_low_curve.setVisible(fade)
-        self._phase_low_curve.setVisible(fade)
-        self._magnitude_low_points.setVisible(fade)
-        self._phase_low_points.setVisible(fade)
-        self._coherence_curve.setData(
-            self._draw_frequencies, self._draw_coherence, connect="finite"
-        )
+        slot.coherence.setData(frequencies, coherence, connect="finite")
 
     def _sync_frequency_ticks(self, *_args) -> None:
         axes = [plot.getAxis("bottom") for plot in self.plots]
@@ -1474,7 +1938,8 @@ class PgFrfCanvas(QWidget):
         if hi <= lo:
             raise ValueError("xmax must be greater than xmin")
         if self._is_log_frequency() and lo <= 0:
-            positive = self._draw_frequencies[self._draw_frequencies > 0]
+            positive = self._visible_frequency_union()
+            positive = positive[positive > 0]
             if positive.size:
                 lo = float(positive.min())
         self._plot_magnitude.setXRange(
@@ -1780,10 +2245,18 @@ class PgFrfCanvas(QWidget):
                     return result
         return super().eventFilter(obj, event)
 
+    def _visible_frequency_union(self):
+        """Finite Hz of every visible pair (the overlay's shared X extent)."""
+        parts = [draw.frequencies for draw in self._visible_draws() if draw.frequencies.size]
+        if not parts:
+            return np.empty(0, dtype=float)
+        values = np.concatenate(parts)
+        return values[np.isfinite(values)]
+
     def reset_view_to_data_extents(self) -> None:
-        if self._draw_frequencies.size == 0:
+        if not self._has_drawn_bins():
             return
-        finite_x = self._draw_frequencies[np.isfinite(self._draw_frequencies)]
+        finite_x = self._visible_frequency_union()
         if finite_x.size:
             lo, hi = _visual_padded_bounds(
                 self._hz_to_view_x(float(finite_x.min())),
@@ -1804,18 +2277,19 @@ class PgFrfCanvas(QWidget):
             self._plot_coherence.setYRange(0.0, 1.0, padding=0)
             self._emit_visible_range_changed()
             return
-        values = (
-            self._draw_magnitude if plot is self._plot_magnitude
-            else self._draw_phase
-        )
         lo, hi = plot.vb.viewRange()[0]
-        frequencies = self._draw_frequencies
-        mask = (
-            np.isfinite(frequencies) & np.isfinite(values)
-            & (frequencies >= self._view_x_to_hz(lo))
-            & (frequencies <= self._view_x_to_hz(hi))
-        )
-        visible = values[mask]
+        hz_lo, hz_hi = self._view_x_to_hz(lo), self._view_x_to_hz(hi)
+        # Only visible, valid values of visible pairs decide the range.
+        chunks = []
+        for draw in self._visible_draws():
+            values = draw.magnitude if plot is self._plot_magnitude else draw.phase
+            frequencies = draw.frequencies
+            mask = (
+                np.isfinite(frequencies) & np.isfinite(values)
+                & (frequencies >= hz_lo) & (frequencies <= hz_hi)
+            )
+            chunks.append(values[mask])
+        visible = np.concatenate(chunks) if chunks else np.empty(0, dtype=float)
         if visible.size == 0:
             return
         y_lo, y_hi = _visual_padded_bounds(float(visible.min()), float(visible.max()))
@@ -2344,6 +2818,10 @@ class PgFrfCanvas(QWidget):
     def has_result(self) -> bool:
         return self._result is not None
 
+    def focus_result(self):
+        """The current output's result (the single result outside overlays)."""
+        return self._result
+
     def has_plotted_result(self) -> bool:
         return self.has_result()
 
@@ -2394,19 +2872,17 @@ class PgFrfCanvas(QWidget):
         self._draw_magnitude = np.empty(0, dtype=float)
         self._draw_phase = np.empty(0, dtype=float)
         self._draw_coherence = np.empty(0, dtype=float)
-        for curve in (
-            self._magnitude_curve,
-            self._magnitude_low_curve,
-            self._magnitude_low_points,
-            self._magnitude_singleton_points,
-            self._phase_curve,
-            self._phase_low_curve,
-            self._phase_low_points,
-            self._phase_singleton_points,
-            self._coherence_curve,
-            self._coherence_singleton_points,
-        ):
-            curve.setData([], [])
+        for slot in self._slots:
+            slot.clear()
+        self._pair_draws = []
+        self._overlay = False
+        self._hidden_outputs = frozenset()
+        self._user_focus_output = None
+        self._focus_output = None
+        self._overlay_input_text = ""
+        self._overlay_status = ("", "")
+        self._pair_display_revision += 1
+        self._legend.hide()
         # No curves left to upgrade: cancel any pending AA settlement and end
         # the measurement session rather than letting it time out on nothing.
         self._stop_aa_timers()
@@ -2426,7 +2902,9 @@ class PgFrfCanvas(QWidget):
         self.clear()
 
     def grab_pixmap(self, scale: float = 2.0) -> QPixmap:
-        base = self._glw.grab()
+        # A multi-output picture is only readable with its legend (input,
+        # pair colors, status), so copy / capture grab the whole canvas.
+        base = self.grab() if self._overlay and self._legend.isVisible() else self._glw.grab()
         if base.isNull() or base.width() <= 0 or base.height() <= 0:
             fallback = QPixmap(1, 1)
             fallback.fill(Qt.transparent)

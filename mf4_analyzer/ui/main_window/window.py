@@ -1633,6 +1633,9 @@ class MainWindow(
             self._on_annotation_enabled_changed
         )
         self.chart_stack.cursor_mode_changed.connect(self._on_cursor_mode_changed)
+        self.chart_stack.frf_pair_display_changed.connect(
+            self._on_frf_pair_display_changed
+        )
         self.chart_stack.analysis_cursor_mode_changed.connect(
             self._on_analysis_cursor_mode_changed
         )

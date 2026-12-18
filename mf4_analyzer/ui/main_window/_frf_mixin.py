@@ -8,6 +8,7 @@ from types import MappingProxyType
 from typing import Any, ClassVar, Mapping
 
 import numpy as np
+from PyQt5.QtCore import QTimer
 
 from ...io.signal_access import has_independent_time
 from ...signal.frf import (
@@ -24,6 +25,7 @@ from ...spectrogram_resources import AnalysisBudgetError, spectrogram_resources
 from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ..analysis_view_state import pane_has_frf_pair
+from ..frf_overlay_model import FrfPairEntry, frf_pair_color
 from .frf_coordinator import frf_compute_cache_params
 from .ultraview_coordinator import notify_ultraview_plot
 
@@ -229,14 +231,194 @@ class FrfMixin:
         self._replace_analysis_pane_pins(
             "frf", state.view_id, pane_idx, pane.result_binding.keys,
         )
-        canvas.set_result(
-            result, display_params=self._frf_display_params_for_state(state),
-            context=self._frf_bound_context_for_pane(pane),
-        )
+        if self._frf_binding_is_group(pane):
+            if not self._set_frf_overlay(state, pane_idx, canvas):
+                return False
+        else:
+            canvas.set_result(
+                result, display_params=self._frf_display_params_for_state(state),
+                context=self._frf_bound_context_for_pane(pane),
+            )
         self._restore_frf_canvas_ranges(canvas, pane)
         if pane.result_binding.stale:
             canvas.mark_stale()
         return True
+
+    # -- multi-output overlay (plan T7, spec S6) --------------------------
+
+    @staticmethod
+    def _frf_binding_is_group(pane) -> bool:
+        binding = pane.result_binding
+        return (
+            binding is not None
+            and len(tuple(binding.request.output_sources)) > 1
+        )
+
+    @staticmethod
+    def _frf_pair_detail(label, result) -> str:
+        """Per-pair effective facts for the legend details (S5 / S6.2)."""
+        effective = getattr(result, "effective", None)
+        lines = [label]
+        if effective is not None:
+            try:
+                lines.append(
+                    f"区间 {float(effective.time_start):.3f}–"
+                    f"{float(effective.time_end):.3f} s · "
+                    f"Fs {float(effective.fs):g} Hz"
+                )
+                lines.append(
+                    f"df {float(effective.df):g} Hz · {int(effective.segments)} 段"
+                )
+            except (AttributeError, TypeError, ValueError):
+                pass
+        for warning in tuple(getattr(result, "warnings", ()) or ())[:3]:
+            lines.append(f"• {warning}")
+        return "\n".join(lines)
+
+    def _frf_overlay_entries(self, pane):
+        """Accepted pairs of ``pane``'s binding, colored by selection index."""
+        binding = pane.result_binding
+        order = tuple(binding.request.output_sources)
+        cache = self.analysis_caches["frf"]
+        entries = []
+        for key in binding.keys:
+            result = cache.get(key)
+            if result is None:
+                continue
+            context = self._frf_render_context_for_key(key)
+            output = tuple(context["output_source"])
+            index = order.index(output) if output in order else len(order)
+            label = f"{context['output_label']}/{context['input_label']}"
+            entries.append(FrfPairEntry(
+                pair=(tuple(context["input_source"]), output),
+                result=result, context=context,
+                color=frf_pair_color(index),
+                detail=self._frf_pair_detail(label, result),
+            ))
+        return entries
+
+    def frf_overlay_status(self, view_id, pane_idx, pane):
+        """``(summary, detail)`` for the legend: k/N, failures, last result."""
+        binding = pane.result_binding
+        if binding is None:
+            return "", ""
+        total = len(tuple(binding.request.output_sources))
+        done = len(tuple(binding.keys))
+        lines = []
+        group = self._frf_coordinator.group_for(view_id, pane_idx)
+        bound = set(binding.keys)
+        failed = 0
+        if group is not None and group.grouped and bound <= set(group.keys.values()):
+            for pair, phase, reason, _key in group.pair_status():
+                if phase in ("hit", "computed"):
+                    continue
+                failed += 1
+                label = pair[1][1] if pair[1] else "?"
+                lines.append(f"{label}: {reason or phase}")
+        effective = []
+        for key in binding.keys:
+            result = self.analysis_caches["frf"].get(key)
+            facts = getattr(result, "effective", None)
+            if facts is not None:
+                effective.append((
+                    round(float(facts.time_start), 6), round(float(facts.time_end), 6),
+                    round(float(facts.df), 9),
+                ))
+        if len(set(effective)) > 1:
+            lines.append("各对有效区间或频率分辨率不同，见图例详情")
+        summary = f"已完成 {done}/{total}"
+        if failed:
+            summary += f" · {failed} 对未完成"
+        if binding.stale:
+            summary = f"上次结果 · {summary}"
+        return summary, "\n".join(lines)
+
+    def _set_frf_overlay(self, state, pane_idx, canvas) -> bool:
+        pane = state.panes[pane_idx]
+        entries = self._frf_overlay_entries(pane)
+        if not entries:
+            return False
+        input_source = tuple(pane.result_binding.request.input_source or entries[0].pair[0])
+        input_label = entries[0].context.get("input_label") or input_source[1]
+        input_unit = entries[0].context.get("input_unit") or ""
+        status, detail = self.frf_overlay_status(state.view_id, pane_idx, pane)
+        canvas.set_results(
+            entries,
+            display_params=self._frf_display_params_for_state(state),
+            focus_output=pane.frf_focus_output,
+            hidden_outputs=pane.frf_hidden_outputs,
+            input_text=f"输入 x：{input_label}" + (f" [{input_unit}]" if input_unit else ""),
+            status_text=status, status_detail=detail,
+        )
+        return True
+
+    def _schedule_frf_overlay_render(self, view_id, pane_idx) -> None:
+        """Merge consecutive pair completions (cache hits) into one redraw."""
+        pending = getattr(self, "_frf_overlay_pending", None)
+        if pending is None:
+            pending = set()
+            self._frf_overlay_pending = pending
+        token = (str(view_id), int(pane_idx))
+        if token in pending:
+            return
+        pending.add(token)
+        QTimer.singleShot(0, partial(self._flush_frf_overlay_render, token))
+
+    def _flush_frf_overlay_render(self, token) -> None:
+        pending = getattr(self, "_frf_overlay_pending", None)
+        if pending is not None:
+            pending.discard(token)
+        view_id, pane_idx = token
+        state = self._frf_state_by_id(view_id)
+        if state is None or not (0 <= pane_idx < len(state.panes)):
+            return
+        pane = state.panes[pane_idx]
+        if pane.result_binding is None or not self._frf_binding_is_group(pane):
+            return
+        canvas = self._canvas_for_view_pane("frf", state, pane_idx)
+        if canvas is None:
+            return
+        self._cancel_frf_page_transition_cover(state.view_id)
+        if self._set_frf_overlay(state, pane_idx, canvas):
+            self._restore_frf_canvas_ranges(canvas, pane)
+            if pane.result_binding.stale:
+                canvas.mark_stale()
+            if self._frf_focused_pane_index(state) == pane_idx:
+                self._sync_frf_effective_facts(state)
+
+    def _on_frf_pair_display_changed(self, canvas, payload):
+        """Persist legend visibility / focus onto exactly the owning pane.
+
+        Display preference only: no pending mark, no recompute.
+        """
+        target = self._frf_pane_for_canvas(canvas)
+        if target is None:
+            return
+        state, pane_idx = target
+        pane = state.panes[pane_idx]
+        payload = dict(payload or {})
+        pane.frf_hidden_outputs = tuple(payload.get("hidden") or ())
+        pane.frf_focus_output = payload.get("focus")
+        pane.normalize_frf_preferences()
+        if self._frf_focused_pane_index(state) == pane_idx:
+            self._sync_frf_effective_facts(state)
+        notify_ultraview_plot(self, "frf", "frf-pair-display")
+
+    def _frf_pane_for_canvas(self, canvas):
+        comp = self._comparison()
+        if comp is not None:
+            target = comp.target_for_canvas(canvas)
+            if target is not None and target.section == "frf":
+                state = self._analysis_state_by_id("frf", target.view_id)
+                if state is not None and 0 <= target.pane_index < len(state.panes):
+                    return state, int(target.pane_index)
+        manager = self.analysis_managers["frf"]
+        state = manager.get(manager.active)
+        page = self._analysis_page("frf")
+        for pane_idx in range(min(page.pane_count(), len(state.panes))):
+            if page.pane_canvas(pane_idx) is canvas:
+                return state, pane_idx
+        return None
 
     def _frf_view_is_uncomputed(self, state) -> bool:
         """True when the View has an I/O pair but no cached FRF result."""
@@ -272,8 +454,13 @@ class FrfMixin:
         """
         idx = self._frf_focused_pane_index(state)
         canvas = None if idx is None else self._canvas_for_view_pane("frf", state, idx)
+        overlay = canvas is not None and canvas.has_result() and bool(
+            getattr(canvas, "overlay_mode", None) and canvas.overlay_mode()
+        )
         result = (
             None if canvas is None or not canvas.has_result()
+            # Multi-output: the facts card describes the CURRENT output.
+            else canvas.focus_result() if overlay
             else self._frf_bound_result_for_pane(state, state.panes[idx])
         )
         if result is None:
@@ -1173,12 +1360,6 @@ class FrfMixin:
         pane = state.panes[pane_idx]
         request = context.get("request_snapshot")
         keys = group.successful_keys()
-        previous = pane.result_binding
-        previous_first = (
-            previous.keys[0]
-            if previous is not None and previous.request is request and previous.keys
-            else None
-        )
         if (
             context.get("request_pane") is not pane
             or request is None or not keys
@@ -1190,25 +1371,11 @@ class FrfMixin:
         # Each pair keeps its own effective range on its key; the pane-level
         # field describes a single pair only.
         pane.effective_time_range = None
-        if previous_first == keys[0]:
-            return  # the shown (first successful) pair did not change
         if not self._analysis_completion_is_visible("frf", context):
             return
-        canvas = self._canvas_for_completion("frf", state.view_id, pane_idx)
-        if canvas is None:
-            return
-        shown = result if keys[0] == context.get("analysis_key") else (
-            self.analysis_caches["frf"].get(keys[0])
-        )
-        if shown is None:
-            return
-        self._cancel_frf_page_transition_cover(state.view_id)
-        canvas.set_result(
-            shown,
-            display_params=self._frf_display_params_for_state(state),
-            context=self._frf_render_context_for_key(keys[0]),
-        )
-        self._restore_frf_canvas_ranges(canvas, pane)
+        # One redraw per event turn: synchronous cache hits of a group land
+        # here back to back and must not rebuild the picture N times.
+        self._schedule_frf_overlay_render(state.view_id, pane_idx)
 
     def _on_frf_group_finished(self, group):
         """Close one group: status, zero-success error, one overview publish."""
@@ -1230,6 +1397,11 @@ class FrfMixin:
             and self._frf_focused_pane_index(state) == group.pane_idx
         )
         if successes:
+            canvas = self._canvas_for_view_pane("frf", state, group.pane_idx)
+            if canvas is not None and getattr(canvas, "overlay_mode", None) and canvas.overlay_mode():
+                canvas.set_overlay_status(
+                    *self.frf_overlay_status(group.view_id, group.pane_idx, pane)
+                )
             notify_ultraview_plot(self, "frf", "frf-plot")
             if on_screen:
                 detail = "；".join(
