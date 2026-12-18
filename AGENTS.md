@@ -3,11 +3,17 @@
 This file is for Codex only. Claude Code instructions live in `CLAUDE.md`
 and `.claude/`; do not edit those files unless the user explicitly asks.
 
-## Astra Execution Defaults
+## Execution Defaults
 
-Tuned for GPT-6 Astra using the [official prompting guidance](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices),
-checked on 2026-09-05. These are repository workflow instructions; model and
-reasoning settings remain controlled by the user and the active runtime.
+Choose the investigation depth, tools, and sequence that best serve the
+requested outcome. These defaults apply across model versions, including
+GPT-6.3. The user and runtime control model selection and reasoning settings.
+
+Apply the detailed contracts below where the task touches that behavior.
+For a local edit, go straight to the relevant owner and checks. For ambiguous
+or cross-module work, follow the evidence across boundaries and compare
+plausible explanations before choosing a fix. User scope, data integrity,
+compatibility, and applicable acceptance gates still govern the result.
 
 ### Scope, Initiative, And Clarification
 
@@ -35,9 +41,10 @@ reasoning settings remain controlled by the user and the active runtime.
 
 ### Tools And Delegation
 
-- Batch independent reads/searches and inspect every result. Once the owner
-  and relevant boundary are established, proceed to the next concrete step;
-  widen investigation only to resolve an identified uncertainty.
+- Batch independent reads when useful. Let findings guide follow-up work.
+  If a test passes but the reported symptom persists, trace the actual entry
+  point, inputs, and downstream consumers. Use a targeted probe or compare
+  versions when that will distinguish competing explanations.
 - Use subagents when the user or an accepted execution plan explicitly calls
   for them. For authorized parallel work, assign bounded tasks with disjoint
   file ownership and dependencies; keep shared contracts and integration with
@@ -49,13 +56,12 @@ reasoning settings remain controlled by the user and the active runtime.
 
 ### Communication And Completion
 
-- Match the user's language. Lead with the result or decision, use concise
-  connected prose, and use lists/tables when they aid comparison. Avoid
-  repeated plan narration, stock phrases, and implementation detail that does
-  not help the user assess the result.
-- Report meaningful findings, changed assumptions, or blockers during work.
-  Finish with what changed, the relevant evidence, and any remaining gate;
-  scale detail to the task rather than producing a standard long report.
+- Match the user's language and lead with the result or decision. Keep routine
+  updates brief. Surface findings that change the approach or need a decision.
+- Give known problems enough detail to act on. Preserve the affected platform
+  or version, trigger, user-visible impact, supporting evidence, and remaining
+  uncertainty when relevant. Distinguish reproduced behavior from inference
+  and explain how to verify a fix. Use the requested report format if given.
 - Complete authorized edits and required verification before offering next
   steps. Keep evidence-based findings distinct from suggestions, and label
   unrun or blocked gates accurately instead of treating partial work as done.
@@ -70,9 +76,10 @@ reasoning settings remain controlled by the user and the active runtime.
   describe shared product and architecture contracts. Compare both when a
   shared guard changes; keep their semantics aligned without copying
   tool-specific commands or editing `CLAUDE.md` unless the user asks.
-- Make the smallest change in the module that owns the behavior. Do not put new
-  implementation into a compatibility facade merely because the old import
-  path is convenient.
+- Aim for the smallest complete fix. Follow the behavior to its owner and
+  update affected callers, tests, and documentation together when needed.
+  Keep unrelated cleanup out of scope. Keep implementation in the owning
+  module even when callers still use a compatibility facade.
 - Keep Codex-specific temporary state and evidence under `.state/`. Do not add
   generated evidence or local runtime artifacts to Git unless the task calls
   for a durable artifact.
@@ -231,15 +238,15 @@ reasoning settings remain controlled by the user and the active runtime.
   instruction/docs-only work, check scope, references, consistency, and
   `git diff --check`; no runtime suite is needed unless executable behavior
   or an existing documentation contract is affected.
-- After the applicable focused and boundary gates pass, finish the task.
-  Broaden or repeat checks only for new edits, failures, unresolved concerns,
-  or a required integration/release gate. Record that reason before widening;
-  thoroughness alone is not a reason to rerun an unchanged passing suite.
-- Treat verification scope as part of plan design. Every task or wave must name
-  its focused owner tests and any applicable boundary gates; a docs-only task
-  must say why no runtime test is needed. Do not add a generic pre-change
-  full-suite baseline to routine Task 0 sections, and do not run all of
-  `tests/ui` merely because a UI file changed.
+- Select checks by failure mode. Expand coverage when a change affects
+  another path, evidence conflicts, or a required gate remains open. Reuse
+  passing results for unchanged behavior where valid. Explain significant
+  increases in test scope, especially before a slow or full run.
+- In plans, identify focused tests and relevant boundary checks for each
+  affected area. Group shared checks across tasks or waves. For docs-only
+  work, a brief scope and consistency check usually suffices. Skip routine
+  full-suite baselines and avoid running all of `tests/ui` just because
+  a UI file changed.
 - A pre-change baseline means the affected focused tests by default. A
   pre-change full suite is justified only for release or merge acceptance, a
   broad cross-boundary refactor, investigation of order/teardown pollution, or
