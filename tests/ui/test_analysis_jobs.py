@@ -511,3 +511,298 @@ def test_background_skip_uses_current_generation_and_completes_last_item(qtbot, 
     assert skipped == [("replacement", "budget")]
     assert released == ["cancelled"]
     assert service.progress_counts("fft_time") == (1, 1)
+
+
+# ---------------------------------------------------------------------------
+# Plan 2026-12-18 multichannel T1: run (batch) identity, targeted cancel and
+# exactly-once settlement.  Completion order is driven by threading.Event
+# gates and observed through signals -- never by sleeping.
+# ---------------------------------------------------------------------------
+
+
+class _Recorder:
+    """Collect service signals keyed by the opaque ctx."""
+
+    def __init__(self, service):
+        self.settled = []
+        self.finished = []
+        self.failed = []
+        self.skipped = []
+        self.idle = []
+        service.settled.connect(self.on_settled)
+        service.finished.connect(self.on_finished)
+        service.failed.connect(self.on_failed)
+        service.skipped.connect(self.on_skipped)
+        service.idle.connect(self.on_idle)
+
+    def on_settled(self, section, ctx, outcome):
+        self.settled.append((section, ctx, outcome))
+
+    def on_finished(self, _section, ctx, result):
+        self.finished.append((ctx, result))
+
+    def on_failed(self, _section, ctx, error):
+        self.failed.append((ctx, error))
+
+    def on_skipped(self, _section, ctx, reason):
+        self.skipped.append((ctx, reason))
+
+    def on_idle(self, section):
+        self.idle.append(section)
+
+    def outcomes(self):
+        return [(ctx, outcome) for _section, ctx, outcome in self.settled]
+
+
+def _gated(started: threading.Event, release: threading.Event, value):
+    def job(_worker):
+        started.set()
+        assert release.wait(2)
+        return value
+    return job
+
+
+def _returning(value):
+    def job(_worker):
+        return value
+    return job
+
+
+def test_batches_get_distinct_ids_and_every_item_settles_once(qtbot, service):
+    rec = _Recorder(service)
+    started, release = threading.Event(), threading.Event()
+    batch_a = service.submit_batch("fft_time", [
+        (_gated(started, release, "a1"), "a1"), (_returning("a2"), "a2"),
+    ])
+    batch_b = service.submit_batch("fft_time", [
+        (_returning("b1"), "b1"), (_returning("b2"), "b2"),
+    ])
+    assert isinstance(batch_a, int) and isinstance(batch_b, int)
+    assert batch_a != batch_b
+    qtbot.waitUntil(started.is_set, timeout=1000)
+    assert service.outstanding("fft_time", batch_a) == 2
+    assert service.outstanding("fft_time", batch_b) == 2
+
+    release.set()
+    qtbot.waitUntil(lambda: rec.idle == ["fft_time"], timeout=3000)
+    assert rec.outcomes() == [
+        ("a1", "finished"), ("a2", "finished"), ("b1", "finished"), ("b2", "finished"),
+    ]
+    assert service.outstanding("fft_time", batch_a) == 0
+    assert service.outstanding("fft_time", batch_b) == 0
+    assert service.progress_counts("fft_time") == (4, 4)
+
+
+def test_cancel_batch_drops_only_that_runs_queued_items(qtbot, service):
+    from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob
+
+    rec = _Recorder(service)
+    started, release = threading.Event(), threading.Event()
+    prepared = []
+
+    def never_prepared():
+        prepared.append("b")
+        return _returning("b"), None
+
+    batch_a = service.submit_batch("order", [
+        (_gated(started, release, "a1"), "a1"), (_returning("a2"), "a2"),
+    ])
+    batch_b = service.submit_batch("order", [
+        (DeferredAnalysisJob(never_prepared), "b1"), (_returning("b2"), "b2"),
+    ])
+    qtbot.waitUntil(started.is_set, timeout=1000)
+
+    assert service.cancel_batch("order", batch_b) == 2
+    # Business settlement is immediate; nothing of batch B ever prepares.
+    assert rec.outcomes() == [("b1", "cancelled"), ("b2", "cancelled")]
+    assert service.cancel_batch("order", batch_b) == 0
+
+    release.set()
+    qtbot.waitUntil(lambda: rec.idle == ["order"], timeout=3000)
+    assert prepared == []
+    assert [ctx for ctx, _ in rec.finished] == ["a1", "a2"]
+    assert sorted(rec.outcomes()) == sorted([
+        ("b1", "cancelled"), ("b2", "cancelled"), ("a1", "finished"), ("a2", "finished"),
+    ])
+    assert service.outstanding("order", batch_a) == 0
+    assert service.progress_counts("order") == (4, 4)
+
+
+def test_cancelling_the_active_run_settles_now_and_releases_after_thread(qtbot, service):
+    from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob
+
+    rec = _Recorder(service)
+    entered, observed, gate = threading.Event(), threading.Event(), threading.Event()
+    released = []
+    tick = threading.Event()
+
+    def stubborn(worker):
+        entered.set()
+        while not worker.cancelled():
+            tick.wait(0.005)
+        observed.set()
+        assert gate.wait(2)
+        return "stale"
+
+    def prepare():
+        return stubborn, lambda: released.append("a1")
+
+    batch_a = service.submit_batch("frf", [
+        (DeferredAnalysisJob(prepare), "a1"), (_returning("a2"), "a2"),
+    ])
+    service.submit_batch("frf", [(_returning("b1"), "b1")])
+    qtbot.waitUntil(entered.is_set, timeout=1000)
+
+    assert service.cancel_batch("frf", batch_a) == 2
+    assert rec.outcomes() == [("a1", "cancelled"), ("a2", "cancelled")]
+    assert service.outstanding("frf", batch_a) == 0
+    qtbot.waitUntil(observed.is_set, timeout=1000)
+    # Business items are over; the worker thread and its reservation are not.
+    assert service.is_running("frf")
+    assert released == []
+
+    gate.set()
+    qtbot.waitUntil(lambda: rec.idle == ["frf"], timeout=3000)
+    assert released == ["a1"]
+    assert rec.finished == [("b1", "b1")]
+    assert ("a1", "finished") not in rec.outcomes()
+    assert rec.outcomes().count(("a1", "cancelled")) == 1
+    assert service.progress_counts("frf") == (3, 3)
+
+
+def test_cancel_where_targets_one_closed_pane_while_queued(qtbot, service):
+    from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob
+
+    rec = _Recorder(service)
+    started, release = threading.Event(), threading.Event()
+    prepared = []
+
+    def prepare_closed():
+        prepared.append("closed")
+        return _returning("closed"), None
+
+    service.submit_batch("fft_time", [
+        (_gated(started, release, "keep"), {"pane": 1}),
+        (DeferredAnalysisJob(prepare_closed), {"pane": 2}),
+        (_returning("other"), {"pane": 3}),
+    ])
+    qtbot.waitUntil(started.is_set, timeout=1000)
+
+    def closed_pane(ctx):
+        return ctx["pane"] == 2
+
+    assert service.cancel_where("fft_time", closed_pane) == 1
+    release.set()
+    qtbot.waitUntil(lambda: rec.idle == ["fft_time"], timeout=3000)
+    assert prepared == []
+    assert [ctx["pane"] for ctx, _ in rec.finished] == [1, 3]
+    assert [(ctx["pane"], outcome) for ctx, outcome in rec.outcomes()] == [
+        (2, "cancelled"), (1, "finished"), (3, "finished"),
+    ]
+
+
+def test_section_cancel_still_settles_suppressed_items(qtbot, service):
+    rec = _Recorder(service)
+    entered = threading.Event()
+    tick = threading.Event()
+
+    def cancellable(worker):
+        entered.set()
+        while not worker.cancelled():
+            tick.wait(0.005)
+        return "late"
+
+    batch = service.submit_batch("order", [
+        (cancellable, "active"), (_returning("queued"), "queued"),
+    ])
+    qtbot.waitUntil(entered.is_set, timeout=1000)
+    service.cancel("order")
+    assert rec.outcomes() == [("active", "cancelled"), ("queued", "cancelled")]
+    qtbot.waitUntil(lambda: rec.idle == ["order"], timeout=3000)
+    assert rec.finished == []
+    assert len(rec.settled) == 2
+    assert service.outstanding("order", batch) == 0
+
+
+def test_cache_hits_and_preflight_skips_settle_without_a_worker(qtbot, service):
+    from mf4_analyzer.ui.analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
+
+    rec = _Recorder(service)
+
+    def denied():
+        raise AnalysisJobSkipped("budget")
+
+    batch = service.submit_batch("fft_time", [
+        (None, "hit-1"), (DeferredAnalysisJob(denied), "denied"), (None, "hit-2"),
+    ])
+    # Entirely synchronous: no thread was created, so idle has already fired.
+    assert rec.outcomes() == [("hit-1", "empty"), ("denied", "skipped"), ("hit-2", "empty")]
+    assert rec.skipped == [("denied", "budget")]
+    assert rec.idle == ["fft_time"]
+    assert not service.is_busy("fft_time")
+    assert service.outstanding("fft_time", batch) == 0
+    assert service.progress_counts("fft_time") == (3, 3)
+
+
+def test_prepare_programming_error_fails_one_item_and_queue_continues(qtbot, service, caplog):
+    from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob
+
+    rec = _Recorder(service)
+
+    def broken():
+        raise RuntimeError("builder bug")
+
+    service.submit_batch("frf", [
+        (DeferredAnalysisJob(broken), "broken"), (_returning("next"), "next"),
+    ])
+    qtbot.waitUntil(lambda: rec.idle == ["frf"], timeout=3000)
+    assert rec.failed == [("broken", "builder bug")]
+    assert rec.finished == [("next", "next")]
+    assert rec.outcomes() == [("broken", "failed"), ("next", "finished")]
+    assert "builder bug" in caplog.text
+
+
+def test_submit_after_thread_release_starts_a_fresh_batch(qtbot, service):
+    rec = _Recorder(service)
+    first = service.submit_batch("order", [(_returning("first"), "first")])
+    qtbot.waitUntil(lambda: rec.idle == ["order"], timeout=3000)
+    assert not service.is_running("order")
+
+    second = service.submit_batch("order", [(_returning("second"), "second")])
+    assert service.progress_counts("order") == (0, 1)
+    assert service.cancel_batch("order", first) == 0
+    qtbot.waitUntil(lambda: rec.idle == ["order", "order"], timeout=3000)
+    assert rec.outcomes() == [("first", "finished"), ("second", "finished")]
+    assert service.outstanding("order", second) == 0
+
+
+def test_shutdown_releases_reservation_even_if_thread_will_not_stop(monkeypatch):
+    import mf4_analyzer.ui.analysis_jobs as jobs_mod
+
+    class _StuckThread(_FakeThread):
+        def wait(self, timeout=None):
+            self.wait_calls.append(timeout)
+            return False
+
+        def terminate(self):
+            self.terminate_called = True  # still running
+
+    _FakeWorker.instances = []
+    _StuckThread.instances = []
+    monkeypatch.setattr(jobs_mod, "AnalysisComputeWorker", _FakeWorker)
+    monkeypatch.setattr(jobs_mod, "QThread", _StuckThread)
+
+    released = []
+    settled = []
+    service = jobs_mod.AnalysisJobService()
+    service.settled.connect(lambda *args: settled.append(args))
+    service.submit("fft_time", jobs_mod.DeferredAnalysisJob(
+        lambda: ((lambda _worker: None), lambda: released.append("held")),
+    ), "active")
+    service.submit("fft_time", lambda _worker: None, "queued")
+    service.shutdown()
+
+    assert released == ["held"]
+    # Owners are being torn down: settlement is recorded, not broadcast.
+    assert settled == []
+    assert service.outstanding("fft_time") == 0

@@ -7,6 +7,7 @@ contexts back through its signals and perform those UI-facing actions there.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import logging
 from typing import Callable
 
 from PyQt5.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
@@ -15,6 +16,18 @@ from .analysis_worker import AnalysisComputeWorker, AnalysisJobSkipped
 
 
 Job = Callable[[AnalysisComputeWorker], object]
+
+logger = logging.getLogger(__name__)
+
+# Terminal outcomes carried by ``AnalysisJobService.settled``.  Every
+# submitted item reaches exactly one of them, including items whose
+# finished/failed/skipped callback is suppressed by a cancel or a newer
+# generation.
+SETTLED_FINISHED = "finished"
+SETTLED_FAILED = "failed"
+SETTLED_SKIPPED = "skipped"
+SETTLED_CANCELLED = "cancelled"
+SETTLED_EMPTY = "empty"  # ``job=None`` placeholder: the caller already settled it
 
 
 @dataclass(frozen=True)
@@ -32,11 +45,16 @@ class DeferredAnalysisJob:
                 release()
 
 
-@dataclass
+@dataclass(eq=False)
 class _QueuedJob:
     job: Job | None
     ctx: object
     generation: int
+    batch_id: int = 0
+    # Business outcome recorded (``settled`` emitted at most once).
+    settled: bool = False
+    # Targeted cancel: suppress this item's terminal callbacks.
+    cancelled: bool = False
 
 
 @dataclass
@@ -49,6 +67,7 @@ class _ActiveRun:
     thread: QThread
     release: Callable[[], None] | None = None
     relay: "_RunRelay | None" = None
+    item: _QueuedJob | None = None
 
 
 @dataclass
@@ -59,6 +78,7 @@ class _SectionState:
     generation: int = 0
     next_run_id: int = 0
     active_run_id: int | None = None
+    active_item: _QueuedJob | None = None
     total_jobs: int = 0
     completed_jobs: int = 0
 
@@ -112,6 +132,12 @@ class AnalysisJobService(QObject):
     failed = pyqtSignal(str, object, object)
     skipped = pyqtSignal(str, object, str)
     progress = pyqtSignal(str, int, int)
+    # (section, ctx, outcome): exactly once per submitted item, emitted when
+    # its *business* outcome is known.  A cancelled running item settles at
+    # cancel time; its thread and reservation are released later.
+    settled = pyqtSignal(str, object, str)
+    # (section): the section has no thread and no queued work.
+    idle = pyqtSignal(str)
 
     _PROGRESS_TOTAL = 1000
 
@@ -121,6 +147,9 @@ class AnalysisJobService(QObject):
         self._worker_runs: dict[int, _ActiveRun] = {}
         self._thread_runs: dict[int, _ActiveRun] = {}
         self._shutting_down = False
+        self._next_batch_id = 0
+        # batch_id -> (section, items); pruned once every item has settled.
+        self._batches: dict[int, tuple[str, list[_QueuedJob]]] = {}
         # The UI progress token for each section's in-flight batch. Owned here
         # rather than on MainWindow because its lifetime is exactly a batch's
         # lifetime, which this service already governs -- previously the two
@@ -150,17 +179,17 @@ class AnalysisJobService(QObject):
         """Drop ``section``'s token, returning whatever was there."""
         return self._progress_tokens.pop(section, None)
 
-    def submit(self, section: str, job: Job, ctx=None, *, replace: bool = False):
+    def submit(self, section: str, job: Job, ctx=None, *, replace: bool = False) -> int:
         """Queue ``job`` under ``section`` and return after starting if idle.
 
         ``ctx`` is opaque to the service and is passed through unchanged in
         terminal signals.  This lets subscribers associate a result with its
         cache key and render target without giving the service cache/canvas
-        knowledge.
+        knowledge.  Returns the batch id (see :meth:`submit_batch`).
         """
-        self.submit_batch(section, [(job, ctx)], replace=replace)
+        return self.submit_batch(section, [(job, ctx)], replace=replace)
 
-    def submit_batch(self, section: str, jobs, *, replace: bool = False) -> None:
+    def submit_batch(self, section: str, jobs, *, replace: bool = False) -> int:
         """Atomically append one logical batch of jobs for ``section``.
 
         Each item is a ``(job, ctx)`` pair.  ``job=None`` is a synchronous
@@ -168,6 +197,10 @@ class AnalysisJobService(QObject):
         callers have already recorded the user-facing skip reason.  Building
         the full queue before starting the first worker preserves split-pane
         batch totals even when the first worker finishes immediately.
+
+        Returns a service-unique batch id (the submission's run identity) for
+        :meth:`cancel_batch` and :meth:`outstanding`; ``0`` for an empty
+        submission, which queues nothing.
         """
         if self._shutting_down:
             raise RuntimeError("analysis job service is shut down")
@@ -177,30 +210,81 @@ class AnalysisJobService(QObject):
             if job is not None and not callable(job):
                 raise TypeError("analysis job must be callable or None")
         if not jobs:
-            return
+            return 0
         if replace:
             self.cancel(section)
         state = self._state_for(section)
         if state.thread is None and not state.queue and state.completed_jobs >= state.total_jobs:
             state.total_jobs = 0
             state.completed_jobs = 0
-        state.queue.extend(
-            _QueuedJob(job, ctx, state.generation) for job, ctx in jobs
-        )
-        state.total_jobs += len(jobs)
+        self._next_batch_id += 1
+        batch_id = self._next_batch_id
+        items = [
+            _QueuedJob(job, ctx, state.generation, batch_id) for job, ctx in jobs
+        ]
+        self._batches[batch_id] = (section, items)
+        state.queue.extend(items)
+        state.total_jobs += len(items)
         self._start_next(section)
+        return batch_id
 
     def cancel(self, section: str) -> None:
-        """Cancel active work and discard queued work for one section."""
+        """Cancel active work and discard queued work for one section.
+
+        Section-wide: callers that own only part of the section's work use
+        :meth:`cancel_batch` or :meth:`cancel_where` instead.  Every discarded
+        item is still settled as ``cancelled``.
+        """
         section = self._validate_section(section)
         state = self._state_for(section)
         state.generation += 1
+        dropped = list(state.queue)
         state.queue.clear()
         state.total_jobs = 0
         state.completed_jobs = 0
         worker = state.worker
         if worker is not None:
             worker.cancel()
+        active = state.active_item
+        if active is not None:
+            active.cancelled = True
+            self._settle(section, active, SETTLED_CANCELLED)
+        for item in dropped:
+            item.cancelled = True
+            self._settle(section, item, SETTLED_CANCELLED)
+
+    def cancel_batch(self, section: str, batch_id: int) -> int:
+        """Cancel one submission's queued and running items only.
+
+        Other batches in the section keep their place, generation and
+        callbacks.  Returns how many items this call settled as cancelled
+        (``0`` for an unknown or already completed batch).
+        """
+        batch_id = int(batch_id)
+        return self._cancel_items(
+            section, lambda item: item.batch_id == batch_id,
+        )
+
+    def cancel_where(self, section: str, predicate: Callable[[object], bool]) -> int:
+        """Cancel the section's items whose opaque ``ctx`` matches ``predicate``.
+
+        For target-scoped cancellation (a closed pane, a removed View) when
+        the batch also carries other targets.  Same settlement rules as
+        :meth:`cancel_batch`.
+        """
+        if not callable(predicate):
+            raise TypeError("cancel_where predicate must be callable")
+        return self._cancel_items(section, lambda item: bool(predicate(item.ctx)))
+
+    def outstanding(self, section: str, batch_id: int | None = None) -> int:
+        """Unsettled items of ``batch_id`` (or of every batch in ``section``)."""
+        section = self._validate_section(section)
+        count = 0
+        for key, (owner, items) in self._batches.items():
+            if owner != section or (batch_id is not None and key != int(batch_id)):
+                continue
+            count += sum(1 for item in items if not item.settled)
+        return count
 
     def is_running(self, section: str) -> bool:
         """Whether ``section`` remains active through service cleanup.
@@ -220,12 +304,22 @@ class AnalysisJobService(QObject):
         return state.thread is not None or bool(state.queue)
 
     def shutdown(self) -> None:
-        """Cancel every section and synchronously drain active worker threads."""
+        """Cancel every section and synchronously drain active worker threads.
+
+        Items are settled silently: their owners are being torn down, so no
+        terminal signal is broadcast.  Reservations are released even when a
+        thread refuses to stop -- the process-wide resource ledger must not
+        keep a dead window's in-flight bytes.
+        """
         if self._shutting_down:
             return
         self._shutting_down = True
-        for state in self._sections.values():
+        for section, state in self._sections.items():
             state.generation += 1
+            for item in state.queue:
+                self._settle(section, item, SETTLED_CANCELLED)
+            if state.active_item is not None:
+                self._settle(section, state.active_item, SETTLED_CANCELLED)
             state.queue.clear()
             state.total_jobs = 0
             state.completed_jobs = 0
@@ -241,7 +335,7 @@ class AnalysisJobService(QObject):
                     thread.terminate()
                     thread.wait(500)
             run = self._thread_runs.get(id(thread))
-            if run is not None and not thread.isRunning():
+            if run is not None:
                 self._release_run(run)
 
     def _state_for(self, section: str) -> _SectionState:
@@ -263,20 +357,40 @@ class AnalysisJobService(QObject):
         while state.queue:
             queued = state.queue.pop(0)
             if queued.generation != state.generation:
+                self._settle(section, queued, SETTLED_CANCELLED)
                 continue
             release = None
+            outcome = SETTLED_EMPTY
             if isinstance(queued.job, DeferredAnalysisJob):
                 try:
                     queued.job, release = queued.job.prepare()
                 except AnalysisJobSkipped as skip:
                     self.skipped.emit(section, queued.ctx, str(skip))
                     queued.job = None
+                    outcome = SETTLED_SKIPPED
+                except Exception as exc:
+                    # Same policy as ``AnalysisComputeWorker.run``: a builder
+                    # defect fails this item loudly (traceback in the log,
+                    # ``failed`` to its owner) instead of stalling every item
+                    # queued behind it in the section.
+                    logger.exception("analysis job preparation failed")
+                    self.failed.emit(section, queued.ctx, str(exc))
+                    queued.job = None
+                    outcome = SETTLED_FAILED
             if queued.job is None:
                 state.completed_jobs = min(state.completed_jobs + 1, state.total_jobs)
+                self._settle(section, queued, outcome)
                 self._emit_progress(section, state, 0.0)
                 continue
-            self._start_run(section, state, queued, release=release)
+            try:
+                self._start_run(section, state, queued, release=release)
+            except BaseException:
+                if release is not None:
+                    release()
+                self._settle(section, queued, SETTLED_FAILED)
+                raise
             return
+        self.idle.emit(section)
 
     def _start_run(
         self, section: str, state: _SectionState, queued: _QueuedJob, *, release=None
@@ -294,10 +408,12 @@ class AnalysisJobService(QObject):
             worker=worker,
             thread=thread,
             release=release,
+            item=queued,
         )
         state.worker = worker
         state.thread = thread
         state.active_run_id = run.run_id
+        state.active_item = queued
         self._worker_runs[id(worker)] = run
         self._thread_runs[id(thread)] = run
         relay = _RunRelay(self, run)
@@ -318,18 +434,22 @@ class AnalysisJobService(QObject):
 
     def _on_worker_finished(self, run: _ActiveRun, result) -> None:
         self._release_run(run)
-        if not self._is_current_generation(run):
+        if not self._delivers(run):
             return
         self.finished.emit(run.section, run.ctx, result)
+        self._settle(run.section, run.item, SETTLED_FINISHED)
 
     def _on_worker_failed(self, run: _ActiveRun, error: str) -> None:
-        if not self._is_current_generation(run):
+        if not self._delivers(run):
             return
         self.failed.emit(run.section, run.ctx, str(error))
+        self._settle(run.section, run.item, SETTLED_FAILED)
 
     def _on_worker_skipped(self, run: _ActiveRun, reason: str) -> None:
-        if self._is_current_generation(run):
-            self.skipped.emit(run.section, run.ctx, reason)
+        if not self._delivers(run):
+            return
+        self.skipped.emit(run.section, run.ctx, reason)
+        self._settle(run.section, run.item, SETTLED_SKIPPED)
 
     def _on_worker_progress(
         self, run: _ActiveRun, current: int, total: int
@@ -351,6 +471,15 @@ class AnalysisJobService(QObject):
             state.worker = None
             state.thread = None
             state.active_run_id = None
+            state.active_item = None
+        if run.item is not None and not run.item.settled and not self._shutting_down:
+            # A worker always reports one terminal signal before its thread
+            # quits; reaching here unsettled means that contract broke.
+            logger.warning(
+                "analysis job in section %r ended without a terminal signal",
+                run.section,
+            )
+            self._settle(run.section, run.item, SETTLED_FAILED)
         if self._is_current_generation(run):
             state.completed_jobs = min(state.completed_jobs + 1, state.total_jobs)
             self._emit_progress(run.section, state, 0.0)
@@ -362,6 +491,49 @@ class AnalysisJobService(QObject):
         except RuntimeError:
             pass
         self._start_next(run.section)
+
+    def _delivers(self, run: _ActiveRun) -> bool:
+        """Whether ``run``'s terminal callback still reaches its owner."""
+        if not self._is_current_generation(run):
+            return False
+        return run.item is None or not run.item.cancelled
+
+    def _settle(self, section: str, item: _QueuedJob | None, outcome: str) -> None:
+        if item is None or item.settled:
+            return
+        item.settled = True
+        entry = self._batches.get(item.batch_id)
+        if entry is not None and all(other.settled for other in entry[1]):
+            self._batches.pop(item.batch_id, None)
+        if not self._shutting_down:
+            self.settled.emit(section, item.ctx, outcome)
+
+    def _cancel_items(self, section: str, match) -> int:
+        section = self._validate_section(section)
+        state = self._state_for(section)
+        cancelled = 0
+        kept = []
+        dropped = []
+        for item in state.queue:
+            (dropped if match(item) else kept).append(item)
+        state.queue[:] = kept
+        active = state.active_item
+        if active is not None and not active.settled and match(active):
+            active.cancelled = True
+            if state.worker is not None:
+                state.worker.cancel()
+            self._settle(section, active, SETTLED_CANCELLED)
+            cancelled += 1
+        for item in dropped:
+            item.cancelled = True
+            # A dropped queued item consumes its progress slot now; the
+            # active one does so when its thread is released.
+            state.completed_jobs = min(state.completed_jobs + 1, state.total_jobs)
+            self._settle(section, item, SETTLED_CANCELLED)
+            cancelled += 1
+        if dropped:
+            self._emit_progress(section, state, 0.0)
+        return cancelled
 
     @staticmethod
     def _release_run(run: _ActiveRun) -> None:
