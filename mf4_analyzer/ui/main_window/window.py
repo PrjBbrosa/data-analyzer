@@ -1463,6 +1463,7 @@ class MainWindow(
         )
         self._frf_coordinator.failed.connect(self._on_frf_failed)
         self._frf_coordinator.job_queued.connect(self._on_frf_job_queued)
+        self._frf_coordinator.group_finished.connect(self._on_frf_group_finished)
         # File/Save share CommandCoordinator QActions; do not also connect
         # toolbar ``*_requested`` signals to the same slots (would double-fire).
         self._command_coordinator.bind_toolbar(self.toolbar)

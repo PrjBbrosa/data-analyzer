@@ -1,8 +1,11 @@
 """Main-window adapter for directional SISO frequency-response analysis."""
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
-from typing import ClassVar
+from functools import partial
+from types import MappingProxyType
+from typing import Any, ClassVar, Mapping
 
 import numpy as np
 
@@ -12,6 +15,7 @@ from ...signal.frf import (
     FrfRequestValidationError,
     compute_frf,
     estimate_frf_working_set,
+    frf_pair_input_bytes,
     plan_frf_request,
 )
 from ...signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
@@ -41,6 +45,28 @@ class FrfPreflightError(ValueError):
 
     def __str__(self) -> str:
         return self.message
+
+
+@dataclass(frozen=True)
+class _FrfPairIntent:
+    """Frozen pane-shaped view of one directed pair (never the live pane).
+
+    ``_frf_prepare_pair_samples`` reads ``input_source`` / ``output_source``
+    / ``time_range`` from it, so a group can prepare each pair explicitly
+    without temporarily rewriting the pane's outputs (plan T6).
+    """
+
+    input_source: tuple | None
+    output_source: tuple | None
+    time_range: tuple | None
+
+
+@dataclass(frozen=True)
+class _FrfStateIntent:
+    """Frozen View-shaped request for queue-head preparation."""
+
+    view_id: str
+    params: Mapping[str, Any]
 
 
 def _assign_single_pair_output(pane, output_source) -> None:
@@ -155,7 +181,40 @@ class FrfMixin:
         binding = pane.result_binding
         if binding is None:
             return {}
+        if len(binding.request.output_sources) > 1:
+            # Group binding: labels come from the accepted pair's cache key,
+            # never from the pane's current selection.
+            return self._frf_render_context_for_key(binding.keys[0])
         return self._frf_render_context_for_pane(binding.request)
+
+    def _frf_render_context_for_key(self, key):
+        """Render labels for one accepted pair, rebuilt from its cache key."""
+        input_source = (str(key.input_fid), str(key.input_channel))
+        output_source = (str(key.output_fid), str(key.output_channel))
+        return self._frf_render_context_for_pane(_FrfPairIntent(
+            input_source=input_source, output_source=output_source, time_range=None,
+        ))
+
+    def frf_group_status(self, view_id, pane_idx):
+        """Per-pair status of a pane's latest FRF request (T7 read surface).
+
+        ``((input_key, output_key), phase_or_outcome, reason, cache_key), ...``
+        in selection order; empty when the pane never submitted a group.
+        """
+        group = self._frf_coordinator.group_for(view_id, pane_idx)
+        if group is None or not group.grouped:
+            return ()
+        return group.pair_status()
+
+    def frf_bound_pair_keys(self, pane):
+        """Accepted cache keys of ``pane``'s applied result, selection order.
+
+        One key for a single pair; every successful pair of the applied
+        group otherwise.  Each key carries its pair identity and its own
+        effective range (``FrfCacheKey.effective_time_range``).
+        """
+        binding = pane.result_binding
+        return () if binding is None else tuple(binding.keys)
 
     def _render_bound_frf_pane(self, state, pane_idx, canvas):
         pane = state.panes[pane_idx]
@@ -721,117 +780,240 @@ class FrfMixin:
         canonical = {"fs": float(analysis_fs), **params.__dict__, "align_then_compute": align}
         return params, canonical
 
-    def _build_frf_candidate(self, state, pane_idx, *, force=False):
+    def _frf_translate_plan_error(self, exc):
+        """``plan_frf_request``'s stable English identifiers -> Chinese copy.
+
+        Literal matches only; an unrecognized message (future wording change,
+        or a new upstream gate) is shown verbatim rather than swallowed.
+        """
+        message = str(exc)
+        if message == "segment length must be at least 2 samples":
+            return FrfPreflightError("FRF 段长必须至少包含 2 个样本")
+        if message == (
+            "FRF averaging requires at least 2 complete segments; "
+            "shorten the window or enlarge the time range"
+        ):
+            return FrfPreflightError(
+                "FRF 平均至少需要 2 个完整段；请缩短段长或扩大时间范围"
+            )
+        if message == "nfft must be greater than or equal to segment length":
+            return FrfPreflightError("NFFT 不能小于段长样本数")
+        if message == (
+            "temporary complex-array memory exceeds the 64 MiB ceiling; "
+            "reduce nfft"
+        ):
+            return FrfPreflightError("临时频谱缓冲区将超过 64 MiB 上限；请减小 NFFT")
+        return FrfPreflightError(message)
+
+    def _frf_pair_intent(self, pane, output_source=None):
+        """Freeze one directed pair of ``pane``.
+
+        ``output_source=None`` is the single-pair adapter: a multi-output pane
+        answers no output there, so preparation refuses instead of picking
+        the first pair.
+        """
+        output = output_source if output_source is not None else pane.output_source
+        return _FrfPairIntent(
+            input_source=tuple(pane.input_source) if pane.input_source else None,
+            output_source=tuple(output) if output else None,
+            time_range=(
+                tuple(pane.time_range) if pane.time_range is not None else None
+            ),
+        )
+
+    def _build_frf_candidate(
+        self, state, pane_idx, *, force=False, output_source=None,
+        request_snapshot=None,
+    ):
+        """Validate one directed pair and describe its job (plan T6).
+
+        Light preflight first: a cache hit is recognised from the time-only
+        description and copies nothing.  Otherwise the pair is fully
+        validated now (data errors stay synchronous preflight errors) but
+        the prepared arrays are dropped again -- the queued job holds only
+        the frozen pair, the canonical params and expected facts, and
+        re-materializes at the queue head (``_frf_prepare_queued_pair``).
+        """
         idx = min(int(pane_idx), len(state.panes) - 1)
         pane = state.panes[idx]
-        prepared = self._frf_prepare_pair_samples(state, pane)
+        intent = self._frf_pair_intent(pane, output_source)
+        state_intent = _FrfStateIntent(
+            view_id=str(state.view_id),
+            params=MappingProxyType(copy.deepcopy(dict(state.params or {}))),
+        )
+        described = None
+        if not force:
+            try:
+                described = self._frf_prepare_pair_samples(
+                    state, intent, materialize=False,
+                )
+            except FrfPreflightError:
+                described = None
+        if described is not None:
+            _params, light_canonical = self._frf_canonical_params(
+                state, described["input_fs"],
+            )
+            self._frf_apply_prepare_facts(light_canonical, described)
+            light_key = self.analysis_caches["frf"].make_key(
+                described["input_key"], described["output_key"],
+                frf_compute_cache_params(light_canonical),
+                described["effective_range"],
+            )
+            if self.analysis_caches["frf"].get(light_key) is None:
+                described = None
+        prepared = described
+        if prepared is None:
+            prepared = self._frf_prepare_pair_samples(state, intent)
         input_key = prepared["input_key"]
         output_key = prepared["output_key"]
         input_fd = prepared["input_fd"]
         output_fd = prepared["output_fd"]
-        input_time = prepared["input_time"]
-        output_time = prepared["output_time"]
-        input_values = prepared["input_values"]
-        output_values = prepared["output_values"]
         input_fs = prepared["input_fs"]
-        input_unit = prepared["input_unit"]
-        output_unit = prepared["output_unit"]
 
         params, canonical = self._frf_canonical_params(state, input_fs)
-        time_axis = prepared.get("time_axis")
-        if isinstance(time_axis, dict) and time_axis.get("policy") == "native":
-            canonical["prepare_method"] = time_axis.get("method")
-            canonical["prepare_policy"] = time_axis.get("cache_policy") or "native"
-        # Single source of truth for nperseg/noverlap/hop/segments shape and
-        # its viability gates: ``plan_frf_request`` (compute_frf runs the
-        # same call again once the job actually dispatches). Do not
-        # re-derive those four formulas here; that duplication is exactly
-        # what let this preflight and the real validator drift apart.
-        try:
-            plan = plan_frf_request(
-                n_samples=len(input_values), fs=input_fs, params=params
-            )
-        except FrfRequestValidationError as exc:
-            message = str(exc)
-            # Literal matches translate plan_frf_request's stable English
-            # identifiers to this preflight's existing Chinese copy. An
-            # unrecognized message (future wording change, or a new gate
-            # added upstream) falls back to showing it verbatim rather than
-            # silently swallowing the failure.
-            if message == "segment length must be at least 2 samples":
-                raise FrfPreflightError("FRF 段长必须至少包含 2 个样本") from exc
-            if message == (
-                "FRF averaging requires at least 2 complete segments; "
-                "shorten the window or enlarge the time range"
-            ):
-                raise FrfPreflightError(
-                    "FRF 平均至少需要 2 个完整段；请缩短段长或扩大时间范围"
-                ) from exc
-            if message == "nfft must be greater than or equal to segment length":
-                raise FrfPreflightError("NFFT 不能小于段长样本数") from exc
-            if message == (
-                "temporary complex-array memory exceeds the 64 MiB ceiling; "
-                "reduce nfft"
-            ):
-                raise FrfPreflightError(
-                    "临时频谱缓冲区将超过 64 MiB 上限；请减小 NFFT"
-                ) from exc
-            raise FrfPreflightError(message) from exc
-
-        effective_range = prepared["effective_range"]
-        render_params = self._frf_display_params_for_state(state)
-        input_copy = np.array(input_values, dtype=np.float64, copy=True)
-        output_copy = np.array(output_values, dtype=np.float64, copy=True)
-        input_time_copy = np.array(input_time, dtype=np.float64, copy=True)
-        output_time_copy = np.array(output_time, dtype=np.float64, copy=True)
-
-        def job(worker):
-            result = compute_frf(
-                input_copy,
-                output_copy,
-                fs=input_fs,
-                params=params,
-                input_time=input_time_copy,
-                output_time=output_time_copy,
-                cancel_check=worker.cancelled,
-                progress=worker.progress.emit,
-            )
-            if prepared['time_axis'] is not None:
-                from dataclasses import replace
-                result = replace(result, effective=replace(
-                    result.effective, time_axis=prepared['time_axis']))
-            return result
-
-        working_bytes = estimate_frf_working_set(plan, n_samples=len(input_copy))
-        pair_label = f"频响 {output_key[1]}/{input_key[1]} "
-
-        def prepare():
-            # The four float64 copies above are already resident; reserve only
-            # compute_frf's working set, in the ledger shared with the other
-            # analysis sections, when this item reaches the queue head.
+        self._frf_apply_prepare_facts(canonical, prepared)
+        if described is None:
+            # Single source of truth for nperseg/noverlap/hop/segments shape
+            # and its viability gates: ``plan_frf_request`` (compute_frf
+            # runs the same call again once the job dispatches).  Do not
+            # re-derive those formulas here.
             try:
-                hold = spectrogram_resources.admit_peak(working_bytes, label=pair_label)
-            except AnalysisBudgetError as refused:
-                raise AnalysisJobSkipped(refused.user_text) from refused
-            return job, hold.release
+                plan_frf_request(
+                    n_samples=len(prepared["input_values"]), fs=input_fs,
+                    params=params,
+                )
+            except FrfRequestValidationError as exc:
+                raise self._frf_translate_plan_error(exc) from exc
 
+        effective_range = tuple(float(value) for value in prepared["effective_range"])
+        pair_label = f"频响 {output_key[1]}/{input_key[1]} "
+        job = DeferredAnalysisJob(partial(
+            self._frf_prepare_queued_pair,
+            state_intent, intent, params,
+            float(input_fs), effective_range, pair_label,
+        ))
         return {
             "view_id": state.view_id,
             "pane_idx": idx,
-            "request_snapshot": snapshot_request(state, pane),
+            "request_snapshot": (
+                request_snapshot if request_snapshot is not None
+                else snapshot_request(state, pane)
+            ),
             "request_pane": pane,
             "input_source": input_key,
             "output_source": output_key,
             "params": canonical,
             "time_range": effective_range,
-            "render_params": render_params,
-            "input_unit": input_unit,
-            "output_unit": output_unit,
+            "render_params": self._frf_display_params_for_state(state),
+            "input_unit": prepared["input_unit"],
+            "output_unit": prepared["output_unit"],
             "input_label": f"{input_fd.short_name} · {input_key[1]}",
             "output_label": f"{output_fd.short_name} · {output_key[1]}",
             "force": bool(force),
-            "job": DeferredAnalysisJob(prepare),
+            "job": job,
         }
+
+    @staticmethod
+    def _frf_apply_prepare_facts(canonical, prepared):
+        time_axis = prepared.get("time_axis")
+        if isinstance(time_axis, dict) and time_axis.get("policy") == "native":
+            canonical["prepare_method"] = time_axis.get("method")
+            canonical["prepare_policy"] = time_axis.get("cache_policy") or "native"
+
+    def _frf_prepare_queued_pair(
+        self, state_intent, intent, params, expected_fs, expected_range, pair_label,
+    ):
+        """Queue head: materialize one pair, re-verify, reserve, copy.
+
+        Runs on the service thread (``DeferredAnalysisJob.prepare``) only when
+        the previous FRF work has drained, so a waiting item never holds the
+        input/output samples or time axes.  The frozen intent is re-prepared
+        with the same rules; if the source changed while queued (another
+        analysis Fs or span) the pair is skipped with a retry hint instead of
+        computing something other than what was requested.
+        """
+        try:
+            prepared = self._frf_prepare_pair_samples(state_intent, intent)
+        except FrfPreflightError as issue:
+            raise AnalysisJobSkipped(str(issue)) from issue
+        effective = tuple(float(value) for value in prepared["effective_range"])
+        if (
+            not np.isclose(float(prepared["input_fs"]), expected_fs, rtol=1e-12, atol=0.0)
+            or effective != tuple(expected_range)
+        ):
+            raise AnalysisJobSkipped("来源数据在排队期间已变化，请重新计算")
+        n_samples = len(prepared["input_values"])
+        try:
+            plan = plan_frf_request(n_samples=n_samples, fs=expected_fs, params=params)
+        except FrfRequestValidationError as exc:
+            raise AnalysisJobSkipped(str(self._frf_translate_plan_error(exc))) from exc
+        peak = (
+            estimate_frf_working_set(plan, n_samples=n_samples)
+            + frf_pair_input_bytes(n_samples)
+        )
+        # Reserve before the four float64 copies exist, in the ledger shared
+        # with the other analysis sections.
+        try:
+            hold = spectrogram_resources.admit_peak(peak, label=pair_label)
+        except AnalysisBudgetError as refused:
+            raise AnalysisJobSkipped(refused.user_text) from refused
+        try:
+            input_copy = np.array(prepared["input_values"], dtype=np.float64, copy=True)
+            output_copy = np.array(prepared["output_values"], dtype=np.float64, copy=True)
+            input_time = np.array(prepared["input_time"], dtype=np.float64, copy=True)
+            output_time = np.array(prepared["output_time"], dtype=np.float64, copy=True)
+        except BaseException:
+            hold.release()
+            raise
+        time_axis = prepared["time_axis"]
+        del prepared
+
+        def job(worker):
+            result = compute_frf(
+                input_copy,
+                output_copy,
+                fs=expected_fs,
+                params=params,
+                input_time=input_time,
+                output_time=output_time,
+                cancel_check=worker.cancelled,
+                progress=worker.progress.emit,
+            )
+            if time_axis is not None:
+                from dataclasses import replace
+                result = replace(result, effective=replace(
+                    result.effective, time_axis=time_axis))
+            return result
+
+        return job, hold.release
+
+    def _frf_group_candidates(self, state, pane_idx, *, force=False):
+        """One candidate per output of a multi-output pane, selection order.
+
+        Every pair shares one request snapshot (the whole intent); a pair
+        whose preflight fails becomes a ``preflight_error`` candidate so it
+        settles with its own reason while the others proceed.
+        """
+        pane = state.panes[pane_idx]
+        request = snapshot_request(state, pane)
+        candidates = []
+        for output in pane.output_sources:
+            try:
+                candidates.append(self._build_frf_candidate(
+                    state, pane_idx, force=force, output_source=output,
+                    request_snapshot=request,
+                ))
+            except FrfPreflightError as issue:
+                candidates.append({
+                    "view_id": state.view_id,
+                    "pane_idx": pane_idx,
+                    "request_snapshot": request,
+                    "request_pane": pane,
+                    "input_source": pane.input_source,
+                    "output_source": output,
+                    "preflight_error": issue,
+                })
+        return candidates
 
     def do_frf(self, force=False):
         if not self._offer_analysis_time_range_before_compute("frf"):
@@ -844,6 +1026,17 @@ class FrfMixin:
         mark_pending(pane)
         self._mark_frf_pane_stale(state, pane_idx)
         self._sync_frf_effective_facts(state)
+        if pane.is_multi_output and pane.input_source is not None:
+            # One request for the focused pane: every directed pair is
+            # registered at once, the generation advances once.
+            candidates = self._frf_group_candidates(state, pane_idx, force=force)
+            self.inspector.frf_ctx.set_validation_message("")
+            self._cancel_frf_page_transition_cover(state.view_id)
+            canvas = self._dispatch_canvas("frf", state, pane_idx)
+            if canvas is not None:
+                canvas.show_progress()
+            group = self._frf_coordinator.request_group(candidates)
+            return group.submitted > 0
         try:
             candidate = self._build_frf_candidate(state, pane_idx, force=force)
         except FrfPreflightError as issue:
@@ -873,7 +1066,7 @@ class FrfMixin:
         page = self._analysis_page("frf")
         submitted = 0
         for pane_idx, pane in enumerate(state.panes):
-            if pane.input_source is None or pane.output_source is None:
+            if not pane_has_frf_pair(pane):
                 continue
             blocker = getattr(self, "_analysis_restore_time_range_block_reason", None)
             if callable(blocker):
@@ -885,6 +1078,15 @@ class FrfMixin:
                         "preflight_error": FrfPreflightError(reason),
                     })
                     continue
+            if pane.is_multi_output:
+                if is_active and pane_idx < page.pane_count():
+                    self._cancel_frf_page_transition_cover(state.view_id)
+                    page.pane_canvas(pane_idx).show_progress()
+                group = self._frf_coordinator.request_group(
+                    self._frf_group_candidates(state, pane_idx)
+                )
+                submitted += group.submitted > 0
+                continue
             try:
                 candidate = self._build_frf_candidate(state, pane_idx)
             except FrfPreflightError as issue:
@@ -953,7 +1155,112 @@ class FrfMixin:
             "output_label": output_source[1],
         }
 
+    def _on_frf_group_pair_ready(self, context, result, cache_hit):
+        """One successful pair of a group (plan T6, spec S7).
+
+        The binding always holds the group's successful keys so far, in
+        selection order: the first success replaces the previous picture's
+        keys, later ones are merged by selection order -- never overwritten
+        by whichever pair finished last.  Only a current group whose request
+        revision still matches the pane may bind.
+        """
+        group = context["frf_group"]
+        state = self._frf_state_by_id(context.get("view_id"))
+        pane_idx = int(context.get("pane_idx", 0))
+        if state is None or not (0 <= pane_idx < len(state.panes)) or not group.current:
+            self._unpublish_analysis_completion("frf", context)
+            return
+        pane = state.panes[pane_idx]
+        request = context.get("request_snapshot")
+        keys = group.successful_keys()
+        previous = pane.result_binding
+        previous_first = (
+            previous.keys[0]
+            if previous is not None and previous.request is request and previous.keys
+            else None
+        )
+        if (
+            context.get("request_pane") is not pane
+            or request is None or not keys
+            or not bind_result(pane, request, keys)
+        ):
+            self._unpublish_analysis_completion("frf", context)
+            return
+        self._replace_analysis_pane_pins("frf", state.view_id, pane_idx, keys)
+        # Each pair keeps its own effective range on its key; the pane-level
+        # field describes a single pair only.
+        pane.effective_time_range = None
+        if previous_first == keys[0]:
+            return  # the shown (first successful) pair did not change
+        if not self._analysis_completion_is_visible("frf", context):
+            return
+        canvas = self._canvas_for_completion("frf", state.view_id, pane_idx)
+        if canvas is None:
+            return
+        shown = result if keys[0] == context.get("analysis_key") else (
+            self.analysis_caches["frf"].get(keys[0])
+        )
+        if shown is None:
+            return
+        self._cancel_frf_page_transition_cover(state.view_id)
+        canvas.set_result(
+            shown,
+            display_params=self._frf_display_params_for_state(state),
+            context=self._frf_render_context_for_key(keys[0]),
+        )
+        self._restore_frf_canvas_ranges(canvas, pane)
+
+    def _on_frf_group_finished(self, group):
+        """Close one group: status, zero-success error, one overview publish."""
+        if not group.grouped or not group.current:
+            return
+        state = self._frf_state_by_id(group.view_id)
+        if state is None or not (0 <= group.pane_idx < len(state.panes)):
+            return
+        pane = state.panes[group.pane_idx]
+        run = group.run
+        successes = group.successful_keys()
+        total = run.total
+        failures = [
+            (pair, run.reason(pair)) for pair in run.targets
+            if run.outcome(pair) not in ("hit", "computed")
+        ]
+        on_screen = (
+            self.chart_stack.current_mode() == "frf"
+            and self._frf_focused_pane_index(state) == group.pane_idx
+        )
+        if successes:
+            notify_ultraview_plot(self, "frf", "frf-plot")
+            if on_screen:
+                detail = "；".join(
+                    f"{pair[1][1]}: {reason or '未完成'}" for pair, reason in failures
+                )
+                text = f"频响完成 {len(successes)}/{total}"
+                self.statusBar.showMessage(f"{text} · {detail}" if detail else text)
+                self.inspector.frf_ctx.set_validation_message(
+                    detail and f"{len(failures)} 对未完成：{detail}", retryable=True,
+                )
+            return
+        # Zero successes: the previous group stays, explicitly stale.
+        message = "；".join(
+            f"{pair[1][1]}: {reason or '未完成'}" for pair, reason in failures
+        ) or "频响未完成"
+        if pane.result_binding is not None and not pane.result_binding.stale:
+            mark_pending(pane)
+        canvas = self._canvas_for_view_pane("frf", state, group.pane_idx)
+        if canvas is not None:
+            self._cancel_frf_page_transition_cover(state.view_id)
+            canvas.show_error(message)
+        if on_screen:
+            self._sync_frf_validation_context(state, group.pane_idx)
+            self.inspector.frf_ctx.set_validation_message(message, retryable=True)
+            self.statusBar.showMessage(f"频响错误: {message}")
+            self.toast(message, "error")
+
     def _on_frf_render_requested(self, context, result, cache_hit):
+        if context.get("frf_group") is not None:
+            self._on_frf_group_pair_ready(context, result, cache_hit)
+            return
         state = self._frf_state_by_id(context.get("view_id"))
         if state is None:
             self._unpublish_analysis_completion("frf", context)
@@ -1022,6 +1329,12 @@ class FrfMixin:
             )
 
     def _on_frf_failed(self, context, issue):
+        if context.get("frf_group") is not None:
+            # One pair of a group: its status and reason live on the group
+            # (``frf_group_status``).  It never advances the pane revision
+            # or paints an error over the others; a group with zero
+            # successes is handled once in ``_on_frf_group_finished``.
+            return
         message = str(issue)
         state = self._frf_state_by_id(context.get("view_id"))
         pane_idx = int(context.get("pane_idx", 0))
