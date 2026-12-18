@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 from uuid import uuid4
 
@@ -52,7 +52,14 @@ MAX_PANES = 2  # spec §2: v1 caps split at 2; the model is list-shaped for late
 # saved snapshot value manual-style instead of erroring or dropping it.
 # schema 11 adds optional per-pane ``pinned_cursors`` (P-key pin intent).
 # schema 12 adds optional pane-owned manual heatmap color reference intent.
+# schema 13 adds the FRF ordered ``output_sources`` list (plus the pair
+# display preferences ``frf_hidden_outputs`` / ``frf_focus_output``).  A View
+# writes 13 only when a pane holds two or more outputs -- a single pair stays
+# on the schema-12 ``output_source`` field.  Old readers never see a schema-13
+# View: the project file is raised to ``FRF_MULTI_OUTPUT_SCHEMA_VERSION`` and
+# rejected before any View is parsed (plan T5, spec S9).
 _SCHEMA = 12
+_SCHEMA_FRF_MULTI_OUTPUT = 13
 _PRESET_BASELINE_VERSION = 2
 _PRESET_BASELINE_SUPPORTED_VERSIONS = frozenset({1, 2})
 _PRESET_BASELINE_KINDS = frozenset({"fft", "fft_time", "order", "frf"})
@@ -359,8 +366,8 @@ def analysis_view_source_fids(
                 role_fids.append(str(pane.rpm_source[0]))
             if pane.input_source is not None:
                 role_fids.append(str(pane.input_source[0]))
-            if pane.output_source is not None:
-                role_fids.append(str(pane.output_source[0]))
+            for output in pane.output_sources:
+                role_fids.append(str(output[0]))
         return normalize_analysis_attachments(role_fids)
 
     role_fids = []
@@ -370,11 +377,95 @@ def analysis_view_source_fids(
         for source in pane.get("sources") or []:
             if isinstance(source, (list, tuple)) and source:
                 role_fids.append(str(source[0]))
-        for role in ("rpm_source", "input_source", "output_source"):
+        for role in ("rpm_source", "input_source"):
             source = pane.get(role)
             if isinstance(source, (list, tuple)) and source:
                 role_fids.append(str(source[0]))
+        for source in payload_output_sources(pane):
+            role_fids.append(str(source[0]))
     return normalize_analysis_attachments(role_fids)
+
+
+def _payload_key(value) -> ChannelKey | None:
+    """A ``[fid, channel]`` payload entry, or None when malformed."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    fid, channel = value
+    if not isinstance(fid, str) or not isinstance(channel, str) or not fid or not channel:
+        return None
+    return (fid, channel)
+
+
+def _payload_list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def normalize_output_sources(values) -> tuple[ChannelKey, ...]:
+    """Ordered, de-duplicated ``(fid, channel)`` outputs (first wins)."""
+    out: list[ChannelKey] = []
+    for value in values or ():
+        if value is None:
+            continue
+        key = _coerce_key(value)
+        if key not in out:
+            out.append(key)
+    return tuple(out)
+
+
+def payload_output_sources(pane: Mapping[str, Any]) -> list[ChannelKey]:
+    """Outputs named by one pane payload, list first, legacy field second.
+
+    Read-only helper for reference scans (attachments, dropped refs); it
+    never repairs the payload.  :meth:`PaneState.from_dict` owns the
+    validation and the warnings.
+    """
+    raw = pane.get("output_sources")
+    if isinstance(raw, list):
+        return [key for key in (_payload_key(item) for item in raw) if key is not None]
+    single = pane.get("output_source")
+    if isinstance(single, (list, tuple)) and single:
+        return [(str(single[0]), str(single[1]) if len(single) > 1 else "")]
+    return []
+
+
+def _output_sources_from_payload(data: Mapping[str, Any]) -> tuple[ChannelKey, ...]:
+    """Read the ordered FRF outputs of one pane payload (plan T5).
+
+    ``output_sources`` wins whenever present: malformed or duplicate
+    entries are dropped with a warning, and a conflicting legacy
+    ``output_source`` is reported instead of being used -- the list is never
+    reduced to (or replaced by) a guessed first pair.  The legacy field is
+    migrated only when the list is absent.
+    """
+    if "output_sources" not in data:
+        single = data.get("output_source")
+        return (_coerce_key(single),) if single else ()
+    raw = data.get("output_sources")
+    if not isinstance(raw, list):
+        logger.warning(
+            "dropping corrupt FRF output_sources: expected list, got %s",
+            type(raw).__name__,
+        )
+        raw = []
+    keys: list[ChannelKey] = []
+    for item in raw:
+        key = _payload_key(item)
+        if key is None:
+            logger.warning("dropping malformed FRF output entry %r", item)
+            continue
+        if key in keys:
+            logger.warning("dropping duplicate FRF output %r", key)
+            continue
+        keys.append(key)
+    legacy = data.get("output_source")
+    if legacy:
+        legacy_key = _payload_key(legacy)
+        if legacy_key is None or tuple(keys) != (legacy_key,):
+            logger.warning(
+                "FRF output_sources %r conflicts with legacy output_source %r; "
+                "using the list", keys, legacy,
+            )
+    return tuple(keys)
 
 
 @dataclass
@@ -382,7 +473,10 @@ class PaneState:
     sources: list[ChannelKey] = field(default_factory=list)
     rpm_source: ChannelKey | None = None     # Order only
     input_source: ChannelKey | None = None   # FRF only
-    output_source: ChannelKey | None = None  # FRF only
+    # FRF only, single-pair constructor shim.  The one source of truth is
+    # ``output_sources``; ``pane.output_source`` is a read/write adapter
+    # property installed below the class (see ``_pane_output_source``).
+    output_source: InitVar[ChannelKey | None] = None
     time_range: tuple[float, float] | None = None
     # Primary analysis X/Y viewport (FFT spectrum, FFT-vs-Time / Order heatmap).
     # FRF still stores per-panel ranges in ``ylims`` and copies magnitude into
@@ -416,7 +510,84 @@ class PaneState:
     result_binding: AnalysisResultBinding | None = field(default=None, repr=False, compare=False)
     request_revision: int = field(default=0, repr=False, compare=False)
 
+    # FRF: ordered, de-duplicated outputs; each forms the directed pair
+    # ``(input_source, output)``.  Selection order is the display order.
+    output_sources: tuple[ChannelKey, ...] = ()
+    # FRF pair display preferences, by output identity.  Saved only for a
+    # multi-output pane.  A transient focus picked because of a partial
+    # failure is display state and is never written here.
+    frf_hidden_outputs: tuple[ChannelKey, ...] = ()
+    frf_focus_output: ChannelKey | None = None
+
+    def __post_init__(self, output_source):
+        outputs = normalize_output_sources(self.output_sources)
+        if output_source is not None:
+            single = _coerce_key(output_source)
+            if outputs and outputs != (single,):
+                raise ValueError(
+                    "PaneState got both output_source and a different output_sources"
+                )
+            outputs = (single,)
+        self.output_sources = outputs
+        self.normalize_frf_preferences()
+
+    # -- FRF outputs -----------------------------------------------------
+    @property
+    def is_multi_output(self) -> bool:
+        return len(self.output_sources) > 1
+
+    def set_output_sources(self, values) -> None:
+        """Replace the whole ordered output set (the only writer)."""
+        self.output_sources = normalize_output_sources(values)
+        self.normalize_frf_preferences()
+
+    def normalize_frf_preferences(self) -> None:
+        """Keep display preferences inside the current output set.
+
+        Hidden outputs must name outputs that exist and leave at least one
+        visible; when every output is hidden the first one is shown again.
+        """
+        outputs = tuple(self.output_sources)
+        hidden = tuple(
+            key for key in normalize_output_sources(self.frf_hidden_outputs)
+            if key in outputs
+        )
+        if outputs and len(hidden) >= len(outputs):
+            hidden = tuple(key for key in hidden if key != outputs[0])
+        self.frf_hidden_outputs = hidden if len(outputs) > 1 else ()
+        focus = self.frf_focus_output
+        focus = _coerce_key(focus) if focus is not None else None
+        self.frf_focus_output = focus if focus in outputs and len(outputs) > 1 else None
+
+    def drop_frf_roles(self, lost) -> list[tuple[str, str]]:
+        """Remove FRF roles for which ``lost(key)`` is true.
+
+        Losing the input invalidates the whole group (no output is re-paired
+        by name).  Losing an output removes only that output.  A pane whose
+        last output is lost also clears its input -- the single-pair rule
+        that predates multi-output.  Returns ``(role, channel)`` per cleared
+        reference, input first, outputs in selection order.
+        """
+        cleared: list[tuple[str, str]] = []
+        outputs = tuple(self.output_sources)
+        if self.input_source is not None and lost(tuple(self.input_source)):
+            cleared.append(("input", str(self.input_source[1])))
+            cleared.extend(("output", str(key[1])) for key in outputs)
+            self.input_source = None
+            self.set_output_sources(())
+            return cleared
+        kept = tuple(key for key in outputs if not lost(key))
+        if kept == outputs:
+            return cleared
+        cleared.extend(("output", str(key[1])) for key in outputs if key not in kept)
+        if not kept and self.input_source is not None:
+            cleared.insert(0, ("input", str(self.input_source[1])))
+            self.input_source = None
+        self.set_output_sources(kept)
+        return cleared
+
     def to_dict(self) -> dict[str, Any]:
+        multi = self.is_multi_output
         return {
             "sources": [list(k) for k in self.sources],
             "rpm_source": list(self.rpm_source) if self.rpm_source else None,
@@ -424,7 +595,8 @@ class PaneState:
                 list(self.input_source) if self.input_source else None
             ),
             "output_source": (
-                list(self.output_source) if self.output_source else None
+                list(self.output_sources[0])
+                if len(self.output_sources) == 1 else None
             ),
             "time_range": (
                 list(self.time_range) if self.time_range is not None else None
@@ -451,6 +623,15 @@ class PaneState:
             {"heatmap_color_basis": basis}
             if (basis := normalize_heatmap_color_basis(self.heatmap_color_basis)) is not None
             else {}
+        ) | (
+            {
+                "output_sources": [list(k) for k in self.output_sources],
+                "frf_hidden_outputs": [list(k) for k in self.frf_hidden_outputs],
+                "frf_focus_output": (
+                    list(self.frf_focus_output) if self.frf_focus_output else None
+                ),
+            }
+            if multi else {}
         )
 
     @classmethod
@@ -472,8 +653,12 @@ class PaneState:
                         if data.get("rpm_source") else None),
             input_source=(_coerce_key(data["input_source"])
                           if data.get("input_source") else None),
-            output_source=(_coerce_key(data["output_source"])
-                           if data.get("output_source") else None),
+            output_sources=_output_sources_from_payload(data),
+            frf_hidden_outputs=tuple(
+                key for key in map(_payload_key, _payload_list(data.get("frf_hidden_outputs")))
+                if key is not None
+            ),
+            frf_focus_output=_payload_key(data.get("frf_focus_output")),
             time_range=_coerce_enabled_time_range(data.get("time_range")),
             xlim=pair(data.get("xlim")),
             ylim=pair(data.get("ylim")),
@@ -501,6 +686,35 @@ class PaneState:
         )
 
 
+def _get_pane_output_source(pane: PaneState) -> ChannelKey | None:
+    """Single-pair adapter: the output only when the pane has exactly one.
+
+    A multi-output pane answers None so a single-pair caller can never
+    silently compute, save or display just the first pair (spec S9).
+    """
+    outputs = pane.output_sources
+    return outputs[0] if len(outputs) == 1 else None
+
+
+def _set_pane_output_source(pane: PaneState, value) -> None:
+    pane.set_output_sources(() if value is None else (value,))
+
+
+# Installed after ``@dataclass`` so the ``output_source`` InitVar keeps its
+# ``None`` constructor default while instances read/write through the
+# adapter.  It is not a field: equality, ``to_dict`` and copies all follow
+# ``output_sources``.
+PaneState.output_source = property(_get_pane_output_source, _set_pane_output_source)
+
+
+def pane_has_frf_pair(pane) -> bool:
+    """An FRF pane with an input and at least one output."""
+    return (
+        getattr(pane, "input_source", None) is not None
+        and bool(getattr(pane, "output_sources", ()))
+    )
+
+
 @dataclass
 class AnalysisViewState:
     name: str
@@ -525,7 +739,11 @@ class AnalysisViewState:
             else None
         )
         return {
-            "schema": _SCHEMA,
+            "schema": (
+                _SCHEMA_FRF_MULTI_OUTPUT
+                if any(pane.is_multi_output for pane in self.panes)
+                else _SCHEMA
+            ),
             "name": self.name,
             "tab_color": self.tab_color,
             "view_id": self.view_id,
@@ -557,10 +775,7 @@ class AnalysisViewState:
         # contract.  A missing old range_mode meant "full"; schema 6 no
         # longer writes it, so do not erase a newly persisted explicit range.
         is_legacy_payload = int(data.get("schema") or 0) < 6
-        is_frf = any(
-            pane.input_source is not None and pane.output_source is not None
-            for pane in panes
-        )
+        is_frf = any(pane_has_frf_pair(pane) for pane in panes)
         if "range_mode" in params or (is_legacy_payload and is_frf):
             legacy_range_mode = str(params.pop("range_mode", "full") or "full")
             if legacy_range_mode not in {"manual", "current_time"}:
@@ -613,7 +828,7 @@ class AnalysisViewState:
             for role_name, role in (
                 ("rpm_source", p.rpm_source),
                 ("input_source", p.input_source),
-                ("output_source", p.output_source),
+                *(("output_source", key) for key in p.output_sources),
             ):
                 if role is not None and str(role[0]) not in attached:
                     errs.append(
@@ -627,8 +842,23 @@ def analysis_view_has_sources(section: str, state: AnalysisViewState) -> bool:
     """Whether a restored analysis view has enough source intent to compute."""
 
     if str(section) == "frf":
-        return any(
-            pane.input_source is not None and pane.output_source is not None
-            for pane in state.panes
-        )
+        return any(pane_has_frf_pair(pane) for pane in state.panes)
     return any(pane.sources for pane in state.panes)
+
+
+def analysis_payload_has_multi_output(analysis_views: Mapping[str, Any] | None) -> bool:
+    """Whether a persisted ``analysis_views`` block needs the multi-output format.
+
+    Content-based: a pane payload listing two or more outputs.  A single
+    pair is expressible in the legacy field and never raises the format.
+    """
+    for block in (analysis_views or {}).values():
+        if not isinstance(block, Mapping):
+            continue
+        for view in block.get("views") or ():
+            if not isinstance(view, Mapping):
+                continue
+            for pane in view.get("panes") or ():
+                if isinstance(pane, Mapping) and len(payload_output_sources(pane)) > 1:
+                    return True
+    return False

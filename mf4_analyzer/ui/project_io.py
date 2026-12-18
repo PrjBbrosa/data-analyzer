@@ -91,7 +91,12 @@ CHANNEL_EDIT_SCHEMA_VERSION = 5
 NATIVE_POLICY_SCHEMA_VERSION = 6
 CROSS_CLOCK_RECIPE_SCHEMA_VERSION = 7
 TIME_SHIFT_RECIPE_SCHEMA_VERSION = 8
-SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8}
+# An FRF pane with two or more outputs (analysis View inner schema 13).  The
+# version is the gate that makes an older reader refuse the file outright
+# instead of reading one ``output_source`` and silently dropping the rest.
+# Written only when that content exists; 9 keeps every v6-v8 file field.
+FRF_MULTI_OUTPUT_SCHEMA_VERSION = 9
+SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9}
 _PERSISTED_RUNTIME_KEYS = frozenset({
     "samples",
     "sample_cache",
@@ -292,6 +297,10 @@ def _has_native_policy(doc: ProjectDocument) -> bool:
 
 
 def _payload_schema(doc: ProjectDocument) -> int:
+    from .analysis_view_state import analysis_payload_has_multi_output
+
+    if analysis_payload_has_multi_output(doc.analysis_views):
+        return FRF_MULTI_OUTPUT_SCHEMA_VERSION
     if any(
         isinstance(item, dict) and item.get("fn") == "time_shift"
         for row in doc.files
@@ -875,6 +884,7 @@ def remap_analysis_view_fids(analysis_views: dict, fid_map: dict) -> dict:
     from .analysis_view_state import (
         analysis_view_source_fids,
         normalize_analysis_attachments,
+        payload_output_sources,
         remap_pane_chart_appearances,
     )
 
@@ -896,9 +906,36 @@ def remap_analysis_view_fids(analysis_views: dict, fid_map: dict) -> dict:
                     [fid_map[rpm[0]], rpm[1]]
                     if rpm and rpm[0] in fid_map else None
                 )
-                for role in ("input_source", "output_source"):
-                    source = pane.get(role)
-                    pn[role] = (
+                source = pane.get("input_source")
+                pn["input_source"] = (
+                    [fid_map[source[0]], source[1]]
+                    if source and source[0] in fid_map else None
+                )
+                if "output_sources" in pane:
+                    # Multi-output pane: remap every output, drop only the
+                    # ones whose file is gone; preferences follow the list.
+                    outputs = [
+                        [fid_map[fid], ch]
+                        for fid, ch in payload_output_sources(pane)
+                        if fid in fid_map
+                    ]
+                    pn["output_sources"] = outputs
+                    pn["output_source"] = None
+                    pn["frf_hidden_outputs"] = [
+                        [fid_map[item[0]], item[1]]
+                        for item in (pane.get("frf_hidden_outputs") or [])
+                        if isinstance(item, (list, tuple)) and len(item) == 2
+                        and item[0] in fid_map
+                    ]
+                    focus = pane.get("frf_focus_output")
+                    pn["frf_focus_output"] = (
+                        [fid_map[focus[0]], focus[1]]
+                        if isinstance(focus, (list, tuple)) and len(focus) == 2
+                        and focus[0] in fid_map else None
+                    )
+                else:
+                    source = pane.get("output_source")
+                    pn["output_source"] = (
                         [fid_map[source[0]], source[1]]
                         if source and source[0] in fid_map else None
                     )
@@ -953,6 +990,8 @@ def collect_dropped_analysis_refs(analysis_views: dict, fid_map: dict) -> list[t
     ``signal`` (overlay sources), ``rpm``, ``input``, ``output``, and
     ``pin`` (unknown-fid pinned-cursor identities).
     """
+    from .analysis_view_state import payload_output_sources
+
     dropped: list[tuple] = []
     for section, block in (analysis_views or {}).items():
         for view in block.get("views", []) or []:
@@ -972,17 +1011,17 @@ def collect_dropped_analysis_refs(analysis_views: dict, fid_map: dict) -> list[t
                     and rpm[0] not in fid_map
                 ):
                     dropped.append((section, view_id, pane_idx, "rpm"))
-                for field_name, role in (
-                    ("input_source", "input"),
-                    ("output_source", "output"),
+                source = pane.get("input_source")
+                if (
+                    isinstance(source, (list, tuple))
+                    and len(source) >= 1
+                    and source[0] not in fid_map
                 ):
-                    source = pane.get(field_name)
-                    if (
-                        isinstance(source, (list, tuple))
-                        and len(source) >= 1
-                        and source[0] not in fid_map
-                    ):
-                        dropped.append((section, view_id, pane_idx, role))
+                    dropped.append((section, view_id, pane_idx, "input"))
+                # One entry per lost output; the other outputs stay.
+                for fid, _channel in payload_output_sources(pane):
+                    if fid not in fid_map:
+                        dropped.append((section, view_id, pane_idx, "output"))
                 for _fid, _channel in _dropped_pin_identities(
                     pane.get("pinned_cursors"), fid_map,
                 ):

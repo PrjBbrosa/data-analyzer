@@ -14,8 +14,11 @@ class AnalysisRequestSnapshot:
     time_range: tuple[float, float] | None
     rpm_source: tuple[str, str] | None
     input_source: tuple[str, str] | None
+    # Single-pair adapter of ``output_sources`` (None for 0 or 2+ outputs).
     output_source: tuple[str, str] | None
     revision: int
+    # FRF: every requested output in selection order (frozen copy).
+    output_sources: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,9 @@ def snapshot_request(state, pane) -> AnalysisRequestSnapshot:
         input_source=source(pane.input_source),
         output_source=source(pane.output_source),
         revision=pane.request_revision,
+        output_sources=tuple(
+            tuple(item) for item in (getattr(pane, "output_sources", ()) or ())
+        ),
     )
 
 
