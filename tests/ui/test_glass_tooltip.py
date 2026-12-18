@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 import pytest
 from PyQt5 import sip
 from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QRect, Qt
@@ -84,6 +87,58 @@ def test_tooltip_wake_policy_is_shared_and_preserves_fall_asleep_delay(qapp, qtb
     assert style.styleHint(QStyle.SH_ToolTip_FallAsleepDelay) == fall_asleep_before
     assert style.objectName() == style_name_before
     assert _install_tooltip_wake_policy(qapp) is style
+
+
+def test_cocoa_tooltips_keep_fusion_and_install_once_under_global_qss():
+    # Exercise application-wide filters and style destruction in a fresh Qt
+    # process. Offscreen uses the Cocoa branch but cannot model Mac geometry.
+    code = """
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, Qt, QTimer
+from PyQt5.QtGui import QFocusEvent
+from PyQt5.QtWidgets import QApplication, QStyle, QWidget
+from mf4_analyzer.ui_kit import glass_tooltip as gt, load_stylesheet
+
+app = QApplication([])
+app.setStyle('Fusion')
+load_stylesheet(app)
+if app.platformName() != 'cocoa':
+    app.platformName = lambda: 'cocoa'
+gt.install_glass_tooltips(app)
+proxy = gt._tooltip_wake_style
+assert proxy.baseStyle().metaObject().className() == 'QFusionStyle'
+gt.install_glass_tooltips(app)
+assert gt._tooltip_wake_style is proxy
+app.setStyleSheet('')
+assert app.style() is proxy
+load_stylesheet(app)
+assert app.style().styleHint(QStyle.SH_ToolTip_WakeUpDelay) == 350
+button = QWidget()
+button.setProperty(gt.EMPHASIZED_TOOLTIP_PROPERTY, True)
+button.setToolTip('test')
+assert button.style().styleHint(QStyle.SH_ToolTip_WakeUpDelay, widget=button) == 0
+calls = []
+gt._GlassTooltipPopup.show_for = lambda self, text, *args, **kwargs: calls.append(text)
+app.sendEvent(button, QFocusEvent(QEvent.FocusIn, Qt.TabFocusReason))
+assert calls == ['test'], calls
+app.setStyle('Fusion')
+app.sendPostedEvents(None, QEvent.DeferredDelete)
+assert sip.isdeleted(proxy)
+assert gt._tooltip_wake_style is None
+gt.install_glass_tooltips(app)
+assert gt._tooltip_wake_style.baseStyle().metaObject().className() == 'QFusionStyle'
+app.setStyle('Fusion')
+gt.install_glass_tooltips(app)
+replacement = gt._tooltip_wake_style
+app.sendPostedEvents(None, QEvent.DeferredDelete)
+assert gt._tooltip_wake_style is replacement and not sip.isdeleted(replacement)
+app.sendEvent(button, QFocusEvent(QEvent.FocusIn, Qt.TabFocusReason))
+assert calls == ['test', 'test'], calls
+button.deleteLater()
+QTimer.singleShot(0, app.quit)
+raise SystemExit(app.exec_())
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=30)
 
 
 def test_long_tooltip_stays_inside_injected_work_area(qapp, qtbot, monkeypatch):

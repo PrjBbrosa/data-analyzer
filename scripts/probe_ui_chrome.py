@@ -20,6 +20,8 @@ judges them automatically, so nobody has to eyeball a checklist:
 ``subcontrols``   UltraView board-tab scroll buttons and acquisition settings
                   spin boxes: scroll buttons stay inside the tab bar without
                   overlapping, spin steppers paint visible arrows.
+``layout``        check the tooltip proxy's actual base style, compact option
+                  rows and the target policy / RPM fields in BatchSheet.
 
 Run the SAME script against two trees back to back (``PYTHONPATH`` picks the
 tree) and compare the JSON verdicts; PNGs and sha256 go to ``--out``::
@@ -601,14 +603,125 @@ def run_subcontrols(app, out: Path) -> dict:
     return report
 
 
+def run_layout(app, out: Path) -> dict:
+    from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, Qt, qVersion
+    from PyQt5.QtTest import QSignalSpy, QTest
+    from PyQt5.QtWidgets import QScrollArea, QStyle
+
+    from mf4_analyzer.theme_choice import active_theme_name
+    from mf4_analyzer.ui.chart_stack.cursor_display import CursorDisplayPopover
+    from mf4_analyzer.ui.dialogs.channel_editor import ChannelEditorDialog
+    from mf4_analyzer.ui.drawers.batch.chart_statistics_panel import ChartStatisticsPanel
+    from mf4_analyzer.ui.drawers.batch.filter_panel import BatchFilterPanel
+    from mf4_analyzer.ui_kit import glass_tooltip
+    from scripts.capture_qss_offscreen_baseline import _batch_sheet
+
+    base = glass_tooltip._tooltip_wake_style.baseStyle().metaObject().className()
+    delay = app.style().styleHint(QStyle.SH_ToolTip_WakeUpDelay)
+    reasons, gaps, fields, images = [], {}, {}, {}
+    if app.platformName() == "cocoa" and base != "QFusionStyle":
+        reasons.append(f"Cocoa lost Fusion under QSS ({base})")
+    if delay != 350:
+        reasons.append(f"unexpected tooltip delay {delay}")
+
+    def measure(name, checks, expected, *, vertical=False):
+        parent = checks[0].parentWidget()
+        while parent is not None:
+            if isinstance(parent, QScrollArea):
+                parent.ensureWidgetVisible(checks[-1])
+                _pump(app)
+                break
+            parent = parent.parentWidget()
+        rects = [check.geometry() for check in checks]
+        gaps[name] = [
+            b.top() - a.bottom() - 1 if vertical else b.left() - a.right() - 1
+            for a, b in zip(rects, rects[1:])
+        ]
+        if any(check.visibleRegion().isEmpty() for check in checks):
+            reasons.append(f"{name} has an invisible option")
+        if any(gap < expected for gap in gaps[name]):
+            reasons.append(f"{name} gaps {gaps[name]} below {expected}")
+        images[name] = _save(checks[0].parentWidget().grab(), out / f"layout_{name}.png")
+        for check in checks:
+            # Use the indicator rather than the centre of a stretching row.
+            pos = QPoint(9, check.rect().center().y())
+            host = check.window()
+            if host.childAt(check.mapTo(host, pos)) is not check:
+                reasons.append(f"{name} {check.text()} hit the wrong widget")
+                continue
+            before = [item.isChecked() for item in checks]
+            spy = QSignalSpy(check.toggled)
+            QTest.mouseClick(check, Qt.LeftButton, pos=pos)
+            if len(spy) != 1 or [item.isChecked() for item in checks] != [
+                    state ^ (item is check) for item, state in zip(checks, before)]:
+                reasons.append(f"{name} {check.text()} click failed")
+            QTest.keyClick(check, Qt.Key_Space)
+            if len(spy) != 2 or [item.isChecked() for item in checks] != before:
+                reasons.append(f"{name} {check.text()} keyboard toggle failed")
+
+    cursor = CursorDisplayPopover()
+    cursor.set_cursor_mode("dual")
+    cursor.show()
+    _pump(app)
+    checks = [cursor.checkbox(name) for name, _, _ in cursor._LABELS]
+    measure("markers", checks[:2], 4)
+    measure("readings", checks[2:], 4)
+    cursor.close()
+
+    editor = ChannelEditorDialog(None, {}, None)
+    editor.resize(500, 715)
+    editor.show()
+    _pump(app)
+    measure("export", [editor.chk_export_time, editor.chk_export_range], 0, vertical=True)
+    editor.close()
+
+    with tempfile.TemporaryDirectory(prefix="probe-batch-") as tmp:
+        sheet = _batch_sheet(Path(tmp))
+        sheet.show()
+        panel = sheet._input_panel
+        stats = sheet.findChild(ChartStatisticsPanel)
+        filters = sheet.findChild(BatchFilterPanel)
+        stats.enabled.setChecked(True)
+        filters._enable_switch.setChecked(True)
+        _pump(app)
+        measure("statistics", [stats.maximum, stats.minimum, stats.mean], 6)
+        measure("filter", [filters.chk_show_original, filters.chk_show_filtered], 10)
+        for method in ("time", "fft", "fft_time", "order_time", "frf"):
+            sheet.apply_method(method)
+            _pump(app)
+            policy = panel._target_policy_choice
+            controls = [policy, panel._target_stack]
+            if method == "order_time":
+                controls.extend((panel._rpm_picker, panel._rpm_factor_spin))
+            fields[method] = [w.width() for w in controls]
+            if (len(set(fields[method])) != 1 or
+                    any(w.visibleRegion().isEmpty() for w in [*controls, *policy.buttons()])):
+                reasons.append(f"{method} hidden or misaligned fields {fields[method]}")
+            images[method] = _save(policy.parentWidget().grab(), out / f"layout_{method}.png")
+        sheet.close()
+        for host in (cursor, editor, sheet):
+            host.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    return {"theme": active_theme_name(), "qt": qVersion(),
+            "outer": app.style().metaObject().className(), "base": base,
+            "delay": delay, "gaps": gaps,
+            "fields": fields, "sha256": images, "pass": not reasons, "reasons": reasons}
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("menu-buttons", "tooltip", "subcontrols", "all"))
+    runners = {"menu-buttons": run_menu_buttons, "tooltip": run_tooltip,
+               "subcontrols": run_subcontrols, "layout": run_layout}
+    parser.add_argument("command", choices=(*runners, "all"))
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args(argv)
     if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         _fail_offscreen(SimpleNamespace(platformName=lambda: "offscreen"))
     app = _make_app()
+    from scripts.capture_qss_offscreen_baseline import _isolate_qsettings
+
+    settings = tempfile.TemporaryDirectory(prefix="probe-settings-")
+    _isolate_qsettings(Path(settings.name))
     args.out.mkdir(parents=True, exist_ok=True)
     import mf4_analyzer
 
@@ -618,11 +731,9 @@ def main(argv=None) -> int:
         "dpr": app.primaryScreen().devicePixelRatio(),
         "tree": str(Path(mf4_analyzer.__file__).resolve().parents[1]),
     }
-    commands = ("menu-buttons", "tooltip", "subcontrols") if args.command == "all" else (args.command,)
+    commands = tuple(runners) if args.command == "all" else (args.command,)
     for command in commands:
-        runner = {"menu-buttons": run_menu_buttons, "tooltip": run_tooltip,
-                  "subcontrols": run_subcontrols}[command]
-        report[command] = runner(app, args.out)
+        report[command] = runners[command](app, args.out)
     report["pass"] = all(report[c]["pass"] for c in commands)
     (args.out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
                                           encoding="utf-8")

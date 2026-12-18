@@ -10,7 +10,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QTimer, Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import (
-    QApplication, QFrame, QLabel, QProxyStyle, QScrollArea, QStyle,
+    QApplication, QFrame, QLabel, QProxyStyle, QScrollArea, QStyle, QStyleFactory,
     QVBoxLayout, QWidget,
 )
 
@@ -296,6 +296,13 @@ class _TooltipWakeStyle(QProxyStyle):
         return super().styleHint(hint, option, widget, returnData)
 
 
+def _clear_tooltip_wake_style():
+    global _tooltip_wake_style
+    # A previous proxy may receive DeferredDelete after its replacement.
+    if _tooltip_wake_style is not None and sip.isdeleted(_tooltip_wake_style):
+        _tooltip_wake_style = None
+
+
 def _install_tooltip_wake_policy(app):
     """Wrap the current style once, preserving every hint except tooltip wake."""
     global _tooltip_wake_style
@@ -303,9 +310,18 @@ def _install_tooltip_wake_policy(app):
     if isinstance(current, _TooltipWakeStyle):
         _tooltip_wake_style = current
         return current
-    if _tooltip_wake_style is not None and sip.isdeleted(_tooltip_wake_style):
-        _tooltip_wake_style = None
+    _clear_tooltip_wake_style()
+    cocoa = app.platformName() == "cocoa"
+    if cocoa and app.styleSheet():
+        # Qt parents the existing proxy to the outer stylesheet style.
+        if _tooltip_wake_style is not None and _tooltip_wake_style.parent() is current:
+            return _tooltip_wake_style
+        # QProxyStyle takes ownership of its base. Handing it Qt's QSS wrapper
+        # loses Analyzer's Fusion metrics and falls back to QMacStyle.
+        current = QStyleFactory.create("Fusion")
     style = _TooltipWakeStyle(current)
+    if cocoa:
+        style.destroyed.connect(_clear_tooltip_wake_style)
     app.setStyle(style)
     _tooltip_wake_style = style
     return style
@@ -313,14 +329,17 @@ def _install_tooltip_wake_policy(app):
 
 def install_glass_tooltips(app=None):
     """Replace native Qt tooltips with glass-style popups app-wide."""
-    from PyQt5.QtWidgets import QApplication
-
     global _filter
     target = app or QApplication.instance()
     if target is None:
         raise RuntimeError("QApplication must exist before install_glass_tooltips()")
     _install_tooltip_wake_policy(target)
-    _filter = _TooltipEventFilter()
+    if target.platformName() == "cocoa":
+        if target.findChild(_TooltipEventFilter, options=Qt.FindDirectChildrenOnly) is not None:
+            return
+        listener = _TooltipEventFilter(target)
+    else:
+        _filter = listener = _TooltipEventFilter()
     install_application_event_filter(
-        target, _filter, (QEvent.ToolTip, QEvent.FocusIn, QEvent.FocusOut, *_TOOLTIP_DISMISS_EVENTS),
+        target, listener, (QEvent.ToolTip, QEvent.FocusIn, QEvent.FocusOut, *_TOOLTIP_DISMISS_EVENTS),
     )

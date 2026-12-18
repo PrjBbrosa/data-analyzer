@@ -257,6 +257,7 @@ def test_target_policy_switches_common_intersection_to_selectable_union(qtbot):
 
 
 def test_target_policy_uses_a_full_width_segmented_choice_at_288px(qapp, qtbot):
+    from PyQt5.QtCore import Qt
     from PyQt5.QtTest import QSignalSpy
 
     from mf4_analyzer.ui.drawers.batch.input_panel import InputPanel
@@ -295,10 +296,16 @@ def test_target_policy_uses_a_full_width_segmented_choice_at_288px(qapp, qtbot):
         )
 
         changed = QSignalSpy(panel.changed)
-        choice.buttons()[1].click()
+        common, available = choice.buttons()
+        click_point = available.mapTo(panel, available.rect().center())
+        assert panel.childAt(click_point) is available
+        qtbot.mouseClick(available, Qt.LeftButton)
         assert len(changed) == 1
         assert combo.currentData() == "available_per_source"
         assert panel.target_policy() == "available_per_source"
+        qtbot.keyClick(common, Qt.Key_Space)
+        assert panel.target_policy() == "common"
+        assert len(changed) == 2
     finally:
         qapp.setStyleSheet(old_sheet)
 
@@ -925,6 +932,50 @@ def test_batch_rpm_coefficient_has_its_own_aligned_form_row(qtbot):
     assert panel._rpm_factor_spin.geometry().y() > panel._rpm_row_host.geometry().y()
     assert panel._rpm_factor_spin.width() == panel._target_stack.width()
     assert panel._rpm_picker.width() == panel._target_stack.width()
+
+
+def test_target_policy_and_rpm_survive_method_changes_at_288px(qapp, qtbot):
+    from PyQt5.QtCore import Qt
+
+    from mf4_analyzer.ui.drawers.batch.input_panel import InputPanel
+
+    panel = InputPanel()
+    qtbot.addWidget(panel)
+    panel.resize(288, 900)
+    panel._file_list.add_loaded_file(1, "a.mf4", frozenset({"RPM", "T"}))
+    panel._file_list.add_loaded_file(2, "b.mf4", frozenset({"RPM", "X"}))
+    panel.show()
+    picker = panel._rpm_picker
+    choice = panel._target_policy_choice
+
+    def switch_to(method):
+        panel.set_method(method)
+        qapp.processEvents()
+        assert not choice.visibleRegion().isEmpty()
+        assert choice.geometry().left() == panel._target_stack.geometry().left()
+        assert choice.geometry().right() == panel._target_stack.geometry().right()
+        order = method == "order_time"
+        assert picker.isVisible() == panel._rpm_factor_spin.isVisible() == order
+        if order:
+            assert picker.width() == panel._rpm_factor_spin.width() == choice.width()
+            assert not picker._trigger.visibleRegion().isEmpty()
+
+    for method in ("time", "fft", "fft_time", "order_time"):
+        switch_to(method)
+    qtbot.mouseClick(picker._trigger, Qt.LeftButton)
+    assert picker.is_popup_visible()
+    qapp.processEvents()
+    row = picker.visible_items().index("RPM")
+    rpm = picker._list.itemWidget(picker._list.item(row))
+    assert not rpm.visibleRegion().isEmpty()
+    qtbot.keyClick(rpm, Qt.Key_Space)
+    qtbot.keyClick(picker._search, Qt.Key_Escape)
+    assert not picker.is_popup_visible()
+    assert panel.rpm_channel() == "RPM"
+
+    for method in ("frf", "time", "order_time"):
+        switch_to(method)
+    assert panel.rpm_channel() == picker._summary_label.text() == "RPM"
 
 
 def test_batch_double_spinboxes_display_compact_text_without_losing_precision(qtbot):

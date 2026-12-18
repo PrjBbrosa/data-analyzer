@@ -25,7 +25,7 @@ from PyQt5.QtCore import (
     QDateTime, QEvent, QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, pyqtSignal,
 )
 from PyQt5.QtWidgets import (
-    QAbstractScrollArea, QAbstractSpinBox, QAction, QComboBox, QFileDialog,
+    QAbstractScrollArea, QAbstractSpinBox, QAction, QApplication, QComboBox, QFileDialog,
     QFormLayout, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
     QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
@@ -952,6 +952,10 @@ class InputPanel(QWidget):
         form_host = QFrame(self)
         form_host.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         form = QFormLayout(form_host)
+        if QApplication.platformName() == "cocoa":
+            # QMacStyle's FieldsStayAtSizeHint collapses the shrinkable
+            # policy choice and RPM picker to zero width.
+            form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
         form.setContentsMargins(0, 0, 0, 0)
         form.setHorizontalSpacing(4)
 
