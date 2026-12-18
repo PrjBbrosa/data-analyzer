@@ -654,3 +654,33 @@ def test_clicking_a_curve_makes_it_the_current_output(canvas, qtbot):
     assert canvas.pick_output_at_scene_pos(away) is None
     canvas.set_output_visible(OUT_Y, False)
     assert canvas.pick_output_at_scene_pos(on_y) is None     # hidden: not pickable
+
+
+def test_real_legend_buttons_and_menu_drive_visibility_and_focus(canvas, qtbot):
+    canvas.set_results(_three_pairs(), _LINEAR)
+    qtbot.wait(20)
+    legend = canvas._legend
+    chip_y = next(chip for chip in legend._chips if chip.key == OUT_Y)
+    qtbot.mouseClick(chip_y.eye, Qt.LeftButton)          # hide via the eye
+    assert canvas.hidden_outputs() == (OUT_Y,)
+    qtbot.mouseClick(chip_y.eye, Qt.LeftButton)
+    assert canvas.hidden_outputs() == ()
+    chip_z = next(chip for chip in legend._chips if chip.key == OUT_Z)
+    qtbot.mouseClick(chip_z.name, Qt.LeftButton)          # set current
+    assert canvas.focus_output() == OUT_Z
+
+    legend._menu.aboutToShow.emit()                           # lazy rebuild
+    titles = [action.text() for action in legend._menu.actions()]
+    assert titles[:3] == ["Acc_X/Hammer_Force", "Acc_Y/Hammer_Force", "Acc_Z/Hammer_Force"]
+    sub_x = legend._menu.actions()[0].menu()
+    show_x, focus_x = sub_x.actions()[:2]
+    assert show_x.text() == "显示" and focus_x.text() == "设为当前输出"
+    focus_x.trigger()
+    assert canvas.focus_output() == OUT_X
+    show_x.trigger()                                          # uncheck -> hide
+    assert canvas.hidden_outputs() == (OUT_X,)
+    assert canvas.focus_output() == OUT_Y                     # first visible
+    # Rebuilding the menu again does not stack submenus.
+    legend._menu.aboutToShow.emit()
+    legend._menu.aboutToShow.emit()
+    assert len([a for a in legend._menu.actions() if a.menu() is not None]) == 3

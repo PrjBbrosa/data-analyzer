@@ -133,6 +133,17 @@
 
 验证用 `tests/ui/test_frf_canvas.py`、`tests/ui/test_frf_cursor_layout.py`、`tests/ui/test_frf_faded_render.py`、`tests/ui/test_cursor_single_pipeline.py`、`tests/ui/test_pinned_cursor_capture.py`、`tests/ui/test_pinned_cursor_lifecycle.py`、`tests/ui/test_analysis_comparison_cursor_contract.py` 和 T6 新测试。用真实渲染截图及图元数据共同校验，不能只数曲线对象。
 
+> 实测说明（T7 执行，2026-12-19）：
+> - 画布：`PgFrfCanvas.set_results(entries, display_params, *, focus_output, hidden_outputs, input_text, status_text, status_detail)`，`entries` 为 `ui/frf_overlay_model.FrfPairEntry`（按选择顺序，颜色 `frf_pair_color(选择序号)`，失败对不挪色）；全部条目先经 `validate_frf_entries` 校验（一维、同对等长、输出不重复）再动画面。`set_result` 仍是单对适配（原配色、无图例）。曲线按槽位池化（`_FrfCurveSlot`），重绘只 `setData`，条目减少时多余槽位清空隐藏，不增删图元；图例 chip 也池化，`全部输出` 菜单在 `aboutToShow` 时懒重建。为保证现有单对代码（标注、读数、区间）仍只有一种含义，`_draw_*` / `_result` / `_context` 始终镜像“有效焦点”那一对，其他对由各自 `_PairDraw` 数组服务。
+> - AA：`_ink_rows` 把所有槽位的曲线按行汇总，隐藏曲线由 `isVisible()` 排除；`_frf_view_signature` 首项改为 `(输出, 点数)` 的可见集合，显隐改变即换签名，backstop 黑名单不会串到另一组可见集合。阈值常量未改。实测（offscreen 1400×900）：769 点噪声单对 ink≈52k（开 AA），三对≈143k（> `_FRF_INK_AA_OFF`，拒绝），隐藏两对后回到单对值并重新离散 settle。
+> - 图例是绘图区上方的 Qt 条（`pg_canvas/frf_legend.FrfPairLegend`），不是 pyqtgraph 叠在绘图区内的 LegendItem——满足“不能遮挡主要绘图区”；窄宽度下多余 chip 收进 `全部输出 · 另 N`（`make_menu_button(caret=True)`）。焦点被隐藏时回落到首个可见项只是显示层回落，`pane.frf_focus_output` 仍保存用户选择，重显后恢复。点击曲线（按各对自身网格、6 px 垂直容差、无效点不命中）也设为当前输出，双游标模式下点击仍归游标。
+> - 读数：`FrfLiveCursorFacts.pairs` 携带全部可见对的 `FrfPairCursorReading`；当前输出按原逻辑吸附自身网格得到参考 Hz，其他对用 `nearest_valid_index`（覆盖外半格以上或最近格无效即 `None` → “—”）。完整模式每对一块（列头“指标”，`CursorPresentation.branch_header` 新字段，默认仍为“方向”），紧凑模式为当前输出三项 + “另 N 个输出”。切换焦点会把双游标 A/B 重新吸附到新焦点网格（最多移动半格），不重算。
+> - 标注 / 固定读数：叠加模式标注额外保存 `input_source`（`normalize_remark` 本就保留未知键），`remap_remarks` 同步重映射且输入端缺失即丢弃；多输出窗格已按内容写格式 9 / View 13，所以没有再升格式。固定读数在叠加模式由 `PinSampleEvaluator.evaluate_frf_pair_intent` 先按记录的输入/输出角色找对：隐藏 → `已隐藏` 诊断且 `pin_marker_suppressed` 抑制标记；不在结果中 → `None`（来源已更换）；可见 → 在该对网格重采样。新建固定读数仍取 `cursor_source_bindings()`，即当前输出那一对。
+> - Inspector：输出多选为 `ui/dialogs/frf_outputs.FrfOutputsDialog`（复用热图表格工具），`FrfContextual.outputs_changed(tuple)` → `_on_frf_outputs_changed` → `pane.set_output_sources`（置待计算，不自动算）。单位检查只对 2+ 输出生效：已知输出单位不同 → 阻断；缺单位 → 列出通道并要求勾选“单位未核实，按原值绘制”，点击计算后复位。叠加的幅值轴在线性刻度下不标未核实单位（“单位未核实”/“单位不一致”）。
+> - 偏离：T5 用例 `test_single_select_inspector_capture_never_collapses_a_group` 的最后一段（经隐藏的单选框把组改成单对）改为 T7 语义——多输出时单选框隐藏、不能改组，改成单对须经多选（`outputs_changed`）。
+> - 给 T8：叠加签名 `PgFrfCanvas.frf_overlay_signature()` → `(有序配对, 隐藏输出, 有效焦点, 显示修订号)`，只在叠加模式非 None；显隐/焦点变化会增修订号并发 `presentation_content_invalidated`，但不重算。`grab_pixmap` 在叠加模式抓整块画布（含图例与状态），单对仍只抓绘图区。图例状态由 `win.frf_overlay_status(view_id, pane_idx, pane)` 给出（`已完成 k/N`、`上次结果` 前缀、失败对原因），`_mark_frf_pane_stale` 时同步刷新。
+> - 截图草稿与矩形检查（offscreen，非真机验收）：`.state/multichannel/t7/capture_t7.py`，两套主题各 120 项检查。
+
 ## T8 · 工程、总览、帮助与边界（S6、S9）
 
 - [ ] 保存包含三张新热图、手动与通道 RPM、多输出频响、隐藏配对、并排及固定读数的项目。重新映射 fid、重排、移除部分来源，再测试旧单对工程。用真实 `open_project` 并排空延迟事件，观察 `submit_batch`、频响单对及整组入口和计算器调用均为零。用户点“计算已有 View…”或主按钮后才得到正确结果。检查保存、取消保存、失败、二次打开的脏状态。
