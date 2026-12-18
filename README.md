@@ -8,7 +8,11 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 
 按 `python -m pip install -r requirements.txt` 安装后运行 `python -m pip check`。避免批量升级所有过期包，以免覆盖项目钉版。更新 asammdf 前先运行 `python tools/review_asammdf_release.py --version <版本>`，按输出审核源码差异及 wheel 探针结果，然后更新 `requirements.txt`。
 
-## 8.6.0 当前版本
+## 8.6.1 当前版本
+
+- 一个 MF4 里有多个采集来源时，通道列表在信号名前显示来源编号（如 `[1]`、`[2]`），区分不同来源的同名信号。悬停通道名可查看完整原名和来源，搜索框可按来源名或编号查找。编号只在当前文件内有效。
+
+### 8.6.0 更新
 
 - 派生通道支持按毫秒平移时间轴，正值右移、负值左移，重新打开项目时按配方重算。
 - 时域分屏放不下时，在图内直接滚动滚轮即可浏览通道，也可拖动右侧滚动条。时域图和 FFT 时域预览都可在 Y 轴旁滚动，单独平移该轴。
@@ -188,7 +192,7 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 - 导入 `.wwt`：读取原生 WinWert 测量文件，保留时间轴、单位和缩放信息。
 - 导入 `.zfd`：读取 ZFGE2 / TestRunPRO 通道块；按文件声明的点数与时间轴完整读取，时基无效或不完整则明确失败。
 - 导入 `.mat`：支持 MATLAB v4-v7，并通过 HDF5 兼容 v7.3；识别显式时间变量，不猜测工程单位。
-- Windows 同时提供完整包 `TraceLab8.6.0` 与仅分析功能的轻量包 `TraceLabAnalyzer8.6.0`。
+- Windows 同时提供完整包 `TraceLab8.6.1` 与仅分析功能的轻量包 `TraceLabAnalyzer8.6.1`。
 
 ## Windows Lite 拆包
 

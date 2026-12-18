@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.6.0 · 使用说明</title>
+<title>TraceLab v8.6.1 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.6.0",
-    "versionLabel": "使用说明 · V8.6.0",
+    "version": "v8.6.1",
+    "versionLabel": "使用说明 · V8.6.1",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.1",
-    "updated": "2026-12-16",
+    "updated": "2026-12-17",
     "credit": "GC02689"
   },
   "slides": [
@@ -828,7 +828,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.6.0 · 使用说明",
+      "foot": "TraceLab v8.6.1 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -874,7 +874,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.0"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.1"
         }
       ]
     },
@@ -883,6 +883,9 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
+    { "v": "v8.6.1", "date": "2026-12-17", "items": [
+      "一个 MF4 里有多个采集来源时，通道列表在信号名前显示来源编号（如 [1]、[2]），区分不同来源的同名信号。悬停通道名可查看完整原名、单位和来源；搜索框除信号名外，也可输入来源名或编号。编号只在当前文件内有效，只有一个来源的文件显示不变。"
+    ] },
     { "v": "v8.6.0", "date": "2026-12-16", "items": [
       "通道编辑新增「时间平移（X）」。按毫秒填写，正值右移、负值左移，创建的派生通道随项目保存并在重开时重算。",
       "时域分屏超出画布时，在图内直接滚动滚轮或拖动右侧滚动条即可浏览通道。时域图和 FFT 时域预览只在 Y 轴旁滚动时平移该轴。",

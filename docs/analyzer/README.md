@@ -24,7 +24,11 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.6.0. It adds time shifts for derived channels,
+The current baseline is TraceLab 8.6.1. It numbers the recorded sources of a
+multi-source MF4 in the channel list, shows the full signal name and source on
+hover, and lets channel search match the source.
+
+8.6.0 added time shifts for derived channels,
 continuous scrolling in split time-domain charts, and more responsive chart
 navigation and file-import handoff on Windows. The Lite split-media builder can
 use the Windows archive library to create its 7z archives.
