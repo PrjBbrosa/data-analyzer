@@ -117,6 +117,10 @@ class AnalysisRunLedger:
     def run(self, run_id: int) -> AnalysisRun | None:
         return self._runs.get(int(run_id))
 
+    def active_runs(self) -> tuple[AnalysisRun, ...]:
+        """Runs with at least one target still pending, oldest first."""
+        return tuple(self._runs.values())
+
     def begin(self, targets: Iterable[Hashable], request=None) -> AnalysisRun:
         """Register a run's full ordered target set before anything settles.
 

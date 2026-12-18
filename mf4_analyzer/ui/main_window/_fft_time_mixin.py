@@ -2,6 +2,7 @@
 
 import itertools
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 
@@ -39,6 +40,15 @@ from ._state_holders import (
 )
 from .fft_time_coordinator import make_fft_time_analysis_key
 from .ultraview_coordinator import notify_ultraview_plot
+
+
+_FFT_TIME_DISPLAY_NAMES = frozenset({
+    'amplitude_mode', 'cmap', 'dynamic',
+    'x_auto', 'x_min', 'x_max',
+    'y_auto', 'y_min', 'y_max',
+    'z_auto', 'z_floor', 'z_ceiling',
+    'freq_auto', 'freq_min', 'freq_max',
+})
 
 
 def _fft_time_pane_token(pane):
@@ -453,51 +463,12 @@ class FFTTimeMixin:
             if not sources:
                 continue
             any_source = True
-            fid, ch = sources[0]
-            mark_pending(state.panes[pane_idx])
-            request = snapshot_request(state, state.panes[pane_idx])
-            render_p = {**compute_p, **display_p}
             time_range = self._dispatch_time_range('fft_time', state, pane_idx)
-            prepared = self._fft_time_effective_params_for_source(
-                compute_p, fid, ch, time_range)
-            if prepared is None:
-                outcome.skipped.append(getattr(self, "_native_prepare_block", None) or "信号不可用，请检查通道和时间范围")
-                candidates.append({
-                    'fid': fid,
-                    'channel': ch,
-                    'params': dict(compute_p),
-                    'pane_idx': pane_idx,
-                    'pane_token': _fft_time_pane_token(state.panes[pane_idx]),
-                    'time_range': time_range,
-                    'job': None,
-                    'render_params': dict(render_p),
-                    'source': (fid, ch),
-                    'force': force,
-                    'view_id': state.view_id,
-                    'request_snapshot': request,
-                })
-                continue
-            effective_compute_p, _compute_time_range = prepared
-            render_p = {**effective_compute_p, **display_p}
-            candidates.append({
-                'fid': fid,
-                'channel': ch,
-                'params': dict(effective_compute_p),
-                'pane_idx': pane_idx,
-                'pane_token': _fft_time_pane_token(state.panes[pane_idx]),
-                'time_range': time_range,
-                'render_params': dict(render_p),
-                'source': (fid, ch),
-                'force': force,
-                'view_id': state.view_id,
-                'request_snapshot': request,
-                'job_factory': lambda pane_idx=pane_idx, fid=fid, ch=ch,
-                raw_params=dict(compute_p), display_params=dict(display_p), \
-                time_range=time_range: self._build_fft_time_job(
-                    pane_idx, fid, ch, raw_params, time_range=time_range,
-                    display_params=display_params,
-                ),
-            })
+            candidate, _reason = self._fft_time_pane_candidate(
+                state, pane_idx, compute_p, display_p, time_range,
+                force=force, outcome=outcome,
+            )
+            candidates.append(candidate)
 
         if not candidates:
             if not any_source:
@@ -511,6 +482,158 @@ class FFTTimeMixin:
         queued = self._fft_time_coordinator.request_batch(candidates)
         if queued == 0:
             self._finish_fft_time_outcome_feedback()
+
+    def _fft_time_pane_candidate(
+        self, state, pane_idx, compute_p, display_p, time_range, *,
+        force=False, outcome=None, heatmap_run=None,
+    ):
+        """One pane's coordinator candidate; shared by the button and multi-target runs.
+
+        Marks the pane pending and freezes its request first.  A preflight
+        refusal returns a ``job=None`` candidate plus the reason.  With
+        ``heatmap_run`` the job factory only describes a deferred job: the
+        signal is materialized at its section's queue head, never while it
+        waits (spec S7/S8).
+        """
+        pane = state.panes[pane_idx]
+        fid, ch = pane.sources[0]
+        mark_pending(pane)
+        request = snapshot_request(state, pane)
+        pane_token = _fft_time_pane_token(pane)
+        base = {
+            'fid': fid,
+            'channel': ch,
+            'pane_idx': pane_idx,
+            'pane_token': pane_token,
+            'time_range': time_range,
+            'source': (fid, ch),
+            'force': force,
+            'view_id': state.view_id,
+            'request_snapshot': request,
+        }
+        if heatmap_run is not None:
+            base['heatmap_run'] = heatmap_run
+        prepared = self._fft_time_effective_params_for_source(
+            compute_p, fid, ch, time_range)
+        if prepared is None:
+            reason = (
+                getattr(self, "_native_prepare_block", None)
+                or "信号不可用，请检查通道和时间范围"
+            )
+            if outcome is not None:
+                outcome.skipped.append(reason)
+            return dict(
+                base, params=dict(compute_p), job=None,
+                render_params={**compute_p, **display_p},
+            ), reason
+        effective_compute_p, _compute_time_range = prepared
+        if heatmap_run is None:
+            factory = partial(
+                self._build_fft_time_job, pane_idx, fid, ch, dict(compute_p),
+                time_range=time_range, display_params=dict(display_p),
+            )
+        else:
+            expected_key = make_fft_time_analysis_key(
+                self.analysis_caches['fft_time'].make_key,
+                fid, ch, effective_compute_p, time_range,
+            )
+            factory = partial(
+                self._fft_time_deferred_target_job, str(state.view_id),
+                pane_token, pane_idx, fid, ch, dict(compute_p), dict(display_p),
+                time_range, expected_key, heatmap_run,
+            )
+        return dict(
+            base,
+            params=dict(effective_compute_p),
+            render_params={**effective_compute_p, **display_p},
+            job_factory=factory,
+        ), ""
+
+    def _fft_time_deferred_target_job(self, *args):
+        return DeferredAnalysisJob(partial(self._prepare_fft_time_target, *args))
+
+    def _prepare_fft_time_target(
+        self, view_id, pane_token, pane_idx, fid, ch, raw_params, display_params,
+        time_range, expected_key, heatmap_run,
+    ):
+        """Queue head of one multi-target item: materialize, re-verify, reserve."""
+        tracker = self._heatmap_multi
+        tracker.note_phase('fft_time', heatmap_run, 'preparing')
+        state = self._analysis_state_by_id('fft_time', view_id)
+        if (
+            state is None
+            or not 0 <= int(pane_idx) < len(state.panes)
+            or _fft_time_pane_token(state.panes[int(pane_idx)]) != pane_token
+        ):
+            raise AnalysisJobSkipped("目标 View 已关闭或已更换窗格")
+        reasons = []
+        built = self._build_fft_time_job(
+            pane_idx, fid, ch, dict(raw_params), time_range=time_range,
+            display_params=dict(display_params), skip_sink=reasons.append,
+        )
+        if built is None:
+            raise AnalysisJobSkipped(reasons[0] if reasons else "信号不可用")
+        inner, ctx = built
+        key = make_fft_time_analysis_key(
+            self.analysis_caches['fft_time'].make_key,
+            fid, ch, ctx['params'], time_range,
+        )
+        if key != expected_key:
+            raise AnalysisJobSkipped("来源数据或参数在排队期间已变化，请重新计算")
+        work, release = inner.prepare()
+        tracker.note_phase('fft_time', heatmap_run, 'computing')
+        return work, release
+
+    def _fft_time_saved_display_params(self, state):
+        saved = dict(getattr(state, 'params', None) or {})
+        return {
+            key: saved[key]
+            for key in saved
+            if key in _FFT_TIME_DISPLAY_NAMES or key.startswith('db_')
+        }
+
+    def _request_fft_time_targets(self, view_ids, run_id):
+        """Compute explicit Views from their own saved intent (multi-target T3).
+
+        Never reads the shared Inspector for compute input and never loops
+        over :meth:`do_fft_time`.  Returns the synchronously settled targets
+        (cache hits, preflight refusals) and the service batch id.
+        """
+        outcome = ComputeOutcome()
+        self._fft_time_outcome = outcome
+        settled = {}
+        candidates = []
+        for view_id in view_ids:
+            view_id = str(view_id)
+            state = self._analysis_state_by_id('fft_time', view_id)
+            if state is None:
+                settled[view_id] = ('stale', '目标 View 已关闭')
+                continue
+            if not state.panes or not state.panes[0].sources:
+                settled[view_id] = ('skipped', '尚未选择信号')
+                continue
+            candidate, reason = self._fft_time_pane_candidate(
+                state, 0,
+                self._compute_params_overlay_state('fft_time', state),
+                self._fft_time_saved_display_params(state),
+                self._normalize_analysis_time_range(state.panes[0].time_range),
+                outcome=outcome, heatmap_run=(int(run_id), view_id),
+            )
+            if candidate.get('job', True) is None:
+                settled[view_id] = ('skipped', reason)
+                continue
+            candidates.append(candidate)
+        hits = []
+        batches = []
+        if candidates:
+            self._fft_time_coordinator.request_batch(
+                candidates, on_hit=hits.append, on_batch=batches.append,
+            )
+        for ctx in hits:
+            settled[str(ctx['heatmap_run'][1])] = ('hit', '')
+        if not batches:
+            self._finish_fft_time_outcome_feedback()
+        return settled, (batches[0] if batches else 0)
 
     def _do_fft_time_single(self, force=False):
         """Legacy single-source FFT-vs-Time path: compute the inspector's
@@ -659,10 +782,15 @@ class FFTTimeMixin:
 
     def _build_fft_time_job(
         self, pane_idx, fid, ch, raw_params, *, time_range=_INSPECTOR_TIME_RANGE,
-        signal_getter=None, display_params=None,
+        signal_getter=None, display_params=None, skip_sink=None,
     ):
-        """Prepare one job and its immutable completion context, or skip it."""
+        """Prepare one job and its immutable completion context, or skip it.
+
+        ``skip_sink`` receives a skip reason instead of the button-run
+        outcome (multi-target queue-head preparation reports it per target).
+        """
         from ...signal import SpectrogramParams
+        record_skip = skip_sink if skip_sink is not None else self._record_fft_time_skip
         if time_range is _INSPECTOR_TIME_RANGE:
             resolver = getattr(self, "_resolve_job_time_range", None)
             if callable(resolver):
@@ -675,7 +803,7 @@ class FFTTimeMixin:
         try:
             fd, series = _fft_time_native_input(self, (fid, ch), rng)
         except SignalAccessError as issue:
-            self._record_fft_time_skip(str(issue))
+            record_skip(str(issue))
             return None
         if series is not None:
             t, sig = series.time, series.values
@@ -689,10 +817,10 @@ class FFTTimeMixin:
         if sig is None:
             reason = getattr(self, "_native_prepare_block", None) or "源通道缺失"
             self._native_prepare_block = None
-            self._record_fft_time_skip(reason)
+            record_skip(reason)
             return None
         if len(sig) < 2:
-            self._record_fft_time_skip("信号过短，请选择样本更多的通道")
+            record_skip("信号过短，请选择样本更多的通道")
             return None
         native = series is not None
         original_time = None if native else getattr(fd, "time_array", None)
@@ -700,10 +828,10 @@ class FFTTimeMixin:
             try:
                 t, sig = select_spectrogram_samples(t, sig, rng)
             except ValueError as issue:
-                self._record_fft_time_skip(str(issue))
+                record_skip(str(issue))
                 return None
             if len(sig) < 2:
-                self._record_fft_time_skip("样本不足，请扩大或取消时间范围")
+                record_skip("样本不足，请扩大或取消时间范围")
                 return None
         time_source = getattr(fd, '_time_source', 'column')
         if native:
@@ -715,9 +843,9 @@ class FFTTimeMixin:
         if p.get('nfft_effective') is None:
             if decision is not None and decision.status == 'blocked':
                 codes = ",".join(decision.reasons) or "blocked"
-                self._record_fft_time_skip(f"自动 NFFT 不可计算（{codes}）")
+                record_skip(f"自动 NFFT 不可计算（{codes}）")
                 return None
-            self._record_fft_time_skip("自动 NFFT 不可计算")
+            record_skip("自动 NFFT 不可计算")
             return None
         # SpectrogramParams is the cache key on the analyzer side; build
         # it from compute-relevant fields only (db_reference is display-only
@@ -1296,17 +1424,10 @@ class FFTTimeMixin:
             live = dict(getter())
         elif state is not None:
             saved = dict(getattr(state, 'params', None) or {})
-            display_names = {
-                'amplitude_mode', 'cmap', 'dynamic',
-                'x_auto', 'x_min', 'x_max',
-                'y_auto', 'y_min', 'y_max',
-                'z_auto', 'z_floor', 'z_ceiling',
-                'freq_auto', 'freq_min', 'freq_max',
-            }
             live = {
                 key: saved[key]
                 for key in saved
-                if key in display_names or key.startswith('db_')
+                if key in _FFT_TIME_DISPLAY_NAMES or key.startswith('db_')
             }
         base.update(live)
         return base

@@ -83,7 +83,9 @@ class FftTimeCoordinator(QObject):
         if skipped is not None:
             skipped.connect(self._on_job_skipped)
 
-    def request_batch(self, candidates, *, replace: bool = False) -> int:
+    def request_batch(
+        self, candidates, *, replace: bool = False, on_hit=None, on_batch=None,
+    ) -> int:
         """Resolve ``candidates`` from cache or queue them as one batch.
 
         Each candidate is a mapping containing ``fid``, ``channel``,
@@ -96,6 +98,10 @@ class FftTimeCoordinator(QObject):
 
         Returns the number of items sent to the service.  This distinguishes a
         cache-only batch from a batch that needs progress-token ownership.
+
+        Optional observers for multi-target owners: ``on_hit(ctx)`` after each
+        synchronous cache-hit render, ``on_batch(batch_id)`` with the service
+        run identity when anything was queued.
         """
         candidates = list(candidates)
         if replace:
@@ -115,6 +121,8 @@ class FftTimeCoordinator(QObject):
                 cached = self._cache.get(ctx["analysis_key"])
                 if cached is not None:
                     self.render_requested.emit(ctx, cached, True)
+                    if on_hit is not None:
+                        on_hit(ctx)
                     continue
 
             factory = candidate.get("job_factory")
@@ -141,9 +149,11 @@ class FftTimeCoordinator(QObject):
 
         if queued:
             self.batch_started.emit(len(queued), queued[0][1])
-            self._job_service.submit_batch(
+            batch_id = self._job_service.submit_batch(
                 self._SECTION, queued, replace=replace
             )
+            if on_batch is not None:
+                on_batch(batch_id)
         elif replace:
             cancel = getattr(self._job_service, "cancel", None)
             if callable(cancel):

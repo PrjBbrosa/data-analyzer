@@ -62,6 +62,12 @@
 - [ ] 两种模式均走现有完成判定和 `_store_analysis_result`、`_replace_analysis_pane_pins`。在入库、固定与画布发布前分别核验存活、源版本和请求版本。缓存命中与异步完成应同样绑定。后台 View 仅保存结果及自身事实，切回沿绑定渲染。用实际可见画布而非“当前 tab”判断并排页面。显示拒绝不等同于计算失败。
 - [ ] 覆盖既有同参数双窗格一次计算两项的行为、单信号兜底、显示参数在计算中变更、缓存全命中、改源后迟到回调、删 RPM 来源、部分失败与取消重试。禁止在循环内调用多次 `do_fft_time()` 或 `do_order_time()`，也不要借用工程恢复入口。
 
+> 实测说明（T2/T3 执行，2026-12-18）：
+> - 规划在 `ui/main_window/heatmap_targets.py`（纯数据），编排在 `ui/main_window/heatmap_multichannel.py:HeatmapMultichannelController`（窗口持有 `_heatmap_multi`）。`ViewManager.append_states_atomic(states, validate=...)` 是新的窄事务：容量、`view_id` 唯一、对象身份、校验任一不过则零变化零信号；成功只发一次 `views_changed`、不激活；首项激活走 `_on_analysis_switch`，冻结 Windows 包上延迟一轮且用户已切页则放弃。
+> - 单目标候选：时频抽出 `_fft_time_pane_candidate`（按钮与多目标共用），阶次多目标走 `_order_build_for_target`（从 View 自身意图取 Fs/RPM/区间，收集拒因而非弹提示）与按钮共用 `_build_order_job` / `_order_apply_cache_hit`。多目标入口 `_request_fft_time_targets` / `_request_order_targets` 只按 `view_id` 计算，不读 Inspector、不循环调用 `do_*`。
+> - 队首物化只在多目标路径实施：排队项的 job 是 `DeferredAnalysisJob(partial(...))`，参数只有标量与键；阶次为得到缓存键（自动 NFFT 依赖对齐后的转速）会在提交时短暂物化一次并立即释放，队首再物化并核对键一致，不一致则该项跳过并提示重算。按钮路径（至多两个窗格）保持原有构建时物化，未改，以免改变单项的同步跳过与提示行为——这是对 T1 遗留项的保守收口。
+> - 账本接入：控制器在派发前 `begin` 全部目标，缓存命中与预检拒绝由派发返回值同步结算，排队项由 `AnalysisJobService.settled` 结算（finished 再按绑定是否生效区分“已完成 / 已失效 / 已计算暂无法显示”），关页经 `_forget_analysis_view` → `forget_view` 记“已失效”并 `cancel_where` 撤掉该页的排队或运行项；取消只作用于本轮 `cancel_batch`。同区已有任务时整批拒绝提交（不建页）。原有进度条与汇总提示不变，账本只追加状态栏汇总与逐项状态。
+
 验证用 `tests/ui/test_fft_time_coordinator.py`、`tests/ui/test_order_cache_key_params.py`、`tests/ui/test_order_multirate_rpm.py`、`tests/ui/test_analysis_explicit_family.py`、`tests/ui/test_analysis_view_cache_residency.py`、`tests/ui/test_heatmap_color_state_integration.py` 与 T2 新测试。对照 T0 单算，覆盖 A3、A4、A8、A10。
 
 ## T4 · 热图选择器、已存 View 重算和反馈（S2、S3）

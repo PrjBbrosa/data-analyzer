@@ -1,6 +1,7 @@
 """OrderMixin: COT Order analysis worker dispatch and render methods."""
 
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 
@@ -568,14 +569,10 @@ class OrderMixin:
                     pane_idx=pane_idx)
             cached = cache.get(analysis_key)
             if cached is not None:
-                self._store_analysis_result(
-                    'order', state.view_id, pane_idx, analysis_key, cached)
-                if not bind_result(pane, request, (analysis_key,)):
+                if not self._order_apply_cache_hit(
+                    state, pane_idx, request, analysis_key, cached, (fid, ch),
+                ):
                     continue
-                self._replace_analysis_pane_pins('order', state.view_id, pane_idx, (analysis_key,))
-                canvas = self._dispatch_canvas('order', state, pane_idx)
-                if canvas is not None:
-                    self._render_order_on(canvas, cached, source=(fid, ch))
                 outcome.cached += 1
             else:
                 built = self._build_order_job(
@@ -598,6 +595,119 @@ class OrderMixin:
             return
 
         self._start_order_batch(jobs)
+
+    def _order_apply_cache_hit(self, state, pane_idx, request, key, cached, source):
+        """Store, bind, pin and (when on screen) draw one cache hit."""
+        pane = state.panes[pane_idx]
+        self._store_analysis_result('order', state.view_id, pane_idx, key, cached)
+        if not bind_result(pane, request, (key,)):
+            return False
+        self._replace_analysis_pane_pins('order', state.view_id, pane_idx, (key,))
+        canvas = self._dispatch_canvas('order', state, pane_idx)
+        if canvas is not None:
+            self._render_order_on(canvas, cached, source=source)
+        return True
+
+    def _order_build_for_target(self, state, pane_idx):
+        """``_build_order_job`` from the View's own saved intent, with reasons.
+
+        Fs, RPM mode/factor/manual value and range all come from ``state``
+        (T0 finding: the Inspector's single Fs field belongs to whichever
+        signal it last showed).  Refusal reasons are collected instead of
+        toasting, so one target's problem never interrupts the others.
+        """
+        pane = state.panes[pane_idx]
+        fid, ch = pane.sources[0]
+        rpm_source = tuple(pane.rpm_source) if pane.rpm_source else None
+        probe = ComputeOutcome()
+        previous = getattr(self, '_order_outcome', None)
+        self._order_outcome = probe
+        try:
+            built = self._build_order_job(
+                pane_idx, fid, ch, rpm_source, state=state, warn=False,
+            )
+        finally:
+            self._order_outcome = previous
+        reasons = list(probe.skipped)
+        if probe.failed and not reasons:
+            reasons.append("阶次参数无效")
+        return built, reasons
+
+    def _prepare_order_target(self, view_id, pane_token, pane_idx, expected_key, heatmap_run):
+        """Queue head of one multi-target item: materialize, re-verify, reserve."""
+        tracker = self._heatmap_multi
+        tracker.note_phase('order', heatmap_run, 'preparing')
+        state = self._analysis_state_by_id('order', view_id)
+        if (
+            state is None
+            or not 0 <= int(pane_idx) < len(state.panes)
+            or id(state.panes[int(pane_idx)]) != pane_token
+            or not state.panes[int(pane_idx)].sources
+        ):
+            raise AnalysisJobSkipped("目标 View 已关闭或已更换窗格")
+        built, reasons = self._order_build_for_target(state, int(pane_idx))
+        if built is None:
+            raise AnalysisJobSkipped(reasons[0] if reasons else "信号或转速不可用")
+        inner, ctx = built
+        if ctx.get('analysis_key') != expected_key:
+            raise AnalysisJobSkipped("来源数据或参数在排队期间已变化，请重新计算")
+        work, release = inner.prepare()
+        tracker.note_phase('order', heatmap_run, 'computing')
+        return work, release
+
+    def _request_order_targets(self, view_ids, run_id):
+        """Compute explicit Order Views from their own saved intent (T3).
+
+        Each target resolves Fs, motor speed alignment and the cache key from
+        its own source.  Preflight materializes transiently to learn the key
+        (auto NFFT needs the aligned speed) and then drops the arrays: a
+        queued item holds only scalars and re-materializes at its queue head.
+        Never loops over :meth:`do_order_time`.
+        """
+        outcome = ComputeOutcome()
+        self._order_outcome = outcome
+        cache = self.analysis_caches['order']
+        settled = {}
+        jobs = []
+        for view_id in view_ids:
+            view_id = str(view_id)
+            state = self._analysis_state_by_id('order', view_id)
+            if state is None:
+                settled[view_id] = ('stale', '目标 View 已关闭')
+                continue
+            if not state.panes or not state.panes[0].sources:
+                settled[view_id] = ('skipped', '尚未选择信号')
+                continue
+            pane = state.panes[0]
+            mark_pending(pane)
+            built, reasons = self._order_build_for_target(state, 0)
+            if built is None:
+                reason = reasons[0] if reasons else "信号或转速不可用"
+                outcome.skipped.append(reason)
+                settled[view_id] = ('skipped', reason)
+                continue
+            _job, ctx = built
+            del _job, built  # release the transient inputs before queueing
+            key = ctx['analysis_key']
+            ctx['heatmap_run'] = (int(run_id), view_id)
+            cached = cache.get(key)
+            if cached is not None:
+                if self._order_apply_cache_hit(
+                    state, 0, ctx['request_snapshot'], key, cached, ctx['source'],
+                ):
+                    outcome.cached += 1
+                settled[view_id] = ('hit', '')
+                continue
+            deferred = DeferredAnalysisJob(partial(
+                self._prepare_order_target, view_id, id(pane), 0, key,
+                (int(run_id), view_id),
+            ))
+            jobs.append((deferred, ctx))
+        if not jobs:
+            self._emit_compute_feedback(outcome, section_label="时间-阶次")
+            self._order_outcome = None
+            return settled, 0
+        return settled, self._start_order_batch(jobs)
 
     def _do_order_time_single(self):
         """Legacy single-source Order path: compute the inspector's selected
@@ -640,7 +750,7 @@ class OrderMixin:
             )
         self.statusBar.showMessage('计算时间-阶次谱 (COT)...')
         self.inspector.order_ctx.set_progress("计算中...")
-        self._analysis_jobs.submit_batch('order', jobs)
+        return self._analysis_jobs.submit_batch('order', jobs)
 
     def _finish_order_outcome_feedback(self):
         outcome = getattr(self, '_order_outcome', None)

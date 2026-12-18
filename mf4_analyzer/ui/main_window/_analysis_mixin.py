@@ -445,6 +445,11 @@ class AnalysisMixin:
         if section == "frf":
             for pane_idx in range(max(1, int(pane_count or 1))):
                 self._frf_coordinator.invalidate_pane(view_id, pane_idx)
+        multi = getattr(self, "_heatmap_multi", None)
+        if multi is not None:
+            # A closed multichannel target settles stale; its queued item is
+            # dropped so a late result cannot pin or paint (spec S7).
+            multi.forget_view(section, view_id)
         comp = self._comparison()
         peer_held_focus = self._comparison_peer_holds_focus(section, view_id)
         if comp is not None:

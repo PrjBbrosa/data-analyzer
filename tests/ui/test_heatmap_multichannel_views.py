@@ -357,3 +357,345 @@ def test_deferred_activation_yields_to_a_user_tab_switch(win, monkeypatch):
     user_choice = manager.get(manager.active).view_id
     controller._activate_deferred("fft_time", result.created[0], manager.get(0).view_id)
     assert manager.get(manager.active).view_id == user_choice
+
+
+# -- T3: per-target compute (A3, A4, A8, A10) ----------------------------------
+
+import numpy as np  # noqa: E402
+
+from mf4_analyzer.spectrogram_resources import (  # noqa: E402
+    AnalysisBudgetError,
+    spectrogram_resources,
+)
+from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob  # noqa: E402
+from mf4_analyzer.ui.analysis_run_ledger import (  # noqa: E402
+    CANCELLED, COMPUTED, HIT, SKIPPED, STALE,
+)
+from tests.ui.test_multichannel_single_compute_gui_baseline import (  # noqa: E402
+    single_compute_fft_time,
+    single_compute_order,
+)
+
+
+def _wait_run(qtbot, win, section, timeout=60000):
+    controller = win._heatmap_multi
+
+    def done():
+        run = controller.run(section)
+        return run is not None and run.is_complete and not win._analysis_jobs.is_busy(section)
+
+    qtbot.waitUntil(done, timeout=timeout)
+    return controller.run(section)
+
+
+def _bound_result(win, section, view_id):
+    state = win._analysis_state_by_id(section, view_id)
+    binding = state.panes[0].result_binding
+    assert binding is not None and not binding.stale
+    return win.analysis_caches[section].get(binding.keys[0])
+
+
+def _set_tf_params(win, nfft):
+    ctx = win.inspector.fft_time_ctx
+    params = dict(ctx.get_params())
+    if nfft is None:
+        params.update(nfft=None, nfft_mode="auto", nfft_effective=None)
+    else:
+        params.update(nfft=int(nfft), nfft_mode="fixed", nfft_effective=int(nfft))
+    params["overlap"] = 0.5
+    ctx.apply_params(params)
+    win._sync_active_analysis_params("fft_time")
+
+
+def _contains_array(value, depth=0):
+    if isinstance(value, np.ndarray):
+        return value.size > 16
+    if depth > 4:
+        return False
+    if isinstance(value, dict):
+        return any(_contains_array(v, depth + 1) for v in value.values())
+    if isinstance(value, (list, tuple)):
+        return any(_contains_array(v, depth + 1) for v in value)
+    return False
+
+
+@pytest.mark.parametrize("nfft", [1024, None])
+def test_fft_time_targets_match_single_compute_value_for_value(win, qtbot, nfft):
+    manager, host = _register_tf_sources(win)
+    host.panes[0].sources = [("src_a", "Acc_X")]
+    _set_tf_params(win, nfft)
+    controller = win._heatmap_multi
+    targets = [("src_a", "Acc_X"), ("src_b", "Acc_X")]
+    result = controller.submit_new("fft_time", controller.plan_new("fft_time", targets, None))
+    assert result.accepted, result.message
+    run = _wait_run(qtbot, win, "fft_time")
+    assert run.counts()[COMPUTED] == 2
+    for view_id, (fid, ch) in zip(result.created, targets):
+        batch = _bound_result(win, "fft_time", view_id)
+        single, _ctx = single_compute_fft_time(win, fid, ch, nfft=nfft)
+        assert batch.params.fs == single.params.fs == win.files[fid].fs
+        assert batch.params.nfft == single.params.nfft
+        assert batch.amplitude.dtype == single.amplitude.dtype
+        np.testing.assert_array_equal(batch.amplitude, single.amplitude)
+        np.testing.assert_array_equal(batch.times, single.times)
+        np.testing.assert_array_equal(batch.frequencies, single.frequencies)
+    assert spectrogram_resources.in_flight_bytes() == 0
+
+
+def test_queued_fft_time_targets_hold_no_sample_arrays(win, qtbot, monkeypatch):
+    _register_tf_sources(win)
+    _set_tf_params(win, 1024)
+    seen = []
+    original = win._analysis_jobs.submit_batch
+
+    def spy(section, jobs, **kwargs):
+        jobs = list(jobs)
+        seen.extend(jobs)
+        return original(section, jobs, **kwargs)
+
+    monkeypatch.setattr(win._analysis_jobs, "submit_batch", spy)
+    controller = win._heatmap_multi
+    assert controller.submit_new(
+        "fft_time", controller.plan_new("fft_time", TARGETS, None),
+    ).accepted
+    assert len(seen) == 3
+    for job, ctx in seen:
+        assert isinstance(job, DeferredAnalysisJob)
+        assert not _contains_array(job.prepare.args)
+        assert not _contains_array(job.prepare.keywords)
+        assert not _contains_array(ctx)
+    _wait_run(qtbot, win, "fft_time")
+
+
+def _register_order(win, case, *, extra=None):
+    signals = list(case.signals.values())
+    by_fs = {}
+    for item in signals:
+        by_fs.setdefault(item.fs, []).append(item)
+    owner = {}
+    for index, (_fs, group) in enumerate(sorted(by_fs.items(), reverse=True)):
+        fid = f"drive{index}"
+        fx.register_series_file(win, fid, group)
+        owner.update({item.name: fid for item in group})
+    for fid, series in (extra or {}).items():
+        fx.register_series_file(win, fid, [series])
+        owner[series.name] = fid
+    fx.register_series_file(win, "speed", [case.rpm])
+    win.toolbar._set_mode("order")
+    win.chart_stack.ensure_analysis_page_ready("order")
+    ctx = win.inspector.order_ctx
+    ctx.apply_params({
+        "samples_per_rev": 64, "nfft": 512, "max_order": 10.0,
+        "order_res": 0.05, "time_res": 0.5, "rpm_factor": 1.0,
+        "rpm_mode": "channel",
+    })
+    manager = win.analysis_managers["order"]
+    state = manager.get(manager.active)
+    state.attached_file_ids = sorted(set(owner.values())) + ["speed"]
+    state.panes[0].rpm_source = ("speed", "n_motor")
+    win._refresh_analysis_candidates("order")
+    ctx.set_rpm_candidates(win._candidate_rows_for_fids(state.attached_file_ids),
+                           selected=("speed", "n_motor"))
+    win._sync_active_analysis_params("order")
+    return manager, state, owner
+
+
+def test_order_targets_use_each_signals_own_fs_and_speed_alignment(win, qtbot):
+    case = fx.variable_speed_order_case()
+    manager, state, owner = _register_order(win, case)
+    # The Inspector's single Fs field shows a value that fits neither signal.
+    win.inspector.order_ctx.set_fs(1000.0)
+    win._sync_active_analysis_params("order")
+    controller = win._heatmap_multi
+    targets = [(owner[name], name) for name in case.signals]
+    plan = controller.plan_new("order", targets, None)
+    assert plan.can_submit, [row.blockers for row in plan.rows]
+    result = controller.submit_new("order", plan)
+    assert result.accepted, result.message
+    run = _wait_run(qtbot, win, "order")
+    assert run.counts()[COMPUTED] == 2
+    for view_id, (fid, ch) in zip(result.created, targets):
+        batch = _bound_result(win, "order", view_id)
+        single, _ctx = single_compute_order(win, fid, ch, ("speed", "n_motor"))
+        assert batch.times.shape == single.times.shape
+        np.testing.assert_array_equal(batch.amplitude, single.amplitude)
+        np.testing.assert_array_equal(batch.times, single.times)
+        np.testing.assert_array_equal(batch.orders, single.orders)
+    assert spectrogram_resources.in_flight_bytes() == 0
+
+
+def test_order_manual_rpm_targets_need_no_channel(win, qtbot):
+    case = fx.constant_speed_order_case()
+    _manager, state, owner = _register_order(win, case)
+    win.inspector.order_ctx.apply_params({"rpm_mode": "manual", "manual_rpm": fx.MANUAL_RPM})
+    win._sync_active_analysis_params("order")
+    controller = win._heatmap_multi
+    targets = [(owner[name], name) for name in case.signals]
+    result = controller.submit_new("order", controller.plan_new("order", targets, None))
+    assert result.accepted, result.message
+    created = [win._analysis_state_by_id("order", vid) for vid in result.created]
+    assert all(s.panes[0].rpm_source is None for s in created)
+    assert all("speed" not in s.attached_file_ids for s in created)
+    run = _wait_run(qtbot, win, "order")
+    assert run.counts()[COMPUTED] == 2
+    for view_id, name in zip(result.created, case.signals):
+        batch = _bound_result(win, "order", view_id)
+        peak = batch.orders[int(np.argmax(batch.amplitude.mean(axis=0)))]
+        assert peak == pytest.approx(case.expected_orders[name], abs=1e-9)
+
+
+def test_order_short_speed_fails_only_the_uncovered_target(win, qtbot):
+    case = fx.constant_speed_order_case(rpm_short_by_s=fx.RPM_SHORT_BY_S)
+    vib = case.signals["vib_60hz"]
+    keep = int(round(10.0 * vib.fs))
+    short = replace(vib, name="vib_short", time=vib.time[:keep].copy(),
+                    values=vib.values[:keep].copy())
+    _manager, _state, owner = _register_order(win, case, extra={"short": short})
+    controller = win._heatmap_multi
+    targets = [(owner["vib_60hz"], "vib_60hz"), ("short", "vib_short")]
+    result = controller.submit_new("order", controller.plan_new("order", targets, None))
+    assert result.accepted, result.message
+    run = _wait_run(qtbot, win, "order")
+    long_id, short_id = result.created
+    assert run.outcome(long_id) == SKIPPED and run.reason(long_id)
+    assert run.outcome(short_id) == COMPUTED
+    # The failed target keeps its page and has no applied result.
+    assert win._analysis_state_by_id("order", long_id).panes[0].result_binding is None
+
+
+def test_a4_recompute_existing_uses_each_views_own_intent(win, qtbot, monkeypatch):
+    manager, _host = _register_tf_sources(win)
+    _set_tf_params(win, 1024)
+    controller = win._heatmap_multi
+    created = controller.submit_new(
+        "fft_time", controller.plan_new("fft_time", TARGETS, None),
+    ).created
+    _wait_run(qtbot, win, "fft_time")
+    count = len(manager.views)
+    # Edit one View's own request; reorder the tabs; switch pages.
+    edited = win._analysis_state_by_id("fft_time", created[1])
+    edited.params["nfft"] = 2048
+    edited.params["nfft_effective"] = 2048
+    manager.reorder(len(manager.views) - 1, 0)
+    win._on_analysis_switch("fft_time", 1)
+    calls = _no_dispatch(win, monkeypatch)
+
+    result = controller.compute_targets("fft_time", list(created))
+    assert result.accepted
+    run = _wait_run(qtbot, win, "fft_time")
+    assert len(manager.views) == count
+    assert run.outcome(created[0]) == HIT and run.outcome(created[2]) == HIT
+    assert run.outcome(created[1]) == COMPUTED
+    # Only the edited View reached a worker.
+    assert [len(jobs) for _section, jobs in calls] == [1]
+    assert _bound_result(win, "fft_time", created[1]).params.nfft == 2048
+    assert _bound_result(win, "fft_time", created[0]).params.nfft == 1024
+
+
+def test_a4_closing_a_queued_target_has_no_late_effects(win, qtbot):
+    manager, _host = _register_tf_sources(win)
+    _set_tf_params(win, 1024)
+    controller = win._heatmap_multi
+    created = controller.submit_new(
+        "fft_time", controller.plan_new("fft_time", TARGETS, None),
+    ).created
+    # created[0] is already running on the worker; created[2] is still queued.
+    assert win._analysis_jobs.is_running("fft_time")
+    for closed in (created[2], created[0]):
+        idx = next(i for i, s in enumerate(manager.views) if s.view_id == closed)
+        win._on_analysis_delete("fft_time", idx)
+    count = len(manager.views)
+    run = _wait_run(qtbot, win, "fft_time")
+    for closed in (created[0], created[2]):
+        assert run.outcome(closed) == STALE
+        assert win._analysis_state_by_id("fft_time", closed) is None
+        assert ("fft_time", closed, 0) not in win._analysis_pins
+    assert len(manager.views) == count
+    assert sum(run.counts().values()) == run.total == 3
+    assert run.outcome(created[1]) == COMPUTED
+
+
+def test_a8_cancel_settles_every_target_once_and_keeps_finished_results(win, qtbot):
+    _register_tf_sources(win)
+    _set_tf_params(win, 1024)
+    controller = win._heatmap_multi
+    result = controller.submit_new(
+        "fft_time", controller.plan_new("fft_time", TARGETS, None),
+    )
+    finished = []
+    controller.run_finished.connect(lambda section, run_id: finished.append(run_id))
+    controller.cancel_run("fft_time", result.run_id)
+    run = _wait_run(qtbot, win, "fft_time")
+    counts = run.counts()
+    assert sum(counts.values()) == run.total == 3
+    assert counts[CANCELLED] >= 2
+    assert finished == [result.run_id]
+    qtbot.waitUntil(lambda: win._analysis_jobs.progress_token("fft_time") is None, timeout=10000)
+    assert spectrogram_resources.in_flight_bytes() == 0
+    # Re-submitting the same Views is allowed and completes them.
+    assert controller.compute_targets("fft_time", result.created).accepted
+    run = _wait_run(qtbot, win, "fft_time")
+    assert run.counts()[COMPUTED] + run.counts()[HIT] == 3
+
+
+def test_a8_all_cache_hits_settle_without_a_progress_bar(win, qtbot):
+    _register_tf_sources(win)
+    _set_tf_params(win, 1024)
+    controller = win._heatmap_multi
+    created = controller.submit_new(
+        "fft_time", controller.plan_new("fft_time", TARGETS, None),
+    ).created
+    _wait_run(qtbot, win, "fft_time")
+    qtbot.waitUntil(lambda: win._analysis_jobs.progress_token("fft_time") is None, timeout=10000)
+    tokens = []
+    original = win._begin_compute_progress
+
+    def spy(*args, **kwargs):
+        tokens.append(args)
+        return original(*args, **kwargs)
+
+    win._begin_compute_progress = spy
+    try:
+        assert controller.compute_targets("fft_time", created).accepted
+    finally:
+        del win._begin_compute_progress
+    run = controller.run("fft_time")
+    assert run.is_complete and run.counts()[HIT] == 3
+    assert tokens == []
+
+
+def test_a10_budget_refusal_fails_one_order_target_before_allocation(win, qtbot, monkeypatch):
+    case = fx.variable_speed_order_case()
+    _manager, _state, owner = _register_order(win, case)
+    controller = win._heatmap_multi
+    targets = [(owner[name], name) for name in case.signals]
+    original = spectrogram_resources.admit_peak
+
+    def admit(peak_bytes, *, label):
+        if "vib_order5" in label:
+            raise AnalysisBudgetError("内存额度不足（测试注入）", needed=peak_bytes, remaining=0)
+        return original(peak_bytes, label=label)
+
+    monkeypatch.setattr(spectrogram_resources, "admit_peak", admit)
+    result = controller.submit_new("order", controller.plan_new("order", targets, None))
+    run = _wait_run(qtbot, win, "order")
+    refused = result.created[1]
+    assert run.outcome(refused) == SKIPPED
+    assert "内存额度不足" in run.reason(refused)
+    assert run.outcome(result.created[0]) == COMPUTED
+    assert spectrogram_resources.in_flight_bytes() == 0
+
+
+def test_source_invalidated_mid_run_marks_only_its_target_stale(win, qtbot):
+    _register_tf_sources(win)
+    _set_tf_params(win, 1024)
+    controller = win._heatmap_multi
+    created = controller.submit_new(
+        "fft_time", controller.plan_new("fft_time", TARGETS, None),
+    ).created
+    # src_b's target is still queued when its data changes.
+    win._invalidate_all_analysis_caches_for_fid("src_b")
+    run = _wait_run(qtbot, win, "fft_time")
+    assert run.outcome(created[2]) == STALE
+    assert win._analysis_state_by_id("fft_time", created[2]).panes[0].result_binding is None
+    assert run.outcome(created[0]) == COMPUTED and run.outcome(created[1]) == COMPUTED

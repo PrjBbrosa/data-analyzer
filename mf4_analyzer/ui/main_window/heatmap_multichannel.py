@@ -14,13 +14,23 @@ window is reached through its existing methods.
 from __future__ import annotations
 
 import copy
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
 
 import numpy as np
-from PyQt5.QtCore import QObject, QTimer
+from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from ...io.signal_access import has_independent_time
+from ..analysis_run_ledger import (
+    CANCELLED,
+    COMPUTED,
+    FAILED,
+    HIT,
+    SKIPPED,
+    STALE,
+    AnalysisRunLedger,
+)
 from ..view_state import default_view_tab_color
 from . import view_activation
 from .analysis_source_scope import analysis_scope_fids
@@ -57,14 +67,70 @@ def _heatmap_state_errors(state) -> list[str]:
     return errors
 
 
+_SERVICE_OUTCOMES = {
+    "failed": FAILED,
+    "skipped": SKIPPED,
+    "cancelled": CANCELLED,
+}
+
+_OUTCOME_LABELS = {
+    HIT: "缓存命中",
+    COMPUTED: "已完成",
+    SKIPPED: "已跳过",
+    FAILED: "失败",
+    CANCELLED: "已取消",
+    STALE: "已失效",
+}
+
+_PHASE_LABELS = {"waiting": "等待", "preparing": "准备", "computing": "计算中"}
+
+_SECTION_LABELS = {"fft_time": "时频", "order": "阶次"}
+
+
+def _run_tag(ctx):
+    if not isinstance(ctx, Mapping):
+        return None
+    tag = ctx.get("heatmap_run")
+    if not isinstance(tag, tuple) or len(tag) != 2:
+        return None
+    return int(tag[0]), str(tag[1])
+
+
+def _cancel_matches(run_id, view_id, ctx) -> bool:
+    tag = _run_tag(ctx)
+    return tag is not None and tag[0] == run_id and (view_id is None or tag[1] == view_id)
+
+
 class HeatmapMultichannelController(QObject):
-    """Plans, publishes and (from T3) dispatches multichannel heatmap targets."""
+    """Plans, publishes and dispatches multichannel heatmap targets.
+
+    Every submitted target is registered in a per-section
+    :class:`AnalysisRunLedger` *before* any cache hit can settle it.  The job
+    service's ``settled`` signal (exactly once per queued item, including
+    cancellations) closes each queued target; synchronous cache hits and
+    preflight refusals are closed by the dispatcher's return value.
+    """
+
+    # (section, run_id): a target changed phase or reached its terminal state.
+    run_updated = pyqtSignal(str, int)
+    # (section, run_id): every target is terminal and the run owns progress.
+    run_finished = pyqtSignal(str, int)
 
     def __init__(self, window, parent=None):
         super().__init__(parent)
         self._window = window
         # (section, view_id, origin_view_id) awaiting a deferred activation.
         self._pending_activation: tuple[str, str, str] | None = None
+        self._ledgers = {section: AnalysisRunLedger() for section in HEATMAP_SECTIONS}
+        # Latest run object per section; kept after completion for the UI.
+        self._runs: dict[str, object] = {}
+        self._batches: dict[tuple[str, int], int] = {}
+        self._reasons: dict[tuple[str, int, str], str] = {}
+        jobs = getattr(window, "_analysis_jobs", None)
+        if jobs is not None:
+            jobs.settled.connect(self._on_job_settled)
+            jobs.failed.connect(self._on_job_reason)
+            jobs.skipped.connect(self._on_job_reason)
 
     # -- metadata -----------------------------------------------------------
 
@@ -231,7 +297,11 @@ class HeatmapMultichannelController(QObject):
         created = self.publish(section, fresh.states)
         if created is None:
             return SubmitResult(False, "无法创建 View（容量或身份校验未通过）", plan=fresh)
-        return SubmitResult(True, f"已新建 {len(created)} 个 View", created=created, plan=fresh)
+        dispatched = self.compute_targets(section, created)
+        return SubmitResult(
+            True, f"已新建 {len(created)} 个 View",
+            created=created, run_id=dispatched.run_id, plan=fresh,
+        )
 
     def publish(self, section, states) -> tuple[str, ...] | None:
         """One ``views_changed`` for the whole group, then a safe activation."""
@@ -271,6 +341,187 @@ class HeatmapMultichannelController(QObject):
         if str(manager.get(manager.active).view_id) != str(origin):
             return
         self._activate(section, view_id)
+
+    # -- compute dispatch (T3) ---------------------------------------------
+
+    def run(self, section):
+        """The section's latest run (kept after it completes), or ``None``."""
+        return self._runs.get(section)
+
+    def view_name(self, section, view_id) -> str:
+        state = self._window._analysis_state_by_id(section, view_id)
+        return str(state.name) if state is not None else str(view_id)
+
+    def compute_targets(self, section, view_ids) -> SubmitResult:
+        """Compute existing Views by stable id, each from its own saved intent."""
+        window = self._window
+        ordered = []
+        for view_id in view_ids or ():
+            view_id = str(view_id)
+            if view_id not in ordered:
+                ordered.append(view_id)
+        if not ordered:
+            return SubmitResult(False, "未选择任何 View")
+        jobs = window._analysis_jobs
+        if jobs.is_busy(section):
+            return SubmitResult(False, "该分析区正在计算，请等待完成或取消后再提交")
+        run = self._ledgers[section].begin(
+            ordered, request={"section": section, "view_ids": tuple(ordered)},
+        )
+        self._runs[section] = run
+        self.run_updated.emit(section, run.run_id)
+        if section == "fft_time":
+            settled, batch_id = window._request_fft_time_targets(ordered, run.run_id)
+        else:
+            settled, batch_id = window._request_order_targets(ordered, run.run_id)
+        if batch_id:
+            self._batches[(section, run.run_id)] = int(batch_id)
+        for view_id, (kind, reason) in settled.items():
+            if kind == "hit":
+                outcome, reason = self._hit_outcome(section, view_id)
+            elif kind == "stale":
+                outcome = STALE
+            else:
+                outcome = SKIPPED
+            self._settle(section, run.run_id, view_id, outcome, reason)
+        return SubmitResult(True, f"已提交 {len(ordered)} 项", run_id=run.run_id)
+
+    def cancel_run(self, section, run_id) -> int:
+        """Cancel one run only; other work in the section keeps its place.
+
+        Queued and running items of this run settle ``cancelled`` through the
+        service; targets that never reached the service settle here.
+        Completed targets keep their results.
+        """
+        run_id = int(run_id)
+        batch_id = self._batches.get((section, run_id))
+        cancelled = 0
+        if batch_id:
+            cancelled = self._window._analysis_jobs.cancel_batch(section, batch_id)
+        run = self._ledgers[section].run(run_id)
+        if run is not None:
+            for view_id in run.targets:
+                if run.outcome(view_id) is None:
+                    self._settle(section, run_id, view_id, CANCELLED, "已取消")
+        return cancelled
+
+    def forget_view(self, section, view_id) -> None:
+        """A target View was closed: settle it stale and drop its queued work."""
+        if section not in self._ledgers:
+            return
+        view_id = str(view_id)
+        for run in self._ledgers[section].active_runs():
+            if view_id not in run.targets or run.outcome(view_id) is not None:
+                continue
+            self._settle(section, run.run_id, view_id, STALE, "目标 View 已关闭")
+            self._window._analysis_jobs.cancel_where(
+                section, partial(_cancel_matches, run.run_id, view_id),
+            )
+
+    def note_phase(self, section, tag, phase) -> None:
+        """Queue-head preparation reports ``preparing`` / ``computing``."""
+        if section not in self._ledgers or tag is None:
+            return
+        run_id, view_id = int(tag[0]), str(tag[1])
+        run = self._ledgers[section].run(run_id)
+        if run is None or view_id not in run.targets:
+            return
+        if run.advance(view_id, phase):
+            self.run_updated.emit(section, run_id)
+
+    def _on_job_reason(self, section, ctx, message):
+        tag = _run_tag(ctx)
+        if tag is not None and section in self._ledgers:
+            self._reasons[(section, tag[0], tag[1])] = str(message)
+
+    def _on_job_settled(self, section, ctx, outcome):
+        tag = _run_tag(ctx)
+        if tag is None or section not in self._ledgers:
+            return
+        run_id, view_id = tag
+        reason = self._reasons.pop((section, run_id, view_id), "")
+        if outcome == "finished":
+            mapped, reason = self._finished_outcome(section, ctx)
+        elif outcome in _SERVICE_OUTCOMES:
+            mapped = _SERVICE_OUTCOMES[outcome]
+            if mapped == CANCELLED and not reason:
+                reason = "已取消"
+        else:
+            return
+        self._settle(section, run_id, view_id, mapped, reason)
+
+    def _binding_state(self, section, view_id, key):
+        """``bound`` / ``stale`` / ``unbound`` for one target's result key."""
+        state = self._window._analysis_state_by_id(section, view_id)
+        if state is None or not state.panes:
+            return "stale", "目标 View 已关闭"
+        binding = state.panes[0].result_binding
+        if binding is not None and not binding.stale and key in binding.keys:
+            return "bound", ""
+        return "unbound", ""
+
+    def _hit_outcome(self, section, view_id):
+        state = self._window._analysis_state_by_id(section, view_id)
+        if state is None or not state.panes:
+            return STALE, "目标 View 已关闭"
+        binding = state.panes[0].result_binding
+        if binding is not None and not binding.stale and binding.keys:
+            return HIT, ""
+        return STALE, "结果未采用（请求已更新）"
+
+    def _finished_outcome(self, section, ctx):
+        view_id = str(ctx.get("view_id"))
+        key = ctx.get("analysis_key")
+        status, reason = self._binding_state(section, view_id, key)
+        if status == "bound":
+            return COMPUTED, ""
+        if status == "stale":
+            return STALE, reason
+        state = self._window._analysis_state_by_id(section, view_id)
+        request = ctx.get("request_snapshot")
+        pane = state.panes[int(ctx.get("pane_idx", 0))]
+        if request is not None and request.revision != pane.request_revision:
+            return STALE, "结果未采用（请求已更新）"
+        cache = self._window.analysis_caches[section]
+        if key is not None and cache.get(key) is not None:
+            return COMPUTED, "已计算，暂无法显示"
+        return STALE, "结果未采用（来源已变化）"
+
+    def _settle(self, section, run_id, view_id, outcome, reason="") -> None:
+        result = self._ledgers[section].settle(run_id, view_id, outcome, reason)
+        if not result.accepted:
+            return
+        self.run_updated.emit(section, int(run_id))
+        if result.run_complete:
+            self._complete(section, int(run_id), result.owns_progress)
+
+    def _complete(self, section, run_id, owns_progress) -> None:
+        self._batches.pop((section, run_id), None)
+        if not owns_progress:
+            return
+        run = self._runs.get(section)
+        if run is None or run.run_id != run_id:
+            return
+        self._window.statusBar.showMessage(self.summary_text(section, run))
+        self.run_finished.emit(section, run_id)
+
+    @staticmethod
+    def target_status(run, view_id) -> tuple[str, str]:
+        """(label, reason) for one target of ``run``."""
+        outcome = run.outcome(view_id)
+        if outcome is not None:
+            return _OUTCOME_LABELS.get(outcome, outcome), run.reason(view_id)
+        return _PHASE_LABELS.get(run.phase(view_id), str(run.phase(view_id))), ""
+
+    def summary_text(self, section, run) -> str:
+        counts = run.counts()
+        label = _SECTION_LABELS.get(section, section)
+        done = counts[HIT] + counts[COMPUTED]
+        parts = [f"多通道{label} {done}/{run.total} 完成"]
+        for key in (COMPUTED, HIT, FAILED, SKIPPED, CANCELLED, STALE):
+            if counts[key]:
+                parts.append(f"{_OUTCOME_LABELS[key]} {counts[key]}")
+        return " · ".join(parts)
 
 
 __all__ = ["HeatmapMultichannelController", "SubmitResult"]
