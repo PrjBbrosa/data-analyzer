@@ -561,3 +561,150 @@ def test_unhashable_explicit_pane_key_is_rejected(qapp):
     with pytest.raises(ValueError, match="pane_key must be hashable"):
         coordinator.request(candidate)
     assert service.submissions == []
+
+
+# -- T6: one pane's directed pairs as one request ------------------------------
+
+
+class _FakeBatchJobService(_FakeJobService):
+    """Adds the batch surface ``request_group`` uses."""
+
+    def __init__(self):
+        super().__init__()
+        self.settled = _Signal()
+        self.batches = []
+        self._next_batch = 0
+
+    def submit_batch(self, section, jobs, *, replace=False):
+        if replace:
+            self.cancel(section)
+        self._next_batch += 1
+        self.batches.append((self._next_batch, list(jobs), replace))
+        for job, ctx in jobs:
+            self.submissions.append((section, job, ctx, replace))
+        self._running.add(section)
+        return self._next_batch
+
+    def cancel_batch(self, section, batch_id):
+        for number, jobs, _replace in self.batches:
+            if number == batch_id:
+                for _job, ctx in jobs:
+                    self.settled.emit(section, ctx, "cancelled")
+                return len(jobs)
+        return 0
+
+
+def _make_group_coordinator():
+    cache = FrfAnalysisResultCache(capacity=12)
+    service = _FakeBatchJobService()
+    coordinator = FrfCoordinator(
+        cache, service,
+        store_result=lambda _view_id, _pane_idx, key, result: cache.put(key, result),
+    )
+    return cache, service, coordinator
+
+
+def _key_for(cache, candidate):
+    return cache.make_key(
+        candidate["input_source"], candidate["output_source"],
+        frf_compute_cache_params(candidate["params"]), candidate["time_range"],
+    )
+
+
+def test_group_registers_every_pair_before_the_first_hit_is_emitted(qapp):
+    cache, service, coordinator = _make_group_coordinator()
+    group_candidates = [_candidate(output=name) for name in ("a", "b", "c")]
+    cache.put(_key_for(cache, group_candidates[0]), "cached-a")
+    seen = []
+
+    def on_render(ctx, result, cache_hit):
+        group = ctx["frf_group"]
+        # The whole group, and the two jobs that still have to run, exist
+        # before the first synchronous success reaches any consumer.
+        seen.append((
+            ctx["frf_pair"], result, cache_hit, group.pairs,
+            sorted(c["frf_pair"] for c in coordinator._pending.values()),
+        ))
+
+    coordinator.render_requested.connect(on_render)
+    group = coordinator.request_group(group_candidates)
+
+    pairs = tuple((("f1", "in"), ("f1", name)) for name in ("a", "b", "c"))
+    assert seen == [(pairs[0], "cached-a", True, pairs, sorted(pairs[1:]))]
+    assert group.submitted == 2
+    assert len(service.batches) == 1
+    assert [ctx["frf_pair"] for _job, ctx in service.batches[0][1]] == list(pairs[1:])
+
+
+def test_three_pairs_and_another_pane_settle_in_any_order(qapp):
+    """Manual callback sequence: same pane 3 pairs + another pane 1 pair."""
+    cache, service, coordinator = _make_group_coordinator()
+    rendered, finished = [], []
+    coordinator.render_requested.connect(
+        lambda ctx, result, _hit: rendered.append((ctx.get("frf_pair"), result))
+    )
+    coordinator.group_finished.connect(finished.append)
+
+    group = coordinator.request_group(
+        [_candidate(output=name) for name in ("a", "b", "c")]
+    )
+    pane_token = group.pane_token
+    assert coordinator._pane_generations[pane_token] == 1  # once per round
+    assert coordinator.request(_candidate(pane=1, output="z")) is True
+    # The other pane's job never replaced (cancelled) the group's batch.
+    assert service.cancelled == []
+
+    group_ctx = [ctx for _job, ctx in service.batches[0][1]]
+    single_ctx = service.submissions[-1][2]
+    coordinator._on_job_finished("frf", group_ctx[2], "result-c")
+    coordinator._on_job_finished("frf", single_ctx, "result-z")
+    coordinator._on_job_failed("frf", group_ctx[0], "boom-a")
+    assert finished == []
+    coordinator._on_job_finished("frf", group_ctx[1], "result-b")
+
+    assert finished == [group]
+    status = {pair[1][1]: (outcome, reason) for pair, outcome, reason, _k in group.pair_status()}
+    assert status == {
+        "a": ("failed", "boom-a"),
+        "b": ("computed", ""),
+        "c": ("computed", ""),
+    }
+    # Selection order, not completion order.
+    assert group.successful_keys() == (
+        group.keys[group.pairs[1]], group.keys[group.pairs[2]],
+    )
+    assert (None, "result-z") in rendered
+    assert coordinator._pane_generations[pane_token] == 1
+
+
+def test_new_request_supersedes_the_unfinished_pairs_as_stale(qapp):
+    _cache, service, coordinator = _make_group_coordinator()
+    first = coordinator.request_group([_candidate(output=n) for n in ("a", "b")])
+    old_ctx = [ctx for _job, ctx in service.batches[0][1]]
+    coordinator._on_job_finished("frf", old_ctx[0], "old-a")
+
+    second = coordinator.request_group([_candidate(output=n) for n in ("a", "b")])
+    assert not first.current and second.current
+    assert [outcome for _p, outcome, _r, _k in first.pair_status()] == ["computed", "stale"]
+    rendered = []
+    coordinator.render_requested.connect(lambda *args: rendered.append(args))
+    coordinator._on_job_finished("frf", old_ctx[1], "late-b")
+    assert rendered == []  # a superseded pair never reaches a consumer
+
+
+def test_cancel_group_settles_only_unfinished_pairs_cancelled(qapp):
+    _cache, service, coordinator = _make_group_coordinator()
+    group = coordinator.request_group([_candidate(output=n) for n in ("a", "b", "c")])
+    ctxs = [ctx for _job, ctx in service.batches[0][1]]
+    coordinator._on_job_finished("frf", ctxs[0], "result-a")
+    assert coordinator.cancel_group("analysis-view-0", 0) == 3
+    assert [o for _p, o, _r, _k in group.pair_status()] == ["computed", "cancelled", "cancelled"]
+    assert coordinator._pending == {}
+
+
+def test_single_pair_request_keeps_its_return_and_context_shape(qapp):
+    _cache, service, coordinator = _make_group_coordinator()
+    assert coordinator.request(_candidate()) is True
+    ctx = service.submissions[-1][2]
+    assert "frf_group" not in ctx and "frf_pair" not in ctx
+    assert service.batches == []  # single submit, as before
