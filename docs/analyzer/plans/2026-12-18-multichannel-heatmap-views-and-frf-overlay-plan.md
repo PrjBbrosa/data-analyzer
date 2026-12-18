@@ -1,0 +1,128 @@
+# 时频与阶次多通道独立 View、频响多输出叠加实施计划
+
+2026-12-18 · 待评审，全部未执行 · 基线 `30924546` · [产品与技术规格](../specs/2026-12-18-multichannel-heatmap-views-and-frf-overlay-spec.md)
+
+交付目标为热图一次生成多个独立 View、已有热图按各自设置重算、频响一个输入与多个输出在一个窗格叠加。本计划只描述未来实施。所有路径相对仓库根目录，正文中的 `ui/` 与 `signal/` 分别指 `mf4_analyzer/ui/` 与 `mf4_analyzer/signal/`。下列新接口名为设计建议，现有入口及兼容用法必须保留。
+
+## 交付顺序与范围
+
+| 阶段 | 前置 | 可独立验证的结果 | 规格验收 |
+| --- | --- | --- | --- |
+| T0、T1 | 确认规格默认项 | 单算基准、按运行取消、延迟准备和预算保护 | A8、A10 |
+| T2～T4 | T1 | 先跑通时频，再接阶次，最后开放两个批量入口 | A1～A4、A8、A10 |
+| T5 | T0 | 频响多输出状态、旧工程兼容、引用生命周期 | A5、A9 |
+| T6、T7 | T1、T5 | 有向配对分别计算，三联图、读数与标注按组呈现 | A5～A8、A10 |
+| T8、T9 | 以上完成 | 接入工程、总览和现有用户操作，原生验证及交付记录 | A1～A10 |
+
+优先交付热图完整路径。频响在模型、调度、画布、保存和恢复均能处理多输出后再开放多选。首版维持分析区当前容量，按操作明确区分新建与重算，不批量覆盖已编辑参数。无需改版本号、重写 Batch、引入另一个窗口状态中心或重构分析算法。
+
+## T0 · 固定当前单项行为与可重复数据（S1、S4、S5）
+
+- [ ] 实施前记录 HEAD、已有改动、Python/Qt/pyqtgraph、操作系统与运行方式。核对当前 `AGENTS.md`、规格中的源码锚点、相关 lessons 及可用测试。证据放在 `.state/`。仅对可能受影响的单项路径做基线。工程打开行为以 [当前入口](../../../mf4_analyzer/ui/main_window/_project_io_mixin.py#L3781) 和 `tests/ui/test_analysis_project_explicit_compute.py` 为准，旧恢复函数存在不代表应启用。
+- [ ] 建立小型、确定性夹具。两逻辑来源均有 Acc_X，采样率分别为 4096 和 2048 Hz，各 12 秒；再构造同长度错开起点、截短、重复时间戳、失效位、非有限值。时频使用 128 Hz 与 256 Hz 两条分离正弦，显式 1024 点和自动窗分别测。对比单算频率峰、时间覆盖、矩阵方向、dtype 与有效参数。
+- [ ] 阶次用手动 1200 RPM 和独立 100 Hz 采样的转速通道，完整覆盖和末端少 1 秒两版。恒速 20 转/秒时构造 60 Hz 与 100 Hz 输入，验证主峰 3 阶和 5 阶。再用给定转速曲线积分生成角度测试变速，确认逐信号对齐和有效时间网格。预期值不直接抄自被测函数。
+- [ ] 频响用固定随机种子的宽带输入 F，响应 2F、0.5F 及故意不合规的一对。各对至少两个完整段，H1、H2 分别检查有效频点幅值、零相位和相干性 1。另设延迟响应、零能量区、异频率网格与不同覆盖范围。独立验证相位方向和缺失掩码。
+- [ ] 保留当前真实按钮单算结果作对照。相同执行路径要求形状、dtype、轴、有限性掩码、有效参数与警告一致；同算法同输入优先逐值相等。浮点比较需按既有数值测试和精度说明容差，不能用过宽容差吞掉错位。相位按既有展开/包裹策略比较。先写能区分缺失能力的失败测试，禁止仅检查新增方法存在。
+
+基线选用 `tests/test_spectrogram.py`、`tests/signal/test_order_cot.py`、`tests/ui/test_order_multirate_rpm.py`、`tests/test_frf.py`、`tests/test_frf_scipy_parity.py` 和各入口相关测试。下面的验证清单是按改动选用的集合，同一快照已通过的检查不重复运行。
+
+## T1 · 逐项准备、资源准入与取消（S7、S8）
+
+- [ ] 在 `tests/ui/test_analysis_jobs.py` 先覆盖两个不同运行交错排队、取消其中一个、全命中、预检跳过、线程结束后再发、排队期间关页。用可控完成顺序和信号观察，避免依赖 sleep。区分业务项结束与线程资源已释放。
+- [ ] 保持 `ui/analysis_jobs.py:AnalysisJobService` 只管工作队列和线程。复用 `submit_batch`、`DeferredAnalysisJob` 与现有 generation。给排队项附可定位的运行身份，补充按运行或目标取消的窄接口。不能为取消一个窗格直接执行 `cancel(section)`。在工作和信号被抑制时也要通知归属方完成结算，防止等待永不结束。
+- [ ] 各分析协调器管理自己的目标清单与终态，任务服务只报告执行进度。建立一次提交的不可变请求快照，登记目标总数后再处理缓存同步命中。运行状态按“等待 → 准备 → 计算 → 终态”更新，命中与拒绝可直接终结。确保每项仅结算一次，最后一个终态收起本轮进度，旧轮不能清除新轮。不要把源数组、控件或当前 tab 下标当作请求身份。
+- [ ] 在 `mf4_analyzer/spectrogram_resources.py`、`mf4_analyzer/io/import_limits.py` 和现有资源提供方核实额度来源。沿用时频的 `admit_compute` 和 `admit_display`。为阶次、频响补齐实际缺少的在途预留，复用同一可用内存快照和共享预留规则。不得把同一笔原生读取预留或已驻留矩阵扣两遍。不可获知系统内存时沿用现有保守回退并明确提示。
+- [ ] 对照 `signal/order_cot.py` 的角域长度、帧中心、输出阶次网格与临时数组、`signal/frf.py:plan_frf_request` 的分段及频域缓冲估算峰值。大分配前先用元数据和范围给保守边界，准确形状只能在准备中得到时按阶段复核。任何共享规划公式应从原实现提取并有一致性测试。保留原单项限制。对计数乘积、极端参数、空数据和未知大小失败路径给明确结果。
+- [ ] `DeferredAnalysisJob.prepare` 在服务所属线程执行，仅做轻量检查、预留和安全引用取得。大数组读取、转换和计算应在确认线程安全的数据路径上进行，不能从 worker 访问 Qt 或可变的 MainWindow。必须快照的数据只为队首一项取得。检查跳过、构建异常、取消、正常结束及 shutdown 的释放路径。
+
+验证用 `tests/test_spectrogram_resources.py`、`tests/ui/test_analysis_jobs.py`、`tests/ui/test_analysis_cache.py`、`tests/ui/test_analysis_cache_pinning.py`。新增跨区低额度测试，注入确定余量，断言拒绝发生在大数组构造之前，任务排队长度增加不增加完整副本数量，结束后在途额度归零。
+
+## T2 · 热图目标规划与原子创建（S2、S3）
+
+- [ ] 在 `ui/main_window/` 增加专管本次热图目标的轻量规划逻辑。新建输入为焦点模板快照、有序复合通道、通用参数、RPM 意图、确认过的范围、当前容量。输出为预览行及独立状态。重算输入只收已有目标 ID，按 ID 解析各自请求，不复制当前设置。规划期间不建控件、不写 View、不分配整段数据。
+- [ ] 复用 `ui/analysis_view_state.py:AnalysisViewState`、`PaneState` 和 `validate(allow_overlay=False)`。检查同名来源、重名序号、来源顺序、手动 RPM 与跨来源 RPM、预设基线和自定义轴依赖。每页只含一个信号，参数深拷贝，模板的手动颜色基准、标注及结果无泄漏。普通复制和“＋”路径不改变。
+- [ ] 在 `ui/view_state.py:ViewManager` 增加一次接收已构建状态的窄操作。事务内重验容量、ID 唯一性和目标有效性，失败保持原列表、活动页与信号计数不变。全组放入后才发一次 `views_changed`。不要循环触发现有 `new_view()`。沿用 `ui/main_window/_analysis_mixin.py` 和 `view_activation.py` 的安全激活机制，按 ID 定位，并校验用户在延迟期间是否改变焦点。
+- [ ] 既有页重算时不触发创建事务。双窗格、无效来源及未确认范围的不可选原因可测试。覆盖重排、删除、用户重命名、满额、预览打开时模板被换掉、当前焦点是并排另一侧等情况。
+
+聚焦 `tests/ui/test_view_manager.py`、`tests/ui/test_analysis_view_state.py`、`tests/ui/test_analysis_source_scope.py`、`tests/ui/test_analysis_view_navigation_contract.py`。新增 `tests/ui/test_heatmap_multichannel_views.py` 覆盖 A1、A2、A4，检查信号发出瞬间每一页已完整可用。
+
+## T3 · 时频和阶次按目标快照计算（S3、S4、S7）
+
+- [ ] 先接时频。在 `_fft_time_mixin.py:do_fft_time` 与 `_build_fft_time_job` 之间提取单目标候选构建，单次和多目标共享。按真实来源生成有效参数、范围、缓存键、pane token 与快照，再通过 `fft_time_coordinator.py:request_batch` 提交。检查当前 `job_factory` 在枚举未命中项时即执行，确保它只建立延迟描述，不提前捕获整批输入。
+- [ ] 再接阶次。沿 `_order_mixin.py:_build_order_job` 显式传入目标状态、信号、RPM、区间与设置，消除批量路径对当前 Inspector 的隐式依赖。队首先验证 `_order_rpm_for`、`prepare_order_speed` 和原生分析轴，逐目标确定有效参数及缓存键。不得复用另一信号的对齐向量。确保手动 RPM 不要求通道存在。
+- [ ] 两种模式均走现有完成判定和 `_store_analysis_result`、`_replace_analysis_pane_pins`。在入库、固定与画布发布前分别核验存活、源版本和请求版本。缓存命中与异步完成应同样绑定。后台 View 仅保存结果及自身事实，切回沿绑定渲染。用实际可见画布而非“当前 tab”判断并排页面。显示拒绝不等同于计算失败。
+- [ ] 覆盖既有同参数双窗格一次计算两项的行为、单信号兜底、显示参数在计算中变更、缓存全命中、改源后迟到回调、删 RPM 来源、部分失败与取消重试。禁止在循环内调用多次 `do_fft_time()` 或 `do_order_time()`，也不要借用工程恢复入口。
+
+验证用 `tests/ui/test_fft_time_coordinator.py`、`tests/ui/test_order_cache_key_params.py`、`tests/ui/test_order_multirate_rpm.py`、`tests/ui/test_analysis_explicit_family.py`、`tests/ui/test_analysis_view_cache_residency.py`、`tests/ui/test_heatmap_color_state_integration.py` 与 T2 新测试。对照 T0 单算，覆盖 A3、A4、A8、A10。
+
+## T4 · 热图选择器、已存 View 重算和反馈（S2、S3）
+
+- [ ] 在 `ui/inspector_sections/contextual_fft_time.py`、`contextual_order.py` 中保留 `btn_compute`、`btn_ot` 的主动作，增加可聚焦菜单。复用现有搜索控件与候选提供方，公共选择控件只接收纯数据、发出选择意图。多选草稿不写导航树勾选、普通信号下拉或 `pane.sources`。
+- [ ] 通过 `_analysis_state_for_dispatch` 和 `_dispatch_focus_index` 解析真实模板。核对 `_offer_analysis_time_range_before_compute` 与 `analysis_time_range.py`，复用确认决策，分离“读取草稿”与“写入模板”。新建取消后不能改写模板或脏状态。已存目标重算按 S3 处理未决草稿。提交时再比对预览版本，防双击、重复建页及跨模式误提交。
+- [ ] 提交后接入现有进度与错误反馈。逐项显示目标名、来源、状态和可操作原因，取消只影响本轮。成功一项即可切入，完成不抢走焦点。覆盖键盘、筛选外已选项、同名长名称、剩余容量和列表滚动。按真实用户路径验证并排、关闭其他 View、总览和重新计算。
+
+验证用 `tests/ui/test_analysis_time_range_confirm.py`、`tests/ui/test_analysis_time_range_intent.py`、`tests/ui/test_analysis_view_comparison.py`、`tests/ui/test_view_tabbar.py` 和 T2 新测试。以真实按钮触发并核对目标数、来源、信号、状态栏和截图。完成至此可独立验收热图功能。
+
+## T5 · 频响有序输出、工程兼容与引用清理（S5、S9）
+
+- [ ] 从 `ui/analysis_view_state.py:PaneState` 和 `ui/analysis_result_state.py:AnalysisRequestSnapshot` 开始。建议用 `output_sources` 表示有序复合键，保留历史单对构造、读写与测试兼容。仅在确有单对时使用单值适配，多对需要显式选定配对。不能长期维护两份互相覆盖的可变真值。显隐、用户焦点、标注按有向配对保存，实际生效的临时焦点属于显示状态。
+- [ ] 核对 `analysis_view_source_fids`、`analysis_view_has_sources`、`validate`、`ui/main_window/analysis_source_scope.py`、`_channel_scope_mixin.py`、`_project_io_mixin.py` 和 `window.py` 中的引用收集、附加、解绑、重命名、删除及重新填充下拉。逐项处理整个输出集合。失去输入时杜绝自动匹配，失去一个输出不清掉其他有效配对。
+- [ ] 扩展 `analysis_time_range.py:make_source_signature` 和 `analysis_context.py` 的轴事实、范围与覆盖提示。输入输出有方向，签名包括全部输出及轴修订。纯图例排序、显隐、焦点不得改变数值请求。全段逐对求实际交集，展示每对边界；不能用全体相交作为唯一准入条件。
+- [ ] 在 `ui/project_io.py` 落实按内容提升格式。当前顶层支持 1～8、分析 View 内层为 12。若实施时仍可用，建议新增顶层 9、相关分析 View 13，仅在存在旧格式无法表达的意图时写出。单对能无损表示则继续写既有字段与版本。多输出列表与旧字段冲突时优先验证新版列表并报告异常，不得回退成错误首对。列表缺省时才迁移旧字段。
+- [ ] 联查 `_payload_schema`、`SUPPORTED_SCHEMA_VERSIONS`、文件行版本规则、`remap_analysis_view_fids`、`collect_dropped_analysis_refs`、`canonical_project_digest` 和实际保存入口。新格式须覆盖同一项目中的原生时钟、通道编辑、跨时钟及时间平移能力。对旧读者执行拒绝测试。新程序保存前说明兼容影响，原子替换失败时原件保持完整。不能只提高嵌套版本让旧程序悄悄丢字段。
+- [ ] 用 `rg -n 'output_source|effective_time_range|analysis_view_has_sources' mf4_analyzer/ui` 逐个分类单对适配、全组遍历、明确当前输出三种用途。检查 `view_overlay_state.py`、`pinned_cursor_state.py`、`analysis_view_bridge.py` 的序列化和映射，确保重新选输入不会迁移原标注。旧单对无法唯一归属的历史标注不猜测。
+
+验证用 `tests/test_project_io.py`、`tests/test_project_io_analysis_views.py`、`tests/ui/test_analysis_view_state.py`、`tests/ui/test_analysis_result_state.py`、`tests/ui/test_analysis_source_scope.py`、`tests/ui/test_project_dirty_guard.py`。新增往返、残缺字段、重复、跨来源、缺源和旧读者拒绝样例。此阶段先打通读写和隔离，不开放多选。
+
+## T6 · 频响整组提交、逐对计算与结果聚合（S5、S7、S8）
+
+- [ ] 在 `tests/ui/test_frf_coordinator.py` 先写“同一窗格三对、另一窗格一对”的人工回调序列。用一次提交登记全组，模拟同步命中、预检错误、异步完成交错。当前 `FrfCoordinator.request` 会调用 `_begin_pane_request`，不能逐对循环调用。建议新增 `request_group`，原 `request` 以单项委托，保持返回值和调用者语义。
+- [ ] 在 `ui/main_window/frf_coordinator.py` 每窗格每轮只递增一次 generation。先建立目标集合、排序、运行 ID，再查缓存或提交。保留每对独立 job ID、实际缓存键和终态。将 `_may_replace_section`、`invalidate_pane`、`invalidate_fid` 及关窗清理纳入同组规则。被替换的旧请求和重复回调均不可重复结算。
+- [ ] 在 `_frf_mixin.py` 将单对准备改为接收显式配对快照。保留 `_frf_prepare_pair_samples`、`_frf_prepare_native_pair`、`prepare_native_frf_pair`、`plan_frf_request` 和 `compute_frf` 的原有合法性与错误分类。禁止临时改动 live pane 的输出再改回来。当前 `_build_frf_candidate` 会复制输入、输出和两轴四个数组，须拆分轻量预检与队首物化，缓存命中不复制。有效区间与对齐策略须与最终任务一致。
+- [ ] `do_frf` 在范围确认后仅对焦点 pane 执行一次请求快照与 `mark_pending`。重写多对路径中 `_on_frf_failed` 的整窗格失效和 `show_error` 逻辑，单项失败不能推进整组 revision。逐对错误可查，全部失败才进入整组错误表现。修正输入、参数或范围后允许真实按钮重试；并排另一侧不可继承错误。
+- [ ] `_on_frf_render_requested` 及 `_frf_bound_result_for_pane` 等消费者要区分单对适配和有序多对绑定。首次成功以新集合替换旧绑定，此后按原顺序合并成功项。只在当前请求有效时更新 `AnalysisResultBinding.keys` 与 `AnalysisPinBook`，不能逐条覆盖为最后一项。利用实际缓存键重建每对上下文、有效区间与标签，不用当前选择反推旧图。将逐对入库与总览发布解耦。
+- [ ] 建立取消、全失败、部分成功和过期状态的确定性测试。验证缓存全命中零 worker，增添一个输出只计算新增未命中项，整批参数变化逐对重验，旧 worker 晚到不固定结果、不触发通知。保留手动计算只处理焦点窗格的规则。
+
+验证用 `tests/ui/test_frf_coordinator.py`、`tests/ui/test_frf_main_window.py`、`tests/ui/test_frf_explicit_result_contract.py`、`tests/ui/test_frf_validation_recovery.py`、`tests/ui/test_frf_time_range_surface.py`、`tests/ui/test_frf_pinning.py`。新建 `tests/ui/test_frf_multichannel.py` 跑 A5、A6、A8，按 T0 逐对比对。若改及共享准备函数，补 `tests/test_batch_frf_pairing.py`、`tests/test_batch_frf_export.py`，不能仅用 GUI 与 Batch 相等证明数值正确。
+
+## T7 · 频响画布、游标及多选入口（S5、S6）
+
+- [ ] 在 `ui/pg_canvas/frf_canvas.py:PgFrfCanvas` 增加有序结果集合入口。保留 `set_result` 作为单对适配。先逐项检查频率、复数传递函数、相干性的维度和各自等长，再提交画面。允许不同对长度不同。无效值留缺口，三面板共用配对标识。图例操作更新同一组曲线、自动范围及读数，不在重绘时积累 Qt 对象和信号。
+- [ ] 在每次呈现按所有可见曲线的真实绘制成本执行现有 FRF 抗锯齿、绘制计时、首次关 AA 与离散 settle 策略。缓存连续命中合并绘制。保留手动范围、线性/对数频率坐标语义、相位设置、Home、历史、陈旧提示与空态。无需调整现有墨量阈值。
+- [ ] 扩展 `evaluate_frequency_cursor`、双游标和 `ui/chart_stack/cursor_display.py` 的结构化投影。以当前输出物理 Hz 查询各输出自己的频率轴，完整与紧凑切换使用同一采样事实。测试同位置跨网格、恰好中点、无效掩码、超出频带、仅 A、A/B 及隐藏一对。避免每次移动重新构造完整曲线或做频响计算。
+- [ ] 在 `cursor_source_bindings`、固定读数重采样、标注命中、`_view_frf_pair_in_time_domain` 和 `_frf_time_view_signature` 明确传入选定配对和该对真实区间。固定记录投影用记录自身配对，不跟随当前图例焦点漂移。颜色与名称一致，隐藏后重显不丢身份，删除后不指向其他输出。
+- [ ] 接入 `ui/inspector_sections/contextual_frf.py:FrfContextual` 与 `window.py` 候选刷新、信号布线。输入仍单选，输出可搜索多选。草稿确认发一次集合变更；恢复控件使用信号阻断。多选时禁用交换，显示逐对有效事实与单位问题。未知单位确认只用于当前明确提交。保持单对操作、快捷键、模型验证与重试。
+- [ ] 用实际菜单和按钮验证图例、复制、并排焦点与显示设置。区分模板选择、已应用图例、当前焦点，不允许旧数据配新标题。新 UI 能稳定工作后再开放入口。
+
+验证用 `tests/ui/test_frf_canvas.py`、`tests/ui/test_frf_cursor_layout.py`、`tests/ui/test_frf_faded_render.py`、`tests/ui/test_cursor_single_pipeline.py`、`tests/ui/test_pinned_cursor_capture.py`、`tests/ui/test_pinned_cursor_lifecycle.py`、`tests/ui/test_analysis_comparison_cursor_contract.py` 和 T6 新测试。用真实渲染截图及图元数据共同校验，不能只数曲线对象。
+
+## T8 · 工程、总览、帮助与边界（S6、S9）
+
+- [ ] 保存包含三张新热图、手动与通道 RPM、多输出频响、隐藏配对、并排及固定读数的项目。重新映射 fid、重排、移除部分来源，再测试旧单对工程。用真实 `open_project` 并排空延迟事件，观察 `submit_batch`、频响单对及整组入口和计算器调用均为零。用户点“计算已有 View…”或主按钮后才得到正确结果。检查保存、取消保存、失败、二次打开的脏状态。
+- [ ] 在 `ui/main_window/ultraview_capture_coordinator.py` 检查原单值输出、结果键规范化和呈现摘要；`_store_analysis_result` 不能提前把半组当成完整图通知总览。验证切换显隐、部分成功、全失败、取消和过期结果的截图与身份，Board 无权重新计算。复制图片含图例，必要时验证现有剪贴板入口。
+- [ ] 更新 `ui/hints.py`、`ui/quickref.py` 及对应用户帮助，写清新建数量、保留原页、重算范围、单位确认、交换限制、逐项失败、当前配对操作及重开待计算。核实 `docs/analyzer/README.md` 的历史自动重算描述与当前行为，避免沿用旧说法。版本号及历史记录不在本次功能范围。
+- [ ] 运行与改动相关的结构检查，保留薄入口、信号连接及状态所有权约束。若增加模块检查打包发现和隐藏导入，不放宽现有白名单。
+
+集成聚焦 `tests/ui/test_project_session.py`、`tests/ui/test_analysis_project_explicit_compute.py`、`tests/ui/test_ultraview_capture.py`、`tests/ui/test_ultraview_capture_facts.py`、`tests/ui/test_analysis_comparison_state_contract.py`。结构检查选 `tests/ui/test_main_window_state_ownership.py`、`tests/ui/test_import_boundaries.py`、`tests/ui/test_no_lambda_signal_connections.py`、`tests/ui_kit/test_qss_border_shorthand.py`、`tests/ui/test_pg_canvas_backref_invariants.py`。改动中性层或打包时补 `tests/test_signal_no_gui_import.py`、`tests/test_native_import_boundaries.py`、`tests/test_batch_render_import_boundary.py`、`tests/test_packaging_imports.py`。
+
+## T9 · 验收、性能与回退（S10）
+
+使用项目虚拟环境。以下为实施时的示例命令，不表示已执行。
+
+```bash
+TMPDIR=/tmp MPLCONFIGDIR=/tmp QT_QPA_PLATFORM=offscreen PYTHONPATH=. \
+  .venv/bin/python -m pytest -q tests/ui/test_heatmap_multichannel_views.py \
+  tests/ui/test_frf_multichannel.py tests/ui/test_analysis_project_explicit_compute.py
+git diff --check
+```
+
+| 验证 | 操作与记录 | 通过条件 |
+| --- | --- | --- |
+| 数值与归属 | T0 数据与可用真实 MF4，分别跑单算、批量、缓存再算，保存每个身份对应的差异和状态 | A1～A6 全部满足，不能仅看最后一张图或最后一个输出 |
+| 交互与视觉 | Qt 离屏实绘、macOS Cocoa 前台、Windows Full/Lite 新包分列。浅色和 Graphite，窄窗、常用窗口、高 DPI、长名、12 个标签、多个图例和三联图 | A7，无裁切重叠、失焦抢页、颜色串用、游标越界和不可达操作。核对布局矩形与真实截图 |
+| 生命周期 | 缓存交错、关闭排队页、切换工程、取消重提、立刻关窗，分别验证重开与显式计算 | A8、A9，旧结果和旧状态无法回写，无活动线程泄漏、无额外计算 |
+| 资源与响应 | 同输入单算及 1、4、8 项，低额度和跨区混跑。记录首项/总时长、UI 定时探针间隔、峰值 RSS、预留与释放、队列中持有的数组、可见画布数 | A10，同区重任务最多一个，排队无成批完整副本，低预算在大分配前拒绝，取消后预留归零。区分绑定缓存与泄漏，不用 RSS 是否立即回落作为唯一标准 |
+
+- [ ] 单项测试先行，再执行触及的边界和集成检查。不要反复跑全套。若另行进入发布或合并验收，按仓库规则检查运行中的 pytest、记录稳定快照，并将主套件与 acquisition_ui 分进程顺序执行。异常退出、超时、未取得用户数据或无 Windows 包的项目逐项标记未验证。
+- [ ] 在 `docs/analyzer/verify/` 留一份按 A1～A10 映射的实施证据，记录环境、命令、退出码、测量值、失败项和剩余风险。检查变更范围、链接、工程夹具、`git diff --check` 与 lessons 状态。不能用离屏数据替代前台或发布包结论。
+- [ ] 回退按交付边界处理。热图可关闭新增入口并保留已经创建的普通单图 View；频响出现身份、数值或稳定性问题时停止新增多选提交，保留新版工程读取及无损保存，不能直接移除读取能力或将已保存的多输出截为一对。若不能安全回写，保持原件并明确告知。队列改动回退前验证没有依赖其取消语义的已启用入口。
