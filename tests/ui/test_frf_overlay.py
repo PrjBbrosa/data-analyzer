@@ -634,3 +634,23 @@ def test_pair_remarks_round_trip_through_the_multi_output_project(tmp_path):
     remapped = pio.remap_analysis_view_fids(loaded.analysis_views, {"fa": "A"})
     [moved] = remapped["frf"]["views"][0]["panes"][0]["remarks"]
     assert moved["source"] == ["A", "Acc_Y"] and moved["input_source"] == ["A", "Force"]
+
+
+def test_clicking_a_curve_makes_it_the_current_output(canvas, qtbot):
+    from PyQt5.QtCore import QPointF
+
+    entries = [
+        _entry(OUT_X, _flat(np.arange(1.0, 101.0), 1.0), 0),
+        _entry(OUT_Y, _flat(np.arange(1.0, 101.0), 100.0), 1),
+    ]
+    canvas.set_results(entries, _LINEAR)
+    qtbot.wait(20)
+    seen = []
+    canvas.pair_display_changed.connect(seen.append)
+    vb = canvas._plot_magnitude.vb
+    on_y = vb.mapViewToScene(QPointF(50.0, 100.0))
+    assert canvas.pick_output_at_scene_pos(on_y) == OUT_Y
+    away = vb.mapViewToScene(QPointF(50.0, 50.0))
+    assert canvas.pick_output_at_scene_pos(away) is None
+    canvas.set_output_visible(OUT_Y, False)
+    assert canvas.pick_output_at_scene_pos(on_y) is None     # hidden: not pickable

@@ -56,6 +56,8 @@ _FRF_TOOLTIPS = {
     "input": "系统激励输入 x(t)。输入与输出必须来自同一逻辑来源，并共享真实时间轴。",
     "output": "系统响应输出 y(t)。FRF 表示输出相对输入的传递特性。",
     "swap": "交换系统激励输入 x(t) 与响应输出 y(t)；会改变 H(f) 的传递方向。",
+    "swap_multi": "多个输出时不能交换输入/输出；请先只保留一个输出。",
+    "outputs": "选择多个响应输出；与输入来自同一逻辑来源，按勾选顺序排列与配色。",
     "window": "窗函数控制频谱泄漏与主瓣宽度；它不改变数据本身的物理频率分辨率。",
     "segment": "段越长，频率分辨率越细；同一时长内可用于平均的完整段数通常越少。",
     "overlap": "提高相邻段重叠会增加分段密度和计算量，不等于增加同等数量的独立信息。",
@@ -105,6 +107,9 @@ class FrfContextual(QWidget):
     frf_requested = pyqtSignal()
     view_in_time_requested = pyqtSignal()
     pair_changed = pyqtSignal(object, object)
+    # Ordered output tuple chosen in the multi-select dialog (or pruned by an
+    # input change).  The window writes it with ``PaneState.set_output_sources``.
+    outputs_changed = pyqtSignal(object)
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
     preset_committed = pyqtSignal(object)
@@ -119,6 +124,12 @@ class FrfContextual(QWidget):
         self._validation_context = None
         self._candidate_sources = frozenset()
         self._channel_labels = {}
+        # Multi-output intent (plan T7).  ``_outputs`` is authoritative while
+        # it holds 2+ outputs; with 0/1 the single combo is the truth.
+        self._outputs = ()
+        self._channel_meta = {}
+        self._removed_outputs_note = ""
+        self._pair_status_lines = ()
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -144,11 +155,31 @@ class FrfContextual(QWidget):
         mapping_layout.addWidget(self._make_signal_row(
             mapping_card, "输入 x", "frfInput", self.combo_input,
         ))
-        mapping_layout.addWidget(self._make_signal_row(
+        self._output_row = self._make_signal_row(
             mapping_card, "输出 y", "frfOutput", self.combo_output,
-        ))
+        )
+        mapping_layout.addWidget(self._output_row)
+        # Multi-output summary replaces the single combo while 2+ outputs
+        # are selected: names in selection order plus the count.
+        self.lbl_outputs = QLabel("", mapping_card)
+        self.lbl_outputs.setObjectName("frfOutputsSummary")
+        self.lbl_outputs.setTextFormat(Qt.PlainText)
+        self.lbl_outputs.setWordWrap(True)
+        self.lbl_outputs.setMinimumWidth(0)
+        self.lbl_outputs.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._outputs_row = self._make_signal_row(
+            mapping_card, "输出 y", "frfOutputs", self.lbl_outputs,
+        )
+        self._outputs_row.hide()
+        mapping_layout.addWidget(self._outputs_row)
         pair_actions = QHBoxLayout()
         pair_actions.setContentsMargins(0, 0, 0, 0)
+        self.btn_outputs = QPushButton("多个输出…", mapping_card)
+        self.btn_outputs.setProperty("role", "frf-swap")
+        self.btn_outputs.setToolTip(_FRF_TOOLTIPS["outputs"])
+        self.btn_outputs.setMinimumHeight(self.btn_outputs.sizeHint().height())
+        self.btn_outputs.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        pair_actions.addWidget(self.btn_outputs)
         pair_actions.addStretch(1)
         self.btn_swap = QPushButton("交换输入/输出", mapping_card)
         # ``tool`` is reserved for icon-only controls: its QSS deliberately
@@ -287,6 +318,12 @@ class FrfContextual(QWidget):
         self.lbl_validation.setWordWrap(True)
         self.lbl_validation.hide()
         params_layout.addWidget(self.lbl_validation)
+        # S5: a multi-output overlay with a missing unit draws raw values on
+        # one magnitude axis only after this explicit confirmation.
+        self.chk_confirm_units = QCheckBox("单位未核实，按原值绘制", params_card)
+        self.chk_confirm_units.setObjectName("frfConfirmUnits")
+        self.chk_confirm_units.hide()
+        params_layout.addWidget(self.chk_confirm_units)
 
         self.btn_compute = QPushButton("计算频响", params_card)
         self.btn_compute.setIcon(Icons.mode_frf())
@@ -431,6 +468,17 @@ class FrfContextual(QWidget):
         self.lbl_effective_warnings.setProperty("factsRole", "warning")
         self.lbl_effective_warnings.hide()
         facts_layout.addWidget(self.lbl_effective_warnings)
+        # Per-pair outcome of the last multi-output request (done / failed
+        # with reason); the facts above describe the CURRENT output.
+        self.lbl_pair_status = QLabel("", facts_card)
+        self.lbl_pair_status.setObjectName("frfPairStatus")
+        self.lbl_pair_status.setWordWrap(True)
+        self.lbl_pair_status.setTextFormat(Qt.PlainText)
+        self.lbl_pair_status.setTextInteractionFlags(
+            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
+        )
+        self.lbl_pair_status.hide()
+        facts_layout.addWidget(self.lbl_pair_status)
         root.addWidget(facts_card)
         root.addStretch(1)
 
@@ -485,8 +533,12 @@ class FrfContextual(QWidget):
         self.combo_input.currentIndexChanged.connect(self._on_pair_changed)
         self.combo_output.currentIndexChanged.connect(self._on_pair_changed)
         self.btn_swap.clicked.connect(self.swap_sources)
+        self.btn_outputs.clicked.connect(self.open_outputs_dialog)
+        self.chk_confirm_units.toggled.connect(self._refresh_validation)
         self.combo_nfft_mode.currentIndexChanged.connect(self._sync_nfft_enabled)
         self.btn_compute.clicked.connect(self.frf_requested)
+        # After the request: a confirmation covers one submission only.
+        self.btn_compute.clicked.connect(self._reset_unit_confirmation)
         self.btn_view_time.clicked.connect(self.view_in_time_requested)
         self.btn_fade_low_coherence.toggled.connect(
             self.chk_fade_low_coherence.setChecked
@@ -596,10 +648,10 @@ class FrfContextual(QWidget):
 
     def _candidate_scope_message(self) -> str:
         roles = []
-        input_source, output_source = self.pair()
+        input_source = self.input_source()
         if input_source is not None and input_source not in self._candidate_sources:
             roles.append("输入")
-        if output_source is not None and output_source not in self._candidate_sources:
+        if any(key not in self._candidate_sources for key in self.output_sources()):
             roles.append("输出")
         if not roles:
             return ""
@@ -632,12 +684,162 @@ class FrfContextual(QWidget):
         return self._coerce_key(self.combo_input.currentData())
 
     def output_source(self):
+        """The single output; ``None`` while 2+ outputs are selected."""
+        if self.is_multi_output():
+            return None
         return self._coerce_key(self.combo_output.currentData())
+
+    # -- multi-output (plan T7, spec S5) ---------------------------------
+
+    def is_multi_output(self) -> bool:
+        return len(self._outputs) > 1
+
+    def output_sources(self) -> tuple:
+        """Ordered outputs: the multi selection, else the single combo."""
+        if self.is_multi_output():
+            return tuple(self._outputs)
+        single = self._coerce_key(self.combo_output.currentData())
+        return () if single is None else (single,)
+
+    def set_output_sources(self, keys) -> None:
+        """Project a pane's ordered outputs without emitting a change."""
+        outputs = []
+        for key in keys or ():
+            composite = self._coerce_key(key)
+            if composite is not None and composite not in outputs:
+                outputs.append(composite)
+        previous = tuple(self._outputs)
+        self._outputs = tuple(outputs) if len(outputs) > 1 else ()
+        if tuple(outputs) != previous:
+            self._removed_outputs_note = ""
+            self.chk_confirm_units.setChecked(False)
+        if len(outputs) <= 1:
+            blocked = self.combo_output.blockSignals(True)
+            try:
+                self._set_combo_source(self.combo_output, outputs[0] if outputs else None)
+            finally:
+                self.combo_output.blockSignals(blocked)
+        self._sync_output_mode()
+        self._refresh_validation()
+
+    def set_channel_meta(self, meta) -> None:
+        """``{(fid, ch): (source_label, unit)}`` for the picker and unit checks."""
+        self._channel_meta = {
+            self._coerce_key(key): (str(value[0]), str(value[1] or ""))
+            for key, value in dict(meta or {}).items()
+            if self._coerce_key(key) is not None
+        }
+        self._sync_output_mode()
+        self._refresh_validation()
+
+    def _unit_of(self, key) -> str:
+        return self._channel_meta.get(key, ("", ""))[1]
+
+    def _signal_name(self, key) -> str:
+        return str(key[1])
+
+    def output_candidates(self):
+        """Pickable outputs: same logical source as the input, input excluded."""
+        from ..dialogs.heatmap_targets import CandidateRow
+
+        input_source = self.input_source()
+        rows = []
+        for label, key in self._candidate_rows():
+            if input_source is not None and (key == input_source or key[0] != input_source[0]):
+                continue
+            source_label, unit = self._channel_meta.get(key, (str(key[0]), ""))
+            rows.append(CandidateRow(
+                key=key, signal=str(key[1]), source=source_label or str(key[0]), unit=unit,
+            ))
+        return rows
+
+    def _candidate_rows(self):
+        out = []
+        for index in range(1, self.combo_input.count()):
+            key = self._coerce_key(self.combo_input.itemData(index))
+            if key is not None and key in self._candidate_sources:
+                out.append((self.combo_input.itemText(index), key))
+        return out
+
+    def _exec_outputs_dialog(self, dialog) -> bool:
+        """Test seam: run the picker modally."""
+        return dialog.exec_() == dialog.Accepted
+
+    def open_outputs_dialog(self) -> None:
+        from ..dialogs.frf_outputs import FrfOutputsDialog
+
+        input_source = self.input_source()
+        if input_source is None:
+            self.set_validation_message("请先选择输入，再选择输出")
+            return
+        unit = self._unit_of(input_source)
+        dialog = FrfOutputsDialog(
+            self.window(),
+            input_text=f"输入 x：{input_source[1]}" + (f" [{unit}]" if unit else "")
+            + "\n候选限于输入所在逻辑来源，按勾选顺序排列与配色。",
+            candidates=self.output_candidates(),
+            selected=self.output_sources(),
+            input_unit=unit,
+        )
+        try:
+            if not self._exec_outputs_dialog(dialog):
+                return
+            chosen = tuple(dialog.selected_keys())
+        finally:
+            dialog.deleteLater()
+        if chosen == self.output_sources():
+            return
+        self.set_output_sources(chosen)
+        self.outputs_changed.emit(chosen)
+
+    def _sync_output_mode(self) -> None:
+        multi = self.is_multi_output()
+        self._output_row.setVisible(not multi)
+        self._outputs_row.setVisible(multi)
+        if multi:
+            names = [self._signal_name(key) for key in self._outputs]
+            self.lbl_outputs.setText(f"{'、'.join(names)}  · 已选 {len(names)}")
+            self.lbl_outputs.setToolTip("\n".join(
+                f"{index + 1}. {key[1]}  ({key[0]})" for index, key in enumerate(self._outputs)
+            ))
+        self.btn_swap.setEnabled(not multi)
+        self.btn_swap.setToolTip(_FRF_TOOLTIPS["swap_multi" if multi else "swap"])
+        count = len(self._outputs) if multi else 0
+        self.btn_compute.setText(f"计算频响 · {count} 对" if count else "计算频响")
+
+    def unit_issue(self) -> tuple[str, str]:
+        """Multi-output unit check: ``("conflict"|"unknown"|"", message)``."""
+        from ..dialogs.frf_outputs import frf_output_unit_issue
+
+        if not self.is_multi_output():
+            return "", ""
+        input_source = self.input_source()
+        return frf_output_unit_issue(
+            self._unit_of(input_source) if input_source is not None else "",
+            [(self._signal_name(key), self._unit_of(key)) for key in self._outputs],
+        )
+
+    def _reset_unit_confirmation(self) -> None:
+        if self.chk_confirm_units.isChecked():
+            self.chk_confirm_units.setChecked(False)
+
+    def set_pair_statuses(self, lines) -> None:
+        """Per-pair outcome lines of the applied / last multi-output request."""
+        self._pair_status_lines = tuple(str(line) for line in lines or ())
+        self.lbl_pair_status.setText("\n".join(self._pair_status_lines))
+        self.lbl_pair_status.setVisible(bool(self._pair_status_lines))
+
+    def pair_status_text(self) -> str:
+        return self.lbl_pair_status.text()
 
     def pair(self):
         return self.input_source(), self.output_source()
 
     def swap_sources(self) -> None:
+        if self.is_multi_output():
+            # S5: only one pair can be swapped.
+            self.set_validation_message(_FRF_TOOLTIPS["swap_multi"])
+            return
         input_source, output_source = self.pair()
         old_input = self.combo_input.blockSignals(True)
         old_output = self.combo_output.blockSignals(True)
@@ -651,8 +853,33 @@ class FrfContextual(QWidget):
 
     def _on_pair_changed(self, *_args) -> None:
         input_source, output_source = self.pair()
+        pruned = self._prune_outputs_for_input(input_source)
         self._refresh_validation()
         self.pair_changed.emit(input_source, output_source)
+        if pruned is not None:
+            self.outputs_changed.emit(pruned)
+
+    def _prune_outputs_for_input(self, input_source):
+        """Drop outputs incompatible with a new input and say which (S5).
+
+        Never substitutes a same-named channel from another source.
+        Returns the new ordered outputs when something was removed.
+        """
+        if not self.is_multi_output() or input_source is None:
+            return None
+        kept = tuple(
+            key for key in self._outputs
+            if key != input_source and key[0] == input_source[0]
+        )
+        removed = [key for key in self._outputs if key not in kept]
+        if not removed:
+            return None
+        self.set_output_sources(kept)
+        self._removed_outputs_note = (
+            f"已移除与新输入不兼容的输出：{'、'.join(key[1] for key in removed)}"
+        )
+        self._refresh_validation()
+        return kept
 
     def validation_message(self) -> str:
         return self.lbl_validation.text()
@@ -672,18 +899,43 @@ class FrfContextual(QWidget):
         self._external_validation_retryable = bool(retryable)
         self._refresh_validation()
 
-    def _refresh_validation(self) -> None:
-        input_source, output_source = self.pair()
+    def _refresh_validation(self, *_args) -> None:
+        input_source = self.input_source()
+        outputs = self.output_sources()
         candidate_scope_message = self._candidate_scope_message()
+        unit_kind, unit_message = self.unit_issue()
+        needs_confirmation = unit_kind == "unknown"
+        self.chk_confirm_units.setVisible(needs_confirmation)
+        if not needs_confirmation and self.chk_confirm_units.isChecked():
+            blocked = self.chk_confirm_units.blockSignals(True)
+            self.chk_confirm_units.setChecked(False)
+            self.chk_confirm_units.blockSignals(blocked)
         if candidate_scope_message:
             blocker = candidate_scope_message
-        elif input_source is None or output_source is None:
+        elif input_source is None or not outputs:
             blocker = "请选择输入和输出"
-        elif input_source == output_source:
+        elif input_source in outputs:
             blocker = "输入和输出不能相同"
+        elif self.is_multi_output() and any(key[0] != input_source[0] for key in outputs):
+            blocker = "输入和输出必须来自同一个逻辑来源"
+        elif unit_kind == "conflict":
+            blocker = unit_message
+        elif needs_confirmation and not self.chk_confirm_units.isChecked():
+            blocker = f"{unit_message}；勾选「单位未核实，按原值绘制」后才能计算"
         else:
             blocker = ""
-        message = blocker or self._external_validation
+        notes = [text for text in (
+            self._removed_outputs_note,
+            unit_message if needs_confirmation and not blocker else "",
+        ) if text]
+        if blocker:
+            # The removed-output list stays visible even when it is what
+            # left the pane without a legal pair.
+            message = "\n".join([blocker, *(
+                [self._removed_outputs_note] if self._removed_outputs_note else []
+            )])
+        else:
+            message = self._external_validation or "\n".join(notes)
         self.lbl_validation.setText(message)
         self.lbl_validation.setVisible(bool(message))
         # A failed attempt may be retried through the normal range-confirm and
@@ -693,7 +945,7 @@ class FrfContextual(QWidget):
         ))
         self.btn_view_time.setEnabled(
             input_source is not None
-            and output_source is not None
+            and bool(outputs)
             and not candidate_scope_message
         )
 

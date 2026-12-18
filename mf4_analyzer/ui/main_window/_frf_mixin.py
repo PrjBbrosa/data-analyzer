@@ -125,7 +125,7 @@ class FrfMixin:
         old_output = ctx.combo_output.blockSignals(True)
         try:
             ctx.set_input_source(pane.input_source)
-            ctx.set_output_source(pane.output_source)
+            ctx.set_output_sources(pane.output_sources)
         finally:
             ctx.combo_output.blockSignals(old_output)
             ctx.combo_input.blockSignals(old_input)
@@ -463,12 +463,72 @@ class FrfMixin:
             else canvas.focus_result() if overlay
             else self._frf_bound_result_for_pane(state, state.panes[idx])
         )
+        self.inspector.frf_ctx.set_pair_statuses(
+            () if idx is None else self.frf_pair_status_lines(state, idx, canvas)
+        )
         if result is None:
             self.inspector.frf_ctx.clear_effective_facts()
             return
         self._publish_frf_effective_facts(result)
         if state.panes[idx].result_binding.stale:
             self.inspector.frf_ctx.mark_effective_facts_stale()
+
+    _FRF_PHASE_TEXT = MappingProxyType({
+        "hit": "完成（缓存）", "computed": "完成", "failed": "失败",
+        "skipped": "跳过", "cancelled": "已取消", "stale": "已过期",
+        "waiting": "等待", "preparing": "准备中", "computing": "计算中",
+    })
+
+    def frf_pair_status_lines(self, state, pane_idx, canvas=None):
+        """Inspector lines: per-pair outcome of the pane's latest request.
+
+        Multi-output only.  Names the current output whose facts are shown
+        above; failures carry their reason.
+        """
+        pane = state.panes[pane_idx]
+        if not pane.is_multi_output and not self._frf_binding_is_group(pane):
+            return ()
+        lines = []
+        focus = None
+        if canvas is not None and getattr(canvas, "overlay_mode", None) and canvas.overlay_mode():
+            focus = canvas.focus_output()
+        if focus is not None:
+            lines.append(f"当前输出：{focus[1]}（上方为该对的有效事实）")
+        for pair, phase, reason, _key in self.frf_group_status(state.view_id, pane_idx):
+            text = self._FRF_PHASE_TEXT.get(str(phase), str(phase))
+            label = pair[1][1] if pair[1] else "?"
+            lines.append(f"{label}：{text}" + (f" — {reason}" if reason and phase not in ("hit", "computed") else ""))
+        return tuple(lines)
+
+    def _frf_channel_meta(self, fids):
+        """``{(fid, ch): (source_label, unit)}`` for the output picker."""
+        meta = {}
+        for fid in fids:
+            fd = self.files.get(fid)
+            if fd is None:
+                continue
+            label = str(getattr(fd, "short_name", None) or fid)
+            units = getattr(fd, "channel_units", None) or {}
+            for channel in fd.get_signal_channels():
+                meta[(str(fid), str(channel))] = (label, str(units.get(channel, "") or ""))
+        return meta
+
+    def _on_frf_outputs_changed(self, outputs):
+        """The ordered output set changed in the Inspector: a new intent.
+
+        Marks the pane pending like any pair edit; nothing computes until
+        the user clicks 计算.
+        """
+        if self._applying_analysis_view:
+            return
+        _manager, state, _page, pane_idx, pane = self._active_frf_state()
+        pane.sources = []
+        pane.set_output_sources(tuple(outputs or ()))
+        self.inspector.frf_ctx.set_validation_message("")
+        self._dirty_frf_pane(state, pane_idx, clear_effective=True)
+        apply_range = getattr(self, "_apply_analysis_time_range", None)
+        if callable(apply_range):
+            apply_range("frf", state)
 
     def _capture_frf_canvas_ranges(self, state):
         for pane_idx in range(len(state.panes)):
@@ -558,6 +618,15 @@ class FrfMixin:
         canvas = self._canvas_for_view_pane("frf", state, int(pane_idx))
         if canvas is not None:
             canvas.mark_stale()
+            pane = state.panes[int(pane_idx)]
+            if (
+                getattr(canvas, "overlay_mode", None) and canvas.overlay_mode()
+                and pane.result_binding is not None
+            ):
+                # The old overlay stays readable but is labelled 上次结果.
+                canvas.set_overlay_status(
+                    *self.frf_overlay_status(state.view_id, int(pane_idx), pane)
+                )
 
     def _dirty_frf_pane(self, state, pane_idx, *, clear_effective=False):
         """Invalidate one pane's in-flight generation and stale its canvas."""

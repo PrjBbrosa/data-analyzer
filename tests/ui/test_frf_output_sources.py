@@ -329,10 +329,16 @@ def test_single_select_inspector_capture_never_collapses_a_group(frf_win):
     ctx.set_output_source(H_HALF)
     win._capture_frf_sources(state, 0)
     assert pane.output_sources == (H_2F, H_HALF)
-    # Picking an output outside the group is an explicit single-pair edit.
+    # T7: while 2+ outputs are selected the single combo is hidden and
+    # cannot edit the group at all; reducing to one output is an explicit
+    # edit through the multi-select (``outputs_changed``).
     ctx.set_output_source(H_DELAY)
     win._capture_frf_sources(state, 0)
+    assert pane.output_sources == (H_2F, H_HALF)
+    ctx.set_output_sources((H_DELAY,))
+    ctx.outputs_changed.emit((H_DELAY,))
     assert pane.output_sources == (H_DELAY,)
+    assert ctx.output_source() == H_DELAY
 
 
 def test_channel_removal_drops_only_the_removed_output(frf_win):

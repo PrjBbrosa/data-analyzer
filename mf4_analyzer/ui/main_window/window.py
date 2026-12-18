@@ -1560,6 +1560,7 @@ class MainWindow(
             self._view_frf_pair_in_time_domain
         )
         self.inspector.frf_ctx.pair_changed.connect(self._on_frf_pair_changed)
+        self.inspector.frf_ctx.outputs_changed.connect(self._on_frf_outputs_changed)
         self.inspector.frf_ctx.compute_params_changed.connect(
             self._on_frf_compute_params_changed
         )
@@ -3997,6 +3998,7 @@ class MainWindow(
                     input_source=input_source,
                     output_source=output_source,
                 )
+                ctx.set_channel_meta(self._frf_channel_meta(fids))
             else:
                 targets = self._analysis_candidate_targets(sec)
                 ctx.set_signal_candidates(sig_cands, selected=targets[0])

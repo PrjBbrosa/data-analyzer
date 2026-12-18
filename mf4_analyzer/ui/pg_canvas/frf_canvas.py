@@ -17,7 +17,7 @@ import logging
 import numpy as np
 import pyqtgraph as pg
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QRect, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QPixmap
 from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 
@@ -2479,10 +2479,55 @@ class PgFrfCanvas(QWidget):
                 self.set_cursor_frequency(frequency)
                 return
 
+    _CURVE_PICK_PX = 6.0
+
+    def pick_output_at_scene_pos(self, scene_pos):
+        """Visible pair whose curve passes within a few px of ``scene_pos``.
+
+        Each pair is tested on its own grid; an invalid bin never matches.
+        """
+        if not self._overlay or scene_pos is None:
+            return None
+        for plot, attr in (
+            (self._plot_magnitude, "magnitude"),
+            (self._plot_phase, "phase"),
+            (self._plot_coherence, "coherence"),
+        ):
+            if not plot.vb.sceneBoundingRect().contains(scene_pos):
+                continue
+            hz = self._view_x_to_hz(plot.vb.mapSceneToView(scene_pos).x())
+            best = None
+            for draw in self._visible_draws():
+                values = getattr(draw, attr)
+                index = nearest_valid_index(
+                    draw.frequencies,
+                    np.isfinite(draw.frequencies) & np.isfinite(values), hz,
+                )
+                if index is None:
+                    continue
+                point = plot.vb.mapViewToScene(QPointF(
+                    self._hz_to_view_x(float(draw.frequencies[index])),
+                    float(values[index]),
+                ))
+                distance = abs(point.y() - scene_pos.y())
+                if distance <= self._CURVE_PICK_PX and (best is None or distance < best[0]):
+                    best = (distance, draw.output)
+            return None if best is None else best[1]
+        return None
+
     def _on_scene_mouse_clicked(self, event) -> None:
         if self._remark_enabled:
             return
-        if self._cursor_mode != "dual" or event.button() != Qt.LeftButton:
+        if event.button() != Qt.LeftButton:
+            return
+        if self._overlay and self._cursor_mode != "dual":
+            # S6.4: clicking a curve makes that pair the current output.
+            picked = self.pick_output_at_scene_pos(event.scenePos())
+            if picked is not None:
+                self.set_focus_output(picked, user=True)
+                event.accept()
+            return
+        if self._cursor_mode != "dual":
             return
         scene_pos = event.scenePos()
         for plot in self.plots:
