@@ -13,6 +13,7 @@ spec S7/S8 and acceptance A5 / A6 (data side) / A8:
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -45,7 +46,9 @@ def frf_win(qtbot):
     window.files.clear()
     case = fx.frf_broadband_case()
     fx.register_series_file(window, "hammer", [case.input, *case.outputs.values()])
-    short = fx.frf_noncompliant_outputs(case)["one_segment"]
+    # Same unit as the other outputs: this pair must fail for its length,
+    # not be refused by the multi-output unit gate (T8) before submit.
+    short = replace(fx.frf_noncompliant_outputs(case)["one_segment"], unit="g")
     fx.register_series_file(window, "short", [short])
     window.toolbar._set_mode("frf")
     manager = window.analysis_managers["frf"]

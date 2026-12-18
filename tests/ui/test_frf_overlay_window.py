@@ -98,6 +98,9 @@ def test_a_failed_pair_is_status_only_and_keeps_the_others_colors(frf_win, qtbot
     win._refresh_analysis_candidates("frf")
     bad = ("hammer", "missing_channel")
     pane = _select(win, state, (H_2F, bad, H_DELAY))
+    # The missing channel has no unit: the user confirms this one
+    # submission (T8 enforces the unit gate at the compute entry too).
+    win.inspector.frf_ctx.chk_confirm_units.setChecked(True)
     _compute(win, qtbot)
 
     canvas = win.chart_stack.page_frf.pane_canvas(0)

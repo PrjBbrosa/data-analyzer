@@ -1262,16 +1262,66 @@ class FrfMixin:
 
         return job, hold.release
 
-    def _frf_group_candidates(self, state, pane_idx, *, force=False):
+    def _frf_unit_issue(self, pane) -> tuple[str, str]:
+        """Multi-output unit check from the data's own channel units (S5)."""
+        from ..dialogs.frf_outputs import frf_output_unit_issue
+
+        if not pane.is_multi_output:
+            return "", ""
+
+        def unit(key):
+            fd = self.files.get(key[0]) if key is not None else None
+            units = getattr(fd, "channel_units", None) or {}
+            return str(units.get(key[1], "") or "") if key is not None else ""
+
+        return frf_output_unit_issue(
+            unit(pane.input_source),
+            [(str(key[1]), unit(key)) for key in pane.output_sources],
+        )
+
+    def _frf_unit_refusal(self, pane, *, units_confirmed=False) -> str:
+        """Why a multi-output submission must not start, else ``""``.
+
+        A known conflict is always refused (no automatic conversion in the
+        first release); a missing unit needs this submission's explicit
+        confirmation.  The Inspector disabling its button is only the UI
+        side of this gate.
+        """
+        kind, message = self._frf_unit_issue(pane)
+        if kind == "conflict":
+            return message
+        if kind == "unknown" and not units_confirmed:
+            return f"{message}；勾选「单位未核实，按原值绘制」后才能计算"
+        return ""
+
+    def _frf_group_candidates(
+        self, state, pane_idx, *, force=False, units_confirmed=False,
+    ):
         """One candidate per output of a multi-output pane, selection order.
 
         Every pair shares one request snapshot (the whole intent); a pair
         whose preflight fails becomes a ``preflight_error`` candidate so it
-        settles with its own reason while the others proceed.
+        settles with its own reason while the others proceed.  A unit
+        refusal (conflict, or a missing unit without this submission's
+        confirmation) fails every pair before anything is built.
         """
         pane = state.panes[pane_idx]
         request = snapshot_request(state, pane)
         candidates = []
+        refusal = self._frf_unit_refusal(pane, units_confirmed=units_confirmed)
+        if refusal:
+            return [
+                {
+                    "view_id": state.view_id,
+                    "pane_idx": pane_idx,
+                    "request_snapshot": request,
+                    "request_pane": pane,
+                    "input_source": pane.input_source,
+                    "output_source": output,
+                    "preflight_error": FrfPreflightError(refusal),
+                }
+                for output in pane.output_sources
+            ]
         for output in pane.output_sources:
             try:
                 candidates.append(self._build_frf_candidate(
@@ -1295,6 +1345,19 @@ class FrfMixin:
             return False
         self._capture_active_analysis_view("frf")
         _manager, state, page, pane_idx, pane = self._active_frf_state()
+        units_confirmed = False
+        if pane.is_multi_output and pane.input_source is not None:
+            # The unit gate is enforced here, not only by the disabled
+            # button: refused before anything is superseded or submitted.
+            confirmation = self.inspector.frf_ctx.consume_unit_confirmation()
+            units_confirmed = confirmation == (
+                pane.input_source, tuple(pane.output_sources),
+            )
+            refusal = self._frf_unit_refusal(pane, units_confirmed=units_confirmed)
+            if refusal:
+                self.inspector.frf_ctx.set_validation_message(refusal)
+                self.statusBar.showMessage(f"频响未提交：{refusal}")
+                return False
         # A retry supersedes the accepted request even when preflight fails
         # or the service suppresses terminal callbacks after cancellation.
         # Keep the coordinator's cross-pane queue/replacement policy intact.
@@ -1304,7 +1367,9 @@ class FrfMixin:
         if pane.is_multi_output and pane.input_source is not None:
             # One request for the focused pane: every directed pair is
             # registered at once, the generation advances once.
-            candidates = self._frf_group_candidates(state, pane_idx, force=force)
+            candidates = self._frf_group_candidates(
+                state, pane_idx, force=force, units_confirmed=units_confirmed,
+            )
             self.inspector.frf_ctx.set_validation_message("")
             self._cancel_frf_page_transition_cover(state.view_id)
             canvas = self._dispatch_canvas("frf", state, pane_idx)

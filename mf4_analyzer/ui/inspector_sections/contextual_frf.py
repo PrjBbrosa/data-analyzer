@@ -819,6 +819,20 @@ class FrfContextual(QWidget):
             [(self._signal_name(key), self._unit_of(key)) for key in self._outputs],
         )
 
+    def consume_unit_confirmation(self):
+        """The intent this submission's unit confirmation covers, then reset.
+
+        ``(input_source, outputs)`` when the multi-output picture has a
+        missing unit and the user ticked the confirmation, else ``None``.
+        Reading consumes it: a confirmation covers one submission only and
+        is never kept as a preference.
+        """
+        if self.unit_issue()[0] != "unknown" or not self.chk_confirm_units.isChecked():
+            return None
+        snapshot = (self.input_source(), tuple(self.output_sources()))
+        self._reset_unit_confirmation()
+        return snapshot
+
     def _reset_unit_confirmation(self) -> None:
         if self.chk_confirm_units.isChecked():
             self.chk_confirm_units.setChecked(False)
