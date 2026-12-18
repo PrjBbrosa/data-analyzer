@@ -1629,18 +1629,52 @@ class FrfMixin:
             and self._same_range(stored_range, effective_range)
         )
 
+    def frf_selected_pair(self, state, pane_idx):
+        """``(input, output)`` the user is looking at in one pane.
+
+        A multi-output pane answers with its CURRENT output (the canvas's
+        effective focus, else the saved focus, else the first output); a
+        single-pair pane with its only pair.  ``None`` when incomplete.
+        """
+        pane = state.panes[pane_idx]
+        outputs = tuple(pane.output_sources)
+        if pane.input_source is None or not outputs:
+            return None
+        if len(outputs) == 1:
+            return tuple(pane.input_source), tuple(outputs[0])
+        focus = None
+        canvas = self._canvas_for_view_pane("frf", state, pane_idx)
+        if canvas is not None and getattr(canvas, "overlay_mode", None) and canvas.overlay_mode():
+            focus = canvas.focus_output()
+        if focus not in outputs:
+            focus = pane.frf_focus_output if pane.frf_focus_output in outputs else outputs[0]
+        return tuple(pane.input_source), tuple(focus)
+
+    def _frf_selected_pair_range(self, state, pane, pair):
+        """That pair's REAL effective range: its own bound key, else preflight."""
+        for key in self.frf_bound_pair_keys(pane):
+            if (
+                (key.input_fid, key.input_channel) == tuple(pair[0])
+                and (key.output_fid, key.output_channel) == tuple(pair[1])
+                and key.effective_time_range is not None
+            ):
+                return tuple(float(value) for value in key.effective_time_range)
+        single = copy.copy(pane)
+        single.set_output_sources([pair[1]])
+        return self._frf_pair_effective_range(state, single)
+
     def _view_frf_pair_in_time_domain(self):
-        _manager, state, _page, _pane_idx, pane = self._active_frf_state()
-        if pane.input_source is None or pane.output_source is None:
+        _manager, state, _page, pane_idx, pane = self._active_frf_state()
+        pair = self.frf_selected_pair(state, pane_idx)
+        if pair is None:
             self.toast("请先选择 FRF 输入和输出", "warning")
             return -1
         try:
-            effective_range = self._frf_pair_effective_range(state, pane)
+            effective_range = self._frf_selected_pair_range(state, pane, pair)
         except FrfPreflightError as issue:
             self.toast(str(issue), "warning")
             return -1
-        input_source = tuple(pane.input_source)
-        output_source = tuple(pane.output_source)
+        input_source, output_source = pair
         title = f"频响 · {output_source[1]}/{input_source[1]}"
         target = None
         for idx, view in enumerate(self.view_manager.views):

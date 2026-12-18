@@ -1067,9 +1067,14 @@ class PinPanelProjector(QObject):
             return ()
         records = []
         log_unavailable = getattr(self._ports, "log_unavailable", None)
+        suppressed = getattr(canvas, "pin_marker_suppressed", None)
         for intent in collection.records:
             status = availability.get(intent.record_id, PIN_STATUS_READY)
             if status == PIN_STATUS_INCOMPATIBLE_AXIS:
+                continue
+            if callable(suppressed) and suppressed(intent):
+                # Multi-output FRF: a pin of a hidden pair keeps its readout
+                # row (已隐藏) but draws no marker on the visible curves.
                 continue
             previewing = axis_edit is not None and axis_edit.record_id == intent.record_id
             projected_intent = (

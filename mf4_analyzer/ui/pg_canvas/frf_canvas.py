@@ -1418,7 +1418,14 @@ class PgFrfCanvas(QWidget):
         checked = validate_frf_entries(entries)
         draws = [
             _PairDraw(
-                pair=entry.pair, result=entry.result, context=entry.context,
+                pair=entry.pair, result=entry.result,
+                # The entry's pair is the identity; the context only
+                # describes it (labels, units) and may not contradict it.
+                context={
+                    **dict(entry.context or {}),
+                    "input_source": entry.pair[0],
+                    "output_source": entry.pair[1],
+                },
                 color=entry.color, detail=entry.detail, label=entry.label,
             )
             for entry in checked
@@ -2100,12 +2107,32 @@ class PgFrfCanvas(QWidget):
         except (KeyError, TypeError, ValueError):
             return
         source = item.get("source")
+        if self._overlay:
+            # Pair-level: project onto the remark's OWN pair, never the
+            # current output; a hidden or vanished pair draws nothing.
+            draw = self._draw_for_remark(item)
+            if draw is None or draw.output in self._hidden_outputs:
+                return
+            point = self._remark_point_at(
+                panel, frequency, draw=draw,
+                label_dx=item.get("label_dx"), label_dy=item.get("label_dy"),
+            )
+            if point is None:
+                return
+            remark = self._remark_artist.add(point)
+            remark["panel"] = panel
+            remark["source"] = draw.output
+            remark["input_source"] = draw.pair[0]
+            self._remarks.append(remark)
+            return
         overlay = self._overlay_source()
         if source is not None and overlay is not None:
             parsed = (str(source[0]), str(source[1])) if (
                 isinstance(source, (list, tuple)) and len(source) == 2
             ) else None
             if parsed is not None and parsed != overlay:
+                return
+            if not self._remark_input_matches(item, self._context.get("input_source")):
                 return
         point = self._remark_point_at(
             panel, frequency,
@@ -2120,7 +2147,27 @@ class PgFrfCanvas(QWidget):
             remark["source"] = overlay
         elif source is not None:
             remark["source"] = source
+        input_source = item.get("input_source")
+        if input_source is not None:
+            remark["input_source"] = input_source
         self._remarks.append(remark)
+
+    @staticmethod
+    def _remark_input_matches(item, input_source) -> bool:
+        """Legacy remarks (no ``input_source``) match by output alone."""
+        saved = normalize_key(item.get("input_source"))
+        if saved is None:
+            return True
+        return saved == normalize_key(input_source)
+
+    def _draw_for_remark(self, item):
+        output = normalize_key(item.get("source"))
+        if output is None:
+            return None
+        for draw in self._pair_draws:
+            if draw.output == output:
+                return draw if self._remark_input_matches(item, draw.pair[0]) else None
+        return None
 
     def _bump_markup_revision(self) -> None:
         self.markup_revision = int(self.markup_revision) + 1
@@ -2141,35 +2188,53 @@ class PgFrfCanvas(QWidget):
                 return panel, plot
         return None
 
-    def _remark_point_at(self, panel: str, frequency: float, *, label_dx=None, label_dy=None):
-        idx = self._nearest_frequency_index(frequency)
+    def _remark_point_at(self, panel: str, frequency: float, *, draw=None,
+                         label_dx=None, label_dy=None):
+        if draw is None:
+            frequencies = self._draw_frequencies
+            arrays = (self._draw_magnitude, self._draw_phase, self._draw_coherence)
+            colors = (FRF_RESPONSE_COLOR, FRF_RESPONSE_COLOR, FRF_COHERENCE_COLOR)
+            ratio_unit = self._ratio_unit_label()
+            idx = self._nearest_frequency_index(frequency)
+        else:
+            # An overlay remark reads its own pair's grid and color.
+            frequencies = draw.frequencies
+            arrays = (draw.magnitude, draw.phase, draw.coherence)
+            colors = (draw.color or FRF_RESPONSE_COLOR,) * 3
+            unit = self._pair_magnitude_unit_suffix(draw.context).strip()
+            ratio_unit = unit or "ratio"
+            finite = np.flatnonzero(np.isfinite(frequencies))
+            idx = (
+                None if finite.size == 0 else
+                int(finite[np.argmin(np.abs(frequencies[finite] - float(frequency)))])
+            )
         if idx is None:
             return None
         try:
             plot, values, color, unit_y = {
                 "magnitude": (
                     self._plot_magnitude,
-                    self._draw_magnitude,
-                    FRF_RESPONSE_COLOR,
+                    arrays[0],
+                    colors[0],
                     "dB" if str(self._display_params.get("magnitude_scale")).lower() == "db"
-                    else self._ratio_unit_label(),
+                    else ratio_unit,
                 ),
                 "phase": (
                     self._plot_phase,
-                    self._draw_phase,
-                    FRF_RESPONSE_COLOR,
+                    arrays[1],
+                    colors[1],
                     "deg",
                 ),
                 "coherence": (
                     self._plot_coherence,
-                    self._draw_coherence,
-                    FRF_COHERENCE_COLOR,
+                    arrays[2],
+                    colors[2],
                     "",
                 ),
             }[str(panel)]
         except KeyError:
             raise ValueError(f"unknown FRF panel: {panel!r}") from None
-        physical_frequency = float(self._draw_frequencies[idx])
+        physical_frequency = float(frequencies[idx])
         value = float(values[idx])
         if not (np.isfinite(physical_frequency) and np.isfinite(value)):
             return None
@@ -2188,7 +2253,10 @@ class PgFrfCanvas(QWidget):
     def add_remark_at(self, panel: str, frequency: float) -> None:
         if not self._remark_enabled:
             return
-        point = self._remark_point_at(panel, frequency)
+        # Overlay: a new remark belongs to the CURRENT output's pair and keeps
+        # that pair identity (output + input) for good.
+        draw = self._focus_draw() if self._overlay else None
+        point = self._remark_point_at(panel, frequency, draw=draw)
         if point is None:
             return
         remark = self._remark_artist.add(point)
@@ -2196,6 +2264,8 @@ class PgFrfCanvas(QWidget):
         source = self._overlay_source()
         if source is not None:
             remark["source"] = source
+        if draw is not None:
+            remark["input_source"] = draw.pair[0]
         self._remarks.append(remark)
         self._remark_intent.record(remark, panel=str(panel))
         self._bump_markup_revision()
@@ -2626,6 +2696,106 @@ class PgFrfCanvas(QWidget):
                 return ()
             bindings.append(PinnedCursorBinding(str(fid), str(channel), role=role))
         return tuple(bindings)
+
+    def cursor_data_revision(self) -> int:
+        return int(self._cursor_data_revision)
+
+    # -- pair-level pins (multi-output overlay) ----------------------------
+
+    def _draw_for_bindings(self, bindings):
+        """The drawn pair whose input/output roles equal ``bindings``."""
+        roles = {}
+        for binding in tuple(bindings or ()):
+            role = str(getattr(binding, "role", "") or "")
+            if role in ("input", "output"):
+                roles[role] = (str(binding.fid), str(binding.channel))
+        if set(roles) != {"input", "output"}:
+            return None
+        for draw in self._pair_draws:
+            if draw.pair == (roles["input"], roles["output"]):
+                return draw
+        return None
+
+    def frf_pin_pair_state(self, bindings):
+        """``None`` outside overlay; else ``visible`` / ``hidden`` / ``missing``."""
+        if not self._overlay:
+            return None
+        draw = self._draw_for_bindings(bindings)
+        if draw is None:
+            return "missing"
+        return "hidden" if draw.output in self._hidden_outputs else "visible"
+
+    def pin_marker_suppressed(self, intent) -> bool:
+        """A pin of a hidden (or vanished) pair draws no marker on the plot."""
+        if getattr(intent, "domain", None) != "frf":
+            return False
+        state = self.frf_pin_pair_state(tuple(getattr(intent, "bindings", ()) or ()))
+        return state in ("hidden", "missing")
+
+    def _pair_bindings(self, draw):
+        return (
+            PinnedCursorBinding(draw.pair[0][0], draw.pair[0][1], role="input"),
+            PinnedCursorBinding(draw.pair[1][0], draw.pair[1][1], role="output"),
+        )
+
+    def _pair_point_near(self, draw, hz):
+        """Own-grid bin nearest ``hz`` inside the pair's coverage, or None."""
+        query = self._optional_finite(hz)
+        if query is None:
+            return None
+        valid = np.isfinite(draw.frequencies)
+        index = nearest_valid_index(draw.frequencies, valid, query)
+        return self._draw_point_at(draw, index)
+
+    def evaluate_pair_frequency_cursor_sample(self, bindings, hz):
+        draw = self._draw_for_bindings(bindings)
+        if draw is None:
+            return None
+        point = self._pair_point_near(draw, hz)
+        if point is None:
+            return None
+        sample = FrfCursorSample(
+            frequency_hz=point.frequency_hz,
+            magnitude=point.magnitude,
+            phase_deg=point.phase_deg,
+            coherence=point.coherence,
+            magnitude_unit=self._pair_magnitude_unit_suffix(draw.context),
+        )
+        return PinnedCursorSample(
+            data_revision=int(self._cursor_data_revision),
+            domain="frf",
+            mode="single",
+            x=sample.frequency_hz,
+            frf_sample=sample,
+            bindings=self._pair_bindings(draw),
+        )
+
+    def evaluate_pair_dual_frequency_cursor_sample(self, bindings, a_hz, b_hz):
+        draw = self._draw_for_bindings(bindings)
+        if draw is None or b_hz is None:
+            return None
+        a_point = self._pair_point_near(draw, a_hz)
+        b_point = self._pair_point_near(draw, b_hz)
+        if a_point is None or b_point is None:
+            return None
+        sample = FrfCursorSample(
+            magnitude_unit=self._pair_magnitude_unit_suffix(draw.context),
+            a=a_point,
+            b=b_point,
+            delta_frequency_hz=b_point.frequency_hz - a_point.frequency_hz,
+            delta_magnitude=self._signed_delta(a_point.magnitude, b_point.magnitude),
+            delta_phase_deg=self._signed_delta(a_point.phase_deg, b_point.phase_deg),
+            delta_coherence=self._signed_delta(a_point.coherence, b_point.coherence),
+        )
+        return PinnedCursorSample(
+            data_revision=int(self._cursor_data_revision),
+            domain="frf",
+            mode="dual",
+            ax=a_point.frequency_hz,
+            bx=b_point.frequency_hz,
+            frf_sample=sample,
+            bindings=self._pair_bindings(draw),
+        )
 
     def current_single_cursor_x(self):
         """Visible live frequency in physical Hz; dual placement stays separate."""

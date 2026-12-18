@@ -153,6 +153,11 @@ class AnalysisRemarkStore:
         source = remark.get("source")
         if source is not None:
             item["source"] = source
+        # FRF pair identity: a multi-output remark also names its input, so
+        # it is projected onto exactly its own directed pair.
+        input_source = remark.get("input_source")
+        if isinstance(input_source, (list, tuple)) and len(input_source) == 2:
+            item["input_source"] = [str(input_source[0]), str(input_source[1])]
         resolved_panel = panel or _panel_of(remark)
         if resolved_panel:
             item["panel"] = resolved_panel

@@ -92,7 +92,10 @@ def normalize_remarks(raw: Any) -> list[dict]:
 
 
 def remap_remarks(remarks: Any, fid_map: Mapping[Any, Any] | None) -> list[dict]:
-    """Rewrite each remark ``source[0]`` through ``fid_map``; drop misses."""
+    """Rewrite each remark ``source[0]`` through ``fid_map``; drop misses.
+
+    FRF pair remarks also carry ``input_source``; it is remapped the same way.
+    """
     mapping = fid_map if isinstance(fid_map, Mapping) else {}
     out: list[dict] = []
     for remark in normalize_remarks(remarks):
@@ -101,6 +104,13 @@ def remap_remarks(remarks: Any, fid_map: Mapping[Any, Any] | None) -> list[dict]
             continue
         remapped = dict(remark)
         remapped["source"] = [str(mapping[old_fid]), remark["source"][1]]
+        input_source = remark.get("input_source")
+        if isinstance(input_source, (list, tuple)) and len(input_source) == 2:
+            # A pair-level FRF remark keeps both ends; an unmapped input
+            # means the pair is gone, so the remark is dropped, not rebound.
+            if input_source[0] not in mapping:
+                continue
+            remapped["input_source"] = [str(mapping[input_source[0]]), str(input_source[1])]
         out.append(remapped)
     return out
 

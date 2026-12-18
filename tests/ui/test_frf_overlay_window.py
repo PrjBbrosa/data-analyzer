@@ -156,3 +156,20 @@ def test_live_cursor_facts_reach_the_stack_with_every_visible_pair(frf_win, qtbo
     canvas._legend.visibility_toggled.emit(H_DELAY, False)
     facts = win.chart_stack._cursor_rows_by_canvas[canvas][2]
     assert [reading.output_key for reading in facts.pairs] == [H_2F, H_HALF]
+
+
+def test_view_in_time_domain_uses_the_current_output_and_its_own_range(frf_win, qtbot):
+    win, state = frf_win
+    pane = _select(win, state, GROUP)
+    _compute(win, qtbot)
+    canvas = win.chart_stack.page_frf.pane_canvas(0)
+    canvas._legend.focus_requested.emit(H_HALF)
+
+    assert win.frf_selected_pair(state, 0) == (H_IN, H_HALF)
+    target = win._view_frf_pair_in_time_domain()
+    assert target >= 0
+    view = win.view_manager.get(target)
+    signature = view.axis_opts["frf_source_signature"]
+    assert signature["output"] == list(H_HALF) and signature["input"] == list(H_IN)
+    key = next(k for k in win.frf_bound_pair_keys(pane) if k.output_channel == H_HALF[1])
+    assert tuple(signature["effective_time_range"]) == pytest.approx(key.effective_time_range)

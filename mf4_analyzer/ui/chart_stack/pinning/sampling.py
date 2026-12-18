@@ -13,6 +13,7 @@ from ...pg_canvas.frf_canvas import PgFrfCanvas
 from ...pg_canvas.line_canvas import PgLineCanvas
 from ...pg_canvases import TimeDomainCanvasPG
 from ...pinned_cursor_facts import (
+    HIDDEN_CHANNEL_TEXT,
     _finite,
     _identity_key,
     _sample_has_hidden,
@@ -82,6 +83,9 @@ class PinSampleEvaluator:
         self._canvas = canvas
         if not self.axis_compatible(canvas, intent):
             return None
+        pair_sample = self.evaluate_frf_pair_intent(canvas, intent)
+        if pair_sample is not False:
+            return pair_sample if pair_sample is None else self.stamp_sample(canvas, pair_sample)
         if self.frf_sources_differ(canvas, intent):
             return None
         domain = intent.domain
@@ -92,6 +96,43 @@ class PinSampleEvaluator:
                 canvas, domain, mode="dual", ax=intent.ax, bx=intent.bx,
             )
         return self.stamp_sample(canvas, sample)
+
+    @staticmethod
+    def evaluate_frf_pair_intent(canvas, intent):
+        """Multi-output FRF: sample the pin on ITS OWN pair (spec S6.4).
+
+        ``False`` means "not an overlay, use the single-pair path".  A pin
+        whose pair is hidden reports 已隐藏 (and its marker is suppressed by
+        the canvas); a pin whose pair left the result is ``None`` (source
+        changed) -- it never snaps onto another curve.
+        """
+        if getattr(intent, "domain", None) != "frf":
+            return False
+        state_fn = getattr(canvas, "frf_pin_pair_state", None)
+        if not callable(state_fn):
+            return False
+        bindings = tuple(getattr(intent, "bindings", ()) or ())
+        state = state_fn(bindings)
+        if state is None:
+            return False
+        if state == "missing":
+            return None
+        if state == "hidden":
+            return PinnedCursorSample(
+                data_revision=canvas.cursor_data_revision(),
+                domain="frf",
+                mode=intent.mode,
+                x=_finite(intent.x),
+                ax=_finite(intent.ax),
+                bx=_finite(intent.bx),
+                diagnostic=HIDDEN_CHANNEL_TEXT,
+                bindings=bindings,
+            )
+        if intent.mode == "single":
+            return canvas.evaluate_pair_frequency_cursor_sample(bindings, intent.x)
+        return canvas.evaluate_pair_dual_frequency_cursor_sample(
+            bindings, intent.ax, intent.bx,
+        )
 
     @staticmethod
     def frf_sources_differ(canvas, intent) -> bool:

@@ -491,3 +491,146 @@ def test_full_and_compact_readouts_project_the_same_pair_facts(canvas):
     # Single-pair callers (pins, legacy canvases) are unchanged.
     plain = build_frf_cursor_presentation(facts.sample, mini=False)
     assert [block.identity for block in plain.blocks] == ["magnitude", "phase", "coherence"]
+
+
+# -- pair-level remarks and pins (spec S6.4) ---------------------------------
+
+
+def _magnitude_remarks(canvas):
+    return [r for r in canvas._remarks if r.get("panel") == "magnitude"]
+
+
+def test_remarks_keep_their_pair_identity_across_focus_and_visibility(canvas):
+    canvas.set_results(_cursor_pairs(), _LINEAR, focus_output=OUT_Y)
+    canvas.set_remark_enabled(True)
+    canvas.add_remark_at("magnitude", 30.2)          # on Y, the current output
+
+    [remark] = _magnitude_remarks(canvas)
+    assert tuple(remark["source"]) == OUT_Y
+    assert tuple(remark["input_source"]) == INPUT
+    assert remark["data_y"] == pytest.approx(4.0)
+    [saved] = canvas.snapshot_remarks()
+    assert saved["source"] == list(OUT_Y) and saved["input_source"] == list(INPUT)
+    assert saved["x"] == pytest.approx(30.25)        # Y's own bin
+
+    canvas.set_focus_output(OUT_X)                   # focus moves, remark stays
+    [remark] = _magnitude_remarks(canvas)
+    assert tuple(remark["source"]) == OUT_Y and remark["data_y"] == pytest.approx(4.0)
+
+    canvas.set_output_visible(OUT_Y, False)          # hidden pair: not drawn
+    assert _magnitude_remarks(canvas) == []
+    assert canvas.snapshot_remarks()[0]["source"] == list(OUT_Y)   # intent kept
+    canvas.set_output_visible(OUT_Y, True)
+    assert len(_magnitude_remarks(canvas)) == 1
+
+
+def test_restored_remarks_project_on_their_own_pair_or_not_at_all(canvas):
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    canvas.restore_remarks([
+        {"source": list(OUT_Z), "input_source": list(INPUT),
+         "x": 30.0, "y": 8.0, "panel": "magnitude"},
+        # Legacy single-pair remark: no input_source, matched by output.
+        {"source": list(OUT_Y), "x": 30.25, "y": 4.0, "panel": "magnitude"},
+        # Pair that is not in the result: never rebound to another curve.
+        {"source": ["hammer", "Acc_Gone"], "input_source": list(INPUT),
+         "x": 30.0, "y": 1.0, "panel": "magnitude"},
+        # Same output, different input: a different directed pair.
+        {"source": list(OUT_X), "input_source": ["hammer", "Other_Force"],
+         "x": 30.0, "y": 1.0, "panel": "magnitude"},
+    ])
+
+    drawn = {tuple(r["source"]): r["data_y"] for r in _magnitude_remarks(canvas)}
+    assert drawn == {OUT_Z: pytest.approx(8.0), OUT_Y: pytest.approx(4.0)}
+    assert len(canvas.snapshot_remarks()) == 4       # nothing silently dropped
+
+
+def test_remap_remarks_remaps_the_input_end_too():
+    from mf4_analyzer.ui.view_overlay_state import remap_remarks
+
+    remarks = [
+        {"source": ["a", "Acc_X"], "input_source": ["a", "Force"], "x": 1.0, "y": 2.0},
+        {"source": ["a", "Acc_Y"], "input_source": ["gone", "Force"], "x": 1.0, "y": 2.0},
+        {"source": ["a", "Acc_Z"], "x": 1.0, "y": 2.0},
+    ]
+    out = remap_remarks(remarks, {"a": "b"})
+    assert out[0]["source"] == ["b", "Acc_X"] and out[0]["input_source"] == ["b", "Force"]
+    assert [item["source"][1] for item in out] == ["Acc_X", "Acc_Z"]
+    assert "input_source" not in out[1]
+
+
+def _pin(output, *, mode="single", x=None, ax=None, bx=None):
+    from mf4_analyzer.ui.pinned_cursor_state import PinnedCursorBinding, PinnedCursorIntent
+
+    return PinnedCursorIntent(
+        record_id=f"pin-{output[1]}", ordinal=1, mode=mode, domain="frf",
+        x=x, ax=ax, bx=bx,
+        bindings=(
+            PinnedCursorBinding(INPUT[0], INPUT[1], role="input"),
+            PinnedCursorBinding(output[0], output[1], role="output"),
+        ),
+    )
+
+
+def test_pins_resample_their_own_pair_hidden_and_missing_are_explicit(canvas):
+    from mf4_analyzer.ui.chart_stack.pinning.sampling import PinSampleEvaluator
+    from mf4_analyzer.ui.pinned_cursor_facts import HIDDEN_CHANNEL_TEXT
+
+    canvas.set_results(_cursor_pairs(), _LINEAR)       # focus = X
+    evaluator = PinSampleEvaluator()
+
+    sample = evaluator.evaluate_intent(canvas, _pin(OUT_Y, x=30.25))
+    assert sample.frf_sample.frequency_hz == pytest.approx(30.25)
+    assert sample.frf_sample.magnitude == pytest.approx(4.0)
+    assert {(b.role, b.channel) for b in sample.bindings} == {
+        ("input", INPUT[1]), ("output", OUT_Y[1]),
+    }
+    dual = evaluator.evaluate_intent(canvas, _pin(OUT_Z, mode="dual", ax=25.0, bx=35.0))
+    assert dual.frf_sample.a.magnitude == pytest.approx(8.0)
+    assert dual.frf_sample.delta_frequency_hz == pytest.approx(10.0)
+    # Outside the pair's own coverage: no clamp to its end point.
+    assert evaluator.evaluate_intent(canvas, _pin(OUT_Z, x=80.0)) is None
+
+    canvas.set_output_visible(OUT_Y, False)
+    hidden = evaluator.evaluate_intent(canvas, _pin(OUT_Y, x=30.25))
+    assert hidden.frf_sample is None and hidden.diagnostic == HIDDEN_CHANNEL_TEXT
+    assert canvas.pin_marker_suppressed(_pin(OUT_Y, x=30.25)) is True
+    assert canvas.pin_marker_suppressed(_pin(OUT_X, x=30.0)) is False
+
+    gone = evaluator.evaluate_intent(canvas, _pin(("hammer", "Acc_Gone"), x=30.0))
+    assert gone is None                               # source changed, never re-snapped
+    assert canvas.pin_marker_suppressed(_pin(("hammer", "Acc_Gone"), x=30.0)) is True
+    # New pins bind to the current output's pair.
+    assert {(b.role, b.channel) for b in canvas.cursor_source_bindings()} == {
+        ("input", INPUT[1]), ("output", OUT_X[1]),
+    }
+
+
+def test_pair_remarks_round_trip_through_the_multi_output_project(tmp_path):
+    """Pair identity needs no new format: multi-output panes already write 9."""
+    import json
+
+    from mf4_analyzer.ui import project_io as pio
+    from mf4_analyzer.ui.analysis_view_state import AnalysisViewState, PaneState
+
+    remark = {"source": ["fa", "Acc_Y"], "input_source": ["fa", "Force"],
+              "x": 30.25, "y": 4.0, "panel": "magnitude"}
+    pane = PaneState(input_source=("fa", "Force"),
+                     output_sources=[("fa", "Acc_X"), ("fa", "Acc_Y")],
+                     remarks=[remark])
+    state = AnalysisViewState(name="FRF", tab_color="#2d7ff9", panes=[pane],
+                              params={}, attached_file_ids=["fa"])
+    doc = pio.ProjectDocument(
+        active_file=None, current_mode="frf", files=[],
+        analysis_views={"frf": {"active": 0, "views": [state.to_dict()]}},
+    )
+    path = tmp_path / "pairs.tlproj"
+    pio.save_project_to_json(doc, path)
+    raw = json.loads(path.read_text())
+    assert raw["schema_version"] == pio.FRF_MULTI_OUTPUT_SCHEMA_VERSION
+    loaded = pio.load_project_from_json(path)
+    restored = AnalysisViewState.from_dict(loaded.analysis_views["frf"]["views"][0])
+    assert restored.panes[0].remarks == [remark]
+
+    remapped = pio.remap_analysis_view_fids(loaded.analysis_views, {"fa": "A"})
+    [moved] = remapped["frf"]["views"][0]["panes"][0]["remarks"]
+    assert moved["source"] == ["A", "Acc_Y"] and moved["input_source"] == ["A", "Force"]
