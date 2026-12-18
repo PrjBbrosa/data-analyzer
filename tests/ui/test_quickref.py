@@ -40,6 +40,7 @@ EXPECTED_TITLES = [
     "通道编辑（派生通道）",
     "游标",
     "谱图（FFT-时间 / 阶次）",
+    "多通道 · 频响多个输出",
     "dB 参考（FFT / FFT-时间 / 阶次）",
     "标注",
     "预设",
@@ -809,3 +810,19 @@ def test_quickref_states_segment_filter_and_multirate_limits():
     assert "所有导入已默认" not in joined
     assert "已经默认对齐" not in joined
     assert "任意分数" not in joined
+
+
+def test_multichannel_and_frf_outputs_rows_cover_the_new_entries():
+    """T8 (2026-12-18 spec S2/S3/S5/S6): both heatmap menu entries and the FRF
+    multi-output operations are listed with their real UI labels."""
+    from mf4_analyzer.ui.inspector_sections.heatmap_multi_menu import (
+        EXISTING_ACTION_TEXT, NEW_ACTION_TEXT,
+    )
+
+    group = next(g for g in quickref.QUICKREF if g.title == "多通道 · 频响多个输出")
+    text = " ".join(f"{r.desc} {r.sub} {r.gesture or ''}" for r in group.rows)
+    for phrase in (
+        NEW_ACTION_TEXT, EXISTING_ACTION_TEXT, "多个输出…", "当前输出", "眼睛",
+        "单位未核实，按原值绘制", "不能交换", "上次结果", "旧版本无法打开",
+    ):
+        assert phrase in text, phrase

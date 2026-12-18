@@ -819,6 +819,23 @@ _HINTS = (
         priority=70,
         dwell_ms=6000,
     ),
+    # Multi-output FRF (2026-12-18 spec S5/S6): the legend chips are the only
+    # place to pick the current output and to hide a pair; neither computes.
+    Hint(
+        id="frf.legend_focus_visibility",
+        text="点图例名设当前输出，眼睛切显隐",
+        surface="context",
+        modes=frozenset({"frf"}),
+        priority=115,
+        dwell_ms=8000,
+    ),
+    Hint(
+        id="frf.multi_output_units",
+        text="多输出缺单位须勾确认，仅本次有效",
+        surface="context",
+        modes=frozenset({"frf"}),
+        priority=90,
+    ),
     Hint(
         id="frf.coherence_display_only",
         text="相干阈值只影响显示，不改数据",
@@ -846,6 +863,23 @@ _HINTS = (
         surface="context",
         modes=frozenset({"frf"}),
         priority=80,
+    ),
+    # Multi-target heatmaps (2026-12-18 spec S2/S3): the menu under the
+    # primary button; the button itself still computes the focused pane only.
+    Hint(
+        id="heatmap.multichannel_new",
+        text="多通道计算：每个信号新建一个 View",
+        surface="context",
+        modes=frozenset({"fft_time", "order"}),
+        priority=85,
+        dwell_ms=8000,
+    ),
+    Hint(
+        id="heatmap.multichannel_existing",
+        text="计算已有 View：各按自身设置重算",
+        surface="context",
+        modes=frozenset({"fft_time", "order"}),
+        priority=75,
     ),
     Hint(
         id="spectrogram.slice",
