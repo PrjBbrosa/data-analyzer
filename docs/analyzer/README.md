@@ -100,9 +100,12 @@ multi-Board comparison workspace for existing Time, FFT, FFT-vs-Time, FRF,
 and Order Views. It supports template and 12-column free-grid layouts, direct
 card manipulation, canvas zoom/pan/minimap navigation, per-Board undo/redo,
 project persistence, and PNG export without recomputing or mutating source
-Views. Project saves use atomic replacement, restored source-bearing analysis
-Views are recomputed across inactive tabs, and large BLF/ASC imports avoid
-eagerly materializing one dense shared table.
+Views. Project saves use atomic replacement, and large BLF/ASC imports avoid
+eagerly materializing one dense shared table. (8.0 also recomputed restored
+analysis Views across inactive tabs; that has since been retired: opening a
+project, switching tabs or focus, and opening UltraView compute nothing --
+restored analysis Views show their settings as pending until the user clicks
+compute.)
 8.0.1 refines UltraView exports to fit their populated free-grid content,
 centres fit cards vertically while preserving the captured preview ratio, and
 uses right-drag for canvas panning while left-drag continues to box-select. In
@@ -215,6 +218,16 @@ projects that use this are written as schema 7. Ordinary opens report progress
 on the status bar and reuse an idle reader process; a transient Windows lock on
 the progress file no longer aborts an import. Tabular ASC imports verify each
 column's name, unit, and values, and refuse ambiguous layouts.
+Not yet in a released version: FFT-vs-Time and Order can create one new View
+per selected signal in one submission (the original View is kept; nothing is
+created when capacity is short) or recompute chosen existing Views each with
+its own settings, from the menu under the primary compute button. FRF accepts
+one input and several outputs in one pane, computed pair by pair (per-pair
+SISO, no multi-input identification) and overlaid with a legend for
+visibility and the current output; a known output-unit conflict is refused and
+a missing unit needs a one-submission confirmation. Projects with a
+multi-output FRF pane are written as schema 9 (older versions refuse them; the
+first such save offers to keep the old file by saving a copy).
 Update the published guides when these behaviours change; preserve each loader's
 timing and unit boundaries instead of describing inferred metadata as measured
 truth.
