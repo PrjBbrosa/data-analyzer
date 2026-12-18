@@ -701,3 +701,69 @@ def test_source_invalidated_mid_run_marks_only_its_target_stale(win, qtbot):
     assert run.outcome(created[2]) == STALE
     assert win._analysis_state_by_id("fft_time", created[2]).panes[0].result_binding is None
     assert run.outcome(created[0]) == COMPUTED and run.outcome(created[1]) == COMPUTED
+
+
+# -- saved params missing display keys (T4 follow-up) ------------------------
+
+_DISPLAY_KEYS_DROPPED = ("amplitude_mode", "dynamic", "cmap", "freq_auto", "z_auto")
+
+
+def _strip_display_keys(state):
+    """A View never shown in the Inspector (e.g. an older project) can lack
+    display keys; its compute keys stay as saved."""
+    for key in _DISPLAY_KEYS_DROPPED:
+        state.params.pop(key, None)
+
+
+def _render_each(win, section, view_ids):
+    manager = win.analysis_managers[section]
+    for view_id in view_ids:
+        idx = next(i for i, v in enumerate(manager.views) if v.view_id == view_id)
+        win._on_analysis_switch(section, idx)
+        win._render_analysis_view_from_cache(section, manager.get(idx))
+
+
+def test_fft_time_target_with_incomplete_saved_params_computes_and_renders(win, qtbot):
+    manager, _host = _register_tf_sources(win)
+    _set_tf_params(win, 1024)
+    controller = win._heatmap_multi
+    created = controller.submit_new(
+        "fft_time", controller.plan_new("fft_time", TARGETS[:2], None),
+    ).created
+    _wait_run(qtbot, win, "fft_time")
+    stripped = win._analysis_state_by_id("fft_time", created[1])
+    _strip_display_keys(stripped)
+    stripped.params["nfft"] = 2048
+    stripped.params["nfft_effective"] = 2048
+
+    result = controller.compute_targets("fft_time", [created[1]])
+    assert result.accepted, result.message
+    run = _wait_run(qtbot, win, "fft_time")
+    assert run.outcome(created[1]) == COMPUTED
+    assert _bound_result(win, "fft_time", created[1]).params.nfft == 2048
+    _render_each(win, "fft_time", [created[1]])
+    # Missing keys show what the Inspector shows for this View (the rule
+    # activation already follows); saved keys win and nothing is written back.
+    shown = win._analysis_bound_display_params("fft_time", stripped, stripped.panes[0])
+    live = win.inspector.fft_time_ctx.display_params()
+    assert shown["amplitude_mode"] == live["amplitude_mode"]
+    assert shown["nfft"] == 2048
+    assert "amplitude_mode" not in stripped.params
+
+
+def test_order_target_with_incomplete_saved_params_computes_and_renders(win, qtbot):
+    case = fx.constant_speed_order_case()
+    _manager, _state, owner = _register_order(win, case)
+    controller = win._heatmap_multi
+    targets = [(owner[name], name) for name in case.signals]
+    created = controller.submit_new("order", controller.plan_new("order", targets, None)).created
+    _wait_run(qtbot, win, "order")
+    stripped = win._analysis_state_by_id("order", created[1])
+    _strip_display_keys(stripped)
+    stripped.params["max_order"] = 8.0
+
+    result = controller.compute_targets("order", [created[1]])
+    assert result.accepted, result.message
+    run = _wait_run(qtbot, win, "order")
+    assert run.outcome(created[1]) == COMPUTED, run.reason(created[1]) if hasattr(run, "reason") else ""
+    _render_each(win, "order", [created[1]])

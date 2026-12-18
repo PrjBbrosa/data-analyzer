@@ -585,7 +585,9 @@ class FFTTimeMixin:
         return work, release
 
     def _fft_time_saved_display_params(self, state):
-        saved = dict(getattr(state, 'params', None) or {})
+        saved = self._analysis_saved_params_completed(
+            'fft_time', getattr(state, 'params', None),
+        )
         return {
             key: saved[key]
             for key in saved

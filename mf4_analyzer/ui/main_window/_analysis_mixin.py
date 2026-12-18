@@ -4424,9 +4424,35 @@ class AnalysisMixin:
         if changed:
             notify_ultraview_plot(self, section, "analysis-restore-plot")
 
+    def _analysis_live_params(self, section):
+        """The live Inspector schema of ``section`` (every key it renders)."""
+        if hasattr(self, '_analysis_context'):
+            ctx = self._analysis_ctx(section)
+        else:
+            ctx = getattr(self.inspector, f'{section}_ctx')
+        return dict(ctx.get_params())
+
+    def _analysis_saved_params_completed(self, section, saved):
+        """Saved View params with keys the View never stored filled in.
+
+        Same rule as :meth:`_compute_params_overlay_state` and as activation
+        (``apply_params_from_state`` applies a partial dict over the live
+        controls, so a key the View never saved shows what the Inspector
+        shows).  A View that was never shown in the Inspector (an older
+        project, a multi-target recompute) therefore renders with the same
+        values the Inspector displays for it instead of raising ``KeyError``.
+        Saved keys always win; nothing is written back to the View.
+        """
+        saved = dict(saved or {})
+        live = self._analysis_live_params(section)
+        missing = {key: live[key] for key in live if key not in saved}
+        if missing:
+            saved.update(missing)
+        return saved
+
     def _analysis_bound_display_params(self, section, state, pane):
         """Combine current presentation with the calculation behind the picture."""
-        params = dict(state.params)
+        params = self._analysis_saved_params_completed(section, state.params)
         binding = pane.result_binding
         if binding is not None:
             requested = binding.request.params
