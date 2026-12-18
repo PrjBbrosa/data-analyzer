@@ -357,6 +357,14 @@ class FFTContextual(QWidget):
     def _sync_avg_overlap_enabled(self, txt):
         self.spin_avg_overlap.setEnabled(txt != '单帧')
 
+    def _restore_avg_overlap(self, stored):
+        try:
+            value = float(stored)
+        except (TypeError, ValueError, OverflowError):
+            return
+        if math.isfinite(value):
+            self.spin_avg_overlap.setValue(round(average_overlap_fraction(value) * 100))
+
     def _fft_provider_payload(self):
         if self._auto_nfft_provider is None:
             return None
@@ -797,10 +805,7 @@ class FFTContextual(QWidget):
             if i >= 0:
                 self.combo_avg_mode.setCurrentIndex(i)
         if 'avg_overlap' in d:
-            try:
-                self.spin_avg_overlap.setValue(int(d['avg_overlap']))
-            except (TypeError, ValueError):
-                pass
+            self._restore_avg_overlap(d['avg_overlap'])
         # ``amp_y`` is applied inside _apply_axis_params (above), ahead of the
         # y range it qualifies — do NOT re-apply it here.
         apply_db_reference_preset(self.db_reference_control, d)
@@ -974,10 +979,7 @@ class FFTContextual(QWidget):
             if i >= 0:
                 self.combo_avg_mode.setCurrentIndex(i)
         if 'avg_overlap' in d:
-            try:
-                self.spin_avg_overlap.setValue(int(d['avg_overlap']))
-            except (TypeError, ValueError):
-                pass
+            self._restore_avg_overlap(d['avg_overlap'])
         # ``amp_y`` is applied inside _apply_axis_params (above), ahead of the
         # y range it qualifies — do NOT re-apply it here.
         apply_db_reference_partial(self.db_reference_control, d)

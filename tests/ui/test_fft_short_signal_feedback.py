@@ -103,6 +103,21 @@ def test_zero_padded_single_frame_facts_keep_real_window(qtbot):
     assert "1000 → 4096" in text
 
 
+@pytest.mark.parametrize("preset", [False, True], ids=["view", "preset"])
+@pytest.mark.parametrize("stored, percent", [(0.5, 50), (0.75, 75), (0.29, 29), (1, 1)])
+def test_fft_restores_average_overlap_as_whole_percent(qtbot, preset, stored, percent):
+    from mf4_analyzer.ui.inspector_sections import FFTContextual
+
+    ctx = FFTContextual()
+    qtbot.addWidget(ctx)
+    ctx.spin_avg_overlap.setValue(10)
+    restore = ctx._apply_preset if preset else ctx.apply_params
+    restore({"avg_mode": "线性平均", "avg_overlap": stored})
+    assert ctx.spin_avg_overlap.value() == percent
+    assert ctx.compute_params()["avg_overlap"] == percent
+    assert ctx._collect_preset()["avg_overlap"] == percent
+
+
 @pytest.mark.parametrize("auto", [False, True])
 @pytest.mark.parametrize("avg_mode", ["线性平均", "峰值保持"])
 @pytest.mark.parametrize("percent", [0, 1, 2, 50, 75, 95])
