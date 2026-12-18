@@ -689,6 +689,84 @@ def _resize_to_budget(bar, budget):
     QApplication.processEvents()
 
 
+@pytest.mark.parametrize("mode", ["roomy", "compact", "overflow"])
+def test_repeat_fit_does_not_mutate_the_live_strip(qtbot, monkeypatch, mode):
+    manager, bar = _wide_bar(qtbot, count=MAX_VIEWS)
+    manager.set_active(MAX_VIEWS - 1)
+    roomy, compact, overhead = _measure(bar)
+    budget = {"roomy": roomy + 1, "compact": (compact + roomy) // 2,
+              "overflow": compact // 2}[mode]
+    bar.resize(overhead + budget, bar.height())
+    bar.refresh_fit()
+    QApplication.processEvents()
+    assert bar.is_compact() == (mode != "roomy")
+    assert bool(bar.overflow_indices()) == (mode == "overflow")
+    tabs = bar.tabBar()
+    assert tabs.isTabVisible(manager.active)
+
+    writes = []
+
+    def watch(obj, method):
+        original = getattr(obj, method)
+
+        def spy(*args):
+            writes.append((method, args))
+            return original(*args)
+
+        monkeypatch.setattr(obj, method, spy)
+
+    for method in ("setTabText", "setTabToolTip", "setTabVisible", "setProperty",
+                   "setMinimumWidth", "setMaximumWidth"):
+        watch(tabs, method)
+    for method in ("setText", "setToolTip", "setVisible"):
+        watch(bar._overflow, method)
+    watch(bar._marker_driver, "snap")
+    for _ in range(3):
+        bar.refresh_fit()
+    assert not writes, writes[:5]
+
+
+@pytest.mark.parametrize("count", [MAX_VIEWS, TIME_DOMAIN_MAX_VIEWS])
+def test_fit_reversible_at_measured_boundaries(qtbot, count):
+    manager, bar = _wide_bar(qtbot, count=count)
+    manager.set_active(count - 1)
+    tabs = bar.tabBar()
+    roomy, compact, overhead = _measure(bar)
+    assert compact < roomy - 1
+    for _ in range(10):
+        for width in (roomy + 1, roomy, roomy - 1, compact + 1, compact,
+                      compact - 1, compact, roomy):
+            bar.resize(overhead + width, bar.height())
+            QApplication.processEvents()
+            bar.refresh_fit()
+            assert bar.is_compact() == (width < roomy)
+            assert bool(bar.overflow_indices()) == (width < compact)
+            assert tabs.isTabVisible(manager.active)
+            assert tabs.currentIndex() == manager.active == count - 1
+
+
+def test_fit_remeasures_after_style_and_hidden_rename(qtbot):
+    manager, bar = _wide_bar(qtbot, count=6)
+    roomy, _compact, overhead = _measure(bar)
+    bar.resize(overhead + roomy + 1, bar.height())
+    assert not bar.is_compact()
+    tabs = bar.tabBar()
+    tabs.setStyleSheet("QTabBar::tab { padding: 0px 80px; }")
+    QApplication.processEvents()
+    assert bar.overflow_indices()
+    bar.hide()
+    manager.rename(0, "Renamed")
+    bar.show()
+    QApplication.processEvents()
+    assert tabs.tabToolTip(0) == "Renamed"
+    tabs.setStyleSheet("")
+    bar.resize(4000, bar.height())
+    QApplication.processEvents()
+    assert not bar.is_compact()
+    assert tabs.tabText(0) == "Renamed"
+    assert not tabs.tabToolTip(0)
+
+
 def _visible_overflow_rows(popup):
     return [
         row
@@ -1012,6 +1090,22 @@ def test_compact_rename_editor_prefills_the_view_name_not_the_ordinal(qtbot):
     assert editor.text() == "Road load"
 
 
+def test_hidden_during_drag_does_not_block_future_fits(qtbot):
+    manager, bar = _wide_bar(qtbot, count=10)
+    bar.reorder_requested.connect(manager.reorder)
+    roomy, compact, overhead = _measure(bar)
+    bar.resize(overhead + (roomy + compact) // 2, bar.height())
+    assert bar.is_compact()
+    tabs = bar.tabBar()
+    tabs.moveTab(0, 4)
+    bar.hide()  # The hidden tab strip may never receive the release.
+    bar.resize(4000, bar.height())
+    bar.show()
+    QApplication.processEvents()
+    assert not bar.is_compact()
+    assert tabs.tabText(4) == manager.views[4].name == "View 1"
+
+
 def test_reorder_relabels_compact_ordinals_after_the_drag_releases(qtbot):
     """The §5.1 guard bans refresh() mid-drag, so Qt's moveTab carries the tab
     text along and the compact ordinals stop matching their positions. The
@@ -1025,6 +1119,7 @@ def test_reorder_relabels_compact_ordinals_after_the_drag_releases(qtbot):
 
     tabs.moveTab(0, 4)
     QApplication.processEvents()
+    bar.refresh_fit()  # A host LayoutRequest can land before release.
     # Mid-drag the ordinals travel with the tab: this is the state the guard
     # leaves behind, and exactly what the release must repair.
     assert tabs.tabText(0) == "2"

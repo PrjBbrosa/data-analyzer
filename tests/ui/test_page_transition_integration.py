@@ -539,6 +539,12 @@ def test_time_tab_switch_completes_natural_fade(qtbot, qapp, loaded_csv):
     window.load_file(loaded_csv)
     wait_for_imports(window)
     qapp.processEvents()
+    # A pair of placeholders now switches directly. Exercise the natural
+    # paint fence with real outgoing curves and an empty target.
+    fid = next(iter(window.files))
+    window.navigator.set_checked_channels([(fid, "speed")])
+    window.plot_time()
+    assert window.canvas_time.has_plotted_result()
     window._on_view_new()
     qapp.processEvents()
 

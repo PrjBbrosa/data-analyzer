@@ -4,8 +4,7 @@ Owns the inspector_state_dict (per section 12.1 of the design spec):
 caches the user's last input on each mode's contextual widget so that
 switching modes preserves context.
 """
-from PyQt5 import sip
-from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QCoreApplication, QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -74,9 +73,8 @@ class _ContextualStack(QStackedWidget):
     QStackedWidget's default sizeHint takes the maximum across pages, which
     leaves dead white under a short page after switching away from FRF.
     Mirror ``batch.input_panel._TargetStack``: hint from the current page and
-    invalidate on ``currentChanged``. Coexists with ``_settle_page`` (first-
-    show polish/layout heal) — that path refreshes field geometry; this one
-    shrinks the stack's allocated height.
+    invalidate on ``currentChanged``. The inspector propagates this height to
+    the scroll area before the new page paints.
     """
 
     def __init__(self, parent=None):
@@ -279,9 +277,6 @@ class Inspector(QWidget):
 
         self._scroll.setWidget(host)
         self._range_group_owner_layout = self.top.range_group_layout()
-        # 分区页首开二次布局的「已 settle」集合（进程生命周期内每页一次），
-        # 见 _settle_page_after_first_show 的注释。
-        self._settled_pages = set()
         self._wire()
         self._place_range_group_for_mode('time')
 
@@ -317,6 +312,8 @@ class Inspector(QWidget):
         title.setText(f"{base}\n{display}")
         title.setToolTip(target)
         title.setAccessibleName(f"{base} · {target}")
+        if section == self._current_mode:
+            self._settle_page()
 
     def set_mode(self, mode):
         if mode not in ('time', 'fft', 'fft_time', 'frf', 'order'):
@@ -332,45 +329,30 @@ class Inspector(QWidget):
             self._time_domain_card.setVisible(False)
             self.contextual_stack.setVisible(True)
             self.contextual_stack.setCurrentIndex(idx)
-            self._schedule_first_show_settle(self.contextual_stack.widget(idx))
         self._place_range_group_for_mode(mode)
         self._update_help_guide(mode)
+        self._settle_page()
 
-    def _schedule_first_show_settle(self, page):
-        """Queue one post-show relayout for a stack page's first display.
+    def _settle_page(self):
+        """Propagate changed size hints before the next backing-store flush.
 
-        The four contextual pages are built at startup inside a hidden
-        QStackedWidget, so their very first show interleaves QSS polish
-        with layout: the height budget handed down the layout chain is
-        computed from the pre-polish sizeHint chain and comes up short,
-        QFormLayout then starves its rows below the fields' Fixed-height
-        sizeHints and the fields overflow into the inter-row breathing
-        gaps. QSS polish does not call updateGeometry, so the stale
-        cached hints never self-heal — historically only switching away
-        and back (whose updateGeometry traffic refreshes every cache)
-        fixed it. This schedules that second layout pass mechanically;
-        the one compressed frame before the queued pass lands is an
-        accepted trade-off.
+        Moving the range group changes the form height even on warm returns.
+        Restoring the target can then change the source row and View heading.
+        Process dirty layouts inside out, without pumping queued UI events.
         """
-        if page is None or id(page) in self._settled_pages:
+        if not self.isVisible():
             return
-        self._settled_pages.add(id(page))
-        QTimer.singleShot(0, lambda: self._settle_page(page))
-
-    def _settle_page(self, page):
-        if sip.isdeleted(page):
-            return
-        # invalidate() only marks caches dirty; order does not matter
-        # because the recompute happens on the activate() below.
-        for layout in page.findChildren(QLayout):
-            layout.invalidate()
-        root = page.layout()
-        if root is not None:
-            root.invalidate()
-            root.activate()
-        # Bubble the refreshed hints up through the stack / scroll body so
-        # the page's own height allocation is recomputed too.
-        page.updateGeometry()
+        page = (self._time_domain_card if self._current_mode == 'time'
+                else self.contextual_stack.currentWidget())
+        for layout in reversed(page.findChildren(QLayout)):
+            layout.activate()
+        if self._current_mode != 'time':
+            self.contextual_stack.layout().activate()
+        self._scroll_body.layout().activate()
+        self._scroll.widget().layout().activate()
+        # Updating child hints alone leaves QScrollArea using the previous
+        # page's scrollbar range and viewport width for its first paint.
+        QCoreApplication.sendEvent(self._scroll, QEvent(QEvent.LayoutRequest))
 
     def _update_help_guide(self, mode):
         # The persistent bottom-right help link targets the current mode's

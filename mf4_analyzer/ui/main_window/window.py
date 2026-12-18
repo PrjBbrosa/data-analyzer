@@ -1062,6 +1062,11 @@ class MainWindow(
         self._set_status_hint_text_visible(
             self._status_hint_bar, self.status_hints_visible()
         )
+        # QStatusBar top-aligns every permanent control on insertion. A paint
+        # can precede its queued LayoutRequest and expose a one-pixel jump.
+        if status_layout is not None:
+            status_layout.activate()
+        self.statusBar._center_hosted_widgets()
 
     @staticmethod
     def _set_status_hint_text_visible(bar, visible):
@@ -2557,12 +2562,20 @@ class MainWindow(
             page = self._analysis_page(mode)
             if page is None or page.pane_count() != 1:
                 return False
+        if target_mode == "time":
+            resolved = self._focused_time_view_state()
+            return resolved is not None and not self._placeholder_handoff(
+                source_mode, target_mode, resolved[1],
+            )
         mgr = self.analysis_managers.get(target_mode)
-        if mgr is not None and mgr.views:
-            target_state = mgr.get(mgr.active)
-            if self._analysis_view_is_uncomputed(target_mode, target_state):
-                return False
-        return True
+        if mgr is None or not mgr.views:
+            return False
+        target_state = mgr.get(mgr.active)
+        if len(target_state.panes) != 1:
+            return False
+        if self._placeholder_handoff(source_mode, target_mode, target_state):
+            return False
+        return not self._analysis_view_is_uncomputed(target_mode, target_state)
 
     def _begin_cross_section_page_transition(self, source_mode, target_mode):
         if not self._should_begin_cross_section_page_transition(
@@ -3955,7 +3968,7 @@ class MainWindow(
             return signal, pane.rpm_source
         return (signal,)
 
-    def _refresh_analysis_candidates(self, section=None):
+    def _refresh_analysis_candidates(self, section=None, *, sync_fft_summary=True):
         """Rebuild analysis signal pickers from each section's active View.
 
         ``section`` given → only that section. ``None`` → every analysis
@@ -3984,7 +3997,7 @@ class MainWindow(
                 ctx.set_signal_candidates(sig_cands, selected=targets[0])
                 if sec == 'order':
                     ctx.set_rpm_candidates(list(sig_cands), selected=targets[1])
-        if section is None or section == 'fft':
+        if sync_fft_summary and section in (None, 'fft'):
             self._sync_fft_source_summary()
 
     def _update_combos(self):

@@ -1695,19 +1695,25 @@ class AnalysisSectionPage(QWidget):
         row = self._compare_row.layout()
         margins = row.contentsMargins()
         fixed = [*available, self.ultraview_separator, self.ultraview_entry]
+        active_width = self.tabbar.minimum_active_tab_width()
         required = (
-            self.tabbar.minimum_active_tab_width()
+            active_width
             + sum(max(widget.minimumSizeHint().width(), widget.sizeHint().width())
                   for widget in fixed)
             + len(fixed) * row.spacing() + margins.left() + margins.right()
         )
         compact = self._peer_host is not None and required > self._compare_row.width()
         for button, _action in self._compare_menu_actions:
-            button.setVisible(button in available and not compact)
-        self.btn_compare_options.setVisible(compact)
+            visible = button in available and not compact
+            if button.isVisible() != visible:
+                button.setVisible(visible)
+        if self.btn_compare_options.isVisible() != compact:
+            self.btn_compare_options.setVisible(compact)
         # Let the existing UltraView fitter see the active tab's real reserve,
         # so it can retire its text before the tab itself is squeezed away.
-        self.tabbar.setMinimumWidth(self.tabbar.minimum_active_tab_width() if compact else 0)
+        minimum = active_width if compact else 0
+        if self.tabbar.minimumWidth() != minimum:
+            self.tabbar.setMinimumWidth(minimum)
         row.activate()
         self.tabbar.refresh_fit()
 

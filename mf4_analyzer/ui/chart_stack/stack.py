@@ -1519,6 +1519,10 @@ class ChartStack(QWidget):
             layout = old_parent.layout()
             if layout is not None and layout.indexOf(bar) >= 0:
                 layout.removeWidget(bar)
+                # On first entry the card still reserves this row. Settle
+                # its canvas now, before the natural-paint fence starts
+                # watching for geometry changes during the transition.
+                layout.activate()
         bar.setParent(parent)
         bar.setVisible(True)
         self._configure_status_hint_bar(bar)

@@ -41,3 +41,38 @@ def transition_paint_facts(canvas):
     elif token is not None or controller.is_pending():
         facts["phase"] = "awaiting-paint"
     return facts
+
+
+def frame_metrics(times, frames, hz, *, noise=3, threshold=18):
+    """Screen recording triage on an aligned region, with one sample per refresh.
+
+    Only a sampling check. Review candidates against the original frames and
+    input trace (for example, intentional selection effects can also pulse).
+    Never infer that a sparse idle stream is a complete sequence.
+    """
+    import numpy as np
+
+    if len(times) != len(frames) or hz <= 0:
+        raise ValueError("Expected one timestamp per frame and a positive refresh rate")
+    if len(times) < 3:
+        return {"coverage": "UNVERIFIED"}
+    gaps = np.diff(times)
+    covered = np.all((gaps > 0) & (gaps <= 1.5 / hz))
+    source = frames[0].astype(np.int16)
+    target = frames[-1].astype(np.int16)
+    delta = np.abs(target - source).max(axis=-1)
+    static = delta <= noise
+    reached = np.zeros_like(static)
+    pulse = reverted = 0
+    for frame in frames[1:-1]:
+        old = np.abs(frame - source).max(axis=-1)
+        new = np.abs(frame - target).max(axis=-1)
+        pulse = max(pulse, int(np.count_nonzero(static & (old > threshold))))
+        reverted = max(reverted, int(np.count_nonzero(reached & (old <= noise))))
+        reached |= (delta > threshold) & (new <= noise)
+    return {
+        "coverage": "sampled" if covered else "UNVERIFIED",
+        "max_gap_ms": round(float(gaps.max()) * 1000, 3),
+        "pulse_pixels": pulse,
+        "reverted_pixels": reverted,
+    }

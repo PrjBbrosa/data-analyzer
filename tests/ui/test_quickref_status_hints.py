@@ -114,3 +114,25 @@ def test_quickref_bottom_hints_toggle_hides_and_persists(qapp, qtbot):
     )
     assert restored_quickref is not None
     assert restored_quickref.text() == "?"
+
+
+def test_switch_centers_status_controls_before_first_frame(qapp, qtbot):
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.resize(1450, 850)
+    window.show()
+    qtbot.waitExposed(window)
+    qapp.processEvents()
+
+    def anchors():
+        return tuple((child.y(), child.height()) for child in (
+            window._status_hint_bar, window._help_btn, window._update_btn,
+        ))
+
+    settled = anchors()
+    for mode in ("fft_time", "fft", "fft_time", "order", "frf", "time"):
+        window.toolbar._set_mode(mode)
+        # The backing store can flush before the queued LayoutRequest.
+        assert anchors() == settled, mode
+        qapp.processEvents()
+        assert anchors() == settled, mode

@@ -522,7 +522,7 @@ def test_uncomputed_fft_preview_switch_is_direct_terminal(
 def test_frf_and_heatmap_empty_switches_do_not_compute(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
-    """Empty FRF/heatmap switches may fade; they must not start compute."""
+    """Blank FRF/heatmap switches must not start compute."""
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
     submitted, computes, requests = _install_frf_compute_spies(monkeypatch, window)
     _pause_page_transition(window)
@@ -2482,6 +2482,7 @@ def _view_pin_keys(window, section, view_id):
 
 def _section_page(window, section):
     return {
+        "frf": window.chart_stack.page_frf,
         "fft": window.chart_stack.page_fft,
         "fft_time": window.chart_stack.page_fft_time,
         "order": window.chart_stack.page_order,
@@ -2766,3 +2767,197 @@ def test_split_and_programmatic_admission_skip_prepare(
 @pytest.mark.skip(reason="E0: acquisition cockpit is a separate window; Windows/macOS cockpit not in this offscreen matrix")
 def test_e0_acquisition_path_direct_terminal_runtime():
     raise AssertionError("acquisition runtime not in E0 offscreen matrix")
+
+
+@pytest.mark.parametrize("scenario", ["startup", "attached", "pending", "selected"])
+def test_placeholder_navigation_never_captures(
+    qtbot, qapp, loaded_csv, monkeypatch, scenario,
+):
+    """No fade for blank surfaces, including both directions of the MF4 case."""
+    if scenario == "startup":
+        window = MainWindow()
+        qtbot.addWidget(window)
+        window.show()
+        qtbot.waitExposed(window)
+    else:
+        window = _make_loaded_window(qtbot, qapp, loaded_csv)
+        fid = _fid(window)
+        for section, manager in window.analysis_managers.items():
+            state = manager.get(manager.active)
+            _attach_analysis_file(state, fid)
+            pane = state.panes[0]
+            if section == "fft_time" and scenario in ("pending", "selected"):
+                pane.sources = [(fid, "speed")]
+            if scenario == "selected":
+                if section == "order":
+                    pane.sources = [(fid, "torque")]
+                    pane.rpm_source = (fid, "speed")
+                if section == "frf":
+                    pane.input_source = (fid, "speed")
+                    pane.output_source = (fid, "torque")
+
+    begins, captures = _install_transition_spies(monkeypatch, window)
+    submitted, computes, requests = _install_frf_compute_spies(monkeypatch, window)
+    for source, target in _CROSS_SECTION_EDGES:
+        _ensure_section(qtbot, qapp, window, source)
+        window.toolbar._set_mode(target)
+        qapp.processEvents()
+        assert not captures and not begins, (scenario, source, target)
+        assert window.chart_stack.current_mode() == window.inspector.current_mode() == target
+        _assert_no_transition_residue(window)
+        if target == "time":
+            assert not window.canvas_time.has_plotted_result()
+        else:
+            canvas = _section_page(window, target).pane_canvas(0)
+            assert not canvas.has_result()
+            if target == "fft":
+                assert not canvas._time_curves
+            elif target == "fft_time" and scenario in ("pending", "selected"):
+                assert window.inspector.fft_time_ctx.current_signal() == (fid, "speed")
+            elif target == "order" and scenario == "selected":
+                assert window.inspector.order_ctx.current_signal() == (fid, "torque")
+            elif target == "frf" and scenario == "selected":
+                assert _frf_terminal(window)["input"] == (fid, "speed")
+                assert _frf_terminal(window)["output"] == (fid, "torque")
+    assert submitted == computes == requests == []
+
+
+def test_placeholder_view_switches_are_direct_on_all_pages(
+    qtbot, qapp, loaded_csv, monkeypatch,
+):
+    window = _make_loaded_window(qtbot, qapp, loaded_csv)
+    begins, captures = _install_transition_spies(monkeypatch, window)
+    for section in _SECTIONS:
+        _pause_page_transition(window)
+        _ensure_section(qtbot, qapp, window, section)
+        if section == "time":
+            _new_time_view(qtbot, qapp, window)
+            tabbar = window.view_tabbar
+            manager = window.view_manager
+        else:
+            window._on_analysis_new(section)
+            qapp.processEvents()
+            tabbar = _section_page(window, section).tabbar
+            manager = window.analysis_managers[section]
+        _resume_page_transition(window)
+        begins.clear()
+        captures.clear()
+        assert manager.active == 1
+        for idx in (0, 1):
+            tabbar.switch_requested.emit(idx)
+            qapp.processEvents()
+            assert not captures and not begins, (section, idx)
+            assert manager.active == idx
+            _assert_no_transition_residue(window)
+
+
+@pytest.mark.parametrize("during_fade", [False, True])
+def test_preview_departure_still_fades_and_blank_redirect_drops_cover(
+    qtbot, qapp, loaded_csv, monkeypatch, during_fade,
+):
+    from mf4_analyzer.ui.chart_stack import page_transition
+
+    monkeypatch.setattr(page_transition, "monotonic", lambda: 10.0)
+    window = _make_loaded_window(qtbot, qapp, loaded_csv)
+    _, canvas = _fft_preview_and_empty_views(qtbot, qapp, window)
+    page = window.chart_stack.page_fft
+    window._on_analysis_new("fft")
+    qapp.processEvents()
+    page.tabbar.switch_requested.emit(0)
+    qapp.processEvents()
+    assert not canvas.has_result() and canvas._time_curves
+    _resume_page_transition(window)
+    begins, captures = _install_transition_spies(monkeypatch, window)
+    page.tabbar.switch_requested.emit(1)
+    assert len(begins) == len(captures) == 1
+    controller = window.chart_stack.page_transition()
+    assert controller.image_bytes() > 0
+    assert not canvas.has_result() and not canvas._time_curves
+    if during_fade:
+        qtbot.waitUntil(controller.is_active)
+    else:
+        assert controller.input_state() == "pending"
+    before = len(captures)
+    page.tabbar.switch_requested.emit(2)
+    assert len(begins) == 1 and len(captures) == before
+    _assert_no_transition_residue(window)
+    qapp.processEvents()
+    assert window.analysis_managers["fft"].active == 2
+    _assert_no_transition_residue(window)
+
+
+@pytest.mark.parametrize("plotted", _SECTIONS)
+def test_mixed_navigation_keeps_real_content_handoffs(
+    qtbot, qapp, loaded_csv, monkeypatch, plotted,
+):
+    """Each plotted page visits and returns from its four empty peers."""
+    window = _make_loaded_window(qtbot, qapp, loaded_csv)
+    _pause_page_transition(window)
+    _ensure_section(qtbot, qapp, window, plotted)
+    if plotted == "time":
+        _set_checked(window, "speed")
+        window.plot_time()
+        window._capture_current_view()
+        canvas = window.canvas_time
+    else:
+        _seed_active_analysis_attachments(window)
+        manager = window.analysis_managers[plotted]
+        state = manager.get(manager.active)
+        if plotted == "frf":
+            state.params.update(window.inspector.frf_ctx.current_params())
+            _seed_frf_view_cache(window, state, _fid(window))
+        else:
+            _seed_section_view_cache(window, plotted, state, _fid(window))
+        window._render_analysis_view_from_cache(plotted, state)
+        canvas = _section_page(window, plotted).pane_canvas(0)
+    qapp.processEvents()
+    assert canvas.has_plotted_result()
+
+    _resume_page_transition(window)
+    begins, captures = _install_transition_spies(monkeypatch, window)
+    submitted, computes, requests = _install_frf_compute_spies(monkeypatch, window)
+    _, started, cancelled, finished = _connect_transition_lifecycle(window)
+    for empty in _SECTIONS:
+        if empty == plotted:
+            continue
+        for target in (empty, plotted):
+            begins.clear()
+            captures.clear()
+            started.clear()
+            finished.clear()
+            getattr(window.toolbar, f"btn_mode_{target}").click()
+            _wait_idle(qtbot, window)
+            assert window.chart_stack.current_mode() == target
+            assert len(begins) == 1 and begins[0]["token"] is not None
+            assert not cancelled, (target, cancelled)
+            assert started and finished and captures
+            visible = (window.canvas_time if target == "time"
+                       else _section_page(window, target).pane_canvas(0))
+            assert visible.has_plotted_result() == (target == plotted)
+            _assert_no_transition_residue(window)
+    assert submitted == computes == requests == []
+
+
+def test_unbound_analysis_handoff_does_not_prepare_signals(
+    qtbot, qapp, loaded_csv, monkeypatch,
+):
+    window = _make_loaded_window(qtbot, qapp, loaded_csv)
+    fid = _fid(window)
+
+    def unexpected_key(*args, **kwargs):
+        pytest.fail("Placeholder admission should not prepare signal-dependent keys")
+
+    monkeypatch.setattr(window, "_analysis_cache_key_for_view_source", unexpected_key)
+    for section in ("fft_time", "order", "frf"):
+        window.chart_stack.ensure_analysis_page_ready(section)
+        manager = window.analysis_managers[section]
+        state = manager.get(manager.active)
+        _attach_analysis_file(state, fid)
+        pane = state.panes[0]
+        if section == "frf":
+            pane.input_source = (fid, "speed")
+        else:
+            pane.sources = [(fid, "torque")]
+        if section == "order":
+            state.params["rpm_mode"] = "manual"
+        assert not window._should_begin_cross_section_page_transition("time", section)
