@@ -1479,6 +1479,40 @@ _EDITS = {
 }
 
 
+@pytest.mark.parametrize("mode", ["线性平均", "峰值保持"])
+@pytest.mark.parametrize("nfft", [256, None])
+def test_resume_rejects_fft_computed_with_legacy_one_percent_overlap(
+    tmp_path, monkeypatch, mode, nfft,
+):
+    from mf4_analyzer import batch_compute
+    from mf4_analyzer.batch_manifest import load_batch_manifest
+    from mf4_analyzer.signal.analysis_defaults import normalize_overlap_fraction
+
+    preset = _resume_preset("fft", "torque", params={
+        "avg_mode": mode, "avg_overlap": 1, "nfft": nfft,
+    })
+    source = _edited_source(tmp_path / "a.csv", [])
+
+    def run(manifest=None):
+        result = BatchRunner({"f": source}).run(
+            preset, tmp_path / "out", resume_manifest=manifest,
+        )
+        (item,) = result.items
+        return item, load_batch_manifest(result.manifest_path)
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(batch_compute, "average_overlap_fraction", normalize_overlap_fraction)
+        old, manifest = run()
+    assert old.effective_params["overlap"] == 0.95
+    current, updated = run(manifest)
+    assert current.status == "done", current.message
+    assert current.effective_params["overlap"] == 0.01
+    assert Path(current.data_path).read_bytes() != Path(old.data_path).read_bytes()
+    assert run(updated)[0].status == "resumed"
+    del manifest["entries"][0]["effective_facts"]["overlap"]
+    assert run(manifest)[0].status == "done"
+
+
 @pytest.mark.parametrize("method", ["fft", "time"])
 @pytest.mark.parametrize("edit", list(_EDITS))
 def test_resume_recomputes_a_derived_channel_whose_parameter_changed(tmp_path, edit, method):

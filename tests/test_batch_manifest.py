@@ -1312,6 +1312,15 @@ def test_find_resumable_group_rejects_one_stale_auto_nfft_member(tmp_path):
         **kwargs,
     ) is group
 
+    fft_kwargs = dict(kwargs, method="fft", requested_params={
+        **_SEGMENTED_AUTO_PARAMS, "avg_overlap": 1,
+    })
+    current_a["effective_facts"]["overlap"] = 0.01
+    stale_b["effective_facts"]["overlap"] = 0.95
+    assert find_resumable_group(manifest, **fft_kwargs) is None
+    stale_b["effective_facts"]["overlap"] = 0.01
+    assert find_resumable_group(manifest, **fft_kwargs) is group
+
     assert find_resumable_group(
         dict(_manifest([current_a, stale_b]), render_groups=[group]),
         recipe_fingerprint="recipe-1",

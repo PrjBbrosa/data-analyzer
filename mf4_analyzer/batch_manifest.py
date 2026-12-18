@@ -18,7 +18,7 @@ from .app_meta import APP_VERSION
 from .batch_output import atomic_write
 from .io.can_binding import valid_dbc_sha256
 from .io.channel_frame import frame_get_column
-from .signal.analysis_defaults import AUTO_NFFT_POLICY_VERSION
+from .signal.analysis_defaults import AUTO_NFFT_POLICY_VERSION, average_overlap_fraction
 
 
 logger = logging.getLogger(__name__)
@@ -752,17 +752,13 @@ def _recipe_requires_auto_nfft_policy(requested_params, *, method=None) -> bool:
     return False
 
 
-def _entry_nfft_policy_version(entry):
+def _entry_effective_facts(entry):
     if not isinstance(entry, Mapping):
-        return None
+        return {}
     facts = entry.get("effective_facts")
     if not isinstance(facts, Mapping):
         facts = entry.get("effective_params")
-    if not isinstance(facts, Mapping):
-        return None
-    if "nfft_policy_version" not in facts:
-        return None
-    return facts["nfft_policy_version"]
+    return facts if isinstance(facts, Mapping) else {}
 
 
 def auto_nfft_policy_is_current(
@@ -779,10 +775,27 @@ def auto_nfft_policy_is_current(
         requested_params, method=method,
     ):
         return True
-    version = _entry_nfft_policy_version(entry)
+    version = _entry_effective_facts(entry).get("nfft_policy_version")
     if isinstance(version, bool) or not isinstance(version, int):
         return False
     return version == AUTO_NFFT_POLICY_VERSION
+
+
+def _analysis_facts_match(entry, *, requested_params, method):
+    if not auto_nfft_policy_is_current(
+        entry, requested_params=requested_params, method=method,
+    ):
+        return False
+    if (method != "fft" or not isinstance(requested_params, Mapping)
+            or str(requested_params.get("avg_mode")) not in _SEGMENTED_FFT_AVG_MODES):
+        return True
+    # Older builds computed 95% for an unchanged 1% recipe fingerprint.
+    # Require positive proof for that case, even with a fixed NFFT.
+    expected = average_overlap_fraction(requested_params.get("avg_overlap", 50))
+    facts = _entry_effective_facts(entry)
+    if "overlap" not in facts:
+        return expected != 0.01
+    return type(facts["overlap"]) in (int, float) and facts["overlap"] == expected
 
 
 def find_resumable_entry(
@@ -827,7 +840,7 @@ def find_resumable_entry(
             for kind, fmt in required_artifacts.items()
         ):
             continue
-        if not auto_nfft_policy_is_current(
+        if not _analysis_facts_match(
             entry, requested_params=requested_params, method=method,
         ):
             continue
@@ -885,7 +898,7 @@ def find_resumable_group(
             ) or not task_evidence_matches(previous_source, current.source):
                 return None
             member_entry = entries_by_task.get(current.task_id)
-            if not auto_nfft_policy_is_current(
+            if not _analysis_facts_match(
                 member_entry if member_entry is not None else {},
                 requested_params=requested_params,
                 method=method,
