@@ -198,3 +198,21 @@ def test_window_writes_outputs_marks_pending_and_shows_pair_status(frf_win, qtbo
     canvas = win.chart_stack.page_frf.pane_canvas(0)
     assert canvas.overlay_status()[0].startswith("上次结果")
     assert canvas.pair_outputs() == (H_HALF, H_2F, H_DELAY)   # old labels kept
+
+
+def test_siso_badge_names_per_pair_siso_for_several_outputs(ctx, monkeypatch, qtbot):
+    """T8: the header badge says "逐对 SISO × N", never a multi-input model."""
+    from PyQt5.QtWidgets import QLabel
+
+    badge = ctx.findChild(QLabel, "frfSisoBadge")
+    assert badge.text() == "SISO"
+    _pick(ctx, monkeypatch, [X, Y, Z])
+    qtbot.wait(10)
+    assert badge.text() == "逐对 SISO × 3"
+    assert "不做多输入" in badge.toolTip()
+    # The longer text fits next to the header title at the Inspector width.
+    title = badge.parentWidget().findChild(QLabel, "inspectorGroupTitle")
+    assert badge.width() >= badge.sizeHint().width()
+    assert title.geometry().right() < badge.geometry().left()
+    _pick(ctx, monkeypatch, [X])
+    assert badge.text() == "SISO"

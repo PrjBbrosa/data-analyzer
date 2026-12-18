@@ -52,6 +52,11 @@ _FACTS_STALE_PREFIX = "（已过期）参数已改动，以下为上一次计算
 _PRESERVE_CANDIDATE_SELECTION = object()
 
 
+_SISO_BADGE_TOOLTIP = "单输入单输出：一个输入、一个输出，估计 H1/H2 与相干性"
+_SISO_BADGE_MULTI_TOOLTIP = (
+    "逐对 SISO：{count} 个输出各自与同一输入单独估计 H1/H2 与相干性，"
+    "结果叠加显示；不做多输入辨识，也不对多个响应求平均"
+)
 _FRF_TOOLTIPS = {
     "input": "系统激励输入 x(t)。输入与输出必须来自同一逻辑来源，并共享真实时间轴。",
     "output": "系统响应输出 y(t)。FRF 表示输出相对输入的传递特性。",
@@ -142,6 +147,8 @@ class FrfContextual(QWidget):
         mapping_layout.setSpacing(5)
         siso = QLabel("SISO", mapping_card)
         siso.setObjectName("frfSisoBadge")
+        siso.setToolTip(_SISO_BADGE_TOOLTIP)
+        self.lbl_siso = siso
         # Lead with the signal-flow model so FRF's input/output relationship
         # is visible before any field; the redundant outer heading is gone.
         mapping_layout.addWidget(self._make_system_flow(mapping_card))
@@ -806,6 +813,13 @@ class FrfContextual(QWidget):
         self.btn_swap.setToolTip(_FRF_TOOLTIPS["swap_multi" if multi else "swap"])
         count = len(self._outputs) if multi else 0
         self.btn_compute.setText(f"计算频响 · {count} 对" if count else "计算频响")
+        # Several outputs are N separate SISO estimates against one input --
+        # never a multi-input identification (spec S0 boundary).
+        self.lbl_siso.setText(f"逐对 SISO × {count}" if count else "SISO")
+        self.lbl_siso.setToolTip(
+            _SISO_BADGE_MULTI_TOOLTIP.format(count=count) if count
+            else _SISO_BADGE_TOOLTIP
+        )
 
     def unit_issue(self) -> tuple[str, str]:
         """Multi-output unit check: ``("conflict"|"unknown"|"", message)``."""
