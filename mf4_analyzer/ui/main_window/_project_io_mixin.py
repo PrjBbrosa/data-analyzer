@@ -1011,6 +1011,9 @@ class ProjectIOMixin:
         return self._save_project_from_ui(Path(fp))
 
     def _save_project_from_ui(self, path):
+        path = self._project_save_target_after_format_check(Path(path))
+        if path is None:
+            return False
         try:
             return bool(self.save_project(path))
         except OSError:
@@ -1021,6 +1024,86 @@ class ProjectIOMixin:
             logger.exception("Unable to serialize project %s", path)
             QMessageBox.warning(self, "工程未保存", "无法保存当前工程数据。请保留窗口并查看诊断日志。")
             return False
+
+    def _project_save_target_after_format_check(self, path):
+        """Where a user save may write, after the format-9 notice (spec S9).
+
+        A pane with several FRF outputs is written as project format 9, which
+        older TraceLab versions refuse to open.  The first time that format
+        would land on ``path`` (a new file, or one an older version can still
+        open) the user chooses: write the new format, save a copy and keep
+        the old file, or cancel.  ``None`` means nothing is written and the
+        dirty state stays as it is.  Programmatic ``save_project`` callers
+        never see this question.
+        """
+        from .. import project_io as pio
+        from ..analysis_view_state import analysis_payload_has_multi_output
+
+        if not analysis_payload_has_multi_output(self._analysis_views_payload()):
+            return path
+        existing = pio.read_project_schema_version(path)
+        if existing is not None and existing >= pio.FRF_MULTI_OUTPUT_SCHEMA_VERSION:
+            return path
+        choice = self._confirm_multi_output_project_save(path, existing)
+        if choice == "save":
+            return path
+        if choice == "copy":
+            copy = self._choose_project_copy_path(path)
+            return None if copy is None else Path(copy)
+        return None
+
+    def _confirm_multi_output_project_save(self, path, existing_schema):
+        """Ask before the first format-9 write: ``"save" | "copy" | "cancel"``.
+
+        Tests monkeypatch this seam.  Default button is Cancel.
+        """
+        box = QMessageBox(self)
+        box.setWindowTitle("工程格式将升级")
+        box.setIcon(QMessageBox.Warning)
+        box.setText(
+            "当前工程含有多个输出叠加的频响窗格，将以新工程格式（9）保存。"
+            "旧版本 TraceLab 无法打开该格式的工程。"
+        )
+        if existing_schema is not None:
+            box.setInformativeText(
+                f"“{Path(path).name}”目前是旧版本也能打开的格式。"
+                "如需保留给旧版本使用，请选择“另存副本”，原文件不会被改动。"
+            )
+            save_btn = box.addButton("覆盖为新格式", QMessageBox.AcceptRole)
+            copy_btn = box.addButton("另存副本…", QMessageBox.ActionRole)
+        else:
+            box.setInformativeText("单输出频响的工程仍按原格式保存。")
+            save_btn = box.addButton("按新格式保存", QMessageBox.AcceptRole)
+            copy_btn = None
+        cancel = box.addButton("取消", QMessageBox.RejectRole)
+        box.setDefaultButton(cancel)
+        fit_message_box_buttons_to_text(box)
+        box.exec_()
+        clicked = box.clickedButton()
+        if clicked is save_btn:
+            return "save"
+        if copy_btn is not None and clicked is copy_btn:
+            return "copy"
+        return "cancel"
+
+    def _choose_project_copy_path(self, current):
+        """Pick the copy's path (test seam); ``None`` when the user cancels."""
+        stem = Path(current)
+        suggestion = str(stem.with_name(f"{stem.stem}-多输出{stem.suffix or '.tlproj'}"))
+        fp, _ = QFileDialog.getSaveFileName(
+            self, "另存副本（新格式）", suggestion, "TraceLab 项目 (*.tlproj)",
+        )
+        if not fp:
+            return None
+        if not fp.lower().endswith(".tlproj"):
+            fp = fp + ".tlproj"
+        if Path(fp).resolve() == Path(current).resolve():
+            # Choosing the same file is not a copy; the old file would be lost.
+            QMessageBox.information(
+                self, "未另存副本", "副本需要与原工程不同的文件名，原工程未被改动。",
+            )
+            return None
+        return Path(fp)
 
     def _confirm_degraded_project_save(self, health):
         """Confirm overwrite/save-as after a degraded project restore.

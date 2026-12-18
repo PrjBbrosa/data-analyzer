@@ -320,6 +320,26 @@ def _payload_schema(doc: ProjectDocument) -> int:
     return SCHEMA_VERSION
 
 
+def read_project_schema_version(path) -> int | None:
+    """Schema version of the project file already at ``path``, else ``None``.
+
+    Used before a save to tell whether writing a higher format would change
+    who can open that file.  A missing or unreadable file reads as ``None``
+    (nothing an older program could open is being replaced).
+    """
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    version = raw.get("schema_version", 1)
+    try:
+        return int(version)
+    except (TypeError, ValueError):
+        return None
+
+
 def project_document_to_payload(doc: ProjectDocument) -> dict:
     """Qt-free JSON object written by :func:`save_project_to_json`.
 
