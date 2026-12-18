@@ -423,6 +423,8 @@ class MainWindow(
             ),
             parent=self,
         )
+        from .heatmap_multichannel import HeatmapMultichannelController
+        self._heatmap_multi = HeatmapMultichannelController(self, parent=self)
         from .ultraview_coordinator import UltraViewCoordinator
         self._ultraview = UltraViewCoordinator(self, parent=self)
         from .wwt_import_coordinator import WwtImportCoordinator

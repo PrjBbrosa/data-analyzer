@@ -698,6 +698,43 @@ class ViewManager(QObject):
                 self.set_active(target)
         return indexes
 
+    def append_states_atomic(self, states, *, validate=None) -> list[int] | None:
+        """Append fully built ``states`` as one transaction; ``None`` on refusal.
+
+        Unlike :meth:`insert_states` this never truncates, never reuses a
+        blank View and never activates: the whole group is checked first
+        (capacity, ``view_id`` uniqueness, object identity and the optional
+        ``validate(state) -> errors``) and either every state is appended in
+        order with exactly one ``views_changed`` or nothing changes at all --
+        list, active index, split pairs and signal count.  Activation is the
+        caller's job (platform-safe timing, by ``view_id``).
+        """
+        incoming = list(states or ())
+        if not incoming:
+            return []
+        if len(self.views) + len(incoming) > self.max_views:
+            return None
+        existing_ids = {str(getattr(view, "view_id", "")) for view in self.views}
+        ids = [str(getattr(state, "view_id", "") or "") for state in incoming]
+        if (
+            any(not view_id for view_id in ids)
+            or len(set(ids)) != len(ids)
+            or existing_ids.intersection(ids)
+        ):
+            return None
+        if len({id(state) for state in incoming}) != len(incoming) or any(
+            state is view for state in incoming for view in self.views
+        ):
+            return None
+        if validate is not None:
+            for state in incoming:
+                if validate(state):
+                    return None
+        start = len(self.views)
+        self.views.extend(incoming)
+        self.views_changed.emit()
+        return list(range(start, start + len(incoming)))
+
     def new_view(self, *, activate: bool = True) -> int:
         """Append a fresh View and, normally, make it active.
 
