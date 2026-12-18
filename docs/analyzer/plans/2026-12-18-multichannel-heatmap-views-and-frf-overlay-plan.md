@@ -24,6 +24,8 @@
 - [ ] 频响用固定随机种子的宽带输入 F，响应 2F、0.5F 及故意不合规的一对。各对至少两个完整段，H1、H2 分别检查有效频点幅值、零相位和相干性 1。另设延迟响应、零能量区、异频率网格与不同覆盖范围。独立验证相位方向和缺失掩码。
 - [ ] 保留当前真实按钮单算结果作对照。相同执行路径要求形状、dtype、轴、有限性掩码、有效参数与警告一致；同算法同输入优先逐值相等。浮点比较需按既有数值测试和精度说明容差，不能用过宽容差吞掉错位。相位按既有展开/包裹策略比较。先写能区分缺失能力的失败测试，禁止仅检查新增方法存在。
 
+> 实测说明（T0 执行，2026-12-18）：夹具在 `tests/_helpers/multichannel_fixtures.py`，数值基准在 `tests/test_multichannel_single_compute_baseline.py`（纯算法，预期值来自构造），按钮单算对照在 `tests/ui/test_multichannel_single_compute_gui_baseline.py`（`single_compute_fft_time` / `single_compute_order` / `single_compute_frf` 直接跑生产 job builder，与直接调用算法逐值相等）。两条发现供 T3 使用：① 阶次 Inspector 只有一个 Fs 字段，按钮路径靠选信号时 `order_ctx.set_fs(fd.fs)` 重设，`_order_analysis_axis` 以该字段为准；多目标批量必须逐目标取自身来源的 Fs，不能复用该字段（4096 Hz 信号用默认 1000 Hz 会得到 97 帧而非 23 帧的错误时间轴）。② 转速通道必须覆盖信号末样本，现行规则不做端点保持，“完整覆盖”夹具因此把 100 Hz 转速时钟包含到 12.00 s。“末端少 1 秒”版本在单算路径下直接拒绝（返回 None）。
+
 基线选用 `tests/test_spectrogram.py`、`tests/signal/test_order_cot.py`、`tests/ui/test_order_multirate_rpm.py`、`tests/test_frf.py`、`tests/test_frf_scipy_parity.py` 和各入口相关测试。下面的验证清单是按改动选用的集合，同一快照已通过的检查不重复运行。
 
 ## T1 · 逐项准备、资源准入与取消（S7、S8）
