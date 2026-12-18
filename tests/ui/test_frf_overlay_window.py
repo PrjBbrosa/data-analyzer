@@ -140,3 +140,19 @@ def test_legend_actions_persist_display_preferences_without_computing(frf_win, q
     win._render_frf_view_from_cache(state)
     assert canvas.focus_output() == H_HALF
     assert canvas.hidden_outputs() == (H_DELAY,)
+
+
+def test_live_cursor_facts_reach_the_stack_with_every_visible_pair(frf_win, qtbot):
+    win, state = frf_win
+    _select(win, state, GROUP)
+    _compute(win, qtbot)
+    canvas = win.chart_stack.page_frf.pane_canvas(0)
+    canvas.set_cursor_mode("single")
+    canvas.set_cursor_frequency(50.0)
+
+    cached = win.chart_stack._cursor_rows_by_canvas[canvas]
+    facts = cached[2]
+    assert [reading.output_key for reading in facts.pairs] == list(GROUP)
+    canvas._legend.visibility_toggled.emit(H_DELAY, False)
+    facts = win.chart_stack._cursor_rows_by_canvas[canvas][2]
+    assert [reading.output_key for reading in facts.pairs] == [H_2F, H_HALF]

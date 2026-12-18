@@ -61,12 +61,14 @@ from mf4_analyzer.ui.cursor_display_model import (
     FrfCursorPoint,
     FrfCursorSample,
     FrfLiveCursorFacts,
+    FrfPairCursorReading,
     PinnedCursorSample,
 )
 from mf4_analyzer.ui.view_overlay_state import normalize_cursor_placement
 from mf4_analyzer.ui.pinned_cursor_state import PinnedCursorBinding
 from mf4_analyzer.ui.frf_overlay_model import (
     FrfPairEntry,
+    nearest_valid_index,
     normalize_key,
     normalize_pair,
     validate_frf_entries,
@@ -1814,6 +1816,22 @@ class PgFrfCanvas(QWidget):
             return f"1/{input_unit}"
         return "ratio"
 
+    def _pair_magnitude_unit_suffix(self, context) -> str:
+        """``_magnitude_unit_suffix`` for one pair's own units."""
+        if str(self._display_params.get("magnitude_scale")).lower() == "db":
+            return " dB"
+        output_unit = str(context.get("output_unit") or "").strip()
+        input_unit = str(context.get("input_unit") or "").strip()
+        if output_unit and input_unit:
+            unit = "1" if output_unit == input_unit else f"{output_unit}/{input_unit}"
+        elif output_unit:
+            unit = output_unit
+        elif input_unit:
+            unit = f"1/{input_unit}"
+        else:
+            unit = "ratio"
+        return "" if unit in ("ratio", "1") else f" {unit}"
+
     def _magnitude_unit_suffix(self) -> str:
         """Return the unit written after the cursor's ``|H|`` value.
 
@@ -2516,6 +2534,64 @@ class PgFrfCanvas(QWidget):
             coherence=self._optional_finite(self._draw_coherence[index]),
         )
 
+    def _draw_point_at(self, draw, index) -> FrfCursorPoint | None:
+        if index is None:
+            return None
+        frequency = self._optional_finite(draw.frequencies[index])
+        if frequency is None:
+            return None
+        return FrfCursorPoint(
+            frequency_hz=frequency,
+            magnitude=self._optional_finite(draw.magnitude[index]),
+            phase_deg=self._optional_finite(draw.phase[index]),
+            coherence=self._optional_finite(draw.coherence[index]),
+        )
+
+    def _pair_reading_point(self, draw, hz, focus_point):
+        """One pair at the reference Hz: the focus keeps its snapped point."""
+        if draw.output == self._focus_output:
+            return focus_point
+        index = nearest_valid_index(draw.frequencies, draw.valid_mask(), hz)
+        return self._draw_point_at(draw, index)
+
+    def pair_cursor_readings(self, a_hz, b_hz=None) -> tuple:
+        """Every visible pair's reading at the focus pair's physical Hz.
+
+        Pure lookup on the drawn arrays: no FRF math runs, so a focus or
+        visibility change only re-reads.  ``()`` outside overlay mode.
+        """
+        if not self._overlay:
+            return ()
+        focus_a = self._frf_point_at_index(self._nearest_frequency_index_or_none(a_hz))
+        if focus_a is None:
+            return ()
+        reference_a = focus_a.frequency_hz
+        focus_b = reference_b = None
+        if b_hz is not None:
+            focus_b = self._frf_point_at_index(self._nearest_frequency_index_or_none(b_hz))
+            if focus_b is None:
+                return ()
+            reference_b = focus_b.frequency_hz
+        readings = []
+        for draw in self._visible_draws():
+            readings.append(FrfPairCursorReading(
+                output_key=draw.output,
+                label=draw.label or str(draw.output[1]),
+                color=draw.color,
+                focus=draw.output == self._focus_output,
+                magnitude_unit=self._pair_magnitude_unit_suffix(draw.context),
+                point=self._pair_reading_point(draw, reference_a, focus_a),
+                b=(
+                    None if reference_b is None
+                    else self._pair_reading_point(draw, reference_b, focus_b)
+                ),
+            ))
+        return tuple(readings)
+
+    def _nearest_frequency_index_or_none(self, hz):
+        query = self._optional_finite(hz)
+        return None if query is None else self._nearest_frequency_index(query)
+
     def _frf_sample_from_index(self, index) -> FrfCursorSample | None:
         point = self._frf_point_at_index(index)
         if point is None:
@@ -2633,9 +2709,10 @@ class PgFrfCanvas(QWidget):
             f"coherence={self._format_frf_qty(sample.coherence, '.4g')}"
         )
         self.cursor_info.emit(text)
-        self.frf_cursor_facts.emit(
-            FrfLiveCursorFacts(mode="single", sample=sample)
-        )
+        self.frf_cursor_facts.emit(FrfLiveCursorFacts(
+            mode="single", sample=sample,
+            pairs=self.pair_cursor_readings(sample.frequency_hz),
+        ))
         return text
 
     def _format_dual_sample(self, prefix, index) -> str:
@@ -2729,9 +2806,10 @@ class PgFrfCanvas(QWidget):
             f"{self._format_dual_sample('B', b_index)}<br>"
             f"{self._format_dual_delta(a_index, b_index)}"
         )
-        self.frf_cursor_facts.emit(
-            FrfLiveCursorFacts(mode="dual", sample=sample)
-        )
+        self.frf_cursor_facts.emit(FrfLiveCursorFacts(
+            mode="dual", sample=sample,
+            pairs=self.pair_cursor_readings(sample.a.frequency_hz, sample.b.frequency_hz),
+        ))
         return primary
 
     def cursor_mode(self) -> str:

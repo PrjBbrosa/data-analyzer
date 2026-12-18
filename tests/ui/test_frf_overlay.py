@@ -361,3 +361,133 @@ def test_nearest_valid_index_never_clamps_or_crosses_invalid_bins():
     assert nearest_valid_index(grid, valid, 14.6) is None   # beyond coverage
     assert nearest_valid_index(grid, valid, 9.4) is None
     assert nearest_valid_index(grid, valid, float("nan")) is None
+
+
+# -- cursor: the current output's Hz is the reference (spec S6.3) ------------
+
+
+_LINEAR = {"frequency_scale": "linear", "magnitude_scale": "linear"}
+
+
+def _cursor_pairs():
+    focus_grid = np.arange(0.0, 101.0)                 # 1 Hz, 0..100
+    other_grid = np.arange(0.0, 41.0) * 2.5 + 0.25     # 2.5 Hz, 0.25..100.25
+    narrow_grid = np.arange(20.0, 41.0)                # covers 20..40 Hz only
+    invalid = np.zeros(other_grid.size, dtype=bool)
+    invalid[20:23] = True                              # 50.25..55.25 Hz invalid
+    return [
+        _entry(OUT_X, _flat(focus_grid, 2.0), 0),
+        _entry(OUT_Y, _flat(other_grid, 4.0, invalid=invalid), 1),
+        _entry(OUT_Z, _flat(narrow_grid, 8.0), 2),
+    ]
+
+
+def _last_facts(canvas):
+    seen = []
+    canvas.frf_cursor_facts.connect(seen.append)
+    return seen
+
+
+def test_single_cursor_reads_each_pair_on_its_own_grid(canvas):
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    canvas.set_cursor_mode("single")
+    seen = _last_facts(canvas)
+
+    canvas.set_cursor_frequency(30.2)
+
+    facts = seen[-1]
+    assert facts.sample.frequency_hz == 30.0          # snapped on the focus grid
+    by_key = {reading.output_key: reading for reading in facts.pairs}
+    assert [r.output_key for r in facts.pairs] == [OUT_X, OUT_Y, OUT_Z]
+    assert by_key[OUT_X].focus and by_key[OUT_X].point.frequency_hz == 30.0
+    # Nearest bin on Y's own grid, with its actual frequency.
+    assert by_key[OUT_Y].point.frequency_hz == pytest.approx(30.25)
+    assert by_key[OUT_Y].point.magnitude == pytest.approx(4.0)
+    assert by_key[OUT_Z].point.frequency_hz == 30.0
+
+    canvas.set_cursor_frequency(52.0)                 # Y is invalid there
+    by_key = {reading.output_key: reading for reading in seen[-1].pairs}
+    assert by_key[OUT_Y].point is None                # "—", no jump to a neighbour
+    assert by_key[OUT_Z].point is None                # outside Z coverage, no clamp
+    assert by_key[OUT_X].point.frequency_hz == 52.0
+
+
+def test_dual_cursor_delta_is_per_pair_and_absent_when_one_side_is_missing(canvas):
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    canvas.set_cursor_mode("dual")
+    seen = _last_facts(canvas)
+
+    canvas.set_dual_cursor_frequencies(25.0, 60.0)
+
+    by_key = {reading.output_key: reading for reading in seen[-1].pairs}
+    x = by_key[OUT_X]
+    assert x.delta_frequency_hz == pytest.approx(35.0)
+    assert x.delta_magnitude == pytest.approx(0.0)
+    z = by_key[OUT_Z]
+    assert z.point is not None and z.b is None        # B outside Z coverage
+    assert z.delta_magnitude is None and z.delta_frequency_hz is None
+    y = by_key[OUT_Y]
+    assert y.point.frequency_hz == pytest.approx(25.25)
+    assert y.b.frequency_hz == pytest.approx(60.25)
+
+
+def test_hidden_pairs_are_not_read_and_focus_change_only_rereads(canvas, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import frf_canvas
+
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    canvas.set_cursor_mode("single")
+    seen = _last_facts(canvas)
+    canvas.set_cursor_frequency(30.0)
+    canvas.set_output_visible(OUT_Z, False)
+    assert [r.output_key for r in seen[-1].pairs] == [OUT_X, OUT_Y]
+
+    def _forbidden(*_args, **_kwargs):
+        raise AssertionError("focus change must not recompute FRF data")
+
+    monkeypatch.setattr(frf_canvas, "magnitude_db", _forbidden)
+    monkeypatch.setattr(frf_canvas, "magnitude_linear", _forbidden)
+    monkeypatch.setattr(frf_canvas, "phase_wrapped_deg", _forbidden)
+    canvas.set_focus_output(OUT_Y)
+
+    facts = seen[-1]
+    assert facts.sample.frequency_hz == pytest.approx(30.25)   # Y's grid now
+    by_key = {reading.output_key: reading for reading in facts.pairs}
+    assert by_key[OUT_Y].focus
+    assert by_key[OUT_X].point.frequency_hz == 30.0
+
+
+def test_full_and_compact_readouts_project_the_same_pair_facts(canvas):
+    from mf4_analyzer.ui.chart_stack.cursor_display import build_frf_cursor_presentation
+
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    canvas.set_cursor_mode("dual")
+    seen = _last_facts(canvas)
+    canvas.set_dual_cursor_frequencies(25.0, 60.0)
+    facts = seen[-1]
+
+    full = build_frf_cursor_presentation(facts.sample, mini=False, pairs=facts.pairs)
+    assert [block.identity[1:] for block in full.blocks] == [OUT_X, OUT_Y, OUT_Z]
+    assert full.branch_header == "指标"
+    z_block = full.blocks[2]
+    magnitude_row = z_block.table_rows[0]
+    assert magnitude_row.metric_texts == ("8", "—", "—")      # no Δ without B
+    assert "B — Hz" in z_block.qualified_label or "B —" in z_block.qualified_label
+    assert "A 25.25 · B 60.25 Hz" in full.blocks[1].qualified_label
+    from mf4_analyzer.ui.chart_stack.cursor_display import render_cursor_presentation
+    from mf4_analyzer.ui.chart_stack.cursor_table_layout import choose_table_layout
+
+    plan = choose_table_layout(
+        content_width=600, value_envelope_width=60,
+        field_labels=("A", "B", "Δ"), field_label_widths=(10, 10, 10),
+        branch_width=60,
+    )
+    html = render_cursor_presentation(full, layout_plan=plan)
+    assert "指标" in html and "方向" not in html
+
+    compact = build_frf_cursor_presentation(facts.sample, mini=True, pairs=facts.pairs)
+    labels = [block.qualified_label for block in compact.blocks]
+    assert labels[0] == "Acc_X/Hammer_Force"
+    assert "另 2 个输出" in labels
+    # Single-pair callers (pins, legacy canvases) are unchanged.
+    plain = build_frf_cursor_presentation(facts.sample, mini=False)
+    assert [block.identity for block in plain.blocks] == ["magnitude", "phase", "coherence"]

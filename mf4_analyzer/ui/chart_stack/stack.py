@@ -2915,6 +2915,7 @@ class ChartStack(QWidget):
                 None if getattr(facts, "awaiting_b", False) else getattr(facts, "sample", None),
                 mini=pill.display_mode() == "mini",
                 awaiting_b=bool(getattr(facts, "awaiting_b", False)),
+                pairs=tuple(getattr(facts, "pairs", ()) or ()),
             )
         else:
             if isinstance(source, TimeDomainCanvasPG):

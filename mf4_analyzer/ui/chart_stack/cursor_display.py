@@ -676,7 +676,7 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
             cells.append(f'<td width="{int(plan.signal_column_width)}" '
                          f'style="color:{_table_secondary_color()};">&nbsp;</td>')
         if has_branch:
-            cells.append(branch_cell("方向"))
+            cells.append(branch_cell(getattr(projection, "branch_header", "方向")))
         cells.extend(
             f'<td width="{int(plan.column_width)}" align="right" '
             f'style="color:{_table_secondary_color()};">{escape(label)}</td>'
@@ -1240,6 +1240,7 @@ def _frf_presentation(
     cursor_mode: str,
     mini: bool,
     layout_category: str,
+    branch_header: str = "方向",
 ) -> CursorPresentation:
     if not blocks:
         metric_labels: tuple[str, ...] = ()
@@ -1261,6 +1262,7 @@ def _frf_presentation(
         metric_labels=metric_labels,
         retain_mini_labels=True,
         overflow_noun="项指标",
+        branch_header=branch_header,
     )
     return CursorPresentation(
         blocks=projection.blocks,
@@ -1274,6 +1276,7 @@ def _frf_presentation(
         metric_labels=projection.metric_labels,
         retain_mini_labels=True,
         overflow_noun="项指标",
+        branch_header=projection.branch_header,
     )
 
 
@@ -1299,12 +1302,67 @@ def frf_live_primary_html(facts: FrfLiveCursorFacts | None) -> str:
     ))
 
 
+def _frf_pair_frequency_note(reading, dual: bool) -> str:
+    """Actual bin Hz of a non-current pair (its own grid), or nothing."""
+    if reading.focus:
+        return ""
+    if dual:
+        a = "—" if reading.point is None else _format_frf_frequency(reading.point.frequency_hz)
+        b = "—" if reading.b is None else _format_frf_frequency(reading.b.frequency_hz)
+        return f"A {a} · B {b} Hz"
+    if reading.point is None:
+        return "无数据"
+    return f"@ {_format_frf_frequency(reading.point.frequency_hz)} Hz"
+
+
+def _frf_pair_block(reading, *, dual: bool) -> CursorDisplayBlock:
+    """One visible pair: three metric rows labelled in the branch column."""
+    rows = []
+    visible = []
+    for identity, _full, short_label, _sample_attr, point_attr in _FRF_METRICS:
+        spec = _FRF_VALUE_SPEC[identity]
+        unit = (
+            reading.magnitude_unit.strip() if identity == "magnitude"
+            else "°" if identity == "phase" else ""
+        )
+        label = f"{short_label} {unit}".strip()
+        a_text = _format_frf_number(
+            None if reading.point is None else getattr(reading.point, point_attr), spec,
+        )
+        if dual:
+            b_text = _format_frf_number(
+                None if reading.b is None else getattr(reading.b, point_attr), spec,
+            )
+            delta = getattr(reading, _FRF_DELTA_ATTR[identity])
+            texts = (a_text, b_text, _format_frf_number(delta, _FRF_DELTA_SPEC[identity]))
+        else:
+            texts = (a_text,)
+        rows.append(CursorTableRow(branch_label=label, metric_texts=texts))
+        visible.append(CursorDisplayRow(label, texts[-1]))
+    note = _frf_pair_frequency_note(reading, dual)
+    name = reading.label + ("（当前）" if reading.focus else "")
+    qualified = f"{name} {note}".strip()
+    color = display_data_color(reading.color) if reading.color else _plot_readout_text()
+    return CursorDisplayBlock(
+        identity=("frf-pair",) + tuple(reading.output_key),
+        qualified_label=qualified,
+        channel_label=qualified,
+        color=color,
+        visible_rows=tuple(visible),
+        tooltip_rows=(CursorDisplayRow(qualified, ""),) + tuple(visible),
+        metric_texts=rows[0].metric_texts,
+        unit_text="",
+        table_rows=tuple(rows),
+    )
+
+
 def build_frf_cursor_presentation(
     sample: FrfCursorSample | None,
     *,
     mini: bool,
     layout_category: str = "natural",
     awaiting_b: bool = False,
+    pairs: tuple = (),
 ) -> CursorPresentation:
     """Project FRF evaluate facts into the shared table (one panel, three rows).
 
@@ -1321,6 +1379,16 @@ def build_frf_cursor_presentation(
         )
     dual = sample.a is not None and sample.b is not None
     cursor_mode = "dual" if dual else "single"
+    if pairs and not mini:
+        # Multi-output full mode: one block per visible pair (selection
+        # order), each with its own color, unit and actual bin frequency.
+        return _frf_presentation(
+            tuple(_frf_pair_block(reading, dual=dual) for reading in pairs),
+            cursor_mode=cursor_mode,
+            mini=False,
+            layout_category=layout_category,
+            branch_header="指标",
+        )
     blocks = []
     for identity, full_label, short_label, sample_attr, point_attr in _FRF_METRICS:
         label = short_label if mini else full_label
@@ -1347,6 +1415,31 @@ def build_frf_cursor_presentation(
             cursor_mode=cursor_mode,
             mini=mini,
         ))
+    others = sum(1 for reading in pairs if not reading.focus)
+    if pairs and others:
+        # Compact: the current output's metrics plus a count of the rest;
+        # it reads the same ``pairs`` facts as full mode.
+        focus = next((reading for reading in pairs if reading.focus), None)
+        label = f"另 {others} 个输出"
+        blocks.append(CursorDisplayBlock(
+            identity="frf-other-outputs",
+            qualified_label=label,
+            channel_label=label,
+            color=_plot_readout_muted(),
+            visible_rows=(CursorDisplayRow(label, ""),),
+            tooltip_rows=(CursorDisplayRow(label, "完整模式查看各输出读数"),),
+            table_rows=(CursorTableRow(diagnostic="完整模式查看"),),
+        ))
+        if focus is not None:
+            blocks.insert(0, CursorDisplayBlock(
+                identity="frf-current-output",
+                qualified_label=focus.label,
+                channel_label=focus.label,
+                color=display_data_color(focus.color) if focus.color else _plot_readout_text(),
+                visible_rows=(CursorDisplayRow(focus.label, ""),),
+                tooltip_rows=(CursorDisplayRow(focus.label, ""),),
+                table_rows=(CursorTableRow(diagnostic="当前输出"),),
+            ))
     return _frf_presentation(
         tuple(blocks),
         cursor_mode=cursor_mode,

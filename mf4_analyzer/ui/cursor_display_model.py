@@ -204,6 +204,54 @@ class FrfCursorSample:
 
 
 @dataclass(frozen=True)
+class FrfPairCursorReading:
+    """One visible pair's reading in a multi-output FRF overlay (spec S6.3).
+
+    The current output's snapped physical Hz is the reference; every other
+    visible pair reads the nearest VALID bin on its own grid and reports that
+    bin's actual frequency.  ``point`` (single / A) or ``b`` is ``None``
+    outside the pair's coverage or on an invalid bin -- never clamped to an
+    end point, never carried across an invalid run.  Δ exists only when both
+    A and B exist.
+    """
+
+    output_key: tuple
+    label: str
+    color: str = ""
+    focus: bool = False
+    magnitude_unit: str = ""
+    point: FrfCursorPoint | None = None
+    b: FrfCursorPoint | None = None
+
+    @staticmethod
+    def _delta(a_value, b_value):
+        if a_value is None or b_value is None:
+            return None
+        return b_value - a_value
+
+    def _pair_delta(self, attr):
+        if self.point is None or self.b is None:
+            return None
+        return self._delta(getattr(self.point, attr), getattr(self.b, attr))
+
+    @property
+    def delta_frequency_hz(self):
+        return self._pair_delta("frequency_hz")
+
+    @property
+    def delta_magnitude(self):
+        return self._pair_delta("magnitude")
+
+    @property
+    def delta_phase_deg(self):
+        return self._pair_delta("phase_deg")
+
+    @property
+    def delta_coherence(self):
+        return self._pair_delta("coherence")
+
+
+@dataclass(frozen=True)
 class FrfLiveCursorFacts:
     """One live FRF cursor publication. Qt-free; no ChartStack dependency.
 
@@ -217,6 +265,10 @@ class FrfLiveCursorFacts:
     sample: FrfCursorSample | None = None
     awaiting_b: bool = False
     a_frequency_hz: float | None = None
+    # Multi-output overlay only: every VISIBLE pair in selection order, the
+    # current output included.  Full and compact readouts both project from
+    # this one tuple; empty for a single-pair canvas.
+    pairs: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -273,6 +325,8 @@ class CursorPresentation:
     retain_mini_labels: bool = False
     # Overflow summary noun. Time/FFT stay "channels"; FRF passes "项指标".
     overflow_noun: str = "channels"
+    # Header over the branch-label column of the shared table.
+    branch_header: str = "方向"
 
     @property
     def sample_tooltip(self) -> str:
@@ -377,6 +431,7 @@ __all__ = [
     "FrfCursorPoint",
     "FrfCursorSample",
     "FrfLiveCursorFacts",
+    "FrfPairCursorReading",
     "PinnedCursorSample",
     "_OPTION_NAMES",
     "cursor_display_channel_from_dual_row",
