@@ -221,10 +221,12 @@ def collect_source_uses(
                         fid=target,
                         channel=str(rpm[1]),
                     ))
-                for role_name in ("input_source", "output_source"):
-                    role = getattr(pane, role_name, None)
+                frf_roles = [("input", getattr(pane, "input_source", None))]
+                frf_roles.extend(
+                    ("output", key) for key in (getattr(pane, "output_sources", ()) or ())
+                )
+                for short, role in frf_roles:
                     if role is not None and str(role[0]) == target:
-                        short = "input" if role_name.startswith("input") else "output"
                         uses.append(SourceUse(
                             domain=str(section),
                             view_id=view_id,
@@ -281,7 +283,7 @@ def detach_analysis_files(
             *binding.request.sources,
             binding.request.rpm_source,
             binding.request.input_source,
-            binding.request.output_source,
+            *binding.request.output_sources,
         )
         accepted_hit = any(key is not None and str(key[0]) in removed for key in accepted_sources)
         before_signal_sources = (tuple(pane.sources), pane.rpm_source)
@@ -299,27 +301,14 @@ def detach_analysis_files(
             )
             pane.rpm_source = None
 
-        input_hit = (
-            pane.input_source is not None
-            and str(pane.input_source[0]) in removed
+        # Losing the input voids the whole FRF group; losing one output only
+        # drops that output (spec S7/S9).  ``drop_frf_roles`` owns the rule.
+        frf_cleared = pane.drop_frf_roles(lambda key: str(key[0]) in removed)
+        impact.cleared_roles.extend(
+            (pane_idx, role, channel) for role, channel in frf_cleared
         )
-        output_hit = (
-            pane.output_source is not None
-            and str(pane.output_source[0]) in removed
-        )
-        if input_hit or output_hit:
-            if pane.input_source is not None:
-                impact.cleared_roles.append(
-                    (pane_idx, "input", str(pane.input_source[1]))
-                )
-            if pane.output_source is not None:
-                impact.cleared_roles.append(
-                    (pane_idx, "output", str(pane.output_source[1]))
-                )
-            pane.input_source = None
-            pane.output_source = None
 
-        if (accepted_hit or input_hit or output_hit
+        if (accepted_hit or frf_cleared
                 or before_signal_sources != (tuple(pane.sources), pane.rpm_source)):
             # Detaching a source revokes both the displayed request and any
             # in-flight result. Draft roles may already differ from the picture.

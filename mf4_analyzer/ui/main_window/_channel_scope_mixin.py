@@ -626,17 +626,10 @@ class ChannelScopeMixin:
                         str(pane.rpm_source[0]), str(pane.rpm_source[1])
                     ) in removed:
                         pane.rpm_source = None
-                    if (
-                        pane.input_source and (
-                            str(pane.input_source[0]), str(pane.input_source[1])
-                        ) in removed
-                    ) or (
-                        pane.output_source and (
-                            str(pane.output_source[0]), str(pane.output_source[1])
-                        ) in removed
-                    ):
-                        pane.input_source = None
-                        pane.output_source = None
+                    # Whole group on input loss, one output on output loss.
+                    pane.drop_frf_roles(
+                        lambda key: (str(key[0]), str(key[1])) in removed
+                    )
                     if before_signal_sources != (tuple(pane.sources), pane.rpm_source):
                         pane.xlim = pane.ylim = None
                         pane.viewport_origin = {"x": "auto", "y": "auto"}

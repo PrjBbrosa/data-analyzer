@@ -3606,7 +3606,7 @@ class ProjectIOMixin:
                         for role, source in (
                             ("rpm", pane.rpm_source),
                             ("input", pane.input_source),
-                            ("output", pane.output_source),
+                            *(("output", key) for key in pane.output_sources),
                         ):
                             if source:
                                 sources.append((role, source))

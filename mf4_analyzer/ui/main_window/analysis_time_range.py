@@ -125,18 +125,37 @@ def common_range(ranges):
     return (lo, hi)
 
 
+class FrfPairCoverage(dict):
+    """Per-pair spans of a multi-output FRF pane: ``output_key -> span``.
+
+    Each value is that directed pair's own input/output intersection.  The
+    pane admits a request that at least one pair covers; a pair that does
+    not cover it fails on its own at compute time (spec S5: the shortest
+    output never trims or blocks the other pairs).  Plain ``dict`` per-source
+    maps keep the historical "every target covers" rule.
+    """
+
+    any_pair = True
+
+
+def _span_covers(span, req) -> bool:
+    src = _finite_pair(span)
+    return src is not None and src[0] <= req[0] and src[1] >= req[1]
+
+
 def enabled_covers_sources(per_source, requested):
-    """True only when every target's physical span covers ``requested``."""
+    """True only when every target's physical span covers ``requested``.
+
+    For :class:`FrfPairCoverage` one covering pair is enough.
+    """
     req = _finite_pair(requested)
     if req is None or req[1] <= req[0]:
         return False
     if not per_source:
         return False
-    for span in per_source.values():
-        src = _finite_pair(span)
-        if src is None or src[0] > req[0] or src[1] < req[1]:
-            return False
-    return True
+    if getattr(per_source, "any_pair", False):
+        return any(_span_covers(span, req) for span in per_source.values())
+    return all(_span_covers(span, req) for span in per_source.values())
 
 
 @dataclass(frozen=True)
@@ -214,6 +233,19 @@ def covered_range_adjustment(bounds, requested):
     pair, valid = parse_span(requested)
     if not valid or bounds.status == "unavailable" or not bounds.per_source:
         return None
+    if getattr(bounds.per_source, "any_pair", False):
+        # Clip to each pair's own span; keep the longest admissible one.
+        best = None
+        for span in bounds.per_source.values():
+            own = _finite_pair(span)
+            if own is None:
+                continue
+            candidate = (max(pair[0], own[0]), min(pair[1], own[1]))
+            if candidate[1] <= candidate[0]:
+                continue
+            if best is None or candidate[1] - candidate[0] > best[1] - best[0]:
+                best = candidate
+        return best
     if any(_finite_pair(span) is None for span in bounds.per_source.values()):
         return None
     available = common_range(bounds.per_source.values())
@@ -335,6 +367,7 @@ def make_source_signature(
     input_source=None,
     output_source=None,
     axis_facts=None,
+    output_sources=None,
 ):
     """Opaque hashable identity for one pane's compute targets.
 
@@ -343,8 +376,17 @@ def make_source_signature(
     ``(t0, t1, n, source_token, axis_revision, axis_token)`` — not display
     names and not ``(t0, t1, n)`` alone. FRF input/output order is
     directional; swapping roles changes the signature. Order includes
-    ``rpm_mode`` and ``rpm_source``.
+    ``rpm_mode`` and ``rpm_source``.  ``output_sources`` names every FRF
+    output of a multi-output pane: all of them enter the signature as a
+    sorted set (legend order, visibility and focus are display, not compute
+    identity); a single output keeps the historical one-pair shape.
     """
+    outputs = tuple(
+        key for key in (as_channel_key(item) for item in (output_sources or ()))
+        if key is not None
+    )
+    if len(outputs) == 1 and output_source is None:
+        output_source = outputs[0]
     src_keys = tuple(sorted(
         as_channel_key(item) for item in (sources or ()) if item is not None
     ))
@@ -362,7 +404,13 @@ def make_source_signature(
             None if rpm_mode is None else str(rpm_mode),
             as_channel_key(rpm_source),
         ))
-    if str(section) == "frf" or input_source is not None or output_source is not None:
+    if len(set(outputs)) > 1:
+        roles.append((
+            "io",
+            as_channel_key(input_source),
+            ("outputs", tuple(sorted(set(outputs)))),
+        ))
+    elif str(section) == "frf" or input_source is not None or output_source is not None:
         roles.append((
             "io",
             as_channel_key(input_source),
@@ -424,6 +472,51 @@ def bounds_from_axes(section, named_axes):
         display_range=display,
         per_source=per_source,
         notes=tuple(notes),
+        errors=tuple(errors),
+    )
+
+
+def bounds_from_frf_pairs(input_named, outputs_named):
+    """Full-range facts of a multi-output FRF pane, pair by pair.
+
+    ``input_named`` is ``(input_key, axis)``; ``outputs_named`` lists
+    ``(output_key, axis)`` in selection order.  Each directed pair gets its
+    own input/output intersection (``per_source`` is a
+    :class:`FrfPairCoverage` keyed by output).  The display range is the
+    envelope of the available pair spans -- never the all-pairs
+    intersection, which would let the shortest output trim every pair.
+    """
+    in_key, in_axis = input_named
+    in_extent = axis_extent(in_axis)
+    coverage = FrfPairCoverage()
+    errors = []
+    if in_extent is None:
+        errors.append(f"missing source {as_channel_key(in_key)!r}")
+    for raw_key, axis in outputs_named:
+        key = as_channel_key(raw_key)
+        out_extent = axis_extent(axis)
+        if out_extent is None:
+            errors.append(f"missing source {key!r}")
+            coverage[key] = None
+            continue
+        span = common_range([in_extent, out_extent]) if in_extent is not None else None
+        if span is None and in_extent is not None:
+            errors.append(f"FRF pair {key!r} has no common physical range")
+        coverage[key] = span
+    usable = [span for span in coverage.values() if span is not None]
+    display = envelope_of_ranges(usable)
+    if display is None:
+        status = "unavailable"
+        if not errors:
+            errors.append("FRF pairs have no common physical range")
+    elif errors:
+        status = "partial"
+    else:
+        status = "ok"
+    return SourceBounds(
+        status=status,
+        display_range=display,
+        per_source=coverage,
         errors=tuple(errors),
     )
 

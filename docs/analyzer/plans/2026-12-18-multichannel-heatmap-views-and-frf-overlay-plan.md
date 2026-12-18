@@ -95,6 +95,14 @@
 
 验证用 `tests/test_project_io.py`、`tests/test_project_io_analysis_views.py`、`tests/ui/test_analysis_view_state.py`、`tests/ui/test_analysis_result_state.py`、`tests/ui/test_analysis_source_scope.py`、`tests/ui/test_project_dirty_guard.py`。新增往返、残缺字段、重复、跨来源、缺源和旧读者拒绝样例。此阶段先打通读写和隔离，不开放多选。
 
+> 实测说明（T5 执行，2026-12-19）：
+> - 唯一真值是 `PaneState.output_sources`（有序、去重的复合键元组）。`output_source` 不再是字段：构造参数保留为 `InitVar`（旧的 `PaneState(output_source=...)` 照用），实例上是类外挂的适配属性——恰好一个输出时返回它，0 个或多个时返回 `None`，从不给“首对”；赋值即整体替换为单元素集合。`AnalysisRequestSnapshot` 增 `output_sources`（冻结全组），原 `output_source` 同样只是单对适配。显示偏好 `frf_hidden_outputs` / `frf_focus_output` 按输出身份入模，只在多输出窗格写出；全被隐藏时恢复首个输出可见。
+> - 工程格式：`project_io.FRF_MULTI_OUTPUT_SCHEMA_VERSION = 9`，`_payload_schema` 只在某个窗格有 ≥2 个输出时（`analysis_payload_has_multi_output`）写 9，分析 View 同时写内层 `schema: 13` 并写 `output_sources`（`output_source` 置 null）；单对仍写旧字段与原版本。9 在 6～8 之上，原生时钟/通道编辑/跨时钟/时间平移的文件字段照写。读取时列表优先：坏项、重复项丢弃并告警，与旧字段冲突告警且以列表为准；列表缺省才迁移旧字段。旧读者（支持集 1～8）对 v9 抛 `UnsupportedProjectVersion`，现有打开入口提示“由更新版本保存”。`tests/ui/test_mf4_native_project_migration.py` 钉的支持集同步加 9。“保存前说明兼容影响”的界面提示需要多选入口才有意义，留到 T8 与工程 UI 一起做。
+> - 引用分类（`rg -n 'output_source|effective_time_range|analysis_view_has_sources' mf4_analyzer/ui`）：全组遍历——`analysis_view_source_fids`、`validate`、`analysis_view_has_sources`/`pane_has_frf_pair`、来源用途收集、解绑 `detach_analysis_files`、通道删除、工程丢失引用列表、`remap_analysis_view_fids`、`collect_dropped_analysis_refs`、来源签名、全段边界；单对适配——Inspector 单选回显与捕获、FRF 候选构建/缓存键/渲染上下文/时域查看/旧恢复路径（T6/T7 接组）、UltraView 捕获（T8）；按对身份——`FrfCacheKey`、协调器逐对 ctx、时域 View 的 `frf_source_signature`。失输入整组失效，失一个输出只去掉该输出，单对失输出仍连带清输入（`PaneState.drop_frf_roles` 一处实现）。Inspector 单选控件对多输出窗格显示为空，捕获时空值或组内成员都不视为编辑，只有选了组外输出才是显式单对改写，避免静默缩成首对。
+> - 签名：多输出以排序后的输出集合入签名（图例顺序、显隐、焦点不改变数值请求），单对保持原形状不使旧草稿失效。全段：多输出窗格用 `bounds_from_frf_pairs` 逐对求输入∩输出，`per_source` 为按输出键的 `FrfPairCoverage`，显示范围取各对区间的包络；手动区间只要有一对覆盖即准入，覆盖不足的对在计算时单独失败。
+> - 标注与固定读数目前是窗格级、无配对身份（`view_overlay_state` / `pinned_cursor_state` / `analysis_view_bridge` 中没有输入输出字段），重选输入不会迁移它们；按配对保存标注属于 T7。多输出窗格的逐对实际区间不落 `pane.effective_time_range`（由 T6 的逐对结果提供）。
+> - 测试：`tests/ui/test_frf_output_sources.py`（模型、往返、冲突/坏项/重复、旧读者拒绝、混合能力格式、重映射与缺源、解绑与通道删除、单选捕获不塌缩、签名与逐对边界）。
+
 ## T6 · 频响整组提交、逐对计算与结果聚合（S5、S7、S8）
 
 - [ ] 在 `tests/ui/test_frf_coordinator.py` 先写“同一窗格三对、另一窗格一对”的人工回调序列。用一次提交登记全组，模拟同步命中、预检错误、异步完成交错。当前 `FrfCoordinator.request` 会调用 `_begin_pane_request`，不能逐对循环调用。建议新增 `request_group`，原 `request` 以单项委托，保持返回值和调用者语义。

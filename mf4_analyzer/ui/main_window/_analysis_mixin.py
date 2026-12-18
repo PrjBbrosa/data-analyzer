@@ -57,6 +57,7 @@ def _disconnect_signal(signal, slot) -> None:
 from ... import db_reference
 from ..compute_feedback import summarize_compute
 from ..analysis_result_state import mark_pending
+from ..analysis_view_state import pane_has_frf_pair
 from .analysis_comparison import AnalysisViewTarget
 from .analysis_context import AnalysisContext
 from .analysis_time_range import (
@@ -2805,10 +2806,7 @@ class AnalysisMixin:
     @staticmethod
     def _pane_has_compute_source(section, pane):
         if str(section) == "frf":
-            return (
-                getattr(pane, "input_source", None) is not None
-                and getattr(pane, "output_source", None) is not None
-            )
+            return pane_has_frf_pair(pane)
         return bool(getattr(pane, "sources", None))
 
     def _analysis_compute_live_identity(self, section):
@@ -2849,7 +2847,7 @@ class AnalysisMixin:
                     item["signature"],
                     tuple(item["sources"]),
                     item["input_source"],
-                    item["output_source"],
+                    item["output_sources"],
                     item["rpm_source"],
                 )
                 for item in targets
@@ -2881,6 +2879,7 @@ class AnalysisMixin:
                 "sources": [tuple(item) for item in (pane.sources or ())],
                 "input_source": getattr(pane, "input_source", None),
                 "output_source": getattr(pane, "output_source", None),
+                "output_sources": tuple(getattr(pane, "output_sources", ()) or ()),
                 "rpm_source": getattr(pane, "rpm_source", None),
             })
         return state, targets, self._analysis_compute_fingerprint(
@@ -3204,10 +3203,11 @@ class AnalysisMixin:
     def _analysis_source_signature_for_pane(self, section, pane, state=None):
         sources = list(getattr(pane, "sources", None) or ())
         input_source = getattr(pane, "input_source", None)
-        output_source = getattr(pane, "output_source", None)
+        output_sources = tuple(getattr(pane, "output_sources", ()) or ())
+        output_source = output_sources[0] if len(output_sources) == 1 else None
         rpm_source = getattr(pane, "rpm_source", None)
         named = list(sources)
-        for extra in (input_source, output_source, rpm_source):
+        for extra in (input_source, *output_sources, rpm_source):
             if extra is not None:
                 named.append(extra)
         rpm_mode = None
@@ -3225,6 +3225,7 @@ class AnalysisMixin:
             rpm_source=rpm_source,
             input_source=input_source,
             output_source=output_source,
+            output_sources=output_sources,
             axis_facts=self._axis_facts_for_sources(named),
         )
 

@@ -44,6 +44,7 @@ from .analysis_time_range import (
     as_channel_key,
     axis_facts_from_files,
     bounds_from_axes,
+    bounds_from_frf_pairs,
 )
 
 logger = logging.getLogger(__name__)
@@ -283,10 +284,17 @@ class AnalysisContext:
             )
         files = self._files_provider() or {}
         if str(section) == "frf":
+            outputs = tuple(getattr(pane, "output_sources", ()) or ())
+            input_source = getattr(pane, "input_source", None)
+            if len(outputs) > 1 and input_source is not None:
+                return bounds_from_frf_pairs(
+                    (input_source, self._file_time_array(files, input_source)),
+                    [(key, self._file_time_array(files, key)) for key in outputs],
+                )
             named = []
             for source in (
-                getattr(pane, "input_source", None),
-                getattr(pane, "output_source", None),
+                input_source,
+                outputs[0] if len(outputs) == 1 else None,
             ):
                 if source is None:
                     continue

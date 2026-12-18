@@ -19,6 +19,7 @@ from ..time_xaxis import CHANNEL_MODE, CustomXAxisSpec
 from ...spectrogram_resources import AnalysisBudgetError, spectrogram_resources
 from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
+from ..analysis_view_state import pane_has_frf_pair
 from .frf_coordinator import frf_compute_cache_params
 from .ultraview_coordinator import notify_ultraview_plot
 
@@ -40,6 +41,21 @@ class FrfPreflightError(ValueError):
 
     def __str__(self) -> str:
         return self.message
+
+
+def _assign_single_pair_output(pane, output_source) -> None:
+    """Write the single-output Inspector choice without collapsing a group.
+
+    The Inspector's output control is single-select until multi-select
+    opens (plan T7); for a multi-output pane it shows no output.  An empty
+    choice, or one that already belongs to the group, is therefore not an
+    edit of the output set and leaves every output in place.  Choosing an
+    output outside the group is an explicit single-pair edit.
+    """
+    key = tuple(output_source) if output_source else None
+    if pane.is_multi_output and (key is None or key in pane.output_sources):
+        return
+    pane.output_source = key
 
 
 class FrfMixin:
@@ -68,7 +84,7 @@ class FrfMixin:
         input_source, output_source = self.inspector.frf_ctx.pair()
         pane.sources = []
         pane.input_source = tuple(input_source) if input_source else None
-        pane.output_source = tuple(output_source) if output_source else None
+        _assign_single_pair_output(pane, output_source)
 
     def _apply_frf_sources(self, state, *, pane_idx=None, sync_effective_facts=True):
         page = self._analysis_page("frf")
@@ -148,7 +164,7 @@ class FrfMixin:
             canvas.full_reset()
             self._rebind_pane_overlay(canvas, pane)
             self._replace_analysis_pane_pins("frf", state.view_id, pane_idx, ())
-            if pane.input_source is not None or pane.output_source is not None:
+            if pane.input_source is not None or pane.output_sources:
                 canvas.show_empty_hint("点击『计算频响』生成")
             return False
         self._replace_analysis_pane_pins(
@@ -169,7 +185,7 @@ class FrfMixin:
         if not panes:
             return False
         pane = panes[0]
-        if pane.input_source is None or pane.output_source is None:
+        if not pane_has_frf_pair(pane):
             return False
         return self._frf_bound_result_for_pane(state, pane) is None
 
@@ -313,7 +329,7 @@ class FrfMixin:
         _manager, state, _page, pane_idx, pane = self._active_frf_state()
         pane.sources = []
         pane.input_source = tuple(input_source) if input_source else None
-        pane.output_source = tuple(output_source) if output_source else None
+        _assign_single_pair_output(pane, output_source)
         self.inspector.frf_ctx.set_validation_message("")
         self._dirty_frf_pane(state, pane_idx, clear_effective=True)
         apply_range = getattr(self, "_apply_analysis_time_range", None)
