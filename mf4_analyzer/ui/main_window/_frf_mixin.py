@@ -208,6 +208,25 @@ class FrfMixin:
             return ()
         return group.pair_status()
 
+    def frf_group_in_flight(self, view_id) -> bool:
+        """True while any pane of ``view_id`` has a current, unsettled group.
+
+        Overview read surface (T8, spec S6.5): during a round the canvas may
+        already show the first successes, but UltraView keeps the previous
+        complete presentation until the round settles.
+        """
+        state = self._frf_state_by_id(view_id)
+        if state is None:
+            return False
+        for pane_idx in range(len(state.panes)):
+            group = self._frf_coordinator.group_for(state.view_id, pane_idx)
+            if (
+                group is not None and group.grouped and group.current
+                and not group.run.is_complete
+            ):
+                return True
+        return False
+
     def frf_bound_pair_keys(self, pane):
         """Accepted cache keys of ``pane``'s applied result, selection order.
 

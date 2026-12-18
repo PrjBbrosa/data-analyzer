@@ -119,6 +119,8 @@ _HTML_TAG = re.compile(r"<[^>]+>")
 _CAPTURE_SKIP_LEVELS = {
     "no-result": logging.DEBUG,
     "digest-changed": logging.DEBUG,
+    # Expected: a multi-output FRF round keeps its previous preview.
+    "frf-round-in-flight": logging.DEBUG,
 }
 _SECTION_X_UNIT = {
     "time": "s",
@@ -671,6 +673,9 @@ class UltraViewCaptureCoordinator(QObject):
         if self._defer_capture_for_axis_edit(ref, widget, reason):
             return
         if self._defer_capture_for_page_transition(ref, widget, reason):
+            return
+        if self._frf_round_in_flight(ref):
+            self._warn_capture(ref, widget, reason, "frf-round-in-flight")
             return
         captured = collect_widget_capture_facts(widget)
         if captured.capability != CAPABILITY_OK:
@@ -1677,6 +1682,10 @@ class UltraViewCaptureCoordinator(QObject):
                     for key in keys
                 ],
             })
+            if ref.section == "frf":
+                panes[-1]["frf"] = self._frf_pane_facts(
+                    window, ref.view_id, pane_idx, pane,
+                )
         return {
             "panes": panes,
             "params": dict(state.params or {}),
@@ -1685,6 +1694,60 @@ class UltraViewCaptureCoordinator(QObject):
             "markup_revision": facts.markup_revision,
             **self._cursor_payload(window, ref, state),
         }
+
+    def _frf_pane_facts(self, window, view_id, pane_idx, pane) -> dict:
+        """What a multi-output FRF pane shows (spec S6.5).
+
+        Ordered selection, accepted pairs in drawing order, user visibility
+        and focus, and the drawn status (``已完成 k/N`` / ``上次结果`` /
+        failed pairs).  State-derived only, so the digest stays stable
+        across a restart; display preferences change it without computing.
+        """
+        bound = getattr(window, "frf_bound_pair_keys", None)
+        status = getattr(window, "frf_overlay_status", None)
+        outputs = tuple(getattr(pane, "output_sources", ()) or ())
+        keys = tuple(bound(pane)) if callable(bound) else ()
+        hidden = {
+            tuple(pair) for pair in (
+                _channel_pair(key)
+                for key in (getattr(pane, "frf_hidden_outputs", ()) or ())
+            ) if pair is not None
+        }
+        drawn = []
+        for key in keys:
+            fid = getattr(key, "output_fid", None)
+            channel = getattr(key, "output_channel", None)
+            if fid is not None and channel is not None:
+                drawn.append((str(fid), str(channel)))
+        visible = [pair for pair in drawn if pair not in hidden]
+        # The *effective* focus (what the canvas highlights and reads), not
+        # the stored preference: an explicit pick of the first visible
+        # output draws the same picture as no pick at all.
+        wanted = _channel_pair(getattr(pane, "frf_focus_output", None))
+        wanted = tuple(wanted) if wanted is not None else None
+        focus = wanted if wanted in visible else (visible[0] if visible else None)
+        facts = {
+            "output_sources": [_channel_pair(key) for key in outputs],
+            "hidden_outputs": sorted(list(pair) for pair in hidden),
+            "focus_output": None if focus is None else list(focus),
+            "bound_pairs": [self._digest_key(key) for key in keys],
+            "stale": bool(getattr(getattr(pane, "result_binding", None), "stale", False)),
+        }
+        if len(outputs) > 1 and callable(status):
+            summary, detail = status(view_id, pane_idx, pane)
+            facts["status"] = [str(summary), str(detail)]
+        return facts
+
+    def _frf_round_in_flight(self, ref) -> bool:
+        """A multi-output round is still settling: keep the previous preview.
+
+        Publishing now would show a half group as the View's picture; the
+        round's end (``frf-plot``) requests the capture again.
+        """
+        if ref is None or ref.section != "frf":
+            return False
+        probe = getattr(self._window, "frf_group_in_flight", None)
+        return bool(callable(probe) and probe(ref.view_id))
 
     def _time_data_signatures(self, window, state) -> list:
         files = getattr(window, "files", None) or {}
@@ -1909,6 +1972,9 @@ class UltraViewCaptureCoordinator(QObject):
     def _try_publish_now(self, ref, widget, reason: str) -> bool:
         if self._inactive():
             return False
+        if self._frf_round_in_flight(ref):
+            self._warn_capture(ref, widget, reason, "frf-round-in-flight")
+            return False
         captured = collect_widget_capture_facts(widget)
         if captured.capability != CAPABILITY_OK:
             self._warn_capture(
@@ -1987,6 +2053,9 @@ class UltraViewCaptureCoordinator(QObject):
         if not _alive(widget):
             return False
         if self._defer_capture_for_axis_edit(ref, widget, reason):
+            return False
+        if self._frf_round_in_flight(ref):
+            self._warn_capture(ref, widget, reason, "frf-round-in-flight")
             return False
         bound = self.bound_ref_for(widget)
         if bound is not None and bound != ref:
