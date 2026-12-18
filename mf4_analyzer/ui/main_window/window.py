@@ -1566,6 +1566,9 @@ class MainWindow(
             self._on_frf_display_params_changed
         )
         self.inspector.order_time_requested.connect(self.do_order_time)
+        self.inspector.heatmap_multichannel_requested.connect(
+            self._heatmap_multi.open_picker
+        )
         for _analysis_section, _analysis_ctx in (
             ('fft', self.inspector.fft_ctx),
             ('fft_time', self.inspector.fft_time_ctx),

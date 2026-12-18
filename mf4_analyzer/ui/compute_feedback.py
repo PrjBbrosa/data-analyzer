@@ -10,6 +10,9 @@ class ComputeOutcome:
     cached: int = 0
     failed: int = 0
     skipped: list[str] = field(default_factory=list)
+    # A multichannel run announces its own per-target summary (run ledger);
+    # the section's aggregate toast would repeat it with the wrong unit.
+    summary_owner: str | None = None
 
     @property
     def rendered(self) -> int:

@@ -33,6 +33,7 @@ from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from .._axis_defaults import z_range_for
+from .heatmap_multi_menu import build_multichannel_row
 from ._helpers import (
     _HeatmapColorProjection,
     BUILTIN_PRESET_DISPLAY,
@@ -106,6 +107,8 @@ class FFTTimeContextual(QWidget):
     """
 
     fft_time_requested = pyqtSignal()
+    # "new" / "existing": open the multichannel picker (spec S2).
+    multichannel_requested = pyqtSignal(str)
     signal_changed = pyqtSignal(object)  # emits (fid, ch) or None
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
@@ -298,6 +301,12 @@ class FFTTimeContextual(QWidget):
         # candidate list.
         self.btn_compute.setEnabled(False)
         params_lay.addWidget(self.btn_compute)
+        (
+            self._multi_row, self.btn_multi, self._multi_menu,
+        ) = build_multichannel_row(
+            self, self.multichannel_requested, object_prefix="fftTime",
+        )
+        params_lay.addWidget(self._multi_row)
 
         root.addWidget(params_card)
         attach_effective_facts_card(

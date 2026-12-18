@@ -599,7 +599,7 @@ class FFTTimeMixin:
         over :meth:`do_fft_time`.  Returns the synchronously settled targets
         (cache hits, preflight refusals) and the service batch id.
         """
-        outcome = ComputeOutcome()
+        outcome = ComputeOutcome(summary_owner="heatmap_run")
         self._fft_time_outcome = outcome
         settled = {}
         candidates = []

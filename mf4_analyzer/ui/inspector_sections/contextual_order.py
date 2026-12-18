@@ -23,6 +23,7 @@ from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from .._axis_defaults import z_range_for
+from .heatmap_multi_menu import build_multichannel_row
 from ._helpers import (
     _HeatmapColorProjection,
     CUSTOM_PRESET_SLOTS,
@@ -62,6 +63,8 @@ class OrderContextual(QWidget):
     _AUTO_NFFT_LABEL = "自动"
 
     order_time_requested = pyqtSignal()
+    # "new" / "existing": open the multichannel picker (spec S2).
+    multichannel_requested = pyqtSignal(str)
     signal_changed = pyqtSignal(str, object)  # (mode, (fid, ch) | None)
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
@@ -292,6 +295,12 @@ class OrderContextual(QWidget):
         self.btn_ot.setProperty("role", "primary")
         self.btn_ot.setMinimumHeight(32)
         params_lay.addWidget(self.btn_ot)
+        (
+            self._multi_row, self.btn_multi, self._multi_menu,
+        ) = build_multichannel_row(
+            self, self.multichannel_requested, object_prefix="order",
+        )
+        params_lay.addWidget(self._multi_row)
 
         self.lbl_progress = QLabel("")
         params_lay.addWidget(self.lbl_progress)

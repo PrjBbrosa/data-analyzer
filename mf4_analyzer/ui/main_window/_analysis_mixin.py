@@ -162,6 +162,8 @@ class AnalysisMixin:
         return self._analysis_context.page(section)
 
     def _emit_compute_feedback(self, outcome, *, busy=False, section_label="计算"):
+        if getattr(outcome, "summary_owner", None) is not None and not busy:
+            return False
         res = summarize_compute(
             outcome,
             busy=busy,
@@ -3107,6 +3109,51 @@ class AnalysisMixin:
                 section, state, conflicts, "full"
             )
         return False
+
+    def _resolve_analysis_time_range_without_commit(self, section, pane_idx):
+        """The template pane's range for new Views, decided but never written.
+
+        Same conflict detection and confirmation as the button preflight,
+        but the choice is only validated (``_freeze_...``): the template
+        View's ``pane.time_range`` and the range controller stay untouched.
+        Returns ``(True, range_or_None)`` or ``(False, None)`` on cancel.
+        """
+        if not self._analysis_section_uses_time_range(section):
+            return True, None
+        snapshot = self._snapshot_analysis_compute_targets(section)
+        if snapshot is None:
+            return True, None
+        state, targets, fingerprint = snapshot
+        targets = [t for t in targets if t["pane_idx"] == int(pane_idx)]
+        if not targets:
+            return True, None
+        current = self._normalize_analysis_time_range(
+            state.panes[int(pane_idx)].time_range
+        )
+        conflicts = self._analysis_time_range_conflicts(section, state, targets)
+        if not conflicts:
+            return True, current
+        first = conflicts[0].get("range") or (0.0, 0.0)
+        try:
+            lo, hi = float(first[0]), float(first[1])
+        except (TypeError, ValueError, IndexError):
+            lo, hi = 0.0, 0.0
+        choice = self._ask_use_local_time_range(lo, hi, conflicts)
+        if choice not in ("local", "align", "full"):
+            return False, None
+        now = self._snapshot_analysis_compute_targets(section)
+        if now is None or now[2] != fingerprint:
+            return False, None
+        if choice == "local" and any(c.get("kind") != "draft" for c in conflicts):
+            return False, None
+        if choice == "align" and any(c.get("aligned_range") is None for c in conflicts):
+            return False, None
+        frozen = self._freeze_analysis_time_range_candidates(
+            section, now[0], conflicts, choice,
+        )
+        if not frozen:
+            return False, None
+        return True, frozen[0]["new_range"]
 
     def _analysis_restore_time_range_block_reason(self, section, state, pane_idx):
         """Reason to skip restore recompute, or ``None``.

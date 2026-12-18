@@ -220,6 +220,8 @@ def _register_tf_sources(win):
     host = manager.get(manager.active)
     host.attached_file_ids = ["src_a", "src_b"]
     win._refresh_analysis_candidates("fft_time")
+    # The menu entry settles the Inspector into the template first.
+    win._capture_active_analysis_view("fft_time")
     return manager, host
 
 

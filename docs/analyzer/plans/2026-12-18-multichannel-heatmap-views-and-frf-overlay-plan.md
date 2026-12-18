@@ -76,6 +76,12 @@
 - [ ] 通过 `_analysis_state_for_dispatch` 和 `_dispatch_focus_index` 解析真实模板。核对 `_offer_analysis_time_range_before_compute` 与 `analysis_time_range.py`，复用确认决策，分离“读取草稿”与“写入模板”。新建取消后不能改写模板或脏状态。已存目标重算按 S3 处理未决草稿。提交时再比对预览版本，防双击、重复建页及跨模式误提交。
 - [ ] 提交后接入现有进度与错误反馈。逐项显示目标名、来源、状态和可操作原因，取消只影响本轮。成功一项即可切入，完成不抢走焦点。覆盖键盘、筛选外已选项、同名长名称、剩余容量和列表滚动。按真实用户路径验证并排、关闭其他 View、总览和重新计算。
 
+> 实测说明（T4 执行，2026-12-19）：
+> - 菜单按钮位置：现有契约 `tests/ui/test_inspector.py::test_inspector_primary_buttons_share_section_width` 钉住各分区主按钮与「应用横轴」同宽同位，`test_order_contextual_presets_precede_compute_and_no_cancel` 钉住 `btn_ot` 直属参数卡布局。保守取法：主按钮原位原宽不动，「多通道计算」菜单按钮（`make_menu_button(caret=True)`、StrongFocus、可访问名）放在主按钮正下方一行右对齐（`ui/inspector_sections/heatmap_multi_menu.py`），两项动作经 `Inspector.heatmap_multichannel_requested(section, kind)` 中继到 `HeatmapMultichannelController.open_picker`。
+> - 选择器在 `ui/dialogs/heatmap_targets.py`，只接收纯数据并回调宿主的 planner / submitter；不写导航树、信号下拉或 `pane.sources`。打开时先 `_capture_active_analysis_view` 收齐焦点 View 的合法编辑（与主按钮一致）；新建的区间走新增的 `_resolve_analysis_time_range_without_commit`：复用冲突检测、确认对话与 `_freeze_analysis_time_range_candidates` 校验，但只返回所选区间、不写模板的 `pane.time_range` 也不清草稿。「计算已有 View」对当前页沿用 `_offer_analysis_time_range_before_compute`（规格 S3 要求先处理当前页草稿），其他页有草稿则不可选。
+> - 反馈：多目标运行的 `ComputeOutcome(summary_owner=...)` 让分区原有的汇总 toast 让位（它按“图”计数，多目标时数错），由控制器按账本给状态栏汇总；有排队、跳过、失败或失效时弹非模态“运行状态”窗（逐项 View / 状态 / 原因 + “取消本轮”），全命中只写状态栏。原有进度条不变。
+> - 截图只是 offscreen 排版草稿（`.state/multichannel/t4/`，两主题 × 窄/常用宽度，附布局几何检查 JSON），不是 Cocoa 视觉验收。
+
 验证用 `tests/ui/test_analysis_time_range_confirm.py`、`tests/ui/test_analysis_time_range_intent.py`、`tests/ui/test_analysis_view_comparison.py`、`tests/ui/test_view_tabbar.py` 和 T2 新测试。以真实按钮触发并核对目标数、来源、信号、状态栏和截图。完成至此可独立验收热图功能。
 
 ## T5 · 频响有序输出、工程兼容与引用清理（S5、S9）

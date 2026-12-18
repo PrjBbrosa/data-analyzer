@@ -664,7 +664,7 @@ class OrderMixin:
         queued item holds only scalars and re-materializes at its queue head.
         Never loops over :meth:`do_order_time`.
         """
-        outcome = ComputeOutcome()
+        outcome = ComputeOutcome(summary_owner="heatmap_run")
         self._order_outcome = outcome
         cache = self.analysis_caches['order']
         settled = {}
