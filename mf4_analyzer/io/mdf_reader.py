@@ -184,6 +184,7 @@ _MDF4_TEXT_DATA_TYPES = range(6, 10)  # latin-1, UTF-8, UTF-16 LE, UTF-16 BE
 
 
 def _shared_numeric_channels(group):
+    """Yield numeric output candidates for shared-axis admission and source labels."""
     from asammdf.blocks import v4_constants as c
 
     for channel, dependencies in zip(group.channels, group.channel_dependencies, strict=True):
@@ -191,22 +192,9 @@ def _shared_numeric_channels(group):
                 and not (channel.channel_type in (c.CHANNEL_TYPE_MASTER, c.CHANNEL_TYPE_VIRTUAL_MASTER)
                          and channel.sync_type == c.SYNC_TYPE_TIME)):
             yield channel
-
-
-def _source_label_candidates(group):
-    """Channels whose physical values are numeric, including text switches.
-
-    A text channel with a text-to-value table decodes to numbers, so the
-    shared-axis read publishes it although its raw type is a string.
-    """
-    from asammdf.blocks import v4_constants as c
-
-    numeric = {id(channel) for channel in _shared_numeric_channels(group)}
-    for channel in group.channels:
-        if id(channel) in numeric or (
-            channel.data_type in _MDF4_TEXT_DATA_TYPES and channel.conversion is not None
-            and channel.conversion.conversion_type == c.CONVERSION_TYPE_TTAB
-        ):
+        elif (channel.data_type in _MDF4_TEXT_DATA_TYPES and channel.conversion is not None
+              and channel.conversion.conversion_type == c.CONVERSION_TYPE_TTAB):
+            # Text switches decode to numeric samples and occupy a full output column.
             yield channel
 
 
@@ -220,7 +208,7 @@ def add_mf4_source_labels(mdf, path, metadata, published):
     numbers = {}
     for group in mdf.groups:
         if getattr(group, "channel_group", None) is not None and group.channel_group.cycles_nr:
-            for channel in _source_label_candidates(group):
+            for channel in _shared_numeric_channels(group):
                 source = getattr(channel.source, "path", "") or ""
                 if source.strip():
                     numbers.setdefault(source, len(numbers) + 1)

@@ -352,3 +352,24 @@ def test_full_load_reserves_alignment_before_native_get(tmp_path, monkeypatch):
     with budget_context(ImportLimits(max_memory_bytes=60_000)):
         with pytest.raises(ImportResourceError, match="alignment"):
             open_mdf(path, MDF)
+
+
+def test_text_to_value_switch_reserves_shared_column_and_sample_origin(tmp_path):
+    from asammdf import MDF
+    from mf4_analyzer.io.import_limits import ImportBudget, ImportLimits, ImportResourceError
+    from mf4_analyzer.io.mdf_reader import _reserve_shared_output
+    from tests._helpers.mf4_factory import write_text_to_value_mf4
+
+    path = write_text_to_value_mf4(tmp_path / "switch.mf4")
+    table = 4 * 3 * 8 * 3  # Four rows, Time + torque + gear, three float64 copies.
+    origin = 4 * 2 * 8  # An int32 slot and float32 offset per signal sample.
+    with MDF(path) as mdf:
+        for required in (table, table + origin):
+            tight = ImportBudget(ImportLimits(max_memory_bytes=required - 1))
+            with pytest.raises(ImportResourceError) as caught:
+                _reserve_shared_output(mdf, tight)
+            assert caught.value.requested_bytes == required
+
+        exact = ImportBudget(ImportLimits(max_memory_bytes=table + origin))
+        _reserve_shared_output(mdf, exact)
+        assert exact.used_bytes == table + origin
