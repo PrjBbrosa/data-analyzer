@@ -813,16 +813,13 @@ def test_quickref_states_segment_filter_and_multirate_limits():
 
 
 def test_multichannel_and_frf_outputs_rows_cover_the_new_entries():
-    """T8 (2026-12-18 spec S2/S3/S5/S6): both heatmap menu entries and the FRF
-    multi-output operations are listed with their real UI labels."""
-    from mf4_analyzer.ui.inspector_sections.heatmap_multi_menu import (
-        EXISTING_ACTION_TEXT, NEW_ACTION_TEXT,
-    )
+    """The heatmap tree, View menu and FRF actions use real UI labels."""
+    from mf4_analyzer.ui.view_tabbar import BATCH_RECOMPUTE_TEXT
 
     group = next(g for g in quickref.QUICKREF if g.title == "多通道 · 频响多个输出")
     text = " ".join(f"{r.desc} {r.sub} {r.gesture or ''}" for r in group.rows)
     for phrase in (
-        NEW_ACTION_TEXT, EXISTING_ACTION_TEXT, "多个输出…", "当前输出", "眼睛",
+        "左侧勾选通道", "查看详情", "右键 View 标签", BATCH_RECOMPUTE_TEXT, "多个输出…", "当前输出", "眼睛",
         "单位未核实，按原值绘制", "不能交换", "上次结果", "旧版本无法打开",
     ):
         assert phrase in text, phrase

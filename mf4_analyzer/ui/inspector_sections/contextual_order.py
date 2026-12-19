@@ -1,7 +1,7 @@
 """OrderContextual widget."""
 import math
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import QSignalBlocker, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -23,7 +23,7 @@ from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from .._axis_defaults import z_range_for
-from .heatmap_multi_menu import build_multichannel_row
+from .heatmap_multi_menu import HeatmapSelectionMixin
 from ._helpers import (
     _HeatmapColorProjection,
     CUSTOM_PRESET_SLOTS,
@@ -57,14 +57,12 @@ _RPM_FACTOR_TOOLTIP = (
 _PRESERVE_CANDIDATE_SELECTION = object()
 
 
-class OrderContextual(QWidget):
+class OrderContextual(HeatmapSelectionMixin, QWidget):
     """Order-analysis contextual: source/params/presets + compute action."""
 
     _AUTO_NFFT_LABEL = "自动"
 
     order_time_requested = pyqtSignal()
-    # "new" / "existing": open the multichannel picker (spec S2).
-    multichannel_requested = pyqtSignal(str)
     signal_changed = pyqtSignal(str, object)  # (mode, (fid, ch) | None)
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
@@ -100,8 +98,10 @@ class OrderContextual(QWidget):
         sig_lay.addWidget(_make_group_header("信号源 + 时间"))
         fl = QFormLayout()
         _configure_form(fl)
-        self.combo_sig = SearchableComboBox()
-        fl.addRow("信号:", _fit_field(self.combo_sig, max_width=_LONG_FIELD_MAX_WIDTH))
+        # Compatibility adapter for the committed source only.
+        self.combo_sig = SearchableComboBox(self)
+        self.combo_sig.hide()
+        self._build_heatmap_summary(sig_lay)
         self.combo_rpm_mode = QComboBox()
         self.combo_rpm_mode.addItem("转速通道", "channel")
         self.combo_rpm_mode.addItem("手动 RPM", "manual")
@@ -127,7 +127,10 @@ class OrderContextual(QWidget):
         self.spin_fs.setRange(1, 1e6)
         self.spin_fs.setValue(1000)
         self.spin_fs.setSuffix(" Hz")
-        fl.addRow("Fs:", _fit_field(self.spin_fs, max_width=_SHORT_FIELD_MAX_WIDTH))
+        self._signal_fs = None
+        self.spin_fs.valueChanged.connect(self._on_fs_edited)
+        fs_field = _fit_field(self.spin_fs, max_width=_SHORT_FIELD_MAX_WIDTH)
+        fl.addRow("Fs:", self._heatmap_fs_field(fs_field))
         self.spin_rf = _no_buttons(CompactDoubleSpinBox())
         self.spin_rf.setRange(0.0001, 10000)
         self.spin_rf.setDecimals(4)
@@ -294,13 +297,7 @@ class OrderContextual(QWidget):
         self.btn_ot = QPushButton("计算阶次图")
         self.btn_ot.setProperty("role", "primary")
         self.btn_ot.setMinimumHeight(32)
-        params_lay.addWidget(self.btn_ot)
-        (
-            self._multi_row, self.btn_multi, self._multi_menu,
-        ) = build_multichannel_row(
-            self, self.multichannel_requested, object_prefix="order",
-        )
-        params_lay.addWidget(self._multi_row)
+        self._build_heatmap_actions(params_lay, self.btn_ot, self._order_section)
 
         self.lbl_progress = QLabel("")
         params_lay.addWidget(self.lbl_progress)
@@ -354,7 +351,7 @@ class OrderContextual(QWidget):
         )
 
     def _refresh_order_summary(self):
-        self._order_section.set_summary(self._order_summary_text())
+        self._set_committed_preview(self._order_summary_text())
 
     def _on_preset_param_changed(self, *_):
         if not self._applying_preset:
@@ -720,7 +717,7 @@ class OrderContextual(QWidget):
             self.combo_rpm.currentData()
             if selected is _PRESERVE_CANDIDATE_SELECTION else selected
         )
-        rows = [("None", None), *candidates]
+        rows = [("请选择转速通道", None), *candidates]
         old = self.combo_rpm.blockSignals(True)
         try:
             self.combo_rpm.replace_candidate_rows(rows)
@@ -761,12 +758,21 @@ class OrderContextual(QWidget):
         self.spin_manual_rpm.setEnabled(manual)
 
     def fs(self):
-        return self.spin_fs.value()
+        return self.spin_fs.value() if self._signal_fs is None else self._signal_fs
+
+    def _on_fs_edited(self):
+        self._signal_fs = None
+
+    def _restore_signal_fs(self, fs):
+        # Keep the signal's full precision until the user edits the rounded
+        # field. A View switch/save must not change a queued request's Fs.
+        if self.spin_fs.minimum() <= fs <= self.spin_fs.maximum():
+            with QSignalBlocker(self.spin_fs):
+                self.spin_fs.setValue(fs)
+            self._signal_fs = fs
 
     def set_fs(self, fs):
-        self.spin_fs.blockSignals(True)
-        self.spin_fs.setValue(fs)
-        self.spin_fs.blockSignals(False)
+        self._restore_signal_fs(float(fs))
         # Source/Fs change is the data-context hook: repaint the collapsed
         # summary so the data-aware 自动(N) tracks the new selection (mirrors
         # FFTTimeContextual.set_fs).
@@ -803,7 +809,7 @@ class OrderContextual(QWidget):
             rpm_factor=self.spin_rf.value(),
             rpm_mode=self.rpm_mode(),
             manual_rpm=self.manual_rpm(),
-            fs=self.spin_fs.value(),
+            fs=self.fs(),
             weighting=self.combo_weighting.currentText(),
             samples_per_rev=int(self.spin_samples_per_rev.value()),
         )
@@ -885,6 +891,15 @@ class OrderContextual(QWidget):
         self.preset_bar.sync_match()
 
     def _apply_params_unlocked(self, d):
+        if 'fs' in d:
+            # Navigation may have left the RPM file's rate in the Inspector.
+            # Restore the signal rate before a switch or save captures it again.
+            try:
+                fs = float(d['fs'])
+            except (TypeError, ValueError, OverflowError):
+                fs = None
+            if fs is not None:
+                self._restore_signal_fs(fs)
         if 'max_order' in d:
             try:
                 self.spin_mo.setValue(int(d['max_order']))

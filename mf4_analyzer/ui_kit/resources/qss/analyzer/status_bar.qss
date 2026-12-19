@@ -77,6 +77,7 @@ QStatusBar#surfaceStatusBar QProgressBar#computeProgressBar::chunk {
     background-color: {{WORKSPACE_COMPUTE_PROGRESS_BAR_CHUNK_BG}};
 }
 
+QStatusBar#surfaceStatusBar QToolButton#heatmapRunDetails,
 QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
     min-height: 20px;
     max-height: 22px;

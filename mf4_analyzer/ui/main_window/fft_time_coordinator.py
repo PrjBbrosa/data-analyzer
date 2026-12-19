@@ -82,6 +82,9 @@ class FftTimeCoordinator(QObject):
         skipped = getattr(job_service, "skipped", None)
         if skipped is not None:
             skipped.connect(self._on_job_skipped)
+        settled = getattr(job_service, "settled", None)
+        if settled is not None:
+            settled.connect(self._on_job_settled)
 
     def request_batch(
         self, candidates, *, replace: bool = False, on_hit=None, on_batch=None,
@@ -116,8 +119,12 @@ class FftTimeCoordinator(QObject):
                 queued.append((None, ctx))
                 continue
 
-            ctx = self._build_context(candidate)
-            if not candidate.get("force", False):
+            # Native clocks and selected spans require the samples to resolve
+            # the final Fs/NFFT. Their factory receives the registered context
+            # and completes the cache decision at the queue head.
+            deferred_key = candidate.get("deferred_key", False)
+            ctx = self._build_context(candidate, include_key=not deferred_key)
+            if not deferred_key and not candidate.get("force", False):
                 cached = self._cache.get(ctx["analysis_key"])
                 if cached is not None:
                     self.render_requested.emit(ctx, cached, True)
@@ -129,7 +136,7 @@ class FftTimeCoordinator(QObject):
             if factory is not None:
                 if not callable(factory):
                     raise TypeError("FFT-vs-Time job_factory must be callable")
-                job, updates = self._unpack_factory_result(factory())
+                job, updates = self._unpack_factory_result(factory(ctx) if deferred_key else factory())
                 if updates:
                     self._apply_factory_updates(ctx, updates)
             elif job is self._MISSING:
@@ -159,6 +166,17 @@ class FftTimeCoordinator(QObject):
             if callable(cancel):
                 cancel(self._SECTION)
         return len(queued)
+
+    def resolve_deferred_key(self, ctx, updates) -> bool:
+        """Finalize a queued context in place and render a hit without a worker."""
+        self._apply_factory_updates(ctx, updates)
+        cached = self._cache.get(ctx["analysis_key"])
+        if cached is None or ctx.get("force", False):
+            return False
+        if self._take_current_pending(ctx) is None:
+            return False
+        self.render_requested.emit(ctx, cached, True)
+        return True
 
     def invalidate_fid(self, fid: str) -> None:
         """Forget one file's results and suppress any of its late callbacks."""
@@ -270,17 +288,22 @@ class FftTimeCoordinator(QObject):
             if pending is not None:
                 self.skipped.emit(pending, message)
 
+    def _on_job_settled(self, section, ctx, outcome):
+        # Cancelled queue entries and workers deliver no result signal.
+        if section == self._SECTION and outcome == "cancelled":
+            self._take_current_pending(ctx)
+
     def _take_current_pending(self, ctx):
         if not isinstance(ctx, Mapping):
-            return False
+            return None
         job_id = ctx.get("_coordinator_job_id")
         if not isinstance(job_id, int):
             return None
-        pending = self._pending.pop(job_id, None)
+        pending = self._pending.get(job_id)
         if (
             pending is None
             or pending.get("_coordinator_generation") != self._generation
             or ctx.get("_coordinator_generation") != self._generation
         ):
             return None
-        return pending
+        return self._pending.pop(job_id)

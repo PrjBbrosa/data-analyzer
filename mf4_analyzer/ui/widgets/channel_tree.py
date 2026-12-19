@@ -1238,6 +1238,7 @@ class MultiFileChannelWidget(QWidget):
         # time-domain-specific.
         self._time_channel_visibility_available = True
         self._projection_role = "time"
+        self._heatmap_candidates = None
         self._waveform_locator = None
         self._channel_checks_editable = True
         # Cache of the (role, checks_editable, visibility_available) tuple
@@ -2503,6 +2504,7 @@ class MultiFileChannelWidget(QWidget):
         self._time_channel_visibility_available = bool(available)
         if available and self._projection_role != "time":
             self._projection_role = "time"
+            self._heatmap_candidates = None
             self._channel_checks_editable = True
         elif not available and self._projection_role == "time":
             # Legacy callers only flipped the eye; keep role but disable eye.
@@ -2534,19 +2536,45 @@ class MultiFileChannelWidget(QWidget):
     def projection_role(self):
         return self._projection_role
 
+    def set_heatmap_candidates(self, keys):
+        """Restrict heatmap checks to the focused View's eligible source keys."""
+        allowed = None if keys is None else frozenset(keys)
+        if self._projection_role != "heatmap_sources" or allowed == self._heatmap_candidates:
+            return
+        self._heatmap_candidates = allowed
+        self._sync_projection_chrome()
+        self._apply_filters()
+
+    def _can_check_channel(self, fid, channel):
+        return self._heatmap_candidates is None or (fid, channel) in self._heatmap_candidates
+
+    def filtered_out_checked_count(self):
+        """Count checked rows outside the search, irrespective of expansion."""
+        query = self.search.text().strip().lower()
+        if not query:
+            return 0
+        return sum(
+            1 for item in self._iter_channel_items()
+            if item.checkState(0) == Qt.Checked and self._is_item_attached(item)
+            and query not in (item.data(0, _CHANNEL_SEARCH_ROLE) or item.text(0).lower())
+        )
+
     def set_projection_role(self, role):
         """Present the channel tree for the active mode context.
 
         Roles:
         - ``time``: checkbox + eye + detach; channel-config apply row shown
         - ``fft_sources``: checkbox = focused FFT pane sources; no eye; detach ok
+        - ``heatmap_sources``: checkbox = pending heatmap targets; no eye; detach ok
         - ``analysis_candidates``: checkboxes non-editable; no eye; detach ok
         """
-        allowed = {"time", "fft_sources", "analysis_candidates"}
+        allowed = {"time", "fft_sources", "heatmap_sources", "analysis_candidates"}
         role = str(role or "time")
         if role not in allowed:
             role = "time"
         self._projection_role = role
+        if role != "heatmap_sources":
+            self._heatmap_candidates = None
         self._time_channel_visibility_available = role == "time"
         self._channel_checks_editable = role != "analysis_candidates"
         signature = (
@@ -2604,6 +2632,7 @@ class MultiFileChannelWidget(QWidget):
                 {
                     "time": "显示",
                     "fft_sources": "来源",
+                    "heatmap_sources": "移出",
                     "analysis_candidates": "移出",
                 }.get(self._projection_role, "显示"),
             )
@@ -2618,7 +2647,11 @@ class MultiFileChannelWidget(QWidget):
                 if data[0] not in ("channel", "file", "source", "raster"):
                     continue
                 flags = item.flags()
-                if editable:
+                if data[0] == "channel" and not self._can_check_channel(data[1], data[2]):
+                    if item.checkState(0) != Qt.Unchecked:
+                        item.setCheckState(0, Qt.Unchecked)
+                    item.setFlags(flags & ~Qt.ItemIsUserCheckable)
+                elif editable:
                     item.setFlags(flags | Qt.ItemIsUserCheckable)
                 else:
                     item.setFlags(flags & ~Qt.ItemIsUserCheckable)
@@ -2661,8 +2694,11 @@ class MultiFileChannelWidget(QWidget):
         # checkbox edits would recursively clear a whole grouped source.
         if self._updating or col != 0:
             return
-        if not self._channel_checks_editable:
-            # analysis_candidates: force unchecked and do not emit.
+        data = item.data(0, Qt.UserRole)
+        if not self._channel_checks_editable or (
+            data and data[0] == 'channel' and not self._can_check_channel(data[1], data[2])
+        ):
+            # Read-only candidates: force unchecked and do not emit.
             self._updating = True
             try:
                 item.setCheckState(0, Qt.Unchecked)
@@ -2680,7 +2716,6 @@ class MultiFileChannelWidget(QWidget):
             finally:
                 self._updating = False
             return
-        data = item.data(0, Qt.UserRole)
         if data and data[0] in _RECORD_KINDS:
             return
 
@@ -2703,13 +2738,21 @@ class MultiFileChannelWidget(QWidget):
                     if cd and cd[0] in _RECORD_KINDS:
                         continue
                     if cd and cd[0] == 'channel':
-                        total += int(self._is_item_attached(child))
+                        total += int(self._is_item_attached(child)
+                                     and self._can_check_channel(cd[1], cd[2]))
                     elif self._is_item_attached(child):
                         total += _count_channels(child)
                 return total
 
             if checked:
                 n_channels = _count_channels(item)
+                if n_channels == 0 and self._projection_role == "heatmap_sources":
+                    self._updating = True
+                    try:
+                        item.setCheckState(0, Qt.Unchecked)
+                    finally:
+                        self._updating = False
+                    return
                 if n_channels > self.MAX_CHANNELS_WARNING:
                     reply = QMessageBox.question(
                         self.tree, "确认",
@@ -2730,6 +2773,8 @@ class MultiFileChannelWidget(QWidget):
                     if cd and cd[0] in _RECORD_KINDS:
                         continue
                     if not self._is_item_attached(child):
+                        continue
+                    if cd and cd[0] == "channel" and not self._can_check_channel(cd[1], cd[2]):
                         continue
                     child.setCheckState(0, state)
                     _set_all(child, state)
@@ -2823,6 +2868,8 @@ class MultiFileChannelWidget(QWidget):
 
     def remove_file(self, fid, *, emit=True):
         self.invalidate_filter_context()
+        if self._heatmap_candidates is not None:
+            self._heatmap_candidates = frozenset(k for k in self._heatmap_candidates if k[0] != fid)
         # Clean up colors and files dict
         for k in [k for k in self._colors if k[0] == fid]:
             del self._colors[k]
@@ -3582,6 +3629,8 @@ class MultiFileChannelWidget(QWidget):
             d = item.data(0, Qt.UserRole)
             if not (d and d[0] == 'channel'):
                 continue
+            if not self._can_check_channel(d[1], d[2]):
+                continue
             key = (d[1], d[2])
             if key in seen:
                 continue
@@ -3619,7 +3668,7 @@ class MultiFileChannelWidget(QWidget):
                 fid, ch = entry[:2]
             except (TypeError, ValueError):
                 continue
-            if str(fid) in attached:
+            if str(fid) in attached and self._can_check_channel(fid, ch):
                 wanted.add((fid, ch))
 
         # Preserve hidden state only for channels that remain checked. Newly
@@ -3663,6 +3712,8 @@ class MultiFileChannelWidget(QWidget):
                                 if cd and cd[0] in _RECORD_KINDS:
                                     continue
                                 if cd and cd[0] == 'channel':
+                                    if not self._can_check_channel(cd[1], cd[2]):
+                                        continue
                                     st = c.checkState(0) == Qt.Checked
                                     all_ch = all_ch and st
                                     any_ch = any_ch or st
@@ -3672,7 +3723,7 @@ class MultiFileChannelWidget(QWidget):
                         all_ch = True
                         any_ch = False
                         _check_leaves(item)
-                        target_state = Qt.Checked if all_ch else Qt.Unchecked
+                        target_state = Qt.Checked if all_ch and any_ch else Qt.Unchecked
                         if item.checkState(0) != target_state:
                             item.setCheckState(0, target_state)
                             item_changed = True
@@ -4080,7 +4131,8 @@ class MultiFileChannelWidget(QWidget):
             if data and data[0] in _RECORD_KINDS:
                 return 0
             if data and data[0] == 'channel':
-                return 0 if item.isHidden() or not self._is_item_attached(item) else 1
+                return int(not item.isHidden() and self._is_item_attached(item)
+                           and self._can_check_channel(data[1], data[2]))
             total = 0
             for i in range(item.childCount()):
                 total += _count_visible_channels(item.child(i))
@@ -4107,7 +4159,8 @@ class MultiFileChannelWidget(QWidget):
             if data and data[0] in _RECORD_KINDS:
                 return
             if data and data[0] == 'channel':
-                if not item.isHidden() and self._is_item_attached(item):
+                if (not item.isHidden() and self._is_item_attached(item)
+                        and self._can_check_channel(data[1], data[2])):
                     item.setCheckState(0, Qt.Checked)
                     data = item.data(0, Qt.UserRole)
                     self._hidden_channels.discard((data[1], data[2]))

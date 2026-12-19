@@ -55,6 +55,7 @@ from .widgets.view_overflow_popup import ViewOverflowPopup, ViewOverflowRow
 from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
 from ..ui_kit.theme_paint import theme_qcolor
 
+BATCH_RECOMPUTE_TEXT = "批量重算 View…"
 _KEEP_ONE_VIEW_TIP = "至少保留一个 View"
 def _close_ink():
     return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_CLOSE_INK"])
@@ -500,6 +501,7 @@ class ViewTabBar(QWidget):
     close_all_requested = pyqtSignal()
     rename_requested = pyqtSignal(int, str)
     duplicate_requested = pyqtSignal(int)
+    batch_recompute_requested = pyqtSignal(str)
     color_requested = pyqtSignal(int)
     reorder_requested = pyqtSignal(int, int)
     split_requested = pyqtSignal(int)
@@ -1677,6 +1679,11 @@ class ViewTabBar(QWidget):
         rename_action = menu.addAction("重命名")
         duplicate_action = menu.addAction("复制此 View")
         color_action = menu.addAction("改标签颜色...")
+        recompute_action = None
+        if self._section_key in ("fft_time", "order"):
+            menu.addSeparator()
+            recompute_action = menu.addAction(BATCH_RECOMPUTE_TEXT)
+            recompute_action.setToolTip("选择本分析区的单窗格 View，按各页设置重算")
         menu.addSeparator()
         partner_for = getattr(self._manager, "partner_for", None)
         partner = self._split_context_partner(idx)
@@ -1744,6 +1751,8 @@ class ViewTabBar(QWidget):
             self._begin_inline_rename(idx)
         elif chosen is duplicate_action:
             self.duplicate_requested.emit(idx)
+        elif chosen is recompute_action:
+            self.batch_recompute_requested.emit(self._section_key)
         elif chosen is color_action:
             self.color_requested.emit(idx)
         elif chosen is split_action:

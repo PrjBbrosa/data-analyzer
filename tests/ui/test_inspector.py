@@ -1741,6 +1741,8 @@ def test_order_window_row_fits_288px_pane_with_production_qss(qapp, qtbot):
 def test_order_contextual_emits(qapp, qtbot):
     from mf4_analyzer.ui.inspector_sections import OrderContextual
     oc = OrderContextual()
+    qtbot.addWidget(oc)
+    oc.set_heatmap_selection("A", (), "更新当前 View", 1, True)
     with qtbot.waitSignal(oc.order_time_requested, timeout=200):
         oc.btn_ot.click()
 
@@ -2187,18 +2189,74 @@ def test_fft_time_context_returns_params(qtbot):
         assert key in params
 
 
-def test_fft_time_compute_button_tracks_signal_candidates(qtbot):
-    from mf4_analyzer.ui.inspector_sections import FFTTimeContextual
+@pytest.mark.parametrize("mode", ["fft_time", "order"])
+def test_heatmap_actions_follow_selection_only(qtbot, mode):
+    from PyQt5.QtCore import Qt
 
-    ctx = FFTTimeContextual()
-    qtbot.addWidget(ctx)
-    assert ctx.btn_compute.isEnabled() is False
-
+    inspector = Inspector()
+    qtbot.addWidget(inspector)
+    inspector.set_mode(mode)
+    inspector.resize(288, 850)
+    inspector.show()
+    qtbot.waitExposed(inspector)
+    ctx = getattr(inspector, mode + "_ctx")
+    primary = ctx.btn_compute if mode == "fft_time" else ctx.btn_ot
+    title = primary.text()
+    assert ctx.combo_sig.isHidden()
     ctx.set_signal_candidates([("file:ch", ("f1", "ch"))])
-    assert ctx.btn_compute.isEnabled() is True
+    assert not primary.isEnabled() and not hasattr(ctx, "btn_multi")
+    assert primary.menu() is None
+    assert ctx.btn_selection_details.isHidden()
+    assert ctx.btn_selection_details.focusPolicy() == Qt.StrongFocus
+    assert ctx.btn_run_details.isHidden()
+    with qtbot.assertNotEmitted(ctx.signal_changed):
+        ctx.set_heatmap_selection("已选 2 个通道", (), "新建 2 个 View", 2, True)
+        assert primary.text() == title + "（2）" and primary.isEnabled()
+        assert ctx.btn_selection_details.isVisible()
+        ctx.set_heatmap_selection("很长的信号名" * 50, (), "更新当前 View", 1, True)
+        assert primary.text() == title
+        assert ctx.selection_action.text() == "更新当前 View"
+        assert inspector._scroll.horizontalScrollBar().maximum() == 0
+        ctx.set_heatmap_selection("请在左侧勾选通道", (), "", 0, True)
+        assert not primary.isEnabled() and ctx.btn_selection_details.isHidden()
 
-    ctx.set_signal_candidates([])
-    assert ctx.btn_compute.isEnabled() is False
+
+@pytest.mark.parametrize("mode", ["fft_time", "order"])
+def test_heatmap_pending_preview_is_presentation_only(qtbot, mode):
+    inspector = Inspector()
+    qtbot.addWidget(inspector)
+    inspector.set_mode(mode)
+    inspector.resize(288, 850)
+    inspector.show()
+    qtbot.waitExposed(inspector)
+    ctx = getattr(inspector, mode + "_ctx")
+    section = ctx._tf_section if mode == "fft_time" else ctx._order_section
+    calls = []
+
+    def provider():
+        calls.append(True)
+        return None
+
+    ctx.set_auto_nfft_provider(provider)
+    original = ctx.get_params()
+    summary = section.summary_text()
+    calls.clear()
+    with qtbot.assertNotEmitted(ctx.compute_params_changed):
+        ctx.set_pending_preview(1, 499.976, 1024)
+        assert not ctx.spin_fs.isVisible() and ctx.pending_fs_label.isVisible()
+        assert ctx.pending_fs_label.text() == "499.976 Hz"
+        assert "1024" in section.summary_text()
+        ctx.set_pending_preview(3, 1000.0, 8192)
+        assert ctx.pending_fs_label.text() == "按通道计算"
+        assert "按通道计算" in section.summary_text() and "8192" not in section.summary_text()
+        ctx.set_pending_preview(1, None, None)
+        assert ctx.pending_fs_label.text() == "计算前检查"
+        assert "计算前检查" in section.summary_text()
+        ctx.set_pending_preview(0, None, None)
+        assert ctx.spin_fs.isVisible() and not ctx.pending_fs_label.isVisible()
+        assert section.summary_text() == summary
+    assert calls == []
+    assert ctx.get_params() == original
 
 
 def test_fft_time_signal_candidates_preserve_selection(qtbot):

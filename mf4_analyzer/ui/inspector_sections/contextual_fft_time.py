@@ -33,12 +33,11 @@ from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from .._axis_defaults import z_range_for
-from .heatmap_multi_menu import build_multichannel_row
+from .heatmap_multi_menu import HeatmapSelectionMixin
 from ._helpers import (
     _HeatmapColorProjection,
     BUILTIN_PRESET_DISPLAY,
     CUSTOM_PRESET_SLOTS,
-    _LONG_FIELD_MAX_WIDTH,
     _PRESET_KEY_TO_SLOT,
     _SHORT_FIELD_MAX_WIDTH,
     _configure_form,
@@ -62,7 +61,7 @@ from .presets import PresetBar
 _PRESERVE_CANDIDATE_SELECTION = object()
 
 
-class FFTTimeContextual(QWidget):
+class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
     """FFT vs Time contextual: signal / time-frequency params / amplitude /
     range-and-color / presets / actions.
 
@@ -88,7 +87,7 @@ class FFTTimeContextual(QWidget):
       will retire the legacy names): ``chk_freq_auto`` IS ``chk_y_auto``;
       ``spin_freq_min`` IS ``spin_y_min``; ``spin_freq_max`` IS
       ``spin_y_max``. ``spin_freq_max == 0.0`` still means "use Nyquist".
-    - ``btn_compute`` — primary action; disabled iff no candidate.
+    - ``btn_compute`` — primary action for the current tree selection.
 
     ``get_params()`` returns a dict whose compute fields match
     ``MainWindow._fft_time_analysis_cache_key``: ``signal``, ``fs``,
@@ -107,8 +106,6 @@ class FFTTimeContextual(QWidget):
     """
 
     fft_time_requested = pyqtSignal()
-    # "new" / "existing": open the multichannel picker (spec S2).
-    multichannel_requested = pyqtSignal(str)
     signal_changed = pyqtSignal(object)  # emits (fid, ch) or None
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
@@ -149,13 +146,16 @@ class FFTTimeContextual(QWidget):
         sig_lay.addWidget(_make_group_header("分析信号 + 时间"))
         fl = QFormLayout()
         _configure_form(fl)
-        self.combo_sig = SearchableComboBox()
-        fl.addRow("信号:", _fit_field(self.combo_sig, max_width=_LONG_FIELD_MAX_WIDTH))
+        # Compatibility adapter for the committed source only.
+        self.combo_sig = SearchableComboBox(self)
+        self.combo_sig.hide()
+        self._build_heatmap_summary(sig_lay)
         self.spin_fs = _no_buttons(CompactDoubleSpinBox())
         self.spin_fs.setRange(1, 1e6)
         self.spin_fs.setValue(1000)
         self.spin_fs.setSuffix(" Hz")
-        fl.addRow("Fs:", _fit_field(self.spin_fs, max_width=_SHORT_FIELD_MAX_WIDTH))
+        fs_field = _fit_field(self.spin_fs, max_width=_SHORT_FIELD_MAX_WIDTH)
+        fl.addRow("Fs:", self._heatmap_fs_field(fs_field))
         sig_lay.addLayout(fl)
         self._time_range_slot = QVBoxLayout()
         self._time_range_slot.setContentsMargins(0, 0, 0, 0)
@@ -296,17 +296,7 @@ class FFTTimeContextual(QWidget):
         # ---- 操作 ----
         self.btn_compute = QPushButton("计算时频图")
         self.btn_compute.setProperty("role", "primary")
-        # Disabled until a signal candidate is provided. The
-        # ``set_signal_candidates`` hook keeps this in sync with the
-        # candidate list.
-        self.btn_compute.setEnabled(False)
-        params_lay.addWidget(self.btn_compute)
-        (
-            self._multi_row, self.btn_multi, self._multi_menu,
-        ) = build_multichannel_row(
-            self, self.multichannel_requested, object_prefix="fftTime",
-        )
-        params_lay.addWidget(self._multi_row)
+        self._build_heatmap_actions(params_lay, self.btn_compute, self._tf_section)
 
         root.addWidget(params_card)
         attach_effective_facts_card(
@@ -377,7 +367,7 @@ class FFTTimeContextual(QWidget):
     def _refresh_tf_summary(self):
         n_samples = self._preview_sample_count()
         summary, nfft = self._tf_summary_values(n_samples)
-        self._tf_section.set_summary(summary)
+        self._set_committed_preview(summary)
         self._refresh_budget_line(n_samples, nfft)
 
     def _refresh_budget_line(self, n_samples, nfft):
@@ -516,10 +506,6 @@ class FFTTimeContextual(QWidget):
     ):
         """Repopulate the signal combo, preserving an existing selection
         (matched by userData) when it remains in the new candidate list.
-
-        The compute button is enabled iff the combo ends with at least one
-        item — this hook is part of the contract verified by
-        ``test_fft_time_compute_button_tracks_signal_candidates``.
         """
         prev = (
             self.combo_sig.currentData()
@@ -549,10 +535,6 @@ class FFTTimeContextual(QWidget):
         except TypeError:
             pass
         self.combo_sig.currentIndexChanged.connect(self._on_sig_index_changed)
-        # Compute is enabled iff there is a valid candidate. This is the
-        # T2 hook the mode-plumbing tests rely on — keep it as the LAST
-        # statement so it always reflects the final combo state.
-        self.btn_compute.setEnabled(self.combo_sig.count() > 0)
 
     def current_signal(self):
         return self.combo_sig.currentData()
@@ -856,7 +838,11 @@ class FFTTimeContextual(QWidget):
         bar = getattr(self, 'preset_bar', None)
         defaults = getattr(bar, '_default_params', None) if bar is not None else None
         if isinstance(defaults, dict) and defaults:
-            self.apply_params(dict(defaults))
+            # Presets store whole percentages. View parameters use fractions.
+            params = dict(defaults)
+            if "overlap" in params:
+                params["overlap"] = float(params["overlap"]) / 100
+            self.apply_params(params)
 
     # ---- built-in presets (design §7) ----
     #

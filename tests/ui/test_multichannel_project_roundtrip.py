@@ -6,7 +6,7 @@ hidden pair, a user focus, a pinned readout and a side-by-side peer are
 saved, reordered and reopened through the real ``open_project``.  Opening,
 switching sections and draining deferred events start nothing: no
 ``submit_batch`` / ``submit``, no FRF single-pair or group entry, no
-calculator call.  Only the explicit buttons ("计算已有 View…" / 计算频响)
+calculator call.  Only the explicit actions ("批量重算 View…" / 计算频响)
 produce results again -- equal to the first session's.  A missing source
 drops only its own references.
 """

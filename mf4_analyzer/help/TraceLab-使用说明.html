@@ -507,7 +507,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
           { "no": "分屏", "h": "并排两栏", "p": "把图表区拆成并排两块，左右各看一份，互不打架。" },
           { "no": "联动", "h": "缩放同步", "p": "一栏平移缩放，另一栏跟着动，方便逐点对照。" },
           { "no": "聚焦", "h": "点谁操作谁", "p": "点一下某一栏，它会高亮；共轴、滤波和显式颜色跟当前时域 View，不会串到另一栏。", "accent": "teal" },
-          { "no": "对比", "h": "叠加比较", "p": "FFT / 阶次 / 时频开「对比」，把多条结果叠在一起，差异一眼看出。", "accent": "teal" },
+          { "no": "对比", "h": "并排比较", "p": "频谱、阶次和时频可将两个 View 并排。点图面切换焦点，按各页设置计算。", "accent": "teal" },
           { "no": "锁色阶", "h": "热图同标尺", "p": "时频图并排时锁定同一颜色范围，深浅才真正可比。", "accent": "teal" },
           { "no": "布局与游标", "h": "Ctrl+1..5", "p": "Ctrl+1 / 2 切分屏与叠加；Ctrl+3 / 4 / 5 关闭、开启单游标或双游标。" }
         ] },
@@ -626,14 +626,14 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         { "type": "tip", "label": "联动批处理", "html": "调好的这套设置可以<b>存成预设</b>，在「批处理」里套给一批文件用 —— 详见后面的批处理页。" }
       ] },
 
-    { "id": "order", "sec": "看阶次", "kicker": "ORDER ANALYSIS", "title": "看转速相关的振动 · <c>阶次</c>分析", "foot": "先选转速通道，再做阶次",
+    { "id": "order", "sec": "看阶次", "kicker": "ORDER ANALYSIS", "title": "看转速相关的振动 · <c>阶次</c>分析", "foot": "左侧勾选信号，右侧设置转速",
       "blocks": [
         { "type": "when", "html": "设备会转（发动机、电机、变速箱等），振动随转速变化时用它。普通频率分析中的峰值可能变宽或难以追踪，阶次分析可按转速对齐。" },
         { "type": "cols", "align": "start",
           "left": [ { "type": "steps", "items": [
-            "顶部切到 <span class='mono'>阶次</span> 视图。",
-            "选一个<b>转速（RPM）通道</b> —— 这是阶次分析的关键，必须有。",
-            "设最大阶次、分辨率等参数。",
+            "切到 <span class='mono'>阶次</span>，在左侧勾选振动信号。",
+            "右侧选择<b>转速通道</b>或设置手动 RPM。",
+            "设好参数后点「计算阶次图」。多选时每项一个 View。右键 View 标签可选「批量重算 View…」。",
             "读图：优先关注突出的阶次，再结合转速、结构与工况判断原因。"
           ] } ],
           "right": [ { "type": "card", "accent": "teal", "no": "「几阶」是什么意思", "h": "阶次 = 转速的倍数", "paras": [
@@ -648,7 +648,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         { "type": "when", "html": "信号的频率本身在变（升速、降速、工况切换），想同时看「什么时候、出现了什么频率」。" },
         { "type": "cols", "align": "start",
           "left": [ { "type": "steps", "items": [
-            "顶部切到 <span class='mono'>FFT vs Time</span>。",
+            "切到<b>时频</b>，左侧勾选信号，右侧点「计算时频图」。单选更新当前页，多选每项一个 View。右键 View 标签可选「批量重算 View…」。",
             "横轴是<b>时间</b>、纵轴是<b>频率</b>；颜色越亮 = 那个时刻该频率能量越强。",
             "右侧可调<b>显示范围</b>，让偏弱或偏强的信号都看得清。"
           ] } ],

@@ -2070,14 +2070,15 @@ def test_order_dispatch_unsuitable_rpm_warns_but_starts_worker(
         lambda msg, level='info': captured.append((msg, level)),
     )
 
+    button = win.inspector.order_ctx.btn_ot
+    enabled_before = button.isEnabled()
     job, ctx = win._build_order_job(0, 'f1', 'sig', ('f1', 'rpm'))
     assert callable(job)
     assert ctx['source'] == ('f1', 'sig')
     assert any(level == 'warning' and "转速" in msg for msg, level in captured)
     assert "转速" in win.statusBar.currentMessage()
-    btn_ot = getattr(win.inspector.order_ctx, 'btn_ot', None)
-    if btn_ot is not None:
-        assert btn_ot.isEnabled()
+    # Job preparation must not override the tree-derived action state.
+    assert button.isEnabled() == enabled_before
 
 
 # P1-5 regression guards: SurfaceStatusBar.showMessage() is a pure logic API
@@ -2439,7 +2440,12 @@ def test_channel_eye_column_is_only_available_in_time_mode(qapp, qtbot):
     assert not w.channel_list.tree.isColumnHidden(2)
     assert w.navigator.projection_role() == "fft_sources"
     assert not w.channel_list._time_channel_visibility_available
-    w._on_mode_changed("fft_time")
+    for section in ("fft_time", "order"):
+        w._on_mode_changed(section)
+        assert w.navigator.projection_role() == "heatmap_sources"
+        assert not w.channel_list._time_channel_visibility_available
+        assert w.channel_list.tree.headerItem().text(2) == "移出"
+    w._on_mode_changed("frf")
     assert w.navigator.projection_role() == "analysis_candidates"
     assert not w.channel_list._time_channel_visibility_available
     w._on_mode_changed("time")

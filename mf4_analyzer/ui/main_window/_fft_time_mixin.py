@@ -39,6 +39,7 @@ from ._state_holders import (
     widget_raster_metrics,
 )
 from .fft_time_coordinator import make_fft_time_analysis_key
+from .heatmap_targets import independent_range_error
 from .ultraview_coordinator import notify_ultraview_plot
 
 
@@ -67,6 +68,9 @@ def _fft_time_native_input(owner, source, time_range):
     fd = owner.files.get(source[0]) if source else None
     if fd is None or not has_independent_time(fd, source[1]):
         return fd, None
+    reason = independent_range_error(fd, source[1], time_range)
+    if reason:
+        raise SignalAccessError(reason)
     series = read_signal(
         fd, source[1], span=TimeSpan(*time_range) if time_range is not None else None,
         contiguous_only=True,
@@ -513,8 +517,30 @@ class FFTTimeMixin:
         }
         if heatmap_run is not None:
             base['heatmap_run'] = heatmap_run
-        prepared = self._fft_time_effective_params_for_source(
-            compute_p, fid, ch, time_range)
+            revision = self._heatmap_multi.input_revision((fid, ch))
+            fd = self.files.get(fid)
+            if revision is None:
+                return dict(base, job=None), "源通道缺失"
+            if time_range is not None or has_independent_time(fd, ch):
+                return dict(
+                    base, deferred_key=True, params=dict(compute_p),
+                    render_params={**compute_p, **display_p},
+                    job_factory=partial(
+                        self._fft_time_deferred_target_job, str(state.view_id),
+                        pane_token, pane_idx, fid, ch, dict(compute_p), dict(display_p),
+                        time_range, None, heatmap_run, revision,
+                    ),
+                ), ""
+            # A full shared clock has an exact length without reading Y.
+            n = len(fd.time_array)
+            if n < 2:
+                return dict(base, job=None), "信号过短，请选择样本更多的通道"
+            prepared = self._resolve_fft_time_effective_params(
+                dict(compute_p, fs=float(fd.fs)), n,
+            ), None
+        else:
+            prepared = self._fft_time_effective_params_for_source(
+                compute_p, fid, ch, time_range)
         if prepared is None:
             reason = (
                 getattr(self, "_native_prepare_block", None)
@@ -540,7 +566,7 @@ class FFTTimeMixin:
             factory = partial(
                 self._fft_time_deferred_target_job, str(state.view_id),
                 pane_token, pane_idx, fid, ch, dict(compute_p), dict(display_p),
-                time_range, expected_key, heatmap_run,
+                time_range, expected_key, heatmap_run, revision,
             )
         return dict(
             base,
@@ -554,18 +580,22 @@ class FFTTimeMixin:
 
     def _prepare_fft_time_target(
         self, view_id, pane_token, pane_idx, fid, ch, raw_params, display_params,
-        time_range, expected_key, heatmap_run,
+        time_range, expected_key, heatmap_run, revision, queued_ctx=None,
     ):
         """Queue head of one multi-target item: materialize, re-verify, reserve."""
         tracker = self._heatmap_multi
-        tracker.note_phase('fft_time', heatmap_run, 'preparing')
         state = self._analysis_state_by_id('fft_time', view_id)
         if (
             state is None
+            or len(state.panes) != 1
             or not 0 <= int(pane_idx) < len(state.panes)
             or _fft_time_pane_token(state.panes[int(pane_idx)]) != pane_token
         ):
             raise AnalysisJobSkipped("目标 View 已关闭或已更换窗格")
+        if tracker.input_revision((fid, ch)) != revision:
+            raise AnalysisJobSkipped("排队期间来源已变化，请重新计算")
+        if queued_ctx is None:
+            tracker.note_phase('fft_time', heatmap_run, 'preparing')
         reasons = []
         built = self._build_fft_time_job(
             pane_idx, fid, ch, dict(raw_params), time_range=time_range,
@@ -574,11 +604,14 @@ class FFTTimeMixin:
         if built is None:
             raise AnalysisJobSkipped(reasons[0] if reasons else "信号不可用")
         inner, ctx = built
-        key = make_fft_time_analysis_key(
-            self.analysis_caches['fft_time'].make_key,
-            fid, ch, ctx['params'], time_range,
-        )
-        if key != expected_key:
+        if queued_ctx is not None:
+            if self._fft_time_coordinator.resolve_deferred_key(queued_ctx, ctx):
+                queued_ctx['heatmap_cache_hit'] = True
+                return None, None
+            tracker.note_phase('fft_time', heatmap_run, 'preparing')
+        elif make_fft_time_analysis_key(
+            self.analysis_caches['fft_time'].make_key, fid, ch, ctx['params'], time_range,
+        ) != expected_key:
             raise AnalysisJobSkipped("来源数据或参数在排队期间已变化，请重新计算")
         work, release = inner.prepare()
         tracker.note_phase('fft_time', heatmap_run, 'computing')
@@ -610,6 +643,9 @@ class FFTTimeMixin:
             state = self._analysis_state_by_id('fft_time', view_id)
             if state is None:
                 settled[view_id] = ('stale', '目标 View 已关闭')
+                continue
+            if len(state.panes) != 1:
+                settled[view_id] = ('stale', '目标 View 窗格已变化')
                 continue
             if not state.panes or not state.panes[0].sources:
                 settled[view_id] = ('skipped', '尚未选择信号')
@@ -733,6 +769,9 @@ class FFTTimeMixin:
 
     def _on_fft_time_batch_started(self, total, first_ctx):
         """Create the UI token before service submission can finish skips."""
+        if first_ctx.get("heatmap_run") is not None:
+            # HeatmapRunStatus counts logical targets, including cache hits.
+            return
         if self._analysis_jobs.progress_token("fft_time") is None:
             self._analysis_jobs.set_progress_token(
                 "fft_time",
@@ -753,6 +792,10 @@ class FFTTimeMixin:
         if outcome is None:
             return
         self._emit_compute_feedback(outcome, section_label="FFT-vs-Time")
+        self._discard_fft_time_outcome()
+
+    def _discard_fft_time_outcome(self):
+        """Release a session's outcome without publishing feedback."""
         self._fft_time_outcome = None
 
     def _record_fft_time_skip(self, reason):
@@ -1465,7 +1508,12 @@ class FFTTimeMixin:
         if facts is None:
             ctx.clear_effective_facts()
             return
-        _fid, _ch, _t, sig, _fd = self._fft_time_signal_for((fid, ch))
+        # Health describes the displayed result even after another range edit.
+        # Independent clocks are sliced by the reader, shared clocks here.
+        span = binding.request.time_range
+        _fid, _ch, t, sig, fd = self._fft_time_signal_for((fid, ch), time_range=span)
+        if span is not None and sig is not None and not has_independent_time(fd, ch):
+            _, sig = select_spectrogram_samples(t, sig, span)
         self._publish_analysis_effective_facts(
             ctx, facts, sig=sig, fid=fid, sources=sources,
         )

@@ -27,6 +27,7 @@ from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..compute_feedback import ComputeOutcome
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ._sentinel import _INSPECTOR_TIME_RANGE
+from .heatmap_targets import heatmap_source_revision, independent_range_error
 from ._state_holders import (
     OrderHeatmapRenderInputs,
     canvas_previous_db_reference,
@@ -86,6 +87,11 @@ class OrderMixin:
                     time_range = self.inspector.top.range_values()
                 else:
                     time_range = None
+            reason = independent_range_error(fd, ch, time_range)
+            if reason:
+                if rejections is not None:
+                    rejections.append(reason)
+                return None, None
             prepared = load_native_channel(fd, ch, time_range)
             if prepared.status != "ready":
                 if rejections is not None:
@@ -262,6 +268,8 @@ class OrderMixin:
         Returns ``None`` when no usable selection/data exists (the preview then
         falls back to the naive estimate). Never raises — it feeds a paint path.
         """
+        if hasattr(self, "_heatmap_multi") and self._heatmap_multi.selection.active("order"):
+            return None
         try:
             t, sig = self._order_sig_for(self.inspector.order_ctx.current_signal())
             if sig is None or len(sig) < 2:
@@ -356,11 +364,13 @@ class OrderMixin:
         return out
 
     def _order_analysis_cache_key(self, fid, ch, p, rpm_source, time_range):
-        return self.analysis_caches['order'].make_key(
-            fid,
-            ch,
-            self._order_compute_cache_params(p, rpm_source, time_range),
-        )
+        params = self._order_compute_cache_params(p, rpm_source, time_range)
+        # The cache is indexed by the signal fid. Reloading a separate speed
+        # file cannot invalidate that index, even if the channel name matches.
+        if params['rpm_source']:
+            rpm_fid, rpm_ch = params['rpm_source']
+            params['rpm_revision'] = heatmap_source_revision(self.files.get(rpm_fid), rpm_ch)
+        return self.analysis_caches['order'].make_key(fid, ch, params)
 
     def _order_view_is_uncomputed(self, state) -> bool:
         """True when the View has a signal but is missing RPM or a cache hit."""
@@ -406,14 +416,7 @@ class OrderMixin:
                     span = self.inspector.top.range_values()
                 else:
                     span = None
-            loaded = load_native_channel(fd, ch, span)
-            if loaded.status != "ready" or loaded.source_fs is None:
-                return None
-            return loaded.time, loaded.values, loaded.source_fs, {
-                "method": loaded.method,
-                "policy": "native",
-                **loaded.provenance,
-            }
+            return self._order_native_axis(load_native_channel(fd, ch, span))
         t_arr = np.asarray(t, dtype=float) if t is not None else np.array([])
         if len(t_arr) < 2 or np.any(np.diff(t_arr) <= 0):
             t_arr = np.arange(len(sig), dtype=float) / float(fs)
@@ -425,6 +428,14 @@ class OrderMixin:
             default_fs=getattr(fd, "fs", None),
         )
         return axis, sig, analysis_fs, facts
+
+    @staticmethod
+    def _order_native_axis(loaded):
+        if loaded.status != "ready" or loaded.source_fs is None:
+            return None
+        return loaded.time, loaded.values, loaded.source_fs, {
+            "method": loaded.method, "policy": "native", **loaded.provenance,
+        }
 
     def _order_effective_params_for_source(self, p, fid, ch, rpm_source, time_range):
         t, sig = self._order_sig_for((fid, ch), time_range=time_range)
@@ -619,12 +630,26 @@ class OrderMixin:
         pane = state.panes[pane_idx]
         fid, ch = pane.sources[0]
         rpm_source = tuple(pane.rpm_source) if pane.rpm_source else None
+        # The same prepared native series supplies the time base for RPM
+        # alignment and the signal, Fs and provenance for the COT worker.
+        native_axis = None
+        fd = self.files.get(fid)
+        if has_independent_time(fd, ch):
+            from ...analysis_signal_prepare import load_native_channel
+            span = self._normalize_analysis_time_range(pane.time_range)
+            reason = independent_range_error(fd, ch, span)
+            if reason:
+                return None, [reason]
+            loaded = load_native_channel(fd, ch, span)
+            native_axis = self._order_native_axis(loaded)
+            if native_axis is None:
+                return None, [f"{ch}: {loaded.reason or '时间轴无效'}"]
         probe = ComputeOutcome()
         previous = getattr(self, '_order_outcome', None)
         self._order_outcome = probe
         try:
             built = self._build_order_job(
-                pane_idx, fid, ch, rpm_source, state=state, warn=False,
+                pane_idx, fid, ch, rpm_source, state=state, warn=False, native_axis=native_axis,
             )
         finally:
             self._order_outcome = previous
@@ -633,75 +658,75 @@ class OrderMixin:
             reasons.append("阶次参数无效")
         return built, reasons
 
-    def _prepare_order_target(self, view_id, pane_token, pane_idx, expected_key, heatmap_run):
-        """Queue head of one multi-target item: materialize, re-verify, reserve."""
+    def _order_queue_intent(self, request):
+        """Ignore display edits and previews recomputed on a View switch."""
+        params = dict(request.params)
+        if params.get('nfft_mode') == 'auto' or params.get('nfft') == '自动':
+            params.update(nfft=None, nfft_mode='auto', nfft_preview=None, nfft_effective=None)
+        return replace(request, params=self._requested_compute_projection('order', params))
+
+    def _prepare_order_target(self, ctx, revisions):
+        """Align RPM and resolve auto NFFT once, only at the queue head."""
         tracker = self._heatmap_multi
-        tracker.note_phase('order', heatmap_run, 'preparing')
-        state = self._analysis_state_by_id('order', view_id)
+        state = self._analysis_state_by_id('order', ctx['view_id'])
         if (
-            state is None
-            or not 0 <= int(pane_idx) < len(state.panes)
-            or id(state.panes[int(pane_idx)]) != pane_token
-            or not state.panes[int(pane_idx)].sources
+            state is None or len(state.panes) != 1
+            or id(state.panes[0]) != ctx['pane_token']
         ):
             raise AnalysisJobSkipped("目标 View 已关闭或已更换窗格")
-        built, reasons = self._order_build_for_target(state, int(pane_idx))
+        pane = state.panes[0]
+        request = ctx['request_snapshot']
+        if (
+            self._order_queue_intent(snapshot_request(state, pane)) != self._order_queue_intent(request)
+            or tracker.input_revision(ctx['source']) != revisions[0]
+            or tracker.input_revision(request.rpm_source) != revisions[1]
+        ):
+            raise AnalysisJobSkipped("来源数据或参数在排队期间已变化，请重新计算")
+        built, reasons = self._order_build_for_target(state, 0)
         if built is None:
             raise AnalysisJobSkipped(reasons[0] if reasons else "信号或转速不可用")
-        inner, ctx = built
-        if ctx.get('analysis_key') != expected_key:
-            raise AnalysisJobSkipped("来源数据或参数在排队期间已变化，请重新计算")
+        inner, updates = built
+        ctx.update(updates)
+        key = ctx['analysis_key']
+        cached = self.analysis_caches['order'].get(key)
+        if cached is not None:
+            self._order_apply_cache_hit(state, 0, ctx['request_snapshot'], key, cached, ctx['source'])
+            ctx['heatmap_cache_hit'] = True
+            return None, None
+        tracker.note_phase('order', ctx['heatmap_run'], 'preparing')
         work, release = inner.prepare()
-        tracker.note_phase('order', heatmap_run, 'computing')
+        tracker.note_phase('order', ctx['heatmap_run'], 'computing')
         return work, release
 
     def _request_order_targets(self, view_ids, run_id):
-        """Compute explicit Order Views from their own saved intent (T3).
-
-        Each target resolves Fs, motor speed alignment and the cache key from
-        its own source.  Preflight materializes transiently to learn the key
-        (auto NFFT needs the aligned speed) and then drops the arrays: a
-        queued item holds only scalars and re-materializes at its queue head.
-        Never loops over :meth:`do_order_time`.
-        """
+        """Freeze scalar request metadata. Waiting items hold no sample arrays."""
         outcome = ComputeOutcome(summary_owner="heatmap_run")
         self._order_outcome = outcome
-        cache = self.analysis_caches['order']
         settled = {}
         jobs = []
         for view_id in view_ids:
             view_id = str(view_id)
             state = self._analysis_state_by_id('order', view_id)
-            if state is None:
-                settled[view_id] = ('stale', '目标 View 已关闭')
-                continue
-            if not state.panes or not state.panes[0].sources:
-                settled[view_id] = ('skipped', '尚未选择信号')
+            if state is None or len(state.panes) != 1:
+                settled[view_id] = ('stale', '目标 View 已关闭或已更换窗格')
                 continue
             pane = state.panes[0]
+            if not pane.sources:
+                settled[view_id] = ('skipped', '尚未选择信号')
+                continue
             mark_pending(pane)
-            built, reasons = self._order_build_for_target(state, 0)
-            if built is None:
-                reason = reasons[0] if reasons else "信号或转速不可用"
-                outcome.skipped.append(reason)
-                settled[view_id] = ('skipped', reason)
-                continue
-            _job, ctx = built
-            del _job, built  # release the transient inputs before queueing
-            key = ctx['analysis_key']
-            ctx['heatmap_run'] = (int(run_id), view_id)
-            cached = cache.get(key)
-            if cached is not None:
-                if self._order_apply_cache_hit(
-                    state, 0, ctx['request_snapshot'], key, cached, ctx['source'],
-                ):
-                    outcome.cached += 1
-                settled[view_id] = ('hit', '')
-                continue
-            deferred = DeferredAnalysisJob(partial(
-                self._prepare_order_target, view_id, id(pane), 0, key,
-                (int(run_id), view_id),
-            ))
+            request = snapshot_request(state, pane)
+            source = request.sources[0]
+            revisions = (
+                self._heatmap_multi.input_revision(source),
+                self._heatmap_multi.input_revision(request.rpm_source),
+            )
+            ctx = {
+                'view_id': view_id, 'pane_idx': 0, 'pane_token': id(pane),
+                'source': source, 'request_snapshot': request,
+                'heatmap_run': (int(run_id), view_id),
+            }
+            deferred = DeferredAnalysisJob(partial(self._prepare_order_target, ctx, revisions))
             jobs.append((deferred, ctx))
         if not jobs:
             self._emit_compute_feedback(outcome, section_label="时间-阶次")
@@ -738,6 +763,9 @@ class OrderMixin:
         self._start_order_batch([built])
 
     def _start_order_batch(self, jobs):
+        if jobs and jobs[0][1].get("heatmap_run") is not None:
+            # HeatmapRunStatus counts logical targets, including cache hits.
+            return self._analysis_jobs.submit_batch('order', jobs)
         total = len(jobs)
         if self._analysis_jobs.progress_token('order') is None:
             self._analysis_jobs.set_progress_token(
@@ -752,6 +780,11 @@ class OrderMixin:
         self.inspector.order_ctx.set_progress("计算中...")
         return self._analysis_jobs.submit_batch('order', jobs)
 
+    def _discard_order_outcome(self):
+        """Retire a closing project's feedback without announcing completion."""
+        self._order_outcome = None
+        self.inspector.order_ctx.set_progress("")
+
     def _finish_order_outcome_feedback(self):
         outcome = getattr(self, '_order_outcome', None)
         if outcome is None:
@@ -760,7 +793,7 @@ class OrderMixin:
         self._order_outcome = None
 
     def _build_order_job(self, pane_idx, fid, ch, rpm_source, *, state=None,
-                         warn=True):
+                         warn=True, native_axis=None):
         """Prepare one COT job and its immutable render/cache context."""
         from ...signal.order_cot import COTOrderAnalyzer, COTParams
         if state is not None:
@@ -774,8 +807,14 @@ class OrderMixin:
             view_id = self.analysis_managers['order'].get(
                 self.analysis_managers['order'].active
             ).view_id
+        # Jobs can finish after a same-ID reload, even when the channel names
+        # and pane request revision are unchanged.
+        inputs = [(fid, ch)]
+        if rpm_source and op.get('rpm_mode') != 'manual':
+            inputs.append(tuple(rpm_source))
+        revisions = tuple((key, self._heatmap_multi.input_revision(key)) for key in inputs)
         rejections = []
-        t, sig = self._order_sig_for(
+        t, sig = native_axis[:2] if native_axis is not None else self._order_sig_for(
             (fid, ch), time_range=time_range,
             **({"rejections": rejections} if has_independent_time(self.files.get(fid), ch) else {}),
         )
@@ -805,7 +844,7 @@ class OrderMixin:
         if warn:
             self._warn_if_order_speed_unsuitable(rpm)
         fs = op.get('fs') or self.inspector.order_ctx.fs()
-        resolved = self._order_analysis_axis(
+        resolved = native_axis if native_axis is not None else self._order_analysis_axis(
             fid, ch, t, sig, fs, time_range, materialize=True,
         )
         if resolved is None:
@@ -858,6 +897,7 @@ class OrderMixin:
             pane_token = id(owner.panes[int(pane_idx)])
         ctx = {
             'analysis_key': analysis_key,
+            'input_revisions': revisions,
             'pane_idx': pane_idx,
             'pane_token': pane_token,
             'source': (fid, ch),
@@ -1238,6 +1278,10 @@ class OrderMixin:
             )
 
     def _on_order_job_finished(self, ctx, result):
+        if any(self._heatmap_multi.input_revision(key) != revision
+               for key, revision in ctx.get('input_revisions', ())):
+            self._on_order_job_skipped(ctx, "信号或转速来源已变化，请重新核对后计算")
+            return
         analysis_key = ctx.get('analysis_key')
         if analysis_key is not None:
             self._store_analysis_result(

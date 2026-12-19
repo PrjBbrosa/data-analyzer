@@ -368,6 +368,8 @@ lesson by default.
 | [Verify Import Eligibility in the Delivered Windows Archive](windows-verify-delivered-import-eligibility.md) | Handing off a Windows build after enabling guarded import for a format. | See lesson |
 | [批处理续跑要核对实际计算参数和派生通道时钟](batch-resume-effective-inputs.md) | 修改批处理参数换算、派生通道采样或清单复用条件。 | See lesson |
 | [Cocoa 上按实际启动顺序核对 Qt 底层样式与布局](cocoa-proxy-style-after-qss.md) | 改动全局 QSS、提示样式代理、紧凑复选框或可收缩表单字段。 | See lesson |
+| [Preserve analysis pane ownership through structural changes](analysis-pane-focus-during-structural-changes.md) | Changing split removal, comparison focus routing, file membership or pane-local drafts. | See lesson |
+| [Heatmap job ownership during queueing and project close](heatmap-session-and-queued-work.md) | Changing queued heatmap admission, progress ownership or session teardown. | See lesson |
 
 ## Selection Rules
 

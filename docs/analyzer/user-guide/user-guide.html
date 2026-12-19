@@ -1085,7 +1085,8 @@
           <li>看频谱随时间的演变（瀑布图/谱图）</li>
           <li>识别瞬态、扫频、启停过程</li>
           <li>导出主图或完整时频数据</li>
-          <li>多通道：主按钮下「多通道计算」→「多通道计算到新 View…」一次为每个信号新建一个 View（原 View 保留，名额不足不建）；「计算已有 View…」按各 View 自己的设置重算</li>
+          <li>左侧勾选一个信号，点击「计算时频图」更新焦点窗格。同参数分屏计算整页，另一窗格使用原信号。跨页对比只计算焦点页。</li>
+          <li>勾选多项时每项一个 View，可复用当前全新空页。点摘要旁的「查看详情」核对通道和目标 View。右键 View 标签，选「批量重算 View…」按各单窗格页的设置重算。底部「查看详情」可核对进度与取消本轮，已完成的结果保留。</li>
         </ul>
         <div class="when"><b>什么时候选它：</b>需要看"何时出现了哪个频率"，或做启停过程分析。</div>
       </div>
@@ -1101,7 +1102,8 @@
           <div class="insp-group-title">幅值 · 色标</div>
           <div class="insp-row">幅值刻度 <span class="v">dB</span></div>
           <div class="insp-row">色标范围 <span class="v">自动</span></div>
-          <span class="insp-action">▶ 计算时频</span>
+          <div class="insp-row">左侧已选 3 项 <span class="v">首项复用空页，新增 2 页</span></div>
+          <span class="insp-action">计算时频图（3） ▾</span>
           <span class="insp-action" style="background:var(--muted-2);margin-left:6px">导出主图</span>
         </div>
       </div>
@@ -1149,8 +1151,8 @@
         <ul>
           <li>转速变化时，把"频率"换成"阶次"看</li>
           <li>识别与转速绑定的故障频率（1×、2×、齿数次）</li>
-          <li>需要参考转速通道</li>
-          <li>多通道：「多通道计算到新 View…」为每个振动信号新建一个 View，复制当前转速设置（转速通道或手动转速），之后各 View 可单独修改；「计算已有 View…」按各自转速与参数重算</li>
+          <li>左侧勾选振动信号，在右侧选择转速通道或设置手动 RPM。单选更新焦点窗格，同参数分屏仍计算整页。</li>
+          <li>多选每项一个 View，沿用当前转速设置。首项可复用全新空页。点摘要旁的「查看详情」核对通道和目标 View。右键 View 标签，选「批量重算 View…」按各单窗格页的转速与参数重算。点底部「查看详情」核对每项状态，关闭详情后计算继续。</li>
         </ul>
         <div class="when"><b>什么时候选它：</b>转速不恒定但要找转速相关的振动特征（发动机、电机启停）。</div>
       </div>
@@ -1158,14 +1160,14 @@
         <div class="insp-header">Inspector · 阶次模式</div>
         <div class="insp-group">
           <div class="insp-group-title">信号 · 转速</div>
-          <div class="insp-row">振动通道 <span class="v">acc_z</span></div>
+          <div class="insp-row">左侧已选 1 项 <span class="v">acc_z</span></div>
           <div class="insp-row">转速通道 <span class="v">rpm</span></div>
         </div>
         <div class="insp-group">
           <div class="insp-group-title">阶次参数</div>
           <div class="insp-row">阶次分辨率 <span class="v">0.05</span></div>
           <div class="insp-row">最大阶次 <span class="v">25×</span></div>
-          <span class="insp-action">▶ 阶次分析</span>
+          <span class="insp-action">计算阶次图 ▾</span>
         </div>
       </div>
     </div>
@@ -1555,7 +1557,7 @@ const tbDescs = {
   'mode-fft':     {t:'频谱模式',      d:'对当前通道做整段 FFT。Inspector 出现窗函数 / 分段长度 / 重叠 / 平均方式等参数。',                  meta:'5 选 1'},
   'mode-fft-time':{t:'时频模式',      d:'时频分析（瀑布图 / 谱图）。结果在后台线程算，可中断。Inspector 出现时频参数 + 幅值 + 色标。',     meta:'5 选 1 · 重型计算 · 可取消'},
   'mode-frf':     {t:'频响（FRF）',   d:'为同一来源的输入/输出计算传递比、相位和 coherence；时间范围必须是真实秒轴。',                       meta:'5 选 1 · 系统辨识'},
-  'mode-order':   {t:'阶次模式',      d:'用转速参考通道，把频谱换算成阶次谱。Inspector 需要选振动通道和转速通道。',                          meta:'5 选 1 · 需要转速通道'}
+  'mode-order':   {t:'阶次模式',      d:'左侧勾选振动信号，右侧选择转速通道或设置手动 RPM。',                          meta:'5 选 1 · 需要转速'}
 };
 const tbDetail = document.getElementById('tbDetail');
 document.querySelectorAll('.tb-mock [data-tb]').forEach(b => {

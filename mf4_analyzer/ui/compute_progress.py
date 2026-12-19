@@ -52,6 +52,8 @@ class ComputeProgressWidget(QWidget):
     """
 
     cancel_requested = pyqtSignal()
+    started = pyqtSignal()
+    stopped = pyqtSignal()
 
     _BAR_WIDTH = 160
     # QSS ``border: 1px`` on #computeProgressBar inflates the laid-out slot.
@@ -292,6 +294,7 @@ class ComputeProgressWidget(QWidget):
 
     def begin(self, label: str, total: int | None = None) -> None:
         self.clear_cancel_action()
+        self.started.emit()
         self._label_prefix = str(label)
         self._apply_label_text(self._label_prefix)
         if total is None or total <= 0:
@@ -306,6 +309,8 @@ class ComputeProgressWidget(QWidget):
         current: int,
         total: int,
         label: str | None = None,
+        *,
+        show_percent: bool = True,
     ) -> None:
         if label is not None:
             self._label_prefix = str(label)
@@ -320,7 +325,9 @@ class ComputeProgressWidget(QWidget):
         self.bar.setRange(0, total_value)
         self.bar.setValue(current_value)
         percentage = int(round(100 * current_value / total_value))
-        self._apply_label_text(f"{self._label_prefix} · {percentage}%")
+        self._apply_label_text(
+            f"{self._label_prefix} · {percentage}%" if show_percent else self._label_prefix
+        )
         self.setVisible(True)
 
     def finish(self, label: str | None = None) -> None:
@@ -328,6 +335,7 @@ class ComputeProgressWidget(QWidget):
             self._apply_label_text(label)
         self.clear_cancel_action()
         self.setVisible(False)
+        self.stopped.emit()
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
         super().resizeEvent(event)

@@ -502,6 +502,9 @@ class AnalysisJobService(QObject):
         if item is None or item.settled:
             return
         item.settled = True
+        # Batch tracking needs only identity and outcome. The worker owns
+        # any still-running closure until its thread exits after cancellation.
+        item.job = None
         entry = self._batches.get(item.batch_id)
         if entry is not None and all(other.settled for other in entry[1]):
             self._batches.pop(item.batch_id, None)
