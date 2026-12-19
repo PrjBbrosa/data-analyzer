@@ -62,15 +62,17 @@ def cot_angle_step(params: COTParams) -> float:
     return 2.0 * np.pi / params.samples_per_rev
 
 
-def cot_output_orders(params: COTParams) -> np.ndarray:
-    """User-facing order grid ``order_res .. max_order`` used by ``compute``."""
-    return np.arange(params.order_res,
-                     params.max_order + params.order_res * 0.5,
-                     params.order_res)
+def cot_output_orders(order_res: float, max_order: float) -> np.ndarray:
+    """User-facing order grid ``order_res .. max_order`` used by ``compute``.
+
+    Takes the two values, not ``params``, so ``compute`` itself still names
+    every parameter it consumes (the cache-key binding guard reads that).
+    """
+    return np.arange(order_res, max_order + order_res * 0.5, order_res)
 
 
 def cot_output_order_count(params: COTParams) -> int:
-    """``len(cot_output_orders(params))`` without allocating the grid.
+    """``len(cot_output_orders(order_res, max_order))`` without allocating it.
 
     Mirrors NumPy's ``arange`` length rule ``ceil((stop - start) / step)``
     so an extreme ``order_res`` is sized (and refused) before allocation.
@@ -270,7 +272,7 @@ class COTOrderAnalyzer:
         raw_orders = np.arange(nfft // 2 + 1) * (params.samples_per_rev / nfft)
 
         # user-facing order grid (dropping below first raw order, capped at max_order)
-        out_orders = cot_output_orders(params)
+        out_orders = cot_output_orders(params.order_res, params.max_order)
         amp_matrix = np.zeros((n_frames, len(out_orders)), dtype=float)
 
         def _check_cancel():

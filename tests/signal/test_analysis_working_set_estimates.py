@@ -41,7 +41,8 @@ def _traced_peak(func):
 ])
 def test_order_count_matches_the_compute_grid(max_order, order_res):
     params = COTParams(max_order=max_order, order_res=order_res)
-    assert cot_output_order_count(params) == len(cot_output_orders(params))
+    assert cot_output_order_count(params) == len(
+        cot_output_orders(params.order_res, params.max_order))
 
 
 def _cot_case(name, *, variable=False):
