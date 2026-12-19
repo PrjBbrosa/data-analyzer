@@ -583,6 +583,49 @@ def test_projection_role_updates_header_and_checkable_flags(qapp, qtbot):
     assert file_item.flags() & Qt.ItemIsUserCheckable
 
 
+def test_heatmap_tree_respects_candidates_filter_and_full_selection(qtbot):
+    from PyQt5.QtTest import QSignalSpy
+
+    widget = MultiFileChannelWidget()
+    qtbot.addWidget(widget)
+    _add_attached_file(widget, "a", _MultiChannelFileData())
+    _add_attached_file(widget, "b", _MultiChannelFileData())
+    widget.set_projection_role("heatmap_sources")
+    keys = [("a", "speed"), ("a", "torque"), ("b", "speed")]
+    changes = QSignalSpy(widget.channels_changed)
+    widget.set_heatmap_candidates(keys)
+    assert widget.tree.headerItem().text(2) == "移出"
+    assert widget.config_bar.isHidden()
+    root = widget._file_items["a"]
+    assert root.flags() & Qt.ItemIsUserCheckable
+    assert not (root.child(1).flags() & Qt.ItemIsUserCheckable)
+
+    def checked():
+        return [row[:2] for row in widget.get_checked_channels()]
+
+    widget.set_checked_channels([keys[1]])
+    assert len(changes) == 0
+    root.setExpanded(False)
+    assert widget.filtered_out_checked_count() == 0
+    widget.search.setText("speed")
+    assert widget.filtered_out_checked_count() == 1
+    widget.btn_all.click()
+    assert checked() == keys and len(changes) == 1
+    assert widget.filtered_out_checked_count() == 1
+    widget.btn_none.click()
+    assert checked() == []
+    widget.search.clear()
+    root.setCheckState(0, Qt.Checked)
+    assert checked() == keys[:2]
+    widget.set_heatmap_candidates([keys[0]])
+    assert checked() == keys[:1]
+    widget.set_checked_channels(keys)
+    assert widget._file_items["b"].checkState(0) == Qt.Unchecked
+    widget.set_projection_role("fft_sources")
+    widget.btn_all.click()
+    assert len(checked()) == 6
+
+
 def test_set_projection_role_repeat_call_skips_replay_but_role_change_still_replays(
     qapp, qtbot, monkeypatch,
 ):

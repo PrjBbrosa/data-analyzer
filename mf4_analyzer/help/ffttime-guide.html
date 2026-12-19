@@ -41,22 +41,20 @@
             <div class="map-grid">
                 <div class="shot reveal d2">
                     <img src="assets/ffttime-panel.webp" alt="时频图面板">
-                    <div class="pin" style="left:52%;top:3%">1</div>
-                    <div class="pin" style="left:88%;top:10%">2</div>
-                    <div class="pin" style="left:88%;top:29%">3</div>
-                    <div class="pin" style="left:89%;top:64%">4</div>
+                    <div class="pin" style="left:50%;top:3%">1</div>
+                    <div class="pin" style="left:9.8%;top:53.2%">2</div>
+                    <div class="pin" style="left:88%;top:34%">3</div>
+                    <div class="pin" style="left:89%;top:71%">4</div>
                     <div class="pin" style="left:46%;top:40%">5</div>
                     <div class="pin" style="left:78%;top:80%">6</div>
-                    <div class="pin x" style="left:8%;top:47%">✕</div>
                 </div>
                 <div class="legend">
-                    <div class="li reveal d2"><span class="b">1</span><p>顶部 · 切到「FFT vs Time」</p></div>
-                    <div class="li reveal d3"><span class="b">2</span><p>右栏上 · 信号 <span>（右栏下拉选）</span></p></div>
+                    <div class="li reveal d2"><span class="b">1</span><p>顶部 · 切到「时频」</p></div>
+                    <div class="li reveal d3"><span class="b">2</span><p>左侧通道树 · 勾选分析信号</p></div>
                     <div class="li reveal d3"><span class="b">3</span><p>右栏中 · 时频参数 <span>（NFFT / 窗 / 重叠）</span></p></div>
                     <div class="li reveal d4"><span class="b">4</span><p>右栏下 · 计算时频图</p></div>
                     <div class="li reveal d4"><span class="b">5</span><p>中间 · 彩图 + colorbar</p></div>
                     <div class="li reveal d5"><span class="b">6</span><p>图下 · 取切片 <span>（时间 / 频率）</span></p></div>
-                    <div class="li reveal d5"><span class="b x">✕</span><p>左侧列表 <b>不在这选</b> <span>（同阶次）</span></p></div>
                 </div>
             </div>
         </div>
@@ -65,17 +63,17 @@
     <section class="slide">
         <div class="frame">
             <div class="topbar reveal d1"><span class="eyebrow">02 · <b>选信号 + 参数</b></span><span class="turbo-rule"></span></div>
-            <div class="step-head reveal d2"><span class="big">01·02·03</span><h2>右栏选信号，设时频参数</h2></div>
+            <div class="step-head reveal d2"><span class="big">01·02·03</span><h2>左侧勾选信号，右侧设时频参数</h2></div>
             <div class="step-grid">
                 <div class="instr">
-                    <div class="blk reveal d3"><span class="k">①</span><p><span class="pos">顶部</span>点<span class="ui">FFT vs Time</span>。</p></div>
-                    <div class="blk reveal d4"><span class="k">②</span><p><span class="pos">右栏上部</span>从<span class="ui">信号</span>下拉选一个（如方向盘扭矩），确认 <span class="ui">Fs</span>。</p></div>
+                    <div class="blk reveal d3"><span class="k">①</span><p><span class="pos">顶部</span>点<span class="ui">时频</span>。</p></div>
+                    <div class="blk reveal d4"><span class="k">②</span><p>在左侧勾选方向盘扭矩，在右栏核对信号和 <span class="ui">Fs</span>。只高亮通道行不会选中信号。</p></div>
                     <div class="blk reveal d5"><span class="k">③</span><p><span class="pos">右栏中部</span>挑预设，或调 <span class="ui">NFFT</span> / <span class="ui">窗</span> / <span class="ui">重叠</span>。</p></div>
                 </div>
                 <div class="mock reveal d3">
                     <div class="cap"><span>分析信号 · 时频参数</span><em>右栏</em></div>
                     <div class="grp">
-                        <div class="row"><span>信号</span><span class="field hl">方向盘扭矩 ▾</span></div>
+                        <div class="row"><span>已选 1 项</span><b>方向盘扭矩</b></div>
                         <div class="row"><span>Fs</span><span class="field">600 Hz</span></div>
                     </div>
                     <div class="seg"><b class="sel">频率</b><b>均衡</b><b>时间</b><b>自定义</b></div>
@@ -178,11 +176,11 @@
             <div class="step-head reveal d2"><span class="big">+</span><h2>一次给多个信号各建一张时频图</h2></div>
             <div class="step-grid">
                 <div class="instr">
-                    <div class="blk reveal d3"><span class="k">①</span><p><span class="ui">计算</span>按钮下方的<span class="ui">多通道计算</span> → <span class="ui">多通道计算到新 View…</span>：勾选多个信号，确认一次参数，每个信号<b>新建一个 View</b>，原 View 及其标注保留。新 View 复制焦点 View 的参数，各自按自己的时间轴计算。剩余名额不足时一个也不建，请先关闭不用的 View。</p></div>
-                    <div class="blk reveal d4"><span class="k">②</span><p><span class="ui">计算已有 View…</span>：勾选已有的 View，按<b>各自</b>的信号、参数与范围重算，不新增 View、不统一改参数。当前 View 未确认的范围草稿会先询问；其他 View 有草稿时不可选。</p></div>
-                    <div class="blk reveal d5"><span class="k">③</span><p>运行状态窗逐项列出 View、状态与原因（失败、预算不足、已失效）；<span class="ui">取消本轮</span>只取消这一次提交，已完成的结果保留。打开工程、切换 View 都不会自动计算。</p></div>
+                    <div class="blk reveal d3"><span class="k">①</span><p>左侧单选更新焦点窗格。同参数分屏计算整页，另一窗格用已提交信号。跨页对比只算焦点页。多选后点<span class="ui">计算时频图（3）</span>，每项一个 View，沿用焦点页的参数。可复用当前全新空页，名额不足时整组暂停。</p></div>
+                    <div class="blk reveal d4"><span class="k">②</span><p>右键 View 标签 → <span class="ui">批量重算 View…</span>，选单窗格页按各自设置重算，保留左侧待选。</p></div>
+                    <div class="blk reveal d5"><span class="k">③</span><p>底部点<span class="ui">查看详情</span>核对每项状态。运行中也可点计算按钮下方的「查看计算进度」。关闭详情继续计算，<span class="ui">取消本轮</span>保留已完成结果。</p></div>
                 </div>
-                <div class="mock reveal d3"><div class="cap"><span>多通道计算</span><em>时频</em></div><div class="row"><span>电机 X / Y / Z</span><b>3 个新 View</b></div><div class="row"><span>原 View</span><b>保留</b></div><div class="row"><span>计算已有 View…</span><b>各按自身设置</b></div></div>
+                <div class="mock reveal d3"><div class="cap"><span>左侧勾选 3 项</span><em>时频</em></div><div class="row"><span>右侧摘要旁的「查看详情」</span><b>核对通道和目标 View</b></div><div class="row"><span>保留原页</span><b>新建 3 个 View</b></div><div class="row"><span>复用当前空页</span><b>新建 2 个 View</b></div><div class="row"><span>计算时频图（3）</span><b>每项一个 View</b></div></div>
             </div>
         </div>
     </section>

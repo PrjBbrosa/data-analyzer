@@ -593,6 +593,39 @@ def test_batches_get_distinct_ids_and_every_item_settles_once(qtbot, service):
     assert service.progress_counts("fft_time") == (4, 4)
 
 
+def test_batch_releases_prepared_arrays_before_last_item_finishes(qtbot, service):
+    import gc
+    from weakref import ref
+
+    import numpy as np
+    from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob
+
+    started, release = threading.Event(), threading.Event()
+    arrays = []
+
+    def prepare():
+        samples = np.ones(4096)
+        arrays.append(ref(samples))
+
+        def compute(worker):
+            return samples.sum()
+
+        return compute, None
+
+    batch = service.submit_batch("order", [
+        (DeferredAnalysisJob(prepare), "first"),
+        (_gated(started, release, "second"), "second"),
+    ])
+    try:
+        qtbot.waitUntil(started.is_set, timeout=1000)
+        assert service.outstanding("order", batch) == 1
+        gc.collect()
+        assert arrays[0]() is None
+    finally:
+        release.set()
+        qtbot.waitUntil(lambda: not service.is_busy("order"), timeout=2000)
+
+
 def test_cancel_batch_drops_only_that_runs_queued_items(qtbot, service):
     from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob
 

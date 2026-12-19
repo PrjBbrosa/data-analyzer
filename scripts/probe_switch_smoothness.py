@@ -391,12 +391,13 @@ def _seed_analysis_results(win, fid, names):
         pump(400)
         win._attach_files_to_active_context([fid])
         ctx = win._analysis_ctx(section)
-        win._echo_combo_signal(ctx.combo_sig, (fid, "motor_torque"))
+        win.navigator.set_checked_channels([(fid, "motor_torque")])
+        win.navigator.channels_changed.emit()
         if section == "order":
             win._echo_combo_signal(ctx.combo_rpm, (fid, "motor_speed"))
-            win.do_order_time()
+            ctx.btn_ot.click()
         else:
-            win.do_fft_time()
+            ctx.btn_compute.click()
         _wait_jobs(win, section)
     computed = {}
     for section in ("fft", "order", "fft_time"):

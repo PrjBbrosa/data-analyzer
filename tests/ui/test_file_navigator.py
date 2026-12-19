@@ -520,7 +520,7 @@ def test_projection_roles_share_channel_leaf_anchors(qapp, qtbot):
     delegate = tree.itemDelegate()
 
     anchors = {}
-    for role in ("time", "fft_sources", "analysis_candidates"):
+    for role in ("time", "fft_sources", "heatmap_sources", "analysis_candidates"):
         nav.set_projection_role(role)
         qapp.processEvents()
         cell = tree.visualRect(tree.indexFromItem(item, 0))
@@ -529,7 +529,7 @@ def test_projection_roles_share_channel_leaf_anchors(qapp, qtbot):
         )
         anchors[role] = (check.x() if check.isValid() else None, swatch.x(), text.x())
 
-    assert anchors["time"] == anchors["fft_sources"]
+    assert anchors["time"] == anchors["fft_sources"] == anchors["heatmap_sources"]
     # Candidate mode drops the checkbox but keeps swatch/text on one band.
     assert anchors["analysis_candidates"][0] is None
 

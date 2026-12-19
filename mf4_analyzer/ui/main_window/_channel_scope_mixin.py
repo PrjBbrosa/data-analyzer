@@ -106,7 +106,7 @@ class ChannelScopeMixin:
         mgr = self.analysis_managers[mode]
         if not mgr.views:
             return None
-        return mode, mgr, mgr.get(mgr.active)
+        return mode, mgr, self._analysis_state_for_dispatch(mode)
 
     def _attach_files_to_active_analysis_view(self, section, fids):
         resolved = self._active_analysis_view_state(section)
@@ -278,10 +278,24 @@ class ChannelScopeMixin:
 
         probe = AnalysisViewState.from_dict(deepcopy(state.to_dict()))
         impact = detach_analysis_files(probe, removing)
-        if impact.cleared_roles and not self._confirm_analysis_detach(
-            section, state, label, impact
-        ):
-            return False
+        if impact.cleared_roles:
+            # A modal confirmation runs a nested event loop. Retain the actual
+            # objects so deleting and recreating the same index/id is detectable.
+            mode = self.chart_stack.current_mode()
+            pane = state.panes[self._dispatch_focus_index(section, state)]
+            files = {fid: self.files.get(fid) for fid in removing}
+            if not self._confirm_analysis_detach(section, state, label, impact):
+                return False
+            current = self._active_analysis_view_state(section)
+            if (
+                self.chart_stack.current_mode() != mode
+                or current is None or current[2] is not state
+                or state.panes[self._dispatch_focus_index(section, state)] is not pane
+                or any(fid not in state.attached_file_ids or self.files.get(fid) is not fd
+                       for fid, fd in files.items())
+            ):
+                self.toast("当前分析目标或来源已变化，请重新确认移出文件", "warning")
+                return False
 
         detach_analysis_files(state, removing)
         refresh_range = getattr(

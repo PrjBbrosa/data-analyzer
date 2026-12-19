@@ -50,8 +50,8 @@ def _open_menu(nav, item, qapp):
 @pytest.mark.parametrize("section,role", [
     ("时域", "time"),
     ("频谱", "fft_sources"),
-    ("时频", "analysis_candidates"),
-    ("阶次", "analysis_candidates"),
+    ("时频", "heatmap_sources"),
+    ("阶次", "heatmap_sources"),
     ("频响", "analysis_candidates"),
 ])
 def test_single_channel_copies_full_name_in_every_section(
@@ -81,7 +81,7 @@ def test_single_channel_copies_full_name_in_every_section(
     assert not primary
 
 
-@pytest.mark.parametrize("role", ["time", "fft_sources", "analysis_candidates"])
+@pytest.mark.parametrize("role", ["time", "fft_sources", "heatmap_sources", "analysis_candidates"])
 @pytest.mark.parametrize("grouped", [False, True])
 def test_multiple_channels_only_offer_axis_group_actions(
     navigator, qapp, monkeypatch, role, grouped,

@@ -864,11 +864,10 @@ _HINTS = (
         modes=frozenset({"frf"}),
         priority=80,
     ),
-    # Multi-target heatmaps (2026-12-18 spec S2/S3): the menu under the
-    # primary button; the button itself still computes the focused pane only.
+    # Heatmaps use the left tree for both single and multiple targets.
     Hint(
         id="heatmap.multichannel_new",
-        text="多通道计算：每个信号新建一个 View",
+        text="左侧勾选多个信号，每项一个 View",
         surface="context",
         modes=frozenset({"fft_time", "order"}),
         priority=85,
@@ -876,7 +875,7 @@ _HINTS = (
     ),
     Hint(
         id="heatmap.multichannel_existing",
-        text="计算已有 View：各按自身设置重算",
+        text="右键 View 标签，按各页设置批量重算",
         surface="context",
         modes=frozenset({"fft_time", "order"}),
         priority=75,

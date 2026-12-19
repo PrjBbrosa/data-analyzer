@@ -2797,6 +2797,7 @@ class ProjectIOMixin:
         if getattr(self, "_applying_view", False):
             return False
 
+        self._heatmap_multi.end_session()
         ctrl = getattr(getattr(self, "_analysis_context", None), "time_range", None)
         if ctrl is not None:
             ctrl.clear_all()
@@ -2880,8 +2881,7 @@ class ProjectIOMixin:
                     self._sync_record_curve_tree()
         else:
             if mode in self.analysis_managers:
-                mgr = self.analysis_managers[mode]
-                self._project_analysis_attachments(mode, mgr.get(mgr.active))
+                self._project_analysis_attachments(mode, self._analysis_state_for_dispatch(mode))
             self._sync_record_curve_tree()
         self._refresh_analysis_candidates()
         refresh_range = getattr(
@@ -3747,6 +3747,8 @@ class ProjectIOMixin:
                 dirty.begin_restore()
             # The incoming session replaces the old one now, not only on
             # success. A failed restore must never retain the old save target.
+            # Revoke old heatmap callbacks before progress pumps Qt events.
+            self._heatmap_multi.end_session()
             self._unbind_project_save_target()
             old_restoring = self._restoring_project
             self._restoring_project = True
@@ -4089,6 +4091,7 @@ class ProjectIOMixin:
 
     def _invalidate_session_owned_deferred_work(self):
         """Make in-flight restore/compute/render work fail closed for this session."""
+        self._heatmap_multi.end_session()
         self._imports.invalidate_session()
         abort = getattr(self, "_abort_analysis_restore", None)
         if callable(abort):
@@ -4198,6 +4201,7 @@ class ProjectIOMixin:
         health = getattr(self, "_project_restore_health", None)
         uv = getattr(self, "_ultraview", None)
         if not self.files:
+            self._heatmap_multi.end_session()
             if not self._restoring_project:
                 self._imports.invalidate_session()
             if health is not None:
@@ -4220,6 +4224,7 @@ class ProjectIOMixin:
                 uses, files=fids, close_all=True
             ):
                 return
+        self._heatmap_multi.end_session()
         if not self._restoring_project:
             self._imports.invalidate_session()
         ctrl = getattr(getattr(self, "_analysis_context", None), "time_range", None)

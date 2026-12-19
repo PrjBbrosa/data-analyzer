@@ -824,16 +824,13 @@ def test_right_peek_operates_enabled_controls_in_five_modes(qtbot, tmp_path, mon
         assert _focused_analysis_state(win, mode).params.get("window") == text
 
 
-def _select_torque(combo):
-    assert combo.isEnabled() and combo.isVisible()
-    for index in range(combo.count()):
-        data = combo.itemData(index)
-        if data is not None and data[1] == "torque":
-            combo.setCurrentIndex(index)
-            QApplication.processEvents()
-            assert combo.currentData()[1] == "torque"
-            return
-    raise AssertionError("torque was not offered in the signal combo")
+def _select_torque(win):
+    fid = next(iter(win.files))
+    item = win.navigator.channel_list._channel_item_for(fid, "torque")
+    assert item is not None and item.flags() & Qt.ItemIsUserCheckable
+    item.setCheckState(0, Qt.Checked)
+    QApplication.processEvents()
+    assert [row[:2] for row in win.navigator.get_checked_channels()] == [(fid, "torque")]
 
 
 def _commit_db_reference(editor, text):
@@ -900,12 +897,14 @@ def test_fft_time_peek_edits_controls_scrolls_and_runs_compute(
     monkeypatch.setattr(win, "do_fft_time", counted)
     _hide_pinned_right(win)
     _enter_mode(win, "fft_time")
+    _select_torque(win)
     _peek_right(qtbot, win)
     assert calls == []
     assert not win._analysis_jobs.is_busy("fft_time")
 
     ctx = win.inspector.fft_time_ctx
-    _select_torque(ctx.combo_sig)
+    assert "torque" in ctx.selection_summary.full_text()
+    assert ctx.combo_sig.isHidden()
     specified = win.inspector.top.choice_range.buttons()[1]
     assert specified.isEnabled()
     specified.click()
@@ -931,7 +930,8 @@ def test_fft_time_peek_edits_controls_scrolls_and_runs_compute(
 
     _leave_peek(qtbot, win)
     _peek_right(qtbot, win)
-    assert ctx.combo_sig.currentData()[1] == "torque"
+    assert "torque" in ctx.selection_summary.full_text()
+    assert not _focused_analysis_state(win, "fft_time").panes[0].sources
     assert win.inspector.top.combo_range.currentText() == "指定范围"
     assert ctx.combo_nfft.currentText() == "512"
     assert ctx.combo_win.currentText() == "blackman"

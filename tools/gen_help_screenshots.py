@@ -304,16 +304,17 @@ def _drive_mode(win, app, mode: str) -> None:
         for _ in range(5):
             app.processEvents()
         return
-    if mode == "fft_time":
-        if not _select_combo_by_channel(
-                win.inspector.fft_time_ctx.combo_sig, CH_SIGNAL):
-            raise RuntimeError(
-                f"FFT-vs-Time signal selector is missing {CH_SIGNAL}"
-            )
+    if mode in ("fft_time", "order"):
+        key = (next(iter(win.files)), CH_SIGNAL)
+        win.navigator.set_checked_channels([key])
+        win.navigator.channels_changed.emit()
+        if [tuple(row[:2]) for row in win.navigator.get_checked_channels()] != [key]:
+            raise RuntimeError(f"{mode} channel tree is missing {CH_SIGNAL}")
         app.processEvents()
+    if mode == "fft_time":
         canvas = win.chart_stack.page_fft_time.pane_canvas(0)
         if not _wait_for_analysis(
-                lambda: win.do_fft_time(force=True), "fft_time", win,
+                win.inspector.fft_time_ctx.btn_compute.click, "fft_time", win,
                 canvas.has_result):
             raise RuntimeError("FFT-vs-Time render did not complete")
         for _ in range(5):
@@ -323,8 +324,6 @@ def _drive_mode(win, app, mode: str) -> None:
         return
     if mode == "order":
         ctx = win.inspector.order_ctx
-        if not _select_combo_by_channel(ctx.combo_sig, CH_SIGNAL):
-            raise RuntimeError(f"Order signal selector is missing {CH_SIGNAL}")
         if not _select_combo_by_channel(ctx.combo_rpm, CH_RPM):
             raise RuntimeError(f"Order RPM selector is missing {CH_RPM}")
         ctx.set_fs(8000.0)
@@ -334,7 +333,7 @@ def _drive_mode(win, app, mode: str) -> None:
         app.processEvents()
         canvas = win.chart_stack.page_order.pane_canvas(0)
         if not _wait_for_analysis(
-                win.do_order_time, "order", win, canvas.has_result):
+                ctx.btn_ot.click, "order", win, canvas.has_result):
             raise RuntimeError("Order render did not complete")
         for _ in range(5):
             app.processEvents()
@@ -384,7 +383,12 @@ def main() -> int:
         )
         modes = EXTRA_SHOTS
     else:
+        from tests._helpers.import_tasks import wait_for_imports
+
         win.load_file(str(build_synthetic_csv()))
+        wait_for_imports(win)
+        if not win.files:
+            raise RuntimeError(f"Demo CSV import failed: {win.statusBar.currentMessage()}")
         app.processEvents()
         modes = (args.only,) if args.only else PANEL_MODES
     STAGING_DIR.mkdir(parents=True, exist_ok=True)
@@ -392,6 +396,12 @@ def main() -> int:
     for mode in modes:
         if mode in PANEL_MODES:
             _drive_mode(win, app, mode)
+        if mode in ("fft_time", "order"):
+            # Show the checked leaf and keep the transient completion toast
+            # off the plot. Pins in the two guides target this exact layout.
+            win.channel_list.tree.expandAll()
+            win._toast.hide()
+            app.processEvents()
         pix = win.grab()
         if GRAB_SCALE != 1:
             pix = pix.scaled(WIN_W * GRAB_SCALE, WIN_H * GRAB_SCALE)

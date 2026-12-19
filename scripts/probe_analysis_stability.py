@@ -95,12 +95,13 @@ def _prepare(window, args, directory):
                 ctx.set_output_source((fid, "ch1"))
                 window.do_frf()
             else:
-                window._echo_combo_signal(ctx.combo_sig, (fid, "motor_torque"))
+                window.navigator.set_checked_channels([(fid, "motor_torque")])
+                window.navigator.channels_changed.emit()
                 if mode == "order":
                     window._echo_combo_signal(ctx.combo_rpm, (fid, "motor_speed"))
-                    window.do_order_time()
+                    ctx.btn_ot.click()
                 else:
-                    window.do_fft_time()
+                    ctx.btn_compute.click()
             deadline = perf_counter() + 60
             while window._analysis_jobs.is_running(mode):
                 if perf_counter() > deadline:
@@ -108,8 +109,9 @@ def _prepare(window, args, directory):
                 wait(10)
         elif args.signal and mode == "fft_time":
             key = fid, args.signal
-            window._echo_combo_signal(ctx.combo_sig, key)
-            if ctx.current_signal() != key:
+            window.navigator.set_checked_channels([key])
+            window.navigator.channels_changed.emit()
+            if key not in [tuple(item[:2]) for item in window.navigator.get_checked_channels()]:
                 raise ValueError(f"Signal not found: {key}")
         wait(400)
 

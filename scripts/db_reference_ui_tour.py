@@ -360,14 +360,16 @@ def main() -> int:
     ctx_ft = window.inspector.fft_time_ctx
     ctx_ft._tf_section.set_expanded(True)
     pump(30)
-    window._echo_combo_signal(ctx_ft.combo_sig, (fid, "MIC_PRESSURE"))
+    window._attach_files_to_active_context([fid])
+    window.navigator.set_checked_channels([(fid, "MIC_PRESSURE")])
+    window.navigator.channels_changed.emit()
     window._resolve_and_apply_db_reference("fft_time")
     ctx_ft.combo_weighting.setCurrentText("A")
     i = ctx_ft.combo_nfft.findText("512")
     if i >= 0:
         ctx_ft.combo_nfft.setCurrentIndex(i)
     pump(30)
-    window.do_fft_time()
+    ctx_ft.btn_compute.click()
     wait_until(
         lambda: not window._analysis_jobs.is_running("fft_time"),
         label="fft_time compute",
@@ -393,12 +395,14 @@ def main() -> int:
     ctx_order = window.inspector.order_ctx
     ctx_order._order_section.set_expanded(True)
     pump(30)
-    window._echo_combo_signal(ctx_order.combo_sig, (fid, "MOUNT_FORCE"))
+    window._attach_files_to_active_context([fid])
+    window.navigator.set_checked_channels([(fid, "MOUNT_FORCE")])
+    window.navigator.channels_changed.emit()
     window._echo_combo_signal(ctx_order.combo_rpm, (fid, "MOTOR_RPM"))
     window._resolve_and_apply_db_reference("order")
     ctx_order.combo_weighting.setCurrentText("None")
     pump(30)
-    window.do_order_time()
+    ctx_order.btn_ot.click()
     wait_until(
         lambda: not window._analysis_jobs.is_running("order"),
         timeout_s=20.0, label="order compute",

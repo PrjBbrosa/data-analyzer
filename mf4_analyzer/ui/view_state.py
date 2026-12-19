@@ -698,24 +698,30 @@ class ViewManager(QObject):
                 self.set_active(target)
         return indexes
 
-    def append_states_atomic(self, states, *, validate=None) -> list[int] | None:
-        """Append fully built ``states`` as one transaction; ``None`` on refusal.
+    def append_states_atomic(self, states, *, validate=None, replace_first=None) -> list[int] | None:
+        """Publish all states once without activation, or return None unchanged.
 
-        Unlike :meth:`insert_states` this never truncates, never reuses a
-        blank View and never activates: the whole group is checked first
-        (capacity, ``view_id`` uniqueness, object identity and the optional
-        ``validate(state) -> errors``) and either every state is appended in
-        order with exactly one ``views_changed`` or nothing changes at all --
-        list, active index, split pairs and signal count.  Activation is the
-        caller's job (platform-safe timing, by ``view_id``).
+        If supplied, ``replace_first`` must be the exact active object and
+        the first candidate must retain its ID. The caller owns eligibility,
+        platform-safe activation and refreshing an unchanged active index.
         """
         incoming = list(states or ())
         if not incoming:
             return []
-        if len(self.views) + len(incoming) > self.max_views:
+        reuse = int(replace_first is not None)
+        start = len(self.views)
+        if start + len(incoming) - reuse > self.max_views:
             return None
-        existing_ids = {str(getattr(view, "view_id", "")) for view in self.views}
         ids = [str(getattr(state, "view_id", "") or "") for state in incoming]
+        if reuse and (
+            not self.views or self.get(self.active) is not replace_first
+            or str(replace_first.view_id) != ids[0]
+        ):
+            return None
+        existing_ids = {
+            str(getattr(view, "view_id", "")) for i, view in enumerate(self.views)
+            if not reuse or i != self.active
+        }
         if (
             any(not view_id for view_id in ids)
             or len(set(ids)) != len(ids)
@@ -730,10 +736,13 @@ class ViewManager(QObject):
             for state in incoming:
                 if validate(state):
                     return None
-        start = len(self.views)
-        self.views.extend(incoming)
+        indexes = list(range(start, start + len(incoming) - reuse))
+        if reuse:
+            indexes.insert(0, self.active)
+            self.views[self.active] = incoming[0]
+        self.views.extend(incoming[reuse:])
         self.views_changed.emit()
-        return list(range(start, start + len(incoming)))
+        return indexes
 
     def new_view(self, *, activate: bool = True) -> int:
         """Append a fresh View and, normally, make it active.

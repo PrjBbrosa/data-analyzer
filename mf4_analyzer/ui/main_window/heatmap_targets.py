@@ -1,7 +1,7 @@
 """Qt-free target planning for multichannel heatmap Views.
 
 Plan ``2026-12-18-multichannel-heatmap-views-and-frf-overlay-plan.md`` T2
-(spec S2/S3).  One user selection of N signals becomes N *new* single-pane
+(spec S2/S3).  One user selection of N signals becomes N single-pane
 analysis Views; a "recompute existing" selection names Views by their stable
 ``view_id`` and computes each from its own saved intent.
 
@@ -22,6 +22,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping, Sequence
 
+from ...io.native_signal_store import NativeContractError, SourceClosedError
 from ..analysis_view_state import (
     AnalysisViewState,
     PaneState,
@@ -37,9 +38,74 @@ FS_UNKNOWN = "unknown"
 
 # Display-only keys that a new target resets to "whole picture" (spec S3
 # 图形: 默认全图).  Colour map, dB reference mode and the Z policy stay.
-_RESET_TO_AUTO = ("x_auto", "y_auto", "freq_auto")
+TARGET_AUTO_AXES = ("x_auto", "y_auto", "freq_auto")
 
 ChannelKey = tuple[str, str]
+
+
+def heatmap_source_revision(fd, channel):
+    """Session-local source identity from metadata only, including RPM inputs."""
+    if fd is None:
+        return None
+    logical = (getattr(fd, "logical_channels", None) or {}).get(channel)
+    if logical is not None:
+        revision = logical.get("revision")
+    elif getattr(fd, "is_native", False):
+        revision = getattr(fd.native_store, "revision", None)
+    else:
+        revision = getattr(fd, "time_axis_revision", None)
+    return id(fd), getattr(fd, "source_instance_token", None), revision
+
+
+def _independent_clock(fd, channel):
+    """Borrow timestamp metadata without materializing the signal or its Y data."""
+    logical = (getattr(fd, "logical_channels", None) or {}).get(channel)
+    if logical is not None:
+        return logical["time"], logical["segments"], logical["sampling"]
+    store = getattr(fd, "native_store", None)
+    if store is None:
+        return None, (), None
+    try:
+        axis = store.axis(store.channel(channel).axis_id)
+    except (NativeContractError, SourceClosedError):
+        # A stale source has no preview. The compute adapter will refuse it.
+        return None, (), None
+    return axis.values, axis.segments, axis.sampling
+
+
+def independent_sampling_hz(fd, channel):
+    _, _, sampling = _independent_clock(fd, channel)
+    return sampling.fs_hz if sampling is not None and sampling.status == "known" else None
+
+
+def _segment_extent(clock, segment):
+    if segment.has_nonfinite_time or segment.stop <= segment.start:
+        return None
+    return float(clock[segment.start]), float(clock[segment.stop - 1])
+
+
+def independent_extent(fd, channel):
+    """Only a single monotonic clock has an unambiguous preview span."""
+    clock, segments, _sampling = _independent_clock(fd, channel)
+    return _segment_extent(clock, segments[0]) if len(segments) == 1 else None
+
+
+def independent_range_error(fd, channel, span):
+    """Check the original clock, before a TimeSpan read can clip either end."""
+    if span is None:
+        return ""
+    clock, segments, _sampling = _independent_clock(fd, channel)
+    reason = "无法核实该信号的时间范围"
+    for segment in segments:
+        extent = _segment_extent(clock, segment)
+        if extent is None:
+            continue
+        reason = range_blocker(span, extent)
+        if not reason:
+            return ""
+    if len(segments) > 1:
+        reason = "区间超出单个连续时间段的覆盖"
+    return f"{channel} · {reason}"
 
 
 def _key(value) -> ChannelKey:
@@ -147,14 +213,23 @@ class NewTargetPlan:
     max_views: int
     capacity_error: str = ""
     fingerprint: tuple = ()
+    reuse_blank: bool = False
+
+    @property
+    def targets(self) -> tuple[str, ...]:
+        return tuple(state.view_id for state in self.states)
+
+    @property
+    def created(self) -> tuple[str, ...]:
+        return self.targets[int(self.reuse_blank):]
 
     @property
     def new_count(self) -> int:
-        return len(self.rows)
+        return len(self.rows) - int(self.reuse_blank)
 
     @property
     def after_count(self) -> int:
-        return self.view_count + len(self.rows)
+        return self.view_count + self.new_count
 
     @property
     def blocked_rows(self) -> tuple[NewTargetRow, ...]:
@@ -165,8 +240,9 @@ class NewTargetPlan:
         return bool(self.rows) and not self.capacity_error and not self.blocked_rows
 
     def summary(self) -> str:
+        prefix = "首项使用当前空页 · " if self.reuse_blank else "将"
         return (
-            f"将新建 {self.new_count} 个 View，当前 {self.view_count} / "
+            f"{prefix}新建 {self.new_count} 个 View，当前 {self.view_count} / "
             f"{self.max_views}，完成后 {self.after_count} / {self.max_views}"
         )
 
@@ -208,7 +284,7 @@ def unique_target_names(
     return out
 
 
-def _rpm_text(template: HeatmapTemplate) -> str:
+def rpm_text(template: HeatmapTemplate) -> str:
     if template.section != "order":
         return ""
     params = template.params or {}
@@ -227,7 +303,7 @@ def _rpm_text(template: HeatmapTemplate) -> str:
     return f"{template.rpm_label or template.rpm_source[1]} × {factor_text}"
 
 
-def _rpm_blockers(template: HeatmapTemplate) -> tuple[str, ...]:
+def rpm_blockers(template: HeatmapTemplate) -> tuple[str, ...]:
     if template.section != "order":
         return ()
     params = template.params or {}
@@ -265,13 +341,15 @@ def _target_params(
     auto_reference_for: Callable[[ChannelKey], float] | None = None,
 ) -> dict:
     params = copy.deepcopy(dict(template.params or {}))
-    for name in _RESET_TO_AUTO:
+    for name in TARGET_AUTO_AXES:
         if name in params:
             params[name] = True
     if info is not None and info.fs_status == FS_KNOWN and info.fs is not None:
         params["fs"] = float(info.fs)
     if template.section == "order":
         params["rpm_mode"] = "manual" if template.rpm_mode == "manual" else "channel"
+    elif "signal" in params:
+        params["signal"] = info.key if info is not None else None
     if (
         info is not None and auto_reference_for is not None
         and params.get("db_reference_mode") == "auto"
@@ -290,6 +368,7 @@ def plan_new_heatmap_views(
     view_count: int,
     max_views: int,
     existing_names: Iterable[str] = (),
+    blank_state: AnalysisViewState | None = None,
     tab_color_for: Callable[[int], str] = lambda _idx: "",
     auto_reference_for: Callable[[ChannelKey], float] | None = None,
 ) -> NewTargetPlan:
@@ -305,18 +384,19 @@ def plan_new_heatmap_views(
             seen.add(key)
             ordered.append(key)
 
+    reuse = blank_state is not None and len(ordered) >= 2
     infos = [sources.get(key) for key in ordered]
     names = unique_target_names(
         [(key, info.source_label if info is not None else key[0])
          for key, info in zip(ordered, infos)],
         existing_names,
     )
-    rpm_text = _rpm_text(template)
-    rpm_blockers = _rpm_blockers(template)
+    rpm_label = rpm_text(template)
+    rpm_errors = rpm_blockers(template)
     rows = []
     states = []
     for index, (key, info, name) in enumerate(zip(ordered, infos, names)):
-        blockers = list(rpm_blockers)
+        blockers = list(rpm_errors)
         notes = []
         if info is None:
             blockers.insert(0, "来源已移除")
@@ -339,7 +419,7 @@ def plan_new_heatmap_views(
             unit=info.unit if info is not None else "",
             target_name=name,
             time_range=template.time_range,
-            rpm_text=rpm_text,
+            rpm_text=rpm_label,
             blockers=tuple(blockers),
             notes=tuple(notes),
         ))
@@ -354,7 +434,10 @@ def plan_new_heatmap_views(
         baseline = _coerce_preset_baseline(copy.deepcopy(template.preset_baseline))
         state = AnalysisViewState(
             name=name,
-            tab_color=tab_color_for(int(view_count) + index),
+            tab_color=(
+                blank_state.tab_color if reuse and index == 0
+                else tab_color_for(int(view_count) + index - int(reuse))
+            ),
             panes=[PaneState(
                 sources=[key],
                 rpm_source=rpm_source,
@@ -367,6 +450,11 @@ def plan_new_heatmap_views(
             attached_file_ids=attached,
             preset_baseline=baseline,
         )
+        if reuse and index == 0:
+            state.view_id = blank_state.view_id
+            state.attached_file_ids = normalize_analysis_attachments(
+                [*blank_state.attached_file_ids, *attached]
+            )
         errors = state.validate(allow_overlay=False)
         if errors:  # programming error: the planner built an invalid View
             raise ValueError("; ".join(errors))
@@ -377,15 +465,18 @@ def plan_new_heatmap_views(
         str(template.view_id),
         int(template.pane_index),
         _freeze(template.params),
+        _freeze(template.preset_baseline),
         _freeze(template.time_range),
         template.rpm_mode,
         template.rpm_source,
         bool(template.rpm_available),
         _freeze(template.revision),
-        tuple(ordered),
+        (id(blank_state), blank_state.tab_color, tuple(blank_state.attached_file_ids))
+        if reuse else None,
+        tuple(ordered), tuple(names),
         tuple(
             None if info is None else (
-                info.fs_status, info.fs, _freeze(info.extent), _freeze(info.token),
+                info.unit, info.fs_status, info.fs, _freeze(info.extent), _freeze(info.token),
             )
             for info in infos
         ),
@@ -400,8 +491,9 @@ def plan_new_heatmap_views(
         states=tuple(states),
         view_count=int(view_count),
         max_views=int(max_views),
-        capacity_error=capacity_error(view_count, max_views, len(rows)) if rows else "",
+        capacity_error=capacity_error(view_count, max_views, len(rows) - int(reuse)),
         fingerprint=fingerprint,
+        reuse_blank=reuse,
     )
 
 
@@ -419,6 +511,7 @@ class ExistingTargetRow:
     rpm_text: str
     params_text: str
     reason: str = ""
+    fingerprint: tuple = ()
 
     @property
     def selectable(self) -> bool:
@@ -466,30 +559,31 @@ def plan_existing_heatmap_views(
         )
         time_range = getattr(pane, "time_range", None) if pane else None
         rpm_mode = params.get("rpm_mode", "channel")
-        rpm_source = getattr(pane, "rpm_source", None) if pane else None
-        if section == "order":
-            if rpm_mode == "manual":
-                rpm_text = f"手动 {params.get('manual_rpm', '')} rpm"
-            elif rpm_source is not None:
-                rpm_text = f"{rpm_source[1]} × {params.get('rpm_factor', 1.0)}"
-            else:
-                rpm_text = "未指定"
-        else:
-            rpm_text = ""
+        scope = loaded.intersection(state.attached_file_ids)
+        rpm_source = None
+        if section == "order" and rpm_mode != "manual" and pane and pane.rpm_source:
+            rpm_source = _key(pane.rpm_source)
+        rpm_info = sources.get(rpm_source) if rpm_source and rpm_source[0] in scope else None
+        template = HeatmapTemplate(
+            section, state.view_id, state.name, 0, params,
+            rpm_mode=rpm_mode, rpm_source=rpm_source,
+            rpm_label=rpm_info.full_label if rpm_info else "",
+            rpm_available=rpm_info is not None,
+        )
+        rpm_errors = rpm_blockers(template)
         reason = ""
         if len(panes) != 1:
             reason = "双窗格 View，请用主按钮计算"
         elif key is None:
             reason = "尚未选择信号"
-        elif key[0] not in loaded:
+        elif len(sources_list) != 1:
+            reason = "当前 View 需要单个信号"
+        elif key[0] not in scope or info is None:
             reason = "来源已移除"
-        elif section == "order" and rpm_mode != "manual" and rpm_source is None:
-            reason = "未指定转速通道"
-        elif (
-            section == "order" and rpm_mode != "manual"
-            and str(rpm_source[0]) not in loaded
-        ):
-            reason = "转速来源已移除"
+        elif info.fs_status == FS_UNKNOWN:
+            reason = "采样率未知，不能计算"
+        elif rpm_errors:
+            reason = rpm_errors[0]
         elif str(state.view_id) in drafts:
             reason = "有未确认的区间草稿，请先在该 View 中确认或取消"
         elif info is not None:
@@ -499,9 +593,13 @@ def plan_existing_heatmap_views(
             view_name=str(state.name),
             signal_text=signal_text,
             range_text=format_range(time_range),
-            rpm_text=rpm_text,
+            rpm_text=rpm_text(template),
             params_text=_params_text(section, params),
             reason=reason,
+            fingerprint=(
+                id(state), id(pane), key, _freeze(info), rpm_source, _freeze(rpm_info),
+                _freeze(time_range), _freeze(params), tuple(state.attached_file_ids),
+            ),
         ))
     return tuple(rows)
 
@@ -509,6 +607,7 @@ def plan_existing_heatmap_views(
 __all__ = [
     "HEATMAP_SECTIONS", "FS_KNOWN", "FS_DEFERRED", "FS_UNKNOWN",
     "HeatmapSourceInfo", "HeatmapTemplate", "NewTargetRow", "NewTargetPlan",
+    "heatmap_source_revision", "independent_sampling_hz", "independent_extent", "independent_range_error",
     "ExistingTargetRow", "capacity_error", "format_range", "range_blocker",
     "unique_target_names", "plan_new_heatmap_views", "plan_existing_heatmap_views",
 ]

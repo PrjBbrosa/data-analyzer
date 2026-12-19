@@ -41,22 +41,20 @@
             <div class="map-grid">
                 <div class="shot reveal d2">
                     <img src="assets/order-panel.webp" alt="阶次面板">
-                    <div class="pin" style="left:58.5%;top:3.2%">1</div>
-                    <div class="pin" style="left:88%;top:11%">2</div>
-                    <div class="pin" style="left:88%;top:44%">3</div>
-                    <div class="pin" style="left:89%;top:80%">4</div>
+                    <div class="pin" style="left:55%;top:3.2%">1</div>
+                    <div class="pin" style="left:9.8%;top:53.2%">2</div>
+                    <div class="pin" style="left:88%;top:48%">3</div>
+                    <div class="pin" style="left:89%;top:85%">4</div>
                     <div class="pin" style="left:46%;top:40%">5</div>
-                    <div class="pin" style="left:28%;top:94%">6</div>
-                    <div class="pin x" style="left:8%;top:47%">✕</div>
+                    <div class="pin" style="left:26%;top:94%">6</div>
                 </div>
                 <div class="legend">
                     <div class="li reveal d2"><span class="b">1</span><p>顶部 · 切到「阶次」</p></div>
-                    <div class="li reveal d3"><span class="b">2</span><p>右栏上 · 信号源 <span>（信号 / 转速 / Fs）</span></p></div>
-                    <div class="li reveal d3"><span class="b">3</span><p>右栏中 · 谱参数 <span>（3 个预设）</span></p></div>
+                    <div class="li reveal d3"><span class="b">2</span><p>左侧通道树 · 勾选分析信号</p></div>
+                    <div class="li reveal d3"><span class="b">3</span><p>右栏 · 转速与阶次参数</p></div>
                     <div class="li reveal d4"><span class="b">4</span><p>右栏下 · 计算阶次图</p></div>
                     <div class="li reveal d4"><span class="b">5</span><p>中间 · 彩图 + colorbar</p></div>
                     <div class="li reveal d5"><span class="b">6</span><p>图下 · View 标签 <span>（右键加同参数窗格）</span></p></div>
-                    <div class="li reveal d5"><span class="b x">✕</span><p>左侧列表 <b>不在这选信号</b> <span>（时域才用）</span></p></div>
                 </div>
             </div>
         </div>
@@ -65,17 +63,17 @@
     <section class="slide">
         <div class="frame">
             <div class="topbar reveal d1"><span class="eyebrow">02 · <b>选信号源</b></span><span class="turbo-rule"></span></div>
-            <div class="step-head reveal d2"><span class="big">01 · 02</span><h2>切到阶次，右栏选来源</h2></div>
+            <div class="step-head reveal d2"><span class="big">01 · 02</span><h2>左侧勾选信号，右侧设置转速</h2></div>
             <div class="step-grid">
                 <div class="instr">
                     <div class="blk reveal d3"><span class="k">①</span><p><span class="pos">顶部</span>点<span class="ui">阶次</span>。</p></div>
-                    <div class="blk reveal d4"><span class="k">②</span><p><span class="pos">右栏上部</span>选<span class="ui">信号</span>（方向盘扭矩）、<span class="ui">转速</span>（电机转速），确认 <span class="ui">Fs</span>。</p></div>
-                    <div class="warn reveal d5"><span class="ic">⚠️</span><p>信号在<b>右栏下拉</b>选，<b>不是</b>左侧列表（左侧只时域用）。</p></div>
+                    <div class="blk reveal d4"><span class="k">②</span><p>在左侧勾选方向盘扭矩，在右侧选择<span class="ui">转速通道</span>或<span class="ui">手动 RPM</span>，确认 <span class="ui">Fs</span>。</p></div>
+                    <div class="warn reveal d5"><span class="ic">⚠️</span><p>蓝色高亮只表示当前行。请勾选信号前的方框，转速设置保持独立。</p></div>
                 </div>
                 <div class="mock reveal d3">
                     <div class="cap"><span>信号源 + 时间</span><em>右栏上部</em></div>
                     <div class="grp">
-                        <div class="row"><span>信号</span><span class="field hl">方向盘扭矩 ▾</span></div>
+                        <div class="row"><span>已选 1 项</span><b>方向盘扭矩</b></div>
                         <div class="row"><span>转速</span><span class="field hl">电机转速 ▾</span></div>
                         <div class="row"><span>Fs</span><span class="field">600 Hz</span></div>
                         <div class="row"><span>RPM系数</span><span class="field">1.0</span></div>
@@ -142,8 +140,8 @@
                     <h2 class="title reveal d2" style="margin-bottom:30px">右键 View → 添加同参数窗格</h2>
                     <div class="cmp-steps">
                         <div class="c reveal d3"><span class="k">①</span><p><b>右键底部</b> <span class="ui">View 1</span> 标签 → 选<span class="ui">添加同参数窗格</span>。</p></div>
-                        <div class="c reveal d4"><span class="k">②</span><p>点窗格 → 右栏<span class="ui">信号</span>各选<br>方向盘扭矩 / 电机扭矩。</p></div>
-                        <div class="c reveal d5"><span class="k">③</span><p>点<span class="ui">计算阶次图</span> → 左右并排比。</p></div>
+                        <div class="c reveal d4"><span class="k">②</span><p>点选窗格，左侧只勾选要给该窗格的一个信号。</p></div>
+                        <div class="c reveal d5"><span class="k">③</span><p>点<span class="ui">计算阶次图</span>，再切到另一窗格重复。</p></div>
                     </div>
                     <p class="note reveal d5"><b>注：</b>底部 <span class="ui">＋</span> 可新建一个 View（页）。同一模块里，右键其他 View 选<span class="ui">与此 View 并排</span>，或在当前 View 选<span class="ui">与其他 View 并排…</span>，把两个 View 左右对照。<span class="ui">结束 View 对比</span>只拿掉对照，不删除 View，也不开始计算。<span class="ui">添加同参数窗格</span>仍是当前 View 里再加一格，共享算法参数，来源与时间范围独立。两个 View 并排则各自调参，共用上方工具栏；Home、标注和图表选项操作焦点侧。点 View 标签打开该 View 自己的页面，点击并排图面只切换操作焦点；半色色标表示保存的并排关系，切到其他 View 仍保留，返回后恢复并排。 窄窗口中，联动、锁色阶和展开操作集中到“对比选项”，为当前 View 标签保留空间。</p>
                 </div>
@@ -231,11 +229,11 @@
             <div class="step-head reveal d2"><span class="big">+</span><h2>一次给多个振动信号各建一张阶次图</h2></div>
             <div class="step-grid">
                 <div class="instr">
-                    <div class="blk reveal d3"><span class="k">①</span><p><span class="ui">计算</span>按钮下方的<span class="ui">多通道计算</span> → <span class="ui">多通道计算到新 View…</span>：勾选多个信号，确认一次参数，每个信号<b>新建一个 View</b>，原 View 及其标注保留。新 View 复制焦点 View 的参数与转速设置（转速通道或手动转速），各自按自己的时间轴计算。剩余名额不足时一个也不建，请先关闭不用的 View。</p></div>
-                    <div class="blk reveal d4"><span class="k">②</span><p><span class="ui">计算已有 View…</span>：勾选已有的 View，按<b>各自</b>的信号、参数、转速与范围重算，不新增 View、不统一改参数。当前 View 未确认的范围草稿会先询问；其他 View 有草稿时不可选。</p></div>
-                    <div class="blk reveal d5"><span class="k">③</span><p>运行状态窗逐项列出 View、状态与原因（失败、预算不足、已失效）；<span class="ui">取消本轮</span>只取消这一次提交，已完成的结果保留。打开工程、切换 View 都不会自动计算。</p></div>
+                    <div class="blk reveal d3"><span class="k">①</span><p>左侧单选更新焦点窗格。同参数分屏计算整页，另一窗格用已提交信号。跨页对比只算焦点页。多选后点<span class="ui">计算阶次图（3）</span>，每项一个 View，沿用焦点页的参数与转速。可复用当前全新空页，名额不足时整组暂停。</p></div>
+                    <div class="blk reveal d4"><span class="k">②</span><p>右键 View 标签 → <span class="ui">批量重算 View…</span>，选单窗格页按各自设置重算，保留左侧待选。</p></div>
+                    <div class="blk reveal d5"><span class="k">③</span><p>底部点<span class="ui">查看详情</span>核对每项状态。运行中也可点计算按钮下方的「查看计算进度」。关闭详情继续计算，<span class="ui">取消本轮</span>保留已完成结果。</p></div>
                 </div>
-                <div class="mock reveal d3"><div class="cap"><span>多通道计算</span><em>阶次</em></div><div class="row"><span>三个振动信号</span><b>3 个新 View</b></div><div class="row"><span>转速</span><b>电机转速 / 手动</b></div><div class="row"><span>之后</span><b>每个 View 可单独改</b></div></div>
+                <div class="mock reveal d3"><div class="cap"><span>左侧勾选 3 项</span><em>阶次</em></div><div class="row"><span>右侧摘要旁的「查看详情」</span><b>核对通道和目标 View</b></div><div class="row"><span>保留原页</span><b>新建 3 个 View</b></div><div class="row"><span>复用当前空页</span><b>新建 2 个 View</b></div><div class="row"><span>计算阶次图（3）</span><b>每项一个 View</b></div></div>
             </div>
         </div>
     </section>

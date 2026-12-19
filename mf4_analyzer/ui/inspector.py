@@ -4,7 +4,6 @@ Owns the inspector_state_dict (per section 12.1 of the design spec):
 caches the user's last input on each mode's contextual widget so that
 switching modes preserves context.
 """
-from functools import partial
 
 from PyQt5.QtCore import QCoreApplication, QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -109,8 +108,6 @@ class Inspector(QWidget):
     frf_requested = pyqtSignal()
     frf_view_in_time_requested = pyqtSignal()
     order_time_requested = pyqtSignal()
-    # (section, "new" | "existing") from the heatmap compute-row menu.
-    heatmap_multichannel_requested = pyqtSignal(str, str)
     xaxis_apply_requested = pyqtSignal()
     xaxis_drop_hint_dismissed = pyqtSignal()
     tick_density_changed = pyqtSignal(int, int)
@@ -300,12 +297,6 @@ class Inspector(QWidget):
         self.fft_time_ctx.preset_bar.acknowledged.connect(self.preset_acknowledged)
         # FFT vs Time primary compute relay.
         self.fft_time_ctx.fft_time_requested.connect(self.fft_time_requested)
-        self.fft_time_ctx.multichannel_requested.connect(
-            partial(self.heatmap_multichannel_requested.emit, "fft_time")
-        )
-        self.order_ctx.multichannel_requested.connect(
-            partial(self.heatmap_multichannel_requested.emit, "order")
-        )
         self.fft_time_ctx.signal_changed.connect(self.fft_time_signal_changed)
         self.frf_ctx.frf_requested.connect(self.frf_requested)
         self.frf_ctx.view_in_time_requested.connect(

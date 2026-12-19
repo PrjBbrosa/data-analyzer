@@ -1531,19 +1531,36 @@ class AnalysisMixin:
         page = self._analysis_page(section)
         comp = self._comparison()
         pair = comp.displayed(section) if comp is not None else None
-        if pair is not None:
+        if pair is not None or (not on and len(state.panes) > 1):
+            # Flush the actual owner before its widgets or pane disappear.
             self._capture_active_analysis_view(section)
         if on:
             if state.add_pane():
                 page.enter_split()
                 self._connect_new_pane(section, page)
-        else:
-            if len(state.panes) > 1:
+                if pair is None and section in {"fft_time", "order"}:
+                    self._heatmap_multi.refresh_selection(section)
+        elif len(state.panes) > 1:
+            # exit_split emits a focus change after removing the card. This
+            # structural event must never capture pane 1's editors into pane 0.
+            applying = self._applying_analysis_view
+            self._applying_analysis_view = True
+            try:
                 # Drop pane-1 residency before the pane disappears from state
                 # (F13). FRF also bumps its coordinator generation so an
                 # in-flight pane-1 completion cannot repopulate cache.
                 if section == 'frf':
                     self._frf_coordinator.invalidate_pane(state.view_id, 1)
+                elif section in {'fft_time', 'order'}:
+                    self._heatmap_multi.selection.forget_pane(
+                        section, state.view_id, 1, removed=state.panes[1],
+                    )
+                    self._analysis_jobs.cancel_where(
+                        section,
+                        lambda ctx: isinstance(ctx, dict)
+                        and ctx.get('view_id') == state.view_id
+                        and ctx.get('pane_idx') == 1,
+                    )
                 if section in {'fft', 'fft_time', 'order', 'frf'}:
                     self._replace_analysis_pane_pins(
                         section, state.view_id, 1, ())
@@ -1552,8 +1569,12 @@ class AnalysisMixin:
                 )
                 if ctrl is not None:
                     ctrl.clear_pane(section, state.view_id, 1)
-            state.remove_second_pane()
-            page.exit_split()
+                state.remove_second_pane()
+                page.exit_split()
+                if pair is None:
+                    self._project_analysis_pane_focus(section, state, 0)
+            finally:
+                self._applying_analysis_view = applying
         if pair is not None:
             self._present_comparison(section, *pair)
 
@@ -1975,6 +1996,8 @@ class AnalysisMixin:
             if section == 'order':
                 self._commit_live_analysis_sources(section)
             self._reconcile_section_result_validity(section, visible=visible)
+        if visible and section in ("fft_time", "order") and self._heatmap_multi.selection.active(section):
+            self._heatmap_multi.selection.project(section, tree=False)
         if not visible or compute_changed or not display_changed:
             return
         self._reproject_analysis_display(section, state, ctx, before_params, after_params)
@@ -2060,6 +2083,8 @@ class AnalysisMixin:
         state = self._sync_active_analysis_params(section)
         if section == 'order':
             self._commit_live_analysis_sources(section)
+        elif section == 'fft_time':
+            self._heatmap_multi.selection.project(section, tree=False)
         chart_stack = getattr(self, 'chart_stack', None)
         visible = chart_stack is not None and chart_stack.current_mode() == section
         if state is None or not visible:
@@ -2161,6 +2186,9 @@ class AnalysisMixin:
 
     def _effective_facts_health(self, sig, fid=None, sources=None):
         """Caller-filled health fields for an effective-facts dataclass."""
+        from ...io.signal_access import has_independent_time
+        from .heatmap_targets import independent_sampling_hz
+
         arr = np.asarray(sig, dtype=float) if sig is not None else np.array([])
         nan_count = int(arr.size - np.count_nonzero(np.isfinite(arr))) if arr.size else 0
         finite = arr[np.isfinite(arr)] if arr.size else arr
@@ -2178,7 +2206,10 @@ class AnalysisMixin:
             if sfd is None:
                 continue
             try:
-                fs_v = float(sfd.fs)
+                fs_v = float(
+                    independent_sampling_hz(sfd, src[1])
+                    if has_independent_time(sfd, src[1]) else sfd.fs
+                )
             except (TypeError, ValueError, AttributeError):
                 continue
             if np.isfinite(fs_v) and fs_v > 0:
@@ -2255,6 +2286,8 @@ class AnalysisMixin:
             self._clear_analysis_view_viewports(state, axes)
         if state is not None and self.chart_stack.current_mode() == section:
             self._render_analysis_view_from_cache(section, state)
+            if section in ("fft_time", "order") and self._heatmap_multi.selection.active(section):
+                self._heatmap_multi.selection.project(section, tree=False)
 
     def _on_fft_display_params_changed(self, value):
         """Compatibility slot for the original FFT amplitude-unit wiring."""
@@ -2381,7 +2414,7 @@ class AnalysisMixin:
         empty = getattr(self.navigator, 'set_empty_state_context', None)
         if callable(empty):
             empty(section_label=label, view_name=state.name)
-        if section != 'fft':
+        if section == 'frf':
             # Candidate roles do not own checkbox selection.
             self.navigator.set_checked_channels([])
 
@@ -2416,9 +2449,13 @@ class AnalysisMixin:
         mgr = self.analysis_managers[section]
         state = mgr.get(mgr.active)
         page = self._analysis_page(section)
-        old_idx = min(page.previous_focused_index(), len(state.panes) - 1)
-        self._capture_analysis_sources(section, state, pane_idx=old_idx)
-        self._capture_analysis_time_range(section, state, pane_idx=old_idx)
+        old_idx = page.previous_focused_index()
+        if 0 <= old_idx < len(state.panes):
+            self._capture_analysis_sources(section, state, pane_idx=old_idx)
+            self._capture_analysis_time_range(section, state, pane_idx=old_idx)
+        self._project_analysis_pane_focus(section, state, idx)
+
+    def _project_analysis_pane_focus(self, section, state, idx):
         self._apply_analysis_sources(section, state)
         self._apply_analysis_time_range(section, state)
         self.inspector.set_analysis_target(section, state.name, idx)
@@ -2873,7 +2910,13 @@ class AnalysisMixin:
             ctx = self._analysis_ctx(section)
             getter = getattr(ctx, "current_signal", None)
             sig = getter() if callable(getter) else None
-            return (section, tuple(sig) if sig else None)
+            state, idx = self._heatmap_multi.template_state(section)
+            return (
+                section, tuple(sig) if sig else None, self.chart_stack.current_mode(),
+                id(state.panes[idx]), self._heatmap_multi.build_template(section, state, idx, None),
+                self._heatmap_multi.selection.get(section, state, idx) is not None,
+                self._analysis_jobs.is_busy(section),
+            )
         if section == "frf":
             ctx = self._analysis_ctx(section)
             pair_fn = getattr(ctx, "pair", None)
@@ -3095,6 +3138,12 @@ class AnalysisMixin:
         )
         if candidates is None:
             return False
+        self._apply_frozen_analysis_ranges(section, state, candidates)
+        self._apply_analysis_time_range(section, state)
+        return True
+
+    def _apply_frozen_analysis_ranges(self, section, state, candidates):
+        """Commit prevalidated ranges without projecting a background View."""
         ctrl = self._analysis_context.time_range
         for item in candidates:
             pane = item["pane"]
@@ -3111,7 +3160,18 @@ class AnalysisMixin:
                 ctrl.convert_to_full(section, state.view_id, idx)
             if pane.time_range != before:
                 self._mark_analysis_pane_pending(section, state, idx)
-        self._apply_analysis_time_range(section, state)
+
+    def _validate_heatmap_peer_range(self, section, state, focused):
+        """A whole-page compute may use a peer's committed span, never its draft."""
+        for idx in self._dispatch_pane_indices(section, state):
+            pane = state.panes[idx]
+            if idx == focused or not pane.sources or pane.time_range is None:
+                continue
+            signature = self._analysis_source_signature_for_pane(section, pane, state)
+            targets = [{"pane_idx": idx, "signature": signature}]
+            if self._analysis_time_range_conflicts(section, state, targets):
+                self.toast(f"请切至窗格 {idx + 1} 复核已启用的时间范围，再计算整页", "warning")
+                return False
         return True
 
     def _offer_analysis_time_range_before_compute(self, section):
@@ -3122,11 +3182,34 @@ class AnalysisMixin:
         """
         if not self._analysis_section_uses_time_range(section):
             return True
+        if section in ("fft_time", "order"):
+            selection = self._heatmap_multi.selection
+            draft = selection.active(section)
+            state, idx = self._heatmap_multi.template_state(section)
+            if (draft is None or len(draft.keys) == 1) and not self._validate_heatmap_peer_range(
+                section, state, idx
+            ):
+                return False
+            if draft:
+                return selection.prepare(section)
+            if self._heatmap_multi.activation_pending(section):
+                return False
+            if section == "order":
+                issue = selection.order_rpm_issue(state, idx)
+                if issue:
+                    selection.project(section, tree=False)
+                    self.toast(issue, "warning")
+                    return False
         self._flush_pending_analysis_range_edit(section)
         snapshot = self._snapshot_analysis_compute_targets(section)
         if snapshot is None:
             return True
         state, targets, fingerprint = snapshot
+        if section in {"fft_time", "order"}:
+            # Compute the whole page and recheck its fingerprint after the
+            # dialog, but only the focused range editor may commit a draft.
+            focused = self._dispatch_focus_index(section, state)
+            targets = [item for item in targets if item["pane_idx"] == focused]
         conflicts = self._analysis_time_range_conflicts(section, state, targets)
         if not conflicts:
             return True
@@ -3142,6 +3225,10 @@ class AnalysisMixin:
         if now is None or now[2] != fingerprint:
             return False
         state = now[0]
+        if section in {"fft_time", "order"} and not self._validate_heatmap_peer_range(
+            section, state, focused
+        ):
+            return False
         if choice == "local":
             if any(item.get("kind") != "draft" for item in conflicts):
                 return False
@@ -3159,51 +3246,6 @@ class AnalysisMixin:
                 section, state, conflicts, "full"
             )
         return False
-
-    def _resolve_analysis_time_range_without_commit(self, section, pane_idx):
-        """The template pane's range for new Views, decided but never written.
-
-        Same conflict detection and confirmation as the button preflight,
-        but the choice is only validated (``_freeze_...``): the template
-        View's ``pane.time_range`` and the range controller stay untouched.
-        Returns ``(True, range_or_None)`` or ``(False, None)`` on cancel.
-        """
-        if not self._analysis_section_uses_time_range(section):
-            return True, None
-        snapshot = self._snapshot_analysis_compute_targets(section)
-        if snapshot is None:
-            return True, None
-        state, targets, fingerprint = snapshot
-        targets = [t for t in targets if t["pane_idx"] == int(pane_idx)]
-        if not targets:
-            return True, None
-        current = self._normalize_analysis_time_range(
-            state.panes[int(pane_idx)].time_range
-        )
-        conflicts = self._analysis_time_range_conflicts(section, state, targets)
-        if not conflicts:
-            return True, current
-        first = conflicts[0].get("range") or (0.0, 0.0)
-        try:
-            lo, hi = float(first[0]), float(first[1])
-        except (TypeError, ValueError, IndexError):
-            lo, hi = 0.0, 0.0
-        choice = self._ask_use_local_time_range(lo, hi, conflicts)
-        if choice not in ("local", "align", "full"):
-            return False, None
-        now = self._snapshot_analysis_compute_targets(section)
-        if now is None or now[2] != fingerprint:
-            return False, None
-        if choice == "local" and any(c.get("kind") != "draft" for c in conflicts):
-            return False, None
-        if choice == "align" and any(c.get("aligned_range") is None for c in conflicts):
-            return False, None
-        frozen = self._freeze_analysis_time_range_candidates(
-            section, now[0], conflicts, choice,
-        )
-        if not frozen:
-            return False, None
-        return True, frozen[0]["new_range"]
 
     def _analysis_restore_time_range_block_reason(self, section, state, pane_idx):
         """Reason to skip restore recompute, or ``None``.
@@ -3341,7 +3383,10 @@ class AnalysisMixin:
         if mode not in getattr(self, "analysis_managers", {}):
             return None
         intent = self._commit_analysis_user_range(mode, span)
-        self._project_committed_time_range_intent(mode, intent)
+        if mode in ("fft_time", "order") and self._heatmap_multi.selection.active(mode):
+            self._heatmap_multi.selection.project(mode, tree=False, ranges=True)
+        else:
+            self._project_committed_time_range_intent(mode, intent)
         return intent
 
     def _commit_analysis_user_range(
@@ -3350,6 +3395,11 @@ class AnalysisMixin:
         if not self._analysis_section_uses_time_range(section):
             return None
         state, idx = self._analysis_range_target(section, state, pane_idx)
+        if section in ("fft_time", "order"):
+            pending = self._heatmap_multi.selection.get(section, state, idx)
+            if pending and pending.keys:
+                pending.span, pending.valid = parse_span(span)
+                return pending.intent()
         pane = state.panes[idx]
         view_id = state.view_id
         signature = self._analysis_source_signature_for_pane(section, pane, state)
@@ -3401,6 +3451,10 @@ class AnalysisMixin:
         self, section, state=None, pane_idx=None,
     ):
         state, idx = self._analysis_range_target(section, state, pane_idx)
+        if section in ("fft_time", "order") and self._heatmap_multi.selection.toggle_range(
+            section, state, idx, False,
+        ):
+            return
         state.panes[idx].time_range = None
         self._analysis_context.time_range.convert_to_full(
             section, state.view_id, idx,
@@ -3443,6 +3497,10 @@ class AnalysisMixin:
         self._flush_pending_analysis_range_edit(
             section, state=state, pane_idx=pane_idx,
         )
+        if section in ("fft_time", "order") and self._heatmap_multi.selection.toggle_range(
+            section, state, pane_idx, True,
+        ):
+            return
         pane = state.panes[pane_idx]
         ctrl = self._analysis_context.time_range
         view_id = state.view_id
@@ -3564,6 +3622,10 @@ class AnalysisMixin:
         self._flush_pending_analysis_range_edit(
             section, state=state, pane_idx=idx,
         )
+        if section in ("fft_time", "order"):
+            pending = self._heatmap_multi.selection.get(section, state, idx)
+            if pending and pending.keys:
+                return
         pane = state.panes[idx]
         top = self.inspector.top
         if top.range_enabled():
@@ -3617,6 +3679,13 @@ class AnalysisMixin:
         if pane_idx is None:
             pane_idx = self._dispatch_focus_index(section, state)
         idx = min(int(pane_idx), len(state.panes) - 1)
+        if section in ("fft_time", "order"):
+            pending = self._heatmap_multi.selection.get(section, state, idx)
+            if pending and pending.keys:
+                intent = pending.intent()
+                if project and self._heatmap_multi.selection.active(section) is pending:
+                    self._project_top_from_time_range_intent(section, intent, enabled=pending.enabled)
+                return intent
         pane = state.panes[idx]
         signature = self._analysis_source_signature_for_pane(section, pane, state)
         intent = ctrl.on_source_signature_changed(
@@ -3660,6 +3729,8 @@ class AnalysisMixin:
             if focus is not None and str(focus[0]) == str(state.view_id):
                 pane_idx = int(focus[1])
         self._capture_analysis_sources(section, state, pane_idx=pane_idx)
+        if section in ("fft_time", "order"):
+            self._heatmap_multi.refresh_selection(section)
         self._apply_analysis_time_range(section, state)
 
     def _refresh_analysis_time_range_after_source_loss(
@@ -3689,7 +3760,7 @@ class AnalysisMixin:
         if mode in (getattr(self, "analysis_managers", None) or {}):
             mgr = self.analysis_managers[mode]
             if mgr.views:
-                self._apply_analysis_time_range(mode, mgr.get(mgr.active))
+                self._apply_analysis_time_range(mode, self._analysis_state_for_dispatch(mode))
 
     def _apply_analysis_time_range(self, section, state):
         if not self._analysis_section_uses_time_range(section):
@@ -3745,13 +3816,16 @@ class AnalysisMixin:
         else:
             ctx = self._analysis_ctx(section)
             sig = ctx.current_signal()
-            pane.sources = [tuple(sig)] if sig else []
+            if not self._heatmap_multi.selection.get(section, state, idx):
+                pane.sources = [tuple(sig)] if sig else []
             basis = pane.heatmap_color_basis
             if basis is not None and tuple(basis["source"]) not in pane.sources:
                 pane.heatmap_color_basis = None
             if section == 'order':
                 rpm = ctx.current_rpm()
                 pane.rpm_source = tuple(rpm) if rpm else None
+                if before_sources[1] != pane.rpm_source:
+                    self._heatmap_multi.selection.confirm_order_rpm(pane)
         if before_sources != (tuple(pane.sources), pane.rpm_source):
             self._mark_analysis_pane_pending(section, state, idx)
         self._sync_analysis_time_range_after_sources(
@@ -3790,15 +3864,23 @@ class AnalysisMixin:
             self._sync_fft_source_summary()
             return
         ctx = self._analysis_ctx(section)
-        if pane.sources:
-            self._echo_combo_signal(ctx.combo_sig, pane.sources[0])
-        else:
-            self._clear_combo_selection(ctx.combo_sig)
-        if section == 'order':
-            if pane.rpm_source is not None:
-                self._echo_combo_signal(ctx.combo_rpm, pane.rpm_source)
+        # Echo the pair as one projection. The signal callback updates Fs
+        # synchronously, while the RPM control still belongs to the old pane.
+        applying = self._applying_analysis_view
+        self._applying_analysis_view = True
+        try:
+            if pane.sources:
+                self._echo_combo_signal(ctx.combo_sig, pane.sources[0])
             else:
-                self._clear_combo_selection(ctx.combo_rpm)
+                self._clear_combo_selection(ctx.combo_sig)
+            if section == 'order':
+                if pane.rpm_source is not None:
+                    self._echo_combo_signal(ctx.combo_rpm, pane.rpm_source)
+                else:
+                    self._clear_combo_selection(ctx.combo_rpm)
+        finally:
+            self._applying_analysis_view = applying
+        self._heatmap_multi.refresh_selection(section)
 
     @staticmethod
     def _echo_combo_signal(combo, key):

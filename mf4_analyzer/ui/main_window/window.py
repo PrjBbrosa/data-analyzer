@@ -425,6 +425,7 @@ class MainWindow(
         )
         from .heatmap_multichannel import HeatmapMultichannelController
         self._heatmap_multi = HeatmapMultichannelController(self, parent=self)
+        self._heatmap_multi.install_status()
         from .ultraview_coordinator import UltraViewCoordinator
         self._ultraview = UltraViewCoordinator(self, parent=self)
         from .wwt_import_coordinator import WwtImportCoordinator
@@ -1491,6 +1492,9 @@ class MainWindow(
         )
 
         self.navigator.channels_changed.connect(self._ch_changed)
+        selection = self._heatmap_multi.selection
+        self.channel_list.search.textChanged.connect(selection.filter_changed)
+        self.channel_list.btn_selected_only.toggled.connect(selection.filter_changed)
         self.navigator.visibility_changed.connect(
             self._on_time_channel_visibility_changed
         )
@@ -1573,9 +1577,6 @@ class MainWindow(
             self._on_frf_display_params_changed
         )
         self.inspector.order_time_requested.connect(self.do_order_time)
-        self.inspector.heatmap_multichannel_requested.connect(
-            self._heatmap_multi.open_picker
-        )
         for _analysis_section, _analysis_ctx in (
             ('fft', self.inspector.fft_ctx),
             ('fft_time', self.inspector.fft_time_ctx),
@@ -1712,6 +1713,8 @@ class MainWindow(
         ):
             mgr = self.analysis_managers[sec]
             bar = page.tabbar
+            if sec in ("fft_time", "order"):
+                bar.batch_recompute_requested.connect(self._heatmap_multi.open_picker)
             page.set_comparison_peer_provider(
                 partial(self._analysis_context.comparison.peer_of, sec))
             bar.switch_requested.connect(
@@ -2396,7 +2399,8 @@ class MainWindow(
             # sync entry itself no-ops to empty rows whenever mode != "time".
             self._sync_record_curve_tree()
             role = (
-                "fft_sources" if mode == "fft" else "analysis_candidates"
+                "fft_sources" if mode == "fft" else
+                "heatmap_sources" if mode in ("fft_time", "order") else "analysis_candidates"
             )
             self.navigator.set_projection_role(role)
             # Stage 1.1 item 3: fill empty target View from time focus before
@@ -3065,7 +3069,7 @@ class MainWindow(
                 self._mark_analysis_pane_pending(mode, state, pane_idx)
             if mode == 'fft':
                 self._refresh_fft_time_preview(clear_spectrum=False)
-            elif mode == 'fft_time':
+            elif mode == 'fft_time' and not self._heatmap_multi.selection.get(mode, state, pane_idx):
                 self.inspector.fft_time_ctx.clear_budget_details()
             return
         canvas = self.chart_stack.focused_canvas()
@@ -3362,6 +3366,9 @@ class MainWindow(
 
     def _replot_visible_time_after_order_change(self):
         """Rebuild visible time panes from workspace order without clearing caches."""
+        if self._projection_role() == "heatmap_sources":
+            self._heatmap_multi.selection.reorder()
+            return
         if self.chart_stack.current_mode() != "time":
             return
         canvases = [self.canvas_time]
@@ -4017,6 +4024,8 @@ class MainWindow(
                 ctx.set_signal_candidates(sig_cands, selected=targets[0])
                 if sec == 'order':
                     ctx.set_rpm_candidates(list(sig_cands), selected=targets[1])
+                if sec in ("fft_time", "order") and not self._applying_analysis_view:
+                    self._heatmap_multi.refresh_selection(sec)
         if sync_fft_summary and section in (None, 'fft'):
             self._sync_fft_source_summary()
 
@@ -4165,6 +4174,10 @@ class MainWindow(
         if self._time_render_busy() or getattr(self, '_applying_view', False):
             return
         role = self._projection_role()
+        if role == "heatmap_sources":
+            if not self._applying_analysis_view:
+                self._heatmap_multi.selection.changed()
+            return
         if role == "analysis_candidates":
             # Candidate-tree checkboxes are non-editable; ignore defensive
             # emissions so they cannot write Time or Analysis state.

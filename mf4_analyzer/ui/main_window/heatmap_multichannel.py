@@ -1,6 +1,6 @@
 """MainWindow collaborator: multichannel heatmap Views (plan T2-T4, spec S2/S3/S7).
 
-Owns everything a "多通道计算到新 View…" / "计算已有 View…" submission needs
+Owns everything a channel-tree or existing View submission needs
 beyond the per-section compute adapters:
 
 * building the frozen template and cheap source metadata (no sample reads),
@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 import numpy as np
+from PyQt5 import sip
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
-from ...io.signal_access import has_independent_time
+from ...io.signal_access import channel_in_source, has_independent_time
 from ..analysis_run_ledger import (
     CANCELLED,
     COMPUTED,
@@ -37,12 +38,13 @@ from .analysis_source_scope import analysis_scope_fids
 from .analysis_time_range import axis_extent
 from .heatmap_targets import (
     FS_DEFERRED,
-    format_range,
     FS_KNOWN,
     FS_UNKNOWN,
     HEATMAP_SECTIONS,
     HeatmapSourceInfo,
     HeatmapTemplate,
+    heatmap_source_revision,
+    independent_extent,
     NewTargetPlan,
     plan_existing_heatmap_views,
     plan_new_heatmap_views,
@@ -58,6 +60,7 @@ class SubmitResult:
     created: tuple[str, ...] = ()
     run_id: int | None = None
     plan: NewTargetPlan | None = None
+    targets: tuple[str, ...] = ()
 
 
 def _heatmap_state_errors(state) -> list[str]:
@@ -86,14 +89,6 @@ _OUTCOME_LABELS = {
 _PHASE_LABELS = {"waiting": "等待", "preparing": "准备", "computing": "计算中"}
 
 _SECTION_LABELS = {"fft_time": "时频", "order": "阶次"}
-
-
-def _fs_text(info) -> str:
-    if info.fs_status == FS_KNOWN and info.fs:
-        return f"{info.fs:g} Hz"
-    if info.fs_status == FS_DEFERRED:
-        return "计算前检查"
-    return "未知"
 
 
 def _run_tag(ctx):
@@ -128,14 +123,18 @@ class HeatmapMultichannelController(QObject):
     def __init__(self, window, parent=None):
         super().__init__(parent)
         self._window = window
-        # (section, view_id, origin_view_id) awaiting a deferred activation.
-        self._pending_activation: tuple[str, str, str] | None = None
+        from .heatmap_selection import HeatmapSelection
+        self.selection = HeatmapSelection(self, window)
+        # One deferred activation per section. Session teardown revokes all.
+        self._pending_activation: dict[str, tuple] = {}
+        self._picker_session = 0
         self._ledgers = {section: AnalysisRunLedger() for section in HEATMAP_SECTIONS}
         # Latest run object per section; kept after completion for the UI.
         self._runs: dict[str, object] = {}
         self._batches: dict[tuple[str, int], int] = {}
         self._reasons: dict[tuple[str, int, str], str] = {}
         self._status_dialogs: dict[str, object] = {}
+        self._status = None
         # Names captured at submit so a closed target still reads well.
         self._target_names: dict[tuple[str, str], str] = {}
         self.run_updated.connect(self._refresh_status)
@@ -150,6 +149,21 @@ class HeatmapMultichannelController(QObject):
     def _manager(self, section):
         return self._window.analysis_managers[section]
 
+    def input_revision(self, key):
+        """Metadata-only identity for waiting and in-flight jobs."""
+        if not key:
+            return None
+        fid, channel = key
+        fd = self._window.files.get(fid)
+        if fd is None or getattr(fd, "source_closed", False):
+            return None
+        # Direct order jobs can also use a frame without a navigator catalog.
+        catalog = getattr(fd, "get_signal_channels", None)
+        available = channel in catalog() if catalog else channel_in_source(fd, channel)
+        if not available:
+            return None
+        return heatmap_source_revision(fd, channel)
+
     def template_state(self, section):
         """Focused View and pane (comparison focus wins), as the button uses."""
         window = self._window
@@ -161,8 +175,8 @@ class HeatmapMultichannelController(QObject):
         """Cheap per-signal metadata for the template View's attached sources.
 
         In-memory sources expose their clock and Fs directly.  Native
-        independent-clock channels are *not* read here (spec S2-4): their Fs
-        and coverage are checked when the target is computed.
+        independent-clock channels expose timestamp endpoints for one
+        continuous segment. Sample reads and Fs resolution stay deferred.
         """
         window = self._window
         if state is None:
@@ -175,18 +189,24 @@ class HeatmapMultichannelController(QObject):
                 continue
             label = str(getattr(fd, "short_name", None) or getattr(fd, "filename", fid))
             units = getattr(fd, "channel_units", None) or {}
-            token = getattr(fd, "source_instance_token", None)
-            if token is None:
-                token = id(fd)
+            extent = None
+            checked_extent = False
             for channel in fd.get_signal_channels():
+                token = heatmap_source_revision(fd, channel)
                 key = (str(fid), str(channel))
                 unit = str(units.get(channel, "") or "")
                 if has_independent_time(fd, channel):
                     out[key] = HeatmapSourceInfo(
                         fid=key[0], channel=key[1], source_label=label, unit=unit,
-                        fs=None, fs_status=FS_DEFERRED, extent=None, token=token,
+                        fs=None, fs_status=FS_DEFERRED,
+                        extent=independent_extent(fd, channel), token=token,
                     )
                     continue
+                if not checked_extent:
+                    axis = getattr(fd, "time_array", None)
+                    if axis is not None and len(axis):
+                        extent = axis_extent((axis[0], axis[-1]))
+                    checked_extent = True
                 try:
                     fs = float(fd.fs)
                 except (TypeError, ValueError, AttributeError):
@@ -197,41 +217,37 @@ class HeatmapMultichannelController(QObject):
                 out[key] = HeatmapSourceInfo(
                     fid=key[0], channel=key[1], source_label=label, unit=unit,
                     fs=fs, fs_status=status,
-                    extent=axis_extent(getattr(fd, "time_array", None)),
-                    token=(token, getattr(fd, "time_axis_revision", None)),
+                    extent=extent,
+                    token=token,
                 )
         return out
 
-    def default_selection(self, section, state, pane_idx) -> tuple:
-        """The template's current effective signal is checked by default.
+    def clear_drafts(self):
+        self.selection.clear()
 
-        A pane that has not been computed yet has no saved source; the
-        Inspector's signal picker (read only) is then the effective one.
-        """
-        pane = state.panes[pane_idx]
-        if pane.sources:
-            return (tuple(pane.sources[0]),)
-        ctx = self._window._analysis_ctx(section)
-        current = ctx.current_signal() if hasattr(ctx, "current_signal") else None
-        if isinstance(current, tuple) and len(current) == 2:
-            return (tuple(current),)
-        return ()
+    def refresh_selection(self, section):
+        self.selection.project(section)
+
+    def can_reuse_blank(self, section):
+        return self.selection.can_reuse_blank(section)
 
     def build_template(self, section, state, pane_idx, time_range) -> HeatmapTemplate:
         window = self._window
         pane = state.panes[pane_idx]
         params = copy.deepcopy(dict(state.params or {}))
-        rpm_source = tuple(pane.rpm_source) if pane.rpm_source else None
+        rpm_mode = None
+        if section == "order":
+            rpm_mode = "manual" if params.get("rpm_mode") == "manual" else "channel"
+        rpm_source = tuple(pane.rpm_source) if rpm_mode == "channel" and pane.rpm_source else None
+        rpm_revision = None
         rpm_label = ""
         rpm_available = True
         if rpm_source is not None:
             fd = window.files.get(rpm_source[0])
-            rpm_available = fd is not None
-            if fd is not None:
+            rpm_revision = self.input_revision(rpm_source)
+            rpm_available = rpm_revision is not None and rpm_source[0] in state.attached_file_ids
+            if rpm_available:
                 rpm_label = f"{getattr(fd, 'short_name', rpm_source[0])} / {rpm_source[1]}"
-        rpm_mode = None
-        if section == "order":
-            rpm_mode = "manual" if params.get("rpm_mode") == "manual" else "channel"
         return HeatmapTemplate(
             section=section,
             view_id=str(state.view_id),
@@ -245,15 +261,17 @@ class HeatmapMultichannelController(QObject):
             rpm_label=rpm_label,
             rpm_available=rpm_available,
             revision=(
-                id(pane),
+                id(state), id(pane), tuple(state.attached_file_ids),
                 tuple(tuple(item) for item in pane.sources or ()),
                 pane.time_range,
+                rpm_revision,
             ),
         )
 
     # -- planning -----------------------------------------------------------
 
-    def plan_new(self, section, selected_keys, time_range, *, template=None) -> NewTargetPlan:
+    def plan_new(self, section, selected_keys, time_range, *, template=None,
+                 reuse_blank=False) -> NewTargetPlan:
         """Plan from the *current* template; no widget, View or array is touched."""
         if section not in HEATMAP_SECTIONS:
             raise ValueError(f"not a heatmap section: {section!r}")
@@ -261,13 +279,15 @@ class HeatmapMultichannelController(QObject):
         if template is None:
             template = self.build_template(section, state, pane_idx, time_range)
         manager = self._manager(section)
+        blank = state if reuse_blank and manager.get(manager.active) is state else None
         return plan_new_heatmap_views(
             template,
             selected_keys,
             self.source_infos(section, state),
             view_count=len(manager.views),
             max_views=int(manager.max_views),
-            existing_names=[view.name for view in manager.views],
+            existing_names=[view.name for view in manager.views if view is not blank],
+            blank_state=blank,
             tab_color_for=default_view_tab_color,
             auto_reference_for=partial(self._auto_db_reference, section, template.params),
         )
@@ -284,23 +304,22 @@ class HeatmapMultichannelController(QObject):
         for state in manager.views:
             infos.update(self.source_infos(section, state))
         ctrl = window._analysis_context.time_range
-        drafts = []
-        for state in manager.views:
-            for idx, pane in enumerate(state.panes):
-                draft = ctrl.draft_for(section, state.view_id, idx)
-                if draft is None:
-                    continue
-                signature = window._analysis_source_signature_for_pane(section, pane, state)
-                if draft.source_signature == signature:
-                    drafts.append(state.view_id)
-        return plan_existing_heatmap_views(
+        # Do not resolve native axes just to list a View. Only a selected
+        # draft needs its signature and coverage checked before confirmation.
+        rows = plan_existing_heatmap_views(
             section, list(manager.views), infos,
-            loaded_fids=list(window.files), draft_view_ids=drafts,
+            loaded_fids=list(window.files), draft_view_ids=(),
+        )
+        return tuple(
+            replace(row, range_text=row.range_text + " · 待确认")
+            if row.selectable and ctrl.draft_for(section, row.view_id, 0) else row
+            for row in rows
         )
 
     # -- submission ---------------------------------------------------------
 
-    def submit_new(self, section, plan: NewTargetPlan, *, time_range=None) -> SubmitResult:
+    def submit_new(self, section, plan: NewTargetPlan, *, time_range=None,
+                   reuse_blank=False) -> SubmitResult:
         """Re-check, publish atomically, activate the first target.
 
         Zero Views are created unless every check passes: the plan still
@@ -311,9 +330,12 @@ class HeatmapMultichannelController(QObject):
         if plan is None or not plan.rows:
             return SubmitResult(False, "未选择任何信号")
         jobs = getattr(window, "_analysis_jobs", None)
-        if jobs is not None and jobs.is_busy(section):
+        if self.activation_pending(section) or (jobs is not None and jobs.is_busy(section)):
             return SubmitResult(False, "该分析区正在计算，请等待完成或取消后再提交", plan=plan)
-        fresh = self.plan_new(section, [row.key for row in plan.rows], time_range)
+        fresh = self.plan_new(
+            section, [row.key for row in plan.rows], time_range,
+            reuse_blank=reuse_blank and self.can_reuse_blank(section),
+        )
         if fresh.fingerprint != plan.fingerprint:
             return SubmitResult(False, "模板、来源或参数已变化，预览已刷新，请核对后再提交", plan=fresh)
         if fresh.capacity_error:
@@ -323,32 +345,45 @@ class HeatmapMultichannelController(QObject):
             return SubmitResult(
                 False, f"{first.full_label}：{first.blockers[0]}", plan=fresh,
             )
-        created = self.publish(section, fresh.states)
-        if created is None:
+        targets = self.publish(section, fresh.states, reuse_blank=fresh.reuse_blank)
+        if targets is None:
             return SubmitResult(False, "无法创建 View（容量或身份校验未通过）", plan=fresh)
-        dispatched = self.compute_targets(section, created)
+        dispatched = self.compute_targets(section, targets)
         return SubmitResult(
-            True, f"已新建 {len(created)} 个 View",
-            created=created, run_id=dispatched.run_id, plan=fresh,
+            True, f"已新建 {fresh.new_count} 个 View",
+            created=fresh.created, run_id=dispatched.run_id, plan=fresh, targets=targets,
         )
 
-    def publish(self, section, states) -> tuple[str, ...] | None:
+    def publish(self, section, states, *, reuse_blank=False) -> tuple[str, ...] | None:
         """One ``views_changed`` for the whole group, then a safe activation."""
         manager = self._manager(section)
-        origin = manager.get(manager.active).view_id if manager.views else ""
-        indexes = manager.append_states_atomic(states, validate=_heatmap_state_errors)
+        origin = manager.get(manager.active)
+        focus, pane_idx = self.template_state(section)
+        focus_pane = focus.panes[pane_idx]
+        indexes = manager.append_states_atomic(
+            states, validate=_heatmap_state_errors,
+            replace_first=origin if reuse_blank else None,
+        )
         if indexes is None:
             return None
-        created = tuple(str(state.view_id) for state in states)
-        if not created:
-            return created
-        first = created[0]
-        if view_activation.defer_new_view_activation_after_pointer_release():
-            self._pending_activation = (section, first, str(origin))
-            QTimer.singleShot(0, partial(self._activate_deferred, section, first, str(origin)))
+        targets = tuple(str(state.view_id) for state in states)
+        if not targets:
+            return targets
+        if reuse_blank:
+            if manager.get(manager.active) is states[0] and self._window.chart_stack.current_mode() == section:
+                self._window._on_analysis_view_switched(section, manager.active)
         else:
-            self._activate(section, first)
-        return created
+            first = targets[0]
+            self._pending_activation[section] = (first, origin, focus_pane, states[0])
+            activate = partial(self._activate_deferred, section, first, str(origin.view_id))
+            if view_activation.defer_new_view_activation_after_pointer_release():
+                QTimer.singleShot(0, activate)
+            else:
+                activate()
+        return targets
+
+    def activation_pending(self, section) -> bool:
+        return section in self._pending_activation
 
     def _activate(self, section, view_id) -> bool:
         manager = self._manager(section)
@@ -359,86 +394,58 @@ class HeatmapMultichannelController(QObject):
         return False
 
     def _activate_deferred(self, section, view_id, origin):
-        pending = self._pending_activation
-        self._pending_activation = None
-        if pending != (section, view_id, origin):
+        pending = self._pending_activation.get(section)
+        if pending is None or pending[0] != view_id or str(pending[1].view_id) != origin:
+            return
+        del self._pending_activation[section]
+        if sip.isdeleted(self) or self._window.chart_stack.current_mode() != section:
             return
         manager = self._manager(section)
         if not manager.views:
             return
-        # The user switched pages while the activation waited: respect that.
-        if str(manager.get(manager.active).view_id) != str(origin):
+        focus, pane_idx = self.template_state(section)
+        if (manager.get(manager.active) is not pending[1]
+                or focus.panes[pane_idx] is not pending[2]
+                or not any(s is pending[3] for s in manager.views)):
+            self.refresh_selection(section)
             return
         self._activate(section, view_id)
 
     # -- user entry (T4) ----------------------------------------------------
 
-    def open_picker(self, section, kind) -> SubmitResult | None:
-        """Menu entry: 「多通道计算到新 View…」 (``new``) or 「计算已有 View…」."""
-        if section not in HEATMAP_SECTIONS:
+    def open_picker(self, section, kind="existing") -> SubmitResult | None:
+        """The View tab menu targets the whole section, independent of tree selection."""
+        if section not in HEATMAP_SECTIONS or kind != "existing":
             return None
         window = self._window
-        if window._analysis_jobs.is_busy(section):
+        if self.activation_pending(section) or window._analysis_jobs.is_busy(section):
             window.toast("该分析区正在计算，请等待完成或取消后再提交", "warning")
             return None
         # Settle the focused View's legal Inspector edits first (same as the
         # primary button); the picker itself never writes back.
-        window._capture_active_analysis_view(section)
-        if kind == "existing":
-            return self._open_existing(section)
-        return self._open_new(section)
+        if window.chart_stack.current_mode() == section:
+            window._flush_pending_analysis_param_edit(section)
+            window._sync_active_analysis_params(section)
+        return self._open_existing(section)
 
     def _exec_dialog(self, dialog) -> int:
         """Test seam: run a picker modally."""
         return dialog.exec_()
 
-    def _open_new(self, section):
-        from ..dialogs.heatmap_targets import CandidateRow, HeatmapNewTargetsDialog
-
-        window = self._window
-        state, pane_idx = self.template_state(section)
-        ok, time_range = window._resolve_analysis_time_range_without_commit(
-            section, pane_idx,
-        )
-        if not ok:
-            return None
-        template = self.build_template(section, state, pane_idx, time_range)
-        infos = self.source_infos(section, state)
-        candidates = [
-            CandidateRow(
-                key=key, signal=info.channel, source=info.source_label,
-                unit=info.unit, fs_text=_fs_text(info),
-            )
-            for key, info in infos.items()
-        ]
-        dialog = HeatmapNewTargetsDialog(
-            window,
-            section_label=_SECTION_LABELS[section],
-            header_lines=self.template_header(section, template),
-            candidates=candidates,
-            selected=self.default_selection(section, state, pane_idx),
-            planner=partial(self._plan_keys, section, time_range),
-            submitter=partial(self._submit_new_from_dialog, section, time_range),
-        )
-        try:
-            self._exec_dialog(dialog)
-            return dialog.result_value
-        finally:
-            dialog.deleteLater()
-
     def _open_existing(self, section):
         from ..dialogs.heatmap_targets import HeatmapExistingTargetsDialog
 
         window = self._window
-        # The focused page's pending range draft is handled by the usual
-        # confirm (spec S3); other pages with drafts are marked unselectable.
-        if not window._offer_analysis_time_range_before_compute(section):
+        origin = self._existing_origin(section)
+        if origin is None:
             return None
+        rows = self.plan_existing(section)
+        shown = self._existing_snapshot(section, rows)
         dialog = HeatmapExistingTargetsDialog(
             window,
             section_label=_SECTION_LABELS[section],
-            rows=self.plan_existing(section),
-            submitter=partial(self._submit_existing_from_dialog, section),
+            rows=rows,
+            submitter=partial(self._submit_existing_from_dialog, section, origin, shown),
         )
         try:
             self._exec_dialog(dialog)
@@ -446,80 +453,182 @@ class HeatmapMultichannelController(QObject):
         finally:
             dialog.deleteLater()
 
-    def template_header(self, section, template) -> list[str]:
+    def _existing_origin(self, section):
+        """The active tab and focused pane can differ during comparison."""
         manager = self._manager(section)
-        pane_text = ""
-        state = self._window._analysis_state_by_id(section, template.view_id)
-        if state is not None and len(state.panes) > 1:
-            pane_text = f" · 窗格 {template.pane_index + 1}"
-        lines = [
-            f"模板  {template.view_name}{pane_text}",
-            f"区间  {format_range(template.time_range)}",
-        ]
-        if section == "order":
-            if template.rpm_mode == "manual":
-                rpm = template.params.get("manual_rpm")
-                lines.append(f"转速  手动 {rpm} rpm")
-            else:
-                factor = template.params.get("rpm_factor", 1.0)
-                lines.append(f"转速  {template.rpm_label or '未指定'} × {factor}")
-        lines.append(
-            f"参数  按当前设置 · 当前 {len(manager.views)} / {int(manager.max_views)} 个 View"
+        if self._window.chart_stack.current_mode() != section or not manager.views:
+            return None
+        focused, index = self.template_state(section)
+        return (
+            self._picker_session, manager.get(manager.active).view_id,
+            focused.view_id, index, id(focused.panes[index]),
         )
-        return lines
 
-    def _plan_keys(self, section, time_range, keys):
-        return self.plan_new(section, keys, time_range)
+    def _existing_snapshot(self, section, rows):
+        ctrl = self._window._analysis_context.time_range
+        return {
+            row.view_id: (row, ctrl.draft_for(section, row.view_id, 0))
+            for row in rows if row.selectable
+        }
 
-    def _submit_new_from_dialog(self, section, time_range, plan):
-        result = self.submit_new(section, plan, time_range=time_range)
-        if result.accepted:
-            self._after_dispatch(section, result.run_id)
-        return result
+    def _submit_existing_from_dialog(self, section, origin, shown, view_ids):
+        """Confirm only selected ranges, then apply all decisions together."""
+        window = self._window
 
-    def _submit_existing_from_dialog(self, section, view_ids):
+        def unchanged():
+            if (self._existing_origin(section) != origin or self.activation_pending(section)
+                    or window._analysis_jobs.is_busy(section)):
+                return False
+            now = self._existing_snapshot(section, self.plan_existing(section))
+            return all(key in shown and shown[key] == now.get(key) for key in view_ids)
+
+        changed = SubmitResult(False, "工作区、焦点、目标或任务状态已变化，请重新打开列表核对")
+        if not view_ids or not unchanged():
+            return changed
+        decisions = []
+        order_panes = {}
+        for key in view_ids:
+            state = window._analysis_state_by_id(section, key)
+            pane = state.panes[0]
+            if section == "order" and state.params.get("rpm_mode") != "manual":
+                order_panes[key] = pane, pane.rpm_source, self.input_revision(pane.rpm_source)
+            draft = shown[key][1]
+            if draft is None:
+                # Known range failures are disabled by the planner. Deferred
+                # native bounds checks belong to each worker's queue head.
+                continue
+            signature = window._analysis_source_signature_for_pane(section, pane, state)
+            if draft.source_signature != signature:
+                return SubmitResult(False, f"{state.name} 的区间草稿来源已变化，请在该页重新核对区间")
+            conflicts = window._analysis_time_range_conflicts(
+                section, state, [{"pane_idx": 0, "signature": signature}],
+            )
+            if not conflicts:
+                continue
+            first = conflicts[0].get("range") or (0.0, 0.0)
+            choice = window._ask_use_local_time_range(*first, conflicts)
+            if choice not in ("local", "align", "full"):
+                return SubmitResult(False, "已取消，未修改任何区间")
+            if not unchanged():
+                return changed
+            candidates = window._freeze_analysis_time_range_candidates(
+                section, state, conflicts, choice,
+            )
+            if not candidates:
+                return SubmitResult(False, f"{state.name} 的区间无效，请重新核对")
+            decisions.append((state, candidates))
+        if decisions and not unchanged():
+            return changed
+        focused, _ = self.template_state(section)
+        for state, candidates in decisions:
+            window._apply_frozen_analysis_ranges(section, state, candidates)
+        if any(state is focused for state, _ in decisions):
+            window._apply_analysis_time_range(section, focused)
         result = self.compute_targets(section, view_ids)
         if result.accepted:
+            # Synchronous completion can close a View or replace its input.
+            for key, (pane, rpm, revision) in order_panes.items():
+                state = window._analysis_state_by_id(section, key)
+                if (state is not None and len(state.panes) == 1 and state.panes[0] is pane
+                        and pane.rpm_source == rpm and self.input_revision(rpm) == revision):
+                    self.selection.confirm_order_rpm(pane)
             self._after_dispatch(section, result.run_id)
+            self.refresh_selection(section)
         return result
 
-    def _after_dispatch(self, section, run_id):
-        """Status bar always; the per-target window only when there is more to say."""
-        run = self._runs.get(section)
-        if run is None or run.run_id != run_id:
-            return
-        counts = run.counts()
-        if not run.is_complete or counts[FAILED] or counts[SKIPPED] or counts[STALE]:
-            self.show_run_status(section)
-        elif run.is_complete:
-            self._window.statusBar.showMessage(self.summary_text(section, run))
+    def install_status(self):
+        from .heatmap_run_status import HeatmapRunStatus
 
-    def show_run_status(self, section):
+        self._status = HeatmapRunStatus(self._window, self)
+        self._window._analysis_jobs.idle.connect(self._on_service_idle)
+
+    def _release_outcome(self, section):
+        window = self._window
+        outcome = getattr(window, f"_{section}_outcome", None)
+        if getattr(outcome, "summary_owner", None) == "heatmap_run":
+            if section == "fft_time":
+                window._finish_fft_time_outcome_feedback()
+            else:
+                window._finish_order_outcome_feedback()
+
+    def _on_service_idle(self, section):
+        if section in self._runs:
+            self._release_outcome(section)
+        if section in HEATMAP_SECTIONS:
+            self.refresh_selection(section)
+
+    def end_session(self):
+        """Revoke UI ownership before cancellation emits synchronous signals."""
+        self._picker_session += 1
+        self._pending_activation.clear()
+        self.clear_drafts()
+        self._window._discard_fft_time_outcome()
+        self._window._discard_order_outcome()
+        self._runs.clear()
+        if self._status is not None:
+            self._status.refresh()
+        self._reasons.clear()
+        self._target_names.clear()
+        for section in tuple(self._status_dialogs):
+            self._drop_dialog(section)
+        # Keep ledger counters monotonic even if the next project reuses IDs.
+        for ledger in self._ledgers.values():
+            for run in ledger.active_runs():
+                ledger.settle_remaining(run.run_id, CANCELLED, "已取消")
+        self._batches.clear()
+        # Single and split-pane jobs have no multichannel run ID. Retire
+        # their progress too, then invalidate both sections' worker callbacks.
+        jobs = self._window._analysis_jobs
+        for section in HEATMAP_SECTIONS:
+            token = jobs.clear_progress_token(section)
+            if token is not None:
+                self._window._finish_compute_progress(token=token)
+            jobs.cancel(section)
+
+    def _drop_dialog(self, section):
+        dialog = self._status_dialogs.pop(section, None)
+        if dialog is not None and not sip.isdeleted(dialog):
+            dialog.close()
+            dialog.deleteLater()
+
+    def _after_dispatch(self, section, run_id):
+        """Details are opt-in, even when a target was skipped synchronously."""
+        run = self._runs.get(section)
+        if run is not None and run.run_id == run_id and self._status is not None:
+            self._status.refresh()
+
+    def show_run_status(self, section, run_id=None):
         from ..dialogs.heatmap_targets import HeatmapRunStatusDialog
 
-        dialog = self._status_dialogs.get(section)
+        run = self._runs.get(section)
+        if run is None or (run_id is not None and run.run_id != run_id):
+            return None
+        dialog = self.status_dialog(section)
         if dialog is None:
             dialog = HeatmapRunStatusDialog(
                 self._window, title=f"多通道{_SECTION_LABELS[section]} · 运行状态",
             )
-            dialog.cancel_requested.connect(partial(self._cancel_latest, section))
+            dialog.cancel_requested.connect(partial(self.cancel_run, section, run.run_id))
+            dialog.destroyed.connect(partial(self._dialog_destroyed, section, id(dialog)))
             self._status_dialogs[section] = dialog
-        run = self._runs.get(section)
-        if run is not None:
-            self._refresh_status(section, run.run_id)
+        self._refresh_status(section, run.run_id)
         dialog.show()
+        dialog.raise_()
         return dialog
 
     def status_dialog(self, section):
-        return self._status_dialogs.get(section)
+        dialog = self._status_dialogs.get(section)
+        if dialog is not None and sip.isdeleted(dialog):
+            self._status_dialogs.pop(section, None)
+            return None
+        return dialog
 
-    def _cancel_latest(self, section):
-        run = self._runs.get(section)
-        if run is not None and not run.is_complete:
-            self.cancel_run(section, run.run_id)
+    def _dialog_destroyed(self, section, identity):
+        if id(self._status_dialogs.get(section)) == identity:
+            self._status_dialogs.pop(section, None)
 
     def _refresh_status(self, section, run_id):
-        dialog = self._status_dialogs.get(section)
+        dialog = self.status_dialog(section)
         run = self._runs.get(section)
         if dialog is None or run is None or run.run_id != int(run_id):
             return
@@ -554,6 +663,10 @@ class HeatmapMultichannelController(QObject):
         jobs = window._analysis_jobs
         if jobs.is_busy(section):
             return SubmitResult(False, "该分析区正在计算，请等待完成或取消后再提交")
+        self._drop_dialog(section)
+        for key in tuple(self._target_names):
+            if key[0] == section:
+                del self._target_names[key]
         for view_id in ordered:
             self._target_names[(section, view_id)] = self.view_name(section, view_id)
         run = self._ledgers[section].begin(
@@ -565,7 +678,7 @@ class HeatmapMultichannelController(QObject):
             settled, batch_id = window._request_fft_time_targets(ordered, run.run_id)
         else:
             settled, batch_id = window._request_order_targets(ordered, run.run_id)
-        if batch_id:
+        if batch_id and not run.is_complete:
             self._batches[(section, run.run_id)] = int(batch_id)
         for view_id, (kind, reason) in settled.items():
             if kind == "hit":
@@ -600,6 +713,7 @@ class HeatmapMultichannelController(QObject):
         """A target View was closed: settle it stale and drop its queued work."""
         if section not in self._ledgers:
             return
+        self.selection.forget_view(section, view_id)
         view_id = str(view_id)
         for run in self._ledgers[section].active_runs():
             if view_id not in run.targets or run.outcome(view_id) is not None:
@@ -622,7 +736,7 @@ class HeatmapMultichannelController(QObject):
 
     def _on_job_reason(self, section, ctx, message):
         tag = _run_tag(ctx)
-        if tag is not None and section in self._ledgers:
+        if tag is not None and section in self._ledgers and self._ledgers[section].run(tag[0]):
             self._reasons[(section, tag[0], tag[1])] = str(message)
 
     def _on_job_settled(self, section, ctx, outcome):
@@ -630,8 +744,12 @@ class HeatmapMultichannelController(QObject):
         if tag is None or section not in self._ledgers:
             return
         run_id, view_id = tag
+        if self._ledgers[section].run(run_id) is None:
+            return
         reason = self._reasons.pop((section, run_id, view_id), "")
-        if outcome == "finished":
+        if outcome == "empty" and ctx.get("heatmap_cache_hit"):
+            mapped, reason = self._hit_outcome(section, view_id)
+        elif outcome == "finished":
             mapped, reason = self._finished_outcome(section, ctx)
         elif outcome in _SERVICE_OUTCOMES:
             mapped = _SERVICE_OUTCOMES[outcome]
@@ -697,8 +815,13 @@ class HeatmapMultichannelController(QObject):
         level = "warning" if (counts[FAILED] or counts[SKIPPED] or counts[STALE]) else "info"
         text = self.summary_text(section, run)
         if level == "warning":
-            self._window.toast(f"{text}，详情见运行状态", level)
-        self._window.statusBar.showMessage(text)
+            reason = next((run.reason(key) for key in run.targets
+                           if run.outcome(key) in (FAILED, SKIPPED, STALE) and run.reason(key)), "")
+            self._window.toast(f"{text} · {reason or '请检查目标'}，可查看详情", level)
+        if (self._window._import_progress_token is None
+                and self._window._restore_progress_token() is None
+                and self._window.chart_stack.current_mode() == section):
+            self._window.statusBar.showMessage(text)
         self.run_finished.emit(section, run_id)
 
     @staticmethod
@@ -714,7 +837,7 @@ class HeatmapMultichannelController(QObject):
         label = _SECTION_LABELS.get(section, section)
         done = counts[HIT] + counts[COMPUTED]
         parts = [f"多通道{label} {done}/{run.total} 完成"]
-        for key in (COMPUTED, HIT, FAILED, SKIPPED, CANCELLED, STALE):
+        for key in (HIT, FAILED, SKIPPED, CANCELLED, STALE):
             if counts[key]:
                 parts.append(f"{_OUTCOME_LABELS[key]} {counts[key]}")
         return " · ".join(parts)

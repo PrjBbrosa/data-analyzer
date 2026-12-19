@@ -1,25 +1,15 @@
-"""T4: multichannel heatmap menu, pickers and run feedback (spec S2/S3/S7).
-
-Driven through the real Inspector menu actions; dialogs are captured via
-the controller's ``_exec_dialog`` seam so the test interacts with the live
-widget instead of a modal loop.
-"""
+"""Heatmap selection details, View context menus and run feedback."""
 from __future__ import annotations
 
 import pytest
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QToolButton
+from PyQt5.QtWidgets import QAbstractItemView, QMenu
 
 from mf4_analyzer.ui.analysis_run_ledger import CANCELLED, COMPUTED
 from mf4_analyzer.ui.dialogs.heatmap_targets import (
     HeatmapExistingTargetsDialog,
-    HeatmapNewTargetsDialog,
 )
-from mf4_analyzer.ui.inspector_sections.heatmap_multi_menu import (
-    EXISTING_ACTION_TEXT,
-    NEW_ACTION_TEXT,
-)
-from mf4_analyzer.ui.view_state import MAX_VIEWS
+from tests.ui.test_heatmap_tree_selection import _check, _checked, _tree
 from tests.ui.test_heatmap_multichannel_views import (  # noqa: F401 - fixture
     TARGETS,
     _register_tf_sources,
@@ -29,9 +19,19 @@ from tests.ui.test_heatmap_multichannel_views import (  # noqa: F401 - fixture
 )
 
 
-def _menu_actions(ctx):
-    button = ctx.btn_multi
-    return {action.text(): action for action in button.menu().actions()}
+def _view_menu(win, section, monkeypatch, index=0):
+    bar = getattr(win.chart_stack, "page_" + section).tabbar
+    labels = []
+
+    def choose(menu, pos):
+        labels.extend(action.text() for action in menu.actions())
+        return next((a for a in menu.actions() if a.text() == "批量重算 View…"), None)
+
+    monkeypatch.setattr(QMenu, "exec_", choose)
+    tabs = bar.tabBar()
+    tabs.customContextMenuRequested.emit(tabs.tabRect(index).center())
+    assert "复制此 View" in labels
+    return labels
 
 
 def _drive(win, monkeypatch, script):
@@ -55,93 +55,75 @@ def _pick_signal(win, key):
     win._capture_active_analysis_view("fft_time")
 
 
-def _snapshot_shared_state(win, host):
-    ctx = win.inspector.fft_time_ctx
-    return (
-        [tuple(p.sources) for p in host.panes],
-        [p.time_range for p in host.panes],
-        ctx.combo_sig.currentIndex(),
-        ctx.combo_sig.count(),
-        sorted(map(tuple, win.navigator.get_checked_channels())),
-        len(win.analysis_managers["fft_time"].views),
-        win._analysis_jobs.is_busy("fft_time"),
-    )
-
-
-@pytest.mark.parametrize("section", ["fft_time", "order"])
-def test_menu_sits_next_to_primary_button_and_is_keyboard_reachable(win, section, monkeypatch):
-    ctx = win.inspector.fft_time_ctx if section == "fft_time" else win.inspector.order_ctx
-    primary = ctx.btn_compute if section == "fft_time" else ctx.btn_ot
-    button = ctx.btn_multi
-    assert isinstance(button, QToolButton)
-    # Directly under the primary button in the same card; the primary keeps
-    # its full-width slot (test_inspector_primary_buttons_share_section_width).
-    layout = primary.parentWidget().layout()
-    assert layout.indexOf(button.parentWidget()) == layout.indexOf(primary) + 1
-    assert button.focusPolicy() == Qt.StrongFocus
-    assert "▾" not in button.text()
-    assert list(_menu_actions(ctx)) == [NEW_ACTION_TEXT, EXISTING_ACTION_TEXT]
-    seen = []
-    win.inspector.heatmap_multichannel_requested.connect(
-        lambda sec, kind: seen.append((sec, kind))
-    )
+@pytest.mark.parametrize("section", ["fft_time", "order", "fft", "frf"])
+def test_batch_recompute_only_on_heatmap_view_tabs(win, section, monkeypatch):
+    win.toolbar._set_mode(section)
+    win.chart_stack.ensure_analysis_page_ready(section)
+    manager = win.analysis_managers[section]
+    manager.new_view(activate=False)
     dialogs = _drive(win, monkeypatch, lambda dialog: dialog.reject())
-    _menu_actions(ctx)[EXISTING_ACTION_TEXT].trigger()
-    assert seen == [(section, "existing")]
-    assert len(dialogs) == 1 and isinstance(dialogs[0], HeatmapExistingTargetsDialog)
+    labels = _view_menu(win, section, monkeypatch, 1)
+    assert manager.active == 0
+    if section in ("fft_time", "order"):
+        assert labels.count("批量重算 View…") == 1
+        assert len(dialogs) == 1 and isinstance(dialogs[0], HeatmapExistingTargetsDialog)
+        assert ("阶次" if section == "order" else "时频") in dialogs[0].windowTitle()
+    else:
+        assert "批量重算 View…" not in labels and not dialogs
 
 
-def test_new_picker_filter_keyboard_and_cancel_have_no_side_effects(win, qtbot, monkeypatch):
+def test_selection_details_distinguish_same_named_channels_without_submitting(win, qtbot):
+    from mf4_analyzer.ui.dialogs.heatmap_targets import HeatmapSelectionDialog
+
     manager, host = _register_tf_sources(win)
-    _pick_signal(win, ("src_a", "Acc_Y"))
-    before = _snapshot_shared_state(win, host)
-    observed = {}
-
-    def script(dialog):
-        assert isinstance(dialog, HeatmapNewTargetsDialog)
-        # The template's current signal is the default selection.
-        observed["default"] = dialog.selected_keys()
-        assert dialog.lbl_header.text().startswith(f"模板  {host.name}")
-        dialog.select_visible()
-        assert dialog.selected_keys() == TARGETS
-        assert "将新建 3 个 View" in dialog.lbl_summary.text()
-        assert dialog.btn_ok.text() == "新建并计算 3 项"
-        # Filtering hides rows but never drops selections.
-        dialog.search.setText("src_b")
-        hidden = [dialog.table.isRowHidden(i) for i in range(dialog.table.rowCount())]
-        assert hidden == [True, True, False]
-        assert dialog.lbl_hidden.text() == "另有 2 个已选项在筛选结果之外"
-        # Keyboard: Space toggles the current visible row.
-        dialog.table.setFocus()
-        dialog.table.setCurrentCell(2, 2)
-        qtbot.keyClick(dialog.table, Qt.Key_Space)
-        assert dialog.selected_keys() == TARGETS[:2]
-        qtbot.keyClick(dialog.table, Qt.Key_Space)
-        assert dialog.selected_keys() == TARGETS
-        dialog.clear_selection()
-        assert dialog.selected_keys() == []
-        assert not dialog.btn_ok.isEnabled()
-        dialog.search.clear()
-        dialog.select_visible()
-        dialog.reject()
-
-    seen = _drive(win, monkeypatch, script)
-    win.inspector.fft_time_ctx.btn_multi.menu().actions()[0].trigger()
-    assert len(seen) == 1
-    assert observed["default"] == [("src_a", "Acc_Y")]
-    assert _snapshot_shared_state(win, host) == before
+    _tree(win)
+    _check(win, TARGETS)
+    ctx = win.inspector.fft_time_ctx
+    qtbot.keyClick(ctx.btn_selection_details, Qt.Key_Space)
+    dialog = ctx.findChild(HeatmapSelectionDialog)
+    assert dialog.isVisible()
+    table = dialog.table
+    assert table.editTriggers() == QAbstractItemView.NoEditTriggers
+    assert table.rowCount() == 3
+    assert [table.item(i, 1).text() for i in range(3)] == [k[1] for k in TARGETS]
+    assert table.item(0, 0).toolTip() != table.item(2, 0).toolTip()
+    assert table.item(2, 2).text() == "Acc_X · src_b"
+    assert table.item(0, 4).text() != table.item(2, 4).text()
+    assert not table.item(0, 0).flags() & Qt.ItemIsUserCheckable
+    qtbot.keyClick(dialog, Qt.Key_Escape)
+    assert _checked(win) == TARGETS and manager.views == [host]
+    assert not host.panes[0].sources and not win._analysis_jobs.is_busy("fft_time")
 
 
-def test_new_picker_submit_creates_views_and_shows_status(win, qtbot, monkeypatch):
+def test_filter_preserves_checked_channels_and_clear_does_not_submit(win, qtbot):
     manager, host = _register_tf_sources(win)
+    _tree(win)
+    _pick_signal(win, TARGETS[1])
+    ctx = win.inspector.fft_time_ctx
+    tree = win.channel_list
+    assert _checked(win) == [TARGETS[1]]
+    tree.btn_all.click()
+    assert _checked(win) == TARGETS
+    tree.search.setText("Acc_Y")
+    assert "筛选外 2" in ctx.selection_summary.accessibleName()
+    assert _checked(win) == TARGETS
+    tree.btn_none.click()
+    assert not _checked(win)
+    assert not ctx.btn_compute.isEnabled()
+    assert ctx.btn_selection_details.isHidden()
+    assert host.panes[0].sources == [TARGETS[1]]
+    assert manager.views == [host] and not win._analysis_jobs.is_busy("fft_time")
+
+
+def test_primary_creates_views_status_is_on_demand(win, qtbot):
+    manager, host = _register_tf_sources(win)
+    _tree(win)
     _set_tf_params(win, 1024)
-
-    def script(dialog):
-        dialog.select_visible()
-        qtbot.mouseClick(dialog.btn_ok, Qt.LeftButton)
-
-    _drive(win, monkeypatch, script)
-    win.inspector.fft_time_ctx.btn_multi.menu().actions()[0].trigger()
+    _check(win, TARGETS)
+    ctx = win.inspector.fft_time_ctx
+    qtbot.mouseClick(ctx.btn_compute, Qt.LeftButton)
+    assert win._heatmap_multi.status_dialog("fft_time") is None
+    ctx.btn_run_details.click()
     assert len(manager.views) == 4
     created = [s for s in manager.views if s is not host]
     assert [s.name for s in created] == ["Acc_X", "Acc_Y", "Acc_X · src_b"]
@@ -158,16 +140,14 @@ def test_new_picker_submit_creates_views_and_shows_status(win, qtbot, monkeypatc
     status.close()
 
 
-def test_status_window_cancel_affects_only_this_run(win, qtbot, monkeypatch):
+def test_status_window_cancel_affects_only_this_run(win, qtbot):
     manager, host = _register_tf_sources(win)
+    _tree(win)
     _set_tf_params(win, 1024)
-
-    def script(dialog):
-        dialog.select_visible()
-        dialog.btn_ok.click()
-
-    _drive(win, monkeypatch, script)
-    win.inspector.fft_time_ctx.btn_multi.menu().actions()[0].trigger()
+    _check(win, TARGETS)
+    ctx = win.inspector.fft_time_ctx
+    ctx.btn_compute.click()
+    ctx.btn_run_details.click()
     status = win._heatmap_multi.status_dialog("fft_time")
     assert status.btn_cancel_run.isEnabled()
     status.btn_cancel_run.click()
@@ -181,30 +161,25 @@ def test_status_window_cancel_affects_only_this_run(win, qtbot, monkeypatch):
     status.close()
 
 
-def test_capacity_refusal_is_shown_in_the_picker(win, monkeypatch):
+def test_capacity_refusal_leaves_existing_menu_enabled(win, monkeypatch):
     manager, host = _register_tf_sources(win)
-    for _ in range(MAX_VIEWS - 3):
-        manager.new_view()
-    assert len(manager.views) == MAX_VIEWS - 2
-    win._on_analysis_switch("fft_time", 0)
-    assert manager.get(manager.active) is host
-    texts = {}
-
-    def script(dialog):
-        dialog.select_visible()
-        texts["summary"] = dialog.lbl_summary.text()
-        texts["enabled"] = dialog.btn_ok.isEnabled()
-        dialog.reject()
-
-    _drive(win, monkeypatch, script)
-    win._heatmap_multi.open_picker("fft_time", "new")
-    assert "仅剩 2 个位置，请减少 1 个通道或先关闭 View" in texts["summary"]
-    assert texts["enabled"] is False
-    assert len(manager.views) == MAX_VIEWS - 2
+    _tree(win)
+    _pick_signal(win, TARGETS[0])
+    for _ in range(manager.max_views - 3):
+        manager.new_view(activate=False)
+    _check(win, TARGETS)
+    ctx = win.inspector.fft_time_ctx
+    assert "仅剩 2 个位置，请减少 1 个通道或先关闭 View" in ctx.selection_action.text()
+    assert not ctx.btn_compute.isEnabled()
+    dialogs = _drive(win, monkeypatch, lambda dialog: dialog.reject())
+    _view_menu(win, "fft_time", monkeypatch)
+    assert dialogs and dialogs[0].btn_ok.isEnabled()
+    assert len(manager.views) == manager.max_views - 2
 
 
 def test_local_range_draft_applies_to_new_views_only(win, monkeypatch):
     manager, host = _register_tf_sources(win)
+    _tree(win)
     _set_tf_params(win, 1024)
     _pick_signal(win, ("src_a", "Acc_X"))
     template_range = host.panes[0].time_range
@@ -218,12 +193,8 @@ def test_local_range_draft_applies_to_new_views_only(win, monkeypatch):
     )
     monkeypatch.setattr(win._analysis_jobs, "submit_batch", lambda *a, **k: 1)
 
-    def script(dialog):
-        assert "区间  1–3 s" in dialog.lbl_header.text()
-        dialog.btn_ok.click()
-
-    _drive(win, monkeypatch, script)
-    win._heatmap_multi.open_picker("fft_time", "new")
+    _check(win, TARGETS)
+    win.inspector.fft_time_ctx.btn_compute.click()
     assert asked == [(pytest.approx(1.0), pytest.approx(3.0))]
     created = manager.views[-1]
     assert created.panes[0].time_range == pytest.approx((1.0, 3.0))
@@ -263,7 +234,7 @@ def test_existing_picker_lists_views_and_computes_selection(win, qtbot, monkeypa
         dialog.btn_ok.click()
 
     _drive(win, monkeypatch, script)
-    win.inspector.fft_time_ctx.btn_multi.menu().actions()[1].trigger()
+    _view_menu(win, "fft_time", monkeypatch)
     assert rows["Acc_Y"] == "可计算"
     assert len(manager.views) == count
     run = controller.run("fft_time")
@@ -274,22 +245,6 @@ def test_existing_picker_lists_views_and_computes_selection(win, qtbot, monkeypa
 # -- column layout (T4 follow-up) --------------------------------------------
 
 _LONG = "Lenkradmoment_Sensor_Rohwert_mit_sehr_langem_Kanalnamen"
-
-
-def _fake_plan(keys):
-    from types import SimpleNamespace
-
-    rows = [
-        SimpleNamespace(
-            key=key, target_name=f"{key[1]} · 试验 {key[0]}",
-            full_label=f"{key[0]} / {key[1]}", blockers=(), notes=("计算前检查",),
-        )
-        for key in keys
-    ]
-    return SimpleNamespace(
-        rows=rows, capacity_error="", blocked_rows=(), can_submit=bool(rows),
-        summary=lambda: f"将新建 {len(rows)} 个 View",
-    )
 
 
 def _assert_columns_fit(qtbot, dialog, width, column):
@@ -305,26 +260,6 @@ def _assert_columns_fit(qtbot, dialog, width, column):
     assert 0 <= header.sectionViewportPosition(column) and right <= viewport_w, (width, right)
     # The target column is not squeezed to nothing.
     assert header.sectionSize(column) >= 60
-
-
-@pytest.mark.parametrize("width", [780, 560])
-def test_new_picker_target_column_visible_without_horizontal_scroll(qtbot, width):
-    from mf4_analyzer.ui.dialogs.heatmap_targets import CandidateRow
-
-    candidates = [
-        CandidateRow(("src_a", "Acc_X"), "Acc_X", "试验 A · 很长的来源名称_SFNS_40_X04", "g", "4096 Hz"),
-        CandidateRow(("src_a", _LONG), _LONG, "试验 A · 很长的来源名称_SFNS_40_X04", "Nm", "4096 Hz"),
-        CandidateRow(("src_b", "Acc_X"), "Acc_X", "试验 B", "g", "2048 Hz"),
-    ]
-    dialog = HeatmapNewTargetsDialog(
-        None, section_label="时频", header_lines=["模板  T"], candidates=candidates,
-        selected=[c.key for c in candidates], planner=_fake_plan,
-        submitter=lambda plan: None,
-    )
-    qtbot.addWidget(dialog)
-    _assert_columns_fit(qtbot, dialog, width, column=5)
-    # Long names elide in place; the full identity stays in the tooltip.
-    assert _LONG in dialog.table.item(1, 2).toolTip()
 
 
 @pytest.mark.parametrize("width", [780, 560])
