@@ -27,6 +27,7 @@ from ...signal.analysis_defaults import (
 from ...ui_kit.control_style import CONTROL_HEIGHTS
 from ...ui_kit.icons import Icons
 from ...ui_kit.motion import POLICY_LIGHT
+from ..plot_helpers import _middle_ellipsis
 from ..widgets.pill_switch import PillSwitch
 from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
@@ -104,6 +105,29 @@ def _install_combo_tooltips(combo: QComboBox, item_tooltips) -> None:
 
     combo.currentIndexChanged.connect(sync)
     sync(combo.currentIndex())
+
+
+# Display budget of the names in the output row, in half-width characters:
+# about one line of the Inspector's field column.
+_OUTPUTS_SUMMARY_BUDGET = 30
+
+
+def _outputs_summary(names) -> str:
+    """Leading names that fit the row, then the count; the tooltip has all.
+
+    Listing eight names outgrew the card, which clipped the count and the
+    time controls below it.
+    """
+    def width(text):
+        return sum(1 if ord(char) < 0x2E80 else 2 for char in text)
+
+    shown = [_middle_ellipsis(str(names[0]), 24)]
+    for name in names[1:]:
+        if width("、".join((*shown, str(name)))) > _OUTPUTS_SUMMARY_BUDGET:
+            break
+        shown.append(str(name))
+    rest = " 等" if len(shown) < len(names) else ""
+    return f"{'、'.join(shown)}{rest}  · 已选 {len(names)}"
 
 
 class FrfContextual(QWidget):
@@ -805,7 +829,7 @@ class FrfContextual(QWidget):
         self._outputs_row.setVisible(multi)
         if multi:
             names = [self._signal_name(key) for key in self._outputs]
-            self.lbl_outputs.setText(f"{'、'.join(names)}  · 已选 {len(names)}")
+            self.lbl_outputs.setText(_outputs_summary(names))
             self.lbl_outputs.setToolTip("\n".join(
                 f"{index + 1}. {key[1]}  ({key[0]})" for index, key in enumerate(self._outputs)
             ))

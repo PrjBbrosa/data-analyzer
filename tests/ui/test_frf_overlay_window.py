@@ -7,6 +7,8 @@ current output.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -72,6 +74,36 @@ def test_group_result_is_drawn_as_one_ordered_overlay(frf_win, qtbot):
     assert status == "已完成 3/3"
     assert not canvas._legend.isHidden()
     assert "Hammer_Force" in canvas._legend.lbl_input.text()
+
+
+@pytest.mark.parametrize("width", (1100, 1440))
+def test_eight_outputs_summary_is_not_clipped_in_the_inspector(frf_win, qtbot, width):
+    """The whole selection lives in the tooltip; the row stays readable."""
+    win, state = frf_win
+    case = fx.frf_broadband_case()
+    base = case.outputs["resp_2f"]
+    names = [f"Motor_Housing_Acceleration_{i}" for i in range(8)]
+    fx.register_series_file(
+        win, "eight", [case.input, *(replace(base, name=name) for name in names)],
+    )
+    state.attached_file_ids = ["eight"]
+    win._refresh_analysis_candidates("frf")
+    pane = state.panes[0]
+    pane.input_source = ("eight", case.input.name)
+    pane.set_output_sources([("eight", name) for name in names])
+    win._apply_frf_sources(state, pane_idx=0)
+    win.resize(width, 820)
+    win.show()
+    qtbot.waitExposed(win)
+    qtbot.wait(50)
+
+    ctx = win.inspector.frf_ctx
+    label = ctx.lbl_outputs
+    assert "已选 8" in label.text()
+    assert all(name in label.toolTip() for name in names)
+    assert label.height() >= label.heightForWidth(label.width())
+    for button in (ctx.btn_outputs, ctx.btn_swap):
+        assert button.height() >= button.sizeHint().height()
 
 
 def test_cache_hits_merge_into_one_redraw(frf_win, qtbot, monkeypatch):
