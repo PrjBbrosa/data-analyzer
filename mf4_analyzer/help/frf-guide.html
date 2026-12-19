@@ -106,12 +106,12 @@
           <div class="step-head reveal d2"><span class="big">1 → N</span><h2>一个输入、多个输出叠加在同一窗格</h2></div>
           <div class="step-grid">
               <div class="instr">
-                  <div class="blk reveal d3"><span class="k">①</span><p>输入保持单选；点 <span class="ui">多个输出…</span> 勾选同一来源内的多个响应，按勾选顺序排列与配色。每个输出与输入<b>逐对</b>单独估计 H1/H2 与相干性（Inspector 显示 <span class="ui">逐对 SISO × N</span>），叠加在当前窗格，不做多输入辨识、不对响应求平均。点 <span class="ui">计算频响 · N 对</span> 才计算。</p></div>
-                  <div class="blk reveal d4"><span class="k">②</span><p>图例在绘图区上方：点<b>眼睛</b>在三张图里同时显示/隐藏该对；点<b>名称</b>或曲线设为<span class="ui">当前输出</span>，游标以它的频点为基准，其他输出按物理 Hz 找各自最近的有效频点，超出或无效显示“—”。显隐与当前输出只改显示，不重新计算。增减输出后重算会自动适配纵轴，只改参数则保留缩放。</p></div>
+                  <div class="blk reveal d3"><span class="k">①</span><p>选一个输入，点 <span class="ui">多个输出…</span> 勾选同一来源的响应。按勾选顺序配色。点 <span class="ui">计算频响 · N 对</span> 后逐对计算 H1/H2 与相干性（逐对 SISO × N），不对响应求平均。</p></div>
+                  <div class="blk reveal d4"><span class="k">②</span><p>打开图上方的<span class="ui">全部输出</span>，点<b>名称</b>设为当前输出，点<b>眼睛</b>同步切换三张图的显隐，都不重算。收起后也能点曲线选中。增减输出后重算会自动适配纵轴，只改参数则保留缩放。</p></div>
                   <div class="blk reveal d5"><span class="k">③</span><p>已知输出单位不一致（如 g 与 m/s²）不能共用幅值轴，请分开分析；缺单位须勾选 <span class="ui">单位未核实，按原值绘制</span>，只对这一次计算有效。多个输出时不能交换输入/输出。</p></div>
-                  <div class="blk reveal d6"><span class="k">④</span><p>某对失败只列在图例状态与 Inspector，成功的对照常显示（<span class="ui">已完成 k/N</span>）；全部失败保留旧图并标 <span class="ui">上次结果</span>。含多个输出的工程以新格式保存，旧版本无法打开，首次保存会提示可另存副本。</p></div>
+                  <div class="blk reveal d6"><span class="k">④</span><p>部分失败时，成功的输出照常显示（<span class="ui">已完成 k/N</span>），原因见「全部输出」和 Inspector。全部失败保留旧图并标 <span class="ui">上次结果</span>。含多个输出的工程以新格式保存，旧版本无法打开，首次保存会提示可另存副本。</p></div>
               </div>
-              <div class="mock reveal d3"><div class="cap"><span>输入 Hammer_Force [N]</span><em>已完成 3/3</em></div><div class="row"><span>● Acc_X / F</span><b>当前输出</b></div><div class="row"><span>● Acc_Y / F</span><b>显示</b></div><div class="row"><span>○ Acc_Z / F</span><b>已隐藏</b></div><p class="note">幅值、相位、相干性三张图同色同序。</p></div>
+              <div class="mock reveal d3"><div class="cap"><span>输入 Hammer_Force [N]</span><em>已完成 3/3</em></div><div class="row"><span>全部输出</span><b>显示 2/3</b></div><div class="row"><span>● Acc_X</span><b>当前输出</b></div><div class="row"><span>● Acc_Y</span><b>显示</b></div><div class="row"><span>○ Acc_Z</span><b>已隐藏</b></div><p class="note">至少保留一个可见输出。点详情查看完整通道名和该对的有效区间。</p><p class="note">游标以当前输出的频点为基准，其他输出按物理频率找最近的有效频点，超出或无效显示“—”。</p></div>
           </div>
       </div>
   </section>

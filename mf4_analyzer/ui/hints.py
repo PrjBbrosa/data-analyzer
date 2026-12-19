@@ -819,11 +819,10 @@ _HINTS = (
         priority=70,
         dwell_ms=6000,
     ),
-    # Multi-output FRF (2026-12-18 spec S5/S6): the legend chips are the only
-    # place to pick the current output and to hide a pair; neither computes.
+    # Multi-output FRF: the output panel changes display preferences only.
     Hint(
         id="frf.legend_focus_visibility",
-        text="点图例名设当前输出，眼睛切显隐",
+        text="在「全部输出」选当前输出、切换显隐",
         surface="context",
         modes=frozenset({"frf"}),
         priority=115,

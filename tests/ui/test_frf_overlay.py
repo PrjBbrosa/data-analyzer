@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 from PyQt5.QtCore import QCoreApplication, Qt
+from PyQt5.QtWidgets import QAbstractButton, QLabel, QPlainTextEdit, QScrollArea
 
 from mf4_analyzer.ui.data_color import display_data_color
 from mf4_analyzer.ui.frf_overlay_model import (
@@ -119,21 +120,45 @@ def test_each_pair_draws_on_its_own_grid_with_one_color_in_three_panels(canvas):
     assert len({_curve_color(canvas._slots[i].magnitude) for i in range(3)}) == 3
 
 
-def test_narrow_legend_chip_names_the_output_not_the_shared_input(canvas):
-    """The strip already shows the input; a chip spends its width on the output."""
-    canvas.resize(620, 820)
-    canvas.set_results(_three_pairs(), {"frequency_scale": "linear"},
-                       input_text="输入 x：Hammer_Force [N]", status_text="已完成 3/3")
-    QCoreApplication.processEvents()
+def _open_panel(legend, qtbot):
+    qtbot.mouseClick(legend.btn_all, Qt.LeftButton)
+    panel = legend._popup
+    assert panel is not None and panel.isVisible()
+    return panel
+
+
+def _control(panel, action, key):
+    return next(btn for btn in panel.findChildren(QAbstractButton, "frfLegend" + action)
+                if btn.property("outputKey") == key)
+
+
+@pytest.mark.parametrize("width", [360, 620, 1600])
+def test_legend_has_one_trigger_at_every_width(canvas, qtbot, width):
+    canvas.resize(width, 820)
     legend = canvas._legend
-    shown = [chip for chip in legend._chips if chip.isVisible()]
-    assert shown
-    for chip in shown:
-        assert chip.name.text() == chip.key[1]
-    # The full pair name stays reachable in the tooltip and the menu.
-    assert f"{OUT_X[1]}/{INPUT[1]}" in shown[0].name.toolTip()
-    legend._rebuild_menu()
-    assert legend._submenus[0].title() == f"{OUT_X[1]}/{INPUT[1]}"
+    heights = set()
+    for count in (2, 3, 8, 20):
+        entries = [_entry(("hammer", f"Acc_{i}"), _flat([1, 2, 3], 1), i)
+                   for i in range(count)]
+        canvas.set_results(entries, input_text="输入 x：Hammer_Force [N]",
+                           status_text=f"已完成 {count}/{count}")
+        QCoreApplication.processEvents()
+        heights.add(legend.height())
+        assert legend.findChildren(QAbstractButton) == [legend.btn_all]
+        assert legend.rect().contains(legend.btn_all.geometry())
+        assert INPUT[1] in legend.lbl_input.toolTip()
+    assert len(heights) == 1
+    before = canvas._glw.geometry()
+    panel = _open_panel(legend, qtbot)
+    # Wait for native-popup exposure and the parent window's queued DPI layout.
+    QCoreApplication.processEvents()
+    assert canvas._glw.geometry() == before
+    assert len(panel.findChildren(QAbstractButton, "frfLegendName")) == 20
+    assert _control(panel, "Name", entries[0].output_key).text() == "Acc_0"
+    qtbot.keyClick(panel, Qt.Key_Escape)
+    assert not panel.isVisible()
+    QCoreApplication.processEvents()
+    assert canvas._glw.geometry() == before
 
 
 def test_theme_switch_recolors_every_pair_and_keeps_them_distinct(canvas):
@@ -249,7 +274,7 @@ def test_redraws_do_not_accumulate_plot_items_widgets_or_connections(canvas, qtb
     entries = _three_pairs()
     canvas.set_results(entries)
     counts = [len(plot.items) for plot in canvas.plots]
-    chips = canvas._legend.chip_count()
+    assert canvas._legend._popup is None
     receivers = (
         canvas._legend.receivers(canvas._legend.visibility_toggled),
         canvas._legend.receivers(canvas._legend.focus_requested),
@@ -263,7 +288,7 @@ def test_redraws_do_not_accumulate_plot_items_widgets_or_connections(canvas, qtb
         canvas.set_output_visible(OUT_Y, True)
     QCoreApplication.processEvents()
     assert [len(plot.items) for plot in canvas.plots] == counts
-    assert canvas._legend.chip_count() == chips == 3
+    assert canvas._legend._popup is None
     assert (
         canvas._legend.receivers(canvas._legend.visibility_toggled),
         canvas._legend.receivers(canvas._legend.focus_requested),
@@ -705,31 +730,125 @@ def test_clicking_a_curve_makes_it_the_current_output(canvas, qtbot):
     assert canvas.pick_output_at_scene_pos(on_y) is None     # hidden: not pickable
 
 
-def test_real_legend_buttons_and_menu_drive_visibility_and_focus(canvas, qtbot):
-    canvas.set_results(_three_pairs(), _LINEAR)
-    qtbot.wait(20)
+def test_legend_panel_controls_drive_visibility_focus_and_counts(canvas, qtbot):
+    canvas.set_results(_three_pairs(), _LINEAR, status_text="已完成 3/4 · 1 对未完成",
+                       status_detail="Failed acceleration: invalid signal")
     legend = canvas._legend
-    chip_y = next(chip for chip in legend._chips if chip.key == OUT_Y)
-    qtbot.mouseClick(chip_y.eye, Qt.LeftButton)          # hide via the eye
-    assert canvas.hidden_outputs() == (OUT_Y,)
-    qtbot.mouseClick(chip_y.eye, Qt.LeftButton)
-    assert canvas.hidden_outputs() == ()
-    chip_z = next(chip for chip in legend._chips if chip.key == OUT_Z)
-    qtbot.mouseClick(chip_z.name, Qt.LeftButton)          # set current
-    assert canvas.focus_output() == OUT_Z
+    panel = _open_panel(legend, qtbot)
+    seen = []
 
-    legend._menu.aboutToShow.emit()                           # lazy rebuild
-    titles = [action.text() for action in legend._menu.actions()]
-    assert titles[:3] == ["Acc_X/Hammer_Force", "Acc_Y/Hammer_Force", "Acc_Z/Hammer_Force"]
-    sub_x = legend._menu.actions()[0].menu()
-    show_x, focus_x = sub_x.actions()[:2]
-    assert show_x.text() == "显示" and focus_x.text() == "设为当前输出"
-    focus_x.trigger()
-    assert canvas.focus_output() == OUT_X
-    show_x.trigger()                                          # uncheck -> hide
-    assert canvas.hidden_outputs() == (OUT_X,)
-    assert canvas.focus_output() == OUT_Y                     # first visible
-    # Rebuilding the menu again does not stack submenus.
-    legend._menu.aboutToShow.emit()
-    legend._menu.aboutToShow.emit()
-    assert len([a for a in legend._menu.actions() if a.menu() is not None]) == 3
+    def remember(*args):
+        seen.append(args)
+
+    legend.visibility_toggled.connect(remember)
+    qtbot.mouseClick(_control(panel, "Name", OUT_Y), Qt.LeftButton)
+    assert canvas.focus_output() == OUT_Y
+    eye = _control(panel, "Eye", OUT_Y)
+    row = eye.parentWidget()
+    visible_icon = eye.icon().pixmap(20, 20).toImage()
+    visible_line = row.line.grab().toImage().pixelColor(2, 1)
+    qtbot.mouseClick(eye, Qt.LeftButton)
+    assert eye.icon().pixmap(20, 20).toImage() != visible_icon
+    assert row.line.grab().toImage().pixelColor(2, 1) != visible_line
+    assert canvas.hidden_outputs() == (OUT_Y,)
+    assert canvas.focus_output() == OUT_X and panel.isVisible()
+    assert not _control(panel, "Name", OUT_Y).isEnabled()
+    assert "3/4" in legend.lbl_status.text()
+    assert any("2/3" in label.text() for label in panel.findChildren(QLabel))
+    qtbot.mouseClick(_control(panel, "Eye", OUT_X), Qt.LeftButton)
+    assert not _control(panel, "Eye", OUT_Z).isEnabled()
+    assert canvas.focus_output() == OUT_Z
+    qtbot.mouseClick(eye, Qt.LeftButton)
+    assert canvas.focus_output() == OUT_Y
+    assert eye.icon().pixmap(20, 20).toImage() == visible_icon
+    assert row.line.grab().toImage().pixelColor(2, 1) == visible_line
+    assert seen == [(OUT_Y, False), (OUT_X, False), (OUT_Y, True)]
+    QCoreApplication.processEvents()
+    children = len(panel.findChildren(object))
+    for _ in range(3):
+        qtbot.keyClick(panel, Qt.Key_Escape)
+        assert _open_panel(legend, qtbot) is panel
+        QCoreApplication.processEvents()
+    assert len(panel.findChildren(object)) == children
+    qtbot.mouseClick(eye, Qt.LeftButton)
+    assert len(seen) == 4
+
+
+def test_legend_panel_scroll_details_and_keyboard(canvas, qtbot):
+    entries = [_entry(("hammer", f"Acceleration_{i}"), _flat([0, 1], 1), i)
+               for i in range(20)]
+    canvas.set_results(entries, _LINEAR)
+    legend = canvas._legend
+    qtbot.keyClick(legend.btn_all, Qt.Key_Return)
+    panel = legend._popup
+    assert panel.isVisible()
+    scroll = panel.findChild(QScrollArea)
+    assert scroll.horizontalScrollBar().maximum() == 0
+    for _ in range(19):
+        qtbot.keyClick(panel.focusWidget(), Qt.Key_Down)
+    last = entries[-1].output_key
+    assert panel.focusWidget() is _control(panel, "Name", last)
+    qtbot.keyClick(panel.focusWidget(), Qt.Key_Return)
+    assert canvas.focus_output() == last
+    qtbot.keyClick(panel.focusWidget(), Qt.Key_Space)
+    assert canvas.hidden_outputs() == (last,)
+    assert _control(panel, "Eye", last).isEnabled()
+    offset = scroll.verticalScrollBar().value()
+    assert offset > 0
+    info = _control(panel, "Info", last)
+    qtbot.mouseClick(info, Qt.LeftButton)
+    detail = panel.findChild(QPlainTextEdit)
+    assert detail.isVisible()
+    assert last[1] in detail.toPlainText() and INPUT[1] in detail.toPlainText()
+    canvas.set_overlay_status("已完成 20/20")
+    assert detail.isVisible()
+    qtbot.keyClick(panel, Qt.Key_Escape)
+    assert not detail.isVisible() and panel.focusWidget() is info
+    assert scroll.verticalScrollBar().value() == offset
+    qtbot.keyClick(info, Qt.Key_Escape)
+    assert not panel.isVisible()
+
+
+def test_legend_old_panel_cannot_control_replacement_with_same_keys(canvas, qtbot):
+    canvas.set_results(_three_pairs(), _LINEAR)
+    panel = _open_panel(canvas._legend, qtbot)
+    old_eye = _control(panel, "Eye", OUT_Z)
+    canvas.set_results(_three_pairs(), _LINEAR)
+    assert not panel.isVisible()
+    new = _open_panel(canvas._legend, qtbot)
+    assert new is not panel
+    old_eye.click()
+    assert canvas.hidden_outputs() == ()
+    canvas.clear()
+    assert not new.isVisible()
+
+
+def test_legend_long_status_wraps_and_no_redundant_footer(canvas, qtbot):
+    canvas.set_results(_three_pairs(), _LINEAR, status_text="已完成 3/3")
+    legend = canvas._legend
+    panel = _open_panel(legend, qtbot)
+    assert not panel._summary.isVisible()
+    canvas.set_overlay_status("上次结果 · 已完成 3/4", "A" * 500)
+    QCoreApplication.processEvents()
+    assert panel._summary.isVisible()
+    assert panel._summary.height() >= 10 * panel._summary.fontMetrics().height()
+    assert panel._scroll.horizontalScrollBar().maximum() == 0
+    assert panel._scroll.verticalScrollBar().maximum() > 0
+
+
+def test_legend_single_success_details_fit_and_click_outside_is_consumed(canvas, qtbot):
+    from PyQt5.QtCore import QPoint
+
+    canvas.set_results(_three_pairs()[:1], _LINEAR, status_text="已完成 1/3")
+    panel = _open_panel(canvas._legend, qtbot)
+    before = panel.geometry()
+    assert not _control(panel, "Eye", OUT_X).isEnabled()
+    qtbot.mouseClick(_control(panel, "Info", OUT_X), Qt.LeftButton)
+    detail = panel.findChild(QPlainTextEdit)
+    assert detail.height() >= 8 * detail.fontMetrics().height()
+    qtbot.keyClick(panel, Qt.Key_Escape)
+    assert panel.geometry() == before
+    qtbot.mousePress(panel, Qt.LeftButton, pos=QPoint(-10, -10))
+    assert not panel.isVisible()
+    assert panel.testAttribute(Qt.WA_NoMouseReplay)
+    qtbot.mouseRelease(panel, Qt.LeftButton, pos=QPoint(-10, -10))
