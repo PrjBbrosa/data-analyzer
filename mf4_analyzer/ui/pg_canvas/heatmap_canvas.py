@@ -2884,10 +2884,13 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self.levels_changed.emit(lo, hi)
 
     def _on_cbar_levels_finished(self, bar) -> None:
-        # Clear before the commit signal. Listeners treat a raised flag as
-        # an in-progress drag and skip the one-shot release commit.
+        # pg 0.14 may emit finish twice as the handles snap back. Keep the
+        # size refresh for programmatic finishes, but commit each drag once.
+        was_dragging = self._cbar_drag_open
         self._cbar_drag_open = False
         self._size_colorbar_value_axis()
+        if not was_dragging:
+            return
         try:
             lo, hi = float(bar.levels()[0]), float(bar.levels()[1])
         except (TypeError, ValueError, IndexError, AttributeError):

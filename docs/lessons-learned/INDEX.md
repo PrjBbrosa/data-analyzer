@@ -372,6 +372,7 @@ lesson by default.
 | [Preserve analysis pane ownership through structural changes](analysis-pane-focus-during-structural-changes.md) | Changing split removal, comparison focus routing, file membership or pane-local drafts. | See lesson |
 | [Heatmap job ownership during queueing and project close](heatmap-session-and-queued-work.md) | Changing queued heatmap admission, progress ownership or session teardown. | See lesson |
 | [Pixel scrolling in nested Qt item views](qt-item-view-pixel-wheel.md) | Adding a scrollable list or table inside an Inspector or read-only dialog. | See lesson |
+| [Preserve physical coordinates when restoring linked analysis panes](analysis-linked-view-restoration.md) | Changing analysis split or comparison axis links, tab restoration, or viewport capture. | See lesson |
 
 ## Selection Rules
 

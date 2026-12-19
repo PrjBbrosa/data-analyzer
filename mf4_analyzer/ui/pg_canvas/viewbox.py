@@ -81,6 +81,35 @@ class _ModifierWheelViewBox(pg.ViewBox):
         self._owner_canvas = owner_canvas
         _localize_pg_context_menu(getattr(self, "menu", None))
 
+    def _is_analysis_primary(self):
+        plot = getattr(self._owner_canvas, "_plot", None)
+        if plot is None:
+            plot = getattr(self._owner_canvas, "_plot_amp", None)
+        return plot is not None and plot.vb is self
+
+    def linkedViewChanged(self, view, axis):
+        """Share exact coordinates between analysis panes, even during layout."""
+        if self.linksBlocked or view is None:
+            return
+        if not (
+            isinstance(view, _ModifierWheelViewBox)
+            and self._owner_canvas is not view._owner_canvas
+            and self._is_analysis_primary() and view._is_analysis_primary()
+        ):
+            return super().linkedViewChanged(view, axis)
+
+        # pg aligns overlapping plots by pixels. A newly mounted comparison
+        # pane may overlap its host at a fraction of the host's final size.
+        # Keep pg's two-way link and suppress feedback only to the sender.
+        limits = view.viewRange()[axis]
+        was_blocked = view.linksBlocked
+        view.blockLink(True)
+        try:
+            setter = self.setXRange if axis == self.XAxis else self.setYRange
+            setter(*limits, padding=0)
+        finally:
+            view.blockLink(was_blocked)
+
     def raiseContextMenu(self, ev):
         if self._delete_remark_from_context_event(ev):
             return

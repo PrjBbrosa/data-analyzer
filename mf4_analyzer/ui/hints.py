@@ -1270,7 +1270,7 @@ _HINTS = (
     ),
     Hint(
         id="analysis.cross_view_compare",
-        text="标签切页，图面聚焦；半色记并排",
+        text="半色表示并排，展开跟随焦点",
         surface="discovery",
         modes=frozenset({"fft", "fft_time", "frf", "order"}),
         priority=56,
