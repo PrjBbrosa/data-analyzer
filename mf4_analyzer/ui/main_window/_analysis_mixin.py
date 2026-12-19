@@ -3911,6 +3911,10 @@ class AnalysisMixin:
             return
         if section == 'fft':
             self.navigator.set_checked_channels(list(pane.sources))
+            if not pane.sources:
+                # Capture falls back to the preview combo when the tree is
+                # empty. A previous pane's hidden selection is not a preview.
+                self._clear_combo_selection(self.inspector.fft_ctx.combo_sig)
             self._sync_fft_source_summary()
             return
         ctx = self._analysis_ctx(section)

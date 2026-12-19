@@ -767,6 +767,82 @@ def test_fft_single_signal_survives_fft_time_weighting_drift(two_file_win, qapp)
     assert canvas.is_spectrum_stale() is False
 
 
+@pytest.mark.parametrize("leave", ["save", "section", "switch", "new", "primary", "direct"])
+def test_fft_empty_split_focus_never_copies_primary_source(
+    two_file_win, qapp, qtbot, tmp_path, leave,
+):
+    """An unselected pane must not inherit the hidden single-signal preview."""
+    import json
+
+    win = two_file_win
+    win.toolbar._set_mode("fft")
+    _seed_active_analysis_attachments(win)
+    fid = next(iter(win.files))
+    win.navigator.set_checked_channels([(fid, "speed")])
+    win.navigator.channels_changed.emit()
+    page = win.chart_stack.page_fft
+    state = win.analysis_managers["fft"].get(0)
+    if leave == "switch":
+        page.tabbar.new_requested.emit()
+        page.tabbar.switch_requested.emit(0)
+    if leave != "direct":
+        win.toolbar._set_mode("time")
+        win.toolbar._set_mode("fft")
+    page.tabbar.split_requested.emit(0)
+    qapp.processEvents()
+    page.set_focused_index(1)
+    qapp.processEvents()
+    assert page.focused_index() == 1
+    assert not win.navigator.get_checked_channels()
+    preview = win.inspector.fft_ctx.current_signal()
+
+    if leave in ("save", "direct"):
+        path = tmp_path / "empty-secondary.tlproj"
+        assert win.save_project(path)
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        panes = raw["analysis_views"]["fft"]["views"][0]["panes"]
+        assert [p["sources"] for p in panes] == [[[fid, "speed"]], []]
+        restored = MainWindow()
+        qtbot.addWidget(restored)
+        restored.open_project(path)
+        wait_for_imports(restored)
+        qapp.processEvents()
+        reopened = restored.analysis_managers["fft"].get(0)
+        restored_fid, = (key for key, file in restored.files.items()
+                         if file.filepath == win.files[fid].filepath)
+        assert [p.sources for p in reopened.panes] == [[(restored_fid, "speed")], []]
+    elif leave == "section":
+        win.toolbar._set_mode("time")
+    elif leave == "switch":
+        page.tabbar.switch_requested.emit(1)
+        assert win.analysis_managers["fft"].active == 1
+    elif leave == "new":
+        page.tabbar.new_requested.emit()
+        manager = win.analysis_managers["fft"]
+        assert manager.get(manager.active) is not state
+    else:
+        page.set_focused_index(0)
+        assert [(f, c) for f, c, _ in win.navigator.get_checked_channels()] == [(fid, "speed")]
+    qapp.processEvents()
+    assert [p.sources for p in state.panes] == [[(fid, "speed")], []]
+    assert preview is None
+
+
+def test_fft_uncheck_last_after_reentry_does_not_restore_hidden_preview(two_file_win):
+    win = two_file_win
+    win.toolbar._set_mode("fft")
+    _seed_active_analysis_attachments(win)
+    fid = next(iter(win.files))
+    win.navigator.set_checked_channels([(fid, "speed")])
+    win.navigator.channels_changed.emit()
+    win.toolbar._set_mode("time")
+    win.toolbar._set_mode("fft")
+    win.navigator.set_checked_channels([])
+    win.navigator.channels_changed.emit()
+    assert win.analysis_managers["fft"].get(0).panes[0].sources == []
+    assert win.inspector.fft_ctx.current_signal() is None
+
+
 def test_fft_signal_combo_previews_time_before_compute(two_file_win, qapp, monkeypatch):
     win = two_file_win
     win.toolbar._set_mode("fft")

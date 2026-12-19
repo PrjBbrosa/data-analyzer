@@ -373,3 +373,67 @@ def test_text_to_value_switch_reserves_shared_column_and_sample_origin(tmp_path)
         exact = ImportBudget(ImportLimits(max_memory_bytes=table + origin))
         _reserve_shared_output(mdf, exact)
         assert exact.used_bytes == table + origin
+
+
+def test_first_envelope_uses_c_without_importing_reader_then_can_open_mf4(tmp_path):
+    run_child('''
+import sys
+from pathlib import Path
+import numpy as np
+from mf4_analyzer.signal import _envelope_cutils as ec
+
+t = np.arange(4096, dtype=float)
+y = np.sin(t)
+kw = dict(xlim=(0, 4095), pixel_width=100, is_monotonic=True)
+calls = []
+def observe(frame, event, fn):
+    if event == 'c_call' and fn.__name__ == 'positions':
+        calls.append(fn)
+sys.setprofile(observe)
+first = ec.positions_envelope(t, y, **kw)
+sys.setprofile(None)
+assert 'asammdf' not in sys.modules and 'pandas' not in sys.modules, 'heavy import'
+assert calls == [ec._load_cutils().positions]
+
+from asammdf import MDF
+from asammdf.blocks import cutils
+from mf4_analyzer.io.mdf_reader import open_native_mdf
+from tests._helpers.mf4_factory import write_single_channel_mf4
+assert ec._load_cutils() is cutils
+np.testing.assert_array_equal(first, ec.positions_envelope(t, y, **kw))
+np.testing.assert_array_equal(first, ec.build_envelope(t, y, **kw))
+path = write_single_channel_mf4(Path(sys.argv[1]), timestamps=t, samples=y)
+with open_native_mdf(path, MDF) as mdf:
+    signal = mdf.get('sig')
+    np.testing.assert_array_equal(signal.timestamps, t)
+    np.testing.assert_array_equal(signal.samples, y)
+''', tmp_path / 'after_envelope.mf4')
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_missing_or_broken_envelope_extension_falls_back_once(tmp_path, broken):
+    run_child('''
+import io, logging, sys
+from importlib.machinery import EXTENSION_SUFFIXES
+from pathlib import Path
+import numpy as np
+from mf4_analyzer.signal import _envelope_cutils as ec
+
+# Broken binary or only a look-alike filename in a shadow package.
+package = Path(sys.argv[1]) / 'asammdf'
+blocks = package / 'blocks'
+blocks.mkdir(parents=True)
+(package / '__init__.py').write_text("raise AssertionError('imported package')")
+name = 'cutils' if sys.argv[2] == 'True' else 'cutils_extra'
+(blocks / (name + EXTENSION_SUFFIXES[0])).touch()
+sys.path.insert(0, sys.argv[1])
+stream = io.StringIO()
+ec._log.addHandler(logging.StreamHandler(stream))
+ec._log.setLevel(logging.INFO)
+t = np.arange(4096, dtype=float)
+kw = dict(xlim=(0, 4095), pixel_width=100, is_monotonic=True)
+for _ in range(2):
+    np.testing.assert_array_equal(ec.positions_envelope(t, t, **kw),
+                                  ec.build_envelope(t, t, **kw))
+assert stream.getvalue().count('c_unavailable') == 1
+''', tmp_path, broken)

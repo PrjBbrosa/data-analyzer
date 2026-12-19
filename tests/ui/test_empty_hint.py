@@ -230,3 +230,26 @@ def test_non_string_text_is_coerced(hint_canvas):
 
     assert hint_canvas._empty_hint_text == "42"
     assert "42" in hint_canvas._empty_hint_item.toPlainText()
+
+
+def test_shorter_hint_notifies_scene_before_child_text_changes(hint_canvas, monkeypatch):
+    hint_canvas.show_empty_hint("Select a signal and compute its spectrum")
+    item = hint_canvas._empty_hint_item
+    assert item.scene() is not None
+    old = item.boundingRect()
+    notifications = []
+    prepare = item.prepareGeometryChange
+    write = item.textItem.setPlainText
+
+    def record():
+        notifications.append(item.boundingRect())
+        prepare()
+
+    def replace(text):
+        assert notifications == [old]
+        write(text)
+
+    monkeypatch.setattr(item, "prepareGeometryChange", record)
+    monkeypatch.setattr(item.textItem, "setPlainText", replace)
+    hint_canvas.show_empty_hint("Ready")
+    assert item.boundingRect().width() < old.width()

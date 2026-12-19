@@ -299,12 +299,15 @@ class AnalysisPaneHost(QWidget):
                 marker(accent if i == self._focused else None)
 
     def _drop_card(self, card) -> None:
+        canvas = getattr(card, "canvas", None)
+        if canvas is not None:
+            # As in exit_split, retire queued pin layout before setParent(None).
+            self._page.pane_removing.emit(canvas)
         self._page._release_shared_card(card, self)
         try:
             card.removeEventFilter(self)
         except RuntimeError:
             pass
-        canvas = getattr(card, "canvas", None)
         if canvas is not None:
             try:
                 canvas.removeEventFilter(self)
@@ -1758,7 +1761,7 @@ class AnalysisSectionPage(QWidget):
         self.tabbar.refresh_comparison_presentation()
 
     def hide_comparison_peer(self) -> None:
-        """Return the page to its single-view splitter. Pins are not touched."""
+        """Release peer widgets and their projections. Pin intent stays with the View."""
         self._comparison_restore_sizes = None
         self._comparison_focus_pending = False
         if self._view_split is None and self._peer_host is None:

@@ -1,6 +1,7 @@
 """ChartStack — the centre-pane QWidget coordinator."""
 import logging
 import weakref
+from contextlib import ExitStack
 from functools import partial
 from typing import NamedTuple
 
@@ -1650,10 +1651,19 @@ class ChartStack(QWidget):
         )
         overlay_rect = self.page_transition_plot_surface_rect()
         self._clear_page_transition_ready_fence()
-        source = self._crop_page_transition_pixmap(
-            self._page_transition.capture_local_endpoint(self.stack),
-            overlay_rect,
-        )
+        with ExitStack() as capture:
+            if source_section in ("fft_time", "order") and source_section != target_section:
+                # A redirect can leave the outgoing slice held by the previous
+                # target. Keep that single-slot token until its owner releases it.
+                hold = object()
+                for canvas in self._transition_target_canvases(source_section):
+                    if canvas not in self._discrete_quality_hold_canvases:
+                        capture.callback(canvas.release_discrete_quality, hold)
+                        canvas.hold_discrete_quality(hold)
+            source = self._crop_page_transition_pixmap(
+                self._page_transition.capture_local_endpoint(self.stack),
+                overlay_rect,
+            )
         token = self._page_transition.begin_transition(
             source_section=source_section,
             source_view_id=source_view_id,
@@ -3401,6 +3411,10 @@ class ChartStack(QWidget):
             return None
         stack = self.stack
         try:
+            # A peer can still be alive between detach and DeferredDelete.
+            # QWidget.mapTo requires an ancestor and may crash natively otherwise.
+            if not stack.isAncestorOf(canvas):
+                return None
             top_left = canvas.mapTo(stack, source.topLeft())
             bottom_right = canvas.mapTo(stack, source.bottomRight())
         except (RuntimeError, TypeError):

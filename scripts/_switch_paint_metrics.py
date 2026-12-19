@@ -76,3 +76,29 @@ def frame_metrics(times, frames, hz, *, noise=3, threshold=18):
         "pulse_pixels": pulse,
         "reverted_pixels": reverted,
     }
+
+
+def section_failures(samples):
+    """Validate every directed pair independently, excluding the first lap."""
+    from itertools import permutations
+    from math import isfinite
+    from statistics import median
+
+    failures = []
+    for src, dst in permutations(("time", "fft", "fft_time", "order"), 2):
+        pair = f"{src}->{dst}"
+        rows = [row for row in samples if row["pair"] == pair]
+        if (len(rows) < 4 or [row["lap"] for row in rows] != list(range(len(rows)))
+                or any(not row["transition_started"] or row["cancelled"]
+                       or row["to_fade_end_ms"] is None for row in rows)):
+            failures.append(f"{pair}: incomplete transition samples")
+            continue
+        gaps = [row["max_event_loop_block_ms"] for row in rows]
+        if any(gap is None or not isfinite(gap) or gap <= 0 or gap > 500 for gap in gaps):
+            failures.append(f"{pair}: invalid gap or >500 ms stall {gaps}")
+            continue
+        value = median(gaps[1:])
+        limit = 110 if src == "fft_time" else 129
+        if value > limit:
+            failures.append(f"{pair}: {value:.1f} > {limit} ms")
+    return failures

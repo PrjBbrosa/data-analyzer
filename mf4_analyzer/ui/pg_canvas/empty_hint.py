@@ -89,6 +89,10 @@ class EmptyHintOverlay:
         vb = self._viewbox_getter()
         if self._item is None:
             self._item = make_hint_item()
+        elif self._item.scene() is not None and self._item.toPlainText() != self._text:
+            # TextItem's bounds come from its child. Notify the scene while
+            # the previous text still defines the parent's bounding rect.
+            self._item.prepareGeometryChange()
         self._item.setText(self._text)
         if self._item.scene() is None:
             vb.addItem(self._item, ignoreBounds=True)

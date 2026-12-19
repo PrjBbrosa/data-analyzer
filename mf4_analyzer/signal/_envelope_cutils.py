@@ -12,11 +12,10 @@ numpy implementation otherwise.
 Design constraints (from the design spec §3.5 / §4.3):
 
 - The C function ``cutils.positions`` is OPTIONAL — the wrapper must
-  probe it once on first use via ``getattr+callable`` and cache the
-  result (exposed as :data:`_HAS_POSITIONS_C`). Importing this module
-  must not load asammdf. Tests force the fallback by monkey-patching
-  ``_HAS_POSITIONS_C``, not by mocking ``asammdf``. This honors the
-  codex-phantom-api-surface-guards lesson.
+  load only the extension on first use. Both module import and the
+  first interaction must avoid initializing asammdf and pandas. Tests
+  force the fallback by monkey-patching ``_HAS_POSITIONS_C`` without
+  mocking ``asammdf``.
 - The wrapper must fall back to :func:`build_envelope` on every input
   shape that would cause a parity break or a copy-storm:
 
@@ -46,8 +45,11 @@ data we own.
 
 from __future__ import annotations
 
+from functools import cache
+from importlib.machinery import EXTENSION_SUFFIXES
 import importlib.util
 import logging
+from pathlib import Path
 import sys
 from typing import Tuple
 
@@ -63,44 +65,54 @@ from mf4_analyzer.signal.envelope import build_envelope, _is_monotonic_array
 _log = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# One-time probe of the optional C path (deferred until first use).
-#
-# Per the codex-phantom-api-surface-guards lesson, this is NEVER a
-# MagicMock. We use importlib.util.find_spec + getattr+callable to
-# discover the real entry point without faking the surface. The probe
-# must NOT run at module import: ``asammdf.blocks.cutils`` pulls the
-# full asammdf (and pandas) stack, which blank UI startup must avoid.
-# ---------------------------------------------------------------------------
-
-_HAS_POSITIONS_C_CACHE: bool | None = None
+_CUTILS_NAME = "asammdf.blocks.cutils"
 
 
-def _probe_positions_c() -> bool:
-    """Return True iff ``asammdf.blocks.cutils.positions`` is callable."""
-    if importlib.util.find_spec("asammdf") is None:
-        return False
+@cache
+def _standalone_cutils():
+    """Resolve the native binary without importing either parent package."""
     try:
-        from asammdf.blocks import cutils  # noqa: WPS433 - optional dep
-    except Exception:
-        return False
-    return callable(getattr(cutils, "positions", None))
+        package = importlib.util.find_spec("asammdf")
+        if package is None or not package.submodule_search_locations:
+            return None
+        blocks = Path(package.submodule_search_locations[0]) / "blocks"
+        for suffix in EXTENSION_SUFFIXES:
+            path = blocks / ("cutils" + suffix)
+            if not path.is_file():
+                continue
+            spec = importlib.util.spec_from_file_location(_CUTILS_NAME, path)
+            if spec is None or spec.loader is None:
+                return None
+            # Keep the standalone module private. Publishing a child without
+            # its parents would interfere with a later normal reader import.
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+    except (ImportError, OSError):
+        # Missing native dependency or unsupported binary. The caller logs
+        # c_unavailable once and uses the NumPy implementation.
+        return None
+    return None
 
 
-def _has_positions_c() -> bool:
-    """Resolve C-path availability; honor test monkeypatches of ``_HAS_POSITIONS_C``."""
-    mod = sys.modules[__name__]
-    if "_HAS_POSITIONS_C" in mod.__dict__:
-        return bool(mod.__dict__["_HAS_POSITIONS_C"])
-    global _HAS_POSITIONS_C_CACHE
-    if _HAS_POSITIONS_C_CACHE is None:
-        _HAS_POSITIONS_C_CACHE = _probe_positions_c()
-    return _HAS_POSITIONS_C_CACHE
+def _load_cutils():
+    # A reader may have imported the full package since the previous frame.
+    if _CUTILS_NAME in sys.modules:
+        return sys.modules[_CUTILS_NAME]
+    return _standalone_cutils()
+
+
+def _positions_c():
+    """Resolve the current entry point, preserving the test-only fallback switch."""
+    if not globals().get("_HAS_POSITIONS_C", True):
+        return None
+    positions = getattr(_load_cutils(), "positions", None)
+    return positions if callable(positions) else None
 
 
 def __getattr__(name: str):
     if name == "_HAS_POSITIONS_C":
-        return _has_positions_c()
+        return _positions_c() is not None
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # One-shot fallback-reason log set; we want the *first* miss to be loud
@@ -202,7 +214,8 @@ def positions_envelope(
             is_monotonic=is_monotonic,
         )
 
-    if not _has_positions_c():
+    positions = _positions_c()
+    if positions is None:
         # System-level fallback: C extension absent on this install.
         # Logged once per process so engineers see the dormant C path.
         _log_fallback_once("c_unavailable")
@@ -318,10 +331,6 @@ def positions_envelope(
     out_s_dtype = np.result_type(work_s.dtype, np.float64)
     out_s = np.empty(2 * n_buckets, dtype=out_s_dtype)
 
-    # Local import: keeps the module importable even if asammdf is
-    # absent (probe handles the public-API guard above).
-    from asammdf.blocks import cutils  # noqa: WPS433
-
     out_count = 0
     if n_head_buckets > 0:
         head_s = work_s[:n_head]
@@ -342,7 +351,7 @@ def positions_envelope(
 
         # rest = bs means "last bucket has the full step size", which
         # is what we want because the head is exactly divisible.
-        cutils.positions(
+        positions(
             head_s, head_t,
             buf_s, buf_t, buf_pos,
             int(bs),                  # steps

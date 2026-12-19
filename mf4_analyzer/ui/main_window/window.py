@@ -2315,6 +2315,11 @@ class MainWindow(
             self._wire_heatmap_levels_echo(canvas, section, 0)
         else:
             self._connect_fft_preview_range_signal(canvas, 0)
+            if self._opening_project:
+                # A cold project can project the pane before this card exists.
+                # Replay its mode on materialization, before the first save.
+                manager = self.analysis_managers[section]
+                self._apply_frequency_cursor_controls(section, manager.get(manager.active))
         if section in {"fft", "fft_time", "order"}:
             self._wire_analysis_viewport_intent(canvas, section, 0)
         try:
@@ -3905,10 +3910,31 @@ class MainWindow(
             refresh()
 
     def _reset_plot_state(self, scope='file'):
-        """Wipe plot-related state after a file close.
-        scope in {'file', 'all'}; both paths currently share code.
-        """
+        """Clear plots without losing surviving analysis annotations on save."""
+        overlays = []
+        if scope == "file" and self.files:
+            from ..view_overlay_state import remap_remarks
+
+            # full_reset_all clears the primary canvases, including their live
+            # intent. Save later reads even hidden pages from these canvases.
+            surviving = {fid: fid for fid in self.files}
+            for section, manager in self.analysis_managers.items():
+                canvas = self.chart_stack.peek_analysis_canvas(section)
+                if canvas is None:
+                    continue
+                pane = manager.get(manager.active).panes[0]
+                remarks = remap_remarks(canvas.snapshot_remarks(), surviving)
+                placement = None
+                if ((section == "fft" and pane.sources) or
+                        (section == "frf" and pane.input_source and pane.output_sources)):
+                    placement = canvas.snapshot_cursor_placement()
+                overlays.append((canvas, remarks, placement))
         self.chart_stack.full_reset_all()
+        for canvas, remarks, placement in overlays:
+            if remarks:
+                canvas.restore_remarks(remarks)
+            if placement is not None:
+                canvas.restore_cursor_placement(placement)
         self.chart_stack.clear_cursor_pill()
         # Stats strip
         self.chart_stack.stats_strip.update_stats({})
@@ -4193,6 +4219,10 @@ class MainWindow(
         if role == "fft_sources":
             if getattr(self, "_applying_analysis_view", False):
                 return
+            # Unchecking the last source also clears the hidden preview that
+            # was projected on section entry. Manual combo picks bypass this.
+            if not self.navigator.get_checked_channels():
+                self._clear_combo_selection(self.inspector.fft_ctx.combo_sig)
             self._commit_live_analysis_sources("fft")
             self._sync_fft_source_summary()
             self._resolve_and_apply_db_reference("fft")

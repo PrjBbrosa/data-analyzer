@@ -74,3 +74,32 @@ def test_frame_metrics_flag_previous_content_returning_after_handoff():
 
     frames = np.array([0, 100, 0, 100], dtype=np.uint8).reshape(-1, 1, 1, 1)
     assert frame_metrics(np.arange(4) / 60, frames, 60)["reverted_pixels"] == 1
+
+
+def test_section_gate_checks_each_direction_after_warmup():
+    from itertools import permutations
+    from scripts._switch_paint_metrics import section_failures
+
+    rows = [dict(pair=f"{a}->{b}", lap=i, max_event_loop_block_ms=200 if not i else 80,
+                 transition_started=True, cancelled=[], to_fade_end_ms=250)
+            for a, b in permutations(("fft_time", "fft", "time", "order"), 2)
+            for i in range(4)]
+    assert not section_failures(rows)
+    assert section_failures(rows[:-1])
+    rows[1]["max_event_loop_block_ms"] = 118
+    assert not section_failures(rows)
+    rows[2]["max_event_loop_block_ms"] = 115
+    assert any("fft_time->fft" in line for line in section_failures(rows))
+    rows[1]["max_event_loop_block_ms"] = 80
+    rows[-1]["cancelled"] = ["interrupted"]
+    assert section_failures(rows)
+    rows[-1]["cancelled"] = []
+    rows[-1]["max_event_loop_block_ms"] = 129
+    rows[-2]["max_event_loop_block_ms"] = 129
+    assert not section_failures(rows)
+    rows[-1]["max_event_loop_block_ms"] = 129.1
+    rows[-2]["max_event_loop_block_ms"] = 129.1
+    assert section_failures(rows)
+    rows[-1]["max_event_loop_block_ms"] = 80
+    rows[0]["max_event_loop_block_ms"] = 501
+    assert section_failures(rows)

@@ -376,6 +376,9 @@ lesson by default.
 | [共享取消按钮只作用于按下时显示的任务](analysis-cancel-follows-displayed-run.md) | 多窗格共用进度条、切换取消目标或作废一组排队任务。 | See lesson |
 | [Time panes follow the displayed View object](time-view-ownership-follows-object.md) | Changing time pane binding, shared control capture, file close or tab mutations. | See lesson |
 | [Notify the scene before changing a live TextItem's bounds](pg-textitem-geometry-before-edit.md) | Eliding scene-level pyqtgraph badges or diagnosing a native crash during pane repaint. | See lesson |
+| [对比窗格拆除前解除固定游标绑定](analysis-peer-retire-before-detach.md) | 关闭分析对比、拆除窗格或修改固定游标的定时布局。 | See lesson |
+| [空窗格清除所有可能写回的来源](analysis-empty-pane-preview.md) | 修改频谱来源选择、窗格投射或工程重存。 | See lesson |
+| [离开页面后再返回验证切片画质](slice-quality-roundtrip.md) | 优化时频或阶次切片转场拍图。 | See lesson |
 
 ## Selection Rules
 

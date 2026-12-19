@@ -1113,3 +1113,26 @@ def test_restore_batch_empty_replacement_clears_on_commit(qapp, qtbot):
     assert cs.pinned_cursors_for_canvas(canvas).records == ()
     overlay = canvas._pinned_overlay
     assert overlay.records() == ()
+
+
+def test_closing_pinned_fft_comparison_retires_peer_before_time_reflow(
+    qapp, qtbot, monkeypatch,
+):
+    """The detached peer is alive until DeferredDelete, but mapTo can crash."""
+    cs, host, pins = _prepare_pin_canvas(qtbot, qapp, "fft")
+    page = cs.page_fft
+    page.show_comparison_peer("left", "right", 1)
+    peer = page.peer_cards()[0].canvas
+    peer.plot_spectra(_fft_pin_entries(), xlim=(0, 200), amp_label="Amplitude", title="FFT")
+    _install_pins(cs, pins, host)
+    _install_pins(cs, _single_pins("fid-a", "force", 10, "frequency"), peer)
+    assert cs._pinned_cursors.axis_labels_for(peer)
+    page.hide_comparison_peer()
+    assert not cs.stack.isAncestorOf(peer)
+    # Fail in Python instead of letting Qt walk a broken ancestor chain.
+    monkeypatch.setattr(peer, "mapTo", lambda *_: pytest.fail("detached peer mapped"))
+    assert cs.pinned_cursors_for_canvas(peer) is None
+    assert cs.map_canvas_rect_to_stack(peer, peer.rect()) is None
+    cs.set_mode("time")
+    _flush(qapp)
+    assert cs.pinned_cursors_for_canvas(host) == pins

@@ -49,21 +49,6 @@ pytestmark = pytest.mark.slow
 # --- helpers --------------------------------------------------------------
 
 
-def _qapp_or_skip():
-    """Initialize a QApplication on the offscreen platform, or skip."""
-    try:
-        from PyQt5.QtWidgets import QApplication
-    except Exception as exc:  # pragma: no cover - import gate
-        pytest.skip(f"PyQt5 import failed: {exc!r}")
-    app = QApplication.instance()
-    if app is None:
-        try:
-            app = QApplication([])
-        except Exception as exc:  # pragma: no cover - offscreen gate
-            pytest.skip(f"QApplication could not initialize offscreen: {exc!r}")
-    return app
-
-
 def _make_channels(n_channels: int, n_samples: int):
     """Build (name, True, t, sig, color, unit, fid) rows for plot_channels.
 
@@ -108,7 +93,7 @@ def _percentile(values: list[float], q: float) -> float:
 # below (test_timedomain_pan_refresh_pg_canvas) is the surviving gate.
 
 
-def test_timedomain_pan_refresh_pg_canvas():
+def test_timedomain_pan_refresh_pg_canvas(qapp, qtbot):
     """Time the NEW pyqtgraph production pan refresh on 5x100k channels.
 
     This is the post-migration hot path that ChartStack now uses in
@@ -134,16 +119,13 @@ def test_timedomain_pan_refresh_pg_canvas():
     line records ``c_path=True/False`` so a fallback-grade run is
     self-evident in the report.
     """
-    from PyQt5.QtCore import QCoreApplication
-
-    _qapp_or_skip()
     # Defer canvas/env imports until after QApplication exists (mirrors
     # the matplotlib baseline + the rest of the UI suite).
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
     from mf4_analyzer.signal import _envelope_cutils as ec
 
     # --- LIVE C-path verification ---------------------------------------
-    # _HAS_POSITIONS_C is the import-time probe; but a per-call C dispatch
+    # _HAS_POSITIONS_C is the availability probe; but a per-call C dispatch
     # can still fall back (NaN window, non-contiguous, small visible,
     # etc.). To record what ACTUALLY ran on the hot path, wrap the C
     # function with a counter. We patch the same object the wrapper calls
@@ -164,19 +146,21 @@ def test_timedomain_pan_refresh_pg_canvas():
     # isolation (``-k pg_canvas``).
     from PyQt5.QtWidgets import QWidget
     _warmup = QWidget()
+    qtbot.addWidget(_warmup)
     _warmup.resize(1, 1)
     _warmup.show()
-    QCoreApplication.processEvents()
+    qapp.processEvents()
     _warmup.hide()
 
     try:
         cv = TimeDomainCanvasPG()
+        qtbot.addWidget(cv)
         cv.resize(1600, 800)
         # Force a real layout pass so the ViewBox has non-zero geometry;
         # otherwise _current_pixel_width() falls back to MAX_PTS and the
         # bucket count (hence C-path eligibility) differs from production.
         cv.show()
-        QCoreApplication.processEvents()
+        qapp.processEvents()
 
         n_channels = 5
         n_samples = 100_000
@@ -184,7 +168,7 @@ def test_timedomain_pan_refresh_pg_canvas():
         # subplot mode mirrors the matplotlib baseline: per-axis envelope
         # work across 5 stacked ViewBoxes, the typical interactive layout.
         cv.plot_channels(rows, mode="subplot")
-        QCoreApplication.processEvents()
+        qapp.processEvents()
 
         primary = cv._primary_xaxis_ax
         assert primary is not None, "TimeDomainCanvasPG primary axis not set"

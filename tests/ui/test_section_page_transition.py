@@ -2961,3 +2961,33 @@ def test_unbound_analysis_handoff_does_not_prepare_signals(
         if section == "order":
             state.params["rpm_mode"] = "manual"
         assert not window._should_begin_cross_section_page_transition("time", section)
+
+
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_outgoing_slice_aa_restored_on_return(qtbot, qapp, loaded_csv, section, monkeypatch):
+    window = _make_loaded_window(qtbot, qapp, loaded_csv)
+    _seed_all_section_cache_homes(qtbot, qapp, window)
+    _ensure_section(qtbot, qapp, window, section)
+    stack = window.chart_stack
+    canvas = window._analysis_page(section).pane_canvas(0)
+
+    def smooth():
+        return canvas._slice_curve.curve.opts["antialias"]
+
+    qtbot.waitUntil(smooth, timeout=2000)
+    captured = []
+    controller = stack.page_transition()
+    original = controller.capture_local_endpoint
+
+    def capture(widget, **kwargs):
+        if stack.current_mode() == section:
+            captured.append(smooth())
+        return original(widget, **kwargs)
+
+    monkeypatch.setattr(controller, "capture_local_endpoint", capture)
+    _ensure_section(qtbot, qapp, window, "time")
+    assert captured == [False]
+    _ensure_section(qtbot, qapp, window, section)
+    qtbot.waitUntil(smooth, timeout=2000)
+    assert canvas._slice._slice_discrete_quality_hold is None
+    _assert_no_transition_residue(window)

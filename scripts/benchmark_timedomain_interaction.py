@@ -47,7 +47,10 @@ def _arguments():
     parser.add_argument("--assert-standards", action="store_true")
     parser.add_argument("--baseline-json", type=Path)
     parser.add_argument("--json-out", type=Path)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.iterations < 3:
+        parser.error("need at least three iterations for samples after warmup")
+    return args
 
 
 def _stats(values):
@@ -174,22 +177,30 @@ def _run(args):
     window = span * 0.20
     starts = np.linspace(xlo + span * 0.04, xhi - window - span * 0.04, args.iterations)
 
-    canvas._begin_view_interaction()
-    pan_frames = []
-    before_pan_setdata = setdata_count
-    for lo in starts:
+    def drag(positions):
+        canvas._begin_view_interaction()
+        pan_frames = []
+        before_pan_setdata = setdata_count
+        for lo in positions:
+            started = time.perf_counter()
+            canvas._primary_xaxis_ax.set_xlim(float(lo), float(lo + window))
+            viewport.repaint()
+            app.processEvents()
+            pan_frames.append((time.perf_counter() - started) * 1000.0)
+        held_pan_setdata = setdata_count - before_pan_setdata
         started = time.perf_counter()
-        canvas._primary_xaxis_ax.set_xlim(float(lo), float(lo + window))
+        canvas._end_view_interaction()
+        canvas._flush_pending_refresh()
         viewport.repaint()
         app.processEvents()
-        pan_frames.append((time.perf_counter() - started) * 1000.0)
-    held_pan_setdata = setdata_count - before_pan_setdata
-    started = time.perf_counter()
-    canvas._end_view_interaction()
-    canvas._flush_pending_refresh()
-    viewport.repaint()
-    app.processEvents()
-    pan_settle_ms = (time.perf_counter() - started) * 1000.0
+        pan_settle_ms = (time.perf_counter() - started) * 1000.0
+        return pan_frames, held_pan_setdata, pan_settle_ms
+
+    pan_frames, held_pan_setdata, first_release_ms = drag(starts)
+    heavy_imports = sorted({"asammdf", "pandas"}.intersection(sys.modules))
+    # Revisit the same range in reverse. Preserve the original end position
+    # for resize and checkbox measurements.
+    _, held_warm, warm_release_ms = drag([starts[-2], starts[-1]])
 
     resize_frames = []
     widths = (0.94, 1.02, 0.96, 1.04, 0.95, 1.00)
@@ -248,7 +259,8 @@ def _run(args):
         "metrics": {
             "initial_plot_ms": initial_plot_ms,
             "pan_frames": _stats(pan_frames[2:]),
-            "pan_settle_ms": pan_settle_ms,
+            "pan_settle_ms": first_release_ms,
+            "warm_pan_settle_ms": warm_release_ms,
             "resize_frames": _stats(resize_frames[2:]),
             "resize_settle_ms": resize_settle_ms,
             "warm_checkbox_callback": _stats(checkbox_callbacks[2:]),
@@ -256,7 +268,8 @@ def _run(args):
         },
         "deterministic": {
             "raw_x_scan_count": scan_count,
-            "held_pan_setdata_count": held_pan_setdata,
+            "held_pan_setdata_count": held_pan_setdata + held_warm,
+            "heavy_imports_after_first_pan": heavy_imports,
             "bound_plot_items": len(canvas._selection_bound_keys),
             "active_plot_items": len(canvas.axes_list),
             "last_selection_delta": canvas._last_selection_delta,
@@ -283,6 +296,13 @@ def _failures(result, baseline_path=None):
         if observed[name] > limit
     ]
     deterministic = result["deterministic"]
+    if result["scenario"]["source"] == "synthetic":
+        if metrics["pan_settle_ms"] > 40:
+            failures.append(f"first_pan_release: {metrics['pan_settle_ms']:.1f} > 40 ms")
+        if deterministic["heavy_imports_after_first_pan"]:
+            failures.append(f"first_pan_imports: {deterministic['heavy_imports_after_first_pan']}")
+    if metrics["warm_pan_settle_ms"] > COCOA_LIMITS_MS["pan_settle"]:
+        failures.append(f"warm_pan_settle: {metrics['warm_pan_settle_ms']:.1f} > 150 ms")
     expected_scans = result["scenario"]["shared_time_arrays"]
     if deterministic["raw_x_scan_count"] > expected_scans:
         failures.append(

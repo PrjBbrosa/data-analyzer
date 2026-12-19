@@ -764,3 +764,38 @@ def test_feature_themes_select_their_own_consumers(monkeypatch):
         Path(node).stem for node in mixed.selected
     }
     assert len(mixed.commands) == 2
+
+
+def test_interaction_changes_suggest_native_timing_outside_pytest():
+    sources = (
+        "mf4_analyzer/ui/pg_canvas/line_canvas.py",
+        "mf4_analyzer/signal/_envelope_cutils.py",
+        "mf4_analyzer/ui/chart_stack/page_transition.py",
+        "mf4_analyzer/ui/chart_stack/stack.py",
+        "mf4_analyzer/ui/main_window/window.py",
+        "mf4_analyzer/ui/main_window/import_coordinator.py",
+        "mf4_analyzer/app.py",
+    )
+    report = select_gate([FileChange(src, "modify") for src in sources], repo_root=REPO_ROOT)
+    extra = {gate["id"]: gate for gate in report.suggested_extra_gates}
+    assert "benchmark_timedomain_interaction --assert-standards" in extra["first_pan"]["command"]
+    assert "probe_switch_smoothness --scenario section --reps 4 --assert-standards" in extra["section_switch"]["command"]
+    for gate in ("first_pan", "section_switch"):
+        assert all(source in extra[gate]["why"] for source in sources)
+    assert all(node.startswith("tests/") for node in report.selected)
+
+
+def test_analysis_random_and_capture_gates_follow_save_and_projection():
+    sources = (
+        "mf4_analyzer/ui/main_window/_analysis_mixin.py",
+        "mf4_analyzer/ui/main_window/window.py",
+        "mf4_analyzer/ui/main_window/_project_io_mixin.py",
+        "mf4_analyzer/ui/project_io.py",
+    )
+    report = select_gate([FileChange(src, "modify") for src in sources], repo_root=REPO_ROOT)
+    for node in (
+        "tests/ui/test_analysis_random_operations.py",
+        "tests/ui/test_view_interaction_roundtrip.py",
+        "tests/ui/test_analysis_view_capture_gate.py",
+    ):
+        assert set(sources) <= {reason.source for reason in report.reasons[node]}

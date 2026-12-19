@@ -61,14 +61,29 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from scripts._switch_probe_inputs import make_csv, section_circuit
-from scripts._switch_paint_metrics import canvas_aa_state, transition_paint_facts
+from scripts._switch_paint_metrics import canvas_aa_state, section_failures, transition_paint_facts
 
+from PyQt5 import QtCore  # noqa: E402
 from PyQt5.QtCore import QCoreApplication, QSettings, QTimer  # noqa: E402
+
+_PROBE_DIR = tempfile.TemporaryDirectory()
+
+
+class _ProbeSettings(QSettings):
+    # The (organization, application) constructor ignores setDefaultFormat on macOS.
+    def __init__(self, *args):
+        if not args or (len(args) == 2 and all(isinstance(arg, str) for arg in args)):
+            super().__init__(str(Path(_PROBE_DIR.name) / "probe.ini"), self.IniFormat)
+        else:
+            super().__init__(*args)
+
+
+QtCore.QSettings = _ProbeSettings
 
 QCoreApplication.setOrganizationName("TraceLabProbe")
 QCoreApplication.setApplicationName("SmoothnessProbe")
 QSettings.setDefaultFormat(QSettings.IniFormat)
-QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, tempfile.mkdtemp())
+QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, _PROBE_DIR.name)
 
 from mf4_analyzer.app import _configure_high_dpi  # noqa: E402
 
@@ -356,7 +371,7 @@ def part_summary(rows):
     }
 
 
-def _emit(result, out):
+def _emit(result, out, failures=()):
     text = json.dumps(result, indent=1, ensure_ascii=False)
     print(text)
     if out:
@@ -364,7 +379,10 @@ def _emit(result, out):
     sys.stdout.flush()
     # The synthetic session is dirty; a normal close() opens the modal
     # unsaved-project prompt and would hang an unattended run.
-    os._exit(0)
+    for failure in failures:
+        log(f"PERFORMANCE GATE FAILED: {failure}")
+    _PROBE_DIR.cleanup()
+    os._exit(int(bool(failures)))
 
 
 def _wait_jobs(win, section, timeout_s=60.0):
@@ -374,6 +392,8 @@ def _wait_jobs(win, section, timeout_s=60.0):
         if not win._analysis_jobs.is_running(section):
             break
         time.sleep(0.005)
+    else:
+        raise TimeoutError(f"{section} job exceeded {timeout_s} s")
     pump(400)
 
 
@@ -385,7 +405,7 @@ def _seed_analysis_results(win, fid, names):
     win.navigator.set_checked_channels([(fid, "motor_torque"), (fid, names[0])])
     pump(200)
     win.do_fft()
-    pump(600)
+    _wait_jobs(win, "fft")
     for section in ("order", "fft_time"):
         win.toolbar.mode_changed.emit(section)
         pump(400)
@@ -411,6 +431,8 @@ def run_section_scenario(win, fid, args, load_ms):
     names = [f"ch{i}" for i in range(args.channels)]
     computed = _seed_analysis_results(win, fid, names)
     log(f"analysis seeded: {computed}")
+    if not all(computed.values()):
+        raise RuntimeError(f"Missing analysis results: {computed}")
     win.toolbar.mode_changed.emit("time")
     pump(800)
 
@@ -510,7 +532,11 @@ def run_section_scenario(win, fid, args, load_ms):
         },
         "raw": samples,
     }
-    _emit(result, args.out)
+    failures = section_failures(samples) if args.assert_standards else []
+    if args.assert_standards and (result["platform"] != "cocoa" or result["dpr"] != 2
+                                 or result["window_logical"] != [1600, 950] or result["env"]):
+        failures.append("Expected Cocoa DPR 2, 1600x950 and no PROBE_ overrides")
+    _emit(result, args.out, failures)
 
 
 def main():
@@ -526,9 +552,15 @@ def main():
     ap.add_argument("--win-w", type=int, default=1600)
     ap.add_argument("--win-h", type=int, default=950)
     ap.add_argument("--scenario", choices=("view", "section"), default="view")
+    ap.add_argument("--assert-standards", action="store_true")
     args = ap.parse_args()
+    if args.assert_standards and (
+        args.scenario != "section" or args.reps < 4 or args.motion != "light"
+        or (args.points, args.channels, args.fs) != (200_000, 8, 10_000.0)
+    ):
+        ap.error("use --scenario section --reps 4 with the default fixture and light motion")
 
-    tmp = Path(tempfile.mkdtemp())
+    tmp = Path(_PROBE_DIR.name)
     csv = tmp / "probe.csv"
     make_csv(csv, args.points, args.channels, args.fs, eps=args.scenario == "section")
 
@@ -542,8 +574,11 @@ def main():
         POLICY_LIGHT if args.motion == "light" else POLICY_OFF
     )
     t0 = time.perf_counter()
+    from tests._helpers.import_tasks import wait_for_imports
     win.load_file(str(csv))
-    pump(500)
+    wait_for_imports(win, timeout_ms=60_000)
+    if len(win.files) != 1:
+        raise RuntimeError(f"Expected one imported CSV source, got {len(win.files)}")
     log("loaded")
     load_ms = (time.perf_counter() - t0) * 1000.0
     fid = next(iter(win.files))

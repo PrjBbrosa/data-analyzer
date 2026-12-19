@@ -71,6 +71,12 @@ import hashlib, json, sys
 from pathlib import Path
 target, root = map(Path, sys.argv[1:3])
 sys.path[:0] = [str(target), str(root)]
+from mf4_analyzer.signal._envelope_cutils import _load_cutils
+extension = _load_cutils()
+if (not callable(getattr(extension, "positions", None))
+        or not Path(extension.__file__).resolve().is_relative_to(target.resolve())
+        or "asammdf" in sys.modules or "pandas" in sys.modules):
+    raise SystemExit("Candidate lacks standalone cutils.positions")
 import asammdf
 from mf4_analyzer.io.asammdf_compat import ensure_array_factors
 package = Path(asammdf.__file__).resolve().parent

@@ -78,3 +78,25 @@ def test_failed_probe_leaves_review_list_untouched(releases, tmp_path, monkeypat
     monkeypatch.setattr(review, "probe_wheel", lambda *args: "unavailable")
     assert not review.review_release("8.8.36", manifest, tmp_path)
     assert manifest.read_bytes() == before
+
+
+def test_wheel_with_missing_standalone_positions_is_rejected(tmp_path, monkeypatch):
+    import subprocess
+
+    version = "8.8.36"
+    (tmp_path / version).mkdir()
+    run = subprocess.run
+
+    def install_stub_or_run_probe(cmd, **kwargs):
+        if "pip" in cmd:
+            package = review.Path(cmd[cmd.index("--target") + 1]) / "asammdf"
+            package.mkdir()
+            # Importing the parent package first would mask an invalid probe.
+            (package / "__init__.py").write_text("raise RuntimeError('unexpected package import')")
+            return
+        return run(cmd, **kwargs)
+
+    monkeypatch.setattr(review.subprocess, "run", install_stub_or_run_probe)
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        review.probe_wheel(version, tmp_path, {"mdf_v4.py": "", "v4_blocks.py": ""})
+    assert "standalone cutils.positions" in error.value.stderr

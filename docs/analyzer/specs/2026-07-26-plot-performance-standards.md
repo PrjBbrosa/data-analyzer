@@ -105,3 +105,10 @@ samples，以及 raw-X scan、held-pan setData、bound/active PlotItem 计数。
 后续版本比较必须保存完整 JSON，并以至少三轮完整 run 的 p95 中位数应用第 6 节的
 20% 回退门禁；不得只选择这一轮最优数字。Windows packaged EXE 在建立自己的 accepted
 baseline 前仍为 `pending`。
+
+## 10. 首次拖动和跨分区切换（2026-12-19）
+
+修改画布、曲线轮廓、页面过渡、启动预加载或准备发版时，独占参考机，串行运行以下两项。选测工具单列命令，不加入默认 pytest。保留第 5、6 节原上限和相对回退要求。
+
+- `.venv/bin/python -m scripts.benchmark_timedomain_interaction --assert-standards` 在全新进程运行三次。合成 TD-HDF-6 每次首次松手 ≤40 ms，检查松手后未导入 asammdf 和 pandas。另测热态松手 ≤150 ms。HDF 读取自身可能已导入依赖，真实输入另记。
+- `.venv/bin/python -m scripts.probe_switch_smoothness --scenario section --reps 4 --assert-standards` 运行两轮。默认合成数据、1600×950、Cocoa、DPR 2、轻动效。每轮剔除第一圈，按时域、频谱、时频、阶次间 12 个方向分别统计 3 次最长事件循环间隔的中位数。时频出向 ≤110 ms，全方向 ≤129 ms。两轮合格复测的最慢方向中位数为 107.8 ms，乘 1.2 四舍五入后冻结。统计所有圈的 500 ms 单次停顿上限。缺数据、未算出结果、转场取消或未结束均不能通过。每方向 3 个样本用于本次专项回归，发布统计仍执行第 3 节。
