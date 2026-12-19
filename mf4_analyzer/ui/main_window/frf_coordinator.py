@@ -111,12 +111,9 @@ class FrfCoordinator(QObject):
     request always invalidates the originating pane's generation, so a stale
     completion can never render or reach the cache.
 
-    The service's ``replace``/``cancel`` operations are section-wide, so they
-    are used only in the one case where "section-wide" and "this pane" mean
-    the same thing: nothing else the coordinator still tracks is outstanding
-    (see ``_may_replace_section``).  Whenever another pane holds queued or
-    in-flight work, the request is a plain append and the older job is
-    suppressed on completion instead of being cancelled.
+    Superseding a pane cancels its batch immediately. A retry may also
+    reset the section's progress counters while a cancelled worker drains,
+    but only when no other pane holds work (see ``_may_replace_section``).
 
     Cache writes go through ``store_result`` so the window can pin by the
     dispatch-time ``view_id`` carried on the candidate/context.
@@ -272,6 +269,9 @@ class FrfCoordinator(QObject):
             # very short worker and emit progress/terminal signals.
             for _target, context, _job in jobs:
                 self.job_queued.emit(context)
+                if not group.current:
+                    return group
+            group.submitted = len(jobs)
             if grouped:
                 batch_id = self._job_service.submit_batch(
                     self._SECTION,
@@ -284,7 +284,6 @@ class FrfCoordinator(QObject):
                     self._SECTION, job, ctx=context, replace=replace,
                 )
             group.batch_id = int(batch_id or 0)
-            group.submitted = len(jobs)
         return group
 
     # -- group bookkeeping -------------------------------------------------
@@ -295,6 +294,14 @@ class FrfCoordinator(QObject):
             {"view_id": view_id, "pane_idx": int(pane_idx)}, int(pane_idx)
         )
         return self._groups.get(token)
+
+    def pending_group(self) -> FrfPairGroup | None:
+        """First outstanding request in FIFO order, including single pairs."""
+        for ctx in self._pending.values():
+            group = self._groups[ctx["_coordinator_pane_token"]]
+            if group.current and group.generation == ctx["_coordinator_pane_generation"]:
+                return group
+        return None
 
     def cancel_group(self, view_id: str, pane_idx: int) -> int:
         """Cancel the pane's current group only; finished pairs are kept."""
@@ -328,6 +335,22 @@ class FrfCoordinator(QObject):
         if group is None or not group.current:
             return
         group.current = False
+        if group.run.is_complete:
+            return
+        # cancel_batch emits settled synchronously. Revoke *every* context
+        # first, including siblings of a removed output in a mixed-source
+        # group. Only an explicit user cancellation should record CANCELLED.
+        for job_id in group.job_ids.values():
+            self._pending.pop(job_id, None)
+        if group.batch_id:
+            self._job_service.cancel_batch(self._SECTION, group.batch_id)
+        elif group.grouped and group.submitted:
+            # A queue-head prepare failure may invalidate the pane from
+            # inside submit_batch, before the service returns its batch id.
+            self._job_service.cancel_where(
+                self._SECTION,
+                lambda ctx: isinstance(ctx, Mapping) and ctx.get("frf_group") is group,
+            )
         for pair in group.run.targets:
             if group.run.outcome(pair) is None:
                 self._settle_pair(group, pair, STALE, "已被新的请求或失效替代")
@@ -344,9 +367,8 @@ class FrfCoordinator(QObject):
         remaining worker is one whose result this coordinator has already
         committed to discarding (superseded by this very request, or dropped
         by ``invalidate_pane``/``invalidate_fid``/``invalidate_all``).
-        Cancelling stops a full wasted compute and lets the replacement start
-        immediately instead of queueing behind it.  ``is_running`` gates the
-        idle case so a cold section is a plain append with nothing to cancel.
+        Reset the counters so the replacement owns its full progress range.
+        An idle section starts fresh on a plain append.
         """
 
         if self._pending:
@@ -362,11 +384,6 @@ class FrfCoordinator(QObject):
             ctx["_coordinator_pane_token"]
             for ctx in self._pending.values()
             if self._context_contains_fid(ctx, fid)
-        }
-        self._pending = {
-            job_id: ctx
-            for job_id, ctx in self._pending.items()
-            if not self._context_contains_fid(ctx, fid)
         }
         for pane_token in affected_panes:
             self._pane_generations[pane_token] = (
@@ -387,7 +404,6 @@ class FrfCoordinator(QObject):
             {"view_id": view_id, "pane_idx": int(pane_idx)}, int(pane_idx)
         )
         self._pane_generations[token] = self._pane_generations.get(token, 0) + 1
-        self._drop_pending_for_pane(token)
         self._supersede_group(token)
 
     def invalidate_all(self) -> None:
@@ -401,7 +417,6 @@ class FrfCoordinator(QObject):
                 self._pane_generations.get(pane_token, 0) + 1
             )
             self._supersede_group(pane_token)
-        self._pending.clear()
 
     def _build_context(self, candidate: Mapping) -> dict:
         required = (
@@ -469,20 +484,12 @@ class FrfCoordinator(QObject):
             raise ValueError("FRF candidate needs stable view_id or pane_key")
         return str(view_id), pane_idx
 
-    def _drop_pending_for_pane(self, pane_token) -> None:
-        self._pending = {
-            job_id: ctx
-            for job_id, ctx in self._pending.items()
-            if ctx["_coordinator_pane_token"] != pane_token
-        }
-
     def _begin_pane_request(
         self, candidate: Mapping, pane_idx: int
     ) -> tuple[object, int]:
         pane_token = self._pane_token(candidate, pane_idx)
         generation = self._pane_generations.get(pane_token, 0) + 1
         self._pane_generations[pane_token] = generation
-        self._drop_pending_for_pane(pane_token)
         self._supersede_group(pane_token)
         return pane_token, generation
 

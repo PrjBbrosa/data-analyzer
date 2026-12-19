@@ -12,6 +12,7 @@ from PyQt5.QtCore import QTimer
 
 from ...io.signal_access import has_independent_time
 from ...signal.frf import (
+    FrfCancelled,
     FrfParams,
     FrfRequestValidationError,
     compute_frf,
@@ -358,12 +359,15 @@ class FrfMixin:
         lines = []
         group = self._frf_coordinator.group_for(view_id, pane_idx)
         bound = set(binding.keys)
-        failed = 0
+        failed = cancelled = 0
         if group is not None and group.grouped and bound <= set(group.keys.values()):
             for pair, phase, reason, _key in group.pair_status():
                 if phase in ("hit", "computed"):
                     continue
-                failed += 1
+                if phase == "cancelled":
+                    cancelled += 1
+                else:
+                    failed += 1
                 label = pair[1][1] if pair[1] else "?"
                 lines.append(f"{label}: {reason or phase}")
         effective = []
@@ -378,6 +382,8 @@ class FrfMixin:
         if len(set(effective)) > 1:
             lines.append("各对有效区间或频率分辨率不同，见图例详情")
         summary = f"已完成 {done}/{total}"
+        if cancelled:
+            summary += f" · {cancelled} 对已取消"
         if failed:
             summary += f" · {failed} 对未完成"
         if binding.stale:
@@ -548,7 +554,9 @@ class FrfMixin:
         for pair, phase, reason, _key in self.frf_group_status(state.view_id, pane_idx):
             text = self._FRF_PHASE_TEXT.get(str(phase), str(phase))
             label = pair[1][1] if pair[1] else "?"
-            lines.append(f"{label}：{text}" + (f" — {reason}" if reason and phase not in ("hit", "computed") else ""))
+            if reason and reason != text and phase not in ("hit", "computed"):
+                text += f" — {reason}"
+            lines.append(f"{label}：{text}")
         return tuple(lines)
 
     def _frf_channel_meta(self, fids):
@@ -1295,16 +1303,23 @@ class FrfMixin:
         del prepared
 
         def job(worker):
-            result = compute_frf(
-                input_copy,
-                output_copy,
-                fs=expected_fs,
-                params=params,
-                input_time=input_time,
-                output_time=output_time,
-                cancel_check=worker.cancelled,
-                progress=worker.progress.emit,
-            )
+            try:
+                result = compute_frf(
+                    input_copy,
+                    output_copy,
+                    fs=expected_fs,
+                    params=params,
+                    input_time=input_time,
+                    output_time=output_time,
+                    cancel_check=worker.cancelled,
+                    progress=worker.progress.emit,
+                )
+            except FrfCancelled:
+                # The service already settled a cooperative cancellation
+                # and suppresses its result. Do not log it as a worker fault.
+                if not worker.cancelled():
+                    raise
+                return None
             if time_axis is not None:
                 from dataclasses import replace
                 result = replace(result, effective=replace(
@@ -1494,11 +1509,7 @@ class FrfMixin:
         return submitted
 
     def _on_frf_job_queued(self, context):
-        if self._analysis_jobs.progress_token("frf") is None:
-            token = self._begin_compute_progress(
-                "频响计算中", total=1000, process_events=False
-            )
-            self._analysis_jobs.set_progress_token("frf", token)
+        self._refresh_frf_progress()
         state = self._frf_state_by_id(context.get("view_id"))
         if state is self.analysis_managers["frf"].get(
             self.analysis_managers["frf"].active
@@ -1509,14 +1520,62 @@ class FrfMixin:
                 self._cancel_frf_page_transition_cover(state.view_id)
                 page.pane_canvas(pane_idx).show_progress()
 
-    def _on_frf_job_progress(self, done, total):
-        token = self._analysis_jobs.progress_token("frf")
-        if token is None:
+    def _cancel_frf_progress(self):
+        group = self._frf_coordinator.pending_group()
+        if (group is not None and group.grouped
+                and group is self._active_compute_progress_token):
+            self._frf_coordinator.cancel_group(group.view_id, group.pane_idx)
+
+    def _resume_frf_progress(self):
+        # A temporary import or render may have taken the shared bar.
+        if (self._active_compute_progress_token is None
+                and self._analysis_jobs.progress_token("frf") is not None):
+            self._refresh_frf_progress()
+
+    def _on_frf_job_settled(self, section, context, outcome):
+        if section == "frf" and self._analysis_jobs.progress_token("frf") is not None:
+            self._refresh_frf_progress()
+
+    def _refresh_frf_progress(self):
+        """Use the FIFO head as the progress token, independent of pane focus."""
+        jobs = self._analysis_jobs
+        previous = jobs.progress_token("frf")
+        group = self._frf_coordinator.pending_group()
+        if group is None:
+            if previous is not None:
+                jobs.clear_progress_token("frf")
+                self._finish_compute_progress(token=previous)
             return
-        self._update_compute_progress(done, total, label="频响计算中", token=token)
+        jobs.set_progress_token("frf", group)
+        active = self._active_compute_progress_token
+        if (self._import_progress_token is not None or self._restore_progress_token() is not None
+                or (active is not None and previous is not None and active is not previous)):
+            return
+        bar = self._compute_progress
+        if active is not group:
+            # Re-arm only on a new group. A press on the preceding group
+            # must never turn into a click on its successor on mouse release.
+            bar.cancel_button.setDown(False)
+            self._begin_compute_progress(
+                "频响计算中", total=1000, token=group, process_events=False,
+            )
+            if group.grouped:
+                bar.show_cancel_action("取消", enabled=True)
+        if group.grouped:
+            run = group.run
+            state = self._frf_state_by_id(group.view_id)
+            name = state.name if state is not None else "View"
+            label = f"频响 {run.settled_count + 1}/{run.total} · {name} · 窗格 {group.pane_idx + 1}"
+            bar.set_progress(run.settled_count, run.total, label, show_percent=False)
+            self._commit_compute_progress_layout()
+
+    def _on_frf_job_progress(self, done, total):
+        # Section percentages include other panes and discarded work. A
+        # multi-output group counts its own logical pairs on settlement.
+        group = self._analysis_jobs.progress_token("frf")
+        if group is not None and not group.grouped:
+            self._update_compute_progress(done, total, label="频响计算中", token=group)
         if done == total and not self._analysis_jobs.is_running("frf"):
-            self._finish_compute_progress(token=token)
-            self._analysis_jobs.clear_progress_token("frf")
             self._finish_analysis_restore_if_idle()
 
     def _frf_state_by_id(self, view_id):
@@ -1603,6 +1662,9 @@ class FrfMixin:
             self.chart_stack.current_mode() == "frf"
             and self._frf_focused_pane_index(state) == group.pane_idx
         )
+        cancelled = run.counts()["cancelled"]
+        if cancelled and on_screen:
+            self._sync_frf_effective_facts(state)
         if successes:
             canvas = self._canvas_for_view_pane("frf", state, group.pane_idx)
             if canvas is not None and getattr(canvas, "overlay_mode", None) and canvas.overlay_mode():
@@ -1616,9 +1678,12 @@ class FrfMixin:
                 )
                 text = f"频响完成 {len(successes)}/{total}"
                 self.statusBar.showMessage(f"{text} · {detail}" if detail else text)
-                self.inspector.frf_ctx.set_validation_message(
-                    detail and f"{len(failures)} 对未完成：{detail}", retryable=True,
-                )
+                if len(failures) > cancelled:
+                    self.inspector.frf_ctx.set_validation_message(
+                        f"{len(failures)} 对未完成：{detail}", retryable=True,
+                    )
+                else:
+                    self.inspector.frf_ctx.set_validation_message("")
             return
         # Zero successes: the previous group stays, explicitly stale.
         message = "；".join(
@@ -1629,7 +1694,14 @@ class FrfMixin:
         canvas = self._canvas_for_view_pane("frf", state, group.pane_idx)
         if canvas is not None:
             self._cancel_frf_page_transition_cover(state.view_id)
-            canvas.show_error(message)
+            if cancelled == total:
+                canvas.set_state("cancelled")
+            else:
+                canvas.show_error(message)
+        if cancelled == total:
+            if on_screen:
+                self.statusBar.showMessage("频响计算已取消")
+            return
         if on_screen:
             self._sync_frf_validation_context(state, group.pane_idx)
             self.inspector.frf_ctx.set_validation_message(message, retryable=True)

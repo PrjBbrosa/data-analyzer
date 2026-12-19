@@ -4,8 +4,14 @@ from __future__ import annotations
 import threading
 import time
 
+import pytest
+
 from mf4_analyzer.ui.analysis_cache import FrfAnalysisResultCache
-from mf4_analyzer.ui.analysis_jobs import AnalysisJobService
+from mf4_analyzer.ui.analysis_jobs import (
+    AnalysisJobService,
+    AnalysisJobSkipped,
+    DeferredAnalysisJob,
+)
 from mf4_analyzer.ui.main_window.frf_coordinator import (
     FrfCoordinator,
     frf_compute_cache_params,
@@ -213,11 +219,7 @@ def test_same_pane_request_after_the_section_drained_does_not_cancel(qapp):
 
 
 def test_pane_dropped_by_invalidate_pane_is_still_preemptible(qapp):
-    """A param edit drops the pending ctx while the worker keeps running.
-
-    ``invalidate_pane`` only makes the in-flight result stale; the following
-    recompute is the click that should stop it from finishing.
-    """
+    """A retry still resets progress while a cancelled worker drains."""
 
     _cache, service, coordinator = _make_coordinator()
 
@@ -341,10 +343,8 @@ def test_replacement_announces_the_job_before_handing_it_to_the_service(qapp):
 def test_real_service_stops_the_superseded_worker_and_hides_its_result(qtbot):
     """End-to-end proof over the real service, not the fake.
 
-    Covers the whole chain the optimisation depends on: ``replace=True`` ->
-    ``cancel('frf')`` -> ``worker.cancel()`` observed by the job's
-    ``cancel_check``, and the cancelled run's terminal signal dropped by the
-    service's generation check so no stale ctx ever reaches the coordinator.
+    A worker observes cancellation, its late terminal is suppressed, and
+    the replacement owns the progress counters while that worker drains.
     """
 
     service = AnalysisJobService()
@@ -395,6 +395,97 @@ def test_real_service_stops_the_superseded_worker_and_hides_its_result(qtbot):
         # never advanced ``completed`` and the section ends exactly full, so
         # the mixin's ``done == total`` token teardown still fires once.
         assert service.progress_counts("frf") == (1, 1)
+    finally:
+        service.shutdown()
+        service.deleteLater()
+
+
+@pytest.mark.parametrize("action", ["pane", "fid", "retry", "all", "single"])
+def test_superseding_cancels_the_real_batch_before_worker_exit(qtbot, action):
+    service = AnalysisJobService()
+    cache = FrfAnalysisResultCache(capacity=12)
+    stored, finished = [], []
+    coordinator = FrfCoordinator(
+        cache, service, store_result=lambda _v, _p, _k, result: stored.append(result),
+    )
+    coordinator.group_finished.connect(finished.append)
+    started, release = threading.Event(), threading.Event()
+    cancelled, obsolete_runs = [], []
+
+    def blocked(worker):
+        started.set()
+        release.wait(timeout=5)
+        cancelled.append(worker.cancelled())
+        return "late"
+
+    def obsolete(worker):
+        obsolete_runs.append(True)
+        return "should never run"
+
+    try:
+        first = _candidate(job=blocked)
+        if action == "single":
+            coordinator.request(first)
+            group = coordinator.group_for("analysis-view-0", 0)
+        else:
+            second = _candidate(output="other", job=obsolete)
+            second["output_source"] = ("f2", "other")
+            group = coordinator.request_group([first, second])
+        qtbot.waitUntil(started.is_set)
+        coordinator.request(_candidate(pane=1, job=lambda worker: "right"))
+        expected = ["right"]
+        if action == "all":
+            coordinator.invalidate_all()
+            expected = []
+        elif action == "fid":
+            coordinator.invalidate_fid("f2")
+        elif action == "retry":
+            coordinator.request(_candidate(job=lambda worker: "retry"))
+            expected.append("retry")
+        else:
+            coordinator.invalidate_pane(group.view_id, group.pane_idx)
+
+        assert service.outstanding("frf", group.batch_id) == 0
+        assert service.outstanding("frf") == len(expected)
+        assert len(coordinator._pending) == len(expected)
+        assert not group.current
+        assert group.run.counts()["stale"] == group.run.total
+        assert finished == ([group] if group.grouped else [])
+        release.set()
+        qtbot.waitUntil(lambda: not service.is_busy("frf"))
+        assert cancelled == [True]
+        assert obsolete_runs == []
+        assert stored == expected
+        assert not coordinator._pending
+    finally:
+        release.set()
+        service.shutdown()
+        service.deleteLater()
+
+
+def test_invalidation_from_synchronous_skip_stops_remaining_preparations(qapp):
+    service = AnalysisJobService()
+    coordinator = FrfCoordinator(
+        FrfAnalysisResultCache(capacity=12), service, store_result=None,
+    )
+    prepared = []
+
+    def skip():
+        prepared.append(True)
+        raise AnalysisJobSkipped("refused")
+
+    def invalidate(ctx, _issue):
+        coordinator.invalidate_pane(ctx["view_id"], ctx["pane_idx"])
+
+    coordinator.failed.connect(invalidate)
+    try:
+        group = coordinator.request_group([
+            _candidate(output=name, job=DeferredAnalysisJob(skip)) for name in ("a", "b")
+        ])
+        assert prepared == [True]
+        assert [group.run.outcome(pair) for pair in group.pairs] == ["failed", "stale"]
+        assert service.outstanding("frf") == 0
+        assert service.progress_counts("frf") == (2, 2)
     finally:
         service.shutdown()
         service.deleteLater()
@@ -544,8 +635,6 @@ def test_missing_stable_pane_identity_is_rejected(qapp):
     candidate = _candidate()
     candidate.pop("view_id")
 
-    import pytest
-
     with pytest.raises(ValueError, match="view_id or pane_key"):
         coordinator.request(candidate)
     assert service.submissions == []
@@ -555,8 +644,6 @@ def test_unhashable_explicit_pane_key_is_rejected(qapp):
     _cache, service, coordinator = _make_coordinator()
     candidate = _candidate()
     candidate["pane_key"] = []
-
-    import pytest
 
     with pytest.raises(ValueError, match="pane_key must be hashable"):
         coordinator.request(candidate)
@@ -700,6 +787,24 @@ def test_cancel_group_settles_only_unfinished_pairs_cancelled(qapp):
     assert coordinator.cancel_group("analysis-view-0", 0) == 3
     assert [o for _p, o, _r, _k in group.pair_status()] == ["computed", "cancelled", "cancelled"]
     assert coordinator._pending == {}
+
+
+def test_pending_group_tracks_the_fifo_across_panes_and_rounds(qapp):
+    _cache, service, coordinator = _make_group_coordinator()
+    assert coordinator.pending_group() is None
+    coordinator.request(_candidate())
+    single = coordinator.group_for("analysis-view-0", 0)
+    first = coordinator.request_group([_candidate(pane=1, output=n) for n in ("a", "b")])
+    assert coordinator.pending_group() is single
+    service.finished.emit("frf", service.submissions[0][2], "single")
+    assert coordinator.pending_group() is first
+    second = coordinator.request_group([_candidate(output="z")])
+    service.finished.emit("frf", service.submissions[1][2], "first-a")
+    assert coordinator.pending_group() is first
+    coordinator.cancel_group(first.view_id, first.pane_idx)
+    assert coordinator.pending_group() is second
+    coordinator.invalidate_pane(second.view_id, second.pane_idx)
+    assert coordinator.pending_group() is None
 
 
 def test_single_pair_request_keeps_its_return_and_context_shape(qapp):

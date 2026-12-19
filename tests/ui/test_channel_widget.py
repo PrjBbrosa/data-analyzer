@@ -1344,11 +1344,8 @@ def test_channel_names_elide_in_the_middle_to_keep_the_suffix(qapp, qtbot):
         assert shown.endswith(name[-2:])
 
 
-def test_delegate_paints_channel_names_with_middle_elision(qapp, qtbot):
+def test_delegate_paints_channel_names_with_middle_elision(qapp, qtbot, monkeypatch):
     """Guard the delegate's own elide mode, not just QFontMetrics behaviour."""
-    from PyQt5.QtGui import QFontMetrics
-    from PyQt5.QtWidgets import QStyleOptionViewItem
-
     widget = MultiFileChannelWidget()
     qtbot.addWidget(widget)
     _add_attached_file(widget, "file-a", _LongNameFileData())
@@ -1357,11 +1354,11 @@ def test_delegate_paints_channel_names_with_middle_elision(qapp, qtbot):
     captured = []
     original = delegate._paint_text
 
-    def spy(painter, rect, text, color, alignment, option, elide=Qt.ElideRight):
+    def spy(painter, rect, text, color, alignment, option, elide=Qt.ElideRight, **kwargs):
         captured.append((str(text), elide))
-        return original(painter, rect, text, color, alignment, option, elide)
+        return original(painter, rect, text, color, alignment, option, elide, **kwargs)
 
-    delegate._paint_text = spy
+    monkeypatch.setattr(delegate, "_paint_text", spy)
     widget.resize(240, 300)
     widget.show()
     qtbot.waitExposed(widget)
@@ -1373,7 +1370,7 @@ def test_delegate_paints_channel_names_with_middle_elision(qapp, qtbot):
         (text, elide) for text, elide in captured
         if text in _LongNameFileData.channel_units
     ]
-    assert name_paints, "channel names were never painted by the delegate"
+    assert {text for text, _ in name_paints} == set(_LongNameFileData.channel_units)
     assert all(elide == Qt.ElideMiddle for _text, elide in name_paints)
 
 

@@ -139,6 +139,7 @@ _STATE_TEXT = {
     "empty": "请选择输入和输出",
     "stale": "参数已变化，点击计算",
     "progress": "正在计算",
+    "cancelled": "已取消，点击计算可重试",
     "error": "计算失败",
 }
 

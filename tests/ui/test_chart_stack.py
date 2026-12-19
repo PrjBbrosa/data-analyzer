@@ -3315,19 +3315,29 @@ def test_shortcut_action_marks_shortcuts_discovered(qapp, tmp_path):
     assert "toolbar.shortcuts_exist" in hints.load_discovered(settings)
 
 
-def test_context_hint_rotation_advances_and_pause_holds(qapp):
+def test_context_hint_rotation_advances_and_pause_holds(qapp, qtbot, tmp_path):
+    from PyQt5.QtCore import QSettings
+    from mf4_analyzer.ui import hints
     from mf4_analyzer.ui.chart_stack import ChartStack
 
     cs = ChartStack()
+    qtbot.addWidget(cs)
     card = cs._time_card
+    settings = QSettings(str(tmp_path / "hint.ini"), QSettings.IniFormat)
+    settings.setValue(hints.ROTATION_START_KEY, 0)
+    card.set_hint_settings(settings)
 
     # Subplot rotation pool: anchor leads, then subplot tips, single lap.
+    pool = card._rotation_candidates()
+    assert [hint.id for hint in pool[:3]] == [
+        "anchor.line_wheel", "subplot.wheel_target", "subplot.shift_y",
+    ]
     # full_text(): the rotating row elides for display, assert the logical value.
-    assert card._hint_context.full_text() == "Ctrl / Shift + 滚轮 缩放 X / Y"
+    assert card._hint_context.full_text() == pool[0].text
     card._advance_context_hint()
-    assert card._hint_context.full_text() == "滚轮作用于鼠标所在分屏图"
+    assert card._hint_context.full_text() == pool[1].text
     card._advance_context_hint()
-    assert card._hint_context.full_text() == "Shift + 滚轮：缩放鼠标所在分屏图 Y 轴"
+    assert card._hint_context.full_text() == pool[2].text
 
     # Paused: an advance is a no-op (the footer freezes during interaction).
     card.set_hint_rotation_paused(True)

@@ -627,7 +627,7 @@ def test_real_extra_gates_quote_spaced_interpreter_via_select_gate(tmp_path):
 def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypatch):
     import scripts.select_test_gate as selector
 
-    # Four route queries share one immutable source snapshot in this test only.
+    # Route queries share one immutable source snapshot in this test only.
     # The separate mutation regression still exercises uncached live scans.
     graph = selector.scan_test_helper_graph(REPO_ROOT)
     monkeypatch.setattr(selector, "scan_test_helper_graph", lambda _root: graph)
@@ -636,6 +636,25 @@ def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypat
         "mf4_analyzer/io/native_signal_store.py": ("tests/test_native_signal_store.py", "tests/test_audio_loader.py"),
         "mf4_analyzer/analysis_signal_prepare.py": ("tests/test_analysis_signal_prepare.py", None),
         "mf4_analyzer/ui/pg_canvas/line_canvas.py": ("tests/ui/test_pg_line_canvas.py", "tests/ui/test_pg_timedomain_canvas.py"),
+        "mf4_analyzer/ui/project_io.py": ("tests/test_project_io_analysis_views.py", "tests/ui/test_heatmap_run_lifecycle.py"),
+        "mf4_analyzer/ui/main_window/_project_io_mixin.py": ("tests/ui/test_heatmap_run_lifecycle.py", None),
+        "mf4_analyzer/ui/main_window/_view_mixin.py": ("tests/ui/test_view_switch_reentrancy.py", "tests/ui/test_view_tabbar.py"),
+        "mf4_analyzer/ui/main_window/ultraview_capture_coordinator.py": ("tests/ui/test_ultraview_capture.py", "tests/ui/test_frf_canvas.py"),
+        "mf4_analyzer/ui/widgets/channel_tree.py": ("tests/ui/test_channel_widget.py", "tests/ui/test_heatmap_run_lifecycle.py"),
+        "mf4_analyzer/ui/main_window/heatmap_selection.py": ("tests/ui/test_heatmap_tree_selection.py", "tests/ui/test_analysis_jobs.py"),
+        "mf4_analyzer/ui/main_window/heatmap_run_status.py": ("tests/ui/test_heatmap_run_lifecycle.py", "tests/ui/test_heatmap_tree_selection.py"),
+        "mf4_analyzer/ui/main_window/heatmap_multichannel.py": ("tests/ui/test_heatmap_run_lifecycle.py", None),
+        "mf4_analyzer/ui/main_window/fft_time_coordinator.py": ("tests/ui/test_fft_time_coordinator.py", "tests/ui/test_heatmap_order_queue.py"),
+        "mf4_analyzer/ui/main_window/_fft_time_mixin.py": ("tests/ui/test_heatmap_run_lifecycle.py", "tests/ui/test_heatmap_order_queue.py"),
+        "mf4_analyzer/ui/main_window/_order_mixin.py": ("tests/ui/test_heatmap_order_queue.py", "tests/ui/test_fft_time_coordinator.py"),
+        "mf4_analyzer/ui/main_window/_analysis_mixin.py": ("tests/ui/test_heatmap_run_lifecycle.py", None),
+        "mf4_analyzer/ui/main_window/window.py": ("tests/ui/test_compute_progress_integration.py", None),
+        "mf4_analyzer/ui/analysis_jobs.py": ("tests/ui/test_analysis_jobs.py", "tests/ui/test_frf_canvas.py"),
+        "mf4_analyzer/ui/compute_progress.py": ("tests/ui/test_frf_multichannel.py", "tests/ui/test_frf_canvas.py"),
+        "mf4_analyzer/ui/main_window/_frf_mixin.py": ("tests/ui/test_frf_multichannel.py", "tests/ui/test_heatmap_tree_selection.py"),
+        "mf4_analyzer/ui/main_window/frf_coordinator.py": ("tests/ui/test_analysis_jobs.py", "tests/ui/test_heatmap_tree_selection.py"),
+        "mf4_analyzer/ui/hints.py": ("tests/ui/test_hints.py", None),
+        "mf4_analyzer/ui/quickref.py": ("tests/ui/test_quickref.py", None),
     }
     for source, (required, unrelated) in cases.items():
         report = select_gate([FileChange(source, "modify")], repo_root=REPO_ROOT)

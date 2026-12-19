@@ -776,7 +776,7 @@ class OrderMixin:
                     process_events=False,
                 ),
             )
-        self.statusBar.showMessage('计算时间-阶次谱 (COT)...')
+        self.statusBar.showMessage('计算时间-阶次谱 (COT)...', owner='order')
         self.inspector.order_ctx.set_progress("计算中...")
         return self._analysis_jobs.submit_batch('order', jobs)
 
@@ -1505,6 +1505,7 @@ class OrderMixin:
         if done == total and not self._analysis_jobs.is_running('order'):
             self._finish_compute_progress(token=token)
             self._analysis_jobs.clear_progress_token('order')
+            self.statusBar.clearMessage(owner='order')
             self.inspector.order_ctx.set_progress("")
             self._finish_order_outcome_feedback()
             self._finish_analysis_restore_if_idle()

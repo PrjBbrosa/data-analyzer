@@ -373,6 +373,7 @@ lesson by default.
 | [Heatmap job ownership during queueing and project close](heatmap-session-and-queued-work.md) | Changing queued heatmap admission, progress ownership or session teardown. | See lesson |
 | [Pixel scrolling in nested Qt item views](qt-item-view-pixel-wheel.md) | Adding a scrollable list or table inside an Inspector or read-only dialog. | See lesson |
 | [Preserve physical coordinates when restoring linked analysis panes](analysis-linked-view-restoration.md) | Changing analysis split or comparison axis links, tab restoration, or viewport capture. | See lesson |
+| [共享取消按钮只作用于按下时显示的任务](analysis-cancel-follows-displayed-run.md) | 多窗格共用进度条、切换取消目标或作废一组排队任务。 | See lesson |
 
 ## Selection Rules
 

@@ -2797,7 +2797,7 @@ class ProjectIOMixin:
         if getattr(self, "_applying_view", False):
             return False
 
-        self._heatmap_multi.end_session()
+        self._end_analysis_session()
         ctrl = getattr(getattr(self, "_analysis_context", None), "time_range", None)
         if ctrl is not None:
             ctrl.clear_all()
@@ -3747,8 +3747,8 @@ class ProjectIOMixin:
                 dirty.begin_restore()
             # The incoming session replaces the old one now, not only on
             # success. A failed restore must never retain the old save target.
-            # Revoke old heatmap callbacks before progress pumps Qt events.
-            self._heatmap_multi.end_session()
+            # Revoke old analysis callbacks before progress pumps Qt events.
+            self._end_analysis_session()
             self._unbind_project_save_target()
             old_restoring = self._restoring_project
             self._restoring_project = True
@@ -4091,7 +4091,7 @@ class ProjectIOMixin:
 
     def _invalidate_session_owned_deferred_work(self):
         """Make in-flight restore/compute/render work fail closed for this session."""
-        self._heatmap_multi.end_session()
+        self._end_analysis_session()
         self._imports.invalidate_session()
         abort = getattr(self, "_abort_analysis_restore", None)
         if callable(abort):
@@ -4104,12 +4104,6 @@ class ProjectIOMixin:
                 clear()
             if hasattr(gate, "pending_section_view"):
                 gate.pending_section_view = None
-        coordinator = getattr(self, "_fft_time_coordinator", None)
-        if coordinator is not None:
-            coordinator.invalidate_all()
-        frf_coordinator = getattr(self, "_frf_coordinator", None)
-        if frf_coordinator is not None:
-            frf_coordinator.invalidate_all()
         jobs = getattr(self, "_analysis_jobs", None)
         if jobs is not None:
             clear_token = getattr(jobs, "clear_progress_token", None)
@@ -4201,7 +4195,7 @@ class ProjectIOMixin:
         health = getattr(self, "_project_restore_health", None)
         uv = getattr(self, "_ultraview", None)
         if not self.files:
-            self._heatmap_multi.end_session()
+            self._end_analysis_session()
             if not self._restoring_project:
                 self._imports.invalidate_session()
             if health is not None:
@@ -4224,7 +4218,7 @@ class ProjectIOMixin:
                 uses, files=fids, close_all=True
             ):
                 return
-        self._heatmap_multi.end_session()
+        self._end_analysis_session()
         if not self._restoring_project:
             self._imports.invalidate_session()
         ctrl = getattr(getattr(self, "_analysis_context", None), "time_range", None)
@@ -4245,16 +4239,6 @@ class ProjectIOMixin:
             cache.clear()
         for section in list(self.analysis_caches):
             self._clear_analysis_section_pins(section)
-        # FftTimeCoordinator holds in-flight pending contexts that cache.clear()
-        # above does NOT touch — drop them too so a fft_time job still running
-        # when all files close cannot resurrect a dead-fid result into the
-        # just-cleared cache (N1; mirrors _close's per-fid coordinator.invalidate).
-        coordinator = getattr(self, "_fft_time_coordinator", None)
-        if coordinator is not None:
-            coordinator.invalidate_all()
-        frf_coordinator = getattr(self, "_frf_coordinator", None)
-        if frf_coordinator is not None:
-            frf_coordinator.invalidate_all()
         for fid in list(self.files.keys()):
             self._remove_file_from_all_time_views(fid)
             self._remove_file_from_all_analysis_views(fid)

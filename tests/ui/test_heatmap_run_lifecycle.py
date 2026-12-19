@@ -1,4 +1,4 @@
-"""Session and progress ownership for multichannel heatmap jobs."""
+"""Session and progress ownership for heatmap and FRF jobs."""
 import pytest
 from PyQt5 import sip
 from PyQt5.QtCore import Qt
@@ -199,3 +199,82 @@ def test_aborted_close_keeps_run_and_last_source_releases_it(win, qtbot, monkeyp
     assert controller.run(TF) is None and controller.status_dialog(TF) is None
     assert controller._status.details.isHidden()
     assert win._active_compute_progress_token is None
+
+
+@pytest.mark.parametrize("outputs", [1, 3])
+def test_close_project_revokes_frf_jobs_and_progress(win, qtbot, monkeypatch, outputs):
+    from mf4_analyzer.ui.main_window.project_dirty import DirtyGuardResult
+    from tests._helpers import multichannel_fixtures as fx
+    from tests.ui.test_frf_multichannel import GROUP, _select_group
+
+    case = fx.frf_broadband_case()
+    fd = fx.register_series_file(win, "hammer", [case.input, *case.outputs.values()])
+    win.navigator.add_file("hammer", fd)
+    win.toolbar._set_mode("frf")
+    state = win.analysis_managers["frf"].get(0)
+    state.attached_file_ids = ["hammer"]
+    win._refresh_analysis_candidates("frf")
+    _select_group(win, state, GROUP[:outputs])
+    assert win.do_frf()
+    jobs = win._analysis_jobs
+    token = jobs.progress_token("frf")
+    assert token is not None and jobs.outstanding("frf") == outputs
+    monkeypatch.setattr(win, "confirm_leave_unsaved_project",
+                        lambda **kw: DirtyGuardResult.CANCELLED)
+    assert not win.close_project()
+    assert jobs.progress_token("frf") is token and jobs.outstanding("frf") == outputs
+    assert win.close_project(already_confirmed=True)
+    remaining = jobs.outstanding("frf"), jobs.progress_token("frf"), win._active_compute_progress_token
+    qtbot.waitUntil(lambda: not jobs.is_busy("frf"))
+    assert remaining == (0, None, None)
+    assert not win.analysis_caches["frf"]._store
+    assert win.statusBar.currentMessage() == "已关闭项目"
+    assert win._compute_progress.cancel_button.isHidden()
+    assert win._frf_coordinator.pending_group() is None
+
+
+@pytest.mark.parametrize("target", ["pane", "view", "view_with_new_message"])
+@pytest.mark.parametrize("section", [TF, "order"])
+def test_closing_last_computing_target_retires_message(win, qtbot, target, section):
+    from tests._helpers import multichannel_fixtures as fx
+    from tests.ui.test_heatmap_multichannel_views import _register_order
+
+    if section == TF:
+        manager, state = _register_tf_sources(win)
+        key = TARGETS[0]
+        button = win.inspector.fft_time_ctx.btn_compute
+    else:
+        case = fx.variable_speed_order_case()
+        manager, state, owner = _register_order(win, case)
+        name = next(iter(case.signals))
+        key = owner[name], name
+        button = win.inspector.order_ctx.btn_ot
+    for fid, fd in win.files.items():
+        win.navigator.add_file(fid, fd)
+    win._on_analysis_view_switched(section, 0)
+    if target == "pane":
+        win._on_analysis_split(section, True)
+        if section == "order":
+            state.panes[1].rpm_source = state.panes[0].rpm_source
+        win._analysis_page(section).set_focused_index(1)
+    else:
+        manager.new_view(activate=False)
+    win.channel_list._channel_item_for(*key).setCheckState(0, Qt.Checked)
+    button.click()
+    jobs = win._analysis_jobs
+    assert jobs.outstanding(section) == 1
+    message = win.statusBar.currentMessage()
+    assert "计算" in message
+    if target == "pane":
+        win._on_analysis_split(section, False)
+    else:
+        win._on_analysis_delete(section, 0)
+    remaining = jobs.outstanding(section)
+    if target == "view_with_new_message":
+        win.statusBar.showMessage("已切换 View")
+    qtbot.waitUntil(lambda: not jobs.is_busy(section))
+    if target == "view_with_new_message":
+        assert win.statusBar.currentMessage() == "已切换 View"
+    assert remaining == 0
+    assert jobs.progress_token(section) is None
+    assert win.statusBar.currentMessage() != message

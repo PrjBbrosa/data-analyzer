@@ -830,6 +830,13 @@ _HINTS = (
         dwell_ms=8000,
     ),
     Hint(
+        id="frf.cancel_group",
+        text="底部取消本组频响，保留已完成的输出",
+        surface="context",
+        modes=frozenset({"frf"}),
+        priority=85,
+    ),
+    Hint(
         id="frf.multi_output_units",
         text="多输出缺单位须勾确认，仅本次有效",
         surface="context",
