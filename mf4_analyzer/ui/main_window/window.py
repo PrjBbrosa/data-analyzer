@@ -1275,7 +1275,13 @@ class MainWindow(
         """
         if pix is None or pix.isNull():
             return
-        QApplication.clipboard().setPixmap(pix)
+        clipboard = QApplication.clipboard()
+        clipboard.setPixmap(pix)
+        data = clipboard.mimeData()
+        if data is None or not data.hasImage():
+            self._warn_action_blocked("无法将图片复制到剪贴板，请重试")
+            return
+        self.chart_stack.set_copy_feedback(True)
         msg = "已复制到剪贴板 · 可直接粘贴"
         self.statusBar.showMessage(msg, 2000)
         self.toast(msg, 'success')

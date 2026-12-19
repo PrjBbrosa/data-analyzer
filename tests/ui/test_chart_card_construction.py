@@ -159,22 +159,13 @@ def test_toolbar_chrome_and_action_widgets(qapp, qtbot):
     assert card._tick_density_popover.parent() is card
 
 
-def test_chart_action_widgets_sit_before_save(qapp, qtbot):
-    """Copy / tick-density / options are inserted ahead of the Save action."""
-    from mf4_analyzer.ui.chart_stack import _find_action
-
+def test_chart_action_group_ends_with_copy(qapp, qtbot):
     card = _make_card(qtbot, _line_canvas(), chart_mode="fft")
-    save_act = _find_action(card.toolbar, "save")
-    if save_act is None:
-        pytest.skip("toolbar has no save action to anchor against")
-
-    actions = card.toolbar.actions()
-    save_index = actions.index(save_act)
-    for widget in (card._copy_btn, card._tick_density_sep,
-                   card._tick_density_btn, card._options_btn):
-        act = card._toolbar_action_for_widget(widget)
-        assert act is not None
-        assert actions.index(act) < save_index
+    widgets = [card.toolbar.widgetForAction(act) for act in card.toolbar.actions()]
+    assert widgets[-5:] == [
+        card._tick_density_sep, card._tick_density_btn, card._options_btn,
+        card._copy_sep, card._copy_btn,
+    ]
 
 
 def test_hint_bar_layout_order_and_stretch(qapp, qtbot):

@@ -971,6 +971,8 @@ class AnalysisSectionPage(QWidget):
         for card in self.all_cards()[1:]:
             secondary = getattr(card, 'toolbar', None)
             if secondary is not None:
+                secondary._save_pixmap_provider = toolbar._save_pixmap_provider
+                secondary._export_name_provider = toolbar._export_name_provider
                 secondary._peer_toolbars_provider = partial(
                     _toolbar_peers, ref(self), ref(card)
                 )
@@ -1104,6 +1106,8 @@ class AnalysisSectionPage(QWidget):
                 toolbar.mouse_mode_changed.disconnect(self._sync_shared_nav_highlight)
                 toolbar._section_highlight_connected = False
             toolbar._peer_toolbars_provider = None
+            toolbar._save_pixmap_provider = None
+            toolbar._export_name_provider = None
             toolbar.discard_pending_history()
             if self._toolbar is not None:
                 self._toolbar._refresh_history_actions()

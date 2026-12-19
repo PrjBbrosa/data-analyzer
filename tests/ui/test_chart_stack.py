@@ -1077,10 +1077,10 @@ def test_time_annotation_control_follows_zoom_button(qapp, qtbot):
         i for i, act in enumerate(actions)
         if card.toolbar.widgetForAction(act) is card._options_btn
     )
-    save_index = next(i for i, act in enumerate(actions) if act.data() == 'save')
-
-    assert zoom_index < annotation_index < clear_index < copy_index < tick_index
-    assert tick_index < options_index < save_index
+    assert all(act.data() != 'save' for act in actions)
+    assert zoom_index < annotation_index < clear_index < tick_index
+    assert tick_index < options_index < copy_index
+    assert actions[copy_index + 1] is card._toolbar_action_for_widget(card._time_controls_spacer)
 
 
 def test_time_clear_annotation_button_calls_canvas_clear_remarks(qapp, qtbot):
@@ -1765,6 +1765,7 @@ def test_time_toolbar_controls_fit_when_inspector_narrows_chart(qapp, qtbot):
 
     card = cs._time_card
     controls = [
+        card._copy_btn,
         card.btn_subplot,
         card.btn_overlay,
         card._cursor_buttons['off'],
@@ -2638,11 +2639,11 @@ def test_chart_cards_keep_copy_button_contract(qapp, qtbot):
             card._copy_btn.click()
 
 
-def test_analysis_tick_density_and_config_precede_save_on_left(qapp, qtbot):
+def test_analysis_tick_density_and_config_precede_copy_on_left(qapp, qtbot):
     cs = ChartStack()
     qtbot.addWidget(cs)
 
-    for card in (cs._fft_card, cs._fft_time_card, cs._order_card):
+    for card in (cs._fft_card, cs._fft_time_card, cs._order_card, cs._frf_card):
         actions = card.toolbar.actions()
         copy_index = next(
             i for i, act in enumerate(actions)
@@ -2656,7 +2657,7 @@ def test_analysis_tick_density_and_config_precede_save_on_left(qapp, qtbot):
             i for i, act in enumerate(actions)
             if card.toolbar.widgetForAction(act) is card._options_btn
         )
-        save_index = next(i for i, act in enumerate(actions) if act.data() == 'save')
+        assert all(act.data() != 'save' for act in actions)
         annotation_index = next(
             i for i, act in enumerate(actions)
             if card.toolbar.widgetForAction(act) is card._annotation_btn
@@ -2666,8 +2667,7 @@ def test_analysis_tick_density_and_config_precede_save_on_left(qapp, qtbot):
             if card.toolbar.widgetForAction(act) is card._clear_annotation_btn
         )
 
-        assert annotation_index < clear_index < copy_index
-        assert copy_index < tick_index < options_index < save_index
+        assert annotation_index < clear_index < tick_index < options_index < copy_index
 
 
 def test_tick_density_popout_preset_emits_and_updates_button(qapp, qtbot):
@@ -3279,7 +3279,7 @@ def test_bottom_hint_bar_discovery_slot_advances_when_marked(qapp, tmp_path):
     assert card._hint_discovery.text() == "顶部按钮支持快捷键，悬停按钮即可查看"
 
     card.mark_discovered("toolbar.shortcuts_exist")
-    assert card._hint_discovery.text() == "复制按钮导出带游标读数的图片并标注"
+    assert card._hint_discovery.text() == "点击蓝色按钮复制图表，右键可导出"
 
 
 def test_copy_button_marks_copy_image_discovered(qapp, tmp_path):

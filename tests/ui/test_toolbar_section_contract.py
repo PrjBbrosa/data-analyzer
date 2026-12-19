@@ -10,7 +10,7 @@ import pyqtgraph as pg
 import pytest
 from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtGui import QColor, QImage
-from PyQt5.QtWidgets import QMenu, QToolButton, QWidgetAction
+from PyQt5.QtWidgets import QMenu, QPushButton, QToolButton, QWidgetAction
 
 from mf4_analyzer.ui.chart_stack import ChartStack
 from mf4_analyzer.ui.pg_canvas import context_menu as context_menu_module
@@ -454,6 +454,31 @@ def test_heatmap_history_restore_does_not_restack(qapp, stack):
     assert len(toolbar._view_stack) == depth_before + 1
 
 
+def _export_from_menu(stack, toolbar):
+    menu = QMenu(stack)
+    context_menu_module.redesign_pg_context_menu(menu, None, toolbar)
+    export = menu.findChild(QPushButton, "pgContextExportImage")
+    assert export is not None
+    export.click()
+
+
+@pytest.mark.parametrize("mode", ["time", "fft"])
+def test_secondary_context_export_matches_shared_copy(qapp, stack, monkeypatch, tmp_path, mode):
+    primary, secondary = _split(stack, mode)
+    _focus(stack, mode, 1)
+    qapp.processEvents()
+    destination = tmp_path / "split.png"
+    monkeypatch.setattr(
+        "mf4_analyzer.ui.chart_stack.QFileDialog.getSaveFileName",
+        lambda *args, **kwargs: (str(destination), "PNG (*.png)"),
+    )
+    copied = []
+    stack.image_captured.connect(copied.append)
+    primary._copy_btn.click()
+    _export_from_menu(stack, secondary.toolbar)
+    assert QImage(str(destination)) == copied[-1].toImage()
+
+
 def test_save_and_copy_share_the_live_readout(qapp, stack, monkeypatch, tmp_path):
     stack.set_mode("time")
     canvas = stack.canvas_time
@@ -482,7 +507,7 @@ def test_save_and_copy_share_the_live_readout(qapp, stack, monkeypatch, tmp_path
         "mf4_analyzer.ui.chart_stack.QFileDialog.getSaveFileName",
         lambda *args, **kwargs: (str(destination), "PNG (*.png)"),
     )
-    stack._time_toolbar._actions_by_key["save"].trigger()
+    _export_from_menu(stack, stack._time_toolbar)
     qapp.processEvents()
 
     saved = QImage(str(destination))

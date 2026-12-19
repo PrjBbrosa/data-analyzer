@@ -550,6 +550,15 @@ class _PgContextInlinePanel(QWidget):
         self._range_error.setWordWrap(True)
         self._range_error.hide()
         layout.addWidget(self._range_error, 5, 0, 1, 5)
+        export = getattr(controller, "save_figure", None)
+        if callable(export):
+            button = QPushButton(_CUSTOM_ACTION_LABELS["export"], self)
+            button.setObjectName("pgContextExportImage")
+            button.setCursor(Qt.PointingHandCursor)
+            button.setFixedHeight(_INLINE_CONTROL_HEIGHT)
+            button.clicked.connect(self._close_menu)
+            button.clicked.connect(export)
+            layout.addWidget(button, 6, 0, 1, 5)
         for first, second in zip(self._range_edits, self._range_edits[1:]):
             QWidget.setTabOrder(first, second)
         if self._menu is not None:

@@ -353,7 +353,7 @@ class ChartStack(QWidget):
         # The time card's copy button lives on the shared toolbar; route it to
         # the focused pane so 复制为图片 captures whichever pane is focused.
         self._time_card.copy_image_requested.connect(self._copy_focused_card_image)
-        # Shared-toolbar home/save still target the focused pane; pan/zoom and
+        # Shared-toolbar home targets the focused pane; pan/zoom and
         # history buttons broadcast to the visible peer toolbar below.
         self._time_toolbar._action_delegate_provider = as_weak_callable(
             self._focused_nav_delegate
@@ -1290,6 +1290,9 @@ class ChartStack(QWidget):
                     source_card=self._secondary_card,
                 )
             )
+            self._secondary_card.toolbar._save_pixmap_provider = (
+                self._time_toolbar._save_pixmap_provider
+            )
             self._secondary_card.toolbar._peer_toolbars_provider = as_weak_callable(
                 self._primary_peer_toolbars
             )
@@ -2201,11 +2204,11 @@ class ChartStack(QWidget):
         if target is not None and card is not target:
             return
         self.annotation_enabled_changed.emit(mode, bool(enabled))
-        host = self._shared_annotation_host(mode)
+        host = self._shared_toolbar_host(mode)
         if host is not None and host is not card:
             host.sync_annotation_button()
 
-    def _shared_annotation_host(self, mode):
+    def _shared_toolbar_host(self, mode):
         if mode == "time":
             return self._time_card
         page = self.page_for_mode.get(mode)
@@ -2239,7 +2242,7 @@ class ChartStack(QWidget):
         if card is None:
             return
         card.set_annotation_enabled(enabled, notify=notify)
-        host = self._shared_annotation_host(mode)
+        host = self._shared_toolbar_host(mode)
         if host is not None and host is not card:
             host.sync_annotation_button()
 
@@ -2529,6 +2532,11 @@ class ChartStack(QWidget):
             return None
         return grab()
 
+    def set_copy_feedback(self, copied):
+        host = self._shared_toolbar_host(self.current_mode())
+        if host is not None:
+            host.set_copy_feedback(copied)
+
     def _copy_card_image(self, _card):
         """Capture the card's canvas for MainWindow to publish. For the
         time-domain card, the floating cursor chrome (live pill, pinned
@@ -2541,6 +2549,7 @@ class ChartStack(QWidget):
         effective factor so they still line up on the magnified bitmap.
         Explicit copy and save share :meth:`capture_explicit_export_pixmap`.
         """
+        self.set_copy_feedback(False)
         pix = self.capture_explicit_export_pixmap()
         if pix is not None and not pix.isNull():
             self.image_captured.emit(pix)

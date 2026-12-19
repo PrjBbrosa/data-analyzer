@@ -45,6 +45,28 @@ QToolBar#chartToolbar QToolButton,
 QWidget#chartToolbar QToolButton {
     padding: 2px 4px;
 }
+QFrame#chartCopySeparator {
+    margin: 0 6px;
+    background-color: {{CHART_TOOLBAR_SEP}};
+    border: none;
+}
+QWidget#chartToolbar QToolButton#chartCopyImageButton {
+    min-height: 30px;
+    padding: 0;
+    border: 1px solid {{CONTROL_PRIMARY_BORDER}};
+    border-radius: 7px;
+    background-color: {{CONTROL_PRIMARY_BG}};
+}
+QWidget#chartToolbar QToolButton#chartCopyImageButton:hover {
+    background-color: {{CONTROL_PRIMARY_BG_HOVER}};
+}
+QWidget#chartToolbar QToolButton#chartCopyImageButton:pressed {
+    background-color: {{CONTROL_PRIMARY_BG_PRESSED}};
+}
+QWidget#chartToolbar QToolButton#chartCopyImageButton[copied="true"] {
+    border-color: {{WORKSPACE_TOAST_SUCCESS_EDGE}};
+    background-color: {{WORKSPACE_TOAST_SUCCESS_BG}};
+}
 QWidget#chartToolbar QToolButton#chartTickDensityButton {
     color: {{SURFACE_SECONDARY_TEXT}};
     border: 1px solid {{CHART_TICK_BUTTON_EDGE}};

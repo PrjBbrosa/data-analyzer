@@ -293,7 +293,7 @@ _HINTS = (
     ),
     Hint(
         id="chart.copy_image",
-        text="复制按钮导出带游标读数的图片并标注",
+        text="点击蓝色按钮复制图表，右键可导出",
         surface="discovery",
         retire_on="copy_image",
         priority=95,

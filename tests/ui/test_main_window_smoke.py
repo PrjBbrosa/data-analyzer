@@ -3814,6 +3814,7 @@ def test_fft_time_compute_job_cancels(qtbot):
 def test_publish_copied_pixmap_sets_clipboard_toast_and_thumbnail(qtbot, monkeypatch):
     """Chart-card publish path writes the plain pixmap immediately, shows the
     mandatory success toast, and presents the optional thumbnail."""
+    from PyQt5.QtCore import QMimeData
     from PyQt5.QtGui import QPixmap
     from PyQt5.QtWidgets import QApplication
     from mf4_analyzer.ui.main_window import MainWindow
@@ -3824,7 +3825,11 @@ def test_publish_copied_pixmap_sets_clipboard_toast_and_thumbnail(qtbot, monkeyp
     pix.fill()
 
     pushed = []
-    monkeypatch.setattr(QApplication.clipboard(), 'setPixmap', lambda p: pushed.append(p))
+    clipboard = QApplication.clipboard()
+    monkeypatch.setattr(clipboard, 'setPixmap', lambda p: pushed.append(p))
+    data = QMimeData()
+    data.setImageData(pix.toImage())
+    monkeypatch.setattr(clipboard, 'mimeData', lambda: data)
     toasts = []
     monkeypatch.setattr(win, 'toast', lambda msg, level='info': toasts.append((msg, level)))
 
@@ -3838,12 +3843,26 @@ def test_publish_copied_pixmap_sets_clipboard_toast_and_thumbnail(qtbot, monkeyp
     thumb = ThumbSpy()
     win._copy_thumbnail = thumb
 
-    win._publish_copied_pixmap(pix)
+    card = win.chart_stack._time_card
+    button = card._copy_btn
+    original = button.icon().pixmap(button.iconSize()).toImage()
+    monkeypatch.setattr(win.chart_stack, "capture_explicit_export_pixmap", lambda: pix)
+    button.click()
 
-    assert pushed == [pix]
+    assert [p.cacheKey() for p in pushed] == [pix.cacheKey()]
     assert toasts == [("已复制到剪贴板 · 可直接粘贴", "success")]
-    assert thumb.presented == [pix]
+    assert thumb.presented == pushed[:1]
     assert "已复制到剪贴板" in win.statusBar.currentMessage()
+    assert button.property("copied") == "true"
+    assert button.icon().pixmap(button.iconSize()).toImage() != original
+    qtbot.waitUntil(lambda: button.property("copied") == "false", timeout=1600)
+    assert button.icon().pixmap(button.iconSize()).toImage() == original
+
+    data.clear()
+    button.click()
+    assert button.property("copied") == "false"
+    assert toasts[-1][1] == "warning"
+    assert thumb.presented == pushed[:1]
 
 
 def test_publish_copied_pixmap_ignores_null_pixmap(qtbot, monkeypatch):

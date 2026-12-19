@@ -55,7 +55,8 @@ from .cursor_display import (
     CursorDisplayPopover,
 )
 from ...ui_kit.theme_paint import set_themed_style
-from ...ui_kit.themed_icon import themed_icon
+from ...ui_kit.themed_icon import themed_icon, themed_qta
+from ...ui_kit.themes.active import CONTROL_ROLE_COLORS, WORKSPACE_COLORS
 
 
 
@@ -282,6 +283,8 @@ class _ChartCard(QWidget):
         # A detached toolbar still belongs to the page that created its card.
         self.toolbar.setProperty("chartMode", self._chart_mode)
         self.toolbar.setIconSize(QSize(18, 18))
+        # Export remains available from the canvas context menu.
+        self.toolbar.removeAction(self.toolbar._actions_by_key["save"])
         # Qt owns these action buttons. Keep their Python wrappers alive too:
         # otherwise a hidden card retains the old QSS but loses its theme binding.
         self._nav_buttons = []
@@ -328,20 +331,11 @@ class _ChartCard(QWidget):
         self._toolbar_host.installEventFilter(self)
 
     def _build_toolbar_actions(self, annotations):
-        # Find Save BEFORE i18n changes labels (text is still 'Save' here);
-        # the reference stays valid after relabel because we keep the QAction.
-        save_act = _find_action(self.toolbar, 'save')
-
-        # Apply Chinese tooltips & drop Back/Forward; this also calls
-        # setData(key) on each retained action so subsequent _find_action
-        # lookups by english key remain stable across locales.
         from .._toolbar_i18n import apply_chinese_toolbar_labels
         apply_chinese_toolbar_labels(self.toolbar)
         _install_nav_shortcuts(self, self.toolbar)
         _apply_mdi_icons(self.toolbar, active_key='pan')
 
-        # Insert app-level chart actions right before the Save action (or append
-        # if save action isn't found). This keeps them beside the nav icons.
         self._options_btn = QToolButton(self.toolbar)
         self._options_btn.setObjectName("chartOptionsButton")
         self._options_btn.setIcon(_tool_icon('mdi.tune-vertical'))
@@ -354,7 +348,14 @@ class _ChartCard(QWidget):
         self._options_btn.clicked.connect(self.open_chart_options)
         self._options_btn.setAttribute(Qt.WA_AlwaysShowToolTips, True)
         self._copy_btn = QToolButton(self.toolbar)
-        self._copy_btn.setIcon(_tool_icon('mdi.content-copy'))
+        self._copy_btn.setObjectName("chartCopyImageButton")
+        self._copy_btn.setAccessibleName("复制为图片")
+        self._copy_btn.setCursor(Qt.PointingHandCursor)
+        self._copy_timer = QTimer(self)
+        self._copy_timer.setSingleShot(True)
+        self._copy_timer.setInterval(1000)
+        self._copy_timer.timeout.connect(self.set_copy_feedback)
+        self.set_copy_feedback()
         self._copy_btn.setIconSize(QSize(18, 18))
         self._copy_btn.setFixedSize(QSize(32, 32))
         self._copy_btn.setToolTip("复制为图片（含游标线和读数）")
@@ -380,16 +381,14 @@ class _ChartCard(QWidget):
         self._tick_density_btn.setAutoRaise(True)
         self._tick_density_btn.clicked.connect(self._show_tick_density_popover)
         self._tick_density_sep = _vline()
-        if save_act is not None:
-            self.toolbar.insertWidget(save_act, self._copy_btn)
-            self.toolbar.insertWidget(save_act, self._tick_density_sep)
-            self.toolbar.insertWidget(save_act, self._tick_density_btn)
-            self.toolbar.insertWidget(save_act, self._options_btn)
-        else:
-            self.toolbar.addWidget(self._copy_btn)
-            self.toolbar.addWidget(self._tick_density_sep)
-            self.toolbar.addWidget(self._tick_density_btn)
-            self.toolbar.addWidget(self._options_btn)
+        self._copy_sep = _vline()
+        self._copy_sep.setObjectName("chartCopySeparator")
+        self._copy_sep.setFixedWidth(13)
+        self.toolbar.addWidget(self._tick_density_sep)
+        self.toolbar.addWidget(self._tick_density_btn)
+        self.toolbar.addWidget(self._options_btn)
+        self.toolbar.addWidget(self._copy_sep)
+        self.toolbar.addWidget(self._copy_btn)
         self.sync_chart_options_button()
 
         self._loc_action = None
@@ -401,6 +400,26 @@ class _ChartCard(QWidget):
                 self._annotation_btn
             )
             self._install_compact_clear_annotation_control_after(annotation_act)
+
+    def set_copy_feedback(self, copied=False):
+        """A second copy restarts the acknowledgement on the shared toolbar."""
+        if copied:
+            self._copy_timer.start()
+        else:
+            self._copy_timer.stop()
+        button = self._copy_btn
+        state = "true" if copied else "false"
+        if button.property("copied") == state:
+            return
+        button.setProperty("copied", state)
+        if copied:
+            icon = themed_qta("mdi.check", lambda: WORKSPACE_COLORS["WORKSPACE_ICON_OK"])
+        else:
+            icon = themed_qta("mdi.content-copy", lambda: CONTROL_ROLE_COLORS["CONTROL_PRIMARY_TEXT"])
+        button.setIcon(icon)
+        button.style().unpolish(button)
+        button.style().polish(button)
+        button.update()
 
     def _wire_toolbar_routing(self):
         # Only pan/zoom toggling changes the hint; one-shot buttons don't.
@@ -752,7 +771,7 @@ class _ChartCard(QWidget):
 
     def _insert_right_toolbar_widget(self, loc_action, widget):
         # Insert at the card's right-control zone. Passing ``None`` appends
-        # to the toolbar after the navigation/copy/save actions.
+        # to the toolbar after the navigation and copy actions.
         self._insert_toolbar_widget(loc_action, widget)
 
     def _insert_toolbar_widget_after(self, after_action, widget):
