@@ -58,11 +58,11 @@ def test_method_accent_persists_after_selection(header, qtbot):
     active = group._buttons["order_time"]
     qtbot.waitUntil(lambda: group._selection_pill.geometry() == active.geometry())
     painted = _button_image(active)
-    # Match the single-file toolbar: a light vertical gradient and blue ink.
+    # Match the single-file order tab, including its warm raised surface.
     top = painted.pixelColor(6, 5)
     bottom = painted.pixelColor(6, active.height() - 5)
     assert top.lightness() > bottom.lightness()
-    assert bottom.blue() > bottom.red()
+    assert bottom.red() > bottom.green() > bottom.blue()
     assert _logical_image(header._method_row).pixelColor(20, 0) == QColor("#cbd5e1")
 
 
@@ -127,7 +127,15 @@ def test_batch_pressed_uses_theme_with_and_without_motion(qapp, qtbot, monkeypat
                 assert button.isChecked() == (key == "fft")
                 try:
                     button.setDown(True)
-                    assert _button_image(button).pixelColor(6, 10) == QColor(color), (policy, key)
+                    painted = _button_image(button)
+                    if button.isChecked():
+                        # The L2 selection inverts its own gradient on press.
+                        top = painted.pixelColor(6, 5)
+                        bottom = painted.pixelColor(6, button.height() - 5)
+                        assert top.lightness() < bottom.lightness(), policy
+                        assert top.blue() > top.green() > top.red(), policy
+                    else:
+                        assert painted.pixelColor(6, 10) == QColor(color), policy
                 finally:
                     button.setDown(False)
     finally:

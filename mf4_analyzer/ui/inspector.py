@@ -271,7 +271,7 @@ class Inspector(QWidget):
         self.time_ctx = TimeContextual(self._range_filter_card)
         self.top.range_card_layout().addWidget(self.time_ctx)
         set_page_accent(self.time_ctx.btn_plot, "time", "primary")
-        set_page_accent(self.top.btn_apply_xaxis, "time", "quiet")
+        set_page_accent(self.top.btn_apply_xaxis, "time", "secondary")
         _accent_choice(self.top.choice_xaxis, "time")
         for check in (self.filter_panel.chk_orig, self.filter_panel.chk_filt):
             set_page_accent(check, "time", "check")
@@ -307,7 +307,7 @@ class Inspector(QWidget):
             if section in ('fft_time', 'order'):
                 set_page_accent(context.btn_selection_details, section, "link")
         for button in (self.frf_ctx.btn_outputs, self.frf_ctx.btn_swap, self.frf_ctx.btn_view_time):
-            set_page_accent(button, "frf", "quiet")
+            set_page_accent(button, "frf", "secondary")
         body_lay.addItem(_ContextualStackItem(self.contextual_stack))
         self.contextual_stack.setVisible(False)
 

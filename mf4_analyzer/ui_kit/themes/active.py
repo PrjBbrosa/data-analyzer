@@ -1,5 +1,6 @@
 """Stable, read-only views of the running theme's color groups."""
 from types import MappingProxyType
+from typing import NamedTuple
 
 from ...theme_choice import DEFAULT_THEME, active_theme_name, set_current_theme
 from . import batch, cockpit, dialogs, graphite, import_feedback, precision_light, quickref
@@ -92,12 +93,21 @@ def decorative_effects() -> bool:
     return _THEMES[theme_id()].DECORATIVE_EFFECTS
 
 
-def page_accent_colors(mode: str):
-    """Precision Light keeps its standard button roles without any overlay."""
-    if theme_id() != "graphite":
-        return None
-    return (*graphite.PAGE_ACCENTS[mode], graphite.PAGE_ACCENT_BASE,
-            graphite.PAGE_ACCENT_TEXT, graphite.PAGE_QUIET_TEXT)
+class PageAccentColors(NamedTuple):
+    ink: str
+    base: str
+    text: str
+    quiet_text: str
+    graphite_fill: str | None = None
+
+
+def page_accent_colors(mode: str) -> PageAccentColors:
+    if theme_id() == "graphite":
+        fill, ink = graphite.PAGE_ACCENTS[mode]
+        return PageAccentColors(ink, graphite.PAGE_ACCENT_BASE, graphite.PAGE_ACCENT_TEXT,
+                                graphite.PAGE_QUIET_TEXT, fill)
+    return PageAccentColors(precision_light.PAGE_ACCENTS[mode], CONTROL_COLORS["CONTROL_SURFACE_TOP"],
+                            precision_light.PAGE_ACCENT_TEXT, precision_light.PAGE_QUIET_TEXT)
 
 
 def native_frame():

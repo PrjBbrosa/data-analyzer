@@ -7,7 +7,7 @@ from functools import lru_cache
 from PyQt5.QtGui import QColor, QIcon, QPainter
 
 from .theme_paint import refresh_themed_style
-from .themes.active import CONTROL_COLORS, page_accent_colors
+from .themes.active import CONTROL_COLORS, PageAccentColors, page_accent_colors
 
 
 def _mix(a, b, amount):
@@ -16,51 +16,95 @@ def _mix(a, b, amount):
 
 
 @dataclass(frozen=True)
+class _Surface:
+    top: str
+    bottom: str | None = None
+
+    def qss(self):
+        if self.bottom is None:
+            return self.top
+        return ("qlineargradient(x1:0,y1:0,x2:0,y2:1,"
+                f"stop:0 {self.top},stop:1 {self.bottom})")
+
+
+@dataclass(frozen=True)
 class _Face:
-    fill: str
+    fill: _Surface
     edge: str
     text: str
-    hover: str
-    pressed: str
+    hover: _Surface
+    pressed: _Surface
 
 
-@lru_cache(maxsize=16)
-def _face(colors, role):
-    fill, ink, base, paper, quiet_text = colors
+def _porcelain_face(colors, role):
+    # Keep the prototype color at mid-height. The two stops provide relief
+    # without touching the existing border widths, padding or corner radii.
+    ink, base = colors.ink, colors.base
+    text = _mix(ink, colors.text, .23)
+    if role == "primary":
+        top, bottom, line = .09, .21, .88
+    elif role == "secondary":
+        top, bottom, line = 0, .08, .45
+    elif role == "quiet":
+        ink = text = colors.quiet_text
+        top, bottom, line = 0, .065, .31
+    elif role == "tab":
+        top, bottom, line = .055, .145, .76
+    else:
+        top, bottom, line = .045, .125, .53
+
+    def shade(a, b):
+        return _Surface(_mix(base, ink, a), _mix(base, ink, b))
+
+    return _Face(shade(top, bottom), _mix(base, ink, line), text,
+                 shade(top + .025, bottom + .035), shade(bottom + .045, top + .055))
+
+
+@lru_cache(maxsize=64)
+def _face(colors: PageAccentColors, role: str):
+    fill = colors.graphite_fill
+    if fill is None:
+        return _porcelain_face(colors, role)
+    ink, base, paper = colors.ink, colors.base, colors.text
     if role in ("tab", "primary"):
         edge = _mix(fill, ink, .65)
         text = _mix(ink, paper, .30)
-    elif role == "quiet":
+    elif role in ("quiet", "secondary"):
         fill = CONTROL_COLORS["CONTROL_SURFACE_TOP"]
         edge = CONTROL_COLORS["CONTROL_LINE"]
-        text = quiet_text
+        text = colors.quiet_text
     else:
         fill = _mix(base, fill, .75)
         edge = _mix(base, ink, .54)
         text = _mix(ink, paper, .32)
-    return _Face(fill, edge, text, _mix(fill, ink, .09), _mix(fill, base, .72))
+    return _Face(_Surface(fill), edge, text,
+                 _Surface(_mix(fill, ink, .09)), _Surface(_mix(fill, base, .72)))
 
 
 def _mode_key(mode):
     return "order" if mode == "order_time" else mode
 
 
-def page_ink(mode: str) -> str | None:
-    colors = page_accent_colors(_mode_key(mode))
-    return colors[1] if colors else None
+def page_ink(mode: str) -> str:
+    return page_accent_colors(_mode_key(mode)).ink
 
 
 def _rules(button, role, colors):
-    _, ink, base, paper, _ = colors
+    ink, base, paper = colors.ink, colors.base, colors.text
+    light = colors.graphite_fill is None
+    if light and role == "quiet":
+        ink = colors.quiet_text
     if role == "icon":
         return ""
     if role == "check":
-        check = _mix(ink, base, .14)
+        check = ink if light else _mix(ink, base, .14)
         return (f"QCheckBox::indicator:checked:enabled {{background-color:{check};"
                 f"border-color:{check};}}"
-                f"QCheckBox::indicator:checked:enabled:hover {{border-color:{ink};}}")
+                f"QCheckBox::indicator:checked:enabled:hover {{border-color:{paper if light else ink};}}")
     if role == "link":
         if button.property("role") == "preset-load":
+            if light:
+                ink = _mix(ink, paper, .23)
             return f'QPushButton[applied="false"]:enabled {{color:{ink};}}'
         return f"QAbstractButton:enabled {{color:{_mix(ink, paper, .14)};}}"
 
@@ -70,28 +114,47 @@ def _rules(button, role, colors):
         selector += ':checked' if button.isCheckable() else '[navActive="true"]'
     elif role == "active":
         selector += '[active="true"]'
-    elif role not in ("quiet", "primary"):
+    elif role not in ("quiet", "secondary", "primary"):
         raise ValueError(f"Unknown page accent role: {role}")
 
-    # Leave the checked background entirely to the moving plate when present.
-    if getattr(button, "_page_plate_motion", False) and role in ("tab", "choice"):
-        return f"{selector} {{color:{face.text};}}"
-    return (
-        f"{selector} {{background-color:{face.fill};border-color:{face.edge};color:{face.text};}}"
-        f"{selector}:hover {{background-color:{face.hover};border-color:{ink};}}"
-        f"{selector}:pressed {{background-color:{face.pressed};border-color:{ink};}}"
+    extra = ""
+    if light and role == "tab":
+        extra = (f"QFrame#modeActiveDot:enabled {{background-color:{ink};border-color:{ink};}}"
+                 "QFrame#modeActiveDot:disabled {background-color:transparent;border-color:transparent;}")
+    if role in ("tab", "choice"):
+        moving = getattr(button, "_page_plate_motion", False)
+        if light:
+            # Static tabs otherwise fall through to the original blue checked fill.
+            bg = "transparent" if moving else CONTROL_COLORS["CONTROL_DISABLED_BG"]
+            line = "transparent" if moving else CONTROL_COLORS["CONTROL_DISABLED_LINE"]
+            extra += (f"QAbstractButton:checked:disabled {{background-color:{bg};"
+                      f"border-color:{line};color:{CONTROL_COLORS['CONTROL_TEXT_MUTED']};}}")
+        if moving:
+            # The plate handles the relief, including the pressed state.
+            if light:
+                extra += f"{selector}:pressed {{background-color:transparent;border-color:transparent;}}"
+            return extra + f"{selector} {{color:{face.text};}}"
+    return extra + (
+        f"{selector} {{background-color:{face.fill.qss()};border-color:{face.edge};color:{face.text};}}"
+        f"{selector}:hover {{background-color:{face.hover.qss()};border-color:{ink};}}"
+        f"{selector}:pressed {{background-color:{face.pressed.qss()};border-color:{ink};}}"
         f"{selector}:focus {{border-color:{face.text};}}"
     )
 
 
 def _tinted_icon(button, source, colors, role):
-    _, ink, base, _, _ = colors
+    ink, base = colors.ink, colors.base
+    if colors.graphite_fill is None and role == "quiet":
+        ink = colors.quiet_text
     icon = QIcon()
     size = button.iconSize() * 2
     for state in (QIcon.Off, QIcon.On) if button.isCheckable() else (QIcon.Off,):
         color = ink
         if role == "tab" and state == QIcon.Off:
-            color = _mix(ink, base, .30)
+            if colors.graphite_fill is None:
+                color = _mix(CONTROL_COLORS["CONTROL_TEXT_MUTED"], ink, .56)
+            else:
+                color = _mix(ink, base, .30)
         elif role in ("tab", "primary"):
             color = _face(colors, role).text
         pixmap = source.pixmap(size, QIcon.Normal, state)
@@ -120,12 +183,10 @@ class _PageAccent:
         if current.cacheKey() != self.installed_key:
             self.source = current
         if not self.source.isNull():
-            icon = _tinted_icon(button, self.source, colors, self.role) if colors else self.source
+            icon = _tinted_icon(button, self.source, colors, self.role)
             if icon.cacheKey() != current.cacheKey():
                 button.setIcon(icon)
             self.installed_key = icon.cacheKey()
-        if not colors:
-            return stylesheet
         rules = _rules(button, self.role, colors)
         return stylesheet + "\n" + rules if rules else stylesheet
 
@@ -152,14 +213,12 @@ def set_page_plate_motion(button, enabled: bool) -> None:
             refresh_themed_style(button)
 
 
-def page_plate_colors(button, hovered: bool) -> tuple[str, str] | None:
+def page_plate_colors(button, hovered: bool) -> tuple[str, str, str | None] | None:
     binding = getattr(button, "_page_accent", None)
     if binding is None:
         return None
     colors = page_accent_colors(binding.mode)
-    if colors is None:
-        return None
     face = _face(colors, binding.role)
     fill = face.pressed if button.isDown() else face.hover if hovered else face.fill
-    edge = face.text if button.hasFocus() else colors[1] if hovered else face.edge
-    return fill, edge
+    edge = face.text if button.hasFocus() else colors.ink if hovered else face.edge
+    return fill.top, edge, fill.bottom

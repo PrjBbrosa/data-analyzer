@@ -15,6 +15,17 @@ APP_PALETTE = None
 # system's own caption, caption text and border colors.
 NATIVE_FRAME = MappingProxyType({"dark": False, "caption": None, "text": None, "border": None})
 
+# Section identity affects controls only, independently of channel colors.
+PAGE_ACCENTS = MappingProxyType({
+    "time": "#416F62",
+    "fft": "#406988",
+    "fft_time": "#80683E",
+    "order": "#8C5D50",
+    "frf": "#6F6186",
+})
+PAGE_ACCENT_TEXT = "#13263A"
+PAGE_QUIET_TEXT = "#3F5875"
+
 CONTROL_COLORS = MappingProxyType({
     "CONTROL_ACCENT": "#1769E0",
     "CONTROL_ACCENT_HI": "#2D7FF9",

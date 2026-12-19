@@ -485,10 +485,8 @@ def test_ancestor_disabled_uses_disabled_chrome_and_deletelater_stops(qapp):
 
     parent.setEnabled(True)
     qapp.processEvents()
-    assert helper._effective_chrome() == (
-        CONTROL_COLORS["CONTROL_SURFACE_TOP"],
-        CONTROL_COLORS["CONTROL_SEGMENT_LINE"],
-    )
+    # The time page's selected segment regains its green gradient and edge.
+    assert helper._effective_chrome() == ("#f6f9f8", "#9ab3ac")
 
     helpers = [item for item in card._choice_indicators.values() if item is not None]
     plates = [item._plate for item in helpers if item._plate is not None]

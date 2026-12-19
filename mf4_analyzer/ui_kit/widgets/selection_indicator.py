@@ -120,8 +120,7 @@ class _SelectionPlate(QFrame):
         indicator = self._indicator_ref()
         if indicator is None or sip.isdeleted(indicator):
             return
-        fill, line = indicator._effective_chrome()
-        fill_bottom = indicator._effective_fill_bottom()
+        fill, line, fill_bottom = indicator._paint_colors()
         box = indicator._paint_rect(self.rect())
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -316,21 +315,19 @@ class SelectionIndicator(QObject):
         return False
 
     def _effective_chrome(self) -> tuple[str, str]:
+        fill, border, _ = self._paint_colors()
+        return fill, border
+
+    def _paint_colors(self) -> tuple[str, str, str | None]:
         if not self._target_is_enabled():
-            return (self._style.disabled_fill, self._style.disabled_border)
+            return self._style.disabled_fill, self._style.disabled_border, None
         target = self._target
         if _is_living(target):
             colors = page_plate_colors(target, self._target_is_hovered())
             if colors is not None:
                 return colors
-        fill, _bottom = self._enabled_fill_stops()
-        return (fill, self._effective_border())
-
-    def _effective_fill_bottom(self) -> str | None:
-        if not self._target_is_enabled():
-            return None
-        _fill, bottom = self._enabled_fill_stops()
-        return bottom
+        fill, bottom = self._enabled_fill_stops()
+        return fill, self._effective_border(), bottom
 
     def _enabled_fill_stops(self) -> tuple[str, str | None]:
         if self._target_is_hovered() and self._style.hover_fill:

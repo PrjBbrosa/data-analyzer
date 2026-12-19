@@ -2146,10 +2146,9 @@ class BatchSheet(FirstPaintDialog):
     def _sync_page_accent(self, method: str) -> None:
         # The sheet can stay open while the workspace changes modes.
         set_page_accent(self._btn_run, method, "primary")
+        set_page_accent(self._btn_preview, method, "secondary")
         set_page_accent(self._footer_locate, method, "link")
-        for button in (
-            self._btn_import_preset, self._btn_export_preset, self._btn_preview,
-        ):
+        for button in (self._btn_import_preset, self._btn_export_preset):
             set_page_accent(button, method, "quiet")
 
     def _on_recipe_method_changed(self, method: str) -> None:

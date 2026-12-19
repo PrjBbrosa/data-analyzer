@@ -709,36 +709,35 @@ def test_method_group_off_and_light_rest_keep_gradient_and_checked_hover(
     try:
         qapp.setStyle("Fusion")
         load_stylesheet(qapp)
-        white = QColor(CONTROL_COLORS["CONTROL_SURFACE_TOP"])
-        wash = QColor(CONTROL_COLORS["CONTROL_ACCENT_WASH"])
-        hover_bottom = QColor(CONTROL_COLORS["CONTROL_SELECT_HOVER_BOTTOM"])
+        # FFT uses its own L2 gradient. Sample inside the rounded edge, not
+        # at the gradient endpoints. Allow for Qt's device-pixel rounding.
+        expected_top = QColor("#f2f5f7")
+        expected_bottom = QColor("#e5ebef")
+        hover_bottom = QColor("#dfe6eb")
 
         off = _show_method_group(qtbot, qapp)
         off.set_motion_policy(POLICY_OFF)
         qapp.processEvents()
         checked = off._buttons["fft"]
         off_top, off_bottom = _method_fill_samples(off, checked)
-        assert _color_distance(off_top, white) < _color_distance(off_top, wash)
-        assert _color_distance(off_bottom, wash) < _color_distance(off_bottom, white)
+        assert _color_distance(off_top, expected_top) <= 2
+        assert _color_distance(off_bottom, expected_bottom) <= 2
 
         light = _show_method_group(qtbot, qapp)
         qapp.processEvents()
         light_checked = light._buttons["fft"]
         light_top, light_bottom = _method_fill_samples(light, light_checked)
-        assert _color_distance(light_top, white) < _color_distance(light_top, wash)
-        assert _color_distance(light_bottom, wash) < _color_distance(light_bottom, white)
-        assert _color_distance(light_top, off_top) <= 24
-        assert _color_distance(light_bottom, off_bottom) <= 24
+        assert _color_distance(light_top, off_top) <= 2
+        assert _color_distance(light_bottom, off_bottom) <= 2
 
         qapp.sendEvent(light_checked, QEvent(QEvent.Enter))
         light._selection_pill.update()
         light._selection_pill.repaint()
         qapp.processEvents()
         hover_top, hover_fill_bottom = _method_fill_samples(light, light_checked)
-        assert _color_distance(hover_fill_bottom, hover_bottom) < _color_distance(
-            hover_fill_bottom, wash
-        )
-        assert _color_distance(hover_fill_bottom, off_bottom) > 8
+        assert _color_distance(hover_fill_bottom, hover_bottom) <= 2
+        assert hover_top.lightness() < light_top.lightness()
+        assert hover_fill_bottom.lightness() < light_bottom.lightness()
 
         light.setEnabled(False)
         qapp.processEvents()
@@ -746,11 +745,8 @@ def test_method_group_off_and_light_rest_keep_gradient_and_checked_hover(
         light._selection_pill.repaint()
         disabled_top, disabled_bottom = _method_fill_samples(light, light_checked)
         disabled = QColor(CONTROL_COLORS["CONTROL_DISABLED_BG"])
-        assert _color_distance(disabled_bottom, disabled) <= 28
-        assert _color_distance(disabled_bottom, hover_bottom) > _color_distance(
-            disabled_bottom, disabled
-        )
-        del hover_top, disabled_top
+        assert _color_distance(disabled_top, disabled) <= 2
+        assert _color_distance(disabled_bottom, disabled) <= 2
     finally:
         qapp.setStyleSheet(old)
 

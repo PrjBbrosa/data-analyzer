@@ -48,13 +48,22 @@ def _check_first_visit(app, window):
     # the moving plate. The button palette alone misses a stale plate.
     neutral = CONTROL_COLORS["CONTROL_SURFACE_TOP"]
     # Cursor off stays neutral. The preloaded unit switch takes the FFT tint.
-    unit_fill = "#323b43" if theme_id() == "graphite" else neutral
+    unit_fill = "#323b43" if theme_id() == "graphite" else "#eff2f5"
     for host, button, fill in ((card.toolbar, card._cursor_buttons["off"], neutral),
                                (unit, unit.buttons()[0], unit_fill)):
         assert button.isVisible() and button.isChecked()
         image = host.grab().toImage()
         point = button.mapTo(host, QPoint(8, button.height() // 2))
-        assert image.pixelColor(point * image.devicePixelRatio()) == QColor(fill)
+        actual = image.pixelColor(point * image.devicePixelRatio())
+        if host is unit and theme_id() == "precision_light":
+            # A vertical gradient samples a slightly different point at 1x and 2x.
+            assert max(abs(x - y) for x, y in zip(actual.getRgb(), QColor(fill).getRgb())) <= 2, actual.name()
+            upper = button.mapTo(host, QPoint(8, 5))
+            lower = button.mapTo(host, QPoint(8, button.height() - 6))
+            assert (image.pixelColor(upper * image.devicePixelRatio()).lightness()
+                    > image.pixelColor(lower * image.devicePixelRatio()).lightness())
+        else:
+            assert actual == QColor(fill)
     window.close()
     window.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)

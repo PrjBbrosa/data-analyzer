@@ -942,28 +942,31 @@ def test_toolbar_off_and_light_rest_keep_the_original_checked_gradient(qtbot, qa
     from mf4_analyzer.ui_kit.motion import POLICY_OFF
     from PyQt5.QtGui import QColor
 
-    white = QColor(CONTROL_COLORS["CONTROL_SURFACE_TOP"])
-    wash = QColor(CONTROL_COLORS["CONTROL_ACCENT_WASH"])
+    # Porcelain time tab at the sample rows, just inside its rounded edge.
+    raised_top = QColor("#f3f5f4")
+    raised_bottom = QColor("#e5ecea")
     off = _show_main_toolbar(qtbot, qapp, load_qss=True)
     off.set_motion_policy(POLICY_OFF)
     qapp.processEvents()
     off_top, off_bottom = _toolbar_fill_samples(off, off.btn_mode_time)
-    assert _color_distance(off_top, white) < _color_distance(off_top, wash)
-    assert _color_distance(off_bottom, wash) < _color_distance(off_bottom, white)
+    assert _color_distance(off_top, raised_top) <= 2
+    assert _color_distance(off_bottom, raised_bottom) <= 2
 
     light = _show_main_toolbar(qtbot, qapp, load_qss=True)
     qapp.processEvents()
     light_top, light_bottom = _toolbar_fill_samples(light, light.btn_mode_time)
-    assert _color_distance(light_top, white) < _color_distance(light_top, wash)
-    assert _color_distance(light_bottom, wash) < _color_distance(light_bottom, white)
-    assert _color_distance(light_top, off_top) <= 24
-    assert _color_distance(light_bottom, off_bottom) <= 24
+    assert _color_distance(light_top, raised_top) <= 2
+    assert _color_distance(light_bottom, raised_bottom) <= 2
+    assert _color_distance(light_top, off_top) <= 2
+    assert _color_distance(light_bottom, off_bottom) <= 2
 
-    light.btn_mode_time.setEnabled(False)
-    qapp.processEvents()
-    light._selection_pill.update()
-    light._selection_pill.repaint()
-    disabled_top, disabled_bottom = _toolbar_fill_samples(light, light.btn_mode_time)
     disabled = QColor(CONTROL_COLORS["CONTROL_DISABLED_BG"])
-    assert _color_distance(disabled_top, disabled) <= 28
-    assert _color_distance(disabled_bottom, wash) > _color_distance(disabled_bottom, disabled)
+    for toolbar in (off, light):
+        toolbar.btn_mode_time.setEnabled(False)
+        qapp.processEvents()
+        if toolbar is light:
+            light._selection_pill.update()
+            light._selection_pill.repaint()
+        disabled_top, disabled_bottom = _toolbar_fill_samples(toolbar, toolbar.btn_mode_time)
+        assert _color_distance(disabled_top, disabled) <= 2
+        assert _color_distance(disabled_bottom, disabled) <= 2

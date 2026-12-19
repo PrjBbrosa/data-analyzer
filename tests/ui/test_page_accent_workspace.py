@@ -1,4 +1,4 @@
-"""Exercise Graphite page accents on composed surfaces in an isolated Qt app."""
+"""Exercise both themes on composed workspace surfaces in an isolated Qt app."""
 import os
 from pathlib import Path
 import subprocess
@@ -15,10 +15,11 @@ def test_workspace_page_colors(tmp_path):
 
 def _exercise(root):
     from PyQt5.QtCore import QEvent, QPoint
+    from PyQt5.QtGui import QColor, QIcon
     from PyQt5.QtWidgets import QApplication
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.ui.toolbar import Toolbar
-    from mf4_analyzer.ui_kit.motion import POLICY_OFF
+    from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF
     from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
     from mf4_analyzer.ui_kit.theme_runtime import switch_theme
     from scripts.capture_qss_offscreen_baseline import _isolate_qsettings
@@ -36,9 +37,9 @@ def _exercise(root):
     nav.set_auto_attach_enabled(True)
     app.processEvents()
 
-    def fill(host, button, dx=7):
+    def fill(host, button, dx=7, y=None):
         # grab() the owner, as the selected button may sit on a sliding plate.
-        point = button.mapTo(host, QPoint(dx, button.height() // 2))
+        point = button.mapTo(host, QPoint(dx, button.height() // 2 if y is None else y))
         image = host.grab().toImage()
         return image.pixelColor(point * image.devicePixelRatio()).name()
 
@@ -82,14 +83,54 @@ def _exercise(root):
     assert fill(tools, zoom, 3) == selected
     assert fill(tools, pan, 3) != selected
 
-    bar.set_motion_policy(POLICY_OFF)
-    button = bar.btn_mode_frf
+    def icon_ink(button, state):
+        image = button.icon().pixmap(button.iconSize(), QIcon.Normal, state).toImage()
+        pixels = (image.pixelColor(x, y)
+                  for x in range(image.width()) for y in range(image.height()))
+        return max(pixels, key=QColor.alpha).name()
+
+    def assert_shade(actual, ink, amount):
+        rgb = QColor(actual).getRgb()[:3]
+        target = [255 + (c - 255) * amount for c in QColor(ink).getRgb()[:3]]
+        assert max(abs(c - t) for c, t in zip(rgb, target)) < 3, (actual, ink, amount)
+
+    def relief(host, button):
+        top = QColor(fill(host, button, y=5)).lightness()
+        bottom = QColor(fill(host, button, y=button.height() - 6)).lightness()
+        return top - bottom
+
+    inks = {"time": "#416f62", "fft": "#406988", "fft_time": "#80683e",
+            "order": "#8c5d50", "frf": "#6f6186"}
     switch_theme(app, "precision_light")
     app.processEvents()
-    assert fill(bar, button) != pages["frf"]
-    switch_theme(app, "graphite")
-    app.processEvents()
-    assert fill(bar, button) == pages["frf"]
+    bar.set_motion_policy(POLICY_LIGHT)
+    icons, idle_icons = {}, set()
+    for mode, button in bar._mode_button_pairs():
+        bar._set_mode(mode)
+        app.processEvents()
+        assert_shade(fill(bar, button), inks[mode], .10)
+        assert relief(bar, button) > 0
+        dot = bar._mode_active_dots[mode]
+        assert dot.isVisible()
+        assert fill(bar, dot, 3) == inks[mode]
+        icons[mode] = icon_ink(button, QIcon.On)
+        idle_icons.add(icon_ink(button, QIcon.Off))
+        assert_shade(fill(nav, nav.btn_auto_attach, 3), inks[mode], .085)
+    assert len(set(icons.values())) == len(idle_icons) == len(inks)
+
+    assert_shade(fill(tools, zoom, 3), inks["frf"], .085)
+    assert_shade(fill(tools, dual), inks["frf"], .085)
+    card.set_motion_policy(POLICY_LIGHT)
+    assert_shade(fill(tools, dual), inks["frf"], .085)
+    button = bar.btn_mode_frf
+    for policy in (POLICY_LIGHT, POLICY_OFF):
+        bar.set_motion_policy(policy)
+        assert_shade(fill(bar, button), inks["frf"], .10)
+        assert relief(bar, button) > 0
+        button.setDown(True)
+        assert relief(bar, button) < 0
+        button.setDown(False)
+        assert relief(bar, button) > 0
 
     compact = Toolbar()
     compact.resize(980, 44)
@@ -97,6 +138,13 @@ def _exercise(root):
     app.processEvents()
     compact._set_mode("fft")
     app.processEvents()
+    assert compact.is_mode_compact() and not compact.btn_mode_fft.icon().isNull()
+    assert_shade(fill(compact, compact.btn_mode_fft, 4), inks["fft"], .10)
+    assert icon_ink(compact.btn_mode_fft, QIcon.On) == icons["fft"]
+    switch_theme(app, "graphite")
+    app.processEvents()
+    assert fill(bar, button) == pages["frf"]
+
     assert compact.is_mode_compact() and not compact.btn_mode_fft.icon().isNull()
     assert fill(compact, compact.btn_mode_fft, 4) == pages["fft"]
     compact.close()

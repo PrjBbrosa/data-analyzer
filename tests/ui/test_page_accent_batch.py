@@ -15,6 +15,7 @@ def test_batch_page_colors(tmp_path):
 
 def _probe(root):
     from PyQt5.QtCore import QEvent
+    from PyQt5.QtGui import QColor
     from PyQt5.QtWidgets import QApplication
     from mf4_analyzer.batch import AnalysisPreset
     from mf4_analyzer.ui_kit.motion import POLICY_OFF
@@ -32,6 +33,30 @@ def _probe(root):
         image = button.parentWidget().grab(button.geometry()).toImage()
         ratio = image.devicePixelRatio()
         return image.pixelColor(int(x * ratio), int(y * ratio)).name()
+
+    def check_raised(button, ink, fill, edge):
+        def check_mix(x, amount):
+            actual = QColor(pixel(button, x, button.height() // 2)).getRgb()[:3]
+            expected = [round(255 + (c - 255) * amount) for c in QColor(ink).getRgb()[:3]]
+            assert all(abs(a - b) <= 2 for a, b in zip(actual, expected)), (actual, expected)
+
+        def gradient():
+            top = QColor(pixel(button, 7, 4)).lightness()
+            bottom = QColor(pixel(button, 7, button.height() - 5)).lightness()
+            return top - bottom
+
+        assert button.isEnabled()
+        check_mix(7, fill)
+        check_mix(0, edge)
+        raised = gradient()
+        assert raised > 0
+        button.setDown(True)
+        assert gradient() < 0
+        button.setDown(False)
+        assert gradient() == raised
+        button.setEnabled(False)
+        assert pixel(button) == "#f3f5f8"
+        button.setEnabled(True)
 
     first = _batch_sheet(root)
     second = _batch_sheet(root)
@@ -84,11 +109,37 @@ def _probe(root):
     assert pixel(run) == "#333e48"
     assert pixel(second._btn_run) == "#343f3c"
     assert switch_theme(app, "precision_light")
-    assert pixel(run) != "#333e48"
+    app.processEvents()
+    for sheet, ink in ((first, "#406988"), (second, "#416f62")):
+        check_raised(sheet._btn_run, ink, .15, .88)
+        check_raised(sheet._btn_preview, ink, .04, .45)
+        assert pixel(sheet._btn_cancel, 0, 10) == "#d5deea"
+        sheet.lock_editing()
+        app.processEvents()
+        assert not sheet._btn_run.isVisible() and not sheet._btn_preview.isVisible()
+        assert sheet._btn_abort.isVisible() and pixel(sheet._btn_abort, 0, 10) == "#b42335"
+        sheet.unlock_editing()
+        app.processEvents()
+        assert sheet._btn_run.isVisible() and not sheet._btn_abort.isVisible()
+    group._buttons["time"].click()
+    app.processEvents()
+    check_raised(first._btn_preview, "#416f62", .04, .45)
+    animated_tab = second._analysis_panel._method_group._buttons["time"]
+    animated_tab.setDown(True)
+    top = QColor(pixel(animated_tab, 7, 5))
+    bottom = QColor(pixel(animated_tab, 7, animated_tab.height() - 5))
+    assert top.lightness() < bottom.lightness()
+    animated_tab.setDown(False)
+    group._buttons["fft"].click()
+    app.processEvents()
     assert switch_theme(app, "graphite")
     app.processEvents()
     assert pixel(run) == "#333e48"
     assert pixel(second._btn_run) == "#343f3c"
+    assert pixel(second._btn_preview) == "#36373b"
+    animated_tab.setDown(True)
+    assert pixel(animated_tab) == "#36373b"
+    animated_tab.setDown(False)
     assert run.size() == size
     for sheet in (first, second):
         sheet.close()

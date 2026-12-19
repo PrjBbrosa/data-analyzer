@@ -838,6 +838,18 @@ def test_mf4_multirate_option_is_independent_of_file_follow(qapp, qtbot):
     assert not nav.mf4_multirate_enabled()
 
 
+def _follow_pixel(btn):
+    """Read the middle of the time page's gradient beside the glyph."""
+    image = btn.grab().toImage()
+    return image.pixelColor(round(3 * image.devicePixelRatio()), image.height() // 2)
+
+
+def _is_time_wash(color):
+    # Resting #eff3f2 and its slightly deeper hover share the green hue.
+    return (227 <= color.red() <= 241 and
+            color.green() > color.blue() > color.red())
+
+
 def test_follow_link_active_chrome_survives_hover_and_idle_stays_plain(qapp, qtbot):
     """Active follow link keeps its wash; idle never flashes a pressed wash."""
     from mf4_analyzer.ui_kit import load_stylesheet
@@ -857,21 +869,11 @@ def test_follow_link_active_chrome_survives_hover_and_idle_stays_plain(qapp, qtb
         qtbot.waitExposed(nav)
         btn = nav.btn_auto_attach
 
-        def _chrome_pixel():
-            """Sample near a corner so we read the button fill, not the glyph."""
-            image = btn.grab().toImage()
-            return image.pixelColor(2, 2)
-
-        def _is_wash(color):
-            # Accent wash is a light blue (#eef4ff / #edf5ff family). Transparent
-            # idle reads near-white / parent fill with almost no blue bias.
-            return color.blue() >= color.red() + 10 and color.green() > color.red()
-
         nav.set_follow_prefs(FollowPrefs(True, False, False))
         qapp.processEvents()
         assert btn.property("active") == "true"
-        active_idle = _chrome_pixel()
-        assert _is_wash(active_idle), (
+        active_idle = _follow_pixel(btn)
+        assert _is_time_wash(active_idle), (
             f"active follow link should keep a wash, got {active_idle.name()}"
         )
 
@@ -881,16 +883,16 @@ def test_follow_link_active_chrome_survives_hover_and_idle_stays_plain(qapp, qtb
         )
         qapp.sendEvent(btn, enter)
         qapp.processEvents()
-        active_hover = _chrome_pixel()
-        assert _is_wash(active_hover), (
+        active_hover = _follow_pixel(btn)
+        assert _is_time_wash(active_hover), (
             f"hover cleared active follow wash to {active_hover.name()}"
         )
 
         nav.set_follow_prefs(FollowPrefs(False, False, False))
         qapp.processEvents()
         assert btn.property("active") == "false"
-        idle = _chrome_pixel()
-        assert not _is_wash(idle), (
+        idle = _follow_pixel(btn)
+        assert idle.alpha() == 0, (
             f"idle follow link should be plain, got {idle.name()}"
         )
 
@@ -902,10 +904,10 @@ def test_follow_link_active_chrome_survives_hover_and_idle_stays_plain(qapp, qtb
         qapp.sendEvent(btn, press)
         btn.setDown(True)
         qapp.processEvents()
-        idle_pressed = _chrome_pixel()
+        idle_pressed = _follow_pixel(btn)
         btn.setDown(False)
         qapp.processEvents()
-        assert not _is_wash(idle_pressed), (
+        assert idle_pressed.alpha() == 0, (
             f"idle follow press flashed wash {idle_pressed.name()}"
         )
     finally:
@@ -1518,7 +1520,7 @@ def test_follow_menu_dismiss_does_not_clear_active_chrome(qapp, qtbot, monkeypat
         assert btn.property("active") == "true"
         assert not btn.isChecked()
         assert not btn.testAttribute(Qt.WA_UnderMouse)
-        assert _is_accent_wash(_chrome_pixel(btn))
+        assert _is_time_wash(_follow_pixel(btn))
         assert not btn.rect().contains(btn.mapFromGlobal(QCursor.pos()))
     finally:
         qapp.setStyleSheet(old_sheet)
