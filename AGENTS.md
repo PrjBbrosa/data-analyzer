@@ -160,6 +160,11 @@ compatibility, and applicable acceptance gates still govern the result.
 - Preserve `_ChannelKeyDict` identity semantics. Do not convert it with
   `dict(...)`, `{**mapping}`, or another display-key mapping operation that can
   collapse duplicate channel labels; use its explicit composite APIs.
+- Time panes follow the displayed View object across reorder. A retired object
+  cannot receive writes, even if its ID is reused. Transfer ownership only for
+  a partial file close that replaces a visible slot. Route shared controls
+  through `_capture_time_view`. Analysis edits may update only the intended
+  field on the last valid time focus, never its channel projection.
 - New mutable state must have one clear owner, be explicitly initialized, and
   be reset symmetrically in `clear()`, teardown, or project/view restoration.
   Required guards must not rely on a silent `getattr(..., False)` fallback.

@@ -9,7 +9,11 @@ window, because that is exactly what they exist to protect.
 
 from __future__ import annotations
 
+import weakref
+
 import pytest
+
+from mf4_analyzer.ui.view_state import ViewManager
 
 from mf4_analyzer.ui.main_window._state_holders import (
     KEEP,
@@ -130,14 +134,21 @@ def test_keep_sentinel_is_not_a_plausible_label():
 
 # -- ViewFocusState ----------------------------------------------------------
 
+def _focus_state():
+    manager = ViewManager()
+    for _ in range(5):
+        manager.new_view(activate=False)
+    return ViewFocusState(manager)
+
+
 def test_view_focus_starts_unbound():
-    state = ViewFocusState()
+    state = _focus_state()
 
     assert (state.primary, state.secondary, state.focused) == (None, None, None)
 
 
 def test_bind_without_a_partner_focuses_the_active_view():
-    state = ViewFocusState()
+    state = _focus_state()
 
     state.bind(active=2, partner=None)
 
@@ -145,7 +156,7 @@ def test_bind_without_a_partner_focuses_the_active_view():
 
 
 def test_bind_mirrors_the_split_pair():
-    state = ViewFocusState()
+    state = _focus_state()
 
     state.bind(active=0, partner=3)
 
@@ -154,7 +165,7 @@ def test_bind_mirrors_the_split_pair():
 
 def test_bind_keeps_focus_on_the_secondary_pane_when_it_is_still_bound():
     """Re-binding on an unrelated manager change must not steal focus back."""
-    state = ViewFocusState()
+    state = _focus_state()
     state.bind(active=0, partner=3)
     state.focused = 3
 
@@ -164,7 +175,7 @@ def test_bind_keeps_focus_on_the_secondary_pane_when_it_is_still_bound():
 
 
 def test_bind_recovers_focus_when_the_focused_view_leaves_the_pair():
-    state = ViewFocusState()
+    state = _focus_state()
     state.bind(active=0, partner=3)
     state.focused = 3
 
@@ -174,13 +185,45 @@ def test_bind_recovers_focus_when_the_focused_view_leaves_the_pair():
 
 
 def test_leaving_split_pulls_focus_back_to_the_active_view():
-    state = ViewFocusState()
+    state = _focus_state()
     state.bind(active=0, partner=3)
     state.focused = 3
 
     state.bind(active=0, partner=None)
 
     assert (state.secondary, state.focused) == (None, 0)
+
+
+def test_focus_resolves_current_indices_after_reorder():
+    state = _focus_state()
+    state.bind(active=0, partner=3)
+    state.focused = 3
+    state.manager.reorder(3, 0)
+    assert (state.primary, state.secondary, state.focused) == (1, 0, 0)
+
+
+def test_deleted_peer_is_unbound_then_released():
+    state = _focus_state()
+    state.bind(active=0, partner=1)
+    state.focused = 1
+    peer = weakref.ref(state.manager.get(1))
+    state.manager.delete_view(1)
+    assert state.focused is None and state.secondary is None
+    state.bind(active=0, partner=None)
+    assert peer() is None
+    assert state.focused == 0
+
+
+def test_same_id_replacement_requires_explicit_transfer():
+    state = _focus_state()
+    state.bind(active=0, partner=None)
+    old = state.manager.get(0)
+    state.manager.reset_view_to_default(0)
+    fresh = state.manager.get(0)
+    assert old.view_id == fresh.view_id
+    assert state.primary is None and state.focused is None
+    state.transfer(old, fresh)
+    assert state.primary == state.focused == 0
 
 
 # -- MainWindow compatibility shims ------------------------------------------
@@ -252,6 +295,8 @@ def test_getattr_with_a_default_still_sees_the_holder(win):
     ],
 )
 def test_view_focus_shims_round_trip(win, attr, holder_field):
+    for _ in range(4):
+        win.view_manager.new_view(activate=False)
     setattr(win, attr, 4)
     assert getattr(win._view_focus, holder_field) == 4
 

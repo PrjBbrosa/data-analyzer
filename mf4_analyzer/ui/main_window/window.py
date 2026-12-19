@@ -352,11 +352,7 @@ class MainWindow(
         self._fc = 0;
         self._active = None
         self._project_path = None
-        # Applied custom-X state and time-domain View focus each live in one
-        # named holder (spec D-E2).  Built before _init_ui() so the property
-        # shims below always have a target.
         self._custom_xaxis = CustomXAxisState()
-        self._view_focus = ViewFocusState()
         # Serializes the time render pipeline against re-entrant View
         # switches (see TimeRenderGate + ViewMixin._time_render_scope).
         self._time_render = TimeRenderGate()
@@ -690,6 +686,7 @@ class MainWindow(
         # MAX_VIEWS. ViewTabBar reads the per-manager value for ``+`` disable
         # and overflow.
         self.view_manager = ViewManager(self, max_views=TIME_DOMAIN_MAX_VIEWS)
+        self._view_focus = ViewFocusState(self.view_manager)
         self._view_bridge = view_bridge
         self.view_tabbar = self.chart_stack.attach_view_tabbar(self.view_manager)
         self._view_focus.bind(active=self.view_manager.active, partner=None)
@@ -2512,10 +2509,10 @@ class MainWindow(
         """
         canvas = self.chart_stack.focused_canvas()
         idx = self._view_index_for_canvas(canvas)
-        if idx is not None and 0 <= idx < len(self.view_manager.views):
-            state = self.view_manager.get(idx)
-            self._view_bridge.capture_controls_into(state, self, canvas)
-            state.plot_mode = mode
+        state = self._capture_time_view(canvas)
+        if state is None:
+            return
+        state.plot_mode = mode
         self._hint_focused_pane("分叠")
         self._replot_canvas_for_view(idx, canvas)
 
@@ -2682,21 +2679,21 @@ class MainWindow(
         View's own state. Guarded on ``_applying_view`` so we never write back
         into a View while one is mid-projection.
         """
-        self._overlay_primary = (fid, ch)
-        if not getattr(self, '_applying_view', False):
-            if self.chart_stack.current_mode() == 'time':
-                self._capture_focused_view()
-            else:
-                # A1: do not capture analysis-projected attached/checked/colors
-                # onto the time View. Persist only the overlay-primary pick.
-                self._capture_overlay_primary_into_focused_view()
         mode = self.chart_stack.current_mode()
-        if mode == 'fft':
-            canvas = getattr(self, 'canvas_fft', None)
-            promote = getattr(canvas, 'promote_time_entry_to_left_by_channel', None)
-            if callable(promote) and promote(fid, ch):
+        resolved = self._editable_time_focus()
+        if resolved is not None:
+            self._overlay_primary = (fid, ch)
+            if mode == "time":
+                self._capture_focused_view()
+                self._plot_time_preserving_xlim()
                 return
-        self._plot_time_preserving_xlim()
+            # The analysis navigator must never replace time attachments.
+            resolved[1].overlay_primary = self._overlay_primary
+        if mode == "fft":
+            canvas = getattr(self, "canvas_fft", None)
+            promote = getattr(canvas, "promote_time_entry_to_left_by_channel", None)
+            if callable(promote):
+                promote(fid, ch)
 
     def _safe_capture_primary_xlim(self):
         """Return ``(lo, hi)`` for the focused card's x-axis, or None.
@@ -3108,15 +3105,17 @@ class MainWindow(
         xt = int(xt)
         yt = int(yt)
         self._set_tick_density_controls_silent(xt, yt)
-        canvas = self.chart_stack.focused_canvas()
-        canvas.set_tick_density(xt, yt)
-        idx = self._view_index_for_canvas(canvas)
-        if idx is not None and 0 <= idx < len(self.view_manager.views):
-            state = self.view_manager.get(idx)
-            self._view_bridge.capture_controls_into(state, self, canvas)
-            axis_opts = dict(state.axis_opts or {})
-            axis_opts['tick_density'] = {'x': int(xt), 'y': int(yt)}
-            state.axis_opts = axis_opts
+        resolved = self._editable_time_focus()
+        if resolved is not None:
+            idx, state = resolved
+            canvas = self._canvas_for_view_index(idx)
+            if canvas is not None:
+                canvas.set_tick_density(xt, yt)
+                if self.chart_stack.current_mode() == "time":
+                    self._capture_time_view(canvas)
+                axis_opts = dict(state.axis_opts or {})
+                axis_opts["tick_density"] = {"x": xt, "y": yt}
+                state.axis_opts = axis_opts
         # M5/M11: canvas_fft (PgLineCanvas) and canvas_order
         # (PgHeatmapCanvas) are pyqtgraph widgets — no ``fig``/``draw_idle``.
         # Their set_tick_density takes the same inspector tick COUNTS the
@@ -3686,8 +3685,9 @@ class MainWindow(
                 clearer('fft_time')
         views = getattr(getattr(self, 'view_manager', None), 'views', ())
         if idx is not None and 0 <= idx < len(views):
-            state = self.view_manager.get(idx)
-            self._view_bridge.capture_controls_into(state, self, canvas)
+            state = self._capture_time_view(canvas)
+            if state is None:
+                return
             if x_source_changed:
                 # A different X source changes coordinate semantics, so a
                 # saved time/custom-channel window is not meaningful. Keep
@@ -4211,8 +4211,8 @@ class MainWindow(
             prev_groups = dict(
                 (state.axis_opts or {}).get("channel_axis_groups") or {}
             )
-            self._view_bridge.capture_canvas_ranges_into(state, focused)
-            self._view_bridge.capture_controls_into(state, self, focused)
+            if self._capture_time_view(focused, ranges=True) is None:
+                return
             new_groups = dict(
                 (state.axis_opts or {}).get("channel_axis_groups") or {}
             )
@@ -4229,18 +4229,10 @@ class MainWindow(
     def _on_time_channel_visibility_changed(self, fid, channel, visible):
         """Persist and redraw an eye toggle on the focused TimeDomain View."""
         focused = self.chart_stack.focused_canvas()
+        if self._capture_time_view(focused, ranges=True) is None:
+            return
         idx = self._view_index_for_canvas(focused)
-        if idx is None or not (0 <= idx < len(self.view_manager.views)):
-            return
-
-        state = self.view_manager.get(idx)
-        # Capture ranges before rebuilding so a hidden subplot keeps its Y
-        # window and can restore it when the eye is opened again.
-        self._view_bridge.capture_canvas_ranges_into(state, focused)
-        self._view_bridge.capture_controls_into(state, self, focused)
         self._note_user_project_mutation()
-        if self.chart_stack.current_mode() != 'time':
-            return
         rendered = self._replot_canvas_for_view(idx, focused)
         if rendered is False and visible:
             # Re-opening an eye can cross the existing overlay risk threshold.
@@ -4249,8 +4241,8 @@ class MainWindow(
             self.navigator.set_channel_visible(
                 fid, channel, False, emit=False
             )
-            self._view_bridge.capture_controls_into(state, self, focused)
-            self._replot_canvas_for_view(idx, focused)
+            if self._capture_time_view(focused) is not None:
+                self._replot_canvas_for_view(idx, focused)
 
     def _restore_checked_channels(self, checked):
         self.channel_list.set_checked_channels(checked)

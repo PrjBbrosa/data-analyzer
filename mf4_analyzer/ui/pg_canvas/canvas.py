@@ -5349,6 +5349,9 @@ class TimeDomainCanvasPG(QWidget):
             budget = max(1, int(vb.width()) - 20)
             lines = max(1, int((vb.height() - 16) / fm.height()))
             members = self._subplot_legend_members(handle)
+            # pg.TextItem derives its bounds from its child text item. Notify
+            # the scene *before* changing the child so Qt can unindex the old
+            # parent bounds. Waiting until removal leaves stale BSP entries.
             if len(members) > 1:
                 shown = len(members) if len(members) <= lines else lines - 1
                 parts = []
@@ -5362,15 +5365,19 @@ class TimeDomainCanvasPG(QWidget):
                     )
                 if shown < len(members):
                     parts.append(f'<p style="margin:0">+{len(members) - shown} 条曲线</p>')
+                item.prepareGeometryChange()
                 item.setHtml("".join(parts))
             else:
                 full = item.toolTip() or item.toPlainText()
                 item.setToolTip(full)
                 text = full if lines > 1 else full.replace("\n", " ")
-                item.setPlainText("\n".join(
+                fitted = "\n".join(
                     fm.elidedText(line, Qt.ElideMiddle, budget)
                     for line in text.splitlines()[:lines]
-                ))
+                )
+                if fitted != item.toPlainText():
+                    item.prepareGeometryChange()
+                    item.setPlainText(fitted)
 
     def _recheck_subplot_label_placement(self):
         """Place subplot Y labels either OUTSIDE (default AxisItem

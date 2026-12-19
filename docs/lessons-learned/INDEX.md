@@ -374,6 +374,8 @@ lesson by default.
 | [Pixel scrolling in nested Qt item views](qt-item-view-pixel-wheel.md) | Adding a scrollable list or table inside an Inspector or read-only dialog. | See lesson |
 | [Preserve physical coordinates when restoring linked analysis panes](analysis-linked-view-restoration.md) | Changing analysis split or comparison axis links, tab restoration, or viewport capture. | See lesson |
 | [共享取消按钮只作用于按下时显示的任务](analysis-cancel-follows-displayed-run.md) | 多窗格共用进度条、切换取消目标或作废一组排队任务。 | See lesson |
+| [Time panes follow the displayed View object](time-view-ownership-follows-object.md) | Changing time pane binding, shared control capture, file close or tab mutations. | See lesson |
+| [Notify the scene before changing a live TextItem's bounds](pg-textitem-geometry-before-edit.md) | Eliding scene-level pyqtgraph badges or diagnosing a native crash during pane repaint. | See lesson |
 
 ## Selection Rules
 

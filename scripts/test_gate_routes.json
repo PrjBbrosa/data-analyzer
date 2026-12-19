@@ -405,9 +405,17 @@
       "id": "view_switch",
       "label": "Time View switching and range restoration",
       "source_paths": [
-        "mf4_analyzer/ui/main_window/_view_mixin.py"
+        "mf4_analyzer/ui/main_window/_view_mixin.py",
+        "mf4_analyzer/ui/main_window/_state_holders.py",
+        "mf4_analyzer/ui/main_window/_channel_scope_mixin.py",
+        "mf4_analyzer/ui/view_bridge.py"
       ],
       "owner_tests": [
+        "tests/ui/test_time_view_ownership.py",
+        "tests/ui/test_time_view_random_operations.py",
+        "tests/ui/test_main_window_state_holders.py",
+        "tests/ui/test_view_channel_scope.py",
+        "tests/ui/test_view_bridge.py",
         "tests/ui/test_view_switch_integration.py",
         "tests/ui/test_view_switch_reentrancy.py",
         "tests/ui/test_section_page_transition.py",
@@ -415,6 +423,7 @@
         "tests/ui/test_overlay_primary_view_state.py"
       ],
       "boundary_tests": [
+        "tests/ui/test_time_view_capture_gate.py",
         "tests/ui/test_main_window_state_ownership.py",
         "tests/ui/test_no_lambda_signal_connections.py"
       ]
@@ -458,11 +467,14 @@
       ],
       "owner_tests": [
         "tests/ui/test_project_session.py",
+        "tests/ui/test_time_view_ownership.py",
+        "tests/ui/test_time_view_random_operations.py",
         "tests/ui/test_frf_project_compat_prompt.py",
         "tests/ui/test_multichannel_project_roundtrip.py",
         "tests/ui/test_heatmap_run_lifecycle.py"
       ],
       "boundary_tests": [
+        "tests/ui/test_time_view_capture_gate.py",
         "tests/ui/test_main_window_state_ownership.py",
         "tests/ui/test_no_lambda_signal_connections.py"
       ]
@@ -476,12 +488,15 @@
       "owner_tests": [
         "tests/ui/test_main_window_smoke.py",
         "tests/ui/test_main_window_state_holders.py",
+        "tests/ui/test_time_view_ownership.py",
+        "tests/ui/test_time_view_random_operations.py",
         "tests/ui/test_compute_progress_integration.py",
         "tests/ui/test_view_switch_reentrancy.py",
         "tests/ui/test_heatmap_run_lifecycle.py",
         "tests/ui/test_frf_multichannel.py"
       ],
       "boundary_tests": [
+        "tests/ui/test_time_view_capture_gate.py",
         "tests/ui/test_main_window_state_ownership.py",
         "tests/ui/test_no_lambda_signal_connections.py",
         "tests/ui/test_import_boundaries.py"
@@ -770,7 +785,8 @@
         "tests/ui/test_pg_quality_backstop.py",
         "tests/ui/test_pg_remarks.py",
         "tests/ui/test_pg_timedomain_canvas.py",
-        "tests/ui/test_pg_timedomain_remarks.py"
+        "tests/ui/test_pg_timedomain_remarks.py",
+        "tests/ui/test_time_subplot_viewport.py"
       ],
       "boundary_tests": [
         "tests/ui/test_pg_canvas_backref_invariants.py"

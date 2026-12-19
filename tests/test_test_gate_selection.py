@@ -665,6 +665,22 @@ def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypat
         if source.endswith("line_canvas.py"):
             assert "tests/ui/test_pg_canvas_backref_invariants.py" in report.selected
 
+    for source in (
+        "mf4_analyzer/ui/main_window/_view_mixin.py",
+        "mf4_analyzer/ui/main_window/_project_io_mixin.py",
+        "mf4_analyzer/ui/main_window/window.py",
+        "mf4_analyzer/ui/main_window/_state_holders.py",
+        "mf4_analyzer/ui/main_window/_channel_scope_mixin.py",
+        "mf4_analyzer/ui/view_bridge.py",
+    ):
+        report = select_gate([FileChange(source, "modify")], repo_root=REPO_ROOT)
+        assert report.coverage_sufficient, source
+        assert {
+            "tests/ui/test_time_view_ownership.py",
+            "tests/ui/test_time_view_random_operations.py",
+            "tests/ui/test_time_view_capture_gate.py",
+        } <= set(report.selected), source
+
 
 def test_broad_io_fallback_is_a_suggestion_not_sufficient_coverage():
     report = select_gate([FileChange("mf4_analyzer/io/future_reader.py", "add")], repo_root=REPO_ROOT)

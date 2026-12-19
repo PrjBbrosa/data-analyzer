@@ -58,6 +58,8 @@ class ViewMixin:
     through the MRO via ``self.``.
     """
 
+    _applying_view = False
+
     # -- render re-entrancy gate ------------------------------------------
     #
     # A time render is NOT atomic: `_begin_compute_progress` pumps the Qt
@@ -544,48 +546,41 @@ class ViewMixin:
             return
         self._view_bridge.capture_canvas_ranges_into(self.view_manager.get(idx), canvas)
 
-    def _capture_focused_view(self):
-        # Time-domain View capture only — analysis modes project a different
-        # attachment set onto the navigator; writing that back would corrupt
-        # Time View attached/checked/colors (A1). Symmetric with the analysis
-        # capture guard that already keys off current_mode.
-        if self.chart_stack.current_mode() != 'time':
-            return
-        # Mid-render the screen is a MIXTURE: the navigator already holds the
-        # incoming View's channels while the canvas still shows the outgoing
-        # frame (or a half-built one). Capturing that writes another View's
-        # channels/xlim into whichever View currently owns the focus — the
-        # "View 2 变成 View 3 的内容" / blank-chart corruption. Same reasoning as
-        # the `_applying_view` guard on `_capture_canvas_ranges_for_bound_view`;
-        # every caller here is a user intent that re-runs on its own later.
-        if self._time_render_busy() or getattr(self, '_applying_view', False):
-            return
-        idx = self._focused_view_idx
-        if idx is None or not (0 <= idx < len(self.view_manager.views)):
-            return
-        canvas = self._canvas_for_view_index(idx) or self.canvas_time
-        state = self.view_manager.get(idx)
-        self._view_bridge.capture_controls_into(state, self, canvas)
-        self._view_bridge.capture_canvas_ranges_into(state, canvas)
+    def _capture_time_view(self, canvas, *, controls=True, ranges=False, into=None):
+        """Capture only a stable time projection into its owner or a copy.
 
-    def _capture_overlay_primary_into_focused_view(self):
-        """Persist ``_overlay_primary`` without capturing navigator scope (A1).
-
-        ``设为左轴`` is a time-View field. In analysis mode the navigator
-        shows a different attachment set, so full ``_capture_focused_view``
-        must stay gated off; this writes only the pick onto the focused
-        time View so a later projection / save does not revert it.
+        During a render the navigator and canvas can describe different Views.
+        Outside time the navigator belongs to the analysis section instead.
         """
-        if getattr(self, '_applying_view', False):
-            return
+        if (
+            canvas is None or self.chart_stack.current_mode() != "time"
+            or self._applying_view or self._time_render_busy()
+        ):
+            return None
+        idx = self._view_index_for_canvas(canvas)
+        if idx is None:
+            return None
+        state = self.view_manager.get(idx) if into is None else into
+        # Capture before the eye toggle replaces hidden_channels, so a
+        # previously hidden subplot can recover its saved Y window.
+        if ranges:
+            self._view_bridge.capture_canvas_ranges_into(state, canvas)
+        if controls:
+            self._view_bridge.capture_controls_into(state, self, canvas)
+        return state
+
+    def _capture_focused_view(self):
+        # The chart stack already reports the incoming focus when a user
+        # clicks the other pane. Capture the leaving projection by its owner.
         idx = self._focused_view_idx
-        if idx is None or not (0 <= idx < len(self.view_manager.views)):
-            idx = self.view_manager.active
-        if idx is None or not (0 <= idx < len(self.view_manager.views)):
-            return
-        self.view_manager.get(idx).overlay_primary = getattr(
-            self, "_overlay_primary", None,
-        )
+        if idx is not None:
+            self._capture_time_view(self._canvas_for_view_index(idx), ranges=True)
+
+    def _editable_time_focus(self):
+        """Resolve the last time focus even when analysis hides the split."""
+        if self._applying_view or self._time_render_busy():
+            return None
+        return self._focused_time_view_state()
 
     def _project_view_controls(self, idx):
         if idx is None or not (0 <= idx < len(self.view_manager.views)):
@@ -882,6 +877,15 @@ class ViewMixin:
                 self._project_view_controls(idx)
 
     def _on_view_split(self, other_idx):
+        # Moving a tab can renumber the same pair. A removed peer must
+        # still exit split even when there is no subsequent active_changed.
+        manager = self.view_manager
+        if (
+            other_idx is not None and 0 <= other_idx < len(manager.views)
+            and self._view_focus.owner("primary") is manager.get(manager.active)
+            and self._view_focus.owner("secondary") is manager.get(other_idx)
+        ):
+            return
         self._capture_focused_view()
         # Splitting re-renders the already active primary View before drawing
         # its partner. Canvas.clear() legitimately emits an empty cursor
@@ -1653,7 +1657,8 @@ class ViewMixin:
     def _capture_range_change_into_view(self, state, canvas):
         prev_axis_opts = state.axis_opts or {}
         prev_x_axis = prev_axis_opts.get('x_axis') or self._applied_xaxis_opts()
-        self._view_bridge.capture_controls_into(state, self, canvas)
+        if self._capture_time_view(canvas) is not state:
+            return
         axis_opts = dict(state.axis_opts or {})
         axis_opts['x_axis'] = prev_x_axis
         state.axis_opts = axis_opts
@@ -1671,10 +1676,8 @@ class ViewMixin:
         new layout's extent still overlaps it."""
         canvas = self.chart_stack.secondary_canvas()
         idx = self._view_index_for_canvas(canvas)
-        if idx is not None and 0 <= idx < len(self.view_manager.views):
-            state = self.view_manager.get(idx)
-            self._view_bridge.capture_controls_into(state, self, canvas)
-        self._replot_canvas_for_view(idx, canvas)
+        if self._capture_time_view(canvas) is not None:
+            self._replot_canvas_for_view(idx, canvas)
 
     def _replot_canvas_for_view(self, idx, canvas, *, preserve_xlim=True):
         if idx is None or canvas is None:

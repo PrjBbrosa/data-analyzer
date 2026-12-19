@@ -429,13 +429,9 @@ class ProjectIOMixin:
         if not isinstance(idx, int) or not (0 <= idx < len(views)):
             return None
         snapshot = deepcopy(self.view_manager.get(idx))
-        if self.chart_stack.current_mode() != "time":
-            return snapshot
-        if self._time_render_busy() or getattr(self, "_applying_view", False):
-            return snapshot
-        canvas = self._canvas_for_view_index(idx) or self.canvas_time
-        self._view_bridge.capture_controls_into(snapshot, self, canvas)
-        self._view_bridge.capture_canvas_ranges_into(snapshot, canvas)
+        self._capture_time_view(
+            self._canvas_for_view_index(idx), ranges=True, into=snapshot,
+        )
         return snapshot
 
     def _project_session_display_name(self):

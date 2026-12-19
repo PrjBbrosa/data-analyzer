@@ -16,9 +16,12 @@ time-domain plotting, which spec D-E3 puts out of scope for this package.
 from __future__ import annotations
 
 from dataclasses import astuple, dataclass, field, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..time_xaxis import EXACT_SOURCE, CustomXAxisSpec
+
+if TYPE_CHECKING:
+    from ..view_state import ViewManager, ViewState
 
 # Distinguishes "leave the label alone" from "set the label to None", which are
 # different operations at the call sites (mirrors _sentinel._INSPECTOR_TIME_RANGE).
@@ -69,18 +72,14 @@ class CustomXAxisState:
 
 @dataclass
 class ViewFocusState:
-    """Which time-domain Views are bound to the two panes, and which has focus.
+    """Keep the displayed objects while the manager mutates its tab order.
 
-    ``primary`` / ``secondary`` mirror ``view_manager.active`` /
-    ``view_manager.split_with``; they are re-derived by :meth:`bind` whenever
-    the manager changes.  ``focused`` is the one piece that is *not* derivable
-    -- it records which of the two bound panes the user last selected -- and it
-    is constrained to stay on a bound pane.
+    A fresh empty slot can retain a removed View's ID. Only the very same
+    object still in the manager may accept writes from the old canvas.
     """
 
-    primary: int | None = None
-    secondary: int | None = None
-    focused: int | None = None
+    manager: ViewManager
+    _owners: dict[str, ViewState | None] = field(default_factory=dict, init=False)
     # Session-only. Reopening a saved project can reuse all its View ids.
     _subplot_anchors: dict[str, tuple[Any, Any]] = field(default_factory=dict, repr=False)
 
@@ -100,17 +99,59 @@ class ViewFocusState:
             if live.get(key) is not owner:
                 del self._subplot_anchors[key]
 
-    def bind(self, *, active: int | None, partner: int | None) -> None:
-        """Mirror the manager's active/split pair, keeping focus on a bound pane.
+    def owner(self, role: str) -> ViewState | None:
+        """Raw pane binding, including a retired object until the next bind."""
+        return self._owners.get(role)
 
-        Focus is preserved across a re-bind when it still points at one of the
-        two panes; otherwise it falls back to the active View, so focus can
-        never strand on a pane that is no longer displayed.
-        """
+    def _index(self, role: str) -> int | None:
+        state = self.owner(role)
+        if state is None:
+            return None
+        idx = self.manager._index_of_state(state)
+        return idx if idx >= 0 else None
+
+    def _set(self, role: str, idx: int | None) -> None:
+        self._owners[role] = (
+            self.manager.get(idx)
+            if idx is not None and 0 <= idx < len(self.manager.views) else None
+        )
+
+    @property
+    def primary(self) -> int | None:
+        return self._index("primary")
+
+    @primary.setter
+    def primary(self, idx):
+        self._set("primary", idx)
+
+    @property
+    def secondary(self) -> int | None:
+        return self._index("secondary")
+
+    @secondary.setter
+    def secondary(self, idx):
+        self._set("secondary", idx)
+
+    @property
+    def focused(self) -> int | None:
+        return self._index("focused")
+
+    @focused.setter
+    def focused(self, idx):
+        self._set("focused", idx)
+
+    def bind(self, *, active: int | None, partner: int | None) -> None:
         self.primary = active
         self.secondary = partner
-        if partner is None or self.focused not in (active, partner):
+        # Keep focus on the secondary only if that exact object survives.
+        if partner is None or self.owner("focused") is not self.owner("secondary"):
             self.focused = active
+
+    def transfer(self, old: ViewState, new: ViewState) -> None:
+        """Partial source close keeps the pane but replaces its contents."""
+        for role, state in self._owners.items():
+            if state is old:
+                self._owners[role] = new
 
 
 @dataclass

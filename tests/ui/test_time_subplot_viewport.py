@@ -185,6 +185,41 @@ def test_painted_fixed_band_tracks_native_title_and_never_repaints_hidden_row(ca
             assert 1 <= sum(n > 620*dpr for n in borders) <= ceil(dpr)
 
 
+@pytest.mark.parametrize("shared", [False, True], ids=["plain", "shared"])
+def test_badge_elision_notifies_scene_with_old_bounds(canvas, monkeypatch, shared):
+    rows = [row("[source] signal amplitude", axis_group=1), row("reference")]
+    if shared:
+        rows.insert(1, row("another long signal", axis_group=1))
+    canvas.plot_channels(rows, mode="subplot")
+    badge = canvas._inside_label_items[0]
+    box = canvas.axes_list[0].view_box
+    assert badge.scene() is box.scene()
+    old_bounds = badge.boundingRect()
+    box.resize(110, box.height())
+    assert old_bounds.width() > box.width()
+
+    prepared = []
+    prepare = badge.prepareGeometryChange
+
+    def record_bounds():
+        prepared.append(badge.boundingRect())
+        prepare()
+
+    monkeypatch.setattr(badge, "prepareGeometryChange", record_bounds)
+    setter = "setHtml" if shared else "setPlainText"
+    write = getattr(badge.textItem, setter)
+
+    def checked_write(text):
+        # Fail before the child can invalidate its parent's scene index.
+        assert prepared == [old_bounds]
+        write(text)
+
+    monkeypatch.setattr(badge.textItem, setter, checked_write)
+    canvas._fit_subplot_badges()
+    assert badge.boundingRect().width() < old_bounds.width()
+    assert "signal amplitude" in badge.toolTip()
+
+
 def test_hidden_first_show_title_resize_and_long_group_legends(qapp, qtbot):
     chart = TimeDomainCanvasPG()
     qtbot.addWidget(chart)
