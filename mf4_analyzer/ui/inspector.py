@@ -308,9 +308,15 @@ class Inspector(QWidget):
         """Name the projected View in the existing source-group heading."""
         title, base = self._analysis_target_titles[section]
         target = f"{view_name} · 窗格 {int(pane_index) + 1}"
-        # Reserve room for the FRF SISO badge; full names stay in the tooltip.
-        display = title.fontMetrics().elidedText(target, Qt.ElideMiddle, 190)
-        title.setText(f"{base}\n{display}")
+        if section in ("fft_time", "order"):
+            ctx = self.fft_time_ctx if section == "fft_time" else self.order_ctx
+            # Only the View name may shrink. Keep the focused pane visible.
+            ctx.target_view.setText(" ".join(str(view_name).splitlines()))
+            ctx.target_pane.setText(f"· 窗格 {int(pane_index) + 1}")
+        else:
+            # Reserve room for the FRF SISO badge.
+            display = title.fontMetrics().elidedText(target, Qt.ElideMiddle, 190)
+            title.setText(f"{base}\n{display}")
         title.setToolTip(target)
         title.setAccessibleName(f"{base} · {target}")
         if section == self._current_mode:

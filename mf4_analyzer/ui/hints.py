@@ -874,6 +874,14 @@ _HINTS = (
         dwell_ms=8000,
     ),
     Hint(
+        id="heatmap.selection_preview",
+        text="已选通道可滚动，点行定位到核对清单",
+        surface="context",
+        modes=frozenset({"fft_time", "order"}),
+        priority=70,
+        dwell_ms=8000,
+    ),
+    Hint(
         id="heatmap.multichannel_existing",
         text="右键 View 标签，按各页设置批量重算",
         surface="context",
@@ -1262,7 +1270,7 @@ _HINTS = (
     ),
     Hint(
         id="analysis.cross_view_compare",
-        text="标签切页，图面聚焦；半色记并排",
+        text="半色表示并排，展开跟随焦点",
         surface="discovery",
         modes=frozenset({"fft", "fft_time", "frf", "order"}),
         priority=56,

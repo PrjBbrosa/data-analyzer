@@ -1098,6 +1098,7 @@ class AnalysisMixin:
         ensure = getattr(self.chart_stack, "ensure_analysis_page_ready", None)
         if callable(ensure):
             ensure(section)
+        comp.unlink(section)
         self._align_host_panes(section, host)
         page = self._analysis_page(section)
         page.show_comparison_peer(host.view_id, peer.view_id, len(peer.panes))
@@ -1126,11 +1127,13 @@ class AnalysisMixin:
                 # before painting cached data, just like a normal View restore;
                 # an existing canvas keeps any not-yet-captured live edits.
                 self._rebind_pane_overlay(canvas, peer.panes[pane_idx])
-        page.set_linked(bool((host.compare or {}).get("x_linked", True)))
+        # A newly bound pane must finish painting its own result before it
+        # can participate in two-way range propagation.
+        page.set_linked(False)
         page.set_levels_locked(bool((host.compare or {}).get("levels_locked", True)))
         peer_host = getattr(page, "_peer_host", None)
         if peer_host is not None:
-            peer_host.set_linked(bool((peer.compare or {}).get("x_linked", True)))
+            peer_host.set_linked(False)
             peer_host.set_levels_locked(
                 bool((peer.compare or {}).get("levels_locked", True))
             )
@@ -1139,18 +1142,6 @@ class AnalysisMixin:
         pane = min(int(focus[1]), len(focus_state.panes) - 1)
         comp.focus(section, focus_state.view_id, pane)
         self._project_comparison_focus(section, focus_state, pane)
-        if comp.axis_linked(section):
-            self._link_comparison_cameras(section)
-        else:
-            comp.unlink(section)
-        if comp.levels_locked(section):
-            self._link_comparison_levels(section)
-        sync_display = getattr(page, "sync_comparison_display_buttons", None)
-        if callable(sync_display):
-            sync_display(
-                axis_linked=comp.axis_linked(section),
-                levels_locked=comp.levels_locked(section),
-            )
         coordinator = self._heatmap_color_coordinator(section)
         transaction = coordinator.transaction(section) if coordinator else nullcontext()
         rendered = {str(item) for item in already_rendered}
@@ -1159,6 +1150,18 @@ class AnalysisMixin:
                 self._render_comparison_view(section, host)
             if str(peer.view_id) not in rendered:
                 self._render_comparison_view(section, peer)
+
+        self._restore_comparison_pane_links(section)
+        if comp.axis_linked(section):
+            self._link_comparison_cameras(section)
+        elif comp.levels_locked(section):
+            self._connect_comparison_level_signals(section)
+        sync_display = getattr(page, "sync_comparison_display_buttons", None)
+        if callable(sync_display):
+            sync_display(
+                axis_linked=comp.axis_linked(section),
+                levels_locked=comp.levels_locked(section),
+            )
 
     def _align_host_panes(self, section, state) -> None:
         page = self._analysis_page(section)
@@ -1200,15 +1203,19 @@ class AnalysisMixin:
         canvas._comparison_peer_wired = True
 
     def _on_bound_viewport_intent(self, section, action="user", axes=("x", "y")):
+        if self._applying_analysis_view or not self._comparison_routes(section):
+            return
         target = self._target_from_sender(section)
-        if target is None:
+        if target is None or not self.sender().has_result():
             return
         state = self._analysis_state_by_id(section, target.view_id)
-        if state is None:
+        if state is None or not 0 <= target.pane_index < len(state.panes):
             return
         self._commit_analysis_pane_viewport(
             section, state, target.pane_index, action, axes,
         )
+        if self._project_dirty is not None:
+            self._project_dirty.mark_user_mutation()
 
     def _on_bound_levels(self, section, lo, hi):
         if self._applying_analysis_view:
@@ -1248,6 +1255,7 @@ class AnalysisMixin:
         self._note_comparison_mutation(section, before)
         if on:
             return self._link_comparison_cameras(section)
+        self._restore_comparison_pane_links(section)
         if comp.levels_locked(section):
             self._connect_comparison_level_signals(section)
         return True
@@ -1342,38 +1350,62 @@ class AnalysisMixin:
             return "色阶参考不同。请选择物理量、单位和参考值一致的通道。"
         return ""
 
+    def _restore_comparison_pane_links(self, section):
+        """Restore the two independent local switches after removing cross-links."""
+        page = self._analysis_page(section)
+        pair = self._comparison().displayed(section)
+        for region, view_id in zip((page, page._peer_host), pair):
+            state = self._analysis_state_by_id(section, view_id)
+            if region is not None and state is not None:
+                region.set_linked(bool(state.compare.get("x_linked", True)))
+
+    def _comparison_axis_groups(self, section):
+        """Return connected (state, index) groups for a mounted cross-link."""
+        comp = self._comparison()
+        if comp is None or not comp.axis_linked(section):
+            return ()
+        host, peer = (self._analysis_state_by_id(section, vid)
+                      for vid in comp.displayed(section))
+        if host is None or peer is None:
+            return ()
+        left = [(host, i) for i in range(len(host.panes))]
+        right = [(peer, i) for i in range(len(peer.panes))]
+        # At most two panes per View. Either local edge joins the two
+        # matching pairs, including the extra pane in a 1+2 comparison.
+        if ((len(left) > 1 and host.compare.get("x_linked", True))
+                or (len(right) > 1 and peer.compare.get("x_linked", True))):
+            return (left + right,)
+        return tuple(zip(left, right))
+
     def _link_comparison_cameras(self, section) -> bool:
-        from ..analysis_section_page import _primary_vb
+        from ..analysis_section_page import _link_canvases, _primary_vb
 
         comp = self._comparison()
-        pair = comp.displayed(section) if comp is not None else None
-        if pair is None:
+        if comp is None or not comp.is_open(section):
             return False
         if not self._comparison_axes_compatible(section):
             comp.set_axis_linked(section, False)
-            comp.unlink(section)
+            self._restore_comparison_pane_links(section)
             return False
         comp.unlink(section)
-        host = self._analysis_state_by_id(section, pair[0])
-        peer = self._analysis_state_by_id(section, pair[1])
-        if host is None or peer is None:
-            return False
         linked = False
-        count = min(len(host.panes), len(peer.panes))
-        for pane_idx in range(count):
-            left = comp.canvas_for(section, host.view_id, pane_idx)
-            right = comp.canvas_for(section, peer.view_id, pane_idx)
-            if left is None or right is None:
+        for group in self._comparison_axis_groups(section):
+            canvases = [comp.canvas_for(section, state.view_id, idx)
+                        for state, idx in group]
+            canvases = [c for c in canvases if c is not None and _primary_vb(c) is not None]
+            if len(canvases) < 2:
                 continue
-            vb0 = _primary_vb(left)
-            vb1 = _primary_vb(right)
-            if vb0 is None or vb1 is None:
-                continue
-            vb1.setXLink(vb0)
-            comp.add_unlink(section, partial(_clear_viewbox_link, vb1))
-            if section in {"fft_time", "order"} and hasattr(left, "_img") and hasattr(right, "_img"):
-                vb1.setYLink(vb0)
-            linked = True
+            # pg supports one upstream link per axis. Use one hub per
+            # connected group so no switch can displace a second edge.
+            source = next((c for c in canvases if c.has_result()), canvases[0])
+            for canvas in canvases:
+                _clear_viewbox_link(_primary_vb(canvas))
+            for canvas in canvases:
+                if canvas is source:
+                    continue
+                _link_canvases(source, canvas, True)
+                comp.add_unlink(section, partial(_clear_viewbox_link, _primary_vb(canvas)))
+                linked = True
         if comp.levels_locked(section):
             self._connect_comparison_level_signals(section)
         return linked
@@ -1388,48 +1420,42 @@ class AnalysisMixin:
         comp.unlink(section)
         self._connect_comparison_level_signals(section)
 
+    def _comparison_heatmap_canvases(self, section, comp):
+        # The color lock includes every pane, even on a 1+2 or 2+1 page.
+        for view_id in comp.displayed(section) or ():
+            state = self._analysis_state_by_id(section, view_id)
+            if state is None:
+                continue
+            for pane_idx in range(len(state.panes)):
+                canvas = comp.canvas_for(section, view_id, pane_idx)
+                if canvas is not None:
+                    yield canvas
+
     def _connect_comparison_level_signals(self, section) -> None:
         comp = self._comparison()
-        pair = comp.displayed(section) if comp is not None else None
-        if pair is None or section not in {"fft_time", "order"}:
-            return
-        host = self._analysis_state_by_id(section, pair[0])
-        peer = self._analysis_state_by_id(section, pair[1])
-        if host is None or peer is None:
+        if comp is None or section not in {"fft_time", "order"}:
             return
         slot = partial(self._on_comparison_levels_propagated, section)
-        count = min(len(host.panes), len(peer.panes))
-        for pane_idx in range(count):
-            for view_id in (host.view_id, peer.view_id):
-                canvas = comp.canvas_for(section, view_id, pane_idx)
-                signal = getattr(canvas, "levels_changed", None) if canvas is not None else None
-                if signal is None or not hasattr(canvas, "_img"):
-                    continue
-                signal.connect(slot)
-                comp.add_unlink(
-                    section, partial(_disconnect_signal, signal, slot),
-                )
+        for canvas in self._comparison_heatmap_canvases(section, comp):
+            signal = canvas.levels_changed
+            signal.connect(slot)
+            comp.add_unlink(section, partial(_disconnect_signal, signal, slot))
 
     def _on_comparison_levels_propagated(self, section, lo, hi):
         self._validate_comparison_links(section)
         comp = self._comparison()
         if comp is None or comp.propagating_levels or not comp.levels_locked(section):
             return
-        pair = comp.displayed(section)
-        if pair is None:
+        # Release is already committed and projected by the color coordinator.
+        # Do not reset the active handle's drag origin or the double-click baseline.
+        source = self.sender()
+        if self._target_from_sender(section, source) is None or not source._cbar_drag_open:
             return
         comp.propagating_levels = True
         try:
-            for view_id in pair:
-                state = self._analysis_state_by_id(section, view_id)
-                if state is None:
-                    continue
-                for pane_idx in range(len(state.panes)):
-                    canvas = comp.canvas_for(section, view_id, pane_idx)
-                    img = getattr(canvas, "_img", None) if canvas is not None else None
-                    if img is None:
-                        continue
-                    img.setLevels((float(lo), float(hi)))
+            for canvas in self._comparison_heatmap_canvases(section, comp):
+                if canvas is not source and canvas.has_result():
+                    canvas.project_color_levels(False, lo, hi)
         finally:
             comp.propagating_levels = False
 
@@ -1737,10 +1763,6 @@ class AnalysisMixin:
         self._commit_analysis_pane_viewport(section, state, pane_idx, action, axes)
         if self._project_dirty is not None:
             self._project_dirty.mark_user_mutation()
-        page = self._analysis_page(section)
-        sibling = 1 - int(pane_idx)
-        if "x" in axes and state.compare.get("x_linked", True) and sibling < page.pane_count() and sibling < len(state.panes):
-            self._commit_analysis_pane_viewport(section, state, sibling, action, ("x",))
 
     def _commit_analysis_pane_viewport(self, section, state, pane_idx, action=None, axes=("x", "y")):
         if pane_idx >= len(state.panes):
@@ -1751,12 +1773,30 @@ class AnalysisMixin:
         captured = canvas.capture_xy_viewport()
         if captured is None:
             return
-        pane = state.panes[pane_idx]
-        for axis, limits in zip(("x", "y"), captured):
-            if axis in axes:
-                setattr(pane, axis + "lim", limits)
-                if action is not None:
-                    pane.viewport_origin[axis] = action
+        # A gesture on any linked pane changes the visible range of the
+        # whole group. Plain capture, in contrast, records only this pane.
+        targets = [(state, pane_idx)]
+        if action is not None:
+            groups = self._comparison_axis_groups(section)
+            if groups:
+                for group in groups:
+                    if any(owner is state and idx == pane_idx for owner, idx in group):
+                        targets = group
+                        break
+            elif len(state.panes) == 2 and state.compare.get("x_linked", True):
+                targets.append((state, 1 - pane_idx))
+        for owner, idx in targets:
+            own = owner is state and idx == pane_idx
+            if not own:
+                other = self._canvas_for_view_pane(section, owner, idx)
+                if other is None or not other.has_result():
+                    continue
+            pane = owner.panes[idx]
+            for axis, limits in zip(("x", "y"), captured):
+                if axis in axes and (own or axis == "x" or section in {"fft_time", "order"}):
+                    setattr(pane, axis + "lim", limits)
+                    if action is not None:
+                        pane.viewport_origin[axis] = action
 
     def _capture_analysis_xy_viewports(self, section, state):
         if section in {"fft", "fft_time", "order"}:
@@ -1850,6 +1890,15 @@ class AnalysisMixin:
             routed_pane = self._dispatch_focus_index(section, state)
         if section == 'frf':
             self._capture_frf_canvas_ranges(state)
+            # FRF records physical Hz on capture, without viewport intents.
+            # A peer gesture has also moved the host's live frequency axis.
+            for group in self._comparison_axis_groups(section):
+                for owner, idx in group:
+                    if owner is state:
+                        continue
+                    canvas = self._canvas_for_view_pane(section, owner, idx)
+                    if canvas is not None and canvas.has_result():
+                        owner.panes[idx].xlim = canvas.get_xlim()
         elif section in {'fft', 'fft_time', 'order'}:
             self._capture_analysis_xy_viewports(section, state)
         # The shared range widgets only represent the visible section.  Saving
@@ -2332,16 +2381,13 @@ class AnalysisMixin:
                 self._connect_new_pane(section, page)
             elif len(state.panes) == 1 and page.pane_count() == 2:
                 page.exit_split()
-            # 2. Compare options (state is the source of truth; enter_split
-            #    above may have emitted a non-edge link_toggled — we ignore
-            #    that signal entirely and drive set_linked from state here).
-            #    V8 closes the loop: set_levels_locked is now also state-driven,
-            #    and the toggle buttons are re-seeded from state.compare (under
-            #    _applying_analysis_view, so the resulting button edges do not
-            #    write back onto the state we just read).
+            # Keep the controls at their intended state while each pane
+            # restores independently. Reconnect only after cache projection.
             x_linked = bool(state.compare.get('x_linked', True))
             levels_locked = bool(state.compare.get('levels_locked', True))
-            page.set_linked(x_linked)
+            if comp is not None and comp.is_open(section):
+                comp.unlink(section)
+            page.set_linked(False)
             page.set_levels_locked(levels_locked)
             page.sync_compare_buttons(
                 x_linked=x_linked, levels_locked=levels_locked)
@@ -2390,6 +2436,7 @@ class AnalysisMixin:
             self._sync_section_effective_facts(section, state)
         else:
             self._request_analysis_page_transition_ready(section, state)
+        page.set_linked(x_linked)
         self._restore_remembered_comparison(
             section, state, already_rendered=rendered_ids,
         )
@@ -2474,6 +2521,9 @@ class AnalysisMixin:
         mgr = self.analysis_managers[section]
         state = self._analysis_state_for_dispatch(section)
         state.compare[key] = bool(on)
+        comp = self._comparison()
+        if key == "x_linked" and comp is not None and comp.axis_linked(section):
+            self._link_comparison_cameras(section)
         if key == "levels_locked":
             self._settle_heatmap_color(section)
         holder = getattr(self, "_project_dirty", None)

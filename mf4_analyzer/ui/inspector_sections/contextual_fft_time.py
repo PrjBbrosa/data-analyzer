@@ -44,7 +44,6 @@ from ._helpers import (
     _enforce_label_widths,
     _fit_field,
     _make_axis_settings_group,
-    _make_group_header,
     _make_params_card,
     _no_buttons,
     apply_db_reference_partial,
@@ -143,7 +142,6 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         # 2026-06-13 split: sig_card carries its own 10px inner padding.
         sig_lay.setContentsMargins(10, 8, 10, 10)
         sig_lay.setSpacing(4)
-        sig_lay.addWidget(_make_group_header("分析信号 + 时间"))
         fl = QFormLayout()
         _configure_form(fl)
         # Compatibility adapter for the committed source only.
@@ -229,7 +227,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         # which did not match the actual plot and is the user-reported bug.
         # Default y_max=0.0 means "use Nyquist" — main_window's existing
         # spin_freq_max==0.0 sentinel survives unchanged via Y aliases.
-        # Default z range is -70..-20 dB per the requested first-open UI state.
+        # Keep the manual dB bounds available when auto color is turned off.
         axis_g = _make_axis_settings_group(
             self,
             x_label="时间 (X):", x_unit='s',
@@ -237,7 +235,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
             y_label="频率 (Y):", y_unit='Hz',
             y_default_min=0.0, y_default_max=0.0,
             z_default_floor=-70.0, z_default_ceiling=-20.0,
-            z_default_auto=False,
+            z_default_auto=True,
             x_default_auto=True,
             y_default_auto=True,
             x_auto_summary="全时段",

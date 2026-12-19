@@ -115,6 +115,53 @@ def test_filter_preserves_checked_channels_and_clear_does_not_submit(win, qtbot)
     assert manager.views == [host] and not win._analysis_jobs.is_busy("fft_time")
 
 
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_scrolled_selection_opens_matching_source_and_preserves_draft(win, qtbot, section):
+    from dataclasses import replace
+
+    from mf4_analyzer.ui.dialogs.heatmap_targets import HeatmapSelectionDialog
+    from tests._helpers import multichannel_fixtures as fx
+
+    signals = fx.two_rate_acc_sources()
+    first = signals["src_a"]
+    names = ["Acc_X", *(f"Motor_{i}" for i in range(6))]
+    fx.register_series_file(win, "src_a", [replace(first, name=name) for name in names])
+    fx.register_series_file(win, "src_b", [signals["src_b"]])
+    win.toolbar._set_mode(section)
+    win.chart_stack.ensure_analysis_page_ready(section)
+    manager = win.analysis_managers[section]
+    host = manager.get(manager.active)
+    host.attached_file_ids = ["src_a", "src_b"]
+    win._refresh_analysis_candidates(section)
+    _tree(win, section)
+    keys = [("src_a", name) for name in names] + [("src_b", "Acc_X")]
+    ctx = win._analysis_ctx(section)
+    win.show()
+    qtbot.waitExposed(win)
+    _check(win, keys)
+    selected = _checked(win)
+    assert selected == keys
+    preview = ctx.selection_preview
+    qtbot.waitUntil(lambda: preview.verticalScrollBar().maximum() > 0)
+    bar = preview.verticalScrollBar()
+    bar.setValue(bar.maximum())
+    win.channel_list.search.setText("Motor")
+    assert [i for i, row in enumerate(ctx._selection_rows) if row.filtered_out] == [0, 7]
+    assert "筛选外 2" in ctx.selection_summary.accessibleName()
+    assert bar.value() == bar.maximum() > 0
+    rect = preview.visualItemRect(preview.item(7))
+    qtbot.mouseClick(preview.viewport(), Qt.LeftButton, pos=rect.center())
+    dialog = ctx.findChild(HeatmapSelectionDialog)
+    assert dialog.isVisible()
+    assert dialog.table.currentRow() == 7
+    assert "src_b" in dialog.table.item(7, 0).toolTip()
+    qtbot.keyClick(dialog, Qt.Key_Escape)
+    qtbot.waitUntil(lambda: not ctx.findChildren(HeatmapSelectionDialog))
+    assert bar.value() == bar.maximum() > 0
+    assert _checked(win) == selected and manager.views == [host]
+    assert not host.panes[0].sources and not win._analysis_jobs.is_busy(section)
+
+
 def test_primary_creates_views_status_is_on_demand(win, qtbot):
     manager, host = _register_tf_sources(win)
     _tree(win)

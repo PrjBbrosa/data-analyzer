@@ -23,6 +23,7 @@ import numpy as np
 from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -57,6 +58,9 @@ _NARROW_PANE_REGION_PX = 420
 # Each cross-view region keeps a usable width. The single-view splitter
 # does not take this minimum, so in-view alignment stays unchanged.
 _COMPARISON_REGION_MIN_PX = 180
+# Axes, colorbar and slice readout consume up to ~160 logical px at the
+# standard font size. Leave the reduced heatmap at least 120 px of plot.
+_HEATMAP_REGION_PX = 300
 
 
 class AnalysisPageReadiness:
@@ -142,8 +146,15 @@ def _link_canvases(canvas_a, canvas_b, linked):
     if vb0 is None or vb1 is None:
         return
     if linked:
+        heatmaps = hasattr(canvas_a, "_img") and hasattr(canvas_b, "_img")
+        if not canvas_a.has_result() and canvas_b.has_result():
+            # An empty first pane has no meaningful range to share.
+            x, y = vb1.viewRange()
+            vb0.setXRange(*x, padding=0)
+            if heatmaps:
+                vb0.setYRange(*y, padding=0)
         vb1.setXLink(vb0)
-        if hasattr(canvas_a, "_img") and hasattr(canvas_b, "_img"):
+        if heatmaps:
             vb1.setYLink(vb0)
         return
     try:
@@ -262,6 +273,8 @@ class AnalysisPaneHost(QWidget):
             idx = _pane_index_for_object(self._cards, obj)
             if idx is not None:
                 self.pressed.emit(idx)
+        elif event.type() == QEvent.MouseButtonRelease:
+            self._page._finish_comparison_gesture()
         return super().eventFilter(obj, event)
 
     def _heatmap_canvases(self):
@@ -377,7 +390,8 @@ class AnalysisSectionPage(QWidget):
         self._peer_view_id = ""
         self._comparison_peer_provider = None
         self._comparison_focus_is_host = True
-        self._comparison_expanded = False
+        self._comparison_restore_sizes = None
+        self._comparison_focus_pending = False
         self._suppress_focus_emit = False
         self._suppress_color_policy_echo = False
         self._split.splitterMoved.connect(self._schedule_heatmap_layout_sync)
@@ -635,11 +649,12 @@ class AnalysisSectionPage(QWidget):
     def resizeEvent(self, event):  # noqa: N802 - Qt API
         super().resizeEvent(event)
         self._layout_prepare_banner()
-        self._update_comparison_orientation()
         if self._view_split is not None:
             self._apply_comparison_minimums()
-            if self._comparison_expanded:
+            if self._comparison_expanded and not self._comparison_focus_pending:
                 self._apply_comparison_sizes()
+            else:
+                self._update_comparison_orientation()
 
     def _materialize_primary_card(self) -> None:
         if self._cards:
@@ -1172,6 +1187,8 @@ class AnalysisSectionPage(QWidget):
     def eventFilter(self, obj, event):
         if obj is self._compare_row and event.type() in (QEvent.Resize, QEvent.LayoutRequest):
             self._compare_rail_timer.start()
+        if event.type() == QEvent.MouseButtonRelease:
+            self._finish_comparison_gesture()
         if event.type() == QEvent.MouseButtonPress and self._peer_host is not None:
             idx = self._index_for_object(obj)
             if idx is not None:
@@ -1249,19 +1266,7 @@ class AnalysisSectionPage(QWidget):
             return
         c0 = self._cards[0].canvas
         c1 = self._cards[1].canvas
-        vb0 = _primary_vb(c0)
-        vb1 = _primary_vb(c1)
-        if vb0 is None or vb1 is None:
-            return
-        if self._linked:
-            vb1.setXLink(vb0)
-            # Heatmaps compare on BOTH axes (spec §6.1); line sections X only.
-            # _img is the heatmap's ImageItem — absent on PgLineCanvas.
-            if hasattr(c0, '_img') and hasattr(c1, '_img'):
-                vb1.setYLink(vb0)
-        else:
-            vb1.setXLink(None)
-            vb1.setYLink(None)
+        _link_canvases(c0, c1, self._linked)
         self.link_toggled.emit(self._linked)
 
     def is_linked(self) -> bool:
@@ -1725,14 +1730,16 @@ class AnalysisSectionPage(QWidget):
         the page. ``peer_pane_count`` is 1 or 2, never a third page.
         """
         self.ensure_ready()
-        self._host_view_id = str(host_view_id)
-        self._peer_view_id = str(peer_view_id)
+        new_pair = (str(host_view_id), str(peer_view_id))
+        changed = new_pair != (self._host_view_id, self._peer_view_id)
+        self._host_view_id, self._peer_view_id = new_pair
         if self._view_split is None:
             lay = self.layout()
             index = lay.indexOf(self._split)
             self._view_split = QSplitter(Qt.Horizontal, self)
             self._view_split.setObjectName("analysisComparisonSplit")
             self._view_split.setChildrenCollapsible(False)
+            self._view_split.splitterMoved.connect(self._update_comparison_orientation)
             lay.insertWidget(max(index, 0), self._view_split, 1)
             self._view_split.addWidget(self._split)
             self._peer_host = AnalysisPaneHost(self, self._view_split)
@@ -1740,9 +1747,11 @@ class AnalysisSectionPage(QWidget):
             self._peer_host.pressed.connect(self._on_peer_pane_pressed)
             self._view_split.addWidget(self._peer_host)
         self._peer_host.set_pane_count(peer_pane_count)
-        self._comparison_expanded = False
         self._apply_comparison_minimums()
-        self._apply_comparison_sizes()
+        if changed:
+            self._comparison_restore_sizes = None
+            self._comparison_focus_pending = False
+            self._view_split.setSizes([1, 1])
         self._update_comparison_orientation()
         self._refresh_compare_buttons()
         self._sync_card_hint_bars()
@@ -1750,9 +1759,10 @@ class AnalysisSectionPage(QWidget):
 
     def hide_comparison_peer(self) -> None:
         """Return the page to its single-view splitter. Pins are not touched."""
+        self._comparison_restore_sizes = None
+        self._comparison_focus_pending = False
         if self._view_split is None and self._peer_host is None:
             self._comparison_focus_is_host = True
-            self._comparison_expanded = False
             self._split.setMinimumWidth(0)
             self._refresh_compare_buttons()
             return
@@ -1774,7 +1784,6 @@ class AnalysisSectionPage(QWidget):
             view_split.setParent(None)
             view_split.deleteLater()
         self._comparison_focus_is_host = True
-        self._comparison_expanded = False
         self._host_view_id = ""
         self._peer_view_id = ""
         self._split.setMinimumWidth(0)
@@ -1789,6 +1798,7 @@ class AnalysisSectionPage(QWidget):
 
     def mark_comparison_focus(self, view_id, pane_index) -> None:
         pane_index = int(pane_index)
+        was_host = self._comparison_focus_is_host
         if str(view_id) == str(self._host_view_id):
             self._comparison_focus_is_host = True
             if self._peer_host is not None:
@@ -1803,6 +1813,12 @@ class AnalysisSectionPage(QWidget):
             if self._peer_host is not None:
                 self._peer_host.set_focused_index(pane_index)
             self._apply_focus_style()
+        if self._comparison_expanded and was_host != self._comparison_focus_is_host:
+            # Keep the geometry stable until the viewport has finished handling
+            # the click (or a pan / colorbar drag) which moved the focus.
+            self._comparison_focus_pending = bool(QApplication.mouseButtons())
+            if not self._comparison_focus_pending:
+                self._apply_comparison_sizes()
         self._refresh_compare_buttons()
         self._sync_frequency_cursor_control()
         self._sync_shared_nav_highlight()
@@ -1831,55 +1847,53 @@ class AnalysisSectionPage(QWidget):
     def cross_view_comparison_open(self) -> bool:
         return self._peer_host is not None
 
+    @property
+    def _comparison_expanded(self) -> bool:
+        return self._comparison_restore_sizes is not None
+
+    def _finish_comparison_gesture(self) -> None:
+        if self._comparison_focus_pending:
+            self._comparison_focus_pending = False
+            QTimer.singleShot(0, self._apply_comparison_sizes)
+
     def expand_focused_comparison(self) -> None:
         """Give the focused region the spare width. The other side stays visible."""
         if self._view_split is None or self._peer_host is None:
             return
-        self._comparison_expanded = True
-        self._apply_comparison_minimums()
+        if not self._comparison_expanded:
+            self._comparison_restore_sizes = self._view_split.sizes()
         self._apply_comparison_sizes()
         self._refresh_compare_buttons()
 
     def return_to_comparison_layout(self) -> None:
-        """Restore a side-by-side pair. Does not change pane counts."""
-        self._comparison_expanded = False
-        if self._view_split is not None:
-            self._apply_comparison_sizes()
+        """QSplitter scales the old relative sizes to the current window."""
+        if self._view_split is None or not self._comparison_expanded:
+            return
+        previous = self._comparison_restore_sizes
+        self._comparison_restore_sizes = None
+        self._comparison_focus_pending = False
+        self._view_split.setSizes(previous)
+        self._update_comparison_orientation()
         self._refresh_compare_buttons()
 
-    def _comparison_region_minimum(self) -> int:
+    def _comparison_width(self) -> int:
         split = self._view_split
-        total = 0
-        if split is not None:
-            total = int(split.width() or self.width() or 0)
-        if total <= 2:
-            return 1
-        return max(1, min(_COMPARISON_REGION_MIN_PX, total // 2))
-
-    def _comparison_sizes(self):
-        split = self._view_split
-        total = 2
-        if split is not None:
-            total = max(2, int(split.width() or self.width() or 2))
-        minimum = max(1, min(_COMPARISON_REGION_MIN_PX, total // 2))
-        if not self._comparison_expanded or total < minimum * 2:
-            half = max(1, total // 2)
-            return [half, max(1, total - half)]
-        rest = minimum
-        main = max(1, total - rest)
-        if self._comparison_focus_is_host:
-            return [main, rest]
-        return [rest, main]
+        return max(2, split.contentsRect().width() - split.handleWidth())
 
     def _apply_comparison_sizes(self) -> None:
-        if self._view_split is None:
+        if self._view_split is None or not self._comparison_expanded:
             return
-        self._view_split.setSizes(self._comparison_sizes())
+        total = self._comparison_width()
+        reserve = _HEATMAP_REGION_PX if self._is_heatmap_section() else _COMPARISON_REGION_MIN_PX
+        rest = min(reserve, total // 2)
+        sizes = [total - rest, rest]
+        self._view_split.setSizes(sizes if self._comparison_focus_is_host else sizes[::-1])
+        self._update_comparison_orientation()
 
     def _apply_comparison_minimums(self) -> None:
         if self._view_split is None:
             return
-        minimum = self._comparison_region_minimum()
+        minimum = min(_COMPARISON_REGION_MIN_PX, self._comparison_width() // 2)
         self._split.setMinimumWidth(minimum)
         if self._peer_host is not None:
             self._peer_host.setMinimumWidth(minimum)
@@ -1901,7 +1915,8 @@ class AnalysisSectionPage(QWidget):
         width = splitter.width()
         if width <= 0:
             width = splitter.parentWidget().width() if splitter.parentWidget() else 0
-        vertical = 0 < width < _NARROW_PANE_REGION_PX
+        threshold = 2 * _HEATMAP_REGION_PX if self._is_heatmap_section() else _NARROW_PANE_REGION_PX
+        vertical = 0 < width < threshold
         orientation = Qt.Vertical if vertical else Qt.Horizontal
         if splitter.orientation() == orientation:
             return

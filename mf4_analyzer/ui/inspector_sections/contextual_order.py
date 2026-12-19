@@ -34,7 +34,6 @@ from ._helpers import (
     _enforce_label_widths,
     _fit_field,
     _make_axis_settings_group,
-    _make_group_header,
     _make_params_card,
     _no_buttons,
     apply_db_reference_partial,
@@ -95,7 +94,6 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         # 2026-06-13 split: sig_card carries its own 10px inner padding.
         sig_lay.setContentsMargins(10, 8, 10, 10)
         sig_lay.setSpacing(4)
-        sig_lay.addWidget(_make_group_header("信号源 + 时间"))
         fl = QFormLayout()
         _configure_form(fl)
         # Compatibility adapter for the committed source only.
@@ -249,8 +247,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         # so FFTTimeContextual can reuse the same group construction). ----
         # Replaces the old combo_amp_mode + combo_dynamic combos. The Z
         # row carries the dB ↔ Linear unit dropdown; floor/ceiling spins
-        # express the dB color range explicitly. Defaults match the requested
-        # first-open UI state (z_auto off, floor=-50, ceiling=-10).
+        # retain the manual dB bounds when automatic color is enabled.
         axis_g = _make_axis_settings_group(
             self,
             x_label="时间 (X):", x_unit='s',
@@ -258,7 +255,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
             y_label="阶次 (Y):", y_unit='',
             y_default_min=0.0, y_default_max=float(self.spin_mo.value()),
             z_default_floor=-50.0, z_default_ceiling=-10.0,
-            z_default_auto=False,
+            z_default_auto=True,
             x_default_auto=True,
             y_default_auto=True,
             x_auto_summary="全时段",

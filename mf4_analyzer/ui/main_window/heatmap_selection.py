@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from weakref import ref
 
+from ...db_reference import format_reference_editor
 from ..dialogs.heatmap_targets import SelectionRow
 from ..view_state import default_view_tab_color
 from .analysis_time_range import TimeRangeIntent, envelope_of_ranges, parse_span
@@ -339,6 +340,8 @@ class HeatmapSelection:
         if draft:
             details[0] += "  ·  未提交的勾选不随工程保存"
         action = ""
+        preview_keys = keys[:mgr.max_views]
+        hidden, filtered = w.channel_list.filtered_out_checked(preview_keys) if count else (0, set())
         if count == 0:
             summary = "请在左侧勾选通道"
         elif count == 1:
@@ -350,20 +353,24 @@ class HeatmapSelection:
             if len(state.panes) > 1:
                 action += " · 计算整页"
         else:
-            hidden = w.channel_list.filtered_out_checked_count()
-            summary = f"已选 {count} 个通道" + (f" · 筛选外 {hidden}" if hidden else "")
+            summary = f"已选 {count} 个通道"
             reuse = draft.reuse_shown
             added = count - int(reuse)
             action = (f"首项使用当前空页，新建 {added} 个 View" if reuse else
                       f"将新建 {added} 个 View，保留当前页")
             details[0] += f"  ·  View 数量 {len(mgr.views)} → {len(mgr.views)+added} / {mgr.max_views}"
+        if hidden:
+            summary += f" · 筛选外 {hidden}"
         fs = nfft = None
         if count and count <= mgr.max_views and all(k in infos for k in keys):
-            fs, nfft = self._describe(details, rows, section, state, idx, keys, draft, infos)
+            fs, nfft = self._describe(
+                details, rows, section, state, idx, keys, draft, infos,
+                filtered=filtered, blocked=bool(issue),
+            )
         elif count:
             # An over-limit "select all" should not lay out thousands of lines.
-            for key in keys[:mgr.max_views]:
-                rows.append(self._selection_row(key, infos.get(key)))
+            for key in preview_keys:
+                rows.append(self._selection_row(key, infos.get(key), filtered_out=key in filtered))
             if count > mgr.max_views:
                 details.append(f"另有 {count - mgr.max_views} 项，可在左侧「已选」中查看")
         if issue and count:
@@ -374,7 +381,10 @@ class HeatmapSelection:
             action += " · 原图待更新" if action else "原图待更新"
         ctx = w._analysis_ctx(section)
         ctx.set_pending_preview(count if draft else 0, fs, nfft)
-        ctx.set_heatmap_selection(summary, rows, action, count, not issue and not busy, notes=details)
+        ctx.set_heatmap_selection(
+            summary, rows, action, count, not issue and not busy,
+            notes=details, hidden_count=hidden,
+        )
         if ranges:
             w._apply_analysis_time_range(section, state)
 
@@ -382,9 +392,10 @@ class HeatmapSelection:
         source = info.source_label if info else key[0]
         file = self.window.files.get(key[0])
         path = getattr(file, "filepath", source)
-        return SelectionRow(source, key[1], f"{path} [{key[0]}]", **params)
+        unit = (info.unit or "未知") if info else "—"
+        return SelectionRow(source, key[1], f"{path} [{key[0]}]", unit=unit, **params)
 
-    def _describe(self, lines, rows, section, state, idx, keys, draft, infos):
+    def _describe(self, lines, rows, section, state, idx, keys, draft, infos, *, filtered, blocked):
         span = draft.span if draft else state.panes[idx].time_range
         description = format_range(span)
         if span and draft and not draft.enabled:
@@ -405,7 +416,13 @@ class HeatmapSelection:
                 [v.name for v in self.controller._manager(section).views
                  if not draft.reuse_shown or v is not state],
             )
-        for key, name in zip(keys, names):
+        for i, (key, name) in enumerate(zip(keys, names)):
+            if blocked:
+                target_action = ""
+            elif len(keys) == 1:
+                target_action = f"更新窗格 {idx+1}" if len(state.panes) > 1 else "更新当前页"
+            else:
+                target_action = "复用空页" if i == 0 and draft.reuse_shown else "新建"
             info = infos[key]
             fs = f"{info.fs:g} Hz" if info.fs else "计算前检查"
             nfft = params.get("nfft")
@@ -419,9 +436,11 @@ class HeatmapSelection:
             if params.get("db_reference_mode") == "auto":
                 reference = self.controller._auto_db_reference(section, params, key)
             rows.append(self._selection_row(
-                key, info, target=name, unit=info.unit or "未知", fs=fs,
+                key, info, target=name, fs=fs, filtered_out=key in filtered,
+                target_action=target_action,
                 nfft=str(nfft or "计算前检查"),
-                reference=str(reference) if reference is not None else "计算前检查",
+                reference=format_reference_editor(reference) if reference is not None else "计算前检查",
+                reference_tooltip=str(reference) if reference is not None else "",
             ))
         if draft:
             lines.extend(draft.errors)

@@ -318,10 +318,10 @@ def _no_buttons(spin):
     return no_buttons(spin)
 
 
-def _make_group_header(title, action_button=None, parent=None):
+def _make_group_header(title, action_button=None, parent=None, *, detail=None):
     """Build a QFrame styled as a group title bar.
 
-    Layout: [QLabel(title)] addStretch [optional action_button].
+    Layout: [QLabel(title)] [flexible detail or spacer] [optional action_button].
 
     Used in place of ``QGroupBox::title`` when a group needs an inline
     action button.
@@ -339,7 +339,10 @@ def _make_group_header(title, action_button=None, parent=None):
     lbl = QLabel(title, frame)
     lbl.setObjectName("inspectorGroupTitle")
     box.addWidget(lbl, 0)
-    box.addStretch(1)
+    if detail is None:
+        box.addStretch(1)
+    else:
+        box.addWidget(detail, 1)
     if action_button is not None:
         action_button.setParent(frame)
         box.addWidget(action_button, 0)
