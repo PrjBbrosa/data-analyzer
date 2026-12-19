@@ -119,6 +119,38 @@ def test_each_pair_draws_on_its_own_grid_with_one_color_in_three_panels(canvas):
     assert len({_curve_color(canvas._slots[i].magnitude) for i in range(3)}) == 3
 
 
+def test_theme_switch_recolors_every_pair_and_keeps_them_distinct(canvas):
+    from mf4_analyzer.ui_kit import theme_runtime
+    from mf4_analyzer.ui_kit.themes import active
+
+    grid = np.arange(0.0, 65.0)
+    entries = [
+        _entry(("hammer", f"out{i}"), _flat(grid, float(i + 1)), i) for i in range(8)
+    ]
+    canvas.set_results(entries, {"frequency_scale": "linear", "fade_low_coherence": False})
+
+    def shown():
+        colors = [_curve_color(canvas._slots[i].magnitude) for i in range(8)]
+        assert colors == [display_data_color(entry.color) for entry in entries]
+        for i, color in enumerate(colors):
+            assert _curve_color(canvas._slots[i].phase) == color
+            assert _curve_color(canvas._slots[i].coherence) == color
+        assert len(set(colors)) == 8
+        return colors
+
+    initial = active.theme_id()
+    other = "graphite" if initial == "precision_light" else "precision_light"
+    before = shown()
+    try:
+        theme_runtime._activate(other)
+        canvas.refresh_theme()
+        assert shown() != before
+    finally:
+        theme_runtime._activate(initial)
+        canvas.refresh_theme()
+    assert shown() == before
+
+
 def test_entries_are_validated_before_anything_changes(canvas):
     canvas.set_results(_three_pairs(), {"frequency_scale": "linear"})
     before_outputs = canvas.pair_outputs()

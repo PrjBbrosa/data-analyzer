@@ -15,28 +15,39 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from collections.abc import Mapping
+from functools import lru_cache
 
 import numpy as np
 
-# Stored colors, indexed by the output's position in the pane's selection
-# (not by completion order, and not by the successful subset), so a failed
-# second output never shifts the third output's color.  The first entry is
-# the historical single-pair response blue.
-FRF_PAIR_COLORS = (
-    "#1769e0",
-    "#e8590c",
-    "#2f9e44",
-    "#9c36b5",
-    "#c2255c",
-    "#0b7285",
-    "#a0761b",
-    "#5c5f66",
-)
+# View palette slots that follow the response blue.  The palette's own blue,
+# red and amber are skipped: too close to the response blue, the crimson and
+# the orange once Graphite lifts them.
+_VIEW_PALETTE_SLOTS = (1, 2, 3, 7, 5, 8, 11)
+
+
+@lru_cache(maxsize=1)
+def frf_pair_colors() -> tuple[str, ...]:
+    """Stored pair colors: the historical single-pair blue, then View colors.
+
+    Painting maps them through ``display_data_color``, so a theme switch
+    recolors every pair.  The palettes live in Qt-side modules; importing
+    them here on first use keeps this module itself free of Qt.
+    """
+    from ._color_utils import FRF_RESPONSE_COLOR
+    from .view_state import default_view_tab_color
+
+    return (FRF_RESPONSE_COLOR,
+            *(default_view_tab_color(slot) for slot in _VIEW_PALETTE_SLOTS))
 
 
 def frf_pair_color(selection_index: int) -> str:
-    index = max(0, int(selection_index))
-    return FRF_PAIR_COLORS[index % len(FRF_PAIR_COLORS)]
+    """Color of the output at ``selection_index`` in the pane's selection.
+
+    Indexed by selection, not by completion order or by the successful
+    subset, so a failed second output never shifts the third one's color.
+    """
+    colors = frf_pair_colors()
+    return colors[max(0, int(selection_index)) % len(colors)]
 
 
 def normalize_key(value):
@@ -178,9 +189,9 @@ def nearest_valid_index(frequencies, valid, hz):
 
 
 __all__ = [
-    "FRF_PAIR_COLORS",
     "FrfPairEntry",
     "frf_pair_color",
+    "frf_pair_colors",
     "grid_half_step",
     "nearest_valid_index",
     "normalize_key",
