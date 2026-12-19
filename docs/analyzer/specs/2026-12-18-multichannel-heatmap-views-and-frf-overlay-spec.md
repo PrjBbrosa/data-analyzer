@@ -1,6 +1,6 @@
 # 时频与阶次多通道独立 View、频响多输出叠加规格
 
-2026-12-18 · 设计草案，尚未实施 · TraceLab v8.6.1 · 源码基线 `30924546` · [实施计划](../plans/2026-12-18-multichannel-heatmap-views-and-frf-overlay-plan.md)
+2026-12-18 · 已实施（分支 `feat/multichannel-heatmap-frf`，待合并） · TraceLab v8.6.1 · 源码基线 `30924546` · [实施计划](../plans/2026-12-18-multichannel-heatmap-views-and-frf-overlay-plan.md)
 
 ## S0 · 目标与决定
 
@@ -165,4 +165,4 @@
 | A9 | 旧单对工程、新多输出工程、缺源、保存中断、恢复后切页 | 原子保存与脏状态正确，角色和视图顺序可还原，旧读者安全拒绝新格式，重开零任务。 |
 | A10 | 大矩阵、低预算、跨区运行、连续重复计算 | 分配前拒绝超额项，其他项仍能完成。观察在途预留归零，已绑定结果不丢，关闭目标后资源可回收。 |
 
-实施及报告按[计划](../plans/2026-12-18-multichannel-heatmap-views-and-frf-overlay-plan.md)逐项对应 A1～A10。以上均为预期，尚无本功能的运行、性能或发布包验收证据。
+实施及报告按[计划](../plans/2026-12-18-multichannel-heatmap-views-and-frf-overlay-plan.md)逐项对应 A1～A10。运行与性能证据见[验收记录](../verify/2026-12-19-multichannel-heatmap-frf-acceptance.md)；Windows 发布包尚未验收。

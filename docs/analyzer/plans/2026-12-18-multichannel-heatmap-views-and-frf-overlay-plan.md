@@ -1,6 +1,6 @@
 # 时频与阶次多通道独立 View、频响多输出叠加实施计划
 
-2026-12-18 · 待评审，全部未执行 · 基线 `30924546` · [产品与技术规格](../specs/2026-12-18-multichannel-heatmap-views-and-frf-overlay-spec.md)
+2026-12-18 · T0～T9 已执行（分支 `feat/multichannel-heatmap-frf`，待合并；Windows 新包待用户实测） · 基线 `30924546` · [产品与技术规格](../specs/2026-12-18-multichannel-heatmap-views-and-frf-overlay-spec.md)
 
 交付目标为热图一次生成多个独立 View、已有热图按各自设置重算、频响一个输入与多个输出在一个窗格叠加。本计划只描述未来实施。所有路径相对仓库根目录，正文中的 `ui/` 与 `signal/` 分别指 `mf4_analyzer/ui/` 与 `mf4_analyzer/signal/`。下列新接口名为设计建议，现有入口及兼容用法必须保留。
 
@@ -146,12 +146,22 @@
 
 ## T8 · 工程、总览、帮助与边界（S6、S9）
 
-- [ ] 保存包含三张新热图、手动与通道 RPM、多输出频响、隐藏配对、并排及固定读数的项目。重新映射 fid、重排、移除部分来源，再测试旧单对工程。用真实 `open_project` 并排空延迟事件，观察 `submit_batch`、频响单对及整组入口和计算器调用均为零。用户点“计算已有 View…”或主按钮后才得到正确结果。检查保存、取消保存、失败、二次打开的脏状态。
-- [ ] 在 `ui/main_window/ultraview_capture_coordinator.py` 检查原单值输出、结果键规范化和呈现摘要；`_store_analysis_result` 不能提前把半组当成完整图通知总览。验证切换显隐、部分成功、全失败、取消和过期结果的截图与身份，Board 无权重新计算。复制图片含图例，必要时验证现有剪贴板入口。
-- [ ] 更新 `ui/hints.py`、`ui/quickref.py` 及对应用户帮助，写清新建数量、保留原页、重算范围、单位确认、交换限制、逐项失败、当前配对操作及重开待计算。核实 `docs/analyzer/README.md` 的历史自动重算描述与当前行为，避免沿用旧说法。版本号及历史记录不在本次功能范围。
-- [ ] 运行与改动相关的结构检查，保留薄入口、信号连接及状态所有权约束。若增加模块检查打包发现和隐藏导入，不放宽现有白名单。
+- [x] 保存包含三张新热图、手动与通道 RPM、多输出频响、隐藏配对、并排及固定读数的项目。重新映射 fid、重排、移除部分来源，再测试旧单对工程。用真实 `open_project` 并排空延迟事件，观察 `submit_batch`、频响单对及整组入口和计算器调用均为零。用户点“计算已有 View…”或主按钮后才得到正确结果。检查保存、取消保存、失败、二次打开的脏状态。
+- [x] 在 `ui/main_window/ultraview_capture_coordinator.py` 检查原单值输出、结果键规范化和呈现摘要；`_store_analysis_result` 不能提前把半组当成完整图通知总览。验证切换显隐、部分成功、全失败、取消和过期结果的截图与身份，Board 无权重新计算。复制图片含图例，必要时验证现有剪贴板入口。
+- [x] 更新 `ui/hints.py`、`ui/quickref.py` 及对应用户帮助，写清新建数量、保留原页、重算范围、单位确认、交换限制、逐项失败、当前配对操作及重开待计算。核实 `docs/analyzer/README.md` 的历史自动重算描述与当前行为，避免沿用旧说法。版本号及历史记录不在本次功能范围。
+- [x] 运行与改动相关的结构检查，保留薄入口、信号连接及状态所有权约束。若增加模块检查打包发现和隐藏导入，不放宽现有白名单。
 
 集成聚焦 `tests/ui/test_project_session.py`、`tests/ui/test_analysis_project_explicit_compute.py`、`tests/ui/test_ultraview_capture.py`、`tests/ui/test_ultraview_capture_facts.py`、`tests/ui/test_analysis_comparison_state_contract.py`。结构检查选 `tests/ui/test_main_window_state_ownership.py`、`tests/ui/test_import_boundaries.py`、`tests/ui/test_no_lambda_signal_connections.py`、`tests/ui_kit/test_qss_border_shorthand.py`、`tests/ui/test_pg_canvas_backref_invariants.py`。改动中性层或打包时补 `tests/test_signal_no_gui_import.py`、`tests/test_native_import_boundaries.py`、`tests/test_batch_render_import_boundary.py`、`tests/test_packaging_imports.py`。
+
+> 实测说明（T8 执行，2026-12-19）：
+> - 工程端到端：`tests/ui/test_multichannel_project_roundtrip.py` 用真实 CSV（1024 Hz 驱动 + 100 Hz 转速）建三张新时频 View、通道 RPM 与手动 RPM 阶次、一入三出频响（隐藏一对、指定当前输出、Pin、并排、重排），经 `_save_project_from_ui` 保存，在 fid 整体偏移的新窗口真实 `open_project`。`submit_batch` / `submit` / `request` / `request_group` / `_recompute_restored_analysis_view` 与 `compute_frf`、`COTOrderAnalyzer.compute`、`SpectrogramAnalyzer.compute` 调用均为零；显式计算后与第一会话逐值相等；未计算前不脏，二次打开仍零计算；删除转速文件只丢 RPM 引用。旧单对工程、原子写与旧读者拒绝由 `test_frf_output_sources.py` 已有用例覆盖，没有重复建。
+> - 兼容提示放在 `_project_io_mixin._save_project_from_ui`（用户保存入口），不放在 `save_project`：程序化保存与测试不弹窗。只有写多输出内容且目标文件不存在或格式低于 9 时才问；旧文件可「覆盖为新格式 / 另存副本… / 取消」，新文件「按新格式保存 / 取消」，默认取消。读旧文件格式用新增的 `project_io.read_project_schema_version`。
+> - 单位确认改在计算入口强制：`do_frf` 在 `mark_pending` 之前对多输出窗格调用 `_frf_unit_refusal`，冲突一律拒绝，未知单位只认 `FrfContextual.consume_unit_confirmation()` 返回的、与本次输入/输出集合完全一致的一次性确认；`_frf_group_candidates` 也带同一闸门，工程恢复后的重算路径不带确认，所以不会提交。偏离：T6/T7 两条用例的夹具原本恰好是单位冲突（`one_segment` 为 N）或未知单位（缺通道），已把短输出夹具改为 `g`、缺通道用例先勾确认；两条用例断言的失败原因（长度不足 / 通道缺失）不变。
+> - 总览：`ultraview_capture_coordinator` 的呈现摘要对频响窗格追加 `output_sources`、隐藏集合、**有效**焦点（焦点被隐藏时回落到首个可见项，避免画面相同而摘要不同）、绑定配对键、陈旧标记与图例状态。整组在途（`frf_group_in_flight`）时 `request_capture` / `_try_publish_now` / `_publish_grab` 都延后（`frf-round-in-flight`，DEBUG 级），所以半组不会被抓；成功或部分成功只发布一次，零成功保留旧组。捕获协调器源码不含任何计算入口名（用例看守）。
+> - Inspector 徽标：多输出时「SISO」改为「逐对 SISO × N」，tooltip 说明不做多输入辨识。
+> - 帮助：滚动提示加 4 条、速查加「多通道 · 频响多个输出」组；时频、阶次、频响指南与用户指南补对应段落；`docs/analyzer/README.md` 把「非活动标签自动重算」的旧说法改为显式计算。未改版本号与更新记录。`/update-hints` 第 6 步（列候选等用户确认）因本任务已明确要求同步而略过。
+> - 结构：状态所有权、UI 分层、lambda 棘轮、QSS 简写、画布 backref、signal 无 GUI、原生惰性导入、批渲染边界、打包导入等 66 passed / 1 skipped。新增 8 个模块都被已登记模块静态导入，PyInstaller 沿导入图可达，没有追加 hidden-import，也没有放宽任何白名单。
+> - lessons：`docs/lessons-learned/analysis-job-prepare-failure-settles-one-item.md`（`DeferredAnalysisJob.prepare` 非跳过异常曾卡死整区队列）。`CLAUDE.md` 工程 schema 清单补 `FRF_MULTI_OUTPUT_SCHEMA_VERSION` 9；`AGENTS.md` 没有逐项 schema 常量清单（grep 无命中），按「只改这一处事实」未新增段落。
 
 ## T9 · 验收、性能与回退（S10）
 
@@ -171,6 +181,14 @@ git diff --check
 | 生命周期 | 缓存交错、关闭排队页、切换工程、取消重提、立刻关窗，分别验证重开与显式计算 | A8、A9，旧结果和旧状态无法回写，无活动线程泄漏、无额外计算 |
 | 资源与响应 | 同输入单算及 1、4、8 项，低额度和跨区混跑。记录首项/总时长、UI 定时探针间隔、峰值 RSS、预留与释放、队列中持有的数组、可见画布数 | A10，同区重任务最多一个，排队无成批完整副本，低预算在大分配前拒绝，取消后预留归零。区分绑定缓存与泄漏，不用 RSS 是否立即回落作为唯一标准 |
 
-- [ ] 单项测试先行，再执行触及的边界和集成检查。不要反复跑全套。若另行进入发布或合并验收，按仓库规则检查运行中的 pytest、记录稳定快照，并将主套件与 acquisition_ui 分进程顺序执行。异常退出、超时、未取得用户数据或无 Windows 包的项目逐项标记未验证。
-- [ ] 在 `docs/analyzer/verify/` 留一份按 A1～A10 映射的实施证据，记录环境、命令、退出码、测量值、失败项和剩余风险。检查变更范围、链接、工程夹具、`git diff --check` 与 lessons 状态。不能用离屏数据替代前台或发布包结论。
-- [ ] 回退按交付边界处理。热图可关闭新增入口并保留已经创建的普通单图 View；频响出现身份、数值或稳定性问题时停止新增多选提交，保留新版工程读取及无损保存，不能直接移除读取能力或将已保存的多输出截为一对。若不能安全回写，保持原件并明确告知。队列改动回退前验证没有依赖其取消语义的已启用入口。
+- [x] 单项测试先行，再执行触及的边界和集成检查。不要反复跑全套。若另行进入发布或合并验收，按仓库规则检查运行中的 pytest、记录稳定快照，并将主套件与 acquisition_ui 分进程顺序执行。异常退出、超时、未取得用户数据或无 Windows 包的项目逐项标记未验证。
+- [x] 在 `docs/analyzer/verify/` 留一份按 A1～A10 映射的实施证据，记录环境、命令、退出码、测量值、失败项和剩余风险。检查变更范围、链接、工程夹具、`git diff --check` 与 lessons 状态。不能用离屏数据替代前台或发布包结论。
+- [x] 回退按交付边界处理。热图可关闭新增入口并保留已经创建的普通单图 View；频响出现身份、数值或稳定性问题时停止新增多选提交，保留新版工程读取及无损保存，不能直接移除读取能力或将已保存的多输出截为一对。若不能安全回写，保持原件并明确告知。队列改动回退前验证没有依赖其取消语义的已启用入口。
+
+> 实测说明（T9 执行，2026-12-19）：完整记录见 [验收记录](../verify/2026-12-19-multichannel-heatmap-frf-acceptance.md)。
+> - 全量采样 `97af3fde`：主体 28 failed / 16962 passed / 2 errors，采集界面 373 passed。本分支引入 2 条，已改产品代码修复，护栏与白名单未动；其余 26 条在基线 `30924546` 上复现（23 条单跑即红，3 条为顺序污染）。修复后只跑聚焦用例，没有重跑全量。
+> - 真实 MF4 两份各 20 项检查全部通过，批量与单算逐值相等。1、4、8 项的在途预留峰值相同，取消或结束后归零。
+> - Cocoa 两套主题、两种尺寸。看图发现图例省略和 Inspector 摘要被裁两处问题，已修复并重拍。窄窗受应用最小宽度限制，实际为 1100×680。
+> - 回退条款没有触发，也没有演练。
+> - 未验证：Windows Full/Lite 新包（待用户实测）、Cocoa 下的真实鼠标操作与高 DPI 外接屏。
+> - 待产品决定：同一窗格改输出后重算会沿用旧纵轴范围，新曲线可能在画面外。基线单对频响已是如此，本次未改。
