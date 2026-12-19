@@ -25,6 +25,7 @@ from ..ui_kit.icons import Icons
 from ..ui_kit.themed_icon import themed_qta
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
+from ..ui_kit.page_accent import set_page_accent
 from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
 from ..ui_kit.themes.active import DBC_COLORS, IMPORT_FEEDBACK_COLORS
 from .widgets import INTERNAL_FILE_FIDS_MIME, MultiFileChannelWidget
@@ -649,6 +650,7 @@ class FileNavigator(QWidget):
         # facts; these fields exist solely to render file-card affordances.
         self._attachment_target = ""
         self._attachment_available = False
+        self._page_mode = "time"
         self._min_width_sync_pending = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(3, 3, 3, 3)
@@ -811,9 +813,20 @@ class FileNavigator(QWidget):
         splitter.addWidget(self.channel_list)
         splitter.setChildrenCollapsible(False)
         splitter.setSizes([260, 520])
+        self.set_page_mode(self._page_mode)
         self._min_width_sync_pending = False
         self._sync_expanded_minimum_width()
         self._schedule_expanded_min_width_sync()
+
+    def set_page_mode(self, mode):
+        """The two heatmap pages share a projection role but have distinct ink."""
+        self._page_mode = mode
+        set_page_accent(self.btn_auto_attach, mode, "active")
+        set_page_accent(self.channel_list.btn_edit, mode, "icon")
+        set_page_accent(self.channel_list.btn_selected_only, mode, "link")
+        config = self.channel_list.config_bar
+        set_page_accent(config.btn_save, mode, "quiet")
+        set_page_accent(config.btn_apply, mode, "quiet")
 
     def expanded_minimum_width(self) -> int:
         """Floor for an expanded left pane; collapsed still allows 0 width."""
@@ -1432,6 +1445,7 @@ class FileNavigator(QWidget):
         self.btn_auto_attach.setProperty(
             "active", "true" if enabled else "false",
         )
+        set_page_accent(self.btn_auto_attach, self._page_mode, "active")
         self.btn_auto_attach.style().unpolish(self.btn_auto_attach)
         self.btn_auto_attach.style().polish(self.btn_auto_attach)
 

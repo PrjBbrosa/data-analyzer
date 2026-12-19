@@ -156,7 +156,8 @@ class FilterPanel(QWidget):
         self.chk_filt = QCheckBox("显示滤波后")
         self.chk_filt.setChecked(True)
         for c in (self.chk_orig, self.chk_filt):
-            c.setStyleSheet("background:transparent;")
+            # Keep this a selector rule so the page's ::indicator rules can follow.
+            c.setStyleSheet("QCheckBox {background:transparent;}")
         row.addWidget(self.chk_orig)
         row.addWidget(self.chk_filt)
         row.addStretch()

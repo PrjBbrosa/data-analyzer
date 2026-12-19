@@ -1489,6 +1489,7 @@ class MainWindow(
         )
         self.toolbar.acquisition_cockpit_requested.connect(self.open_acquisition_cockpit)
         self.toolbar.mode_changed.connect(self._on_mode_changed)
+        self.toolbar.mode_changed.connect(self.navigator.set_page_mode)
         self.chart_stack.image_captured.connect(
             lambda pix: self._publish_copied_pixmap(pix)
         )

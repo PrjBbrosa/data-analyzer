@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
 from ....analysis_presets import list_builtin_presets
 from ....list_text import split_list_text
 from ....ui_kit.control_style import painted_card_accent, painted_state_hex
+from ....ui_kit.page_accent import page_ink
 from ...analysis_preset_slots import preset_slot_bus, read_slot
 from .method_buttons import DynamicParamForm, MethodButtonGroup
 from .chart_statistics_panel import ChartStatisticsPanel
@@ -54,13 +55,15 @@ class _PresetCard(QPushButton):
         super().__init__(parent)
         self._summary = ""
         self._summary_visible = True
+        self._accent_method: str | None = None
         self.setProperty("textAlignment", "center")
         self.setProperty("compact", False)
         self.setFixedHeight(self._NORMAL_HEIGHT)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
 
-    def set_summary_text(self, text: str) -> None:
+    def set_summary_text(self, text: str, *, accent_method: str | None = None) -> None:
         self._summary = str(text or "")
+        self._accent_method = accent_method
         self.update()
 
     def summary_text(self) -> str:
@@ -98,11 +101,12 @@ class _PresetCard(QPushButton):
         rect = QRectF(self.rect()).adjusted(8, 5, -8, -5)
         enabled = self.isEnabled()
         checked = self.isChecked()
+        ink = page_ink(self._accent_method) if self._accent_method else None
         painter.setPen(QColor(painted_state_hex(
             enabled=enabled,
             checked=checked,
             accent=painted_card_accent(),
-            idle=BATCH_COLORS["BATCH_ANALYSIS_CARD_TITLE_TEXT"],
+            idle=ink or BATCH_COLORS["BATCH_ANALYSIS_CARD_TITLE_TEXT"],
         )))
         painter.setFont(QFont(
             self.font().family(), self._TITLE_POINT_SIZE, QFont.Bold,
@@ -343,7 +347,10 @@ class AnalysisPanel(QWidget):
         for key, button in self._preset_buttons.items():
             name, patch, enabled, stored = self._slot_payload(key)
             button.setText(name)
-            button.set_summary_text(self._preset_summary(patch, stored=stored))
+            button.set_summary_text(
+                self._preset_summary(patch, stored=stored),
+                accent_method=method if key == "custom" else None,
+            )
             button.setEnabled(enabled)
             button.setToolTip("单次分析保存的预设" if stored else "单次分析内建预设")
         if clear_selection:

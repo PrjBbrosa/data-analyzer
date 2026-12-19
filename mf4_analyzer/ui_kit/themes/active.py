@@ -92,6 +92,14 @@ def decorative_effects() -> bool:
     return _THEMES[theme_id()].DECORATIVE_EFFECTS
 
 
+def page_accent_colors(mode: str):
+    """Precision Light keeps its standard button roles without any overlay."""
+    if theme_id() != "graphite":
+        return None
+    return (*graphite.PAGE_ACCENTS[mode], graphite.PAGE_ACCENT_BASE,
+            graphite.PAGE_ACCENT_TEXT, graphite.PAGE_QUIET_TEXT)
+
+
 def native_frame():
     """How the OS should draw window title bars and borders for this theme."""
     return _THEMES[theme_id()].NATIVE_FRAME
@@ -101,6 +109,6 @@ _load(theme_id())
 set_current_theme(theme_id())
 
 __all__ = [
-    "theme_id", "theme_epoch", "theme_name", "app_palette", "decorative_effects", "native_frame",
+    "theme_id", "theme_epoch", "theme_name", "app_palette", "decorative_effects", "native_frame", "page_accent_colors",
     "COLOR_GROUP_NAMES", "ALPHA_GROUP_NAMES", *_GROUP_NAMES,
 ]

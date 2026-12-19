@@ -216,6 +216,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         self._tf_section = _CollapsibleParamSection(
             "时频参数",
             "inspector/fft_time/params_expanded",
+            page_mode="fft_time",
             parent=self,
         )
         self._tf_section.set_body(g)

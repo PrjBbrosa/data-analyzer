@@ -95,12 +95,14 @@ class _CollapsibleParamSection(QWidget):
         *,
         settings=None,
         default_expanded=False,
+        page_mode=None,
         parent=None,
     ):
         super().__init__(parent)
         self.setObjectName("inspectorParamSection")
         self._settings = settings if settings is not None else _preset_settings()
         self._settings_key = settings_key
+        self._page_mode = page_mode
         self._expanded = _settings_bool(
             self._settings,
             self._settings_key,
@@ -402,7 +404,7 @@ class _CollapsibleParamSection(QWidget):
         self.btn_collapser.setIcon(self._make_arrow_icon(degrees))
 
     def _make_arrow_icon(self, degrees):
-        return inspector_chevron_icon(self, degrees)
+        return inspector_chevron_icon(self, degrees, mode=self._page_mode)
 
     def _settle_presentation(self):
         self._motion_target_height = None

@@ -9,6 +9,7 @@ import qtawesome as qta
 
 from .. import hints
 from ..image_utils import pixmap_as_device_pixels
+from ...ui_kit.page_accent import set_page_accent
 from ...ui_kit.themed_icon import themed_icon
 from ...ui_kit.themes.active import WORKSPACE_COLORS
 
@@ -164,6 +165,7 @@ def _find_action(toolbar, key_lower):
 
 def _apply_mdi_icons(toolbar, active_key=''):
     """Replace nav icons and flag the active button for QSS highlighting."""
+    mode = toolbar.property("chartMode")
     for act in toolbar.actions():
         key = act.data() if act.data() else (act.text() or '').strip().lower()
         icon_name = _MDI_NAV_ICONS.get(key)
@@ -174,6 +176,9 @@ def _apply_mdi_icons(toolbar, active_key=''):
         btn = toolbar.widgetForAction(act)
         if isinstance(btn, QToolButton):
             btn.setProperty("navActive", bool(is_active))
+            if mode and act.data() in ("pan", "zoom", "save"):
+                role = "icon" if act.data() == "save" else "selected"
+                set_page_accent(btn, mode, role)
             btn.style().unpolish(btn)
             btn.style().polish(btn)
 

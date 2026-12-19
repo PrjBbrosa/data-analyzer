@@ -254,6 +254,7 @@ class FFTContextual(QWidget):
         self._fft_section = _CollapsibleParamSection(
             "谱参数",
             "inspector/fft/params_expanded",
+            page_mode="fft",
             parent=self,
         )
         self._fft_section.set_body(g)

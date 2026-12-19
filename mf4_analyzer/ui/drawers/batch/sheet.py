@@ -34,6 +34,7 @@ from ....batch_grouping import group_render_tasks
 from ....qt_analysis_shared import amplitude_mode_is_db
 from ....ui_kit.qt_lifecycle import weak_bound
 from ....ui_kit.native_window import FirstPaintDialog
+from ....ui_kit.page_accent import set_page_accent
 from ....batch_preset_io import (
     UnsupportedPresetVersion, load_preset_from_json, save_preset_to_json,
 )
@@ -618,6 +619,7 @@ class BatchSheet(FirstPaintDialog):
             self._output_panel.apply_method_defaults
         )
         self._analysis_panel.methodChanged.connect(self._on_recipe_method_changed)
+        self._analysis_panel.methodChanged.connect(self._sync_page_accent)
         self._analysis_panel.methodChanged.connect(self._schedule_pipeline_recompute)
         self._analysis_panel.methodChanged.connect(
             self._sync_result_details_locate_context
@@ -2140,6 +2142,15 @@ class BatchSheet(FirstPaintDialog):
         self._guidance_engaged = True
         self._refresh_method_guidance()
         self._schedule_pipeline_recompute()
+
+    def _sync_page_accent(self, method: str) -> None:
+        # The sheet can stay open while the workspace changes modes.
+        set_page_accent(self._btn_run, method, "primary")
+        set_page_accent(self._footer_locate, method, "link")
+        for button in (
+            self._btn_import_preset, self._btn_export_preset, self._btn_preview,
+        ):
+            set_page_accent(button, method, "quiet")
 
     def _on_recipe_method_changed(self, method: str) -> None:
         method = str(method)

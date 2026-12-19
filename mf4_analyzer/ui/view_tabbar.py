@@ -53,6 +53,7 @@ from .view_state import DEFAULT_VIEW_COLOR, MAX_VIEWS
 from .data_color import display_data_color
 from .widgets.view_overflow_popup import ViewOverflowPopup, ViewOverflowRow
 from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
+from ..ui_kit.page_accent import set_page_accent
 from ..ui_kit.theme_paint import theme_qcolor
 
 BATCH_RECOMPUTE_TEXT = "批量重算 View…"
@@ -645,6 +646,8 @@ class ViewTabBar(QWidget):
         self._plus.setObjectName("viewTabPlus")
         self._plus.setToolTip("新建 View")
         self._plus.setFixedSize(_VIEW_ACTION_SIZE)
+        if self._section_key is not None:
+            set_page_accent(self._plus, self._section_key, "link")
         self._plus.clicked.connect(self._on_plus_clicked)
         layout.addWidget(self._plus, 0, Qt.AlignVCenter)
         layout.addWidget(self._overflow, 0, Qt.AlignVCenter)

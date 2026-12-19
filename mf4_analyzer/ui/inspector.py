@@ -7,6 +7,7 @@ switching modes preserves context.
 
 from PyQt5.QtCore import QCoreApplication, QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -20,6 +21,8 @@ from PyQt5.QtWidgets import (
     QWidgetItem,
 )
 
+from ..ui_kit.page_accent import set_page_accent
+from ..ui_kit.widgets.segmented_choice import SegmentedChoice
 from .inspector_sections import (
     FFTContextual,
     FFTTimeContextual,
@@ -43,6 +46,11 @@ from .inspector_sections.time_filter import FilterPanel
 # wraps to its own right-aligned line) so it shrinks with the pane instead
 # of forcing a horizontal scrollbar — see _build_axis_row.
 _INSPECTOR_CONTENT_MAX_WIDTH = 272
+
+
+def _accent_choice(choice, mode):
+    for button in choice.buttons():
+        set_page_accent(button, mode, "choice")
 
 
 class _InspectorHelpLink(QPushButton):
@@ -262,6 +270,11 @@ class Inspector(QWidget):
         self.top.range_card_layout().addWidget(self.filter_panel)
         self.time_ctx = TimeContextual(self._range_filter_card)
         self.top.range_card_layout().addWidget(self.time_ctx)
+        set_page_accent(self.time_ctx.btn_plot, "time", "primary")
+        set_page_accent(self.top.btn_apply_xaxis, "time", "quiet")
+        _accent_choice(self.top.choice_xaxis, "time")
+        for check in (self.filter_panel.chk_orig, self.filter_panel.chk_filt):
+            set_page_accent(check, "time", "check")
         body_lay.addWidget(self._time_domain_card)
 
         self.contextual_stack = _ContextualStack(self._scroll_body)
@@ -274,12 +287,27 @@ class Inspector(QWidget):
         self.contextual_stack.addWidget(self.frf_ctx)
         self.contextual_stack.addWidget(self.order_ctx)
         self._analysis_target_titles = {}
-        for section, context in (
-            ('fft', self.fft_ctx), ('fft_time', self.fft_time_ctx),
-            ('frf', self.frf_ctx), ('order', self.order_ctx),
+        for section, context, action in (
+            ('fft', self.fft_ctx, self.fft_ctx.btn_fft),
+            ('fft_time', self.fft_time_ctx, self.fft_time_ctx.btn_compute),
+            ('frf', self.frf_ctx, self.frf_ctx.btn_compute),
+            ('order', self.order_ctx, self.order_ctx.btn_ot),
         ):
             title = context.findChild(QLabel, "inspectorGroupTitle")
             self._analysis_target_titles[section] = (title, title.text())
+            # Bind each permanent control once, before the shared time row moves in.
+            set_page_accent(action, section, "primary")
+            for choice in context.findChildren(SegmentedChoice):
+                _accent_choice(choice, section)
+            for check in context.findChildren(QCheckBox):
+                set_page_accent(check, section, "check")
+            context.preset_bar.set_custom_slot_accent(section)
+            if section != 'frf':
+                set_page_accent(context.db_reference_control.manage_button, section, "icon")
+            if section in ('fft_time', 'order'):
+                set_page_accent(context.btn_selection_details, section, "link")
+        for button in (self.frf_ctx.btn_outputs, self.frf_ctx.btn_swap, self.frf_ctx.btn_view_time):
+            set_page_accent(button, "frf", "quiet")
         body_lay.addItem(_ContextualStackItem(self.contextual_stack))
         self.contextual_stack.setVisible(False)
 
@@ -393,6 +421,7 @@ class Inspector(QWidget):
         # Restore the mode's own range selection before moving the shared
         # controls. Specifying an FFT interval must not arm time-domain cropping.
         self.top.checkout_range_for_mode(mode)
+        _accent_choice(self.top.choice_range, mode)
         group = self.top.range_group()
         old_layout = self._range_group_owner_layout
         if old_layout is not None:

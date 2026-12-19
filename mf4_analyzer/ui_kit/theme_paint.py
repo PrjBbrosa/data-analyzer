@@ -33,9 +33,12 @@ def set_themed_style(widget, template):
 
 def refresh_themed_style(widget) -> bool:
     template = getattr(widget, "_tracelab_theme_style", None)
-    if template is None:
+    accent = getattr(widget, "_page_accent", None)
+    if template is None and accent is None:
         return False
-    stylesheet = template() if callable(template) else theme_text(template)
+    stylesheet = template() if callable(template) else theme_text(template or "")
+    if accent is not None:
+        stylesheet = accent.apply(widget, stylesheet)
     if widget.styleSheet() != stylesheet:
         widget.setStyleSheet(stylesheet)
     return True

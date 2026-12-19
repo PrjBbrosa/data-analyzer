@@ -18,6 +18,7 @@ from ..ui_kit.themes.active import SURFACE_COLORS, theme_id
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.popup_trigger import bind_popup_trigger
 from ..ui_kit.motion import POLICY_LIGHT, resolve_policy
+from ..ui_kit.page_accent import set_page_accent
 from ..ui_kit.widgets.selection_indicator import (
     SelectionIndicator,
     SelectionIndicatorStyle,
@@ -345,6 +346,7 @@ class Toolbar(QWidget):
         # 保存 is gray on first launch; waiting for a mode change or file
         # activation leaves it lit until the user happens to switch modules.
         self.set_enabled_for_mode(self._current_mode, has_file=False)
+        self._apply_page_accents()
         self.set_motion_policy(POLICY_LIGHT)
 
     def resizeEvent(self, event):
@@ -408,10 +410,19 @@ class Toolbar(QWidget):
         self.btn_open_caret.setIcon(Icons.chevron_down(ink))
         for mode, button in self._mode_button_pairs():
             button.setIcon(getattr(Icons, f"mode_{mode}")())
+        self._apply_page_accents()
         # Paddings differ between themes, so the measured chip and side-host
         # widths are re-taken; otherwise the mode zone keeps the old centering.
         self._left_action_chip_width = None
         self._schedule_mirror_sync()
+
+    def _apply_page_accents(self):
+        # Each mode keeps its own ink even when the compact strip hides labels.
+        for mode, button in self._mode_button_pairs():
+            set_page_accent(button, mode, "tab")
+        for button in (self.btn_add, self.btn_open_caret, self.btn_save_project,
+                       self.btn_save_caret, self.btn_batch):
+            set_page_accent(button, self._current_mode, "quiet")
 
     def _sync_mirror(self):
         """Balance both side hosts so the analysis mode zone stays centered."""
@@ -703,6 +714,7 @@ class Toolbar(QWidget):
         previous = mapping.get(self._current_mode)
         self._current_mode = mode
         mapping[mode].setChecked(True)
+        self._apply_page_accents()
         # :checked adds a 1px border in the segment QSS, so a checked button
         # is 2px larger. Qt does not re-measure on a pseudo-state change, so
         # repolish both buttons; otherwise the new segment keeps its unchecked

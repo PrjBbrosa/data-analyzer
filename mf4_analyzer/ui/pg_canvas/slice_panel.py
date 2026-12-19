@@ -26,6 +26,7 @@ reach this module via ``analysis_axes``.
 """
 from __future__ import annotations
 
+from mf4_analyzer.ui_kit.page_accent import set_page_accent
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from html import escape
 import logging
@@ -110,6 +111,10 @@ class _SliceDirToggle(QWidget):
             box.addWidget(b, 1)  # split the panel width evenly
         self._dir = 'x'
         self._sync_buttons()
+
+    def set_page_mode(self, mode):
+        for button in (self._btn_x, self._btn_y):
+            set_page_accent(button, mode, "choice")
 
     def direction(self):
         return self._dir

@@ -26,6 +26,18 @@ _NEUTRAL_ON = "#A3A19B"
 _BEVEL_DARK = "#1C1D1F"
 _BEVEL_SHADOW = "#151618"
 
+# Page-local outlines. Nothing in the plot/data palette depends on these.
+PAGE_ACCENTS = MappingProxyType({
+    "time": ("#343F3C", "#94B7A7"),
+    "fft": ("#333E48", "#9AB2C6"),
+    "fft_time": ("#46433A", "#C1B08E"),
+    "order": ("#483B38", "#C4A094"),
+    "frf": ("#3F3C48", "#ACA2C3"),
+})
+PAGE_ACCENT_BASE = "#303135"
+PAGE_ACCENT_TEXT = "#EDEBE7"
+PAGE_QUIET_TEXT = "#D6D5D2"
+
 # Surface states and deep status tints.
 _HOVER = "#3E3F44"
 _PRESSED = "#313235"

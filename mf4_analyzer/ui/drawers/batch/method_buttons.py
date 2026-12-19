@@ -38,6 +38,7 @@ from ....ui_kit.control_style import (
     painted_state_hex,
 )
 from ....ui_kit.motion import POLICY_LIGHT, resolve_policy
+from ....ui_kit.page_accent import set_page_accent
 from ....ui_kit.widgets.segmented_choice import SegmentedChoice
 from ....ui_kit.widgets.selection_indicator import (
     SelectionIndicator,
@@ -141,6 +142,7 @@ class MethodButtonGroup(QWidget):
             btn.setFixedHeight(32)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setProperty("batchMethod", key)
+            set_page_accent(btn, key, "tab")
             btn.installEventFilter(self)
             btn.clicked.connect(partial(self._on_button_clicked_from_click, key))
             self._group.addButton(btn)
@@ -773,6 +775,7 @@ class _GroupingCards(QWidget):
         )
         for mode, button in self._buttons.items():
             button.set_title(labels[mode])
+            set_page_accent(button, method, "choice")
 
     def set_counts(self, source_count: int, signal_count: int) -> None:
         for button in self._buttons.values():
@@ -1602,6 +1605,12 @@ class DynamicParamForm(QWidget):
         self._frf_estimation_title.hide()
         self._frf_display_title.hide()
         self._active_fields = list(_METHOD_FIELDS[method])
+        for field in self._active_fields:
+            if field in self._choice_widgets:
+                for button in self._choice_widgets[field].buttons():
+                    set_page_accent(button, method, "choice")
+            elif isinstance(self._widgets[field], QCheckBox):
+                set_page_accent(self._widgets[field], method, "check")
 
         if method == "frf":
             # FRF has two stable semantic columns instead of interleaving

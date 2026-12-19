@@ -16,6 +16,7 @@ from ...ui_kit.dialog_geometry import fit_popover
 from ...ui_kit.icons import Icons
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ...ui_kit.motion import MotionPolicy, POLICY_LIGHT, resolve_policy
+from ...ui_kit.page_accent import set_page_accent
 from ...ui_kit.popup_trigger import bind_popup_trigger
 from ...ui_kit.widgets.selection_indicator import (
     SelectionIndicator,
@@ -174,6 +175,9 @@ class _ChartCard(QWidget):
         if viewport is not None:
             viewport.installEventFilter(self)
         self._chart_mode = chart_mode
+        if chart_mode in ("fft_time", "order") and isinstance(canvas, PgHeatmapCanvas):
+            if canvas._slice_toggle is not None:
+                canvas._slice_toggle.set_page_mode(chart_mode)
         self._annotation_enabled = False
         self._hint_settings = QSettings()
         self._recent_context_hint_ids = set()
@@ -275,6 +279,8 @@ class _ChartCard(QWidget):
 
     def _style_toolbar(self):
         self.toolbar.setObjectName("chartToolbar")
+        # A detached toolbar still belongs to the page that created its card.
+        self.toolbar.setProperty("chartMode", self._chart_mode)
         self.toolbar.setIconSize(QSize(18, 18))
         for act in self.toolbar.actions():
             btn = self.toolbar.widgetForAction(act)
@@ -336,6 +342,8 @@ class _ChartCard(QWidget):
         self._options_btn.setObjectName("chartOptionsButton")
         self._options_btn.setIcon(_tool_icon('mdi.tune-vertical'))
         self._options_btn.setIconSize(QSize(18, 18))
+        if self._chart_mode:
+            set_page_accent(self._options_btn, self._chart_mode, "icon")
         self._options_btn.setFixedSize(QSize(32, 32))
         self._options_btn.setToolTip("图表选项")
         self._options_btn.setAutoRaise(True)
@@ -765,6 +773,8 @@ class _ChartCard(QWidget):
         self._annotation_btn.setIconSize(QSize(18, 18))
         self._annotation_btn.setFixedSize(QSize(32, 32))
         self._annotation_btn.setCheckable(True)
+        if self._chart_mode:
+            set_page_accent(self._annotation_btn, self._chart_mode, "selected")
         self._annotation_btn.setAutoRaise(True)
         self._annotation_btn.setToolTip(
             "标注：作用于当前焦点图表；开启后左键添加，右键删除最近一处"
@@ -824,6 +834,8 @@ class _ChartCard(QWidget):
         if not compact:
             btn.setText("关闭" if enabled else "开启")
         btn.setIcon(_annotation_icon(compact=compact, enabled=enabled))
+        if self._chart_mode:
+            set_page_accent(btn, self._chart_mode, "selected")
         btn.blockSignals(False)
 
     def sync_annotation_button(self):
@@ -1268,6 +1280,8 @@ class _ChartChoiceMotionMixin:
             group = QButtonGroup(self)
             for button in buttons:
                 group.addButton(button)
+                if button is not self._cursor_buttons["off"]:
+                    set_page_accent(button, self._chart_mode, "choice")
         self._choice_indicators = {name: None for name in self._choice_motion_groups}
         self._motion_policy = resolve_policy(None)
 
@@ -1438,6 +1452,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         self._cursor_display_settings_btn.setAutoRaise(True)
         self._cursor_display_settings_btn.setIcon(_tool_icon('mdi.format-list-checks'))
         self._cursor_display_settings_btn.setIconSize(QSize(15, 15))
+        set_page_accent(self._cursor_display_settings_btn, self._chart_mode, "icon")
         self._cursor_display_settings_btn.setFixedSize(28, 28)
         self._cursor_display_settings_btn.clicked.connect(
             self._toggle_cursor_display_popover

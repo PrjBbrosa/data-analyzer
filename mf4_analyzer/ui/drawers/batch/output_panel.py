@@ -34,6 +34,7 @@ from ...inspector_sections._helpers import (
 from ..._axis_defaults import z_range_for
 from .render_style_popover import RenderStylePopover
 from ....ui_kit.themes.active import BATCH_COLORS
+from ....ui_kit.page_accent import set_page_accent
 from ....ui_kit.themed_icon import themed_qta
 from ....ui_kit.theme_paint import set_themed_style
 
@@ -817,6 +818,16 @@ QPushButton#batchRenderStyleButton:checked {
 
     def _apply_method_axis_context(self, method: str) -> None:
         self._method = str(method)
+        for button in (self._btn_browse, self._btn_render_style):
+            set_page_accent(button, method, "quiet")
+        for check in (
+            self._chk_open_folder, self._chk_data, self._chk_image,
+            self.chk_x_auto, self.chk_y_auto, self.chk_z_auto,
+        ):
+            set_page_accent(check, method, "check")
+        for button in self.choice_amp_unit.buttons():
+            set_page_accent(button, method, "choice")
+        set_page_accent(self.db_reference_control.manage_button, method, "icon")
         context = _AXIS_CONTEXTS.get(str(method), _AXIS_CONTEXTS["fft"])
         self._output_preview.setVisible(False)
         self._set_z_axis_visible(str(method) in {"fft_time", "order_time"})

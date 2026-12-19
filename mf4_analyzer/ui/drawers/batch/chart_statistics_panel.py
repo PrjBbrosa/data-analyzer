@@ -8,6 +8,7 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.motion import POLICY_LIGHT
+from mf4_analyzer.ui_kit.page_accent import set_page_accent
 from mf4_analyzer.ui_kit.widgets.segmented_choice import SegmentedChoice
 from mf4_analyzer.ui.widgets.compact_spinbox import CompactDoubleSpinBox, no_buttons
 from mf4_analyzer.ui.widgets.pill_switch import PillSwitch
@@ -86,6 +87,8 @@ class ChartStatisticsPanel(QWidget):
         self._range_mode_choice = SegmentedChoice(self.range_row)
         self._range_mode_choice.bind(self._range_mode_combo)
         self._range_mode_choice.set_motion_policy(POLICY_LIGHT)
+        for button in self._range_mode_choice.buttons():
+            set_page_accent(button, "time", "choice")
         self._range_mode_choice.setMinimumWidth(0)
         self._range_mode_choice.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Fixed,
@@ -159,6 +162,7 @@ class ChartStatisticsPanel(QWidget):
         self.mean = QCheckBox("样本平均", metrics)
         for check in (self.maximum, self.minimum, self.mean):
             check.setObjectName("BatchChartStatisticsMetric")
+            set_page_accent(check, "time", "check")
             check.setAttribute(Qt.WA_StyledBackground, True)
             check.setChecked(True)
             check.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)

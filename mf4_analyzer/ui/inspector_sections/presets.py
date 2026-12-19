@@ -33,6 +33,7 @@ from ...ui_kit.dialog_geometry import (
 from ...ui_kit.hover_placement import place_hover_popup, plan_hover
 from ...ui_kit.menus import apply_rounded_menu_chrome
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
+from ...ui_kit.page_accent import set_page_accent
 from ..analysis_preset_slots import notify_slot_changed, preset_slot_bus
 from .. import hints
 from ._helpers import (
@@ -653,6 +654,10 @@ class PresetBar(QWidget):
             self._axis_dots[n] = self._make_diff_dot(ld, WORKSPACE_COLORS["WORKSPACE_PRESET_AXIS_DIFF"])
         self._refresh_states()
         preset_slot_bus().changed.connect(self._on_shared_slot_changed)
+
+    def set_custom_slot_accent(self, mode):
+        for slot in self._custom_slots:
+            set_page_accent(self._load_btns[slot], mode, "link")
 
     # ---- naming helpers ----
     def _default_name(self, slot):

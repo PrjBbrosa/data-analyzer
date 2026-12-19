@@ -43,6 +43,7 @@ from ....ui_kit.icons import Icons
 from ...recent_files import KIND_FILE, RecentFilesStore
 from ...widgets.recent_open_popup import RecentOpenPopup
 from ....ui_kit.motion import POLICY_LIGHT
+from ....ui_kit.page_accent import set_page_accent
 from ....ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...widgets.compact_spinbox import CompactDoubleSpinBox
 from .filter_panel import BatchFilterPanel
@@ -1179,6 +1180,14 @@ class InputPanel(QWidget):
         """
         self._method = str(method)
         self._filter_panel.set_method(method)
+        files = self._file_list
+        for button in (files._btn_loaded, files._btn_disk, files._btn_recent):
+            set_page_accent(button, method, "quiet")
+        for button in self._target_policy_choice.buttons():
+            set_page_accent(button, method, "choice")
+        if method == "time":
+            for check in (self._filter_panel.chk_show_original, self._filter_panel.chk_show_filtered):
+                set_page_accent(check, method, "check")
         is_frf = self._method == "frf"
         self._target_title.setText(
             _TARGET_TITLES.get(self._method, "分析信号")

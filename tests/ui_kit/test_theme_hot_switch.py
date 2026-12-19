@@ -46,13 +46,15 @@ def _check_first_visit(app, window):
 
     # Sample the composite, where a transparent checked button sits above
     # the moving plate. The button palette alone misses a stale plate.
-    for host, button in ((card.toolbar, card._cursor_buttons["off"]),
-                         (unit, unit.buttons()[0])):
+    neutral = CONTROL_COLORS["CONTROL_SURFACE_TOP"]
+    # Cursor off stays neutral. The preloaded unit switch takes the FFT tint.
+    unit_fill = "#323b43" if theme_id() == "graphite" else neutral
+    for host, button, fill in ((card.toolbar, card._cursor_buttons["off"], neutral),
+                               (unit, unit.buttons()[0], unit_fill)):
         assert button.isVisible() and button.isChecked()
         image = host.grab().toImage()
         point = button.mapTo(host, QPoint(8, button.height() // 2))
-        assert image.pixelColor(point * image.devicePixelRatio()) == QColor(
-            CONTROL_COLORS["CONTROL_SURFACE_TOP"])
+        assert image.pixelColor(point * image.devicePixelRatio()) == QColor(fill)
     window.close()
     window.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)

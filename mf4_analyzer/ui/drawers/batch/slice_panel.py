@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
 
 from ....list_text import split_list_text
 from ....ui_kit.motion import POLICY_LIGHT
+from ....ui_kit.page_accent import set_page_accent
 from ....ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...widgets.pill_switch import PillSwitch
 from .optional_eyebrow import BatchOptionalEyebrow
@@ -162,6 +163,8 @@ class SlicePanel(QWidget):
         label = "固定阶次" if self._method == "order_time" else "固定频率"
         self._axis_combo.setItemText(1, label)
         self._axis_choice.refresh_from_bound_combo()
+        for button in self._axis_choice.buttons():
+            set_page_accent(button, self._method, "choice")
         self._refresh_unit()
         self._refresh_summary()
 

@@ -11,6 +11,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import QFrame, QPushButton, QWidget
 
+from ..page_accent import page_plate_colors, set_page_plate_motion
 from ..themes.active import decorative_effects
 from ..motion import (
     DURATION_MS,
@@ -187,6 +188,9 @@ class SelectionIndicator(QObject):
 
     def set_motion_policy(self, policy: MotionPolicy | None) -> None:
         self._policy = resolve_policy(policy)
+        for button in self._buttons:
+            if _is_living(button):
+                set_page_plate_motion(button, self._policy.interpolates())
         if not self._policy.interpolates():
             self._hide_and_stop()
             return
@@ -314,6 +318,11 @@ class SelectionIndicator(QObject):
     def _effective_chrome(self) -> tuple[str, str]:
         if not self._target_is_enabled():
             return (self._style.disabled_fill, self._style.disabled_border)
+        target = self._target
+        if _is_living(target):
+            colors = page_plate_colors(target, self._target_is_hovered())
+            if colors is not None:
+                return colors
         fill, _bottom = self._enabled_fill_stops()
         return (fill, self._effective_border())
 
