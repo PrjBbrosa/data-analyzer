@@ -7,12 +7,14 @@ polish 前的 sizeHint 链，比 polish 后的真实需求少十几像素；QFor
 Fixed 垂直策略，坚持按自身 sizeHint 渲染，于是溢出行槽、吃掉 4px
 行距（修复前 offscreen 实测 host=30 vs field=32、worst gap=1）。
 
-Qt 的 QSS polish 不触发 updateGeometry，所以这个亏空不会自愈——修复
-是 Inspector.set_mode 对首次显示的页排一趟 singleShot(0) 二次布局。
-本测试锁住修复后的稳定帧：字段外层 host 至少给足字段 sizeHint，
-相邻行间隙不小于表单 verticalSpacing。
+Qt 的 QSS polish 不触发 updateGeometry。首个可见帧就要按实际目标
+分配空间，字段外层 host 至少给足字段 sizeHint，相邻行间隙不小于
+表单 verticalSpacing，后续布局不能让已经显示的控件发生位移。
 """
+from contextlib import contextmanager
+
 import pytest
+from PyQt5.QtCore import QEvent, QObject
 from PyQt5.QtWidgets import QFormLayout, QMainWindow
 
 from mf4_analyzer.ui.inspector import Inspector
@@ -76,7 +78,7 @@ def _frf_row_snapshot(ctx):
 
 
 def _assert_frf_rows_keep_breathing_gaps(ctx):
-    """Stable-frame contract after the real first-show singleShot settle.
+    """Row spacing after the first page has been shown.
 
     Must not call layout()/updateGeometry(): forcing a second layout would
     hide the first-show budget bug this test exists to catch.
@@ -115,8 +117,6 @@ def _wait_until(qtbot, callback, *, timeout=1500):
 def test_frf_first_open_rows_keep_breathing_gaps(shown_inspector, qtbot):
     _win, inspector = shown_inspector
     inspector.set_mode("frf")
-    # 修复采用 singleShot(0) 二次布局：首帧允许仍是压缩帧，验收的是
-    # 事件循环转完之后用户实际看到的稳定帧。不强制 layout。
     _wait_until(
         qtbot,
         lambda: _assert_frf_rows_keep_breathing_gaps(inspector.frf_ctx),
@@ -261,3 +261,118 @@ def test_switching_to_shorter_page_drops_dead_white(shown_inspector, qtbot):
         f"stack hint stayed tall after leaving FRF: "
         f"fft={short_hint} frf={tall_hint}"
     )
+
+
+def _inspector_geometry(inspector):
+    mode = inspector.current_mode()
+    action = {
+        'time': inspector.time_ctx.btn_plot,
+        'fft': inspector.fft_ctx.btn_fft,
+        'fft_time': inspector.fft_time_ctx.btn_compute,
+        'order': inspector.order_ctx.btn_ot,
+        'frf': inspector.frf_ctx.btn_compute,
+    }[mode]
+    scroll = inspector._scroll
+    bar = scroll.verticalScrollBar()
+    group = inspector.top.range_group()
+    result = dict(scroll=(bar.isVisible(), bar.value(), bar.maximum()),
+                  owner=group.parentWidget())
+    for name, widget in (('action', action), ('time', group),
+                         ('viewport', scroll.viewport()), ('help', inspector._help_link)):
+        pos = widget.mapTo(inspector, widget.rect().topLeft())
+        result[name] = pos.x(), pos.y(), widget.width(), widget.height()
+    return result
+
+
+@contextmanager
+def _stable_paints(inspector, qtbot, qapp):
+    """Observe native Qt paint delivery without forcing a layout or grab."""
+    frames = []
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Paint:
+                frames.append(_inspector_geometry(inspector))
+            return False
+
+    watch = Watch(inspector)
+    inspector._scroll_body.installEventFilter(watch)
+    try:
+        # Reproduce a toolbar press queuing an update before the mode change.
+        inspector.window().update()
+        yield
+        qtbot.waitUntil(lambda: bool(frames))
+        # Include queued relayouts after the first paint in the comparison.
+        for _ in range(5):
+            qapp.processEvents()
+        stable = _inspector_geometry(inspector)
+        for frame in frames:
+            assert frame == stable, inspector.current_mode()
+    finally:
+        inspector._scroll_body.removeEventFilter(watch)
+
+
+def test_each_inspector_page_keeps_first_paint_geometry(shown_inspector, qtbot, qapp):
+    win, inspector = shown_inspector
+    win.resize(320, 510)
+    qapp.processEvents()
+    for mode in ('fft', 'fft_time', 'order', 'frf', 'fft', 'fft_time', 'time'):
+        with _stable_paints(inspector, qtbot, qapp):
+            inspector.set_mode(mode)
+            if mode != 'time':
+                inspector.set_analysis_target(mode, 'View 1', 0)
+        if mode == 'frf':
+            bar = inspector._scroll.verticalScrollBar()
+            assert bar.maximum() > 0
+            bar.setValue(bar.maximum())
+            qapp.processEvents()
+
+
+def test_fft_restore_publishes_only_the_final_source_summary(
+    qtbot, qapp, loaded_csv, monkeypatch,
+):
+    from mf4_analyzer.ui.main_window import MainWindow
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from tests._helpers.import_tasks import wait_for_imports
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1450, 850)
+    win.show()
+    qtbot.waitExposed(win)
+    win._load_one(loaded_csv)
+    wait_for_imports(win)
+    fid = next(iter(win.files))
+    win.toolbar._set_mode('fft')
+    win._attach_files_to_active_context([fid])
+    channels = [(fid, 'speed'), (fid, 'torque')]
+    win.navigator.set_checked_channels(channels)
+    win.do_fft()
+    qapp.processEvents()
+    win.toolbar._set_mode('fft_time')
+    qapp.processEvents()
+    ctx = win.inspector.fft_ctx
+    published = []
+    publish = ctx.set_source_summary
+
+    def record(labels):
+        published.append(len(labels))
+        publish(labels)
+
+    monkeypatch.setattr(ctx, 'set_source_summary', record)
+    with _stable_paints(win.inspector, qtbot, qapp):
+        win.toolbar._set_mode('fft')
+        assert published == [2]
+    # Deferred mode entry can re-read live checks but must see the same two.
+    assert set(published) == {2}
+    assert ctx.combo_sig.isHidden()
+    manager = win.analysis_managers['fft']
+    for count in (1, 0, 2):
+        published.clear()
+        manager.get(manager.active).panes[0].sources = channels[:count]
+        with _stable_paints(win.inspector, qtbot, qapp):
+            win._apply_active_analysis_context('fft')
+        assert published == [count]
+        assert ctx.combo_sig.isHidden() == bool(count)

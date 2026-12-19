@@ -152,6 +152,33 @@ def slice_page(qapp):
     p.deleteLater()
 
 
+@pytest.mark.parametrize("fixture_name", ["page", "line_page", "slice_page", "frf_page"])
+@pytest.mark.parametrize("overflow", [False, True])
+def test_compare_rail_layout_request_settles(request, qapp, fixture_name, overflow):
+    page = request.getfixturevalue(fixture_name)
+    if overflow:
+        while len(page.manager.views) < page.manager.max_views:
+            page.manager.new_view()
+        page._compare_row.setFixedWidth(490)
+    timer = page._compare_rail_timer
+    ticks = []
+
+    def record():
+        ticks.append((page.tabbar.width(), page.tabbar.is_compact(),
+                      page.tabbar.overflow_indices()))
+
+    timer.timeout.connect(record)
+    # Bound the number of event turns even when a zero timer re-arms forever.
+    for _ in range(20):
+        qapp.processEvents()
+    assert bool(page.tabbar.overflow_indices()) == overflow
+    ticks.clear()
+    qapp.sendEvent(page._compare_row, QEvent(QEvent.LayoutRequest))
+    for _ in range(20):
+        qapp.processEvents()
+    assert len(ticks) == 1 and not timer.isActive(), ticks[-5:]
+
+
 def test_compare_row_has_bar_chrome_like_time_dock(page):
     """The analysis View-tab row reads as a real bar (like the time-domain
     #timeViewBottomDock): a light background + 1px top divider, painted by an

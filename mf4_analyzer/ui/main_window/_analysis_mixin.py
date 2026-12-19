@@ -228,6 +228,51 @@ class AnalysisMixin:
             or (dirty is not None and dirty.close_teardown_started)
         )
 
+    def _placeholder_handoff(self, source_section, target_section, target) -> bool:
+        """Prove both single-pane endpoints empty before any cache-key work.
+
+        The source is the live picture (including stale results and previews).
+        The destination is the View to restore, not the outgoing canvas reused
+        by another tab. Mode-entry file following only attaches candidates, it
+        does not select channels or create a result binding.
+        """
+        if self.chart_stack.current_mode() != source_section:
+            return False
+        if source_section == "time":
+            canvas = self.canvas_time
+        else:
+            if self._comparison_routes(source_section):
+                return False
+            canvas = self._analysis_page(source_section).pane_canvas(0)
+        if canvas.has_plotted_result():
+            return False
+        if source_section == "fft" and canvas.has_time_preview():
+            return False
+
+        if target_section == "time":
+            # Empty section entry retains the Time camera and its live surface.
+            return not (
+                target.checked or target.curve_bindings
+                or (source_section != "time" and self.canvas_time.has_plotted_result())
+            )
+        comparison = self._comparison()
+        if comparison is not None and comparison.peer_of(target_section, target.view_id):
+            return False
+        pane = target.panes[0]
+        if pane.result_binding is not None:
+            return False
+        if target_section == "fft":
+            # The deferred section entry can reuse a retained preview or
+            # capture a single-source fallback even with no boxes checked.
+            if pane.sources:
+                return False
+            if source_section != "fft":
+                retained = self._analysis_page("fft").pane_canvas(0)
+                if (retained.has_plotted_result() or retained.has_time_preview()
+                        or self.inspector.fft_ctx.current_signal() is not None):
+                    return False
+        return True
+
     def _should_begin_analysis_page_transition(self, section, idx) -> bool:
         """Begin only for protocol-ready single-Pane analysis navigation.
 
@@ -256,9 +301,9 @@ class AnalysisMixin:
         target = mgr.get(idx)
         if len(getattr(target, "panes", ()) or ()) != 1:
             return False
-        if self._analysis_view_is_uncomputed(section, target):
+        if not self.files or self._placeholder_handoff(section, section, target):
             return False
-        return True
+        return not self._analysis_view_is_uncomputed(section, target)
 
     def _request_analysis_page_transition_ready(self, section, state) -> bool:
         """Arm paint-ack after an analysis restore/reveal transaction finished.
@@ -292,8 +337,8 @@ class AnalysisMixin:
         if not 0 <= idx < len(mgr.views) or idx == mgr.active:
             return
         self._capture_active_analysis_view(section)
+        source = mgr.get(mgr.active)
         if self._should_begin_analysis_page_transition(section, idx):
-            source = mgr.get(mgr.active)
             target = mgr.get(idx)
             self.chart_stack.begin_page_transition(
                 source_section=section,
@@ -301,6 +346,10 @@ class AnalysisMixin:
                 target_section=section,
                 target_view_id=target.view_id,
                 pane_signature=(section, "single"),
+            )
+        else:
+            self.chart_stack.invalidate_page_transition_identity(
+                section, source.view_id, reason="direct-view-switch",
             )
         # A tab selects a page, even when that View is already a visible peer.
         # Capture while the old binding is alive; suspend preserves host→peer.
@@ -2267,7 +2316,9 @@ class AnalysisMixin:
             #    before echoing sources into live controls.
             if self.chart_stack.current_mode() == section:
                 self._project_analysis_attachments(section, state)
-            self._refresh_analysis_candidates(section)
+            # The navigator is between projections. Publish the FFT summary
+            # once in _apply_analysis_sources, after restoring the real checks.
+            self._refresh_analysis_candidates(section, sync_fft_summary=False)
             # 4. Params + focused-pane source echo.
             if apply_params:
                 apply_params_from_state(self._analysis_ctx(section), state)

@@ -829,6 +829,16 @@ class ViewMixin:
             return None
         source = self.view_manager.get(self.view_manager.active)
         target = self.view_manager.get(target_idx)
+        if (
+            self.view_manager.partner_for(target_idx) is not None
+            or self._page_transition_lifecycle_blocks_animation()
+            or not self.chart_stack.page_transition_presentation_admitted("time", "time")
+            or self._placeholder_handoff("time", "time", target)
+        ):
+            self.chart_stack.invalidate_page_transition_identity(
+                "time", source.view_id, reason="direct-view-switch",
+            )
+            return None
         return self.chart_stack.begin_page_transition(
             source_section="time",
             source_view_id=source.view_id,

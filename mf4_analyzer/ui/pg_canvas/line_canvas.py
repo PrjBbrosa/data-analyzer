@@ -2619,6 +2619,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def has_result(self) -> bool:
         return bool(self._entries)
 
+    def has_time_preview(self) -> bool:
+        """The preview row can have curves before a spectrum exists."""
+        return bool(self._time_curves)
+
     def has_plotted_result(self) -> bool:
         return self.has_result()
 

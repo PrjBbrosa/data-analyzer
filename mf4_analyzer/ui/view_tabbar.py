@@ -557,6 +557,7 @@ class ViewTabBar(QWidget):
         # the permanent management entry still lists every View. Tabs continue
         # to exist and are only setTabVisible(False) — see _retire_tail_tabs.
         self._density_compact = False
+        self._last_fit = None
         self._overflow_indices: list[int] = []
         # Set by _on_tab_moved, consumed on the drag's mouse release: a drag
         # scrambles the compact ordinals and refresh() is banned mid-drag.
@@ -972,6 +973,19 @@ class ViewTabBar(QWidget):
         self._sync_overflow_popup()
         self._relocate_marker(interpolate=False)
 
+    def _fit_key(self, budget):
+        # A marker key alone misses renames and the actual post-fit labels.
+        # Record only values, never Qt wrappers. A rebuilt strip must fit
+        # again even when the View IDs and available width did not change.
+        tabs = self._tabs
+        return (
+            budget, tabs.currentIndex(), self._tab_layout_key(),
+            tuple(view.name for view in self._manager.views),
+            tuple((tabs.tabText(i), tabs.tabToolTip(i)) for i in range(tabs.count())),
+            tabs.minimumWidth(), tabs.maximumWidth(),
+            self._overflow.text(), self._overflow.toolTip(), self._overflow.isHidden(),
+        )
+
     def _sync_tabbar_width(self) -> None:
         """Fit the tab strip to the row, degrading only when MEASURED too wide.
 
@@ -987,19 +1001,28 @@ class ViewTabBar(QWidget):
           2. compact — dot + ordinal, full name moves to the tooltip.
           3. overflow — tail tabs retired into the » menu.
         """
-        if self._reordering:
+        if self._reordering or self._pending_reorder_resync:
             # Same use-after-free as refresh(): re-styling / re-laying out the
             # strip from inside a live tabMoved drag touches the tab the drag
             # still holds. Nothing visible needs it mid-drag.
             return
         if self._tabs.count() <= 0:
+            self._last_fit = None
             self._set_overflow(())
             self._clamp_tabs_width(0)
             return
         self._tabs.ensurePolished()
 
         budget = self._tabs_budget(include_overflow=False)
+        # LayoutRequest can itself be caused by the fit. Re-expanding a
+        # compact or overflowed strip here would keep that loop alive even
+        # with equal-value guards on every individual setter.
+        if self._last_fit == self._fit_key(budget):
+            return
+        self._fit_strip(budget)
+        self._last_fit = self._fit_key(budget)
 
+    def _fit_strip(self, budget: int | None) -> None:
         # Pass 1 — roomy.
         self._show_all_tabs()
         self._set_density(compact=False)
@@ -1042,8 +1065,11 @@ class ViewTabBar(QWidget):
         # A narrow row is handled by compact labels and tail retirement above,
         # not by QTabBar's native scroll controls.
         # setMinimumWidth(0) undoes any earlier fixed width.
-        self._tabs.setMinimumWidth(0)
-        self._tabs.setMaximumWidth(max(0, int(width)))
+        width = max(0, int(width))
+        if self._tabs.minimumWidth() != 0:
+            self._tabs.setMinimumWidth(0)
+        if self._tabs.maximumWidth() != width:
+            self._tabs.setMaximumWidth(width)
 
     def _tabs_budget(self, *, include_overflow: bool) -> int | None:
         """Width the tab strip may occupy, measured off the live row.
@@ -1123,12 +1149,11 @@ class ViewTabBar(QWidget):
             # (same trap as QLabel.text() returning the elided string — see
             # 2026-06-15-eliding-label-stable-anchor-and-text-returns-elided).
             name = self._manager.views[idx].name
-            if self._density_compact:
-                self._tabs.setTabText(idx, str(idx + 1))
-                self._tabs.setTabToolTip(idx, name)
-            else:
-                self._tabs.setTabText(idx, name)
-                self._tabs.setTabToolTip(idx, "")
+            label, tip = (str(idx + 1), name) if self._density_compact else (name, "")
+            if self._tabs.tabText(idx) != label:
+                self._tabs.setTabText(idx, label)
+            if self._tabs.tabToolTip(idx) != tip:
+                self._tabs.setTabToolTip(idx, tip)
 
     def _retire_tail_tabs(self, budget: int) -> list[int]:
         """Hide tail tabs until the strip fits ``budget``; return their indices.
@@ -1160,16 +1185,16 @@ class ViewTabBar(QWidget):
         self._overflow_indices = list(hidden)
         count = len(self._overflow_indices)
         total = len(self._manager.views)
-        if count <= 0:
-            self._overflow.setText("⋯")
-            self._overflow.setToolTip(f"管理全部 {total} 个 View")
+        label = f"»{count}" if count else "⋯"
+        tip = f"管理全部 {total} 个 View"
+        if count:
+            tip += f"；另有 {count} 个未显示"
+        if self._overflow.text() != label:
+            self._overflow.setText(label)
+        if self._overflow.toolTip() != tip:
+            self._overflow.setToolTip(tip)
+        if self._overflow.isHidden():
             self._overflow.setVisible(True)
-            return
-        self._overflow.setText(f"»{count}")
-        self._overflow.setToolTip(
-            f"管理全部 {total} 个 View；另有 {count} 个未显示"
-        )
-        self._overflow.setVisible(True)
 
     def overflow_indices(self) -> list[int]:
         """View indices currently retired into the » menu (test/diagnostic)."""
@@ -1315,6 +1340,9 @@ class ViewTabBar(QWidget):
         self._relocate_marker(interpolate=False)
 
     def hideEvent(self, event):
+        # Hiding mid-drag can swallow the release. Let showEvent re-fit
+        # the moved tabs without rebuilding them on the drag stack.
+        self._pending_reorder_resync = False
         self._close_overflow_popup()
         self._clear_chrome_for_deactivation()
         super().hideEvent(event)
@@ -1322,7 +1350,13 @@ class ViewTabBar(QWidget):
     def event(self, event):  # noqa: N802
         if event.type() == QEvent.WindowDeactivate:
             self._clear_chrome_for_deactivation()
-        return super().event(event)
+        handled = super().event(event)
+        # A late font/style update can change the child's natural widths
+        # without resizing its host (especially on the time-domain dock).
+        if (event.type() == QEvent.LayoutRequest and self.isVisible()
+                and self._last_fit is None):
+            self.refresh_fit()
+        return handled
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -1563,6 +1597,13 @@ class ViewTabBar(QWidget):
             self.rename_requested.emit(idx, text)
 
     def eventFilter(self, watched, event):
+        if watched is self._tabs and event.type() in (
+            QEvent.StyleChange, QEvent.FontChange, QEvent.LanguageChange,
+            QEvent.LayoutDirectionChange,
+        ):
+            # Includes late QSS polish and our own density changes. Only the
+            # final post-polish allocation is memoized by _sync_tabbar_width.
+            self._last_fit = None
         if (
             watched is self._overflow
             and event.type() == QEvent.KeyPress
