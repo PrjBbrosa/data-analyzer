@@ -259,7 +259,11 @@ def range_blocker(time_range, extent) -> str:
     return ""
 
 
-def _target_params(template: HeatmapTemplate, info: HeatmapSourceInfo | None) -> dict:
+def _target_params(
+    template: HeatmapTemplate,
+    info: HeatmapSourceInfo | None,
+    auto_reference_for: Callable[[ChannelKey], float] | None = None,
+) -> dict:
     params = copy.deepcopy(dict(template.params or {}))
     for name in _RESET_TO_AUTO:
         if name in params:
@@ -268,6 +272,13 @@ def _target_params(template: HeatmapTemplate, info: HeatmapSourceInfo | None) ->
         params["fs"] = float(info.fs)
     if template.section == "order":
         params["rpm_mode"] = "manual" if template.rpm_mode == "manual" else "channel"
+    if (
+        info is not None and auto_reference_for is not None
+        and params.get("db_reference_mode") == "auto"
+    ):
+        # Auto follows the channel's own unit (spec S3); a copied value would
+        # show the template's reference in the new View's Inspector.
+        params["db_reference"] = float(auto_reference_for(info.key))
     return params
 
 
@@ -280,6 +291,7 @@ def plan_new_heatmap_views(
     max_views: int,
     existing_names: Iterable[str] = (),
     tab_color_for: Callable[[int], str] = lambda _idx: "",
+    auto_reference_for: Callable[[ChannelKey], float] | None = None,
 ) -> NewTargetPlan:
     """Rows + fully built independent states for N new single-pane Views."""
     section = str(template.section)
@@ -351,7 +363,7 @@ def plan_new_heatmap_views(
                     if template.time_range is not None else None
                 ),
             )],
-            params=_target_params(template, info),
+            params=_target_params(template, info, auto_reference_for),
             attached_file_ids=attached,
             preset_baseline=baseline,
         )

@@ -767,3 +767,32 @@ def test_order_target_with_incomplete_saved_params_computes_and_renders(win, qtb
     run = _wait_run(qtbot, win, "order")
     assert run.outcome(created[1]) == COMPUTED, run.reason(created[1]) if hasattr(run, "reason") else ""
     _render_each(win, "order", [created[1]])
+
+
+@pytest.mark.parametrize("mode", ["auto", "manual"])
+def test_order_targets_show_their_own_auto_db_reference(win, mode):
+    """Spec S3: an Auto dB reference is resolved per channel, Manual is copied.
+
+    Switching order Views replays the saved value without a signal change, so
+    a Nm target built from a g template used to show the template's reference.
+    """
+    case = fx.constant_speed_order_case()
+    _manager, _state, owner = _register_order(win, case)
+    targets = [(owner[name], name) for name in case.signals]
+    for (fid, ch), unit in zip(targets, ("g", "Nm")):
+        win.files[fid].channel_units[ch] = unit
+    win.inspector.order_ctx.apply_params(
+        {"db_reference_mode": mode, "db_reference": 0.25},
+    )
+    win._sync_active_analysis_params("order")
+
+    plan = win._heatmap_multi.plan_new("order", targets, None)
+    views = plan.states
+    expected = [
+        win._resolve_db_reference_for_source("order", key, params={"db_reference_mode": "auto"}).value
+        for key in targets
+    ]
+    assert expected[0] != expected[1]
+    shown = [view.params["db_reference"] for view in views]
+    assert shown == (expected if mode == "auto" else [0.25, 0.25])
+    assert [view.params["db_reference_mode"] for view in views] == [mode, mode]

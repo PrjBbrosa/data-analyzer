@@ -120,3 +120,9 @@
 ## 回退
 
 按计划 T9 回退条款：热图可关闭「多通道计算」入口，已建 View 是普通单图 View；频响出现问题时停止多选提交，保留格式 9 读取和无损保存，不把多输出截成一对。
+
+## 合并前复核补记
+
+- 复核发现：阶次从加速度模板新建扭矩 View 时，Inspector 的自动 dB 参考照抄模板（1.0197e-7），图和色标按各自信号取值，一直正确。已改为规划时逐通道解析，手动参考仍原样复制。
+- 看守：`tests/ui/test_heatmap_multichannel_views.py::test_order_targets_show_their_own_auto_db_reference`，修前 auto 分支红、修后绿。
+- 修后离屏聚焦用例（本分支新增与改动的测试文件 + 护栏）487 passed。此提交同样未重跑全量。

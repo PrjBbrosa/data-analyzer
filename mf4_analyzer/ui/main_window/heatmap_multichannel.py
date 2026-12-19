@@ -269,7 +269,13 @@ class HeatmapMultichannelController(QObject):
             max_views=int(manager.max_views),
             existing_names=[view.name for view in manager.views],
             tab_color_for=default_view_tab_color,
+            auto_reference_for=partial(self._auto_db_reference, section, template.params),
         )
+
+    def _auto_db_reference(self, section, params, key) -> float:
+        return self._window._resolve_db_reference_for_source(
+            section, key, params=dict(params),
+        ).value
 
     def plan_existing(self, section):
         window = self._window
