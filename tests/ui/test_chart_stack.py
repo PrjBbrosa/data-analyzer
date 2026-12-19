@@ -217,7 +217,7 @@ def test_analysis_managers_share_the_product_view_cap(qapp, qtbot):
     cs = ChartStack()
     qtbot.addWidget(cs)
 
-    assert MAX_VIEWS == 12
+    assert MAX_VIEWS == 24
     assert TIME_DOMAIN_MAX_VIEWS == 24
     assert set(cs.analysis_managers) == {"fft", "fft_time", "frf", "order"}
     for section, manager in cs.analysis_managers.items():

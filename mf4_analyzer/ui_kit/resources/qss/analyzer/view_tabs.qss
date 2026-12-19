@@ -133,9 +133,7 @@ QWidget#viewTabBar QPushButton#viewTabPlus:hover {
     color: {{SURFACE_ACTIVE_TEXT}};
 }
 
-/* Disabled = View count hit that manager's cap (ViewManager.max_views — 12 for
- * time domain, view_state.MAX_VIEWS for the analysis sections; do NOT hard-code
- * a number here). _update_plus_state already calls setEnabled(False); this rule
+/* _update_plus_state disables the button at the manager's cap. This rule
  * makes that visually obvious (greyed fill, edge and glyph) so the user sees the
  * cap rather than a still-bright button. */
 QWidget#viewTabBar QPushButton#viewTabPlus:disabled {

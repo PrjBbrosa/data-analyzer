@@ -882,7 +882,7 @@ _HINTS = (
     # Heatmaps use the left tree for both single and multiple targets.
     Hint(
         id="heatmap.multichannel_new",
-        text="左侧勾选多个信号，每项一个 View",
+        text="每个信号一个 View，本区最多 24 个",
         surface="context",
         modes=frozenset({"fft_time", "order"}),
         priority=85,

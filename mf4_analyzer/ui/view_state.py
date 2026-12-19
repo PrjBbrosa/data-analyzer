@@ -38,12 +38,10 @@ from .time_curve_bindings import TimeCurveBinding, parse_curve_bindings
 from .view_overlay_state import normalize_cursor_placement, normalize_remarks
 
 
-# Analysis-section and compatibility default. The real cap is per
-# ViewManager instance (``max_views``); time-domain uses
-# TIME_DOMAIN_MAX_VIEWS. Narrow bars still degrade via ViewTabBar's
-# roomy → compact → overflow path.
-MAX_VIEWS = 12
-TIME_DOMAIN_MAX_VIEWS = 24  # time-domain workspace only
+# Each section has its own ViewManager. Keep the time-domain export for
+# existing callers and use manager.max_views for runtime capacity checks.
+MAX_VIEWS = 24
+TIME_DOMAIN_MAX_VIEWS = MAX_VIEWS
 
 # Open Color hues, 12 entries so a 12-View section gets pairwise-distinct tab
 # dots. Indexes 12–23 cycle the same 12. The FIRST SIX MUST NOT CHANGE in

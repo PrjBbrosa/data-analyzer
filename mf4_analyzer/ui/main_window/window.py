@@ -722,12 +722,8 @@ class MainWindow(
         # `_applying_analysis_view` is AnalysisMixin's own re-entrancy guard;
         # its default lives with the owner (see AnalysisMixin) so exactly one
         # file writes it.
-        # Post-load auto-recompute queue. A saved project carries each analysis
-        # view's compute params + signal sources but NOT the numeric results
-        # (recompute-on-open). open_project seeds this with every
-        # (section, view_id) that has sources, then dispatches all of them
-        # after the window finishes opening so every View returns to its
-        # computed state without waiting for the user to visit the tab.
+        # Reopening a project restores analysis intent only. This queue stays
+        # empty until an explicit request schedules work.
         self._analysis_restore_pending = set()
         # Identity of the inputs behind the last fft-canvas render. Re-entering
         # fft mode with the same signature reuses the retained stacked-page

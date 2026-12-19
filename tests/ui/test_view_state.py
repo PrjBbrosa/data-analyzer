@@ -274,8 +274,8 @@ def test_viewstate_to_dict_keeps_placement_when_cursor_mode_is_off():
     assert again.cursor_placement == {"ax": 1.0, "bx": 2.0}
 
 
-def test_time_domain_cap_is_twenty_four_and_analysis_default_stays_twelve():
-    assert MAX_VIEWS == 12
+def test_all_sections_default_to_twenty_four_views():
+    assert MAX_VIEWS == 24
     assert TIME_DOMAIN_MAX_VIEWS == 24
     assert ViewManager().max_views == MAX_VIEWS
     assert ViewManager(max_views=TIME_DOMAIN_MAX_VIEWS).max_views == 24
@@ -292,13 +292,13 @@ def test_delete_view_refuses_to_remove_the_last_view():
 
 def test_new_view_stops_at_the_instance_cap_not_a_unified_constant():
     time_manager = ViewManager(max_views=TIME_DOMAIN_MAX_VIEWS)
-    analysis_manager = ViewManager(max_views=MAX_VIEWS)
+    analysis_manager = ViewManager(max_views=4)
     while time_manager.new_view() != -1:
         pass
     while analysis_manager.new_view() != -1:
         pass
     assert len(time_manager.views) == TIME_DOMAIN_MAX_VIEWS
-    assert len(analysis_manager.views) == MAX_VIEWS
+    assert len(analysis_manager.views) == 4
     assert time_manager.new_view() == -1
     assert analysis_manager.new_view() == -1
 

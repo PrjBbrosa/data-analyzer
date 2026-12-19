@@ -187,10 +187,9 @@ compatibility, and applicable acceptance gates still govern the result.
   logical-source identity; Batch callers must seed probed source channels via
   `BatchRunner.seed_source_channels()` rather than assuming every split source
   contains the requested signal.
-- View limits are manager-specific: time-domain uses
-  `ui/view_state.py:TIME_DOMAIN_MAX_VIEWS` (currently 24) via
-  `view_manager.max_views`; analysis sections remain
-  `ui/view_state.py:MAX_VIEWS` (currently 12). Use the manager's limit
+- Each section has its own ViewManager with a default of 24 Views
+  (`ui/view_state.py:MAX_VIEWS`, also exported as `TIME_DOMAIN_MAX_VIEWS`).
+  Use the manager's `max_views` limit
   instead of hard-coding a second cap, and preserve active-tab visibility,
   full-name tooltips, reorder, overflow, and context-menu behavior.
 

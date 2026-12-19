@@ -1454,9 +1454,7 @@ class ViewTabBar(QWidget):
             self._tabs.setCurrentIndex(idx)
 
     def _update_plus_state(self) -> None:
-        # The cap is per manager (time domain runs at 12, the analysis sections
-        # keep the default), so read it off the instance; getattr keeps any
-        # manager predating the instance attribute on the module default.
+        # Older managers without an instance cap use the product default.
         cap = getattr(self._manager, "max_views", MAX_VIEWS)
         can_add = len(self._manager.views) < cap
         self._plus.setEnabled(can_add)

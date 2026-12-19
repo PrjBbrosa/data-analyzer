@@ -342,7 +342,7 @@ def test_analysis_page_user_click_interpolates_and_program_snaps(qtbot):
     assert bar._marker_rect.height() == 2
 
 
-def test_time_and_analysis_caps_come_from_manager_not_a_unified_constant(qtbot):
+def test_time_and_analysis_disable_add_at_the_shared_cap(qtbot):
     time_manager = ViewManager(max_views=TIME_DOMAIN_MAX_VIEWS)
     while time_manager.new_view() != -1:
         pass
@@ -373,7 +373,7 @@ def test_time_and_analysis_caps_come_from_manager_not_a_unified_constant(qtbot):
     assert analysis_manager.max_views == MAX_VIEWS
     assert not page.tabbar._plus.isEnabled()
     assert analysis_manager.new_view() == -1
-    assert TIME_DOMAIN_MAX_VIEWS != MAX_VIEWS
+    assert TIME_DOMAIN_MAX_VIEWS == MAX_VIEWS == 24
 
 
 def test_last_view_cannot_close_and_close_all_keeps_default(qtbot):

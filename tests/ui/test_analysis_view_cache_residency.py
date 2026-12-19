@@ -28,8 +28,9 @@ def win(qapp, qtbot, monkeypatch):
     import pandas as pd
     from mf4_analyzer.io import FileData
 
-    channels = ["sig", *[f"ch{i}" for i in range(12)],
-                *[f"ch{i}-{j}" for i in range(12) for j in (0, 1)]]
+    indices = range(w.analysis_managers["fft_time"].max_views)
+    channels = ["sig", *[f"ch{i}" for i in indices],
+                *[f"ch{i}-{j}" for i in indices for j in (0, 1)]]
     frame = pd.DataFrame({"Time": np.arange(8) / 100., **{ch: np.arange(8.) for ch in channels}})
     w.files["f1"] = FileData("source.csv", frame, list(frame), {}, idx=0)
     # Residency tests replace the painter; the retained-picture predicate
@@ -99,10 +100,10 @@ def test_render_replace_self_cleans_stale_param_pins(win, monkeypatch):
     assert new_key in cache._store
 
 
-def test_heatmap_tour_twelve_views_never_misses(win, monkeypatch):
+def test_heatmap_tour_at_view_cap_never_misses(win, monkeypatch):
     section = "fft_time"
     mgr = win.analysis_managers[section]
-    while len(mgr.views) < 12:
+    while len(mgr.views) < mgr.max_views:
         assert mgr.new_view() >= 0
     cache = win.analysis_caches[section]
     keys = []
@@ -130,19 +131,20 @@ def test_heatmap_tour_twelve_views_never_misses(win, monkeypatch):
         ),
     )
 
-    order = list(range(12)) + list(range(11, -1, -1))
+    indices = range(mgr.max_views)
+    order = [*indices, *reversed(indices)]
     for idx in order:
         win._render_analysis_view_from_cache(section, mgr.get(idx))
     assert empty_hints == []
     assert all(k in cache._store for k in keys)
 
 
-def test_dual_pane_twenty_four_bindings_never_miss(win, monkeypatch):
+def test_dual_pane_bindings_at_view_cap_never_miss(win, monkeypatch):
     from mf4_analyzer.ui.analysis_view_state import PaneState
 
     section = "order"
     mgr = win.analysis_managers[section]
-    while len(mgr.views) < 12:
+    while len(mgr.views) < mgr.max_views:
         assert mgr.new_view() >= 0
     page = win._analysis_page(section)
     cache = win.analysis_caches[section]
@@ -183,7 +185,7 @@ def test_dual_pane_twenty_four_bindings_never_miss(win, monkeypatch):
 
     monkeypatch.setattr(win, "_analysis_cache_key", _key)
 
-    assert len(keys) == 24
+    assert len(keys) == 2 * mgr.max_views
     assert cache._capacity == 12
     for state in mgr.views:
         win._render_analysis_view_from_cache(section, state)

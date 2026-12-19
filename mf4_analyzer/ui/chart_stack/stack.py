@@ -250,9 +250,7 @@ class ChartStack(QWidget):
         # ``canvas_fft`` / ``_fft_card`` etc. survive as @property aliases onto
         # pane 0 so the large existing call surface stays unchanged (single-pane
         # behaviour == pre-V7).
-        # Per-section analysis ViewManagers. Cap is MAX_VIEWS (12);
-        # time-domain uses TIME_DOMAIN_MAX_VIEWS (24) on MainWindow's
-        # view_manager. ViewTabBar reads the instance cap.
+        # Each analysis section has its own full View allowance.
         from ..view_state import MAX_VIEWS
         self.analysis_managers = {
             'fft': ViewManager(

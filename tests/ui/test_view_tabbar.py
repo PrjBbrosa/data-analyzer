@@ -374,7 +374,7 @@ def test_refresh_fit_calls_sync_tabbar_width(qtbot):
 
 def test_plus_button_follows_the_managers_own_cap_not_the_module_constant(qtbot):
     # Cap must differ from MAX_VIEWS so we prove the bar reads the instance,
-    # not the module default (analysis default 12, time-domain 24).
+    # not the module default.
     manager = ViewManager(max_views=4)
     for _ in range(2):
         manager.new_view()
@@ -726,7 +726,7 @@ def test_repeat_fit_does_not_mutate_the_live_strip(qtbot, monkeypatch, mode):
     assert not writes, writes[:5]
 
 
-@pytest.mark.parametrize("count", [MAX_VIEWS, TIME_DOMAIN_MAX_VIEWS])
+@pytest.mark.parametrize("count", [12, MAX_VIEWS])
 def test_fit_reversible_at_measured_boundaries(qtbot, count):
     manager, bar = _wide_bar(qtbot, count=count)
     manager.set_active(count - 1)
@@ -1239,7 +1239,10 @@ def test_section_anchor_can_trigger_compact_without_changing_compact_labels(qtbo
 
 
 def test_section_anchor_overflow_keeps_current_tail_view_and_count_exact(qtbot):
-    manager, bar = _section_bar(qtbot, section="frf", count=14, active=13)
+    last = MAX_VIEWS - 1
+    manager, bar = _section_bar(
+        qtbot, section="frf", count=MAX_VIEWS, active=last, max_views=MAX_VIEWS,
+    )
     bar.resize(4000, 28)
     bar.show()
     QApplication.processEvents()
@@ -1252,15 +1255,17 @@ def test_section_anchor_overflow_keeps_current_tail_view_and_count_exact(qtbot):
     tabs = bar.tabBar()
     hidden = [i for i in range(tabs.count()) if not tabs.isTabVisible(i)]
     assert bar.overflow_indices()
-    assert tabs.isTabVisible(13)
-    assert 13 not in bar.overflow_indices()
-    assert tabs.currentIndex() == 13
-    assert manager.active == 13
+    assert not bar._plus.isEnabled()
+    assert tabs.isTabVisible(last)
+    assert tabs.tabToolTip(last) == manager.views[last].name
+    assert last not in bar.overflow_indices()
+    assert tabs.currentIndex() == last
+    assert manager.active == last
     assert bar.overflow_indices() == hidden
     assert bar._overflow.text() == f"»{len(hidden)}"
     assert switches == []
     # Tail retirement: every hidden index is from the end, skipping current.
-    assert hidden == sorted(i for i in range(tabs.count()) if i != 13)[-len(hidden):]
+    assert hidden == sorted(i for i in range(tabs.count()) if i != last)[-len(hidden):]
 
 
 def test_section_anchor_and_split_actions_are_both_fixed_budget_siblings(qtbot):

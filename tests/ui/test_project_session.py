@@ -390,7 +390,7 @@ def test_open_project_roundtrip(qtbot, qapp, tmp_path):
     assert mw2.chart_stack.current_mode() == "time"
 
 
-def test_project_roundtrip_preserves_twenty_four_time_domain_views(qtbot, qapp, tmp_path):
+def test_project_roundtrip_preserves_twenty_four_views_per_section(qtbot, qapp, tmp_path):
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.ui.view_state import (
         MAX_VIEWS,
@@ -419,7 +419,15 @@ def test_project_roundtrip_preserves_twenty_four_time_domain_views(qtbot, qapp, 
         names.append(name)
         colors.append(view.tab_color)
         assert view.tab_color == default_view_tab_color(idx)
-    mw.save_project(proj)
+    analysis_ids = {}
+    for section, manager in mw.analysis_managers.items():
+        for idx in range(1, 24):
+            assert manager.new_view(activate=False) == idx, section
+        manager.set_active(23)
+        assert manager.new_view() == -1
+        assert manager.duplicate(0) == -1
+        analysis_ids[section] = [view.view_id for view in manager.views]
+    assert mw.save_project(proj)
 
     mw2 = MainWindow()
     qtbot.addWidget(mw2)
@@ -432,6 +440,11 @@ def test_project_roundtrip_preserves_twenty_four_time_domain_views(qtbot, qapp, 
     assert set(mw2.analysis_managers) == {"fft", "fft_time", "frf", "order"}
     for section, manager in mw2.analysis_managers.items():
         assert manager.max_views == MAX_VIEWS, section
+        assert [view.view_id for view in manager.views] == analysis_ids[section]
+        assert manager.active == 23
+        assert manager.new_view() == -1
+        manager.delete_view(0)
+        assert manager.duplicate(22) == 23
 
 
 def test_project_roundtrip_preserves_navigator_file_and_channel_order(qtbot, qapp, tmp_path):
