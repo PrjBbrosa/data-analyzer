@@ -48,6 +48,7 @@ from .quality import (
     _BACKSTOP_STEADY_AA_MS,
     _BACKSTOP_STEADY_EMA_ALPHA,
     install_frame_paint_timer,
+    retained_aa_is_cheap,
 )
 from .quality_backstop import AaFrameLatch
 from .remarks import (
@@ -449,6 +450,7 @@ class PgFrfCanvas(QWidget):
         # code keeps one meaning.
         self._overlay = False
         self._pair_draws = []
+        self.bound_picture_owner = None
         self._hidden_outputs = frozenset()
         self._user_focus_output = None
         self._focus_output = None
@@ -893,9 +895,18 @@ class PgFrfCanvas(QWidget):
             timer.start()
         self._emit_quality_status()
 
+    def section_quality_pending(self) -> bool:
+        """Whether this canvas still has a deferred or scheduled AA decision."""
+        return self._discrete_quality_deferred or self._aa_timers_active()
+
     def hold_discrete_quality(self, token) -> None:
         """Defer the discrete AA upgrade while a page transition holds ``token``."""
         self._discrete_quality_hold = token
+        if self._aa_on and not retained_aa_is_cheap(
+            self._aa_latch, (self._frf_view_signature(), self.devicePixelRatioF()),
+        ):
+            self.disable_interactive_quality()
+            self._discrete_quality_deferred = True
         timer = self._aa_timer_alive(getattr(self, "_discrete_aa_timer", None))
         if timer is not None and timer.isActive():
             timer.stop()
@@ -908,7 +919,8 @@ class PgFrfCanvas(QWidget):
         self._discrete_quality_hold = None
         deferred = self._discrete_quality_deferred
         self._discrete_quality_deferred = False
-        if not deferred:
+        idle = self._aa_timer_alive(self._aa_idle_timer)
+        if not deferred or (idle is not None and idle.isActive()):
             return
         timer = self._aa_timer_alive(getattr(self, "_discrete_aa_timer", None))
         if timer is not None:
@@ -944,6 +956,9 @@ class PgFrfCanvas(QWidget):
     def _enable_idle_quality(self) -> None:
         if sip.isdeleted(self):
             return
+        if self._discrete_quality_hold is not None:
+            self._discrete_quality_deferred = not self._aa_on
+            return
         if self._aa_on:
             self._stop_aa_timers()
             return
@@ -977,7 +992,7 @@ class PgFrfCanvas(QWidget):
     # ------------------------------------------------------------------
 
     def _open_aa_backstop_session(self, signature) -> None:
-        self._aa_latch.open(signature)
+        self._aa_latch.open(signature, memo_key=(signature, self.devicePixelRatioF()))
         self._aa_backstop_armed = True
 
     def _close_aa_backstop_session(self) -> None:
@@ -1405,6 +1420,44 @@ class PgFrfCanvas(QWidget):
     def mark_stale(self) -> None:
         self.set_state("stale")
 
+    def matches_display(self, display_params) -> bool:
+        requested = self._normalise_display_params(dict(display_params))
+        return all(self._display_params.get(k) == v for k, v in requested.items())
+
+    def retains_single_pair(self, result, context) -> bool:
+        return (
+            not self._overlay and self._result is result and self._context == context
+            and len(self._pair_draws) == 1
+        )
+
+    def retain_overlay(self, entries, *, focus_output, hidden_outputs,
+                       input_text, status_text, status_detail) -> bool:
+        """Keep only identical applied draws. Update legend intent in place."""
+        if not self._overlay or len(entries) != len(self._pair_draws):
+            return False
+        for draw, entry in zip(self._pair_draws, entries):
+            if (
+                draw.result is not entry.result or draw.pair != entry.pair
+                or draw.context != entry.context or draw.color != entry.color
+                or draw.detail != entry.detail or draw.label != entry.label
+            ):
+                return False
+        # Restoring a page retires the old popup's callbacks even when
+        # the result and the legend rows are identical.
+        self._legend.invalidate()
+        previous = self._user_focus_output, self._hidden_outputs
+        self._user_focus_output = normalize_key(focus_output)
+        self._hidden_outputs = frozenset(map(normalize_key, hidden_outputs or ()))
+        self._normalize_hidden_outputs()
+        legend = self._overlay_input_text, self._overlay_status
+        self._overlay_input_text = input_text
+        self._overlay_status = status_text, status_detail
+        if previous != (self._user_focus_output, self._hidden_outputs):
+            self._after_pair_display_change(user=False)
+        elif legend != (self._overlay_input_text, self._overlay_status):
+            self._sync_legend()
+        return True
+
     def set_result(self, result, display_params=None, context=None) -> None:
         """Single-pair adapter: the historical one-result entry point."""
         validate_frf_result_arrays(result)
@@ -1456,6 +1509,7 @@ class PgFrfCanvas(QWidget):
 
         # A new result can reuse every channel key. Retire old row actions
         # before replacing the binding, independently of display-only edits.
+        self.bound_picture_owner = None
         self._legend.invalidate()
         notify_content_replacement(self)
         self._note_presentation_content_invalidated()
@@ -3202,6 +3256,7 @@ class PgFrfCanvas(QWidget):
         for slot in self._slots:
             slot.clear()
         self._pair_draws = []
+        self.bound_picture_owner = None
         self._overlay = False
         self._hidden_outputs = frozenset()
         self._user_focus_output = None
@@ -3212,6 +3267,7 @@ class PgFrfCanvas(QWidget):
         self._sync_legend()
         # No curves left to upgrade: cancel any pending AA settlement and end
         # the measurement session rather than letting it time out on nothing.
+        self._discrete_quality_deferred = False
         self._stop_aa_timers()
         self._close_aa_backstop_session()
         self._reset_aa_gates()

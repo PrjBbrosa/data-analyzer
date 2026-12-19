@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import partial
 from types import MappingProxyType
 from typing import Any, ClassVar, Mapping
+from weakref import ref
 
 import numpy as np
 from PyQt5.QtCore import QTimer
@@ -210,7 +211,11 @@ class FrfMixin:
         binding = pane.result_binding
         if binding is None or not binding.keys:
             return None
-        return self.analysis_caches["frf"].get(binding.keys[0])
+        for key in binding.keys:
+            result = self.analysis_caches["frf"].get(key)
+            if result is not None:
+                return result
+        return None
 
     def _frf_bound_context_for_pane(self, pane):
         binding = pane.result_binding
@@ -220,7 +225,7 @@ class FrfMixin:
             # Group binding: labels come from the accepted pair's cache key,
             # never from the pane's current selection.
             return self._frf_render_context_for_key(binding.keys[0])
-        return self._frf_render_context_for_pane(binding.request)
+        return self._frf_render_context_for_pane(binding.request, include_file=True)
 
     def _frf_render_context_for_key(self, key):
         """Render labels for one accepted pair, rebuilt from its cache key."""
@@ -270,8 +275,30 @@ class FrfMixin:
         binding = pane.result_binding
         return () if binding is None else tuple(binding.keys)
 
+    @staticmethod
+    def _frf_picture_owner(state, pane_idx):
+        pane = state.panes[pane_idx]
+        # Keep no View, pane or retired request alive through its old canvas.
+        return ref(state), pane_idx, ref(pane), ref(pane.result_binding)
+
+    @staticmethod
+    def _frf_picture_current(canvas, state, pane_idx, display):
+        pane = state.panes[pane_idx]
+        owner = canvas.bound_picture_owner
+        return (
+            owner is not None and owner[0]() is state and owner[1] == pane_idx
+            and owner[2]() is pane and owner[3]() is pane.result_binding
+            and canvas.state() == ("stale" if pane.result_binding.stale else "ready")
+            and canvas.matches_display(display)
+        )
+
     def _render_bound_frf_pane(self, state, pane_idx, canvas):
         pane = state.panes[pane_idx]
+        # A synchronous restore supersedes the queued draw, including its
+        # cover cancellation and Inspector writes.
+        pending = getattr(self, "_frf_overlay_pending", None)
+        if pending:
+            pending.pop((str(state.view_id), pane_idx), None)
         result = self._frf_bound_result_for_pane(state, pane)
         if result is None:
             canvas.full_reset()
@@ -281,16 +308,21 @@ class FrfMixin:
                 canvas.show_empty_hint("点击『计算频响』生成")
             return False
         self._replace_analysis_pane_pins(
-            "frf", state.view_id, pane_idx, pane.result_binding.keys,
+            "frf", state.view_id, pane_idx,
+            [key for key in pane.result_binding.keys
+             if self.analysis_caches["frf"].get(key) is not None],
         )
         if self._frf_binding_is_group(pane):
             if not self._set_frf_overlay(state, pane_idx, canvas):
                 return False
         else:
-            canvas.set_result(
-                result, display_params=self._frf_display_params_for_state(state),
-                context=self._frf_bound_context_for_pane(pane),
-            )
+            display = self._frf_display_params_for_state(state)
+            context = self._frf_bound_context_for_pane(pane)
+            if not (self._frf_picture_current(canvas, state, pane_idx, display)
+                    and canvas.retains_single_pair(result, context)):
+                owner = self._frf_picture_owner(state, pane_idx)
+                canvas.set_result(result, display_params=display, context=context)
+                canvas.bound_picture_owner = owner
         self._restore_frf_canvas_ranges(canvas, pane)
         if pane.result_binding.stale:
             canvas.mark_stale()
@@ -355,7 +387,7 @@ class FrfMixin:
         if binding is None:
             return "", ""
         total = len(tuple(binding.request.output_sources))
-        done = len(tuple(binding.keys))
+        done = 0
         lines = []
         group = self._frf_coordinator.group_for(view_id, pane_idx)
         bound = set(binding.keys)
@@ -373,6 +405,10 @@ class FrfMixin:
         effective = []
         for key in binding.keys:
             result = self.analysis_caches["frf"].get(key)
+            if result is None:
+                lines.append(f"{key.output_channel}: 结果已失效")
+                continue
+            done += 1
             facts = getattr(result, "effective", None)
             if facts is not None:
                 effective.append((
@@ -399,49 +435,57 @@ class FrfMixin:
         input_label = entries[0].context.get("input_label") or input_source[1]
         input_unit = entries[0].context.get("input_unit") or ""
         status, detail = self.frf_overlay_status(state.view_id, pane_idx, pane)
-        canvas.set_results(
-            entries,
-            display_params=self._frf_display_params_for_state(state),
+        display = self._frf_display_params_for_state(state)
+        legend = dict(
             focus_output=pane.frf_focus_output,
             hidden_outputs=pane.frf_hidden_outputs,
             input_text=f"输入 x：{input_label}" + (f" [{input_unit}]" if input_unit else ""),
             status_text=status, status_detail=detail,
         )
+        if not (self._frf_picture_current(canvas, state, pane_idx, display)
+                and canvas.retain_overlay(entries, **legend)):
+            owner = self._frf_picture_owner(state, pane_idx)
+            canvas.set_results(entries, display_params=display, **legend)
+            canvas.bound_picture_owner = owner
         return True
 
     def _schedule_frf_overlay_render(self, view_id, pane_idx) -> None:
         """Merge consecutive pair completions (cache hits) into one redraw."""
         pending = getattr(self, "_frf_overlay_pending", None)
         if pending is None:
-            pending = set()
+            pending = {}
             self._frf_overlay_pending = pending
-        token = (str(view_id), int(pane_idx))
-        if token in pending:
-            return
-        pending.add(token)
-        QTimer.singleShot(0, partial(self._flush_frf_overlay_render, token))
-
-    def _flush_frf_overlay_render(self, token) -> None:
-        pending = getattr(self, "_frf_overlay_pending", None)
-        if pending is not None:
-            pending.discard(token)
-        view_id, pane_idx = token
         state = self._frf_state_by_id(view_id)
         if state is None or not (0 <= pane_idx < len(state.panes)):
             return
         pane = state.panes[pane_idx]
-        if pane.result_binding is None or not self._frf_binding_is_group(pane):
+        token = (str(view_id), int(pane_idx))
+        prior = pending.get(token)
+        if prior is not None and prior[0]() is state and prior[1]() is pane:
+            return
+        owner = (ref(state), ref(pane))
+        pending[token] = owner
+        QTimer.singleShot(0, partial(self._flush_frf_overlay_render, token, owner))
+
+    def _flush_frf_overlay_render(self, token, owner) -> None:
+        if self._frf_overlay_pending.get(token) is not owner:
+            return
+        del self._frf_overlay_pending[token]
+        view_id, pane_idx = token
+        state = self._frf_state_by_id(view_id)
+        if (state is None or state is not owner[0]() or not (0 <= pane_idx < len(state.panes))
+                or self.chart_stack.current_mode() != "frf"):
+            return
+        pane = state.panes[pane_idx]
+        if pane is not owner[1]() or not self._frf_binding_is_group(pane):
             return
         canvas = self._canvas_for_view_pane("frf", state, pane_idx)
         if canvas is None:
             return
         self._cancel_frf_page_transition_cover(state.view_id)
-        if self._set_frf_overlay(state, pane_idx, canvas):
-            self._restore_frf_canvas_ranges(canvas, pane)
-            if pane.result_binding.stale:
-                canvas.mark_stale()
-            if self._frf_focused_pane_index(state) == pane_idx:
-                self._sync_frf_effective_facts(state)
+        self._render_bound_frf_pane(state, pane_idx, canvas)
+        if self._frf_focused_pane_index(state) == pane_idx:
+            self._sync_frf_effective_facts(state)
 
     def _on_frf_pair_display_changed(self, canvas, payload):
         """Persist legend visibility / focus onto exactly the owning pane.
@@ -1241,8 +1285,8 @@ class FrfMixin:
             "render_params": self._frf_display_params_for_state(state),
             "input_unit": prepared["input_unit"],
             "output_unit": prepared["output_unit"],
-            "input_label": f"{input_fd.short_name} · {input_key[1]}",
-            "output_label": f"{output_fd.short_name} · {output_key[1]}",
+            "input_label": self._frf_source_label(input_fd, input_key),
+            "output_label": self._frf_source_label(output_fd, output_key),
             "force": bool(force),
             "job": job,
         }
@@ -1585,7 +1629,11 @@ class FrfMixin:
                 return state
         return None
 
-    def _frf_render_context_for_pane(self, pane):
+    @staticmethod
+    def _frf_source_label(file, source):
+        return f"{file.short_name} · {source[1]}" if file is not None else source[1]
+
+    def _frf_render_context_for_pane(self, pane, *, include_file=False):
         input_source = pane.input_source
         output_source = pane.output_source
         if input_source is None or output_source is None:
@@ -1601,8 +1649,8 @@ class FrfMixin:
             "output_unit": "" if output_fd is None else str(
                 output_fd.channel_units.get(output_source[1], "") or ""
             ),
-            "input_label": input_source[1],
-            "output_label": output_source[1],
+            "input_label": self._frf_source_label(input_fd if include_file else None, input_source),
+            "output_label": self._frf_source_label(output_fd if include_file else None, output_source),
         }
 
     def _on_frf_group_pair_ready(self, context, result, cache_hit):
@@ -1751,6 +1799,7 @@ class FrfMixin:
             if key in context
         })
         self._cancel_frf_page_transition_cover(state.view_id)
+        owner = self._frf_picture_owner(state, pane_idx)
         canvas.set_result(
             result,
             # Presentation controls do not invalidate compute. A job may
@@ -1759,6 +1808,7 @@ class FrfMixin:
             display_params=self._frf_display_params_for_state(state),
             context=render_context,
         )
+        canvas.bound_picture_owner = owner
         self._restore_frf_canvas_ranges(canvas, pane)
         notify_ultraview_plot(self, "frf", "frf-plot")
         focus_pane = (

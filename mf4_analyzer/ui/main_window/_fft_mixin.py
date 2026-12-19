@@ -767,7 +767,13 @@ class FFTMixin:
                     self._plot_fft_entries(entries, canvas)
                 remember = getattr(canvas, "remember_fft_picture", None)
                 if complete and callable(remember):
-                    remember(binding)
+                    if len(state.panes) > 1 or self._comparison_render_bound('fft', state):
+                        from .fft_reveal import FftReveal, fft_display_signature
+                        params = self._analysis_bound_display_params('fft', state, pane)
+                        signature = fft_display_signature(self, pane, params, colors)
+                        FftReveal.remember(canvas, state, pane, signature)
+                    else:
+                        remember(binding)
                 notify_ultraview_plot(self, "fft", "fft-plot")
         self._sync_fft_effective_facts(state)
 

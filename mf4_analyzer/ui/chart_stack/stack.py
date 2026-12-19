@@ -21,6 +21,7 @@ from ..analysis_view_state import AnalysisViewState
 from ..view_state import DEFAULT_VIEW_COLOR, ViewManager
 from .ultraview.page import UltraViewPage
 from .page_transition import PageTransitionController, PresentationToken
+from .section_display import SectionDisplay
 
 from ._helpers import (
     _grab_pixmap_hidpi,
@@ -155,6 +156,7 @@ class ChartStack(QWidget):
         self._page_transition = PageTransitionController(
             self.stack, policy=POLICY_OFF,
         )
+        self.section_display = SectionDisplay(self.stack)
         self._page_transition_enabled_sections = frozenset()
         self._page_transition_target = None
         self._page_transition_ready_canvases = ()
@@ -1694,6 +1696,8 @@ class ChartStack(QWidget):
         """Canvases whose discrete AA settle must wait out this handoff."""
         section = str(section)
         if section == "time":
+            if self.time_split_mounted():
+                return (self.canvas_time, self.secondary_canvas())
             return (self.canvas_time,)
         page = {
             "fft": self.page_fft,
@@ -1712,7 +1716,13 @@ class ChartStack(QWidget):
             canvas = page.pane_canvas(index)
             if canvas is not None:
                 canvases.append(canvas)
-        return tuple(canvases)
+        canvases.extend(card.canvas for card in page.peer_cards() if card.canvas is not None)
+        return tuple(dict.fromkeys(canvases))
+
+    def time_split_mounted(self):
+        """Structural counterpart of split_active, including a hidden Time page."""
+        return (self._secondary_card is not None
+                and self._secondary_card.isVisibleTo(self._time_split))
 
     def _hold_discrete_quality(self, token, section: str) -> None:
         """Stop a discrete AA upgrade until this transition finishes or cancels."""
@@ -2245,6 +2255,7 @@ class ChartStack(QWidget):
             host.sync_annotation_button()
 
     def full_reset_all(self):
+        self.section_display.reset()
         self.cancel_page_transition("full-reset")
         self.canvas_time.full_reset()
         if self._secondary_card is not None:

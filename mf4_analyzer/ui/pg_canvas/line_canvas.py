@@ -84,6 +84,7 @@ from .quality import (
     _BACKSTOP_STEADY_AA_MS,
     _BACKSTOP_STEADY_EMA_ALPHA,
     install_frame_paint_timer,
+    retained_aa_is_cheap,
 )
 from .quality_backstop import AaFrameLatch
 
@@ -579,6 +580,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._time_aa_ink_allowed = False
         self._time_aa_ink_seeded = False
         self._section_reveal_generation = 0
+        self._paused_aa_geometry = None
         self._section_reveal_waiting = False
         self._section_reveal_painted_generation = -1
         self._section_reveal_geometry = None
@@ -1296,9 +1298,25 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._discrete_quality_deferred = False
         timer.start()
 
+    def section_quality_pending(self) -> bool:
+        """Whether this canvas still has a deferred or scheduled AA decision."""
+        return self._discrete_quality_deferred or self._aa_settle_pending()
+
     def hold_discrete_quality(self, token) -> None:
         """Defer the discrete AA upgrade while a page transition holds ``token``."""
         self._discrete_quality_hold = token
+        if self._aa_on and not retained_aa_is_cheap(
+            self._aa_latch, (self._spectrum_view_signature(), self.devicePixelRatioF()),
+        ):
+            if (self._aa_backstop_armed and self._aa_latch.frames
+                    and self._fft_picture is not None and self._fft_picture[2] is not None):
+                # A retained split picture has already paid the one-off first-AA
+                # allowance. Suspend sampling during the non-AA reveal, keeping
+                # the session only for the same picture and exact viewport.
+                self._paused_aa_geometry = self._section_reveal_geometry_key()
+                self._aa_backstop_armed = False
+            self.disable_interactive_quality()
+            self._discrete_quality_deferred = True
         timer = self._timer_alive(self._discrete_aa_timer)
         if timer is not None and timer.isActive():
             timer.stop()
@@ -1311,7 +1329,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._discrete_quality_hold = None
         deferred = self._discrete_quality_deferred
         self._discrete_quality_deferred = False
-        if not deferred:
+        idle = self._timer_alive(self._aa_idle_timer)
+        if not deferred or (idle is not None and idle.isActive()):
             return
         timer = self._timer_alive(self._discrete_aa_timer)
         if timer is not None:
@@ -1536,7 +1555,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         """Idle-timer slot: restore crisp AA once THIS canvas is hands-off."""
         if sip.isdeleted(self):
             return
-        if self._section_reveal_waiting:
+        if self._discrete_quality_hold is not None:
+            self._discrete_quality_deferred = not self._aa_on
+            return
+        revealing = self._section_reveal_waiting
+        if revealing:
             if (self._section_reveal_painted_generation != self._section_reveal_generation
                     or self._section_reveal_geometry != self._section_reveal_geometry_key()
                     or self._spectrum_curves_dirty or self._spectrum_y_dirty):
@@ -1573,8 +1596,15 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         armed = self._apply_idle_curve_aa()
         self._aa_on = True
         if armed:
-            self._aa_latch.open(signature)
+            key = signature, self.devicePixelRatioF()
+            resume = (revealing and self._paused_aa_geometry is not None
+                      and self._fft_picture is not None
+                      and self._aa_latch.session_open and self._aa_latch.memo_key == key
+                      and self._paused_aa_geometry == self._section_reveal_geometry_key())
+            if not resume:
+                self._aa_latch.open(signature, memo_key=key)
             self._aa_backstop_armed = True
+        self._paused_aa_geometry = None
         try:
             self._glw.update()
         except Exception:
@@ -2204,9 +2234,27 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             return None
         return geometry, tuple(tuple(vb.viewRange()[1]) for vb in self._time_overlay_vbs)
 
-    def remember_fft_picture(self, binding):
-        """Retain only the binding and geometry of this explicit calculation."""
-        self._fft_picture = (binding, self._fft_picture_geometry())
+    def remember_fft_picture(self, binding, *, reveal=None):
+        """Keep the optional split reveal proof under normal picture invalidation."""
+        self._paused_aa_geometry = None
+        self._fft_picture = (binding, self._fft_picture_geometry(), reveal)
+
+    def retained_fft_reveal(self, binding, results):
+        """Verify the actual raw arrays before retaining a live spectrum.
+
+        Unlike an explicit recompute, section reveal keeps the current zoom
+        and the canvas handles resizing independently of the data binding.
+        """
+        picture = self._fft_picture
+        if (picture is None or picture[0] is not binding or self._spectrum_stale
+                or len(results) != len(self._entries)
+                or len(results) != len(self._amp_curves)
+                or len(results) != len(self._time_curves)):
+            return None
+        for entry, result in zip(self._entries, results):
+            if entry['freq'] is not result[0] or entry['amp_for_xlim'] is not result[1]:
+                return None
+        return picture[2]
 
     def can_reuse_fft_picture(self, previous, entries):
         """Only reuse a live full overlay, including the unmodified preview."""
@@ -2537,6 +2585,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if self._aa_backstop_armed:
             self._aa_backstop_armed = False
             self._aa_latch.close()
+        self._discrete_quality_deferred = False
         self._idle_activity.clear()
         self.clear_empty_hint()
         self._clear_frequency_cursor_readout()

@@ -12,7 +12,7 @@ copy regardless of base-class order — there are no name collisions.
 import logging
 import math
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import fields, replace
 from functools import partial
 
 import numpy as np
@@ -60,6 +60,7 @@ from ..analysis_result_state import mark_pending
 from ..analysis_view_state import pane_has_frf_pair
 from .analysis_comparison import AnalysisViewTarget
 from .analysis_context import AnalysisContext
+from .fft_reveal import FftReveal, fft_display_signature
 from .analysis_time_range import (
     common_range,
     covered_range_adjustment,
@@ -273,6 +274,29 @@ class AnalysisMixin:
                     return False
         return True
 
+    def _single_page_layout(self, section, index=None):
+        """Check mounted structure and saved intent before any capture/cache probe."""
+        stack = self.chart_stack
+        if section == "time":
+            manager = self.view_manager
+            index = manager.active if index is None else index
+            return (0 <= index < len(manager.views)
+                    and manager.partner_for(index) is None
+                    and not stack.time_split_mounted())
+        manager = self.analysis_managers.get(section)
+        if manager is None:
+            return False
+        index = manager.active if index is None else index
+        if not 0 <= index < len(manager.views):
+            return False
+        state = manager.get(index)
+        page = stack.peek_analysis_page(section)
+        comp = self._comparison()
+        return (len(state.panes) == 1 and page is not None
+                and page.pane_count() == 1 and not page.peer_cards()
+                and comp is not None and not comp.is_open(section)
+                and comp.peer_of(section, state.view_id) is None)
+
     def _should_begin_analysis_page_transition(self, section, idx) -> bool:
         """Begin only for protocol-ready single-Pane analysis navigation.
 
@@ -288,6 +312,8 @@ class AnalysisMixin:
         if self._page_transition_lifecycle_blocks_animation():
             return False
         if self.chart_stack.current_mode() != section:
+            return False
+        if not self._single_page_layout(section) or not self._single_page_layout(section, idx):
             return False
         page = self._analysis_page(section)
         if page is None or page.pane_count() != 1:
@@ -1660,7 +1686,11 @@ class AnalysisMixin:
         )
 
     def _clear_analysis_view_viewports(self, state, axes=("x", "y")):
+        book = getattr(self, "_heatmap_reveal", None)
         for pane in state.panes:
+            if book is not None and any(pane.viewport_origin[axis] != "auto" for axis in axes):
+                # Returning to automatic bounds requires the original painter.
+                book.forget_pane(pane)
             for axis in axes:
                 setattr(pane, axis + "lim", None)
                 pane.viewport_origin[axis] = "auto"
@@ -2286,7 +2316,7 @@ class AnalysisMixin:
         if facts is None:
             ctx.clear_effective_facts()
             return
-        from dataclasses import replace
+        from dataclasses import fields, replace
 
         health, fs_values = self._effective_facts_health(
             sig, fid=fid, sources=sources,
@@ -2471,6 +2501,25 @@ class AnalysisMixin:
         mgr = self.analysis_managers[section]
         if not mgr.views:
             return
+        # Mounted comparisons keep both cards and their live overlays.
+        # Project just the focused editor, then restore BOTH result bindings
+        # through the usual comparison path. New/replaced layouts still need
+        # the full host setup below.
+        comp = self._comparison()
+        if (apply_params and self._comparison_routes(section) and not comp.hold_switch
+                and self.chart_stack.section_display.pending):
+            host = mgr.get(mgr.active)
+            peer_id = comp.peer_of(section, host.view_id)
+            peer = self._analysis_state_by_id(section, peer_id) if peer_id else None
+            page = self._analysis_page(section)
+            if (peer is not None and comp.displayed(section) == (host.view_id, peer_id)
+                    and page.pane_count() == len(host.panes)
+                    and len(page.peer_cards()) == len(peer.panes)
+                    and all(comp.canvas_for(section, view.view_id, i) is card.canvas
+                            for view, cards in ((host, page._cards), (peer, page.peer_cards()))
+                            for i, card in enumerate(cards))):
+                self._restore_remembered_comparison(section, host)
+                return
         # Reuse the view-switch pipeline against the already-active index so
         # mode entry and View switch stay byte-equivalent for the target.
         self._on_analysis_view_switched(
@@ -4347,27 +4396,19 @@ class AnalysisMixin:
         """
         default = ("auto", None, "auto", None)
         try:
-            page = self._analysis_page(section)
-            managers = getattr(self, "analysis_managers", None) or {}
-            mgr = managers.get(section)
-            if page is None or mgr is None or not mgr.views or canvas is None:
+            pane = self._analysis_pane_for_canvas(section, canvas)
+            if pane is None:
                 return default
-            state = mgr.get(mgr.active)
-            count = min(page.pane_count(), len(state.panes))
-            for pane_idx in range(count):
-                if page.pane_canvas(pane_idx) is not canvas:
-                    continue
-                pane = state.panes[pane_idx]
-                origin = pane.viewport_origin or {}
-                return (
-                    str(origin.get("x", "auto")),
-                    optional_float_pair(getattr(pane, "xlim", None)),
-                    str(origin.get("y", "auto")),
-                    optional_float_pair(getattr(pane, "ylim", None)),
-                )
+            # Plain leave records observed bounds even for auto axes. Those
+            # numbers are not restored and must not invalidate the matrix.
+            origin = pane.viewport_origin or {}
+            x, y = str(origin.get("x", "auto")), str(origin.get("y", "auto"))
+            return (
+                x, optional_float_pair(pane.xlim) if x != "auto" else None,
+                y, optional_float_pair(pane.ylim) if y != "auto" else None,
+            )
         except (AttributeError, IndexError, TypeError, RuntimeError):
             return default
-        return default
 
     def _canvas_holds_heatmap(self, canvas) -> bool:
         has = getattr(canvas, "has_result", None)
@@ -4383,6 +4424,21 @@ class AnalysisMixin:
             canvas._tracelab_heatmap_picture = None
         except (AttributeError, TypeError):
             pass
+
+    def _heatmap_reveal_signature(self, section, inputs, identity):
+        page = self._analysis_page(section)
+        if page.pane_count() > 1 or self._comparison_routes(section):
+            # A newly mounted peer is often still 100x30 during its first plot.
+            # The live ImageItem uses data coordinates. Resize/show handlers
+            # lay out ticks and slices, and pane restoration applies manual
+            # ranges separately. None of these regenerates the data matrix.
+            # The color owner separately validates the committed request
+            # and reprojects the natural or locked levels on transaction exit.
+            live = {"canvas_width", "canvas_height", "slice_x", "slice_y", "slice_dir",
+                    "x_origin", "y_origin", "x_lim", "y_lim", "z_auto", "z_floor", "z_ceiling"}
+            matrix = tuple(getattr(inputs, f.name) for f in fields(inputs) if f.name not in live)
+            return matrix, identity
+        return heatmap_render_signature(inputs, identity)
 
     def _commit_heatmap_reveal(self, section, canvas, inputs, result) -> None:
         """Remember the picture this paint left, when a later entry can reuse it.
@@ -4416,7 +4472,11 @@ class AnalysisMixin:
             self._clear_heatmap_picture_token(canvas)
             return
         identity = book.result_identity(result)
-        book.remember(section, canvas, heatmap_render_signature(finished, identity))
+        state, index = self._analysis_range_owner(section, 0, canvas)
+        book.remember(
+            section, canvas, self._heatmap_reveal_signature(section, finished, identity),
+            state=state, pane=state.panes[index], result=result,
+        )
         try:
             canvas._tracelab_heatmap_picture = (str(section), identity)
         except (AttributeError, TypeError):
@@ -4442,54 +4502,46 @@ class AnalysisMixin:
             book.forget_id(section, canvas_id)
 
     def _heatmap_picture_is_current(self, section, page, canvas, result, source) -> bool:
-        """True when this single pane already shows ``result`` for the current inputs.
+        """Keep a live pane only with its own settled color policy and result.
 
-        Split panes are excluded: level lock and linked viewboxes write pixels
-        outside this input object. A pending Z-spin writeback is excluded too.
-
-        The check resolves color policy as a dry run. Order still goes through
-        its render-input builder, so that builder's ``prepare`` is forced to
-        ``dry_run`` for the duration of the probe and restored afterwards.
+        Lock groups are reprojected by the surrounding color transaction even
+        when all the member matrices remain live. Never prepare a new policy
+        or use a different pane's Inspector values during this dry run.
         """
-        if page is None or page.pane_count() != 1:
+        if page is None:
             return False
-        coordinator = None
-        original_prepare = None
-        if section == "order":
-            getter = getattr(self, "_heatmap_color_coordinator", None)
-            coordinator = getter(section) if callable(getter) else None
-            if coordinator is not None:
-                original_prepare = coordinator.prepare
-
-                def _dry_prepare(*args, **kwargs):
-                    kwargs["dry_run"] = True
-                    return original_prepare(*args, **kwargs)
-
-                coordinator.prepare = _dry_prepare
+        state, index = self._analysis_range_owner(section, 0, canvas)
+        pane = state.panes[index]
+        if pane.result_binding is None:
+            return False
+        coordinator = self._heatmap_color_coordinator(section)
+        if coordinator is None or not coordinator.has_current_picture(section, canvas, source):
+            return False
         try:
-            try:
-                if section == "order":
-                    inputs = self._current_order_heatmap_inputs(canvas, result, source)
-                elif section == "fft_time":
-                    params = self.inspector.fft_time_ctx.get_params()
-                    inputs = self._current_fft_time_heatmap_inputs(
-                        canvas, result, params, source,
-                    )
-                else:
-                    return False
-            except (AttributeError, TypeError, ValueError, IndexError):
-                # A result the painter cannot snapshot is not a reason to skip.
-                # The existing render path still runs, including test doubles.
+            if section == "order":
+                inputs = self._current_order_heatmap_inputs(canvas, result, source)
+            elif section == "fft_time":
+                inputs = self._current_fft_time_heatmap_inputs(
+                    canvas, result, self.inspector.fft_time_ctx.get_params(), source,
+                )
+            else:
                 return False
-            if heatmap_level_writeback_blocks_retain(inputs):
+        except (AttributeError, TypeError, ValueError, IndexError):
+            # Incomplete render inputs must go through the normal painter.
+            return False
+        if heatmap_level_writeback_blocks_retain(inputs):
+            return False
+        if page.pane_count() > 1 or self._comparison_routes(section):
+            if not inputs.levels_are_resolved or not coordinator.has_settled_levels(
+                canvas, inputs.z_auto, inputs.z_floor, inputs.z_ceiling,
+            ):
                 return False
-            book = self._ensure_heatmap_reveal()
-            identity = book.result_identity(result)
-            signature = heatmap_render_signature(inputs, identity)
-            return book.keeps(section, canvas, signature, identity)
-        finally:
-            if coordinator is not None and original_prepare is not None:
-                coordinator.prepare = original_prepare
+        book = self._ensure_heatmap_reveal()
+        identity = book.result_identity(result)
+        return book.keeps(
+            section, canvas, self._heatmap_reveal_signature(section, inputs, identity), identity,
+            state=state, pane=pane, result=result,
+        )
 
     def _store_analysis_result(self, section, view_id, pane_idx, key, result):
         """Single write funnel: cache put always, pin append only when
@@ -4506,8 +4558,9 @@ class AnalysisMixin:
         """
         if section in ("order", "fft_time"):
             book = self._ensure_heatmap_reveal()
+            # Every restore reads its accepted key again. A replacement or
+            # re-store invalidates only pictures that depend on that result.
             book.bump_result(result)
-            book.forget_section(section)
         self.analysis_caches[section].put(key, result)
         if view_id is None:
             logger.warning(
@@ -4606,6 +4659,13 @@ class AnalysisMixin:
                 continue
             if section == 'fft':
                 params = self._analysis_bound_display_params(section, state, pane)
+                split = len(state.panes) > 1 or self._comparison_render_bound(section, state)
+                signature = None
+                if split and len(found) == len(binding.request.sources):
+                    signature = fft_display_signature(self, pane, params, colors)
+                    if FftReveal.keeps(canvas, state, pane, signature, found):
+                        self._restore_analysis_pane_viewport(section, state, pane_idx, canvas)
+                        continue
                 entries = [self._fft_entry_from_cache(
                     result, source[0], source[1], colors.get(source),
                     time_range=binding.request.time_range, display_params=params,
@@ -4613,6 +4673,8 @@ class AnalysisMixin:
                 self._plot_fft_entries(entries, canvas)
                 if binding.stale:
                     canvas.mark_spectrum_stale()
+                elif signature is not None:
+                    FftReveal.remember(canvas, state, pane, signature)
                 changed = True
             else:
                 source, _key, result = found[0]

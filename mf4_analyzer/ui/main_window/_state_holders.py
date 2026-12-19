@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import astuple, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
+from weakref import ref
 
 from ..time_xaxis import EXACT_SOURCE, CustomXAxisSpec
 
@@ -184,6 +185,7 @@ class TimeRenderGate:
     drain_scheduled: bool = False
     pending_section_view: object | None = None
     section_entry_scheduled: bool = False
+    split_pictures: dict = field(default_factory=dict, repr=False)
 
     @property
     def busy(self) -> bool:
@@ -592,11 +594,29 @@ class HeatmapRevealBook:
     def result_identity(self, result) -> tuple:
         return heatmap_result_identity(result)
 
-    def remember(self, section: str, canvas, signature: tuple) -> None:
-        self._signatures[(str(section), id(canvas))] = signature
+    def remember(self, section: str, canvas, signature: tuple,
+                 *, state=None, pane=None, result=None) -> None:
+        owners = ()
+        if pane is not None:
+            if pane.result_binding is None:
+                self.forget_canvas(canvas)
+                return
+            try:
+                owners = ref(state), ref(pane), ref(pane.result_binding), ref(result)
+            except TypeError:
+                # A non-weakrefable render double cannot prove object continuity.
+                self.forget_canvas(canvas)
+                return
+        self._signatures[(str(section), id(canvas))] = signature, owners
 
     def signature_for(self, section: str, canvas):
-        return self._signatures.get((str(section), id(canvas)))
+        row = self._signatures.get((str(section), id(canvas)))
+        return row[0] if row is not None else None
+
+    def forget_pane(self, pane) -> None:
+        for key, (_, owners) in list(self._signatures.items()):
+            if owners and owners[1]() is pane:
+                del self._signatures[key]
 
     def forget_canvas(self, canvas) -> None:
         canvas_id = id(canvas)
@@ -611,9 +631,16 @@ class HeatmapRevealBook:
         for key in [key for key in self._signatures if key[0] == section]:
             del self._signatures[key]
 
-    def keeps(self, section: str, canvas, signature: tuple, identity: tuple) -> bool:
-        if self.signature_for(section, canvas) != signature:
+    def keeps(self, section: str, canvas, signature: tuple, identity: tuple,
+              *, state=None, pane=None, result=None) -> bool:
+        row = self._signatures.get((str(section), id(canvas)))
+        if row is None or row[0] != signature:
             return False
+        if pane is not None:
+            owners = row[1]
+            if (not owners or owners[0]() is not state or owners[1]() is not pane
+                    or owners[2]() is not pane.result_binding or owners[3]() is not result):
+                return False
         if getattr(canvas, "_tracelab_heatmap_picture", None) != (str(section), identity):
             return False
         has = getattr(canvas, "has_result", None)

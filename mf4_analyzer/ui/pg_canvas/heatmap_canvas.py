@@ -1065,6 +1065,10 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
     def try_enable_idle_quality(self) -> None:
         return self._slice.try_enable_idle_quality()
 
+    def section_quality_pending(self) -> bool:
+        """Whether this canvas still has a deferred or scheduled AA decision."""
+        return self._slice._slice_settle_pending()
+
     def hold_discrete_quality(self, token) -> None:
         """Defer the slice curve's discrete AA upgrade for ``token``."""
         self._slice.hold_discrete_quality(token)

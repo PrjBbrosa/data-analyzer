@@ -540,6 +540,14 @@ def test_capture_copy_and_ultraview_keep_effective_levels_and_owned_intent(
         def __init__(self):
             self.images = []
 
+        def mimeData(self):
+            from PyQt5.QtCore import QMimeData
+
+            data = QMimeData()
+            if self.images:
+                data.setImageData(self.images[-1])
+            return data
+
         def setPixmap(self, pixmap):
             self.images.append(pixmap.toImage().copy())
 

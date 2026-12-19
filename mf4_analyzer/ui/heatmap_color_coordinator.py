@@ -100,6 +100,15 @@ class HeatmapColorCoordinator:
             return False
         return row.natural is not None and all(np.isfinite(row.natural)) and row.natural[0] < row.natural[1]
 
+    def has_settled_levels(self, canvas, z_auto, z_floor, z_ceiling):
+        """Check the committed request, never the displayed locked-group union."""
+        row = self._records.get(canvas)
+        if (row is None or canvas in self._prepared or canvas in self._pending_basis
+                or self._edit_sessions.get(canvas) or getattr(canvas, "_cbar_drag_open", False)):
+            return False
+        policy = row.policy
+        return (policy.z_auto, policy.z_floor, policy.z_ceiling) == (z_auto, z_floor, z_ceiling)
+
     def prepare(self, section, canvas, params, resolution, source, amplitude_mode, *, dry_run=False):
         target = self.target(section, canvas)
         if target is None:

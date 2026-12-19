@@ -244,6 +244,14 @@ def install_frame_paint_timer(canvas) -> bool:
     return True
 
 
+def retained_aa_is_cheap(latch, key) -> bool:
+    """Keep settled AA only when this session measured a cheap first paint."""
+    if latch.signature is None or not latch.session_open or not latch.frames or latch.memo_key != key:
+        return False
+    measured = latch.memo_lookup(key)
+    return measured is not None and measured <= _SYNC_AA_MAX_MS
+
+
 class QualityManager(_CanvasBackref):
     """Curve antialiasing and idle-quality policy.
 
@@ -428,6 +436,7 @@ class QualityManager(_CanvasBackref):
         except Exception:
             pass
         self.aa_on = False
+        self._discrete_quality_deferred = False
         self.density_allowed = False
         # Rebuild changes the curve set / point counts, so the next decision
         # must re-seed via the OFF threshold rather than inherit stale state.
@@ -832,6 +841,7 @@ class QualityManager(_CanvasBackref):
 
     def disable_interactive_quality(self):
         """Force the interactive path back to AA-off and cancel idle upgrade."""
+        self._discrete_quality_deferred = False
         if self._aa_backstop_armed:
             # Guarded so the pan/zoom hot path (where AA is already off and
             # nothing is armed) keeps costing exactly the early return below.
@@ -931,9 +941,17 @@ class QualityManager(_CanvasBackref):
         self.discrete_timer.start()
         self._emit_quality_status_changed()
 
+    def section_quality_pending(self) -> bool:
+        """Whether this canvas still has a deferred or scheduled AA decision."""
+        return (self._discrete_quality_deferred or self.discrete_timer.isActive()
+                or self.timer.isActive())
+
     def hold_discrete_quality(self, token) -> None:
         """Defer the 0 ms discrete AA upgrade until ``release`` of this token."""
         self._discrete_quality_hold = token
+        if self.aa_on and not retained_aa_is_cheap(self.latch, self._aa_memo_key()):
+            self.disable_interactive_quality()
+            self._discrete_quality_deferred = True
         if self.discrete_timer.isActive():
             self.discrete_timer.stop()
             self._discrete_quality_deferred = True
@@ -946,7 +964,7 @@ class QualityManager(_CanvasBackref):
         self._discrete_quality_hold = None
         deferred = self._discrete_quality_deferred
         self._discrete_quality_deferred = False
-        if not deferred:
+        if not deferred or self.timer.isActive():
             return
         self.discrete_timer.start()
         self._emit_quality_status_changed()
@@ -960,6 +978,9 @@ class QualityManager(_CanvasBackref):
 
     def try_enable_idle_quality(self):
         """Idle timer slot: enable curve AA once every hands-off gate passes."""
+        if self._discrete_quality_hold is not None:
+            self._discrete_quality_deferred = not self.aa_on
+            return
         if not self._idle_quality_allowed():
             # The affordability backend can change while idle (for example a
             # ready dense raster can fall back after a memory-cap change).

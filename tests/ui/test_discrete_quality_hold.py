@@ -7,8 +7,7 @@ from mf4_analyzer.ui.pg_canvas.canvas import TimeDomainCanvasPG
 from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
 
 
-@pytest.mark.parametrize("redirect", [False, True])
-def test_retained_heatmap_hold_drops_existing_aa_and_settles_once(qapp, qtbot, redirect):
+def _settled_slice(qtbot):
     from mf4_analyzer.ui.pg_canvas.heatmap_canvas import PgHeatmapCanvas
 
     canvas = PgHeatmapCanvas(with_slice=True)
@@ -22,6 +21,12 @@ def test_retained_heatmap_hold_drops_existing_aa_and_settles_once(qapp, qtbot, r
     )
     canvas._seed_slice()
     qtbot.waitUntil(lambda: canvas._slice_aa_on)
+    return canvas
+
+
+@pytest.mark.parametrize("redirect", [False, True])
+def test_retained_heatmap_hold_drops_existing_aa_and_settles_once(qapp, qtbot, redirect):
+    canvas = _settled_slice(qtbot)
     first, second = object(), object()
     canvas.hold_discrete_quality(first)
     assert not canvas._slice_aa_on
@@ -260,3 +265,116 @@ def test_departure_capture_respects_existing_slice_hold(qtbot, qapp, monkeypatch
     qapp.processEvents()
     assert all(c._slice._slice_discrete_quality_hold is None for c in canvases)
     assert len(fired) == (0 if case == "off" else 1)
+
+
+def _retained_canvas(qtbot, section):
+    if section == 'frf':
+        from .test_frf_canvas import _settled_frf_canvas
+        canvas = _settled_frf_canvas(qtbot, 2049, "clean")
+    else:
+        canvas = PgLineCanvas() if section == 'fft' else TimeDomainCanvasPG()
+        qtbot.addWidget(canvas)
+        canvas.resize(800, 600)
+        canvas.show()
+        entry = _entry()
+        if section == "fft":
+            canvas.plot_spectra([entry], xlim=(0., 500.), amp_label="A", title="FFT")
+        else:
+            canvas.plot_channels([("a", True, entry["time"], entry["signal"],
+                                   "#1769e0", "u", "fid-1")])
+            canvas.settle_view_restore()
+            quality = canvas._quality
+            qtbot.waitUntil(lambda: quality.aa_on)
+            quality.disable_interactive_quality()
+            quality.try_enable_idle_quality()
+            curve = canvas._channel_lines["a"][1].plot_data_item.curve
+            return canvas, quality.latch, curve, quality.timer, quality.discrete_timer
+    qtbot.waitUntil(lambda: canvas._aa_on)
+    curve = next(iter(canvas._interactive_curves()))
+    return canvas, canvas._aa_latch, curve, canvas._aa_idle_timer, canvas._discrete_aa_timer
+
+
+@pytest.mark.parametrize("section", ["time", "fft", "frf"])
+def test_held_canvas_cannot_upgrade_before_release_or_shorten_idle(qtbot, section):
+    canvas, latch, curve, idle, discrete = _retained_canvas(qtbot, section)
+    token = object()
+    canvas.hold_discrete_quality(token)
+    canvas.disable_interactive_quality()
+    with qtbot.waitSignal(idle.timeout):
+        canvas.schedule_idle_quality()
+    assert not curve.opts["antialias"]
+    assert not discrete.isActive()
+    canvas.release_discrete_quality(object())
+    assert not discrete.isActive()
+    assert canvas.section_quality_pending()
+    with qtbot.waitSignal(discrete.timeout):
+        canvas.release_discrete_quality(token)
+        assert canvas.section_quality_pending()
+    assert not canvas.section_quality_pending()
+    assert curve.opts["antialias"]
+    canvas.hold_discrete_quality(token)
+    canvas.disable_interactive_quality()
+    canvas.schedule_idle_quality()
+    canvas.release_discrete_quality(token)
+    assert idle.interval() == 150 and idle.isActive()
+    assert discrete.interval() == 0 and not discrete.isActive()
+    assert canvas.section_quality_pending()
+    with qtbot.waitSignal(idle.timeout):
+        pass
+    assert not canvas.section_quality_pending()
+
+
+@pytest.mark.parametrize("section", ["time", "fft", "frf"])
+@pytest.mark.parametrize("measured_ms", [4., 180.])
+def test_hold_of_retained_page_respects_first_paint_cost(qtbot, section, measured_ms):
+    canvas, latch, curve, idle, discrete = _retained_canvas(qtbot, section)
+    assert curve.opts["antialias"]
+    assert latch.memo_key is not None
+    latch.open(latch.signature, latch.memo_key)
+    latch.note_frame(measured_ms)
+    token = object()
+    canvas.hold_discrete_quality(token)
+    canvas.hold_discrete_quality(token)
+    assert bool(curve.opts["antialias"]) == (measured_ms == 4.)
+    canvas.release_discrete_quality(token)
+    assert discrete.isActive() == (measured_ms == 180.)
+    qtbot.waitUntil(lambda: bool(curve.opts["antialias"]))
+
+
+@pytest.mark.parametrize("during_hold", [True, False])
+def test_slice_hold_does_not_shorten_a_real_gesture(qtbot, during_hold):
+    canvas = _settled_slice(qtbot)
+    token = object()
+    if during_hold:
+        canvas.hold_discrete_quality(token)
+    view = canvas._slice_plot.vb
+    view.sigRangeChangedManually.emit(view.state["mouseEnabled"])
+    if not during_hold:
+        canvas.hold_discrete_quality(token)
+    canvas.release_discrete_quality(token)
+    assert not canvas._slice._slice_discrete_aa_timer.isActive()
+    assert canvas._slice_aa_idle_timer.isActive()
+    assert canvas._slice_aa_idle_timer.interval() == 150
+    assert canvas.section_quality_pending()
+    qtbot.waitUntil(lambda: canvas._slice_curve.curve.opts["antialias"])
+    assert not canvas.section_quality_pending()
+
+
+def test_retained_split_fft_does_not_reset_first_frame_allowance(qtbot):
+    canvas, latch, curve, idle, discrete = _retained_canvas(qtbot, 'fft')
+    canvas.remember_fft_picture(object(), reveal=object())
+    epoch = latch.open(latch.signature, latch.memo_key)
+    canvas._note_aa_frame(650.)
+    assert latch.session_open
+    token = object()
+    canvas.hold_discrete_quality(token)
+    canvas.begin_section_reveal()
+    canvas._section_reveal_painted(canvas._section_reveal_paint_token())
+    canvas.release_discrete_quality(token)
+    # Simulate the next timer decision without allowing incidental paint.
+    canvas._enable_idle_quality()
+    assert curve.opts["antialias"]
+    canvas._note_aa_frame(650.)
+    assert latch.reason == ("steady-aa-ema", 650.)
+    assert latch.blocked(canvas._spectrum_view_signature())
+    assert latch.epoch == epoch

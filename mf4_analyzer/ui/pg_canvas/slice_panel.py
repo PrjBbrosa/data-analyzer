@@ -298,7 +298,9 @@ class _SliceStrip(_CanvasBackref):
         self._slice_discrete_quality_hold = token
         # A retained picture skips the rebuild that normally drops AA. Its
         # first natural paint and overlay exposes must still be cheap.
-        if self._slice_aa_on or self._slice_settle_pending():
+        # A gesture already owns its 150 ms timer. Its timeout will
+        # defer the upgrade if this hold is still active then.
+        if self._slice_aa_on or self._slice_discrete_settle_pending:
             self._arm_slice_discrete_aa()
 
     def release_discrete_quality(self, token) -> None:
@@ -366,8 +368,9 @@ class _SliceStrip(_CanvasBackref):
         """Restore slice-curve AA after the 150 ms interaction quiet window."""
         if self._slice_curve is None:
             return
-        if self._slice_discrete_quality_hold is not None:
-            self._arm_slice_discrete_aa()
+        if self._slice_discrete_quality_deferred:
+            # A real gesture clears deferred state in disable_interactive_quality.
+            # A scheduling hint alone should keep the discrete settlement.
             return
         timer = self._slice_timer_alive(self._slice_aa_idle_timer)
         if timer is None:

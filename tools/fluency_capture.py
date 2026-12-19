@@ -26,7 +26,7 @@ class _BitmapInfoHeader(ct.Structure):
 
 
 @contextmanager
-def _grid(box):
+def _grid(box, *, size=128):
     if sys.platform != "win32":
         raise OSError("Live foreground capture requires Windows")
     user = ct.WinDLL("user32", use_last_error=True)
@@ -57,7 +57,6 @@ def _grid(box):
     send = api(user, "SendMessageTimeoutW", wt.LPARAM, wt.HWND, wt.UINT, wt.WPARAM,
                wt.LPARAM, wt.UINT, wt.UINT, ct.POINTER(ct.c_size_t))
 
-    size = 128
     left, top, right, bottom = box
     with ExitStack() as cleanup:
         screen = checked(get_dc(0))

@@ -2776,6 +2776,10 @@ class TimeDomainCanvasPG(QWidget):
             self._interaction_generation
         )
 
+    def section_quality_pending(self) -> bool:
+        """Whether this canvas still has a deferred or scheduled AA decision."""
+        return self._quality.section_quality_pending()
+
     def hold_discrete_quality(self, token) -> None:
         """Defer the discrete AA upgrade for a page transition token."""
         self._quality.hold_discrete_quality(token)

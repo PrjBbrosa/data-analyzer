@@ -1,0 +1,251 @@
+"""The visible page and the remembered destination both govern presentation."""
+from itertools import permutations, product
+
+import pytest
+
+from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF
+from tests.ui.test_view_switch_integration import _make_loaded_window, _set_checked
+
+
+@pytest.fixture
+def win(qtbot, qapp, loaded_csv):
+    w = _make_loaded_window(qtbot, qapp, loaded_csv)
+    w.chart_stack.set_page_transition_motion_policy(POLICY_OFF)
+    _set_checked(w, "speed")
+    w.plot_time()
+    w._capture_current_view()
+    yield w
+    w._project_dirty.mark_saved()
+
+
+def split_time(w, qapp):
+    w._on_view_new()
+    w._attach_files_to_focused_view(list(w.files))
+    _set_checked(w, "torque")
+    w.plot_time()
+    w.view_manager.set_split(0)
+    qapp.processEvents()
+    assert w.chart_stack.split_active()
+
+
+def test_return_to_split_time_never_starts_single_page_watchdog(win, qapp, monkeypatch):
+    split_time(win, qapp)
+    stack = win.chart_stack
+    win._on_mode_changed("fft")
+    qapp.processEvents()
+    stack.set_page_transition_motion_policy(POLICY_LIGHT)
+    controller = stack.page_transition()
+    captures = []
+    original = controller.capture_local_endpoint
+
+    def capture(*a, **kw):
+        captures.append(1)
+        return original(*a, **kw)
+
+    monkeypatch.setattr(controller, "capture_local_endpoint", capture)
+    win._on_mode_changed("time")
+    assert stack.split_active()
+    assert not captures and controller.image_bytes() == 0
+    qapp.processEvents()
+    assert stack.stack.updatesEnabled()
+    assert not controller.is_pending()
+
+
+def test_layout_admission_matrix(win, monkeypatch):
+    sections = ("time", "fft", "fft_time", "order", "frf")
+    for mode in sections[1:]:
+        win.chart_stack.ensure_analysis_page_ready(mode)
+    monkeypatch.setattr(win, "_analysis_view_is_uncomputed", lambda *_: False)
+    monkeypatch.setattr(win, "_placeholder_handoff", lambda *_: False)
+    win.chart_stack.set_page_transition_motion_policy(POLICY_LIGHT)
+    comp = win._comparison()
+    managers = {"time": win.view_manager, **win.analysis_managers}
+    for mgr in managers.values():
+        mgr.new_view(activate=False)
+    for src, dst in permutations(sections, 2):
+        for left, right in product((False, True), repeat=2):
+            for mode, split in ((src, left), (dst, right)):
+                mgr = managers[mode]
+                if mode == "time":
+                    mgr.set_split(1 if split else None)
+                elif split:
+                    comp.begin(mode, mgr.get(0).view_id, mgr.get(1).view_id)
+                    comp.suspend(mode)  # destination has no mounted peer yet
+                else:
+                    comp.drop_host(mode, mgr.get(0).view_id)
+            assert win._should_begin_cross_section_page_transition(src, dst) == (
+                not left and not right
+            ), (src, dst, left, right)
+            win.view_manager.set_split(None)
+
+
+@pytest.mark.parametrize("section", ["fft", "fft_time", "order", "frf"])
+def test_mounted_comparison_is_direct_in_both_directions(win, section, qapp, monkeypatch):
+    stack = win.chart_stack
+    win._on_mode_changed(section)
+    qapp.processEvents()
+    mgr = win.analysis_managers[section]
+    mgr.new_view(activate=False)
+    assert win.open_comparison(section, mgr.get(0).view_id, mgr.get(1).view_id)
+    page = win._analysis_page(section)
+    assert page.pane_count() == 1 and page.peer_cards()
+    stack.set_page_transition_motion_policy(POLICY_LIGHT)
+    monkeypatch.setattr(win, "_analysis_view_is_uncomputed", lambda *_: False)
+    monkeypatch.setattr(win, "_placeholder_handoff", lambda *_: False)
+    assert not win._should_begin_analysis_page_transition(section, 1)
+    for mode in ("time", section):
+        win._on_mode_changed(mode)
+        assert stack.page_transition().image_bytes() == 0
+        qapp.processEvents()
+        assert stack.stack.updatesEnabled()
+    assert page.peer_cards()[0].canvas.isVisible()
+
+
+@pytest.mark.parametrize("secondary", [False, True])
+def test_split_time_reuses_both_and_only_rebuilds_changed_side(win, qapp, monkeypatch, secondary):
+    split_time(win, qapp)
+    stack = win.chart_stack
+    stack.set_focused_card(stack._secondary_card if secondary else stack._time_card)
+    qapp.processEvents()
+    canvases = win.canvas_time, stack.secondary_canvas()
+    calls = []
+    original = win._plot_time_on_canvas
+
+    def plot(canvas, *args, **kwargs):
+        calls.append(canvas)
+        return original(canvas, *args, **kwargs)
+
+    monkeypatch.setattr(win, "_plot_time_on_canvas", plot)
+    win._on_mode_changed("fft")
+    qapp.processEvents()
+    win._on_mode_changed("time")
+    qapp.processEvents()
+    assert calls == []
+    assert stack.focused_canvas() is canvases[int(secondary)]
+    assert all(c.has_plotted_result() for c in canvases)
+    win._on_mode_changed("fft")
+    qapp.processEvents()
+    win.view_manager.get(0).plot_mode = "overlay"
+    win._on_mode_changed("time")
+    qapp.processEvents()
+    assert calls == [canvases[1]]
+    assert stack.plot_mode_for_canvas(canvases[1]) == "overlay"
+    assert stack.focused_canvas() is canvases[int(secondary)]
+    assert win.navigator.get_checked_channels()[0][1] == ("speed" if secondary else "torque")
+
+
+def test_redirect_and_failure_release_only_owned_updates(win, qapp, monkeypatch):
+    split_time(win, qapp)
+    stack = win.chart_stack
+    win._on_mode_changed("fft")
+    win._on_mode_changed("time")
+    win._on_mode_changed("order")
+    qapp.processEvents()
+    assert stack.current_mode() == "order"
+    assert stack.stack.updatesEnabled()
+    assert not stack.section_display.pending
+
+    def fail(*args):
+        raise ValueError("layout failure")
+
+    monkeypatch.setattr(win, "_project_view_controls", fail)
+    with pytest.raises(ValueError, match="layout failure"):
+        win._on_mode_changed("time")
+    assert stack.stack.updatesEnabled()
+    assert not stack.section_display.pending
+    stack.stack.setUpdatesEnabled(False)
+    try:
+        win._on_mode_changed("fft")
+        qapp.processEvents()
+        assert not stack.stack.updatesEnabled()
+    finally:
+        stack.stack.setUpdatesEnabled(True)
+
+
+def test_quality_waits_for_natural_paint_then_yields_between_busy_panes(
+    win, qapp, qtbot, monkeypatch,
+):
+    split_time(win, qapp)
+    stack = win.chart_stack
+    display = stack.section_display
+    first, second = stack._transition_target_canvases("time")
+    released = []
+    busy = [True]
+    for canvas in (first, second):
+        def observe(token, owner=canvas, release=canvas.release_discrete_quality):
+            released.append(owner)
+            release(token)
+        monkeypatch.setattr(canvas, "release_discrete_quality", observe)
+    monkeypatch.setattr(first, "section_quality_pending", lambda: busy[0])
+    generation = display.reset()
+    display.begin([first, second])
+    display.commit(generation)
+    assert stack.stack.updatesEnabled() and not released
+    qtbot.waitUntil(lambda: bool(released))
+    assert released == [first]
+    busy[0] = False
+    qtbot.waitUntil(lambda: len(released) == 2)
+    display.reset()
+    assert released == [first, second]
+
+
+def test_old_request_cannot_unfreeze_next_page(win, qapp):
+    split_time(win, qapp)
+    stack = win.chart_stack
+    display = stack.section_display
+    old = display.reset()
+    display.begin(stack._transition_target_canvases("time"))
+    latest = display.reset()
+    display.begin(stack._transition_target_canvases("time"))
+    display.commit(old)
+    assert not stack.stack.updatesEnabled()
+    display.commit(latest)
+    assert stack.stack.updatesEnabled()
+    win.hide()
+    assert not display.pending and not display._held and not display._waiting
+
+
+@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "frf"])
+def test_return_projects_only_the_final_peer(win, qapp, mode, monkeypatch):
+    win._on_mode_changed(mode)
+    qapp.processEvents()
+    mgr = win.analysis_managers[mode]
+    mgr.new_view(activate=False)
+    host, peer = mgr.get(0), mgr.get(1)
+    assert win.open_comparison(mode, host.view_id, peer.view_id)
+    assert win.focus_comparison(mode, peer.view_id)
+    win._on_mode_changed("time")
+    qapp.processEvents()
+    calls = []
+    project = win._project_analysis_attachments
+
+    def capture(section, view):
+        calls.append(view.view_id)
+        return project(section, view)
+
+    monkeypatch.setattr(win, "_project_analysis_attachments", capture)
+    win._on_mode_changed(mode)
+    qapp.processEvents()
+    assert calls == [peer.view_id]
+    assert win._analysis_state_for_dispatch(mode) is peer
+
+
+def test_teardown_never_shows_an_inactive_hint_as_a_window(win, qapp):
+    win._on_mode_changed("fft")
+    qapp.processEvents()
+    mgr = win.analysis_managers["fft"]
+    mgr.new_view(activate=False)
+    assert win.open_comparison("fft", mgr.get(0).view_id, mgr.get(1).view_id)
+    old_bar = win._status_hint_bar
+    win._on_mode_changed("time")
+    qapp.processEvents()
+    current = win._status_hint_bar
+    win._teardown_comparison_display()
+    qapp.processEvents()
+    assert not old_bar.isVisible()
+    assert old_bar.window() is win
+    assert current.isVisible()
+    win._on_mode_changed("fft")
+    qapp.processEvents()
+    assert win._status_hint_bar is old_bar and old_bar.isVisible()
+    assert not current.isVisible()

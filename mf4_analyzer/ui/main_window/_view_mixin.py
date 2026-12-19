@@ -1117,6 +1117,7 @@ class ViewMixin:
                     update_primary_ui=update_primary_ui,
                     defer_first_frame=(state.xlim is not None),
                     defer_axis_finalize=True,
+                    **({"section_entry": True} if self.chart_stack.section_display.pending else {}),
                 )
                 # Chart-options log/title/labels/grid are View-owned appearance.
                 # Log must land before range restore so xlim/ylims stay in data

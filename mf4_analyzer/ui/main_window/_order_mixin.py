@@ -992,11 +992,12 @@ class OrderMixin:
         order_params = self._analysis_params_for_canvas('order', canvas, order_params)
         resolution = self._order_label_resolution(source, order_params)
         inputs = self._order_render_inputs(
-            canvas, result, source, order_params, resolution,
+            canvas, result, source, order_params, resolution, dry_run=True,
         )
         return replace(inputs, db_value=float(resolution.value))
 
-    def _order_render_inputs(self, canvas, result, source, order_params, resolution, color_policy=None):
+    def _order_render_inputs(self, canvas, result, source, order_params, resolution,
+                             color_policy=None, *, dry_run=False):
         """Build the frozen display snapshot. Paint reads this object only."""
         from ..pg_canvas.heatmap_canvas import time_axis_display_extent
 
@@ -1013,7 +1014,13 @@ class OrderMixin:
             else "amplitude"
         )
         resolver = getattr(self, "_heatmap_color_policy_for_canvas", None)
-        if color_policy is None and callable(resolver):
+        if color_policy is None and dry_run:
+            coordinator = self._heatmap_color_coordinator("order")
+            if coordinator is not None:
+                color_policy = coordinator.prepare(
+                    "order", canvas, order_params, resolution, source, amplitude_mode, dry_run=True,
+                )
+        elif color_policy is None and callable(resolver):
             color_policy = resolver("order", canvas, order_params, resolution, source, amplitude_mode)
         x_extent = time_axis_display_extent(
             result.times,
@@ -1027,8 +1034,14 @@ class OrderMixin:
         )
         width, height, dpr = widget_raster_metrics(canvas)
         tick_x, tick_y = self._heatmap_tick_counts()
+        combo = self.inspector.order_ctx.combo_sig
+        title = str(combo.currentText())
+        if source is not None and (self._comparison_routes("order")
+                                   or self._analysis_page("order").pane_count() > 1):
+            # The focused combo may not even contain the other View's file.
+            title = f"{self._file_display_name(source[0])} · {source[1]}"
         return OrderHeatmapRenderInputs(
-            signal_title=str(self.inspector.order_ctx.combo_sig.currentText()),
+            signal_title=title,
             order_resolution_text=f"{result.params.order_res}",
             amplitude_mode=amplitude_mode,
             weighting=weighting,

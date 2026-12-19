@@ -734,6 +734,10 @@ class MainWindow(
         self._status_hints_visible = self._load_status_hints_visible()
         self.statusBar = SurfaceStatusBar(self)
         root.addWidget(self.statusBar)
+        # A hidden page can re-enable its card hint when a comparison ends.
+        # A parentless bar would then become a window and prevent Qt exiting.
+        self._inactive_hint_bars = QWidget(self.statusBar)
+        self._inactive_hint_bars.hide()
         self._status_hint_bar = None
         self._install_status_hint_bar(self.chart_stack.current_mode())
         self.chart_stack.mode_changed.connect(self._install_status_hint_bar)
@@ -1054,7 +1058,7 @@ class MainWindow(
         if current is not None:
             self.statusBar.removeWidget(current)
             current.hide()
-            current.setParent(None)
+            current.setParent(self._inactive_hint_bars)
         self._status_hint_bar = self.chart_stack.take_hint_bar(mode, self.statusBar)
         self.statusBar.insertPermanentWidget(0, self._status_hint_bar, 1)
         status_layout = self.statusBar.layout()
@@ -2058,7 +2062,11 @@ class MainWindow(
         # rerender=False：只刷识别不重算；Manual View 在 helper 内 no-op。
         self._resolve_and_apply_db_reference('fft')
         signature = self._fft_render_signature()
-        if signature == self._fft_last_render_sig:
+        # A comparison was already restored pane-by-pane by _present_comparison.
+        # An internal split, however, is first restored here. Its second pane
+        # can change independently of the focused Navigator signature.
+        internal_split = len(state.panes) > 1 and not self._comparison_routes('fft')
+        if not internal_split and signature == self._fft_last_render_sig:
             # Retained reveal: the stacked canvas already shows this target.
             # Do not re-run cache render for a page-transition; still notify
             # presentation-complete so a matching token can arm paint-ack.
@@ -2359,17 +2367,43 @@ class MainWindow(
         if old_mode != mode and not opening:
             if old_mode == "time":
                 self._capture_focused_view()
+                self._remember_split_time_pictures()
             elif old_mode in self.analysis_managers:
                 self._capture_active_analysis_view(old_mode)
             if uv is not None:
                 uv.capture_before_section_hidden(old_mode)
-        self._begin_cross_section_page_transition(old_mode, mode)
+        stack = self.chart_stack
+        display = stack.section_display
+        generation = display.reset()
+        direct = (
+            old_mode != mode and mode in source_modes and old_mode in source_modes
+            and not self._page_transition_lifecycle_blocks_animation()
+            and not (self._single_page_layout(old_mode) and self._single_page_layout(mode))
+        )
+        try:
+            if direct:
+                stack.cancel_page_transition("multi-pane-navigation")
+                display.begin(stack._transition_target_canvases(mode))
+            else:
+                self._begin_cross_section_page_transition(old_mode, mode)
+            self._mount_section(mode, old_mode, uv, source_modes, opening, generation)
+            if direct and generation == display.generation:
+                # Lazily attached peers join before the first natural paint.
+                display.include(stack._transition_target_canvases(mode))
+                if not (mode == "fft" and self.files or
+                        mode == "time" and self._time_render.pending_section_view is not None):
+                    display.commit(generation)
+        except BaseException:
+            if generation == display.generation:
+                display.reset()
+            raise
+
+    def _mount_section(self, mode, old_mode, uv, source_modes, opening, generation):
         if uv is not None and mode in source_modes:
             uv.note_source_mode(mode)
         if mode == "fft" and old_mode != mode:
-            page = self.chart_stack.page_fft
-            for pane_idx in range(page.pane_count()):
-                page.pane_canvas(pane_idx).begin_section_reveal()
+            for canvas in self.chart_stack._transition_target_canvases("fft"):
+                canvas.begin_section_reveal()
         self.chart_stack.set_mode(mode)
         self.inspector.set_mode(mode)
         self.toolbar.set_enabled_for_mode(
@@ -2430,9 +2464,28 @@ class MainWindow(
                     mode, render=False, apply_params=True
                 )
                 if self.files:
-                    QTimer.singleShot(0, self._enter_fft_mode)
+                    manager = self.analysis_managers["fft"]
+                    target = manager.get(manager.active)
+                    QTimer.singleShot(0, partial(self._finish_fft_entry, generation, target))
             else:
                 self._apply_active_analysis_context(mode)
+
+    def _finish_fft_entry(self, generation, target):
+        from PyQt5 import sip
+
+        if sip.isdeleted(self):
+            return
+        display = self.chart_stack.section_display
+        if generation != display.generation:
+            return
+        try:
+            manager = self.analysis_managers["fft"]
+            if (manager.views and manager.get(manager.active) is target
+                    and self.chart_stack.current_mode() == "fft"
+                    and not self._project_dirty.close_teardown_started):
+                self._enter_fft_mode()
+        finally:
+            display.commit(generation)
 
     def _maybe_fill_empty_analysis_on_mode_entry(self, mode):
         """Item 3: copy time-focus attachments into an empty analysis View."""
@@ -2526,6 +2579,34 @@ class MainWindow(
         self._hint_focused_pane("分叠")
         self._replot_canvas_for_view(idx, canvas)
 
+    def _remember_split_time_pictures(self):
+        from .time_reveal import TimePicture
+
+        gate = self._time_render
+        gate.split_pictures.clear()
+        if not self.chart_stack.split_active() or gate.busy or self._applying_view:
+            return
+        for role, canvas in (("primary", self.canvas_time),
+                             ("secondary", self.chart_stack.secondary_canvas())):
+            state = self._view_focus.owner(role)
+            if state is not None:
+                gate.split_pictures[role] = TimePicture.capture(self.files, state, canvas)
+
+    def _restore_split_time_pictures(self, gate):
+        # A manager reorder retains the same owner. Never transfer a saved
+        # picture by index or View id to a replacement object.
+        pictures, gate.split_pictures = gate.split_pictures, {}
+        for role, canvas in (("primary", self.canvas_time),
+                             ("secondary", self.chart_stack.secondary_canvas())):
+            idx = self._view_index_for_canvas(canvas)
+            if idx is None:
+                continue
+            state = self.view_manager.get(idx)
+            picture = pictures.get(role)
+            if picture is not None and picture.matches(self.files, state, canvas):
+                continue
+            self._render_view_to_canvas(idx, canvas, update_primary_ui=idx == self._focused_view_idx)
+
     def _schedule_time_section_entry(self):
         gate = self._time_render
         if gate.pending_section_view is not None and not gate.section_entry_scheduled:
@@ -2541,6 +2622,15 @@ class MainWindow(
         gate.section_entry_scheduled = False
         if gate.busy:
             return
+        display = self.chart_stack.section_display
+        generation = display.generation
+        try:
+            self._restore_time_section(gate)
+        finally:
+            if self.chart_stack.current_mode() == "time":
+                display.commit(generation)
+
+    def _restore_time_section(self, gate):
         target = gate.pending_section_view
         gate.pending_section_view = None
         if target is None or self.chart_stack.current_mode() != "time":
@@ -2553,6 +2643,10 @@ class MainWindow(
             or self._project_dirty.close_teardown_started
         ):
             return
+        if self.chart_stack.split_active():
+            self._restore_split_time_pictures(gate)
+            return
+        gate.split_pictures.clear()
         # An empty selection retains the existing Time presentation (and its
         # camera), but must still acknowledge it to release the outgoing cover.
         # Checkbox changes already clear/redraw through _ch_changed.
@@ -2594,12 +2688,8 @@ class MainWindow(
             return False
         if not self._section_has_page_transition_protocol(target_mode):
             return False
-        for mode in (source_mode, target_mode):
-            if mode == "time":
-                continue
-            page = self._analysis_page(mode)
-            if page is None or page.pane_count() != 1:
-                return False
+        if not (self._single_page_layout(source_mode) and self._single_page_layout(target_mode)):
+            return False
         if target_mode == "time":
             resolved = self._focused_time_view_state()
             return resolved is not None and not self._placeholder_handoff(
@@ -3930,6 +4020,7 @@ class MainWindow(
 
     def _reset_plot_state(self, scope='file'):
         """Clear plots without losing surviving analysis annotations on save."""
+        self._time_render.split_pictures.clear()
         overlays = []
         if scope == "file" and self.files:
             from ..view_overlay_state import remap_remarks
@@ -6735,6 +6826,7 @@ class MainWindow(
             except (RuntimeError, TypeError):
                 gone = True
             if not gone:
+                stack.section_display.reset()
                 stack.cancel_page_transition("window-closing")
         teardown_comparison = getattr(self, "_teardown_comparison_display", None)
         if callable(teardown_comparison):
@@ -6764,6 +6856,7 @@ class MainWindow(
         # closing; replaying it would drive a full render through a widget tree
         # that is being torn down.
         self._time_render.clear_pending_switch()
+        self._time_render.split_pictures.clear()
         self._time_render.pending_section_view = None
         coord = getattr(self, "_startup_coordinator", None)
         if coord is not None:
