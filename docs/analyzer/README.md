@@ -24,9 +24,14 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.6.1. It numbers the recorded sources of a
-multi-source MF4 in the channel list, shows the full signal name and source on
-hover, and lets channel search match the source.
+The current baseline is TraceLab 8.6.5. FFT-vs-Time and Order take their signals
+from the left channel tree and create one View per selected signal. FRF overlays
+several outputs of one input in a single pane. It also steadies View switching
+and fixes View state being written to the wrong View or lost on project save.
+
+8.6.1 numbered the recorded sources of a multi-source MF4 in the channel list,
+showed the full signal name and source on hover, and let channel search match
+the source.
 
 8.6.0 added time shifts for derived channels,
 continuous scrolling in split time-domain charts, and more responsive chart
@@ -218,10 +223,10 @@ projects that use this are written as schema 7. Ordinary opens report progress
 on the status bar and reuse an idle reader process; a transient Windows lock on
 the progress file no longer aborts an import. Tabular ASC imports verify each
 column's name, unit, and values, and refuse ambiguous layouts.
-Not yet in a released version: FFT-vs-Time and Order can create one new View
-per selected signal in one submission (the original View is kept; nothing is
-created when capacity is short) or recompute chosen existing Views each with
-its own settings, from the menu under the primary compute button. FRF accepts
+Since 8.6.5, FFT-vs-Time and Order can create one View per selected signal in
+one submission (a pristine empty current View may be reused; nothing is created
+when capacity is short) or recompute chosen existing Views each with its own
+settings, from the View tab's context menu. FRF accepts
 one input and several outputs in one pane, computed pair by pair (per-pair
 SISO, no multi-input identification) and overlaid with a legend for
 visibility and the current output; a known output-unit conflict is refused and

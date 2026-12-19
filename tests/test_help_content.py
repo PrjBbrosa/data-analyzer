@@ -27,10 +27,10 @@ def _deck_data() -> dict:
 def test_deck_data_valid_and_version_bumped():
     d = _deck_data()
     assert d["meta"]["version"] == APP_VERSION
-    assert d["meta"]["updated"] == "2026-12-17"
-    assert d["meta"]["docVersion"] == "3.1"
-    assert [c["v"] for c in d["changelog"]][:20] == [
-        APP_VERSION, "v8.6.0", "v8.5.2", "v8.5.1", "v8.5.0", "v8.4.8", "v8.4.7", "v8.4.6",
+    assert d["meta"]["updated"] == "2026-12-19"
+    assert d["meta"]["docVersion"] == "3.2"
+    assert [c["v"] for c in d["changelog"]][:21] == [
+        APP_VERSION, "v8.6.1", "v8.6.0", "v8.5.2", "v8.5.1", "v8.5.0", "v8.4.8", "v8.4.7", "v8.4.6",
         "v8.4.5", "v8.4.4", "v8.4.2", "v8.4.1", "v8.4", "v8.3.2", "v8.3.1",
         "v8.3.0", "v8.2.5", "v8.2.4", "v8.2.3", "v8.2.2",
     ]
@@ -304,6 +304,32 @@ def test_changelog_is_one_complete_page_at_the_end():
     block = next(b for b in pages[0]["blocks"] if b["type"] == "changelog")
     assert block["start"] == 0
     assert "end" not in block  # New releases remain visible without a second edit.
+
+
+def test_manual_slide_copy_stays_within_the_fixed_page():
+    """Slides are a fixed 1920x1080 stage: extra copy paints over the footer.
+
+    Split a topic onto its own slide instead of raising these budgets.
+    """
+    def visible(html):
+        return len(re.sub(r"<[^>]+>", "", html))
+
+    def blocks(items):
+        for block in items:
+            yield block
+            yield from blocks(block.get("left", []))
+            yield from blocks(block.get("right", []))
+
+    for slide in _deck_data()["slides"]:
+        for block in blocks(slide.get("blocks", [])):
+            if block["type"] == "cards":
+                limit = 130 if block.get("cols", 3) == 2 else 90
+                for item in block["items"]:
+                    assert visible(item["p"]) <= limit, (slide["id"], item["h"])
+            elif block["type"] == "card":
+                assert sum(map(visible, block["paras"])) <= 330, (slide["id"], block["h"])
+            elif block["type"] == "raw":
+                assert visible(block["html"]) <= 90, slide["id"]
 
 
 def test_manual_has_filter_slide():

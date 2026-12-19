@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.6.1 · 使用说明</title>
+<title>TraceLab v8.6.5 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -169,7 +169,7 @@ img,video,canvas,svg{max-width:100%;max-height:100%;}
 .mock .mini{height:170px;border:1px solid var(--panel-bd);border-radius:6px;background:#fff;margin-bottom:14px;position:relative;overflow:hidden;}
 .mock .mini svg{position:absolute;inset:0;width:100%;height:100%;}
 .mock .pbar{height:30px;background:#fff;border:1px solid var(--panel-bd);border-radius:4px;margin-bottom:10px;}
-.realshot{display:block;width:100%;height:auto;max-height:550px;object-fit:contain;border:1.5px solid var(--panel-bd);border-radius:10px;background:#fff;box-shadow:0 22px 54px rgba(40,30,25,.18);}
+.realshot{display:block;width:auto;max-width:100%;height:auto;max-height:550px;margin:26px auto 0;border:1.5px solid var(--panel-bd);border-radius:10px;background:#fff;box-shadow:0 22px 54px rgba(40,30,25,.18);}
 .shotcap{margin-top:14px;font-family:var(--font-mono);font-size:18px;color:var(--mut);text-align:center;letter-spacing:.03em;}
 
 /* 信息密集页：收紧版心，不改变其余讲解页的阅读节奏。 */
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.6.1",
-    "versionLabel": "使用说明 · V8.6.1",
+    "version": "v8.6.5",
+    "versionLabel": "使用说明 · V8.6.5",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
-    "docVersion": "3.1",
-    "updated": "2026-12-17",
+    "docVersion": "3.2",
+    "updated": "2026-12-19",
     "credit": "GC02689"
   },
   "slides": [
@@ -291,7 +291,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
             {
               "no": "01",
               "h": "导入工程数据",
-              "p": "可选择或拖入 MF4、WWT、ZFD、MAT、表格、TDMS、BLF、HEAD .hdf 和音视频等文件。读取期间可继续操作或取消。超时选择「延长并重试」只加倍本次时限。内存超预算时，若出现「仅本次尝试打开」，可为当前文件临时提高一次额度。按钮灰显时，释放内存后选「重新检查并重试」，重新检查后仍可能无法导入。读取期间电脑可能变慢，内存不足或监测中断时自动停止。失败文件不会加入工作区。"
+              "p": "选择或拖入 MF4、WWT、ZFD、MAT、表格、TDMS、BLF、HEAD .hdf 和音视频等文件，读取期间可继续操作。"
             },
             {
               "no": "02",
@@ -327,7 +327,18 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
     },
 
     { "id": "interface", "sec": "界面导览", "kicker": "THE WINDOW", "title": "界面分三块，<c>各管一件事</c>", "foot": "顶部工具栏：左边管文件与项目，中间切视图，右上是品牌与更新",
-      "blocks": [ { "type": "raw", "html": "<img class='realshot reveal' src='assets/time-panel.webp' alt='TraceLab v8.2.1 时域主界面的真机截图'><div class='shotcap reveal'>v8.2.1 真机界面：左侧管理文件与通道，中间查看与操作图表，右侧集中设置当前图表。</div><div class='shotcap reveal'><b>外观</b>：点击顶部工具栏博世 Logo 左侧的太阳或月亮，即时切换「浮光」（浅色）与「夜曲」（深色）。关闭应用后会记住选择。TRACELAB_THEME 只影响启动时的外观。操作速查跟随所选外观，启动画面和软件说明保持浅色。同进程 Cockpit 随工作区切换。切换时窗口中央显示进度；窗口标题栏和对话框边框一起变深或变浅，macOS 原生文件及颜色对话框也随所选外观。Windows 的文件选择对话框由系统绘制，仍随 Windows 自身的深浅色设置。复制和保存当前图表沿用工作区外观，批处理图片按独立的输出设置绘制。</div>" } ] },
+      "blocks": [ { "type": "raw", "html": "<img class='realshot reveal' src='assets/time-panel.webp' alt='TraceLab v8.2.1 时域主界面的真机截图'><div class='shotcap reveal'>v8.2.1 真机界面：左侧管理文件与通道，中间查看与操作图表，右侧集中设置当前图表。</div>" } ] },
+
+    { "id": "appearance", "sec": "界面导览", "kicker": "APPEARANCE", "title": "浅色与深色，<c>随时切换</c>", "foot": "工具栏太阳 / 月亮按钮 · 自动记住选择", "density": "compact",
+      "blocks": [
+        { "type": "cards", "cols": 2, "items": [
+          {"no": "切换", "h": "点太阳或月亮", "p": "按钮在顶部工具栏博世 Logo 左侧，即时切换<b>「浮光」</b>（浅色）与<b>「夜曲」</b>（深色）。切换时窗口中央显示进度，关闭应用后会记住选择。"},
+          {"no": "跟随外观", "h": "窗口、对话框与速查", "p": "窗口标题栏、对话框边框和操作速查随所选外观变化，同进程 Cockpit 随工作区切换。macOS 原生文件及颜色对话框也会跟随。", "accent": "teal"},
+          {"no": "保持不变", "h": "启动画面与软件说明", "p": "这两处始终为浅色。Windows 的文件选择对话框由系统绘制，跟随 Windows 自身的深浅色设置。", "accent": "teal"},
+          {"no": "图片输出", "h": "复制、保存与批处理", "p": "复制和保存当前图表沿用工作区外观，批处理图片按独立的输出设置绘制。"}
+        ] },
+        {"type": "tip", "label": "启动参数", "html": "<b>TRACELAB_THEME</b> 只影响启动时的外观，启动后仍可用按钮切换。"}
+      ] },
 
     { "id": "load", "sec": "第一步", "kicker": "STEP 1 · LOAD", "title": "第一步 · 打开你的<c>数据</c>", "foot": "TraceLab", "density": "compact",
       "blocks": [
@@ -339,7 +350,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
           ] } ],
           "right": [ { "type": "card", "accent": "teal", "no": "支持的文件", "h": "先认准常用格式",
             "pills": [".mf4", ".mdf", ".wwt", ".zfd", ".mat", ".csv", ".xlsx", ".xls"],
-            "paras": [ "MF4 / MDF 是常见的测量数据文件；表格类（CSV / Excel）也能直接读。多采样率的 MF4 默认合成一条公共时间轴：每个原始值放到离它最近的时间点上，不再插值改写，最大时间偏移会在提示里写明；只有通道采样比公共轴更密时才合并部分点，极值始终保留。统计和双游标区间只用测量点，插值补出的点不计入。需要全部原始点和精确时间，请开启「多采样率（仅 MF4）」。", "<b>WinWert（.wwt）</b>使用文件里的 Zeit 时基，并保留通道单位、比例和偏置；导入后的 View 与原始记录操作见下一页。", "<b>ZFD</b>在记录结构完整、唯一时间轴可靠时，可跳过空或不兼容测量通道并提示；时基无效或不完整则明确失败，真实截断或未知结构也不作恢复，请在源软件核对并重新导出。<b>MAT</b>只使用明确的时间变量建轴；文件未提供可靠工程单位时保持为空。" ] } ] }
+            "paras": [ "MF4 / MDF 是常见的测量数据文件；表格类（CSV / Excel）也能直接读。多采样率 MF4 的两种读法见「多采样率 MF4」页。", "<b>WinWert（.wwt）</b>使用文件里的 Zeit 时基，并保留通道单位、比例和偏置；导入后的 View 与原始记录操作见下一页。", "<b>ZFD</b>在记录结构完整、唯一时间轴可靠时，可跳过空或不兼容测量通道并提示；时基无效或不完整则明确失败，真实截断或未知结构也不作恢复，请在源软件核对并重新导出。", "<b>MAT</b>只使用明确的时间变量建轴；文件未提供可靠工程单位时保持为空。" ] } ] }
       ] },
 
     { "id": "wwt-workflow", "sec": "WinWert", "kicker": "WWT · AFTER IMPORT", "title": "导入 WWT 后，<c>继续查看与整理</c>", "foot": "普通时域 View · 原始记录 · 明确诊断", "density": "compact",
@@ -353,13 +364,45 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         { "type": "tip", "label": "诊断", "html": "关闭文件或从当前 View 移除后，相关原始记录会同步消失。公式警告中的「<b>未生成</b>」只表示对应公式未生成，不等于整个文件导入失败。" }
       ] },
 
+    { "id": "mf4-sampling", "sec": "第一步", "kicker": "MF4 · SAMPLING", "title": "多采样率 MF4，<c>两种读法</c>", "foot": "默认公共时间轴 · 可选保留各通道采样点", "density": "compact",
+      "blocks": [
+        {"type": "lead", "html": "同一个 MF4 里的通道可能各有采样率。默认合成一条时间轴；需要全部原始点和精确时间时，改用「多采样率（仅 MF4）」。"},
+        { "type": "cards", "cols": 2, "items": [
+          {"no": "默认", "h": "合成公共时间轴", "p": "每个原始值放到离它最近的时间点上，不再插值改写，最大时间偏移写在提示里。只有通道采样比公共轴更密时才合并部分点，极值始终保留。统计和双游标区间只用测量点，插值补出的点不计入。"},
+          {"no": "多采样率（仅 MF4）", "h": "保留各通道自己的时间", "p": "在文件区链接菜单开启，默认关闭并记住选择。对新打开、拖入和最近文件中的 .mf4 生效，其他格式不受影响。已加载文件需关闭后重新打开；此开关不改变工程保存的采样方式。", "accent": "teal"},
+          {"no": "放大查看", "h": "原始记录画圆点", "p": "开启后，曲线放大到相邻记录能分辨时，每条原始记录处画圆点，记录之间画细虚线。", "accent": "teal"},
+          {"no": "游标读数", "h": "靠近测量点时吸附", "p": "单游标吸附到指针所在通道的记录。停在两点之间时读线性插值，标 <b>≈</b>。「游标显示设置」可显示或隐藏读数位置的空心圆。"}
+        ] }
+      ] },
+
     { "id": "load-more-formats", "sec": "第一步", "kicker": "STEP 1 · MORE FILES", "title": "更多格式，按<c>可靠时基</c>读取", "foot": "支持的文件（续）", "density": "compact",
       "blocks": [
         { "type": "lead", "html": "格式再多，原则不变：有可靠时间依据才建时间轴；没有依据就明确提示，不替你猜。" },
         { "type": "cols", "align": "start",
           "left": [ { "type": "card", "no": "测量 / 声学", "h": "表格、TDMS 与 HEAD", "pills": [".asc", ".fdc", ".tdms", ".hdf"], "paras": [ "<b>ASCII（.asc / .fdc）</b>支持带时间列的分隔表，也支持带已验证采样间隔的固定宽度表；没有时间依据时，软件不会猜测采样率。", "<b>NI TDMS（.tdms）</b>会保留数值波形通道和单位，并按文件里的波形时基建立时间轴；<b>.tdms_index</b>只是配套索引文件，不要单独打开。", "<b>HEAD 声学（.hdf）</b>会按采样率分组并列出通道，照常做时域、FFT 等分析。" ] } ],
-          "right": [ { "type": "card", "accent": "teal", "no": "媒体 / CAN", "h": "音视频与总线录制", "pills": [".mp4", ".mov", ".mp3", ".wav", ".blf"], "paras": [ "<b>音视频文件</b>会取出声音轨道作为信号通道，照常看波形、做 FFT；声音 FFT 还能开 <b>A 计权</b>。", "<b>CAN 总线录制（.blf）</b>BLF 与 CANoe ASC 可选择多份互补 DBC。候选卡分别显示帧键、帧和抽样结果。部分覆盖可手动确认。当前文件夹的规则在 DBC 内容一致、完整覆盖且抽样通过时自动使用，文件卡片上的 DBC 菜单可更换或取消自动。", "工程重开时，缺失或变化的 DBC 需要重新定位或明确改选，也可跳过来源。旧工程可能缺少内容摘要，本次实际解码的摘要会在主动保存时补齐。旧版软件重新保存可能丢失摘要。批处理按来源保留 DBC 及主动跳过的冲突报文，并在续跑时核对相关配置。" ] } ] },
+          "right": [ { "type": "card", "accent": "teal", "no": "媒体 / CAN", "h": "音视频与总线录制", "pills": [".mp4", ".mov", ".mp3", ".wav", ".blf"], "paras": [ "<b>音视频文件</b>会取出声音轨道作为信号通道，照常看波形、做 FFT；声音 FFT 还能开 <b>A 计权</b>。", "<b>CAN 总线录制（.blf）</b>和 CANoe ASC 日志配合 DBC 解码成信号通道，DBC 的选择方法见下一页。" ] } ] },
         { "type": "tip", "label": "提示", "html": "打开多个文件后，可以同时勾选<b>不同文件</b>里的通道放在一起对比——很适合「这批和上批有什么不一样」。" }
+      ] },
+
+    { "id": "can-dbc", "sec": "第一步", "kicker": "CAN · DBC", "title": "打开 CAN 日志，<c>选好 DBC</c>", "foot": "BLF · CANoe ASC · 多份互补 DBC", "density": "compact",
+      "blocks": [
+        { "type": "cards", "cols": 2, "items": [
+          {"no": "选择", "h": "可同时用多份 DBC", "p": "BLF 与 CANoe ASC 可选择多份互补 DBC。候选卡分别显示帧键、帧和抽样结果，部分覆盖可手动确认。"},
+          {"no": "自动使用", "h": "按文件夹记住规则", "p": "当前文件夹的规则在 DBC 内容一致、完整覆盖且抽样通过时自动使用。文件卡片上的 DBC 菜单可更换或取消自动。", "accent": "teal"},
+          {"no": "重开工程", "h": "缺失或变化时重新确认", "p": "缺失或变化的 DBC 需要重新定位或明确改选，也可跳过来源。旧工程可能缺少内容摘要，主动保存时会补齐本次实际解码的摘要；旧版软件重新保存可能丢失摘要。", "accent": "teal"},
+          {"no": "批处理", "h": "按来源保留配置", "p": "批处理按来源保留 DBC 及主动跳过的冲突报文，并在续跑时核对相关配置。"}
+        ] }
+      ] },
+
+    { "id": "load-status", "sec": "第一步", "kicker": "IMPORT · STATUS", "title": "读取较慢或失败时，<c>怎么处理</c>", "foot": "取消 · 延长时限 · 内存预算", "density": "compact",
+      "blocks": [
+        { "type": "cards", "cols": 2, "items": [
+          {"no": "读取中", "h": "可继续操作或取消", "p": "读取期间可继续操作，也可随时取消。电脑可能变慢，内存不足或监测中断时会自动停止读取。"},
+          {"no": "超时", "h": "延长并重试", "p": "选择「延长并重试」只加倍本次时限。", "accent": "teal"},
+          {"no": "内存超预算", "h": "仅本次尝试打开", "p": "若出现「仅本次尝试打开」，可为当前文件临时提高一次额度。", "accent": "teal"},
+          {"no": "按钮灰显", "h": "重新检查并重试", "p": "释放内存后选「重新检查并重试」，重新检查后仍可能无法导入。"}
+        ] },
+        {"type": "tip", "label": "失败", "html": "读取失败的文件不会加入工作区。"}
       ] },
 
     { "id": "imports", "sec": "真实导入", "kicker": "REAL FILES", "title": "三种格式，已经用<c>真文件验证</c>", "foot": "真实 Cocoa 界面 · WWT / ZFD / MAT",
@@ -373,6 +416,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "kicker": "PROJECT · .tlproj",
       "title": "把整个分析存成<c>工程</c>",
       "foot": "保存分析设置 · 重开工程继续工作",
+      "density": "compact",
       "blocks": [
         {
           "type": "when",
@@ -401,7 +445,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
                 "记录文件位置、通道选择、视图布局和分析参数；点标注、双游标落点与<b>固定读数</b>也随 View 保存。",
                 "双游标关闭后再打开，落点仍在；活动单游标读数和标注工具开关不保存。",
                 "工程<b>不复制原始数据</b>，也不保存样本或缓存。分享工程时请同时提供数据文件，并保证路径可访问。",
-                "旧工程仍按公共时间轴恢复，并会标明这一点。升到原生采样前先看受影响的通道、范围和公式，可以取消；升级不会覆盖原工程或源文件，也不能按相近的显示名自动配对。文件区链接菜单可开启「多采样率（仅 MF4）」，让新打开、拖入和最近文件中的 .mf4 保留各通道自己的时间与采样点；默认关闭并记住选择，其他格式不受影响。这样打开的曲线放大到相邻记录能分辨时，会在每条原始记录处画圆点、记录之间画细虚线，单游标靠近测量点时会吸附到指针所在通道的记录，「游标显示设置」可独立显示或隐藏读数位置的空心圆，其他通道值前的 ≈ 表示读的是最近一条记录。已加载文件需关闭后重新打开；此开关不改变工程保存的采样方式。回放页按各通道自己的时间打开。时间回退必须先选段，未选不能播放；同一物理时钟的通道共享选择。不同时钟的局部段号当前不能合并回放。直接按文件取回放源，以及从路径做的批处理，仍按当前公共轴政策。可以一起回放的来源保留各通道事件时间和顺序，相同时间的记录会保留，不会合成一张公共时间表。"
+                "旧工程的采样方式与多时钟回放，见「旧工程与回放」页。"
               ]
             }
           ]
@@ -453,6 +497,16 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         }
       ]
     },
+
+    { "id": "project-sampling", "sec": "存工程", "kicker": "PROJECT · SAMPLING & REPLAY", "title": "旧工程与回放，<c>按哪条时间轴</c>", "foot": "旧工程按公共时间轴 · 回放按各通道时间", "density": "compact",
+      "blocks": [
+        { "type": "cards", "cols": 2, "items": [
+          {"no": "旧工程", "h": "仍按公共时间轴恢复", "p": "打开旧工程时按公共时间轴恢复，并会标明这一点。"},
+          {"no": "升级", "h": "先看影响，再决定", "p": "升到原生采样前，先看受影响的通道、范围和公式，可以取消。升级不会覆盖原工程或源文件，也不能按相近的显示名自动配对。", "accent": "teal"},
+          {"no": "回放", "h": "按各通道自己的时间", "p": "可以一起回放的来源保留各通道事件时间和顺序，相同时间的记录会保留，不会合成一张公共时间表。直接按文件取回放源，以及从路径做的批处理，仍按当前公共轴政策。", "accent": "teal"},
+          {"no": "时间回退", "h": "先选段，再播放", "p": "时间回退必须先选段，未选不能播放。同一物理时钟的通道共享选择；不同时钟的局部段号当前不能合并回放。"}
+        ] }
+      ] },
 
     { "id": "channels", "sec": "第二步", "kicker": "STEP 2 · CHANNELS", "title": "第二步 · 选择要查看的<c>通道</c>", "foot": "勾选 → 立即出图",
       "blocks": [
@@ -828,7 +882,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.6.1 · 使用说明",
+      "foot": "TraceLab v8.6.5 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -874,7 +928,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.1"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.5"
         }
       ]
     },
@@ -883,11 +937,20 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
-    { "v": "v8.6.1", "date": "2026-12-17", "items": [
+    { "v": "v8.6.5", "date": "2026-12-19", "items": [
+      "时频和阶次改为在左侧通道树勾选信号。单选更新焦点窗格；多选时每项一个 View，沿用当前页参数，可复用当前全新空页，名额不足时整组不创建。右侧「已选通道」和「核对清单」可查看每项对应的目标 View。",
+      "右键 View 标签可选「批量重算 View…」，按各单窗格页自己的设置重算。底部「查看详情」可核对每项状态，「取消本轮」保留已完成的结果。",
+      "频响支持一个输入配多个输出：逐对单独计算（逐对 SISO），幅值、相位、相干性叠加在同一窗格。点图例名称设当前输出，点眼睛显示或隐藏，都不重新计算。已知单位不一致时须分开分析，缺单位须勾选确认，只对本次计算有效。",
+      "含多个输出的频响工程写成工程格式 v9，需要本版本或更高版本打开。首次以新格式保存时会提示，可另存副本保留原文件。",
+      "时域叠加图调整刻度密度时保留当前量程。右键目标 Y 轴可直接输入上下限。",
+      "减少时域、频谱、时频、频响和阶次页切换 View 时的空图闪烁和首帧跳动。双 View 并排时保留手动缩放，并修复联动、色阶和焦点展开的布局问题。",
       "频谱分屏切到空窗格，或取消最后一个勾选后，保存工程不会再带入先前的通道。关闭带固定游标的对比窗格后切回时域更稳定。",
       "修复重开工程后直接保存可能丢失双游标模式、关闭其他文件后保存可能丢失分析备注和游标位置的问题。",
       "缩短启动后首次拖动时域图松手时的停顿，减少离开时频和阶次页时的切片重绘开销。",
       "修复时域 View 重排、合并后删除或关闭时，通道和缩放可能写入其他 View 并随工程保存的问题。在分析页调整刻度密度或设置左轴时，保留时域通道和缩放。",
+      "修复恢复 FFT View 和预设时平均重叠率读错的问题。批处理续跑会核对 FFT 实际重叠率、表格派生通道的时间轴和采样率，对不上时重新计算，不再沿用旧结果。"
+    ] },
+    { "v": "v8.6.1", "date": "2026-12-17", "items": [
       "一个 MF4 里有多个采集来源时，通道列表在信号名前显示来源编号（如 [1]、[2]），区分不同来源的同名信号。悬停通道名可查看完整原名、单位和来源；搜索框除信号名外，也可输入来源名或编号。编号只在当前文件内有效，只有一个来源的文件显示不变。"
     ] },
     { "v": "v8.6.0", "date": "2026-12-16", "items": [
