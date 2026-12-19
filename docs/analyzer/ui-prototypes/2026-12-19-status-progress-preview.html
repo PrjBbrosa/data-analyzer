@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceLab · 底栏任务进度</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums;
+  --page:#eff3f8;--panel:#fff;--tray:#f2f5f9;--plot:#fff;--text:#192c45;--sub:#516781;
+  --line:#d1ddec;--grid:#e7edf4;--accent:#115dbf;--fill:#1a7be8;--track:#dfebf8;
+  --wash:#eaf3ff;--edge:#96bff6;--a:#226cdb;--b:#008675;--warn:#a53b30;
+  --shadow:0 12px 34px #182f5124,0 2px 6px #182f5112;
+}
+:root.dark {
+  color-scheme:dark;--page:#1e1f21;--panel:#2d2e31;--tray:#26272a;--plot:#202124;--text:#e3e1dc;
+  --sub:#b3b2ae;--line:#4c4d52;--grid:#36373b;--accent:#a7c9f1;--fill:#a3a19b;--track:#47484e;
+  --wash:#333e4a;--edge:#6587b0;--a:#7aaaff;--b:#59c9b9;--warn:#e49a90;
+  --shadow:0 12px 32px #0006,0 1px 5px #0003;
+}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{color:var(--text);background:var(--page);padding:clamp(14px,4vh,50px) clamp(12px,4vw,64px)}
+button{font:inherit;line-height:1.3;color:inherit;background:none;border:0;cursor:pointer;
+  display:inline-flex;gap:7px;align-items:center;justify-content:center;padding:0 10px;border-radius:6px;min-height:32px;white-space:nowrap}
+button:hover:not(:disabled){background:var(--wash);color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button:disabled{cursor:default;color:var(--sub)}
+[hidden]{display:none!important}
+svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.wrap{max-width:1200px;margin:auto}
+header,.options,.row,.tabs,.legend,.foot,.meta{display:flex;align-items:center;gap:10px}
+header,.options,.meta{justify-content:space-between;flex-wrap:wrap}
+header{margin-bottom:clamp(18px,4vh,38px)}
+h1{font-size:19px;font-weight:600;letter-spacing:-.03em}
+.logo{width:36px;height:30px;color:var(--accent);stroke-width:2.5}
+.brand{font-size:23px;letter-spacing:-1px;font-weight:700}
+.divider{height:19px;width:1px;background:var(--line);margin:0 4px}
+.group{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:3px;display:flex;gap:2px}
+.group button{min-height:29px;padding:0 13px;font-size:13px;color:var(--sub);border-radius:5px}
+.group button[aria-pressed=true],#narrow[aria-pressed=true]{color:var(--accent);background:var(--wash);font-weight:600}
+.tools{gap:4px;color:var(--sub);font-size:13px}
+.tools button:hover:not(:disabled){background:var(--panel)}
+#theme,#restart{width:34px;padding:0}
+.options{margin:0 0 14px}
+#simulate{border:1px solid var(--line);background:var(--panel);min-width:106px}
+#simulate:hover{border-color:var(--edge);color:var(--accent)}
+#simulate svg{width:14px}
+#desk{position:relative;max-width:100%;margin:auto;padding:5px;border:1px solid var(--line);
+  background:var(--tray);border-radius:12px;box-shadow:0 5px 24px #233f6410;container-type:inline-size}
+#desk.narrow{max-width:684px}
+#workspace{background:var(--plot);border-radius:8px;border:1px solid var(--line);overflow:hidden}
+.plot{position:relative;height:clamp(177px,27vh,296px);padding:0 8px}
+.plot+.plot{border-top:1px solid var(--line)}
+.legend{height:36px;gap:9px;font-size:13px;color:var(--sub);padding:0 8px}
+.legend b{color:var(--text);font-weight:550}
+.trace{height:3px;width:20px;border-radius:2px;background:var(--a)}
+.plot+.plot .trace{background:var(--b)}
+canvas{display:block;width:100%;height:calc(100% - 36px)}
+.tabs{height:33px;border-top:1px solid var(--line);background:var(--tray);font-size:12px;gap:7px;color:var(--sub);padding:0 10px}
+.tabs svg{color:var(--accent)}
+.tabs strong{font-weight:600}
+.view{min-width:94px;display:flex;align-items:center;justify-content:center;gap:10px;background:var(--wash);
+  color:var(--text);border:1px solid var(--edge);border-radius:5px;height:24px;font-weight:600;padding:0 10px}
+.view::before{content:"";width:10px;height:6px;background:var(--a);border-radius:4px}
+.tabs .plus{font-size:17px;font-weight:500}
+.foot{height:32px;position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  margin-top:5px;padding:0 8px 0 14px;gap:12px;font-size:12px;font-weight:600;white-space:nowrap}
+.help{display:grid;place-items:center;width:18px;height:18px;border:1px solid var(--edge);background:var(--wash);
+  color:var(--accent);font-size:11px;border-radius:8px;flex-shrink:0}
+.hint{min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:500;color:var(--accent)}
+#task{margin-left:auto;display:flex;align-items:center;gap:10px;min-width:0}
+#summary{height:26px;min-height:26px;padding:0 8px;gap:10px;font-size:13px;border:1px solid transparent;
+  border-radius:5px;color:var(--text);font-weight:550}
+#summary:hover,#summary[aria-expanded=true]{background:var(--wash);color:var(--accent);border-color:var(--edge)}
+#summary svg{width:15px;color:var(--accent);stroke-width:2}
+#summary[aria-expanded=true] svg{transform:rotate(180deg)}
+#brief{font-weight:650}
+#stage{font-weight:500}
+#value{color:var(--accent);min-width:35px;text-align:right;font-weight:650}
+.track{display:block;position:relative;overflow:hidden;background:var(--track);border-radius:5px;height:7px}
+#summary .track{width:clamp(70px,10cqw,138px)}
+.track i{display:block;background:var(--fill);width:var(--amount,64%);height:100%;border-radius:inherit}
+.busy .track i{width:34%;animation:busy 1.6s ease-in-out infinite alternate}
+@keyframes busy{from{transform:translateX(0)}to{transform:translateX(195%)}}
+#cancel{height:22px;min-height:22px;border:1px solid var(--line);padding:0 8px;border-radius:5px}
+#cancel:hover:not(:disabled){color:var(--warn);border-color:currentColor;background:none}
+.book{color:var(--sub)}
+.version{font-size:15px;font-weight:600;color:var(--accent);border-radius:4px;background:var(--wash);padding:1px 9px}
+#original{min-width:0;align-items:center;gap:12px;color:var(--sub)}
+#oldtext{overflow:hidden;text-overflow:ellipsis;max-width:244px}
+#original .track{width:162px;flex-shrink:0;height:10px;border:1px solid var(--line)}
+#details{position:absolute;z-index:2;right:111px;bottom:44px;width:min(400px,calc(100% - 12px));border-radius:10px;
+  box-shadow:var(--shadow);background:var(--panel);border:1px solid var(--line);white-space:normal;font-size:14px;
+  font-weight:400;animation:reveal .13s ease-out;max-height:calc(100dvh - 72px);overflow:auto;overscroll-behavior:contain}
+@keyframes reveal{from{opacity:.45;transform:translateY(4px)}}
+.meta{gap:8px;padding:8px 9px 3px 15px;flex-wrap:nowrap}
+.meta svg{color:var(--sub)}
+h2{font-size:13px;font-weight:550;color:var(--sub);margin-right:auto}
+#close{padding:0;min-height:25px;width:25px;color:var(--sub)}
+#name{font-weight:550;line-height:1.55;overflow-wrap:anywhere;user-select:text;padding:0 15px 13px}
+#copy{min-height:25px;padding:0 5px;font-size:13px;color:var(--accent);font-weight:550}
+#fallback{width:100%;font:inherit;background:var(--tray);color:var(--text);border:1px solid var(--line)}
+#notice{margin-left:auto;color:var(--sub)}
+.caption{display:flex;align-items:center;gap:10px;margin:15px 0 0;color:var(--sub);font-size:13px}
+.caption svg{color:var(--accent);flex-shrink:0}
+@container (max-width:840px){
+  .hint{display:none}
+  .foot{gap:8px;padding-left:9px}
+  #original .track{width:90px}
+  #details{right:98px}
+}
+@container (max-width:610px){
+  #details{right:5px}
+  #summary{gap:6px;padding:0 5px;font-size:12px}
+  #task{gap:5px}
+  .book,.version{display:none}
+  #summary .track{width:58px}
+  .tabs .plus{display:none}
+  .meta{padding-left:13px}
+}
+@container (max-width:420px){
+  #summary .track,#original .track,.help{display:none}
+  #task{margin:auto}
+  .foot{gap:2px;padding:0 3px}
+  #cancel{padding:0 5px}
+  #summary{gap:5px}
+  #value{min-width:0}
+  .meta{gap:5px;padding:7px 8px 3px 13px}
+  .plot{height:199px}
+}
+@container (max-width:330px){
+  #summary{gap:4px;font-size:11px;padding:0 2px}
+  #cancel{font-size:11px;padding:0 4px}
+}
+@media(max-width:750px){
+  body{padding:14px 8px}
+  header{margin-bottom:12px}
+  .brand{font-size:19px}
+  h1{font-size:16px}
+  .logo{width:27px}
+  header .row{gap:6px}
+  #narrow{display:none}
+  .options{margin-bottom:10px;gap:7px}
+  .group button{padding:0 8px;font-size:12px}
+  .options>.group{width:100%}
+  .options>.group button{flex:1}
+  .options>.row{width:100%;justify-content:space-between;gap:3px}
+  #simulate{min-width:86px;padding:0 6px}
+  .caption{align-items:flex-start}
+}
+@media(prefers-reduced-motion:reduce){#details,.busy .track i{animation:none}.busy .track i{width:100%;background:repeating-linear-gradient(120deg,var(--fill) 0 5px,transparent 5px 10px)}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<header>
+  <div class="row"><svg class="logo" viewBox="0 0 36 30"><path d="M2 16h6l4-11 6 21 5-17 4 7h7"/></svg><span class="brand">TraceLab</span><span class="divider"></span><h1>底栏任务进度</h1></div>
+  <div class="row tools">
+    <button id="narrow" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M8 4v16M16 4v16M1 12h5m-3-3 3 3-3 3m20-3h-5m3-3-3 3 3 3"/></svg>窄窗口</button>
+    <button id="theme" title="切换明暗主题" aria-label="切换明暗主题" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M21 14a9.5 9.5 0 0 1-11-11A9.5 9.5 0 1 0 21 14Z"/></svg></button>
+  </div>
+</header>
+<div class="options">
+  <div class="group" role="group" aria-label="模拟场景" id="scenes">
+    <button aria-pressed="true">长文件名导入</button><button aria-pressed="false">未知进度</button><button aria-pressed="false">多通道频响</button>
+  </div>
+  <div class="row">
+    <div class="group" role="group" aria-label="方案对照"><button id="before" aria-pressed="false">现状模拟</button><button id="after" aria-pressed="true">设计预览</button></div>
+    <div class="row tools">
+      <button id="simulate"><svg viewBox="0 0 18 18"><path id="play" d="M4 3 15 9 4 15Z"/></svg><span>演示进度</span></button>
+      <button id="restart" title="重置当前场景" aria-label="重置当前场景"><svg viewBox="0 0 24 24"><path d="M4 5v6h6M4 11a8 8 0 1 1 2 7"/></svg></button>
+    </div>
+  </div>
+</div>
+<section id="desk" aria-label="TraceLab 工作区底部模拟">
+  <div id="workspace" aria-hidden="true">
+    <div class="plot"><div class="legend"><span class="trace"></span><b>SteeringWheelAngle</b><span>方向盘转角 (°)</span></div><canvas></canvas></div>
+    <div class="plot"><div class="legend"><span class="trace"></span><b>SteeringTorque</b><span>转向扭矩 (N·m)</span></div><canvas></canvas></div>
+    <div class="tabs"><svg viewBox="0 0 24 24"><path d="M2 12q5-13 10 0t10 0"/></svg><strong>时域</strong><span class="divider"></span><span class="view">View 1</span><span class="plus">＋</span></div>
+  </div>
+  <div class="foot">
+    <span class="help" aria-hidden="true">?</span><span class="hint">滚轮缩放，拖动平移</span>
+    <div id="task">
+      <div id="original" class="row" hidden><span id="oldtext"></span><span class="track"><i></i></span></div>
+      <button id="summary" aria-controls="details" aria-expanded="true">
+        <span id="brief"></span><span id="stage"></span><span class="track"><i></i></span><span id="value"></span>
+        <svg viewBox="0 0 20 20"><path d="m5 12 5-5 5 5"/></svg>
+      </button>
+      <button id="cancel">取消导入</button>
+    </div>
+    <span role="status" id="notice" hidden></span>
+    <svg class="book" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14M15 9l4-1m-4 4 4-1"/></svg>
+    <span class="version">v8.6.1</span>
+    <section id="details" aria-labelledby="title">
+      <div class="meta">
+        <svg viewBox="0 0 24 24"><path id="symbol" d="M5 2h9l5 5v15H5ZM14 2v6h5M8 13h8M8 17h6"/></svg>
+        <h2 id="title">当前文件</h2>
+        <button id="copy"><span aria-live="polite">复制路径</span></button>
+        <button id="close" aria-label="收起详情" title="收起详情"><svg viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+      </div>
+      <p id="name"></p>
+      <input readonly hidden id="fallback" aria-label="完整路径">
+    </section>
+  </div>
+</section>
+<p class="caption"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7v.5"/></svg><span id="explain"></span></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const scenes = [
+  {name:'EPS_高速环道_转向中心区响应_120kmh_往返扫频_20261218_154208_Run07_CAN2.blf',
+   folder:'/Volumes/试验数据/2026-12-18/高速环道/转向系统/', stage:'读取 CAN 帧', index:3, total:8},
+  {name:'整车耐久试验_EPS_MotorTorque_SteeringWheelAngle_连续采集_20261218_163507_Part004.mf4',
+   folder:'/Volumes/试验数据/2026-12-18/耐久试验/原始采集/',stage:'读取数据',index:1,total:1},
+  {name:'转向系统动态响应对比 · 高速环道 120 km/h · 左右往返扫频 · 第二轮复测',
+   folder:'',stage:'频响计算',index:4,total:8}
+];
+let scene=0, proposed=true, tick=0, timer, pending, copied, ended=false, cancelling=false;
+const fileIcon=$('symbol').getAttribute('d');
+const startIcon=$('play').getAttribute('d');
+function press(el, on){el.setAttribute('aria-pressed',String(on))}
+function popup(on,returnFocus=false){
+  const show=on && proposed && !ended;
+  $('details').hidden=!show;
+  $('summary').setAttribute('aria-expanded',String(show));
+  $('summary').title=show?'收起详情':'查看任务详情';
+  if(returnFocus) $('summary').focus({preventScroll:true});
+}
+function refresh(){
+  const data=scenes[scene], frf=scene===2;
+  const handoff=!frf && tick>=(scene===0?9:7);
+  const percent=64+tick*4, index=frf?data.index+Math.floor(tick/2):data.index;
+  const stage=cancelling?'正在取消…':handoff?'登记导入数据':data.stage;
+  const busy=cancelling || handoff || scene===1;
+  const count=index+'/'+data.total;
+  $('desk').style.setProperty('--amount',(frf?(index-1)*100/data.total:percent)+'%');
+  $('desk').classList.toggle('busy',busy);
+  $('task').hidden=ended;
+  $('summary').hidden=!proposed;
+  $('original').hidden=proposed;
+  $('brief').textContent=frf?'频响 已处理 '+(index-1)+'/'+data.total:'导入 '+count;
+  $('stage').textContent=frf?'窗格 2':cancelling?'':stage;
+  $('value').hidden=busy||frf;
+  $('value').textContent=(!busy&&!frf)?percent+'%':'';
+  $('oldtext').textContent=frf?'频响 '+count+' · '+data.name+' · 窗格 2':
+    data.name+' · 当前第 '+index+' 个/共 '+data.total+' 个 · '+stage+(busy?'':' · '+percent+'%');
+  $('oldtext').title=frf?$('oldtext').textContent:data.folder+data.name;
+  $('cancel').disabled=cancelling;
+  $('cancel').title=frf?'取消窗格 2 的剩余通道对计算，保留已完成的结果':'取消本次导入';
+  $('cancel').textContent=cancelling?'正在取消…':frf?'取消':'取消导入';
+  $('simulate').disabled=cancelling;
+  $('simulate').querySelector('span').textContent=timer?'暂停演示':ended?'重新演示':'演示进度';
+  $('play').setAttribute('d',timer?'M5 3V15M13 3V15':startIcon);
+  if(ended) $('explain').textContent='演示已结束，点击“重新演示”可再次查看。';
+  else if(!proposed) $('explain').textContent=frf?'现状模拟 · 长视图名会挤掉末尾的窗格号。':'现状模拟 · 长文件名排在最前，后面的序号和阶段会被省略。悬停文字可看路径。';
+  else if(frf) $('explain').textContent='底栏按已处理的通道对计数。点开看完整视图名，取消只影响窗格 2 里尚未完成的计算。';
+  else $('explain').textContent='点击底栏进度查看完整文件名，点空白处或按 Esc 收起。';
+}
+function reset(n=scene){
+  clearInterval(timer);timer=null;clearTimeout(pending);clearTimeout(copied);
+  tick=0;ended=false;cancelling=false;scene=n;
+  const data=scenes[n],frf=n===2;
+  $('notice').hidden=true;
+  $('symbol').setAttribute('d',frf?'M3 4H21V20H3ZM3 10H21M10 10V20':fileIcon);
+  $('title').textContent=frf?'窗格 2 所在视图':'当前文件';
+  $('name').textContent=data.name;
+  $('name').title=frf?'':data.folder+data.name;
+  $('copy').hidden=frf;
+  $('copy').querySelector('span').textContent='复制路径';
+  $('fallback').hidden=true;
+  [...$('scenes').children].forEach((btn,i)=>press(btn,i===n));
+  refresh();popup(true);
+}
+function stop(message){
+  clearInterval(timer);timer=null;cancelling=false;ended=true;
+  $('notice').textContent=message;$('notice').hidden=false;
+  popup(false);refresh();
+}
+$('simulate').onclick=()=>{
+  if(timer){clearInterval(timer);timer=null;refresh();return}
+  if(ended)reset();
+  timer=setInterval(()=>{
+    tick++;
+    if(tick>=(scene===0?11:scene===1?9:10)){
+      stop(['第 3 个文件已导入，本段演示结束','已导入 1 个文件','频响计算已完成，共 8 对通道'][scene]);
+    }else refresh();
+  },1000);
+  refresh();
+};
+$('restart').onclick=()=>reset();
+[...$('scenes').children].forEach((btn,i)=>btn.onclick=()=>reset(i));
+function changeDesign(next){
+  proposed=next;press($('before'),!next);press($('after'),next);
+  refresh();popup(next);
+}
+$('before').onclick=()=>changeDesign(false);
+$('after').onclick=()=>changeDesign(true);
+$('summary').onclick=()=>popup($('details').hidden);
+$('close').onclick=()=>popup(false,true);
+$('cancel').onclick=()=>{
+  clearInterval(timer);timer=null;cancelling=true;refresh();
+  pending=setTimeout(()=>stop(scene===2?'已取消窗格 2 的剩余计算':'已取消导入'),1000);
+};
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#details,#task,.options,header') && !$('details').hidden)popup(false);
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!$('details').hidden){e.preventDefault();popup(false,true)}
+});
+$('copy').onclick=async()=>{
+  const n=scene,path=scenes[n].folder+scenes[n].name;
+  const text=$('copy').querySelector('span');
+  clearTimeout(copied);
+  try{
+    await navigator.clipboard.writeText(path);
+    if(n!==scene)return;
+    text.textContent='已复制路径';
+    copied=setTimeout(()=>text.textContent='复制路径',2000);
+  }catch{
+    if(n!==scene)return;
+    $('fallback').hidden=false;$('fallback').value=path;$('fallback').select();
+    text.textContent='请手动复制';
+  }
+};
+$('narrow').onclick=()=>press($('narrow'),$('desk').classList.toggle('narrow'));
+$('theme').onclick=()=>{press($('theme'),document.documentElement.classList.toggle('dark'));plot()};
+function plot(){
+  const css=getComputedStyle(document.documentElement),color=k=>css.getPropertyValue('--'+k);
+  document.querySelectorAll('canvas').forEach((canvas,k)=>{
+    const w=canvas.clientWidth,h=canvas.clientHeight,scale=window.devicePixelRatio||1;
+    canvas.width=w*scale;canvas.height=h*scale;
+    const ctx=canvas.getContext('2d');
+    ctx.scale(scale,scale);
+    const x=36,y=10,W=w-x-18,H=h-y-29,step=w<500?4:8;
+    ctx.lineWidth=1;ctx.font='11px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.fillStyle=color('sub');ctx.strokeStyle=color('grid');
+    ctx.beginPath();ctx.textAlign='right';
+    for(let i=0;i<=4;i++){
+      const v=Math.round(y+H*i/4)+.5;
+      ctx.moveTo(x,v);ctx.lineTo(x+W,v);ctx.fillText((2-i)*(k?1:15),x-9,v+3);
+    }
+    ctx.textAlign='center';
+    for(let i=0;i<=step;i++){
+      const u=Math.round(x+W*i/step)+.5;
+      ctx.moveTo(u,y);ctx.lineTo(u,y+H);
+      ctx.fillText((8*i/step).toFixed(1)+(i===step?' s':''),u,y+H+18);
+    }
+    ctx.stroke();ctx.beginPath();ctx.strokeStyle=color(k?'b':'a');ctx.lineWidth=1.55;
+    for(let i=0;i<=W*2;i++){
+      const t=i/(2*W)*8, phase=Math.PI*2*(.55*t+.096*t*t);
+      const amp=.6+.17*Math.sin(1.85*t-1)+.057*Math.sin(4*t);
+      const noise=.027*Math.sin(97*t)+.014*Math.sin(227*t)+.015*Math.sin(182*t);
+      const v=k?amp*Math.sin(phase+.68)+.072*Math.sin(3*phase)+noise:
+        amp*Math.sin(phase)+.042*Math.sin(3*phase)+noise*.13;
+      ctx.lineTo(x+i/2,y+H*(1-v)/2);
+    }
+    ctx.stroke();
+  });
+}
+new ResizeObserver(plot).observe($('workspace'));
+reset();
+</script>
+</body>
+</html>

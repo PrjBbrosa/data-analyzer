@@ -39,6 +39,7 @@ from .analysis_axes import _apply_axis_tick_density, _tick_counts_to_density, _v
 from .context_menu import redesign_pg_context_menu
 from .frf_plot_host import FrfStackedPlotHost
 from .frf_legend import FrfLegendRow, FrfPairLegend
+from .frf_legend_capture import capture_overlay
 from .quality import (
     _BACKSTOP_BLACKLIST_MAX,
     _BACKSTOP_EPOCH_PROPERTY,
@@ -1444,6 +1445,9 @@ class PgFrfCanvas(QWidget):
     def _accept_draws(self, draws, display_params, *, overlay) -> None:
         from ._shared import notify_content_replacement
 
+        # A new result can reuse every channel key. Retire old row actions
+        # before replacing the binding, independently of display-only edits.
+        self._legend.invalidate()
         notify_content_replacement(self)
         self._note_presentation_content_invalidated()
         self._cancel_presentation_paint_ack()
@@ -1665,6 +1669,7 @@ class PgFrfCanvas(QWidget):
     def _sync_legend(self) -> None:
         if not self._overlay:
             self._legend.hide()
+            self._legend.set_pairs((), focus=None, hidden=())
             return
         rows = tuple(
             FrfLegendRow(
@@ -1673,6 +1678,8 @@ class PgFrfCanvas(QWidget):
                 color=draw.color or FRF_RESPONSE_COLOR,
                 tooltip=draw.detail or draw.label,
                 chip_text=str(draw.context.get("output_label") or draw.output[1]),
+                input_label=str(draw.context.get("input_label") or draw.pair[0][1]),
+                input_unit=str(draw.context.get("input_unit") or ""),
             )
             for draw in self._pair_draws
         )
@@ -3157,6 +3164,7 @@ class PgFrfCanvas(QWidget):
         )
 
     def clear(self) -> None:
+        self._legend.invalidate()
         self._note_presentation_content_invalidated()
         self._cancel_presentation_paint_ack()
         self._cursor_data_revision += 1
@@ -3177,7 +3185,7 @@ class PgFrfCanvas(QWidget):
         self._overlay_input_text = ""
         self._overlay_status = ("", "")
         self._pair_display_revision += 1
-        self._legend.hide()
+        self._sync_legend()
         # No curves left to upgrade: cancel any pending AA settlement and end
         # the measurement session rather than letting it time out on nothing.
         self._stop_aa_timers()
@@ -3197,13 +3205,13 @@ class PgFrfCanvas(QWidget):
         self.clear()
 
     def grab_pixmap(self, scale: float = 2.0) -> QPixmap:
-        # A multi-output picture is only readable with its legend (input,
-        # pair colors, status), so copy / capture grab the whole canvas.
-        base = self.grab() if self._overlay and self._legend.isVisible() else self._glw.grab()
+        base = self.grab() if self._overlay else self._glw.grab()
         if base.isNull() or base.width() <= 0 or base.height() <= 0:
             fallback = QPixmap(1, 1)
             fallback.fill(Qt.transparent)
             return fallback
+        if self._overlay:
+            return capture_overlay(self, base, scale)
         if scale <= 1.0:
             return base
         return base.scaled(
@@ -3250,6 +3258,7 @@ class PgFrfCanvas(QWidget):
         self._plot_host.schedule_alignment()
 
     def hideEvent(self, event):
+        self._legend.invalidate()
         self._cancel_presentation_paint_ack()
         super().hideEvent(event)
 

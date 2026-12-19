@@ -11,6 +11,9 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from PyQt5 import sip
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QAbstractButton
 
 from mf4_analyzer.ui.frf_overlay_model import frf_pair_color
 from mf4_analyzer.ui.main_window import MainWindow
@@ -54,8 +57,27 @@ def _compute(win, qtbot, *, submits=True):
     qtbot.wait(5)
 
 
+def _open_outputs(canvas, qtbot):
+    legend = canvas._legend
+    qtbot.waitUntil(legend.btn_all.isVisible)
+    assert legend.btn_all.menu() is None
+    qtbot.mouseClick(legend.btn_all, Qt.LeftButton)
+    qtbot.waitUntil(lambda: legend._popup is not None and legend._popup.isVisible())
+    return legend._popup
+
+
+def _row_button(popup, name, key):
+    (button,) = (
+        button for button in popup.findChildren(QAbstractButton, name)
+        if button.property("outputKey") == key and button.isVisible()
+    )
+    return button
+
+
 def test_group_result_is_drawn_as_one_ordered_overlay(frf_win, qtbot):
     win, state = frf_win
+    win.show()
+    qtbot.waitExposed(win)
     pane = _select(win, state, GROUP)
     _compute(win, qtbot)
 
@@ -148,6 +170,8 @@ def test_a_failed_pair_is_status_only_and_keeps_the_others_colors(frf_win, qtbot
 
 def test_legend_actions_persist_display_preferences_without_computing(frf_win, qtbot):
     win, state = frf_win
+    win.show()
+    qtbot.waitExposed(win)
     pane = _select(win, state, GROUP)
     _compute(win, qtbot)
     canvas = win.chart_stack.page_frf.pane_canvas(0)
@@ -157,8 +181,11 @@ def test_legend_actions_persist_display_preferences_without_computing(frf_win, q
     revision = pane.request_revision
     binding = pane.result_binding
 
-    canvas._legend.focus_requested.emit(H_HALF)
-    canvas._legend.visibility_toggled.emit(H_DELAY, False)
+    popup = _open_outputs(canvas, qtbot)
+    qtbot.mouseClick(_row_button(popup, "frfLegendName", H_HALF), Qt.LeftButton)
+    qtbot.mouseClick(_row_button(popup, "frfLegendEye", H_DELAY), Qt.LeftButton)
+    assert popup.isVisible()
+    old_eye = _row_button(popup, "frfLegendEye", H_2F)
 
     assert pane.frf_focus_output == H_HALF
     assert pane.frf_hidden_outputs == (H_DELAY,)
@@ -171,10 +198,51 @@ def test_legend_actions_persist_display_preferences_without_computing(frf_win, q
     assert canvas.focus_result() is focus_result
     assert f"{focus_result.effective.segments}" in win.inspector.frf_ctx.effective_facts_text()
 
-    # Re-rendering the View restores the saved display intent.
+    # Restoring the same keys must retire the open controls. Even a click
+    # before deferred deletion cannot change the replacement's preferences.
     win._render_frf_view_from_cache(state)
+    assert sip.isdeleted(popup) or not popup.isVisible()
+    if not sip.isdeleted(old_eye):
+        old_eye.click()
     assert canvas.focus_output() == H_HALF
     assert canvas.hidden_outputs() == (H_DELAY,)
+    assert pane.frf_hidden_outputs == (H_DELAY,)
+    assert submitted == []
+
+
+def test_split_popup_targets_applied_outputs_with_a_pending_edit(frf_win, qtbot):
+    win, state = frf_win
+    win.show()
+    qtbot.waitExposed(win)
+    win._on_analysis_split("frf", True)
+    page = win.chart_stack.page_frf
+    page.set_focused_index(0)
+    left = _select(win, state, GROUP)
+    _compute(win, qtbot)
+    right = state.panes[1]
+    page.set_focused_index(1)
+    right.input_source = H_IN
+    right.set_output_sources(list(GROUP))
+    win._apply_frf_sources(state, pane_idx=1)
+    _compute(win, qtbot, submits=False)
+
+    # Editing the Inspector does not replace the result being inspected.
+    draft = (H_2F, H_HALF)
+    win._on_frf_outputs_changed(draft)
+    canvas = page.pane_canvas(1)
+    assert right.result_binding.stale
+    assert "上次结果" in canvas.overlay_status()[0]
+    popup = _open_outputs(canvas, qtbot)
+    qtbot.mouseClick(_row_button(popup, "frfLegendName", H_DELAY), Qt.LeftButton)
+    qtbot.mouseClick(_row_button(popup, "frfLegendEye", H_HALF), Qt.LeftButton)
+    assert canvas.focus_output() == H_DELAY
+    assert canvas.hidden_outputs() == (H_HALF,)
+    assert tuple(right.output_sources) == draft
+    assert right.result_binding.stale
+    assert left.frf_hidden_outputs == ()
+    assert page.pane_canvas(0).focus_output() == H_2F
+    qtbot.keyClick(popup, Qt.Key_Escape)
+    assert sip.isdeleted(popup) or not popup.isVisible()
 
 
 def test_live_cursor_facts_reach_the_stack_with_every_visible_pair(frf_win, qtbot):

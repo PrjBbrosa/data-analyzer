@@ -1890,6 +1890,13 @@ class ChartStack(QWidget):
         """
         if canvas is None or float(scale or 1.0) != 1.0:
             return None
+        if section == "frf":
+            # A transition frame contains the live button, not the static
+            # color key. UltraView can request either a pane or its page.
+            panes = ((canvas,) if isinstance(canvas, PgFrfCanvas)
+                     else canvas.findChildren(PgFrfCanvas))
+            if any(pane.overlay_mode() for pane in panes):
+                return None
         source = self._page_transition.local_source_endpoint(section, view_id)
         if source.isNull():
             return None
@@ -2451,6 +2458,11 @@ class ChartStack(QWidget):
             return
         scale_x = max(1.0, float(pix.width()) / float(canvas_w))
         scale_y = max(1.0, float(pix.height()) / float(canvas_h))
+        # The FRF export adds a footer below the uniformly scaled canvas.
+        # Keep both the anchors and the clipped pill bounds in canvas space.
+        has_footer = isinstance(canvas, PgFrfCanvas) and canvas.overlay_mode()
+        if has_footer:
+            scale_y = scale_x
         painter = None
         try:
             for widget in self._iter_cursor_chrome_for_canvas(canvas):
@@ -2469,6 +2481,8 @@ class ChartStack(QWidget):
                 )
                 if painter is None:
                     painter = QPainter(pix)
+                    if has_footer:
+                        painter.setClipRect(0, 0, pix.width(), round(canvas_h * scale_y))
                 painter.drawPixmap(
                     target,
                     self._grab_pill_scaled(max(scale_x, scale_y), widget),
