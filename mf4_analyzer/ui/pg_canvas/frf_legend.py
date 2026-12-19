@@ -38,13 +38,18 @@ from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 @dataclass(frozen=True)
 class FrfLegendRow:
-    """One legend row.  ``key`` is the output identity; labels are display."""
+    """One legend row.  ``key`` is the output identity; labels are display.
+
+    ``chip_text`` is what the narrow chip shows (default: ``label``).  The
+    strip already names the shared input, so the chip needs only the output.
+    """
 
     key: tuple
     label: str
     color: str
     tooltip: str = ""
     failed: bool = False
+    chip_text: str = ""
 
 
 def _dot_icon(color: str, *, hollow: bool = False) -> QIcon:
@@ -100,7 +105,8 @@ class _LegendChip(QWidget):
         color = display_data_color(row.color)
         self.name.setIcon(_dot_icon(color, hollow=not visible))
         metrics = self.name.fontMetrics()
-        self.name.setText(metrics.elidedText(row.label, Qt.ElideMiddle, max_text_px))
+        self.name.setText(metrics.elidedText(
+            row.chip_text or row.label, Qt.ElideMiddle, max_text_px))
         font = self.name.font()
         font.setBold(bool(focus))
         self.name.setFont(font)

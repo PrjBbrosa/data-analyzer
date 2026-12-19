@@ -119,6 +119,23 @@ def test_each_pair_draws_on_its_own_grid_with_one_color_in_three_panels(canvas):
     assert len({_curve_color(canvas._slots[i].magnitude) for i in range(3)}) == 3
 
 
+def test_narrow_legend_chip_names_the_output_not_the_shared_input(canvas):
+    """The strip already shows the input; a chip spends its width on the output."""
+    canvas.resize(620, 820)
+    canvas.set_results(_three_pairs(), {"frequency_scale": "linear"},
+                       input_text="输入 x：Hammer_Force [N]", status_text="已完成 3/3")
+    QCoreApplication.processEvents()
+    legend = canvas._legend
+    shown = [chip for chip in legend._chips if chip.isVisible()]
+    assert shown
+    for chip in shown:
+        assert chip.name.text() == chip.key[1]
+    # The full pair name stays reachable in the tooltip and the menu.
+    assert f"{OUT_X[1]}/{INPUT[1]}" in shown[0].name.toolTip()
+    legend._rebuild_menu()
+    assert legend._submenus[0].title() == f"{OUT_X[1]}/{INPUT[1]}"
+
+
 def test_theme_switch_recolors_every_pair_and_keeps_them_distinct(canvas):
     from mf4_analyzer.ui_kit import theme_runtime
     from mf4_analyzer.ui_kit.themes import active

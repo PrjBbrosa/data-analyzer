@@ -1671,6 +1671,7 @@ class PgFrfCanvas(QWidget):
                 label=draw.label or str(draw.output[1]),
                 color=draw.color or FRF_RESPONSE_COLOR,
                 tooltip=draw.detail or draw.label,
+                chip_text=str(draw.context.get("output_label") or draw.output[1]),
             )
             for draw in self._pair_draws
         )
