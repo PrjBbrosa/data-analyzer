@@ -80,6 +80,22 @@ def test_frf_pin_button_captures_physical_hz_and_source_roles(qtbot, qapp, mode,
     assert pill.isVisible()
 
 
+def test_pinned_dual_stays_consumed_during_display_refresh(qtbot, qapp):
+    cs, canvas = _arm(qtbot, qapp, mode="dual")
+    qtbot.mouseClick(cs._pill._pin_btn, Qt.LeftButton)
+    assert len(_records(cs, canvas)) == 1
+    lines = canvas._cursor_a_lines + canvas._cursor_b_lines
+    for refresh in (canvas.refresh_theme,
+                    lambda: canvas.set_display_params({"magnitude_scale": "db"})):
+        refresh()
+        assert not any(line.isVisible() for line in lines)
+        assert not any(item.isVisible() for item in canvas._cursor_markers.rings)
+        assert canvas.snapshot_cursor_placement()["bx"] == 3.0
+    canvas.set_dual_cursor_frequencies(2.0, None)
+    assert all(line.isVisible() for line in canvas._cursor_a_lines)
+    assert any(item.isVisible() for item in canvas._cursor_markers.rings)
+
+
 def _flush_pin_reproject(qtbot, qapp, cs, canvas):
     qtbot.wait(20)
     qapp.processEvents()

@@ -158,13 +158,17 @@ def grid_half_step(frequencies) -> float:
     return float(np.median(steps)) / 2.0
 
 
-def nearest_valid_index(frequencies, valid, hz):
+def nearest_valid_index(frequencies, valid, hz, *, ordered_margin=None):
     """Index of the bin nearest to ``hz`` on this grid, or ``None``.
 
     ``None`` when ``hz`` lies outside the grid's coverage (beyond half a bin
     past either end) or when the nearest bin itself is invalid -- the
     reading never walks across an invalid run to a farther neighbour.  An
-    exact midpoint resolves to the lower bin (``argmin`` takes the first).
+    exact midpoint resolves to the lower bin. A drawing with a strictly
+    increasing finite grid can cache its half-step as ``ordered_margin``
+    when it changes, so mouse moves need only a binary search per pair.
+    Pass ``valid=None`` for frequency-only lookup with per-metric validity
+    checked by the consumer.
     """
     try:
         query = float(hz)
@@ -173,15 +177,25 @@ def nearest_valid_index(frequencies, valid, hz):
     if not np.isfinite(query):
         return None
     freq = np.asarray(frequencies, dtype=np.float64)
-    finite = np.isfinite(freq)
-    if not np.any(finite):
-        return None
-    indices = np.flatnonzero(finite)
-    values = freq[indices]
-    margin = grid_half_step(values)
-    if query < float(values.min()) - margin or query > float(values.max()) + margin:
-        return None
-    index = int(indices[int(np.argmin(np.abs(values - query)))])
+    if ordered_margin is not None and freq.size:
+        if query < freq[0] - ordered_margin or query > freq[-1] + ordered_margin:
+            return None
+        index = int(np.searchsorted(freq, query))
+        if index and (index == freq.size or query - freq[index - 1] <= freq[index] - query):
+            index -= 1
+    else:
+        indices = np.flatnonzero(np.isfinite(freq))
+        if not indices.size:
+            return None
+        values = freq[indices]
+        margin = grid_half_step(values)
+        if query < float(values.min()) - margin or query > float(values.max()) + margin:
+            return None
+        errors = np.abs(values - query)
+        ties = indices[errors == np.min(errors)]
+        index = int(ties[np.argmin(freq[ties])])
+    if valid is None:
+        return index
     mask = np.asarray(valid, dtype=bool)
     if mask.shape != freq.shape or not bool(mask[index]):
         return None

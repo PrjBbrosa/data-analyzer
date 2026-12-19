@@ -437,6 +437,18 @@ def test_nearest_valid_index_never_clamps_or_crosses_invalid_bins():
     assert nearest_valid_index(grid, valid, float("nan")) is None
 
 
+def test_cursor_sorted_grid_lookup_respects_half_step_edges_and_lower_ties():
+    grid = np.array([1., 3., 5.])
+    for margin in (None, 1.):
+        for query, expected in ((0., 0), (2., 0), (6., 2), (6.01, None)):
+            assert nearest_valid_index(grid, None, query, ordered_margin=margin) == expected
+        assert nearest_valid_index(grid, [1, 0, 1], 4., ordered_margin=margin) is None
+    assert nearest_valid_index([3., np.nan, 1.], None, 2.) == 2
+    assert nearest_valid_index([], None, 1., ordered_margin=0) is None
+    assert nearest_valid_index([1.], None, 1.01, ordered_margin=0) is None
+    assert nearest_valid_index([1.], None, 1., ordered_margin=0) == 0
+
+
 # -- cursor: the current output's Hz is the reference (spec S6.3) ------------
 
 
@@ -484,6 +496,167 @@ def test_single_cursor_reads_each_pair_on_its_own_grid(canvas):
     assert by_key[OUT_Y].point is None                # "—", no jump to a neighbour
     assert by_key[OUT_Z].point is None                # outside Z coverage, no clamp
     assert by_key[OUT_X].point.frequency_hz == 52.0
+
+
+def test_cursor_uses_anchor_not_previous_projection_and_rejects_outside_pins(canvas):
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    seen = _last_facts(canvas)
+    canvas.set_cursor_mode("single")
+    canvas.set_cursor_frequency(29.2)
+    assert seen[-1].pairs[1].point.frequency_hz == 27.75
+    canvas.set_focus_output(OUT_Y)
+    assert seen[-1].sample.frequency_hz == 27.75
+    canvas.set_focus_output(OUT_X)
+    assert seen[-1].sample.frequency_hz == 29.0
+    canvas.set_cursor_mode("dual")
+    canvas.set_dual_cursor_frequencies(29.2, 61)
+    canvas.set_output_visible(OUT_X, False)
+    assert seen[-1].sample.a.frequency_hz == 27.75
+    canvas.set_output_visible(OUT_X, True)
+    assert seen[-1].sample.a.frequency_hz == 29.0
+    canvas.set_focus_output(OUT_Z)
+    assert seen[-1].sample.b.frequency_hz == 61
+    assert seen[-1].sample.delta_frequency_hz is None
+    assert seen[-1].pairs[-1].b is None
+    assert seen[-1].pairs[0].b.frequency_hz == 61
+    assert canvas.evaluate_dual_frequency_cursor_sample(29, 61) is None
+    assert canvas.evaluate_frequency_cursor_sample(61) is None
+    canvas.set_focus_output(OUT_X)
+    assert seen[-1].sample.b.frequency_hz == 61
+
+
+def test_cursor_overlay_partial_metric_missing_keeps_valid_coherence(canvas):
+    entries = _cursor_pairs()
+    entries[1].result.coherence[21] = .7
+    canvas.set_results(entries, _LINEAR)
+    seen = _last_facts(canvas)
+    canvas.set_cursor_mode("single")
+    canvas.set_cursor_frequency(52)
+    point = seen[-1].pairs[1].point
+    assert point is not None and point.coherence == .7 and point.magnitude is None
+    rings = canvas._cursor_markers.rings
+    assert [len(item.getData()[0]) for item in rings] == [1, 1, 2]
+    canvas.set_cursor_frequency(float("nan"))
+    assert seen[-1].mode == "off"
+    assert not any(item.isVisible() for item in (*rings, *canvas._cursor_lines))
+
+
+@pytest.mark.parametrize("log", [True, False])
+def test_cursor_rings_use_same_drawn_point_and_delta_in_all_panels(canvas, log):
+    entries = _cursor_pairs()
+    for entry in entries:
+        f = entry.result.frequencies
+        entry.result.transfer = (f + 1.) * np.exp(1j * f * .03)
+        entry.result.coherence = f / 120.
+    canvas.set_results(entries, dict(
+        frequency_scale="log" if log else "linear",
+        magnitude_scale="db" if log else "linear", fade_low_coherence=True,
+    ))
+    canvas.set_cursor_mode("dual")
+    seen = _last_facts(canvas)
+    for a, b, sign in [(25, 61, 1), (61, 25, -1)]:
+        canvas.set_dual_cursor_frequencies(a, b)
+        x, y, z = seen[-1].pairs
+        assert x.delta_frequency_hz == sign * 36
+        assert y.delta_frequency_hz == sign * 35
+        assert z.delta_frequency_hz is None
+        for item, attr in zip(canvas._cursor_markers.rings, ("magnitude", "phase_deg", "coherence")):
+            expected = {}
+            for reading in seen[-1].pairs:
+                for side, point in (("a", reading.point), ("b", reading.b)):
+                    if point is not None:
+                        f = point.frequency_hz
+                        expected[(reading.output_key, side)] = (
+                            np.log10(f) if log else f, getattr(point, attr),
+                        )
+            assert item.isVisible() and len(item.data) == 5
+            for spot in item.data:
+                assert (spot["x"], spot["y"]) == pytest.approx(expected.pop(spot["data"]))
+            assert not expected
+    canvas.set_dual_cursor_frequencies(25, None)
+    assert seen[-1].sample is None and seen[-1].awaiting_b
+    assert all(len(item.data) == 3 for item in canvas._cursor_markers.rings)
+    canvas.set_cursor_mode("off")
+    assert all(not item.isVisible() for item in canvas._cursor_markers.rings)
+
+
+def test_cursor_extrema_and_ring_settings_are_independent_of_resampling(canvas, monkeypatch):
+    from mf4_analyzer.ui.cursor_display_model import FrfCursorDisplayOptions
+
+    entries = _cursor_pairs()
+    entries[0].result.transfer[25:31] = (1, 5, np.nan, 5, 3, 1)
+    canvas.set_results(entries, _LINEAR)
+    canvas.set_cursor_mode("dual")
+    canvas.set_dual_cursor_frequencies(30, 25)
+    markers = canvas._cursor_markers
+    assert not markers.extrema.isVisible()
+    before = canvas.capture_markup_revision()
+    with monkeypatch.context() as m:
+        def forbidden(*args):
+            raise AssertionError("a display toggle resampled the live cursor")
+
+        m.setattr(canvas, "_cursor_reference", forbidden)
+        canvas.set_frf_cursor_display_options(FrfCursorDisplayOptions(
+            show_rings=False, show_max_point=True, show_min_point=True,
+        ))
+        assert not any(item.isVisible() for item in (*markers.rings, *markers.edges))
+        assert markers.extrema.isVisible()
+        assert list(markers.extrema.data["data"]) == ["max", "min"]
+        np.testing.assert_allclose(markers.extrema.getData(), [[26, 25], [5, 1]])
+        assert canvas.capture_markup_revision() > before
+    canvas.set_focus_output(OUT_Y)  # constant magnitudes, both extrema at the lower bin
+    assert list(markers.extrema.data["data"]) == ["both"]
+    np.testing.assert_allclose(markers.extrema.getData(), [[25.25], [4]])
+    assert canvas.capture_cursor_facts() == (True, ("dual", 30.25, 25.25))
+    assert canvas.snapshot_cursor_placement()["ax"] == 30
+    canvas.set_dual_cursor_frequencies(51, 54)
+    assert not markers.extrema.isVisible()
+    canvas.set_dual_cursor_frequencies(25, 61)
+    canvas.set_focus_output(OUT_Z)
+    assert not markers.extrema.isVisible()
+    canvas.hide_live_cursor_items()
+    canvas.set_frf_cursor_display_options(FrfCursorDisplayOptions())
+    assert not any(item.isVisible() for item in markers.rings)
+    assert canvas.capture_cursor_facts() == (True, None)
+    canvas.set_focus_output(OUT_X)
+    assert not any(item.isVisible() for item in markers.rings)
+
+
+def test_cursor_reuses_layers_and_hides_only_hover_during_capture(canvas):
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    canvas.set_cursor_mode("single")
+    markers = canvas._cursor_markers
+    layers = (*markers.rings, *markers.edges)
+    counts = [len(plot.vb.addedItems) for plot in canvas.plots]
+    for hz in range(20, 60, 4):
+        canvas.set_cursor_frequency(hz)
+    assert layers == (*markers.rings, *markers.edges)
+    assert set(layers) <= set(canvas.iter_transient_overlay_items())
+    assert counts == [len(plot.vb.addedItems) for plot in canvas.plots]
+    assert all(item.opts["brush"].style() == Qt.NoBrush for item in layers)
+    canvas.set_cursor_mode("dual")
+    canvas.set_dual_cursor_frequencies(29, None)
+    canvas.set_focus_output(OUT_Y)
+    assert not set(layers).intersection(canvas.iter_transient_overlay_items())
+    assert canvas.capture_cursor_facts() == (True, ("dual", 27.75, None))
+    canvas.clear()
+    assert all(not item.isVisible() and not len(item.data) for item in layers)
+
+
+def test_second_click_after_focus_switch_preserves_a_anchor(canvas):
+    from PyQt5.QtCore import QPointF
+
+    canvas.set_results(_cursor_pairs(), _LINEAR)
+    canvas.set_cursor_mode("dual")
+    canvas.set_dual_cursor_frequencies(29, None)
+    canvas.set_focus_output(OUT_Y)
+    pos = canvas.plots[0].vb.mapViewToScene(QPointF(61., 4.))
+    event = SimpleNamespace(button=lambda: Qt.LeftButton, scenePos=lambda: pos, accept=lambda: None)
+    canvas._on_scene_mouse_clicked(event)
+    assert canvas.capture_cursor_facts() == (True, ("dual", 27.75, 60.25))
+    canvas.set_focus_output(OUT_X)
+    assert canvas.capture_cursor_facts() == (True, ("dual", 29., 60.))
+    assert canvas.snapshot_cursor_placement()["bx"] == 60.25
 
 
 def test_dual_cursor_delta_is_per_pair_and_absent_when_one_side_is_missing(canvas):

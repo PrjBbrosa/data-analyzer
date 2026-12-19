@@ -199,6 +199,7 @@ def test_frf_hints_cover_cursor_display_and_time_domain_limits():
     }
     assert set(frf_hints) == {
         "frf.linked_cursor",
+        "frf.cursor_settings",
         "frf.coherence_display_only",
         "frf.custom_x_limit",
         "frf.view_in_time_domain",

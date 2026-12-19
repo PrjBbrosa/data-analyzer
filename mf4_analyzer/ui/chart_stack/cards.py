@@ -48,6 +48,7 @@ from ._helpers import (
 )
 from .toolbar import PgNavigationToolbar, ToolbarScrollHost, _TickDensityPopover
 from .cursor_pill import _QualityStatusIndicator
+from .frf_cursor_settings import FrfCursorPopover
 from .cursor_display import (
     CursorDisplayOptions,
     CursorDisplayPopover,
@@ -1905,3 +1906,32 @@ class FrfChartCard(FrequencyCursorCard):
         # Reuse the same compact annotate/clear controls and confirmation flow
         # as TimeDomain and the other analysis cards.
         super().__init__(canvas, parent, annotations=True, chart_mode='frf')
+        self._frf_popover = FrfCursorPopover(self)
+        button = self._frf_settings_button = QToolButton(self.toolbar)
+        button.setObjectName("cursorDisplaySettingsButton")
+        button.setToolTip("频响游标设置")
+        button.setAccessibleName(button.toolTip())
+        button.setAutoRaise(True)
+        button.setFocusPolicy(Qt.StrongFocus)
+        button.setIcon(_tool_icon("mdi.format-list-checks"))
+        button.setIconSize(QSize(15, 15))
+        button.setFixedSize(28, 28)
+        button.clicked.connect(self._toggle_frf_popover)
+        bind_popup_trigger(self._frf_popover, button)
+        self._insert_right_toolbar_widget(self._loc_action, button)
+
+    def cursor_display_settings_button(self):
+        return self._frf_settings_button
+
+    def cursor_display_popover(self):
+        return self._frf_popover
+
+    def _toggle_frf_popover(self):
+        if self._frf_popover.isVisible():
+            self._frf_popover.hide()
+        else:
+            self._frf_popover.show_for(self._frf_settings_button)
+
+    def hideEvent(self, event):
+        self._frf_popover.hide()
+        super().hideEvent(event)

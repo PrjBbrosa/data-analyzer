@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 from html import escape
 import json
@@ -39,8 +40,10 @@ from ..cursor_display_model import (
     CursorTableRow,
     CursorPresentation,
     FrequencyCursorChannel,
+    FrfCursorDisplayOptions,
     FrfCursorSample,
     FrfLiveCursorFacts,
+    FrfPairCursorReading,
     _OPTION_NAMES,
     enabled_value_fields,
 )
@@ -528,6 +531,8 @@ def _block_html(
     omit_visible_source_prefix: bool = False,
 ) -> str:
     color = escape(block.color or _plot_readout_text(), quote=True)
+    if block.frequency_note:
+        header_override = f"{header_override or block.channel_label} {block.frequency_note}"
     compact = bool(mini) or cursor_mode == "single"
     if compact:
         return _compact_block_html(
@@ -695,17 +700,24 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
         else:
             name = escape(visible_block_label(block, projection.omit_visible_source_prefix))
         identity = _shared_name_span(color, name, escape(str(block.unit_text or "").strip()))
+        if block.frequency_note:
+            # Frequencies must never participate in the name's middle elision.
+            identity += f'<br><span style="color:{color};">{escape(block.frequency_note)}</span>'
         block_rows = block.table_rows or (CursorTableRow(metric_texts=block.metric_texts),)
         top_pad = '7px' if index else '3px'
         if not horizontal:
             rows.append(f'<tr><td colspan="{columns}" style="padding-top:{top_pad};">'
                         f'{identity}</td></tr>')
+        span_identity = horizontal and (block.is_current_output or bool(block.frequency_note))
         first = True
         for row in block_rows:
             cell_pad = top_pad if horizontal and first else "0"
             leading = ''
-            if horizontal:
-                leading = (f'<td width="{int(plan.signal_column_width)}" '
+            if horizontal and (first or not span_identity):
+                # A wrapped output name and its physical frequencies share
+                # the height of all FRF metrics, not just the magnitude row.
+                span = f' rowspan="{len(block_rows)}"' if span_identity else ''
+                leading = (f'<td width="{int(plan.signal_column_width)}"{span} '
                            f'style="padding-top:{cell_pad};">'
                            f'{identity if first else "&nbsp;"}</td>')
             if has_branch:
@@ -1189,11 +1201,22 @@ def _format_frf_number(value, spec: str) -> str:
     return format(number, spec)
 
 
-def _format_frf_frequency(value) -> str:
-    return _format_frf_number(value, "g") if value is not None else "—"
+def _frf_frequency_spec(sample, pairs) -> str:
+    """Make distinct actual frequencies distinguishable, even across grids."""
+    values = {point.frequency_hz for pair in pairs
+              for point in (pair.point, pair.b) if point is not None}
+    if sample is not None:
+        values.update(p.frequency_hz for p in (sample.a, sample.b) if p is not None)
+        values.add(sample.frequency_hz)
+    values = {value for value in values if value is not None and math.isfinite(value)}
+    for digits in range(6, 17):
+        spec = f".{digits}g"
+        if len({format(value, spec) for value in values}) == len(values):
+            return spec
+    return ".17g"
 
 
-def _frf_unit(sample: FrfCursorSample, identity: str) -> str:
+def _frf_unit(sample: FrfCursorSample | FrfPairCursorReading, identity: str) -> str:
     if identity == "magnitude":
         return str(sample.magnitude_unit or "").strip()
     if identity == "phase":
@@ -1208,18 +1231,14 @@ def _frf_metric_block(
     metric_texts: tuple[str, ...],
     unit: str,
     cursor_mode: str,
-    mini: bool,
+    columns: tuple[str, ...],
 ) -> CursorDisplayBlock:
-    if cursor_mode == "single" or mini:
+    if len(columns) == 1:
         role = "Δ" if cursor_mode == "dual" else "value"
         visible = (CursorDisplayRow(label, metric_texts[0], role=role),)
         tooltip = (CursorDisplayRow(label, metric_texts[0]),)
     else:
-        visible = (
-            CursorDisplayRow("A", metric_texts[0]),
-            CursorDisplayRow("B", metric_texts[1]),
-            CursorDisplayRow("Δ", metric_texts[2]),
-        )
+        visible = tuple(CursorDisplayRow(col, value) for col, value in zip(columns, metric_texts))
         tooltip = (CursorDisplayRow(label, ""),) + visible
     return CursorDisplayBlock(
         identity=identity,
@@ -1240,16 +1259,9 @@ def _frf_presentation(
     cursor_mode: str,
     mini: bool,
     layout_category: str,
-    branch_header: str = "方向",
+    columns: tuple[str, ...] = (),
+    overlay: bool = False,
 ) -> CursorPresentation:
-    if not blocks:
-        metric_labels: tuple[str, ...] = ()
-    elif cursor_mode == "single":
-        metric_labels = ("Value",)
-    elif mini:
-        metric_labels = ("Δ",)
-    else:
-        metric_labels = ("A", "B", "Δ")
     projection = CursorPresentation(
         blocks=blocks,
         html="",
@@ -1259,99 +1271,106 @@ def _frf_presentation(
         x_mode="frf",
         mini=bool(mini),
         omit_visible_source_prefix=True,
-        metric_labels=metric_labels,
+        metric_labels=columns,
         retain_mini_labels=True,
-        overflow_noun="项指标",
-        branch_header=branch_header,
+        overflow_noun="个输出" if overlay else "项指标",
+        branch_header="指标" if overlay else "方向",
     )
-    return CursorPresentation(
-        blocks=projection.blocks,
-        html=render_cursor_presentation(projection),
-        tooltip=_tooltip(projection.blocks),
-        layout_category=projection.layout_category,
-        cursor_mode=projection.cursor_mode,
-        x_mode=projection.x_mode,
-        mini=projection.mini,
-        omit_visible_source_prefix=projection.omit_visible_source_prefix,
-        metric_labels=projection.metric_labels,
-        retain_mini_labels=True,
-        overflow_noun="项指标",
-        branch_header=projection.branch_header,
-    )
+    return replace(projection, html=render_cursor_presentation(projection), tooltip=_tooltip(blocks))
 
 
-def frf_live_primary_html(facts: FrfLiveCursorFacts | None) -> str:
+def frf_live_primary_html(
+    facts: FrfLiveCursorFacts | None, *, options: FrfCursorDisplayOptions | None = None,
+) -> str:
     """Frequency title for one live FRF reading. Metrics stay in the table."""
     if facts is None or facts.mode == "off":
         return ""
+    sample = facts.sample
+    focus = next((pair for pair in facts.pairs if pair.focus), None)
+    missing_a = focus is not None and focus.point is None
+    missing_b = focus is not None and focus.b is None
+    spec = _frf_frequency_spec(sample, facts.pairs)
+    prefix = "参考 " if missing_a else ""
     if facts.awaiting_b:
         return (
-            f"A={_format_frf_frequency(facts.a_frequency_hz)} Hz"
+            f"{prefix}A={_format_frf_number(facts.a_frequency_hz, spec)} Hz"
             f"{_frf_title_sep()}点击 B 选择第二点"
         )
-    sample = facts.sample
     if sample is None:
         return ""
     if facts.mode == "single" or sample.a is None or sample.b is None:
-        return f"f={_format_frf_frequency(sample.frequency_hz)} Hz"
-    delta = _format_frf_number(sample.delta_frequency_hz, "+g")
-    return _frf_title_sep().join((
-        f"A={_format_frf_frequency(sample.a.frequency_hz)} Hz",
-        f"B={_format_frf_frequency(sample.b.frequency_hz)} Hz",
-        f'<span style="{_frf_delta_style()}">Δf={delta} Hz</span>',
-    ))
+        return f"{prefix}f={_format_frf_number(sample.frequency_hz, spec)} Hz"
+    b_prefix = "参考 " if missing_b else ""
+    parts = [
+        f"{prefix}A={_format_frf_number(sample.a.frequency_hz, spec)} Hz",
+        f"{b_prefix}B={_format_frf_number(sample.b.frequency_hz, spec)} Hz",
+    ]
+    if options is None or options.show_delta_frequency:
+        delta = _format_frf_number(
+            None if missing_a or missing_b else sample.delta_frequency_hz, "+g"
+        )
+        parts.append(f'<span style="{_frf_delta_style()}">Δf={delta} Hz</span>')
+    return _frf_title_sep().join(parts)
 
 
-def _frf_pair_frequency_note(reading, dual: bool) -> str:
-    """Actual bin Hz of a non-current pair (its own grid), or nothing."""
-    if reading.focus:
+def _frf_pair_frequency_note(reading, dual, frequency_spec, options) -> str:
+    """The title covers the focus unless one side is a reference only."""
+    if reading.focus and reading.point is not None and (not dual or reading.b is not None):
         return ""
     if dual:
-        a = "—" if reading.point is None else _format_frf_frequency(reading.point.frequency_hz)
-        b = "—" if reading.b is None else _format_frf_frequency(reading.b.frequency_hz)
-        return f"A {a} · B {b} Hz"
+        a = "—" if reading.point is None else _format_frf_number(reading.point.frequency_hz, frequency_spec)
+        b = "—" if reading.b is None else _format_frf_number(reading.b.frequency_hz, frequency_spec)
+        note = f"A {a} · B {b} Hz"
+        if options.show_delta_frequency:
+            note += f" · Δf={_format_frf_number(reading.delta_frequency_hz, '+g')} Hz"
+        return note
     if reading.point is None:
         return "无数据"
-    return f"@ {_format_frf_frequency(reading.point.frequency_hz)} Hz"
+    return f"@ {_format_frf_number(reading.point.frequency_hz, frequency_spec)} Hz"
 
 
-def _frf_pair_block(reading, *, dual: bool) -> CursorDisplayBlock:
-    """One visible pair: three metric rows labelled in the branch column."""
+def _frf_metric_texts(source, metric, columns, options):
+    identity, _, _, sample_attr, point_attr = metric
+    spec = _FRF_VALUE_SPEC[identity]
+    if columns == ("Value",):
+        return (_format_frf_number(getattr(source, sample_attr, None), spec),)
+    texts = []
+    for column in columns:
+        if column == "Δ":
+            texts.append(_format_frf_number(
+                getattr(source, _FRF_DELTA_ATTR[identity]), _FRF_DELTA_SPEC[identity],
+            ) if getattr(options, "show_delta_" + identity) else "")
+        else:
+            point = source.b if column == "B" else (
+                source.a if isinstance(source, FrfCursorSample) else source.point
+            )
+            texts.append(_format_frf_number(getattr(point, point_attr, None), spec))
+    return tuple(texts)
+
+
+def _frf_pair_block(reading, *, dual, metrics, columns, frequency_spec, options):
     rows = []
     visible = []
-    for identity, _full, short_label, _sample_attr, point_attr in _FRF_METRICS:
-        spec = _FRF_VALUE_SPEC[identity]
-        unit = (
-            reading.magnitude_unit.strip() if identity == "magnitude"
-            else "°" if identity == "phase" else ""
-        )
-        label = f"{short_label} {unit}".strip()
-        a_text = _format_frf_number(
-            None if reading.point is None else getattr(reading.point, point_attr), spec,
-        )
-        if dual:
-            b_text = _format_frf_number(
-                None if reading.b is None else getattr(reading.b, point_attr), spec,
-            )
-            delta = getattr(reading, _FRF_DELTA_ATTR[identity])
-            texts = (a_text, b_text, _format_frf_number(delta, _FRF_DELTA_SPEC[identity]))
-        else:
-            texts = (a_text,)
+    for metric in metrics:
+        identity, _full, short_label, *_ = metric
+        label = f"{short_label} {_frf_unit(reading, identity)}".strip()
+        texts = _frf_metric_texts(reading if dual else reading.point, metric, columns, options)
         rows.append(CursorTableRow(branch_label=label, metric_texts=texts))
-        visible.append(CursorDisplayRow(label, texts[-1]))
-    note = _frf_pair_frequency_note(reading, dual)
-    name = reading.label + ("（当前）" if reading.focus else "")
+        visible.append(CursorDisplayRow(label, "  ".join(texts).strip()))
+    note = _frf_pair_frequency_note(reading, dual, frequency_spec, options)
+    name = ("（当前）" if reading.focus else "") + reading.label
     qualified = f"{name} {note}".strip()
     color = display_data_color(reading.color) if reading.color else _plot_readout_text()
     return CursorDisplayBlock(
         identity=("frf-pair",) + tuple(reading.output_key),
         qualified_label=qualified,
-        channel_label=qualified,
+        channel_label=name,
+        frequency_note=note,
+        is_current_output=reading.focus,
         color=color,
         visible_rows=tuple(visible),
         tooltip_rows=(CursorDisplayRow(qualified, ""),) + tuple(visible),
         metric_texts=rows[0].metric_texts,
-        unit_text="",
         table_rows=tuple(rows),
     )
 
@@ -1363,13 +1382,9 @@ def build_frf_cursor_presentation(
     layout_category: str = "natural",
     awaiting_b: bool = False,
     pairs: tuple = (),
+    options: FrfCursorDisplayOptions | None = None,
 ) -> CursorPresentation:
-    """Project FRF evaluate facts into the shared table (one panel, three rows).
-
-    Full rows use the long name plus the symbol. Mini keeps only the short
-    symbol (``|H|`` / ``φ`` / ``γ²``) and still shows the unit. Positive
-    deltas keep a leading ``+``. Missing or non-finite metrics render ``—``.
-    """
+    """Project visible metrics and columns from the cached FRF facts only."""
     if awaiting_b or sample is None:
         return _frf_presentation(
             (),
@@ -1377,43 +1392,41 @@ def build_frf_cursor_presentation(
             mini=mini,
             layout_category=layout_category,
         )
+    options = options or FrfCursorDisplayOptions()
     dual = sample.a is not None and sample.b is not None
     cursor_mode = "dual" if dual else "single"
+    metrics = tuple(m for m in _FRF_METRICS if getattr(options, "show_" + m[0]))
+    metrics = metrics or (_FRF_METRICS[0],)
+    deltas = tuple(m for m in metrics if getattr(options, "show_delta_" + m[0]))
+    if not dual:
+        columns = ("Value",)
+    elif mini and deltas:
+        metrics, columns = deltas, ("Δ",)
+    else:
+        columns = ("A", "B", "Δ") if deltas else ("A", "B")
     if pairs and not mini:
-        # Multi-output full mode: one block per visible pair (selection
-        # order), each with its own color, unit and actual bin frequency.
+        frequency_spec = _frf_frequency_spec(sample, pairs)
         return _frf_presentation(
-            tuple(_frf_pair_block(reading, dual=dual) for reading in pairs),
+            tuple(_frf_pair_block(
+                reading, dual=dual, metrics=metrics, columns=columns,
+                frequency_spec=frequency_spec, options=options,
+            ) for reading in pairs),
             cursor_mode=cursor_mode,
             mini=False,
             layout_category=layout_category,
-            branch_header="指标",
+            columns=columns,
+            overlay=True,
         )
     blocks = []
-    for identity, full_label, short_label, sample_attr, point_attr in _FRF_METRICS:
-        label = short_label if mini else full_label
-        unit = _frf_unit(sample, identity)
-        if dual:
-            texts = (
-                _format_frf_number(getattr(sample.a, point_attr), _FRF_VALUE_SPEC[identity]),
-                _format_frf_number(getattr(sample.b, point_attr), _FRF_VALUE_SPEC[identity]),
-                _format_frf_number(
-                    getattr(sample, _FRF_DELTA_ATTR[identity]),
-                    _FRF_DELTA_SPEC[identity],
-                ),
-            )
-            shown = (texts[2],) if mini else texts
-        else:
-            shown = (
-                _format_frf_number(getattr(sample, sample_attr), _FRF_VALUE_SPEC[identity]),
-            )
+    for metric in metrics:
+        identity, full_label, short_label, *_ = metric
         blocks.append(_frf_metric_block(
             identity=identity,
-            label=label,
-            metric_texts=shown,
-            unit=unit,
+            label=short_label if mini else full_label,
+            metric_texts=_frf_metric_texts(sample, metric, columns, options),
+            unit=_frf_unit(sample, identity),
             cursor_mode=cursor_mode,
-            mini=mini,
+            columns=columns,
         ))
     others = sum(1 for reading in pairs if not reading.focus)
     if pairs and others:
@@ -1445,10 +1458,37 @@ def build_frf_cursor_presentation(
         cursor_mode=cursor_mode,
         mini=mini,
         layout_category=layout_category,
+        columns=columns,
     )
 
 
-class CursorDisplayPopover(QFrame):
+class CursorPopoverFrame(QFrame):
+    """Opaque rounded shell shared by time and FRF settings."""
+
+    def __init__(self, parent):
+        super().__init__(
+            parent,
+            Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint,
+        )
+        self.setObjectName("cursorDisplayPopover")
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setMinimumWidth(292)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            painter.setBrush(_popover_bg())
+            painter.setPen(QPen(_popover_border(), 1.0))
+            painter.drawRoundedRect(rect, _POPOVER_RADIUS, _POPOVER_RADIUS)
+        finally:
+            painter.end()
+
+
+class CursorDisplayPopover(CursorPopoverFrame):
     """Time cursor display controls anchored by :class:`TimeChartCard`."""
 
     options_changed = pyqtSignal(object)
@@ -1471,15 +1511,7 @@ class CursorDisplayPopover(QFrame):
     }
 
     def __init__(self, parent=None):
-        super().__init__(
-            parent,
-            Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint,
-        )
-        self.setObjectName("cursorDisplayPopover")
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WA_NoSystemBackground, True)
-        self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setMinimumWidth(292)
+        super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(7)
@@ -1695,17 +1727,6 @@ class CursorDisplayPopover(QFrame):
     def hideEvent(self, event):
         super().hideEvent(event)
         self.visibility_changed.emit(None)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        try:
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-            painter.setBrush(_popover_bg())
-            painter.setPen(QPen(_popover_border(), 1.0))
-            painter.drawRoundedRect(rect, _POPOVER_RADIUS, _POPOVER_RADIUS)
-        finally:
-            painter.end()
 
     def _on_toggle(self, _checked):
         sender = self.sender()

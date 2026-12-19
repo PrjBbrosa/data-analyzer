@@ -61,6 +61,22 @@ _OPTION_NAMES = tuple(item.name for item in fields(CursorDisplayOptions))
 
 
 @dataclass(frozen=True)
+class FrfCursorDisplayOptions:
+    """Window-local display choices for live FRF measurements."""
+
+    show_rings: bool = True
+    show_magnitude: bool = True
+    show_phase: bool = True
+    show_coherence: bool = True
+    show_delta_frequency: bool = True
+    show_delta_magnitude: bool = True
+    show_delta_phase: bool = True
+    show_delta_coherence: bool = True
+    show_max_point: bool = False
+    show_min_point: bool = False
+
+
+@dataclass(frozen=True)
 class CursorDisplayBranch:
     label: str
     current_value: float | None = None
@@ -147,6 +163,8 @@ class CursorDisplayBlock:
     metric_texts: tuple[str, ...] = ()
     unit_text: str = ""
     table_rows: tuple[CursorTableRow, ...] = ()
+    frequency_note: str = ""
+    is_current_output: bool = False
 
 
 @dataclass(frozen=True)
@@ -207,12 +225,10 @@ class FrfCursorSample:
 class FrfPairCursorReading:
     """One visible pair's reading in a multi-output FRF overlay (spec S6.3).
 
-    The current output's snapped physical Hz is the reference; every other
-    visible pair reads the nearest VALID bin on its own grid and reports that
-    bin's actual frequency.  ``point`` (single / A) or ``b`` is ``None``
-    outside the pair's coverage or on an invalid bin -- never clamped to an
-    end point, never carried across an invalid run.  Δ exists only when both
-    A and B exist.
+    The reference is the current output's snapped Hz, or the requested Hz
+    outside its coverage. Each visible pair uses the closest bin on its own
+    grid. An uncovered endpoint is None. Missing metrics never shift the
+    lookup to another bin or remove a finite reading on another panel.
     """
 
     output_key: tuple
@@ -429,6 +445,7 @@ __all__ = [
     "CursorPresentation",
     "FrequencyCursorChannel",
     "FrfCursorPoint",
+    "FrfCursorDisplayOptions",
     "FrfCursorSample",
     "FrfLiveCursorFacts",
     "FrfPairCursorReading",

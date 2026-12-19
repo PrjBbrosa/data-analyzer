@@ -19,7 +19,7 @@ from PyQt5.QtGui import (
 )
 from PyQt5 import sip
 from PyQt5.QtWidgets import (
-    QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy,
+    QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollBar, QSizePolicy,
     QWIDGETSIZE_MAX, QVBoxLayout,
 )
 
@@ -389,6 +389,8 @@ class _DocumentLabel(QLabel):
     def __init__(self, text, parent):
         super().__init__(text, parent)
         self.document = QTextDocument(self)
+        self._scroll_offset = 0
+        self._header_height = 0
         self._document_active = False
 
     def setText(self, text):
@@ -441,6 +443,14 @@ class _DocumentLabel(QLabel):
             return QSize(0, self.sizeHint().height())
         return super().minimumSizeHint()
 
+    def set_scroll_offset(self, value):
+        self._scroll_offset = value
+        self.update()
+
+    def set_scroll_header(self, height):
+        self._header_height = height
+        self.update()
+
     def paintEvent(self, event):
         if not self._document_active:
             super().paintEvent(event)
@@ -448,8 +458,16 @@ class _DocumentLabel(QLabel):
         painter = QPainter(self)
         try:
             painter.translate(self.contentsRect().topLeft())
-            self.document.drawContents(painter, QRectF(self.contentsRect().translated(
-                -self.contentsRect().topLeft())))
+            clip = QRectF(self.contentsRect().translated(-self.contentsRect().topLeft()))
+            if self._scroll_offset:
+                if self._header_height:
+                    header = QRectF(clip)
+                    header.setHeight(self._header_height)
+                    self.document.drawContents(painter, header)
+                    clip.setTop(self._header_height)
+                painter.translate(0, -self._scroll_offset)
+                clip.translate(0, self._scroll_offset)
+            self.document.drawContents(painter, clip)
         finally:
             painter.end()
 
@@ -633,6 +651,8 @@ class CursorPill(QFrame):
         lay.addWidget(self._primary)
         lay.addWidget(self._detail)
         lay.addStretch(1)
+        self._output_scroll = None
+        self._scroll_focus = None
         self._drag_offset = None
         self._drag_moved = False
         # User-positioned flag — true after first manual drag, so resize events
@@ -1359,6 +1379,7 @@ class CursorPill(QFrame):
         self._pane_content_width = 0.0
         self._settled_detail_height = None
         self._space_hidden = False
+        self._reset_output_scroll()
         self._primary.setMinimumHeight(0)
 
     def safe_rect(self):
@@ -1563,6 +1584,58 @@ class CursorPill(QFrame):
 
     # ---- shared table reflow (R4/R5/R8) -----------------------------------
 
+    def _reset_output_scroll(self):
+        if self._output_scroll is not None and not self._output_scroll.isHidden():
+            self._output_scroll.hide()
+            self._output_scroll.setRange(0, 0)
+            self._detail.setMaximumHeight(QWIDGETSIZE_MAX)
+            self._detail.set_scroll_header(0)
+            self._scroll_focus = None
+
+    def _scroll_outputs(self, projection, height, document_height):
+        """Scroll the full output table without resampling or moving the title."""
+        if self._output_scroll is None:
+            bar = self._output_scroll = QScrollBar(Qt.Vertical, self)
+            bar.setAccessibleName("频响输出读数")
+            bar.setSingleStep(self._detail.fontMetrics().height())
+            bar.valueChanged.connect(self._detail.set_scroll_offset)
+        bar = self._output_scroll
+        bar.setGeometry(self.width() - _PILL_RIGHT_MARGIN - 8, self._detail.y(), 8, height)
+        bar.setPageStep(height)
+        bar.setRange(0, ceil(document_height) - height)
+        bar.show()
+        plan = self._table_plan
+        doc = self._detail.document
+        table = doc.rootFrame().childFrames()[0]
+
+        def row_top(row):
+            anchor = table.cellAt(row, 0).firstCursorPosition().block()
+            return floor(doc.documentLayout().blockBoundingRect(anchor).top())
+
+        # The A/B/Δ header stays visible while inspecting later outputs.
+        header = row_top(plan.header_rows) if plan.header_rows else 0
+        self._detail.set_scroll_header(header)
+        focus = next(i for i, block in enumerate(projection.blocks) if block.is_current_output)
+        key = projection.blocks[focus].identity
+        if key != self._scroll_focus:
+            self._scroll_focus = key
+            # The shared grid's first cell for this output is the scroll
+            # anchor. Respect manual scrolling on subsequent live samples.
+            name_rows = int(plan.kind != "horizontal")
+            value_rows = (ceil(len(projection.metric_labels) / plan.pairs_per_row)
+                          if plan.kind == "compact" else 1)
+            row = plan.header_rows + sum(
+                name_rows + value_rows * len(b.table_rows) for b in projection.blocks[:focus]
+            )
+            bar.setValue(max(0, row_top(row) - header - 4) if focus else 0)
+
+    def wheelEvent(self, event):
+        if self._output_scroll is None or self._output_scroll.isHidden():
+            super().wheelEvent(event)
+            return
+        self._output_scroll.wheelEvent(event)
+        event.accept()
+
     def _reflow_shared_table(self, projection, safe,
                              preserved_right, preserved_top):
         from .cursor_display import visible_block_label
@@ -1579,6 +1652,13 @@ class CursorPill(QFrame):
         content = max(
             0.0, wcap - _PILL_LEFT_MARGIN - _PILL_RIGHT_MARGIN - _TABLE_EDGE_CLEARANCE
         )
+        # Leave room for an output scrollbar without narrowing value cells
+        # when the first overflowing sample arrives.
+        outputs = projection.x_mode == "frf" and any(
+            block.is_current_output for block in projection.blocks
+        )
+        scroll_width = 12 if outputs else 0
+        content = max(0.0, content - scroll_width)
         # Start from the pane's *ceiling*.  It becomes the settled content
         # width below once the table's actual grid width is known.
         # Structural change resets retained geometry. Branch/status rows are
@@ -1655,12 +1735,12 @@ class CursorPill(QFrame):
                 self._table_plan = plan
         self._name_elisions = tuple(
             self._fit_name_html(
-                visible_block_label(
+                (f"{index + 1} " if outputs else "") + visible_block_label(
                     block, bool(projection.omit_visible_source_prefix)
                 ),
                 plan, block.unit_text,
             )
-            for block in projection.blocks
+            for index, block in enumerate(projection.blocks)
         )
         # A QTextDocument with setTextWidth(content) reports that imposed
         # width, not its intrinsic table width.  Treating it as a measurement
@@ -1704,7 +1784,7 @@ class CursorPill(QFrame):
             - primary_h,
         )
         total = len(projection.blocks)
-        low, high = 0, total
+        low, high = (total if outputs else 0), total
         while low < high:
             count = (low + high + 1) // 2
             _w, h = self._measure_html(
@@ -1717,6 +1797,14 @@ class CursorPill(QFrame):
         chosen = low
         final_html = self._table_html_for_count(projection, chosen)
         _measured_w, detail_h = self._measure_html(final_html, table_width)
+        scroll = outputs and detail_h > available and available >= 36
+        if scroll:
+            document_height = detail_h
+            detail_h = floor(available)
+            self._detail.setMaximumHeight(detail_h)
+            pane = max(pane, table_width + scroll_width)
+        else:
+            self._reset_output_scroll()
         if detail_h > available:
             self._show_space_state(projection, safe, preserved_right, preserved_top)
             return
@@ -1733,6 +1821,8 @@ class CursorPill(QFrame):
         )
         self.resize(min(self._frame_envelope_size.width(), safe.width()),
                     min(self._frame_envelope_size.height(), safe.height()))
+        if scroll:
+            self._scroll_outputs(projection, detail_h, document_height)
         self._settle_position(preserved_right, preserved_top, safe)
         self._set_space_hidden(False)
 
@@ -1762,6 +1852,7 @@ class CursorPill(QFrame):
     def _show_space_state(self, projection, safe, preserved_right, preserved_top):
         """Keep an unfit readout explicit without splitting a numeric token."""
         self._settled_detail_height = None
+        self._reset_output_scroll()
         self._primary.hide()
         width = min(max(1, safe.width() - 20),
                     ceil(self._measure_body_text(_OUT_OF_SPACE_TEXT)) + self._title_chrome_width())
@@ -1792,8 +1883,8 @@ class CursorPill(QFrame):
             self.font().key(), self._detail.font().key(), self._primary.font().key(),
             self.logicalDpiX(), self.logicalDpiY(), self.devicePixelRatioF(),
             projection.metric_labels,
-            tuple((block.identity, block.channel_label, block.qualified_label,
-                   block.unit_text)
+            tuple((block.identity, block.channel_label,
+                   "" if block.frequency_note else block.qualified_label, block.unit_text)
                   for block in projection.blocks),
         )
 
@@ -1850,6 +1941,8 @@ class CursorPill(QFrame):
         name = visible_block_label(block, bool(projection.omit_visible_source_prefix))
         if projection.mini and not projection.retain_mini_labels:
             name = ""
+        if block.is_current_output or block.frequency_note:
+            return max(self._measure_name_text(name) + 44, 185)
         return (self._measure_name_text(name) + self._measure_body_text("● ")
                 + (self._measure_body_text(block.unit_text) + 6 if block.unit_text else 0)
                 + 16)

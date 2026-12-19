@@ -57,6 +57,7 @@ from .cursor_display import (
     live_pin_hint_text,
 )
 from ..cursor_display_model import (
+    FrfCursorDisplayOptions,
     FrfLiveCursorFacts,
     cursor_display_channel_from_dual_row,
 )
@@ -122,6 +123,7 @@ class ChartStack(QWidget):
         super().__init__(parent)
         self._cursor_display_store = CursorDisplaySettingsStore(cursor_settings)
         self._cursor_display_options = self._cursor_display_store.load()
+        self._frf_cursor_options = FrfCursorDisplayOptions()
         self._sample_point_store = SamplePointSettingsStore(cursor_settings)
         self._sample_points_enabled = self._sample_point_store.load()
         self._cursor_rows_by_canvas = {}
@@ -279,7 +281,15 @@ class ChartStack(QWidget):
             )
 
         def _frf_card_factory():
-            return FrfChartCard(PgFrfCanvas(self))
+            card = FrfChartCard(PgFrfCanvas(self))
+            popup = card.cursor_display_popover()
+            popup.set_options(self._frf_cursor_options)
+            card.canvas.set_frf_cursor_display_options(self._frf_cursor_options)
+            popup.options_changed.connect(self._on_frf_cursor_options_changed)
+            popup.visibility_changed.connect(
+                partial(self._on_cursor_display_popover_geometry_changed, source_card=card)
+            )
+            return card
 
         def _order_card_factory():
             canvas = PgHeatmapCanvas(self, with_slice=True)
@@ -2944,6 +2954,7 @@ class ChartStack(QWidget):
                 mini=pill.display_mode() == "mini",
                 awaiting_b=bool(getattr(facts, "awaiting_b", False)),
                 pairs=tuple(getattr(facts, "pairs", ()) or ()),
+                options=self._frf_cursor_options,
             )
         else:
             if isinstance(source, TimeDomainCanvasPG):
@@ -3128,7 +3139,7 @@ class ChartStack(QWidget):
             self._update_pill_content(pill, card, pill.clear)
             return
         self._pinned_cursors.clear_live_suppressed(source)
-        primary = frf_live_primary_html(facts)
+        primary = frf_live_primary_html(facts, options=self._frf_cursor_options)
         self._cursor_rows_by_canvas[source] = (
             facts.mode, "frf", facts, primary,
         )
@@ -3136,6 +3147,22 @@ class ChartStack(QWidget):
             return
         self._active_cursor_card = self._card_for_canvas(source)
         self._refresh_cursor_projection(source, primary=primary)
+
+    def _on_frf_cursor_options_changed(self, options):
+        self._frf_cursor_options = options
+        # Split and comparison panes share preferences, never placement. Only
+        # the current owner may repaint the shared live pill.
+        for card in self.page_frf.all_cards():
+            canvas = card.canvas
+            card.cursor_display_popover().set_options(options)
+            canvas.set_frf_cursor_display_options(options)
+            cached = self._cursor_snapshot(canvas)
+            if cached is None or cached[1] != "frf":
+                continue
+            primary = frf_live_primary_html(cached[2], options=options)
+            self._cursor_rows_by_canvas[canvas] = (*cached[:3], primary)
+            if card is self._active_cursor_card and self._cursor_source_on_screen(canvas):
+                self._refresh_cursor_projection(canvas, primary=primary)
 
     def _on_frequency_cursor_channels(self, channels, source=None):
         if not self._cursor_source_on_screen(source):

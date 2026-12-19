@@ -854,12 +854,74 @@ def test_remark_add_and_clear(canvas):
     assert canvas._remarks[0]['label'] is canvas._remarks[0]['text']
     assert canvas._remarks[0]['leader'] is not None
     assert canvas._remarks[0]['text'].flags() & canvas._remarks[0]['text'].ItemIsMovable
-    # Dot color matches the time-domain annotation dots
-    # (pg_canvas/annotations.py:221) and the mpl DANGER token
-    # (canvases.py:34), not an ad hoc red.
-    assert canvas._remarks[0]['dot'].opts['brush'].color().name() == '#dc2626'
+    remark = canvas._remarks[0]
+    dot, leader, text = remark["dot"], remark["leader"], remark["text"]
+    assert dot.opts["pen"].color().lightness() < dot.opts["brush"].color().lightness()
+    assert leader.opts["pen"].style() == Qt.SolidLine
+    assert leader.opts["shadowPen"].widthF() > leader.opts["pen"].widthF()
+    assert leader.zValue() < dot.zValue() < text.zValue()
     canvas.clear_remarks()
     assert canvas._remarks == []
+
+
+def test_heatmap_leader_survives_drag_theme_and_replot(canvas):
+    canvas.set_overlay_source(("fid-a", "rpm"))
+    params = dict(matrix=_mat(), x_extent=(0., 10.), y_extent=(0., 8.))
+    canvas.plot_or_update_heatmap(**params)
+    canvas.set_remark_enabled(True)
+    canvas.add_remark_at(2., 3.)
+    canvas._remarks[0]["text"].setPos(7., 6.)
+    for refresh in (canvas.refresh_theme, lambda: canvas.plot_or_update_heatmap(**params)):
+        refresh()
+        assert len(canvas._remarks) == 1
+        remark = canvas._remarks[0]
+        assert remark["text"].pos() == QPointF(7., 6.)
+        xs, ys = remark["leader"].getData()
+        assert (xs[-1], ys[-1]) == (7., 6.)
+        assert remark["leader"].curve.opts["shadowPen"] is not None
+
+
+def test_heatmap_leader_contrast_on_both_ends_of_a_palette(canvas, qapp):
+    # One line crosses black, blue, magenta, red, yellow, white and mid-grey.
+    colors = np.array([(0, 0, 0), (62, 0, 232), (244, 0, 225), (255, 0, 0),
+                       (250, 240, 2), (255, 255, 255), (128, 128, 128)], dtype=np.uint8)
+    canvas.plot_or_update_heatmap(
+        np.tile(np.arange(245), (61, 1)), (0., 10.), (0., 10.),
+        vmin=0., vmax=244., interp="nearest",
+    )
+    canvas._img.setLookupTable(np.repeat(colors, 35, axis=0))
+    canvas.resize(1040, 530)
+    canvas.show()
+    qapp.processEvents()
+    canvas.set_remark_enabled(True)
+    canvas.add_remark_at(.2, .25)
+    remark = canvas._remarks[0]
+    remark["text"].setPos(8.95, 9.7)
+    qapp.processEvents()
+    view = canvas._glw
+    painted = view.viewport().grab().toImage()
+    remark["leader"].hide()
+    background = view.viewport().grab().toImage()
+    dpr = painted.devicePixelRatio()
+
+    def luminance(color):
+        channels = np.array(color.getRgbF()[:3])
+        linear = np.where(channels <= .04045, channels / 12.92,
+                          ((channels + .055) / 1.055) ** 2.4)
+        return linear @ [.2126, .7152, .0722]
+
+    xs, ys = remark["leader"].getData()
+    for x in (.7, 2.1, 3.5, 5.1, 6.4, 7.8, 8.75):
+        y = np.interp(x, xs, ys)
+        scene = canvas._plot.vb.mapViewToScene(QPointF(x, y))
+        p = (view.viewportTransform().map(scene) * dpr).toPoint()
+        # Scan across the stroke. Either layer may supply the contrast.
+        ratios = []
+        for dy in range(-round(4 * dpr), round(4 * dpr) + 1):
+            point = p + QPoint(0, dy)
+            low, high = sorted(luminance(im.pixelColor(point)) for im in (painted, background))
+            ratios.append((high + .05) / (low + .05))
+        assert max(ratios) >= 3, (x, ratios)
 
 
 def test_remark_markup_revision_bumps_on_edit_not_empty_clear(canvas):

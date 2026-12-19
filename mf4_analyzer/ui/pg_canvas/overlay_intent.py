@@ -64,10 +64,11 @@ class AnalysisRemarkStore:
             if item is not None:
                 self.items.append(item)
 
-    def record(self, remark, *, panel: str | None = None) -> None:
+    def record(self, remark, *, panel: str | None = None) -> dict | None:
         item = self._from_live(remark, panel=panel)
         if item is not None:
             self.items.append(item)
+        return item
 
     def discard(self, remark) -> None:
         source = _source_key(remark)

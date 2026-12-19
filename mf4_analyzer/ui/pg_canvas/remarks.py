@@ -8,7 +8,7 @@ from math import isfinite
 
 from PyQt5 import sip
 from PyQt5.QtCore import QPointF, Qt
-from PyQt5.QtGui import QColor, QCursor, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import QApplication
 
 import pyqtgraph as pg
@@ -124,11 +124,20 @@ def remark_label_offset(remark) -> tuple[float, float] | None:
     return dx, dy
 
 
-def format_remark_label(point: RemarkPoint) -> str:
+def format_remark_label(point: RemarkPoint, *, heatmap=False) -> str:
     """Return the shared X=/Y=/Z= HTML label for point remarks."""
 
-    y_color = escape(display_data_color(str(point.color or CURVE_FALLBACK_COLOR)), quote=True)
     display_x = point.x if point.display_x is None else point.display_x
+    if heatmap:
+        values = [("X", display_x, point.unit_x), ("Y", point.y, point.unit_y)]
+        if point.z is not None:
+            values.append(("Z", point.z, point.unit_z))
+        color = PLOT_COLORS["PLOT_READOUT_TEXT"]
+        return "".join(
+            f"<div style='color:{color}'>{key}=<b>{_value_with_unit(value, unit)}</b></div>"
+            for key, value, unit in values
+        )
+    y_color = escape(display_data_color(str(point.color or CURVE_FALLBACK_COLOR)), quote=True)
     rows = [
         f"<div>X={_value_with_unit(display_x, point.unit_x)}</div>",
         (
@@ -144,8 +153,9 @@ def format_remark_label(point: RemarkPoint) -> str:
 class RemarkArtist:
     """Create and remove the shared remark dot, leader, and draggable label."""
 
-    def __init__(self, on_moved=None):
+    def __init__(self, on_moved=None, *, heatmap=False):
         self._on_moved = on_moved
+        self._heatmap = heatmap
         self._suppress_moved = False
 
     def add(self, point: RemarkPoint):
@@ -157,15 +167,41 @@ class RemarkArtist:
 
     def _add(self, point: RemarkPoint):
         vb = point.vb
-        dot = pg.ScatterPlotItem(
-            x=[point.x],
-            y=[point.y],
-            size=8,
-            pen=pg.mkPen(PLOT_COLORS["PLOT_REMARK_DOT"], width=1.5),
-            brush=pg.mkBrush(PLOT_COLORS["PLOT_REMARK_DOT"]),
-            pxMode=True,
-        )
-        vb.addItem(dot)
+        if self._heatmap:
+            # One line can cross both ends of the LUT. Keep contrasting strokes
+            # on the same path even when the label moves or the plot zooms.
+            ink = PLOT_COLORS["PLOT_READOUT_TEXT"]
+            dark, light = sorted(
+                (QColor(ink), QColor(PLOT_COLORS["PLOT_BG"])), key=QColor.lightness,
+            )
+            dark, light = dark.darker(200), light.lighter(120)
+            # Cosmetic pens use device pixels, scatter size uses logical pixels.
+            dpr = vb.getViewWidget().devicePixelRatioF()
+            symbol = QPainterPath()
+            symbol.addEllipse(QPointF(), 0.5, 0.5)
+            symbol.addEllipse(QPointF(), 0.1, 0.1)
+            dot = pg.ScatterPlotItem(
+                x=[point.x], y=[point.y], size=8, pxMode=True, symbol=symbol,
+                pen=pg.mkPen(dark, width=1.5 * dpr), brush=pg.mkBrush(light),
+            )
+            pen = pg.mkPen(light, width=1.5 * dpr)
+            shadow = pg.mkPen(dark, width=4.0 * dpr)
+            pen.setCapStyle(Qt.RoundCap)
+            shadow.setCapStyle(Qt.RoundCap)
+            edge = PLOT_COLORS["PLOT_AXIS_LINE"]
+        else:
+            dot = pg.ScatterPlotItem(
+                x=[point.x], y=[point.y], size=8, pxMode=True,
+                pen=pg.mkPen(PLOT_COLORS["PLOT_REMARK_DOT"], width=1.5),
+                brush=pg.mkBrush(PLOT_COLORS["PLOT_REMARK_DOT"]),
+            )
+            pen = pg.mkPen(
+                display_data_color(point.color or REMARK_FALLBACK_COLOR),
+                width=1.0, style=Qt.DashLine,
+            )
+            shadow = None
+            edge = ink = display_data_color(point.color or UNKNOWN_CURVE_COLOR)
+        vb.addItem(dot, ignoreBounds=self._heatmap)
         try:
             vrange = vb.viewRange()
             heuristic_ox = (vrange[0][1] - vrange[0][0]) * 0.06
@@ -178,22 +214,22 @@ class RemarkArtist:
         leader = pg.PlotDataItem(
             x=[point.x, lx],
             y=[point.y, ly],
-            pen=pg.mkPen(
-                display_data_color(point.color or REMARK_FALLBACK_COLOR),
-                width=1.0,
-                style=Qt.DashLine,
-            ),
+            pen=pen, shadowPen=shadow,
         )
-        vb.addItem(leader)
+        vb.addItem(leader, ignoreBounds=self._heatmap)
         text = pg.TextItem(
-            html=format_remark_label(point),
-            color=display_data_color(point.color or UNKNOWN_CURVE_COLOR),
-            fill=pg.mkBrush(theme_qcolor(PLOT_COLORS["PLOT_LABEL_FILL"], 210)),
-            border=pg.mkPen(display_data_color(point.color or UNKNOWN_CURVE_COLOR), width=0.8),
+            html=format_remark_label(point, heatmap=self._heatmap),
+            color=ink,
+            fill=pg.mkBrush(theme_qcolor(PLOT_COLORS["PLOT_LABEL_FILL"], 250 if self._heatmap else 210)),
+            border=pg.mkPen(edge, width=0.8),
         )
+        if self._heatmap:
+            leader.setZValue(1)
+            dot.setZValue(2)
+            text.setZValue(3)
         text.setPos(lx, ly)
         text.setFlag(text.ItemIsMovable, True)
-        vb.addItem(text)
+        vb.addItem(text, ignoreBounds=self._heatmap)
         remark = {
             "vb": vb,
             "dot": dot,

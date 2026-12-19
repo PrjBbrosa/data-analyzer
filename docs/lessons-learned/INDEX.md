@@ -380,6 +380,7 @@ lesson by default.
 | [空窗格清除所有可能写回的来源](analysis-empty-pane-preview.md) | 修改频谱来源选择、窗格投射或工程重存。 | See lesson |
 | [离开页面后再返回验证切片画质](slice-quality-roundtrip.md) | 优化时频或阶次切片转场拍图。 | See lesson |
 | [Inspector 要测当前页滚动范围和控件可见区域](inspector-current-page-geometry.md) | 分析面板切页、堆叠字段、长名称摘要或高精度时间输入的布局变化。 | See lesson |
+| [频响切换输出保留原始频率落点](frf-overlay-physical-cursor-anchors.md) | 修改多输出频响游标、显隐、焦点、读数及固定取值。 | See lesson |
 
 ## Selection Rules
 

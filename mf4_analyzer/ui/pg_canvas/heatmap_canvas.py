@@ -100,6 +100,7 @@ from mf4_analyzer.ui.pg_canvas.remarks import (
     RemarkInteraction,
     RemarkPoint,
     remark_at_viewport_pos,
+    remark_label_offset,
     viewport_pos_to_scene,
 )
 from mf4_analyzer.ui.pg_canvas.overlay_intent import AnalysisRemarkStore
@@ -462,7 +463,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._overlay_source = None
         self._remark_enabled = False
         self.markup_revision = 0
-        self._remark_artist = RemarkArtist(on_moved=self._bump_markup_revision)
+        self._remark_artist = RemarkArtist(on_moved=self._bump_markup_revision, heatmap=True)
         self._remark_interaction = RemarkInteraction(
             add_at_viewport_pos=lambda pos: self._add_remark_at_viewport_pos(pos),
             remove_at_viewport_pos=lambda pos: self._remove_remark_at_viewport_pos(pos),
@@ -2644,6 +2645,13 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
     def _drop_remark_projection(self) -> None:
         if not self._remarks:
             return
+        # Rebuilding for a theme or matrix change must keep dragged labels.
+        # The intent can include hidden sources, so don't zip the two lists.
+        for remark in self._remarks:
+            offset = remark_label_offset(remark)
+            intent = remark.get("intent")
+            if offset is not None and intent is not None:
+                intent["label_dx"], intent["label_dy"] = offset
         self._remark_artist.clear(self._remarks)
 
     def _project_remarks(self) -> None:
@@ -2685,6 +2693,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         if point is None:
             return
         remark = self._remark_artist.add(point)
+        remark["intent"] = item
         remark["panel"] = "heatmap"
         if self._overlay_source is not None:
             remark["source"] = self._overlay_source
@@ -2740,7 +2749,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         if self._overlay_source is not None:
             remark["source"] = self._overlay_source
         self._remarks.append(remark)
-        self._remark_intent.record(remark, panel="heatmap")
+        remark["intent"] = self._remark_intent.record(remark, panel="heatmap")
         self._bump_markup_revision()
 
     def remove_remark_near(self, x: float, y: float) -> None:

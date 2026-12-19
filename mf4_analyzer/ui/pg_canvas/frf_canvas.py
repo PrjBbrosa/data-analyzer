@@ -38,6 +38,7 @@ from .empty_hint import EmptyHintOverlay
 from .analysis_axes import _apply_axis_tick_density, _tick_counts_to_density, _visual_padded_bounds
 from .context_menu import redesign_pg_context_menu
 from .frf_plot_host import FrfStackedPlotHost
+from .frf_cursor_markers import FrfCursorMarkers
 from .frf_legend import FrfLegendRow, FrfPairLegend
 from .frf_legend_capture import capture_overlay
 from .quality import (
@@ -69,6 +70,7 @@ from mf4_analyzer.ui.view_overlay_state import normalize_cursor_placement
 from mf4_analyzer.ui.pinned_cursor_state import PinnedCursorBinding
 from mf4_analyzer.ui.frf_overlay_model import (
     FrfPairEntry,
+    grid_half_step,
     nearest_valid_index,
     normalize_key,
     normalize_pair,
@@ -297,7 +299,7 @@ class _PairDraw:
 
     __slots__ = (
         "pair", "output", "result", "context", "color", "detail", "label",
-        "frequencies", "magnitude", "phase", "coherence",
+        "frequencies", "magnitude", "phase", "coherence", "ordered_margin",
     )
 
     def __init__(self, *, pair, result, context, color="", detail="", label=""):
@@ -313,9 +315,13 @@ class _PairDraw:
         self.magnitude = empty
         self.phase = empty
         self.coherence = empty
+        self.ordered_margin = None
 
-    def valid_mask(self):
-        return np.isfinite(self.frequencies) & np.isfinite(self.magnitude)
+    def cursor_index(self, hz):
+        # Coordinate first. Missing Y measurements are independent per panel.
+        return nearest_valid_index(
+            self.frequencies, None, hz, ordered_margin=self.ordered_margin,
+        )
 
 
 class _AxisShim:
@@ -519,8 +525,11 @@ class PgFrfCanvas(QWidget):
         self._cursor_lines = self._make_cursor_lines(PLOT_COLORS["PLOT_CURSOR_HOVER"])
         self._cursor_a_lines = self._make_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_A"])
         self._cursor_b_lines = self._make_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_B"])
+        self._cursor_markers = FrfCursorMarkers(self.plots)
+        self._single_anchor_hz = None
         self._pinned_overlay = PinnedCursorOverlay(self, kind="frf")
         self._cursor_mode = "off"
+        self._dual_cursor_consumed = False
         self._cursor_a_frequency = None
         self._cursor_b_frequency = None
         self._next_dual_cursor = "a"
@@ -1532,6 +1541,11 @@ class PgFrfCanvas(QWidget):
             frequencies, transfer, coherence = validate_frf_result_arrays(draw.result)
             mask = frequencies > 0 if log_frequency else np.ones(frequencies.shape, dtype=bool)
             draw.frequencies = frequencies[mask].copy()
+            draw.ordered_margin = (
+                grid_half_step(draw.frequencies)
+                if self._overlay and np.all(np.isfinite(draw.frequencies))
+                and np.all(np.diff(draw.frequencies) > 0) else None
+            )
             draw_transfer = transfer[mask]
             draw.coherence = coherence[mask].copy()
             draw.magnitude = (
@@ -1814,11 +1828,9 @@ class PgFrfCanvas(QWidget):
 
     def _reproject_live_cursor(self) -> None:
         """Re-read the live cursor for the new focus; no FRF math reruns."""
-        if self._cursor_mode == "single":
-            frequency = self.current_single_cursor_x()
-            if frequency is not None:
-                self.set_cursor_frequency(frequency)
-                return
+        if self._cursor_mode == "single" and self._single_anchor_hz is not None:
+            self._place_single(self._single_anchor_hz, reproject=True)
+            return
         self._project_frequency_cursors()
 
     def _ratio_unit_label(self) -> str:
@@ -2546,25 +2558,34 @@ class PgFrfCanvas(QWidget):
                 )
                 if self._next_dual_cursor == "a":
                     self.set_dual_cursor_frequencies(frequency, None)
-                    self._next_dual_cursor = "b"
                 else:
-                    self.set_dual_cursor_frequencies(
-                        self._cursor_a_frequency, frequency
+                    self._place_dual(
+                        self._cursor_a_frequency, frequency, retain_a=True,
                     )
-                    self._next_dual_cursor = "a"
                 event.accept()
                 return
 
     def _nearest_frequency_index(self, frequency):
-        if self._draw_frequencies.size == 0:
+        query = self._optional_finite(frequency)
+        if query is None or (self._is_log_frequency() and query <= 0):
             return None
-        finite = np.isfinite(self._draw_frequencies)
-        if not np.any(finite):
+        draw = self._focus_draw()
+        if draw is None:
             return None
-        finite_indices = np.flatnonzero(finite)
+        if self._overlay:
+            return draw.cursor_index(query)
+        finite_indices = np.flatnonzero(np.isfinite(self._draw_frequencies))
+        if not finite_indices.size:
+            return None
         return int(finite_indices[np.argmin(
-            np.abs(self._draw_frequencies[finite] - float(frequency))
+            np.abs(self._draw_frequencies[finite_indices] - query)
         )])
+
+    def set_frf_cursor_display_options(self, options) -> None:
+        changed = self._cursor_markers.set_options(options, self._focus_draw(), self._hz_to_view_x)
+        if changed and self._cursor_mode == "dual":
+            self._note_presentation_content_invalidated()
+            self._bump_markup_revision()
 
     def _show_frequency_lines(self, lines, frequency) -> None:
         for line in lines:
@@ -2577,6 +2598,8 @@ class PgFrfCanvas(QWidget):
             line.hide()
 
     def _hide_frequency_cursor_items(self, *, emit_empty: bool = True) -> None:
+        self._single_anchor_hz = None
+        self._cursor_markers.clear()
         self._hide_frequency_lines(self._cursor_lines)
         self._hide_frequency_lines(self._cursor_a_lines)
         self._hide_frequency_lines(self._cursor_b_lines)
@@ -2587,6 +2610,7 @@ class PgFrfCanvas(QWidget):
 
     def _clear_frequency_cursor_readout(self) -> None:
         """Wipe A/B placement and hide lines. File-close / empty-canvas path."""
+        self._dual_cursor_consumed = False
         self._cursor_a_frequency = None
         self._cursor_b_frequency = None
         self._next_dual_cursor = "a"
@@ -2594,12 +2618,17 @@ class PgFrfCanvas(QWidget):
 
     def hide_live_cursor_items(self) -> None:
         """Consume the live candidate without changing mode or A/B placement."""
+        self._dual_cursor_consumed = self._cursor_mode == "dual"
         self._hide_frequency_cursor_items(emit_empty=False)
 
     def _project_frequency_cursors(self) -> None:
+        # A Pin retains A/B anchors. Repainting must not create a second,
+        # live measurement on top of it.
+        if self._dual_cursor_consumed:
+            return
         if self._cursor_mode == "dual" and self._cursor_a_frequency is not None:
-            self.set_dual_cursor_frequencies(
-                self._cursor_a_frequency, self._cursor_b_frequency,
+            self._place_dual(
+                self._cursor_a_frequency, self._cursor_b_frequency, retain_a=True, retain_b=True,
             )
             return
         self._hide_frequency_cursor_items()
@@ -2612,6 +2641,7 @@ class PgFrfCanvas(QWidget):
         )
 
     def restore_cursor_placement(self, payload) -> None:
+        self._dual_cursor_consumed = False
         normalized = normalize_cursor_placement(
             payload, cursor_mode=self._cursor_mode,
         )
@@ -2622,6 +2652,7 @@ class PgFrfCanvas(QWidget):
         else:
             self._cursor_a_frequency = normalized["ax"]
             self._cursor_b_frequency = normalized.get("bx")
+            self._next_dual_cursor = "b" if self._cursor_b_frequency is None else "a"
         self._project_frequency_cursors()
 
     @staticmethod
@@ -2675,27 +2706,35 @@ class PgFrfCanvas(QWidget):
         """One pair at the reference Hz: the focus keeps its snapped point."""
         if draw.output == self._focus_output:
             return focus_point
-        index = nearest_valid_index(draw.frequencies, draw.valid_mask(), hz)
-        return self._draw_point_at(draw, index)
+        point = self._draw_point_at(draw, draw.cursor_index(hz))
+        if point is None or (point.magnitude is None and point.phase_deg is None
+                             and point.coherence is None):
+            return None
+        return point
+
+    def _cursor_reference(self, hz):
+        """Return (line Hz, actual focus point). Peers can cover a focus gap."""
+        query = self._optional_finite(hz)
+        if query is None or (self._is_log_frequency() and query <= 0):
+            return None, None
+        point = self._frf_point_at_index(self._nearest_frequency_index(query))
+        if point is None:
+            return (query if self._overlay and self._has_drawn_bins() else None), None
+        return point.frequency_hz, point
 
     def pair_cursor_readings(self, a_hz, b_hz=None) -> tuple:
-        """Every visible pair's reading at the focus pair's physical Hz.
-
-        Pure lookup on the drawn arrays: no FRF math runs, so a focus or
-        visibility change only re-reads.  ``()`` outside overlay mode.
-        """
+        """Visible pairs at the focus reference, without drawing or emitting."""
         if not self._overlay:
             return ()
-        focus_a = self._frf_point_at_index(self._nearest_frequency_index_or_none(a_hz))
-        if focus_a is None:
+        a, left = self._cursor_reference(a_hz)
+        b, right = self._cursor_reference(b_hz)
+        if a is None or (b_hz is not None and b is None):
             return ()
-        reference_a = focus_a.frequency_hz
-        focus_b = reference_b = None
-        if b_hz is not None:
-            focus_b = self._frf_point_at_index(self._nearest_frequency_index_or_none(b_hz))
-            if focus_b is None:
-                return ()
-            reference_b = focus_b.frequency_hz
+        return self._pair_readings(a, left, b, right)
+
+    def _pair_readings(self, reference_a, focus_a, reference_b=None, focus_b=None):
+        if not self._overlay:
+            return ()
         readings = []
         for draw in self._visible_draws():
             readings.append(FrfPairCursorReading(
@@ -2712,14 +2751,7 @@ class PgFrfCanvas(QWidget):
             ))
         return tuple(readings)
 
-    def _nearest_frequency_index_or_none(self, hz):
-        query = self._optional_finite(hz)
-        return None if query is None else self._nearest_frequency_index(query)
-
-    def _frf_sample_from_index(self, index) -> FrfCursorSample | None:
-        point = self._frf_point_at_index(index)
-        if point is None:
-            return None
+    def _single_sample(self, point):
         return FrfCursorSample(
             frequency_hz=point.frequency_hz,
             magnitude=point.magnitude,
@@ -2730,13 +2762,8 @@ class PgFrfCanvas(QWidget):
 
     def evaluate_frequency_cursor(self, hz):
         """Return structured FRF facts at the snapped Hz. Does not draw or emit."""
-        query = self._optional_finite(hz)
-        if query is None:
-            return None
-        idx = self._nearest_frequency_index(query)
-        if idx is None:
-            return None
-        return self._frf_sample_from_index(idx)
+        point = self._frf_point_at_index(self._nearest_frequency_index(hz))
+        return None if point is None else self._single_sample(point)
 
     def cursor_source_bindings(self) -> tuple[PinnedCursorBinding, ...]:
         """The complete SISO source pair, preserving input/output roles."""
@@ -2797,9 +2824,7 @@ class PgFrfCanvas(QWidget):
         query = self._optional_finite(hz)
         if query is None:
             return None
-        valid = np.isfinite(draw.frequencies)
-        index = nearest_valid_index(draw.frequencies, valid, query)
-        return self._draw_point_at(draw, index)
+        return self._draw_point_at(draw, draw.cursor_index(query))
 
     def evaluate_pair_frequency_cursor_sample(self, bindings, hz):
         draw = self._draw_for_bindings(bindings)
@@ -2855,7 +2880,10 @@ class PgFrfCanvas(QWidget):
         """Visible live frequency in physical Hz; dual placement stays separate."""
         if self._cursor_mode != "single":
             return None
-        for line in self._cursor_lines:
+        return self._visible_cursor_hz(self._cursor_lines)
+
+    def _visible_cursor_hz(self, lines):
+        for line in lines:
             if line.isVisible():
                 return self._optional_finite(self._view_x_to_hz(line.value()))
         return None
@@ -2889,11 +2917,14 @@ class PgFrfCanvas(QWidget):
         b_point = self._frf_point_at_index(b_index)
         if a_point is None or b_point is None:
             return None
+        return self._dual_sample(a_point, b_point)
+
+    def _dual_sample(self, a_point, b_point, *, reference_only=False):
         return FrfCursorSample(
             magnitude_unit=self._magnitude_unit_suffix(),
             a=a_point,
             b=b_point,
-            delta_frequency_hz=b_point.frequency_hz - a_point.frequency_hz,
+            delta_frequency_hz=None if reference_only else b_point.frequency_hz - a_point.frequency_hz,
             delta_magnitude=self._signed_delta(a_point.magnitude, b_point.magnitude),
             delta_phase_deg=self._signed_delta(a_point.phase_deg, b_point.phase_deg),
             delta_coherence=self._signed_delta(a_point.coherence, b_point.coherence),
@@ -2914,16 +2945,20 @@ class PgFrfCanvas(QWidget):
         )
 
     def set_cursor_frequency(self, frequency) -> str:
-        idx = self._nearest_frequency_index(frequency)
-        if idx is None:
-            self.cursor_info.emit("")
-            self.frf_cursor_facts.emit(FrfLiveCursorFacts(mode="off"))
+        return self._place_single(frequency, reproject=False)
+
+    def _place_single(self, frequency, *, reproject):
+        hz, point = self._cursor_reference(frequency)
+        if hz is None:
+            self._hide_frequency_cursor_items()
             return ""
-        sample = self._frf_sample_from_index(idx)
-        if sample is None:
-            self.cursor_info.emit("")
-            self.frf_cursor_facts.emit(FrfLiveCursorFacts(mode="off"))
-            return ""
+        if not reproject:
+            self._single_anchor_hz = hz
+        sample = self._single_sample(point or FrfCursorPoint(hz))
+        pairs = self._pair_readings(hz, point)
+        self._cursor_markers.project(
+            self._focus_draw(), self._hz_to_view_x, dual=False, a=point, pairs=pairs,
+        )
         self._show_frequency_lines(self._cursor_lines, sample.frequency_hz)
         text = (
             f"f={sample.frequency_hz:g} Hz | "
@@ -2935,20 +2970,11 @@ class PgFrfCanvas(QWidget):
         self.cursor_info.emit(text)
         self.frf_cursor_facts.emit(FrfLiveCursorFacts(
             mode="single", sample=sample,
-            pairs=self.pair_cursor_readings(sample.frequency_hz),
+            pairs=pairs,
         ))
         return text
 
-    def _format_dual_sample(self, prefix, index) -> str:
-        point = self._frf_point_at_index(index)
-        if point is None:
-            frequency = float(self._draw_frequencies[index])
-            return (
-                f"{prefix}: f={frequency:g} Hz | "
-                f"|H|={self._draw_magnitude[index]:.5g}{self._magnitude_unit_suffix()} | "
-                f"phase={self._draw_phase[index]:.5g}° | "
-                f"coherence={self._draw_coherence[index]:.4g}"
-            )
+    def _format_dual_sample(self, prefix, point) -> str:
         return (
             f"{prefix}: f={point.frequency_hz:g} Hz | "
             f"|H|={self._format_frf_qty(point.magnitude, '.5g')}{self._magnitude_unit_suffix()} | "
@@ -2956,24 +2982,7 @@ class PgFrfCanvas(QWidget):
             f"coherence={self._format_frf_qty(point.coherence, '.4g')}"
         )
 
-    def _format_dual_delta(self, a_index, b_index) -> str:
-        """Return the highlighted B-minus-A readout for every FRF Y axis."""
-        sample = self.evaluate_dual_frequency_cursor(
-            self._draw_frequencies[a_index],
-            self._draw_frequencies[b_index],
-        )
-        if sample is None:
-            magnitude = self._draw_magnitude[b_index] - self._draw_magnitude[a_index]
-            phase = self._draw_phase[b_index] - self._draw_phase[a_index]
-            coherence = self._draw_coherence[b_index] - self._draw_coherence[a_index]
-            return (
-                f'<span style="{_dual_cursor_delta_style()}">'
-                "ΔY："
-                f"Δ|H|={magnitude:+.5g}{escape(self._magnitude_unit_suffix())} | "
-                f"Δphase={phase:+.5g}° | "
-                f"Δcoherence={coherence:+.4g}"
-                "</span>"
-            )
+    def _format_dual_delta(self, sample) -> str:
         return (
             f'<span style="{_dual_cursor_delta_style()}">'
             "ΔY："
@@ -2986,53 +2995,61 @@ class PgFrfCanvas(QWidget):
 
     def set_dual_cursor_frequencies(self, a_frequency, b_frequency) -> str:
         """Place the FRF A/B cursors and publish fA/fB/Δf plus both values."""
-        a_index = self._nearest_frequency_index(a_frequency)
-        if a_index is None:
-            self.cursor_info.emit("")
-            self.dual_cursor_info.emit("")
-            self.frf_cursor_facts.emit(FrfLiveCursorFacts(mode="off"))
+        return self._place_dual(a_frequency, b_frequency)
+
+    def _place_dual(self, a_frequency, b_frequency, *, retain_a=False, retain_b=False):
+        # Store the original placement in Hz. A change of focus can snap to
+        # another grid, but must never overwrite either stored anchor.
+        a_hz, left = self._cursor_reference(a_frequency)
+        b_hz, right = self._cursor_reference(b_frequency)
+        if a_hz is None or (b_frequency is not None and b_hz is None):
+            if retain_a and retain_b:
+                self._hide_frequency_cursor_items()
+            else:
+                self._clear_frequency_cursor_readout()
             return ""
-        self._cursor_a_frequency = float(self._draw_frequencies[a_index])
-        self._show_frequency_lines(self._cursor_a_lines, self._cursor_a_frequency)
-        self._cursor_b_frequency = None
-        self._hide_frequency_lines(self._cursor_b_lines)
-        if b_frequency is None:
-            primary = f"A: f={self._cursor_a_frequency:g} Hz | 点击 B 选择第二点"
+        if not retain_a:
+            self._dual_cursor_consumed = False
+            self._cursor_a_frequency = a_hz
+        if not retain_b:
+            self._cursor_b_frequency = b_hz
+        self._next_dual_cursor = "b" if b_hz is None else "a"
+        self._show_frequency_lines(self._cursor_a_lines, a_hz)
+        pairs = self._pair_readings(a_hz, left, b_hz, right)
+        self._cursor_markers.project(
+            self._focus_draw(), self._hz_to_view_x, dual=True,
+            a=left, b=right, pairs=pairs,
+        )
+        if b_hz is None:
+            self._hide_frequency_lines(self._cursor_b_lines)
+            primary = f"A: f={a_hz:g} Hz | 点击 B 选择第二点"
             self.cursor_info.emit(primary)
             self.dual_cursor_info.emit("")
             self.frf_cursor_facts.emit(FrfLiveCursorFacts(
-                mode="dual",
-                awaiting_b=True,
-                a_frequency_hz=self._cursor_a_frequency,
+                mode="dual", awaiting_b=True, a_frequency_hz=a_hz, pairs=pairs,
             ))
             return primary
-        b_index = self._nearest_frequency_index(b_frequency)
-        if b_index is None:
-            return ""
-        sample = self.evaluate_dual_frequency_cursor(
-            self._draw_frequencies[a_index],
-            self._draw_frequencies[b_index],
+        self._show_frequency_lines(self._cursor_b_lines, b_hz)
+        sample = self._dual_sample(
+            left or FrfCursorPoint(a_hz), right or FrfCursorPoint(b_hz),
+            reference_only=left is None or right is None,
         )
-        if sample is None or sample.a is None or sample.b is None:
-            return ""
-        self._cursor_b_frequency = sample.b.frequency_hz
-        self._show_frequency_lines(self._cursor_b_lines, self._cursor_b_frequency)
-        delta = sample.delta_frequency_hz
+        delta = "—" if sample.delta_frequency_hz is None else f"{sample.delta_frequency_hz:+g}"
         primary = (
             f"A={sample.a.frequency_hz:g} Hz | "
             f"B={sample.b.frequency_hz:g} Hz | "
             f'<span style="{_dual_cursor_delta_style()}">'
-            f"Δf={delta:+g} Hz</span>"
+            f"Δf={delta} Hz</span>"
         )
         self.cursor_info.emit(primary)
         self.dual_cursor_info.emit(
-            f"{self._format_dual_sample('A', a_index)}<br>"
-            f"{self._format_dual_sample('B', b_index)}<br>"
-            f"{self._format_dual_delta(a_index, b_index)}"
+            f"{self._format_dual_sample('A', sample.a)}<br>"
+            f"{self._format_dual_sample('B', sample.b)}<br>"
+            f"{self._format_dual_delta(sample)}"
         )
         self.frf_cursor_facts.emit(FrfLiveCursorFacts(
             mode="dual", sample=sample,
-            pairs=self.pair_cursor_readings(sample.a.frequency_hz, sample.b.frequency_hz),
+            pairs=pairs,
         ))
         return primary
 
@@ -3042,6 +3059,8 @@ class PgFrfCanvas(QWidget):
     def set_cursor_mode(self, mode: str) -> None:
         if mode not in {"off", "single", "dual"}:
             return
+        if mode != self._cursor_mode:
+            self._dual_cursor_consumed = False
         self._cursor_mode = mode
         self._project_frequency_cursors()
 
@@ -3136,10 +3155,12 @@ class PgFrfCanvas(QWidget):
 
     def capture_cursor_facts(self):
         dual = self.cursor_mode() == "dual"
+        # The capture follows the rendered reference, which can differ from
+        # the persisted anchor after a focus change or be consumed by a Pin.
         geometry = dual_cursor_geometry(
             dual=dual,
-            ax=self._cursor_a_frequency,
-            bx=self._cursor_b_frequency,
+            ax=self._visible_cursor_hz(self._cursor_a_lines),
+            bx=self._visible_cursor_hz(self._cursor_b_lines),
         )
         return dual, geometry
 
@@ -3148,6 +3169,9 @@ class PgFrfCanvas(QWidget):
 
     def iter_transient_overlay_items(self, *, section: str = "unknown"):
         yield from self._cursor_lines or ()
+        if self._cursor_mode != "dual":
+            yield from self._cursor_markers.rings
+            yield from self._cursor_markers.edges
         yield from iter_axes_rubberband_items(self)
 
     def presentation_capture_facts(self):

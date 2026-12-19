@@ -21,6 +21,45 @@ def _checked(win):
     return [tuple(item[:2]) for item in win.navigator.get_checked_channels()]
 
 
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_single_selection_collapses_routine_action_but_keeps_warnings(win, section, qapp):
+    from mf4_analyzer.ui.analysis_result_state import bind_result, mark_pending, snapshot_request
+
+    _register_tf_sources(win)
+    win.toolbar._set_mode(section)
+    state = win.analysis_managers[section].get(0)
+    state.attached_file_ids = list(win.files)
+    _tree(win, section)
+    ctx = win._analysis_ctx(section)
+    win.resize(1340, 910)
+    win.show()
+    qapp.processEvents()
+    if section == "order":
+        _check(win, TARGETS[:1])
+        assert "转速" in ctx.selection_action.text()
+        win._echo_combo_signal(ctx.combo_rpm, TARGETS[2])
+    _check(win, TARGETS[:2])
+    assert "新建" in ctx.selection_action.text()
+    _check(win, TARGETS[:1])
+    assert ctx.selection_action.isHidden()
+    pane = state.panes[0]
+    pane.sources = TARGETS[:1]
+    assert bind_result(pane, snapshot_request(state, pane), ("result",))
+    _check(win, TARGETS[1:2])
+    assert "替换" in ctx.selection_action.text()
+    _check(win, TARGETS[:1])
+    assert ctx.selection_action.isHidden()
+    qapp.processEvents()
+    primary = ctx.btn_compute if section == "fft_time" else ctx.btn_ot
+    compact_y = primary.y()
+    mark_pending(pane)
+    win._heatmap_multi.selection.project(section)
+    assert ctx.selection_action.text() == "原图待更新"
+    qapp.processEvents()
+    assert ctx.selection_action.isVisible()
+    assert primary.y() - compact_y >= ctx.selection_action.height()
+
+
 def test_blank_selection_and_range_stay_transient(win, qtbot):
     manager, host = _register_tf_sources(win)
     _tree(win)

@@ -347,9 +347,10 @@ class HeatmapSelection:
         elif count == 1:
             summary = infos[keys[0]].full_label if keys[0] in infos else " / ".join(keys[0])
             where = f"窗格 {idx+1}" if len(state.panes) > 1 else "当前 View"
-            action = f"更新 {where}"
             if draft and pane.sources:
                 action = f"替换 {where} 的信号"
+            elif len(state.panes) > 1:
+                action = f"更新 {where}"
             if len(state.panes) > 1:
                 action += " · 计算整页"
         else:

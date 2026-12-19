@@ -374,3 +374,153 @@ def test_hidden_frf_clear_does_not_erase_the_time_pill(qapp, qtbot, production_s
     qapp.processEvents()
     assert not cs._pill.isVisible()
     assert "t=" not in cs._pill.primary_text()
+
+
+def _overlay_facts(count=2, *, missing_b=False):
+    from mf4_analyzer.ui.cursor_display_model import FrfLiveCursorFacts, FrfPairCursorReading
+
+    a = FrfCursorPoint(25., 1., 15., 0.6)
+    b = FrfCursorPoint(61., 2., None, 0.8)
+    sample = FrfCursorSample(
+        a=a, b=b, magnitude_unit=" dB", delta_frequency_hz=36.,
+        delta_magnitude=1., delta_phase_deg=None, delta_coherence=0.2,
+    )
+    return FrfLiveCursorFacts(
+        mode="dual", sample=sample,
+        pairs=tuple(FrfPairCursorReading(
+            output_key=(str(i), "same"), label="same_output_" * 15,
+            magnitude_unit=" dB", focus=i == count - 1,
+            point=a if i == count - 1 else FrfCursorPoint(25.25, 2., 10., 0.6),
+            b=(None if missing_b else b) if i == count - 1
+            else FrfCursorPoint(60.25, 1., None, 0.7),
+        ) for i in range(count)),
+    )
+
+
+def test_frf_filtered_deltas_and_ab_fallback():
+    from dataclasses import replace
+    from mf4_analyzer.ui.chart_stack.cursor_display import frf_live_primary_html
+    from mf4_analyzer.ui.cursor_display_model import FrfCursorDisplayOptions
+
+    facts = _overlay_facts()
+    opts = FrfCursorDisplayOptions(show_coherence=False, show_delta_magnitude=False)
+    full = build_frf_cursor_presentation(facts.sample, pairs=facts.pairs, mini=False, options=opts)
+    assert full.overflow_noun == "个输出"
+    assert full.metric_labels == ("A", "B", "Δ")
+    first = full.blocks[0]
+    assert [row.metric_texts for row in first.table_rows] == [("2", "1", ""), ("10", "—", "—")]
+    assert "Δf=+35 Hz" in first.frequency_note
+    assert "Δf=+35 Hz" in full.html
+    assert "Δf=+36 Hz" in frf_live_primary_html(facts, options=opts)
+    mini = build_frf_cursor_presentation(facts.sample, pairs=facts.pairs, mini=True, options=opts)
+    assert mini.metric_labels == ("Δ",)
+    assert [block.identity for block in mini.blocks] == ["frf-current-output", "phase", "frf-other-outputs"]
+    opts = replace(opts, show_delta_phase=False, show_delta_frequency=False)
+    for mini in (True, False):
+        for pairs in ((), facts.pairs):
+            result = build_frf_cursor_presentation(facts.sample, pairs=pairs, mini=mini, options=opts)
+            assert result.metric_labels == ("A", "B")
+            assert "Δf" not in result.html
+            assert "γ²" not in result.html
+            assert [row.metric_texts for block in result.blocks for row in block.table_rows
+                    if row.metric_texts][-2:] == [("1", "2"), ("15", "—")]
+    assert "Δf" not in frf_live_primary_html(facts, options=opts)
+    assert build_frf_cursor_presentation(facts.sample, mini=True).metric_labels == ("Δ",)
+
+
+def test_frf_uncovered_focus_marks_reference_and_preserves_other_deltas():
+    from mf4_analyzer.ui.chart_stack.cursor_display import frf_live_primary_html
+
+    facts = _overlay_facts(missing_b=True)
+    title = frf_live_primary_html(facts)
+    assert "参考" in title and "61 Hz" in title and "Δf=—" in title
+    full = build_frf_cursor_presentation(facts.sample, pairs=facts.pairs, mini=False)
+    assert "Δf=+35" in full.blocks[0].frequency_note
+    assert "B —" in full.blocks[-1].frequency_note
+    assert full.blocks[-1].table_rows[0].metric_texts == ("1", "—", "—")
+
+
+def test_frf_distinct_actual_frequencies_survive_formatting():
+    from dataclasses import replace
+    from mf4_analyzer.ui.chart_stack.cursor_display import frf_live_primary_html
+
+    facts = _overlay_facts()
+    pair = replace(facts.pairs[0], point=FrfCursorPoint(25.000001), b=FrfCursorPoint(25.000002))
+    full = build_frf_cursor_presentation(facts.sample, pairs=(pair, facts.pairs[-1]), mini=False)
+    assert "A 25.000001 · B 25.000002 Hz" in full.blocks[0].qualified_label
+    title = frf_live_primary_html(replace(facts, sample=replace(
+        facts.sample, b=FrfCursorPoint(25.000001), delta_frequency_hz=1e-6,
+    )))
+    assert "A=25 Hz" in title and "B=25.000001 Hz" in title
+
+
+def test_frf_long_name_spans_all_three_metric_rows(qapp, qtbot, production_style):
+    from PyQt5.QtWidgets import QWidget
+    from mf4_analyzer.ui.chart_stack.cursor_pill import CursorPill
+
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.resize(900, 500)
+    pill = CursorPill(parent)
+    parent.show()
+    pill.show()
+    facts = _overlay_facts()
+    pill.set_display_projection(build_frf_cursor_presentation(facts.sample, pairs=facts.pairs, mini=False))
+    qapp.processEvents()
+    _assert_document_fits(pill)
+    doc = pill._detail.document
+    table = doc.rootFrame().childFrames()[0]
+    top = [doc.documentLayout().blockBoundingRect(
+        table.cellAt(row, 1).firstCursorPosition().block()
+    ).top() for row in (1, 2, 3)]
+    assert top[1] - top[0] == pytest.approx(top[2] - top[1], abs=2)
+
+
+def test_frf_many_long_outputs_keep_frequencies_and_scroll(qapp, qtbot, production_style):
+    from dataclasses import replace
+    from PyQt5.QtCore import QPoint, QPointF, Qt
+    from PyQt5.QtGui import QWheelEvent
+    from PyQt5.QtWidgets import QWidget, QScrollBar
+    from mf4_analyzer.ui.chart_stack.cursor_display import frf_live_primary_html
+    from mf4_analyzer.ui.chart_stack.cursor_pill import CursorPill
+
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    parent.resize(420, 300)
+    pill = CursorPill(parent)
+    parent.show()
+    pill.show()
+    facts = _overlay_facts(12)
+    pill.set_primary(frf_live_primary_html(facts))
+    pill.set_display_projection(build_frf_cursor_presentation(facts.sample, pairs=facts.pairs, mini=False))
+    qapp.processEvents()
+    _assert_inside(pill, pill.safe_rect())
+    _assert_document_fits(pill)
+    assert "A 25.25 · B 60.25 Hz" in pill.detail_text()
+    assert "Δf=+35 Hz" in pill.detail_text()
+    assert "当前" in pill.detail_text()
+    bar = pill.findChild(QScrollBar)
+    assert bar.isVisible() and bar.maximum() > 0
+    assert bar.value() == bar.maximum()
+    last = pill.grab().toImage()
+    wheel = QWheelEvent(QPointF(40, 70), QPointF(40, 70), QPoint(), QPoint(0, 120),
+                        Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+    qapp.sendEvent(pill, wheel)
+    assert 0 <= bar.value() < bar.maximum()
+    qapp.processEvents()
+    assert pill.grab().toImage() != last
+    saved = bar.value()
+    changed = replace(facts.pairs[0], point=FrfCursorPoint(23.25, 1., 0., 0.2))
+    pill.set_display_projection(build_frf_cursor_presentation(
+        facts.sample, pairs=(changed, *facts.pairs[1:]), mini=False,
+    ))
+    assert bar.value() == saved
+    new_focus = tuple(replace(pair, focus=i == 0) for i, pair in enumerate(facts.pairs))
+    pill.set_display_projection(build_frf_cursor_presentation(
+        facts.sample, pairs=new_focus, mini=False,
+    ))
+    assert bar.value() == 0
+    pill.set_display_projection(build_frf_cursor_presentation(facts.sample, pairs=facts.pairs, mini=True))
+    qapp.processEvents()
+    assert not bar.isVisible()
+    _assert_document_fits(pill)

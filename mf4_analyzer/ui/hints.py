@@ -756,6 +756,15 @@ _HINTS = (
         dwell_ms=8000,
     ),
     Hint(
+        id="frf.cursor_settings",
+        text="游标设置可选圆圈、读数和幅值极值",
+        surface="context",
+        modes=frozenset({"frf"}),
+        cursor_modes=frozenset({"single", "dual"}),
+        priority=115,
+        dwell_ms=8000,
+    ),
+    Hint(
         id="fft.frequency_cursor",
         text="频谱游标：数值/完整，窄时+N，放大恢复",
         surface="context",
