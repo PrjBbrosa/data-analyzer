@@ -2548,16 +2548,26 @@ class MultiFileChannelWidget(QWidget):
     def _can_check_channel(self, fid, channel):
         return self._heatmap_candidates is None or (fid, channel) in self._heatmap_candidates
 
-    def filtered_out_checked_count(self):
-        """Count checked rows outside the search, irrespective of expansion."""
+    def filtered_out_checked(self, preview_keys):
+        """Count search misses, retaining identities only for the bounded preview."""
         query = self.search.text().strip().lower()
+        hidden = set()
         if not query:
-            return 0
-        return sum(
-            1 for item in self._iter_channel_items()
-            if item.checkState(0) == Qt.Checked and self._is_item_attached(item)
-            and query not in (item.data(0, _CHANNEL_SEARCH_ROLE) or item.text(0).lower())
-        )
+            return 0, hidden
+        preview = set(preview_keys)
+        count = 0
+        for item in self._iter_channel_items():
+            if item.checkState(0) != Qt.Checked or not self._is_item_attached(item):
+                continue
+            if query not in (item.data(0, _CHANNEL_SEARCH_ROLE) or item.text(0).lower()):
+                count += 1
+                key = tuple(item.data(0, Qt.UserRole)[1:3])
+                if key in preview:
+                    hidden.add(key)
+        return count, hidden
+
+    def filtered_out_checked_count(self):
+        return self.filtered_out_checked(())[0]
 
     def set_projection_role(self, role):
         """Present the channel tree for the active mode context.

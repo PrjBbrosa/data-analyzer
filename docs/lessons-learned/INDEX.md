@@ -371,6 +371,7 @@ lesson by default.
 | [Qt 标签适配必须收敛，换挂控件要检查首帧](qt-view-rail-layout-convergence.md) | 调整底部 View 标签、比较按钮、提示栏换挂或切页时的布局。 | See lesson |
 | [Preserve analysis pane ownership through structural changes](analysis-pane-focus-during-structural-changes.md) | Changing split removal, comparison focus routing, file membership or pane-local drafts. | See lesson |
 | [Heatmap job ownership during queueing and project close](heatmap-session-and-queued-work.md) | Changing queued heatmap admission, progress ownership or session teardown. | See lesson |
+| [Pixel scrolling in nested Qt item views](qt-item-view-pixel-wheel.md) | Adding a scrollable list or table inside an Inspector or read-only dialog. | See lesson |
 
 ## Selection Rules
 

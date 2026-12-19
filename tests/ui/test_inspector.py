@@ -3743,7 +3743,8 @@ def test_fft_time_defaults_match_requested_screenshot(qtbot):
     assert params['db_reference'] == 1.0
     assert params['x_auto'] is True
     assert params['y_auto'] is True
-    assert params['z_auto'] is False
+    assert ctx.chk_z_auto.isChecked()
+    assert params['z_auto'] is True
     assert params['z_floor'] == -70.0
     assert params['z_ceiling'] == -20.0
     assert params['cmap'] == DEFAULT_HEATMAP_CMAP
@@ -4983,10 +4984,10 @@ def test_order_contextual_has_axis_settings_group(qtbot):
     ):
         assert hasattr(oc, name), f'missing {name}'
 
-    # Defaults: x/y auto on, z auto off with the requested first-open range.
+    # All axes start in auto mode. Keep the manual bounds available.
     assert oc.chk_x_auto.isChecked()
     assert oc.chk_y_auto.isChecked()
-    assert not oc.chk_z_auto.isChecked()
+    assert oc.chk_z_auto.isChecked()
     assert oc.spin_z_floor.value() == -50.0
     assert oc.spin_z_ceiling.value() == -10.0
     assert oc.combo_amp_unit.currentText() == 'dB'
@@ -5008,7 +5009,7 @@ def test_order_contextual_defaults_match_requested_screenshot(qtbot):
     assert p['samples_per_rev'] == 256
     assert p['x_auto'] is True
     assert p['y_auto'] is True
-    assert p['z_auto'] is False
+    assert p['z_auto'] is True
     assert p['z_floor'] == -50.0
     assert p['z_ceiling'] == -10.0
 
@@ -5075,7 +5076,7 @@ def test_order_contextual_unit_toggle_forces_z_auto(qtbot):
     oc = OrderContextual()
     qtbot.addWidget(oc)
 
-    # Default: z_auto off, dB unit
+    # Start with a manual dB range.
     oc.chk_z_auto.setChecked(False)
     assert not oc.chk_z_auto.isChecked()
     oc.combo_amp_unit.setCurrentText('Linear')
@@ -5547,6 +5548,7 @@ def test_axis_initial_manual_row_keeps_width_after_auto_round_trip(qtbot):
     from mf4_analyzer.ui.inspector_sections import OrderContextual
     oc = OrderContextual()
     qtbot.addWidget(oc)
+    oc.chk_z_auto.setChecked(False)
     oc.resize(344, 620)
     oc.show()
     try:

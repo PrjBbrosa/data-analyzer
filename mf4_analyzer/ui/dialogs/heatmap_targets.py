@@ -3,21 +3,29 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import QRect, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QDialog,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
+    QScrollArea,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from ...ui_kit.dialog_button_defaults import set_unique_default_button
+from ...ui_kit.themes.active import CONTROL_COLORS, SURFACE_COLORS
 from ..widgets.elided_label import ElidedLabel
+from ..widgets.heatmap_selection_preview import SelectionScrollMixin, signal_icon
 
 _KEY_ROLE = Qt.UserRole + 1
 
@@ -50,7 +58,11 @@ class _CheckTable(QTableWidget):
         super().keyPressEvent(event)
 
 
-def _make_table(parent, headers, *, fit_columns=(0,)) -> _CheckTable:
+class _SelectionTable(SelectionScrollMixin, QTableWidget):
+    """Read-only selection snapshot with pixel scrolling."""
+
+
+def _make_table(parent, headers, *, fit_columns=(0,), table_type=_CheckTable) -> QTableWidget:
     """Table whose columns always fit the viewport (no horizontal scroll).
 
     ``fit_columns`` hold short values (check box, unit, Fs) and size to their
@@ -59,7 +71,7 @@ def _make_table(parent, headers, *, fit_columns=(0,)) -> _CheckTable:
     columns to content (the T4 draft) pushed the target column out of view
     at common dialog widths.
     """
-    table = _CheckTable(0, len(headers), parent)
+    table = table_type(0, len(headers), parent)
     table.setHorizontalHeaderLabels(headers)
     table.verticalHeader().setVisible(False)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -95,37 +107,168 @@ class SelectionRow:
     fs: str = "—"
     nfft: str = "—"
     reference: str = "—"
+    filtered_out: bool = False
+    target_action: str = ""
+    reference_tooltip: str = ""
+
+
+class _SelectionDelegate(QStyledItemDelegate):
+    """Stack the signal and its source while retaining separate model values."""
+
+    def __init__(self, table, rows):
+        super().__init__(table)
+        self._rows = rows
+
+    def paint(self, painter, option, index):
+        row = self._rows[index.row()]
+        col = index.column()
+        painter.save()
+        rect = option.rect
+        painter.setClipRect(rect)
+        if option.state & QStyle.State_Selected:
+            painter.fillRect(rect, QColor(SURFACE_COLORS["SURFACE_SELECTED_BG"]))
+        painter.setPen(QColor(SURFACE_COLORS["SURFACE_ROW_DIVIDER"]))
+        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+        text = rect.adjusted(8, 0, -8, 0)
+        font = QFont(option.font)
+        caption = QFont(font)
+        caption.setPixelSize(12)
+        secondary = row.source if col == 1 else row.target_action if col == 2 else ""
+        if secondary:
+            text.setHeight(rect.height() // 2)
+            text.translate(0, 5)
+        if col == 1:
+            icon_rect = QRect(text.left(), text.center().y() - 8, 16, 16)
+            index.data(Qt.DecorationRole).paint(painter, icon_rect)
+            text.adjust(24, 0, 0, 0)
+            font.setWeight(QFont.DemiBold)
+        if secondary:
+            painter.setFont(caption)
+            painter.setPen(QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"] if col == 1
+                                  else CONTROL_COLORS["CONTROL_ACCENT_INK"]))
+            sub = text.translated(0, rect.height() // 2 - 10)
+            painter.drawText(sub, Qt.AlignVCenter | Qt.AlignLeft,
+                             painter.fontMetrics().elidedText(secondary, Qt.ElideMiddle, sub.width()))
+        if col == 1 and row.filtered_out:
+            painter.setFont(caption)
+            width = painter.fontMetrics().horizontalAdvance("筛选外") + 10
+            badge = QRect(text.right() - width, text.center().y() - 10, width, 20)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(SURFACE_COLORS["SURFACE_WARNING_BG"]))
+            painter.drawRoundedRect(badge, 4, 4)
+            painter.setPen(QColor(SURFACE_COLORS["SURFACE_WARNING_TEXT"]))
+            painter.drawText(badge, Qt.AlignCenter, "筛选外")
+            text.adjust(0, 0, -width - 5, 0)
+        painter.setFont(font)
+        painter.setPen(QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"]))
+        align = Qt.AlignLeft if col < 3 else Qt.AlignRight
+        painter.drawText(text, Qt.AlignVCenter | align,
+                         painter.fontMetrics().elidedText(index.data(), Qt.ElideMiddle, text.width()))
+        painter.restore()
 
 
 class HeatmapSelectionDialog(QDialog):
     """A read-only snapshot of the tree selection, without a second picker."""
 
-    def __init__(self, parent, rows, notes):
+    def __init__(self, parent, rows, notes, *, initial_row=None, count=None,
+                 hidden_count=0, action_text=""):
         super().__init__(parent)
+        self.setObjectName("heatmapSelectionDialog")
         self.setWindowTitle("勾选通道详情")
         root = QVBoxLayout(self)
-        root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(8)
-        for note in notes:
-            root.addWidget(ElidedLabel(note, self))
-        self.table = _make_table(
-            self, ["来源", "通道", "目标 View", "单位", "采样率", "NFFT", "dB 参考"],
-            fit_columns=(),
-        )
-        self.table.setObjectName("heatmapDialogTable")
-        self.table.setAccessibleName("勾选通道与计算参数")
-        self.table.setRowCount(len(rows))
-        for idx, row in enumerate(rows):
-            self.table.setItem(idx, 0, _text_item(row.source, row.source_tooltip))
-            for col, value in enumerate(
-                (row.signal, row.target, row.unit, row.fs, row.nfft, row.reference), 1,
-            ):
-                self.table.setItem(idx, col, _text_item(value))
+        root.setContentsMargins(20, 16, 20, 14)
+        root.setSpacing(10)
+        heading = QHBoxLayout()
+        for name, text in (("Title", "已选通道"),
+                           ("Count", str(len(rows) if count is None else count)),
+                           ("Filtered", f"筛选外 {hidden_count}" if hidden_count else "")):
+            if text:
+                label = QLabel(text, self)
+                label.setObjectName("heatmapSnapshot" + name)
+                heading.addWidget(label)
+        heading.addStretch(1)
+        root.addLayout(heading)
+        context = [note for note in notes if note and note != action_text]
+        if context:
+            root.addWidget(self._context(context))
+        if action_text:
+            action = ElidedLabel(action_text, self)
+            action.setObjectName("heatmapSelectionAction")
+            root.addWidget(action)
+        self.table = self._build_table(rows)
         root.addWidget(self.table, 1)
+        footer = QHBoxLayout()
+        hint = QLabel("在左侧通道树修改勾选。", self)
+        hint.setObjectName("heatmapSelectionNote")
+        footer.addWidget(hint, 1)
         close = QPushButton("关闭", self)
         close.clicked.connect(self.accept)
-        root.addWidget(close, 0, Qt.AlignRight)
-        self.resize(900, 380)
+        footer.addWidget(close)
+        root.addLayout(footer)
+        self.setMinimumWidth(720)
+        self.ensurePolished()
+        chrome = root.sizeHint().height() - self.table.sizeHint().height()
+        header = self.table.horizontalHeader().sizeHint().height()
+        self.resize(860, chrome + header + min(len(rows), 5) * self.table.rowHeight(0))
+        if initial_row is not None and 0 <= initial_row < len(rows):
+            self.table.setCurrentCell(initial_row, 1)
+
+    def _context(self, notes):
+        # Several channels can report range issues. Keep all messages available
+        # without pushing the table and Close button below the screen.
+        area = QScrollArea(self)
+        area.setFrameShape(QFrame.NoFrame)
+        area.setObjectName("heatmapSelectionContext")
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        content = QWidget(area)
+        content.setObjectName("heatmapSelectionMessages")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        for note in notes:
+            line = ElidedLabel(note, content)
+            line.setObjectName("heatmapSelectionNote")
+            line.setFixedHeight(20)
+            layout.addWidget(line)
+        area.setWidget(content)
+        area.setFixedHeight(20 * min(len(notes), 3))
+        return area
+
+    def _build_table(self, rows):
+        table = _make_table(
+            self, ["来源", "通道 / 来源", "目标 View", "单位", "采样率", "NFFT", "dB 参考"],
+            fit_columns=(), table_type=_SelectionTable,
+        )
+        table.setObjectName("heatmapSelectionTable")
+        table.setAccessibleName("勾选通道与计算参数")
+        table.setShowGrid(False)
+        table.setFrameShape(QFrame.NoFrame)
+        table.setItemDelegate(_SelectionDelegate(table, rows))
+        table.setColumnHidden(0, True)
+        table.verticalHeader().setDefaultSectionSize(58)
+        table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        table.setMinimumHeight(100)
+        header = table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for col, width in enumerate((68, 110, 92, 136), 3):
+            header.setSectionResizeMode(col, QHeaderView.Fixed)
+            header.resizeSection(col, width)
+            table.horizontalHeaderItem(col).setTextAlignment(Qt.AlignVCenter | Qt.AlignRight)
+        table.setRowCount(len(rows))
+        for idx, row in enumerate(rows):
+            table.setItem(idx, 0, _text_item(row.source, row.source_tooltip))
+            tip = f"{row.signal}\n{row.source_tooltip}" + ("\n筛选外" if row.filtered_out else "")
+            signal = _text_item(row.signal, tip)
+            signal.setIcon(signal_icon(idx))
+            signal.setData(Qt.AccessibleTextRole, tip)
+            table.setItem(idx, 1, signal)
+            table.setItem(idx, 2, _text_item(row.target, f"{row.target}\n{row.target_action}".strip()))
+            for col, value in enumerate((row.unit, row.fs, row.nfft), 3):
+                table.setItem(idx, col, _text_item(value))
+            table.setItem(idx, 6, _text_item(row.reference, row.reference_tooltip or row.reference))
+        return table
 
 
 class HeatmapExistingTargetsDialog(QDialog):
