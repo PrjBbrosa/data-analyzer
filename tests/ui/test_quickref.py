@@ -393,8 +393,8 @@ def test_quickref_fft_preview_row_matches_overlay_contract():
     assert "平移" in (row.sub or "")
     assert "设左轴" in (row.sub or "")
     assert "单通道" in (row.sub or "")
-    assert "只查看" in (row.sub or "")
-    assert "不改计算范围" in (row.sub or "")
+    assert "全时段" in row.sub and "只查看" in row.sub
+    assert "指定范围" in row.sub and "起止时间" in row.sub
     assert "勾选" not in (row.sub or "")
 
 

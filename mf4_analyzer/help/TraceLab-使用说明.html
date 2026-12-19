@@ -628,7 +628,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "看频率",
       "kicker": "FFT · RANGE & RESOLUTION",
       "title": "FFT 的<c>选段与分辨率</c>",
-      "foot": "图上缩放只查看 · 点计算后才按设置执行",
+      "foot": "先选指定范围，再在下方预览中选段 · 点计算后生效",
       "blocks": [
         {
           "type": "cards",
@@ -641,9 +641,9 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
             },
             {
               "no": "时间预览",
-              "h": "查看范围 ≠ 计算范围",
+              "h": "在下方预览中选段",
               "accent": "teal",
-              "p": "FFT 上方的时间预览可拖动、缩放，但这些操作<b>只查看</b>，不会改计算范围。需要分析局部时，请填写指定范围。"
+              "p": "全时段下只查看。选<b>指定范围</b>后，在下方原始曲线上水平拖动、缩放时间轴或框选，起止时间会同步更新。"
             },
             {
               "no": "FFT 点数",
@@ -831,8 +831,8 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
                   "v": "时域 / 频谱 / 频响图上固定当前读数；Board 与标注里仍是画笔"
                 },
                 {
-                  "k": "FFT 预览拖选",
-                  "v": "时间预览上拖动只查看，不改计算范围"
+                  "k": "FFT 预览选段",
+                  "v": "指定范围下，缩放预览时间轴可调整起止时间"
                 }
               ]
             }

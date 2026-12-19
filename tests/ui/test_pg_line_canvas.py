@@ -701,11 +701,42 @@ def test_time_preview_manual_range_emits_analysis_window(canvas, qapp):
     assert emitted[-1] == pytest.approx((0.2, 0.6), abs=1e-6)
 
 
+def test_time_preview_emits_only_changed_manual_x_in_seconds(canvas):
+    from PyQt5.QtCore import QRectF
+
+    canvas.plot_time_preview([_entry(), _entry("other")])
+    vb = canvas._plot_time.vb
+    emitted = []
+    canvas.time_preview_range_changed.connect(lambda lo, hi: emitted.append((lo, hi)))
+    vb.setYRange(-1, 1, padding=0)
+    vb.sigRangeChangedManually.emit(vb.state["mouseEnabled"])
+    for view_box, modifiers in ((canvas._plot_amp.vb, Qt.ControlModifier),
+                                (vb, Qt.ShiftModifier)):
+        canvas._handle_wheel_dispatch(
+            delta=120, modifiers=modifiers, x_pos=0.5, y_pos=0, view_box=view_box,
+        )
+    assert not emitted
+    vb.showAxRect(QRectF(0.2, -0.4, 0.5, 0.8), padding=0)
+    assert emitted == [pytest.approx((0.2, 0.7))]
+    vb.sigRangeChangedManually.emit(vb.state["mouseEnabled"])
+    canvas.reset_view_to_data_extents()
+    canvas._time_overlay_vbs[0].sigRangeChangedManually.emit([False, True])
+    assert len(emitted) == 1
+
+    canvas._set_plot_log_mode(canvas._plot_time, True, False)
+    vb.setXRange(-2, -1, padding=0)
+    vb.sigRangeChangedManually.emit(vb.state["mouseEnabled"])
+    assert emitted[-1] == pytest.approx((0.01, 0.1))
+    canvas.full_reset()
+    vb.sigRangeChangedManually.emit(vb.state["mouseEnabled"])
+    assert len(emitted) == 2
+
+
 def test_time_preview_has_no_region_selector(canvas):
     """The left-drag box-select region was removed (it collided with pan):
     the time-preview viewbox is now a plain pan/zoom ViewBox and the canvas
-    exposes no region API. The FFT window now comes from the VISIBLE x-range
-    (see test_time_preview_manual_range_emits_analysis_window)."""
+    exposes no region API. The focused Inspector decides whether a manual
+    change to the visible X range updates the next FFT request."""
     from mf4_analyzer.ui.pg_canvas.viewbox import _ModifierWheelViewBox
     assert isinstance(canvas._plot_time.vb, _ModifierWheelViewBox)
     for attr in ('select_time_region', 'clear_time_region', '_time_region'):

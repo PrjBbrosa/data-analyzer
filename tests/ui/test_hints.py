@@ -587,8 +587,8 @@ def test_fft_preview_hints_match_overlay_wheel_contract():
     assert "Shift" in wheel and "Ctrl" in wheel
     assert "平移 Y" in hints.flash_tip("fft.preview_source")
     manual = by_id["fft.time_range_manual"].text
-    assert "预览" in manual and "查看" in manual
-    assert "计算" in manual
+    assert "预览" in manual and "指定范围" in manual and "X" in manual
+    assert "起止时间" in manual
     zoom = by_id["analysis.zoom_view_only"]
     assert zoom.modes == frozenset({"fft_time", "order", "frf"})
     assert "缩放" in zoom.text and "查看" in zoom.text

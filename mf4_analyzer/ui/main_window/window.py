@@ -1937,8 +1937,10 @@ class MainWindow(
     def _refresh_fft_time_preview(self, clear_spectrum=True):
         if self.chart_stack.current_mode() != 'fft':
             return
-        page = self.chart_stack.page_fft
-        canvas = page.pane_canvas(page.focused_index())
+        state, idx = self._analysis_range_target("fft")
+        canvas = self._canvas_for_view_pane("fft", state, idx)
+        if canvas is None:
+            return
         entries = self._fft_time_preview_entries()
         plot_preview = getattr(canvas, 'plot_time_preview', None)
         if callable(plot_preview):
@@ -2878,18 +2880,32 @@ class MainWindow(
         return True
 
     def _on_fft_preview_range_changed(self, pane_idx, lo, hi):
-        """FFT time-preview camera only.
-
-        Pan/zoom must not write Inspector start/end or ``pane.time_range``.
-        Reset-to-extents stays on the canvas.
-        """
-        if self.chart_stack.current_mode() != 'fft':
-            return False
-        page = self.chart_stack.page_fft
-        if pane_idx != page.focused_index():
+        """User X gestures refine only an already specified FFT interval."""
+        if (self.chart_stack.current_mode() != "fft" or self._opening_project
+                or self._applying_analysis_view or self._applying_view):
             return False
         if not (np.isfinite(lo) and np.isfinite(hi)) or hi <= lo:
             return False
+        state, idx = self._analysis_range_target("fft")
+        if pane_idx != idx:
+            return False
+        canvas = self._canvas_for_view_pane("fft", state, idx)
+        # Peer and host can both be pane 0. Ignore other or retired canvases.
+        sender = self.sender()
+        if canvas is None or (sender is not None and sender is not canvas):
+            return False
+        top = self.inspector.top
+        current = state.panes[idx].time_range
+        if (current is None or not top.range_enabled() or current == (lo, hi)
+                or not canvas.has_time_preview()):
+            return True
+        # Keep both unfinished text and invalid edits already flushed on blur.
+        query = top.query_range_edit()
+        draft = self._analysis_context.time_range.draft_for("fft", state.view_id, idx)
+        if query.status != query.UNCHANGED or (draft is not None and not draft.valid):
+            return False
+        self._apply_user_range_commit((lo, hi))
+        self._project_dirty.mark_user_mutation()
         return True
 
     def _on_user_range_committed(self, lo, hi):

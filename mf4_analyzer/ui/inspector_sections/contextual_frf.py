@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,7 +27,6 @@ from ...signal.analysis_defaults import (
 from ...ui_kit.control_style import CONTROL_HEIGHTS
 from ...ui_kit.icons import Icons
 from ...ui_kit.motion import POLICY_LIGHT
-from ..plot_helpers import _middle_ellipsis
 from ..widgets.pill_switch import PillSwitch
 from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
@@ -107,27 +106,42 @@ def _install_combo_tooltips(combo: QComboBox, item_tooltips) -> None:
     sync(combo.currentIndex())
 
 
-# Display budget of the names in the output row, in half-width characters:
-# about one line of the Inspector's field column.
-_OUTPUTS_SUMMARY_BUDGET = 30
+class _OutputSummary(QLabel):
+    """Keep the count readable within the same row as the single-output combo."""
 
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._names = ()
+        self.setTextFormat(Qt.PlainText)
 
-def _outputs_summary(names) -> str:
-    """Leading names that fit the row, then the count; the tooltip has all.
+    def set_names(self, names):
+        self._names = tuple(" ".join(name.splitlines()) for name in names)
+        self._fit_text()
 
-    Listing eight names outgrew the card, which clipped the count and the
-    time controls below it.
-    """
-    def width(text):
-        return sum(1 if ord(char) < 0x2E80 else 2 for char in text)
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_text()
 
-    shown = [_middle_ellipsis(str(names[0]), 24)]
-    for name in names[1:]:
-        if width("、".join((*shown, str(name)))) > _OUTPUTS_SUMMARY_BUDGET:
-            break
-        shown.append(str(name))
-    rest = " 等" if len(shown) < len(names) else ""
-    return f"{'、'.join(shown)}{rest}  · 已选 {len(names)}"
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() in (QEvent.FontChange, QEvent.StyleChange):
+            self._fit_text()
+
+    def _fit_text(self):
+        if not self._names:
+            return
+        metrics = self.fontMetrics()
+        width = self.contentsRect().width()
+        count = f"已选 {len(self._names)}"
+        suffix = "  · " + count
+        names = "、".join(self._names)
+        if metrics.horizontalAdvance(names + suffix) > width:
+            suffix = " 等" + suffix
+            available = max(0, width - metrics.horizontalAdvance(suffix))
+            names = metrics.elidedText(self._names[0], Qt.ElideMiddle, available)
+        summary = names + suffix if names else count
+        if summary != self.text():
+            self.setText(summary)
 
 
 class FrfContextual(QWidget):
@@ -192,12 +206,8 @@ class FrfContextual(QWidget):
         mapping_layout.addWidget(self._output_row)
         # Multi-output summary replaces the single combo while 2+ outputs
         # are selected: names in selection order plus the count.
-        self.lbl_outputs = QLabel("", mapping_card)
+        self.lbl_outputs = _OutputSummary(mapping_card)
         self.lbl_outputs.setObjectName("frfOutputsSummary")
-        self.lbl_outputs.setTextFormat(Qt.PlainText)
-        self.lbl_outputs.setWordWrap(True)
-        self.lbl_outputs.setMinimumWidth(0)
-        self.lbl_outputs.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self._outputs_row = self._make_signal_row(
             mapping_card, "输出 y", "frfOutputs", self.lbl_outputs,
         )
@@ -825,14 +835,15 @@ class FrfContextual(QWidget):
 
     def _sync_output_mode(self) -> None:
         multi = self.is_multi_output()
-        self._output_row.setVisible(not multi)
-        self._outputs_row.setVisible(multi)
         if multi:
             names = [self._signal_name(key) for key in self._outputs]
-            self.lbl_outputs.setText(_outputs_summary(names))
+            self._outputs_row.setMinimumHeight(self.combo_output.sizeHint().height())
+            self.lbl_outputs.set_names(names)
             self.lbl_outputs.setToolTip("\n".join(
                 f"{index + 1}. {key[1]}  ({key[0]})" for index, key in enumerate(self._outputs)
             ))
+        self._output_row.setVisible(not multi)
+        self._outputs_row.setVisible(multi)
         self.btn_swap.setEnabled(not multi)
         self.btn_swap.setToolTip(_FRF_TOOLTIPS["swap_multi" if multi else "swap"])
         count = len(self._outputs) if multi else 0

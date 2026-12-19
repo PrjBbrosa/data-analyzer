@@ -1179,6 +1179,8 @@ class AnalysisMixin:
         if canvas is None:
             return
         self._bind_analysis_range_adapter(canvas, section, pane_idx)
+        if section == "fft":
+            self._connect_fft_preview_range_signal(canvas, pane_idx)
         if getattr(canvas, "_comparison_peer_wired", False):
             return
         connect = getattr(self.chart_stack, "_connect_analysis_card_signals", None)
@@ -1861,9 +1863,7 @@ class AnalysisMixin:
         signal = getattr(canvas, 'time_preview_range_changed', None)
         if signal is None or getattr(canvas, '_fft_preview_range_wired', False):
             return
-        signal.connect(
-            lambda lo, hi, idx=pane_idx: self._on_fft_preview_range_changed(
-                idx, lo, hi))
+        signal.connect(partial(self._on_fft_preview_range_changed, pane_idx))
         canvas._fft_preview_range_wired = True
 
     # -- view-switch pipeline (capture → switch → apply → render) -------

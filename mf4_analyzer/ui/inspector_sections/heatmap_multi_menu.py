@@ -5,12 +5,12 @@ from math import isfinite
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton, QSizePolicy, QStackedLayout,
+    QHBoxLayout, QLabel, QPushButton, QSizePolicy,
 )
 
 from ..widgets.elided_label import ElidedLabel
 from ..widgets.heatmap_selection_preview import HeatmapSelectionPreview, SelectionTitle
-from ._helpers import _make_group_header
+from ._helpers import _make_group_header, _stacked_field
 
 _EMPTY_SELECTION = "请在左侧勾选通道"
 
@@ -73,12 +73,11 @@ class HeatmapSelectionMixin:
         dialog.open()
 
     def _heatmap_fs_field(self, field):
-        self._fs_stack = QStackedLayout()
-        self._fs_stack.addWidget(field)
         self.pending_fs_label = QLabel(self)
         self.pending_fs_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self._fs_stack.addWidget(self.pending_fs_label)
-        return self._fs_stack
+        host = _stacked_field(field, self.pending_fs_label)
+        self._fs_stack = host.layout()
+        return host
 
     def set_pending_preview(self, count, fs, nfft):
         """Overlay pending metadata without sampling, changing Fs or emitting edits."""

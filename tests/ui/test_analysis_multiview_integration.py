@@ -344,43 +344,110 @@ def test_fft_mode_channel_selection_previews_time_before_compute(two_file_win, q
 
 
 def test_fft_time_preview_drag_updates_analysis_time_range(two_file_win, qapp):
-    """Preview pan/zoom is a camera change only: no draft, no enabled rewrite."""
+    """A drag updates the armed pane synchronously without replacing its curves."""
     win = two_file_win
     win.toolbar._set_mode("fft")
     _check_speed_in_both(win)
     qapp.processEvents()
-
     canvas = win.chart_stack.page_fft.pane_canvas(0)
-    assert len(canvas._time_curves) == 2
     mgr = win.analysis_managers["fft"]
     state = mgr.get(mgr.active)
-    pane_idx = 0
+    pane = state.panes[0]
     top = win.inspector.top
-    top.set_range_from_span(0.10, 0.40)
-    win._capture_analysis_time_range("fft", state, pane_idx=pane_idx)
-    qapp.processEvents()
-    assert state.panes[pane_idx].time_range == pytest.approx((0.10, 0.40), abs=1e-6)
+    top.chk_range.setChecked(True)
+    win.do_fft()
+    assert pane.result_binding is not None and not pane.result_binding.stale
+    curves = list(canvas._time_curves)
+    assert len(curves) == 2
+    vb = canvas._plot_time.vb
+    for span in ((0.2, 0.6), (0.3, 0.7)):
+        vb.setXRange(*span, padding=0)
+        vb.sigRangeChangedManually.emit(vb.state["mouseEnabled"])
+        assert top.range_enabled()
+        assert top.range_values() == pytest.approx(span)
+        assert pane.time_range == pytest.approx(span)
+        assert pane.result_binding.stale and canvas._spectrum_stale
+        assert canvas._time_curves == curves
+        assert win._analysis_context.time_range.draft_for(
+            "fft", state.view_id, 0
+        ) is None
 
-    canvas._plot_time.setXRange(0.2, 0.6, padding=0)
-    canvas._plot_time.vb.sigRangeChangedManually.emit(
-        canvas._plot_time.vb.state['mouseEnabled'])
-    qapp.processEvents()
+    win.do_fft()
+    assert pane.result_binding.request.time_range == pytest.approx((0.3, 0.7))
+    assert not pane.result_binding.stale and not canvas._spectrum_stale
 
-    assert top.range_enabled() is True
-    assert top.range_values() == pytest.approx((0.10, 0.40), abs=1e-6)
-    assert state.panes[pane_idx].time_range == pytest.approx((0.10, 0.40), abs=1e-6)
-    assert win._analysis_context.time_range.draft_for(
-        "fft", state.view_id, pane_idx
-    ) is None
 
-    canvas._plot_time.setXRange(0.3, 0.7, padding=0)
-    canvas._plot_time.vb.sigRangeChangedManually.emit(
-        canvas._plot_time.vb.state['mouseEnabled'])
-    qapp.processEvents()
+def test_fft_preview_keeps_out_of_bounds_for_explicit_confirmation(
+    two_file_win, monkeypatch
+):
+    win = two_file_win
+    win.toolbar._set_mode("fft")
+    _check_speed_in_both(win)
+    win.navigator.channels_changed.emit()
+    top = win.inspector.top
+    canvas = win.chart_stack.page_fft.pane_canvas(0)
+    pane = win.analysis_managers["fft"].get(0).panes[0]
+    top.chk_range.setChecked(True)
+    assert pane.time_range is not None and canvas.has_time_preview()
+    asked = []
 
-    assert top.range_enabled() is True
-    assert top.range_values() == pytest.approx((0.10, 0.40), abs=1e-6)
-    assert state.panes[pane_idx].time_range == pytest.approx((0.10, 0.40), abs=1e-6)
+    def cancel(lo, hi, conflicts):
+        asked.append((lo, hi))
+        return "cancel"
+
+    monkeypatch.setattr(win, "_ask_use_local_time_range", cancel)
+    canvas.time_preview_range_changed.emit(-0.1, 0.5)
+    assert not asked
+    assert pane.time_range == top.range_values() == (-0.1, 0.5)
+    revision = win._project_dirty.revision
+    for span in ((-0.1, 0.5), (0.6, 0.6), (0.6, 0.4), (0.1, np.inf)):
+        canvas.time_preview_range_changed.emit(*span)
+    assert win._project_dirty.revision == revision
+    win.do_fft()
+    assert asked == [(-0.1, 0.5)]
+    assert pane.time_range == top.range_values() == (-0.1, 0.5)
+    assert not canvas.has_plotted_result()
+
+
+@pytest.mark.parametrize("compare", [False, True], ids=["split", "peer"])
+def test_fft_preview_wheel_only_commits_focused_canvas(two_file_win, compare):
+    from PyQt5.QtCore import Qt
+
+    win = two_file_win
+    win.toolbar._set_mode("fft")
+    _check_speed_in_both(win)
+    page = win.chart_stack.page_fft
+    mgr = win.analysis_managers["fft"]
+    host = mgr.get(mgr.active)
+    host.panes[0].sources = [(next(iter(win.files)), "speed")]
+    if compare:
+        mgr.new_view(activate=False)
+        peer = mgr.get(1)
+        peer.attached_file_ids = list(win.files)
+        peer.panes[0].sources = [(list(win.files)[1], "speed")]
+        assert win.open_comparison("fft", host.view_id, peer.view_id)
+        assert win.focus_comparison("fft", peer.view_id, 0)
+        target = peer.panes[0]
+        canvas = page.peer_cards()[0].canvas
+    else:
+        win._on_analysis_split("fft", True)
+        target = host.panes[1]
+        target.sources = [(list(win.files)[1], "speed")]
+        page.set_focused_index(1)
+        canvas = page.pane_canvas(1)
+    top = win.inspector.top
+    top.chk_range.setChecked(True)
+    before = target.time_range
+    assert before is not None and canvas.has_time_preview()
+    page.pane_canvas(0).time_preview_range_changed.emit(0.2, 0.6)
+    assert target.time_range == before
+    assert canvas._handle_wheel_dispatch(
+        delta=120, modifiers=Qt.ControlModifier, x_pos=0.5, y_pos=0,
+        view_box=canvas._plot_time.vb,
+    )
+    assert target.time_range != before
+    assert top.range_values() == target.time_range == canvas.get_time_preview_xlim()
+    assert host.panes[0].time_range is None
 
 
 def test_fft_split_same_source_different_time_ranges_have_distinct_cache_keys(

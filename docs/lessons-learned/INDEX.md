@@ -165,7 +165,7 @@ lesson by default.
 | [Fixed-size bytearray headers must use equal-length slice assigns](codex-bytearray-slice-assign-fixed-size.md) | Packing fixed binary headers with `bytearray(N)` and slice assignment. | See lesson |
 | [QSS Combined qproperty Flags Need Quotes](qss-qproperty-combined-flags-need-quotes.md) | Editing `mf4_analyzer/ui_kit/style.qss` (or any app-wide QSS template), | See lesson |
 | [QSS 类型规则接管原生子控件](qss-type-rule-owns-native-subcontrols.md) | 在 `style.qss` 加/改带盒模型属性的裸类型规则、给按钮挂菜单，或控件出现多余字形 / 缺箭头 / 箭头被裁。 | `pytest tests/ui_kit/test_qss_subcontrol_coverage.py tests/ui/test_menu_button_contract.py`；Cocoa `scripts/probe_ui_chrome.py menu-buttons subcontrols` |
-| [FFT Preview Zoom Is View-Only](fft-preview-zoom-no-auto-arm-time-range.md) | Changing FFT time-preview pan/zoom wiring, shared `chk_range` | See lesson |
+| [FFT Preview Only Refines an Armed Range](fft-preview-zoom-no-auto-arm-time-range.md) | Changing FFT time-preview pan/zoom wiring, shared `chk_range` | See lesson |
 | [Confirm Controller Draft Before Compute](analysis-compute-confirm-unchecked-local-range.md) | Wiring analysis compute entry points (`do_fft` / `do_fft_time` / | See lesson |
 | [「全部」按模式分流：时域用已绘时长，分析页回 full](time-range-all-uses-plotted-extent.md) | Changing Inspector「全部」/ `_plotted_time_extent` / analysis-mode framing | See lesson |
 | [ViewState Composite-Key Tables Stay In Sync](codex-viewstate-composite-key-tables-stay-in-sync.md) | Touching `remap_view_fids`, close-file ViewState cleanup, or any | See lesson |
@@ -379,6 +379,7 @@ lesson by default.
 | [对比窗格拆除前解除固定游标绑定](analysis-peer-retire-before-detach.md) | 关闭分析对比、拆除窗格或修改固定游标的定时布局。 | See lesson |
 | [空窗格清除所有可能写回的来源](analysis-empty-pane-preview.md) | 修改频谱来源选择、窗格投射或工程重存。 | See lesson |
 | [离开页面后再返回验证切片画质](slice-quality-roundtrip.md) | 优化时频或阶次切片转场拍图。 | See lesson |
+| [Inspector 要测当前页滚动范围和控件可见区域](inspector-current-page-geometry.md) | 分析面板切页、堆叠字段、长名称摘要或高精度时间输入的布局变化。 | See lesson |
 
 ## Selection Rules
 

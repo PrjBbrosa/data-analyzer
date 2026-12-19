@@ -516,6 +516,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._spectrum_last_refresh_at = 0.0
         self._spectrum_monotonic = monotonic
         self._manual_amp_viewport = None
+        self._manual_time_xlim = None
         self._spectrum_db = False
         self._spectrum_display_revision = 0
         self._prepared_by_identity = {}
@@ -686,13 +687,6 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._collapsed_rail.expand_requested.connect(
             lambda: self._set_bottom_collapsed(False))
         self._plot_amp.vb.sigResized.connect(self._position_collapse_ctrl)
-
-        # Preview pan/zoom emits `_emit_time_preview_range` (via
-        # sigRangeChangedManually) so the inspector start/end spinboxes track
-        # the visible X as a draft. The analysis window is gated by the
-        # shared「使用选定时间范围」checkbox (manual, same as Time-Domain) —
-        # zoom alone does not arm it. There is no separate left-drag region
-        # selector anymore — it collided with pan.
 
         # View-history contract for PgNavigationToolbar (Task C). The toolbar's
         # _snapshot_view/_restore_view walk this map and call pair[0]'s
@@ -1697,13 +1691,14 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         except Exception:
             pass
 
-    def _on_interactive_range_changed(self, plot=None, *_args):
+    def _on_interactive_range_changed(self, plot=None, mouse_enabled=None):
         self._idle_activity.note_pulse()
         self.disable_interactive_quality()
         self.schedule_idle_quality()
         if plot is self._plot_time:
             self._time_y_needs_repin = True
-            self._emit_time_preview_range()
+            if mouse_enabled is None or mouse_enabled[0]:
+                self._emit_time_preview_range()
         elif plot is self._plot_amp:
             self.manual_zoom_changed.emit(True)
             current = self.capture_xy_viewport()
@@ -1806,9 +1801,16 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
     def _emit_time_preview_range(self) -> bool:
         xlim = self.get_time_preview_xlim()
-        if xlim is None:
+        # pyqtgraph also emits manual notifications on Y-gutter drags.
+        if not self._time_curves or xlim is None or xlim == self._manual_time_xlim:
             return False
-        lo, hi = xlim
+        self._manual_time_xlim = xlim
+        try:
+            lo, hi = self._view_limits_as_engineering(self._plot_time, "x", *xlim)
+        except (ValueError, OverflowError):
+            return False
+        if hi <= lo:
+            return False
         self.time_preview_range_changed.emit(lo, hi)
         return True
 
@@ -2060,6 +2062,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
         factor = 0.85 if step > 0 else 1.0 / 0.85
         try:
+            if ctrl and on_time:
+                # Auxiliary Y gutters follow the main time X axis.
+                view_box = self._plot_time.vb
+                self._manual_time_xlim = self.get_time_preview_xlim()
             x_range, y_range = view_box.viewRange()
             if ctrl:
                 lo, hi = x_range
@@ -2503,6 +2509,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # Re-frame Y to the shared graticule after the X reset so the left +
         # aux right axes stay aligned on the same horizontal grid lines.
         self._reframe_time_y_to_grid()
+        self._manual_time_xlim = self.get_time_preview_xlim()
         self.manual_zoom_changed.emit(False)
         self._emit_viewport_intent(action='home')
 
@@ -2517,6 +2524,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         )
         # Re-frame Y to the shared graticule (was per-axis autoRange).
         self._reframe_time_y_to_grid()
+        self._manual_time_xlim = self.get_time_preview_xlim()
 
     def full_reset(self) -> None:
         from ._shared import notify_history_reset
@@ -2550,6 +2558,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._selected_time_entry_idx = None
         self._raw_spectrum_xlim = None
         self._manual_amp_viewport = None
+        self._manual_time_xlim = None
         self._spectrum_db = False
         self._drop_prepared_line_ranges()
         self._spectrum_y_auto = True
@@ -3299,12 +3308,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         aux_vb.setMouseEnabled(x=False, y=True)
         aux_vb.setZValue(-10000)
         aux_vb.enableAutoRange(axis=pg.ViewBox.YAxis, enable=True)
-        try:
-            aux_vb.sigRangeChangedManually.connect(
-                lambda *_args: self._on_interactive_range_changed(
-                    self._plot_time))
-        except Exception:
-            pass
+        aux_vb.sigRangeChangedManually.connect(
+            partial(self._on_interactive_range_changed, self._plot_time))
         self._time_overlay_vbs.append(aux_vb)
         self._time_overlay_axes.append(axis)
         return aux_vb
@@ -3668,6 +3673,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             except Exception:
                 pass
         self._time_curves.clear()
+        self._manual_time_xlim = None
         # New curve set → re-seed BOTH AA hysteresis legs against their OFF
         # budgets so a fresh overlay is judged on its own drawn-point sum and
         # its own ink, not on the previous selection's dead-band decision.
@@ -3771,6 +3777,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # before the single geometry settlement so a custom title occupies its
         # row in that same pass.
         self._reapply_user_appearances()
+        self._manual_time_xlim = self.get_time_preview_xlim()
         self._apply_time_preview_emphasis()
         self.layout_geometry_changed.emit()
         # Curves were built AA-off provisionally; their real drawn-point sum
@@ -5393,6 +5400,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if obj is viewport and event is not None:
             if event.type() == QEvent.MouseButtonPress:
                 self._manual_amp_viewport = self.capture_xy_viewport()
+                self._manual_time_xlim = self.get_time_preview_xlim()
             self._note_idle_quality_event(event)
             if event.type() in (QEvent.FocusOut, QEvent.WindowDeactivate, QEvent.Hide):
                 self._preview_wheel.reset()

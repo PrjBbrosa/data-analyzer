@@ -4660,10 +4660,10 @@ def test_main_window_fft_preview_path_does_not_auto_check(qapp, qtbot):
     assert time_range_choice(top).currentIndex() == 0
 
 
-def test_fft_preview_zoom_does_not_update_pane_time_range_when_checked(
+def test_empty_fft_preview_cannot_update_armed_time_range(
     qapp, qtbot
 ):
-    """Armed compute range stays put when the FFT time preview pans/zooms."""
+    """An empty pane has no physical time axis to commit."""
     from mf4_analyzer.ui.main_window import MainWindow
     from tests.ui.test_time_range_segment_control import time_range_choice
 

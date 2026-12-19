@@ -1019,7 +1019,7 @@ _HINTS = (
     ),
     Hint(
         id="fft.time_range_manual",
-        text="预览缩放只查看，不改计算范围",
+        text="指定范围下，缩放预览 X 轴同步起止时间",
         surface="context",
         tier="A",
         modes=frozenset({"fft"}),

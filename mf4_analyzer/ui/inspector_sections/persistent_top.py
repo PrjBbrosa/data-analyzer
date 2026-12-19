@@ -3,7 +3,7 @@ from functools import partial
 import math
 
 from PyQt5.QtCore import QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPalette, QValidator
+from PyQt5.QtGui import QColor, QPainter, QPalette, QValidator
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPushButton,
     QSizePolicy,
     QSpinBox,
@@ -44,6 +45,45 @@ from ._helpers import (
 from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
 from ...ui_kit.themes.active import WORKSPACE_COLORS
 from ...ui_kit.theme_paint import set_themed_style
+
+
+class _TimeEndpointEdit(QLineEdit):
+    """Elide only the unfocused painting. Edits and copies use the original text."""
+
+    def _compact_text(self):
+        spin = self.parentWidget()
+        metrics = self.fontMetrics()
+        available = max(0, self.contentsRect().width() - 4 - metrics.horizontalAdvance(spin.suffix()))
+        short = metrics.elidedText(spin.cleanText(), Qt.ElideRight, available)
+        if "." in short and any(c in "123456789" for c in short):
+            return short
+        # An elided integer or a prefix of only zeros hides the magnitude.
+        value = spin.value()
+        for places in (2, 1, 0):
+            coefficient, exponent = f"{value:.{places}e}".split("e")
+            compact = f"{coefficient}e{int(exponent)}"
+            if float(compact) != value:
+                compact = "≈" + compact
+            if metrics.horizontalAdvance(compact) <= available:
+                return compact
+        return "…"
+
+    def paintEvent(self, event):
+        spin = self.parentWidget()
+        text = self.text()
+        suffix = spin.suffix()
+        metrics = self.fontMetrics()
+        rect = self.contentsRect().adjusted(2, 0, -2, 0)
+        if (self.hasFocus() or self.hasSelectedText()
+                or metrics.horizontalAdvance(text) <= rect.width()
+                or text != spin.textFromValue(spin.value()) + suffix):
+            super().paintEvent(event)
+            return
+        short = self._compact_text()
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(QPalette.Text))
+        painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, short + suffix)
+        painter.end()
 
 
 class RangeEditQuery:
@@ -302,6 +342,11 @@ class PersistentTop(QWidget):
         self._range_row_host = _pair_field(
             self.spin_start, "– 结束", self.spin_end,
         )
+        # Long fractional bounds inflate QDoubleSpinBox.minimumSizeHint().
+        # Share the remaining column equally without displacing the start label.
+        for spin in (self.spin_start, self.spin_end):
+            spin.setLineEdit(_TimeEndpointEdit(spin))
+            spin.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         fl.addRow("开始:", self._range_row_host)
         self._range_status_host = QWidget()
         self._range_status_host.setAutoFillBackground(False)

@@ -1,0 +1,143 @@
+"""Measure the embedded time controls in the narrow production Inspector."""
+import pytest
+from PyQt5.QtCore import QPoint
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import QLabel
+
+from mf4_analyzer.ui.inspector import Inspector
+from mf4_analyzer.ui_kit import load_stylesheet
+
+
+@pytest.fixture
+def panel(qapp, qtbot):
+    old_sheet = qapp.styleSheet()
+    load_stylesheet(qapp)
+    try:
+        inspector = Inspector()
+        qtbot.addWidget(inspector)
+        inspector.resize(288, 780)
+        inspector.show()
+        qtbot.waitExposed(inspector)
+        inspector.top.set_range_limits(0, 95.54797681)
+        inspector.top.set_range_values(0.011594889, 38.8819634)
+        yield inspector
+    finally:
+        qapp.setStyleSheet(old_sheet)
+
+
+def _check_rows(top):
+    for control in (top.choice_range, top.spin_start, top.spin_end):
+        host = control.parentWidget()
+        assert control.height() >= control.sizeHint().height()
+        assert host.rect().contains(control.geometry())
+        assert top.range_group().rect().contains(host.geometry())
+
+
+def test_frf_multiple_outputs_keep_count_and_time_rows_in_place(panel, qapp):
+    ctx = panel.frf_ctx
+    panel.set_mode("frf")
+    panel.set_analysis_target("frf", "View 1", 0)
+    names = [
+        "input", "X", "Y", "Rte_MotPlan_ActMotorTorqEst_gdf32",
+        *(f"Motor_Housing_Acceleration_{i}" for i in range(7)),
+    ]
+    keys = [("file", n) for n in names]
+    ctx.set_channel_candidates(list(zip(names, keys)), input_source=keys[0])
+    ctx.set_channel_meta({key: ("file", "Nm") for key in keys})
+    positions = []
+    for outputs in (keys[1:2], keys[1:3], keys[3:5], keys[3:], keys[1:2]):
+        ctx.set_output_sources(outputs)
+        qapp.processEvents()
+        panel.grab()
+        if len(outputs) > 1:
+            summary = ctx.lbl_outputs
+            assert f"已选 {len(outputs)}" in summary.text()
+            width = summary.fontMetrics().horizontalAdvance(summary.text())
+            assert width <= summary.contentsRect().width()
+            indices = [summary.toolTip().index(key[1]) for key in outputs]
+            assert indices == sorted(indices)
+        for button in (ctx.btn_outputs, ctx.btn_swap):
+            assert button.height() >= button.sizeHint().height()
+        _check_rows(panel.top)
+        positions.append(panel.top.choice_range.mapTo(ctx, QPoint()).y())
+    assert max(positions) - min(positions) <= 1
+
+
+def test_range_labels_survive_long_limits_and_section_changes(panel, qapp):
+    top = panel.top
+    top.set_range_limits(-123.123456789012, 95.54797681)
+    bounds = (-0.011594889123456, 38.88196341234567)
+    top.set_range_values(*bounds)
+    for mode in ("time", "fft", "fft_time", "order", "frf", "time"):
+        panel.set_mode(mode)
+        qapp.processEvents()
+        panel.grab()
+        _check_rows(top)
+        row = top._range_row_host
+        start = top._range_form.labelForField(row)
+        end = row.findChild(QLabel)
+        for label in (start, end):
+            assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+        assert start.geometry().right() < row.x()
+        assert top.spin_start.geometry().right() < end.x()
+        assert end.geometry().right() < top.spin_end.x()
+        assert top.spin_start.width() == top.spin_end.width()
+        assert top.choice_range.mapTo(top.range_group(), QPoint()).x() == row.x()
+        assert panel._scroll.horizontalScrollBar().maximum() == 0
+        assert top.range_values() == bounds
+        assert top.query_range_edit().status == "unchanged"
+        for spin, value in zip((top.spin_start, top.spin_end), bounds):
+            assert repr(value) in spin.toolTip()
+            assert spin.isReadOnly()
+
+
+def test_preselected_long_outputs_fit_on_first_show(panel, qapp):
+    ctx = panel.frf_ctx
+    names = ["转向器电机转矩传感器" * 6, "Rte_Y"]
+    ctx.set_output_sources([("file", name) for name in names])
+    panel.set_mode("frf")
+    panel.grab()
+    summary = ctx.lbl_outputs
+    assert "已选 2" in summary.text()
+    assert summary.fontMetrics().horizontalAdvance(summary.text()) <= summary.contentsRect().width()
+    _check_rows(panel.top)
+    before = summary.text(), panel.top.range_group().geometry()
+    qapp.processEvents()
+    panel.grab()
+    assert before == (summary.text(), panel.top.range_group().geometry())
+
+
+def test_static_range_keeps_magnitude_and_original_editor_text(panel, qapp):
+    top = panel.top
+    panel.set_mode("frf")
+    bounds = (-0.000000000123, 1234567890.123456)
+    top.set_range_limits(-1, 2e9)
+    top.set_range_values(*bounds)
+    panel.setFocus()
+    qapp.processEvents()
+    for spin, value in zip((top.spin_start, top.spin_end), bounds):
+        edit = spin.lineEdit()
+        original = edit.text()
+        assert original == spin.textFromValue(value) + spin.suffix()
+        preview = edit._compact_text()
+        assert "e" in preview
+        assert float(preview.removeprefix("≈")) == pytest.approx(value, rel=0.25, abs=0)
+        assert edit.fontMetrics().horizontalAdvance(preview + spin.suffix()) <= edit.width()
+        edit.selectAll()
+        panel.grab()
+        assert edit.selectedText() == original
+        edit.copy()
+        assert qapp.clipboard().text() == original
+        edit.deselect()
+    top.set_range_enabled(True)
+    spin = top.spin_start
+    spin.setFocus()
+    qapp.processEvents()
+    spin.selectAll()
+    QTest.keyClicks(spin.lineEdit(), "0.125")
+    assert top.flush_pending_range_edit() == (0.125, bounds[1])
+    edit = spin.lineEdit()
+    edit.setText("-")
+    panel.grab()
+    assert top.query_range_edit().status == "invalid_edit"
+    assert edit.text().startswith("-")

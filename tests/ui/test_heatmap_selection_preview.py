@@ -2,6 +2,7 @@
 import pytest
 from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtGui import QWheelEvent
+from PyQt5.QtWidgets import QLabel
 
 from mf4_analyzer.ui.dialogs.heatmap_targets import HeatmapSelectionDialog, SelectionRow
 from mf4_analyzer.ui.inspector import Inspector
@@ -27,6 +28,42 @@ def _project(ctx, count, *, total=None):
     )
     ctx.set_heatmap_selection("已选通道", rows, "更新当前 View", total or count, True)
     return rows
+
+
+def test_hidden_frf_does_not_stretch_fs_or_outer_scroll(inspector, qapp, qtbot):
+    panel, ctx = inspector
+    mode = panel.current_mode()
+    scroll = panel._scroll
+    bar = scroll.verticalScrollBar()
+    label = next(item for item in ctx.findChildren(QLabel) if item.text() == "Fs:")
+    panel.set_mode("frf")
+    panel.frf_ctx.set_pair_statuses(["Motor_Housing_Acceleration · 计算完成"] * 20)
+    qapp.processEvents()
+    long_page = bar.maximum()
+    panel.set_mode(mode)
+    for count in (1, 3, 8, 1):
+        _project(ctx, count)
+        ctx.set_pending_preview(count if count > 1 else 0, 100, 256)
+        qapp.processEvents()
+        field = ctx.pending_fs_label if count > 1 else ctx.spin_fs
+        assert field.isVisible()
+        max_height = max(ctx.spin_fs.sizeHint().height(), field.sizeHint().height())
+        assert field.sizeHint().height() <= field.height() <= max_height
+        field_y = field.mapTo(ctx, field.rect().center()).y()
+        label_y = label.mapTo(ctx, label.rect().center()).y()
+        assert abs(field_y - label_y) <= 2
+        needed = (ctx.heightForWidth(ctx.width()) if ctx.hasHeightForWidth()
+                  else ctx.sizeHint().height())
+        assert bar.maximum() == max(0, needed - scroll.viewport().height())
+        assert bar.maximum() < long_page
+    collapsed = bar.maximum()
+    ctx._preview_section.set_expanded(True)
+    qtbot.waitUntil(lambda: bar.maximum() > collapsed, timeout=1000)
+    ctx._preview_section.set_expanded(False)
+    qtbot.waitUntil(lambda: bar.maximum() == collapsed, timeout=1000)
+    panel.set_mode("frf")
+    qapp.processEvents()
+    assert bar.maximum() == long_page
 
 
 def test_preview_only_scrolls_beyond_three_rows(inspector, qapp, qtbot):

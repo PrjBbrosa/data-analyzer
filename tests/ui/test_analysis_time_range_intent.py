@@ -943,66 +943,31 @@ def test_apply_none_projects_source_display_range_not_stale_spin(qapp, qtbot):
     ) is None
 
 
-def test_fft_preview_pan_does_not_create_draft_or_change_enabled(qapp, qtbot):
-    import pandas as pd
+def test_fft_preview_protects_manual_edits_and_restore(qapp, qtbot):
+    from tests.ui.test_time_range_analysis_segment import _ready_analysis_section
 
-    from mf4_analyzer.io import FileData
-    from mf4_analyzer.ui.main_window import MainWindow
-
-    win = MainWindow()
-    qtbot.addWidget(win)
-    time = np.linspace(0.0, 2.0, 200)
-    win.files["src"] = FileData(
-        "src.csv",
-        pd.DataFrame({"sig": np.sin(time)}),
-        ["sig"],
-        {},
-        fs=100.0,
-    )
-    win.files["src"].time_array = time
-    win.toolbar._set_mode("fft")
-    mgr = win.analysis_managers["fft"]
-    state = mgr.get(mgr.active)
-    state.panes[0].sources = [("src", "sig")]
+    win, state, pane, _ = _ready_analysis_section(qtbot, "fft")
     top = win.inspector.top
-    top.set_range_from_span(0.2, 0.8)
-    win._capture_analysis_time_range("fft", state, pane_idx=0)
-    assert state.panes[0].time_range == pytest.approx((0.2, 0.8))
-
-    calls = []
-    real = win._analysis_context.time_range.apply_user_edit
-
-    def spy(*args, **kwargs):
-        calls.append((args, kwargs))
-        return real(*args, **kwargs)
-
-    win._analysis_context.time_range.apply_user_edit = spy
-    span_calls = []
-    value_calls = []
-    real_span = top.set_range_from_span
-    real_values = top.set_range_values
-
-    def _span(*args, **kwargs):
-        span_calls.append((args, kwargs))
-        return real_span(*args, **kwargs)
-
-    def _values(*args, **kwargs):
-        value_calls.append((args, kwargs))
-        return real_values(*args, **kwargs)
-
-    top.set_range_from_span = _span
-    top.set_range_values = _values
-    handled = win._on_fft_preview_range_changed(0, 0.4, 1.1)
-    assert handled is True
-    assert calls == []
-    assert span_calls == []
-    assert value_calls == []
-    assert top.range_values() == pytest.approx((0.2, 0.8))
-    assert top.range_enabled() is True
-    assert state.panes[0].time_range == pytest.approx((0.2, 0.8))
-    assert win._analysis_context.time_range.draft_for(
-        "fft", state.view_id, 0
-    ) is None
+    top.chk_range.setChecked(True)
+    canvas = win.chart_stack.page_fft.pane_canvas(0)
+    assert canvas.has_time_preview()
+    before = pane.time_range
+    win._applying_analysis_view = True
+    try:
+        canvas.time_preview_range_changed.emit(0.4, 1.1)
+    finally:
+        win._applying_analysis_view = False
+    assert pane.time_range == before
+    _emit_spin_text_edited(top.spin_start, "0.3")
+    canvas.time_preview_range_changed.emit(0.4, 1.1)
+    assert pane.time_range == before
+    assert top.query_range_edit().span == pytest.approx((0.3, before[1]))
+    _emit_spin_text_edited(top.spin_start, "-")
+    top.flush_pending_range_edit()
+    canvas.time_preview_range_changed.emit(0.5, 1.2)
+    assert pane.time_range == before
+    assert "-" in top.spin_start.lineEdit().text()
+    assert not win._analysis_context.time_range.draft_for("fft", state.view_id, 0).valid
 
 
 def test_pane_switch_projects_incoming_and_keeps_outgoing_draft(qapp, qtbot):

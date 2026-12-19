@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
     QStackedWidget,
     QVBoxLayout,
     QWidget,
+    QWidgetItem,
 )
 
 from .inspector_sections import (
@@ -99,6 +100,22 @@ class _ContextualStack(QStackedWidget):
         current = self.currentWidget()
         height = current.minimumSizeHint().height() if current is not None else 0
         return QSize(0, height)
+
+
+class _ContextualStackItem(QWidgetItem):
+    """Ask only the visible page for its wrapped height.
+
+    QWidgetItem normally asks the widget's layout directly, bypassing
+    QStackedWidget.heightForWidth and counting even the hidden FRF page.
+    """
+
+    def heightForWidth(self, width):  # noqa: N802 - Qt API
+        page = self.widget().currentWidget()
+        if page is None or self.isEmpty():
+            return -1
+        if page.hasHeightForWidth():
+            return page.heightForWidth(width)
+        return page.sizeHint().height()
 
 
 class Inspector(QWidget):
@@ -263,7 +280,7 @@ class Inspector(QWidget):
         ):
             title = context.findChild(QLabel, "inspectorGroupTitle")
             self._analysis_target_titles[section] = (title, title.text())
-        body_lay.addWidget(self.contextual_stack)
+        body_lay.addItem(_ContextualStackItem(self.contextual_stack))
         self.contextual_stack.setVisible(False)
 
         # Do not addStretch here. The host layout already pins this body to
@@ -373,10 +390,8 @@ class Inspector(QWidget):
         open_guide(self._help_guide_name)
 
     def _place_range_group_for_mode(self, mode):
-        # Decouple the shared chk_range checked state per mode BEFORE the
-        # group is reparented, so an FFT time-window drag's force-check does
-        # not leak into Time-Domain (and vice versa). The checkbox INSTANCE is
-        # shared across modes; only its per-mode intent must be restored here.
+        # Restore the mode's own range selection before moving the shared
+        # controls. Specifying an FFT interval must not arm time-domain cropping.
         self.top.checkout_range_for_mode(mode)
         group = self.top.range_group()
         old_layout = self._range_group_owner_layout
