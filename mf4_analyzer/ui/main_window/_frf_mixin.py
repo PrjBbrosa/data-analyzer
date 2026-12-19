@@ -86,6 +86,38 @@ def _assign_single_pair_output(pane, output_source) -> None:
     pane.output_source = key
 
 
+def _frf_applied_outputs(pane) -> tuple:
+    """``(requested, drawn)`` output sets of the applied result, or ``()``."""
+    binding = pane.result_binding
+    if binding is None:
+        return ()
+    return (
+        frozenset(binding.request.output_sources),
+        frozenset((str(key.output_fid), str(key.output_channel)) for key in binding.keys),
+    )
+
+
+def _clear_frf_y_ranges(pane) -> None:
+    """Let the next render fit Y to its curves; X stays as the user left it."""
+    pane.ylims = {}
+    pane.ylim = None
+
+
+def _refit_y_if_outputs_changed(pane, before) -> None:
+    """Drop the saved Y ranges when the applied result shows other outputs.
+
+    A range zoomed for one set of outputs can leave a newly added curve off
+    screen.  A recompute of the same outputs keeps the user's zoom; an output
+    that failed last time and succeeds now counts as new.  ``before`` is empty
+    when nothing was applied yet, e.g. a restored project's saved ranges.
+    """
+    if not before:
+        return
+    requested, drawn = _frf_applied_outputs(pane)
+    if requested != before[0] or drawn - before[1]:
+        _clear_frf_y_ranges(pane)
+
+
 class FrfMixin:
     """Collect pair intent, validate real timebases, dispatch, and render FRF."""
 
@@ -542,12 +574,24 @@ class FrfMixin:
             return
         _manager, state, _page, pane_idx, pane = self._active_frf_state()
         pane.sources = []
+        before = frozenset(pane.output_sources)
         pane.set_output_sources(tuple(outputs or ()))
+        self._clear_unapplied_frf_y_ranges(pane, before)
         self.inspector.frf_ctx.set_validation_message("")
         self._dirty_frf_pane(state, pane_idx, clear_effective=True)
         apply_range = getattr(self, "_apply_analysis_time_range", None)
         if callable(apply_range):
             apply_range("frf", state)
+
+    @staticmethod
+    def _clear_unapplied_frf_y_ranges(pane, before) -> None:
+        """Restored ranges belong to the saved outputs, not to an edited set.
+
+        With an applied result the old curves stay on screen, so their range
+        is kept until a result with other outputs replaces them.
+        """
+        if pane.result_binding is None and frozenset(pane.output_sources) != before:
+            _clear_frf_y_ranges(pane)
 
     def _capture_frf_canvas_ranges(self, state):
         for pane_idx in range(len(state.panes)):
@@ -558,6 +602,11 @@ class FrfMixin:
             xlim = canvas.get_xlim()
             if xlim is not None:
                 pane.xlim = tuple(float(value) for value in xlim)
+            applied = _frf_applied_outputs(pane)
+            if applied and frozenset(canvas.pair_outputs()) != applied[1]:
+                # The applied result is not drawn yet: these Y ranges still
+                # belong to the previous outputs.
+                continue
             pane.ylims = {
                 name: tuple(float(value) for value in limits)
                 for name, limits in canvas.get_ylims().items()
@@ -663,7 +712,9 @@ class FrfMixin:
         _manager, state, _page, pane_idx, pane = self._active_frf_state()
         pane.sources = []
         pane.input_source = tuple(input_source) if input_source else None
+        before = frozenset(pane.output_sources)
         _assign_single_pair_output(pane, output_source)
+        self._clear_unapplied_frf_y_ranges(pane, before)
         self.inspector.frf_ctx.set_validation_message("")
         self._dirty_frf_pane(state, pane_idx, clear_effective=True)
         apply_range = getattr(self, "_apply_analysis_time_range", None)
@@ -1513,6 +1564,8 @@ class FrfMixin:
         pane = state.panes[pane_idx]
         request = context.get("request_snapshot")
         keys = group.successful_keys()
+        if group.outputs_before is None:
+            group.outputs_before = _frf_applied_outputs(pane)
         if (
             context.get("request_pane") is not pane
             or request is None or not keys
@@ -1520,6 +1573,7 @@ class FrfMixin:
         ):
             self._unpublish_analysis_completion("frf", context)
             return
+        _refit_y_if_outputs_changed(pane, group.outputs_before)
         self._replace_analysis_pane_pins("frf", state.view_id, pane_idx, keys)
         # Each pair keeps its own effective range on its key; the pane-level
         # field describes a single pair only.
@@ -1597,6 +1651,7 @@ class FrfMixin:
         pane = state.panes[pane_idx]
         request = context.get("request_snapshot")
         key = context.get("analysis_key")
+        outputs_before = _frf_applied_outputs(pane)
         if (
             context.get("request_pane") is not pane
             or request is None or key is None
@@ -1604,6 +1659,7 @@ class FrfMixin:
         ):
             self._unpublish_analysis_completion("frf", context)
             return
+        _refit_y_if_outputs_changed(pane, outputs_before)
         self._replace_analysis_pane_pins("frf", state.view_id, pane_idx, (key,))
         pane.effective_time_range = (
             float(result.effective.time_start),

@@ -68,6 +68,9 @@ class FrfPairGroup:
     batch_id: int = 0
     submitted: int = 0
     current: bool = True
+    # What the pane showed before this group's first success; every later pair
+    # of the group is compared with it, not with the group's own partial state.
+    outputs_before: tuple | None = None
 
     @property
     def pairs(self) -> tuple:
