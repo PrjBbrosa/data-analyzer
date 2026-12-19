@@ -784,7 +784,8 @@ class FFTTimeMixin:
         p = first_ctx.get('render_params') or {}
         nfft = p.get('nfft_effective', p.get('nfft'))
         self.statusBar.showMessage(
-            f"正在计算… · NFFT {nfft}" if nfft is not None else "正在计算…"
+            f"正在计算… · NFFT {nfft}" if nfft is not None else "正在计算…",
+            owner="fft_time",
         )
 
     def _finish_fft_time_outcome_feedback(self):
@@ -1588,5 +1589,6 @@ class FFTTimeMixin:
         if done == total and not self._analysis_jobs.is_running('fft_time'):
             self._finish_compute_progress(token=token)
             self._analysis_jobs.clear_progress_token('fft_time')
+            self.statusBar.clearMessage(owner="fft_time")
             self._finish_fft_time_outcome_feedback()
             self._finish_analysis_restore_if_idle()

@@ -4156,6 +4156,23 @@ class AnalysisMixin:
             return False
         return True
 
+    def _end_analysis_session(self):
+        """Retire UI owners before cancelling jobs, which can settle synchronously."""
+        self._heatmap_multi.end_session()
+        jobs = self._analysis_jobs
+        sections = ("fft_time", "order", "frf")
+        for section in sections:
+            self.statusBar.clearMessage(owner=section)
+            token = jobs.clear_progress_token(section)
+            if token is not None:
+                self._finish_compute_progress(token=token)
+        # Revoke request identities first. Closing a project must not publish
+        # the same feedback as a user cancelling a still-current FRF group.
+        self._fft_time_coordinator.invalidate_all()
+        self._frf_coordinator.invalidate_all()
+        for section in sections:
+            jobs.cancel(section)
+
     def _abort_analysis_restore(self):
         """Drop the restore pump so a closing window cannot paint a dead bar."""
         self._analysis_restore_queue = []

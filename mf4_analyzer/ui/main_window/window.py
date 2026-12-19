@@ -249,11 +249,13 @@ class SurfaceStatusBar(QStatusBar):
         # QuickRef bar occupies that side, the gutter crushes into a glyph
         # remnant beside '?'. Keep currentMessage() for callers; never paint.
         self._logical_message = ""
+        self._message_owner = None
         self._message_timer = QTimer(self)
         self._message_timer.setSingleShot(True)
         self._message_timer.timeout.connect(self.clearMessage)
 
-    def showMessage(self, message, timeout=0):  # noqa: N802 - Qt API
+    def showMessage(self, message, timeout=0, *, owner=None):  # noqa: N802 - Qt API
+        self._message_owner = owner
         self._logical_message = str(message or "")
         self._message_timer.stop()
         super().showMessage("", 0)
@@ -263,7 +265,10 @@ class SurfaceStatusBar(QStatusBar):
     def currentMessage(self):  # noqa: N802 - Qt API
         return self._logical_message
 
-    def clearMessage(self):  # noqa: N802 - Qt API
+    def clearMessage(self, *, owner=None):  # noqa: N802 - Qt API
+        if owner is not None and owner != self._message_owner:
+            return
+        self._message_owner = None
         self._message_timer.stop()
         self._logical_message = ""
         super().clearMessage()
@@ -1469,6 +1474,9 @@ class MainWindow(
         )
         self._frf_coordinator.failed.connect(self._on_frf_failed)
         self._frf_coordinator.job_queued.connect(self._on_frf_job_queued)
+        self._analysis_jobs.settled.connect(self._on_frf_job_settled)
+        self._compute_progress.cancel_requested.connect(self._cancel_frf_progress)
+        self._compute_progress.stopped.connect(self._resume_frf_progress, Qt.QueuedConnection)
         self._frf_coordinator.group_finished.connect(self._on_frf_group_finished)
         # File/Save share CommandCoordinator QActions; do not also connect
         # toolbar ``*_requested`` signals to the same slots (would double-fire).

@@ -1167,6 +1167,10 @@ def test_order_job_closure_passes_progress_callback_and_cancel_token(
     assert ctx == {
         "request_snapshot": request,
         "analysis_key": ("order", "f1", "torque"),
+        "input_revisions": (
+            (("f1", "torque"), win._heatmap_multi.input_revision(("f1", "torque"))),
+            (("f1", "rpm"), win._heatmap_multi.input_revision(("f1", "rpm"))),
+        ),
         "pane_idx": 0,
         "pane_token": id(win.analysis_managers["order"].get(0).panes[0]),
         "source": ("f1", "torque"),

@@ -14,10 +14,12 @@ spec S7/S8 and acceptance A5 / A6 (data side) / A8:
 from __future__ import annotations
 
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from PyQt5.QtCore import Qt
 
 import mf4_analyzer.spectrogram_resources as resources
 from mf4_analyzer.ui.analysis_jobs import DeferredAnalysisJob
@@ -321,3 +323,141 @@ def test_adding_an_output_computes_only_the_new_pair(frf_win, qtbot):
     assert submitted == list((H_2F, H_HALF, H_DELAY))
     assert all(k.compute_params_blob != old.compute_params_blob
                for k, old in zip(win.frf_bound_pair_keys(pane), keys))
+
+
+@pytest.fixture
+def pause_frf(monkeypatch):
+    """Hold one real worker while Qt handles cancellation on the GUI thread."""
+    from mf4_analyzer.ui.main_window import _frf_mixin
+
+    compute = _frf_mixin.compute_frf
+    release = Event()
+
+    def pause(call_number):
+        calls = 0
+        started = Event()
+
+        def controlled(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == call_number:
+                started.set()
+                assert release.wait(5)
+            return compute(*args, **kwargs)
+
+        monkeypatch.setattr(_frf_mixin, "compute_frf", controlled)
+        return started, release
+
+    yield pause
+    release.set()
+
+
+def test_progress_cancel_keeps_successes_and_retries_only_unfinished(frf_win, qtbot, pause_frf):
+    win, state = frf_win
+    win.resize(1280, 800)
+    win.show()
+    qtbot.waitExposed(win)
+    pane = _select_group(win, state, GROUP)
+    started, release = pause_frf(2)
+    win.inspector.frf_ctx.btn_compute.click()
+    qtbot.waitUntil(started.is_set)
+    previous = win.frf_bound_pair_keys(pane)
+    assert [key.output_channel for key in previous] == [H_2F[1]]
+    progress = win._compute_progress
+    assert win._analysis_jobs.outstanding("frf") == 2
+    button = progress.cancel_button
+    assert button.isVisible() and button.isEnabled()
+    assert "2/3" in progress.label.toolTip()
+    assert progress.rect().contains(button.geometry())
+    assert progress.bar.geometry().right() < button.geometry().left()
+    qtbot.mouseClick(button, Qt.LeftButton)
+    assert win._analysis_jobs.outstanding("frf") == 0
+    assert win._analysis_jobs.progress_token("frf") is None
+    release.set()
+    _wait_idle(win, qtbot)
+    assert _status(win, state) == {
+        H_2F: ("computed", ""), H_HALF: ("cancelled", "已取消"), H_DELAY: ("cancelled", "已取消"),
+    }
+    assert win.frf_bound_pair_keys(pane) == previous
+    summary, detail = win.chart_stack.page_frf.pane_canvas(0).overlay_status()
+    assert "已完成 1/3" in summary and "2 对已取消" in summary
+    assert "resp_half" in detail and "resp_delay" in detail
+    assert not pane.result_binding.stale
+    assert resources.spectrogram_resources.in_flight_bytes() == 0
+    win.inspector.frf_ctx.btn_compute.click()
+    assert win._analysis_jobs.outstanding("frf") == 2
+    _wait_idle(win, qtbot)
+    assert [phase for phase, _ in _status(win, state).values()] == ["hit", "computed", "computed"]
+
+
+def test_progress_cancel_before_first_success_is_not_a_failure(frf_win, qtbot, monkeypatch):
+    win, state = frf_win
+    pane = _select_group(win, state, GROUP)
+    assert win.do_frf()
+    _wait_idle(win, qtbot)
+    previous = win.frf_bound_pair_keys(pane)
+    notices = []
+    monkeypatch.setattr(win, "toast", lambda text, level: notices.append((text, level)))
+    assert win.do_frf(force=True)
+    win._compute_progress.cancel_button.click()
+    _wait_idle(win, qtbot)
+    assert all(phase == "cancelled" for phase, _ in _status(win, state).values())
+    assert pane.result_binding.stale and win.frf_bound_pair_keys(pane) == previous
+    assert win.chart_stack.page_frf.pane_canvas(0).state() == "cancelled"
+    assert not any(level == "error" for _, level in notices)
+    assert "已取消" in win.statusBar.currentMessage()
+
+
+def test_import_cancel_cannot_cancel_frf_and_releases_slot(frf_win, qtbot, pause_frf):
+    win, state = frf_win
+    _select_group(win, state, GROUP)
+    started, release = pause_frf(1)
+    assert win.do_frf()
+    qtbot.waitUntil(started.is_set)
+    token = object()
+    win._import_progress_token = token
+    win._begin_compute_progress("正在导入", token=token, process_events=False)
+    calls = []
+    win._arm_status_import_cancel(
+        SimpleNamespace(cancel_progress=calls.append), SimpleNamespace(request_id=17),
+    )
+    progress = win._compute_progress
+    progress.show_cancel_action("取消导入", enabled=True)
+    progress.cancel_button.click()
+    assert calls == [17] and win._analysis_jobs.outstanding("frf") == len(GROUP)
+    win._release_import_progress(token)
+    qtbot.waitUntil(lambda: not progress.cancel_button.isHidden())
+    progress.cancel_button.click()
+    release.set()
+    _wait_idle(win, qtbot)
+    assert calls == [17] and all(s == "cancelled" for s, _ in _status(win, state).values())
+
+
+@pytest.mark.parametrize("invalidate_during_press", [False, True])
+def test_progress_cancel_targets_displayed_group_when_focus_moves(
+    frf_win, qtbot, invalidate_during_press,
+):
+    win, state = frf_win
+    win._on_analysis_split("frf", True)
+    _select_group(win, state, GROUP)
+    assert win.do_frf()
+    page = win.chart_stack.page_frf
+    page.set_focused_index(1)
+    second = state.panes[1]
+    second.input_source = H_IN
+    second.set_output_sources(list(GROUP))
+    win._apply_frf_sources(state, pane_idx=1)
+    assert win.do_frf()
+    progress = win._compute_progress
+    assert "窗格 1" in progress.label.toolTip()
+    qtbot.mousePress(progress.cancel_button, Qt.LeftButton)
+    if invalidate_during_press:
+        win._frf_coordinator.invalidate_pane(state.view_id, 0)
+    qtbot.mouseRelease(progress.cancel_button, Qt.LeftButton)
+    assert "窗格 2" in progress.label.toolTip()
+    assert win._analysis_jobs.outstanding("frf") == len(GROUP)
+    _wait_idle(win, qtbot)
+    expected = "stale" if invalidate_during_press else "cancelled"
+    assert all(s == expected for s, _ in _status(win, state).values())
+    assert len(win.frf_bound_pair_keys(second)) == len(GROUP)
+    assert progress.cancel_button.isHidden()

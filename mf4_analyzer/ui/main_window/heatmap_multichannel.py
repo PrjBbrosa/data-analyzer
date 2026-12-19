@@ -100,11 +100,6 @@ def _run_tag(ctx):
     return int(tag[0]), str(tag[1])
 
 
-def _cancel_matches(run_id, view_id, ctx) -> bool:
-    tag = _run_tag(ctx)
-    return tag is not None and tag[0] == run_id and (view_id is None or tag[1] == view_id)
-
-
 class HeatmapMultichannelController(QObject):
     """Plans, publishes and dispatches multichannel heatmap targets.
 
@@ -576,14 +571,6 @@ class HeatmapMultichannelController(QObject):
             for run in ledger.active_runs():
                 ledger.settle_remaining(run.run_id, CANCELLED, "已取消")
         self._batches.clear()
-        # Single and split-pane jobs have no multichannel run ID. Retire
-        # their progress too, then invalidate both sections' worker callbacks.
-        jobs = self._window._analysis_jobs
-        for section in HEATMAP_SECTIONS:
-            token = jobs.clear_progress_token(section)
-            if token is not None:
-                self._window._finish_compute_progress(token=token)
-            jobs.cancel(section)
 
     def _drop_dialog(self, section):
         dialog = self._status_dialogs.pop(section, None)
@@ -719,9 +706,11 @@ class HeatmapMultichannelController(QObject):
             if view_id not in run.targets or run.outcome(view_id) is not None:
                 continue
             self._settle(section, run.run_id, view_id, STALE, "目标 View 已关闭")
-            self._window._analysis_jobs.cancel_where(
-                section, partial(_cancel_matches, run.run_id, view_id),
-            )
+        # Ordinary single/split jobs also belong to the removed View, but
+        # have no run tag. Settle ledger targets as stale before cancellation.
+        self._window._analysis_jobs.cancel_where(
+            section, lambda ctx: isinstance(ctx, Mapping) and ctx.get("view_id") == view_id,
+        )
 
     def note_phase(self, section, tag, phase) -> None:
         """Queue-head preparation reports ``preparing`` / ``computing``."""

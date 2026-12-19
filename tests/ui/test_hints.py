@@ -206,11 +206,12 @@ def test_frf_hints_cover_cursor_display_and_time_domain_limits():
         "frf.align_then_compute",
         "frf.legend_focus_visibility",
         "frf.multi_output_units",
+        "frf.cancel_group",
     }
     joined = " ".join(frf_hints.values())
     for phrase in (
         "游标", "短标签", "双看", "仅A待B", "阈值", "显示", "自定义 X", "不是秒",
-        "时域查看", "新建或复用", "当前输出", "显隐", "缺单位", "仅本次",
+        "时域查看", "新建或复用", "当前输出", "显隐", "缺单位", "仅本次", "取消", "保留已完成",
     ):
         assert phrase in joined
 
