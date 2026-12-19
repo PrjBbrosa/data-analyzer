@@ -282,9 +282,13 @@ class _ChartCard(QWidget):
         # A detached toolbar still belongs to the page that created its card.
         self.toolbar.setProperty("chartMode", self._chart_mode)
         self.toolbar.setIconSize(QSize(18, 18))
+        # Qt owns these action buttons. Keep their Python wrappers alive too:
+        # otherwise a hidden card retains the old QSS but loses its theme binding.
+        self._nav_buttons = []
         for act in self.toolbar.actions():
             btn = self.toolbar.widgetForAction(act)
-            if btn is not None and isinstance(btn, QToolButton):
+            if isinstance(btn, QToolButton):
+                self._nav_buttons.append(btn)
                 btn.setFixedSize(QSize(32, 32))
         if self.toolbar.layout() is not None:
             self.toolbar.layout().setSpacing(8)

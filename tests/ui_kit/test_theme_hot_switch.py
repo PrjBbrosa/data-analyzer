@@ -34,28 +34,47 @@ def _check_first_visit(app, window):
 
     stack = window.chart_stack
     stack.set_page_transition_motion_policy(POLICY_OFF)
-    stack.ensure_analysis_page_ready("fft")
+    # Do not retain widgetForAction() results here. A test-owned button
+    # wrapper would keep the Python theme binding alive across the switch.
+    modes = ("fft", "fft_time", "order", "frf")
+    for mode in modes:
+        stack.ensure_analysis_page_ready(mode)
     card = stack.peek_analysis_card("fft")
     unit = window.inspector.fft_ctx.choice_amp_y
     assert not card.isVisible() and not unit.isVisible()
     initial = theme_id()
     window.findChild(QToolButton, "toolbarThemeToggle").click()
     assert theme_id() != initial
+    light = theme_id() == "precision_light"
+
+    def check_pan(tools, dark_fill, light_fill):
+        pan = tools.widgetForAction(tools._actions_by_key["pan"])
+        assert pan.isVisible() and pan.property("navActive") is True
+        image = tools.grab().toImage()
+        point = pan.mapTo(tools, QPoint(4, pan.height() // 2))
+        actual = image.pixelColor(point * image.devicePixelRatio())
+        target = QColor(light_fill if light else dark_fill)
+        assert max(abs(x - y) for x, y in zip(actual.getRgb(), target.getRgb())) <= 2, (
+            tools.property("chartMode"), actual.name(), target.name()
+        )
+
+    check_pan(stack._time_card.toolbar, "#333c3a", "#eff3f2")
     window.toolbar._set_mode("fft")
     app.processEvents()
+    check_pan(card.toolbar, "#323b43", "#eff2f5")
 
     # Sample the composite, where a transparent checked button sits above
     # the moving plate. The button palette alone misses a stale plate.
     neutral = CONTROL_COLORS["CONTROL_SURFACE_TOP"]
     # Cursor off stays neutral. The preloaded unit switch takes the FFT tint.
-    unit_fill = "#323b43" if theme_id() == "graphite" else "#eff2f5"
+    unit_fill = "#eff2f5" if light else "#323b43"
     for host, button, fill in ((card.toolbar, card._cursor_buttons["off"], neutral),
                                (unit, unit.buttons()[0], unit_fill)):
         assert button.isVisible() and button.isChecked()
         image = host.grab().toImage()
         point = button.mapTo(host, QPoint(8, button.height() // 2))
         actual = image.pixelColor(point * image.devicePixelRatio())
-        if host is unit and theme_id() == "precision_light":
+        if host is unit and light:
             # A vertical gradient samples a slightly different point at 1x and 2x.
             assert max(abs(x - y) for x, y in zip(actual.getRgb(), QColor(fill).getRgb())) <= 2, actual.name()
             upper = button.mapTo(host, QPoint(8, 5))
@@ -64,6 +83,15 @@ def _check_first_visit(app, window):
                     > image.pixelColor(lower * image.devicePixelRatio()).lightness())
         else:
             assert actual == QColor(fill)
+
+    for mode, dark, pale in (
+        ("fft_time", "#403e39", "#f4f2ef"),
+        ("order", "#423837", "#f5f1f0"),
+        ("frf", "#3b3943", "#f3f2f5"),
+    ):
+        window.toolbar._set_mode(mode)
+        app.processEvents()
+        check_pan(stack.peek_analysis_card(mode).toolbar, dark, pale)
     window.close()
     window.deleteLater()
     app.sendPostedEvents(None, QEvent.DeferredDelete)
