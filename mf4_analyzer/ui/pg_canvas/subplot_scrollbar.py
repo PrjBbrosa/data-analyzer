@@ -220,6 +220,9 @@ class SubplotScrollBar(QScrollBar):
 
     def _route_wheel(self, event, *, on_rail):
         canvas = self.parentWidget()
+        # Both rail and viewport wheel events can move rows before the
+        # canvas event filter sees them.
+        canvas._curve_hover.settle_wheel(event)
         visible = self.isVisible()
         fixed = visible and not on_rail and event.pos().y() >= self.height()
         if self.isSliderDown() or event.buttons():

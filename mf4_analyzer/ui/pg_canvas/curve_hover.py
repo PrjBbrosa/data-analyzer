@@ -31,7 +31,7 @@ _FADE = 200
 _PICK_RADIUS = 7
 _DOT_RADIUS = 6
 _TRIGGER_RADIUS = 2
-_CANCEL_EVENTS = (QEvent.Hide, QEvent.FocusOut, QEvent.WindowDeactivate, QEvent.Leave,
+_CANCEL_EVENTS = (QEvent.Hide, QEvent.FocusOut, QEvent.WindowDeactivate,
                   QEvent.DragEnter, QEvent.Resize, QEvent.Wheel, QEvent.Gesture,
                   QEvent.NativeGesture, QEvent.ContextMenu, QEvent.TouchBegin)
 _PRESS = (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick)
@@ -68,15 +68,14 @@ def _towards_readout(start, pos, body):
 class CurveHover(QWidget):
     """One mouse-transparent sibling of the plot, with one coalescing timer.
 
-    Only the delete cross captures mouse input. A preview press is offered
-    to the scene so a pan or an existing item can still claim the gesture.
+    Offer the initial preview press to the scene so a pan or an existing
+    item can still claim the gesture. Capture deletion and text double-clicks.
     """
 
     def __init__(self, canvas, *, fft):
         super().__init__(canvas)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WA_NoSystemBackground)
-        self.hide()
         self.fft = fft
         self.focused = True
         self.enabled = True
@@ -86,6 +85,7 @@ class CurveHover(QWidget):
         self.timer.timeout.connect(self.refresh)
         self._grabbed = False
         self._last_click = self._landed = None
+        self._fft_return = None
         self._preview_press = False
         self._posting = False
         self.sample = None
@@ -122,11 +122,15 @@ class CurveHover(QWidget):
             self.cancel()
 
     def cancel(self, *_):
+        self._fft_return = None
+        self._dismiss()
+
+    def _dismiss(self):
+        # A hover miss alone does not invalidate a recent FFT click.
         self._landed = None
         if self._pos is None:
             return
         self.timer.stop()
-        self.hide()
         self._clear_target()
 
     def hideEvent(self, event):
@@ -142,6 +146,7 @@ class CurveHover(QWidget):
         super().showEvent(event)
 
     def _clear_target(self):
+        self.hide()
         self._set_sample(None)
         self._remark = self._press = None
         self._pos = self._anchor = None
@@ -149,8 +154,6 @@ class CurveHover(QWidget):
         self._path_best = self._query_due = self._fade_due = None
         self._dimmed = False
         self._pending = self._hot = False
-        self._click_due = self._next_due = None
-        self._next_pos = self._next_anchor = None
         self._pressed_part = self._geometry = None
         self._switch_key = None
         self.action_rect = QRect()
@@ -195,13 +198,39 @@ class CurveHover(QWidget):
         # The overlapping corner still belongs to the movable label.
         return self.action_rect.contains(pos) and not self._body.contains(pos)
 
+    def _settle_click(self):
+        """Validate the released click before a move or wheel changes the plot."""
+        if self._allowed():
+            self._commit(self._press)
+        else:
+            self.cancel()
+
+    def settle_wheel(self, event):
+        # A phase-only wheel event moves nothing. A real one must not move
+        # the view before the click it follows has been written.
+        if self._pending and not (event.angleDelta().isNull() and event.pixelDelta().isNull()):
+            self._settle_click()
+
+    def leave_plot(self):
+        # Neither the fixed X axis nor a viewport leave revokes a released click.
+        if not self._pending:
+            self.cancel()
+
     def handle_event(self, event):
         kind = event.type()
-        if kind == QEvent.Leave and self._pending:
-            # Leaving the viewport is not a focus change. The scene has
-            # already confirmed the click, but no next point is under the mouse.
-            self._track_next(None)
+        if kind == QEvent.Leave:
+            self.leave_plot()
             return False
+        if self._pending:
+            # A contact or gesture boundary alone does not transform the view.
+            if kind == QEvent.TouchBegin or (
+                kind == QEvent.NativeGesture
+                and event.gestureType() in (Qt.BeginNativeGesture, Qt.EndNativeGesture)
+            ):
+                return False
+            if kind == QEvent.Wheel:
+                self.settle_wheel(event)
+                return False
         if kind in _CANCEL_EVENTS or (kind == QEvent.KeyPress and event.key() == Qt.Key_Escape):
             self.cancel()
             if kind in (QEvent.Hide, QEvent.WindowDeactivate, QEvent.FocusOut):
@@ -238,11 +267,21 @@ class CurveHover(QWidget):
         if kind in _PRESS:
             self._grabbed = self._preview_press = False
             last, self._last_click = self._last_click, None
+            returning, self._fft_return = self._fft_return, None
             if (event.button() == Qt.LeftButton and kind == QEvent.MouseButtonDblClick
                     and last and last[1].contains(pos)
                     and (monotonic() - last[0]) * 1000 <= QApplication.doubleClickInterval()):
                 self._grabbed = True
                 self.cancel()
+                return True
+            if (self._pending and self._pressed_part == "body"
+                    and kind == QEvent.MouseButtonDblClick
+                    and event.button() == Qt.LeftButton
+                    and not event.modifiers() and self._allowed()):
+                # Qt already matched the two presses. The second can be
+                # just outside the text, especially after its header hides.
+                self._grabbed = True
+                self._commit(self._press)
                 return True
             if (event.button() == Qt.LeftButton
                     and self._allowed() and not self._over_legend(pos)):
@@ -257,33 +296,41 @@ class CurveHover(QWidget):
                     self._press = pos
                     self._grabbed = True
                     return True
+                part = self._preview_part(pos)
                 if (kind == QEvent.MouseButtonPress and not event.modifiers()
-                        and self._on_existing_mark(pos)):
+                        and (self._on_existing_mark(pos)
+                             or (returning and not part and pos == returning[0]
+                                 and monotonic() <= returning[1]))):
                     # Let the scene drag the label, but claim a plain click
                     # even when no transient preview is showing (FFT selection).
                     self.cancel()
                     self._preview_press = True
                     return False
-                part = self._preview_part(pos)
-                if part and not event.modifiers():
-                    if kind == QEvent.MouseButtonPress:
-                        self.timer.stop()
-                        self._preview_press = True
-                        self._press, self._pressed_part = pos, part
-                        self._pending = False
-                        return False
-                    if part == "body" and self._pending and self._pressed_part == part:
-                        # Double-clicking text confirms the first click once.
-                        # A double-click on the curve still opens its settings.
-                        self._grabbed = True
-                        self._commit(pos)
-                        return True
+                if part and not event.modifiers() and kind == QEvent.MouseButtonPress:
+                    self.timer.stop()
+                    self._preview_press = True
+                    self._press, self._pressed_part = pos, part
+                    self._pending = False
+                    return False
             self.cancel()
             return False
         if self._pending:
-            if kind == QEvent.MouseMove and not event.buttons():
-                self._track_next(pos)
-            return False
+            if kind != QEvent.MouseMove or event.buttons() or not self._independent(pos):
+                return False
+            # A snapped FFT sample or hidden header can leave the original
+            # trigger outside the persistent mark.
+            # A quick return to that exact pixel must not switch the source.
+            expires = monotonic() + self.timer.remainingTime() / 1000 if self.fft else None
+            self._settle_click()
+            # Revision listeners can synchronously retire this canvas or
+            # change tools. cancel() invalidates _landed in either case.
+            if self._landed is None or sip.isdeleted(self) or self._pos is not None:
+                return False
+            if expires is not None:
+                self._fft_return = (self._landed, expires)
+            # Count this move towards the next dwell, even on systems where
+            # the double-click distance is smaller than the close-button guard.
+            self._pos = pos
         if self._pressed_part:
             left = event.button() if kind == QEvent.MouseButtonRelease else event.buttons()
             # Press chose the sample. A short click may cross the text edge.
@@ -314,24 +361,10 @@ class CurveHover(QWidget):
                 or delta.manhattanLength() >= QApplication.startDragDistance())
 
     def _independent(self, pos):
-        distance = max(6, QApplication.styleHints().mouseDoubleClickDistance())
+        # Qt compares each axis and forgets the first press once exceeded.
+        limit = QApplication.styleHints().mouseDoubleClickDistance()
         d = pos - self._press
-        return QPoint.dotProduct(d, d) > distance * distance and not self._preview_part(pos)
-
-    def _track_next(self, pos):
-        # Use the same precise timer for the double-click deadline and the
-        # next dwell. Merely moving must not query data or commit a click.
-        if pos is None or not self._independent(pos) or self._over_legend(pos):
-            if self._next_pos is not None:
-                self._next_pos = self._next_anchor = self._next_due = None
-                self.timer.start(max(0, ceil((self._click_due - monotonic()) * 1000)))
-            return
-        self._next_pos = pos
-        if self._next_anchor is None or (pos - self._next_anchor).manhattanLength() > _DRIFT:
-            self._next_anchor = pos
-            self._next_due = monotonic() + _DWELL / 1000
-            if self.timer.remainingTime() > _DWELL:
-                self.timer.start(_DWELL)
+        return max(abs(d.x()), abs(d.y())) > limit
 
     def _on_existing_mark(self, pos):
         if not self._labels():
@@ -396,17 +429,16 @@ class CurveHover(QWidget):
                 compact=point.vb.sceneBoundingRect().height() < 100,
             )
         self.update()
-        interval = QApplication.doubleClickInterval()
-        self._click_due = monotonic() + interval / 1000
-        self.timer.start(interval)
+        self.timer.start(QApplication.doubleClickInterval())
         return True
 
     def _move(self, pos):
         if self._landed is not None:
             delta = pos - self._landed
-            if QPoint.dotProduct(delta, delta) <= 36:
+            if QPoint.dotProduct(delta, delta) > 36:
+                self._landed = None
+            elif self._pos is None:
                 return
-            self._landed = None
         if self._remark is not None:
             if (self._body.contains(pos) or self.action_rect.contains(pos)
                     or _towards_readout(self.action_rect.center(), pos, self._body)):
@@ -538,12 +570,7 @@ class CurveHover(QWidget):
             return
         if self._pressed_part:
             if self._pending and self.isVisible():
-                if self._next_due is not None:
-                    remaining = min(self._click_due, self._next_due) - monotonic()
-                    if remaining > 0:
-                        self.timer.start(ceil(remaining * 1000))
-                        return
-                self._commit(self._press, resume=True)
+                self._commit(self._press)
             else:
                 self.cancel()
             return
@@ -558,6 +585,9 @@ class CurveHover(QWidget):
             if remaining > 0:
                 self.timer.start(ceil(remaining * 1000))
                 return
+        if self._landed is not None and self._on_existing_mark(pos):
+            self._clear_target()
+            return
         if self._labels() and self._label_at(pos):
             return
         if not self.enabled:
@@ -568,7 +598,7 @@ class CurveHover(QWidget):
         point = pick_sample(c, pos, fft=self.fft, radius=radius)
         if point is None:
             if self.sample is None:
-                self.cancel()
+                self._dismiss()
             else:
                 # Repeated misses while the mouse is moving must not restart
                 # the full grace interval and leave stale values on screen.
@@ -591,7 +621,7 @@ class CurveHover(QWidget):
         if any(mark["vb"] is point.vb and mark.get("source") == point.source
                and mark["data_x"] == point.x and mark["data_y"] == point.y
                for mark in self._labels()):
-            self.cancel()
+            self._dismiss()
             return
         if self.sample is not None and self.sample.key != point.key:
             if self._switch_key != point.key:
@@ -680,10 +710,9 @@ class CurveHover(QWidget):
             self.raise_()
         self.update()
 
-    def _commit(self, pos, *, resume=False):
+    def _commit(self, pos):
         c = self.parentWidget()
         point, target, placement = self.sample, self._remark, self._placement
-        follow, due = self._next_pos, self._next_due
         self.cancel()
         if point is not None:
             self._landed = QPoint(pos)
@@ -693,13 +722,6 @@ class CurveHover(QWidget):
                     self._landed = None
             finally:
                 self._posting = False
-            # Focus, data or tools can change synchronously in a revision
-            # slot. cancel() clears _landed even with no active readout.
-            if (resume and follow is not None and self._landed is not None and self._pos is None
-                    and not sip.isdeleted(self) and self.enabled and self._allowed()):
-                self._landed = None
-                self._pos = self._anchor = follow
-                self.timer.start(max(0, ceil((due - monotonic()) * 1000)))
         elif target is not None:
             for i, remark in enumerate(self._labels()):
                 if remark is target:

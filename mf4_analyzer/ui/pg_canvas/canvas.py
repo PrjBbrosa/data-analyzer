@@ -4465,7 +4465,10 @@ class TimeDomainCanvasPG(QWidget):
             view = self._subplot_viewport
             routed = view.band_event(event)
             if routed is not event:
-                hover.cancel()
+                if event.type() == QEvent.MouseMove and not event.buttons():
+                    hover.leave_plot()
+                else:
+                    hover.cancel()
                 self._cursor.cancel_pending_hover()
                 if routed is not None and not self._filter_viewport_event(routed):
                     view.send_to_axis(routed)
