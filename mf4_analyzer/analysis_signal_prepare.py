@@ -1,8 +1,9 @@
 """Neutral analysis-input preparation.
 
-Same-axis data passes through as a local float copy. Native callers do not
-rebuild time by sample index. Explicit uniformization computes new values and
-new times. Downsampling uses the frozen zero-phase Chebyshev II design.
+Same-axis data passes through as a local float copy. Jittered acquisition
+records retain their values on a mean-rate grid. Explicit uniformization
+computes new values and new times. Downsampling uses the frozen zero-phase
+Chebyshev II design.
 Cross-rate FRF alignment is enabled only for a shared origin and an integer
 ratio onto the lower rate. Other ratios and fractional delays stay unsupported.
 """
@@ -17,7 +18,10 @@ import sys
 import numpy as np
 
 from .signal.numeric_precision import integers_exact_in_float64
-from .sampling_estimate import estimate_sampling
+from .sampling_estimate import SamplingEstimate, estimate_sampling
+from .native_analysis_clock import (
+    native_analysis_clock, native_channel_clock, native_sample_error, rebuild_native_time_axis,
+)
 from .signal.spectrogram import DEFAULT_TIME_JITTER_TOLERANCE
 from .signal.validation import sample_blocks, sample_spacing_stats
 
@@ -46,7 +50,7 @@ _BYTE_LIMIT_REASON = (
     "请缩小时间范围或减少同时准备的通道；不会截断点数，也不会静默降采样。"
 )
 _CANCEL_REASON = "准备已取消，未保留本请求的分析数组。"
-_PREPARE_INTENTS = frozenset({"passthrough", "explicit_uniform", "reinterpret_fs"})
+_PREPARE_INTENTS = frozenset({"passthrough", "explicit_uniform", "reinterpret_fs", "record_mean_rebuild"})
 
 
 @dataclass(frozen=True)
@@ -74,6 +78,7 @@ class PreparedSignal:
     original_time_hash: str
     bytes_charged: int
     peak_bytes: int = 0
+    original_time: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -417,6 +422,8 @@ def plan_prepare_cost(
             values_arr, time_arr, source_fs=fs, value_kind=value_kind,
             target_fs=target_fs, origin=origin,
         )
+    # Record-mean reconstruction replaces the copied time with a new grid.
+    # Both paths retain exactly two float64 arrays.
     return _passthrough_plan(values_arr, time_arr)
 
 
@@ -604,6 +611,7 @@ def prepare_signal(
     resource_budget=None,
     cancel_check=None,
     borrow_native=False,
+    _selected_clock=None,
 ) -> PreparedSignal:
     """Prepare one channel. Hash and growing copies happen only after admission."""
     values_arr = np.asarray(values)
@@ -692,7 +700,7 @@ def prepare_signal(
         elif requested is None:
             requested = None
 
-        if count and requested_range is not None:
+        if count and requested_range is not None and _selected_clock is None:
             lo, hi = requested
             keep = (time_arr >= lo) & (time_arr <= hi)
             values_arr = values_arr[keep]
@@ -730,6 +738,11 @@ def prepare_signal(
 
         if intent == "reinterpret_fs":
             return _reinterpret(values_arr, time_arr, source_fs, policy, count, requested, common)
+        if intent == "record_mean_rebuild":
+            del usable
+            return _record_mean_rebuild(
+                values_arr, time_arr, _selected_clock, count, requested, common, cancel_check,
+            )
         if intent == "explicit_uniform":
             return _explicit_uniform(
                 values_arr, time_arr, source_fs, policy, value_kind, target_fs, origin,
@@ -738,6 +751,48 @@ def prepare_signal(
         return _passthrough(values_arr, time_arr, source_fs, policy, count, requested, common)
     finally:
         _release_request(resource_budget, token)
+
+
+def _record_mean_rebuild(values, time, clock, count, requested, common, cancel_check):
+    from .analysis_time_axis import analysis_rebuild_provenance
+
+    if clock is None:
+        estimate = estimate_sampling(time, include_drift=False)
+        if estimate.fs is None or estimate.gap_count:
+            return _reject("时间轴无效或含记录断档，请缩小范围", quality="time",
+                           input_count=count, requested_range=requested, **common)
+        fs = estimate.fs
+    else:
+        fs = clock.fs
+        estimate = SamplingEstimate("jittered", fs)
+    if cancel_check is not None and cancel_check():
+        return _reject(_CANCEL_REASON, quality="cancelled", status="cancelled",
+                       input_count=count, **common)
+    original = time.view()
+    original.setflags(write=False)
+    facts = analysis_rebuild_provenance(
+        original, fs, fs, reason="auto_nonuniform", time_source="native",
+        method="record_mean_rebuild", estimate=estimate,
+    )
+    facts.update(original_fs=None, value_source="unchanged_samples", compute_dtype="float64",
+                 time_source="record_mean_rebuild", bandwidth_claim=False,
+                 resamples_values=False, policy="native")
+    try:
+        grid = rebuild_native_time_axis(time, fs, cancel_check)
+    except ValueError as exc:
+        return _reject(str(exc), quality="time", input_count=count,
+                       requested_range=requested, **common)
+    except RuntimeError:
+        if cancel_check is not None and cancel_check():
+            return _reject(_CANCEL_REASON, quality="cancelled", status="cancelled",
+                           input_count=count, **common)
+        raise
+    return _ready(
+        np.array(values, dtype=np.float64, copy=True), grid,
+        method="record_mean_rebuild", source_fs=None, target_fs=fs,
+        input_count=count, requested_range=requested, effective_range=_endpoint_range(grid),
+        quality="finite", provenance=facts, original_time=original, **common,
+    )
 
 
 @dataclass(frozen=True)
@@ -752,22 +807,49 @@ class _NativeClock:
     physical_id: str
     segment: str
     unit: str
-    uniform: bool
     reason: str
+    rebuild_policy: str = ""
+    selected_end: float | None = None
 
 
 def _empty_clock(reason: str) -> _NativeClock:
     return _NativeClock(
-        0.0, 0.0, 0, 0, "", "", "", "", "", "", False, reason,
+        0.0, 0.0, 0, 0, "", "", "", "", "", "", reason,
     )
 
 
-def _clock_from_parts(time, sampling, segments, *, revision, source_id, physical_id, axis_id, unit) -> _NativeClock:
-    """One scalar origin and a declared rate. Does not copy the axis or the values."""
+def _clock_from_parts(time, sampling, segments, *, revision, source_id, physical_id, axis_id, unit,
+                      requested_range, cancel_check) -> _NativeClock:
+    """Describe a declared grid or a selection on the original record clock."""
     facts = tuple(segments or ())
     fs = None
     if getattr(sampling, "status", None) == "known":
         fs = _optional_fs(getattr(sampling, "fs_hz", None))
+    # Keep the declared-grid planner (including its anti-alias halo) intact.
+    # Only a jittered axis needs the original record boundaries up front.
+    if sampling.basis in ("not_strictly_uniform", "nonfinite") or (
+        fs and sampling.basis.startswith("legacy_")
+    ):
+        from .native_analysis_clock import describe_native_axis
+
+        selected = describe_native_axis(
+            time, sampling, facts, source_id=source_id, axis_id=axis_id,
+            revision=revision, time_range=requested_range, cancel_check=cancel_check,
+        )
+        # For a known grid the pair planner can name the actual overlap
+        # when a shifted channel has fewer than two samples in the window.
+        if selected.fs is None and (fs is None or selected.quality != "short"):
+            return _empty_clock(selected.reason)
+        if selected.method == "record_mean_rebuild":
+            start, stop = selected.index_start, selected.index_stop
+            segment = next(seg for seg in facts if seg.start <= start and stop <= seg.stop)
+            return _NativeClock(
+                origin=float(time[start]), fs=selected.fs, count=selected.count,
+                index_base=start, axis_id=str(axis_id or ""), revision=str(revision or ""),
+                source_id=str(source_id or ""), physical_id=str(physical_id or ""),
+                segment=str(segment.index), unit=str(unit or ""), reason="",
+                rebuild_policy=selected.cache_policy, selected_end=float(time[stop - 1]),
+            )
     if len(facts) != 1:
         return _empty_clock("native 复位或分段时间轴不能按同一时钟对齐")
     segment = facts[0]
@@ -801,12 +883,11 @@ def _clock_from_parts(time, sampling, segments, *, revision, source_id, physical
         physical_id=str(physical_id or ""),
         segment=str(getattr(segment, "index", 0)),
         unit=str(unit or ""),
-        uniform=True,
         reason="",
     )
 
 
-def _native_clock(file_data, channel) -> _NativeClock:
+def _native_clock(file_data, channel, requested_range, cancel_check, *, shared=None) -> _NativeClock:
     logical = getattr(file_data, "logical_channels", None) or {}
     if channel in logical:
         record = logical[channel]
@@ -819,6 +900,7 @@ def _native_clock(file_data, channel) -> _NativeClock:
             physical_id=token or physical or "",
             axis_id=record.get("axis_id"),
             unit=record.get("unit"),
+            requested_range=requested_range, cancel_check=cancel_check,
         )
     store = getattr(file_data, "native_store", None)
     if store is None:
@@ -832,6 +914,7 @@ def _native_clock(file_data, channel) -> _NativeClock:
             time, table_sampling_facts(file_data), build_segments(time),
             revision=str(file_data.time_axis_revision), source_id=str(file_data.filepath),
             physical_id=channel, axis_id="table", unit=file_data.channel_units.get(channel, ""),
+            requested_range=requested_range, cancel_check=cancel_check,
         )
     from .io.native_signal_store import NativeContractError
 
@@ -841,6 +924,10 @@ def _native_clock(file_data, channel) -> _NativeClock:
     except (NativeContractError, TypeError, KeyError, AttributeError) as exc:
         return _empty_clock(str(exc))
     token = getattr(record.physical_key, "token", "") or ""
+    if (shared is not None and shared.rebuild_policy and shared.axis_id == axis.axis_id
+            and shared.source_id == store.source_id and shared.revision == store.revision):
+        # Same immutable axis in the very same store. Crop and grade it once.
+        return replace(shared, physical_id=token, unit=record.unit)
     return _clock_from_parts(
         axis.values, axis.sampling, axis.segments,
         revision=store.revision,
@@ -848,6 +935,7 @@ def _native_clock(file_data, channel) -> _NativeClock:
         physical_id=token,
         axis_id=axis.axis_id,
         unit=record.unit,
+        requested_range=requested_range, cancel_check=cancel_check,
     )
 
 
@@ -902,6 +990,8 @@ def _cache_policy(left: _NativeClock, right: _NativeClock) -> str:
         "input_physical": left.physical_id,
         "output_physical": right.physical_id,
     }
+    if left.rebuild_policy:
+        payload["shared_selection"] = left.rebuild_policy
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
@@ -1047,7 +1137,7 @@ def _planned_signal(
         output_count=int(output_count),
         requested_range=requested,
         effective_range=effective,
-        source_fs=float(source_fs),
+        source_fs=None if clock.rebuild_policy else float(source_fs),
         target_fs=float(target_fs),
         method=method,
         quality=quality,
@@ -1104,12 +1194,10 @@ def prepare_native_frf_pair(
 ) -> PreparedPair:
     """Describe or materialize one native FRF pair from the original clocks.
 
-    ``materialize=False`` reads shape, sampling, segment and revision only.
+    ``materialize=False`` checks only the clocks and scalar metadata.
     It does not hash, copy values, build a resample grid, or filter.
     Sample quality stays ``pending_verification`` until a materialized job.
     """
-    left = _native_clock(input_fd, input_channel)
-    right = _native_clock(output_fd, output_channel)
     facts = {
         "resampled": False,
         "rejected_proof": "clock",
@@ -1117,10 +1205,19 @@ def prepare_native_frf_pair(
         "policy": "native",
         "clock_policy": _CLOCK_POLICY,
     }
-    if not left.uniform or not right.uniform:
+    try:
+        left = _native_clock(input_fd, input_channel, requested_range, cancel_check)
+        shared = input_fd is output_fd and input_channel not in (getattr(input_fd, "logical_channels", None) or {})
+        right = _native_clock(output_fd, output_channel, requested_range, cancel_check,
+                              shared=left if shared else None)
+    except RuntimeError:
+        if cancel_check is not None and cancel_check():
+            return _pair("cancelled", _CANCEL_REASON, "cancelled", "cancelled", facts)
+        raise
+    if left.reason or right.reason:
         return _pair(
             "unsupported",
-            left.reason or right.reason or "时钟关系未验证，不能对齐",
+            left.reason or right.reason,
             "unsupported",
             "unsupported",
             facts,
@@ -1133,6 +1230,15 @@ def prepare_native_frf_pair(
             "unsupported",
             facts,
         )
+    rebuild = bool(left.rebuild_policy or right.rebuild_policy)
+    if rebuild:
+        # Only channel identity and engineering unit can differ on a shared clock.
+        if (not left.source_id or not left.axis_id or not left.revision
+                or replace(left, physical_id=right.physical_id, unit=right.unit) != right):
+            return _pair("unsupported", "输入和输出不在同一时间轴，无法确认相位",
+                         "unsupported", "unsupported", facts)
+        if left.physical_id == right.physical_id:
+            return _pair("unsupported", "输入和输出不能是同一通道", "unsupported", "unsupported", facts)
     rates_differ = not math.isclose(left.fs, right.fs, rel_tol=1e-9, abs_tol=0.0)
     right_offset = 0
     if not _shared_origin(left.origin, right.origin):
@@ -1171,7 +1277,11 @@ def prepare_native_frf_pair(
         output_count = cross["slow_last"] - cross["slow_first"] + 1
         ratio = cross["ratio"]
     else:
-        same, reason = _plan_same_axis(left, right, requested_range, right_offset)
+        if rebuild:
+            same = {"count": left.count, "target_fs": left.fs,
+                    "effective": (left.origin, left.selected_end)}
+        else:
+            same, reason = _plan_same_axis(left, right, requested_range, right_offset)
         if same is None:
             return _pair("rejected", reason, "time_relationship_required", "rejected", facts)
         cost = _combine_signal_plans(
@@ -1179,16 +1289,15 @@ def prepare_native_frf_pair(
             _passthrough_count_plan(same["count"]),
             (),
         )
-        method = "same_axis_passthrough"
+        method = "record_mean_rebuild" if rebuild else "same_axis_passthrough"
         target_fs = same["target_fs"]
         effective = same["effective"]
         output_count = same["count"]
         ratio = None
     if byte_limit is not None and int(cost.peak_bytes) > int(byte_limit):
         return _pair("rejected", _BYTE_LIMIT_REASON, "byte_limit", "rejected", facts)
-    # Same-axis materialization lets prepare_pair own the single reservation.
-    # A description, and a cross-rate job, hold it here and do not open again.
-    owns_budget = not (materialize and same is not None)
+    # Only strict passthrough delegates the reservation to prepare_pair.
+    owns_budget = rebuild or not materialize or same is None
     token = None
     if owns_budget:
         token, blocked = _open_request(resource_budget, cost.peak_bytes, "prepare_native_frf_pair")
@@ -1198,16 +1307,16 @@ def prepare_native_frf_pair(
         if cancel_check is not None and cancel_check():
             return _pair("cancelled", _CANCEL_REASON, "cancelled", "cancelled", facts)
         requested = None if requested_range is None else (float(requested_range[0]), float(requested_range[1]))
-        if not materialize:
-            quality = "pending_verification"
+        if not materialize or rebuild:
+            quality = "finite" if materialize else "pending_verification"
             described = _clock_facts(
                 left, right, method=method, target_fs=target_fs, effective=effective,
                 requested=requested, ratio=ratio, resampled=rates_differ, quality=quality,
             )
             described["align_then_compute"] = bool(align_then_compute)
             provenance = {
-                "value_source": "not_materialized",
-                "time_source": "declared_origin_fs",
+                "value_source": "unchanged_samples" if materialize else "not_materialized",
+                "time_source": "record_mean_rebuild" if rebuild else "declared_origin_fs",
                 "bandwidth_claim": False,
                 "resamples_values": bool(rates_differ),
                 "origin": float(left.origin),
@@ -1228,7 +1337,7 @@ def prepare_native_frf_pair(
                 built_left = replace(built_left, source_id=str(left_identity))
             if right_identity:
                 built_right = replace(built_right, source_id=str(right_identity))
-            return PreparedPair(
+            plan = PreparedPair(
                 status="ready",
                 reason="",
                 left=built_left,
@@ -1239,6 +1348,11 @@ def prepare_native_frf_pair(
                 policy_version=POLICY_VERSION,
                 bytes_charged=0,
                 peak_bytes=int(cost.peak_bytes),
+            )
+            if not materialize:
+                return plan
+            return _materialize_shared_records(
+                plan, left, input_fd, input_channel, output_fd, output_channel, cancel_check,
             )
         if same is not None:
             return _materialize_same_axis(
@@ -1252,6 +1366,10 @@ def prepare_native_frf_pair(
             left, right, cross, requested, left_identity, right_identity,
             align_then_compute, cost.peak_bytes,
         )
+    except RuntimeError:
+        if cancel_check is not None and cancel_check():
+            return _pair("cancelled", _CANCEL_REASON, "cancelled", "cancelled", facts)
+        raise
     finally:
         if owns_budget:
             _release_request(resource_budget, token)
@@ -1264,6 +1382,39 @@ def _read_index(file_data, channel, start, stop):
         return read_signal(file_data, channel, span=IndexSpan(int(start), int(stop))), None
     except (SignalAccessError, TypeError, ValueError) as exc:
         return None, str(exc)
+
+
+def _materialize_shared_records(plan, clock, input_fd, input_channel, output_fd, output_channel, cancel_check):
+    """Verify each channel independently and retain one private analysis grid."""
+    facts = plan.alignment_facts
+    start = clock.index_base
+    samples = []
+    for fd, name in ((input_fd, input_channel), (output_fd, output_channel)):
+        series, issue = _read_index(fd, name, start, start + clock.count)
+        if issue:
+            return _pair("rejected", issue, "rejected", "rejected", facts)
+        if (series.source_id != clock.source_id or series.revision != clock.revision
+                or series.axis_id != clock.axis_id or series.time.size != clock.count):
+            return _pair("rejected", "来源数据已变化，请重新计算", "rejected", "rejected", facts)
+        issue = native_sample_error(series, cancel_check)
+        if issue:
+            return _pair("rejected", issue, "rejected", "rejected", facts)
+        samples.append(series)
+    x, y = samples
+    if not np.array_equal(x.time, y.time):
+        return _pair("unsupported", "输入和输出不在同一时间轴，无法确认相位",
+                     "unsupported", "unsupported", facts)
+    try:
+        grid = rebuild_native_time_axis(x.time, clock.fs, cancel_check)
+    except ValueError as issue:
+        return _pair("rejected", str(issue), "rejected", "rejected", facts)
+    grid.flags.writeable = False
+    return replace(
+        plan,
+        left=replace(plan.left, values=x.values, time=grid, original_time=x.time),
+        right=replace(plan.right, values=y.values, time=grid, original_time=y.time),
+        bytes_charged=grid.nbytes,
+    )
 
 
 def _materialize_same_axis(
@@ -1762,6 +1913,23 @@ def prepare_order_speed(
     )
 
 
+def _crop_read_series(series, requested_range):
+    """A caller may pass a whole series instead of a read_signal(TimeSpan) view."""
+    if requested_range is None or len(series.segments) != 1 or series.index_start is None:
+        return series
+    lo, hi = requested_range
+    t = series.time
+    if not t.size or (lo <= t[0] and t[-1] <= hi):
+        return series
+    start = int(np.searchsorted(t, lo, side="left"))
+    stop = int(np.searchsorted(t, hi, side="right"))
+    return replace(
+        series, time=t[start:stop], values=series.values[start:stop],
+        validity=None if series.validity is None else series.validity[start:stop],
+        index_start=series.index_start + start, index_stop=series.index_start + stop,
+    )
+
+
 def prepare_read_series(
     series,
     *,
@@ -1778,18 +1946,38 @@ def prepare_read_series(
     fs = None
     if getattr(sampling, "status", None) == "known":
         fs = getattr(sampling, "fs_hz", None)
-    gaps = _gaps_from_segments(series.time, getattr(series, "segments", ()) or ())
-    if policy == "native" and intent == "passthrough" and len(getattr(series, "segments", ()) or ()) > 1:
-        return _reject(
-            "native 复位或分段时间轴不能按序号合成一根分析轴",
-            quality="gap",
-            input_count=int(np.asarray(series.values).shape[0]),
-            source_id=str(getattr(series, "source_id", "")),
-            physical_id=str(getattr(getattr(series, "physical_key", None), "token", "") or ""),
-            source_revision=str(getattr(series, "revision", "")),
-        )
+    clock = None
+    budget = None
+    if policy == "native" and intent in ("passthrough", "record_mean_rebuild"):
+        from .io.import_limits import active_import_budget, analysis_request_byte_limit
+
+        series = _crop_read_series(series, requested_range)
+        if cancel_check is not None and cancel_check():
+            return _reject(_CANCEL_REASON, quality="cancelled", status="cancelled")
+        budget = active_import_budget()
+        ceiling = analysis_request_byte_limit(budget)
+        byte_limit = ceiling if byte_limit is None else min(byte_limit, ceiling)
+        if series.time.size >= 2 and series.time.size * 2 * _FLOAT_BYTES > byte_limit:
+            return _reject(_BYTE_LIMIT_REASON, quality="byte_limit", input_count=series.values.size)
+        try:
+            clock = native_analysis_clock(series, cancel_check=cancel_check)
+        except RuntimeError:
+            if cancel_check is not None and cancel_check():
+                return _reject(_CANCEL_REASON, quality="cancelled", status="cancelled")
+            raise
+        if clock.fs is None:
+            return _reject(
+                clock.reason, quality=clock.quality, input_count=int(series.values.size),
+                source_id=series.source_id, source_revision=series.revision,
+                physical_id=str(getattr(series.physical_key, "token", "") or ""),
+            )
+        if clock.method == "record_mean_rebuild":
+            intent = clock.method
+            borrow_native = False
+        else:
+            intent = "passthrough"
     physical = getattr(series, "physical_key", None)
-    return prepare_signal(
+    result = prepare_signal(
         series.values,
         series.time,
         fs=fs,
@@ -1801,12 +1989,17 @@ def prepare_read_series(
         value_kind=value_kind,
         target_fs=target_fs,
         requested_range=requested_range,
-        gaps=gaps,
+        gaps=() if clock else _gaps_from_segments(series.time, getattr(series, "segments", ()) or ()),
         invalid=getattr(series, "validity", None),
         byte_limit=byte_limit,
+        resource_budget=budget,
         borrow_native=borrow_native,
         cancel_check=cancel_check,
+        _selected_clock=clock,
     )
+    if clock is not None and result.status == "ready":
+        result.provenance["cache_policy"] = clock.cache_policy
+    return result
 
 
 _TIME_FILTER_MIN_SAMPLES = 4
@@ -2208,7 +2401,7 @@ def load_native_channel(
     if time_range is not None:
         span = TimeSpan(float(time_range[0]), float(time_range[1]))
     try:
-        series = read_signal(file_data, channel, span=span)
+        series = read_signal(file_data, channel, span=span, contiguous_only=intent == "passthrough")
     except SignalAccessError as exc:
         return _reject(str(exc), quality="read")
     return prepare_read_series(
@@ -3212,6 +3405,10 @@ __all__ = [
     "array_content_hash",
     "batch_stage_facts",
     "load_native_channel",
+    "native_analysis_clock",
+    "native_channel_clock",
+    "native_sample_error",
+    "rebuild_native_time_axis",
     "plan_pair_cost",
     "plan_prepare_cost",
     "preflight_prepare",

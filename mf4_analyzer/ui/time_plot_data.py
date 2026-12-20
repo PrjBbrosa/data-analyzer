@@ -55,13 +55,6 @@ class TimePlotSlot:
         )
 
 
-_NATIVE_UNKNOWN_FS_FILTER_REASON = (
-    "多采样率（仅 MF4）只使用声明或严格等间隔的采样率，该通道的时钟没有，"
-    "因此不按平均采样率滤波。需要滤波可在文件区链接菜单关闭「多采样率（仅 MF4）」"
-    "后重新打开文件。"
-)
-
-
 @dataclass(frozen=True)
 class JitteredFilterNote:
     """A filtered curve whose receive-jittered stamps were filtered at the mean rate."""
@@ -450,15 +443,7 @@ def build_time_plot_data(
         gspec = None
         filter_issue = None
         if filt_enabled:
-            # Native single points and unknown clocks do not invent Fs.
-            if native_curve is not None and not native_curve.fs_hz:
-                fs = None
-            elif native_curve is not None:
-                fs = float(native_curve.fs_hz)
-            else:
-                estimated = float(fd.fs) or estimate_fs(acquisition_time)
-                fs = float(estimated) if estimated else None
-            from ..analysis_signal_prepare import prepare_time_filter_input
+            from ..analysis_signal_prepare import native_channel_clock, prepare_time_filter_input
             from ..io.import_limits import (
                 active_import_budget,
                 analysis_request_byte_limit,
@@ -467,11 +452,20 @@ def build_time_plot_data(
             validity = None
             segments = ()
             revision = ""
+            clock_issue = ""
+            requested_range = (float(range_lo), float(range_hi)) if range_enabled else None
             if native_curve is not None:
                 series = native_curve.query.series
+                # Grade the selected clock while retaining full-source indices
+                # for the filter's invalidity mask and display binding.
+                clock = native_channel_clock(fd, ch, requested_range)
+                fs, clock_issue = clock.fs, clock.reason
                 validity = getattr(series, "validity", None)
                 segments = getattr(series, "segments", ()) or ()
                 revision = str(getattr(series, "revision", "") or "")
+            else:
+                estimated = float(fd.fs) or estimate_fs(acquisition_time)
+                fs = float(estimated) if estimated else None
             budget = active_import_budget()
             prepared = prepare_time_filter_input(
                 acquisition_values,
@@ -479,10 +473,7 @@ def build_time_plot_data(
                 fs=fs,
                 invalid=validity,
                 segments=segments,
-                requested_range=(
-                    (float(range_lo), float(range_hi))
-                    if range_enabled else None
-                ),
+                requested_range=requested_range,
                 source_id=str(fid),
                 source_revision=revision,
                 byte_limit=analysis_request_byte_limit(budget),
@@ -496,12 +487,10 @@ def build_time_plot_data(
             if not admitted:
                 gspec = None
                 filtered = None
-                filter_issue = prepared.reason or (
+                filter_issue = clock_issue or prepared.reason or (
                     "滤波读取区间与当前显示记录不一致，未画出滤波曲线。"
                     "请缩小到有效段或选择有效段。"
                 )
-                if native_curve is not None and prepared.quality == "fs":
-                    filter_issue = _NATIVE_UNKNOWN_FS_FILTER_REASON
             else:
                 # Cutoff and Nyquist use the rate the clock grade
                 # admitted (the mean rate for receive-jittered

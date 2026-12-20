@@ -2093,7 +2093,7 @@ class AnalysisMixin:
             section, view_id, pane_idx, binding.keys if binding is not None else (),
         )
 
-    def _effective_facts_health(self, sig, fid=None, sources=None):
+    def _effective_facts_health(self, sig, fid=None, sources=None, *, rates=None):
         """Caller-filled health fields for an effective-facts dataclass."""
         from ...io.signal_access import has_independent_time
         from .heatmap_targets import independent_sampling_hz
@@ -2107,8 +2107,9 @@ class AnalysisMixin:
         prov = getattr(fd, "time_axis_provenance", None) if fd is not None else None
         if prov is not None and getattr(prov, "reason", None) == "auto_nonuniform":
             time_axis = prov.to_dict() if hasattr(prov, "to_dict") else dict(prov)
-        fs_values = []
-        for src in sources or ():
+        fs_values = [float(v) for v in rates or () if v is not None and np.isfinite(v) and v > 0]
+        unresolved = sources if rates is None else ()
+        for src in unresolved or ():
             if not src:
                 continue
             sfd = self.files.get(src[0])
@@ -2150,6 +2151,7 @@ class AnalysisMixin:
 
         health, fs_values = self._effective_facts_health(
             sig, fid=fid, sources=sources,
+            rates=(facts.fs,) if getattr(facts, "fs", None) and len(sources or ()) <= 1 else None,
         )
         health["time_axis"] = getattr(facts, "time_axis", None)
         try:
@@ -3289,6 +3291,10 @@ class AnalysisMixin:
             errors=tuple(getattr(intent, "errors", ()) or ()),
             notes=tuple(getattr(intent, "notes", ()) or ()),
         )
+        if section in ("fft", "fft_time", "order"):
+            state, idx = self._analysis_range_target(section)
+            pane = state.panes[idx]
+            self._project_signal_rate(section, pane.sources, pane.time_range)
         if section == "fft" and kind == "full":
             self._sync_fft_preview_display()
 

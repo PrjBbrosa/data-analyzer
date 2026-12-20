@@ -1208,7 +1208,7 @@ _HINTS = (
     ),
     Hint(
         id="time.filter_quality",
-        text="坏段拒绝滤波，请缩到有效段",
+        text="选有效段滤波，抖动时按平均采样率",
         surface="context",
         tier="A",
         modes=frozenset({"time"}),

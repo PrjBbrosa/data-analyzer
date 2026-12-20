@@ -955,6 +955,7 @@ def native_catalog_line(file_data) -> str:
     total = int(sum(int(value) for value in counts.values()))
     known = []
     unknown = False
+    irregular = False
     for axis_id in store.axis_ids():
         sampling = store.axis(axis_id).sampling
         if str(sampling.axis_kind) != "time":
@@ -965,10 +966,13 @@ def native_catalog_line(file_data) -> str:
                 known.append(rate)
         else:
             unknown = True
+            irregular |= sampling.basis == "not_strictly_uniform"
     if len(known) > 1 or (known and unknown):
         rate_text = "多种采样率"
     elif len(known) == 1:
         rate_text = f"{known[0]:g} Hz"
+    elif irregular:
+        rate_text = "多采样率"
     else:
         rate_text = "采样率未知"
     return f"{len(counts)} 通道 · {total} 样本 · {rate_text}"

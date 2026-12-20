@@ -22,6 +22,7 @@ from ...ui_kit.qt_lifecycle import as_weak_callable
 from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
+from ._sampling_rate import SamplingRateField
 from .._axis_defaults import z_range_for
 from .heatmap_multi_menu import HeatmapSelectionMixin
 from ._helpers import (
@@ -121,10 +122,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
             "手动RPM:",
             _fit_field(self.spin_manual_rpm, max_width=_SHORT_FIELD_MAX_WIDTH),
         )
-        self.spin_fs = _no_buttons(CompactDoubleSpinBox())
-        self.spin_fs.setRange(1, 1e6)
-        self.spin_fs.setValue(1000)
-        self.spin_fs.setSuffix(" Hz")
+        self.spin_fs = _no_buttons(SamplingRateField())
         self._signal_fs = None
         self.spin_fs.valueChanged.connect(self._on_fs_edited)
         fs_field = _fit_field(self.spin_fs, max_width=_SHORT_FIELD_MAX_WIDTH)
@@ -756,6 +754,8 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         self.spin_manual_rpm.setEnabled(manual)
 
     def fs(self):
+        if self.spin_fs.isReadOnly():
+            return self.spin_fs.sampling_rate()
         return self.spin_fs.value() if self._signal_fs is None else self._signal_fs
 
     def _on_fs_edited(self):

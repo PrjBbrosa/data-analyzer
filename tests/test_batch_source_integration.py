@@ -889,6 +889,140 @@ def test_zfd_disk_one_bad_one_good_continues_without_success_artifact(tmp_path):
     assert Path(good_item.data_path).exists()
 
 
+def _burst_source(tmp_path, *, shifted=False, gap=False):
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.io.native_signal_store import AxisSpec, ChannelSpec, NativeSignalStore
+    from mf4_analyzer.signal.channel_recipe import make_single
+
+    # 1/1/4 ms bursts average 500 Hz on the requested interval. The tail
+    # makes both the whole-file average and median interval unsuitable.
+    t = 3.25 + np.r_[0, np.cumsum(np.tile([1, 1, 4], 2000))] / 1000
+    t[3001:] = t[3000] + np.arange(1, 3001) * 0.003
+    if gap:
+        t[3001:] += 1.0
+    signal = np.sin(2 * np.pi * 40 * np.arange(t.size) / 500.0)
+    if shifted:
+        fd = _file_data(tmp_path / "clock.csv", ("orig",), time=t - 0.25)
+        fd.data["orig"] = signal
+        (item,) = replay(fd, [make_single("sig", "Nm", "time_shift", "orig", 0.25)])
+        assert item.status == "applied"
+        return fd
+    store = NativeSignalStore.build("burst", [AxisSpec("t", "clk", "time", "s", t)], [
+        ChannelSpec(0, 1, "sig", "t", signal, unit="Nm"),
+        ChannelSpec(0, 2, "rpm", "t", 600 + 40 * t, unit="rpm"),
+    ])
+    return FileData.from_native_store(tmp_path / "burst.mf4", store)
+
+
+@pytest.mark.parametrize("shifted", [False, True])
+@pytest.mark.parametrize("method", ["fft", "fft_time"])
+def test_batch_uses_independent_selected_clock(tmp_path, shifted, method):
+    fd = _burst_source(tmp_path, shifted=shifted)
+    preset = AnalysisPreset.from_current_single(
+        name="burst", method=method, signal=("burst", "sig"),
+        params={"time_range": (3.25, 9.25), "nfft": 1000, "window": "hanning"},
+        outputs=BatchOutput(export_data=True, export_image=False),
+    )
+    (item,) = BatchRunner({"burst": fd}).run(preset, tmp_path / "out").items
+    assert item.status == "done", item.message
+    # Heatmap recipes always cover the full recording (batch_recipe).
+    fs = 500 if method == "fft" else 400
+    assert item.effective_params["fs"] == pytest.approx(fs)
+    frame = pd.read_csv(item.data_path)
+    assert frame.loc[frame.amplitude.idxmax(), "frequency_hz"] == pytest.approx(40 * fs / 500)
+    if method == "fft_time":
+        assert frame.time_s.iloc[0] == pytest.approx(3.25 + 999 / (2 * fs))
+
+
+def test_batch_independent_clock_respects_gaps_and_explicit_fs(tmp_path):
+    fd = _burst_source(tmp_path, gap=True)
+    runner = BatchRunner({"burst": fd})
+    for specified, expected in [(None, 500), (750, 750)]:
+        with pytest.raises(ValueError, match="断档"):
+            runner._task_channel_arrays(fd, "sig", specified)
+        _, _, fs = runner._task_channel_arrays(fd, "sig", specified, time_range=(3.25, 9.25))
+        assert fs == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_batch_independent_clock_releases_budget(tmp_path, monkeypatch, cancel):
+    from threading import Event
+    from mf4_analyzer import analysis_signal_prepare
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+
+    runner = BatchRunner({"burst": _burst_source(tmp_path)})
+    preset = AnalysisPreset.from_current_single(
+        name="burst", method="fft_time", signal=("burst", "sig"),
+        params={"nfft": 1000},
+        outputs=BatchOutput(export_data=True, export_image=False),
+    )
+    token = Event()
+    rebuild = analysis_signal_prepare.rebuild_native_time_axis
+
+    def cancel_during_rebuild(*args, **kwargs):
+        assert budget.analysis_request_outstanding() >= 6001 * 8
+        token.set()
+        return rebuild(*args, **kwargs)
+
+    monkeypatch.setattr(analysis_signal_prepare, "rebuild_native_time_axis", cancel_during_rebuild)
+    with budget_context(ImportLimits(max_memory_bytes=1_000_000 if cancel else 1024)) as budget:
+        (item,) = runner.run(preset, tmp_path / "out", cancel_token=token).items
+        if cancel:
+            assert item.status == "cancelled"
+        else:
+            assert not token.is_set()
+            assert "预算" in item.message
+        assert not item.data_path
+        assert budget.analysis_request_outstanding() == 0
+
+
+@pytest.mark.parametrize("group_by", ["none", "channel"])
+def test_batch_native_filter_uses_selected_clock(tmp_path, group_by):
+    fd = _burst_source(tmp_path, gap=True)
+    preset = AnalysisPreset.from_current_single(
+        name="filter", method="time", signal=("burst", "sig"),
+        params={
+            "time_range": (3.25, 9.25), "render_group_by": group_by,
+            "filter": {"enabled": True, "spec": {"kind": "low", "order": 4, "cutoff": 30}},
+        },
+        outputs=BatchOutput(export_data=True, export_image=False),
+    )
+    (item,) = BatchRunner({"burst": fd}).run(preset, tmp_path / "out").items
+    assert item.status == "done", item.message
+    assert item.effective_params["fs"] == pytest.approx(500)
+    assert item.effective_params["filter"]["clock"]["effective_fs"] == pytest.approx(500)
+
+
+@pytest.mark.parametrize("speed_offset", [0, 0.5])
+def test_batch_native_order_aligns_raw_rpm_before_rebuilding_clock(tmp_path, monkeypatch, speed_offset):
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.io.signal_access import read_signal
+    from mf4_analyzer.signal.channel_recipe import make_single
+    from mf4_analyzer.signal.order_cot import COTOrderAnalyzer
+
+    fd = _burst_source(tmp_path)
+    raw_time = read_signal(fd, "sig").time
+    speed = "rpm"
+    if speed_offset:
+        speed = "shifted_rpm"
+        (edit,) = replay(fd, [make_single(speed, "rpm", "time_shift", "rpm", speed_offset)])
+        assert edit.status == "applied"
+        raw_time = raw_time[raw_time >= raw_time[0] + speed_offset]
+    seen = {}
+    compute = COTOrderAnalyzer.compute
+
+    def capture(sig, rpm, t, params):
+        seen.update(rpm=rpm, t=t)
+        return compute(sig, rpm, t, params)
+
+    monkeypatch.setattr(COTOrderAnalyzer, "compute", capture)
+    item = _run_order(tmp_path, fd, "sig", speed)
+    assert item.status == "done", item.message
+    assert item.effective_params["fs"] == pytest.approx((len(raw_time) - 1) / np.ptp(raw_time))
+    np.testing.assert_allclose(seen["rpm"], 600 + 40 * (raw_time - speed_offset))
+    np.testing.assert_allclose(seen["t"], np.linspace(raw_time[0], raw_time[-1], raw_time.size))
+
+
 def test_native_rpm_follows_the_clock_not_the_signal_amplitude(tmp_path):
     from mf4_analyzer.io.native_signal_store import AxisSpec, ChannelSpec, NativeSignalStore
 

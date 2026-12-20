@@ -3132,6 +3132,33 @@ class MainWindow(
         ):
             ctx.set_weighting_default('A')
 
+    def _project_signal_rate(self, section, sources, span, *, sync_table=False):
+        """Project the committed clock. Heatmap drafts have a separate preview."""
+        from ...io.signal_access import known_sampling_hz
+        ctx = self._analysis_ctx(section)
+        if sources:
+            fid, channel = sources[0][:2]
+            fd = self.files.get(fid)
+            if has_independent_time(fd, channel):
+                from ...analysis_signal_prepare import native_channel_clock
+
+                clock = native_channel_clock(fd, channel, span)
+                if ctx.spin_fs.show_clock(clock):
+                    if section == "fft":
+                        ctx._refresh_fft_summary()
+                    elif section == "fft_time":
+                        ctx._refresh_tf_summary()
+                    else:
+                        ctx._refresh_order_summary()
+                return
+            if sync_table or ctx.spin_fs.isReadOnly():
+                ctx.spin_fs.show_clock(None)
+                fs = known_sampling_hz(fd, channel)
+                if fs is not None:
+                    ctx.set_fs(fs)
+        else:
+            ctx.spin_fs.show_clock(None)
+
     def _on_inspector_signal_changed(self, mode, data):
         """Fs auto-sync per §6.3: spin_fs reflects selected signal's source file Fs.
 
@@ -3161,18 +3188,12 @@ class MainWindow(
         fid, ch = data
         if fid not in self.files:
             return
-        fd = self.files[fid]
-        from ...io.signal_access import known_sampling_hz
-        fs = known_sampling_hz(fd, ch)
+        self._project_signal_rate(mode, [data], self._pane_time_range_for(mode), sync_table=True)
         if mode == 'fft':
-            if fs is not None:
-                self.inspector.fft_ctx.set_fs(fs)
             # FFT source selection changed: keep the computed spectrum but
             # mark it stale (no auto-recompute); the live preview still
             # refreshes to the new source below via plot_time_preview.
             self._refresh_fft_time_preview(clear_spectrum=False)
-        elif mode == 'order' and fs is not None:
-            self.inspector.order_ctx.set_fs(fs)
 
     def _on_fft_time_signal_changed(self, data):
         """Fs auto-sync for the FFT vs Time panel — mirrors the
@@ -3193,12 +3214,9 @@ class MainWindow(
         fid, ch = data
         if fid not in self.files:
             return
-        fd = self.files[fid]
-        from ...io.signal_access import known_sampling_hz
-        fs = known_sampling_hz(fd, ch)
-        if fs is None:
-            return
-        self.inspector.fft_time_ctx.set_fs(fs)
+        self._project_signal_rate(
+            'fft_time', [data], self._pane_time_range_for('fft_time'), sync_table=True,
+        )
 
     def _on_db_reference_value_edited(self, section, _value=None):
         """Repaint a reference edit from cache without submitting analysis.
@@ -3291,12 +3309,13 @@ class MainWindow(
             ):
                 sig_data = ctx.current_signal()
                 if sig_data is None or sig_data[0] != fid:
-                    if sig_data is None and not getattr(fd, "is_native", False):
+                    if sig_data is None and not getattr(fd, "is_native", False) and not ctx.spin_fs.isReadOnly():
                         ctx.set_fs(fd.fs)
                     continue
-                fs = known_sampling_hz(fd, sig_data[1])
-                if fs is not None:
-                    ctx.set_fs(fs)
+                if not has_independent_time(fd, sig_data[1]) and not ctx.spin_fs.isReadOnly():
+                    fs = known_sampling_hz(fd, sig_data[1])
+                    if fs is not None:
+                        ctx.set_fs(fs)
             self._update_time_source_range_limits()
         self._refresh_project_session_chrome()
 
@@ -5744,7 +5763,8 @@ class MainWindow(
                 preset, file_ids=file_ids, target_pairs=target_pairs,
             )
         if mode == 'fft':
-            signal = self.inspector.fft_ctx.current_signal()
+            checked = self.navigator.get_checked_channels()
+            signal = tuple(checked[0][:2]) if checked else self.inspector.fft_ctx.current_signal()
             if signal is None:
                 return None
             params_getter = getattr(
@@ -5753,7 +5773,10 @@ class MainWindow(
                 self.inspector.fft_ctx.get_params,
             )
             params = params_getter()
-            params['fs'] = self.inspector.fft_ctx.fs()
+            if has_independent_time(self.files.get(signal[0]), signal[1]):
+                params.pop('fs', None)
+            else:
+                params['fs'] = self.inspector.fft_ctx.fs()
             if self.inspector.top.range_enabled():
                 params['time_range'] = self.inspector.top.range_values()
             return AnalysisPreset.from_current_single(
@@ -5772,7 +5795,10 @@ class MainWindow(
                 self.inspector.fft_time_ctx.get_params,
             )
             params = params_getter()
-            params['fs'] = self.inspector.fft_time_ctx.fs()
+            if has_independent_time(self.files.get(signal[0]), signal[1]):
+                params.pop('fs', None)
+            else:
+                params['fs'] = self.inspector.fft_time_ctx.fs()
             if self.inspector.top.range_enabled():
                 params['time_range'] = self.inspector.top.range_values()
             state = self._analysis_state_for_dispatch('fft_time')
@@ -5798,7 +5824,10 @@ class MainWindow(
                 self.inspector.order_ctx.get_params,
             )
             params = params_getter()
-            params['fs'] = self.inspector.order_ctx.fs()
+            if has_independent_time(self.files.get(signal[0]), signal[1]):
+                params.pop('fs', None)
+            else:
+                params['fs'] = self.inspector.order_ctx.fs()
             params['rpm_factor'] = self.inspector.order_ctx.rpm_factor()
             if self.inspector.top.range_enabled():
                 params['time_range'] = self.inspector.top.range_values()

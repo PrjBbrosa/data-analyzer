@@ -17,6 +17,7 @@ from ...signal import (
     revolutions_from_rpm,
 )
 from ...signal.analysis_defaults import DEFAULT_ANALYSIS_WINDOW, DEFAULT_ORDER_RES
+from ...signal.adaptive import angle_sample_count_from_revolutions
 from ...signal.fft import unconstrained_window_nfft
 from ...signal.order import order_facts_from_result
 from ...signal.spectrogram import SpectrogramAnalyzer
@@ -60,6 +61,21 @@ def _order_working_set(sig, rpm, t, params):
     )
 
 
+def _order_native_signal(fd, ch, time_range, rejections=None):
+    """Prepare once, retaining the recorded clock for RPM and the analysis clock for COT."""
+    from ...analysis_signal_prepare import load_native_channel
+
+    reason = independent_range_error(fd, ch, time_range)
+    if not reason:
+        prepared = load_native_channel(fd, ch, time_range)
+        if prepared.status == "ready" and prepared.target_fs is not None:
+            return prepared
+        reason = prepared.reason or "时间轴无效"
+    if rejections is not None:
+        rejections.append(f"{ch}: {reason}")
+    return None
+
+
 class OrderMixin:
     """Domain adapter for COT Order input collection and rendering.
 
@@ -77,31 +93,6 @@ class OrderMixin:
         if fid not in self.files:
             return None, None
         fd = self.files[fid]
-        if has_independent_time(fd, ch):
-            from ...analysis_signal_prepare import load_native_channel
-            if time_range is _INSPECTOR_TIME_RANGE:
-                resolver = getattr(self, "_resolve_job_time_range", None)
-                if callable(resolver):
-                    time_range = resolver("order", time_range)
-                elif self.inspector.top.range_enabled():
-                    time_range = self.inspector.top.range_values()
-                else:
-                    time_range = None
-            reason = independent_range_error(fd, ch, time_range)
-            if reason:
-                if rejections is not None:
-                    rejections.append(reason)
-                return None, None
-            prepared = load_native_channel(fd, ch, time_range)
-            if prepared.status != "ready":
-                if rejections is not None:
-                    rejections.append(f"{ch}: {prepared.reason}")
-                return None, None
-            return prepared.time, prepared.values
-        if ch not in fd.data.columns:
-            return None, None
-        t = fd.time_array
-        sig = fd.data[ch].values
         if time_range is _INSPECTOR_TIME_RANGE:
             resolver = getattr(self, "_resolve_job_time_range", None)
             if callable(resolver):
@@ -110,6 +101,13 @@ class OrderMixin:
                 time_range = self.inspector.top.range_values()
             else:
                 time_range = None
+        if has_independent_time(fd, ch):
+            prepared = _order_native_signal(fd, ch, time_range, rejections)
+            return (prepared.time, prepared.values) if prepared is not None else (None, None)
+        if ch not in fd.data.columns:
+            return None, None
+        t = fd.time_array
+        sig = fd.data[ch].values
         if time_range is not None and t is not None:
             t, sig = self._mask_time_range(t, sig, time_range=time_range)
         return t, sig
@@ -257,6 +255,32 @@ class OrderMixin:
     _order_revolutions = staticmethod(revolutions_from_rpm)
     _order_angle_sample_count = staticmethod(order_angle_sample_count)
 
+    def _order_native_revs(self, source, speed, span, clock, params):
+        """Resolve a scalar for repeat Inspector reads and cache prediction."""
+        if clock.fs is None or independent_range_error(self.files[source[0]], source[1], span):
+            return None
+        if params.get("rpm_mode") == "manual":
+            # A constant speed integrates exactly from the two preserved endpoints.
+            rpm = self._order_rpm_for(None, 2, time_range=span, params=params)
+            return self._order_revolutions(rpm, (clock.first, clock.last))
+        if not speed:
+            return None
+        ctrl = self._heatmap_multi
+        factor = params["rpm_factor"] if "rpm_factor" in params else self.inspector.order_ctx.rpm_factor()
+        key = (tuple(source), ctrl.input_revision(source), clock.cache_policy,
+               tuple(speed), ctrl.input_revision(speed), factor)
+        revs = ctrl.order_revolutions.get(key)
+        if revs is None:
+            t, sig, axis = self._order_inputs(*source, span)
+            if sig is None:
+                return None
+            rpm = self._order_rpm_for(speed, len(sig), time_range=span, t_sig=t, params=params)
+            if rpm is None:
+                return None
+            revs = self._order_revolutions(rpm, axis[0])
+            ctrl.order_revolutions.put(key, revs)
+        return revs
+
     def _order_preview_revs(self):
         """Revolution count for the inspector auto-NFFT preview, or ``None``.
 
@@ -271,15 +295,27 @@ class OrderMixin:
         if hasattr(self, "_heatmap_multi") and self._heatmap_multi.selection.active("order"):
             return None
         try:
-            t, sig = self._order_sig_for(self.inspector.order_ctx.current_signal())
+            ctx = self.inspector.order_ctx
+            source = ctx.current_signal()
+            if not source:
+                return None
+            span = self._resolve_job_time_range("order", _INSPECTOR_TIME_RANGE)
+            fd = self.files.get(source[0])
+            if has_independent_time(fd, source[1]):
+                from ...analysis_signal_prepare import native_channel_clock
+                return self._order_native_revs(
+                    source, ctx.current_rpm(), span, native_channel_clock(fd, source[1], span),
+                    dict(rpm_mode=ctx.rpm_mode(), manual_rpm=ctx.manual_rpm(), rpm_factor=ctx.rpm_factor()),
+                )
+            t, sig = self._order_sig_for(source, time_range=span)
             if sig is None or len(sig) < 2:
                 return None
             rpm = self._order_rpm_for(
-                self.inspector.order_ctx.current_rpm(), len(sig), t_sig=t
+                self.inspector.order_ctx.current_rpm(), len(sig), t_sig=t, time_range=span,
             )
             if rpm is None:
                 return None
-            fs = float(self.inspector.order_ctx.fs())
+            fs = float(ctx.fs())
             t_arr = np.asarray(t, dtype=float) if t is not None else np.array([])
             if len(t_arr) < 2 or np.any(np.diff(t_arr) <= 0):
                 t_arr = np.arange(len(sig), dtype=float) / fs
@@ -289,7 +325,7 @@ class OrderMixin:
             return None
 
     @staticmethod
-    def _resolve_order_effective_params(p, rpm, t):
+    def _resolve_order_effective_params(p, rpm, t, *, revolutions=None):
         """Return COT params with a concrete NFFT for auto mode."""
         out = dict(p)
         nfft = out.get('nfft')
@@ -301,11 +337,9 @@ class OrderMixin:
         samples_per_rev = int(out.get('samples_per_rev', 256))
         out['samples_per_rev'] = samples_per_rev
         if auto:
-            n_angle = order_angle_sample_count(
-                samples_per_rev,
-                rpm,
-                t,
-            )
+            n_angle = (order_angle_sample_count(samples_per_rev, rpm, t)
+                       if revolutions is None
+                       else angle_sample_count_from_revolutions(samples_per_rev, revolutions))
             effective = resolve_order_nfft(
                 samples_per_rev,
                 out.get('order_res', DEFAULT_ORDER_RES),
@@ -402,21 +436,20 @@ class OrderMixin:
             return
         self.chart_stack.cancel_page_transition("order-live-result")
 
-    def _order_analysis_axis(self, fid, ch, t, sig, fs, time_range, *, materialize=True):
-        """Legacy index rebuild stays on old sources. Native keeps its own clock."""
+    def _order_inputs(self, fid, ch, time_range, rejections=None):
         fd = self.files.get(fid)
         if has_independent_time(fd, ch):
-            from ...analysis_signal_prepare import load_native_channel
-            span = time_range
-            if time_range is _INSPECTOR_TIME_RANGE:
-                resolver = getattr(self, "_resolve_job_time_range", None)
-                if callable(resolver):
-                    span = resolver("order", time_range)
-                elif self.inspector.top.range_enabled():
-                    span = self.inspector.top.range_values()
-                else:
-                    span = None
-            return self._order_native_axis(load_native_channel(fd, ch, span))
+            loaded = _order_native_signal(fd, ch, time_range, rejections)
+            if loaded is None:
+                return None, None, None
+            recorded = loaded.original_time if loaded.original_time is not None else loaded.time
+            return recorded, loaded.values, self._order_native_axis(loaded)
+        t, sig = self._order_sig_for((fid, ch), time_range=time_range)
+        return t, sig, None
+
+    def _order_analysis_axis(self, fid, t, sig, fs, *, materialize=True):
+        """Resolve a shared-axis signal after aligning RPM to its recorded stamps."""
+        fd = self.files.get(fid)
         t_arr = np.asarray(t, dtype=float) if t is not None else np.array([])
         if len(t_arr) < 2 or np.any(np.diff(t_arr) <= 0):
             t_arr = np.arange(len(sig), dtype=float) / float(fs)
@@ -431,13 +464,22 @@ class OrderMixin:
 
     @staticmethod
     def _order_native_axis(loaded):
-        if loaded.status != "ready" or loaded.source_fs is None:
-            return None
-        return loaded.time, loaded.values, loaded.source_fs, {
-            "method": loaded.method, "policy": "native", **loaded.provenance,
+        return loaded.time, loaded.values, loaded.target_fs, {
+            **loaded.provenance, "method": loaded.method, "policy": "native",
         }
 
     def _order_effective_params_for_source(self, p, fid, ch, rpm_source, time_range):
+        fd = self.files.get(fid)
+        if has_independent_time(fd, ch):
+            from ...analysis_signal_prepare import native_channel_clock
+            clock = native_channel_clock(fd, ch, time_range)
+            if clock.fs is None or clock.count < 100:
+                return None
+            revs = self._order_native_revs((fid, ch), rpm_source, time_range, clock, p)
+            if revs is None:
+                return None
+            params = dict(p, fs=clock.fs, prepare_method=clock.method, prepare_policy=clock.cache_policy)
+            return self._resolve_order_effective_params(params, None, None, revolutions=revs)
         t, sig = self._order_sig_for((fid, ch), time_range=time_range)
         if sig is None or len(sig) < 100:
             return None
@@ -446,17 +488,8 @@ class OrderMixin:
         if rpm is None:
             return None
         fs = p.get('fs') or self.inspector.order_ctx.fs()
-        resolved = self._order_analysis_axis(
-            fid, ch, t, sig, fs, time_range, materialize=False,
-        )
-        if resolved is None:
-            return None
-        t_arr, _sig, analysis_fs, facts = resolved
-        params = dict(p, fs=analysis_fs)
-        if isinstance(facts, dict) and facts.get("policy") == "native":
-            params["prepare_method"] = facts.get("method")
-            params["prepare_policy"] = "native"
-        return self._resolve_order_effective_params(params, rpm, t_arr)
+        t_arr, _sig, analysis_fs, _facts = self._order_analysis_axis(fid, t, sig, fs, materialize=False)
+        return self._resolve_order_effective_params(dict(p, fs=analysis_fs), rpm, t_arr)
 
     def _warn_if_order_speed_unsuitable(self, rpm):
         ok, message = assess_speed_for_order(rpm)
@@ -630,26 +663,12 @@ class OrderMixin:
         pane = state.panes[pane_idx]
         fid, ch = pane.sources[0]
         rpm_source = tuple(pane.rpm_source) if pane.rpm_source else None
-        # The same prepared native series supplies the time base for RPM
-        # alignment and the signal, Fs and provenance for the COT worker.
-        native_axis = None
-        fd = self.files.get(fid)
-        if has_independent_time(fd, ch):
-            from ...analysis_signal_prepare import load_native_channel
-            span = self._normalize_analysis_time_range(pane.time_range)
-            reason = independent_range_error(fd, ch, span)
-            if reason:
-                return None, [reason]
-            loaded = load_native_channel(fd, ch, span)
-            native_axis = self._order_native_axis(loaded)
-            if native_axis is None:
-                return None, [f"{ch}: {loaded.reason or '时间轴无效'}"]
         probe = ComputeOutcome()
         previous = getattr(self, '_order_outcome', None)
         self._order_outcome = probe
         try:
             built = self._build_order_job(
-                pane_idx, fid, ch, rpm_source, state=state, warn=False, native_axis=native_axis,
+                pane_idx, fid, ch, rpm_source, state=state, warn=False,
             )
         finally:
             self._order_outcome = previous
@@ -793,7 +812,7 @@ class OrderMixin:
         self._order_outcome = None
 
     def _build_order_job(self, pane_idx, fid, ch, rpm_source, *, state=None,
-                         warn=True, native_axis=None):
+                         warn=True):
         """Prepare one COT job and its immutable render/cache context."""
         from ...signal.order_cot import COTOrderAnalyzer, COTParams
         if state is not None:
@@ -814,10 +833,7 @@ class OrderMixin:
             inputs.append(tuple(rpm_source))
         revisions = tuple((key, self._heatmap_multi.input_revision(key)) for key in inputs)
         rejections = []
-        t, sig = native_axis[:2] if native_axis is not None else self._order_sig_for(
-            (fid, ch), time_range=time_range,
-            **({"rejections": rejections} if has_independent_time(self.files.get(fid), ch) else {}),
-        )
+        t, sig, native_axis = self._order_inputs(fid, ch, time_range, rejections)
         if sig is None:
             outcome = getattr(self, '_order_outcome', None)
             if outcome is not None:
@@ -843,10 +859,10 @@ class OrderMixin:
             return None
         if warn:
             self._warn_if_order_speed_unsuitable(rpm)
-        fs = op.get('fs') or self.inspector.order_ctx.fs()
-        resolved = native_axis if native_axis is not None else self._order_analysis_axis(
-            fid, ch, t, sig, fs, time_range, materialize=True,
-        )
+        resolved = native_axis
+        if resolved is None:
+            fs = op.get('fs') or self.inspector.order_ctx.fs()
+            resolved = self._order_analysis_axis(fid, t, sig, fs)
         if resolved is None:
             outcome = getattr(self, '_order_outcome', None)
             if outcome is not None:
@@ -856,7 +872,7 @@ class OrderMixin:
         op = dict(op, fs=fs)
         if isinstance(time_facts, dict) and time_facts.get("policy") == "native":
             op["prepare_method"] = time_facts.get("method")
-            op["prepare_policy"] = "native"
+            op["prepare_policy"] = time_facts.get("cache_policy") or "native"
         orig_auto = (
             op.get('nfft') is None
             or op.get('nfft_mode') == 'auto'
@@ -1272,11 +1288,15 @@ class OrderMixin:
         # gets (rows=Y_orders, cols=X_times); x_extent=times, y_extent=orders.
         self._render_order_on(self.canvas_order, result, source=source)
         batch_params = dict(self.inspector.order_ctx.current_params())
-        batch_params['fs'] = result.params.fs
+        signal = source or self.inspector.order_ctx.current_signal()
+        if signal and has_independent_time(self.files.get(signal[0]), signal[1]):
+            batch_params.pop('fs', None)
+        else:
+            batch_params['fs'] = result.params.fs
         batch_params['rpm_factor'] = self.inspector.order_ctx.rpm_factor()
         self._remember_batch_preset(
             "当前时间-阶次", "order_time",
-            self.inspector.order_ctx.current_signal(),
+            signal,
             batch_params,
             rpm_signal=self.inspector.order_ctx.current_rpm(),
             target_canvas=self.canvas_order,
@@ -1455,7 +1475,18 @@ class OrderMixin:
         if facts is None:
             ctx.clear_effective_facts()
             return
-        _t, sig = self._order_sig_for((fid, ch), time_range=time_range)
+        fd = self.files.get(fid)
+        if has_independent_time(fd, ch):
+            from ...io.signal_access import SignalAccessError, TimeSpan, read_signal
+            try:
+                sig = read_signal(
+                    fd, ch, span=TimeSpan(*time_range) if time_range is not None else None,
+                    contiguous_only=True,
+                ).values
+            except SignalAccessError:
+                sig = None
+        else:
+            _t, sig = self._order_sig_for((fid, ch), time_range=time_range)
         self._publish_analysis_effective_facts(
             ctx, facts, sig=sig, fid=fid, sources=sources,
         )

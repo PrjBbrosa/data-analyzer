@@ -119,8 +119,13 @@ def format_effective_facts(facts) -> list[str]:
         return []
     rows: list[tuple[str, str]] = []
     fs_text = _fact_number(facts, "fs", "g")
+    time_axis = _fact(facts, "time_axis")
+    estimated = isinstance(time_axis, Mapping) and time_axis.get("method") == "record_mean_rebuild"
     if fs_text is not None:
-        rows.append(("实际 Fs", f"{fs_text} Hz"))
+        if estimated:
+            rows.append(("实际 Fs", f"约 {fs_text} Hz · 原值保留"))
+        else:
+            rows.append(("实际 Fs", f"{fs_text} Hz"))
 
     nfft = _fact(facts, "nfft_effective")
     if nfft is None:
@@ -211,7 +216,6 @@ def format_effective_facts(facts) -> list[str]:
     if start is not None and end is not None:
         rows.append(("有效时间范围", f"{start} – {end} s"))
 
-    time_axis = _fact(facts, "time_axis")
     if isinstance(time_axis, Mapping):
         gap_count = _fact_number(time_axis, "gap_count", "g")
         if gap_count is not None:
@@ -230,8 +234,7 @@ def format_effective_facts(facts) -> list[str]:
     if invalid_bins is not None:
         rows.append(("无效频点", f"{int(invalid_bins)} 个"))
 
-    time_axis = _fact(facts, "time_axis")
-    if isinstance(time_axis, Mapping) and time_axis.get("reason") in {"auto_nonuniform", "manual"}:
+    if not estimated and isinstance(time_axis, Mapping) and time_axis.get("reason") in {"auto_nonuniform", "manual"}:
         orig = _fact_number(time_axis, "original_fs", "g")
         orig_bit = f"{orig} Hz" if orig is not None else "—"
         action = "已自动重建" if time_axis.get("reason") == "auto_nonuniform" else "已按指定 Fs 重建"

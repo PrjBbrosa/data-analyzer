@@ -347,10 +347,13 @@ class FrfMixin:
         lines = [label]
         if effective is not None:
             try:
+                rate = f"{float(effective.fs):g} Hz"
+                if (getattr(effective, "time_axis", None) or {}).get("method") == "record_mean_rebuild":
+                    rate = f"约 {rate} · 原值保留"
                 lines.append(
                     f"区间 {float(effective.time_start):.3f}–"
                     f"{float(effective.time_end):.3f} s · "
-                    f"Fs {float(effective.fs):g} Hz"
+                    f"Fs {rate}"
                 )
                 lines.append(
                     f"df {float(effective.df):g} Hz · {int(effective.segments)} 段"
@@ -957,6 +960,7 @@ class FrfMixin:
             "output_fd": output_fd,
             "input_time": pair.left.time,
             "output_time": pair.right.time,
+            "n_samples": pair.left.output_count,
             "input_values": values_in,
             "output_values": values_out,
             "input_fs": float(target_fs),
@@ -1221,15 +1225,13 @@ class FrfMixin:
             view_id=str(state.view_id),
             params=MappingProxyType(copy.deepcopy(dict(state.params or {}))),
         )
-        described = None
-        if not force:
-            try:
-                described = self._frf_prepare_pair_samples(
-                    state, intent, materialize=False,
-                )
-            except FrfPreflightError:
-                described = None
-        if described is not None:
+        # A shared jittered clock has an exact count from the original
+        # indices. Build its grid only once, when this pair reaches the head.
+        described = self._frf_prepare_pair_samples(state, intent, materialize=False)
+        rebuild = (described.get("time_axis") or {}).get("method") == "record_mean_rebuild"
+        if force and not rebuild:
+            described = None
+        if described is not None and not rebuild:
             _params, light_canonical = self._frf_canonical_params(
                 state, described["input_fs"],
             )
@@ -1252,14 +1254,15 @@ class FrfMixin:
 
         params, canonical = self._frf_canonical_params(state, input_fs)
         self._frf_apply_prepare_facts(canonical, prepared)
-        if described is None:
+        if described is None or rebuild:
             # Single source of truth for nperseg/noverlap/hop/segments shape
             # and its viability gates: ``plan_frf_request`` (compute_frf
             # runs the same call again once the job dispatches).  Do not
             # re-derive those formulas here.
             try:
                 plan_frf_request(
-                    n_samples=len(prepared["input_values"]), fs=input_fs,
+                    n_samples=prepared["n_samples"] if rebuild else len(prepared["input_values"]),
+                    fs=input_fs,
                     params=params,
                 )
             except FrfRequestValidationError as exc:
@@ -1270,7 +1273,7 @@ class FrfMixin:
         job = DeferredAnalysisJob(partial(
             self._frf_prepare_queued_pair,
             state_intent, intent, params,
-            float(input_fs), effective_range, pair_label,
+            float(input_fs), effective_range, pair_label, canonical.get("prepare_policy"),
         ))
         return {
             "view_id": state.view_id,
@@ -1301,7 +1304,7 @@ class FrfMixin:
             canonical["prepare_policy"] = time_axis.get("cache_policy") or "native"
 
     def _frf_prepare_queued_pair(
-        self, state_intent, intent, params, expected_fs, expected_range, pair_label,
+        self, state_intent, intent, params, expected_fs, expected_range, pair_label, expected_policy=None,
     ):
         """Queue head: materialize one pair, re-verify, reserve, copy.
 
@@ -1320,6 +1323,7 @@ class FrfMixin:
         if (
             not np.isclose(float(prepared["input_fs"]), expected_fs, rtol=1e-12, atol=0.0)
             or effective != tuple(expected_range)
+            or (prepared["time_axis"] or {}).get("cache_policy") != expected_policy
         ):
             raise AnalysisJobSkipped("来源数据在排队期间已变化，请重新计算")
         n_samples = len(prepared["input_values"])
@@ -1340,8 +1344,11 @@ class FrfMixin:
         try:
             input_copy = np.array(prepared["input_values"], dtype=np.float64, copy=True)
             output_copy = np.array(prepared["output_values"], dtype=np.float64, copy=True)
-            input_time = np.array(prepared["input_time"], dtype=np.float64, copy=True)
-            output_time = np.array(prepared["output_time"], dtype=np.float64, copy=True)
+            if (prepared["time_axis"] or {}).get("method") == "record_mean_rebuild":
+                input_time = output_time = prepared["input_time"]  # private, read-only
+            else:
+                input_time = np.array(prepared["input_time"], dtype=np.float64, copy=True)
+                output_time = np.array(prepared["output_time"], dtype=np.float64, copy=True)
         except BaseException:
             hold.release()
             raise

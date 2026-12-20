@@ -23,6 +23,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from ...io.signal_access import channel_in_source, has_independent_time
+from ..analysis_cache import AnalysisResultCache
 from ..analysis_run_ledger import (
     CANCELLED,
     COMPUTED,
@@ -120,6 +121,8 @@ class HeatmapMultichannelController(QObject):
         self._window = window
         from .heatmap_selection import HeatmapSelection
         self.selection = HeatmapSelection(self, window)
+        # Preview and cache prediction share scalars only, never signal arrays.
+        self.order_revolutions = AnalysisResultCache(capacity=32)
         # One deferred activation per section. Session teardown revokes all.
         self._pending_activation: dict[str, tuple] = {}
         self._picker_session = 0
@@ -219,6 +222,7 @@ class HeatmapMultichannelController(QObject):
 
     def clear_drafts(self):
         self.selection.clear()
+        self.order_revolutions.clear()
 
     def refresh_selection(self, section):
         self.selection.project(section)

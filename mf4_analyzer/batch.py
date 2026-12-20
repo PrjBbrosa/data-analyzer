@@ -5347,6 +5347,7 @@ class BatchRunner:
                     str(preset.method) != "time" or time_request_needs_rate(params)
                 ),
                 time_range=params.get('time_range'),
+                cancel_token=cancel_token,
             )
             x_values = None
             if str(params.get('x_source', 'time') or 'time').lower() == 'channel':
@@ -5873,10 +5874,12 @@ class BatchRunner:
         resources = ExitStack()
         try:
             self._check_cancel(cancel_token, "preprocess")
+            rebuild = []
             sig, time, fs = self._task_channel_arrays(
                 fd, signal_name, requested_params.get('fs'),
                 require_fs=method != "time" or time_request_needs_rate(requested_params),
                 time_range=requested_params.get('time_range'),
+                rebuild_out=rebuild, cancel_token=cancel_token,
             )
 
             warnings_out: list[str] = []
@@ -5891,9 +5894,18 @@ class BatchRunner:
                     warnings_out=warnings_out,
                     time_range=requested_params.get("time_range"),
                     trim_out=speed_trim,
+                    target_time=time,
                 )
                 for kept in speed_trim:
                     sig, time = sig[kept], time[kept]
+                    if rebuild:
+                        # A shifted speed can reduce the requested span. Grade
+                        # the actual overlap before filtering or sizing COT.
+                        rebuild.clear()
+                        sig, time, fs = self._task_channel_arrays(
+                            fd, signal_name, None, time_range=(time[0], time[-1]),
+                            rebuild_out=rebuild, cancel_token=cancel_token,
+                        )
 
             x_values = None
             if method == 'time' and str(requested_params.get(
@@ -5937,6 +5949,18 @@ class BatchRunner:
             effective_params['fs'] = fs
             effective_params['filter'] = dict(preprocessed.effective['filter'])
             effective_params['preprocess'] = dict(preprocessed.effective)
+            # Align RPM and preprocess on acquisition stamps. Only the analysis
+            # grid used for COT, NFFT sizing and frame centres is reconstructed.
+            if (rebuild and method != "time"
+                    and not preprocessed.effective["sampling"]["anti_alias"]["enabled"]):
+                clock = rebuild[0]
+                effective_params["time_axis"] = {
+                    "method": clock.method, "estimated_fs": clock.fs,
+                }
+                if method in ("order_time", "fft_time"):
+                    time = batch_compute.rebuild_native_batch_time(
+                        time, fs, resources, cancel_token=cancel_token,
+                    )
             if method == 'order_time':
                 if preset.rpm_signal is not None:
                     effective_params['rpm_source'] = {
@@ -6775,26 +6799,45 @@ class BatchRunner:
         from .io.signal_access import channel_in_source
         return channel_in_source(fd, name)
 
-    def _task_channel_arrays(self, fd, name, fs_raw, *, require_fs=True, time_range=None, neighbor_halo=0):
+    def _task_channel_arrays(self, fd, name, fs_raw, *, require_fs=True, time_range=None,
+                             neighbor_halo=0, rebuild_out=None, cancel_token=None):
         """Return ``(values, time, fs)`` for one channel.
 
-        Native sources use that channel's clock. A missing known rate is an
-        error when the task did not pass an explicit ``fs`` and ``require_fs``
-        is set; the file-level legacy axis is not invented. RPM and Custom-X
-        reads set ``require_fs`` false because alignment uses the timestamps.
+        Independent clocks use the selected records, including time-shifted
+        channels on a legacy table. RPM, Custom-X and raw exports can read
+        the original timestamps without requiring a sample rate.
         """
-        from .io.signal_access import SignalAccessError, channel_time_values, read_signal, TimeSpan
+        from .io.signal_access import (
+            SignalAccessError, TimeSpan, channel_time_values, has_independent_time, read_signal,
+        )
         from .signal.numeric_precision import integers_exact_in_float64
 
         try:
-            if getattr(fd, "is_native", False):
-                span = None if time_range is None else TimeSpan(*time_range)
-                series = read_signal(fd, name, span=span, neighbor_halo=neighbor_halo)
+            if has_independent_time(fd, name):
+                # Preserve the full companion clock on a legacy table. Its
+                # target can itself still be an untrimmed table column.
+                select = require_fs or getattr(fd, "is_native", False)
+                span = TimeSpan(*time_range) if select and time_range is not None else None
+                series = read_signal(fd, name, span=span, neighbor_halo=neighbor_halo,
+                                     contiguous_only=require_fs)
                 time, values = series.time, series.values
                 native_fs = series.sampling.fs_hz if series.sampling.status == "known" else None
-                if not integers_exact_in_float64(values):
+                if require_fs:
+                    # An explicit rate overrides the number, not continuity or
+                    # sample validity. Never let it bridge a recording gap.
+                    from .analysis_signal_prepare import native_analysis_clock, native_sample_error
+                    check = partial(self._check_cancel, cancel_token, "preprocess")
+                    clock = native_analysis_clock(series, cancel_check=check)
+                    issue = clock.reason or native_sample_error(series, cancel_check=check)
+                    if issue:
+                        raise ValueError(f"通道 {name!r} {issue}")
+                    native_fs = clock.fs
+                    if (fs_raw in (None, "") and rebuild_out is not None
+                            and clock.method == "record_mean_rebuild"):
+                        rebuild_out.append(clock)
+                elif not integers_exact_in_float64(values):
                     raise ValueError(f"通道 {name!r} 整数样本不能精确表示为 float64，未启动计算")
-                if series.validity is not None and np.any(series.validity):
+                elif series.validity is not None and np.any(series.validity):
                     values = np.array(values, dtype=float, copy=True)
                     values[series.validity] = np.nan
             else:
@@ -6826,6 +6869,7 @@ class BatchRunner:
         warnings_out: list[str] | None = None,
         time_range=None,
         trim_out: list[slice] | None = None,
+        target_time=None,
     ):
         """Return the speed on the target's samples.
 
@@ -6869,11 +6913,11 @@ class BatchRunner:
             ):
                 return rpm * factor
 
-            if target_channel:
+            if target_time is None and target_channel:
                 _target_values, target_time, _target_fs = self._task_channel_arrays(
                     fd, target_channel, None, require_fs=False, time_range=time_range,
                 )
-            else:
+            elif target_time is None:
                 target_time = fd.time_array
             unit = str((getattr(rpm_fd, "channel_units", None) or {}).get(rpm_ch, "") or "")
             if trim_out is not None and (
@@ -6902,12 +6946,13 @@ class BatchRunner:
             raise ValueError("rpm channel is required for order batch analysis")
         factor = float(preset.params.get('rpm_factor', 1.0))
         rpm, rpm_time, _rpm_fs = self._task_channel_arrays(
-            fd, rpm_channel, None, require_fs=False, time_range=time_range,
+            fd, rpm_channel, None, require_fs=False, time_range=time_range, neighbor_halo=1,
         )
         if target_channel and rpm_time is not None:
-            _target_values, target_time, _target_fs = self._task_channel_arrays(
-                fd, target_channel, None, require_fs=False, time_range=time_range,
-            )
+            if target_time is None:
+                _target_values, target_time, _target_fs = self._task_channel_arrays(
+                    fd, target_channel, None, require_fs=False, time_range=time_range,
+                )
             unit = str((getattr(fd, "channel_units", None) or {}).get(rpm_channel, "") or "")
             source_id = target_source_id or getattr(fd, "source_id", None) or ""
             if trim_out is not None and (

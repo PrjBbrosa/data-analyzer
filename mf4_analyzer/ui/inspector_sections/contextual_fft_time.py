@@ -32,6 +32,7 @@ from ...ui_kit.qt_lifecycle import as_weak_callable
 from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
+from ._sampling_rate import SamplingRateField
 from .._axis_defaults import z_range_for
 from .heatmap_multi_menu import HeatmapSelectionMixin
 from ._helpers import (
@@ -148,10 +149,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         self.combo_sig = SearchableComboBox(self)
         self.combo_sig.hide()
         self._build_heatmap_summary(sig_lay)
-        self.spin_fs = _no_buttons(CompactDoubleSpinBox())
-        self.spin_fs.setRange(1, 1e6)
-        self.spin_fs.setValue(1000)
-        self.spin_fs.setSuffix(" Hz")
+        self.spin_fs = _no_buttons(SamplingRateField())
         fs_field = _fit_field(self.spin_fs, max_width=_SHORT_FIELD_MAX_WIDTH)
         fl.addRow("Fs:", self._heatmap_fs_field(fs_field))
         sig_lay.addLayout(fl)
@@ -539,7 +537,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         return self.combo_sig.currentData()
 
     def fs(self):
-        return self.spin_fs.value()
+        return self.spin_fs.sampling_rate()
 
     def set_fs(self, fs):
         self.spin_fs.blockSignals(True)
@@ -564,7 +562,9 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         from ...signal import requested_auto_nfft, resolve_auto_nfft
 
         self._auto_nfft_preview_is_target = False
-        fs = float(self.spin_fs.value())
+        fs = self.fs()
+        if fs is None:
+            return None
         t_win = float(self._t_win_s)
         if n_samples is _PRESERVE_CANDIDATE_SELECTION:
             n_samples = self._preview_sample_count()
@@ -606,7 +606,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
             nfft_effective = nfft
             nfft_preview = nfft
         return dict(
-            fs=self.spin_fs.value(),
+            fs=self.fs(),
             nfft=nfft,
             nfft_mode=nfft_mode,
             t_win_s=float(self._t_win_s),

@@ -10,7 +10,7 @@ from ..dialogs.heatmap_targets import SelectionRow
 from ..view_state import default_view_tab_color
 from .analysis_time_range import TimeRangeIntent, envelope_of_ranges, parse_span
 from .heatmap_targets import (
-    FS_UNKNOWN, HEATMAP_SECTIONS, TARGET_AUTO_AXES, capacity_error, format_range, range_blocker,
+    FS_DEFERRED, FS_UNKNOWN, HEATMAP_SECTIONS, TARGET_AUTO_AXES, capacity_error, format_range, range_blocker,
     rpm_blockers, rpm_text, unique_target_names,
 )
 
@@ -362,9 +362,9 @@ class HeatmapSelection:
             details[0] += f"  ·  View 数量 {len(mgr.views)} → {len(mgr.views)+added} / {mgr.max_views}"
         if hidden:
             summary += f" · 筛选外 {hidden}"
-        fs = nfft = None
+        fs = nfft = clock = None
         if count and count <= mgr.max_views and all(k in infos for k in keys):
-            fs, nfft = self._describe(
+            fs, nfft, clock = self._describe(
                 details, rows, section, state, idx, keys, draft, infos,
                 filtered=filtered, blocked=bool(issue),
             )
@@ -381,7 +381,7 @@ class HeatmapSelection:
         elif shown and binding.stale:
             action += " · 原图待更新" if action else "原图待更新"
         ctx = w._analysis_ctx(section)
-        ctx.set_pending_preview(count if draft else 0, fs, nfft)
+        ctx.set_pending_preview(count if draft else 0, fs, nfft, clock=clock if draft else None)
         ctx.set_heatmap_selection(
             summary, rows, action, count, not issue and not busy,
             notes=details, hidden_count=hidden,
@@ -425,8 +425,22 @@ class HeatmapSelection:
             else:
                 target_action = "复用空页" if i == 0 and draft.reuse_shown else "新建"
             info = infos[key]
-            fs = f"{info.fs:g} Hz" if info.fs else "计算前检查"
+            clock = None
+            rate = info.fs
             nfft = params.get("nfft")
+            if info.fs_status == FS_DEFERRED:
+                from ...analysis_signal_prepare import native_channel_clock
+                from ..inspector_sections._sampling_rate import clock_text
+
+                clock = native_channel_clock(self.window.files[key[0]], key[1], span)
+                fs = clock_text(clock)
+                rate = clock.fs
+                if section == "fft_time" and rate and not nfft and "overlap" in params:
+                    nfft = self.window._resolve_fft_time_effective_params(
+                        dict(params, fs=rate), clock.count,
+                    )["nfft"]
+            else:
+                fs = f"{rate:g} Hz" if rate else "计算前检查"
             if (section == "fft_time" and not nfft and info.fs and span is None
                     and "overlap" in params and info.extent is not None):
                 n = len(self.window.files[key[0]].time_array)
@@ -445,7 +459,7 @@ class HeatmapSelection:
             ))
         if draft:
             lines.extend(draft.errors)
-        return (info.fs, nfft) if len(keys) == 1 else (None, None)
+        return (rate, nfft, clock) if len(keys) == 1 else (None, None, None)
 
     def prepare(self, section):
         """Return True only when the caller should execute the ordinary single View."""

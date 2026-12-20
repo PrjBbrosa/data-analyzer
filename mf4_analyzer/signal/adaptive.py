@@ -618,7 +618,11 @@ def order_angle_sample_count(samples_per_rev, rpm, t):
     can hand the value straight to :func:`resolve_order_nfft`, which then
     resolves down to its floor instead of raising.
     """
-    revs = revolutions_from_rpm(rpm, t)
+    return angle_sample_count_from_revolutions(samples_per_rev, revolutions_from_rpm(rpm, t))
+
+
+def angle_sample_count_from_revolutions(samples_per_rev, revs):
+    """The COT length rule for callers with an already integrated speed record."""
     if revs <= 0.0:
         return 1
     return max(1, int(round(float(samples_per_rev) * revs)))

@@ -432,8 +432,11 @@ def _prepare_native_frf_task(fd, input_channel, output_channel, params) -> Prepa
         raise BatchFrfDataError(str(exc)) from exc
     input_values = np.array(pair.left.values, dtype=np.float64, copy=True)
     output_values = np.array(pair.right.values, dtype=np.float64, copy=True)
-    input_time = np.array(pair.left.time, dtype=np.float64, copy=True)
-    output_time = np.array(pair.right.time, dtype=np.float64, copy=True)
+    if pair.method == "record_mean_rebuild":
+        input_time = output_time = pair.left.time  # private, read-only shared grid
+    else:
+        input_time = np.array(pair.left.time, dtype=np.float64, copy=True)
+        output_time = np.array(pair.right.time, dtype=np.float64, copy=True)
     input_time.setflags(write=False)
     output_time.setflags(write=False)
     input_values.setflags(write=False)
@@ -624,6 +627,30 @@ def suggest_fs_from_time_axis(time, fallback_fs):
     from .sampling_estimate import estimated_fs
 
     return float(estimated_fs(time, fallback=float(fallback_fs)))
+
+
+def rebuild_native_batch_time(time, fs, resources, *, cancel_token=None):
+    """Keep the selected acquisition origin after RPM alignment and filtering."""
+    from .analysis_signal_prepare import rebuild_native_time_axis
+    from .io.import_limits import active_import_budget, analysis_request_byte_limit
+    from .signal.validation import SAMPLE_VALIDATION_BLOCK
+    from .spectrogram_resources import spectrogram_resources
+
+    # The grid and up to two successive np.diff blocks coexist while the
+    # reconstructed clock is checked for finite, representable spacing.
+    scratch = min(len(time), 2 * SAMPLE_VALIDATION_BLOCK)
+    size = (len(time) + scratch) * np.dtype(np.float64).itemsize
+    label = "批处理分析时间轴"
+    budget = active_import_budget()
+    if size > analysis_request_byte_limit(budget):
+        raise ValueError("批处理分析时间轴超过字节预算，请缩短记录后重试")
+    if budget is not None:
+        token = budget.open_analysis_request(size, label=label)
+        resources.callback(budget.release_analysis_request, token)
+    resources.enter_context(spectrogram_resources.admit_peak(size, label=label))
+    return rebuild_native_time_axis(
+        time, fs, cancel_check=partial(check_cancel, cancel_token, "compute"),
+    )
 
 
 def uniform_time_axis_for_spectrogram(time, fs, length, *, materialize=True, cancel_token=None):

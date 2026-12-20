@@ -546,8 +546,9 @@ def _open_and_filter(win, path, *, native=False):
     return fid, fd
 
 
+@pytest.mark.parametrize("native", [False, True])
 def test_receive_jittered_mf4_filters_at_its_mean_rate(
-    qapp, qtbot, tmp_path, monkeypatch,
+    qapp, qtbot, tmp_path, monkeypatch, native,
 ):
     from mf4_analyzer.signal import filters as filters_module
 
@@ -555,9 +556,10 @@ def test_receive_jittered_mf4_filters_at_its_mean_rate(
     path = _write_mf4(tmp_path / "jittered.mf4", time, _two_tone_on_records(time.size))
     win = MainWindow()
     qtbot.addWidget(win)
-    _fid, fd = _open_and_filter(win, path)
-    assert fd.is_native is False
-    assert float(fd.fs) == pytest.approx(500.0, rel=1e-3)  # segment-mean estimate (was median 1000)
+    _fid, fd = _open_and_filter(win, path, native=native)
+    assert fd.is_native is native
+    if not native:
+        assert float(fd.fs) == pytest.approx(500.0, rel=1e-3)
 
     seen_fs = []
     real_apply = filters_module.apply
@@ -619,8 +621,9 @@ def test_wandering_clock_mf4_filters_at_the_mean_rate(qapp, qtbot, tmp_path):
     assert result.filter_notes[0].effective_fs == pytest.approx(expected, rel=1e-6)
 
 
-def test_native_jittered_mf4_explains_how_to_filter(qapp, qtbot, tmp_path):
+def test_native_jittered_mf4_filters_only_inside_a_contiguous_range(qapp, qtbot, tmp_path):
     time = _burst_stamped_time()
+    time[3000:] += 1.0
     path = _write_mf4(tmp_path / "native-jittered.mf4", time, _two_tone_on_records(time.size))
     win = MainWindow()
     qtbot.addWidget(win)
@@ -631,5 +634,9 @@ def test_native_jittered_mf4_explains_how_to_filter(qapp, qtbot, tmp_path):
 
     issues = [i for i in result.issues if i.code == "filter_quality"]
     assert len(issues) == 1
-    assert "多采样率（仅 MF4）" in issues[0].detail
-    assert "关闭" in issues[0].detail
+    assert "断档" in issues[0].detail
+    win.inspector.top.set_range_enabled(True)
+    win.inspector.top.set_range_values(0.0, 5.9)
+    ranged = win.plot_time()
+    assert not [issue for issue in ranged.issues if issue.code == "filter_quality"]
+    assert ranged.filter_notes[0].effective_fs == pytest.approx(500.0, rel=1e-3)

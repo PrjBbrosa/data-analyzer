@@ -79,7 +79,7 @@ class HeatmapSelectionMixin:
         self._fs_stack = host.layout()
         return host
 
-    def set_pending_preview(self, count, fs, nfft):
+    def set_pending_preview(self, count, fs, nfft, *, clock=None):
         """Overlay pending metadata without sampling, changing Fs or emitting edits."""
         if not count:
             if self._pending_summary is not None:
@@ -92,6 +92,12 @@ class HeatmapSelectionMixin:
         else:
             fs_text = f"{fs:.9g} Hz" if fs and isfinite(fs) and fs > 0 else "计算前检查"
             preview = str(nfft) if nfft else "计算前检查"
+        if clock is not None:
+            from ._sampling_rate import clock_text
+            fs_text = clock_text(clock)
+        self.pending_fs_label.setToolTip(
+            ("按该通道时间戳计算" if clock.fs is not None else clock.reason) if clock else ""
+        )
         self.pending_fs_label.setText(fs_text)
         self._fs_stack.setCurrentIndex(1)
         self._pending_summary = f"NFFT · {preview}"
