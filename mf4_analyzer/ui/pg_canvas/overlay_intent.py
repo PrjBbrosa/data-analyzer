@@ -32,12 +32,14 @@ def _finite_float(value):
 
 def _source_key(raw):
     if isinstance(raw, Mapping):
+        binding_id = raw.get("binding_id")
         raw = raw.get("source")
-    if isinstance(raw, (list, tuple)) and len(raw) == 2:
-        fid, channel = raw[0], raw[1]
-        if fid is None or channel is None:
+        if binding_id and isinstance(raw, (list, tuple)) and len(raw) == 2:
+            raw = (*raw, binding_id)
+    if isinstance(raw, (list, tuple)) and len(raw) in (2, 3):
+        if any(part is None for part in raw):
             return None
-        return (str(fid), str(channel))
+        return tuple(map(str, raw))
     return None
 
 
@@ -83,6 +85,8 @@ class AnalysisRemarkStore:
             ix = _finite_float(item.get("x"))
             if ix is None or rx is None:
                 continue
+            if panel == "time" and (ix != rx or item["y"] != self._physical_y(remark)):
+                continue
             dist = abs(ix - rx)
             if dist < best_d:
                 best_i, best_d = i, dist
@@ -101,7 +105,7 @@ class AnalysisRemarkStore:
                     item["label_dx"] = float(offset[0])
                     item["label_dy"] = float(offset[1])
                 x = self._physical_x(live)
-                y = _finite_float(live.get("data_y"))
+                y = self._physical_y(live)
                 if x is not None:
                     item["x"] = x
                 if y is not None:
@@ -124,6 +128,12 @@ class AnalysisRemarkStore:
         return payload
 
     def _coerce(self, raw):
+        # Persist FFT binding identity without changing the project's two-part
+        # source field used for file remapping.
+        if isinstance(raw, Mapping) and _panel_of(raw) in ("amp", "time"):
+            source = _source_key(raw)
+            if source is not None and len(source) == 3:
+                raw = dict(raw, source=source[:2], binding_id=source[2])
         normalized = normalize_remark(raw)
         if normalized is not None:
             return normalized
@@ -147,7 +157,7 @@ class AnalysisRemarkStore:
         if not isinstance(remark, dict):
             return None
         x = self._physical_x(remark)
-        y = _finite_float(remark.get("data_y"))
+        y = self._physical_y(remark)
         if x is None or y is None:
             return None
         item = {"x": x, "y": y}
@@ -187,6 +197,8 @@ class AnalysisRemarkStore:
             rx = self._physical_x(remark)
             if rx is None or ix is None:
                 continue
+            if panel == "time" and (ix != rx or intent["y"] != self._physical_y(remark)):
+                continue
             dist = abs(rx - ix)
             if dist < best_d:
                 best_i, best_d = i, dist
@@ -194,6 +206,11 @@ class AnalysisRemarkStore:
             return None
         used.add(best_i)
         return live_remarks[best_i]
+
+    @staticmethod
+    def _physical_y(remark):
+        value = _finite_float(remark.get("display_y"))
+        return value if value is not None else _finite_float(remark.get("data_y"))
 
     @staticmethod
     def _physical_x(remark):

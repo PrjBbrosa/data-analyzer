@@ -94,6 +94,7 @@ class _ScopedCursorSnapshot(NamedTuple):
 
 
 class ChartStack(QWidget):
+    _curve_hover_changed = pyqtSignal(bool)
     mode_changed = pyqtSignal(str)
     plot_mode_changed = pyqtSignal(str)
     cursor_mode_changed = pyqtSignal(str)
@@ -183,6 +184,7 @@ class ChartStack(QWidget):
         self._page_transition.transition_cancelled.connect(
             self._abandon_pin_restore_after_transition_cancel,
         )
+        self._curve_hover_enabled = True
         self.canvas_time = TimeDomainCanvasPG(self)
         self._time_card = TimeChartCard(self.canvas_time)
         self.canvas_time.set_cursor_display_options(self._cursor_display_options)
@@ -279,6 +281,7 @@ class ChartStack(QWidget):
                 PgLineCanvas(self), annotations=True, chart_mode='fft'
             )
             popup = card.cursor_display_popover()
+            self._bind_curve_hover(card, popup)
             popup.set_options(self._fft_cursor_options)
             card.canvas.set_fft_cursor_display_options(self._fft_cursor_options)
             popup.options_changed.connect(self._on_fft_cursor_options_changed)
@@ -997,6 +1000,7 @@ class ChartStack(QWidget):
             cards.append(self._secondary_card)
         for card in cards:
             want = active and card is focused
+            card.canvas._curve_hover.set_focused(want if active else card is self._time_card)
             if card.property("focused") != want:
                 card.setProperty("focused", want)
             # Visual focus cue is the overlay accent strip (a QSS card border is
@@ -1082,6 +1086,7 @@ class ChartStack(QWidget):
         if card is None:
             return False
         etype = event.type()
+        card.canvas._curve_hover.cancel()
         if etype == QEvent.DragLeave:
             self._clear_channel_drop_highlights()
             return True
@@ -1409,6 +1414,7 @@ class ChartStack(QWidget):
             secondary_toolbar = getattr(self._secondary_card, "toolbar", None)
             if secondary_toolbar is not None:
                 secondary_toolbar.discard_pending_history()
+            self._secondary_card.canvas._curve_hover.set_focused(False)
             self._secondary_card.close_cursor_display_popover()
             self._secondary_card.setVisible(False)
             self._drop_cursor_canvas_state(self._secondary_card.canvas)
@@ -3290,8 +3296,21 @@ class ChartStack(QWidget):
     def sample_points_enabled(self):
         return self._sample_points_enabled
 
+    def _bind_curve_hover(self, card, popover):
+        hover = card.canvas._curve_hover
+        hover.set_enabled(self._curve_hover_enabled)
+        popover.show_curve_hover_preference(self._curve_hover_enabled)
+        popover.curve_hover_switch.toggled.connect(self._set_curve_hover_enabled)
+        self._curve_hover_changed.connect(hover.set_enabled)
+        self._curve_hover_changed.connect(popover.show_curve_hover_preference)
+
+    def _set_curve_hover_enabled(self, enabled):
+        self._curve_hover_enabled = enabled
+        self._curve_hover_changed.emit(enabled)
+
     def _init_time_cursor_preferences(self, card):
         popover = card.cursor_display_popover()
+        self._bind_curve_hover(card, popover)
         rings = self._cursor_display_store.load_sample_rings()
         card.canvas.set_sample_points_enabled(self._sample_points_enabled)
         popover.set_curve_sample_points_checked(self._sample_points_enabled)

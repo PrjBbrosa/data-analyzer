@@ -928,6 +928,7 @@ class FFTMixin:
                 'amp_for_xlim': amp,
                 'time': t,
                 'signal': sig,
+                'unit': self._unit_for_signal(sig_data),
                 'fid': sig_data[0] if sig_data else None,
                 'channel': sig_data[1] if sig_data else None,
             }

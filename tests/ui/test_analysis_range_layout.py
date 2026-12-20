@@ -107,6 +107,32 @@ def test_preselected_long_outputs_fit_on_first_show(panel, qapp):
     assert before == (summary.text(), panel.top.range_group().geometry())
 
 
+def test_fft_visible_seconds_render_like_time_without_editing_values(panel, qapp):
+    top = panel.top
+    bounds = (-0.000000000123, 1234567890.123456)
+    panel.set_mode("time")
+    top.set_range_limits(-1, 2e9)
+    top.set_range_values(*bounds)
+    spins = top.spin_start, top.spin_end
+    expected = [s.lineEdit().text() for s in spins]
+    panel.set_mode("fft")
+    top.set_range_limits(0, 20)
+    top.set_range_values(0, 20)
+    top.set_range_intent_status("full")
+    qapp.processEvents()
+    before = [s.grab().toImage() for s in spins]
+    top.show_fft_preview_span(bounds)
+    qapp.processEvents()
+    _check_rows(top)
+    for s, value, text, image in zip(spins, bounds, expected, before):
+        assert s.grab().toImage() != image
+        assert s.lineEdit().text() == text and repr(value) in s.toolTip()
+        assert s.isReadOnly()
+        assert (s.minimum(), s.maximum()) == (0, 20)
+    panel.set_mode("time")
+    assert [s.cleanText() for s in spins] == ["0.0", "20.0"]
+
+
 def test_static_range_keeps_magnitude_and_original_editor_text(panel, qapp):
     top = panel.top
     panel.set_mode("frf")

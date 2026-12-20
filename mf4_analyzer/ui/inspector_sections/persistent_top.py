@@ -2,7 +2,7 @@
 from functools import partial
 import math
 
-from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QSignalBlocker, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPalette, QValidator
 from PyQt5.QtWidgets import (
     QCheckBox,
@@ -47,6 +47,36 @@ from ...ui_kit.themes.active import WORKSPACE_COLORS
 from ...ui_kit.theme_paint import set_themed_style
 
 
+class _TimeEndpointSpin(CompactDoubleSpinBox):
+    """A read-only preview can be outside the editable source boundaries."""
+
+    def __init__(self):
+        self.preview_value = None
+        super().__init__()
+
+    def show_preview(self, value):
+        self.preview_value = value
+        edit = self.lineEdit()
+        with QSignalBlocker(edit):
+            edit.setText(self.textFromValue(self.value()) + self.suffix())
+
+    def textFromValue(self, value):
+        return super().textFromValue(
+            self.preview_value if self.preview_value is not None else value
+        )
+
+    def validate(self, text, pos):
+        if (self.preview_value is not None
+                and text == self.textFromValue(self.value()) + self.suffix()):
+            return QValidator.Acceptable, text, pos
+        return super().validate(text, pos)
+
+    def valueFromText(self, text):
+        if self.preview_value is not None:
+            return self.value()
+        return super().valueFromText(text)
+
+
 class _TimeEndpointEdit(QLineEdit):
     """Elide only the unfocused painting. Edits and copies use the original text."""
 
@@ -58,7 +88,7 @@ class _TimeEndpointEdit(QLineEdit):
         if "." in short and any(c in "123456789" for c in short):
             return short
         # An elided integer or a prefix of only zeros hides the magnitude.
-        value = spin.value()
+        value = spin.preview_value if spin.preview_value is not None else spin.value()
         for places in (2, 1, 0):
             coefficient, exponent = f"{value:.{places}e}".split("e")
             compact = f"{coefficient}e{int(exponent)}"
@@ -143,6 +173,7 @@ class PersistentTop(QWidget):
     _ANALYSIS_RANGE_FULL_TIP = (
         "全时段使用当前分析来源的完整数据；起止值来自当前来源的物理时间边界。"
     )
+    _FFT_PREVIEW_TIP = "起止值显示预览可见时间，计算使用各信号全时段。"
     _RANGE_SELECTED_TIP = "使用下方起止时间。"
     _RANGE_STATUS_TEXT = {
         "full": "",
@@ -326,14 +357,14 @@ class PersistentTop(QWidget):
         # editors in every mode that reparents this shared range group.
         fl.addRow("", self._chk_range_host)
         # 紧凑化【1】: 开始 / 结束 share one form row.
-        self.spin_start = _no_buttons(CompactDoubleSpinBox())
+        self.spin_start = _no_buttons(_TimeEndpointSpin())
         self.spin_start.setObjectName("timeRangeStart")
         # Keep half this quantum aligned with DISPLAY_ENDPOINT_TOL; tested.
         self.spin_start.setDecimals(12)
         self.spin_start.setSuffix(" s")
         self.spin_start.setRange(0, 1e9)
         self.spin_start.setToolTip("时间范围起点，单位为秒。")
-        self.spin_end = _no_buttons(CompactDoubleSpinBox())
+        self.spin_end = _no_buttons(_TimeEndpointSpin())
         self.spin_end.setObjectName("timeRangeEnd")
         self.spin_end.setDecimals(12)
         self.spin_end.setSuffix(" s")
@@ -401,6 +432,8 @@ class PersistentTop(QWidget):
         self._range_checked_by_mode = {}
         self._range_silent = False
         self._range_committed = None
+        self._fft_preview_span = None
+        self._range_intent_kind = None
         self._range_limits = (0.0, 1e9)
         self._range_edit_revision = 0
         self._range_projected_revision = 0
@@ -608,6 +641,8 @@ class PersistentTop(QWidget):
         full_tip = (
             self._ANALYSIS_RANGE_FULL_TIP if analysis else self._TIME_RANGE_FULL_TIP
         )
+        if self._range_mode == "fft":
+            full_tip = self._FFT_PREVIEW_TIP
         self.combo_range.setItemData(0, full_tip, Qt.ToolTipRole)
         self.combo_range.setItemData(1, self._RANGE_SELECTED_TIP, Qt.ToolTipRole)
         self.choice_range.refresh_from_bound_combo()
@@ -626,6 +661,9 @@ class PersistentTop(QWidget):
         maps them to user-visible copy.
         """
         key = str(kind or "full")
+        self._range_intent_kind = "review" if needs_review else key
+        if self._range_intent_kind != "full":
+            self.show_fft_preview_span(None)
         extra_errors = tuple(item for item in (errors or ()) if item)
         extra_notes = tuple(item for item in (notes or ()) if item)
         if needs_review:
@@ -692,6 +730,8 @@ class PersistentTop(QWidget):
     def _project_range_mode_from_checkbox(self):
         """Project combo index and spin readonly from chk_range truth."""
         enabled = bool(self.chk_range.isChecked())
+        if enabled:
+            self.show_fft_preview_span(None)
         want = 1 if enabled else 0
         old = self.combo_range.blockSignals(True)
         try:
@@ -868,14 +908,37 @@ class PersistentTop(QWidget):
         if values is None:
             values = (self.spin_start.value(), self.spin_end.value())
         self._range_committed = tuple(float(value) for value in values)
+        self._set_endpoint_tips(self._range_committed)
+
+    def _set_endpoint_tips(self, values, *, preview=False):
         for label, spin, value in zip(
             ("起点", "终点"), (self.spin_start, self.spin_end),
-            self._range_committed,
+            values,
         ):
+            if preview:
+                spin.setToolTip(f"预览{label}：{value!r} 秒。\n{self._FFT_PREVIEW_TIP}")
+                continue
             spin.setToolTip(
                 f"当前时间范围{label}：{value!r} 秒。\n"
                 "支持小数秒；仅修改一端会保留另一端的完整精度。"
             )
+
+    def show_fft_preview_span(self, span):
+        """Mirror seconds in the read-only editors without committing an edit."""
+        if span is not None and (
+            self._range_mode != "fft" or self._range_intent_kind != "full"
+            or self.range_enabled() or self._range_committed is None
+            or self._range_user_editing or self._range_start_raw is not None
+            or self._range_end_raw is not None
+        ):
+            return
+        if span == self._fft_preview_span:
+            return
+        self._fft_preview_span = span
+        values = self._range_committed if span is None else span
+        for spin, value in zip((self.spin_start, self.spin_end), values):
+            spin.show_preview(value if span is not None else None)
+        self._set_endpoint_tips(values, preview=span is not None)
 
     def _spin_raw_text(self, spin):
         edit = spin.lineEdit()
@@ -1077,6 +1140,7 @@ class PersistentTop(QWidget):
         self.flush_pending_range_edit(emit=True)
 
     def set_range_values(self, xmin, xmax):
+        self.show_fft_preview_span(None)
         self._range_silent = True
         old_start = self.spin_start.blockSignals(True)
         old_end = self.spin_end.blockSignals(True)
@@ -1117,6 +1181,8 @@ class PersistentTop(QWidget):
         # analysis view can seed the target mode before its card is visible;
         # a same-mode checkout must not overwrite that seed with the still
         # displayed previous checkbox value.
+        self.show_fft_preview_span(None)
+        self._range_intent_kind = None
         self._range_checked_by_mode[self._range_mode] = self.chk_range.isChecked()
         target = bool(self._range_checked_by_mode.get(mode, False))
         self._range_mode = mode
@@ -1124,6 +1190,7 @@ class PersistentTop(QWidget):
         self._sync_range_mode_chrome()
 
     def set_range_limits(self, lo, hi):
+        self.show_fft_preview_span(None)
         # F14: setRange may clamp the current value and emit valueChanged.
         # Treat clamp as programmatic so it cannot look like a user commit.
         values = self.range_values()

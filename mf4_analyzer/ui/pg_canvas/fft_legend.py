@@ -11,7 +11,7 @@ from PyQt5.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPe
 from PyQt5.QtWidgets import QGraphicsObject
 
 from ...ui_kit.theme_paint import theme_qcolor
-from ...ui_kit.themes.active import PLOT_COLORS, decorative_effects
+from ...ui_kit.themes.active import PLOT_COLORS
 from .fonts import _pg_chart_font
 
 
@@ -43,6 +43,11 @@ def _captions(items):
 class FftLegend(QGraphicsObject):
     """PlotItem legend protocol, with one painted surface and no clickable swatches."""
 
+    _pad = 4
+    _label_x = 29
+    _pin_size = 22
+    _radius = 4
+
     def __init__(self, plot):
         # Axes paint the grid above ViewBox children. Use their parent so
         # the translucent fill attenuates both the grid and the curves.
@@ -52,9 +57,9 @@ class FftLegend(QGraphicsObject):
         self.labels = []
         self._rows = []
         self._rect = QRectF()
-        self._pad, self._step = 10, 27
         self._font = QFont(_pg_chart_font())
-        self._font.setWeight(QFont.Medium)
+        self._font.setPixelSize(12)
+        self._step = max(18, QFontMetrics(self._font).height() + 1)
         self._hover = False
         self._capture = False
         self.setZValue(100)
@@ -95,36 +100,39 @@ class FftLegend(QGraphicsObject):
                 break
 
     def boundingRect(self):
-        return self._rect.adjusted(-5, -3, 5, 7)
+        return QRectF(self._rect)
 
     def shape(self):
         path = QPainterPath()
-        path.addRoundedRect(self._rect, 11, 11)
+        path.addRoundedRect(self._rect, self._radius, self._radius)
         return path
 
     def pin_rect(self):
-        return QRectF(self._rect.width() - 34, self._pad + (self._step - 27) / 2, 27, 27)
+        size = self._pin_size
+        return QRectF(self._rect.width() - size - 2, self._pad + (self._step - size) / 2,
+                      size, size)
 
     def _layout(self):
         if not self.items:
             return
         vb = self._vb
-        compact = vb.width() < 580
-        self._pad, self._step = (7, 23) if compact else (10, 27)
-        self._font.setPixelSize(12 if compact else 14)
         fm = QFontMetrics(self._font)
         capacity = int((vb.height() - 24 - 2 * self._pad) / self._step)
         if capacity < 1 or vb.width() < 148:
             self._press = None
+            self._leave()
             self.hide()
             return
         self._rows = self.labels[:capacity]
         if capacity < len(self.labels):
             self._rows[-1] = f"另有 {len(self.labels) - capacity + 1} 条曲线"
-        width = min(int(vb.width()) - 24, 91 + max(map(fm.horizontalAdvance, self._rows)))
-        self._rows = [fm.elidedText(row, Qt.ElideMiddle, width - 90) for row in self._rows]
+        # Reserve the pin strip even while idle to avoid shifting labels on entry.
+        margins = self._label_x + self._pin_size + 6
+        # horizontalAdvance rounds to integer pixels, elidedText uses subpixels.
+        width = min(int(vb.width()) - 24, margins + 1 + max(map(fm.horizontalAdvance, self._rows)))
+        self._rows = [fm.elidedText(row, Qt.ElideMiddle, width - margins) for row in self._rows]
         if len(set(self._rows)) < len(self._rows):
-            self._rows = [fm.elidedText(f"{i + 1} · {row}", Qt.ElideMiddle, width - 90)
+            self._rows = [fm.elidedText(f"{i + 1} · {row}", Qt.ElideMiddle, width - margins)
                           for i, row in enumerate(self._rows)]
         self.prepareGeometryChange()
         self._rect = QRectF(0, 0, width, len(self._rows) * self._step + self._pad * 2)
@@ -170,22 +178,32 @@ class FftLegend(QGraphicsObject):
             self.setToolTip("<br>".join(escape(name) for _, name in self.items[i:end]))
 
     def hoverLeaveEvent(self, event):
-        self._hover = False
-        self.unsetCursor()
-        self.update()
+        self._leave()
+
+    def _leave(self):
+        if self._hover:
+            self._hover = False
+            self.unsetCursor()
+            self.setToolTip("")
+            self.update()
 
     def handle_event(self, view, event):
         """Claim the whole gesture before cursor, remark and pg scene dispatch."""
         kind = event.type()
         if kind in (QEvent.Hide, QEvent.WindowDeactivate, QEvent.FocusOut):
             self._press = None
-            self._hover = False
-            self.unsetCursor()
+            self._leave()
+        elif kind == QEvent.Leave:
+            self._leave()
+        elif kind == QEvent.MouseMove and self._hover and self._press is None:
+            # pyqtgraph can throttle the final scene hover event on a fast exit.
+            if not self._rect.contains(self.mapFromScene(view.mapToScene(event.pos()))):
+                self._leave()
         if kind in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
             if event.button() != Qt.LeftButton or not self.isVisible():
                 return False
             local = self.mapFromScene(view.mapToScene(event.pos()))
-            pin = self.pin_rect().contains(local)
+            pin = self._hover and self.pin_rect().contains(local)
             if not pin and (self.fixed or not self._rect.contains(local)):
                 return False
             self._press = (pin, event.pos(), self.pos())
@@ -197,12 +215,20 @@ class FftLegend(QGraphicsObject):
             return False
         pin, start, origin = self._press
         delta = event.pos() - start
+        if not pin and delta.manhattanLength() >= 4:
+            self._move(origin + QPointF(delta))
+        # Captured events bypass scene hover dispatch. Re-check after moving,
+        # especially when clamped at the plot edge or released outside.
+        local = self.mapFromScene(view.mapToScene(event.pos()))
+        if not self._rect.contains(local):
+            self._leave()
+        else:
+            self._hover = True
         if pin:
-            if release and self.pin_rect().contains(self.mapFromScene(view.mapToScene(event.pos()))):
+            if release and self._hover and self.pin_rect().contains(local):
                 self.fixed = not self.fixed
                 self.setToolTip("已固定，点击后可拖动图例" if self.fixed else "点击固定图例")
-        elif delta.manhattanLength() >= 4:
-            self._move(origin + QPointF(delta))
+        elif self._hover:
             self.setCursor(Qt.OpenHandCursor if release else Qt.ClosedHandCursor)
         if release:
             self._press = None
@@ -220,35 +246,28 @@ class FftLegend(QGraphicsObject):
     def paint(self, painter, option, widget=None):
         painter.setRenderHint(QPainter.Antialiasing)
         rect = self._rect.adjusted(.5, .5, -.5, -.5)
-        free = not self.fixed and not self._capture
-        if decorative_effects():
-            painter.setPen(Qt.NoPen)
-            for spread in range(1, 6):
-                painter.setBrush(theme_qcolor(PLOT_COLORS["PLOT_READOUT_TEXT"], 6 - spread))
-                shadow = rect.adjusted(-spread, 2 - spread, spread, 2 + spread)
-                painter.drawRoundedRect(shadow, 11 + spread, 11 + spread)
-        edge = (QColor(PLOT_COLORS["PLOT_PIN_LABEL_OPEN_EDGE"]) if free
-                else theme_qcolor(PLOT_COLORS["PLOT_READOUT_TEXT"], 40))
-        painter.setPen(QPen(edge, 1))
-        painter.setBrush(theme_qcolor(PLOT_COLORS["PLOT_LABEL_FILL"], 227))
-        painter.drawRoundedRect(rect, 11, 11)
+        hovered = self._hover and not self._capture
+        free = hovered and not self.fixed
+        painter.setPen(QPen(QColor(PLOT_COLORS["PLOT_PIN_LABEL_OPEN_EDGE"]), 1, Qt.DashLine)
+                       if free else Qt.NoPen)
+        painter.setBrush(theme_qcolor(PLOT_COLORS["PLOT_LABEL_FILL"], 240 if hovered else 138))
+        painter.drawRoundedRect(rect, self._radius, self._radius)
         painter.setFont(self._font)
         for i, label in enumerate(self._rows):
             top = self._pad + i * self._step
             if i < len(self._rows) - 1 or len(self.items) == len(self._rows):
                 curve = self.items[i][0]
-                painter.setPen(QPen(curve.opts["pen"].color(), 3, Qt.SolidLine, Qt.RoundCap))
-                painter.drawLine(QPointF(16, top + self._step / 2), QPointF(35, top + self._step / 2))
+                painter.setPen(QPen(curve.opts["pen"].color(), 2, Qt.SolidLine, Qt.RoundCap))
+                painter.drawLine(QPointF(8, top + self._step / 2), QPointF(22, top + self._step / 2))
             painter.setPen(QColor(PLOT_COLORS["PLOT_READOUT_TEXT"]))
-            painter.drawText(QRectF(47, top, rect.width() - 87, self._step),
+            painter.drawText(QRectF(self._label_x, top, self.pin_rect().left() - self._label_x, self._step),
                              Qt.AlignVCenter | Qt.AlignLeft, label)
-        if self._capture:
+        if not hovered:
             return
         pin = self.pin_rect()
-        if self._hover or free:
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(PLOT_COLORS["PLOT_PIN_LABEL_OPEN_FILL"]))
-            painter.drawRoundedRect(pin, 7, 7)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(PLOT_COLORS["PLOT_PIN_LABEL_OPEN_FILL"]))
+        painter.drawRoundedRect(pin, self._radius, self._radius)
         ink = QColor(PLOT_COLORS["PLOT_PIN_LABEL_OPEN_INK"])
         painter.translate(pin.center())
         if free:

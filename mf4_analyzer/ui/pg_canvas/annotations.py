@@ -72,36 +72,25 @@ def _json_source_list(source):
     return [fid, channel]
 
 
-def _snap_channel_xy(tf, sf, x):
-    """Snap ``x`` to the nearest sample on this channel; y comes from that sample."""
+def _snap_channel_xy(tf, sf, x, y=None):
+    """Keep legacy nearest-X snaps, resolving branches only by the stored Y."""
     try:
-        tf_arr = np.asarray(tf, dtype=float).reshape(-1)
-        sf_arr = np.asarray(sf, dtype=float).reshape(-1)
-        target = float(x)
+        xs, ys = np.asarray(tf, dtype=float), np.asarray(sf, dtype=float)
     except (TypeError, ValueError):
         return None
-    if tf_arr.size == 0 or sf_arr.size == 0 or not isfinite(target):
+    if xs.ndim != 1 or xs.shape != ys.shape or _finite_float(x) is None:
         return None
-    n = tf_arr.size
-    finite = np.isfinite(tf_arr)
-    if sf_arr.size < n:
-        y_ok = np.zeros(n, dtype=bool)
-        y_ok[:sf_arr.size] = np.isfinite(sf_arr)
-        finite = finite & y_ok
-    else:
-        finite = finite & np.isfinite(sf_arr[:n])
+    finite = np.isfinite(xs) & np.isfinite(ys)
     if not finite.any():
         return None
-    idxs = np.flatnonzero(finite)
-    local = int(np.argmin(np.abs(tf_arr[idxs] - target)))
-    idx = int(idxs[local])
-    if idx >= sf_arr.size:
-        return None
-    sx = float(tf_arr[idx])
-    sy = float(sf_arr[idx])
-    if not (isfinite(sx) and isfinite(sy)):
-        return None
-    return sx, sy
+    distances = np.where(finite, np.abs(xs - float(x)), np.inf)
+    candidates = np.flatnonzero(distances == distances.min())
+    if candidates.size > 1:
+        candidates = candidates[ys[candidates] == _finite_float(y)]
+        if candidates.size != 1:
+            return None
+    index = candidates[0]
+    return float(xs[index]), float(ys[index])
 
 
 class AnnotationManager(_CanvasBackref):
@@ -319,12 +308,21 @@ class AnnotationManager(_CanvasBackref):
             vb = None
         if vb is None:
             return
+        self.add_resolved_remark(vb, ck, dx, dy, color, unit)
+
+    def x_unit(self, ck):
+        if self._cursor._uses_curve_x(ck):
+            return self._cursor._x_axis_context.unit or ""
+        return "s"
+
+    def add_resolved_remark(self, vb, ck, dx, dy, color, unit):
+        """Both entry points commit the exact sample already picked on screen."""
         point = RemarkPoint(
             vb=vb,
             x=float(dx),
             y=float(dy),
             color=color,
-            unit_x="s",
+            unit_x=self.x_unit(ck),
             unit_y=unit or "",
         )
         remark = self._artist.add(point)
@@ -335,6 +333,7 @@ class AnnotationManager(_CanvasBackref):
         self.remarks.append(remark)
         intent = self._intent_dict_from_remark(remark)
         if intent is not None:
+            remark["_intent"] = intent
             self._intent.append(intent)
         self._bump_markup_revision()
 
@@ -533,21 +532,12 @@ class AnnotationManager(_CanvasBackref):
         return normalize_remark(payload)
 
     def _pop_intent_for_remark(self, remark):
-        source = _source_tuple(remark.get("source") if isinstance(remark, dict) else None)
-        rx = _finite_float(remark.get("data_x") if isinstance(remark, dict) else None)
-        best_i, best_d = None, float("inf")
+        # Intent identity survives a re-projection and distinguishes even
+        # two identical coordinates with independently dragged labels.
         for i, intent in enumerate(self._intent):
-            if _source_tuple(intent.get("source")) != source:
-                continue
-            ix = _finite_float(intent.get("x"))
-            if ix is None or rx is None:
-                continue
-            dist = abs(ix - rx)
-            if dist < best_d:
-                best_i, best_d = i, dist
-        if best_i is None:
-            return
-        self._intent.pop(best_i)
+            if intent is remark.get("_intent"):
+                self._intent.pop(i)
+                return
 
     def snapshot_remarks(self):
         """Return the Qt-free intent list, reading live offsets back when drawn.
@@ -560,7 +550,7 @@ class AnnotationManager(_CanvasBackref):
         payload = []
         for intent in list(self._intent):
             item = dict(intent)
-            live = self._live_remark_for_intent(item, used)
+            live = self._live_remark_for_intent(intent, used)
             if live is not None:
                 offset = remark_label_offset(live)
                 if offset is not None:
@@ -585,28 +575,13 @@ class AnnotationManager(_CanvasBackref):
         return payload
 
     def _live_remark_for_intent(self, intent, used):
-        source = _source_tuple(intent.get("source"))
-        ix = _finite_float(intent.get("x"))
-        best_i, best_d = None, float("inf")
         for i, remark in enumerate(self.remarks):
-            if i in used or not isinstance(remark, dict):
-                continue
-            if not remark_qt_alive(remark.get("vb")):
-                continue
-            if not remark_qt_alive(remark.get("text")):
-                continue
-            if _source_tuple(remark.get("source")) != source:
-                continue
-            rx = _finite_float(remark.get("data_x"))
-            if rx is None or ix is None:
-                continue
-            dist = abs(rx - ix)
-            if dist < best_d:
-                best_i, best_d = i, dist
-        if best_i is None:
-            return None
-        used.add(best_i)
-        return self.remarks[best_i]
+            if (remark.get("_intent") is intent
+                    and remark_qt_alive(remark.get("vb"))
+                    and remark_qt_alive(remark.get("text"))):
+                used.add(i)
+                return remark
+        return None
 
     def restore_remarks(self, payload):
         """Replace the intent list and project it onto the current plot."""
@@ -614,7 +589,7 @@ class AnnotationManager(_CanvasBackref):
         self._project_remarks()
 
     def _line_binding_for_source(self, source):
-        """Return ``(axis_line_pair, channel_data_row)`` for a remark source.
+        """Return ``(key, axis_line_pair, channel_data_row)`` for a remark source.
 
         Persisted identity is ``(fid, raw channel)``. Live plot rows are
         keyed by ``(fid, [{short}] channel)``, so exact composite lookup is
@@ -622,7 +597,7 @@ class AnnotationManager(_CanvasBackref):
         """
         parsed = _source_tuple(source)
         if parsed is None or parsed[0] is None:
-            return None, None
+            return None, None, None
         fid, channel = parsed
         lines = self._channel_lines
         data = self.channel_data
@@ -630,18 +605,18 @@ class AnnotationManager(_CanvasBackref):
         pair = lines.get(ck) if hasattr(lines, "get") else None
         row = data.get(ck) if hasattr(data, "get") else None
         if pair and row:
-            return pair, row
+            return ck, pair, row
         composite_items = getattr(lines, "composite_items", None)
         if not callable(composite_items):
-            return None, None
+            return None, None, None
         wanted = (fid, channel)
         for item_ck, _display_name, item_pair in composite_items():
             if _source_tuple(item_ck) != wanted:
                 continue
             item_row = data.get(item_ck) if hasattr(data, "get") else None
             if item_pair and item_row:
-                return item_pair, item_row
-        return None, None
+                return item_ck, item_pair, item_row
+        return None, None, None
 
     def _line_is_drawn(self, pair):
         try:
@@ -659,7 +634,7 @@ class AnnotationManager(_CanvasBackref):
     def _restore_one_remark(self, raw):
         if not isinstance(raw, dict):
             return
-        pair, row = self._line_binding_for_source(raw.get("source"))
+        ck, pair, row = self._line_binding_for_source(raw.get("source"))
         if not pair or not row:
             return
         if not self._line_is_drawn(pair):
@@ -678,7 +653,13 @@ class AnnotationManager(_CanvasBackref):
         x = _finite_float(raw.get("x"))
         if x is None:
             return
-        snapped = _snap_channel_xy(tf, sf, x)
+        native = self._cursor._native_query_for(ck)
+        if native is not None:
+            if native.is_closed():
+                return
+            if not hasattr(native, "display_x"):
+                tf, sf = native.display_time, native.display_values
+        snapped = _snap_channel_xy(tf, sf, x, raw.get("y"))
         if snapped is None:
             return
         sx, sy = snapped
@@ -690,7 +671,7 @@ class AnnotationManager(_CanvasBackref):
             x=sx,
             y=sy,
             color=color,
-            unit_x="s",
+            unit_x=self.x_unit(ck),
             unit_y=unit or "",
             label_dx=_finite_float(raw.get("label_dx")),
             label_dy=_finite_float(raw.get("label_dy")),
@@ -702,6 +683,7 @@ class AnnotationManager(_CanvasBackref):
         self._subplot_viewport.prepare_label(remark["text"])
         if source is not None:
             remark["source"] = source
+        remark["_intent"] = raw
         self.remarks.append(remark)
 
 

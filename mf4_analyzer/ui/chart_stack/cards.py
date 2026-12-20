@@ -4,7 +4,8 @@ from functools import partial
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence
 from PyQt5.QtWidgets import (
-    QAction, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSizePolicy,
+    QAction, QActionGroup, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox,
+    QPushButton, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
 from PyQt5 import sip
@@ -14,6 +15,7 @@ import qtawesome as qta
 from ...ui_kit.control_style import CONTROL_COLORS
 from ...ui_kit.dialog_geometry import fit_popover
 from ...ui_kit.icons import Icons
+from ...ui_kit.menu_button import attach_menu
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ...ui_kit.motion import MotionPolicy, POLICY_LIGHT, resolve_policy
 from ...ui_kit.page_accent import set_page_accent
@@ -1375,6 +1377,10 @@ class _ChartChoiceMotionMixin:
                 helper.set_motion_policy(policy)
 
 
+_SUBPLOT_HEIGHT_KEY = "time/subplot_height"
+_SUBPLOT_HEIGHTS = {"compact": ("紧凑", 108), "standard": ("标准", 124), "spacious": ("宽松", 144)}
+
+
 class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
     """Time-domain chart card: inherits base nav toolbar, appends
     segmented controls for plot mode (Subplot/Overlay) and cursor mode
@@ -1437,6 +1443,12 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         self.btn_overlay.clicked.connect(
             partial(self._on_plot_mode_clicked, 'overlay')
         )
+        self._subplot_height_btn = self._make_subplot_height_button()
+        self._insert_right_toolbar_widget(loc_action, self._subplot_height_btn)
+        # Use the application's isolated store even in an unbundled Python run.
+        from ..inspector_sections._helpers import _preset_settings
+        self._subplot_height_settings = _preset_settings()
+        self._apply_subplot_height(self._subplot_height_settings.value(_SUBPLOT_HEIGHT_KEY, "standard"))
 
         sep = _vline()
         self._time_separators.append(sep)
@@ -1538,6 +1550,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
             self._time_separators[0],
             self.btn_subplot,
             self.btn_overlay,
+            self._subplot_height_btn,
             self._time_separators[1],
             self._cursor_buttons['off'],
             self._cursor_buttons['single'],
@@ -1621,6 +1634,46 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
             return self._cursor_buttons.get(self._cursor_mode)
         return None
 
+    def _make_subplot_height_button(self):
+        button = QToolButton(self.toolbar)
+        button.setObjectName("subplotHeightButton")
+        button.setAccessibleName("子图高度")
+        button.setAutoRaise(True)
+        button.setIcon(_tool_icon("mdi.arrow-expand-vertical"))
+        button.setIconSize(QSize(16, 16))
+        button.setFixedSize(28, 28)
+        set_page_accent(button, self._chart_mode, "icon")
+        menu = QMenu(button)
+        group = QActionGroup(menu)
+        for key, (label, _) in _SUBPLOT_HEIGHTS.items():
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setData(key)
+            group.addAction(action)
+        menu.triggered.connect(self._select_subplot_height)
+        attach_menu(button, menu, caret=False)
+        bind_popup_trigger(menu, button)
+        return button
+
+    def _select_subplot_height(self, action):
+        key = action.data()
+        self._subplot_height_settings.setValue(_SUBPLOT_HEIGHT_KEY, key)
+        self._apply_subplot_height(key)
+        # The toolbar is shared, but each pane keeps its own geometry and anchor.
+        for card in self.window().findChildren(TimeChartCard):
+            if card is not self:
+                card._apply_subplot_height(key)
+
+    def _apply_subplot_height(self, key):
+        if not isinstance(key, str) or key not in _SUBPLOT_HEIGHTS:
+            key = "standard"
+        label, height = _SUBPLOT_HEIGHTS[key]
+        for action in self._subplot_height_btn.menu().actions():
+            if action.data() == key:
+                action.setChecked(True)
+        self._subplot_height_btn.setToolTip(f"子图高度 · {label}")
+        self.canvas._subplot_viewport.set_minimum_row_height(height)
+
     # ----- plot mode -----
     def plot_mode(self):
         return self._plot_mode
@@ -1632,6 +1685,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         if mode not in ('subplot', 'overlay') or mode == self._plot_mode:
             return
         self._plot_mode = mode
+        self._subplot_height_btn.setEnabled(mode == "subplot")
         button = self._choice_current_button("plot")
         button.setChecked(True)
         self._snap_choice_indicator("plot", button)

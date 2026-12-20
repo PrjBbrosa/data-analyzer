@@ -1754,6 +1754,68 @@ def test_chart_choice_checked_qss_uses_shared_selection_signature():
     assert '#2563eb' not in body
 
 
+def test_time_toolbar_subplot_height_follows_split_and_preserves_anchors(qapp, qtbot):
+    from PyQt5.QtCore import QTimer
+    from mf4_analyzer.ui.inspector_sections._helpers import _preset_settings
+    from tests.ui.test_time_subplot_cursor_scope import _rows
+
+    settings = _preset_settings()
+    settings.setValue("time/subplot_height", "invalid")
+    load_stylesheet(qapp)
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(990, 730)
+    cs.show()
+    cs.set_mode("time")
+    qapp.processEvents()
+    card = cs._time_card
+    button = card._subplot_height_btn
+    assert button.isVisible() and button.isEnabled()
+    assert button.accessibleName() == "子图高度"
+    assert button.geometry().left() > card.btn_overlay.geometry().right()
+    assert button.geometry().right() < card._cursor_buttons["off"].geometry().left()
+    compact, standard, spacious = button.menu().actions()
+    assert standard.isChecked() and "标准" in button.toolTip()
+    menu = button.menu()
+    menu_sizes = []
+
+    def choose_compact():
+        if menu.isVisible():
+            menu_sizes.append(menu.actionGeometry(compact).size())
+            menu.setActiveAction(compact)
+            qtbot.keyClick(menu, Qt.Key_Return)
+        menu.close()
+
+    QTimer.singleShot(0, choose_compact)
+    qtbot.mouseClick(button, Qt.LeftButton)
+    assert menu_sizes and not menu_sizes[0].isEmpty()
+    assert compact.isChecked() and not standard.isChecked()
+    assert settings.value("time/subplot_height") == "compact"
+    cs.enter_split()
+    qapp.processEvents()
+    canvases = (cs.canvas_time, cs.secondary_canvas())
+    before = []
+    for index, canvas in enumerate(canvases):
+        canvas.plot_channels(_rows(16), mode="subplot")
+        view = canvas._subplot_viewport
+        assert view.minimum_row_height == 108
+        view.bar.setValue(round((2.25 + 3 * index) * view.row_height))
+        before.append((view.anchor(), list(canvas.axes_list)))
+    spacious.trigger()
+    qapp.processEvents()
+    assert "宽松" in button.toolTip()
+    for canvas, (anchor, axes) in zip(canvases, before):
+        view = canvas._subplot_viewport
+        assert view.minimum_row_height == 144
+        assert view.anchor().index == anchor.index
+        assert view.anchor().fraction == pytest.approx(anchor.fraction, abs=.01)
+        assert canvas.axes_list == axes
+    card.set_plot_mode("overlay")
+    assert button.isVisible() and not button.isEnabled()
+    card.set_plot_mode("subplot")
+    assert button.isEnabled()
+
+
 def test_time_toolbar_controls_fit_when_inspector_narrows_chart(qapp, qtbot):
     cs = ChartStack()
     qtbot.addWidget(cs)
@@ -1767,6 +1829,7 @@ def test_time_toolbar_controls_fit_when_inspector_narrows_chart(qapp, qtbot):
         card._copy_btn,
         card.btn_subplot,
         card.btn_overlay,
+        card._subplot_height_btn,
         card._cursor_buttons['off'],
         card._cursor_buttons['single'],
         card._cursor_buttons['dual'],

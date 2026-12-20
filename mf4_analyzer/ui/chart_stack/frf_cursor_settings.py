@@ -168,6 +168,7 @@ class FftCursorPopover(_FrequencyCursorPopover):
     _options_type = FftCursorDisplayOptions
 
     def _add_options(self):
+        self._add_curve_hover_switch()
         self._add_row("频率读数", (
             ("show_frequency", "Hz"), ("show_bin", "频点序号"),
         ))

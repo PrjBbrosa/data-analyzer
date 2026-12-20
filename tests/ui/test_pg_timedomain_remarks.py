@@ -309,3 +309,38 @@ def test_restore_remarks_without_label_offset_uses_viewbox_heuristic(qapp):
     assert snap[0]["source"] == ["fid-1", "speed"]
     assert "label_dx" not in canvas._annotations._intent[0]
     assert "label_dy" not in canvas._annotations._intent[0]
+
+
+def test_duplicate_x_remarks_keep_the_clicked_y_and_delete_only_that_intent(qapp, qtbot):
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    _plot_speed(canvas, _speed_rows(np.array([0., .5, .5, 1.]), np.array([10., 20., 80., 30.])))
+    _add_remark_on_speed(canvas, y=20.)
+    _add_remark_on_speed(canvas, y=80.)
+    snapshot = canvas.snapshot_remarks()
+    assert [item["y"] for item in snapshot] == [20., 80.]
+    canvas.restore_remarks(snapshot)
+    assert [item["data_y"] for item in canvas._annotations.remarks] == [20., 80.]
+    canvas._annotations._remove_remark_by_index(1)
+    assert [item["y"] for item in canvas._annotations._intent] == [20.]
+    canvas.restore_remarks([{**snapshot[0], "y": 123.}])
+    assert canvas.remark_count() == 0
+    assert canvas.snapshot_remarks()[0]["y"] == 123.
+
+
+@pytest.mark.parametrize("mode", ["channel", "physical", "mixed"])
+def test_physical_x_remark_unit_survives_restore(qapp, qtbot, mode):
+    from mf4_analyzer.ui.time_xaxis import CursorXAxisContext
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    channel = "[a.csv] speed"
+    _plot_speed(canvas, [(channel, *_speed_rows()[0][1:])])
+    canvas.set_cursor_x_axis_context(CursorXAxisContext(
+        mode=mode, unit="deg", physical_rows=(("fid-1", channel),),
+    ))
+    _add_remark_on_speed(canvas)
+    for _ in range(2):
+        text = canvas._annotations.remarks[0]["text"].textItem.toPlainText()
+        assert "deg" in text and "rpm" in text
+        canvas.restore_remarks(canvas.snapshot_remarks())

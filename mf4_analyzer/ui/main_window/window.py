@@ -79,6 +79,7 @@ from ._state_holders import (
 )
 from .project_dirty import DirtyGuardResult, ProjectDirtyState
 from ._analysis_mixin import AnalysisMixin
+from .analysis_time_range import parse_span
 from ._drop_import_mixin import DropImportMixin
 from ._fft_mixin import FFTMixin
 from ._order_mixin import OrderMixin
@@ -1833,6 +1834,7 @@ class MainWindow(
                 'color': color or FFT_CURVE_FALLBACK_COLOR,
                 'time': t,
                 'signal': sig,
+                'unit': self._unit_for_signal((fid, ch)),
                 'fid': fid,
                 'channel': ch,
             })
@@ -2008,6 +2010,7 @@ class MainWindow(
             'amp_for_xlim': amp,
             'time': [] if t is None else t,
             'signal': [] if sig is None else sig,
+            'unit': self._unit_for_signal((fid, ch)),
             'db_reference_resolution': resolution,
             'fid': fid,
             'channel': ch,
@@ -2786,20 +2789,38 @@ class MainWindow(
             return False
         if xlim is None:
             xlim = self._safe_capture_primary_xlim()
-        if xlim is None:
+        span, valid = parse_span(xlim)
+        if not valid:
             return False
-        lo, hi = xlim
-        if not (np.isfinite(lo) and np.isfinite(hi)) or hi <= lo:
-            return False
-        self.inspector.top.set_range_values(lo, hi)
+        self.inspector.top.set_range_values(*span)
         return True
+
+    def _on_fft_preview_viewport_changed(self):
+        sender = self.sender()
+        if sender is not None:
+            self._sync_fft_preview_display(sender=sender)
+
+    def _sync_fft_preview_display(self, *, sender=None):
+        """Read the current focused plot after navigation or focus projection."""
+        top = self.inspector.top
+        if self.chart_stack.current_mode() != "fft" or top.range_enabled():
+            return
+        state, idx = self._analysis_range_target("fft")
+        canvas = self._canvas_for_view_pane("fft", state, idx)
+        if sender is not None and sender is not canvas:
+            return
+        span = None
+        if canvas is not None and state.panes[idx].time_range is None:
+            span = canvas.visible_preview_seconds()
+        top.show_fft_preview_span(span)
 
     def _on_fft_preview_range_changed(self, pane_idx, lo, hi):
         """User X gestures refine only an already specified FFT interval."""
         if (self.chart_stack.current_mode() != "fft" or self._opening_project
                 or self._applying_analysis_view or self._applying_view):
             return False
-        if not (np.isfinite(lo) and np.isfinite(hi)) or hi <= lo:
+        span, valid = parse_span((lo, hi))
+        if not valid:
             return False
         state, idx = self._analysis_range_target("fft")
         if pane_idx != idx:
@@ -2811,15 +2832,18 @@ class MainWindow(
             return False
         top = self.inspector.top
         current = state.panes[idx].time_range
-        if (current is None or not top.range_enabled() or current == (lo, hi)
-                or not canvas.has_time_preview()):
+        if current is None and not top.range_enabled():
+            top.show_fft_preview_span(span if canvas.has_visible_preview() else None)
+            return True
+        if (current is None or not top.range_enabled() or current == span
+                or not canvas.has_visible_preview()):
             return True
         # Keep both unfinished text and invalid edits already flushed on blur.
         query = top.query_range_edit()
         draft = self._analysis_context.time_range.draft_for("fft", state.view_id, idx)
         if query.status != query.UNCHANGED or (draft is not None and not draft.valid):
             return False
-        self._apply_user_range_commit((lo, hi))
+        self._apply_user_range_commit(span)
         self._project_dirty.mark_user_mutation()
         return True
 

@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 时域与频谱交互试用</title>
+<style>
+:root{
+  --ink:#20354a;--sub:#576e84;--edge:#d6e1eb;--bg:#f3f6fa;--accent:#1b6d5d;--pale:#e6f3ef;
+  font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums
+}
+body.fft{--accent:#236590;--pale:#e8f2fa}
+*{box-sizing:border-box}
+body,h2,p{margin:0}
+button,input,select{font:inherit;color:inherit;accent-color:var(--accent)}
+button,select{cursor:pointer;border:1px solid var(--edge);background:white;border-radius:6px;padding:5px 10px;white-space:nowrap}
+button:hover,select:hover{border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.47;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #468fe2;outline-offset:2px}
+button.active,.seg button.active{background:var(--pale);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 43%,white);font-weight:600}
+svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px}
+header,.row,.tools,.seg,footer,.source{display:flex;align-items:center;gap:8px}
+header{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;border-bottom:1px solid var(--edge);padding:10px 18px;background:white}
+.brand{font-size:17px;letter-spacing:-.5px}.brand svg{color:var(--accent);height:24px;width:24px;vertical-align:-6px}
+small,.sub,footer{color:var(--sub);font-size:12px}
+.seg{display:inline-flex;gap:2px;background:var(--bg);border-radius:7px;padding:2px}
+.seg button{flex:1;border-color:transparent;background:none;color:var(--sub);padding:4px 11px}
+.seg button:hover{color:var(--accent)}
+#pages button{min-width:104px;font-size:14px}
+#variant{justify-self:end;font-size:12px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 286px;margin:9px;gap:8px;align-items:start}
+article,aside{background:white;border:1px solid var(--edge);border-radius:8px;min-width:0}
+.tools{padding:8px 10px;gap:6px;flex-wrap:wrap;border-bottom:1px solid #e7edf3}
+.tools button{font-size:12px;padding:5px 8px}
+.tools>.divider{width:1px;height:20px;background:var(--edge);margin:0 3px}
+.grow{flex:1}
+#stage{position:relative;user-select:none;-webkit-user-select:none;margin:0 9px 0 0}
+#scroll{overflow-y:auto;overscroll-behavior:contain;scrollbar-color:#c2d1df white;scrollbar-width:thin}
+.graph{position:relative;touch-action:none;cursor:crosshair}
+canvas{display:block;width:100%;height:100%}
+.axis{height:45px}
+#stats{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 13px;background:#f8fafc;border-top:1px solid var(--edge);border-radius:0 0 8px 8px;color:var(--sub);font-size:12px;flex-wrap:wrap}
+#stats strong{color:var(--accent)}
+#stage .tag{position:absolute;left:63px;top:8px;font-size:11px;line-height:16px;padding:1px 5px;border:1px solid color-mix(in srgb,currentColor 40%,transparent);background:#ffffffcf;max-width:67%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.legend{position:absolute;right:12px;top:14px;background:rgb(255 255 255 / .54);padding:4px 27px 4px 8px;border-radius:4px;font-size:11.5px;color:#374c60;touch-action:none}
+.legend div{height:18px;display:flex;align-items:center;gap:6px}
+.legend i,.swatch{display:inline-block;width:15px;height:2px;border-radius:2px;background:var(--c)}
+.legend.old{font-size:14px;border-radius:11px;padding:10px 44px 10px 15px;background:#ffffffE3;box-shadow:0 2px 7px #21354824,inset 0 0 0 1px #22334826;font-weight:500;color:#141d2e}
+.legend.old div{height:27px;gap:10px}.legend.old i{width:22px;height:3px}
+.legend button{position:absolute;right:2px;top:1px;width:24px;height:24px;opacity:0;border:0;background:transparent;padding:0;color:var(--accent)}
+.legend.old button{right:7px;top:11px}
+.legend button svg{width:14px;height:14px;fill:currentColor}
+.legend:hover,.legend.free{background:#fffffff2}
+.legend:hover button,.legend button:focus-visible,.legend.free button,.legend.old button{opacity:1}
+.legend.free{cursor:grab;outline:1px dashed #709dc7}
+.legend.free svg{transform:rotate(38deg);fill:none}
+#previewTitle{height:33px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--edge);padding:0 12px;font-size:12px;color:var(--sub)}
+#hover,.note,#cross{position:absolute;z-index:4;pointer-events:none;background:white;border:1px solid #bfceda;border-left:3px solid var(--c);border-radius:5px;font-size:12px;line-height:18px;padding:5px 8px;white-space:nowrap;box-shadow:0 2px 6px #263c5112}
+#hover strong,.note strong{font-weight:600;display:block;font-size:11px}
+#hover{display:flex;align-items:center;gap:9px}
+#hover button{padding:4px 7px;font-size:12px;color:var(--accent);background:var(--pale);border:0;pointer-events:auto}
+#hover button:hover{background:var(--accent);color:white}
+.dot{position:absolute;width:10px;height:10px;border:2px solid var(--c);border-radius:50%;background:white;transform:translate(-50%,-50%);pointer-events:none;z-index:3}
+.note{box-shadow:none;border-color:var(--c);background:#ffffffed;z-index:2;padding:3px 6px}
+.note button{pointer-events:auto;border:0;padding:0 2px;background:transparent;margin-left:5px}
+.hair,.box{position:absolute;pointer-events:none;border-left:1px dashed #516578;top:2px;bottom:2px}
+.box{background:#328bd921;border:1px solid #448eca}
+#cross{--c:#455a72}
+aside{overflow:hidden}
+section{padding:14px 15px;border-bottom:1px solid #e4ebf2}
+section:last-child{border:0}
+h2{font-size:13px;margin-bottom:10px}
+section p{margin:7px 0 0}
+section .row+.row{margin-top:10px}
+section .seg{display:flex}
+section .seg button{padding:4px 7px}
+.source{font-size:12px;gap:6px;line-height:24px}
+.readout{font-size:16px;letter-spacing:.1px;font-weight:550;margin:4px 0;color:var(--accent)}
+.link{border:0;background:none;color:var(--accent);padding:0;font-weight:500;font-size:12px}
+.primary{background:var(--accent);color:white;border-color:var(--accent);font-weight:600}
+.primary:hover{color:white;filter:brightness(1.09)}
+.wide{width:100%;margin-top:10px}
+.fields{display:flex;align-items:center;gap:6px;margin-top:9px}
+.fields label{flex:1;min-width:0;font-size:12px;color:var(--sub)}
+.fields input{width:100%;padding:5px 6px;border:1px solid var(--edge);border-radius:5px;color:var(--ink);background:white;margin-top:2px}
+.fields input:disabled{background:var(--bg);color:#758698}
+input[type=range]{width:100%;min-width:0;margin:0;height:20px}
+select{padding:3px 6px;font-size:12px}
+#trial{background:#f8fafc}
+#trial h2{color:var(--sub);font-weight:500}
+#trial .row{font-size:12px}
+#info{font-size:12px;line-height:1.75;color:var(--sub)}
+footer{justify-content:space-between;padding:0 14px 10px;flex-wrap:wrap}
+dialog{border:1px solid var(--edge);border-radius:9px;background:white;color:var(--ink);width:min(330px,96vw);padding:18px;box-shadow:0 12px 45px #24374e28}
+dialog::backdrop{background:#20354a26}
+#err{color:#b24131;min-height:20px;font-size:12px}
+[hidden]{display:none!important}
+@media(max-width:950px){
+  main{grid-template-columns:minmax(0,1fr) 258px}
+  .brand+small,.tools .word,.divider{display:none}
+  .tools{gap:4px}.tools button{padding:5px 6px}
+  section{padding:12px}
+}
+@media(max-width:740px){
+  header{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:7px}
+  .brand{font-size:14px}#pages button{min-width:65px}
+  #variant button{padding:4px 6px}
+  main{grid-template-columns:1fr;margin:5px}
+  .tools{flex-wrap:wrap}
+  aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+  #stage{margin-right:4px}
+  #previewTitle .sub{display:none}
+  .tools .grow{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="row"><b class="brand"><svg viewBox="0 0 24 24"><path d="M1 12h4l3-9 5 18 3-13 3 4h4"/></svg> TraceLab</b><small>交互试用</small></div>
+  <nav class="seg" id="pages" aria-label="分析页">
+    <button data-page="time"><svg viewBox="0 0 24 24"><path d="M1 12q5-15 11 0t11 0"/></svg> 时域</button>
+    <button data-page="fft"><svg viewBox="0 0 24 24"><path d="M3 3v18h18M8 17v-6m5 6V4m5 13V9"/></svg> 频谱</button>
+  </nav>
+  <div class="seg" id="variant"><button data-new="0">现状模拟</button><button data-new="1">建议方案</button></div>
+</header>
+<main>
+  <article>
+    <div class="tools">
+      <button id="home" title="恢复显示范围"><svg viewBox="0 0 24 24"><path d="m2 11 10-9 10 9M5 9v12h5v-7h4v7h5V9"/></svg></button>
+      <button id="minus" title="缩小 X 范围内的图形">−</button><button id="plus" title="放大 X 范围内的图形">＋</button>
+      <span class="divider"></span>
+      <button data-tool="pan" title="拖动平移"><svg viewBox="0 0 24 24"><path d="M2 12h20M12 2v20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3m14-6 3 3-3 3"/></svg><span class="word"> 平移</span></button>
+      <button data-tool="box" title="拖框缩放 X"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg><span class="word"> 框选</span></button>
+      <button id="undo" title="撤销最近一条标注">撤销标注</button>
+      <span class="grow"></span>
+      <div class="seg" id="cursor"><button data-cursor="0">游标关</button><button data-cursor="1">单游标</button><button data-cursor="2">双游标</button></div>
+    </div>
+    <div id="stage"></div>
+    <div id="stats"></div>
+  </article>
+  <aside>
+    <section id="summary"></section>
+    <section id="config"></section>
+    <section id="trial"></section>
+    <section><h2 id="tipTitle"></h2><div id="info"></div></section>
+  </aside>
+</main>
+<footer><span>Right360±45deg　·　合成信号　·　仅用于交互评估</span><button id="reset" class="link">重置演示</button></footer>
+<dialog id="editor">
+  <form id="form">
+    <h2 id="editTitle"></h2>
+    <p class="sub" id="editDesc"></p>
+    <div class="fields"><label>开始<input required type="number" step="any" id="lo"></label>—<label>结束<input required type="number" step="any" id="hi"></label></div>
+    <p id="err"></p>
+    <div class="row"><span class="grow"></span><button type="button" id="cancel">取消</button><button class="primary">确定</button></div>
+  </form>
+</dialog>
+<script>
+'use strict'
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const stage=$('#stage'), editor=$('#editor'), clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
+const span=a=>a[1]-a[0], fmt=x=>x.toFixed(3), interval=a=>a.map(fmt).join(' – ')+' s'
+const full=[0,21.35], rate=100
+const channels=[
+ ['FricCompensation','#009970','Nm',-.065,.065],
+ ['MotPlausi_Core0','#ec5b0d','Nm',-1.65,1.25],
+ ['InertiaModification','#e33b51','Nm',-.55,.55],
+ ['RackPosCorrPlausi','#8153ce','°',395,510],
+ ['MotPlausi_Core1','#038ead','Nm',-1.65,1.25],
+ ['RackForceMerge','#c51a68','N',-6200,3900],
+ ['CenterFeelTorque','#1667d2','Nm',-1.2,1.2],
+ ['SteeringVelocity','#52657d','°/s',-440,440],
+ ['MotorCurrent','#828623','A',-8,8],
+ ['SteerAngle','#006eb3','°',-55,55]
+]
+function signal(t,i){
+ const a=2*Math.PI*1.34*t, n=(Math.sin(t*139)+Math.sin(t*213+1)+Math.sin(t*49))/3
+ const k=.9+.1*Math.sin(t*1.6)
+ return [
+ .043*k*Math.tanh(1.8*Math.sin(a))+.004*n,
+ 1.07*Math.sin(a-.65)-.29*Math.sin(2*a+.1)-.22+.055*n,
+ .23*Math.sin(a+.3)+.13*Math.cos(3*a)+.15*n,
+ 452+41*Math.sin(a-1.2)+3*Math.cos(2*a),
+ 1.06*Math.sin(a-.72)-.24*Math.sin(2*a)-.19+.07*n,
+ 4120*k*Math.sin(a-.35)-1100-720*Math.cos(2*a),
+ .38*Math.sin(a)+.25*Math.sin(2*a)+.034*n,
+ 330*Math.cos(a-1.16)+23*Math.sin(2*a),
+ 5*k*Math.sin(a-.72)+1.25*Math.sin(2*a)+n,
+ 45*Math.sin(a-1.2)
+ ][i]
+}
+const data=channels.map((_,i)=>Array.from({length:2136},(_,j)=>signal(j/rate,i)))
+let fft=false, proposal=true, height=0, count=10, density=124, tool='pan', cursor=0, enabled=true
+let time=[12.16,16.36], plotted=full, preview=[5.9,12.8], specified=false, draft=null, result=full
+let notes=[],graphs=[],locked=true,position=null,drag=null,marks=[],spec=[],freqStep=0
+const L=55, R=10
+function spectrum(){
+ const a=Math.ceil(result[0]*rate-1e-8), n=Math.floor(result[1]*rate+1e-8)-a+1
+ freqStep=rate/n
+ spec=data.slice(0,2).map(series=>{
+   const v=series.slice(a,a+n), mean=v.reduce((a,b)=>a+b,0)/n
+   return Array.from({length:Math.floor(n/2)+1},(_,k)=>{
+     let re=0,im=0,phi=2*Math.PI*k/n
+     for(let j=0;j<n;j++){const d=v[j]-mean; re+=d*Math.cos(phi*j);im-=d*Math.sin(phi*j)}
+     return Math.hypot(re,im)*(k===0||2*k===n?1:2)/n
+   })
+ })
+}
+spectrum()
+function activate(){
+ for(const [attr,value] of Object.entries({page:fft?'fft':'time',new:+proposal,tool,cursor})){
+   all('[data-'+attr+']').forEach(b=>{
+     let active=b.dataset[attr]==value
+     b.classList.toggle('active',active);b.setAttribute('aria-pressed',active)
+   })
+ }
+ $('#undo').disabled=!notes.some(n=>n.fft===fft)
+ $('#plus').title=fft?'放大下方预览':'放大时域'
+ $('#minus').title=fft?'缩小下方预览':'缩小时域'
+}
+function axis(canvas,w,h){
+ const d=window.devicePixelRatio||1
+ canvas.width=Math.round(w*d);canvas.height=Math.round(h*d)
+ const c=canvas.getContext('2d')
+ c.scale(d,d);c.font='11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
+ c.textBaseline='middle'
+ return c
+}
+function line(c,x,y,u,v,color){
+ c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.strokeStyle=color;c.stroke()
+}
+function ticks(r,w){
+ const unit=span(r)/Math.max(2,Math.floor(w/72)), base=10**Math.floor(Math.log10(unit))
+ const step=[1,2,2.5,5,10].find(t=>t*base>=unit)*base
+ const out=[]
+ for(let j=Math.ceil(r[0]/step-1e-8);j*step<=r[1]+1e-8;j++)out.push(j*step)
+ return out
+}
+function makeGraph(root,id,h,ids,r,isAmp=false,dual=false){
+ const el=document.createElement('div');el.className='graph';el.style.height=h+'px';el.dataset.graph=id
+ el.innerHTML='<canvas></canvas>';root.append(el)
+ const w=el.clientWidth, right=dual?46:R, width=w-L-right, top=4,bottom=h-3
+ const c=axis(el.firstChild,w,h), x=t=>L+width*(t-r[0])/span(r)
+ const scale=isAmp?[0,Math.max(.1,...spec.flat())*1.12]:null
+ const limits=i=>scale||channels[i].slice(3)
+ const y=(i,v)=>bottom-(v-limits(i)[0])/span(limits(i))*(bottom-top)
+ const g={id,el,h,w,width,ids,r,x,y,step:isAmp?freqStep:.01,series:isAmp?spec:data,amp:isAmp}
+ graphs.push(g)
+ c.lineWidth=.8
+ for(let t of ticks(r,width)) line(c,x(t),top,x(t),bottom,'#dce4ed')
+ for(let j=0;j<=4;j++){
+   const yy=top+(bottom-top)*j/4
+   if(j&&j<4)line(c,L,yy,L+width,yy,'#dce4ed')
+   if((h<114||j===0||j===4)&&j%2)continue
+   for(let i of (dual?ids:[ids[0]])){
+     const side=dual&&i===1
+     c.textAlign=side?'left':'right';c.fillStyle=isAmp?'#738398':channels[i][1]
+     const lim=limits(i),val=lim[1]-span(lim)*j/4
+     c.fillText(+val.toFixed(span(lim)<.2?3:span(lim)<4?2:0),side?L+width+6:L-7,clamp(yy,9,h-8))
+   }
+ }
+ c.strokeStyle='#9eafc3';c.strokeRect(L,top,width,bottom-top)
+ c.save();c.beginPath();c.rect(L,top,width,bottom-top);c.clip()
+ for(const i of ids){
+   c.beginPath();c.strokeStyle=channels[i][1];c.lineWidth=1.35;c.lineJoin='round'
+   c.globalAlpha=dual&&i===1?.6:1
+   for(let j=Math.max(0,Math.floor(r[0]/g.step));j<=Math.min(g.series[i].length-1,Math.ceil(r[1]/g.step));j++){
+     c.lineTo(x(j*g.step),y(i,g.series[i][j]))
+   }
+   c.stroke()
+ }
+ c.restore()
+ if(!fft)el.insertAdjacentHTML('beforeend','<div class="tag" style="color:'+channels[ids[0]][1]+'">● [Right360±45deg]<br>'+channels[ids[0]][0]+' ('+channels[ids[0]][2]+')</div>')
+ if(isAmp)legend(g)
+ for(const n of notes)if(n.id===id&&n.fft===fft&&n.t>=r[0]&&n.t<=r[1])showNote(g,n)
+ return g
+}
+function drawAxis(g){
+ let el=document.createElement('canvas');el.className='axis';stage.append(el)
+ const c=axis(el,el.clientWidth,45);c.fillStyle='#647a90';c.textAlign='center'
+ for(let t of ticks(g.r,g.width))c.fillText(+t.toFixed(4),Math.min(g.w-17,g.x(t)),9)
+ c.fillText(g.amp?'Frequency (Hz)':'Time (s)',L+g.width/2,30)
+}
+function legend(g){
+ const el=document.createElement('div')
+ el.className='legend'+(proposal?'':' old')+(locked?'':' free')
+ el.innerHTML=[0,1].map(i=>'<div title="Right360±45deg · '+channels[i][0]+'"><i style="--c:'+channels[i][1]+'"></i>'+channels[i][0]+'</div>').join('')+
+ '<button id="pin" aria-label="固定图例" aria-pressed="'+locked+'" title="'+(locked?'解锁后可拖动':'固定图例')+'"><svg viewBox="0 0 24 24"><path d="M6 3h12l-2 3v5l3 4H5l3-4V6zM12 15v7"/></svg></button>'
+ g.el.append(el)
+ function place(x,y){
+   el.style.left=clamp(x,L+3,g.w-el.offsetWidth-10)+'px';el.style.right='auto'
+   el.style.top=clamp(y,6,g.h-el.offsetHeight-7)+'px'
+ }
+ if(position)place(position[0]*g.w,position[1]*g.h)
+ $('#pin').onclick=()=>{locked=!locked;draw()}
+ el.onpointerdown=e=>{
+   clearHover()
+   if(e.target.closest('button')||locked)return
+   const x=el.offsetLeft-e.clientX,y=el.offsetTop-e.clientY
+   el.setPointerCapture(e.pointerId)
+   el.onpointermove=p=>{
+     place(p.clientX+x,p.clientY+y);position=[el.offsetLeft/g.w,el.offsetTop/g.h]
+   }
+   el.onlostpointercapture=()=>el.onpointermove=null
+ }
+}
+let capacity=0,rowH=0,actual=0
+function draw(){
+ const scroll=$('#scroll'),anchor=scroll?scroll.scrollTop/rowH:0
+ marks=[]
+ clearHover();graphs=[];stage.replaceChildren()
+ actual=(!fft&&height)||Math.max(fft?470:360,innerHeight-stage.getBoundingClientRect().top-91)
+ stage.style.height=actual+'px'
+ if(fft){
+   const ampH=Math.floor((actual-123)*.69)
+   drawAxis(makeGraph(stage,'spectrum',ampH,[0,1],[0,50],true))
+   stage.insertAdjacentHTML('beforeend','<div id="previewTitle"><b>时域预览</b><span class="sub">拖动平移　·　Ctrl + 滚轮缩放 X</span></div>')
+   drawAxis(makeGraph(stage,'preview',actual-123-ampH,[0,1],preview,false,true))
+ }else{
+   const available=actual-45
+   capacity=Math.max(1,Math.floor(available/(proposal?density:90)))
+   rowH=available/Math.min(count,capacity)
+   const s=document.createElement('div');s.id='scroll';s.tabIndex=0;s.style.height=available+'px'
+   stage.append(s)
+   for(let i=0;i<count;i++)makeGraph(s,'row'+i,rowH,[i],time)
+   drawAxis(graphs[0]);s.scrollTop=anchor*rowH
+   let previous=s.scrollTop
+   s.onscroll=()=>{
+     if(s.scrollTop===previous)return
+     previous=s.scrollTop;clearHover();stats()
+   }
+ }
+ stats();activate()
+}
+function stats(){
+ if(fft){
+   const leg=$('.legend')
+   $('#stats').innerHTML='<span>图例 <strong>'+leg.offsetWidth+' × '+leg.offsetHeight+' px</strong>　底色不透明度 '+(proposal?'54%':'89%')+'</span><span>'+(locked?'图钉已固定':'可拖动图例')+'　·　两条曲线</span>'
+ }else{
+   const start=Math.floor(($('#scroll').scrollTop+1)/rowH)
+   $('#stats').innerHTML='<span>图面 '+actual+' px　·　每行 '+Math.round(rowH)+' px　·　可放 <strong>'+capacity+' 行</strong></span><span>第 '+(start+1)+' – '+Math.min(count,Math.ceil(($('#scroll').scrollTop+actual-46)/rowH))+' 行 / 共 '+count+' 行　'+(count>capacity?'可滚动':'已全部显示')+'</span>'
+ }
+ if($('#heightText'))$('#heightText').textContent=actual+' px'
+}
+function scope(){
+ let view=fft?preview:time
+ let heading=fft?'时域预览':'当前视野'
+ let channelsInfo=fft?[0,1].map(i=>'<div class="source"><i class="swatch" style="--c:'+channels[i][1]+'"></i>'+channels[i][0]+'</div>').join(''):''
+ $('#summary').innerHTML='<h2>'+(fft?'分析信号与时间':'图表设置')+'</h2>'+channelsInfo+
+ '<div class="row"><span class="sub">'+heading+'</span><span class="grow"></span><button class="link" id="editX">设置 X 范围</button></div>'+
+ (fft?'':'<div class="readout">'+interval(view)+'</div>')+'<div class="sub">跨度 '+fmt(span(view))+' s　·　<button class="link" id="seeAll">'+(fft?'查看全时段':'适应已绘数据')+'</button></div>'
+ $('#editX').onclick=()=>edit('view');$('#seeAll').onclick=home
+ if(fft){
+   const a=specified?draft:proposal?preview:full
+   const pending=interval(specified?draft:full)!==interval(result)
+   $('#config').innerHTML='<h2>分析时间</h2><div class="seg"><button id="full" class="'+(!specified?'active':'')+'">全时段</button><button id="range" class="'+(specified?'active':'')+'">指定范围</button></div>'+
+     fields(a,specified?'待计算':proposal?'预览':'')+
+     '<p class="sub">'+(specified?'预览缩放同步区间，点计算后更新结果。':proposal?'数字随预览变化，计算仍用各信号全时段。':'各信号使用自身全时段。')+'</p>'+
+     '<button id="compute" class="primary wide">计算 FFT</button><p class="sub">上图已计算'+(pending?' · 参数待应用':'')+'</p><b>'+interval(result)+'</b>'
+   $('#full').onclick=()=>{specified=false;scope()}
+   $('#range').onclick=()=>{
+     if(!specified){draft=proposal?preview:(draft||full);specified=true;scope()}
+   }
+   $('#compute').onclick=()=>{
+     result=specified?draft:full;spectrum();notes=notes.filter(n=>n.id!=='spectrum');marks=[];draw();scope()
+   }
+ }else{
+   $('#config').innerHTML='<h2>'+(proposal?'绘图数据':'时间范围')+'</h2>'+
+     (proposal?'<div class="row"><span>已绘制</span><span class="grow"></span><b>'+(plotted===full?'全时段':'指定区间')+'</b></div><p class="sub">'+interval(plotted)+'</p>'+
+       '<button id="use" class="wide primary">仅绘制当前视野</button><div class="row" style="margin-top:10px"><button class="link" id="custom">指定时间…</button><span class="grow"></span><button class="link" id="restore">恢复全时段绘图</button></div>':
+       '<div class="seg"><button id="full" class="'+(!timeSelected?'active':'')+'">全时段</button><button id="range" class="'+(timeSelected?'active':'')+'">指定范围</button></div>'+fields(time,'',timeSelected)+'<button id="plot" class="wide primary">绘图</button>')+
+     '<p class="sub">已绘 '+(Math.floor(plotted[1]*rate+1e-8)-Math.ceil(plotted[0]*rate-1e-8)+1).toLocaleString()+' 点 / 通道　·　源数据保留</p>'
+   if(proposal){
+     $('#restore').disabled=plotted===full
+   $('#use').onclick=()=>plot(time);$('#custom').onclick=()=>edit('plot');$('#restore').onclick=()=>plot(full)
+   }else{
+     $('#full').onclick=()=>{timeSelected=false;scope()}
+     $('#range').onclick=()=>{timeSelected=true;scope()}
+     $('#plot').onclick=()=>plot(timeSelected?time:full)
+   }
+ }
+ if($('#begin')&&!$('#begin').disabled){
+   for(const el of [$('#begin'),$('#end')]){
+     el.style.cursor='pointer'
+     el.onclick=()=>edit(fft?'draft':'view')
+     el.onkeydown=e=>{if(e.key==='Enter')el.click()}
+   }
+ }
+}
+let timeSelected=false
+function fields(a,label,on=specified){
+ return '<div class="fields"><label>'+label+'开始 (s)<input id="begin" readonly '+(on?'':'disabled')+' value="'+fmt(a[0])+'"></label><label>'+label+'结束 (s)<input id="end" readonly '+(on?'':'disabled')+' value="'+fmt(a[1])+'"></label></div>'
+}
+function trial(){
+ const heights=[0,440,694,1040]
+ $('#trial').innerHTML='<h2>试用设置</h2>'+
+   (!fft?'<div class="row">图面高度<span class="grow"></span><b id="heightText"></b><select aria-label="图面高度" id="height">'+heights.map((h,i)=>'<option value="'+h+'" '+(height===h?'selected':'')+'>'+['随窗口','小窗','中窗','大窗'][i]+'</option>').join('')+'</select></div>'+
+   '<div class="row"><label for="count">子图数</label><span class="grow"></span><span id="num">'+count+'</span></div><input type="range" id="count" min="1" max="10" value="'+count+'">'+
+   '<div class="row">最小行高<span class="grow"></span><select aria-label="最小行高" id="density" '+(!proposal?'disabled':'')+'>'+[90,108,124,144].map(d=>'<option '+(d===(proposal?density:90)?'selected':'')+' value="'+d+'">'+d+' px'+(d===124?' · 推荐':'')+'</option>').join('')+'</select></div>':
+   '<div class="row"><button id="example">定位到 5.9 – 12.8 s</button><button class="link" id="locate">图例归位</button></div>')+
+   '<div class="row"><label><input type="checkbox" id="enable" '+(enabled&&proposal?'checked':'')+' '+(!proposal?'disabled':'')+'> 靠近曲线读数</label><span class="grow"></span><button class="link" id="sample" '+(!proposal?'disabled':'')+'>试一下标注</button></div>'
+ if(!fft){
+   $('#height').onchange=e=>{height=+e.target.value;draw()}
+   $('#density').onchange=e=>{density=+e.target.value;draw()}
+   $('#count').oninput=e=>{count=+e.target.value;$('#num').textContent=count;draw()}
+ }else{
+   $('#example').onclick=()=>setView([5.9,12.8])
+   $('#locate').onclick=()=>{locked=true;position=null;draw()}
+ }
+ $('#enable').onchange=e=>{enabled=e.target.checked;clearHover();tips()}
+ $('#sample').onclick=()=>{
+   cursor=0;tool='pan';marks=[];enabled=true;$('#enable').checked=true;redraw()
+   let g=fft?graphs[1]:graphs[Math.ceil($('#scroll').scrollTop/rowH)]
+   if(!g)return
+   const j=Math.round((g.r[0]+.42*span(g.r))/g.step)
+   showHover(g,point(g,g.ids[0],j),true)
+ }
+ tips()
+}
+function tips(){
+ $('#tipTitle').textContent=fft?'试试预览与图例':'试试缩放与标注'
+ $('#info').innerHTML= (fft?'用 ＋ 或 − 缩放下方预览，观察右侧起止时间。悬停图例，点图钉解锁，再拖到曲线上比较透明度。':'滚轮浏览子图，拖动平移，右键设 X 范围。切换「现状模拟」比较同一高度能放几行。')+
+ '<p>'+(cursor?'游标已接管取点，快捷标注暂停。切回「游标关」可继续试用。':tool==='box'?'拖框调整可见区间。切回平移后恢复靠近读数。':proposal&&enabled?'在曲线附近稍停，移到「＋ 标注」再点击。按 Esc 收起读数。':'靠近读数已关闭。')+'</p>'
+}
+function redraw(){document.body.classList.toggle('fft',fft);scope();trial();draw()}
+function plot(a){
+ plotted=a[0]===0&&a[1]===full[1]?full:a
+ time=plotted;timeSelected=plotted!==full;marks=[];scope();draw()
+}
+function setView(a){
+ if(fft){preview=a;if(specified)draft=a}else time=a
+ marks=[];scope();draw()
+}
+function home(){setView(fft?full:plotted)}
+function bounded(x,size){
+ const a=fft?full:plotted
+ size=clamp(size,Math.min(.1,span(a)),span(a))
+ const lo=clamp(x,a[0],a[1]-size)
+ return [lo,lo+size]
+}
+function zoom(scale,at=.5){
+ const r=fft?preview:time
+ setView(bounded(r[0]+span(r)*at*(1-scale),span(r)*scale))
+}
+function edit(kind){
+ clearHover()
+ const r=kind==='draft'?draft:fft?preview:time, bound=kind==='view'&&!fft?plotted:full
+ $('#editTitle').textContent=kind==='plot'?'指定时间并绘图':kind==='draft'?'指定分析时间':'X 轴范围'
+ $('#editDesc').textContent=kind==='plot'?'仅绘制所选区间的样本，源数据保留。':kind==='draft'||fft&&specified?'同步预览，点击计算 FFT 后更新结果。':'仅改变视野，保留当前数据范围。'
+ $('#lo').value=fmt(r[0]);$('#hi').value=fmt(r[1]);$('#err').textContent=''
+ $('#form').onsubmit=e=>{
+   e.preventDefault()
+   const a=[$('#lo').valueAsNumber,$('#hi').valueAsNumber]
+   if(span(a)<.099999||a[0]<bound[0]-1e-6||a[1]>bound[1]+1e-6){
+     $('#err').textContent='演示范围 '+interval(bound)+'，至少 0.1 s';return
+   }
+   editor.close()
+   if(kind==='plot')plot(a);else setView(a)
+ }
+ editor.showModal()
+}
+$('#cancel').onclick=()=>editor.close()
+$('#home').onclick=home;$('#plus').onclick=()=>zoom(.65);$('#minus').onclick=()=>zoom(1.6)
+$('#reset').onclick=()=>location.reload()
+$('#undo').onclick=()=>{const n=notes.filter(n=>n.fft===fft).pop();notes=notes.filter(x=>x!==n);draw()}
+all('[data-page]').forEach(b=>b.onclick=()=>{fft=b.dataset.page==='fft';marks=[];redraw()})
+all('[data-new]').forEach(b=>b.onclick=()=>{proposal=!!+b.dataset.new;redraw()})
+all('[data-tool]').forEach(b=>b.onclick=()=>{tool=b.dataset.tool;marks=[];redraw()})
+all('[data-cursor]').forEach(b=>b.onclick=()=>{cursor=+b.dataset.cursor;marks=[];redraw()})
+
+let hover=null,pending=null,delay,leave,frame,last=0,move=null
+function point(g,i,j){
+ const t=j*g.step,v=g.series[i][j]
+ return {id:g.id,i,j,v,t,x:g.x(t),y:g.y(i,v),color:channels[i][1],fft}
+}
+function nearest(g,x,y,radius=7){
+ let found=null,best=radius
+ const t=g.r[0]+(x-L)/g.width*span(g.r)
+ const dx=radius/g.width*span(g.r)
+ for(const i of g.ids){
+   const a=Math.max(0,Math.ceil(Math.max(g.r[0],t-dx)/g.step-1e-8))
+   const b=Math.min(g.series[i].length-1,Math.floor(Math.min(g.r[1],t+dx)/g.step+1e-8))
+   for(let j=a;j<=b;j++){
+     const p=point(g,i,j),dist=Math.hypot(p.x-x,p.y-y)
+     if(dist<=best){best=dist;found=p}
+   }
+ }
+ return found
+}
+function label(g,p){
+ return '<strong>'+channels[p.i][0]+'</strong>'+fmt(p.t)+(g.amp?' Hz':' s')+'　'+p.v.toFixed(4)+' '+channels[p.i][2]
+}
+function item(g,cls,content=''){
+ const e=document.createElement('div');e.className=cls;e.innerHTML=content;g.el.append(e);return e
+}
+function place(g,e,p,dx,dy){
+ e.style.setProperty('--c',p.color)
+ e.style.left=clamp(p.x+dx+e.offsetWidth<g.w?p.x+dx:p.x-e.offsetWidth-dx,0,g.w-e.offsetWidth)+'px'
+ e.style.top=clamp(p.y-e.offsetHeight-dy>2?p.y-e.offsetHeight-dy:p.y+dy,3,g.h-e.offsetHeight-3)+'px'
+}
+function dot(g,p,cls){
+ const el=item(g,'dot '+cls);el.style.setProperty('--c',p.color)
+ el.style.left=p.x+'px';el.style.top=p.y+'px'
+}
+function showNote(g,n){
+ const p=point(g,n.i,n.j)
+ dot(g,p,'marked')
+ const el=item(g,'note',label(g,p)+'<button aria-label="删除标注">×</button>')
+ place(g,el,p,9,5)
+ el.querySelector('button').onclick=()=>{notes=notes.filter(x=>x!==n);draw()}
+}
+function clearHover(){
+ clearTimeout(delay);clearTimeout(leave);leave=null;cancelAnimationFrame(frame);frame=0;pending=hover=move=null
+ all('.ephemeral').forEach(e=>e.remove())
+}
+function showHover(g,p,sample=false){
+ clearHover()
+ dot(g,p,'ephemeral')
+ const el=item(g,'ephemeral','<span>'+label(g,p)+'</span><button>＋ 标注</button>')
+ el.id='hover';place(g,el,p,8,6)
+ if(el.offsetLeft>p.x)el.style.flexDirection='row-reverse'
+ hover={g,p,el,sample}
+ const btn=el.querySelector('button')
+ btn.onpointerenter=()=>{clearTimeout(leave);leave=null;clearTimeout(delay);cancelAnimationFrame(frame);frame=0}
+ btn.onpointerdown=e=>e.stopPropagation()
+ btn.onclick=e=>{
+   e.stopPropagation()
+   if(!notes.some(n=>n.id===p.id&&n.i===p.i&&n.j===p.j))notes.push(p)
+   draw()
+ }
+ if(sample)btn.focus({preventScroll:true})
+}
+function cursorAt(g,x){
+ all('.ephemeral').forEach(e=>e.remove())
+ const j=clamp(Math.round((g.r[0]+(x-L)*span(g.r)/g.width)/g.step),0,g.series[g.ids[0]].length-1)
+ const p=point(g,g.ids[0],j)
+ const hair=item(g,'hair ephemeral');hair.style.left=p.x+'px'
+ dot(g,p,'ephemeral')
+ const el=item(g,'ephemeral',(cursor===2?(marks.filter(m=>m.id===g.id).length===1?'B · ':'A · '):'')+label(g,p))
+ el.id='cross';place(g,el,p,10,6)
+ return p
+}
+function probe(now){
+ if(!move)return
+ if(now-last<33){frame=requestAnimationFrame(probe);return}
+ last=now;frame=0
+ const {g,x,y}=move
+ if(cursor){cursorAt(g,x);return}
+ if(hover&&hover.g===g){
+   const {p,el}=hover
+   const bx=el.offsetLeft,by=el.offsetTop
+   const b=el.querySelector('button'),cx=bx+b.offsetLeft+b.offsetWidth/2,cy=by+b.offsetTop+b.offsetHeight/2
+   const progress=((x-p.x)*(cx-p.x)+(y-p.y)*(cy-p.y))/((cx-p.x)**2+(cy-p.y)**2)
+   const away=Math.hypot(x-p.x-progress*(cx-p.x),y-p.y-progress*(cy-p.y))
+   if(progress>0&&progress<1.2&&away<5+progress*10){
+     clearTimeout(leave);leave=null;clearTimeout(delay);pending=null;return
+   }
+   if(x>=bx-3&&x<=bx+el.offsetWidth+3&&y>=by-3&&y<=by+el.offsetHeight+3){
+     clearTimeout(leave);leave=null;clearTimeout(delay);pending=null;return
+   }
+   if(Math.hypot(p.x-x,p.y-y)<=4){clearTimeout(leave);leave=null;clearTimeout(delay);pending=null;return}
+ }
+ const p=nearest(g,x,y)
+ if(p&&hover&&hover.g===g&&hover.p.i===p.i){
+   clearTimeout(leave);leave=null;clearTimeout(delay);pending=null
+   if(hover.p.j!==p.j)showHover(g,p)
+   return
+ }
+ if(!p){
+   clearTimeout(delay);pending=null
+   if(hover&&hover.g===g&&Math.hypot(x-hover.p.x,y-hover.p.y)<12){clearTimeout(leave);leave=null;return}
+   if(hover&&!leave){leave=setTimeout(clearHover,160)}
+   return
+ }
+ if(pending&&pending.g===g&&pending.p.i===p.i&&Math.hypot(x-pending.x,y-pending.y)<=4){
+   pending.p=p;return
+ }
+ clearTimeout(delay);clearTimeout(leave);leave=null;pending={g,p,x,y}
+ delay=setTimeout(()=>{if(pending)showHover(pending.g,pending.p)},hover?100:140)
+}
+function hit(e){
+ const el=e.target.closest('.graph'),g=graphs.find(a=>a.el===el)
+ if(!g)return null
+ const rect=el.getBoundingClientRect(),x=e.clientX-rect.left,y=e.clientY-rect.top
+ return {g,x,y}
+}
+stage.onpointermove=e=>{
+ if(drag){
+   if(drag.box){
+     const x=clamp(e.clientX-drag.left,L,L+drag.width)
+     drag.box.style.left=Math.min(x,drag.x)+'px';drag.box.style.width=Math.abs(x-drag.x)+'px'
+   }else{
+     const delta=(drag.start-e.clientX)/drag.width*span(drag.r)
+     if(Math.abs(drag.start-e.clientX)>=3||drag.moved){
+       drag.moved=true;setView(bounded(drag.r[0]+delta,span(drag.r)))
+     }
+   }
+   return
+ }
+ if(e.target.closest('#hover')||hover?.sample)return
+ if(e.buttons||e.target.closest('.legend,.note')||tool==='box'||(!cursor&&(!enabled||!proposal))){clearHover();return}
+ const q=hit(e)
+ if(!q||q.x<L||q.x>L+q.g.width){clearHover();return}
+ if(hover&&hover.g!==q.g)clearHover()
+ move=q
+ if(!frame)frame=requestAnimationFrame(probe)
+}
+stage.onpointerleave=()=>{if(!drag&&!hover?.sample)clearHover()}
+stage.onpointerdown=e=>{
+ if(e.button!==0||e.target.closest('button')||e.target.closest('.legend.free'))return
+ clearHover()
+ const q=hit(e)
+ if(!q||q.x<L||q.x>L+q.g.width)return
+ const {g,x}=q
+ if(cursor===2&&tool==='pan'){
+   if(marks.length===2||marks[0]&&marks[0].id!==g.id){all('.ab').forEach(el=>el.remove());marks=[]}
+   const p=cursorAt(g,x);marks.push(p)
+   const hair=item(g,'hair ab',marks.length===1?' A':' B')
+   hair.style.left=p.x+'px';dot(g,p,'ab');return
+ }
+ if(g.amp)return
+ stage.setPointerCapture(e.pointerId)
+ drag={start:e.clientX,x,left:g.el.getBoundingClientRect().left,width:g.width,r:g.r}
+ if(tool==='box')drag.box=item(g,'box')
+}
+stage.onpointerup=e=>{
+ const d=drag;drag=null
+ if(!d||!d.box)return
+ d.box.remove()
+ const x=clamp(e.clientX-d.left,L,L+d.width)
+ if(Math.abs(x-d.x)>6)setView(bounded(d.r[0]+(Math.min(x,d.x)-L)*span(d.r)/d.width,Math.abs(x-d.x)*span(d.r)/d.width))
+}
+stage.onlostpointercapture=()=>{if(drag?.box)drag.box.remove();drag=null}
+stage.oncontextmenu=e=>{if(!hit(e)?.g.amp){e.preventDefault();edit('view')}}
+stage.addEventListener('wheel',e=>{
+ clearHover()
+ const q=hit(e)
+ if(q&&!q.g.amp&&e.ctrlKey){
+   e.preventDefault();zoom(e.deltaY>0?1.18:.85,clamp((q.x-L)/q.g.width,0,1))
+ }
+},{passive:false})
+window.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){clearHover();marks=[];all('.ab').forEach(el=>el.remove())}
+})
+window.addEventListener('blur',clearHover)
+let resizeFrame
+window.addEventListener('resize',()=>{
+ cancelAnimationFrame(resizeFrame)
+ resizeFrame=requestAnimationFrame(draw)
+})
+redraw()
+</script>
+</body>
+</html>

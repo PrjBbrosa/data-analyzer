@@ -78,7 +78,10 @@ def _assert_panned(canvas, before, pixels):
     lo, hi = before[0][0]
     shift = pixels * (hi - lo) / canvas.axes_list[-1].view_box.width()
     assert after[0][0] == pytest.approx((lo - shift, hi - shift))
-    assert all(x == after[0][0] for x, _ in after)
+    # A fractional row height can change the last bit of the linked view's
+    # inverse transform. Keep the tolerance near floating-point precision.
+    for x, _ in after:
+        assert x == pytest.approx(after[0][0], abs=1e-14)
     assert _y(after) == _y(before)
 
 

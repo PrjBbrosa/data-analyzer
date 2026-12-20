@@ -97,7 +97,7 @@ def test_scroll_only_translates_view_and_releases_axis_height(canvas, qapp):
     from PyQt5.QtCore import QPointF
 
     rows = [row(str(i)) for i in range(52)]
-    canvas.plot_channels(rows[:7], mode="subplot")
+    canvas.plot_channels(rows[:5], mode="subplot")
     view = canvas._subplot_viewport
     assert not view.bar.isVisible()
     original_width = canvas.axes_list[0].view_box.width()
@@ -111,7 +111,7 @@ def test_scroll_only_translates_view_and_releases_axis_height(canvas, qapp):
         assert min(heights) > 75 and max(heights) - min(heights) <= 1
         xs = [vb.mapViewToScene(QPointF(1, 0)).x() for vb in axes]
         assert max(xs) - min(xs) <= 1
-        assert len(canvas.subplot_cursor_keys()) == 7
+        assert len(canvas.subplot_cursor_keys()) == 5
         assert view.bar.maximum() > 0
         assert view.bar.geometry().left() >= axes[0].sceneBoundingRect().right()
 
@@ -130,7 +130,7 @@ def test_scroll_only_translates_view_and_releases_axis_height(canvas, qapp):
         assert canvas._glw.sceneRect().top() == pos
         if pos == view.bar.maximum():
             assert canvas.subplot_cursor_keys()[-1] == key("file", "51")
-    for n in (7, 1, 0):
+    for n in (5, 1, 0):
         canvas.plot_channels(rows[:n], mode="subplot")
         assert not view.bar.isVisible()
         assert canvas.subplot_axis_rect() is None
@@ -243,14 +243,61 @@ def test_hidden_first_show_title_resize_and_long_group_legends(qapp, qtbot):
     assert 'signal' * 20 + '7' in badge.toolTip()
 
 
-def test_scroll_threshold_is_stable(canvas, qapp):
-    from PyQt5.QtGui import QFontMetricsF
+@pytest.mark.parametrize("minimum", [108, 124, 144])
+@pytest.mark.parametrize("height", [440, 694, 1040])
+def test_scroll_capacity_uses_available_height(canvas, qapp, height, minimum):
+    canvas.resize(858, height)
+    canvas.plot_channels([row("probe")], mode="subplot")
+    canvas._subplot_viewport.set_minimum_row_height(minimum)
+    band = ceil(canvas.axes_list[-1].plot_item.getAxis("bottom").height()) + 3
+    expected = (height - band) // minimum
+    for count in (expected, expected + 1):
+        canvas.plot_channels([row(str(i)) for i in range(count)], mode="subplot")
+        qapp.processEvents()
+        view = canvas._subplot_viewport
+        assert view.bar.isVisible() == (count > expected)
+        if count > expected:
+            assert len(canvas.subplot_cursor_keys()) == expected
+
+
+def test_duplicate_device_range_signals_only_settle_once(canvas, qapp, monkeypatch):
+    canvas.plot_channels([row(str(i)) for i in range(14)], mode="subplot")
+    view = canvas._subplot_viewport
+    view.bar.setValue(250)
+    settles = []
+    settle = canvas._settle_layout
+
+    def record():
+        settles.append(canvas._glw.viewport().size())
+        settle()
+
+    monkeypatch.setattr(canvas, "_settle_layout", record)
+    canvas.resize(780, 560)
+    qapp.processEvents()
+    assert len(settles) == 1
+    assert canvas._glw.sceneRect().top() == view.bar.value() > 0
+
+
+@pytest.mark.parametrize("minimum", [108, 124, 144])
+@pytest.mark.parametrize("large_font_title", [False, True])
+def test_scroll_threshold_is_stable(canvas, qapp, minimum, large_font_title, monkeypatch):
+    from PyQt5.QtGui import QFont, QFontMetricsF
     from mf4_analyzer.ui.pg_canvas.fonts import _pg_chart_font
+    from mf4_analyzer.ui.pg_canvas import subplot_viewport
 
     canvas.plot_channels([row(str(i)) for i in range(7)], mode="subplot")
     view = canvas._subplot_viewport
     band = ceil(canvas.axes_list[-1].plot_item.getAxis("bottom").height()) + 3
-    threshold = band + 7 * max(90, ceil(4 * QFontMetricsF(_pg_chart_font()).height() + 12))
+    font = QFont(_pg_chart_font())
+    title = 0
+    if large_font_title:
+        font.setPixelSize(36)
+        monkeypatch.setattr(subplot_viewport, "_pg_chart_font", lambda: font)
+        canvas.axes_list[0].set_title("Reference")
+        title = canvas.axes_list[0].plot_item.titleLabel.height()
+        assert title > 0
+    view.set_minimum_row_height(minimum)
+    threshold = band + 7 * max(minimum, ceil(4 * QFontMetricsF(font).height() + 12)) + ceil(title)
     for offset in (-1, 0, 1, -1):
         h = threshold + offset
         canvas.resize(858, h)

@@ -33,6 +33,8 @@ HINT_MAX_WIDTH = 18
 # 「应用」 button and can be dismissed into that footer.
 XAXIS_DROP_PANEL_HINT = "把通道拖到图底横坐标带，松手即可设为横坐标。"
 XAXIS_DROP_PANEL_DISMISSED_TOAST = "已收藏到左下角帮助提示"
+CURVE_HOVER_LABEL = "靠近曲线显示读数"
+CURVE_HOVER_TIP = "时域和频谱共用。关闭游标后，停在曲线旁查看读数，点击标注图标固定该点。"
 CURSOR_CURVE_POINTS_LABEL = "放大时显示采样点"
 CURSOR_CURVE_POINTS_UNAVAILABLE = "当前图需使用时间横轴并含可显示采样点的原生 MF4 曲线"
 CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
@@ -675,6 +677,22 @@ _HINTS = (
         priority=100,
     ),
     Hint(
+        id="subplot.height",
+        requires=frozenset({"subplot_scrollable"}),
+        text="分屏旁的子图高度可选紧凑、标准或宽松",
+        surface="context",
+        modes=frozenset({"time"}),
+        plot_modes=frozenset({"subplot"}),
+        priority=65,
+    ),
+    Hint(
+        id="fft.preview_visible_range",
+        text="全时段起止值随预览，计算用全段",
+        surface="context",
+        modes=frozenset({"fft"}),
+        priority=65,
+    ),
+    Hint(
         id="subplot.scroll",
         text="图内滚轮浏览通道 · Y 轴旁滚轮平移该轴",
         surface="context",
@@ -766,7 +784,7 @@ _HINTS = (
     ),
     Hint(
         id="fft.legend_pin",
-        text="点图钉松开图例，拖动后再点固定",
+        text="移入图例点图钉解锁，移出隐藏",
         surface="context",
         modes=frozenset({"fft"}),
         chart_kinds=frozenset({"fft"}),

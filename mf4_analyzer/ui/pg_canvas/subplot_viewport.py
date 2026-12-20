@@ -98,7 +98,7 @@ class _WaveformOutline(QWidget):
 
 class SubplotViewport(_CanvasBackref):
     _owned_names = frozenset({
-        "enabled", "rows", "bar", "row_height", "_spans", "_offset_anchor",
+        "enabled", "rows", "bar", "minimum_row_height", "row_height", "_spans", "_offset_anchor",
         "_scope", "_active", "_frame", "_idle", "_last_sent", "_band",
         "_last_projection", "_outline", "_band_press",
     })
@@ -118,6 +118,7 @@ class SubplotViewport(_CanvasBackref):
         # axis, False for the empty corner beside it.
         self._band_press = None
         self.row_height = 0.0
+        self.minimum_row_height = 124
         self.bar = SubplotScrollBar(canvas)
         self._outline = _WaveformOutline(canvas)
         self.bar.setRange(0, 0)
@@ -221,9 +222,30 @@ class SubplotViewport(_CanvasBackref):
     def has_navigation_chrome(self):
         return bool(self._band) or self._outline.isVisible()
 
+    def set_minimum_row_height(self, height):
+        if self.minimum_row_height == height:
+            return
+        self.minimum_row_height = height
+        if self.enabled and self.rows:
+            self._layout_rows()
+            self.subplot_anchor_changed.emit(self.anchor())
+            if self.isVisible():
+                self.subplot_position_settled.emit()
+
     def _on_resize(self):
-        # GraphicsView.resizeEvent resets both the scene rect and the central
-        # widget. Reapply the viewport before the first exposed frame.
+        # GraphicsView.resizeEvent calls updateMatrix twice. The second pass
+        # resets the scene rect but leaves the expanded central widget intact.
+        # Restore only its translation, without settling all axes twice.
+        if self._band and self._offset_anchor is None:
+            size = self._glw.viewport().size()
+            if (self.bar.height() + self._band == size.height()
+                    and self.bar.x() + self.bar.WIDTH == size.width()
+                    and self._glw.ci.geometry().height() == size.height() + self.bar.maximum()):
+                self._move_scene()
+                return
+        self._layout_rows()
+
+    def _layout_rows(self):
         if self.rows:
             self.layout()
             if not self._band:
@@ -247,7 +269,7 @@ class SubplotViewport(_CanvasBackref):
         line = QFontMetricsF(_pg_chart_font()).height()
         titles = sum(h.plot_item.titleLabel.height() for h in self.axes_list
                      if h.plot_item.titleLabel.isVisible())
-        minimum = max(90, ceil(4 * line + 12)) + titles / count
+        minimum = max(self.minimum_row_height, ceil(4 * line + 12)) + titles / count
         capacity = max(1, int(available // minimum))
         if count <= capacity or width <= self.bar.WIDTH:
             self._release()

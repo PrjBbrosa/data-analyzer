@@ -1,5 +1,6 @@
 """Time-domain cursor reads on ordinary and shared-grid channels."""
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from math import isfinite
 
@@ -170,3 +171,74 @@ def read_at_x(
     if value is None:
         return _nearest(measured, axes.values, x)
     return CursorSampleRead(float(x), value, None, False, mode)
+
+
+class SampleBudgetExceeded(Exception):
+    """The nearest visible sample cannot be established within the query cap."""
+
+
+@dataclass(slots=True)
+class SampleBudget:
+    """One shared cap across all curves in one screen hit, including misses."""
+
+    remaining: int = 196608
+
+    def nearest(self, xs, ys, mask, *, ordered, center, scales, radius, cached=None):
+        """Find a real row only, without a cold sort, full conversion or interpolation.
+
+        Reuse the cursor's measured index when available. Otherwise bisect
+        monotone X directly (NumPy may copy an entire strided or float32 axis
+        for a search with float64 keys). A folded axis without an index is
+        eligible only when the entire branch set fits a small local window.
+        """
+        if (xs.ndim != 1 or xs.shape != ys.shape or not xs.size
+                or xs.dtype.kind not in "iuf" or ys.dtype.kind not in "biuf"
+                or (mask is not None and (not isinstance(mask, np.ndarray) or mask.shape != xs.shape))):
+            return None
+        x, y = center
+        sx, sy = scales
+        if not sx or not sy or not all(map(isfinite, (x, y, sx, sy))):
+            return None
+        axis, rows = xs, None
+        if cached is not None and cached.matches(xs, ys, mask):
+            axis, rows = cached.measured.times, cached.measured.rows
+            ordered = True
+        if ordered:
+            width = radius / abs(sx)
+            lo, hi = bisect_left(axis, x - width), bisect_right(axis, x + width)
+        elif xs.size <= 4096:
+            lo, hi = 0, xs.size
+        else:
+            raise SampleBudgetExceeded
+        count = hi - lo
+        if count <= 0:
+            return None
+        if count > min(self.remaining, 49152):
+            raise SampleBudgetExceeded
+        self.remaining -= count
+        tx = axis[lo:hi]
+        if ordered and count > 512 and np.any(tx[512:] == tx[:-512]):
+            raise SampleBudgetExceeded
+        selected = slice(lo, hi) if rows is None else rows[lo:hi]
+        ty = ys[selected]
+        with np.errstate(invalid="ignore", over="ignore"):
+            # Two local temporary arrays only. The originals can be
+            # strided, integer, read-only, or backed by a recording.
+            d2 = np.subtract(tx, x, dtype=float)
+            d2 *= sx
+            np.square(d2, out=d2)
+            dy = np.subtract(ty, y, dtype=float)
+            dy *= sy
+            np.square(dy, out=dy)
+            d2 += dy
+        d2[~np.isfinite(d2)] = np.inf
+        if mask is not None:
+            d2[~np.asarray(mask[selected], dtype=bool)] = np.inf
+        j = int(d2.argmin())
+        if d2[j] > radius * radius:
+            return None
+        # Two records with identical coordinates cannot be identified from
+        # persisted X/Y alone. Do not silently choose the first branch.
+        if np.count_nonzero((tx == tx[j]) & (ty == ty[j])) != 1:
+            raise SampleBudgetExceeded
+        return (lo + j if rows is None else int(rows[lo + j])), float(d2[j])

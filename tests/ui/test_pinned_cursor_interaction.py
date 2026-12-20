@@ -204,6 +204,8 @@ def test_a01_mouse_over_plot_without_click_pins(qapp, qtbot):
     assert records[0].panel_expanded is False
     assert pills[0].isVisible() is False
     assert pills[0].pin_role() == "pinned"
+    _aim(qtbot, cs.canvas_time, 0.55, cs._pinned_cursors)
+    assert not cs.canvas_time._curve_hover.timer.isActive()
 
 
 def test_a02_p_uses_latest_physical_x_not_throttled_pill(qapp, qtbot):
@@ -247,6 +249,7 @@ def test_a05_dual_none_a_only_complete_equal_and_reversed(qapp, qtbot):
     cs.pin_feedback.connect(feedback.append)
     _aim(qtbot, cs.canvas_time, 0.4, cs._pinned_cursors)
 
+    assert not cs.canvas_time._curve_hover.timer.isActive()
     _press_p(vp)
     assert _records(cs) == ()
     assert any("A" in item or "B" in item for item in feedback)
@@ -254,12 +257,16 @@ def test_a05_dual_none_a_only_complete_equal_and_reversed(qapp, qtbot):
     cursor._ax = 0.20
     cursor._bx = None
     cursor._placing = "B"
+    _aim(qtbot, cs.canvas_time, 0.45, cs._pinned_cursors)
+    assert not cs.canvas_time._curve_hover.timer.isActive()
     feedback.clear()
     _press_p(vp)
     assert _records(cs) == ()
     assert any("先放置 B" in item for item in feedback)
 
     cursor._bx = 0.80
+    _aim(qtbot, cs.canvas_time, 0.55, cs._pinned_cursors)
+    assert not cs.canvas_time._curve_hover.timer.isActive()
     _press_p(vp)
     records = _records(cs)
     assert len(records) == 1

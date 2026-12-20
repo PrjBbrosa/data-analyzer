@@ -3250,6 +3250,103 @@ def test_add_and_clear_remark_on_time_preview(canvas):
     assert len(canvas._remarks) == 0
 
 
+def test_preview_remark_uses_current_raw_sample_after_rebuild(canvas):
+    entry = dict(_entry(), fid="f", channel="sig", unit="Nm")
+    canvas.plot_spectra([entry], xlim=(0, 500), amp_label="Amplitude", title="")
+    t = np.linspace(0, 20, 100001)
+    sig = np.sin(7 * t)
+    current = dict(entry, time=t, signal=sig)
+    canvas.plot_time_preview([current], clear_spectrum=False)
+    curve, = canvas._time_curves
+    envelope = set(curve.getData()[0])
+    j = next(i for i in range(18000, 19000) if t[i] not in envelope)
+    canvas.set_remark_enabled(True)
+    canvas.add_remark_at("time", t[j], sig[j])
+    saved, = canvas.snapshot_remarks()
+    assert (saved["x"], saved["y"]) == (t[j], sig[j])
+    assert curve._preview_sorted and np.shares_memory(curve._preview_raw[0], t)
+    assert np.shares_memory(curve._preview_raw[1], sig)
+    canvas.restore_remarks([saved])
+    canvas.plot_time_preview([current], clear_spectrum=False)
+    assert curve._preview_raw is None
+    live, = canvas._remarks
+    assert (live["data_x"], live["data_y"]) == (t[j], sig[j])
+    assert "Nm" in live["text"].textItem.toPlainText()
+    canvas.reset_view_to_data_extents()
+    assert canvas.visible_preview_seconds()[1] >= 20
+    assert canvas._remarks[0]["data_x"] == t[j]
+    canvas.select_time_entry(0)
+    assert not canvas._remarks
+    assert canvas.snapshot_remarks() == [saved]
+
+
+def test_preview_duplicate_x_restore_and_delete_by_value(canvas):
+    entry = dict(_entry(), fid="f", channel="sig",
+                 time=[0, .5, .5, .5, .5, 1], signal=[10, 20, 30, 40, 80, 30])
+    canvas.plot_time_preview([entry])
+    canvas.set_remark_enabled(True)
+    canvas.add_remark_at("time", .5, 80)
+    assert canvas._remarks[0]["data_y"] == 80
+    canvas.restore_remarks([
+        dict(source=["f", "sig"], panel="time", x=.5, y=y) for y in (20, 80)
+    ])
+    assert [r["data_y"] for r in canvas._remarks] == [20, 80]
+    canvas._remove_remark(canvas._remarks[-1])
+    assert [r["y"] for r in canvas.snapshot_remarks()] == [20]
+    assert [r["y"] for r in canvas._remark_intent.items] == [20]
+
+
+@pytest.mark.parametrize("panel", ["time", "amp"])
+def test_fft_remark_preserves_optional_binding_across_reorder(canvas, panel):
+    first = dict(_entry(), fid="f", channel="sig", binding_id="first")
+    other = dict(first, binding_id="other")
+    canvas.plot_spectra([first, other], xlim=(0, 500), amp_label="Amplitude", title="")
+    xs, ys = ("time", "signal") if panel == "time" else ("freq", "amp")
+    plot = canvas._plot_time if panel == "time" else canvas._plot_amp
+    canvas._append_remark(
+        vb=plot.vb, x=first[xs][20], y=first[ys][20],
+        color="#1166aa", unit_x="s" if panel == "time" else "Hz",
+        plot=plot, source=canvas._entry_source(first), panel=panel,
+    )
+    payload, = canvas.snapshot_remarks()
+    assert payload["source"] == ["f", "sig"]
+    assert payload["binding_id"] == "first"
+    canvas.plot_spectra([other, first], xlim=(0, 500), amp_label="Amplitude", title="")
+    canvas.restore_remarks([payload])
+    live, = canvas._remarks
+    assert live["source"] == ("f", "sig", "first")
+    if panel == "time":
+        assert live["vb"] is canvas._time_overlay_vbs[0]
+    canvas._remove_remark(live)
+    assert not canvas.snapshot_remarks()
+
+
+def test_preview_ambiguous_sample_is_not_rebound(canvas):
+    entry = dict(_entry(), fid="f", channel="sig",
+                 time=[0, .5, np.nan, .4, .5, 1], signal=[10, 20, np.nan, 50, 80, 30])
+    canvas.plot_time_preview([entry])
+    payload = [dict(source=["f", "sig"], panel="time", x=.5, y=80)]
+    canvas.restore_remarks(payload)
+    assert canvas._remarks[0]["data_y"] == 80
+    canvas.plot_time_preview([dict(entry, signal=[10, 80, np.nan, 50, 80, 30])])
+    assert canvas.snapshot_remarks() == payload
+    assert not canvas._remarks
+
+
+def test_preview_time_log_remark_keeps_physical_seconds(canvas):
+    entry = dict(_entry(), fid="f", channel="sig",
+                 time=[.01, .1, 1.], signal=[1., 2., 3.])
+    canvas.plot_time_preview([entry])
+    canvas._set_plot_log_mode(canvas._plot_time, True, False)
+    canvas.set_remark_enabled(True)
+    canvas.add_remark_at("time", -1., 2.)
+    saved, = canvas.snapshot_remarks()
+    assert saved["x"] == .1
+    canvas.restore_remarks([saved])
+    live, = canvas._remarks
+    assert live["data_x"] == -1. and live["display_x"] == .1
+
+
 def test_time_remark_picks_nearest_in_screen_space(canvas, qapp):
     # Overlay curves live on DIFFERENT Y scales (0.04x sin on the main/left axis
     # vs 50x cos on an aux right axis). A data-space nearest search would always
@@ -4415,3 +4512,20 @@ def test_fft_cursor_drag_moves_only_b_then_steps_the_same_side(canvas, qapp):
     assert canvas.step_fft_cursor(-1)
     assert canvas._cursor_b_frequency == pytest.approx(300. - 500. / 255)
     assert canvas._cursor_a_frequency == pytest.approx(100.)
+
+
+def test_preview_log_y_preserves_manual_remarks_in_physical_units(canvas):
+    entry = dict(_entry(), fid="f", channel="sig", unit="V",
+                 time=[0., 1., 2.], signal=[-2., 100., 10.])
+    canvas.plot_time_preview([entry])
+    canvas._set_plot_log_mode(canvas._plot_time, False, True)
+    canvas.set_remark_enabled(True)
+    canvas.add_remark_at("time", 1., 2.)
+    saved, = canvas.snapshot_remarks()
+    assert (saved["x"], saved["y"]) == (1., 100.)
+    canvas.restore_remarks([saved])
+    live, = canvas._remarks
+    assert live["data_y"] == 2.
+    assert "100" in live["text"].textItem.toPlainText()
+    canvas._remove_remark(live)
+    assert not canvas.snapshot_remarks()

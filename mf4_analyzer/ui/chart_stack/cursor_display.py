@@ -13,7 +13,7 @@ import weakref
 
 import qtawesome as qta
 from PyQt5 import sip
-from PyQt5.QtCore import QRectF, QSettings, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QRectF, QSettings, QSignalBlocker, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPen
 from PyQt5.QtWidgets import (
     QCheckBox,
@@ -1484,6 +1484,24 @@ class CursorPopoverFrame(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setMinimumWidth(292)
 
+    def _add_curve_hover_switch(self):
+        name = hints.CURVE_HOVER_LABEL
+        switch = self.curve_hover_switch = PillSwitch(self, accessible_name=name)
+        switch.setFocusPolicy(Qt.StrongFocus)
+        switch.setToolTip(hints.CURVE_HOVER_TIP)
+        switch.setChecked(True)
+        label = PillSwitchLabel(name, switch, self, object_name="cursorDisplayRingLabel")
+        label.setToolTip(hints.CURVE_HOVER_TIP)
+        row = QHBoxLayout()
+        row.addWidget(label)
+        row.addStretch()
+        row.addWidget(switch)
+        self.layout().addLayout(row)
+
+    def show_curve_hover_preference(self, enabled):
+        with QSignalBlocker(self.curve_hover_switch):
+            self.curve_hover_switch.setChecked(enabled)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         try:
@@ -1574,6 +1592,7 @@ class CursorDisplayPopover(CursorPopoverFrame):
         points_row.addStretch()
         points_row.addWidget(self._curve_sample_points)
         layout.addLayout(points_row)
+        self._add_curve_hover_switch()
         self.set_curve_sample_points_available(False)
         layout.addWidget(self._separator())
 

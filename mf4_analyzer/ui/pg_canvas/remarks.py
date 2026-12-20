@@ -49,6 +49,7 @@ class RemarkPoint:
     # Data-space label offset from the anchor. None → ViewBox 6%/8% heuristic.
     label_dx: float | None = None
     label_dy: float | None = None
+    display_y: float | None = None
 
 
 def _annotation_pen_cursor():
@@ -128,6 +129,7 @@ def format_remark_label(point: RemarkPoint, *, heatmap=False) -> str:
     """Return the shared X=/Y=/Z= HTML label for point remarks."""
 
     display_x = point.x if point.display_x is None else point.display_x
+    display_y = point.y if point.display_y is None else point.display_y
     if heatmap:
         values = [("X", display_x, point.unit_x), ("Y", point.y, point.unit_y)]
         if point.z is not None:
@@ -142,7 +144,7 @@ def format_remark_label(point: RemarkPoint, *, heatmap=False) -> str:
         f"<div>X={_value_with_unit(display_x, point.unit_x)}</div>",
         (
             f"<div style='color:{y_color}; font-weight:600;'>"
-            f"Y={_value_with_unit(point.y, point.unit_y)}</div>"
+            f"Y={_value_with_unit(display_y, point.unit_y)}</div>"
         ),
     ]
     if point.z is not None:
@@ -238,6 +240,7 @@ class RemarkArtist:
             "leader": leader,
             "data_x": float(point.x),
             "data_y": float(point.y),
+            "display_y": point.display_y,
             "data_z": None if point.z is None else float(point.z),
             "display_x": (
                 None if point.display_x is None else float(point.display_x)

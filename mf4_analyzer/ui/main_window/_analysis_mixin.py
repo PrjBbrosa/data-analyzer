@@ -1723,6 +1723,7 @@ class AnalysisMixin:
         if signal is None or getattr(canvas, '_fft_preview_range_wired', False):
             return
         signal.connect(partial(self._on_fft_preview_range_changed, pane_idx))
+        canvas.time_preview_viewport_changed.connect(self._on_fft_preview_viewport_changed)
         canvas._fft_preview_range_wired = True
 
     # -- view-switch pipeline (capture → switch → apply → render) -------
@@ -3288,6 +3289,8 @@ class AnalysisMixin:
             errors=tuple(getattr(intent, "errors", ()) or ()),
             notes=tuple(getattr(intent, "notes", ()) or ()),
         )
+        if section == "fft" and kind == "full":
+            self._sync_fft_preview_display()
 
     def _project_committed_time_range_intent(self, section, intent):
         if intent is None or not self._analysis_section_uses_time_range(section):

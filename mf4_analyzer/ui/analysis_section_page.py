@@ -227,7 +227,7 @@ class AnalysisPaneHost(QWidget):
         if not self._cards:
             return
         self._focused = max(0, min(int(idx), len(self._cards) - 1))
-        self._apply_focus_style()
+        self._page._apply_focus_style()
 
     def clear_focus_markers(self) -> None:
         for card in self._cards:
@@ -1100,6 +1100,9 @@ class AnalysisSectionPage(QWidget):
             signal.connect(self._sync_shared_annotation_button)
 
     def _release_shared_card(self, card, event_filter):
+        hover = getattr(card.canvas, "_curve_hover", None)
+        if hover is not None:
+            hover.set_focused(False)
         toolbar = getattr(card, "toolbar", None)
         if toolbar is not None:
             if getattr(toolbar, "_section_highlight_connected", False):
@@ -1245,6 +1248,12 @@ class AnalysisSectionPage(QWidget):
         self.tabbar.refresh_comparison_presentation()
 
     def _apply_focus_style(self, *_args) -> None:
+        if self.section == "fft":
+            active_card = self.focused_card()
+            for card in self.all_cards():
+                hover = getattr(card.canvas, "_curve_hover", None)
+                if hover is not None:
+                    hover.set_focused(card is active_card)
         focus_accent = self._active_view_focus_accent()
         comparison = self._peer_host is not None
         host_focused = self._comparison_focus_is_host or not comparison

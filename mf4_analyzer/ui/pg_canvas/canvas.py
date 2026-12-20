@@ -125,6 +125,7 @@ from mf4_analyzer.ui.pg_canvas.appearance import AppearanceManager
 from mf4_analyzer.ui.pg_canvas.cursor import CursorController
 from mf4_analyzer.ui.pg_canvas.pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.pg_canvas.sample_points import SamplePointLayer
+from .curve_hover import CurveHover
 from mf4_analyzer.ui.pg_canvas.subplot_viewport import (
     POINTER_EVENTS,
     SubplotViewport,
@@ -700,6 +701,7 @@ class TimeDomainCanvasPG(QWidget):
         # whereas plain QWidget ``QEvent.MouseButtonDblClick`` delivery
         # does. The filter maps the viewport pixel to a scene position so
         # the subplot hit-test stays accurate.
+        self._curve_hover = CurveHover(self, fft=False)
         self._install_viewport_event_filter()
 
         # --- T6: overlay-mode selection + per-channel emphasis ----------
@@ -776,6 +778,9 @@ class TimeDomainCanvasPG(QWidget):
         self._quality = QualityManager(self)
         self._renderer = Renderer(self)
         self._subplot_viewport = SubplotViewport(self)
+        self._subplot_viewport.bar.valueChanged.connect(self._curve_hover.cancel)
+        self.subplot_anchor_changed.connect(self._curve_hover.cancel)
+        self.visible_range_changed.connect(self._curve_hover.cancel)
         self._subplot_viewport.bar.valueChanged.connect(self._pinned_overlay.on_subplot_scroll)
         # Resident paint timer (spec §4.4). Installed after _quality exists
         # because a timed frame calls straight into it. _glw is built once in
@@ -1615,6 +1620,7 @@ class TimeDomainCanvasPG(QWidget):
         every unsupported topology, return an explicit fallback reason so the
         owner can use the audited full rebuild safely.
         """
+        self._curve_hover.cancel()
         if not self._selection_bound_keys:
             return {"applied": False, "reason": "no-render-model"}
         if str(mode) != self._selection_mode:
@@ -2022,6 +2028,7 @@ class TimeDomainCanvasPG(QWidget):
         teardown. Returns the number of primary curves toggled (0 when no
         chart is built yet, so the caller can fall back to a full plot).
         """
+        self._curve_hover.cancel()
         flag = bool(visible)
         companions = getattr(self, "_companion_names", set())
         n = 0
@@ -2079,6 +2086,7 @@ class TimeDomainCanvasPG(QWidget):
         re-plot. The companion's axis stays (it shares its source's row), so
         this just hides/shows the dashed trace. Returns the number toggled.
         """
+        self._curve_hover.cancel()
         flag = bool(visible)
         companions = getattr(self, "_companion_names", set())
         n = 0
@@ -2411,6 +2419,9 @@ class TimeDomainCanvasPG(QWidget):
         toolbar's current mode in the checkmark.
         """
         self._mouse_mode_controller = controller
+        changed = getattr(controller, "mouse_mode_changed", None)
+        if changed is not None:
+            changed.connect(self._curve_hover.cancel)
 
     def register_copy_image_handler(self, handler):
         """Register a 0-arg callable that copies the focused chart image.
@@ -3781,6 +3792,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def clear(self):
         """Tear down the chart. Mirrors TimeDomainCanvas.clear."""
+        self._curve_hover.cancel()
         self._subplot_viewport.clear()
         # Any outstanding natural-paint proof belongs to the outgoing chart
         # generation.  Never allow the rebuild's later viewport update to ack
@@ -4029,6 +4041,7 @@ class TimeDomainCanvasPG(QWidget):
         self.draw_idle()
 
     def set_cursor_visible(self, v, *, reset_step=True):
+        self._curve_hover.cancel()
         return CursorController.set_cursor_visible(self._cursor, v, reset_step=reset_step)
 
     def keyboard_cursor_enabled(self):
@@ -4053,6 +4066,7 @@ class TimeDomainCanvasPG(QWidget):
         return CursorController.hide_live_cursor_items(self._cursor)
 
     def set_dual_cursor_mode(self, en):
+        self._curve_hover.cancel()
         return CursorController.set_dual_cursor_mode(self._cursor, en)
 
     def set_cursor_x_axis_context(self, context):
@@ -4158,6 +4172,7 @@ class TimeDomainCanvasPG(QWidget):
     # ------------------------------------------------------------------
 
     def set_remark_enabled(self, enabled):
+        self._curve_hover.cancel()
         return self._annotations.set_remark_enabled(enabled)
 
     def clear_remarks(self):
@@ -4397,16 +4412,22 @@ class TimeDomainCanvasPG(QWidget):
         (double-click in the axis-label gutter) falls back to the
         active/primary axis so the gesture is never a dead click.
         """
+        hover = self._curve_hover
+        if hover.grabbed and hover.handle_event(event):
+            return True
         # The fixed band covers real scene rows, which must never see its
         # input. It acts on the shared X axis instead.
         if event.type() in POINTER_EVENTS:
             view = self._subplot_viewport
             routed = view.band_event(event)
             if routed is not event:
+                hover.cancel()
                 self._cursor.cancel_pending_hover()
                 if routed is not None and not self._filter_viewport_event(routed):
                     view.send_to_axis(routed)
                 return True
+        if hover.handle_event(event):
+            return True
         return self._filter_viewport_event(event) or super().eventFilter(obj, event)
 
     def _filter_viewport_event(self, event):
@@ -4695,6 +4716,7 @@ class TimeDomainCanvasPG(QWidget):
         change. Propagation skips ``source_handle`` so it does not
         receive its own range back as a redundant write.
         """
+        self._curve_hover.cancel()
         self.disable_interactive_quality()
         self._tick_density_controller._use_adaptive_x_ticks_during_range_change()
         # Drag ticks keep only the cheap visual work synchronous: quality drop
@@ -4724,6 +4746,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def _begin_view_interaction(self):
         """Enter the transform-only path for a mouse drag gesture."""
+        self._curve_hover.cancel()
         self._interaction_depth += 1
         self._interaction_state = "interactive"
         try:
@@ -5656,6 +5679,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def hideEvent(self, event):
         """A hidden viewport cannot supply presentation paint evidence."""
+        self._curve_hover.cancel()
         self._cursor.cancel_pending_hover()
         self._invalidate_presentation_paint_ack()
         super().hideEvent(event)
@@ -5769,6 +5793,7 @@ class TimeDomainCanvasPG(QWidget):
         return int(self._annotations.markup_revision or 0)
 
     def iter_transient_overlay_items(self, *, section: str = "unknown"):
+        yield self._curve_hover
         yield from self._cursor.line_items or ()
         yield from iter_axes_rubberband_items(self)
 

@@ -347,8 +347,19 @@ def test_fft_preview_pan_does_not_write_range_or_arm(qapp, qtbot, monkeypatch):
         return real_edit(*a, **k)
 
     monkeypatch.setattr(win._analysis_context.time_range, "apply_user_edit", _edit)
+    canvas = win.chart_stack.page_fft.pane_canvas(0)
+    assert canvas.has_time_preview()
+    curves = tuple(canvas._time_curves)
+    committed = top.range_values()
+    dirty = []
+    monkeypatch.setattr(win._project_dirty, "mark_user_mutation", lambda: dirty.append(1))
+    compute = _spy_analysis_compute(win, monkeypatch)
     handled = win._on_fft_preview_range_changed(0, 0.4, 1.1)
     assert handled is True
+    assert [float(s.cleanText()) for s in (top.spin_start, top.spin_end)] == [0.4, 1.1]
+    assert top.range_values() == committed
+    assert tuple(canvas._time_curves) == curves
+    assert not dirty and not compute
     assert span_calls == []
     assert value_calls == []
     assert drafts == []
@@ -357,3 +368,54 @@ def test_fft_preview_pan_does_not_write_range_or_arm(qapp, qtbot, monkeypatch):
     assert win._analysis_context.time_range.draft_for(
         "fft", state.view_id, 0,
     ) is None
+
+
+def test_fft_full_preview_tracks_visible_seconds_only(qtbot):
+    win, _, pane, _ = _ready_analysis_section(qtbot, "fft", duration=20)
+    top = win.inspector.top
+    canvas = win.chart_stack.page_fft.pane_canvas(0)
+    manual = []
+    canvas.time_preview_range_changed.connect(lambda *args: manual.append(args))
+    spins = (top.spin_start, top.spin_end)
+    committed = top.range_values()
+    limits = top._range_limits
+    entry, = win._fft_time_preview_entries()
+    entry.update(freq=np.arange(5.), amp=np.ones(5))
+    canvas.plot_spectra([entry], xlim=(0, 4), amp_label="Amplitude", title="")
+
+    def check(lo, hi):
+        assert [float(s.cleanText()) for s in spins] == pytest.approx((lo, hi))
+        assert [s.value() for s in spins] == pytest.approx(committed)
+        assert all((s.minimum(), s.maximum()) == limits for s in spins)
+        assert top.query_range_edit().status == "unchanged"
+        assert top.range_values() == committed and top._range_limits == limits
+        assert not top.range_enabled() and pane.time_range is None
+        assert not manual
+
+    canvas._plot_time.vb.setXRange(5.9, 12.8, padding=0)
+    check(5.9, 12.8)
+    canvas._plot_amp.vb.setXRange(0.1, 3.9, padding=0)
+    canvas._plot_time.vb.setYRange(-0.5, 0.5, padding=0)
+    check(5.9, 12.8)
+    canvas.select_time_entry(0)
+    check(0, 20)
+    lo = -2.1234567891234
+    canvas._plot_time.vb.setXRange(lo, 25.0, padding=0)
+    check(lo, 25.0)
+    assert repr(lo) in top.spin_start.toolTip()
+    assert "各信号全时段" in top.spin_start.toolTip()
+    canvas._set_bottom_collapsed(True)
+    check(*committed)
+    canvas._set_bottom_collapsed(False)
+    check(lo, 25.0)
+    canvas._set_plot_log_mode(canvas._plot_time, True, False)
+    canvas._plot_time.vb.setXRange(-2, -1, padding=0)
+    check(0.01, 0.1)
+    canvas._set_plot_log_mode(canvas._plot_time, False, False)
+    canvas.plot_time_preview([])
+    check(*committed)
+    canvas.plot_time_preview([entry])
+    canvas._plot_time.vb.setXRange(5.9, 12.8, padding=0)
+    check(5.9, 12.8)
+    _set_analysis_range_specified(top, True)
+    assert pane.time_range == pytest.approx(committed)

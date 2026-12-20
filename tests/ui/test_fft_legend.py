@@ -22,7 +22,10 @@ def _plot(canvas, *entries):
 
 
 @pytest.fixture
-def canvas(qtbot):
+def canvas(qtbot, monkeypatch):
+    # Consecutive synthetic mouse moves must all reach the chart scene.
+    import pyqtgraph as pg
+    monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", 0)
     widget = PgLineCanvas()
     qtbot.addWidget(widget)
     widget.resize(940, 640)
@@ -32,7 +35,18 @@ def canvas(qtbot):
     return widget
 
 
+def _hover(canvas, point):
+    view = canvas._glw
+    pos = view.mapFromScene(canvas._plot_amp.legend.mapToScene(point))
+    event = QMouseEvent(QEvent.MouseMove, QPointF(pos),
+                        QPointF(view.viewport().mapToGlobal(pos)),
+                        Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+    QApplication.sendEvent(view.viewport(), event)
+    QApplication.processEvents()
+
+
 def _gesture(canvas, point, delta=QPoint()):
+    _hover(canvas, point)
     view = canvas._glw
     start = view.mapFromScene(canvas._plot_amp.legend.mapToScene(point))
     for kind, pos, button, held in [
@@ -77,6 +91,7 @@ def test_pin_drag_repin_and_clamp_without_placing_fft_cursors(canvas):
     assert plot.vb.viewRange() == ranges
     assert canvas._cursor_a_frequency is None and canvas._cursor_b_frequency is None
     _gesture(canvas, QPointF(65, 24), QPoint(-1500, 1500))
+    assert not legend._hover
     assert legend.pos().x() - plot.vb.pos().x() == pytest.approx(12)
     _gesture(canvas, pin)
     assert legend.fixed
@@ -114,6 +129,7 @@ def test_capture_keeps_live_swatch_color_and_omits_pin(canvas):
     line = PgAxisHandle(canvas._plot_amp, owner_canvas=canvas).get_lines()[0]
     line.set_color("#a64b85")
     expected = canvas._amp_curves[0].opts["pen"].color()
+    _hover(canvas, legend.pin_rect().center())
     screen = view.grab()
     exported = canvas.grab_pixmap(scale=1)
 
@@ -125,7 +141,7 @@ def test_capture_keeps_live_swatch_color_and_omits_pin(canvas):
                 for dx in range(-4, 5) for dy in range(-4, 5)]
 
     for pixmap in (screen, exported):
-        assert expected in patch(pixmap, QPointF(25, 23))
+        assert expected in patch(pixmap, QPointF(15, 13))
     pin = legend.pin_rect().center()
     assert patch(screen, pin) != patch(exported, pin)
     assert patch(view.grab(), pin) == patch(screen, pin)
@@ -144,3 +160,75 @@ def test_dragging_free_legend_over_existing_cursor_does_not_move_cursor(canvas):
     _gesture(canvas, start, QPoint(-80, 60))
     assert legend.pos() == before + QPointF(-80, 60)
     assert (canvas._cursor_a_frequency, canvas._cursor_b_frequency) == original
+
+
+def test_legend_light_pixels_and_decoration_only_while_hovered(canvas, monkeypatch):
+    from PyQt5.QtGui import QImage, QPainter
+
+    _plot(canvas, _entry("FricCompensation"), _entry("MotPlausi_Core0"))
+    legend = canvas._plot_amp.legend
+    rect = legend.shape().boundingRect()
+    assert rect.width() * rect.height() <= 211 * 74 * .60
+    assert legend._rows == ["FricCompensation", "MotPlausi_Core0"]
+
+    def painted():
+        image = QImage(rect.size().toSize(), QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        try:
+            legend.paint(painter, None)
+        finally:
+            painter.end()
+        return image
+
+    pin = legend.pin_rect().center()
+    _hover(canvas, QPointF(-10, 20))
+    idle = painted()
+    assert idle.pixelColor(pin.toPoint()).alpha() == pytest.approx(255 * .54, abs=1)
+    assert idle.pixelColor(0, 0).alpha() == 0
+    _hover(canvas, pin)
+    locked = painted()
+    assert locked.pixelColor(pin.toPoint()).alpha() > 230
+    _gesture(canvas, pin)
+    assert not legend.fixed
+    assert painted() != locked
+    with legend.capture():
+        assert painted() == idle
+    with monkeypatch.context() as m:
+        m.setattr(canvas._glw.scene(), "_moveEventIsAllowed", lambda: False)
+        _hover(canvas, QPointF(-10, 20))
+    assert not legend.fixed
+    assert painted() == idle
+    assert legend.shape().boundingRect() == rect
+    for event_type in (QEvent.Leave, QEvent.FocusOut, QEvent.WindowDeactivate):
+        _hover(canvas, pin)
+        assert painted() != idle
+        QApplication.sendEvent(canvas._glw.viewport(), QEvent(event_type))
+        assert painted() == idle
+
+
+def test_hidden_pin_does_not_claim_press(canvas):
+    legend = canvas._plot_amp.legend
+    view = canvas._glw
+    _hover(canvas, QPointF(-10, 20))
+    pos = view.mapFromScene(legend.mapToScene(legend.pin_rect().center()))
+    event = QMouseEvent(QEvent.MouseButtonPress, QPointF(pos),
+                        Qt.LeftButton, Qt.LeftButton, Qt.NoModifier)
+    assert not legend.handle_event(view, event)
+
+
+def test_narrow_legend_overflow_keeps_full_names(canvas):
+    canvas.resize(330, 300)
+    entries = [_entry("left" * 12 + str(i) + "right" * 12) for i in range(20)]
+    _plot(canvas, *entries)
+    legend = canvas._plot_amp.legend
+    count = len(legend._rows)
+    assert 2 <= count < len(entries)
+    assert len(set(legend._rows)) == count
+    assert canvas._plot_amp.vb.sceneBoundingRect().contains(legend.sceneBoundingRect())
+    _hover(canvas, QPointF(32, 10))
+    assert legend.toolTip() == entries[0]["legend_label"]
+    _hover(canvas, QPointF(32, legend.boundingRect().bottom() - 10))
+    assert legend.toolTip().split("<br>") == [
+        entry["legend_label"] for entry in entries[count - 1:]
+    ]

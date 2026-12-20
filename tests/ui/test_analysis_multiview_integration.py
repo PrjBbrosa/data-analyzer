@@ -343,6 +343,31 @@ def test_fft_mode_channel_selection_previews_time_before_compute(two_file_win, q
     assert len(canvas._time_curves) == 2
 
 
+def test_fft_preview_visible_seconds_do_not_change_result_or_request(two_file_win):
+    win = two_file_win
+    win.toolbar._set_mode("fft")
+    _check_speed_in_both(win)
+    win.do_fft()
+    canvas = win.chart_stack.page_fft.pane_canvas(0)
+    pane = win.analysis_managers["fft"].get(0).panes[0]
+    result = pane.result_binding
+    assert result is not None and result.request.time_range is None
+    top = win.inspector.top
+    revision = win._project_dirty.revision
+    committed = top.range_values()
+    curves = list(canvas._time_curves)
+    vb = canvas._plot_time.vb
+    vb.setXRange(0.2, 0.6, padding=0)
+    vb.sigRangeChangedManually.emit(vb.state["mouseEnabled"])
+    assert [float(s.cleanText()) for s in (top.spin_start, top.spin_end)] == [0.2, 0.6]
+    assert top.range_values() == committed and not top.range_enabled()
+    assert win._project_dirty.revision == revision
+    assert pane.result_binding is result and not result.stale
+    assert not canvas._spectrum_stale and canvas._time_curves == curves
+    win.do_fft()
+    assert pane.result_binding.request.time_range is None
+
+
 def test_fft_time_preview_drag_updates_analysis_time_range(two_file_win, qapp):
     """A drag updates the armed pane synchronously without replacing its curves."""
     win = two_file_win
@@ -436,6 +461,15 @@ def test_fft_preview_wheel_only_commits_focused_canvas(two_file_win, compare):
         page.set_focused_index(1)
         canvas = page.pane_canvas(1)
     top = win.inspector.top
+    win._refresh_fft_time_preview()
+    assert canvas.has_time_preview()
+    canvas._plot_time.vb.setXRange(0.15, 0.65, padding=0)
+    assert canvas.visible_preview_seconds() == (0.15, 0.65)
+    assert [float(s.cleanText()) for s in (top.spin_start, top.spin_end)] == [0.15, 0.65]
+    page.pane_canvas(0).time_preview_viewport_changed.emit()
+    page.pane_canvas(0).time_preview_range_changed.emit(0.25, 0.55)
+    assert [float(s.cleanText()) for s in (top.spin_start, top.spin_end)] == [0.15, 0.65]
+    assert target.time_range is None
     top.chk_range.setChecked(True)
     before = target.time_range
     assert before is not None and canvas.has_time_preview()
