@@ -1,4 +1,4 @@
-"""Coalesce a multi-pane page change without starting a screenshot transition."""
+"""Coalesce a chart section change without starting a screenshot transition."""
 from PyQt5 import sip
 from PyQt5.QtCore import QElapsedTimer, QObject, QEvent, QTimer, Qt
 
@@ -6,10 +6,8 @@ from PyQt5.QtCore import QElapsedTimer, QObject, QEvent, QTimer, Qt
 class SectionDisplay(QObject):
     """One owner for short layout holds and post-paint quality release.
 
-    A new navigation retires the previous lease, including when the new
-    destination uses the normal single-page animation. Never wait for paint
-    while updates are disabled. A missed paint can only delay quality, not
-    presentation or input.
+    Each navigation retires the previous lease. Restore updates and input
+    before waiting for paint, so missed paints only delay quality.
     """
 
     def __init__(self, host):
@@ -17,7 +15,7 @@ class SectionDisplay(QObject):
         self._host = host
         self.generation = 0
         self.pending = False
-        self._updates = False
+        self._updates_owner = None
         self._mouse = False
         self._held = []
         self._waiting = set()
@@ -35,13 +33,16 @@ class SectionDisplay(QObject):
         self.generation += 1
         return self.generation
 
-    def begin(self, canvases):
+    def begin(self, canvases, *, update_root=None):
         self.pending = True
         self._token = object()
-        self._updates = self._host.updatesEnabled()
+        # A deferred mount can span a backing-store flush. Include the
+        # controls that identify the incoming picture in that case.
+        root = self._host if update_root is None else update_root
+        self._updates_owner = root if root.updatesEnabled() else None
         self._mouse = not self._host.testAttribute(Qt.WA_TransparentForMouseEvents)
-        if self._updates:
-            self._host.setUpdatesEnabled(False)
+        if self._updates_owner is not None:
+            root.setUpdatesEnabled(False)
         if self._mouse:
             self._host.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.include(canvases)
@@ -60,8 +61,9 @@ class SectionDisplay(QObject):
         self.pending = False
         if self._mouse:
             self._host.setAttribute(Qt.WA_TransparentForMouseEvents, False)
-        if self._updates:
-            self._host.setUpdatesEnabled(True)
+        owner, self._updates_owner = self._updates_owner, None
+        if owner is not None and not sip.isdeleted(owner):
+            owner.setUpdatesEnabled(True)
 
     def commit(self, generation):
         if generation != self.generation or not self.pending:

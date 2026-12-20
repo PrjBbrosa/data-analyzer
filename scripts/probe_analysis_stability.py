@@ -5,11 +5,15 @@ Use --measure cpu for idle CPU without observers, --measure rail for Qt events.
 Use --input FILE --signal NAME for the uncomputed case (one logical source),
 or --results for a computed 200k-point synthetic run. --departures isolates
 all four spectrogram exits, --pair only FFT round trips. Qt events alone cannot
-certify what the display actually presented.
+certify what the display actually presented. Correlate native frames to the
+monotonic start and use scripts._switch_paint_metrics.handoff_metrics for pixels.
+Use --check-home in a separate run to click the destination Home button on
+the turn after the first eligible paint. It can change the viewport.
 """
 import argparse
 from collections import Counter
 import json
+from math import isfinite
 from pathlib import Path
 import tempfile
 from time import perf_counter, process_time
@@ -19,6 +23,7 @@ from PyQt5.QtCore import QEvent, QEventLoop, QObject, QPoint, Qt, QTimer
 from PyQt5.QtTest import QTest
 
 from scripts._switch_probe_inputs import make_csv, section_circuit
+from scripts._switch_paint_metrics import canvas_aa_state
 
 SECTIONS = ("fft_time", "fft", "order", "frf", "time")
 
@@ -70,7 +75,7 @@ def _prepare(window, args, directory):
     path = args.input
     if args.results:
         path = directory / "probe.csv"
-        make_csv(path, 200_000, 6, 10_000, eps=True)
+        make_csv(path, getattr(args, "points", 200_000), 6, getattr(args, "fs", 10_000), eps=True)
     if path is None:
         return
     window.load_file(str(path.resolve()))
@@ -124,6 +129,63 @@ class Observe(QObject):
         self.anchors = {}
         self.paints = []
         self.enabled = False
+        self.viewports = {}
+        self.chart_paints = []
+        self.capturing = False
+        self.target = None
+        self.target_view = None
+        self.home = []
+        self.check_home = False
+
+    def watch_canvas(self, mode, canvas):
+        viewport = canvas._glw.viewport()
+        self.viewports[viewport] = mode, canvas
+        viewport.installEventFilter(self)
+
+    def _watch_paint(self, viewport):
+        from mf4_analyzer.ui.pg_canvas.renderer import _AUTO_PREVIEW_GRAB
+
+        stack = self.host.chart_stack
+        mode, canvas = self.viewports[viewport]
+        display = stack.section_display
+        captured = self.capturing or _AUTO_PREVIEW_GRAB.get()
+        plotted = canvas.has_plotted_result()
+        manager = self.host.view_manager if mode == "time" else self.host.analysis_managers[mode]
+        index = self.host._view_index_for_canvas(canvas) if mode == "time" else manager.active
+        view = manager.get(index) if index is not None else None
+        direct = (mode == self.target and mode == stack.current_mode() and not captured
+                  and view is self.target_view
+                  and (mode != "time" or not (self.host._time_render_busy() or self.host._applying_view))
+                  and not display.pending and viewport.isVisible() and viewport.updatesEnabled()
+                  and stack.page_transition().input_state() == "idle")
+        self.chart_paints.append(dict(
+            time=perf_counter(), section=mode, canvas_id=id(canvas), generation=display.generation,
+            view_object=id(view) if view is not None else None,
+            captured=captured, direct=direct, plotted=plotted, aa=canvas_aa_state(canvas),
+            geometry=viewport.geometry().getRect(),
+        ))
+        if self.check_home and direct and plotted:
+            self.check_home = False
+            QTimer.singleShot(0, self._click_home)
+
+    def _click_home(self):
+        stack = self.host.chart_stack
+        if not self.enabled or stack.current_mode() != self.target:
+            return
+        canvas = self.host.canvas_time if self.target == "time" else stack.peek_analysis_canvas(self.target)
+        toolbar = stack._card_for_canvas(canvas).toolbar
+        button = toolbar.widgetForAction(toolbar._actions_by_key["home"])
+        if button is None or not button.isVisible() or not button.isEnabled():
+            return
+
+        def accepted():
+            self.home.append(perf_counter())
+
+        toolbar.home_triggered.connect(accepted)
+        try:
+            QTest.mouseClick(button, Qt.LeftButton)
+        finally:
+            toolbar.home_triggered.disconnect(accepted)
 
     def fit(self):
         if self.enabled:
@@ -135,6 +197,8 @@ class Observe(QObject):
                 self.counts["layout"] += 1
             elif event.type() == QEvent.Paint:
                 self.counts["paint"] += 1
+                if widget in self.viewports:
+                    self._watch_paint(widget)
                 if widget in self.anchors:
                     pos = widget.mapTo(self.host, QPoint())
                     rect = pos.x(), pos.y(), widget.width(), widget.height()
@@ -169,23 +233,51 @@ def _idle(window, rail):
                        cpu_percent=use, events=dict(observer.counts) if rail else None)
 
 
+def _identity(window, mode):
+    manager = window.view_manager if mode == "time" else window.analysis_managers[mode]
+    state = manager.get(manager.active)
+    identity = dict(view_id=state.view_id, view_object=id(state), pane=0)
+    if mode == "time":
+        return dict(identity, sources=list(state.checked))
+    pane = state.panes[0]
+    binding = pane.result_binding
+    # The public get changes LRU order. Observe residency without warming it.
+    store = window.analysis_caches[mode]._store
+    return dict(identity, sources=list(pane.sources), rpm=pane.rpm_source,
+                input=pane.input_source, outputs=pane.output_sources,
+                revision=pane.request_revision, stale=binding.stale if binding else None,
+                cached=[key in store for key in binding.keys] if binding else [])
+
+
 def _switches(window, args):
     stack = window.chart_stack
     ctl = stack.page_transition()
     observer = Observe(window)
     ctx = window.inspector
-    for button in (ctx.fft_ctx.btn_fft, ctx.fft_time_ctx.btn_compute,
+    observer.watch_canvas("time", window.canvas_time)
+
+    def watch_page(section, page):
+        observer.watch_canvas(section, page.pane_canvas(0))
+
+    stack.register_analysis_page_ready_hook(watch_page)
+    for button in (ctx.time_ctx.btn_plot, ctx.fft_ctx.btn_fft, ctx.fft_time_ctx.btn_compute,
                    ctx.frf_ctx.btn_compute, ctx.order_ctx.btn_ot):
         observer.anchors[button] = None
         button.installEventFilter(observer)
     capture = ctl.capture_local_endpoint
     captures = []
     cancelled = []
+    started = []
+    ctl.transition_started.connect(started.append)
     ctl.transition_cancelled.connect(cancelled.append)
 
     def timed(*a, **kw):
         start = perf_counter()
-        frame = capture(*a, **kw)
+        observer.capturing = True
+        try:
+            frame = capture(*a, **kw)
+        finally:
+            observer.capturing = False
         captures.append(("target" if kw.get("exclude_overlay") else "source",
                          (perf_counter() - start) * 1000))
         return frame
@@ -211,10 +303,18 @@ def _switches(window, args):
     for _ in range(args.reps):
         for source, target in zip(path, path[1:]):
             observer.paints.clear()
+            observer.chart_paints.clear()
+            observer.home.clear()
+            observer.target = target
+            manager = window.view_manager if target == "time" else window.analysis_managers[target]
+            observer.target_view = manager.get(manager.active)
+            observer.check_home = getattr(args, "check_home", False)
+            requested = _identity(window, target)
             for widget in observer.anchors:
                 observer.anchors[widget] = None
             captures.clear()
             cancelled.clear()
+            started.clear()
             observer.enabled = True
             timer.start(5)
             start = perf_counter()
@@ -232,9 +332,19 @@ def _switches(window, args):
             preview = target == "fft" and bool(canvas._time_curves)
             if plotted != args.results or (preview and not args.results):
                 raise RuntimeError(f"Unexpected content in {target}: {plotted=} {preview=}")
+            generation = stack.section_display.generation
+            target_paints = [p for p in observer.chart_paints if p["direct"]
+                             and p["plotted"] and p["generation"] == generation
+                             and p["canvas_id"] == id(canvas)]
+            first = (target_paints[0]["time"] - start) * 1000 if target_paints else None
             yield dict(source=source, target=target, start=start, sync_ms=sync, max_gap_ms=gap,
                        foreground=window.isActiveWindow(), captures=list(captures),
+                       transition_started=bool(started), requested=requested,
                        cancelled=list(cancelled), held_bytes=ctl.image_bytes(),
+                       generation=generation, identity=_identity(window, target),
+                       canvas_id=id(canvas), exposed=window.windowHandle().isExposed(),
+                       first_target_paint_start_ms=first, chart_paints=list(observer.chart_paints),
+                       home_triggered_ms=[(t - start) * 1000 for t in observer.home],
                        paints=list(observer.paints), plotted=plotted, preview=preview)
 
 
@@ -250,16 +360,27 @@ def main():
     routes.add_argument("--pair", action="store_true")
     routes.add_argument("--departures", action="store_true")
     parser.add_argument("--reps", default=1, type=int)
+    parser.add_argument("--motion", choices=("light", "off", "reduced"), default="light")
+    parser.add_argument("--check-home", action="store_true")
+    parser.add_argument("--points", type=int, default=200_000)
+    parser.add_argument("--fs", type=float, default=10_000)
     args = parser.parse_args()
     if (args.signal and not args.input) or args.reps < 1:
         parser.error("--signal requires --input and --reps must be positive")
+    if args.points <= 0 or not isfinite(args.fs) or args.fs <= 0:
+        parser.error("--points and --fs must be positive and finite")
+    if args.check_home and (args.measure != "switch" or not args.results):
+        parser.error("--check-home requires --results and --measure switch")
     if args.input is not None and args.input.resolve() == args.out.resolve():
         parser.error("Output would overwrite the input data")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         app = _app(directory)
         from mf4_analyzer.ui.main_window import MainWindow
+        from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF, POLICY_REDUCED
         window = MainWindow()
+        window.chart_stack.set_page_transition_motion_policy(
+            {"light": POLICY_LIGHT, "off": POLICY_OFF, "reduced": POLICY_REDUCED}[args.motion])
         window.resize(1450, 850)
         try:
             window.show()
@@ -270,7 +391,9 @@ def main():
                     else _idle(window, args.measure == "rail"))
             report = dict(platform=app.platformName(), dpr=window.devicePixelRatioF(),
                           size=[window.width(), window.height()],
-                          measure=args.measure, rows=list(rows))
+                          measure=args.measure, motion=args.motion, check_home=args.check_home,
+                          synthetic=dict(points=args.points, fs=args.fs) if args.results else None,
+                          rows=list(rows))
         finally:
             window.hide()
             window._imports.shutdown()

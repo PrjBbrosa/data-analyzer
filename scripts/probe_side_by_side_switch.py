@@ -116,6 +116,8 @@ def identity(win, mode, canvas):
 class Recorder:
     def __init__(self, win, scope):
         self.win = win
+        self.transitions = []
+        win.chart_stack.page_transition().transition_started.connect(self.transitions.append)
         self.heartbeat = p.Heartbeat()
         self.start = None
         for cls, methods in (
@@ -164,7 +166,7 @@ class Recorder:
     def switch(self, src, dst, settle_ms):
         self.paints, self.counts, self.tasks = defaultdict(list), defaultdict(Counter), Counter()
         p.TIMES.clear()
-        p.TRANSITIONS.clear()
+        self.transitions.clear()
         self.heartbeat.start()
         self.start = time.perf_counter()
         click(self.win, dst)
@@ -191,7 +193,7 @@ class Recorder:
             "handler_ms": immediate,
             "heartbeat_gap_ms": gap,
             "tasks": self.tasks,
-            "transition": any(p.TRANSITIONS),
+            "transition": bool(self.transitions),
             "panes": result,
             "inclusive_ms": {k: round(sum(v), 2) for k, v in p.TIMES.items()},
         }

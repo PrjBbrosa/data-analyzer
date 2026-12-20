@@ -498,8 +498,8 @@ class MainWindow(
         self.chart_stack.register_analysis_page_ready_hook(
             self._on_analysis_page_ready
         )
-        # Single-pane user navigation among the five chart sections. Split,
-        # programmatic restore, and uncomputed targets stay direct-terminal.
+        # Explicit compositor users retain the Light policy. Normal chart
+        # navigation commits directly, independent of the animation setting.
         self.chart_stack.set_page_transition_motion_policy(POLICY_LIGHT)
         self.chart_stack.set_page_transition_enabled_sections(
             PAGE_TRANSITION_ENABLED_SECTIONS,
@@ -1957,14 +1957,9 @@ class MainWindow(
         # can change independently of the focused Navigator signature.
         internal_split = len(state.panes) > 1 and not self._comparison_routes('fft')
         if not internal_split and signature == self._fft_last_render_sig:
-            # Retained reveal: the stacked canvas already shows this target.
-            # Do not re-run cache render for a page-transition; still notify
-            # presentation-complete so a matching token can arm paint-ack.
-            self._request_fft_page_transition_ready(state)
             return
         self._fft_last_render_sig = signature
         self._render_analysis_view_from_cache('fft', state)
-        self._request_fft_page_transition_ready(state)
 
     def _fft_entry_from_cache(
         self, result, fid, ch, color, time_range=_INSPECTOR_TIME_RANGE,
@@ -2265,17 +2260,25 @@ class MainWindow(
         stack = self.chart_stack
         display = stack.section_display
         generation = display.reset()
+        # Never overlay the departing chart on the destination's controls.
+        # The same layout hold covers single canvases and remembered peers.
+        navigating = old_mode != mode and mode in source_modes and old_mode in source_modes
         direct = (
-            old_mode != mode and mode in source_modes and old_mode in source_modes
-            and not self._page_transition_lifecycle_blocks_animation()
-            and not (self._single_page_layout(old_mode) and self._single_page_layout(mode))
+            navigating and not opening and not self._restoring_project
+            and not self._project_dirty.close_teardown_started
         )
         try:
+            if navigating and stack.page_transition().input_state() != "idle":
+                stack.cancel_page_transition("section-navigation")
             if direct:
-                stack.cancel_page_transition("multi-pane-navigation")
-                display.begin(stack._transition_target_canvases(mode))
-            else:
-                self._begin_cross_section_page_transition(old_mode, mode)
+                # FFT and Time settle on the next layout turn. A chart-only
+                # hold would expose the new Inspector beside the old pixels.
+                # The toolbar and status bar stay live outside this row.
+                deferred = mode in ("time", "fft") and self.files
+                display.begin(
+                    stack._transition_target_canvases(mode),
+                    update_root=self._strip_row if deferred else None,
+                )
             self._mount_section(mode, old_mode, uv, source_modes, opening, generation)
             if direct and generation == display.generation:
                 # Lazily attached peers join before the first natural paint.
@@ -2316,8 +2319,7 @@ class MainWindow(
                 idx = self.view_manager.active
             if idx is not None and 0 <= idx < len(self.view_manager.views):
                 self._project_view_controls(idx)
-            # Complete every Time entry, including the empty selection: the
-            # outgoing page cover still needs a natural target-paint ack.
+            # Complete every Time entry, including an empty selection.
             # Defer by one tick: QStackedWidget has not yet laid out the newly
             # visible canvas, and drawing now paints onto a backing store that
             # is discarded when the layout pass fires (observed regression:
@@ -2537,8 +2539,7 @@ class MainWindow(
             self._restore_split_time_pictures(gate)
             return
         gate.split_pictures.clear()
-        # An empty selection retains the existing Time presentation (and its
-        # camera), but must still acknowledge it to release the outgoing cover.
+        # An empty selection retains the existing Time presentation and camera.
         # Checkbox changes already clear/redraw through _ch_changed.
         if self.navigator.get_checked_channels():
             self._plot_time_preserving_xlim(section_entry=True)
@@ -2546,84 +2547,6 @@ class MainWindow(
         settle = getattr(canvas, "settle_view_restore", None)
         if callable(settle):
             settle()
-        self._request_time_section_page_transition_ready()
-
-    def _section_page_transition_view_id(self, section):
-        if section == "time":
-            resolved = self._focused_time_view_state()
-            if resolved is not None:
-                return resolved[1].view_id
-            idx = self.view_manager.active
-            if 0 <= idx < len(self.view_manager.views):
-                return self.view_manager.get(idx).view_id
-            return None
-        mgr = self.analysis_managers.get(section)
-        if mgr is None or not mgr.views:
-            return None
-        return mgr.get(mgr.active).view_id
-
-    def _should_begin_cross_section_page_transition(self, source_mode, target_mode) -> bool:
-        """User navigation between protocol-ready enabled sections; restore stays terminal."""
-        if source_mode == target_mode:
-            return False
-        if not self.files:
-            return False
-        if self._page_transition_lifecycle_blocks_animation():
-            return False
-        if not self.chart_stack.page_transition_presentation_admitted(
-            source_mode, target_mode,
-        ):
-            return False
-        if not self._section_has_page_transition_protocol(source_mode):
-            return False
-        if not self._section_has_page_transition_protocol(target_mode):
-            return False
-        if not (self._single_page_layout(source_mode) and self._single_page_layout(target_mode)):
-            return False
-        if target_mode == "time":
-            resolved = self._focused_time_view_state()
-            return resolved is not None and not self._placeholder_handoff(
-                source_mode, target_mode, resolved[1],
-            )
-        mgr = self.analysis_managers.get(target_mode)
-        if mgr is None or not mgr.views:
-            return False
-        target_state = mgr.get(mgr.active)
-        if len(target_state.panes) != 1:
-            return False
-        if self._placeholder_handoff(source_mode, target_mode, target_state):
-            return False
-        return not self._analysis_view_is_uncomputed(target_mode, target_state)
-
-    def _begin_cross_section_page_transition(self, source_mode, target_mode):
-        if not self._should_begin_cross_section_page_transition(
-            source_mode, target_mode,
-        ):
-            return None
-        source_view_id = self._section_page_transition_view_id(source_mode)
-        target_view_id = self._section_page_transition_view_id(target_mode)
-        if not source_view_id or not target_view_id:
-            return None
-        return self.chart_stack.begin_page_transition(
-            source_section=source_mode,
-            source_view_id=source_view_id,
-            target_section=target_mode,
-            target_view_id=target_view_id,
-            pane_signature=(source_mode, target_mode, "single"),
-        )
-
-    def _request_time_section_page_transition_ready(self) -> bool:
-        """Arm paint-ack after the deferred Time section-entry plot finished."""
-        if self.chart_stack.current_mode() != "time":
-            return False
-        if self.chart_stack.split_active():
-            return False
-        view_id = self._section_page_transition_view_id("time")
-        if not view_id:
-            return False
-        return self.chart_stack.request_page_transition_target_for(
-            "time", view_id, (self.canvas_time,),
-        )
 
     def _plot_time_preserving_xlim(self, *, section_entry=False):
         cur_xlim = self._safe_capture_primary_xlim()

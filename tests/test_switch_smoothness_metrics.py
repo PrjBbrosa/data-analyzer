@@ -81,11 +81,17 @@ def test_section_gate_checks_each_direction_after_warmup():
     from scripts._switch_paint_metrics import section_failures
 
     rows = [dict(pair=f"{a}->{b}", lap=i, max_event_loop_block_ms=200 if not i else 80,
-                 transition_started=True, cancelled=[], to_fade_end_ms=250)
+                 transition_started=False, cancelled=[], to_fade_end_ms=None,
+                 target_paint_end_ms=40, target_ready=True)
             for a, b in permutations(("fft_time", "fft", "time", "order"), 2)
             for i in range(4)]
     assert not section_failures(rows)
     assert section_failures(rows[:-1])
+    for key, bad in (("target_paint_end_ms", None), ("target_ready", False),
+                     ("transition_started", True)):
+        old, rows[0][key] = rows[0][key], bad
+        assert section_failures(rows)
+        rows[0][key] = old
     rows[1]["max_event_loop_block_ms"] = 118
     assert not section_failures(rows)
     rows[2]["max_event_loop_block_ms"] = 115
@@ -103,3 +109,93 @@ def test_section_gate_checks_each_direction_after_warmup():
     rows[-1]["max_event_loop_block_ms"] = 80
     rows[0]["max_event_loop_block_ms"] = 501
     assert section_failures(rows)
+
+
+def _handoff(control, chart, **kwargs):
+    import numpy as np
+    from scripts._switch_paint_metrics import handoff_metrics
+
+    def frames(values):
+        return np.broadcast_to(np.array(values, dtype='u1')[:, None, None, None],
+                               (len(values), 3, 4, 3))
+    times = kwargs.pop('times', np.arange(len(chart)) / 60)
+    return handoff_metrics(times, frames(control), frames(chart), 60, **kwargs)
+
+
+def test_handoff_ignores_early_button_feedback_and_records_target_geometry():
+    result = _handoff([0, 25, 130, 130, 130, 130], [20, 20, 190, 190, 190, 190],
+                      geometry=[(1,), (1,), (2,), (3,), (3,), (3,)])
+    assert result['coverage'] == 'sampled'
+    assert result['geometry_frames'] == [2]
+    assert result['stale_frames'] == result['blend_frames'] == []
+    assert result['control_ms'] == result['chart_ms'] == 33.333
+    assert result['complete_ms'] == result['stable_ms'] == 50
+
+
+def test_handoff_separates_old_chart_and_partial_blend_from_target_then_reversal():
+    result = _handoff([0, 160, 160, 160, 160, 160, 160, 160],
+                      [20, 20, 110, 200, 20, 200, 200, 200])
+    assert result['stale_frames'] == [1]
+    assert result['blend_frames'] == [2]
+    assert result['reverted_frames'] == [4]
+    assert result['blank_frames'] == []
+    assert result['chart_ms'] == 33.333
+    assert result['complete_ms'] == 50
+    assert result['stable_ms'] == 83.333
+
+
+def test_handoff_reports_new_chart_with_late_channel_name():
+    result = _handoff([0, 0, 0, 160, 160, 160], [20, 200, 200, 200, 200, 200])
+    assert result['late_control_frames'] == [1, 2]
+    assert result['stale_frames'] == []
+    assert result['complete_ms'] == 50
+
+
+def test_handoff_missing_samples_do_not_erase_stale_or_white_frames():
+    result = _handoff([0, 150, 150, 150, 150, 150], [70, 70, 255, 150, 150, 150],
+                      times=[0, .016, .050, .067, .083, .1])
+    assert result['coverage'] == 'UNVERIFIED'
+    assert result['gap_frames'] == [2]
+    assert result['stale_frames'] == [1]
+    assert result['blank_frames'] == [2]
+    assert result['blend_frames'] == []
+    assert _handoff([0, 150, 150, 150], [70, 255, 255, 255],
+                    target_empty=True)['blank_frames'] == []
+
+
+def test_handoff_unknown_if_regions_indistinguishable_and_sparse_curve_detected():
+    import numpy as np
+    from scripts._switch_paint_metrics import handoff_metrics
+
+    assert _handoff([0, 140, 140, 140], [100, 101, 101, 101])['coverage'] == 'UNKNOWN'
+    assert _handoff([0, 0, 0, 0], [0, 130, 130, 130])['coverage'] == 'UNKNOWN'
+    assert _handoff([0, 140], [20, 140])['coverage'] == 'UNVERIFIED'
+    chart = np.full((5, 50, 50, 3), 255, dtype='u1')
+    chart[:2, 10, :, 0] = 20
+    chart[2:, 15, :, 2] = 80
+    controls = np.zeros_like(chart)
+    controls[1:, 0, :] = 140
+    result = handoff_metrics(np.arange(5)/60, controls, chart, 60)
+    assert result['stale_frames'] == [1]
+    assert result['blank_frames'] == []
+
+    chart[1, 12:] = chart[-1, 12:]
+    mixed = handoff_metrics(np.arange(5)/60, controls, chart, 60)
+    assert mixed['blend_frames'] == [1]
+    assert mixed['chart_ms'] == 16.667
+
+
+def test_direct_paint_requires_visible_bound_target_result_outside_captures():
+    from scripts._switch_paint_metrics import first_target_paint_ms
+
+    facts = dict(canvas_id=2, view_object=3, generation=4, visible=True,
+                 plotted=True, committed=True, capturing=False)
+    wrong = [dict(facts, **{key: value}) for key, value in (
+        ("canvas_id", 1), ("view_object", 2), ("generation", 3), ("visible", False),
+        ("plotted", False), ("committed", False), ("capturing", True))]
+    paints = [(10, 3, True, False, 'FFT', record) for record in wrong]
+    paints.append((14, 2, False, False, None, transition_paint_facts(None)))
+    paints.append((16, 2, False, True, 'FFT', facts))  # UV snapshot
+    assert first_target_paint_ms(paints, 2, 3, 4) is None
+    paints.append((20, 9, False, False, 'FFT', facts))
+    assert first_target_paint_ms(paints, 2, 3, 4) == 29

@@ -61,7 +61,9 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from scripts._switch_probe_inputs import make_csv, section_circuit
-from scripts._switch_paint_metrics import canvas_aa_state, section_failures, transition_paint_facts
+from scripts._switch_paint_metrics import (
+    canvas_aa_state, first_target_paint_ms, section_failures, transition_paint_facts,
+)
 
 from PyQt5 import QtCore  # noqa: E402
 from PyQt5.QtCore import QCoreApplication, QSettings, QTimer  # noqa: E402
@@ -102,7 +104,7 @@ from mf4_analyzer.ui.main_window import MainWindow  # noqa: E402
 from mf4_analyzer.ui.chart_stack import stack as stack_mod  # noqa: E402
 from mf4_analyzer.ui.chart_stack import page_transition as pt_mod  # noqa: E402
 from mf4_analyzer.ui import view_bridge  # noqa: E402
-from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF  # noqa: E402
+from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF, POLICY_REDUCED  # noqa: E402
 import pyqtgraph as pg  # noqa: E402
 
 TIMES = defaultdict(list)
@@ -151,6 +153,7 @@ for owner, name in (
     (MainWindow, "_on_analysis_view_switched"),
     (MainWindow, "_capture_focused_view"),
     (stack_mod.ChartStack, "begin_page_transition"),
+    (stack_mod.ChartStack, "grab_presentation_pixmap"),
     (pt_mod.PageTransitionController, "capture_local_endpoint"),
     (pt_mod.TransitionOverlay, "paintEvent"),
     (view_bridge, "apply_controls_from_state"),
@@ -199,18 +202,6 @@ for owner, name in (
     if hasattr(owner, name):
         _wrap(owner, name)
 
-TRANSITIONS = []
-_orig_cross = MainWindow._begin_cross_section_page_transition
-
-
-def _cross(self, *a, **k):
-    r = _orig_cross(self, *a, **k)
-    TRANSITIONS.append(r is not None)
-    return r
-
-
-MainWindow._begin_cross_section_page_transition = _cross
-
 DELTA = []
 _orig_delta = TimeDomainCanvasPG.try_apply_selection_delta
 
@@ -243,12 +234,41 @@ _orig_gv_paint = pg.GraphicsView.paintEvent
 _T_CLICK = [0.0]
 
 
+def _manager(win, mode):
+    return win.view_manager if mode == "time" else win.analysis_managers[mode]
+
+
+def _paint_view(win, mode, canvas):
+    manager = _manager(win, mode)
+    if mode == "time":
+        index = win._view_index_for_canvas(canvas)
+        if index is None or win._time_render_busy() or win._applying_view:
+            return None
+        return manager.get(index)
+    comparison = win._comparison()
+    binding = comparison.target_for_canvas(canvas) if comparison is not None else None
+    if binding is not None:
+        return win._analysis_state_by_id(mode, binding.view_id)
+    return manager.get(manager.active)
+
+
 def _gv_paint(self, ev):
     canvas = self.parent()
     while canvas is not None and not isinstance(canvas, _CANVAS_CLASSES):
         canvas = canvas.parent()
     aa = canvas_aa_state(canvas)
     facts = transition_paint_facts(canvas)
+    if canvas is not None and facts["section"]:
+        win = canvas.window()
+        view = _paint_view(win, facts["section"], canvas)
+        facts.update(
+            canvas_id=id(canvas), view_object=id(view) if view is not None else None,
+            visible=self is canvas._glw and self.isVisible() and self.updatesEnabled(),
+            committed=facts["phase"] == "direct" and facts["target"],
+            plotted=bool(canvas.has_plotted_result()),
+            capturing=bool(_DEPTH["PageTransitionController.capture_local_endpoint"]
+                           or _DEPTH["ChartStack.grab_presentation_pixmap"]),
+        )
     kind = type(canvas).__name__ if canvas is not None else None
     t0 = time.perf_counter()
     r = _orig_gv_paint(self, ev)
@@ -345,6 +365,31 @@ def pump(ms):
         time.sleep(0.001)
 
 
+def _wait_target(win, mode, view, tail_ms):
+    """The probe seeds single-pane results. Never infer completion from a timer."""
+    stack = win.chart_stack
+    canvas = win.canvas_time if mode == "time" else stack.peek_analysis_canvas(mode)
+    display = stack.section_display
+    generation = display.generation
+    deadline = time.perf_counter() + 1.5
+    end = None
+    while time.perf_counter() < deadline:
+        app.processEvents()
+        end = first_target_paint_ms(PAINTS, id(canvas), id(view), generation)
+        if end is not None:
+            break
+        time.sleep(0.0005)
+    pump(tail_ms)
+    mgr = _manager(win, mode)
+    ready = (end is not None and stack.current_mode() == mode
+             and display.generation == generation and not display.pending
+             and mgr.get(mgr.active) is view and canvas.isVisible()
+             and canvas.has_plotted_result() and not stack.page_transition().image_bytes()
+             and not TIMES["PageTransitionController.capture_local_endpoint"])
+    return dict(target_paint_end_ms=end, target_ready=bool(ready), generation=generation,
+                view_id=view.view_id, canvas_id=id(canvas))
+
+
 def log(msg):
     print(f"[probe] {msg}", file=sys.stderr, flush=True)
 
@@ -437,9 +482,11 @@ def run_section_scenario(win, fid, args, load_ms):
     pump(800)
 
     controller = win.chart_stack.page_transition()
+    started = []
     finished = []
     cancelled = []
-    controller.transition_finished.connect(lambda *_: finished.append(1))
+    controller.transition_started.connect(started.append)
+    controller.transition_finished.connect(lambda *_: finished.append(time.perf_counter()))
     controller.transition_cancelled.connect(lambda r: cancelled.append(r))
 
     sections = ["time", "fft", "order", "fft_time"]
@@ -456,35 +503,26 @@ def run_section_scenario(win, fid, args, load_ms):
         DELTA.clear()
         FRAMES.clear()
         PAINTS.clear()
-        TRANSITIONS.clear()
+        started.clear()
         finished.clear()
         cancelled.clear()
+        manager = _manager(win, dst)
+        target = manager.get(manager.active)
         hb.start()
         t_click = time.perf_counter()
         _T_CLICK[0] = t_click
         win.toolbar.mode_changed.emit(dst)
         t_sync = time.perf_counter()
-        started = bool(TRANSITIONS and TRANSITIONS[0])
-        deadline = t_sync + 1.5
-        t_done = None
-        while time.perf_counter() < deadline:
-            app.processEvents()
-            if started and (finished or cancelled) and t_done is None:
-                t_done = time.perf_counter()
-            if t_done is not None and time.perf_counter() - t_done > 0.05:
-                break
-            if not started and time.perf_counter() - t_sync > 0.8:
-                break
-            time.sleep(0.0005)
-        pump(500)
+        result = _wait_target(win, dst, target, 500)
         max_gap = hb.stop()
         paints = list(PAINTS)
         samples.append({
             "pair": f"{src}->{dst}",
             "lap": i // (len(circuit) - 1),
             "sync_handler_ms": (t_sync - t_click) * 1000.0,
-            "transition_started": started,
-            "to_fade_end_ms": (t_done - t_click) * 1000.0 if t_done else None,
+            **result,
+            "transition_started": bool(started),
+            "to_fade_end_ms": (finished[0] - t_click) * 1000.0 if finished else None,
             "max_event_loop_block_ms": max_gap,
             "cancelled": list(cancelled),
             "paint_total_ms": round(sum(p[1] for p in paints), 1),
@@ -509,7 +547,7 @@ def run_section_scenario(win, fid, args, load_ms):
     by_target = defaultdict(list)
     for s in warm:
         by_target[s["pair"].split("->")[1]].append(s)
-    keys = ("sync_handler_ms", "to_fade_end_ms", "max_event_loop_block_ms",
+    keys = ("sync_handler_ms", "target_paint_end_ms", "to_fade_end_ms", "max_event_loop_block_ms",
             "paint_total_ms", "aa_paint_ms", "uv_grab_paint_ms", "max_paint_ms")
     result = {
         "platform": app.platformName(),
@@ -546,7 +584,7 @@ def main():
     ap.add_argument("--points", type=int, default=200_000)
     ap.add_argument("--channels", type=int, default=8)
     ap.add_argument("--fs", type=float, default=10_000.0)
-    ap.add_argument("--motion", choices=("light", "off"), default="light")
+    ap.add_argument("--motion", choices=("light", "off", "reduced"), default="light")
     ap.add_argument("--reps", type=int, default=8)
     ap.add_argument("--out", default=None)
     ap.add_argument("--win-w", type=int, default=1600)
@@ -571,7 +609,7 @@ def main():
     win.show()
     pump(300)
     win.chart_stack.set_page_transition_motion_policy(
-        POLICY_LIGHT if args.motion == "light" else POLICY_OFF
+        {"light": POLICY_LIGHT, "off": POLICY_OFF, "reduced": POLICY_REDUCED}[args.motion]
     )
     t0 = time.perf_counter()
     from tests._helpers.import_tasks import wait_for_imports
@@ -603,21 +641,25 @@ def main():
     pump(300)
 
     controller = win.chart_stack.page_transition()
+    started = []
     finished = []
     cancelled = []
-    controller.transition_finished.connect(lambda *_: finished.append(1))
+    controller.transition_started.connect(started.append)
+    controller.transition_finished.connect(lambda *_: finished.append(time.perf_counter()))
     controller.transition_cancelled.connect(lambda r: cancelled.append(r))
 
     hb = Heartbeat()
     samples = []
     for rep in range(args.reps):
         target = 0 if win.view_manager.active == 1 else 1
+        view = win.view_manager.get(target)
         log(f"switch rep {rep}")
         TIMES.clear()
         _GC["pauses"].clear()
         DELTA.clear()
         FRAMES.clear()
         PAINTS.clear()
+        started.clear()
         finished.clear()
         cancelled.clear()
         hb.start()
@@ -625,21 +667,13 @@ def main():
         _T_CLICK[0] = t_click
         win.view_tabbar.switch_requested.emit(target)
         t_sync = time.perf_counter()
-        # wait for the fade to finish (or ~0.6 s if Off)
-        deadline = time.perf_counter() + 2.0
-        while time.perf_counter() < deadline:
-            app.processEvents()
-            if args.motion == "light" and (finished or cancelled):
-                break
-            if args.motion == "off" and time.perf_counter() - t_sync > 0.6:
-                break
-            time.sleep(0.0005)
-        t_done = time.perf_counter()
-        pump(200)
+        result = _wait_target(win, "time", view, 200)
         max_gap = hb.stop()
         samples.append({
             "sync_handler_ms": (t_sync - t_click) * 1000.0,
-            "to_fade_end_ms": (t_done - t_click) * 1000.0 if args.motion == "light" else None,
+            **result,
+            "transition_started": bool(started),
+            "to_fade_end_ms": (finished[0] - t_click) * 1000.0 if finished else None,
             "max_event_loop_block_ms": max_gap,
             "cancelled": list(cancelled),
             "target": target,
@@ -689,6 +723,7 @@ def main():
         "load_ms": round(load_ms, 1),
         "view_switch": {
             "sync_handler_ms": summarize(warm, "sync_handler_ms"),
+            "target_paint_end_ms": summarize(warm, "target_paint_end_ms"),
             "to_fade_end_ms": summarize(warm, "to_fade_end_ms"),
             "max_event_loop_block_ms": summarize(warm, "max_event_loop_block_ms"),
             "cancelled": [s["cancelled"] for s in warm if s["cancelled"]],

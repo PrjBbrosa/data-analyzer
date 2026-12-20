@@ -51,36 +51,68 @@ def test_return_to_split_time_never_starts_single_page_watchdog(win, qapp, monke
     assert not controller.is_pending()
 
 
-def test_layout_admission_matrix(win, monkeypatch):
+def test_layout_admission_matrix(win, qapp, monkeypatch):
+    """Actually mount both ends of every edge, including remembered peers."""
     sections = ("time", "fft", "fft_time", "order", "frf")
-    for mode in sections[1:]:
-        win.chart_stack.ensure_analysis_page_ready(mode)
-    monkeypatch.setattr(win, "_analysis_view_is_uncomputed", lambda *_: False)
-    monkeypatch.setattr(win, "_placeholder_handoff", lambda *_: False)
-    win.chart_stack.set_page_transition_motion_policy(POLICY_LIGHT)
+    stack = win.chart_stack
+    stack.set_page_transition_motion_policy(POLICY_LIGHT)
     comp = win._comparison()
     managers = {"time": win.view_manager, **win.analysis_managers}
     for mgr in managers.values():
         mgr.new_view(activate=False)
+    starts = []
+    stack.page_transition().transition_started.connect(starts.append)
+    captures = []
+    controller = stack.page_transition()
+    original = controller.capture_local_endpoint
+
+    def capture(*args, **kwargs):
+        captures.append(stack.current_mode())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(controller, "capture_local_endpoint", capture)
+
+    def mounted(mode):
+        if mode == "time":
+            return stack.split_active()
+        return any(card.canvas.isVisible() for card in win._analysis_page(mode).peer_cards())
+
     for src, dst in permutations(sections, 2):
         for left, right in product((False, True), repeat=2):
-            for mode, split in ((src, left), (dst, right)):
-                mgr = managers[mode]
-                if mode == "time":
-                    mgr.set_split(1 if split else None)
-                elif split:
-                    comp.begin(mode, mgr.get(0).view_id, mgr.get(1).view_id)
-                    comp.suspend(mode)  # destination has no mounted peer yet
+            label = src, dst, left, right
+            win.toolbar._set_mode(src)
+            qapp.processEvents()
+            if src == "time":
+                win.view_manager.set_split(1 if left else None)
+            elif left:
+                mgr = managers[src]
+                assert win.open_comparison(src, mgr.get(0).view_id, mgr.get(1).view_id)
+            else:
+                win.close_comparison(src)
+            if dst == "time":
+                win.view_manager.set_split(1 if right else None)
+            else:
+                mgr = managers[dst]
+                host_id = mgr.get(0).view_id
+                win._suspend_comparison_display(dst)
+                if right:
+                    assert comp.begin(dst, host_id, mgr.get(1).view_id)
+                    comp.suspend(dst)
                 else:
-                    comp.drop_host(mode, mgr.get(0).view_id)
-            assert win._should_begin_cross_section_page_transition(src, dst) == (
-                not left and not right
-            ), (src, dst, left, right)
-            win.view_manager.set_split(None)
+                    comp.drop_host(dst, host_id)
+            qapp.processEvents()
+            assert mounted(src) == left, label
+            win.toolbar._set_mode(dst)
+            qapp.processEvents()
+            assert mounted(dst) == right, label
+            assert stack.current_mode() == win.inspector.current_mode() == dst, label
+            assert not starts and not captures, label
+            assert not controller.image_bytes() and not stack.section_display.pending, label
+            assert stack.stack.updatesEnabled(), label
 
 
 @pytest.mark.parametrize("section", ["fft", "fft_time", "order", "frf"])
-def test_mounted_comparison_is_direct_in_both_directions(win, section, qapp, monkeypatch):
+def test_mounted_comparison_is_direct_in_both_directions(win, section, qapp):
     stack = win.chart_stack
     win._on_mode_changed(section)
     qapp.processEvents()
@@ -90,15 +122,17 @@ def test_mounted_comparison_is_direct_in_both_directions(win, section, qapp, mon
     page = win._analysis_page(section)
     assert page.pane_count() == 1 and page.peer_cards()
     stack.set_page_transition_motion_policy(POLICY_LIGHT)
-    monkeypatch.setattr(win, "_analysis_view_is_uncomputed", lambda *_: False)
-    monkeypatch.setattr(win, "_placeholder_handoff", lambda *_: False)
-    assert not win._should_begin_analysis_page_transition(section, 1)
+    starts = []
+    stack.page_transition().transition_started.connect(starts.append)
     for mode in ("time", section):
         win._on_mode_changed(mode)
         assert stack.page_transition().image_bytes() == 0
         qapp.processEvents()
         assert stack.stack.updatesEnabled()
     assert page.peer_cards()[0].canvas.isVisible()
+    page.tabbar.switch_requested.emit(1)
+    qapp.processEvents()
+    assert mgr.active == 1 and not starts
 
 
 @pytest.mark.parametrize("secondary", [False, True])

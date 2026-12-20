@@ -1,10 +1,9 @@
 """ChartStack's local page-transition bridge contracts.
 
 The compositor itself is covered by ``test_page_transition.py``.  These tests
-exercise the bridge which owns the important ordering: a normal navigation
-commits first, the outgoing page is copied once, a target canvas must report a
-natural paint, and only then may ChartStack queue a target snapshot for the
-fade. It never captures the incoming endpoint inside its paint callback.
+exercise the explicitly requested compositor. Its target snapshot must follow
+a natural paint, outside the paint callback. Ordinary View navigation must
+leave the compositor idle.
 """
 from __future__ import annotations
 from tests._helpers.import_tasks import wait_for_imports
@@ -529,8 +528,10 @@ def test_rapid_live_redirect_cleans_up_and_finishes_on_c(qtbot, monkeypatch):
     assert controller.image_bytes() == 0
 
 
-def test_time_tab_switch_completes_natural_fade(qtbot, qapp, loaded_csv):
-    """Production View switch must restore, naturally ack, and finish without Paint cancel."""
+def test_time_tab_switch_paints_only_the_selected_view(
+    qtbot, qapp, loaded_csv, monkeypatch,
+):
+    """A tab click and the shortcut handler must each reveal the selected plot."""
     window = MainWindow()
     qtbot.addWidget(window)
     window.resize(1400, 820)
@@ -539,66 +540,128 @@ def test_time_tab_switch_completes_natural_fade(qtbot, qapp, loaded_csv):
     window.load_file(loaded_csv)
     wait_for_imports(window)
     qapp.processEvents()
-    # A pair of placeholders now switches directly. Exercise the natural
-    # paint fence with real outgoing curves and an empty target.
     fid = next(iter(window.files))
     window.navigator.set_checked_channels([(fid, "speed")])
     window.plot_time()
     assert window.canvas_time.has_plotted_result()
-    window._on_view_new()
+    manager = window.view_manager
+    manager.new_view(activate=False)
     qapp.processEvents()
 
     controller = window.chart_stack.page_transition()
-    cancelled = []
-    finished = []
+    captures = _install_endpoint_spy(monkeypatch, window.chart_stack)
     started = []
     controller.transition_started.connect(started.append)
-    controller.transition_cancelled.connect(cancelled.append)
-    controller.transition_finished.connect(finished.append)
-    if window.view_manager.active != 0:
-        window._switch_view(0)
-        qtbot.waitUntil(
-            lambda: controller.image_bytes() == 0 and not controller.is_active(),
-            timeout=2500,
-        )
-        started.clear()
-        cancelled.clear()
-        finished.clear()
-
-    stack = window.chart_stack.stack
-    probe = controller.capture_local_endpoint(stack)
-    assert not probe.isNull(), (
-        f"outgoing capture empty: stack={stack.size()} visible={stack.isVisible()}"
-    )
-
     viewport = window.canvas_time._glw.viewport()
-    under_paints = []
+    paints = []
 
-    class _UnderPaintCounter(QObject):
+    class _PaintCounter(QObject):
         def eventFilter(self, watched, event):  # noqa: N802 - Qt callback spelling
             if event.type() == QEvent.Paint:
-                under_paints.append(True)
+                paints.append((
+                    manager.active, window.canvas_time.has_plotted_result(),
+                    controller._overlay.isVisible(),
+                ))
             return False
 
-    counter = _UnderPaintCounter(viewport)
+    counter = _PaintCounter(viewport)
     viewport.installEventFilter(counter)
-
-    window.view_tabbar.switch_requested.emit(1)
-
-    qtbot.waitUntil(
-        lambda: bool(finished) or bool(cancelled),
-        timeout=2500,
-    )
+    tabs = window.view_tabbar.tabBar()
+    for idx in (1, 0):
+        paints.clear()
+        if idx == 1:
+            qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(idx).center())
+        else:
+            window._switch_view_for_active_section(idx)
+        assert manager.active == tabs.currentIndex() == idx
+        assert captures == []
+        assert not controller._overlay.isVisible()
+        qtbot.waitUntil(lambda: bool(paints))
+        assert all(paint == (idx, idx == 0, False) for paint in paints)
+        assert len(paints) <= 8, paints
     viewport.removeEventFilter(counter)
-    assert cancelled == [], cancelled
-    assert finished
-    assert started
-    assert not controller.is_active()
+    assert started == []
+    assert controller.input_state() == "idle"
     assert controller.image_bytes() == 0
-    assert window.view_manager.active == 1
-    # Overlay frames must not drive a 60 Hz GraphicsView replay.  A few
-    # natural/quality paints during the handoff are expected.
-    assert len(under_paints) <= 8, len(under_paints)
+
+
+def test_multichannel_heatmap_tabs_reveal_the_bound_result_without_a_cover(
+    qtbot, qapp, monkeypatch,
+):
+    """Same channel name in two sources must show the selected matrix on return."""
+    from tests.ui.test_heatmap_multichannel_views import (
+        _bound_result, _register_tf_sources, _set_tf_params, _wait_run,
+    )
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.resize(1400, 820)
+    window.show()
+    qtbot.waitExposed(window)
+    manager, host = _register_tf_sources(window)
+    targets = [("src_a", "Acc_X"), ("src_b", "Acc_X")]
+    host.panes[0].sources = [targets[0]]
+    _set_tf_params(window, 1024)
+    multi = window._heatmap_multi
+    plan = multi.plan_new("fft_time", targets, None)
+    submitted = multi.submit_new("fft_time", plan)
+    assert submitted.accepted, submitted.message
+    _wait_run(qtbot, window, "fft_time")
+    expected = [_bound_result(window, "fft_time", vid) for vid in submitted.created]
+    assert expected[0] is not expected[1]
+    qapp.processEvents()
+
+    page = window.chart_stack.page_fft_time
+    canvas = page.pane_canvas(0)
+    tabs = page.tabbar.tabBar()
+    captures = _install_endpoint_spy(monkeypatch, window.chart_stack)
+    assert manager.active == 1
+    for idx in (2, 1):
+        qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(idx).center())
+        assert manager.active == tabs.currentIndex() == idx
+        assert manager.get(idx).panes[0].sources == [targets[idx - 1]]
+        assert canvas._result is expected[idx - 1]
+        assert not window.chart_stack.page_transition()._overlay.isVisible()
+        qapp.processEvents()
+        assert canvas._result is expected[idx - 1]
+        assert captures == []
+
+
+@pytest.mark.parametrize("section", ["time", "fft_time"])
+def test_direct_activation_drops_prior_cover_and_ignores_late_ack(
+    qtbot, qapp, section,
+):
+    """A programmatic activation can bypass the tab switch intent handler."""
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    qtbot.waitExposed(window)
+    if section != "time":
+        window.toolbar._set_mode(section)
+    manager = window.view_manager if section == "time" else window.analysis_managers[section]
+    manager.new_view(activate=False)
+    qapp.processEvents()
+
+    stack = window.chart_stack
+    token = stack.begin_page_transition(
+        source_section=section, source_view_id="previous",
+        target_section=section, target_view_id=manager.get(0).view_id,
+    )
+    assert token is not None
+    fence = _NaturalPaintFence()
+    assert stack.request_page_transition_target(token, (fence,))
+    assert stack.page_transition().input_state() == "pending"
+
+    manager.set_active(1)
+    assert manager.active == 1
+    assert stack.page_transition().input_state() == "idle"
+    assert stack.page_transition().image_bytes() == 0
+    assert stack._discrete_quality_hold_token is None
+    assert not stack._page_transition_ready_slots
+    fence.acknowledge(token)
+    qapp.processEvents()
+    assert not stack.page_transition().is_active()
+    assert not stack.page_transition()._overlay.isVisible()
 
 
 def test_real_heatmap_repeat_fade_keeps_dark_plot_pixels(qtbot):

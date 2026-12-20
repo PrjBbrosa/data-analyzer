@@ -1,6 +1,6 @@
 """Read-only, bounded channel previews inside both heatmap inspectors."""
 import pytest
-from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtGui import QWheelEvent
 from PyQt5.QtWidgets import QLabel
 
@@ -64,6 +64,28 @@ def test_hidden_frf_does_not_stretch_fs_or_outer_scroll(inspector, qapp, qtbot):
     panel.set_mode("frf")
     qapp.processEvents()
     assert bar.maximum() == long_page
+
+
+def test_replaced_channel_paints_with_the_first_view_update(inspector, qapp, monkeypatch):
+    panel, ctx = inspector
+    _project(ctx, 1)
+    qapp.processEvents()
+    qapp.processEvents()
+    delegate = ctx.selection_preview.itemDelegate()
+    paint = delegate.paint
+    painted = []
+
+    def record(painter, option, index):
+        painted.append(index.data(Qt.UserRole))
+        paint(painter, option, index)
+
+    monkeypatch.setattr(delegate, "paint", record)
+    target = SelectionRow("Other.mf4", "Motor_DE_Y", "/Other.mf4")
+    panel.set_analysis_target(panel.current_mode(), "View 2", 0)
+    ctx.set_heatmap_selection("已选通道", [target], "更新当前 View", 1, True)
+    # Flush just the next backing-store update, before deferred item layouts.
+    qapp.sendPostedEvents(panel, QEvent.UpdateRequest)
+    assert painted and all(row == target for row in painted)
 
 
 def test_preview_only_scrolls_beyond_three_rows(inspector, qapp, qtbot):

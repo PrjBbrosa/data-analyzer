@@ -388,6 +388,7 @@ lesson by default.
 | [异步导入须核对接收对象与工程恢复终态](import-target-and-interrupted-restore.md) | 修改导入排队、View 原位替换、工程恢复中断或延迟关窗。 | See lesson |
 | [计算曲线读数与折返统计保留采集记录身份](cursor-record-identity.md) | 改动计算曲线、时间平移、原生游标或自定义 X 分支统计。 | See lesson |
 | [导入回滚先撤销本次全部来源](import-rollback-before-cache-cleanup.md) | 修改多来源注册、展示、缓存清理或失败后的工程保存。 | See lesson |
+| [Check the chart and its identifying controls in the same frame](chart-controls-commit-together.md) | Changing View navigation, section screenshots or deferred plot mounting. | See lesson |
 | [WWT 游标和固定读数按可见曲线的 X 记录取单位](wwt-visible-x-cursor-context.md) | 调整 WWT 绑定、曲线显隐、子图行组装或游标取值时。 | See lesson |
 
 ## Selection Rules

@@ -179,185 +179,6 @@ class AnalysisMixin:
         return True
 
     # -- tab-bar intent handlers (capture outgoing view first) ----------
-    def _analysis_page_transition_section_enabled(self, section) -> bool:
-        enabled = getattr(
-            self.chart_stack, "_page_transition_enabled_sections", frozenset(),
-        )
-        return str(section) in enabled
-
-    def _canvas_has_page_transition_protocol(self, canvas) -> bool:
-        """True when a managed canvas can arm paint-ack and content invalidation."""
-        return (
-            getattr(canvas, "presentation_paint_acknowledged", None) is not None
-            and callable(getattr(canvas, "request_presentation_paint_ack", None))
-            and getattr(canvas, "presentation_content_invalidated", None) is not None
-        )
-
-    def _section_has_page_transition_protocol(self, section) -> bool:
-        if section == "time":
-            return self._canvas_has_page_transition_protocol(
-                getattr(self, "canvas_time", None),
-            )
-        page = self._analysis_page(section)
-        if page is None or page.pane_count() < 1:
-            return False
-        return self._canvas_has_page_transition_protocol(page.pane_canvas(0))
-
-    def _fft_view_is_uncomputed(self, state) -> bool:
-        """True when the View has sources but no cached FFT result."""
-        panes = tuple(getattr(state, "panes", ()) or ())
-        if not panes or not tuple(getattr(panes[0], "sources", ()) or ()):
-            return False
-        return not self._fft_any_source_cached(state)
-
-    def _analysis_view_is_uncomputed(self, section, state) -> bool:
-        if section == "fft":
-            return self._fft_view_is_uncomputed(state)
-        if section == "frf":
-            return self._frf_view_is_uncomputed(state)
-        if section == "fft_time":
-            return self._fft_time_view_is_uncomputed(state)
-        if section == "order":
-            return self._order_view_is_uncomputed(state)
-        return False
-
-    def _page_transition_lifecycle_blocks_animation(self) -> bool:
-        dirty = getattr(self, "_project_dirty", None)
-        return bool(
-            getattr(self, "_opening_project", False)
-            or getattr(self, "_restoring_project", False)
-            or (dirty is not None and dirty.close_teardown_started)
-        )
-
-    def _placeholder_handoff(self, source_section, target_section, target) -> bool:
-        """Prove both single-pane endpoints empty before any cache-key work.
-
-        The source is the live picture (including stale results and previews).
-        The destination is the View to restore, not the outgoing canvas reused
-        by another tab. Mode-entry file following only attaches candidates, it
-        does not select channels or create a result binding.
-        """
-        if self.chart_stack.current_mode() != source_section:
-            return False
-        if source_section == "time":
-            canvas = self.canvas_time
-        else:
-            if self._comparison_routes(source_section):
-                return False
-            canvas = self._analysis_page(source_section).pane_canvas(0)
-        if canvas.has_plotted_result():
-            return False
-        if source_section == "fft" and canvas.has_time_preview():
-            return False
-
-        if target_section == "time":
-            # Empty section entry retains the Time camera and its live surface.
-            return not (
-                target.checked or target.curve_bindings
-                or (source_section != "time" and self.canvas_time.has_plotted_result())
-            )
-        comparison = self._comparison()
-        if comparison is not None and comparison.peer_of(target_section, target.view_id):
-            return False
-        pane = target.panes[0]
-        if pane.result_binding is not None:
-            return False
-        if target_section == "fft":
-            # The deferred section entry can reuse a retained preview or
-            # capture a single-source fallback even with no boxes checked.
-            if pane.sources:
-                return False
-            if source_section != "fft":
-                retained = self._analysis_page("fft").pane_canvas(0)
-                if (retained.has_plotted_result() or retained.has_time_preview()
-                        or self.inspector.fft_ctx.current_signal() is not None):
-                    return False
-        return True
-
-    def _single_page_layout(self, section, index=None):
-        """Check mounted structure and saved intent before any capture/cache probe."""
-        stack = self.chart_stack
-        if section == "time":
-            manager = self.view_manager
-            index = manager.active if index is None else index
-            return (0 <= index < len(manager.views)
-                    and manager.partner_for(index) is None
-                    and not stack.time_split_mounted())
-        manager = self.analysis_managers.get(section)
-        if manager is None:
-            return False
-        index = manager.active if index is None else index
-        if not 0 <= index < len(manager.views):
-            return False
-        state = manager.get(index)
-        page = stack.peek_analysis_page(section)
-        comp = self._comparison()
-        return (len(state.panes) == 1 and page is not None
-                and page.pane_count() == 1 and not page.peer_cards()
-                and comp is not None and not comp.is_open(section)
-                and comp.peer_of(section, state.view_id) is None)
-
-    def _should_begin_analysis_page_transition(self, section, idx) -> bool:
-        """Begin only for protocol-ready single-Pane analysis navigation.
-
-        An uncomputed target is not captured: cache miss stays
-        direct-terminal and must not compute for the animation.
-        Policy, enabled sections, and split are decided before any
-        animation-only cache-key or signal preparation.
-        """
-        if not self.chart_stack.page_transition_presentation_admitted(
-            section, section,
-        ):
-            return False
-        if self._page_transition_lifecycle_blocks_animation():
-            return False
-        if self.chart_stack.current_mode() != section:
-            return False
-        if not self._single_page_layout(section) or not self._single_page_layout(section, idx):
-            return False
-        page = self._analysis_page(section)
-        if page is None or page.pane_count() != 1:
-            return False
-        canvas = page.pane_canvas(0)
-        if not self._canvas_has_page_transition_protocol(canvas):
-            return False
-        mgr = self.analysis_managers.get(section)
-        if mgr is None or not (0 <= idx < len(mgr.views)):
-            return False
-        target = mgr.get(idx)
-        if len(getattr(target, "panes", ()) or ()) != 1:
-            return False
-        if not self.files or self._placeholder_handoff(section, section, target):
-            return False
-        return not self._analysis_view_is_uncomputed(section, target)
-
-    def _request_analysis_page_transition_ready(self, section, state) -> bool:
-        """Arm paint-ack after an analysis restore/reveal transaction finished.
-
-        Independent of ``_render_analysis_view_from_cache`` facts sync.
-        FRF's three visible rows share one host ``_glw`` fence.  Heatmap
-        map + in-scene colorbar + visible slice share one host fence;
-        a collapsed slice is not an extra waiter.
-        """
-        if self.chart_stack.current_mode() != section:
-            return False
-        page = self._analysis_page(section)
-        if page is None or page.pane_count() != 1:
-            return False
-        canvas = page.pane_canvas(0)
-        if not self._canvas_has_page_transition_protocol(canvas):
-            return False
-        view_id = getattr(state, "view_id", None)
-        if not view_id:
-            return False
-        return self.chart_stack.request_page_transition_target_for(
-            section, view_id, (canvas,),
-        )
-
-    def _request_fft_page_transition_ready(self, state) -> bool:
-        """FFT retained-reveal / mode-entry arm; same analysis paint fence."""
-        return self._request_analysis_page_transition_ready("fft", state)
-
     def _on_analysis_switch(self, section, idx):
         mgr = self.analysis_managers[section]
         if not 0 <= idx < len(mgr.views):
@@ -375,20 +196,6 @@ class AnalysisMixin:
         if idx == mgr.active:
             return
         self._capture_active_analysis_view(section)
-        source = mgr.get(mgr.active)
-        if self._should_begin_analysis_page_transition(section, idx):
-            target = mgr.get(idx)
-            self.chart_stack.begin_page_transition(
-                source_section=section,
-                source_view_id=source.view_id,
-                target_section=section,
-                target_view_id=target.view_id,
-                pane_signature=(section, "single"),
-            )
-        else:
-            self.chart_stack.invalidate_page_transition_identity(
-                section, source.view_id, reason="direct-view-switch",
-            )
         # A tab selects a page, even when that View is already a visible peer.
         # Capture while the old binding is alive; suspend preserves host→peer.
         self._suspend_comparison_display(section)
@@ -2409,6 +2216,11 @@ class AnalysisMixin:
         mgr = self.analysis_managers[section]
         if not (0 <= idx < len(mgr.views)):
             return
+        # The manager can also activate a View without a tab click. A
+        # hidden section must never cancel the visible section's cover.
+        if (self.chart_stack.current_mode() == section
+                and self.chart_stack.page_transition().input_state() != "idle"):
+            self.chart_stack.cancel_page_transition("direct-view-switch")
         state = mgr.get(idx)
         if comp is not None and comp.is_open(section):
             pair = comp.displayed(section)
@@ -2469,10 +2281,6 @@ class AnalysisMixin:
         # facts.  ``render=False`` and a deferred restore do not, so they keep
         # this outer sync as their one owner.  This is transaction-local: no
         # prepared navigator/inspector data survives the call.
-        #
-        # The facts bool is *not* paint-ready.  It only says whether this
-        # render already synced Inspector effective facts.  Page-transition
-        # arming is a separate presentation-complete notification.
         facts_synced_by_render = False
         rendered_ids = []
         if render:
@@ -2483,8 +2291,6 @@ class AnalysisMixin:
             )
         if not facts_synced_by_render:
             self._sync_section_effective_facts(section, state)
-        else:
-            self._request_analysis_page_transition_ready(section, state)
         page.set_linked(x_linked)
         self._restore_remembered_comparison(
             section, state, already_rendered=rendered_ids,

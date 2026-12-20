@@ -1,9 +1,7 @@
-"""All-sections page-transition expansion matrix.
+"""Five-section navigation must commit directly, including cache and empty states.
 
-Production admits the five chart sections for single-pane user navigation.
-Split, programmatic restore, and uncomputed cache-miss targets stay
-direct-terminal.  E1–E5 cover protocol, internals, and the 20 directed
-cross-section edges.
+Explicit compositor tests still exercise cleanup when a compatibility caller
+started a cover before navigation or before a live result arrived.
 """
 from __future__ import annotations
 from tests._helpers.import_tasks import wait_for_imports
@@ -13,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from tests.ui._accepted_result import accept_cached_result
-from PyQt5.QtCore import QPoint, QRect, Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPainter, QPixmap
 from PyQt5.QtWidgets import QWidget
 
@@ -24,7 +22,7 @@ from mf4_analyzer.ui.chart_stack.page_transition import (
     PresentationToken,
 )
 from mf4_analyzer.ui.main_window import MainWindow
-from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF
+from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF, POLICY_REDUCED
 
 from tests.ui.test_view_switch_integration import (
     _fid,
@@ -50,11 +48,11 @@ _CROSS_SECTION_EDGES = tuple(
     if source != target
 )
 _E5_INTERNAL_AND_SPLIT_TESTS = (
-    "test_e1_fft_cache_hit_light_fade",
-    "test_e1_fft_cache_miss_stays_direct_until_admitted",
+    "test_e1_fft_cache_hit_light_direct",
+    "test_e1_fft_cache_miss_stays_direct",
     "test_e1_fft_preview_only_retained_path",
-    "test_e1_fft_empty_state_light_fade",
-    "test_e1_fft_retained_reveal_ready_path",
+    "test_e1_fft_empty_state_light_direct",
+    "test_e1_fft_retained_reveal_without_cover",
     "test_e3_frf_multi_subplot_internal_switch",
     "test_e3_time_and_fft_to_frf_user_navigation",
     "test_e4_heatmap_slice_and_colorbar_invalidation",
@@ -75,13 +73,14 @@ def _wait_idle(qtbot, window, timeout=2500) -> None:
             controller.image_bytes() == 0
             and not controller.is_active()
             and not controller.is_pending()
+            and not window.chart_stack.section_display.pending
         ),
         timeout=timeout,
     )
 
 
 def _pause_page_transition(window) -> None:
-    """Setup helpers must not wait on Light fades while seeding Views."""
+    """Seed Views with motion disabled for the policy comparison."""
     window.chart_stack.cancel_page_transition("test-setup")
     window.chart_stack.set_page_transition_motion_policy(POLICY_OFF)
 
@@ -244,7 +243,7 @@ class _PaintSurface(QWidget):
 # ---------------------------------------------------------------------------
 
 def test_production_enables_all_protocol_sections(qtbot):
-    """window.py admits the five chart sections for single-pane user navigation."""
+    """The compatibility compositor stays available for all five sections."""
     text = _WINDOW_PY.read_text(encoding="utf-8")
     assert "PAGE_TRANSITION_ENABLED_SECTIONS" in text
     assert PAGE_TRANSITION_ENABLED_SECTIONS == _SECTIONS
@@ -383,12 +382,7 @@ def test_ultraview_and_batch_open_are_direct_terminal(
 def test_time_single_pane_user_switch_keeps_light_and_matches_off_terminal(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
-    """Same production entry as test_time_tab_switch_completes_natural_fade."""
-    # Exercise the two-endpoint branch even on slow builders. The Qt animation
-    # clock and the actual paint/commit fences remain live.
-    from mf4_analyzer.ui.chart_stack import page_transition
-
-    monkeypatch.setattr(page_transition, "monotonic", lambda: 10.0)
+    """Switching time Views preserves controls and axis ranges under both policies."""
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
     fid = _fid(window)
     _set_checked(window, "speed")
@@ -428,16 +422,13 @@ def test_time_single_pane_user_switch_keeps_light_and_matches_off_terminal(
     monkeypatch.setattr(window, "_render_view_to_canvas", render)
 
     window.view_tabbar.switch_requested.emit(1)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    assert not begins and not captures
+    qapp.processEvents()
     _wait_idle(qtbot, window)
 
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished
     assert window.view_manager.active == 1
-    assert [item["token"] is not None for item in begins] == [True]
-    assert captures and captures[0]["null"] is False
-    assert [item["exclude_overlay"] for item in captures] == [False, True]
-    assert all(item["null"] is False for item in captures)
     light = _time_terminal(window)
     assert light["view_id"] == view1_id
     assert light["channels"] == ((fid, "torque"),)
@@ -799,10 +790,10 @@ def _connect_transition_lifecycle(window):
 
 
 # ---------------------------------------------------------------------------
-# E1 FFT internal View protocol (production now admits fft)
+# E1 FFT internal View restores
 # ---------------------------------------------------------------------------
 
-def test_e1_fft_cache_hit_light_fade(
+def test_e1_fft_cache_hit_light_direct(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
@@ -829,13 +820,11 @@ def test_e1_fft_cache_hit_light_fade(
     begins, captures = _install_transition_spies(monkeypatch, window)
 
     window.chart_stack.page_fft.tabbar.switch_requested.emit(0)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
 
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
-    assert captures and captures[0]["null"] is False
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == []
     light = _fft_terminal(window)
     assert light == cached
@@ -864,7 +853,7 @@ def test_e1_fft_cache_hit_light_fade(
     _assert_idle(controller)
 
 
-def test_e1_fft_cache_miss_stays_direct_until_admitted(
+def test_e1_fft_cache_miss_stays_direct(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
@@ -919,27 +908,21 @@ def test_e1_fft_preview_only_retained_path(
     state = mgr.get(mgr.active)
     window._fft_last_render_sig = window._fft_render_signature()
     controller, started, cancelled, finished = _connect_transition_lifecycle(window)
-    token = window.chart_stack.begin_page_transition(
-        source_section="fft",
-        source_view_id="retained-preview-source",
-        target_section="fft",
-        target_view_id=state.view_id,
-        pane_signature=("fft", "single"),
-    )
-    assert token is not None
+    begins, captures = _install_transition_spies(monkeypatch, window)
     window._enter_fft_mode()
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert restores == []
     assert submitted == [] and computes == []
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     assert canvas.has_result() is False
     assert canvas._time_curves
+    assert mgr.get(mgr.active) is state
     _assert_idle(controller)
 
 
-def test_e1_fft_empty_state_light_fade(
+def test_e1_fft_empty_state_light_direct(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
@@ -956,7 +939,7 @@ def test_e1_fft_empty_state_light_fade(
     begins, captures = _install_transition_spies(monkeypatch, window)
 
     window.chart_stack.page_fft.tabbar.switch_requested.emit(1)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
 
     empty = _fft_terminal(window)
@@ -965,8 +948,7 @@ def test_e1_fft_empty_state_light_fade(
     assert empty["amp_curves"] == 0
     assert empty["entries"] == ()
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == []
     assert empty != cached
 
@@ -987,10 +969,10 @@ def test_e1_fft_empty_state_light_fade(
     _assert_idle(controller)
 
 
-def test_e1_fft_retained_reveal_ready_path(
+def test_e1_fft_retained_reveal_without_cover(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
-    """Ready is presentation-complete, not facts_synced_by_render."""
+    """Reusing the visible result does not arm a screenshot paint fence."""
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
     _fft_preview_and_empty_views(qtbot, qapp, window)
     window.chart_stack.page_fft.tabbar.switch_requested.emit(0)
@@ -1021,78 +1003,36 @@ def test_e1_fft_retained_reveal_ready_path(
     state = mgr.get(mgr.active)
     window._fft_last_render_sig = window._fft_render_signature()
     controller, started, cancelled, finished = _connect_transition_lifecycle(window)
-    token = window.chart_stack.begin_page_transition(
-        source_section="fft",
-        source_view_id="retained-reveal-source",
-        target_section="fft",
-        target_view_id=state.view_id,
-        pane_signature=("fft", "single"),
-    )
-    assert token is not None
+    begins, captures = _install_transition_spies(monkeypatch, window)
     window._on_analysis_view_switched("fft", mgr.active, render=False)
     assert armed == []
     assert restores == []
     window._enter_fft_mode()
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled) or bool(armed), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert restores == []
-    assert armed == [("fft", state.view_id)]
+    assert armed == []
+    assert mgr.get(mgr.active) is state
+    assert _fft_terminal(window)["has_result"]
     assert submitted == [] and computes == []
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     _assert_idle(controller)
 
 
-def _global_rect(widget) -> QRect:
-    return QRect(widget.mapToGlobal(QPoint(0, 0)), widget.size())
-
-
-def _assert_overlay_spares_navigation(window) -> None:
-    overlay = window.chart_stack.page_transition()._overlay
-    assert overlay.isVisible()
-    ov = _global_rect(overlay)
-    toolbar = window.toolbar
-    for button in (
-        toolbar.btn_mode_time,
-        toolbar.btn_mode_fft,
-        toolbar.btn_mode_fft_time,
-        toolbar.btn_mode_frf,
-        toolbar.btn_mode_order,
-    ):
-        hit = _global_rect(button)
-        assert not ov.intersects(hit), "overlay must not cover Section mode buttons"
-    inspector = getattr(window, "inspector", None)
-    if inspector is not None and inspector.isVisible():
-        assert not ov.intersects(_global_rect(inspector))
-    stack = window.chart_stack.stack
-    assert overlay.height() < stack.height()
-    plot = window.chart_stack.page_transition_plot_surface_rect()
-    assert plot.contains(overlay.geometry()) or overlay.geometry() == plot
-    mode = window.chart_stack.current_mode()
-    if mode == "time":
-        tab = window.view_tabbar
-    else:
-        page = {
-            "fft": window.chart_stack.page_fft,
-            "fft_time": window.chart_stack.page_fft_time,
-            "frf": window.chart_stack.page_frf,
-            "order": window.chart_stack.page_order,
-        }.get(mode)
-        tab = None if page is None else page.tabbar
-    if tab is not None and tab.isVisible():
-        assert not ov.intersects(_global_rect(tab)), (
-            "overlay covers View tabs; plot-surface crop is required"
-        )
-
-
-def _block_page_transition_ready(window):
-    orig = window.chart_stack.request_page_transition_target_for
-
-    def blocked(section, view_id, canvases):
-        return False
-
-    window.chart_stack.request_page_transition_target_for = blocked
-    return orig
+def _begin_manual_cover(window, section):
+    """Exercise legacy cover cleanup without depending on production animation."""
+    manager = window.analysis_managers[section]
+    token = window.chart_stack.begin_page_transition(
+        source_section=section,
+        source_view_id="previous",
+        target_section=section,
+        target_view_id=manager.get(manager.active).view_id,
+        pane_signature=(section, "single"),
+    )
+    assert token is not None
+    assert window.chart_stack.page_transition().image_bytes() > 0
+    return token
 
 
 def _restore_production_enabled_sections(window):
@@ -1124,6 +1064,9 @@ def _assert_no_transition_residue(window) -> None:
     controller = stack.page_transition()
     _assert_idle(controller)
     assert controller._overlay.isVisible() is False
+    assert not stack.section_display.pending
+    assert stack.stack.updatesEnabled()
+    assert not controller._target_ack_watchdog.isActive()
     assert controller._frozen_input_targets == []
     assert stack._page_transition_target is None
     assert stack._page_transition_ready_slots == []
@@ -1248,13 +1191,11 @@ def test_e2_time_to_fft_and_back_user_navigation(
     monkeypatch.setattr(window, "_render_analysis_view_from_cache", restore)
 
     window.toolbar._set_mode("fft")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
-    assert captures and captures[0]["null"] is False
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == []
     light_fft = _fft_terminal(window)
     assert light_fft == cached_fft
@@ -1266,12 +1207,11 @@ def test_e2_time_to_fft_and_back_user_navigation(
     finished.clear()
     restores.clear()
     window.toolbar._set_mode("time")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == []
     light_time = _time_terminal(window)
     _assert_time_terminals_match(light_time, time_home)
@@ -1315,10 +1255,10 @@ def test_e2_time_to_fft_and_back_user_navigation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("fft")
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     assert _fft_terminal(window) == empty_fft
     assert submitted == [] and computes == []
 
@@ -1346,58 +1286,37 @@ def test_e2_time_to_fft_and_back_user_navigation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("fft")
-    token_b = window.chart_stack._page_transition_target
-    fft_canvas = window.chart_stack.page_fft.pane_canvas(0)
+    assert window.chart_stack._page_transition_target is None
     window.toolbar._set_mode("time")
-    if token_b is not None:
-        window.chart_stack._on_page_transition_target_painted(
-            token_b, fft_canvas, token_b,
-        )
-        window.chart_stack.request_page_transition_target(
-            token_b, (fft_canvas,),
-        )
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert window.chart_stack.current_mode() == "time"
     _assert_time_terminals_match(_time_terminal(window), light_time)
-    _assert_idle(controller)
+    assert not started and not finished and not cancelled
+    _assert_no_transition_residue(window)
 
-    orig_ready = _block_page_transition_ready(window)
-    try:
-        window.toolbar._set_mode("fft")
-        qtbot.waitUntil(
-            lambda: window.chart_stack.page_transition().image_bytes() > 0,
-            timeout=2500,
-        )
-        active = window.analysis_managers["fft"].active
-        window._on_analysis_delete("fft", active)
-        _wait_idle(qtbot, window)
-        _assert_idle(controller)
-        assert window.chart_stack.page_transition()._overlay.isVisible() is False
+    # Delete the active target or close the source before queued entry runs.
+    window.toolbar._set_mode("fft")
+    active = window.analysis_managers["fft"].active
+    old = window.analysis_managers["fft"].get(active)
+    window._on_analysis_delete("fft", active)
+    qapp.processEvents()
+    _wait_idle(qtbot, window)
+    assert all(state is not old for state in window.analysis_managers["fft"].views)
+    _assert_no_transition_residue(window)
 
-        window.toolbar._set_mode("time")
-        qapp.processEvents()
-        window.toolbar._set_mode("fft")
-        qtbot.waitUntil(
-            lambda: window.chart_stack.page_transition().image_bytes() > 0,
-            timeout=2500,
-        )
-        window._close(fid, force=True)
-        qapp.processEvents()
-        _assert_idle(controller)
-        assert window.chart_stack.page_transition()._overlay.isVisible() is False
-    finally:
-        window.chart_stack.request_page_transition_target_for = orig_ready
+    window.toolbar._set_mode("time")
+    qapp.processEvents()
+    window.toolbar._set_mode("fft")
+    window._close(fid, force=True)
+    qapp.processEvents()
+    assert fid not in window.files
+    _assert_no_transition_residue(window)
     assert submitted == [] and computes == []
 
 
 # ---------------------------------------------------------------------------
-# E3–E4 reserved names: skip until that wave is dispatched
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# E3 FRF internal View + Time/FFT ↔ FRF (this window may admit frf; production does not)
+# E3 FRF internal View + Time/FFT ↔ FRF
 # ---------------------------------------------------------------------------
 
 def test_e3_frf_multi_subplot_internal_switch(
@@ -1431,13 +1350,11 @@ def test_e3_frf_multi_subplot_internal_switch(
     begins, captures = _install_transition_spies(monkeypatch, window)
 
     window.chart_stack.page_frf.tabbar.switch_requested.emit(0)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
 
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
-    assert captures and captures[0]["null"] is False
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == [] and requests == []
     light = _frf_terminal(window)
     assert light == cached
@@ -1469,13 +1386,13 @@ def test_e3_frf_multi_subplot_internal_switch(
     cancelled.clear()
     finished.clear()
     window.chart_stack.page_frf.tabbar.switch_requested.emit(1)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     empty = _frf_terminal(window)
     assert empty["active"] == 1
     assert empty["has_result"] is False
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == [] and requests == []
 
     window.chart_stack.set_page_transition_motion_policy(POLICY_OFF)
@@ -1558,12 +1475,11 @@ def test_e3_time_and_fft_to_frf_user_navigation(
     begins, captures = _install_transition_spies(monkeypatch, window)
 
     window.toolbar._set_mode("frf")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
-    assert captures and captures[0]["null"] is False
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == [] and requests == []
     assert _frf_terminal(window) == cached_frf
 
@@ -1573,11 +1489,11 @@ def test_e3_time_and_fft_to_frf_user_navigation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("time")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     _assert_time_terminals_match(_time_terminal(window), time_home)
     assert _time_terminal(window)["xlim"] == pytest.approx(xlim_time)
 
@@ -1587,10 +1503,10 @@ def test_e3_time_and_fft_to_frf_user_navigation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("fft")
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     assert _fft_terminal(window) == cached_fft
 
     begins.clear()
@@ -1599,11 +1515,11 @@ def test_e3_time_and_fft_to_frf_user_navigation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("frf")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     assert _frf_terminal(window) == cached_frf
 
     begins.clear()
@@ -1612,11 +1528,11 @@ def test_e3_time_and_fft_to_frf_user_navigation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("fft")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     assert _fft_terminal(window) == cached_fft
     assert submitted == [] and computes == [] and requests == []
 
@@ -1904,14 +1820,10 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
     begins, captures = _install_transition_spies(monkeypatch, window)
 
     page.tabbar.switch_requested.emit(0)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
-    assert cancelled == [], "fft_time: cache-hit Light fade must finish"
-    assert started and finished, "fft_time: cache-hit Light fade"
-    assert [item["token"] is not None for item in begins] == [True], (
-        "fft_time: admitted cache hit must capture"
-    )
-    assert captures and captures[0]["null"] is False, "fft_time: leave frame"
+    assert not cancelled
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == [] and requests == [], (
         "fft_time: cache hit must not submit/compute/request"
     )
@@ -1960,12 +1872,12 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
     cancelled.clear()
     finished.clear()
     page.tabbar.switch_requested.emit(1)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     empty_fft_time = _heatmap_terminal(window, "fft_time")
-    assert empty_fft_time["has_result"] is False, "fft_time: empty Light fade"
-    assert cancelled == [], "fft_time: empty fade must finish"
-    assert started and finished, "fft_time: empty legal hint paint-ack"
+    assert empty_fft_time["has_result"] is False, "fft_time: empty View"
+    assert not cancelled
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and requests == [], "fft_time: empty must not compute"
 
     begins.clear()
@@ -1996,16 +1908,16 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("fft_time")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
-    assert cancelled == [], "fft_time: Time→FFT vs Time must finish"
-    assert started and finished, "fft_time: cross-section Light fade"
+    assert not cancelled
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and requests == [], "fft_time: cross-section no compute"
 
-    orig_ready = _block_page_transition_ready(window)
     page.tabbar.switch_requested.emit(1)
     qapp.processEvents()
+    _begin_manual_cover(window, window.chart_stack.current_mode())
     live_ctx = {
         "view_id": window.analysis_managers["fft_time"].get(
             window.analysis_managers["fft_time"].active
@@ -2015,7 +1927,6 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
         "render_params": dict(window.inspector.fft_time_ctx.get_params()),
     }
     window._on_fft_time_render_requested(live_ctx, _fft_time_spec_result(), False)
-    window.chart_stack.request_page_transition_target_for = orig_ready
     _wait_idle(qtbot, window)
     assert any("fft-time-live-result" in str(reason) for reason in cancelled), (
         "fft_time: async arrival must cancel overlay before plot_result"
@@ -2058,14 +1969,10 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
     begins, captures = _install_transition_spies(monkeypatch, window)
 
     page.tabbar.switch_requested.emit(0)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
-    assert cancelled == [], "order: cache-hit Light fade must finish"
-    assert started and finished, "order: cache-hit Light fade"
-    assert [item["token"] is not None for item in begins] == [True], (
-        "order: admitted cache hit must capture"
-    )
-    assert captures and captures[0]["null"] is False, "order: leave frame"
+    assert not cancelled
+    assert not started and not finished and not begins and not captures
     assert submitted == [], "order: cache hit must not submit_batch"
     assert _heatmap_terminal(window, "order")["has_result"] is True, (
         "order: cache-hit terminal has heatmap"
@@ -2110,12 +2017,12 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
     cancelled.clear()
     finished.clear()
     page.tabbar.switch_requested.emit(1)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     empty_order = _heatmap_terminal(window, "order")
-    assert empty_order["has_result"] is False, "order: empty Light fade"
-    assert cancelled == [], "order: empty fade must finish"
-    assert started and finished, "order: empty legal hint paint-ack"
+    assert empty_order["has_result"] is False, "order: empty View"
+    assert not cancelled
+    assert not started and not finished and not begins and not captures
 
     begins.clear()
     captures.clear()
@@ -2162,16 +2069,16 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
     cancelled.clear()
     finished.clear()
     window.toolbar._set_mode("order")
-    _assert_overlay_spares_navigation(window)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    _assert_idle(controller)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
-    assert cancelled == [], "order: Time→Order must finish"
-    assert started and finished, "order: cross-section Light fade"
+    assert not cancelled
+    assert not started and not finished and not begins and not captures
     assert submitted == [], "order: cross-section no submit_batch"
 
-    orig_ready = _block_page_transition_ready(window)
     page.tabbar.switch_requested.emit(1)
     qapp.processEvents()
+    _begin_manual_cover(window, window.chart_stack.current_mode())
     live_ctx = {
         "view_id": window.analysis_managers["order"].get(
             window.analysis_managers["order"].active
@@ -2181,7 +2088,6 @@ def test_e4_heatmap_slice_and_colorbar_invalidation(
         "analysis_key": "e4-order-live",
     }
     window._on_order_job_finished(live_ctx, _order_cot_result())
-    window.chart_stack.request_page_transition_target_for = orig_ready
     _wait_idle(qtbot, window)
     assert any("order-live-result" in str(reason) for reason in cancelled), (
         "order: async arrival must cancel overlay before plot_or_update_heatmap"
@@ -2246,7 +2152,7 @@ def test_e5_live_result_owners_still_cancel_cover_before_plot():
 def test_e5_directed_cross_section_user_navigation_matrix(
     qtbot, qapp, loaded_csv, monkeypatch,
 ):
-    """One window, 20 toolbar edges: Light fade matches Off terminal."""
+    """One window, 20 toolbar edges: Light matches Off terminal without any cover."""
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
     _seed_all_section_cache_homes(qtbot, qapp, window)
     submitted, computes = _install_compute_spies(monkeypatch, window)
@@ -2287,15 +2193,12 @@ def test_e5_directed_cross_section_user_navigation_matrix(
         cancelled.clear()
         finished.clear()
         window.toolbar._set_mode(target)
-        _assert_overlay_spares_navigation(window)
-        qtbot.waitUntil(
-            lambda: bool(finished) or bool(cancelled), timeout=2500,
-        )
+        assert not begins and not captures, label
+        qapp.processEvents()
         _wait_idle(qtbot, window)
         assert cancelled == [], label
-        assert started and finished, label
-        assert [item["token"] is not None for item in begins] == [True], label
-        assert captures and captures[0]["null"] is False, label
+        assert not started and not finished and not begins and not captures, label
+        assert window.inspector.current_mode() == target, label
         light_terminal = _section_terminal(window, target)
         _assert_section_terminals_match(target, light_terminal, off_terminal)
         _assert_no_transition_residue(window)
@@ -2322,7 +2225,7 @@ def test_return_to_empty_time_finishes_and_channel_selection_draws(
 
     window.toolbar._set_mode("time")
     _wait_idle(qtbot, window)
-    assert started and finished
+    assert not started and not finished
     assert cancelled == []  # Empty content completes normally, without timeout.
     assert not window.canvas_time.axes_list
     _assert_no_transition_residue(window)
@@ -2370,18 +2273,17 @@ def test_e5_abc_redirect_late_b_does_not_become_c(
     )
     _ensure_section(qtbot, qapp, window, "time")
     window.toolbar._set_mode("fft")
-    token_b = window.chart_stack._page_transition_target
-    fft_canvas = window.chart_stack.page_fft.pane_canvas(0)
+    stale_generation = window.chart_stack.section_display.generation
+    manager = window.analysis_managers["fft"]
+    target = manager.get(manager.active)
+    assert window.chart_stack._page_transition_target is None
     window.toolbar._set_mode("frf")
-    if token_b is not None:
-        window.chart_stack._on_page_transition_target_painted(
-            token_b, fft_canvas, token_b,
-        )
-        window.chart_stack.request_page_transition_target(
-            token_b, (fft_canvas,),
-        )
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    assert window.chart_stack.section_display.generation != stale_generation
+    window._finish_fft_entry(stale_generation, target)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
+    assert not started and not cancelled and not finished
+    assert window.inspector.current_mode() == "frf"
     assert window.chart_stack.current_mode() == "frf"
     assert _frf_terminal(window)["has_result"] is True
     _assert_no_transition_residue(window)
@@ -2404,11 +2306,9 @@ def test_e5_reverse_switches_leave_no_residue(
         cancelled.clear()
         finished.clear()
         window.toolbar._set_mode(target)
-        qtbot.waitUntil(
-            lambda: bool(finished) or bool(cancelled), timeout=2500,
-        )
+        qapp.processEvents()
         _wait_idle(qtbot, window)
-        assert cancelled == [], step
+        assert not started and not finished and not cancelled, step
         assert window.chart_stack.current_mode() == target, step
         _assert_no_transition_residue(window)
     _restore_production_enabled_sections(window)
@@ -2424,12 +2324,9 @@ def test_e5_close_and_open_project_leave_no_residue(
     window.chart_stack.page_transition().transition_cancelled.connect(
         reasons.append,
     )
-    _block_page_transition_ready(window)
     window.toolbar._set_mode("fft")
-    qtbot.waitUntil(
-        lambda: window.chart_stack.page_transition().image_bytes() > 0,
-        timeout=2500,
-    )
+    _wait_idle(qtbot, window)
+    _begin_manual_cover(window, "fft")
     window.close()
     qapp.processEvents()
     assert any("window-closing" in str(reason) for reason in reasons)
@@ -2439,15 +2336,11 @@ def test_e5_close_and_open_project_leave_no_residue(
     project = tmp_path / "e5-replace.tlproj"
     restored.save_project(project)
     restored.chart_stack.set_page_transition_enabled_sections(("time", "fft"))
-    orig_ready = _block_page_transition_ready(restored)
     restored.toolbar._set_mode("fft")
-    qtbot.waitUntil(
-        lambda: restored.chart_stack.page_transition().image_bytes() > 0,
-        timeout=2500,
-    )
+    _wait_idle(qtbot, restored)
+    _begin_manual_cover(restored, "fft")
     restored.open_project(project)
     wait_for_imports(restored)
-    restored.chart_stack.request_page_transition_target_for = orig_ready
     qapp.processEvents()
     _wait_idle(qtbot, restored)
     _assert_no_transition_residue(restored)
@@ -2501,8 +2394,13 @@ def _section_ctx(window, section):
     return getattr(window.inspector, f"{section}_ctx")
 
 
-def _uncomputed(window, section, state):
-    return window._analysis_view_is_uncomputed(section, state)
+def _has_cached_target(window, section, state):
+    pane = state.panes[0]
+    fid, channel = pane.sources[0]
+    key = window._analysis_cache_key_for_view_source(
+        section, state, pane, 0, fid, channel,
+    )
+    return window.analysis_caches[section].get(key) is not None
 
 
 def _prepare_cached_then_divergent_view(qtbot, qapp, window, section):
@@ -2519,7 +2417,7 @@ def _prepare_cached_then_divergent_view(qtbot, qapp, window, section):
     canvas = _section_page(window, section).pane_canvas(0)
     qtbot.waitUntil(canvas.has_result, timeout=2500)
     window._capture_active_analysis_view(section)
-    assert not _uncomputed(window, section, cached)
+    assert _has_cached_target(window, section, cached)
     window._on_analysis_new(section)
     qapp.processEvents()
     leaving = mgr.get(mgr.active)
@@ -2540,9 +2438,8 @@ def test_analysis_admission_uses_target_params(
     fid, cached, leaving = _prepare_cached_then_divergent_view(
         qtbot, qapp, window, section,
     )
-    del leaving
-    classified = _uncomputed(window, section, cached)
-    assert classified is False, "cached target must use stored params, not leaving Inspector"
+    assert leaving.params["window"] != cached.params["window"]
+    assert _has_cached_target(window, section, cached)
 
     submitted, computes = _install_compute_spies(monkeypatch, window)
     restores = []
@@ -2562,14 +2459,12 @@ def test_analysis_admission_uses_target_params(
     )
 
     _section_page(window, section).tabbar.switch_requested.emit(0)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
 
-    assert classified is False
+    assert _section_ctx(window, section).current_params()["window"] == cached.params["window"]
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
-    assert captures and captures[0]["null"] is False
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == []
     assert window.analysis_managers[section].active == 0
     canvas = _section_page(window, section).pane_canvas(0)
@@ -2616,11 +2511,10 @@ def test_fft_time_admission_covers_nfft_and_range_mismatch(
         window,
     )
     window.chart_stack.page_fft_time.tabbar.switch_requested.emit(0)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == []
     assert window.chart_stack.page_fft_time.pane_canvas(0).has_result() is True
 
@@ -2657,21 +2551,20 @@ def test_analysis_cache_miss_then_hit_with_divergent_params(
         window,
     )
     window.chart_stack.page_fft_time.tabbar.switch_requested.emit(0)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
+    assert not started and not finished and not begins and not captures
     begins.clear()
     captures.clear()
     started.clear()
     cancelled.clear()
     finished.clear()
     window.chart_stack.page_fft_time.tabbar.switch_requested.emit(1)
-    qtbot.waitUntil(lambda: bool(finished) or bool(cancelled), timeout=2500)
+    qapp.processEvents()
     _wait_idle(qtbot, window)
     assert cancelled == []
-    assert started and finished
-    assert [item["token"] is not None for item in begins] == [True]
+    assert not started and not finished and not begins and not captures
     assert submitted == [] and computes == []
 
 
@@ -2689,8 +2582,9 @@ def test_page_transition_presentation_admitted_is_shared(qapp, qtbot):
     assert not cs.page_transition_presentation_admitted("fft_time", "fft_time")
 
 
-def test_off_admission_does_not_prepare_signal(
-    qtbot, qapp, loaded_csv, monkeypatch,
+@pytest.mark.parametrize("policy", [POLICY_OFF, POLICY_REDUCED], ids=["off", "reduced"])
+def test_noninterpolated_navigation_does_not_prepare_signal(
+    qtbot, qapp, loaded_csv, monkeypatch, policy,
 ):
     window = _make_loaded_window(qtbot, qapp, loaded_csv)
     _prepare_cached_then_divergent_view(qtbot, qapp, window, "fft_time")
@@ -2702,26 +2596,38 @@ def test_off_admission_does_not_prepare_signal(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(window, "_fft_time_effective_params_for_source", prepare)
-    window.chart_stack.set_page_transition_motion_policy(POLICY_OFF)
+    window.chart_stack.set_page_transition_motion_policy(policy)
     assert not window.chart_stack.page_transition().motion_policy().interpolates()
-    assert window._should_begin_analysis_page_transition("fft_time", 0) is False
-    assert prepared == [], "motion admission must be cheap when OFF"
+    begins, captures = _install_transition_spies(monkeypatch, window)
+    window._on_analysis_switch("fft_time", 0)
+    qapp.processEvents()
+    assert window.analysis_managers["fft_time"].active == 0
+    assert prepared == []
 
     window.toolbar._set_mode("time")
     qapp.processEvents()
     prepared.clear()
-    assert window._should_begin_cross_section_page_transition(
-        "time", "fft_time",
-    ) is False
+    window.toolbar._set_mode("fft_time")
+    qapp.processEvents()
+    assert window.chart_stack.current_mode() == "fft_time"
     assert prepared == []
+    assert not begins and not captures
 
     window.chart_stack.set_page_transition_motion_policy(POLICY_LIGHT)
     window.chart_stack.set_page_transition_enabled_sections(("time",))
+    window._on_analysis_switch("fft_time", 1)
+    window.toolbar._set_mode("time")
+    qapp.processEvents()
+    assert window.analysis_managers["fft_time"].active == 1
+    assert window.chart_stack.current_mode() == "time"
     prepared.clear()
     window.toolbar._set_mode("fft_time")
     qapp.processEvents()
-    assert window._should_begin_analysis_page_transition("fft_time", 0) is False
+    window._on_analysis_switch("fft_time", 0)
+    qapp.processEvents()
+    assert window.analysis_managers["fft_time"].active == 0
     assert prepared == []
+    assert not begins and not captures
 
 
 def test_split_and_programmatic_admission_skip_prepare(
@@ -2739,7 +2645,9 @@ def test_split_and_programmatic_admission_skip_prepare(
     monkeypatch.setattr(window, "_fft_time_effective_params_for_source", prepare)
     _resume_page_transition(window)
     window._opening_project = True
-    assert window._should_begin_analysis_page_transition("fft_time", 0) is False
+    window._on_analysis_switch("fft_time", 0)
+    qapp.processEvents()
+    assert window.analysis_managers["fft_time"].active == 0
     assert prepared == []
     window._opening_project = False
     window.toolbar._set_mode("time")
@@ -2758,9 +2666,9 @@ def test_split_and_programmatic_admission_skip_prepare(
     qapp.processEvents()
     assert window.chart_stack.split_active() is True
     prepared.clear()
-    assert window._should_begin_cross_section_page_transition(
-        "time", "fft_time",
-    ) is False
+    window.toolbar._set_mode("fft_time")
+    qapp.processEvents()
+    assert window.chart_stack.current_mode() == "fft_time"
     assert prepared == []
 
 
@@ -2852,7 +2760,7 @@ def test_placeholder_view_switches_are_direct_on_all_pages(
 
 
 @pytest.mark.parametrize("during_fade", [False, True])
-def test_preview_departure_still_fades_and_blank_redirect_drops_cover(
+def test_preview_departure_and_blank_redirect_drop_manual_cover(
     qtbot, qapp, loaded_csv, monkeypatch, during_fade,
 ):
     from mf4_analyzer.ui.chart_stack import page_transition
@@ -2869,11 +2777,12 @@ def test_preview_departure_still_fades_and_blank_redirect_drops_cover(
     _resume_page_transition(window)
     begins, captures = _install_transition_spies(monkeypatch, window)
     page.tabbar.switch_requested.emit(1)
-    assert len(begins) == len(captures) == 1
-    controller = window.chart_stack.page_transition()
-    assert controller.image_bytes() > 0
+    assert not begins and not captures
     assert not canvas.has_result() and not canvas._time_curves
+    controller = window.chart_stack.page_transition()
+    token = _begin_manual_cover(window, "fft")
     if during_fade:
+        assert window.chart_stack.request_page_transition_target(token, (canvas,))
         qtbot.waitUntil(controller.is_active)
     else:
         assert controller.input_state() == "pending"
@@ -2928,9 +2837,9 @@ def test_mixed_navigation_keeps_real_content_handoffs(
             getattr(window.toolbar, f"btn_mode_{target}").click()
             _wait_idle(qtbot, window)
             assert window.chart_stack.current_mode() == target
-            assert len(begins) == 1 and begins[0]["token"] is not None
+            assert not begins and not captures
             assert not cancelled, (target, cancelled)
-            assert started and finished and captures
+            assert not started and not finished
             visible = (window.canvas_time if target == "time"
                        else _section_page(window, target).pane_canvas(0))
             assert visible.has_plotted_result() == (target == plotted)
@@ -2960,7 +2869,12 @@ def test_unbound_analysis_handoff_does_not_prepare_signals(
             pane.sources = [(fid, "torque")]
         if section == "order":
             state.params["rpm_mode"] = "manual"
-        assert not window._should_begin_cross_section_page_transition("time", section)
+        window.toolbar._set_mode(section)
+        qapp.processEvents()
+        assert window.chart_stack.current_mode() == section
+        _assert_no_transition_residue(window)
+        window.toolbar._set_mode("time")
+        qapp.processEvents()
 
 
 @pytest.mark.parametrize("section", ["fft_time", "order"])
@@ -2986,7 +2900,7 @@ def test_outgoing_slice_aa_restored_on_return(qtbot, qapp, loaded_csv, section, 
 
     monkeypatch.setattr(controller, "capture_local_endpoint", capture)
     _ensure_section(qtbot, qapp, window, "time")
-    assert captured == [False]
+    assert captured == []
     _ensure_section(qtbot, qapp, window, section)
     qtbot.waitUntil(smooth, timeout=2000)
     assert canvas._slice._slice_discrete_quality_hold is None

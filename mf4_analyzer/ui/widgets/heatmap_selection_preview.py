@@ -129,6 +129,7 @@ class HeatmapSelectionPreview(SelectionScrollMixin, QListWidget):
     def set_rows(self, rows):
         # Update in place on parameter and filter refreshes so the viewport
         # and keyboard focus survive a trip through the details dialog.
+        changed = self.count() != len(rows)
         while self.count() > len(rows):
             self.takeItem(self.count() - 1)
         for i, row in enumerate(rows):
@@ -138,6 +139,7 @@ class HeatmapSelectionPreview(SelectionScrollMixin, QListWidget):
                 item.setFlags(Qt.ItemIsEnabled)
             if item.data(Qt.UserRole) == row:
                 continue
+            changed = True
             item.setText(row.signal)
             item.setData(Qt.UserRole, row)
             label = f"{row.signal}  ·  {row.source}  ·  {row.unit}"
@@ -147,3 +149,7 @@ class HeatmapSelectionPreview(SelectionScrollMixin, QListWidget):
             item.setToolTip(f"{label}\n{row.source_tooltip}")
         self._fit_rows()
         self.setVisible(bool(rows))
+        if changed and rows:
+            # QListView may defer dataChanged until its next layout. Include
+            # the channel names in the same update as the new View title.
+            self.viewport().update()

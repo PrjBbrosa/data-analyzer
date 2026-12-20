@@ -139,3 +139,41 @@ def test_section_entry_coalesces_progress_repaints(window, monkeypatch):
     updates.clear()
     window._plot_time_preserving_xlim()
     assert updates
+
+
+@pytest.mark.parametrize("target", ["time", "fft"])
+def test_deferred_section_commits_controls_with_chart(window, qapp, target):
+    """A queued paint must not publish new controls over the old chart."""
+    window.show()
+    window.toolbar._set_mode("fft_time")
+    qapp.processEvents()
+    stack = window.chart_stack
+    region = (window.navigator, stack.stack, window.inspector)
+    assert all(widget.updatesEnabled() for widget in region)
+    window.toolbar._set_mode(target)
+    assert stack.section_display.pending
+    assert window.toolbar.updatesEnabled()
+    assert all(not widget.updatesEnabled() for widget in region)
+    assert stack.page_transition().image_bytes() == 0
+    qapp.processEvents()
+    assert not stack.section_display.pending
+    assert all(widget.updatesEnabled() for widget in region)
+
+
+def test_deferred_redirect_preserves_external_panel_hold(window, qapp):
+    window.show()
+    window.toolbar._set_mode("order")
+    qapp.processEvents()
+    window.inspector.setUpdatesEnabled(False)
+    try:
+        window.toolbar._set_mode("fft")
+        assert not window.navigator.updatesEnabled()
+        window.toolbar._set_mode("time")
+        assert not window.navigator.updatesEnabled()
+        window.toolbar._set_mode("fft_time")
+        qapp.processEvents()
+        assert window.navigator.updatesEnabled()
+        assert not window.inspector.updatesEnabled()
+        assert not window.chart_stack.section_display.pending
+    finally:
+        window.inspector.setUpdatesEnabled(True)

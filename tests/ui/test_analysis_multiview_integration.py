@@ -3480,7 +3480,7 @@ def _seed_heatmap_cache(win, section):
 
 @pytest.mark.parametrize("section", ["order", "fft_time"])
 def test_unchanged_heatmap_section_entry_does_not_redraw(two_file_win, section):
-    """Same result and display inputs keep the picture; facts and the handshake still run."""
+    """Same result and display inputs keep the picture; facts sync without arming a fade."""
     win = two_file_win
     win.toolbar._set_mode(section)
     _seed_active_analysis_attachments(win)
@@ -3491,7 +3491,7 @@ def test_unchanged_heatmap_section_entry_does_not_redraw(two_file_win, section):
     ready = []
     candidates = []
     real_facts = win._sync_section_effective_facts
-    real_ready = win._request_analysis_page_transition_ready
+    real_ready = win.chart_stack.request_page_transition_target_for
     real_candidates = win._refresh_analysis_candidates
 
     def wrapped_facts(*args, **kwargs):
@@ -3507,14 +3507,14 @@ def test_unchanged_heatmap_section_entry_does_not_redraw(two_file_win, section):
         return real_candidates(*args, **kwargs)
 
     win._sync_section_effective_facts = wrapped_facts
-    win._request_analysis_page_transition_ready = wrapped_ready
+    win.chart_stack.request_page_transition_target_for = wrapped_ready
     win._refresh_analysis_candidates = wrapped_candidates
 
     win._on_analysis_view_switched(section, win.analysis_managers[section].active)
     assert len(plots) == 1
     assert canvas.has_result()
     assert facts == [section]
-    assert ready == [1]
+    assert ready == []
     assert section in candidates
 
     plots.clear()
@@ -3525,7 +3525,7 @@ def test_unchanged_heatmap_section_entry_does_not_redraw(two_file_win, section):
     assert plots == []
     assert canvas.has_result()
     assert facts == [section]
-    assert ready == [1]
+    assert ready == []
     assert section in candidates
 
     state.panes[0].chart_appearances = {"heatmap": {"cmap": "plasma"}}

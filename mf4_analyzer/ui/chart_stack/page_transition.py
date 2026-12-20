@@ -27,8 +27,8 @@ from ...ui_kit.motion import (
 )
 
 
-# Production user-navigation admission. Split, programmatic restore, and
-# uncomputed cache-miss targets stay on the direct-terminal path.
+# Sections supported by explicit compositor requests. MainWindow navigation
+# does not use a screenshot overlay, irrespective of the motion policy.
 PAGE_TRANSITION_ENABLED_SECTIONS = ("time", "fft", "fft_time", "frf", "order")
 
 _LOG = logging.getLogger(__name__)
