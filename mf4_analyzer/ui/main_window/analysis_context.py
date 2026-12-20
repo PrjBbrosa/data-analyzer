@@ -31,12 +31,14 @@ override one step -- ``tests/ui/test_task4_cache_invalidation.py`` builds a
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from ... import db_reference
 from ...heatmap_color_policy import HeatmapColorPolicyError
 from ..heatmap_color_coordinator import HeatmapColorCoordinator
+from ..analysis_view_state import AnalysisViewState
 from .analysis_comparison import AnalysisComparisonDisplay
 from .analysis_time_range import (
     AnalysisTimeRangeController,
@@ -73,6 +75,15 @@ def _report_committed_preset_rejection(context, section, canvas, error) -> None:
     show = getattr(status, "showMessage", None)
     if callable(show):
         show("色阶范围无效，请设置有限数值且下限小于上限")
+
+
+@dataclass
+class PendingAnalysisViews:
+    """New tabs share one queued activation, but each owns its inheritance."""
+
+    origin: AnalysisViewState
+    target: AnalysisViewState | None = None
+    created: list[tuple[AnalysisViewState, tuple, str]] = field(default_factory=list)
 
 
 class AnalysisContext:
@@ -112,6 +123,7 @@ class AnalysisContext:
         self._analysis_managers = analysis_managers
         self._db_reference_store = db_reference_store
         self._files_provider = files_provider
+        self.pending_new_views: dict[str, PendingAnalysisViews] = {}
         self.time_range = AnalysisTimeRangeController(
             bounds_provider=self._source_bounds_from_files,
             enabled_range_provider=self._raw_pane_time_range,

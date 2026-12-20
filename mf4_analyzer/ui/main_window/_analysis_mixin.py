@@ -59,7 +59,7 @@ from ..compute_feedback import summarize_compute
 from ..analysis_result_state import mark_pending
 from ..analysis_view_state import pane_has_frf_pair
 from .analysis_comparison import AnalysisViewTarget
-from .analysis_context import AnalysisContext
+from .analysis_context import AnalysisContext, PendingAnalysisViews
 from .fft_reveal import FftReveal, fft_display_signature
 from .analysis_time_range import (
     common_range,
@@ -360,7 +360,19 @@ class AnalysisMixin:
 
     def _on_analysis_switch(self, section, idx):
         mgr = self.analysis_managers[section]
-        if not 0 <= idx < len(mgr.views) or idx == mgr.active:
+        if not 0 <= idx < len(mgr.views):
+            return
+        pending = self._analysis_context.pending_new_views.get(section)
+        if pending is not None:
+            # Even reselecting the current tab supersedes a queued activation.
+            # A new tab still needs to leave the native pointer-release event.
+            selected = mgr.get(idx)
+            if any(state is selected for state, _, _ in pending.created):
+                pending.origin = mgr.get(mgr.active)
+                pending.target = selected
+                return
+            pending.target = None
+        if idx == mgr.active:
             return
         self._capture_active_analysis_view(section)
         source = mgr.get(mgr.active)
@@ -451,17 +463,18 @@ class AnalysisMixin:
         if idx < 0:
             return
         if defer_activation:
-            view_id = manager.get(idx).view_id
-            QTimer.singleShot(
-                0,
-                partial(
+            queued = self._analysis_context.pending_new_views
+            if section not in queued:
+                queued[section] = PendingAnalysisViews(manager.get(manager.active))
+                QTimer.singleShot(0, partial(
                     self._activate_new_analysis_view_after_pointer_release,
-                    section,
-                    view_id,
-                    tuple(template_fids),
-                    template_name,
-                ),
-            )
+                    section, queued[section],
+                ))
+            pending = queued[section]
+            pending.origin = manager.get(manager.active)
+            pending.target = manager.get(idx)
+            sources = tuple((fid, self.files[fid]) for fid in template_fids if fid in self.files)
+            pending.created.append((pending.target, sources, template_name))
             return
         if inherit and template_fids:
             added = self._attach_files_to_active_analysis_view(
@@ -473,33 +486,39 @@ class AnalysisMixin:
                     "success",
                 )
 
-    def _activate_new_analysis_view_after_pointer_release(
-        self, section, view_id, template_fids, template_name,
-    ):
-        """Finish a frozen-Windows analysis-View action after pointer release."""
-        manager = self.analysis_managers.get(section)
-        if manager is None:
+    def _activate_new_analysis_view_after_pointer_release(self, section, pending):
+        """Consume only this session's request and re-locate each live object."""
+        from PyQt5 import sip
+
+        queued = self._analysis_context.pending_new_views
+        if queued.get(section) is not pending:
             return
-        idx = next(
-            (
-                index
-                for index, state in enumerate(manager.views)
-                if state.view_id == view_id
-            ),
-            None,
-        )
-        if idx is None:
+        del queued[section]
+        if sip.isdeleted(self) or self._project_dirty.close_teardown_started:
             return
-        manager.set_active(idx)
-        if template_fids:
-            added = self._attach_files_to_active_analysis_view(
-                section, template_fids
-            )
-            if added:
-                self.toast(
-                    f"已继承 {len(added)} 个文件 · 来自 {template_name}",
-                    "success",
+        manager = self.analysis_managers[section]
+        target = pending.target if manager.get(manager.active) is pending.origin else None
+        selected = None
+        for state, sources, name in pending.created:
+            idx = manager._index_of_state(state)
+            if idx < 0:
+                continue
+            fids = [fid for fid, source in sources if self.files.get(fid) is source]
+            if state is target:
+                selected = idx, fids, name
+            else:
+                # Skipped tabs inherit silently, without touching the controls.
+                state.attached_file_ids.extend(
+                    fid for fid in fids if fid not in state.attached_file_ids
                 )
+        if selected is None:
+            return
+        idx, fids, name = selected
+        manager.set_active(idx)
+        if fids and self._analysis_state_for_dispatch(section) is target:
+            added = self._attach_files_to_active_analysis_view(section, fids)
+            if added and self.chart_stack.current_mode() == section:
+                self.toast(f"已继承 {len(added)} 个文件 · 来自 {name}", "success")
 
     def _on_analysis_delete(self, section, idx):
         self._capture_active_analysis_view(section)
@@ -4211,6 +4230,7 @@ class AnalysisMixin:
 
     def _end_analysis_session(self):
         """Retire UI owners before cancelling jobs, which can settle synchronously."""
+        self._analysis_context.pending_new_views.clear()
         self._heatmap_multi.end_session()
         jobs = self._analysis_jobs
         sections = ("fft_time", "order", "frf")
