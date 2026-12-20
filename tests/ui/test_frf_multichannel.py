@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import replace
 from threading import Event
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -350,6 +351,112 @@ def pause_frf(monkeypatch):
 
     yield pause
     release.set()
+
+
+@pytest.mark.parametrize("outputs, pause_at", [(GROUP[:1], 1), (GROUP, 1), (GROUP, 2)])
+def test_repeat_click_keeps_inflight_request_and_latest_display(
+    frf_win, qtbot, pause_frf, outputs, pause_at,
+):
+    win, state = frf_win
+    pane = _select_group(win, state, outputs)
+    started, release = pause_frf(pause_at)
+    ctx = win.inspector.frf_ctx
+    jobs = win._analysis_jobs
+    coordinator = win._frf_coordinator
+    with patch.object(jobs, "submit_batch", wraps=jobs.submit_batch) as submit, \
+            patch.object(jobs, "cancel_batch", wraps=jobs.cancel_batch) as cancel, \
+            patch.object(win, "_frf_prepare_pair_samples", wraps=win._frf_prepare_pair_samples) as read:
+        try:
+            ctx.btn_compute.click()
+            qtbot.waitUntil(started.is_set)
+            group = coordinator.group_for(state.view_id, 0)
+            revision = pane.request_revision
+            reads = read.call_count
+            ctx.btn_compute.click()
+            scale = ctx.combo_magnitude_scale
+            scale.setCurrentIndex(1 - scale.currentIndex())
+            ctx.btn_compute.click()
+            assert submit.call_count == 1 and not submit.call_args.kwargs["replace"]
+            assert cancel.call_count == 0 and read.call_count == reads
+            assert coordinator.group_for(state.view_id, 0) is group
+            assert pane.request_revision == revision
+            assert jobs.progress_token("frf") is group
+            assert group.run.settled_count == pause_at - 1
+        finally:
+            release.set()
+            _wait_idle(win, qtbot)
+    assert pane.result_binding.request.revision == revision
+    assert len(pane.result_binding.keys) == len(outputs)
+    assert not pane.result_binding.stale
+    assert win.chart_stack.page_frf.pane_canvas(0).matches_display(ctx.display_params())
+    ctx.btn_compute.click()
+    assert pane.request_revision == revision + 1
+    assert coordinator.group_for(state.view_id, 0) is not group
+
+
+def test_queued_repeat_is_local_to_its_pane(frf_win, qtbot, pause_frf):
+    win, state = frf_win
+    win._on_analysis_split("frf", True)
+    first = _select_group(win, state, GROUP)
+    started, release = pause_frf(1)
+    try:
+        assert win.do_frf()
+        qtbot.waitUntil(started.is_set)
+        owner = win._analysis_jobs.progress_token("frf")
+        win.chart_stack.page_frf.set_focused_index(1)
+        second = state.panes[1]
+        second.input_source = H_IN
+        second.set_output_sources(list(GROUP))
+        win._apply_frf_sources(state, pane_idx=1)
+        assert win.do_frf()
+        queued = win._frf_coordinator.group_for(state.view_id, 1)
+        assert not win.do_frf()
+        assert win._analysis_jobs.progress_token("frf") is owner
+        assert win._frf_coordinator.group_for(state.view_id, 1) is queued
+        assert win._analysis_jobs.outstanding("frf") == 2 * len(GROUP)
+    finally:
+        release.set()
+        _wait_idle(win, qtbot)
+    assert first.result_binding.keys == second.result_binding.keys
+
+
+@pytest.mark.parametrize("change", ["force", "edit_back", "new_data", "order", "cancel", "partial_failure"])
+def test_changed_or_retired_request_is_not_merged(frf_win, qtbot, pause_frf, change):
+    win, state = frf_win
+    outputs = (H_2F, SHORT) if change == "partial_failure" else GROUP
+    pane = _select_group(win, state, outputs)
+    started, release = pause_frf(1)
+    coordinator = win._frf_coordinator
+    try:
+        assert win.do_frf()
+        qtbot.waitUntil(started.is_set)
+        previous = coordinator.group_for(state.view_id, 0)
+        if change == "edit_back":
+            field = win.inspector.frf_ctx.spin_t_win
+            initial = field.value()
+            field.setValue(initial / 2)
+            field.setValue(initial)
+        elif change == "new_data":
+            case = fx.frf_broadband_case()
+            fx.register_series_file(win, "hammer", [case.input, *case.outputs.values()])
+        elif change == "order":
+            outputs = GROUP[::-1]
+            _select_group(win, state, outputs)
+        elif change == "cancel":
+            assert coordinator.cancel_group(state.view_id, 0) == len(GROUP)
+        elif change == "partial_failure":
+            assert _status(win, state)[SHORT][0] == "failed"
+        assert win.do_frf(force=change == "force")
+        current = coordinator.group_for(state.view_id, 0)
+        assert current.generation > previous.generation
+        assert not previous.current
+    finally:
+        release.set()
+        _wait_idle(win, qtbot)
+    assert not pane.result_binding.stale
+    assert pane.result_binding.request.revision == pane.request_revision
+    assert pane.result_binding.keys == current.successful_keys()
+    assert pane.result_binding.request.output_sources == outputs
 
 
 def test_progress_cancel_keeps_successes_and_retries_only_unfinished(frf_win, qtbot, pause_frf):

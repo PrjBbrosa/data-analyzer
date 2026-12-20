@@ -303,6 +303,23 @@ class FrfCoordinator(QObject):
                 return group
         return None
 
+    def pending_request(self, view_id, pane_idx) -> Mapping | None:
+        """A still-bindable context sharing the whole pane's request snapshot.
+
+        The progress owner can be a different pane. A partially failed group
+        must still allow an explicit retry of the failed outputs.
+        """
+        group = self.group_for(view_id, pane_idx)
+        if group is None or not group.current or group.run.is_complete:
+            return None
+        if any(group.run.outcome(pair) not in (None, HIT, COMPUTED) for pair in group.pairs):
+            return None
+        for job_id in group.job_ids.values():
+            ctx = self._pending.get(job_id)
+            if ctx is not None:
+                return ctx
+        return None
+
     def cancel_group(self, view_id: str, pane_idx: int) -> int:
         """Cancel the pane's current group only; finished pairs are kept."""
         group = self.group_for(view_id, pane_idx)

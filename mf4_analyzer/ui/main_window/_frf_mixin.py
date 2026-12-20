@@ -29,6 +29,7 @@ from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ..analysis_view_state import pane_has_frf_pair
 from ..frf_overlay_model import FrfPairEntry, frf_pair_color
 from .frf_coordinator import frf_compute_cache_params
+from .reveal_source import source_facts
 from .ultraview_coordinator import notify_ultraview_plot
 
 
@@ -1450,6 +1451,38 @@ class FrfMixin:
                 })
         return candidates
 
+    def _frf_source_versions(self, pane):
+        """Freeze only verifiable metadata, never the arrays behind the job."""
+        if not pane_has_frf_pair(pane):
+            return None
+        versions = []
+        for fid, channel in (pane.input_source, *pane.output_sources):
+            fd = self.files.get(fid)
+            stamp = source_facts(fd, channel)
+            if stamp is None:
+                return None
+            versions.append((stamp, fd._time_source, (fd.channel_units or {}).get(channel)))
+        return tuple(versions)
+
+    def _frf_request_in_flight(self, state, pane_idx, pane, versions):
+        context = self._frf_coordinator.pending_request(state.view_id, pane_idx)
+        if versions is None or context is None:
+            return False
+        request = context.get("request_snapshot")
+        # With the same source clocks, requested range and alignment policy,
+        # every pair keeps its prepared Fs and effective range. Rebuilding the
+        # keys from scratch would allocate full-size time masks on every click.
+        return (
+            context.get("request_pane") is pane
+            and context.get("source_versions") == versions
+            and context["request_view"]() is state
+            and request is not None and request.revision == pane.request_revision
+            and request.input_source == pane.input_source
+            and request.output_sources == tuple(pane.output_sources)
+            and request.time_range == pane.time_range
+            and frf_compute_cache_params(request.params) == frf_compute_cache_params(state.params)
+        )
+
     def do_frf(self, force=False):
         if not self._offer_analysis_time_range_before_compute("frf"):
             return False
@@ -1468,6 +1501,9 @@ class FrfMixin:
                 self.inspector.frf_ctx.set_validation_message(refusal)
                 self.statusBar.showMessage(f"频响未提交：{refusal}")
                 return False
+        versions = self._frf_source_versions(pane)
+        if not force and self._frf_request_in_flight(state, pane_idx, pane, versions):
+            return False
         # A retry supersedes the accepted request even when preflight fails
         # or the service suppresses terminal callbacks after cancellation.
         # Keep the coordinator's cross-pane queue/replacement policy intact.
@@ -1480,6 +1516,8 @@ class FrfMixin:
             candidates = self._frf_group_candidates(
                 state, pane_idx, force=force, units_confirmed=units_confirmed,
             )
+            for candidate in candidates:
+                candidate.update(request_view=ref(state), source_versions=versions)
             self.inspector.frf_ctx.set_validation_message("")
             self._cancel_frf_page_transition_cover(state.view_id)
             canvas = self._dispatch_canvas("frf", state, pane_idx)
@@ -1496,6 +1534,7 @@ class FrfMixin:
                 "preflight_error": issue,
             })
             return False
+        candidate.update(request_view=ref(state), source_versions=versions)
         self.inspector.frf_ctx.set_validation_message("")
         self._cancel_frf_page_transition_cover(state.view_id)
         canvas = self._dispatch_canvas("frf", state, pane_idx)
