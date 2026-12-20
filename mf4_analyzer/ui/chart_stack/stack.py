@@ -214,6 +214,9 @@ class ChartStack(QWidget):
         # QWidget (not QFrame): analysisCompareRow is a QWidget, and QFrame +
         # QSS border-top insets contentsRect by frameWidth (1px), which pushed
         # the TimeDomain hairline/content 1px off the analysis sections.
+        # Let the stacked page hide the dock and its rail together. Explicitly
+        # hiding them on departure would give the returning canvas their height
+        # until the rail is shown again, triggering a second resize settle.
         self._time_bottom_dock = QWidget(self._time_page)
         self._time_bottom_dock.setObjectName("timeViewBottomDock")
         # Same chrome contract as AnalysisSectionPage's #analysisCompareRow:
@@ -1483,7 +1486,6 @@ class ChartStack(QWidget):
 
         existing = getattr(self, '_view_tabbar', None)
         if existing is not None:
-            existing.setVisible(self.current_mode() == 'time')
             return existing
 
         dock = self._time_bottom_dock
@@ -1521,7 +1523,6 @@ class ChartStack(QWidget):
         self._ultraview_rail_fitter = UltraViewRailFitter(
             host=host, tabbar=bar, entry=entry, extra_widgets=(),
         )
-        bar.setVisible(self.current_mode() == 'time')
         bar.add_to_ultraview_requested.connect(self.add_to_ultraview_requested.emit)
         self._wire_ultraview_entry(entry)
         return bar
@@ -1591,10 +1592,6 @@ class ChartStack(QWidget):
             if hold_updates:
                 self.stack.setUpdatesEnabled(True)
         self.stats_strip.setVisible(_STATS_STRIP_ENABLED and mode == 'time')
-        bar = getattr(self, '_view_tabbar', None)
-        if bar is not None:
-            bar.setVisible(mode == 'time')
-        self._time_bottom_dock.setVisible(mode == 'time')
         if target is not None and target.section == mode:
             self._constrain_page_transition_overlay_to_plot_surface()
         self.mode_changed.emit(mode)

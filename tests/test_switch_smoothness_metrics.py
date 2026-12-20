@@ -199,3 +199,82 @@ def test_direct_paint_requires_visible_bound_target_result_outside_captures():
     assert first_target_paint_ms(paints, 2, 3, 4) is None
     paints.append((20, 9, False, False, 'FFT', facts))
     assert first_target_paint_ms(paints, 2, 3, 4) == 29
+
+
+def test_time_returns_cover_all_four_sources_per_lap():
+    from scripts.probe_analysis_stability import SECTIONS, _switch_pairs
+
+    for _ in range(2):
+        assert list(_switch_pairs(NS(time_returns=True))) == [
+            (source, 'time') for source in SECTIONS if source != 'time'
+        ]
+
+
+def test_time_return_reports_individual_gaps_and_actual_aa_rebuilds():
+    from scripts._time_return_probe import return_metrics
+
+    draw = dict(aa=True, draw_ms=5, paths=1, lines=0)
+    valid = dict(kind='screen', direct=True, plotted=True, view_object=10,
+                 generation=4, canvas_id=8, curves=[draw, draw])
+    excluded = [dict(valid, **{k: v}, end_ms=1) for k, v in (
+        ('kind', 'preview'), ('kind', 'screenshot'), ('kind', 'transition'),
+        ('plotted', False), ('direct', False), ('view_object', 11),
+        ('canvas_id', 12), ('generation', 5))]
+    records = excluded + [
+        dict(valid, end_ms=30, curves=[dict(draw, aa=False)]),
+        dict(valid, end_ms=540),
+        dict(valid, end_ms=1090),
+        dict(valid, end_ms=1150, curves=[]),  # cache hit
+    ]
+    ticks = [0, 35, 545, 585, 1100, 1155]
+    result = return_metrics(records, ticks, canvas_id=8, view_object=10, generation=4)
+    assert result['max_gap_start_ms'] == 585
+    assert result['max_gap_end_ms'] == 1100
+    assert result['first_target_paint_end_ms'] == 30
+    assert result['aa_rebuilds'] == 2
+    assert return_metrics(excluded, ticks, canvas_id=8, view_object=10,
+                          generation=4)['first_target_paint_end_ms'] is None
+
+
+def test_time_return_probe_counts_subclass_paint_delegating_to_base_once():
+    from contextlib import ExitStack
+    from functools import partial
+    from scripts._time_return_probe import TimeReturnTrace
+
+    class Painter:
+        Antialiasing = 1
+
+        def testRenderHint(self, hint):
+            return True
+
+        def drawPath(self, path):
+            return path
+
+    class Curve:
+        xData = (0, 1, 2)
+        opts = dict(connect='finite', antialias=True)
+
+        def cacheMode(self):
+            return 2
+
+        def paint(self, painter):
+            painter.drawPath(1)
+            painter.drawPath(2)
+
+    class Subplot(Curve):
+        def paint(self, painter):
+            super().paint(painter)
+
+    original = Subplot.paint
+    with ExitStack() as scope:
+        trace = TimeReturnTrace.__new__(TimeReturnTrace)
+        trace.scope, trace.row, trace.paint, trace.curve, trace.start = scope, {}, dict(curves=[]), None, 0
+        for cls in (Curve, Subplot):
+            trace._patch(cls, "paint", trace._curve)
+        trace._patch(Painter, "drawPath", partial(trace._draw, "drawPath"))
+        Subplot().paint(Painter())
+        curve, = trace.paint['curves']
+        assert curve['renderer'] == 'Subplot'
+        assert curve['connect'] == 'finite'
+        assert curve['paths'] == 2 and curve['aa']
+    assert Subplot.paint is original

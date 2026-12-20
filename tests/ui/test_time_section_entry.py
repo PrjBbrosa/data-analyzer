@@ -3,6 +3,7 @@ from tests._helpers.import_tasks import wait_for_imports
 import numpy as np
 import pandas as pd
 import pytest
+from PyQt5.QtCore import QEvent, QObject
 
 from mf4_analyzer.ui.main_window import MainWindow
 
@@ -22,6 +23,96 @@ def window(qtbot, qapp, tmp_path):
     qapp.processEvents()
     yield win
     win._project_dirty.mark_saved()
+
+
+class _CanvasResizes(QObject):
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.sizes = []
+        canvas.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Resize:
+            self.sizes.append((event.oldSize(), event.size()))
+        return False
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_time_return_keeps_final_canvas_geometry(window, qapp, qtbot, split):
+    """Mount the time page without first giving its dock space to the plot."""
+    stack = window.chart_stack
+    window.resize(1450, 850)
+    window.show()
+    if split:
+        window.view_manager.new_view(activate=False)
+        window.view_manager.set_split(1)
+        stack.set_focused_card(stack._secondary_card)
+    qapp.processEvents()
+    canvases = [window.canvas_time]
+    if split:
+        canvases.append(stack.secondary_canvas())
+    qtbot.waitUntil(lambda: not any(c._resize_settle_timer.isActive() for c in canvases))
+    sizes = [c.size() for c in canvases]
+    assert all(c.isVisible() for c in canvases)
+    observers = [_CanvasResizes(c) for c in canvases]
+    for section in ("frf", "fft", "fft_time", "order"):
+        window.toolbar._set_mode(section)
+        qapp.processEvents()
+        assert not stack._time_bottom_dock.isVisible()
+        assert not window.view_tabbar.isVisible()
+        window.toolbar._set_mode("time")
+        qapp.processEvents()
+        assert stack._time_bottom_dock.isVisible()
+        assert window.view_tabbar.isVisible()
+        assert stack.focused_canvas() is canvases[-1]
+        assert [c.size() for c in canvases] == sizes
+        for observer in observers:
+            assert not observer.sizes, (section, observer.sizes)
+        assert not any(c._resize_settle_timer.isActive() for c in canvases)
+
+
+def test_time_dock_attached_while_away_tracks_real_layout_changes(qtbot, qapp):
+    from mf4_analyzer.ui.chart_stack import ChartStack
+    from mf4_analyzer.ui.view_state import ViewManager
+
+    stack = ChartStack()
+    qtbot.addWidget(stack)
+    stack.resize(1400, 700)
+    stack.show()
+    stack.set_mode("fft")
+    bar = stack.attach_view_tabbar(ViewManager())
+    assert not bar.isVisible()
+    stack.set_mode("time")
+    stack.enter_split()
+    qapp.processEvents()
+    assert bar.isVisible()
+    primary, peer = stack.canvas_time, stack.secondary_canvas()
+    height = primary.height()
+    stack.set_mode("fft")
+    stack.resize(stack.width(), stack.height() + 70)
+    rail = bar.parentWidget()
+    rail.setFixedHeight(rail.height() + 10)
+    stack.set_mode("time")
+    qapp.processEvents()
+    assert primary.height() == peer.height() == height + 60
+    left, right = primary.width(), peer.width()
+    stack._time_split.moveSplitter(stack._time_split.sizes()[0] + 50, 1)
+    assert primary.width() > left and peer.width() < right
+    assert all(c._resize_settle_timer.isActive() for c in (primary, peer))
+
+
+@pytest.mark.parametrize("hidden", ["_time_bottom_dock", "_view_tabbar"])
+def test_time_return_respects_explicitly_hidden_controls(window, qapp, hidden):
+    window.show()
+    control = getattr(window.chart_stack, hidden)
+    control.hide()
+    qapp.processEvents()
+    window.toolbar._set_mode("fft")
+    qapp.processEvents()
+    window.toolbar._set_mode("time")
+    qapp.processEvents()
+    assert control.isHidden()
+    assert window.canvas_time.isVisible()
 
 
 @pytest.mark.parametrize('section_entry', [False, True])

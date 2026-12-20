@@ -1,0 +1,245 @@
+"""Device-pixel parity for the Windows time subplot's local path painter."""
+import numpy as np
+import pytest
+from PyQt5.QtCore import QRectF, Qt
+from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QTransform
+from PyQt5.QtWidgets import QGraphicsItem
+
+from mf4_analyzer.ui.pg_canvas.canvas import TimeDomainCanvasPG
+from mf4_analyzer.ui.pg_canvas import time_tiled_aa as tiles
+import pyqtgraph as pg
+
+
+def _signal():
+    x = np.linspace(-1, 17, 1010)
+    y = np.sin(27 * x) + 0.05 * np.cos(67 * x)
+    # Long cross-band segment with a sharp turn exactly at its endpoint.
+    x[405:610] += np.linspace(0, 2, 205)
+    x[610:] += 2
+    x[402:405] = [x[400] + 0.02, x[400] + 0.021, x[400] + 0.022]
+    y[402:405] = [1.08, -1.08, 1.08]
+    x = np.delete(x, np.s_[435:604])
+    y = np.delete(y, np.s_[435:604])
+    return x, y
+
+
+def _render(dpr, partial, tiled, dark):
+    x, y = _signal()
+    image = (QPixmap(701, 278) if partial
+             else QImage(701, 278, QImage.Format_ARGB32_Premultiplied))
+    image.setDevicePixelRatio(dpr)
+    image.fill(QColor('#0b121b') if dark else Qt.transparent)
+    pen = pg.mkPen('#74affa' if dark else '#0350bf', width=1.5)
+    painter = QPainter(image)
+    try:
+        if partial:
+            painter.setClipRect(QRectF(11.5, 8.75, 280, 128), Qt.IntersectClip)
+        transform = (QTransform(42.25, 0, 0, -110.25, -79.75, 119.35) if partial
+                     else QTransform(36.1, 0, 0, -99.25, -0.2, 132.35))
+        painter.setWorldTransform(transform)
+        if tiled:
+            before = painter.worldTransform(), painter.clipBoundingRect(), painter.pen()
+            assert tiles.draw_tiled_path(painter, x, y, pen)
+            assert (painter.worldTransform(), painter.clipBoundingRect(), painter.pen()) == before
+        else:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(pen)
+            painter.drawPath(pg.functions.arrayToQPath(x, y, connect='finite' if partial else 'all'))
+    finally:
+        painter.end()
+    if isinstance(image, QPixmap):
+        image = image.toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied)
+    return image.constBits().asstring(image.sizeInBytes())
+
+
+@pytest.mark.parametrize('dpr', [1, 1.25, 1.5, 2])
+@pytest.mark.parametrize('partial,dark', [(False, False), (True, True)])
+def test_curve_matches_every_premultiplied_rgba_byte(qapp, dpr, partial, dark):
+    expected = _render(dpr, partial, False, dark)
+    got = _render(dpr, partial, True, dark)
+    assert np.count_nonzero(np.frombuffer(expected, 'u1') != np.frombuffer(got, 'u1')) == 0
+
+
+def test_only_windows_time_subplot_binds_local_curve(qtbot, monkeypatch):
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    x, y = _signal()
+    rows = [('a', True, x, y, '#0000ff', 'V', 'f0'),
+            ('b', True, x, y, '#ff0000', 'V', 'f0'),
+            ('filtered', True, x, y, '#ff0000', 'V', 'f0', {'companion_of': 'b'})]
+    for windows, mode in ((False, 'subplot'), (True, 'overlay'), (True, 'subplot')):
+        monkeypatch.setattr(tiles, '_WINDOWS', windows)
+        canvas.plot_channels(rows, mode=mode)
+        curve = canvas._channel_lines['a'][1].plot_data_item.curve
+        assert isinstance(curve, tiles.TimePlotCurveItem) == (windows and mode == 'subplot')
+        assert type(canvas._channel_lines['filtered'][1].plot_data_item.curve) is pg.PlotCurveItem
+
+
+def test_rejected_geometry_and_pens_do_not_write_partial_pixels(qapp):
+    x, y = _signal()
+    pen = pg.mkPen('#0050ff', width=1.5)
+    image = QImage(701, 278, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    try:
+        transform = QTransform(36.1, 0, 0, -99.25, -0.2, 132.35)
+        painter.setWorldTransform(transform)
+        for bad_x, bad_y in [
+            (x[:0], y[:0]), (x[:1], y[:1]), (x, y[:-1]), (x[::-1], y),
+            (x, np.sin(x)), (np.repeat(x, 2), np.repeat(y, 2)),
+            (np.arange(100_000.), np.arange(100_000.)),
+        ]:
+            assert not tiles.draw_tiled_path(painter, bad_x, bad_y, pen)
+        for data, value in [(x, np.nan), (y, np.inf), (x, x[-3]), (y, np.nan)]:
+            old = data[-2]
+            data[-2] = value
+            assert not tiles.draw_tiled_path(painter, x, y, pen)
+            data[-2] = old
+        for change in [
+            ('setCapStyle', Qt.FlatCap), ('setJoinStyle', Qt.MiterJoin),
+            ('setWidthF', 1.), ('setCosmetic', False), ('setStyle', Qt.DashLine),
+            ('setColor', QColor(50, 100, 150, 125)),
+        ]:
+            other = QPen(pen)
+            getattr(other, change[0])(change[1])
+            assert not tiles.draw_tiled_path(painter, x, y, other)
+        for tr in [QTransform(transform).rotate(0.1), QTransform(transform).scale(-1, 1),
+                   QTransform(transform).scale(1, 0), QTransform(transform).shear(0.1, 0)]:
+            painter.setWorldTransform(tr)
+            assert not tiles.draw_tiled_path(painter, x, y, pen)
+    finally:
+        painter.end()
+    assert image.constBits().asstring(image.sizeInBytes()) == bytes(image.sizeInBytes())
+
+
+def test_cache_repaint_on_live_canvas_and_grab_bypass(qtbot, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas.renderer import auto_preview_grab_scope
+
+    monkeypatch.setattr(tiles, '_WINDOWS', True)
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    canvas.resize(740, 500)
+    canvas.show()
+    qtbot.waitUntil(lambda: not canvas._resize_settle_timer.isActive())
+    x, y = _signal()
+    hits = []
+    draw = tiles.draw_tiled_path
+
+    def observe(*args):
+        result = draw(*args)
+        hits.append(result)
+        return result
+
+    monkeypatch.setattr(tiles, 'draw_tiled_path', observe)
+    canvas.plot_channels([('a', True, x, y, '#007cff', 'V', 'f0'),
+                          ('b', True, x, y, '#ff0000', 'V', 'f0')], mode='subplot')
+    canvas.settle_view_restore()
+    curve = canvas._channel_lines['a'][1].plot_data_item.curve
+    qtbot.waitUntil(lambda: canvas._quality.aa_on)
+    curve.update()
+    canvas._glw.viewport().update()
+    qtbot.waitUntil(lambda: any(hits))
+    assert curve.cacheMode() == QGraphicsItem.DeviceCoordinateCache
+    hits.clear()
+    curve.update()
+    assert not canvas.grab_pixmap().isNull()
+    with auto_preview_grab_scope():
+        curve.update()
+        assert not canvas.grab_pixmap().isNull()
+    assert not hits
+    curve.update()
+    canvas._glw.viewport().update()
+    qtbot.waitUntil(lambda: any(hits))
+    canvas.disable_interactive_quality()
+    assert curve.cacheMode() == QGraphicsItem.NoCache
+    hits.clear()
+    canvas._glw.viewport().repaint()
+    assert not hits
+
+
+def test_unsupported_curve_states_delegate_once(qtbot, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(tiles, '_WINDOWS', True)
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    x, y = _signal()
+    canvas.plot_channels([('a', True, x, y, '#0050ff', 'V', 'f0')], mode='subplot')
+    curve = canvas._channel_lines['a'][1].plot_data_item.curve
+    curve.opts['antialias'] = True
+    curve.setCacheMode(QGraphicsItem.DeviceCoordinateCache)
+    fallback = []
+    tiled = []
+    monkeypatch.setattr(pg.PlotCurveItem, 'paint', lambda *args: fallback.append(1))
+    monkeypatch.setattr(tiles, 'draw_tiled_path', lambda *args: tiled.append(1) or True)
+
+    def check():
+        curve.paint(None, None, None)
+        assert fallback == [1]
+        assert not tiled
+        fallback.clear()
+
+    for key, value in [
+        ('stepMode', 'left'), ('segmentedLineMode', 'on'), ('connect', 'pairs'),
+        ('connect', np.ones(len(x), dtype=bool)), ('antialias', False),
+        ('fillLevel', 0.), ('shadowPen', QPen()),
+    ]:
+        with monkeypatch.context() as mp:
+            mp.setitem(curve.opts, key, value)
+            check()
+    with monkeypatch.context() as mp:
+        mp.setattr(curve, '_exportOpts', {'antialias': True})
+        check()
+    with monkeypatch.context() as mp:
+        mp.setattr(canvas._dense_raster, 'entry_for', lambda key: object())
+        check()
+    canvas.set_cursor_x_axis_context(SimpleNamespace(mode='channel'))
+    check()
+    canvas.set_cursor_x_axis_context(None)
+    curve.paint(None, None, None)
+    assert tiled == [1] and not fallback
+
+
+def test_real_section_return_accelerates_the_refreshed_envelope(qtbot, tmp_path, monkeypatch):
+    from mf4_analyzer.ui.main_window import MainWindow
+    from scripts._switch_probe_inputs import make_csv
+    from tests._helpers.import_tasks import wait_for_imports
+
+    monkeypatch.setattr(tiles, '_WINDOWS', True)
+    path = tmp_path / 'return.csv'
+    make_csv(path, 20000, 3, 1000.)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.resize(1450, 850)
+    window.show()
+    try:
+        window.load_file(str(path))
+        wait_for_imports(window)
+        fid, = window.files
+        window.navigator.set_checked_channels([(fid, f'ch{i}') for i in range(3)])
+        window._ch_changed()
+        canvas = window.canvas_time
+        qtbot.waitUntil(lambda: canvas._quality.aa_on and not canvas._resize_settle_timer.isActive())
+        window.toolbar._set_mode('fft_time')
+        qtbot.waitUntil(lambda: window.chart_stack.current_mode() == 'fft_time')
+        # A warm blit is also legal. Request a cold cache to exercise the
+        # actual refreshed 'finite' connection on every platform.
+        canvas.disable_interactive_quality()
+        draw = tiles.draw_tiled_path
+        hits = set()
+
+        def observe(painter, x, y, pen):
+            result = draw(painter, x, y, pen)
+            if result:
+                hits.add(id(x))
+            return result
+
+        monkeypatch.setattr(tiles, 'draw_tiled_path', observe)
+        window.toolbar._set_mode('time')
+        qtbot.waitUntil(lambda: window._time_render.pending_section_view is None)
+        qtbot.waitUntil(lambda: canvas._quality.aa_on)
+        canvas._glw.viewport().update()
+        qtbot.waitUntil(lambda: len(hits) >= 2)
+        assert window.chart_stack.current_mode() == 'time'
+    finally:
+        window._project_dirty.mark_saved()

@@ -620,6 +620,14 @@ class QualityManager(_CanvasBackref):
             try:
                 enabled = bool(on and it not in covered)
                 it.opts["antialias"] = enabled
+                # ViewBox can refresh a just-shown plot before its first paint.
+                # PlotDataItem.updateItems copies its AA option onto the curve
+                # even for a range-only change. Keep both ends in sync without
+                # calling setData or disturbing the device cache.
+                if isinstance(it, pg.PlotCurveItem):
+                    owner = it.parentItem()
+                    if isinstance(owner, pg.PlotDataItem) and owner.curve is it:
+                        owner.opts["antialias"] = enabled
                 if not on or enabled:
                     n += 1
             except Exception:

@@ -8943,6 +8943,18 @@ class TestAutoIdleAA:
         assert n_off == len(curves)
         assert not any(c.opts.get("antialias") for c in curves)
 
+    def test_time_aa_survives_viewbox_prepaint_refresh(self, qapp):
+        """An unchanged page can reapply PlotDataItem options without a resize."""
+        canvas = self._plot(qapp)
+        items = [line.plot_data_item for _, line in canvas._channel_lines.values()]
+        assert items
+        for enabled in (True, False):
+            canvas._quality._set_curves_antialias(enabled)
+            for item in items:
+                # Same refresh as PlotDataItem.viewRangeChanged on first show.
+                item.updateItems(styleUpdate=False)
+                assert item.curve.opts["antialias"] is enabled
+
     def test_set_curves_antialias_does_not_call_setdata(self, qapp, monkeypatch):
         canvas = self._plot(qapp)
         _axis, line = next(iter(canvas._channel_lines.values()))

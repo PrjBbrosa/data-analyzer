@@ -57,6 +57,10 @@ _AUTO_PREVIEW_GRAB: ContextVar[bool] = ContextVar(
 )
 
 
+# Qt invokes cached items with widget=None on both screen and widget grabs.
+_TIME_CAPTURE = ContextVar("mf4_time_capture", default=False)
+
+
 @contextmanager
 def auto_preview_grab_scope():
     """Grab with the curves' current antialiasing instead of forcing it."""
@@ -1044,11 +1048,15 @@ class Renderer(_CanvasBackref):
         # and UltraView automatic previews are what-you-see-is-what-you-get
         # and do not re-enable AA.
         screen_aa = bool(auto_preview) or bool(_AUTO_PREVIEW_GRAB.get())
-        if affordable and not screen_aa:
-            with self._quality._curves_antialiased():
+        token = _TIME_CAPTURE.set(True)
+        try:
+            if affordable and not screen_aa:
+                with self._quality._curves_antialiased():
+                    pix = _grab_first_good()
+            else:
                 pix = _grab_first_good()
-        else:
-            pix = _grab_first_good()
+        finally:
+            _TIME_CAPTURE.reset(token)
         if pix is not None:
             return pix
         # Final fallback: a 1×1 transparent pixmap. Tests gate on

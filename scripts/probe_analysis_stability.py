@@ -9,9 +9,14 @@ certify what the display actually presented. Correlate native frames to the
 monotonic start and use scripts._switch_paint_metrics.handoff_metrics for pixels.
 Use --check-home in a separate run to click the destination Home button on
 the turn after the first eligible paint. It can change the viewport.
+Use --time-returns --results --points 20000 --fs 1000 for each analysis
+page returning to Time. Observe at least 2 s including queue callbacks and
+the deferred quality upgrade. Durations are inclusive. The callback delays
+are event-loop observations only, independent of physical input.
 """
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 import json
 from math import isfinite
 from pathlib import Path
@@ -122,9 +127,10 @@ def _prepare(window, args, directory):
 
 
 class Observe(QObject):
-    def __init__(self, window):
+    def __init__(self, window, trace=None):
         super().__init__(window)
         self.host = window
+        self.trace = trace
         self.counts = Counter()
         self.anchors = {}
         self.paints = []
@@ -148,7 +154,12 @@ class Observe(QObject):
         stack = self.host.chart_stack
         mode, canvas = self.viewports[viewport]
         display = stack.section_display
-        captured = self.capturing or _AUTO_PREVIEW_GRAB.get()
+        kind = self.trace.kind if self.trace is not None else "screen"
+        if self.capturing:
+            kind = "transition"
+        elif _AUTO_PREVIEW_GRAB.get():
+            kind = "preview"
+        captured = kind != "screen"
         plotted = canvas.has_plotted_result()
         manager = self.host.view_manager if mode == "time" else self.host.analysis_managers[mode]
         index = self.host._view_index_for_canvas(canvas) if mode == "time" else manager.active
@@ -161,7 +172,7 @@ class Observe(QObject):
         self.chart_paints.append(dict(
             time=perf_counter(), section=mode, canvas_id=id(canvas), generation=display.generation,
             view_object=id(view) if view is not None else None,
-            captured=captured, direct=direct, plotted=plotted, aa=canvas_aa_state(canvas),
+            kind=kind, captured=captured, direct=direct, plotted=plotted, aa=canvas_aa_state(canvas),
             geometry=viewport.geometry().getRect(),
         ))
         if self.check_home and direct and plotted:
@@ -249,10 +260,22 @@ def _identity(window, mode):
                 cached=[key in store for key in binding.keys] if binding else [])
 
 
-def _switches(window, args):
+def _switch_pairs(args):
+    if getattr(args, "time_returns", False):
+        return [(mode, "time") for mode in SECTIONS if mode != "time"]
+    if args.departures:
+        path = ["fft_time"]
+        for mode in SECTIONS[1:]:
+            path.extend((mode, "fft_time"))
+    else:
+        path = section_circuit(SECTIONS[:2] if args.pair else SECTIONS)
+    return list(zip(path, path[1:]))
+
+
+def _switches(window, args, trace=None):
     stack = window.chart_stack
     ctl = stack.page_transition()
-    observer = Observe(window)
+    observer = Observe(window, trace)
     ctx = window.inspector
     observer.watch_canvas("time", window.canvas_time)
 
@@ -283,12 +306,9 @@ def _switches(window, args):
         return frame
 
     ctl.capture_local_endpoint = timed
-    if args.departures:
-        path = ["fft_time"]
-        for mode in SECTIONS[1:]:
-            path.extend((mode, "fft_time"))
-    else:
-        path = section_circuit(SECTIONS[:2] if args.pair else SECTIONS)
+    if trace is not None:
+        trace.attach(observer)
+    pairs = _switch_pairs(args)
     ticks = []
     timer = QTimer(observer)
     timer.setTimerType(Qt.PreciseTimer)
@@ -297,11 +317,14 @@ def _switches(window, args):
         ticks.append(perf_counter())
 
     timer.timeout.connect(tick)
-    if stack.current_mode() != path[0]:
-        click(window, path[0])
+    if stack.current_mode() != pairs[0][0]:
+        click(window, pairs[0][0])
     wait(600)
-    for _ in range(args.reps):
-        for source, target in zip(path, path[1:]):
+    for lap in range(args.reps):
+        for source, target in pairs:
+            if trace is not None and stack.current_mode() != source:
+                click(window, source)
+                wait(600)
             observer.paints.clear()
             observer.chart_paints.clear()
             observer.home.clear()
@@ -317,22 +340,28 @@ def _switches(window, args):
             started.clear()
             observer.enabled = True
             timer.start(5)
-            start = perf_counter()
+            start = trace.begin(lap, _identity(window, source)) if trace is not None else perf_counter()
             ticks[:] = [start]
             click(window, target)
             sync = (perf_counter() - start) * 1000
-            wait(500)
+            if trace is None:
+                wait(500)
+            else:
+                wait(2000)
+                while not trace.settled() and perf_counter() - start < 8:
+                    wait(50)
             timer.stop()
             tick()
             gap = max(b - a for a, b in zip(ticks, ticks[1:])) * 1000
             observer.enabled = False
+            generation = stack.section_display.generation
+            details = trace.finish(ticks, generation) if trace is not None else {}
             canvas = (window.canvas_time if target == "time"
                       else window._analysis_page(target).pane_canvas(0))
             plotted = canvas.has_plotted_result()
             preview = target == "fft" and bool(canvas._time_curves)
             if plotted != args.results or (preview and not args.results):
                 raise RuntimeError(f"Unexpected content in {target}: {plotted=} {preview=}")
-            generation = stack.section_display.generation
             target_paints = [p for p in observer.chart_paints if p["direct"]
                              and p["plotted"] and p["generation"] == generation
                              and p["canvas_id"] == id(canvas)]
@@ -345,7 +374,7 @@ def _switches(window, args):
                        canvas_id=id(canvas), exposed=window.windowHandle().isExposed(),
                        first_target_paint_start_ms=first, chart_paints=list(observer.chart_paints),
                        home_triggered_ms=[(t - start) * 1000 for t in observer.home],
-                       paints=list(observer.paints), plotted=plotted, preview=preview)
+                       paints=list(observer.paints), plotted=plotted, preview=preview, **details)
 
 
 def main():
@@ -359,6 +388,7 @@ def main():
     routes = parser.add_mutually_exclusive_group()
     routes.add_argument("--pair", action="store_true")
     routes.add_argument("--departures", action="store_true")
+    routes.add_argument("--time-returns", action="store_true")
     parser.add_argument("--reps", default=1, type=int)
     parser.add_argument("--motion", choices=("light", "off", "reduced"), default="light")
     parser.add_argument("--check-home", action="store_true")
@@ -371,13 +401,19 @@ def main():
         parser.error("--points and --fs must be positive and finite")
     if args.check_home and (args.measure != "switch" or not args.results):
         parser.error("--check-home requires --results and --measure switch")
+    if args.time_returns and (args.measure != "switch" or not args.results):
+        parser.error("--time-returns requires --results and --measure switch")
     if args.input is not None and args.input.resolve() == args.out.resolve():
         parser.error("Output would overwrite the input data")
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as scope:
         directory = Path(tmp)
         app = _app(directory)
         from mf4_analyzer.ui.main_window import MainWindow
         from mf4_analyzer.ui_kit.motion import POLICY_LIGHT, POLICY_OFF, POLICY_REDUCED
+        trace = None
+        if args.time_returns:
+            from scripts._time_return_probe import TimeReturnTrace
+            trace = TimeReturnTrace(scope)
         window = MainWindow()
         window.chart_stack.set_page_transition_motion_policy(
             {"light": POLICY_LIGHT, "off": POLICY_OFF, "reduced": POLICY_REDUCED}[args.motion])
@@ -387,11 +423,12 @@ def main():
             wait(400)
             window.navigator.parentWidget().setSizes([345, 801, 288])
             _prepare(window, args, directory)
-            rows = (_switches(window, args) if args.measure == "switch"
+            rows = (_switches(window, args, trace) if args.measure == "switch"
                     else _idle(window, args.measure == "rail"))
             report = dict(platform=app.platformName(), dpr=window.devicePixelRatioF(),
                           size=[window.width(), window.height()],
                           measure=args.measure, motion=args.motion, check_home=args.check_home,
+                          time_returns=args.time_returns,
                           synthetic=dict(points=args.points, fs=args.fs) if args.results else None,
                           rows=list(rows))
         finally:
