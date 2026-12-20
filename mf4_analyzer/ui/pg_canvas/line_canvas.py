@@ -110,7 +110,9 @@ from .spectrum_display import (
     build_spectrum_trace_cache,
     plan_spectrum_display,
 )
+from .remark_scene import position_remark, settle_remarks
 from .remarks import (
+    quiet_capture,
     RemarkArtist,
     RemarkInteraction,
     RemarkPoint,
@@ -1588,6 +1590,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 return
             self._section_reveal_waiting = False
         if self._aa_on:
+            if self._remarks and not self._idle_activity.is_busy():
+                settle_remarks(self, self._remarks)
             self._stop_aa_idle_timer()
             self._stop_discrete_aa_timer()
             return
@@ -1605,6 +1609,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 self._snap_time_axes_to_grid()
             except Exception:
                 pass
+        settle_remarks(self, self._remarks)
         signature = self._spectrum_view_signature()
         if self._aa_latch.blocked(signature):
             # This geometry already paid its one bad AA frame. The prediction
@@ -2235,6 +2240,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     # empty hint (source/params selected, result cache not ready)
     # ------------------------------------------------------------------
     def refresh_theme(self):
+        self._curve_hover.cancel()
         self._fft_picture = None
         self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
         for plot in (self._plot_amp, self._plot_time):
@@ -2703,6 +2709,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def resizeEvent(self, event):
         self._cancel_presentation_paint_ack()
         super().resizeEvent(event)
+        if self._remarks:
+            self.schedule_idle_quality()
         self._position_collapse_ctrl()
         self._refresh_bottom_x_ticks()
 
@@ -5128,7 +5136,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def _project_remarks(self) -> None:
         self._drop_remark_projection()
         for item in list(self._remark_intent.items):
+            before = len(self._remarks)
             self._restore_one_remark(item)
+            if len(self._remarks) > before:
+                self._remarks[-1]["_intent"] = item
 
     def _restore_one_remark(self, item) -> None:
         if not isinstance(item, dict):
@@ -5273,9 +5284,12 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         unit_y: str = "", plot=None, source=None, panel=None,
         display_x=None, display_y=None,
         label_dx=None, label_dy=None, record_intent: bool = True,
-        bump: bool = True,
+        bump: bool = True, placement=None,
     ) -> None:
+        entry = self._entry_for_source(source) if panel == "amp" else None
+        name = (entry.get("label") if entry else None) or (source[1] if source else "")
         point = RemarkPoint(
+            name=str(name),
             vb=vb,
             x=float(x),
             y=float(y),
@@ -5294,6 +5308,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if source is not None:
             remark['source'] = source
         self._remarks.append(remark)
+        remark["text"].delete_requested.connect(partial(self._remove_remark, remark))
+        position_remark(self, remark, placement)
         if record_intent:
             self._remark_intent.record(remark, panel=panel)
         if bump:
@@ -5556,6 +5572,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         return viewport_pos_to_scene(self._glw, viewport_pos)
 
     def _add_remark_at_viewport_pos(self, viewport_pos) -> None:
+        from .hover_sampling import commit_sample, pick_sample
+
+        sample = pick_sample(self, viewport_pos, fft=True, radius=7.)
+        if sample is not None and commit_sample(self, sample, fft=True):
+            return
         scene_pos = self._viewport_pos_to_scene(viewport_pos)
         if scene_pos is None:
             return
@@ -5763,7 +5784,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self.layout_geometry_changed.emit()
 
     def _on_click(self, ev) -> None:
-        if self._remark_enabled:
+        if self._curve_hover.scene_click(ev) or self._remark_enabled:
             return
         scene_pos = ev.scenePos()
         # Spectrum (amp) row.
@@ -5816,7 +5837,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             self._activate_graphics_layout()
             self._glw.viewport().repaint()
             self._enable_idle_quality()
-        with self._plot_amp.legend.capture():
+        with quiet_capture(), self._plot_amp.legend.capture():
             base = self._glw.grab()
         if base.isNull() or base.width() <= 0 or base.height() <= 0:
             fallback = QPixmap(1, 1)

@@ -14,7 +14,7 @@ from mf4_analyzer.ui.pg_canvas.remarks import (
 )
 
 
-def test_format_remark_label_uses_xyz_with_units_and_y_color(qapp):
+def test_heatmap_keeps_xyz_but_plain_labels_use_quiet_values(qapp):
     point = RemarkPoint(
         vb=None,
         x=1.25,
@@ -26,11 +26,15 @@ def test_format_remark_label_uses_xyz_with_units_and_y_color(qapp):
         unit_z="dB",
     )
 
-    html = format_remark_label(point).lower()
+    html = format_remark_label(point, heatmap=True).lower()
+    assert "x=<b>1.25 s" in html
+    assert "y=<b>42.5 hz" in html
+    assert "z=<b>-18.75 db" in html
+    html = format_remark_label(point, heatmap=False).lower()
 
-    assert "x=1.25 s" in html
-    assert "y=42.5 hz" in html
-    assert "z=-18.75 db" in html
+    assert "x=" not in html and "y=" not in html
+    assert html.index("42.5") < html.index("1.25 s")
+    assert "−18.75 db" in html
     assert "#00b894" in html
 
 
@@ -41,20 +45,46 @@ def test_remark_artist_creates_dot_leader_movable_text(qapp):
         vb=plot.vb,
         x=1.0,
         y=2.0,
-        color="#dc2626",
+        color="#2563eb",
         unit_x="s",
         unit_y="",
     )
 
     remark = RemarkArtist().add(point)
 
-    assert remark["dot"].opts["brush"].color().name() == "#dc2626"
-    assert remark["leader"].opts["pen"].style() == Qt.DashLine
+    assert remark["dot"].opts["brush"].color().name() == "#2563eb"
+    assert remark["leader"].opts["pen"].style() == Qt.SolidLine
     assert remark["text"].flags() & remark["text"].ItemIsMovable
     assert remark["label"] is remark["text"]
     assert remark["data_x"] == 1.0
     assert remark["data_y"] == 2.0
     widget.deleteLater()
+
+
+def test_automatic_label_tracks_anchor_without_user_edit(qapp, qtbot):
+    from mf4_analyzer.ui.pg_canvas.remarks import remark_label_offset
+    widget = pg.GraphicsLayoutWidget()
+    qtbot.addWidget(widget)
+    plot = widget.addPlot()
+    widget.show()
+    qapp.processEvents()
+    events = []
+    artist = RemarkArtist(lambda: events.append(True))
+    item = artist.add(RemarkPoint(plot.vb, 0.5, 0.5, name="signal 1"))
+    label = item["text"]
+    assert "signal 1" in label.toolTip()
+    ax, ay = artist.anchor(item)
+    artist.move_label(item, ax + 40, ay, False)
+    assert item["leader"].isVisible()
+    assert not item["manual"] and remark_label_offset(item) is None
+    plot.vb.setXRange(0, 2, padding=0)
+    artist.follow_anchor(item)
+    pos = label.sceneBoundingRect().topLeft()
+    assert pos.x() - artist.anchor(item)[0] == pytest.approx(40)
+    assert not events
+    label.setPos(label.pos() + QPointF(.01, 0))
+    assert item["manual"] and remark_label_offset(item) is not None
+    assert events == [True]
 
 
 # ---------------------------------------------------------------------------
@@ -250,3 +280,137 @@ def test_unmappable_position_misses_without_raising(hit_canvas):
     _place_remark(canvas, vb, 1.0, 4.0)
 
     assert canvas._remark_item_at_viewport_pos(object()) is None
+
+
+def test_quiet_label_capture_and_delete_button(qtbot, qapp):
+    from PyQt5.QtTest import QTest
+    from mf4_analyzer.ui.pg_canvas.remarks import quiet_capture
+
+    view = pg.GraphicsLayoutWidget()
+    qtbot.addWidget(view)
+    view.resize(480, 300)
+    plot = view.addPlot()
+    view.show()
+    qapp.processEvents()
+    artist = RemarkArtist()
+    mark = artist.add(RemarkPoint(plot.vb, .5, .5, name="转向扭矩"))
+    text = mark["text"]
+    text.enable_delete()
+    removed = []
+    text.delete_requested.connect(lambda: removed.append(1))
+    ax, ay = artist.anchor(mark)
+    artist.move_label(mark, ax + 40, ay - 50)
+    qapp.processEvents()
+    viewport = view.viewport()
+    quiet = viewport.grab().toImage()
+    center = view.mapFromScene(text.sceneBoundingRect().center())
+    QTest.mouseMove(viewport, center)
+    qapp.processEvents()
+    assert text._hot and text._close.isVisible()
+    assert viewport.grab().toImage() != quiet
+    with quiet_capture():
+        assert viewport.grab().toImage() == quiet
+    target = view.mapFromScene(text._close.sceneBoundingRect().center())
+    QTest.mouseMove(viewport, target)
+    qapp.processEvents()
+    assert text._close.isVisible()
+    QTest.mouseClick(viewport, Qt.LeftButton, pos=target)
+    assert removed == [1]
+    artist.remove(mark)
+    assert text._remark is None
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_preview_layout_keeps_the_same_value_spans(compact, qapp):
+    from mf4_analyzer.ui.pg_canvas.remarks import remark_layout
+    point = RemarkPoint(None, .125, -52.1, unit_y="Nm", unit_x="s")
+    layout = remark_layout(point, compact=compact)
+    preview = remark_layout(point, compact=compact, name="转向扭矩", kind="峰")
+    assert preview.height - preview.name_height == layout.height
+    for base, ghost in zip(layout.spans, preview.spans[1:]):
+        assert base[0] == ghost[0]
+        assert base[1] == ghost[1] - preview.name_height
+        assert base[2:] == ghost[2:]
+    assert "−52.1" in format_remark_label(point)
+
+
+@pytest.mark.parametrize("scale", [1, 2])
+@pytest.mark.parametrize("compact", [False, True])
+def test_preview_and_final_text_share_pixels_at_both_densities(qapp, scale, compact):
+    from PyQt5.QtGui import QImage, QPainter
+    from mf4_analyzer.ui.pg_canvas.remarks import remark_layout
+
+    point = RemarkPoint(None, .125, -52.1, unit_y="Nm", unit_x="s")
+    layout = remark_layout(point, compact=compact, name="转向扭矩")
+    size = layout.width * scale, layout.height * scale
+
+    def render(draw):
+        image = QImage(*size, QImage.Format_ARGB32_Premultiplied)
+        image.setDevicePixelRatio(scale)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        try:
+            draw(painter, 0, 0)
+        finally:
+            painter.end()
+        return np.frombuffer(image.constBits().asstring(image.sizeInBytes()),
+                             dtype=np.uint8).reshape(size[1], size[0], 4)[:, :, 3].copy()
+
+    preview = render(layout.paint_preview)
+    assert np.any(preview[:15*scale])
+    assert np.any(preview[15*scale:])
+    assert np.array_equal(preview, render(layout.paint_preview))
+    final = remark_layout(point, compact=compact)
+    assert np.array_equal(preview[15*scale:], render(final.paint)[:-15*scale])
+
+
+def test_fft_hover_uses_scene_order_and_visible_plot_only(qapp, qtbot, monkeypatch):
+    c, vb = _line_canvas(qapp)
+    qtbot.addWidget(c)
+    c.set_remark_enabled(False)
+    upper = _place_remark(c, vb, .8, 50)
+    lower = _place_remark(c, vb, .8, 50)
+    text = upper["text"]
+    text.setZValue(lower["text"].zValue() + 1)
+    qapp.processEvents()
+    hover = c._curve_hover
+    center = c._glw.mapFromScene(text.sceneBoundingRect().center())
+    with monkeypatch.context() as m:
+        m.setattr(c._glw.scene(), "items", lambda *_: pytest.fail("scene query on miss"))
+        assert not hover._label_at(center - QPoint(100, 0))
+    assert hover._label_at(center)
+    assert hover._remark is upper
+    assert c._glw.mapFromScene(vb.sceneBoundingRect()).boundingRect().contains(hover.action_rect)
+    hover.hide()
+    pos = c._plot_time.vb.sceneBoundingRect().center()
+    text.setPos(vb.mapSceneToView(pos))
+    assert not hover._label_at(c._glw.mapFromScene(text.sceneBoundingRect().center()))
+
+
+def test_fft_keyboard_delete_needs_visible_keyboard_selection(qapp, qtbot):
+    from PyQt5.QtTest import QSignalSpy
+
+    c, vb = _line_canvas(qapp)
+    qtbot.addWidget(c)
+    c.set_remark_enabled(False)
+    label = _place_remark(c, vb, .8, 50)["text"]
+    requested = QSignalSpy(label.delete_requested)
+    c.activateWindow()
+    c._glw.setFocus()
+    qapp.processEvents()
+    center = c._glw.mapFromScene(label.sceneBoundingRect().center())
+    qtbot.mouseClick(c._glw.viewport(), Qt.LeftButton, pos=center)
+    qtbot.keyClick(c._glw, Qt.Key_Delete)
+    assert len(requested) == 0
+    label.clearFocus()
+    label.setFocus(Qt.TabFocusReason)
+    qtbot.keyClick(c._glw, Qt.Key_Backspace)
+    assert len(requested) == 1
+    label.setPos(vb.mapSceneToView(c._plot_time.vb.sceneBoundingRect().center()))
+    qtbot.keyClick(c._glw, Qt.Key_Backspace)
+    assert len(requested) == 1
+    # A clipped label near the plot's edge must not leave a live cross inside.
+    box = vb.sceneBoundingRect()
+    label.setPos(vb.mapSceneToView(QPointF(box.right() + 2, box.center().y())))
+    label.setFocus(Qt.TabFocusReason)
+    assert not label._close.isVisible()

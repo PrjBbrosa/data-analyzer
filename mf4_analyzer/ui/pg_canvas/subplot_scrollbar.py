@@ -6,6 +6,7 @@ from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt5.QtGui import QColor, QMouseEvent, QPainter
 from PyQt5.QtWidgets import QApplication, QScrollBar, QStyle, QStyleOptionSlider, QToolTip
 
+from mf4_analyzer.ui.plot_helpers import resolve_cursor_source_label
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS, SURFACE_COLORS
 
 from .time_wheel import TimeWheelGesture
@@ -23,12 +24,14 @@ class SubplotScrollBar(QScrollBar):
         self.setAccessibleName("上下浏览分屏波形")
         self.setContextMenuPolicy(Qt.NoContextMenu)
         self._wheel = TimeWheelGesture()
+        self._pressed_mark = None
         self.hide()
         # Non-overflowing rows and overlays still have per-channel axes.
         for target in self._targets():
             target.installEventFilter(self)
 
     def reset_gesture(self):
+        self._pressed_mark = None
         self._wheel.reset()
         if self.isSliderDown():
             self.setSliderDown(False)
@@ -49,19 +52,67 @@ class SubplotScrollBar(QScrollBar):
             QStyle.CC_ScrollBar, option, QStyle.SC_ScrollBarSlider, self,
         )
 
+    def remark_points(self):
+        """Place live marks in X order within each row's share of the rail."""
+        view = self.parentWidget()._subplot_viewport
+        if not view.rows or not self.isVisible():
+            return []
+        height = self.height() / len(view.rows)
+        points = {}
+        for index, row in view.remark_rows().items():
+            row.sort(key=lambda mark: mark["data_x"])
+            # The free space above and below the group costs one more gap.
+            groups = [row] if height / (len(row) + 1) < 6 else [[mark] for mark in row]
+            for i, marks in enumerate(groups, 1):
+                y = round(height * (index + i / (len(groups) + 1)))
+                y = max(3, min(y, self.height() - 3))
+                points.setdefault(y, []).extend(marks)
+        return [(QPoint(3, y), marks) for y, marks in points.items()]
+
+    def _marks_at(self, pos):
+        best, nearest = float("inf"), ()
+        if pos.x() <= 6:
+            for center, marks in self.remark_points():
+                delta = pos - center
+                distance = delta.x() ** 2 + delta.y() ** 2
+                if distance <= 9 and distance < best:
+                    best, nearest = distance, marks
+        return nearest
+
+    def _mark_tip(self, marks):
+        resolver = self.parentWidget()._cursor._source_label_resolver
+        sources = dict.fromkeys(mark["source"][0] for mark in marks if mark.get("source"))
+        numbers = {key: i for i, key in enumerate(sources, 1)}
+        tips = []
+        for mark in marks:
+            source = mark.get("source")
+            label, name = resolve_cursor_source_label(source[1] if source else "", source, resolver)
+            if source and len(numbers) > 1:
+                source_name = f"来源 {numbers[source[0]]}"
+                name = " · ".join(filter(None, (source_name, label, name)))
+            elif label:
+                name = f"{label} · {name}"
+            value = mark["text"].textItem.toPlainText().replace("\n", "  ")
+            tips.append(f"{name}  {value}")
+        return "\n".join(tips)
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(PLOT_COLORS["PLOT_BG"]))
         active = self.underMouse() or self.isSliderDown()
         width = 8 if active else 5
         thumb = self._slider_rect()
-        thumb.setX((self.width() - width) // 2)
+        points = self.remark_points()
+        thumb.setX((self.width() - width) // 2 + (3 if points else 0))
         thumb.setWidth(width)
         token = "SURFACE_SCROLL_HANDLE_HOVER" if active else "SURFACE_SCROLL_HANDLE"
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(SURFACE_COLORS[token]))
         painter.drawRoundedRect(thumb, width / 2, width / 2)
+        for center, marks in points:
+            painter.setBrush(marks[0]["dot"].opts["brush"])
+            painter.drawEllipse(center, 3, 3)
 
     def enterEvent(self, event):
         super().enterEvent(event)
@@ -78,7 +129,10 @@ class SubplotScrollBar(QScrollBar):
 
     def event(self, event):
         if event.type() == QEvent.ToolTip:
-            if self._over_slider(event.pos()):
+            marks = self._marks_at(event.pos())
+            if marks and not self.isSliderDown():
+                QToolTip.showText(event.globalPos(), self._mark_tip(marks), self)
+            elif self._over_slider(event.pos()):
                 self._show_range()
             return True
         return super().event(event)
@@ -92,26 +146,39 @@ class SubplotScrollBar(QScrollBar):
             event.ignore()
             return
         self.reset_gesture()
+        marks = self._marks_at(event.pos())
+        if marks:
+            self._pressed_mark = marks[0]
         if self._over_slider(event.pos()):
             # Native/QSS groove margins must not shrink the 14 px drag area.
             point = QPointF(self._slider_rect().center().x(), event.y())
             super().mousePressEvent(QMouseEvent(
                 event.type(), point, event.button(), event.buttons(), event.modifiers(),
             ))
-            self._show_range()
-        else:
+            if not marks:
+                self._show_range()
+        elif not marks:
             self._page(-1 if event.y() < self._slider_rect().top() else 1)
         event.accept()
 
     def mouseMoveEvent(self, event):
         if self.isSliderDown():
+            self._pressed_mark = None
             super().mouseMoveEvent(event)
             self._show_range()
 
     def mouseReleaseEvent(self, event):
+        mark = self._pressed_mark
         super().mouseReleaseEvent(event)
         self.reset_gesture()
         QToolTip.hideText()
+        if (event.button() == Qt.LeftButton and mark is not None
+                and any(it is mark for it in self._marks_at(event.pos()))):
+            canvas = self.parentWidget()
+            for handle in canvas.axes_list:
+                if handle.view_box is mark["vb"]:
+                    canvas._subplot_viewport.reveal(handle, mark)
+                    break
 
     def _page(self, direction):
         row = round(self.parentWidget()._subplot_viewport.row_height)

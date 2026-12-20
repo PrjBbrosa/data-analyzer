@@ -70,9 +70,15 @@ class AnalysisRemarkStore:
         item = self._from_live(remark, panel=panel)
         if item is not None:
             self.items.append(item)
+            if not remark.get("heatmap"):
+                remark["_intent"] = item
         return item
 
     def discard(self, remark) -> None:
+        for index, item in enumerate(self.items):
+            if remark.get("_intent") is item:
+                self.items.pop(index)
+                return
         source = _source_key(remark)
         panel = _panel_of(remark)
         rx = self._physical_x(remark)
@@ -98,7 +104,7 @@ class AnalysisRemarkStore:
         payload = []
         for intent in list(self.items):
             item = dict(intent)
-            live = self._live_for(item, live_remarks, used)
+            live = self._live_for(intent, live_remarks, used)
             if live is not None:
                 offset = remark_label_offset(live)
                 if offset is not None:
@@ -189,6 +195,11 @@ class AnalysisRemarkStore:
             if not remark_qt_alive(remark.get("vb")):
                 continue
             if not remark_qt_alive(remark.get("text")):
+                continue
+            if "_intent" in remark:
+                if remark["_intent"] is intent:
+                    best_i = i
+                    break
                 continue
             if _source_key(remark) != source:
                 continue

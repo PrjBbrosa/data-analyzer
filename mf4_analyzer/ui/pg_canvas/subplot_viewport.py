@@ -6,6 +6,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from math import ceil
 import os
+from typing import NamedTuple
 
 from PyQt5.QtCore import QElapsedTimer, QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt, QTimer
 from PyQt5.QtGui import QColor, QFontMetricsF, QMouseEvent, QPainter, QPen
@@ -19,6 +20,7 @@ from mf4_analyzer.ui_kit.themes.active import CONTROL_COLORS
 
 from ._backref import _CanvasBackref
 from .fonts import _pg_chart_font
+from .remarks import RemarkLabel
 from .subplot_scrollbar import SubplotScrollBar
 from .viewbox import _WheelDeltaGraphicsLayoutWidget
 
@@ -29,6 +31,19 @@ POINTER_EVENTS = (*_PRESS_EVENTS, QEvent.MouseMove, QEvent.MouseButtonRelease,
 
 def _opens_chart_options(event):
     return event.type() == QEvent.MouseButtonDblClick and event.button() == Qt.LeftButton
+
+
+def rows_per_screen(available, count, floor, choice, *, title=0):
+    """Count complete rows. Title space is added after applying each floor."""
+    if count < 1:
+        return 0
+    if choice != "auto":
+        return max(1, min(count, choice, int(available / (floor + title))))
+    compact = max(floor, 108) + title
+    if available >= count * compact:
+        return count
+    comfortable = max(floor, 124) + title
+    return max(1, min(int(available / comfortable + .5), int(available / compact)))
 
 
 @dataclass(frozen=True)
@@ -60,6 +75,12 @@ class RowAnchor:
         return 0, 0.0
 
 
+class _RowsPreview(NamedTuple):
+    choice: str | int
+    anchor: RowAnchor | None
+    scroll: int
+
+
 class TimeGraphicsLayout(_WheelDeltaGraphicsLayoutWidget):
     """Paint the actual last row's X axis at the viewport edge, at 1:1 scale."""
 
@@ -77,13 +98,16 @@ class _WaveformOutline(QWidget):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.hide)
+        self._ring = None
         self.hide()
 
-    def flash(self, rect):
+    def flash(self, rect, ring=None):
+        self._ring = ring
         self.setGeometry(rect)
         self.show()
         self.raise_()
-        self._timer.start(900)
+        self._timer.start(450 if ring is not None else 900)
+        self.update()
 
     def dismiss(self):
         self._timer.stop()
@@ -91,14 +115,19 @@ class _WaveformOutline(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
-        painter.setPen(QPen(QColor(CONTROL_COLORS["CONTROL_ACCENT"]), 2))
-        painter.drawRect(self.rect().adjusted(1, 1, -1, -1))
+        if self._ring is None:
+            painter.setPen(QPen(QColor(CONTROL_COLORS["CONTROL_ACCENT"]), 2))
+            painter.drawRect(self.rect().adjusted(1, 1, -1, -1))
+        else:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QPen(self._ring, 2))
+            painter.drawEllipse(self.rect().adjusted(1, 1, -1, -1))
         painter.end()
 
 
 class SubplotViewport(_CanvasBackref):
     _owned_names = frozenset({
-        "enabled", "rows", "bar", "minimum_row_height", "row_height", "_spans", "_offset_anchor",
+        "enabled", "rows", "bar", "rows_choice", "_preview", "row_height", "_spans", "_offset_anchor",
         "_scope", "_active", "_frame", "_idle", "_last_sent", "_band",
         "_last_projection", "_outline", "_band_press",
     })
@@ -118,8 +147,10 @@ class SubplotViewport(_CanvasBackref):
         # axis, False for the empty corner beside it.
         self._band_press = None
         self.row_height = 0.0
-        self.minimum_row_height = 124
+        self.rows_choice = "auto"
+        self._preview = None
         self.bar = SubplotScrollBar(canvas)
+        canvas.markup_revision_changed.connect(self.bar.update)
         self._outline = _WaveformOutline(canvas)
         self.bar.setRange(0, 0)
         self.bar.valueChanged.connect(self._scroll)
@@ -134,6 +165,7 @@ class SubplotViewport(_CanvasBackref):
         self._glw.sigDeviceRangeChanged.connect(self._on_resize)
 
     def clear(self):
+        self._preview = None
         self._outline.dismiss()
         self._idle.stop()
         self._frame.stop()
@@ -160,6 +192,8 @@ class SubplotViewport(_CanvasBackref):
         self._glw.setSceneRect(bounds)
 
     def anchor(self):
+        if self._preview is not None:
+            return self._preview.anchor
         if not self._spans:
             return None
         pos = self.bar.value()
@@ -195,6 +229,7 @@ class SubplotViewport(_CanvasBackref):
         if not self.enabled:
             return
         self._offset_anchor = anchor or self.anchor()
+        self._preview = None
         members = {}
         for key, _, (handle, line) in self._channel_lines.composite_items():
             members.setdefault(handle, []).append((key, line.plot_data_item.isVisible()))
@@ -207,7 +242,18 @@ class SubplotViewport(_CanvasBackref):
             rows.append(SubplotRow(identity, keys, tuple(k for k, visible in curves if visible)))
         self.rows = tuple(rows)
 
-    def reveal(self, handle):
+    def remark_rows(self):
+        """Group only the currently projected artists by their actual axes."""
+        groups = {}
+        if self._band and self._annotations.remarks:
+            rows = {handle.view_box: i for i, handle in enumerate(self.axes_list)}
+            for mark in self._annotations.remarks:
+                row = rows.get(mark["vb"])
+                if row is not None:
+                    groups.setdefault(row, []).append(mark)
+        return groups
+
+    def reveal(self, handle, remark=None):
         """Keep a fully visible row still. Center clipped rows within scroll limits."""
         box = handle.view_box.sceneBoundingRect()
         if self._band:
@@ -215,19 +261,67 @@ class SubplotViewport(_CanvasBackref):
             top, height = self.bar.value(), self.bar.pageStep()
             if box.top() < top - 1 or box.bottom() > top + height + 1:
                 self.bar.setValue(round(box.center().y() - height / 2))
-        rect = self._glw.mapFromScene(box).boundingRect()
         bounds = self.host_rect() or self._glw.viewport().rect()
+        if remark is not None:
+            point = QPointF(remark["data_x"], remark["data_y"])
+            scene = handle.view_box.mapViewToScene(point)
+            pos = self._glw.mapFromScene(scene)
+            if box.contains(scene) and bounds.contains(pos):
+                self._outline.flash(QRect(pos.x() - 10, pos.y() - 10, 21, 21),
+                                    remark["dot"].opts["brush"].color())
+                return
+        rect = self._glw.mapFromScene(box).boundingRect()
         self._outline.flash(rect.intersected(bounds))
 
     def has_navigation_chrome(self):
         return bool(self._band) or self._outline.isVisible()
 
-    def set_minimum_row_height(self, height):
-        if self.minimum_row_height == height:
+    @property
+    def previewing(self):
+        return self._preview is not None
+
+    def preview_rows(self, choice):
+        if not self.rows or not self.enabled:
             return
-        self.minimum_row_height = height
+        if self.rows_choice == choice:
+            self.end_preview()
+            return
+        if self._preview is not None and self._preview.choice == choice:
+            return
+        self._idle.stop()
+        if self._preview is None:
+            self._preview = _RowsPreview(choice, self.anchor(), self.bar.value())
+        else:
+            self._preview = self._preview._replace(choice=choice)
+        self._layout_rows()
+        self._annotations.fit_preview_labels(visible_only=True)
+
+    def end_preview(self):
+        if self._preview is not None:
+            # Keep idle placement suspended right through rollback, including
+            # when an outside press is still held and would suppress a settle.
+            self._preview = self._preview._replace(choice=self.rows_choice)
+            try:
+                self._layout_rows()
+                self._annotations.fit_preview_labels(visible_only=False)
+            finally:
+                self._preview = None
+
+    def set_rows_choice(self, choice):
+        if self.rows_choice == choice:
+            self.end_preview()
+            return
+        already_shown = self._preview is not None and self._preview.choice == choice
+        if self._preview is not None:
+            if not already_shown:
+                self._offset_anchor = self._preview.anchor
+            self._preview = None
+        self.rows_choice = choice
         if self.enabled and self.rows:
-            self._layout_rows()
+            self._idle.stop()
+            if not already_shown:
+                self._layout_rows()
+            self._annotations.settle_labels()
             self.subplot_anchor_changed.emit(self.anchor())
             if self.isVisible():
                 self.subplot_position_settled.emit()
@@ -251,6 +345,24 @@ class SubplotViewport(_CanvasBackref):
             if not self._band:
                 self._fit_subplot_badges()
 
+    def _row_budget(self):
+        height = self._glw.viewport().height()
+        axis = self.axes_list[-1].plot_item.getAxis("bottom")
+        band = min(height - 1, ceil(axis.height()) + 3)
+        line = QFontMetricsF(_pg_chart_font()).height()
+        titles = sum(h.plot_item.titleLabel.height() for h in self.axes_list
+                     if h.plot_item.titleLabel.isVisible())
+        return height - band, ceil(4 * line + 12), titles / len(self.rows)
+
+    def rows_info(self):
+        """Total, automatic and maximum selectable rows for this pane."""
+        count = len(self.rows)
+        if not count or count != len(self.axes_list):
+            return 0, 0, 0
+        available, floor, title = self._row_budget()
+        return (count, rows_per_screen(available, count, floor, "auto", title=title),
+                rows_per_screen(available, count, floor, 12, title=title))
+
     def layout(self):
         self._outline.dismiss()
         if not self.enabled or not self.rows:
@@ -262,22 +374,16 @@ class SubplotViewport(_CanvasBackref):
             return
         anchor = self._offset_anchor or self.anchor()
         self._offset_anchor = None
-        axis = self.axes_list[-1].plot_item.getAxis("bottom")
-        band = min(height - 1, ceil(axis.height()) + 3)
-        available = height - band
-        # A 2-line badge, breathing room and at least two more lines of plot.
-        line = QFontMetricsF(_pg_chart_font()).height()
-        titles = sum(h.plot_item.titleLabel.height() for h in self.axes_list
-                     if h.plot_item.titleLabel.isVisible())
-        minimum = max(self.minimum_row_height, ceil(4 * line + 12)) + titles / count
-        capacity = max(1, int(available // minimum))
+        available, floor, title = self._row_budget()
+        choice = self.rows_choice if self._preview is None else self._preview.choice
+        capacity = rows_per_screen(available, count, floor, choice, title=title)
         if count <= capacity or width <= self.bar.WIDTH:
             self._release()
             self._notify_later()
             return
 
-        self._band = band
-        self.row_height = max(minimum, available / capacity)
+        self._band = height - available
+        self.row_height = available / capacity
         extra = round(count * self.row_height - available)
         plot_width = width - self.bar.WIDTH
         view.ci.setGeometry(QRectF(0, 0, plot_width, height + extra))
@@ -291,7 +397,9 @@ class SubplotViewport(_CanvasBackref):
             self.bar.setPageStep(available)
             self.bar.setSingleStep(round(self.row_height / 3))
             self.bar.setRange(0, extra)
-            self.bar.setValue(self._anchor_position(anchor))
+            # A RowAnchor cannot represent pixels in the gap between plots.
+            rollback = self._preview is not None and choice == self.rows_choice
+            self.bar.setValue(self._preview.scroll if rollback else self._anchor_position(anchor))
         self._fit_subplot_badges()
         self.bar.show()
         self.bar.raise_()
@@ -316,6 +424,9 @@ class SubplotViewport(_CanvasBackref):
         # markers and hit tests together without a range or layout mutation.
         view = self._glw
         view.setSceneRect(0, self.bar.value(), view.viewport().width(), view.viewport().height())
+        focus = view.scene().focusItem()
+        if isinstance(focus, RemarkLabel) and not focus.visible_in_plot(self.host_rect()):
+            focus.clearFocus()
         view.viewport().update()
 
     def _scroll(self, value):
@@ -324,8 +435,9 @@ class SubplotViewport(_CanvasBackref):
             self._cursor.cancel_pending_hover()
             self._move_scene()
             self._select_rows(moving=True)
-            self._idle.start(85)
-            self.subplot_anchor_changed.emit(self.anchor())
+            if self._preview is None:
+                self._idle.start(85)
+                self.subplot_anchor_changed.emit(self.anchor())
 
     def _finish_scroll(self):
         if self._band:

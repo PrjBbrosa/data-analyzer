@@ -2112,14 +2112,13 @@ def test_remark_snaps_to_curve(canvas):
     xs, ys = canvas._remarks[0]['dot'].getData()
     assert xs[0] == pytest.approx(119.6078, abs=1e-3)
     assert ys[0] == pytest.approx(0.9993, abs=1e-3)
-    # Dot color matches the time-domain annotation dots and the mpl
-    # DANGER token (#dc2626), same as PgHeatmapCanvas — not an ad hoc red.
-    assert canvas._remarks[0]['dot'].opts['brush'].color().name() == '#dc2626'
+    assert (canvas._remarks[0]['dot'].opts['brush'].color()
+            == canvas._amp_curves[0].opts['pen'].color())
     assert canvas._remarks[0]['label'] is canvas._remarks[0]['text']
     assert canvas._remarks[0]['leader'] is not None
     text = canvas._remarks[0]['text'].textItem.toPlainText()
-    assert 'X=' in text and 'Hz' in text
-    assert 'Y=' in text
+    assert 'X=' not in text and '119.6 Hz' in text
+    assert 'Y=' not in text and '0.9993' in text
     canvas.clear_remarks()
     assert canvas._remarks == []
 
@@ -3244,8 +3243,8 @@ def test_add_and_clear_remark_on_time_preview(canvas):
     assert last['label'] is last['text']
     assert last['leader'] is not None
     text = last['text'].textItem.toPlainText()
-    assert 'X=' in text and 's' in text
-    assert 'Y=' in text
+    assert 'X=' not in text and ' s' in text
+    assert 'Y=' not in text and f"{last['data_y']:.4g}".replace('-', '−') in text
     canvas.clear_remarks()
     assert len(canvas._remarks) == 0
 

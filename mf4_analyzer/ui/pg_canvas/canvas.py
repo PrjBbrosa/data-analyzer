@@ -702,6 +702,7 @@ class TimeDomainCanvasPG(QWidget):
         # does. The filter maps the viewport pixel to a scene position so
         # the subplot hit-test stays accurate.
         self._curve_hover = CurveHover(self, fft=False)
+        self._glw.scene().sigMouseClicked.connect(self._curve_hover.scene_click)
         self._install_viewport_event_filter()
 
         # --- T6: overlay-mode selection + per-channel emphasis ----------
@@ -778,6 +779,8 @@ class TimeDomainCanvasPG(QWidget):
         self._quality = QualityManager(self)
         self._renderer = Renderer(self)
         self._subplot_viewport = SubplotViewport(self)
+        self._quality.timer.timeout.connect(self._annotations.settle_labels)
+        self._quality.discrete_timer.timeout.connect(self._annotations.settle_labels)
         self._subplot_viewport.bar.valueChanged.connect(self._curve_hover.cancel)
         self.subplot_anchor_changed.connect(self._curve_hover.cancel)
         self.visible_range_changed.connect(self._curve_hover.cancel)
@@ -3967,6 +3970,7 @@ class TimeDomainCanvasPG(QWidget):
         self._layout_recovery_count += 1
 
     def refresh_theme(self):
+        self._curve_hover.cancel()
         self._glw.setBackground(PLOT_COLORS["PLOT_BG"])
         # Neutral frames first; channel axes then take their tick text color.
         for item in tuple(self._glw.ci.items):

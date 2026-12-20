@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR
+from functools import partial
 import json
 from math import isfinite
 
@@ -19,11 +20,13 @@ from mf4_analyzer.ui.view_overlay_state import (
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
 from ._shared import _view_state_channel_key
+from .remark_scene import position_remark, settle_remarks
 from .remarks import (
     RemarkArtist,
     RemarkPoint,
     _annotation_pen_cursor,
     format_remark_label,
+    remark_at_viewport_pos,
     remark_label_offset,
     remark_qt_alive,
 )
@@ -137,6 +140,36 @@ class AnnotationManager(_CanvasBackref):
         self.press_dragged = False
         self.markup_revision = 0
         self._artist = RemarkArtist(on_moved=self._bump_markup_revision)
+
+    def settle_labels(self):
+        if (self.remarks and not self._subplot_viewport.previewing
+                and not self._subplot_viewport._idle.isActive()
+                and not self._c._quality._idle_quality_locally_busy()):
+            settle_remarks(self._c, self.remarks)
+
+    def fit_preview_labels(self, *, visible_only):
+        # Transform changes already keep the original pixel offsets attached
+        # to each point. Only typography depends on the temporary row height.
+        if not self.remarks:
+            return
+        if visible_only:
+            visible = {vb for _, (vb, _) in self._subplot_viewport.wheel_axis_pairs()}
+        for mark in self.remarks:
+            if not visible_only or mark["vb"] in visible:
+                self._artist.prepare_label(mark)
+
+    def _delete_label(self, mark):
+        for index, item in enumerate(self.remarks):
+            if item is mark:
+                self._remove_remark_by_index(index)
+                return
+
+    def _attach_label(self, remark, placement=None):
+        label = remark["text"]
+        self._subplot_viewport.prepare_label(label)
+        label.delete_requested.connect(partial(self._delete_label, remark))
+        self.remarks.append(remark)
+        position_remark(self._c, remark, placement)
 
     def _bump_markup_revision(self):
         self.markup_revision = int(self.markup_revision) + 1
@@ -278,6 +311,11 @@ class AnnotationManager(_CanvasBackref):
 
     def _add_remark(self, viewport_pos):
         """Add a draggable annotation at the data point nearest to viewport_pos."""
+        from .hover_sampling import commit_sample, pick_sample
+
+        sample = pick_sample(self._c, viewport_pos, fft=False, radius=7.)
+        if sample is not None and commit_sample(self._c, sample, fft=False):
+            return
         found = self._nearest_data_point(viewport_pos)
         if found is None:
             return
@@ -315,22 +353,22 @@ class AnnotationManager(_CanvasBackref):
             return self._cursor._x_axis_context.unit or ""
         return "s"
 
-    def add_resolved_remark(self, vb, ck, dx, dy, color, unit):
+    def add_resolved_remark(self, vb, ck, dx, dy, color, unit, *, placement=None):
         """Both entry points commit the exact sample already picked on screen."""
         point = RemarkPoint(
             vb=vb,
             x=float(dx),
             y=float(dy),
             color=color,
+            name=self._channel_lines.display_label(ck) if ck in self._channel_lines else "",
             unit_x=self.x_unit(ck),
             unit_y=unit or "",
         )
         remark = self._artist.add(point)
-        self._subplot_viewport.prepare_label(remark["text"])
         source = _source_tuple(ck)
         if source is not None:
             remark["source"] = source
-        self.remarks.append(remark)
+        self._attach_label(remark, placement)
         intent = self._intent_dict_from_remark(remark)
         if intent is not None:
             remark["_intent"] = intent
@@ -350,50 +388,7 @@ class AnnotationManager(_CanvasBackref):
         )
 
     def _remark_item_at_viewport_pos(self, viewport_pos):
-        """Return the remark under a viewport click, or None."""
-        from PyQt5.QtCore import QPointF as _QPointF
-        if not self.remarks:
-            return None
-        scene_pos = self._viewport_pos_to_scene(viewport_pos)
-        if scene_pos is None:
-            return None
-        try:
-            scene_items = self._glw.scene().items(scene_pos)
-        except Exception:
-            scene_items = []
-        for item in scene_items:
-            for remark in self.remarks:
-                text = remark.get('text')
-                candidates = (
-                    text,
-                    getattr(text, 'textItem', None),
-                    remark.get('dot'),
-                    remark.get('leader'),
-                )
-                if any(
-                    item is candidate
-                    for candidate in candidates
-                    if candidate is not None
-                ):
-                    return remark
-        try:
-            sp = scene_pos.toPoint() if hasattr(scene_pos, 'toPoint') else scene_pos
-            for remark in self.remarks:
-                vb = remark.get('vb')
-                text = remark.get('text')
-                if vb is None or text is None:
-                    continue
-                lpos = text.pos()
-                label_scene_pos = vb.mapViewToScene(_QPointF(lpos.x(), lpos.y()))
-                dist_sq = (
-                    (label_scene_pos.x() - sp.x()) ** 2
-                    + (label_scene_pos.y() - sp.y()) ** 2
-                )
-                if dist_sq <= 12 ** 2:
-                    return remark
-        except Exception:
-            return None
-        return None
+        return remark_at_viewport_pos(self.remarks, self._glw, viewport_pos)
 
     def _annotation_drag_threshold(self):
         try:
@@ -511,6 +506,7 @@ class AnnotationManager(_CanvasBackref):
         self._drop_remark_projection()
         for item in list(self._intent):
             self._restore_one_remark(item)
+        self._subplot_viewport.bar.update()
 
     def _intent_dict_from_remark(self, remark):
         if not isinstance(remark, dict):
@@ -664,13 +660,13 @@ class AnnotationManager(_CanvasBackref):
             return
         sx, sy = snapped
         source = _source_tuple(raw.get("source"))
-        # Missing / non-finite offsets stay None so RemarkArtist uses the
-        # ViewBox 6%/8% heuristic (spec D2).
+        # Saved offsets identify manually positioned labels in legacy projects.
         point = RemarkPoint(
             vb=vb,
             x=sx,
             y=sy,
             color=color,
+            name=self._channel_lines.display_label(ck) if ck in self._channel_lines else "",
             unit_x=self.x_unit(ck),
             unit_y=unit or "",
             label_dx=_finite_float(raw.get("label_dx")),
@@ -680,11 +676,10 @@ class AnnotationManager(_CanvasBackref):
             remark = self._artist.add(point)
         except Exception:
             return
-        self._subplot_viewport.prepare_label(remark["text"])
         if source is not None:
             remark["source"] = source
         remark["_intent"] = raw
-        self.remarks.append(remark)
+        self._attach_label(remark)
 
 
 __all__ = ["AnnotationManager", "_annotation_pen_cursor"]

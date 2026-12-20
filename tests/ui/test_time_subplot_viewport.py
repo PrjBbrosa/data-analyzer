@@ -243,21 +243,57 @@ def test_hidden_first_show_title_resize_and_long_group_legends(qapp, qtbot):
     assert 'signal' * 20 + '7' in badge.toolTip()
 
 
-@pytest.mark.parametrize("minimum", [108, 124, 144])
-@pytest.mark.parametrize("height", [440, 694, 1040])
-def test_scroll_capacity_uses_available_height(canvas, qapp, height, minimum):
-    canvas.resize(858, height)
-    canvas.plot_channels([row("probe")], mode="subplot")
-    canvas._subplot_viewport.set_minimum_row_height(minimum)
-    band = ceil(canvas.axes_list[-1].plot_item.getAxis("bottom").height()) + 3
-    expected = (height - band) // minimum
-    for count in (expected, expected + 1):
-        canvas.plot_channels([row(str(i)) for i in range(count)], mode="subplot")
-        qapp.processEvents()
-        view = canvas._subplot_viewport
-        assert view.bar.isVisible() == (count > expected)
-        if count > expected:
-            assert len(canvas.subplot_cursor_keys()) == expected
+@pytest.mark.parametrize("height, auto, maximum", [
+    (289, [2, 2, 2, 2], 2), (440, [3, 3, 3, 3], 4),
+    (560, [4, 4, 4, 4], 6), (694, [4, 6, 5, 5], 7),
+    (900, [4, 6, 7, 7], 10), (1040, [4, 6, 8, 8], 11),
+])
+def test_scroll_capacity_uses_available_height(height, auto, maximum):
+    from mf4_analyzer.ui.pg_canvas.subplot_viewport import rows_per_screen
+
+    available = height - 45
+    assert [rows_per_screen(available, n, 85, "auto") for n in (4, 6, 8, 16)] == auto
+    assert rows_per_screen(available, 16, 85, 12) == maximum
+    assert rows_per_screen(available, 1, 85, 9) == 1
+    assert rows_per_screen(available, 0, 85, "auto") == 0
+
+
+def test_rows_round_half_up_hard_limit_and_empty():
+    from mf4_analyzer.ui.pg_canvas.subplot_viewport import rows_per_screen
+
+    assert [rows_per_screen(h, 10, 85, "auto") for h in (557, 558, 559)] == [4, 5, 5]
+    assert [rows_per_screen(h, 8, 85, 8) for h in (679, 680, 681)] == [7, 8, 8]
+    assert rows_per_screen(0, 1, 85, "auto") == 1
+    assert rows_per_screen(1600, 20, 85, "auto") == 13
+
+
+def test_preview_can_hide_rail_and_recover_both_position_and_choice(canvas, qapp):
+    from PyQt5.QtTest import QSignalSpy
+
+    canvas.plot_channels([row(str(i)) for i in range(6)], mode="subplot")
+    view = canvas._subplot_viewport
+    assert not view.bar.isVisible()
+    view.set_rows_choice(2)
+    view.bar.setValue(660)
+    old = view.bar.value()
+    changed = QSignalSpy(canvas.subplot_anchor_changed)
+    settled = QSignalSpy(canvas.subplot_position_settled)
+    view.preview_rows("auto")
+    assert not view.bar.isVisible()
+    view.preview_rows(1)
+    assert len(canvas.subplot_cursor_keys()) == 1
+    view.end_preview()
+    qapp.processEvents()
+    assert view.bar.isVisible() and view.bar.value() == old
+    assert view.rows_choice == 2
+    assert len(changed) == len(settled) == 0
+    view.set_rows_choice(6)
+    canvas.resize(858, 360)
+    qapp.processEvents()
+    assert view.bar.isVisible() and view.rows_choice == 6
+    canvas.resize(858, 694)
+    qapp.processEvents()
+    assert not view.bar.isVisible() and view.rows_choice == 6
 
 
 def test_duplicate_device_range_signals_only_settle_once(canvas, qapp, monkeypatch):
@@ -278,9 +314,9 @@ def test_duplicate_device_range_signals_only_settle_once(canvas, qapp, monkeypat
     assert canvas._glw.sceneRect().top() == view.bar.value() > 0
 
 
-@pytest.mark.parametrize("minimum", [108, 124, 144])
+@pytest.mark.parametrize("choice, minimum", [("auto", 108), (7, 0)])
 @pytest.mark.parametrize("large_font_title", [False, True])
-def test_scroll_threshold_is_stable(canvas, qapp, minimum, large_font_title, monkeypatch):
+def test_scroll_threshold_is_stable(canvas, qapp, choice, minimum, large_font_title, monkeypatch):
     from PyQt5.QtGui import QFont, QFontMetricsF
     from mf4_analyzer.ui.pg_canvas.fonts import _pg_chart_font
     from mf4_analyzer.ui.pg_canvas import subplot_viewport
@@ -296,7 +332,7 @@ def test_scroll_threshold_is_stable(canvas, qapp, minimum, large_font_title, mon
         canvas.axes_list[0].set_title("Reference")
         title = canvas.axes_list[0].plot_item.titleLabel.height()
         assert title > 0
-    view.set_minimum_row_height(minimum)
+    view.set_rows_choice(choice)
     threshold = band + 7 * max(minimum, ceil(4 * QFontMetricsF(font).height() + 12)) + ceil(title)
     for offset in (-1, 0, 1, -1):
         h = threshold + offset
@@ -377,3 +413,120 @@ def test_locate_partial_row_centers_and_manual_scroll_clears_outline(canvas):
     assert abs(view._outline.geometry().center().y() - view.bar.height() / 2) <= 2
     view.bar.setValue(view.bar.value() + 10)
     assert not view._outline.isVisible()
+
+
+def test_rows_cancel_preserves_exact_scroll_gap_across_multiple_previews(canvas):
+    canvas.plot_channels([row(str(i)) for i in range(16)], mode="subplot")
+    view = canvas._subplot_viewport
+    gap = int(view._spans[1][1]) + 1
+    assert gap < view._spans[2][0]
+    view.bar.setValue(gap)
+    view.preview_rows(2)
+    view.preview_rows(1)
+    view.end_preview()
+    assert view.bar.value() == gap
+    assert canvas._glw.sceneRect().top() == gap
+
+
+def test_rows_dense_preview_skips_idle_placement_until_confirm(canvas, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import annotations
+
+    canvas.plot_channels([row(str(i)) for i in range(16)], mode="subplot")
+    view = canvas._subplot_viewport
+    canvas.restore_remarks([
+        {"source": ["file", str(i)], "x": x, "y": np.sin(x * 20)}
+        for i in range(16) for x in np.linspace(.2, 1.8, 6)
+    ])
+    marks = canvas._annotations.remarks
+    assert len(marks) == 96
+    placements = []
+    monkeypatch.setattr(annotations, "settle_remarks", lambda _, marks: placements.append(len(marks)))
+    monkeypatch.setattr(type(canvas._quality), "_idle_quality_locally_busy", lambda self: False)
+    view.preview_rows(view.rows_info()[2])
+    assert marks[0]["text"].compact
+    assert not marks[-1]["text"].compact
+    view.end_preview()
+    assert all(not m["text"].compact for m in marks)
+    view.preview_rows(2)
+    canvas._annotations.settle_labels()
+    view.preview_rows(1)
+    canvas._annotations.settle_labels()
+    assert not placements
+    view.set_rows_choice(1)
+    assert placements == [96]
+
+
+def test_split_placement_only_measures_marks_in_its_own_row(canvas, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas.remark_scene import scene_geometry
+    from mf4_analyzer.ui.pg_canvas.remarks import RemarkArtist
+
+    canvas.plot_channels([row(str(i)) for i in range(4)], mode="subplot")
+    canvas.restore_remarks([
+        {"source": ["file", str(i)], "x": x, "y": np.sin(x * 20)}
+        for i in range(4) for x in (.2, .8)
+    ])
+    first, adjacent, *others = canvas._annotations.remarks
+    for mark in others:
+        monkeypatch.setattr(mark["text"], "sceneBoundingRect",
+                            lambda: pytest.fail("measured another subplot's text"))
+    _, _, obstacles = scene_geometry(canvas, first["vb"], RemarkArtist.anchor(first), exclude=first)
+    assert adjacent["text"].sceneBoundingRect().getCoords() in obstacles
+
+
+def _first_row_mark(canvas, qapp):
+    canvas.plot_channels([row(str(i)) for i in range(16)], mode="subplot")
+    canvas.restore_remarks([{"source": ["file", "0"], "x": .24, "y": np.sin(4.8)}])
+    qapp.processEvents()
+    return canvas._annotations.remarks[0]
+
+
+def test_zoomed_out_of_row_mark_cannot_offer_delete_in_another_row(canvas, qapp):
+    from PyQt5.QtCore import QPointF
+
+    mark = _first_row_mark(canvas, qapp)
+    text, vb = mark["text"], mark["vb"]
+    text.setPos(vb.mapSceneToView(vb.sceneBoundingRect().center() + QPointF(0, 130)))
+    qapp.processEvents()
+    center = text.sceneBoundingRect().center()
+    assert canvas.axes_list[1].view_box.sceneBoundingRect().contains(center)
+    assert text not in canvas._glw.scene().items(center)
+    assert not canvas._curve_hover._label_at(canvas._glw.mapFromScene(center))
+    assert not canvas._curve_hover.isVisible()
+
+
+def test_rail_highlights_row_if_zoom_clips_mark_into_next_plot(canvas, qapp, qtbot):
+    from PyQt5.QtCore import Qt
+
+    mark = _first_row_mark(canvas, qapp)
+    view = canvas._subplot_viewport
+    mark["vb"].setYRange(-.5, .5, padding=0)
+    qapp.processEvents()
+    point, _ = view.bar.remark_points()[0]
+    qtbot.mouseClick(view.bar, Qt.LeftButton, pos=point)
+    assert view._outline.isVisible()
+    assert view._outline._ring is None
+    assert mark["vb"].sceneBoundingRect().contains(
+        canvas._glw.mapToScene(view._outline.geometry().center()))
+
+
+@pytest.mark.parametrize("keyboard", [True, False])
+def test_scrolled_out_label_loses_delete_focus(canvas, qapp, qtbot, keyboard):
+    from PyQt5.QtCore import Qt
+
+    label = _first_row_mark(canvas, qapp)["text"]
+    canvas.activateWindow()
+    view = canvas._glw
+    view.setFocus()
+    qapp.processEvents()
+    if keyboard:
+        label.setFocus(Qt.TabFocusReason)
+    else:
+        pos = view.mapFromScene(label.sceneBoundingRect().center())
+        qtbot.mouseClick(view.viewport(), Qt.LeftButton, pos=pos)
+    assert label.hasFocus()
+    canvas.set_cursor_visible(True)
+    bar = canvas._subplot_viewport.bar
+    bar.setValue(bar.maximum())
+    qtbot.keyClick(view, Qt.Key_Delete)
+    assert canvas.remark_count() == 1
+    assert not label.hasFocus()

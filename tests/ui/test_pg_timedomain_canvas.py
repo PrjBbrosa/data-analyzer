@@ -1880,8 +1880,8 @@ class TestTimeDomainCanvasPGAnnotations:
         canvas._annotations._add_remark(QPoint(120, 100))
 
         label = canvas._annotations.remarks[-1]["text"].textItem.toPlainText()
-        assert "X=1.25 s" in label
-        assert "Y=42.5 rpm" in label
+        assert "1.25 s" in label and "X=" not in label
+        assert "42.5 rpm" in label and "Y=" not in label
         assert "speed" not in label
         remark = canvas._annotations.remarks[-1]
         assert remark["label"] is remark["text"]

@@ -1754,13 +1754,14 @@ def test_chart_choice_checked_qss_uses_shared_selection_signature():
     assert '#2563eb' not in body
 
 
-def test_time_toolbar_subplot_height_follows_split_and_preserves_anchors(qapp, qtbot):
-    from PyQt5.QtCore import QTimer
+def test_time_toolbar_subplot_rows_preview_and_commit(qapp, qtbot):
+    from PyQt5.QtCore import QEvent, QPoint, QPointF
+    from PyQt5.QtGui import QMouseEvent
     from mf4_analyzer.ui.inspector_sections._helpers import _preset_settings
     from tests.ui.test_time_subplot_cursor_scope import _rows
 
     settings = _preset_settings()
-    settings.setValue("time/subplot_height", "invalid")
+    settings.setValue("time/rows_per_screen", "invalid")
     load_stylesheet(qapp)
     cs = ChartStack()
     qtbot.addWidget(cs)
@@ -1769,51 +1770,104 @@ def test_time_toolbar_subplot_height_follows_split_and_preserves_anchors(qapp, q
     cs.set_mode("time")
     qapp.processEvents()
     card = cs._time_card
-    button = card._subplot_height_btn
+    button = card._rows_btn
     assert button.isVisible() and button.isEnabled()
-    assert button.accessibleName() == "子图高度"
+    assert button.accessibleName() == "每屏张数"
     assert button.geometry().left() > card.btn_overlay.geometry().right()
     assert button.geometry().right() < card._cursor_buttons["off"].geometry().left()
-    compact, standard, spacious = button.menu().actions()
-    assert standard.isChecked() and "标准" in button.toolTip()
-    menu = button.menu()
-    menu_sizes = []
+    cs.canvas_time.plot_channels(_rows(16), mode="subplot")
+    view = cs.canvas_time._subplot_viewport
+    view.bar.setValue(440)
+    old = view.bar.value()
+    pop = card._rows_popover
 
-    def choose_compact():
-        if menu.isVisible():
-            menu_sizes.append(menu.actionGeometry(compact).size())
-            menu.setActiveAction(compact)
-            qtbot.keyClick(menu, Qt.Key_Return)
-        menu.close()
+    def preview(n):
+        qtbot.mouseClick(button, Qt.LeftButton)
+        assert pop.isVisible() and pop.grab().toImage().pixelColor(0, 0).alpha() == 0
+        pos = pop.option_rect(n).center()
+        qapp.sendEvent(pop, QMouseEvent(QEvent.MouseMove, QPointF(pos),
+                        Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        assert len(cs.canvas_time.subplot_cursor_keys()) == n
 
-    QTimer.singleShot(0, choose_compact)
-    qtbot.mouseClick(button, Qt.LeftButton)
-    assert menu_sizes and not menu_sizes[0].isEmpty()
-    assert compact.isChecked() and not standard.isChecked()
-    assert settings.value("time/subplot_height") == "compact"
+    preview(2)
+    assert settings.value("time/rows_per_screen") == "invalid"
+    qapp.sendEvent(pop, QEvent(QEvent.Leave))
+    assert view.rows_choice == "auto" and view.bar.value() == old
+    qtbot.keyClick(pop, Qt.Key_Escape)
+    assert not pop.isVisible()
+    preview(3)
+    qtbot.mouseClick(pop, Qt.LeftButton, pos=QPoint(-6, -6))
+    assert not pop.isVisible() and view.bar.value() == old
+    assert settings.value("time/rows_per_screen") == "invalid"
+    preview(1)
+    qtbot.keyClick(pop, Qt.Key_Down)
+    qtbot.keyClick(pop, Qt.Key_Return)
+    assert not pop.isVisible() and view.rows_choice == 2
+    assert settings.value("time/rows_per_screen") == 2
     cs.enter_split()
     qapp.processEvents()
-    canvases = (cs.canvas_time, cs.secondary_canvas())
-    before = []
-    for index, canvas in enumerate(canvases):
-        canvas.plot_channels(_rows(16), mode="subplot")
-        view = canvas._subplot_viewport
-        assert view.minimum_row_height == 108
-        view.bar.setValue(round((2.25 + 3 * index) * view.row_height))
-        before.append((view.anchor(), list(canvas.axes_list)))
-    spacious.trigger()
-    qapp.processEvents()
-    assert "宽松" in button.toolTip()
-    for canvas, (anchor, axes) in zip(canvases, before):
-        view = canvas._subplot_viewport
-        assert view.minimum_row_height == 144
-        assert view.anchor().index == anchor.index
-        assert view.anchor().fraction == pytest.approx(anchor.fraction, abs=.01)
-        assert canvas.axes_list == axes
+    right = cs.secondary_canvas()
+    right.plot_channels(_rows(16), mode="subplot")
+    right_view = right._subplot_viewport
+    assert right_view.rows_choice == 2
+    right_view.bar.setValue(round(4.25 * right_view.row_height))
+    before = [v.anchor() for v in (view, right_view)]
+    preview(3)
+    qtbot.mouseClick(pop, Qt.LeftButton, pos=pop.option_rect(3).center())
+    for viewport, anchor in zip((view, right_view), before):
+        assert viewport.rows_choice == 3
+        assert viewport.anchor().index == anchor.index
+        assert viewport.anchor().fraction == pytest.approx(anchor.fraction, abs=.01)
+    preview(1)
     card.set_plot_mode("overlay")
     assert button.isVisible() and not button.isEnabled()
+    assert not pop.isVisible() and view.rows_choice == 3
     card.set_plot_mode("subplot")
     assert button.isEnabled()
+    preview(2)
+    cs.resize(920, 570)
+    qapp.processEvents()
+    assert not pop.isVisible() and view.rows_choice == 3
+    assert len(cs.canvas_time.subplot_cursor_keys()) == 3
+
+
+def test_time_toolbar_rows_use_focused_pane_and_cancel_on_retirement(qapp, qtbot):
+    from mf4_analyzer.ui.inspector_sections._helpers import _preset_settings
+    from tests.ui.test_time_subplot_cursor_scope import _rows
+
+    settings = _preset_settings()
+    settings.setValue("time/rows_per_screen", "4")
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(1000, 760)
+    cs.show()
+    cs.enter_split()
+    qapp.processEvents()
+    left, right = cs.canvas_time, cs.secondary_canvas()
+    right.setFixedHeight(330)
+    qapp.processEvents()
+    for pane in (left, right):
+        pane.plot_channels(_rows(16), mode="subplot")
+        assert pane._subplot_viewport.rows_choice == 4
+    assert len(right.subplot_cursor_keys()) < len(left.subplot_cursor_keys()) == 4
+    cs.set_focused_card(cs._secondary_card)
+    card = cs._time_card
+    button, pop = card._rows_btn, card._rows_popover
+    qtbot.mouseClick(button, Qt.LeftButton)
+    assert pop._maximum == right._subplot_viewport.rows_info()[2]
+    qtbot.keyClick(pop, Qt.Key_Up)
+    assert right._subplot_viewport._preview is not None
+    cs.exit_split()
+    qapp.processEvents()
+    assert not pop.isVisible()
+    assert left._subplot_viewport._preview is right._subplot_viewport._preview is None
+    qtbot.mouseClick(button, Qt.LeftButton)
+    qtbot.keyClick(pop, Qt.Key_Up)
+    left.plot_channels(_rows(12), mode="subplot")
+    qapp.processEvents()
+    assert not pop.isVisible()
+    assert left._subplot_viewport._preview is None
+    assert settings.value("time/rows_per_screen") == "4"
 
 
 def test_time_toolbar_controls_fit_when_inspector_narrows_chart(qapp, qtbot):
@@ -1829,7 +1883,7 @@ def test_time_toolbar_controls_fit_when_inspector_narrows_chart(qapp, qtbot):
         card._copy_btn,
         card.btn_subplot,
         card.btn_overlay,
-        card._subplot_height_btn,
+        card._rows_btn,
         card._cursor_buttons['off'],
         card._cursor_buttons['single'],
         card._cursor_buttons['dual'],
@@ -4152,3 +4206,120 @@ def test_overlay_y_history_cannot_replay_linear_limits_as_log(qapp, qtbot):
     assert handle.get_engineering_ylim() == pytest.approx((1, 1000))
     toolbar.forward()
     assert handle.get_engineering_ylim() == pytest.approx((1, 100))
+
+
+@pytest.mark.parametrize("dismiss", ["escape", "outside"])
+def test_time_toolbar_cancel_rows_restores_labels(qapp, qtbot, dismiss):
+    from PyQt5.QtCore import QPoint
+    from tests.ui.test_time_subplot_cursor_scope import _rows
+
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(858, 758)
+    cs.show()
+    qapp.processEvents()
+    c = cs.canvas_time
+    c.plot_channels(_rows(16), mode="subplot")
+    c.restore_remarks([{"source": ["fa", "Signal2"], "x": .5, "y": 30.5}])
+    mark = c._annotations.remarks[0]
+    label = mark["text"]
+    assert not label.compact
+    original = (mark["pixel_offset"], label.crowded, c._annotations.markup_revision)
+    card = cs._time_card
+    pop = card._rows_popover
+    qtbot.mouseClick(card._rows_btn, Qt.LeftButton)
+    for _ in range(pop._maximum):
+        qtbot.keyClick(pop, Qt.Key_Down)
+    assert label.compact
+    if dismiss == "outside":
+        qtbot.mouseClick(pop, Qt.LeftButton, pos=QPoint(-6, -6))
+    else:
+        qtbot.keyClick(pop, Qt.Key_Escape)
+    qapp.processEvents()
+    assert not label.compact
+    assert (mark["pixel_offset"], label.crowded, c._annotations.markup_revision) == original
+
+
+def test_time_toolbar_dense_rows_highlight_only_until_confirmation(qapp, qtbot):
+    from PyQt5.QtCore import QEvent, QPoint, QPointF
+    from PyQt5.QtGui import QMouseEvent
+    from PyQt5.QtTest import QSignalSpy
+    from mf4_analyzer.ui.inspector_sections._helpers import _preset_settings
+    from tests.ui.test_time_subplot_cursor_scope import _rows
+
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(1000, 760)
+    cs.show()
+    cs.enter_split()
+    qapp.processEvents()
+    panes = [cs.canvas_time, cs.secondary_canvas()]
+    for pane in panes:
+        rows = _rows(16)
+        pane.plot_channels(rows, mode="subplot")
+        pane.restore_remarks([
+            {"source": [fid, name], "x": float(t[j]), "y": float(y[j])}
+            for name, _, t, y, _, _, fid in rows for j in (2, 5, 8)
+        ])
+        assert pane.remark_count() == 48
+    button, pop = cs._time_card._rows_btn, cs._time_card._rows_popover
+    settings = _preset_settings()
+    moved, chosen = QSignalSpy(pop.previewed), QSignalSpy(pop.chosen)
+    views = [pane._subplot_viewport for pane in panes]
+    before = [v.row_height for v in views]
+
+    def hover_two():
+        qtbot.mouseClick(button, Qt.LeftButton)
+        pos = pop.option_rect(2).center()
+        qapp.sendEvent(pop, QMouseEvent(QEvent.MouseMove, QPointF(pos),
+                        Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        assert pop._choice == 2
+
+    hover_two()
+    assert len(moved) == 0 and [v.row_height for v in views] == before
+    qapp.sendEvent(pop, QEvent(QEvent.Leave))
+    assert pop._choice == "auto"
+    qtbot.mouseClick(pop, Qt.LeftButton, pos=QPoint(-5, -5))
+    assert len(chosen) == 0 and not settings.contains("time/rows_per_screen")
+    hover_two()
+    qtbot.mouseClick(pop, Qt.LeftButton, pos=pop.option_rect(2).center())
+    assert all(v.rows_choice == 2 for v in views)
+    qtbot.mouseClick(button, Qt.LeftButton)
+    qtbot.keyClick(pop, Qt.Key_Down)
+    assert all(v.rows_choice == 2 and not v.previewing for v in views)
+    qtbot.keyClick(pop, Qt.Key_Return)
+    assert len(chosen) == 2 and len(moved) == 0
+    assert all(v.rows_choice == 3 for v in views)
+    panes[0]._annotations._remove_remark_by_index(0)
+    hover_two()
+    assert len(moved) == 1 and all(v.previewing for v in views)
+    qtbot.keyClick(pop, Qt.Key_Escape)
+    assert settings.value("time/rows_per_screen") == 3
+
+
+def test_rows_popup_cancels_both_previews_on_clear_without_rebuild(qapp, qtbot):
+    from tests.ui.test_time_subplot_cursor_scope import _rows
+    from mf4_analyzer.ui.inspector_sections._helpers import _preset_settings
+
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(1000, 760)
+    cs.show()
+    cs.enter_split()
+    qapp.processEvents()
+    secondary = cs.secondary_canvas()
+    for pane in (cs.canvas_time, secondary):
+        pane.plot_channels(_rows(16), mode="subplot")
+    cs.set_focused_card(cs._secondary_card)
+    view = cs.canvas_time._subplot_viewport
+    view.bar.setValue(390)
+    card = cs._time_card
+    pop = card._rows_popover
+    qtbot.mouseClick(card._rows_btn, Qt.LeftButton)
+    qtbot.keyClick(pop, Qt.Key_Down)
+    assert view.previewing and secondary._subplot_viewport.previewing
+    secondary.clear()
+    secondary.draw()
+    assert not pop.isVisible()
+    assert not view.previewing and view.bar.value() == 390
+    assert not _preset_settings().contains("time/rows_per_screen")

@@ -1035,6 +1035,59 @@
       "suggested_extra_gates": []
     },
     {
+      "id": "quiet_curve_remarks",
+      "label": "Curve labels, automatic placement and sample selection",
+      "supersedes": ["canvas"],
+      "source_paths": [
+        "mf4_analyzer/ui/pg_canvas/remark_placement.py",
+        "mf4_analyzer/ui/pg_canvas/remark_scene.py",
+        "mf4_analyzer/ui/pg_canvas/remarks.py",
+        "mf4_analyzer/ui/pg_canvas/annotations.py",
+        "mf4_analyzer/ui/pg_canvas/overlay_intent.py",
+        "mf4_analyzer/ui/pg_canvas/curve_hover.py",
+        "mf4_analyzer/ui/pg_canvas/hover_sampling.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_remark_placement.py",
+        "tests/ui/test_remark_shutdown.py",
+        "tests/ui/test_pg_remarks.py",
+        "tests/ui/test_pg_timedomain_remarks.py",
+        "tests/ui/test_curve_hover_remark.py",
+        "tests/ui/test_hover_sampling.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_pg_heatmap_canvas.py",
+        "tests/ui/test_frf_canvas.py",
+        "tests/ui/test_pg_line_canvas.py",
+        "tests/ui/test_pg_canvas_backref_invariants.py",
+        "tests/test_view_overlay_state.py",
+        "tests/test_project_io.py"
+      ]
+    },
+    {
+      "id": "time_subplot_rows",
+      "label": "Time pane row capacity and annotation navigation",
+      "supersedes": ["canvas"],
+      "source_paths": [
+        "mf4_analyzer/ui/chart_stack/rows_popover.py",
+        "mf4_analyzer/ui/pg_canvas/subplot_viewport.py",
+        "mf4_analyzer/ui/pg_canvas/subplot_scrollbar.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_chart_stack.py",
+        "tests/ui/test_time_subplot_viewport.py",
+        "tests/ui/test_time_subplot_scroll_input.py",
+        "tests/ui/test_time_subplot_scroll_session.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_time_subplot_axis_band.py",
+        "tests/ui/test_time_subplot_cursor_scope.py",
+        "tests/ui/test_time_subplot_scroll_capture.py",
+        "tests/ui/test_pg_canvas_backref_invariants.py",
+        "tests/ui/test_qsettings_isolation.py"
+      ]
+    },
+    {
       "id": "cursor-sampling",
       "label": "cursor sampling",
       "source_paths": [

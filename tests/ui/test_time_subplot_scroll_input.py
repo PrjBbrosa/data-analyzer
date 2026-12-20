@@ -429,3 +429,110 @@ def test_no_scrollbar_only_axis_wheel_pans_one_channel(pane, mode):
         assert after[i][0] == before[i][0]
         assert after[1 - i] == before[1 - i]
     assert bar.value() == 0
+
+
+def test_remark_rail_locates_visible_source_and_updates_on_removal(pane, qtbot, monkeypatch):
+    from PyQt5.QtGui import QColor
+    from PyQt5.QtWidgets import QToolTip
+
+    canvas, bar = pane
+    canvas.restore_remarks([
+        {"source": ["source", "row 12"], "x": x, "y": np.sin(x) + 12}
+        for x in (2., 1.)
+    ])
+    assert len(canvas._annotations.remarks) == 2
+    points = bar.remark_points()
+    assert len(points) == 2
+    pos, marks = points[0]
+    assert marks[0]["data_x"] == 1
+    image = bar.grab().toImage()
+    assert image.pixelColor(pos * image.devicePixelRatio()) == QColor("#357ac4")
+    tips = []
+    monkeypatch.setattr(QToolTip, "showText", lambda pt, msg, widget: tips.append(msg))
+    from PyQt5.QtGui import QHelpEvent
+    QApplication.sendEvent(bar, QHelpEvent(QEvent.ToolTip, pos, bar.mapToGlobal(pos)))
+    assert "row 12" in tips[-1] and "V" in tips[-1]
+    qtbot.mouseClick(bar, Qt.LeftButton, pos=pos)
+    assert bar.value() > 0
+    assert 12 in canvas._subplot_viewport._active
+    assert canvas._subplot_viewport._outline.isVisible()
+    canvas.clear_remarks()
+    assert not bar.remark_points()
+
+
+def test_rail_overflow_merges_without_stealing_thumb_drag(pane, qtbot):
+    canvas, bar = pane
+    canvas.restore_remarks([
+        {"source": ["source", "row 1"], "x": x, "y": np.sin(x) + 1}
+        for x in np.linspace(2., 1., 12)
+    ])
+    [(pos, marks)] = bar.remark_points()
+    assert len(marks) == 12
+    assert bar._over_slider(pos)
+    assert not bar._marks_at(pos + QPoint(4, 0))
+    qtbot.mousePress(bar, Qt.LeftButton, pos=pos)
+    assert bar.isSliderDown()
+    end = pos + QPoint(0, 60)
+    QApplication.sendEvent(bar, QMouseEvent(
+        QEvent.MouseMove, QPointF(end), Qt.NoButton, Qt.LeftButton, Qt.NoModifier,
+    ))
+    qtbot.mouseRelease(bar, Qt.LeftButton, pos=end)
+    assert bar.value() > 0
+    assert not canvas._subplot_viewport._outline.isVisible()
+
+
+def test_rail_marks_follow_reordered_and_hidden_channels(pane):
+    canvas, bar = pane
+    t = np.linspace(0., 4., 201)
+    rows = [(f"row {i}", True, t, np.sin(t) + i, "#357ac4", "V", "source")
+            for i in range(14)]
+    mark = {"source": ["source", "row 12"], "x": 1., "y": np.sin(1.) + 12}
+    canvas.restore_remarks([mark])
+    assert bar.remark_points()[0][0].y() > bar.height() / 2
+    rows.reverse()
+    canvas.plot_channels(rows, mode="subplot")
+    canvas.restore_remarks([mark])
+    assert bar.remark_points()[0][0].y() < bar.height() / 2
+    rows[1] = (rows[1][0], False, *rows[1][2:])
+    canvas.plot_channels(rows, mode="subplot")
+    canvas.restore_remarks([mark])
+    assert not bar.remark_points()
+
+
+def test_dense_rail_prefers_nearest_center(pane, monkeypatch):
+    canvas, bar = pane
+    canvas.restore_remarks([{"source": ["source", f"row {i}"], "x": 1., "y": np.sin(1.) + i}
+                            for i in (2, 3)])
+    # Equivalent to 84 rows on a 240 px rail. Hit areas overlap by 3 pixels.
+    one, two = bar.remark_points()
+    a, b = QPoint(3, 7), QPoint(3, 10)
+    monkeypatch.setattr(bar, "remark_points", lambda: [(a, one[1]), (b, two[1])])
+    assert bar._marks_at(a) == one[1]
+    assert bar._marks_at(b) == two[1]
+    assert bar._marks_at(b - QPoint(0, 1)) == two[1]
+    assert not bar._marks_at(b + QPoint(4, 0))
+
+
+def test_dense_rail_aggregates_with_source_labels(pane, monkeypatch):
+    from PyQt5.QtGui import QHelpEvent
+    from PyQt5.QtWidgets import QToolTip
+
+    canvas, bar = pane
+    t = np.linspace(0.0, 4.0, 201)
+    rows = [(f"row {i}", True, t, np.sin(t) + i, "#357ac4", "V", "source")
+            for i in range(13)]
+    rows.extend(("speed", True, t, np.sin(t), "#357ac4", "V", fid, {"axis_group": 1})
+                for fid in ("f0", "f1"))
+    canvas.plot_channels(rows, mode="subplot")
+    bar.resize(14, 14 * 15)
+    canvas.set_source_label_resolver({"f0": "Run A", "f1": "Run B"}.get)
+    canvas.restore_remarks([{"source": [fid, "speed"], "x": x, "y": np.sin(x)}
+                            for fid, x in (("f0", 1.), ("f1", 2.))])
+    [(pos, marks)] = bar.remark_points()
+    assert len(marks) == 2
+    tips = []
+    monkeypatch.setattr(QToolTip, "showText", lambda pt, msg, widget: tips.append(msg))
+    QApplication.sendEvent(bar, QHelpEvent(QEvent.ToolTip, pos, bar.mapToGlobal(pos)))
+    assert all(name in tips[-1] for name in ("Run A", "Run B"))
+    assert tips[-1].count("speed") == 2
+    assert "f0" not in tips[-1] and "f1" not in tips[-1]

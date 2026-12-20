@@ -34,7 +34,7 @@ HINT_MAX_WIDTH = 18
 XAXIS_DROP_PANEL_HINT = "把通道拖到图底横坐标带，松手即可设为横坐标。"
 XAXIS_DROP_PANEL_DISMISSED_TOAST = "已收藏到左下角帮助提示"
 CURVE_HOVER_LABEL = "靠近曲线显示读数"
-CURVE_HOVER_TIP = "时域和频谱共用。关闭游标后，停在曲线旁查看读数，点击标注图标固定该点。"
+CURVE_HOVER_TIP = "时域和频谱共用。关闭游标后，停在曲线旁，单击空心点或读数固定该点。移向读数时保持原采样点。「峰」「谷」代表附近的实际极值样本。"
 CURSOR_CURVE_POINTS_LABEL = "放大时显示采样点"
 CURSOR_CURVE_POINTS_UNAVAILABLE = "当前图需使用时间横轴并含可显示采样点的原生 MF4 曲线"
 CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
@@ -679,7 +679,7 @@ _HINTS = (
     Hint(
         id="subplot.height",
         requires=frozenset({"subplot_scrollable"}),
-        text="分屏旁的子图高度可选紧凑、标准或宽松",
+        text="每屏张数可选自动或固定张数",
         surface="context",
         modes=frozenset({"time"}),
         plot_modes=frozenset({"subplot"}),

@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 标注与分屏</title>
+<style>
+/* 颜色取自 ui_kit/themes 的 precision_light 与 graphite */
+:root{
+ --win:#f1f4f8;--paper:#fff;--ink:#13263a;--quiet:#56657a;--line:#dbe2eb;--axis:#aab4c0;--grid:#e8edf2;--zero:#d3dbe4;
+ --accent:#416f62;--wash:#e9f0ee;--thumb:#c9d3de;--thumb-hot:#aeb9c8;--bar:#e3e9ef;--pop:0 6px 20px #13263a1f;
+ font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+ font-variant-numeric:tabular-nums;color:var(--ink);background:var(--win)}
+[data-theme=graphite]{
+ --win:#26272a;--paper:#202124;--ink:#e3e1dc;--quiet:#a3a19b;--line:#3c3d41;--axis:#5c5b59;--grid:#2c2d30;--zero:#3c3d41;
+ --accent:#9db8d9;--wash:#33383f;--thumb:#4c4d52;--thumb-hot:#6a6b70;--bar:#3c3d41;--pop:0 6px 20px #0006;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;min-height:430px;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;padding:0 14px}
+h1,p{margin:0}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+[hidden]{display:none!important}
+
+header{display:flex;align-items:center;gap:10px 22px;padding:10px 2px;flex-wrap:wrap}
+h1{font-size:14px;font-weight:600;margin-right:auto}
+h1 span{font-weight:400;color:var(--quiet);margin-left:8px}
+.pick{display:flex;align-items:center;gap:8px;color:var(--quiet)}
+.seg{display:flex;padding:2px;border-radius:7px;background:var(--bar)}
+.seg button{padding:4px 11px;border-radius:5px;color:var(--quiet);white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink);font-weight:600}
+
+main{background:var(--paper);border:1px solid var(--line);border-radius:8px;display:grid;grid-template-rows:42px minmax(0,1fr) 42px;min-width:0}
+.bar{display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid var(--line);position:relative;z-index:20}
+.bar strong{font-weight:600;margin-right:auto}
+.group{display:flex;align-items:center;gap:2px}
+.group>button:not(#rows){height:26px;padding:0 10px;border-radius:5px;color:var(--quiet);white-space:nowrap}
+.group>button[aria-pressed=true]{background:var(--wash);color:var(--accent);font-weight:600}
+.group>button[disabled]{cursor:default}
+#rows{display:grid;place-items:center;width:28px;height:28px;margin-left:3px;border-radius:6px;color:var(--accent)}
+#rows:hover,#rows[aria-expanded=true]{background:var(--wash)}
+#rows:disabled{opacity:.35;background:none;cursor:default}
+#rows svg{width:20px;height:20px}
+.fence{width:1px;height:18px;background:var(--line);margin:0 4px}
+#picker{position:absolute;top:38px;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:var(--pop);padding:6px 6px 9px;width:168px}
+#auto{display:flex;align-items:center;width:100%;height:30px;padding:0 8px;border-radius:5px;margin-bottom:7px}
+#auto:hover{background:var(--win)}
+#auto[aria-checked=true]{background:var(--wash);color:var(--accent);font-weight:600}
+#auto span{margin-left:auto;font-weight:400;font-size:12px;color:var(--quiet)}
+#bars{padding:0 8px}
+#bars button{display:block;width:100%;padding:2px 0}
+#bars i{display:block;height:11px;border-radius:2px;background:var(--bar)}
+#bars .on i{background:var(--accent)}
+#bars.auto .on i{opacity:.4}
+#bars button:focus-visible{outline-offset:-1px}
+#say{display:flex;justify-content:space-between;margin:7px 8px 0;font-size:12px;color:var(--quiet)}
+#say b{color:var(--ink);font-weight:600}
+
+#area{position:relative;min-height:0}
+#plots{position:absolute;inset:0;overflow:hidden auto;scrollbar-width:none;overscroll-behavior:contain}
+#plots::-webkit-scrollbar{display:none}
+.row{padding:0 26px 6px 56px;display:flex;flex-direction:column}
+.name{flex:none;height:22px;line-height:24px;font-size:12px;color:var(--tone);font-weight:550;white-space:nowrap}
+.name span{color:var(--quiet);font-weight:400;margin-left:5px}
+.name b{font-weight:550;margin-right:14px}
+.chart{position:relative;flex:1;min-height:0;user-select:none;-webkit-user-select:none}
+.chart canvas{position:absolute;inset:0;width:100%;height:100%}
+.y{position:absolute;right:calc(100% + 7px);transform:translateY(-50%);font-size:11px;color:var(--quiet)}
+#axis{position:relative;font-size:11px;color:var(--quiet)}
+#axis span{position:absolute;top:3px;transform:translateX(-50%)}
+#axis em{position:absolute;bottom:3px;left:50%;transform:translateX(-50%);font-style:normal}
+
+/* 竖向浏览条：滑块靠右，标注点靠左 */
+#rail{position:absolute;right:2px;top:0;bottom:0;width:20px;z-index:10}
+#thumb{position:absolute;right:3px;width:5px;border-radius:3px;background:var(--thumb);cursor:grab}
+#thumb:before{content:"";position:absolute;inset:0 -4px 0 -5px}
+#thumb:hover,#thumb.hold{background:var(--thumb-hot)}
+#rail button{position:absolute;left:-2px;width:14px;height:14px;transform:translateY(-50%);display:grid;place-items:center}
+#rail button:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--tone)}
+#rail button:hover:before{width:9px;height:9px}
+
+/* 标注。空心是预览，实心是已标 */
+.mark{position:absolute;inset:0;pointer-events:none;z-index:2}
+.mark.hot,.mark:focus-within{z-index:4}
+.mark svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.mark line{stroke:var(--tone);stroke-width:1;opacity:.55}
+.mark circle{fill:var(--tone);stroke:var(--paper);stroke-width:1.5}
+.mark.ghost circle{fill:var(--paper);stroke:var(--tone);stroke-width:1.75}
+.tag{position:absolute;left:0;top:0;padding:1px 5px;border-radius:4px;white-space:nowrap;line-height:15px;pointer-events:auto;cursor:grab;touch-action:none;
+ text-shadow:0 0 2px var(--paper),0 0 2px var(--paper),0 0 3px var(--paper),0 0 3px var(--paper),0 0 4px var(--paper)}
+.ghost .tag{pointer-events:none;transition:transform .09s ease-out}
+.left .tag{text-align:right}
+.tag em{display:block;font-style:normal;font-size:11px;color:var(--tone)}
+/* 预览时的标注图标，贴着读数，落下后消失，读数不动 */
+.pin{position:absolute;left:0;top:0;width:24px;height:24px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--accent);display:grid;place-items:center;pointer-events:auto}
+.pin:hover{background:var(--wash);border-color:var(--accent)}
+.mark .pin svg{position:static;width:17px;height:17px}
+.tag b{display:block;font-size:13px;font-weight:650;line-height:17px;color:color-mix(in srgb,var(--tone) 84%,var(--ink))}
+.tag b u{font-weight:450;text-decoration:none;font-size:12px}
+.tag small{display:block;font-size:11px;color:var(--quiet)}
+/* 行矮时数值与时间并成一行 */
+.tight .tag b,.tight .tag small{display:inline}
+.tight .tag small{margin-left:6px}
+.crowd .tag{background:color-mix(in srgb,var(--paper) 86%,transparent)}
+.fixed.hot .tag,.fixed .tag:focus-visible,.drag .tag{background:var(--paper);box-shadow:0 0 0 1px var(--line)}
+.drag .tag{cursor:grabbing}
+.x{position:absolute;right:-12px;top:-12px;width:18px;height:18px;border-radius:50%;border:1px solid var(--line);background:var(--paper);display:none;place-items:center;color:var(--quiet)}
+.left .x{right:auto;left:-12px}
+.hot .x,.mark:focus-within .x{display:grid}
+.mark .x svg{position:static;width:7px;height:7px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
+.x:hover{color:#c8402f;border-color:currentColor}
+.pulse circle{animation:pulse .9s ease-out}
+@keyframes pulse{from{stroke:var(--tone);stroke-width:14}to{stroke-width:1.5}}
+
+footer{display:flex;align-items:center;gap:16px;min-height:38px;padding:6px 4px;color:var(--quiet);font-size:12px}
+footer p{flex:1}
+#grip{position:relative;height:9px;margin:0 auto;width:120px;cursor:ns-resize;touch-action:none}
+#grip:before{content:"";position:absolute;left:42px;right:42px;top:3px;height:3px;border-radius:2px;background:var(--thumb)}
+#grip:hover:before{background:var(--thumb-hot)}
+#undo{color:var(--accent);font-weight:550;padding:3px 6px;white-space:nowrap}
+@media(max-width:760px){.group.cur{display:none}}
+@media(max-width:620px){body{padding:0 6px}.row{padding-left:42px}h1 span{display:none}}
+@media(prefers-reduced-motion:reduce){.tag,.pulse circle{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+ <h1>标注与分屏<span>交互原型，合成数据</span></h1>
+ <div class="pick">通道数<div class="seg" id="count" role="group" aria-label="通道数"><button data-v="4">4</button><button data-v="6">6</button><button data-v="8">8</button><button data-v="16">16</button></div></div>
+ <div class="seg" id="theme" role="group" aria-label="主题"><button data-v="light">浅色</button><button data-v="graphite">石墨</button></div>
+</header>
+<main>
+ <div class="bar"><strong>Right360±45deg</strong>
+  <div class="group" id="mode" role="group" aria-label="绘图方式"><button data-v="subplot">分屏</button><button data-v="overlay">叠加</button>
+   <button id="rows" aria-haspopup="true" aria-expanded="false" aria-controls="picker" aria-label="每屏张数"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><g stroke-width="1.35"><rect x="2.7" y="2.6" width="14.6" height="6.5" rx="1.7"/><rect x="2.7" y="10.9" width="14.6" height="6.5" rx="1.7"/></g><path stroke-width="1.2" d="M5.1 6.7C6.2 3.9 7.3 3.9 8.4 5.8s2.2 1.9 3.3 0 2.1-1.5 3.2.5M5.1 15C6.2 12.2 7.3 12.2 8.4 14.1s2.2 1.9 3.3 0 2.1-1.5 3.2.5"/></svg></button></div>
+  <div id="picker" hidden><button id="auto" role="menuitemradio">自动<span></span></button><div id="bars"></div><div id="say"><b></b><span></span></div></div>
+ </div>
+ <div id="area"><div id="plots"></div><div id="rail"><div id="thumb"></div></div></div>
+ <div id="axis"></div>
+</main>
+<div id="grip" role="separator" aria-orientation="horizontal" aria-label="拖动改变图面高度" title="拖动改变图面高度"></div>
+<footer><p>停在曲线旁出现读数，点标注图标留下。拖动可移位，移入点 × 删除。</p><button id="undo" hidden>撤销</button></footer>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const fmt=v=>String(Number(v.toPrecision(4))).replace('-','−');
+const plots=$('#plots'),area=$('#area'),N=4001,T0=40,SPAN=20;
+// 行高门槛：看得清的下限、能一屏放完时允许压到的高度、平时的舒适高度
+const FLOOR=85,SNUG=108,COMFORT=124,MAXROWS=12;
+const all=[
+ ['FricCompensation','Nm','#00936c','#63b597',.06],['MotPlausi_Core0','','#e15319','#de8a62',4],
+ ['InertiaModification','Nm','#1e77ce','#7fa9d6',.6],['MotorTorque','Nm','#b53b75','#cf85a6',4],
+ ['SteeringAngle','°','#7a57bf','#a793cf',48],['RackForce','N','#1286a5','#6db0c0',800],
+ ['MotPlausi_Core1','Nm','#a8651f','#cba069',4],['TorqueOffset','Nm','#2a8361','#8fb88a',.4],
+ ['VehicleSpeed','km/h','#4b6cb7','#93a9d8',60],['YawRate','°/s','#b4632c','#d19a6c',20],
+ ['LatAccel','m/s²','#8a4fa3','#b592c6',6],['RackPosition','mm','#3b7f8f','#82b4bf',60],
+ ['MotorSpeed','rpm','#a14a5e','#c98d9b',1600],['MotorCurrent','A','#5d7a2e','#a3b77c',40],
+ ['BatteryVoltage','V','#66707e','#a2a8b0',8],['HandsOnTorque','Nm','#c07a12','#d6ad66',2]];
+let channels=all.slice(0,8);
+const data=all.map((c,id)=>Float64Array.from({length:N},(_,i)=>{
+ const t=T0+SPAN*i/(N-1),z=t*1.94+.35*Math.sin(t*.86)+id*.3;
+ let v=id%2?.58*Math.sin(z-.82)+.17*Math.sin(2*z+.6)+.046*Math.sin(16*z)+.036*Math.sin(37*z)+.024*Math.cos(29*z)
+  :.76*Math.sin(z)+.09*Math.sin(3*z+.3)+.04*Math.cos(4*z)+.012*Math.sin(21*z)+.008*Math.cos(27*z);
+ for(const [ch,at,to] of [[0,54.58,.6],[1,45.17,.588]])if(ch===id){const w=Math.exp(-(((t-at)/.15)**2));v=v*(1-w)+to*w}
+ return v*c[4]}));
+const time=i=>T0+SPAN*i/(N-1);
+const at=(id,t)=>Math.round((t-T0)/SPAN*(N-1));
+function peak(id,t,sign){let b=at(id,t);for(let i=at(id,t-.5);i<=at(id,t+.5);i++)if(sign*data[id][i]>sign*data[id][b])b=i;return b}
+
+let mode='subplot',rowMode='auto',cells=[],ghost=null,past=[],press=null,wait=0,lastSpot=null,landed=null;
+let marks=[{id:0,i:peak(0,54.58,1)},{id:1,i:peak(1,45.17,1)},{id:2,i:at(2,51.2)},{id:6,i:peak(6,49,1)}];
+let sample=null;
+
+const cross='<svg viewBox="0 0 10 10"><path d="m1 1 8 8M9 1 1 9"/></svg>';
+// 与 ui_kit/icons.py 的 Icons.annotate 同形
+const pinIcon='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="15" r="1.8"/><path d="M4.5 13.5 10 7.5M12 6h4M12 8.5h3"/><rect x="10" y="3" width="8" height="8" rx="1.2"/></svg>';
+const tone=id=>channels[id][document.documentElement.dataset.theme==='graphite'?3:2];
+const cap=(h=plots.clientHeight)=>Math.max(1,Math.floor(h/FLOOR));
+/* 自动：压到 SNUG 就能全放下时不滚动，否则取行高最接近 COMFORT 的张数 */
+const autoRows=(h,n)=>h/n>=SNUG?n:clamp(Math.round(h/COMFORT),1,Math.max(1,Math.floor(h/SNUG)));
+const rowsFor=m=>{const n=channels.length,h=plots.clientHeight;return m==='auto'?autoRows(h,n):Math.min(m,n,cap(h))};
+const shown=()=>mode==='overlay'?1:rowsFor(rowMode);
+const live=()=>marks.filter(m=>m.id<channels.length);
+const save=()=>{past.push(marks.map(m=>({...m})));$('#undo').hidden=false};
+
+/* ---------- 图面 ---------- */
+function layout(keep=true){
+ const top=keep&&cells[0]&&cells.length>1?plots.scrollTop/cells[0].row.offsetHeight:0;
+ dropGhost();plots.replaceChildren();
+ const h=plots.clientHeight/shown(),over=mode==='overlay';
+ const groups=over?[channels.map((_,id)=>id)]:channels.map((_,id)=>[id]);
+ cells=groups.map(ids=>{
+  const row=document.createElement('div');row.className='row';row.style.height=h+'px';row.style.setProperty('--tone',tone(ids[0]));
+  row.innerHTML='<div class="name">'+(over?ids.map(id=>'<b style="color:'+tone(id)+'">'+channels[id][0]+'</b>').join('')
+   :channels[ids[0]][0]+(channels[ids[0]][1]?'<span>'+channels[ids[0]][1]+'</span>':''))+'</div><div class="chart"><canvas></canvas></div>';
+  plots.append(row);const chart=row.lastChild;
+  return {ids,row,chart,canvas:chart.firstChild,over}});
+ cells.forEach(draw);
+ marks.forEach(m=>{if(m.auto!==false){delete m.dx;delete m.dy}});
+ live().forEach(m=>mount(m));
+ if(sample&&sample.id<channels.length)showGhost(sample);
+ plots.scrollTop=top*h;rail();
+ $('#rows').disabled=over;
+ $('#rows').title=over?'叠加时不可用':rowMode==='auto'?'每屏张数 · 自动（'+shown()+' 张）':'每屏 '+shown()+' 张';
+}
+const cellFor=id=>mode==='overlay'?cells[0]:cells[id];
+function draw(c,index){
+ const w=c.w=c.chart.clientWidth,h=c.h=c.chart.clientHeight,d=devicePixelRatio||1,g=c.canvas.getContext('2d');
+ c.canvas.width=w*d;c.canvas.height=h*d;g.scale(d,d);
+ const css=getComputedStyle(document.documentElement),col=k=>css.getPropertyValue(k);
+ const rule=(x,y,u,v,k)=>{g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.strokeStyle=col(k);g.lineWidth=1;g.stroke()};
+ const nx=w<480?4:10,ny=h<120?2:4,lim=channels[c.ids[0]][4];
+ if(!index)$('#axis').innerHTML='<em>时间 (s)</em>';
+ for(let i=0;i<=nx;i++){const x=Math.round((w-1)*i/nx)+.5;if(i&&i<nx)rule(x,0,x,h,'--grid');
+  if(!index){const s=document.createElement('span');s.textContent=T0+SPAN*i/nx;s.style.left=c.chart.offsetLeft+x+'px';$('#axis').append(s)}}
+ for(let i=0;i<=ny;i++){const y=Math.round((h-1)*i/ny)+.5;if(i&&i<ny)rule(0,y,w,y,i*2===ny?'--zero':'--grid');
+  if(c.over)continue;
+  const s=document.createElement('span');s.className='y';s.textContent=fmt(lim*(1-2*i/ny));s.style.top=clamp(y,5,h-5)+'px';c.chart.append(s)}
+ g.strokeStyle=col('--axis');g.strokeRect(.5,.5,w-1,h-1);
+ // 占用格：每 4 px 一格，记录曲线经过的地方，供标签找空白
+ const cw=c.cw=Math.ceil(w/4),ch=c.ch=Math.ceil(h/4),occ=c.occ=new Uint8Array(cw*ch);
+ for(const id of c.ids){
+  const lo=new Float32Array(cw).fill(1e9),hi=new Float32Array(cw).fill(-1e9),q=channels[id][4];
+  g.beginPath();let last=0;
+  for(let i=0;i<N;i++){const x=i/(N-1)*w,y=(1-data[id][i]/q)*h/2,k=Math.min(cw-1,x>>2);g.lineTo(x,y);
+   for(let j=last;j<=k;j++){if(y<lo[j])lo[j]=y;if(y>hi[j])hi[j]=y}last=k}
+  for(let k=0;k<cw;k++)for(let r=Math.max(0,(lo[k]-1.5)>>2);r<=Math.min(ch-1,(hi[k]+1.5)>>2);r++)occ[r*cw+k]=1;
+  g.strokeStyle=tone(id);g.lineWidth=1.3;g.lineJoin='round';g.stroke()}
+ // 二维前缀和：任意矩形压住多少格，四次查表可得
+ const I=c.sum=new Uint32Array((cw+1)*(ch+1));
+ for(let r=0;r<ch;r++)for(let k=0,run=0;k<cw;k++){run+=occ[r*cw+k];I[(r+1)*(cw+1)+k+1]=I[r*(cw+1)+k+1]+run}
+}
+const pos=(c,id,i)=>({x:i/(N-1)*c.w,y:(1-data[id][i]/channels[id][4])*c.h/2});
+
+/* ---------- 标签 ---------- */
+function ink(c,x,y,w,h){
+ const W=c.cw+1,a=clamp(x>>2,0,c.cw),b=clamp(Math.ceil((x+w)/4),0,c.cw),p=clamp(y>>2,0,c.ch),q=clamp(Math.ceil((y+h)/4),0,c.ch);
+ return c.sum[q*W+b]-c.sum[p*W+b]-c.sum[q*W+a]+c.sum[p*W+a]}
+// 在点的周围逐格找离它最近的空白，引线尽量不穿过曲线
+function findSpot(c,a,w,h,steady){
+ const others=[...c.chart.querySelectorAll('.fixed')].filter(n=>n.box).map(n=>n.box);let best=null;
+ for(let y=2;y<=c.h-h-2;y+=4)for(let dx=-w-64;dx<=64;dx+=4){
+  const x=a.x+dx;if(x<3||x+w>c.w-3)continue;
+  const ex=clamp(a.x,x+4,x+w-4),ey=clamp(a.y,y,y+h),len=Math.hypot(ex-a.x,ey-a.y);
+  if(len<9||len>76)continue;
+  let cost=len+(ey>a.y?1.5:0)+Math.min(Math.abs(ex-a.x),Math.abs(ey-a.y))*.35;
+  if(steady)cost+=.25*Math.hypot(dx-steady.dx,y-a.y-steady.dy);
+  if(best&&cost>=best.cost)continue;
+  for(const b of others){
+   if(x<b.x+b.w+4&&x+w+4>b.x&&y<b.y+b.h+2&&y+h+2>b.y)cost+=900;
+   if(b.a.x>x-5&&b.a.x<x+w+5&&b.a.y>y-5&&b.a.y<y+h+5)cost+=200}
+  for(let r=9;r<len;r+=4){const k=(a.x+(ex-a.x)*r/len)>>2,j=(a.y+(ey-a.y)*r/len)>>2;if(c.occ[j*c.cw+k])cost+=9}
+  if(best&&cost>=best.cost)continue;
+  cost+=40*ink(c,x-2,y-1,w+4,h+2);
+  if(!best||cost<best.cost)best={x,y,cost}}
+ if(!best)best={x:clamp(a.x+12,3,Math.max(3,c.w-w-3)),y:clamp(a.y-h/2,2,Math.max(2,c.h-h-2))};
+ return {x:best.x,y:best.y,left:best.x+w/2<a.x};
+}
+// 图标贴着读数，放在离点最近又不遮点的一侧
+function pinSpot(c,b){
+ const near=b.left?b.w-24:0,wide=b.left?-27:b.w+3,inner=b.left?b.w+3:-27;let best=null;
+ for(const [x,y] of [[near,b.h+3],[near,-27],[inner,0],[inner,b.h-24],[wide,b.h/2-12],[b.w-24-near,b.h+3],[b.w-24-near,-27]]){
+  const X=b.x+x,Y=clamp(b.y+y,1,c.h-25),d=Math.hypot(X+12-b.a.x,Y+12-b.a.y);
+  if(X<1||X+25>c.w||d<20||x>-24&&x<b.w&&Y<b.y+b.h&&Y+24>b.y)continue;
+  const cost=d+ink(c,X,Y,24,24);if(!best||cost<best.cost)best={x,y:Y-b.y,cost}}
+ return best||{x:wide,y:b.h/2-12}}
+function mount(m,isGhost=false){
+ const c=cellFor(m.id),[who,unit]=channels[m.id],v=fmt(data[m.id][m.i]),t=fmt(time(m.i));
+ const n=document.createElement('div');n.className='mark '+(isGhost?'ghost':'fixed')+(c.h<100?' tight':'');n.mark=m;n.cell=c;n.style.setProperty('--tone',tone(m.id));
+ n.innerHTML='<svg><line/><circle r="'+(isGhost?4.2:4.4)+'"/></svg><div class="tag"></div>';
+ const tag=n.lastChild;
+ if(isGhost&&c.over){const e=document.createElement('em');e.textContent=who;tag.append(e)}
+ tag.insertAdjacentHTML('beforeend','<b>'+v+(unit?' <u>'+unit+'</u>':'')+'</b><small>'+t+' s'+(isGhost&&m.kind?' · '+m.kind:'')+'</small>');
+ if(isGhost)tag.insertAdjacentHTML('beforeend','<button class="pin" aria-label="标注此点" title="标注此点">'+pinIcon+'</button>');
+ else{tag.tabIndex=0;tag.title=who;tag.setAttribute('aria-label',who+'，'+v+' '+unit+'，'+t+' 秒');
+  tag.insertAdjacentHTML('beforeend','<button class="x" aria-label="删除此标注">'+cross+'</button>')}
+ c.chart.append(n);
+ const w=tag.offsetWidth,h=tag.offsetHeight,a=pos(c,m.id,m.i);
+ n.put=(x,y,left)=>{
+  x=clamp(x,2,c.w-w-2);y=clamp(y,2,c.h-h-2);left??=x+w/2<a.x;n.box={x,y,w,h,a,left};
+  tag.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px)';
+  const k=n.querySelector('circle'),l=n.querySelector('line');k.setAttribute('cx',a.x);k.setAttribute('cy',a.y);
+  const ex=clamp(a.x,x+4,x+w-4),ey=clamp(a.y,y+6,y+h-6),dx=ex-a.x,dy=ey-a.y,len=Math.hypot(dx,dy);
+  // 贴着点时不画引线。引线止于文字前，免得和负号连成一道
+  l.style.display=len>20?'':'none';
+  const r=7/Math.max(len,7),end=1-6/Math.max(len,6);
+  for(const [p,q] of [['x1',a.x+dx*r],['y1',a.y+dy*r],['x2',a.x+dx*end],['y2',a.y+dy*end]])l.setAttribute(p,q);
+  n.classList.toggle('left',left);
+  n.classList.toggle('crowd',ink(c,x,y,w,h)>0);
+ };
+ if(m.dx!=null)n.put(a.x+m.dx,a.y+m.dy,m.left);
+ else{const s=findSpot(c,a,w,h,isGhost?lastSpot:null);
+  if(isGhost){tag.style.transition='none';
+   if(lastSpot&&lastSpot.left===s.left){tag.style.transform='translate('+(a.x+lastSpot.dx)+'px,'+(a.y+lastSpot.dy)+'px)';void tag.offsetWidth;tag.style.transition=''}
+   else requestAnimationFrame(()=>tag.style.transition='')}
+  n.put(s.x,s.y,s.left);
+  const b=n.box;if(isGhost)lastSpot={left:s.left,dx:b.x-a.x,dy:b.y-a.y};
+  else{m.dx=b.x-a.x;m.dy=b.y-a.y;m.left=s.left}}
+ if(!isGhost)wire(n,tag);
+ else{const q=n.pin=pinSpot(c,n.box),e=tag.querySelector('.pin');e.style.left=q.x+'px';e.style.top=q.y+'px'}
+ return n;
+}
+function wire(n,tag){
+ const m=n.mark;
+ tag.onpointerenter=()=>{if(!press&&!landed){hideSample();n.classList.add('hot')}};
+ tag.onpointerleave=()=>{if(!n.classList.contains('drag'))n.classList.remove('hot')};
+ tag.onpointerdown=e=>{
+  if(e.button||e.target.closest('.x'))return;e.stopPropagation();
+  const s={x:n.box.x,y:n.box.y,ex:e.clientX,ey:e.clientY,moved:false};press=s;tag.setPointerCapture(e.pointerId);
+  tag.onpointermove=v=>{const dx=v.clientX-s.ex,dy=v.clientY-s.ey;
+   if(!s.moved&&Math.hypot(dx,dy)<4)return;s.moved=true;n.classList.add('drag');n.put(s.x+dx,s.y+dy)};
+  tag.onpointerup=tag.onpointercancel=v=>{tag.onpointermove=tag.onpointerup=tag.onpointercancel=null;press=null;n.classList.remove('drag');
+   if(!s.moved)return;
+   if(v.type==='pointercancel'){n.put(s.x,s.y);return}
+   save();m.dx=n.box.x-n.box.a.x;m.dy=n.box.y-n.box.a.y;m.left=n.box.left;m.auto=false};
+ };
+ tag.onkeydown=e=>{if(e.target!==tag)return;
+  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();remove(m)}};
+ tag.querySelector('.x').onclick=()=>remove(m);
+}
+function remove(m){save();marks=marks.filter(o=>o!==m);refresh()}
+function refresh(){plots.querySelectorAll('.fixed').forEach(n=>n.remove());live().forEach(m=>mount(m));rail()}
+
+/* ---------- 预览与落点 ---------- */
+function dropGhost(){ghost?.remove();ghost=null}
+function hideSample(){clearTimeout(wait);wait=0;sample=null;dropGhost();lastSpot=null}
+function showGhost(s){dropGhost();sample=s;ghost=mount(s,true)}
+function pick(c,x,y){
+ const R=ghost?14:9,per=(N-1)/c.w,lo=clamp(Math.floor((x-R)*per),0,N-1),hi=clamp(Math.ceil((x+R)*per),0,N-1);
+ let best=-1,id=-1,dist=R;
+ for(const k of c.ids)for(let i=lo;i<=hi;i++){const p=pos(c,k,i),d=Math.hypot(p.x-x,p.y-y);if(d<dist){dist=d;best=i;id=k}}
+ if(best<0)return null;
+ // 附近有峰谷时取峰谷处的真实采样点
+ const r=Math.round(14*per),a=Math.max(0,best-r),b=Math.min(N-1,best+r),y0=data[id];
+ for(const [sign,kind] of [[1,'峰'],[-1,'谷']]){let k=a;for(let i=a;i<=b;i++)if(sign*y0[i]>sign*y0[k])k=i;
+  if(k>a+2&&k<b-2){const p=pos(c,id,k);if(Math.hypot(p.x-x,p.y-y)<R+2)return {id,i:k,kind}}}
+ return {id,i:best};
+}
+const cellOf=e=>{const el=e.target.closest?.('.chart');return el&&cells.find(c=>c.chart===el)};
+// 指针移向图标途中保持读数不动
+function onTheWay(x,y){const b=ghost.box,gx=b.x+ghost.pin.x+12,gy=b.y+ghost.pin.y+12;
+ if(Math.abs(x-gx)<15&&Math.abs(y-gy)<15||x>b.x-2&&x<b.x+b.w+2&&y>b.y-2&&y<b.y+b.h+2)return true;
+ const vx=gx-b.a.x,vy=gy-b.a.y,dx=x-b.a.x,dy=y-b.a.y,f=(vx*dx+vy*dy)/(vx*vx+vy*vy);
+ return f>.25&&f<1&&Math.hypot(dx-vx*f,dy-vy*f)<=5+6*f}
+plots.addEventListener('pointermove',e=>{
+ if(press||e.buttons)return;const c=cellOf(e);if(!c){hideSample();return}
+ if(e.target.closest('.fixed'))return;
+ const r=c.chart.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+ if(landed){if(Math.hypot(e.clientX-landed.x,e.clientY-landed.y)<6)return;landed=null}
+ if(ghost&&ghost.cell===c&&onTheWay(x,y))return;
+ const s=pick(c,x,y);
+ const near=s&&live().find(m=>m.id===s.id&&Math.hypot(pos(c,m.id,m.i).x-pos(c,s.id,s.i).x,pos(c,m.id,m.i).y-pos(c,s.id,s.i).y)<7);
+ plots.querySelectorAll('.fixed').forEach(n=>n.classList.toggle('hot',!!near&&n.mark===near));
+ if(!s||near){hideSample();return}
+ if(ghost){if(sample.id!==s.id||sample.i!==s.i)showGhost(s);return}
+ clearTimeout(wait);wait=setTimeout(()=>showGhost(s),180);
+});
+plots.addEventListener('pointerleave',()=>{if(!press){hideSample();plots.querySelectorAll('.hot').forEach(n=>n.classList.remove('hot'))}});
+plots.addEventListener('click',e=>{
+ if(!e.target.closest('.pin')||!ghost)return;
+ const b=ghost.box,up=ghost.querySelector('em')?.offsetHeight||0,m={id:sample.id,i:sample.i,dx:b.x-b.a.x,dy:b.y+up-b.a.y,left:b.left};
+ if(m.left){const g=ghost.querySelector('.tag');m.edge=b.x+g.offsetWidth-b.a.x}
+ save();marks.push(m);hideSample();landed={x:e.clientX,y:e.clientY};
+ const n=mount(m);if(m.left){n.put(n.box.a.x+m.edge-n.box.w,n.box.y,true);m.dx=n.box.x-n.box.a.x;delete m.edge}rail();
+});
+
+/* ---------- 浏览条 ---------- */
+function rail(){
+ const n=channels.length,H=plots.clientHeight,over=mode==='subplot'&&shown()<n;$('#rail').hidden=!over;if(!over)return;
+ const t=$('#thumb');t.style.height=H*shown()/n-6+'px';t.style.top=plots.scrollTop/plots.scrollHeight*H+3+'px';
+ $('#rail').querySelectorAll('button').forEach(b=>b.remove());
+ channels.forEach((ch,id)=>{const own=live().filter(m=>m.id===id).sort((a,b)=>a.i-b.i);
+  own.forEach((m,k)=>{const b=document.createElement('button');b.style.top=H*(id+(k+1)/(own.length+1))/n+'px';b.style.setProperty('--tone',tone(id));
+   b.title=ch[0]+' '+fmt(data[id][m.i])+' '+ch[1]+'，'+fmt(time(m.i))+' s';b.setAttribute('aria-label','定位到 '+b.title);
+   b.onclick=()=>locate(m);$('#rail').append(b)})});
+}
+function locate(m){const c=cells[m.id];plots.scrollTop=Math.round(m.id-(shown()-1)/2)*c.row.offsetHeight;
+ const n=[...plots.querySelectorAll('.fixed')].find(o=>o.mark===m);n.classList.remove('pulse');void n.offsetWidth;n.classList.add('pulse')}
+plots.addEventListener('scroll',()=>{const H=plots.clientHeight;$('#thumb').style.top=plots.scrollTop/plots.scrollHeight*H+3+'px';
+ if(sample&&!sample.seed)hideSample()});
+$('#thumb').onpointerdown=e=>{const t=e.target,y=e.clientY,s=plots.scrollTop;t.setPointerCapture(e.pointerId);t.classList.add('hold');
+ t.onpointermove=v=>{plots.scrollTop=s+(v.clientY-y)*plots.scrollHeight/plots.clientHeight};
+ t.onpointerup=t.onpointercancel=()=>{t.onpointermove=null;t.classList.remove('hold')}};
+
+/* ---------- 每屏张数 ---------- */
+let before='auto';
+function preview(m){if(m!==rowMode){rowMode=m;layout()}paintBars()}
+function paintBars(){const k=shown(),auto=rowMode==='auto';
+ $('#auto').setAttribute('aria-checked',auto);$('#auto span').textContent=rowsFor('auto')+' 张';
+ $('#bars').classList.toggle('auto',auto);
+ [...$('#bars').children].forEach((b,i)=>{b.classList.toggle('on',i<k);b.setAttribute('aria-pressed',!auto&&i+1===k)});
+ $('#say b').textContent='每屏 '+k+' 张';$('#say span').textContent=k===channels.length?'全部显示':'共 '+channels.length+' 张'}
+function openPicker(){before=rowMode;hideSample();
+ $('#bars').replaceChildren(...Array.from({length:Math.min(MAXROWS,cap(),channels.length)},(_,i)=>{
+  const b=document.createElement('button');b.innerHTML='<i></i>';b.setAttribute('aria-label','每屏 '+(i+1)+' 张');
+  b.onpointerenter=()=>preview(i+1);b.onclick=()=>choosePicker(i+1);return b}));
+ const r=$('#rows').getBoundingClientRect(),p=$('.bar').getBoundingClientRect();
+ $('#picker').style.left=clamp(r.left-p.left+r.width/2-84,6,p.width-174)+'px';
+ $('#picker').hidden=false;$('#rows').setAttribute('aria-expanded','true');paintBars()}
+function choosePicker(m){preview(m);closePicker(true);$('#rows').focus({preventScroll:true})}
+function closePicker(keep){if($('#picker').hidden)return;$('#picker').hidden=true;$('#rows').setAttribute('aria-expanded','false');if(!keep&&rowMode!==before){rowMode=before;layout()}}
+$('#rows').onclick=()=>$('#picker').hidden?openPicker():closePicker(false);
+$('#auto').onpointerenter=()=>preview('auto');$('#auto').onclick=()=>choosePicker('auto');
+$('#picker').onpointerleave=()=>{if(!$('#picker').hidden)preview(before)};
+$('.bar').onkeydown=e=>{if($('#picker').hidden)return;const d={ArrowDown:1,ArrowUp:-1}[e.key];
+ if(d){e.preventDefault();const max=$('#bars').children.length,k=clamp((rowMode==='auto'?0:shown())+d,0,max);
+  preview(k||'auto');(k?$('#bars').children[k-1]:$('#auto')).focus()}};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#picker,#rows'))closePicker(false)});
+
+/* ---------- 页面 ---------- */
+function undo(){if(!past.length)return;marks=past.pop();$('#undo').hidden=!past.length;hideSample();refresh()}
+$('#undo').onclick=undo;
+addEventListener('keydown',e=>{
+ if(e.key==='Escape'){hideSample();closePicker(false)}
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo()}});
+function choose(box,v){box.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))}
+const on=(box,fn)=>{$(box).addEventListener('click',e=>{const v=e.target.dataset.v;if(!v)return;choose($(box),v);hideSample();closePicker(true);fn(v);layout()})};
+on('#count',v=>{channels=all.slice(0,+v)});
+on('#theme',v=>{document.documentElement.dataset.theme=v});
+on('#mode',v=>{mode=v});
+choose($('#count'),'8');choose($('#theme'),'light');choose($('#mode'),mode);
+sample={id:0,i:peak(0,46,1),kind:'峰'};
+// 拖动底边，看自动张数怎么随高度变化
+$('#grip').onpointerdown=e=>{const t=e.target,y=e.clientY,h=$('main').offsetHeight;t.setPointerCapture(e.pointerId);hideSample();
+ document.body.style.gridTemplateRows='auto auto auto 1fr';$('footer').style.alignItems='start';$('main').style.height=h+'px';
+ t.onpointermove=v=>{$('main').style.height=Math.max(200,Math.min(h+v.clientY-y,innerHeight-110))+'px'};
+ t.onpointerup=t.onpointercancel=()=>{t.onpointermove=null}};
+addEventListener('resize',()=>closePicker(false));
+let size='';new ResizeObserver(()=>{const s=plots.clientWidth+'x'+plots.clientHeight;if(s!==size){size=s;layout()}}).observe(plots);
+</script>
+</body>
+</html>

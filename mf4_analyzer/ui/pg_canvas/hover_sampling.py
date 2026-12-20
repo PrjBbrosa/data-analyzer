@@ -1,7 +1,8 @@
 """Bounded, screen-space picking for the passive time and spectrum readouts."""
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
-from math import isclose, isfinite
+from math import hypot, isclose, isfinite
 from time import perf_counter
 
 import numpy as np
@@ -25,12 +26,14 @@ class _Target:
     plot: object
 
 
-@dataclass(frozen=True, slots=True, eq=False)
+@dataclass(frozen=True, slots=True)
 class HoverSample(_Target):
     x: float
     y: float
     pos: QPointF
     index: int
+    extremum: str = ""
+    show_name: bool = False
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -41,11 +44,12 @@ class _Curve(_Target):
     mask: np.ndarray | None = None
     cached: object = None
 
-    def at(self, view, index):
+    def at(self, view, index, *, extremum="", show_name=False):
         x, y = float(self.xs[index]), float(self.ys[index])
         pos = view.viewportTransform().map(self.vb.mapViewToScene(QPointF(x, y)))
         return HoverSample(self.key, self.name, self.unit_x, self.unit_y, self.color,
-                           self.vb, self.source, self.panel, self.plot, x, y, pos, index)
+                           self.vb, self.source, self.panel, self.plot, x, y, pos, index,
+                           extremum, show_name)
 
 
 def _visible(vb, scene):
@@ -143,6 +147,50 @@ def _curves(canvas, pos, fft):
             yield from _time_curves(canvas, scene)
 
 
+def snap_extremum(curve, index, per_px, radius, *, center=None, budget=None):
+    """Return an interior peak/valley record or keep the original nearest row.
+
+    The search spans ±14 logical pixels around the hit. Its acceptance
+    distance is measured from the pointer on that curve's own axes.
+    """
+    original = (index, "")
+    if not curve.ordered:
+        return original
+    xs, ys = curve.xs, curve.ys
+    dx, dy = per_px
+    x = float(xs[index])
+    lo = bisect_left(xs, x - 14 * dx)
+    hi = bisect_right(xs, x + 14 * dx)
+    count = hi - lo
+    if not 3 <= count <= 49152:
+        return original
+    if budget is not None:
+        if count > budget.remaining:
+            return original
+        budget.remaining -= count
+    tx, ty = xs[lo:hi], ys[lo:hi]
+    if (not np.isfinite(ty).all() or not np.isfinite(tx).all()
+            or np.any(tx[1:] <= tx[:-1])
+            or (curve.mask is not None and not curve.mask[lo:hi].all())):
+        return original
+    cx, cy = center if center is not None else (x, float(ys[index]))
+    closest = radius + 2.
+    result = original
+    for value, kind in ((ty.max(), "峰"), (ty.min(), "谷")):
+        # A plateau touching the edge is not an established local extremum.
+        if value == ty[0] or value == ty[-1]:
+            continue
+        vertical = abs(float(value) - cy) / dy
+        if vertical > closest:
+            continue
+        rows = np.flatnonzero(ty == value)
+        j = int(rows[np.abs(tx[rows] - cx).argmin()])
+        distance = hypot((float(tx[j]) - cx) / dx, vertical)
+        if distance <= closest:
+            result, closest = (lo + j, kind), distance
+    return result
+
+
 def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float) -> HoverSample | None:
     """Compare axes in logical pixels. A partial search is never a valid hit."""
     if not isfinite(radius) or radius <= 0:
@@ -182,13 +230,22 @@ def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float) -> HoverSampl
             if isclose(d2, best_d2, abs_tol=1e-6):
                 tied = True
             elif d2 < best_d2:
-                best, best_d2, tied = (curve, index), d2, False
+                best, best_d2, tied = (curve, index, center, scales), d2, False
         if best is not None:
             break
     if tied or best is None or perf_counter() > deadline:
         return None
-    curve, index = best
-    sample = curve.at(view, index)
+    curve, nearest, center, scales = best
+    per_px = (1. / abs(scales[0]), 1. / abs(scales[1]))
+    index, kind = snap_extremum(
+        curve, nearest, per_px, radius, center=center, budget=budget,
+    )
+    if perf_counter() > deadline:
+        return None
+    show_name = len(targets) > 1 if fft else canvas._overlay_mode
+    sample = curve.at(view, index, extremum=kind, show_name=show_name)
+    if kind and not _visible(curve.vb, curve.vb.mapViewToScene(QPointF(sample.x, sample.y))):
+        sample = curve.at(view, nearest, show_name=show_name)
     if not _visible(curve.vb, curve.vb.mapViewToScene(QPointF(sample.x, sample.y))):
         return None
     if fft and any(other is not curve and other.name == curve.name for other, _, _ in targets):
@@ -202,7 +259,7 @@ def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float) -> HoverSampl
     return sample
 
 
-def commit_sample(canvas, sample: HoverSample, *, fft: bool) -> bool:
+def commit_sample(canvas, sample: HoverSample, *, fft: bool, placement=None) -> bool:
     """Validate ownership and the frozen row, never search using the button click."""
     for curve in _curves(canvas, sample.pos.toPoint(), fft):
         if (curve.key != sample.key or curve.vb is not sample.vb
@@ -219,11 +276,12 @@ def commit_sample(canvas, sample: HoverSample, *, fft: bool) -> bool:
             canvas._append_remark(
                 vb=curve.vb, x=sample.x, y=sample.y, color=curve.color,
                 unit_x=curve.unit_x, unit_y=curve.unit_y, plot=curve.plot,
-                source=curve.source, panel=curve.panel,
+                source=curve.source, panel=curve.panel, placement=placement,
             )
         else:
             canvas._annotations.add_resolved_remark(
                 curve.vb, curve.key[0], sample.x, sample.y, curve.color, curve.unit_y,
+                placement=placement,
             )
         return True
     return False

@@ -43,8 +43,8 @@ def normalize_remark(raw: Any) -> dict | None:
 
     Illegal: missing ``source``, ``source`` not a 2-list/tuple, or ``x`` / ``y``
     missing or non-finite. ``label_dx`` / ``label_dy`` are optional: omit the
-    keys when absent or non-finite (never emit NaN); restore uses the ViewBox
-    6%/8% heuristic. Unknown extra keys on the remark object are preserved.
+    keys when absent or non-finite (never emit NaN); curve labels without offsets are
+    positioned automatically. Unknown extra keys on the remark object are preserved.
     ``source`` is emitted as a JSON-safe 2-list; never flattened via
     ``dict(source)``.
     """

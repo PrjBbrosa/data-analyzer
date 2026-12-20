@@ -228,8 +228,8 @@ def test_frf_canvas_remarks_snap_to_panel_data_and_keep_hz_on_log_axis(qtbot):
     assert magnitude["vb"] is canvas._plot_magnitude.vb
     assert magnitude["data_x"] == pytest.approx(1.0)  # log10(10 Hz)
     label = magnitude["text"].textItem.toPlainText()
-    assert "X=10 Hz" in label
-    assert "Y=3 m/s/N" in label
+    assert "10 Hz" in label and "X=" not in label
+    assert "3 m/s/N" in label and "Y=" not in label
 
     canvas.add_remark_at("coherence", 97.0)
     assert canvas.remark_count() == 2

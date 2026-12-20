@@ -274,3 +274,83 @@ def test_native_display_binding_excludes_invalid_records_and_rejects_closed_sour
     source.source_closed = True
     assert not commit_sample(chart, p, fft=False)
     assert _pick(chart, vb, 42., 12.) is None
+
+
+@pytest.mark.parametrize("values, index, expected", [
+    ([0, 1, 4, 3, 0], 3, (2, "峰")),
+    ([0, -1, -4, -3, 0], 3, (2, "谷")),
+    ([0, 3, 3, 3, 0], 2, (2, "峰")),  # flat top, retain the closest real row
+    ([0, 1, 2, 3, 4], 2, (2, "")),
+    ([2, 2, 2, 2, 2], 2, (2, "")),
+    ([0, 5, 3, 4, 8], 2, (2, "")),  # edge extremes, ignore smaller interior bumps
+    ([0, 2, 9, 5, -1, 4, 0], 3, (2, "峰")),
+    ([0, 2, 9, 0, -1, 4, 0], 3, (4, "谷")),
+    ([0., 2., 1e250, 3., 0.], 3, (3, "")),
+    ([0, 2, 15, 3, 0], 3, (3, "")),  # peak outside hit radius + 2
+    ([0, np.nan, 4, 3, 0], 3, (3, "")),
+])
+def test_extremum_is_a_real_interior_record_near_mouse(values, index, expected):
+    from types import SimpleNamespace
+    from mf4_analyzer.ui.pg_canvas.hover_sampling import snap_extremum
+
+    curve = SimpleNamespace(xs=np.arange(len(values)), ys=np.asarray(values), ordered=True, mask=None)
+    assert snap_extremum(curve, index, (1., 1.), 7.) == expected
+
+
+def test_extremum_requires_ordered_contiguous_measured_axis_within_budget(monkeypatch):
+    from types import SimpleNamespace
+    from mf4_analyzer.ui.pg_canvas.hover_sampling import snap_extremum
+
+    for xs, mask in [([0, 1, 1, 2, 3], None), ([0, 3, 2, 1, 4], None),
+                     ([0, 1, 2, 3, 4], np.array([True, False, True, True, True]))]:
+        curve = SimpleNamespace(xs=np.asarray(xs), ys=np.array([0., 3., 4., 2., 0.]),
+                                ordered=bool(np.all(np.diff(xs) >= 0)), mask=mask)
+        assert snap_extremum(curve, 3, (1., 1.), 7.) == (3, "")
+    dense = SimpleNamespace(xs=np.linspace(0., 10., 49153), ys=np.ones(49153),
+                            ordered=True, mask=None)
+    monkeypatch.setattr(np, "isfinite", lambda a: pytest.fail("scan over budget"))
+    assert snap_extremum(dense, 200, (1., 1.), 7.) == (200, "")
+
+
+@pytest.mark.parametrize("panel", ["time", "amp", "preview"])
+def test_peak_sampling_matches_toolbar_and_keeps_real_bin(panel, qapp, qtbot):
+    from mf4_analyzer.ui.pg_canvas.hover_sampling import pick_sample
+
+    fft = panel != "time"
+    canvas = PgLineCanvas() if fft else TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    canvas.resize(858, 694)
+    canvas.show()
+    x = np.linspace(0., 1., 201)
+    y = 1. - (x - .5) ** 2
+    if fft:
+        entry = dict(label="curve", channel="curve", fid="a", color="#138663",
+                     freq=x, amp=y, time=x, signal=y)
+        canvas.plot_spectra([entry], xlim=(0., 1.), amp_label="Amplitude", title="FFT")
+        vb = (canvas._plot_amp if panel == "amp" else canvas._plot_time).vb
+    else:
+        canvas.plot_channels([("curve", True, x, y, "#138663", "V", "a")], mode="subplot")
+        vb = canvas.axes_list[0].view_box
+    qapp.processEvents()
+    pos = _point(canvas, vb, x[99], y[99])
+    sample = pick_sample(canvas, pos, fft=fft, radius=7.)
+    assert (sample.x, sample.y, sample.index, sample.extremum) == (x[100], y[100], 100, "峰")
+    canvas.set_remark_enabled(True)
+    if fft:
+        canvas._add_remark_at_viewport_pos(pos)
+    else:
+        canvas._annotations._add_remark(pos)
+    record, = canvas.snapshot_remarks()
+    assert (record["x"], record["y"]) == (sample.x, sample.y)
+
+
+def test_extremum_window_scales_with_zoom_and_respects_cursor_radius():
+    from types import SimpleNamespace
+    from mf4_analyzer.ui.pg_canvas.hover_sampling import snap_extremum
+
+    curve = SimpleNamespace(xs=np.array([0., 1., 2., 8., 13.]),
+                            ys=np.array([0., 1., 3., 2., 0.]), ordered=True, mask=None)
+    assert snap_extremum(curve, 3, (1., 1.), 7., center=(8., 2.)) == (2, "峰")
+    # Moving the pointer 4 px away or zooming in retains this shoulder.
+    assert snap_extremum(curve, 3, (1., 1.), 7., center=(12., 2.)) == (3, "")
+    assert snap_extremum(curve, 3, (.2, 1.), 7.) == (3, "")

@@ -11,6 +11,7 @@ from mf4_analyzer.ui.data_color import display_data_color
 from mf4_analyzer.ui_kit.theme_paint import preblend, theme_text
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from .theme_refresh import recolor_curve, recolor_frequency_cursors, recolor_lines, recolor_pen
+from functools import partial
 from html import escape
 import logging
 
@@ -51,7 +52,9 @@ from .quality import (
     retained_aa_is_cheap,
 )
 from .quality_backstop import AaFrameLatch
+from .remark_scene import position_remark, settle_remarks
 from .remarks import (
+    quiet_capture,
     RemarkArtist,
     RemarkInteraction,
     RemarkPoint,
@@ -960,6 +963,8 @@ class PgFrfCanvas(QWidget):
             self._discrete_quality_deferred = not self._aa_on
             return
         if self._aa_on:
+            if self._remarks and not QApplication.mouseButtons():
+                settle_remarks(self, self._remarks)
             self._stop_aa_timers()
             return
         if QApplication.mouseButtons() != Qt.NoButton:
@@ -968,6 +973,7 @@ class PgFrfCanvas(QWidget):
             self.schedule_idle_quality()
             return
         self._stop_aa_timers()
+        settle_remarks(self, self._remarks)
         signature = self._frf_view_signature()
         if self._aa_latch.blocked(signature):
             # This geometry already paid its one bad AA frame.
@@ -2158,7 +2164,10 @@ class PgFrfCanvas(QWidget):
     def _project_remarks(self) -> None:
         self._drop_remark_projection()
         for item in list(self._remark_intent.items):
+            before = len(self._remarks)
             self._restore_one_remark(item)
+            if len(self._remarks) > before:
+                self._remarks[-1]["_intent"] = item
 
     def snapshot_remarks(self):
         return self._remark_intent.snapshot(self._remarks)
@@ -2172,6 +2181,13 @@ class PgFrfCanvas(QWidget):
         if isinstance(raw, (list, tuple)) and len(raw) == 2:
             return (str(raw[0]), str(raw[1]))
         return None
+
+    def _attach_remark(self, remark):
+        self._remarks.append(remark)
+        label = remark["text"]
+        label.enable_delete()
+        label.delete_requested.connect(partial(self._remove_remark, remark))
+        position_remark(self, remark)
 
     def _restore_one_remark(self, item) -> None:
         if not isinstance(item, dict):
@@ -2198,7 +2214,7 @@ class PgFrfCanvas(QWidget):
             remark["panel"] = panel
             remark["source"] = draw.output
             remark["input_source"] = draw.pair[0]
-            self._remarks.append(remark)
+            self._attach_remark(remark)
             return
         overlay = self._overlay_source()
         if source is not None and overlay is not None:
@@ -2225,7 +2241,7 @@ class PgFrfCanvas(QWidget):
         input_source = item.get("input_source")
         if input_source is not None:
             remark["input_source"] = input_source
-        self._remarks.append(remark)
+        self._attach_remark(remark)
 
     @staticmethod
     def _remark_input_matches(item, input_source) -> bool:
@@ -2313,7 +2329,9 @@ class PgFrfCanvas(QWidget):
         value = float(values[idx])
         if not (np.isfinite(physical_frequency) and np.isfinite(value)):
             return None
+        source = draw.output if draw is not None else self._overlay_source()
         return RemarkPoint(
+            name=source[1] if source else "",
             vb=plot.vb,
             x=self._hz_to_view_x(physical_frequency),
             y=value,
@@ -2341,7 +2359,7 @@ class PgFrfCanvas(QWidget):
             remark["source"] = source
         if draw is not None:
             remark["input_source"] = draw.pair[0]
-        self._remarks.append(remark)
+        self._attach_remark(remark)
         self._remark_intent.record(remark, panel=str(panel))
         self._bump_markup_revision()
 
@@ -3285,7 +3303,8 @@ class PgFrfCanvas(QWidget):
         self.clear()
 
     def grab_pixmap(self, scale: float = 2.0) -> QPixmap:
-        base = self.grab() if self._overlay else self._glw.grab()
+        with quiet_capture():
+            base = self.grab() if self._overlay else self._glw.grab()
         if base.isNull() or base.width() <= 0 or base.height() <= 0:
             fallback = QPixmap(1, 1)
             fallback.fill(Qt.transparent)
@@ -3345,6 +3364,8 @@ class PgFrfCanvas(QWidget):
     def resizeEvent(self, event):
         self._cancel_presentation_paint_ack()
         super().resizeEvent(event)
+        if self._remarks:
+            self.schedule_idle_quality()
         self._plot_host.schedule_alignment()
 
 

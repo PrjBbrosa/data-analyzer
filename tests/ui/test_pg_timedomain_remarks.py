@@ -63,8 +63,7 @@ def test_add_remark_snapshot_has_source_and_finite_xy(qapp):
     assert isinstance(item["source"], list)
     assert math.isfinite(item["x"])
     assert math.isfinite(item["y"])
-    assert math.isfinite(item["label_dx"])
-    assert math.isfinite(item["label_dy"])
+    assert "label_dx" not in item and "label_dy" not in item
 
 
 def test_clear_drops_projection_but_keeps_intent(qapp):
@@ -284,7 +283,7 @@ def test_snapshot_falls_back_to_live_remarks_when_intent_empty(qapp):
     assert math.isfinite(captured[0]["y"])
 
 
-def test_restore_remarks_without_label_offset_uses_viewbox_heuristic(qapp):
+def test_restore_remarks_without_label_offset_uses_auto_placement(qapp):
     canvas = _pg_canvas(qapp)
     _plot_speed(canvas)
     payload = [{"source": ["fid-1", "speed"], "x": 0.51, "y": 999.0}]
@@ -297,12 +296,9 @@ def test_restore_remarks_without_label_offset_uses_viewbox_heuristic(qapp):
     assert live["data_x"] == pytest.approx(0.5)
     assert live["data_y"] == pytest.approx(20.0)
     vb = live["vb"]
-    x_range, y_range = vb.viewRange()
-    heuristic_ox = (float(x_range[1]) - float(x_range[0])) * 0.06
-    heuristic_oy = (float(y_range[1]) - float(y_range[0])) * 0.08
-    pos = live["text"].pos()
-    assert float(pos.x()) == pytest.approx(0.5 + heuristic_ox)
-    assert float(pos.y()) == pytest.approx(20.0 + heuristic_oy)
+    assert not live["manual"]
+    assert live["pixel_offset"] is not None
+    assert vb.sceneBoundingRect().contains(live["text"].sceneBoundingRect())
 
     snap = canvas.snapshot_remarks()
     assert len(snap) == 1
@@ -344,3 +340,207 @@ def test_physical_x_remark_unit_survives_restore(qapp, qtbot, mode):
         text = canvas._annotations.remarks[0]["text"].textItem.toPlainText()
         assert "deg" in text and "rpm" in text
         canvas.restore_remarks(canvas.snapshot_remarks())
+
+
+def test_auto_remark_stays_clean_until_manual_move_and_survives_reopen(qapp, qtbot, tmp_path):
+    from mf4_analyzer.ui.project_io import (
+        ProjectDocument, load_project_from_json, save_project_to_json,
+    )
+
+    def roundtrip():
+        path = tmp_path / "remarks.tlproj"
+        doc = ProjectDocument(
+            active_file=None, current_mode="time",
+            views=[{"name": "Time", "remarks": canvas.snapshot_remarks()}],
+        )
+        save_project_to_json(doc, path)
+        return load_project_from_json(path).views[0]["remarks"]
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    _plot_speed(canvas)
+    _add_remark_on_speed(canvas)
+    live = canvas._annotations.remarks[0]
+    revision = canvas.capture_markup_revision()
+    assert not live["manual"]
+    assert roundtrip() == [{"source": ["fid-1", "speed"], "x": .5, "y": 20.}]
+    vb = live["vb"]
+    vb.setXRange(.2, .8, padding=0)
+    canvas._settle_visible_data(canvas._interaction_generation)
+    assert canvas.capture_markup_revision() == revision
+    assert "label_dx" not in canvas.snapshot_remarks()[0]
+    live["text"].setPos(.53, 22.)
+    assert canvas.capture_markup_revision() > revision
+    canvas.refresh_theme()
+    snap = roundtrip()
+    assert snap[0]["label_dx"] == pytest.approx(.03)
+    assert snap[0]["label_dy"] == pytest.approx(2.)
+    other = _pg_canvas(qapp)
+    qtbot.addWidget(other)
+    _plot_speed(other)
+    other.restore_remarks(snap)
+    other.resize(750, 430)
+    other._on_resize_settled()
+    restored = other._annotations.remarks[0]
+    assert restored["manual"]
+    assert restored["text"].pos() == QPointF(.53, 22.)
+
+
+def test_scene_columns_follow_rendered_axes_and_skip_hidden_curves(qapp, qtbot, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas.remark_scene import scene_geometry
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    t = np.linspace(0., 1., 501)
+    series = _speed_rows(t, np.sin(8*t))
+    series += [("torque", True, t, 1000*np.cos(9*t), "#237abc", "Nm", "fid-1")]
+    canvas.plot_channels(series, mode="overlay")
+    qapp.processEvents()
+    axes = canvas.axes_list
+    point = axes[0].view_box.sceneBoundingRect().center()
+    lines = [pair[1].plot_data_item for _, _, pair in canvas._channel_lines.composite_items()]
+    for item in lines:
+        monkeypatch.setattr(item, "getData", lambda: pytest.fail("recomputed display"))
+    _, cols, _ = scene_geometry(canvas, axes[0].view_box, (point.x(), point.y()))
+    assert len(cols) == 2
+    for (left, low, high), ax, row in zip(cols, axes, series):
+        p = ax.view_box.mapViewToScene(QPointF(.5, row[3][250]))
+        i = int(p.x()) - left
+        assert low[i] - 1e-6 <= p.y() <= high[i] + 1e-6
+    lines[1].hide()
+    assert len(scene_geometry(canvas, axes[0].view_box, (point.x(), point.y()))[1]) == 1
+
+
+def test_label_solver_not_called_during_pan_or_scroll(qapp, qtbot, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import remark_scene
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    _plot_speed(canvas, [*_speed_rows(), *[
+        (f"c{i}", *(_speed_rows()[0][1:])) for i in range(10)
+    ]])
+    _add_remark_on_speed(canvas)
+    live = canvas._annotations.remarks[0]
+    calls = []
+    solve = remark_scene.place_label
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return solve(*args, **kwargs)
+
+    monkeypatch.setattr(remark_scene, "place_label", counted)
+    canvas._begin_view_interaction()
+    try:
+        before = live["pixel_offset"]
+        live["vb"].setXRange(.1, .8, padding=0)
+        qapp.processEvents()
+        canvas._annotations.settle_labels()
+        assert live["pixel_offset"] == before
+        assert not calls
+    finally:
+        canvas._end_view_interaction()
+    viewport = canvas._subplot_viewport
+    viewport.bar.setValue(20)
+    assert viewport._idle.isActive()
+    canvas._annotations.settle_labels()
+    assert not calls
+    viewport._idle.stop()
+    canvas._annotations.settle_labels()
+    assert calls == [1]
+
+
+def test_display_columns_follow_new_samples_and_geometry_without_rebinding(qapp, qtbot):
+    from mf4_analyzer.ui.pg_canvas.remark_scene import scene_geometry
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    _plot_speed(canvas)
+    vb = canvas.axes_list[0].view_box
+    _, _, (_, line) = next(iter(canvas._channel_lines.composite_items()))
+    stroke = line.plot_data_item.curve
+    center = vb.sceneBoundingRect().center()
+
+    def check(value):
+        _, columns, _ = scene_geometry(canvas, vb, (center.x(), center.y()))
+        left, low, high = columns[0]
+        p = stroke.sceneTransform().map(QPointF(.5, value))
+        i = int(p.x()) - left
+        assert low[i] - 1e-6 <= p.y() <= high[i] + 1e-6
+
+    check(20.)
+    stroke.setData(np.arange(3)*.5, np.full(3, 22.))
+    check(22.)
+    stroke.setPos(0, 1.)
+    check(22.)
+    stroke.setData(np.arange(3)*.5, np.full(3, 18.))
+    check(18.)
+
+
+def test_manual_layout_change_updates_leader_and_close_without_moving(qapp, qtbot):
+    from mf4_analyzer.ui.pg_canvas.remark_scene import position_remark
+    from mf4_analyzer.ui.pg_canvas.remarks import close_rect, leader_segment
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    _plot_speed(canvas)
+    _add_remark_on_speed(canvas)
+    mark = canvas._annotations.remarks[0]
+    vb, text = mark["vb"], mark["text"]
+    assert not text.compact
+    text.setPos(.2, 22.)
+    text.enable_delete()
+    text.set_hot(True)
+    revision = canvas.capture_markup_revision()
+    before = canvas.snapshot_remarks()
+    rect = vb.geometry()
+    rect.setHeight(85)
+    vb.setGeometry(rect)
+    vb.updateMatrix()
+    position_remark(canvas, mark)
+    assert text.compact
+    assert text.pos() == QPointF(.2, 22.)
+    assert canvas.capture_markup_revision() == revision
+    assert canvas.snapshot_remarks() == before
+    body = text.sceneBoundingRect()
+    close = close_rect(body.toRect(), vb.sceneBoundingRect().toRect(), prefer_left=False)
+    assert text._close.isVisible()
+    assert text._close.pos().toPoint() == close.topLeft() - body.toRect().topLeft()
+    anchor = vb.mapViewToScene(QPointF(mark["data_x"], mark["data_y"]))
+    segment = leader_segment((anchor.x(), anchor.y()), body.getCoords())
+    xs, ys = mark["leader"].getData()
+    end = vb.mapViewToScene(QPointF(xs[-1], ys[-1]))
+    assert (end.x(), end.y()) == pytest.approx(segment[2:])
+
+
+def test_wide_viewport_column_cache_is_local_and_tracks_the_requested_region(qapp, qtbot):
+    from mf4_analyzer.ui.pg_canvas.remark_scene import scene_geometry
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    _plot_speed(canvas)
+    vb = canvas.axes_list[0].view_box
+    rect = vb.geometry()
+    rect.setWidth(6000)
+    vb.setGeometry(rect)
+    vb.updateMatrix()
+    for x in (.05, .5, .95, .05):
+        p = vb.mapViewToScene(QPointF(x, 10 + 20*x))
+        _, columns, _ = scene_geometry(canvas, vb, (p.x(), p.y()))
+        left, low, high = columns[0]
+        i = int(p.x()) - left
+        assert 0 <= i < len(low) < rect.width()
+        assert low[i] - 1e-6 <= p.y() <= high[i] + 1e-6
+
+
+def test_clipped_label_anchor_does_not_block_clicks_in_another_row(qapp, qtbot):
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    _plot_speed(canvas, _speed_and_torque_rows())
+    _add_remark_on_speed(canvas)
+    first, second = (axis.view_box for axis in canvas.axes_list)
+    target = second.sceneBoundingRect().center()
+    label = canvas._annotations.remarks[0]["text"]
+    label.setPos(first.mapSceneToView(target))
+    pos = canvas._glw.mapFromScene(target)
+    assert label not in canvas._glw.scene().items(target)
+    assert canvas._annotations._remark_item_at_viewport_pos(pos) is None

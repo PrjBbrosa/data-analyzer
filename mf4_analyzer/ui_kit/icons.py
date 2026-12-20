@@ -1099,6 +1099,21 @@ class Icons:
         return QIcon(pix)
 
     @classmethod
+    def subplot_rows(cls):
+        """Two stacked waveforms in a 20 logical pixel viewport."""
+        with _painting() as (pix, p):
+            for y in (2.6, 10.9):
+                p.setPen(_pen(_accent_icon_color(), 1.35))
+                p.drawRoundedRect(QRectF(2.7, y, 14.6, 6.5), 1.7, 1.7)
+                path = QPainterPath(QPointF(5.1, y + 4.1))
+                path.cubicTo(6.2, y + 1.3, 7.3, y + 1.3, 8.4, y + 3.2)
+                path.cubicTo(9.5, y + 5.1, 10.6, y + 5.1, 11.7, y + 3.2)
+                path.cubicTo(12.8, y + 1.3, 13.8, y + 1.7, 14.9, y + 3.7)
+                p.setPen(_pen(_accent_icon_color(), 1.2))
+                p.drawPath(path)
+        return QIcon(pix)
+
+    @classmethod
     def plot(cls):
         with _painting() as (pix, p):
             p.setPen(_pen(_accent_icon_color(), 1.6))
