@@ -25,6 +25,31 @@ def panel(qapp, qtbot):
         qapp.setStyleSheet(old_sheet)
 
 
+@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "frf"])
+def test_target_header_stays_on_one_line_for_long_view_names(panel, qapp, mode):
+    panel.set_mode(mode)
+    ctx = getattr(panel, mode + "_ctx")
+    title, base = panel._analysis_target_titles[mode]
+    for name, pane in (("View 1", 0), ("电机端振动试验_" * 30 + "Z", 1)):
+        panel.set_analysis_target(mode, name, pane)
+        qapp.processEvents()
+        panel.grab()
+        assert title.text() == base
+        assert title.toolTip() == f"{name} · 窗格 {pane + 1}"
+        assert ctx.target_view.full_text() == name
+        assert ctx.target_pane.text().endswith(f"窗格 {pane + 1}")
+        assert ctx.target_pane.width() >= ctx.target_pane.sizeHint().width()
+        assert title.geometry().right() < ctx.target_view.geometry().left()
+        assert ctx.target_view.geometry().right() < ctx.target_pane.geometry().left()
+        assert abs(title.geometry().center().y() - ctx.target_pane.geometry().center().y()) <= 1
+        assert panel._scroll.horizontalScrollBar().maximum() == 0
+        if pane == 0:
+            assert ctx.target_view.text() == name
+        else:
+            assert "…" in ctx.target_view.text()
+            assert ctx.target_view.toolTip() == name
+
+
 def _check_rows(top):
     for control in (top.choice_range, top.spin_start, top.spin_end):
         host = control.parentWidget()
@@ -36,10 +61,10 @@ def _check_rows(top):
 def test_frf_multiple_outputs_keep_count_and_time_rows_in_place(panel, qapp):
     ctx = panel.frf_ctx
     panel.set_mode("frf")
-    panel.set_analysis_target("frf", "View 1", 0)
+    panel.set_analysis_target("frf", "View 24", 0)
     names = [
         "input", "X", "Y", "Rte_MotPlan_ActMotorTorqEst_gdf32",
-        *(f"Motor_Housing_Acceleration_{i}" for i in range(7)),
+        *(f"Motor_Housing_Acceleration_{i}" for i in range(9)),
     ]
     keys = [("file", n) for n in names]
     ctx.set_channel_candidates(list(zip(names, keys)), input_source=keys[0])
@@ -49,6 +74,10 @@ def test_frf_multiple_outputs_keep_count_and_time_rows_in_place(panel, qapp):
         ctx.set_output_sources(outputs)
         qapp.processEvents()
         panel.grab()
+        assert ctx.lbl_siso.width() >= ctx.lbl_siso.sizeHint().width()
+        assert ctx.lbl_siso.geometry().right() < ctx.target_view.geometry().left()
+        assert ctx.target_view.text() == "View 24"
+        assert ctx.target_pane.width() >= ctx.target_pane.sizeHint().width()
         if len(outputs) > 1:
             summary = ctx.lbl_outputs
             assert f"已选 {len(outputs)}" in summary.text()

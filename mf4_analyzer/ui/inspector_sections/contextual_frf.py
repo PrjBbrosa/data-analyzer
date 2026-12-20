@@ -37,6 +37,7 @@ from ._helpers import (
     _configure_form,
     _enforce_label_widths,
     _fit_field,
+    _make_analysis_header,
     _make_group_header,
     _no_buttons,
 )
@@ -190,9 +191,8 @@ class FrfContextual(QWidget):
         # Lead with the signal-flow model so FRF's input/output relationship
         # is visible before any field; the redundant outer heading is gone.
         mapping_layout.addWidget(self._make_system_flow(mapping_card))
-        mapping_layout.addWidget(_make_group_header(
-            "输入 / 输出 + 时间", action_button=siso, parent=mapping_card,
-        ))
+        # Leave space for both the per-pair count and the current View.
+        mapping_layout.addWidget(_make_analysis_header(self, "信号与时间", badge=siso))
         self.combo_input = SearchableComboBox(mapping_card)
         self.combo_output = SearchableComboBox(mapping_card)
         self.combo_input.setToolTip(_FRF_TOOLTIPS["input"])

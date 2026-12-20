@@ -353,15 +353,9 @@ class Inspector(QWidget):
         """Name the projected View in the existing source-group heading."""
         title, base = self._analysis_target_titles[section]
         target = f"{view_name} · 窗格 {int(pane_index) + 1}"
-        if section in ("fft_time", "order"):
-            ctx = self.fft_time_ctx if section == "fft_time" else self.order_ctx
-            # Only the View name may shrink. Keep the focused pane visible.
-            ctx.target_view.setText(" ".join(str(view_name).splitlines()))
-            ctx.target_pane.setText(f"· 窗格 {int(pane_index) + 1}")
-        else:
-            # Reserve room for the FRF SISO badge.
-            display = title.fontMetrics().elidedText(target, Qt.ElideMiddle, 190)
-            title.setText(f"{base}\n{display}")
+        ctx = self._analysis_context(section)
+        ctx.target_view.setText(" ".join(str(view_name).splitlines()))
+        ctx.target_pane.setText(f"· 窗格 {int(pane_index) + 1}")
         title.setToolTip(target)
         title.setAccessibleName(f"{base} · {target}")
         if section == self._current_mode:
@@ -437,18 +431,20 @@ class Inspector(QWidget):
             group.setVisible(True)
             self._range_group_owner_layout = target_layout
             return
-        ctx = {
-            'fft': self.fft_ctx,
-            'fft_time': self.fft_time_ctx,
-            'frf': self.frf_ctx,
-            'order': self.order_ctx,
-        }[mode]
-        target_layout = ctx.time_range_layout()
+        target_layout = self._analysis_context(mode).time_range_layout()
         self.top.set_range_group_embedded(True)
         self.top.setVisible(False)
         target_layout.addWidget(group)
         self._range_group_owner_layout = target_layout
         group.setVisible(True)
+
+    def _analysis_context(self, mode):
+        return {
+            'fft': self.fft_ctx,
+            'fft_time': self.fft_time_ctx,
+            'frf': self.frf_ctx,
+            'order': self.order_ctx,
+        }[mode]
 
     def current_mode(self):
         return self.contextual_widget_name()

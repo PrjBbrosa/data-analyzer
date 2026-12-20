@@ -149,21 +149,3 @@ def test_preview_locates_clicked_source_and_retains_scroll(inspector, qtbot, qap
     dialog = next(d for d in ctx.findChildren(HeatmapSelectionDialog) if d.isVisible())
     assert dialog.table.currentRow() == 6
     dialog.close()
-
-
-def test_target_header_stays_on_one_line_for_long_view_names(inspector, qapp):
-    panel, ctx = inspector
-    mode = panel._current_mode
-    title, _ = panel._analysis_target_titles[mode]
-    for name, pane in (("View 1", 0), ("电机端振动试验_" * 30 + "Z", 1)):
-        panel.set_analysis_target(mode, name, pane)
-        qapp.processEvents()
-        assert "\n" not in title.text()
-        assert title.toolTip() == f"{name} · 窗格 {pane + 1}"
-        assert ctx.target_view.full_text() == name
-        assert ctx.target_pane.text().endswith(f"窗格 {pane + 1}")
-        assert ctx.target_pane.width() >= ctx.target_pane.sizeHint().width()
-        assert title.geometry().right() < ctx.target_view.geometry().left()
-        assert abs(title.geometry().center().y() - ctx.target_pane.geometry().center().y()) <= 1
-        assert panel._scroll.horizontalScrollBar().maximum() == 0
-    assert ctx.target_view.toolTip() == name

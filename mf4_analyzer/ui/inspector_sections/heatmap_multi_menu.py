@@ -8,9 +8,8 @@ from PyQt5.QtWidgets import (
     QHBoxLayout, QLabel, QPushButton, QSizePolicy,
 )
 
-from ..widgets.elided_label import ElidedLabel
 from ..widgets.heatmap_selection_preview import HeatmapSelectionPreview, SelectionTitle
-from ._helpers import _make_group_header, _stacked_field
+from ._helpers import _make_analysis_header, _stacked_field
 
 _EMPTY_SELECTION = "请在左侧勾选通道"
 
@@ -19,12 +18,7 @@ class HeatmapSelectionMixin:
     """Present the host's selection without writing to source or parameter controls."""
 
     def _build_heatmap_summary(self, layout):
-        self.target_view = ElidedLabel(parent=self)
-        self.target_view.setObjectName("heatmapTargetView")
-        self.target_view.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.target_pane = QLabel(self)
-        self.target_pane.setObjectName("heatmapTargetPane")
-        layout.addWidget(_make_group_header("信号与时间", self.target_pane, detail=self.target_view))
+        layout.addWidget(_make_analysis_header(self, "信号与时间"))
 
         row = QHBoxLayout()
         row.setSpacing(6)

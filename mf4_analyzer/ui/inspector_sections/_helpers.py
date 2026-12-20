@@ -35,6 +35,7 @@ from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..widgets.compact_spinbox import CompactDoubleSpinBox, no_buttons
 from ..widgets.db_reference import DbReferenceControl
+from ..widgets.elided_label import ElidedLabel
 from .._axis_defaults import z_range_for
 
 
@@ -347,6 +348,19 @@ def _make_group_header(title, action_button=None, parent=None, *, detail=None):
         action_button.setParent(frame)
         box.addWidget(action_button, 0)
     return frame
+
+
+def _make_analysis_header(owner, title, *, badge=None):
+    """Keep the title, optional SISO badge and pane fixed; elide only the View."""
+    owner.target_view = ElidedLabel(parent=owner)
+    owner.target_view.setObjectName("heatmapTargetView")
+    owner.target_view.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+    owner.target_pane = QLabel(owner)
+    owner.target_pane.setObjectName("heatmapTargetPane")
+    header = _make_group_header(title, owner.target_pane, detail=owner.target_view)
+    if badge is not None:
+        header.layout().insertWidget(1, badge)
+    return header
 
 
 def _make_help_link_row(guide_name, parent=None):

@@ -42,8 +42,8 @@ from ._helpers import (
     _configure_form,
     _enforce_label_widths,
     _fit_field,
+    _make_analysis_header,
     _make_axis_settings_group,
-    _make_group_header,
     _make_params_card,
     _no_buttons,
     apply_db_reference_partial,
@@ -175,7 +175,7 @@ class FFTContextual(QWidget):
         # with the params_card below.
         sig_lay.setContentsMargins(10, 8, 10, 10)
         sig_lay.setSpacing(4)
-        sig_lay.addWidget(_make_group_header("分析信号 + 时间"))
+        sig_lay.addWidget(_make_analysis_header(self, "分析信号 + 时间"))
         fl = QFormLayout()
         _configure_form(fl)
         self.lbl_source_summary = QWidget()
