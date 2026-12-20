@@ -1,4 +1,7 @@
 """Frozen-Windows View creation must leave the pointer event before rendering."""
+import pytest
+from PyQt5.QtCore import Qt
+
 from tests._helpers.import_tasks import wait_for_imports
 
 from mf4_analyzer.ui.main_window import MainWindow
@@ -59,6 +62,63 @@ def test_deferred_time_view_inherits_files_only_after_it_becomes_active(
     assert window.view_manager.active == 1
     assert window.view_manager.get(0).attached_file_ids == [fid]
     assert window.view_manager.get(1).attached_file_ids == [fid]
+
+
+@pytest.mark.parametrize("next_action", ["new", "switch", "select_new"])
+@pytest.mark.parametrize("inherit", [True, False])
+def test_superseding_activation_preserves_new_time_view_in_project(
+    qapp, qtbot, monkeypatch, loaded_csv, tmp_path, next_action, inherit,
+):
+    window = _window(qtbot)
+    window._load_one(loaded_csv)
+    wait_for_imports(window)
+    qapp.processEvents()
+    window.navigator.set_follow_prefs(FollowPrefs(inherit_on_new_view=inherit))
+    monkeypatch.setattr(
+        view_activation,
+        "defer_new_view_activation_after_pointer_release",
+        lambda: True,
+    )
+    manager = window.view_manager
+    if next_action == "switch":
+        manager.new_view(activate=False)  # Alt+2 targets an existing empty View.
+    switches = []
+    messages = []
+    manager.active_changed.connect(switches.append)
+    monkeypatch.setattr(window, "toast", lambda message, *_: messages.append(message))
+    plus = window.view_tabbar._plus
+    qtbot.keyClick(plus, Qt.Key_Space)
+    if next_action == "new":
+        qtbot.keyClick(plus, Qt.Key_Space)
+        assert not switches
+    else:
+        window._view_shortcuts[1].activated.emit()
+    qapp.processEvents()
+
+    active = 2 if next_action == "new" else 1
+    assert switches == [active]
+    assert manager.active == active
+    notices = [msg for msg in messages if "已继承" in msg]
+    assert len(notices) == (1 if inherit and next_action != "switch" else 0)
+
+    def check_attachments(host):
+        fid, = host.files
+        expected = [fid] if inherit else []
+        attachments = [[fid], expected]
+        if next_action == "new":
+            attachments.append(expected)
+        elif next_action == "switch":
+            attachments.insert(1, [])
+        assert [v.attached_file_ids for v in host.view_manager.views] == attachments
+
+    check_attachments(window)
+    assert window.navigator.get_attached_file_ids() == manager.get(active).attached_file_ids
+    project = tmp_path / "inheritance.tlproj"
+    assert window.save_project(project)
+    restored = _window(qtbot)
+    restored.open_project(project)
+    wait_for_imports(restored)
+    check_attachments(restored)
 
 
 def test_frozen_windows_analysis_view_activation_is_queued(qapp, qtbot, monkeypatch):

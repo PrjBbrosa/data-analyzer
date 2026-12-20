@@ -7,6 +7,7 @@ documentation.
 
 | Area | Path | Use for |
 | --- | --- | --- |
+| Maintenance | [维护导航](maintenance.md) | Trace a user action to its code, state owner, failure feedback, focused tests and Windows build references. |
 | Acquisition | `docs/analyzer/acquisition/` | CAN/XCP/data-acquisition feasibility reports, P0/P1 plans, runbooks, hardware notes, and acquisition-specific reviews. |
 | User guide | `docs/analyzer/user-guide/` | Published user-facing guide files and rendered QA artifacts. |
 | UI prototypes | `docs/analyzer/ui-prototypes/` | HTML mockups, visual references, screenshots, and interaction option demos. |
@@ -28,6 +29,7 @@ The current baseline is TraceLab 8.6.5. FFT-vs-Time and Order take their signals
 from the left channel tree and create one View per selected signal. FRF overlays
 several outputs of one input in a single pane. It also steadies View switching
 and fixes View state being written to the wrong View or lost on project save.
+TimeDomain and each of the four analysis sections now default to 24 Views per section.
 
 8.6.1 numbered the recorded sources of a multi-source MF4 in the channel list,
 showed the full signal name and source on hover, and let channel search match
@@ -44,8 +46,7 @@ logs, faster and leaner opening of large ASC and BLF logs, one grouped
 import-notice card, an FFT-vs-Time memory budget with actionable limits, and a
 Windows Lite delivery that can ship media support as a separate `av.7z`.
 8.5.1 made opening ordinary measurement files and CAN logs faster. It retains the 7.6 ASCII (`.asc`),
-NI TDMS (`.tdms`), and the original 12-View expansion (time-domain is now 24
-Views; the four analysis sections stay at 12), as well as the native WinWert
+NI TDMS (`.tdms`), and the original 12-View expansion, as well as the native WinWert
 (`.wwt`), ZFGE2/TestRunPRO (`.zfd`), and MATLAB (`.mat`) imports introduced
 in 7.7.
 7.8 added a draft-based channel configuration manager with View matching

@@ -172,8 +172,9 @@ class TimeRenderGate:
     The gate makes the pipeline serial instead: a switch intent that arrives
     while ``busy`` is parked in ``pending_view_id`` (by *view id*, so a
     concurrent delete/reorder cannot redirect it at a stale index) and replayed
-    once the outermost render has unwound.  Only the LAST intent survives --
-    rapid tab clicking means "take me to the one I stopped on".
+    once the outermost render has unwound. Only the last activation survives.
+    When new Views are pending, also track the requested object across ID
+    reuse and keep each created View's deferred file inheritance.
 
     Owned by ``MainWindow`` (assigned once in ``window.py``); mixins mutate it
     through these methods so the state-ownership ratchet sees no new
@@ -182,6 +183,11 @@ class TimeRenderGate:
 
     depth: int = 0
     pending_view_id: str | None = None
+    pending_activation: ViewState | None = None
+    pending_new_views: list[tuple[ViewState, tuple[str, ...], str]] = field(
+        default_factory=list, repr=False,
+    )
+    pending_axis_capture: tuple[ViewState, bool] | None = None
     drain_scheduled: bool = False
     pending_section_view: object | None = None
     section_entry_scheduled: bool = False
@@ -197,16 +203,28 @@ class TimeRenderGate:
     def leave(self) -> None:
         self.depth = max(0, self.depth - 1)
 
-    def defer_switch(self, view_id) -> None:
+    def defer_axis_capture(self, owner, reset_xlim: bool) -> None:
+        prior = self.pending_axis_capture
+        if prior is not None and prior[0] is owner:
+            reset_xlim |= prior[1]
+        self.pending_axis_capture = (owner, reset_xlim)
+
+    def defer_switch(self, view_id, *, new_view=None, target=None) -> None:
         """Park a switch intent; a later intent supersedes an earlier one."""
         self.pending_view_id = None if view_id is None else str(view_id)
+        if new_view is not None:
+            self.pending_new_views.append(new_view)
+            target = new_view[0]
+        self.pending_activation = target if self.pending_new_views else None
 
     def clear_pending_switch(self) -> None:
         self.pending_view_id = None
+        self.pending_activation = None
+        self.pending_new_views.clear()
 
     def take_pending_switch(self) -> str | None:
         view_id = self.pending_view_id
-        self.pending_view_id = None
+        self.clear_pending_switch()
         return view_id
 
 

@@ -3770,9 +3770,11 @@ class TimeDomainCanvasPG(QWidget):
                     deleted = sip.isdeleted(self)
                 except RuntimeError:
                     deleted = True
-                if not deleted and saved is not None:
+                # Undo only our own suppression. Writing back an inherited
+                # False would pin the canvas off after its parent resumes.
+                if not deleted and saved:
                     try:
-                        self.setUpdatesEnabled(bool(saved))
+                        self.setUpdatesEnabled(True)
                     except RuntimeError:
                         # Widget destroyed while a rebuild was in flight.
                         pass

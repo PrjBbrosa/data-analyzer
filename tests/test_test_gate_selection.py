@@ -665,6 +665,22 @@ def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypat
         if source.endswith("line_canvas.py"):
             assert "tests/ui/test_pg_canvas_backref_invariants.py" in report.selected
 
+    for source, expected in {
+        "mf4_analyzer/io/channel_edit_log.py": {"tests/ui/test_project_session.py"},
+        "mf4_analyzer/ui/time_curve_bindings.py": {"tests/ui/test_time_plot_sample_truth.py"},
+        "mf4_analyzer/ui/main_window/_view_mixin.py": {"tests/ui/test_view_activation_timing.py"},
+        "mf4_analyzer/ui/main_window/_state_holders.py": {"tests/ui/test_view_activation_timing.py"},
+        "mf4_analyzer/ui/pg_canvas/canvas.py": {"tests/ui/test_pg_line_canvas.py"},
+        "mf4_analyzer/ui/pg_canvas/cursor.py": {
+            "tests/ui/test_custom_x_cursor_contract.py",
+            "tests/ui/test_cursor_sampling.py",
+            "tests/ui/test_time_plot_sample_truth.py",
+        },
+    }.items():
+        report = select_gate([FileChange(source, "modify")], repo_root=REPO_ROOT)
+        assert report.coverage_sufficient, source
+        assert expected <= set(report.selected), source
+
     for source in (
         "mf4_analyzer/ui/main_window/_view_mixin.py",
         "mf4_analyzer/ui/main_window/_project_io_mixin.py",

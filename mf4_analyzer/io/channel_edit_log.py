@@ -350,7 +350,7 @@ def _evaluate_cross_clock(fd, entry, staged):
         segments=aligned.segments, unit=entry.unit, axis_id=f"derived:{revision}",
         representation=entry.representation or "physical", sampling=aligned.sampling,
         revision=revision, physical_key=("derived", entry.name), public_name=entry.name,
-        source_id=fd.native_store.source_id,
+        source_id=fd.native_store.source_id, computed_values=True,
     )
 
 
@@ -398,18 +398,25 @@ def _shift_time(fd, entry, staged, table_staged):
         base = first.index_start or 0
         segments = tuple(replace(segment, start=segment.start - base, stop=segment.stop - base)
                          for segment in segments)
-    source_record = (staged or {}).get(entry.src) or fd.logical_channels.get(entry.src)
+    # Capture value provenance alongside the sample origin. The source may be
+    # deleted or replaced under the same name before this shift is plotted.
+    source_record = (staged or {}).get(entry.src)
+    table_input = entry.src in (table_staged or {})
+    if source_record is None and not table_input:
+        source_record = fd.logical_channels.get(entry.src)
     if source_record is not None:
         origin = source_record.get("sample_origin")
+        computed = source_record["computed_values"]
     else:
-        origin = fd.sample_origin_for(entry.src)
+        computed = table_input or entry.src in fd.computed_columns
+        origin = None if computed else fd.sample_origin_for(entry.src)
     if entry.segment is not None or (origin is not None and origin.kind == "all"):
         origin = None
     return dict(time=time, values=values, validity=validity, segments=segments,
                 unit=entry.unit, sampling=first.sampling, axis_id=axis_id,
                 representation=first.representation, revision=revision,
                 physical_key=("derived", entry.name), public_name=entry.name,
-                source_id=first.source_id, sample_origin=origin)
+                source_id=first.source_id, sample_origin=origin, computed_values=computed)
 
 
 def evaluate_native_channel(fd, entry, staged=None, *, table_staged=None):
@@ -491,7 +498,7 @@ def evaluate_native_channel(fd, entry, staged=None, *, table_staged=None):
                 segments=build_segments(first.time), unit=entry.unit, axis_id=axis_id,
                 representation=representation, sampling=first.sampling, revision=revision,
                 physical_key=("derived", entry.name), public_name=entry.name,
-                source_id=first.source_id)
+                source_id=first.source_id, computed_values=True)
 
 
 def evaluate_native_entry(fd, entry, staged=None):

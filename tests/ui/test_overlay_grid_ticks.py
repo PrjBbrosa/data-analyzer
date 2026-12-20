@@ -633,6 +633,8 @@ class TestRepinTicks:
 
     def test_xlim_only_view_passes_data_fit_handles_to_overlay_reframe(self):
         """View projection distinguishes a fitted Y from a restored Y range."""
+        from types import SimpleNamespace
+
         from mf4_analyzer.ui.main_window._view_mixin import ViewMixin
         from mf4_analyzer.ui.view_state import ViewState
 
@@ -647,6 +649,8 @@ class TestRepinTicks:
                 return state
 
         class _ChartStack:
+            section_display = SimpleNamespace(pending=False)
+
             @staticmethod
             def cursor_pill_snapshot():
                 return None

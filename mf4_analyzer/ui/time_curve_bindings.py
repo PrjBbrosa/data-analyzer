@@ -10,7 +10,8 @@ from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR
 import json
 import math
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import AbstractSet, Any, Iterable, Literal, Mapping, Sequence
 
 import numpy as np
@@ -984,6 +985,26 @@ class NativeDisplayBinding:
     def acquisition_time(self):
         """Raw acquisition clock. Not the Custom-X display coordinate."""
         return self.series.time
+
+    @cached_property
+    def selected_time_series(self):
+        """Restrict cursor lookup to the plotted acquisition-time selection.
+
+        A time range selects a contiguous run within each monotonic segment.
+        Keep the original arrays and record numbers, including invalid endpoints.
+        """
+        selected = self._input_indices
+        if selected.size == len(self.series.time):
+            return self.series
+        segments = []
+        for part in self.series.segments:
+            lo, hi = selected.searchsorted((part.start, part.stop))
+            if lo < hi:
+                segments.append(replace(
+                    part, start=int(selected[lo]), stop=int(selected[hi - 1]) + 1,
+                ))
+        # An empty segments tuple would make the query rebuild the full clock.
+        return replace(self.series, segments=tuple(segments)) if segments else None
 
     def align_companion_y(self, values):
         """Map a same-length companion onto ``display_x``.

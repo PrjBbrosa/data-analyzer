@@ -102,7 +102,9 @@ def test_mounted_comparison_is_direct_in_both_directions(win, section, qapp, mon
 
 
 @pytest.mark.parametrize("secondary", [False, True])
-def test_split_time_reuses_both_and_only_rebuilds_changed_side(win, qapp, monkeypatch, secondary):
+def test_split_time_reuses_both_and_only_rebuilds_changed_side(
+    win, qapp, qtbot, monkeypatch, secondary,
+):
     split_time(win, qapp)
     stack = win.chart_stack
     stack.set_focused_card(stack._secondary_card if secondary else stack._time_card)
@@ -126,12 +128,33 @@ def test_split_time_reuses_both_and_only_rebuilds_changed_side(win, qapp, monkey
     win._on_mode_changed("fft")
     qapp.processEvents()
     win.view_manager.get(0).plot_mode = "overlay"
+    # A correct plot call and a nonempty grab can both hide a frozen pane.
+    # Observe real paints on the rebuilt side, including the next pan.
+    peer = canvases[1]
+    painted = []
+    view_class = type(peer._glw)
+    paint = view_class.paintEvent
+
+    def observe(view, event):
+        result = paint(view, event)
+        if view is peer._glw:
+            painted.append(peer.get_visible_xlim())
+        return result
+
+    monkeypatch.setattr(view_class, "paintEvent", observe)
     win._on_mode_changed("time")
     qapp.processEvents()
     assert calls == [canvases[1]]
     assert stack.plot_mode_for_canvas(canvases[1]) == "overlay"
     assert stack.focused_canvas() is canvases[int(secondary)]
     assert win.navigator.get_checked_channels()[0][1] == ("speed" if secondary else "torque")
+    assert all(c._glw.viewport().updatesEnabled() for c in canvases)
+    qtbot.waitUntil(lambda: peer.get_visible_xlim() in painted)
+    lo, hi = peer.get_visible_xlim()
+    painted.clear()
+    peer.axes_list[0].plot_item.vb.translateBy(x=(hi - lo) * 0.08)
+    assert peer.get_visible_xlim() != (lo, hi)
+    qtbot.waitUntil(lambda: peer.get_visible_xlim() in painted)
 
 
 def test_redirect_and_failure_release_only_owned_updates(win, qapp, monkeypatch):

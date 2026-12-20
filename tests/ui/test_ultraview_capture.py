@@ -409,6 +409,7 @@ class _FakeBridge:
 
 class _FakeStack:
     def __init__(self, mode: str = "time") -> None:
+        self.section_display = SimpleNamespace(pending=False)
         self._mode = mode
         self._split = False
         self._secondary = None

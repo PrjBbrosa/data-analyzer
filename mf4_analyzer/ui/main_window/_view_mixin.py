@@ -96,6 +96,14 @@ class ViewMixin:
                 dirty.end_restore()
             gate.leave()
             if not gate.busy:
+                pending, gate.pending_axis_capture = gate.pending_axis_capture, None
+                if pending is not None and not self._project_dirty.close_teardown_started:
+                    owner, reset_xlim = pending
+                    focus = self._focused_time_view_state()
+                    if focus is not None and focus[1] is owner:
+                        state = self._capture_time_view(self._canvas_for_view_index(focus[0]))
+                        if state is owner and reset_xlim:
+                            state.xlim = None
                 self._schedule_pending_view_switch()
                 if gate.pending_section_view is not None:
                     self._schedule_time_section_entry()
@@ -146,14 +154,33 @@ class ViewMixin:
         if gate.busy:
             # Another render started meanwhile; its scope exit re-schedules us.
             return
+        requested = gate.pending_activation
+        created = tuple(gate.pending_new_views)
         view_id = gate.take_pending_switch()
         if view_id is None:
+            return
+        new_view = None
+        for entry in created:
+            target, fids, _name = entry
+            if target is requested:
+                # Activation checks the actual object, including after ID reuse.
+                new_view = entry
+            elif self.view_manager._index_of_state(target) >= 0:
+                # A skipped tab still inherits, without projecting its controls
+                # or showing a toast over the tab the user actually requested.
+                target.attached_file_ids.extend(
+                    fid for fid in fids
+                    if fid in self.files and fid not in target.attached_file_ids
+                )
+        if new_view is not None:
+            self._activate_new_time_view_after_pointer_release(*new_view)
             return
         idx = next(
             (
                 i
                 for i, state in enumerate(self.view_manager.views)
                 if str(getattr(state, "view_id", "")) == view_id
+                and (requested is None or state is requested)
             ),
             None,
         )
@@ -797,11 +824,11 @@ class ViewMixin:
         if not (0 <= idx < len(self.view_manager.views)):
             return
         gate = self._time_render_gate()
-        if gate is not None and gate.busy:
-            # A render owns the canvas. Park the intent (by view id, so a
-            # concurrent delete/reorder cannot redirect it) and replay it once
-            # the pipeline unwinds; the newest click wins.
-            gate.defer_switch(getattr(self.view_manager.get(idx), "view_id", None))
+        if gate is not None and (gate.busy or gate.pending_new_views):
+            # A render or a queued new-View activation owns the next turn.
+            # Even a shortcut to the just-created View must wait for its files.
+            target = self.view_manager.get(idx)
+            gate.defer_switch(getattr(target, "view_id", None), target=target)
             return
         if gate is not None:
             # An executed switch supersedes anything parked earlier.
@@ -1321,16 +1348,13 @@ class ViewMixin:
         if idx < 0:
             return
         if defer_activation:
-            view_id = self.view_manager.get(idx).view_id
-            QTimer.singleShot(
-                0,
-                partial(
-                    self._activate_new_time_view_after_pointer_release,
-                    view_id,
-                    tuple(template_fids),
-                    template_name,
-                ),
+            # The pointer-release timer can land inside another plot's
+            # progress pump. Share the normal serial replay and cancellation.
+            target = self.view_manager.get(idx)
+            self._time_render.defer_switch(
+                target.view_id, new_view=(target, tuple(template_fids), template_name),
             )
+            self._schedule_pending_view_switch()
             return
         if inherit and template_fids:
             added = self._attach_files_to_focused_view(template_fids)
@@ -1341,21 +1365,14 @@ class ViewMixin:
                 )
 
     def _activate_new_time_view_after_pointer_release(
-        self, view_id, template_fids, template_name,
+        self, target, template_fids, template_name,
     ):
         """Finish a frozen-Windows new-View action after the button release."""
-        idx = next(
-            (
-                index
-                for index, state in enumerate(self.view_manager.views)
-                if state.view_id == view_id
-            ),
-            None,
-        )
-        if idx is None:
+        idx = self.view_manager._index_of_state(target)
+        if idx < 0:
             return
         self.view_manager.set_active(idx)
-        if template_fids:
+        if template_fids and self._view_focus.owner("focused") is target:
             added = self._attach_files_to_focused_view(template_fids)
             if added:
                 self.toast(

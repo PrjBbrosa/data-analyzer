@@ -1544,7 +1544,6 @@ def test_sample_point_flag_marks_only_native_raw_rows(qapp, tmp_path):
     try:
         host = _files_host({"f0": fd, "t0": table})
         host._filter_suffix = MainWindow._filter_suffix.__get__(host)
-        host._time_filtered_names = set()
         built = MainWindow._build_time_plot_data(
             host,
             checked=[("f0", "torque", "#1769e0"), ("t0", "speed", "#00a67d")],

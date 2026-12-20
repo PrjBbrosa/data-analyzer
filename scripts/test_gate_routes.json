@@ -127,6 +127,84 @@
   },
   "owners": [
     {
+      "id": "time_plot_display",
+      "supersedes": ["canvas"],
+      "label": "Time canvas refresh and cursor statistics",
+      "source_paths": [
+        "mf4_analyzer/ui/pg_canvas/canvas.py",
+        "mf4_analyzer/ui/pg_canvas/cursor.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_timedomain_mode_switch_empty_frame.py",
+        "tests/ui/test_side_by_side_section_switch.py",
+        "tests/ui/test_time_plot_sample_truth.py",
+        "tests/ui/test_cursor_sampling.py",
+        "tests/ui/test_custom_x_cursor_contract.py",
+        "tests/ui/test_custom_x_path_cache.py",
+        "tests/ui/test_overlay_grid_ticks.py",
+        "tests/ui/test_pg_timedomain_canvas.py",
+        "tests/ui/test_pg_channel_key_dict.py",
+        "tests/ui/test_pg_cursor_placement.py",
+        "tests/ui/test_pg_dense_raster.py",
+        "tests/ui/test_pg_multifile_samename_curves.py",
+        "tests/ui/test_pg_quality_backstop.py",
+        "tests/ui/test_pg_timedomain_remarks.py",
+        "tests/ui/test_time_subplot_viewport.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_frf_canvas.py",
+        "tests/ui/test_pg_heatmap_canvas.py",
+        "tests/ui/test_pg_line_canvas.py",
+        "tests/ui/test_pg_remarks.py",
+        "tests/ui/test_pg_canvas_backref_invariants.py",
+        "tests/ui/test_pg_canvas_decomposition_characterization.py",
+        "tests/ui/test_pg_diagnostics_seams.py",
+        "tests/test_render_profile.py"
+      ],
+      "suggested_extra_gates": ["slow"]
+    },
+    {
+      "id": "plot_helpers",
+      "label": "Cursor readout and branch labels",
+      "source_paths": ["mf4_analyzer/ui/plot_helpers.py"],
+      "owner_tests": ["tests/ui/test_plot_helpers.py"],
+      "boundary_tests": ["tests/ui/test_custom_x_cursor_contract.py"]
+    },
+    {
+      "id": "channel_edit_history",
+      "supersedes": ["io"],
+      "label": "Channel recipe history and plot provenance",
+      "source_paths": [
+        "mf4_analyzer/io/channel_edit_log.py"
+      ],
+      "owner_tests": [
+        "tests/test_channel_edit_log.py",
+        "tests/ui/test_time_plot_sample_truth.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_native_signal_consumers.py",
+        "tests/ui/test_project_session.py"
+      ]
+    },
+    {
+      "id": "time_plot_probes",
+      "label": "Time plot and View switch probe contracts",
+      "source_paths": [
+        "scripts/probe_view_switch_quality.py",
+        "scripts/probe_time_axis_consistency.py",
+        "scripts/probe_time_plot.py"
+      ],
+      "owner_tests": [
+        "tests/test_probe_view_switch_quality.py",
+        "tests/test_probe_time_plot.py",
+        "tests/ui/test_time_plot_baseline.py",
+        "tests/ui/test_time_plot_sample_truth.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_main_window_state_ownership.py"
+      ]
+    },
+    {
       "id": "interaction_timing",
       "label": "Interaction timing and native acceptance",
       "source_paths": [
@@ -492,6 +570,8 @@
         "tests/ui/test_time_view_ownership.py",
         "tests/ui/test_time_view_random_operations.py",
         "tests/ui/test_main_window_state_holders.py",
+        "tests/ui/test_time_plot_axis_consistency.py",
+        "tests/ui/test_view_activation_timing.py",
         "tests/ui/test_view_channel_scope.py",
         "tests/ui/test_view_bridge.py",
         "tests/ui/test_view_switch_integration.py",
@@ -564,6 +644,28 @@
       ]
     },
     {
+      "id": "time_plot_data",
+      "label": "Time-domain source and curve assembly",
+      "source_paths": [
+        "mf4_analyzer/ui/time_plot_data.py",
+        "mf4_analyzer/ui/time_curve_bindings.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_time_plot_data.py",
+        "tests/ui/test_time_plot_sample_truth.py",
+        "tests/ui/test_time_plot_baseline.py",
+        "tests/ui/test_time_curve_bindings.py",
+        "tests/ui/test_time_filter_overlay.py",
+        "tests/ui/test_time_xaxis.py",
+        "tests/ui/test_native_signal_consumers.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_time_plot_axis_consistency.py",
+        "tests/ui/test_import_boundaries.py",
+        "tests/ui/test_wwt_record_only_plot.py"
+      ]
+    },
+    {
       "id": "main_window",
       "label": "MainWindow construction and progress ownership",
       "source_paths": [
@@ -571,7 +673,11 @@
       ],
       "owner_tests": [
         "tests/ui/test_main_window_smoke.py",
+        "tests/ui/test_time_plot_data.py",
+        "tests/ui/test_time_plot_sample_truth.py",
+        "tests/ui/test_time_plot_baseline.py",
         "tests/ui/test_main_window_state_holders.py",
+        "tests/ui/test_time_plot_axis_consistency.py",
         "tests/ui/test_time_view_ownership.py",
         "tests/ui/test_time_view_random_operations.py",
         "tests/ui/test_compute_progress_integration.py",

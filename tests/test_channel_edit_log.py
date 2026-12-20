@@ -244,6 +244,35 @@ def test_replay_chain_then_remove_intermediate_and_recreate_same_name():
     np.testing.assert_array_equal(fd.data["speed"].to_numpy(), torque * 2)
 
 
+def test_shift_follows_the_input_generation_at_the_time_of_the_edit():
+    fd = _fd()
+    log = ChannelEditLog([
+        make_single("input", "", "scale", "speed", 2.),
+        make_single("earlier", "", "time_shift", "input", 0.5),
+    ])
+    log.record_remove(["input"])
+    log.record_derive(make_single("input", "", "time_shift", "speed", 0.1))
+    log.record_derive(make_single("later", "", "time_shift", "input", 0.5))
+    assert all(result.applied for result in replay(fd, log))
+    assert fd.logical_channels["earlier"]["computed_values"]
+    assert not fd.logical_channels["later"]["computed_values"]
+
+
+def test_shift_inherits_computed_values_from_staged_table_and_logical_channels():
+    from mf4_analyzer.io.channel_edit_log import evaluate_native_channel
+
+    fd = _fd()
+    first = evaluate_native_channel(
+        fd, make_single("first", "", "time_shift", "preview", 0.5),
+        table_staged={"preview": (np.arange(4.), "")},
+    )
+    second = evaluate_native_channel(
+        fd, make_single("second", "", "time_shift", "first", 0.5),
+        staged={"first": first},
+    )
+    assert first["computed_values"] and second["computed_values"]
+
+
 def test_compression_drops_unused_chain_and_keeps_a_used_input():
     log = ChannelEditLog([
         make_single("a", "", "abs", "speed", None),

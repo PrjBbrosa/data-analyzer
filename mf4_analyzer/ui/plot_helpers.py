@@ -41,9 +41,9 @@ class DualCursorBranch:
     """One Custom-X path contribution shown as a compact subrow."""
 
     direction: int
-    min_value: float
-    max_value: float
-    avg: float
+    min_value: float | None
+    max_value: float | None
+    avg: float | None
     delta: float | None = None
 
     @property
@@ -381,13 +381,13 @@ def _format_custom_x_dual_block(parts, *, index, row, options=None):
             parts.append(
                 f'<tr>'
                 f'<td style="{lab}">{escape(label)}</td>'
-                f'<td style="{cell}" align="right">Min {branch.min_value:.4g}{escape(unit)}</td>'
+                f'<td style="{cell}" align="right">Min {_format_dual_stat_text(branch.min_value, unit)}</td>'
                 f'<td style="{lab}; padding-left:8px;">Max</td>'
-                f'<td style="{cell}" align="right">{branch.max_value:.4g}{escape(unit)}</td>'
+                f'<td style="{cell}" align="right">{_format_dual_stat_text(branch.max_value, unit)}</td>'
                 f'</tr>'
                 f'<tr>'
                 f'<td style="{lab}"></td>'
-                f'<td style="{cell}" align="right">Avg {branch.avg:.4g}{escape(unit)}</td>'
+                f'<td style="{cell}" align="right">Avg {_format_dual_stat_text(branch.avg, unit)}</td>'
                 f'<td colspan="2"></td>'
                 f'</tr>'
             )

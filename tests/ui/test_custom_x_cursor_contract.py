@@ -317,6 +317,33 @@ def test_short_unknown_custom_x_keeps_full_path_fallback(qapp):
     assert "X↓" not in blob
 
 
+@pytest.mark.parametrize("masked", [True, False])
+def test_short_custom_x_counts_turning_record_once_only_when_merged(qapp, qtbot, masked):
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    x = np.r_[np.arange(101.), np.arange(99., -1., -1.)]
+    y = np.zeros_like(x)
+    y[100] = 100.
+    meta = {"measured_rows": x >= 99} if masked else {}
+    _plot_custom_x(canvas, [("torque", True, x, y, "#345678", "Nm", "f1", meta)])
+
+    # Both legs include row 100. The two (99, 0) visits are distinct records.
+    _, _, (row,) = _emit_dual(canvas, 98., 100.)
+    pin = canvas._cursor.evaluate_dual_cursor_sample(98., 100.)
+    (merged,) = row.branches
+    (pinned,) = pin.channels[0].branches
+    assert merged.direction == 0
+    expected = 100. / (3 if masked else 5)
+    assert (row.avg, merged.avg, pinned.avg_value) == pytest.approx((expected,) * 3)
+
+    # A wider interval resolves both legs, each with its own turning endpoint.
+    _, _, (row,) = _emit_dual(canvas, 97., 100.)
+    rise, fall = row.branches
+    assert (rise.direction, fall.direction) == (1, -1)
+    expected = 100. / (2 if masked else 4)
+    assert (rise.avg, fall.avg) == (expected, expected)
+
+
 def test_two_same_direction_visits_show_diagnostic_not_forged_pair(qapp):
     canvas = _pg_canvas(qapp)
     series = wwt.sfns_like_hysteresis_arrays("same_direction")
@@ -405,6 +432,47 @@ def test_optional_customer_sfns_custom_x_skip_if_missing():
     if not matches:
         pytest.skip("customer testdoc/2024_3_17/SFNS_*.wwt missing")
     assert matches[0].is_file()
+
+
+@pytest.mark.parametrize("missing_return", [False, True])
+def test_measured_mask_filters_each_leg_without_changing_interpolated_delta(
+    qapp, qtbot, missing_return,
+):
+    from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
+    from mf4_analyzer.ui.cursor_display_model import CursorDisplayOptions
+
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    up = np.arange(101, dtype=float)
+    down = np.arange(99, -1, -1, dtype=float)
+    x = np.r_[up, down]
+    y = np.r_[3 * up + 1, 2 * down - 10]
+    measured = np.r_[np.isin(up, [25, 27]), np.isin(down, [] if missing_return else [26, 28])]
+    _plot_custom_x(canvas, [
+        ("torque", True, x, y, "#345678", "Nm", "f1", {"measured_rows": measured}),
+    ])
+    a, b = 28.3, 24.65
+    _, html, (row,) = _emit_dual(canvas, a, b)
+    rise, fall = row.branches
+    assert (rise.direction, fall.direction) == (1, -1)
+    assert rise.delta == pytest.approx(3 * (b - a))
+    assert fall.delta == pytest.approx(2 * (b - a))
+    assert (rise.min_value, rise.max_value, rise.avg) == (76., 82., 79.)
+    pin = canvas._cursor.evaluate_dual_cursor_sample(a, b)
+    extrema = {(p.min_x, p.min_y, p.max_x, p.max_y) for p in pin.extrema}
+    if missing_return:
+        assert (fall.min_value, fall.max_value, fall.avg) == (None, None, None)
+        assert "X↓" in row.status and "无测量点" in row.status
+        assert row.status in html and "nan" not in html.lower()
+        assert extrema == {(25., 76., 27., 82.)}
+        projection = build_cursor_presentation(
+            pin.channels, CursorDisplayOptions(), cursor_mode="dual", x_mode="custom", mini=False,
+        )
+        assert row.status in projection.tooltip
+    else:
+        assert (fall.min_value, fall.max_value, fall.avg) == (42., 46., 44.)
+        assert not row.status
+        assert extrema == {(25., 76., 27., 82.), (26., 42., 28., 46.)}
 
 
 @pytest.mark.parametrize("a,b", [(24.65, 28.3), (28.3, 24.65), (-1.0, 28.3)])

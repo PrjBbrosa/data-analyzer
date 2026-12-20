@@ -938,14 +938,25 @@ class CursorController(_CanvasBackref):
         self, channel_key, x, policy, *, data=None, display_read=False, bridge_gaps=True,
     ):
         computed = channel_key in self._computed_curves
-        native = None if computed else self._native_query_for(channel_key)
+        if computed and policy == "exact_measured":
+            return NO_SAMPLE
+        native = self._native_query_for(channel_key)
         if native is not None:
             if native.is_closed():
                 return NO_SAMPLE
+            # A derived signal still has record validity and clock breaks.
+            # A range-limited binding also bounds its computed endpoint holds.
+            series = native.series
+            if computed:
+                series = getattr(native, "selected_time_series", series)
+                if series is None:
+                    return NO_SAMPLE
             mode = "linear" if policy == "interpolated" else "nearest"
             reading = query_native_cursor(
-                native.series, x, mode=mode, hold_endpoints=policy != "exact_measured",
+                series, x, mode=mode, hold_endpoints=policy != "exact_measured",
             )
+            if computed and reading.value is not None:
+                return CursorSampleRead(float(x), reading.value, None, False, "computed")
             if policy == "exact_measured" and reading.sample_time != x:
                 return NO_SAMPLE
             measured = reading.status == "sample"
@@ -1999,9 +2010,7 @@ class CursorController(_CanvasBackref):
             return None
         return float(np.min(finite)), float(np.max(finite)), float(np.mean(finite))
 
-    def _extrema_from_contribution(self, channel_key, contrib):
-        x = np.asarray(contrib.x, dtype=float)
-        y = np.asarray(contrib.y, dtype=float)
+    def _extrema_from_contribution(self, channel_key, x, y):
         finite = np.isfinite(x) & np.isfinite(y)
         if not np.any(finite):
             return None
@@ -2070,8 +2079,6 @@ class CursorController(_CanvasBackref):
         full_paths = self._custom_x_paths_for_channel(channel_key, tf_array, sf_array)
         result = clip_paths(full_paths, (xlo, xhi))
         status = self._custom_x_status(result.reason)
-        branches = ()
-        stats = None
         delta_by_dir = {}
         # Statistics use only in-range samples. Endpoint interpolation needs
         # the original physical leg, including neighbors outside A/B. Match
@@ -2087,49 +2094,11 @@ class CursorController(_CanvasBackref):
             replace(result, accepted=sampling_legs), ax, bx,
         ):
             delta_by_dir[int(direction)] = delta
-        if result.unique_pair:
-            ordered = sorted(result.accepted, key=lambda item: -int(item.direction))
-            branch_rows = []
-            for contrib in ordered:
-                stats = self._finite_stats(contrib.y)
-                if stats is None:
-                    continue
-                direction = int(contrib.direction)
-                branch_rows.append(DualCursorBranch(
-                    direction=direction,
-                    min_value=stats[0],
-                    max_value=stats[1],
-                    avg=stats[2],
-                    delta=delta_by_dir.get(direction),
-                ))
-            branches = tuple(branch_rows)
-            status = ""
-        elif result.reason in (REASON_UNIDIRECTIONAL, REASON_SHORT_SEQUENCE):
-            samples = result.accepted or result.contributions
-            if samples:
-                y = np.concatenate(tuple(np.asarray(item.y, dtype=float) for item in samples))
-                stats = self._finite_stats(y)
-            if stats is not None:
-                direction = 0
-                if result.reason == REASON_UNIDIRECTIONAL:
-                    known_directions = {
-                        int(item.direction)
-                        for item in result.accepted
-                        if int(item.direction) in (-1, 1)
-                    }
-                    if len(known_directions) == 1:
-                        direction = known_directions.pop()
-                branches = (DualCursorBranch(
-                    direction=direction,
-                    min_value=stats[0],
-                    max_value=stats[1],
-                    avg=stats[2],
-                    delta=delta_by_dir.get(direction),
-                ),)
-                if direction:
-                    status = ""
-            else:
-                status = "区间内无数据"
+        # Apply the row mask only after path classification and interpolation.
+        # The same measured records feed the statistics and extrema markers.
+        measured = self._measured_rows_for(channel_key, sf_array)
+        if measured is not None:
+            measured = np.asarray(measured, dtype=bool)
         extrema = []
         if result.unique_pair:
             sources = result.accepted
@@ -2137,10 +2106,49 @@ class CursorController(_CanvasBackref):
             sources = result.accepted or result.contributions
         else:
             sources = ()
+        samples = []
+        previous_end = None
         for contrib in sources:
-            point = self._extrema_from_contribution(channel_key, contrib)
+            x, y = contrib.x, contrib.y
+            if measured is not None:
+                keep = measured[contrib.indices]
+                x, y = x[keep], y[keep]
+            point = self._extrema_from_contribution(channel_key, x, y)
             if point is not None:
                 extrema.append(point)
+            if result.reason == REASON_SHORT_SEQUENCE:
+                # Adjacent legs share only their turning record. Count it
+                # once in the merged statistics, keeping each leg's extrema.
+                first = contrib.indices[0]
+                if first == previous_end and (measured is None or measured[first]):
+                    y = y[1:]
+                previous_end = contrib.indices[-1]
+            samples.append((int(contrib.direction), y))
+        if result.unique_pair:
+            samples.sort(key=lambda item: -item[0])
+        elif result.reason == REASON_SHORT_SEQUENCE:
+            samples = [(0, np.concatenate([y for _, y in samples]))]
+        branch_rows = []
+        for direction, y in samples:
+            stats = self._finite_stats(y)
+            if stats is None and measured is None:
+                status = "区间内无数据"
+                continue
+            minimum, maximum, average = stats or (None, None, None)
+            branch_rows.append(DualCursorBranch(
+                direction=direction, min_value=minimum, max_value=maximum, avg=average,
+                delta=delta_by_dir.get(direction),
+            ))
+            if direction:
+                status = ""
+        branches = tuple(branch_rows)
+        missing = [item.branch_label for item in branches if item.min_value is None]
+        if missing:
+            from mf4_analyzer.ui.measured_points import NO_MEASURED_POINTS
+
+            status = NO_MEASURED_POINTS
+            if len(missing) < len(branches):
+                status = f"{missing[0]} {status}"
         row = DualCursorRow(
             channel_name=ch,
             min_value=None if not branches else branches[0].min_value,

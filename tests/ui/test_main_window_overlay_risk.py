@@ -52,7 +52,6 @@ def _make_window(qapp, qtbot, monkeypatch, *, mode, checked):
     w.files["f1"] = object()
     monkeypatch.setattr(w.channel_list, "get_checked_channels", lambda: list(checked))
     monkeypatch.setattr(w.chart_stack, "plot_mode_for_canvas", lambda _canvas: mode)
-    monkeypatch.setattr(w.canvas_time, "set_tick_density", lambda *_args: None)
     return w
 
 

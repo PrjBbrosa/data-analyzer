@@ -245,39 +245,103 @@ def _time_mainwindow_snapshot(canvas):
     }
 
 
+def _time_window_target(w, index, fid, checked, hidden, mode):
+    actual = [(f, ch) for f, ch, _ in w.navigator.get_checked_channels()]
+    state = w.view_manager.get(index)
+    focus = w._focused_time_view_state()
+    if (w.view_manager.active != index or not focus or focus[1] is not state
+            or w.chart_stack.current_mode() != "time" or w.chart_stack.plot_mode() != mode
+            or list(w.files) != [fid] or state.attached_file_ids != [fid]
+            or actual != checked or w.navigator.get_hidden_channels() != hidden):
+        raise RuntimeError(
+            f"View {index + 1} target mismatch: active={w.view_manager.active} "
+            f"attached={state.attached_file_ids} checked={actual} expected={checked} "
+            f"hidden={w.navigator.get_hidden_channels()} mode={w.chart_stack.plot_mode()}"
+        )
+
+
+def _time_window_extent(canvas, checked, hidden):
+    import math
+
+    visible = []
+    for key, _, (_, line) in canvas._channel_lines.composite_items():
+        if line.plot_data_item.isVisible():
+            ref = canvas._appearance._identities[key]
+            visible.append((ref.fid, ref.channel))
+    expected = [pair for pair in checked if pair not in hidden]
+    xl = canvas.get_visible_xlim()
+    if (not visible or sorted(visible) != sorted(expected)
+            or xl is None or not all(map(math.isfinite, xl)) or xl[0] >= xl[1]):
+        raise RuntimeError(f"Invalid plot: visible={visible} expected={expected} xlim={xl}")
+    return xl
+
+
+def _time_window_image(canvas):
+    import hashlib
+    import numpy as np
+    from PyQt5.QtGui import QImage
+
+    image = canvas._glw.viewport().grab().toImage().convertToFormat(QImage.Format_RGBA8888)
+    if image.isNull():
+        raise RuntimeError("Empty time viewport")
+    pixels = image.constBits().asstring(image.sizeInBytes())
+    rgb = np.frombuffer(pixels, dtype=np.uint8).reshape(-1, 4)[:, :3]
+    if not np.any(np.ptp(rgb, axis=1) > 48):
+        raise RuntimeError("No coloured curves in the synthetic time viewport")
+    return hashlib.sha256(pixels).hexdigest()
+
+
 def _time_mainwindow_run_scenario(app, w, fid, names, *, plot_mode_a, plot_mode_b,
-                                   hidden_in_a, label, timers, paint_log=None):
+                                   hidden_in_a, inherit, label, timers, paint_log=None):
+    from dataclasses import replace
+
     canvas = w.canvas_time
     print(f"\n==== 场景：{label} ====", flush=True)
+    w.navigator.set_follow_prefs(replace(
+        w.navigator.follow_prefs(), inherit_on_new_view=inherit))
+    checked_a = [(fid, n) for n in names[:3]]
+    hidden_a = [checked_a[1]] if hidden_in_a else []
+    checked_b = [(fid, n) for n in names[3:5]]
+    targets = [(checked_a, hidden_a, plot_mode_a), (checked_b, [], plot_mode_b)]
 
     # --- View 1: 通道 0-2
     w.chart_stack.set_plot_mode(plot_mode_a)
-    w.navigator.set_checked_channels([(fid, names[i]) for i in range(3)])
-    if hidden_in_a:
-        w.navigator.set_hidden_channels([(fid, names[1])])
-    else:
-        w.navigator.set_hidden_channels([])
+    w.navigator.set_checked_channels(checked_a)
+    w.navigator.set_hidden_channels(hidden_a)
+    _time_window_target(w, 0, fid, *targets[0])
     w.plot_time(); _settle(app, 400)
-    xl = canvas.get_visible_xlim()
+    xl = _time_window_extent(canvas, checked_a, hidden_a)
     span = xl[1] - xl[0]
     canvas.restore_visible_xlim((xl[0] + span * 0.4, xl[0] + span * 0.6))
     _settle(app, 400)
     # 首访基线：spec §6 的「回切绘点 = 首访」「回切 ink 与首访 ±5%」是拿这一行
     # 当参照的，所以在同一次运行里就地记下来，不靠跨文件对读。
     first_visit = {"View 1": _time_mainwindow_snapshot(canvas)}
+    first_visit["View 1"]["image_sha256"] = _time_window_image(canvas)
     w._capture_current_view()
 
-    # --- View 2: 通道 3-4
+    # --- View 2: 通道 3-4. Activation can be posted until pointer release.
     w._on_view_new(); _settle(app, 200)
+    if w.view_manager.active != 1:
+        raise RuntimeError("View 2 was not activated")
+    inherited = fid in w.view_manager.get(1).attached_file_ids
+    if inherited != inherit:
+        raise RuntimeError(f"Unexpected file inheritance: {inherited}, expected {inherit}")
+    if not inherited:
+        w._attach_files_to_focused_view([fid])
     w.chart_stack.set_plot_mode(plot_mode_b)
     w.navigator.set_hidden_channels([])
-    w.navigator.set_checked_channels([(fid, names[i]) for i in (3, 4)])
+    w.navigator.set_checked_channels(checked_b)
+    _time_window_target(w, 1, fid, *targets[1])
     w.plot_time(); _settle(app, 400)
-    xl = canvas.get_visible_xlim()
+    xl = _time_window_extent(canvas, checked_b, [])
     span = xl[1] - xl[0]
     canvas.restore_visible_xlim((xl[0], xl[0] + span * 0.1))
     _settle(app, 400)
     first_visit["View 2"] = _time_mainwindow_snapshot(canvas)
+    first_visit["View 2"]["image_sha256"] = _time_window_image(canvas)
+    if first_visit["View 2"]["image_sha256"] == first_visit["View 1"]["image_sha256"]:
+        raise RuntimeError("Different time Views rendered identical images")
     w._capture_current_view()
     for name, snap in first_visit.items():
         print(f"  首访 {name}: ink={snap['visible_inks']} "
@@ -311,6 +375,8 @@ def _time_mainwindow_run_scenario(app, w, fid, names, *, plot_mode_a, plot_mode_
                 "aa_after_first_turn": bool(canvas._quality.aa_on),
             }
             _settle(app, 350)  # 让 150ms idle timer 与 raster 定时器都落地
+            _time_window_target(w, target, fid, *targets[target])
+            _time_window_extent(canvas, *targets[target][:2])
             snap_settled = _time_mainwindow_snapshot(canvas)
             r = {
                 "target": target, "switch_ms": switch_ms,
@@ -354,19 +420,80 @@ def _time_mainwindow_run_scenario(app, w, fid, names, *, plot_mode_a, plot_mode_
     w._switch_view(0); _settle(app, 200)
     w.view_manager.delete_view(1); _settle(app, 200)
     w.navigator.set_hidden_channels([])
-    return {"first_visit": first_visit, "runs": runs}
+    return {"first_visit": first_visit, "runs": runs, "inherited": inherited}
+
+
+def _close_time_window(app, w):
+    from PyQt5 import sip
+    from PyQt5.QtCore import QEvent
+    from unittest.mock import patch
+
+    readers = w._imports._idle_readers()
+    started = sum(reader.running for reader in readers)
+    # Only this private, synthetic window may discard its dirty session.
+    # A prewarmed reader can defer close until the import coordinator drains.
+    with patch.object(w, "_prompt_unsaved_project", return_value="discard") as prompt:
+        w.close()
+        deadline = time.monotonic() + 10
+        while w.isVisible() or w._imports.busy:
+            if time.monotonic() >= deadline:
+                raise TimeoutError("MainWindow close or import shutdown timed out")
+            app.processEvents()
+            time.sleep(0.005)
+    jobs = w._analysis_jobs
+    if (not w._imports.closing or any(reader.running for reader in readers)
+            or not jobs._shutting_down or any(jobs.is_busy(sec) for sec in jobs._sections)):
+        raise RuntimeError("Import readers or analysis jobs did not drain")
+    w.deleteLater()
+    app.sendPostedEvents(None, QEvent.DeferredDelete)
+    app.processEvents()
+    if not sip.isdeleted(w):
+        raise RuntimeError("MainWindow was not destroyed")
+    return {"destroyed": True, "discard_prompts": prompt.call_count,
+            "readers_at_close": started, "readers_running": 0, "jobs_busy": False}
 
 
 def cmd_time_mainwindow(_args):
-    from mf4_analyzer.ui.main_window import MainWindow
+    import tempfile
+    from unittest.mock import patch
+    from PyQt5.QtCore import QSettings
 
-    app = _qapp()
-    w = MainWindow()
+    # QSettings(org, app) ignores setDefaultFormat on macOS. Intercept bare
+    # and organization constructors, including already imported Qt aliases.
+    original = QSettings.__init__
+    with tempfile.TemporaryDirectory(prefix="time-window-") as tmp:
+        ini = str(Path(tmp) / "probe.ini")
+
+        def isolated(store, *args, **kwargs):
+            if not args or (len(args) == 2 and all(isinstance(a, str) for a in args)):
+                original(store, ini, QSettings.IniFormat)
+            else:
+                original(store, *args, **kwargs)
+
+        with patch.object(QSettings, "__init__", isolated):
+            from mf4_analyzer.ui.main_window import MainWindow
+
+            app = _qapp()
+            if any(Path(store.fileName()).resolve() != Path(ini).resolve()
+                   for store in (QSettings(), QSettings("MF4Analyzer", "DataAnalyzer"))):
+                raise RuntimeError("Unable to isolate probe settings")
+            w = MainWindow()
+            try:
+                result = _measure_time_window(app, w)
+            finally:
+                cleanup = _close_time_window(app, w)
+            result["cleanup"] = cleanup
+            return result
+
+
+def _measure_time_window(app, w):
     w.resize(WIDTH, HEIGHT)
     w.show(); w.raise_(); w.activateWindow()
     exposed = _wait_window_exposed(app, w)
     print(f"platform={app.platformName()} exposed={exposed}", flush=True)
 
+    if not exposed:
+        raise RuntimeError("Time window was not exposed")
     df, names = _time_mainwindow_make_frame(8, 1_000_000, 20_000.0)
     w._register_file_data("probe.mf4", df, ["Time", *names],
                           {n: "Nm" for n in names})
@@ -399,16 +526,20 @@ def cmd_time_mainwindow(_args):
         w.canvas_time, lambda: w.canvas_time._quality.aa_on)
 
     scenarios_out = {}
-    for sc in scenarios:
+    for i, sc in enumerate(scenarios):
         scenarios_out[sc["label"]] = _time_mainwindow_run_scenario(
-            app, w, fid, names, timers=timers, paint_log=paint_log, **sc)
+            app, w, fid, names, timers=timers, paint_log=paint_log,
+            inherit=bool(i % 2), **sc)
 
     section_trip = _time_mainwindow_section_round_trip(app, w)
+    if (section_trip["error"] or [step["current_mode"] for step in section_trip["steps"]]
+            != ["fft", "time", "fft", "time"]):
+        raise RuntimeError(f"Section round trip failed: {section_trip}")
 
-    w.close(); app.processEvents()
     return {
         "command": "time-mainwindow",
-        "environment": _environment(app, exposed=exposed),
+        "environment": _environment(app, w.canvas_time, exposed=exposed,
+                                    points=len(df), settings_isolated=True),
         "scenarios": scenarios_out,
         "section_round_trip": section_trip,
     }

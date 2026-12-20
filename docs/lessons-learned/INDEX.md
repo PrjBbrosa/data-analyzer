@@ -383,6 +383,9 @@ lesson by default.
 | [频响切换输出保留原始频率落点](frf-overlay-physical-cursor-anchors.md) | 修改多输出频响游标、显隐、焦点、读数及固定取值。 | See lesson |
 | [工具栏自动生成的按钮要保留 Python 主题绑定](qt-toolbar-action-wrapper-theme.md) | 给 Qt 生成的工具按钮附加 Python 状态，或切换主题后首次进入页面仍有旧色。 | See lesson |
 | [Check both layouts and every live pane on section return](multi-pane-section-reveal.md) | Changing section navigation, retained comparisons, transition masks or post-paint quality. | See lesson |
+| [时域曲线、游标与重绘依据须共享一次横轴决策](time-plot-axis-frame.md) | 修改绘图进度、横轴应用、延迟激活 View 或时域数据组装。 | See lesson |
+| [Qt 子控件只恢复自己暂停的更新](inherited-qt-update-suppression.md) | 在父页面暂停更新期间重绘、复用或重新挂载子画布。 | See lesson |
+| [计算曲线读数与折返统计保留采集记录身份](cursor-record-identity.md) | 改动计算曲线、时间平移、原生游标或自定义 X 分支统计。 | See lesson |
 
 ## Selection Rules
 

@@ -418,6 +418,25 @@ def test_display_update_suppression_is_nested_and_restores_on_exception(qapp):
         canvas.close()
 
 
+@pytest.mark.parametrize("disabled_locally", [False, True])
+def test_suppression_preserves_parent_update_ownership(qtbot, disabled_locally):
+    host = QWidget()
+    qtbot.addWidget(host)
+    canvas = TimeDomainCanvasPG(host)
+    if disabled_locally:
+        canvas.setUpdatesEnabled(False)
+    host.setUpdatesEnabled(False)
+    with pytest.raises(RuntimeError, match="inner failed"):
+        with canvas.suppress_display_updates():
+            with canvas.suppress_display_updates():
+                assert not canvas.updatesEnabled()
+                raise RuntimeError("inner failed")
+    assert not canvas.updatesEnabled()
+    host.setUpdatesEnabled(True)
+    assert canvas.updatesEnabled() is not disabled_locally
+    assert canvas._glw.viewport().updatesEnabled() is not disabled_locally
+
+
 def test_mode_switch_exception_restores_updates(mode_switch_window, monkeypatch):
     window, _fid = mode_switch_window
     canvas = window.canvas_time

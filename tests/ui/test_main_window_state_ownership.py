@@ -192,3 +192,102 @@ def test_scan_ignores_non_mainwindow_collaborator_classes():
 
     assert classes, "expected FftTimeCoordinator to still live here"
     assert not any(_is_main_window_class(c) for c in classes)
+
+
+class _CollaboratorWrites(ast.NodeVisitor):
+    """Catch writes via the window arguments and backrefs used by collaborators.
+
+    This is a syntactic guard, not interprocedural alias analysis. Each
+    collaborator may still assign its own fields, including its host reference.
+    """
+
+    def __init__(self):
+        self.writes = []
+        self.hosts = {"window", "host", "mw", "main_window", "mainwindow", "win"}
+
+    def visit_ClassDef(self, node):
+        if not _is_main_window_class(node):
+            self.generic_visit(node)
+
+    def _is_host(self, value):
+        if isinstance(value, ast.Name):
+            return value.id.lstrip("_") in self.hosts
+        if isinstance(value, ast.Call):
+            value = value.func
+        return isinstance(value, ast.Attribute) and value.attr.lstrip("_") in (
+            self.hosts | {"host_ref", "window_ref"}
+        )
+
+    def visit_FunctionDef(self, node):
+        outer = self.hosts
+        self.hosts = outer.copy()
+        for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+            if arg.annotation and "MainWindow" in ast.unparse(arg.annotation):
+                self.hosts.add(arg.arg.lstrip("_"))
+        self.generic_visit(node)
+        self.hosts = outer
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Assign(self, node):
+        if self._is_host(node.value):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    self.hosts.add(target.id.lstrip("_"))
+        self.generic_visit(node)
+
+    def visit_Attribute(self, node):
+        if isinstance(node.ctx, (ast.Store, ast.Del)) and self._is_host(node.value):
+            self.writes.append(node.attr)
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node):
+        if isinstance(node.ctx, (ast.Store, ast.Del)) and isinstance(node.value, ast.Attribute):
+            if self._is_host(node.value.value):
+                self.writes.append(node.value.attr)
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
+        if name in {"setattr", "delattr", "__setattr__"} and node.args:
+            if self._is_host(node.args[0]) or (
+                isinstance(node.func, ast.Attribute) and self._is_host(node.func.value)
+            ):
+                self.writes.append(ast.unparse(node))
+        self.generic_visit(node)
+
+
+def _collaborator_writes(source):
+    visitor = _CollaboratorWrites()
+    visitor.visit(ast.parse(source))
+    return visitor.writes
+
+
+def test_collaborators_do_not_write_window_state():
+    ui = MAIN_WINDOW_ROOT.parent
+    paths = [*MAIN_WINDOW_ROOT.rglob("*.py"), *ui.glob("time_plot*.py"), ui / "view_bridge.py"]
+    writes = {
+        str(path.relative_to(ui)): found for path in paths
+        if (found := _collaborator_writes(path.read_text(encoding="utf-8")))
+    }
+    # Remove this one legacy entry when the bridge gives up the write.
+    assert writes == {"view_bridge.py": ["_overlay_primary"]}
+
+
+def test_collaborator_guard_rejects_host_mutation():
+    assert _collaborator_writes("""
+class MainWindow:
+    def apply(self, window):
+        window.owned = 1
+
+class Relay:
+    def publish(self, host, w: MainWindow):
+        self._host = host
+        self._coordinator.pending = False
+        self._host.files = {}
+        w.cache[0] = 3
+        alias = host
+        alias._active += 1
+        setattr(host, name, True)
+        del self._window.view
+""") == ["files", "cache", "_active", "setattr(host, name, True)", "view"]
