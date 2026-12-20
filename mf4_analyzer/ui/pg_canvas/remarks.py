@@ -209,26 +209,23 @@ class RemarkLayout:
             runs.append((x, baseline - QFontMetricsF(font).ascent(), font, run, color))
         return runs
 
-    def paint_preview(self, painter, x, y, *, crowded=False, hot=False):
-        self.paint(painter, x, y, crowded=crowded, hot=hot, preview=True)
+    def paint_preview(self, painter, x, y, *, crowded=False, hot=False, dimmed=False):
+        self.paint(painter, x, y, crowded=crowded, hot=hot, preview=True, dimmed=dimmed)
 
-    def paint(self, painter, x, y, *, crowded=False, hot=False, preview=False):
+    def paint(self, painter, x, y, *, crowded=False, hot=False, preview=False, dimmed=False):
         painter.save()
         painter.translate(x, y)
         painter.setRenderHint(QPainter.TextAntialiasing)
-        if hot or crowded:
-            painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(QPen(QColor(PLOT_COLORS["PLOT_READOUT_SEPARATOR"]), 1)
-                           if hot and not preview else Qt.NoPen)
-            painter.setBrush(theme_qcolor(PLOT_COLORS["PLOT_BG"], 240 if hot else 219))
-            painter.drawRoundedRect(QRectF(.5, .5, self.width-1, self.height-1), 4, 4)
-        else:
-            painter.setPen(QColor(PLOT_COLORS["PLOT_BG"]))
-            for left, top, font, run, _ in self.runs:
-                painter.setFont(font)
-                for dx, dy in ((-1, -1), (0, -1.5), (1, -1), (1.5, 0),
-                               (1, 1), (0, 1.5), (-1, 1), (-1.5, 0)):
-                    painter.drawStaticText(QPointF(left + dx, top + dy), run)
+        # Keep the frame inside the placement and hit bounds. The first
+        # span always carries the curve's theme-adjusted display color.
+        painter.setRenderHint(QPainter.Antialiasing)
+        edge = QColor(self.spans[0][-1])
+        edge.setAlpha(210 if hot else 145)
+        if preview and not hot:
+            edge.setAlpha(34 if dimmed else 82)
+        painter.setPen(QPen(edge, 1))
+        painter.setBrush(theme_qcolor(PLOT_COLORS["PLOT_BG"], 245 if hot or crowded else 230))
+        painter.drawRoundedRect(QRectF(.5, .5, self.width-1, self.height-1), 4, 4)
         for left, top, font, run, color in self.runs:
             painter.setFont(font)
             painter.setPen(color)
@@ -272,6 +269,10 @@ def remark_layout(point, *, compact=False, name="", kind=""):
         axis_end = add(f" · {kind}", axis_end, baseline, 11, muted)
     return RemarkLayout(ceil(max(name_width, end, axis_end)) + 5,
                         name_h + (19 if compact else 34), name_h, spans)
+
+
+def remark_leader_pen(ink):
+    return pg.mkPen(theme_qcolor(ink, 140), width=1.0)
 
 
 def leader_segment(point, rect):
@@ -546,7 +547,7 @@ class RemarkArtist:
                 pen=pg.mkPen(PLOT_COLORS["PLOT_BG"], width=1.5),
                 brush=pg.mkBrush(ink),
             )
-            pen = pg.mkPen(theme_qcolor(ink, 140), width=1.0)
+            pen = remark_leader_pen(ink)
             shadow = None
         vb.addItem(dot, ignoreBounds=True)
         try:

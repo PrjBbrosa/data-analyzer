@@ -354,14 +354,21 @@ def test_preview_and_final_text_share_pixels_at_both_densities(qapp, scale, comp
         finally:
             painter.end()
         return np.frombuffer(image.constBits().asstring(image.sizeInBytes()),
-                             dtype=np.uint8).reshape(size[1], size[0], 4)[:, :, 3].copy()
+                             dtype=np.uint8).reshape(size[1], size[0], 4).copy()
 
     preview = render(layout.paint_preview)
     assert np.any(preview[:15*scale])
     assert np.any(preview[15*scale:])
     assert np.array_equal(preview, render(layout.paint_preview))
     final = remark_layout(point, compact=compact)
-    assert np.array_equal(preview[15*scale:], render(final.paint)[:-15*scale])
+    fixed = render(final.paint)[:final.height*scale, :final.width*scale]
+    # The header changes the frame's top edge. Compare the glyphs inside it.
+    value = preview[15*scale:, :final.width*scale]
+    inside = np.s_[2*scale:-2*scale, 4*scale:-4*scale]
+    assert np.array_equal(value[inside], fixed[inside])
+    edge = fixed[0, fixed.shape[1] // 2]
+    assert edge[3] > 0 and not np.array_equal(edge, fixed[2*scale, 2*scale])
+    assert fixed[0, 0, 3] == 0
 
 
 def test_fft_hover_uses_scene_order_and_visible_plot_only(qapp, qtbot, monkeypatch):

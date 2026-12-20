@@ -1,5 +1,7 @@
 """Move real viewport events through the competing time and FFT tools."""
 
+from unittest.mock import Mock
+
 import numpy as np
 import pytest
 from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
@@ -159,6 +161,361 @@ def test_cancel_drag_and_expire_without_intercepting_normal_input(graph):
     send(c, p)
     c.hide()
     assert not h.timer.isActive()
+
+
+def test_dwell_near_dot_allows_one_pixel_drift_only_for_same_sample(graph, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import curve_hover
+
+    c, p = graph
+    h = c._curve_hover
+    reveal(c, p)
+    original = h.sample
+    # Approach the six-pixel boundary from the side away from the readout.
+    sign = -1 if h._body.center().y() > p.y() else 1
+    edge = p + QPoint(0, 6 * sign)
+    delta = original.pos - QPointF(edge)
+    if QPointF.dotProduct(delta, delta) > 36:
+        edge -= QPoint(0, sign)
+    outside = edge + QPoint(0, sign)
+    h.cancel()
+    reveal(c, edge)
+    assert h.sample == original and h._preview_part(edge) == "dot"
+    pick = Mock(wraps=curve_hover.pick_sample)
+    monkeypatch.setattr(curve_hover, "pick_sample", pick)
+    send(c, outside)
+    click(c, outside)
+    pick.assert_not_called()
+    finish_click(c)
+    assert c.snapshot_remarks()[0]["x"] == original.x
+
+
+def _distance(a, b):
+    delta = QPointF(a) - b
+    return np.sqrt(QPointF.dotProduct(delta, delta))
+
+
+@pytest.fixture
+def two_spectra(qtbot, qapp, monkeypatch):
+    c = PgLineCanvas()
+    qtbot.addWidget(c)
+    c.resize(830, 600)
+    c.show()
+    t = np.linspace(0., 10., 2001)
+    y = .2 + .06 * t
+    entries = [dict(label=n, fid="a", channel=n, color=color, freq=t, amp=data,
+                    time=t, signal=data) for n, color, data in
+               [("first", "#1a72db", y - .15), ("second", "#138663", y)]]
+    c.plot_spectra(entries, xlim=(0., 10.), amp_label="Amplitude", title="FFT")
+    vb = c._plot_amp.vb
+    vb.setYRange(0., 1., padding=0)
+    c.select_time_entry(0)
+    qapp.processEvents()
+    c.grab()
+    qapp.processEvents()
+    p = c._glw.mapFromScene(vb.mapViewToScene(QPointF(5., .5)))
+    calls, signals = [], []
+    select = c.select_time_entry
+
+    def track(index):
+        calls.append(index)
+        select(index)
+
+    def emitted():
+        signals.append(c._selected_time_entry_idx)
+
+    monkeypatch.setattr(c, "select_time_entry", track)
+    c.time_source_selected.connect(emitted)
+    return c, p, calls, signals
+
+
+def test_fft_tracking_trigger_owns_click_but_unarmed_click_selects(two_spectra):
+    c, p, calls, signals = two_spectra
+    reveal(c, c._glw.mapFromScene(c._plot_amp.vb.mapViewToScene(QPointF(4., .44))))
+    h = c._curve_hover
+    target = p - QPoint(0, 10)
+    reveal(c, target)
+    point = h.sample
+    assert 7 < _distance(target, point.pos) <= 12
+    assert point.source[:2] == ("a", "second")
+    click(c, target)
+    assert (calls, signals, c._selected_time_entry_idx) == ([], [], 0)
+    finish_click(c)
+    mark, = c._remarks
+    assert (mark["source"], mark["panel"], mark["data_x"], mark["data_y"]) == (
+        point.source, point.panel, point.x, point.y)
+    c.clear_remarks()
+    click(c, p)
+    assert (calls, signals, c._selected_time_entry_idx) == ([1], [1], 1)
+
+
+@pytest.mark.parametrize("target", ["hover", "dot", "text"])
+def test_fft_existing_mark_does_not_select_or_offer_duplicate(two_spectra, target, qapp):
+    c, p, calls, signals = two_spectra
+    reveal(c, p)
+    h = c._curve_hover
+    pos = h.sample.pos.toPoint()
+    click(c, pos)
+    finish_click(c)
+    qapp.processEvents()
+    text = c._remarks[0]["text"]
+    if target == "hover":
+        send(c, pos + QPoint(35, 0))
+        send(c, p)
+        h.timer.stop()
+        h.refresh()
+        assert h.sample is None
+    else:
+        click(c, pos if target == "dot" else c._glw.mapFromScene(text.sceneBoundingRect().center()))
+    assert c.remark_count() == 1
+    assert (calls, signals, c._selected_time_entry_idx) == ([], [], 0)
+
+
+def test_fft_leader_does_not_capture_source_click(two_spectra):
+    from mf4_analyzer.ui.pg_canvas.remarks import RemarkArtist
+
+    c, p, calls, signals = two_spectra
+    reveal(c, p)
+    click(c, p)
+    finish_click(c)
+    mark, = c._remarks
+    x, y = RemarkArtist.anchor(mark)
+    RemarkArtist.move_label(mark, x + 100, y - 10)
+    leader = mark["leader"]
+    assert leader.isVisible()
+    xs, ys = leader.getData()
+    mid = mark["vb"].mapViewToScene(QPointF(np.mean(xs), np.mean(ys)))
+    click(c, c._glw.mapFromScene(mid))
+    assert (calls, signals, c._selected_time_entry_idx) == ([1], [1], 1)
+    assert c.remark_count() == 1
+
+
+def test_tracking_same_sample_refreshes_fixed_trigger(graph):
+    from mf4_analyzer.ui.pg_canvas.hover_sampling import pick_sample
+
+    c, p = graph
+    reveal(c, p)
+    h = c._curve_hover
+    point, layout = h.sample, h._layout
+    # Move normal to the local slope, staying nearest to the same sample.
+    for dx, dy in ((0, 10), (0, -10), (6, -8), (-6, 8)):
+        pos = p + QPoint(dx, dy)
+        if (not h._body.contains(pos)
+                and pick_sample(c, pos, fft=h.fft, radius=12) == point):
+            break
+    else:
+        pytest.fail("No off-centre hit on the same sample")
+    # Cross the approach boundary before the next coalesced query.
+    send(c, p + QPoint(110, -30))
+    reveal(c, pos)
+    assert h.sample == point and h._layout is layout
+    step = QPoint(0, 1 if dy > 0 else -1)
+    for i in (1, 2, 3):
+        send(c, pos + step * i)
+        assert bool(h._preview_part(pos + step * i)) == (i <= 2)
+    send(c, p + QPoint(110, -30))
+    reveal(c, pos)
+    edge = pos + 2 * step
+    send(c, edge)
+    send(c, edge, QEvent.MouseButtonPress, True)
+    send(c, edge + step, down=True)
+    send(c, edge + step, QEvent.MouseButtonRelease)
+    finish_click(c)
+    assert c.snapshot_remarks()[0]["x"] == point.x
+
+
+def _dense_time(qtbot, qapp, t, y):
+    c = TimeDomainCanvasPG()
+    qtbot.addWidget(c)
+    c.resize(830, 440)
+    c.show()
+    c.plot_channels([("Torque", True, t, y, "#138663", "Nm", "a")], mode="subplot")
+    vb = c.axes_list[0].view_box
+    vb.setYRange(-.06, .06)
+    qapp.processEvents()
+    c.grab()
+    qapp.processEvents()
+    return c, vb
+
+
+def _conflicting_pick(c, p):
+    from mf4_analyzer.ui.pg_canvas.hover_sampling import pick_sample
+
+    # An extra pixel of search radius can change peak snapping. Search
+    # both sides of the peak, allowing for platform-specific tick margins.
+    for dx in (-8, 8, -7, 7, -6, 6, -9, 9):
+        for dy in (-6, 6, -7, 7):
+            pos = p + QPoint(dx, dy)
+            a = pick_sample(c, pos, fft=False, radius=7)
+            if a is None or not 6 < _distance(pos, a.pos) <= 7:
+                continue
+            b = pick_sample(c, pos, fft=False, radius=8)
+            if b is not None and a.index != b.index:
+                return pos, a
+    pytest.fail("No conflicting 7/8 px picks near this peak")
+
+
+@pytest.mark.parametrize("case", ["peak", "repick", "follow_peak"])
+def test_peak_trigger_commits_displayed_sample_without_repick(case, qtbot, qapp, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import curve_hover
+
+    t = np.linspace(70.55, 72.55, 2001)
+    y = .0332 * np.cos(2 * np.pi * .9 * (t - 71.55))
+    c, vb = _dense_time(qtbot, qapp, t, y)
+    p = c._glw.mapFromScene(vb.mapViewToScene(QPointF(71.55, .0332)))
+    if case == "repick":
+        pos, expected = _conflicting_pick(c, p)
+    else:
+        pos = p + QPoint(8 if case == "peak" else 13, 0)
+        if case == "follow_peak":
+            reveal(c, c._glw.mapFromScene(vb.mapViewToScene(QPointF(t[800], y[800]))))
+    reveal(c, pos)
+    point = c._curve_hover.sample
+    if case == "repick":
+        assert point == expected
+    else:
+        assert point.extremum == "峰"
+        low = 7 if case == "peak" else 12
+        assert low < _distance(pos, point.pos) <= low + 2
+    pick = Mock(wraps=curve_hover.pick_sample)
+    monkeypatch.setattr(curve_hover, "pick_sample", pick)
+    click(c, pos)
+    finish_click(c)
+    pick.assert_not_called()
+    mark, = c.snapshot_remarks()
+    assert (mark["x"], mark["y"]) == (t[point.index], y[point.index])
+
+
+@pytest.mark.parametrize("target", ["dot", "body"])
+def test_short_click_can_leave_target_edge(graph, target):
+    c, p = graph
+    reveal(c, p)
+    h = c._curve_hover
+    point = h.sample
+    if target == "body":
+        edge = QPoint(h._body.left(), h._body.center().y())
+    else:
+        edge = point.pos.toPoint() - QPoint(5, 0)
+    send(c, edge)
+    send(c, edge, QEvent.MouseButtonPress, True)
+    send(c, edge - QPoint(2, 0), down=True)
+    send(c, edge - QPoint(2, 0), QEvent.MouseButtonRelease)
+    finish_click(c)
+    assert c.snapshot_remarks()[0]["x"] == point.x
+
+
+def test_long_hold_then_one_pixel_move_belongs_to_scene(graph, qtbot):
+    c, p = graph
+    reveal(c, p)
+    vb = c._curve_hover.sample.vb
+    before = vb.viewRange()[0]
+    send(c, p, QEvent.MouseButtonPress, True)
+    qtbot.wait(700)
+    send(c, p + QPoint(1, 0), down=True)
+    send(c, p + QPoint(1, 0), QEvent.MouseButtonRelease)
+    qtbot.waitUntil(c._curve_hover.isHidden, timeout=500)
+    assert vb.viewRange()[0] != before and c.remark_count() == 0
+
+
+def test_release_only_at_scene_threshold_does_not_mark(graph):
+    c, p = graph
+    reveal(c, p)
+    send(c, p, QEvent.MouseButtonPress, True)
+    send(c, p + QPoint(5, 0), QEvent.MouseButtonRelease)
+    assert c.remark_count() == 0 and not c._curve_hover.timer.isActive()
+
+
+def test_bent_approach_keeps_sample_but_gap_is_not_clickable(graph):
+    c, p = graph
+    body = reveal(c, p)
+    h = c._curve_hover
+    original, layout = h.sample, h._layout
+    turn = p + QPoint(-7 if body.x() < p.x() else 7, -8 if body.y() > p.y() else 8)
+    for a, b in ((p, turn), (turn, body)):
+        for j in range(1, 17):
+            send(c, a + (b - a) * (j / 16))
+            assert h.sample is original and h._layout is layout
+    click(c, body)
+    finish_click(c)
+    assert c.snapshot_remarks()[0]["x"] == original.x
+    c.clear_remarks()
+    reveal(c, p)
+    send(c, turn)
+    click(c, turn)
+    assert not c.remark_count() and not h.timer.isActive()
+
+
+def _show_delete(c, p):
+    pos = reveal(c, p)
+    click(c, pos)
+    finish_click(c)
+    QApplication.processEvents()
+    h = c._curve_hover
+    text = h._labels()[0]["text"]
+    center = c._glw.mapFromScene(text.sceneBoundingRect().center())
+    send(c, center + QPoint(12, 0))
+    send(c, center)
+    h.timer.stop()
+    h.refresh()
+    assert h.isVisible() and not h.action_rect.isEmpty()
+    return center, h.action_rect.center()
+
+
+def test_move_from_label_to_delete_through_gap_and_back(graph):
+    c, p = graph
+    start, target = _show_delete(c, p)
+    h = c._curve_hover
+    for j in range(1, 101):
+        send(c, start + (target - start) * (j / 100))
+        assert h.isVisible() and not h.timer.isActive()
+    outside = target - QPoint(0, 11)
+    send(c, outside)
+    assert h.isVisible() and h.timer.isActive()
+    send(c, target)
+    assert not h.timer.isActive()
+    click(c, target)
+    assert not c.remark_count()
+
+
+@pytest.mark.parametrize("gesture", ["gap", "corner", "drag", "modified", "expire"])
+def test_delete_requires_plain_click_inside_visible_cross(graph, gesture, qtbot):
+    c, p = graph
+    start, target = _show_delete(c, p)
+    h = c._curve_hover
+    if gesture == "gap":
+        gap = QPoint(target.x() + (11 if start.x() > target.x() else -11), target.y())
+        send(c, gap)
+        click(c, gap)
+    elif gesture == "corner":
+        corner = h.action_rect.intersected(h._body).center()
+        send(c, corner)
+        click(c, corner)
+    elif gesture == "drag":
+        send(c, target, QEvent.MouseButtonPress, True)
+        send(c, target + QPoint(6, 0), down=True)
+        send(c, target, QEvent.MouseButtonRelease)
+    elif gesture == "modified":
+        click(c, target, Qt.ShiftModifier)
+    else:
+        send(c, target - QPoint(0, 11))
+        qtbot.waitUntil(h.isHidden, timeout=600)
+        click(c, target)
+    assert c.remark_count() == 1 and not h.timer.isActive()
+
+
+def test_drag_visible_label_corner_preserves_the_mark(graph):
+    c, p = graph
+    _show_delete(c, p)
+    h = c._curve_hover
+    corner = h.action_rect.intersected(h._body).center()
+    text = h._labels()[0]["text"]
+    origin = text.sceneBoundingRect().center()
+    send(c, corner, QEvent.MouseButtonPress, True)
+    assert not h.grabbed
+    for dx in (6, 12, 18):
+        send(c, corner + QPoint(dx, 0), down=True)
+    send(c, corner + QPoint(18, 0), QEvent.MouseButtonRelease)
+    assert c.remark_count() == 1
+    assert text.sceneBoundingRect().center().x() > origin.x() + 10
 
 
 def test_sweep_then_dwell_and_leave_no_stale_work(graph, monkeypatch, qtbot):
@@ -378,9 +735,12 @@ def test_click_marker_waits_for_scene_and_system_double_click(graph, qtbot, monk
     point = h.sample
     seen = []
     c._glw.scene().sigMouseClicked.connect(seen.append)
+    before = h.grab().toImage()
     click(c, point.pos.toPoint())
     assert len(seen) == 1 and seen[0].isAccepted()
     assert h.timer.isActive() and c.remark_count() == 0
+    assert h.grab().toImage() != before
+    assert not c.snapshot_remarks()
     send(c, point.pos.toPoint() + QPoint(2, 1))
     assert h.sample is point and h.isVisible()
     assert h.timer.interval() == QApplication.doubleClickInterval()
@@ -538,10 +898,11 @@ def test_overlay_header_disappears_without_moving_value(panel, qtbot, qapp):
     pos = reveal(c, start)
     h = c._curve_hover
     assert h.sample.show_name and h.sample.extremum == "峰"
+    original, layout = h.sample, h._layout
     assert h._layout.name_height > 0
     for j in range(1, 11):
         send(c, start + (pos - start) * (j / 10))
-        assert not h.timer.isActive()
+        assert h.sample is original and h._layout is layout
     value_top = c._glw.mapToScene(h._body.topLeft() + QPoint(0, round(h._layout.name_height)))
     send(c, pos, QEvent.MouseButtonPress, True)
     send(c, pos, QEvent.MouseButtonRelease)
@@ -732,14 +1093,14 @@ def test_approach_entire_readout_without_resampling(graph, index, side, monkeypa
     x = index / 10
     start = c._glw.mapFromScene(vb.mapViewToScene(QPointF(x, np.sin(x))))
     reveal(c, start)
-    original = h.sample
+    original, layout = h.sample, h._layout
     start = original.pos.toPoint()
     target = QPoint(h._body.left() + 5 if side < 0 else h._body.right() - 5,
                     h._body.center().y())
     monkeypatch.setattr(curve_hover, "pick_sample", lambda *a, **kw: pytest.fail("resampled"))
     for step in range(1, 13):
         send(c, start + (target - start) * (step / 12))
-        assert not h.timer.isActive() and h.sample is original
+        assert h.sample is original and h._layout is layout
     click(c, target)
     finish_click(c)
     assert c.snapshot_remarks()[0]["x"] == pytest.approx(original.x)
@@ -863,3 +1224,101 @@ def test_following_same_size_readout_reuses_clear_offset(graph, monkeypatch):
     h.refresh()
     assert h.sample.x == pytest.approx(4.3)
     assert h._previous == pytest.approx(previous)
+
+
+@pytest.fixture
+def readout_on_right(monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import curve_hover
+
+    # Keep the direction and available travel independent of font/placement.
+    def place(xy, size, *args, **kwargs):
+        return curve_hover.Placement(xy[0] + 50, xy[1] - size[1], False)
+
+    monkeypatch.setattr(curve_hover, "place_label", place)
+
+
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_stalled_path_finds_same_sample_as_direct_entry(direction, readout_on_right, qtbot, qapp):
+    t = np.linspace(70.55, 72.55, 2001)
+    c, vb = _dense_time(qtbot, qapp, t, .02 * (t - 71.55))
+    p = c._glw.mapFromScene(vb.mapViewToScene(QPointF(71.55, 0.)))
+    target = p + QPoint(7 * direction, -direction)
+    h = c._curve_hover
+    reveal(c, target)
+    expected = h.sample
+    h.cancel()
+    reveal(c, p)
+    assert h.sample.index != expected.index and _distance(target, h.sample.pos) > 6
+    for step in range(1, 8):
+        send(c, p + (target - p) * (step / 7))
+        qtbot.wait(5)
+    # No further mouse events: a real timeout must recheck the last position.
+    qtbot.waitUntil(lambda: h.sample == expected, timeout=450)
+    assert not h.timer.isActive()
+    click(c, target)
+    finish_click(c)
+    assert c.snapshot_remarks()[0]["x"] == expected.x
+
+
+def test_path_jitter_does_not_renew_stall_or_lose_same_sample_trigger(
+        graph, readout_on_right, monkeypatch, qtbot):
+    from mf4_analyzer.ui.pg_canvas import curve_hover
+
+    c, p = graph
+    h = c._curve_hover
+    reveal(c, p)
+    original, layout = h.sample, h._layout
+    pick = Mock(return_value=original)
+    monkeypatch.setattr(curve_hover, "pick_sample", pick)
+    # Oscillate within a single pixel. Extending the timeout on every
+    # movement would indefinitely prevent a recheck at this new position.
+    for dx in (8, 7) * 4:
+        target = p + QPoint(dx, 0)
+        send(c, target)
+        assert h._preview_part(target) is None
+        qtbot.wait(25)
+        if pick.called:
+            break
+    assert pick.call_count == 1 and pick.call_args.args[1] == target
+    assert h.sample == original and h._layout is layout
+    click(c, target)
+    finish_click(c)
+    assert pick.call_count == 1 and c.remark_count() == 1
+
+
+def test_progress_fades_only_after_200ms_and_reentry_restores_immediately(
+        graph, readout_on_right, monkeypatch):
+    from mf4_analyzer.ui.pg_canvas import curve_hover
+
+    c, p = graph
+    h = c._curve_hover
+    reveal(c, p)
+    original, layout = h.sample, h._layout
+    clock = [0.]
+    monkeypatch.setattr(curve_hover, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(curve_hover, "pick_sample", lambda *a, **kw: pytest.fail("resampled"))
+
+    def pixels():
+        from PyQt5.QtGui import QImage
+
+        image = QImage(h.size(), QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        h.render(image)
+        return image
+
+    bright = pixels()
+    for n, dx in enumerate((8, 14, 20, 26)):
+        clock[0] = n * .060
+        send(c, p + QPoint(dx, 0))
+        assert pixels() == bright
+    # Fade deadline comes before the stall deadline. A fade must not re-pick.
+    assert h.timer.isActive() and h.timer.interval() <= 21
+    clock[0] = .201
+    h.timer.stop()
+    h.refresh()
+    assert h.isVisible() and pixels() != bright
+    assert h.timer.isActive()
+    send(c, p)
+    assert not h.timer.isActive() and h._preview_part(p)
+    assert h.sample is original and h._layout is layout
+    assert pixels() == bright
