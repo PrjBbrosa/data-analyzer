@@ -622,6 +622,7 @@ class CursorController(_CanvasBackref):
         parsed = _parse_placement_payload(payload)
         # A View transaction invalidates the hover sample; the next hover
         # regenerates it on the restored geometry.
+        self.cancel_pending_hover()
         self._retire_single_cursor_markers()
         if parsed is None:
             self._ax = None
@@ -1218,10 +1219,9 @@ class CursorController(_CanvasBackref):
         now = _time.monotonic() * 1000
         remaining = _CURSOR_REFRESH_MS - (now - self._last_t)
         if remaining > 0:
-            if not self._dual:
-                self._pending_hover = (QPoint(viewport_pos), free)
-                if not self._hover_timer.isActive():
-                    self._hover_timer.start(ceil(remaining))
+            self._pending_hover = (QPoint(viewport_pos), free)
+            if not self._hover_timer.isActive():
+                self._hover_timer.start(ceil(remaining))
             return True
         self.cancel_pending_hover()
         self._present_hover(viewport_pos, x, free, now)
@@ -1236,7 +1236,7 @@ class CursorController(_CanvasBackref):
         if pending is None:
             return
         self.cancel_pending_hover()
-        if not self._cursor_visible or self._dual or self.keyboard_cursor_x() is not None:
+        if not self._cursor_visible or self.keyboard_cursor_x() is not None:
             return
         viewport_pos, free = pending
         x = self._cursor_data_x_from_viewport_pos(viewport_pos)

@@ -42,6 +42,9 @@ def canvas(qapp, qtbot):
     widget = TimeDomainCanvasPG()
     qtbot.addWidget(widget)
     widget.resize(800, 420)
+    # A native mouse move when the window opens can replace the scripted
+    # final sample. Only send pointer input directly to the viewport here.
+    widget.setWindowFlag(Qt.WindowTransparentForInput)
     widget.show()
     t = np.arange(5, dtype=float)
     widget.plot_channels([("CSV", True, t, t, "#008855", "V", "csv")], mode="subplot")
@@ -125,7 +128,58 @@ def test_hover_refresh_delivers_only_latest_position(canvas, hover_clock, qtbot)
     assert len(expected) == 3
 
 
-def test_pending_alt_position_latches_after_release(canvas, hover_clock, qtbot):
+@pytest.mark.parametrize("positions", [(1., 2., 3.), (3., 2., 1.)])
+def test_dual_hover_settles_guide_and_ring_without_moving_ab(canvas, hover_clock, qtbot, positions):
+    canvas.set_dual_cursor_mode(True)
+    placement = {"ax": 1., "bx": 2.}
+    canvas.restore_cursor_placement(placement)
+    updates = []
+    canvas.dual_cursor_rows.connect(updates.append)
+    for index, x in enumerate(positions):
+        hover_clock.seconds = 1. + index * .010
+        _viewport_move(canvas, _at(canvas, x))
+    assert _line_x(canvas) == positions[0]
+    hover_clock.seconds = 1.035
+    qtbot.waitUntil(lambda: _line_x(canvas) == positions[-1], timeout=500)
+    marker = canvas._cursor._native_sample_markers[0]
+    assert marker.isVisible()
+    xs, ys = marker.getData()
+    assert list(zip(xs, ys)) == [(positions[-1], positions[-1])]
+    assert canvas.snapshot_cursor_placement() == placement
+    assert not updates
+
+
+@pytest.mark.parametrize("invalidate", ["click", "leave", "single", "restore", "data", "hide"])
+def test_dual_hover_cannot_replay_after_context_change(canvas, hover_clock, qtbot, invalidate):
+    canvas.set_dual_cursor_mode(True)
+    _viewport_move(canvas, _at(canvas, 1.))
+    hover_clock.seconds = 1.010
+    _viewport_move(canvas, _at(canvas, 3.))
+    assert canvas._cursor._hover_timer.isActive()
+    viewport = canvas._glw.viewport()
+    if invalidate == "click":
+        qtbot.mouseClick(viewport, Qt.LeftButton, pos=_at(canvas, 2.))
+    elif invalidate == "leave":
+        QCoreApplication.sendEvent(viewport, QEvent(QEvent.Leave))
+    elif invalidate == "single":
+        canvas.set_dual_cursor_mode(False)
+    elif invalidate == "restore":
+        canvas.restore_cursor_placement({"ax": 2., "bx": 4.})
+    elif invalidate == "data":
+        canvas.invalidate_custom_x_path_cache()
+    else:
+        canvas.hide()
+    assert not canvas._cursor._hover_timer.isActive()
+    hover_clock.seconds = 1.050
+    canvas._cursor._flush_pending_hover()
+    assert _line_x(canvas) != 3.
+    if invalidate == "click":
+        assert canvas.snapshot_cursor_placement() == {"ax": 2., "bx": None}
+
+
+@pytest.mark.parametrize("dual", [False, True])
+def test_pending_alt_position_latches_after_release(canvas, hover_clock, qtbot, dual):
+    canvas.set_dual_cursor_mode(dual)
     _viewport_move(canvas, _at(canvas, 1.))
     hover_clock.seconds = 1.010
     anchor = _at(canvas, 2., dx_px=6)
@@ -135,7 +189,12 @@ def test_pending_alt_position_latches_after_release(canvas, hover_clock, qtbot):
     free_x = _raw_x(canvas, anchor)
     hover_clock.seconds = 1.035
     qtbot.waitUntil(lambda: _line_x(canvas) == pytest.approx(free_x), timeout=500)
-    assert canvas.data_x_from_viewport_pos(anchor - QPoint(2, 0)) == pytest.approx(free_x)
+    if dual:
+        assert not canvas._cursor._native_sample_markers[0].isVisible()
+        qtbot.mouseClick(canvas._glw.viewport(), Qt.LeftButton, pos=anchor - QPoint(2, 0))
+        assert canvas.snapshot_cursor_placement()["ax"] == pytest.approx(free_x)
+    else:
+        assert canvas.data_x_from_viewport_pos(anchor - QPoint(2, 0)) == pytest.approx(free_x)
     hover_clock.seconds = 1.040
     _viewport_move(canvas, anchor - QPoint(6, 0))
     assert _line_x(canvas) == 2.
