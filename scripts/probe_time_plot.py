@@ -98,7 +98,7 @@ def normalize(value):
     if hasattr(value, "record_indices") and hasattr(value, "display_x"):
         binding = {key: getattr(value, key) for key in (
             "source_fid", "channel", "display_time", "display_x", "display_y",
-            "record_indices", "point_marker", "has_break", "acquisition_time",
+            "record_indices", "_input_indices", "point_marker", "has_break", "acquisition_time",
         )}
         binding["validity"] = getattr(value.series, "validity", None)
         return normalize(binding)
