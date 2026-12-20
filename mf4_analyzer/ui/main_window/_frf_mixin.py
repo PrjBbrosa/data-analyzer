@@ -27,6 +27,7 @@ from ...spectrogram_resources import AnalysisBudgetError, spectrogram_resources
 from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ..analysis_view_state import pane_has_frf_pair
+from ..compute_progress import ProgressTask
 from ..frf_overlay_model import FrfPairEntry, frf_pair_color
 from .frf_coordinator import frf_compute_cache_params
 from .reveal_source import source_facts
@@ -1634,23 +1635,20 @@ class FrfMixin:
         if (self._import_progress_token is not None or self._restore_progress_token() is not None
                 or (active is not None and previous is not None and active is not previous)):
             return
-        bar = self._compute_progress
         if active is not group:
-            # Re-arm only on a new group. A press on the preceding group
-            # must never turn into a click on its successor on mouse release.
-            bar.cancel_button.setDown(False)
             self._begin_compute_progress(
                 "频响计算中", total=1000, token=group, process_events=False,
             )
-            if group.grouped:
-                bar.show_cancel_action("取消", enabled=True)
         if group.grouped:
             run = group.run
             state = self._frf_state_by_id(group.view_id)
             name = state.name if state is not None else "View"
-            label = f"频响 {run.settled_count + 1}/{run.total} · {name} · 窗格 {group.pane_idx + 1}"
-            bar.set_progress(run.settled_count, run.total, label, show_percent=False)
-            self._commit_compute_progress_layout()
+            pane = f"窗格 {group.pane_idx + 1}"
+            self._update_compute_progress(
+                run.settled_count, run.total,
+                label=f"频响 已处理 {run.settled_count}/{run.total} · {pane}",
+                token=group, task=ProgressTask(f"{pane} 所在视图", name),
+            )
 
     def _on_frf_job_progress(self, done, total):
         # Section percentages include other panes and discarded work. A

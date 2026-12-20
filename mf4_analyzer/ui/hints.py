@@ -363,7 +363,7 @@ _HINTS = (
     ),
     Hint(
         id="file.import_status_cancel",
-        text="导入进度在状态栏，可取消",
+        text="点状态栏进度看文件名，可取消导入",
         surface="discovery",
         priority=44,
     ),
@@ -863,7 +863,7 @@ _HINTS = (
     ),
     Hint(
         id="frf.cancel_group",
-        text="底部取消本组频响，保留已完成的输出",
+        text="点进度看视图，取消后保留已完成项",
         surface="context",
         modes=frozenset({"frf"}),
         priority=85,

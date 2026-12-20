@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QFontMetrics, QRegion
 from PyQt5.QtWidgets import (
@@ -10,6 +12,20 @@ from PyQt5.QtWidgets import (
     QSizePolicy,
     QWidget,
 )
+
+from .widgets.task_preview import TaskPreview
+
+
+@dataclass(frozen=True)
+class ProgressTask:
+    """Optional details for an ordinary import or a multi-output FRF group."""
+
+    title: str
+    name: str
+    path: str = ""
+    show_percent: bool = False
+    cancel_label: str = "取消"
+    cancel_enabled: bool = True
 
 
 class _ClippedProgressLabel(QLabel):
@@ -76,6 +92,8 @@ class ComputeProgressWidget(QWidget):
         self._full_label = ""
         self._eliding = False
         self._cancel_shown = False
+        self._reserved_label = ""
+        self._task_frame = None
 
         self.label = _ClippedProgressLabel(self)
         self.label.setObjectName("computeProgressLabel")
@@ -94,6 +112,7 @@ class ComputeProgressWidget(QWidget):
         self.bar.setFixedWidth(self._BAR_WIDTH)
         self.bar.setFixedHeight(8)
         self.bar.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self._preview = TaskPreview(self)
 
         self.cancel_button = _StatusCancelButton("取消导入", self)
         self.cancel_button.setObjectName("computeProgressCancel")
@@ -165,7 +184,7 @@ class ComputeProgressWidget(QWidget):
         return width + self._TEXT_PAD
 
     def sizeHint(self) -> QSize:
-        text = self._full_label or self.label.text() or " "
+        text = self._reserved_label or self._full_label or self.label.text() or " "
         label_w = self._text_width(text)
         width = min(
             self._MAX_WIDTH,
@@ -292,8 +311,17 @@ class ComputeProgressWidget(QWidget):
             return
         self.cancel_requested.emit()
 
-    def begin(self, label: str, total: int | None = None) -> None:
+    def _reset_task(self) -> None:
+        self._task_frame = None
+        self._reserved_label = ""
+        self._preview.clear()
+        self.bar.setToolTip("")
+        # A press on a previous task must never cancel its successor.
+        self.cancel_button.setDown(False)
         self.clear_cancel_action()
+
+    def begin(self, label: str, total: int | None = None) -> None:
+        self._reset_task()
         self.started.emit()
         self._label_prefix = str(label)
         self._apply_label_text(self._label_prefix)
@@ -303,6 +331,50 @@ class ComputeProgressWidget(QWidget):
             self.bar.setRange(0, int(total))
             self.bar.setValue(0)
         self.setVisible(True)
+
+    def set_task_progress(
+        self, current: int, total: int, label: str, task: ProgressTask,
+    ) -> bool:
+        """Apply a token-checked frame. Return whether the host needs new geometry."""
+        current = max(0, min(current, total))
+        frame = (current, total, label, task)
+        if frame == self._task_frame:
+            return False
+        self._task_frame = frame
+        percent = task.show_percent and total > 0
+        reserved = f"{label} · 100%" if percent else label
+        text = f"{label} · {round(100 * current / total)}%" if percent else label
+        relayout = self._reserved_label != reserved
+        self._reserved_label = reserved
+
+        if not task.cancel_label:
+            relayout |= self._cancel_shown
+            self.clear_cancel_action()
+        elif not self._cancel_shown or self.cancel_button.text() != task.cancel_label:
+            self.show_cancel_action(task.cancel_label, enabled=task.cancel_enabled)
+            relayout = True
+        elif self.cancel_button.isEnabled() != task.cancel_enabled:
+            self.cancel_button.setEnabled(task.cancel_enabled)
+
+        if self.bar.maximum() != total:
+            self.bar.setRange(0, total)
+        if total > 0 and self.bar.value() != current:
+            self.bar.setValue(current)
+        if relayout:
+            self._apply_label_text(text)
+        elif text != self._full_label:
+            self._full_label = text
+            self._refresh_label_elision()
+        if task.name:
+            self._preview.set_content(task.title, task.name, task.path)
+        else:
+            self._preview.clear()
+        tooltip = task.path or text
+        if self.label.toolTip() != tooltip:
+            self.label.setToolTip(tooltip)
+        if self.bar.toolTip() != tooltip:
+            self.bar.setToolTip(tooltip)
+        return relayout
 
     def set_progress(
         self,
@@ -331,9 +403,10 @@ class ComputeProgressWidget(QWidget):
         self.setVisible(True)
 
     def finish(self, label: str | None = None) -> None:
+        self._reset_task()
         if label is not None:
             self._apply_label_text(label)
-        self.clear_cancel_action()
+        self.label.setToolTip("")
         self.setVisible(False)
         self.stopped.emit()
 

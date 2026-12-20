@@ -154,3 +154,32 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:hover {
 QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:pressed {
     background-color: {{SURFACE_SUBTLE_BG}};
 }
+
+/* The disclosure floats above the status bar as a child of the main window. */
+QWidget#computeProgressPreview {
+    background-color: transparent;
+}
+
+QWidget#computeProgressPreview QLabel {
+    color: {{SURFACE_SECONDARY_TEXT}};
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QWidget#computeProgressPreview QTextEdit {
+    background-color: transparent;
+    border: none;
+    padding: 0;
+    font-size: 14px;
+}
+
+QWidget#computeProgressPreview QPushButton {
+    min-height: 0;
+    padding: 0 4px;
+    border-radius: 5px;
+}
+
+QWidget#computeProgressPreview QPushButton#computeProgressCopy {
+    color: {{CONTROL_ACCENT_INK}};
+    font-size: 13px;
+}

@@ -35,6 +35,7 @@ from ...io.import_diagnostics import (
 )
 from ...io.loader import AUDIO_VIDEO_EXTS
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
+from ..compute_progress import ProgressTask
 from . import dbc_selection, project_restore
 
 
@@ -625,6 +626,38 @@ class ProjectIOMixin:
         """Status bar reads the snapshot. It does not choose busy versus percent."""
         if self._active_compute_progress_token is not token:
             return
+        if self._import_progress_token is token:
+            from ...ui_kit.import_progress_dialog import (
+                KIND_CANCELLING, KIND_HANDOFF, KIND_STAGE, KIND_WAITING_USER,
+            )
+
+            if snapshot.terminal:
+                label = snapshot.status_label
+                task = ProgressTask("", "", cancel_label="")
+            else:
+                label = "导入"
+                if snapshot.index > 0 and snapshot.total > 0:
+                    label += f" {snapshot.index}/{snapshot.total}"
+                phase = snapshot.phase
+                if snapshot.kind == KIND_CANCELLING:
+                    phase = "正在取消…"
+                elif snapshot.kind == KIND_WAITING_USER:
+                    phase = "等待处理"
+                elif snapshot.kind == KIND_HANDOFF and not phase:
+                    phase = "正在交接"
+                if phase:
+                    label += f" · {phase}"
+                task = ProgressTask(
+                    "当前文件", snapshot.file_name, snapshot.full_path,
+                    show_percent=snapshot.kind == KIND_STAGE,
+                    cancel_label=snapshot.action_label, cancel_enabled=snapshot.cancel_enabled,
+                )
+            self._update_compute_progress(
+                snapshot.bar_current, snapshot.bar_total, label=label,
+                token=token, flush_events=False, task=task,
+            )
+            return
+        # Windowed imports keep their existing dialog and status text.
         self._update_compute_progress(
             snapshot.bar_current,
             snapshot.bar_total,
@@ -635,14 +668,6 @@ class ProjectIOMixin:
         progress = getattr(self, "_compute_progress", None)
         if progress is None:
             return
-        if self._import_progress_token is token:
-            if snapshot.terminal:
-                progress.clear_cancel_action()
-            else:
-                progress.show_cancel_action(
-                    snapshot.action_label, enabled=bool(snapshot.cancel_enabled),
-                )
-        # Changing the button width can reapply the label text and its tooltip.
         if snapshot.full_path and not snapshot.terminal:
             progress.label.setToolTip(snapshot.full_path)
 

@@ -534,3 +534,107 @@ def test_progress_label_keeps_all_ink_at_requested_width(qapp, qtbot):
                 )
     finally:
         qapp.setStyleSheet(old_sheet)
+
+def _import_frame(kind="stage", *, name="长文件名" * 32 + ".blf", folder="/data", fraction=.64):
+    from mf4_analyzer.ui_kit.import_progress_dialog import build_import_progress_snapshot
+
+    return build_import_progress_snapshot(
+        kind=kind, title="导入文件", file_name=name, full_path=f"{folder}/{name}",
+        index=3, total=8, phase="读取 CAN 帧", elapsed_s=3.25, stage_fraction=fraction,
+        message="请确认文件", loaded=2,
+    )
+
+
+def test_import_display_skips_repeated_layout_and_reserves_percent_width(qtbot, qapp):
+    from unittest.mock import patch
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.resize(1100, 720)
+    window.show()
+    qtbot.waitExposed(window)
+    token = window._import_progress_token = object()
+    window._begin_compute_progress("加载文件", token=token, process_events=False)
+    bar = window._compute_progress
+    frame = _import_frame()
+    try:
+        window._apply_import_snapshot(frame, token)
+        qapp.processEvents()
+        assert bar.label.text() == "导入 3/8 · 读取 CAN 帧 · 64%"
+        assert bar.label.toolTip() == frame.full_path
+        assert bar._preview.popup is None
+        rect = bar.bar.geometry()
+        with patch.object(window, "_commit_compute_progress_layout",
+                          wraps=window._commit_compute_progress_layout) as commit, \
+                patch.object(bar, "_apply_label_text", wraps=bar._apply_label_text) as apply_label, \
+                patch.object(bar, "show_cancel_action", wraps=bar.show_cancel_action) as cancel:
+            for _ in range(100):
+                window._apply_import_snapshot(frame, token)
+            assert commit.call_count == apply_label.call_count == cancel.call_count == 0
+            for value in (0, 1, 25, 99, 100):
+                window._apply_import_snapshot(_import_frame(fraction=value / 100), token)
+                qapp.processEvents()
+                assert bar.label.text().endswith(f" · {value}%")
+                assert bar.bar.value() == value * 10 and bar.bar.geometry() == rect
+            assert commit.call_count == cancel.call_count == 0
+            assert bar._preview.popup is None
+        window._apply_import_snapshot(_import_frame("reading"), token)
+        assert bar.bar.maximum() == 0
+        assert bar.label.text() == "导入 3/8 · 读取 CAN 帧"
+        window._apply_import_snapshot(_import_frame("waiting_user"), token)
+        assert "等待" in bar.label.text() and "%" not in bar.label.text()
+        window._apply_import_snapshot(_import_frame("cancelling"), token)
+        assert "正在取消" in bar.label.text() and "%" not in bar.label.text()
+        assert not bar.cancel_button.isEnabled()
+    finally:
+        window._release_import_progress(token)
+
+
+def test_import_preview_tracks_copy_target_and_clears_on_task_change(qtbot, qapp, monkeypatch):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtTest import QSignalSpy
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.resize(1100, 720)
+    window.show()
+    qtbot.waitExposed(window)
+    bar = window._compute_progress
+    cancelled = QSignalSpy(bar.cancel_requested)
+    copied = []
+    clipboard = qapp.clipboard()
+    monkeypatch.setattr(clipboard, "setText", copied.append)
+    token = window._import_progress_token = object()
+    window._begin_compute_progress("加载文件", token=token, process_events=False)
+    first = _import_frame()
+    second = _import_frame(folder="/another")
+    window._apply_import_snapshot(first, token)
+    qapp.processEvents()
+    qtbot.mouseClick(bar.label, Qt.LeftButton)
+    popup = bar._preview.popup
+    assert popup.isVisible()
+    copy = popup.copy_button
+    window._apply_import_snapshot(second, token)
+    window._apply_import_snapshot(first, object())
+    assert bar.label.toolTip() == second.full_path
+    qtbot.mouseClick(copy, Qt.LeftButton)
+    assert copied == [second.full_path]
+    qtbot.keyClick(copy, Qt.Key_Escape)
+    assert not popup.isVisible() and not cancelled
+    qtbot.mouseClick(bar.bar, Qt.LeftButton)
+    assert popup.isVisible()
+    window._apply_import_snapshot(_import_frame("success"), token)
+    assert not popup.isVisible() and bar.cancel_button.isHidden()
+    window._release_import_progress(token)
+    other = window._begin_compute_progress("时间域绘制中", process_events=False)
+    window._apply_import_snapshot(first, token)
+    qtbot.mouseClick(bar.label, Qt.LeftButton)
+    assert not popup.isVisible() and not cancelled
+    assert bar.label.text() == "时间域绘制中"
+    window._finish_compute_progress(token=other)

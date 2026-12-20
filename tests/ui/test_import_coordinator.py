@@ -672,7 +672,12 @@ def test_broker_completion_is_not_import_success_when_registration_fails(qtbot, 
     assert not window.files
     assert errors
     for item in log:
-        assert (item.bar_current, item.bar_total, item.status_label) in updates
+        if item.terminal:
+            label = item.status_label
+        else:
+            phase = '等待处理' if item.kind == 'waiting_user' else item.phase
+            label = '导入 1/1' + (f' · {phase}' if phase else '')
+        assert (item.bar_current, item.bar_total, label) in updates
 
 
 def test_success_close_does_not_cancel_the_queued_import(qtbot, monkeypatch, tmp_path):
@@ -1497,7 +1502,8 @@ def test_ordinary_fast_and_slow_open_never_construct_a_progress_dialog(qtbot, mo
         assert not window._imports._progress_show_timer.isActive()
         bar = window._compute_progress
         assert not bar.isHidden()
-        assert "slow.csv" in bar._full_label
+        assert bar._full_label == "导入 1/1 · 读取数据"
+        assert bar.label.toolTip().endswith("slow.csv")
         assert bar._cancel_shown
         assert bar.cancel_button.text() == "取消导入"
         assert bar.cancel_button.isEnabled()
@@ -1524,23 +1530,30 @@ def test_ordinary_user_wait_keeps_the_decision_dialog_without_a_progress_window(
 
     window._imports.broker = broker
 
+    observed = []
+
     def choose(box):
-        snap = window._imports.current_progress
         bar = window._compute_progress
-        assert window._imports.progress_dialog is None
-        assert snap is not None and snap.kind == "waiting_user"
-        assert snap.indeterminate is False
-        assert "等待确认是否延长并重试" in snap.headline
-        assert "slow.csv" in bar._full_label
-        assert bar.bar.minimum() != bar.bar.maximum()
-        assert bar.bar.value() != bar.bar.maximum()
-        assert bar._cancel_shown and bar.cancel_button.isEnabled()
+        observed.append((
+            window._imports.progress_dialog, window._imports.current_progress,
+            bar._full_label, bar.label.toolTip(), bar.bar.minimum(), bar.bar.maximum(),
+            bar.bar.value(), bar._cancel_shown and bar.cancel_button.isEnabled(),
+        ))
         next(button for button in box.buttons() if button.text() == "取消导入").click()
         return 0
 
     monkeypatch.setattr(QMessageBox, "exec_", choose)
     window._load_one("slow.csv")
     qtbot.waitUntil(lambda: not window._imports.busy)
+    (dialog, snap, label, tooltip, minimum, maximum, value, cancel_enabled), = observed
+    assert dialog is None
+    assert snap is not None and snap.kind == "waiting_user"
+    assert snap.indeterminate is False
+    assert "等待确认是否延长并重试" in snap.headline
+    assert label == "导入 1/1 · 等待处理"
+    assert tooltip.endswith("slow.csv")
+    assert minimum != maximum and value != maximum
+    assert cancel_enabled
     assert constructed == []
     assert not window.files
     assert not errors

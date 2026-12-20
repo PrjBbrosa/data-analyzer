@@ -41,7 +41,7 @@ from ...signal import (
 from ... import app_meta
 from ... import db_reference
 from ...io.signal_access import has_independent_time
-from ..compute_progress import ComputeProgressWidget
+from ..compute_progress import ComputeProgressWidget, ProgressTask
 from ..plot_risk import PlotRisk, PlotRiskLevel, estimate_time_overlay_risk
 from ..time_plot_data import (
     JitteredFilterNote, TimePlotBuildResult, TimePlotSlot, build_time_plot_data,
@@ -773,6 +773,7 @@ class MainWindow(
         *,
         process_events: bool = False,
         flush_events: bool = False,
+        task: ProgressTask | None = None,
     ) -> None:
         if token is _IMPORT_PROGRESS_BLOCKED:
             return
@@ -783,8 +784,11 @@ class MainWindow(
             and token is not self._active_compute_progress_token
         ):
             return
-        self._compute_progress.set_progress(current, total, label)
-        self._commit_compute_progress_layout()
+        if task is None:
+            self._compute_progress.set_progress(current, total, label)
+            self._commit_compute_progress_layout()
+        elif self._compute_progress.set_task_progress(current, total, label or "", task):
+            self._commit_compute_progress_layout()
         restore = self._restore_progress_token()
         if process_events or flush_events:
             # Default path: repaint only the tiny status-bar widget.  Draining

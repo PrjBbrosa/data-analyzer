@@ -459,11 +459,16 @@ def test_changed_or_retired_request_is_not_merged(frf_win, qtbot, pause_frf, cha
     assert pane.result_binding.request.output_sources == outputs
 
 
-def test_progress_cancel_keeps_successes_and_retries_only_unfinished(frf_win, qtbot, pause_frf):
+def test_progress_cancel_keeps_successes_and_retries_only_unfinished(frf_win, qtbot, qapp, pause_frf):
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
     win, state = frf_win
     win.resize(1280, 800)
     win.show()
     qtbot.waitExposed(win)
+    state.name = "多输出频响 01 · 前桥刚度试验"
     pane = _select_group(win, state, GROUP)
     started, release = pause_frf(2)
     win.inspector.frf_ctx.btn_compute.click()
@@ -474,7 +479,15 @@ def test_progress_cancel_keeps_successes_and_retries_only_unfinished(frf_win, qt
     assert win._analysis_jobs.outstanding("frf") == 2
     button = progress.cancel_button
     assert button.isVisible() and button.isEnabled()
-    assert "2/3" in progress.label.toolTip()
+    assert progress.label.text() == "频响 已处理 1/3 · 窗格 1"
+    assert progress.bar.value() == 1 and progress.bar.maximum() == 3
+    qtbot.mouseClick(progress.label, Qt.LeftButton)
+    popup = progress._preview.popup
+    assert popup.isVisible() and popup.name.toPlainText() == state.name
+    assert popup.name.height() <= popup.name.fontMetrics().height() + 4
+    assert popup.copy_button.isHidden()
+    qtbot.keyClick(popup.name, Qt.Key_Escape)
+    assert not popup.isVisible() and win._analysis_jobs.outstanding("frf") == 2
     assert progress.rect().contains(button.geometry())
     assert progress.bar.geometry().right() < button.geometry().left()
     qtbot.mouseClick(button, Qt.LeftButton)
