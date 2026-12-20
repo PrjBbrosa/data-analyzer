@@ -184,6 +184,7 @@ class TimeRenderGate:
     depth: int = 0
     pending_view_id: str | None = None
     pending_activation: ViewState | None = None
+    pending_navigation: object | None = None
     pending_new_views: list[tuple[ViewState, tuple[str, ...], str]] = field(
         default_factory=list, repr=False,
     )
@@ -209,9 +210,10 @@ class TimeRenderGate:
             reset_xlim |= prior[1]
         self.pending_axis_capture = (owner, reset_xlim)
 
-    def defer_switch(self, view_id, *, new_view=None, target=None) -> None:
+    def defer_switch(self, view_id, *, new_view=None, target=None, navigation=None) -> None:
         """Park a switch intent; a later intent supersedes an earlier one."""
         self.pending_view_id = None if view_id is None else str(view_id)
+        self.pending_navigation = navigation
         if new_view is not None:
             self.pending_new_views.append(new_view)
             target = new_view[0]
@@ -219,6 +221,7 @@ class TimeRenderGate:
 
     def clear_pending_switch(self) -> None:
         self.pending_view_id = None
+        self.pending_navigation = None
         self.pending_activation = None
         self.pending_new_views.clear()
 

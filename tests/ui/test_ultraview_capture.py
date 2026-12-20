@@ -1877,6 +1877,44 @@ def test_user_sync_recaptures_stale_preview_without_recompute(qapp):
     coord.deleteLater()
 
 
+def test_user_sync_rechecks_source_object_before_queued_grab(qapp, qtbot):
+    from copy import deepcopy
+
+    window, coord = _make_coord()
+    state = window.view_manager.get(0)
+    canvas = FakeCanvas()
+    qtbot.addWidget(canvas)
+    ref = _ref(state.view_id)
+    coord.bind_canvas(canvas, ref)
+    coord.sync_preview("time", state.view_id)
+    assert coord._capture.has_pending_capture(ref)
+    window.view_manager.views[0] = deepcopy(state)
+    _flush()
+    assert not coord._sync_nav_busy
+    assert canvas.grab_calls == 0
+    coord.clear()
+    window.deleteLater()
+
+
+def test_user_sync_waits_for_stability_before_advancing(qapp, qtbot):
+    window, coord = _make_coord()
+    state = window.view_manager.get(0)
+    canvas = FakeCanvas()
+    qtbot.addWidget(canvas)
+    ref = _ref(state.view_id)
+    coord.bind_canvas(canvas, ref)
+    canvas._refresh_pending = True
+    coord.sync_preview("time", state.view_id)
+    _flush()
+    assert not canvas.grab_calls and coord._sync_nav_busy
+    canvas._refresh_pending = False
+    coord._capture._reconsider_pending(canvas)
+    qtbot.waitUntil(lambda: not coord._sync_nav_busy)
+    assert canvas.grab_calls == 1
+    coord.clear()
+    window.deleteLater()
+
+
 def test_user_sync_hidden_canvas_toasts_without_navigate(qapp):
     window, coord = _make_coord()
     window.view_manager.get(0).view_id = "view-a"

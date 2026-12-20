@@ -1575,6 +1575,8 @@ class MainWindow(
         self.inspector.fft_time_ctx.set_auto_nfft_provider(
             self._fft_time_preview_n_samples
         )
+        # QTabBar emits no currentChanged when the user reselects this View.
+        self.view_tabbar.tabBar().tabBarClicked.connect(self._ultraview.tab_clicked)
         self.view_tabbar.switch_requested.connect(self._switch_view)
         self.view_tabbar.new_requested.connect(self._on_view_new)
         self.view_tabbar.delete_requested.connect(self._on_view_delete)
@@ -1619,6 +1621,7 @@ class MainWindow(
                 bar.batch_recompute_requested.connect(self._heatmap_multi.open_picker)
             page.set_comparison_peer_provider(
                 partial(self._analysis_context.comparison.peer_of, sec))
+            bar.tabBar().tabBarClicked.connect(self._ultraview.tab_clicked)
             bar.switch_requested.connect(
                 lambda idx, s=sec: self._on_analysis_switch(s, idx))
             bar.new_requested.connect(
@@ -2234,6 +2237,8 @@ class MainWindow(
         self._time_render.pending_section_view = None
         old_mode = self.chart_stack.current_mode()
         uv = getattr(self, "_ultraview", None)
+        if uv is not None:
+            uv.section_changing(mode)
         source_modes = ("time", "fft", "fft_time", "frf", "order")
         opening = getattr(self, "_opening_project", False)
         coord = getattr(self, "_startup_coordinator", None)
@@ -5514,36 +5519,7 @@ class MainWindow(
         out of the Board and back. Returns False when the View id is missing
         so the caller can arm replacement.
         """
-        target = str(view_id)
-        if section == "time":
-            manager = getattr(self, "view_manager", None)
-        else:
-            managers = getattr(self, "analysis_managers", None) or {}
-            manager = managers.get(section)
-        if manager is None:
-            return False
-        idx = None
-        for i, state in enumerate(manager.views):
-            if str(getattr(state, "view_id", "")) == target:
-                idx = i
-                break
-        if idx is None:
-            return False
-        toolbar = getattr(self, "toolbar", None)
-        if toolbar is not None:
-            toolbar._set_mode(section)
-
-        def _finish_navigation():
-            if section == "time":
-                self._switch_view(idx)
-            else:
-                self._on_analysis_switch(section, idx)
-            if raise_window:
-                self.raise_()
-                self.activateWindow()
-
-        QTimer.singleShot(0, _finish_navigation)
-        return True
+        return self._ultraview.navigate_to_view(section, view_id, raise_window=raise_window)
 
     def open_ultraview(self):
         """Open UltraView as a standalone Board window, not a sixth mode."""

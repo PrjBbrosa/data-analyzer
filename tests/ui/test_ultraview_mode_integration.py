@@ -309,6 +309,138 @@ def test_open_source_navigates_by_view_id(qapp, qtbot):
     assert str(win.view_manager.get(win.view_manager.active).view_id) == target
 
 
+@pytest.fixture(params=["time", "fft"])
+def source_views(request, qtbot, monkeypatch):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    section = request.param
+    manager = win.view_manager if section == "time" else win.analysis_managers[section]
+    manager.new_view(activate=False)
+    manager.new_view(activate=False)
+    raised = []
+    monkeypatch.setattr(win, "raise_", lambda: raised.append(manager.get(manager.active)))
+    monkeypatch.setattr(win, "activateWindow", lambda: None)
+    return win, section, manager, raised
+
+
+def test_open_source_tracks_object_after_reorder(source_views, qtbot):
+    win, section, manager, raised = source_views
+    target = manager.get(1)
+    win._ultraview.open_source(section, target.view_id)
+    manager.reorder(1, 2)
+    qtbot.waitUntil(lambda: bool(raised))
+    assert manager.get(manager.active) is target
+    assert len(raised) == 1 and raised[0] is target
+
+
+@pytest.mark.parametrize("interrupt", [
+    "shortcut", "reselect", "next_source", "delete", "reuse_id", "section", "reset", "close",
+])
+def test_open_source_abandons_obsolete_navigation(source_views, interrupt, qapp, qtbot):
+    from copy import deepcopy
+    win, section, manager, raised = source_views
+    original, target, other = manager.views
+    win._ultraview.open_source(section, target.view_id)
+    if interrupt == "shortcut":
+        win._switch_view_for_active_section(2)
+    elif interrupt == "reselect":
+        tabs = (win.view_tabbar if section == "time" else win.chart_stack.page_fft.tabbar).tabBar()
+        qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(0).center())
+    elif interrupt == "next_source":
+        win._ultraview.open_source(section, other.view_id)
+    elif interrupt == "delete":
+        manager.delete_view(1)
+    elif interrupt == "reuse_id":
+        manager.views[1] = deepcopy(target)
+    elif interrupt == "section":
+        win.toolbar._set_mode("time" if section == "fft" else "fft")
+    elif interrupt == "reset":
+        win._ultraview.reset_project_state()
+    else:
+        win.close()
+    for _ in range(5):
+        qapp.processEvents()
+    expected = other if interrupt in ("shortcut", "next_source") else original
+    assert manager.get(manager.active) is expected
+    assert raised == ([other] if interrupt == "next_source" else [])
+
+
+def test_open_source_waits_for_time_render_before_raising(source_views, qapp, qtbot):
+    win, section, manager, raised = source_views
+    target = manager.get(1)
+    with win._time_render_scope():
+        win._ultraview.open_source(section, target.view_id)
+        qapp.processEvents()
+        assert not raised
+        manager.reorder(1, 2)
+    qtbot.waitUntil(lambda: bool(raised))
+    assert manager.get(manager.active) is target
+    assert len(raised) == 1 and raised[0] is target
+
+
+def test_user_sync_after_interrupted_navigation_skips_only_stale_item(
+    source_views, qapp, qtbot, monkeypatch,
+):
+    win, section, manager, raised = source_views
+    win.show()
+    qtbot.waitExposed(win)
+    coord = win._ultraview
+    original, first, second = manager.views
+    captured = []
+    monkeypatch.setattr(coord, "_request_user_sync", lambda ref, widget: captured.append(
+        (ref.view_id, manager.get(manager.active), widget)))
+    coord.sync_preview(section, first.view_id)
+    coord.sync_preview(section, first.view_id)
+    coord.sync_preview(section, second.view_id)
+    win._switch_view_for_active_section(0)
+    qtbot.waitUntil(lambda: not coord._sync_nav_busy and not coord._sync_work_queue)
+    assert len(captured) == 1
+    assert captured[0][0] == second.view_id and captured[0][1] is second
+    assert not raised
+
+
+def test_open_source_outranks_queued_hidden_syncs(source_views, qtbot):
+    win, section, manager, raised = source_views
+    original, first, second = manager.views
+    coord = win._ultraview
+    coord.sync_preview(section, first.view_id)
+    coord.sync_preview(section, second.view_id)
+    coord.open_source(section, original.view_id)
+    qtbot.waitUntil(lambda: not coord._sync_nav_busy and not coord._sync_work_queue)
+    assert raised == [original]
+    assert manager.get(manager.active) is original
+
+
+def test_user_sync_hidden_time_waits_for_bound_canvas(qtbot, loaded_csv, monkeypatch):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.show()
+    qtbot.waitExposed(win)
+    win.load_file(loaded_csv)
+    wait_for_imports(win)
+    win.navigator.set_checked_channels([(next(iter(win.files)), "speed")])
+    win.plot_time()
+    coord = win._ultraview
+    target = win.view_manager.get(0)
+    ref = UltraViewRef("time", target.view_id)
+    win._on_view_new()
+    win.toolbar._set_mode("fft")
+    coord._capture.invalidate_preview(ref)
+    grabs = []
+    grab = coord._capture._grab_image
+
+    def record(widget, source):
+        if source == ref:
+            grabs.append((widget, coord.bound_ref_for(widget), win.view_manager.get(win.view_manager.active)))
+        return grab(widget, source)
+
+    monkeypatch.setattr(coord._capture, "_grab_image", record)
+    coord.sync_preview(ref.section, ref.view_id)
+    qtbot.waitUntil(lambda: not coord._sync_nav_busy)
+    assert grabs and all(w is win.canvas_time and r == ref and t is target for w, r, t in grabs)
+    assert coord.store.get(ref) is not None
+
+
 def test_toast_and_export_dialog_use_visible_sheet_host(qapp, qtbot, monkeypatch):
     win = MainWindow()
     qtbot.addWidget(win)

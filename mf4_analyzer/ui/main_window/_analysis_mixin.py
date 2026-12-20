@@ -179,10 +179,12 @@ class AnalysisMixin:
         return True
 
     # -- tab-bar intent handlers (capture outgoing view first) ----------
-    def _on_analysis_switch(self, section, idx):
+    def _on_analysis_switch(self, section, idx, *, from_ultraview=False):
         mgr = self.analysis_managers[section]
         if not 0 <= idx < len(mgr.views):
             return
+        if not from_ultraview:
+            self._ultraview.cancel_navigation()
         pending = self._analysis_context.pending_new_views.get(section)
         if pending is not None:
             # Even reselecting the current tab supersedes a queued activation.
@@ -229,6 +231,7 @@ class AnalysisMixin:
             )
 
     def _on_analysis_new(self, section):
+        self._ultraview.cancel_navigation()
         self._capture_active_analysis_view(section)
         prefs = self.navigator.follow_prefs()
         inherit = (

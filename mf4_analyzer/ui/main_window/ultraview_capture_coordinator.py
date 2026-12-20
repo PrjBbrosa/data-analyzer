@@ -461,6 +461,7 @@ class UltraViewCaptureCoordinator(QObject):
         push_preview: Callable[..., None],
         workspace: Callable[[], UltraViewWorkspaceState],
         sheet_visible: Callable[[], bool],
+        sync_is_current: Callable[[UltraViewRef], bool],
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -470,6 +471,7 @@ class UltraViewCaptureCoordinator(QObject):
         self._push_preview_impl = push_preview
         self._workspace_impl = workspace
         self._sheet_visible_impl = sheet_visible
+        self._sync_is_current = sync_is_current
         self._store = PreviewStore(parent=self)
         self._store.images_dropped.connect(self._on_store_images_dropped)
         self._bindings: dict[int, tuple[UltraViewRef, Any]] = {}
@@ -518,8 +520,13 @@ class UltraViewCaptureCoordinator(QObject):
         return self._store
 
     def has_pending_capture(self, ref: UltraViewRef) -> bool:
-        """Return whether ``ref`` still owns a queued grab."""
-        return any(key and key[0] == ref for key in self._queued)
+        """Wait for queued grabs and this sync's deferred layout/quality work."""
+        return (
+            any(key[0] == ref for key in self._queued)
+            or any(item[0] is ref for item in self._unstable.values())
+            or any(key[0] is ref for key in self._axis_edit_waits)
+            or any(key[0] is ref for key in self._page_transition_waits)
+        )
 
     def runtime_counts(self) -> CaptureRuntimeCounts:
         """Expose immutable lifecycle counts without leaking owner containers."""
@@ -662,6 +669,8 @@ class UltraViewCaptureCoordinator(QObject):
 
     def request_capture(self, ref, widget, reason: str) -> None:
         if self._inactive():
+            return
+        if reason == "user-sync" and not self._sync_is_current(ref):
             return
         if ref is None or widget is None or not _alive(widget):
             return
@@ -2016,6 +2025,8 @@ class UltraViewCaptureCoordinator(QObject):
                 return
             canvas = widget_ref()
             if canvas is None or not _alive(canvas):
+                return
+            if reason == "user-sync" and not coord._sync_is_current(ref):
                 return
             coord._publish_grab(ref, canvas, digest, reason)
 

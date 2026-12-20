@@ -155,6 +155,7 @@ class ViewMixin:
             # Another render started meanwhile; its scope exit re-schedules us.
             return
         requested = gate.pending_activation
+        navigation = gate.pending_navigation
         created = tuple(gate.pending_new_views)
         view_id = gate.take_pending_switch()
         if view_id is None:
@@ -172,6 +173,9 @@ class ViewMixin:
                     fid for fid in fids
                     if fid in self.files and fid not in target.attached_file_ids
                 )
+        if navigation is not None:
+            self._ultraview.finish_navigation(navigation)
+            return
         if new_view is not None:
             self._activate_new_time_view_after_pointer_release(*new_view)
             return
@@ -820,9 +824,11 @@ class ViewMixin:
         else:
             self._switch_view(idx)
 
-    def _switch_view(self, idx):
+    def _switch_view(self, idx, *, from_ultraview=False):
         if not (0 <= idx < len(self.view_manager.views)):
             return
+        if not from_ultraview:
+            self._ultraview.cancel_navigation()
         gate = self._time_render_gate()
         if gate is not None and (gate.busy or gate.pending_new_views):
             # A render or a queued new-View activation owns the next turn.
@@ -1290,6 +1296,7 @@ class ViewMixin:
 
     # -- view tab-bar intent handlers (time section) --------------------
     def _on_view_new(self):
+        self._ultraview.cancel_navigation()
         self._capture_current_view()
         prefs = self.navigator.follow_prefs()
         inherit = (
