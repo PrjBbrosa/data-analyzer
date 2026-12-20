@@ -4040,6 +4040,64 @@ def test_reexported_mat_keeps_recipe_rate_and_view_with_its_source(
     assert (slow2, "rack") in checked
 
 
+def test_reexported_mat_replacement_group_keeps_its_measured_time_axis(
+    qapp, qtbot, tmp_path, monkeypatch,
+):
+    import numpy as np
+    from scipy.io import savemat
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    mat = tmp_path / "eps.mat"
+    proj = tmp_path / "eps.tlproj"
+    _write_split_mat(mat)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window._load_one(str(mat))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    slow = _fid_with(window, "rack")
+    window.files[slow].rebuild_time_axis(80.0)
+    window.navigator.set_checked_channels([(slow, "rack")])
+    assert window.save_project(proj)
+    saved = proj.read_bytes()
+    row = next(row for row in json.loads(saved)["files"] if row["fid"] == slow)
+    assert row["fs"] == 80.0
+    assert row["time_source"] == "manual"
+
+    measured = np.arange(300) / 20.0
+    savemat(mat, {
+        "time": np.arange(100) / 100.0,
+        "torque": np.linspace(1.0, 2.0, 100),
+        "speed": np.linspace(0.0, 10.0, 100),
+        "zeit": measured,
+        "other": np.arange(300.0),
+    })
+    warnings = _capture_warnings(monkeypatch)
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    restored.open_project(proj)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    replacement = restored.files[_fid_with(restored, "other")]
+    assert replacement.source_metadata["group_id"] != row["source_group"]
+    assert replacement.fs == pytest.approx(20.0)
+    np.testing.assert_allclose(replacement.time_array, measured)
+    health = restored._project_restore_health
+    assert health.degraded
+    assert len(health.unverified_sources) == 1
+    assert replacement.label_suffix in health.unverified_sources[0]
+    assert health.unverified_sources[0] in warnings[0][2]
+    assert "未套用采样率设置" in warnings[0][2]
+
+    prompts = []
+    monkeypatch.setattr(
+        "PyQt5.QtWidgets.QMessageBox.exec_",
+        lambda box: prompts.append(box.informativeText()) or 0,
+    )
+    assert restored.save_project(proj) is False
+    assert len(prompts) == 1
+    assert "对应关系无法确认的来源" in prompts[0]
+    assert proj.read_bytes() == saved
+
+
 def test_fewer_mat_groups_do_not_load_the_file_twice(
     qapp, qtbot, tmp_path, monkeypatch,
 ):

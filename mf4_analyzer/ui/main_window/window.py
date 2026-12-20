@@ -6162,6 +6162,11 @@ class MainWindow(
             imports.release_idle_reader()
 
     def _resume_close_after_imports(self):
+        # Leave the drain callback before a modal save prompt can pump events.
+        if self._imports.closing:
+            QTimer.singleShot(0, self._close_if_imports_stopped)
+
+    def _close_if_imports_stopped(self):
         if self._imports.closing and not self._imports.busy:
             self.close()
 
@@ -6173,6 +6178,15 @@ class MainWindow(
         if holder is not None and (holder.guard_open or holder.close_teardown_started):
             event.ignore()
             return
+        if self._imports.closing:
+            if self._imports.busy:
+                event.ignore()
+                return
+            # Another close can beat the deferred drain callback. Check here
+            # so a discard never covers work retained after the first guard.
+            if (self.isVisible() and holder is not None and holder.is_dirty
+                    and holder.close_confirmed_revision != holder.revision):
+                self._imports.reopen()
         # Hidden construction/teardown widgets have no interactive leave
         # decision. Every visible window follows the same production guard;
         # tests control the prompt owner instead of changing this code path.
@@ -6181,6 +6195,8 @@ class MainWindow(
             if result is DirtyGuardResult.CANCELLED:
                 event.ignore()
                 return
+            if holder is not None:
+                holder.close_confirmed_revision = holder.revision
         batch = getattr(self, "_batch_sheet", None)
         if batch is not None:
             try:

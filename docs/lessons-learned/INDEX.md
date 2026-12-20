@@ -316,7 +316,7 @@ lesson by default.
 | [Partial Imports Preserve Identity And Sample Gaps](partial-import-must-preserve-identity-and-sample-gaps.md) | Relaxing file-import rejection or carrying partial-import diagnostics through GUI, project reload, or Batch. | See lesson |
 | [Qt Canvas Callbacks Need Receiver Lifetime](qt-canvas-callbacks-need-receiver-lifetime.md) | Connecting canvas signals to a QObject owner that can be destroyed first, especially with `partial(bound_method, key)` or during cyclic GC. | See lesson |
 | [Unowned Test Canvases Can Steal Later Mouse Events](unowned-test-canvases-can-steal-later-mouse-events.md) | Hover or pin tests pass alone but fail in a shared QApplication although widgetAt, active window, style, and mouse buttons look correct. | See lesson |
-| [Project Restore Matches Split Sources By Group Identity](project-restore-matches-split-sources-by-group-identity.md) | Changing project save or open for a file that expands into multiple | See lesson |
+| [Project Restore Matches Split Sources By Group Identity](project-restore-matches-split-sources-by-group-identity.md) | Restoring split sources, including a last MAT pair with disjoint channels. | See lesson |
 | [Project Replay Validates Evidence And Recovers Generations](project-replay-validates-evidence-and-recovers-generations.md) | Changing recipe replay, source-matching evidence, or cleanup of failed channel references. | See lesson |
 | [Import safety needs numeric oracles and allocation admission](import-native-safety-needs-numeric-oracles-and-admission.md) | Changing binary readers, array expansion, native dependencies, import isolation or resource limits. | See lesson |
 | [Application-owned supervisors need weak host references](application-owned-supervisors-need-weak-host-references.md) | A Qt task supervisor outlives its window or tab so a running QThread can finish safely. | See lesson |
@@ -357,7 +357,7 @@ lesson by default.
 | [跟主题的图标必须惰性取色](theme-icons-follow-the-switch.md) | 新增或修改用主题色上色的 `qta.icon` / `Icons.x(color)` / 缓存 QIcon。 | `pytest tests/ui_kit/test_themed_icon_sites.py -q` |
 | [标题栏和窗口边框归操作系统](theme-native-frame-is-os-owned.md) | 深色主题下标题栏/对话框外框不变暗；新增顶层窗口类型；Windows/macOS 外观验收。 | `pytest tests/ui_kit/test_native_window.py -q`；真机 `scripts/probe_native_frame.py` |
 | [整窗 repolish 期间持有控件包装](qt-hold-wrappers-across-bulk-repolish.md) | 对整个应用 `setStyleSheet`/`setPalette`/`setStyle`，或主题切换、全局样式变更慢。 | `rg -n 'widgets = app.allWidgets\(\)' mf4_analyzer/ui_kit/theme_runtime.py`；Cocoa A/B 计时 |
-| [CAN Probe and Decode Bind the DBC Bytes](can-dbc-probe-decode-content-binding.md) | Changing DBC parsing, caching, CAN probe-to-load handoff or saved project bindings. | See lesson |
+| [CAN Probe and Decode Bind the DBC Bytes](can-dbc-probe-decode-content-binding.md) | Changing DBC content checks across probes, decodes, shared log selection or project restore. | See lesson |
 | [Time-domain preview measurements must include the first grab](timedomain-preview-cold-and-warm-grabs.md) | Changing preview, transition capture, or native pen restoration on time plots. | See lesson |
 | [Selection Feedback After Blocked Qt Paint](selection-feedback-after-blocked-qt-paint.md) | Changing an exclusive selector that also triggers synchronous layout or plot work. | See lesson |
 | [时域切换时避免逐列复制文件元数据](pandas-attrs-time-view-column-reads.md) | 修改共享时间轴的批量取列、时域绘图或 UltraView 数据签名。 | See lesson |
@@ -385,7 +385,9 @@ lesson by default.
 | [Check both layouts and every live pane on section return](multi-pane-section-reveal.md) | Changing section navigation, retained comparisons, transition masks or post-paint quality. | See lesson |
 | [时域曲线、游标与重绘依据须共享一次横轴决策](time-plot-axis-frame.md) | 修改绘图进度、横轴应用、延迟激活 View 或时域数据组装。 | See lesson |
 | [Qt 子控件只恢复自己暂停的更新](inherited-qt-update-suppression.md) | 在父页面暂停更新期间重绘、复用或重新挂载子画布。 | See lesson |
+| [异步导入须核对接收对象与工程恢复终态](import-target-and-interrupted-restore.md) | 修改导入排队、View 原位替换、工程恢复中断或延迟关窗。 | See lesson |
 | [计算曲线读数与折返统计保留采集记录身份](cursor-record-identity.md) | 改动计算曲线、时间平移、原生游标或自定义 X 分支统计。 | See lesson |
+| [导入回滚先撤销本次全部来源](import-rollback-before-cache-cleanup.md) | 修改多来源注册、展示、缓存清理或失败后的工程保存。 | See lesson |
 
 ## Selection Rules
 

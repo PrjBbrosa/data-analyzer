@@ -49,6 +49,7 @@ class ProjectDirtyState:
     saved_digest: str | None = None
     guard_open: bool = False
     close_teardown_started: bool = False
+    close_confirmed_revision: int | None = None
     _last_mutation_token: object | None = field(
         default=None, repr=False, compare=False,
     )
@@ -126,6 +127,7 @@ class ProjectDirtyState:
         before = self.is_dirty
         self.revision = 0
         self.save_point = 0
+        self.close_confirmed_revision = None
         self.path = None if path is None else str(path)
         self.saved_digest = None if digest is None else str(digest)
         self._last_mutation_token = None
@@ -168,5 +170,6 @@ class ProjectDirtyState:
         self.saved_digest = None
         self.guard_open = False
         self.close_teardown_started = False
+        self.close_confirmed_revision = None
         self._last_mutation_token = None
         self._emit_dirty_bool_if_changed(before)

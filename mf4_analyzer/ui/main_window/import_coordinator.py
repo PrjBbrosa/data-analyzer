@@ -93,6 +93,7 @@ class ImportRequest:
     allow_head_hdf_attempt: bool = False
     allow_import_attempt: bool = False
     automatic_limits: bool = False
+    target_view_ref: ref | None = None
 
 
 class _Supervisor(QThread):
@@ -356,10 +357,24 @@ class ImportCoordinator(QObject):
                 return index, state
         return None
 
+    def transfer_target(self, old_view, new_view):
+        """Move pending imports only when an in-place replacement keeps the slot."""
+        for request in (self._active, *self._queue):
+            if (request is not None and request.target_view_ref is not None
+                    and request.target_view_ref() is old_view):
+                section, _view_id, pane = request.target
+                request.target = (section, new_view.view_id, pane)
+                request.target_view_ref = ref(new_view)
+
     def is_valid(self, request):
-        return (self.host is not None and not self.closing and not request.cancel_event.is_set()
-                and request.generation == self.generation
-                and (request.target is None or self.target_state(request.target) is not None))
+        if (self.host is None or self.closing or request.cancel_event.is_set()
+                or request.generation != self.generation):
+            return False
+        if request.target is None:
+            return True
+        resolved = self.target_state(request.target)
+        return (resolved is not None and request.target_view_ref is not None
+                and request.target_view_ref() is resolved[1])
 
     def _check_target(self):
         if self.closing and not self.busy:
@@ -380,6 +395,12 @@ class ImportCoordinator(QObject):
             allow_head_hdf_attempt=bool(allow_head_hdf_attempt and limits is None),
             allow_import_attempt=bool(allow_import_attempt and limits is None),
         )
+        # A queued import belongs to the View at submission. UltraView can
+        # preserve its ID across a reset that retires the original object.
+        if target is not None:
+            resolved = self.target_state(target)
+            if resolved is not None:
+                request.target_view_ref = ref(resolved[1])
         self._queue.append(request)
         QTimer.singleShot(0, self._start_next)
         return request.request_id
@@ -885,6 +906,17 @@ class ImportCoordinator(QObject):
             self._target_timer.stop()
             return True
         return False
+
+    def reopen(self):
+        """Allow new imports after a deferred close, keeping old requests retired."""
+        if not self.closing or self.busy or self.host is None:
+            return
+        self.closing = False
+        self._target_timer.start()
+        if self._prewarm is not None:
+            # shutdown permanently closed both slots, including the CAN reader.
+            self._install_idle_readers()
+            self._prewarm_timer.start()
 
     @property
     def current_progress(self):

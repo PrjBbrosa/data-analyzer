@@ -1,4 +1,6 @@
 """Pairing rule for one physical path's saved rows and reloaded groups."""
+import pytest
+
 from mf4_analyzer.ui.project_source_match import (
     LEVEL_EVIDENCE,
     LEVEL_IDENTITY,
@@ -135,6 +137,32 @@ def test_one_row_and_one_group_is_the_file_itself():
         (_cand("only", channels={"torque"}),),
     )
     assert paired == {"a": ("only", LEVEL_SOLE)}
+
+
+@pytest.mark.parametrize(
+    "saved_group, loaded_group, channels, expected",
+    [
+        ("slow", "new", {"rack"}, LEVEL_UNVERIFIED),
+        ("root", "root", {"rack"}, LEVEL_SOLE),
+        ("slow", "new", set(), LEVEL_SOLE),
+        ("slow", "new", {"rack", "shared"}, LEVEL_SOLE),
+    ],
+    ids=["disjoint-split", "root", "no-channel-list", "partial-overlap"],
+)
+def test_last_pair_requires_consistent_split_evidence(
+    saved_group, loaded_group, channels, expected,
+):
+    paired = _levels(
+        (
+            _ref("a", group_id="fast", channels={"torque"}),
+            _ref("b", group_id=saved_group, channels=channels),
+        ),
+        (
+            _cand("replacement", group_id=loaded_group, channels={"other", "shared"}),
+            _cand("same", group_id="fast", channels={"torque"}),
+        ),
+    )
+    assert paired == {"a": ("same", LEVEL_IDENTITY), "b": ("replacement", expected)}
 
 
 def test_two_rows_without_channel_evidence_stay_unverified():

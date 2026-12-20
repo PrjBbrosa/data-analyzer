@@ -2,7 +2,7 @@
 id: project-restore-matches-split-sources-by-group-identity
 status: active
 owners: [codex]
-keywords: [project, restore, logical-source, group-identity, channel-edits, sampling-rate]
+keywords: [project, restore, logical-source, group-identity, channel-edits, sampling-rate, MAT, unverified]
 paths: [mf4_analyzer/ui/main_window/_project_io_mixin.py, mf4_analyzer/ui/project_source_match.py, mf4_analyzer/io/source_adapters.py]
 checks: [git diff --check]
 tests: [tests/test_project_source_match.py, tests/ui/test_project_session.py]
@@ -25,11 +25,14 @@ skip reason is shown.
 Rule: Persist the existing Batch group identity on each split-source row and
 match on it at restore. Load each path once. Use unique channel-name
 evidence, with a measured-rate tie-break, only for rows that have no
-identity. When one row and one group remain, that group is the file. When
-several groups stay unmatched, do not replay recipes or apply the saved
-sampling rate; report the source as unconfirmed. A saved row with no
-remaining group is missing; do not load the file again.
+identity. For one remaining pair, check for conflicting evidence. If both
+have split identities and the nonempty saved loader channel list has no
+overlap with the loaded group, report an unconfirmed source. Skip recipes
+and saved rates for that pair and for ambiguous groups. Preserve sole
+matching for root sources, missing channel lists and partial overlap. A
+saved row with no remaining group is missing. Load its file only once.
 
 Verification: `tests/test_project_source_match.py` and the split-source cases
 in `tests/ui/test_project_session.py` (re-exported MAT order, fewer groups,
-legacy same-name groups, whole-card reorder).
+legacy same-name groups, whole-card reorder, replacement group with a
+measured 20 Hz axis and a saved 80 Hz override, degraded re-save warning).

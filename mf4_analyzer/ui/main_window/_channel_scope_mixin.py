@@ -604,7 +604,9 @@ class ChannelScopeMixin:
             self.view_manager.reset_view_to_default(
                 idx, preserve_view_id=True, emit=False,
             )
-            self._view_focus.transfer(old, self.view_manager.get(idx))
+            replacement = self.view_manager.get(idx)
+            self._view_focus.transfer(old, replacement)
+            self._imports.transfer_target(old, replacement)
         if reset_indexes:
             self.view_manager.views_changed.emit()
 

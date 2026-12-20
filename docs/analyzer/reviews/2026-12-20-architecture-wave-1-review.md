@@ -1,6 +1,6 @@
 # 第一波总结与独立复核
 
-2026-12-20 · [计划](../plans/2026-12-20-architecture-wave-1-time-plot-plan.md) · [自动验证](../verify/2026-12-20-architecture-wave-1.md) · 第二波
+2026-12-20 · [计划](../plans/2026-12-20-architecture-wave-1-time-plot-plan.md) · [自动验证](../verify/2026-12-20-architecture-wave-1.md) · [第二波](../plans/2026-12-20-architecture-wave-2-import-project-plan.md)
 
 **结论为需要修订。** 发现三项回归和一项可由正常导入触发的既有读数错误。保留 A1 导航、B0 工具和 B1 独立组装的收益，第一波不记验收通过。按用户决定启动第二波，文件导入决策、注册保护和来源匹配可独立验证。以下问题尚未修复，禁止用两版相等替代相关读数和继承行为的正确性证明。
 

@@ -696,12 +696,16 @@ class ViewManager(QObject):
                 self.set_active(target)
         return indexes
 
-    def append_states_atomic(self, states, *, validate=None, replace_first=None) -> list[int] | None:
+    def append_states_atomic(
+        self, states, *, validate=None, replace_first=None, before_replace=None,
+    ) -> list[int] | None:
         """Publish all states once without activation, or return None unchanged.
 
         If supplied, ``replace_first`` must be the exact active object and
-        the first candidate must retain its ID. The caller owns eligibility,
-        platform-safe activation and refreshing an unchanged active index.
+        the first candidate must retain its ID. ``before_replace(old, new)``
+        transfers ownership only after all checks pass, before any signals.
+        The caller owns eligibility, platform-safe activation and refreshing
+        an unchanged active index.
         """
         incoming = list(states or ())
         if not incoming:
@@ -737,6 +741,8 @@ class ViewManager(QObject):
         indexes = list(range(start, start + len(incoming) - reuse))
         if reuse:
             indexes.insert(0, self.active)
+            if before_replace is not None:
+                before_replace(replace_first, incoming[0])
             self.views[self.active] = incoming[0]
         self.views.extend(incoming[reuse:])
         self.views_changed.emit()

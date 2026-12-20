@@ -358,6 +358,7 @@ class HeatmapMultichannelController(QObject):
         indexes = manager.append_states_atomic(
             states, validate=_heatmap_state_errors,
             replace_first=origin if reuse_blank else None,
+            before_replace=self._window._imports.transfer_target if reuse_blank else None,
         )
         if indexes is None:
             return None

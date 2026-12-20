@@ -1,4 +1,6 @@
 """One-event BLF batch import: DBC scope and two-stage (scan, decode) read guarantees."""
+from dataclasses import replace
+import os
 from pathlib import Path
 
 import pytest
@@ -85,6 +87,80 @@ def test_batch_dbc_is_confirmed_once_and_each_blf_is_read_once(
     assert scans == [str(first), str(second)]
     assert loads == [str(first), str(second)]
     assert all("EngineSpeed" in fd.channels for fd in window.files.values())
+
+
+@pytest.mark.parametrize("answer", ["choose", "skip", "cancel"])
+def test_shared_dbc_changed_between_logs(qtbot, tmp_path, monkeypatch, answer):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    dbc, first, second = _prepare_batch(tmp_path)
+    third = write_sample_blf(tmp_path / "third.blf", n=5)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    picks, warnings, reads = [], [], []
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda p: picks.append(p) or [str(dbc)])
+
+    def warn(path, paths, remaining, *, code, **kwargs):
+        warnings.append((path, code))
+        return answer
+
+    load = DataLoader.load_can_log
+
+    def load_and_change(path, **kwargs):
+        reads.append(Path(path))
+        result = load(path, **kwargs)
+        if Path(path) == first:
+            stat = dbc.stat()
+            dbc.write_text(dbc.read_text().replace("(0.01,0.0)", "(0.02,0.0)"))
+            os.utime(dbc, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+        return result
+
+    monkeypatch.setattr(window, "_ask_blf_batch_mismatch_action", warn)
+    monkeypatch.setattr(DataLoader, "load_can_log", staticmethod(load_and_change))
+    window._open_paths([str(first), str(second), str(third)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    expected = [first, second, third] if answer == "choose" else [first]
+    assert warnings == [(p, "dbc_changed") for p in (
+        [second, third] if answer == "skip" else [second]
+    )]
+    assert picks == ([first, second] if answer == "choose" else [first])
+    assert reads == expected
+    assert {Path(fd.filepath): float(fd.data["Speed"].iloc[0])
+            for fd in window.files.values()} == {
+        p: 20.0 if p == first else 40.0 for p in expected
+    }
+
+
+def test_shared_dbc_ignores_log_specific_exclusions(qtbot, tmp_path, monkeypatch):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    dbc, first, second = _prepare_batch(tmp_path)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "batch")
+    monkeypatch.setattr(window, "_prompt_blf_dbc", lambda p: [str(dbc)])
+    warnings = []
+    def confirm_partial(*args, code, **kw):
+        warnings.append(code)
+        return "open" if code == "dbc_partial" else "cancel"
+
+    monkeypatch.setattr(window, "_ask_blf_batch_mismatch_action", confirm_partial)
+    scan = window._scan_can_log_steps
+
+    def different_exclusions(path, *args, **kwargs):
+        summary, probes = yield from scan(path, *args, **kwargs)
+        keys = (9,) if Path(path) == first else (10,)
+        return summary, {
+            key: replace(probe, dbc_binding=replace(probe.dbc_binding, excluded_keys=keys))
+            for key, probe in probes.items()
+        }
+
+    monkeypatch.setattr(window, "_scan_can_log_steps", different_exclusions)
+    window._open_paths([str(first), str(second)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert warnings == ["dbc_partial", "dbc_partial"]
+    assert len(window.files) == 2
 
 
 def test_cancel_shared_dbc_picker_leaves_both_logs_unopened(qtbot, tmp_path, monkeypatch):

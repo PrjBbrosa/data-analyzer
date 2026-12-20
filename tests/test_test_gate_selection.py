@@ -666,6 +666,23 @@ def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypat
             assert "tests/ui/test_pg_canvas_backref_invariants.py" in report.selected
 
     for source, expected in {
+        "mf4_analyzer/ui/main_window/import_coordinator.py": {
+            "tests/test_import_process.py", "tests/test_import_transport.py",
+            "tests/test_import_limits.py", "tests/test_loader_resource_limits.py",
+            "tests/test_source_adapters.py",
+        },
+        "mf4_analyzer/ui/project_source_match.py": {
+            "tests/test_project_source_match.py", "tests/ui/test_project_restore.py",
+        },
+        "mf4_analyzer/ui/main_window/project_dirty.py": {
+            "tests/ui/test_project_session.py", "tests/ui/test_project_dirty_guard.py",
+        },
+        "mf4_analyzer/ui/main_window/heatmap_multichannel.py": {
+            "tests/ui/test_import_registration_contract.py",
+        },
+        "mf4_analyzer/ui/main_window/_channel_scope_mixin.py": {
+            "tests/ui/test_import_registration_contract.py",
+        },
         "mf4_analyzer/io/channel_edit_log.py": {"tests/ui/test_project_session.py"},
         "mf4_analyzer/ui/time_curve_bindings.py": {"tests/ui/test_time_plot_sample_truth.py"},
         "mf4_analyzer/ui/main_window/_view_mixin.py": {"tests/ui/test_view_activation_timing.py"},

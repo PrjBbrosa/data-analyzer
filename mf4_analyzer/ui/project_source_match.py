@@ -11,13 +11,12 @@ Levels, in order:
 2. ``evidence`` — among what is left, the saved loader channel names (and,
    only as a tie-break, a file-measured sampling rate) produce exactly one
    one-to-one assignment.
-3. ``sole`` — one saved row and one loaded group are all that remain. That
-   group is the file, so recipes and the saved sampling rate are applied
-   even when the row has no channel list. A changed column then surfaces as
-   an ordinary skipped recipe, not as an unconfirmed source.
-4. ``unverified`` — more than one row or group is still unassigned and the
-   evidence is not unique. Equal counts keep relative position, and nothing
-   that changes numbers is applied.
+3. ``sole`` — one saved row and one loaded group remain without conflicting
+   split-source evidence. Single-source files and rows without a channel
+   list still receive recipes and the saved sampling rate.
+4. ``unverified`` — matching is ambiguous, or the last pair both have split
+   identities and none of the saved loader channels remain despite a
+   nonempty saved list. Keep relative position and skip numeric changes.
 5. ``missing`` — a saved row has no loaded group left. The file is not
    loaded a second time.
 
@@ -141,7 +140,14 @@ def match_project_sources(
     left_refs = [ref for ref in refs if ref.key not in assigned]
     left_candidates = [candidate for candidate in candidates if candidate.key not in used]
     if len(left_refs) == 1 and len(left_candidates) == 1:
-        assigned[left_refs[0].key] = (left_candidates[0].key, LEVEL_SOLE)
+        ref, candidate = left_refs[0], left_candidates[0]
+        conflict = (
+            _split_identity(ref.group_id)
+            and _split_identity(candidate.group_id)
+            and ref.loader_channels
+            and ref.loader_channels.isdisjoint(candidate.channels)
+        )
+        assigned[ref.key] = (candidate.key, LEVEL_UNVERIFIED if conflict else LEVEL_SOLE)
         left_refs = []
         left_candidates = []
     paired = min(len(left_refs), len(left_candidates))

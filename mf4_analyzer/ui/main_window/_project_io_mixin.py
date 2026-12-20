@@ -20,11 +20,11 @@ from ...blf_dbc_candidates import (
     normalize_dbc_paths,
 )
 from ...blf_dbc_library import default_set_name
-from ...blf_dbc_discovery import DbcCandidateList, discover_dbc_selection, discover_dbc_sets
+from ...blf_dbc_discovery import discover_dbc_sets
 from ...blf_dbc_choice import (
-    SOURCE_COMBO, SOURCE_LIBRARY, SOURCE_NEARBY, SOURCE_NEW, SOURCE_PROJECT,
-    build_candidate_views, candidate_state, coverage_of, folder_rule_refusal,
-    match_facts_detail, match_facts_label, rule_skip_reason, short_folder, short_set_label,
+    SOURCE_LIBRARY, SOURCE_NEARBY, SOURCE_PROJECT,
+    build_candidate_views, coverage_of, match_facts_detail, match_facts_label,
+    short_folder, short_set_label,
 )
 from ...io import DEFAULT_SOURCE_ADAPTER_REGISTRY, FileData
 from ...io.can_binding import CanDecodeBinding, valid_dbc_sha256
@@ -35,6 +35,7 @@ from ...io.import_diagnostics import (
 )
 from ...io.loader import AUDIO_VIDEO_EXTS
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
+from . import dbc_selection, project_restore
 
 
 logger = logging.getLogger(__name__)
@@ -93,28 +94,6 @@ def _restore_requests_native(ref, resolved) -> bool:
     return Path(resolved).suffix.lower() in {".mf4", ".mdf"}
 
 
-def _measured_rate(fd):
-    """File-level Fs for legacy matching. Native sources have no shared rate."""
-    if getattr(fd, "is_native", False):
-        return None
-    from ...io.file_data import LegacyAxisUnavailable
-
-    try:
-        return fd.fs
-    except LegacyAxisUnavailable:
-        return None
-
-
-def _optional_rate(value):
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(number):
-        return None
-    return number
-
-
 def _loaded_source_label(fd) -> str:
     name = getattr(fd, "filename", "") or Path(getattr(fd, "filepath", "")).name
     suffix = str(getattr(fd, "label_suffix", "") or "")
@@ -123,33 +102,10 @@ def _loaded_source_label(fd) -> str:
     return str(name)
 
 
-def _missing_source_label(ref) -> str:
-    name = Path(str(getattr(ref, "path_abs", "") or "")).name
-    group = str(getattr(ref, "source_group", "") or "").strip()
-    if group and group != "root":
-        return f"{name} ({group})"
-    channels = [
-        str(item).strip()
-        for item in (getattr(ref, "channel_order", ()) or ())
-        if str(item).strip()
-    ][:3]
-    if channels:
-        return f"{name} [{', '.join(channels)}]"
-    return name
-
-
 def _skipped_edit_reason(item) -> str:
     if isinstance(item, (list, tuple)) and len(item) >= 3:
         return str(item[2])
     return ""
-
-
-def _signal_name_set(fd) -> frozenset:
-    getter = getattr(fd, "get_signal_channels", None)
-    raw = getter() if callable(getter) else getattr(fd, "channels", ())
-    return frozenset(
-        str(name).strip() for name in (raw or ()) if str(name).strip()
-    )
 
 
 def _restore_load_kwargs(ref, resolved, pio, path) -> dict:
@@ -170,24 +126,8 @@ def _restore_load_kwargs(ref, resolved, pio, path) -> dict:
     return load_kwargs
 
 
-def _restore_source_key(resolved, options):
-    """Never share one reload across different saved CAN decode intent."""
-    members = tuple(sorted(
-        (tuple(os.path.normcase(str(item)) for item in member.paths
-               or (member.declared_path,)), member.sha256 is not None, member.sha256 or "")
-        for member in options["project_dbc_members"]
-    ))
-    return (
-        str(resolved), members, tuple(sorted(set(options["blf_dbc_excluded_keys"]))),
-        options["project_can_raw"],
-    )
-
-
 # Relative change of a re-estimated column Fs worth telling the user about.
 _COLUMN_RATE_NOTICE_REL = 1e-3
-# Child error codes that mean "this DBC choice cannot be used" (multi-DBC
-# plan T2): the user is offered another choice instead of a generic error.
-_DBC_CHOICE_ERROR_CODES = frozenset({"dbc_input_error", "dbc_conflict", "dbc_changed"})
 _LEGACY_PROJECT_DBC_WARNING = "旧项目未保存 DBC 内容摘要，无法核验历史解码配置。"
 
 
@@ -823,7 +763,7 @@ class ProjectIOMixin:
                     windowed=False,
                 )
                 can_paths = [Path(path) for path in paths if self._is_can_log_path(path)]
-                shared_dbc = None
+                shared_dbc = shared_binding = None
                 if len(can_paths) >= 2:
                     action = self._ask_blf_batch_dbc_action(can_paths)
                     if action == "batch":
@@ -855,7 +795,19 @@ class ProjectIOMixin:
                                     probe = yield from self._probe_dbc_steps(
                                         fp, summary, shared_dbc, None)
                                 failure = probe if is_dbc_probe_failure(probe) else None
-                                if failure is None and probe.is_match:
+                                binding = (getattr(probe, "dbc_binding", None)
+                                           if failure is None else None)
+                                if binding is not None:
+                                    # Frame exclusions belong to this log, not the shared DBC set.
+                                    binding = replace(binding, excluded_keys=())
+                                if (binding is not None and shared_binding is not None
+                                        and binding.configuration_digest
+                                        != shared_binding.configuration_digest):
+                                    action = self._ask_blf_batch_mismatch_action(
+                                        Path(fp), shared_dbc, len(paths) - index - 1,
+                                        code="dbc_changed",
+                                    )
+                                elif failure is None and probe.is_match:
                                     facts = candidate_match_facts({"probe": probe})
                                     action = "open"
                                     if not facts.auto_eligible:
@@ -873,6 +825,8 @@ class ProjectIOMixin:
                                         code=(failure or {}).get("code", ""),
                                     )
                                 if action == "open":
+                                    if binding is not None:
+                                        shared_binding = binding
                                     options.update(can_summary=summary, blf_dbc_paths=shared_dbc,
                                                    blf_dbc_validated=True, can_probe=probe)
                                     break
@@ -883,7 +837,7 @@ class ProjectIOMixin:
                                 shared_dbc = self._prompt_blf_dbc(Path(fp))
                                 if not shared_dbc:
                                     return
-                                probe = None
+                                probe = shared_binding = None
                             if not options.get("blf_dbc_validated"):
                                 continue
                         fids = yield from self._import_one_steps(
@@ -1253,17 +1207,27 @@ class ProjectIOMixin:
                     else:
                         self._on_file_activated(fids[-1])
             except Exception:
+                # Revoke publication before any fallible Qt/cache cleanup. A
+                # failed group must never be included in a later project save.
                 for fid in reversed(fids):
                     self.files.pop(fid, None)
-                    self.navigator_order.remove_fid(fid)
-                    self.navigator.remove_file(fid, emit=False)
-                    self._invalidate_all_analysis_caches_for_fid(fid)
-                if old_active in self.files:
-                    self.navigator.set_active(old_active)
                 self._active = old_active
-                self.inspector.top.set_range_limits(old_minimum, old_limit)
-                self._refresh_channel_dependent_controls()
-                self._update_info()
+
+                def cleanup(step, *args, **kwargs):
+                    try:
+                        step(*args, **kwargs)
+                    except Exception:
+                        logger.exception("Import rollback failed for %s, files=%s", step, fids)
+
+                for fid in reversed(fids):
+                    cleanup(self.navigator_order.remove_fid, fid)
+                    cleanup(self.navigator.remove_file, fid, emit=False)
+                    cleanup(self._invalidate_all_analysis_caches_for_fid, fid)
+                if old_active in self.files:
+                    cleanup(self.navigator.set_active, old_active)
+                cleanup(self.inspector.top.set_range_limits, old_minimum, old_limit)
+                cleanup(self._refresh_channel_dependent_controls)
+                cleanup(self._update_info)
                 raise
         if fids and mark_dirty:
             self._note_user_project_mutation()
@@ -1624,17 +1588,12 @@ class ProjectIOMixin:
             reuse_blank = bool(self.view_manager.views and
                                is_reusable_blank_view(self.view_manager.get(0)))
 
-            def replace_target(old_id, new_id):
-                target = request.target
-                if target is not None and target[0] == "time" and target[1] == old_id:
-                    request.target = ("time", new_id, target[2])
-
             outcome = self._wwt_import.offer_layout(
                 document, reserved, reuse_blank=reuse_blank,
                 prepared_files=dict(zip(reserved, prepared)),
                 request_valid=partial(self._imports.is_valid, request),
                 before_commit=commit_sources,
-                before_replace=replace_target,
+                before_replace=self._imports.transfer_target,
                 before_prompt=partial(self._imports.note_user_wait, request,
                                       "等待选择 WinWert 排版", show_progress=False),
                 before_plot=partial(self._imports.note_handoff, request, "正在绘图"),
@@ -1737,89 +1696,42 @@ class ProjectIOMixin:
             return [list(item.paths) for item in discovery.probe_sets(AUTO_PROBE_LIMIT, supplied=supplied)]
         return self._auto_dbc_candidate_sets(path, supplied)[:AUTO_PROBE_LIMIT]
 
+    # Keep the instance seams used by interactive open, Batch and project restore.
+    _discover_dbc_selection_steps = staticmethod(dbc_selection.discover_dbc_selection_steps)
+    _conflict_keys_to_skip = staticmethod(dbc_selection.conflict_keys_to_skip)
+
     def _scan_can_log_steps(self, fp, probe_sets, *, phase=None, discovery=None,
                             bind_attempt=False):
-        """Scan a CAN log, probing ``probe_sets`` in the same child.
-
-        Returns ``(summary, probes)`` where ``probes`` maps each set's
-        candidate identity to its ``BlfDbcProbe``.
-        """
-        from .import_coordinator import ImportCall
-        from ...io.import_limits import import_memory_calibration
-        from ...io.import_process import ImportProcessError, source_snapshot
-
-        options = {} if phase is None else {"phase": phase}
-        snapshot = None
-        if bind_attempt:
-            try:
-                snapshot = tuple(source_snapshot(fp))
-            except OSError:
-                # The reader still reports errors on the ordinary path.
-                pass
-
-        def bind(summary):
-            if snapshot is None or tuple(summary.fingerprint) != snapshot[2:]:
-                return summary
-            return replace(summary, source_snapshot=snapshot)
-
-        def can_recover(error):
-            resource = error.resource
-            return (error.code == "resource_limit" and resource is not None
-                    and resource.resource_kind == "memory_estimate"
-                    and resource.label == "CAN retained frames")
-
-        recover = (can_recover if snapshot is not None and Path(fp).suffix.lower() == ".asc"
-                   and import_memory_calibration("canoe_asc") is not None else None)
-        arguments = {"probe_dbc_sets": [list(paths) for paths in probe_sets]} if probe_sets else {}
-        try:
-            result = yield ImportCall("scan_can_log", fp, arguments, **options, recover_resource=recover)
-        except ImportProcessError as exc:
-            if recover is None or not recover(exc):
-                raise
-            try:
-                unchanged = tuple(source_snapshot(fp)) == snapshot
-            except OSError:
-                unchanged = False
-            if not unchanged:
-                raise ImportProcessError("source_changed", "CAN 日志已发生变化，请重新打开。") from exc
-            result = yield ImportCall("scan_can_log", fp, dict(arguments, stats_only=True),
-                                      phase="统计 CAN 帧")
-        if not probe_sets:
-            return bind(result), {}
-        if (not isinstance(result, dict) or set(result) != {"summary", "probes"}
-                or len(result["probes"]) != len(probe_sets)):
-            raise TypeError("scan_can_log with probe_dbc_sets returned an unexpected result")
-        return bind(result["summary"]), {
-            (dbc_candidate_identity(paths) if discovery is None else discovery.set_for(paths).identity): probe
-            for paths, probe in zip(probe_sets, result["probes"])
-        }
-
-    def _discover_dbc_steps(self, path, supplied=None):
-        from .import_coordinator import ImportCall
-
-        library = getattr(self, "_dbc_library", None)
-        records = tuple(library.records) if library is not None else ()
-        return (yield ImportCall(
-            "discover_dbc_sets", path, phase="查找 DBC",
-            local=partial(discover_dbc_sets, path, records, supplied=tuple(supplied or ())),
-        ))
-
-    @staticmethod
-    def _discover_dbc_selection_steps(path, discovery, paths, *, refresh_missing=False):
-        from .import_coordinator import ImportCall
-
-        return (yield ImportCall(
-            "discover_dbc_selection", path, phase="核对 DBC 位置",
-            local=partial(discover_dbc_selection, discovery, tuple(paths),
-                          refresh_missing=refresh_missing),
+        return (yield from dbc_selection.scan_can_log_steps(
+            fp, probe_sets, phase=phase, discovery=discovery, bind_attempt=bind_attempt,
         ))
 
     def _read_project_dbc_digests(self, path, locations):
-        from .import_coordinator import ImportCall
+        return (yield from dbc_selection.read_project_dbc_digests(path, locations))
 
-        return (yield ImportCall(
-            "read_dbc_digests", str(path), {"dbc_paths": list(map(str, locations))},
-            phase="核验工程 DBC",
+    def _probe_dbc_steps(self, path, summary, dbc_paths, phase, excluded_keys=(), *, dbc_binding=None):
+        return (yield from dbc_selection.probe_dbc_steps(
+            path, summary, dbc_paths, phase, excluded_keys, dbc_binding=dbc_binding,
+        ))
+
+    def _probe_dbc_candidate_steps(self, path, summary, candidate, scan_probes, probes_out,
+                                   phase):
+        yield from dbc_selection.probe_dbc_candidate_steps(
+            path, summary, candidate, scan_probes, probes_out, phase, probe_steps=self._probe_dbc_steps,
+        )
+
+    def _note_failed_dbc_candidate(self, path, dbc_paths, failure):
+        dbc_selection.note_failed_dbc_candidate(path, dbc_paths, failure)
+
+    def _add_nearby_combination_steps(self, path, summary, candidates, probes_out):
+        yield from dbc_selection.add_nearby_combination_steps(
+            path, summary, candidates, probes_out, probe_steps=self._probe_dbc_steps,
+            new_candidate=self._new_dbc_candidate,
+        )
+
+    def _discover_dbc_steps(self, path, supplied=None):
+        return (yield from dbc_selection.discover_dbc_steps(
+            path, supplied, library=getattr(self, "_dbc_library", None),
         ))
 
     def _resolve_project_dbc_alternatives(self, path, members):
@@ -1846,233 +1758,18 @@ class ProjectIOMixin:
         preselect=None, excluded_keys=(), project_members=None, discovery=None,
         require_complete_supplied_match=False,
     ):
-        """Keep DBC dialogs on the GUI thread, yielding every decode probe.
-
-        ``scan_probes`` holds the probes the scan child already ran (by
-        candidate identity); only the automatic candidates it lacks get a
-        ``probe_can_summary`` call here. Every probe run here is also put in
-        ``probes_out`` (by candidate identity), so the caller has the chosen
-        set's probe for the decode pre-check. ``choice_out`` receives what
-        the user asked for besides the paths (``remember`` / ``name`` /
-        ``rule``) and ``via_rule`` when a folder rule opened the log without
-        asking (review plan 2026-12-11 T3).
-        """
+        """Bind decisions to the submitting coordinator and this window's dialogs."""
         coordinator = self._imports if coordinator is None else coordinator
-        probes_out = {} if probes_out is None else probes_out
-        choice_out = {} if choice_out is None else choice_out
-        if supplied and validated:
-            return list(supplied)
-        if discovery is None:
-            discovery = yield from self._discover_dbc_steps(path, supplied)
-        scan_probes = scan_probes or {}
-        candidates = self._dbc_candidates(
-            path, supplied, excluded_keys=excluded_keys, discovery=discovery,
-        )
-        restoring = project_members is not None
-        project_digests = tuple(member.sha256 for member in (project_members or ()))
-        has_project_digests = any(digest is not None for digest in project_digests)
-        complete_project_digests = bool(project_digests) and all(
-            valid_dbc_sha256(digest) for digest in project_digests
-        )
-        unresolved = [
-            member for member in (project_members or ())
-            if member.state != "resolved" or (has_project_digests and member.sha256 is None)
-        ]
-        original = candidates[0] if restoring and supplied else None
-        note = ""
-        if unresolved:
-            original["project_relocate"] = tuple(str(member.preferred_path) for member in unresolved)
-            ambiguous = [member for member in unresolved if member.state == "ambiguous"]
-            if ambiguous:
-                locations = "\n".join(str(item) for member in ambiguous for item in member.paths)
-                original["failure"] = {
-                    "code": "dbc_input_error",
-                    "dbc_input_error": f"工程相对位置与原位置都存在，请确认要使用的文件。\n{locations}",
-                }
-            note = "工程保存的 DBC 需要确认。更换组合可能改变解码结果。"
-            if has_project_digests and not complete_project_digests:
-                note = "工程的 DBC 内容摘要不完整或无效，请重新确认。更换组合可能改变解码结果。"
-        elif original is not None and complete_project_digests:
-            original["project_binding"] = CanDecodeBinding.from_paths(
-                supplied, excluded_keys, sha256s=project_digests,
-            )
-        elif restoring and not supplied:
-            note = "工程没有保存 DBC 组合。请选择此来源的解码配置。"
-        probed = 0
-        for candidate in candidates:
-            if candidate["missing"] or candidate.get("project_relocate") or probed >= AUTO_PROBE_LIMIT:
-                continue
-            probed += 1
-            yield from self._probe_dbc_candidate_steps(
-                path, summary, candidate, scan_probes, probes_out, "匹配 DBC")
-        if supplied:
-            first = candidates[0]
-            matched = first["probe"] is not None and first["probe"].is_match
-            if matched and (not require_complete_supplied_match
-                            or candidate_match_facts(first).auto_eligible):
-                choice_out["excluded_keys"] = tuple(first["excluded_keys"])
-                choice_out["candidate_identity"] = first["identity"]
-                if restoring and not has_project_digests:
-                    choice_out["legacy_project_binding"] = True
-                return list(supplied)
-            if original is not None and not unresolved:
-                failure = original["failure"] or {}
-                location = failure.get("path")
-                if failure.get("code") in {"dbc_input_error", "dbc_changed"} and location:
-                    original["project_relocate"] = (location,)
-                note = failure.get("dbc_input_error") or "工程保存的 DBC 需要确认。"
-                note += " 更换组合可能改变解码结果。"
-            # The caller named this set (project, Batch): the dialog shows
-            # it with its problem and offers the others unverified.
-            candidates.extend(self._dbc_candidates(
-                path, None, skip=first["identity"], discovery=discovery,
-            ))
-        rule = None if (supplied or force_dialog or restoring) else self._dbc_folder_rule(path, discovery)
-        if rule is not None:
-            rule_identity = discovery.set_for(rule.files).identity
-            candidate = next((item for item in candidates
-                              if item["identity"] == rule_identity), None)
-            refusal = folder_rule_refusal(candidate, rule, Path(path).parent, discovery=discovery)
-            if not refusal:
-                choice_out.update(via_rule=rule.id, name=rule.name, candidate_identity=rule_identity)
-                return list(candidate["paths"])
-            note = rule_skip_reason(refusal)
-        if not force_dialog:
-            yield from self._add_nearby_combination_steps(
-                path, summary, candidates, probes_out)
-        selected = None
-        if preselect:
-            item = discovery.set_for(preselect)
-            if item is None:
-                discovery, item = yield from self._discover_dbc_selection_steps(path, discovery, preselect)
-                candidates.discovery = discovery
-            selected = item.identity
-        while coordinator.is_valid(request):
-            choice = self._choose_dbc_for_log(path, summary, candidates, note=note,
-                                              selected=selected, restoring=restoring)
-            if not coordinator.is_valid(request):
-                return None
-            if choice is None:
-                if restoring:
-                    request.cancel_event.set()
-                return None
-            if not choice.paths:
-                return None
-            item = discovery.set_for(choice.paths)
-            relocating = choice.action == "relocate" or choice.relocate_record_id is not None
-            if item is None or relocating:
-                discovery, item = yield from self._discover_dbc_selection_steps(
-                    path, discovery, choice.paths, refresh_missing=relocating,
-                )
-                candidates.discovery = discovery
-            identity = item.identity
-            candidate = next((item for item in candidates if item["identity"] == identity), None)
-            action = choice.action
-            if choice.relocate_record_id is not None:
-                library = getattr(self, "_dbc_library", None)
-                record = None if library is None else library.get(choice.relocate_record_id)
-                if record is not None:
-                    library.relocate_resolved(record.id, item.paths)
-                    if candidate is None:
-                        candidate = item.candidate(SOURCE_LIBRARY)
-                        candidates.append(candidate)
-                    else:
-                        candidate["missing"] = list(item.missing)
-                        candidate["failure"] = candidate["probe"] = None
-            if restoring and action == "relocate":
-                pending = next((item["project_relocate"] for item in candidates
-                                if item.get("project_relocate")), ())
-                candidate = item.candidate(SOURCE_PROJECT, excluded_keys=excluded_keys)
-                candidate["project_relocate"] = tuple(dict.fromkeys(
-                    (*pending[1:], *candidate["missing"])
-                ))
-                if not candidate["project_relocate"] and complete_project_digests:
-                    locations = candidate["paths"]
-                    observed = yield from self._read_project_dbc_digests(path, locations)
-                    if tuple(observed.get(item) for item in locations) == project_digests:
-                        candidate["project_binding"] = CanDecodeBinding.from_paths(
-                            locations, excluded_keys, sha256s=project_digests,
-                        )
-                    else:
-                        note = "重新定位的 DBC 内容与工程记录不一致，更换后可能改变解码结果。"
-                candidates[:] = [item for item in candidates if item["identity"] != identity
-                                 and not item.get("project_relocate")]
-                candidates.append(candidate)
-                action = "probe"
-            if candidate is None:
-                candidate = item.candidate(SOURCE_NEW)
-                candidates.append(candidate)
-            selected = identity
-            if (restoring and excluded_keys and candidate is not original
-                    and not candidate.get("project_binding")
-                    and not candidate.get("project_relocate")
-                    and not candidate.get("project_exclusions_confirmed")):
-                keep = self._confirm_project_dbc_exclusions(excluded_keys)
-                if keep is None:
-                    continue
-                candidate["excluded_keys"] = tuple(excluded_keys) if keep else ()
-                candidate["failure"] = candidate["probe"] = None
-                candidate["project_exclusions_confirmed"] = True
-            skip = self._conflict_keys_to_skip(candidate) if choice.skip_conflicts else ()
-            if skip:
-                # The user skips the conflicting messages: probe again
-                # without them; the decode excludes the same keys.
-                candidate["excluded_keys"] = tuple(sorted(set(candidate["excluded_keys"]) | set(skip)))
-                if candidate.get("project_binding") is not None:
-                    candidate["project_binding"] = replace(
-                        candidate["project_binding"], excluded_keys=candidate["excluded_keys"],
-                    )
-                candidate["failure"] = candidate["probe"] = None
-            if not candidate["missing"] and not candidate.get("project_relocate") and (
-                    action == "probe"
-                    or (candidate["probe"] is None and candidate["failure"] is None)):
-                yield from self._probe_dbc_candidate_steps(
-                    path, summary, candidate, {}, probes_out, "校验 DBC")
-            if action != "open" or candidate.get("project_relocate"):
-                continue
-            # "incomplete": the probe stopped early and proved nothing either
-            # way; like "仍然打开" on a partial match, the user's choice decides.
-            facts = candidate_match_facts(candidate)
-            if (facts.state in ("strong", "weak", "incomplete")
-                    or (facts.state == "unverified"
-                        and getattr(candidate.get("probe"), "is_match", False))):
-                choice_out.update(remember=choice.remember, name=choice.name,
-                                  rule=choice.rule if facts.auto_eligible else None,
-                                  excluded_keys=tuple(candidate["excluded_keys"]),
-                                  candidate_identity=identity)
-                return list(candidate["paths"])
-            # Probing showed it cannot open: the card now says why.
-        return None
-
-    def _probe_dbc_candidate_steps(self, path, summary, candidate, scan_probes, probes_out,
-                                   phase):
-        """Probe one candidate in place: sets ``probe`` or ``failure``."""
-        candidate["probe_attempted"] = True
-        excluded = candidate.get("excluded_keys") or ()
-        binding = candidate.get("project_binding")
-        probe = None if excluded or binding is not None else scan_probes.get(candidate["identity"])
-        if probe is None:
-            options = {} if binding is None else {"dbc_binding": binding}
-            probe = yield from self._probe_dbc_steps(
-                path, summary, candidate["paths"], phase, excluded, **options)
-        if is_dbc_probe_failure(probe):
-            # Shown on the card in the "不能直接使用" group, not dropped.
-            self._note_failed_dbc_candidate(path, candidate["paths"], probe)
-            candidate["failure"], candidate["probe"] = probe, None
-            if (binding is not None and probe.get("code") in {"dbc_input_error", "dbc_changed"}
-                    and probe.get("path")):
-                candidate["project_relocate"] = (probe["path"],)
-            return
-        candidate["failure"], candidate["probe"] = None, probe
-        probes_out[candidate["identity"]] = probe
-
-    @staticmethod
-    def _conflict_keys_to_skip(candidate):
-        """The keys a conflict failure names, only when the list is complete."""
-        failure = candidate.get("failure") or {}
-        if failure.get("code") != "dbc_conflict" or not failure.get("keys_complete"):
-            return ()
-        return tuple(int(key) for key in failure.get("conflict_keys") or ())
+        return (yield from dbc_selection.import_dbc_choice_steps(
+            path, summary, supplied, validated,
+            is_valid=partial(coordinator.is_valid, request), cancel=request.cancel_event.set,
+            choose=self._choose_dbc_for_log, confirm_exclusions=self._confirm_project_dbc_exclusions,
+            library=getattr(self, "_dbc_library", None), probe_steps=self._probe_dbc_steps,
+            scan_probes=scan_probes, probes_out=probes_out, choice_out=choice_out,
+            force_dialog=force_dialog, preselect=preselect, excluded_keys=excluded_keys,
+            project_members=project_members, discovery=discovery,
+            require_complete_supplied_match=require_complete_supplied_match,
+        ))
 
     def _confirm_project_dbc_exclusions(self, keys):
         """Return the user's decision on exclusions after a content change."""
@@ -2105,15 +1802,9 @@ class ProjectIOMixin:
     def _dbc_candidates(self, path, supplied=None, *, skip=None, excluded_keys=(), discovery=None):
         """Every set the dialog can show, in probe order (sets with missing files kept)."""
         if discovery is not None:
-            if supplied:
-                item = discovery.set_for(supplied)
-                items = [item.candidate(SOURCE_PROJECT, recent_rank=1, excluded_keys=excluded_keys)]
-            else:
-                items = [
-                    item.candidate(recent_rank=len(discovery.candidates) - index)
-                    for index, item in enumerate(discovery.candidates) if item.identity != skip
-                ]
-            return DbcCandidateList(items, discovery)
+            return dbc_selection.discovered_candidates(
+                discovery, supplied, skip=skip, excluded_keys=excluded_keys,
+            )
         if supplied:
             candidate = self._new_dbc_candidate(supplied, SOURCE_PROJECT, recent_rank=1)
             candidate["excluded_keys"] = tuple(int(key) for key in excluded_keys or ())
@@ -2132,44 +1823,9 @@ class ProjectIOMixin:
 
     def _dbc_folder_rule(self, path, discovery=None):
         library = getattr(self, "_dbc_library", None)
-        if library is not None and discovery is not None:
-            saved = discovery.rule
-            live = None if saved is None else library.get(saved.id)
-            if (live is not None and live.files == saved.files
-                    and any(map(discovery.matches_folder, live.folder_rules))):
-                return live
-            return None
+        if discovery is not None:
+            return dbc_selection.discovered_folder_rule(discovery, library)
         return None if library is None else library.rule_for(Path(path).parent)
-
-    def _add_nearby_combination_steps(self, path, summary, candidates, probes_out):
-        """Offer the nearby DBCs together when each covers only part of the log (U5).
-
-        Only when no candidate already matches completely, and at least two
-        single nearby DBCs each decode something. The union is probed like
-        any set; it is offered only when it covers clearly more than the best
-        single one, and dropped quietly (with a log line) when it conflicts.
-        """
-        states = [candidate_state(item) for item in candidates]
-        if "strong" in states:
-            return
-        singles = [item for item, state in zip(candidates, states)
-                   if state == "weak" and len(item["paths"]) == 1
-                   and SOURCE_NEARBY in item["sources"]]
-        if len(singles) < 2:
-            return
-        union = [item["paths"][0] for item in singles]
-        discovery = getattr(candidates, "discovery", None)
-        combo = (self._new_dbc_candidate(union, SOURCE_COMBO) if discovery is None
-                 else discovery.set_for(union).candidate(SOURCE_COMBO))
-        if any(item["identity"] == combo["identity"] for item in candidates):
-            return
-        yield from self._probe_dbc_candidate_steps(
-            path, summary, combo, {}, probes_out, "匹配 DBC")
-        if combo["failure"] is not None:
-            return
-        best = max((coverage_of(item["probe"]) or 0.0) for item in singles)
-        if (coverage_of(combo["probe"]) or 0.0) >= best + 0.1:
-            candidates.insert(0, combo)
 
     def _dbc_choice_views(self, candidates, folder):
         """Cards for the dialog; a set only the library knew disappears once forgotten."""
@@ -2222,47 +1878,6 @@ class ProjectIOMixin:
             return dialog.choice
         finally:
             dialog.deleteLater()
-
-    def _probe_dbc_steps(self, path, summary, dbc_paths, phase, excluded_keys=(), *, dbc_binding=None):
-        """Probe one DBC set on ``summary``; a DBC choice problem comes back as data.
-
-        Returns the ``BlfDbcProbe``, or the failure dict of
-        :func:`~mf4_analyzer.io.dbc_set.dbc_probe_failure` when the child
-        reports that a selected DBC cannot be read or is ambiguous for this
-        log (multi-DBC plan T2). Every other failure propagates.
-        """
-        from ...io.dbc_set import DbcInputError
-        from ...io.import_process import ImportProcessError
-        from .import_coordinator import ImportCall
-
-        args = {"summary": summary, "dbc_paths": list(dbc_paths)}
-        if excluded_keys:
-            args["excluded_keys"] = sorted(int(key) for key in excluded_keys)
-        if dbc_binding is not None:
-            args["dbc_binding"] = dbc_binding.to_payload()
-        call = (ImportCall("probe_can_summary", str(path), args) if phase is None
-                else ImportCall("probe_can_summary", str(path), args, phase))
-        try:
-            return (yield call)
-        except (ImportProcessError, DbcInputError) as exc:
-            # A child reports the DBC error by code; an in-process broker
-            # raises the error itself.
-            if getattr(exc, "code", "") not in _DBC_CHOICE_ERROR_CODES:
-                raise
-            from ...io.dbc_set import conflict_report
-
-            failure = {"dbc_input_error": str(exc), "code": exc.code,
-                       "path": str(getattr(exc, "path", None) or "")}
-            if getattr(exc, "conflicts", None):
-                failure.update(conflict_report(exc.conflicts))
-            elif getattr(exc, "dbc_conflicts", None):
-                failure.update(exc.dbc_conflicts)
-            return failure
-
-    def _note_failed_dbc_candidate(self, path, dbc_paths, failure):
-        """One locatable diagnostic for an automatic candidate that was dropped."""
-        logger.warning("Skipped DBC candidate %s for %s (%s): %s",
-                       list(dbc_paths), path, failure.get("code"), failure.get("dbc_input_error"))
 
     def _ask_blf_dbc_error_action(self, path, dbc_paths, failure):
         """A chosen DBC set cannot be used: say which file and why, offer another choice."""
@@ -2656,6 +2271,9 @@ class ProjectIOMixin:
         elif code == "dbc_input_error":
             box.setWindowTitle("DBC 无法读取")
             box.setText(f"选择的 {names} 无法读取，不能用于 {path.name}。")
+        elif code == "dbc_changed":
+            box.setWindowTitle("DBC 内容已变化")
+            box.setText(f"DBC 内容已变化。{path.name} 将使用的 {names} 与前面文件使用的内容不同。")
         elif code == "dbc_partial":
             box.setWindowTitle("确认 DBC 覆盖")
             box.setText(f"{path.name} 需要确认 {names} 的覆盖结果。")
@@ -2672,6 +2290,9 @@ class ProjectIOMixin:
         else:
             informative = "可为当前文件重选 DBC；已加载文件不会被悄悄替换。"
             choose_text = "重选当前 DBC"
+        if code == "dbc_changed":
+            scope = "当前及后续 CAN 日志" if remaining_count else "当前文件"
+            informative = f"可为{scope}重选 DBC。已加载的文件保持不变。"
         box.setInformativeText(informative + (f"\n{detail}" if detail else ""))
         open_partial = (box.addButton("仍然打开", QMessageBox.AcceptRole)
                         if code == "dbc_partial" else None)
@@ -3397,39 +3018,22 @@ class ProjectIOMixin:
 
     def _restore_project_file_refs(self, doc, path, pio, request):
         from ._state_holders import ProjectFileRestoreResult
-        from ..project_source_match import (
-            LEVEL_EVIDENCE,
-            LEVEL_IDENTITY,
-            LEVEL_SOLE,
-            SourceCandidateFact,
-            SourceRefFact,
-            loader_channel_names,
-            match_project_sources,
-        )
+        from ..project_source_match import LEVEL_EVIDENCE
 
-        fid_map = {}
-        missing_paths = []
-        missing_old_fids = []
-        timebase_notices = []
-        skipped_channel_edits = []
-        unverified_sources = []
-        missing_sources = []
-        rebound_dbc_fids = set()
+        result = ProjectFileRestoreResult()
         refs_by_key = {}
         loaded_fids = {}
-        key_order = []
         for ref in doc.files:
             resolved = pio.resolve_file_path(ref, path)
             if resolved is None:
-                missing_paths.append(ref.path_abs)
-                missing_old_fids.append(ref.fid)
+                result.missing_paths.append(ref.path_abs)
+                result.missing_old_fids.append(ref.fid)
                 continue
             restore_kwargs = _restore_load_kwargs(ref, resolved, pio, path)
-            key = _restore_source_key(resolved, restore_kwargs)
+            key = project_restore.source_key(resolved, restore_kwargs)
             bucket = refs_by_key.get(key)
             if bucket is None:
                 refs_by_key[key] = [ref]
-                key_order.append(key)
                 try:
                     loaded_fids[key] = yield from self._import_one_steps(
                         request, str(resolved), notify=False,
@@ -3441,20 +3045,8 @@ class ProjectIOMixin:
                     request.loaded_files += bool(loaded_fids[key])
                     for fid in loaded_fids[key]:
                         metadata = self.files[fid].source_metadata
-                        dbc_paths = metadata.get("dbc_paths")
-                        saved_members = restore_kwargs["project_dbc_members"]
-                        saved_digests = tuple(member.sha256 for member in saved_members)
-                        current_members = (metadata.get("dbc_binding") or {}).get("members", ())
-                        if dbc_paths and (
-                            any(member.state != "resolved" for member in saved_members)
-                            or list(dbc_paths) != restore_kwargs["blf_dbc_paths"]
-                            or tuple(metadata.get("dbc_excluded_keys") or ())
-                            != restore_kwargs["blf_dbc_excluded_keys"]
-                            or (any(digest is not None for digest in saved_digests)
-                                and tuple(member["sha256"] for member in current_members)
-                                != saved_digests)
-                        ):
-                            rebound_dbc_fids.add(fid)
+                        if project_restore.dbc_binding_changed(metadata, restore_kwargs):
+                            result.rebound_dbc_fids.add(fid)
                 except Exception as exc:
                     self._imports.record_failure(request, exc)
                     if getattr(exc, "code", "") == "cancelled":
@@ -3464,67 +3056,29 @@ class ProjectIOMixin:
                     loaded_fids[key] = []
             else:
                 bucket.append(ref)
-        for key in key_order:
-            refs = refs_by_key[key]
-            new_fids = loaded_fids[key]
-            if not new_fids:
-                for ref in refs:
-                    missing_paths.append(ref.path_abs)
-                    missing_old_fids.append(ref.fid)
-                continue
-            candidates = []
-            for fid in new_fids:
-                fd = self.files[fid]
-                metadata = getattr(fd, "source_metadata", None) or {}
-                candidates.append(SourceCandidateFact(
-                    key=str(fid),
-                    group_id=str(metadata.get("group_id") or ""),
-                    channels=_signal_name_set(fd),
-                    measured_fs=_optional_rate(_measured_rate(fd)),
-                ))
-            facts = [
-                SourceRefFact(
-                    key=str(ref.fid),
-                    group_id=str(getattr(ref, "source_group", "") or ""),
-                    loader_channels=loader_channel_names(
-                        getattr(ref, "channel_order", ()),
-                        getattr(ref, "channel_edits", ()),
-                    ),
-                    fs=_optional_rate(getattr(ref, "fs", None)),
-                    time_source=str(getattr(ref, "time_source", "") or ""),
-                )
-                for ref in refs
+        for key, refs in refs_by_key.items():
+            candidates = [
+                project_restore.candidate_fact(fid, self.files[fid])
+                for fid in loaded_fids[key]
             ]
-            assignments = {
-                item.ref_key: item
-                for item in match_project_sources(facts, candidates)
-            }
-            for ref in refs:
-                assignment = assignments[str(ref.fid)]
-                if assignment.candidate_key is None:
-                    missing_old_fids.append(ref.fid)
-                    missing_sources.append(_missing_source_label(ref))
-                    continue
+            for ref, assignment in project_restore.resolve_group(refs, candidates, result):
                 new_fid = assignment.candidate_key
-                fid_map[ref.fid] = new_fid
                 fd = self.files[new_fid]
-                verified = assignment.level in {
-                    LEVEL_IDENTITY, LEVEL_EVIDENCE, LEVEL_SOLE,
-                }
+                verified = project_restore.is_verified(assignment)
                 if assignment.level == LEVEL_EVIDENCE:
                     logger.info(
                         "项目来源按已保存的通道对应: %s → %s",
                         ref.fid, _loaded_source_label(fd),
                     )
                 if verified:
-                    skipped_channel_edits.extend(
+                    result.skipped_channel_edits.extend(
                         self._apply_verified_file_ref(
-                            fd, ref, new_fid, timebase_notices,
+                            fd, ref, new_fid, result.timebase_notices,
                         )
                     )
                 else:
-                    unverified_sources.append(_loaded_source_label(fd))
-                    skipped_channel_edits.extend(
+                    result.unverified_sources.append(_loaded_source_label(fd))
+                    result.skipped_channel_edits.extend(
                         _unverified_channel_edit_skips(ref, new_fid)
                     )
                 if getattr(ref, "channel_order", None):
@@ -3537,30 +3091,19 @@ class ProjectIOMixin:
                         fd,
                         channel_order=self.navigator_order.channel_order(new_fid),
                     )
-        desired = [
-            fid_map[ref.fid] for ref in doc.files if ref.fid in fid_map
-        ]
+        desired = [result.fid_map[ref.fid] for ref in doc.files if ref.fid in result.fid_map]
         self.navigator_order.set_file_order(desired)
         self.navigator.project_file_order(self.navigator_order.file_fids())
         for fid in self.navigator_order.file_fids():
             self.navigator.channel_list.project_channel_order(
                 fid, self.navigator_order.channel_order(fid)
             )
-        if any(getattr(self.files[fid], "logical_channels", None) for fid in fid_map.values()):
+        if any(getattr(self.files[fid], "logical_channels", None) for fid in result.fid_map.values()):
             self._update_time_source_range_limits()
         refresh_chip = getattr(self, "_refresh_time_axis_provenance_chips", None)
         if callable(refresh_chip):
             refresh_chip()
-        return ProjectFileRestoreResult(
-            fid_map=fid_map,
-            missing_paths=missing_paths,
-            missing_old_fids=missing_old_fids,
-            timebase_notices=timebase_notices,
-            skipped_channel_edits=skipped_channel_edits,
-            unverified_sources=unverified_sources,
-            missing_sources=missing_sources,
-            rebound_dbc_fids=rebound_dbc_fids,
-        )
+        return result
 
     def _apply_verified_file_ref(self, fd, ref, new_fid, timebase_notices):
         """Replay number-changing state onto a source the file confirmed."""
@@ -3748,8 +3291,10 @@ class ProjectIOMixin:
             self._unbind_project_save_target()
             old_restoring = self._restoring_project
             self._restoring_project = True
-            token = self._begin_compute_progress("恢复项目", total=0)
+            restored = False
+            token = None
             try:
+                token = self._begin_compute_progress("恢复项目", total=0)
                 self._bind_import_progress(
                     self._imports, request,
                     parent=self,
@@ -3773,20 +3318,21 @@ class ProjectIOMixin:
                         doc, path, pio, dirty, restore,
                         failure_details=failure_details,
                     )
+                    restored = True
             finally:
                 from PyQt5 import sip
                 self._restoring_project = old_restoring
+                if dirty is not None:
+                    dirty.end_restore()
                 if not sip.isdeleted(self):
-                    if not self._imports.progress_owned(request):
+                    if token is not None and not self._imports.progress_owned(request):
                         self._finish_compute_progress(token=token)
-                    if not self._imports.is_valid(request):
-                        # An interrupted restore must not retain the prior
-                        # project's save target against a partial new session.
+                    # A raised continuation may still have a valid request.
+                    # Mark retained sources only after leaving the restore guard.
+                    if not restored or not self._imports.is_valid(request):
                         self._unbind_project_save_target()
                         if self.files:
                             self._note_user_project_mutation()
-                if dirty is not None:
-                    dirty.end_restore()
             if self._imports.is_valid(request) and restore.rebound_dbc_fids:
                 self._note_user_project_mutation()
                 self.toast("DBC 绑定已更新，请保存项目以保留此配置。", "info")

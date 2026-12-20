@@ -456,12 +456,12 @@ class WwtImportCoordinator:
         color_base = 0 if reusable else len(manager.views)
         for offset, item in enumerate(keep):
             item.state.tab_color = default_view_tab_color(color_base + offset)
-        if reusable and keep and before_replace is not None:
-            # Transfer an import's captured target before publication emits
-            # View signals, which may service its cancellation watchdog.
-            before_replace(manager.views[0].view_id, keep[0].state.view_id)
         if keep and before_plot is not None:
             before_plot()
+        if reusable and keep and before_replace is not None:
+            # Progress still sees the original View. Publication signals must
+            # see the replacement, with no callbacks in the transfer gap.
+            before_replace(manager.views[0], keep[0].state)
         indexes = manager.insert_states(
             [item.state for item in keep],
             reuse_blank=bool(reuse_blank),
