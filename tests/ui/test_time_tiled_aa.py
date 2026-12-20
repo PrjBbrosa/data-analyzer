@@ -244,6 +244,68 @@ def test_cache_repaint_on_live_canvas_and_grab_bypass(qtbot, monkeypatch):
     assert not hits
 
 
+def test_scroll_reuses_three_cached_rows_until_zoom_or_replot(qtbot, monkeypatch, request):
+    import sys
+
+    from PyQt5.QtGui import QPixmapCache
+
+    from mf4_analyzer.app import _configure_pixmap_cache
+
+    previous = QPixmapCache.cacheLimit()
+    request.addfinalizer(lambda: QPixmapCache.setCacheLimit(previous))
+    with monkeypatch.context() as mp:
+        mp.setattr(sys, 'platform', 'win32')
+        _configure_pixmap_cache()
+    monkeypatch.setattr(tiles, '_WINDOWS', True)
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    # Match the bitmap footprint of an 856 x 692 viewport at DPR 2.
+    dpr = canvas.devicePixelRatioF()
+    canvas.resize(round(1712 / dpr), round(1384 / dpr))
+    canvas.show()
+    qtbot.waitUntil(lambda: not canvas._resize_settle_timer.isActive())
+    view = canvas._subplot_viewport
+    view.set_rows_choice(2)
+    x = np.linspace(0., 18., 1000)
+    colors = ('#0050ff', '#ff0000', '#008800')
+    rows = [(str(i), True, x, np.sin(4 * np.pi * x + i), color, 'V', 'f0')
+            for i, color in enumerate(colors)]
+    draw = tiles.draw_tiled_path
+    hits = set()
+
+    def observe(painter, x, y, pen):
+        result = draw(painter, x, y, pen)
+        if result:
+            hits.add(pen.color().name())
+        return result
+
+    monkeypatch.setattr(tiles, 'draw_tiled_path', observe)
+
+    def warm():
+        assert view.bar.maximum() > 0
+        view.bar.setValue(view.bar.maximum() // 2)
+        qtbot.waitUntil(lambda: canvas._quality.aa_on)
+        canvas._glw.viewport().repaint()
+        assert hits == set(colors)
+        hits.clear()
+
+    canvas.plot_channels(rows, mode='subplot')
+    warm()
+    curves = [line.plot_data_item.curve for _, line in canvas._channel_lines.values()]
+    # Two complete rows fit, so three curves intersect the viewport mid-scroll.
+    for pos in (0, view.bar.maximum(), view.bar.maximum() // 2):
+        view.bar.setValue(pos)
+        canvas._glw.viewport().repaint()
+        assert all(curve.cacheMode() == QGraphicsItem.DeviceCoordinateCache for curve in curves)
+        assert not hits
+
+    canvas.axes_list[0].view_box.setXRange(1, 16, padding=0)
+    assert all(curve.cacheMode() == QGraphicsItem.NoCache for curve in curves)
+    warm()
+    canvas.plot_channels(rows, mode='subplot')
+    warm()
+
+
 def test_unsupported_curve_states_delegate_once(qtbot, monkeypatch):
     from types import SimpleNamespace
 
@@ -330,3 +392,37 @@ def test_real_section_return_accelerates_the_refreshed_envelope(qtbot, tmp_path,
         assert window.chart_stack.current_mode() == 'time'
     finally:
         window._project_dirty.mark_saved()
+
+
+@pytest.mark.parametrize("dpr, expected_cache", [
+    (1., QGraphicsItem.DeviceCoordinateCache),
+    (1.5, QGraphicsItem.NoCache),
+    (2., QGraphicsItem.DeviceCoordinateCache),
+])
+def test_windows_scroll_preserves_high_ink_strokes(qtbot, monkeypatch, dpr, expected_cache):
+    from mf4_analyzer.ui.pg_canvas import quality
+
+    monkeypatch.setattr(quality, "_WINDOWS", True)
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    canvas.resize(856, 692)
+    canvas.show()
+    qtbot.waitUntil(lambda: not canvas._resize_settle_timer.isActive())
+    monkeypatch.setattr(canvas._glw, "devicePixelRatioF", lambda: dpr)
+    t = np.linspace(0, 1, 301)
+    y = np.sin(80 * np.pi * t) / dpr
+    rows = [("signal", True, t, y, "#1267da", "Nm", str(i)) for i in range(8)]
+    canvas.plot_channels(rows, mode="subplot")
+    for handle in canvas.axes_list:
+        handle.set_ylim(-1, 1)
+    view = canvas._subplot_viewport
+    view.set_rows_choice(1)
+    curves = canvas._quality._collect_curve_items()
+    canvas.try_enable_idle_quality()
+    assert not canvas._quality.aa_on
+    assert not canvas._quality.ink_allowed
+    assert curves and all(c.cacheMode() == expected_cache for c in curves)
+    view.bar.setValue(145)
+    assert all(not c.opts["antialias"] for c in curves)
+    canvas.axes_list[0].view_box.setXRange(.2, .7, padding=0)
+    assert all(c.cacheMode() == QGraphicsItem.NoCache for c in curves)

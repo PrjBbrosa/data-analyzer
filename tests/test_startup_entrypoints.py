@@ -1,7 +1,9 @@
 """Entrypoint probes for startup timing without disturbing hidden children."""
 from __future__ import annotations
 
+import os
 import runpy
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -11,6 +13,33 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "MF4 Data Analyzer V1.py"
+
+
+def test_pixmap_cache_floor_is_windows_only_and_preserves_larger_limits():
+    # Keep Qt's process-wide cache and the simulated platform out of pytest.
+    script = """
+from types import SimpleNamespace
+from PyQt5.QtGui import QPixmapCache
+from PyQt5.QtWidgets import QApplication
+
+application = QApplication([])
+QPixmapCache.setCacheLimit(8192)
+from mf4_analyzer import app
+assert QPixmapCache.cacheLimit() == 8192
+app.sys = SimpleNamespace(platform='darwin')
+app._configure_pixmap_cache()
+assert QPixmapCache.cacheLimit() == 8192
+app.sys = SimpleNamespace(platform='win32')
+for initial, expected in [(8192, 32768), (32768, 32768), (65536, 65536)]:
+    QPixmapCache.setCacheLimit(initial)
+    app._configure_pixmap_cache()
+    app._configure_pixmap_cache()
+    assert QPixmapCache.cacheLimit() == expected
+"""
+    subprocess.run(
+        [sys.executable, "-c", script], cwd=ROOT, check=True, timeout=30,
+        env={**os.environ, "QT_QPA_PLATFORM": "offscreen"},
+    )
 
 
 def test_launcher_marks_python_entry_before_importing_app(monkeypatch):
@@ -137,6 +166,7 @@ def test_app_module_main_marks_python_entry_when_launched_directly(monkeypatch):
     )
     monkeypatch.setattr(app_mod, "setup_logging", lambda: calls.append("log"))
     monkeypatch.setattr(app_mod, "_configure_high_dpi", lambda: None)
+    monkeypatch.setattr(app_mod, "_configure_pixmap_cache", lambda: calls.append("cache"))
 
     fake_timing = ModuleType("mf4_analyzer.startup_timing")
 
@@ -273,6 +303,7 @@ def test_app_module_main_marks_python_entry_when_launched_directly(monkeypatch):
     assert "mark:qapplication_ready" in calls
     assert "mark:mainwindow_constructed" in calls
     assert "MainWindow" in calls
+    assert calls.index("QApplication") < calls.index("cache") < calls.index("MainWindow")
     assert calls.index("mark:python_entry") < calls.index("MainWindow")
     assert calls.index("mark:mainwindow_constructed") < calls.index("show")
     assert calls.index("arm") < calls.index("show")

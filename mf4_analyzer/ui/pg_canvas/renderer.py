@@ -441,12 +441,15 @@ class Renderer(_CanvasBackref):
         cap = max(_SUBPLOT_DENSE_MIN_BUCKETS, cap)
         return max(1, min(pw, cap))
 
-    def _refresh_visible_data(self, *, xlim_override=None, interactive=False):
+    def _refresh_visible_data(self, *, xlim_override=None, interactive=False,
+                              subplot_layout=False):
         """Bind one envelope window without mutating the owning ViewBox.
 
         ``xlim_override`` is a display-buffer window used only by envelope
         generation, range keys, and the refresh signature.  ``interactive``
         selects the RenderProfile's coarse budget and skips settled tail work.
+        A committed subplot layout invalidates height-dependent ink without
+        changing the X range. Its caller owns the discrete quality settle.
         The returned tuple (also stored as ``_display_x_coverage`` on the
         canvas) is the conservative intersection of actual finite X extents
         successfully bound into all visible PlotDataItems.
@@ -667,7 +670,8 @@ class Renderer(_CanvasBackref):
                 range_key = range_key + (("sample_points", bool(point_mode)),)
             cached_coverage = coverage_by_channel.get(ck)
             if (
-                self._last_range_key.get(ck) == range_key
+                not subplot_layout
+                and self._last_range_key.get(ck) == range_key
                 and cached_coverage is not None
             ):
                 # Cache hit: preserve the ink state recorded for this line at
@@ -871,7 +875,7 @@ class Renderer(_CanvasBackref):
         if not updated_any and signature == self._last_refresh_signature:
             return display_coverage
         self._last_refresh_signature = signature
-        if interactive:
+        if interactive or subplot_layout:
             return display_coverage
         self._tick_density_controller._apply_target_x_ticks_to_all_axes()
         self._emit_xrange_changed()

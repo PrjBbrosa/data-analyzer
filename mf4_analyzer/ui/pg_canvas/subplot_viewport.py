@@ -79,6 +79,7 @@ class _RowsPreview(NamedTuple):
     choice: str | int
     anchor: RowAnchor | None
     scroll: int
+    original_height: float
 
 
 class TimeGraphicsLayout(_WheelDeltaGraphicsLayoutWidget):
@@ -290,7 +291,8 @@ class SubplotViewport(_CanvasBackref):
             return
         self._idle.stop()
         if self._preview is None:
-            self._preview = _RowsPreview(choice, self.anchor(), self.bar.value())
+            self._begin_subplot_preview()
+            self._preview = _RowsPreview(choice, self.anchor(), self.bar.value(), self.row_height)
         else:
             self._preview = self._preview._replace(choice=choice)
         self._layout_rows()
@@ -306,21 +308,29 @@ class SubplotViewport(_CanvasBackref):
                 self._annotations.fit_preview_labels(visible_only=False)
             finally:
                 self._preview = None
+                self.schedule_idle_quality()
 
     def set_rows_choice(self, choice):
         if self.rows_choice == choice:
             self.end_preview()
             return
-        already_shown = self._preview is not None and self._preview.choice == choice
-        if self._preview is not None:
+        preview = self._preview
+        already_shown = preview is not None and preview.choice == choice
+        old_height = self.row_height
+        if preview is not None:
+            old_height = preview.original_height
             if not already_shown:
-                self._offset_anchor = self._preview.anchor
+                self._offset_anchor = preview.anchor
             self._preview = None
         self.rows_choice = choice
         if self.enabled and self.rows:
             self._idle.stop()
             if not already_shown:
                 self._layout_rows()
+            if self.row_height != old_height:
+                self._settle_subplot_rows()
+            elif preview is not None:
+                self.schedule_idle_quality()
             self._annotations.settle_labels()
             self.subplot_anchor_changed.emit(self.anchor())
             if self.isVisible():

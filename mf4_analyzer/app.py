@@ -67,6 +67,20 @@ def _configure_high_dpi():
     configure_high_dpi()
 
 
+def _configure_pixmap_cache() -> None:
+    """Keep Windows high-DPI subplot bitmaps reusable across scrolls."""
+    if sys.platform != "win32":
+        return
+    from PyQt5.QtGui import QPixmapCache
+
+    # At 2x a single tall curve can use ~3.5 MiB. The default 10 MiB
+    # evicts visible curves mid-scroll. This is a shared limit, not a
+    # reservation per canvas. Never lower a larger host-provided limit.
+    minimum_kib = 32 * 1024
+    if QPixmapCache.cacheLimit() < minimum_kib:
+        QPixmapCache.setCacheLimit(minimum_kib)
+
+
 def resolve_install_root() -> Path:
     """Directory that owns the EXE / source checkout, not ``sys._MEIPASS``."""
 
@@ -382,6 +396,7 @@ def main():
         setup_chinese_font()
         app = QApplication(sys.argv)
         qapp_ready = True
+        _configure_pixmap_cache()
         # Keep the controller reachable for the QApplication lifetime.
         app._tracelab_startup_feedback = feedback
         install_qt_message_handler()

@@ -2754,6 +2754,46 @@ class TimeDomainCanvasPG(QWidget):
                 self._refresh_visible_data()
                 return
 
+    def _resolve_subplot_auto_y(self):
+        # ViewBox normally applies height-dependent auto-Y padding on paint,
+        # which would leave this decision one frame behind the new layout.
+        for handle in self.axes_list:
+            if handle.is_autorange("y"):
+                handle.view_box.updateAutoRange()
+
+    def _begin_subplot_preview(self):
+        # Finish work already queued for the committed geometry. Otherwise a
+        # pending zoom can store preview-sized ink even after Escape.
+        if self._resize_settle_timer.isActive():
+            self._on_resize_settled()
+        elif self._refresh_pending:
+            self._resolve_subplot_auto_y()
+            self._flush_pending_export_refresh()
+        if self._dense_raster.timer.isActive():
+            self._dense_raster.flush_pending(self._interaction_generation)
+        self.disable_interactive_quality()
+
+    def _settle_subplot_rows(self):
+        """Re-evaluate the committed row geometry without moving either axis."""
+        if not self._channel_lines or self._primary_xaxis_ax is None:
+            return
+        self.disable_interactive_quality()
+        self._resolve_subplot_auto_y()
+        # A first bind has no recorded ink. The AA gate measures its live
+        # curves directly. Previously refreshed curves need their PRE-cap ink
+        # and raster admission recomputed even when X, Y and width are fixed.
+        if self._refresh_pending:
+            self._last_range_key.clear()
+            self._flush_pending_export_refresh()
+        elif self._line_ink_state:
+            self._renderer._refresh_visible_data(
+                xlim_override=self._buffered_xlim(self._primary_xaxis_ax.get_xlim()),
+                subplot_layout=True,
+            )
+        elif self._dense_raster.has_dense_candidates():
+            self._dense_raster.schedule_rebuild("subplot-rows", delay_ms=0)
+        self._quality.settle_after_discrete_render()
+
     def settle_view_restore(self):
         """Close a View-restore transaction on the FINAL geometry.
 

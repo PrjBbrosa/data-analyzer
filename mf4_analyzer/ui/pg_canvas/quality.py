@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import logging
+import sys
 from time import perf_counter
 
 from PyQt5.QtCore import QTimer
@@ -26,6 +27,7 @@ from .ticks_math import _quantize_range_key
 
 
 logger = logging.getLogger(__name__)
+_WINDOWS = sys.platform == "win32"
 
 
 # ---------------------------------------------------------------------------
@@ -273,6 +275,7 @@ class QualityManager(_CanvasBackref):
         "aa_epoch_frames",
         "aa_frame_ema",
         "aa_on",
+        "_plain_scroll_cache",
         "backstop_timer",
         "discrete_timer",
         "latch",
@@ -309,6 +312,7 @@ class QualityManager(_CanvasBackref):
     def __init__(self, canvas):
         super().__init__(canvas)
         self.aa_on = False
+        self._plain_scroll_cache = False
         self.timer = QTimer(canvas)
         self.timer.setSingleShot(True)
         self.timer.setInterval(150)
@@ -436,6 +440,7 @@ class QualityManager(_CanvasBackref):
         except Exception:
             pass
         self.aa_on = False
+        self._plain_scroll_cache = False
         self._discrete_quality_deferred = False
         self.density_allowed = False
         # Rebuild changes the curve set / point counts, so the next decision
@@ -847,6 +852,11 @@ class QualityManager(_CanvasBackref):
             return
         self.disable_interactive_quality()
 
+    def _drop_plain_scroll_cache(self):
+        if self._plain_scroll_cache:
+            self._set_curves_cache_mode(QGraphicsItem.NoCache)
+            self._plain_scroll_cache = False
+
     def disable_interactive_quality(self):
         """Force the interactive path back to AA-off and cancel idle upgrade."""
         self._discrete_quality_deferred = False
@@ -866,6 +876,7 @@ class QualityManager(_CanvasBackref):
         except Exception:
             pass
         if not self.aa_on:
+            self._drop_plain_scroll_cache()
             # Hot path: after the first pan/zoom tick AA is already off and
             # the idle timer is stopped. quality_status() walks the scene, so
             # rebuild it only when cancelling a pending idle upgrade changed
@@ -1005,10 +1016,25 @@ class QualityManager(_CanvasBackref):
                 # for the user to touch this canvas again. Keep polling
                 # instead of giving up.
                 self.schedule_idle_quality()
+            elif (
+                _WINDOWS and self.ink_seeded and not self.ink_allowed
+                and not self._plain_scroll_cache and not self._overlay_mode
+                # Fractional device offsets can move aliased strokes by a pixel.
+                and self._glw.devicePixelRatioF() in (1., 2.)
+                and self._subplot_viewport.host_rect() is not None
+                and not self._dense_raster.has_dense_candidates()
+                and self._frame_native_ink_total() > _INK_AA_OFF
+            ):
+                # Tall rows can exceed the AA ceiling even though scrolling
+                # only translates them. Reuse the settled, unmodified stroke
+                # until the next interaction or quality transition.
+                self._set_curves_cache_mode(QGraphicsItem.DeviceCoordinateCache)
+                self._plain_scroll_cache = True
             return
         if self.aa_on:
             self._emit_quality_status_changed()
             return
+        self._drop_plain_scroll_cache()
         if self._set_curves_antialias(True) > 0:
             # Fix D (RECALIBRATED, subplot-only): DeviceCoordinateCache blits
             # the cached device-coordinate bitmap on subsequent hover /

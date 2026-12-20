@@ -428,6 +428,91 @@ def test_rows_cancel_preserves_exact_scroll_gap_across_multiple_previews(canvas)
     assert canvas._glw.sceneRect().top() == gap
 
 
+@pytest.mark.parametrize("preview", [False, True])
+@pytest.mark.parametrize("cached", [False, True])
+def test_rows_commit_rechecks_ink_once_at_final_height(canvas, monkeypatch, preview, cached):
+    from PyQt5.QtTest import QSignalSpy
+
+    # Identical X and manual Y before/after. Only row height changes the
+    # measured ink. Keep each curve well below the individual raster gate.
+    t = np.linspace(0, 1, 301)
+    y = np.sin(80 * np.pi * t) / canvas.devicePixelRatioF()
+    rows = [("signal", True, t, y, "#1267da", "Nm", str(i)) for i in range(8)]
+    canvas.plot_channels(rows, mode="subplot")
+    for handle in canvas.axes_list:
+        handle.set_ylim(-1, 1)
+    if cached:
+        canvas._flush_pending_refresh()
+    quality = canvas._quality
+    quality.try_enable_idle_quality()
+    assert quality.aa_on
+    assert quality._frame_native_ink_total() < 200_000
+    view = canvas._subplot_viewport
+    changed = QSignalSpy(canvas.visible_range_changed)
+    decisions = []
+    settle = quality.settle_after_discrete_render
+
+    def record(self):
+        decisions.append(quality._frame_native_ink_total())
+        settle()
+
+    monkeypatch.setattr(type(quality), "settle_after_discrete_render", record)
+    if preview:
+        view.preview_rows(1)
+        view.end_preview()
+        view.preview_rows(1)
+        assert not decisions
+    view.set_rows_choice(1)
+    assert not quality.aa_on
+    assert len(decisions) == 1 and decisions[0] > 300_000
+    view.bar.setValue(100)
+    assert len(decisions) == 1
+    view.set_rows_choice("auto")
+    assert len(decisions) == 2 and decisions[1] < 200_000
+    quality.try_enable_idle_quality()
+    assert quality.aa_on
+    assert not changed
+
+
+def test_rows_commit_measures_ink_after_auto_y_padding(canvas, qapp):
+    canvas.plot_channels([row(str(i)) for i in range(8)], mode="subplot")
+    qapp.processEvents()
+    canvas._flush_pending_refresh()
+    canvas._subplot_viewport.set_rows_choice(2)
+    qapp.processEvents()
+    for ck, _, (axis, line) in canvas._channel_lines.composite_items():
+        measured = canvas._quality._line_ink_now(axis, line.plot_data_item)
+        assert canvas._line_ink_state[ck][0] == pytest.approx(measured, rel=.005)
+
+
+def test_rows_preview_does_not_commit_queued_zoom_at_temporary_height(canvas, qtbot):
+    from PyQt5.QtTest import QSignalSpy
+
+    canvas.plot_channels([row(str(i)) for i in range(8)], mode="subplot")
+    view = canvas._subplot_viewport
+    changed = QSignalSpy(canvas.visible_range_changed)
+    canvas.axes_list[0].set_xlim(.2, 1.6)
+    assert canvas._refresh_pending
+    view.preview_rows(1)
+    qtbot.waitUntil(lambda: not canvas._refresh_pending)
+    assert len(changed) == 1
+    view.end_preview()
+    qtbot.waitUntil(lambda: not canvas.section_quality_pending())
+    assert len(changed) == 1
+    for ck, _, (axis, line) in canvas._channel_lines.composite_items():
+        measured = canvas._quality._line_ink_now(axis, line.plot_data_item)
+        assert canvas._line_ink_state[ck][0] == pytest.approx(measured, rel=.005)
+
+
+def test_rows_preview_then_commit_another_option_at_original_height(canvas):
+    canvas.plot_channels([row(str(i)) for i in range(8)], mode="subplot")
+    view = canvas._subplot_viewport
+    _, automatic, _ = view.rows_info()
+    view.preview_rows(1)
+    view.set_rows_choice(automatic)
+    assert canvas.section_quality_pending()
+
+
 def test_rows_dense_preview_skips_idle_placement_until_confirm(canvas, monkeypatch):
     from mf4_analyzer.ui.pg_canvas import annotations
 
