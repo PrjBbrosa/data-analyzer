@@ -141,6 +141,28 @@ class FrfMinorTickAxisItem(BorderAlignedAxisItem):
             [(float(value), "") for value in self._frf_minor_tick_values],
         ])
 
+
+def _fit_vertical_tick_labels(labels):
+    """Reserve the two ends first, then fit interior text between them."""
+    if len(labels) < 2:
+        return labels
+    # AxisItem measures the active font and shrinks the text rect to 80%
+    # of its height. Leave a little breathing room after edge clamping.
+    gap = 2.0
+    ordered = sorted(labels, key=lambda spec: spec[0].center().y())
+    first, last = ordered[0], ordered[-1]
+    if last[0].top() < first[0].bottom() + gap:
+        return [ordered[len(ordered) // 2]]
+    kept = [first]
+    for spec in ordered[1:-1]:
+        rect = spec[0]
+        if (rect.top() >= kept[-1][0].bottom() + gap
+                and rect.bottom() + gap <= last[0].top()):
+            kept.append(spec)
+    kept.append(last)
+    return labels if len(kept) == len(labels) else kept
+
+
 class GridLabelSlackAxisItem(BorderAlignedAxisItem):
     """Vertical ``AxisItem`` that keeps its tick-label slack when a grid is on.
 
@@ -238,7 +260,9 @@ class GridLabelSlackAxisItem(BorderAlignedAxisItem):
                 elif rect.bottom() > bottom:
                     rect = rect.translated(0.0, bottom - rect.bottom())
             clamped.append((rect, flags, text))
-        return axis_spec, tick_specs, clamped
+        # Pulling edge text inward can put it on top of the next label
+        # in a short row. Keep the ticks/grid intact even when text must go.
+        return axis_spec, tick_specs, _fit_vertical_tick_labels(clamped)
 
     def boundingRect(self):
         rect = super().boundingRect()

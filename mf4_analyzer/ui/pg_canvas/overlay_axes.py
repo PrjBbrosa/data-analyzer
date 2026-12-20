@@ -42,7 +42,7 @@ from .render_profile import (
 )
 from .ticks_math import (
     _adjacent_nice_step,
-    _fmt_tick,
+    _y_grid_ticks,
     _frame_to_nice,
     _nice_per_div,
 )
@@ -72,31 +72,10 @@ def _pin_overlay_ticks(handle, bottom, top, divisions):
     axis = handle.y_axis_item() if hasattr(handle, "y_axis_item") else None
     if axis is None:
         return
-    span = top - bottom
-    if not (math.isfinite(span) and span > 0):
-        return
-    step = span / divisions
     log_y = hasattr(handle, "get_yscale") and handle.get_yscale() == "log"
-    # Neighbouring engineering values on a log grid differ by a constant
-    # fraction. expm1 keeps that fraction for small steps.
-    relative_step = -math.expm1(-step * math.log(10.0)) if log_y else None
-    ticks = []
-    interior = [bottom + span * (k / divisions) for k in range(1, divisions)]
-    for value in (bottom, *interior, top):
-        if relative_step is not None:
-            try:
-                engineering = 10.0 ** value
-            except OverflowError:
-                engineering = math.inf
-            if 0 < engineering < math.inf:
-                spacing = max(math.ulp(engineering), engineering * relative_step)
-                label = _fmt_tick(engineering, spacing)
-            else:
-                # A zoom can extend beyond representable positive floats.
-                label = f"10^({_fmt_tick(value, step)})"
-        else:
-            label = _fmt_tick(value, step)
-        ticks.append((value, label))
+    ticks = _y_grid_ticks(bottom, top, divisions, log_y=log_y)
+    if not ticks:
+        return
     axis.setStyle(maxTickLevel=0)
     axis.setTicks([ticks, []])
 

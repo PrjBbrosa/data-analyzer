@@ -79,6 +79,58 @@ def _label_rects(axis, painted):
     return {text: rect for rect, _flags, text in specs[2]}
 
 
+def test_fft_preview_resizes_without_stacked_y_labels(qapp, painted, qtbot):
+    """A divider drag must update the already pinned left and right axes."""
+    import numpy as np
+    from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
+
+    canvas = PgLineCanvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(760, 480)
+    _settle(qapp, canvas)
+    canvas.set_tick_density(10, 6)
+    t = np.linspace(0, 1, 1000)
+    canvas.plot_time_preview([
+        dict(label="a", color="#009060", time=t, signal=np.sin(20 * t)),
+        dict(label="b", color="#2563eb", time=t, signal=50 * np.cos(20 * t)),
+    ])
+    _settle(qapp, canvas)
+    pairs = canvas._time_axis_pairs()
+    assert len(pairs) == 2
+    ranges = [tuple(vb.viewRange()[1]) for vb, _axis in pairs]
+    counts = []
+    for height in (95, 70, 170):
+        canvas._on_split_drag_started()
+        canvas._on_split_drag_delta(height - canvas._bottom_split_h)
+        canvas._on_split_drag_finished()
+        _settle(qapp, canvas)
+        n = canvas._effective_time_divisions()
+        axis_counts = []
+        for (vb, axis), window in zip(pairs, ranges):
+            labels = sorted(painted(axis)[2], key=lambda spec: spec[0].top())
+            axis_counts.append(len(labels))
+            assert labels
+            for (prev, _, a), (curr, _, b) in zip(labels, labels[1:]):
+                assert curr.top() >= prev.bottom() + 1, (height, a, b, prev, curr)
+            if height != 70:
+                assert len(labels) >= 2
+            assert tuple(vb.viewRange()[1]) == window
+            ticks = axis._tickLevels[0]
+            assert [v for v, _ in ticks] == pytest.approx(np.linspace(*window, n + 1))
+            step = (window[1] - window[0]) / n
+            for value, label in ticks:
+                assert float(label) == pytest.approx(value, abs=0.01 * step)
+        assert len(canvas._time_grid_lines) == n - 1
+        counts.append(axis_counts)
+    assert all(short < tall for short, tall in zip(counts[0], counts[-1]))
+
+    preview = canvas._plot_time.vb
+    preview.setYRange(-0.47, 0.81, padding=0)
+    canvas.set_tick_density(10, 5)
+    _settle(qapp, canvas)
+    assert preview.viewRange()[1] == pytest.approx((-0.47, 0.81))
+
+
 def _stacked_time_domain_canvas(qapp):
     from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 

@@ -394,6 +394,7 @@ lesson by default.
 | [WWT 游标和固定读数按可见曲线的 X 记录取单位](wwt-visible-x-cursor-context.md) | 调整 WWT 绑定、曲线显隐、子图行组装或游标取值时。 | See lesson |
 | [FFT 预览取点与复位跟随底图当前绑定](fft-preview-bound-samples.md) | 调整 FFT 预览换源、Home、命中、标注恢复或包络绘制时。 | See lesson |
 | [MF4 批读须核对分片实际覆盖范围](mf4-select-check-fragment-coverage.md) | 变更 MDF.select、分片读取、批读回退或复核 asammdf 新版本时。 | See lesson |
+| [频谱预览缩放后按最终文字位置检查 Y 轴重叠](fft-preview-y-tick-resize.md) | 调整频谱预览分隔条、共享 Y 轴刻度或端点文字位置。 | See lesson |
 | [曲线标注要按实际鼠标路径和事件限流验证](curve-hover-real-mouse-path.md) | 调整悬停预览、单击与拖动判定、场景事件优先级时。 | See lesson |
 
 ## Selection Rules

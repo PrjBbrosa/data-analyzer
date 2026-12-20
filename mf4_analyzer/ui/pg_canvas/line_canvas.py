@@ -122,7 +122,7 @@ from .remarks import (
 from .overlay_intent import AnalysisRemarkStore, snapshot_frequency_cursor
 from .pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.view_overlay_state import normalize_cursor_placement
-from ._shared import show_major_grid_left_bottom_only
+from ._shared import GridLabelSlackAxisItem, show_major_grid_left_bottom_only
 from ._split_mixin import (
     _CollapsedRail,
     _SPLIT_ROW_SPACING,
@@ -134,6 +134,7 @@ from .ticks_math import (
     _fmt_tick,
     _frame_to_nice,
     _nice_per_div,
+    _y_grid_ticks,
     finite_non_degenerate_range,
 )
 from mf4_analyzer.ui.chart_defaults import DEFAULT_CHART_TICK_DENSITY
@@ -687,6 +688,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # fractional graticule immediately so an empty chart still has
         # horizontal lines (selection with no checked channels).
         self._repin_time_y_to_grid()
+        self._plot_time.vb.sigResized.connect(self._resize_time_y_grid)
         for _p in (self._plot_amp, self._plot_time):
             _p.vb.sigXRangeChanged.connect(self._refresh_bottom_x_ticks)
             _p.vb.sigResized.connect(self._refresh_bottom_x_ticks)
@@ -2792,7 +2794,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._time_divisions = max(3, min(20, y_n))
         # Density only changes division count / tick pin — keep the current Y
         # window (TimeDomain overlay: set_tick_density → _repin, not full reframe).
-        self._repin_time_y_to_grid()
+        self._project_time_y_grid(self._effective_time_divisions())
         self.layout_geometry_changed.emit()
 
     def set_user_appearances(self, appearances) -> None:
@@ -3377,7 +3379,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # modifier-aware subclass so aux gutters share the main preview's
         # synchronized Shift-wheel behavior instead of native single-axis zoom.
         aux_vb = _ModifierWheelViewBox(owner_canvas=self)
-        axis = pg.AxisItem('right')
+        axis = GridLabelSlackAxisItem('right')
         # Keep auto SI prefix OFF so a large-range right axis never renders
         # '1k'/'1m', which would clash with the left axis's _fmt_tick style
         # (mirrors _add_overlay_axis_handle in overlay_axes.py).
@@ -3532,9 +3534,27 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 height = 0.0
         if height <= 1.0:
             return requested
-        max_labels = max(4, int(height // _TIME_PREVIEW_MIN_TICK_LABEL_PX))
-        max_divs = max(3, max_labels - 1)
-        return max(3, min(requested, max_divs))
+        # Keep at least two divisions so a range spanning zero can still
+        # be framed on both sides. Very short axes may omit a label at paint.
+        max_divs = max(2, int(height // _TIME_PREVIEW_MIN_TICK_LABEL_PX) - 1)
+        return min(requested, max_divs)
+
+    def _resize_time_y_grid(self, *_args) -> None:
+        # The divider resizes the ViewBox even when the widget size is fixed.
+        # Ignore width-only layout passes and teardown between curve sets.
+        if not self._time_grid_lines:
+            return
+        n = self._effective_time_divisions()
+        if n != len(self._time_grid_lines) + 1:
+            self._project_time_y_grid(n)
+
+    def _project_time_y_grid(self, n: int) -> None:
+        """Resize/density changes must never expand a manually zoomed window."""
+        for vb, axis in self._time_axis_pairs():
+            ticks = _y_grid_ticks(*vb.viewRange()[1], n, log_y=axis.logMode)
+            if ticks:
+                axis.setTicks([ticks, []])
+        self._build_time_y_grid(n)
 
     def _time_axis_triples(self):
         """(vb, axis, curve) for main left + every aux right overlay axis."""
@@ -3685,8 +3705,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
         Used for new data / view-all / explicit reset — the TimeDomain analogue
         of fitting to the full signal then pinning the overlay graticule.
-        Density changes and Y-adapt must NOT call this; they use
-        ``_repin_time_y_to_grid`` so the current window survives.
+        Density and geometry changes project the unchanged window. Y-adapt
+        repins the fitted window instead of returning to full curve extents.
         """
         n = self._effective_time_divisions()
         triples = self._time_axis_triples()
@@ -3712,7 +3732,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def _repin_time_y_to_grid(self) -> None:
         """Repin ticks/graticule from each axis's **current** Y range.
 
-        Mirrors ``OverlayAxisManager._repin_overlay_channel_ticks``: keep the
+        Like a time-domain overlay with ``reframe=True``, keep the
         live window when it already sits on a nice per-division; otherwise
         expand slightly via ``_frame_to_nice`` without rebuilding from full
         curve extents.

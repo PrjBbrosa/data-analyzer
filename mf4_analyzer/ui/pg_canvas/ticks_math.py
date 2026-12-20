@@ -10,6 +10,7 @@ pyqtgraph canvas and remains defined below.
 
 from __future__ import annotations
 
+import math
 from typing import Tuple
 
 from mf4_analyzer.ui_kit.ticks_math import (  # noqa: F401 re-export
@@ -24,6 +25,35 @@ from mf4_analyzer.ui_kit.ticks_math import (  # noqa: F401 re-export
     pad_y_extent,
     ranges_overlap,
 )
+
+
+def _y_grid_ticks(bottom, top, divisions, *, log_y):
+    """Project the shared overlay grid onto a live Y range without reframing."""
+    span = top - bottom
+    if not (math.isfinite(span) and span > 0):
+        return []
+    step = span / divisions
+    # Neighbouring engineering values on a log grid differ by a constant
+    # fraction. expm1 keeps that fraction for small steps.
+    relative_step = -math.expm1(-step * math.log(10.0)) if log_y else None
+    ticks = []
+    interior = [bottom + span * (k / divisions) for k in range(1, divisions)]
+    for value in (bottom, *interior, top):
+        if relative_step is not None:
+            try:
+                engineering = 10.0 ** value
+            except OverflowError:
+                engineering = math.inf
+            if 0 < engineering < math.inf:
+                spacing = max(math.ulp(engineering), engineering * relative_step)
+                label = _fmt_tick(engineering, spacing)
+            else:
+                # A zoom can extend beyond representable positive floats.
+                label = f"10^({_fmt_tick(value, step)})"
+        else:
+            label = _fmt_tick(value, step)
+        ticks.append((value, label))
+    return ticks
 
 
 def _quantize_range_key(
