@@ -666,6 +666,8 @@ class FFTMixin:
         single-signal UX + tests are unchanged. Captured-but-unfetchable
         sources are summarized as skipped instead.
         """
+        if not self.inspector.fft_ctx.commit_overlap_for_compute():
+            return
         if not self._offer_analysis_time_range_before_compute('fft'):
             return
         self._capture_active_analysis_view('fft')

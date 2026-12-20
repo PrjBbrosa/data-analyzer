@@ -209,7 +209,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             ),
             QuickRow(
                 "频谱",
-                sub="看频率成分有多少（频谱、可平均）",
+                sub="看信号的频率成分。线性平均和峰值保持的重叠率填 0 到 95 的整数百分比。输入无效时保留原文，按 Esc 恢复上次有效值，修正后可计算。",
                 accent=_MODE_FFT,
             ),
             QuickRow(

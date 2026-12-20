@@ -6,7 +6,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from numbers import Integral
 
-from PyQt5.QtCore import QSignalBlocker, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QSignalBlocker, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QValidator
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -56,6 +57,63 @@ from .presets import PresetBar
 
 
 _PRESERVE_CANDIDATE_SELECTION = object()
+
+
+class _AverageOverlapSpinBox(QSpinBox):
+    """Only a validated commit may change the segment overlap."""
+
+    invalid_draft = pyqtSignal(bool)
+
+    def __init__(self):
+        super().__init__()
+        self.setKeyboardTracking(False)
+        self.setRange(0, 95)
+        self.setValue(50)
+        self.setSuffix(" %")
+        self.lineEdit().textChanged.connect(self._check_draft)
+
+    def _check_draft(self):
+        self.invalid_draft.emit(not self.hasAcceptableInput())
+
+    def setValue(self, value):
+        # Qt blocks line-edit signals during preset/View projection and Esc.
+        super().setValue(value)
+        self._check_draft()
+
+    def stepBy(self, steps):
+        if self.hasAcceptableInput():
+            super().stepBy(steps)
+
+    def validate(self, text, pos):
+        # Invalid makes Qt drop just the offending key (99 becomes 9).
+        state, text, pos = super().validate(text, pos)
+        if state == QValidator.Invalid:
+            state = QValidator.Intermediate
+        return state, text, pos
+
+    def event(self, event):
+        if event.type() == QEvent.ShortcutOverride and event.key() == Qt.Key_Escape:
+            event.accept()
+            return True
+        if (event.type() in (QEvent.FocusOut, QEvent.Hide, QEvent.Show)
+                and not self.hasAcceptableInput()):
+            # Qt corrects intermediate text on blur and when a section folds.
+            # Keep Qt's normal focus handling but restore the uncommitted text.
+            draft = self.text()
+            handled = super().event(event)
+            self.lineEdit().setText(draft)
+            return handled
+        return super().event(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.setValue(self.value())
+            event.accept()
+            return
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and not self.hasAcceptableInput():
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 @dataclass(frozen=True)
@@ -206,10 +264,7 @@ class FFTContextual(QWidget):
             _fit_field(self.combo_avg_mode, max_width=_SHORT_FIELD_MAX_WIDTH),
         )
 
-        self.spin_avg_overlap = _no_buttons(QSpinBox())
-        self.spin_avg_overlap.setRange(0, 95)
-        self.spin_avg_overlap.setValue(50)
-        self.spin_avg_overlap.setSuffix(" %")
+        self.spin_avg_overlap = _no_buttons(_AverageOverlapSpinBox())
         self.spin_avg_overlap.setEnabled(False)
         self.spin_avg_overlap.setToolTip("仅在平均/峰值保持模式下生效")
         fl.addRow(
@@ -259,6 +314,11 @@ class FFTContextual(QWidget):
         )
         self._fft_section.set_body(g)
         params_lay.addWidget(self._fft_section)
+        self._overlap_error = QLabel("重叠率请输入 0–95 的整数", params_card)
+        self._overlap_error.setWordWrap(True)
+        self._overlap_error.hide()
+        params_lay.addWidget(self._overlap_error)
+        self.spin_avg_overlap.invalid_draft.connect(self._overlap_error.setVisible)
 
         axis_g = _make_axis_settings_group(
             self,
@@ -328,7 +388,7 @@ class FFTContextual(QWidget):
         # five fields share the same field-column width and right edge.
         _enforce_label_widths(self, unify_columns=True)
 
-        self.btn_fft.clicked.connect(self.fft_requested)
+        self.btn_fft.clicked.connect(self._request_fft)
         self.chk_remark.toggled.connect(self.remark_toggled)
         self._connect_preset_param_signals()
         self._refresh_fft_summary()
@@ -356,7 +416,25 @@ class FFTContextual(QWidget):
         self._refresh_fft_summary()
 
     def _sync_avg_overlap_enabled(self, txt):
+        if txt == '单帧':
+            self.spin_avg_overlap.setValue(self.spin_avg_overlap.value())
         self.spin_avg_overlap.setEnabled(txt != '单帧')
+
+    def commit_overlap_for_compute(self):
+        if self.combo_avg_mode.currentText() == '单帧':
+            return True
+        spin = self.spin_avg_overlap
+        if not spin.hasAcceptableInput():
+            if not self._fft_section.is_expanded():
+                self._fft_section.set_expanded(True)
+            spin.setFocus()
+            return False
+        spin.interpretText()
+        return True
+
+    def _request_fft(self):
+        if self.commit_overlap_for_compute():
+            self.fft_requested.emit()
 
     def _restore_avg_overlap(self, stored):
         try:
