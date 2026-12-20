@@ -149,10 +149,11 @@ def test_native_precision_blocks_fft_dispatch_and_order_job(qtbot, monkeypatch):
     from tests.test_native_precision_routes import precision_file
     window = MainWindow()
     qtbot.addWidget(window)
+    window.toolbar._set_mode('fft')
     window.files['f'] = precision_file()
-    window._analysis_page('fft').ensure_ready()
     state = window.analysis_managers['fft'].get(window.analysis_managers['fft'].active)
     state.panes[0].sources = [('f', 'wide')]
+    window._apply_analysis_time_range('fft', state)
     monkeypatch.setattr(window, '_capture_active_analysis_view', lambda section: None)
     outcomes = []
     def feedback(outcome, **kwargs):

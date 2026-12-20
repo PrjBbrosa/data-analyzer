@@ -7,6 +7,7 @@ import pytest
 from PyQt5.QtWidgets import QMessageBox
 
 from mf4_analyzer.ui.main_window import MainWindow
+from tests._helpers.import_tasks import wait_for_imports
 
 
 def _emit_spin_text_edited(spin, text=None):
@@ -123,6 +124,26 @@ def _split_fft_panes(win, fid, *, pane1_source=None):
     page.set_focused_index(0)
     win._apply_analysis_time_range("fft", state)
     return state, page
+
+
+def test_imported_csv_fft_computes_without_range_prompt(qtbot, tmp_path):
+    path = tmp_path / "signal.csv"
+    t = np.arange(4096) / 1024.0
+    pd.DataFrame({"time": t, "sig": np.sin(2 * np.pi * 40 * t)}).to_csv(
+        path, index=False,
+    )
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win._load_one(str(path))
+    wait_for_imports(win)
+    fid, = win.files
+    _enter_fft(win, [fid])
+    _tick_fft_sources(win, [(fid, "sig")])
+
+    # The UI test guard rejects any unexpected modal confirmation.
+    win.inspector.fft_ctx.btn_fft.click()
+    assert win.canvas_fft._amp_curves
+    assert not win.inspector.top.range_enabled()
 
 
 def test_draft_is_local_when_unchecked_subset(qapp, qtbot):
