@@ -2340,12 +2340,9 @@ class AnalysisMixin:
             peer_id = comp.peer_of(section, host.view_id)
             peer = self._analysis_state_by_id(section, peer_id) if peer_id else None
             page = self._analysis_page(section)
-            if (peer is not None and comp.displayed(section) == (host.view_id, peer_id)
-                    and page.pane_count() == len(host.panes)
-                    and len(page.peer_cards()) == len(peer.panes)
-                    and all(comp.canvas_for(section, view.view_id, i) is card.canvas
-                            for view, cards in ((host, page._cards), (peer, page.peer_cards()))
-                            for i, card in enumerate(cards))):
+            if peer is not None and comp.matches_mounted(
+                section, host, peer, page.peek_cards(), page.peer_cards(),
+            ):
                 self._restore_remembered_comparison(section, host)
                 return
         # Reuse the view-switch pipeline against the already-active index so

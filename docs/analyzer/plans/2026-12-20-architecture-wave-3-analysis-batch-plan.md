@@ -1,29 +1,24 @@
 # 第三波实施计划 · 分析页面调度与批处理复评
 
-2026-12-20 · 二次复核修订版，暂缓 · 对应[总规格](../specs/2026-12-20-architecture-optimization-spec.md)阶段 E、F。复核[第一波](../plans/2026-12-20-architecture-wave-1-time-plot-plan.md)的时域与[第二波](../plans/2026-12-20-architecture-wave-2-import-project-plan.md)的会话边界。
+2026-12-20 · 基线 `a5ffd7ec` · [总规格](../specs/2026-12-20-architecture-optimization-spec.md)阶段 E、F · [前两波收尾](../verify/2026-12-20-architecture-waves-1-2-followup.md)
 
-**本波暂缓，当前内容是重新评估时的依据，不能直接开工。** _analysis_mixin.py、_frf_mixin.py、_order_mixin.py 和画质、热图复用逻辑刚由 `f3ff8e56` 改写，继续在同一处重构会让两次改动的缺陷混在一起。
+**本次已完成 E0、E1 的挂载判断、E2 的缓存测试和 F0 复评。** [执行记录](../verify/2026-12-20-architecture-wave-3.md)列出定向结果和 E4 观察缺口。E3 保留现状，F1 暂缓。下文未选场景供今后复评。
 
-同时满足以下条件才重新评估 E。
-
-1. 并排切换的未结项有结论，包括首次进入频谱的长绘制、Windows 访问冲突（0xC0000005）和 Full/Lite 实包对照。
-2. 第一波已完成观察，协作模块写入检查已在当前基线可运行。第二波若已开始，也要完成观察。
-3. 最近一段实际使用中，能举出至少一个因分析页职责混杂而难以定位或反复出现的缺陷。举不出时维持现状。
-4. 按当时代码重新核对第 2 节的入口、成员数量和行号，更新本计划并经用户确认。
-
-E 重启时只先做 E0 和 E1 的一个切片，通过后再决定是否继续。E2 的 _render_bound_analysis_panes 评审时只有 76 行，却使用窗口的 22 个成员，外提收益低，默认保留原处并只补测试。F0 可在 E 之外独立完成。F1 需要实际维护收益和独立执行安排，禁止与 E 在同一候选版本首次验证。
+- 前两波 R1–R5 已修复。实际使用观察仍未完成。R3 的延迟激活已有保护。用并排右侧存在未提交输入时切区再返回的场景，检查已挂载布局和必须重建布局的差异。收益以脱离主窗口复现错绑为准，无法缩小依赖则停止外提。
+- [首次 FFT 长绘制](../verify/2026-12-20-fft-preview-paint.md)已定位至预览行，Windows 11 VM 源码单帧由 975–1,226 ms 降至 183–342 ms。此前 Full/Lite 只覆盖收尾候选的切页，不能替代新版验收。[退出异常](../verify/2026-12-20-windows-time-return-paint.md#L50)的原因仍未确定。这些缺口保留在平台观察项，不扩大本次代码范围。
+- 三个 agent 并行做 E0 切换轨迹、E2 缓存反例、F0 导航和复评，分别只写各自测试或文档。协调者负责 E1、测试路由、集成和交接。E1 改动前先在原版冻结恢复路径，修改后重放同一轨迹。每项保留独立差异。只在稳定候选上集中运行受影响的边界和默认随机、往返组合。
 
 ## 1. 切片顺序
 
 | 单元 | 预期收益 | 回归风险 | 放行信号 |
 |---|---|---|---|
 | E0 记录操作轨迹 | 分辨切换、重绘、计算和结果提交 | 只看最终图，漏掉中途重复计算或旧画面 | 能按原 View 和请求追查动作 |
-| E1 窗格切换 | 将旧控件的提交和目标控件的恢复分开验证 | 焦点错绑、草稿丢失、信号重入 | 比较双方参数和工程往返一致 |
+| E1 已挂载比较的恢复判断 | 单测两侧的绑定是否完整 | 焦点错绑、草稿丢失、信号重入 | 比较双方参数和工程往返一致 |
 | E2 缓存与显示，只补测试 | 能独立判断某结果能否在某窗格显示 | 草稿借用缓存、旧图闪回、锁定条目泄漏 | 定向场景通过，显示过程无额外计算 |
-| E3 异步收尾 | 迟到、失败、取消行为可重放 | 结果串页、进度被清、状态复活 | 单任务与任务组分别验证终态 |
+| E3 暂缓，仅复核现有测试 | 迟到、失败、取消行为可重放 | 结果串页、进度被清、状态复活 | 单任务与任务组分别验证终态 |
 | E4 观察 | 验证连续切换和真实前台响应 | 离屏通过仍有可见回归 | 通过前台场景，平台证据单列 |
 | F0 目录与批处理复评 | 判断再拆分是否有独立收益 | 低价值迁移影响打包 | 给出做或暂缓的依据 |
-| F1 可选频响预检 | 独立重放预检失败，保持输出流程单一 | 提前写盘、错误续跑、重复报告 | 预检、事件、内容和取消对照全通过 |
+| F1 暂缓 | 独立重放预检失败，保持输出流程单一 | 提前写盘、错误续跑、重复报告 | 预检、事件、内容和取消对照全通过 |
 
 ## 2. E0 对照入口与状态归属
 
@@ -31,26 +26,30 @@ E 重启时只先做 E0 和 E1 的一个切片，通过后再决定是否继续�
 
 | 决策 | 当前需追踪的入口 | 保留的边界 |
 |---|---|---|
-| 切换到某分析页 | window.py 的 _on_mode_changed、_enter_fft_mode 和 _analysis_mixin.py 的 _on_analysis_view_switched | 分区进入、View 切换、同页焦点变化分别记录 |
+| 切换到某分析页 | window.py 的 _on_mode_changed → _mount_section → _apply_active_analysis_context，另有 _finish_fft_entry → _enter_fft_mode 和标签激活 _on_analysis_view_switched | 分区进入、View 切换、同页焦点变化分别记录 |
 | 提交及恢复 | _capture_active_analysis_view、analysis_comparison.py、analysis_context.py、ui/analysis_view_bridge.py | 旧编辑器验证归旧对象，目标参数、附属文件和活动窗格归目标对象 |
 | 结果显示 | _render_analysis_view_from_cache、_render_bound_analysis_panes、[analysis_result_state.py](../../../mf4_analyzer/ui/analysis_result_state.py) | 请求快照、已接受绑定、共享缓存和画面复用分开判定 |
 | 异步任务 | ui/analysis_jobs.py、ui/analysis_run_ledger.py、fft_time_coordinator.py、frf_coordinator.py | 调度、任务组及有效性核对仍各有责任方 |
 | 存储和失效 | _store_analysis_result、AnalysisPinBook、现有各区缓存、会话清理 | 单一路径写入、按原归属固定缓存、通知 UltraView |
 
-- [ ] 先选一个最小场景。两个不同来源的同名通道，各自建立 A、B 两个 View，设置不同范围、参考值、游标和窗格。再建立跨 View 比较，以及单 View 内部分屏。保留普通单栏对照。
-- [ ] 每次动作记录分区、实际 View 对象和 ID、窗格、来源、参数版本、请求身份、缓存键、结果绑定、显示目标、任务提交次数、状态栏和进度。将进程内对象映射为本次轨迹代号，不写入项目。
-- [ ] 记录同步返回与队列排空后的状态。用可控任务完成顺序触发旧请求，确认测试能发现错窗格、重复提交和任务泄漏。不要用固定等待掩盖竞争。
+基线按函数物理行和直接访问的不同 self 成员计。window.py 的 _on_mode_changed 在 2240（62 行、11 项），_mount_section 在 2303（70、17），_finish_fft_entry 在 2374。_analysis_mixin.py 的 _capture_active_analysis_view 在 1741（33、15），_on_analysis_view_switched 在 2204（97、19），_apply_active_analysis_context 在 2326（30、8），_render_bound_analysis_panes 在 4446（76、22）。
 
-## 3. E1 先处理切换，不移动计算
+- [x] E0 选择包含同名通道的两个不同来源，分别建立 View，右侧获得焦点后切出、返回。记录离开编辑器、目标对象和窗格、比较投影、完整恢复、任务提交与队列排空后的状态。通过打断一处绑定让两条路径可区分。沿用现有延迟激活、内部分屏及工程往返测试。轨迹只存在于测试进程。
+- [x] 核对 UltraView 跳转被打断、管理器直接激活与用户点标签的差异。FFT 延迟回调继续检查代次、目标对象和关闭状态。控件同步不能代替首帧可见。
 
-- [ ] 沿 [_analysis_mixin.py](../../../mf4_analyzer/ui/main_window/_analysis_mixin.py) 列出所有调用者对 render、apply_params、比较暂停和延迟呈现的要求。核对焦点先变化与管理器先激活两种顺序。禁止只依据当前活动下标定位旧编辑器。
-- [ ] 保留原入口。先把目标结构、参数、来源、时间范围、联动和焦点的应用提取为一次明确调用。优先复用 AnalysisContext 与 analysis_view_bridge。若需要协调多步且已有边界不合适，才新增同包 analysis_view_restore.py。只接收当次所需的对象、事实和回调，禁止持有整个窗口。
-- [ ] 按当前行为提交离开对象的有效输入，再调整窗格结构。结构变化时抑制反馈写回，目标来源与参数就绪后再投影。保留 _applying_analysis_view、dirty 恢复保护及 finally 清理。比较时区分主 View、对方 View 和各自窗格。
-- [ ] FFT 延迟恢复仍由原入口负责。不得把“面板参数已同步”当作“首帧已显示”。不新增定时器、重复连接、强制绘制或额外事件循环。先通过 S1、S2、S3 再评估是否需要补充 E2 的行为测试。
+## 3. E1 仅提取双侧挂载匹配判断
+
+- [x] 保留 _apply_active_analysis_context 的进入条件和两个恢复出口。由 AnalysisComparisonDisplay.matches_mounted 校验当前主从关系、两侧窗格数、每个位置绑定的实际画布。页面提供已存在的卡片，不创建控件，不向协作者传窗口，不缓存第二份映射。
+- [x] 主窗口验证匹配时跳过完整投影、丢失绑定后完整恢复。独立测试验证替换画布、错序、数量不一致或 Qt 对象失效时拒绝快速恢复。两条路径均不得提交计算或覆盖对方参数。
+- [x] 捕获、dirty 和信号保护、联动、目标投影、_restore_remembered_comparison、FFT 延迟呈现留在现有入口。禁止顺带改动调度、画质、计时、工程格式和缓存键。单独回退时一并恢复调用点与比较方法。
 
 ## 4. E2、E3 分开验证
 
 ### E2 只补缓存恢复和画面复用测试
+
+- [x] S4–S5 验证 FFT 副本的首次空态、显式接受缓存、逐一删除和清理。用两项故障注入确认测试能抓住借图和固定项泄漏。
+
+以下条目为扩展时的检查清单。
 
 - [ ] 生产代码保留在 _render_bound_analysis_panes 和现有协作者中。选择一个分区和窗格，用测试对照已绑定来源、键、结果、显示参数及实际画布，覆盖普通、比较和热图颜色事务。保持原画布 API，不新增显示决策模块。
 - [ ] 继续区分“曾经算过”“结果仍在缓存”“该窗格已经接受”“画面仍可复用”。共享缓存命中不能为未计算窗格建立绑定。草稿修改不能替代已接受来源。已有结果过期、缺失或被驱逐时保持对应原提示与空态。
@@ -58,7 +57,9 @@ E 重启时只先做 E0 和 E1 的一个切片，通过后再决定是否继续�
 - [ ] 保留 _store_analysis_result 的写入、固定缓存和通知顺序。检查删除、复制、比较退出、关闭文件和会话结束的对应释放。不能将缓存固定与用户固定游标共用状态。
 - [ ] 用负例证明测试可捕获未计算窗格借用缓存、过期请求覆盖和固定项未释放。若未来出现多处重复判断或实际缺陷，先列出最小复现、拟减少的依赖和独立收益，再单独评估是否修改生产代码。E2 本轮不包含提取。
 
-### E3 限定异步修改范围
+### E3 暂缓，以下约束供复评
+
+本次用现有 S8 测试核对 _frf_request_in_flight、FrfCoordinator.pending_request 与进度归属。仅有代码相似不能启动迁移。
 
 - [ ] 从 FftTimeCoordinator、FrfCoordinator、阶次和频谱实际完成入口追到任务账本、结果存储及界面反馈。核对单任务、分组任务、尚未开始的任务和已取消任务。先验证 S6–S9。
 - [ ] 仅当两个入口确实重复同一有效性判断，且失败、取消、部分成功和重试语义完全相同时，将该判断交还已有责任方。否则保留各区差异，明确接口，不统一重写队列。
@@ -73,38 +74,37 @@ E 重启时只先做 E0 和 E1 的一个切片，通过后再决定是否继续�
 | S2 | 删除有焦点的第二窗格，再原位新建，重排标签、关闭对方及部分文件 | 幸存窗格的来源、范围、RPM、草稿和标记不变，无旧回调写回 |
 | S3 | 单栏、内部分屏、跨 View 并排之间切换，按各管理器上限和溢出场景操作 | 目标标签、指示器、联动、面板和画布一致，无错页或分侧残留 |
 | S4 | 已计算 A、未计算 B 使用相同参数。改草稿、切回、取消、重开工程 | B 不借用 A 的结果。单纯切页、显示编辑与工程恢复的计算提交增量为 0 |
-| S5 | 复制和删除共享结果的 View，改变来源后再回到原页 | 存活绑定仍可用，退役项释放，失效画面不能重现 |
+| S5 | 复制已计算 View，在副本显式计算，再逐一删除并尝试清理缓存 | 副本初始只继承意图，显式接受结果后才能共享缓存。仍有绑定时保留结果，最后一项释放后可清理 |
 | S6 | 热图第二项排队时分别改配色、真实计算参数、来源版本 | 纯显示变动不误杀，过期输入不被当作新请求，检查队首实际使用的数据 |
 | S7 | 计算中切到另一页、删除发起 View、取消关闭、确认关闭工程，分别注入迟到完成和失败 | 区分有效隐藏目标与退役会话，旧状态不覆盖新状态，排空后任务数与令牌符合预期 |
-| S8 | 频响一个输入三个输出，故意乱序完成、单对失败、整组取消、再算 | 选择顺序、输出身份、图例、游标、错误项及终态符合基线 |
+| S8 | 频响一个输入三个输出，故意乱序完成、单对失败、整组取消、再算。单输出与多输出重复点击，换焦点后取消 | 同窗格有效请求不重提，强制重算、换源、输出重排及部分失败可重试。取消归显示的任务组。选择顺序、输出身份、图例、游标、错误项及终态符合基线 |
 | S9 | 时频、阶次多通道计算中切页，修改一页后再打开其他页 | 逐 View 保持绑定、独立时间范围和颜色，任务进度只收尾一次 |
 
 ## 5. E4 定向验证与真实观察
 
-按[总规格](../specs/2026-12-20-architecture-optimization-spec.md) §6.1 分层选测。E0–E3 按实际改动运行相关节点和边界，E2 仅验证现有行为及测试有效性。独立的 F0 只核查资料与引用，F1 若获安排则按第 6 节验证。
+按[总规格](../specs/2026-12-20-architecture-optimization-spec.md) §6.1 分层选测。E0–E2 按实际改动运行相关节点和边界，E3 仅复核 S8 已有用例。独立的 F0 只核查资料与引用，F1 若获安排则按第 6 节验证。
 
 | 范围 | 现有测试 |
 |---|---|
 | 状态边界与波末组合 | 触及状态写入时运行 `tests/ui/test_main_window_state_ownership.py` 和第一波协作模块检查。分析页集成后按影响运行 `tests/ui/test_analysis_random_operations.py`、`tests/ui/test_view_interaction_roundtrip.py` 默认用例。任务生命周期或跨页状态发生变化时提前扩大对应场景覆盖 |
 | 并排切换 | `tests/ui/test_side_by_side_section_switch.py`、`tests/ui/test_comparison_section_reveal.py`、`tests/ui/test_frf_section_reveal.py`、`tests/ui/test_discrete_quality_hold.py`、`tests/ui/test_section_page_transition.py` |
-| S1–S3 | `tests/ui/test_analysis_comparison_state_contract.py`、`tests/ui/test_analysis_view_capture_gate.py`、`tests/ui/test_heatmap_focus_ownership.py`、`tests/ui/test_analysis_view_comparison_regressions.py` |
+| S1–S3 | `tests/ui/test_view_activation_timing.py`、`tests/ui/test_analysis_view_comparison.py`、`tests/ui/test_analysis_comparison_display.py`、`tests/ui/test_ultraview_mode_integration.py`、`tests/ui/test_analysis_comparison_state_contract.py`、`tests/ui/test_analysis_view_capture_gate.py`、`tests/ui/test_heatmap_focus_ownership.py`、`tests/ui/test_analysis_view_comparison_regressions.py` |
 | S4–S5 | `tests/ui/test_analysis_result_state.py`、`tests/ui/test_analysis_view_cache_residency.py`、`tests/ui/test_frf_explicit_result_contract.py`、`tests/ui/test_analysis_project_explicit_compute.py` |
 | S6–S9 | `tests/ui/test_analysis_jobs.py`、`tests/ui/test_heatmap_order_queue.py`、`tests/ui/test_heatmap_run_lifecycle.py`、`tests/ui/test_fft_time_coordinator.py`、`tests/ui/test_frf_coordinator.py`、`tests/ui/test_frf_multichannel.py` |
 | 跨边界 | `tests/ui/test_main_window_state_ownership.py`、`tests/ui/test_import_boundaries.py`、`tests/ui/test_no_lambda_signal_connections.py`。涉及画布时加 `tests/ui/test_pg_canvas_backref_invariants.py`、`tests/ui/test_pg_line_canvas.py`、`tests/ui/test_frf_canvas.py` 相应节点 |
 
-- [ ] 真实 Cocoa 下用 scripts/probe_view_switch_quality.py 的 analysis-frames 和 spectrum-switch 子命令比较基线与候选。前台应用按时域 → 频谱 → 时频 → 阶次 → 频响 → 时域正反向切换，分别测首次、缓存命中、修改后失效。逐帧检查双侧首次可见、稳定时刻、下一次输入响应和旧图残留。Windows 另查真实构建，不能用 Cocoa 替代。
-- [ ] S1–S9 由脚本自动对照并给出结论。建议独立候选观察 3–5 个实际使用日，至少两次启动。其他工作可在独立分支继续，候选发生变动后仅重验受影响场景。故障先查编辑归属、再查结果绑定、最后查绘制。仅撤回实际实施且相关的 E3、E1 代码，保留有效的 E2 测试。
-- [ ] 连续切页、关闭对比、取消计算和关闭工程后，核对仍有效的缓存绑定、固定项及任务令牌。确认旧回调没有延长大结果和已销毁窗格的寿命。按总规格 §4.1 对照 E1 的窗口依赖、E2 新能捕获的错误、E3 是否消除了重复判断。没有可验证收益时停止扩展。
+- [x] 本次按 S1–S3 选择比较编辑提交、直接返回、失配重建、延迟激活和工程往返。S4–S5 选对应缓存反例，S8 复用在途请求测试。S6、S7、S9 全矩阵留给异步改动。检查路由、状态归属、导入和信号边界。
+- [x] 用真实 Cocoa 主窗口比较两条返回路径、画布内容与计算次数。单独画布的 analysis-frames 和 spectrum-switch 只作绘制诊断。未覆盖的前台连续帧、Windows 新包、真实工程和 3–5 个实际使用日观察单列。仅报告实际验证范围。
+- [x] 按总规格 §4.1 对照 E1 的依赖、可单独复现的错绑和 E2 新能捕获的错误。没有新增缓存、定时器或持久状态。出现串页或额外计算时停止扩展，先撤回 E1，保留有效测试。
 
 ## 6. F0 复评与 F1 可选实施
 
-### F0 默认只评估
+### F0 复评完成
 
-- [ ] 更新第一波导航。核对是否出现同一预检规则在多处维护、一次失败需要整批真写盘才能定位、或新的频响需求必须重复修改长流程。列举具体调用点与失败样例。
-- [ ] 能给出独立输入输出、真实维护收益、可隔离测试和可撤回边界时，才建议安排 F1。若仅因行数较长、目录不整齐，或必须同时重写续跑和输出，则保留现状。批处理包迁移及根目录清理不随 F1 启动。
-- [ ] F0 可独立交付目录核对和收益结论，无须先实施 E。E 已执行时另附其候选及观察记录。F1 未执行时写明“暂缓，未改批处理”，不宣称批处理已得到运行验收。
+- [x] [维护导航](../maintenance.md)补入频响估算、代表图和正式运行的调用路径。核对时间轴失败反例与预检先于预留的测试。
+- [x] 预览和正式运行已共用 prepare_frf_task，未发现重写两处预检规则或必须批量写盘才能定位的问题。F1 暂缓，未改批处理，未做批处理运行验收。保留现有包和根目录。
 
-### F1 实施边界
+### F1 暂缓，以下为重新启动时的边界
 
 - [ ] 从 [BatchRunner._run_frf](../../../mf4_analyzer/batch.py#L2807) 选取元数据计划到任务预检结果之间可独立验证的一段。复用 batch_frf.py、batch_compute.prepare_frf_task 和现有身份构造。先用两个来源、三个输出、部分缺通道、无效时间轴及取消样例冻结顺序。
 - [ ] 只有现有模块不适合时才新增 batch_frf_preflight.py。输入为当前计划、必要的来源解析和取消检查，输出为有序任务及逐项预检结果。保持惰性读取、生命周期和错误分类。禁止引入 UI、重复加载、写入预设或在预检阶段预留输出。

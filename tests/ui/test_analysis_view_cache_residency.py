@@ -263,7 +263,7 @@ def test_duplicate_view_shares_pin_until_one_is_deleted(win):
     win._replace_analysis_pane_pins(section, original.view_id, 0, (key,))
     dup_idx = mgr.duplicate(0)
     dup = mgr.get(dup_idx)
-    # Copy's first render would create its own pin; seed it the same way.
+    # Model two independently accepted requests sharing one key.
     win._replace_analysis_pane_pins(section, dup.view_id, 0, (key,))
     assert key in win._pinned_keys_for_section(section)
 
@@ -272,6 +272,52 @@ def test_duplicate_view_shares_pin_until_one_is_deleted(win):
     for i in range(cache._capacity + 2):
         cache.put(cache.make_key("x", str(i), {}), _fake_heatmap(i))
     assert key in cache._store
+
+
+def test_fft_duplicate_only_pins_after_explicit_acceptance(loaded_csv, qtbot, monkeypatch):
+    from tests._helpers.import_tasks import wait_for_imports
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win._load_one(loaded_csv)
+    wait_for_imports(win)
+    win.toolbar._set_mode("fft")
+    fid = next(iter(win.files))
+    win._attach_files_to_active_context([fid])
+    win.navigator.set_checked_channels([(fid, "speed")])
+    win.do_fft()
+    manager = win.analysis_managers["fft"]
+    original = manager.get(0)
+    canvas = win.chart_stack.page_fft.pane_canvas(0)
+    cache = win.analysis_caches["fft"]
+    key, = original.panes[0].result_binding.keys
+    result = cache.get(key)
+    assert result is not None and canvas.has_result()
+
+    def unexpected_compute(*args, **kwargs):
+        pytest.fail("the duplicate should reuse the resident spectrum")
+
+    monkeypatch.setattr(win, "_fft_compute_arrays", unexpected_compute)
+    win._on_analysis_duplicate("fft", 0)
+    duplicate = manager.get(manager.active)
+    pane = duplicate.panes[0]
+    assert pane.sources == [(fid, "speed")]
+    assert pane.result_binding is None and not canvas.has_result()
+    assert win._analysis_pins[("fft", original.view_id, 0)] == {key}
+    assert ("fft", duplicate.view_id, 0) not in win._analysis_pins
+
+    win.do_fft()
+    assert pane.result_binding.keys == (key,) and canvas.has_result()
+    assert win._analysis_pins[("fft", duplicate.view_id, 0)] == {key}
+    win._on_analysis_delete("fft", 0)
+    assert ("fft", original.view_id, 0) not in win._analysis_pins
+    cache.discard_unpinned()
+    assert cache.get(key) is result and canvas.has_result()
+
+    manager.new_view(activate=False)
+    win._on_analysis_delete("fft", 0)
+    cache.discard_unpinned()
+    assert cache.get(key) is None and not canvas.has_result()
 
 
 def test_async_order_completion_pins_dispatch_view_not_active(win, monkeypatch):

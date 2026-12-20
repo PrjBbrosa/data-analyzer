@@ -882,6 +882,66 @@ def test_return_to_section_renders_each_comparison_side_once(two_file_win, monke
     assert calls.count(str(peer.view_id)) == 1
 
 
+@pytest.mark.parametrize("drop_peer_binding", [False, True])
+def test_fft_return_restores_focused_peer_with_or_without_full_projection(
+    two_file_win, qtbot, monkeypatch, drop_peer_binding,
+):
+    win = two_file_win
+    win.resize(1500, 1000)
+    win.show()
+    page = _enter(win, "fft")
+    QApplication.processEvents()
+    mgr, host, peer = _pair(win, "fft")
+    fid_a, fid_b = win.files
+    for state, fid, ref in ((host, fid_a, 1.0), (peer, fid_b, 2.0)):
+        _stamp(win, "fft", state, db_reference_mode="manual", db_reference=ref, amp_y="Linear")
+        state.attached_file_ids = [fid]
+        pane = state.panes[0]
+        pane.sources = [(fid, "speed")]
+        key = win._analysis_cache_key_for_view_source("fft", state, pane, 0, fid, "speed")
+        amp = np.full(8, ref)
+        win.analysis_caches["fft"].put(key, (np.arange(8.), amp, amp.copy()))
+        bind_result(pane, snapshot_request(state, pane), (key,))
+
+    computes = _arm_compute_spies(monkeypatch, win)
+    assert win.open_comparison("fft", host.view_id, peer.view_id)
+    assert win.focus_comparison("fft", peer.view_id, 0)
+    QApplication.processEvents()
+    editor = win.inspector.fft_ctx.spin_db_ref
+    editor.setFocus()
+    editor.lineEdit().selectAll()
+    qtbot.keyClicks(editor.lineEdit(), "4.5")
+    assert editor.value() == 2.0
+    win.toolbar._set_mode("time")
+    assert peer.params["db_reference"] == 4.5
+    QApplication.processEvents()
+
+    comp = win._comparison()
+    if drop_peer_binding:
+        comp._drop_canvas(page.peer_cards()[0].canvas)
+    projected = []
+    original = win._project_analysis_attachments
+
+    def project(section, state):
+        projected.append(state.view_id)
+        return original(section, state)
+
+    monkeypatch.setattr(win, "_project_analysis_attachments", project)
+    win.toolbar._set_mode("fft")
+    QApplication.processEvents()
+    assert projected == ([host.view_id, peer.view_id] if drop_peer_binding else [peer.view_id])
+    assert mgr.get(mgr.active) is host
+    assert comp.focused("fft") == (peer.view_id, 0)
+    assert _checked(win) == {(fid_b, "speed")}
+    assert host.params["db_reference"] == 1.0
+    assert peer.params["db_reference"] == editor.value() == 4.5
+    for state, canvas, marker in ((host, page.pane_canvas(0), 1.0),
+                                  (peer, page.peer_cards()[0].canvas, 2.0)):
+        assert comp.canvas_for("fft", state.view_id, 0) is canvas
+        assert _curve_y(canvas)[0] == pytest.approx(marker)
+    assert not computes
+
+
 def test_comparison_canvas_key_is_not_object_id(two_file_win):
     win = two_file_win
     page = _enter(win, "fft")

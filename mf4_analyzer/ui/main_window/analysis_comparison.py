@@ -62,6 +62,19 @@ class AnalysisComparisonDisplay:
             return None
         return pair
 
+    def matches_mounted(self, section, host, peer, host_cards, peer_cards) -> bool:
+        """Only a fully bound pair can skip the host's normal View restore."""
+        if self.displayed(section) != (host.view_id, peer.view_id):
+            return False
+        for view, cards in ((host, host_cards), (peer, peer_cards)):
+            if len(cards) != len(view.panes):
+                return False
+            for index, card in enumerate(cards):
+                canvas = self.canvas_for(section, view.view_id, index)
+                if canvas is None or canvas is not card.canvas:
+                    return False
+        return True
+
     def focused(self, section):
         """``(view_id, pane_index)`` of the pane the inspector addresses."""
         item = self._focus.get(section)
