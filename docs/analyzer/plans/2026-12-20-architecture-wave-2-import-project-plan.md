@@ -1,6 +1,6 @@
 # 第二波实施计划 · 文件导入、来源注册与工程恢复
 
-2026-12-20 · 二次复核修订版，待第一波观察通过后执行 · 对应[总规格](../specs/2026-12-20-architecture-optimization-spec.md)阶段 C、D。先看[第一波](../plans/2026-12-20-architecture-wave-1-time-plot-plan.md)交接，结束后单独评估第三波。
+2026-12-20 · 二次复核修订版，待第一波观察通过后执行 · 对应[总规格](../specs/2026-12-20-architecture-optimization-spec.md)阶段 C、D。先看[第一波](../plans/2026-12-20-architecture-wave-1-time-plot-plan.md)交接，结束后单独评估[第三波](../plans/2026-12-20-architecture-wave-3-analysis-batch-plan.md)。
 
 **本波最大的风险是保存目标或来源身份出错。** 先让单文件、批量和工程打开的选择流程可重放，再处理来源对应。C 和 D 分开验收。C 未稳定时保持工程恢复调用点不变。
 
