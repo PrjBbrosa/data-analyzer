@@ -983,6 +983,7 @@ def _fft_numeric_block(
     *,
     cursor_mode: str,
     mini: bool,
+    show_delta: bool,
 ) -> CursorDisplayBlock:
     face = str(channel.channel_label or channel.qualified_label or "").strip()
     if cursor_mode == "single":
@@ -997,23 +998,15 @@ def _fft_numeric_block(
         a_text = _formatted(channel.a_value)
         b_text = _formatted(channel.b_value)
         delta_text = _formatted(channel.delta_ab)
-        if mini:
-            table_rows = (CursorTableRow(metric_texts=(delta_text,)),)
+        metrics = (CursorDisplayRow("A", a_text), CursorDisplayRow("B", b_text))
+        if show_delta:
+            metrics += (CursorDisplayRow("Δ", delta_text),)
+        tooltip = metrics
+        if mini and show_delta:
             visible = (CursorDisplayRow(face, delta_text, role="Δ"),)
         else:
-            table_rows = (CursorTableRow(
-                metric_texts=(a_text, b_text, delta_text),
-            ),)
-            visible = (
-                CursorDisplayRow("A", a_text),
-                CursorDisplayRow("B", b_text),
-                CursorDisplayRow("Δ", delta_text),
-            )
-        tooltip = (
-            CursorDisplayRow("A", a_text),
-            CursorDisplayRow("B", b_text),
-            CursorDisplayRow("Δ", delta_text),
-        )
+            visible = metrics
+        table_rows = (CursorTableRow(metric_texts=tuple(row.value for row in visible)),)
     return CursorDisplayBlock(
         identity=channel.identity,
         qualified_label=channel.qualified_label,
@@ -1032,6 +1025,7 @@ def build_fft_cursor_presentation(
     *,
     cursor_mode: str,
     mini: bool,
+    show_delta: bool = True,
     layout_category: str = "natural",
 ) -> CursorPresentation:
     """Project FFT cursor readings, including explicit diagnostic placeholders."""
@@ -1041,6 +1035,8 @@ def build_fft_cursor_presentation(
     omit_prefix = cursor_result_source_count(channel_list) <= 1
     if cursor_mode == "single":
         metric_labels = ("Value",)
+    elif not show_delta:
+        metric_labels = ("A", "B")
     elif mini:
         metric_labels = ("Δ",)
     else:
@@ -1052,7 +1048,7 @@ def build_fft_cursor_presentation(
             blocks.append(_fft_status_block(channel, mini=mini))
             continue
         blocks.append(_fft_numeric_block(
-            channel, cursor_mode=cursor_mode, mini=mini,
+            channel, cursor_mode=cursor_mode, mini=mini, show_delta=show_delta,
         ))
     projection = CursorPresentation(
         blocks=tuple(blocks),

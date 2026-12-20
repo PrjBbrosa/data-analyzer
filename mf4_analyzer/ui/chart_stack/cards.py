@@ -49,14 +49,14 @@ from ._helpers import (
 )
 from .toolbar import PgNavigationToolbar, ToolbarScrollHost, _TickDensityPopover
 from .cursor_pill import _QualityStatusIndicator
-from .frf_cursor_settings import FrfCursorPopover
+from .frf_cursor_settings import FftCursorPopover, FrfCursorPopover
 from .cursor_display import (
     CursorDisplayOptions,
     CursorDisplayPopover,
 )
 from ...ui_kit.theme_paint import set_themed_style
 from ...ui_kit.themed_icon import themed_icon, themed_qta
-from ...ui_kit.themes.active import CONTROL_ROLE_COLORS, WORKSPACE_COLORS
+from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 
 
@@ -415,7 +415,7 @@ class _ChartCard(QWidget):
         if copied:
             icon = themed_qta("mdi.check", lambda: WORKSPACE_COLORS["WORKSPACE_ICON_OK"])
         else:
-            icon = themed_qta("mdi.content-copy", lambda: CONTROL_ROLE_COLORS["CONTROL_PRIMARY_TEXT"])
+            icon = themed_qta("mdi.content-copy", lambda: CONTROL_COLORS["CONTROL_ACCENT"])
         button.setIcon(icon)
         button.style().unpolish(button)
         button.style().polish(button)
@@ -1876,6 +1876,9 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
         self.set_cursor_mode(
             getattr(self.canvas, 'cursor_mode', lambda: 'off')(), notify=False
         )
+        self._install_cursor_settings(self._popover_type(self))
+
+    _popover_type = FftCursorPopover
 
     def set_frequency_cursor_target_provider(self, provider) -> None:
         self._frequency_cursor_target_provider = provider if callable(provider) else None
@@ -1936,40 +1939,46 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
         target.set_cursor_mode(mode)
         self.sync_frequency_cursor_control()
 
-
-class FrfChartCard(FrequencyCursorCard):
-    """Frequency-cursor card configured for the three-row FRF canvas."""
-
-    def __init__(self, canvas, parent=None):
-        # Reuse the same compact annotate/clear controls and confirmation flow
-        # as TimeDomain and the other analysis cards.
-        super().__init__(canvas, parent, annotations=True, chart_mode='frf')
-        self._frf_popover = FrfCursorPopover(self)
-        button = self._frf_settings_button = QToolButton(self.toolbar)
+    def _install_cursor_settings(self, popup):
+        self._frequency_popover = popup
+        button = self._frequency_settings_button = QToolButton(self.toolbar)
         button.setObjectName("cursorDisplaySettingsButton")
-        button.setToolTip("频响游标设置")
+        button.setToolTip(popup.title)
         button.setAccessibleName(button.toolTip())
         button.setAutoRaise(True)
         button.setFocusPolicy(Qt.StrongFocus)
         button.setIcon(_tool_icon("mdi.format-list-checks"))
         button.setIconSize(QSize(15, 15))
         button.setFixedSize(28, 28)
-        button.clicked.connect(self._toggle_frf_popover)
-        bind_popup_trigger(self._frf_popover, button)
+        button.clicked.connect(self._toggle_frequency_popover)
+        bind_popup_trigger(self._frequency_popover, button)
         self._insert_right_toolbar_widget(self._loc_action, button)
 
     def cursor_display_settings_button(self):
-        return self._frf_settings_button
+        return self._frequency_settings_button
 
     def cursor_display_popover(self):
-        return self._frf_popover
+        return self._frequency_popover
 
-    def _toggle_frf_popover(self):
-        if self._frf_popover.isVisible():
-            self._frf_popover.hide()
+    def _toggle_frequency_popover(self):
+        if self._frequency_popover.isVisible():
+            self._frequency_popover.hide()
         else:
-            self._frf_popover.show_for(self._frf_settings_button)
+            if isinstance(self._frequency_popover, FftCursorPopover):
+                self._frequency_popover.set_cursor_mode(self._frequency_cursor_target().cursor_mode())
+            self._frequency_popover.show_for(self._frequency_settings_button)
 
     def hideEvent(self, event):
-        self._frf_popover.hide()
+        self._frequency_popover.hide()
         super().hideEvent(event)
+
+
+class FrfChartCard(FrequencyCursorCard):
+    """Frequency-cursor card configured for the three-row FRF canvas."""
+
+    _popover_type = FrfCursorPopover
+
+    def __init__(self, canvas, parent=None):
+        # Reuse the same compact annotate/clear controls and confirmation flow
+        # as TimeDomain and the other analysis cards.
+        super().__init__(canvas, parent, annotations=True, chart_mode='frf')

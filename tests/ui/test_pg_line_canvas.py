@@ -4393,3 +4393,25 @@ def test_fit_active_spectrum_y_on_log_axis_stays_positive(canvas):
     assert lo > 1e-300
     assert hi > lo
     assert hi < 1e6
+
+
+def test_fft_cursor_drag_moves_only_b_then_steps_the_same_side(canvas, qapp):
+    canvas.resize(1000, 700)
+    canvas.show()
+    canvas.plot_spectra([_entry()], xlim=(0., 500.), amp_label="Amplitude", title="FFT")
+    canvas.set_cursor_mode("dual")
+    canvas.set_dual_cursor_frequencies(100., 200.)
+    qapp.processEvents()
+    vb = canvas._plot_amp.vb
+    ranges = vb.viewRange()
+    start = canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(200., .4)))
+    end = canvas._glw.mapFromScene(vb.mapViewToScene(QPointF(300., .4)))
+    for event in (_mouse_press(start, Qt.LeftButton), _mouse_move(end, Qt.LeftButton),
+                  _mouse_release(end, Qt.LeftButton)):
+        QApplication.sendEvent(canvas._glw.viewport(), event)
+    assert vb.viewRange() == ranges
+    assert canvas._cursor_a_frequency == pytest.approx(100.)
+    assert canvas._cursor_b_frequency == pytest.approx(300.)
+    assert canvas.step_fft_cursor(-1)
+    assert canvas._cursor_b_frequency == pytest.approx(300. - 500. / 255)
+    assert canvas._cursor_a_frequency == pytest.approx(100.)

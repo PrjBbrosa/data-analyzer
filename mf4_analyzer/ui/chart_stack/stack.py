@@ -58,6 +58,7 @@ from .cursor_display import (
     live_pin_hint_text,
 )
 from ..cursor_display_model import (
+    FftCursorDisplayOptions,
     FrfCursorDisplayOptions,
     FrfLiveCursorFacts,
     cursor_display_channel_from_dual_row,
@@ -124,6 +125,7 @@ class ChartStack(QWidget):
         super().__init__(parent)
         self._cursor_display_store = CursorDisplaySettingsStore(cursor_settings)
         self._cursor_display_options = self._cursor_display_store.load()
+        self._fft_cursor_options = FftCursorDisplayOptions()
         self._frf_cursor_options = FrfCursorDisplayOptions()
         self._sample_point_store = SamplePointSettingsStore(cursor_settings)
         self._sample_points_enabled = self._sample_point_store.load()
@@ -270,9 +272,17 @@ class ChartStack(QWidget):
         }
 
         def _fft_card_factory():
-            return FrequencyCursorCard(
+            card = FrequencyCursorCard(
                 PgLineCanvas(self), annotations=True, chart_mode='fft'
             )
+            popup = card.cursor_display_popover()
+            popup.set_options(self._fft_cursor_options)
+            card.canvas.set_fft_cursor_display_options(self._fft_cursor_options)
+            popup.options_changed.connect(self._on_fft_cursor_options_changed)
+            popup.visibility_changed.connect(
+                partial(self._on_cursor_display_popover_geometry_changed, source_card=card)
+            )
+            return card
 
         def _fft_time_card_factory():
             return _ChartCard(
@@ -2962,6 +2972,7 @@ class ChartStack(QWidget):
         if x_mode == "frequency":
             projection = build_fft_cursor_presentation(
                 channels,
+                show_delta=self._fft_cursor_options.show_delta_amplitude,
                 cursor_mode=cursor_mode,
                 mini=pill.display_mode() == "mini",
             )
@@ -3165,6 +3176,25 @@ class ChartStack(QWidget):
             return
         self._active_cursor_card = self._card_for_canvas(source)
         self._refresh_cursor_projection(source, primary=primary)
+
+    def _on_fft_cursor_options_changed(self, options):
+        self._fft_cursor_options = options
+        for card in self.page_fft.all_cards():
+            canvas = card.canvas
+            card.cursor_display_popover().set_options(options)
+            canvas.set_fft_cursor_display_options(options)
+            cached = self._cursor_snapshot(canvas)
+            if cached is None or cached[1] != "frequency":
+                continue
+            primary = canvas.fft_cursor_primary()
+            self._cursor_rows_by_canvas[canvas] = (*cached[:3], primary)
+            if card is self._active_cursor_card and self._cursor_source_on_screen(canvas):
+                self._refresh_cursor_projection(canvas, primary=primary)
+        # A wider title (Hz + bin) can re-anchor the shared pill after it
+        # already moved aside. The visible toolbar may belong to a peer.
+        popup = self._fft_card.cursor_display_popover()
+        if popup.isVisible():
+            self._pill.avoid_global_rect(popup.frameGeometry(), gap=8)
 
     def _on_frf_cursor_options_changed(self, options):
         self._frf_cursor_options = options

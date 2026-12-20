@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 频谱游标演示</title>
+<style>
+:root{--ink:#192a40;--sub:#536b85;--edge:#d5e0ed;--accent:#266184;--soft:#eff4f9;--paper:#fff;
+font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+font-variant-numeric:tabular-nums;color:var(--ink);background:#eef2f6}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:640px;height:100dvh;padding:10px;display:flex;flex-direction:column;gap:7px}
+header,nav,footer,.group,.row,h2,label,.title{display:flex;align-items:center}
+header,main{background:white;border:1px solid var(--edge);border-radius:8px}
+header{padding:0 16px;justify-content:space-between;height:48px;flex:none;color:var(--sub);font-size:12px}
+.title{gap:10px;color:var(--accent);font-size:14px}
+strong{font-size:17px;color:var(--ink);letter-spacing:-.45px}
+.title span{font-size:12px;color:var(--sub)}
+i{height:18px;width:1px;background:var(--edge);margin:0 5px}
+header .group{gap:12px}
+main{overflow:hidden;flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+nav{gap:5px;padding:8px 11px 5px}
+.group{gap:3px}
+button{font:inherit;color:var(--sub);font-weight:550;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:7px;height:31px;display:grid;place-items:center;padding:0 11px;white-space:nowrap}
+button.icon{height:32px;width:32px;border-color:var(--edge);padding:0;background:linear-gradient(white,#f7f9fc);color:#375571}
+button:hover{background:var(--soft);border-color:#b6c9da;color:var(--accent)}
+button[aria-pressed=true],button[aria-expanded=true]{background:linear-gradient(#f5f9fb,#e3ecf1);border-color:#94b3c6;color:var(--accent)}
+button:active{transform:translateY(1px)}
+button:focus-visible,input:focus-visible,#plot:focus-visible{outline:2px solid #4897de;outline-offset:1px}
+button:disabled{opacity:.4;cursor:default}
+svg{display:block}
+#copy.ok{color:#008664;background:#edf9f4;border-color:#b4dfce}
+#tools{display:flex;gap:4px;align-items:center}
+#units{background:var(--soft);border-radius:7px;padding:2px;gap:1px}
+#units button{font-size:12px;height:26px;padding:0 12px;border-radius:5px}
+#units button[aria-pressed=true]{background:white;border-color:#c7d6e2}
+#mode{margin-left:auto}
+#settings{width:30px;height:30px}
+#stage{flex:1;min-height:0;position:relative}
+#plot{width:100%;height:100%;touch-action:none;user-select:none;position:absolute;inset:0;outline-offset:-3px}
+aside{position:absolute;top:5px;right:11px;padding:12px 15px;width:268px;border:1px solid #c9d9e7;border-radius:10px;box-shadow:0 6px 22px #192f4917,0 1px 3px #192f490a;background:white;z-index:1}
+h2{font-size:14px;margin:0;justify-content:space-between;font-weight:650}
+#close{width:22px;height:22px;padding:0}
+.row{gap:12px;min-height:32px}
+.row>span{color:var(--sub);min-width:57px;font-size:12px}
+label{gap:6px;cursor:pointer;white-space:nowrap}
+input{margin:0;width:15px;height:15px;accent-color:#2b698b;cursor:pointer}
+input[role=switch]{appearance:none;width:32px;height:18px;border-radius:10px;background:#bfccda;position:relative;margin-left:auto}
+input[role=switch]:checked{background:#316f90}
+input[role=switch]:before{content:"";width:14px;height:14px;border-radius:50%;background:white;position:absolute;left:2px;top:2px;box-shadow:0 1px 2px #0002}
+input[role=switch]:checked:before{left:16px}
+hr{border:none;border-top:1px solid #e2eaf1;margin:9px 0}
+h3{font-size:12px;color:var(--accent);margin:0 0 3px}
+p{font-size:12px;color:var(--sub);line-height:1.6;margin:6px 0 0}
+footer{padding:0 8px 2px;justify-content:space-between;gap:6px;color:var(--sub);font-size:12px}
+#notice{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);background:#f2faf6;border:1px solid #afd6c6;color:#136b57;border-radius:6px;padding:6px 12px;box-shadow:0 3px 8px #142c4114;white-space:nowrap}
+@media(max-width:850px){.extra{display:none}header .group{gap:6px}body{padding:5px}nav{gap:3px;padding:6px}button{padding:0 7px}}
+@media(max-width:680px){
+body{height:auto;min-height:100dvh}header{padding:0 10px;height:41px}.title{gap:6px}header .group{font-size:11px}header .group span:nth-child(2),header i,.title span{display:none}
+nav{flex-wrap:wrap;justify-content:space-between}#mode{margin-left:0}#stage{display:flex;flex-direction:column;flex:auto}
+#plot{position:relative;height:540px;flex:none}aside{position:relative;top:0;right:0;width:auto;margin:0 8px 6px;box-shadow:none;padding:10px 13px}
+.row{gap:18px}footer{flex-wrap:wrap}#notice{position:fixed;bottom:18px}
+}
+</style>
+<header>
+  <div class="title"><strong>TraceLab</strong><i></i><svg width="18" height="18" viewBox="0 0 18 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 15h14M4 15V9m4 6V2m4 13V6m4 9v-4"/></svg><b>频谱</b><span>View 1</span></div>
+  <div class="group"><span class="extra">4 个信号 · 叠加</span><span>Fs 100 Hz</span><span>NFFT 10550</span><i class="extra"></i><span class="extra">频点间隔 0.00948 Hz</span></div>
+</header>
+<main>
+  <nav aria-label="频谱工具">
+    <div id="tools">
+      <button class="icon" id="home" aria-label="恢复演示初始视图" title="恢复演示初始视图" data-icon="home"></button>
+      <button class="icon" id="plus" aria-label="放大频谱" title="放大频谱" data-icon="plus"></button>
+      <button class="icon" id="minus" aria-label="缩小频谱" title="缩小频谱" data-icon="minus"></button>
+      <i></i>
+      <button class="icon" id="copy" aria-label="复制为图片" title="复制为图片（含游标线、圆点和读数）" data-icon="copy"></button>
+    </div>
+    <i class="extra"></i>
+    <div class="group" id="units" aria-label="幅值单位">
+      <button aria-pressed="true">Linear</button><button aria-pressed="false" title="参考值 1e−6 N·m">dB</button>
+    </div>
+    <div class="group" id="mode" aria-label="游标模式">
+      <button>游标关</button><button>单游标</button><button>双游标</button>
+      <button class="icon" id="settings" aria-expanded="true" aria-controls="panel" title="频谱游标设置" aria-label="频谱游标设置" data-icon="settings"></button>
+    </div>
+  </nav>
+  <div id="stage">
+    <svg id="plot" tabindex="0" role="img" aria-label="四通道模拟频谱，拖动游标或按左右键逐频点移动，Tab 切换焦点"></svg>
+    <aside id="panel" aria-labelledby="heading">
+      <h2 id="heading">频谱游标设置<button id="close" data-icon="close" aria-label="关闭设置"></button></h2>
+      <hr>
+      <label class="row">显示游标圆点<input type="checkbox" role="switch" id="dots" checked></label>
+      <div class="row"><span>频率读数</span><label><input type="checkbox" id="hz" checked>Hz</label><label><input type="checkbox" id="bin">频点序号</label></div>
+      <div id="dual">
+        <hr>
+        <h3>双游标</h3>
+        <div class="row"><span>差值</span><label><input type="checkbox" id="df" checked>Δf</label><label><input type="checkbox" id="da" checked>Δ幅值</label></div>
+        <div class="row"><span>区间标记</span><label><input type="checkbox" id="peak">最大幅值</label></div>
+      </div>
+      <p id="note"></p>
+    </aside>
+  </div>
+  <div id="notice" role="status" hidden></div>
+</main>
+<footer><span id="hint"></span><span>模拟数据 · FFT 游标演示</span></footer>
+<script>
+const $ = id => document.getElementById(id)
+const icons = {
+  home:'M3 11 12 3l9 8m-16-2v11h5v-6h4v6h5V9',
+  plus:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h6m-3-3v6',
+  minus:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6M7 10h6',
+  copy:'M8 7h12v14H8zM4 17V3h12',
+  ok:'M4 12l5 5L20 6',close:'M6 6l12 12M18 6 6 18',
+  settings:'M2 6l2 2 3-4m3 2h11M2 12l2 2 3-4m3 2h11M2 18l2 2 3-4m3 2h11'
+}
+const icon = name => `<svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="${icons[name]}"/></svg>`
+document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML=icon(el.dataset.icon))
+
+// Synthetic spectral lines, sampled on the demo FFT grid. No measurement data.
+const step=100/10550, last=5275
+const channels=['CenterFeelTorque','FricCompensation','InertiaModification','MotPlausI_Core1']
+const colors=['#1265e6','#008f69','#e23c48','#0098b4']
+const amplitudes=[
+  [.52,.23,.095,.16,.05,.122,.046],
+  [.31,.12,.168,.06,.115,.04,.09],
+  [.15,.43,.075,.09,.065,.07,.04],
+  [.405,.318,.28,.108,.17,.056,.12]
+]
+let seed=693
+function random(){seed=seed*16807%2147483647;return seed/2147483647}
+const traces=amplitudes.map((amps,j)=>Array.from({length:last+1},(_,k)=>{
+  const f=k*step
+  let v=(.002+random()**3*.015)*(1+.32*Math.cos(4*f+j))+.004*j
+  for(const [i,center] of [316,512,151,730,953,1214,1572].entries()){
+    const u=(k-center)/[8,10,5,6,8,5,8][i]
+    v+=amps[i]*(.8/(1+u*u)+.2/(1+.12*u*u))*(1+Math.min(1,Math.abs(u))*(random()-.5)*.23)
+  }
+  for(const c of [94,228,272,362,421,455,539,581,634,792,886,1028,1176,1298,1410,1662,1777]){
+    v+=.074*(.28+random())/(1+((k-c-j*3)/4)**2)
+  }
+  return v
+}))
+const plot=$('plot'), panel=$('panel')
+let mode=2, db=false, pos=[316,512], next=0, active=0, drag=null, lo=0, hi=18
+let toIndex, toX
+const checked=id=>$(id).checked
+const value=(j,k)=>db?20*Math.log10(traces[j][k]/1e-6):traces[j][k]
+const fixed=v=>v.toFixed(db?2:4)
+const signed=v=>(v>0?'+':'')+fixed(v)
+const hz=k=>(k*step).toFixed(5)
+const unit=()=>db?'dB':'N·m'
+const line=(x,y,X,Y,c,w=1)=>`<path d="M${x} ${y}L${X} ${Y}" stroke="${c}" stroke-width="${w}"/>`
+const rect=(x,y,w,h,r,fill,stroke='none')=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}"/>`
+const dot=(x,y,r,c,w=1.7)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" stroke="white" stroke-width="${w}"/>`
+const text=(x,y,t,c='#586e85',size=12,weight=400,align='start')=>`<text x="${x}" y="${y}" fill="${c}" font-size="${size}" font-weight="${weight}" text-anchor="${align}">${t}</text>`
+const cursorColors=['#1769dc','#ce5d16']
+function readout(x,y,width,compact){
+  const dual=mode===2, delta=dual&&checked('da'), bins=checked('bin'), freq=checked('hz')
+  const height=148+(bins&&freq?17:0)
+  let s=rect(x,y,width,height,9,'#fffffffa','#cbdbe9')
+  const pad=compact?9:14, fs=compact?11:12.5
+  const left=x+pad, right=x+width-pad
+  if(!mode){
+    return channels.map((name,j)=>dot(left,y+14+j*22,5,colors[j])+text(left+11,y+18+j*22,name,colors[j],fs,550)).join('')
+  }
+  const col=left+(right-left)*(compact ? .355 : .33)
+  for(let i=0;i<mode;i++){
+    const k=pos[i], xx=left+i*(col-left)
+    s+=text(xx,y+23,'AB'[i],cursorColors[i],fs+.5,700)
+    s+=text(xx+15,y+23,freq?hz(k)+' Hz':'#'+k,'#1c3047',fs+.5,600)
+    if(bins&&freq)s+=text(xx+15,y+39,'#'+k,'#627997',11)
+  }
+  if(dual&&checked('df')){
+    const d=pos[1]-pos[0]
+    s+=text(right,y+23,'Δf '+(d>0?'+':'')+hz(d)+' Hz','#1665b5',fs,600,'end')
+  }
+  y+=bins&&freq?17:0
+  s+=line(left,y+34,right,y+34,'#e1e9f1')
+  const colWidth=(width-2*pad)*(compact ? .174 : .188)
+  const vals=dual?(delta?3:2):1
+  s+=text(left,y+51,'信号 · '+unit(),'#5a728d',11.5,500)
+  for(let i=0;i<vals;i++){
+    s+=text(right-(vals-i-1)*colWidth,y+51,['A','B','Δ幅值'][i],'#5a728d',11.5,550,'end')
+  }
+  channels.forEach((name,j)=>{
+    const yy=y+73+j*21, a=value(j,pos[0]),b=value(j,pos[1])
+    s+=dot(left+4,yy-4,4.4,colors[j],0)+text(left+15,yy,name,colors[j],fs,550)
+    for(let i=0;i<vals;i++)s+=text(right-(vals-i-1)*colWidth,yy,[fixed(a),fixed(b),signed(b-a)][i],colors[j],fs,550,'end')
+  })
+  return s
+}
+function render(){
+  const W=plot.clientWidth,H=plot.clientHeight,phone=matchMedia("(max-width:680px)").matches
+  const open=!panel.hidden&&!phone
+  const reserved=open?286:0
+  const rw=Math.min(W-reserved-12,mode===2?410:300)
+  const crowded=W-reserved-rw<W*.31+42
+  const dock=phone||crowded||db||hi-lo<18
+  const top=dock?190:24, bottom=H-48, left=phone?42:60,right=W-19-(dock?reserved:0)
+  const min=db?55:0,max=db?128:.65
+  const X=k=>left+(k*step-lo)/(hi-lo)*(right-left)
+  const Y=v=>bottom-(v-min)/(max-min)*(bottom-top)
+  toX=X
+  toIndex=x=>Math.max(0,Math.min(last,Math.round((lo+Math.max(0,Math.min(1,(x-left)/(right-left)))*(hi-lo))/step)))
+  let s=rect(0,0,W,H,0,'white')
+  const ticks=(hi-lo)/(right-left<520?6:11)
+  const spacing=[.05,.1,.2,.25,.5,1,2,2.5,5,10].find(d=>d>=ticks)
+  for(let f=Math.ceil(lo/spacing)*spacing;f<=hi+.00001;f+=spacing){
+    let x=X(f/step)
+    s+=line(x,top,x,bottom,'#e1e8ef')+text(x,bottom+18,+f.toFixed(2),'#647990',11,400,'middle')
+  }
+  for(let v=db?60:0;v<=max;v+=db?10:.1){
+    let y=Y(v)
+    s+=line(left,y,right,y,'#e1e8ef')+text(left-9,y+4,db?v:v.toFixed(1),'#647990',11,400,'end')
+  }
+  s+=rect(left,top,right-left,bottom-top,0,'none','#a8bacc')
+  s+=text((left+right)/2,H-8,'频率 (Hz)','#566d85',12,500,'middle')
+  if(!phone)s+=`<g transform="translate(16 ${(top+bottom)/2}) rotate(-90)">${text(0,0,'幅值 ('+unit()+')','#566d85',12,500,'middle')}</g>`
+  s+=`<defs><clipPath id="area">${rect(left,top,right-left,bottom-top,0,'white')}</clipPath></defs><g clip-path="url(#area)">`
+  traces.forEach((arr,j)=>{
+    let d=''
+    for(let k=Math.floor(lo/step);k<=Math.min(last,Math.ceil(hi/step));k++){
+      d+=(d?'L':'M')+X(k).toFixed(2)+' '+Y(value(j,k)).toFixed(2)
+    }
+    s+=`<path d="${d}" stroke="${colors[j]}" stroke-width="1.15" stroke-linejoin="round" fill="none"/>`
+  })
+  s+='</g>'
+  for(let i=0;i<mode;i++){
+    const k=pos[i], x=X(k), color=cursorColors[i]
+    if(x<left||x>right)continue
+    const tag=mode===2&&Math.abs(X(pos[0])-X(pos[1]))<24?x+(i?12:-12):x
+    s+=line(x,top,x,bottom,color,1.35)+rect(tag-11,top-12,22,20,5,color)+text(tag,top+2,'AB'[i],'white',12,650,'middle')
+    if(checked('dots'))channels.forEach((_,j)=>{
+      s+=dot(x,Y(value(j,k)),5.6,colors[j],1.9)
+    })
+  }
+  if(mode===2&&checked('peak')){
+    let peak=-Infinity, j0,k0
+    for(let j=0;j<4;j++)for(let k=Math.min(...pos);k<=Math.max(...pos);k++){
+      const a=value(j,k)
+      if(a>peak){peak=a;j0=j;k0=k}
+    }
+    const x=X(k0), y=Y(peak)
+    if(x>=left&&x<=right){
+      const xx=Math.max(left,Math.min(right-177,x-87)),yy=Math.max(top+10,y-40)
+      s+=`<circle cx="${x}" cy="${y}" r="8" stroke="${colors[j0]}" stroke-width="1.5" fill="none"/>`
+      s+=rect(xx,yy,177,24,5,'white',colors[j0])+text(xx+88,yy+16,'峰值 '+hz(k0)+' Hz · '+fixed(peak)+' '+unit(),colors[j0],11,600,'middle')
+    }
+  }
+  let rx=W-reserved-rw-16
+  if(dock)rx=(W-reserved-rw)/2
+  else if(mode&&pos.slice(0,mode).every(k=>X(k)>rw+90))rx=left+14
+  s+=readout(rx,dock?7:top+14,rw,rw<385)
+  plot.innerHTML=s
+  $('plus').disabled=hi-lo<1.5||(mode===2&&hi-lo<=Math.abs(pos[1]-pos[0])*step*1.1+.00001)
+  $('minus').disabled=hi-lo>=50
+}
+function sync(){
+  Array.from($('mode').children).slice(0,3).forEach((el,i)=>el.setAttribute('aria-pressed',i===mode))
+  Array.from($('units').children).forEach((el,i)=>el.setAttribute('aria-pressed',i===Number(db)))
+  $('settings').setAttribute('aria-expanded',!panel.hidden)
+  $('dual').hidden=mode!==2
+  $('hz').disabled=!checked('bin')
+  $('bin').disabled=!checked('hz')
+  $('note').textContent=mode===2?'差值按 B − A 计算。峰值取 A、B 区间内所有曲线的最大幅值，含两端。':'游标吸附到最近的 FFT 频点。频点序号从 0 开始。'
+  $('hint').textContent=['选择单游标或双游标查看频点。','移动鼠标读取频点，方向键逐点微调。','拖动 A、B 或依次点击定位，方向键逐点微调。'][mode]+(db?'　dB 参考值 1e−6 N·m':'')
+  plot.style.cursor=mode?'crosshair':'default'
+  render()
+}
+function selectMode(i){
+  mode=i;next=active=0;sync()
+}
+for(let i=0;i<3;i++)$('mode').children[i].onclick=()=>selectMode(i)
+for(let i=0;i<2;i++)$('units').children[i].onclick=()=>{db=!!i;sync()}
+$('settings').onclick=()=>{panel.hidden=!panel.hidden;sync()}
+$('close').onclick=()=>{panel.hidden=true;sync();$('settings').focus()}
+panel.onchange=sync
+window.onkeydown=e=>{
+  if(e.key==='Escape')$('close').click()
+  if(e.ctrlKey&&['3','4','5'].includes(e.key)){e.preventDefault();selectMode(Number(e.key)-3)}
+}
+plot.onkeydown=e=>{
+  if(!mode)return
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault()
+    pos[active]=Math.min(last,Math.max(0,pos[active]+(e.key==='ArrowLeft'?-1:1)))
+    render()
+  }
+}
+plot.onpointerdown=e=>{
+  if(!mode||e.button!==0)return
+  plot.setPointerCapture(e.pointerId)
+  const x=e.clientX-plot.getBoundingClientRect().left
+  const near=pos.slice(0,mode).findIndex(k=>Math.abs(toX(k)-x)<11)
+  active=drag=mode===1?0:near===-1?next:near
+  next=1-active
+  pos[active]=toIndex(x);render()
+}
+plot.onpointermove=e=>{
+  if(!mode)return
+  const x=e.clientX-plot.getBoundingClientRect().left
+  plot.style.cursor=pos.slice(0,mode).some(k=>Math.abs(toX(k)-x)<11)?'ew-resize':'crosshair'
+  if(drag===null&&mode!==1)return
+  const k=toIndex(x)
+  if(k!==pos[active]){pos[active]=k;render()}
+}
+plot.onlostpointercapture=()=>{drag=null}
+$('home').onclick=()=>{lo=0;hi=18;pos=[316,512];active=next=0;render()}
+function zoom(factor){
+  const span=Math.min(50,Math.max((hi-lo)*factor,mode===2?Math.abs(pos[1]-pos[0])*step*1.1:0))
+  const center=mode===2?(pos[0]+pos[1])*step/2:mode===1?pos[0]*step:(lo+hi)/2
+  lo=Math.max(0,Math.min(50-span,center-span/2));hi=lo+span;render()
+}
+$('plus').onclick=()=>zoom(.5)
+$('minus').onclick=()=>zoom(2)
+async function png(){
+  const svg=plot.cloneNode(true)
+  svg.setAttribute('width',plot.clientWidth)
+  svg.setAttribute('height',plot.clientHeight)
+  svg.setAttribute('font-family',getComputedStyle(plot).fontFamily)
+  const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'}))
+  try{
+    const image=new Image()
+    image.src=url;await image.decode()
+    const canvas=document.createElement('canvas')
+    canvas.width=image.width*2; canvas.height=image.height*2
+    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height)
+    return await new Promise(resolve=>canvas.toBlob(resolve))
+  }finally{URL.revokeObjectURL(url)}
+}
+let timer
+$('copy').onclick=async()=>{
+  try{
+    await navigator.clipboard.write([new ClipboardItem({'image/png':png()})])
+    $('copy').innerHTML=icon('ok')
+    $('copy').classList.add('ok')
+    $('notice').textContent='已复制频谱图片'
+  }catch(error){
+    $('notice').textContent='复制失败，请检查浏览器剪贴板权限'
+    console.warn(error)
+  }
+  $('notice').hidden=false
+  clearTimeout(timer)
+  timer=setTimeout(()=>{
+    $('notice').hidden=true;$('copy').classList.remove('ok');$('copy').innerHTML=icon('copy')
+  },1600)
+}
+new ResizeObserver(render).observe(plot)
+sync()
+</script>
+</html>

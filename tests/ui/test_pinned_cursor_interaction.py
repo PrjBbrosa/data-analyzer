@@ -635,6 +635,8 @@ def test_fft_log_frequency_p_button_still_pins_physical_hz(qapp, qtbot):
     assert len(records) == 1
     assert records[0].x == pytest.approx(50.0)
     assert records[0].x != pytest.approx(np.log10(50.0))
+    lines = canvas._pinned_overlay.lines_for(records[0].record_id)
+    assert lines and lines[0].value() == pytest.approx(np.log10(50.))
 
 
 def test_shared_primary_pill_on_fft_pins_fft_not_last_time_card(qapp, qtbot):
@@ -1178,7 +1180,7 @@ def test_held_direction_repeats_by_one_step_and_release_flushes_readout(qapp, qt
 @pytest.mark.parametrize(("mode", "domain"), [
     ("dual", "time"), ("custom-x", "channel"), ("fft", "frequency"),
 ])
-def test_live_cursor_leaves_arrows_in_other_modes(qapp, qtbot, mode, domain):
+def test_live_cursor_arrows_only_step_active_fft_in_other_modes(qapp, qtbot, mode, domain):
     from mf4_analyzer.ui.time_xaxis import CHANNEL_MODE, CursorXAxisContext
 
     if mode == "fft":
@@ -1202,6 +1204,15 @@ def test_live_cursor_leaves_arrows_in_other_modes(qapp, qtbot, mode, domain):
     override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_Right, Qt.NoModifier)
     override.ignore()
     QApplication.sendEvent(canvas._glw, override)
+    if mode == "fft":
+        assert override.isAccepted()
+        canvas.set_cursor_frequency(10.)
+        qtbot.keyClick(canvas._glw, Qt.Key_Right)
+        assert canvas.current_single_cursor_x() == 50.
+        qtbot.keyClick(canvas._glw, Qt.Key_P)
+        assert _records(cs, canvas)[0].x == pytest.approx(50.)
+        override.ignore()
+        QApplication.sendEvent(canvas._glw, override)
     assert not override.isAccepted()
 
 

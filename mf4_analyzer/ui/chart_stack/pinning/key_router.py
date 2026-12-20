@@ -49,7 +49,7 @@ def _canvas_viewport(canvas):
 
 
 class PinKeyRouter(QObject):
-    """One application filter for P and live time-domain cursor arrows.
+    """One application filter for P and live time-domain and FFT cursor arrows.
 
     Each ShortcutOverride/KeyPress computes a fresh read-only hit. The two
     events never share a cached result, so window and target are re-validated
@@ -133,6 +133,13 @@ class PinKeyRouter(QObject):
 
     def _route_cursor_arrow(self, hit, event, etype, key):
         canvas, domain, local = hit
+        if domain == "frequency" and key in _HORIZONTAL and isinstance(canvas, PgLineCanvas):
+            if not canvas.fft_cursor_can_step():
+                return False
+            if etype == QEvent.KeyPress:
+                canvas.step_fft_cursor(_HORIZONTAL[key])
+            event.accept()
+            return True
         if (domain != "time" or not isinstance(canvas, TimeDomainCanvasPG)
                 or not canvas.keyboard_cursor_enabled()):
             return False
@@ -244,6 +251,8 @@ class PinKeyRouter(QObject):
     def keyboard_pin_x(self, canvas, domain):
         if domain == "time" and isinstance(canvas, TimeDomainCanvasPG):
             return canvas.keyboard_cursor_x()
+        if domain == "frequency" and isinstance(canvas, PgLineCanvas):
+            return canvas.current_single_cursor_x()
         return None
 
     def physical_x(self, canvas, domain, viewport_pos, *, live_pin=False):
@@ -268,7 +277,7 @@ class PinKeyRouter(QObject):
             try:
                 if not vb.sceneBoundingRect().contains(scene_pos):
                     return None
-                return _finite(vb.mapSceneToView(scene_pos).x())
+                return _finite(canvas.frequency_from_view(vb.mapSceneToView(scene_pos).x()))
             except (RuntimeError, TypeError, ValueError):
                 return None
         plots = getattr(canvas, "plots", None) or ()

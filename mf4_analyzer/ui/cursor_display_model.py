@@ -61,6 +61,18 @@ _OPTION_NAMES = tuple(item.name for item in fields(CursorDisplayOptions))
 
 
 @dataclass(frozen=True)
+class FftCursorDisplayOptions:
+    """Window-local preferences for live spectrum readings only."""
+
+    show_dots: bool = True
+    show_frequency: bool = True
+    show_bin: bool = False
+    show_delta_frequency: bool = True
+    show_delta_amplitude: bool = True
+    show_max_point: bool = False
+
+
+@dataclass(frozen=True)
 class FrfCursorDisplayOptions:
     """Window-local display choices for live FRF measurements."""
 

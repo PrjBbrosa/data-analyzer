@@ -53,15 +53,16 @@ QFrame#chartCopySeparator {
 QWidget#chartToolbar QToolButton#chartCopyImageButton {
     min-height: 30px;
     padding: 0;
-    border: 1px solid {{CONTROL_PRIMARY_BORDER}};
+    border: 1px solid {{CONTROL_ACCENT_LINE_SOFT}};
     border-radius: 7px;
-    background-color: {{CONTROL_PRIMARY_BG}};
+    background-color: {{CONTROL_ACCENT_WASH}};
 }
 QWidget#chartToolbar QToolButton#chartCopyImageButton:hover {
-    background-color: {{CONTROL_PRIMARY_BG_HOVER}};
+    border-color: {{CONTROL_ACCENT}};
+    background-color: {{SURFACE_SELECTED_BG}};
 }
 QWidget#chartToolbar QToolButton#chartCopyImageButton:pressed {
-    background-color: {{CONTROL_PRIMARY_BG_PRESSED}};
+    background-color: {{CONTROL_ACCENT_LINE_SOFT}};
 }
 QWidget#chartToolbar QToolButton#chartCopyImageButton[copied="true"] {
     border-color: {{WORKSPACE_TOAST_SUCCESS_EDGE}};

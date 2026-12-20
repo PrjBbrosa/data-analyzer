@@ -293,7 +293,7 @@ _HINTS = (
     ),
     Hint(
         id="chart.copy_image",
-        text="点击蓝色按钮复制图表，右键可导出",
+        text="点击蓝色双页图标复制图表，右键可导出",
         surface="discovery",
         retire_on="copy_image",
         priority=95,
@@ -778,6 +778,15 @@ _HINTS = (
         surface="context",
         modes=frozenset({"fft"}),
         priority=120,
+        dwell_ms=8000,
+    ),
+    Hint(
+        id="fft.cursor_settings",
+        text="游标设置可选圆点、序号、差值和峰值",
+        surface="context",
+        modes=frozenset({"fft"}),
+        cursor_modes=frozenset({"single", "dual"}),
+        priority=115,
         dwell_ms=8000,
     ),
     Hint(

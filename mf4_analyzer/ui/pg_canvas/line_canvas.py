@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 import pyqtgraph as pg
 
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from .fft_cursor_markers import FftCursorMarkers, nearest_bin
 from .fft_legend import FftLegend
 from .theme_refresh import (
     recolor_axis_frame, recolor_curve, recolor_frequency_cursors, recolor_lines,
@@ -460,8 +461,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._amp_curves = []
         self._time_curves = []
         self._cursor_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_CURSOR_HOVER"])
-        self._cursor_a_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_A"])
-        self._cursor_b_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_B"])
+        self._cursor_a_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_A"], "A")
+        self._cursor_b_lines = self._make_frequency_cursor_lines(PLOT_COLORS["PLOT_FREQ_CURSOR_B"], "B")
+        self._fft_marks = FftCursorMarkers(self._plot_amp)
+        self._fft_active_side = "a"
+        self._fft_drag_side = None
         self._pinned_overlay = PinnedCursorOverlay(self, kind="frequency")
         self._cursor_mode = "off"
         self._cursor_a_frequency = None
@@ -2208,6 +2212,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         for line in self._time_grid_lines:
             recolor_lines((line,), "PLOT_SHARED_GRID_PEN", alpha=line.pen.color().alpha())
         recolor_frequency_cursors(self)
+        for line in (*self._cursor_a_lines, *self._cursor_b_lines):
+            line.label.setColor(PLOT_COLORS["PLOT_BG"])
+            line.label.fill = pg.mkBrush(line.pen.color())
         self._empty_hint.refresh_theme()
         self._project_remarks()
         self._pinned_overlay.reproject()
@@ -2412,6 +2419,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self.clear_empty_hint()
         if clear_spectrum:
             self._plot_amp.legend.reset()
+            self._clear_frequency_cursor_readout()
             self._invalidate_spectrum_display_generation()
             for c in self._amp_curves:
                 self._plot_amp.removeItem(c)
@@ -2709,6 +2717,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
     def iter_transient_overlay_items(self, *, section: str = "unknown"):
         yield from self._cursor_lines or ()
+        if self._cursor_mode == "single":
+            yield self._fft_marks.dots
         yield from iter_axes_rubberband_items(self)
 
     def presentation_capture_facts(self):
@@ -4510,14 +4520,19 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         """
         activate_item_layouts(self._layout_owners())
 
+    def _fft_series(self):
+        for entry in self._entries:
+            series = self._prepared_for_entry(entry)
+            if series.x.size and (series.ordered or series.finite_x.any()):
+                yield entry, series
+
     def readout_at(self, freq: float):
         rows = []
-        for e in self._entries:
-            freq_arr = np.asarray(e['freq'])
-            amp_arr = np.asarray(e['amp'])
-            if freq_arr.size == 0 or amp_arr.size == 0:
+        for e, series in self._fft_series():
+            idx = nearest_bin(series, freq)
+            if idx is None:
                 continue
-            idx = int(np.argmin(np.abs(freq_arr - freq)))
+            freq_arr, amp_arr = series.x, series.y
             # Same 'legend_label'-over-'label' preference as the curve name
             # in plot_spectra (Task 6): a mixed-reference axis discloses each
             # curve's own dB[A] re ... in the hover readout too.
@@ -4567,11 +4582,16 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         except (RuntimeError, TypeError, AttributeError, ValueError):
             return None
 
-    def _make_frequency_cursor_lines(self, color):
+    def _make_frequency_cursor_lines(self, color, label=None):
         line = pg.InfiniteLine(
             angle=90, movable=False, pen=pg.mkPen(color, width=1.2)
         )
         line.setZValue(50)
+        if label:
+            line.label = pg.InfLineLabel(
+                line, text=label, position=0.99, anchors=[(-.65, 0), (1.65, 0)],
+                color=PLOT_COLORS["PLOT_BG"], fill=color,
+            )
         line.hide()
         self._plot_amp.addItem(line, ignoreBounds=True)
         return [line]
@@ -4581,13 +4601,83 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         for line in lines:
             line.hide()
 
-    @staticmethod
-    def _show_frequency_cursor_lines(lines, frequency) -> None:
+    def frequency_from_view(self, x):
+        if self._plot_axis_is_log(self._plot_amp, "x"):
+            try:
+                return 10.0 ** float(x)
+            except OverflowError:
+                return math.inf
+        return float(x)
+
+    def _hz_to_view_x(self, frequency):
+        if self._plot_axis_is_log(self._plot_amp, "x"):
+            return math.log10(frequency) if frequency > 0 else None
+        return float(frequency)
+
+    def _show_frequency_cursor_lines(self, lines, frequency):
+        x = self._hz_to_view_x(frequency)
         for line in lines:
-            line.setValue(float(frequency))
+            if x is None:
+                line.hide()
+                continue
+            line.setValue(x)
             line.show()
 
+    def _project_fft_marks(self, *frequencies):
+        colors = {
+            id(curve._spectrum_entry): stored_curve_color(curve)
+            for curve in self._amp_curves
+        }
+        series = tuple(
+            (data, colors.get(id(entry)) or entry.get("color") or FFT_CURVE_FALLBACK_COLOR)
+            for entry, data in self._fft_series()
+        )
+        self._fft_marks.project(
+            series, frequencies, log_x=self._plot_axis_is_log(self._plot_amp, "x"),
+            log_y=self._plot_axis_is_log(self._plot_amp, "y"),
+        )
+
+    def set_fft_cursor_display_options(self, options):
+        previous = self._fft_marks.options
+        self._fft_marks.set_options(options)
+        if self._cursor_mode == "dual" and self._fft_marks.points and previous != options:
+            self._note_presentation_content_invalidated()
+            self._bump_markup_revision()
+
+    def fft_cursor_can_step(self):
+        return bool(self._fft_marks.points) and self._fft_drag_side is None
+
+    def fft_cursor_primary(self):
+        points = self._fft_marks.points
+        if not points:
+            return ""
+        options = self._fft_marks.options
+
+        def reading(point):
+            hz, index = point
+            fields = []
+            if options.show_frequency:
+                fields.append(f"{hz:g} Hz")
+            if options.show_bin:
+                fields.append(f"#{index}")
+            return " · ".join(fields)
+
+        if self._cursor_mode == "single":
+            return f'<span style="color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">f={reading(points[0])}</span>'
+        if len(points) == 1:
+            return f"A: f={reading(points[0])} | 点击 B 选择第二点"
+        parts = [f"{key} <b>{reading(point)}</b>" for key, point in zip("AB", points)]
+        if options.show_delta_frequency:
+            delta = points[1][0] - points[0][0]
+            parts.append(f'<span style="{_dual_cursor_delta_style()}">Δf={delta:+g} Hz</span>')
+        return _cursor_html_sep().join(parts)
+
+    def hide_live_cursor_items(self):
+        self._hide_frequency_cursor_items(emit_empty=False)
+
     def _hide_frequency_cursor_items(self, *, emit_empty: bool = True) -> None:
+        self._fft_marks.clear()
+        self._fft_drag_side = None
         for lines in (
             self._cursor_lines, self._cursor_a_lines, self._cursor_b_lines,
         ):
@@ -4603,6 +4693,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._cursor_a_frequency = None
         self._cursor_b_frequency = None
         self._next_dual_cursor = "a"
+        self._fft_active_side = "a"
         self._hide_frequency_cursor_items()
 
     def _project_frequency_cursors(self) -> None:
@@ -4619,6 +4710,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def set_cursor_mode(self, mode: str) -> None:
         if mode not in {"off", "single", "dual"}:
             return
+        if mode != self._cursor_mode:
+            self.hide_live_cursor_items()
         self._cursor_mode = mode
         self._project_frequency_cursors()
 
@@ -4641,7 +4734,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             try:
                 if not line.isVisible():
                     continue
-                value = float(line.value())
+                value = self.frequency_from_view(float(line.value()))
             except (RuntimeError, TypeError, AttributeError, ValueError):
                 continue
             if math.isfinite(value):
@@ -4662,8 +4755,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._project_frequency_cursors()
 
     def _nearest_frequency(self, frequency):
-        rows = self.readout_at(float(frequency))
-        return float(rows[0][1]) if rows else None
+        for _, series in self._fft_series():
+            idx = nearest_bin(series, float(frequency))
+            return float(series.x[idx]) if idx is not None else None
+        return None
 
     def evaluate_frequency_cursor(self, frequency):
         """Return ``(snapped_hz, channels)`` without moving lines or emitting."""
@@ -4731,11 +4826,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def set_cursor_frequency(self, frequency) -> str:
         result = self.evaluate_frequency_cursor(frequency)
         if result is None:
-            self.cursor_info.emit("")
-            self.frequency_cursor_channels.emit(())
+            self._hide_frequency_cursor_items()
             return ""
         snapped, channels = result
         self._show_frequency_cursor_lines(self._cursor_lines, snapped)
+        self._project_fft_marks(snapped)
         # Keep the public return value's legacy plain-text contract.  Only
         # the UI signal needs the separator-rich payload that CursorPill uses
         # to build its time-style vertical detail rows.
@@ -4757,11 +4852,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if not rows:
             return ""
         base_amp = rows[0][2]
-        parts = [
-            f'<span style="color:{PLOT_COLORS["PLOT_READOUT_TEXT"]};">f={rows[0][1]:.2f} Hz</span>'
-        ]
-        for index, ((label, _snapped, amp), entry) in enumerate(
-            zip(rows, self._entries)
+        parts = [self.fft_cursor_primary()]
+        for index, ((label, _snapped, amp), (entry, _)) in enumerate(
+            zip(rows, self._fft_series())
         ):
             color = escape(display_data_color(entry.get('color', FFT_CURVE_FALLBACK_COLOR)))
             value = f'{amp:.4g}'
@@ -4775,17 +4868,16 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def set_dual_cursor_frequencies(self, a_frequency, b_frequency) -> str:
         a_value = self._nearest_frequency(a_frequency)
         if a_value is None:
-            self.cursor_info.emit("")
-            self.dual_cursor_info.emit("")
-            self.frequency_cursor_rows.emit([])
-            self.frequency_cursor_channels.emit(())
+            self._hide_frequency_cursor_items()
             return ""
         self._cursor_a_frequency = a_value
         self._show_frequency_cursor_lines(self._cursor_a_lines, a_value)
         self._cursor_b_frequency = None
         self._hide_frequency_cursor_lines(self._cursor_b_lines)
         if b_frequency is None:
-            primary = f"A: f={a_value:g} Hz | 点击 B 选择第二点"
+            self._next_dual_cursor = "b"
+            self._project_fft_marks(a_value)
+            primary = self.fft_cursor_primary()
             self.cursor_info.emit(primary)
             self.dual_cursor_info.emit("")
             self.frequency_cursor_rows.emit([])
@@ -4793,16 +4885,14 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             return primary
         evaluated = self.evaluate_dual_frequency_cursor(a_frequency, b_frequency)
         if evaluated is None:
+            self._hide_frequency_cursor_items()
             return ""
         a_value, b_value, channels = evaluated
         self._cursor_b_frequency = b_value
+        self._next_dual_cursor = "a"
         self._show_frequency_cursor_lines(self._cursor_b_lines, b_value)
-        primary = _cursor_html_sep().join((
-            f"A <b>{a_value:g} Hz</b>",
-            f"B <b>{b_value:g} Hz</b>",
-            f'<span style="{_dual_cursor_delta_style()}">'
-            f"Δf={b_value - a_value:+g} Hz</span>",
-        ))
+        self._project_fft_marks(a_value, b_value)
+        primary = self.fft_cursor_primary()
         self.cursor_info.emit(primary)
         self.dual_cursor_info.emit(self._format_dual_cursor_detail(a_value, b_value))
         self.frequency_cursor_rows.emit(
@@ -4822,18 +4912,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         to expand again.
         """
         rows = []
-        for entry in self._entries:
-            freq = np.asarray(entry.get('freq', ()), dtype=float)
-            amp = np.asarray(entry.get('amp', ()), dtype=float)
-            count = min(freq.size, amp.size)
-            if count <= 0:
-                continue
-            freq = freq[:count]
-            amp = amp[:count]
-            a_index = int(np.argmin(np.abs(freq - a_value)))
-            b_index = int(np.argmin(np.abs(freq - b_value)))
-            a_amp = float(amp[a_index])
-            b_amp = float(amp[b_index])
+        for entry, series in self._fft_series():
+            a_amp = float(series.y[nearest_bin(series, a_value)])
+            b_amp = float(series.y[nearest_bin(series, b_value)])
             rows.append((
                 str(entry.get('legend_label', entry.get('label', ''))),
                 a_amp,
@@ -4866,14 +4947,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             if not rows:
                 return ()
             base_amp = rows[0][2]
-            usable = []
-            for entry in self._entries:
-                freq_arr = np.asarray(entry.get("freq", ()))
-                amp_arr = np.asarray(entry.get("amp", ()))
-                if freq_arr.size == 0 or amp_arr.size == 0:
-                    continue
-                usable.append(entry)
-            for index, ((label, _snapped, amp), entry) in enumerate(zip(rows, usable)):
+            for index, ((label, _snapped, amp), (entry, _)) in enumerate(
+                zip(rows, self._fft_series())
+            ):
                 channels.append(self._frequency_cursor_channel_from_entry(
                     entry,
                     label,
@@ -4885,16 +4961,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             return tuple(channels)
         if a_value is None or b_value is None:
             return ()
-        for entry in self._entries:
-            freq_arr = np.asarray(entry.get("freq", ()), dtype=float)
-            amp_arr = np.asarray(entry.get("amp", ()), dtype=float)
-            count = min(freq_arr.size, amp_arr.size)
-            if count <= 0:
-                continue
-            freq_arr = freq_arr[:count]
-            amp_arr = amp_arr[:count]
-            a_amp = float(amp_arr[int(np.argmin(np.abs(freq_arr - a_value)))])
-            b_amp = float(amp_arr[int(np.argmin(np.abs(freq_arr - b_value)))])
+        for entry, series in self._fft_series():
+            a_amp = float(series.y[nearest_bin(series, a_value)])
+            b_amp = float(series.y[nearest_bin(series, b_value)])
             display = entry.get("legend_label", entry.get("label", ""))
             channels.append(self._frequency_cursor_channel_from_entry(
                 entry,
@@ -4939,11 +5008,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if self._cursor_mode != "single":
             return
         if not self._plot_amp.vb.sceneBoundingRect().contains(pos) or not self._entries:
-            self.cursor_info.emit("")
-            self.frequency_cursor_channels.emit(())
+            self._hide_frequency_cursor_items()
             return
         x = self._plot_amp.vb.mapSceneToView(pos).x()
-        self.set_cursor_frequency(x)
+        self.set_cursor_frequency(self.frequency_from_view(x))
 
     def _nearest_entry_index(self, freq: float, amp_y: float) -> int | None:
         if not self._entries:
@@ -5446,6 +5514,61 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def _remark_item_at_viewport_pos(self, viewport_pos):
         return remark_at_viewport_pos(self._remarks, self._glw, viewport_pos)
 
+    def _move_fft_side(self, side, hz):
+        self._fft_active_side = side
+        if side == "a":
+            self.set_dual_cursor_frequencies(hz, self._cursor_b_frequency)
+        else:
+            self.set_dual_cursor_frequencies(self._cursor_a_frequency, hz)
+
+    def step_fft_cursor(self, direction):
+        points = self._fft_marks.points
+        if not points:
+            return False
+        side = self._fft_active_side if len(points) == 2 else "a"
+        _, index = points[int(side == "b")]
+        _, data = next(self._fft_series())
+        index += direction
+        if 0 <= index < data.x.size and data.finite_x[index]:
+            hz = float(data.x[index])
+            if self._cursor_mode == "single":
+                self.set_cursor_frequency(hz)
+            else:
+                self._move_fft_side(side, hz)
+        return True
+
+    def _handle_fft_drag(self, event):
+        kind = event.type()
+        if kind in (QEvent.Hide, QEvent.FocusOut, QEvent.WindowDeactivate):
+            self._fft_drag_side = None
+        # Until B exists the next click must still place it, even on A.
+        if self._cursor_mode != "dual" or self._remark_enabled or self._cursor_b_frequency is None:
+            return False
+        if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            scene = self._glw.mapToScene(event.pos())
+            vb = self._plot_amp.vb
+            if not vb.sceneBoundingRect().contains(scene):
+                return False
+            hits = []
+            for side, lines in (("a", self._cursor_a_lines), ("b", self._cursor_b_lines)):
+                if lines[0].isVisible():
+                    x = vb.mapViewToScene(QPointF(lines[0].value(), 0)).x()
+                    hits.append((abs(x - scene.x()), side))
+            if hits and min(hits)[0] <= 6:
+                self._fft_drag_side = min(hits)[1]
+                return True
+        if self._fft_drag_side is None:
+            return False
+        release = kind == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton
+        if kind != QEvent.MouseMove and not release:
+            return False
+        vb = self._plot_amp.vb
+        pos = vb.mapSceneToView(self._glw.mapToScene(event.pos()))
+        self._move_fft_side(self._fft_drag_side, self.frequency_from_view(pos.x()))
+        if release:
+            self._fft_drag_side = None
+        return True
+
     def eventFilter(self, obj, event):
         try:
             viewport = self._glw.viewport()
@@ -5453,6 +5576,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             viewport = None
         if obj is viewport and event is not None:
             if self._plot_amp.legend.handle_event(self._glw, event):
+                return True
+            if self._handle_fft_drag(event):
                 return True
             if event.type() == QEvent.MouseButtonPress:
                 self._manual_amp_viewport = self.capture_xy_viewport()
@@ -5574,14 +5699,13 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             v = self._plot_amp.vb.mapSceneToView(scene_pos)
             if ev.button() == Qt.LeftButton:
                 if self._cursor_mode == "dual":
+                    self._fft_active_side = self._next_dual_cursor
                     if self._next_dual_cursor == "a":
-                        self.set_dual_cursor_frequencies(v.x(), None)
-                        self._next_dual_cursor = "b"
+                        self.set_dual_cursor_frequencies(self.frequency_from_view(v.x()), None)
                     else:
                         self.set_dual_cursor_frequencies(
-                            self._cursor_a_frequency, v.x()
+                            self._cursor_a_frequency, self.frequency_from_view(v.x())
                         )
-                        self._next_dual_cursor = "a"
                     ev.accept()
                     return
                 if self._remark_enabled:

@@ -1772,7 +1772,7 @@ class PinnedCursorOverlay(_CanvasBackref):
         value = _finite(physical)
         if value is None:
             return None
-        if self._kind == "frf":
+        if self._kind in {"frequency", "frf"}:
             converter = getattr(self._c, "_hz_to_view_x", None)
             if not callable(converter):
                 return value

@@ -21,7 +21,8 @@ def stack(qtbot, qapp):
 def test_frf_button_and_options_are_independent_of_time_and_fft(stack, qtbot):
     card = stack._frf_card
     time = stack.cursor_display_options()
-    assert not hasattr(stack._fft_card, "cursor_display_settings_button")
+    fft = stack._fft_card.cursor_display_popover()
+    fft_options = fft.options()
     button = card.cursor_display_settings_button()
     assert button.isVisible() and button.isEnabled()
     qtbot.keyClick(button, Qt.Key_Space)
@@ -50,6 +51,7 @@ def test_frf_button_and_options_are_independent_of_time_and_fft(stack, qtbot):
     stack.set_mode("time")
     assert not pop.isVisible()
     assert stack.cursor_display_options() == time
+    assert fft.options() == fft_options
     stack.set_mode("frf")
     assert not pop.options().show_phase
     assert card.cursor_mode() == "off"

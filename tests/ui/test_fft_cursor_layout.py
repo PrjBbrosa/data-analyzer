@@ -720,3 +720,73 @@ def test_mainwindow_retained_fft_keeps_frequency_primary(
     _ensure_section(qtbot, qapp, window, "fft")
     assert cs._pill.isVisible()
     assert "Hz" in cs._pill.primary_text()
+
+
+def test_fft_live_settings_reproject_both_display_modes(qapp, qtbot, production_style):
+    cs, canvas = _make_fft_stack(qtbot, qapp, width=1100, height=700, count=2)
+    _arm_dual(cs, canvas, qapp, a=100., b=10.)
+    card = cs._fft_card
+    card.cursor_display_settings_button().click()
+    pop = card.cursor_display_popover()
+    assert pop.isVisible()
+    assert not pop.checkbox("show_max_point").isChecked()
+    assert not pop.checkbox("show_frequency").isEnabled()
+    pop.checkbox("show_bin").click()
+    qapp.processEvents()
+    pill_rect = QRect(cs._pill.mapToGlobal(cs._pill.rect().topLeft()), cs._pill.size())
+    assert not pill_rect.intersects(pop.frameGeometry())
+    pop.checkbox("show_frequency").click()
+    assert not pop.checkbox("show_bin").isEnabled()
+    pop.checkbox("show_delta_frequency").click()
+    pop.checkbox("show_delta_amplitude").click()
+    pop.checkbox("show_max_point").click()
+    qapp.processEvents()
+    assert "#2" in cs._pill.primary_text() and "#1" in cs._pill.primary_text()
+    assert "Hz" not in cs._pill.primary_text()
+    for _ in range(2):
+        assert cs._pill._display_projection.metric_labels == ("A", "B")
+        assert cs._pill._display_projection.blocks[0].metric_texts == ("4", "3")
+        cs._pill._toggle_mode()
+    marks = canvas._fft_marks
+    assert marks.peak.isVisible()
+    assert canvas._plot_amp.vb.sceneBoundingRect().contains(marks.label.sceneBoundingRect())
+    canvas._plot_amp.setYRange(0., 4.1, padding=0.)
+    qapp.processEvents()
+    assert canvas._plot_amp.vb.sceneBoundingRect().contains(marks.label.sceneBoundingRect())
+    assert marks.peak.getData()[0].tolist() == [100.]
+    pop.checkbox("show_dots").click()
+    assert not marks.dots.isVisible() and marks.peak.isVisible()
+    pop.hide()
+    assert canvas.snapshot_cursor_placement()["ax"] == 100.
+    cs.page_fft.enter_split()
+    peer = cs.page_fft.peek_cards()[1]
+    assert peer.cursor_display_popover().options() == pop.options()
+    assert not peer.canvas._fft_marks.peak.isVisible()
+
+
+def test_fft_markers_follow_each_original_grid_and_hide(qapp, qtbot):
+    cs, canvas = _make_fft_stack(qtbot, qapp, width=900, height=600, count=2)
+    entries = _entries(2)
+    entries[1]["freq"][1] = 12.
+    canvas.plot_spectra(entries, xlim=(0, 205), amp_label="Amplitude", title="FFT")
+    _arm_single(cs, canvas, qapp, 10.)
+    marks = canvas._fft_marks
+    assert marks.dots.isVisible()
+    x, y = marks.dots.getData()
+    assert list(x) == [10., 12.] and list(y) == [3., 1.5]
+    assert canvas.step_fft_cursor(1)
+    assert canvas.current_single_cursor_x() == 100.
+    canvas._plot_amp.setLogMode(x=True, y=True)
+    _arm_dual(cs, canvas, qapp, 10., None)
+    assert canvas._cursor_a_lines[0].value() == pytest.approx(1.)
+    assert not canvas._cursor_lines[0].isVisible()
+    assert marks.dots.getData()[0] == pytest.approx(np.log10([10., 12.]))
+    assert marks.dots.getData()[1] == pytest.approx(np.log10([3., 1.5]))
+    canvas.set_dual_cursor_frequencies(10., 100.)
+    assert len(marks.dots.getData()[0]) == 4
+    cs.consume_live_cursor_pill(canvas)
+    assert not marks.dots.isVisible()
+    canvas.set_dual_cursor_frequencies(10., 100.)
+    canvas.plot_time_preview([], clear_spectrum=True)
+    assert not marks.dots.isVisible()
+    assert not canvas._cursor_a_lines[0].isVisible()

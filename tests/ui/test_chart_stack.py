@@ -400,11 +400,10 @@ def test_frequency_cursor_controls_are_trailing_aligned_like_time(qapp, qtbot):
         buttons = tuple(card._cursor_buttons.values())
         assert spacer.width() > 0
         assert buttons[0].geometry().left() > spacer.geometry().right()
-        # The last selection button reaches the toolbar's trailing content
-        # edge, just as the time-domain 双游标 button does.
-        assert (
-            card.toolbar.contentsRect().right() - buttons[-1].geometry().right()
-        ) <= 8
+        settings = card.cursor_display_settings_button()
+        assert settings.isVisible()
+        assert buttons[-1].geometry().right() < settings.geometry().left()
+        assert card.toolbar.contentsRect().right() - settings.geometry().right() <= 8
 
 
 def test_wide_time_toolbar_controls_are_trailing_aligned(qapp, qtbot):
@@ -2629,7 +2628,7 @@ def test_chart_cards_keep_copy_button_contract(qapp, qtbot):
     cs = ChartStack()
     qtbot.addWidget(cs)
 
-    for card in (cs._time_card, cs._fft_card, cs._fft_time_card, cs._order_card):
+    for card in (cs._time_card, cs._fft_card, cs._fft_time_card, cs._order_card, cs._frf_card):
         assert card._copy_btn.text() == ""
         assert not card._copy_btn.icon().isNull()
         assert card._copy_btn.width() == 32
@@ -3279,7 +3278,7 @@ def test_bottom_hint_bar_discovery_slot_advances_when_marked(qapp, tmp_path):
     assert card._hint_discovery.text() == "顶部按钮支持快捷键，悬停按钮即可查看"
 
     card.mark_discovered("toolbar.shortcuts_exist")
-    assert card._hint_discovery.text() == "点击蓝色按钮复制图表，右键可导出"
+    assert card._hint_discovery.text() == "点击蓝色双页图标复制图表，右键可导出"
 
 
 def test_copy_button_marks_copy_image_discovered(qapp, tmp_path):
