@@ -573,47 +573,49 @@ class ProjectIOMixin:
         return box.clickedButton() is cont
 
     def _open_data_paths(self, data_files):
-        """Load one user-selected batch with a weighted, truthful status bar.
+        """Open one batch through the ordinary status-bar and confirmation path."""
+        if data_files:
+            self._start_import_paths(data_files, allow_head_hdf_attempt=True,
+                                     allow_import_attempt=True)
 
-        A file's byte size is the only universally available work estimate
-        across CSV/MDF/BLF/etc.  BLF/ASC refine their own fraction from reader
-        progress (byte ``tell`` or a frame-based fallback); formats whose
-        libraries expose no safe incremental callback show an indeterminate
-        busy bar for that file, then jump when it completes.
-        """
-        data_files = list(data_files or ())
-        if not data_files:
-            return
-
-        unique_files = []
-        seen_paths = set()
-        duplicate_count = 0
-        for path in data_files:
-            identity = os.path.normcase(
-                os.path.realpath(os.path.abspath(os.fspath(path)))
-            )
-            if identity in seen_paths:
-                duplicate_count += 1
+    def _filter_open_paths(self, paths, target, mf4_multirate, sampling_rate):
+        """Match the read intent before confirmation, and again after a modal."""
+        coordinator = self._imports
+        owners = coordinator.pending_open_owners(target)
+        files, keys, weights = [], {}, {}
+        seen = set()
+        for path in paths:
+            identity = os.path.normcase(os.path.realpath(os.path.abspath(os.fspath(path))))
+            if identity in seen:
                 continue
-            seen_paths.add(identity)
-            unique_files.append(path)
-        data_files = unique_files
-        if duplicate_count:
-            self.toast(f"已跳过 {duplicate_count} 个重复文件", "info")
+            seen.add(identity)
+            files.append(path)
+            snapshot = coordinator._capture_source_snapshot(identity)
+            # source_snapshot gives device, inode, size and modification time.
+            weights[path] = max(1, snapshot[2]) if snapshot else 1
+            if snapshot is not None:
+                suffix = Path(path).suffix.lower()
+                native = suffix == ".mf4" and mf4_multirate
+                keys[path] = (identity, suffix, snapshot, native, sampling_rate)
 
-        weights = []
-        for path in data_files:
-            try:
-                weights.append(max(1, int(Path(path).stat().st_size)))
-            except (OSError, TypeError, ValueError):
-                weights.append(1)
-        if self._should_confirm_heavy_load(weights):
-            if not self._confirm_heavy_load(data_files, weights):
-                self.statusBar.showMessage("已取消加载")
-                self.toast("已取消加载", "info")
-                return
-        self._start_import_paths(data_files, allow_head_hdf_attempt=True,
-                                 allow_import_attempt=True)
+        # Losing even one CAN file can change which DBC choice the user sees.
+        # Do not split a shared decision or merge a batch of unknown versions.
+        can_candidates = [fp for fp in files if Path(fp).suffix.lower() in {".asc", ".blf"}]
+        if len(can_candidates) > 1 and sum(map(self._is_can_log_path, can_candidates)) >= 2:
+            keys = {None: tuple(keys.values())} if len(keys) == len(files) else {}
+            duplicate = owners.get(keys.get(None))
+            if duplicate:
+                files = []
+        else:
+            duplicate = None
+            kept = []
+            for path in files:
+                if keys.get(path) in owners:
+                    duplicate = owners[keys.pop(path)]
+                else:
+                    kept.append(path)
+            files = kept
+        return files, keys, [weights[fp] for fp in files], duplicate
 
     def _init_import_progress(self):
         self._import_progress_token = None
@@ -733,7 +735,7 @@ class ProjectIOMixin:
     def _start_import_paths(self, paths, *, load_kwargs=None, notify=True,
                             progress_callback=None, limits=None,
                             explicit_native=False, allow_head_hdf_attempt=False,
-                            allow_import_attempt=False):
+                            allow_import_attempt=False, confirm_heavy=True):
         """Explicit asynchronous entry; returns a request ID, never loaded data."""
         paths = list(paths)
         coordinator = self._imports
@@ -741,6 +743,32 @@ class ProjectIOMixin:
         # Freeze new-open intent for the entire request, including queued files
         # and retries. Project restore uses its saved per-source policy instead.
         mf4_multirate = self.navigator.mf4_multirate_enabled()
+        open_keys = {}
+        if (not explicit_native and limits is None and progress_callback is None
+                and set(load_kwargs or ()) <= {"sampling_rate"}):
+            count = len(paths)
+            rate = (load_kwargs or {}).get("sampling_rate")
+            paths, open_keys, weights, duplicate = self._filter_open_paths(
+                paths, target, mf4_multirate, rate)
+            if paths and confirm_heavy and self._should_confirm_heavy_load(weights):
+                generation = coordinator.generation
+                resolved = coordinator.target_state(target)
+                if not self._confirm_heavy_load(paths, weights):
+                    self.statusBar.showMessage("已取消加载")
+                    self.toast("已取消加载", "info")
+                    return None
+                current = coordinator.target_state(target)
+                retired = target is not None and (
+                    not current or not resolved or current[1] is not resolved[1])
+                if generation != coordinator.generation or coordinator.closing or retired:
+                    self.toast("导入目标已关闭，请重新打开文件", "info")
+                    return None
+                paths, open_keys, _, duplicate = self._filter_open_paths(
+                    paths, target, mf4_multirate, rate)
+            if count > len(paths):
+                self.toast(f"已跳过 {count - len(paths)} 个重复文件", "info")
+            if not paths:
+                return duplicate
 
         def workflow(request):
             token = object()
@@ -861,6 +889,8 @@ class ProjectIOMixin:
                                 if coordinator.is_valid(request):
                                     coordinator.resume_after_user_wait(request)
                         continue
+                    finally:
+                        request.open_keys.pop(fp, None)
                     if fids:
                         request.loaded_files += 1
                         loaded_count += 1
@@ -901,7 +931,7 @@ class ProjectIOMixin:
 
         return coordinator.submit(
             workflow, target=target, progress_callback=progress_callback,
-            limits=limits, explicit_native=explicit_native,
+            limits=limits, explicit_native=explicit_native, open_keys=open_keys,
             allow_head_hdf_attempt=allow_head_hdf_attempt,
             allow_import_attempt=allow_import_attempt,
         )
@@ -1375,7 +1405,7 @@ class ProjectIOMixin:
         """Schedule one source; completion, attachment and errors are asynchronous."""
         return self._start_import_paths(
             [fp], load_kwargs=kwargs, notify=notify,
-            progress_callback=progress_callback,
+            progress_callback=progress_callback, confirm_heavy=False,
         )
 
     def _prepare_import_result(self, fp, result, *, method, sampling_rate=None,

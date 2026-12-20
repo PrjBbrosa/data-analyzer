@@ -94,6 +94,9 @@ class ImportRequest:
     allow_import_attempt: bool = False
     automatic_limits: bool = False
     target_view_ref: ref | None = None
+    # Ordinary files are released as each one settles. None denotes a
+    # shared DBC decision that belongs to the entire ordered batch.
+    open_keys: dict = field(default_factory=dict)
 
 
 class _Supervisor(QThread):
@@ -384,13 +387,25 @@ class ImportCoordinator(QObject):
         if self._active is not None and not self.is_valid(self._active):
             self._active.cancel_event.set()
 
-    def submit(self, factory, *, target=None, on_done=None, progress_callback=None,
+    def pending_open_owners(self, target):
+        """Only live requests for this exact View and pane can coalesce."""
+        owners = {}
+        if target is None:
+            return owners
+        for request in (self._active, *self._queue):
+            if (request is not None and request.open_keys and not request.terminal
+                    and request.target == target and self.is_valid(request)):
+                owners.update(dict.fromkeys(request.open_keys.values(), request.request_id))
+        return owners
+
+    def submit(self, factory, *, target=None, on_done=None, progress_callback=None, open_keys=None,
                limits=None, explicit_native=False, allow_head_hdf_attempt=False, allow_import_attempt=False):
         if self.closing or self.host is None:
             raise RuntimeError('Import coordinator is closing')
         request = ImportRequest(
             uuid4().hex, self.generation, target, factory,
             on_done=on_done, progress_callback=progress_callback, limits=limits,
+            open_keys=open_keys or {},
             explicit_native=bool(explicit_native), automatic_limits=limits is None,
             allow_head_hdf_attempt=bool(allow_head_hdf_attempt and limits is None),
             allow_import_attempt=bool(allow_import_attempt and limits is None),
@@ -874,6 +889,7 @@ class ImportCoordinator(QObject):
                 self._can_decode_prewarm.discard()
             request.workflow = None
             request.factory = None
+            request.open_keys.clear()
             request.on_done = None
             request.progress_callback = None
             self._active = None
