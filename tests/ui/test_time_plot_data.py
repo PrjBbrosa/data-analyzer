@@ -1,6 +1,8 @@
 """The time plot payload can be replayed without a window or an event loop."""
 import subprocess
 import sys
+from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -130,3 +132,96 @@ def test_shifted_computed_channel_preserves_provenance_without_canvas():
     np.testing.assert_array_equal(row[3], [0., 2., 4.])
     assert row[7]["sample_kind"] == "computed"
     assert not row[7]["sample_points"]
+
+
+def _wwt_source_and_bindings(*units):
+    fd = _source("a.wwt")
+    store = fd.source_metadata["wwt_record_store"] = {0: np.arange(4.)}
+    bindings = []
+    for i, unit in enumerate(units, 1):
+        store[i] = SimpleNamespace(unit=unit, values=np.linspace(0., 1., 4))
+        bindings.append(TimeCurveBinding(
+            f"curve{i}", TimeDataRef("wwt_record", "a", record_index=0),
+            TimeDataRef("wwt_record", "a", record_index=i),
+            f"limit{i}", "rpm", "#0055cc", "left", (0., 10.),
+        ))
+    return fd, bindings
+
+
+@pytest.mark.parametrize("units, label, expected", [
+    (("kN",), "Wheel input torque Symmetrie [Nm]", ""),
+    (("Nm", "Nm"), "(x) Hysterese Md-Lenkr. [Nm]", "Nm"),
+    (("Nm", "kN"), "Hysterese", ""),
+    (("Nm",), "Wheel input torque [Nm]", "Nm"),
+    (("Nm", "KN"), "Wheel input torque Symmetry [Nm]", ""),
+    (("KN",), "Wheel input torque Hysteresis [KN]", "KN"),
+    (("kN", "KN"), "Hysterese", "kN"),
+    (("°/s", "deg/s"), "Velocity [DEG/S]", "°/s"),
+    (("", "Nm"), "Torque [Nm]", ""),
+    (("s",), "Zeit [s]", "s"),
+])
+def test_record_unit_requires_agreement_without_inferring_time(units, label, expected):
+    fd, bindings = _wwt_source_and_bindings(*units)
+    result = build_time_plot_data([], {"a": fd}, bindings=bindings)
+    context = result.binding_x_context(label)
+    assert context.mode == "physical"
+    assert context.unit == expected and context.label == label
+    assert set(context.physical_rows) == {("a", binding.display_name) for binding in bindings}
+
+
+def test_zeit_and_physical_records_reclassify_after_hide_or_failure():
+    fd, bindings = _wwt_source_and_bindings("Nm", "ms")
+    fd.source_metadata["zeit_record_indices"] = (2,)
+
+    def build(hidden=()):
+        result = build_time_plot_data([], {"a": fd}, bindings=bindings,
+                                      hidden_binding_ids=hidden)
+        return result.binding_x_context("Torque [Nm]")
+
+    mixed = build()
+    assert mixed.mode == "mixed" and mixed.unit == ""
+    assert set(mixed.physical_rows) == {("a", "limit1")}
+    time = build({"curve1"})
+    assert time.mode == "time" and time.unit == "s"
+    physical = build({"curve2"})
+    assert physical.mode == "physical" and physical.unit == "Nm"
+    assert mixed.identity != physical.identity != time.identity
+    assert build({"curve1", "curve2"}) is None
+    del fd.source_metadata["wwt_record_store"][2]
+    assert build() == physical
+
+
+@pytest.mark.parametrize("mode", ["overlay", "subplot"])
+def test_record_and_visible_ordinary_time_rows_share_the_same_render_order(mode):
+    fd, bindings = _wwt_source_and_bindings("Nm")
+    result = build_time_plot_data(CHECKED[1:], {"a": fd}, bindings=bindings)
+    assert [row[0] for row in result.render_rows(mode)] == ["limit1", fd.get_prefixed_channel("Speed")]
+    assert result.binding_x_context("").mode == "mixed"
+    for kwargs in (dict(show_original=False), dict(time_range=(100., 101.))):
+        result = build_time_plot_data(CHECKED[1:], {"a": fd}, bindings=bindings, **kwargs)
+        assert result.render_rows(mode)[0][0] == "limit1"
+        assert result.binding_x_context("").mode == "physical"
+
+
+def test_applied_channel_x_retains_its_own_unit_with_record_bindings():
+    fd, bindings = _wwt_source_and_bindings("°/s", "grad")
+    result = build_time_plot_data(CHECKED[1:], {"a": fd}, bindings=bindings, applied_x=ANGLE)
+    assert result.x_unit == "deg"
+    assert result.binding_x_context("Angle [deg]") is None
+
+
+@pytest.mark.parametrize("x, y", [
+    ([], []),
+    ([np.nan, .1], [10., np.inf]),
+])
+def test_binding_without_a_finite_xy_pair_cannot_vote_for_a_time_axis(x, y):
+    fd, bindings = _wwt_source_and_bindings("Nm", "s")
+    fd.source_metadata["zeit_record_indices"] = (2,)
+    store = fd.source_metadata["wwt_record_store"]
+    store[1].values[0] = np.nan  # A gap must not hide later valid pairs.
+    store[2].values = np.asarray(x)
+    store[3] = np.asarray(y)
+    bindings[1] = replace(bindings[1], y_ref=TimeDataRef("wwt_record", "a", record_index=3))
+    result = build_time_plot_data([], {"a": fd}, bindings=bindings)
+    assert result.binding_x_context("").mode == "physical"
+    assert result.binding_x_context("").unit == "Nm"

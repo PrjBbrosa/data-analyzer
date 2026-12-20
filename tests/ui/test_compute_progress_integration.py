@@ -275,12 +275,12 @@ def test_fft_multi_source_progress_wraps_cache_misses_only(
 ):
     win = MainWindow()
     qtbot.addWidget(win)
-    win._analysis_page("fft").ensure_ready()
+    win.toolbar._set_mode("fft")
     qapp.processEvents()
 
     state = win.analysis_managers["fft"].get(win.analysis_managers["fft"].active)
     state.panes[0].sources = [("f1", "speed"), ("f2", "speed")]
-    t = np.arange(16, dtype=float)
+    t = np.arange(16, dtype=float) / 16.0
     win.files["f1"] = SimpleNamespace(
         time_array=t,
         fs=16.0,
@@ -291,6 +291,7 @@ def test_fft_multi_source_progress_wraps_cache_misses_only(
         fs=16.0,
         data=_FakeFrame(speed=np.full(16, 2.0)),
     )
+    win._apply_analysis_time_range("fft", state)
 
     order = []
     token_by_label = []
@@ -585,14 +586,18 @@ def _fft_time_service_params():
 def _make_fft_time_dispatch_window(qapp, qtbot, monkeypatch):
     win = MainWindow()
     qtbot.addWidget(win)
-    win._analysis_page("fft_time").ensure_ready()
+    win.toolbar._set_mode("fft_time")
     qapp.processEvents()
     state = win.analysis_managers["fft_time"].get(
         win.analysis_managers["fft_time"].active
     )
     state.panes[0].sources = [("f1", "speed")]
-    win.files["f1"] = SimpleNamespace()
     params = _fft_time_service_params()
+    t = np.arange(17, dtype=float) / params["fs"]
+    win.files["f1"] = SimpleNamespace(
+        time_array=t, fs=params["fs"], data=_FakeFrame(speed=np.sin(t)),
+    )
+    win._apply_analysis_time_range("fft_time", state)
 
     monkeypatch.setattr(win, "_capture_active_analysis_view", lambda _section: None)
     monkeypatch.setattr(win.inspector.fft_time_ctx, "get_params", lambda: params)
@@ -661,6 +666,8 @@ def test_fft_time_do_begins_progress_for_cache_miss_only(
 
     assert begin_calls == [("FFT-时间 1/1", 1000, False)]
     assert win._analysis_progress_tokens["fft_time"] is progress_token
+    assert len(submitted) == 1
+    assert len(submitted[0][1]) == 1
     assert submitted[0][0] == "fft_time"
     assert submitted[0][1][0][1]["source"] == ("f1", "speed")
 
@@ -894,14 +901,19 @@ def test_order_service_skips_advance_and_finish_ui_progress(
 def _make_order_dispatch_window(qapp, qtbot, monkeypatch):
     win = MainWindow()
     qtbot.addWidget(win)
-    win._analysis_page("order").ensure_ready()
+    win.toolbar._set_mode("order")
     qapp.processEvents()
     state = win.analysis_managers["order"].get(
         win.analysis_managers["order"].active
     )
     state.panes[0].sources = [("f1", "torque")]
     state.panes[0].rpm_source = ("f1", "rpm")
-    win.files["f1"] = SimpleNamespace()
+    t = np.arange(1024, dtype=float) / 1024.0
+    win.files["f1"] = SimpleNamespace(
+        time_array=t, fs=1024.0,
+        data=_FakeFrame(torque=np.sin(t), rpm=np.full(t.size, 1200.0)),
+    )
+    win._apply_analysis_time_range("order", state)
 
     monkeypatch.setattr(win, "_capture_active_analysis_view", lambda _section: None)
     monkeypatch.setattr(
@@ -962,6 +974,8 @@ def test_order_do_begins_progress_for_cache_miss_only(
 
     assert begin_calls == [("阶次 1/1", 1000, False)]
     assert win._analysis_progress_tokens["order"] is progress_token
+    assert len(submitted) == 1
+    assert len(submitted[0][1]) == 1
     assert submitted[0][0] == "order"
     assert submitted[0][1][0][1]["source"] == ("f1", "torque")
 

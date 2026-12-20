@@ -403,6 +403,9 @@ class PinSampleEvaluator:
         if domain != "channel":
             return None
         ctx = getattr(getattr(canvas, "_cursor", None), "x_axis_context", None)
+        if getattr(ctx, "mode", None) in {"physical", "mixed"}:
+            # Record identities are not a persisted (fid, channel) pair.
+            return None
         identity = getattr(ctx, "identity", None)
         if isinstance(identity, tuple) and len(identity) == 2:
             fid, channel = identity

@@ -1284,7 +1284,7 @@ class PinnedCursorController(QObject):
         self._consume_live(owner, canvas, dual=False)
         if result.mark_intent:
             self._mark_user_intent()
-        self.pin_feedback.emit(self._success_text(result.record))
+        self.pin_feedback.emit(self._success_text(result.record, sample))
 
     def _pin_dual(self, owner, canvas, domain) -> None:
         placement = self._snapshot_placement(canvas)
@@ -1342,7 +1342,7 @@ class PinnedCursorController(QObject):
         self._consume_live(owner, canvas, dual=True, placement=placement)
         if result.mark_intent:
             self._mark_user_intent()
-        self.pin_feedback.emit(self._success_text(result.record))
+        self.pin_feedback.emit(self._success_text(result.record, sample))
 
     def _commit_record(self, owner, intent):
         collection, record = self._commands.commit_record(
@@ -1505,6 +1505,8 @@ class PinnedCursorController(QObject):
         self, canvas, domain, mode, live, *, x=None, ax=None, bx=None, sample=None,
     ):
         unit = self._x_unit(canvas, domain)
+        if getattr(sample, "binding_x_unit", None) is not None:
+            unit = ""  # Recomputed from the WWT records, including on reopen.
         # Live +/- is not inherited. New pins always start mini; a later +
         # on that card is stored on the intent and reused on the next expand.
         _ = live
@@ -2179,9 +2181,11 @@ class PinnedCursorController(QObject):
     def _set_hover(self, canvas, target) -> None:
         self._projector.set_hover(canvas, target)
 
-    def _success_text(self, intent) -> str:
+    def _success_text(self, intent, sample=None) -> str:
         label = f"P{intent.ordinal} 已固定"
-        unit = intent.x_unit
+        unit = getattr(sample, "binding_x_unit", None)
+        if unit is None:
+            unit = intent.x_unit
         if intent.mode == "single":
             value = _finite(intent.x)
             if value is None:

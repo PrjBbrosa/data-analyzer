@@ -34,6 +34,9 @@ class CursorXAxisContext:
     label: str = ""
     unit: str = ""
 
+    # Composite canvas keys for per-row sampling on mixed WinWert pages.
+    physical_rows: tuple[tuple[str, str], ...] = ()
+
     @property
     def is_channel(self) -> bool:
         return self.mode == CHANNEL_MODE

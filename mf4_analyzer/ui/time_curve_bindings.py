@@ -10,7 +10,7 @@ from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR
 import json
 import math
 from collections import Counter
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import AbstractSet, Any, Iterable, Literal, Mapping, Sequence
 
@@ -27,6 +27,7 @@ from .time_xaxis import (
     PER_SOURCE_NAME,
     CustomXAxisSpec,
     _times_prove_relationship,
+    channel_unit,
     make_native_query,
     resolve_custom_xaxis,
 )
@@ -42,6 +43,18 @@ class TimePlotIssue:
     binding_id: str | None = None
 
 
+def normalize_wwt_unit(unit: str) -> str:
+    """WinWert axis comparison only. Preserve the original display spelling."""
+    return (unit or "").strip().casefold().replace("°", "deg")
+
+
+@dataclass(frozen=True)
+class BindingXAxis:
+    ref: TimeDataRef
+    unit: str
+    is_time: bool
+
+
 @dataclass
 class BoundTimePlotResult:
     """Resolved TimeDomain rows plus the channel keys a binding declared.
@@ -55,6 +68,7 @@ class BoundTimePlotResult:
     issues: list[TimePlotIssue]
     claimed_channel_keys: set[tuple[str, str]]
     successful_channel_keys: set[tuple[str, str]]
+    binding_axes: list[BindingXAxis] = field(default_factory=list)
 
     def __iter__(self):
         yield self.rows
@@ -311,7 +325,7 @@ def _record_index_in_store(store: Any, record_index: int) -> bool:
     records = getattr(store, "records", None)
     if records is not None:
         return 0 <= index < len(records)
-    return _store_values(store, index) is not None
+    return _store_values_and_unit(store, index)[0] is not None
 
 
 def _wwt_record_present(files: Mapping[str, Any], ref: TimeDataRef) -> bool:
@@ -623,9 +637,9 @@ def _owner_file(files: Mapping[str, Any], fid: str) -> Any | None:
     return files.get(fid)
 
 
-def _store_values(store: Any, record_index: int) -> np.ndarray | None:
+def _store_values_and_unit(store: Any, record_index: int) -> tuple[np.ndarray | None, str]:
     if store is None:
-        return None
+        return None, ""
     item = None
     if isinstance(store, Mapping):
         item = store.get(record_index)
@@ -643,9 +657,9 @@ def _store_values(store: Any, record_index: int) -> np.ndarray | None:
             if records is not None and 0 <= record_index < len(records):
                 item = records[record_index]
     if item is None:
-        return None
+        return None, ""
     values = getattr(item, "values", item)
-    return _as_1d(values)
+    return _as_1d(values), str(getattr(item, "unit", "") or "").strip()
 
 
 def resolve_time_data_ref(
@@ -682,38 +696,59 @@ def resolve_time_data_ref(
                 "missing_channel", f"{ref.fid}:{channel}"
             )
         return values, None
+    values, _, issue = _resolve_record(ref, owner)
+    return values, issue
+
+
+def _resolve_record(
+    ref: TimeDataRef, owner: Any,
+) -> tuple[np.ndarray | None, BindingXAxis | None, TimePlotIssue | None]:
     metadata = getattr(owner, "source_metadata", None) or {}
     store = metadata.get("wwt_record_store") if isinstance(metadata, Mapping) else None
-    values = _store_values(store, int(ref.record_index))
+    index = int(ref.record_index)
+    values, unit = _store_values_and_unit(store, index)
     if values is None:
-        return None, TimePlotIssue(
-            "missing_record", f"{ref.fid}:{ref.record_index}"
-        )
-    return values, None
+        return None, None, TimePlotIssue("missing_record", f"{ref.fid}:{index}")
+    is_time = index in (metadata.get("zeit_record_indices") or ())
+    return values, BindingXAxis(ref, unit, is_time), None
 
 
 def resolve_time_curve_binding(
     binding: TimeCurveBinding, files: Mapping[str, Any]
 ) -> tuple[np.ndarray | None, np.ndarray | None, TimePlotIssue | None]:
-    x_values, x_issue = resolve_time_data_ref(binding.x_ref, files)
+    x_values, y_values, _, issue = _resolve_binding(binding, files)
+    return x_values, y_values, issue
+
+
+def _resolve_binding(
+    binding: TimeCurveBinding, files: Mapping[str, Any],
+) -> tuple[np.ndarray | None, np.ndarray | None, BindingXAxis | None, TimePlotIssue | None]:
+    ref = binding.x_ref
+    x_owner = files.get(ref.fid)
+    if x_owner is None:
+        return None, None, None, TimePlotIssue("missing_owner", ref.fid, binding.binding_id)
+    if ref.kind == _WWT_RECORD:
+        x_values, axis, x_issue = _resolve_record(ref, x_owner)
+    else:
+        x_values, x_issue = resolve_time_data_ref(ref, files)
+        axis = BindingXAxis(ref, channel_unit(x_owner, ref.channel), False)
     if x_issue is not None:
-        return None, None, TimePlotIssue(
+        return None, None, None, TimePlotIssue(
             x_issue.code, x_issue.detail, binding.binding_id
         )
     y_values, y_issue = resolve_time_data_ref(binding.y_ref, files)
     if y_issue is not None:
-        return None, None, TimePlotIssue(
+        return None, None, None, TimePlotIssue(
             y_issue.code, y_issue.detail, binding.binding_id
         )
     assert x_values is not None and y_values is not None
     if int(x_values.shape[0]) != int(y_values.shape[0]):
-        return None, None, TimePlotIssue(
+        return None, None, None, TimePlotIssue(
             "unaligned",
             f"{int(x_values.shape[0])},{int(y_values.shape[0])}",
             binding.binding_id,
         )
     y_owner = files.get(binding.y_ref.fid)
-    x_owner = files.get(binding.x_ref.fid)
     if (
         binding.x_ref.kind == _CHANNEL
         and binding.y_ref.kind == _CHANNEL
@@ -729,7 +764,7 @@ def resolve_time_curve_binding(
             y_series = read_signal(y_owner, binding.y_ref.channel)
             x_series = read_signal(x_owner, binding.x_ref.channel)
         except (SignalAccessError, SourceClosedError, TypeError, ValueError):
-            return None, None, TimePlotIssue(
+            return None, None, None, TimePlotIssue(
                 "time_relationship_required",
                 "点数相同不能证明同步，需要显式时间关系",
                 binding.binding_id,
@@ -742,12 +777,12 @@ def resolve_time_curve_binding(
             binding.y_ref.channel,
             binding.x_ref.channel,
         ):
-            return None, None, TimePlotIssue(
+            return None, None, None, TimePlotIssue(
                 "time_relationship_required",
                 "点数相同不能证明同步，需要显式时间关系",
                 binding.binding_id,
             )
-    return x_values, y_values, None
+    return x_values, y_values, axis, None
 
 
 def _apply_acquisition_mask(
@@ -792,6 +827,7 @@ def bound_time_plot_rows(
     ``checked_channel_keys=None`` skips Navigator gating.
     """
     rows: list = []
+    binding_axes: list[BindingXAxis] = []
     issues: list[TimePlotIssue] = []
     claimed: set[tuple[str, str]] = set()
     successful: set[tuple[str, str]] = set()
@@ -810,11 +846,13 @@ def bound_time_plot_rows(
                 and y_key not in checked_channel_keys
             ):
                 continue
-        x_values, y_values, issue = resolve_time_curve_binding(binding, files)
+        x_values, y_values, axis, issue = _resolve_binding(binding, files)
         if issue is not None:
             issues.append(issue)
             continue
         assert x_values is not None and y_values is not None
+        assert axis is not None
+        binding_axes.append(axis)
         native_xy = (
             binding.x_ref.kind == _WWT_RECORD
             or binding.y_ref.kind == _WWT_RECORD
@@ -867,6 +905,7 @@ def bound_time_plot_rows(
         issues=issues,
         claimed_channel_keys=claimed,
         successful_channel_keys=successful,
+        binding_axes=binding_axes,
     )
 
 

@@ -4552,7 +4552,10 @@ class MainWindow(
         section_entry=False,
     ):
         """Plot time data; deferred finalization leaves it to the caller."""
+        contexts = getattr(self, '_last_time_render_context_by_canvas', None)
         if not self.files:
+            if contexts is not None:
+                contexts.pop(id(canvas), None)
             self._set_time_plot_diagnostics(canvas)
             canvas.clear()
             canvas.draw()
@@ -4573,6 +4576,8 @@ class MainWindow(
         )
         has_record_only = self._bindings_include_record_only(curve_bindings)
         if not all_checked and not has_record_only:
+            if contexts is not None:
+                contexts.pop(id(canvas), None)
             self._set_time_plot_diagnostics(canvas)
             mode = self.chart_stack.plot_mode_for_canvas(canvas)
             delta = getattr(canvas, "try_apply_selection_delta", None)
@@ -4710,9 +4715,8 @@ class MainWindow(
         if not checked and not has_record_only:
             self._set_time_plot_diagnostics(canvas)
             count = len(all_checked)
-            render_context_key = getattr(
-                self, '_last_time_render_context_by_canvas', {}
-            ).get(id(canvas), render_context_key)
+            if contexts is not None:
+                render_context_key = contexts.pop(id(canvas), render_context_key)
             delta = getattr(canvas, "try_apply_selection_delta", None)
             delta_result = (
                 delta(
@@ -4804,6 +4808,8 @@ class MainWindow(
             self._set_time_plot_diagnostics(canvas, result)
             data = result.render_rows(mode)
             if not data:
+                if contexts is not None:
+                    contexts.pop(id(canvas), None)
                 done_progress = phase_progress(1000, 1000, "绘图 · 无数据")
                 if done_progress is not None:
                     done_progress(1, 1)
@@ -4826,7 +4832,10 @@ class MainWindow(
             # collapse it to None, which means "derive from a provider" and
             # could leak the first provider's unrelated unit into the title.
             xlabel = self._time_axis_label(result.x_unit)
-            if applied_x.mode == CHANNEL_MODE and applied_x.channel:
+            binding_context = result.binding_x_context(xlabel)
+            if binding_context is not None:
+                x_axis_context = binding_context
+            elif applied_x.mode == CHANNEL_MODE and applied_x.channel:
                 x_identity = (
                     (applied_x.source_fid, applied_x.channel)
                     if applied_x.resolver == EXACT_SOURCE
@@ -4861,9 +4870,11 @@ class MainWindow(
                 xlabel,
                 result.x_unit,
             )
-            contexts = getattr(
-                self, '_last_time_render_context_by_canvas', None
-            )
+            if binding_context is not None:
+                render_context_key += (
+                    binding_context.mode, binding_context.identity, binding_context.unit,
+                    binding_context.physical_rows,
+                )
             if contexts is not None:
                 contexts[id(canvas)] = render_context_key
             canvas_progress = phase_progress(520, 960, "绘图 · 构建")

@@ -1,6 +1,7 @@
 """Build time-domain rows from the selected source data without a window."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -10,9 +11,10 @@ from ..io.signal_access import has_independent_time
 from ..signal import filters as _filters
 from ._color_utils import PLACEHOLDER_CURVE_COLOR
 from .pg_canvas import _perf_probe as _pp
+from .time_curve_bindings import BindingXAxis, normalize_wwt_unit
 from .time_xaxis import (
-    CHANNEL_MODE, CustomXAxisSpec, TimePlotIssue, apply_unit_cohort,
-    resolve_custom_xaxis,
+    CHANNEL_MODE, TIME_MODE, CursorXAxisContext, CustomXAxisSpec, TimePlotIssue,
+    apply_unit_cohort, resolve_custom_xaxis,
 )
 
 
@@ -108,6 +110,45 @@ class TimePlotBuildResult:
     # The progress pump may have changed X since the plot began. Legacy
     # callers constructing rows directly can omit this decision.
     applied_x: CustomXAxisSpec | None = None
+    # One fact per successful bound row. These always precede the ordinary
+    # channel slots, which use the applied axis even when bindings are present.
+    binding_axes: list[BindingXAxis] = field(default_factory=list)
+
+    def binding_x_context(self, label: str) -> CursorXAxisContext | None:
+        """Summarize only the X references that contributed visible data."""
+        if not self.binding_axes or (self.applied_x and self.applied_x.mode == CHANNEL_MODE):
+            return None
+        axes = []
+        physical_rows = set()
+        has_time = False
+        for i, row in enumerate(self.rows):
+            if not row[1] or not _has_finite_pair(row[2], row[3]):
+                continue
+            if i >= len(self.binding_axes):
+                has_time = True
+                continue
+            axis = self.binding_axes[i]
+            axes.append(axis)
+            if axis.is_time:
+                has_time = True
+            else:
+                physical_rows.add((row[6], row[0]))
+        if not axes:
+            return None
+        if not physical_rows:
+            mode, unit = TIME_MODE, "s"
+        elif has_time:
+            mode, unit = "mixed", ""
+        else:
+            mode, unit = "physical", _shared_binding_unit(axes, label)
+        identity = tuple(
+            (axis.ref.kind, axis.ref.fid, axis.ref.channel, axis.ref.record_index, axis.is_time)
+            for axis in axes
+        )
+        return CursorXAxisContext(
+            mode=mode, identity=identity, label=label, unit=unit,
+            physical_rows=tuple(sorted(physical_rows)),
+        )
 
     def __bool__(self):
         return bool(self.rows)
@@ -119,7 +160,7 @@ class TimePlotBuildResult:
         stay in workspace order; tests that only populate ``rows`` still work.
         """
         if mode == "subplot" and self.slots:
-            out = []
+            out = self.rows[:len(self.binding_axes)]
             for slot in self.slots:
                 if slot.kind == "success":
                     out.extend(slot.rows)
@@ -127,6 +168,31 @@ class TimePlotBuildResult:
                     out.append(slot.placeholder_row())
             return out
         return list(self.rows)
+
+
+def _has_finite_pair(x, y):
+    """Ignore empty rows and gaps without a full-size validity allocation."""
+    if not len(x):
+        return False
+    if np.isfinite(x[0]) and np.isfinite(y[0]):
+        return True
+    for start in range(1, len(x), 4096):
+        block = slice(start, start + 4096)
+        if (np.isfinite(x[block]) & np.isfinite(y[block])).any():
+            return True
+    return False
+
+
+def _shared_binding_unit(axes, label):
+    """The WinWert title may veto a unit, never supply a missing one."""
+    unit = axes[0].unit
+    expected = normalize_wwt_unit(unit)
+    if not expected or any(normalize_wwt_unit(axis.unit) != expected for axis in axes[1:]):
+        return ""
+    suffix = re.search(r"\[([^\]]+)\]\s*$", label)
+    if suffix and normalize_wwt_unit(suffix.group(1)) != expected:
+        return ""
+    return unit
 
 
 def filter_suffix(spec):
@@ -187,6 +253,7 @@ def build_time_plot_data(
         )
         bind_rows, bind_issues, binding_claimed = bind_result
         result.rows.extend(bind_rows)
+        result.binding_axes = bind_result.binding_axes
         for issue in bind_issues:
             result.issues.append(TimePlotIssue(
                 code=issue.code,

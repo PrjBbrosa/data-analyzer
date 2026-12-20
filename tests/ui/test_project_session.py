@@ -3989,8 +3989,9 @@ def test_gui_load_stamps_the_batch_group_identity(qapp, qtbot, tmp_path):
     assert all(item.startswith("hdf:") for item in gui)
 
 
+@pytest.mark.parametrize("manual_rate", [None, 80.0])
 def test_reexported_mat_keeps_recipe_rate_and_view_with_its_source(
-    qapp, qtbot, tmp_path, monkeypatch,
+    qapp, qtbot, tmp_path, monkeypatch, manual_rate,
 ):
     """A same-path MAT whose groups load in a new order stays paired by identity."""
     from mf4_analyzer.signal.channel_recipe import make_single
@@ -4008,6 +4009,8 @@ def test_reexported_mat_keeps_recipe_rate_and_view_with_its_source(
     fast = _fid_with(window, "torque")
     assert window.files[slow].fs == pytest.approx(50.0)
     assert window.files[fast].fs == pytest.approx(100.0)
+    if manual_rate is not None:
+        window.files[slow].rebuild_time_axis(manual_rate)
     entry = make_single("scaled", "Nm", "scale", "rack", 2.0)
     window._apply_channel_edits(slow, {}, set(), [entry])
     window.navigator_order.apply_channel_order(slow, ["scaled", "rack"])
@@ -4030,7 +4033,7 @@ def test_reexported_mat_keeps_recipe_rate_and_view_with_its_source(
     assert len(restored.files) == 2
     slow2 = _fid_with(restored, "rack")
     fast2 = _fid_with(restored, "torque")
-    assert restored.files[slow2].fs == pytest.approx(50.0)
+    assert restored.files[slow2].fs == pytest.approx(manual_rate or 50.0)
     assert restored.files[fast2].fs == pytest.approx(100.0)
     assert restored.files[slow2].data["scaled"].iloc[0] == pytest.approx(3.0)
     assert "scaled" not in restored.files[fast2].channels
@@ -4040,12 +4043,19 @@ def test_reexported_mat_keeps_recipe_rate_and_view_with_its_source(
     assert (slow2, "rack") in checked
 
 
+@pytest.mark.parametrize(
+    "count, rate, same_group",
+    [(200, 50.0, True), (300, 20.0, False)],
+    ids=["same-identity", "changed-identity"],
+)
 def test_reexported_mat_replacement_group_keeps_its_measured_time_axis(
-    qapp, qtbot, tmp_path, monkeypatch,
+    qapp, qtbot, tmp_path, monkeypatch, count, rate, same_group,
 ):
     import numpy as np
     from scipy.io import savemat
+    from mf4_analyzer.signal.channel_recipe import make_single
     from mf4_analyzer.ui.main_window import MainWindow
+    from mf4_analyzer.ui.project_source_match import UNVERIFIED_SOURCE_REASON
 
     mat = tmp_path / "eps.mat"
     proj = tmp_path / "eps.tlproj"
@@ -4056,32 +4066,54 @@ def test_reexported_mat_replacement_group_keeps_its_measured_time_axis(
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     slow = _fid_with(window, "rack")
     window.files[slow].rebuild_time_axis(80.0)
+    window._apply_channel_edits(
+        slow, {}, set(), [make_single("scaled", "Nm", "scale", "rack", 2.0)],
+    )
     window.navigator.set_checked_channels([(slow, "rack")])
     assert window.save_project(proj)
     saved = proj.read_bytes()
-    row = next(row for row in json.loads(saved)["files"] if row["fid"] == slow)
+    original = json.loads(saved)
+    assert [slow, "rack"] in original["views"][0]["checked"]
+    row = next(row for row in original["files"] if row["fid"] == slow)
     assert row["fs"] == 80.0
     assert row["time_source"] == "manual"
 
-    measured = np.arange(300) / 20.0
+    measured = np.arange(count) / rate
     savemat(mat, {
         "time": np.arange(100) / 100.0,
         "torque": np.linspace(1.0, 2.0, 100),
         "speed": np.linspace(0.0, 10.0, 100),
         "zeit": measured,
-        "other": np.arange(300.0),
+        "other": np.arange(count, dtype=float),
     })
+    reexported = mat.read_bytes()
     warnings = _capture_warnings(monkeypatch)
     restored = MainWindow()
     qtbot.addWidget(restored)
+    previous = tmp_path / "previous.tlproj"
+    csv = tmp_path / "previous.csv"
+    _write_eps_csv(csv)
+    restored._load_one(str(csv))
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    assert restored.save_project(previous)
+    previous_bytes = previous.read_bytes()
     restored.open_project(proj)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
-    replacement = restored.files[_fid_with(restored, "other")]
-    assert replacement.source_metadata["group_id"] != row["source_group"]
-    assert replacement.fs == pytest.approx(20.0)
+    replacement_id = _fid_with(restored, "other")
+    replacement = restored.files[replacement_id]
+    group_id = replacement.source_metadata["group_id"]
+    assert (group_id == row["source_group"]) is same_group
+    assert replacement.time_array[-1] == pytest.approx(measured[-1])
+    assert replacement.fs == pytest.approx(rate)
     np.testing.assert_allclose(replacement.time_array, measured)
+    assert "scaled" not in replacement.channels
+    assert (replacement_id, "other") not in restored.view_manager.get(0).checked
     health = restored._project_restore_health
     assert health.degraded
+    assert not health.missing_sources
+    assert health.skipped_channel_edits == [
+        (replacement_id, "scaled", UNVERIFIED_SOURCE_REASON),
+    ]
     assert len(health.unverified_sources) == 1
     assert replacement.label_suffix in health.unverified_sources[0]
     assert health.unverified_sources[0] in warnings[0][2]
@@ -4092,10 +4124,33 @@ def test_reexported_mat_replacement_group_keeps_its_measured_time_axis(
         "PyQt5.QtWidgets.QMessageBox.exec_",
         lambda box: prompts.append(box.informativeText()) or 0,
     )
-    assert restored.save_project(proj) is False
+    assert restored.save_project_via_dialog() is False
     assert len(prompts) == 1
     assert "对应关系无法确认的来源" in prompts[0]
+    assert health.degraded and restored._project_path == proj
+    assert previous.read_bytes() == previous_bytes
     assert proj.read_bytes() == saved
+    assert mat.read_bytes() == reexported
+
+    copy = tmp_path / "confirmed.tlproj"
+    monkeypatch.setattr(restored, "_confirm_degraded_project_save", lambda _: True)
+    monkeypatch.setattr(
+        "PyQt5.QtWidgets.QFileDialog.getSaveFileName", lambda *_: (str(copy), ""),
+    )
+    assert restored.save_project_as_via_dialog()
+    assert not health.degraded and restored._project_path == copy
+    copied = json.loads(copy.read_bytes())
+    assert len(copied["files"]) == 2
+    current = next(item for item in copied["files"] if item["fid"] == replacement_id)
+    assert Path(current["path_abs"]) == mat.resolve()
+    assert current["source_group"] == group_id
+    assert current["fs"] == pytest.approx(rate)
+    assert current["time_source"] == "column"
+    assert not current.get("channel_edits")
+    assert [replacement_id, "other"] not in copied["views"][0]["checked"]
+    assert previous.read_bytes() == previous_bytes
+    assert proj.read_bytes() == saved
+    assert mat.read_bytes() == reexported
 
 
 def test_fewer_mat_groups_do_not_load_the_file_twice(

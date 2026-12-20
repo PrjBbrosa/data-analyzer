@@ -68,6 +68,37 @@ def test_identity_wins_over_load_order():
     }
 
 
+@pytest.mark.parametrize("group_id", [
+    "mat:length=200:dt=0.02",
+    "wwt:n=200:dt=0.02:t0=0",
+    "zfd:count=200:dt=0.02",
+    "hdf:raster_factor=1:n=200:dt=0.02:t0=0",
+])
+def test_same_split_identity_cannot_override_disjoint_channels(group_id):
+    paired = _levels(
+        (_ref("saved", group_id=group_id, channels={"rack"}),),
+        (_cand("new", group_id=group_id, channels={"other"}),),
+    )
+    assert paired == {"saved": ("new", LEVEL_UNVERIFIED)}
+
+
+def test_swapped_split_channels_can_still_match_by_unique_evidence():
+    paired = _levels(
+        (
+            _ref("a", group_id="slow", channels={"rack"}),
+            _ref("b", group_id="fast", channels={"torque"}),
+        ),
+        (
+            _cand("first", group_id="slow", channels={"torque"}),
+            _cand("second", group_id="fast", channels={"rack"}),
+        ),
+    )
+    assert paired == {
+        "a": ("second", LEVEL_EVIDENCE),
+        "b": ("first", LEVEL_EVIDENCE),
+    }
+
+
 def test_disjoint_channel_names_are_unique_evidence():
     paired = _levels(
         (
@@ -146,8 +177,11 @@ def test_one_row_and_one_group_is_the_file_itself():
         ("root", "root", {"rack"}, LEVEL_SOLE),
         ("slow", "new", set(), LEVEL_SOLE),
         ("slow", "new", {"rack", "shared"}, LEVEL_SOLE),
+        ("slow", "slow", set(), LEVEL_IDENTITY),
+        ("slow", "slow", {"rack", "shared"}, LEVEL_IDENTITY),
     ],
-    ids=["disjoint-split", "root", "no-channel-list", "partial-overlap"],
+    ids=["disjoint-split", "root", "no-channel-list", "partial-overlap",
+         "same-no-channel-list", "same-partial-overlap"],
 )
 def test_last_pair_requires_consistent_split_evidence(
     saved_group, loaded_group, channels, expected,
