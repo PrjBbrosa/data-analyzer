@@ -1,4 +1,7 @@
-"""Rasterize an expensive, already AA-approved Time subplot into its Qt cache."""
+"""Rasterize expensive, already AA-approved waveforms into their Qt cache.
+
+Used by Time subplots and by the raw-signal preview below the FFT spectrum.
+"""
 from __future__ import annotations
 
 import math
@@ -20,6 +23,15 @@ from .renderer import _TIME_CAPTURE
 
 _WINDOWS = sys.platform == 'win32'
 _TILE = 16
+# (cap, join) -> (accepted widths, clip margin in device pixels). The margin
+# bounds how far a stroke reaches from its vertex. Time curves keep pyqtgraph's
+# square cap and bevel: at most sqrt(2)*0.75 px. The FFT preview uses a flat cap
+# and mitre: at most Qt's default miter limit of two pen widths, 3.8 px.
+# Both margins leave at least one more full AA pixel for rounding.
+_PENS = {
+    (Qt.SquareCap, Qt.BevelJoin): ((1.5,), 4),
+    (Qt.FlatCap, Qt.MiterJoin): ((1.35, 1.5, 1.9), 6),
+}
 
 
 def bind_time_curve(canvas, curve, key):
@@ -34,36 +46,68 @@ class TimePlotCurveItem(pg.PlotCurveItem):
     """Local specialization of only the native subplot cache paint."""
 
     def paint(self, painter, option, widget):
-        opts = self.opts
-        if (opts['antialias'] and self.cacheMode() == QGraphicsItem.DeviceCoordinateCache
-                and self._exportOpts is False and not _TIME_CAPTURE.get()
-                and opts['shadowPen'] is None and opts['fillLevel'] is None
-                and opts['brush'] is None and not opts['stepMode']
-                and opts['compositionMode'] is None and opts['segmentedLineMode'] != 'on'
-                # Renderer refreshes use 'finite' even for a gap-free series.
-                # draw_tiled_path checks both complete arrays before painting.
-                and isinstance(opts['connect'], str) and opts['connect'] in ('all', 'finite')):
+        if _plain_cached_line(self) and not _TIME_CAPTURE.get():
             canvas = self._time_canvas()
             if (canvas is not None and not sip.isdeleted(canvas)
                     and canvas._selection_mode == 'subplot'
                     and not canvas._overlay_mode
                     and getattr(canvas._cursor.x_axis_context, 'mode', TIME_MODE) == TIME_MODE
                     and canvas._dense_raster.entry_for(self._time_key) is None
-                    and draw_tiled_path(painter, self.xData, self.yData, opts['pen'])):
+                    and draw_tiled_path(painter, self.xData, self.yData, self.opts['pen'])):
                 return
         super().paint(painter, option, widget)
+
+
+def bind_preview_curve(curve):
+    """Specialize one FFT raw-signal preview curve, keeping its connections."""
+    if type(curve) is pg.PlotCurveItem:
+        curve.__class__ = PreviewPlotCurveItem
+
+
+class PreviewPlotCurveItem(pg.PlotCurveItem):
+    """FFT preview trace: tile the cold AA stroke, then blit the Qt cache.
+
+    The cache also keeps the fade of unselected traces out of the stroke,
+    because Qt applies item opacity when it blits. Captures may use the same
+    route: the pixels are identical to the whole-path stroke.
+    """
+
+    def set_antialias(self, on):
+        self.opts['antialias'] = bool(on)
+        self.setCacheMode(QGraphicsItem.DeviceCoordinateCache if on else QGraphicsItem.NoCache)
+        self.update()
+
+    def paint(self, painter, option, widget):
+        if (_plain_cached_line(self)
+                and draw_tiled_path(painter, self.xData, self.yData, self.opts['pen'])):
+            return
+        super().paint(painter, option, widget)
+
+
+def _plain_cached_line(curve):
+    opts = curve.opts
+    return (opts['antialias'] and curve.cacheMode() == QGraphicsItem.DeviceCoordinateCache
+            and curve._exportOpts is False
+            and opts['shadowPen'] is None and opts['fillLevel'] is None
+            and opts['brush'] is None and not opts['stepMode']
+            and opts['compositionMode'] is None and opts['segmentedLineMode'] != 'on'
+            # Renderer refreshes use 'finite' even for a gap-free series.
+            # draw_tiled_path checks both complete arrays before painting.
+            and isinstance(opts['connect'], str) and opts['connect'] in ('all', 'finite'))
 
 
 def draw_tiled_path(painter, x, y, pen):
     """Paint disjoint device columns. A False return never writes pixels."""
     if (x is None or y is None or len(x) < 2 or len(x) != len(y)
-            or pen is None or not pen.isCosmetic() or pen.widthF() != 1.5
+            or pen is None or not pen.isCosmetic()
             or pen.style() != Qt.SolidLine or pen.brush().style() != Qt.SolidPattern
-            or pen.color().alphaF() != 1.0 or pen.capStyle() != Qt.SquareCap
-            or pen.joinStyle() != Qt.BevelJoin
+            or pen.color().alphaF() != 1.0 or pen.miterLimit() != 2.0
             or painter.opacity() != 1.0 or painter.brush().style() != Qt.NoBrush
             or painter.compositionMode() != QPainter.CompositionMode_SourceOver
             or painter.paintEngine().type() != QPaintEngine.Raster):
+        return False
+    widths, margin = _PENS.get((pen.capStyle(), pen.joinStyle()), ((), 0))
+    if pen.widthF() not in widths:
         return False
     dev = painter.device()
     width, height = dev.width(), dev.height()
@@ -89,16 +133,14 @@ def draw_tiled_path(painter, x, y, pen):
     if not (-16384 <= xp[0] < xp[-1] <= 16384 and np.max(np.abs(yp)) <= 16384):
         return False
 
-    # A cosmetic 1.5 px bevel join stays within 0.75 px of the vertex.
-    # A square cap reaches at most sqrt(2)*0.75 px. Four pixels include
-    # another full AA pixel and rounding clearance, independent of zoom/DPR.
-    # Include the adjacent segment on each side even across a long empty gap.
-    start, end = max(0, math.floor(xp[0]) - 4), min(width, math.ceil(xp[-1]) + 4)
+    # Cosmetic pens make the margin independent of zoom and DPR. Include the
+    # adjacent segment on each side even across a long empty gap.
+    start, end = max(0, math.floor(xp[0]) - margin), min(width, math.ceil(xp[-1]) + margin)
     if end - start <= _TILE:
         return False
     edges = np.arange(start, end, _TILE)
-    left = np.maximum(0, xp.searchsorted(edges - 4) - 1)
-    right = xp.searchsorted(edges + _TILE + 4) + 1
+    left = np.maximum(0, xp.searchsorted(edges - margin) - 1)
+    right = xp.searchsorted(edges + _TILE + margin) + 1
     world = painter.worldTransform()
     painter.save()
     try:

@@ -390,6 +390,7 @@ lesson by default.
 | [导入回滚先撤销本次全部来源](import-rollback-before-cache-cleanup.md) | 修改多来源注册、展示、缓存清理或失败后的工程保存。 | See lesson |
 | [Check the chart and its identifying controls in the same frame](chart-controls-commit-together.md) | Changing View navigation, section screenshots or deferred plot mounting. | See lesson |
 | [回时域要查短暂尺寸变化和抗锯齿重复绘制](time-return-aa-resize.md) | 修改时域底栏、页面挂载顺序、尺寸收敛或画质恢复。 | See lesson |
+| [频谱页卡顿先按行拆开量，慢的可能是预览行](fft-preview-aa-cost.md) | 频谱页首次计算或切入卡顿，或把时域绘制优化搬到别的画布。 | `pytest tests/ui/test_time_tiled_aa.py -k fft_preview` |
 | [WWT 游标和固定读数按可见曲线的 X 记录取单位](wwt-visible-x-cursor-context.md) | 调整 WWT 绑定、曲线显隐、子图行组装或游标取值时。 | See lesson |
 
 ## Selection Rules

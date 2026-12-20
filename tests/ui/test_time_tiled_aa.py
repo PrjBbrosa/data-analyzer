@@ -23,13 +23,20 @@ def _signal():
     return x, y
 
 
-def _render(dpr, partial, tiled, dark):
+def _preview_pen(width, color='#0350bf'):
+    pen = pg.mkPen(color, width=width)
+    pen.setCapStyle(Qt.FlatCap)
+    pen.setJoinStyle(Qt.MiterJoin)
+    return pen
+
+
+def _render(dpr, partial, tiled, dark, pen=None):
     x, y = _signal()
     image = (QPixmap(701, 278) if partial
              else QImage(701, 278, QImage.Format_ARGB32_Premultiplied))
     image.setDevicePixelRatio(dpr)
     image.fill(QColor('#0b121b') if dark else Qt.transparent)
-    pen = pg.mkPen('#74affa' if dark else '#0350bf', width=1.5)
+    pen = pen or pg.mkPen('#74affa' if dark else '#0350bf', width=1.5)
     painter = QPainter(image)
     try:
         if partial:
@@ -58,6 +65,86 @@ def test_curve_matches_every_premultiplied_rgba_byte(qapp, dpr, partial, dark):
     expected = _render(dpr, partial, False, dark)
     got = _render(dpr, partial, True, dark)
     assert np.count_nonzero(np.frombuffer(expected, 'u1') != np.frombuffer(got, 'u1')) == 0
+
+
+@pytest.mark.parametrize('width', [1.35, 1.5, 1.9])
+@pytest.mark.parametrize('dpr', [1, 1.25, 1.5, 2])
+@pytest.mark.parametrize('partial', [False, True])
+def test_fft_preview_pen_matches_every_byte(qapp, width, dpr, partial):
+    """The preview keeps mitred, flat-capped strokes at three widths."""
+    pen = _preview_pen(width)
+    assert _render(dpr, partial, True, partial, pen) == _render(dpr, partial, False, partial, pen)
+
+
+def _fft_preview(qtbot, selected=1):
+    from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
+
+    canvas = PgLineCanvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(801, 692)
+    canvas.show()
+    t = np.arange(20_000) / 1000.
+    rng = np.random.default_rng(7)
+    canvas.plot_spectra([
+        dict(label=f'c{i}', color=color, time=t, freq=np.linspace(0, 500, 400), amp=np.ones(400),
+             signal=(10 + i) * np.sin(2 * np.pi * (9 + i) * t) + .3 * rng.standard_normal(t.size))
+        for i, color in enumerate(('#0350bf', '#c02020'))
+    ], xlim=(0, 500), amp_label='Amplitude', title='FFT')
+    canvas.select_time_entry(selected)
+    qtbot.waitUntil(lambda: canvas._aa_on)
+    return canvas
+
+
+def test_fft_preview_tiles_once_then_reuses_its_cache(qtbot, monkeypatch):
+    draw = tiles.draw_tiled_path
+    hits = []
+    monkeypatch.setattr(tiles, 'draw_tiled_path', lambda *args: hits.append(draw(*args)) or hits[-1])
+    canvas = _fft_preview(qtbot)
+    curves = [item.curve for item in canvas._time_curves]
+    assert [item.opacity() for item in canvas._time_curves] == [pytest.approx(0.42), 1.0]
+    canvas._glw.viewport().repaint()
+    # Both the faded and the selected trace take the fast route.
+    assert hits == [True, True]
+    assert all(c.cacheMode() == QGraphicsItem.DeviceCoordinateCache for c in curves)
+    canvas._glw.viewport().repaint()
+    assert len(hits) == 2
+    assert all(type(item.curve) is pg.PlotCurveItem and item.curve.cacheMode() == QGraphicsItem.NoCache
+               for item in canvas._amp_curves)
+    canvas.disable_interactive_quality()
+    assert all(c.cacheMode() == QGraphicsItem.NoCache for c in curves)
+    canvas._glw.viewport().repaint()
+    assert len(hits) == 2
+
+
+def test_fft_preview_screen_and_copy_match_whole_path(qtbot, monkeypatch):
+    canvas = _fft_preview(qtbot)
+    curves = [item.curve for item in canvas._time_curves]
+
+    def pixels():
+        for curve in curves:
+            curve.update()
+        image = canvas.grab_pixmap(1.).toImage().convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        return image.constBits().asstring(image.sizeInBytes())
+
+    tiled = pixels()
+    with monkeypatch.context() as mp:
+        mp.setattr(tiles, 'draw_tiled_path', lambda *args: False)
+        whole = pixels()
+    assert tiled == whole
+    canvas.disable_interactive_quality()
+    assert pixels() != tiled
+
+
+def test_fft_preview_gap_keeps_original_route(qtbot, monkeypatch):
+    canvas = _fft_preview(qtbot)
+    curve = canvas._time_curves[0].curve
+    calls = []
+    monkeypatch.setattr(pg.PlotCurveItem, 'paint', lambda *args: calls.append(args[0]))
+    y = curve.yData.copy()
+    y[50] = np.nan
+    curve.setData(curve.xData, y, antialias=True, connect='finite')
+    canvas._glw.viewport().repaint()
+    assert curve in calls
 
 
 def test_only_windows_time_subplot_binds_local_curve(qtbot, monkeypatch):

@@ -89,6 +89,7 @@ from .quality import (
     retained_aa_is_cheap,
 )
 from .quality_backstop import AaFrameLatch
+from .time_tiled_aa import PreviewPlotCurveItem, bind_preview_curve
 
 from .analysis_axes import (
     _apply_axis_tick_density,
@@ -729,6 +730,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         child = getattr(curve, "curve", None)
         if child is not None:
             try:
+                if isinstance(child, PreviewPlotCurveItem):
+                    child.set_antialias(on)
+                    return
                 child.opts["antialias"] = on
                 child.update()
             except Exception:
@@ -3813,6 +3817,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 curve = pg.PlotDataItem(t_env, sig_env, pen=pen,
                                         antialias=antialias)
                 aux_vb.addItem(curve)
+            bind_preview_curve(curve.curve)
             curve._channel_name = e.get('label', '')
             curve._overlay_source = self._entry_source(e)
             curve._source_color = e.get('color') or FFT_CURVE_FALLBACK_COLOR
