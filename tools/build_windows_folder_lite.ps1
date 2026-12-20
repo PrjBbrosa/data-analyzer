@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "8.6.5",
+    [string]$Version = "8.6.8",
     [string]$AppName = "",
     [switch]$Console,
     [switch]$SkipInstall,
@@ -305,7 +305,7 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     & git -C $RepoRoot status --short | Out-Host
 }
 Copy-Item -LiteralPath $PSCommandPath -Destination $BuildEvidenceDir
-# Default output: dist\TraceLabAnalyzer8.6.5\TraceLabAnalyzer8.6.5.exe
+# Default output: dist\TraceLabAnalyzer8.6.8\TraceLabAnalyzer8.6.8.exe
 # (override with -Version or -AppName)
 
 foreach ($RequiredPath in @($EntryScript, $Requirements, $QssSource, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool, $ImporterSmokeTool)) {

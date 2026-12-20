@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.6.5 · 使用说明</title>
+<title>TraceLab v8.6.8 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.6.5",
-    "versionLabel": "使用说明 · V8.6.5",
+    "version": "v8.6.8",
+    "versionLabel": "使用说明 · V8.6.8",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.2",
-    "updated": "2026-12-19",
+    "updated": "2026-12-21",
     "credit": "GC02689"
   },
   "slides": [
@@ -882,7 +882,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.6.5 · 使用说明",
+      "foot": "TraceLab v8.6.8 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -928,7 +928,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.5"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.8"
         }
       ]
     },
@@ -937,6 +937,17 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
+    { "v": "v8.6.8", "date": "2026-12-21", "items": [
+      "时域、频谱、时频、频响和阶次各支持最多 24 个 View。切换分区或 View 时，图表与控件同步更新，减少旧图闪现。",
+      "时域分屏可设置每屏张数，滚动浏览更流畅。点击滚动条旁的色点可定位到标注。",
+      "关闭游标后，在时域或频谱曲线旁等读数亮起，原地单击即可固定当前样本。拖动可调整标注位置，点 × 删除。",
+      "频谱图例可点图钉解锁，拖到合适位置后再点固定。选择「指定范围」后，平移、缩放或框选时域预览会同步更新起止时间，点击计算才重算。",
+      "频响多输出可在「全部输出」中切换当前项、控制显隐和查看详情。双游标可查看频差和各项读数差值。",
+      "工具栏可直接复制图表。要保存为图片，右键图表选「导出图片」。",
+      "优化 MF4 读取。多采样率 MF4 存在时间戳抖动时，频谱、时频、阶次和同轴频响按选区平均采样率分析，保留原始采样值。",
+      "共享时间轴 MF4 使用自定义 X 时，双游标区间统计只计实测点。合并为「全程」时，折返点的同一条记录只计一次。",
+      "修复导入途中关闭部分文件或更换 DBC 后，后续文件可能进入错误页面的问题。重开工程时，若无法确认 MAT 分组来源，会提示并跳过旧采样率和通道编辑。"
+    ] },
     { "v": "v8.6.5", "date": "2026-12-19", "items": [
       "时频和阶次改为在左侧通道树勾选信号。单选更新焦点窗格；多选时每项一个 View，沿用当前页参数，可复用当前全新空页，名额不足时整组不创建。右侧「已选通道」和「核对清单」可查看每项对应的目标 View。",
       "右键 View 标签可选「批量重算 View…」，按各单窗格页自己的设置重算。底部「查看详情」可核对每项状态，「取消本轮」保留已完成的结果。",

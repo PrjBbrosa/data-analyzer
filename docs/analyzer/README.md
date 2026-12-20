@@ -25,11 +25,14 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.6.5. FFT-vs-Time and Order take their signals
-from the left channel tree and create one View per selected signal. FRF overlays
-several outputs of one input in a single pane. It also steadies View switching
-and fixes View state being written to the wrong View or lost on project save.
-TimeDomain and each of the four analysis sections now default to 24 Views per section.
+The current baseline is TraceLab 8.6.8. TimeDomain and each of the four analysis
+sections default to 24 Views per section. Users can set the number of rows per
+screen in split time charts and click a highlighted reading to pin it in time
+and FFT charts. The FFT preview updates the selected time range on pan and zoom.
+
+8.6.5 added one View per selected signal in FFT-vs-Time and Order and support
+for overlaying several FRF outputs of one input in a single pane. It also
+improved View switching and fixed lost or misplaced View state on project save.
 
 8.6.1 numbered the recorded sources of a multi-source MF4 in the channel list,
 showed the full signal name and source on hover, and let channel search match
