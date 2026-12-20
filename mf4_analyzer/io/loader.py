@@ -140,12 +140,20 @@ def _prepare_mdf_time_series(timestamps, samples, *, keep_duplicates=False):
         facts["skip_reason"] = "non-numeric"
         return None, facts
 
+    # select(copy_master=False) lends each signal the same group clock.
+    # Keep it read-only here. The public Time column gets its own storage.
     time_f = np.asarray(time_axis, dtype=np.float64)
-    values_f = np.asarray(values, dtype=np.float64)
     finite_time = np.isfinite(time_f)
     facts["nonfinite_time_removed"] = int(np.count_nonzero(~finite_time))
-    time_f = time_f[finite_time]
-    values_f = values_f[finite_time]
+    if facts["nonfinite_time_removed"]:
+        time_f = time_f[finite_time]
+        values_f = np.asarray(values, dtype=np.float64)[finite_time]
+    else:
+        # The DataFrame adopts each prepared value column without copying.
+        values_f = np.array(values, dtype=np.float64, copy=True)
+        if not keep_duplicates and time_f.size == 1:
+            # The public helper's single point bypasses keep_last below.
+            time_f = time_f.copy()
     if time_f.size == 0:
         facts["skip_reason"] = "unusable-time"
         return None, facts
@@ -226,6 +234,111 @@ def _read_mdf_signal(mdf, ch_name, group_idx, ch_idx):
         return mdf.get(group=group_idx, index=ch_idx)
     except (OSError, MdfException):
         return None
+
+
+def _can_batch_mdf_group(mdf, group_idx):
+    """Only select simple fixed records sharing one physical time master."""
+    from asammdf.blocks import v4_constants as c
+    from asammdf.blocks.utils import validate_blocks
+
+    group = mdf.groups[group_idx]
+    cg = group.channel_group
+    master = mdf.masters_db.get(group_idx)
+    width = int(cg.samples_byte_nr)
+    if (master is None or cg.cycles_nr < 2 or not width or cg.invalidation_bytes_nr
+            or not group.sorted
+            or cg.flags & c.FLAG_CG_REMOTE_MASTER or group.uses_ld
+            or any(group.channel_dependencies) or any(group.signal_data)):
+        return False
+    # Large blocks bypass _load_data. At 100 value channels the fragment
+    # path also allocates parallel raw buffers outside the allowance below.
+    if (len(group.channels) - 1 >= 100
+            or any(block.block_type or block.block_limit is not None for block in group.data_blocks)
+            or validate_blocks(group.data_blocks, width)):
+        return False
+
+    # _reserve_mdf4_records charges three record widths per cycle, per
+    # group. Leave one for the fragment and bound both the fragment's
+    # extracted arrays and the assembled Signals by one width each.
+    # Count aliases/overlapping fields separately and the shared clock once.
+    decoded = 0
+    for index, channel in enumerate(group.channels):
+        if index == master:
+            if channel.channel_type != c.CHANNEL_TYPE_MASTER or channel.sync_type != c.SYNC_TYPE_TIME:
+                return False
+        elif channel.channel_type != c.CHANNEL_TYPE_VALUE:
+            return False
+        if (channel.data_type not in range(6) or not channel.standard_C_size
+                or channel.bit_offset or channel.bit_count not in (8, 16, 32, 64)
+                or channel.flags & (c.FLAG_CN_ALL_INVALID | c.FLAG_CN_INVALIDATION_PRESENT)):
+            return False
+        conversion = channel.conversion
+        size = channel.bit_count // 8
+        if conversion is not None:
+            if conversion.conversion_type not in (c.CONVERSION_TYPE_NON, c.CONVERSION_TYPE_LIN):
+                return False
+            # select prefers conversion.unit, while get prefers channel.unit.
+            if channel.unit and conversion.unit and channel.unit != conversion.unit:
+                return False
+            if conversion.conversion_type == c.CONVERSION_TYPE_LIN:
+                size = 8
+        decoded += 8 if index == master else size
+    return decoded <= width
+
+
+def _select_mdf_group(mdf, group_idx, indexes):
+    """Verify actual fragment coverage before trusting preallocated arrays."""
+    core = mdf._mdf
+    group = mdf.groups[group_idx]
+    cg = group.channel_group
+    load = core._load_data
+    previous = vars(core).get("_load_data")
+    width = int(cg.samples_byte_nr)
+    received = 0
+    read_errors = []
+
+    def checked_fragments(*args, **kwargs):
+        nonlocal received
+        try:
+            for fragment in load(*args, **kwargs):
+                count, remainder = divmod(len(fragment.data), width)
+                if remainder or fragment.record_offset != received:
+                    raise RuntimeError(f"MDF select returned invalid fragment for group {group_idx}")
+                received += count
+                yield fragment
+        except Exception as exc:
+            # asammdf 8.8.35 _yield_selected_signals treats even a failed
+            # next() as EOF, leaving the tail of np.empty(cycles) unfilled.
+            read_errors.append(exc)
+            raise
+
+    core._load_data = checked_fragments
+    try:
+        signals = mdf.select([(None, group_idx, i) for i in indexes],
+                             copy_master=False, validate=True)
+    finally:
+        if previous is None:
+            del core._load_data
+        else:
+            core._load_data = previous
+        # An interrupted select can leave the last fragment's clock active
+        # for the next get(), even when that get belongs to a different group.
+        core._set_temporary_master(None)
+        group.read_split_count = 0
+        core._invalidation_cache.clear()
+        if read_errors:
+            raise read_errors.pop()
+
+    if len(signals) != len(indexes) or any(
+        (sig.group_index, sig.channel_index) != (group_idx, i)
+        for i, sig in zip(indexes, signals)
+    ):
+        raise RuntimeError(f"MDF select returned unexpected channel positions for group {group_idx}")
+    if received != cg.cycles_nr or any(
+        len(sig.samples) != received or len(sig.timestamps) != received for sig in signals
+    ):
+        raise RuntimeError(f"MDF select returned incomplete records for group {group_idx}")
+    return {(group_idx, i): sig for i, sig in zip(indexes, signals)}
 
 
 def _format_name_list(names):
@@ -428,6 +541,16 @@ def _load_mf4_channels(mdf, channel_locations, *, budget):
             continue
         signal_names.append((str(ch_name), (int(group_idx), int(ch_idx))))
     public_names, renamed = assign_mf4_public_signal_names(signal_names)
+    batches = defaultdict(list)
+    selected = {}
+    if str(version).startswith("4") and type(mdf).__module__.startswith("asammdf."):
+        import asammdf
+        from asammdf.blocks.utils import MdfException
+        from .asammdf_compat import is_reviewed
+
+        if type(mdf) is asammdf.MDF and is_reviewed(asammdf.__version__):
+            for _name, (group_idx, ch_idx) in signal_names:
+                batches[group_idx].append(ch_idx)
     skipped = []
     pending = []
     channel_metadata = {}
@@ -444,7 +567,15 @@ def _load_mf4_channels(mdf, channel_locations, *, budget):
             "unit": None,
             "source_path": str(getattr(source, "path", "") or ""),
         }
-        sig = _read_mdf_signal(mdf, ch_name, group_idx, ch_idx)
+        indexes = batches.pop(group_idx, ())
+        if len(indexes) >= 2 and _can_batch_mdf_group(mdf, group_idx):
+            try:
+                selected.update(_select_mdf_group(mdf, group_idx, indexes))
+            except (OSError, MdfException) as exc:
+                logger.warning("MDF group %d batch read failed, reading individually: %s", group_idx, exc)
+        sig = selected.pop(occurrence_key, None)
+        if sig is None:
+            sig = _read_mdf_signal(mdf, ch_name, group_idx, ch_idx)
         if sig is None:
             _skip_mdf_channel(skipped, ch_name, "unreadable")
             continue
@@ -520,7 +651,7 @@ def _load_mf4_channels(mdf, channel_locations, *, budget):
         reference_reason = None
 
     ref_range = (float(ref_t[0]), float(ref_t[-1]))
-    data = {MF4_PUBLIC_TIME_COLUMN: ref_t}
+    data = {MF4_PUBLIC_TIME_COLUMN: ref_t.copy()}
     loaded_units = {}
     alignment_items = []
     origin_channels = {}
@@ -529,7 +660,9 @@ def _load_mf4_channels(mdf, channel_locations, *, budget):
         from .shared_axis_alignment import snap_to_axis
     for record in pending:
         facts = record["facts"]
-        prepared = record["prepared"]
+        # usable/multi/singles reference these same records. Release each
+        # input once consumed instead of retaining it alongside its output.
+        prepared = record.pop("prepared")
         if prepared is None:
             alignment_items.append(
                 _alignment_channel(record["name"], record["occurrence"], facts)
@@ -624,7 +757,7 @@ def _load_mf4_channels(mdf, channel_locations, *, budget):
         _raise_unusable_mf4(skipped)
 
     pd = _pandas()
-    frame = pd.DataFrame(data)
+    frame = pd.DataFrame(data, copy=False)
     alignment_meta = {
         "policy": policy,
         "reference_occurrence": [

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from asammdf import MDF, Signal
+from asammdf.blocks.utils import MdfException
 
 from mf4_analyzer.io import loader as loader_module
 from mf4_analyzer.io.file_data import FileData
@@ -18,6 +20,7 @@ from tests._helpers.mf4_factory import (
     write_signal_groups_mf4,
     write_single_channel_mf4,
     write_source_path_mf4,
+    write_text_to_value_mf4,
 )
 
 
@@ -86,6 +89,244 @@ def test_load_mf4_reads_unit_from_conversion_block(tmp_path):
     assert "trq" in channels
     assert units["trq"] == "Nm"
     assert df["trq"].tolist() == pytest.approx([1.0, 2.0, 3.0, 4.0])
+
+
+@pytest.fixture
+def simple_group(tmp_path):
+    t = np.arange(256) * 0.01
+    return write_signal_groups_mf4(tmp_path / "group.mf4", [
+        [("a", t + 1, t), ("b", t + 2, t), ("c", t + 3, t)],
+    ])
+
+
+def test_batch_reads_each_group_once_in_interleaved_catalog_order(tmp_path, monkeypatch):
+    t = np.arange(256) * 0.01
+    path = write_signal_groups_mf4(tmp_path / "interleaved.mf4", [
+        [("sig", t + 1, t, "V"), ("a", t + 2, t)],
+        [("sig", t + 3, t, "A"), ("b", t + 4, t)],
+    ])
+    select = MDF.select
+    calls = []
+
+    def capture(self, channels, **kwargs):
+        assert kwargs["copy_master"] is False and kwargs["validate"] is True
+        calls.append(list(channels))
+        return select(self, channels, **kwargs)
+
+    monkeypatch.setattr(MDF, "select", capture)
+    frame, names, units = DataLoader.load_mf4(str(path))
+    assert calls == [[(None, 0, 1), (None, 0, 2)], [(None, 1, 1), (None, 1, 2)]]
+    assert names == ["Time", "sig", "sig [1:1]", "a", "b"]
+    assert units["sig"] == "V" and units["sig [1:1]"] == "A"
+    np.testing.assert_array_equal(frame["sig"], t + 1)
+    np.testing.assert_array_equal(frame["sig [1:1]"], t + 3)
+
+    def force_individual_reads(*args, **kwargs):
+        raise OSError("batch unavailable")
+
+    monkeypatch.setattr(MDF, "select", force_individual_reads)
+    reference, ref_names, ref_units = DataLoader.load_mf4(str(path))
+    assert (names, units) == (ref_names, ref_units)
+    assert frame.attrs["source_metadata"] == reference.attrs["source_metadata"]
+    for output in (frame, reference):
+        origin = output.attrs["sample_origin"]
+        assert origin.axis_length == len(t)
+        assert set(origin.channels) == set(names[1:])
+        assert all(entry.kind == "all" for entry in origin.channels.values())
+    for name in names:
+        assert frame[name].dtype == reference[name].dtype
+        assert frame[name].to_numpy().tobytes() == reference[name].to_numpy().tobytes()
+
+
+@pytest.mark.parametrize("defect", ["missing", "wrong_group", "wrong_index"])
+def test_batch_rejects_incomplete_or_misidentified_results(simple_group, monkeypatch, defect):
+    select = MDF.select
+
+    def corrupt(self, *args, **kwargs):
+        signals = select(self, *args, **kwargs)
+        if defect == "missing":
+            signals.pop()
+        elif defect == "wrong_group":
+            signals[-1].group_index += 1
+        else:
+            signals[-1].channel_index -= 1
+        return signals
+
+    monkeypatch.setattr(MDF, "select", corrupt)
+    with pytest.raises(RuntimeError):
+        DataLoader.load_mf4(str(simple_group))
+
+
+@pytest.mark.parametrize("error", [OSError, MdfException])
+def test_batch_read_failure_retries_group_once_in_order(simple_group, monkeypatch, error):
+    calls = []
+    get = MDF.get
+
+    def fail_batch(self, *args, **kwargs):
+        calls.append("select")
+        # A failed get inside asammdf's select can leave a partial master set.
+        self._mdf._set_temporary_master(np.array([99.0]))
+        raise error("broken group")
+
+    def read_one(self, *, group, index):
+        assert self._mdf._master is None
+        calls.append((group, index))
+        if index == 2:
+            raise error("bad channel")
+        return get(self, group=group, index=index)
+
+    monkeypatch.setattr(MDF, "select", fail_batch)
+    monkeypatch.setattr(MDF, "get", read_one)
+    frame, names, _ = DataLoader.load_mf4(str(simple_group))
+    assert calls == ["select", (0, 1), (0, 2), (0, 3)]
+    assert names == ["Time", "a", "c"]
+    np.testing.assert_array_equal(frame["c"], np.arange(256) * 0.01 + 3)
+    assert frame.attrs["source_metadata"]["skipped_channels"] == [
+        {"name": "b", "reason": "unreadable"},
+    ]
+
+
+def test_batch_programming_error_propagates(simple_group, monkeypatch):
+    def fail_batch(*args, **kwargs):
+        raise RuntimeError("select bug")
+
+    monkeypatch.setattr(MDF, "select", fail_batch)
+    with pytest.raises(RuntimeError, match="select bug"):
+        DataLoader.load_mf4(str(simple_group))
+
+
+@pytest.mark.parametrize("tail", ["complete", "overlap", "eof", OSError, RuntimeError])
+def test_batch_checks_fragment_coverage(simple_group, monkeypatch, tail):
+    """8.8.35 can suppress stream errors and return full-length np.empty tails."""
+    from asammdf.blocks.mdf_v4 import MDF4
+    from asammdf.blocks.utils import Fragment
+
+    load = MDF4._load_data
+    calls = []
+
+    def split_once(self, group, *args, **kwargs):
+        calls.append(group)
+        stream = load(self, group, *args, **kwargs)
+        if len(calls) == 1:
+            first = next(stream)
+            size = group.channel_group.samples_byte_nr
+            yield Fragment(first.data[:size * 8], 0, 8, None)
+            if tail in ("complete", "overlap"):
+                offset = 8 if tail == "complete" else 7
+                yield Fragment(first.data[size * 8:], offset, 248, None)
+            elif tail != "eof":
+                raise tail("lost second fragment")
+            return
+        yield from stream
+
+    monkeypatch.setattr(MDF4, "_load_data", split_once)
+    if tail in ("eof", "overlap"):
+        message = "incomplete records" if tail == "eof" else "invalid fragment"
+        with pytest.raises(RuntimeError, match=message):
+            DataLoader.load_mf4(str(simple_group))
+        return
+    if tail is RuntimeError:
+        with pytest.raises(RuntimeError, match="lost second fragment"):
+            DataLoader.load_mf4(str(simple_group))
+        return
+    frame, names, _ = DataLoader.load_mf4(str(simple_group))
+    # Only a recoverable read failure should trigger three independent reads.
+    assert len(calls) == (4 if tail is OSError else 1)
+    assert names == ["Time", "a", "b", "c"]
+    for i, name in enumerate(names):
+        np.testing.assert_array_equal(frame[name], np.arange(256) * 0.01 + i)
+
+
+@pytest.mark.parametrize("kind", ["invalid", "array", "text_to_value"])
+def test_complex_group_uses_individual_reads_even_for_plain_peers(tmp_path, monkeypatch, kind):
+    t = np.arange(4) / 100.0
+    if kind == "invalid":
+        extra = Signal(np.arange(4.0), t, name="masked",
+                       invalidation_bits=np.array([False, True, False, False]))
+    elif kind == "array":
+        samples = np.zeros(4, dtype=[("matrix", "<f4", (2, 2))])
+        samples["matrix"] = np.arange(16).reshape(4, 2, 2)
+        extra = Signal(samples, t, name="matrix")
+    else:
+        path = write_text_to_value_mf4(tmp_path / "text.mf4")
+        with MDF(path) as source:
+            extra = source.get("gear", raw=True)
+    path = tmp_path / "mixed.mf4"
+    with MDF(version="4.10") as mdf:
+        mdf.append([Signal(t + 1, t, name="a"), Signal(t + 2, t, name="b"), extra],
+                   common_timebase=True)
+        mdf.save(path, overwrite=True)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("complex group reached select")
+
+    monkeypatch.setattr(MDF, "select", forbidden)
+    frame, names, _ = DataLoader.load_mf4(str(path))
+    np.testing.assert_array_equal(frame["a"], t + 1)
+    np.testing.assert_array_equal(frame["b"], t + 2)
+    if kind == "text_to_value":
+        np.testing.assert_array_equal(frame["gear"], [0, 1, 1, 0])
+    elif kind == "invalid":
+        assert not frame.attrs["sample_origin"].channels["masked"].is_measured(1)
+    else:
+        assert len(names) == 7  # Time, a, b and four array components
+
+
+def test_batch_skips_linear_expansion_beyond_record_allowance(tmp_path, monkeypatch):
+    t = np.arange(256, dtype=float)
+    raw = np.arange(256, dtype=np.uint8)
+    # A 16-byte record (time + 8 uint8s) accounts for 3 x 16 bytes.
+    # The selected float64 arrays alone would require 9 x 8 bytes.
+    path = tmp_path / "narrow.mf4"
+    with MDF(version="4.10") as mdf:
+        mdf.append([
+            Signal(raw, t, name=f"s{i}", conversion={"a": 0.5, "b": 2.0})
+            for i in range(8)
+        ], common_timebase=True)
+        mdf.save(path, overwrite=True)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("batch exceeds the record allowance")
+
+    monkeypatch.setattr(MDF, "select", forbidden)
+    frame, names, _ = DataLoader.load_mf4(str(path))
+    assert len(names) == 9
+    np.testing.assert_array_equal(frame["s7"], raw * 0.5 + 2.0)
+
+
+def test_batch_output_owns_time_and_each_value_column(simple_group, monkeypatch):
+    select = MDF.select
+    signals = []
+
+    def capture(self, *args, **kwargs):
+        signals.extend(select(self, *args, **kwargs))
+        return signals
+
+    monkeypatch.setattr(MDF, "select", capture)
+    frame, names, _ = DataLoader.load_mf4(str(simple_group))
+    assert len(signals) == 3
+    for signal in signals:
+        assert not np.shares_memory(frame["Time"].to_numpy(), signal.timestamps)
+        assert not np.shares_memory(frame[signal.name].to_numpy(), signal.samples)
+    frame.loc[0, "a"] = -99.0
+    assert frame.loc[0, names].tolist() == [0.0, -99.0, 2.0, 3.0]
+    assert signals[0].samples[0] == 1.0
+
+
+def test_prepare_shares_finite_clock_only_inside_loader_and_owns_values():
+    clock = np.arange(5, dtype=np.float64)
+    clock.flags.writeable = False
+    samples = np.arange(5, dtype=np.float64)
+    first, _ = _prepare_mdf_time_series(clock, samples, keep_duplicates=True)
+    second, _ = _prepare_mdf_time_series(clock, samples, keep_duplicates=True)
+    assert np.shares_memory(first[0], clock)
+    assert np.shares_memory(second[0], clock)
+    assert first[1].dtype == np.float64 and first[1].flags.owndata
+    first[1][0] = -1
+    assert samples[0] == second[1][0] == 0
+    public_time, public_values = prepare_shared_time_series(clock, samples)
+    assert not np.shares_memory(public_time, clock)
+    assert not np.shares_memory(public_values, samples)
 
 
 def test_load_mf4_prefers_signal_unit_over_conversion(tmp_path):
@@ -553,8 +794,6 @@ def test_load_mf4_all_time_regressions_name_the_channels(tmp_path):
 def test_load_mf4_read_errors_stay_on_the_physical_channel(monkeypatch):
     from types import SimpleNamespace
 
-    from asammdf.blocks.utils import MdfException
-
     class _Channel:
         def __init__(self, name, kind=0, sync=0):
             self.name = name
@@ -812,6 +1051,9 @@ def test_load_mf4_excludes_time_master_with_a_non_time_name(monkeypatch):
                 "time": [(0, 1)],
                 "sig": [(0, 2)],
             }
+
+        def select(self, *args, **kwargs):
+            pytest.fail("reader doubles must use get")
 
         def get(self, group, index):
             if (group, index) == (0, 0):
