@@ -29,3 +29,5 @@ macOS arm64，项目 Python 3.12.16。基线为 `a5ffd7ec`。按 Git 文件顺�
 本地证据位于 `.state/architecture/w3/`，包括 boundary.cmd、random.cmd、各组日志、e2 负例、capture_w3.py 和前后画布。e0、e1、e2、f0 独立差异已做反向应用预检。若恢复判断回归，先撤回 e1 的入口及比较方法，同步撤回对应独立测试和路由差异，保留其余有效行为测试。未实际回退。
 
 Cocoa 采样为主窗口稳定时的控件取图，未测显示器逐帧呈现。没有运行全量、Windows 当前源码或新 Full/Lite、用户真实工程和多日观察。前两波观察及历史 Windows 退出异常仍开放。无新证据支持扩大调度重构。
+
+**评审后补充，2026-12-20** 独立复核未发现新回归。`analysis_views` 选测路由另加 `test_analysis_view_comparison_regressions.py` 和 `test_analysis_comparison_state_contract.py`，上文的路由指纹对应补充前的版本。补充后选测守护用例与这两个文件合计 124 passed。开工条件的满足情况见[实施计划](../plans/2026-12-20-architecture-wave-3-analysis-batch-plan.md#开工条件说明)。产品代码未改。

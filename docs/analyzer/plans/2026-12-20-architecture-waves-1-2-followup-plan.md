@@ -1,6 +1,6 @@
 # 架构第一、二波收尾优化计划与第三波启动条件
 
-2026-12-20 · **R1–R5 已实施，观察期未完成，第三波暂缓** · [执行记录与准入复评](../verify/2026-12-20-architecture-waves-1-2-followup.md) · 本地复核报告 `../reviews/2026-12-20-architecture-waves-1-2-readiness-review.md` · [总规格](../specs/2026-12-20-architecture-optimization-spec.md) · [第二波已执行的优化计划](2026-12-20-architecture-wave-2-optimization-plan.md)
+2026-12-20 · **R1–R5 已实施，观察期未完成。收尾时第三波暂缓，其后已实施[有限的一部分](../verify/2026-12-20-architecture-wave-3.md)** · [执行记录与准入复评](../verify/2026-12-20-architecture-waves-1-2-followup.md) · 本地复核报告 `../reviews/2026-12-20-architecture-waves-1-2-readiness-review.md` · [总规格](../specs/2026-12-20-architecture-optimization-spec.md) · [第二波已执行的优化计划](2026-12-20-architecture-wave-2-optimization-plan.md)
 
 **本轮先确保用户能信任时间轴和读数，再处理切页。** 保留时域组装、DBC 选择和工程来源对应三个模块。每项都有可单独运行的失败用例、验收条件和回退范围。交付止于第三波准入结论，第三波实施另行决定。
 

@@ -808,6 +808,8 @@
         "tests/ui/test_analysis_multiview_integration.py",
         "tests/ui/test_analysis_view_comparison.py",
         "tests/ui/test_analysis_comparison_display.py",
+        "tests/ui/test_analysis_view_comparison_regressions.py",
+        "tests/ui/test_analysis_comparison_state_contract.py",
         "tests/ui/test_analysis_view_cache_residency.py",
         "tests/ui/test_section_page_transition.py",
         "tests/ui/test_heatmap_run_lifecycle.py",
