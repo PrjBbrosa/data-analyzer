@@ -333,6 +333,8 @@ class PinnedCursorSample:
     diagnostic: str = ""
     # FRF source roles are identities, separate from its three metric rows.
     bindings: tuple[PinnedCursorBinding, ...] = ()
+    # WinWert record units follow the current visible rows, not the saved pin.
+    binding_x_unit: str | None = None
 
 
 @dataclass(frozen=True)

@@ -531,11 +531,11 @@ class PinPanelProjector(QObject):
             return pin_status_primary_html(intent, INCOMPATIBLE_AXIS_TEXT), None
         if status == PIN_STATUS_UNAVAILABLE:
             if _sample_has_unchecked(sample):
-                return pin_primary_html(intent), self.presentation_for(intent, sample)
+                return pin_primary_html(intent, sample), self.presentation_for(intent, sample)
             diagnostic = str(getattr(sample, "diagnostic", "") or "").strip()
             text = diagnostic or UNAVAILABLE_TEXT
             return pin_status_primary_html(intent, text), None
-        return pin_primary_html(intent), self.presentation_for(intent, sample)
+        return pin_primary_html(intent, sample), self.presentation_for(intent, sample)
 
     def presentation_for(self, intent, sample):
         mini = intent.presentation == "mini"
@@ -574,7 +574,7 @@ class PinPanelProjector(QObject):
             )
             return
         projection = self.presentation_for(intent, sample)
-        self._set_primary_original(pill, pin_primary_html(intent))
+        self._set_primary_original(pill, pin_primary_html(intent, sample))
         state = self.state_for(key)
         self._bump_content_revision(state, intent.record_id)
         if projection is not None:

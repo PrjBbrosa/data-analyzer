@@ -505,7 +505,13 @@ class CursorController(_CanvasBackref):
         if ctx is None:
             return False
         mode = getattr(ctx, "mode", TIME_MODE)
-        return mode in (CHANNEL_MODE, "channel")
+        return mode in (CHANNEL_MODE, "physical", "mixed")
+
+    def _uses_curve_x(self, channel_key):
+        ctx = self._x_axis_context
+        if getattr(ctx, "mode", None) == "mixed":
+            return _cursor_identity_parts(channel_key) in ctx.physical_rows
+        return self._is_custom_x_cursor()
 
     def set_cursor_visible(self, v, *, reset_step=True):
         """Toggle single-cursor visibility."""
@@ -1667,7 +1673,6 @@ class CursorController(_CanvasBackref):
 
     def _collect_single_cursor(self, x):
         """Return HTML, structured rows, and plotted sample rings at one X."""
-        custom_x = self._is_custom_x_cursor()
         parts = []
         rows = []
         rings = []
@@ -1676,7 +1681,7 @@ class CursorController(_CanvasBackref):
                 ch, channel_key, self._source_label_resolver
             )
             unit_s = f" {u}" if u else ""
-            if custom_x:
+            if self._uses_curve_x(channel_key):
                 result = self._sample_custom_x_cursor_cached(
                     channel_key, tf, sf, x,
                 )
@@ -1728,6 +1733,10 @@ class CursorController(_CanvasBackref):
         _parts, rows = self._collect_single_cursor_payload(x_value)
         return tuple(rows)
 
+    def _binding_x_unit(self):
+        ctx = self._x_axis_context
+        return ctx.unit if getattr(ctx, "mode", None) in {"physical", "mixed"} else None
+
     def evaluate_single_cursor_sample(self, x):
         x_value = _finite_float(x)
         if x_value is None:
@@ -1738,6 +1747,7 @@ class CursorController(_CanvasBackref):
             diagnostic = str(channels[0].diagnostic or "")
         return PinnedCursorSample(
             data_revision=int(self._cursor_data_revision),
+            binding_x_unit=self._binding_x_unit(),
             domain="custom" if self._is_custom_x_cursor() else "time",
             mode="single",
             x=x_value,
@@ -1776,13 +1786,12 @@ class CursorController(_CanvasBackref):
         """Return ``(DualCursorRow list, extrema tuples)`` without emit/draw."""
         dual = []
         extreme_points = []
-        custom_x = self._is_custom_x_cursor()
         xlo, xhi = min(ax, bx), max(ax, bx)
         for channel_key, ch, (tf, sf, color, u) in self._visible_channel_items():
             if not len(tf):
                 continue
             y_suffix = f" {u}" if u else ""
-            if custom_x:
+            if self._uses_curve_x(channel_key):
                 row, extrema = self._build_custom_x_dual_row(
                     channel_key, ch, tf, sf, color, y_suffix, xlo, xhi, ax, bx,
                 )
@@ -1914,6 +1923,7 @@ class CursorController(_CanvasBackref):
             diagnostic = str(channels[0].diagnostic or "")
         return PinnedCursorSample(
             data_revision=int(self._cursor_data_revision),
+            binding_x_unit=self._binding_x_unit(),
             domain="custom" if self._is_custom_x_cursor() else "time",
             mode="dual",
             ax=ax_value,
@@ -2189,9 +2199,10 @@ class CursorController(_CanvasBackref):
         if self._ax is not None and self._bx is not None:
             dx = self._bx - self._ax
             if custom_x:
-                info.append(
-                    f"ΔX={self._format_cursor_axis_number(abs(dx))}{unit_suffix}"
-                )
+                if self._x_axis_context.mode != "mixed":
+                    info.append(
+                        f"ΔX={self._format_cursor_axis_number(abs(dx))}{unit_suffix}"
+                    )
             else:
                 info.append(f"ΔT={dx:.4f}s")
                 if abs(dx) > 1e-12:

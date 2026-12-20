@@ -284,3 +284,178 @@ def test_wwt_restore_keeps_progress_writes_outside_suppressed_canvas(
     window, _ = _load_rack_initial_view(qapp, qtbot, tmp_path, monkeypatch)
     assert window.canvas_time.axes_list
     assert observed and all(observed)
+
+
+def test_record_axis_readouts_and_pin_survive_project_reopen(
+    qapp, qtbot, tmp_path, monkeypatch,
+):
+    from tests.ui.test_custom_x_cursor_contract import _emit_dual, _emit_single
+    from tests.ui.test_wwt_record_only_plot import _load_wwt_and_plot, _window
+
+    path = wwt.record_only_clipped_initial_view(tmp_path / "record.wwt")
+    project = tmp_path / "record.tlproj"
+    for reopen in (False, True):
+        window = _window(qapp, qtbot)
+        if reopen:
+            window.open_project(project)
+            wait_for_imports(window)
+        else:
+            _load_wwt_and_plot(window, monkeypatch, path)
+        qapp.processEvents()
+        stack = window.chart_stack
+        canvas = window.canvas_time
+        assert canvas.axes_list[0].get_xlabel() == "Symmetry X [Nm]"
+        assert canvas.get_visible_xlim() == (-2.5, 2.5)
+        stack.set_cursor_mode_for_canvas(canvas, "single")
+        header, rows = _emit_single(canvas, .2)
+        assert "X=0.2 Nm" in header
+        assert "X=0.2 Nm" in stack._pill.primary_text()
+        assert len(rows) == 2
+        np.testing.assert_allclose(
+            sorted(row.branches[0].current_value for row in rows),
+            [0.2 + 15.4 / 6, 15.6 - 15.4 / 6], atol=1e-5,
+        )
+        stack.set_cursor_mode_for_canvas(canvas, "dual")
+        header, _, rows = _emit_dual(canvas, .2, .8)
+        for text in (header, stack._pill.primary_text()):
+            assert "A=0.2 Nm" in text and "B=0.8 Nm" in text
+            assert "ΔX=0.6 Nm" in text and "ΔT" not in text and "Hz" not in text
+        assert len(rows) == 2 and all(row.x_unit == "Nm" for row in rows)
+        if not reopen:
+            stack._pinned_cursors.pin_live_readout(canvas)
+            qapp.processEvents()
+        pin, = stack.pinned_cursors_for_canvas(canvas).records
+        assert (pin.domain, pin.ax, pin.bx, pin.x_unit) == ("channel", .2, .8, "")
+        assert pin.axis_identity is None
+        pill, = stack._pinned_cursors.pills_for(canvas)
+        assert "A=0.2 Nm" in pill.primary_text() and "B=0.8 Nm" in pill.primary_text()
+        if not reopen:
+            assert window.save_project(project)
+        window._project_dirty.mark_saved()
+
+
+def test_mixed_axis_samples_each_row_and_reclassifies_visible_bindings(
+    qapp, qtbot, tmp_path, monkeypatch,
+):
+    from tests.ui.test_custom_x_cursor_contract import _emit_dual, _emit_single
+    from tests.ui.test_wwt_record_only_plot import _load_wwt_and_plot, _window
+
+    window = _window(qapp, qtbot)
+    _load_wwt_and_plot(window, monkeypatch, wwt.record_only_clipped_initial_view(
+        tmp_path / "mixed.wwt",
+    ))
+    canvas = window.canvas_time
+    stack = window.chart_stack
+    state = window.view_manager.get(window.view_manager.active)
+    fid = state.curve_bindings[0].y_ref.fid
+    window.navigator.set_checked_channels([(fid, wwt.CHAN_Y)])
+    window.channel_list.channels_changed.emit()
+    for mode in ("overlay", "subplot"):
+        stack.set_plot_mode(mode)
+        window.plot_time()
+        qapp.processEvents()
+        ctx = canvas._cursor.x_axis_context
+        assert (ctx.mode, ctx.unit) == ("mixed", "")
+        stack.set_cursor_mode_for_canvas(canvas, "single")
+        header, channels = _emit_single(canvas, .03)
+        assert "X=0.03</span>" in header
+        assert len(channels) == 3
+        assert sum(bool(row.branches) for row in channels) == 2
+        time_channel, = [row for row in channels if not row.branches]
+        expected = np.linspace(wwt.CHAN_Y_LO, wwt.CHAN_Y_HI, wwt.CHANNEL_N)
+        np.testing.assert_allclose(time_channel.current_value, expected[30], atol=1e-5)
+        stack.set_cursor_mode_for_canvas(canvas, "dual")
+        header, _, rows = _emit_dual(canvas, .01, .10)
+        assert "A=0.01</span>" in header and "B=0.1</span>" in header
+        assert all(token not in header for token in ("ΔX", "ΔT", "Hz"))
+        assert len(rows) == 3
+        time_row, = [row for row in rows if row.mode == "time"]
+        np.testing.assert_allclose(time_row.delta, expected[100] - expected[10], atol=1e-5)
+        np.testing.assert_allclose(time_row.avg, expected[10:101].mean(), atol=1e-5)
+        sample = canvas._cursor.evaluate_dual_cursor_sample(.01, .10)
+        assert sample.binding_x_unit == ""
+        assert len(sample.channels) == 3
+
+    mixed_key = canvas._selection_context_key
+    for binding in state.curve_bindings:
+        window._on_record_curve_visibility_toggled(state.view_id, binding.binding_id, False)
+    assert canvas._selection_context_key != mixed_key
+    header, _, _ = _emit_dual(canvas, .01, .1)
+    assert "ΔT=0.0900s" in header and "1/ΔT=" in header
+    window._on_record_curve_visibility_toggled(state.view_id, binding.binding_id, True)
+    assert canvas._cursor.x_axis_context.mode == "mixed"
+    window.navigator.set_checked_channels([])
+    window.channel_list.channels_changed.emit()
+    window.plot_time()
+    assert canvas._cursor.x_axis_context.mode == "physical"
+    window._on_record_curve_visibility_toggled(state.view_id, binding.binding_id, False)
+    assert canvas._cursor.x_axis_context is None
+    assert canvas._selection_context_key is None
+    assert id(canvas) not in window._last_time_render_context_by_canvas
+    window._project_dirty.mark_saved()
+
+
+def test_record_and_time_readouts_are_owned_by_their_panes(
+    qapp, qtbot, tmp_path, monkeypatch,
+):
+    from tests.ui.test_custom_x_cursor_contract import _emit_dual
+    from tests.ui.test_wwt_record_only_plot import _load_wwt_and_plot, _window
+
+    window = _window(qapp, qtbot)
+    _load_wwt_and_plot(window, monkeypatch, wwt.record_only_clipped_initial_view(
+        tmp_path / "split.wwt",
+    ))
+    manager = window.view_manager
+    partner = manager.new_view(activate=False)
+    fid = manager.get(manager.active).curve_bindings[0].y_ref.fid
+    manager.get(partner).attached_file_ids = [fid]
+    manager.get(partner).checked = [(fid, wwt.CHAN_Y)]
+    manager.set_split(partner)
+    qapp.processEvents()
+    stack = window.chart_stack
+    left, right = window.canvas_time, window._canvas_for_view_index(partner)
+    for card in (stack._secondary_card, stack._time_card):
+        stack.set_focused_card(card)
+        for canvas, expected in ((left, "ΔX=0.6 Nm"), (right, "ΔT=0.6000s")):
+            stack.set_cursor_mode_for_canvas(canvas, "dual")
+            header, _, _ = _emit_dual(canvas, .2, .8)
+            assert expected in header
+            assert expected in stack._pill_for_canvas(canvas).primary_text()
+    window._project_dirty.mark_saved()
+
+
+def test_conflicting_record_unit_keeps_title_and_numeric_pin(qapp, qtbot, tmp_path, monkeypatch):
+    from dataclasses import replace
+    from tests.ui.test_custom_x_cursor_contract import _emit_dual
+    from tests.ui.test_wwt_record_only_plot import _load_wwt_and_plot, _window
+
+    encode = wwt.write_wwt_bytes
+
+    def conflicting_record(records, windows):
+        records = list(records)
+        records[4] = replace(records[4], unit="kN")
+        return encode(records, windows)
+
+    monkeypatch.setattr(wwt, "write_wwt_bytes", conflicting_record)
+    window = _window(qapp, qtbot)
+    _load_wwt_and_plot(window, monkeypatch, wwt.record_only_clipped_initial_view(
+        tmp_path / "conflict.wwt",
+    ))
+    canvas = window.canvas_time
+    stack = window.chart_stack
+    assert canvas.axes_list[0].get_xlabel() == "Symmetry X [Nm]"
+    stack.set_cursor_mode_for_canvas(canvas, "single")
+    canvas._cursor.sync_single_cursor_line(.2)
+    canvas._emit_single_cursor_html(.2)
+    qapp.processEvents()
+    assert "X=0.2</span>" in stack._pill.primary_text()
+    stack._pinned_cursors.pin_live_readout(canvas)
+    qapp.processEvents()
+    pill, = stack._pinned_cursors.pills_for(canvas)
+    assert "X=0.2</span>" in pill.primary_text()
+    stack.set_cursor_mode_for_canvas(canvas, "dual")
+    header, _, rows = _emit_dual(canvas, .2, .8)
+    assert "ΔX=0.6</span>" in header
+    assert all(unit not in header for unit in ("Nm", "kN", "ΔT", "Hz"))
+    assert all(not row.x_unit for row in rows)
+    window._project_dirty.mark_saved()

@@ -876,7 +876,14 @@ def build_cursor_presentation(
     metric_labels = tuple(label for label, _attr in displayed_fields)
     blocks = []
     for channel in channel_list:
-        if x_mode == "custom":
+        # Mixed WinWert pages also carry time-sampled rows with flat values.
+        branch_row = x_mode == "custom" and (
+            bool(channel.branches) or all(value is None for value in (
+                channel.current_value, channel.min_value, channel.max_value,
+                channel.avg_value, channel.delta,
+            ))
+        )
+        if branch_row:
             visible, tooltip = _custom_rows(channel, options, cursor_mode, mini)
         else:
             visible, tooltip = _time_rows(channel, options, cursor_mode, mini)
@@ -885,7 +892,7 @@ def build_cursor_presentation(
         # Display formatting only. Keep original row/tooltip interfaces while
         # the structured grid carries raw units and real branch identities.
         table_rows = []
-        if x_mode == "custom":
+        if branch_row:
             for branch in channel.branches:
                 table_rows.append(CursorTableRow(
                     branch_label=str(branch.label),
@@ -1094,7 +1101,10 @@ def pin_status_primary_html(intent, status_text) -> str:
     )
 
 
-def pin_primary_html(intent) -> str:
+def pin_primary_html(intent, sample=None) -> str:
+    unit = getattr(sample, "binding_x_unit", None)
+    if unit is not None:
+        intent = replace(intent, x_unit=unit)
     tag = (
         f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_CURSOR_PIN_TEXT"]};">P{intent.ordinal}</span>'
         f'<span style="color:{_plot_readout_sep()};">  &nbsp;│&nbsp;  </span>'
@@ -1104,6 +1114,8 @@ def pin_primary_html(intent) -> str:
 
 def pin_live_primary_html(domain, mode, sample) -> str:
     unit = "s" if domain == "time" else ("Hz" if domain in {"frequency", "frf"} else "")
+    if domain == "channel":
+        unit = getattr(sample, "binding_x_unit", None) or ""
     if mode == "single":
         return pin_format_coord_html(domain, getattr(sample, "x", None), unit)
     return pin_format_dual_html(

@@ -751,3 +751,42 @@ def test_hidden_record_only_binding_is_skipped_without_issue_or_claim():
         ["hide-me", "gone", "hide-me"],
         [hidden, channel],
     ) == ["hide-me"]
+
+
+def test_binding_axes_share_the_exact_record_read_and_exclude_failed_rows():
+    x = np.arange(8.)
+    y = x * 2
+    reads = []
+
+    class Store:
+        def get(self, index):
+            reads.append(index)
+            return {1: SimpleNamespace(unit="KN", values=x), 2: y}.get(index)
+
+    source = _owner(records=Store())
+    result = bound_time_plot_rows(
+        [_record_binding(), _record_binding(x_index=4), _record_binding(binding_id="hidden")],
+        {"f1": source}, hidden_binding_ids={"hidden"},
+    )
+    assert reads == [1, 2, 4]
+    assert result.rows[0][2] is x
+    assert result.rows[0][3] is y
+    axis, = result.binding_axes
+    assert axis.ref == _record_binding().x_ref
+    assert axis.unit == "KN" and not axis.is_time
+
+
+def test_binding_x_uses_the_x_owner_not_the_y_legend():
+    from dataclasses import replace
+
+    binding = replace(
+        _record_binding(), x_ref=TimeDataRef("channel", "other", channel="ChanX"),
+    )
+    owner = _owner()
+    owner.channel_units = {"ChanX": "bar"}
+    result = bound_time_plot_rows(
+        [binding], {"f1": _owner(records={2: np.arange(8.)}), "other": owner},
+    )
+    axis, = result.binding_axes
+    assert axis.ref == binding.x_ref
+    assert axis.unit == "bar" and not axis.is_time
