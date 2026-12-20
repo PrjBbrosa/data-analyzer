@@ -7,7 +7,8 @@ or guess a sampling rate.
 
 Levels, in order:
 
-1. ``identity`` — the saved ``source_group`` equals one loaded group id.
+1. ``identity`` — the saved ``source_group`` equals one loaded group id
+   and the original signal names do not contradict that pairing.
 2. ``evidence`` — among what is left, the saved loader channel names (and,
    only as a tie-break, a file-measured sampling rate) produce exactly one
    one-to-one assignment.
@@ -124,7 +125,7 @@ def match_project_sources(
             candidate for candidate in by_identity.get(identity, ())
             if candidate.key not in used
         ]
-        if len(options) != 1:
+        if len(options) != 1 or _split_channels_conflict(ref, options[0]):
             continue
         assigned[ref.key] = (options[0].key, LEVEL_IDENTITY)
         used.add(options[0].key)
@@ -141,12 +142,7 @@ def match_project_sources(
     left_candidates = [candidate for candidate in candidates if candidate.key not in used]
     if len(left_refs) == 1 and len(left_candidates) == 1:
         ref, candidate = left_refs[0], left_candidates[0]
-        conflict = (
-            _split_identity(ref.group_id)
-            and _split_identity(candidate.group_id)
-            and ref.loader_channels
-            and ref.loader_channels.isdisjoint(candidate.channels)
-        )
+        conflict = _split_channels_conflict(ref, candidate)
         assigned[ref.key] = (candidate.key, LEVEL_UNVERIFIED if conflict else LEVEL_SOLE)
         left_refs = []
         left_candidates = []
@@ -167,6 +163,16 @@ def _split_identity(value) -> str:
     if not text or text == "root":
         return ""
     return text
+
+
+def _split_channels_conflict(ref: SourceRefFact, candidate: SourceCandidateFact) -> bool:
+    # A re-export can preserve a group's sampling grid but replace every signal.
+    return bool(
+        _split_identity(ref.group_id)
+        and _split_identity(candidate.group_id)
+        and ref.loader_channels
+        and ref.loader_channels.isdisjoint(candidate.channels)
+    )
 
 
 def _rates_agree(saved, measured) -> bool:
