@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 import pyqtgraph as pg
 
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from .fft_legend import FftLegend
 from .theme_refresh import (
     recolor_axis_frame, recolor_curve, recolor_frequency_cursors, recolor_lines,
 )
@@ -436,7 +437,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # anchor. Keeping both native + custom grids stacks lines and desyncs
         # labels after a Y pan (lesson: overlay_graticule_wheel_contract).
         show_major_grid_left_bottom_only(self._plot_time, x=True, y=False, alpha=0.25)
-        self._plot_amp.addLegend(offset=(8, 8))
+        self._plot_amp.legend = FftLegend(self._plot_amp)
         # Open up the gap between the two stacked plots so the draggable divider
         # line sits in clear whitespace instead of merging with the plot frames.
         try:
@@ -2337,7 +2338,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             # 'label' -- fall back to 'label' for entries that never went
             # through the per-entry resolver (single/exact-reference axis,
             # or a legacy hand-built entry).
-            curve = self._plot_amp.plot(
+            curve = pg.PlotDataItem(
                 freq, amp, pen=pen, name=e.get('legend_label', e['label']),
                 # Build provisionally AA-off.  Once every overlay curve is
                 # present, the spectrum's combined point budget decides
@@ -2345,6 +2346,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 antialias=False)
             curve.setOpacity(1.0)
             curve._spectrum_entry = e
+            # The legend needs the original source metadata when addItem runs.
+            self._plot_amp.addItem(curve)
             curve._source_color = e.get('color') or FFT_CURVE_FALLBACK_COLOR
             remember_stored_color(curve, curve._source_color)
             curve._appearance_key = self._appearance_key_for_entry(e)
@@ -2408,6 +2411,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._cancel_presentation_paint_ack()
         self.clear_empty_hint()
         if clear_spectrum:
+            self._plot_amp.legend.reset()
             self._invalidate_spectrum_display_generation()
             for c in self._amp_curves:
                 self._plot_amp.removeItem(c)
@@ -2578,6 +2582,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         from ._shared import notify_history_reset
 
         notify_history_reset(self)
+        self._plot_amp.legend.reset()
         self._note_presentation_content_invalidated()
         self._invalidate_spectrum_display_generation()
         self._stop_aa_idle_timer()
@@ -5447,6 +5452,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         except RuntimeError:
             viewport = None
         if obj is viewport and event is not None:
+            if self._plot_amp.legend.handle_event(self._glw, event):
+                return True
             if event.type() == QEvent.MouseButtonPress:
                 self._manual_amp_viewport = self.capture_xy_viewport()
                 self._manual_time_xlim = self.get_time_preview_xlim()
@@ -5613,7 +5620,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             self._activate_graphics_layout()
             self._glw.viewport().repaint()
             self._enable_idle_quality()
-        base = self._glw.grab()
+        with self._plot_amp.legend.capture():
+            base = self._glw.grab()
         if base.isNull() or base.width() <= 0 or base.height() <= 0:
             fallback = QPixmap(1, 1)
             fallback.fill(Qt.transparent)

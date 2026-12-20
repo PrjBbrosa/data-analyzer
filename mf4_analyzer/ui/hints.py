@@ -765,6 +765,14 @@ _HINTS = (
         dwell_ms=8000,
     ),
     Hint(
+        id="fft.legend_pin",
+        text="点图钉松开图例，拖动后再点固定",
+        surface="context",
+        modes=frozenset({"fft"}),
+        chart_kinds=frozenset({"fft"}),
+        priority=60,
+    ),
+    Hint(
         id="fft.frequency_cursor",
         text="频谱游标：数值/完整，窄时+N，放大恢复",
         surface="context",
