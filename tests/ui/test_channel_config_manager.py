@@ -1,7 +1,7 @@
 import pytest
 
-from PyQt5.QtCore import QPoint, QRect, Qt
-from PyQt5.QtGui import QColor
+from PyQt5.QtCore import QEvent, QPoint, QRect, Qt
+from PyQt5.QtGui import QColor, QKeyEvent
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -628,6 +628,58 @@ def test_dangerous_confirmation_escape_and_return_are_safe(qapp, qtbot):
         assert len(save_spy) == 0
 
     dialog._confirm_discard_changes = lambda: True
+
+
+@pytest.mark.parametrize("key", [Qt.Key_Delete, Qt.Key_Backspace])
+@pytest.mark.parametrize("target", ["table", "check", "remove"])
+def test_holding_remove_only_changes_one_draft_row(qapp, qtbot, key, target):
+    original = _config("drive", "动力分析", ("A", "B", "C", "D"), {"A": "V", "C": "A"})
+    dialog = _dialog(qtbot, [original], "drive")
+    qtbot.waitExposed(dialog)
+    table = dialog.channel_table
+    table.setCurrentCell(0, 1)
+    focus = {
+        "table": table,
+        "check": table.cellWidget(0, 0).findChild(QCheckBox),
+        "remove": table.cellWidget(0, 4).findChild(QPushButton),
+    }[target]
+    focus.setFocus(Qt.TabFocusReason)
+    qapp.processEvents()
+    assert qapp.focusWidget() is focus
+    # A key already held when focus arrives must not remove this row either.
+    qapp.sendEvent(focus, QKeyEvent(QEvent.KeyPress, key, Qt.NoModifier, "", True))
+    assert dialog.drafts[0] == original
+    for repeat in (False, True, True):
+        # Rebuilding the rows can move focus to the next row or clear it.
+        qapp.sendEvent(qapp.focusWidget() or dialog, QKeyEvent(
+            QEvent.KeyPress, key, Qt.NoModifier, "", repeat,
+        ))
+        qapp.processEvents()
+    qapp.sendEvent(qapp.focusWidget() or dialog, QKeyEvent(QEvent.KeyRelease, key, Qt.NoModifier))
+    assert dialog.drafts[0].channel_names == ("B", "C", "D")
+    dialog.toast_action.click()
+    assert dialog.drafts[0] == original
+    assert table.item(0, 1).text() == "A"
+    assert table.item(0, 2).text() == "V"
+    table.setCurrentCell(0, 1)
+    table.setFocus()
+    qtbot.keyClick(table, key)
+    assert dialog.drafts[0].channel_names == ("B", "C", "D")
+
+
+def test_channel_search_allows_repeated_backspace(qapp, qtbot):
+    original = _config("drive", "动力分析", ("A", "B"))
+    dialog = _dialog(qtbot, [original], "drive")
+    qtbot.waitExposed(dialog)
+    search = dialog.channel_search
+    search.setFocus()
+    search.setText("ABCD")
+    for repeat in (False, True, True):
+        qapp.sendEvent(search, QKeyEvent(
+            QEvent.KeyPress, Qt.Key_Backspace, Qt.NoModifier, "", repeat,
+        ))
+    assert search.text() == "A"
+    assert dialog.drafts[0] == original
 
 
 def test_channel_table_space_and_delete_modify_draft_only(qapp, qtbot):

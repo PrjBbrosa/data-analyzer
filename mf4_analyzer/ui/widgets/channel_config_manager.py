@@ -1013,6 +1013,10 @@ class ChannelConfigManagerDialog(QDialog):
             event.accept()
             return True
         if key in (Qt.Key_Delete, Qt.Key_Backspace):
+            # Removing a row can move focus to the next channel while held.
+            if event.isAutoRepeat():
+                event.accept()
+                return True
             if not channel:
                 return False
             self._remove_channels((channel,))
@@ -1171,6 +1175,7 @@ class ChannelConfigManagerDialog(QDialog):
                 )
             )
             self._flash("已撤销通道移除", None)
+            self._rebuild_all()
 
         self._flash(f"已从“{config.name}”移除 {removed} 个通道", undo)
         self._rebuild_all()

@@ -128,6 +128,8 @@ class CommandCoordinator(QObject):
                 if seqs:
                     action.setShortcuts(seqs)
                     action.setShortcutContext(Qt.WindowShortcut)
+            if command_id == CommandId.SAVE_PROJECT:
+                action.setAutoRepeat(False)
             if command_id in (CommandId.UNDO, CommandId.REDO, CommandId.QUIT):
                 action.setEnabled(False)
             if command_id == CommandId.QUIT:

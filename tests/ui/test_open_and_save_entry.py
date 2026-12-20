@@ -1,6 +1,8 @@
 from tests._helpers.import_tasks import wait_for_imports
 # tests/ui/test_open_and_save_entry.py
 import csv
+from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtGui import QKeyEvent
 from PyQt5.QtWidgets import QFileDialog, QMenuBar, QMessageBox, QWidget
 
 
@@ -162,6 +164,35 @@ def test_save_via_dialog_overwrites_known_path(qtbot, qapp, tmp_path, monkeypatc
     mw.save_project_via_dialog()
     assert called["n"] == 0          # no Save-As prompt; overwrote known path
     assert proj.exists()
+
+
+def test_holding_save_writes_once_per_press(qtbot, qapp, tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    source = tmp_path / "a.csv"
+    _csv(source)
+    project = tmp_path / "bound.tlproj"
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window._load_one(str(source))
+    wait_for_imports(window)
+    window.save_project(project)
+    window.show()
+    qtbot.waitExposed(window)
+    window.activateWindow()
+    qapp.processEvents()
+    save = Mock(wraps=window.save_project)
+    monkeypatch.setattr(window, "save_project", save)
+
+    for repeat in (False, True, True):
+        qapp.sendEvent(window, QKeyEvent(
+            QEvent.KeyPress, Qt.Key_S, Qt.ControlModifier, "s", repeat,
+        ))
+    qapp.sendEvent(window, QKeyEvent(QEvent.KeyRelease, Qt.Key_S, Qt.ControlModifier))
+    save.assert_called_once_with(project)
+    qtbot.keyClick(window, Qt.Key_S, Qt.ControlModifier)
+    assert save.call_count == 2
 
 
 def test_open_project_sets_project_path(qtbot, qapp, tmp_path):
