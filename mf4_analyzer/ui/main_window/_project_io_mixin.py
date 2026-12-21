@@ -2161,6 +2161,7 @@ class ProjectIOMixin:
             return
         affected = self._time_view_ids_using_fids(old)
         time_panes = self._prepare_time_panes_for_close(old)
+        self._remove_files_from_all_analysis_views(old)
         for fid in old:
             self._close(fid, force=True, notify=False)
         self._present_after_sources_closed()
@@ -2411,7 +2412,6 @@ class ProjectIOMixin:
         # (previously two separate calls; now one, semantically equivalent).
         self._invalidate_all_analysis_caches_for_fid(fid)
         self._remove_file_from_all_time_views(fid)
-        self._remove_file_from_all_analysis_views(fid)
         self._drop_pinned_cursor_identities(fids=(fid,))
         del self.files[fid]
         self.navigator_order.remove_fid(fid)
@@ -2830,6 +2830,9 @@ class ProjectIOMixin:
             self._time_view_ids_using_fids((fid,)) if notify else ()
         )
         time_panes = self._prepare_time_panes_for_close((fid,)) if notify else ()
+        if notify:
+            # Group and DBC callers detach the complete set before this loop.
+            self._remove_file_from_all_analysis_views(fid)
         name = self._purge_closed_source(fid)
         if name is None:
             return
@@ -3830,9 +3833,9 @@ class ProjectIOMixin:
             cache.clear()
         for section in list(self.analysis_caches):
             self._clear_analysis_section_pins(section)
+        self._remove_files_from_all_analysis_views(self.files)
         for fid in list(self.files.keys()):
             self._remove_file_from_all_time_views(fid)
-            self._remove_file_from_all_analysis_views(fid)
             self._drop_pinned_cursor_identities(fids=(fid,))
             del self.files[fid]
             self.navigator_order.remove_fid(fid)

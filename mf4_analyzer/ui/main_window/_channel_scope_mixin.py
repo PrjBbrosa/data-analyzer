@@ -619,12 +619,18 @@ class ChannelScopeMixin:
             self._filter_time_view_state_for_removed_channels(state, removed)
 
     def _remove_file_from_all_analysis_views(self, fid):
+        self._remove_files_from_all_analysis_views((fid,))
+
+    def _remove_files_from_all_analysis_views(self, fids):
+        """Revoke a whole close group once, even in a multi-source pane."""
         from .analysis_source_scope import detach_analysis_files
 
-        removed = (str(fid),)
-        for manager in self.analysis_managers.values():
+        removed = tuple(fids)
+        for section, manager in self.analysis_managers.items():
             for state in manager.views:
-                detach_analysis_files(state, removed)
+                impact = detach_analysis_files(state, removed)
+                if impact.revoked_panes:
+                    self._retire_closed_analysis_panes(section, state, impact)
 
     def _remove_channels_from_all_analysis_views(self, fid, channels):
         removed = {

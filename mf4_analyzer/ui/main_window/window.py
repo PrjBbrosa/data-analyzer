@@ -3462,6 +3462,8 @@ class MainWindow(
             self._time_view_ids_using_fids(ordered) if group_close else ()
         )
         time_panes = self._prepare_time_panes_for_close(ordered) if group_close else ()
+        if group_close:
+            self._remove_files_from_all_analysis_views(ordered)
         closed = []
         for fid in ordered:
             if fid in self.files:

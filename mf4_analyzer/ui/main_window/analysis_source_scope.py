@@ -33,6 +33,8 @@ class DetachImpact:
     removed_fids: list[str] = field(default_factory=list)
     cleared_roles: list[tuple[int, str, str | None]] = field(default_factory=list)
     # (pane_idx, role, channel-or-None)
+    # An accepted picture can still reference a file the draft no longer uses.
+    revoked_panes: list[int] = field(default_factory=list)
 
 
 def analysis_scope_fids(
@@ -312,6 +314,7 @@ def detach_analysis_files(
                 or before_signal_sources != (tuple(pane.sources), pane.rpm_source)):
             # Detaching a source revokes both the displayed request and any
             # in-flight result. Draft roles may already differ from the picture.
+            impact.revoked_panes.append(pane_idx)
             mark_pending(pane)
             pane.result_binding = None
             pane.xlim = pane.ylim = None

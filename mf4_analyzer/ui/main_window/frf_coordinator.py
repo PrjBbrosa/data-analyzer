@@ -408,7 +408,7 @@ class FrfCoordinator(QObject):
             )
             self._supersede_group(pane_token)
 
-    def invalidate_pane(self, view_id: str, pane_idx: int) -> None:
+    def invalidate_pane(self, view_id: str, pane_idx: int, *, forget_group=False) -> None:
         """Suppress pending work for one persisted pane only.
 
         The shared service owns a section-wide FIFO, so pane-local edits must
@@ -422,6 +422,10 @@ class FrfCoordinator(QObject):
         )
         self._pane_generations[token] = self._pane_generations.get(token, 0) + 1
         self._supersede_group(token)
+        if forget_group:
+            # Unlike a draft edit, closing a source also retires the last
+            # completed group's Inspector rows, including failed pairs.
+            self._groups.pop(token, None)
 
     def invalidate_all(self) -> None:
         """Clear cached results and make every pending completion stale."""

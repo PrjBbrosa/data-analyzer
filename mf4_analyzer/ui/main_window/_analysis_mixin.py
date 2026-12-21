@@ -4419,6 +4419,46 @@ class AnalysisMixin:
         if coordinator is not None:
             coordinator.forget(section, view_id)
 
+    def _retire_closed_analysis_panes(self, section, state, impact):
+        """Clear revoked pictures in place, including split and peer canvases."""
+        from ..analysis_view_bridge import capture_overlay_from_canvas
+        from ..view_overlay_state import remap_remarks
+
+        page = self.chart_stack.peek_analysis_page(section)
+        surviving = {fid: fid for fid in self.files if fid not in impact.removed_fids}
+        linked_map = bool(surviving and section in {"fft_time", "order"} and (
+            (len(state.panes) > 1 and state.compare.get("x_linked", True))
+            or self._comparison_axis_groups(section)
+        ))
+        for idx in impact.revoked_panes:
+            if section == "frf":
+                self._frf_coordinator.invalidate_pane(state.view_id, idx, forget_group=True)
+            self._replace_analysis_pane_pins(section, state.view_id, idx, ())
+            pane = state.panes[idx]
+            # A deferred page has no pixels and must stay unmaterialized.
+            canvas = (self._canvas_for_view_pane(section, state, idx)
+                      if page is not None and page.is_ready() else None)
+            if canvas is not None:
+                capture_overlay_from_canvas(canvas, pane, self.chart_stack)
+            pane.remarks = remap_remarks(pane.remarks, surviving)
+            if not pane.sources and not pane.input_source:
+                pane.cursor_placement = None
+            if canvas is None:
+                continue
+            if section == "frf":
+                # Also revoke the deferred multi-output draw.
+                self._render_bound_frf_pane(state, idx, canvas)
+            else:
+                self._clear_analysis_canvas(canvas, preserve_range=linked_map)
+                self._rebind_pane_overlay(canvas, pane)
+                if pane.sources:
+                    self._show_analysis_empty_hint(canvas)
+        if (self.chart_stack.current_mode() == section
+                and self._analysis_state_for_dispatch(section) is state
+                and self._dispatch_focus_index(section, state) in impact.revoked_panes):
+            self._sync_section_effective_facts(section, state)
+        self._ultraview.invalidate_view_previews(section, (state.view_id,))
+
     def _clear_analysis_section_pins(self, section):
         self._analysis_pins.clear_section(section)
         coordinator = self._heatmap_color_coordinator(section)
@@ -4571,7 +4611,7 @@ class AnalysisMixin:
     def _show_analysis_empty_hint(self, canvas):
         canvas.show_empty_hint("点击『计算』生成")
 
-    def _clear_analysis_canvas(self, canvas):
+    def _clear_analysis_canvas(self, canvas, *, preserve_range=False):
         context = getattr(self, "_analysis_context", None)
         coordinator = getattr(context, "heatmap_color", None)
         if coordinator is not None:
@@ -4580,16 +4620,12 @@ class AnalysisMixin:
         if book is not None:
             book.forget_canvas(canvas)
         self._clear_heatmap_picture_token(canvas)
-        if hasattr(canvas, 'full_reset'):
-            try:
-                canvas.full_reset()
-            except Exception:
-                pass
+        if preserve_range:
+            canvas.full_reset(preserve_range=True)
+        elif hasattr(canvas, 'full_reset'):
+            canvas.full_reset()
         if hasattr(canvas, 'clear_empty_hint'):
-            try:
-                canvas.clear_empty_hint()
-            except Exception:
-                pass
+            canvas.clear_empty_hint()
 
     # -- dB reference defaults (Task 5): facts adapter + Auto propagation --
     # Spec: docs/analyzer/specs/2026-07-12-db-reference-defaults-and-labeling-spec.md §8.

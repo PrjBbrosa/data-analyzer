@@ -1478,7 +1478,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             markup_revision=self.capture_markup_revision(),
         )
 
-    def full_reset(self) -> None:
+    def full_reset(self, *, preserve_range: bool = False) -> None:
         """Clear the heatmap, colorbar, remarks and result state.
 
         File-close contract:         ``ChartStack.full_reset_all``
@@ -1554,7 +1554,10 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         # File-close empty state: restore the fixed non-negative default range
         # (same constants as __init__) so the blank map never shows negative
         # time/freq/order ticks after the data is cleared.
-        self._apply_empty_state_range()
+        # A linked pane shares its ViewBox ranges with the surviving map.
+        # Writing the empty defaults here would zoom that result as well.
+        if not preserve_range:
+            self._apply_empty_state_range()
         self.layout_geometry_changed.emit()
 
     def set_default_axis_labels(self, *, x_label: str | None = None,

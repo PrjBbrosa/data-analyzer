@@ -358,6 +358,10 @@ class UltraViewCoordinator(QObject):
 
     def _invalidate_previews_for_time_views(self, view_ids) -> None:
         """Expire Time View previews without deleting the View or Board ref."""
+        self.invalidate_view_previews("time", view_ids)
+
+    def invalidate_view_previews(self, section, view_ids) -> None:
+        """Retire captures of a closed source but keep the Board references."""
         if self._inactive():
             return
         seen = set()
@@ -366,7 +370,7 @@ class UltraViewCoordinator(QObject):
             if not view_id or view_id in seen:
                 continue
             seen.add(view_id)
-            ref = UltraViewRef("time", view_id)
+            ref = UltraViewRef(section, view_id)
             self._capture.invalidate_preview(ref)
             self._push_preview(ref, usable=False)
 
