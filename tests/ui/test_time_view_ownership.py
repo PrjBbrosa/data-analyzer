@@ -153,6 +153,58 @@ def test_partial_close_transfers_focus_to_fresh_slot(window, tmp_path):
     assert new.checked == expected
 
 
+@pytest.mark.parametrize("focus", [0, 1])
+@pytest.mark.parametrize("remove", ["unrelated", "checked", "group"])
+def test_close_preserves_each_unaffected_time_picture(
+    qapp, qtbot, tmp_path, monkeypatch, focus, remove,
+):
+    import numpy as np
+    import pandas as pd
+
+    for i, rate in enumerate((100, 200, 400)):
+        path = tmp_path / f"source{i}.csv"
+        t = np.arange(1000) / rate
+        pd.DataFrame({"time": t, "speed": np.sin(10 * np.pi * t)}).to_csv(path, index=False)
+        if i == 0:
+            w = _make_loaded_window(qtbot, qapp, str(path))
+        else:
+            w._load_one(str(path))
+            wait_for_imports(w)
+    a, b, c = w.files
+    m = w.view_manager
+    m.new_view(activate=False)
+    for idx, fid in enumerate((a, b)):
+        view = m.get(idx)
+        view.attached_file_ids = [fid, c]
+        view.checked = [(fid, "speed")]
+    w._apply_active_view(0)
+    m.set_split(1)
+    if focus:
+        w.chart_stack.set_focused_card(w.chart_stack._secondary_card)
+    qapp.processEvents()
+    left, right = w.canvas_time, w.chart_stack.secondary_canvas()
+    assert left.get_visible_xlim() == pytest.approx((0., 9.99))
+    assert right.get_visible_xlim() == pytest.approx((0., 4.995))
+    left.set_xlim(0.2, 0.6)
+    qapp.processEvents()
+    revisions = [can.cursor_data_revision() for can in (left, right)]
+    closed = {"unrelated": [c], "checked": [b], "group": [b, c]}[remove]
+    monkeypatch.setattr(w, "_confirm_global_file_close", lambda *a, **k: True)
+    w.navigator.file_group_close_requested.emit(closed)
+    qapp.processEvents()
+    assert set(w.files) == {a, b, c} - set(closed)
+    assert w._focused_view_idx == focus
+    assert _checked_pairs(w) == m.get(focus).checked
+    assert left.has_plotted_result() and left.cursor_data_revision() == revisions[0]
+    assert left.get_visible_xlim() == pytest.approx((0.2, 0.6))
+    if b in closed:
+        assert not right.has_plotted_result()
+        assert not m.get(1).checked
+    else:
+        assert right.has_plotted_result() and right.cursor_data_revision() == revisions[1]
+        assert right.get_visible_xlim() == pytest.approx((0., 4.995))
+
+
 @pytest.mark.parametrize("action", ["wwt_reuse", "open_project"])
 def test_replacement_immediately_accepts_checks(window, action, tmp_path):
     w = window
@@ -230,3 +282,27 @@ def test_analysis_visibility_rejected_without_dirtying_project(window):
     w._on_time_channel_visibility_changed(*state.checked[0], False)
     assert state.to_dict() == before
     assert w._project_dirty.revision == revision
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_close_one_of_two_plotted_sources_keeps_zoom(window, qapp, tmp_path, hidden):
+    w = window
+    w._load_one(_csv(tmp_path / "second.csv"))
+    wait_for_imports(w)
+    a, b = w.files
+    state = w.view_manager.get(0)
+    state.attached_file_ids = [a, b]
+    state.checked = [(a, "sig"), (b, "sig")]
+    w._apply_active_view(0)
+    w.canvas_time.set_xlim(0.2, 0.5)
+    qapp.processEvents()
+    if hidden:
+        w._on_mode_changed("fft")
+        qapp.processEvents()
+    w._close(b, force=True)
+    if hidden:
+        w._on_mode_changed("time")
+    qapp.processEvents()
+    assert state.checked == _checked_pairs(w) == [(a, "sig")]
+    assert w.canvas_time.has_plotted_result()
+    assert w.canvas_time.get_visible_xlim() == pytest.approx((0.2, 0.5))

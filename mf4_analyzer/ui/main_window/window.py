@@ -2551,6 +2551,14 @@ class MainWindow(
             self._restore_split_time_pictures(gate)
             return
         gate.split_pictures.clear()
+        if ((target.checked or target.curve_bindings)
+                and not self.canvas_time.has_plotted_result()):
+            # A partial close can retire the hidden picture. Its empty canvas
+            # has no camera to preserve. Restore the surviving View's ranges.
+            self._render_view_to_canvas(
+                resolved[0], self.canvas_time, update_primary_ui=True,
+            )
+            return
         # An empty selection retains the existing Time presentation and camera.
         # Checkbox changes already clear/redraw through _ch_changed.
         if self.navigator.get_checked_channels():
@@ -3453,6 +3461,7 @@ class MainWindow(
         affected = (
             self._time_view_ids_using_fids(ordered) if group_close else ()
         )
+        time_panes = self._prepare_time_panes_for_close(ordered) if group_close else ()
         closed = []
         for fid in ordered:
             if fid in self.files:
@@ -3460,7 +3469,7 @@ class MainWindow(
                 closed.append(fid)
         if group_close and closed:
             self._present_after_sources_closed()
-            self._reset_plot_state(scope='file')
+            self._reset_plot_state(scope='file', time_panes=time_panes)
             self._invalidate_ultraview_previews_for_time_views(affected)
             self.statusBar.showMessage(
                 f"已关闭 {len(closed)} 个来源 | 剩余 {len(self.files)} 文件"
@@ -3918,54 +3927,28 @@ class MainWindow(
         if callable(refresh):
             refresh()
 
-    def _reset_plot_state(self, scope='file'):
-        """Clear plots without losing surviving analysis annotations on save."""
-        self._time_render.split_pictures.clear()
-        overlays = []
-        if scope == "file" and self.files:
-            from ..view_overlay_state import remap_remarks
+    def _reset_plot_state(self, scope='file', *, time_panes=()):
+        """Only a session reset retires every picture and shared readout."""
+        if scope == 'file' and self.files:
+            # Analysis sources are detached per pane. Leave the surviving
+            # bindings, annotations and pictures on their existing canvases.
+            self._validate_custom_xaxis_source()
+            if self.inspector.top.xaxis_mode() == 'channel':
+                self._refresh_xaxis_candidates()
+            if self.chart_stack.current_mode() == "time":
+                self._update_time_source_range_limits()
+            self._refresh_time_panes_after_close(time_panes)
+            return
 
-            # full_reset_all clears the primary canvases, including their live
-            # intent. Save later reads even hidden pages from these canvases.
-            surviving = {fid: fid for fid in self.files}
-            for section, manager in self.analysis_managers.items():
-                canvas = self.chart_stack.peek_analysis_canvas(section)
-                if canvas is None:
-                    continue
-                pane = manager.get(manager.active).panes[0]
-                remarks = remap_remarks(canvas.snapshot_remarks(), surviving)
-                placement = None
-                if ((section == "fft" and pane.sources) or
-                        (section == "frf" and pane.input_source and pane.output_sources)):
-                    placement = canvas.snapshot_cursor_placement()
-                overlays.append((canvas, remarks, placement))
+        self._time_render.split_pictures.clear()
         self.chart_stack.full_reset_all()
-        for canvas, remarks, placement in overlays:
-            if remarks:
-                canvas.restore_remarks(remarks)
-            if placement is not None:
-                canvas.restore_cursor_placement(placement)
         self.chart_stack.clear_cursor_pill()
-        # Stats strip
         self.chart_stack.stats_strip.update_stats({})
-        # Chart-card cursor mode → back to 'off' default (spec §8)
         self.chart_stack.set_cursor_mode('off')
         self._refresh_channel_dependent_controls()
-        if not self.files:
-            self.inspector.top.set_range_limits(0, 0)
-            self.inspector.top.spin_start.setValue(0)
-            self.inspector.top.spin_end.setValue(0)
-        else:
-            min_t, max_t = self._time_data_extent()
-            self.inspector.top.set_range_limits(min(0, min_t), max(0, max_t))
-            mode = self.chart_stack.current_mode()
-            if mode not in getattr(self, "analysis_managers", {}):
-                lo, hi = self.inspector.top.range_values()
-                if hi > max_t:
-                    self.inspector.top.spin_end.setValue(max_t)
-                if lo > max_t:
-                    self.inspector.top.spin_start.setValue(0)
-        # Re-plot remaining channels (or clear if empty)
+        self.inspector.top.set_range_limits(0, 0)
+        self.inspector.top.spin_start.setValue(0)
+        self.inspector.top.spin_end.setValue(0)
         self.plot_time()
 
     def _analysis_section_label(self, section):

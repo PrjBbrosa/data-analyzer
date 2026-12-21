@@ -804,3 +804,42 @@ def test_repeated_placeholder_cycles_do_not_accumulate_rows(
         assert canvas._glw.ci.layout.count() == 0
         assert _stale_colored_pixels(canvas) == 0
     assert canvas._layout_recovery_count == 0
+
+
+def test_close_exact_x_source_preserves_signal_filter_and_pin(qtbot, tmp_path, qapp):
+    from mf4_analyzer.ui.time_xaxis import EXACT_SOURCE
+
+    win, a, b = _load_two(qtbot, tmp_path)
+    state = win.view_manager.get(0)
+    state.attached_file_ids = [a, b]
+    state.checked = [(a, "sig")]
+    state.axis_opts["x_axis"] = CustomXAxisSpec(
+        mode=CHANNEL_MODE, resolver=EXACT_SOURCE, source_fid=b,
+        channel="rpm", label="rpm",
+    ).to_axis_opts()
+    state.time_filter["enabled"] = True
+    state.time_filter["spec"]["cutoff"] = 8.
+    win._apply_active_view(0)
+    qapp.processEvents()
+    assert win._custom_xaxis.spec.source_fid == b
+    pins = _pinned(a)
+    win.chart_stack.set_pinned_cursors_for_canvas(win.canvas_time, pins)
+    state.pinned_cursors = pins
+    win._close(b, force=True)
+    qapp.processEvents()
+    assert win._custom_xaxis.spec.mode == TIME_MODE
+    assert win.canvas_time.has_plotted_result()
+    assert state.checked == [(a, "sig")]
+    assert win.inspector.filter_panel.is_enabled()
+    assert state.time_filter["spec"]["cutoff"] == 8.
+    assert win.chart_stack.pinned_cursors_for_canvas(win.canvas_time).records == pins.records
+    project = tmp_path / "filtered.tlproj"
+    assert win.save_project(project)
+    win.open_project(project)
+    wait_for_imports(win)
+    new_a, = win.files
+    restored = win.view_manager.get(0)
+    assert restored.checked == [(new_a, "sig")]
+    assert restored.time_filter["enabled"]
+    assert restored.time_filter["spec"]["cutoff"] == 8.
+    assert restored.pinned_cursors.records[0].bindings[0].fid == new_a

@@ -577,6 +577,50 @@ class ViewMixin:
             return
         self._view_bridge.capture_canvas_ranges_into(self.view_manager.get(idx), canvas)
 
+    def _prepare_time_panes_for_close(self, fids):
+        """Resolve plotted dependencies before removal prunes the View records."""
+        from .analysis_source_scope import collect_source_uses
+
+        targets = []
+        for canvas in (self.canvas_time, self.chart_stack.secondary_canvas()):
+            idx = self._view_index_for_canvas(canvas)
+            if idx is None:
+                continue
+            state = self.view_manager.get(idx)
+            affected = [
+                fid for fid in fids
+                if any(use.role != "attachment"
+                       for use in collect_source_uses(fid, time_views=(state,)))
+            ]
+            if not affected:
+                continue
+            # Both invalidators also drop cursor geometry. Leave an unrelated
+            # picture and its readouts untouched, including on the second card.
+            for fid in affected:
+                canvas.invalidate_envelope_cache("file closed", data_id=fid)
+            canvas.invalidate_monotonicity_cache()
+            targets.append((canvas, state))
+        return targets
+
+    def _refresh_time_panes_after_close(self, targets):
+        """A hidden Time pane cannot borrow the active analysis navigator."""
+        for canvas, previous in targets:
+            idx = self._view_index_for_canvas(canvas)
+            if idx is None:
+                continue
+            state = self.view_manager.get(idx)
+            if state is not previous and (state.checked or state.curve_bindings):
+                # A different live picture may already own this slot.
+                continue
+            self._last_time_render_context_by_canvas.pop(id(canvas), None)
+            if self.chart_stack.current_mode() != "time":
+                canvas.full_reset()
+                self._set_time_plot_diagnostics(canvas)
+                continue
+            self._render_view_to_canvas(
+                idx, canvas, update_primary_ui=(idx == self._focused_view_idx),
+            )
+
     def _capture_time_view(self, canvas, *, controls=True, ranges=False, into=None):
         """Capture only a stable time projection into its owner or a copy.
 

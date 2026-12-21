@@ -2160,10 +2160,11 @@ class ProjectIOMixin:
         if not old:
             return
         affected = self._time_view_ids_using_fids(old)
+        time_panes = self._prepare_time_panes_for_close(old)
         for fid in old:
             self._close(fid, force=True, notify=False)
         self._present_after_sources_closed()
-        self._reset_plot_state(scope='file')
+        self._reset_plot_state(scope='file', time_panes=time_panes)
         self._invalidate_ultraview_previews_for_time_views(affected)
 
     def _candidate_blf_dbc_paths(self, path):
@@ -2404,14 +2405,6 @@ class ProjectIOMixin:
         if fid not in self.files:
             return None
         name = self.files[fid].short_name
-        # Cache invalidation site 2: drop entries for this file before
-        # we discard the FileData — capture fid so the per-data_id filter
-        # can match. Same for the monotonicity cache (custom-x source
-        # may also be this file).
-        self.canvas_time.invalidate_envelope_cache(
-            "file closed", data_id=fid
-        )
-        self.canvas_time.invalidate_monotonicity_cache(custom_xaxis_fid=fid)
         # All analysis caches (legacy LRU + per-section AnalysisResultCache)
         # must be cleared before we release the FileData. Use the unified
         # single entry point so the 'fft' and 'order' caches are also cleared
@@ -2836,12 +2829,13 @@ class ProjectIOMixin:
         affected = (
             self._time_view_ids_using_fids((fid,)) if notify else ()
         )
+        time_panes = self._prepare_time_panes_for_close((fid,)) if notify else ()
         name = self._purge_closed_source(fid)
         if name is None:
             return
         if notify:
             self._present_after_sources_closed()
-            self._reset_plot_state(scope='file')
+            self._reset_plot_state(scope='file', time_panes=time_panes)
             self._invalidate_ultraview_previews_for_time_views(affected)
             self.statusBar.showMessage(f"已关闭 | 剩余 {len(self.files)} 文件")
             self.toast(f"已关闭 {name}", "info")
