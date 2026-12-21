@@ -3294,28 +3294,23 @@ class MainWindow(
         self._on_file_activated(fid)
 
     def _on_file_activated(self, fid):
+        # Navigator also activates a fallback when its old file is removed.
+        # That transition must never be interpreted as an analysis source edit.
+        fallback = bool(self._active and self._active not in self.files)
         self._active = fid
         self._update_info()
         if fid and fid in self.files:
             fd = self.files[fid]
-            from ...io.signal_access import known_sampling_hz
-            # Only push Fs to each contextual if its signal dropdown points at
-            # the active file. A native file has no single Fs to invent when
-            # nothing is selected.
-            for ctx in (
-                self.inspector.fft_ctx,
-                self.inspector.fft_time_ctx,
-                self.inspector.order_ctx,
-            ):
-                sig_data = ctx.current_signal()
-                if sig_data is None or sig_data[0] != fid:
-                    if sig_data is None and not getattr(fd, "is_native", False) and not ctx.spin_fs.isReadOnly():
+            if not fallback and not getattr(fd, "is_native", False):
+                # Only seed empty editors. The hidden combo can be empty even
+                # when the pane has a tree selection or a saved manual rate.
+                for section in ("fft", "fft_time", "order"):
+                    ctx = self._analysis_ctx(section)
+                    if ctx.current_signal() is not None or ctx.spin_fs.isReadOnly():
+                        continue
+                    state = self._analysis_state_for_capture(section)
+                    if not any(pane.sources for pane in state.panes):
                         ctx.set_fs(fd.fs)
-                    continue
-                if not has_independent_time(fd, sig_data[1]) and not ctx.spin_fs.isReadOnly():
-                    fs = known_sampling_hz(fd, sig_data[1])
-                    if fs is not None:
-                        ctx.set_fs(fs)
             self._update_time_source_range_limits()
         self._refresh_project_session_chrome()
 
@@ -3935,12 +3930,6 @@ class MainWindow(
                     self.inspector.top.spin_end.setValue(max_t)
                 if lo > max_t:
                     self.inspector.top.spin_start.setValue(0)
-            if self._active in self.files and not getattr(
-                self.files[self._active], "is_native", False,
-            ):
-                fs = self.files[self._active].fs
-                self.inspector.fft_ctx.set_fs(fs)
-                self.inspector.order_ctx.set_fs(fs)
         # Re-plot remaining channels (or clear if empty)
         self.plot_time()
 
