@@ -3,7 +3,7 @@ import numpy as np
 import pyqtgraph as pg
 import pytest
 from PyQt5.QtCore import QPoint, QPointF, Qt
-from PyQt5.QtGui import QWheelEvent
+from PyQt5.QtGui import QFontMetricsF, QWheelEvent
 from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.ui.chart_stack import PgNavigationToolbar
@@ -2534,25 +2534,82 @@ def test_heatmap_split_divider_spans_full_canvas_width(qapp):
     c.deleteLater()
 
 
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_slice_major_ticks_are_complete_after_resize_and_zoom(qapp, qtbot, monkeypatch, section):
+    c = PgHeatmapCanvas(with_slice=True)
+    qtbot.addWidget(c)
+    c.resize(900, 620)
+    c.show()
+    if section == "order":
+        c.set_slice_direction("y")
+        c.plot_or_update_heatmap(_mat(), (0, 10), (0, 8), y_label="Order")
+    else:
+        c.plot_result(_spec_result(), amplitude_mode="amplitude_db", z_auto=True)
+    qapp.processEvents()
+    axis = c._slice_plot.getAxis("left")
+    vb = c._slice_plot.vb
+    main_range = c._plot.vb.viewRange()
+    draw = axis.drawPicture
+    tick_values = axis.tickValues
+    levels = []
+    labels = []
+
+    def record_levels(*args):
+        levels[:] = tick_values(*args)
+        return levels
+
+    def record(painter, line, ticks, text):
+        labels[:] = sorted(text, key=lambda spec: spec[0].top())
+        return draw(painter, line, ticks, text)
+
+    monkeypatch.setattr(axis, "tickValues", record_levels)
+    monkeypatch.setattr(axis, "drawPicture", record)
+    # Make room for both endpoints, but no interior label, on each platform.
+    label_height = .8 * QFontMetricsF(axis.style["tickFont"]).height()
+    two_labels = round(c._bottom_split_h - axis.height() + 2.5 * label_height + 2)
+    for height, window in [
+        (140, (0, 1)), (70, (0, 1)), (two_labels, (-0.1, 0.2)),
+        (170, (-0.47, 0.81)),
+        (270, (0.012, 0.03)), (170, (-80, -20)),
+    ]:
+        c._on_split_drag_started()
+        c._on_split_drag_delta(height - c._bottom_split_h)
+        c._on_split_drag_finished()
+        vb.setYRange(*window, padding=0)
+        c.set_tick_density(20, 20)
+        qapp.processEvents()
+        c.grab()
+        assert vb.viewRange()[1] == pytest.approx(window)
+        assert c._plot.vb.viewRange() == main_range
+        step, values = levels[0]
+        if height == two_labels:
+            assert values == pytest.approx(window)
+        else:
+            assert len(labels) >= (1 if height == 70 else 3)
+        assert [float(t) for _, _, t in reversed(labels)] == pytest.approx(values, abs=step * .01)
+        assert np.diff(values) == pytest.approx(step)
+        for (prev, _, _), (curr, _, _) in zip(labels, labels[1:]):
+            assert curr.top() >= prev.bottom() + 1
+
+
 def test_heatmap_collapse_restores_default_height(qapp):
     """Fold-then-restore ALWAYS returns the slice to its default height
     (confirmed product decision), not the last dragged height — a near-collapse
     drag floor-clamps the remembered value, so restoring it would bring the
-    slice back at half size; expand resets to the default (140) instead."""
+    slice back at half size; expand resets to the default (170) instead."""
     c = PgHeatmapCanvas(with_slice=True)
     c.resize(600, 480)
     c.show()
     qapp.processEvents()
     c._on_split_drag_started()
-    c._on_split_drag_delta(25)               # slice dragged to 165
-    assert c._bottom_split_h == pytest.approx(165)
+    c._on_split_drag_delta(25)
+    assert c._bottom_split_h == pytest.approx(195)
     c._on_collapse_changed('bottom')
     assert not c._slice_plot.isVisible()
     c._on_collapse_changed('none')
     assert c._slice_plot.isVisible()
-    # Expand restores the DEFAULT (140), NOT the last dragged 165.
-    assert c._bottom_split_h == pytest.approx(140)
-    assert c._slice_plot.maximumHeight() == 140
+    assert c._bottom_split_h == pytest.approx(170)
+    assert c._slice_plot.maximumHeight() == 170
     c.hide()
     c.deleteLater()
 
@@ -2713,17 +2770,17 @@ def test_boundary_grid_axis_passthrough_when_grid_off(qapp, monkeypatch):
 
 
 def test_heatmap_split_reset_returns_to_default(qapp):
-    """Double-click reset restores the heatmap's default slice height (140)."""
+    """Double-click reset restores the shared bottom row height."""
     c = PgHeatmapCanvas(with_slice=True)
     c.resize(600, 480)
     c.show()
     qapp.processEvents()
     c._on_split_drag_started()
     c._on_split_drag_delta(30)
-    assert c._bottom_split_h == pytest.approx(170)
+    assert c._bottom_split_h == pytest.approx(200)
     c._on_split_reset()
-    assert c._bottom_split_h == pytest.approx(140)
-    assert c._slice_plot.maximumHeight() == 140
+    assert c._bottom_split_h == pytest.approx(170)
+    assert c._slice_plot.maximumHeight() == 170
     c.hide()
     c.deleteLater()
 

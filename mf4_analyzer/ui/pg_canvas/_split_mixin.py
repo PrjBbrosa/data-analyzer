@@ -13,6 +13,8 @@ from mf4_analyzer.ui_kit.axis_metrics import pin_left_axes_to_common_width
 # can never fully starve either plot (full collapse is the triangle's job).
 _SPLIT_MIN_TOP = 90
 _SPLIT_MIN_BOTTOM = 70
+# Shared expanded height cap for the FFT preview and both heatmap slices.
+_BOTTOM_SPLIT_DEFAULT = 170.0
 # Vertical gap between the two stacked plots: wide enough for the divider line
 # to read as a separator in clear whitespace (not merged with the plot frames).
 _SPLIT_ROW_SPACING = 18

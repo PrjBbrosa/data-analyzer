@@ -21,6 +21,33 @@ from mf4_analyzer.ui.pg_canvas.heatmap_canvas import PgHeatmapCanvas
 from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
 
 
+def test_analysis_sections_share_default_divider_and_shrink_in_short_windows(qtbot, qapp):
+    from mf4_analyzer.ui.chart_stack import ChartStack
+
+    stack = ChartStack()
+    qtbot.addWidget(stack)
+    stack.resize(980, 720)
+    stack.show()
+    for height in (720, 350, 720):
+        stack.resize(980, height)
+        positions = []
+        for section in ('fft', 'fft_time', 'order'):
+            stack.set_mode(section)
+            stack.ensure_analysis_page_ready(section)
+            qapp.processEvents()
+            stack.grab()
+            qapp.processEvents()
+            canvas = stack.page_for_mode[section].pane_canvas(0)
+            bottom = canvas._split_bottom_plot()
+            positions.append(canvas._split_divider.y())
+            if height == 720:
+                assert bottom.height() == pytest.approx(170, abs=1)
+            else:
+                assert 0 < bottom.height() < 170
+                assert canvas._split_top_plot().height() >= 90
+        assert max(positions) - min(positions) <= 1
+
+
 @pytest.fixture
 def line(qapp):
     c = PgLineCanvas()

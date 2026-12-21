@@ -25,7 +25,7 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtGui import QFontMetrics
+from PyQt5.QtGui import QFontMetrics, QFontMetricsF
 from PyQt5.QtWidgets import QWidget
 
 # The pure dB/amplitude maths and the smoothed image item now live in a
@@ -56,6 +56,20 @@ from mf4_analyzer.ui.pg_canvas._shared import (
     _hide_native_auto_button,
 )
 from mf4_analyzer.ui.pg_canvas.fonts import _apply_pg_axis_font, _pg_chart_font
+
+
+def _bottom_y_division_capacity(axis, height: float) -> int:
+    """Maximum uniform divisions with both end labels inside the bottom plot."""
+    # AxisItem uses 80% of the font height for a tick's text rect.
+    # GridLabelSlackAxisItem shifts each end label inward by half a rect
+    # and requires a 2 px gap to the next label. Budget that *before*
+    # choosing the step so no individual label has to disappear.
+    font = axis.style['tickFont'] or axis.font()
+    label_height = QFontMetricsF(font).height() * 0.8
+    # With no interior tick, both ends move inward by half a label.
+    if height < 2 * label_height + 2.0:
+        return 0
+    return math.floor(height / (1.5 * label_height + 2.0))
 
 
 def _tick_counts_to_density(x_n: int, y_n: int) -> tuple:
@@ -498,7 +512,7 @@ class _FrfBottomAxisItem(_BoundaryGridAxisItem):
             [(float(value), "") for value in self._frf_minor_tick_values],
         ])
 
-def _make_analysis_plot(glw, row, col, view_box, *, frf_bottom_axis=False):
+def _make_analysis_plot(glw, row, col, view_box, *, frf_bottom_axis=False, left_axis=None):
     """Add a PlotItem whose left+bottom axes use ``_BoundaryGridAxisItem`` so the
     outermost grid line never doubles up with the neutral frame.
 
@@ -510,7 +524,7 @@ def _make_analysis_plot(glw, row, col, view_box, *, frf_bottom_axis=False):
         row=row, col=col,
         viewBox=view_box,
         axisItems={
-            'left': _BoundaryGridAxisItem(orientation='left'),
+            'left': left_axis if left_axis is not None else _BoundaryGridAxisItem(orientation='left'),
             'bottom': (
                 _FrfBottomAxisItem(orientation='bottom')
                 if frf_bottom_axis else _BoundaryGridAxisItem(orientation='bottom')

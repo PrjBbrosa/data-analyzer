@@ -97,6 +97,7 @@ from .analysis_axes import (
     _apply_axis_tick_density,
     _apply_neutral_axis_frame,
     _apply_target_bottom_ticks,
+    _bottom_y_division_capacity,
     _make_analysis_plot,
     _tick_counts_to_density,
     _visual_padded_bounds,
@@ -124,6 +125,7 @@ from .pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.view_overlay_state import normalize_cursor_placement
 from ._shared import GridLabelSlackAxisItem, show_major_grid_left_bottom_only
 from ._split_mixin import (
+    _BOTTOM_SPLIT_DEFAULT,
     _CollapsedRail,
     _SPLIT_ROW_SPACING,
     _SplitDivider,
@@ -131,7 +133,6 @@ from ._split_mixin import (
 )
 from .ticks_math import (
     _adjacent_nice_step,
-    _fmt_tick,
     _frame_to_nice,
     _nice_per_div,
     _y_grid_ticks,
@@ -268,11 +269,6 @@ _SPECTRUM_AA_SEGMENT_OFF = 8000
 _SPECTRUM_INK_AA_ON = 95_000
 _SPECTRUM_INK_AA_OFF = 145_000
 
-# Minimum vertical room per Y tick label on the short time-preview strip.
-# Inspector Y-density still *requests* up to 20 divisions, but labelling every
-# division in ~170 px stacks the text; nicestep itself is fine (e.g. 0.25) —
-# the failure mode is uncapped label count, not a broken nice-step picker.
-_TIME_PREVIEW_MIN_TICK_LABEL_PX = 16.0
 _TIME_EMPHASIS_LW = 1.9
 _TIME_DEEMPHASIS_LW = 1.35
 _TIME_DEEMPHASIS_ALPHA = 0.42
@@ -456,7 +452,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             pass
         # Bottom (time-preview) plot height when expanded. Stateful so the
         # divider drag can resize it and fold/restore can remember the size.
-        self._bottom_split_default = 170.0
+        self._bottom_split_default = _BOTTOM_SPLIT_DEFAULT
         self._bottom_split_h = self._bottom_split_default
         self._drag_start_bottom_h = self._bottom_split_h
         self._plot_time.setMaximumHeight(int(self._bottom_split_h))
@@ -2171,6 +2167,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 else:
                     targets = pairs
                 n = self._effective_time_divisions()
+                # Keep a centred zoom and a half-span pan available when
+                # the small preview can show only its two endpoints.
+                navigation_divisions = max(2, n)
                 lo, hi = y_range
                 span = hi - lo
                 if not (np.isfinite(span) and span > 0):
@@ -2186,7 +2185,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                         target_span = target_hi - target_lo
                         if not (np.isfinite(target_span) and target_span > 0):
                             continue
-                        current_per_div = target_span / n
+                        current_per_div = target_span / navigation_divisions
                         if shift:
                             next_per_div = _adjacent_nice_step(
                                 current_per_div, -1 if step > 0 else 1
@@ -2194,27 +2193,20 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                             if next_per_div is None:
                                 next_per_div = current_per_div * factor
                             anchor = target_lo + cursor_fraction * target_span
-                            next_span = n * next_per_div
+                            next_span = navigation_divisions * next_per_div
                             raw_bottom = anchor - cursor_fraction * next_span
                             bottom = round(raw_bottom / next_per_div) * next_per_div
                             top = bottom + next_span
-                            tick_per_div = next_per_div
                         else:
                             # Plain-wheel vertical pan (Windows-traditional sign).
                             bottom = target_lo - step * current_per_div
                             top = target_hi - step * current_per_div
-                            tick_per_div = current_per_div
-                        ticks = [
-                            bottom + k * tick_per_div for k in range(n + 1)
-                        ]
+                        ticks = _y_grid_ticks(bottom, top, n, log_y=target_axis.logMode)
                         target_vb.enableAutoRange(axis='y', enable=False)
                         target_vb.setYRange(bottom, top, padding=0)
                         target_axis.setStyle(maxTickLevel=0)
                         target_axis.setTickDensity(1.0)
-                        target_axis.setTicks([[
-                            (value, _fmt_tick(value, tick_per_div))
-                            for value in ticks
-                        ], []])
+                        target_axis.setTicks([ticks, []])
                     except Exception:
                         continue
                 self._build_time_y_grid(n)
@@ -3514,35 +3506,32 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             pass
 
     def _effective_time_divisions(self) -> int:
-        """Return the graticule division count that still fits the preview height.
-
-        ``_time_divisions`` is the inspector request (3..20). On the short
-        time-preview strip, labelling every requested division stacks tick
-        text even when ``_frame_to_nice`` picks a clean step — so cap by the
-        realized ViewBox height (fallback: current bottom-split height).
-        """
+        """Fit the same complete grid on the left and every right axis."""
         requested = max(3, min(20, int(self._time_divisions)))
-        height = 0.0
-        try:
-            height = float(self._plot_time.vb.sceneBoundingRect().height())
-        except Exception:
-            height = 0.0
-        if height <= 1.0:
-            try:
-                height = float(self._bottom_split_h or 0.0)
-            except Exception:
-                height = 0.0
-        if height <= 1.0:
+        height = self._plot_time.vb.height()
+        if height <= 1.0:  # first layout will project the realized height
             return requested
-        # Keep at least two divisions so a range spanning zero can still
-        # be framed on both sides. Very short axes may omit a label at paint.
-        max_divs = max(2, int(height // _TIME_PREVIEW_MIN_TICK_LABEL_PX) - 1)
-        return min(requested, max_divs)
+        capacity = min(_bottom_y_division_capacity(axis, height)
+                       for _, axis in self._time_axis_pairs())
+        if capacity <= 1:
+            return 1  # no interior lines; the axis fits the endpoint text
+        if requested <= capacity:
+            return requested
+        # When backing off, prefer even counts with a central grid line
+        # (e.g. 8 -> 6). Keep the count independent of pan and Y zoom.
+        return capacity - 1 if capacity > 3 and capacity % 2 else capacity
+
+    @staticmethod
+    def _frame_time_y(lo, hi, n):
+        # A nice window straddling zero needs a division on either side
+        # even if the folded-down preview only has room for its endpoints.
+        bottom, top, _ = _frame_to_nice(lo, hi, max(2, n))
+        return bottom, top
 
     def _resize_time_y_grid(self, *_args) -> None:
-        # The divider resizes the ViewBox even when the widget size is fixed.
-        # Ignore width-only layout passes and teardown between curve sets.
-        if not self._time_grid_lines:
+        # An endpoint-only grid has no interior lines but must still grow
+        # back when the divider moves, even with a fixed widget size.
+        if self._time_grid_vb is None:
             return
         n = self._effective_time_divisions()
         if n != len(self._time_grid_lines) + 1:
@@ -3568,7 +3557,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                            self._time_curves[1:]))
         return triples
 
-    def _pin_time_axis_y(self, vb, axis, bottom, top, ticks, per_div) -> None:
+    def _pin_time_axis_y(self, vb, axis, bottom, top, n) -> None:
         """Write one preview axis to an explicit nice Y window + pinned ticks."""
         try:
             vb.enableAutoRange(axis='y', enable=False)
@@ -3579,9 +3568,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 pass
             axis.setStyle(maxTickLevel=0)
             axis.setTickDensity(1.0)
-            axis.setTicks([[
-                (value, _fmt_tick(value, per_div)) for value in ticks
-            ], []])
+            axis.setTicks([_y_grid_ticks(bottom, top, n, log_y=axis.logMode), []])
         except Exception:
             pass
 
@@ -3629,6 +3616,11 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def _snap_time_axes_to_grid(self) -> None:
         """Phase-snap every preview Y window onto the current graticule span."""
         n = self._effective_time_divisions()
+        if n == 1:
+            # No internal line to snap to. Rounding by the whole span
+            # would shift a centred -1..1 window to 0..2 on release.
+            self._project_time_y_grid(n)
+            return
         for vb, axis in self._time_axis_pairs():
             try:
                 lo, hi = vb.viewRange()[1]
@@ -3645,8 +3637,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             if abs(bottom) < per_div * 1e-10:
                 bottom = 0.0
             top = bottom + span
-            ticks = [bottom + k * per_div for k in range(n + 1)]
-            self._pin_time_axis_y(vb, axis, bottom, top, ticks, per_div)
+            self._pin_time_axis_y(vb, axis, bottom, top, n)
         self._build_time_y_grid(n)
         self._enable_time_preview_mouse()
 
@@ -3690,9 +3681,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                         continue
                     lo = clo + f0 * cspan
                     hi = clo + f1 * cspan
-                bottom, top, ticks = _frame_to_nice(lo, hi, n)
-                per_div = (top - bottom) / n
-                self._pin_time_axis_y(vb, axis, bottom, top, ticks, per_div)
+                bottom, top = self._frame_time_y(lo, hi, n)
+                self._pin_time_axis_y(vb, axis, bottom, top, n)
             except Exception:
                 continue
         self._build_time_y_grid(n)
@@ -3723,9 +3713,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 lo, hi = float(ys.min()), float(ys.max())
             except Exception:
                 continue
-            bottom, top, ticks = _frame_to_nice(lo, hi, n)
-            per_div = (top - bottom) / n
-            self._pin_time_axis_y(vb, axis, bottom, top, ticks, per_div)
+            bottom, top = self._frame_time_y(lo, hi, n)
+            self._pin_time_axis_y(vb, axis, bottom, top, n)
         self._build_time_y_grid(n)
         self._enable_time_preview_mouse()
 
@@ -3764,12 +3753,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 )
                 for candidate in (nice_per_div, lower_nice_per_div)
             ):
-                bottom, top, per_div = lo, hi, current_per_div
-                ticks = [bottom + k * per_div for k in range(n + 1)]
+                bottom, top = lo, hi
             else:
-                bottom, top, ticks = _frame_to_nice(lo, hi, n)
-                per_div = (top - bottom) / n
-            self._pin_time_axis_y(vb, axis, bottom, top, ticks, per_div)
+                bottom, top = self._frame_time_y(lo, hi, n)
+            self._pin_time_axis_y(vb, axis, bottom, top, n)
         self._build_time_y_grid(n)
         self._enable_time_preview_mouse()
 

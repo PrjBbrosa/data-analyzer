@@ -1488,6 +1488,12 @@ def test_time_preview_tick_density_resyncs_grid_and_all_axes(qapp):
     tick counts together (n -> grid n-1, axes n+1), subject to height capping."""
     c = _realized(qapp, _multi_amplitude_entries())
     try:
+        # Give all six requested divisions room after endpoint clamping.
+        c.resize(760, 660)
+        c._on_split_drag_started()
+        c._on_split_drag_delta(80)
+        c._on_split_drag_finished()
+        qapp.processEvents()
         c.set_tick_density(10, 6)
         qapp.processEvents()
         assert c._time_divisions == 6
@@ -3654,7 +3660,25 @@ def test_time_preview_idle_snap_preserves_span(canvas, qapp):
     assert lo == pytest.approx(round(lo / per_div) * per_div, abs=1e-9)
 
 
+def test_time_preview_log_y_labels_stay_in_engineering_units_on_snap(canvas, qapp):
+    canvas.resize(800, 660)
+    canvas.show()
+    canvas.plot_time_preview([dict(label='a', time=[0., 1.], signal=[1., 100.])])
+    plot = canvas._plot_time
+    canvas._set_plot_log_mode(plot, False, True)
+    qapp.processEvents()
+    plot.vb.setYRange(-2., 2., padding=0)
+    canvas.set_tick_density(10, 4)
+    axis = plot.getAxis('left')
+    before = axis._tickLevels[0]
+    assert [float(text) for _, text in before] == pytest.approx([.01, .1, 1, 10, 100])
+    canvas._snap_time_axes_to_grid()
+    assert axis._tickLevels[0] == before
+
+
 def test_time_preview_divisions_capped_by_short_height(canvas, qapp):
+    canvas.show()
+    qapp.processEvents()
     canvas.set_tick_density(10, 20)
     canvas.plot_spectra(
         [_entry()], xlim=(0.0, 500.0),

@@ -37,7 +37,7 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui._axis_handle import PgAxisHandle
-from mf4_analyzer.ui_kit.ticks_math import finite_non_degenerate_range
+from mf4_analyzer.ui_kit.ticks_math import _nice_per_div, finite_non_degenerate_range
 from mf4_analyzer.ui.pg_canvas._shared import (
     notify_content_replacement,
     notify_history_reset,
@@ -68,6 +68,7 @@ from mf4_analyzer.ui.pg_canvas.analysis_axes import (  # noqa: F401
     _apply_neutral_axis_frame,
     _apply_target_bottom_ticks,
     _auto_db_window,
+    _bottom_y_division_capacity,
     _colorbar_is_dead,
     _finite_data_bounds,
     _finite_float,
@@ -86,6 +87,7 @@ from mf4_analyzer.ui.pg_canvas._shared import (
     show_major_grid_left_bottom_only,
 )
 from mf4_analyzer.ui.pg_canvas._split_mixin import (
+    _BOTTOM_SPLIT_DEFAULT,
     _CollapsedRail,
     _SPLIT_COLLAPSE_AT,
     _SPLIT_MIN_BOTTOM,
@@ -334,6 +336,38 @@ def _heatmap_xy_from_viewbox(view_box):
     if xr is None or yr is None:
         return None
     return xr, yr
+
+
+class _SliceAmplitudeAxisItem(_BoundaryGridAxisItem):
+    """Coarsen the whole slice grid before edge labels can crowd their neighbours."""
+
+    def tickSpacing(self, minVal, maxVal, size):
+        levels = super().tickSpacing(minVal, maxVal, size)
+        if not levels or self.logMode or self.height() <= 0:
+            return levels
+        span = abs(maxVal - minVal)
+        capacity = _bottom_y_division_capacity(self, self.height())
+        if capacity <= 1:
+            # Only use a single midpoint if the two endpoints would collide.
+            return [(span, minVal if capacity else minVal + span / 2)]
+        step = _nice_per_div(span / capacity)
+        if step is None or levels[0][0] >= step:
+            return levels
+        return [(step, 0)]
+
+    def tickValues(self, minVal, maxVal, size):
+        levels = super().tickValues(minVal, maxVal, size)
+        if not levels or self.logMode:
+            return levels
+        lo, hi = sorted((minVal, maxVal))
+        step, values = levels[0]
+        if len(values) < 2 and _bottom_y_division_capacity(self, self.height()) >= 1:
+            # A zero-anchored nice step can leave one mark on a short, offset range.
+            return [(hi - lo, [lo, hi])]
+        # A floating-point sum just outside the frame would lose its label.
+        if values and math.isclose(values[-1], hi, rel_tol=0, abs_tol=step * 1e-9):
+            values[-1] = hi
+        return levels
 
 
 class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
@@ -614,7 +648,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             # selected frame (parity with SpectrogramCanvas._ax_slice,
             # canvases.py:1775). Capped height keeps the 2D map dominant.
             self._slice_plot = _make_analysis_plot(
-                self._glw, 1, 0, _ModifierWheelViewBox(owner_canvas=self))
+                self._glw, 1, 0, _ModifierWheelViewBox(owner_canvas=self),
+                left_axis=_SliceAmplitudeAxisItem(orientation='left'))
             _apply_neutral_axis_frame(self._slice_plot)
             self._slice_plot.vb.sigXRangeChanged.connect(
                 self._refresh_bottom_x_ticks)
@@ -626,9 +661,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
                 self._glw.ci.layout.setVerticalSpacing(_SPLIT_ROW_SPACING)
             except Exception:
                 pass
-            # Bottom (slice) plot height when expanded. Stateful so the divider
-            # drag can resize it and fold/restore can remember the last size.
-            self._bottom_split_default = 140.0
+            # Dragging adjusts this canvas only. Expand/reset restore the shared default.
+            self._bottom_split_default = _BOTTOM_SPLIT_DEFAULT
             self._bottom_split_h = self._bottom_split_default
             self._drag_start_bottom_h = self._bottom_split_h
             # True while the page (AnalysisSectionPage) is driving split-pane
@@ -716,7 +750,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             self._collapsed_rail = None
             self._split_divider = None
             self._bottom_collapsed = False
-            self._bottom_split_default = 140.0
+            self._bottom_split_default = _BOTTOM_SPLIT_DEFAULT
             self._bottom_split_h = self._bottom_split_default
             self._drag_start_bottom_h = self._bottom_split_h
             self._split_aligned = False

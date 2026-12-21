@@ -79,6 +79,34 @@ def _label_rects(axis, painted):
     return {text: rect for rect, _flags, text in specs[2]}
 
 
+def test_fft_empty_preview_coarsens_the_whole_y_grid(qapp, painted, qtbot):
+    """The 0..1.2 preview used to skip 0.15 and 1.05 but keep both lines."""
+    from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
+
+    canvas = PgLineCanvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(868, 660)
+    _settle(qapp, canvas)
+    vb = canvas._plot_time.vb
+    left = canvas._plot_time.getAxis('left')
+    # Match the reported ~161 px at 12 px PingFang, scaling the test
+    # geometry to the platform font. Seven divisions fit, eight collide.
+    rect = painted(left)[2][0][0]
+    height = round(7.25 * (1.5 * rect.height() + 2))
+    canvas._on_split_drag_started()
+    canvas._on_split_drag_delta(round(height - vb.height()))
+    canvas._on_split_drag_finished()
+    _settle(qapp, canvas)
+    vb.setYRange(0, 1.2, padding=0)
+    canvas.set_tick_density(20, 8)
+    _settle(qapp, canvas)
+    assert vb.viewRange()[1] == pytest.approx((0, 1.2))
+    assert sorted(float(s) for _, _, s in painted(left)[2]) == pytest.approx(
+        [0, 0.2, 0.4, 0.6, 0.8, 1, 1.2])
+    assert [line.value() for line in canvas._time_grid_lines] == pytest.approx(
+        [i / 6 for i in range(1, 6)])
+
+
 def test_fft_preview_resizes_without_stacked_y_labels(qapp, painted, qtbot):
     """A divider drag must update the already pinned left and right axes."""
     import numpy as np
@@ -116,6 +144,10 @@ def test_fft_preview_resizes_without_stacked_y_labels(qapp, painted, qtbot):
                 assert len(labels) >= 2
             assert tuple(vb.viewRange()[1]) == window
             ticks = axis._tickLevels[0]
+            if height != 70:
+                assert [s for _, _, s in labels] == [s for _, s in reversed(ticks)]
+            else:
+                assert n == 1  # only the endpoints, no orphaned interior grid
             assert [v for v, _ in ticks] == pytest.approx(np.linspace(*window, n + 1))
             step = (window[1] - window[0]) / n
             for value, label in ticks:
@@ -129,6 +161,39 @@ def test_fft_preview_resizes_without_stacked_y_labels(qapp, painted, qtbot):
     canvas.set_tick_density(10, 5)
     _settle(qapp, canvas)
     assert preview.viewRange()[1] == pytest.approx((-0.47, 0.81))
+
+
+def test_fft_short_preview_can_frame_both_sides_of_zero(qapp, painted, qtbot):
+    from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
+
+    canvas = PgLineCanvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(760, 480)
+    _settle(qapp, canvas)
+    canvas._on_split_drag_started()
+    canvas._on_split_drag_delta(70 - canvas._bottom_split_h)
+    canvas._on_split_drag_finished()
+    _settle(qapp, canvas)
+    canvas.plot_time_preview([dict(label="a", time=[0., 1.], signal=[-1., 1.])])
+    _settle(qapp, canvas)
+    vb, axis = canvas._time_axis_pairs()[0]
+    lo, hi = vb.viewRange()[1]
+    assert -2 <= lo <= -1 and 1 <= hi <= 2
+    assert not canvas._time_grid_lines
+    assert painted(axis)[2]
+    vb.setYRange(-1, 1, padding=0)
+    canvas._snap_time_axes_to_grid()
+    assert vb.viewRange()[1] == pytest.approx((-1, 1))
+    assert canvas._handle_wheel_dispatch(
+        delta=120, modifiers=Qt.ShiftModifier, x_pos=0.5, y_pos=0., view_box=vb)
+    lo, hi = vb.viewRange()[1]
+    assert -1 < lo < 0 < hi < 1
+    assert lo == pytest.approx(-hi)
+    assert [v for v, _ in axis._tickLevels[0]] == pytest.approx([lo, hi])
+    canvas._on_split_reset()
+    _settle(qapp, canvas)
+    assert vb.viewRange()[1] == pytest.approx((lo, hi))
+    assert len(canvas._time_grid_lines) == len(painted(axis)[2]) - 2 > 0
 
 
 def _stacked_time_domain_canvas(qapp):
