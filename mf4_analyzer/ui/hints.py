@@ -815,6 +815,13 @@ _HINTS = (
         priority=55,
     ),
     Hint(
+        id="fft.signal_rates",
+        text="多采样率时，悬停 Fs 查看各信号",
+        surface="context",
+        modes=frozenset({"fft"}),
+        priority=50,
+    ),
+    Hint(
         id="fft.auto_nfft",
         text="自动NFFT优先4096，低Fs按窗长",
         surface="context",

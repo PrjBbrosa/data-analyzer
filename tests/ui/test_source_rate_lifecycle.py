@@ -74,6 +74,97 @@ def test_close_unrelated_preserves_order_peak_and_project(qtbot, tmp_path, monke
     np.testing.assert_array_equal(_compute_order(win, qtbot), times)
 
 
+def test_fft_tree_uses_checked_clocks(qtbot, tmp_path):
+    win = _loaded(qtbot, tmp_path, "fft")
+    a, b, c = win.files
+    ctx = win.inspector.fft_ctx
+    win.channel_list._channel_item_for(b, "speed").setCheckState(0, Qt.Checked)
+    assert ctx.fs() == pytest.approx(200.)
+    win.navigator.set_active(c)
+    assert ctx.fs() == pytest.approx(200.)
+    win.channel_list._channel_item_for(c, "speed").setCheckState(0, Qt.Checked)
+    assert ctx.spin_fs.text() == "多采样率"
+    assert ctx.fs() is None
+    preset = win._build_current_batch_preset()
+    assert preset.signal == (b, "speed")
+    assert preset.params["fs"] == pytest.approx(200.)
+    win.do_fft()
+    canvas = win.chart_stack.page_fft.pane_canvas(0)
+    assert [row["fid"] for row in canvas._entries] == [b, c]
+    for row in canvas._entries:
+        assert row["freq"][np.argmax(row["amp"])] == pytest.approx(10., abs=.05)
+    win.channel_list._channel_item_for(c, "speed").setCheckState(0, Qt.Unchecked)
+    assert ctx.fs() == pytest.approx(200.)
+    win.channel_list.btn_none.click()
+    assert ctx.fs() is None
+    assert "未选" in ctx.spin_fs.text()
+
+
+def test_fft_combo_and_manual_rate_survive_unrelated_close(qtbot, tmp_path):
+    win = _loaded(qtbot, tmp_path, "fft")
+    a, b, c = win.files
+    ctx = win.inspector.fft_ctx
+    _select(ctx.combo_sig, (b, "speed"))
+    assert ctx.fs() == pytest.approx(200.)
+    ctx.spin_fs.setValue(150.)
+    win._close(c, force=True)
+    assert ctx.current_signal() == (b, "speed")
+    assert ctx.fs() == pytest.approx(150.)
+    assert win._build_current_batch_preset().params["fs"] == pytest.approx(150.)
+    _select(ctx.combo_sig, (a, "speed"))
+    assert ctx.fs() == pytest.approx(100.)
+
+
+def test_fft_split_restores_equal_and_mixed_selection_rates(qtbot, tmp_path):
+    win = _loaded(qtbot, tmp_path, "fft")
+    a, b, c = win.files
+    ctx = win.inspector.fft_ctx
+    win.navigator.set_checked_channels([(b, "speed"), (b, "rpm")])
+    win.navigator.channels_changed.emit()
+    assert ctx.fs() == pytest.approx(200.)
+    win._on_analysis_split("fft", True)
+    page = win.chart_stack.page_fft
+    page.set_focused_index(1)
+    win.navigator.set_checked_channels([(b, "speed"), (c, "speed")])
+    win.navigator.channels_changed.emit()
+    assert ctx.fs() is None
+    win._close(a, force=True)
+    page.set_focused_index(0)
+    assert ctx.fs() == pytest.approx(200.)
+    page.set_focused_index(1)
+    assert ctx.spin_fs.text() == "多采样率"
+    assert "400 Hz" in ctx.spin_fs.toolTip()
+    win._close(c, force=True)
+    assert ctx.fs() == pytest.approx(200.)
+
+
+def test_unrelated_close_preserves_range_specific_native_clock(qtbot, tmp_path):
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    win = _loaded(qtbot, tmp_path, "fft")
+    a, b, c = win.files
+    k = np.arange(16001)
+    t = 3.25 + k / 500 + (k % 2) * .0003 + np.minimum(k, 16000 - k) * .0001
+    path = write_signal_groups_mf4(tmp_path / "drift.mf4", [
+        [("tone", np.sin(2*np.pi*40*k/500), t, "Nm")],
+    ])
+    win.request_explicit_native_import(path)
+    wait_for_imports(win)
+    fid = next(reversed(win.files))
+    win._attach_files_to_active_context([fid])
+    win.navigator.set_checked_channels([(fid, "tone")])
+    win.navigator.channels_changed.emit()
+    win._on_time_range_enabled_changed(True)
+    win._apply_user_range_commit((3.25, 11.65))
+    ctx = win.inspector.fft_ctx
+    assert ctx.fs() == pytest.approx(1 / .0021)
+    win.navigator.set_active(a)
+    win._close(c, force=True)
+    assert ctx.fs() == pytest.approx(1 / .0021)
+    assert ctx.spin_fs.isReadOnly()
+    assert "fs" not in win._build_current_batch_preset().params
+
+
 @pytest.mark.parametrize("rate", [499.976, 1200.])
 def test_active_file_fallback_preserves_saved_order_fs(qtbot, tmp_path, rate):
     win = _loaded(qtbot, tmp_path, "order")

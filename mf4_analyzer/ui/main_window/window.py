@@ -3132,10 +3132,47 @@ class MainWindow(
         ):
             ctx.set_weighting_default('A')
 
+    def _project_fft_rates(self, ctx, sources, span):
+        """The FFT tree may select several sources without changing the combo."""
+        from ...analysis_signal_prepare import native_channel_clock
+        from ...io.signal_access import known_sampling_hz
+        from ..inspector_sections._sampling_rate import clock_text
+
+        rates = []
+        details = []
+        clock = None
+        for fid, channel in sources:
+            fd = self.files.get(fid)
+            if has_independent_time(fd, channel):
+                clock = native_channel_clock(fd, channel, span)
+                rate = clock.fs
+                text = clock_text(clock)
+            else:
+                rate = known_sampling_hz(fd, channel)
+                text = f"{rate:.8g} Hz" if rate is not None else "采样率未知"
+            rates.append(rate)
+            details.append(f"{self._file_display_name(fid)} · {channel}：{text}")
+
+        if not rates:
+            changed = ctx.spin_fs.show_rate_summary("未选信号", "请先选择信号")
+        elif None in rates and (len(rates) > 1 or clock is None):
+            changed = ctx.spin_fs.show_rate_summary("采样率未知", "\n".join(details))
+        elif len(rates) > 1 and not np.allclose(rates, rates[0], rtol=1e-9, atol=0):
+            changed = ctx.spin_fs.show_rate_summary("多采样率", "\n".join(details))
+        elif clock is not None:
+            changed = ctx.spin_fs.show_clock(clock)
+        else:
+            changed = ctx.spin_fs.show_table_rate(sources, rates[0])
+        if changed:
+            ctx._refresh_fft_summary()
+
     def _project_signal_rate(self, section, sources, span, *, sync_table=False):
         """Project the committed clock. Heatmap drafts have a separate preview."""
         from ...io.signal_access import known_sampling_hz
         ctx = self._analysis_ctx(section)
+        if section == "fft":
+            self._project_fft_rates(ctx, sources, span)
+            return
         if sources:
             fid, channel = sources[0][:2]
             fd = self.files.get(fid)
@@ -3144,9 +3181,7 @@ class MainWindow(
 
                 clock = native_channel_clock(fd, channel, span)
                 if ctx.spin_fs.show_clock(clock):
-                    if section == "fft":
-                        ctx._refresh_fft_summary()
-                    elif section == "fft_time":
+                    if section == "fft_time":
                         ctx._refresh_tf_summary()
                     else:
                         ctx._refresh_order_summary()
@@ -5765,7 +5800,14 @@ class MainWindow(
             if has_independent_time(self.files.get(signal[0]), signal[1]):
                 params.pop('fs', None)
             else:
-                params['fs'] = self.inspector.fft_ctx.fs()
+                # A multi-rate pane has no common Fs. This preset still
+                # targets only the first checked signal.
+                fs = self.inspector.fft_ctx.fs()
+                if fs is None:
+                    from ...io.signal_access import known_sampling_hz
+                    fs = known_sampling_hz(self.files.get(signal[0]), signal[1])
+                if fs is not None:
+                    params['fs'] = fs
             if self.inspector.top.range_enabled():
                 params['time_range'] = self.inspector.top.range_values()
             return AnalysisPreset.from_current_single(

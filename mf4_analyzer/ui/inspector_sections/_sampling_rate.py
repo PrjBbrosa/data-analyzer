@@ -25,24 +25,52 @@ class SamplingRateField(CompactDoubleSpinBox):
 
     def __init__(self):
         super().__init__()
-        self._clock = None
+        self._projection = None
+        self._table_selection = None
         self._editable_rate = 1000.
         self.setRange(1., 1e6)
         self.setValue(1000.)
         self.setSuffix(" Hz")
 
     def sampling_rate(self):
-        return self._clock.fs if self._clock is not None else self.value()
+        if self._projection is not None:
+            return self._projection[0]
+        if self._table_selection is not None and self.value() == self._editable_rate:
+            return self._table_selection[1]
+        return self.value()
+
+    def show_table_rate(self, sources, rate):
+        """Refresh the editable FFT default only when its source changes."""
+        selection = (tuple(sources), rate)
+        if self._table_selection == selection:
+            return False
+        self._project(None)
+        with QSignalBlocker(self):
+            self.setValue(rate)
+        self._editable_rate = self.value()
+        self._table_selection = selection
+        return True
 
     def show_clock(self, clock):
-        if clock == self._clock:
+        if clock is None:
+            return self._project(None)
+        hint = "按该通道时间戳计算" if clock.fs is not None else clock.reason
+        return self._project((clock.fs, clock_text(clock), hint))
+
+    def show_rate_summary(self, label, tooltip):
+        """A mixed or unknown selection has no single numerical Fs."""
+        return self._project((None, label, tooltip))
+
+    def _project(self, projection):
+        self._table_selection = None
+        if projection == self._projection:
             return False
         with QSignalBlocker(self):
-            if self._clock is None:
+            if self._projection is None:
                 self._editable_rate = self.value()
-            self._clock = clock
-            self.setReadOnly(clock is not None)
-            if clock is None:
+            self._projection = projection
+            self.setReadOnly(projection is not None)
+            if projection is None:
                 self.setSpecialValueText("")
                 self.setToolTip("")
                 self.setRange(1., 1e6)
@@ -50,8 +78,9 @@ class SamplingRateField(CompactDoubleSpinBox):
             else:
                 # A fixed range also prevents preset projection overwriting the
                 # source. specialValueText replaces the suffix on invalid input.
-                value = clock.fs if clock.fs is not None else 0.
+                fs, label, tooltip = projection
+                value = fs if fs is not None else 0.
                 self.setRange(value, value)
-                self.setSpecialValueText(clock_text(clock))
-                self.setToolTip("按该通道时间戳计算" if clock.fs is not None else clock.reason)
+                self.setSpecialValueText(label)
+                self.setToolTip(tooltip)
         return True
