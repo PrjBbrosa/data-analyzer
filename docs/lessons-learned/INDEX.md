@@ -400,6 +400,7 @@ lesson by default.
 | [时域分屏行高变化与滚动缓存](subplot-height-and-scroll-cache.md) | 调整每屏张数、预览回滚或排查高分屏纵向滚动慢帧。 | See lesson |
 | [并排 View 进出时检查首次重绘](comparison-tab-first-paint.md) | 调整分析页并排布局、重挂 QSplitter 或排查 View 标签切换闪帧。 | See lesson |
 | [Verify the next calculation and export after closing a source](source-close-downstream-results.md) | Changing source removal, automatic file activation, or shared plot reset. | See lesson |
+| [频谱选源要保留实时预览和视窗](fft-preview-selection-preserves-viewport.md) | 改频谱点击、时域预览叠加轴、换左轴或高亮缓存。 | See lesson |
 
 ## Selection Rules
 

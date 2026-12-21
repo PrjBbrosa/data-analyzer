@@ -1058,7 +1058,7 @@ _HINTS = (
     # TimeDomain overlay wheel contract (plain=pan, Shift=zoom, gutter=one axis).
     Hint(
         id="fft.preview_pick_source",
-        text="点击上方频谱曲线 → 选为下方时域预览的源",
+        text="单击频谱曲线，高亮下方信号并保留缩放",
         surface="context",
         tier="A",
         modes=frozenset({"fft"}),
@@ -1672,10 +1672,10 @@ _NUDGE_PREDICATES = {
 # flash) rather than the rotating pool. They live in the registry so the wiring
 # in chart_stack / inspector points at a single source of truth for the text.
 _FLASH_TIPS = {
-    "spectrogram.slice_pick": "已取该帧切片 · 也可拖动切片标记线移动取样位置",
+    "spectrogram.slice_pick": "可拖动切片标记线换位置，保留下图横轴范围",
     "spectrogram.colorbar": "拖 colorbar 调色阶 · 双击重置 · 图表选项可换色图，默认 HEAD 风格 · 锁定时同步编辑，解除锁定恢复各窗格范围",
     "spectrogram.divider": "拖上下分隔条调高度 · 双击重置 · 底部可折叠/展开",
-    "fft.preview_source": "已选为时域预览的源 · 轴旁滚轮平移 Y · Shift/Ctrl 缩放 · 右键可设左轴",
+    "fft.preview_source": "已高亮对应信号 · 轴旁滚轮平移 Y · Shift/Ctrl 缩放 · 右键可设左轴",
     "preset.right_click": "预设槽右键可保存 / 重命名 / 重置槽位 / 恢复面板默认",
 }
 

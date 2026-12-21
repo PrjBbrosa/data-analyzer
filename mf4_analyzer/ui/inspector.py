@@ -327,6 +327,12 @@ class Inspector(QWidget):
         self._place_range_group_for_mode('time')
 
     def _wire(self):
+        # Settle before Qt paints the new body inside the old page height.
+        # PersistentTop already applies its visibility in the first slot.
+        self.top.btn_collapser.toggled.connect(self._settle_page)
+        for section in (self.fft_ctx._fft_section, self.fft_time_ctx._tf_section,
+                        self.order_ctx._order_section):
+            section.presentation_settled.connect(self._settle_page)
         self.top.xaxis_apply_requested.connect(self.xaxis_apply_requested)
         self.top.xaxis_drop_hint_dismissed.connect(self.xaxis_drop_hint_dismissed)
         self.top.tick_density_changed.connect(self.tick_density_changed)

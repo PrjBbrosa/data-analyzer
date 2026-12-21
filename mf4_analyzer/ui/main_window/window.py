@@ -2667,10 +2667,10 @@ class MainWindow(
             # The analysis navigator must never replace time attachments.
             resolved[1].overlay_primary = self._overlay_primary
         if mode == "fft":
-            canvas = getattr(self, "canvas_fft", None)
-            promote = getattr(canvas, "promote_time_entry_to_left_by_channel", None)
-            if callable(promote):
-                promote(fid, ch)
+            state, idx = self._analysis_range_target("fft")
+            canvas = self._canvas_for_view_pane("fft", state, idx)
+            if canvas is not None:
+                canvas.promote_time_entry_to_left_by_channel(fid, ch)
 
     def _safe_capture_primary_xlim(self):
         """Return ``(lo, hi)`` for the focused card's x-axis, or None.

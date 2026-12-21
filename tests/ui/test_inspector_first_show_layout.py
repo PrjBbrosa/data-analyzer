@@ -14,8 +14,8 @@ Qt 的 QSS polish 不触发 updateGeometry。首个可见帧就要按实际目�
 from contextlib import contextmanager
 
 import pytest
-from PyQt5.QtCore import QEvent, QObject
-from PyQt5.QtWidgets import QFormLayout, QMainWindow
+from PyQt5.QtCore import QEvent, QObject, Qt
+from PyQt5.QtWidgets import QFormLayout, QGroupBox, QMainWindow
 
 from mf4_analyzer.ui.inspector import Inspector
 
@@ -263,7 +263,7 @@ def test_switching_to_shorter_page_drops_dead_white(shown_inspector, qtbot):
     )
 
 
-def _inspector_geometry(inspector):
+def _inspector_geometry(inspector, **controls):
     mode = inspector.current_mode()
     action = {
         'time': inspector.time_ctx.btn_plot,
@@ -277,22 +277,24 @@ def _inspector_geometry(inspector):
     group = inspector.top.range_group()
     result = dict(scroll=(bar.isVisible(), bar.value(), bar.maximum()),
                   owner=group.parentWidget())
+    controls = {key: widget for key, widget in controls.items() if widget.isVisible()}
     for name, widget in (('action', action), ('time', group),
-                         ('viewport', scroll.viewport()), ('help', inspector._help_link)):
+                         ('viewport', scroll.viewport()), ('help', inspector._help_link),
+                         *controls.items()):
         pos = widget.mapTo(inspector, widget.rect().topLeft())
         result[name] = pos.x(), pos.y(), widget.width(), widget.height()
     return result
 
 
 @contextmanager
-def _stable_paints(inspector, qtbot, qapp):
+def _stable_paints(inspector, qtbot, qapp, **controls):
     """Observe native Qt paint delivery without forcing a layout or grab."""
     frames = []
 
     class Watch(QObject):
         def eventFilter(self, obj, event):
             if event.type() == QEvent.Paint:
-                frames.append(_inspector_geometry(inspector))
+                frames.append(_inspector_geometry(inspector, **controls))
             return False
 
     watch = Watch(inspector)
@@ -305,11 +307,61 @@ def _stable_paints(inspector, qtbot, qapp):
         # Include queued relayouts after the first paint in the comparison.
         for _ in range(5):
             qapp.processEvents()
-        stable = _inspector_geometry(inspector)
+        stable = _inspector_geometry(inspector, **controls)
         for frame in frames:
             assert frame == stable, inspector.current_mode()
     finally:
         inspector._scroll_body.removeEventFilter(watch)
+
+
+@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "time"])
+def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, mode):
+    win, inspector = shown_inspector
+    inspector.set_mode(mode)
+    if mode == "time":
+        button = inspector.top.btn_collapser
+        body = inspector.top._collapser_body
+        set_expanded = button.setChecked
+        controls = {}
+    else:
+        section = {
+            "fft": inspector.fft_ctx._fft_section,
+            "fft_time": inspector.fft_time_ctx._tf_section,
+            "order": inspector.order_ctx._order_section,
+        }[mode]
+        page = inspector.contextual_stack.currentWidget()
+        button, body = section.btn_collapser, section._body
+        set_expanded = section.set_expanded
+        controls = dict(preset=page.preset_bar._load_btns[1],
+                        axes=page.findChild(QGroupBox, "axisSettingsGroup"))
+
+    def anchored_positions():
+        anchors = [button] if mode == "time" else [button, controls["preset"]]
+        return [w.mapTo(inspector._scroll_body, w.rect().topLeft()) for w in anchors]
+
+    bar = inspector._scroll.verticalScrollBar()
+    for height in (780, 510, 1400):
+        win.resize(320, height)
+        for _ in range(5):
+            qapp.processEvents()
+        for _ in range(2):
+            expanded = not button.isChecked()
+            if height == 510:
+                bar.setValue(min(40, bar.maximum()) if expanded else bar.maximum())
+                qapp.processEvents()
+            scroll_before = bar.value()
+            before = anchored_positions()
+            if height == 780:
+                # The pressed button can paint before toggle. Observe release.
+                qtbot.mousePress(button, Qt.LeftButton)
+            with _stable_paints(inspector, qtbot, qapp, header=button, body=body, **controls):
+                if height == 780:
+                    qtbot.mouseRelease(button, Qt.LeftButton)
+                else:
+                    set_expanded(expanded)
+            assert body.isVisible() == expanded
+            assert bar.value() == min(scroll_before, bar.maximum())
+            assert anchored_positions() == before
 
 
 def test_each_inspector_page_keeps_first_paint_geometry(shown_inspector, qtbot, qapp):

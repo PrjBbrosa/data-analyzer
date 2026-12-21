@@ -398,7 +398,7 @@ def test_fft_full_preview_tracks_visible_seconds_only(qtbot):
     canvas._plot_time.vb.setYRange(-0.5, 0.5, padding=0)
     check(5.9, 12.8)
     canvas.select_time_entry(0)
-    check(0, 20)
+    check(5.9, 12.8)
     lo = -2.1234567891234
     canvas._plot_time.vb.setXRange(lo, 25.0, padding=0)
     check(lo, 25.0)

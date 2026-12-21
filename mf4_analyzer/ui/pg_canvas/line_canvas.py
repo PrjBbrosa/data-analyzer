@@ -486,7 +486,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # axis lives in its own ViewBox with its own Y range, so the built-in
         # left-axis Y grid alone cannot be a common visual anchor (and it is
         # cleared whenever a refresh path pushes plain density onto the left
-        # axis). A dedicated grid ViewBox locked to Y=[0,1] and X-linked to the
+        # axis). A dedicated grid ViewBox locked to Y=[0,1] and sized to the
         # main vb draws n-1 InfiniteLines at i/n — the single graticule every
         # axis's k/n ticks must coincide with (mirrors TimeDomainCanvasPG's
         # _build_overlay_y_grid). Created lazily on first frame.
@@ -680,6 +680,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # (geometry on resize, X range on pan/zoom) so the extra Y axes track.
         self._plot_time.vb.sigResized.connect(self._sync_time_overlay_vbs)
         self._plot_time.vb.sigXRangeChanged.connect(self._sync_time_overlay_vbs)
+        self._plot_time.ctrl.logXCheck.toggled.connect(self._sync_preview_overlay_log_x)
         # Native Y grid is off on the time preview; install the shared
         # fractional graticule immediately so an empty chart still has
         # horizontal lines (selection with no checked channels).
@@ -2001,7 +2002,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         label and promote that entry to the left axis.
         """
         time_vbs = {self._plot_time.vb, *self._time_overlay_vbs}
-        if view_box not in time_vbs or len(self._entries) < 2:
+        if view_box not in time_vbs or len(self._time_curves) < 2:
             return
         idx = 0
         if view_box is not self._plot_time.vb:
@@ -2011,7 +2012,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 idx = self._nearest_time_entry_for_menu()
         else:
             idx = self._nearest_time_entry_for_menu()
-        if idx is None or idx <= 0 or idx >= len(self._entries):
+        if idx is None or idx <= 0 or idx >= len(self._time_curves):
             return
         from PyQt5.QtWidgets import QAction
 
@@ -2081,32 +2082,23 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         return best_i
 
     def promote_time_entry_to_left(self, idx: int) -> None:
-        """Move ``entries[idx]`` to the left axis (index 0) and rebuild preview."""
+        """Promote a live preview curve, even if the spectrum is stale."""
         try:
             idx = int(idx)
         except (TypeError, ValueError):
             return
-        if idx <= 0 or idx >= len(self._entries):
+        if idx <= 0 or idx >= len(self._time_curves):
             return
-        entries = list(self._entries)
-        entry = entries.pop(idx)
-        entries.insert(0, entry)
-        self._entries = entries
-        try:
-            (x0, x1), _ = self._plot_time.vb.viewRange()
-        except Exception:
-            x0 = x1 = None
-        title = "时域预览"
-        self._plot_time_preview_entries(entries, selected_idx=0, title=title)
-        if x0 is not None and x1 is not None and np.isfinite(x0) and np.isfinite(x1) and x1 > x0:
-            try:
-                self._plot_time.setXRange(x0, x1, padding=0)
-            except Exception:
-                pass
-        self._selected_time_entry_idx = 0
+        entries = [curve._preview_entry for curve in self._time_curves]
+        same_batch = len(entries) == len(self._entries) and all(
+            current is result for current, result in zip(entries, self._entries)
+        )
+        entries.insert(0, entries.pop(idx))
+        if same_batch:
+            self._entries = entries
+        self._plot_time_preview_entries(entries, selected_idx=0, keep_x=True)
         self._project_remarks()
         self.time_source_selected.emit()
-        self.layout_geometry_changed.emit()
 
     def _handle_wheel_dispatch(self, *, delta, modifiers, x_pos, y_pos,
                                view_box=None, scene_pos=None, axis=None):
@@ -2345,6 +2337,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             for c in curves:
                 if p is self._plot_time:
                     c._preview_raw = None
+                    c._preview_entry = None
                 p.removeItem(c)
             curves.clear()
         # A newly calculated FFT replaces the amplitude collection, so begin
@@ -2634,6 +2627,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             for c in curves:
                 if p is self._plot_time:
                     c._preview_raw = None
+                    c._preview_entry = None
                 try:
                     p.removeItem(c)
                 except Exception:
@@ -3262,64 +3256,67 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 _apply_axis_tick_density(bottom, self._bottom_tick_density)
 
     # ------------------------------------------------------------------
-    def select_time_entry(self, idx) -> None:
-        self._plot_time_preview_entries(self._entries, selected_idx=idx,
-                                        title="时域预览")
+    def select_time_entry(self, idx) -> bool:
+        """Highlight the current trace corresponding to a spectrum entry."""
+        if idx is None or not 0 <= idx < len(self._entries):
+            return False
+        entry = self._entries[idx]
+        # Empty traces are skipped. After a source change the visible preview
+        # may even belong to a different batch from the retained spectrum.
+        matches = [i for i, c in enumerate(self._time_curves) if c._preview_entry is entry]
+        if not matches:
+            source = self._entry_source(entry)
+            if source is None:
+                return False
+            matches = [i for i, c in enumerate(self._time_curves) if c._overlay_source == source]
+        if len(matches) != 1:
+            return False
+        if self._selected_time_entry_idx == matches[0]:
+            return True
+        self._selected_time_entry_idx = matches[0]
+        self._fft_picture = None
         self._apply_time_preview_emphasis()
-        self._project_remarks()
+        return True
 
     def _apply_time_preview_emphasis(self) -> None:
         """Dim non-selected preview curves (TimeDomain overlay emphasis)."""
         sel = self._selected_time_entry_idx
         for i, curve in enumerate(self._time_curves):
-            try:
-                pen = curve.opts.get("pen")
-                if pen is None:
-                    continue
-                if sel is None or i == int(sel):
-                    pen.setWidthF(_TIME_EMPHASIS_LW if sel is not None else 1.5)
-                    curve.setPen(pen)
-                    curve.setOpacity(1.0)
-                else:
-                    pen.setWidthF(_TIME_DEEMPHASIS_LW)
-                    curve.setPen(pen)
-                    curve.setOpacity(_TIME_DEEMPHASIS_ALPHA)
-            except Exception:
-                continue
+            dim = sel is not None and i != sel
+            width = _TIME_DEEMPHASIS_LW if dim else _TIME_EMPHASIS_LW
+            if sel is None:
+                width = 1.5
+            pen = curve.opts["pen"]
+            if pen.widthF() != width:
+                # PlotDataItem.setPen resubmits the data to its child. Keep
+                # both pens in sync and invalidate only the changed stroke.
+                # At high zoom Qt can retain the old cosmetic stroke in a
+                # device cache even after PlotCurveItem.setPen calls update().
+                stroke = curve.curve
+                cache = stroke.cacheMode()
+                if cache == stroke.DeviceCoordinateCache:
+                    stroke.setCacheMode(stroke.NoCache)
+                pen.setWidthF(width)
+                stroke.setPen(pen)
+                if cache == stroke.DeviceCoordinateCache:
+                    stroke.setCacheMode(cache)
+            curve.setOpacity(_TIME_DEEMPHASIS_ALPHA if dim else 1.0)
 
     def promote_time_entry_to_left_by_channel(self, fid, channel) -> bool:
         """Promote preview entry matching ``(fid, channel)`` to the left axis.
 
         Used when the navigator 「设为左轴」 fires while FFT mode is active.
-        Matching is by channel name against entry ``label`` / ``channel`` /
-        trailing segment after ``] `` (file-prefixed display names).
+        An ambiguous source (e.g. several bindings) cannot pick a left axis.
         """
-        ch = str(channel or "").strip()
-        if not ch or len(self._entries) < 2:
+        if fid is None or not channel or len(self._time_curves) < 2:
             return False
-        fid_s = None if fid is None else str(fid)
-
-        def _matches(entry) -> bool:
-            if fid_s is not None:
-                ef = entry.get("file_id", entry.get("fid", entry.get("data_id")))
-                if ef is not None and str(ef) != fid_s:
-                    return False
-            for key in ("channel", "name", "label"):
-                val = entry.get(key)
-                if val is None:
-                    continue
-                text = str(val)
-                if text == ch or text.endswith(ch) or text.endswith(f"] {ch}"):
-                    return True
-                if "]" in text and text.rsplit("]", 1)[-1].strip() == ch:
-                    return True
+        source = (str(fid), str(channel))
+        matches = [i for i, curve in enumerate(self._time_curves)
+                   if curve._overlay_source and curve._overlay_source[:2] == source]
+        if len(matches) != 1 or matches[0] == 0:
             return False
-
-        for i, entry in enumerate(self._entries):
-            if i > 0 and _matches(entry):
-                self.promote_time_entry_to_left(i)
-                return True
-        return False
+        self.promote_time_entry_to_left(matches[0])
+        return True
 
     # ------------------------------------------------------------------
     # Time-preview multi-Y overlay (one colour-coded right axis per extra curve)
@@ -3401,7 +3398,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._plot_time.layout.setHorizontalSpacing(8)
         self._plot_time.scene().addItem(aux_vb)
         axis.linkToView(aux_vb)
-        aux_vb.setXLink(self._plot_time.vb)
+        # Native X links are bidirectional. A new auxiliary view may push
+        # its padded auto-range back to the primary on the next paint.
+        aux_vb.disableAutoRange(axis=pg.ViewBox.XAxis)
         # Y-only on the aux ViewBox so the colour-coded RIGHT axis gutter can
         # pan/zoom that channel (TimeDomain overlay: gutter owns per-channel Y;
         # plot body stays on the main vb). X stays linked / non-interactive.
@@ -3441,8 +3440,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._sync_time_overlay_vbs()
 
     def _ensure_time_grid_vb(self):
-        """Lazily create the dedicated grid ViewBox (Y locked to [0,1], X-linked
-        to the main time vb) that hosts the shared horizontal graticule lines.
+        """Lazily create the dedicated grid ViewBox for horizontal grid lines.
 
         Sits BELOW every aux ViewBox (z = -20000 vs the aux -10000) so the grid
         lines never paint over the curves, and is read-only/non-interactive —
@@ -3453,8 +3451,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         grid_vb = pg.ViewBox()
         try:
             self._plot_time.scene().addItem(grid_vb)
-            grid_vb.setXLink(self._plot_time.vb)
-            grid_vb.enableAutoRange(axis=pg.ViewBox.YAxis, enable=False)
+            # Infinite horizontal lines need only the primary's geometry.
+            grid_vb.disableAutoRange()
             grid_vb.setYRange(0.0, 1.0, padding=0)
             grid_vb.setMouseEnabled(x=False, y=False)
             grid_vb.setZValue(-20000)
@@ -3500,8 +3498,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if self._time_grid_vb is None:
             return
         try:
-            self._time_grid_vb.setGeometry(
-                self._plot_time.vb.sceneBoundingRect())
+            main = self._plot_time.vb
+            self._time_grid_vb.setGeometry(main.mapRectToScene(main.rect()))
         except Exception:
             pass
 
@@ -3760,6 +3758,12 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._build_time_y_grid(n)
         self._enable_time_preview_mouse()
 
+    def _sync_preview_overlay_log_x(self, enabled):
+        # PlotItem updates only its own items. Auxiliary traces live in
+        # separate ViewBoxes with independent Y axes but share time units.
+        for curve in self._time_curves[1:]:
+            curve.setLogMode(enabled, curve.opts["logMode"][1])
+
     def _sync_time_overlay_vbs(self, *_args) -> None:
         """Glue every aux ViewBox + the shared grid ViewBox geometry to the time
         plot's main ViewBox so the right axes and graticule track resize/pan."""
@@ -3768,21 +3772,20 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._sync_time_grid_vb()
         if not self._time_overlay_vbs:
             return
-        try:
-            rect = self._plot_time.vb.sceneBoundingRect()
-        except Exception:
-            return
+        main = self._plot_time.vb
+        rect = main.mapRectToScene(main.rect())
+        xlim = main.viewRange()[0]
         for vb in self._time_overlay_vbs:
-            try:
-                vb.setGeometry(rect)
-            except Exception:
-                pass
+            vb.setGeometry(rect)
+            if vb.viewRange()[0] != xlim:
+                vb.setXRange(*xlim, padding=0)
 
     def _plot_time_preview_entries(self, entries, selected_idx=None,
-                                   title="时域预览") -> None:
+                                   title="时域预览", *, keep_x=False) -> None:
         self._fft_picture = None
         for c in self._time_curves:
             c._preview_raw = None
+            c._preview_entry = None
             try:
                 self._plot_time.removeItem(c)
             except Exception:
@@ -3810,11 +3813,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             self.layout_geometry_changed.emit()
             self.time_preview_viewport_changed.emit()
             return
-        if selected_idx is None:
-            self._selected_time_entry_idx = None
-        else:
-            self._selected_time_entry_idx = int(
-                np.clip(int(selected_idx), 0, len(entries) - 1))
+        self._selected_time_entry_idx = None
         if len(entries) > 1:
             self._raw_time_title = f"{title} · {len(entries)} 条曲线"
         else:
@@ -3845,14 +3844,13 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             if sig.dtype.kind not in "biuf":
                 sig = sig.astype(float)
             ordered = bool(np.isfinite(t).all() and not np.any(t[1:] < t[:-1]))
-            # Full-range envelope: the preview always shows the whole trace
-            # (the view is reset to data extents below), so xlim=None is the
-            # correct viewport. build_envelope preserves peaks (min/max per
-            # bucket), passes small/single-point traces through untouched, and
-            # emits NaN breaks for gaps.
+            # Keep the whole trace available for panning, including when
+            # promoting a curve to the left axis inside a zoomed window.
             t_env, sig_env = build_envelope(
                 t, sig, xlim=None, pixel_width=pixel_width, is_monotonic=ordered)
-            width = 1.9 if i == self._selected_time_entry_idx else 1.5
+            if i == selected_idx:
+                self._selected_time_entry_idx = len(self._time_curves)
+            width = _TIME_EMPHASIS_LW if i == selected_idx else 1.5
             color = e.get('color', FFT_CURVE_FALLBACK_COLOR)
             pen = pg.mkPen(display_data_color(color), width=width)
             if not self._time_curves:
@@ -3864,13 +3862,15 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 # colour-coded right axis so traces with different amplitude
                 # ranges are not squashed onto one shared scale.
                 aux_vb = self._add_time_overlay_axis(
-                    color, i, label=e.get('label', ''))
+                    color, len(self._time_curves), label=e.get('label', ''))
                 curve = pg.PlotDataItem(t_env, sig_env, pen=pen,
                                         antialias=antialias)
+                curve.setLogMode(self._plot_axis_is_log(self._plot_time, "x"), False)
                 aux_vb.addItem(curve)
             bind_preview_curve(curve.curve)
             curve._channel_name = e.get('label', '')
             curve._overlay_source = self._entry_source(e)
+            curve._preview_entry = e
             # The upper spectrum may deliberately remain stale while this
             # preview changes. Sample the bound source, never its envelope.
             curve._preview_raw = (t, sig)
@@ -3881,7 +3881,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             curve._appearance_key = self._appearance_key_for_entry(e)
             self._time_curves.append(curve)
         self._sync_role_log_mode("preview")
-        bounds = self._combined_time_bounds()
+        bounds = None if keep_x else self._combined_time_bounds()
         if bounds is not None:
             lo, hi = bounds
             if not (hi > lo):
@@ -5066,20 +5066,53 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         x = self._plot_amp.vb.mapSceneToView(pos).x()
         self.set_cursor_frequency(self.frequency_from_view(x))
 
-    def _nearest_entry_index(self, freq: float, amp_y: float) -> int | None:
-        if not self._entries:
+    def _nearest_entry_index(self, view_x: float, view_y: float) -> int | None:
+        """Pick the closest drawn segment within seven logical pixels."""
+        vb = self._plot_amp.vb
+        transform = vb.childGroup.deviceTransform(self._glw.viewportTransform())
+        sx, sy = abs(transform.m11()), abs(transform.m22())
+        if not (sx > 0 and sy > 0):
             return None
-        best = None
-        for i, e in enumerate(self._entries):
-            freq_arr = np.asarray(e['freq'])
-            amp_arr = np.asarray(e['amp'])
-            if freq_arr.size == 0 or amp_arr.size == 0:
+        radius = 7.0
+        (left, right), (bottom, top) = vb.viewRange()
+        x0, x1 = max(left, view_x - radius / sx), min(right, view_x + radius / sx)
+        y0, y1 = max(bottom, view_y - radius / sy), min(top, view_y + radius / sy)
+        best, distance = None, radius
+        for curve in self._amp_curves:
+            if not curve.isVisible():
                 continue
-            idx = int(np.argmin(np.abs(freq_arr - freq)))
-            dy = abs(float(amp_arr[idx]) - float(amp_y))
-            if best is None or dy < best[0]:
-                best = (dy, i)
-        return None if best is None else best[1]
+            # getData already includes log mapping and peak reduction. Work
+            # on the polylines the user sees, including sparse vertical peaks.
+            xs, ys = curve.getData()
+            if xs is None or len(xs) < 2:
+                continue
+            # Only project segments touching the visible pick box. Keep
+            # adjacent pairs intact so a gap cannot become a selectable line.
+            valid = np.isfinite(xs) & np.isfinite(ys)
+            near = np.flatnonzero(
+                valid[:-1] & valid[1:]
+                & (np.minimum(xs[:-1], xs[1:]) <= x1)
+                & (np.maximum(xs[:-1], xs[1:]) >= x0)
+                & (np.minimum(ys[:-1], ys[1:]) <= y1)
+                & (np.maximum(ys[:-1], ys[1:]) >= y0))
+            if not near.size:
+                continue
+            ax, ay = (xs[near] - view_x) * sx, (ys[near] - view_y) * sy
+            dx = (xs[near + 1] - xs[near]) * sx
+            dy = (ys[near + 1] - ys[near]) * sy
+            # Project the pointer onto each candidate and clamp to its ends.
+            length2 = dx * dx + dy * dy
+            t = np.divide(-(ax * dx + ay * dy), length2,
+                          out=np.zeros_like(length2), where=length2 > 0)
+            np.clip(t, 0., 1., out=t)
+            nearest = np.hypot(ax + t * dx, ay + t * dy).min()
+            if nearest <= distance:  # last drawn (topmost) wins an exact tie
+                best, distance = curve._spectrum_entry, nearest
+        if best is None:
+            return None
+        # Promoting a preview to the left axis can reorder the entries
+        # independently of the upper plot's drawing order.
+        return next((i for i, entry in enumerate(self._entries) if entry is best), None)
 
     # ------------------------------------------------------------------
     def _axis_label_unit(self, label: str) -> str:
@@ -5773,7 +5806,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         color = QColorDialog.getColor(
             current, self.window() if self.window() is not None else self,
             "曲线颜色")
-        if not color.isValid():
+        # The modal dialog pumps events. A refresh can retire the curve
+        # and replace its right axis while the picker is open.
+        if (not color.isValid() or idx >= len(self._time_curves)
+                or self._time_curves[idx] is not curve or sip.isdeleted(curve)):
             return
         try:
             pen = curve.opts.get("pen")
@@ -5785,8 +5821,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             axis.setTextPen(pg.mkPen(color=display_data_color(color.name())))
         except Exception:
             pass
-        if idx < len(self._entries):
-            self._entries[idx]['color'] = color.name()
+        curve._preview_entry['color'] = color.name()
         self._commit_preview_curve_color(curve, color.name())
         self.layout_geometry_changed.emit()
 
@@ -5812,8 +5847,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                     self.add_remark_at('amp', v.x(), v.y())
                 else:
                     idx = self._nearest_entry_index(v.x(), v.y())
-                    if idx is not None:
-                        self.select_time_entry(idx)
+                    if idx is not None and self.select_time_entry(idx):
                         # User picked the preview source by clicking the curve.
                         self.time_source_selected.emit()
                 return

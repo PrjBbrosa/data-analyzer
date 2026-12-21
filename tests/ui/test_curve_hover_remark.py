@@ -163,10 +163,22 @@ def test_cancel_drag_and_expire_without_intercepting_normal_input(graph):
     assert not h.timer.isActive()
 
 
+def _interior_trigger(graph):
+    c, p = graph
+    if isinstance(c, PgLineCanvas) and c._plot_time.vb.sceneBoundingRect().contains(
+            c._glw.mapToScene(p)):
+        # The nice Y grid can put this trough just 2 px above the bottom
+        # axis. Leave space for the 6–13 px motion away from the readout.
+        vb = c._plot_time.vb
+        vb.setYRange(-1.5, 1.5, padding=0)
+        p = c._glw.mapFromScene(vb.mapViewToScene(QPointF(4.5, np.sin(4.5))))
+    return c, p
+
+
 def test_dwell_near_dot_allows_one_pixel_drift_only_for_same_sample(graph, monkeypatch):
     from mf4_analyzer.ui.pg_canvas import curve_hover
 
-    c, p = graph
+    c, p = _interior_trigger(graph)
     h = c._curve_hover
     reveal(c, p)
     original = h.sample
@@ -218,7 +230,7 @@ def two_spectra(qtbot, qapp, monkeypatch):
 
     def track(index):
         calls.append(index)
-        select(index)
+        return select(index)
 
     def emitted():
         signals.append(c._selected_time_entry_idx)
@@ -226,6 +238,70 @@ def two_spectra(qtbot, qapp, monkeypatch):
     monkeypatch.setattr(c, "select_time_entry", track)
     c.time_source_selected.connect(emitted)
     return c, p, calls, signals
+
+
+def test_fft_blank_click_leaves_zoom_and_selection_alone(two_spectra, qapp):
+    c, p, calls, signals = two_spectra
+    vb = c._plot_time.vb
+    vb.setRange(xRange=(2., 4.), yRange=(-1., 1.), padding=0)
+    qapp.processEvents()
+    before = vb.viewRange()
+    for _ in range(3):
+        click(c, p - QPoint(0, 90))
+        qapp.processEvents()
+    assert (calls, signals, c._selected_time_entry_idx) == ([], [], 0)
+    assert vb.viewRange() == before
+
+
+@pytest.mark.parametrize("log", [False, True])
+def test_fft_pick_drawn_segment_not_nearest_bin_or_gap(two_spectra, qapp, log):
+    c, _, calls, signals = two_spectra
+    if log:
+        c.set_user_appearances({"spectrum": {"x_scale": "log", "y_scale": "log"}})
+    x = np.array([1., 10., 100.])
+    # The first curve has a gap across the second curve's diagonal.
+    entries = [dict(label="same", fid=str(i), channel="sig", time=x, signal=x,
+                    freq=x, amp=y) for i, y in enumerate(
+                        [np.array([10., np.nan, 10.]), np.array([1., 10., 100.])])]
+    c.plot_spectra(entries, xlim=(1., 100.), amp_label="Amplitude", title="FFT",
+                   y_auto=False, y_min=1., y_max=100.)
+    qapp.processEvents()
+    c.grab()
+    qapp.processEvents()
+    vb = c._plot_amp.vb
+
+    def at(x, y):
+        return c._glw.mapFromScene(vb.mapViewToScene(QPointF(x, y)))
+
+    mid = 1.5 if log else 55.
+    click(c, at(mid, 1. if log else 10.))
+    assert (calls, signals) == ([], [])
+    click(c, at(mid, mid))
+    assert (calls, signals) == ([1], [1])
+    c._amp_curves[1].hide()
+    click(c, at(mid, mid))
+    assert (calls, signals) == ([1], [1])
+
+
+def test_fft_stale_spectrum_cannot_claim_an_unrelated_preview(two_spectra):
+    c, p, calls, signals = two_spectra
+    new = dict(c._entries[1], fid="replacement")
+    c.plot_time_preview([new], clear_spectrum=False)
+    preview, = c._time_curves
+    click(c, p)
+    assert not signals
+    assert c._time_curves == [preview] and preview._overlay_source == ("replacement", "second")
+
+
+def test_fft_pick_ignores_clipped_curve_just_outside_plot(two_spectra, qapp):
+    c, _, calls, signals = two_spectra
+    vb = c._plot_amp.vb
+    c._amp_curves[1].setData([0., 10.], [1.005, 1.005])
+    vb.setYRange(0., 1., padding=0)
+    qapp.processEvents()
+    pos = c._glw.mapFromScene(vb.mapViewToScene(QPointF(5., .995)))
+    click(c, pos)
+    assert (calls, signals) == ([], [])
 
 
 def test_fft_tracking_trigger_owns_click_but_unarmed_click_selects(two_spectra):
@@ -278,8 +354,9 @@ def test_fft_leader_does_not_capture_source_click(two_spectra):
     click(c, p)
     finish_click(c)
     mark, = c._remarks
-    x, y = RemarkArtist.anchor(mark)
-    RemarkArtist.move_label(mark, x + 100, y - 10)
+    # Aim the leader along the rising curve so its midpoint is a real hit.
+    target = mark["vb"].mapViewToScene(QPointF(6.3, .2 + .06 * 6.3))
+    RemarkArtist.move_label(mark, target.x(), target.y() - mark["text"].boundingRect().height())
     leader = mark["leader"]
     assert leader.isVisible()
     xs, ys = leader.getData()
@@ -292,7 +369,7 @@ def test_fft_leader_does_not_capture_source_click(two_spectra):
 def test_tracking_same_sample_refreshes_fixed_trigger(graph):
     from mf4_analyzer.ui.pg_canvas.hover_sampling import pick_sample
 
-    c, p = graph
+    c, p = _interior_trigger(graph)
     reveal(c, p)
     h = c._curve_hover
     point, layout = h.sample, h._layout
@@ -857,6 +934,10 @@ def test_unarmed_click_preserves_fft_source_selection(graph, monkeypatch):
     assert selected == expected
     reveal(c, p)
     click(c, p + QPoint(60, 0))
+    assert selected == expected  # Away from the readout and the drawn curve.
+    if expected:
+        scene = c._plot_amp.vb.mapViewToScene(QPointF(6.8, np.sin(6.8)))
+        click(c, c._glw.mapFromScene(scene))
     assert selected == expected * 2 and not c.remark_count()
 
 
@@ -1239,7 +1320,9 @@ def test_release_first_independent_move_starts_next_dwell(qtbot, qapp):
 
 
 @pytest.mark.parametrize("route", ["return", "dwell", "title", "expired"])
-def test_release_return_to_offset_trigger_does_not_select_until_expiry(two_spectra, qtbot, route):
+def test_release_return_to_offset_trigger_does_not_select_until_expiry(
+    two_spectra, qtbot, route, monkeypatch,
+):
     c, p, calls, signals = two_spectra
     reveal(c, c._glw.mapFromScene(c._plot_amp.vb.mapViewToScene(QPointF(4., .44))))
     pos = p - QPoint(0, 10)
@@ -1258,9 +1341,13 @@ def test_release_return_to_offset_trigger_does_not_select_until_expiry(two_spect
         h.refresh()  # A miss at the original trigger must not enable selection.
     elif route == "expired":
         qtbot.wait(QApplication.doubleClickInterval() + 30)
+    # After expiry this click must reach normal picking again. The original
+    # hover tracking point (10 px) lies outside the ordinary click radius.
+    pick = Mock(wraps=c._nearest_entry_index)
+    monkeypatch.setattr(c, "_nearest_entry_index", pick)
     click(c, pos)
-    expected = ([1], [1], 1) if route == "expired" else ([], [], 0)
-    assert c.remark_count() == 1 and (calls, signals, c._selected_time_entry_idx) == expected
+    assert pick.call_count == (1 if route == "expired" else 0)
+    assert c.remark_count() == 1 and (calls, signals, c._selected_time_entry_idx) == ([], [], 0)
 
 
 def test_release_close_rearms_just_outside_six_pixel_guard(two_spectra):

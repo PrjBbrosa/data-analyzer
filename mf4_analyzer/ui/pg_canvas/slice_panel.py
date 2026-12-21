@@ -775,9 +775,8 @@ class _SliceStrip(_CanvasBackref):
 
         Manual z (``_panel_amp_range`` set) clamps the amplitude axis to
         ``[z_floor, z_ceiling]`` — the same window as the colorbar so the
-        slice and image share one amplitude caliber. Auto z
-        (``_panel_amp_range is None``) enables pyqtgraph auto-fit on the
-        already freq/time-range-clipped curve data."""
+        slice and image share one amplitude caliber. Auto z fits the valid
+        samples and intersections inside the visible slice X window."""
         if self._slice_plot is None:
             return
         vb = self._slice_plot.vb
@@ -815,7 +814,20 @@ class _SliceStrip(_CanvasBackref):
         self._slice_plot.setYRange(*(bounds or (0., 1.)), padding=0)
         self.schedule_idle_quality()
 
-    def _apply_slice(self, *, refresh_chrome: bool = True) -> None:
+    def _set_slice_data(self, coords, values, valid, extent, *, keep_x):
+        # Retain the map's whole strip for panning, even when the user has
+        # zoomed the lower plot independently. Moving the marker changes
+        # samples only. The first pick on an unseeded map still needs a range.
+        mask = self._slice_visible_mask(coords, *extent)
+        xs, ys = coords[mask], values[mask]
+        self._slice_curve.setData(xs, ys)
+        if not keep_x or not self._slice_marker.isVisible():
+            self._set_slice_x_range(*extent, xs)
+        window = self._slice_plot.vb.viewRange()[0]
+        self._apply_slice_amp_range(visible_line_values(
+            xs, ys, window, valid_mask=valid[mask]))
+
+    def _apply_slice(self, *, refresh_chrome: bool = True, keep_x: bool = False) -> None:
         """Render the slice curve + marker for the current direction/index."""
         m = self._matrix_disp
         if m is None or self._slice_curve is None:
@@ -832,12 +844,9 @@ class _SliceStrip(_CanvasBackref):
             idx = int(np.clip(self._slice_y_idx, 0, max(0, nrows - 1)))
             self._slice_y_idx = idx
             self._slice_y_val = float(yc[idx])
-            lo, hi = self._slice_axis_range(self._panel_time_range, 'x', xc)
-            mask = self._slice_visible_mask(xc, lo, hi)
-            self._slice_curve.setData(xc[mask], m[idx, :][mask])
-            self._set_slice_x_range(lo, hi, xc[mask])
-            self._apply_slice_amp_range(visible_line_values(
-                xc, m[idx, :], (lo, hi), valid_mask=self._matrix_amp_valid[idx, :]))
+            extent = self._slice_axis_range(self._panel_time_range, 'x', xc)
+            self._set_slice_data(xc, m[idx, :], self._matrix_amp_valid[idx, :],
+                                 extent, keep_x=keep_x)
             if refresh_chrome:
                 self._set_slice_axis_label('bottom', self._x_label or 'Time (s)')
                 self._slice_marker_updating = True
@@ -853,12 +862,9 @@ class _SliceStrip(_CanvasBackref):
             idx = int(np.clip(self._slice_x_idx, 0, max(0, ncols - 1)))
             self._slice_x_idx = idx
             self._slice_x_val = float(xc[idx])
-            lo, hi = self._slice_axis_range(self._panel_freq_range, 'y', yc)
-            mask = self._slice_visible_mask(yc, lo, hi)
-            self._slice_curve.setData(yc[mask], m[:, idx][mask])
-            self._set_slice_x_range(lo, hi, yc[mask])
-            self._apply_slice_amp_range(visible_line_values(
-                yc, m[:, idx], (lo, hi), valid_mask=self._matrix_amp_valid[:, idx]))
+            extent = self._slice_axis_range(self._panel_freq_range, 'y', yc)
+            self._set_slice_data(yc, m[:, idx], self._matrix_amp_valid[:, idx],
+                                 extent, keep_x=keep_x)
             if refresh_chrome:
                 self._set_slice_axis_label('bottom', self._y_label or 'Frequency (Hz)')
                 self._slice_marker_updating = True
@@ -908,7 +914,7 @@ class _SliceStrip(_CanvasBackref):
             self._slice_y_idx = int(np.argmin(np.abs(yc - pos)))
         else:
             self._slice_x_idx = int(np.argmin(np.abs(xc - pos)))
-        self._apply_slice()
+        self._apply_slice(keep_x=True)
         self.schedule_idle_quality()
 
     def _prepare_readout_layout(self, label: str) -> bool:
@@ -986,15 +992,13 @@ class _SliceStrip(_CanvasBackref):
                 self.slice_hint_requested.emit("点击位置超出谱图范围")
                 return
             self._slice_y_idx = self._freq_index_for(y)
-            self._apply_slice()
-            self.slice_picked.emit()
         else:
             if not (x0 <= x <= x1):
                 self.slice_hint_requested.emit("点击位置超出谱图范围")
                 return
             self._slice_x_idx = self._time_index_for(x)
-            self._apply_slice()
-            self.slice_picked.emit()
+        self._apply_slice(keep_x=True)
+        self.slice_picked.emit()
 
     def set_slice_button_labels(self, x_label: str, y_label: str) -> None:
         """Set the X/Y toggle segment captions (Order uses 按阶次 for Y)."""

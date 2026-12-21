@@ -2574,6 +2574,181 @@ def test_selecting_fft_curve_updates_time_preview(canvas):
     assert selected_width > primary_width
 
 
+def test_fft_selection_keeps_live_preview_and_all_windows(canvas, qapp, monkeypatch):
+    canvas.show()
+    entries = _overlay_entries()
+    canvas.plot_spectra(entries, xlim=(0, 50), amp_label="Amplitude", title="")
+    qapp.processEvents()
+    curves = tuple(canvas._time_curves)
+    axes = tuple(canvas._time_overlay_vbs)
+    main = canvas._plot_time.vb
+    main.setXRange(2, 4, padding=0)
+    for i, vb in enumerate((main, *axes)):
+        vb.setYRange(-i - 1, i + 1, padding=0)
+    qapp.processEvents()
+    before = [vb.viewRange() for vb in (main, *axes)]
+    events = []
+    for signal in (canvas.layout_geometry_changed, canvas.time_preview_viewport_changed,
+                   canvas.time_preview_range_changed):
+        signal.connect(lambda *args: events.append(args))
+    for curve in curves:
+        monkeypatch.setattr(curve.curve, 'setData', lambda *a, **kw: pytest.fail("replotted"))
+    for idx in (1, 1, 2, 0):
+        assert canvas.select_time_entry(idx)
+        qapp.processEvents()
+        assert tuple(canvas._time_curves) == curves
+        assert tuple(canvas._time_overlay_vbs) == axes
+        assert [vb.viewRange() for vb in (main, *axes)] == before
+        assert [c.opacity() for c in curves] == [1 if j == idx else .42 for j in range(3)]
+        assert curves[idx].curve.opts["pen"].widthF() == pytest.approx(1.9)
+        assert not events
+
+
+def test_fft_selection_matches_only_live_unambiguous_sources(canvas):
+    a, b, c = [dict(e, label="same", channel="speed", fid=fid, binding_id=bid)
+               for e, fid, bid in zip(_overlay_entries(), ("f", "f", "g"), ("x", "y", "x"))]
+    canvas.plot_spectra([a, b, c], xlim=(0, 50), amp_label="Amplitude", title="")
+    current = dict(b, signal=b["signal"] + 1)
+    canvas.plot_time_preview([dict(c), current], clear_spectrum=False)
+    curves = tuple(canvas._time_curves)
+    assert not canvas.select_time_entry(0)
+    assert canvas._selected_time_entry_idx is None
+    assert canvas.select_time_entry(1)
+    assert canvas._selected_time_entry_idx == 1
+    assert canvas.select_time_entry(2)
+    assert canvas._selected_time_entry_idx == 0
+    assert tuple(canvas._time_curves) == curves
+    assert curves[1]._preview_raw[1] is current["signal"]
+    canvas.plot_time_preview([dict(c), dict(c)], clear_spectrum=False)
+    assert all(curve._preview_raw is None and curve._preview_entry is None for curve in curves)
+    assert not canvas.select_time_entry(2)
+    assert not canvas.promote_time_entry_to_left_by_channel("g", "speed")
+    assert canvas._selected_time_entry_idx is None
+
+
+def test_fft_selection_redraws_cached_preview_strokes(canvas, qtbot, qapp):
+    canvas.resize(867, 700)
+    canvas.show()
+    qtbot.waitExposed(canvas)
+    t = np.linspace(0., 945., 94501)
+    entries = [dict(e, time=t, signal=np.sin(.01 * t + i), amp=e["amp"] * (i + 1))
+               for i, e in enumerate(_overlay_entries()[:2])]
+    canvas.plot_spectra(entries, xlim=(0, 50), amp_label="Amplitude", title="")
+    qtbot.waitUntil(lambda: canvas._aa_on)
+    canvas._plot_time.vb.setXRange(250, 420, padding=0)
+
+    def pixels(i):
+        scene = canvas._plot_amp.vb.mapViewToScene(QPointF(20, i + 1))
+        qtbot.mouseClick(canvas._glw.viewport(), Qt.LeftButton, pos=canvas._glw.mapFromScene(scene))
+        qapp.processEvents()
+        assert canvas._selected_time_entry_idx == i
+        return canvas._glw.grab().toImage()
+
+    original = pixels(0)
+    assert pixels(1) != original
+    assert pixels(0) == original
+
+
+def test_preview_color_dialog_cannot_apply_to_replaced_curve(canvas, monkeypatch):
+    from PyQt5.QtGui import QColor
+    from PyQt5.QtWidgets import QColorDialog
+
+    entries = _overlay_entries()
+    canvas.plot_time_preview(entries)
+    committed = []
+    canvas.user_appearance_committed.connect(lambda *args: committed.append(args))
+
+    def replace_while_open(*args):
+        canvas.plot_time_preview(entries[::-1])
+        return QColor("#123456")
+
+    monkeypatch.setattr(QColorDialog, "getColor", replace_while_open)
+    canvas._edit_time_curve_appearance(1)
+    assert not committed
+    assert entries[1]["color"] == "#22c55e"
+
+
+def test_fft_selection_skips_missing_preview_without_guessing_by_label(canvas):
+    a, b, c = _overlay_entries()
+    a.update(time=[], signal=[])
+    canvas.plot_spectra([a, b, c], xlim=(0, 50), amp_label="Amplitude", title="")
+    assert not canvas.select_time_entry(0)
+    assert canvas.select_time_entry(2)
+    assert canvas._time_curves[1].opacity() == 1
+    assert canvas._time_curves[0].opacity() < 1
+    canvas.plot_time_preview([dict(b), dict(c)], clear_spectrum=False)
+    assert not canvas.select_time_entry(2)
+
+
+def test_fft_preview_repeat_rebuild_never_feeds_auto_x_back(canvas, qapp):
+    canvas.show()
+    qapp.processEvents()
+    entries = _overlay_entries()
+    for _ in range(3):
+        canvas.plot_spectra(entries, xlim=(0, 50), amp_label="Amplitude", title="")
+        qapp.processEvents()
+        assert canvas.get_time_preview_xlim() == pytest.approx((0, 10))
+    canvas.reset_view_to_data_extents()
+    home = canvas.get_time_preview_xlim()
+    assert home[0] < 0 and home[1] > 10
+    for bounds in (home, (2, 4)):
+        canvas._plot_time.vb.setXRange(*bounds, padding=0)
+        canvas.promote_time_entry_to_left(1)
+        qapp.processEvents()
+        assert canvas.get_time_preview_xlim() == pytest.approx(bounds)
+        for vb in canvas._time_overlay_vbs:
+            assert vb.viewRange()[0] == pytest.approx(bounds)
+            assert not vb.autoRangeEnabled()[0]
+
+
+def test_fft_preview_aux_curves_share_x_transform_and_wheel(canvas, qapp):
+    from mf4_analyzer.ui._axis_handle import PgAxisHandle
+
+    canvas.show()
+    canvas.set_user_appearances({"preview": {"x_scale": "log"}})
+    entries = [dict(e, time=np.geomspace(.1, 100, len(e["signal"])))
+               for e in _overlay_entries()]
+    canvas.plot_spectra(entries, xlim=(0, 50), amp_label="Amplitude", title="")
+    qapp.processEvents()
+    handle = PgAxisHandle(canvas._plot_time, owner_canvas=canvas)
+    handle._chart_options_target = "preview"
+    for scale in ("log", "linear", "log"):
+        if handle.get_xscale() != scale:
+            handle.set_xscale(scale)
+        assert all(c.opts["logMode"][0] == (scale == "log") for c in canvas._time_curves)
+        handle.set_engineering_xlim(.5, 10)
+        canvas.promote_time_entry_to_left(1)
+        qapp.processEvents()
+        primary = canvas._plot_time.vb
+        aux = canvas._time_overlay_vbs[0]
+        before = primary.viewRange()[0]
+        assert canvas.visible_preview_seconds() == pytest.approx((.5, 10))
+        assert canvas._handle_wheel_dispatch(
+            delta=120, modifiers=Qt.ControlModifier, x_pos=1., y_pos=0.,
+            view_box=aux, axis=1,
+        )
+        assert primary.viewRange()[0] != before
+        for curve, vb, _ in canvas._time_curve_owners():
+            assert vb.viewRange()[0] == pytest.approx(primary.viewRange()[0])
+            assert curve.opts["logMode"][0] == (scale == "log")
+            np.testing.assert_allclose(curve.getData()[0], canvas._time_curves[0].getData()[0])
+
+
+def test_promote_left_keeps_live_preview_after_source_change(canvas):
+    a, b, c = [dict(e, fid=fid, channel="speed", label="same")
+               for e, fid in zip(_overlay_entries(), ("a", "b", "c"))]
+    canvas.plot_spectra([a, b], xlim=(0, 50), amp_label="Amplitude", title="")
+    canvas.plot_time_preview([dict(b), c], clear_spectrum=False)
+    assert not canvas.promote_time_entry_to_left_by_channel("a", "speed")
+    canvas.promote_time_entry_to_left(1)
+    assert not canvas.promote_time_entry_to_left_by_channel(None, "speed")
+    assert [curve._overlay_source for curve in canvas._time_curves] == [
+        ("c", "speed"), ("b", "speed")]
+    assert canvas._entries == [a, b]
+    assert canvas.select_time_entry(1)
+    assert canvas._selected_time_entry_idx == 1
+
+
 def _big_entry(label='big', color='#2563eb', n=4_000_000, freq_hz=12.0):
     """A multi-million-point time source (worst case for the per-selection
     full-resolution antialiased re-raster the preview used to do)."""
@@ -3281,7 +3456,7 @@ def test_preview_remark_uses_current_raw_sample_after_rebuild(canvas):
     assert canvas.visible_preview_seconds()[1] >= 20
     assert canvas._remarks[0]["data_x"] == t[j]
     canvas.select_time_entry(0)
-    assert not canvas._remarks
+    assert canvas._remarks == [live]
     assert canvas.snapshot_remarks() == [saved]
 
 
@@ -3618,11 +3793,18 @@ def test_time_preview_right_axis_has_channel_label(canvas, qapp):
     assert 'b' in label
 
 
-def test_promote_by_channel_name(canvas, qapp):
-    canvas.plot_spectra(_overlay_entries(), xlim=(0.0, 50.0),
+def test_promote_by_channel_uses_source_identity_only(canvas):
+    entries = _overlay_entries()
+    entries[1].update(fid="f", channel="speed")
+    entries[2].update(fid="g", channel="speed")
+    canvas.plot_spectra(entries, xlim=(0.0, 50.0),
                         amp_label='Amplitude', title='t')
-    assert canvas.promote_time_entry_to_left_by_channel(None, 'c') is True
-    assert canvas._entries[0]['label'] == 'c'
+    assert not canvas.promote_time_entry_to_left_by_channel(None, "a")
+    assert not canvas.promote_time_entry_to_left_by_channel(None, "c")
+    assert not canvas.promote_time_entry_to_left_by_channel("g", "c")
+    assert not canvas.promote_time_entry_to_left_by_channel("g", "eed")
+    assert canvas.promote_time_entry_to_left_by_channel("g", "speed")
+    assert canvas._entries[0] is entries[2]
 
 
 def test_time_preview_box_zoom_maps_y_fraction_to_aux(canvas, qapp):

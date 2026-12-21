@@ -435,6 +435,38 @@ def test_fft_preview_keeps_out_of_bounds_for_explicit_confirmation(
 
 
 @pytest.mark.parametrize("compare", [False, True], ids=["split", "peer"])
+def test_fft_preview_promotes_left_axis_only_in_focused_canvas(two_file_win, compare):
+    win = two_file_win
+    win.toolbar._set_mode("fft")
+    _check_speed_in_both(win)
+    page = win.chart_stack.page_fft
+    if compare:
+        mgr = win.analysis_managers["fft"]
+        host = mgr.get(mgr.active)
+        mgr.new_view(activate=False)
+        peer = mgr.get(1)
+        peer.attached_file_ids = list(win.files)
+        assert win.open_comparison("fft", host.view_id, peer.view_id)
+        assert win.focus_comparison("fft", peer.view_id, 0)
+        focused = page.peer_cards()[0].canvas
+    else:
+        win._on_analysis_split("fft", True)
+        page.set_focused_index(1)
+        focused = page.pane_canvas(1)
+
+    first = page.pane_canvas(0)
+    sources = [(fid, "speed") for fid in win.files]
+    entries = win._fft_time_preview_entries(checked=sources)
+    for canvas in (first, focused):
+        canvas.plot_time_preview(entries)
+        canvas._plot_time.vb.setXRange(.2, .6, padding=0)
+    win.navigator.primary_channel_requested.emit(*sources[1])
+    assert [c._overlay_source for c in first._time_curves] == sources
+    assert [c._overlay_source for c in focused._time_curves] == sources[::-1]
+    assert focused.get_time_preview_xlim() == pytest.approx((.2, .6))
+
+
+@pytest.mark.parametrize("compare", [False, True], ids=["split", "peer"])
 def test_fft_preview_wheel_only_commits_focused_canvas(two_file_win, compare):
     from PyQt5.QtCore import Qt
 

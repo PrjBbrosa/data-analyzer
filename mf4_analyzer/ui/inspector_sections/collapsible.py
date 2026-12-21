@@ -2,7 +2,7 @@
 from mf4_analyzer.ui_kit.theme_paint import set_themed_style
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QSize, Qt
+from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QPainter, QRegion
 from PyQt5.QtWidgets import (
     QApplication,
@@ -87,6 +87,8 @@ class _ElidedSummaryLabel(QLabel):
 
 class _CollapsibleParamSection(QWidget):
     """Merged preset + advanced-params section for contextual inspectors."""
+
+    presentation_settled = pyqtSignal()
 
     def __init__(
         self,
@@ -415,6 +417,10 @@ class _CollapsibleParamSection(QWidget):
         self._body.setVisible(self._expanded)
         if self._body_widget is not None:
             self._body_widget.setVisible(self._expanded)
+        # Notify the host once, after the clip and both visibility flags
+        # settle. Programmatic expansion blocks the button's toggled signal.
+        if self.isVisible():
+            self.presentation_settled.emit()
 
     def _transfer_focus_from_body(self):
         focus = QApplication.focusWidget()

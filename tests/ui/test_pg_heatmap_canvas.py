@@ -3835,6 +3835,77 @@ def test_slice_plot_zoom_does_not_reset_from_heatmap(qapp):
     c.deleteLater()
 
 
+@pytest.mark.parametrize('section', ['fft_time', 'order'])
+@pytest.mark.parametrize('direction', ['x', 'y'])
+def test_slice_pick_and_marker_drag_keep_independent_zoom(qapp, qtbot, section, direction):
+    from PyQt5.QtTest import QSignalSpy
+
+    c = PgHeatmapCanvas(with_slice=True)
+    qtbot.addWidget(c)
+    c.resize(800, 620)
+    c.show()
+    t = np.arange(9.)
+    y = t * (50 if section == 'fft_time' else 2)
+    matrix = np.add.outer(10 * t, t)
+    if section == 'fft_time':
+        result = SpectrogramResult(
+            times=t, frequencies=y, amplitude=matrix,
+            params=SpectrogramParams(fs=800., nfft=16), channel_name='slice', unit='Pa',
+        )
+        c.plot_result(result, amplitude_mode='amplitude', z_auto=True)
+    else:
+        c.plot_or_update_heatmap(matrix, (0., 8.), (0., 16.), y_label='Order',
+                                 x_coords=t, y_coords=y)
+        c._seed_slice()
+    c.set_slice_direction(direction)
+    qapp.processEvents()
+    fixed, free = (t, y) if direction == 'x' else (y, t)
+    vb = c._slice_plot.vb
+    window = free[[2, 6]]
+    vb.setXRange(*window, padding=0)
+    changes = QSignalSpy(vb.sigXRangeChanged)
+    point = c._plot.vb.mapViewToScene(QPointF(t[1], y[1]))
+    qtbot.mouseClick(c._glw.viewport(), Qt.LeftButton, pos=c._glw.mapFromScene(point))
+
+    for idx in (1, 7):
+        if idx == 7:
+            c._slice_marker.setValue(fixed[idx])
+        qapp.processEvents()
+        assert c._slice_marker.value() == pytest.approx(fixed[idx])
+        assert vb.viewRange()[0] == pytest.approx(window)
+        assert not changes
+        # Keep the whole map strip available to pan. Only the visible
+        # portion determines Y, including the usual 5% amplitude margin.
+        xs, ys = c._slice_curve.getData()
+        np.testing.assert_array_equal(xs, free)
+        values = matrix[:, idx] if direction == 'x' else matrix[idx, :]
+        np.testing.assert_array_equal(ys, values)
+        pad = .05 * (values[6] - values[2])
+        assert vb.viewRange()[1] == pytest.approx((values[2] - pad, values[6] + pad))
+
+    set_map_range = c._plot.setYRange if direction == 'x' else c._plot.setXRange
+    set_map_range(free[1], free[7], padding=0)
+    assert vb.viewRange()[0] == pytest.approx(free[[1, 7]])
+    c.reset_view_to_data_extents()
+    assert vb.viewRange()[0] == pytest.approx(c._plot.vb.viewRange()[int(direction == 'x')])
+
+
+def test_slice_pick_keeps_manual_amplitude_and_excludes_invalid_db(qtbot):
+    c = PgHeatmapCanvas(with_slice=True)
+    qtbot.addWidget(c)
+    amp = np.tile(np.array([1., .01, 0., .1, 1.])[:, None], (1, 4))
+    result = _make_spec('slice', amp)
+    for auto in (True, False):
+        c.plot_result(result, amplitude_mode='amplitude_db', z_auto=auto,
+                      db_reference=1., z_floor=-55., z_ceiling=-5.)
+        assert c._slice_plot.vb.viewRange()[0] == pytest.approx((0., 500.))
+        c._slice_plot.setXRange(125., 375., padding=0)
+        c._select_slice_at(0., 250.)
+        xlim, ylim = c._slice_plot.vb.viewRange()
+        assert xlim == pytest.approx((125., 375.))
+        assert ylim == pytest.approx((-41., -19.) if auto else (-55., -5.))
+
+
 def test_order_x_slice_uses_visible_order_range(qapp):
     c = PgHeatmapCanvas(with_slice=True)
     c.resize(640, 480)
