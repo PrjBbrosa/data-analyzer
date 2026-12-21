@@ -29,6 +29,7 @@ __all__ = [
     "left_axis_width_for_ticks",
     "pin_left_axes_to_common_width",
     "pin_value_axis_to_tick_need",
+    "seed_axis_auto_width",
 ]
 
 
@@ -79,6 +80,32 @@ def axis_tick_font(axis, fallback_pt: float):
     return font
 
 
+def _tick_text_width(axis, *, default=0.0, minimum_tick_text=""):
+    metrics = QFontMetricsF(axis_tick_font(axis, 9.0))
+    texts = axis_tick_texts(axis)
+    if minimum_tick_text:
+        texts.append(minimum_tick_text)
+    return max(
+        (metrics.boundingRect(TICK_TEXT_PROBE, Qt.AlignCenter, text).width()
+         for text in texts),
+        default=default,
+    )
+
+
+def seed_axis_auto_width(axis) -> None:
+    """Size an automatic Y axis before paint, including a previously pinned row.
+
+    The initial text reserve of 30 is only corrected during paint. Leave it
+    as a floor when ticks are unavailable so an empty column cannot collapse.
+    Releasing the pin lets AxisItem include title and tick offsets, and adapt
+    again when the user zooms.
+    """
+    axis.textWidth = _tick_text_width(
+        axis, default=max(float(axis.textWidth), 30.0),
+    )
+    axis.setWidth(None)
+
+
 def left_axis_width_for_ticks(axis, *, minimum_tick_text: str = "") -> float:
     """Width ``axis`` needs for the tick strings it is carrying *now*.
 
@@ -104,24 +131,7 @@ def left_axis_width_for_ticks(axis, *, minimum_tick_text: str = "") -> float:
     style = axis.style
     if not style.get("showValues", True):
         return 0.0
-    metrics = QFontMetricsF(axis_tick_font(axis, 9.0))
-    width = max(
-        (
-            float(
-                metrics.boundingRect(
-                    TICK_TEXT_PROBE, Qt.AlignCenter, text
-                ).width()
-            )
-            for text in axis_tick_texts(axis)
-        ),
-        default=0.0,
-    )
-    if minimum_tick_text:
-        # An optional ordinary-number column for sibling interactive charts.
-        # Batch and standalone value axes still reserve only their own text.
-        width = max(width, metrics.boundingRect(
-            TICK_TEXT_PROBE, Qt.AlignCenter, minimum_tick_text
-        ).width())
+    width = _tick_text_width(axis, minimum_tick_text=minimum_tick_text)
     width += float(style["tickTextOffset"][0])
     width += float(max(0, style["tickLength"]))
     label = getattr(axis, "label", None)

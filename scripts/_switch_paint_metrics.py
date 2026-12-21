@@ -97,7 +97,8 @@ def frame_metrics(times, frames, hz, *, noise=3, threshold=18):
 
 def handoff_metrics(times, controls, chart, hz, *, control_threshold=32,
                     chart_threshold=32, tolerance=10, geometry=None, target_empty=False,
-                    click_time=None, exposed=True):
+                    click_time=None, exposed=True, target=None, third=None,
+                    line_reference=None, blank_reference=None, geometry_tolerance=0):
     """Compare aligned RGB regions using their first/last stable frames as references.
 
     Pass timestamps in seconds, including click_time if known. Without it,
@@ -109,16 +110,25 @@ def handoff_metrics(times, controls, chart, hz, *, control_threshold=32,
     of per-frame anchor rectangles in the same coordinates. Indices of suspect
     frames survive sampling gaps. Actual business identity must be checked
     independently, particularly when the two endpoints look identical.
+
+    Supply a checked target crop if the final sample might be wrong. Third
+    is an independent reference crop of a different View. Line_reference
+    is a verified alternate rendering of the target at the same geometry
+    with only the line treatment changed. Never infer AA from a pixel
+    difference alone. Supply blank_reference to recognize an empty themed
+    plot (e.g. a dark grid). All references must be H x W x RGB.
     """
     import numpy as np
 
     n = len(times)
     if (n != len(controls) or n != len(chart) or not np.isfinite(hz) or hz <= 0
+            or not np.isfinite(geometry_tolerance) or geometry_tolerance < 0
             or (geometry is not None and len(geometry) != n)):
         raise ValueError("Expected aligned samples and a positive refresh rate")
     out = dict(coverage="UNVERIFIED", max_gap_ms=None, control_ms=None, chart_ms=None,
                complete_ms=None, stable_ms=None, stale_frames=[], late_control_frames=[],
-               reverted_frames=[],
+               reverted_frames=[], third_frames=[], mixed_frames=[], line_frames=[],
+               target_frames=[], complete_frames=[], comparable=False,
                blend_frames=[], blank_frames=[], geometry_frames=[], other_frames=[], gap_frames=[])
     if n < 3:
         return out
@@ -130,8 +140,9 @@ def handoff_metrics(times, controls, chart, hz, *, control_threshold=32,
     out["gap_frames"] = (np.flatnonzero(~valid) + 1).tolist()
     covered = exposed and valid.all() and (click_time is None or elapsed[0] < 0 < elapsed[-1])
 
-    def endpoints(frames, threshold):
-        first, last = (np.asarray(frames[i], dtype=np.int16) for i in (0, -1))
+    def endpoints(frames, threshold, reference=None):
+        first = np.asarray(frames[0], dtype=np.int16)
+        last = np.asarray(frames[-1] if reference is None else reference, dtype=np.int16)
         if first.ndim != 3 or first.shape[-1] != 3 or last.shape != first.shape:
             raise ValueError("Expected aligned RGB frames")
         mask = np.abs(last - first).max(axis=-1) > threshold
@@ -141,26 +152,68 @@ def handoff_metrics(times, controls, chart, hz, *, control_threshold=32,
         return np.abs(a - b).max(axis=-1) <= tolerance
 
     cmask, _, control = endpoints(controls, control_threshold)
-    mask, old, new = endpoints(chart, chart_threshold)
+    mask, old, new = endpoints(chart, chart_threshold, target)
     if not len(control) or not len(old):
         if covered:
             out["coverage"] = "UNKNOWN"
         return out
+
+    # Compare each alternate against both endpoints AND the other references.
+    # A third waveform may differ from a blank only where A and B both show
+    # the same background. The A/B mask alone would miss those pixels.
+    references = dict(source=chart[0], target=chart[-1] if target is None else target,
+                      third=third, line=line_reference,
+                      blank=None if target_empty else blank_reference)
+    alternatives = {}
+    ambiguous = False
+    for name in ("third", "line", "blank"):
+        ref = references[name]
+        if ref is None:
+            continue
+        pairs = []
+        for other, comparator in references.items():
+            if name == other or comparator is None:
+                continue
+            area, _, expected = endpoints((comparator, ref), chart_threshold)
+            if not len(expected):
+                ambiguous = True
+                break
+            pairs.append((area, expected))
+        else:
+            alternatives[name] = pairs
+
     stable = None
     for i in range(n):
         ms = round(float(elapsed[i]), 3)
         ready = matches(np.asarray(controls[i])[cmask], control).mean() >= .90
-        pixels = np.asarray(chart[i], dtype=np.int16)[mask]
+        frame = np.asarray(chart[i], dtype=np.int16)
+        pixels = frame[mask]
         source_pixels = matches(pixels, old)
         target_pixels = matches(pixels, new)
         previous = source_pixels.mean() >= .95
         current = target_pixels.mean() >= .95
+        aligned = geometry is None or np.allclose(
+            geometry[i], geometry[-1], atol=geometry_tolerance, rtol=0)
+        alternate = [name for name, pairs in alternatives.items()
+                     if all(matches(frame[area], expected).mean() >= .95
+                            for area, expected in pairs)]
+        line = alternate == ["line"]
+        if alternate:
+            previous = False
+            current = line
         if ready and out["control_ms"] is None:
             out["control_ms"] = ms
         if current and not ready:
             out["late_control_frames"].append(i)
-        if previous:
-            if out["complete_ms"] is not None:
+        if len(alternate) > 1:
+            ambiguous = True
+            out["other_frames"].append(i)
+        elif alternate == ["third"]:
+            out["third_frames"].append(i)
+        elif alternate == ["blank"]:
+            out["blank_frames"].append(i)
+        elif previous:
+            if out["target_frames"]:
                 out["reverted_frames"].append(i)
             elif ready:
                 out["stale_frames"].append(i)
@@ -175,6 +228,8 @@ def handoff_metrics(times, controls, chart, hz, *, control_threshold=32,
                 # instead follows a common fraction between the endpoints.
                 mixed = (source_pixels.mean() > .05 and target_pixels.mean() > .05
                          and (source_pixels | target_pixels).mean() >= .95)
+                if mixed:
+                    out["mixed_frames"].append(i)
                 delta = new - old
                 alpha = (((pixels - old).astype(float) * delta).sum()
                          / np.square(delta, dtype=float).sum())
@@ -184,21 +239,61 @@ def handoff_metrics(times, controls, chart, hz, *, control_threshold=32,
                 out["blend_frames" if blended else "other_frames"].append(i)
         elif out["chart_ms"] is None:
             out["chart_ms"] = ms
-        aligned = geometry is None or np.array_equal(geometry[i], geometry[-1])
-        if ready and not aligned:
+        if current:
+            out["target_frames"].append(i)
+            if line and aligned:
+                out["line_frames"].append(i)
+        if (ready or current) and not aligned:
             out["geometry_frames"].append(i)
         if ready and current and aligned:
+            out["complete_frames"].append(i)
             if out["complete_ms"] is None:
                 out["complete_ms"] = ms
-            if stable is None:
+            if line:
+                stable = None
+            elif stable is None:
                 stable = i
         else:
             stable = None
+    out["comparable"] = not ambiguous
     if stable is not None:
         out["stable_ms"] = round(float(elapsed[stable]), 3)
         if covered and n - stable >= 3:
-            out["coverage"] = "sampled"
+            out["coverage"] = "UNKNOWN" if ambiguous else "sampled"
     return out
+
+
+def pane_handoff_metrics(times, controls, panes, hz, *, click_time=None,
+                         exposed=True, control_threshold=32, geometry_tolerance=.5):
+    """Score aligned pane crops and require a simultaneous correct sample.
+
+    panes maps a name to handoff_metrics keyword arguments including chart.
+    Each pane may override controls with a local identifying region. Compare
+    the tab, legend, selected channel and readout in separate calls when
+    each is informative. A clean coverage flag describes sampling only.
+    """
+    if not panes:
+        raise ValueError("Expected at least one visible pane")
+    results = {}
+    for name, options in panes.items():
+        args = dict(controls=controls, control_threshold=control_threshold,
+                    geometry_tolerance=geometry_tolerance)
+        args.update(options)
+        results[name] = handoff_metrics(times, hz=hz, click_time=click_time,
+                                        exposed=exposed, **args)
+
+    targets = [set(row["target_frames"]) for row in results.values() if row["comparable"]]
+    complete = set.intersection(*(set(row["complete_frames"]) for row in results.values()))
+    statuses = {row["coverage"] for row in results.values()}
+    coverage = ("UNVERIFIED" if "UNVERIFIED" in statuses else
+                "UNKNOWN" if "UNKNOWN" in statuses else "sampled")
+    complete_ms = None
+    if complete and len(targets) == len(results):
+        start = times[0] if click_time is None else click_time
+        complete_ms = round(float(times[min(complete)] - start) * 1000, 3)
+    split = set.union(*targets) - set.intersection(*targets) if targets else set()
+    return dict(coverage=coverage, panes=results, complete_ms=complete_ms,
+                split_frames=sorted(split))
 
 
 def section_failures(samples):

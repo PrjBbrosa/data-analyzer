@@ -21,6 +21,7 @@ but the checked-in baseline under ``results/`` was still taken real-machine
 for consistency with the other five.
 
 Usage:
+    .venv/bin/python scripts/probe_view_switch_quality.py time-tabs --scenario rebuild --reps 10 --json-out out.json
     .venv/bin/python scripts/probe_view_switch_quality.py time-mainwindow --json-out out.json
     .venv/bin/python scripts/probe_view_switch_quality.py time-canvas --json-out out.json
     .venv/bin/python scripts/probe_view_switch_quality.py ylim-order --json-out out.json
@@ -2151,7 +2152,14 @@ def cmd_spectrum_switch(_args):
 # CLI
 # --------------------------------------------------------------------------
 
+def cmd_time_tabs(args):
+    from scripts._time_view_switch_probe import run
+
+    return run(args, _wait_window_exposed, _environment, _close_time_window)
+
+
 _HANDLERS = {
+    "time-tabs": cmd_time_tabs,
     "time-mainwindow": cmd_time_mainwindow,
     "time-canvas": cmd_time_canvas,
     "ylim-order": cmd_ylim_order,
@@ -2167,6 +2175,21 @@ def _arguments():
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser(
+        "time-tabs",
+        help="Click real time View tabs and report natural Qt paints. "
+             "Requires separate window recording to verify visible content.",
+    )
+    p.add_argument("--scenario", default="rebuild",
+                   choices=("rebuild", "single", "rows", "empty", "many",
+                            "bulk", "dense", "abc", "split"))
+    p.add_argument("--reps", type=int, default=3, help="Cycles; each direction once per cycle")
+    p.add_argument("--light", action="store_true",
+                   help="Skip detailed stage, memo and curve paint instrumentation")
+    p.add_argument("--check-home", action="store_true",
+                   help="Separate input trial; click Home after the first target paints")
+    p.add_argument("--json-out", type=Path, required=True)
 
     p = sub.add_parser(
         "time-mainwindow",
@@ -2274,6 +2297,9 @@ def main():
             json.dumps(result, ensure_ascii=False, indent=2, default=str) + "\n",
             encoding="utf-8",
         )
+    if args.command == "time-tabs" and not result["valid"]:
+        print(f"Invalid time-tabs measurements, inspect {json_out}", file=sys.stderr)
+        return 1
     return 0
 
 

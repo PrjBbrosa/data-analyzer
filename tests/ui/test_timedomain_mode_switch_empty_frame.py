@@ -206,18 +206,10 @@ def _assert_first_nonempty_stable(frames, canvas):
     last = nonempty[-1]
     assert first["n_axes"] == last["n_axes"] == len(canvas.axes_list)
     dpr = float(canvas.devicePixelRatioF() or 1.0)
-    # Bottom-axis heights and vertical ViewBox extent are the B/G3
-    # contraction contract. Overlay left/right gutters can still move on
-    # the first painted tick-textWidth refresh (offscreen); that is not
-    # the empty-frame flash and must not drive a speculative overlay
-    # geometry rewrite.
-    assert _physical_drift(first["heights"], last["heights"], dpr) <= 1.0 + 1e-6
-    first_union = first["vb_union"]
-    last_union = last["vb_union"]
-    assert first_union is not None and last_union is not None
-    top_bottom_first = (first_union[1], first_union[3])
-    top_bottom_last = (last_union[1], last_union[3])
-    assert _physical_drift(top_bottom_first, top_bottom_last, dpr) <= 1.0 + 1e-6
+    for frame in nonempty:
+        assert frame["vb_union"] is not None
+        for key in ("heights", "vb_union"):
+            assert _physical_drift(first[key], frame[key], dpr) <= 1.0 + 1e-6
 
 
 def _assert_no_empty_visible_frame(frames):

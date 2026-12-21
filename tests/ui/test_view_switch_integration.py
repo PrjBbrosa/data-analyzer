@@ -164,6 +164,45 @@ def test_subplot_empty_view_round_trip_rebuilds_full_canvas_geometry(
     _assert_subplot_materially_fills_viewport(w.canvas_time, 2)
 
 
+@pytest.mark.parametrize("second", ["speed", "torque"])
+def test_tab_history_starts_at_restored_view_even_with_shared_channels(
+    qtbot, qapp, loaded_csv, second,
+):
+    from PyQt5.QtCore import Qt
+
+    w = _make_loaded_window(qtbot, qapp, loaded_csv)
+    toolbar = w.chart_stack._time_toolbar
+    canvas = w.canvas_time
+    ranges = []
+    for i, channel in enumerate(("speed", second)):
+        if i:
+            w._on_view_new()
+            w._attach_files_to_focused_view([_fid(w)])
+        w.chart_stack.set_plot_mode("subplot")
+        _set_checked(w, channel)
+        w.plot_time()
+        qapp.processEvents()
+        ranges.append(_narrow_xlim(w, 0.1 + 0.4 * i, 0.4 + 0.4 * i))
+        canvas._primary_xaxis_ax.view_box.sigRangeChangedManually.emit([True, False])
+        toolbar._flush_pending_history()
+        assert toolbar._history_can_back()
+        w._capture_current_view()
+
+    tabs = w.view_tabbar.tabBar()
+    for index in (0, 1):
+        qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(index).center())
+        assert w.view_manager.active == index
+        _assert_pair(canvas.get_visible_xlim(), ranges[index])
+        assert not toolbar._history_can_back()
+        assert not toolbar._history_can_forward()
+        toolbar.home()
+        assert canvas.get_visible_xlim() != pytest.approx(ranges[index])
+        toolbar.back()
+        _assert_pair(canvas.get_visible_xlim(), ranges[index])
+        assert not toolbar._history_can_back()
+        assert toolbar._history_can_forward()
+
+
 def test_main_window_mounts_view_tabbar(qtbot):
     w = MainWindow()
     qtbot.addWidget(w)

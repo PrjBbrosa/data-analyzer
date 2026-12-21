@@ -369,6 +369,27 @@ def test_home_commits_pending_range_then_the_home_range(qapp, stack):
     assert canvas._primary_xaxis_ax.get_xlim() == pytest.approx((2.0, 4.0))
 
 
+def test_home_remembers_unannounced_time_zoom(qapp, stack):
+    stack.set_mode("time")
+    canvas = stack.canvas_time
+    toolbar = stack._time_toolbar
+    t = np.linspace(0.0, 10.0, 200)
+    canvas.plot_channels(
+        [("speed", True, t, np.sin(t), "#1769e0", "rpm", "file-a")],
+    )
+    qapp.processEvents()
+    # The custom wheel handler does not emit sigRangeChangedManually.
+    canvas._handle_wheel_dispatch(
+        delta=120, modifiers=Qt.ControlModifier, x_pos=3.0, y_pos=0.0,
+        view_box=canvas._primary_xaxis_ax.view_box,
+    )
+    zoomed = canvas.get_visible_xlim()
+    toolbar.home()
+    assert canvas.get_visible_xlim() != pytest.approx(zoomed)
+    toolbar.back()
+    assert canvas.get_visible_xlim() == pytest.approx(zoomed)
+
+
 def test_replot_discards_pending_history_before_replacing_curves(qapp, stack):
     stack.set_mode("time")
     canvas = stack.canvas_time

@@ -127,6 +127,46 @@
   },
   "owners": [
     {
+      "id": "time_axis_layout",
+      "supersedes": ["canvas", "ui_kit"],
+      "label": "Time axis width and first-frame layout",
+      "source_paths": [
+        "mf4_analyzer/ui/pg_canvas/canvas.py",
+        "mf4_analyzer/ui/pg_canvas/overlay_axes.py",
+        "mf4_analyzer/ui_kit/axis_metrics.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_subplot_left_axis_metrics.py",
+        "tests/ui/test_timedomain_mode_switch_empty_frame.py",
+        "tests/ui/test_overlay_grid_ticks.py",
+        "tests/ui/test_subplot_shared_axis.py",
+        "tests/ui/test_overlay_shared_axis.py",
+        "tests/ui/test_stacked_left_axis_metrics.py",
+        "tests/ui/test_heatmap_colorbar_axis_metrics.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_pg_canvas_backref_invariants.py",
+        "tests/ui/test_import_boundaries.py",
+        "tests/test_batch_render_qt.py"
+      ]
+    },
+    {
+      "id": "chart_navigation_history",
+      "label": "Navigation and time View history",
+      "source_paths": ["mf4_analyzer/ui/chart_stack/toolbar.py"],
+      "owner_tests": [
+        "tests/ui/test_toolbar_section_contract.py",
+        "tests/ui/test_view_switch_integration.py",
+        "tests/ui/test_split_focus_routing.py"
+      ]
+    },
+    {
+      "id": "time_split_layout",
+      "label": "Time pane split and collapse",
+      "source_paths": ["mf4_analyzer/ui/chart_stack/stack.py"],
+      "owner_tests": ["tests/ui/test_split_routing.py"]
+    },
+    {
       "id": "time_plot_display",
       "supersedes": ["canvas"],
       "label": "Time canvas refresh and cursor statistics",
@@ -190,11 +230,13 @@
       "id": "time_plot_probes",
       "label": "Time plot and View switch probe contracts",
       "source_paths": [
+        "scripts/_time_view_switch_probe.py",
         "scripts/probe_view_switch_quality.py",
         "scripts/probe_time_axis_consistency.py",
         "scripts/probe_time_plot.py"
       ],
       "owner_tests": [
+        "tests/test_time_view_switch_probe.py",
         "tests/test_probe_view_switch_quality.py",
         "tests/test_probe_time_plot.py",
         "tests/ui/test_time_plot_baseline.py",

@@ -23,9 +23,12 @@ Covers items 1 and 5 of section 6.1 in
 import numpy as np
 import pyqtgraph as pg
 import pytest
-from PyQt5.QtCore import QCoreApplication
+from PyQt5.QtCore import QCoreApplication, Qt
+from PyQt5.QtGui import QFontMetricsF
 
 from mf4_analyzer.ui_kit.axis_metrics import (
+    TICK_TEXT_PROBE,
+    axis_tick_font,
     axis_tick_texts,
     left_axis_width_for_ticks,
 )
@@ -90,6 +93,110 @@ def _settle(canvas):
 
 def _left_axes(canvas):
     return [handle._ax("left") for handle in canvas.axes_list]
+
+
+def _assert_auto_width_before_paint(canvas):
+    before = []
+    for handle in canvas.axes_list:
+        axis = handle.y_axis_item()
+        metrics = QFontMetricsF(axis_tick_font(axis, 9.0))
+        width = max(metrics.boundingRect(TICK_TEXT_PROBE, Qt.AlignCenter, text).width()
+                    for text in axis_tick_texts(axis))
+        assert axis.fixedWidth is None
+        assert axis.textWidth == pytest.approx(width, abs=_EPS)
+        assert axis.width() == pytest.approx(left_axis_width_for_ticks(axis), abs=_EPS)
+        before.append((axis.textWidth, handle.view_box.sceneBoundingRect().getCoords()))
+
+    canvas.grab()
+    QCoreApplication.processEvents()  # include layout requests posted by the paint
+    for handle, (width, coords) in zip(canvas.axes_list, before, strict=True):
+        assert handle.y_axis_item().textWidth == pytest.approx(width, abs=_EPS)
+        assert handle.view_box.sceneBoundingRect().getCoords() == pytest.approx(
+            coords, abs=_EPS,
+        )
+
+
+@pytest.mark.parametrize("path,limit,density", [
+    ("subplot", 1, 6),
+    ("subplot", 5000, 4),
+    ("overlay-single", 5000, 6),
+    ("shared-row", 5000, 8),
+    ("retained", 1, 6),
+    ("retained", 5000, 6),
+    ("overlay-multiple", 5000, 6),
+])
+def test_restore_sizes_auto_axes_before_first_paint(qtbot, path, limit, density):
+    canvas = _canvas()
+    qtbot.addWidget(canvas)
+    mode = "overlay" if path.startswith("overlay") else "subplot"
+    rows = _NARROW_ROWS[:1]
+    if path == "shared-row":
+        rows = [(*row, {"axis_group": 1}) for row in _NARROW_ROWS]
+    elif path == "overlay-multiple":
+        rows = _NARROW_ROWS + [_WIDE_ROW]
+    if path == "retained":
+        canvas.plot_channels(_NARROW_ROWS, mode=mode)
+        _settle(canvas)
+        old = canvas.axes_list[0]
+        result = canvas.try_apply_selection_delta(rows, mode=mode)
+        assert result["applied"] and canvas.axes_list == [old]
+    else:
+        canvas.plot_channels(rows, mode=mode, defer_first_frame=True,
+                             defer_axis_finalize=True)
+    assert len(canvas.axes_list) == (3 if path == "overlay-multiple" else 1)
+    canvas.restore_visible_xlim((3, 21), flush=False)
+    bounds = (-limit, limit)
+    canvas.restore_visible_ylims({k: bounds for k in canvas.get_visible_ylims()})
+    canvas.set_tick_density(10, density)
+    canvas.settle_view_restore()
+    _assert_auto_width_before_paint(canvas)
+    for handle in canvas.axes_list:
+        assert handle.get_ylim() == pytest.approx(bounds)
+
+
+def test_single_constant_first_visit_and_zoom_keep_auto_width(qtbot, drawn_left_labels):
+    canvas = _canvas()
+    qtbot.addWidget(canvas)
+    row = ("force", True, _T, np.full_like(_T, -7.0), "#7070e0", "N", "f1")
+    canvas.plot_channels([row], mode="subplot")
+    _assert_auto_width_before_paint(canvas)
+    handle, = canvas.axes_list
+    axis = handle.y_axis_item()
+    for limit in (500000, 1):
+        handle.set_ylim(-limit, limit)
+        _settle(canvas)
+        canvas.grab()
+        assert axis.fixedWidth is None
+        assert set(axis_tick_texts(axis)) <= set(drawn_left_labels(axis))
+
+
+@pytest.mark.parametrize("height", [200, 900])
+def test_log_restore_uses_the_tick_levels_that_fit(qtbot, height, drawn_left_labels):
+    canvas = _canvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(810, height)
+    QCoreApplication.processEvents()
+    row = ("force", True, _T, 10 ** np.sin(_T), "#7070e0", "N", "f1")
+    canvas.plot_channels([row], mode="subplot", defer_first_frame=True,
+                         defer_axis_finalize=True)
+    handle, = canvas.axes_list
+    handle.set_yscale("log")
+    canvas.restore_visible_xlim((3, 21), flush=False)
+    canvas.restore_visible_ylims({k: (-1, 2) for k in canvas.get_visible_ylims()})
+    canvas.set_tick_density(10, 6)
+    canvas.settle_view_restore()
+    axis = handle.y_axis_item()
+    before = handle.view_box.sceneBoundingRect().getCoords()
+    width = axis.textWidth
+    canvas.grab()
+    QCoreApplication.processEvents()
+    assert axis.textWidth == pytest.approx(width, abs=_EPS)
+    assert handle.view_box.sceneBoundingRect().getCoords() == pytest.approx(
+        before, abs=_EPS,
+    )
+    assert axis.fixedWidth is None
+    spacing, values = axis.tickValues(*axis.range, axis.height())[0]
+    assert values and set(axis.tickStrings(values, 1, spacing)) <= set(drawn_left_labels(axis))
 
 
 def test_added_wide_label_row_widens_every_subplot_left_axis(

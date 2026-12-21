@@ -78,8 +78,10 @@ from PyQt5.QtCore import (
 )
 from PyQt5.QtGui import (
     QFontMetricsF,
+    QPainter,
     QPainterPath,
     QPen,
+    QPicture,
     QPixmap,
 )
 from PyQt5.QtWidgets import (
@@ -148,7 +150,11 @@ from mf4_analyzer.ui.pg_canvas.viewbox import (
 )
 from mf4_analyzer.ui.pg_canvas import renderer as _renderer
 from mf4_analyzer.ui.pg_canvas.overlay_axes import OverlayAxisManager
-from mf4_analyzer.ui_kit.axis_metrics import pin_left_axes_to_common_width
+from mf4_analyzer.ui_kit.axis_metrics import (
+    activate_item_layouts,
+    pin_left_axes_to_common_width,
+    seed_axis_auto_width,
+)
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from .theme_refresh import recolor_axis_frame, recolor_curve, recolor_lines
 from mf4_analyzer.ui.axis_group_palette import axis_group_color
@@ -1406,6 +1412,8 @@ class TimeDomainCanvasPG(QWidget):
             self._tick_density_controller._apply_tick_density_to_all_axes()
             if self._overlay_mode:
                 self._repin_overlay_channel_ticks()
+            else:
+                self._unify_subplot_left_axis_widths()
 
         if self._overlay_mode:
             # PlotItem columns, not just glw.ci — collapsed right axes still
@@ -2814,6 +2822,12 @@ class TimeDomainCanvasPG(QWidget):
         # A request armed before this closing step would observe provisional
         # X-only geometry, so it cannot be carried into the final transaction.
         self._invalidate_presentation_paint_ack()
+        if self._refresh_pending and self._resize_settle_timer.isActive():
+            # A retained pane resized as part of this restore. Subplot labels
+            # and ticks already use the new geometry. Let the pending flush
+            # consume it once instead of downgrading AA again after first paint.
+            self._resize_settle_timer.stop()
+            self._refresh_overlay_axis_labels()
         if self._overlay_mode:
             self._repin_overlay_channel_ticks(reframe=False)
             self._realize_overlay_axis_columns()
@@ -5550,8 +5564,7 @@ class TimeDomainCanvasPG(QWidget):
         geometry: the left unifier reads tick-label text width, whose tick set
         depends on the row heights the bottom unifier just assigned, so left
         runs last. Always ends in a layout activation so the realized-geometry
-        postcondition never depends on an inner unifier's early return
-        (``_unify_subplot_left_axis_widths`` returns early below two axes).
+        postcondition never depends on an inner unifier's early return.
         """
         if not self.axes_list:
             return
@@ -5649,10 +5662,30 @@ class TimeDomainCanvasPG(QWidget):
         renderer's semantics: an axis does not shrink back when its labels
         get shorter. See ``ui_kit.axis_metrics`` for the tradeoff note.
 
-        Only meaningful in subplot mode (``_subplot_label_specs`` is the
-        subplot marker); short-circuits otherwise so overlay/single paths
-        are untouched.
+        A single row needs automatic sizing, even when it was previously
+        aligned with siblings. Plain single-channel plots have no subplot
+        label specs, but need the same pre-paint measurement.
         """
+        if len(self.axes_list) == 1 and not self._overlay_mode:
+            handle = self.axes_list[0]
+            axis = handle.y_axis_item()
+            owners = (self._glw.ci, handle.plot_item)
+            seed_axis_auto_width(axis)
+            activate_item_layouts(owners)
+            if axis.logMode:
+                # Log ticks can have a second, wider level even at
+                # maxTickLevel=0. Let AxisItem apply its crowding rules at
+                # the realized height. This only measures, never paints.
+                width = axis.textWidth
+                picture = QPicture()
+                painter = QPainter(picture)
+                try:
+                    axis.generateDrawSpecs(painter)
+                finally:
+                    painter.end()
+                if axis.textWidth != width:
+                    activate_item_layouts(owners)
+            return
         if not self._subplot_label_specs:
             return
         left_axes = []

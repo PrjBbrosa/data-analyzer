@@ -687,7 +687,22 @@ def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypat
         "mf4_analyzer/ui/time_curve_bindings.py": {"tests/ui/test_time_plot_sample_truth.py"},
         "mf4_analyzer/ui/main_window/_view_mixin.py": {"tests/ui/test_view_activation_timing.py"},
         "mf4_analyzer/ui/main_window/_state_holders.py": {"tests/ui/test_view_activation_timing.py"},
-        "mf4_analyzer/ui/pg_canvas/canvas.py": {"tests/ui/test_pg_line_canvas.py"},
+        "mf4_analyzer/ui/pg_canvas/canvas.py": {
+            "tests/ui/test_pg_line_canvas.py", "tests/ui/test_subplot_left_axis_metrics.py",
+            "tests/ui/test_timedomain_mode_switch_empty_frame.py",
+        },
+        "mf4_analyzer/ui/pg_canvas/overlay_axes.py": {
+            "tests/ui/test_subplot_left_axis_metrics.py", "tests/ui/test_overlay_grid_ticks.py",
+        },
+        "mf4_analyzer/ui_kit/axis_metrics.py": {
+            "tests/ui/test_subplot_left_axis_metrics.py", "tests/ui/test_stacked_left_axis_metrics.py",
+        },
+        "mf4_analyzer/ui/chart_stack/stack.py": {"tests/ui/test_split_routing.py"},
+        "mf4_analyzer/ui/chart_stack/toolbar.py": {
+            "tests/ui/test_toolbar_section_contract.py", "tests/ui/test_view_switch_integration.py",
+        },
+        "scripts/_time_view_switch_probe.py": {"tests/test_time_view_switch_probe.py"},
+        "scripts/probe_view_switch_quality.py": {"tests/test_time_view_switch_probe.py"},
         "mf4_analyzer/ui/pg_canvas/cursor.py": {
             "tests/ui/test_custom_x_cursor_contract.py",
             "tests/ui/test_cursor_sampling.py",

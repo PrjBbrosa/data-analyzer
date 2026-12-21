@@ -185,6 +185,137 @@ def test_handoff_unknown_if_regions_indistinguishable_and_sparse_curve_detected(
     assert mixed['chart_ms'] == 16.667
 
 
+def _pane_capture():
+    import numpy as np
+
+    # Each reference has a sparse line at a different height. On the mask
+    # where A and B differ, C looks exactly like an empty white canvas.
+    refs = np.full((3, 12, 20, 3), 255, dtype='u1')
+    for i, ref in enumerate(refs):
+        ref[2 + i * 3, :, 0] = 20
+    controls = np.zeros((9, 1, 3, 3), dtype='u1')
+    controls[2:] = 180
+    return np.arange(len(controls)) / 60, controls, refs
+
+
+def test_pane_handoff_distinguishes_third_blank_mixture_and_late_peer():
+    import numpy as np
+    from scripts._switch_paint_metrics import pane_handoff_metrics
+
+    times, controls, refs = _pane_capture()
+    left = refs[[0, 0, 1, 1, 1, 1, 1, 1, 1]]
+    right = refs[[0, 0, 0, 2, 1, 1, 1, 1, 1]]
+    right[4] = 255
+    right[5, :, :8] = refs[0, :, :8]
+    result = pane_handoff_metrics(times, controls, {
+        'left': dict(chart=left, third=refs[2]),
+        'right': dict(chart=right, third=refs[2], blank_reference=np.full_like(refs[2], 255)),
+    }, 60, click_time=.02)
+    assert result['coverage'] == 'sampled'
+    assert result['split_frames'] == [2, 3, 4, 5]
+    assert result['complete_ms'] == 80
+    assert result['panes']['left']['third_frames'] == []
+    late = result['panes']['right']
+    assert late['stale_frames'] == [2]
+    assert late['third_frames'] == [3]
+    assert late['blank_frames'] == [4]
+    assert late['mixed_frames'] == late['blend_frames'] == [5]
+    assert late['other_frames'] == []
+
+
+def test_handoff_uses_checked_target_even_when_final_frame_is_wrong():
+    from scripts._switch_paint_metrics import handoff_metrics
+
+    times, controls, refs = _pane_capture()
+    chart = refs[[0, 0, 1, 1, 1, 0, 2, 2, 2]]
+    times[5:] += .04
+    result = handoff_metrics(times, controls, chart, 60, target=refs[1], third=refs[2])
+    assert result['coverage'] == 'UNVERIFIED'
+    assert result['gap_frames'] == [5]
+    assert result['reverted_frames'] == [5]
+    assert result['third_frames'] == [6, 7, 8]
+    assert result['stable_ms'] is None
+
+
+def test_handoff_does_not_infer_aa_from_unrelated_pixel_or_geometry_changes():
+    from scripts._switch_paint_metrics import handoff_metrics
+
+    times, controls, refs = _pane_capture()
+    chart = refs[[0, 0, 1, 1, 1, 1, 1, 1, 1]]
+    chart[3, 5, :, 0] = 75
+    chart[4, 5, :, 1] = 0
+    chart[5] = refs[0]
+    geometry = [(40,)] * 2 + [(54.8,), (39.5,)] + [(39.2,)] * 5
+    result = handoff_metrics(times, controls, chart, 60, geometry=geometry,
+                             geometry_tolerance=.5, line_reference=chart[3])
+    assert result['geometry_frames'] == [2]
+    assert result['line_frames'] == [3]
+    assert result['other_frames'] == [4]
+    assert result['reverted_frames'] == [5]
+    assert result['complete_ms'] == 50
+    assert result['stable_ms'] == 100
+
+
+def test_pane_handoff_similar_reference_and_gaps_cannot_hide_confirmed_errors():
+    from scripts._switch_paint_metrics import pane_handoff_metrics
+
+    times, controls, refs = _pane_capture()
+    chart = refs[[0, 0, 0, 1, 1, 1, 1, 1, 1]]
+    panes = {'a': dict(chart=chart, third=refs[1]), 'b': dict(chart=chart)}
+    result = pane_handoff_metrics(times, controls, panes, 60)
+    assert result['coverage'] == 'UNKNOWN'
+    assert result['panes']['a']['third_frames'] == []
+    assert result['panes']['b']['stale_frames'] == [2]
+    times[2] = times[1]
+    result = pane_handoff_metrics(times, controls, panes, 60)
+    assert result['coverage'] == 'UNVERIFIED'
+    assert result['panes']['b']['stale_frames'] == [2]
+
+
+def test_pane_handoff_no_joint_completion_for_alternating_peers():
+    from scripts._switch_paint_metrics import pane_handoff_metrics
+
+    times, controls, refs = _pane_capture()
+    result = pane_handoff_metrics(times, controls, {
+        'a': dict(chart=refs[[0, 0, 1, 0, 1, 0, 1, 0, 1]], target=refs[1]),
+        'b': dict(chart=refs[[0, 0, 0, 1, 0, 1, 0, 1, 0]], target=refs[1]),
+    }, 60)
+    assert result['complete_ms'] is None
+    assert result['coverage'] == 'UNVERIFIED'
+    assert result['split_frames'] == list(range(2, 9))
+
+
+def test_pane_handoff_unchanged_peer_is_not_evidence_of_a_split():
+    from scripts._switch_paint_metrics import pane_handoff_metrics
+
+    times, controls, refs = _pane_capture()
+    result = pane_handoff_metrics(times, controls, {
+        'changed': dict(chart=refs[[0, 0, 1, 1, 1, 1, 1, 1, 1]]),
+        'same': dict(chart=refs[[0] * len(times)]),
+    }, 60)
+    assert result['coverage'] == 'UNKNOWN'
+    assert result['complete_ms'] is None
+    assert result['split_frames'] == []
+
+
+def test_dark_clear_is_distinct_from_a_legal_empty_target():
+    import numpy as np
+    from scripts._switch_paint_metrics import handoff_metrics
+
+    times, controls, refs = _pane_capture()
+    chart = refs[[0, 0, 1, 1, 1, 1, 1, 1, 1]]
+    blank = np.full_like(refs[0], [24, 28, 32])
+    chart[2] = blank
+    result = handoff_metrics(times, controls, chart, 60, blank_reference=blank)
+    assert result['blank_frames'] == [2]
+    assert result['other_frames'] == []
+    chart[2:] = blank
+    result = handoff_metrics(times, controls, chart, 60, target_empty=True,
+                             blank_reference=blank)
+    assert result['blank_frames'] == []
+    assert result['coverage'] == 'sampled'
+
+
 def test_direct_paint_requires_visible_bound_target_result_outside_captures():
     from scripts._switch_paint_metrics import first_target_paint_ms
 

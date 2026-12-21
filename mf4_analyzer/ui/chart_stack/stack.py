@@ -1358,7 +1358,11 @@ class ChartStack(QWidget):
             self._time_split.addWidget(self._secondary_card)
             self._install_focus_filter(self._secondary_card)
             self._pinned_cursors.bind_canvas(canvas)
-        self._secondary_card.setVisible(True)
+        if self._secondary_card.isHidden():
+            self._secondary_card.show()
+            # Account for the handle before setSizes divides the pane width.
+            # Otherwise the queued layout takes pixels from both restored views.
+            self._time_split.refresh()
         total = max(2, self._time_split.width())
         left = max(1, total // 2)
         self._time_split.setSizes([left, max(1, total - left)])
@@ -1416,7 +1420,11 @@ class ChartStack(QWidget):
                 secondary_toolbar.discard_pending_history()
             self._secondary_card.canvas._curve_hover.set_focused(False)
             self._secondary_card.close_cursor_display_popover()
-            self._secondary_card.setVisible(False)
+            if not self._secondary_card.isHidden():
+                self._secondary_card.hide()
+                # QSplitter normally expands the survivor on a queued layout
+                # request. The next View measures its axes and ink immediately.
+                self._time_split.refresh()
             self._drop_cursor_canvas_state(self._secondary_card.canvas)
         if self._pill_secondary is not None:
             self._clear_cursor_pill_content(

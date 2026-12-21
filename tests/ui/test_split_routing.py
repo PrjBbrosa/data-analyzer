@@ -1,4 +1,5 @@
 import pytest
+from PyQt5.QtCore import Qt
 
 from tests.ui.test_view_switch_integration import (
     _assert_pair,
@@ -128,6 +129,73 @@ def test_directional_merge_only_host_splits(
     _assert_canvas_ylims(w.canvas_time, view1_ylims)
     _assert_pair(w.chart_stack.secondary_canvas().get_visible_xlim(), view2_xlim)
     _assert_canvas_ylims(w.chart_stack.secondary_canvas(), view2_ylims)
+
+
+def test_tab_leaving_split_settles_and_paints_at_full_width(
+    qtbot, qapp, loaded_csv, monkeypatch,
+):
+    w, *_ = _make_speed_vs_torque_views(qtbot, qapp, loaded_csv)
+    canvas = w.canvas_time
+    viewport = canvas._glw.viewport()
+    full_width = viewport.width()
+    w.view_manager.set_split(1)
+    qapp.processEvents()
+    assert viewport.width() < full_width
+    settled = []
+    painted = []
+    settle = canvas.settle_view_restore
+    graphics = type(canvas._glw)
+    paint = graphics.paintEvent
+
+    def record_settle():
+        settle()
+        settled.append(viewport.width())
+
+    def record_paint(view, event):
+        # The outgoing preview can paint before the new View settles.
+        if view is canvas._glw and settled:
+            painted.append(viewport.width())
+        return paint(view, event)
+
+    monkeypatch.setattr(canvas, "settle_view_restore", record_settle)
+    monkeypatch.setattr(graphics, "paintEvent", record_paint)
+    tabs = w.view_tabbar.tabBar()
+    qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(1).center())
+    qtbot.waitUntil(lambda: bool(painted) and viewport.width() == full_width)
+    assert w.view_manager.active == 1
+    assert _shows_channel(canvas, "torque")
+    assert settled == [full_width]
+    assert set(painted) == {full_width}
+
+
+def test_tab_reentering_split_settles_both_panes_at_final_width(
+    qtbot, qapp, loaded_csv, monkeypatch,
+):
+    w, *_ = _make_speed_vs_torque_views(qtbot, qapp, loaded_csv)
+    w.view_manager.set_split(1)
+    qapp.processEvents()
+    tabs = w.view_tabbar.tabBar()
+    qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(1).center())
+    qapp.processEvents()
+    primary, secondary = w.canvas_time, w.chart_stack.secondary_canvas()
+    settled = []
+    settle = type(primary).settle_view_restore
+
+    def record(canvas):
+        settle(canvas)
+        settled.append((canvas, canvas._glw.viewport().width()))
+
+    monkeypatch.setattr(type(primary), "settle_view_restore", record)
+    qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(0).center())
+    qapp.processEvents()
+    assert w.chart_stack.split_active()
+    assert settled == [(c, c._glw.viewport().width()) for c in (primary, secondary)]
+    for canvas in (primary, secondary):
+        assert not canvas._resize_settle_timer.isActive()
+    # Later external resizes still need the ordinary quiet window.
+    w.resize(w.width() + 120, w.height())
+    qapp.processEvents()
+    assert primary._resize_settle_timer.isActive()
 
 
 def test_split_render_does_not_pollute_active_view_ui(qtbot, qapp, loaded_csv):

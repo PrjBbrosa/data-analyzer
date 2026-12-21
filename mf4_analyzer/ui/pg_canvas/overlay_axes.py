@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 from PyQt5.QtCore import QEasingCurve, QVariantAnimation, Qt
-from PyQt5.QtGui import QFontMetrics, QFontMetricsF
+from PyQt5.QtGui import QFontMetrics
 
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
@@ -18,10 +18,8 @@ from mf4_analyzer.ui.data_color import display_data_color, remember_stored_color
 
 from mf4_analyzer.qt_chart_fonts import CHART_FONT_PT
 from mf4_analyzer.ui_kit.axis_metrics import (
-    TICK_TEXT_PROBE,
     activate_item_layouts,
-    axis_tick_font,
-    axis_tick_texts,
+    seed_axis_auto_width,
 )
 from mf4_analyzer.ui._axis_handle import (
     pg_axis_neutral_color,
@@ -55,9 +53,7 @@ _DEFAULT_OVERLAY_DIVISIONS = DEFAULT_CHART_TICK_DENSITY[1]
 _OVERLAY_AXIS_LABEL_MIN_CHARS = 12
 _OVERLAY_AXIS_LABEL_FALLBACK_CHARS = 22
 _OVERLAY_AXIS_LABEL_VERTICAL_PADDING_PX = 32.0
-# pyqtgraph AxisItem.textWidth starts at 30. Zero it and the PlotItem column
-# collapses: ticks still paint, stacked on the same X.
-_OVERLAY_AXIS_MIN_TEXT_WIDTH = 30.0
+
 
 def _finite_connect_kw(values):
     """Keep NaN gaps from being stroked as one continuous segment."""
@@ -746,32 +742,6 @@ class OverlayAxisManager(_CanvasBackref):
             handle = getattr(self, "_x_master_handle", None)
         return getattr(handle, "plot_item", None) if handle is not None else None
 
-    def _seed_overlay_axis_auto_width(self, axis):
-        """Fill AxisItem.textWidth from current tick strings, then auto-size.
-
-        ``setWidth(w)`` is a hard clamp. Seeding ``textWidth`` and releasing
-        with ``setWidth(None)`` lets ``_updateWidth`` add tick offset, tick
-        length, and the rotated-label allowance the same way a later paint
-        would, so wide numbers are not jammed.
-        """
-        texts = axis_tick_texts(axis)
-        if texts:
-            metrics = QFontMetricsF(axis_tick_font(axis, 9.0))
-            axis.textWidth = max(
-                float(
-                    metrics.boundingRect(
-                        TICK_TEXT_PROBE, Qt.AlignCenter, text
-                    ).width()
-                )
-                for text in texts
-            )
-        else:
-            axis.textWidth = max(
-                float(getattr(axis, "textWidth", 0) or 0),
-                _OVERLAY_AXIS_MIN_TEXT_WIDTH,
-            )
-        axis.setWidth(None)
-
     def _realize_overlay_axis_columns(self):
         """Realize the left and right overlay columns before the first paint.
 
@@ -789,7 +759,7 @@ class OverlayAxisManager(_CanvasBackref):
             return
         for axis in list(self._overlay_aux_axes):
             try:
-                self._seed_overlay_axis_auto_width(axis)
+                seed_axis_auto_width(axis)
             except RuntimeError:
                 # A deferred Qt delete can invalidate the sip AxisItem between
                 # the restore pass and this final layout realization.

@@ -1,4 +1,6 @@
 """PgNavigationToolbar, ToolbarScrollHost, and _TickDensityPopover."""
+import weakref
+
 from PyQt5.QtCore import QEvent, QPoint, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
@@ -530,6 +532,7 @@ class PgNavigationToolbar(QToolBar):
         self._view_stack: list = []
         self._view_pointer: int = -1
         self._history_binding_token = None
+        self._history_owner = None
         self._view_stack_max = 32
         # Guard set True while restoring (back/forward/home) so the range-
         # change signal those restores fire does NOT re-push a history entry.
@@ -809,6 +812,23 @@ class PgNavigationToolbar(QToolBar):
                 self._view_pointer = 0
         self._refresh_history_actions()
 
+    def settle_view_history(self, owner):
+        """Start navigation at the restored ranges, after the plot callback.
+
+        Different tabs can reuse every axis, even the same channel keys.
+        Keep history on a re-projection of the same object and ranges only.
+        """
+        snap = self._snapshot_view()
+        same_owner = self._history_owner is not None and self._history_owner() is owner
+        if same_owner and self._view_pointer >= 0 and self._view_stack[self._view_pointer] == snap:
+            return
+        self.discard_pending_history()
+        self._history_owner = weakref.ref(owner)
+        self._history_binding_token = self._history_content_token()
+        self._view_stack = [snap] if snap else []
+        self._view_pointer = len(self._view_stack) - 1
+        self._refresh_history_actions()
+
     def _history_content_token(self):
         """Identity of the plotted content, stable across a same-channel replot."""
 
@@ -906,6 +926,7 @@ class PgNavigationToolbar(QToolBar):
         self.discard_pending_history()
         self._view_stack = []
         self._view_pointer = -1
+        self._history_owner = None
         self._disconnect_history_sources()
         self._refresh_history_actions()
 
@@ -1009,8 +1030,14 @@ class PgNavigationToolbar(QToolBar):
         The in-flight gesture is committed first, then the post-home range, so
         Back can return to the view Home replaced.
         """
+        from ..pg_canvas.canvas import TimeDomainCanvasPG
+
         canvas = self._canvas
         self._flush_pending_history()
+        if isinstance(canvas, TimeDomainCanvasPG):
+            # Ctrl+wheel can change X without a ViewBox manual-range signal.
+            # Consecutive identical snapshots are already coalesced.
+            self._commit_pending_view()
         self._restoring = True
         try:
             sync = getattr(canvas, "reset_view_to_data_extents", None)
