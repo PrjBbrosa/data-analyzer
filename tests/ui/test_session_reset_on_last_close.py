@@ -806,6 +806,78 @@ def test_repeated_placeholder_cycles_do_not_accumulate_rows(
     assert canvas._layout_recovery_count == 0
 
 
+@pytest.mark.parametrize("keyword, selected", [
+    ("NOT_THIS", False), ("", True), ("NOT_THIS", True), ("", False),
+])
+@pytest.mark.parametrize("replace", [False, True])
+def test_filters_end_only_with_project(
+    qapp, qtbot, tmp_path, monkeypatch, keyword, selected, replace,
+):
+    from PyQt5.QtCore import Qt
+
+    from mf4_analyzer.ui.main_window.project_dirty import DirtyGuardResult
+
+    win, a, b = _load_two(qtbot, tmp_path)
+    project = tmp_path / "next.tlproj"
+    assert win.save_project(project)
+    channels = win.channel_list
+    channels.search.setText(keyword)
+    channels.btn_selected_only.setChecked(selected)
+    with monkeypatch.context() as guard:
+        guard.setattr(
+            win, "confirm_leave_unsaved_project", lambda **kw: DirtyGuardResult.CANCELLED,
+        )
+        assert not win.close_project()
+        assert (channels.search.text(), channels.btn_selected_only.isChecked()) == (keyword, selected)
+    win._close(b, force=True)
+    win.close_all(force=True)
+    assert (channels.search.text(), channels.btn_selected_only.isChecked()) == (keyword, selected)
+
+    if not replace:
+        assert win.close_project(already_confirmed=True)
+        assert not channels.search.text() and not channels.btn_selected_only.isChecked()
+    win.open_project(project)
+    wait_for_imports(win)
+    qapp.processEvents()
+    assert len(win.files) == 2
+    assert not channels.search.text() and not channels.btn_selected_only.isChecked()
+    assert not channels._filter_restore_pending and channels._filter_snapshot is None
+    assert not channels.search.hasFocus()
+    assert any(
+        not item.isHidden() and item.data(0, Qt.UserRole)[0] == "channel"
+        for item in channels._iter_tree_items() if item.data(0, Qt.UserRole)
+    )
+
+
+def test_failed_open_keeps_filter_and_project_reset_does_not_focus_search(
+    qtbot, tmp_path, monkeypatch, qapp,
+):
+    from PyQt5.QtTest import QSignalSpy
+    from PyQt5.QtWidgets import QMessageBox
+
+    win, a, b = _load_two(qtbot, tmp_path)
+    win.show()
+    qtbot.waitExposed(win)
+    channels = win.channel_list
+    channels.search.setText("NOT_THIS")
+    channels.btn_selected_only.setChecked(True)
+    invalid = tmp_path / "broken.tlproj"
+    invalid.write_text("not-json", encoding="utf8")
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+    win.open_project(invalid)
+    assert warnings and list(win.files) == [a, b]
+    assert channels.search.text() == "NOT_THIS" and channels.btn_selected_only.isChecked()
+    channels.btn_selected_only.setFocus()
+    qapp.processEvents()
+    changes = QSignalSpy(channels.channels_changed)
+    assert win.close_project(already_confirmed=True)
+    qapp.processEvents()
+    assert not channels.search.hasFocus()
+    assert not channels.search.text() and not channels.btn_selected_only.isChecked()
+    assert len(changes) == 0
+
+
 def test_close_exact_x_source_preserves_signal_filter_and_pin(qtbot, tmp_path, qapp):
     from mf4_analyzer.ui.time_xaxis import EXACT_SOURCE
 

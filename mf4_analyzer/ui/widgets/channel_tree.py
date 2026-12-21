@@ -3910,16 +3910,25 @@ class MultiFileChannelWidget(QWidget):
         self._filter_restore_pending = False
 
     def _clear_all_filters(self):
-        self.search.blockSignals(True)
-        self.btn_selected_only.blockSignals(True)
+        self._reset_filter_controls()
+        self.search.setFocus(Qt.OtherFocusReason)
+
+    def reset_project_filters(self):
+        """Drop the old project's viewport snapshot without taking focus."""
+        self.invalidate_filter_context()
+        if self.search.text() or self.btn_selected_only.isChecked():
+            self._reset_filter_controls()
+
+    def _reset_filter_controls(self):
+        search_blocked = self.search.blockSignals(True)
+        selected_blocked = self.btn_selected_only.blockSignals(True)
         try:
             self.search.clear()
             self.btn_selected_only.setChecked(False)
         finally:
-            self.search.blockSignals(False)
-            self.btn_selected_only.blockSignals(False)
+            self.search.blockSignals(search_blocked)
+            self.btn_selected_only.blockSignals(selected_blocked)
         self._apply_filters()
-        self.search.setFocus(Qt.OtherFocusReason)
 
     def _capture_filter_snapshot(self):
         expanded = []

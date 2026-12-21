@@ -3370,6 +3370,8 @@ class ProjectIOMixin:
                         doc, path, pio, dirty, restore,
                         failure_details=failure_details,
                     )
+                    if self._imports.is_valid(request):
+                        self.channel_list.reset_project_filters()
                     restored = True
             finally:
                 from PyQt5 import sip
@@ -3751,6 +3753,7 @@ class ProjectIOMixin:
             self.close_all(force=True)
         else:
             self._purge_empty_bound_session_contents()
+        self.channel_list.reset_project_filters()
         # ``close_all`` skips UltraView reset when files are already empty.
         self._reset_ultraview_project_state()
         health = getattr(self, "_project_restore_health", None)
