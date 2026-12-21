@@ -3,10 +3,10 @@ from __future__ import annotations
 
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from PyQt5.QtCore import QPointF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QFrame, QWidget
 
-from mf4_analyzer.ui_kit.axis_metrics import pin_left_axes_to_common_width
+from mf4_analyzer.ui_kit.axis_metrics import left_axis_width_for_ticks
 
 
 # Minimum PlotItem heights enforced while dragging the split divider, so a drag
@@ -336,24 +336,9 @@ class _StackedSplitMixin:
         release to the natural current text/tick sizes, then pin every pane to
         the maxima.
 
-        The ``setWidth(None)`` release is kept even though the measurement that
-        follows it is now font-metric based. It is the only thing that lets a
-        cross-pane pin re-TIGHTEN: ``*_layout_metrics`` reports ``max(font
-        need, width())``, so without a release the realized term would still be
-        carrying whatever the previous -- possibly much wider -- alignment pass
-        pinned. A line pane that switched from rack force to steering torque
-        would keep a rack-force-sized left margin forever, and a heatmap pane
-        that switched from a frequency map to an order map would keep a
-        five-digit one.
-
-        Two things had to be true before the release could be trusted. It only
-        became load-bearing at all once ``_activate_graphics_layout`` started
-        walking the PlotItem layouts: before that it moved size hints nothing
-        ever realized, so ``width()`` kept reporting the old pin and the
-        release was a no-op that merely looked like one. And it is only SAFE
-        because the font-metric term covers the case the release cannot -- a
-        natural width read before the new ticks have ever been painted comes
-        from a stale ``AxisItem.textWidth`` and under-reports.
+        Clear any previous explicit width before measuring. The natural
+        width still reflects the last paint until generateDrawSpecs runs,
+        so read fresh tick strings rather than that stale size below.
         """
         self._split_title_width = (
             max(80.0, float(title_width))
@@ -385,44 +370,48 @@ class _StackedSplitMixin:
         self.prepare_split_layout_alignment(None)
         self._unify_stacked_left_axes()
 
-    def _unify_stacked_left_axes(self) -> None:
-        """Pin the stacked left axes to one width so both rows share an edge.
+    def _stacked_left_width(self) -> float:
+        """Share an ordinary number column without inheriting a previous View.
 
-        The width comes from the tick STRINGS each axis is carrying right now
-        (``pin_left_axes_to_common_width``), folded with each axis's realized
-        ``width()`` so the pin is monotonically non-decreasing within one pass.
-
-        Reading ``AxisItem.width()`` alone cannot answer the question:
-        pyqtgraph derives the automatic width from ``AxisItem.textWidth``,
-        refreshed only inside ``generateDrawSpecs`` -- i.e. while painting --
-        so before the first paint of a new tick set it is still the constructor
-        default of 30. Both alignment entry points that matter run on
-        ``QTimer.singleShot(0, ...)`` (``_deferred_first_show_align`` and
-        AnalysisSectionPage's layout sync), so they routinely land there.
-
-        Two measurements, one per canvas, of what that cost: a 0-480000 N
-        spectrum pinned the line canvas's axis to 62.4px against the 101.4px
-        its labels needed, leaving a row labelled ``'0'``; a 0-480000 Hz map
-        aligned before its first paint pinned the heatmap's to 75.4px against
-        the same 101.4px. In both cases ``generateDrawSpecs`` silently DROPPED
-        every label that did not fit rather than clipping any (``if br & rect
-        != rect: continue``). Re-plotting a wide map over a narrow one was
-        worse still -- the released width fell back to the previous labels'
-        62.4px.
-
-        No-op with fewer than two axes (a canvas with no second row).
-
-        Note the activation is driven through ``_activate_graphics_layout``
-        rather than the helper's ``layout_owners`` argument: they are the same
-        call for the line canvas, but the heatmap's activator additionally
-        resizes ``ci`` to the widget first, which the plain helper traversal
-        does not do.
+        Keep the existing pin within an alignment pass. A new pass releases
+        it in prepare_split_layout_alignment, even before the next paint.
         """
         axes = self._alignment_left_axes()
-        if len(axes) < 2:
+        if self._bottom_collapsed:
+            axes = axes[:1]
+        # Use the same gross-width budget across modes. In a compact
+        # pane with less than one ordinary X number per requested tick,
+        # leave all spare space for the horizontal labels.
+        bottom = self._split_top_plot().getAxis("bottom")
+        metrics = QFontMetricsF(bottom.style["tickFont"] or bottom.font())
+        budget = (self._bottom_tick_target or 0) * metrics.horizontalAdvance("0.00")
+        sample = "-0.00" if self._glw.viewport().width() >= budget else ""
+        width = 0.0
+        for axis in axes:
+            if axis.isVisible():
+                width = max(
+                    width, axis.fixedWidth or 0.0,
+                    left_axis_width_for_ticks(axis, minimum_tick_text=sample),
+                )
+        return width
+
+    def _unify_stacked_left_axes(self) -> None:
+        if len(self._alignment_left_axes()) < 2:
             return
-        pin_left_axes_to_common_width(axes)
-        self._activate_graphics_layout()
+        width = self._stacked_left_width()
+        if width > 0:
+            self._pin_split_left_axes(width)
+            self._activate_graphics_layout()
+
+    def _check_main_axis_room(self) -> None:
+        """Zoom can introduce longer numbers between page layout passes."""
+        axis = self._split_top_plot().getAxis("left")
+        if axis.fixedWidth is None or not self.isVisible():
+            return
+        need = left_axis_width_for_ticks(axis)
+        if need > axis.fixedWidth + 0.01:
+            self._pin_split_left_axes(need)
+            self.layout_geometry_changed.emit()
 
     def _pin_split_left_axes(self, left_axis_width: float) -> None:
         for axis in self._alignment_left_axes():

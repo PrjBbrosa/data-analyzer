@@ -2525,22 +2525,19 @@ class AnalysisMixin:
         from ..analysis_view_state import normalize_pane_chart_appearances
         from ...qt_analysis_shared import DEFAULT_HEATMAP_CMAP
 
+        pane = self._analysis_pane_for_canvas(section, canvas)
+        if pane is None:
+            return
+        appearances = dict(getattr(pane, "chart_appearances", None) or {})
         spec = {}
         plot = getattr(canvas, "_plot", None)
         if plot is not None:
             handle = PgAxisHandle(plot, owner_canvas=canvas)
-            title = _plain_axis_text(handle.get_title()).strip()
-            label = getattr(plot, "titleLabel", None)
-            visible = False
-            if label is not None:
-                try:
-                    visible = bool(label.isVisible())
-                except RuntimeError:
-                    visible = False
-            if title:
+            title = handle.get_title().strip()
+            # A deleted title and a default title both have a hidden row.
+            # Only an existing override should persist as an explicit clear.
+            if title or "title" in (appearances.get("heatmap") or {}):
                 spec["title"] = title
-            elif visible:
-                spec["title"] = ""
             x_default = str(getattr(canvas, "_default_x_label", "") or "")
             y_default = str(getattr(canvas, "_default_y_label", "") or "")
             x_label = _plain_axis_text(handle.get_xlabel())
@@ -2558,11 +2555,7 @@ class AnalysisMixin:
         cmap = getattr(canvas, "_cmap_name", None)
         if isinstance(cmap, str) and cmap.strip() and cmap.strip() != DEFAULT_HEATMAP_CMAP:
             spec["cmap"] = cmap.strip()
-        pane = self._analysis_pane_for_canvas(section, canvas)
-        if pane is None:
-            return
         # z_auto / z_min / z_max belong to the heatmap color coordinator.
-        appearances = dict(getattr(pane, "chart_appearances", None) or {})
         cleaned = normalize_pane_chart_appearances({"heatmap": spec}).get("heatmap")
         if cleaned:
             appearances["heatmap"] = cleaned

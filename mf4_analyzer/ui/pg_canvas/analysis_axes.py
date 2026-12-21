@@ -25,7 +25,8 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtGui import QFontMetrics, QFontMetricsF
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QFontMetrics, QFontMetricsF, QTextCursor
 from PyQt5.QtWidgets import QWidget
 
 # The pure dB/amplitude maths and the smoothed image item now live in a
@@ -47,6 +48,8 @@ from mf4_analyzer.qt_analysis_shared import (  # noqa: F401
     _slice_amp_bounds,
 )
 from mf4_analyzer.qt_chart_fonts import CHART_FONT_PT
+from mf4_analyzer.ui.chart_defaults import DEFAULT_CHART_TICK_DENSITY
+from mf4_analyzer.ui_kit.ticks_math import MAX_TICK_SIGNIFICANT_DIGITS
 from mf4_analyzer.ui._axis_handle import (
     pg_axis_neutral_color,
     PG_AXIS_NEUTRAL_WIDTH,
@@ -502,6 +505,146 @@ class _BoundaryGridAxisItem(GridLabelSlackAxisItem):
         return axis_spec, kept, text_specs
 
 
+class _FittedLabelAxisItem(_BoundaryGridAxisItem):
+    """Constrain the displayed name to its row without changing labelText."""
+
+    _full_label = ""
+
+    def _updateLabel(self):
+        super()._updateLabel()
+        self._full_label = self.label.toPlainText()
+        self.label.setToolTip("")
+        # A label change alone need not resize the cell. Recenter it too.
+        self.resizeEvent()
+
+    def resizeEvent(self, ev=None):
+        label = self.label
+        if label is not None and self._full_label:
+            span = self.width() if self.orientation == "bottom" else self.height()
+            if span > 0 and (label.toolTip() or label.boundingRect().width() > span):
+                doc = label.document()
+                cursor = QTextCursor(doc)
+                metrics = QFontMetricsF(cursor.charFormat().font())
+                room = max(0., span - 2 * doc.documentMargin())
+                text = self._full_label.rstrip()
+                display = metrics.elidedText(text, Qt.ElideMiddle, room)
+                if self.labelUnits and display != text:
+                    # Only split an explicit unit supplied by the axis owner.
+                    suffix = f" ({self.labelUnitPrefix}{self.labelUnits})"
+                    remaining = room - metrics.horizontalAdvance(suffix)
+                    if text.endswith(suffix) and remaining >= metrics.horizontalAdvance("…"):
+                        name = text[:-len(suffix)]
+                        display = metrics.elidedText(name, Qt.ElideMiddle, remaining) + suffix
+                if display == text:
+                    label.setHtml(self.labelString())
+                    label.setToolTip("")
+                elif label.toPlainText() != display:
+                    cursor.select(QTextCursor.Document)
+                    cursor.insertText(display, cursor.charFormat())
+                    label.setToolTip(text)
+        super().resizeEvent(ev)
+
+
+class _MainYAxisItem(_FittedLabelAxisItem):
+    """Keep linear spectrum and map grids near a common, readable pitch."""
+
+    _reference_density = _tick_counts_to_density(*DEFAULT_CHART_TICK_DENSITY)[1]
+
+    def _readable(self, values, step):
+        # A zero-anchored 1/2/2.5/5 ladder needs at most two digits for
+        # its step. Only at large offsets can the formatter run out of
+        # significant digits. Avoid formatting ordinary ladders twice.
+        max_index = 10 ** (MAX_TICK_SIGNIFICANT_DIGITS - 2)
+        if max(abs(values[0]), abs(values[-1])) < step * max_index:
+            return True
+        labels = self.tickStrings(values, 1, step)
+        return all(abs(float(s) - v) <= step * .01 for s, v in zip(labels, values))
+
+    def tickValues(self, minVal, maxVal, size):
+        if (self.logMode or self._tickSpacing is not None or self.scale != 1
+                or self._tickDensity <= 0 or self.style['maxTickLevel'] != 0):
+            return super().tickValues(minVal, maxVal, size)
+
+        lo, hi = sorted((float(minVal), float(maxVal)))
+        span = hi - lo
+        if not math.isfinite(span) or span <= 0:
+            return []
+        # Measurement passes boundingRect (includes vertical text slack),
+        # paint passes the device span (includes the frame). Use the same
+        # realized data height for both or the width pin can miss a digit.
+        height = self.height() or size
+        font = self.style['tickFont'] or self.font()
+        text_height = QFontMetricsF(font).height() * .8
+
+        def single_tick():
+            if lo <= 0 <= hi:
+                return [(span, [0.0])]
+            for value in (lo + span / 2, lo, hi):
+                if self._readable([value], span):
+                    return [(span, [value])]
+            return []
+
+        if height < 2 * text_height + 2:
+            return single_tick()
+
+        # Invert _tick_counts_to_density. Leave room for the half-label
+        # inward shift at either end and reject a whole step if clamping
+        # could cost an interior label (see _bottom_y_division_capacity).
+        intervals = max(2, 6 * self._tickDensity - 1)
+        min_pitch = 1.5 * text_height + 2
+        pitch = max(height / intervals + text_height / 2, min_pitch)
+        target = span * (pitch / height)
+        # Protect endpoints of the default grid across density changes.
+        # Otherwise a newly eligible endpoint can force a *coarser* step
+        # as density increases. pg uses density * sqrt(size) for spacing.
+        # Normalize only that reference query, never the axis or its range.
+        reference_size = height * (self._reference_density / self._tickDensity) ** 2
+        native = self.tickSpacing(lo, hi, reference_size)[0][0]
+        if native <= 0 or target <= 0:  # Subnormal spacing underflow.
+            return single_tick()
+        decade = 10.0 ** math.floor(math.log10(target))
+
+        def on_grid(value, step):
+            return abs(value - round(value / step) * step) <= step * 1e-9
+
+        ends = [v for v in (lo, hi) if v != 0 and on_grid(v, native)]
+        steps = [0.5 * decade]
+        steps.extend(factor * decade for factor in _TARGET_BOTTOM_TICK_NICE_FACTORS)
+        if native not in steps:
+            steps.append(native)
+        # Keep these endpoint-preserving alternatives available at *every*
+        # density. E.g. on [-8, 8] a step of 4 retains both ends where 5
+        # loses them. On [-35, 30] a step of 15 retains 30 in a short row.
+        if ends:
+            steps.extend((1.5 * native, 2 * native, 3 * native))
+        choices = []
+        for step in steps:
+            if not (0 < step <= span) or step / span * height < min_pitch:
+                continue
+            first = math.ceil(lo / step - 1e-9)
+            last = math.floor(hi / step + 1e-9)
+            if first >= last:
+                continue
+            lost = sum(not on_grid(v, step) for v in ends)
+            # Never trade the whole interior grid for a pair of endpoints
+            # if there is room for a readable ladder.
+            rank = (last - first < 2, lost, abs(math.log(step / target)))
+            choices.append((rank, step, first, last))
+        for _, step, first, last in sorted(choices):
+            values = [n * step for n in range(first, last + 1)]
+            # Multiplying a decimal step can put an endpoint a few ulps
+            # outside the frame, which AxisItem silently clips.
+            if on_grid(lo, step):
+                values[0] = lo
+            if on_grid(hi, step):
+                values[-1] = hi
+            if self._readable(values, step):
+                return [(step, values)]
+        if lo < 0 < hi or not self._readable([lo, hi], span):
+            return single_tick()
+        return [(span, [lo, hi])]
+
+
 class _FrfBottomAxisItem(_BoundaryGridAxisItem):
     """FRF-only bottom axis: labelled majors plus visible log minor grids."""
 
@@ -512,6 +655,7 @@ class _FrfBottomAxisItem(_BoundaryGridAxisItem):
             [(float(value), "") for value in self._frf_minor_tick_values],
         ])
 
+
 def _make_analysis_plot(glw, row, col, view_box, *, frf_bottom_axis=False, left_axis=None):
     """Add a PlotItem whose left+bottom axes use ``_BoundaryGridAxisItem`` so the
     outermost grid line never doubles up with the neutral frame.
@@ -520,14 +664,20 @@ def _make_analysis_plot(glw, row, col, view_box, *, frf_bottom_axis=False, left_
     ``_apply_neutral_axis_frame`` keep them as plain frame lines). The custom
     axes inherit every later mutation (``_apply_neutral_axis_frame`` pen/style,
     ``set_tick_density``) because they are ordinary AxisItem subclasses."""
+    if left_axis is None:
+        if frf_bottom_axis:
+            axis_type = _BoundaryGridAxisItem
+        else:
+            axis_type = _MainYAxisItem if row == 0 else _FittedLabelAxisItem
+        left_axis = axis_type(orientation='left')
     return glw.addPlot(
         row=row, col=col,
         viewBox=view_box,
         axisItems={
-            'left': left_axis if left_axis is not None else _BoundaryGridAxisItem(orientation='left'),
+            'left': left_axis,
             'bottom': (
                 _FrfBottomAxisItem(orientation='bottom')
-                if frf_bottom_axis else _BoundaryGridAxisItem(orientation='bottom')
+                if frf_bottom_axis else _FittedLabelAxisItem(orientation='bottom')
             ),
         },
     )

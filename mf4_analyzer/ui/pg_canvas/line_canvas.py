@@ -94,6 +94,7 @@ from .quality_backstop import AaFrameLatch
 from .time_tiled_aa import PreviewPlotCurveItem, bind_preview_curve
 
 from .analysis_axes import (
+    _FittedLabelAxisItem,
     _apply_axis_tick_density,
     _apply_neutral_axis_frame,
     _apply_target_bottom_ticks,
@@ -123,7 +124,8 @@ from .remarks import (
 from .overlay_intent import AnalysisRemarkStore, snapshot_frequency_cursor
 from .pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.view_overlay_state import normalize_cursor_placement
-from ._shared import GridLabelSlackAxisItem, show_major_grid_left_bottom_only
+from ._shared import show_major_grid_left_bottom_only
+from .plot_title import align_title_rows, install_plot_title
 from ._split_mixin import (
     _BOTTOM_SPLIT_DEFAULT,
     _CollapsedRail,
@@ -139,7 +141,6 @@ from .ticks_math import (
     finite_non_degenerate_range,
 )
 from mf4_analyzer.ui.chart_defaults import DEFAULT_CHART_TICK_DENSITY
-from mf4_analyzer.ui.plot_helpers import _middle_ellipsis
 from mf4_analyzer.ui.ultraview_capture_facts import (
     analysis_idle_timer_is_busy,
     build_capture_facts,
@@ -272,7 +273,6 @@ _SPECTRUM_INK_AA_OFF = 145_000
 _TIME_EMPHASIS_LW = 1.9
 _TIME_DEEMPHASIS_LW = 1.35
 _TIME_DEEMPHASIS_ALPHA = 0.42
-_TIME_AXIS_LABEL_MAX_CHARS = 14
 
 # Stale-state chrome for the already-computed spectrum when the source
 # selection changed but the user has not re-clicked 计算. Deliberately a
@@ -430,6 +430,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._plot_time = _make_analysis_plot(
             self._glw, 1, 0, _ModifierWheelViewBox(owner_canvas=self))
         for p in (self._plot_amp, self._plot_time):
+            install_plot_title(p, self.layout_geometry_changed)
             _apply_neutral_axis_frame(p)
             show_major_grid_left_bottom_only(p, alpha=0.25)
             for _ax in ('left', 'bottom', 'top', 'right'):
@@ -661,6 +662,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._spectrum_refresh_timer.setInterval(_SPECTRUM_REFRESH_MS)
         self._spectrum_refresh_timer.timeout.connect(
             self._on_spectrum_refresh_timeout)
+        self._plot_amp.vb.sigYRangeChanged.connect(self._check_main_axis_room)
         self._plot_amp.vb.sigXRangeChanged.connect(self._request_spectrum_refresh)
         self._plot_amp.vb.sigResized.connect(self._refresh_spectrum_display)
         self._curve_hover = CurveHover(self, fft=True)
@@ -2711,6 +2713,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
+        # A cold page can paint before the queued page-level alignment.
+        # Leave an existing compare-pane pin intact on subsequent reveals.
+        if self._plot_amp.getAxis("left").fixedWidth is None:
+            self._unify_stacked_left_axes()
         self._position_collapse_ctrl()
         self._refresh_bottom_x_ticks()
 
@@ -3149,13 +3155,15 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             title = self._chart_title_commit.strip()
             title_committed = True
         else:
-            title = _plain_axis_text(handle.get_title()).strip()
+            title = handle.get_title().strip()
             title_committed = False
         if title:
             spec["title"] = title
-        elif title_committed and ("title" in previous or opening_title):
-            # The dialog cleared a title that was actually present. An
-            # untouched empty chart leaves the key absent.
+        elif previous.get("title") == "" or (
+            title_committed and ("title" in previous or opening_title)
+        ):
+            # Reopening an explicit delete must keep it distinct from a
+            # default empty title, even if this edit only touched other fields.
             spec["title"] = ""
         x_default, y_default = self._role_default_labels(role)
         x_label = _plain_axis_text(handle.get_xlabel())
@@ -3230,7 +3238,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         handle = PgAxisHandle(plot, owner_canvas=self)
         handle._chart_options_target = role
         handle.add_title_changed_callback(self._note_chart_title)
-        opening_title = _plain_axis_text(handle.get_title()).strip()
+        opening_title = handle.get_title().strip()
         self._chart_title_commit = None
         target_parent = parent if parent is not None else self.window()
         applied = bool(_axis_interaction.edit_chart_options_dialog(
@@ -3368,7 +3376,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # modifier-aware subclass so aux gutters share the main preview's
         # synchronized Shift-wheel behavior instead of native single-axis zoom.
         aux_vb = _ModifierWheelViewBox(owner_canvas=self)
-        axis = GridLabelSlackAxisItem('right')
+        axis = _FittedLabelAxisItem('right')
         # Keep auto SI prefix OFF so a large-range right axis never renders
         # '1k'/'1m', which would clash with the left axis's _fmt_tick style
         # (mirrors _add_overlay_axis_handle in overlay_axes.py).
@@ -3381,12 +3389,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         # glance maps each right axis to its trace (no channel-name clutter).
         axis.setPen(pg.mkPen(color=pg_axis_neutral_color(), width=PG_AXIS_NEUTRAL_WIDTH))
         axis.setTextPen(pg.mkPen(color=display_data_color(color)))
-        text = _middle_ellipsis(str(label or "").strip(), max_chars=_TIME_AXIS_LABEL_MAX_CHARS)
+        text = str(label or "").strip()
         if text:
-            try:
-                axis.setLabel(text)
-            except Exception:
-                pass
+            axis.setLabel(text)
         # Occupy a real right-hand column immediately. A 0-width item is
         # still painted by AxisItem, but at the layout origin — coloured
         # ticks then stack on the left axis.
@@ -4401,7 +4406,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._set_right_spacer(self._plot_time, None)
 
     def _release_split_titles(self) -> None:
-        self._apply_title_texts()
+        # Reset the shared title height without erasing either user title.
+        for plot in (self._plot_amp, self._plot_time):
+            align_title_rows([plot])
 
     def _layout_owners(self):
         """Graphics items whose own ``QGraphicsLayout`` assigns axis geometry.
@@ -4413,20 +4420,6 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         return [self._glw.ci, self._plot_amp, self._plot_time]
 
     def line_layout_metrics(self) -> dict:
-        left_widths = []
-        for axis in self._alignment_left_axes():
-            try:
-                # Same max() as the pin: the font-metric term is the only
-                # honest one before the axis has been painted, and the realized
-                # term keeps an already-sized axis from being narrowed. Reading
-                # width() alone would feed the page-level cross-pane max from
-                # the very numbers the pin is meant to correct.
-                left_widths.append(max(
-                    float(left_axis_width_for_ticks(axis)),
-                    float(axis.width()),
-                ))
-            except Exception:
-                pass
         bottom_heights = []
         for axis in self._alignment_bottom_axes():
             try:
@@ -4434,7 +4427,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             except Exception:
                 pass
         return {
-            'left_axis_width': max(left_widths) if left_widths else 0.0,
+            'left_axis_width': self._stacked_left_width(),
             'amp_bottom_axis_height': (
                 bottom_heights[0] if bottom_heights else 0.0
             ),

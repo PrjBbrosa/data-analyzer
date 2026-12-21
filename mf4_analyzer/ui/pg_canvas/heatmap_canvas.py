@@ -56,6 +56,7 @@ from mf4_analyzer.ui.pg_canvas.analysis_axes import (  # noqa: F401
     _AUTO_SPAN_DB,
     _BOUNDARY_GRID_EPS_PX,
     _BoundaryGridAxisItem,
+    _FittedLabelAxisItem,
     _COLORBAR_DEAD_VISIBLE_FRAC,
     _SLICE_MAX_SPAN_DB,
     _SmoothImageItem,
@@ -86,6 +87,7 @@ from mf4_analyzer.ui.pg_canvas.slice_panel import _SliceDirToggle, _SliceStrip
 from mf4_analyzer.ui.pg_canvas._shared import (
     show_major_grid_left_bottom_only,
 )
+from .plot_title import align_title_rows, install_plot_title
 from mf4_analyzer.ui.pg_canvas._split_mixin import (
     _BOTTOM_SPLIT_DEFAULT,
     _CollapsedRail,
@@ -338,7 +340,7 @@ def _heatmap_xy_from_viewbox(view_box):
     return xr, yr
 
 
-class _SliceAmplitudeAxisItem(_BoundaryGridAxisItem):
+class _SliceAmplitudeAxisItem(_FittedLabelAxisItem):
     """Coarsen the whole slice grid before edge labels can crowd their neighbours."""
 
     def tickSpacing(self, minVal, maxVal, size):
@@ -431,6 +433,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
 
         self._plot = _make_analysis_plot(
             self._glw, 0, 0, _ModifierWheelViewBox(owner_canvas=self))
+        install_plot_title(self._plot, self.layout_geometry_changed)
         _apply_neutral_axis_frame(self._plot)
         self._axis_bottom = self._plot.getAxis('bottom')
         self._axis_left = self._plot.getAxis('left')
@@ -536,6 +539,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
                 viewport.installEventFilter(self)
         except Exception:
             pass
+        self._plot.vb.sigYRangeChanged.connect(self._check_main_axis_room)
         self._plot.vb.sigXRangeChanged.connect(self._refresh_bottom_x_ticks)
         self._plot.vb.sigResized.connect(self._refresh_bottom_x_ticks)
         self._plot.vb.sigRangeChangedManually.connect(
@@ -2269,7 +2273,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._set_slice_right_spacer(None)
 
     def _release_split_titles(self) -> None:
-        self._apply_title_text()
+        align_title_rows([self._plot])
 
     def reset_split_layout_alignment(self) -> None:
         """Single-pane path, with the slice's own follow-up geometry.
@@ -2281,12 +2285,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         shifts each plot's left edge), then pull the slice's RIGHT edge in to
         the heatmap's, then re-place the info panel in the freed column.
 
-        The ``_bottom_collapsed`` guard is deliberately NOT pushed down into
-        the mixin: the line canvas unifies unconditionally today, and whether
-        that is a bug or simply harmless there is not decidable from the code
-        (``pin_left_axes_to_common_width`` folds realized ``width()`` into its
-        max, so a collapsed row's stale width may or may not leak). See the
-        C3 audit table in docs/analyzer/verify/pg-slice-dedup-anchors.md.
+        A collapsed heatmap has no slice to position. Keep the same
+        numeric column on its main plot as on the expanded pair.
         """
         # The spacer release and re-pin emit multiple synchronous sigResized
         # signals at transient widths. Fit both axes at the final width before
@@ -2302,25 +2302,14 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
                 self._unify_stacked_left_axes()
                 self._align_slice_to_main()
                 self._position_slice_panel()
+            elif self._slice_plot is not None:
+                self._axis_left.setWidth(self._stacked_left_width())
+                self._activate_graphics_layout()
         finally:
             self._aligning_bottom_ticks = was_aligning
         self._refresh_bottom_x_ticks()
 
     def heatmap_layout_metrics(self) -> dict:
-        left_widths = []
-        for axis in self._alignment_left_axes():
-            try:
-                # Same max() as the pin: the font-metric term is the only
-                # honest one before the axis has been painted, and the realized
-                # term keeps an already-sized axis from being narrowed. Reading
-                # width() alone would feed the page-level cross-pane max from
-                # the very numbers the pin is meant to correct.
-                left_widths.append(max(
-                    float(left_axis_width_for_ticks(axis)),
-                    float(axis.width()),
-                ))
-            except Exception:
-                pass
         bottom_heights = []
         for axis in self._alignment_bottom_axes():
             try:
@@ -2328,7 +2317,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             except Exception:
                 pass
         metrics = {
-            'left_axis_width': max(left_widths) if left_widths else 0.0,
+            'left_axis_width': self._stacked_left_width(),
             'colorbar_axis_width': self._colorbar_axis_width(),
             'slice_readout_column_width': self._slice._readout_column_width,
             'main_bottom_axis_height': (

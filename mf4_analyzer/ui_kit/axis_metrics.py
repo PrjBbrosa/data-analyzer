@@ -79,7 +79,7 @@ def axis_tick_font(axis, fallback_pt: float):
     return font
 
 
-def left_axis_width_for_ticks(axis) -> float:
+def left_axis_width_for_ticks(axis, *, minimum_tick_text: str = "") -> float:
     """Width ``axis`` needs for the tick strings it is carrying *now*.
 
     ``AxisItem.width()`` cannot answer this. Its automatic width comes from
@@ -116,6 +116,12 @@ def left_axis_width_for_ticks(axis) -> float:
         ),
         default=0.0,
     )
+    if minimum_tick_text:
+        # An optional ordinary-number column for sibling interactive charts.
+        # Batch and standalone value axes still reserve only their own text.
+        width = max(width, metrics.boundingRect(
+            TICK_TEXT_PROBE, Qt.AlignCenter, minimum_tick_text
+        ).width())
     width += float(style["tickTextOffset"][0])
     width += float(max(0, style["tickLength"]))
     label = getattr(axis, "label", None)

@@ -1316,6 +1316,8 @@ class AnalysisSectionPage(QWidget):
         still auto-sizes its title and axes independently, so split panes can
         drift by several pixels. Pin pane-local reserves to shared maxima.
         """
+        from .pg_canvas.plot_title import align_title_rows
+
         self._layout_sync_pending = False
         canvases = [
             c for c in self._heatmap_canvases()
@@ -1335,6 +1337,7 @@ class AnalysisSectionPage(QWidget):
             for c in canvases:
                 c.prepare_split_layout_alignment(title_width)
 
+            align_title_rows([c._split_top_plot() for c in canvases])
             metrics = [c.heatmap_layout_metrics() for c in canvases]
             left_width = max(m.get('left_axis_width', 0.0) for m in metrics)
             colorbar_width = max(m.get('colorbar_axis_width', 0.0) for m in metrics)
@@ -1386,6 +1389,8 @@ class AnalysisSectionPage(QWidget):
             for c in line_canvases:
                 c.prepare_split_layout_alignment(title_width)
 
+            align_title_rows([c._split_top_plot() for c in line_canvases])
+            align_title_rows([c._split_bottom_plot() for c in line_canvases])
             metrics = [c.line_layout_metrics() for c in line_canvases]
             left_width = max(m.get('left_axis_width', 0.0) for m in metrics)
             amp_bottom_height = max(
