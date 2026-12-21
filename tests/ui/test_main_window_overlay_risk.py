@@ -1,12 +1,226 @@
-from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
+import pytest
+from PyQt5.QtCore import Qt
 
 from mf4_analyzer.ui.main_window import MainWindow
 from mf4_analyzer.ui.main_window import window as window_mod
 from mf4_analyzer.ui.main_window.window import TimePlotBuildResult
 from mf4_analyzer.ui.plot_risk import PlotRisk, PlotRiskLevel
 from mf4_analyzer.ui_kit import load_stylesheet
+from tests._helpers.import_tasks import wait_for_imports
+from tests.ui.test_view_switch_integration import _make_loaded_window
+
+
+def _assert_clear(win):
+    label = win._plot_risk_label
+    assert not label.isVisible()
+    assert not label.text() and not label.toolTip()
+    assert not label.property("riskLevel")
+
+
+def _plot_overlay(w, count=5):
+    fid = next(iter(w.files))
+    w.navigator.set_checked_channels([(fid, f"ch{i}") for i in range(count)])
+    w.chart_stack._time_card.btn_overlay.click()
+    assert w.canvas_time.has_plotted_result()
+    assert w._plot_risk_label.isVisible()
+    assert w._plot_risk_label.toolTip()
+
+
+@pytest.fixture
+def overlay_win(qapp, qtbot, tmp_path):
+    path = tmp_path / "overlay.csv"
+    data = np.arange(1000)
+    np.savetxt(path, np.column_stack([data] + [data % i for i in range(2, 12)]),
+               delimiter=",", fmt="%d", comments="",
+               header="time," + ",".join(f"ch{i}" for i in range(10)))
+    return _make_loaded_window(qtbot, qapp, str(path))
+
+
+def test_close_project_retires_two_million_point_warning(qapp, qtbot, tmp_path):
+    path = tmp_path / "dense.csv"
+    with path.open("w") as stream:
+        stream.write("time,ch0,ch1\n")
+        stream.writelines(f"{i},{i % 10},{i % 7}\n" for i in range(1_015_500))
+    w = _make_loaded_window(qtbot, qapp, str(path))
+    _plot_overlay(w, 2)
+    assert "203.1 万点" in w._plot_risk_label.text()
+    assert w.close_project(already_confirmed=True)
+    qapp.processEvents()
+    assert not w.files and not w.navigator.get_checked_channels()
+    _assert_clear(w)
+    path.write_text("time,ch0,ch1\n0,1,2\n1,2,3\n2,3,4\n")
+    w.load_file(str(path))
+    wait_for_imports(w)
+    qapp.processEvents()
+    assert w.files
+    _assert_clear(w)
+
+
+@pytest.mark.parametrize("action", ["uncheck", "empty_view", "hide", "close", "no_data"])
+def test_empty_time_picture_retires_warning(overlay_win, qapp, monkeypatch, action):
+    w = overlay_win
+    _plot_overlay(w)
+    if action == "uncheck":
+        w.channel_list.btn_none.click()
+    elif action == "empty_view":
+        w._on_view_new()
+    elif action == "hide":
+        w.channel_list.set_hidden_channels([r[:2] for r in w.navigator.get_checked_channels()])
+        w.plot_time()
+    elif action == "close":
+        w._close(next(iter(w.files)), force=True)
+    else:
+        monkeypatch.setattr(w, "_build_time_plot_data", lambda *a, **k: TimePlotBuildResult(rows=[]))
+        w.plot_time()
+    qapp.processEvents()
+    _assert_clear(w)
+
+
+def test_group_close_cancel_preserves_warning_until_final_source_removed(
+    overlay_win, tmp_path, qapp, monkeypatch,
+):
+    w = overlay_win
+    path = tmp_path / "other.csv"
+    path.write_text("time,speed\n0,1\n1,2\n2,3\n")
+    w.load_file(str(path))
+    wait_for_imports(w)
+    qapp.processEvents()
+    fids = list(w.files)
+    assert len(fids) == 2
+    _plot_overlay(w)
+    prior = w._plot_risk_label.text()
+    actions = iter(["abort", "remove"])
+    monkeypatch.setattr(w, "_decide_source_removal", lambda *_: next(actions))
+    w._close_files(fids)
+    qapp.processEvents()
+    assert list(w.files) == fids and w._plot_risk_label.text() == prior
+    w._close_files(fids)
+    qapp.processEvents()
+    assert not w.files
+    _assert_clear(w)
+
+
+def test_unchecking_one_by_one_clears_warning_before_last_curve(overlay_win, qapp):
+    w = overlay_win
+    _plot_overlay(w)
+    for fid, channel, _ in w.navigator.get_checked_channels():
+        w.channel_list._channel_item_for(fid, channel).setCheckState(0, Qt.Unchecked)
+        qapp.processEvents()
+        _assert_clear(w)
+    assert not w.navigator.get_checked_channels()
+
+
+def test_failed_rebuild_retires_the_cleared_picture(overlay_win, monkeypatch):
+    w = overlay_win
+    _plot_overlay(w)
+
+    def fail(*args, **kwargs):
+        w.canvas_time.clear()
+        raise RuntimeError("render failed")
+
+    monkeypatch.setattr(w.canvas_time, "plot_channels", fail)
+    monkeypatch.setattr(w.canvas_time, "try_apply_selection_delta", lambda *a, **k: {})
+    with pytest.raises(RuntimeError, match="render failed"):
+        w.plot_time()
+    _assert_clear(w)
+
+
+def test_risk_follows_visible_section_and_split_focus(overlay_win, qapp):
+    w = overlay_win
+    _plot_overlay(w)
+    prior = w._plot_risk_label.text()
+    w.open_ultraview()
+    qapp.processEvents()
+    assert w._plot_risk_label.text() == prior
+    w._ultraview_sheet.close()
+    qapp.processEvents()
+    assert w._plot_risk_label.text() == prior
+    for section in ("fft", "fft_time", "order", "frf"):
+        w.toolbar._set_mode(section)
+        qapp.processEvents()
+        _assert_clear(w)
+    w.toolbar._set_mode("time")
+    qapp.processEvents()
+    assert w._plot_risk_label.text() == prior
+    w._on_view_new()
+    qapp.processEvents()
+    w.view_manager.set_split(0)
+    stack = w.chart_stack
+    _assert_clear(w)
+    stack.set_focused_card(stack._secondary_card)
+    assert w._plot_risk_label.text() == prior
+    w._render_view_to_canvas(1, w.canvas_time, update_primary_ui=True)
+    assert w._plot_risk_label.text() == prior
+    w.toolbar._set_mode("fft")
+    qapp.processEvents()
+    _assert_clear(w)
+    w.toolbar._set_mode("time")
+    qapp.processEvents()
+    assert w._plot_risk_label.text() == prior
+    stack.set_focused_card(stack._time_card)
+    _assert_clear(w)
+    stack.set_focused_card(stack._secondary_card)
+    assert w._plot_risk_label.text() == prior
+    w.view_manager.set_split(None)
+    qapp.processEvents()
+    _assert_clear(w)
+
+
+def test_dangerous_request_does_not_replace_last_picture_on_cancel(overlay_win, monkeypatch):
+    w = overlay_win
+    _plot_overlay(w)
+    prior = w._plot_risk_label.text()
+    monkeypatch.setattr(w, "_confirm_overlay_risk", lambda risk: False)
+    risk = _risk(PlotRiskLevel.DANGER)
+    monkeypatch.setattr(w, "_estimate_current_time_overlay_risk", lambda *a, **k: risk)
+    for _ in range(2):
+        assert w.plot_time(user_initiated=True) is False
+        assert w._plot_risk_label.text() == prior
+
+
+@pytest.mark.parametrize("count, level, prompts", [(5, "warning", 0), (10, "danger", 1)])
+def test_return_to_accepted_picture_does_not_rebuild_or_prompt_again(
+    overlay_win, qapp, monkeypatch, count, level, prompts,
+):
+    w = overlay_win
+    questions = []
+    monkeypatch.setattr(w, "_confirm_overlay_risk", lambda risk: questions.append(risk) or True)
+    _plot_overlay(w, count)
+    build = Mock(wraps=w._build_time_plot_data)
+    monkeypatch.setattr(w, "_build_time_plot_data", build)
+    revision = w.canvas_time.cursor_data_revision()
+    assert len(questions) == prompts
+    w.toolbar._set_mode("fft")
+    qapp.processEvents()
+    w.toolbar._set_mode("time")
+    qapp.processEvents()
+    assert len(questions) == prompts
+    assert w.canvas_time.cursor_data_revision() == revision
+    build.assert_not_called()
+    assert w._plot_risk_label.isVisible()
+    assert w._plot_risk_label.property("riskLevel") == level
+    w.plot_time(user_initiated=True)
+    assert len(questions) == 2 * prompts
+
+
+def test_changed_time_selection_still_needs_confirmation_on_return(
+    overlay_win, qapp, monkeypatch,
+):
+    w = overlay_win
+    _plot_overlay(w)
+    w.toolbar._set_mode("fft")
+    qapp.processEvents()
+    state = w.view_manager.get(w.view_manager.active)
+    state.checked = [(next(iter(w.files)), f"ch{i}") for i in range(10)]
+    confirm = Mock(return_value=True)
+    monkeypatch.setattr(w, "_confirm_overlay_risk", confirm)
+    w.toolbar._set_mode("time")
+    qapp.processEvents()
+    confirm.assert_called_once()
+    assert w._plot_risk_label.property("riskLevel") == "danger"
 
 
 def _risk(level, *, filter_enabled=False):
@@ -108,8 +322,7 @@ def test_danger_cancel_prompts_and_skips_expensive_plot(qapp, qtbot, monkeypatch
     w._plot_time_on_canvas(w.canvas_time, update_primary_ui=False, user_initiated=True)
 
     assert calls == {"question": 1, "build": 0, "plot": 0}
-    assert w._plot_risk_label.isVisible()
-    assert w._plot_risk_label.property("riskLevel") == "danger"
+    _assert_clear(w)
 
 
 def test_danger_cancel_reverts_overlay_segment_to_previous_mode(
@@ -152,6 +365,7 @@ def test_danger_cancel_reverts_overlay_segment_to_previous_mode(
     assert w.chart_stack._time_card.btn_subplot.isChecked()
     assert not w.chart_stack._time_card.btn_overlay.isChecked()
     assert w.view_manager.get(w._primary_view_idx).plot_mode == "subplot"
+    _assert_clear(w)
 
 
 def test_danger_confirm_allows_plotting(qapp, qtbot, monkeypatch):

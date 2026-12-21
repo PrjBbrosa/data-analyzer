@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from time import monotonic
 from collections import OrderedDict
+from weakref import WeakKeyDictionary, ref
 
 from PyQt5.QtWidgets import (
     QApplication,
@@ -711,6 +712,7 @@ class MainWindow(
             status_layout.setAlignment(self._update_btn, Qt.AlignVCenter)
 
     def _install_plot_risk_label(self) -> None:
+        self._plot_risk_by_canvas = WeakKeyDictionary()
         self._plot_risk_label = QLabel(self)
         self._plot_risk_label.setObjectName("plotRiskLabel")
         self._plot_risk_label.setMinimumWidth(0)
@@ -720,6 +722,7 @@ class MainWindow(
         )
         self._plot_risk_label.setVisible(False)
         self.statusBar.addPermanentWidget(self._plot_risk_label, 0)
+        self.chart_stack.mode_changed.connect(self._sync_plot_risk)
 
     def _install_compute_progress(self) -> None:
         self._compute_progress = ComputeProgressWidget(self)
@@ -857,6 +860,40 @@ class MainWindow(
             return
         self._compute_progress.finish(label)
         self._active_compute_progress_token = None
+
+    def _set_canvas_plot_risk(self, canvas, risk=None, owner=None):
+        """Commit a warning only for a picture that actually reached its canvas."""
+        if not self.files:
+            self._plot_risk_by_canvas.clear()
+        elif risk is not None and risk.is_warning and owner is not None:
+            self._plot_risk_by_canvas[canvas] = (
+                ref(owner), canvas.cursor_data_revision(), risk,
+            )
+        else:
+            self._plot_risk_by_canvas.pop(canvas, None)
+        if not self.files or canvas is self.chart_stack.focused_canvas():
+            self._sync_plot_risk()
+
+    def _accepted_plot_risk(self, canvas):
+        saved = self._plot_risk_by_canvas.get(canvas)
+        if saved is None:
+            return None
+        owner, revision, risk = saved
+        idx = self._view_index_for_canvas(canvas)
+        if (idx is not None and owner() is self.view_manager.get(idx)
+                and canvas.cursor_data_revision() == revision):
+            return risk
+        return None
+
+    def _sync_plot_risk(self):
+        """The shared status bar follows the focused, visible Time picture."""
+        risk = None
+        if self.files and self.chart_stack.current_mode() == "time":
+            risk = self._accepted_plot_risk(self.chart_stack.focused_canvas())
+        if risk is None:
+            self._clear_plot_risk()
+        else:
+            self._show_plot_risk(risk)
 
     def _show_plot_risk(self, risk: PlotRisk) -> None:
         label = getattr(self, "_plot_risk_label", None)
@@ -2488,7 +2525,12 @@ class MainWindow(
 
         gate = self._time_render
         gate.split_pictures.clear()
-        if not self.chart_stack.split_active() or gate.busy or self._applying_view:
+        if gate.busy or self._applying_view:
+            return
+        # Returning to an accepted heavy overlay need not rebuild it or
+        # repeat a confirmation. TimePicture checks View, sources and intent.
+        if (not self.chart_stack.split_active()
+                and self._accepted_plot_risk(self.canvas_time) is None):
             return
         for role, canvas in (("primary", self.canvas_time),
                              ("secondary", self.chart_stack.secondary_canvas())):
@@ -2550,6 +2592,7 @@ class MainWindow(
         if self.chart_stack.split_active():
             self._restore_split_time_pictures(gate)
             return
+        prior = gate.split_pictures.get("primary")
         gate.split_pictures.clear()
         if ((target.checked or target.curve_bindings)
                 and not self.canvas_time.has_plotted_result()):
@@ -2561,7 +2604,8 @@ class MainWindow(
             return
         # An empty selection retains the existing Time presentation and camera.
         # Checkbox changes already clear/redraw through _ch_changed.
-        if self.navigator.get_checked_channels():
+        if (self.navigator.get_checked_channels()
+                and not (prior and prior.matches(self.files, target, self.canvas_time))):
             self._plot_time_preserving_xlim(section_entry=True)
         canvas = self.canvas_time
         settle = getattr(canvas, "settle_view_restore", None)
@@ -4179,6 +4223,7 @@ class MainWindow(
         if self._focused_view_idx is not None:
             self._sync_focus_accent()
             self._project_view_controls(self._focused_view_idx)
+        self._sync_plot_risk()
         self.statusBar.showMessage(f"聚焦{which}视图：通道勾选将作用于此栏", 2000)
 
     def _projection_role(self):
@@ -4538,6 +4583,7 @@ class MainWindow(
         """Plot time data; deferred finalization leaves it to the caller."""
         contexts = getattr(self, '_last_time_render_context_by_canvas', None)
         if not self.files:
+            self._set_canvas_plot_risk(canvas)
             if contexts is not None:
                 contexts.pop(id(canvas), None)
             self._set_time_plot_diagnostics(canvas)
@@ -4560,6 +4606,7 @@ class MainWindow(
         )
         has_record_only = self._bindings_include_record_only(curve_bindings)
         if not all_checked and not has_record_only:
+            self._set_canvas_plot_risk(canvas)
             if contexts is not None:
                 contexts.pop(id(canvas), None)
             self._set_time_plot_diagnostics(canvas)
@@ -4625,17 +4672,14 @@ class MainWindow(
         risk = self._estimate_current_time_overlay_risk(
             mode, checked, time_filter=filter_cfg,
         )
-        if is_primary:
-            if mode == 'overlay' and risk.level is not PlotRiskLevel.OK:
-                self._show_plot_risk(risk)
-            else:
-                self._clear_plot_risk()
+        owner = self.view_manager.get(view_idx) if view_idx is not None else None
         if (
             risk.level is PlotRiskLevel.DANGER
             and is_primary
             and not self._confirm_overlay_risk(risk)
         ):
             self._restore_previous_time_plot_mode(prev_mode, canvas)
+            self._sync_plot_risk()
             self.statusBar.showMessage("已取消高风险叠加绘制", 3000)
             return False
 
@@ -4697,6 +4741,7 @@ class MainWindow(
         )
 
         if not checked and not has_record_only:
+            self._set_canvas_plot_risk(canvas)
             self._set_time_plot_diagnostics(canvas)
             count = len(all_checked)
             if contexts is not None:
@@ -4792,6 +4837,7 @@ class MainWindow(
             self._set_time_plot_diagnostics(canvas, result)
             data = result.render_rows(mode)
             if not data:
+                self._set_canvas_plot_risk(canvas)
                 if contexts is not None:
                     contexts.pop(id(canvas), None)
                 done_progress = phase_progress(1000, 1000, "绘图 · 无数据")
@@ -4941,6 +4987,12 @@ class MainWindow(
                     canvas._glw.repaint()
                 except Exception as _exc:
                     _pp.log(f"repaint 触发失败(已吞): {_exc!r}")
+            self._set_canvas_plot_risk(canvas, risk if mode == 'overlay' else None, owner)
+        except Exception:
+            # Preparation can fail with the old picture intact, or rebuilding
+            # can fail after clear(). Only the former still owns its warning.
+            self._sync_plot_risk()
+            raise
         finally:
             try:
                 if _pp_section is not None:
@@ -6246,6 +6298,7 @@ class MainWindow(
         # that is being torn down.
         self._time_render.clear_pending_switch()
         self._time_render.split_pictures.clear()
+        self._plot_risk_by_canvas.clear()
         self._time_render.pending_section_view = None
         coord = getattr(self, "_startup_coordinator", None)
         if coord is not None:

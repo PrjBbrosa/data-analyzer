@@ -397,11 +397,11 @@ def test_disabled_stats_strip_skips_full_array_statistics(monkeypatch):
     # The plot path now consults overlay-risk before drawing. Bind the real
     # estimator (subplot mode short-circuits to OK risk without touching any np
     # statistics, so the stats-strip assertion below still holds) plus the
-    # risk-banner clear it calls on the non-overlay branch.
+    # risk-banner projection after the plot is accepted.
     fake._estimate_current_time_overlay_risk = types.MethodType(
         mw.MainWindow._estimate_current_time_overlay_risk, fake
     )
-    fake._clear_plot_risk = lambda: None
+    fake._set_canvas_plot_risk = lambda *_args: None
     fake._overlay_primary = None
     fake._last_plot_mode = None
     fake._last_range_state = None
