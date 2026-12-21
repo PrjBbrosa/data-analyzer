@@ -6,6 +6,7 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from math import ceil
 import os
+import sys
 from typing import NamedTuple
 
 from PyQt5.QtCore import QElapsedTimer, QEvent, QPointF, QRect, QRectF, QSignalBlocker, Qt, QTimer
@@ -16,6 +17,7 @@ from . import _binding  # noqa: F401
 
 from pyqtgraph import Point
 
+from mf4_analyzer.ui_kit import native_window
 from mf4_analyzer.ui_kit.themes.active import CONTROL_COLORS
 
 from ._backref import _CanvasBackref
@@ -75,6 +77,12 @@ class RowAnchor:
         return 0, 0.0
 
 
+class _ResizeOrigin(NamedTuple):
+    capacity: int
+    scroll: int
+    maximum: int
+
+
 class _RowsPreview(NamedTuple):
     choice: str | int
     anchor: RowAnchor | None
@@ -84,6 +92,21 @@ class _RowsPreview(NamedTuple):
 
 class TimeGraphicsLayout(_WheelDeltaGraphicsLayoutWidget):
     """Paint the actual last row's X axis at the viewport edge, at 1:1 scale."""
+
+    def coalesce_resize_paint(self):
+        """Let the explicit resize repaint cover this turn's scene invalidations."""
+        if self.viewportUpdateMode() != self.MinimalViewportUpdate:
+            return
+        # GraphicsView updates its matrix twice while resizing. The queued
+        # scene update otherwise paints the same curves again, sometimes
+        # after Windows has already changed the client size a second time.
+        self.setViewportUpdateMode(self.NoViewportUpdate)
+        self.viewport().update()
+        QTimer.singleShot(0, self._restore_viewport_updates)
+
+    def _restore_viewport_updates(self):
+        if self.viewportUpdateMode() == self.NoViewportUpdate:
+            self.setViewportUpdateMode(self.MinimalViewportUpdate)
 
     def drawForeground(self, painter, rect):
         super().drawForeground(painter, rect)
@@ -130,7 +153,7 @@ class SubplotViewport(_CanvasBackref):
     _owned_names = frozenset({
         "enabled", "rows", "bar", "rows_choice", "_preview", "row_height", "_spans", "_offset_anchor",
         "_scope", "_active", "_frame", "_idle", "_last_sent", "_band",
-        "_last_projection", "_outline", "_band_press",
+        "_last_projection", "_outline", "_band_press", "_resize_origin",
     })
 
     def __init__(self, canvas):
@@ -140,6 +163,7 @@ class SubplotViewport(_CanvasBackref):
         self.rows = ()
         self._spans = ()
         self._offset_anchor = None
+        self._resize_origin = None
         self._scope = None
         self._last_sent = None
         self._active = ()
@@ -166,6 +190,7 @@ class SubplotViewport(_CanvasBackref):
         self._glw.sigDeviceRangeChanged.connect(self._on_resize)
 
     def clear(self):
+        self._resize_origin = None
         self._preview = None
         self._outline.dismiss()
         self._idle.stop()
@@ -212,6 +237,7 @@ class SubplotViewport(_CanvasBackref):
 
     def restore_anchor(self, anchor):
         """Project an incoming View without replaying the outgoing gesture."""
+        self._resize_origin = None
         self._outline.dismiss()
         self._idle.stop()
         if not self._spans:
@@ -225,6 +251,7 @@ class SubplotViewport(_CanvasBackref):
 
     def bind(self, anchor=None):
         """Use the actual axes, including empty rows and shared-axis curves."""
+        self._resize_origin = None
         self._outline.dismiss()
         self.bar.reset_gesture()
         if not self.enabled:
@@ -386,6 +413,17 @@ class SubplotViewport(_CanvasBackref):
         self._offset_anchor = None
         available, floor, title = self._row_budget()
         choice = self.rows_choice if self._preview is None else self._preview.choice
+        if (sys.platform == "win32" and self._preview is None
+                and native_window.in_live_resize(view)):
+            # Keep the same rows while the border crosses auto-fit thresholds.
+            # The existing resize settle applies the final preference. Always
+            # respect the minimum readable height, even during a large shrink.
+            if self._resize_origin is None:
+                shown = round(self.bar.pageStep() / self.row_height) if self._band else count
+                self._resize_origin = _ResizeOrigin(shown, self.bar.value(), self.bar.maximum())
+            choice = self._resize_origin.capacity
+        else:
+            self._resize_origin = None
         capacity = rows_per_screen(available, count, floor, choice, title=title)
         if count <= capacity or width <= self.bar.WIDTH:
             self._release()
@@ -409,7 +447,13 @@ class SubplotViewport(_CanvasBackref):
             self.bar.setRange(0, extra)
             # A RowAnchor cannot represent pixels in the gap between plots.
             rollback = self._preview is not None and choice == self.rows_choice
-            self.bar.setValue(self._preview.scroll if rollback else self._anchor_position(anchor))
+            origin = self._resize_origin
+            if origin and origin.capacity == capacity and origin.maximum:
+                # Reproject the original thumb position. Feeding each rounded
+                # offset back into the next resize accumulates pixel drift.
+                self.bar.setValue(round(origin.scroll * extra / origin.maximum))
+            else:
+                self.bar.setValue(self._preview.scroll if rollback else self._anchor_position(anchor))
         self._fit_subplot_badges()
         self.bar.show()
         self.bar.raise_()
@@ -440,6 +484,7 @@ class SubplotViewport(_CanvasBackref):
         view.viewport().update()
 
     def _scroll(self, value):
+        self._resize_origin = None
         if self._band:
             self._outline.dismiss()
             self._cursor.cancel_pending_hover()

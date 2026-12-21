@@ -12,6 +12,13 @@ class _ApplicationEvents(QObject):
         super().__init__(app)
         self._filters = {}
         self._by_type = {}
+        app.aboutToQuit.connect(self._detach)
+
+    def _detach(self):
+        # Parentless menus can outlive exec_(). Even an ignored destruction
+        # event creates wrappers on entry to Python, which can reorganize the
+        # SIP object map while its exit visitor is walking it.
+        self.parent().removeEventFilter(self)
 
     def add(self, listener, event_types):
         self.remove(listener)

@@ -13,7 +13,7 @@ from PyQt5.QtCore import (
 from PyQt5.QtGui import QColor, QDrag, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication, QFrame, QHBoxLayout, QLabel, QMenu,
-    QScrollArea, QSizePolicy, QSplitter, QStyle, QStyleOptionToolButton, QToolButton,
+    QScrollArea, QSizePolicy, QStyle, QStyleOptionToolButton, QToolButton,
     QVBoxLayout, QWidget,
 )
 
@@ -26,6 +26,7 @@ from ..ui_kit.themed_icon import themed_qta
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
 from ..ui_kit.page_accent import set_page_accent
+from ..ui_kit.pane_splitter import PaneSplitter
 from ..ui_kit.popup_trigger import bind_popup_trigger, sync_popup_trigger
 from ..ui_kit.themes.active import DBC_COLORS, IMPORT_FEEDBACK_COLORS
 from .widgets import INTERNAL_FILE_FIDS_MIME, MultiFileChannelWidget
@@ -656,7 +657,7 @@ class FileNavigator(QWidget):
         lay.setContentsMargins(3, 3, 3, 3)
         lay.setSpacing(4)
 
-        splitter = QSplitter(Qt.Vertical, self)
+        splitter = PaneSplitter(Qt.Vertical, self)
         splitter.setObjectName("navigatorSplitter")
         lay.addWidget(splitter, stretch=1)
 

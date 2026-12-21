@@ -402,6 +402,9 @@ lesson by default.
 | [Verify the next calculation and export after closing a source](source-close-downstream-results.md) | Changing source removal, automatic file activation, or shared plot reset. | See lesson |
 | [频谱选源要保留实时预览和视窗](fft-preview-selection-preserves-viewport.md) | 改频谱点击、时域预览叠加轴、换左轴或高亮缓存。 | See lesson |
 | [分析图首帧轴宽与标题全文](codex-analysis-grid-first-frame.md) | 修改频谱、时频、阶次的轴宽、标题、刻度或切页布局。 | See lesson |
+| [Windows 边框拖动要分开测控件位置、屏幕像素和响应](windows-resize-screen-vs-geometry.md) | 修改原生缩放、时域视口刷新，或排查拖动窗口时文字重影。 | See lesson |
+| [Windows 应用级事件过滤器要在退出清理前卸载](windows-qt-filter-exit.md) | 调整 Windows 全局事件分发、退出顺序或调查关闭时的 0xc0000005。 | See lesson |
+| [拖动往返要核对起点坐标和实际内容位置](qt-drag-roundtrip-geometry.md) | 排查分隔条、分屏滚动或边框缩放后的位置漂移。 | See lesson |
 
 ## Selection Rules
 

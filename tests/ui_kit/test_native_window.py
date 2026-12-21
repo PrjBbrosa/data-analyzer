@@ -196,3 +196,30 @@ def test_other_platforms_are_left_alone(qapp, monkeypatch, platform):
     monkeypatch.setattr(native_window, "_filter_ref", [])
     assert apply_native_frame(qapp, platform=platform) == 0
     assert native_window.install_native_frame(qapp, platform=platform) is None
+
+
+def test_live_resize_invalidates_only_interactive_client_changes(qtbot):
+    window = QMainWindow()
+    qtbot.addWidget(window)
+    msg = native_window.wintypes.MSG()
+    pos = native_window._WindowPos()
+    pos.cx, pos.cy = 900, 700
+
+    def send(code, flags=0x14):
+        msg.message = code
+        msg.lParam = native_window.ctypes.addressof(pos)
+        pos.flags = flags
+        native_window.track_live_resize(window, native_window.ctypes.addressof(msg))
+        return pos.flags
+
+    send(0x0231)  # WM_ENTERSIZEMOVE can also mean just moving.
+    assert send(0x0046) == 0x14
+    for stop in (0x0232, 0x001F, 0x0215):  # exit, cancel, capture lost
+        send(0x0214)  # WM_SIZING
+        assert native_window.in_live_resize(window)
+        assert send(0x0046, 0x15) == 0x15  # SWP_NOSIZE
+        assert send(0x0046, 0x34) == 0x34  # SWP_FRAMECHANGED
+        assert send(0x0046) == 0x114  # keep original flags + SWP_NOCOPYBITS
+        send(stop)
+        assert not native_window.in_live_resize(window)
+        assert send(0x0046) == 0x14

@@ -61,6 +61,7 @@ from collections import OrderedDict
 from contextlib import contextmanager
 from html import escape
 import logging
+import sys
 import traceback
 from math import ceil, isfinite, log10
 from time import monotonic
@@ -101,6 +102,7 @@ from mf4_analyzer.ui._axis_handle import (
 from mf4_analyzer.ui.plot_helpers import _split_prefixed_label  # noqa: F401
 from mf4_analyzer.signal.envelope import build_envelope  # noqa: F401
 from mf4_analyzer.diagnostics import throttled
+from mf4_analyzer.ui_kit import native_window
 from mf4_analyzer.ui.ultraview_capture_facts import (
     build_capture_facts,
     iter_axes_rubberband_items,
@@ -5733,6 +5735,10 @@ class TimeDomainCanvasPG(QWidget):
         # resize makes any armed paint token ambiguous, so the controller must
         # fall back to the real canvas rather than acknowledge this frame.
         self._invalidate_presentation_paint_ack()
+        if (sys.platform == "win32" and native_window.in_live_resize(self)
+                and self._channel_lines and self._selection_mode == "subplot"
+                and not self._overlay_mode):
+            self._glw.coalesce_resize_paint()
         try:
             self.disable_interactive_quality()
         except Exception:
@@ -5766,6 +5772,11 @@ class TimeDomainCanvasPG(QWidget):
 
     def _on_resize_settled(self):
         """Run label/tick/layout/data work once after the final resize event."""
+        if sys.platform == "win32" and native_window.in_live_resize(self):
+            # A slow Windows frame may outlast the quiet interval while the
+            # border is still being dragged. Keep the existing single shot.
+            self._resize_settle_timer.start()
+            return
         try:
             self._resize_settle_timer.stop()
         except Exception:

@@ -53,3 +53,38 @@ def test_popup_shutdown_exits_cleanly(tmp_path, popup_kind, exit_kind):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "popup-exit-ok" in result.stdout
+
+
+def test_windows_quit_disposes_parentless_plot_menus_before_sip_exit(tmp_path):
+    script = tmp_path / "menu_exit.py"
+    script.write_text(textwrap.dedent('''
+        from PyQt5 import sip
+        from PyQt5.QtCore import QTimer
+        from PyQt5.QtWidgets import QApplication, QMenu, QWidget
+        import pyqtgraph as pg
+        from mf4_analyzer import app as entry
+        from mf4_analyzer.ui_kit.glass_tooltip import install_glass_tooltips
+
+        app = QApplication([])
+        app.setStyle("Fusion")
+        install_glass_tooltips(app)
+        plot = pg.PlotItem()
+        menus = (plot.ctrlMenu, plot.vb.menu)
+        owner = QWidget()
+        owned = QMenu(owner)
+        window = QWidget()
+        app.aboutToQuit.connect(window.deleteLater)
+        app.aboutToQuit.connect(entry._release_parentless_menus)
+        assert all(menu.parent() is None and not sip.isdeleted(menu) for menu in menus)
+        QTimer.singleShot(0, app.quit)
+        assert app.exec_() == 0
+        assert sip.isdeleted(window)
+        assert all(sip.isdeleted(menu) for menu in menus)
+        assert not sip.isdeleted(owned)
+        sip.delete(owner)
+    '''), encoding="utf-8")
+    root = Path(__file__).resolve().parents[2]
+    subprocess.run(
+        [sys.executable, str(script)], cwd=root, check=True, timeout=30,
+        env=dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(root)),
+    )

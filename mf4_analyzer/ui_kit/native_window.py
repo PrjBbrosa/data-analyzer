@@ -39,9 +39,51 @@ _SWP_REFRESH_FRAME = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
 _FRAMED_TYPES = (Qt.Window, Qt.Dialog, Qt.Sheet, Qt.Drawer, Qt.Tool)
 _EPOCH_PROPERTY = "_tracelabNativeFrameEpoch"
 _WM_WINDOWPOSCHANGED = 0x0047
+_WM_WINDOWPOSCHANGING = 0x0046
+_WM_SIZING = 0x0214
+_WM_ENTERSIZEMOVE = 0x0231
+_WM_EXITSIZEMOVE = 0x0232
+_WM_CANCELMODE = 0x001F
+_WM_CAPTURECHANGED = 0x0215
+_SWP_NOSIZE = 0x0001
+_SWP_FRAMECHANGED = 0x0020
+_SWP_NOCOPYBITS = 0x0100
+_LIVE_RESIZE = "_tracelabLiveResize"
 
 _filter_ref = []
 _unsupported_logged = []
+
+
+class _WindowPos(ctypes.Structure):
+    _fields_ = [
+        ("hwnd", wintypes.HWND), ("hwndInsertAfter", wintypes.HWND),
+        ("x", ctypes.c_int), ("y", ctypes.c_int),
+        ("cx", ctypes.c_int), ("cy", ctypes.c_int), ("flags", wintypes.UINT),
+    ]
+
+
+def in_live_resize(widget) -> bool:
+    return widget.window().property(_LIVE_RESIZE) is True
+
+
+def track_live_resize(window, message):
+    """Keep the old client pixels out of an interactive Windows resize."""
+    msg = wintypes.MSG.from_address(int(message))
+    if msg.message == _WM_SIZING:
+        # A caption move enters the same modal loop, but never sends SIZING.
+        if not in_live_resize(window):
+            window.setProperty(_LIVE_RESIZE, True)
+    elif msg.message in (_WM_ENTERSIZEMOVE, _WM_EXITSIZEMOVE,
+                         _WM_CANCELMODE, _WM_CAPTURECHANGED):
+        if in_live_resize(window):
+            window.setProperty(_LIVE_RESIZE, False)
+    elif (msg.message == _WM_WINDOWPOSCHANGING and msg.lParam
+          and in_live_resize(window)):
+        # WINDOWPOS is writable only for the duration of this message. Leave
+        # move-only and native frame refreshes (including theme changes) alone.
+        pos = _WindowPos.from_address(msg.lParam)
+        if not pos.flags & (_SWP_NOSIZE | _SWP_FRAMECHANGED):
+            pos.flags |= _SWP_NOCOPYBITS
 
 
 def colorref(hex_color: str) -> int:

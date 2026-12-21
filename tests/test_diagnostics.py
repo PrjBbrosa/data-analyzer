@@ -547,6 +547,8 @@ def test_qt_message_handler_maps_levels_and_contains_failures(monkeypatch):
 
 
 def test_app_main_wires_diagnostics_in_required_order(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
     from mf4_analyzer import app as app_module
 
     events = []
@@ -554,6 +556,8 @@ def test_app_main_wires_diagnostics_in_required_order(monkeypatch, tmp_path):
     error_callbacks = []
 
     class _FakeApplication:
+        aboutToQuit = Mock()
+
         def __init__(self, argv):
             events.append("qapplication")
 
@@ -568,6 +572,8 @@ def test_app_main_wires_diagnostics_in_required_order(monkeypatch, tmp_path):
             return 0
 
     class _FakeWindow:
+        deleteLater = Mock()
+
         def __init__(self):
             events.append("window")
             windows.append(self)

@@ -592,3 +592,49 @@ def test_peek_stays_hidden_when_host_cannot_fit_minimum_plus_strip(qtbot):
     assert ctrl.state == PanelState.HIDDEN
     assert overlay.isVisible() is False
     assert ctrl._remembered_width == remembered
+
+
+@pytest.mark.parametrize("side", [Side.LEFT, Side.RIGHT])
+def test_redock_reclaims_strip_space_before_panel_show(qapp, qtbot, side):
+    from PyQt5.QtWidgets import QHBoxLayout
+    from mf4_analyzer.ui.side_panels import Ev
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.resize(900, 450)
+    row = QHBoxLayout(host)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(0)
+    strip = SidePanelStrip(side)
+    splitter = QSplitter(Qt.Horizontal)
+    seen = []
+
+    class Panel(QWidget):
+        def showEvent(self, event):
+            seen.append((strip.isVisible(), splitter.geometry()))
+            super().showEvent(event)
+
+    panel = Panel()
+    panel.setFixedWidth(250)
+    left = side == Side.LEFT
+    splitter.setHandleWidth(3)
+    middle = QWidget()
+    splitter.addWidget(middle)
+    splitter.insertWidget(0 if left else 1, panel)
+    row.addWidget(strip if left else splitter)
+    row.addWidget(splitter if left else strip)
+    ctrl = SidePanelController(
+        side=side, splitter=splitter, panel=panel, panel_index=splitter.indexOf(panel),
+        strip=strip, overlay=PeekOverlay(host), host=host,
+    )
+    host.show()
+    qapp.processEvents()
+    docked = middle.geometry()
+    ctrl._dispatch(Ev.CLICK)
+    qapp.processEvents()
+    assert splitter.width() == host.width() - strip.WIDTH_PX
+    seen.clear()
+    ctrl._dispatch(Ev.CLICK)
+    assert middle.geometry() == docked
+    qapp.processEvents()
+    assert seen == [(False, host.rect())]

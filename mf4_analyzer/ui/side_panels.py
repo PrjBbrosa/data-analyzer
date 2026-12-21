@@ -814,6 +814,13 @@ class SidePanelController(QObject):
             if self._overlay.isVisible():
                 self._overlay.take_panel()
                 self._overlay.hide()
+            # A queued layout request can arrive after the first docked
+            # paint. Reclaim the rail before showing either side panel.
+            if not self._strip.isHidden():
+                self._strip.hide()
+                layout = self._host.layout()
+                if layout is not None:
+                    layout.activate()
             self._dock_panel_into_splitter(
                 width=self._clamp_expanded_width(self._remembered_width),
                 visible=True,
@@ -853,6 +860,10 @@ class SidePanelController(QObject):
         # minimumWidth 0, so a width-0 slot is honoured; a visible widget's
         # minimumWidth would otherwise clamp the slot open.
         self._panel.setVisible(visible)
+        if visible:
+            # Qt otherwise reserves the newly visible handle only after the
+            # next LayoutRequest, shifting the canvas by one handle width.
+            self._splitter.refresh()
         self._set_slot_width(width if visible else 0)
 
     def _set_slot_width(self, width):

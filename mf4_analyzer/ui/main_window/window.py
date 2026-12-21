@@ -71,6 +71,7 @@ from .._color_utils import FFT_CURVE_FALLBACK_COLOR
 
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ...ui_kit.themed_icon import themed_qta
+from ...ui_kit.native_window import track_live_resize
 from ._sentinel import _INSPECTOR_TIME_RANGE
 from ._state_holders import (
     CustomXAxisState,
@@ -452,9 +453,10 @@ class MainWindow(
         return _preset_settings()
 
     def _init_ui(self):
-        from PyQt5.QtWidgets import QSplitter, QVBoxLayout, QWidget
+        from PyQt5.QtWidgets import QVBoxLayout, QWidget
         from PyQt5.QtCore import Qt
 
+        from ...ui_kit.pane_splitter import PaneSplitter
         from ..chart_stack import ChartStack
         from ..chart_stack.page_transition import PAGE_TRANSITION_ENABLED_SECTIONS
         from ..file_navigator import FileNavigator
@@ -486,7 +488,7 @@ class MainWindow(
         # a populated pane makes Qt restyle every descendant. QSplitter
         # automatically inserts direct widget children in creation order.
         strip_row = QWidget(cw)
-        splitter = QSplitter(Qt.Horizontal, strip_row)
+        splitter = PaneSplitter(Qt.Horizontal, strip_row)
         self.splitter = splitter
         self.navigator = FileNavigator(splitter)
         # Real product startup defers the four analysis chart cards unless the
@@ -1323,6 +1325,12 @@ class MainWindow(
                 self._markup_editor = None
         except (RuntimeError, TypeError):
             pass
+
+    if sys.platform == "win32":
+        def nativeEvent(self, event_type, message):
+            if event_type == b"windows_generic_MSG":
+                track_live_resize(self, message)
+            return super().nativeEvent(event_type, message)
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

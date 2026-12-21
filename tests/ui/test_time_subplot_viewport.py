@@ -615,3 +615,103 @@ def test_scrolled_out_label_loses_delete_focus(canvas, qapp, qtbot, keyboard):
     qtbot.keyClick(view, Qt.Key_Delete)
     assert canvas.remark_count() == 1
     assert not label.hasFocus()
+
+
+def test_live_resize_repaints_new_size_then_resumes_scene_updates(
+        canvas, qapp, monkeypatch):
+    from types import SimpleNamespace
+    from mf4_analyzer.ui.pg_canvas import canvas as host
+    from mf4_analyzer.ui_kit import native_window
+    import pyqtgraph as pg
+
+    canvas.plot_channels([row(str(i)) for i in range(7)], mode="subplot")
+    view = canvas._glw
+    series = canvas._channel_lines["0"][1].plot_data_item
+    curve = series.curve
+    platform = SimpleNamespace(platform="darwin")
+    monkeypatch.setattr(host, "sys", platform)
+    monkeypatch.setattr(native_window, "in_live_resize", lambda widget: True)
+    canvas.resize(858, 700)
+    assert view.viewportUpdateMode() == view.MinimalViewportUpdate
+    platform.platform = "win32"
+    for _ in range(3):
+        qapp.processEvents()
+
+    paints = []
+    paint = type(curve).paint
+
+    def record(self, *args):
+        if self is curve:
+            paints.append((canvas.height(), self.opts["pen"].color().name()))
+        return paint(self, *args)
+
+    monkeypatch.setattr(type(curve), "paint", record)
+    canvas.resize(858, 720)
+    assert view.viewportUpdateMode() == view.NoViewportUpdate
+    series.setPen(pg.mkPen("#fc4421", width=1.5))
+    for _ in range(4):
+        qapp.processEvents()
+    assert view.viewportUpdateMode() == view.MinimalViewportUpdate
+    assert paints and paints[-1] == (720, "#fc4421")
+
+    # New data and style changes without a further resize must reach the view.
+    series.setData(np.linspace(0., 2., 5), np.linspace(-1., 1., 5))
+    series.setPen(pg.mkPen("#0099cc", width=1.5))
+    for _ in range(4):
+        qapp.processEvents()
+    assert paints[-1] == (720, "#0099cc")
+    canvas._on_resize_settled()
+    assert canvas._resize_settle_timer.isActive()
+    monkeypatch.setattr(native_window, "in_live_resize", lambda widget: False)
+    canvas._on_resize_settled()
+    assert not canvas._resize_settle_timer.isActive()
+    assert canvas._quality.timer.interval() == 150
+    canvas.resize(858, 740)
+    assert view.viewportUpdateMode() == view.MinimalViewportUpdate
+
+
+def test_live_resize_does_not_override_another_viewport_policy(canvas, qapp):
+    view = canvas._glw
+    view.setViewportUpdateMode(view.FullViewportUpdate)
+    view.coalesce_resize_paint()
+    qapp.processEvents()
+    assert view.viewportUpdateMode() == view.FullViewportUpdate
+
+
+@pytest.mark.parametrize("choice", ["auto", 5])
+def test_windows_height_drag_keeps_rows_and_scroll_until_settle(
+        canvas, qapp, monkeypatch, choice):
+    from types import SimpleNamespace
+    from mf4_analyzer.ui.pg_canvas import canvas as host
+    from mf4_analyzer.ui.pg_canvas import subplot_viewport
+    from mf4_analyzer.ui_kit import native_window
+
+    canvas.plot_channels([row(str(i)) for i in range(7)], mode="subplot")
+    view = canvas._subplot_viewport
+    view.set_rows_choice(choice)
+    canvas.resize(858, 680)
+    qapp.processEvents()
+    view.bar.setValue(176)
+    before = view.bar.value(), view.bar.maximum()
+    assert before[0] == 176
+    live = True
+    monkeypatch.setattr(host, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(subplot_viewport, "sys", host.sys)
+    monkeypatch.setattr(native_window, "in_live_resize", lambda widget: live)
+    for h in (655, 620, 580, 548, 514, 490, 510, 545, 567, 620, 680):
+        canvas.resize(858, h)
+        qapp.processEvents()
+        assert view.bar.pageStep() / view.row_height == pytest.approx(5)
+        assert view.bar.value() == round(before[0] * view.bar.maximum() / before[1])
+        assert canvas._glw.sceneRect().top() == view.bar.value()
+    assert view.bar.value() == before[0]
+
+    canvas.resize(858, 560)
+    qapp.processEvents()
+    canvas._on_resize_settled()
+    assert view.bar.pageStep() / view.row_height == pytest.approx(5)
+    live = False
+    canvas._on_resize_settled()
+    expected = 4 if choice == "auto" else 5
+    assert view.bar.pageStep() / view.row_height == pytest.approx(expected)
+    assert view.rows_choice == choice

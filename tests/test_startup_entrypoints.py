@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -308,7 +308,10 @@ def test_app_module_main_marks_python_entry_when_launched_directly(monkeypatch):
     assert calls.index("mark:mainwindow_constructed") < calls.index("show")
     assert calls.index("arm") < calls.index("show")
     assert len(armed) == 1
-    _FakeApp.aboutToQuit.connect.assert_called_once_with(armed[0][2].deleteLater)
+    shutdown = [call(armed[0][2].deleteLater)]
+    if sys.platform == "win32":
+        shutdown.append(call(app_mod._release_parentless_menus))
+    assert _FakeApp.aboutToQuit.connect.call_args_list == shutdown
     assert armed[0][0] == "arm"
     assert armed[0][1] is not None
     assert "feedback:close" in calls

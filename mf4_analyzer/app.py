@@ -352,6 +352,19 @@ def _arm_startup_observation(app, window, feedback=None, handover=None) -> None:
     window._tracelab_startup_observer = observer  # prevent GC
 
 
+def _release_parentless_menus():
+    """Dispose plot menus while Qt still processes deferred deletes."""
+    from PyQt5 import sip
+    from PyQt5.QtWidgets import QApplication, QMenu
+
+    # pyqtgraph retains standalone menus after the main window is gone.
+    # Destroying their controls during SIP's exit traversal calls the Python
+    # proxy style, which can allocate wrappers and invalidate that traversal.
+    for widget in QApplication.topLevelWidgets():
+        if isinstance(widget, QMenu) and widget.parent() is None and sip.ispyowned(widget):
+            widget.deleteLater()
+
+
 def main():
     from mf4_analyzer.startup_feedback import (
         STAGE_LOADING_COMPONENTS,
@@ -420,6 +433,8 @@ def main():
         # exec_(). Destroy its Qt children while the GUI dispatcher and SIP
         # are still alive, after any close veto or worker shutdown has settled.
         app.aboutToQuit.connect(window.deleteLater)
+        if sys.platform == "win32":
+            app.aboutToQuit.connect(_release_parentless_menus)
         startup_mark(STAGE_MAINWINDOW_CONSTRUCTED)
         install_excepthooks(on_error=lambda text: window.toast(text, "error"))
         from mf4_analyzer.startup_handover import StartupHandover
