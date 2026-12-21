@@ -405,6 +405,7 @@ lesson by default.
 | [Windows 边框拖动要分开测控件位置、屏幕像素和响应](windows-resize-screen-vs-geometry.md) | 修改原生缩放、时域视口刷新，或排查拖动窗口时文字重影。 | See lesson |
 | [Windows 应用级事件过滤器要在退出清理前卸载](windows-qt-filter-exit.md) | 调整 Windows 全局事件分发、退出顺序或调查关闭时的 0xc0000005。 | See lesson |
 | [拖动往返要核对起点坐标和实际内容位置](qt-drag-roundtrip-geometry.md) | 排查分隔条、分屏滚动或边框缩放后的位置漂移。 | See lesson |
+| [Windows 边框拖动结束后要等最终几何再结算](windows-resize-escape-final-geometry.md) | 修改 Windows 缩放结束信号、冻结解除或画布结算时。 | See lesson |
 
 ## Selection Rules
 

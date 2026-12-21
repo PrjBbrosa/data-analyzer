@@ -27,6 +27,7 @@ class _BitmapInfoHeader(ct.Structure):
 
 @contextmanager
 def _grid(box, *, size=128):
+    """Capture BGR pixels. Pass size=None to retain native glyph geometry."""
     if sys.platform != "win32":
         raise OSError("Live foreground capture requires Windows")
     user = ct.WinDLL("user32", use_last_error=True)
@@ -58,23 +59,24 @@ def _grid(box, *, size=128):
                wt.LPARAM, wt.UINT, wt.UINT, ct.POINTER(ct.c_size_t))
 
     left, top, right, bottom = box
+    width, height = (right - left, bottom - top) if size is None else (size, size)
     with ExitStack() as cleanup:
         screen = checked(get_dc(0))
         cleanup.callback(release_dc, 0, screen)
         memory = checked(create_dc(screen))
         cleanup.callback(delete_dc, memory)
-        header = _BitmapInfoHeader(ct.sizeof(_BitmapInfoHeader), size, -size, 1, 32)
+        header = _BitmapInfoHeader(ct.sizeof(_BitmapInfoHeader), width, -height, 1, 32)
         bits = ct.c_void_p()
         bitmap = checked(dib(memory, ct.byref(header), 0, ct.byref(bits), 0, 0))
         cleanup.callback(delete, bitmap)
         old = checked(select(memory, bitmap))
         cleanup.callback(select, memory, old)
         checked(set_mode(memory, 3))  # COLORONCOLOR
-        data = (ct.c_ubyte * (size * size * 4)).from_address(checked(bits.value))
-        pixels = np.frombuffer(data, dtype=np.uint8).reshape(size, size, 4)
+        data = (ct.c_ubyte * (width * height * 4)).from_address(checked(bits.value))
+        pixels = np.frombuffer(data, dtype=np.uint8).reshape(height, width, 4)
 
         def frame():
-            checked(stretch(memory, 0, 0, size, size, screen, left, top,
+            checked(stretch(memory, 0, 0, width, height, screen, left, top,
                             right - left, bottom - top, 0x00CC0020))  # SRCCOPY
             checked(flush())
             return pixels[:, :, :3].copy()  # BGR, ignore unused alpha

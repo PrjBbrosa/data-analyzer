@@ -456,6 +456,7 @@ class MainWindow(
         from PyQt5.QtWidgets import QVBoxLayout, QWidget
         from PyQt5.QtCore import Qt
 
+        from ...ui_kit.live_resize import tracker_for_window
         from ...ui_kit.pane_splitter import PaneSplitter
         from ..chart_stack import ChartStack
         from ..chart_stack.page_transition import PAGE_TRANSITION_ENABLED_SECTIONS
@@ -466,6 +467,7 @@ class MainWindow(
         from ..view_state import TIME_DOMAIN_MAX_VIEWS, ViewManager
         from ...ui_kit.motion import POLICY_LIGHT
 
+        self._live_resize_tracker = tracker_for_window(self)
         cw = QWidget()
         self.setCentralWidget(cw)
         cw.setObjectName("centralTray")

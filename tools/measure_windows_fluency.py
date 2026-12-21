@@ -3,6 +3,10 @@
 Run fluency_scene.py once in a new directory on a local disk. Example:
   python tools/measure_windows_fluency.py --exe PATH --scene DIR --out A1 --variant A --pair 1
 
+For a separate native border measurement add --case resize, resize-empty or resize-fft
+and --edge bottom. Add --capture-box L T R B in physical screen pixels only
+for the independent image run. Inspect its resize.npz with fluency_resize.
+
 This driver owns a single new instance. It records external image and message
 timings, never assumes that a matching frame proves a calculation was accepted.
 Keep the desktop free during the run. Use a new output directory per run.
@@ -18,6 +22,7 @@ import subprocess
 import time
 
 from fluency_capture import capture
+from fluency_resize import drag_resize, EDGES
 from fluency_win32 import (
     activate_new_window, click, client_box, focus, key, native_windows, preserved_settings,
     type_text, user32, wait_for,
@@ -250,9 +255,17 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--variant", choices=("A", "B"), required=True)
     parser.add_argument("--pair", type=int, required=True)
-    parser.add_argument("--case", choices=("empty", "project", "batch", "cycle", "full"),
+    parser.add_argument("--case", choices=("empty", "project", "batch", "cycle", "full",
+                                           "resize", "resize-empty", "resize-fft"),
                         default="full")
+    parser.add_argument("--edge", choices=EDGES, default="bottom")
+    parser.add_argument("--distance", type=int, default=180, help="Physical pixels, positive inward")
+    parser.add_argument("--capture-box", type=int, nargs=4, metavar=("L", "T", "R", "B"))
+    parser.add_argument("--resize-theme", choices=("precision_light", "graphite"))
     args = parser.parse_args()
+    resize = args.case.startswith("resize")
+    if (args.capture_box or args.resize_theme) and not resize:
+        parser.error("--capture-box and --resize-theme require a resize case")
     exe = args.exe.resolve(strict=True)
     scene = args.scene.resolve(strict=True)
     out = args.out.resolve()
@@ -264,7 +277,7 @@ def main():
     report = dict(run_id=out.name, variant=args.variant, pair=args.pair,
                   case=args.case, clock="perf_counter", status="unverified",
                   exe=digest(exe), project=digest(project), steps=[])
-    env = dict(os.environ, TRACELAB_LOG_DIR=str(out), TRACELAB_THEME="precision_light",
+    env = dict(os.environ, TRACELAB_LOG_DIR=str(out), TRACELAB_THEME=args.resize_theme or "precision_light",
                TRACELAB_IMPORT_TIMINGS="1", TRACELAB_STARTUP_TIMING="1",
                TRACELAB_STARTUP_PERF_DIR=str(out), TRACELAB_STARTUP_RUN_ID="startup")
     command = ["powershell.exe", "-NoProfile", "-File",
@@ -279,10 +292,27 @@ def main():
             report["pid"] = proc.pid
             session = Session(proc, server, out, report)
             try:
-                session.start(launched, project, args.case)
-                session.run(args.case)
+                session.start(launched, project, "empty" if args.case == "resize-empty" else args.case)
+                if resize:
+                    report["theme"] = env["TRACELAB_THEME"]
+                    if args.case == "resize-fft":
+                        session.press(center(session.controls()["CheckBox", "频谱"]))
+                        time.sleep(1.2)
+                        session.press(center(session.controls()["Button", "计算 FFT"]))
+                        # Record the request only. Confirm the resulting plot
+                        # separately, without capturing on the timing path.
+                        time.sleep(4)
+                    report["drag"] = drag_resize(
+                        session.hwnd, args.edge, distance=args.distance, tail=1.02,
+                        capture_box=args.capture_box,
+                        frames_path=out / "resize.npz" if args.capture_box else None,
+                    )
+                    if not report["drag"]["valid"]:
+                        report["status"] = "failed"
+                else:
+                    session.run(args.case)
             except Exception:
-                if session.hwnd and user32.GetForegroundWindow() == session.hwnd:
+                if not resize and session.hwnd and user32.GetForegroundWindow() == session.hwnd:
                     session.screenshot("error")
                 raise
             finally:

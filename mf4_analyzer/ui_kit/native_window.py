@@ -48,7 +48,7 @@ _WM_CAPTURECHANGED = 0x0215
 _SWP_NOSIZE = 0x0001
 _SWP_FRAMECHANGED = 0x0020
 _SWP_NOCOPYBITS = 0x0100
-_LIVE_RESIZE = "_tracelabLiveResize"
+_WM_DPICHANGED = 0x02E0
 
 _filter_ref = []
 _unsupported_logged = []
@@ -63,22 +63,25 @@ class _WindowPos(ctypes.Structure):
 
 
 def in_live_resize(widget) -> bool:
-    return widget.window().property(_LIVE_RESIZE) is True
+    tracker = getattr(widget.window(), "_live_resize_tracker", None)
+    return tracker is not None and tracker.active
 
 
 def track_live_resize(window, message):
     """Keep the old client pixels out of an interactive Windows resize."""
+    # Qt can deliver messages during construction, before _init_ui.
+    tracker = getattr(window, "_live_resize_tracker", None)
+    if tracker is None:
+        return
     msg = wintypes.MSG.from_address(int(message))
     if msg.message == _WM_SIZING:
         # A caption move enters the same modal loop, but never sends SIZING.
-        if not in_live_resize(window):
-            window.setProperty(_LIVE_RESIZE, True)
+        tracker.sizing()
     elif msg.message in (_WM_ENTERSIZEMOVE, _WM_EXITSIZEMOVE,
-                         _WM_CANCELMODE, _WM_CAPTURECHANGED):
-        if in_live_resize(window):
-            window.setProperty(_LIVE_RESIZE, False)
+                         _WM_CANCELMODE, _WM_CAPTURECHANGED, _WM_DPICHANGED):
+        tracker.finish(cancelled=msg.message != _WM_EXITSIZEMOVE)
     elif (msg.message == _WM_WINDOWPOSCHANGING and msg.lParam
-          and in_live_resize(window)):
+          and tracker.active):
         # WINDOWPOS is writable only for the duration of this message. Leave
         # move-only and native frame refreshes (including theme changes) alone.
         pos = _WindowPos.from_address(msg.lParam)

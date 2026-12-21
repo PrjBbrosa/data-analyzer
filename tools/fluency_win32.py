@@ -270,3 +270,93 @@ def activate_new_window(hwnd, pid):
         if _send_input(2, events, ct.sizeof(_Input)) != 2:
             raise ct.WinError(ct.get_last_error())
         focus(hwnd)
+
+
+class _GuiThreadInfo(ct.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("flags", wt.DWORD),
+                ("active", wt.HWND), ("focus", wt.HWND), ("capture", wt.HWND),
+                ("menu", wt.HWND), ("move_size", wt.HWND), ("caret", wt.HWND),
+                ("caret_rect", wt.RECT)]
+
+
+_get_gui_info = _api("GetGUIThreadInfo", wt.BOOL, wt.DWORD, ct.POINTER(_GuiThreadInfo))
+_window_rect = _api("GetWindowRect", wt.BOOL, wt.HWND, ct.POINTER(wt.RECT))
+
+
+def resize_owner(hwnd):
+    """Get the target GUI thread's capture and modal resize owners."""
+    info = _GuiThreadInfo(cbSize=ct.sizeof(_GuiThreadInfo))
+    thread = _window_pid(hwnd, None)
+    if not thread or not _get_gui_info(thread, ct.byref(info)):
+        raise ct.WinError(ct.get_last_error())
+    return info.capture, info.move_size
+
+
+def resize_border(hwnd, dx, dy, expected_hit):
+    """Find and verify a physical point in the requested non-client border."""
+    rect = wt.RECT()
+    if not _window_rect(hwnd, ct.byref(rect)):
+        raise ct.WinError(ct.get_last_error())
+    pid = _pid(hwnd)
+    _require_foreground(hwnd, pid)
+    for offset in (4, 2, 6, 1, 8, 10):
+        x = (rect.left + rect.right) // 2
+        y = (rect.top + rect.bottom) // 2
+        if dx:
+            x = rect.left + offset if dx > 0 else rect.right - offset
+        if dy:
+            y = rect.top + offset if dy > 0 else rect.bottom - offset
+        pos = wt.POINT(x, y)
+        if _ancestor(_window_at(pos), 2) != hwnd:
+            continue
+        hit = ct.c_size_t()
+        # WM_NCHITTEST accepts signed 16-bit virtual-desktop coordinates.
+        packed = ((y & 0xffff) << 16) | (x & 0xffff)
+        if not user32.SendMessageTimeoutW(hwnd, 0x84, 0, packed, 2, 500, ct.byref(hit)):
+            raise TimeoutError("WM_NCHITTEST timed out")
+        if hit.value == expected_hit:
+            return x, y
+    raise RuntimeError("border-miss")
+
+
+def resize_visibility(hwnd, box):
+    """Screen bounds and point samples only, not a guarantee against occlusion."""
+    left, top = (user32.GetSystemMetrics(i) for i in (76, 77))
+    width, height = (user32.GetSystemMetrics(i) for i in (78, 79))
+    x, y, right, bottom = box
+    if not (left <= x < right <= left + width and top <= y < bottom <= top + height):
+        return "capture-clipped"
+    l, t, r, b = client_box(hwnd)
+    l, t, r, b = max(l, x), max(t, y), min(r, right), min(b, bottom)
+    if l >= r or t >= b:
+        return "outside-client"
+    for u, v in ((1, 1), (3, 1), (2, 2), (1, 3), (3, 3)):
+        pt = wt.POINT(l + (r-l)*u//4, t + (b-t)*v//4)
+        if _ancestor(_window_at(pt), 2) != hwnd:
+            return "capture-obscured"
+    return None
+
+
+def move_checked(x, y):
+    if not _move(x, y):
+        raise ct.WinError(ct.get_last_error())
+    actual = wt.POINT()
+    if not _cursor_position(ct.byref(actual)) or (actual.x, actual.y) != (x, y):
+        raise RuntimeError("pointer-clipped-or-redirected")
+
+
+def press_resize(hwnd, point):
+    if _ancestor(_window_at(wt.POINT(*point)), 2) != hwnd:
+        raise RuntimeError("border-obscured")
+    _send([_Input(0, _Value(mouse=_Mouse(flags=2)))])
+
+
+def release_resize():
+    # Balance only our own down event, even after loss of foreground/capture.
+    up = _Input(0, _Value(mouse=_Mouse(flags=4)))
+    if _send_input(1, ct.byref(up), ct.sizeof(_Input)) != 1:
+        raise ct.WinError(ct.get_last_error())
+
+
+def ping_window(hwnd):
+    return bool(user32.SendMessageTimeoutW(hwnd, 0, 0, 0, 2, 5000, ct.byref(ct.c_size_t())))

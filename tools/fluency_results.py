@@ -191,9 +191,45 @@ def summarize(runs: list[dict]) -> dict:
     }
 
 
+def summarize_resize(runs):
+    """Keep the raw per-round evidence independent of the 23-step verdict."""
+    groups = {}
+    issues = []
+    for run in runs:
+        drag = run.get("drag", {})
+        if (not drag.get("valid") or run.get("exit_code") != 0
+                or run.get("error") or run.get("clock") != "perf_counter"):
+            issues.append(dict(run_id=run.get("run_id"), reasons=drag.get("reasons"),
+                               error=run.get("error"), exit_code=run.get("exit_code")))
+            continue
+        scene = {key: run.get(key) for key in ("variant", "case", "project", "theme", "exe")}
+        for key in ("edge", "distance", "steps", "hz", "hold", "tail", "return_to_start",
+                    "escape", "dpi", "before", "capture_box"):
+            scene[key] = drag[key]
+        group = groups.setdefault(json.dumps(scene), dict(scene=scene, rounds=[]))
+        timing = drag["capture_box"] is None
+        group["rounds"].append(dict(
+            run_id=run["run_id"], pair=run.get("pair"), changes=drag["changes"],
+            timing=drag["summary"] if timing else None,
+            interval_p95_ms=drag["summary"]["size_interval"]["p95_ms"] if timing else None,
+            ping_p95_ms=drag["summary"]["ping"]["p95_ms"] if timing else None,
+            sample_max_ms=drag.get("sample_gap", {}).get("max_ms"),
+        ))
+    for group in groups.values():
+        group["medians"] = {}
+        for key in ("changes", "interval_p95_ms", "ping_p95_ms", "sample_max_ms"):
+            values = [row[key] for row in group["rounds"]]
+            group["medians"][key] = None if None in values else median(values)
+    return dict(status="unverified", groups=list(groups.values()), issues=issues)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path)
     paths = parser.parse_args().paths
-    print(json.dumps(summarize([json.loads(p.read_text(encoding="utf-8-sig")) for p in paths]),
-                     indent=2, allow_nan=False))
+    runs = [json.loads(p.read_text(encoding="utf-8-sig")) for p in paths]
+    resize = [r.get("case") in ("resize", "resize-empty", "resize-fft") for r in runs]
+    if any(resize) and not all(resize):
+        parser.error("Summarize resize and 23-step runs separately")
+    results = summarize_resize(runs) if all(resize) else summarize(runs)
+    print(json.dumps(results, indent=2, allow_nan=False))

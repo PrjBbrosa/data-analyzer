@@ -201,6 +201,9 @@ def test_other_platforms_are_left_alone(qapp, monkeypatch, platform):
 def test_live_resize_invalidates_only_interactive_client_changes(qtbot):
     window = QMainWindow()
     qtbot.addWidget(window)
+    from mf4_analyzer.ui_kit.live_resize import LiveResizeTracker
+
+    window._live_resize_tracker = LiveResizeTracker(window)
     msg = native_window.wintypes.MSG()
     pos = native_window._WindowPos()
     pos.cx, pos.cy = 900, 700
