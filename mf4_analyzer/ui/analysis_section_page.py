@@ -1768,6 +1768,10 @@ class AnalysisSectionPage(QWidget):
             self._comparison_restore_sizes = None
             self._comparison_focus_pending = False
             self._view_split.setSizes([1, 1])
+        # A queued layout show can run after the next backing-store flush,
+        # leaving only the tab row in the middle of the page for one frame.
+        if self.isVisible() and self._view_split.isHidden():
+            self._view_split.show()
         self._update_comparison_orientation()
         self._refresh_compare_buttons()
         self._sync_card_hint_bars()
@@ -1804,6 +1808,9 @@ class AnalysisSectionPage(QWidget):
         self._peer_view_id = ""
         self._split.setMinimumWidth(0)
         self._split.setOrientation(Qt.Horizontal)
+        # setParent() hides the host. Restore it before the first single-view paint.
+        if self.isVisible():
+            self._split.show()
         self._apply_focus_style()
         self._refresh_compare_buttons()
         self._sync_card_hint_bars()

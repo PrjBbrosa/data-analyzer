@@ -1,10 +1,8 @@
 """FFT legend positioned in ViewBox pixels, independent of axis ranges."""
 from __future__ import annotations
 
-from collections import Counter
 from contextlib import contextmanager
 from html import escape
-import re
 
 from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
@@ -15,29 +13,21 @@ from ...ui_kit.themes.active import PLOT_COLORS
 from .fonts import _pg_chart_font
 
 
-# Only shorten the qualified Rte_<component>_m<signal>_<storage> convention.
-_RTE = re.compile(r"Rte_(.+?)_m[A-Z0-9]\w*_[a-z]{1,4}\d+(\s*\[\d+\])?")
-
-
 def _captions(items):
+    """Drop a shared source prefix only. Layout elides names to the actual width."""
     entries = [getattr(curve, "_spectrum_entry", {}) for curve, _ in items]
     sources = {e.get("fid") for e in entries}
     same_source = len(sources) == 1 and None not in sources
-    names, short = [], []
+    names = []
     for (_, full), entry in zip(items, entries):
         channel, base = entry.get("channel"), entry.get("label")
         if (same_source and isinstance(channel, str) and channel and base and full.startswith(base)
                 and (base == channel or base.endswith(" · " + channel))):
             # Keep the per-curve dB reference appended to the base label.
-            suffix = full[len(base):]
-            match = _RTE.fullmatch(channel)
-            names.append(channel + suffix)
-            short.append((match[1] + (match[2] or "") if match else channel) + suffix)
+            names.append(channel + full[len(base):])
         else:
             names.append(full)
-            short.append(full)
-    counts = Counter(short)
-    return [s if counts[s] == 1 else name for s, name in zip(short, names)]
+    return names
 
 
 class FftLegend(QGraphicsObject):

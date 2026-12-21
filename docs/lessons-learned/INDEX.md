@@ -398,6 +398,7 @@ lesson by default.
 | [曲线标注要按实际鼠标路径和事件限流验证](curve-hover-real-mouse-path.md) | 调整悬停预览、单击与拖动判定、场景事件优先级时。 | See lesson |
 | [独立通道按原始选区确定分析时钟](native-analysis-clock-selection.md) | 修改采样率判定、原生 MF4、时间平移、滤波、分析预览或批处理取数。 | See lesson |
 | [时域分屏行高变化与滚动缓存](subplot-height-and-scroll-cache.md) | 调整每屏张数、预览回滚或排查高分屏纵向滚动慢帧。 | See lesson |
+| [并排 View 进出时检查首次重绘](comparison-tab-first-paint.md) | 调整分析页并排布局、重挂 QSplitter 或排查 View 标签切换闪帧。 | See lesson |
 
 ## Selection Rules
 

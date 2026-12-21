@@ -107,11 +107,32 @@ def test_pin_drag_repin_and_clamp_without_placing_fft_cursors(canvas):
     assert legend.fixed and legend.pos().x() - plot.vb.pos().x() > 12
 
 
-def test_compact_names_are_display_only_and_preserve_source_and_reference(canvas):
+def test_full_channel_names_only_elide_when_the_plot_is_narrow(canvas):
+    channels = ["Rte_TAS_mTorsionBarTorque_xds16", "Rte_TLC_mLimMotorTorque_xds16"]
+    entries = [_entry(channel) for channel in channels]
+    _plot(canvas, *entries)
     legend = canvas._plot_amp.legend
-    assert legend.labels == ["CenterFeelTorque", "speed"]
+    assert legend._rows == channels
+
+    canvas.resize(280, 480)
+    QApplication.processEvents()
+    assert legend.isVisible()
+    assert all(row.startswith("Rte_") and "…" in row and row.endswith("16")
+               for row in legend._rows)
+    _hover(canvas, QPointF(32, 10))
+    assert legend.toolTip() == entries[0]["legend_label"]
+    canvas.resize(940, 640)
+    QApplication.processEvents()
+    assert legend._rows == channels
+
+
+def test_channel_names_are_display_only_and_preserve_source_and_reference(canvas):
+    legend = canvas._plot_amp.legend
+    assert legend.labels == ["Rte_CenterFeelTorque_mCentFeel_NominalSteerTorque_xds16", "speed"]
     assert canvas._amp_curves[0].name().startswith("source · Rte_")
     note = " · dBA re 1×10⁻⁶ m/s²"
+    _plot(canvas, _entry("Rte_TAS_mTorsionBarTorque_xds16", note=note))
+    assert legend._rows == ["Rte_TAS_mTorsionBarTorque_xds16" + note]
     entries = [_entry("vib", fid, note=note) for fid in ("left", "right")]
     _plot(canvas, *entries)
     assert legend.labels == [e["legend_label"] for e in entries]

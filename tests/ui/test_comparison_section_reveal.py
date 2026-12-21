@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.ui.analysis_result_state import bind_result, snapshot_request
@@ -57,6 +58,52 @@ def _return(win, section):
     QApplication.processEvents()
     win.toolbar._set_mode(section)
     QApplication.processEvents()
+
+
+def test_fft_tab_switch_paints_the_destination_without_an_empty_frame(
+    two_file_win, qtbot,
+):
+    win = two_file_win
+    _pair_with_results(win, 'fft')
+    page = win._analysis_page('fft')
+    tabs = page.tabbar.tabBar()
+    frames = []
+    qtbot.waitUntil(lambda: page.isVisible() and page.updatesEnabled())
+
+    class PaintObserver(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Paint:
+                canvases = [page.pane_canvas(0)] + [card.canvas for card in page.peer_cards()]
+                frames.append((
+                    tabs.currentIndex(),
+                    page._compare_row.geometry().bottom(),
+                    [c._entries[0]['fid'] for c in canvases if c.isVisible() and c.has_result()],
+                ))
+            return False
+
+    observer = PaintObserver()
+    page.installEventFilter(observer)
+    host, peer = list(win.files)
+    expected = {0: [host, peer], 1: [peer]}
+    for idx in (1, 0):
+        frames.clear()
+        qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(idx).center())
+        # Flush the backing store before queued show/layout callbacks can
+        # hide an intermediate empty frame from an eventual-state assertion.
+        page.update()
+        QApplication.sendPostedEvents(win, QEvent.UpdateRequest)
+        QApplication.processEvents()
+        assert page.manager.active == idx
+        # Cocoa repaints the pressed tab before selecting it on release.
+        # Check that frame too, and forbid a return to the old tab after selection.
+        assert frames and frames[-1][0] == idx
+        selected = False
+        for current, bottom, sources in frames:
+            if selected:
+                assert current == idx
+            selected = current == idx
+            assert bottom == page.rect().bottom()
+            assert sources == expected[current]
 
 
 @pytest.mark.parametrize('section', ['fft', 'fft_time', 'order'])
