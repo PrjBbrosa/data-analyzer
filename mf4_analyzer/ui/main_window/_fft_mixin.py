@@ -715,10 +715,10 @@ class FFTMixin:
             return
         if not self._offer_analysis_time_range_before_compute('fft'):
             return
-        self._read_back_active_analysis_view('fft')
+        self._capture_active_analysis_view('fft')
         state = self._analysis_state_for_dispatch('fft')
         self._clear_analysis_view_viewports(state)
-        fft_params = self.inspector.fft_ctx.compute_params()
+        fft_params = self._compute_params_overlay_state('fft', state)
         colors = self._analysis_channel_color_map()
 
         any_multi = False
@@ -868,7 +868,7 @@ class FFTMixin:
                 sig = sig[m]
             from ...analysis_time_axis import prepare_analysis_time_axis
             t, fs, time_facts = prepare_analysis_time_axis(t, fs)
-        fft_params = self.inspector.fft_ctx.compute_params()
+        fft_params = self._compute_params_overlay_state('fft', state)
         fft_params = self._resolve_fft_effective_params(
             fft_params, len(sig), fs)
         self._stamp_fft_prepare(fft_params, time_facts)
@@ -914,7 +914,7 @@ class FFTMixin:
                 sources=(sig_data,) if sig_data else (),
             )
 
-            display_params = self.inspector.fft_ctx.display_params()
+            display_params = self._analysis_saved_params_completed('fft', state.params)
             x_auto = bool(display_params.get('x_auto', display_params.get('autoscale', True)))
             x_min = float(display_params.get('x_min', 0.0))
             x_max = float(display_params.get('x_max', 0.0))
@@ -974,7 +974,7 @@ class FFTMixin:
             xt, yt = self.inspector.top.tick_density()
             self.canvas_fft.set_tick_density(xt, yt)
             notify_ultraview_plot(self, "fft", "fft-single-plot")
-            batch_params = dict(self.inspector.fft_ctx.current_params())
+            batch_params = self._analysis_saved_params_completed('fft', state.params)
             if independent:
                 batch_params.pop('fs', None)
             else:

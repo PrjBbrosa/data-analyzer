@@ -489,7 +489,7 @@ class HeatmapSelection:
             return False
         state, idx = c.template_state(section)
         reuse = draft.reuse_shown
-        w._read_back_active_analysis_view(section)
+        w._capture_active_analysis_view(section)
         if self.active(section) is not draft:
             return False
         keys = draft.keys

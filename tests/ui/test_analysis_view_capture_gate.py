@@ -42,7 +42,6 @@ _ACTIVE_CALLERS = [
 ]
 # These still copy the parameter controls onto the View before capturing it.
 _READ_BACK_CALLERS = {
-    "do_frf", "do_fft", "do_order_time", "do_fft_time", "_prepare",
     "_on_analysis_delete", "_on_analysis_close_others", "_on_analysis_duplicate",
     "_on_cross_view_compare", "open_comparison", "close_comparison", "_on_analysis_split",
     "_detach_files_from_active_analysis_view",

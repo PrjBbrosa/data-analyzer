@@ -435,7 +435,7 @@ class FFTTimeMixin:
         """
         if not self._offer_analysis_time_range_before_compute('fft_time'):
             return
-        self._read_back_active_analysis_view('fft_time')
+        self._capture_active_analysis_view('fft_time')
         if self._analysis_jobs.is_running('fft_time'):
             self._emit_compute_feedback(
                 ComputeOutcome(),
@@ -447,15 +447,8 @@ class FFTTimeMixin:
         self.inspector.fft_time_ctx.clear_budget_details()
         state = self._analysis_state_for_dispatch('fft_time')
         self._clear_analysis_view_viewports(state)
-        ctx = self.inspector.fft_time_ctx
-        compute_getter = getattr(ctx, 'compute_params', None)
-        compute_p = (
-            compute_getter() if callable(compute_getter) else ctx.get_params()
-        )
-        display_getter = getattr(ctx, 'display_params', None)
-        display_p = (
-            display_getter() if callable(display_getter) else ctx.get_params()
-        )
+        compute_p = self._compute_params_overlay_state('fft_time', state)
+        display_p = self._fft_time_saved_display_params(state)
 
         focus = self._dispatch_focus_index('fft_time', state)
         pane_order = sorted(
@@ -716,14 +709,8 @@ class FFTTimeMixin:
             self._native_prepare_block = None
             self.toast(reason or "请选择有效信号", "warning")
             return
-        compute_getter = getattr(ctx, 'compute_params', None)
-        compute_p = (
-            compute_getter() if callable(compute_getter) else ctx.get_params()
-        )
-        display_getter = getattr(ctx, 'display_params', None)
-        display_p = (
-            display_getter() if callable(display_getter) else ctx.get_params()
-        )
+        compute_p = self._compute_params_overlay_state('fft_time', state)
+        display_p = self._fft_time_saved_display_params(state)
         if rng is not None and series is None:
             try:
                 t, sig = select_spectrogram_samples(t, sig, rng)

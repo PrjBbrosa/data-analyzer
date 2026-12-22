@@ -580,7 +580,7 @@ class OrderMixin:
         # rpm_source) so a later view switch renders from analysis_caches.
         if not self._offer_analysis_time_range_before_compute('order'):
             return
-        self._read_back_active_analysis_view('order')
+        self._capture_active_analysis_view('order')
         # Preserve the established UI policy: a second click reports busy and
         # drops rather than implicitly replacing the active batch.
         if self._analysis_jobs.is_running('order'):
@@ -623,7 +623,8 @@ class OrderMixin:
                 analysis_key = self._analysis_cache_key(
                     'order', fid, ch,
                     rpm_source=tuple(rpm_source) if rpm_source else None,
-                    pane_idx=pane_idx)
+                    pane_idx=pane_idx,
+                    params=self._compute_params_overlay_state('order', state))
             cached = cache.get(analysis_key)
             if cached is not None:
                 if not self._order_apply_cache_hit(
@@ -835,7 +836,8 @@ class OrderMixin:
             view_id = state.view_id
         else:
             time_range = self._pane_time_range_for('order', pane_idx)
-            op = dict(self.inspector.order_ctx.compute_params())
+            op = self._compute_params_overlay_state(
+                'order', self._analysis_state_for_dispatch('order'))
             view_id = self.analysis_managers['order'].get(
                 self.analysis_managers['order'].active
             ).view_id

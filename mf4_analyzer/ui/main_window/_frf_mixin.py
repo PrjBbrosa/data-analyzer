@@ -1129,23 +1129,20 @@ class FrfMixin:
         return values
 
     def _frf_compute_values_for_state(self, state):
-        """Compute fields for this view. Inactive views do not read Inspector."""
+        """Compute fields of this view. The Inspector only shows them."""
         stored = getattr(state, "params", None) or {}
-        if self._analysis_state_for_capture("frf") is state:
-            values = self.inspector.frf_ctx.compute_params()
-        else:
-            defaults = FrfParams()
-            values = {
-                "estimator": defaults.estimator,
-                "t_win_s": defaults.t_win_s,
-                "overlap": defaults.overlap,
-                "nfft_mode": defaults.nfft_mode,
-                "nfft": defaults.nfft,
-                "window": defaults.window,
-                "periodic_window": defaults.periodic_window,
-                "detrend": defaults.detrend,
-                "align_then_compute": False,
-            }
+        defaults = FrfParams()
+        values = {
+            "estimator": defaults.estimator,
+            "t_win_s": defaults.t_win_s,
+            "overlap": defaults.overlap,
+            "nfft_mode": defaults.nfft_mode,
+            "nfft": defaults.nfft,
+            "window": defaults.window,
+            "periodic_window": defaults.periodic_window,
+            "detrend": defaults.detrend,
+            "align_then_compute": False,
+        }
         values.update({
             key: stored[key]
             for key in values
@@ -1494,7 +1491,7 @@ class FrfMixin:
     def do_frf(self, force=False):
         if not self._offer_analysis_time_range_before_compute("frf"):
             return False
-        self._read_back_active_analysis_view("frf")
+        self._capture_active_analysis_view("frf")
         _manager, state, page, pane_idx, pane = self._active_frf_state()
         units_confirmed = False
         if pane.is_multi_output and pane.input_source is not None:
