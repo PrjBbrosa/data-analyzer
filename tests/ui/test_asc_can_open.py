@@ -219,7 +219,7 @@ def test_interactive_canoe_asc_recovers_scan_budget_before_confirming_attempt(
         return value
 
     def confirm(dialog):
-        dialogs.append(dialog._text_label.text())
+        dialogs.append(dialog._text_label.text() + dialog._informative_label.text())
         dialog.button("attempt_once").click()
         return 0
 

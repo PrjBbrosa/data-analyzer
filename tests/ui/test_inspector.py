@@ -4190,6 +4190,8 @@ def test_fft_render_dispatches_on_avg_mode(qtbot, monkeypatch):
     sig = np.sin(2 * np.pi * 10 * t)
     win._get_sig = lambda: (t, sig, fs)
     win._check_uniform_or_prompt = lambda fd, mode: True
+    # No file means no time extent, so there is no range to confirm.
+    win._offer_analysis_time_range_before_compute = lambda section: True
     # Empty files dict → _on_inspector_signal_changed early-returns on the
     # ``fid not in self.files`` guard, so populating fft_ctx candidates does
     # not trigger an AttributeError on a stub FileData.
@@ -4385,6 +4387,8 @@ def test_fft_render_honors_amplitude_axis_toggle(qtbot):
     sig = np.sin(2 * np.pi * 10 * t)
     win._get_sig = lambda: (t, sig, fs)
     win._check_uniform_or_prompt = lambda fd, mode: True
+    # No file means no time extent, so there is no range to confirm.
+    win._offer_analysis_time_range_before_compute = lambda section: True
     win.files = {}
     win.inspector.fft_ctx.set_signal_candidates([("dummy", (None, "ch"))])
     win.inspector.fft_ctx.spin_fs.setValue(fs)
@@ -4431,6 +4435,8 @@ def test_fft_single_signal_fallback_amp_label_uses_a_weighted_token(qtbot):
     sig = np.sin(2 * np.pi * 10 * t)
     win._get_sig = lambda: (t, sig, fs)
     win._check_uniform_or_prompt = lambda fd, mode: True
+    # No file means no time extent, so there is no range to confirm.
+    win._offer_analysis_time_range_before_compute = lambda section: True
     win.files = {}
     win.inspector.fft_ctx.set_signal_candidates([("dummy", (None, "ch"))])
     win.inspector.fft_ctx.spin_fs.setValue(fs)

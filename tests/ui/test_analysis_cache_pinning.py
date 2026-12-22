@@ -96,6 +96,9 @@ def test_analysis_cache_put_funnel_stays_private_to_store_helper():
     ``ast.Attribute`` with ``attr == "put"`` is a violation, unless that same
     ``Call`` node lexically sits inside a ``FunctionDef`` named
     ``_store_analysis_result``.
+
+    One named exception: ``order_revolutions`` holds revolution counts for the
+    automatic NFFT, not analysis results, so there is nothing to pin.
     """
     def _iter_calls_with_context(node, current_name="<module>"):
         # Yields every ast.Call reachable from ``node``, paired with the name
@@ -133,6 +136,8 @@ def test_analysis_cache_put_funnel_stays_private_to_store_helper():
                     continue
                 func = call.func
                 if not isinstance(func, ast.Attribute) or func.attr != "put":
+                    continue
+                if isinstance(func.value, ast.Attribute) and func.value.attr == "order_revolutions":
                     continue
                 offenders.append(
                     f"{path.relative_to(root.parent.parent)}:"

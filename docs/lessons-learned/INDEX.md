@@ -123,6 +123,7 @@ lesson by default.
 | [Canvas backref write-through needs an explicit whitelist](pyqt-ui/2026-07-30-canvas-backref-write-through-needs-explicit-whitelist.md) | A collaborator delegates unknown attribute reads or writes to a shared canvas. | See lesson |
 | [Diagnostic throttles must account for every pending count](diagnostic-throttle-pending-count-lifecycle.md) | Changing a bounded diagnostic throttle, its rollover, eviction, or shutdown behavior. | See lesson |
 | [整目录随包的组件会让打包工具漏掉标准库模块](windows-vendored-packages-hide-stdlib-imports.md) | 升级 `pyxcp`、`pya2l` 或其依赖，重建构建环境，或从构建环境里删包。 | Full 构建脚本的包内自检 |
+| [不要把 partial 直接连到 destroyed](destroyed-partial-collected-before-qt-object.md) | 需要在 Qt 对象销毁时做清理，并给回调带上参数。 | `pytest tests/ui_kit/test_destroyed_hooks.py` |
 | [Windows Vendoring Network Failures Keep The Gate Red](codex-windows-vendoring-network-retry.md) | A Windows folder build fails while pip vendors the pinned Vector/XCP | See lesson |
 | [Batch Render Degradation Stops At The Probe](batch-render-degradation-stops-at-probe.md) | Changing batch image/PDF backend imports, effective output selection, | See lesson |
 | [Windows Popup Pixel Probes Need Topmost Host And Frame Geometry](pyqt-ui/2026-07-31-windows-popup-pixel-probes-need-topmost-host-and-frame-geometry.md) | Verifying a translucent, rounded Qt popup or tooltip on a real Windows desktop with `QScreen.grabWindow(0)`. | See lesson |

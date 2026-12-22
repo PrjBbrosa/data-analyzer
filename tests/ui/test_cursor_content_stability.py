@@ -269,7 +269,10 @@ def test_custom_x_no_available_branches_does_not_retain_previous_readings(qapp, 
     _update(qapp, pill, domain="channel")
     assert pill.visible_channel_count() == 2
     assert "X↑" in pill._detail.document.toPlainText()
-    unavailable = tuple(replace(c, branches=(), current_value=None) for c in CHANNELS)
+    # Without a branch the cursor publishes no statistics either.
+    unavailable = tuple(replace(
+        c, branches=(), current_value=None, min_value=None, max_value=None, avg_value=None, delta=None,
+    ) for c in CHANNELS)
     _update(qapp, pill, domain="channel", channels=unavailable)
     assert pill.visible_channel_count() == 0
     text = pill._detail.document.toPlainText()

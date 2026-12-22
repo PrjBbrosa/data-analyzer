@@ -15,12 +15,6 @@ import mf4_analyzer.ui_kit.stylesheet as stylesheet
 from tests.ui_kit._qss_parse import load_style_qss
 
 
-@pytest.fixture
-def qapp():
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    return QApplication.instance() or QApplication([])
-
-
 def _qss_placeholders() -> set[str]:
     template = load_style_qss()
     return set(re.findall(r"\{\{(ICON_[A-Z0-9_]+)\}\}", template))
