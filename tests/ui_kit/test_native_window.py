@@ -226,3 +226,69 @@ def test_live_resize_invalidates_only_interactive_client_changes(qtbot):
         send(stop)
         assert not native_window.in_live_resize(window)
         assert send(0x0046) == 0x14
+
+
+def _win_api(build):
+    from unittest.mock import Mock
+
+    api = native_window._WindowsApi.__new__(native_window._WindowsApi)
+    api.build = build
+    api._user32 = Mock()
+    api.set_attribute = Mock(return_value=0)
+    return api
+
+
+@pytest.mark.parametrize("build", [19045, 22631])
+def test_visible_theme_switch_explicitly_invalidates_frame_only_on_win10(qtbot, build):
+    window = QMainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    api = _win_api(build)
+    hwnd = int(window.winId())
+    assert native_window._apply_widget(window, GRAPHITE, api, refresh=True)
+    api._user32.SetWindowPos.assert_called_once_with(hwnd, None, 0, 0, 0, 0, 0x37)
+    if build == 19045:
+        api._user32.RedrawWindow.assert_called_once_with(hwnd, None, None, 0x0401)
+    else:
+        api._user32.RedrawWindow.assert_not_called()
+
+
+@pytest.mark.parametrize("call", ["SetWindowPos", "RedrawWindow"])
+def test_frame_refresh_failure_is_reported_and_can_retry(qtbot, caplog, call, monkeypatch):
+    dialog = QDialog()
+    qtbot.addWidget(dialog)
+    dialog.show()
+    api = _win_api(19045)
+    getattr(api._user32, call).return_value = 0
+    monkeypatch.setattr(native_window.ctypes, "get_last_error", lambda: 1400, raising=False)
+    monkeypatch.setattr(native_window.active, "theme_epoch", lambda: -1)
+    with caplog.at_level(logging.WARNING, logger="mf4_analyzer.diagnostics"):
+        assert not native_window._apply_widget(dialog, LIGHT, api, refresh=True)
+    assert call in caplog.text and "19045" in caplog.text and "1400" in caplog.text
+    assert dialog.property(native_window._EPOCH_PROPERTY) != -1
+    getattr(api._user32, call).return_value = 1
+    assert native_window._apply_widget(dialog, LIGHT, api, refresh=True)
+    assert dialog.property(native_window._EPOCH_PROPERTY) == -1
+
+
+@pytest.mark.parametrize("dark", [False, True])
+@pytest.mark.parametrize("dpr", [1, 1.25, 1.5, 2])
+def test_caption_probe_rejects_local_stale_color_and_missing_glyph(dark, dpr):
+    from PyQt5.QtGui import QImage, QPainter
+    from scripts.probe_native_frame import _caption_regions
+
+    image = QImage(round(640 * dpr), round(32 * dpr), QImage.Format_RGB32)
+    image.setDevicePixelRatio(dpr)
+    bg, fg = (Qt.black, Qt.white) if dark else (Qt.white, Qt.black)
+    image.fill(bg)
+    with QPainter(image) as painter:
+        for x in (35, 520, 566, 612):
+            painter.fillRect(x, 14, 8, 2, fg)
+    assert _caption_regions(image, dpr, True, dark)["pass"]
+    stale = image.copy()
+    with QPainter(stale) as painter:
+        painter.fillRect(65, 0, 16, 32, fg)
+    assert not _caption_regions(stale, dpr, True, dark)["pass"]
+    with QPainter(image) as painter:
+        painter.fillRect(560, 0, 28, 32, bg)
+    assert not _caption_regions(image, dpr, True, dark)["pass"]

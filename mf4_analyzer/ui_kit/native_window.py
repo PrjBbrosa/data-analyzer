@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 from ctypes import wintypes
 
 from PyQt5.QtCore import QEvent, QObject, Qt
@@ -33,9 +34,10 @@ DWMWA_TEXT_COLOR = 36
 # the system, not a color value.
 DWM_USE_SYSTEM_DEFAULT = 0xFFFFFFFF
 
-# NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED: redraws the non-client
-# frame only, so the client area (and Qt) sees no paint or geometry change.
+# NOSIZE|NOMOVE|NOZORDER|NOACTIVATE|FRAMECHANGED. Windows 10 can retain
+# patches of the previous caption even after this frame recalculation.
 _SWP_REFRESH_FRAME = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+_RDW_INVALIDATE_FRAME = 0x0001 | 0x0400  # RDW_INVALIDATE | RDW_FRAME
 _FRAMED_TYPES = (Qt.Window, Qt.Dialog, Qt.Sheet, Qt.Drawer, Qt.Tool)
 _EPOCH_PROPERTY = "_tracelabNativeFrameEpoch"
 _WM_WINDOWPOSCHANGED = 0x0047
@@ -108,33 +110,51 @@ def _platform(platform):
 
 
 class _WindowsApi:
-    """The two Win32 calls used here; tests inject a fake with the same shape."""
+    """DWM attributes and the visible frame refresh, separate from Qt layout."""
 
     def __init__(self):
-        from ctypes import wintypes
-
+        self.build = sys.getwindowsversion().build
+        self._rejected = set()
         dwm = ctypes.windll.dwmapi  # type: ignore[attr-defined]
         # HWND is pointer-sized; ctypes' implicit int truncates it on Win64.
         dwm.DwmSetWindowAttribute.argtypes = (
             wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
         dwm.DwmSetWindowAttribute.restype = ctypes.c_long
-        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
         user32.SetWindowPos.argtypes = (
             wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
             ctypes.c_int, ctypes.c_int, wintypes.UINT)
         user32.SetWindowPos.restype = wintypes.BOOL
+        user32.RedrawWindow.argtypes = (
+            wintypes.HWND, ctypes.POINTER(wintypes.RECT), wintypes.HRGN, wintypes.UINT)
+        user32.RedrawWindow.restype = wintypes.BOOL
         self._dwm = dwm
         self._user32 = user32
 
     def set_attribute(self, hwnd: int, attribute: int, value: int) -> int:
         # BOOL and COLORREF are both 32-bit.
         data = ctypes.c_uint32(value)
-        return int(self._dwm.DwmSetWindowAttribute(
+        result = int(self._dwm.DwmSetWindowAttribute(
             hwnd, attribute, ctypes.byref(data), ctypes.sizeof(data)))
+        if result and (attribute, result) not in self._rejected:
+            self._rejected.add((attribute, result))
+            # Win10 normally rejects the three optional Win11 colors.
+            _LOGGER.info("DwmSetWindowAttribute(%d) on build %d returned HRESULT 0x%08X",
+                         attribute, self.build, result & 0xFFFFFFFF)
+        return result
 
-    def refresh_frame(self, hwnd: int) -> None:
-        # A visible window keeps its old caption until the frame is redrawn.
-        self._user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, _SWP_REFRESH_FRAME)
+    def refresh_frame(self, hwnd: int) -> bool:
+        ok = self._user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, _SWP_REFRESH_FRAME)
+        if not ok:
+            _LOGGER.warning("SetWindowPos returned 0 on build %d (error %d)",
+                            self.build, ctypes.get_last_error())
+        if 10240 <= self.build < 22000:
+            # Let DWM repaint on the next dispatch. No synchronous Qt re-entry.
+            if not self._user32.RedrawWindow(hwnd, None, None, _RDW_INVALIDATE_FRAME):
+                _LOGGER.warning("RedrawWindow returned 0 on build %d (error %d)",
+                                self.build, ctypes.get_last_error())
+                return False
+        return bool(ok)
 
 
 _api_ref = []
@@ -172,8 +192,9 @@ def _apply_widget(widget, frame, api, *, refresh: bool) -> bool:
     try:
         hwnd = int(widget.winId())
         applied = apply_frame_to_hwnd(api, hwnd, frame)
-        if applied and refresh:
-            api.refresh_frame(hwnd)
+        # Older injected APIs returned None on success.
+        if applied and refresh and api.refresh_frame(hwnd) is False:
+            return False
     except OSError:
         # A window torn down between the Qt check and the Win32 call; the
         # next Show of a live window applies again.
