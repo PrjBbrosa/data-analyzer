@@ -1,6 +1,6 @@
 # TraceLab 桌面端交互精细化分阶段计划
 
-2026-12-16 · 待实施 · [交互规格](../specs/2026-12-16-desktop-interaction-refinement-spec.md) · 2026-12-17 修订 · [交互对照演示](../ui-prototypes/2026-12-17-desktop-interaction-refinement.html) · [FFT-OVL-01 独立记录](../reviews/2026-12-17-fft-overlap-percent.md)
+2026-12-16 · **已关闭（2026-12-22，用户决定）**，不再实施，见[稳定化整合计划](2026-12-22-stability-consolidation-plan.md) §4 · [交互规格](../specs/2026-12-16-desktop-interaction-refinement-spec.md) · 2026-12-17 修订 · [交互对照演示](../ui-prototypes/2026-12-17-desktop-interaction-refinement.html) · [FFT-OVL-01 独立记录](../reviews/2026-12-17-fft-overlap-percent.md)
 
 ## 1. 顺序与交付
 

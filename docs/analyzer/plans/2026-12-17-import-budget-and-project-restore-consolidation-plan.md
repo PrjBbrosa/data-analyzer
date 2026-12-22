@@ -1,6 +1,6 @@
 # 导入预算与 CAN/DBC 打开流程收敛实施计划
 
-2026-12-17 · **待授权** · 基线 `8f580a0d` · [设计文档](../specs/2026-12-17-import-budget-and-project-restore-consolidation-spec.md)
+2026-12-17 · **已关闭（2026-12-22，用户决定）**，不再实施，见[稳定化整合计划](2026-12-22-stability-consolidation-plan.md) §4 · 基线 `8f580a0d` · [设计文档](../specs/2026-12-17-import-budget-and-project-restore-consolidation-spec.md)
 
 ## 需要用户决定
 
