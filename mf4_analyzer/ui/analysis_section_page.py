@@ -27,7 +27,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
-    QSplitter,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -44,6 +43,7 @@ from ..ui_kit.motion import POLICY_LIGHT
 from ..ui_kit.qt_lifecycle import as_weak_callable
 from ..ui_kit.menu_button import attach_menu
 from ..ui_kit.menus import apply_rounded_menu_chrome
+from ..ui_kit.pane_splitter import PaneSplitter
 from .view_state import DEFAULT_VIEW_COLOR
 from ..ui_kit.theme_paint import theme_text, set_themed_style
 from ..ui_kit.themes.active import PLOT_COLORS
@@ -186,8 +186,9 @@ class AnalysisPaneHost(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self._split = QSplitter(Qt.Horizontal, self)
+        self._split = PaneSplitter(Qt.Horizontal, self)
         self._split.setChildrenCollapsible(False)
+        self._split.splitterMoved.connect(page.panes_resized)
         lay.addWidget(self._split)
 
     def pane_count(self) -> int:
@@ -348,6 +349,8 @@ class AnalysisSectionPage(QWidget):
     compare_toggled = pyqtSignal(str, bool)
     pane_added = pyqtSignal(object)
     pane_removing = pyqtSignal(object)
+    # A divider drag resizes canvases without resizing this page.
+    panes_resized = pyqtSignal()
     # Cross-view focus. Carries the clicked view id and pane. The page does
     # not guess whether the user wanted an in-view split.
     comparison_focus_requested = pyqtSignal(str, int)
@@ -376,7 +379,7 @@ class AnalysisSectionPage(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        self._split = QSplitter(Qt.Horizontal, self)
+        self._split = PaneSplitter(Qt.Horizontal, self)
         self._split.setChildrenCollapsible(False)
         self._layout_sync_pending = False
         self._compare_row = None
@@ -398,6 +401,7 @@ class AnalysisSectionPage(QWidget):
         self._suppress_focus_emit = False
         self._suppress_color_policy_echo = False
         self._split.splitterMoved.connect(self._schedule_heatmap_layout_sync)
+        self._split.splitterMoved.connect(self.panes_resized)
         # Lightweight prepare/fail chrome (Task 3). Not a permanent progress bar;
         # cancellable by leaving the section. Never persisted.
         self._prepare_banner = QLabel(self)
@@ -1757,10 +1761,11 @@ class AnalysisSectionPage(QWidget):
         if self._view_split is None:
             lay = self.layout()
             index = lay.indexOf(self._split)
-            self._view_split = QSplitter(Qt.Horizontal, self)
+            self._view_split = PaneSplitter(Qt.Horizontal, self)
             self._view_split.setObjectName("analysisComparisonSplit")
             self._view_split.setChildrenCollapsible(False)
             self._view_split.splitterMoved.connect(self._update_comparison_orientation)
+            self._view_split.splitterMoved.connect(self.panes_resized)
             lay.insertWidget(max(index, 0), self._view_split, 1)
             self._view_split.addWidget(self._split)
             self._peer_host = AnalysisPaneHost(self, self._view_split)

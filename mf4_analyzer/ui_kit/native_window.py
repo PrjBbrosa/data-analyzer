@@ -69,6 +69,15 @@ def in_live_resize(widget) -> bool:
     return tracker is not None and tracker.active
 
 
+def in_native_resize(window) -> bool:
+    """Whether macOS is tracking a border drag. Qt has no signal for it."""
+    if QGuiApplication.platformName() != "cocoa" or window.windowHandle() is None:
+        return False  # winId() would force an unshown window to go native.
+    from ..qt_panel_cocoa import _send
+
+    return bool(_send(int(window.winId()), "inLiveResize", ctypes.c_bool))
+
+
 def track_live_resize(window, message):
     """Keep the old client pixels out of an interactive Windows resize."""
     # Qt can deliver messages during construction, before _init_ui.

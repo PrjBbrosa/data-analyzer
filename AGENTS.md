@@ -281,6 +281,11 @@ compatibility, and applicable acceptance gates still govern the result.
   ratchet), and the paint-timer backstop in
   `tests/ui/test_pg_timedomain_canvas.py`. Batch orchestration changes
   also run `tests/test_batch_run_reporter.py`.
+- Position widgets that follow a plot synchronously in
+  `on_plot_layout_settled`; a 0 ms timer may coalesce work but must not decide
+  their position. Choose new slots once, on `ResizeSession.finished`. Guarded by
+  `tests/ui/test_pinned_cursor_geometry.py` and
+  `tests/ui_kit/test_resize_session.py`.
 - Renderer parity proves two paths do not diverge; it does not prove a shared
   implementation is absolutely correct. Pair parity with owner-level unit tests
   and, for visual/output changes, deterministic real-render or artifact diffs.

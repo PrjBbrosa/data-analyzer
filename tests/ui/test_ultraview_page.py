@@ -3797,6 +3797,63 @@ def test_display_and_export_overlays_anchor_under_global_island(qtbot):
     assert overlay.height() < 170
 
 
+def _floating_chrome_geometry(page):
+    host = page.canvas_host()
+    widgets = {
+        "scroll": page._board_scroll,
+        "rail": page.tool_rail(),
+        "board": page.board_island(),
+        "global": page.global_island(),
+        "status": page.status_island(),
+        "navigation": page.navigation_island(),
+        "hint": page._empty_board_hint,
+        "minimap": page._minimap,
+    }
+    widgets.update({f"overlay:{k}": w for k, w in host._overlays.items()})
+    rects = {
+        name: widget.geometry().getRect()
+        for name, widget in widgets.items()
+        if widget.isVisible()
+    }
+    for key, button in page.tool_rail()._buttons.items():
+        origin = button.mapTo(host, QPoint(0, 0))
+        rects[f"rail:{key}"] = (
+            origin.x(), origin.y(), button.width(), button.height())
+    return rects
+
+
+@pytest.mark.parametrize("panel", [None, PANEL_LIBRARY, PANEL_UNPLACED])
+def test_page_resize_settles_floating_chrome_once_in_the_same_frame(qtbot, panel):
+    """Crossing the compact-stage boundary must not paint the old rail first.
+
+    The rail's height, and the y of a panel anchored to a rail button, both
+    depend on the rail density chosen for the NEW stage. One pass per resize
+    has to settle all of it, with no queued corrective pass.
+    """
+    harness = _Harness(qtbot)
+    page = harness.page
+    qtbot.wait(20)
+    if panel is not None:
+        assert page._open_panel(panel)
+        qtbot.wait(20)
+    passes = []
+    apply = page._floating_chrome.apply
+    page._floating_chrome.apply = lambda *args: (passes.append(1), apply(*args))
+
+    rail = page.tool_rail()
+    seen = set()
+    for size in ((1600, 639), (1600, 900), (1600, 700), (800, 560), (1280, 800)):
+        passes.clear()
+        page.resize(*size)
+        assert page.canvas_host().size() == page.size()
+        same_frame = _floating_chrome_geometry(page)
+        seen.add(rail.is_compact())
+        qtbot.wait(20)
+        assert _floating_chrome_geometry(page) == same_frame, size
+        assert len(passes) == 1, size
+    assert seen == {True, False}
+
+
 @pytest.mark.parametrize("width,height", [(1280, 800), (800, 560)])
 def test_floating_chrome_projects_edge_rhythm_and_compact_tool_rail(qtbot, width, height):
     """The page maps the pure layout to a content-height, centred ToolRail."""

@@ -4,7 +4,7 @@ import warnings
 import numpy as np
 import pyqtgraph as pg
 import pytest
-from PyQt5.QtCore import QCoreApplication, QEvent
+from PyQt5.QtCore import QCoreApplication, QEvent, QObject
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QImage, QPainter
 
@@ -1275,3 +1275,90 @@ def test_frf_range_gestures_emit_visible_range_changed(qtbot):
     canvas.repaint()
     QCoreApplication.processEvents()
     assert seen == []
+
+
+class _FrfPaintTrace(QObject):
+    """Record the realized left-axis widths each time the plot paints."""
+
+    def __init__(self, canvas):
+        super().__init__()
+        self._canvas = canvas
+        self.widths = []
+        canvas._glw.viewport().installEventFilter(self)
+
+    def eventFilter(self, _watched, event):
+        if event.type() == QEvent.Paint:
+            self.widths.append(tuple(
+                plot.getAxis("left").width() for plot in self._canvas.plots
+            ))
+        return False
+
+
+def _aligned_frf_canvas(qtbot):
+    from mf4_analyzer.ui.pg_canvas.frf_canvas import PgFrfCanvas
+
+    canvas = PgFrfCanvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(900, 700)
+    canvas.show()
+    canvas.set_result(
+        _result(), {"frequency_scale": "linear", "magnitude_scale": "linear"}, {},
+    )
+    qtbot.wait(250)
+    assert canvas._plot_host._alignment_pending is False
+    return canvas
+
+
+def test_frf_resize_keeps_the_left_axes_pinned(qtbot, qapp, monkeypatch):
+    canvas = _aligned_frf_canvas(qtbot)
+    axes = [plot.getAxis("left") for plot in canvas.plots]
+    pinned = axes[0].width()
+    assert [axis.width() for axis in axes] == [pinned] * 3
+    writes = []
+    real = pg.AxisItem.setWidth
+
+    def spy(axis, w=None):
+        if axis in axes:
+            writes.append(w)
+        return real(axis, w)
+
+    monkeypatch.setattr(pg.AxisItem, "setWidth", spy)
+    trace = _FrfPaintTrace(canvas)
+    for step in (1, 2, 3, 2, 1, 0):
+        canvas.resize(900 - 13 * step, 700)
+        qapp.processEvents()
+        qapp.processEvents()
+    assert trace.widths
+    assert set(trace.widths) == {(pinned,) * 3}
+    # Nothing needed another width, so nothing was released or written.
+    assert writes == []
+
+
+def test_frf_resize_widens_the_left_axes_before_painting_wider_ticks(qtbot, qapp):
+    from mf4_analyzer.ui_kit.axis_metrics import left_axis_width_for_ticks
+
+    canvas = _aligned_frf_canvas(qtbot)
+    axes = [plot.getAxis("left") for plot in canvas.plots]
+    before = axes[0].width()
+    canvas._plot_magnitude.setYRange(0.0, 123456.0, padding=0)
+    trace = _FrfPaintTrace(canvas)
+    canvas.resize(887, 700)
+    qapp.processEvents()
+    widened = axes[0].width()
+    assert widened > before
+    assert widened >= left_axis_width_for_ticks(axes[0])
+    assert trace.widths and set(trace.widths) == {(widened,) * 3}
+    # The step lands where the full, releasing alignment would.
+    canvas._plot_host.reset_alignment()
+    assert [axis.width() for axis in axes] == [widened] * 3
+
+
+def test_frf_resize_leaves_a_queued_content_alignment_in_charge(qtbot, qapp):
+    canvas = _aligned_frf_canvas(qtbot)
+    canvas.set_display_params({"magnitude_scale": "db"})
+    assert canvas._plot_host._alignment_pending is True
+    canvas.resize(880, 690)
+    assert canvas._plot_host._alignment_pending is True
+    qapp.processEvents()
+    assert canvas._plot_host._alignment_pending is False
+    assert len({plot.getAxis("left").width() for plot in canvas.plots}) == 1

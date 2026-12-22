@@ -23,9 +23,30 @@ class _WheelDeltaGraphicsLayoutWidget(pg.GraphicsLayoutWidget):
         "itemIndex", "clear",
     )
 
+    # Class defaults: GraphicsView.__init__ already runs resizeEvent().
+    _owner_canvas = None
+    laying_out = False
+
     def __init__(self, *args, owner_canvas=None, **kwargs):
         super().__init__(*args, **kwargs)
         self._owner_canvas = owner_canvas
+
+    def resizeEvent(self, ev):
+        """Tell the canvas once its plots have their final geometry.
+
+        Widgets that follow the plot must move here, before this step paints.
+        A 0 ms timer would let the plot paint first and the widget jump after.
+        """
+        outer = self.laying_out
+        self.laying_out = True
+        try:
+            super().resizeEvent(ev)
+            if not outer:
+                settled = getattr(self._owner_canvas, "on_plot_layout_settled", None)
+                if settled is not None:
+                    settled()
+        finally:
+            self.laying_out = outer
 
     def replace_central_layout(self):
         """Swap a corrupted central GraphicsLayout for an empty one.
@@ -50,7 +71,12 @@ class _WheelDeltaGraphicsLayoutWidget(pg.GraphicsLayoutWidget):
         self.ci = fresh
         for name in self._CENTRAL_LAYOUT_PROXIES:
             setattr(self, name, getattr(fresh, name))
-        self.setCentralItem(fresh)
+        outer = self.laying_out
+        self.laying_out = True  # An empty layout is no geometry to follow.
+        try:
+            self.setCentralItem(fresh)
+        finally:
+            self.laying_out = outer
         return old
 
     def wheelEvent(self, ev):

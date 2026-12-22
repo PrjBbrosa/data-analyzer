@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QKeySequence
+from PyQt5.QtCore import QEvent, QObject, Qt
+from PyQt5.QtGui import QKeySequence, QShowEvent
 from PyQt5.QtWidgets import QSizePolicy
 
 from mf4_analyzer.ui_kit import load_stylesheet
@@ -1914,6 +1914,97 @@ def test_time_card_quality_indicator_sits_on_canvas_lower_right(qapp, qtbot):
     assert dot_rect.bottom() <= canvas_rect.bottom()
     assert canvas_rect.right() - dot_rect.right() <= 12
     assert canvas_rect.bottom() - dot_rect.bottom() <= 12
+
+
+def test_card_badges_settle_in_the_resize_frame_without_a_queued_repeat(qapp, qtbot):
+    """Resize places both canvas badges once; no 0 ms repeat is left behind."""
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(1000, 600)
+    cs.show()
+    qtbot.waitExposed(cs)
+    card = cs._time_card
+    card.set_time_plot_diagnostics(
+        attempted=5,
+        successful=3,
+        details=("file-b / force：缺少横坐标 angle " * 6, "file-c：长度不一致"),
+    )
+    card._time_diagnostics._toggle_details()
+    for _ in range(3):
+        qapp.processEvents()
+
+    def badges():
+        return (
+            card._quality_indicator.geometry().getRect(),
+            card._time_diagnostics.geometry().getRect(),
+        )
+
+    # Spans the compact-toolbar breakpoint and the pill's width clamp.
+    for width, height in ((820, 600), (420, 431), (260, 300), (640, 520), (1100, 640)):
+        before = badges()
+        cs.resize(width, height)
+        same_frame = badges()
+        assert same_frame != before
+        assert not card._quality_indicator_position_pending
+        assert not card._time_diagnostics_position_pending
+        canvas_rect = card.canvas.geometry()
+        dot = card._quality_indicator.geometry()
+        assert (canvas_rect.right() - dot.right(),
+                canvas_rect.bottom() - dot.bottom()) == (6, 6)
+        for _ in range(3):
+            qapp.processEvents()
+        assert badges() == same_frame
+
+
+def test_unmoved_quality_dot_does_not_restack_over_the_focus_marker(qapp, qtbot):
+    """raise_() on an unmoved dot reorders it past the focus strip and repaints."""
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(1000, 600)
+    cs.show()
+    qtbot.waitExposed(cs)
+    card = cs._time_card
+    card.set_focus_marker("#3366ff")
+    cs.resize(900, 560)
+    for _ in range(3):
+        qapp.processEvents()
+    card._focus_bar.raise_()  # resizeEvent ends this way, leaving it on top
+    qapp.processEvents()
+    dot = card._quality_indicator
+    paints = []
+
+    class _PaintSpy(QObject):
+        def eventFilter(self, _watched, event):
+            if event.type() == QEvent.Paint:
+                paints.append(1)
+            return False
+
+    spy = _PaintSpy()
+    dot.installEventFilter(spy)
+    qapp.sendEvent(card.canvas, QEvent(QEvent.LayoutRequest))
+    for _ in range(3):
+        qapp.processEvents()
+    assert paints == []
+    # A real move still lands above the canvas and repaints the dot.
+    cs.resize(860, 520)
+    for _ in range(3):
+        qapp.processEvents()
+    assert paints
+    stack = card.children()
+    assert stack.index(dot) > stack.index(card.canvas)
+    assert card.childAt(dot.geometry().center()) is dot
+
+
+def test_card_show_still_queues_a_badge_position_pass(qapp, qtbot):
+    """First show may precede the final child layout, so it keeps its repeat."""
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    card = cs._time_card
+    card._quality_indicator_position_pending = False
+    qapp.sendEvent(card, QShowEvent())
+    assert card._quality_indicator_position_pending
+    qapp.processEvents()
+    assert not card._quality_indicator_position_pending
 
 
 def test_time_quality_indicator_updates_from_canvas_status_signal(qapp, qtbot):

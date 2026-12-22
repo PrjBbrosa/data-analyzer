@@ -1398,6 +1398,7 @@ class PinnedCursorOverlay(_CanvasBackref):
         "_label_probe",
         "_label_size_cache",
         "_geom_timer",
+        "_bottom_vb",
         "_line_highlight",
     })
     _delegate_names = frozenset()
@@ -1421,6 +1422,7 @@ class PinnedCursorOverlay(_CanvasBackref):
         self._view_hooks = []
         self._rebuild_hooks = []
         self._projecting = False
+        self._bottom_vb = None
         self._label_font = QFont()
         self._label_font.setPointSize(9)
         self._label_probe = None
@@ -1532,6 +1534,27 @@ class PinnedCursorOverlay(_CanvasBackref):
     def _reproject_geometry(self, *_args) -> None:
         self._reproject(full=False)
 
+    def sync_geometry(self) -> None:
+        """Place the captions now, so they paint in the same frame as the plot."""
+        if not self._records:
+            return
+        if self._projecting or not self._c.isVisible():
+            # Never re-enter a pass; a hidden page settles after it is shown.
+            self._start_geom_timer()
+            return
+        self._stop_geom_timer()
+        self._reproject_geometry()
+
+    def sync_x_range(self) -> None:
+        """Place the captions for a new X range of the axis they sit on."""
+        if self._projecting or self._glw.laying_out:
+            # A resize ends with its own notice, on the final geometry.
+            return
+        if self._bottom_vb is None or self._bottom_viewbox() is not self._bottom_vb:
+            # Rows are being rebuilt. The rebuild notice places everything.
+            return
+        self.sync_geometry()
+
     def on_subplot_scroll(self, _value):
         # The panel and axis captions are widgets. Only their connectors
         # live in the moving scene. Keep data lines and extrema untouched.
@@ -1555,6 +1578,7 @@ class PinnedCursorOverlay(_CanvasBackref):
         try:
             if full:
                 self._sync_view_hooks()
+            self._bottom_vb = self._bottom_viewbox()
             host = self._host_rect()
             pending = host is None
             if not self._records:
@@ -1615,7 +1639,7 @@ class PinnedCursorOverlay(_CanvasBackref):
         self._disconnect_view_hooks()
         for vb in current:
             try:
-                vb.sigXRangeChanged.connect(self._on_view_geometry_changed)
+                vb.sigXRangeChanged.connect(self._on_x_range_changed)
                 vb.sigResized.connect(self._on_view_geometry_changed)
             except (RuntimeError, TypeError, AttributeError):
                 continue
@@ -1625,16 +1649,32 @@ class PinnedCursorOverlay(_CanvasBackref):
         for vb, xrange_signal, resized_signal in self._view_hooks:
             if not _alive(vb):
                 continue
-            for signal in (xrange_signal, resized_signal):
+            for signal, slot in (
+                (xrange_signal, self._on_x_range_changed),
+                (resized_signal, self._on_view_geometry_changed),
+            ):
                 try:
-                    signal.disconnect(self._on_view_geometry_changed)
+                    signal.disconnect(slot)
                 except (RuntimeError, TypeError, AttributeError):
                     pass
         self._view_hooks = []
+        self._bottom_vb = None
+
+    def _on_x_range_changed(self, vb, _range=None) -> None:
+        if self._kind == "time":
+            # Rows get their range one after another, siblings with blocked
+            # signals. The canvas calls sync_x_range() when all have it.
+            return
+        if vb is self._bottom_vb and not self._glw.laying_out:
+            self.sync_x_range()
+            return
+        self._on_view_geometry_changed()
 
     def _on_view_geometry_changed(self, *_args) -> None:
-        if self._projecting:
-            return
+        if not self._projecting:
+            self._start_geom_timer()
+
+    def _start_geom_timer(self) -> None:
         timer = self._geom_timer
         if not _alive(timer):
             self._reproject_geometry()

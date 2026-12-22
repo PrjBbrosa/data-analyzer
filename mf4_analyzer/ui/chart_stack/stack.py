@@ -8,7 +8,7 @@ from typing import NamedTuple
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
-    QHBoxLayout, QSizePolicy, QSplitter, QStackedWidget, QVBoxLayout, QWidget,
+    QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from ..pg_canvases import TimeDomainCanvasPG
@@ -70,6 +70,7 @@ from ..plot_helpers import (
     resolve_cursor_source_label,
 )
 from .toolbar import PgNavigationToolbar
+from ...ui_kit.pane_splitter import PaneSplitter
 from ...ui_kit.motion import POLICY_LIGHT, POLICY_OFF, MotionPolicy
 from ...ui_kit.themes.active import PLOT_COLORS
 from ...ui_kit.qt_lifecycle import as_weak_callable
@@ -202,7 +203,7 @@ class ChartStack(QWidget):
         time_lay.setSpacing(0)
         time_lay.addWidget(self._time_card.detach_toolbar(self._time_page))
         self._time_toolbar = self._time_card.toolbar
-        self._time_split = QSplitter(Qt.Horizontal, self._time_page)
+        self._time_split = PaneSplitter(Qt.Horizontal, self._time_page)
         self._time_split.setObjectName("timeDomainSplit")
         self._time_split.setAttribute(Qt.WA_TranslucentBackground, True)
         self._time_split.setAttribute(Qt.WA_NoSystemBackground, True)
@@ -421,6 +422,7 @@ class ChartStack(QWidget):
         self._pill_layout_refresh.setInterval(0)
         self._pill_layout_refresh.timeout.connect(self._reposition_pill)
         self._pill_secondary = None  # created/destroyed with enter/exit_split
+        self._resize_session = None
         self._pinned_cursors = PinnedCursorController(self)
         self._pinned_cursors.pin_feedback.connect(self.pin_feedback.emit)
         self._pinned_cursors.restore_presentation_committed.connect(
@@ -797,6 +799,7 @@ class ChartStack(QWidget):
         for page in (self.page_fft, self.page_frf):
             page.pane_added.connect(self._pinned_cursors.bind_canvas)
             page.pane_removing.connect(self._pinned_cursors.unbind_canvas)
+            page.panes_resized.connect(self._reposition_pill)
 
     def secondary_canvas(self):
         if self._secondary_card is None:
@@ -3561,9 +3564,28 @@ class ChartStack(QWidget):
             return None
         return self.map_canvas_rect_to_stack(canvas, QRect(host))
 
+    def set_resize_session(self, session):
+        """Follow the owning window's drags. Without one, every step settles."""
+        self._resize_session = session
+        self.stack.currentChanged.connect(session.cancel)
+        session.finished.connect(self._settle_resize)
+
+    def resize_dragging(self):
+        return self._resize_session is not None and self._resize_session.dragging
+
+    def _settle_resize(self, cancelled):
+        """Choose the readouts' final slots once, on the released geometry."""
+        if not self._pinned_cursors.layout_pending():
+            return
+        self._reposition_pill()
+        if not cancelled:  # A page or window going away settles when queued.
+            self._pinned_cursors.flush_layout()
+
     def resizeEvent(self, event):
         self._page_transition.cancel("stack-resize")
         super().resizeEvent(event)
+        if self._resize_session is not None:
+            self._resize_session.sync_window()
         self._reposition_pill()
 
     def _on_time_splitter_moved(self, _position, _index):

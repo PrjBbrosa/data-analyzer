@@ -136,6 +136,10 @@ class _PresentationState:
     layout_fingerprints: dict = field(default_factory=dict)
     content_revisions: dict = field(default_factory=dict)
     panel_endpoints: dict = field(default_factory=dict)
+    # Until the drag settles: the (left, top) pane edges a card shrank
+    # against, and the cards whose smallest layout did not fit.
+    shrunk_at: dict = field(default_factory=dict)
+    no_room: set = field(default_factory=set)
     hover_target: object = None
     capture_target: object = None
     reveal_hold: object = None
@@ -183,7 +187,7 @@ class PinPanelProjector(QObject):
         ]
         for pill in list(state.pills.values()):
             self._cancel_pill_timers(pill)
-        if not self._has_pending():
+        if not self.layout_pending():
             self._cancel_layout_timer()
             self._repeat_requested = False
 
@@ -315,6 +319,8 @@ class PinPanelProjector(QObject):
         state.layout_fingerprints.clear()
         state.content_revisions.clear()
         state.panel_endpoints.clear()
+        state.shrunk_at.clear()
+        state.no_room.clear()
         state.hover_target = None
         state.capture_target = None
         state.pending = False
@@ -329,6 +335,8 @@ class PinPanelProjector(QObject):
         state.layout_fingerprints.pop(record_id, None)
         state.content_revisions.pop(record_id, None)
         state.panel_endpoints.pop(record_id, None)
+        state.shrunk_at.pop(record_id, None)
+        state.no_room.discard(record_id)
         if _target_includes(state.capture_target, record_id):
             state.capture_target = None
         if _target_includes(state.hover_target, record_id):
@@ -372,6 +380,8 @@ class PinPanelProjector(QObject):
         """Schedule a coalesced geometry apply. Does not sample."""
         self._store_pending_owners(owners)
         self._clamp_overflow_now(owners)
+        if self._ports.resize_dragging():
+            self._follow_cards_now(owners)
         self._schedule_layout()
 
     def flush_layout(self, owners=None) -> None:
@@ -841,6 +851,29 @@ class PinPanelProjector(QObject):
                 ranked.append(QRect(x, y, width, height))
         return tuple(ranked)
 
+    @staticmethod
+    def _kept_slot(state, record_id, pill, safe) -> QRect | None:
+        """The chosen pane-local slot, pushed only as far as the pane needs.
+
+        Re-reading the axis label here can mix two different viewport sizes.
+        """
+        stored = state.auto_panel_rects.get(record_id)
+        previous_safe = state.auto_panel_safe_rect
+        if stored is None or previous_safe is None:
+            return None
+        offset = stored.topLeft() - previous_safe.topLeft()
+        at_left, at_top = state.shrunk_at.get(record_id, (False, False))
+        if at_left:
+            offset.setX(0)
+        if at_top:
+            offset.setY(0)
+        slot = QRect(safe.topLeft() + offset, pill.size())
+        if slot.right() > safe.right():
+            slot.moveRight(safe.right())
+        if slot.bottom() > safe.bottom():
+            slot.moveBottom(safe.bottom())
+        return slot
+
     def arrange_pinned_panels(self, key, canvas, collection) -> None:
         with self._settle_tethers(key, canvas):
             self._arrange_pinned_panels(key, canvas, collection)
@@ -849,6 +882,8 @@ class PinPanelProjector(QObject):
         if collection is None:
             return
         state = self.state_for(key)
+        state.shrunk_at.clear()
+        state.no_room.clear()
         candidates = []
         for intent in collection.records:
             if intent.panel_expanded is not True:
@@ -880,19 +915,12 @@ class PinPanelProjector(QObject):
             placed = {}
             missing = []
             for intent, pill in candidates:
-                stored = state.auto_panel_rects.get(intent.record_id)
-                if preserve and stored is not None:
-                    # Keep the pane-local slot across border drags. Re-reading
-                    # the axis label here can mix two different viewport sizes.
-                    offset = stored.topLeft() - previous_safe.topLeft()
-                    stored = QRect(safe.topLeft() + offset, pill.size())
-                    if stored.right() > safe.right():
-                        stored.moveRight(safe.right())
-                    if stored.bottom() > safe.bottom():
-                        stored.moveBottom(safe.bottom())
+                stored = (
+                    self._kept_slot(state, intent.record_id, pill, safe)
+                    if preserve else None
+                )
                 if (
-                    preserve
-                    and stored is not None
+                    stored is not None
                     and self._rect_within(stored, safe)
                     and not any(stored.intersects(rect) for rect in occupied)
                 ):
@@ -1436,7 +1464,7 @@ class PinPanelProjector(QObject):
             return getter(canvas)
         return None
 
-    def _has_pending(self) -> bool:
+    def layout_pending(self) -> bool:
         return any(state.pending for state in self._states.values())
 
     def _cancel_layout_timer(self) -> None:
@@ -1452,7 +1480,7 @@ class PinPanelProjector(QObject):
         if self._in_layout:
             self._repeat_requested = True
             return
-        if not self._has_pending():
+        if not self.layout_pending():
             return
         timer = self._layout_timer
         if timer is None:
@@ -1465,7 +1493,10 @@ class PinPanelProjector(QObject):
             self._apply_pending_layout()
 
     def _on_layout_timer(self) -> None:
-        self._apply_pending_layout()
+        # A drag keeps its request pending: slots and row counts are chosen
+        # once, on release. An explicit flush (capture) still settles now.
+        if not self._ports.resize_dragging():
+            self._apply_pending_layout()
 
     def _apply_pending_layout(self) -> None:
         if self._in_layout:
@@ -1506,12 +1537,17 @@ class PinPanelProjector(QObject):
             self._in_layout = False
         if self._repeat_requested:
             self._repeat_requested = False
-            if self._has_pending():
+            if self.layout_pending():
                 self._schedule_layout()
 
     def _clamp_overflow_now(self, owners) -> None:
-        """Hide or clamp overflowing expanded cards without typesetting."""
+        """Hide or clamp overflowing expanded cards without typesetting.
+
+        A drag has no queued pass to bring a hidden card back, so there an
+        overflowing card shrinks here, in its slot. It grows back on release.
+        """
         ports = self._ports
+        dragging = ports.resize_dragging()
         secondary = ports.secondary_card()
         for key, canvas, collection in owners:
             if not _widget_alive(canvas):
@@ -1539,16 +1575,73 @@ class PinPanelProjector(QObject):
                 safe = pill.safe_rect()
                 if not safe.isValid() or safe.width() <= 0 or safe.height() <= 0:
                     continue
-                if pill.width() > safe.width() or pill.height() > safe.height():
+                overflows = (
+                    pill.width() > safe.width() or pill.height() > safe.height()
+                )
+                if dragging and (
+                    overflows or self._hidden_before_typeset(state, record_id, pill)
+                ):
+                    overflows = not self._shrink_to_fit(state, pill, intent)
+                if overflows:
                     pill._set_space_hidden(True)
                     continue
                 if safe_changed and pill.is_user_placed():
                     # A native resize can paint before the queued typeset pass.
                     self.apply_anchor(pill, collection, pill_record_id=record_id)
                     continue
+                slot = None if pill.is_user_placed() else self._kept_slot(
+                    state, record_id, pill, safe,
+                )
+                if slot is not None:
+                    pill.move(slot.topLeft())
+                    continue
                 clamp = getattr(pill, "_clamp_to_safe_rect", None)
                 if callable(clamp):
                     clamp()
+
+    @staticmethod
+    def _hidden_before_typeset(state, record_id, pill) -> bool:
+        """An overflow hide whose queued typeset was overtaken by the drag.
+
+        Cards the arrangement had no slot for stay hidden until release.
+        """
+        return pill.awaiting_space() and record_id not in state.no_room and (
+            pill.is_user_placed() or record_id in state.auto_panel_rects
+        )
+
+    def _shrink_to_fit(self, state, pill, intent) -> bool:
+        if intent.record_id in state.no_room:
+            return False
+        if getattr(pill, "_display_projection", None) is not None:
+            safe = pill.safe_rect()
+            at_left, at_top = state.shrunk_at.get(intent.record_id, (False, False))
+            state.shrunk_at[intent.record_id] = (
+                at_left or pill.width() > safe.width(),
+                at_top or pill.height() > safe.height(),
+            )
+            pill.reflow_to_parent()
+            self._remember_typeset(state, pill, intent)
+            if (
+                not pill.awaiting_space()
+                and pill.width() <= safe.width() and pill.height() <= safe.height()
+            ):
+                return True
+        state.no_room.add(intent.record_id)
+        return False
+
+    def _follow_cards_now(self, owners) -> None:
+        """Keep connectors and the live readout on cards that skip the pass."""
+        for key, canvas, _collection in owners:
+            state = self._states.get(key)
+            if (
+                state is None
+                or not _widget_alive(canvas)
+                or not self._ports.source_on_screen(canvas)
+                or self._reveal_held(state)
+            ):
+                continue
+            self.nudge_live_from_pins(key, canvas)
+            self.sync_tethers(key, canvas)
 
     def _apply_pill_geometry(
         self, state, pill, intent, collection, record_id, *, safe_changed,

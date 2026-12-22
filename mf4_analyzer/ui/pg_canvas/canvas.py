@@ -2691,6 +2691,7 @@ class TimeDomainCanvasPG(QWidget):
         longer belongs to what is drawn.
         """
         self._set_xrange_to_data_union()
+        self._place_captions_on_new_x()
 
     def restore_visible_xlim(self, xlim, *, flush=True):
         """Restore visible X through the existing synchronized restore path.
@@ -3634,6 +3635,7 @@ class TimeDomainCanvasPG(QWidget):
                 # at the viewport edges.
                 self._frame_handle_y(handle, extent, n_y, frame_to_nice=True)
             self._settle_manual_ylims()
+            self._place_captions_on_new_x()
             self.draw_idle()
         finally:
             try:
@@ -4786,6 +4788,7 @@ class TimeDomainCanvasPG(QWidget):
         # plus sibling-x propagation so subplot rows move together. Tick
         # recompute and range signals are flushed from _refresh_visible_data.
         self._propagate_xlim_to_siblings(source=source_handle)
+        self._place_captions_on_new_x()
         try:
             self._latest_target_xlim = tuple(
                 float(v) for v in source_handle.get_xlim()
@@ -5728,6 +5731,22 @@ class TimeDomainCanvasPG(QWidget):
             handle.view_box.setPreferredHeight(preferred)
         self._settle_layout()
         self._subplot_viewport.layout()
+
+    def on_plot_layout_settled(self):
+        """Place plot-following widgets in the frame that resized the plot."""
+        overlay = getattr(self, "_pinned_overlay", None)  # Not built yet.
+        if overlay is not None:
+            overlay.sync_geometry()
+
+    def _place_captions_on_new_x(self):
+        """Move the pinned captions once every row has the new X range.
+
+        Sibling rows are written with their signals blocked, so the overlay
+        cannot learn from the bottom row that the captions have to move.
+        """
+        overlay = getattr(self, "_pinned_overlay", None)  # Not built yet.
+        if overlay is not None:
+            overlay.sync_x_range()
 
     def resizeEvent(self, event):
         """Keep border dragging transform/paint-only until one quiet settle."""

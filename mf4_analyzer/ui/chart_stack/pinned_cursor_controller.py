@@ -228,6 +228,11 @@ class _PinHostPorts:
             return
         update()
 
+    def resize_dragging(self):
+        host = self._c._host
+        fn = getattr(host, "resize_dragging", None)
+        return bool(callable(fn) and fn())
+
     def split_active(self):
         host = self._c._host
         fn = getattr(host, "split_active", None)
@@ -1135,6 +1140,9 @@ class PinnedCursorController(QObject):
             for owner in list(self._owners.values())
         ]
         self._projector.request_reflow(owners)
+
+    def layout_pending(self) -> bool:
+        return self._projector.layout_pending()
 
     def flush_layout(self, canvas=None) -> None:
         """Consume pending Pin geometry. Does not sample or mark intent."""

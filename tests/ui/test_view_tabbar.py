@@ -745,6 +745,56 @@ def test_fit_reversible_at_measured_boundaries(qtbot, count):
             assert tabs.currentIndex() == manager.active == count - 1
 
 
+def _row_geometry(bar):
+    return {
+        w.objectName(): w.geometry().getRect()
+        for w in (bar.tabBar(), bar._plus, bar._overflow)
+    }
+
+
+@pytest.mark.parametrize("before,after", [
+    ("roomy", "compact"), ("compact", "roomy"),
+    ("compact", "overflow"), ("overflow", "compact"),
+    ("roomy", "overflow"), ("overflow", "roomy"),
+])
+def test_resize_refit_places_row_buttons_before_the_next_paint(qtbot, before, after):
+    """Crossing a density boundary must not paint + and ⋯ at the old slot first.
+
+    The fit runs in resizeEvent, after Qt has already laid the row out with the
+    previous strip width. Left to the queued LayoutRequest, the buttons paint
+    once at the stale position and jump on the next event-loop turn.
+    """
+    manager, bar = _wide_bar(qtbot, count=MAX_VIEWS)
+    manager.set_active(MAX_VIEWS - 1)
+    roomy, compact, overhead = _measure(bar)
+    assert compact < roomy - 1
+    widths = {"roomy": overhead + roomy + 40,
+              "compact": overhead + (compact + roomy) // 2,
+              "overflow": overhead + compact // 2}
+    bar.resize(widths[before], bar.height())
+    bar.refresh_fit()
+    for _ in range(3):
+        QApplication.processEvents()
+    old = _row_geometry(bar)
+
+    bar.resize(widths[after], bar.height())
+    same_frame = _row_geometry(bar)  # what a paint issued right now would show
+    marker = bar._marker_display_rect()
+    for _ in range(3):
+        QApplication.processEvents()
+
+    assert bar.is_compact() == (after != "roomy")
+    assert bool(bar.overflow_indices()) == (after == "overflow")
+    assert same_frame != old  # reachability: this step really moves the row
+    assert same_frame == _row_geometry(bar)
+    assert marker == bar._marker_display_rect()
+    tabs = bar.tabBar()
+    assert tabs.isTabVisible(manager.active)
+    assert bar._plus.x() > tabs.geometry().right()
+    if after != "roomy":
+        assert tabs.tabToolTip(manager.active) == manager.views[manager.active].name
+
+
 def test_fit_remeasures_after_style_and_hidden_rename(qtbot):
     manager, bar = _wide_bar(qtbot, count=6)
     roomy, _compact, overhead = _measure(bar)

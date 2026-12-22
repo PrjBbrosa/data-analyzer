@@ -13,7 +13,9 @@ import numpy as np
 import pytest
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSettings, Qt
 from PyQt5.QtGui import QColor, QFont, QFontMetrics, QImage, QMouseEvent, QPainter
-from PyQt5.QtWidgets import QApplication, QPushButton, QScrollArea, QWidget
+from PyQt5.QtWidgets import (
+    QApplication, QMainWindow, QPushButton, QScrollArea, QWidget,
+)
 
 from mf4_analyzer.ui.chart_stack import ChartStack
 from mf4_analyzer.ui.pg_canvas.pinned_cursor_overlay import (
@@ -1186,6 +1188,170 @@ def test_view_geometry_coalesces_and_reuses_leaders(
         assert before[0] in after
 
 
+class _CaptionSyncTrace(QObject):
+    """Compare every caption with its line at each paint of either of them."""
+
+    def __init__(self, cs, canvas):
+        super().__init__()
+        self._canvas = canvas
+        self._labels = cs._pinned_cursors._projector.axis_labels_for(id(canvas))
+        assert self._labels
+        self._rest_y = {id(label): self._offsets(label)[1] for label in self._labels}
+        self.moves_after_paint = 0
+        self.painted = []
+        self._line_painted = False
+        canvas._glw.viewport().installEventFilter(self)
+        for label in self._labels:
+            label.installEventFilter(self)
+
+    def _offsets(self, label):
+        canvas, glw = self._canvas, self._canvas._glw
+        record_id, endpoint = label._geom.members[0][:2]
+        line = canvas._pinned_overlay.lines_for(record_id, endpoint)[-1]
+        vb = line.getViewBox()
+        origin = glw.viewport().mapTo(canvas.window(), QPoint())
+        to_view = glw.viewportTransform().map
+        center = label.mapTo(canvas.window(), QPoint()).x() + label.width() / 2
+        bottom = label.mapTo(canvas.window(), QPoint(0, label.height())).y()
+        line_x = to_view(QPointF(_scene_x(line), 0.0)).x() + origin.x()
+        edge = to_view(vb.sceneBoundingRect().bottomLeft()).y() + origin.y()
+        return center - line_x, bottom - edge
+
+    def begin_step(self):
+        self._line_painted = False
+
+    def eventFilter(self, widget, event):
+        kind = event.type()
+        if kind == QEvent.Move and self._line_painted:
+            # The step already showed the line at its new place without it.
+            self.moves_after_paint += widget in self._labels
+        elif kind == QEvent.Paint:
+            if widget not in self._labels:
+                self._line_painted = True
+            for label in self._labels:
+                dx, dy = self._offsets(label)
+                self.painted.append((dx, dy - self._rest_y[id(label)]))
+        return False
+
+
+def _sync_chart(cs, qtbot, qapp, kind):
+    if kind == "time":
+        canvas = cs.canvas_time
+        _plot_time(canvas)
+        values = [0.3, 0.7]
+    elif kind == "time-rows":
+        canvas = cs.canvas_time
+        t = np.linspace(0.0, 1.0, 200)
+        _plot_time(canvas, mode="subplot", extra=[
+            (f"row{i}", True, t, np.cos(2 * np.pi * t * (i + 1)), "#d9480f",
+             "Nm", "fid-a") for i in range(2)
+        ])
+        values = [0.3, 0.7]
+    elif kind == "frequency":
+        cs.set_mode("fft")
+        canvas = cs.canvas_fft
+        canvas.plot_spectra(
+            _fft_entries(), xlim=(0.0, 200.0), amp_label="Amplitude", title="FFT",
+        )
+        values = [60.0, 140.0]
+    else:
+        cs.set_mode("frf")
+        canvas = cs.canvas_frf
+        canvas.set_result(
+            _frf_result(), {"frequency_scale": "linear", "magnitude_scale": "linear"},
+            {},
+        )
+        values = [1.2, 2.8]
+    qapp.processEvents()
+    _wait_host(qtbot, canvas)
+    _pin(cs, canvas, values, domain="time" if kind.startswith("time") else kind)
+    qtbot.wait(250)
+    return canvas
+
+
+def _count_placements(monkeypatch, *canvases):
+    """Geometry passes only. The card reflow re-projects once on its own."""
+    calls = []
+    cls = type(canvases[0]._pinned_overlay)
+    real = cls._reproject
+
+    def wrapped(self, *, full):
+        if not full:
+            calls.append(self)
+        return real(self, full=full)
+
+    monkeypatch.setattr(cls, "_reproject", wrapped)
+    return calls
+
+
+def _assert_captions_follow(trace):
+    assert len(trace.painted) >= 8
+    assert max(abs(dx) for dx, _dy in trace.painted) <= 1.0, trace.painted
+    assert max(abs(dy) for _dx, dy in trace.painted) < 1e-6, trace.painted
+    assert trace.moves_after_paint == 0
+
+
+@pytest.mark.parametrize("axis", ("width", "height", "pan"))
+@pytest.mark.parametrize("kind", ("time", "time-rows", "frequency", "frf"))
+def test_axis_captions_share_the_frame_with_their_lines(
+    kind, axis, qapp, qtbot, production_style, monkeypatch,
+):
+    cs = _make_stack(qtbot, qapp, height=820)
+    canvas = _sync_chart(cs, qtbot, qapp, kind)
+    trace = _CaptionSyncTrace(cs, canvas)
+    calls = _count_placements(monkeypatch, canvas)
+    width, height = cs.width(), cs.height()
+    vb = canvas._pinned_overlay._bottom_viewbox()
+    per_step = []
+    for index in (1, 2, 3, 4, 3, 2, 1, 0):
+        calls.clear()
+        trace.begin_step()
+        if axis == "pan":
+            lo, hi = vb.viewRange()[0]
+            step = 13 * (hi - lo) / vb.width() * (1 if index % 2 else -1)
+            vb.setXRange(lo + step, hi + step, padding=0)
+        else:
+            cs.resize(
+                width - 13 * index * (axis == "width"),
+                height - 9 * index * (axis == "height"),
+            )
+        qapp.processEvents()
+        qapp.processEvents()
+        per_step.append(len(calls))
+    _assert_captions_follow(trace)
+    assert per_step == [1] * 8
+
+
+def test_split_time_captions_share_the_frame_with_their_lines(
+    qapp, qtbot, production_style, monkeypatch,
+):
+    cs = _make_stack(qtbot, qapp, width=1300)
+    cs.enter_split()
+    canvases = (cs.canvas_time, cs.secondary_canvas())
+    for canvas in canvases:
+        _plot_time(canvas)
+    qapp.processEvents()
+    for canvas in canvases:
+        _wait_host(qtbot, canvas)
+        _pin(cs, canvas, [0.3, 0.7])
+    qtbot.wait(250)
+    traces = [_CaptionSyncTrace(cs, canvas) for canvas in canvases]
+    calls = _count_placements(monkeypatch, *canvases)
+    width = cs.width()
+    per_step = []
+    for index in (2, 4, 6, 4, 2, 0):
+        calls.clear()
+        for trace in traces:
+            trace.begin_step()
+        cs.resize(width - 13 * index, cs.height())
+        qapp.processEvents()
+        qapp.processEvents()
+        per_step.append([calls.count(c._pinned_overlay) for c in canvases])
+    for trace in traces:
+        _assert_captions_follow(trace)
+    assert per_step == [[1, 1]] * 6
+
+
 def _wrap_reflow(pill):
     calls = []
     original = pill.reflow_to_parent
@@ -1276,6 +1442,373 @@ def test_manual_pin_uses_new_anchor_on_first_resize_paint(
         ))
         assert any(kind == QEvent.Paint for kind, _pos in observed)
         assert all(pos == expected for _kind, pos in observed), observed
+
+
+@pytest.fixture
+def drag(qtbot, qapp, production_style):
+    """A stack whose window is dragged by its border, as Windows reports it."""
+    from mf4_analyzer.ui_kit.live_resize import LiveResizeTracker
+    from mf4_analyzer.ui_kit.resize_session import ResizeSession
+
+    class Drag:
+        def __init__(self):
+            self.cs = _make_stack(qtbot, qapp)
+            self.tracker = LiveResizeTracker(self.cs)
+            self.cs.set_resize_session(ResizeSession(self.cs, self.tracker))
+            self.controller = self.cs._pinned_cursors
+
+        def cards(self, canvas):
+            self.controller.flush_layout()
+            pills = self.controller.pills_for(canvas)
+            assert all(pill.isVisible() for pill in pills)
+            return pills
+
+        def step(self, width, height=640):
+            self.tracker.sizing()
+            self.cs.resize(width, height)
+            qapp.processEvents()
+
+        def release(self, cancelled=False):
+            self.tracker.finish(cancelled=cancelled)
+
+    return Drag()
+
+
+def _kept_in(rect, start_safe, safe, size=None):
+    """Only what staying visible asks for: the start slot, pushed inside.
+
+    A shrunk card stays at the pane edge that made it shrink.
+    """
+    size = size or rect.size()
+    offset = rect.topLeft() - start_safe.topLeft()
+    if size != rect.size():
+        offset.setX(0)
+    slot = QRect(safe.topLeft() + offset, size)
+    slot.moveRight(min(slot.right(), safe.right()))
+    slot.moveBottom(min(slot.bottom(), safe.bottom()))
+    return slot
+
+
+def _two_wide_cards(drag, qapp, qtbot):
+    canvas = drag.cs.canvas_time
+    _plot_time(canvas)
+    _wait_host(qtbot, canvas)
+    _pin(drag.cs, canvas, [(0.1, 0.5), (0.6, 0.9)], mode="dual", expand=True)
+    qapp.processEvents()
+    return canvas
+
+
+def test_drag_only_keeps_cards_visible_and_release_moves_them_once(
+    qapp, qtbot, drag,
+):
+    canvas = _two_wide_cards(drag, qapp, qtbot)
+    pills = drag.cards(canvas)
+    start = [pill.geometry() for pill in pills]
+    start_safe = pills[0].safe_rect()
+    traces = []
+    for pill in pills:
+        traces.append(_PinGeometryTrace())
+        pill.installEventFilter(traces[-1])
+    calls = [_wrap_reflow(pill) for pill in pills]
+    painted_apart = False
+    for width in range(1080, 799, -20):
+        for trace in traces:
+            trace.observed.clear()
+        drag.step(width)
+        for pill, first, trace in zip(pills, start, traces):
+            expected = _kept_in(first, start_safe, pill.safe_rect())
+            assert pill.geometry() == expected
+            painted = {(p.x(), p.y()) for kind, p in trace.observed
+                       if kind == QEvent.Paint}
+            assert painted <= {(expected.x(), expected.y())}
+        painted_apart |= pills[0].geometry().intersects(pills[1].geometry())
+    assert painted_apart, "the scene must run out of room"
+    assert not any(calls), "rows must not change under the pointer"
+
+    for trace in traces:
+        trace.observed.clear()
+    drag.release()
+    for _ in range(3):
+        qapp.processEvents()
+    assert not pills[0].geometry().intersects(pills[1].geometry())
+    assert all(p.isVisible() and p.safe_rect().contains(p.geometry()) for p in pills)
+    for pill, trace in zip(pills, traces):
+        painted = {(p.x(), p.y()) for kind, p in trace.observed if kind == QEvent.Paint}
+        assert painted <= {(pill.x(), pill.y())}
+    settled = [pill.geometry() for pill in pills]
+    drag.controller.reflow_visible()
+    drag.controller.flush_layout()
+    assert [pill.geometry() for pill in pills] == settled
+
+
+def test_drag_out_and_back_leaves_cards_where_they_were(qapp, qtbot, drag):
+    canvas = _two_wide_cards(drag, qapp, qtbot)
+    pills = drag.cards(canvas)
+    start = [pill.geometry() for pill in pills]
+    for width in (1000, 860, 800, 900, 1100):
+        drag.step(width)
+    assert [pill.geometry() for pill in pills] == start
+    drag.release()
+    qapp.processEvents()
+    assert [pill.geometry() for pill in pills] == start
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_card_without_room_hides_at_once_and_returns_on_release(
+    qapp, qtbot, drag, cancelled, monkeypatch,
+):
+    canvas = _two_wide_cards(drag, qapp, qtbot)
+    pill = drag.cards(canvas)[0]
+    drag.step(1000)
+    calls = _wrap_reflow(pill)
+    with monkeypatch.context() as cramped:
+        cramped.setattr(
+            drag.cs, "_sync_pill_safe_rect",
+            lambda widget, card: widget.set_safe_rect(QRect(8, 41, 36, 18)),
+        )
+        drag.tracker.sizing()
+        drag.cs.resize(990, 640)
+        assert not pill.isVisible()  # Before anything could paint it cut off.
+        qapp.processEvents()
+        drag.step(980)
+        assert len(calls) == 1
+    drag.step(1000)
+    assert not pill.isVisible(), "no flicker while the button is down"
+    assert len(calls) == 1
+    drag.release(cancelled)
+    qapp.processEvents()
+    assert pill.isVisible() and pill.safe_rect().contains(pill.geometry())
+
+
+def test_capture_during_a_drag_gets_settled_cards(qapp, qtbot, drag):
+    canvas = _two_wide_cards(drag, qapp, qtbot)
+    pills = drag.cards(canvas)
+    drag.step(1000)
+    drag.step(800)
+    assert pills[0].geometry().intersects(pills[1].geometry())
+    pix = drag.cs.grab_presentation_pixmap(canvas, scale=1.0)
+    assert pix is not None and not pix.isNull()
+    captured = [pill.geometry() for pill in pills]
+    assert not captured[0].intersects(captured[1])
+    drag.release()
+    qapp.processEvents()
+    assert [pill.geometry() for pill in pills] == captured
+
+
+def test_page_switch_ends_a_drag_and_places_the_next_page(qapp, qtbot, drag):
+    canvas = _two_wide_cards(drag, qapp, qtbot)
+    pills = drag.cards(canvas)
+    drag.step(1000)
+    drag.step(800)
+    drag.cs.set_mode("fft")
+    assert not drag.cs.resize_dragging()
+    qapp.processEvents()
+    assert not any(pill.isVisible() for pill in pills)
+    drag.release()
+    drag.cs.set_mode("time")
+    qapp.processEvents()
+    assert all(pill.isVisible() for pill in pills)
+    assert not pills[0].geometry().intersects(pills[1].geometry())
+
+
+@pytest.mark.parametrize("domain", ["time", "fft"])
+def test_split_divider_drag_holds_cards_until_release(
+    qapp, qtbot, production_style, domain, monkeypatch,
+):
+    from mf4_analyzer.ui_kit import resize_session
+
+    monkeypatch.setattr(resize_session, "_left_button_down", lambda: True)
+    cs = _make_stack(qtbot, qapp, width=1400)
+    session = resize_session.ResizeSession(cs)
+    cs.set_resize_session(session)
+    if domain == "time":
+        canvas, splitter = cs.canvas_time, cs._time_split
+        _plot_time(canvas)
+        cs.enter_split()
+        values = [(0.1, 0.5), (0.6, 0.8)]
+    else:
+        cs.set_mode("fft")
+        canvas, splitter = cs.canvas_fft, cs.page_fft._split
+        canvas.plot_spectra(
+            _fft_entries(), xlim=(0, 200), amp_label="Amplitude", title="FFT",
+        )
+        cs.page_fft.enter_split()
+        values = [(10.0, 40.0), (80.0, 110.0), (150.0, 190.0)]
+    qapp.processEvents()
+    qtbot.wait(200)
+    splitter.setSizes([950, 440])
+    qapp.processEvents()
+    _wait_host(qtbot, canvas)
+    _pin(cs, canvas, values, domain="time" if domain == "time" else "frequency",
+         mode="dual", expand=True)
+    cs._reposition_pill()
+    controller = cs._pinned_cursors
+    controller.flush_layout()
+    pills = controller.pills_for(canvas)
+    assert pills and all(pill.isVisible() for pill in pills)
+    start = [pill.geometry() for pill in pills]
+    start_safe = pills[0].safe_rect()
+    handle = splitter.handle(1)
+    at = handle.rect().center()
+    _send_mouse(handle, QEvent.MouseButtonPress, at)
+    assert session.dragging
+    overlapped = False
+    for _ in range(20):
+        # The handle moves with the pointer, so each step is relative.
+        _send_mouse(handle, QEvent.MouseMove, at - QPoint(30, 0), button=Qt.NoButton)
+        held = [(p, first) for p, first in zip(pills, start) if p.isVisible()]
+        assert [p.geometry() for p, _first in held] == [
+            _kept_in(first, start_safe, p.safe_rect(), p.size()) for p, first in held
+        ]
+        qapp.processEvents()
+        overlapped |= any(
+            a.geometry().intersects(b.geometry())
+            for a, b in zip(pills, pills[1:]) if a.isVisible() and b.isVisible()
+        )
+    assert overlapped and pills[0].safe_rect().width() < start_safe.width() - 200
+    _send_mouse(handle, QEvent.MouseButtonRelease, at)
+    assert not session.dragging
+    qapp.processEvents()
+    shown = [pill for pill in pills if pill.isVisible()]
+    assert shown and all(p.safe_rect().contains(p.geometry()) for p in shown)
+    assert not any(
+        first.geometry().intersects(second.geometry())
+        for index, first in enumerate(shown) for second in shown[index + 1:]
+    )
+
+
+def _split_time_cards(qtbot, qapp, *, manual=False):
+    from dataclasses import replace
+    from mf4_analyzer.ui.pinned_cursor_state import PinnedCursorAnchor
+
+    cs = _make_stack(qtbot, qapp, width=1400)
+    canvas = cs.canvas_time
+    _plot_time(canvas)
+    cs.enter_split()
+    cs._time_split.setSizes([1000, 390])
+    qapp.processEvents()
+    _wait_host(qtbot, canvas)
+    if manual:
+        collection = _collection("time", [(0.1, 0.5)], mode="dual")
+        anchor = PinnedCursorAnchor(h_edge="right", v_edge="bottom", nx=.85, ny=.8)
+        pin = replace(collection.records[0], anchor=anchor, panel_expanded=True)
+        cs.set_pinned_cursors_for_canvas(canvas, replace(collection, records=(pin,)))
+        qapp.processEvents()
+    else:
+        _pin(cs, canvas, [(0.1, 0.5), (0.6, 0.8)], mode="dual", expand=True)
+    cs._reposition_pill()
+    cs._pinned_cursors.flush_layout()
+    pills = cs._pinned_cursors.pills_for(canvas)
+    assert pills and all(pill.isVisible() for pill in pills)
+    return cs, pills
+
+
+def _drag_divider(cs, qapp, widths):
+    """Yield after each step, before and after the queued work."""
+    splitter = cs._time_split
+    total = sum(splitter.sizes())
+    for width in widths:
+        splitter.setSizes([width, total - width])
+        cs._on_time_splitter_moved(width, 1)
+        yield width
+        qapp.processEvents()
+
+
+@pytest.mark.parametrize("manual", [False, True], ids=["auto", "manual"])
+def test_card_shrinks_in_place_wherever_it_used_to_stay_visible(
+    qapp, qtbot, production_style, monkeypatch, manual,
+):
+    from mf4_analyzer.ui_kit import resize_session
+
+    monkeypatch.setattr(resize_session, "_left_button_down", lambda: True)
+    widths = (*range(980, 139, -20), *range(160, 981, 20))
+    # Without a session every step settles, which is the previous behaviour.
+    stepwise, old_pills = _split_time_cards(qtbot, qapp, manual=manual)
+    for width in _drag_divider(stepwise, qapp, widths):
+        qapp.processEvents()
+        assert all(pill.isVisible() for pill in old_pills), width
+
+    cs, pills = _split_time_cards(qtbot, qapp, manual=manual)
+    session = resize_session.ResizeSession(cs)
+    cs.set_resize_session(session)
+    start = [pill.geometry() for pill in pills]
+    start_safe = pills[0].safe_rect()
+    calls = [_wrap_reflow(pill) for pill in pills]
+    traces = []
+    for pill in pills:
+        traces.append(_PinGeometryTrace())
+        pill.installEventFilter(traces[-1])
+    projector = cs._pinned_cursors._projector
+    widths += (cs._time_split.sizes()[0],)
+    session.begin(cs)
+    shrunk = False
+    narrowest = list(start)
+    for width in _drag_divider(cs, qapp, widths):
+        for trace in traces:
+            trace.observed.clear()
+        now = [pill.geometry() for pill in pills]
+        for row, (pill, first) in enumerate(zip(pills, start)):
+            safe = pill.safe_rect()
+            assert pill.isVisible() and safe.contains(pill.geometry()), width
+            if manual:
+                anchor = cs.pinned_cursors_for_canvas(cs.canvas_time).records[row].anchor
+                expected = QPoint(*projector._pos_from_anchor(anchor, pill, safe))
+                assert pill.pos() == expected
+            else:
+                assert pill.geometry() == _kept_in(first, start_safe, safe, pill.size())
+            assert pill.width() <= narrowest[row].width()  # Never grows back.
+            if not manual:
+                assert pill.x() <= narrowest[row].x()  # Nor jumps back out.
+            narrowest[row] = pill.geometry()
+            shrunk |= pill.width() < first.width()
+        assert all(len(item) <= 1 for item in calls), width
+        for item in calls:
+            item.clear()
+        qapp.processEvents()
+        assert [pill.geometry() for pill in pills] == now
+        assert not any(calls)
+        for pill, trace in zip(pills, traces):
+            assert all(pos == pill.pos() for kind, pos in trace.observed
+                       if kind == QEvent.Paint)
+    assert shrunk
+    session.end(cs, cancelled=False)
+    qapp.processEvents()
+    assert all(pill.isVisible() for pill in pills)
+    assert [pill.geometry() for pill in pills] == start
+
+
+def test_first_drag_step_already_belongs_to_the_drag(
+    qapp, qtbot, production_style, monkeypatch,
+):
+    """Qt lays the window out before any filter sees its Resize."""
+    from mf4_analyzer.ui_kit import resize_session
+
+    monkeypatch.setattr(resize_session, "in_native_resize", lambda window: True)
+    window = QMainWindow()
+    qtbot.addWidget(window)
+    cs = ChartStack(cursor_settings=_settings("nested"))
+    window.setCentralWidget(cs)
+    window.resize(1100, 640)
+    window.show()
+    qapp.processEvents()
+    canvas = cs.canvas_time
+    _plot_time(canvas)
+    _wait_host(qtbot, canvas)
+    _pin(cs, canvas, [(0.1, 0.5)], mode="dual", expand=True)
+    cs._pinned_cursors.flush_layout()
+    session = resize_session.ResizeSession(window)
+    cs.set_resize_session(session)
+    pill, = cs._pinned_cursors.pills_for(canvas)
+    first = pill.geometry()
+    trace = _PinGeometryTrace()
+    pill.installEventFilter(trace)
+    window.resize(1100, 170)
+    assert pill.isVisible() and pill.safe_rect().contains(pill.geometry())
+    assert pill.height() < first.height()
+    qapp.processEvents()
+    assert pill.isVisible()
+    assert all(pos == pill.pos() for kind, pos in trace.observed
+               if kind == QEvent.Paint)
 
 
 def test_resize_burst_coalesces_qtextdocument_reflow(

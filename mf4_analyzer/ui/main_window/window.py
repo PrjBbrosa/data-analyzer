@@ -458,6 +458,7 @@ class MainWindow(
 
         from ...ui_kit.live_resize import tracker_for_window
         from ...ui_kit.pane_splitter import PaneSplitter
+        from ...ui_kit.resize_session import ResizeSession
         from ..chart_stack import ChartStack
         from ..chart_stack.page_transition import PAGE_TRANSITION_ENABLED_SECTIONS
         from ..file_navigator import FileNavigator
@@ -511,6 +512,8 @@ class MainWindow(
             PAGE_TRANSITION_ENABLED_SECTIONS,
         )
         self.chart_stack.set_source_label_resolver(self._cursor_fid_short_name)
+        self.chart_stack.set_resize_session(
+            ResizeSession(self, self._live_resize_tracker))
         self.inspector = Inspector(splitter)
         nav_min = self.navigator.expanded_minimum_width()
         nav_default = self.navigator.default_expanded_width()

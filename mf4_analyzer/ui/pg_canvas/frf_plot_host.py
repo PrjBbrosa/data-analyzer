@@ -8,6 +8,8 @@ implementation every time the analysis plotting contract evolves.
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from PyQt5.QtCore import QTimer
 
@@ -71,6 +73,49 @@ class FrfStackedPlotHost:
         self._alignment_pending = True
         self._alignment_timer.start()
 
+    @contextmanager
+    def _laying_out(self):
+        """Hold captions back from the half-aligned rows inside one pass."""
+        outer = self.widget.laying_out
+        self.widget.laying_out = True
+        try:
+            yield
+        finally:
+            self.widget.laying_out = outer
+
+    def align_resized(self) -> None:
+        """Re-pin the left axes within a resize step, only if the need changed.
+
+        Releasing and re-pinning a turn later repainted every step twice more.
+        """
+        if self._alignment_pending:
+            return  # New content still owns the next, full alignment.
+        axes = self._left_axes()
+        if (not self.widget.viewport().isVisible()
+                or any(axis.fixedWidth is None for axis in axes)):
+            # A page being shown has painted no ticks to size this step from.
+            self.schedule_alignment()
+            return
+        for plot in self.plots:
+            plot.vb.prepareForPaint()  # Measure the ticks this step will draw.
+        width = max(map(self._left_width_need, axes))
+        if width > 0.0 and any(axis.fixedWidth != width for axis in axes):
+            self.apply_alignment(left_axis_width=width)
+
+    @staticmethod
+    def _left_width_need(axis) -> float:
+        """The width ``reset_alignment`` reaches, measured without a release."""
+        ticks = float(left_axis_width_for_ticks(axis))
+        if ticks <= 0.0:
+            return ticks
+        style = axis.style
+        painted = (float(axis.textWidth) + style["tickTextOffset"][0]
+                   + max(0, style["tickLength"]))
+        if axis.label.isVisible():
+            painted += axis.label.boundingRect().height() * 0.8
+        # AxisItem keeps its painted text width until ticks shrink by over 10 px.
+        return painted if 0.0 < painted - ticks <= 10.0 else ticks
+
     def _left_axes(self):
         return [plot.getAxis("left") for plot in self.plots]
 
@@ -78,12 +123,13 @@ class FrfStackedPlotHost:
         return [self.widget.ci, *self.plots]
 
     def prepare_alignment(self) -> None:
-        for axis in self._left_axes():
-            try:
-                axis.setWidth(None)
-            except (RuntimeError, TypeError):
-                pass
-        activate_item_layouts(self._layout_owners())
+        with self._laying_out():
+            for axis in self._left_axes():
+                try:
+                    axis.setWidth(None)
+                except (RuntimeError, TypeError):
+                    pass
+            activate_item_layouts(self._layout_owners())
 
     def reset_alignment(self) -> None:
         self._alignment_pending = False
@@ -91,10 +137,11 @@ class FrfStackedPlotHost:
             self._alignment_timer.stop()
         except RuntimeError:
             pass
-        self.prepare_alignment()
-        pin_left_axes_to_common_width(
-            self._left_axes(), layout_owners=self._layout_owners()
-        )
+        with self._laying_out():
+            self.prepare_alignment()
+            pin_left_axes_to_common_width(
+                self._left_axes(), layout_owners=self._layout_owners()
+            )
 
     def layout_metrics(self) -> dict:
         widths = []
@@ -111,9 +158,10 @@ class FrfStackedPlotHost:
         # A queued local settle must not overwrite the page's cross-pane pin.
         self._alignment_timer.stop()
         self._alignment_pending = False
-        for axis in self._left_axes():
-            try:
-                axis.setWidth(float(left_axis_width))
-            except (RuntimeError, TypeError):
-                pass
-        activate_item_layouts(self._layout_owners())
+        with self._laying_out():
+            for axis in self._left_axes():
+                try:
+                    axis.setWidth(float(left_axis_width))
+                except (RuntimeError, TypeError):
+                    pass
+            activate_item_layouts(self._layout_owners())

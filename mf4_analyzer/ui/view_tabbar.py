@@ -1421,6 +1421,11 @@ class ViewTabBar(QWidget):
         # fit: narrowing compacts the tabs and then retires them, while the +
         # button and the split action keep their measured reserve throughout.
         self._sync_tabbar_width()
+        # Qt laid this row out BEFORE delivering the event, i.e. with the
+        # previous strip width. A re-fit only posts a LayoutRequest, so + and ⋯
+        # would paint once at the old slot and jump a turn later. Settle the row
+        # now; this is a no-op when the fit changed nothing.
+        self.layout().activate()
         self._relocate_marker(interpolate=False)
 
     def _sync_active(self, idx: int) -> None:

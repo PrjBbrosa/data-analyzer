@@ -204,6 +204,12 @@ spec 再改测试，并在提交里写清为什么。
   （高控件用光标），不覆盖触发控件、不包含光标点；浮层只展示，必须
   `make_input_transparent`。外观验收用 `scripts/probe_ui_chrome.py`（Cocoa 真机，
   offscreen 下退出码 2），修前修后各跑一次比像素/哈希。
+- **跟图控件同帧定位** `tests/ui/test_pinned_cursor_geometry.py` 的
+  `test_axis_captions_share_the_frame_with_their_lines` + `tests/ui_kit/test_resize_session.py`：
+  叠在图上的独立控件在 `on_plot_layout_settled`（共用画布视图 `resizeEvent` 末尾）里同步定位，
+  **0 ms 计时器只能合并计算，不能决定位置**，否则每个缩放步先画旧位置再跳。需要重新选位的内容
+  留到 `ui_kit/resize_session.ResizeSession.finished` 结算一次。真机对比用
+  `scripts/probe_overlay_sync.py`。
 - **`.connect(lambda` 棘轮** `tests/ui/test_no_lambda_signal_connections.py`：AST 冻结
   `ui/` + `acquisition_ui/` 的 lambda 信号连接数，只许缩小（`window.py` 2026-12 为 27，具体额度以测试文件为准）。
   新连接改 bound method / `functools.partial`，不要把 `self` 关进 lambda。

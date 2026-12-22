@@ -91,7 +91,7 @@ from .elastic_workspace import (
     expand_extent,
     safety_grid_bounds,
 )
-from .floating_layout import RAIL_WIDTH, SAFE_MARGIN
+from .floating_layout import RAIL_WIDTH, RAIL_WIDTH_COMPACT, SAFE_MARGIN
 from .feedback import (
     AUTHOR_LOCKED,
     CONTINUE_EXPAND,
@@ -427,7 +427,6 @@ class UltraViewPage(QWidget):
         # islands and popovers are sibling overlays, never layout neighbours
         # which could steal a row/column from the Board.
         self._canvas_host = CanvasHost(self)
-        self._canvas_host.installEventFilter(self)
         self._canvas_stage = QFrame(self._canvas_host)
         self._canvas_stage.setObjectName("ultraViewCanvasStage")
         self._canvas_stage.setAttribute(Qt.WA_StyledBackground, True)
@@ -1555,7 +1554,30 @@ class UltraViewPage(QWidget):
         """Place the scroll viewport and all fixed chrome without reflow."""
         if self._floating_chrome is None:
             return
+        self._settle_tool_rail()
         self._floating_chrome.apply()
+
+    def _settle_tool_rail(self) -> None:
+        """Give the rail its final density and rect before chrome is measured.
+
+        ``_floating_layout`` reads the rail's size hint, and the y of a panel
+        anchored to a rail button reads that button's live position. Both are
+        stale when the stage has just crossed the compact boundary or changed
+        height, which used to need a second, queued placement pass.
+        """
+        rail = self._tool_rail
+        layout = self._floating_layout()
+        compact = layout.rail.width <= RAIL_WIDTH_COMPACT
+        if compact != rail.is_compact():
+            rail.set_compact(compact)
+            # Innermost first: a nested layout reports its new hint to the
+            # parent layout only once it has been activated itself.
+            for child in reversed(rail.findChildren(QWidget)):
+                if child.layout() is not None:
+                    child.layout().activate()
+            layout = self._floating_layout()
+        rail.setGeometry(_qrect(layout.rail))
+        rail.layout().activate()
 
     def _reassert_host_stacking(self) -> None:
         if self._floating_chrome is None:
@@ -2990,15 +3012,12 @@ class UltraViewPage(QWidget):
             self._free_grid.cancel_gesture()
         super().resizeEvent(event)
         self._focus.setGeometry(self.rect())
+        # The canvas host is this page's only layout item and Qt runs the layout
+        # before delivering the event, so the host already has its final size.
         self._apply_floating_layout()
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
-        if watched is self._canvas_host and event.type() == QEvent.Resize:
-            # The host receives its final geometry after the Page layout pass;
-            # defer one turn so we never size the scroll viewport from stale
-            # 0x0/previous dimensions during a tool-window resize.
-            QTimer.singleShot(0, self._apply_floating_layout)
-        elif (
+        if (
             getattr(self, "_board_scroll", None) is not None
             and watched is self._board_scroll.viewport()
             and event.type() == QEvent.MouseButtonPress

@@ -553,7 +553,11 @@ class _ChartCard(QWidget):
         margin = 6
         x = canvas_rect.right() - indicator.width() - margin + 1
         y = canvas_rect.bottom() - indicator.height() - margin + 1
-        indicator.move(max(0, x), max(0, y))
+        x, y = max(0, x), max(0, y)
+        if (indicator.x(), indicator.y()) == (x, y):
+            # raise_() would restack the dot past the focus strip and repaint it.
+            return
+        indicator.move(x, y)
         indicator.raise_()
 
     def _position_time_diagnostics(self):
@@ -667,10 +671,11 @@ class _ChartCard(QWidget):
         super().resizeEvent(event)
         self._sync_responsive_toolbar()
         self._position_focus_bar()
+        # The card layout has already placed the canvas for this size, and any
+        # later child-layout change arrives as a canvas Resize (eventFilter), so
+        # the badges need no queued repeat here.
         self._position_quality_indicator()
-        self._schedule_quality_indicator_position()
         self._position_time_diagnostics()
-        self._schedule_time_diagnostics_position()
         bar = getattr(self, "_focus_bar", None)
         if bar is not None and bar.isVisible():
             bar.raise_()
@@ -702,11 +707,13 @@ class _ChartCard(QWidget):
             QEvent.Resize, QEvent.Show, QEvent.LayoutRequest
         ):
             self._position_quality_indicator()
-            self._schedule_quality_indicator_position()
             self._position_time_diagnostics()
-            self._schedule_time_diagnostics_position()
-        elif obj is getattr(self, "_canvas_viewport", None) and etype in (
-            QEvent.Resize, QEvent.Show
+            if etype != QEvent.Resize:
+                self._schedule_quality_indicator_position()
+                self._schedule_time_diagnostics_position()
+        elif (
+            obj is getattr(self, "_canvas_viewport", None)
+            and etype == QEvent.Show
         ):
             self._schedule_quality_indicator_position()
             self._schedule_time_diagnostics_position()

@@ -3369,6 +3369,13 @@ class PgFrfCanvas(QWidget):
         self._cancel_presentation_paint_ack()
         super().hideEvent(event)
 
+    def on_plot_layout_settled(self):
+        """Align the rows, then place plot-following widgets, in this frame."""
+        overlay = getattr(self, "_pinned_overlay", None)  # Not built yet.
+        if overlay is not None:
+            self._plot_host.align_resized()
+            overlay.sync_geometry()
+
     def resizeEvent(self, event):
         self._cancel_presentation_paint_ack()
         with analysis_resize_quality(
@@ -3376,7 +3383,6 @@ class PgFrfCanvas(QWidget):
             held=self._discrete_quality_hold is not None, remarks=self._remarks,
         ):
             super().resizeEvent(event)
-            self._plot_host.schedule_alignment()
 
 
 __all__ = ["PgFrfCanvas"]

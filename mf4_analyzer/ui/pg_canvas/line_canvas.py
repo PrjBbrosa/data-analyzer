@@ -521,6 +521,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._spectrum_trace_cache = None
         self._spectrum_rebuild_plan = None
         self._spectrum_refresh_busy = False
+        self._axis_room_changed = False
         self._spectrum_display_generation = 0
         self._spectrum_refresh_armed_generation = 0
         self._spectrum_curves_dirty = False
@@ -2702,6 +2703,38 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
     def _split_bottom_plot(self):
         return self._plot_time
 
+    def reset_split_layout_alignment(self) -> None:
+        super().reset_split_layout_alignment()
+        self.on_plot_layout_settled()
+
+    def _check_main_axis_room(self) -> None:
+        axis = self._plot_amp.getAxis("left")
+        before = axis.fixedWidth
+        super()._check_main_axis_room()
+        if axis.fixedWidth != before:
+            self._axis_room_changed = True
+            self._settle_axis_room()
+
+    def _settle_axis_room(self) -> None:
+        """Realize a widened left axis in the step that widened it.
+
+        Qt would apply the new width with a later layout request and paint the
+        moved plot before the pinned captions follow. Wait for the end of a
+        spectrum refresh (it must see the resize) and of a running layout.
+        """
+        if (self._axis_room_changed and not self._spectrum_refresh_busy
+                and not self._glw.laying_out):
+            self.on_plot_layout_settled()
+
+    def on_plot_layout_settled(self):
+        """Place plot-following widgets in the frame that resized the plot."""
+        if self._axis_room_changed:
+            self._axis_room_changed = False
+            self._activate_graphics_layout()
+        overlay = getattr(self, "_pinned_overlay", None)  # Not built yet.
+        if overlay is not None:
+            overlay.sync_geometry()
+
     def resizeEvent(self, event):
         self._cancel_presentation_paint_ack()
         with analysis_resize_quality(
@@ -4138,6 +4171,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             self._schedule_spectrum_refresh()
             return
         self._run_spectrum_display_transaction(schedule_quality=True)
+        self._settle_axis_room()
 
     def _on_spectrum_refresh_timeout(self) -> None:
         timer = self._spectrum_refresh_timer_alive()
@@ -4157,12 +4191,14 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             self._start_spectrum_refresh_timer(remaining)
             return
         self._run_spectrum_display_transaction(schedule_quality=True)
+        self._settle_axis_room()
 
     def flush_pending_spectrum_display(self) -> None:
         """Apply the latest curve/Y request now. Does not rewrite the 150 ms AA idle timer."""
         self._stop_spectrum_refresh_timer()
         self._spectrum_refresh_interactive = False
         self._run_spectrum_display_transaction(schedule_quality=False)
+        self._settle_axis_room()
 
     def _refresh_spectrum_display(self, *_args):
         self._run_spectrum_display_transaction(schedule_quality=True)
@@ -4470,6 +4506,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if time_right_reserve is not None:
             self._set_right_spacer(self._plot_time, float(time_right_reserve))
         self._activate_graphics_layout()
+        self.on_plot_layout_settled()
 
     def _alignment_left_axes(self):
         return [self._plot_amp.getAxis('left'), self._plot_time.getAxis('left')]

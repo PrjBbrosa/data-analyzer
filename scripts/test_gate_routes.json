@@ -1145,6 +1145,41 @@
       "suggested_extra_gates": []
     },
     {
+      "id": "resize_overlay_sync",
+      "label": "Plot-following widgets and resize session",
+      "source_paths": [
+        "mf4_analyzer/ui_kit/resize_session.py",
+        "mf4_analyzer/ui_kit/live_resize.py",
+        "mf4_analyzer/ui_kit/pane_splitter.py",
+        "mf4_analyzer/ui/chart_stack/cursor_pill.py",
+        "mf4_analyzer/ui/chart_stack/cards.py",
+        "mf4_analyzer/ui/view_tabbar.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/page.py",
+        "mf4_analyzer/ui/pg_canvas/pinned_cursor_overlay.py",
+        "mf4_analyzer/ui/pg_canvas/frf_plot_host.py",
+        "mf4_analyzer/ui/pg_canvas/viewbox.py",
+        "scripts/probe_overlay_sync.py"
+      ],
+      "owner_tests": [
+        "tests/ui_kit/test_resize_session.py",
+        "tests/ui_kit/test_live_resize.py",
+        "tests/ui_kit/test_pane_splitter.py",
+        "tests/ui/test_pinned_caption_pan_sync.py",
+        "tests/ui/test_pinned_cursor_geometry.py",
+        "tests/ui/test_chart_stack.py",
+        "tests/ui/test_chart_toolbar_spacing.py",
+        "tests/ui/test_view_tabbar.py",
+        "tests/ui/test_ultraview_page.py",
+        "tests/ui/test_frf_canvas.py",
+        "tests/test_overlay_sync_probe.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_import_boundaries.py",
+        "tests/ui/test_pg_canvas_backref_invariants.py"
+      ],
+      "suggested_extra_gates": []
+    },
+    {
       "id": "cursor-snap",
       "label": "time-domain cursor snap radius",
       "source_paths": [
