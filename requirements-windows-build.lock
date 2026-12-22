@@ -1,0 +1,90 @@
+# Exact versions for the Windows builds (Full, Lite, Lite modular).
+#
+# The build scripts pass this file to pip as a constraint, so requirements.txt
+# keeps the supported ranges for development while every build resolves alike.
+# They then fail if the build environment differs from this list, also when it
+# is reused with -SkipInstall.
+#
+# Exported from the environment that built 8.6.8: Python 3.12.10 x64 on Windows.
+# Three versions differ from it because their authors withdrew them on PyPI:
+# av 18.1.0 (memory corruption when decoding audio), openpyxl 3.2.0b1 (not
+# ready) and zstd 1.5.7.3 (not thread safe). pip prints "yanked version" for
+# such a release; do not lock one.
+# To update: install into a fresh environment without the constraint, review the
+# differences, run the Windows package checks, then replace this list with
+# "python -m pip freeze --all".
+altgraph==0.17.5
+annotated-types==0.8.0
+argparse-addons==0.12.0
+asammdf==8.8.35
+attrs==26.1.0
+av==18.1.1
+bitstruct==8.22.2
+canmatrix==1.2
+cantools==42.0.3
+chardet==7.6.0
+click==8.4.2
+colorama==0.4.6
+construct==2.10.70
+contourpy==1.4.0
+crccheck==1.3.1
+cycler==0.12.1
+et_xmlfile==2.0.0
+fonttools==4.65.0
+h5py==3.16.0
+iniconfig==2.3.0
+kiwisolver==1.5.1
+lxml==6.1.3
+lz4==4.4.5
+Mako==1.4.1
+markdown-it-py==4.2.0
+MarkupSafe==3.0.3
+matplotlib==3.11.1
+mdurl==0.1.2
+npTDMS==1.11.0
+numexpr==2.14.2
+numpy==2.5.2
+openpyxl==3.1.5
+packaging==26.3
+pandas==3.0.5
+pefile==2024.8.26
+pillow==12.3.0
+pip==26.3.1
+pluggy==1.6.0
+pya2ldb==1.0.332
+pydantic==2.13.5
+pydantic_core==2.46.5
+Pygments==2.21.0
+pyinstaller-hooks-contrib==2026.7
+pyinstaller==6.22.3
+pyparsing==3.3.3
+PyQt5-Qt5==5.15.2
+PyQt5==5.15.11
+PyQt5_sip==12.19.0
+pyqtgraph==0.14.0
+pyserial==3.5
+pytest-qt==4.5.0
+pytest==9.1.1
+python-can==4.6.1
+python-dateutil==2.9.0.post0
+pytz==2026.3.post1
+pyusb==1.3.1
+pywin32-ctypes==0.2.3
+pyxcp==0.29.14
+QtAwesome==1.4.2
+QtPy==2.4.3
+rich==14.3.4
+scipy==1.18.1
+setuptools==84.2.1
+six==1.17.0
+SQLAlchemy==2.0.54
+textparser==0.26.2
+toml==0.10.2
+traitlets==5.16.1
+typing-inspection==0.4.4
+typing_extensions==4.16.0
+tzdata==2026.4
+wheel==0.48.0
+wrapt==1.17.3
+xlrd==2.0.2
+zstd==1.5.7.2

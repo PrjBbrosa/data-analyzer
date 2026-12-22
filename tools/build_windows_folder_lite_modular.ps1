@@ -306,6 +306,7 @@ if ($env:OS -ne "Windows_NT") {
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).ProviderPath
 $EntryScript = Join-Path $RepoRoot "MF4 Data Analyzer V1.py"
 $Requirements = Join-Path $RepoRoot "requirements.txt"
+$BuildLock = Join-Path $RepoRoot "requirements-windows-build.lock"
 $QssSource = Join-Path $RepoRoot "mf4_analyzer\ui_kit\qss_source.py"
 $QssIconFallbackDir = Join-Path $RepoRoot "mf4_analyzer\ui_kit\resources"
 $IconsDir = Join-Path $RepoRoot "assets\icons"
@@ -353,12 +354,13 @@ Copy-Item -LiteralPath $PSCommandPath -Destination $BuildEvidenceDir
 # Default output: dist\TraceLabAnalyzer8.6.8-modular\TraceLabAnalyzer8.6.8-modular.exe
 # (override with -Version or -AppName). Does not replace dist\TraceLabAnalyzer8.6.8\.
 
-foreach ($RequiredPath in @($EntryScript, $Requirements, $QssSource, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool, $ExtensionBuildTool, $ExtensionVerifyTool, $ExtensionInstallerScript)) {
+foreach ($RequiredPath in @($EntryScript, $Requirements, $BuildLock, $QssSource, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool, $ExtensionBuildTool, $ExtensionVerifyTool, $ExtensionInstallerScript)) {
     if (-not (Test-Path $RequiredPath)) {
         throw "Required file not found: $RequiredPath"
     }
 }
 Copy-Item -LiteralPath $Requirements -Destination $BuildEvidenceDir
+Copy-Item -LiteralPath $BuildLock -Destination $BuildEvidenceDir
 
 if (-not $ManagerSource) {
     Write-Step "Building and self-testing the extension manager"
@@ -385,10 +387,14 @@ if (-not (Test-Path $VenvPython)) {
 if (-not $SkipInstall) {
     Write-Step "Installing build dependencies"
     # Analyzer-only: base requirements only (no acquisition extras installed).
-    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel")
-    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--only-binary=asammdf", "-r", $Requirements)
-    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--upgrade", "pyinstaller", "qtawesome")
+    # The lock only fixes versions. Each script still selects its own packages.
+    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "-c", $BuildLock, "pip", "setuptools", "wheel")
+    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "--only-binary=asammdf", "-c", $BuildLock, "-r", $Requirements)
+    Invoke-LoggedNative -Executable $VenvPython -Arguments @("-m", "pip", "install", "-c", $BuildLock, "pyinstaller", "qtawesome")
 }
+
+Write-Step "Checking the build environment against the version lock"
+Invoke-LoggedNative -Executable $VenvPython -Arguments @($RuntimeDependencyTool, "--check-lock", $BuildLock)
 
 Write-Step "Recording Python and installed package versions"
 # Check both fresh and reused environments, including launches outside the repository.
