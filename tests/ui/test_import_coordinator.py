@@ -946,6 +946,7 @@ def _patch_message_boxes(monkeypatch, on_resource):
 
     def drive(self):
         self._captured_text = self._text_label.text()
+        self._captured_advice = self._informative_label.text()
         shown.append(self)
         on_resource(self)
         if self.message_result is None:
@@ -985,16 +986,16 @@ def _action_ids(dialog):
 
 
 @pytest.mark.parametrize(
-    ("kind", "unit", "requested", "limit", "needle", "recheck", "forbid"),
+    ("kind", "unit", "requested", "limit", "needle", "forbid"),
     [
-        ("memory_estimate", "bytes", 638_976_000, 498_988_944, "约609 MiB", True, "638,976,000"),
-        ("temp_disk", "bytes", 10 * 1024 * 1024, 1024 * 1024, "所在磁盘后重试", False, None),
-        ("channel_count", "count", 120_000, 100_000, "通道数量为 120,000", False, "MiB"),
-        ("not_a_real_kind", "bytes", None, None, "未提供估算", False, "MiB"),
+        ("memory_estimate", "bytes", 638_976_000, 498_988_944, "约609 MiB", "638,976,000"),
+        ("temp_disk", "bytes", 10 * 1024 * 1024, 1024 * 1024, "所在磁盘后重试", None),
+        ("channel_count", "count", 120_000, 100_000, "通道数量为 120,000", "MiB"),
+        ("not_a_real_kind", "bytes", None, None, "未提供估算", "MiB"),
     ],
 )
 def test_resource_failure_dialog_uses_structured_copy(
-    qtbot, monkeypatch, tmp_path, kind, unit, requested, limit, needle, recheck, forbid,
+    qtbot, monkeypatch, tmp_path, kind, unit, requested, limit, needle, forbid,
 ):
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QApplication
@@ -1020,9 +1021,9 @@ def test_resource_failure_dialog_uses_structured_copy(
         captured["actions"] = _action_ids(dialog)
         captured["plain"] = dialog._text_label.textFormat() == Qt.PlainText
         captured["detail_hidden"] = dialog._detailed_label.isHidden()
-        dialog.button("copy_diagnostics").click()
-        captured["clipboard"] = QApplication.clipboard().text()
         dialog.button("toggle_details").click()
+        dialog._resource_controller.copy_button.click()
+        captured["clipboard"] = QApplication.clipboard().text()
         captured["detail"] = dialog._detailed_label.text()
         captured["detail_open"] = not dialog._detailed_label.isHidden()
         captured["toggle_id"] = dialog.button("toggle_details").property("appMessageActionId")
@@ -1045,7 +1046,7 @@ def test_resource_failure_dialog_uses_structured_copy(
     assert needle in captured["text"]
     assert "shared-axis" not in captured["text"]
     assert set(captured["actions"]) == set(resource_action_ids(exc))
-    assert ("recheck_retry" in captured["actions"]) is recheck
+    assert set(captured["actions"]) == {"close", "toggle_details"}
     if forbid:
         assert forbid not in captured["text"]
     assert captured["detail"] == resource_technical_detail(
@@ -1093,77 +1094,42 @@ def test_multirate_hint_follows_failed_open(
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     assert len(shown) == 1
     assert ("多采样率" in shown[0]._captured_text) is offer
+    assert ("multirate_retry" in shown[0]._buttons) is offer
+    assert window.navigator.mf4_multirate_enabled() is native
 
 
-def test_recheck_uses_new_default_limits_for_the_failed_file_only(
-    qtbot, monkeypatch, tmp_path,
-):
-    from mf4_analyzer.io.import_limits import ImportLimits
-
-    good = _csv_file(tmp_path / "good.csv")
-    bad = _csv_file(tmp_path / "bad.csv")
-    exc = _resource_exc(
-        "memory_estimate", requested=638_976_000, limit=498_988_944,
-    )
-    first = ImportLimits(max_memory_bytes=300_000_000, max_output_bytes=150_000_000)
-    second = ImportLimits(max_memory_bytes=200_000_000, max_output_bytes=100_000_000)
-    produced, seen, ids, parsed = [], [], [], []
-
-    def fake_default():
-        value = second if produced else first
-        produced.append(value)
-        return value
-
-    monkeypatch.setattr(
-        "mf4_analyzer.io.import_limits.default_limits", fake_default,
-    )
-
-    def forbid_parent_parse(*args, **kwargs):
-        parsed.append(args)
-        raise AssertionError("parent parsed MF4 during recheck")
-
-    monkeypatch.setattr(
-        "mf4_analyzer.io.loader.DataLoader.load_mf4", forbid_parent_parse,
-    )
-
-    bad_attempts = []
+@pytest.mark.parametrize("outcome", ["refused", "replaced", "cancelled", "retired"])
+def test_multirate_retry_checks_source_and_never_loops(qtbot, monkeypatch, tmp_path, outcome):
+    path = tmp_path / "sample.mf4"
+    path.touch()
+    calls = []
 
     def broker(method, file_path, **kwargs):
-        seen.append(kwargs.get("limits"))
-        active = window._imports._active
-        ids.append(getattr(active, "worker_request_id", ""))
-        if Path(str(file_path)).name == bad.name:
-            bad_attempts.append(1)
-            if len(bad_attempts) == 1:
-                raise exc
-        return _csv_result()
+        calls.append(method)
+        raise _resource_exc("worker_memory", requested=200, limit=100, phase="runtime")
 
-    held = {}
+    def choose(dialog):
+        if len(shown) == 1:
+            if outcome == "replaced":
+                path.write_bytes(b"new contents")
+            elif outcome == "cancelled":
+                window._imports.cancel()
+            elif outcome == "retired":
+                window.view_manager.views = [window.view_manager._make(0)]
+            dialog.button("multirate_retry").click()
 
-    def on_resource(dialog):
-        held["fids"] = list(window.files)
-        held["recent"] = list(recent)
-        held["old_limits"] = window._imports._active.limits
-        button = dialog.button("recheck_retry")
-        assert button.property("appMessageActionId") == "recheck_retry"
-        button.setText("关闭")
-        button.click()
-
-    _patch_message_boxes(monkeypatch, on_resource)
-    window, toasts, recent = _window_for_broker(qtbot, monkeypatch, broker)
-    window._open_data_paths([str(good), str(bad)])
-    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-    assert produced == [first, second]
-    assert seen == [first, first, second]
-    assert seen[2] is second and seen[2] is not held["old_limits"]
-    assert second.max_memory_bytes < first.max_memory_bytes
-    assert seen[2].max_output_bytes == second.max_output_bytes
-    assert ids[2] and ids[2] != ids[1]
-    assert held["fids"] and all(fid in window.files for fid in held["fids"])
-    assert len(window.files) == len(held["fids"]) + 1
-    assert recent.count(str(good)) == 1 and recent.count(str(bad)) == 1
-    assert str(bad) not in held["recent"]
-    assert not parsed
+    shown, critical = _patch_message_boxes(monkeypatch, choose)
+    window, _, recent = _window_for_broker(qtbot, monkeypatch, broker)
+    window._open_data_paths([str(path)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=10000)
+    retried = outcome == "refused"
+    assert calls == (["load_mf4", "load_mf4_native"] if retried else ["load_mf4"])
+    assert window.navigator.mf4_multirate_enabled() is retried
+    assert not window.files and not recent and not critical
+    if outcome in {"refused", "replaced"}:
+        assert len(shown) == 2 and set(shown[-1]._buttons) == {"close", "toggle_details"}
+        if outcome == "replaced":
+            assert "源文件已更改" in shown[-1]._captured_text
 
 
 def test_close_does_not_retry_or_reregister_successful_files(
@@ -1191,7 +1157,7 @@ def test_close_does_not_retry_or_reregister_successful_files(
     window._open_data_paths([str(first), str(failed), str(third)])
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     assert len(shown) == 1 and not critical
-    assert "recheck_retry" in captured["actions"]
+    assert set(captured["actions"]) == {"close", "toggle_details"}
     assert names == ["a.csv", "bad.csv", "c.csv"]
     assert len(window.files) == 2
     loaded = {fd.filename for fd in window.files.values()}
@@ -1200,50 +1166,7 @@ def test_close_does_not_retry_or_reregister_successful_files(
     assert not any(len(item) > 1 and item[1] == "success" and "bad.csv" in item[0] for item in toasts)
 
 
-def test_recheck_refuses_a_changed_source_or_a_missing_target(
-    qtbot, monkeypatch, tmp_path,
-):
-    path = _csv_file(tmp_path / "moving.csv")
-    exc = _resource_exc("memory_estimate", requested=638_976_000, limit=498_988_944)
-    calls = []
-
-    def broker(method, file_path, **kwargs):
-        calls.append(str(file_path))
-        raise exc
-
-    captured = {}
-
-    def change_source(dialog):
-        captured["actions"] = _action_ids(dialog)
-        path.write_text("Time,sig\n0,1\n.1,2\n.2,3\n.3,4\n")
-        dialog.button("recheck_retry").click()
-
-    shown, _critical = _patch_message_boxes(monkeypatch, change_source)
-    window, _toasts, _recent = _window_for_broker(qtbot, monkeypatch, broker)
-    window._load_one(str(path))
-    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-    assert len(shown) == 1 and "recheck_retry" in captured["actions"]
-    assert calls == [str(path)]
-    assert not window.files
-
-    target = _csv_file(tmp_path / "target.csv")
-    calls.clear()
-    shown.clear()
-
-    def drop_target(dialog):
-        window.view_manager.views = [window.view_manager._make(0)]
-        dialog.button("recheck_retry").click()
-
-    shown, _critical = _patch_message_boxes(monkeypatch, drop_target)
-    window, _toasts, _recent = _window_for_broker(qtbot, monkeypatch, broker)
-    window._load_one(str(target))
-    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-    assert len(shown) == 1
-    assert calls == [str(target)]
-    assert not window.files
-
-
-def test_recheck_does_not_start_while_the_worker_is_alive(qtbot, tmp_path):
+def test_retry_does_not_start_while_the_worker_is_alive(qtbot, tmp_path):
     path = _csv_file(tmp_path / "busy.csv")
     entered, release = Event(), Event()
     calls = []
@@ -1265,7 +1188,7 @@ def test_recheck_does_not_start_while_the_worker_is_alive(qtbot, tmp_path):
     qtbot.waitUntil(entered.is_set)
     try:
         assert owner._thread is not None
-        assert owner.accept_resource_recheck(owner._active, owner._last_call) is False
+        assert owner._can_retry_source(owner._active, owner._last_call) is False
         assert calls == [str(path)]
     finally:
         release.set()
@@ -1358,6 +1281,7 @@ def test_project_restore_and_batch_dbc_use_the_resource_dialog(
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     assert len(shown) == 1 and not critical
     assert shown[0]._captured_text == resource_user_text(exc)
+    assert "multirate_retry" not in shown[0]._buttons
     assert "shared-axis" not in shown[0]._captured_text
     assert calls[before:] == ["restore.mf4"]
     assert not window.files
@@ -1953,7 +1877,7 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
 # ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("outcome", [
-    "accepted", "closed", "replacement", "timeout", "ordinary", "monitor_lost", "rechecked",
+    "accepted", "closed", "replacement", "timeout", "ordinary", "monitor_lost",
 ])
 def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypatch, tmp_path, outcome):
     from mf4_analyzer.io import import_limits as limits, import_process as process
@@ -2005,13 +1929,12 @@ def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypa
     def choose(dialog):
         if dialog._buttons.get("attempt_once") is None:
             return
-        assert "电脑可能变慢" in dialog._captured_text
+        assert "电脑可能变慢" in dialog._informative_label.text()
+        assert set(dialog._buttons) == {"multirate_retry", "attempt_once", "toggle_details", "close"}
+        assert "完整估算" not in dialog._text_label.text()
         assert dialog.default_button() is dialog.button("close")
         if outcome == "replacement":
             source.write_bytes(b"changed after confirmation")
-        if outcome == "rechecked" and len(_shown) == 1:
-            dialog.button("recheck_retry").click()
-            return
         dialog.button("close" if outcome == "closed" else "attempt_once").click()
 
     _shown, critical = _patch_message_boxes(monkeypatch, choose)
@@ -2021,16 +1944,14 @@ def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypa
 
     assert [method for method, _limits, _attempt in calls] == [
         "load_mf4", *([] if outcome == "ordinary" else ["estimate_import_memory"]),
-        *(["load_mf4"] if outcome in {"accepted", "timeout", "rechecked"} else []), "load_csv",
+        *(["load_mf4"] if outcome in {"accepted", "timeout"} else []), "load_csv",
     ]
     assert calls[-1] == ("load_csv", ordinary, None)
-    assert recent == ([str(source), str(next_file)] if outcome in {"ordinary", "accepted", "rechecked"}
+    assert recent == ([str(source), str(next_file)] if outcome in {"ordinary", "accepted"}
                       else [str(next_file)])
     assert len(critical) == int(outcome == "timeout")
     if outcome == "monitor_lost":
         assert len(_shown) == 2 and "无法可靠监测" in _shown[-1]._captured_text
-    if outcome == "rechecked":
-        assert len(_shown) == 2 and len(assessments) == 3
 
 
 @pytest.mark.parametrize("over_cap", [False, True])
@@ -2060,13 +1981,13 @@ def test_uncalibrated_format_gets_advice_that_matches_its_buttons(
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=10000)
 
     assert calls == ["load_csv"] and len(shown) == 1 and not critical
-    assert set(actions[0]) == {"close", "toggle_details", "copy_diagnostics", "recheck_retry"}
+    assert set(actions[0]) == {"close", "toggle_details"}
     text = shown[0]._captured_text
     # Same wording as the planner, see tests/test_import_limits.py.
-    assert text.endswith(limits.ATTEMPT_UNSUPPORTED_REASON)
+    assert shown[0]._captured_advice == limits.ATTEMPT_UNSUPPORTED_REASON
     assert "仅本次尝试" not in text and "扩额" not in text
     assert ("可关闭不需要的来源或其他占用内存的程序" in text) is not over_cap
-    assert ("重新检查后仍无法导入" in text) is over_cap
+    assert ("关闭其他程序不会提高这个上限" in text) is over_cap
 
 
 class _RecordingReader:

@@ -1,4 +1,10 @@
 
+QLabel#multirateHint {
+    color: {{CONTROL_ACCENT}};
+    font-size: 12px;
+    font-weight: 600;
+}
+
 /* File-scope follow link: active = persistent wash; idle = icon only.
  * Generic role="icon" hover/pressed washes must not steal either state —
  * hover used to erase the active tint, and a click on the idle (all-off)

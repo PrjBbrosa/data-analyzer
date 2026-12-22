@@ -503,7 +503,7 @@ def test_unsaved_prompt_returns_to_content_height_after_long_text(qapp, qtbot):
         qapp.setStyleSheet(previous)
 
 
-def test_import_resource_dialog_folds_details_and_copies_exact_bytes(qapp):
+def test_import_resource_dialog_folds_details_and_copies_exact_bytes(qapp, qtbot):
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QApplication
 
@@ -514,28 +514,57 @@ def test_import_resource_dialog_folds_details_and_copies_exact_bytes(qapp):
         None,
         text="本次未导入此文件。预计导入资源需求约609 MiB，当前预算约476 MiB。",
         detail=detail,
-        action_ids=("close", "toggle_details", "copy_diagnostics", "recheck_retry"),
+        action_ids=("close", "toggle_details", "multirate_retry", "attempt_once"),
     )
     qt_ids = [
         button.property("appMessageActionId") for button in dialog._buttons.values()
     ]
-    assert qt_ids == ["close", "toggle_details", "copy_diagnostics", "recheck_retry"]
+    assert qt_ids == ["multirate_retry", "attempt_once", "toggle_details", "close"]
     assert dialog._text_label.textFormat() == Qt.PlainText
     assert dialog._detailed_label.isHidden()
     assert "638,976,000" not in dialog._text_label.text()
     assert dialog.default_button() is dialog.button("close")
     assert dialog.escape_button() is dialog.button("close")
-    dialog.button("copy_diagnostics").click()
-    assert QApplication.clipboard().text() == detail
-    assert dialog.message_result is None
+    qtbot.addWidget(dialog)
+    dialog.show()
+    copy = dialog._resource_controller.copy_button
+    assert not copy.isVisible()
+    assert dialog._scroll.isAncestorOf(copy)
+    assert copy not in dialog._button_box.buttons()
     toggle = dialog.button("toggle_details")
     toggle.click()
     assert toggle.property("appMessageActionId") == "toggle_details"
-    assert not dialog._detailed_label.isHidden()
+    assert dialog._detailed_label.isVisible() and copy.isVisible()
     assert "638,976,000" in dialog._detailed_label.text()
     assert "498,988,944" in dialog._detailed_label.text()
-    dialog.button("recheck_retry").click()
-    assert dialog.message_result.action_id == "recheck_retry"
+    copy.click()
+    assert QApplication.clipboard().text() == detail
+    assert dialog.message_result is None
+    toggle.click()
+    assert not copy.isVisible() and not dialog._detailed_label.isVisible()
+    dialog.button("multirate_retry").click()
+    assert dialog.message_result.action_id == "multirate_retry"
+
+
+def test_long_resource_details_scroll_without_losing_actions(qtbot, qapp):
+    from mf4_analyzer.ui_kit.message_dialog import build_import_resource_dialog
+
+    dialog = build_import_resource_dialog(
+        text="公共时间轴超出内存预算。", detail="导入失败\n" * 100,
+        action_ids=("close", "toggle_details", "multirate_retry", "attempt_once"),
+        available_rect=_NORMAL_WORK,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    folded = dialog.height()
+    dialog.button("toggle_details").click()
+    qtbot.waitUntil(lambda: dialog._scroll.verticalScrollBar().maximum() > 0)
+    assert folded < dialog.height() < _NORMAL_WORK.height
+    assert dialog.rect().contains(dialog._button_box.geometry())
+    dialog.button("toggle_details").click()
+    qtbot.waitUntil(lambda: dialog.height() == folded)
+    assert not dialog._resource_controller.copy_button.isVisible()
 
 
 def test_disabled_attempt_uses_distinct_button_fill(qtbot, qapp):
@@ -547,7 +576,7 @@ def test_disabled_attempt_uses_distinct_button_fill(qtbot, qapp):
         qtbot.addWidget(host)
         dialog = build_import_resource_dialog(
             host, text="本次导入超过预算。", detail="启动余量不足",
-            action_ids=("close", "recheck_retry", "attempt_once"), attempt_enabled=False,
+            action_ids=("close", "toggle_details", "attempt_once"), attempt_enabled=False,
         )
         dialog.show()
         attempt = dialog.button("attempt_once")
@@ -574,13 +603,13 @@ def test_import_attempt_stays_visible_and_requires_consent(qtbot, enabled, key):
         host,
         text="本次导入超过预算。",
         detail="当前可用内存 2,303 MiB",
-        action_ids=("close", "toggle_details", "copy_diagnostics", "recheck_retry", "attempt_once"),
+        action_ids=("close", "toggle_details", "multirate_retry", "attempt_once"),
         attempt_enabled=enabled,
     )
     dialog.show()
     attempt = dialog.button("attempt_once")
     assert attempt.isVisible() and attempt.isEnabled() is enabled
-    assert dialog.button("recheck_retry").isEnabled()
+    assert dialog.button("multirate_retry").isEnabled()
     assert dialog.default_button() is dialog.escape_button() is dialog.button("close")
     if not enabled:
         attempt.click()
@@ -592,15 +621,16 @@ def test_import_attempt_stays_visible_and_requires_consent(qtbot, enabled, key):
     assert dialog.message_result.action_id == "close"
 
 
-def test_import_resource_dialog_omits_recheck_when_the_action_is_absent(qapp):
+def test_import_resource_dialog_only_details_and_close_without_recovery(qapp, qtbot):
     from mf4_analyzer.ui_kit.message_dialog import build_import_resource_dialog
 
     dialog = build_import_resource_dialog(
         None,
         text="本次未导入此文件。通道数量为 120,000，当前上限为 100,000。",
         detail="估算请求：120,000 count",
-        action_ids=("close", "toggle_details", "copy_diagnostics"),
+        action_ids=("close", "toggle_details"),
     )
     ids = [button.property("appMessageActionId") for button in dialog._buttons.values()]
-    assert "recheck_retry" not in ids
+    qtbot.addWidget(dialog)
+    assert ids == ["toggle_details", "close"]
     assert "MiB" not in dialog._text_label.text()

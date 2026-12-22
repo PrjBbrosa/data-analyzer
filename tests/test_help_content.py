@@ -685,7 +685,7 @@ def test_help_documents_chart_pin_not_heatmap_or_board_pen():
     assert "P</b> 打开纵向画笔" in ultraview
 
 
-def test_import_resource_recheck_is_documented_apart_from_timeout():
+def test_import_resource_options_are_documented_apart_from_timeout():
     root = Path(__file__).resolve().parents[1]
     hints = (root / "mf4_analyzer" / "ui" / "hints.py").read_text(encoding="utf-8")
     quickref = (root / "mf4_analyzer" / "ui" / "quickref.py").read_text(encoding="utf-8")
@@ -694,16 +694,18 @@ def test_import_resource_recheck_is_documented_apart_from_timeout():
     guide = PUBLISHED_GUIDE.read_text(encoding="utf-8")
     phrase = "重新检查后仍可能无法导入"
     assert "只加倍时限" in hints
-    assert "内存预估可重新检查" in hints
+    assert "查看详情" in hints
     for name, blob in (
         ("quickref", quickref),
         ("manual", current_manual),
         ("user-guide", guide),
     ):
-        assert phrase in blob, name
+        assert phrase not in blob, name
         assert "延长并重试" in blob, name
     for blob in (quickref, current_manual, guide):
-        assert "重新检查并重试" in blob
+        assert "重新检查并重试" not in blob
+        assert "开启多采样率并重试" in blob
+        assert "查看详情" in blob and "复制诊断" in blob
     entry = next(item for item in _deck_data()["changelog"] if item["v"] == "v8.4.8")
     assert entry["items"][0] == (
         "文件解析改到独立进程。MF4 读坏、超时或超出内存预算时主窗口还在："

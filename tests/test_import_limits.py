@@ -206,7 +206,7 @@ def test_memory_advice_stops_at_the_automatic_cap_only_without_an_attempt(ruled_
     if ruled_out:
         assert over == (
             "本次未导入此文件。预计导入资源需求约3000 MiB，超过单次导入的上限（约2048 MiB）。\n"
-            "关闭其他程序不会提高这个上限，重新检查后仍无法导入。")
+            "关闭其他程序不会提高这个上限。")
         assert "需求已超过单次导入的上限（约2048 MiB）" in text(2048 * mib + 1)
 
 
@@ -307,7 +307,7 @@ def test_memory_estimate_copy_uses_structured_fields_not_the_label():
     text = limits.resource_user_text(error)
     assert text == (
         "本次未导入此文件。预计导入资源需求约609 MiB，当前预算约476 MiB。\n"
-        "可关闭不需要的来源或其他占用内存的程序，再重新检查。重新检查后仍可能无法导入。"
+        "可关闭不需要的来源或其他占用内存的程序。"
     )
     assert "MDF shared-axis conversion/alignment/frame" not in text
     assert "shared-axis" not in text
@@ -328,7 +328,7 @@ def test_memory_estimate_copy_uses_structured_fields_not_the_label():
     assert "abc123" in detail
     assert "日志定位" in detail
     assert limits.resource_action_ids(error) == (
-        "close", "toggle_details", "copy_diagnostics", "recheck_retry",
+        "close", "toggle_details",
     )
     assert all(action.isascii() for action in limits.resource_action_ids(error))
 
@@ -457,7 +457,7 @@ def test_disk_copy_is_not_the_memory_estimate_copy():
     assert "No space left on device" in disk_text or "No space left on device" in limits.resource_technical_detail(disk, message="No space left on device")
     assert limits.resource_recheck_allowed(memory) is True
     assert limits.resource_recheck_allowed(disk) is False
-    assert limits.resource_action_ids(disk) == ("close", "toggle_details", "copy_diagnostics")
+    assert limits.resource_action_ids(disk) == ("close", "toggle_details")
 
 
 def test_attempt_stop_identifies_phase_and_does_not_round_away_shortfall():
@@ -814,7 +814,7 @@ def test_can_decode_child_refusal_reads_like_the_pre_check_only_for_can_decodes(
     # The same ledger refusal outside a CAN decode keeps the general wording.
     assert resource_user_text(refused) == (
         "本次未导入此文件。预计导入资源需求约2004 MiB，当前预算约1606 MiB。\n"
-        "可关闭不需要的来源或其他占用内存的程序，再重新检查。重新检查后仍可能无法导入。")
+        "可关闭不需要的来源或其他占用内存的程序。")
 
 
 def test_can_decode_output_transfer_refusal_explains_without_numbers():

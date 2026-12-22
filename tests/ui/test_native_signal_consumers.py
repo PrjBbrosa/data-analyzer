@@ -344,7 +344,7 @@ def test_time_copy_mentions_native_samples_and_keeps_import_retry_text():
     from mf4_analyzer.ui.quickref import QUICKREF
 
     texts = "\n".join(hint.text for hint in all_hints())
-    assert "内存预估可重新检查" in texts
+    assert "内存预估可重新检查" not in texts
     assert "只加倍时限" in texts
     native = hint_text("time.native_samples")
     assert native
@@ -353,7 +353,7 @@ def test_time_copy_mentions_native_samples_and_keeps_import_retry_text():
     import_row = next(
         row for group in QUICKREF for row in group.rows if row.desc == "导入进度与取消"
     )
-    for wording in ("内存超预算", "「仅本次尝试打开」", "「重新检查并重试」", "仍可能无法导入"):
+    for wording in ("内存超预算", "「仅本次尝试打开」", "「查看详情」", "复制诊断"):
         assert wording in (import_row.sub or "")
     time_row = next(
         row for group in QUICKREF for row in group.rows if row.desc == "时域"

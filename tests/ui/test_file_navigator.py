@@ -838,6 +838,27 @@ def test_mf4_multirate_option_is_independent_of_file_follow(qapp, qtbot):
     assert not nav.mf4_multirate_enabled()
 
 
+def test_multirate_retry_points_to_the_link_without_moving_it(qapp, qtbot):
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    nav = FileNavigator()
+    qtbot.addWidget(nav)
+    nav.resize(288, 600)
+    nav.show()
+    qapp.processEvents()
+    link = nav.btn_auto_attach
+    original = link.geometry()
+    with qtbot.waitSignal(nav.mf4_multirate_changed, timeout=200):
+        nav.enable_multirate_for_retry()
+    qapp.processEvents()
+    hint = nav._multirate_hint
+    assert hint.isVisible() and hint.text() == hint.full_text()
+    assert hint.geometry().right() < link.x() and link.geometry() == original
+    nav._act_mf4_multirate.trigger()
+    assert not hint.isVisible() and not nav._multirate_hint_timer.isActive()
+
+
 def _follow_pixel(btn):
     """Read the middle of the time page's gradient beside the glyph."""
     image = btn.grab().toImage()

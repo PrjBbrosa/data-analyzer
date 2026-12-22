@@ -609,11 +609,15 @@ class AppMessageDialog(QDialog):
     def _body_height_for_width(self, width: int) -> int:
         height = 0
         visible = 0
-        for label in (self._text_label, self._informative_label, self._detailed_label):
-            if label.isHidden() or not label.text():
+        for index in range(self._body_layout.count()):
+            widget = self._body_layout.itemAt(index).widget()
+            if widget is None or widget.isHidden():
                 continue
             visible += 1
-            height += max(label.heightForWidth(max(1, width)), label.fontMetrics().height())
+            if isinstance(widget, QLabel):
+                height += max(widget.heightForWidth(max(1, width)), widget.fontMetrics().height())
+            else:
+                height += widget.sizeHint().height()
         if visible > 1:
             height += BODY_STACK_SPACING * (visible - 1)
         return max(height, self._text_label.fontMetrics().height())
@@ -672,6 +676,11 @@ class AppMessageDialog(QDialog):
 
             body_w = self._body_column_width(width, margin_lr, icon_w)
             body_h = self._body_height_for_width(max(1, body_w))
+            preferred_body_h = body_h
+            if self.prompt_id == "import_resource_failure" and not self._detailed_label.isHidden():
+                # A worker traceback may span screens. Keep the footer in reach
+                # and let the existing body scroll through the full report.
+                preferred_body_h = min(body_h, 18 * self._text_label.fontMetrics().lineSpacing())
             icon_h = ICON_LOGICAL_PX if not self._icon_label.isHidden() else 0
             checkbox_h = 0
             if not self._checkbox.isHidden():
@@ -682,7 +691,7 @@ class AppMessageDialog(QDialog):
             )
             pref_h = (
                 margin_top
-                + max(body_h, icon_h)
+                + max(preferred_body_h, icon_h)
                 + checkbox_h
                 + GAP_BODY_ACTIONS
                 + actions_h
@@ -860,11 +869,10 @@ def build_last_source_dialog(
 
 
 _RESOURCE_ACTION_SPEC = {
-    "close": ("关闭", QDialogButtonBox.RejectRole, "neutral", True),
-    "toggle_details": ("查看详情", QDialogButtonBox.ActionRole, "neutral", False),
-    "copy_diagnostics": ("复制诊断", QDialogButtonBox.ActionRole, "neutral", False),
-    "recheck_retry": ("重新检查并重试", QDialogButtonBox.AcceptRole, "primary", True),
-    "attempt_once": ("仅本次尝试打开", QDialogButtonBox.AcceptRole, "primary", True),
+    "multirate_retry": ("开启多采样率并重试", "primary", True),
+    "attempt_once": ("仅本次尝试打开", "primary", True),
+    "toggle_details": ("查看详情", "neutral", False),
+    "close": ("关闭", "neutral", True),
 }
 
 
@@ -876,20 +884,32 @@ class _ImportResourceDialogController(QObject):
         self._dialog = dialog
         self._detail = detail
         self._open = False
+        self.copy_button = QPushButton("复制诊断", dialog._scroll.widget())
+        self.copy_button.setAutoDefault(False)
+        self.copy_button.setProperty("messageBoxRole", "neutral")
+        self.copy_button.hide()
+        dialog._body_layout.insertWidget(
+            dialog._body_layout.indexOf(dialog._detailed_label), self.copy_button, 0, Qt.AlignLeft,
+        )
+        self.copy_button.clicked.connect(self.copy_diagnostics)
         dialog.action_triggered.connect(self.on_action)
+
+    @pyqtSlot()
+    def copy_diagnostics(self):
+        from PyQt5.QtWidgets import QApplication
+
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(self._detail)
+            self.copy_button.setText("已复制诊断")
 
     @pyqtSlot(str)
     def on_action(self, action_id: str) -> None:
-        if action_id == "copy_diagnostics":
-            from PyQt5.QtWidgets import QApplication
-
-            clipboard = QApplication.clipboard()
-            if clipboard is not None:
-                clipboard.setText(self._detail)
-            return
         if action_id != "toggle_details":
             return
         self._open = not self._open
+        self.copy_button.setText("复制诊断")
+        self.copy_button.setVisible(self._open)
         label = self._dialog._detailed_label
         label.setText(self._detail)
         label.setVisible(self._open)
@@ -907,20 +927,26 @@ def build_import_resource_dialog(
     text: str,
     detail: str,
     action_ids: Sequence[str],
+    informative_text: str = "",
     attempt_enabled: bool = True,
     available_rect=None,
 ) -> AppMessageDialog:
     """Resource refusal. ``action_ids`` are the only business identity."""
     actions = []
     for action_id in action_ids:
-        spec = _RESOURCE_ACTION_SPEC.get(str(action_id))
-        if spec is None:
+        if action_id not in _RESOURCE_ACTION_SPEC:
             raise ValueError(f"unknown resource action {action_id!r}")
-        label, role, style, closes = spec
+    for action_id, (label, style, closes) in _RESOURCE_ACTION_SPEC.items():
+        if action_id not in action_ids:
+            continue
+        if "multirate_retry" in action_ids and action_id == "attempt_once":
+            style = "neutral"
         actions.append(MessageAction(
             action_id=str(action_id),
             label=label,
-            button_role=role,
+            # A single role keeps both open choices together on every platform.
+            # The explicit closes flag and default/escape ids govern submission.
+            button_role=QDialogButtonBox.ActionRole,
             style=style,
             closes=closes,
         ))
@@ -931,7 +957,7 @@ def build_import_resource_dialog(
         prompt_id="import_resource_failure",
         title="导入超出资源预算",
         text=str(text or ""),
-        detailed_text=str(detail or ""),
+        informative_text=informative_text,
         icon=AppMessageDialog.Warning,
         actions=tuple(actions),
         default_action_id="close",

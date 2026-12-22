@@ -765,8 +765,8 @@ class ProjectIOMixin:
         paths = list(paths)
         coordinator = self._imports
         target = coordinator.capture_target()
-        # Freeze new-open intent for the entire request, including queued files
-        # and retries. Project restore uses its saved per-source policy instead.
+        # Freeze new-open intent for the batch. An explicit multirate retry
+        # replaces only the failed read. Restore uses the saved source policy.
         mf4_multirate = self.navigator.mf4_multirate_enabled()
         open_keys = {}
         if (not explicit_native and limits is None and progress_callback is None
@@ -971,7 +971,7 @@ class ProjectIOMixin:
             if request is None:
                 return "close"
             # A refusal raised in this process (the CAN decode pre-check) has
-            # no child call to recheck, so it offers no recheck action.
+            # no pending child call to receive a one-file allowance.
             action = self._imports._present_resource_dialog(
                 request, exc, close_only=isinstance(exc, ImportResourceError))
             try:
@@ -1492,6 +1492,24 @@ class ProjectIOMixin:
                     fd.rebuild_time_axis(float(sampling_rate))
         return prepared, document
 
+    def _native_import_call(self, fp):
+        from ...io.source_adapters import SourceAdapterRegistry
+        from .import_coordinator import ImportCall
+
+        method = SourceAdapterRegistry.default().adapter_for(str(fp)).explicit_native_method()
+        return ImportCall(method, fp, transform=partial(self._prepare_import_result, method=method))
+
+    def _retry_mf4_multirate(self, request, fp):
+        call = self._native_import_call(fp)
+        # A second open during the retry now has the same native read intent.
+        if fp in request.open_keys:
+            identity, suffix, snapshot, _, rate = request.open_keys[fp]
+            request.open_keys[fp] = (identity, suffix, snapshot, True, rate)
+        self.navigator.enable_multirate_for_retry()
+        if not self.navigator.btn_auto_attach.isVisible():
+            self.toast("已开启多采样率，可在文件区右上角的链接菜单关闭", "info")
+        return call
+
     def _import_one_steps(self, request, fp, *, notify=True, sampling_rate=None,
                           blf_dbc_paths=None, can_summary=None,
                           blf_dbc_validated=False, can_probe=None, explicit_native=False,
@@ -1607,21 +1625,21 @@ class ProjectIOMixin:
                 can_metadata["dbc_match_detail"] = match_facts_detail(facts)
                 can_metadata["dbc_coverage"] = coverage_of(chosen_probe)
         if explicit_native:
-            from ...io.source_adapters import SourceAdapterRegistry
-
-            method = SourceAdapterRegistry.default().adapter_for(str(p)).explicit_native_method()
-            kwargs = {}
-            can_metadata = None
-        prepared, document = yield ImportCall(
-            method, fp, kwargs, blf_limits=blf_limits,
-            multirate_available=(ext == ".mf4" and method == "load_mf4" and not self._restoring_project),
-            preflight_error=preflight_error, memory_estimate=memory_estimate,
-            validate_attempt=validate_attempt,
-            transform=partial(
-                self._prepare_import_result, method=method,
-                sampling_rate=sampling_rate, can_metadata=can_metadata,
-            ),
-        )
+            call = self._native_import_call(fp)
+        else:
+            retry = None
+            if ext == ".mf4" and method == "load_mf4" and not self._restoring_project:
+                retry = partial(self._retry_mf4_multirate, request, fp)
+            call = ImportCall(
+                method, fp, kwargs, blf_limits=blf_limits, multirate_retry=retry,
+                preflight_error=preflight_error, memory_estimate=memory_estimate,
+                validate_attempt=validate_attempt,
+                transform=partial(
+                    self._prepare_import_result, method=method,
+                    sampling_rate=sampling_rate, can_metadata=can_metadata,
+                ),
+            )
+        prepared, document = yield call
         if not self._imports.is_valid(request):
             return []
         metas = [fd.source_metadata for fd in prepared]

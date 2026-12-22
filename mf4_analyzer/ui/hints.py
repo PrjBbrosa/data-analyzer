@@ -353,7 +353,7 @@ _HINTS = (
     ),
     Hint(
         id="file.import_cancel",
-        text="超时只加倍时限；内存预估可重新检查",
+        text="超时只加倍时限，超限可查看详情",
         surface="discovery",
         priority=43,
     ),
@@ -389,7 +389,7 @@ _HINTS = (
     ),
     Hint(
         id="file.native_sampling_project",
-        text="多采样率默认关，仅新开MF4",
+        text="MF4 多采样率默认关，内存超限可开启重试",
         surface="discovery",
         priority=40,
     ),

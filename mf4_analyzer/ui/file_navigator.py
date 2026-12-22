@@ -681,6 +681,14 @@ class FileNavigator(QWidget):
         self._lbl_count = QLabel("0")
         self._lbl_count.setObjectName("paneCount")
         head.addWidget(self._lbl_count)
+        self._multirate_hint = _ElidedLabel("多采样率已开启 →")
+        self._multirate_hint.setObjectName("multirateHint")
+        self._multirate_hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._multirate_hint.hide()
+        head.addWidget(self._multirate_hint, 1)
+        self._multirate_hint_timer = QTimer(self)
+        self._multirate_hint_timer.setSingleShot(True)
+        self._multirate_hint_timer.timeout.connect(self._multirate_hint.hide)
         self.btn_auto_attach = QToolButton()
         self.btn_auto_attach.setObjectName("autoAttachFiles")
         self.btn_auto_attach.setIconSize(QSize(16, 16))
@@ -1289,6 +1297,12 @@ class FileNavigator(QWidget):
     def mf4_multirate_enabled(self):
         return self._act_mf4_multirate.isChecked()
 
+    def enable_multirate_for_retry(self):
+        # User action: use the menu signal so the saved preference follows it.
+        self._act_mf4_multirate.setChecked(True)
+        self._multirate_hint.show()
+        self._multirate_hint_timer.start(6000)
+
     def set_mf4_multirate_enabled(self, enabled):
         blocker = QSignalBlocker(self._act_mf4_multirate)
         self._act_mf4_multirate.setChecked(bool(enabled))
@@ -1419,6 +1433,9 @@ class FileNavigator(QWidget):
         self.mf4_multirate_changed.emit(bool(checked))
 
     def _sync_auto_attach_button(self):
+        if not self.mf4_multirate_enabled():
+            self._multirate_hint_timer.stop()
+            self._multirate_hint.hide()
         # Read actions directly so chrome sync never imports main_window.
         flags = (
             self._act_attach_on_load.isChecked(),

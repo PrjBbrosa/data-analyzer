@@ -68,10 +68,9 @@ _KIND_UNITS = {
 RESOURCE_UNITS = frozenset({"bytes", "count"})
 ACTION_CLOSE = "close"
 ACTION_TOGGLE_DETAILS = "toggle_details"
-ACTION_COPY_DIAGNOSTICS = "copy_diagnostics"
-ACTION_RECHECK_RETRY = "recheck_retry"
 ACTION_ATTEMPT_ONCE = "attempt_once"
-_BASE_ACTIONS = (ACTION_CLOSE, ACTION_TOGGLE_DETAILS, ACTION_COPY_DIAGNOSTICS)
+ACTION_MULTIRATE_RETRY = "multirate_retry"
+_BASE_ACTIONS = (ACTION_CLOSE, ACTION_TOGGLE_DETAILS)
 ESTIMATE_UNAVAILABLE = "未提供估算"
 HEAD_HDF_ESTIMATE_BASIS = "head_hdf_layout_upper_bound"
 _HEAD_PHASES = ("head_hdf_read", "head_hdf_build", "head_hdf_write", "head_hdf_transfer")
@@ -443,7 +442,7 @@ def plan_import_memory_attempt(estimate, limits, *, format_key, minimum_ledger=0
                                + _SPLIT_FILE_ADVICE),
             attempt_ruled_out=True)
     if memory <= limits.max_memory_bytes and output <= limits.max_output_bytes:
-        return ImportMemoryDecision(available, required, memory, "当前预算已足够，可重新检查并重试。")
+        return ImportMemoryDecision(available, required, memory, "当前预算已足够，请重新打开文件。")
     # A calibrated launch need only cover cold startup. Keep the full worker
     # ceiling and the separate post-exit receive check even on this path.
     start_required = None
@@ -452,7 +451,7 @@ def plan_import_memory_attempt(estimate, limits, *, format_key, minimum_ledger=0
         if available < start_required:
             gap = _upward_mib(start_required - available)
             return ImportMemoryDecision(
-                available, required, memory, f"启动还差 {gap} 可用内存。请释放内存后重新检查。",
+                available, required, memory, f"启动还差 {gap} 可用内存。请先释放内存。",
                 start_required_bytes=start_required, reserve_bytes=calibration.reserve_bytes,
             )
     elif available < required:
@@ -1139,6 +1138,17 @@ def _approx_mib(nbytes):
     return f"约{rounded} MiB"
 
 
+def _multirate_reason(facts):
+    if not facts.supported:
+        return ""
+    if facts.resource_kind == "memory_estimate" and facts.phase == "mdf_shared_axis":
+        return "公共时间轴超出内存预算。"
+    return {
+        "worker_memory": "读取内存超过预算。",
+        "memory_error": "读取文件时内存不足。",
+    }.get(facts.resource_kind, "")
+
+
 def _user_body(facts, original, *, multirate_available=False, can_log_decode=False, blf_limits=None,
                attempt_ruled_out=False):
     if not facts.supported:
@@ -1150,23 +1160,16 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
     if can_text is not None:
         return can_text
     kind = facts.resource_kind
-    if multirate_available and (
-        (kind == "memory_estimate" and facts.phase == "mdf_shared_axis")
-        or kind in {"worker_memory", "memory_error"}
-    ):
-        reason = {
-            "memory_estimate": "公共时间轴超出内存预算。",
-            "worker_memory": "读取内存超过预算。",
-            "memory_error": "读取文件时内存不足。",
-        }[kind]
-        return reason + "可在文件区的链接菜单勾选「多采样率（仅 MF4）」，再打开此文件。"
+    if multirate_available and (reason := _multirate_reason(facts)):
+        return (reason + "\n开启多采样率可按各通道的原始时间重新加载。"
+                "\n以后新开的 MF4 也会使用此设置，可在文件区右上角的链接菜单关闭。")
     if (attempt_ruled_out and kind == "memory_estimate" and facts.numbers_available
             and facts.requested > _DEFAULT_BUDGET_CAP):
         # Neither way in is left: the automatic budget never passes its cap.
         requested, cap = _approx_mib(facts.requested), _approx_mib(_DEFAULT_BUDGET_CAP)
         need = "已" if requested == cap else f"{requested}，"
         return (f"本次未导入此文件。预计导入资源需求{need}超过单次导入的上限（{cap}）。\n"
-                "关闭其他程序不会提高这个上限，重新检查后仍无法导入。")
+                "关闭其他程序不会提高这个上限。")
     if kind == "memory_estimate" and facts.numbers_available:
         requested = _approx_mib(facts.requested)
         limit = _approx_mib(facts.limit)
@@ -1182,12 +1185,12 @@ def _user_body(facts, original, *, multirate_available=False, can_log_decode=Fal
             message = f"预计导入资源需求{requested}，当前预算{limit}。"
         return (
             f"本次未导入此文件。{message}\n"
-            "可关闭不需要的来源或其他占用内存的程序，再重新检查。重新检查后仍可能无法导入。"
+            "可关闭不需要的来源或其他占用内存的程序。"
         )
     if kind == "memory_estimate":
         return (
             f"本次未导入此文件。{ESTIMATE_UNAVAILABLE}。\n"
-            "可关闭不需要的来源或其他占用内存的程序，再重新检查。重新检查后仍可能无法导入。"
+            "可关闭不需要的来源或其他占用内存的程序。"
         )
     if kind == "worker_memory" and facts.numbers_available:
         return (
@@ -1329,18 +1332,18 @@ def resource_technical_detail(error, *, message=None, stage=None, detail=None, r
     return "\n".join(lines)
 
 
-def resource_action_ids(error):
+def resource_action_ids(error, *, multirate_available=False):
     """Stable action ids. Chinese button labels are not part of this contract."""
     facts, *_rest = _coerce(error)
     if facts is None:
         return ()
     actions = list(_BASE_ACTIONS)
-    if facts.recheck_allowed:
-        actions.append(ACTION_RECHECK_RETRY)
+    if multirate_available and _multirate_reason(facts):
+        actions.append(ACTION_MULTIRATE_RETRY)
     return tuple(actions)
 
 
 def resource_recheck_allowed(error):
-    """Pure mark for a later UI. Only a memory-estimate refusal may be rechecked."""
+    """Only memory-estimate refusals qualify for the one-time budget assessment."""
     facts, *_rest = _coerce(error)
     return bool(facts and facts.recheck_allowed)

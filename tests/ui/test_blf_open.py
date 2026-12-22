@@ -343,7 +343,7 @@ def test_shared_dbc_batch_asks_before_opening_partial_source(qtbot, tmp_path, mo
 # Follow-up plan T5: refuse a decode that cannot fit before it runs
 # ---------------------------------------------------------------------------
 
-def _capture_resource_dialogs(monkeypatch, *, recheck_first=False):
+def _capture_resource_dialogs(monkeypatch):
     """Record every import resource dialog's body and details, then close it."""
     from PyQt5.QtWidgets import QMessageBox
     from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
@@ -351,12 +351,12 @@ def _capture_resource_dialogs(monkeypatch, *, recheck_first=False):
     shown = []
 
     def drive(self):
-        body = self._text_label.text()
+        body = self._text_label.text() + self._informative_label.text()
         self.button("toggle_details").click()
         shown.append({"body": body, "detail": self._detailed_label.text(),
                       "actions": [button.property("appMessageActionId")
                                   for button in self._buttons.values()]})
-        self.button("recheck_retry" if recheck_first and len(shown) == 1 else "close").click()
+        self.button("close").click()
         return 0
 
     monkeypatch.setattr(AppMessageDialog, "exec_", drive)
@@ -530,15 +530,12 @@ def test_shared_dbc_batch_refuses_each_over_budget_log_before_decoding(
     assert len(shown) == 2
     for dialog, path in zip(shown, (first, second)):
         assert path.name in dialog["body"] and "DBC" in dialog["body"]
-        assert "启动还差" in dialog["body"] and "attempt_once" in dialog["actions"]
+        assert "启动还差" in dialog["body"]
+        assert set(dialog["actions"]) == {"close", "toggle_details"}
 
 
-@pytest.mark.parametrize("free_gib, retry, known", [
-    (2, False, True), (5, False, True), (8, True, True), (5, True, False),
-])
-def test_blf_budget_recheck_skips_known_insufficient_decode(
-    qtbot, tmp_path, monkeypatch, free_gib, retry, known,
-):
+@pytest.mark.parametrize("known", [True, False])
+def test_blf_budget_refusal_does_not_redispatch_decode(qtbot, tmp_path, monkeypatch, known):
     from dataclasses import replace
     from mf4_analyzer.io import import_limits as policy
     from mf4_analyzer.io.import_process import ImportProcessError
@@ -558,7 +555,7 @@ def test_blf_budget_recheck_skips_known_insufficient_decode(
             floors.append(limits.needed_bytes)
             attempts.append(limits.max_memory_bytes)
             if len(attempts) == 1:
-                available = free_gib << 30
+                available = 8 << 30
                 refused = policy.ImportResourceError("CAN decoded signals", 2004 << 20, attempts[0])
                 envelope = (refused.to_envelope() if known
                             else dict(resource_kind="memory_estimate", unit="bytes"))
@@ -572,20 +569,16 @@ def test_blf_budget_recheck_skips_known_insufficient_decode(
         return result
 
     monkeypatch.setattr(import_coordinator, "run_import", broker)
-    shown = _capture_resource_dialogs(monkeypatch, recheck_first=True)
+    shown = _capture_resource_dialogs(monkeypatch)
     window = MainWindow()
     qtbot.addWidget(window)
     stub_dbc_dialog(monkeypatch, window, "first")
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-    expected_budget = (2048 if known else 1280) << 20
-    assert attempts == ([1536 << 20, expected_budget] if retry else [1536 << 20])
-    # A queued retry cannot shrink below the actual refusal on admission.
-    expected_floor = (2004 if known else 1200) << 20
-    assert floors == ([1200 << 20, expected_floor] if retry else [1200 << 20])
-    assert bool(window.files) == retry
-    if not retry:
-        assert len(shown) == 2 and "recheck_retry" not in shown[-1]["actions"]
+    assert attempts == [1536 << 20]
+    assert floors == [1200 << 20]
+    assert not window.files
+    assert len(shown) == 1 and set(shown[0]["actions"]) == {"close", "toggle_details"}
 
 
 def test_decode_child_budget_refusal_reads_like_the_pre_check(
@@ -881,16 +874,10 @@ def _local_import_broker(monkeypatch):
     monkeypatch.setattr(import_coordinator, "run_import", run)
 
 
-@pytest.mark.parametrize("readings,expected", [
-    ([4286], "attempt"),
-    ([4430], "attempt"),
-    ([2200, 2200, 4430], "attempt"),
-    ([2200, 4506], "ordinary"),
-    ([4506], "ordinary"),
-    ([2200, 4286], "close"),
+@pytest.mark.parametrize("free,expected", [
+    (2200, "close"), (4286, "attempt"), (4430, "attempt"), (4506, "ordinary"),
 ])
-def test_blf_recheck_matches_fresh_open(qtbot, tmp_path, monkeypatch, readings, expected):
-    """Reuse the scanned binding but change the headroom on each explicit recheck."""
+def test_blf_offers_only_available_actions(qtbot, tmp_path, monkeypatch, free, expected):
     from dataclasses import replace
     import sys
     from PyQt5.QtWidgets import QApplication
@@ -899,7 +886,7 @@ def test_blf_recheck_matches_fresh_open(qtbot, tmp_path, monkeypatch, readings, 
     from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
 
     mib = 1 << 20
-    available = readings[0] * mib
+    available = free * mib
     write_two_message_dbc(tmp_path / "bus.dbc")
     path = write_sample_blf(tmp_path / "log.blf", n=8)
     calibration = policy.ImportMemoryCalibration(128 * mib, 128 * mib, 2048 * mib, 2560 * mib,
@@ -942,15 +929,14 @@ def test_blf_recheck_matches_fresh_open(qtbot, tmp_path, monkeypatch, readings, 
         return attempt_transform(served(method, path, **options))
 
     def choose(dialog):
-        nonlocal available
-        dialog.button("copy_diagnostics").click()
+        assert "recheck_retry" not in dialog._buttons
+        assert "copy_diagnostics" not in dialog._buttons
+        dialog.button("toggle_details").click()
+        dialog._resource_controller.copy_button.click()
         button = dialog._buttons.get("attempt_once")
-        dialogs.append((dialog._text_label.text(), QApplication.clipboard().text(),
-                        None if button is None else button.isEnabled()))
-        if len(dialogs) < len(readings) and "recheck_retry" in dialog._buttons:
-            available = readings[len(dialogs)] * mib
-            dialog.button("recheck_retry").click()
-        elif button is not None and button.isEnabled() and expected == "attempt":
+        dialogs.append((dialog._text_label.text() + dialog._informative_label.text(),
+                        QApplication.clipboard().text(), button is not None))
+        if button is not None and expected == "attempt":
             button.click()
         else:
             dialog.button("close").click()
@@ -964,18 +950,17 @@ def test_blf_recheck_matches_fresh_open(qtbot, tmp_path, monkeypatch, readings, 
     window._open_data_paths([str(path)])
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
-    prompts = readings[:-1] if expected == "ordinary" else readings
-    assert len(dialogs) == len(prompts)
-    assert len(assessed) == len(prompts) + int(expected == "attempt")
+    assert len(dialogs) == int(expected != "ordinary")
+    assert len(assessed) == len(dialogs) + int(expected == "attempt")
     if expected == "attempt":
-        assert assessed[-1] == assessed[-2] == 3 * readings[-1] * mib // 8
-    for (body, detail, enabled), free in zip(dialogs, prompts):
-        assert enabled is (free >= 2304)
+        assert assessed[-1] == assessed[-2] == 3 * free * mib // 8
+    for body, detail, offered in dialogs:
+        assert offered is (free >= 2304)
         assert "request_id=" in detail and f"{free * mib:,}" in detail
         assert f"{2304 * mib:,}" in detail and "4,627,879,823" in detail
-        if enabled:
+        if offered:
             assert ("当前可用内存低于完整估算" in body) == (free * mib < 4_627_879_823)
-            assert f"{3 * free // 8:,} MiB" in body
+            assert f"{3 * free * mib // 8:,} bytes" in detail
             assert "本次未导入" not in body
     assert methods == (["scan_can_log"] if expected == "close" else ["scan_can_log", "load_can_log"])
     assert len(window.files) == int(expected != "close")
@@ -1020,7 +1005,7 @@ def test_interactive_blf_attempt_requires_consent_and_validates_selected_dbc(
     dialog_bodies, errors = [], []
 
     def confirm(dialog):
-        dialog_bodies.append(dialog._text_label.text())
+        dialog_bodies.append(dialog._text_label.text() + dialog._informative_label.text())
         if decision == "replace_dbc":
             before = dbc.stat()
             original = dbc.read_bytes()

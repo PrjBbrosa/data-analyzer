@@ -306,11 +306,11 @@ def test_resource_dialog_copies_exact_bytes_and_keeps_shared_axis_out_of_the_bod
     copied = {}
 
     def drive(self):
-        self.button("copy_diagnostics").click()
         copied["body"] = self._text_label.text()
-        copied["clip"] = QApplication.clipboard().text()
         copied["detail_hidden"] = self._detailed_label.isHidden()
         self.button("toggle_details").click()
+        self._resource_controller.copy_button.click()
+        copied["clip"] = QApplication.clipboard().text()
         copied["detail"] = self._detailed_label.text()
         self.button("close").click()
         return 0

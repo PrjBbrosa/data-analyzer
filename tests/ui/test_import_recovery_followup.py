@@ -62,7 +62,7 @@ def test_cocoa_production_tool_windows(qapp, qtbot, monkeypatch):
 
 
 @pytest.mark.allow_blocking_modal
-def test_cocoa_real_resource_recheck_reaps_and_retries(qapp, qtbot, monkeypatch, tmp_path):
+def test_cocoa_real_resource_refusal_reaps_and_closes(qapp, qtbot, monkeypatch, tmp_path):
     from dataclasses import replace
     from mf4_analyzer.io.import_limits import default_limits
     from mf4_analyzer.ui.main_window import MainWindow
@@ -94,16 +94,15 @@ def test_cocoa_real_resource_recheck_reaps_and_retries(qapp, qtbot, monkeypatch,
             return
         seen.append(id(dialog))
         def settled():
-            capture(dialog, 'resource-recheck', facts)
+            capture(dialog, 'resource-refusal', facts)
             assert host._imports.progress_dialog is None
             capture(host._compute_progress, 'waiting-progress', facts)
             assert host._compute_progress._cancel_shown
             assert host._imports._thread is None
             assert host._imports.current_progress.kind == 'waiting_user'
             height = dialog.height()
-            button = dialog.button('recheck_retry')
-            assert button is not None
-            button.click()
+            assert set(dialog._buttons) == {'toggle_details', 'close'}
+            dialog.button('close').click()
             assert height < 400
         QTimer.singleShot(250, settled)
     timer.timeout.connect(retry_visible)
@@ -112,20 +111,19 @@ def test_cocoa_real_resource_recheck_reaps_and_retries(qapp, qtbot, monkeypatch,
         host.request_explicit_native_import(path, limits=replace(fresh,
             max_memory_bytes=240*1024*1024, max_output_bytes=120*1024*1024))
         qtbot.waitUntil(lambda: not host._imports.busy, timeout=30000)
-        assert len(seen) == 1 and calls == ['fresh']
-        assert terminals == ['success']
-        assert len(host.files) == 1
-        assert next(iter(host.files.values())).is_native
-        assert len(pids) == 2 and pids[0] != pids[1]
+        assert len(seen) == 1 and not calls
+        assert terminals == ['failed']
+        assert not host.files
+        assert len(pids) == 1
         for pid in pids:
             with pytest.raises(ProcessLookupError):
                 os.kill(pid, 0)
         assert host._imports._last_call is None
         assert host._imports.progress_dialog is None
         if os.environ.get('IMPORT_RECOVERY_EVIDENCE'):
-            (Path(os.environ['IMPORT_RECOVERY_EVIDENCE']) / 'retry.json').write_text(json.dumps({
+            (Path(os.environ['IMPORT_RECOVERY_EVIDENCE']) / 'refusal.json').write_text(json.dumps({
                 'pids': pids, 'reaped': True, 'terminals': terminals, 'fresh_default_calls': len(calls),
-                'fresh_memory': fresh.max_memory_bytes, 'initial_memory': 240*1024*1024,
+                'initial_memory': 240*1024*1024,
             }, indent=2))
     finally:
         timer.stop()

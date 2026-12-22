@@ -327,6 +327,68 @@ def test_anonymous_shared_axis_still_refuses_fixed_budget():
     assert "MDF shared-axis conversion/alignment/frame" not in labels
 
 
+def test_shared_axis_refusal_switches_only_this_read_and_future_opens(qtbot, monkeypatch, tmp_path):
+    from asammdf import MDF, Signal
+    from mf4_analyzer.io.signal_access import read_signal
+    from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
+
+    # One fast channel makes the shared table exceed the fixed budget.
+    # The file and its native arrays stay small.
+    path = tmp_path / "fast.MF4"
+    fast = np.arange(240_000, dtype=float) / 1000
+    slow = np.array([0., 1., 2.])
+    with MDF(version="4.10") as mdf:
+        mdf.append([Signal(fast, fast, name="fast")])
+        mdf.append([Signal(slow, slow, name=f"slow{i}") for i in range(96)], common_timebase=True)
+        mdf.save(path, overwrite=True)
+    queued = _write_pair(tmp_path / "queued.mf4")
+    _silence_dialogs(monkeypatch)
+    _forbid_parent_reader(monkeypatch)
+    window = _window(qtbot, monkeypatch)
+    limits = _fixed_limits()
+    monkeypatch.setattr("mf4_analyzer.io.import_limits.default_limits", lambda: limits)
+    broker = window._imports.broker
+    seen, recent, dialogs = [], [], []
+    entered, release = Event(), Event()
+
+    def observe(method, fp, **kwargs):
+        seen.append((method, Path(fp), kwargs.get("limits")))
+        if method == "load_mf4_native":
+            entered.set()
+            assert release.wait(5)
+        return broker(method, fp, **kwargs)
+
+    def choose(dialog):
+        dialogs.append(dialog._text_label.text())
+        assert dialog.default_button() is dialog.escape_button() is dialog.button("close")
+        dialog.button("multirate_retry").click()
+        return 0
+
+    monkeypatch.setattr(AppMessageDialog, "exec_", choose)
+    monkeypatch.setattr(window._recent_files, "record_file", recent.append)
+    window._imports.broker = observe
+    request_id = window._start_import_paths([path, queued])
+    try:
+        qtbot.waitUntil(lambda: entered.is_set() or not window._imports.busy, timeout=15000)
+        assert entered.is_set()
+        assert window._load_one(path) == request_id
+    finally:
+        release.set()
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=30000)
+    assert seen == [("load_mf4", path, limits), ("load_mf4_native", path, limits),
+                    ("load_mf4", queued, limits)]
+    assert len(dialogs) == 1 and "公共时间轴" in dialogs[0] and "链接" in dialogs[0]
+    assert not window._imports.failures
+    assert recent == [str(path), str(queued)]
+    native, shared = window.files.values()
+    assert native.is_native and not shared.is_native
+    assert window.view_manager.get(0).attached_file_ids == list(window.files)
+    np.testing.assert_array_equal(read_signal(native, "fast", representation="raw").time, fast)
+    np.testing.assert_array_equal(read_signal(native, "slow0", representation="raw").time, slow)
+    assert window.navigator.mf4_multirate_enabled()
+    assert _window(qtbot, monkeypatch).navigator.mf4_multirate_enabled()
+
+
 def test_explicit_native_formal_path_registers_under_fixed_budget(qtbot, monkeypatch, tmp_path):
     path = _write_pair(tmp_path / "测量 数据" / "扭矩 peak.mf4")
     digest = _sha256(path)

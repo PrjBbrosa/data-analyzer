@@ -53,7 +53,7 @@ class ImportCall:
     kwargs: dict = field(default_factory=dict)
     phase: str = '读取数据'
     transform: object = None
-    multirate_available: bool = False
+    multirate_retry: object = None
     local: object = None
     blf_limits: object = None
     preflight_error: object = None
@@ -664,15 +664,6 @@ class ImportCoordinator(QObject):
         current = self._capture_source_snapshot(call.path)
         return current is not None and current == request.source_snapshot
 
-    def accept_resource_recheck(self, request, call) -> bool:
-        """One explicit recheck. The fresh ``default_limits()`` object is the budget."""
-        if not self._can_retry_source(request, call):
-            return False
-        from ...io.import_limits import default_limits
-
-        request.limits = default_limits()
-        return True
-
     def _head_hdf_decision(self, request, error):
         from ...io.import_limits import resource_recheck_allowed
         from ...io.import_process import assess_head_hdf_attempt
@@ -705,85 +696,53 @@ class ImportCoordinator(QObject):
             return None
         return format_key
 
-    def _memory_attempt_decision(self, call, error, request, format_key, *, refreshed_limits=None):
+    def _memory_attempt_decision(self, call, error, request, format_key):
         from ...io.import_process import assess_import_memory_attempt
 
         limits = request.limits
         if call.preflight_error is not None or call.blf_limits is not None:
             # Use the one-file budget but never carry the ordinary BLF queue
             # guard into a separately monitored attempt or the next file.
-            ordinary = (refreshed_limits.max_memory_bytes if refreshed_limits is not None
-                        else error.resource.limit)
+            ordinary = error.resource.limit
             limits = replace(request.limits, max_memory_bytes=ordinary, max_output_bytes=ordinary // 2)
         return assess_import_memory_attempt(call.memory_estimate, limits, format_key=format_key,
                                             minimum_ledger=error.resource.requested)
 
     def _choose_resource_retry(self, request, call, error, format_key, decision, *, close_only):
-        """Return a single dispatch choice. A recheck never grants consent."""
-        from ...io.import_limits import ACTION_ATTEMPT_ONCE, ACTION_RECHECK_RETRY, BlfDecodeLimits
+        """Only a changed read mode or an explicit one-file allowance may retry."""
+        from ...io.import_limits import ACTION_ATTEMPT_ONCE, ACTION_MULTIRATE_RETRY
 
-        refreshed = None
-        while self.is_valid(request):
-            action = self._present_resource_dialog(
-                request, error, close_only=close_only, memory_decision=decision,
-                refreshed_limits=refreshed,
+        if not self.is_valid(request):
+            return None, None
+        action = self._present_resource_dialog(
+            request, error, close_only=close_only, memory_decision=decision,
+            multirate_available=call is not None and call.multirate_retry is not None,
+        )
+        if (close_only or not self.is_valid(request)
+                or action not in {ACTION_ATTEMPT_ONCE, ACTION_MULTIRATE_RETRY}):
+            return None, None
+        if not self._can_retry_source(request, call):
+            self._present_resource_dialog(
+                request, error, close_only=True, retry_note="源文件已更改或不可用，请重新打开。",
             )
-            if close_only or not self.is_valid(request):
-                break
-            if action == ACTION_ATTEMPT_ONCE:
-                if not self._can_retry_source(request, call):
-                    self._present_resource_dialog(
-                        request, error, close_only=True, retry_note="源文件已更改或不可用，请重新打开。",
-                    )
-                    break
-                if format_key is None:
-                    current = self._head_hdf_decision(request, error)
-                elif (decision.attempt is not None
-                      and self._memory_attempt_format(request, call, error) == format_key):
-                    current = self._memory_attempt_decision(
-                        call, error, request, format_key, refreshed_limits=refreshed,
-                    )
-                else:
-                    break
-                if current is not None and current.attempt is not None:
-                    return call, current.attempt
-                note = (current.user_text() if current is not None
-                        else "当前无法确认本次尝试所需的内存余量。")
-                self._present_resource_dialog(
-                    request, error, close_only=True, retry_note=note,
-                    memory_decision=current if format_key is not None else None,
-                    refreshed_limits=refreshed,
-                )
-                break
-            if action != ACTION_RECHECK_RETRY or not self.accept_resource_recheck(request, call):
-                break
-            staged = decision is not None and decision.start_required_bytes is not None
-            if staged and self._memory_attempt_format(request, call, error) != format_key:
-                break
-            refreshed = request.limits
-            required = error.resource.requested
-            automatic_blf = (call.blf_limits is not None or (
-                call.preflight_error is not None and request.automatic_limits
-                and Path(call.path).suffix.lower() == ".blf"))
-            if automatic_blf:
-                needed = call.blf_limits.needed_bytes if call.blf_limits is not None else required
-                refreshed = BlfDecodeLimits.current(request.limits, needed_bytes=needed)
-                # The child's ledger refusal can exceed the original probe.
-                required = max(needed, required or 0)
-            if ((staged or automatic_blf or call.preflight_error is not None)
-                    and refreshed.max_memory_bytes < required):
-                if staged:
-                    decision = self._memory_attempt_decision(
-                        call, error, request, format_key, refreshed_limits=refreshed,
-                    )
-                    continue
-                self._present_resource_dialog(
-                    request, error, close_only=True, retry_note="重新检查后可用额度仍然不足，未再次解码。",
-                )
-                break
-            if automatic_blf:
-                call = replace(call, blf_limits=replace(refreshed, needed_bytes=required))
-            return replace(call, preflight_error=None), None
+            return None, None
+        if action == ACTION_MULTIRATE_RETRY:
+            return call.multirate_retry(), None
+        # Reassess headroom after consent, without changing the queue's limits.
+        if format_key is None:
+            current = self._head_hdf_decision(request, error)
+        elif (decision.attempt is not None
+              and self._memory_attempt_format(request, call, error) == format_key):
+            current = self._memory_attempt_decision(call, error, request, format_key)
+        else:
+            return None, None
+        if current is not None and current.attempt is not None:
+            return call, current.attempt
+        note = (current.reason if current is not None else "当前无法确认本次尝试所需的内存余量。")
+        self._present_resource_dialog(
+            request, error, close_only=True, retry_note=note,
+            memory_decision=current if format_key is not None else None,
+        )
         return None, None
 
     def _last_call_decodes_can(self) -> bool:
@@ -791,66 +750,66 @@ class ImportCoordinator(QObject):
         return self._last_call is not None and self._last_call.method == "load_can_log"
 
     def _present_resource_dialog(self, request, error, *, close_only=False,
-                                 retry_note="", memory_decision=None, refreshed_limits=None):
+                                 retry_note="", memory_decision=None,
+                                 multirate_available=False):
         from ...io.import_limits import (
             ACTION_ATTEMPT_ONCE,
             ACTION_CLOSE,
-            ACTION_RECHECK_RETRY,
+            ACTION_MULTIRATE_RETRY,
             resource_action_ids,
             resource_technical_detail,
             resource_user_text,
         )
         from ...ui_kit.message_dialog import build_import_resource_dialog
 
-        actions = resource_action_ids(error)
+        actions = resource_action_ids(error, multirate_available=multirate_available and not close_only)
+        offer_multirate = ACTION_MULTIRATE_RETRY in actions
+        text = resource_user_text(
+            error, multirate_available=offer_multirate,
+            can_log_decode=self._last_call_decodes_can(),
+            blf_limits=self._last_call.blf_limits if self._last_call else None,
+            attempt_ruled_out=memory_decision is not None and memory_decision.attempt_ruled_out,
+        )
         detail = resource_technical_detail(
             error,
             stage=getattr(error, "stage", "") or "",
             detail=getattr(error, "detail", "") or "",
             request_id=getattr(error, "request_id", "") or request.worker_request_id,
         )
-        staged = memory_decision is not None and memory_decision.start_required_bytes is not None
-        options = {}
-        if memory_decision is not None and (staged or memory_decision.attempt is not None
-                                            or refreshed_limits is not None or close_only):
-            limit = (refreshed_limits.max_memory_bytes if refreshed_limits is not None
-                     else error.resource.limit)
-            job = "按所选 DBC 解码" if self._last_call_decodes_can() else "读取此文件"
-            text = f"{job}超过当前导入预算（{max(1, limit // 1024**2):,} MiB）。"
-            reason = memory_decision.reason or "达到启动要求，可选择仅本次尝试打开。"
-            lines = [f"本次判断：{reason}", f"当前导入预算：{limit:,} bytes"]
-            for label, amount in (("当前可用内存", memory_decision.available),
-                                  ("启动底线", memory_decision.start_required_bytes),
-                                  ("完整估算", memory_decision.required)):
-                if amount is not None:
-                    lines.append(f"{label}：{amount:,} bytes")
+        decision = memory_decision
+        if decision is None and not close_only:
+            decision = self._head_hdf_decision(request, error)
+        advice = ""
+        if decision is not None:
+            # Keep the estimates for diagnosis. Only the consequence of the
+            # choice and any blocker belong in the collapsed prompt.
+            lines = [decision.user_text()]
+            if memory_decision is not None:
+                for label, amount in (("当前导入预算", error.resource.limit),
+                                      ("当前可用内存", decision.available),
+                                      ("启动底线", decision.start_required_bytes),
+                                      ("完整估算", decision.required)):
+                    if amount is not None:
+                        lines.append(f"{label}：{amount:,} bytes")
             detail = "\n".join([*lines, "原始拒绝记录", detail])
-        else:
-            text = resource_user_text(
-                error, multirate_available=bool(self._last_call and self._last_call.multirate_available),
-                can_log_decode=self._last_call_decodes_can(),
-                blf_limits=self._last_call.blf_limits if self._last_call else None,
-                attempt_ruled_out=memory_decision is not None and memory_decision.attempt_ruled_out,
-            )
-        if close_only:
-            actions = tuple(action for action in actions if action != ACTION_RECHECK_RETRY)
-        else:
-            decision = memory_decision or self._head_hdf_decision(request, error)
-            if decision is not None:
-                text = f"{Path(request.path).name}\n{text}\n{decision.user_text()}"
-                if staged or decision.attempt is not None:
-                    actions += (ACTION_ATTEMPT_ONCE,)
-                    if decision.attempt is None:
-                        options["attempt_enabled"] = False
-                    elif memory_decision is not None:
-                        text += "\n仅对当前文件临时提高额度。读取期间电脑可能变慢，内存不足时会停止导入。"
-                        if staged and decision.available < decision.required:
-                            text += "\n当前可用内存低于完整估算，尝试可能中途停止。"
+            staged = memory_decision is not None and decision.start_required_bytes is not None
+            if not close_only and not offer_multirate and (staged or decision.attempt is not None):
+                job = "按所选 DBC 解码" if self._last_call_decodes_can() else "读取此文件"
+                text = f"{job}超过当前内存预算。"
+            if not close_only and decision.attempt is not None:
+                actions += (ACTION_ATTEMPT_ONCE,)
+                advice = "「仅本次尝试打开」临时提高额度，电脑可能变慢，内存不足时会停止导入。"
+                if staged and decision.available < decision.required:
+                    advice += "\n当前可用内存低于完整估算，尝试可能中途停止。"
+            elif not close_only and not offer_multirate:
+                advice = decision.reason
+        if offer_multirate or decision is not None:
+            text = f"{Path(request.path).name}\n{text}"
         if retry_note:
             text = f"{text}\n{retry_note}"
         self.note_user_wait(request, "等待处理导入错误")
         dialog = build_import_resource_dialog(
-            self.host, text=text, detail=detail, action_ids=actions, **options,
+            self.host, text=text, informative_text=advice, detail=detail, action_ids=actions,
         )
         dialog.exec_()
         result = dialog.message_result
