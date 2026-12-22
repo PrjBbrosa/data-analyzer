@@ -7,6 +7,7 @@ lesson by default.
 
 | Lesson | Trigger | Checks |
 | --- | --- | --- |
+| [场景收到了按下，就必须也收到松开](consumed-release-leaves-scene-press.md) | 在画布视口的 `eventFilter` 里吃掉鼠标按下或松开；加标注后第一次拖动会跳。 | `pytest tests/ui/test_canvas_contract.py -k remark` |
 | [转发鼠标事件时全局坐标也要一起平移](pyqt-ui-forwarded-mouse-needs-global-position.md) | 把鼠标事件转给 QGraphicsView 里另一个位置的图元。 | `pytest tests/ui/test_time_subplot_axis_band.py` |
 | [整数百分数字段不能靠「大于 1」猜单位](percent-field-needs-its-own-conversion.md) | 新增或修改百分数输入框，或让百分数和比例共用换算。 | `pytest tests/ui/test_fft_short_signal_feedback.py tests/test_guideline_hardening_task9_defaults.py` |
 | [批处理判断通道时间轴要用通道级判据](channel-clock-predicate-shared-by-batch.md) | 新增带独立时间轴的派生通道，或在批处理里按行号配对通道。 | `pytest tests/test_batch_source_integration.py -k "shift or overlap"` |

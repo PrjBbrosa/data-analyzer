@@ -511,6 +511,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             add_at_viewport_pos=lambda pos: self._add_remark_at_viewport_pos(pos),
             remove_at_viewport_pos=lambda pos: self._remove_remark_at_viewport_pos(pos),
             remark_at_viewport_pos=lambda pos: self._remark_item_at_viewport_pos(pos),
+            view=self._glw,
         )
         self._empty_hint_text = ''
         self._empty_hint_item = None

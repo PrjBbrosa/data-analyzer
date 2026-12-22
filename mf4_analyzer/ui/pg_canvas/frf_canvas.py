@@ -559,6 +559,7 @@ class PgFrfCanvas(QWidget):
             add_at_viewport_pos=self._add_remark_at_viewport_pos,
             remove_at_viewport_pos=self._remove_remark_at_viewport_pos,
             remark_at_viewport_pos=self._remark_item_at_viewport_pos,
+            view=self._glw,
         )
         self._remark_viewport = self._glw.viewport()
         self._remark_viewport.setMouseTracking(True)
