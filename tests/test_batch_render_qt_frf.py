@@ -571,6 +571,16 @@ def _drawn_tick_texts(axis):
     return [text for _rect, text in _axis_tick_text_records(axis)]
 
 
+def _rows_are_too_tight(axis, texts):
+    """Whether neighbouring ticks are closer than their digits are tall."""
+    from PyQt5.QtGui import QFontMetricsF
+    from mf4_analyzer.ui_kit.axis_metrics import axis_tick_font
+
+    low, high = axis.linkedView().viewRange()[1]
+    row = axis.linkedView().height() * np.diff(sorted(map(float, texts))).min() / (high - low)
+    return row < QFontMetricsF(axis_tick_font(axis, 9.0)).tightBoundingRect("0").height()
+
+
 def _assert_frf_left_axes_keep_ticks(scene):
     from mf4_analyzer.ui_kit.axis_metrics import (
         axis_tick_texts,
@@ -591,8 +601,9 @@ def _assert_frf_left_axes_keep_ticks(scene):
             f"{realized:.1f}px"
         )
         if interior:
+            # Large export text may be taller than the space between ticks.
             missing = [text for text in interior if text not in drawn]
-            assert not missing, (
+            assert not missing or (len(drawn) >= 2 and _rows_are_too_tight(axis, selected)), (
                 f"panel {index}: dropped {missing!r}; drawn={drawn!r} selected="
                 f"{selected!r} width={realized:.1f}px need={needed:.1f}px"
             )

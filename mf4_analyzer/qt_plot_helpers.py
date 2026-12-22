@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pyqtgraph as pg
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QFontMetricsF
 
 from mf4_analyzer.ui_kit.ticks_math import bounded_tick_strings
 
@@ -142,13 +143,15 @@ class FrfMinorTickAxisItem(BorderAlignedAxisItem):
         ])
 
 
-def _fit_vertical_tick_labels(labels):
-    """Reserve the two ends first, then fit interior text between them."""
-    if len(labels) < 2:
-        return labels
-    # AxisItem measures the active font and shrinks the text rect to 80%
-    # of its height. Leave a little breathing room after edge clamping.
-    gap = 2.0
+def _fit_vertical_tick_labels(labels, ink):
+    """Reserve the two ends first, then fit interior text between them.
+
+    ``ink`` is the height of the glyphs. AxisItem's text rect is 80% of the
+    line height, about half as tall again, and would drop labels that still
+    have clear space between them.
+    """
+    # Breathing room between glyphs, minus what the rects add around them.
+    gap = max(2.0, 0.3 * ink) - max(0.0, labels[0][0].height() - ink)
     ordered = sorted(labels, key=lambda spec: spec[0].center().y())
     first, last = ordered[0], ordered[-1]
     if last[0].top() < first[0].bottom() + gap:
@@ -262,7 +265,10 @@ class GridLabelSlackAxisItem(BorderAlignedAxisItem):
             clamped.append((rect, flags, text))
         # Pulling edge text inward can put it on top of the next label
         # in a short row. Keep the ticks/grid intact even when text must go.
-        return axis_spec, tick_specs, _fit_vertical_tick_labels(clamped)
+        if len(clamped) > 1:
+            ink = QFontMetricsF(p.font(), p.device()).tightBoundingRect("0").height()
+            clamped = _fit_vertical_tick_labels(clamped, ink)
+        return axis_spec, tick_specs, clamped
 
     def boundingRect(self):
         rect = super().boundingRect()
