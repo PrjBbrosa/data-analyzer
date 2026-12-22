@@ -136,6 +136,7 @@
         "mf4_analyzer/ui_kit/axis_metrics.py"
       ],
       "owner_tests": [
+        "tests/ui/test_canvas_contract.py",
         "tests/ui/test_subplot_left_axis_metrics.py",
         "tests/ui/test_timedomain_mode_switch_empty_frame.py",
         "tests/ui/test_overlay_grid_ticks.py",
@@ -175,6 +176,7 @@
         "mf4_analyzer/ui/pg_canvas/cursor.py"
       ],
       "owner_tests": [
+        "tests/ui/test_canvas_contract.py",
         "tests/ui/test_timedomain_mode_switch_empty_frame.py",
         "tests/ui/test_side_by_side_section_switch.py",
         "tests/ui/test_time_plot_sample_truth.py",
@@ -324,6 +326,7 @@
         "canvas"
       ],
       "owner_tests": [
+        "tests/ui/test_canvas_contract.py",
         "tests/ui/test_pg_line_canvas.py",
         "tests/ui/test_custom_x_cursor_contract.py",
         "tests/ui/test_pinned_cursor_interaction.py",
@@ -1129,6 +1132,7 @@
         "mf4_analyzer/ui/pg_canvas/hover_sampling.py"
       ],
       "owner_tests": [
+        "tests/ui/test_canvas_contract.py",
         "tests/ui/test_remark_placement.py",
         "tests/ui/test_remark_shutdown.py",
         "tests/ui/test_pg_remarks.py",
@@ -1155,6 +1159,7 @@
         "mf4_analyzer/ui/pg_canvas/subplot_scrollbar.py"
       ],
       "owner_tests": [
+        "tests/ui/test_canvas_contract.py",
         "tests/ui/test_chart_stack.py",
         "tests/ui/test_time_subplot_viewport.py",
         "tests/ui/test_time_subplot_scroll_input.py",
@@ -1239,6 +1244,7 @@
         "mf4_analyzer/render_profile.py"
       ],
       "owner_tests": [
+        "tests/ui/test_canvas_contract.py",
         "tests/test_render_profile.py",
         "tests/ui/test_custom_x_cursor_contract.py",
         "tests/ui/test_custom_x_path_cache.py",
