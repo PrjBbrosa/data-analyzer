@@ -650,3 +650,39 @@ def test_slice_readout_fits_real_qss_column(qtbot, qapp, label, readout, value):
         assert canvas.rect().contains(canvas._slice_panel.geometry())
     finally:
         qapp.setStyleSheet(old_sheet)
+
+
+@pytest.mark.parametrize("y_button", ["频率", "阶次"])
+def test_slice_controls_fit_narrow_column_at_readable_size(qtbot, qapp, y_button):
+    from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
+
+    old_sheet = qapp.styleSheet()
+    try:
+        load_stylesheet(qapp)
+        canvas = PgHeatmapCanvas(with_slice=True)
+        qtbot.addWidget(canvas)
+        canvas.set_slice_button_labels("时间", y_button)
+        canvas.resize(485, 520)
+        canvas.show()
+        qapp.processEvents()
+        hint = canvas._slice_hint
+        assert hint.font().pixelSize() >= 11
+        assert hint.fontMetrics().horizontalAdvance(hint.text()) <= hint.contentsRect().width()
+        canvas.plot_or_update_heatmap(
+            matrix=_matrix(), x_extent=X_EXTENT, y_extent=Y_EXTENT,
+            x_label="Time (s)", y_label="Order" if y_button == "阶次" else "Frequency (Hz)",
+            amplitude_mode="amplitude", z_auto=True,
+        )
+        canvas._seed_slice()
+        for direction in ("x", "y"):
+            canvas.set_slice_direction(direction)
+            qapp.processEvents()
+            toggle = canvas._slice_toggle
+            for button in (toggle._btn_x, toggle._btn_y):
+                assert button.font().pixelSize() >= 11
+                assert button.height() >= 22
+                assert button.width() >= button.fontMetrics().horizontalAdvance(button.text()) + 8
+            assert canvas._plot.vb.sceneBoundingRect().right() == pytest.approx(
+                canvas._slice_plot.vb.sceneBoundingRect().right(), abs=1)
+    finally:
+        qapp.setStyleSheet(old_sheet)

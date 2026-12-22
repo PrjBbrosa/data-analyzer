@@ -65,10 +65,9 @@ QWidget#sliceDirToggle QPushButton[role="slice-seg"] {
     border: 1px solid transparent;
     background: transparent;
     color: {{CONTROL_TEXT_MUTED}};
-    font-size: 9px;
-    font-weight: 700;
-    /* Keep the old 18px outer segment after reserving a stable border. */
-    min-height: 16px;
+    font-size: 11px;
+    font-weight: 500;
+    min-height: 20px;
     padding: 0 3px;
     border-radius: 7px;
 }
@@ -83,7 +82,8 @@ QWidget#sliceDirToggle QPushButton[role="slice-seg"]:checked {
 }
 QLabel#sliceHint {
     color: {{CHART_CHIP_TEXT}};
-    font-size: 9px;
+    font-size: 11px;
+    font-weight: 400;
     background: transparent;
 }
 
