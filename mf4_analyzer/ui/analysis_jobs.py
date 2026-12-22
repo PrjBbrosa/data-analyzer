@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import logging
 from typing import Callable
 
-from PyQt5.QtCore import QObject, QThread, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QObject, Qt, QThread, pyqtSignal, pyqtSlot
 
 from .analysis_worker import AnalysisComputeWorker, AnalysisJobSkipped
 
@@ -397,7 +397,6 @@ class AnalysisJobService(QObject):
     ) -> None:
         worker = AnalysisComputeWorker(queued.job)
         thread = QThread(self)
-        worker.moveToThread(thread)
 
         state.next_run_id += 1
         run = _ActiveRun(
@@ -419,7 +418,11 @@ class AnalysisJobService(QObject):
         relay = _RunRelay(self, run)
         run.relay = relay
 
-        thread.started.connect(worker.run)
+        # The worker keeps living on this thread; only ``run`` executes on the
+        # new one (``started`` is emitted there). Moving the worker would also
+        # destroy it there, where ~QObject holds Qt's signal lock and waits
+        # for the GIL while this thread may hold the GIL and wait for the lock.
+        thread.started.connect(worker.run, Qt.DirectConnection)
         worker.finished.connect(thread.quit)
         worker.failed.connect(thread.quit)
         worker.skipped.connect(thread.quit)

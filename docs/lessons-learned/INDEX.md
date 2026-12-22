@@ -375,6 +375,7 @@ lesson by default.
 | [Preserve physical coordinates when restoring linked analysis panes](analysis-linked-view-restoration.md) | Changing analysis split or comparison axis links, tab restoration, or viewport capture. | See lesson |
 | [共享取消按钮只作用于按下时显示的任务](analysis-cancel-follows-displayed-run.md) | 多窗格共用进度条、切换取消目标或作废一组排队任务。 | See lesson |
 | [采样率属于窗格来源，不属于 View](pane-sampling-rate-not-on-view.md) | 修改分屏分析参数、Fs 栏、缓存键，或把当前分析带入批处理。 | `pytest tests/ui/test_order_pane_sampling_rate.py` |
+| [不要让 Python 的 QObject 在工作线程里销毁](qobject-destroyed-on-worker-thread-deadlock.md) | 改后台任务的线程收尾，或计算结束时界面偶发卡死且 CPU 几乎为 0。 | `pytest tests/ui/test_analysis_jobs.py` |
 | [Time panes follow the displayed View object](time-view-ownership-follows-object.md) | Changing time pane binding, shared control capture, file close or tab mutations. | See lesson |
 | [Notify the scene before changing a live TextItem's bounds](pg-textitem-geometry-before-edit.md) | Eliding scene-level pyqtgraph badges or diagnosing a native crash during pane repaint. | See lesson |
 | [对比窗格拆除前解除固定游标绑定](analysis-peer-retire-before-detach.md) | 关闭分析对比、拆除窗格或修改固定游标的定时布局。 | See lesson |

@@ -1012,7 +1012,7 @@ class _FakeSignal:
     def __init__(self):
         self.slots = []
 
-    def connect(self, slot):
+    def connect(self, slot, _kind=None):
         self.slots.append(slot)
 
     def emit(self, *args):
@@ -1033,9 +1033,6 @@ class _FakeOrderWorker:
         self.failed = _FakeSignal()
         self.cancelled_called = False
         self.__class__.instances.append(self)
-
-    def moveToThread(self, _thread):
-        pass
 
     def cancelled(self):
         self.cancelled_called = True

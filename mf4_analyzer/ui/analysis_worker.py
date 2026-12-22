@@ -1,4 +1,4 @@
-"""Generic analysis compute worker (QObject; move-to-QThread pattern).
+"""Generic analysis compute worker (``run`` executes on a QThread).
 
 Mirrors the contract of the retired ``FFTTimeWorker`` (now the
 ``do_fft_time`` / ``do_order_time`` job closures) but

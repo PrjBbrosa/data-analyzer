@@ -214,7 +214,7 @@ class _FakeSignal:
     def __init__(self):
         self.slots = []
 
-    def connect(self, slot):
+    def connect(self, slot, _kind=None):
         self.slots.append(slot)
 
 
@@ -229,9 +229,6 @@ class _FakeWorker:
         self.skipped = _FakeSignal()
         self.cancelled = False
         self.__class__.instances.append(self)
-
-    def moveToThread(self, _thread):
-        pass
 
     def cancel(self):
         self.cancelled = True
@@ -839,3 +836,36 @@ def test_shutdown_releases_reservation_even_if_thread_will_not_stop(monkeypatch)
     # Owners are being torn down: settlement is recorded, not broadcast.
     assert settled == []
     assert service.outstanding("fft_time") == 0
+
+
+def test_worker_is_destroyed_on_the_service_thread(qtbot, service, monkeypatch):
+    """A worker destroyed on its own thread can freeze the whole window.
+
+    ``~QObject`` holds Qt's signal lock there and waits for the GIL. The main
+    thread may hold the GIL while painting a result and wait for that lock.
+    """
+    from PyQt5 import sip
+    from PyQt5.QtCore import Qt
+
+    import mf4_analyzer.ui.analysis_jobs as jobs_mod
+
+    workers, destroyed, ran_on = [], [], []
+
+    class _Worker(jobs_mod.AnalysisComputeWorker):
+        def __init__(self, job):
+            super().__init__(job)
+            workers.append(self)
+            self.destroyed.connect(
+                lambda *_: destroyed.append(threading.get_ident()), Qt.DirectConnection,
+            )
+
+    monkeypatch.setattr(jobs_mod, "AnalysisComputeWorker", _Worker)
+    service.finished.connect(lambda _section, _ctx, result: ran_on.append(result))
+    for section in ("order", "frf"):
+        service.submit(section, lambda _worker: threading.get_ident(), None)
+    qtbot.waitUntil(
+        lambda: len(workers) == 2 and all(map(sip.isdeleted, workers)), timeout=5000,
+    )
+    main = threading.get_ident()
+    assert len(ran_on) == 2 and main not in ran_on
+    assert destroyed == [main, main]
