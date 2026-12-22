@@ -23,6 +23,7 @@ from .file_scope_follow import (
     load_follow_prefs,
     save_follow_prefs,
 )
+from .pane_sampling import forget_mixed_rate
 
 
 # Compat alias — historical name used by docs / older patches.
@@ -297,6 +298,8 @@ class ChannelScopeMixin:
                 self.toast("当前分析目标或来源已变化，请重新确认移出文件", "warning")
                 return False
 
+        if section in ("fft_time", "order"):
+            forget_mixed_rate(self.files, state)
         detach_analysis_files(state, removing)
         refresh_range = getattr(
             self, "_refresh_analysis_time_range_after_source_loss", None,
@@ -628,6 +631,8 @@ class ChannelScopeMixin:
         removed = tuple(fids)
         for section, manager in self.analysis_managers.items():
             for state in manager.views:
+                if section in ("fft_time", "order"):
+                    forget_mixed_rate(self.files, state)
                 impact = detach_analysis_files(state, removed)
                 if impact.revoked_panes:
                     self._retire_closed_analysis_panes(section, state, impact)

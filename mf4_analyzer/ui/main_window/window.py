@@ -82,6 +82,9 @@ from ._state_holders import (
 from .project_dirty import DirtyGuardResult, ProjectDirtyState
 from ._analysis_mixin import AnalysisMixin
 from .analysis_time_range import parse_span
+from .pane_sampling import (
+    effective_pane_fs, has_mixed_table_rates, pane_rates, rates_differ, source_rate,
+)
 from ._drop_import_mixin import DropImportMixin
 from ._fft_mixin import FFTMixin
 from ._order_mixin import OrderMixin
@@ -3197,32 +3200,31 @@ class MainWindow(
         ):
             ctx.set_weighting_default('A')
 
-    def _project_fft_rates(self, ctx, sources, span):
-        """The FFT tree may select several sources without changing the combo."""
-        from ...analysis_signal_prepare import native_channel_clock
-        from ...io.signal_access import known_sampling_hz
+    def _rate_detail(self, source, rate, clock):
         from ..inspector_sections._sampling_rate import clock_text
 
+        if clock is not None:
+            text = clock_text(clock)
+        else:
+            text = f"{rate:.8g} Hz" if rate is not None else "采样率未知"
+        return f"{self._file_display_name(source[0])} · {source[1]}：{text}"
+
+    def _project_fft_rates(self, ctx, sources, span):
+        """The FFT tree may select several sources without changing the combo."""
         rates = []
         details = []
         clock = None
-        for fid, channel in sources:
-            fd = self.files.get(fid)
-            if has_independent_time(fd, channel):
-                clock = native_channel_clock(fd, channel, span)
-                rate = clock.fs
-                text = clock_text(clock)
-            else:
-                rate = known_sampling_hz(fd, channel)
-                text = f"{rate:.8g} Hz" if rate is not None else "采样率未知"
+        for source in sources:
+            rate, own_clock = source_rate(self.files, source, span)
+            clock = clock if own_clock is None else own_clock
             rates.append(rate)
-            details.append(f"{self._file_display_name(fid)} · {channel}：{text}")
+            details.append(self._rate_detail(source, rate, own_clock))
 
         if not rates:
             changed = ctx.spin_fs.show_rate_summary("未选信号", "请先选择信号")
         elif None in rates and (len(rates) > 1 or clock is None):
             changed = ctx.spin_fs.show_rate_summary("采样率未知", "\n".join(details))
-        elif len(rates) > 1 and not np.allclose(rates, rates[0], rtol=1e-9, atol=0):
+        elif rates_differ(rates):
             changed = ctx.spin_fs.show_rate_summary("多采样率", "\n".join(details))
         elif clock is not None:
             changed = ctx.spin_fs.show_clock(clock)
@@ -3238,6 +3240,15 @@ class MainWindow(
         if section == "fft":
             self._project_fft_rates(ctx, sources, span)
             return
+        state = self._analysis_state_for_dispatch(section)
+        rows = pane_rates(self.files, state)
+        refresh = (ctx._refresh_tf_summary if section == "fft_time"
+                   else ctx._refresh_order_summary)
+        if sources and has_mixed_table_rates(rows):
+            details = [self._rate_detail(source, fs, clock) for source, fs, clock in rows]
+            if ctx.spin_fs.show_rate_summary("多采样率", "\n".join(details)):
+                refresh()
+            return
         if sources:
             fid, channel = sources[0][:2]
             fd = self.files.get(fid)
@@ -3246,12 +3257,11 @@ class MainWindow(
 
                 clock = native_channel_clock(fd, channel, span)
                 if ctx.spin_fs.show_clock(clock):
-                    if section == "fft_time":
-                        ctx._refresh_tf_summary()
-                    else:
-                        ctx._refresh_order_summary()
+                    refresh()
                 return
-            if sync_table or ctx.spin_fs.isReadOnly():
+            # A View whose panes disagreed has no rate left to restore.
+            unset = "fs" in state.params and state.params["fs"] is None
+            if sync_table or unset or ctx.spin_fs.isReadOnly():
                 ctx.spin_fs.show_clock(None)
                 fs = known_sampling_hz(fd, channel)
                 if fs is not None:
@@ -5854,8 +5864,7 @@ class MainWindow(
                 # targets only the first checked signal.
                 fs = self.inspector.fft_ctx.fs()
                 if fs is None:
-                    from ...io.signal_access import known_sampling_hz
-                    fs = known_sampling_hz(self.files.get(signal[0]), signal[1])
+                    fs, _clock = source_rate(self.files, signal)
                 if fs is not None:
                     params['fs'] = fs
             if self.inspector.top.range_enabled():
@@ -5879,7 +5888,8 @@ class MainWindow(
             if has_independent_time(self.files.get(signal[0]), signal[1]):
                 params.pop('fs', None)
             else:
-                params['fs'] = self.inspector.fft_time_ctx.fs()
+                params['fs'] = effective_pane_fs(
+                    self.files, None, signal, self.inspector.fft_time_ctx.fs())
             if self.inspector.top.range_enabled():
                 params['time_range'] = self.inspector.top.range_values()
             state = self._analysis_state_for_dispatch('fft_time')
@@ -5908,7 +5918,8 @@ class MainWindow(
             if has_independent_time(self.files.get(signal[0]), signal[1]):
                 params.pop('fs', None)
             else:
-                params['fs'] = self.inspector.order_ctx.fs()
+                params['fs'] = effective_pane_fs(
+                    self.files, None, signal, self.inspector.order_ctx.fs())
             params['rpm_factor'] = self.inspector.order_ctx.rpm_factor()
             if self.inspector.top.range_enabled():
                 params['time_range'] = self.inspector.top.range_values()

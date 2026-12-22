@@ -3858,7 +3858,7 @@ class AnalysisMixin:
 
     def _analysis_cache_key(
         self, section, fid, ch, rpm_source=None, pane_idx=None, *,
-        params=None, time_range=_ANALYSIS_CACHE_RANGE_UNSET,
+        params=None, time_range=_ANALYSIS_CACHE_RANGE_UNSET, state=None,
     ):
         cache = self.analysis_caches[section]
         if time_range is _ANALYSIS_CACHE_RANGE_UNSET:
@@ -3941,6 +3941,7 @@ class AnalysisMixin:
                 ch,
                 rpm_source,
                 resolved_range,
+                state=state,
             )
             if effective is not None:
                 live_params = effective
@@ -3982,6 +3983,7 @@ class AnalysisMixin:
             pane_idx=pane_idx,
             params=params,
             time_range=time_range,
+            state=state,
         )
 
     def _recompute_analysis_section(self, section):

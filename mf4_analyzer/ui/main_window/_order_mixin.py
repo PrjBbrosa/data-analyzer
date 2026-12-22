@@ -29,6 +29,7 @@ from ..compute_feedback import ComputeOutcome
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ._sentinel import _INSPECTOR_TIME_RANGE
 from .heatmap_targets import heatmap_source_revision, independent_range_error
+from .pane_sampling import effective_pane_fs
 from ._state_holders import (
     OrderHeatmapRenderInputs,
     canvas_previous_db_reference,
@@ -315,10 +316,10 @@ class OrderMixin:
             )
             if rpm is None:
                 return None
-            fs = float(ctx.fs())
             t_arr = np.asarray(t, dtype=float) if t is not None else np.array([])
             if len(t_arr) < 2 or np.any(np.diff(t_arr) <= 0):
-                t_arr = np.arange(len(sig), dtype=float) / fs
+                fs = self._order_fs_for_source(None, source, ctx.fs())
+                t_arr = np.arange(len(sig), dtype=float) / float(fs)
             revs = self._order_revolutions(rpm, t_arr)
             return revs if revs > 0.0 else None
         except Exception:
@@ -468,7 +469,15 @@ class OrderMixin:
             **loaded.provenance, "method": loaded.method, "policy": "native",
         }
 
-    def _order_effective_params_for_source(self, p, fid, ch, rpm_source, time_range):
+    def _order_fs_for_source(self, state, source, fs):
+        """Resolve one pane's Fs for the job, its cache key and the preview."""
+        if state is None:
+            state = self._analysis_state_for_dispatch('order')
+        return effective_pane_fs(self.files, state, source, fs)
+
+    def _order_effective_params_for_source(
+        self, p, fid, ch, rpm_source, time_range, *, state=None,
+    ):
         fd = self.files.get(fid)
         if has_independent_time(fd, ch):
             from ...analysis_signal_prepare import native_channel_clock
@@ -487,7 +496,9 @@ class OrderMixin:
             rpm_source, len(sig), time_range=time_range, t_sig=t, params=p)
         if rpm is None:
             return None
-        fs = p.get('fs') or self.inspector.order_ctx.fs()
+        fs = self._order_fs_for_source(state, (fid, ch), p.get('fs'))
+        if not fs:
+            return None
         t_arr, _sig, analysis_fs, _facts = self._order_analysis_axis(fid, t, sig, fs, materialize=False)
         return self._resolve_order_effective_params(dict(p, fs=analysis_fs), rpm, t_arr)
 
@@ -861,8 +872,9 @@ class OrderMixin:
             self._warn_if_order_speed_unsuitable(rpm)
         resolved = native_axis
         if resolved is None:
-            fs = op.get('fs') or self.inspector.order_ctx.fs()
-            resolved = self._order_analysis_axis(fid, t, sig, fs)
+            fs = self._order_fs_for_source(state, (fid, ch), op.get('fs'))
+            if fs:
+                resolved = self._order_analysis_axis(fid, t, sig, fs)
         if resolved is None:
             outcome = getattr(self, '_order_outcome', None)
             if outcome is not None:
@@ -1427,6 +1439,7 @@ class OrderMixin:
             pane_idx=pane_idx,
             params=params,
             time_range=time_range,
+            state=state,
         )
 
     def _order_completion_request_changed(self, state, pane, pane_idx, ctx) -> bool:

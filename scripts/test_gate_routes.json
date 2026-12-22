@@ -1027,9 +1027,12 @@
       "id": "order_jobs",
       "label": "Order dispatch and completion",
       "source_paths": [
-        "mf4_analyzer/ui/main_window/_order_mixin.py"
+        "mf4_analyzer/ui/main_window/_order_mixin.py",
+        "mf4_analyzer/ui/main_window/pane_sampling.py"
       ],
       "owner_tests": [
+        "tests/ui/test_order_pane_sampling_rate.py",
+        "tests/ui/test_source_rate_lifecycle.py",
         "tests/ui/test_order_smoke.py",
         "tests/ui/test_order_multirate_rpm.py",
         "tests/ui/test_heatmap_order_queue.py",

@@ -2334,8 +2334,13 @@ class BatchSheet(FirstPaintDialog):
         wording (belt-and-suspenders).
         """
         preset = self.get_preset()
+        params = dict(preset.params)
+        if self._scope_source == "current_single":
+            # A reusable recipe runs on other files. Leave each its own Fs.
+            params.pop("fs", None)
         return dataclasses.replace(
             preset,
+            params=params,
             file_ids=(),
             file_paths=(),
             source_ids=(),
@@ -3253,12 +3258,24 @@ class BatchSheet(FirstPaintDialog):
         unbind_screen_overflow_nudge(self)
         super().done(result)
 
+    def _captured_fs_is_foreign(self) -> bool:
+        """The Analyzer's Fs belongs to the captured signal's file only.
+
+        This window shows no Fs, so once another file is in scope the captured
+        number would silently misplace that file's frequencies and orders.
+        """
+        if self._scope_source != "current_single" or self._scope_signal is None:
+            return False
+        return any(source != self._scope_signal[0] for source in self.source_ids())
+
     def get_preset(self) -> AnalysisPreset:
         params = self._merged_params()
         # Preserve the long-standing in-memory AnalysisPreset API while the
         # canonical JSON/normalization layer uses one sequence shape (list).
         if isinstance(params.get("time_range"), list):
             params["time_range"] = tuple(params["time_range"])
+        if self._captured_fs_is_foreign():
+            params.pop("fs", None)
         outputs = self._output_panel.get_outputs()
         current_scope = (
             self.source_ids(),
