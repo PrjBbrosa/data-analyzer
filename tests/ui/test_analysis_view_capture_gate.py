@@ -16,7 +16,9 @@ _FRF = "_capture_frf_canvas_ranges"
 _CURSOR = "_capture_frequency_cursor_controls"
 _OVERLAY = "_capture_analysis_overlay"
 _FRF_SOURCES = "_capture_frf_sources"
-_WRITES = {_ENTRY, _SOURCES, _RANGE, _VIEWPORTS, _FRF, _CURSOR, _OVERLAY, _FRF_SOURCES}
+_PARAMS = "capture_params_to_state"
+_WRITES = {_ENTRY, _SOURCES, _RANGE, _VIEWPORTS, _FRF, _CURSOR, _OVERLAY, _FRF_SOURCES,
+           _PARAMS}
 
 # Freeze counts as well as locations. Removing a call retires its permission.
 _MIXIN = ("_analysis_mixin.py", "AnalysisMixin")
@@ -55,6 +57,15 @@ _ALLOWED.update([
     (*_MIXIN, "_commit_live_analysis_sources", _SOURCES),
     ("window.py", "MainWindow", "_enter_fft_mode", _SOURCES),
 ])
+# Reading the controls back over saved parameters: two captures and two preset
+# commits, each an import plus one call.
+_ALLOWED.update({
+    (*_MIXIN, _ENTRY, _PARAMS): 2,
+    (*_MIXIN, "focus_comparison", _PARAMS): 2,
+    (*_MIXIN, "_on_preset_committed", _PARAMS): 1,
+    (*_MIXIN, "_on_preset_committed", "sync", _PARAMS): 1,
+    ("analysis_context.py", "AnalysisContext", "sync_committed_preset", _PARAMS): 2,
+})
 
 
 def _references(path, source):
@@ -93,6 +104,7 @@ def test_analysis_capture_sites_only_shrink():
     "getattr(w, '_capture_analysis_overlay')(section, state)",
     "later = lambda: self._capture_frf_canvas_ranges(state)",
     "from elsewhere import _capture_active_analysis_view as capture",
+    "from ..analysis_view_bridge import capture_params_to_state as write\nwrite(ctx, state)",
 ])
 def test_bypass_even_in_namesake_method(body):
     source = "class AnalysisMixin:\n    def focus_comparison(self):\n" + indent(body, "        ")

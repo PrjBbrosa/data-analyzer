@@ -886,7 +886,9 @@ class AnalysisMixin:
             old_state = self._analysis_state_by_id(section, previous[0])
             if old_state is not None and self.chart_stack.current_mode() == section:
                 self._flush_pending_analysis_param_edit(section)
-                capture_params_to_state(self._analysis_ctx(section), old_state)
+                capture_params_to_state(
+                    self._analysis_ctx(section), old_state, section=section,
+                )
                 self._capture_analysis_sources(
                     section, old_state, pane_idx=int(previous[1]),
                 )
@@ -1744,7 +1746,7 @@ class AnalysisMixin:
         mgr = self.analysis_managers[section]
         self._flush_pending_analysis_param_edit(section)
         state = self._analysis_state_for_capture(section)
-        capture_params_to_state(self._analysis_ctx(section), state)
+        capture_params_to_state(self._analysis_ctx(section), state, section=section)
         routed_pane = None
         if self._comparison_routes(section):
             routed_pane = self._dispatch_focus_index(section, state)
@@ -1875,7 +1877,9 @@ class AnalysisMixin:
             from ..analysis_view_bridge import capture_params_to_state
 
             def sync(_section, state, _ctx=ctx):
-                capture_params_to_state(_ctx, state)
+                capture_params_to_state(
+                    _ctx, state, section=_section, user_edit=True,
+                )
 
         mgr = (getattr(self, 'analysis_managers', None) or {}).get(section)
         if mgr is None or not getattr(mgr, 'views', None):

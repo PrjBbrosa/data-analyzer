@@ -1,6 +1,6 @@
 # TraceLab 稳定化整合计划
 
-2026-12-22 · 基线 `e957129e`（v8.6.8） · **T0、T1 已完成，T2 起待实施** · [规格与证据](../specs/2026-12-22-stability-consolidation-spec.md)
+2026-12-22 · 基线 `e957129e`（v8.6.8） · **T0–T2 已完成，T3 起待实施** · [规格与证据](../specs/2026-12-22-stability-consolidation-spec.md)
 
 **抖动收口后停止加新功能，按 T1 → T6 执行。** 本计划是冻结期内唯一的待办来源。旧计划的剩余项已并入、冻结或建议关闭，见 §4。
 
@@ -62,6 +62,7 @@
 - `nfft` 由 1024 变为空是测试写入了矛盾的参数，界面上造不出来，不是产品错误。
 - 旧工程里存错的 Fs 不再参与计算。从未打开过的 View 关掉一侧来源后，也不会沿用错误值。
 - 多文件随机原型 20 组全过，修复前 6 组失败。没有在 Windows 上验证。
+- 漏掉一种情形：焦点在空窗格时关闭文件并保存。T2 的随机测试发现后已修。
 
 **用例**　新增用例放入 `tests/ui/test_source_rate_lifecycle.py`。另跑 `test_order_smoke.py`、`test_order_multirate_rpm.py`、`test_heatmap_order_queue.py`、`test_heatmap_focus_ownership.py`、`test_heatmap_multichannel_views.py`、`test_native_analysis_clock_flow.py`，以及 `tests/test_native_analysis_clock.py`、`tests/test_help_content.py`。
 **护栏**　`test_main_window_state_ownership.py`、`test_no_lambda_signal_connections.py`。
@@ -72,23 +73,33 @@
 
 **T2a　多文件随机测试**
 
-- [ ] 以本机原型 `.state/stability-1222/test_multisource_walk.py` 为起点，新增 `tests/ui/test_multisource_operations.py`。沿用现有随机测试的独立子进程和硬超时。
-- [ ] 操作：切换活动文件、打开新文件、关闭无关文件、关闭正在使用的文件、切焦点、切页、保存、保存后重开。后续再加跨 View 对比和重算。
-- [ ] 每步按规格 §5 的表检查数据、控件、图面和保存内容。
-- [ ] 时域、频谱、时频、阶次、频响各 40 个种子，前 4 个进默认测试，其余标 `slow`。
-- [ ] 反向验证：把 S01、S02、S03 和 N1 的旧行为逐一放回隔离副本，每一项都必须被抓到。
+- [x] 以本机原型 `.state/stability-1222/test_multisource_walk.py` 为起点，新增 `tests/ui/test_multisource_operations.py`。沿用现有随机测试的独立子进程和硬超时。
+- [x] 操作：切换活动文件、打开新文件、关闭无关文件、关闭正在使用的文件、切焦点、切页、保存、保存后重开。跨 View 对比留给 T4 增补，重算已含在重开前后的比较里。
+- [x] 每步按规格 §5 的表检查数据、控件、图面和保存内容。
+- [x] 时域、频谱、时频、阶次、频响各 40 个种子，前 4 个进默认测试，其余标 `slow`。
+- [x] 反向验证：把 S01、S02、S03 和 N1 的旧行为逐一放回隔离副本，每一项都必须被抓到。
 
 **T2b　回读比对**
 
-- [ ] 在 [`capture_params_to_state`](../../../mf4_analyzer/ui/analysis_view_bridge.py) 比较回读前后的参数。已有的非派生参数发生变化时，记一条 `warning`，写明分区、键名和调用入口，不写文件名和数据。
-- [ ] 随机测试中出现这条警告就失败。用户编辑走[编辑提交入口](../../../mf4_analyzer/ui/main_window/_analysis_mixin.py#L1802)，不触发它。
-- [ ] 时域先只统计，不报错。把“首次补默认值”和“真实改动”分开，结果写入验收记录，供 T4 之后决定。
+- [x] 在 [`capture_params_to_state`](../../../mf4_analyzer/ui/analysis_view_bridge.py) 比较回读前后的参数。已有的非派生参数发生变化时，记一条 `warning`，写明分区、键名和调用入口，不写文件名和数据。
+- [x] 随机测试中出现这条警告就失败。用户编辑走[编辑提交入口](../../../mf4_analyzer/ui/main_window/_analysis_mixin.py#L1802)，不触发它。
+- [x] 时域先只统计，不报错。把“首次补默认值”和“真实改动”分开，结果写入验收记录，供 T4 之后决定。
 
 **T2c　两条棘轮**
 
-- [ ] 新增 `tests/test_broad_except_ratchet.py`：按文件冻结宽泛异常捕获数，基线合计 818 处，其中直接 `pass` 的 323 处。只许减少。
-- [ ] 新增 `tests/ui/test_view_capture_ratchet.py`：冻结回读入口的调用点，分析页 19 处，时域 26 处。只许减少。
-- [ ] 两条都标 `static_source`，写入 `CLAUDE.md` 和 `AGENTS.md` 的护栏清单。
+- [x] 新增 `tests/test_broad_except_ratchet.py`：按文件冻结宽泛异常捕获数，只许减少。基线 841 处，其中直接 `pass` 的 328 处。原先的 818 / 323 没有计入 `BaseException`、裸 `except` 和元组写法。
+- [x] 冻结回读入口的调用点，只许减少。分析页 19 处已由 `test_analysis_view_capture_gate.py` 冻结，本次补上参数回读函数；时域 27 处加进 `test_time_view_capture_gate.py`。不另建文件，避免同一规则写两份。
+- [x] 两条都标 `static_source`，写入 `CLAUDE.md` 和 `AGENTS.md` 的护栏清单。
+
+**结果**（2026-12-22，基线 `0c273707`，[验收记录](../verify/2026-12-22-stability-guardrails.md)）
+
+- 200 组随机操作全过，默认 20 组约 73 s。S01、S02、S03、N1 放回后，每一项都被默认 20 组抓到。
+- **新发现两个产品错误，已修**：
+  - 重开工程后，关闭空窗格的文件再保存，会写入无关文件的采样率，阶次因此算错。这是 T1 漏掉的情形。
+  - 计算结束时偶发永久卡死。后台任务在工作线程里销毁，与正在绘图的主线程互等。
+- 分析页回读除 Fs 外，没有改动任何已有的非派生参数。Fs 的例外见规格 §3，由 T4 处理。
+- 时域回读没有发现产品错误，暂不改。
+- 没有在 Windows 上验证，没有跑全量。
 
 **用例**　上述新文件，加 `test_analysis_view_bridge.py`、`test_analysis_random_operations.py`、`test_time_view_random_operations.py`、`test_view_interaction_roundtrip.py`。
 **护栏**　[测试路由](../../../scripts/test_gate_routes.json)补新文件，跑 `tests/test_test_gate_selection.py`。
@@ -114,6 +125,7 @@
 
 - [ ] 核对 T2b 的记录。非派生参数的改动必须先降为 0，再开始删除回读。
 - [ ] 派生值 `signal`、`nfft_preview`、`nfft_effective` 不再随参数保存。`_order_mixin.py`、`_fft_time_mixin.py`、`fft_time_coordinator.py` 和 `heatmap_targets.py` 目前有读取，先让它们改从窗格来源和有效参数取值。旧工程里的值读入后忽略。
+- [ ] 阶次和时频的手动 Fs、换来源后的 Fs 目前只靠回读进入 View。先让它们在编辑时写入，再删回读，并把 `capture_params_to_state` 对 Fs 的例外一起去掉。
 - [ ] View 创建时就写入完整默认参数，不再等第一次回读补齐。728 次回读属于这一类。
 - [ ] 按调用点逐个去掉参数回读，顺序为：切页与切 View → 保存 → 计算 → 分屏、对比、复制、删除。每处一个提交，棘轮同步下调。
 - [ ] 尚未提交的编辑仍由[现有入口](../../../mf4_analyzer/ui/main_window/_analysis_mixin.py#L1742)中的提交步骤先写入 View，不能随回读一起删掉。

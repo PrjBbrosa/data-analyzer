@@ -210,6 +210,20 @@ spec 再改测试，并在提交里写清为什么。
   **0 ms 计时器只能合并计算，不能决定位置**，否则每个缩放步先画旧位置再跳。需要重新选位的内容
   留到 `ui_kit/resize_session.ResizeSession.finished` 结算一次。真机对比用
   `scripts/probe_overlay_sync.py`。
+- **多文件随机操作** `tests/ui/test_multisource_operations.py`：五个分区各 40 个种子（默认 4 个，
+  其余 `slow`），每步核对没被操作的 View 的数据、控件、图面和保存内容。判据是
+  `docs/analyzer/specs/2026-12-22-stability-consolidation-spec.md` §5 的表。红了先判断是产品错误
+  还是判据错误，产品错误修代码，不放宽判据；新操作或新 View 字段先补进那张表。
+- **控件回读只许减少** `tests/ui/test_analysis_view_capture_gate.py` +
+  `tests/ui/test_time_view_capture_gate.py`：冻结“从控件读回、覆盖已保存 View”的调用点。
+  分析页回读若改动已有的非派生参数，`capture_params_to_state` 会记 warning（只有 Fs 变化记 info）。
+  用户编辑要在发生时写入 View，别靠回读补。
+- **宽泛异常捕获棘轮** `tests/test_broad_except_ratchet.py`：按文件冻结 `except Exception` /
+  `BaseException` / 裸 `except` 的数量和其中直接 `pass` 的数量，只许减少，删掉一处要同步下调基线。
+- **后台 worker 不在工作线程里销毁** `tests/ui/test_analysis_jobs.py` 的
+  `test_worker_is_destroyed_on_the_service_thread`：不用 `moveToThread` + `thread.finished ->
+  worker.deleteLater`，否则析构持有 Qt 信号锁等 GIL，会和正在绘图的主线程互等而卡死。见
+  `docs/lessons-learned/qobject-destroyed-on-worker-thread-deadlock.md`。
 - **`.connect(lambda` 棘轮** `tests/ui/test_no_lambda_signal_connections.py`：AST 冻结
   `ui/` + `acquisition_ui/` 的 lambda 信号连接数，只许缩小（`window.py` 2026-12 为 27，具体额度以测试文件为准）。
   新连接改 bound method / `functools.partial`，不要把 `self` 关进 lambda。

@@ -286,6 +286,18 @@ compatibility, and applicable acceptance gates still govern the result.
   their position. Choose new slots once, on `ResizeSession.finished`. Guarded by
   `tests/ui/test_pinned_cursor_geometry.py` and
   `tests/ui_kit/test_resize_session.py`.
+- Keep the shrink-only ratchets current: `tests/test_broad_except_ratchet.py`
+  (broad handlers per file), and `tests/ui/test_analysis_view_capture_gate.py`
+  with `tests/ui/test_time_view_capture_gate.py` (call sites that read controls
+  back over a saved View). Removing a site must lower the baseline too.
+- Changes to file, focus, page, save or reopen handling run
+  `tests/ui/test_multisource_operations.py`. Its rules are the table in section 5
+  of `docs/analyzer/specs/2026-12-22-stability-consolidation-spec.md`. Fix product
+  errors instead of relaxing a rule; add new operations and View fields to the
+  table first.
+- Do not destroy a Python `QObject` on a worker thread
+  (`moveToThread` plus `thread.finished -> worker.deleteLater`): it can deadlock
+  with a painting main thread. Guarded by `tests/ui/test_analysis_jobs.py`.
 - Renderer parity proves two paths do not diverge; it does not prove a shared
   implementation is absolutely correct. Pair parity with owner-level unit tests
   and, for visual/output changes, deterministic real-render or artifact diffs.

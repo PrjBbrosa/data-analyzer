@@ -8,6 +8,7 @@ a contextual provides it; older duck-typed contextuals still expose only
 from __future__ import annotations
 
 import copy
+import logging
 
 from dataclasses import replace
 
@@ -16,6 +17,11 @@ from .view_overlay_state import (
     normalize_cursor_placement,
     normalize_remarks,
 )
+
+logger = logging.getLogger(__name__)
+
+# Facts re-read from the pane source or the last computation, not requests.
+DERIVED_PARAMS = frozenset({"signal", "nfft_preview", "nfft_effective"})
 
 
 def _copy_preset_baseline(value):
@@ -57,8 +63,36 @@ def requested_params_from_context(ctx, state) -> dict:
     return params
 
 
-def capture_params_to_state(ctx, state) -> None:
-    state.params = requested_params_from_context(ctx, state)
+def _captured_changes(before, after) -> list[str]:
+    """Saved request keys that this capture would change or drop."""
+    derived = set(DERIVED_PARAMS)
+    if before.get("db_reference_mode") == after.get("db_reference_mode") == "auto":
+        derived.add("db_reference")
+    missing = object()
+    return sorted(
+        key for key, value in before.items()
+        if key not in derived and after.get(key, missing) != value
+    )
+
+
+def capture_params_to_state(ctx, state, *, section="", user_edit=False) -> None:
+    """Copy the controls onto the View.
+
+    User edits reach the View when they happen, so any other capture should
+    find it already up to date. A difference means a projection is about to
+    overwrite saved parameters. Fs is the exception: a manual rate, or the
+    rate of a newly picked source, still arrives here, so it is only noted.
+    """
+    params = requested_params_from_context(ctx, state)
+    changed = [] if user_edit else _captured_changes(state.params or {}, params)
+    if changed:
+        only_fs = changed == ["fs"]
+        logger.log(
+            logging.INFO if only_fs else logging.WARNING,
+            "Capture changed saved analysis parameters: section=%s keys=%s",
+            section, ",".join(changed), stack_info=not only_fs,
+        )
+    state.params = params
     state.preset_baseline = _copy_preset_baseline(_read_preset_baseline(ctx))
 
 
