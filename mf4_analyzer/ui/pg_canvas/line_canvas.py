@@ -87,6 +87,8 @@ from .quality import (
     _BACKSTOP_FIRST_AA_MS,
     _BACKSTOP_STEADY_AA_MS,
     _BACKSTOP_STEADY_EMA_ALPHA,
+    analysis_in_live_resize,
+    analysis_resize_quality,
     install_frame_paint_timer,
     retained_aa_is_cheap,
 )
@@ -1580,6 +1582,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         if self._discrete_quality_hold is not None:
             self._discrete_quality_deferred = not self._aa_on
             return
+        if analysis_in_live_resize(self):
+            self.schedule_idle_quality()
+            return
         revealing = self._section_reveal_waiting
         if revealing:
             if (self._section_reveal_painted_generation != self._section_reveal_generation
@@ -2698,11 +2703,14 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
 
     def resizeEvent(self, event):
         self._cancel_presentation_paint_ack()
-        super().resizeEvent(event)
-        if self._remarks:
-            self.schedule_idle_quality()
-        self._position_collapse_ctrl()
-        self._refresh_bottom_x_ticks()
+        with analysis_resize_quality(
+            self, event, populated=bool(self._amp_curves or self._time_curves),
+            held=self._discrete_quality_hold is not None or self._section_reveal_waiting,
+            remarks=self._remarks,
+        ):
+            super().resizeEvent(event)
+            self._position_collapse_ctrl()
+            self._refresh_bottom_x_ticks()
 
     def hideEvent(self, event):
         self._curve_hover.cancel()
@@ -4263,6 +4271,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             return
         self._spectrum_refresh_busy = True
         try:
+            # A queued ViewBox width change may land after resizeEvent.
+            # Remember the quiet window before disable stops both timers.
+            idle_pending = self._aa_idle_timer.isActive()
             y_changed = False
             if curves_changed:
                 if schedule_quality:
@@ -4289,7 +4300,8 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 if not curves_changed:
                     self.disable_interactive_quality()
                 if (
-                    self._idle_activity.is_busy()
+                    idle_pending
+                    or self._idle_activity.is_busy()
                     or self._spectrum_refresh_interactive
                 ):
                     self.schedule_idle_quality()

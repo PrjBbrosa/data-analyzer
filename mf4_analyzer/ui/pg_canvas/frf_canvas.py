@@ -48,6 +48,8 @@ from .quality import (
     _BACKSTOP_FIRST_AA_MS,
     _BACKSTOP_STEADY_AA_MS,
     _BACKSTOP_STEADY_EMA_ALPHA,
+    analysis_in_live_resize,
+    analysis_resize_quality,
     install_frame_paint_timer,
     retained_aa_is_cheap,
 )
@@ -961,6 +963,9 @@ class PgFrfCanvas(QWidget):
             return
         if self._discrete_quality_hold is not None:
             self._discrete_quality_deferred = not self._aa_on
+            return
+        if analysis_in_live_resize(self):
+            self.schedule_idle_quality()
             return
         if self._aa_on:
             if self._remarks and not QApplication.mouseButtons():
@@ -3363,10 +3368,12 @@ class PgFrfCanvas(QWidget):
 
     def resizeEvent(self, event):
         self._cancel_presentation_paint_ack()
-        super().resizeEvent(event)
-        if self._remarks:
-            self.schedule_idle_quality()
-        self._plot_host.schedule_alignment()
+        with analysis_resize_quality(
+            self, event, populated=self._has_drawn_bins(),
+            held=self._discrete_quality_hold is not None, remarks=self._remarks,
+        ):
+            super().resizeEvent(event)
+            self._plot_host.schedule_alignment()
 
 
 __all__ = ["PgFrfCanvas"]

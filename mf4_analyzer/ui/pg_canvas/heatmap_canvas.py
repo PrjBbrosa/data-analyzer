@@ -109,11 +109,14 @@ from mf4_analyzer.ui.pg_canvas.remarks import (
 )
 from mf4_analyzer.ui.pg_canvas.overlay_intent import AnalysisRemarkStore
 from mf4_analyzer.ui.ultraview_capture_facts import (
+    analysis_idle_timer_is_busy,
     build_capture_facts,
     iter_axes_rubberband_items,
     widget_visible_and_sized,
 )
-from mf4_analyzer.ui.pg_canvas.quality import install_frame_paint_timer
+from mf4_analyzer.ui.pg_canvas.quality import (
+    analysis_resize_quality, install_frame_paint_timer,
+)
 from mf4_analyzer.ui.pg_canvas.viewbox import (
     _ModifierWheelViewBox,
     _WheelDeltaGraphicsLayoutWidget,
@@ -388,6 +391,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
     # Emitted after labels/ticks/title/colorbar changes that can resize the
     # pyqtgraph layout. Analysis split pages coalesce this and align panes.
     layout_geometry_changed = pyqtSignal()
+    # Wake pending UltraView captures even when settling didn't change layout.
+    quality_status_changed = pyqtSignal(object)
     # A presentation transition may retire its cover only after this canvas'
     # GraphicsView has naturally painted the requested final content.
     # layout_geometry_changed / levels_changed are not ready.
@@ -1101,7 +1106,10 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         return self._slice.schedule_idle_quality()
 
     def try_enable_idle_quality(self) -> None:
-        return self._slice.try_enable_idle_quality()
+        self._slice.try_enable_idle_quality()
+        if (self._slice._slice_canvas_alive() and self._slice_curve is not None
+                and not self.section_quality_pending()):
+            self.quality_status_changed.emit(self._slice.slice_quality_status())
 
     def section_quality_pending(self) -> bool:
         """Whether this canvas still has a deferred or scheduled AA decision."""
@@ -1453,12 +1461,10 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         return self.has_result()
 
     def capture_quality_settled(self) -> bool:
-        # Heatmap has no quality_status traffic light; missing is explicit.
-        return True
+        return not self.section_quality_pending()
 
     def capture_interaction_idle(self) -> bool:
-        # Coordinator historically did not probe ``_slice_aa_idle_timer``.
-        return True
+        return not analysis_idle_timer_is_busy(self._slice_aa_idle_timer)
 
     def capture_cursor_facts(self):
         return False, None
@@ -2191,14 +2197,15 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
 
     def resizeEvent(self, event):
         self._cancel_presentation_paint_ack()
-        super().resizeEvent(event)
-        # Slice re-alignment on resize is owned by the AnalysisSectionPage
-        # layout sync (single → reset_split_layout_alignment; split →
-        # apply_split_layout_alignment), so only reposition the overlays here
-        # to avoid transiently fighting the shared split reserve.
-        self._position_slice_panel()
-        self._position_collapse_ctrl()
-        self._refresh_bottom_x_ticks()
+        with analysis_resize_quality(
+            self, event, populated=self._has_result and self._slice_curve is not None,
+            held=self._slice._slice_discrete_quality_hold is not None,
+        ):
+            super().resizeEvent(event)
+            # AnalysisSectionPage owns slice alignment and shared split reserve.
+            self._position_slice_panel()
+            self._position_collapse_ctrl()
+            self._refresh_bottom_x_ticks()
 
     def changeEvent(self, event):
         super().changeEvent(event)

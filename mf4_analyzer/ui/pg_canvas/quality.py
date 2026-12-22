@@ -10,6 +10,8 @@ from time import perf_counter
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QApplication, QGraphicsItem
 
+from mf4_analyzer.ui_kit import native_window
+
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
 
@@ -244,6 +246,26 @@ def install_frame_paint_timer(canvas) -> bool:
     except Exception:
         return False
     return True
+
+
+@contextmanager
+def analysis_resize_quality(canvas, event, *, populated, held, remarks=False):
+    """Bracket a visible resize without taking ownership of a page reveal."""
+    changed = (canvas.isVisible() and event.oldSize().isValid()
+               and event.size() != event.oldSize() and not held)
+    interactive = changed and populated
+    if interactive:
+        canvas.disable_interactive_quality()
+    try:
+        yield
+    finally:
+        if interactive or (changed and remarks):
+            canvas.schedule_idle_quality()
+
+
+def analysis_in_live_resize(canvas):
+    """A Windows border can still be held after the last size event."""
+    return _WINDOWS and native_window.in_live_resize(canvas)
 
 
 def retained_aa_is_cheap(latch, key) -> bool:

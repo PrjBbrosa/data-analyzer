@@ -56,6 +56,7 @@ from mf4_analyzer.ui.pg_canvas.quality import (
     _BACKSTOP_FIRST_AA_MS,
     _BACKSTOP_STEADY_AA_MS,
     _BACKSTOP_STEADY_EMA_ALPHA,
+    analysis_in_live_resize,
 )
 from mf4_analyzer.ui.pg_canvas.quality_backstop import AaFrameLatch
 
@@ -186,7 +187,7 @@ class _SliceStrip(_CanvasBackref):
         self._slice_discrete_quality_hold = None
         self._slice_discrete_quality_deferred = False
         self._slice_discrete_aa_timer.timeout.connect(
-            self.try_enable_idle_quality)
+            canvas.try_enable_idle_quality)
         self._slice_backstop_timer = QTimer(canvas)
         self._slice_backstop_timer.setSingleShot(True)
         self._slice_backstop_timer.setInterval(0)
@@ -396,7 +397,7 @@ class _SliceStrip(_CanvasBackref):
             logger.warning(
                 "slice idle-quality mouse query failed", exc_info=True)
             buttons_down = False
-        if buttons_down:
+        if buttons_down or analysis_in_live_resize(self._c):
             self._stop_slice_timer(self._slice_discrete_aa_timer)
             self._slice_discrete_settle_pending = False
             self.schedule_idle_quality()

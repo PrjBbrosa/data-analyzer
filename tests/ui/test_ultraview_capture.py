@@ -413,6 +413,12 @@ class _FakeStack:
         self._mode = mode
         self._split = False
         self._secondary = None
+        self.history_states = []
+
+    def _card_for_canvas(self, canvas):
+        return SimpleNamespace(
+            toolbar=SimpleNamespace(settle_view_history=self.history_states.append)
+        )
 
     def cursor_pill_snapshot(self):
         return None
@@ -669,6 +675,7 @@ def test_time_switch_captures_old_binding_before_deferred_render(qapp):
     _flush()
 
     assert host.defer_flags == [True]
+    assert stack.history_states == [state_b]
     record_a = coord.store.get(ref_a)
     assert record_a is not None
     assert record_a.image is not None
@@ -780,6 +787,7 @@ def test_replot_same_view_does_not_publish_under_another_ref(qapp):
 
     assert coord.store.get(ref_b) is None
     assert coord.bound_ref_for(canvas) == ref_a
+    assert stack.history_states == [state_a]
     assert canvas.grab_calls == grabs_after_seed
     canvas.deleteLater()
     coord.clear()
