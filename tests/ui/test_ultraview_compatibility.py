@@ -337,6 +337,7 @@ FROZEN_COORDINATOR_PUBLIC_METHODS = (
     "refresh_page",
     "presentation_revision_for",
     "bump_presentation_revision",
+    "invalidate_view_previews",
     "copy_board_to_clipboard",
     "copy_card_to_clipboard",
     "choose_and_export_png",
@@ -346,6 +347,11 @@ FROZEN_COORDINATOR_PUBLIC_METHODS = (
     "reset_project_state",
     "clear",
     "schedule_idle_capture",
+    "tab_clicked",
+    "section_changing",
+    "cancel_navigation",
+    "navigate_to_view",
+    "finish_navigation",
 )
 
 FROZEN_PAGE_LIFECYCLE_METHODS = (
@@ -862,7 +868,7 @@ def test_interaction_facts_keys_are_frozen():
 def test_coordinator_public_methods_are_frozen():
     names = _coordinator_public_methods()
     assert names == FROZEN_COORDINATOR_PUBLIC_METHODS
-    assert len(names) == 40
+    assert len(names) == 46
     for required in ("shutdown", "reset_project_state", "clear"):
         assert required in names
 

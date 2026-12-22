@@ -1871,6 +1871,11 @@ class TestTimeDomainCanvasPGAnnotations:
 
         canvas = _pg_canvas(qapp)
         canvas.plot_channels(_five_channel_rows()[:1], mode="subplot")
+        # The curve under the pointer would win over the stubbed point.
+        monkeypatch.setattr(
+            "mf4_analyzer.ui.pg_canvas.hover_sampling.pick_sample",
+            lambda *_a, **_k: None,
+        )
         monkeypatch.setattr(
             canvas._annotations,
             "_nearest_data_point",
@@ -1895,6 +1900,11 @@ class TestTimeDomainCanvasPGAnnotations:
 
         canvas = _pg_canvas(qapp)
         canvas.plot_channels(_five_channel_rows()[:1], mode="subplot")
+        # The curve under the pointer would win over the stubbed point.
+        monkeypatch.setattr(
+            "mf4_analyzer.ui.pg_canvas.hover_sampling.pick_sample",
+            lambda *_a, **_k: None,
+        )
         monkeypatch.setattr(
             canvas._annotations,
             "_nearest_data_point",
@@ -5019,6 +5029,8 @@ class TestTimeDomainCanvasPGCursorInteraction:
         from PyQt5.QtTest import QTest
 
         canvas = _pg_canvas(qapp)
+        # Rows keep a minimum height; the third one must be on screen.
+        canvas.resize(canvas.width(), 900)
         canvas.plot_channels(_five_channel_rows()[:3], mode="subplot")
         QCoreApplication.processEvents()
         canvas.set_cursor_visible(True)
