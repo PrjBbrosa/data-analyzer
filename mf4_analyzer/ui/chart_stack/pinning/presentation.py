@@ -873,7 +873,7 @@ class PinPanelProjector(QObject):
             for record_id, rect in state.auto_panel_rects.items()
             if record_id in active_ids
         }
-        same_safe = state.auto_panel_safe_rect == safe
+        previous_safe = state.auto_panel_safe_rect
 
         def place(*, preserve):
             occupied = self._panel_obstacles(key, canvas, candidates)
@@ -881,8 +881,15 @@ class PinPanelProjector(QObject):
             missing = []
             for intent, pill in candidates:
                 stored = state.auto_panel_rects.get(intent.record_id)
-                if stored is not None:
-                    stored = QRect(stored.topLeft(), pill.size())
+                if preserve and stored is not None:
+                    # Keep the pane-local slot across border drags. Re-reading
+                    # the axis label here can mix two different viewport sizes.
+                    offset = stored.topLeft() - previous_safe.topLeft()
+                    stored = QRect(safe.topLeft() + offset, pill.size())
+                    if stored.right() > safe.right():
+                        stored.moveRight(safe.right())
+                    if stored.bottom() > safe.bottom():
+                        stored.moveBottom(safe.bottom())
                 if (
                     preserve
                     and stored is not None
@@ -911,7 +918,7 @@ class PinPanelProjector(QObject):
                 occupied.append(self._padded_rect(chosen))
             return placed, missing
 
-        placed, missing = place(preserve=same_safe)
+        placed, missing = place(preserve=previous_safe is not None)
         if missing and len(candidates) > 1:
             placed, missing = place(preserve=False)
         held = self._reveal_held(state)
@@ -1522,7 +1529,7 @@ class PinPanelProjector(QObject):
                 intent = _intent_in(collection, record_id)
                 if not on_screen or intent is None or intent.panel_expanded is not True:
                     continue
-                ports.sync_pill_safe_rect(pill, card)
+                safe_changed = ports.sync_pill_safe_rect(pill, card)
                 if getattr(pill, "_host_pending", False):
                     if getattr(pill, "_visibility_requested", False):
                         pill._set_space_hidden(True)
@@ -1534,6 +1541,10 @@ class PinPanelProjector(QObject):
                     continue
                 if pill.width() > safe.width() or pill.height() > safe.height():
                     pill._set_space_hidden(True)
+                    continue
+                if safe_changed and pill.is_user_placed():
+                    # A native resize can paint before the queued typeset pass.
+                    self.apply_anchor(pill, collection, pill_record_id=record_id)
                     continue
                 clamp = getattr(pill, "_clamp_to_safe_rect", None)
                 if callable(clamp):

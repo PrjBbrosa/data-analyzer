@@ -407,6 +407,7 @@ lesson by default.
 | [拖动往返要核对起点坐标和实际内容位置](qt-drag-roundtrip-geometry.md) | 排查分隔条、分屏滚动或边框缩放后的位置漂移。 | See lesson |
 | [Windows 边框拖动结束后要等最终几何再结算](windows-resize-escape-final-geometry.md) | 修改 Windows 缩放结束信号、冻结解除或画布结算时。 | See lesson |
 | [分带裁剪要使用控件内的设备像素](tiled-stroke-device-coordinates.md) | 将缓存位图的分带描边用于嵌套视口、无缓存曲线或不同 DPR。 | See lesson |
+| [主窗缩放时检查固定面板的首帧和中途位移](pinned-panel-resize-first-paint.md) | 修改固定游标面板定位、可用区域或异步重排，或排查主窗边框拖动时的面板抖动。 | See lesson |
 
 ## Selection Rules
 

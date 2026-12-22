@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PyQt5.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSettings, Qt
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSettings, Qt
 from PyQt5.QtGui import QColor, QFont, QFontMetrics, QImage, QMouseEvent, QPainter
 from PyQt5.QtWidgets import QApplication, QPushButton, QScrollArea, QWidget
 
@@ -1203,6 +1203,79 @@ def _image_key(pix):
     bits = img.bits()
     bits.setsize(img.byteCount())
     return (img.width(), img.height(), hashlib.md5(bytes(bits)).hexdigest())
+
+
+class _PinGeometryTrace(QObject):
+    def __init__(self):
+        super().__init__()
+        self.observed = []
+
+    def eventFilter(self, widget, event):
+        if event.type() in (QEvent.Move, QEvent.Paint):
+            self.observed.append((event.type(), widget.pos()))
+        return False
+
+
+def test_border_resize_keeps_fitting_pin_cards_in_place(
+    qapp, qtbot, production_style,
+):
+    cs = _make_stack(qtbot, qapp)
+    canvas = cs.canvas_time
+    _plot_time(canvas)
+    _wait_host(qtbot, canvas)
+    _pin(cs, canvas, [0.32, 0.65], expand=True)
+    controller = cs._pinned_cursors
+    controller.flush_layout()
+    pills = controller.pills_for(canvas)
+    initial = [p.geometry() for p in pills]
+    assert len(initial) == 2 and not initial[0].intersects(initial[1])
+    trace = _PinGeometryTrace()
+    for pill in pills:
+        pill.installEventFilter(trace)
+    for width, height in ((1100, 580), (1100, 640), (1040, 640), (1100, 640)):
+        cs.resize(width, height)
+        qapp.processEvents()
+        controller.flush_layout()
+        assert all(p.isVisible() and p.safe_rect().contains(r)
+                   for p, r in zip(pills, initial))
+        assert [p.geometry() for p in pills] == initial
+        # A trip to the live cursor's corner and back also dirties both areas.
+        assert not any(kind == QEvent.Move for kind, _ in trace.observed)
+
+
+def test_manual_pin_uses_new_anchor_on_first_resize_paint(
+    qapp, qtbot, production_style,
+):
+    from dataclasses import replace
+    from mf4_analyzer.ui.pinned_cursor_state import PinnedCursorAnchor
+
+    cs = _make_stack(qtbot, qapp)
+    canvas = cs.canvas_time
+    _plot_time(canvas)
+    _wait_host(qtbot, canvas)
+    collection = _collection("time", [0.35])
+    anchor = PinnedCursorAnchor(h_edge="right", v_edge="bottom", nx=.85, ny=.8)
+    pin = replace(collection.records[0], anchor=anchor, panel_expanded=True)
+    cs.set_pinned_cursors_for_canvas(canvas, replace(collection, records=(pin,)))
+    qapp.processEvents()
+    controller = cs._pinned_cursors
+    controller.flush_layout()
+    pill, = controller.pills_for(canvas)
+    assert pill.isVisible() and pill.is_user_placed()
+    trace = _PinGeometryTrace()
+    pill.installEventFilter(trace)
+    observed = trace.observed
+    for width, height in ((1100, 590), (1040, 590), (1100, 640)):
+        observed.clear()
+        cs.resize(width, height)
+        qapp.processEvents()
+        controller.flush_layout()
+        pill.repaint()
+        expected = QPoint(*controller._projector._pos_from_anchor(
+            anchor, pill, pill.safe_rect(),
+        ))
+        assert any(kind == QEvent.Paint for kind, _pos in observed)
+        assert all(pos == expected for _kind, pos in observed), observed
 
 
 def test_resize_burst_coalesces_qtextdocument_reflow(

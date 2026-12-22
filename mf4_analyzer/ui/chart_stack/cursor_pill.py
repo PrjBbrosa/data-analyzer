@@ -1568,6 +1568,11 @@ class CursorPill(QFrame):
         self._settle_position(preserved_right, preserved_top, safe)
 
     def _settle_position(self, preserved_right, preserved_top, safe):
+        if self._pin_role == "pinned":
+            # PinPanelProjector owns both saved anchors and automatic slots.
+            # Typesetting must not send a pin through the live top-right slot.
+            self._clamp_to_safe_rect()
+            return
         if preserved_right is not None:
             self.move_preserving_right_edge(
                 preserved_right, preserved_top or safe.top()
