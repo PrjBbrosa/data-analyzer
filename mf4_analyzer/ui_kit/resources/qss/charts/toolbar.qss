@@ -33,6 +33,9 @@ QWidget#chartToolbar {
     spacing: 1px;
     padding: 1px;
 }
+QToolBar#chartToolbar[toolbarDensity="normal"] {
+    spacing: 4px;
+}
 QLabel#timeAxisProvenanceChip {
     padding: 2px 8px;
     border-radius: 9px;

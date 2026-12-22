@@ -4,7 +4,7 @@ from functools import partial
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence
 from PyQt5.QtWidgets import (
-    QAction, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMessageBox,
+    QAction, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
@@ -295,8 +295,6 @@ class _ChartCard(QWidget):
             if isinstance(btn, QToolButton):
                 self._nav_buttons.append(btn)
                 btn.setFixedSize(QSize(32, 32))
-        if self.toolbar.layout() is not None:
-            self.toolbar.layout().setSpacing(8)
         self._toolbar_compact = None
         _strip_subplots_action(self.toolbar)
         self._remove_toolbar_loc_label()
@@ -692,7 +690,8 @@ class _ChartCard(QWidget):
     def eventFilter(self, obj, event):
         etype = event.type()
         host = getattr(self, "_toolbar_host", None)
-        if obj in (self.toolbar, host) and etype == QEvent.Resize:
+        # A toolbar in the page header appears after its card's own Show.
+        if obj in (self.toolbar, host) and etype in (QEvent.Resize, QEvent.Show):
             self._sync_responsive_toolbar()
         if etype == QEvent.MouseButtonPress:
             self.set_hint_rotation_paused(True)
@@ -760,6 +759,16 @@ class _ChartCard(QWidget):
         if compact == self._toolbar_compact:
             return
         self._toolbar_compact = compact
+        # The stylesheet owns the gap: a value set on the layout is lost the
+        # next time the toolbar is polished, e.g. by a theme switch.
+        self.toolbar.setProperty(
+            "toolbarDensity", "compact" if compact else "normal"
+        )
+        style = self.toolbar.style()
+        style.unpolish(self.toolbar)
+        style.polish(self.toolbar)
+        # QToolBar rereads its item spacing only on this event.
+        QApplication.sendEvent(self.toolbar, QEvent(QEvent.StyleChange))
         self.toolbar.updateGeometry()
         host = getattr(self, "_toolbar_host", None)
         if host is not None:
@@ -1407,8 +1416,6 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
             viewport.setAccessibleName("时域绘图区")
             viewport.setAcceptDrops(True)
         canvas.setAcceptDrops(True)
-        if self.toolbar.layout() is not None:
-            self.toolbar.layout().setSpacing(4)
         zoom_act = _find_action(self.toolbar, 'zoom')
         self._install_compact_annotation_control_after(zoom_act)
         annotation_act = self._toolbar_action_for_widget(self._annotation_btn)
@@ -1582,9 +1589,6 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         if compact == self._time_toolbar_compact:
             return
         self._time_toolbar_compact = compact
-        layout = self.toolbar.layout()
-        if layout is not None:
-            layout.setSpacing(1 if compact else 4)
         for button, full, _short in labels:
             button.setText(full)
             button.setProperty(
