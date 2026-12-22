@@ -1,0 +1,1051 @@
+{
+  "schema_version": 7,
+  "active_file": "f2",
+  "current_mode": "time",
+  "files": [
+    {
+      "fid": "f0",
+      "path_abs": "/private/tmp/tracelab-samples/left.csv",
+      "path_rel": "left.csv",
+      "fs": 1000.0,
+      "time_source": "column",
+      "time_axis_provenance": null,
+      "dbc_refs": [],
+      "channel_order": [
+        "speed",
+        "torque",
+        "rpm",
+        "scaled_speed"
+      ],
+      "channel_edits": [
+        {
+          "op": "derive",
+          "name": "scaled_speed",
+          "unit": "",
+          "kind": "single",
+          "fn": "scale",
+          "src": "speed",
+          "param": 2.5
+        }
+      ],
+      "sampling_policy": "legacy",
+      "physical_keys": [],
+      "alignment_intents": [],
+      "suspended_channels": []
+    },
+    {
+      "fid": "f1",
+      "path_abs": "/private/tmp/tracelab-samples/right.csv",
+      "path_rel": "right.csv",
+      "fs": 2000.0,
+      "time_source": "column",
+      "time_axis_provenance": null,
+      "dbc_refs": [],
+      "channel_order": [
+        "speed",
+        "torque",
+        "rpm"
+      ],
+      "sampling_policy": "legacy",
+      "physical_keys": [],
+      "alignment_intents": [],
+      "suspended_channels": []
+    },
+    {
+      "fid": "f2",
+      "path_abs": "/private/tmp/tracelab-samples/multi.mf4",
+      "path_rel": "multi.mf4",
+      "fs": 0.0,
+      "time_source": "native",
+      "time_axis_provenance": null,
+      "dbc_refs": [],
+      "channel_order": [
+        "fast",
+        "slow",
+        "sum"
+      ],
+      "channel_edits": [
+        {
+          "op": "derive",
+          "name": "sum",
+          "unit": "Nm",
+          "kind": "dual",
+          "fn": "add",
+          "a": "fast",
+          "b": "slow",
+          "representation": "physical",
+          "source_revision": "01375d2586b8b619eecb0c0ff5d7298c58b9f25805d2338b0ccec821a932a991",
+          "cross_clock": {
+            "version": 1,
+            "grid": "fastest",
+            "methods": [
+              "linear",
+              "zoh"
+            ],
+            "input_axes": [
+              "g0:c0",
+              "g1:c0"
+            ]
+          }
+        }
+      ],
+      "sampling_policy": "native",
+      "physical_keys": [
+        {
+          "token": "phys:6ed36f57774adedba95c6da5",
+          "group": 0,
+          "index": 1,
+          "parent": [],
+          "coordinates": []
+        },
+        {
+          "token": "phys:7b70bffc198886b86c26686d",
+          "group": 1,
+          "index": 1,
+          "parent": [],
+          "coordinates": []
+        }
+      ],
+      "alignment_intents": [],
+      "suspended_channels": []
+    }
+  ],
+  "views": [
+    {
+      "name": "View 1",
+      "tab_color": "#2d7ff9",
+      "attached_file_ids": [
+        "f0",
+        "f1",
+        "f2"
+      ],
+      "checked": [
+        [
+          "f0",
+          "speed"
+        ],
+        [
+          "f0",
+          "scaled_speed"
+        ],
+        [
+          "f2",
+          "slow"
+        ],
+        [
+          "f2",
+          "sum"
+        ]
+      ],
+      "hidden_channels": [],
+      "colors": {
+        "[\"f0\",\"speed\"]": "#112233"
+      },
+      "plot_mode": "subplot",
+      "cursor_mode": "dual",
+      "xlim": [
+        0.1,
+        0.6
+      ],
+      "ylims": {
+        "[\"f1\",\"[right] speed\"]": [
+          -2.2459722713508614,
+          2.2459722713508614
+        ],
+        "[\"f1\",\"[right] torque\"]": [
+          -1.1229861356754307,
+          1.1229861356754307
+        ],
+        "[\"f0\",\"[left] speed\"]": [
+          -1.1785247755364758,
+          1.1785247755364758
+        ],
+        "[\"f0\",\"[left] scaled_speed\"]": [
+          -2.94631193884119,
+          2.94631193884119
+        ],
+        "[\"f2\",\"[multi] slow\"]": [
+          -1.180854601665562,
+          1.180854601665562
+        ],
+        "[\"f2\",\"[multi] sum\"]": [
+          -2.361709203331124,
+          2.361709203331124
+        ]
+      },
+      "overlay_primary": null,
+      "axis_opts": {
+        "range_filter": {
+          "enabled": false,
+          "start": 0.1,
+          "end": 0.6
+        },
+        "x_axis": {
+          "mode": "time",
+          "resolver": null,
+          "fid": null,
+          "channel": null,
+          "label": ""
+        },
+        "tick_density": {
+          "x": 20,
+          "y": 15
+        }
+      },
+      "view_id": "69f09c58-87b1-4a97-9c3f-0adbef4cd5b2",
+      "remarks": [
+        {
+          "source": [
+            "f0",
+            "speed"
+          ],
+          "x": 0.25,
+          "y": -0.0,
+          "label_dx": 0.030000000000000027,
+          "label_dy": 0.18856396408583614
+        }
+      ],
+      "cursor_placement": {
+        "ax": 0.2,
+        "bx": 0.4
+      },
+      "curve_bindings": [],
+      "hidden_curve_binding_ids": [],
+      "time_filter": {
+        "enabled": false,
+        "spec": {
+          "kind": "low",
+          "order": 4,
+          "cutoff": 100.0,
+          "cutoff_lo": 100.0,
+          "cutoff_hi": 2000.0
+        },
+        "show_original": true,
+        "show_filtered": true
+      },
+      "chart_appearance": {
+        "x_scale": "linear",
+        "axes": {},
+        "companion_colors": {}
+      },
+      "pinned_cursors": {
+        "payload_version": 1,
+        "scope_id": "d2feb249-4fdb-4650-b538-650705dca8ac",
+        "next_ordinal": 2,
+        "records": [
+          {
+            "payload_version": 1,
+            "record_id": "5291f7e5-6d91-4c07-80b9-d46374a1c5a4",
+            "ordinal": 1,
+            "mode": "single",
+            "domain": "time",
+            "x_unit": "s",
+            "bindings": [
+              {
+                "fid": "f0",
+                "channel": "speed"
+              }
+            ],
+            "presentation": "full",
+            "anchor": {
+              "h_edge": "right",
+              "v_edge": "top",
+              "nx": 1.0,
+              "ny": 0.0
+            },
+            "x": 0.3
+          }
+        ]
+      }
+    },
+    {
+      "name": "右侧",
+      "tab_color": "#e8590c",
+      "attached_file_ids": [
+        "f0",
+        "f1",
+        "f2"
+      ],
+      "checked": [
+        [
+          "f1",
+          "speed"
+        ],
+        [
+          "f1",
+          "torque"
+        ]
+      ],
+      "hidden_channels": [],
+      "colors": {},
+      "plot_mode": "subplot",
+      "cursor_mode": "off",
+      "xlim": [
+        0.0,
+        0.9995
+      ],
+      "ylims": {
+        "[\"f1\",\"[right] speed\"]": [
+          -2.2459722713508614,
+          2.2459722713508614
+        ],
+        "[\"f1\",\"[right] torque\"]": [
+          -1.1229861356754307,
+          1.1229861356754307
+        ]
+      },
+      "overlay_primary": null,
+      "axis_opts": {
+        "range_filter": {
+          "enabled": false,
+          "start": 0.0,
+          "end": 0.9995
+        },
+        "x_axis": {
+          "mode": "time",
+          "resolver": null,
+          "fid": null,
+          "channel": null,
+          "label": ""
+        },
+        "tick_density": {
+          "x": 20,
+          "y": 15
+        }
+      },
+      "view_id": "cf213c2d-4a8a-4f87-b474-9ce8566b8915",
+      "remarks": [],
+      "cursor_placement": null,
+      "curve_bindings": [],
+      "hidden_curve_binding_ids": [],
+      "time_filter": {
+        "enabled": false,
+        "spec": {
+          "kind": "low",
+          "order": 4,
+          "cutoff": 100.0,
+          "cutoff_lo": 100.0,
+          "cutoff_hi": 2000.0
+        },
+        "show_original": true,
+        "show_filtered": true
+      },
+      "chart_appearance": {
+        "x_scale": "linear",
+        "axes": {},
+        "companion_colors": {}
+      },
+      "pinned_cursors": {
+        "payload_version": 1,
+        "scope_id": "648eb80a-6668-4ae2-bd62-6303871e4ead",
+        "next_ordinal": 1,
+        "records": []
+      }
+    }
+  ],
+  "view_manager": {
+    "active": 0,
+    "split_pairs": {
+      "0": 1
+    }
+  },
+  "analysis_views": {
+    "fft": {
+      "active": 0,
+      "views": [
+        {
+          "schema": 12,
+          "name": "View 1",
+          "tab_color": "#2d7ff9",
+          "view_id": "be97cba5-5e69-4c0d-b645-aacc909ad951",
+          "attached_file_ids": [
+            "f0",
+            "f1",
+            "f2"
+          ],
+          "panes": [
+            {
+              "sources": [
+                [
+                  "f0",
+                  "speed"
+                ]
+              ],
+              "rpm_source": null,
+              "input_source": null,
+              "output_source": null,
+              "time_range": null,
+              "xlim": [
+                -11.008264462809917,
+                297.22314049586777
+              ],
+              "ylim": [
+                -0.04999996864415293,
+                1.049999417464806
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {},
+              "effective_time_range": null,
+              "cursor_mode": "off",
+              "remarks": [
+                {
+                  "source": [
+                    "f0",
+                    "speed"
+                  ],
+                  "x": 20.0,
+                  "y": 0.9999994453689443,
+                  "label_dx": 59.94,
+                  "label_dy": 0.08799995108285064,
+                  "panel": "amp"
+                }
+              ],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "f3d2034a-d62d-4f5a-93aa-e6f573af78c5",
+                "next_ordinal": 1,
+                "records": []
+              }
+            },
+            {
+              "sources": [
+                [
+                  "f1",
+                  "speed"
+                ]
+              ],
+              "rpm_source": null,
+              "input_source": null,
+              "output_source": null,
+              "time_range": null,
+              "xlim": [
+                -11.008264462809917,
+                297.22314049586777
+              ],
+              "ylim": [
+                -0.09999996104129817,
+                2.0999992515187995
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {},
+              "effective_time_range": null,
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "a60e0be9-0a53-41ac-a31c-e94be77a6fe6",
+                "next_ordinal": 1,
+                "records": []
+              }
+            }
+          ],
+          "params": {
+            "window": "hanning",
+            "nfft": null,
+            "nfft_mode": "auto",
+            "t_win_s": 1.5,
+            "nfft_effective": null,
+            "avg_mode": "单帧",
+            "avg_overlap": 50,
+            "weighting": "None",
+            "overlap": 0.5,
+            "db_reference_mode": "auto",
+            "db_reference": 1.0,
+            "autoscale": true,
+            "x_auto": true,
+            "x_min": 0.0,
+            "x_max": 0.0,
+            "y_auto": true,
+            "y_min": 0.0,
+            "y_max": 0.0,
+            "remark": false,
+            "amp_y": "Linear"
+          },
+          "compare": {
+            "x_linked": true,
+            "levels_locked": true
+          },
+          "preset_baseline": {
+            "version": 1,
+            "kind": "fft",
+            "slot": 4,
+            "display_name": "自定义",
+            "params": {
+              "window": "hanning",
+              "nfft": "自动",
+              "nfft_mode": "auto",
+              "t_win_s": 1.5,
+              "overlap": 50,
+              "avg_mode": "单帧",
+              "avg_overlap": 50,
+              "amp_y": "Linear",
+              "db_reference_mode": "auto",
+              "db_reference": 1.0,
+              "autoscale": true,
+              "x_auto": true,
+              "x_min": 0.0,
+              "x_max": 0.0,
+              "y_auto": true,
+              "y_min": 0.0,
+              "y_max": 0.0,
+              "remark": false
+            }
+          }
+        },
+        {
+          "schema": 12,
+          "name": "对比",
+          "tab_color": "#e8590c",
+          "view_id": "4daed3e0-2fa5-4a32-a222-ba4aefc2c8b7",
+          "attached_file_ids": [
+            "f0",
+            "f1",
+            "f2"
+          ],
+          "panes": [
+            {
+              "sources": [
+                [
+                  "f1",
+                  "torque"
+                ]
+              ],
+              "rpm_source": null,
+              "input_source": null,
+              "output_source": null,
+              "time_range": null,
+              "xlim": null,
+              "ylim": null,
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {},
+              "effective_time_range": null,
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "52e10550-b5c2-4661-84cf-b961cae1cd7e",
+                "next_ordinal": 1,
+                "records": []
+              }
+            }
+          ],
+          "params": {
+            "window": "hanning",
+            "nfft": null,
+            "nfft_mode": "auto",
+            "t_win_s": 1.5,
+            "nfft_effective": null,
+            "avg_mode": "单帧",
+            "avg_overlap": 50,
+            "weighting": "None",
+            "overlap": 0.5,
+            "db_reference_mode": "auto",
+            "db_reference": 1.0,
+            "autoscale": true,
+            "x_auto": true,
+            "x_min": 0.0,
+            "x_max": 0.0,
+            "y_auto": true,
+            "y_min": 0.0,
+            "y_max": 0.0,
+            "remark": false,
+            "amp_y": "Linear"
+          },
+          "compare": {
+            "x_linked": true,
+            "levels_locked": true
+          },
+          "preset_baseline": null
+        }
+      ],
+      "comparisons": {
+        "be97cba5-5e69-4c0d-b645-aacc909ad951": {
+          "peer": "4daed3e0-2fa5-4a32-a222-ba4aefc2c8b7",
+          "axis_linked": true,
+          "levels_locked": false
+        }
+      }
+    },
+    "fft_time": {
+      "active": 0,
+      "views": [
+        {
+          "schema": 12,
+          "name": "View 1",
+          "tab_color": "#2d7ff9",
+          "view_id": "e7832b52-9ece-4d33-938d-2d5729542178",
+          "attached_file_ids": [
+            "f0",
+            "f1",
+            "f2"
+          ],
+          "panes": [
+            {
+              "sources": [
+                [
+                  "f0",
+                  "speed"
+                ]
+              ],
+              "rpm_source": null,
+              "input_source": null,
+              "output_source": null,
+              "time_range": null,
+              "xlim": [
+                0.0,
+                0.9995
+              ],
+              "ylim": [
+                0.0,
+                1000.0
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {},
+              "effective_time_range": null,
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "cb22f2c2-586b-462a-9916-5105d611234f",
+                "next_ordinal": 1,
+                "records": []
+              },
+              "heatmap_color_basis": {
+                "version": 1,
+                "policy_owner": "view_default",
+                "source": [
+                  "f0",
+                  "speed"
+                ],
+                "amplitude_mode": "amplitude_db",
+                "reference": 1.0,
+                "unit": "",
+                "quantity": ""
+              }
+            },
+            {
+              "sources": [
+                [
+                  "f1",
+                  "speed"
+                ]
+              ],
+              "rpm_source": null,
+              "input_source": null,
+              "output_source": null,
+              "time_range": null,
+              "xlim": [
+                0.0,
+                0.9995
+              ],
+              "ylim": [
+                0.0,
+                1000.0
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {},
+              "effective_time_range": null,
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "f800ecf0-2b59-47c0-bab7-44d971ea4e3d",
+                "next_ordinal": 1,
+                "records": []
+              },
+              "heatmap_color_basis": {
+                "version": 1,
+                "policy_owner": "view_default",
+                "source": [
+                  "f1",
+                  "speed"
+                ],
+                "amplitude_mode": "amplitude_db",
+                "reference": 1.0,
+                "unit": "",
+                "quantity": ""
+              }
+            }
+          ],
+          "params": {
+            "fs": 1000.0,
+            "nfft": 512,
+            "nfft_mode": "fixed",
+            "t_win_s": 1.5,
+            "nfft_preview": 512,
+            "nfft_effective": 512,
+            "window": "hanning",
+            "overlap": 0.95,
+            "weighting": "None",
+            "remove_mean": true,
+            "signal": [
+              "f0",
+              "speed"
+            ],
+            "amplitude_mode": "amplitude_db",
+            "db_reference_mode": "auto",
+            "db_reference": 1.0,
+            "freq_auto": true,
+            "freq_min": 0.0,
+            "freq_max": 0.0,
+            "dynamic": "70 dB",
+            "cmap": "tracelab.head-style.v1",
+            "x_auto": true,
+            "x_min": 0.0,
+            "x_max": 0.0,
+            "y_auto": true,
+            "y_min": 0.0,
+            "y_max": 0.0,
+            "z_auto": false,
+            "z_floor": -70.0,
+            "z_ceiling": -20.0
+          },
+          "compare": {
+            "x_linked": true,
+            "levels_locked": true
+          },
+          "preset_baseline": null
+        }
+      ]
+    },
+    "frf": {
+      "active": 0,
+      "views": [
+        {
+          "schema": 12,
+          "name": "View 1",
+          "tab_color": "#2d7ff9",
+          "view_id": "40429074-ee9c-4ab7-b2f8-66573c8d2171",
+          "attached_file_ids": [
+            "f0",
+            "f1",
+            "f2"
+          ],
+          "panes": [
+            {
+              "sources": [],
+              "rpm_source": null,
+              "input_source": [
+                "f0",
+                "speed"
+              ],
+              "output_source": [
+                "f0",
+                "torque"
+              ],
+              "time_range": null,
+              "xlim": [
+                3.682060254733242,
+                1086.348327640225
+              ],
+              "ylim": [
+                -13.144055368846685,
+                2.2100164191410805
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {
+                "magnitude": [
+                  -13.144055368846685,
+                  2.2100164191410805
+                ],
+                "phase": [
+                  -106.67444043635851,
+                  106.67444043596353
+                ],
+                "coherence": [
+                  0.0,
+                  1.0
+                ]
+              },
+              "effective_time_range": [
+                0.0,
+                0.999
+              ],
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "07036c6f-f640-4309-bd92-19e421825792",
+                "next_ordinal": 1,
+                "records": []
+              }
+            },
+            {
+              "sources": [],
+              "rpm_source": null,
+              "input_source": [
+                "f1",
+                "speed"
+              ],
+              "output_source": [
+                "f1",
+                "torque"
+              ],
+              "time_range": null,
+              "xlim": [
+                3.682060254733242,
+                1086.348327640225
+              ],
+              "ylim": [
+                -11.333172650165766,
+                -5.647709442932012
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {
+                "magnitude": [
+                  -11.333172650165766,
+                  -5.647709442932012
+                ],
+                "phase": [
+                  -106.48740105465689,
+                  103.79145502956737
+                ],
+                "coherence": [
+                  0.0,
+                  1.0
+                ]
+              },
+              "effective_time_range": [
+                0.0,
+                0.9995
+              ],
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "fcb4f03a-7a93-44e0-a429-546f725f483c",
+                "next_ordinal": 1,
+                "records": []
+              }
+            }
+          ],
+          "params": {
+            "estimator": "h1",
+            "t_win_s": 0.25,
+            "overlap": 0.5,
+            "nfft_mode": "auto",
+            "nfft": null,
+            "window": "hanning",
+            "periodic_window": true,
+            "detrend": "constant",
+            "align_then_compute": false,
+            "magnitude_scale": "db",
+            "frequency_scale": "log",
+            "phase_mode": "unwrapped",
+            "coherence_threshold": 0.8,
+            "fade_low_coherence": true
+          },
+          "compare": {
+            "x_linked": true,
+            "levels_locked": true
+          },
+          "preset_baseline": null
+        }
+      ]
+    },
+    "order": {
+      "active": 0,
+      "views": [
+        {
+          "schema": 12,
+          "name": "View 1",
+          "tab_color": "#2d7ff9",
+          "view_id": "e2fac40d-3b05-40ed-8753-b7d3d388acd5",
+          "attached_file_ids": [
+            "f0",
+            "f1",
+            "f2"
+          ],
+          "panes": [
+            {
+              "sources": [
+                [
+                  "f0",
+                  "speed"
+                ]
+              ],
+              "rpm_source": [
+                "f1",
+                "rpm"
+              ],
+              "input_source": null,
+              "output_source": null,
+              "time_range": null,
+              "xlim": [
+                0.225,
+                1.775
+              ],
+              "ylim": [
+                0.1,
+                20.0
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {},
+              "effective_time_range": null,
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "7d24b423-f165-49df-a358-57ad76e1f45b",
+                "next_ordinal": 1,
+                "records": []
+              },
+              "heatmap_color_basis": {
+                "version": 1,
+                "policy_owner": "view_default",
+                "source": [
+                  "f0",
+                  "speed"
+                ],
+                "amplitude_mode": "amplitude_db",
+                "reference": 1.0,
+                "unit": "",
+                "quantity": ""
+              }
+            },
+            {
+              "sources": [
+                [
+                  "f1",
+                  "speed"
+                ]
+              ],
+              "rpm_source": [
+                "f1",
+                "rpm"
+              ],
+              "input_source": null,
+              "output_source": null,
+              "time_range": null,
+              "xlim": [
+                0.225,
+                1.775
+              ],
+              "ylim": [
+                0.10000000000000142,
+                20.0
+              ],
+              "viewport_origin": {
+                "x": "auto",
+                "y": "auto"
+              },
+              "ylims": {},
+              "effective_time_range": null,
+              "cursor_mode": "off",
+              "remarks": [],
+              "cursor_placement": null,
+              "pinned_cursors": {
+                "payload_version": 1,
+                "scope_id": "142406a0-9989-4618-a0ca-311eecfab780",
+                "next_ordinal": 1,
+                "records": []
+              },
+              "heatmap_color_basis": {
+                "version": 1,
+                "policy_owner": "view_default",
+                "source": [
+                  "f1",
+                  "speed"
+                ],
+                "amplitude_mode": "amplitude_db",
+                "reference": 1.0,
+                "unit": "",
+                "quantity": ""
+              }
+            }
+          ],
+          "params": {
+            "max_order": 20,
+            "order_res": 0.1,
+            "time_res": 0.05,
+            "window": "hanning",
+            "nfft": null,
+            "nfft_mode": "auto",
+            "nfft_preview": 1024,
+            "nfft_effective": null,
+            "rpm_factor": 1.0,
+            "rpm_mode": "channel",
+            "manual_rpm": 1000.0,
+            "fs": 1000.0,
+            "weighting": "None",
+            "samples_per_rev": 256,
+            "db_reference_mode": "auto",
+            "db_reference": 1.0,
+            "amplitude_mode": "Amplitude dB",
+            "x_auto": true,
+            "x_min": 0.0,
+            "x_max": 0.0,
+            "y_auto": true,
+            "y_min": 0.0,
+            "y_max": 20.0,
+            "z_auto": false,
+            "z_floor": -50.0,
+            "z_ceiling": -10.0
+          },
+          "compare": {
+            "x_linked": true,
+            "levels_locked": true
+          },
+          "preset_baseline": null
+        }
+      ]
+    }
+  },
+  "filter": null,
+  "ultraview": {
+    "schema": 5,
+    "workspace": {
+      "active_board_id": "4fd1ae66-4531-413b-96c5-f814d6f330fc",
+      "show_card_actions": false,
+      "boards": [
+        {
+          "board_id": "4fd1ae66-4531-413b-96c5-f814d6f330fc",
+          "name": "全局对比",
+          "show_titles": true,
+          "show_sources": true,
+          "unplaced": [],
+          "layout_mode": "free_grid",
+          "layout_id": "hero_left_4",
+          "primary_ratio": 0.67,
+          "free_grid": {
+            "columns": 24,
+            "default_size": "standard",
+            "placements": []
+          }
+        }
+      ]
+    }
+  }
+}

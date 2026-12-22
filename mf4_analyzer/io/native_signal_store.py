@@ -691,6 +691,11 @@ class NativeSignalStore:
         self._by_occurrence = {}
         self._by_original = {}
 
+    def revision_under(self, source_id):
+        """The revision this same content has when read as ``source_id``."""
+        self._ensure_open()
+        return _revision(source_id, self._axes, self._channels)
+
     def axis(self, axis_id):
         self._ensure_open()
         try:
