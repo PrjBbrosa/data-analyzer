@@ -1,18 +1,14 @@
-"""Rasterize expensive, already AA-approved waveforms into their Qt cache.
-
-Used by Time subplots and by the raw-signal preview below the FFT spectrum.
-"""
+"""Tile expensive, already AA-approved waveform strokes on Qt's raster engine."""
 from __future__ import annotations
 
 import math
-import sys
 from weakref import ref
 
 import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QRect, Qt
 from PyQt5.QtGui import QPaintEngine, QPainter, QTransform
-from PyQt5.QtWidgets import QGraphicsItem
+from PyQt5.QtWidgets import QGraphicsItem, QWidget
 
 from . import _binding  # noqa: F401
 import pyqtgraph as pg
@@ -21,22 +17,21 @@ from ..time_xaxis import TIME_MODE
 from .render_profile import envelope_ink_dev_px
 from .renderer import _TIME_CAPTURE
 
-_WINDOWS = sys.platform == 'win32'
 _TILE = 16
 # (cap, join) -> (accepted widths, clip margin in device pixels). The margin
-# bounds how far a stroke reaches from its vertex. Time curves keep pyqtgraph's
-# square cap and bevel: at most sqrt(2)*0.75 px. The FFT preview uses a flat cap
+# bounds how far a stroke reaches from its vertex. Time, slice and FRF use a
+# square cap and bevel: at most sqrt(2)*0.8 px. FFT uses a flat cap
 # and mitre: at most Qt's default miter limit of two pen widths, 3.8 px.
 # Both margins leave at least one more full AA pixel for rounding.
 _PENS = {
-    (Qt.SquareCap, Qt.BevelJoin): ((1.5,), 4),
+    (Qt.SquareCap, Qt.BevelJoin): ((1.2, 1.4, 1.5, 1.6), 4),
     (Qt.FlatCap, Qt.MiterJoin): ((1.35, 1.5, 1.9), 6),
 }
 
 
 def bind_time_curve(canvas, curve, key):
     """Keep the original PlotDataItem and all of its curve's Qt connections."""
-    if _WINDOWS and type(curve) is pg.PlotCurveItem:
+    if type(curve) is pg.PlotCurveItem:
         curve.__class__ = TimePlotCurveItem
         curve._time_canvas = ref(canvas)
         curve._time_key = key
@@ -84,9 +79,28 @@ class PreviewPlotCurveItem(pg.PlotCurveItem):
         super().paint(painter, option, widget)
 
 
+def bind_analysis_curve(curve):
+    """Specialize a spectrum, slice or FRF stroke without adding a pixmap."""
+    if type(curve) is pg.PlotCurveItem:
+        curve.__class__ = AnalysisPlotCurveItem
+
+
+class AnalysisPlotCurveItem(pg.PlotCurveItem):
+    def paint(self, painter, option, widget):
+        if (_plain_line(self)
+                and draw_tiled_path(painter, self.xData, self.yData, self.opts['pen'],
+                                    analysis=True)):
+            return
+        super().paint(painter, option, widget)
+
+
 def _plain_cached_line(curve):
+    return curve.cacheMode() == QGraphicsItem.DeviceCoordinateCache and _plain_line(curve)
+
+
+def _plain_line(curve):
     opts = curve.opts
-    return (opts['antialias'] and curve.cacheMode() == QGraphicsItem.DeviceCoordinateCache
+    return (opts['antialias']
             and curve._exportOpts is False
             and opts['shadowPen'] is None and opts['fillLevel'] is None
             and opts['brush'] is None and not opts['stepMode']
@@ -96,7 +110,7 @@ def _plain_cached_line(curve):
             and isinstance(opts['connect'], str) and opts['connect'] in ('all', 'finite'))
 
 
-def draw_tiled_path(painter, x, y, pen):
+def draw_tiled_path(painter, x, y, pen, *, analysis=False):
     """Paint disjoint device columns. A False return never writes pixels."""
     if (x is None or y is None or len(x) < 2 or len(x) != len(y)
             or pen is None or not pen.isCosmetic()
@@ -112,9 +126,14 @@ def draw_tiled_path(painter, x, y, pen):
     dev = painter.device()
     width, height = dev.width(), dev.height()
     dpr = dev.devicePixelRatioF()
-    transform = painter.deviceTransform()
+    # A widget reports logical dimensions. Its backing store may also
+    # include a parent offset. Use widget-local device columns for both
+    # subdivision and clipping. Pixmap/image dimensions are already pixels.
+    if isinstance(dev, QWidget):
+        width, height = math.ceil(width * dpr), math.ceil(height * dpr)
+    transform = painter.combinedTransform()
     # Never walk the source series. This path only accepts a bounded display
-    # envelope and a cache within Qt's reliable raster coordinate range.
+    # envelope and a device within Qt's reliable raster coordinate range.
     if (not 0 < width <= 16384 or not 0 < height <= 16384
             or len(x) > 8 * width or not 1 <= dpr <= 2
             or transform.type() > QTransform.TxScale or not transform.isInvertible()
@@ -127,7 +146,11 @@ def draw_tiled_path(painter, x, y, pen):
     ink = envelope_ink_dev_px(y, y_span=height / abs(transform.m22()),
                              row_height_px=height, dpr=1.)
     if ink < max(16000, 8 * width):
-        return False
+        # A low-ink FFT peak can still require thousands of joins. The
+        # crossover for smooth strokes was near 1k segments on Cocoa and
+        # Windows. Nearly horizontal strokes remain cheaper as one path.
+        if not analysis or len(x) - 1 < 1024 or ink < 256:
+            return False
     xp = x.astype(np.float64, copy=False) * transform.m11() + transform.dx()
     yp = y.astype(np.float64, copy=False) * transform.m22() + transform.dy()
     if not (-16384 <= xp[0] < xp[-1] <= 16384 and np.max(np.abs(yp)) <= 16384):
@@ -145,7 +168,11 @@ def draw_tiled_path(painter, x, y, pen):
     painter.save()
     try:
         painter.setWorldTransform(QTransform.fromScale(1 / dpr, 1 / dpr))
-        if not painter.deviceTransform().isIdentity():
+        # Clipping must land on whole device columns even for nested
+        # viewports and redirected painters at fractional scale.
+        offset = painter.deviceTransform()
+        if (offset.type() > QTransform.TxTranslate
+                or not offset.dx().is_integer() or not offset.dy().is_integer()):
             return False
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(pen)

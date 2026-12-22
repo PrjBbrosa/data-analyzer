@@ -1,4 +1,4 @@
-"""Device-pixel parity for the Windows time subplot's local path painter."""
+"""Device-pixel parity for tiled AA on time and analysis curves."""
 import numpy as np
 import pytest
 from PyQt5.QtCore import QRectF, Qt
@@ -59,11 +59,13 @@ def _render(dpr, partial, tiled, dark, pen=None):
     return image.constBits().asstring(image.sizeInBytes())
 
 
+@pytest.mark.parametrize('width', [1.2, 1.4, 1.5, 1.6])
 @pytest.mark.parametrize('dpr', [1, 1.25, 1.5, 2])
 @pytest.mark.parametrize('partial,dark', [(False, False), (True, True)])
-def test_curve_matches_every_premultiplied_rgba_byte(qapp, dpr, partial, dark):
-    expected = _render(dpr, partial, False, dark)
-    got = _render(dpr, partial, True, dark)
+def test_curve_matches_every_premultiplied_rgba_byte(qapp, width, dpr, partial, dark):
+    pen = pg.mkPen('#74affa' if dark else '#0350bf', width=width)
+    expected = _render(dpr, partial, False, dark, pen)
+    got = _render(dpr, partial, True, dark, pen)
     assert np.count_nonzero(np.frombuffer(expected, 'u1') != np.frombuffer(got, 'u1')) == 0
 
 
@@ -98,7 +100,14 @@ def _fft_preview(qtbot, selected=1):
 def test_fft_preview_tiles_once_then_reuses_its_cache(qtbot, monkeypatch):
     draw = tiles.draw_tiled_path
     hits = []
-    monkeypatch.setattr(tiles, 'draw_tiled_path', lambda *args: hits.append(draw(*args)) or hits[-1])
+
+    def observe(*args, **kwargs):
+        result = draw(*args, **kwargs)
+        if not kwargs.get('analysis'):
+            hits.append(result)
+        return result
+
+    monkeypatch.setattr(tiles, 'draw_tiled_path', observe)
     canvas = _fft_preview(qtbot)
     curves = [item.curve for item in canvas._time_curves]
     assert [item.opacity() for item in canvas._time_curves] == [pytest.approx(0.42), 1.0]
@@ -108,7 +117,8 @@ def test_fft_preview_tiles_once_then_reuses_its_cache(qtbot, monkeypatch):
     assert all(c.cacheMode() == QGraphicsItem.DeviceCoordinateCache for c in curves)
     canvas._glw.viewport().repaint()
     assert len(hits) == 2
-    assert all(type(item.curve) is pg.PlotCurveItem and item.curve.cacheMode() == QGraphicsItem.NoCache
+    assert all(isinstance(item.curve, tiles.AnalysisPlotCurveItem)
+               and item.curve.cacheMode() == QGraphicsItem.NoCache
                for item in canvas._amp_curves)
     canvas.disable_interactive_quality()
     assert all(c.cacheMode() == QGraphicsItem.NoCache for c in curves)
@@ -128,7 +138,7 @@ def test_fft_preview_screen_and_copy_match_whole_path(qtbot, monkeypatch):
 
     tiled = pixels()
     with monkeypatch.context() as mp:
-        mp.setattr(tiles, 'draw_tiled_path', lambda *args: False)
+        mp.setattr(tiles, 'draw_tiled_path', lambda *args, **kwargs: False)
         whole = pixels()
     assert tiled == whole
     canvas.disable_interactive_quality()
@@ -147,19 +157,98 @@ def test_fft_preview_gap_keeps_original_route(qtbot, monkeypatch):
     assert curve in calls
 
 
-def test_only_windows_time_subplot_binds_local_curve(qtbot, monkeypatch):
+def test_only_time_subplot_binds_local_curve(qtbot):
     canvas = TimeDomainCanvasPG()
     qtbot.addWidget(canvas)
     x, y = _signal()
     rows = [('a', True, x, y, '#0000ff', 'V', 'f0'),
             ('b', True, x, y, '#ff0000', 'V', 'f0'),
             ('filtered', True, x, y, '#ff0000', 'V', 'f0', {'companion_of': 'b'})]
-    for windows, mode in ((False, 'subplot'), (True, 'overlay'), (True, 'subplot')):
-        monkeypatch.setattr(tiles, '_WINDOWS', windows)
+    for mode in ('overlay', 'subplot'):
         canvas.plot_channels(rows, mode=mode)
         curve = canvas._channel_lines['a'][1].plot_data_item.curve
-        assert isinstance(curve, tiles.TimePlotCurveItem) == (windows and mode == 'subplot')
+        assert isinstance(curve, tiles.TimePlotCurveItem) == (mode == 'subplot')
         assert type(canvas._channel_lines['filtered'][1].plot_data_item.curve) is pg.PlotCurveItem
+
+
+@pytest.mark.parametrize('kind', ['peak', 'flat', 'gap', 'opacity', 'export'])
+def test_uncached_analysis_stroke_matches_original(qapp, monkeypatch, kind):
+    x = np.linspace(0, 1, 1200)
+    y = np.exp(-((x - .4) / .02) ** 2) + .005 * np.sin(x * 1300)
+    if kind == 'flat':
+        y[:] = .5
+    if kind == 'gap':
+        y[470:490] = np.nan
+    item = pg.PlotCurveItem(x, y, pen=pg.mkPen('#0350bf', width=1.2),
+                            antialias=True, connect='finite')
+    if kind == 'export':
+        item._exportOpts = {'antialias': True}
+    calls = []
+    original_paint = pg.PlotCurveItem.paint
+
+    def observe(*args):
+        calls.append(args[0])
+        return original_paint(*args)
+
+    def render():
+        image = QImage(1200, 420, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.white)
+        painter = QPainter(image)
+        try:
+            if kind == 'opacity':
+                painter.setOpacity(.42)
+            painter.setWorldTransform(QTransform(1189.1, 0, 0, -380., 6.5, 400.))
+            item.paint(painter, None, None)
+        finally:
+            painter.end()
+        return image.constBits().asstring(image.sizeInBytes())
+
+    expected = render()
+    tiles.bind_analysis_curve(item)
+    assert item.cacheMode() == QGraphicsItem.NoCache
+    monkeypatch.setattr(pg.PlotCurveItem, 'paint', observe)
+    assert render() == expected
+    assert calls == ([] if kind == 'peak' else [item])
+
+
+def test_slice_tiles_cover_nested_viewport_to_bottom_right(qtbot, monkeypatch):
+    from PyQt5.QtWidgets import QWidget
+
+    from mf4_analyzer.ui.pg_canvas.heatmap_canvas import PgHeatmapCanvas
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.resize(900, 720)
+    canvas = PgHeatmapCanvas(with_slice=True)
+    canvas.setParent(host)
+    canvas.setGeometry(24, 48, 840, 640)
+    host.show()
+    col = .5 + .1 * np.random.default_rng(10).standard_normal(1200)
+    col[960] = 8.
+    canvas.plot_or_update_heatmap(
+        matrix=np.tile(col[:, None], (1, 20)), x_extent=(0., 10.), y_extent=(0., 1000.),
+        amplitude_mode='amplitude', z_auto=True,
+    )
+    canvas._seed_slice()
+    curve = canvas._slice_curve.curve
+    qtbot.waitUntil(lambda: bool(curve.opts['antialias']))
+    assert curve.cacheMode() == QGraphicsItem.NoCache
+    hits = []
+    draw = tiles.draw_tiled_path
+
+    def observe(*args, **kwargs):
+        hits.append(draw(*args, **kwargs))
+        return hits[-1]
+
+    def pixels():
+        image = host.grab().toImage()
+        return image.constBits().asstring(image.sizeInBytes())
+
+    monkeypatch.setattr(tiles, 'draw_tiled_path', observe)
+    tiled = pixels()
+    assert any(hits)
+    monkeypatch.setattr(tiles, 'draw_tiled_path', lambda *args, **kwargs: False)
+    assert tiled == pixels()
 
 
 def test_rejected_geometry_and_pens_do_not_write_partial_pixels(qapp):
@@ -202,7 +291,6 @@ def test_rejected_geometry_and_pens_do_not_write_partial_pixels(qapp):
 def test_cache_repaint_on_live_canvas_and_grab_bypass(qtbot, monkeypatch):
     from mf4_analyzer.ui.pg_canvas.renderer import auto_preview_grab_scope
 
-    monkeypatch.setattr(tiles, '_WINDOWS', True)
     canvas = TimeDomainCanvasPG()
     qtbot.addWidget(canvas)
     canvas.resize(740, 500)
@@ -256,7 +344,6 @@ def test_scroll_reuses_three_cached_rows_until_zoom_or_replot(qtbot, monkeypatch
     with monkeypatch.context() as mp:
         mp.setattr(sys, 'platform', 'win32')
         _configure_pixmap_cache()
-    monkeypatch.setattr(tiles, '_WINDOWS', True)
     canvas = TimeDomainCanvasPG()
     qtbot.addWidget(canvas)
     # Match the bitmap footprint of an 856 x 692 viewport at DPR 2.
@@ -309,7 +396,6 @@ def test_scroll_reuses_three_cached_rows_until_zoom_or_replot(qtbot, monkeypatch
 def test_unsupported_curve_states_delegate_once(qtbot, monkeypatch):
     from types import SimpleNamespace
 
-    monkeypatch.setattr(tiles, '_WINDOWS', True)
     canvas = TimeDomainCanvasPG()
     qtbot.addWidget(canvas)
     x, y = _signal()
@@ -354,7 +440,6 @@ def test_real_section_return_accelerates_the_refreshed_envelope(qtbot, tmp_path,
     from scripts._switch_probe_inputs import make_csv
     from tests._helpers.import_tasks import wait_for_imports
 
-    monkeypatch.setattr(tiles, '_WINDOWS', True)
     path = tmp_path / 'return.csv'
     make_csv(path, 20000, 3, 1000.)
     window = MainWindow()

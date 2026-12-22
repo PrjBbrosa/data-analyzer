@@ -93,7 +93,7 @@ from .quality import (
     retained_aa_is_cheap,
 )
 from .quality_backstop import AaFrameLatch
-from .time_tiled_aa import PreviewPlotCurveItem, bind_preview_curve
+from .time_tiled_aa import PreviewPlotCurveItem, bind_analysis_curve, bind_preview_curve
 
 from .analysis_axes import (
     _FittedLabelAxisItem,
@@ -2388,6 +2388,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 # present, the spectrum's combined point budget decides
                 # whether this settled render may turn AA back on.
                 antialias=False)
+            bind_analysis_curve(curve.curve)
             curve.setOpacity(1.0)
             curve._spectrum_entry = e
             # The legend needs the original source metadata when addItem runs.

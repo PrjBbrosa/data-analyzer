@@ -205,7 +205,9 @@ def _instrument(probe):
     from mf4_analyzer.ui.pg_canvas.quality import QualityManager
     from mf4_analyzer.ui.pg_canvas.subplot_viewport import SubplotViewport
     from mf4_analyzer.ui.pg_canvas.tick_density import TickDensityController
-    from mf4_analyzer.ui.pg_canvas.time_tiled_aa import TimePlotCurveItem, PreviewPlotCurveItem
+    from mf4_analyzer.ui.pg_canvas.time_tiled_aa import (
+        AnalysisPlotCurveItem, PreviewPlotCurveItem, TimePlotCurveItem,
+    )
     from mf4_analyzer.ui.pg_canvas.viewbox import _WheelDeltaGraphicsLayoutWidget
 
     native = MainWindow.nativeEvent
@@ -228,7 +230,7 @@ def _instrument(probe):
             if probe.active is None:
                 return original(obj, *args, **kwargs)
             if kind == "curve" and probe.stack and probe.stack[-1]["kind"] == "curve":
-                # Time/preview specialize PlotCurveItem and may call super().
+                # Specialized strokes may fall back to PlotCurveItem.paint().
                 return original(obj, *args, **kwargs)
             canvas = owner(obj) if owner else None
             row = probe.enter(kind, cls.__name__ + "." + method,
@@ -254,7 +256,7 @@ def _instrument(probe):
         return obj._c
 
     observe(pg.GraphicsView, "paintEvent", "scene", lambda view: getattr(view, "_owner_canvas", None))
-    for curve in (TimePlotCurveItem, PreviewPlotCurveItem, pg.PlotCurveItem):
+    for curve in (TimePlotCurveItem, PreviewPlotCurveItem, AnalysisPlotCurveItem, pg.PlotCurveItem):
         observe(curve, "paint", "curve")
     observe(pg.ImageItem, "paint", "image")
     observe(pg.PlotDataItem, "setData", "set_data")

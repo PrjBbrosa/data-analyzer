@@ -54,6 +54,7 @@ from .quality import (
     retained_aa_is_cheap,
 )
 from .quality_backstop import AaFrameLatch
+from .time_tiled_aa import bind_analysis_curve
 from .remark_scene import position_remark, settle_remarks
 from .remarks import (
     quiet_capture,
@@ -249,6 +250,8 @@ class _FrfCurveSlot:
         self.coherence = coherence_plot.plot(
             [], [], pen=coherence_pen, connect="finite", antialias=False
         )
+        for curve in self.interactive_curves():
+            bind_analysis_curve(curve.curve)
         self.color_key = None
         self.visible = True
         self.fade = True

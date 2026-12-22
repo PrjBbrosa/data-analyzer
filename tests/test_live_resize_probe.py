@@ -113,6 +113,21 @@ c.resize(858, 598)
 app.processEvents()
 p.release()
 QTest.qWait(350)
+# Both the fast path and the fallback through super() cost a single
+# curve event. A base-class hook alone misses the first case.
+from PyQt5.QtGui import QImage, QPainter
+from mf4_analyzer.ui.pg_canvas.time_tiled_aa import AnalysisPlotCurveItem
+import pyqtgraph as pg
+x = np.linspace(0, 600, 1200)
+curve = AnalysisPlotCurveItem(x, 40 + 30 * np.sin(x), pen=pg.mkPen('b', width=1.2))
+p.begin(id(c), (858, 598))
+image = QImage(600, 80, QImage.Format_ARGB32_Premultiplied)
+painter = QPainter(image)
+for aa in (True, False):
+    curve.opts["antialias"] = aa
+    curve.paint(painter, None, None)
+painter.end()
+p.release()
 c.close()
 c.deleteLater()
 QTimer.singleShot(0, app.quit)
@@ -128,7 +143,10 @@ assert not calls
     subprocess.run([sys.executable, "-c", code, str(output), str(tmp_path)],
                    env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": str(root)},
                    cwd=root, timeout=30, check=True)
-    drag = json.loads(output.read_text(encoding="utf-8"))["drags"][0]
+    drag, analysis = json.loads(output.read_text(encoding="utf-8"))["drags"]
+    assert [event["owner"] for event in analysis["events"] if event["kind"] == "curve"] == [
+        "AnalysisPlotCurveItem.paint", "AnalysisPlotCurveItem.paint",
+    ]
     assert len(drag["steps"]) == 1
     assert drag["steps"][0]["size"] == [858, 598]
     assert drag["stages"]["capture"]["counts"]["viewport"] == 1

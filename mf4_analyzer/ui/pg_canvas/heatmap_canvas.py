@@ -117,6 +117,7 @@ from mf4_analyzer.ui.ultraview_capture_facts import (
 from mf4_analyzer.ui.pg_canvas.quality import (
     analysis_resize_quality, install_frame_paint_timer,
 )
+from mf4_analyzer.ui.pg_canvas.time_tiled_aa import bind_analysis_curve
 from mf4_analyzer.ui.pg_canvas.viewbox import (
     _ModifierWheelViewBox,
     _WheelDeltaGraphicsLayoutWidget,
@@ -692,6 +693,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             self._slice_plot.setLabel('left', 'Amplitude (dB)')
             self._slice_curve = self._slice_plot.plot(
                 pen=pg.mkPen(display_data_color(FFT_CURVE_FALLBACK_COLOR), width=1.2))
+            bind_analysis_curve(self._slice_curve.curve)
             # Marker on the 2D map at the slice position. Draggable (live
             # re-slice) AND click-positioned. angle flips with direction:
             # 90 (vertical) for an X slice, 0 (horizontal) for a Y slice.
