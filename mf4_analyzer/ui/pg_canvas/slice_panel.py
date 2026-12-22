@@ -1040,7 +1040,9 @@ class _SliceStrip(_CanvasBackref):
         label = self._x_label if fixed_x else self._y_label
         value = self._slice_x_val if fixed_x else self._slice_y_val
         if self._prepare_readout_layout(label):
-            if value is not None:
+            # The position outlives its data so the next map can reuse it.
+            # Without a map it must not be shown as a reading.
+            if value is not None and self._extents is not None:
                 self._update_slice_hint(label, value)
             if not self._split_aligned:
                 self._align_slice_to_main()

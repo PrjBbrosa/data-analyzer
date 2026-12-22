@@ -4091,6 +4091,9 @@ class TimeDomainCanvasPG(QWidget):
         from ._shared import notify_history_reset
 
         notify_history_reset(self)
+        # clear() keeps the remark records for a redraw. Here the source is
+        # gone, and the next View capture would save them again.
+        self.clear_remarks()
         self.clear()
         self._cursor.reset_all_state()
         self._curve_path_cache.clear()

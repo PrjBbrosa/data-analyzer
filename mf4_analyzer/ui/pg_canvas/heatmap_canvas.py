@@ -1528,6 +1528,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._apply_title_text()
         self._z_color_auto = True
         self._cbar_drag_open = False
+        self._rendered_levels = None
         self._color_window_policy = "bounds"
         self._matrix_disp = None
         self._matrix_amp_valid = None
@@ -1551,6 +1552,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._slice.release_slice_quality_state()
         if self._slice_curve is not None:
             self._slice_curve.clear()
+            self._apply_slice_amp_range(())
             _hide_plot_title(self._slice_plot)
             self._slice_marker.setVisible(False)
             if self._slice_panel is not None:
