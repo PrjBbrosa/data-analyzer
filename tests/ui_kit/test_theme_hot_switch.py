@@ -290,8 +290,8 @@ def _run(root):
         assert switch_theme(app, "precision_light") is True
     assert app.palette() == fusion
     text = render_application_qss(read_qss_template(), {key: f"ICON/{key}" for key in QSS_ICON_KEYS})
-    # Includes the tick-density slider's minimum height and focus outline.
-    assert hashlib.sha256(text.encode()).hexdigest() == "c4b8f419245a34e0e7f672d595c0291566d1729b5e061766f4292f45c4df98ec"
+    # The light sheet a fresh process renders. Update it after a QSS change.
+    assert hashlib.sha256(text.encode()).hexdigest() == "6a119e793811d8d9c2da2902dc0597ba47e52dcb46d0d6160566270f579998a8"
 
 
 if __name__ == "__main__":

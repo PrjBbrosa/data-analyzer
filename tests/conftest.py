@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import builtins
 import itertools
+import os
 import sys
 
 import pytest
@@ -112,6 +113,25 @@ def _restore_app_style_after_test(request):
             qapp_cls = _qapplication_class()
             if qapp_cls is not None:
                 qapp_cls.__init__ = original_init
+
+
+_STARTUP_DPI_VARS = (
+    "QT_ENABLE_HIGHDPI_SCALING",
+    "QT_AUTO_SCREEN_SCALE_FACTOR",
+    "QT_SCALE_FACTOR_ROUNDING_POLICY",
+)
+
+
+@pytest.fixture(autouse=True)
+def _restore_startup_dpi_env():
+    """Undo ``configure_high_dpi``: child processes would inherit its scaling."""
+    before = {name: os.environ.get(name) for name in _STARTUP_DPI_VARS}
+    yield
+    for name, value in before.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
 
 
 _CACHE_DIRS = itertools.count()

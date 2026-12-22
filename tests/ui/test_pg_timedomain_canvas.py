@@ -5518,7 +5518,9 @@ class TestTimeDomainCanvasPGContextMenuRedesign:
         canvas = _pg_canvas(qapp)
         canvas.plot_channels(_five_channel_rows()[:1], mode="subplot")
         vb = canvas.axes_list[0].view_box
-        canvas._annotations.remarks.append({"vb": vb})
+        # A bare stand-in would reach the deferred label layout.
+        canvas._annotations.add_resolved_remark(vb, None, 0.5, 20.0, "#1769e0", "rpm")
+        assert canvas.remark_count() == 1
 
         _assemble_and_redesign_menu(qapp, canvas, vb, monkeypatch)
         menu = _assemble_and_redesign_menu(qapp, canvas, vb, monkeypatch)
