@@ -11,6 +11,7 @@ from mf4_analyzer.ui.analysis_result_state import bind_result, snapshot_request
 import numpy as np
 import pytest
 
+from mf4_analyzer.ui.analysis_view_state import requested_params
 from mf4_analyzer.ui.main_window import MainWindow
 
 
@@ -1330,7 +1331,7 @@ def test_analysis_param_edits_immediately_sync_active_view_without_worker(
     ctx = getattr(win.inspector, ctx_attr)
     state = win.analysis_managers[section].get(
         win.analysis_managers[section].active)
-    state.params = dict(ctx.current_params())
+    state.params = requested_params(ctx.current_params())
 
     submitted = []
     monkeypatch.setattr(
@@ -1343,14 +1344,14 @@ def test_analysis_param_edits_immediately_sync_active_view_without_worker(
     display_change(ctx)
     qapp.processEvents()
 
-    assert state.params == ctx.current_params()
+    assert state.params == requested_params(ctx.current_params())
     assert win._analysis_compute_params(section) == compute_before
     assert submitted == []
 
     compute_change(ctx)
     qapp.processEvents()
 
-    assert state.params == ctx.current_params()
+    assert state.params == requested_params(ctx.current_params())
     assert win._analysis_compute_params(section) != compute_before
     assert submitted == []
 
@@ -1378,7 +1379,7 @@ def test_analysis_preset_immediately_syncs_active_view_without_worker(
     ctx = getattr(win.inspector, ctx_attr)
     state = win.analysis_managers[section].get(
         win.analysis_managers[section].active)
-    state.params = dict(ctx.current_params())
+    state.params = requested_params(ctx.current_params())
     before = dict(state.params)
 
     submitted = []
@@ -1391,7 +1392,7 @@ def test_analysis_preset_immediately_syncs_active_view_without_worker(
     ctx._apply_preset(preset)
     qapp.processEvents()
 
-    assert state.params == ctx.current_params()
+    assert state.params == requested_params(ctx.current_params())
     assert state.params != before
     assert submitted == []
 
@@ -1404,7 +1405,7 @@ def test_hidden_analysis_display_edit_does_not_overwrite_view_or_submit_worker(
     win.toolbar._set_mode("fft")
     fft_state = win.analysis_managers["fft"].get(
         win.analysis_managers["fft"].active)
-    fft_state.params = dict(win.inspector.fft_ctx.current_params())
+    fft_state.params = requested_params(win.inspector.fft_ctx.current_params())
     before = dict(fft_state.params)
 
     submitted = []
@@ -3984,3 +3985,85 @@ def test_fft_unchanged_chart_options_keeps_user_viewport(two_file_win, monkeypat
     after = canvas.capture_xy_viewport()
     assert after[0] == pytest.approx(before[0])
     assert after[1] == pytest.approx(before[1])
+
+
+def _shown_params(win, section, state):
+    from mf4_analyzer.ui.analysis_view_bridge import requested_params_from_context
+
+    return requested_params_from_context(win._analysis_ctx(section), state)
+
+
+@pytest.mark.parametrize("section", ["fft", "fft_time", "order", "frf"])
+def test_every_new_view_has_complete_params_before_it_is_shown(two_file_win, section):
+    win = two_file_win
+    manager = win.analysis_managers[section]
+    first = manager.get(0)
+    keys = set(_shown_params(win, section, first))
+    assert set(first.params) == keys
+    index = manager.new_view(activate=False)
+    assert set(manager.get(index).params) == keys
+    assert manager.get(index).params is not first.params
+    manager.reset_view_to_default(index, emit=False)
+    assert set(manager.get(index).params) == keys
+    manager.reset_to_single_default()
+    assert set(manager.get(0).params) == keys
+
+
+@pytest.mark.parametrize("section", ["fft", "fft_time", "order", "frf"])
+def test_a_slot_saved_from_the_defaults_does_not_claim_a_new_view(two_file_win, section):
+    win = two_file_win
+    win.toolbar._set_mode(section)
+    bar = win._analysis_ctx(section).preset_bar
+    bar._payload_cache = {slot: None for slot in bar._slots}
+    bar._payload_cache[1] = dict(bar._default_params)
+    win._on_analysis_new(section)
+    assert win.analysis_managers[section].get(1).preset_baseline is None
+    assert bar.baseline() is None
+
+
+@pytest.mark.parametrize("section", ["fft", "fft_time", "order", "frf"])
+def test_every_parameter_control_writes_its_view_at_once(two_file_win, qapp, section):
+    from PyQt5.QtWidgets import QAbstractSpinBox, QCheckBox, QComboBox
+
+    win = two_file_win
+    win.toolbar._set_mode(section)
+    _seed_active_analysis_attachments(win)
+    fid = next(iter(win.files))
+    ctx = win._analysis_ctx(section)
+    if section != "frf":
+        ctx.combo_sig.setCurrentIndex(ctx.combo_sig.findData((fid, "speed")))
+    qapp.processEvents()
+    state = win.analysis_managers[section].get(0)
+    assert state.params == _shown_params(win, section, state)
+    changed = set()
+    for control in ctx.findChildren((QAbstractSpinBox, QCheckBox, QComboBox)):
+        if control.isHidden() or not control.isEnabled():
+            continue
+        before = dict(state.params)
+        if isinstance(control, QCheckBox):
+            control.click()
+        elif isinstance(control, QComboBox):
+            if control.count() < 2 or control.currentData() in (None, (fid, "speed")) and (
+                control is getattr(ctx, "combo_sig", None)
+            ):
+                continue
+            control.setCurrentIndex((control.currentIndex() + 1) % control.count())
+        elif not control.isReadOnly():
+            control.stepUp()
+        shown = _shown_params(win, section, state)
+        assert state.params == shown, control.objectName()
+        changed |= {key for key in shown if shown[key] != before.get(key)}
+    assert len(changed) >= 5, changed
+
+
+@pytest.mark.parametrize("section", ["fft", "fft_time", "order"])
+def test_reference_mode_of_the_shared_dialog_is_stored_at_once(two_file_win, section):
+    win = two_file_win
+    win.toolbar._set_mode(section)
+    state = win.analysis_managers[section].get(0)
+    for mode in ("manual", "auto"):
+        revision = win._project_dirty.revision
+        win._on_db_reference_view_mode_committed(section, mode)
+        assert state.params["db_reference_mode"] == mode
+        assert win._project_dirty.revision > revision
+        assert state.params == _shown_params(win, section, state)

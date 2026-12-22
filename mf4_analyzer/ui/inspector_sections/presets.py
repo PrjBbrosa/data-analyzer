@@ -822,11 +822,17 @@ class PresetBar(QWidget):
         self.sync_match()
 
     def infer_baseline_from_current(self):
-        """Return a baseline only for a complete comparable match, or None."""
+        """Return a baseline only for a complete comparable match, or None.
+
+        A new View holds the panel defaults. A slot saved from those defaults
+        must not claim it.
+        """
         current = self._collect_safe()
         if not current:
             return None
         names = {slot: self._slot_display_name(slot) for slot in self._slots}
+        if infer_preset_baseline(self._kind, current, {self.SLOTS[0]: self._default_params}):
+            return None
         return infer_preset_baseline(
             self._kind, current, self._slot_payloads(), names,
         )

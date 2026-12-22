@@ -293,6 +293,12 @@ class MainWindow(
             db_reference_store=self.db_reference_store,
             files_provider=lambda: self.files,
         )
+        from ..analysis_view_bridge import AnalysisViewFactory
+        for section, manager in self.analysis_managers.items():
+            factory = AnalysisViewFactory(self._analysis_ctx(section))
+            manager.set_state_factory(factory)
+            for state in manager.views:
+                state.params = factory.params()
         from functools import partial
         from .fft_time_coordinator import (
             FftTimeCoordinator,
@@ -3197,12 +3203,11 @@ class MainWindow(
             is_audio = False
         if not is_audio:
             return
-        for ctx in (
-            self.inspector.fft_ctx,
-            self.inspector.fft_time_ctx,
-            self.inspector.order_ctx,
-        ):
-            ctx.set_weighting_default('A')
+        for section in ('fft', 'fft_time', 'order'):
+            self._analysis_ctx(section).set_weighting_default('A')
+            state = self._analysis_state_for_capture(section)
+            if not any(pane.sources for pane in state.panes):
+                state.params = dict(state.params, weighting='A')
 
     def _rate_detail(self, source, rate, clock):
         from ..inspector_sections._sampling_rate import clock_text
@@ -3439,7 +3444,7 @@ class MainWindow(
                     state = self._analysis_state_for_capture(section)
                     if not any(pane.sources for pane in state.panes):
                         ctx.set_fs(fd.fs)
-                        if "fs" in state.params:
+                        if "fs" in state.params:  # Not a parameter of FFT Views.
                             state.params = dict(state.params, fs=ctx.fs())
             self._update_time_source_range_limits()
         self._refresh_project_session_chrome()

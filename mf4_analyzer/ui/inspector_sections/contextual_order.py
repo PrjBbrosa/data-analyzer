@@ -417,6 +417,9 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         )
         self._apply_weighting_value(self._source_weighting_default)
 
+    def source_weighting_default(self):
+        return self._source_weighting_default
+
     # ---- 2026-04-28: axis settings group helpers (Wave 3 introduced; row-
     # builder lifted to module level in Wave 4 — see _make_axis_settings_group).
     def _sync_axis_enabled(self):

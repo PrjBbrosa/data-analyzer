@@ -398,3 +398,20 @@ def test_manual_rate_returns_after_a_view_without_an_editable_rate(
     win._on_analysis_switch(section, 0)
     assert not ctx.spin_fs.isReadOnly()
     assert state.params["fs"] == ctx.fs() == 1900.
+
+
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_old_project_without_a_rate_gets_the_rate_of_its_source(qtbot, tmp_path, section):
+    win = _loaded(qtbot, tmp_path, section)
+    _a, b, _c = win.files
+    ctx, _state = _picked(win, section, b)
+    path = tmp_path / "old.tlproj"
+    assert win.save_project(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    del data["analysis_views"][section]["views"][0]["params"]["fs"]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    ctx.spin_fs.setValue(1900.)
+    win.close_project(already_confirmed=True)
+    win.open_project(path)
+    wait_for_imports(win)
+    assert win.analysis_managers[section].get(0).params["fs"] == ctx.fs() == 2000.

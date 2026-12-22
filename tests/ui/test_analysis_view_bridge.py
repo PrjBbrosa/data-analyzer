@@ -71,6 +71,15 @@ def test_apply_with_empty_params_resets_to_defaults():
     assert ctx.get_params()["nfft"] == 512
 
 
+def test_apply_stores_the_keys_an_older_project_never_saved():
+    ctx = _CurrentParamsCtx()
+    state = AnalysisViewState(name="v", tab_color="#fff", params={"nfft": 2048})
+    apply_params_from_state(ctx, state)
+    assert state.params == {
+        "nfft": 2048, "window": "hanning", "amp_y": "dB", "avg_mode": "线性平均",
+    }
+
+
 def _baseline():
     return {
         "version": 1,

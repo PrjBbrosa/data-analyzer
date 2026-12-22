@@ -865,7 +865,7 @@ class AnalysisMixin:
         Opening or moving focus is presentation. It does not submit a job.
         A pending inspector edit is captured into the view that was focused.
         """
-        from ..analysis_view_bridge import apply_params_from_state, capture_params_to_state
+        from ..analysis_view_bridge import capture_params_to_state
 
         comp = self._comparison()
         if comp is None or not comp.is_open(section):
@@ -906,8 +906,6 @@ class AnalysisMixin:
         return True
 
     def _project_comparison_focus(self, section, state, pane_index) -> None:
-        from ..analysis_view_bridge import apply_params_from_state
-
         self._applying_analysis_view = True
         dirty = getattr(self, "_project_dirty", None)
         if dirty is not None:
@@ -922,7 +920,7 @@ class AnalysisMixin:
             # remark toggle and overwrite the target card's live gesture mode.
             ctx = self._analysis_ctx(section)
             with QSignalBlocker(ctx):
-                apply_params_from_state(ctx, state)
+                self._apply_analysis_params(section, state)
             if section in {"fft", "frf"}:
                 self._apply_frequency_cursor_controls(section, state)
             self._apply_analysis_sources(section, state)
@@ -1806,6 +1804,14 @@ class AnalysisMixin:
                 chart_stack=self.chart_stack,
             )
 
+    def _apply_analysis_params(self, section, state):
+        """Show the View's parameters. An older project may lack some of them."""
+        from ..analysis_view_bridge import apply_params_from_state
+
+        apply_params_from_state(self._analysis_ctx(section), state)
+        if section in ('fft_time', 'order'):
+            settle_view_rate(self.files, state)
+
     def _analysis_edit_reaches_view(self, section) -> bool:
         """Only the visible section's controls speak for the View they show."""
         return (
@@ -1849,9 +1855,10 @@ class AnalysisMixin:
         mgr = self.analysis_managers[section]
         if not mgr.views:
             return None
-        params_getter = getattr(ctx, 'current_params', ctx.get_params)
         state = self._analysis_state_for_dispatch(section)
-        from ..analysis_view_bridge import requested_params_from_context
+        from ..analysis_view_bridge import (
+            requested_params_from_context, store_preset_baseline,
+        )
 
         consume = getattr(ctx, "consume_color_policy_edit", None)
         edit = consume() if callable(consume) else None
@@ -1874,6 +1881,7 @@ class AnalysisMixin:
                 self.statusBar.showMessage("色阶下限必须小于上限，且两个值均为有限数")
                 return state
         state.params = requested_params_from_context(ctx, state)
+        store_preset_baseline(ctx, state)
         holder = getattr(self, "_project_dirty", None)
         if holder is not None:
             holder.mark_user_mutation()
@@ -2236,7 +2244,6 @@ class AnalysisMixin:
         applied on mode entry so live Inspector values cannot overwrite the
         destination View.
         """
-        from ..analysis_view_bridge import apply_params_from_state
         comp = self._comparison()
         if comp is not None and comp.hold_switch:
             return
@@ -2288,7 +2295,7 @@ class AnalysisMixin:
             self._refresh_analysis_candidates(section, sync_fft_summary=False)
             # 4. Params + focused-pane source echo.
             if apply_params:
-                apply_params_from_state(self._analysis_ctx(section), state)
+                self._apply_analysis_params(section, state)
             if section in {'fft', 'frf'}:
                 self._apply_frequency_cursor_controls(section, state)
             self._apply_analysis_sources(
@@ -4792,6 +4799,9 @@ class AnalysisMixin:
             control.editor.setValue(resolution.value)
         finally:
             control.editor.blockSignals(False)
+        state = self._analysis_state_for_capture(section)
+        if (state.params or {}).get('db_reference_mode') == 'auto':
+            state.params = dict(state.params, db_reference=control.editor.value())
         text, tooltip = _format_db_reference_source_line(resolution)
         control.set_source_text(text, tooltip=tooltip)
         # Nudge facts stamped AFTER the auto value settles so the carried
@@ -4824,6 +4834,7 @@ class AnalysisMixin:
         was focused when its manage button opened the dialog (spec §11.1)."""
         ctx = self._analysis_ctx(section)
         ctx.db_reference_control.set_mode(mode)
+        self._sync_active_analysis_params(section)
         if mode == 'auto':
             self._resolve_and_apply_db_reference(
                 section, rerender=(self.chart_stack.current_mode() == section)

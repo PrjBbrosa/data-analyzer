@@ -445,6 +445,9 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         )
         self._apply_weighting_value(self._source_weighting_default)
 
+    def source_weighting_default(self):
+        return self._source_weighting_default
+
     def _sync_axis_enabled(self):
         """Toggle each axis row between auto summary and manual bounds.
 

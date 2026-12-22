@@ -12,7 +12,7 @@ import logging
 
 from dataclasses import replace
 
-from .analysis_view_state import requested_params
+from .analysis_view_state import AnalysisViewState, requested_params
 from .pinned_cursor_state import PinnedCursorCollection, collection_from_dict
 from .view_overlay_state import (
     normalize_cursor_placement,
@@ -38,6 +38,10 @@ def _read_preset_baseline(ctx):
     return getattr(ctx, "preset_baseline", None)
 
 
+def store_preset_baseline(ctx, state) -> None:
+    state.preset_baseline = _copy_preset_baseline(_read_preset_baseline(ctx))
+
+
 def _write_preset_baseline(ctx, baseline) -> None:
     bar = _preset_bar(ctx)
     if bar is not None and hasattr(bar, "set_baseline"):
@@ -59,6 +63,40 @@ def requested_params_from_context(ctx, state) -> dict:
             else:
                 params.pop(key, None)
     return params
+
+
+class AnalysisViewFactory:
+    """Make Views whose request is complete from the start.
+
+    A new View has the construction defaults of its section. Weighting and Fs
+    follow the View shown before it, as the shared controls always did.
+    """
+
+    def __init__(self, ctx):
+        self._ctx = ctx
+        self._defaults = requested_params(ctx.current_params())
+
+    def params(self) -> dict:
+        params = copy.deepcopy(self._defaults)
+        shown = self._ctx.current_params()
+        params.update({
+            key: shown[key] for key in ("weighting", "fs")
+            if key in params and shown.get(key) is not None
+        })
+        return params
+
+    def __call__(self, **fields) -> AnalysisViewState:
+        state = AnalysisViewState(**fields)
+        state.params = self.params()
+        return state
+
+
+def _fill_missing_params(ctx, state) -> None:
+    """Store what the controls show for keys an older project never saved."""
+    shown = requested_params_from_context(ctx, state)
+    if "fs" in shown and any(pane.sources for pane in state.panes):
+        shown["fs"] = None  # The controls still show the previous View's rate.
+    state.params = {**shown, **state.params}
 
 
 def _captured_changes(before, after) -> list[str]:
@@ -88,7 +126,7 @@ def capture_params_to_state(ctx, state, *, section="", user_edit=False) -> None:
             section, ",".join(changed), stack_info=True,
         )
     state.params = params
-    state.preset_baseline = _copy_preset_baseline(_read_preset_baseline(ctx))
+    store_preset_baseline(ctx, state)
 
 
 def apply_params_from_state(ctx, state) -> None:
@@ -104,6 +142,8 @@ def apply_params_from_state(ctx, state) -> None:
             inferred = bar.infer_baseline_from_current()
             if inferred is not None:
                 bar.set_baseline(inferred)
+                state.preset_baseline = _copy_preset_baseline(inferred)
+        _fill_missing_params(ctx, state)
         return
     # Empty params mean a blank View: restore contextual defaults instead of
     # leaving the previous View's live controls in place. Construction
@@ -112,6 +152,7 @@ def apply_params_from_state(ctx, state) -> None:
     if callable(reset):
         reset()
     _write_preset_baseline(ctx, None)
+    _fill_missing_params(ctx, state)
 
 
 def capture_overlay_from_canvas(canvas, pane, chart_stack=None) -> None:

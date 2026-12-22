@@ -174,15 +174,18 @@ class HeatmapSelection:
 
         # An explicit empty selection ends the previous round. Re-evaluate
         # independent edits before the next non-empty selection.
+        ctx = self.window._analysis_ctx(section)
         defaults = self._defaults[section]
+        if state.params.get("weighting") == ctx.source_weighting_default():
+            # An audio file sets this before a signal exists.
+            defaults = dict(defaults, weighting=ctx.source_weighting_default())
         if (pane.request_revision or pane.rpm_source or state.preset_baseline is not None
                 or self.window._analysis_context.time_range.draft_for(section, state.view_id, idx)
                 or any(k not in defaults or defaults[k] != v
                        for k, v in state.params.items() if k != "fs")):
             return False
 
-        # File activation fills the empty inspector before a signal exists.
-        ctx = self.window._analysis_ctx(section)
+        # File activation fills the empty View before a signal exists.
         rates = {defaults["fs"]}
         for fid in state.attached_file_ids:
             fd = self.window.files.get(fid)

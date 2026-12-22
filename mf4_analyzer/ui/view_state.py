@@ -647,6 +647,10 @@ class ViewManager(QObject):
         self.split_with: int | None = None
         self._split_pairs: dict[int, int] = {}
 
+    def set_state_factory(self, factory) -> None:
+        """Make every later View with ``factory``."""
+        self._state_factory = factory
+
     def _make(self, idx: int):
         return self._state_factory(
             name=f"View {idx + 1}",

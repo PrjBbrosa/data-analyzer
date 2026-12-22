@@ -219,11 +219,6 @@ def _roles(pane):
 
 def _params(view):
     params = dict(view.params)
-    # FRF compute edits can precede the first capture of display defaults.
-    if "estimator" in params:
-        params = dict({"magnitude_scale": "db", "frequency_scale": "log",
-                       "phase_mode": "unwrapped", "coherence_threshold": 0.8,
-                       "fade_low_coherence": True}, **params)
     assert not DERIVED & params.keys()
     # An auto-reference is an effective fact, not a request.
     if params.get("db_reference_mode") == "auto":
@@ -253,7 +248,6 @@ def _operations(w, section, seed, rng, app, tmp_path):
     ctx = w._analysis_ctx(section)
     windows = ctx.combo_window if section == "frf" else ctx.combo_win
     path = tmp_path / "random.tlproj"
-    assert w.save_project(path)  # Materialize defaults of untouched sections.
     other = {
         key: [_snapshot(v) for v in mgr.views]
         for key, mgr in w.analysis_managers.items() if key != section
