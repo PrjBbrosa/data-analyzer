@@ -283,6 +283,9 @@ def test_rejected_geometry_and_pens_do_not_write_partial_pixels(qapp):
                    QTransform(transform).scale(1, 0), QTransform(transform).shear(0.1, 0)]:
             painter.setWorldTransform(tr)
             assert not tiles.draw_tiled_path(painter, x, y, pen)
+        painter.setWorldTransform(transform)
+        painter.setViewport(36, 30, image.width(), image.height())
+        assert not tiles.draw_tiled_path(painter, x, y, pen)
     finally:
         painter.end()
     assert image.constBits().asstring(image.sizeInBytes()) == bytes(image.sizeInBytes())

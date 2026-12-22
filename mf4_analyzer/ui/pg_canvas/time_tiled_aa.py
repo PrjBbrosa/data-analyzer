@@ -168,10 +168,11 @@ def draw_tiled_path(painter, x, y, pen, *, analysis=False):
     painter.save()
     try:
         painter.setWorldTransform(QTransform.fromScale(1 / dpr, 1 / dpr))
-        # Clipping must land on whole device columns even for nested
-        # viewports and redirected painters at fractional scale.
+        # Only Qt's backing-store offset may remain. Explicit viewport
+        # transforms would be applied twice to our local clip columns.
         offset = painter.deviceTransform()
-        if (offset.type() > QTransform.TxTranslate
+        if (not painter.combinedTransform().isIdentity()
+                or offset.type() > QTransform.TxTranslate
                 or not offset.dx().is_integer() or not offset.dy().is_integer()):
             return False
         painter.setRenderHint(QPainter.Antialiasing, True)
