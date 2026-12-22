@@ -926,7 +926,7 @@ class QualityManager(_CanvasBackref):
             pass
         self._emit_quality_status_changed()
 
-    def settle_after_discrete_render(self):
+    def settle_after_discrete_render(self, *, defer_aa=False):
         """Settle quality for a DISCRETE render, without the 150 ms window.
 
         Called at the end of a View-restore transaction
@@ -963,7 +963,9 @@ class QualityManager(_CanvasBackref):
             self._discrete_quality_deferred = True
             self._emit_quality_status_changed()
             return
-        memo_ms = self.latch.memo_lookup(self._aa_memo_key())
+        # A warm single-paint measurement doesn't cover a second uncached
+        # overlay paint while both panes are being restored.
+        memo_ms = None if defer_aa else self.latch.memo_lookup(self._aa_memo_key())
         if memo_ms is not None and memo_ms <= _SYNC_AA_MAX_MS:
             # MEASURED cheap here before: enable AA now so the first frame
             # painted after the switch is already antialiased. The gates still

@@ -38,14 +38,16 @@ def bind_time_curve(canvas, curve, key):
 
 
 class TimePlotCurveItem(pg.PlotCurveItem):
-    """Local specialization of only the native subplot cache paint."""
+    """Time subplots paint into their cache, overlay axes draw directly."""
 
     def paint(self, painter, option, widget):
-        if _plain_cached_line(self) and not _TIME_CAPTURE.get():
+        if _plain_line(self) and not _TIME_CAPTURE.get():
             canvas = self._time_canvas()
             if (canvas is not None and not sip.isdeleted(canvas)
-                    and canvas._selection_mode == 'subplot'
-                    and not canvas._overlay_mode
+                    and ((canvas._selection_mode == 'subplot' and not canvas._overlay_mode
+                          and self.cacheMode() == QGraphicsItem.DeviceCoordinateCache)
+                         or (canvas._selection_mode == 'overlay' and canvas._overlay_mode
+                             and self.cacheMode() == QGraphicsItem.NoCache))
                     and getattr(canvas._cursor.x_axis_context, 'mode', TIME_MODE) == TIME_MODE
                     and canvas._dense_raster.entry_for(self._time_key) is None
                     and draw_tiled_path(painter, self.xData, self.yData, self.opts['pen'])):

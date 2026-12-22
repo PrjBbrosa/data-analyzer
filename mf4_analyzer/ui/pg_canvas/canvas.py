@@ -2804,7 +2804,7 @@ class TimeDomainCanvasPG(QWidget):
             self._dense_raster.schedule_rebuild("subplot-rows", delay_ms=0)
         self._quality.settle_after_discrete_render()
 
-    def settle_view_restore(self):
+    def settle_view_restore(self, *, defer_aa=False):
         """Close a View-restore transaction on the FINAL geometry.
 
         One restore, one settlement: refresh once, schedule the raster once,
@@ -2840,7 +2840,7 @@ class TimeDomainCanvasPG(QWidget):
             self._flush_pending_refresh()
         if self._dense_raster.has_dense_candidates():
             self._dense_raster.schedule_rebuild("view-restored", delay_ms=0)
-        self._quality.settle_after_discrete_render()
+        self._quality.settle_after_discrete_render(defer_aa=defer_aa)
         self._presentation_restore_generation += 1
         self._presentation_restore_interaction_generation = (
             self._interaction_generation

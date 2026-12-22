@@ -12866,6 +12866,22 @@ class TestDiscreteSettle:
         assert quality.timer.isActive() is False
         assert quality.discrete_timer.isActive() is False
 
+    def test_split_overlay_defers_even_a_warm_stroke(self, qapp, monkeypatch):
+        canvas = self._plot(qapp, mode="overlay")
+        self._hands_off(monkeypatch)
+        canvas.disable_interactive_quality()
+        quality = canvas._quality
+        quality.latch.memo[quality._aa_memo_key()] = 42.
+        canvas.settle_view_restore(defer_aa=True)
+        assert not quality.aa_on
+        assert quality.discrete_timer.isActive()
+        assert not quality.timer.isActive()
+        # A gesture before the pending upgrade owns the next decision.
+        canvas.disable_interactive_quality()
+        canvas.schedule_idle_quality()
+        assert not quality.discrete_timer.isActive()
+        assert quality.timer.isActive() and quality.timer.interval() == 150
+
     def test_expensive_memo_does_not_jump_the_queue(self, qapp, monkeypatch):
         """Known-but-expensive is NOT a hit: it falls to the deferred branch.
 

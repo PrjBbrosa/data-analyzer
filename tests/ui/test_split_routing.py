@@ -181,15 +181,16 @@ def test_tab_reentering_split_settles_both_panes_at_final_width(
     settled = []
     settle = type(primary).settle_view_restore
 
-    def record(canvas):
-        settle(canvas)
-        settled.append((canvas, canvas._glw.viewport().width()))
+    def record(canvas, **kwargs):
+        settle(canvas, **kwargs)
+        settled.append((canvas, canvas._glw.viewport().width(), kwargs.get("defer_aa", False)))
 
     monkeypatch.setattr(type(primary), "settle_view_restore", record)
     qtbot.mouseClick(tabs, Qt.LeftButton, pos=tabs.tabRect(0).center())
     qapp.processEvents()
     assert w.chart_stack.split_active()
-    assert settled == [(c, c._glw.viewport().width()) for c in (primary, secondary)]
+    assert settled == [(primary, primary._glw.viewport().width(), True),
+                       (secondary, secondary._glw.viewport().width(), False)]
     for canvas in (primary, secondary):
         assert not canvas._resize_settle_timer.isActive()
     # Later external resizes still need the ordinary quiet window.

@@ -157,7 +157,7 @@ def test_fft_preview_gap_keeps_original_route(qtbot, monkeypatch):
     assert curve in calls
 
 
-def test_only_time_subplot_binds_local_curve(qtbot):
+def test_time_strokes_bind_local_curve_but_companions_do_not(qtbot):
     canvas = TimeDomainCanvasPG()
     qtbot.addWidget(canvas)
     x, y = _signal()
@@ -167,7 +167,7 @@ def test_only_time_subplot_binds_local_curve(qtbot):
     for mode in ('overlay', 'subplot'):
         canvas.plot_channels(rows, mode=mode)
         curve = canvas._channel_lines['a'][1].plot_data_item.curve
-        assert isinstance(curve, tiles.TimePlotCurveItem) == (mode == 'subplot')
+        assert isinstance(curve, tiles.TimePlotCurveItem)
         assert type(canvas._channel_lines['filtered'][1].plot_data_item.curve) is pg.PlotCurveItem
 
 
@@ -514,3 +514,37 @@ def test_windows_scroll_preserves_high_ink_strokes(qtbot, monkeypatch, dpr, expe
     assert all(not c.opts["antialias"] for c in curves)
     canvas.axes_list[0].view_box.setXRange(.2, .7, padding=0)
     assert all(c.cacheMode() == QGraphicsItem.NoCache for c in curves)
+
+
+def test_overlay_both_viewboxes_tile_without_caching_or_changing_capture(qtbot, monkeypatch):
+    canvas = TimeDomainCanvasPG()
+    qtbot.addWidget(canvas)
+    canvas.resize(740, 500)
+    canvas.show()
+    qtbot.waitUntil(lambda: not canvas._resize_settle_timer.isActive())
+    x, y = _signal()
+    canvas.plot_channels([('a', True, x, y, '#007cff', 'V', 'f0'),
+                          ('b', True, x, 1000 * y[::-1], '#ff0000', 'A', 'f0')],
+                         mode='overlay')
+    canvas.settle_view_restore()
+    qtbot.waitUntil(lambda: canvas._quality.aa_on)
+    curves = [canvas._channel_lines[k][1].plot_data_item.curve for k in ('a', 'b')]
+    hits = []
+    draw = tiles.draw_tiled_path
+
+    def observe(painter, x, y, pen):
+        if draw(painter, x, y, pen):
+            hits.append(id(y))
+            return True
+        return False
+
+    monkeypatch.setattr(tiles, 'draw_tiled_path', observe)
+    viewport = canvas._glw.viewport()
+    first = viewport.grab().toImage()
+    assert set(hits) == {id(curve.yData) for curve in curves}
+    assert all(curve.cacheMode() == QGraphicsItem.NoCache for curve in curves)
+    hits.clear()
+    assert not canvas.grab_pixmap().isNull()
+    assert not hits
+    monkeypatch.setattr(tiles, 'draw_tiled_path', lambda *args: False)
+    assert first == viewport.grab().toImage()

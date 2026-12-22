@@ -1202,7 +1202,12 @@ class ViewMixin:
                     anchor = restore_anchor(self._view_focus.subplot_anchor(state))
                     if anchor is not None or not canvas.axes_list:
                         self._view_focus.remember_subplot_anchor(state, anchor)
-                canvas.settle_view_restore()
+                # A split restore paints the overlay twice during layout.
+                # Unlike the subplot cache, its stroke is paid on both paints.
+                if state.plot_mode == "overlay" and self.view_manager.split_with is not None:
+                    canvas.settle_view_restore(defer_aa=True)
+                else:
+                    canvas.settle_view_restore()
                 self.chart_stack._card_for_canvas(canvas).toolbar.settle_view_history(state)
                 restore_placement = getattr(canvas, "restore_cursor_placement", None)
                 if callable(restore_placement):

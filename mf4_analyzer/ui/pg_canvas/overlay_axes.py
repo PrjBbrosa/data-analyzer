@@ -416,8 +416,8 @@ class OverlayAxisManager(_CanvasBackref):
                 add_line_item(pdi)
         else:
             pdi = pi.plot(bind_t, bind_s, pen=pen, name=name, **connect_kw)
-            if not self._overlay_mode and query is None and not connect_kw:
-                bind_time_curve(self._c, pdi.curve, ck)
+        if query is None and not connect_kw:
+            bind_time_curve(self._c, pdi.curve, ck)
         remember_stored_color(pdi, color)
         if query is not None and query.point_marker:
             pdi.setSymbol("o")
