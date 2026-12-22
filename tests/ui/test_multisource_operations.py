@@ -88,12 +88,13 @@ def _named(w, value):
 
 
 def _views(w):
-    from mf4_analyzer.ui.analysis_view_bridge import DERIVED_PARAMS
+    from mf4_analyzer.ui.analysis_view_state import DERIVED_PARAMS
 
     out = {}
     for section, manager in w.analysis_managers.items():
         for view in manager.views:
-            params = {k: v for k, v in view.params.items() if k not in DERIVED_PARAMS}
+            params = dict(view.params)
+            assert not DERIVED_PARAMS & params.keys()
             if not any(p.sources for p in view.panes):
                 params.pop("fs", None)  # An empty View has no signal to sample.
             out[section, view.view_id] = {
@@ -295,18 +296,12 @@ def _check_saved(w, path):
         assert saved == json.loads(json.dumps([v.to_dict() for v in manager.views]))
 
 
-def _settled(views, current, section, used):
-    """A View Fs that was mixed becomes the rate of the one remaining source.
-
-    It is stored by the next capture, so both values are accepted until then.
-    """
+def _settled(views, section, used):
+    """A View Fs that was mixed becomes the rate of the one remaining source."""
     if None in used and section in ("fft_time", "order"):
-        rate = next(_RATES[name] for name in used if name)
         for key, view in views.items():
             if key[0] == section:
-                fs = current[key]["params"]["fs"]
-                assert fs in (None, rate)
-                view["params"]["fs"] = fs
+                view["params"]["fs"] = next(_RATES[name] for name in used if name)
     return views
 
 
@@ -370,7 +365,7 @@ def _exercise(section, seed, app, qtbot, tmp_path, patch, caplog):
             _compute(w, section, app, qtbot)
             loose = _pictures(w, section, reopened=True)
             assert w.save_project(path)
-            views = _settled(views, _views(w), section, used)
+            views = _settled(views, section, used)
             w.close_project(already_confirmed=True)
             w.open_project(path)
             wait_for_imports(w)
@@ -402,17 +397,11 @@ def _exercise(section, seed, app, qtbot, tmp_path, patch, caplog):
                         views[key] = current[key]
                     continue
                 view["panes"][index] = current[key]["panes"][index]
-        views = _settled(views, current, section, used)
+        views = _settled(views, section, used)
         assert current == views, (step, op)
         drawn = _pictures(w, section)
         for index in range(2):
             assert drawn[index] == pictures[index], (step, op, index)
         _check_controls(w, section, focus, used)
-        noted = [r.getMessage() for r in caplog.records]
-        # An empty View follows the active file. A View that lost a pane takes
-        # the remaining rate. Both were checked above.
-        unused = [k for k in w.analysis_managers if k != section or None in used]
-        assert not [m for m in noted if m not in {
-            f"Capture changed saved analysis parameters: section={k} keys=fs" for k in unused
-        }], (step, op)
+        assert not [r.getMessage() for r in caplog.records], (step, op)
         caplog.clear()

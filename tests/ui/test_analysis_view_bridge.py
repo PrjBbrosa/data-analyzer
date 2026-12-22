@@ -370,7 +370,7 @@ def test_overlay_pin_seam_prefers_chart_stack_host():
      {"db_reference_mode": "auto", "db_reference": 2.0}, None),
     ({"db_reference_mode": "manual", "db_reference": 1.0},
      {"db_reference_mode": "manual", "db_reference": 2.0}, logging.WARNING),
-    ({"fs": 2000.0}, {"fs": 1000.0}, logging.INFO),
+    ({"fs": 2000.0}, {"fs": 1000.0}, logging.WARNING),
     ({"nfft": 1024, "window": "hanning"}, {"nfft": None, "window": "hanning"}, logging.WARNING),
     ({"nfft": 1024, "window": "hanning"}, {"nfft": 1024}, logging.WARNING),
 ])

@@ -57,6 +57,14 @@ def forget_mixed_rate(files, state):
         state.params = dict(state.params, fs=None)
 
 
+def settle_view_rate(files, state):
+    """Give a View without a rate the one its remaining panes share."""
+    params = state.params or {}
+    rows = pane_rates(files, state)
+    if "fs" in params and not params["fs"] and rows and not has_mixed_table_rates(rows):
+        state.params = dict(params, fs=rows[0][1])
+
+
 def effective_pane_fs(files, state, source, fs):
     """The Fs one table source must be computed with.
 

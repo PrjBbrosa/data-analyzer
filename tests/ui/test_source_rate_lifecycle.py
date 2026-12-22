@@ -308,3 +308,93 @@ def test_fractional_source_rate_is_not_rounded_by_its_field(qtbot, tmp_path, sec
     assert ctx.fs() == rate
     ctx.spin_fs.setValue(480.)
     assert ctx.fs() == 480.
+
+
+def _picked(win, section, fid):
+    """Pick speed of ``fid`` as the only signal of the section's View."""
+    ctx = win._analysis_ctx(section)
+    if section == "order":
+        _select(ctx.combo_rpm, (fid, "rpm"))
+    _select(ctx.combo_sig, (fid, "speed"))
+    return ctx, win.analysis_managers[section].get(0)
+
+
+def _saved_params(win, path, section, index=0):
+    assert win.save_project(path)
+    views = json.loads(path.read_text(encoding="utf-8"))["analysis_views"]
+    return views[section]["views"][index]["params"]
+
+
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+@pytest.mark.parametrize("after", ["save", "page", "view", "compute"])
+def test_manual_rate_is_in_the_view_as_soon_as_it_is_edited(
+    qtbot, tmp_path, caplog, section, after,
+):
+    win = _loaded(qtbot, tmp_path, section)
+    a, b, _c = win.files
+    ctx, state = _picked(win, section, b)
+    assert state.params["fs"] == 2000.
+    before = win._project_dirty.revision
+    ctx.spin_fs.setValue(1900.)
+    assert state.params["fs"] == 1900.
+    assert win._project_dirty.revision > before
+    if after == "save":
+        assert _saved_params(win, tmp_path / "now.tlproj", section)["fs"] == 1900.
+    elif after == "page":
+        win.toolbar._set_mode("time")
+        win.toolbar._set_mode(section)
+    elif after == "view":
+        manager = win.analysis_managers[section]
+        win._on_analysis_new(section)
+        qtbot.waitUntil(lambda: manager.active == 1)
+        win._attach_files_to_active_context([a])
+        _select(ctx.combo_sig, (a, "speed"))
+        assert manager.get(1).params["fs"] == win.files[a].fs
+        win._on_analysis_switch(section, 0)
+    else:
+        _compute_heatmap(win, qtbot, section)
+        if section == "order":  # FFT vs Time computes on the file's own clock.
+            key, = state.panes[0].result_binding.keys
+            assert win.analysis_caches[section].get(key).params.fs == pytest.approx(1900.)
+    assert state.params["fs"] == ctx.fs() == 1900.
+    assert "Capture changed saved analysis parameters" not in caplog.text
+
+
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_a_new_source_replaces_the_manual_rate_at_once(qtbot, tmp_path, caplog, section):
+    win = _loaded(qtbot, tmp_path, section)
+    _a, b, c = win.files
+    ctx, state = _picked(win, section, b)
+    ctx.spin_fs.setValue(1900.)
+    _select(ctx.combo_sig, (c, "speed"))
+    assert state.params["fs"] == ctx.fs() == 4000.
+    assert _saved_params(win, tmp_path / "now.tlproj", section)["fs"] == 4000.
+    assert "Capture changed saved analysis parameters" not in caplog.text
+
+
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_manual_rate_returns_after_a_view_without_an_editable_rate(
+    qtbot, tmp_path, section,
+):
+    """A read-only Fs field must not replace the rate of the next View."""
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    win = _loaded(qtbot, tmp_path, section)
+    _a, b, _c = win.files
+    ctx, state = _picked(win, section, b)
+    ctx.spin_fs.setValue(1900.)
+    t = np.arange(4001) / 500
+    win.request_explicit_native_import(write_signal_groups_mf4(
+        tmp_path / "own.mf4", [[("tone", np.sin(2 * np.pi * 40 * t), t, "Nm")]],
+    ))
+    wait_for_imports(win)
+    native = next(reversed(win.files))
+    win._on_analysis_new(section)
+    manager = win.analysis_managers[section]
+    qtbot.waitUntil(lambda: manager.active == 1)
+    win._attach_files_to_active_context([native])
+    _select(ctx.combo_sig, (native, "tone"))
+    assert ctx.spin_fs.isReadOnly()
+    win._on_analysis_switch(section, 0)
+    assert not ctx.spin_fs.isReadOnly()
+    assert state.params["fs"] == ctx.fs() == 1900.

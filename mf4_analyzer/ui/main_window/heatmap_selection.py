@@ -182,7 +182,6 @@ class HeatmapSelection:
             return False
 
         # File activation fills the empty inspector before a signal exists.
-        # Include uncommitted Fs edits, which do not emit a parameter signal.
         ctx = self.window._analysis_ctx(section)
         rates = {defaults["fs"]}
         for fid in state.attached_file_ids:
@@ -191,7 +190,7 @@ class HeatmapSelection:
                 fs = getattr(fd, "fs", None)
                 if fs is not None:
                     rates.update((float(fs), round(float(fs), ctx.spin_fs.decimals())))
-        return ctx.fs() in rates and state.params.get("fs", defaults["fs"]) in rates
+        return state.params.get("fs", defaults["fs"]) in rates
 
     def changed(self):
         w = self.window

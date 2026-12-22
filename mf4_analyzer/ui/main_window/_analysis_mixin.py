@@ -61,6 +61,7 @@ from ..analysis_view_state import pane_has_frf_pair
 from .analysis_comparison import AnalysisViewTarget
 from .analysis_context import AnalysisContext, PendingAnalysisViews
 from .fft_reveal import FftReveal, fft_display_signature
+from .pane_sampling import forget_mixed_rate, settle_view_rate
 from .analysis_time_range import (
     common_range,
     covered_range_adjustment,
@@ -1454,7 +1455,11 @@ class AnalysisMixin:
                 )
                 if ctrl is not None:
                     ctrl.clear_pane(section, state.view_id, 1)
+                if section in {'fft_time', 'order'}:
+                    forget_mixed_rate(self.files, state)
                 state.remove_second_pane()
+                if section in {'fft_time', 'order'}:
+                    settle_view_rate(self.files, state)
                 page.exit_split()
                 if pair is None:
                     self._project_analysis_pane_focus(section, state, 0)
@@ -1800,6 +1805,18 @@ class AnalysisMixin:
                 page.pane_canvas(pane_idx), state.panes[pane_idx],
                 chart_stack=self.chart_stack,
             )
+
+    def _analysis_edit_reaches_view(self, section) -> bool:
+        """Only the visible section's controls speak for the View they show."""
+        return (
+            not self._applying_analysis_view
+            and not getattr(self, "_opening_project", False)
+            and not getattr(self, "_restoring_project", False)
+            and self.chart_stack.current_mode() == section
+        )
+
+    def _on_analysis_fs_edited(self, section, _value=None):
+        self._sync_active_analysis_params(section)
 
     def _sync_active_analysis_params(self, section):
         """Persist the active contextual's full View payload immediately.

@@ -23,7 +23,7 @@ from .file_scope_follow import (
     load_follow_prefs,
     save_follow_prefs,
 )
-from .pane_sampling import forget_mixed_rate
+from .pane_sampling import forget_mixed_rate, settle_view_rate
 
 
 # Compat alias — historical name used by docs / older patches.
@@ -301,6 +301,8 @@ class ChannelScopeMixin:
         if section in ("fft_time", "order"):
             forget_mixed_rate(self.files, state)
         detach_analysis_files(state, removing)
+        if section in ("fft_time", "order"):
+            settle_view_rate(self.files, state)
         refresh_range = getattr(
             self, "_refresh_analysis_time_range_after_source_loss", None,
         )
@@ -634,6 +636,8 @@ class ChannelScopeMixin:
                 if section in ("fft_time", "order"):
                     forget_mixed_rate(self.files, state)
                 impact = detach_analysis_files(state, removed)
+                if section in ("fft_time", "order"):
+                    settle_view_rate(self.files, state)
                 if impact.revoked_panes:
                     self._retire_closed_analysis_panes(section, state, impact)
 
@@ -643,7 +647,7 @@ class ChannelScopeMixin:
         }
         if not removed:
             return
-        for manager in self.analysis_managers.values():
+        for section, manager in self.analysis_managers.items():
             for state in manager.views:
                 for pane in state.panes:
                     before_signal_sources = (tuple(pane.sources), pane.rpm_source)
@@ -662,6 +666,8 @@ class ChannelScopeMixin:
                     if before_signal_sources != (tuple(pane.sources), pane.rpm_source):
                         pane.xlim = pane.ylim = None
                         pane.viewport_origin = {"x": "auto", "y": "auto"}
+                if section in ("fft_time", "order"):
+                    settle_view_rate(self.files, state)
         refresh_range = getattr(
             self, "_refresh_analysis_time_range_after_source_loss", None,
         )

@@ -78,17 +78,14 @@ def capture_params_to_state(ctx, state, *, section="", user_edit=False) -> None:
 
     User edits reach the View when they happen, so any other capture should
     find it already up to date. A difference means a projection is about to
-    overwrite saved parameters. Fs is the exception: a manual rate, or the
-    rate of a newly picked source, still arrives here, so it is only noted.
+    overwrite saved parameters.
     """
     params = requested_params_from_context(ctx, state)
     changed = [] if user_edit else _captured_changes(state.params or {}, params)
     if changed:
-        only_fs = changed == ["fs"]
-        logger.log(
-            logging.INFO if only_fs else logging.WARNING,
+        logger.warning(
             "Capture changed saved analysis parameters: section=%s keys=%s",
-            section, ",".join(changed), stack_info=not only_fs,
+            section, ",".join(changed), stack_info=True,
         )
     state.params = params
     state.preset_baseline = _copy_preset_baseline(_read_preset_baseline(ctx))

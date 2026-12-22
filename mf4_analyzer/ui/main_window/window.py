@@ -1559,6 +1559,10 @@ class MainWindow(
             _preset_ctx.preset_committed.connect(
                 partial(self._on_preset_committed, _preset_section)
             )
+        for section in ('fft_time', 'order'):
+            self._analysis_ctx(section).spin_fs.valueChanged.connect(
+                partial(self._on_analysis_fs_edited, section)
+            )
         # A reference edit changes presentation of the accepted result only.
         # Deferred refresh lets Auto-to-Manual commit finish before drawing.
         for section in ('fft', 'fft_time', 'order'):
@@ -3234,7 +3238,11 @@ class MainWindow(
             ctx._refresh_fft_summary()
 
     def _project_signal_rate(self, section, sources, span, *, sync_table=False):
-        """Project the committed clock. Heatmap drafts have a separate preview."""
+        """Show the View's rate, or that of its sources when it has none.
+
+        ``sync_table`` marks a newly picked source, whose own rate replaces
+        the View's. Heatmap drafts have a separate preview.
+        """
         from ...io.signal_access import known_sampling_hz
         ctx = self._analysis_ctx(section)
         if section == "fft":
@@ -3262,15 +3270,24 @@ class MainWindow(
                 if ctx.spin_fs.show_clock(clock):
                     refresh()
                 return
+            ctx.spin_fs.show_clock(None)
             # A View whose panes disagreed has no rate left to restore.
-            unset = "fs" in state.params and state.params["fs"] is None
-            if sync_table or unset or ctx.spin_fs.isReadOnly():
-                ctx.spin_fs.show_clock(None)
-                fs = known_sampling_hz(fd, channel)
-                if fs is not None:
-                    ctx.set_fs(fs)
+            fs = None if sync_table else state.params.get("fs")
+            fs = fs or known_sampling_hz(fd, channel)
         else:
             ctx.spin_fs.show_clock(None)
+            fs = state.params.get("fs")
+        if fs and fs != ctx.fs():
+            ctx.set_fs(fs)
+
+    def _on_picked_signal_rate(self, section, source):
+        """A picked source brings its rate to the View and to the Fs field."""
+        picked = self._analysis_edit_reaches_view(section)
+        self._project_signal_rate(
+            section, [source], self._pane_time_range_for(section), sync_table=picked,
+        )
+        if picked:
+            self._sync_active_analysis_params(section)
 
     def _on_inspector_signal_changed(self, mode, data):
         """Fs auto-sync per §6.3: spin_fs reflects selected signal's source file Fs.
@@ -3301,7 +3318,7 @@ class MainWindow(
         fid, ch = data
         if fid not in self.files:
             return
-        self._project_signal_rate(mode, [data], self._pane_time_range_for(mode), sync_table=True)
+        self._on_picked_signal_rate(mode, data)
         if mode == 'fft':
             # FFT source selection changed: keep the computed spectrum but
             # mark it stale (no auto-recompute); the live preview still
@@ -3327,9 +3344,7 @@ class MainWindow(
         fid, ch = data
         if fid not in self.files:
             return
-        self._project_signal_rate(
-            'fft_time', [data], self._pane_time_range_for('fft_time'), sync_table=True,
-        )
+        self._on_picked_signal_rate('fft_time', data)
 
     def _on_db_reference_value_edited(self, section, _value=None):
         """Repaint a reference edit from cache without submitting analysis.
@@ -3424,6 +3439,8 @@ class MainWindow(
                     state = self._analysis_state_for_capture(section)
                     if not any(pane.sources for pane in state.panes):
                         ctx.set_fs(fd.fs)
+                        if "fs" in state.params:
+                            state.params = dict(state.params, fs=ctx.fs())
             self._update_time_source_range_limits()
         self._refresh_project_session_chrome()
 
