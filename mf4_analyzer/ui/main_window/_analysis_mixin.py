@@ -198,7 +198,7 @@ class AnalysisMixin:
             pending.target = None
         if idx == mgr.active:
             return
-        self._read_back_active_analysis_view(section)
+        self._capture_active_analysis_view(section)
         # A tab selects a page, even when that View is already a visible peer.
         # Capture while the old binding is alive; suspend preserves host→peer.
         self._suspend_comparison_display(section)
@@ -233,7 +233,7 @@ class AnalysisMixin:
 
     def _on_analysis_new(self, section):
         self._ultraview.cancel_navigation()
-        self._read_back_active_analysis_view(section)
+        self._capture_active_analysis_view(section)
         prefs = self.navigator.follow_prefs()
         inherit = (
             prefs.inherit_on_new_view
@@ -2273,7 +2273,7 @@ class AnalysisMixin:
                 # Direct manager activation also leaves the old comparison.
                 # The comparison focus still identifies the outgoing editor
                 # even though manager.active already names the destination.
-                self._read_back_active_analysis_view(section)
+                self._capture_active_analysis_view(section)
                 self._suspend_comparison_display(section)
         page = self._analysis_page(section)
         self._applying_analysis_view = True

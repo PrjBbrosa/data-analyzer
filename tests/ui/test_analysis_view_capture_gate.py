@@ -42,7 +42,6 @@ _ACTIVE_CALLERS = [
 ]
 # These still copy the parameter controls onto the View before capturing it.
 _READ_BACK_CALLERS = {
-    "_on_analysis_switch", "_on_analysis_new", "_on_analysis_view_switched", "_on_mode_changed",
     "save_project",
     "do_frf", "do_fft", "do_order_time", "do_fft_time", "_prepare",
     "_on_analysis_delete", "_on_analysis_close_others", "_on_analysis_duplicate",

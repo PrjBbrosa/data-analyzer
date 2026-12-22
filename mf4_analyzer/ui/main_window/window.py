@@ -2329,7 +2329,7 @@ class MainWindow(
                 self._capture_focused_view()
                 self._remember_split_time_pictures()
             elif old_mode in self.analysis_managers:
-                self._read_back_active_analysis_view(old_mode)
+                self._capture_active_analysis_view(old_mode)
             if uv is not None:
                 uv.capture_before_section_hidden(old_mode)
         stack = self.chart_stack

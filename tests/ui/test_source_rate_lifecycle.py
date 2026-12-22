@@ -180,8 +180,10 @@ def test_active_file_fallback_preserves_saved_order_fs(qtbot, tmp_path, rate):
     ctx = win.inspector.order_ctx
     _select(ctx.combo_rpm, (b, "rpm"))
     _select(ctx.combo_sig, (a, "speed"))
-    if rate == 499.976:
-        ctx.apply_params({"fs": rate})
+    if rate == 499.976:  # A rate from a project, finer than the field can type.
+        state = win.analysis_managers["order"].get(0)
+        state.params = dict(state.params, fs=rate)
+        win._apply_analysis_params("order", state)
     else:
         ctx.spin_fs.setValue(rate)
     win.navigator.set_active(c)
