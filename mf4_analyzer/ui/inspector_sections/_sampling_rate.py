@@ -28,6 +28,7 @@ class SamplingRateField(CompactDoubleSpinBox):
         self._projection = None
         self._table_selection = None
         self._editable_rate = 1000.
+        self._exact_rate = None
         self.setRange(1., 1e6)
         self.setValue(1000.)
         self.setSuffix(" Hz")
@@ -37,7 +38,17 @@ class SamplingRateField(CompactDoubleSpinBox):
             return self._projection[0]
         if self._table_selection is not None and self.value() == self._editable_rate:
             return self._table_selection[1]
+        if self._exact_rate is not None and self.value() == self._exact_rate[0]:
+            return self._exact_rate[1]
         return self.value()
+
+    def set_rate(self, rate):
+        """Show ``rate`` without losing the digits the field cannot display."""
+        with QSignalBlocker(self):
+            self.setValue(rate)
+        # A read-only projection clamps the value. It has its own rate.
+        fits = abs(self.value() - rate) <= 10. ** -self.decimals()
+        self._exact_rate = (self.value(), rate) if fits else None
 
     def show_table_rate(self, sources, rate):
         """Refresh the editable FFT default only when its source changes."""

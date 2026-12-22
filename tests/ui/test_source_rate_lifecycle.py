@@ -278,3 +278,33 @@ def test_old_project_with_derived_values_opens_and_computes_the_same(
     assert source[1] == "speed"
     np.testing.assert_array_equal(_compute_heatmap(win, qtbot, section), expected)
     assert "Capture changed saved analysis parameters" not in caplog.text
+
+
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_fractional_source_rate_is_not_rounded_by_its_field(qtbot, tmp_path, section):
+    """The field shows two decimals. The calculation must use the file's rate."""
+    win = _loaded(qtbot, tmp_path, section)
+    path = tmp_path / "fraction.csv"
+    t = np.arange(9001) / 499.9764
+    pd.DataFrame({
+        "time": t, "speed": np.sin(2 * np.pi * 40 * t), "rpm": 1200.,
+    }).to_csv(path, index=False)
+    win.load_file(str(path))
+    wait_for_imports(win)
+    fid = next(reversed(win.files))
+    rate = win.files[fid].fs
+    assert rate != round(rate, 2)
+    win._attach_files_to_active_context([fid])
+    ctx = win._analysis_ctx(section)
+    if section == "order":
+        _select(ctx.combo_rpm, (fid, "rpm"))
+    win.channel_list._channel_item_for(fid, "speed").setCheckState(0, Qt.Checked)
+    assert ctx.fs() == rate
+    _compute_heatmap(win, qtbot, section)
+    state = win.analysis_managers[section].get(0)
+    assert state.params["fs"] == rate
+    win.toolbar._set_mode("time")
+    win.toolbar._set_mode(section)
+    assert ctx.fs() == rate
+    ctx.spin_fs.setValue(480.)
+    assert ctx.fs() == 480.

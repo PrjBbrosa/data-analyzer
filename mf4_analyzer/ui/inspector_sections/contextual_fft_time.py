@@ -540,9 +540,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         return self.spin_fs.sampling_rate()
 
     def set_fs(self, fs):
-        self.spin_fs.blockSignals(True)
-        self.spin_fs.setValue(float(fs))
-        self.spin_fs.blockSignals(False)
+        self.spin_fs.set_rate(float(fs))
         self._refresh_tf_summary()
 
     def set_auto_nfft_provider(self, provider):
@@ -735,7 +733,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
                 self.combo_sig.setCurrentIndex(i)
         if 'fs' in d:
             try:
-                self.spin_fs.setValue(float(d['fs']))
+                self.spin_fs.set_rate(float(d['fs']))
             except (TypeError, ValueError):
                 pass
         if 'window' in d:
