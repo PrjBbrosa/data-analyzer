@@ -23,6 +23,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 
 from ...io.signal_access import channel_in_source, has_independent_time
+from ...ui_kit.qt_lifecycle import on_destroyed, weak_bound
 from ..analysis_cache import AnalysisResultCache
 from ..analysis_run_ledger import (
     CANCELLED,
@@ -601,7 +602,9 @@ class HeatmapMultichannelController(QObject):
                 self._window, title=f"多通道{_SECTION_LABELS[section]} · 运行状态",
             )
             dialog.cancel_requested.connect(partial(self.cancel_run, section, run.run_id))
-            dialog.destroyed.connect(partial(self._dialog_destroyed, section, id(dialog)))
+            on_destroyed(
+                dialog, partial(weak_bound(self._dialog_destroyed), section, id(dialog)),
+            )
             self._status_dialogs[section] = dialog
         self._refresh_status(section, run.run_id)
         dialog.show()

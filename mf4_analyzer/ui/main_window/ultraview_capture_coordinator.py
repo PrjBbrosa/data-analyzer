@@ -43,6 +43,7 @@ from ...ultraview_core.model import (
     UltraViewRef,
     UltraViewWorkspaceState,
 )
+from ...ui_kit.qt_lifecycle import on_destroyed, weak_bound
 from ...ultraview_core.serialization import (
     presentation_digest,
     workspace_to_payload,
@@ -2287,7 +2288,7 @@ class UltraViewCaptureCoordinator(QObject):
         ident = id(canvas)
         if ident in self._destroy_watched:
             return
-        canvas.destroyed.connect(partial(self._on_canvas_destroyed, ident))
+        on_destroyed(canvas, partial(weak_bound(self._on_canvas_destroyed), ident))
         self._destroy_watched.add(ident)
 
     def _on_canvas_destroyed(self, ident: int, *_args) -> None:
