@@ -5789,8 +5789,13 @@ class TimeDomainCanvasPG(QWidget):
         """A hidden viewport cannot supply presentation paint evidence."""
         self._curve_hover.cancel()
         self._cursor.cancel_pending_hover()
+        self._cursor.pause_keyboard_readout()
         self._invalidate_presentation_paint_ack()
         super().hideEvent(event)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._cursor.resume_keyboard_readout()
 
     def _on_resize_settled(self):
         """Run label/tick/layout/data work once after the final resize event."""

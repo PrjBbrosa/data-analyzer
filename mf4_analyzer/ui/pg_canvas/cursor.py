@@ -1162,6 +1162,15 @@ class CursorController(_CanvasBackref):
             self._emit_single_cursor_html(x)
             self.draw_idle()
 
+    def pause_keyboard_readout(self):
+        self._keyboard_readout_timer.stop()
+
+    def resume_keyboard_readout(self):
+        """Publish a step whose readout was still waiting when the plot hid."""
+        x = self.keyboard_cursor_x()
+        if x is not None and x != self._keyboard.rendered_x:
+            self._keyboard_readout_timer.start(0)
+
     def _cursor_step_text(self):
         return f"步长 {_CURSOR_STEP_SIZES[self._keyboard.step_level]} 点"
 
