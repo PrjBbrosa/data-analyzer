@@ -2891,7 +2891,7 @@ class ProjectIOMixin:
         else:
             saved_mode = "time"
         for sec in self.analysis_managers:
-            self._read_back_active_analysis_view(
+            self._capture_active_analysis_view(
                 sec, capture_sources=(sec == current_mode))
 
         doc = self._assemble_project_document(path, saved_mode=saved_mode)
