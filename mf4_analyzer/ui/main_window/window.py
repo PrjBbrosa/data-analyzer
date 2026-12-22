@@ -3249,6 +3249,9 @@ class MainWindow(
             if ctx.spin_fs.show_rate_summary("多采样率", "\n".join(details)):
                 refresh()
             return
+        if not sources and rows:
+            # An empty focused pane still edits the Fs of the panes beside it.
+            sources = [rows[0][0]]
         if sources:
             fid, channel = sources[0][:2]
             fd = self.files.get(fid)

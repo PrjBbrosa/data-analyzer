@@ -230,3 +230,31 @@ def test_native_pane_does_not_lend_its_clock_to_a_table_pane(qtbot, tmp_path):
     for focus in (1, 0):
         page.set_focused_index(focus)
         _assert_orders(_compute(win, qtbot), [1000.0, 500.0])
+
+
+@pytest.mark.parametrize("section", ["order", "fft_time"])
+def test_empty_focused_pane_does_not_keep_the_closed_rate(qtbot, tmp_path, section):
+    win = _loaded(qtbot, tmp_path, section)
+    a, b, _c = win.files
+    _split(win, b, a, section)
+    path = tmp_path / "closed.tlproj"
+    assert win.save_project(path)
+    win.close_project(already_confirmed=True)
+    win.open_project(path)
+    wait_for_imports(win)
+    slow = next(fid for fid, fd in win.files.items() if fd.fs == pytest.approx(1000.0))
+    page = win._analysis_page(section)
+    page.set_focused_index(1)
+    win._close(slow, force=True)  # Focus stays on the pane that just lost its file.
+    assert win.save_project(path)
+    win.close_project(already_confirmed=True)
+    win.open_project(path)
+    wait_for_imports(win)
+    ctx = win._analysis_ctx(section)
+    (ctx.btn_ot if section == "order" else ctx.btn_compute).click()
+    qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy(section), timeout=10000)
+    key, = win.analysis_managers[section].get(0).panes[0].result_binding.keys
+    result = win.analysis_caches[section].get(key)
+    assert (ctx.fs(), result.params.fs) == pytest.approx((2000.0, 2000.0))
+    if section == "order":
+        _assert_orders([result], [2000.0])
