@@ -580,7 +580,7 @@ class OrderMixin:
         # rpm_source) so a later view switch renders from analysis_caches.
         if not self._offer_analysis_time_range_before_compute('order'):
             return
-        self._capture_active_analysis_view('order')
+        self._read_back_active_analysis_view('order')
         # Preserve the established UI policy: a second click reports busy and
         # drops rather than implicitly replacing the active batch.
         if self._analysis_jobs.is_running('order'):

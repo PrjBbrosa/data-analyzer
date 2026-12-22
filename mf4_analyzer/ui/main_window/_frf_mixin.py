@@ -1494,7 +1494,7 @@ class FrfMixin:
     def do_frf(self, force=False):
         if not self._offer_analysis_time_range_before_compute("frf"):
             return False
-        self._capture_active_analysis_view("frf")
+        self._read_back_active_analysis_view("frf")
         _manager, state, page, pane_idx, pane = self._active_frf_state()
         units_confirmed = False
         if pane.is_multi_output and pane.input_source is not None:

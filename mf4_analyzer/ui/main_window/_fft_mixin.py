@@ -715,7 +715,7 @@ class FFTMixin:
             return
         if not self._offer_analysis_time_range_before_compute('fft'):
             return
-        self._capture_active_analysis_view('fft')
+        self._read_back_active_analysis_view('fft')
         state = self._analysis_state_for_dispatch('fft')
         self._clear_analysis_view_viewports(state)
         fft_params = self.inspector.fft_ctx.compute_params()

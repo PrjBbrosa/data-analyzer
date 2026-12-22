@@ -263,7 +263,7 @@ class ChannelScopeMixin:
             return False
         section, _mgr, state = resolved
         if self.chart_stack.current_mode() == section:
-            self._capture_active_analysis_view(section)
+            self._read_back_active_analysis_view(section)
         attached = set(state.attached_file_ids)
         removing = tuple(
             fid

@@ -435,7 +435,7 @@ class FFTTimeMixin:
         """
         if not self._offer_analysis_time_range_before_compute('fft_time'):
             return
-        self._capture_active_analysis_view('fft_time')
+        self._read_back_active_analysis_view('fft_time')
         if self._analysis_jobs.is_running('fft_time'):
             self._emit_compute_feedback(
                 ComputeOutcome(),
