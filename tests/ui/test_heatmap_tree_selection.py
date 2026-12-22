@@ -215,12 +215,15 @@ def test_modal_mutation_aborts_whole_selection(win, monkeypatch, change):
 
 
 def test_project_remap_ignores_old_template_signal():
+    from mf4_analyzer.ui.analysis_view_state import AnalysisViewState
     from mf4_analyzer.ui.project_io import remap_analysis_view_fids
 
     view = {"params": {"signal": ["old", "X"]}, "panes": [{"sources": [["old", "Y"]]}]}
     payload = {"fft_time": {"views": [view]}}
     actual = remap_analysis_view_fids(payload, {"old": "new"})["fft_time"]["views"][0]
-    assert tuple(actual["params"]["signal"]) == ("new", "Y")
+    restored = AnalysisViewState.from_dict({"name": "V", "tab_color": "#fff", **actual})
+    assert restored.panes[0].sources == [("new", "Y")]
+    assert "signal" not in restored.params
     assert view["params"]["signal"] == ["old", "X"]
 
 
@@ -258,7 +261,7 @@ def test_pending_range_and_checks_do_not_dirty_or_leak_on_reopen(win, qtbot, tmp
     item = (_fid_of(restored, "drive.csv"), "Acc_X")
     state = restored.analysis_managers["fft_time"].get(0)
     assert state.panes[0].sources == _checked(restored) == [item]
-    assert tuple(state.params["signal"]) == item
+    assert "signal" not in state.params
     assert state.panes[0].time_range is None
 
 

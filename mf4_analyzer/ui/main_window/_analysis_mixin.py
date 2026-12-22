@@ -4025,7 +4025,10 @@ class AnalysisMixin:
         Overlaying saved keys onto the current schema keeps cache identity
         aligned with a later apply/get round-trip of the same View.
         """
-        live = dict(self._analysis_compute_params(section))
+        from ..analysis_view_state import requested_params
+
+        # A derived value on the live controls belongs to the shown source.
+        live = requested_params(self._analysis_compute_params(section))
         saved = dict(getattr(state, "params", None) or {})
         live.update({key: saved[key] for key in live if key in saved})
         return live
@@ -4584,8 +4587,10 @@ class AnalysisMixin:
         values the Inspector displays for it instead of raising ``KeyError``.
         Saved keys always win; nothing is written back to the View.
         """
+        from ..analysis_view_state import requested_params
+
         saved = dict(saved or {})
-        live = self._analysis_live_params(section)
+        live = requested_params(self._analysis_live_params(section))
         missing = {key: live[key] for key in live if key not in saved}
         if missing:
             saved.update(missing)

@@ -12,6 +12,7 @@ import logging
 
 from dataclasses import replace
 
+from .analysis_view_state import requested_params
 from .pinned_cursor_state import PinnedCursorCollection, collection_from_dict
 from .view_overlay_state import (
     normalize_cursor_placement,
@@ -19,9 +20,6 @@ from .view_overlay_state import (
 )
 
 logger = logging.getLogger(__name__)
-
-# Facts re-read from the pane source or the last computation, not requests.
-DERIVED_PARAMS = frozenset({"signal", "nfft_preview", "nfft_effective"})
 
 
 def _copy_preset_baseline(value):
@@ -52,7 +50,7 @@ def requested_params_from_context(ctx, state) -> dict:
     """Merge non-Z controls while keeping an unedited projected request exact."""
     current_params = getattr(ctx, "current_params", None)
     params_getter = current_params if callable(current_params) else ctx.get_params
-    params = dict(params_getter())
+    params = requested_params(params_getter())
     projection = getattr(ctx, "color_policy_projection", None)
     if callable(projection) and projection() is not None:
         for key in ("z_auto", "z_floor", "z_ceiling"):
@@ -65,7 +63,7 @@ def requested_params_from_context(ctx, state) -> dict:
 
 def _captured_changes(before, after) -> list[str]:
     """Saved request keys that this capture would change or drop."""
-    derived = set(DERIVED_PARAMS)
+    derived = set()
     if before.get("db_reference_mode") == after.get("db_reference_mode") == "auto":
         derived.add("db_reference")
     missing = object()

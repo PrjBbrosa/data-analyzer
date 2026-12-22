@@ -577,7 +577,6 @@ def test_a4_recompute_existing_uses_each_views_own_intent(win, qtbot, monkeypatc
     # Edit one View's own request; reorder the tabs; switch pages.
     edited = win._analysis_state_by_id("fft_time", created[1])
     edited.params["nfft"] = 2048
-    edited.params["nfft_effective"] = 2048
     manager.reorder(len(manager.views) - 1, 0)
     win._on_analysis_switch("fft_time", 1)
     calls = _no_dispatch(win, monkeypatch)
@@ -734,7 +733,6 @@ def test_fft_time_target_with_incomplete_saved_params_computes_and_renders(win, 
     stripped = win._analysis_state_by_id("fft_time", created[1])
     _strip_display_keys(stripped)
     stripped.params["nfft"] = 2048
-    stripped.params["nfft_effective"] = 2048
 
     result = controller.compute_targets("fft_time", [created[1]])
     assert result.accepted, result.message

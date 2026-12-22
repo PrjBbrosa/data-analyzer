@@ -348,8 +348,6 @@ def _target_params(
         params["fs"] = float(info.fs)
     if template.section == "order":
         params["rpm_mode"] = "manual" if template.rpm_mode == "manual" else "channel"
-    elif "signal" in params:
-        params["signal"] = info.key if info is not None else None
     if (
         info is not None and auto_reference_for is not None
         and params.get("db_reference_mode") == "auto"

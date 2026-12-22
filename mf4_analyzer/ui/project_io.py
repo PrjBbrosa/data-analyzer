@@ -985,11 +985,6 @@ def remap_analysis_view_fids(analysis_views: dict, fid_map: dict) -> dict:
                         pn.pop("heatmap_color_basis", None)
                 panes.append(pn)
             v["panes"] = panes
-            if section == "fft_time" and "signal" in (view.get("params") or {}):
-                # Legacy template signal may name a different channel or file.
-                # Pane sources are authoritative. Split Views have no shared signal.
-                primary = panes[0]["sources"] if len(panes) == 1 else []
-                v["params"] = dict(view["params"], signal=primary[0] if primary else None)
             if "attached_file_ids" in view:
                 v["attached_file_ids"] = normalize_analysis_attachments(
                     fid_map[fid]

@@ -682,3 +682,14 @@ def test_corrupt_heatmap_basis_is_local_loss_and_logs_once(caplog):
     assert pane.sources == [("f1", "signal")]
     assert pane.heatmap_color_basis is None
     assert sum("heatmap_color_basis" in record.message for record in caplog.records) == 1
+
+
+def test_derived_params_of_an_old_project_are_ignored():
+    old = {"name": "V", "tab_color": "#fff", "params": {
+        "window": "hanning", "nfft": None, "nfft_mode": "auto",
+        "signal": ["gone", "X"], "nfft_preview": 7, "nfft_effective": "bad",
+    }}
+    state = AnalysisViewState.from_dict(old)
+    assert state.params == {"window": "hanning", "nfft": None, "nfft_mode": "auto"}
+    assert state.to_dict()["params"] == state.params
+    assert old["params"]["signal"] == ["gone", "X"]

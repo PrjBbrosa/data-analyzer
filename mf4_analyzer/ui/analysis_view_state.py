@@ -60,6 +60,18 @@ MAX_PANES = 2  # spec §2: v1 caps split at 2; the model is list-shaped for late
 # rejected before any View is parsed (plan T5, spec S9).
 _SCHEMA = 12
 _SCHEMA_FRF_MULTI_OUTPUT = 13
+
+# Facts re-read from the pane source or the last computation, not requests.
+# A View never stores them; older projects may still carry them.
+DERIVED_PARAMS = frozenset({"signal", "nfft_preview", "nfft_effective"})
+
+
+def requested_params(params: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Copy ``params`` without the derived values."""
+    return {
+        key: value for key, value in dict(params or {}).items()
+        if key not in DERIVED_PARAMS
+    }
 _PRESET_BASELINE_VERSION = 2
 _PRESET_BASELINE_SUPPORTED_VERSIONS = frozenset({1, 2})
 _PRESET_BASELINE_KINDS = frozenset({"fft", "fft_time", "order", "frf"})
@@ -768,7 +780,7 @@ class AnalysisViewState:
         # "schema" field itself (see _SCHEMA note above); a view with no
         # db_reference at all keeps the key absent so the live control's
         # current Auto/Manual state drives it instead of an injected default.
-        params = migrate_legacy_reference_params(dict(data.get("params", {})))
+        params = migrate_legacy_reference_params(requested_params(data.get("params")))
         # Schema-5-and-earlier FRF views hid range origin and Time-View
         # identity beside the shared range inputs.  Read that historical
         # state once, then reduce it to the universal explicit pane range

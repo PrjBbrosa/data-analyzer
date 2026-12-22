@@ -14,7 +14,9 @@ from mf4_analyzer.ui.analysis_view_bridge import (
     capture_overlay_from_canvas,
     capture_params_to_state,
 )
-from mf4_analyzer.ui.analysis_view_state import AnalysisViewState, PaneState
+from mf4_analyzer.ui.analysis_view_state import (
+    DERIVED_PARAMS, AnalysisViewState, PaneState, requested_params,
+)
 
 
 class _StubCtx:
@@ -363,7 +365,7 @@ def test_overlay_pin_seam_prefers_chart_stack_host():
 @pytest.mark.parametrize("before, after, level", [
     ({}, {"nfft": 1024}, None),  # First capture fills defaults.
     ({"nfft": 1024}, {"nfft": 1024, "window": "hanning"}, None),
-    ({"signal": None, "nfft_preview": 1}, {"signal": ("a", "b"), "nfft_preview": 2}, None),
+    ({"nfft": None}, {"nfft": None, "signal": ("a", "b"), "nfft_preview": 2, "nfft_effective": 4}, None),
     ({"db_reference_mode": "auto", "db_reference": 1.0},
      {"db_reference_mode": "auto", "db_reference": 2.0}, None),
     ({"db_reference_mode": "manual", "db_reference": 1.0},
@@ -378,7 +380,7 @@ def test_capture_reports_a_changed_request(caplog, before, after, level):
     state = AnalysisViewState(name="secret view", tab_color="#fff", params=dict(before))
     caplog.set_level(logging.INFO, logger="mf4_analyzer.ui.analysis_view_bridge")
     capture_params_to_state(ctx, state, section="order")
-    assert state.params == after
+    assert state.params == requested_params(after)
     assert [record.levelno for record in caplog.records] == ([level] if level else [])
     if level:
         assert "section=order" in caplog.text and "secret view" not in caplog.text

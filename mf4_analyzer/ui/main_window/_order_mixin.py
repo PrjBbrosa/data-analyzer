@@ -362,7 +362,9 @@ class OrderMixin:
     def _order_compute_cache_params(p, rpm_source, time_range):
         nfft = p.get('nfft_effective', p.get('nfft'))
         if nfft is None:
-            nfft = p.get('nfft_preview') or 256
+            # Unresolved auto: 'nfft_mode' and the resolution inputs below
+            # already identify the request.
+            nfft = 256
         rpm_mode = p.get('rpm_mode', 'channel')
         # 规约：凡进入 COT 计算的用户可调参数都必须在此登记，否则改了不刷新。
         # window is a COTParams field consumed by COTOrderAnalyzer.compute
@@ -689,10 +691,10 @@ class OrderMixin:
         return built, reasons
 
     def _order_queue_intent(self, request):
-        """Ignore display edits and previews recomputed on a View switch."""
+        """Ignore display edits."""
         params = dict(request.params)
         if params.get('nfft_mode') == 'auto' or params.get('nfft') == '自动':
-            params.update(nfft=None, nfft_mode='auto', nfft_preview=None, nfft_effective=None)
+            params.update(nfft=None, nfft_mode='auto')
         return replace(request, params=self._requested_compute_projection('order', params))
 
     def _prepare_order_target(self, ctx, revisions):

@@ -105,14 +105,13 @@ def test_manual_rpm_is_validated_independently_of_previous_channel(win):
         assert not ctrl.plan_new("order", targets, None).can_submit
 
 
-def test_tf_target_signal_matches_its_pane_and_existing_requires_real_channel(win):
+def test_tf_target_source_lives_on_its_pane_and_existing_requires_real_channel(win):
     _, state = _register_tf_sources(win)
     state.panes[0].sources = TARGETS[:1]
-    state.params["signal"] = TARGETS[0]
     ctrl = win._heatmap_multi
     plan = ctrl.plan_new("fft_time", TARGETS[1:], None)
-    assert [s.params["signal"] for s in plan.states] == TARGETS[1:]
-    assert state.params["signal"] == TARGETS[0]
+    assert [s.panes[0].sources for s in plan.states] == [[key] for key in TARGETS[1:]]
+    assert all("signal" not in s.params for s in (state, *plan.states))
     state.panes[0].sources = [("src_a", "missing")]
     assert not ctrl.plan_existing("fft_time")[0].selectable
 

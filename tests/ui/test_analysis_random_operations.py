@@ -16,6 +16,8 @@ if _CHILD not in os.environ:
 
 _HEATMAPS = ("fft_time", "order")
 _SECTIONS = ("fft", *_HEATMAPS, "frf")
+# Sources live on each pane and an NFFT preview is an effective fact.
+DERIVED = {"signal", "rpm", "nfft_preview", "nfft_effective"}
 _TORQUE = ("motor_torque", "rack_torque")
 
 
@@ -222,12 +224,8 @@ def _params(view):
         params = dict({"magnitude_scale": "db", "frequency_scale": "log",
                        "phase_mode": "unwrapped", "coherence_threshold": 0.8,
                        "fade_low_coherence": True}, **params)
-    # Heatmap sources/RPM live on each pane, not in a View-wide combo echo.
-    # Auto-NFFT preview and auto-reference are effective facts, not requests.
-    for name in ("signal", "rpm"):
-        params.pop(name, None)
-    if params.get("nfft_mode") == "auto":
-        params.pop("nfft_preview", None)
+    assert not DERIVED & params.keys()
+    # An auto-reference is an effective fact, not a request.
     if params.get("db_reference_mode") == "auto":
         params.pop("db_reference", None)
     return params

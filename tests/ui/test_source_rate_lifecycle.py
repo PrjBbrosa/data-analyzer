@@ -36,6 +36,14 @@ def _select(combo, target):
     combo.setCurrentIndex(next(i for i in range(combo.count()) if combo.itemData(i) == target))
 
 
+def _compute_heatmap(win, qtbot, section):
+    ctx = win._analysis_ctx(section)
+    (ctx.btn_ot if section == "order" else ctx.btn_compute).click()
+    qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy(section))
+    key, = win.analysis_managers[section].get(0).panes[0].result_binding.keys
+    return win.analysis_caches[section].get(key).amplitude
+
+
 def _compute_order(win, qtbot):
     win.inspector.order_ctx.btn_ot.click()
     qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy("order"))
@@ -238,3 +246,35 @@ def test_dbc_replacement_preserves_unrelated_order_rate(qtbot, tmp_path, monkeyp
     assert old not in win.files and len(win.files) == 4
     assert ctx.current_signal() == (b, "speed")
     assert ctx.fs() == 1750.
+
+
+@pytest.mark.parametrize("section", ["fft_time", "order"])
+def test_old_project_with_derived_values_opens_and_computes_the_same(
+    qtbot, tmp_path, section, caplog,
+):
+    win = _loaded(qtbot, tmp_path, section)
+    a, b, _c = win.files
+    if section == "order":
+        _select(win.inspector.order_ctx.combo_rpm, (b, "rpm"))
+    win.channel_list._channel_item_for(b, "speed").setCheckState(0, Qt.Checked)
+    expected = _compute_heatmap(win, qtbot, section)
+    path = tmp_path / "old.tlproj"
+    assert win.save_project(path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    params = payload["analysis_views"][section]["views"][0]["params"]
+    assert not {"signal", "nfft_preview", "nfft_effective"} & params.keys()
+    # An older version saved what its controls showed, here for another file.
+    params.update(signal=[a, "rpm"], nfft_preview=64, nfft_effective=64)
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    win.close_project(already_confirmed=True)
+    win.open_project(path)
+    wait_for_imports(win)
+    win.toolbar._set_mode(section)
+    state = win.analysis_managers[section].get(0)
+    assert not {"signal", "nfft_preview", "nfft_effective"} & state.params.keys()
+    source, = state.panes[0].sources
+    assert win._analysis_ctx(section).current_signal() == source
+    assert source[1] == "speed"
+    np.testing.assert_array_equal(_compute_heatmap(win, qtbot, section), expected)
+    assert "Capture changed saved analysis parameters" not in caplog.text

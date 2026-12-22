@@ -178,7 +178,7 @@ class HeatmapSelection:
         if (pane.request_revision or pane.rpm_source or state.preset_baseline is not None
                 or self.window._analysis_context.time_range.draft_for(section, state.view_id, idx)
                 or any(k not in defaults or defaults[k] != v
-                       for k, v in state.params.items() if k not in ("fs", "nfft_preview"))):
+                       for k, v in state.params.items() if k != "fs")):
             return False
 
         # File activation fills the empty inspector before a signal exists.
