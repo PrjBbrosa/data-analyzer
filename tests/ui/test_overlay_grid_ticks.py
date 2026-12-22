@@ -638,10 +638,12 @@ class TestRepinTicks:
         from mf4_analyzer.ui.main_window._view_mixin import ViewMixin
         from mf4_analyzer.ui.view_state import ViewState
 
-        state = ViewState(name="X only", tab_color="", xlim=(0.0, 1.0))
+        state = ViewState(name="X only", tab_color="", xlim=(0.0, 1.0), plot_mode="overlay")
+        settled = []
 
         class _ViewManager:
             views = [state]
+            split_with = None
 
             @staticmethod
             def get(index):
@@ -650,6 +652,11 @@ class TestRepinTicks:
 
         class _ChartStack:
             section_display = SimpleNamespace(pending=False)
+
+            @staticmethod
+            def _card_for_canvas(target):
+                assert target is canvas
+                return SimpleNamespace(toolbar=SimpleNamespace(settle_view_history=settled.append))
 
             @staticmethod
             def cursor_pill_snapshot():
@@ -687,13 +694,14 @@ class TestRepinTicks:
                 self.reframe_overlay_y = kwargs["reframe_overlay_y"]
 
             @staticmethod
-            def settle_view_restore():
-                return None
+            def settle_view_restore(*, defer_aa=False):
+                assert not defer_aa
 
         canvas = _Canvas()
         _Window()._render_view_onto_canvas(0, canvas, update_primary_ui=False)
 
         assert canvas.reframe_overlay_y is True
+        assert settled == [state]
 
     def test_restore_visible_ylims_reports_explicitly_restored_handles(self, qapp):
         """Only persisted/initial ranges suppress the restore nice-reframe."""
