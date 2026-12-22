@@ -60,6 +60,7 @@ def test_order_and_fft_time_second_cache_restore_does_not_replot(qtbot):
     """A second cache restore with the same picture does not call the heatmap plot."""
     from types import SimpleNamespace
 
+    from mf4_analyzer.signal.order import OrderTimeResult
     from mf4_analyzer.signal.spectrogram import SpectrogramParams, SpectrogramResult
 
     win = MainWindow()
@@ -93,7 +94,8 @@ def test_order_and_fft_time_second_cache_restore_does_not_replot(qtbot):
     order_pane = order_state.panes[0]
     order_pane.sources = [("fid-order", "torque")]
     order_pane.rpm_source = ("fid-order", "speed")
-    order_result = SimpleNamespace(
+    # A picture is only reused for a result it can hold a weak reference to.
+    order_result = OrderTimeResult(
         times=np.array([0.0, 1.0]),
         orders=np.arange(5.0),
         amplitude=np.ones((2, 5), dtype=float),
