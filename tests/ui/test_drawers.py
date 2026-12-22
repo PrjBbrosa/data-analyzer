@@ -9,6 +9,7 @@ class FakeFD:
 
     def __init__(self):
         self.channel_units = {}
+        self.logical_channels = {}
 
     class _Data:
         columns = ['a', 'b']

@@ -15,7 +15,6 @@ import sys
 
 import pytest
 from PyQt5.QtGui import QPalette
-from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.ui_kit.app_palette import build_app_palette, install_app_palette
 from mf4_analyzer.ui_kit.themes import graphite, precision_light
@@ -28,11 +27,6 @@ SPEC_ROLES = (
     "Highlight", "HighlightedText", "ToolTipBase", "ToolTipText", "PlaceholderText", "Link",
 )
 GROUPS = ("Active", "Inactive", "Disabled")
-
-
-@pytest.fixture(scope="module")
-def qapp():
-    return QApplication.instance() or QApplication([])
 
 
 def _probe(code: str, theme: str | None) -> dict:

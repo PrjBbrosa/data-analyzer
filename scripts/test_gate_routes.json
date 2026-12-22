@@ -225,7 +225,8 @@
       ],
       "boundary_tests": [
         "tests/ui/test_native_signal_consumers.py",
-        "tests/ui/test_project_session.py"
+        "tests/ui/test_project_session.py",
+        "tests/ui/test_legacy_project_samples.py"
       ]
     },
     {
@@ -677,6 +678,7 @@
       ],
       "owner_tests": [
         "tests/test_project_io.py",
+        "tests/ui/test_legacy_project_samples.py",
         "tests/test_project_io_analysis_views.py",
         "tests/ui/test_multichannel_project_roundtrip.py",
         "tests/ui/test_analysis_random_operations.py",
@@ -775,6 +777,7 @@
         "tests/test_project_source_match.py",
         "tests/test_channel_edit_log.py",
         "tests/ui/test_project_session.py",
+        "tests/ui/test_legacy_project_samples.py",
         "tests/ui/test_project_replacement_contract.py",
         "tests/ui/test_mf4_native_project_migration.py",
         "tests/ui/test_native_derived_followup.py"
@@ -794,6 +797,7 @@
       "owner_tests": [
         "tests/ui/test_project_dirty_guard.py",
         "tests/ui/test_project_session.py",
+        "tests/ui/test_legacy_project_samples.py",
         "tests/ui/test_project_replacement_contract.py",
         "tests/ui/test_import_registration_contract.py",
         "tests/ui/test_dbc_selection.py",

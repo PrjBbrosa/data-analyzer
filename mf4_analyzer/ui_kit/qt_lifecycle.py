@@ -17,11 +17,44 @@ import weakref
 from typing import Any, Callable, Optional
 
 __all__ = (
+    "on_destroyed",
     "weak_bound",
     "as_weak_callable",
     "resolve_weak_callable",
     "call_weak_callable",
 )
+
+
+_destroyed_hooks: set["_DestroyedHook"] = set()
+
+
+class _DestroyedHook:
+    def __init__(self, obj, callback):
+        self._callback = callback
+        # A wrapper collected before its C++ side never delivers the signal.
+        self._obj_ref = weakref.ref(obj, self._release)
+
+    def _release(self, _ref=None):
+        _destroyed_hooks.discard(self)
+
+    def __call__(self, *_args):
+        self._release()
+        self._callback()
+
+
+def on_destroyed(obj, callback: Callable[[], Any]) -> None:
+    """Call ``callback()`` if ``obj``'s C++ side is destroyed before its wrapper.
+
+    Use this instead of ``obj.destroyed.connect(partial(...))``. Such a partial
+    is owned by ``obj`` alone, so when ``obj`` is collected as part of a cycle,
+    Python empties the partial first and the C++ destructor then calls it: a
+    segfault. The registry keeps the hook reachable for as long as ``obj`` is.
+    ``callback`` must not hold ``obj`` strongly, or ``obj`` is never collected;
+    pass ``weak_bound(self.method)`` when ``self`` can reach ``obj``.
+    """
+    hook = _DestroyedHook(obj, callback)
+    _destroyed_hooks.add(hook)
+    obj.destroyed.connect(hook)
 
 
 def weak_bound(bound_method: Callable[..., Any]) -> Callable[..., Any]:

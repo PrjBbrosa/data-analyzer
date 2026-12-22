@@ -25,6 +25,7 @@ from mf4_analyzer.ui._color_utils import (
     CURVE_FALLBACK_COLOR,
     REMARK_FALLBACK_COLOR,
 )
+from mf4_analyzer.ui_kit.qt_lifecycle import on_destroyed
 from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
@@ -596,7 +597,7 @@ class RemarkArtist:
         remark["manual"] = self._heatmap or point.label_dx is not None or point.label_dy is not None
         remark["pixel_offset"] = None
         if not self._heatmap:
-            text.destroyed.connect(partial(self._release_label, ref(text)))
+            on_destroyed(text, partial(self._release_label, ref(text)))
             text.bind(remark)
             dot.setZValue(4)
             leader.setZValue(3)

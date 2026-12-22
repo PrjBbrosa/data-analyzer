@@ -5,6 +5,7 @@ from itertools import product
 import re
 
 from PyQt5.QtCore import QSettings, QRect, Qt
+from PyQt5.QtGui import QIcon, QImage
 from PyQt5.QtTest import QSignalSpy
 from PyQt5.QtWidgets import QWidget
 import pytest
@@ -734,18 +735,18 @@ def test_cursor_display_settings_icon_is_list_checks_not_chart_options_tune(
     stack.show()
     qapp.processEvents()
     card = stack._time_card
-    button = card.cursor_display_settings_button()
-    size = button.iconSize()
-    actual = button.icon().pixmap(size).toImage()
-    expected = qta.icon(
-        "mdi.format-list-checks", color=_icon_color(),
-    ).pixmap(size).toImage()
-    chart_options = qta.icon(
-        "mdi.tune-vertical", color=_icon_color(),
-    ).pixmap(size).toImage()
-    assert actual == expected
-    assert actual != chart_options
-    assert card._options_btn.icon().pixmap(size).toImage() == chart_options
+
+    # The page accent recolors a double-size glyph. Compare its shape only.
+    def shape(button, icon):
+        return icon.pixmap(button.iconSize()).toImage().convertToFormat(QImage.Format_Alpha8)
+
+    def shows(button, name):
+        glyph = qta.icon(name, color=_icon_color()).pixmap(button.iconSize() * 2)
+        return shape(button, button.icon()) == shape(button, QIcon(glyph))
+
+    assert shows(card.cursor_display_settings_button(), "mdi.format-list-checks")
+    assert not shows(card.cursor_display_settings_button(), "mdi.tune-vertical")
+    assert shows(card._options_btn, "mdi.tune-vertical")
 
 
 def test_tooltip_uses_branch_role_for_full_path_label():

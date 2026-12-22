@@ -7,6 +7,7 @@ installed in a fresh Windows build virtual environment.
 from __future__ import annotations
 
 import argparse
+from importlib import metadata
 import json
 from pathlib import Path
 import sys
@@ -22,12 +23,34 @@ from mf4_analyzer.io.runtime_dependencies import (  # noqa: E402
 )
 
 
+def _package_key(name: str) -> str:
+    return name.strip().lower().replace("_", "-").replace(".", "-")
+
+
+def lock_differences(lock: Path, installed: dict[str, str] | None = None) -> list[str]:
+    """Installed packages whose version is not the one recorded in ``lock``."""
+    if installed is None:
+        installed = {d.metadata["Name"]: d.version for d in metadata.distributions()}
+    locked = {}
+    for line in lock.read_text(encoding="utf-8").splitlines():
+        line = line.partition("#")[0].strip()
+        if line:
+            name, _, version = line.partition("==")
+            locked[_package_key(name)] = version
+    return [
+        f"{name} is {version}, lock has {locked.get(_package_key(name), 'no entry')}"
+        for name, version in sorted(installed.items())
+        if locked.get(_package_key(name)) != version
+    ]
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--pyinstaller-args-json", action="store_true")
     parser.add_argument("--verify", action="store_true")
     parser.add_argument("--requirements", type=Path)
     parser.add_argument("--build-script", type=Path, action="append", default=[])
+    parser.add_argument("--check-lock", type=Path)
     parser.add_argument("--require-installed", action="store_true")
     parser.add_argument("--flavor", choices=("full", "lite"), default="full")
     parser.add_argument(
@@ -59,8 +82,16 @@ def main(argv=None) -> int:
             return 1
         print("Windows packaging contract: OK")
 
-    if not args.pyinstaller_args_json and not args.verify:
-        parser.error("choose --pyinstaller-args-json and/or --verify")
+    if args.check_lock is not None:
+        differences = lock_differences(args.check_lock)
+        if differences:
+            for difference in differences:
+                print(f"Windows build lock: {difference}", file=sys.stderr)
+            return 1
+        print("Windows build lock: OK")
+
+    if not (args.pyinstaller_args_json or args.verify or args.check_lock):
+        parser.error("choose --pyinstaller-args-json, --verify and/or --check-lock")
     return 0
 
 

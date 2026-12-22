@@ -8,6 +8,8 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 
 按 `python -m pip install -r requirements.txt` 安装后运行 `python -m pip check`。避免批量升级所有过期包，以免覆盖项目钉版。更新 asammdf 前先运行 `python tools/review_asammdf_release.py --version <版本>`，按输出审核源码差异及 wheel 探针结果，然后更新 `requirements.txt`。
 
+Windows 打包使用 `requirements-windows-build.lock` 中的固定版本，构建环境与它不一致时打包会停止。更新方法见该文件开头。
+
 ## 8.6.8 当前版本
 
 - 时域、频谱、时频、频响和阶次各支持最多 24 个 View。切换页面时，图表和控件同步更新。

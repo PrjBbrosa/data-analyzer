@@ -123,6 +123,8 @@ lesson by default.
 | [An actionable audit needs a fixed commit SHA](refactor/2026-07-30-audit-baseline-requires-commit-sha.md) | An audit reports source counts, line locations, probes, priorities, or estimates. | See lesson |
 | [Canvas backref write-through needs an explicit whitelist](pyqt-ui/2026-07-30-canvas-backref-write-through-needs-explicit-whitelist.md) | A collaborator delegates unknown attribute reads or writes to a shared canvas. | See lesson |
 | [Diagnostic throttles must account for every pending count](diagnostic-throttle-pending-count-lifecycle.md) | Changing a bounded diagnostic throttle, its rollover, eviction, or shutdown behavior. | See lesson |
+| [整目录随包的组件会让打包工具漏掉标准库模块](windows-vendored-packages-hide-stdlib-imports.md) | 升级 `pyxcp`、`pya2l` 或其依赖，重建构建环境，或从构建环境里删包。 | Full 构建脚本的包内自检 |
+| [不要把 partial 直接连到 destroyed](destroyed-partial-collected-before-qt-object.md) | 需要在 Qt 对象销毁时做清理，并给回调带上参数。 | `pytest tests/ui_kit/test_destroyed_hooks.py` |
 | [Windows Vendoring Network Failures Keep The Gate Red](codex-windows-vendoring-network-retry.md) | A Windows folder build fails while pip vendors the pinned Vector/XCP | See lesson |
 | [Batch Render Degradation Stops At The Probe](batch-render-degradation-stops-at-probe.md) | Changing batch image/PDF backend imports, effective output selection, | See lesson |
 | [Windows Popup Pixel Probes Need Topmost Host And Frame Geometry](pyqt-ui/2026-07-31-windows-popup-pixel-probes-need-topmost-host-and-frame-geometry.md) | Verifying a translucent, rounded Qt popup or tooltip on a real Windows desktop with `QScreen.grabWindow(0)`. | See lesson |
@@ -185,6 +187,7 @@ lesson by default.
 | [UltraView Zoom Maps Receiver Local Pos](pyqt-ui/2026-08-14-ultraview-zoom-maps-receiver-local-pos.md) | UltraView board zoom, Ctrl+wheel, trackpad pinch, `handle_zoom_wheel`, `handle_pinch`, or `_cursor_in_scroll_viewport`. | See lesson |
 | [QLabel Pixmap Scale To ContentsRect](pyqt-ui/2026-08-14-qlabel-pixmap-scale-to-contentsrect.md) | Fitting a pixmap into a `QLabel` that has QSS `padding`, especially UltraView `QLabel#ultraViewCardImage`. | See lesson |
 | [UltraView Full-Bleed Canvas Parks Fit At Origin](pyqt-ui/2026-08-14-ultraview-full-bleed-fit-origin.md) | Changing UltraView `FloatingLayout.board`, BoardScrollArea geometry, `zoom_fit`, or zoom-at-cursor scroll math. | See lesson |
+| [工程换文件夹后不能把路径变化当成来源变化](project-restore-moved-native-source-identity.md) | 修改 MF4 原采样率来源标识、派生通道校验，或给工程文件新增内容指纹。 | `pytest tests/ui/test_legacy_project_samples.py tests/test_channel_edit_log.py` |
 | [Project Restore Progress Yields The Event Loop](project-restore-progress-yields-event-loop.md) | Changing project open, analysis-view restore scheduling, compute progress, or any `processEvents` on the restore path. | See lesson |
 | [UltraView Card Context Follows Page Selection](pyqt-ui/2026-08-14-ultraview-card-context-follows-selection.md) | Changing UltraView `CardContextIsland`, Esc, empty-canvas click, `UltraViewPage._selected`, or `FreeGridBoard` gesture selection. | See lesson |
 | [UltraView Overlap Previews Then Translates Without A Modal](pyqt-ui/2026-08-14-ultraview-overlap-asks-auto-avoid.md) | Changing UltraView free-grid drag/resize commit, overlap toasts, `plan_layout`, or `plan_overlap_avoidance`. | See lesson |

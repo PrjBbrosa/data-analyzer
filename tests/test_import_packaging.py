@@ -1,10 +1,13 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.version import Version
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +20,7 @@ def test_official_wheel_install_and_preflight_precede_packaging(name):
     script = (ROOT / "tools" / name).read_text(encoding="utf-8")
     install_start = script.index("if (-not $SkipInstall) {")
     install_end = script.index("\n}", install_start)
-    install = script.index('"--only-binary=asammdf", "-r", $Requirements')
+    install = script.index('"--only-binary=asammdf", "-c", $BuildLock, "-r", $Requirements')
     preflight = script.index("preflight(strict=True)")
     packaging = script.index("Write-Step \"Preparing output directories\"") if name != BUILDERS[0] else script.index("if (-not $KeepPrevious)")
     assert install_start < install < install_end < preflight < packaging
@@ -26,6 +29,52 @@ def test_official_wheel_install_and_preflight_precede_packaging(name):
     assert all(module in script for module in ("mf4_analyzer.io.import_worker",
                                                "mf4_analyzer.io.import_transport",
                                                "mf4_analyzer.ui.main_window.import_coordinator"))
+
+
+@pytest.mark.parametrize("name", BUILDERS)
+def test_every_install_uses_the_version_lock(name):
+    script = (ROOT / "tools" / name).read_text(encoding="utf-8")
+    assert '$BuildLock = Join-Path $RepoRoot "requirements-windows-build.lock"' in script
+    installs = [line for line in script.splitlines() if re.search(r"pip\W+install\b", line)]
+    assert len(installs) >= 3
+    for line in installs:
+        assert "$BuildLock" in line, line
+        # Only the emptied vendor targets may replace what is there.
+        assert "--upgrade" not in line or "--target" in line, line
+    # Outside the install block, so a reused environment is checked as well.
+    block = script.index("if (-not $SkipInstall) {")
+    assert script.index("\n}", block) < script.index('"--check-lock"' if name != BUILDERS[0] else "--check-lock")
+
+
+def test_version_lock_pins_every_declared_dependency():
+    from tools.windows_runtime_dependencies import _package_key
+
+    locked = {}
+    for line in (ROOT / "requirements-windows-build.lock").read_text(encoding="utf-8").splitlines():
+        if line and not line.startswith("#"):
+            name, version = line.split("==")
+            assert _package_key(name) not in locked, name
+            locked[_package_key(name)] = Version(version)
+    declared = [Requirement("pyinstaller"), Requirement("pip"), Requirement("setuptools")]
+    for name in ("requirements.txt", "requirements-windows-acquisition.txt"):
+        for line in (ROOT / name).read_text(encoding="utf-8").splitlines():
+            if line.partition("#")[0].strip():
+                declared.append(Requirement(line.partition("#")[0].strip()))
+    for requirement in declared:
+        version = locked[_package_key(requirement.name)]
+        assert requirement.specifier.contains(version, prereleases=True), requirement
+
+
+def test_lock_check_reports_every_difference(tmp_path):
+    from tools.windows_runtime_dependencies import lock_differences
+
+    lock = tmp_path / "build.lock"
+    lock.write_text("# note\nPyQt5_sip==12.19.0\nnumpy==2.5.2\npytest==9.1.1\n", encoding="utf-8")
+    # A package missing from the environment is left to the installer.
+    assert lock_differences(lock, {"PyQt5-sip": "12.19.0", "NumPy": "2.5.2"}) == []
+    assert lock_differences(lock, {"numpy": "2.5.5", "extra": "1.0"}) == [
+        "extra is 1.0, lock has no entry", "numpy is 2.5.5, lock has 2.5.2",
+    ]
 
 
 @pytest.mark.parametrize("name", BUILDERS)

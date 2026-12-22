@@ -466,7 +466,7 @@ def test_committed_preset_policy_error_still_captures_and_warns(caplog, monkeypa
     ctx.current_params = lambda: dict(host.params, x_min=3)
     captured = {}
 
-    def capture(widget, state):
+    def capture(widget, state, **_context):
         captured["state"] = state
         state.params = dict(widget.current_params())
 

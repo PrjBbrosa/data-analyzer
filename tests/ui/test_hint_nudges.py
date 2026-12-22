@@ -362,6 +362,7 @@ def test_view_compact_tabs_ranks_between_coaxis_custom_action_and_batch_export()
         "file.attach_current_view",
         # 58030e4d: same priority 70 as coaxis.merge; registry order wins.
         "channel.export_wwt_storage",
+        "channel.time_shift",
         "coaxis.merge",
         # Same priority 65 as view.compact_tabs; registry order wins.
         "file.wwt_create_views",
@@ -390,6 +391,7 @@ def test_view_compact_tabs_ranks_between_coaxis_custom_action_and_batch_export()
         "time.sample_points",
         "time.cursor_near",
         "batch.result_details",
+        "file.mf4_source_labels",
         "file.mf4_shared_axis",
         "chart.toolbar_pan",
         "batch.fft_single_frame",
