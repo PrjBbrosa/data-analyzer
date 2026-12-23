@@ -1,6 +1,6 @@
 # 参数栏：坐标轴独立折叠、计算按钮常驻 Plan
 
-2026-12-23 · 第 1 版 · 状态：实施中 · 分支 `feat/inspector-axis-fold` · 基线 `567a8dfb`（v8.7.0）
+2026-12-23 · 第 2 版（加入 R12）· 状态：实施中 · 分支 `feat/inspector-axis-fold` · 基线 `567a8dfb`（v8.7.0）
 目标效果：[可操作原型](../ui-prototypes/2026-12-23-inspector-axis-fold-pinned-action.html)（用户 2026-12-23 确认）
 
 **目标**：参数栏只滚动参数，计算按钮始终可见；坐标轴单独成一张默认折叠的卡片；当前用不到的转速来源不显示。只改界面，不改计算、预设、项目文件和 View 状态。
@@ -20,8 +20,11 @@
 | R9 | “时间范围 / 分析时间”是普通一行，“开始/结束”是下一行；标签和输入框与同卡片其他行左对齐；卡片底部没有多余空白 |
 | R10 | 频响页“在时域查看”在信号卡片最下面 |
 | R11 | 展开卡片后，如果内容在可见区外，滚动到刚好可见；点 ⓘ 滚到有效事实；有提醒时动作卡片显示“有 N 条提醒”和“查看” |
+| R12 | 当前选项下用不到的行不显示，隐藏的值保留，切回来原样恢复：①“开始/结束”只在“指定范围”时显示；② FFT 页“重叠率”只在平均模式不是“单帧”时显示；③ 频响页“NFFT”只在“手动”时显示。**例外**：范围处于未启用草稿、无效、需要复核（`_range_intent_kind` 为 `draft` / `invalid` / `review`）时，即使选着“全时段”，“开始/结束”也要显示，因为状态文字说的就是这两个值 |
 
-**不做**：“开始/结束”“重叠率”“NFFT”这些灰色行照旧显示（用户未决定）；不改标签文案（R7、R9 除外）、预设、颜色和控件高度；批处理里的坐标轴设置不变。
+R12 由用户 2026-12-23 追加决定。代价：全时段时不再在面板上回显起止时间（FFT 预览可见时间、时域视窗范围），这些在图的横轴上能看到。
+
+**不做**：不改标签文案（R7、R9 除外）、预设、颜色和控件高度；批处理里的坐标轴设置不变。
 
 **折叠状态**：沿用 8.7.0 的决定——每次打开软件都折叠，不写 QSettings；同一次运行里各页记住自己的状态，切页、切 View 不改变。
 
@@ -49,8 +52,8 @@
 | 任务 | 内容 | 对应 | 主要文件 | 依赖 |
 |---|---|---|---|---|
 | **T1** | 动作卡片与固定底部、使用说明外置、提醒入口、ⓘ 和展开后的滚动 | R1–R4、R10、R11 | `inspector.py`、`_effective_facts.py`、`heatmap_multi_menu.py`、各 `contextual_*.py` 的按钮部分、`panel.qss` | — |
-| **T2** | 坐标轴卡片、频响折叠、转速二选一 | R5–R7 | `contextual_fft.py`、`contextual_fft_time.py`、`contextual_order.py`、`contextual_frf.py`、`_helpers.py`、`collapsible.py` | T1 |
-| **T3** | 时域横坐标卡片、时间范围行与对齐 | R8、R9 | `persistent_top.py`、`contextual_time.py`、`time_filter.py`、`inspector.py` 的时间范围安放 | T1 |
+| **T2** | 坐标轴卡片、频响折叠、转速二选一、重叠率和 NFFT 按需显示 | R5–R7、R12 ②③ | `contextual_fft.py`、`contextual_fft_time.py`、`contextual_order.py`、`contextual_frf.py`、`_helpers.py`、`collapsible.py` | T1 |
+| **T3** | 时域横坐标卡片、时间范围行与对齐、“开始/结束”按需显示 | R8、R9、R12 ① | `persistent_top.py`、`contextual_time.py`、`time_filter.py`、`inspector.py` 的时间范围安放 | T1 |
 | **T4** | 帮助、操作速查、底栏提示和更新记录的文案 | — | `help/`、`quickref.py`、`hints.py` | T2、T3 |
 | **T5** | 独立审查 + 真机截图验收 | 全部 | 不改产品代码 | T4 |
 
@@ -67,8 +70,8 @@ T2 与 T3 并行，各用自己的 worktree，只改自己那一列的文件；�
 | 任务 | 新增断言 | owner 用例 |
 |---|---|---|
 | T1 | 五页：滚动到顶/底、展开/折叠前后主按钮的全局 y 不变；使用说明不是动作卡片的子控件；滚到底间距 8 px；切页只计当前动作卡片高度；单独构造的 contextual 仍能看到按钮；提醒入口计数正确 | `test_inspector.py`、`test_inspector_first_show_layout.py`、`test_inspector_scroll_paint.py`、`test_inspector_width_cap.py`、`test_page_accent_inspector.py`、`test_side_panel_interaction.py`、`test_heatmap_run_lifecycle.py`、`test_heatmap_selection_preview.py`、`test_heatmap_multichannel_entry.py`、`test_frf_inspector_outputs.py`、`test_frf_unit_gate.py`、`test_fft_short_signal_feedback.py` |
-| T2 | 三页坐标轴默认折叠且不写 QSettings；摘要在用户改值、切 View、套预设、恢复项目后都正确；批处理的坐标轴组不变；转速两种来源各自可见的行、几何不变、切回后值保留；折叠不影响 `display_params()` | `test_inspector.py`、`test_collapsible_motion.py`、`test_preset_axis_preservation.py`、`test_preset_bar_lifecycle.py`、`test_order_multirate_rpm.py`、`test_order_smoke.py`、`test_frf_inspector_outputs.py`、`test_analysis_view_capture_gate.py`、批处理输出面板用例 |
-| T3 | 横坐标默认折叠且在最后；拖入通道、曲线自带横坐标、切 View 后摘要正确；五页时间范围行与同卡片标签列对齐；长小数和分屏后仍放得下 | `test_time_xaxis.py`、`test_analysis_range_layout.py`、`test_time_range_segment_control.py`、`test_time_range_analysis_segment.py`、`test_frf_time_range_surface.py`、`test_time_filter_panel.py`、`test_inspector.py`、`test_inspector_first_show_layout.py` |
+| T2 | 三页坐标轴默认折叠且不写 QSettings；摘要在用户改值、切 View、套预设、恢复项目后都正确；批处理的坐标轴组不变；转速两种来源各自可见的行、几何不变、切回后值保留；折叠不影响 `display_params()`；重叠率、NFFT 在用户改选项、套预设、切 View、恢复项目后显隐都正确，隐藏时计算参数不变 | `test_inspector.py`、`test_collapsible_motion.py`、`test_preset_axis_preservation.py`、`test_preset_bar_lifecycle.py`、`test_order_multirate_rpm.py`、`test_order_smoke.py`、`test_frf_inspector_outputs.py`、`test_analysis_view_capture_gate.py`、`test_fft_overlap_input.py`、`test_fft_short_signal_feedback.py`、批处理输出面板用例 |
+| T3 | 横坐标默认折叠且在最后；拖入通道、曲线自带横坐标、切 View 后摘要正确；五页时间范围行与同卡片标签列对齐；长小数和分屏后仍放得下；“开始/结束”在五页各自的模式切换、切 View、程序写入范围后显隐正确；草稿/无效/需复核时可见；正在输入时切回“全时段”不丢已提交的值、不误报 | `test_time_xaxis.py`、`test_analysis_range_layout.py`、`test_time_range_segment_control.py`、`test_time_range_analysis_segment.py`、`test_frf_time_range_surface.py`、`test_analysis_time_range_intent.py`、`test_analysis_time_range_confirm.py`、`test_time_filter_panel.py`、`test_inspector.py`、`test_inspector_first_show_layout.py` |
 | T4 | — | `tests/test_help_content.py`、`test_hints.py`、`test_quickref.py` |
 
 以上未写目录的文件都在 `tests/ui/`。改了 `panel.qss` 的任务加跑 `tests/ui_kit/test_qss_*.py`、`test_stylesheet_parses.py`、`test_theme_hot_switch.py`。
@@ -87,10 +90,11 @@ T2 与 T3 并行，各用自己的 worktree，只改自己那一列的文件；�
 |---|---|
 | 摘要停在旧值，折叠后用户看不出坐标轴是手动的 | T2、T3 对每条程序写值路径各写一条用例 |
 | 换父级后样式、强调色、Tab 顺序或禁用状态丢失 | T1 逐项核对；T5 截图 |
+| 隐藏的行带着无效或未提交的值，用户看不到原因 | R12 的例外规则；T3 逐个状态写用例 |
 | 首帧用旧高度，切页闪一下 | 接入 `_settle_page`，跑首帧用例 |
 | 主目录有其他会话在改代码 | 全程在独立 worktree；合并前再核对 `main` |
 | 横坐标折叠后，首次使用者看不到拖放提示 | 提示保留在卡片里；帮助页和操作速查已有说明 |
 
 ## 6. 执行记录
 
-（各任务完成后填写提交、用例结果和未验证项）
+- **T1** `723fc395`：owner 用例与护栏通过。`tests/ui_kit/` 有 6 条 QSS 用例红（`test_qss_duplicate_selectors` 1、`test_qss_scope` 4、`test_qss_selector_liveness` 1），执行者在基线 `aee525c4` 上复现了同样 6 条。提示和“查看计算进度”都放在按钮上方，卡片只向上长高。Windows 未验证。
