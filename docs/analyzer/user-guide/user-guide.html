@@ -939,8 +939,8 @@
         <span class="pane-title">右：Inspector</span>
         <span class="pane-hint">参数面板</span>
         <ul>
-          <li>顶部：横坐标 · 范围 · 刻度</li>
-          <li>下方：随模式变化的参数</li>
+          <li>参数卡片随模式变化，点标题展开或折叠</li>
+          <li>计算 / 绘图按钮固定在底部</li>
           <li>预设栏：1 键存取 6 套配置</li>
         </ul>
       </div>
@@ -1008,7 +1008,7 @@
     <h2>3 · 五种分析模式</h2>
     <p><b>点击计算才应用：</b>FFT、时频、阶次和频响的参数、来源、范围或预设变更只保存草稿；保留上次结果并提示待计算，即使命中缓存也需点击计算。Linear/dB、参考值、坐标、色图和相位设置只调整上次结果的显示；切换 View 或对比焦点不重新计算。</p>
     <p><b>重开项目：</b>项目保存来源、参数、预设、布局和显示意图，不保存分析结果。无论之前是否计算过，打开新旧项目后都请点击计算。FFT 源信号时域预览可以先显示。计算失败或取消时保留上次成功结果，不把它标成新结果。</p>
-    <div class="h2-sub">选不同模式，Inspector 下半部分跟着换。每个模式负责不同的"问题"。</div>
+    <div class="h2-sub">选不同模式，Inspector 的参数跟着换。每个模式负责不同的"问题"。</div>
     <p>频谱、时频、阶次和频响的指定时间范围支持小数秒；只改起点或终点时，另一端保留原始精度。越界提示会列出精确边界和差值。有共同可用区间时，可确认“对齐到可用范围”，仅调整超出的端点，不会自动改用全时段。</p>
 
     <div class="mode-tabs" id="modeTabs">
@@ -1033,16 +1033,15 @@
       <div class="inspector-mock">
         <div class="insp-header">Inspector · 时域模式</div>
         <div class="insp-group">
-          <div class="insp-group-title">横坐标设置（常驻）</div>
-          <div class="insp-row">X 轴类型 <span class="v">时间 (s)</span></div>
+          <div class="insp-group-title">时间范围与滤波</div>
           <div class="insp-row">时间范围 <span class="v">全时段 | 指定范围</span></div>
-          <div class="insp-row">刻度密度 <span class="v">主 8 · 次 4</span></div>
+          <div class="insp-row">滤波 <span class="v">开 / 关</span></div>
         </div>
         <div class="insp-group">
-          <div class="insp-group-title">时域参数</div>
-          <div class="insp-row">缩抽样 <span class="v">自动</span></div>
-          <div class="insp-row">点击标注 <span class="v">开 / 关</span></div>
-          <span class="insp-action">▶ 绘制时域</span>
+          <div class="insp-row">› 横坐标（点标题展开） <span class="v">自动(时间)</span></div>
+        </div>
+        <div class="insp-group">
+          <span class="insp-action">绘图</span>
         </div>
       </div>
     </div>
@@ -1055,7 +1054,7 @@
           <li>看信号在频域的能量分布</li>
           <li>定位主频、谐波、噪底</li>
           <li>对比不同工况的频谱</li>
-          <li>先选「指定范围」，再在下方时域预览中横向拖动、缩放时间轴或框选，起止时间会同步更新。点「计算 FFT」才重算。「全时段」下起止值随预览变化，计算仍用各信号全段。</li>
+          <li>先选「指定范围」，再在下方时域预览中横向拖动、缩放时间轴或框选，起止时间会同步更新。点「计算 FFT」才重算。「全时段」下预览只查看，计算仍用各信号全段。</li>
         </ul>
         <div class="when"><b>什么时候选它：</b>怀疑某频率有故障特征，或要做完单段稳态的频谱分析。</div>
       </div>
@@ -1071,12 +1070,17 @@
           <div class="insp-row">窗函数 <span class="v">Hanning</span></div>
           <div class="insp-row">NFFT <span class="v">自动 (4096)</span></div>
           <div class="insp-row">重叠 <span class="v">50%</span></div>
-          <div class="insp-row">平均方式 <span class="v">线性平均</span></div>
-          <span class="insp-action">▶ 计算 FFT</span>
+          <div class="insp-row">平均模式 <span class="v">线性平均</span></div>
         </div>
         <div class="insp-group">
           <div class="insp-group-title">预设配置（6 槽）</div>
           <div class="insp-row" style="color:var(--ink)">左键加载 · 长按保存 · 右键菜单</div>
+        </div>
+        <div class="insp-group">
+          <div class="insp-row">› 坐标轴设置（点标题展开） <span class="v">范围自动 · dB</span></div>
+        </div>
+        <div class="insp-group">
+          <span class="insp-action">计算 FFT</span>
         </div>
       </div>
     </div>
@@ -1103,9 +1107,9 @@
           <div class="insp-row">重叠 <span class="v">50%</span></div>
         </div>
         <div class="insp-group">
-          <div class="insp-group-title">幅值 · 色标</div>
-          <div class="insp-row">幅值刻度 <span class="v">dB</span></div>
-          <div class="insp-row">色标范围 <span class="v">自动</span></div>
+          <div class="insp-row">› 坐标轴设置（点标题展开） <span class="v">范围自动 · dB</span></div>
+        </div>
+        <div class="insp-group">
           <div class="insp-row">左侧已选 3 项 <span class="v">首项复用空页，新增 2 页</span></div>
           <span class="insp-action">计算时频图（3） ▾</span>
           <span class="insp-action" style="background:var(--muted-2);margin-left:6px">导出主图</span>
@@ -1139,13 +1143,18 @@
         <div class="insp-group">
           <div class="insp-group-title">分析时间</div>
           <div class="insp-row">时间范围 <span class="v">全时段 | 指定范围</span></div>
-          <div class="insp-row">开始 / 结束 <span class="v">物理时间（秒）</span></div>
+          <div class="insp-row">起止时间（指定范围时显示） <span class="v">物理时间（秒）</span></div>
         </div>
         <div class="insp-group">
-          <div class="insp-group-title">分段与显示</div>
+          <div class="insp-group-title">辨识参数</div>
           <div class="insp-row">窗长 / 重叠 <span class="v">决定 df 与段数</span></div>
-          <div class="insp-row">coherence 阈值 <span class="v">只影响显示</span></div>
-          <span class="insp-action">▶ 计算频响</span>
+        </div>
+        <div class="insp-group">
+          <div class="insp-group-title">› 显示与可信度（点标题展开）</div>
+          <div class="insp-row">相干阈值 <span class="v">只影响显示</span></div>
+        </div>
+        <div class="insp-group">
+          <span class="insp-action">计算频响</span>
         </div>
       </div>
     </div>
@@ -1167,12 +1176,18 @@
         <div class="insp-group">
           <div class="insp-group-title">信号 · 转速</div>
           <div class="insp-row">左侧已选 1 项 <span class="v">acc_z</span></div>
-          <div class="insp-row">转速通道 <span class="v">rpm</span></div>
+          <div class="insp-row">转速来源 <span class="v">转速通道 | 手动 RPM</span></div>
+          <div class="insp-row">转速 <span class="v">rpm</span></div>
         </div>
         <div class="insp-group">
           <div class="insp-group-title">阶次参数</div>
           <div class="insp-row">阶次分辨率 <span class="v">0.05</span></div>
           <div class="insp-row">最大阶次 <span class="v">25×</span></div>
+        </div>
+        <div class="insp-group">
+          <div class="insp-row">› 坐标轴设置（点标题展开） <span class="v">范围自动 · dB</span></div>
+        </div>
+        <div class="insp-group">
           <span class="insp-action">计算阶次图 ▾</span>
         </div>
       </div>
@@ -1238,7 +1253,7 @@
         <div class="step-num"><span class="n">3</span></div>
         <div class="step-body">
           <div class="step-title">选模式</div>
-          <div class="step-desc">在工具栏中段点 <b>时域 / FFT / FFT vs Time / 阶次</b>。右侧 Inspector 的下半部分会跟着切换成对应参数面板。<span class="pill">提示</span> 不确定就先选时域。</div>
+          <div class="step-desc">在工具栏中段点 <b>时域 / FFT / FFT vs Time / 阶次</b>。右侧 Inspector 会跟着切换成对应参数面板。<span class="pill">提示</span> 不确定就先选时域。</div>
         </div>
         <button class="step-toggle">标记完成</button>
       </div>
@@ -1262,7 +1277,7 @@
         <div class="step-num"><span class="n">4</span></div>
         <div class="step-body">
           <div class="step-title">调参数 → 出图</div>
-          <div class="step-desc">在 Inspector 改参数（窗函数、分段长度等），点该面板下方的蓝色动作按钮（如 <b>▶ 计算 FFT</b>）。中间图表区会显示结果。常用配置可以保存到 <b>预设栏 1–6</b>。</div>
+          <div class="step-desc">在 Inspector 改参数（窗函数、分段长度等），点固定在面板底部的蓝色按钮（如 <b>计算 FFT</b>）。中间图表区会显示结果。常用配置可以保存到 <b>预设栏 1–6</b>。</div>
         </div>
         <button class="step-toggle">标记完成</button>
       </div>
@@ -1540,7 +1555,7 @@
 const paneDescs = {
   left:  '<b>左侧 — 文件 / 通道</b><br>顶部是文件列表（每行显示文件名 · 行数 · 采样率 · 时长，右边带关闭按钮）。点一行切换"当前文件"。菜单「关闭项目…」会结束整个工程并解除保存路径，不只是删文件。下方是该文件的通道树，勾选哪些通道，分析时就用哪些。WWT 的 WinWert 原始记录挂在所属文件下；眼睛只隐藏当前时域 View 的辅助线，不改普通通道也不改源文件。关闭文件或从当前 View 移除后，这些记录会从树里同步消失。',
   center:'<b>中部 — 图表区</b><br>当前模式的输出图在这里。顶部有图表工具栏（缩放 / 平移 / 分屏 · 叠加 / 标注 / 复制图片 / 图表选项）。多通道默认叠加；点"分屏"切成多个子图。',
-  right: '<b>右侧 — Inspector</b><br>分两部分。<b>常驻顶部</b>：横坐标类型、时间范围、刻度密度。<b>下半部分</b>：随当前模式变化的参数卡（时域 / FFT / FFT vs Time / 阶次各有一套）。下方还有 6 槽预设栏，1 键存取整套参数。'
+  right: '<b>右侧 — Inspector</b><br>参数卡片随当前模式变化（时域 / FFT / FFT vs Time / 频响 / 阶次各有一套）。带箭头的卡片默认折叠，标题右侧显示当前设置，点标题展开。时域的横坐标在最下面一张卡片里。计算和绘图按钮固定在底部。分析页还有预设栏，1 键存取整套参数。'
 };
 const paneDetail = document.getElementById('paneDetail');
 document.querySelectorAll('#paneDiagram .pane-block').forEach(b => {
@@ -1559,9 +1574,9 @@ const tbDescs = {
   export:  {t:'导出',     d:'打开"导出 Excel"抽屉。把当前图表的数据 / 参数 / 图片导出为一个 Excel 文件。原始采样可以按同轴分组或长表写出，点数、时间和有效性与源记录一致。统一时间横表必须单独选择，补出的点不是原始测量。Excel 不能精确保存的大整数写成文本，超出行数会分片，不截掉末尾。PNG 和 PDF 仍按原来的图面导出。',                                 meta:'需要先加载文件 + 出过图'},
   batch:   {t:'批处理',   d:'打开批处理抽屉，对多个文件跑同一套 Pipeline。详情见下方第 7 节。',                                              meta:'始终可点 · 不需要先打开文件'},
   inspector:{t:'Inspector', d:'右侧 Inspector 面板的显隐开关。蓝色 = 显示，灰色 = 隐藏。隐藏时图表区会自动撑满。',                          meta:'状态按钮 · 可切换'},
-  'mode-time':    {t:'时域模式',      d:'看波形随时间的变化。Inspector 下半部分变成"时域参数"卡。',                                          meta:'5 选 1 · 默认选中'},
+  'mode-time':    {t:'时域模式',      d:'看波形随时间的变化。Inspector 显示时间范围、滤波和横坐标。',                                          meta:'5 选 1 · 默认选中'},
   'mode-fft':     {t:'频谱模式',      d:'对当前通道做整段 FFT。Inspector 出现窗函数 / 分段长度 / 重叠 / 平均方式等参数。',                  meta:'5 选 1'},
-  'mode-fft-time':{t:'时频模式',      d:'时频分析（瀑布图 / 谱图）。结果在后台线程算，可中断。Inspector 出现时频参数 + 幅值 + 色标。',     meta:'5 选 1 · 重型计算 · 可取消'},
+  'mode-fft-time':{t:'时频模式',      d:'时频分析（瀑布图 / 谱图）。结果在后台线程算，可中断。Inspector 出现时频参数和坐标轴设置。',     meta:'5 选 1 · 重型计算 · 可取消'},
   'mode-frf':     {t:'频响（FRF）',   d:'为同一来源的输入/输出计算传递比、相位和 coherence；时间范围必须是真实秒轴。',                       meta:'5 选 1 · 系统辨识'},
   'mode-order':   {t:'阶次模式',      d:'左侧勾选振动信号，右侧选择转速通道或设置手动 RPM。',                          meta:'5 选 1 · 需要转速'}
 };

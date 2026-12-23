@@ -185,7 +185,8 @@ def main() -> int:
     # -- Load one synthetic file, then stamp explicit channel metadata ------
     csv_path = tmp_root / "db_reference_tour.csv"
     _write_synthetic_csv(csv_path)
-    window._load_one(str(csv_path))
+    window._load_one(str(csv_path))  # parsed in a separate process
+    wait_until(lambda: len(window.files) == 1, timeout_s=60.0, label="file load")
     pump(50)
     check(len(window.files) == 1, f"synthetic file loaded ({len(window.files)} files)")
     fid = next(iter(window.files.keys()))
@@ -253,14 +254,15 @@ def main() -> int:
     window.toolbar._set_mode("fft")
     pump(30)
     ctx_fft = window.inspector.fft_ctx
-    # The "谱参数" params section (which HOSTS the compound dB-reference row)
-    # defaults COLLAPSED (tests/ui/conftest.py's isolate-qsettings docstring
-    # documents this same default-collapsed contract). A collapsed section's
+    # The "坐标轴设置" card (which HOSTS the compound dB-reference row) starts
+    # folded on every launch, like "谱参数" (weighting). A folded section's
     # body stays hidden/unlaid-out (Qt leaves it at its raw default 640x480
     # size), so expand it FIRST -- this is also exactly what a real user
     # does to see the control, not a test-only workaround.
     ctx_fft._fft_section.set_expanded(True)
+    ctx_fft._axis_section.set_expanded(True)
     pump(30)
+    window._attach_files_to_active_context([fid])
     window.navigator.set_checked_channels([(fid, "MOTOR_Y_ACC")])
     window._echo_combo_signal(ctx_fft.combo_sig, (fid, "MOTOR_Y_ACC"))
     # ``_echo_combo_signal`` only fires the compound control's Auto refresh
@@ -359,6 +361,7 @@ def main() -> int:
     pump(30)
     ctx_ft = window.inspector.fft_time_ctx
     ctx_ft._tf_section.set_expanded(True)
+    ctx_ft._axis_section.set_expanded(True)
     pump(30)
     window._attach_files_to_active_context([fid])
     window.navigator.set_checked_channels([(fid, "MIC_PRESSURE")])
@@ -394,6 +397,7 @@ def main() -> int:
     pump(30)
     ctx_order = window.inspector.order_ctx
     ctx_order._order_section.set_expanded(True)
+    ctx_order._axis_section.set_expanded(True)
     pump(30)
     window._attach_files_to_active_context([fid])
     window.navigator.set_checked_channels([(fid, "MOUNT_FORCE")])
@@ -491,6 +495,7 @@ def main() -> int:
     assert_compound_geometry(ctx_order, "state9")
     shot(window, "09-narrow-app-inspector")
 
+    window._project_dirty.mark_saved()  # no save prompt on close
     window.close()
     app.processEvents()
 

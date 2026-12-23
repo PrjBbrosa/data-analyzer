@@ -977,6 +977,7 @@ def build_b1_phase(app, policy: str, *, logic_only: bool) -> SceneHost:
     from mf4_analyzer.ui.inspector_sections.contextual_frf import FrfContextual
 
     panel = FrfContextual()
+    panel._display_section.set_expanded(True)
     choice = panel.choice_phase_mode
     choice.set_motion_policy(_policy_obj(policy))
     _show_host(app, panel, logic_only=logic_only, width=320, height=900)
@@ -1037,6 +1038,7 @@ def build_b1_preset(app, policy: str, *, logic_only: bool) -> SceneHost:
     from mf4_analyzer.ui.inspector_sections.contextual_frf import FrfContextual
 
     panel = FrfContextual()
+    panel._display_section.set_expanded(True)
     for name in (
         "choice_estimator",
         "choice_nfft_mode",
@@ -1404,6 +1406,7 @@ def build_b2(app, policy: str, *, logic_only: bool) -> SceneHost:
     from mf4_analyzer.ui.inspector_sections.contextual_fft import FFTContextual
 
     panel = FFTContextual()
+    panel._axis_section.set_expanded(True)
     return _build_binary_choice_scene(
         app, policy, logic_only=logic_only, scene_id="B2",
         panel=panel, choice=panel.choice_amp_y, labels=("linear", "db"),
