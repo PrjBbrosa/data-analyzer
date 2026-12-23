@@ -199,7 +199,7 @@ def broker_once(method, path, mode, log):
     try:
         if mode != "cold":
             idle = ResidentReader()
-            idle.start(preload_mdf=mode == "mdf")
+            idle.start()
             deadline = time.monotonic() + 30
             while not idle.accepts(method):
                 if not idle.running or time.monotonic() >= deadline:
@@ -240,7 +240,7 @@ def gui_once(app, path, log, recent=False):
         window.confirm_leave_unsaved_project = lambda *args, **kwargs: True
         window._wwt_import._ask_layout = lambda *args: True
         if recent:
-            coordinator._install_idle_readers()
+            coordinator._install_reader()
             coordinator.prepare_open()
             until = time.monotonic() + 40
             while time.monotonic() < until:
@@ -319,7 +319,7 @@ def run(args, samples, output_dir):
                 graph = GraphDigest(path).summarize(run_import(method, path))
                 payload["samples"][key] = graph
                 continue
-            modes = (args.idle or ["cold", "light", "mdf"]) if args.command == "timing" else ["gui"]
+            modes = (args.idle or ["cold", "ready"]) if args.command == "timing" else ["gui"]
             metrics = {}
             for mode in modes:
                 if mode == "gui" and method == "load_mf4_native":
@@ -364,7 +364,7 @@ def main():
             command.add_argument("--reps", type=int, default=5 if name == "timing" else 3)
             command.add_argument("--match", action="append", help="retain matching sample or method")
         if name == "timing":
-            command.add_argument("--idle", choices=("cold", "light", "mdf"), action="append")
+            command.add_argument("--idle", choices=("cold", "ready"), action="append")
         if name == "gui":
             command.add_argument("--recent", action="store_true", help="open test1.mf4 after 40 s idle")
     args = parser.parse_args()

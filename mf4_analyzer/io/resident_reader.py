@@ -152,7 +152,6 @@ class ResidentReader:
         # True from start() until the owner releases the reader or it is not
         # worth replacing. Without it a finished process is not replaced.
         self._wanted = False
-        self._options = {}
         # Methods the process being prepared will accept; empty when none is.
         self._preparing = frozenset()
         # The claimable process. ``_process`` also covers one that is starting
@@ -168,10 +167,8 @@ class ResidentReader:
     def running(self):
         return self._thread is not None and self._thread.is_alive() and not self._thread_done
 
-    def start(self, *, preload_mdf=True, preload_can=False):
+    def start(self):
         """Prepare a reader if there is none; an existing one is kept."""
-        if preload_can and preload_mdf:
-            raise ValueError("a reader preloads either CAN or ordinary readers")
         with self._changed:
             if self._closed:
                 return
@@ -179,11 +176,10 @@ class ResidentReader:
                 # A process that is leaving is followed by a new one.
                 self._wanted = True
                 return
-            self._options = {"preload_mdf": preload_mdf, "preload_can": preload_can}
             self._wanted = True
             self._thread_done = False
             self._quick_exits = 0
-            self._announce_preparing()
+            self._preparing = _broker.IMPORT_METHODS
             self._thread = threading.Thread(target=self._run, name="import-reader", daemon=True)
             self._thread.start()
 
@@ -315,10 +311,6 @@ class ResidentReader:
 
     # ---- state changes; the caller holds the lock ---------------------------
 
-    def _announce_preparing(self):
-        self._preparing = (_broker.CAN_LOG_METHODS if self._options["preload_can"]
-                           else _broker.IMPORT_METHODS)
-
     def _retire(self, process, reason, *, replace=True):
         """Make ``process`` unclaimable. Its thread ends it afterwards."""
         if process.retired:
@@ -375,7 +367,7 @@ class ResidentReader:
                 with self._changed:
                     if self._closed or not self._wanted:
                         continue
-                    self._announce_preparing()
+                    self._preparing = _broker.IMPORT_METHODS
                     return True
             finally:
                 _broker._SLOT.release()
@@ -386,11 +378,8 @@ class ResidentReader:
             diagnostics = owner.enter_context((root / "stderr.log").open("wb"))
             runtime = _broker._runtime_identity()
             request_path = root / "warmup.json"
-            config = {"runtime": runtime, "preload_mdf": self._options["preload_mdf"],
-                      "parent_pid": os.getpid()}
-            if self._options["preload_can"]:
-                config["preload_can"] = True
-            request_path.write_text(json.dumps(config), encoding="utf-8")
+            request_path.write_text(json.dumps({"runtime": runtime, "parent_pid": os.getpid()}),
+                                    encoding="utf-8")
             launched = time.monotonic()
             proc = _broker._launch_worker(request_path, diagnostics)
             try:
@@ -449,13 +438,15 @@ class ResidentReader:
                            process.proc.poll(), tail)
             return False
         if os.environ.get(_broker.IMPORT_TIMINGS_ENV) == "1":
-            logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s can_ms=%s",
+            logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s",
                         (time.monotonic() - launched) * 1000, facts.get("bootstrap_ms"),
-                        facts.get("mdf_dependency_ms"), facts.get("can_dependency_ms"))
+                        facts.get("mdf_dependency_ms"))
         return True
 
     def _watch(self, process):
         """Look after the idle process until it has to go."""
+        loaded = _broker._StatusSnapshotReader("libraries")
+        reported = False
         while True:
             with self._changed:
                 if process.retired or self._closed:
@@ -471,6 +462,12 @@ class ResidentReader:
             idle = time.monotonic() - process.idle_since
             low = idle >= LOW_MEMORY_IDLE_SECONDS and memory_is_low()
             missing = not process.root.is_dir()
+            if not reported and not missing:
+                facts = loaded.read(process.root / "loaded.json", 65536)
+                if facts is not None:
+                    reported = True
+                    logger.info("Import reader libraries loaded_ms=%s missing=%s",
+                                facts.get("loaded_ms"), facts.get("missing"))
             with self._changed:
                 if process.lease is not None or process.retired:
                     continue

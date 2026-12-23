@@ -87,8 +87,8 @@ def test_close_during_restore_cancellation_rechecks_retained_sources(
     imports = win._imports
     monkeypatch.setattr("mf4_analyzer.io.resident_reader.ResidentReader",
                         lambda **kwargs: Mock(running=False))
-    imports._install_idle_readers()
-    readers = imports._idle_readers()
+    imports._install_reader()
+    reader = imports._prewarm
     win.show()
     qtbot.waitExposed(win)
     prompt = Mock(side_effect=["discard", reply])
@@ -127,8 +127,7 @@ def test_close_during_restore_cancellation_rechecks_retained_sources(
         assert win._project_path is None and win._project_dirty.path is None
         assert not imports.closing and imports._target_timer.isActive()
         assert old.generation < imports.generation and not imports.is_valid(old)
-        for reader, new in zip(readers, imports._idle_readers(), strict=True):
-            assert reader.close.called and reader is not new
+        assert reader.close.called and imports._prewarm is not reader
         win._load_one(str(a.with_name("old.csv")))
         wait_for_imports(win)
         assert len(finished) == len(expected_terminals) + 1 and finished[-1][1] == "success"

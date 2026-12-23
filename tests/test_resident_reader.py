@@ -1,7 +1,7 @@
 """One reader process parses file after file and is replaced when it must not go on.
 
 Order is fixed with events or by the reader's own state, never by waiting long
-enough. Readers here skip asammdf unless a test needs it.
+enough.
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def make_reader():
     def make(**options):
         reader = ResidentReader(**options)
         readers.append(reader)
-        reader.start(preload_mdf=False)
+        reader.start()
         return reader
 
     yield make
@@ -193,7 +193,7 @@ def test_each_failure_only_affects_its_own_file(
     if name == "large":
         # Its memory is kept free until the next open asks for a reader.
         _until(lambda: not reader.running)
-        reader.start(preload_mdf=False)
+        reader.start()
     _ready(reader)
     assert _values(_read(reader, _csv(tmp_path))) == [1, 2, 3]
     assert _names(launches) == ["warmup.json", "warmup.json"]
@@ -556,9 +556,125 @@ worker.exit_after_publish(worker.main(sys.argv[1]))
     assert error.code == "internal_error" and error.returncode == 2
 
 
+# ---- libraries of the other formats -----------------------------------------------------
+
+def _loaded(reader):
+    path = reader._process.root / "loaded.json"
+    _until(path.exists)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _fake_packages(tmp_path, monkeypatch, *names):
+    """Packages that fail to import, found ahead of the installed ones."""
+    for name in names:
+        package = tmp_path / "broken" / name
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text(f"raise ImportError('no {name} here')\n")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "broken"))
+
+
+def test_reader_loads_every_format_after_it_is_ready(launches, make_reader):
+    pytest.importorskip("asammdf")
+    pytest.importorskip("cantools")
+    from mf4_analyzer.io import import_worker
+
+    reader = make_reader()
+    _ready(reader)
+    assert reader.accepts("load_mf4") and reader.accepts("load_can_log")
+    facts = _loaded(reader)
+    assert {*facts["loaded_ms"], *facts["missing"]} == {
+        name for name, _modules in import_worker._LATER_LIBRARIES}
+    assert "can" in facts["loaded_ms"]
+    # CAN came last and left the already loaded asammdf in place.
+    assert reader.accepts("load_mf4")
+
+
+def test_missing_optional_libraries_keep_the_reader_useful(
+    tmp_path, monkeypatch, launches, make_reader,
+):
+    _fake_packages(tmp_path, monkeypatch, "av", "scipy")
+    reader = make_reader()
+    _ready(reader)
+    facts = _loaded(reader)
+    assert {"av", "scipy"} <= {text.split()[-2] for text in facts["missing"].values()}
+    assert "excel" in facts["loaded_ms"], "one missing library stopped the rest"
+    # The failed import is not quoted by a later file's own error.
+    assert _values(_read(reader, _csv(tmp_path))) == [1, 2, 3]
+    assert "no av here" not in launches[0][0].with_name("stderr.log").read_text()
+    assert _names(launches) == ["warmup.json"]
+
+
+def test_reader_without_asammdf_serves_can_logs_and_refuses_mdf(
+    tmp_path, monkeypatch, launches, make_reader,
+):
+    pytest.importorskip("cantools")
+    from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
+
+    monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    _fake_packages(tmp_path, monkeypatch, "asammdf")
+    reader = make_reader()
+    _ready(reader)
+    assert not reader.accepts("load_mf4") and not reader.accepts("probe_mdf")
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    blf = write_sample_blf(tmp_path / "log.blf", n=5)
+    decoded = _read(reader, blf, "load_can_log", kwargs={"dbc_paths": [str(dbc)]})
+    assert "EngineSpeed" in decoded[1]
+    assert _names(launches) == ["warmup.json"]
+
+
+def test_request_goes_ahead_of_the_libraries_still_to_load(
+    tmp_path, monkeypatch, launches, make_reader,
+):
+    """The second library waits for a file that only this test writes."""
+    gate, reached = tmp_path / "go-on", tmp_path / "reached"
+    script = f"""
+import os, sys, time
+from mf4_analyzer.io import import_worker as worker
+dispatch, load_one = worker._dispatch, worker._LaterLibraries.load_one
+order = []
+def loading(self):
+    if self._pending:
+        if len(order) == 1:
+            # Loading the first library takes until the request has been sent.
+            open({str(reached)!r}, "w").close()
+            while not os.path.exists({str(gate)!r}):
+                time.sleep(.002)
+        order.append(self._pending[0][0])
+    return load_one(self)
+def parsing(*args):
+    with open({str(tmp_path / 'order')!r}, "w") as stream:
+        stream.write(" ".join(order))
+    return dispatch(*args)
+worker._LaterLibraries.load_one, worker._dispatch = loading, parsing
+worker.exit_after_publish(worker.main(sys.argv[1]))
+"""
+    monkeypatch.setattr(process, "_worker_command",
+                        lambda request: [sys.executable, "-c", script, str(request)])
+    reader = make_reader()
+    _ready(reader)
+    _until(reached.exists)
+    results = []
+
+    def read():
+        results.append(_read(reader, _csv(tmp_path)))
+
+    reading = threading.Thread(target=read, daemon=True)
+    reading.start()
+    request = reader._process.root / "tracelab-import-1" / "request.json"
+    _until(request.exists)
+    gate.touch()
+    reading.join(timeout=30)
+    assert _values(results[0]) == [1, 2, 3]
+    # Only the library that was already loading came before the request.
+    assert len((tmp_path / "order").read_text().split()) == 2
+    assert len(_loaded(reader)["loaded_ms"]) > 2, "loading went on after the request"
+
+
 # ---- results ------------------------------------------------------------------------
 
-def test_mixed_formats_match_a_new_process_for_each_file(tmp_path, monkeypatch, launches):
+def test_mixed_formats_match_a_new_process_for_each_file(
+    tmp_path, monkeypatch, launches, make_reader,
+):
     pytest.importorskip("asammdf")
     pytest.importorskip("can")
     pytest.importorskip("cantools")
@@ -577,15 +693,10 @@ def test_mixed_formats_match_a_new_process_for_each_file(tmp_path, monkeypatch, 
     cold = [run_import(method, path, kwargs=dict(kwargs), limits=LIMITS)
             for method, path, kwargs in jobs]
     launches.clear()
-    reader = ResidentReader()
-    reader.start()
-    try:
-        _ready(reader, "load_mf4")
-        warm = [_read(reader, path, method, kwargs=dict(kwargs)) for method, path, kwargs in jobs]
-        assert _names(launches) == ["warmup.json"]
-    finally:
-        reader.close()
-        reader._thread.join(timeout=20)
+    reader = make_reader()
+    _ready(reader, "load_mf4")
+    warm = [_read(reader, path, method, kwargs=dict(kwargs)) for method, path, kwargs in jobs]
+    assert _names(launches) == ["warmup.json"]
     for (method, _path, _kwargs), left, right in zip(jobs, warm, cold, strict=True):
         assert list(left[1]) == list(right[1]) and dict(left[2]) == dict(right[2])
         if method == "load_can_log":
@@ -666,7 +777,7 @@ def test_reader_that_keeps_dying_is_replaced_once_and_retried_by_the_next_open(
         launches[-1][1].wait(timeout=10)
     reader._thread.join(timeout=20)
     assert not reader.running and len(launches) == 2
-    reader.start(preload_mdf=False)
+    reader.start()
     _ready(reader)
     assert len(launches) == 3
 
@@ -677,7 +788,7 @@ def test_start_while_a_reader_is_leaving_is_not_lost(monkeypatch, launches, make
     _ready(reader)
     reader.discard()
     assert reaping.wait(30)
-    reader.start(preload_mdf=False)
+    reader.start()
     release.set()
     _ready(reader)
     assert len(launches) == 2
@@ -705,7 +816,7 @@ def test_reader_exits_when_its_parent_is_killed():
 import sys, time
 from mf4_analyzer.io.resident_reader import ResidentReader
 reader = ResidentReader()
-reader.start(preload_mdf=False)
+reader.start()
 while not reader.accepts("load_csv"):
     time.sleep(.01)
 print(reader._process.proc.pid, reader._process.root, flush=True)

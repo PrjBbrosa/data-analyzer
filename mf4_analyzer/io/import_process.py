@@ -42,8 +42,8 @@ IMPORT_METHODS = frozenset({
     "scan_can_log", "probe_can_summary", "load_can_log", "read_dbc_digests",
     "estimate_import_memory",
 })
-# Requests a CAN-preloaded idle child may serve. That child marked asammdf
-# absent (import_worker._skip_python_can_mf4_writer), so nothing else fits.
+# A new process started for one of these leaves asammdf out
+# (import_worker._skip_python_can_mf4_writer).
 CAN_LOG_METHODS = frozenset({
     "scan_can_log", "probe_can_summary", "load_can_log", "read_dbc_digests",
     "load_blf", "load_blf_dataframe", "probe_blf_dbc",
@@ -547,6 +547,13 @@ def _admit_worker(proc, root):
     return job
 
 
+def _wait_for_outcome(proc, path, poll):
+    """Up to 25 ms, like the wait for an exit, but ending with the outcome."""
+    deadline = time.monotonic() + .025
+    while time.monotonic() < deadline and proc.poll() is None and not os.path.exists(path):
+        time.sleep(poll)
+
+
 def _reap_worker(proc, root, grace, job):
     if proc.poll() is None:
         # The stop path already terminates the group. Signalling it again
@@ -862,10 +869,14 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             # Wait returns as soon as the child exits. Cancel and memory checks
             # still run at least every 25 ms; a fixed sleep would add that
             # whole slice after a fast file had already finished.
-            try:
-                proc.wait(timeout=0.025 if lease is None or now - process_started > 1 else 0.004)
-            except subprocess.TimeoutExpired:
-                pass
+            if lease is None:
+                try:
+                    proc.wait(timeout=0.025)
+                except subprocess.TimeoutExpired:
+                    pass
+            else:
+                _wait_for_outcome(proc, outcome_path,
+                                  poll=.002 if now - process_started < 1 else .01)
         if lease is None:
             proc.wait()
         child_exited = time.monotonic()

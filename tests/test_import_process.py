@@ -207,7 +207,7 @@ def test_prewarm_ready_read_absorbs_crt_access_denied(tmp_path, monkeypatch):
     monkeypatch.setattr(process, "_read_json", read)
     prewarm = ResidentReader()
     try:
-        prewarm.start(preload_mdf=False)
+        prewarm.start()
         deadline = time.monotonic() + 15
         while prewarm._ready is None and prewarm.running and time.monotonic() < deadline:
             time.sleep(.01)
@@ -900,10 +900,9 @@ def test_resident_reader_parses_csv_files_without_a_second_process(tmp_path, mon
     launches = _observed_launches(monkeypatch)
     prewarm = ResidentReader()
     try:
-        prewarm.start(preload_mdf=False)
+        prewarm.start()
         _wait_ready(prewarm, "load_csv")
         facts = process._read_json(launches[0][0].with_name("ready.json"), 65536)
-        assert facts["mdf_dependency_ms"] is None
         assert facts["pandas_loaded"] is True
         for _ in range(3):
             frame, _, _ = run_import("load_csv", source, prewarm=prewarm)
@@ -951,7 +950,7 @@ def _observed_prewarm(monkeypatch):
 
     monkeypatch.setattr(process, "_launch_worker", observe)
     prewarm = ResidentReader()
-    prewarm.start(preload_mdf=False)
+    prewarm.start()
     deadline = time.monotonic() + 15
     while not prewarm.accepts("load_csv") and time.monotonic() < deadline:
         time.sleep(.01)
@@ -969,8 +968,8 @@ def test_discard_ready_prewarm_reaps_promptly_and_allows_one_replacement(monkeyp
         assert time.monotonic() - started < 5
         root, proc = created[0]
         assert proc.poll() is not None and not root.exists()
-        prewarm.start(preload_mdf=False)
-        prewarm.start(preload_mdf=False)
+        prewarm.start()
+        prewarm.start()
         deadline = time.monotonic() + 15
         while not prewarm.accepts("load_csv") and time.monotonic() < deadline:
             time.sleep(.01)
@@ -1734,7 +1733,7 @@ def test_can_child_decodes_without_loading_asammdf(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Follow-up plan T7: a CAN-preloaded idle child for the decode
+# CAN logs in the resident reader, and claims while it is not ready
 # ---------------------------------------------------------------------------
 
 def _observed_launches(monkeypatch):
@@ -1766,9 +1765,8 @@ def _close(prewarm):
     assert not prewarm.running
 
 
-def test_can_preloaded_worker_serves_scan_and_decode_like_a_cold_child(tmp_path, monkeypatch):
+def test_resident_reader_serves_scan_and_decode_like_a_cold_child(tmp_path, monkeypatch):
     from dataclasses import asdict
-    from mf4_analyzer.io import import_process as process
 
     monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
     blf, dbc = _can_log(tmp_path)
@@ -1778,16 +1776,8 @@ def test_can_preloaded_worker_serves_scan_and_decode_like_a_cold_child(tmp_path,
     launches = _observed_launches(monkeypatch)
     prewarm = ResidentReader()
     try:
-        prewarm.start(preload_mdf=False, preload_can=True)
+        prewarm.start()
         _wait_ready(prewarm, "load_can_log")
-        assert prewarm.accepts("scan_can_log")
-        # The child marked asammdf absent; nothing but CAN log methods may use it.
-        assert not prewarm.accepts("load_mf4")
-        assert not prewarm.accepts("load_csv")
-        facts = process._read_json(launches[0][0].with_name("ready.json"), 65536)
-        assert facts["mdf_dependency_ms"] is None
-        assert facts["can_dependency_ms"] is not None
-        assert facts["pandas_loaded"] is False
         warm_scan = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": [[str(dbc)]]},
                                prewarm=prewarm)
         assert warm_scan["summary"].to_transport().keys() == cold_scan["summary"].to_transport().keys()
@@ -1803,25 +1793,7 @@ def test_can_preloaded_worker_serves_scan_and_decode_like_a_cold_child(tmp_path,
         _close(prewarm)
 
 
-def test_mdf_request_is_not_served_by_a_can_preloaded_child(tmp_path, monkeypatch):
-    from mf4_analyzer.io import import_process as process
-
-    launches = _observed_launches(monkeypatch)
-    prewarm = ResidentReader()
-    try:
-        prewarm.start(preload_mdf=False, preload_can=True)
-        _wait_ready(prewarm, "load_can_log")
-        frame, _, _ = run_import("load_csv", _csv(tmp_path), prewarm=prewarm)
-        assert frame["signal"].tolist() == [1, 2, 3]
-        assert [path.name for path, _proc in launches] == ["warmup.json", "request.json"]
-        prewarm._thread.join(timeout=10)
-        assert all(proc.poll() is not None and not path.parent.exists()
-                   for path, proc in launches)
-    finally:
-        _close(prewarm)
-
-
-def test_decode_claim_waits_for_a_preparing_can_child(tmp_path, monkeypatch):
+def test_decode_claim_waits_for_a_preparing_reader(tmp_path, monkeypatch):
     from mf4_analyzer.io import import_process as process
 
     monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
@@ -1829,7 +1801,7 @@ def test_decode_claim_waits_for_a_preparing_can_child(tmp_path, monkeypatch):
     launches = _observed_launches(monkeypatch)
     prewarm = ResidentReader(claim_wait_seconds=60)
     try:
-        prewarm.start(preload_mdf=False, preload_can=True)
+        prewarm.start()
         assert not prewarm.accepts("load_can_log"), "claimed before the child was ready"
         decoded = run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]},
                              prewarm=prewarm)
@@ -1839,14 +1811,14 @@ def test_decode_claim_waits_for_a_preparing_can_child(tmp_path, monkeypatch):
         _close(prewarm)
 
 
-def test_mdf_prewarm_claim_does_not_wait_for_a_preparing_child(tmp_path, monkeypatch):
-    """MF4 behaviour is unchanged: an unready idle child is dropped, not awaited."""
+def test_claim_without_a_wait_does_not_wait_for_a_preparing_reader(tmp_path, monkeypatch):
+    """The default waits for nothing: an unready reader is dropped."""
     from mf4_analyzer.io import import_process as process
 
     launches = _observed_launches(monkeypatch)
     prewarm = ResidentReader()
     try:
-        prewarm.start(preload_mdf=False)
+        prewarm.start()
         frame, _, _ = run_import("load_csv", _csv(tmp_path), prewarm=prewarm)
         assert frame["signal"].tolist() == [1, 2, 3]
         assert [path.name for path, _proc in launches] == ["warmup.json", "request.json"]
@@ -1855,7 +1827,7 @@ def test_mdf_prewarm_claim_does_not_wait_for_a_preparing_child(tmp_path, monkeyp
     assert all(proc.poll() is not None and not path.parent.exists() for path, proc in launches)
 
 
-def test_dead_can_prewarm_falls_back_to_a_cold_child(tmp_path, monkeypatch):
+def test_dead_reader_falls_back_to_a_cold_child(tmp_path, monkeypatch):
     from mf4_analyzer.io import import_process as process
 
     monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
@@ -1863,7 +1835,7 @@ def test_dead_can_prewarm_falls_back_to_a_cold_child(tmp_path, monkeypatch):
     launches = _observed_launches(monkeypatch)
     prewarm = ResidentReader(claim_wait_seconds=60)
     try:
-        prewarm.start(preload_mdf=False, preload_can=True)
+        prewarm.start()
         _wait_ready(prewarm, "load_can_log")
         idle = launches[0][1]
         idle.kill()
@@ -1877,7 +1849,7 @@ def test_dead_can_prewarm_falls_back_to_a_cold_child(tmp_path, monkeypatch):
     assert all(proc.poll() is not None and not path.parent.exists() for path, proc in launches)
 
 
-def test_failed_can_prewarm_is_logged_and_the_waiting_decode_runs_cold(tmp_path, monkeypatch, caplog):
+def test_failed_prewarm_is_logged_and_the_waiting_decode_runs_cold(tmp_path, monkeypatch, caplog):
     from mf4_analyzer.io import import_process as process
 
     monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
@@ -1894,7 +1866,7 @@ def test_failed_can_prewarm_is_logged_and_the_waiting_decode_runs_cold(tmp_path,
     prewarm = ResidentReader(claim_wait_seconds=60)
     try:
         started = time.monotonic()
-        prewarm.start(preload_mdf=False, preload_can=True)
+        prewarm.start()
         with caplog.at_level("WARNING", logger="mf4_analyzer.io.import_process"):
             decoded = run_import("load_can_log", blf, kwargs={"dbc_paths": [str(dbc)]},
                                  prewarm=prewarm)
@@ -1936,7 +1908,7 @@ def test_claim_does_not_wait_for_a_reader_that_is_being_reaped(tmp_path, monkeyp
 
     waiting = threading.Thread(target=claim, daemon=True)
     try:
-        prewarm.start(preload_mdf=False)
+        prewarm.start()
         if ending == "retired":
             _wait_ready(prewarm, "load_csv")
             prewarm.discard()
@@ -1965,7 +1937,7 @@ def test_cancel_while_waiting_for_a_preparing_child_returns_promptly(tmp_path, m
     launches = _observed_launches(monkeypatch)
     prewarm = ResidentReader(claim_wait_seconds=60)
     try:
-        prewarm.start(preload_mdf=False, preload_can=True)
+        prewarm.start()
         deadline = time.monotonic() + 10
         while not launches and time.monotonic() < deadline:
             time.sleep(.01)
@@ -1982,12 +1954,10 @@ def test_cancel_while_waiting_for_a_preparing_child_returns_promptly(tmp_path, m
 
 
 @pytest.mark.parametrize("config", [
-    {"runtime": None, "parent_pid": 1, "preload_mdf": True, "preload_can": True},
-    {"runtime": None, "parent_pid": 1, "preload_mdf": False, "preload_can": 1},
-    {"runtime": None, "parent_pid": 1, "preload_mdf": False, "preload_family": "tdms"},
-    {"runtime": None, "parent_pid": "1", "preload_mdf": False},
-    {"runtime": None, "preload_mdf": False},
-    {"runtime": None, "parent_pid": 1, "preload_can": True},
+    {"runtime": None},
+    {"parent_pid": 1},
+    {"runtime": None, "parent_pid": "1"},
+    {"runtime": None, "parent_pid": 1, "preload_mdf": True},
 ])
 def test_worker_refuses_an_invalid_warmup_config(tmp_path, config):
     from mf4_analyzer.io import import_worker as worker
@@ -1997,11 +1967,6 @@ def test_worker_refuses_an_invalid_warmup_config(tmp_path, config):
     (root / "warmup.json").write_text(json.dumps(config), encoding="utf-8")
     assert worker.main(root / "warmup.json") == 2
     assert not (root / "ready.json").exists()
-
-
-def test_prewarm_rejects_combined_can_and_ordinary_readers():
-    with pytest.raises(ValueError, match="CAN"):
-        ResidentReader().start(preload_mdf=True, preload_can=True)
 
 
 def test_exit_after_publish_flushes_before_exiting(monkeypatch):

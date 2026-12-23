@@ -20,10 +20,15 @@ backups, so the active file plus backups are bounded at approximately 30 MiB.
 - `TRACELAB_LOG_DIR` selects another log directory.
 - `TRACELAB_LOG_LEVEL` selects the file threshold using a standard logging
   name such as `DEBUG`, `INFO`, `WARNING`, or `ERROR`. The default is `INFO`.
-- `TRACELAB_IMPORT_TIMINGS=1` logs import phase durations, MF4 prewarm
+- `TRACELAB_IMPORT_TIMINGS=1` logs import phase durations, reader process
   readiness, and transfer size and file count at INFO level. Search for
   `Import timing` and correlate records via `gui_request`. The worker
-  timings are included in `child_ms`. Measure interactive selection and
+  timings are included in `child_ms`. `warm=True` means the resident reader
+  process parsed the file; `reader_wait_ms` is the time spent waiting for it,
+  `reader_request` counts the files that process has served (0 for a new
+  process), and `reader_replaced` says why the previous one was given up.
+  Without this variable, `Import reader retired` lines still give each
+  reason. Measure interactive selection and
   the first painted chart separately for an end-to-end comparison.
 
 Warnings and errors are also written to stderr when the process has one.

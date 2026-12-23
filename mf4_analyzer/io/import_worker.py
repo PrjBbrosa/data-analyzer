@@ -1,15 +1,17 @@
 """Hidden, non-GUI parser child. A completed result is published exactly once.
 
 Started with ``request.json`` it parses one file and exits. Started with
-``warmup.json`` it loads the readers first and then parses one request after
-another, each in its own numbered directory. It exits after any request that
-did not complete, when told to stop, and when its parent is gone.
+``warmup.json`` it loads pandas and asammdf, reports ready, and then parses one
+request after another, each in its own numbered directory. While nothing is
+requested it loads the libraries of the other formats. It exits after any
+request that did not complete, when told to stop, and when its parent is gone.
 """
 from __future__ import annotations
 
 import faulthandler
 import errno
 import gc
+import importlib
 import inspect
 import json
 import logging
@@ -37,9 +39,24 @@ from .import_workspace import DIRECTORY_PREFIX, share_directory
 # interval is far inside the broker's forced-reap grace.
 CANCEL_POLL_SECONDS = .02
 
+# What the resident reader loads after it reported ready, one entry at a time.
+# A request that needs an entry earlier loads it itself.
+_LATER_LIBRARIES = (
+    ("tabular", ("mf4_analyzer.io.csv_format", "mf4_analyzer.io.ascii_format",
+                 "mf4_analyzer.io.tabular_data")),
+    ("wwt", ("mf4_analyzer.io.wwt_document",)),
+    ("zfd", ("mf4_analyzer.io.zfd_format",)),
+    ("mat", ("scipy.io", "mf4_analyzer.io.mat_format")),
+    ("hdf", ("h5py", "mf4_analyzer.io.head_hdf")),
+    ("tdms", ("nptdms",)),
+    ("excel", ("openpyxl",)),
+    ("audio_video", ("av",)),
+    ("can", ("mf4_analyzer.io.blf_format", "mf4_analyzer.io.can_columns",
+             "mf4_analyzer.io.can_decode", "cantools")),
+)
 # How often an idle reader looks for the next request: often while the person is
 # still opening files, less often once the window has been left alone.
-_BUSY_POLL_SECONDS = .008
+_BUSY_POLL_SECONDS = .005
 _BUSY_SECONDS = 30.0
 _IDLE_POLL_SECONDS = .025
 # Collect cyclic garbage only after a file that visibly left something behind.
@@ -117,22 +134,12 @@ def _skip_python_can_mf4_writer():
     ``can.io.mf4`` writer imports asammdf if it is installed: about 1.3 s
     per child on Windows, for a writer nothing here uses. python-can treats
     asammdf as optional (``ImportError`` disables only its MF4 IO). A child
-    serves one request and exits, so marking asammdf absent is confined to
-    it. A prewarmed child that already loaded asammdf is left alone.
+    started for this one request exits after it, so marking asammdf absent is
+    confined to it. The resident reader loads asammdf before anything else and
+    is left alone; if that failed, it does not accept MDF files anyway.
     """
     if "asammdf" not in sys.modules and "can" not in sys.modules:
         sys.modules["asammdf"] = None
-
-
-def _preload_can_readers():
-    """What a CAN log child imports before it reads (follow-up plan T7).
-
-    The asammdf guard goes first, so this child can serve only
-    ``CAN_LOG_METHODS`` from then on.
-    """
-    _skip_python_can_mf4_writer()
-    from . import blf_format, can_columns, can_decode, loader  # noqa: F401
-    import cantools  # noqa: F401
 
 
 def _dispatch(method, path, kwargs, progress, cancel_check=None):
@@ -201,8 +208,8 @@ def _parent_watch(parent_pid):
     return lambda: lost or os.getppid() != parent
 
 
-def _warm(root, runtime, *, preload_mdf, preload_can, parent_pid):
-    """Load the readers, report ready, then serve requests."""
+def _warm(root, runtime, parent_pid):
+    """Load pandas and asammdf, report ready, then serve requests."""
     started = time.monotonic()
     parent_gone = _parent_watch(parent_pid)
     for name in ("ready.json", "ready.tmp"):
@@ -215,51 +222,75 @@ def _warm(root, runtime, *, preload_mdf, preload_can, parent_pid):
         from .loader import ensure_mdf
 
         _initialize_runtime(runtime)
-        if not preload_can:
-            import pandas  # noqa: F401 - preload a parser dependency
+        import pandas  # noqa: F401 - preload a parser dependency
         imports_finished = time.monotonic()
     except (ImportError, OSError):
         with (root / "stderr.log").open("a", encoding="utf-8") as stream:
             traceback.print_exc(file=stream)
         return 1
     methods = set(IMPORT_METHODS)
-    decoder_ms = can_ms = None
-    if preload_can:
-        try:
-            _preload_can_readers()
-        except (ImportError, OSError):
-            # No ready.json: the parent logs the failed prewarm and the
-            # decode starts a cold child, which reports the real error.
-            with (root / "stderr.log").open("a", encoding="utf-8") as stream:
-                traceback.print_exc(file=stream)
-            return 1
-        can_ms = round((time.monotonic() - imports_finished) * 1000, 1)
-        methods = set(CAN_LOG_METHODS)
-    elif preload_mdf:
-        try:
-            ensure_mdf()
-            decoder_ms = round((time.monotonic() - imports_finished) * 1000, 1)
-        except (ImportError, OSError):
-            # Ordinary formats still use this child when MDF is unavailable.
-            methods -= MDF_IMPORT_METHODS
-            methods.discard("probe_mdf")
-            with (root / "stderr.log").open("a", encoding="utf-8") as stream:
-                traceback.print_exc(file=stream)
+    decoder_ms = None
+    try:
+        ensure_mdf()
+        decoder_ms = round((time.monotonic() - imports_finished) * 1000, 1)
+    except (ImportError, OSError):
+        # The other formats still use this process when MDF is unavailable.
+        methods -= MDF_IMPORT_METHODS
+        methods.discard("probe_mdf")
+        with (root / "stderr.log").open("a", encoding="utf-8") as stream:
+            traceback.print_exc(file=stream)
     baseline = _own_working_set()
     _publish(root / "ready.json", {
         "runtime": runtime,
         "bootstrap_ms": round((imports_finished - started) * 1000, 1),
         "mdf_dependency_ms": decoder_ms,
-        "can_dependency_ms": can_ms,
         "pandas_loaded": "pandas" in sys.modules,
         "methods": sorted(methods),
     })
     return _serve(root, runtime, methods, baseline, parent_gone)
 
 
+class _LaterLibraries:
+    """The other formats' libraries, loaded one at a time between requests."""
+
+    def __init__(self, root):
+        self._root = root
+        self._pending = list(_LATER_LIBRARIES)
+        self._loaded_ms = {}
+        self._missing = {}
+
+    def load_one(self):
+        """Load the next entry; return its growth in bytes, or ``None`` when done."""
+        if not self._pending:
+            return None
+        name, modules = self._pending.pop(0)
+        before, started = _own_working_set(), time.monotonic()
+        try:
+            if name == "can":
+                _skip_python_can_mf4_writer()
+            for module in modules:
+                importlib.import_module(module)
+            self._loaded_ms[name] = round((time.monotonic() - started) * 1000, 1)
+        except (ImportError, OSError, AttributeError, RuntimeError, ValueError) as exc:
+            # An optional library: missing, or built for another version of its
+            # own dependencies. A file that needs it gets the real error. Not
+            # in stderr.log: a request sent meanwhile would quote it.
+            self._missing[name] = f"{type(exc).__name__}: {exc}"[:500]
+        if not self._pending:
+            _publish(self._root / "loaded.json",
+                     {"loaded_ms": self._loaded_ms, "missing": self._missing})
+            # The libraries stay for good. Collections while a file is parsed
+            # need not walk their objects again.
+            gc.collect()
+            gc.freeze()
+        after = _own_working_set()
+        return max(0, after - before) if before and after else 0
+
+
 def _serve(root, runtime, methods, baseline, parent_gone):
     """Parse requests in order. Any request that did not complete ends the process."""
     number = 1
+    libraries = _LaterLibraries(root)
     busy_until = time.monotonic() + _BUSY_SECONDS
     while not os.path.exists(root / "cancel") and not parent_gone():
         request_path = root / f"{DIRECTORY_PREFIX}{number}" / "request.json"
@@ -275,6 +306,11 @@ def _serve(root, runtime, methods, baseline, parent_gone):
             if baseline and current and current - baseline > _COLLECT_GROWTH_BYTES:
                 gc.collect()
             busy_until = time.monotonic() + _BUSY_SECONDS
+            continue
+        grown = libraries.load_one()
+        if grown is not None:
+            # Libraries belong to the baseline, whatever a file leaves does not.
+            baseline = baseline + grown if baseline else baseline
             continue
         time.sleep(_BUSY_POLL_SECONDS if time.monotonic() < busy_until else _IDLE_POLL_SECONDS)
     return 0
@@ -308,15 +344,10 @@ def _warm_main(request_path):
     if not root.name.startswith(DIRECTORY_PREFIX):
         return 2
     config = _read_json(request_path, 65536)
-    if config is None or set(config) - {"preload_can"} != {"runtime", "preload_mdf", "parent_pid"}:
+    if (config is None or set(config) != {"runtime", "parent_pid"}
+            or type(config["parent_pid"]) is not int):
         return 2
-    preload_mdf = config["preload_mdf"]
-    preload_can = config.get("preload_can", False)
-    if (type(preload_mdf) is not bool or type(preload_can) is not bool
-            or type(config["parent_pid"]) is not int or (preload_mdf and preload_can)):
-        return 2
-    return _warm(root, config["runtime"], preload_mdf=preload_mdf, preload_can=preload_can,
-                 parent_pid=config["parent_pid"])
+    return _warm(root, config["runtime"], config["parent_pid"])
 
 
 def _parse_request(request_path, *, warmed=False, runtime=None, methods=None, baseline=None):

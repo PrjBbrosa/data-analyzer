@@ -261,11 +261,9 @@ class ImportCoordinator(QObject):
         self._progress_show_timer.setSingleShot(True)
         self._progress_show_timer.setInterval(250)
         self._progress_show_timer.timeout.connect(self._show_progress_dialog)
-        # The resident reader that serves ordinary opens, one file after another.
+        # The resident reader that serves ordinary opens of every format, one
+        # file after another.
         self._prewarm = None
-        # Follow-up plan T7: a second idle child, CAN-preloaded, armed when a
-        # CAN scan or probe starts and claimed only by the decode after it.
-        self._can_decode_prewarm = None
         self._prewarm_timer = QTimer(self)
         self._prewarm_timer.setSingleShot(True)
         self._prewarm_timer.setInterval(750)
@@ -279,23 +277,16 @@ class ImportCoordinator(QObject):
             if (self.broker is not _default_broker
                     or QGuiApplication.platformName() in {"offscreen", "minimal"}):
                 return
-            self._install_idle_readers()
+            self._install_reader()
         self._prewarm_timer.start()
 
-    def _install_idle_readers(self):
-        """Create both idle-reader slots; ``enable_prewarm`` decides whether to."""
+    def _install_reader(self):
+        """Create the reader; ``enable_prewarm`` decides whether to."""
         from ...io.resident_reader import IDLE_READER_CLAIM_WAIT_SECONDS, ResidentReader
 
-        # Both wait for a child that is still preparing. The claim runs in the
-        # _Supervisor thread, so the wait never holds the GUI.
-        self._prewarm = ResidentReader(
-            claim_wait_seconds=IDLE_READER_CLAIM_WAIT_SECONDS)
-        self._can_decode_prewarm = ResidentReader(
-            claim_wait_seconds=IDLE_READER_CLAIM_WAIT_SECONDS)
-
-    def _idle_readers(self):
-        return tuple(reader for reader in (self._prewarm, self._can_decode_prewarm)
-                     if reader is not None)
+        # An import waits for a reader that is still preparing. It claims in
+        # the _Supervisor thread, so the wait never holds the GUI.
+        self._prewarm = ResidentReader(claim_wait_seconds=IDLE_READER_CLAIM_WAIT_SECONDS)
 
     def release_idle_reader(self):
         """Host hidden: drop a preparing or ready reader now.
@@ -304,20 +295,8 @@ class ImportCoordinator(QObject):
         again prepares a new one.
         """
         self._prewarm_timer.stop()
-        for reader in self._idle_readers():
-            reader.discard()
-
-    def _arm_can_decode_reader(self):
-        """A CAN scan or probe started: warm the decode child alongside it.
-
-        Same visibility rules as the idle reader. ``start`` is a no-op while
-        one is already preparing or ready, so this adds at most one child.
-        """
-        reader = self._can_decode_prewarm
-        host = self.host
-        if (reader is not None and host is not None and host.isVisible()
-                and not host.isMinimized() and not self.closing):
-            reader.start(preload_mdf=False, preload_can=True)
+        if self._prewarm is not None:
+            self._prewarm.discard()
 
     def _start_prewarm(self):
         if not self.busy:
@@ -337,12 +316,12 @@ class ImportCoordinator(QObject):
     @property
     def reader_alive(self):
         """True while a reader process holds memory that an import could use."""
-        return any(reader.alive for reader in self._idle_readers())
+        return self._prewarm is not None and self._prewarm.alive
 
     def release_reader_memory(self, *, cancel_check=None):
-        """Local import step (worker thread): free the readers before a decision on memory."""
-        for reader in self._idle_readers():
-            reader.release()
+        """Local import step (worker thread): free the reader before a decision on memory."""
+        if self._prewarm is not None:
+            self._prewarm.release()
 
     @pyqtSlot()
     def _host_destroyed(self):
@@ -359,7 +338,7 @@ class ImportCoordinator(QObject):
     @property
     def busy(self):
         return (self._active is not None or bool(self._queue) or self._thread is not None
-                or (self.closing and any(reader.running for reader in self._idle_readers())))
+                or (self.closing and self._prewarm is not None and self._prewarm.running))
 
     def capture_target(self):
         host = self.host
@@ -502,8 +481,8 @@ class ImportCoordinator(QObject):
 
                 # A one-time attempt is measured against free memory. The
                 # queue prepares a reader again once this file is settled.
-                for reader in self._idle_readers():
-                    reader.discard()
+                if self._prewarm is not None:
+                    self._prewarm.discard()
                 format_key = None if attempted_once else self._memory_attempt_format(request, retry_call, error)
                 calibration = import_memory_calibration(format_key) if format_key is not None else None
                 if (calibration is not None and retry_call.memory_estimate is None
@@ -621,8 +600,7 @@ class ImportCoordinator(QObject):
             return broker
         if getattr(self.host, "_restoring_project", False):
             # Project restore keeps its own cold entry.
-            for reader in self._idle_readers():
-                reader.discard()
+            self._prewarm.discard()
             return broker
         from ...io.resident_reader import memory_is_low
 
@@ -631,13 +609,7 @@ class ImportCoordinator(QObject):
             # claim waits for it: about as quick as a new process, and the
             # next files find it ready.
             self._ensure_reader()
-        reader = self._prewarm
-        if self._can_decode_prewarm is not None:
-            if call.method == "load_can_log":
-                reader = self._can_decode_prewarm
-            elif call.method in {"scan_can_log", "probe_can_summary"}:
-                self._arm_can_decode_reader()
-        return partial(broker, prewarm=reader)
+        return partial(broker, prewarm=self._prewarm)
 
     def _choose_timeout_retry(self, request):
         """The previous process is already reaped; only an explicit choice retries."""
@@ -885,10 +857,6 @@ class ImportCoordinator(QObject):
             # A completed call may hold a bound window method and CAN frames;
             # diagnostic history must retain only the bounded facts above.
             self._last_call = None
-            # No decode follows a finished request (success, failure, a
-            # cancelled DBC dialog); an unclaimed CAN child is dropped now.
-            if self._can_decode_prewarm is not None:
-                self._can_decode_prewarm.discard()
             request.workflow = None
             request.factory = None
             request.open_keys.clear()
@@ -903,8 +871,6 @@ class ImportCoordinator(QObject):
             self._active.cancel_event.set()
         for request in self._queue:
             request.cancel_event.set()
-        if self._can_decode_prewarm is not None:
-            self._can_decode_prewarm.discard()
 
     def invalidate_session(self):
         self.generation += 1
@@ -915,8 +881,8 @@ class ImportCoordinator(QObject):
     def shutdown(self):
         self.closing = True
         self._prewarm_timer.stop()
-        for reader in self._idle_readers():
-            reader.close()
+        if self._prewarm is not None:
+            self._prewarm.close()
         self._progress_timer.stop()
         self._progress_show_timer.stop()
         self.invalidate_session()
@@ -932,8 +898,8 @@ class ImportCoordinator(QObject):
         self.closing = False
         self._target_timer.start()
         if self._prewarm is not None:
-            # shutdown permanently closed both slots, including the CAN reader.
-            self._install_idle_readers()
+            # shutdown closed the reader for good.
+            self._install_reader()
             self._prewarm_timer.start()
 
     @property

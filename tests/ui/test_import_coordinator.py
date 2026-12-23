@@ -2015,7 +2015,7 @@ class _RecordingReader:
 
 
 def _can_open_window(qtbot, monkeypatch, tmp_path, *, auto=True):
-    """Offscreen MainWindow with both idle-reader slots stubbed and an in-process broker."""
+    """Offscreen MainWindow with a stubbed reader and an in-process broker."""
     pytest.importorskip("can")
     pytest.importorskip("cantools")
     from mf4_analyzer.io import DataLoader
@@ -2029,8 +2029,7 @@ def _can_open_window(qtbot, monkeypatch, tmp_path, *, auto=True):
 
     def broker(method, path, *, kwargs=None, prewarm=None, cancel_check=None,
                progress_callback=None, **_options):
-        reader = window._imports._can_decode_prewarm
-        calls.append((method, prewarm, reader.count("start")))
+        calls.append((method, prewarm))
         options = dict(kwargs or {})
         if method == "probe_can_summary":
             path = options.pop("summary")
@@ -2038,175 +2037,96 @@ def _can_open_window(qtbot, monkeypatch, tmp_path, *, auto=True):
 
     window, errors = _main_window(qtbot, monkeypatch, broker)
     imports = window._imports
-    main_reader, decode_reader = _RecordingReader(), _RecordingReader()
-    imports._prewarm = main_reader
-    imports._can_decode_prewarm = decode_reader
+    reader = imports._prewarm = _RecordingReader()
     window.show()
     qtbot.waitExposed(window)
-    return window, errors, blf, dbc, calls, main_reader, decode_reader
+    return window, errors, blf, dbc, calls, reader
 
 
-def test_can_open_arms_the_decode_reader_at_the_scan_and_hands_it_to_the_decode(
-    qtbot, monkeypatch, tmp_path,
-):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
-    stub_dbc_dialog(monkeypatch, window, "first")
-
-    window._load_one(str(blf))
-    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-
-    assert not errors
-    assert len(window.files) == 1
-    assert [(method, prewarm) for method, prewarm, _starts in calls] == [
-        ("scan_can_log", main_reader), ("load_can_log", decode_reader)]
-    # Armed before the scan's broker ran, i.e. while the scan child works.
-    assert calls[0][2] == 1
-    assert decode_reader.events[0] == ("start", {"preload_mdf": False, "preload_can": True})
-    assert decode_reader.count("start") == 1
-    # Nothing decodes after the request ends: an unclaimed reader is dropped.
-    assert decode_reader.events[-1] == ("discard",)
-    assert ("start", {"preload_mdf": False, "preload_can": True}) not in main_reader.events
-
-
-def test_user_chosen_dbc_probe_rearms_and_the_decode_still_gets_the_reader(
-    qtbot, monkeypatch, tmp_path,
-):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path, auto=False)
-    stub_dbc_dialog(monkeypatch, window, [dbc])
+@pytest.mark.parametrize("auto", [True, False])
+def test_every_step_of_a_can_open_is_offered_the_one_reader(qtbot, monkeypatch, tmp_path, auto):
+    window, errors, blf, dbc, calls, reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path, auto=auto)
+    stub_dbc_dialog(monkeypatch, window, "first" if auto else [dbc])
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
     assert not errors and len(window.files) == 1
-    assert [(method, prewarm) for method, prewarm, _starts in calls] == [
-        ("scan_can_log", main_reader), ("probe_can_summary", main_reader),
-        ("load_can_log", decode_reader)]
-    assert calls[1][2] >= 1
+    steps = ["scan_can_log", "load_can_log"]
+    if not auto:
+        steps.insert(1, "probe_can_summary")
+    assert calls == [(step, reader) for step in steps]
+    # The reader stays for the next file.
+    assert reader.count("discard") == 0
 
 
-def test_cancelled_dbc_dialog_discards_the_decode_reader(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path, auto=False)
-    stub_dbc_dialog(monkeypatch, window, None)
-
-    window._load_one(str(blf))
-    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-
-    assert not window.files
-    assert [method for method, _prewarm, _starts in calls] == ["scan_can_log"]
-    assert decode_reader.count("start") == 1
-    assert decode_reader.events[-1] == ("discard",)
-
-
-def test_cancel_and_close_release_the_decode_reader(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
+def test_hiding_and_closing_release_the_reader_but_cancelling_does_not(
+    qtbot, monkeypatch, tmp_path,
+):
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     imports = window._imports
+    # A running import that is cancelled replaces its own process.
     imports.cancel()
-    assert decode_reader.count("discard") == 1
+    assert reader.count("discard") == 0
     imports.invalidate_session()
-    assert decode_reader.count("discard") == 2
+    assert reader.count("discard") == 1
     window.hide()
-    assert decode_reader.count("discard") == 3
+    assert reader.count("discard") == 2
     window.show()
     imports.shutdown()
-    assert decode_reader.count("close") == 1
-    assert main_reader.count("close") == 1
+    assert reader.count("close") == 1
 
 
-def test_closing_waits_for_a_running_decode_reader_thread(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
+def test_closing_waits_for_a_running_reader_thread(qtbot, monkeypatch, tmp_path):
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     imports = window._imports
-    decode_reader.running = True
+    reader.running = True
     assert imports.shutdown() is False
     assert imports.busy
-    decode_reader.running = False
+    reader.running = False
     assert not imports.busy
 
 
-def test_ordinary_and_restore_calls_do_not_arm_the_decode_reader(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
+def test_project_restore_does_not_use_the_reader(qtbot, monkeypatch, tmp_path):
+    """Project restore keeps its own cold entry for every call."""
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     stub_dbc_dialog(monkeypatch, window, "first")
-    imports = window._imports
-    offered = []
-
-    def csv_broker(method, path, *, prewarm=None, **kwargs):
-        offered.append((method, prewarm))
-        return _csv_result()
-
-    imports.broker = csv_broker
-    path = tmp_path / "plain.csv"
-    path.write_text("Time,sig\n0,1\n.1,2\n.2,3\n")
-    window._load_one(str(path))
-    qtbot.waitUntil(lambda: not imports.busy, timeout=15000)
-    assert offered == [("load_csv", main_reader)]
-    assert decode_reader.count("start") == 0
-
-    # Project restore keeps its own cold entry for every call.
-    from mf4_analyzer.io import DataLoader
-
-    def restore_broker(method, path, *, kwargs=None, prewarm=None, **_options):
-        offered.append((method, prewarm))
-        return getattr(DataLoader, method)(path, **dict(kwargs or {}))
-
-    imports.broker = restore_broker
     window._restoring_project = True
     try:
         window._load_one(str(blf))
-        qtbot.waitUntil(lambda: not imports.busy, timeout=15000)
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     finally:
         window._restoring_project = False
-    assert [method for method, _prewarm in offered[1:]] == ["scan_can_log", "load_can_log"]
-    assert [prewarm for _method, prewarm in offered[1:]] == [None, None]
-    assert decode_reader.count("start") == 0
+    assert calls == [("scan_can_log", None), ("load_can_log", None)]
 
 
-def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _close_prewarm, tmp_path):
-    """Scan without an idle reader runs cold; the decode is served by warmup.json."""
+def test_real_can_open_scans_and_decodes_in_the_resident_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
     pytest.importorskip("can")
     pytest.importorskip("cantools")
-    from mf4_analyzer.io import import_process as process
     from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
 
     window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
-    imports = window._imports
     _close_prewarm(prewarm)
-    prewarm.close()  # the generic idle reader stays out of this open
-    imports._prewarm_timer.stop()
-    decode = imports._can_decode_prewarm = ResidentReader(
-        claim_wait_seconds=resident_reader.IDLE_READER_CLAIM_WAIT_SECONDS)
-    _close_prewarm(decode)
-    names = []
-    observed = process._launch_worker
-
-    def record_name(request, diagnostics):
-        names.append(Path(request).name)
-        return observed(request, diagnostics)
-
-    monkeypatch.setattr(process, "_launch_worker", record_name)
+    monkeypatch.setattr(resident_reader, "memory_is_low", lambda: False)
+    prewarm._claim_wait = 60.0
     write_two_message_dbc(tmp_path / "bus.dbc")
     blf = write_sample_blf(tmp_path / "log.blf", n=5)
     stub_dbc_dialog(monkeypatch, window, "first")
 
     window._load_one(str(blf))
-    qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
-    qtbot.waitUntil(lambda: not decode.running, timeout=10000)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
 
     assert not errors
     fd = next(iter(window.files.values()))
     assert "EngineSpeed" in fd.channels
-    # The scan child and the CAN child start together, in either order. Two
-    # launches in all: the decode ran in the warmed child, not a third one.
-    assert sorted(names) == ["request.json", "warmup.json"]
-    assert all(proc.poll() is not None and not root.exists() for root, proc in launches)
+    assert len(launches) == 1 and launches[0][1].poll() is None
 
 
 def _claim_during_preparation(qtbot, monkeypatch, own, *, stalled=False):
-    """Window with the product's own idle readers; a claim always lands mid-preparation.
+    """Window with the product's own reader; a claim always lands mid-preparation.
 
     The warm-up child is not launched until a claim has been entered, so no
     test depends on how fast this machine prepares one. ``stalled`` launches a
@@ -2220,9 +2140,8 @@ def _claim_during_preparation(qtbot, monkeypatch, own, *, stalled=False):
     window, _unused, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
     imports = window._imports
     imports._prewarm_timer.stop()
-    imports._install_idle_readers()
-    for reader in imports._idle_readers():
-        own(reader)
+    imports._install_reader()
+    own(imports._prewarm)
     names, claims, claimed = [], [], Event()
     launch, command, claim = process._launch_worker, process._worker_command, imports._prewarm.claim
 
@@ -2400,8 +2319,7 @@ def test_can_decode_refusal_is_judged_after_the_reader_gave_its_memory_back(
 ):
     from mf4_analyzer.io.import_limits import CanDecodeBudgetRefusal
 
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
+    window, errors, blf, dbc, calls, main_reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     stub_dbc_dialog(monkeypatch, window, "first")
     main_reader.alive = True
     judge, judged = window._refuse_can_decode_over_budget, []
