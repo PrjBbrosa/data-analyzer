@@ -380,7 +380,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         { "type": "lead", "html": "格式再多，原则不变：有可靠时间依据才建时间轴；没有依据就明确提示，不替你猜。" },
         { "type": "cols", "align": "start",
           "left": [ { "type": "card", "no": "测量 / 声学", "h": "表格、TDMS 与 HEAD", "pills": [".asc", ".fdc", ".tdms", ".hdf"], "paras": [ "<b>ASCII（.asc / .fdc）</b>支持带时间列的分隔表，也支持带已验证采样间隔的固定宽度表；没有时间依据时，软件不会猜测采样率。", "<b>NI TDMS（.tdms）</b>会保留数值波形通道和单位，并按文件里的波形时基建立时间轴；<b>.tdms_index</b>只是配套索引文件，不要单独打开。", "<b>HEAD 声学（.hdf）</b>会按采样率分组并列出通道，照常做时域、FFT 等分析。" ] } ],
-          "right": [ { "type": "card", "accent": "teal", "no": "媒体 / CAN", "h": "音视频与总线录制", "pills": [".mp4", ".mov", ".mp3", ".wav", ".blf"], "paras": [ "<b>音视频文件</b>会取出声音轨道作为信号通道，照常看波形、做 FFT；声音 FFT 还能开 <b>A 计权</b>。", "<b>CAN 总线录制（.blf）</b>和 CANoe ASC 日志配合 DBC 解码成信号通道，DBC 的选择方法见下一页。" ] } ] },
+          "right": [ { "type": "card", "accent": "teal", "no": "媒体 / CAN", "h": "音视频与总线录制", "pills": [".mp4", ".mov", ".mp3", ".wav", ".blf"], "paras": [ "<b>音视频文件</b>会取出声音轨道作为信号通道，照常看波形、做 FFT；声音 FFT 还能开 <b>A 计权</b>。Windows 轻量包不含此项。", "<b>CAN 总线录制（.blf）</b>和 CANoe ASC 日志配合 DBC 解码成信号通道，DBC 的选择方法见下一页。" ] } ] },
         { "type": "tip", "label": "提示", "html": "打开多个文件后，可以同时勾选<b>不同文件</b>里的通道放在一起对比——很适合「这批和上批有什么不一样」。" }
       ] },
 
@@ -947,7 +947,8 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "缩放和平移时，固定游标标签与图同步移动，读数卡在松手后再调整位置。添加标注后第一次拖动不再跳动。",
       "改善 Windows 上拖动窗口边框、切换 View 和绘制叠加曲线的流畅度，修复侧栏跳动和分隔条偏移。",
       "修复计算结束时偶发卡死，以及清理带标注的图时可能崩溃的问题。",
-      "频响等导出图在默认字号下不再漏掉放得下的纵轴刻度。时频和阶次切片的按钮与提示文字更易读。"
+      "频响等导出图在默认字号下不再漏掉放得下的纵轴刻度。时频和阶次切片的按钮与提示文字更易读。",
+      "Windows 轻量包不再支持 WAV、MP3、FLAC 和视频音轨导入，也不再提供 av.7z。需要导入这类文件时请使用完整包。MAT 等其他格式不受影响。"
     ] },
     { "v": "v8.6.8", "date": "2026-12-21", "items": [
       "时域、频谱、时频、频响和阶次各支持最多 24 个 View。切换分区或 View 时，图表与控件同步更新，减少旧图闪现。",

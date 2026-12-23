@@ -86,13 +86,14 @@ def test_double_click_builds_have_defaults_and_keep_the_result_visible():
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows PowerShell 5.1")
-def test_modular_default_forwards_to_lite_split_media(tmp_path):
+def test_modular_default_forwards_to_lite(tmp_path):
     modular = tmp_path / MODULAR.name
     modular.write_bytes(MODULAR.read_bytes())
     (tmp_path / LITE.name).write_text(
         "param($Version, $AppName, [switch]$Console, [switch]$SkipInstall, "
-        "[switch]$KeepPrevious, [switch]$NativeStartupLauncher, [switch]$SplitMedia)\n"
-        "@{name=$AppName; version=$Version; split=[bool]$SplitMedia; "
+        "[switch]$KeepPrevious, [switch]$NativeStartupLauncher)\n"
+        "if ($args.Count) { throw \"Unexpected Lite arguments: $args\" }\n"
+        "@{name=$AppName; version=$Version; "
         "skip=[bool]$SkipInstall} | ConvertTo-Json -Compress\n",
         encoding="utf-8",
     )
@@ -104,12 +105,12 @@ def test_modular_default_forwards_to_lite_split_media(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads(result.stdout) == {
         "name": "TraceLabAnalyzer1.2.3-lite-modular", "version": "1.2.3",
-        "split": True, "skip": True,
+        "skip": True,
     }
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires the Windows archive library")
-def test_split_media_archives_without_7zip(tmp_path):
+def test_lite_publishes_one_complete_archive_without_7zip(tmp_path):
     from tools import windows_native_7z
 
     try:
@@ -121,10 +122,6 @@ def test_split_media_archives_without_7zip(tmp_path):
     payloads = {
         "TraceLab Test.exe": b"\0\xff\x01",
         help_page: b"documentation",
-        "av/codec.pyd": b"codec",
-        "av.libs/media.dll": b"library",
-        "av-1.0.dist-info/METADATA": b"metadata",
-        "unselected.txt": b"exclude this file",
     }
     for name, data in payloads.items():
         path = tmp_path / "source folder" / name
@@ -132,20 +129,22 @@ def test_split_media_archives_without_7zip(tmp_path):
         path.write_bytes(data)
 
     script = tmp_path / "archive-probe.ps1"
-    helpers = LITE.read_text(encoding="utf-8").split("function Invoke-LoggedNative", 1)[1]
+    lite = LITE.read_text(encoding="utf-8")
+    helpers = lite[lite.index("function Invoke-LoggedNative"):lite.index("function ConvertTo-Win32ArgumentList")]
+    publish = lite[lite.index("$ArchiveMembers ="):lite.index('Write-Step "Build output"')]
     script.write_text(
         'param([string]$VenvPython, [string]$NativeArchiveTool)\n'
         '$ErrorActionPreference = "Stop"\nSet-StrictMode -Version Latest\n'
-        'function Invoke-LoggedNative' + helpers.split("function ConvertTo-Win32ArgumentList", 1)[0]
+        + helpers
         + '$RepoRoot = $PSScriptRoot\n'
         '$env:Path = $PSScriptRoot\n'
         '$env:ProgramFiles = $null\n${env:ProgramFiles(x86)} = $null\n'
-        '$SplitMediaArchiver = Get-SplitMediaArchiver\n'
-        '$Source = Join-Path $RepoRoot "source folder"\n'
-        'Write-SplitMediaArchive -Source $Source -Archive (Join-Path $RepoRoot "TraceLab Test.7z") '
-        '-Members @("TraceLab Test.exe", "_internal")\n'
-        'Write-SplitMediaArchive -Source $Source -Archive (Join-Path $RepoRoot "av.7z") '
-        '-Members @("av", "av.libs", "av-1.0.dist-info")\n',
+        '$Archiver = Find-7zArchiver\n'
+        '$OutputDir = Join-Path $RepoRoot "source folder"\n'
+        '$ArchiveStage = Join-Path $RepoRoot ".staged.7z"\n'
+        '$ArchivePath = Join-Path $RepoRoot "TraceLab Test.7z"\n'
+        '[IO.File]::WriteAllText($ArchivePath, "old archive")\n'
+        + publish,
         encoding="utf-8",
     )
     result = subprocess.run(
@@ -155,15 +154,12 @@ def test_split_media_archives_without_7zip(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
-    for archive_name, names in (
-        ("TraceLab Test.7z", ("TraceLab Test.exe", help_page)),
-        ("av.7z", ("av/codec.pyd", "av.libs/media.dll", "av-1.0.dist-info/METADATA")),
-    ):
-        archive = tmp_path / archive_name
-        assert archive.read_bytes().startswith(b"7z\xbc\xaf\x27\x1c")
-        assert windows_native_7z.read_file_hashes(lib, archive) == {
-            name: hashlib.sha256(payloads[name]).digest() for name in names
-        }
+    assert list(tmp_path.glob("*.7z")) == [tmp_path / "TraceLab Test.7z"]
+    archive = tmp_path / "TraceLab Test.7z"
+    assert archive.read_bytes().startswith(b"7z\xbc\xaf\x27\x1c")
+    assert windows_native_7z.read_file_hashes(lib, archive) == {
+        name: hashlib.sha256(data).digest() for name, data in payloads.items()
+    }
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="requires Windows PowerShell 5.1")
@@ -352,7 +348,7 @@ def test_frozen_verification_copies_to_local_temp_without_moving_output(tmp_path
         shutil.rmtree(local)
 
 
-def test_original_lite_packager_stays_bundled():
+def test_lite_packager_uses_its_own_dependency_policy():
     text = LITE.read_text(encoding="utf-8")
     assert "--profile modular" not in text
     assert "--pyinstaller-args-json --flavor lite" in text

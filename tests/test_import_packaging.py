@@ -20,7 +20,8 @@ def test_official_wheel_install_and_preflight_precede_packaging(name):
     script = (ROOT / "tools" / name).read_text(encoding="utf-8")
     install_start = script.index("if (-not $SkipInstall) {")
     install_end = script.index("\n}", install_start)
-    install = script.index('"--only-binary=asammdf", "-c", $BuildLock, "-r", $Requirements')
+    requirements_arg = "$LiteRequirements" if name == BUILDERS[1] else "$Requirements"
+    install = script.index(f'"--only-binary=asammdf", "-c", $BuildLock, "-r", {requirements_arg}')
     preflight = script.index("preflight(strict=True)")
     packaging = script.index("Write-Step \"Preparing output directories\"") if name != BUILDERS[0] else script.index("if (-not $KeepPrevious)")
     assert install_start < install < install_end < preflight < packaging

@@ -146,6 +146,12 @@ FROZEN_IMPORT_DEPENDENCIES = (
 
 # HEAD `.hdf` stays in-tree (`head_hdf.py`) and is not an h5py/HDF5 extension.
 
+LITE_MEDIA_EXCLUDED_MODULES = tuple(
+    dependency.package
+    for dependency in FROZEN_IMPORT_DEPENDENCIES
+    if dependency.component == COMPONENT_MEDIA
+)
+
 LITE_SCIPY_EXCLUDED_MODULES = (
     "scipy.optimize",
     "scipy.special",
@@ -173,8 +179,7 @@ MODULAR_EXCLUDED_MODULES = (
 
 # These are deliberate build-flavor boundaries, not missing runtime packages.
 # Full builds vendor the native acquisition roots outside PyInstaller analysis;
-# lite builds omit the acquisition feature entirely.  Lite additionally prunes
-# only the SciPy submodules listed above after keeping ``scipy.io`` available.
+# Lite builds omit acquisition and media, and retain scipy.io for MAT.
 INTENTIONAL_EXCLUDED_ROOTS_BY_FLAVOR = {
     "full": frozenset({"pyxcp", "pya2l"}),
     "lite": frozenset(
@@ -184,6 +189,7 @@ INTENTIONAL_EXCLUDED_ROOTS_BY_FLAVOR = {
             "mf4_analyzer.acquisition_capture",
             "pyxcp",
             "pya2l",
+            *LITE_MEDIA_EXCLUDED_MODULES,
         }
     ),
 }
@@ -254,6 +260,8 @@ def pyinstaller_collection_args(
 
     args: list[str] = []
     for dependency in frozen_dependencies_for_profile(profile):
+        if flavor == "lite" and dependency.package in LITE_MEDIA_EXCLUDED_MODULES:
+            continue
         if dependency.collection not in COLLECTION_STRATEGIES:
             raise ValueError(
                 f"unknown collection strategy for {dependency.package}: "
@@ -273,7 +281,7 @@ def pyinstaller_collection_args(
             continue
         args.extend(("--collect-all", dependency.package))
     if flavor == "lite" and profile == "bundled":
-        for module in LITE_SCIPY_EXCLUDED_MODULES:
+        for module in LITE_SCIPY_EXCLUDED_MODULES + LITE_MEDIA_EXCLUDED_MODULES:
             args.extend(("--exclude-module", module))
     if profile == "modular":
         for module in MODULAR_EXCLUDED_MODULES:
@@ -295,12 +303,7 @@ def validate_windows_packaging_contract(
         for dependency in FROZEN_IMPORT_DEPENDENCIES
         if _normalize_package(dependency.requirement_name) not in installed
     ]
-    if require_installed:
-        failures.extend(
-            f"构建虚拟环境缺少 {dependency.package}；不要在依赖未安装时使用 -SkipInstall"
-            for dependency in FROZEN_IMPORT_DEPENDENCIES
-            if importlib.util.find_spec(dependency.package) is None
-        )
+    installed_build_packages: set[str] = set()
 
     for script in build_scripts:
         try:
@@ -318,6 +321,12 @@ def validate_windows_packaging_contract(
         if profile is None:
             failures.append(f"{label} does not declare a supported dependency profile")
             continue
+        # The extension builder also uses installed packages to assemble its
+        # component payloads, even though they are absent from the modular base.
+        required = REQUIRED_EXTERNAL_RUNTIME_ROOTS_BY_FLAVOR[flavor]
+        if flavor == "lite" and profile == "bundled":
+            required = required.difference(LITE_MEDIA_EXCLUDED_MODULES)
+        installed_build_packages.update(required)
         failures.extend(
             _excluded_runtime_dependency_failures(
                 label, flavor, _script_excluded_modules(text), profile=profile
@@ -330,6 +339,13 @@ def validate_windows_packaging_contract(
                 _pyinstaller_excluded_modules(pyinstaller_collection_args(flavor, profile)),
                 profile=profile,
             )
+        )
+
+    if require_installed:
+        failures.extend(
+            f"构建虚拟环境缺少 {package}；不要在依赖未安装时使用 -SkipInstall"
+            for package in sorted(installed_build_packages)
+            if importlib.util.find_spec(package) is None
         )
 
     declared_modules = {

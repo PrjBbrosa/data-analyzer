@@ -48,6 +48,15 @@ def test_generated_fixtures_exercise_legacy_v73_and_audio_imports(tmp_path):
     assert [record["channels"] for record in result["files"]] == [2, 2, 1, 1]
 
 
+def test_lite_fixtures_do_not_import_av(tmp_path, monkeypatch):
+    from tools.verify_lite_importer_runtime import create_fixtures
+
+    monkeypatch.setitem(sys.modules, "av", None)
+    fixtures = create_fixtures(tmp_path, include_mp4=False)
+    assert [file.name for file in fixtures] == ["legacy.mat", "sample-v73.mat", "sample.wav"]
+    assert all(file.is_file() for file in fixtures)
+
+
 @pytest.mark.parametrize(
     ("samples", "exit_code", "missing_av", "accepted"),
     [(2, 1, True, True), (1, 1, True, False), (2, 1, False, False), (2, 0, True, False)],

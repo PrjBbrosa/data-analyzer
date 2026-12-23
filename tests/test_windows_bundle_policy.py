@@ -121,6 +121,29 @@ def test_excluded_code_in_pyz_is_a_build_failure(bundle, monkeypatch):
     assert removable.exists()
 
 
+@pytest.mark.parametrize("relative", [
+    "av/codec.pyd", "av.libs/library.dll", "av-17.1.0.dist-info/METADATA",
+    "avformat-62-library.dll",
+])
+def test_pyav_files_block_lite_bundle_before_pruning(bundle, relative):
+    exe, removable, report = bundle
+    leaked = exe.parent / "_internal" / relative
+    leaked.parent.mkdir(parents=True, exist_ok=True)
+    leaked.write_bytes(b"PyAV payload")
+    with pytest.raises(ValueError, match="PyAV payload leaked"):
+        policy.prune_bundle(exe, "lite", report)
+    assert removable.exists()
+    assert policy.prune_bundle(exe, "full", report)["status"] == "pruned"
+
+
+def test_pyav_code_blocks_lite_bundle_before_pruning(bundle, monkeypatch):
+    exe, removable, report = bundle
+    monkeypatch.setattr(policy, "read_frozen_modules", lambda _: {"av.codec"})
+    with pytest.raises(ValueError, match="av.codec"):
+        policy.prune_bundle(exe, "lite", report)
+    assert removable.exists()
+
+
 def test_missing_required_plugin_blocks_pruning(bundle):
     exe, removable, report = bundle
     (exe.parent / "_internal/PyQt5/Qt5/plugins/platforms/qwindows.dll").unlink()

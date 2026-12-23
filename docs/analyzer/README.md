@@ -30,7 +30,8 @@ files in a row, which speeds up small files, multi-file drops and project
 restore. An MF4 that exceeds the memory budget can be reloaded with each
 channel's own time base. Analysis parameters are stored in the View as they are
 edited, and Order and FFT-vs-Time panes with different sample rates are each
-computed at their own rate.
+computed at their own rate. Windows Lite no longer imports audio or video files
+and no longer ships `av.7z`; use the Full package for those.
 
 8.6.8 raised the default to 24 Views in TimeDomain and in each of the four
 analysis sections. Users can set the number of rows per screen in split time

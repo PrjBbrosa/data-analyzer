@@ -507,7 +507,7 @@ def test_lite_build_records_each_attempt_and_checks_environment_exit_codes():
     assert not re.search(r"^\s*& \$(VenvPython|pyLauncher|python)\b", text, re.MULTILINE)
     for arguments in (
         '@("-m", "pip", "install", "-c", $BuildLock, "pip", "setuptools", "wheel")',
-        '@("-m", "pip", "install", "--only-binary=asammdf", "-c", $BuildLock, "-r", $Requirements)',
+        '@("-m", "pip", "install", "--only-binary=asammdf", "-c", $BuildLock, "-r", $LiteRequirements)',
         '@("-m", "pip", "install", "-c", $BuildLock, "pyinstaller", "qtawesome")',
     ):
         assert "Invoke-LoggedNative -Executable $VenvPython -Arguments " + arguments in text
@@ -748,16 +748,14 @@ def test_frozen_render_smoke_runs_after_every_packaged_tree_mutation(filename):
         assert importer > smoke
         assert "verify_lite_importer_runtime.py" in text
         assert text.index("$ImporterSmokeTool") < smoke
-        assert text.index("Move-Item -LiteralPath (Join-Path $InternalDir $Name)") < smoke
+        archive = text.index('Write-Step "Creating and verifying the Lite .7z archive"')
+        assert text.index("if (-not (Test-AllPostChecksPassed))") < archive
+        assert text.index("Install-TraceLabStartupLauncher -AppName") < archive
+        assert '"--expect-no-media"' in text
         delivery_only = {
-            'New-Item -ItemType Directory -Path $ArchiveStage | Out-Null',
-            'New-Item -ItemType Directory -Force -Path $ReleaseRoot | Out-Null',
-            'Move-Item -LiteralPath $ArchiveStage -Destination $ReleaseDir',
-            'Remove-Item -LiteralPath $MediaStage -Force -Recurse',
+            'Move-Item -LiteralPath $ArchiveStage -Destination $ArchivePath -Force',
+            'Remove-Item -LiteralPath $ArchiveStage -Force',
         }
-        rollback = 'Move-Item -LiteralPath (Join-Path $MediaStage $Name) -Destination $InternalDir'
-        assert text.index(rollback) > text.index("if (-not $BuildSucceeded)")
-        delivery_only.add(rollback)
 
     for line in text[smoke:].splitlines()[1:]:
         match = mutation_command.match(line)

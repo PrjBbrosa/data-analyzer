@@ -11,6 +11,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 
 
 COMMON_EXCLUDES = (
@@ -23,6 +24,10 @@ COMMON_EXCLUDES = (
 # Full's vendored pya2l/pyxcp closure uses SQLAlchemy and rich/Pygments.
 # Do not apply analyzer-only exclusions to that build or its vendor directories.
 LITE_EXCLUDES = ("sqlalchemy", "pygments")
+PYAV_DLL_NAME = re.compile(
+    r"(?:lib)?(?:avcodec|avdevice|avfilter|avformat|avresample|avutil|postproc|swresample|swscale)[-.].*\.dll",
+    re.IGNORECASE,
+)
 UNUSED_QT_MODULES = (
     "PyQt5.QtOpenGL", "PyQt5.QtQml", "PyQt5.QtQuick",
     "PyQt5.QtQuickWidgets", "PyQt5.QtWebSockets",
@@ -163,6 +168,16 @@ def prune_bundle(exe: Path, flavor: str, report: Path, *, dry_run: bool = False,
         if not (internal / name).is_file():
             raise ValueError(f"Required Qt runtime file missing: {name}")
     modules = read_frozen_modules(exe)
+    if flavor == "lite":
+        excluded += ("av",)
+        media_paths = [
+            path.relative_to(root) for path in paths
+            if path.name.lower() in {"av", "av.libs"}
+            or (path.name.lower().startswith("av-") and path.name.lower().endswith(".dist-info"))
+            or PYAV_DLL_NAME.fullmatch(path.name)
+        ]
+        if media_paths:
+            raise ValueError(f"PyAV payload leaked into Lite: {media_paths[0]}")
     leaks = sorted(name for name in modules
                    if any(name == item or name.startswith(item + ".") for item in excluded))
     if leaks:

@@ -11,7 +11,6 @@ import traceback
 from tempfile import TemporaryDirectory
 import wave
 
-import av
 import h5py
 import numpy as np
 from scipy.io import savemat
@@ -33,8 +32,8 @@ _IMPORTER_EVIDENCE_MESSAGE = (
 _FIXTURE_NAMES = ("legacy.mat", "sample-v73.mat", "sample.wav", "sample.mp4")
 
 
-def create_fixtures(directory: Path) -> tuple[Path, Path, Path, Path]:
-    """Create MAT, WAV, and MP4-with-audio fixtures in ``directory``."""
+def create_fixtures(directory: Path, *, include_mp4: bool = True) -> tuple[Path, ...]:
+    """Create MAT and WAV fixtures, with optional MP4 for the media-enabled probe."""
     directory.mkdir(parents=True, exist_ok=True)
     time = np.array([0.0, 0.1, 0.2], dtype=np.float64)
     signal = np.array([1.0, 2.0, 3.0], dtype=np.float64)
@@ -58,6 +57,11 @@ def create_fixtures(directory: Path) -> tuple[Path, Path, Path, Path]:
         handle.setsampwidth(2)
         handle.setframerate(48_000)
         handle.writeframes(pcm.tobytes())
+
+    if not include_mp4:
+        return legacy_mat, hdf5_mat, wav
+
+    import av
 
     mp4 = directory / "sample.mp4"
     with av.open(str(mp4), "w") as container:
@@ -166,7 +170,7 @@ def verify(
     timeout: float = 60,
     expect_no_media: bool = False,
 ) -> int:
-    """Verify bundled importers, or both MAT types and missing PyAV in a split base.
+    """Verify bundled importers, or both MAT types and missing PyAV in Lite.
 
     Probe truth is the exit code plus ``result.json``. Console streams are
     best-effort and must not be required for a windowed executable.
@@ -197,9 +201,7 @@ def verify(
             _best_effort_write(sys.stderr, f"{exc}\n")
             return 2
         fixtures_dir = directory / "fixtures"
-        paths = create_fixtures(fixtures_dir)
-        if expect_no_media:
-            paths = paths[:3]  # Read both MAT samples before the expected WAV failure.
+        paths = create_fixtures(fixtures_dir, include_mp4=not expect_no_media)
         output = directory / "result.json"
         command = [str(exe), "--importer-runtime-smoke"]
         for path in paths:

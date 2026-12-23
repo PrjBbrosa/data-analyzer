@@ -46,7 +46,6 @@ def test_lite_collection_keeps_importer_support_without_whole_scipy():
         "--collect-all", "can",
         "--collect-all", "cantools",
         "--collect-all", "nptdms",
-        "--collect-all", "av",
         "--hidden-import", "scipy.io",
         "--hidden-import", "scipy.io.matlab",
         "--collect-all", "h5py",
@@ -60,6 +59,7 @@ def test_lite_collection_keeps_importer_support_without_whole_scipy():
         "--exclude-module", "scipy.fft",
         "--exclude-module", "scipy.integrate",
         "--exclude-module", "scipy.ndimage",
+        "--exclude-module", "av",
     )
 
 
@@ -180,10 +180,28 @@ def test_packaging_exclusions_respect_delivery_profile(tmp_path, profile, exclud
         f'$args += @("--exclude-module", "{excluded}")\n', encoding="utf-8",
     )
     failures = validate_windows_packaging_contract(ROOT / "requirements.txt", [script])
-    if profile == "modular" and excluded in {"av", "scipy.io", "h5py"}:
+    if excluded == "av" or (profile == "modular" and excluded in {"scipy.io", "h5py"}):
         assert failures == ()
     else:
         assert any("excludes required runtime dependency" in item for item in failures)
+
+
+def test_lite_preflight_does_not_require_installed_av(monkeypatch):
+    monkeypatch.setattr(
+        "mf4_analyzer.io.runtime_dependencies.importlib.util.find_spec",
+        lambda package: None if package == "av" else object(),
+    )
+    requirements = ROOT / "requirements.txt"
+    tools = ROOT / "tools"
+
+    assert not validate_windows_packaging_contract(
+        requirements, [tools / "build_windows_folder_lite.ps1"], require_installed=True,
+    )
+    for builder in ("build_windows_folder.ps1", "build_windows_folder_lite_modular.ps1"):
+        failures = validate_windows_packaging_contract(
+            requirements, [tools / builder], require_installed=True,
+        )
+        assert len(failures) == 1 and "av" in failures[0]
 
 
 @pytest.mark.parametrize("options", [

@@ -18,6 +18,7 @@ Windows 打包使用 `requirements-windows-build.lock` 中的固定版本，构�
 - 缩放和平移时固定游标标签与图同步移动，改善 Windows 上拖动窗口边框和切换 View 的流畅度。
 - 工程和 MF4 一起移到其他文件夹后，重新打开不再丢失派生通道。
 - 修复计算结束时偶发卡死，以及清理带标注的图时可能崩溃的问题。
+- Windows 轻量包不再支持 WAV、MP3、FLAC 和视频音轨导入，也不再提供 `av.7z`。需要时请使用完整包。
 
 ### 8.7.0 读数变化
 
@@ -240,11 +241,13 @@ Windows 打包使用 `requirements-windows-build.lock` 中的固定版本，构�
 - 导入 `.mat`：支持 MATLAB v4-v7，并通过 HDF5 兼容 v7.3；识别显式时间变量，不猜测工程单位。
 - Windows 同时提供完整包 `TraceLab8.7.0` 与仅分析功能的轻量包 `TraceLabAnalyzer8.7.0`。
 
-## Windows Lite 拆包
+## Windows Lite 打包
 
-运行 [Modular 打包脚本](tools/build_windows_folder_lite_modular.bat) 后，在 `dist/TraceLabAnalyzer<版本>-lite-modular-delivery/` 下的本次构建目录获取主包和 `av.7z`。主包保留 Lite 的常用数据导入和 MAT 支持。需要 WAV、MP3、FLAC 或视频音轨导入时，退出程序，把同次构建的 `av.7z` 解压到 EXE 同级的 `_internal`，再启动程序。
+运行 [Lite 打包脚本](tools/build_windows_folder_lite.bat)。构建和检查通过后，保留 `dist/<包名>/`，并自动生成同级的 `dist/<包名>.7z`。解压后直接运行同目录的 EXE，保留旁边的 `_internal` 目录。[默认 Modular 入口](tools/build_windows_folder_lite_modular.bat) 使用同一套打包流程。
 
-脚本优先使用 [7-Zip](https://www.7-zip.org/download.html)，也支持放在仓库 `.build-tools/7zip/` 的独立版 `7za.exe`。找不到两者时，脚本会用中文文件名检测 Windows 自带的 7z 压缩库。检测通过即可打包，无需额外安装。
+Lite 保留常用数据格式和 MAT 导入，WAV、MP3、FLAC 和视频音轨等媒体导入请使用 Full 版。
+
+打包脚本会查找 [7-Zip](https://www.7-zip.org/download.html) 或仓库 `.build-tools/7zip/` 下的 `7za.exe`。找不到时会用中文文件名测试 Windows 自带的 7z 压缩库，验证通过即可打包。
 
 旧的扩展管理器构建仍可通过 `-DependencyProfile modular` 启动。
 

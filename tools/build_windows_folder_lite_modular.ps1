@@ -11,32 +11,29 @@ param(
     [switch]$NativeStartupLauncher
 )
 
-# Default delivery uses the Lite build and ships its PyAV files separately.
+# Default delivery uses the same media-free builder as Lite.
 # An explicit -DependencyProfile modular (or existing manager/config arguments)
 # selects the installer-based experimental build below.
 if (-not $PSBoundParameters.ContainsKey("DependencyProfile") -and -not $ManagerSource -and -not $RepositoryConfig) {
     if ($Flavor -ne "lite") {
-        throw "Split-media delivery requires the Lite build."
+        throw "Default delivery requires the Lite build."
     }
     if (-not $AppName) {
         $AppName = "TraceLabAnalyzer${Version}-lite-modular"
     }
     & (Join-Path $PSScriptRoot "build_windows_folder_lite.ps1") -Version $Version -AppName $AppName `
         -Console:$Console -SkipInstall:$SkipInstall -KeepPrevious:$KeepPrevious `
-        -NativeStartupLauncher:$NativeStartupLauncher -SplitMedia
+        -NativeStartupLauncher:$NativeStartupLauncher
     return
 }
 
 # Experimental analyzer-only ("lite") + modular Windows build.
 #
-# Copy of tools/build_windows_folder_lite.ps1 for VM freeze trials. Do not use
-# this as the default product packager. The original lite/full scripts remain
-# bundled and are not modified by this path.
+# This builder is reserved for explicit extension-manager builds.
 #
 # Differences from the lite product builder:
 # - flavor and dependency_profile are separate parameters. This experimental
 #   script only accepts lite+modular; unsupported combinations error out.
-#   The product lite/full scripts remain bundled and are not modified.
 # - Requests --profile modular so av/scipy/h5py are excluded from Analysis/PYZ
 #   (dropping --collect-all is not enough; asammdf can re-pull scipy/h5py).
 # - Writes a separate AppName, workpath, specpath, and evidence tree so it
@@ -681,7 +678,7 @@ if ($FirstPackageJson) {
 } else {
     Write-Host "importer-fallback-contract: not_run (no remaining package; not claimed as success)"
 }
-Write-Host "Not invoking verify_lite_importer_runtime.py: that gate requires frozen av/MAT success and is the bundled Lite path."
+Write-Host "Not invoking verify_lite_importer_runtime.py: the Lite gate requires both MAT readers in the base."
 $DeliveryVerifyTool = Join-Path $PSScriptRoot "verify_extension_delivery.py"
 Invoke-IndependentPostCheck -Name "extension-combinations" -Executable $VenvPython -Arguments @($DeliveryVerifyTool, "--app-root", $VerificationAppDir, "--delivery-audit", (Join-Path $ExtensionOutputDir "delivery-audit.json"), "--evidence-json", (Join-Path $BuildEvidenceDir "extension-combinations.json")) -TimeoutSeconds 600
 Write-PostCheckSummary
