@@ -8,7 +8,9 @@ and nobody holds it. Age alone never decides; a directory without a lock file
 """
 from __future__ import annotations
 
+import atexit
 from contextlib import contextmanager
+from functools import partial
 import logging
 import os
 from pathlib import Path
@@ -23,6 +25,9 @@ DIRECTORY_PREFIX = "tracelab-import-"
 _LOCK_NAME = "owner.lock"
 # A directory exists for an instant before its owner holds the lock.
 _CREATION_GRACE_SECONDS = 600.0
+# Windows can keep the files of a process that just ended, above all one that
+# crashed, in use for a moment.
+_REMOVE_SECONDS = 2.0
 
 
 def _lock(stream, *, exclusive):
@@ -40,11 +45,41 @@ def _lock(stream, *, exclusive):
         fcntl.flock(stream, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
 
 
+def _remove(root, seconds):
+    """Remove ``root``. What stays in use is logged and left for a later sweep.
+
+    A leftover must not fail the import that is already done, nor stop the
+    reader from being replaced.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            # The lock file goes last: a sweep recognises a leftover by it.
+            for path in list(root.iterdir()):
+                if path.name == _LOCK_NAME:
+                    continue
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
+            shutil.rmtree(root)
+            return
+        except OSError as exc:
+            if not root.exists():
+                return
+            if time.monotonic() >= deadline:
+                logger.warning("Cannot remove import directory %s: %s", root, exc)
+                return
+        time.sleep(.02)
+
+
 @contextmanager
 def private_directory():
-    """A new private directory that is locked until it has been removed."""
-    with tempfile.TemporaryDirectory(prefix=DIRECTORY_PREFIX) as name:
-        root = Path(name)
+    """A new private directory that is locked until it is about to be removed."""
+    root = Path(tempfile.mkdtemp(prefix=DIRECTORY_PREFIX))
+    # For an exit that ends a daemon thread inside the block.
+    at_exit = atexit.register(partial(_remove, root, 0))
+    try:
         path = root / _LOCK_NAME
         with path.open("xb") as stream:
             try:
@@ -59,6 +94,9 @@ def private_directory():
         # Without a lock it must never look abandoned.
         path.unlink()
         yield root
+    finally:
+        _remove(root, _REMOVE_SECONDS)
+        atexit.unregister(at_exit)
 
 
 def share_directory(root):

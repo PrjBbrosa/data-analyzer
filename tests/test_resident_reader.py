@@ -482,8 +482,8 @@ def test_missing_private_directory_replaces_the_process(tmp_path, launches, make
     _ready(reader)
     _read(reader, _csv(tmp_path))
     root = launches[0][0].parent
-    if part == "log" and os.name == "nt":
-        pytest.skip("Windows keeps an open log file")
+    if os.name == "nt":
+        pytest.skip("Windows does not let a cleaner delete files that are open")
     shutil.rmtree(root) if part == "root" else (root / "stderr.log").unlink()
     assert _values(_read(reader, _csv(tmp_path, first=9))) == [9, 2, 3]
     _until(lambda: launches[0][1].poll() is not None)
@@ -966,6 +966,53 @@ def test_only_directories_without_a_living_owner_are_removed(tmp_path, monkeypat
         assert import_workspace.remove_abandoned_directories() == 1
     assert not dead.exists()
     assert held.exists() and older.exists() and young.exists() and unrelated.exists()
+
+
+def _refuse_removal(monkeypatch, *, times):
+    """Windows keeps the files of a process that just crashed in use for a moment."""
+    refused = []
+    rmtree = import_workspace.shutil.rmtree
+
+    def refuse(path, *args, **kwargs):
+        if len(refused) < times:
+            refused.append(Path(path))
+            raise PermissionError(13, "in use", str(path))
+        return rmtree(path, *args, **kwargs)
+
+    monkeypatch.setattr(import_workspace.shutil, "rmtree", refuse)
+    return refused
+
+
+def test_directory_refused_for_a_moment_is_still_removed(tmp_path, monkeypatch):
+    monkeypatch.setattr(import_workspace.tempfile, "tempdir", str(tmp_path))
+    with import_workspace.private_directory() as root:
+        (root / "request").mkdir()
+        refused = _refuse_removal(monkeypatch, times=3)
+    assert refused and not root.exists()
+
+
+def test_directory_that_stays_in_use_is_left_for_a_later_sweep(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(import_workspace.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(import_workspace, "_REMOVE_SECONDS", .05)
+    with caplog.at_level(logging.WARNING), import_workspace.private_directory() as root:
+        (root / "request").mkdir()
+        _refuse_removal(monkeypatch, times=10**6)
+    assert "Cannot remove import directory" in caplog.text
+    # Without its lock file no later sweep would recognise it.
+    assert import_workspace._abandoned(root, now=time.time() + 3600)
+
+
+def test_a_directory_that_cannot_be_removed_does_not_stop_the_replacement(
+    tmp_path, monkeypatch, launches, make_reader,
+):
+    _mischief(monkeypatch)
+    monkeypatch.setattr(import_workspace, "_REMOVE_SECONDS", .05)
+    reader = make_reader()
+    _ready(reader)
+    _refuse_removal(monkeypatch, times=10**6)
+    _error(lambda: _read(reader, _csv(tmp_path, "quit")))
+    _ready(reader)
+    assert _names(launches) == ["warmup.json", "warmup.json"]
 
 
 def test_private_directory_is_held_while_in_use_and_gone_afterwards(tmp_path, monkeypatch):

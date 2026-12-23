@@ -1769,6 +1769,8 @@ def test_resident_reader_serves_scan_and_decode_like_a_cold_child(tmp_path, monk
     from dataclasses import asdict
 
     monkeypatch.setenv("TRACELAB_CACHE_DIR", str(tmp_path / "user-cache"))
+    # The reader leaves after each file when memory is short; not under test.
+    monkeypatch.setattr(ResidentReader, "memory_is_low", lambda self: False)
     blf, dbc = _can_log(tmp_path)
     cold_scan = run_import("scan_can_log", blf, kwargs={"probe_dbc_sets": [[str(dbc)]]})
     cold_decode = run_import("load_can_log", blf, kwargs={
