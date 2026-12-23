@@ -290,7 +290,7 @@ def test_child_widget_population_is_mode_stable(qapp, qtbot, chart_mode):
     names = _child_class_names(card)
     # Chrome every mode must own exactly once.
     for cls_name in (
-        "PgNavigationToolbar", "_TickDensityPopover", "_ElidedLabel",
+        "PgNavigationToolbar", "_TickDensityPopover", "ElidedLabel",
     ):
         assert names[cls_name] == 1, (chart_mode, cls_name, names)
 

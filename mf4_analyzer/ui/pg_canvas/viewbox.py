@@ -204,6 +204,18 @@ class _ModifierWheelViewBox(pg.ViewBox):
         else:
             super().wheelEvent(ev, axis=axis)
 
+    def cancel_box_zoom(self):
+        """Close an open rubber band without zooming; False if none is open."""
+        if not self.rbScaleBox.isVisible():
+            return False
+        self.rbScaleBox.hide()
+        owner = self._owner_canvas
+        finish = getattr(owner, "_end_view_interaction", None)
+        if finish is None:
+            finish = owner.schedule_idle_quality
+        finish()
+        return True
+
     def mouseDragEvent(self, ev, axis=None):
         owner = self._owner_canvas
         try:

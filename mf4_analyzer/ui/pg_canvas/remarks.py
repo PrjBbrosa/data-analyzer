@@ -25,6 +25,7 @@ from mf4_analyzer.ui._color_utils import (
     CURVE_FALLBACK_COLOR,
     REMARK_FALLBACK_COLOR,
 )
+from mf4_analyzer.ui_kit.qt_lifecycle import on_destroyed
 from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
@@ -596,7 +597,7 @@ class RemarkArtist:
         remark["manual"] = self._heatmap or point.label_dx is not None or point.label_dy is not None
         remark["pixel_offset"] = None
         if not self._heatmap:
-            text.destroyed.connect(partial(self._release_label, ref(text)))
+            on_destroyed(text, partial(self._release_label, ref(text)))
             text.bind(remark)
             dot.setZValue(4)
             leader.setZValue(3)
@@ -800,6 +801,27 @@ def remark_at_viewport_pos(remarks, view, viewport_pos):
     return None
 
 
+def finish_scene_click(view, release):
+    """Show pyqtgraph the release of a click that placed a remark.
+
+    The scene has already recorded the press. Without the release, the next
+    drag starts from this old press and jumps across the plot. What a release
+    would trigger is dropped first: the click, and a rubber band opened by a
+    small wiggle that still counts as a click for remarks.
+    """
+    scene = view.scene()
+    if Qt.LeftButton in scene.dragButtons:
+        cancel_box_zoom = getattr(scene.dragItem, "cancel_box_zoom", None)
+        if cancel_box_zoom is not None and cancel_box_zoom():
+            # The scene ends the drag without telling anyone.
+            scene.dragItem = None
+    else:
+        scene.clickEvents = [
+            press for press in scene.clickEvents if press.button() != Qt.LeftButton
+        ]
+    view.mouseReleaseEvent(release)
+
+
 class RemarkInteraction:
     """Shared annotation-mode mouse routing for pyqtgraph chart viewports."""
 
@@ -809,7 +831,9 @@ class RemarkInteraction:
         add_at_viewport_pos,
         remove_at_viewport_pos,
         remark_at_viewport_pos=None,
+        view,
     ):
+        self._view = view
         self.enabled = False
         self.press_pos = None
         self.press_dragged = False
@@ -894,10 +918,12 @@ class RemarkInteraction:
         if dragged:
             return False
         self._add_at_viewport_pos(event.pos())
+        finish_scene_click(self._view, event)
         return True
 
 
 __all__ = [
+    "finish_scene_click",
     "RemarkArtist",
     "RemarkLabel",
     "RemarkLayout",

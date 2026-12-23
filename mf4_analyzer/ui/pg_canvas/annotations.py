@@ -25,6 +25,7 @@ from .remarks import (
     RemarkArtist,
     RemarkPoint,
     _annotation_pen_cursor,
+    finish_scene_click,
     format_remark_label,
     remark_at_viewport_pos,
     remark_label_offset,
@@ -443,6 +444,7 @@ class AnnotationManager(_CanvasBackref):
         if dragged:
             return False
         self._add_remark(event.pos())
+        finish_scene_click(self._glw, event)
         return True
 
     def _update_remark_leader(self, remark):

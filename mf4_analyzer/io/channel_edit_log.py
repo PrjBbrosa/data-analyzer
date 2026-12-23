@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import hashlib
 import json
+from dataclasses import replace
 
 import numpy as np
 
@@ -299,6 +300,38 @@ def _validate_native_intent(store, entry):
             raise RecipeError("identity_unresolved") from exc
 
 
+def rebase_moved_edits(fd, entries, saved_path) -> list:
+    """Point saved entries at ``fd`` when only the file's location changed.
+
+    A native revision and its physical tokens include the source path, so a
+    project moved together with its MF4 names a source that no longer exists.
+    Entries are rewritten only if the content is the one that was saved;
+    otherwise they stay as they are and replay reports the changed source.
+    """
+    from .source_adapters import stable_source_id
+
+    if not _is_native(fd) or not saved_path or not isinstance(entries, (list, tuple)):
+        return entries
+    store = fd.native_store
+    if not any(isinstance(item, dict) and item.get("source_revision") not in (None, "", store.revision)
+               for item in entries):
+        return entries
+    saved_id = stable_source_id("mdf", saved_path, "root")
+    saved_revision = store.revision_under(saved_id)
+    tokens = {
+        replace(key, source_id=saved_id).token: key.token
+        for key in (store.channel(name).physical_key for name in store.public_names())
+    }
+    rebased = []
+    for item in entries:
+        if isinstance(item, dict) and item.get("source_revision") == saved_revision:
+            item = dict(item, source_revision=store.revision)
+            if isinstance(item.get("input_tokens"), (list, tuple)):
+                item["input_tokens"] = [tokens.get(t, t) for t in item["input_tokens"]]
+        rebased.append(item)
+    return rebased
+
+
 def _native_derive_budget(fd, staged):
     from .import_limits import analysis_request_byte_limit
 
@@ -394,7 +427,6 @@ def _shift_time(fd, entry, staged, table_staged):
     revision = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     segments = first.segments
     if entry.segment is not None:
-        from dataclasses import replace
         base = first.index_start or 0
         segments = tuple(replace(segment, start=segment.start - base, stop=segment.stop - base)
                          for segment in segments)

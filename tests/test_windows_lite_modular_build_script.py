@@ -174,7 +174,8 @@ def test_modular_manager_preparation(tmp_path, mode):
     scripts = repo / "tools"
     scripts.mkdir(parents=True)
     required = [
-        "MF4 Data Analyzer V1.py", "requirements.txt", "mf4_analyzer/ui_kit/qss_source.py",
+        "MF4 Data Analyzer V1.py", "requirements.txt", "requirements-windows-build.lock",
+        "mf4_analyzer/ui_kit/qss_source.py",
         "tools/windows_runtime_dependencies.py", "tools/windows_bundle_policy.py",
         "tools/verify_frozen_batch_render.py", "tools/build_windows_extensions.py",
         "tools/verify_extension_installation.py",

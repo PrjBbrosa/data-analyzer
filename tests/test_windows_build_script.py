@@ -506,9 +506,9 @@ def test_lite_build_records_each_attempt_and_checks_environment_exit_codes():
     # No bootstrap, installer or smoke native call may bypass the checked logger.
     assert not re.search(r"^\s*& \$(VenvPython|pyLauncher|python)\b", text, re.MULTILINE)
     for arguments in (
-        '@("-m", "pip", "install", "--upgrade", "pip", "setuptools", "wheel")',
-        '@("-m", "pip", "install", "--only-binary=asammdf", "-r", $Requirements)',
-        '@("-m", "pip", "install", "--upgrade", "pyinstaller", "qtawesome")',
+        '@("-m", "pip", "install", "-c", $BuildLock, "pip", "setuptools", "wheel")',
+        '@("-m", "pip", "install", "--only-binary=asammdf", "-c", $BuildLock, "-r", $Requirements)',
+        '@("-m", "pip", "install", "-c", $BuildLock, "pyinstaller", "qtawesome")',
     ):
         assert "Invoke-LoggedNative -Executable $VenvPython -Arguments " + arguments in text
 

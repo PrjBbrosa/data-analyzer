@@ -40,6 +40,7 @@ if ($env:OS -ne "Windows_NT") {
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $EntryScript = Join-Path $RepoRoot "MF4 Data Analyzer V1.py"
 $Requirements = Join-Path $RepoRoot "requirements.txt"
+$BuildLock = Join-Path $RepoRoot "requirements-windows-build.lock"
 $AcquisitionRequirements = Join-Path $RepoRoot "requirements-windows-acquisition.txt"
 $RuntimeVerifier = Join-Path $RepoRoot "scripts\verify_windows_acquisition_runtime.py"
 $QssSource = Join-Path $RepoRoot "mf4_analyzer\ui_kit\qss_source.py"
@@ -63,7 +64,7 @@ $EvidenceDir = Join-Path $RepoRoot "docs\analyzer\acquisition\evidence\vector-xc
 $BuildEvidenceDir = Join-Path $RepoRoot ".state\build-evidence"
 # Default output: dist\TraceLab8.6.8\TraceLab8.6.8.exe (override with -Version or -AppName)
 
-foreach ($RequiredPath in @($EntryScript, $Requirements, $AcquisitionRequirements, $RuntimeVerifier, $QssSource, $RuntimeHookPyxcp, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool)) {
+foreach ($RequiredPath in @($EntryScript, $Requirements, $BuildLock, $AcquisitionRequirements, $RuntimeVerifier, $QssSource, $RuntimeHookPyxcp, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool)) {
     if (-not (Test-Path $RequiredPath)) {
         throw "Required file not found: $RequiredPath"
     }
@@ -75,12 +76,22 @@ if (-not (Test-Path $VenvPython)) {
 }
 
 if (-not $SkipInstall) {
-    & $VenvPython -m pip install --upgrade pip setuptools wheel
-    & $VenvPython -m pip install @("--only-binary=asammdf", "-r", $Requirements)
+    # The lock only fixes versions. Each script still selects its own packages.
+    & $VenvPython -m pip install -c $BuildLock pip setuptools wheel
+    if ($LASTEXITCODE -ne 0) { throw "Locked pip tooling could not be installed" }
+    & $VenvPython -m pip install @("--only-binary=asammdf", "-c", $BuildLock, "-r", $Requirements)
     if ($LASTEXITCODE -ne 0) { throw "Verified import dependencies could not be installed" }
-    & $VenvPython -m pip install -r $AcquisitionRequirements
-    & $VenvPython -m pip install --upgrade pyinstaller qtawesome
+    & $VenvPython -m pip install -c $BuildLock -r $AcquisitionRequirements
+    if ($LASTEXITCODE -ne 0) { throw "Pinned Vector/XCP dependencies could not be installed" }
+    & $VenvPython -m pip install -c $BuildLock pyinstaller qtawesome
+    if ($LASTEXITCODE -ne 0) { throw "Locked packaging tools could not be installed" }
 }
+
+Write-Step "Checking the build environment against the version lock"
+& $VenvPython $RuntimeDependencyTool --check-lock $BuildLock
+if ($LASTEXITCODE -ne 0) { throw "The build environment differs from requirements-windows-build.lock" }
+& $VenvPython -m pip freeze --all
+if ($LASTEXITCODE -ne 0) { throw "Could not record the installed versions" }
 
 New-Item -ItemType Directory -Force -Path $EvidenceDir, $BuildEvidenceDir | Out-Null
 & $VenvPython -c "import sys, json; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from mf4_analyzer.io.asammdf_compat import preflight; Path(sys.argv[2]).write_text(json.dumps(preflight(strict=True), indent=2), encoding='utf-8')" $RepoRoot (Join-Path $BuildEvidenceDir "asammdf-preflight.json")
@@ -128,7 +139,7 @@ New-Item -ItemType Directory -Force -Path $VendorPyxcpDir | Out-Null
 # Install the exact acquisition requirement set into one self-contained target.
 # Unlike copying only ``pyxcp/``, pip --target retains pyxcp's dist-info (needed
 # by importlib.metadata.version) and resolves its runtime dependency closure.
-& $VenvPython -m pip install --disable-pip-version-check --upgrade --target $VendorPyxcpDir -r $AcquisitionRequirements
+& $VenvPython -m pip install --disable-pip-version-check --upgrade --target $VendorPyxcpDir -c $BuildLock -r $AcquisitionRequirements
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to vendor pinned Vector/XCP requirements"
 }
@@ -157,7 +168,7 @@ if (-not $Pya2lVersion) {
     throw "pya2ldb metadata not found in build venv"
 }
 $Pya2lRequirement = "pya2ldb==$Pya2lVersion"
-& $VenvPython -m pip install --disable-pip-version-check --upgrade --target $VendorPya2lDir $Pya2lRequirement
+& $VenvPython -m pip install --disable-pip-version-check --upgrade --target $VendorPya2lDir -c $BuildLock $Pya2lRequirement
 if ($LASTEXITCODE -ne 0) {
     throw "Failed to vendor exact pya2ldb runtime: $Pya2lRequirement"
 }
@@ -212,10 +223,12 @@ $HiddenImports = @(
     # exactly these are missing yet needed by the frozen import/parse probes:
     #   logging.config / logging.handlers -> pyxcp 0.29.14's ``rich`` dependency
     #   timeit                            -> pya2l's SQLAlchemy dependency
+    #   colorsys                          -> pyxcp's ``rich`` and pydantic
     # Without them the frozen probes fail with "No module named '<name>'".
     "logging.config",
     "logging.handlers",
     "timeit",
+    "colorsys",
     "mf4_analyzer.ui_kit",
     "mf4_analyzer.ui_kit.fonts",
     "mf4_analyzer.ui_kit.icons",

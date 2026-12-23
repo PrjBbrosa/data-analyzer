@@ -3250,12 +3250,12 @@ class ProjectIOMixin:
         raw = getattr(ref, "channel_edits", None) or []
         if not raw:
             return []
-        from ...io.channel_edit_log import ChannelEditLog, replay
+        from ...io.channel_edit_log import ChannelEditLog, rebase_moved_edits, replay
         from ...signal.channel_recipe import DeriveEntry
 
         skipped = []
         kept = []
-        for result in replay(fd, raw):
+        for result in replay(fd, rebase_moved_edits(fd, raw, getattr(ref, "path_abs", ""))):
             if result.applied and result.entry is not None:
                 kept.append(result.entry)
                 if isinstance(result.entry, DeriveEntry):

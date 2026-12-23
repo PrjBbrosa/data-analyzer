@@ -145,6 +145,39 @@ def test_native_cross_clock_recipe_replays_with_explicit_methods(tmp_path, grid,
         fd.close_source()
 
 
+def test_moved_mf4_keeps_its_derived_channels_but_changed_content_does_not(tmp_path):
+    from mf4_analyzer.io.channel_edit_log import rebase_moved_edits
+    from mf4_analyzer.io.loader import DataLoader
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    def load(folder, scale=1.0):
+        (tmp_path / folder).mkdir()
+        return DataLoader.load_mf4_native(str(write_signal_groups_mf4(
+            tmp_path / folder / "eps.mf4",
+            [[("torque", np.arange(4.) * scale, np.arange(4.))]],
+        )))
+
+    saved, moved, changed = load("before"), load("after"), load("other", 2.0)
+    try:
+        entry = make_single(
+            "scaled", "", "scale", "torque", 3.0, source_revision=saved.native_store.revision,
+            input_tokens=[saved.native_store.channel("torque").physical_key.token],
+        ).to_dict()
+        old_path = str(tmp_path / "before" / "eps.mf4")
+        assert replay(saved, rebase_moved_edits(saved, [entry], old_path))[0].applied
+        # Without the saved path nobody can tell that this is the same file.
+        assert not replay(moved, [entry])[0].applied
+        result, = replay(moved, rebase_moved_edits(moved, [entry], old_path))
+        assert result.applied, result.reason
+        # The next save names the new location, so it can move again.
+        assert result.entry.source_revision == moved.native_store.revision
+        result, = replay(changed, rebase_moved_edits(changed, [entry], old_path))
+        assert not result.applied and "来源已变化" in result.reason
+    finally:
+        for fd in (saved, moved, changed):
+            fd.close_source()
+
+
 def test_cross_clock_grid_preserves_gaps_even_without_an_in_gap_target_row(tmp_path):
     from mf4_analyzer.io.channel_edit_log import evaluate_native_channel
     from mf4_analyzer.io.loader import DataLoader
