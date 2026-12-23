@@ -20,6 +20,11 @@ def test_short_inspector_scroll_only_moves_form_content(qtbot, qapp, mode):
         window.toolbar._set_mode(mode)
         qapp.processEvents()
         inspector = window.inspector
+        # The folded page fits this window; open one card so that it scrolls.
+        fold = (inspector.fft_time_ctx._axis_section if mode == 'fft_time'
+                else inspector.frf_ctx._display_section)
+        fold.set_expanded(True)
+        qapp.processEvents()
         scroll = inspector._scroll
         bar = scroll.verticalScrollBar()
         help_link, = inspector.findChildren(QPushButton, 'inspectorHelpLink')

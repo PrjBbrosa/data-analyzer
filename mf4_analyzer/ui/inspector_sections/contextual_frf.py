@@ -829,8 +829,12 @@ class FrfContextual(QWidget):
             self.lbl_outputs.setToolTip("\n".join(
                 f"{index + 1}. {key[1]}  ({key[0]})" for index, key in enumerate(self._outputs)
             ))
-        self._output_row.setVisible(not multi)
-        self._outputs_row.setVisible(multi)
+        gone, shown = self._output_row, self._outputs_row
+        if not multi:
+            gone, shown = shown, gone
+        # Hide first: with both rows up the page grows by one for a frame.
+        gone.hide()
+        shown.show()
         self.btn_swap.setEnabled(not multi)
         self.btn_swap.setToolTip(_FRF_TOOLTIPS["swap_multi" if multi else "swap"])
         count = len(self._outputs) if multi else 0

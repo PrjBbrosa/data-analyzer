@@ -77,6 +77,10 @@ def test_primary_button_never_moves(pane, qapp, mode):
     check()
     fold = (inspector.top.xaxis_section().btn_collapser if mode == "time"
             else getattr(ctx, SECTIONS[mode]).btn_collapser)
+    if mode == "fft_time":
+        # The folded page fits this window; open one card so that it scrolls.
+        ctx._axis_section.set_expanded(True)
+        qapp.processEvents()
     for _ in range(2):
         fold.click()
         check()
