@@ -72,6 +72,23 @@ Inspector QToolButton#inspectorCollapser:pressed {
 Inspector QToolButton#inspectorCollapser:hover {
     background-color: {{SURFACE_SUBTLE_BG}};
 }
+/* Caption over the whole-recording strip: the curve it shows and the length
+ * of the box. Same weight as a field caption, no button face. */
+Inspector QToolButton#timeOverviewName {
+    padding: 0;
+    border: none;
+    background-color: transparent;
+    font-size: 11px;
+    color: {{SURFACE_CAPTION_TEXT}};
+}
+Inspector QToolButton#timeOverviewName:hover {
+    color: {{SURFACE_BODY_TEXT}};
+}
+Inspector QLabel#timeOverviewSpan {
+    background-color: transparent;
+    font-size: 11px;
+    color: {{SURFACE_CAPTION_TEXT}};
+}
 Inspector QGroupBox::title {
     subcontrol-origin: margin;
     subcontrol-position: top left;

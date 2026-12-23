@@ -543,6 +543,7 @@ class ViewMixin:
         xrange_changed = getattr(canvas, 'xrange_changed', None)
         if xrange_changed is not None:
             xrange_changed.connect(self._on_secondary_canvas_xrange_changed)
+        self._time_overview.watch(canvas)
         canvas._view_range_connected = True
 
     def _capture_current_view(self):

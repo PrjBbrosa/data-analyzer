@@ -3308,6 +3308,9 @@ class AnalysisMixin:
             self._project_signal_rate(section, pane.sources, pane.time_range)
         if section == "fft" and kind == "full":
             self._sync_fft_preview_display()
+        overview = getattr(self, "_time_overview", None)
+        if overview is not None:
+            overview.note_intent(section, intent)
 
     def _project_committed_time_range_intent(self, section, intent):
         if intent is None or not self._analysis_section_uses_time_range(section):

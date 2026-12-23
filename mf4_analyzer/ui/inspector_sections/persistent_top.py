@@ -29,6 +29,7 @@ from ..chart_stack.toolbar import DEFAULT_CHART_TICK_DENSITY
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from ..widgets.wrapped_hint import WrappedHintFrame
 from .disclosure_icon import inspector_chevron_icon
+from .time_overview import TimeOverview
 from ._helpers import (
     _SHORT_FIELD_MAX_WIDTH,
     _LONG_FIELD_MAX_WIDTH,
@@ -188,6 +189,8 @@ class PersistentTop(QWidget):
     range_edited = pyqtSignal(float, float)
     # Invalid / incomplete text. No forged (0, 0) / NaN payload.
     range_edit_invalid = pyqtSignal()
+    #: The seconds now shown in 开始/结束, whoever put them there.
+    range_displayed = pyqtSignal(float, float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -379,6 +382,10 @@ class PersistentTop(QWidget):
             spin.setLineEdit(_TimeEndpointEdit(spin))
             spin.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         fl.addRow("开始:", self._range_row_host)
+        # Travels with the fields between pages, like the rest of this group.
+        self.overview = TimeOverview()
+        fl.addRow(self.overview)
+        self.overview.hide()
         self._range_status_host = QWidget()
         self._range_status_host.setAutoFillBackground(False)
         self._range_status_host.setAttribute(Qt.WA_StyledBackground, False)
@@ -909,6 +916,7 @@ class PersistentTop(QWidget):
             values = (self.spin_start.value(), self.spin_end.value())
         self._range_committed = tuple(float(value) for value in values)
         self._set_endpoint_tips(self._range_committed)
+        self.range_displayed.emit(*self._range_committed)
 
     def _set_endpoint_tips(self, values, *, preview=False):
         for label, spin, value in zip(
@@ -936,9 +944,34 @@ class PersistentTop(QWidget):
             return
         self._fft_preview_span = span
         values = self._range_committed if span is None else span
+        self._show_span(span, values)
+        self._set_endpoint_tips(values, preview=span is not None)
+
+    def _show_span(self, span, values):
         for spin, value in zip((self.spin_start, self.spin_end), values):
             spin.show_preview(value if span is not None else None)
-        self._set_endpoint_tips(values, preview=span is not None)
+        self.range_displayed.emit(*(float(value) for value in values))
+
+    def displayed_range(self):
+        """What the two fields read right now, submitted or not."""
+        return self._fft_preview_span or self.range_values()
+
+    def show_dragged_span(self, span):
+        """Follow a drag on the overview strip. ``None`` ends it, unsubmitted."""
+        # A preview that was showing before the drag comes back with it.
+        shown = span or self._fft_preview_span
+        self._show_span(shown, shown or self.range_values())
+
+    def submit_dragged_span(self, lo, hi):
+        """A finished drag is an explicit choice: same path as typed values.
+
+        The page then holds this range; 全时段 becomes 指定范围.
+        """
+        self.show_dragged_span(None)
+        self.set_range_values(lo, hi)
+        self.range_edited.emit(float(lo), float(hi))
+        if not self.range_enabled():
+            self.set_range_enabled(True)
 
     def _spin_raw_text(self, spin):
         edit = spin.lineEdit()

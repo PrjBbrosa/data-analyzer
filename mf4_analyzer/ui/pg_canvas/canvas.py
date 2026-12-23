@@ -414,6 +414,10 @@ class TimeDomainCanvasPG(QWidget):
     overlay_options_committed = pyqtSignal()
     context_menu_requested = pyqtSignal()
     xrange_changed = pyqtSignal(float, float)
+    # Fires on every step of a pan or zoom, before the gesture settles, and
+    # once per axis. Followers read ``get_visible_xlim`` at most once a frame;
+    # anything that recomputes belongs on ``xrange_changed``.
+    xrange_moving = pyqtSignal()
     visible_range_changed = pyqtSignal()
     quality_status_changed = pyqtSignal(object)
     # A transition consumer may arm one acknowledgement after it completes a
@@ -4792,6 +4796,7 @@ class TimeDomainCanvasPG(QWidget):
         # recompute and range signals are flushed from _refresh_visible_data.
         self._propagate_xlim_to_siblings(source=source_handle)
         self._place_captions_on_new_x()
+        self.xrange_moving.emit()
         try:
             self._latest_target_xlim = tuple(
                 float(v) for v in source_handle.get_xlim()
@@ -4856,6 +4861,21 @@ class TimeDomainCanvasPG(QWidget):
         self._dense_raster.schedule_rebuild(
             "view-interaction", delay_ms=self._INTERACTION_SETTLE_MS,
         )
+
+    def begin_x_drag(self):
+        """A control outside the chart starts dragging the X range.
+
+        Same path as a mouse pan: only transforms move until
+        :meth:`end_x_drag`, then one settled refresh.
+        """
+        self._begin_view_interaction()
+
+    def drag_x_to(self, lo, hi):
+        if self._primary_xaxis_ax is not None:
+            self._primary_xaxis_ax.set_xlim(float(lo), float(hi))
+
+    def end_x_drag(self):
+        self._end_view_interaction()
 
     def _arm_interaction_settle(self):
         try:

@@ -341,6 +341,9 @@ class MainWindow(
         self._command_coordinator.publish_quit(self._on_quit)
         self._init_drop_import()
         self._connect()
+        # After _connect: its handlers must run behind the window's own.
+        from .time_overview_coordinator import TimeOverviewCoordinator
+        self._time_overview = TimeOverviewCoordinator(self)
         from .startup_coordinator import StartupCoordinator
         self._startup_coordinator = StartupCoordinator(self)
         self._startup_preload_armed = False
