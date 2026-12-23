@@ -15,6 +15,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPainter, QPixmap
 from PyQt5.QtWidgets import QWidget
 
+from mf4_analyzer.ui.analysis_view_state import requested_params
 from mf4_analyzer.ui.chart_stack import ChartStack
 from mf4_analyzer.ui.chart_stack.page_transition import (
     PAGE_TRANSITION_ENABLED_SECTIONS,
@@ -1655,7 +1656,7 @@ def _seed_fft_time_view_cache(window, state, fid, channel="speed"):
     pane.sources = [(fid, channel)]
     pane.rpm_source = None
     _attach_analysis_file(state, fid)
-    state.params.update(window.inspector.fft_time_ctx.current_params())
+    state.params.update(requested_params(window.inspector.fft_time_ctx.current_params()))
     window._refresh_analysis_candidates("fft_time")
     window._apply_analysis_sources("fft_time", state, sync_effective_facts=False)
     key = window._analysis_cache_key("fft_time", fid, channel, pane_idx=0)
@@ -1671,7 +1672,7 @@ def _seed_order_view_cache(window, state, fid, *, signal="torque", rpm="speed"):
     pane.sources = [(fid, signal)]
     pane.rpm_source = (fid, rpm)
     _attach_analysis_file(state, fid)
-    state.params.update(window.inspector.order_ctx.current_params())
+    state.params.update(requested_params(window.inspector.order_ctx.current_params()))
     window._refresh_analysis_candidates("order")
     window._apply_analysis_sources("order", state, sync_effective_facts=False)
     key = window._analysis_cache_key(

@@ -7,6 +7,7 @@ import pytest
 from PyQt5.QtCore import Qt
 
 from mf4_analyzer.ui.main_window import MainWindow
+from tests._helpers.analysis_views import assert_controls_show_view
 from tests._helpers.import_tasks import wait_for_imports
 
 
@@ -252,7 +253,7 @@ def test_dbc_replacement_preserves_unrelated_order_rate(qtbot, tmp_path, monkeyp
 
 @pytest.mark.parametrize("section", ["fft_time", "order"])
 def test_old_project_with_derived_values_opens_and_computes_the_same(
-    qtbot, tmp_path, section, caplog,
+    qtbot, tmp_path, section,
 ):
     win = _loaded(qtbot, tmp_path, section)
     a, b, _c = win.files
@@ -278,8 +279,8 @@ def test_old_project_with_derived_values_opens_and_computes_the_same(
     source, = state.panes[0].sources
     assert win._analysis_ctx(section).current_signal() == source
     assert source[1] == "speed"
+    assert_controls_show_view(win, section)
     np.testing.assert_array_equal(_compute_heatmap(win, qtbot, section), expected)
-    assert "Capture changed saved analysis parameters" not in caplog.text
 
 
 @pytest.mark.parametrize("section", ["fft_time", "order"])
@@ -330,7 +331,7 @@ def _saved_params(win, path, section, index=0):
 @pytest.mark.parametrize("section", ["fft_time", "order"])
 @pytest.mark.parametrize("after", ["save", "page", "view", "compute"])
 def test_manual_rate_is_in_the_view_as_soon_as_it_is_edited(
-    qtbot, tmp_path, caplog, section, after,
+    qtbot, tmp_path, section, after,
 ):
     win = _loaded(qtbot, tmp_path, section)
     a, b, _c = win.files
@@ -359,11 +360,11 @@ def test_manual_rate_is_in_the_view_as_soon_as_it_is_edited(
             key, = state.panes[0].result_binding.keys
             assert win.analysis_caches[section].get(key).params.fs == pytest.approx(1900.)
     assert state.params["fs"] == ctx.fs() == 1900.
-    assert "Capture changed saved analysis parameters" not in caplog.text
+    assert_controls_show_view(win, section)
 
 
 @pytest.mark.parametrize("section", ["fft_time", "order"])
-def test_a_new_source_replaces_the_manual_rate_at_once(qtbot, tmp_path, caplog, section):
+def test_a_new_source_replaces_the_manual_rate_at_once(qtbot, tmp_path, section):
     win = _loaded(qtbot, tmp_path, section)
     _a, b, c = win.files
     ctx, state = _picked(win, section, b)
@@ -371,7 +372,7 @@ def test_a_new_source_replaces_the_manual_rate_at_once(qtbot, tmp_path, caplog, 
     _select(ctx.combo_sig, (c, "speed"))
     assert state.params["fs"] == ctx.fs() == 4000.
     assert _saved_params(win, tmp_path / "now.tlproj", section)["fs"] == 4000.
-    assert "Capture changed saved analysis parameters" not in caplog.text
+    assert_controls_show_view(win, section)
 
 
 @pytest.mark.parametrize("section", ["fft_time", "order"])
@@ -417,3 +418,17 @@ def test_old_project_without_a_rate_gets_the_rate_of_its_source(qtbot, tmp_path,
     win.open_project(path)
     wait_for_imports(win)
     assert win.analysis_managers[section].get(0).params["fs"] == ctx.fs() == 2000.
+
+
+@pytest.mark.parametrize("section", ["fft", "fft_time", "order"])
+def test_first_reference_edit_makes_the_view_manual_at_once(qtbot, tmp_path, section):
+    """The control reports the value first and turns Manual afterwards."""
+    win = _loaded(qtbot, tmp_path, section)
+    ctx = win._analysis_ctx(section)
+    state = win._analysis_state_for_capture(section)
+    assert state.params["db_reference_mode"] == "auto"
+    editor = ctx.spin_db_ref
+    editor.lineEdit().setText("7.5")
+    editor._commit_or_revert()
+    assert (state.params["db_reference_mode"], state.params["db_reference"]) == ("manual", 7.5)
+    assert_controls_show_view(win, section)

@@ -1,3 +1,4 @@
+from tests._helpers.analysis_views import set_view_params
 from tests._helpers.import_tasks import wait_for_imports
 import pytest
 
@@ -718,7 +719,7 @@ def test_order_dispatch_uses_effective_auto_nfft(qtbot, monkeypatch):
     monkeypatch.setattr(win.inspector.order_ctx, "fs", lambda: 100.0)
     monkeypatch.setattr(win.inspector.order_ctx, "current_params", lambda: current)
     monkeypatch.setattr(win.inspector.order_ctx, "get_params", lambda: params)
-    monkeypatch.setattr(win.inspector.order_ctx, "compute_params", lambda: current)
+    set_view_params(win, "order", dict(current, fs=100.0))
 
     real_cot_params = order_cot.COTParams
     seen = {}
@@ -3382,6 +3383,7 @@ def test_fft_time_analysis_cache_hit_status(qtbot, monkeypatch):
     # Use the captured pane request and the unchanged compute parameters.
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'get_params', lambda: p)
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params', lambda: p)
+    set_view_params(win, 'fft_time', p)
     monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
 
     win.do_fft_time(force=False)
@@ -3508,6 +3510,7 @@ def test_fft_time_force_bypasses_cache(qtbot, monkeypatch):
     )
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'get_params', lambda: p)
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params', lambda: p)
+    set_view_params(win, 'fft_time', p)
     monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
 
     win.do_fft_time(force=True)
@@ -3567,6 +3570,7 @@ def test_fft_time_failed_compute_keeps_old_chart(qtbot, monkeypatch):
     )
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'get_params', lambda: p)
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params', lambda: p)
+    set_view_params(win, 'fft_time', p)
     monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
 
     # Toasts should not raise; capture invocations.
@@ -4090,6 +4094,7 @@ def _stub_fft_time_signal(win, monkeypatch):
     )
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'get_params', lambda: p)
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params', lambda: p)
+    set_view_params(win, 'fft_time', p)
     monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
     return p
 
@@ -4152,6 +4157,7 @@ def _stub_fft_time_signal_nonuniform(win, monkeypatch):
                         lambda: dict(p, fs=fake_fd.fs))
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params',
                         lambda: dict(p, fs=fake_fd.fs))
+    set_view_params(win, 'fft_time', dict(p, fs=fake_fd.fs))
     monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
     return p, fake_fd
 
@@ -5395,7 +5401,7 @@ def test_fft_time_budget_skip_validates_in_worker_and_keeps_picture(qtbot, monke
     win.canvas_fft_time.plot_result(seed, amplitude_mode='amplitude')
     monkeypatch.setattr(win, '_get_fft_time_signal',
                         lambda **_: ('f1', 'ch', time, signal, object()))
-    monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params', lambda: params)
+    set_view_params(win, 'fft_time', params)
     monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
     notices = []
     monkeypatch.setattr(win, 'toast', lambda message, level: notices.append((message, level)))

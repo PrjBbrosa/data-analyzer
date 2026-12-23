@@ -740,13 +740,14 @@ def test_fft_time_target_with_incomplete_saved_params_computes_and_renders(win, 
     assert run.outcome(created[1]) == COMPUTED
     assert _bound_result(win, "fft_time", created[1]).params.nfft == 2048
     _render_each(win, "fft_time", [created[1]])
-    # Missing keys show what the Inspector shows for this View (the rule
-    # activation already follows); saved keys win and nothing is written back.
+    # Missing keys show what the Inspector shows for this View. Activation
+    # stores them in the View; saved keys win.
     shown = win._analysis_bound_display_params("fft_time", stripped, stripped.panes[0])
     live = win.inspector.fft_time_ctx.display_params()
     assert shown["amplitude_mode"] == live["amplitude_mode"]
     assert shown["nfft"] == 2048
-    assert "amplitude_mode" not in stripped.params
+    assert stripped.params["amplitude_mode"] == live["amplitude_mode"]
+    assert stripped.params["nfft"] == 2048
 
 
 def test_order_target_with_incomplete_saved_params_computes_and_renders(win, qtbot):

@@ -332,7 +332,7 @@ class AnalysisMixin:
                 self.toast(f"已继承 {len(added)} 个文件 · 来自 {name}", "success")
 
     def _on_analysis_delete(self, section, idx):
-        self._read_back_active_analysis_view(section)
+        self._capture_active_analysis_view(section)
         mgr = self.analysis_managers[section]
         if len(mgr.views) > 1 and 0 <= idx < len(mgr.views):
             state = mgr.get(idx)
@@ -677,7 +677,7 @@ class AnalysisMixin:
     def _on_cross_view_compare(self, section, host_id, peer_id, host_pane, _peer_pane):
         """Menu: open the named host beside the named peer. Does not submit."""
         if self.chart_stack.current_mode() == section:
-            self._read_back_active_analysis_view(section)
+            self._capture_active_analysis_view(section)
         if not self.open_comparison(section, host_id, peer_id):
             return
         try:
@@ -828,11 +828,11 @@ class AnalysisMixin:
             if shown is not None and (
                 str(shown[0]) != str(host.view_id) or str(shown[1]) != str(peer.view_id)
             ):
-                self._read_back_active_analysis_view(section)
+                self._capture_active_analysis_view(section)
                 comp.suspend(section)
                 self._hide_comparison_widgets(section)
         elif mgr.active != host_idx:
-            self._read_back_active_analysis_view(section)
+            self._capture_active_analysis_view(section)
         if not comp.begin(section, host.view_id, peer.view_id):
             return False
         if mgr.active != host_idx:
@@ -849,7 +849,7 @@ class AnalysisMixin:
         before = comp.relations_payload(section)
         was_open = comp.is_open(section)
         if was_open:
-            self._read_back_active_analysis_view(section)
+            self._capture_active_analysis_view(section)
         comp.close(section)
         self._hide_comparison_widgets(section)
         if was_open:
@@ -865,8 +865,6 @@ class AnalysisMixin:
         Opening or moving focus is presentation. It does not submit a job.
         A pending inspector edit is captured into the view that was focused.
         """
-        from ..analysis_view_bridge import capture_params_to_state
-
         comp = self._comparison()
         if comp is None or not comp.is_open(section):
             return False
@@ -887,9 +885,6 @@ class AnalysisMixin:
             old_state = self._analysis_state_by_id(section, previous[0])
             if old_state is not None and self.chart_stack.current_mode() == section:
                 self._flush_pending_analysis_param_edit(section)
-                capture_params_to_state(
-                    self._analysis_ctx(section), old_state, section=section,
-                )
                 self._capture_analysis_sources(
                     section, old_state, pane_idx=int(previous[1]),
                 )
@@ -1370,7 +1365,7 @@ class AnalysisMixin:
             len(mgr.views) - 1, keep_idx + 1, keep.name
         ):
             return
-        self._read_back_active_analysis_view(section)
+        self._capture_active_analysis_view(section)
         removed_meta = [
             (state.view_id, len(getattr(state, "panes", ())))
             for state in mgr.views
@@ -1394,7 +1389,7 @@ class AnalysisMixin:
         mgr.reset_to_single_default()
 
     def _on_analysis_duplicate(self, section, idx):
-        self._read_back_active_analysis_view(section)
+        self._capture_active_analysis_view(section)
         self.analysis_managers[section].duplicate(idx)
 
     def _on_analysis_color(self, section, idx):
@@ -1417,7 +1412,7 @@ class AnalysisMixin:
         pair = comp.displayed(section) if comp is not None else None
         if pair is not None or (not on and len(state.panes) > 1):
             # Flush the actual owner before its widgets or pane disappear.
-            self._read_back_active_analysis_view(section)
+            self._capture_active_analysis_view(section)
         if on:
             if state.add_pane():
                 page.enter_split()
@@ -1573,12 +1568,7 @@ class AnalysisMixin:
 
     def _analysis_range_policy(self, section, pane_idx, canvas=None):
         state, pane_idx = self._analysis_range_owner(section, pane_idx, canvas)
-        if self._analysis_state_for_capture(section) is state:
-            from ..analysis_view_bridge import requested_params_from_context
-
-            params = requested_params_from_context(self._analysis_ctx(section), state)
-        else:
-            params = dict(state.params or {})
+        params = dict(state.params or {})
         origin = {}
         if state.panes and 0 <= pane_idx < len(state.panes):
             origin = dict(state.panes[pane_idx].viewport_origin)
@@ -1744,15 +1734,6 @@ class AnalysisMixin:
         if focused is not None and ctx.isAncestorOf(focused):
             focused.clearFocus()
 
-    def _read_back_active_analysis_view(self, section, *, capture_sources=True):
-        """Copy the parameter controls onto the View too. Callers only shrink."""
-        from ..analysis_view_bridge import capture_params_to_state
-
-        self._flush_pending_analysis_param_edit(section)
-        state = self._analysis_state_for_capture(section)
-        capture_params_to_state(self._analysis_ctx(section), state, section=section)
-        self._capture_active_analysis_view(section, capture_sources=capture_sources)
-
     def _capture_active_analysis_view(self, section, *, capture_sources=True):
         """Store zoom, remarks, cursors, range and sources of the shown View.
 
@@ -1913,9 +1894,7 @@ class AnalysisMixin:
             from ..analysis_view_bridge import capture_params_to_state
 
             def sync(_section, state, _ctx=ctx):
-                capture_params_to_state(
-                    _ctx, state, section=_section, user_edit=True,
-                )
+                capture_params_to_state(_ctx, state)
 
         mgr = (getattr(self, 'analysis_managers', None) or {}).get(section)
         if mgr is None or not getattr(mgr, 'views', None):

@@ -3248,6 +3248,7 @@ def test_fft_time_chart_options_updates_frequency_alias_policy(two_file_win, qtb
     ctx = win.inspector.fft_time_ctx
     win._echo_combo_signal(ctx.combo_sig, (fid, 'speed'))
     ctx.apply_params({'y_auto': False, 'y_min': 10., 'y_max': 60., 'nfft': 512})
+    win._sync_active_analysis_params('fft_time')
     win.do_fft_time()
     _drain_fft_time_jobs(win, qtbot)
     canvas = win.chart_stack.page_fft_time.pane_canvas(0)
@@ -3281,6 +3282,7 @@ def test_fft_time_chart_options_restore_reverts_range_and_color(two_file_win, qt
         "y_max": 60.0,
         "nfft": 512,
     })
+    win._sync_active_analysis_params("fft_time")
     win.do_fft_time()
     _drain_fft_time_jobs(win, qtbot)
     canvas = win.chart_stack.page_fft_time.pane_canvas(0)

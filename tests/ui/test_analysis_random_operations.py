@@ -9,6 +9,8 @@ import sys
 
 import pytest
 
+from tests._helpers.analysis_views import assert_controls_show_view
+
 _ROOT = Path(__file__).resolve().parents[2]
 _CHILD = "TRACELAB_ANALYSIS_TEST_CHILD"
 if _CHILD not in os.environ:
@@ -406,5 +408,4 @@ def _check_projection(w, section, view, focus, drafts):
             assert ctx.current_rpm() == pane.rpm_source
         if section == "fft" and not checked:
             assert ctx.current_signal() is None
-    if view.params:
-        assert ctx.current_params()["window"] == view.params["window"]
+    assert_controls_show_view(w, section)

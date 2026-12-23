@@ -15,6 +15,7 @@ import pytest
 from mf4_analyzer.ui.analysis_result_state import bind_result, snapshot_request
 from PyQt5.QtCore import QEvent, QPointF, Qt
 from PyQt5.QtGui import QMouseEvent
+from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QSplitter
 
 from mf4_analyzer.signal.frf import FrfEffectiveFacts, FrfResult
@@ -287,11 +288,12 @@ def test_focus_capture_source_scope_and_compute_target(two_file_win, monkeypatch
     assert win.inspector.fft_ctx.combo_win.currentText() == "hamming"
 
     spin = win.inspector.fft_ctx.spin_overlap
-    spin.blockSignals(True)
-    spin.setValue(9)
+    # Typed without Enter. The field keeps the focus until the other side is clicked.
+    spin.setFocus()
+    spin.lineEdit().selectAll()
+    QTest.keyClicks(spin.lineEdit(), "9")
     page.eventFilter(page._cards[0], _press())
     QApplication.processEvents()
-    spin.blockSignals(False)
     assert win._comparison().focused("fft") == (host.view_id, 0)
     assert host.params["window"] == "hanning"
     assert host.params["overlap"] == pytest.approx(0.5)

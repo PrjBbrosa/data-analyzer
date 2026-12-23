@@ -8,7 +8,6 @@ a contextual provides it; older duck-typed contextuals still expose only
 from __future__ import annotations
 
 import copy
-import logging
 
 from dataclasses import replace
 
@@ -18,8 +17,6 @@ from .view_overlay_state import (
     normalize_cursor_placement,
     normalize_remarks,
 )
-
-logger = logging.getLogger(__name__)
 
 
 def _copy_preset_baseline(value):
@@ -99,33 +96,13 @@ def _fill_missing_params(ctx, state) -> None:
     state.params = {**shown, **state.params}
 
 
-def _captured_changes(before, after) -> list[str]:
-    """Saved request keys that this capture would change or drop."""
-    derived = set()
-    if before.get("db_reference_mode") == after.get("db_reference_mode") == "auto":
-        derived.add("db_reference")
-    missing = object()
-    return sorted(
-        key for key, value in before.items()
-        if key not in derived and after.get(key, missing) != value
-    )
+def capture_params_to_state(ctx, state) -> None:
+    """Copy the controls onto the View. Only a user edit may do this.
 
-
-def capture_params_to_state(ctx, state, *, section="", user_edit=False) -> None:
-    """Copy the controls onto the View.
-
-    User edits reach the View when they happen, so any other capture should
-    find it already up to date. A difference means a projection is about to
-    overwrite saved parameters.
+    The View owns its parameters and the controls show them. Switching,
+    saving and computing read the View.
     """
-    params = requested_params_from_context(ctx, state)
-    changed = [] if user_edit else _captured_changes(state.params or {}, params)
-    if changed:
-        logger.warning(
-            "Capture changed saved analysis parameters: section=%s keys=%s",
-            section, ",".join(changed), stack_info=True,
-        )
-    state.params = params
+    state.params = requested_params_from_context(ctx, state)
     store_preset_baseline(ctx, state)
 
 

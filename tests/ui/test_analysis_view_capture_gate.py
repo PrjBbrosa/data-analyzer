@@ -9,7 +9,6 @@ import pytest
 pytestmark = pytest.mark.static_source
 _ROOT = Path(__file__).resolve().parents[2] / "mf4_analyzer/ui/main_window"
 _ENTRY = "_capture_active_analysis_view"
-_READ_BACK = "_read_back_active_analysis_view"
 _SOURCES = "_capture_analysis_sources"
 _RANGE = "_capture_analysis_time_range"
 _VIEWPORTS = "_capture_analysis_xy_viewports"
@@ -18,8 +17,9 @@ _CURSOR = "_capture_frequency_cursor_controls"
 _OVERLAY = "_capture_analysis_overlay"
 _FRF_SOURCES = "_capture_frf_sources"
 _PARAMS = "capture_params_to_state"
-_WRITES = {_ENTRY, _READ_BACK, _SOURCES, _RANGE, _VIEWPORTS, _FRF, _CURSOR, _OVERLAY, _FRF_SOURCES,
-           _PARAMS}
+_CONTROLS = "requested_params_from_context"
+_WRITES = {_ENTRY, _SOURCES, _RANGE, _VIEWPORTS, _FRF, _CURSOR, _OVERLAY, _FRF_SOURCES,
+           _PARAMS, _CONTROLS}
 
 # Freeze counts as well as locations. Removing a call retires its permission.
 _MIXIN = ("_analysis_mixin.py", "AnalysisMixin")
@@ -40,17 +40,7 @@ _ACTIVE_CALLERS = [
     ("_project_io_mixin.py", "ProjectIOMixin", "save_project"),
     ("_channel_scope_mixin.py", "ChannelScopeMixin", "_detach_files_from_active_analysis_view"),
 ]
-# These still copy the parameter controls onto the View before capturing it.
-_READ_BACK_CALLERS = {
-    "_on_analysis_delete", "_on_analysis_close_others", "_on_analysis_duplicate",
-    "_on_cross_view_compare", "open_comparison", "close_comparison", "_on_analysis_split",
-    "_detach_files_from_active_analysis_view",
-}
-_ALLOWED = Counter(
-    (*caller, _READ_BACK if caller[-1] in _READ_BACK_CALLERS else _ENTRY)
-    for caller in _ACTIVE_CALLERS
-)
-_ALLOWED.update([(*_MIXIN, _READ_BACK, _ENTRY)])
+_ALLOWED = Counter((*caller, _ENTRY) for caller in _ACTIVE_CALLERS)
 _ALLOWED.update([
     (*_MIXIN, _ENTRY, method)
     for method in (_SOURCES, _RANGE, _VIEWPORTS, _FRF, _CURSOR, _OVERLAY)
@@ -68,11 +58,10 @@ _ALLOWED.update([
     (*_MIXIN, "_commit_live_analysis_sources", _SOURCES),
     ("window.py", "MainWindow", "_enter_fft_mode", _SOURCES),
 ])
-# Reading the controls back over saved parameters: two captures and two preset
-# commits, each an import plus one call.
+# Copying the parameter controls onto the View. Only a user edit may do this:
+# one parameter edit and two preset commits, each an import plus one call.
 _ALLOWED.update({
-    (*_MIXIN, _READ_BACK, _PARAMS): 2,
-    (*_MIXIN, "focus_comparison", _PARAMS): 2,
+    (*_MIXIN, "_sync_active_analysis_params", _CONTROLS): 2,
     (*_MIXIN, "_on_preset_committed", _PARAMS): 1,
     (*_MIXIN, "_on_preset_committed", "sync", _PARAMS): 1,
     ("analysis_context.py", "AnalysisContext", "sync_committed_preset", _PARAMS): 2,

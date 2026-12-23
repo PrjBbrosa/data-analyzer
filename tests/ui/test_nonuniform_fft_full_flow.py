@@ -9,6 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests._helpers.analysis_views import set_view_params
+
 
 # --- Fixture: a duck-typed FileData stand-in that fails the predicate ---
 
@@ -68,6 +70,7 @@ def _wire_fake_file(win, monkeypatch, fake_fd):
                         lambda: dict(p, fs=fake_fd.fs))
     monkeypatch.setattr(win.inspector.fft_time_ctx, 'compute_params',
                         lambda: dict(p, fs=fake_fd.fs))
+    set_view_params(win, 'fft_time', dict(p, fs=fake_fd.fs))
     monkeypatch.setattr(win.inspector.top, 'range_enabled', lambda: False)
     win.files[fid] = fake_fd
     win._active = fid

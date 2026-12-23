@@ -20,6 +20,7 @@ from mf4_analyzer.signal.order_cot import COTOrderAnalyzer, COTParams
 from mf4_analyzer.signal.spectrogram import SpectrogramAnalyzer, SpectrogramParams
 from mf4_analyzer.ui.main_window import MainWindow
 from tests._helpers import multichannel_fixtures as fx
+from tests._helpers.analysis_views import edit_params
 
 
 def _worker():
@@ -66,10 +67,10 @@ def single_compute_fft_time(win, fid, channel, *, nfft):
 
 def single_compute_order(win, fid, channel, rpm_source):
     # The Order Inspector carries ONE Fs field, re-seeded from the selected
-    # signal's file when the user picks it (window.py ``order_ctx.set_fs``).
+    # signal's file when the user picks it, and stores it in the View.
     # Mirror that selection here.  T0 finding for T3: a multi-target batch
     # must resolve Fs per target from its own source, not reuse this field.
-    win.inspector.order_ctx.set_fs(float(win.files[fid].fs))
+    edit_params(win, "order", {"fs": float(win.files[fid].fs)})
     built = win._build_order_job(0, fid, channel, rpm_source, warn=False)
     if built is None:
         return None, None
@@ -185,7 +186,7 @@ def test_order_single_compute_cross_source_rpm_matches_independent_alignment(win
 def test_order_single_compute_manual_rpm_needs_no_channel(win):
     case = fx.constant_speed_order_case()
     owner = _register_order_sources(win, case)
-    win.inspector.order_ctx.apply_params({"rpm_mode": "manual", "manual_rpm": fx.MANUAL_RPM})
+    edit_params(win, "order", {"rpm_mode": "manual", "manual_rpm": fx.MANUAL_RPM})
     series = case.signals["vib_100hz"]
     result, _ctx = single_compute_order(win, owner["vib_100hz"], "vib_100hz", None)
     assert result is not None

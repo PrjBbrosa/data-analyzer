@@ -4,10 +4,6 @@ Uses a stub contextual (duck-typed get_params/apply_params) so the test
 doesn't need the full Inspector; wiring to real Contextuals is covered
 by V7's integration test.
 """
-import logging
-
-import pytest
-
 from mf4_analyzer.ui.analysis_view_bridge import (
     apply_overlay_to_canvas,
     apply_params_from_state,
@@ -15,7 +11,7 @@ from mf4_analyzer.ui.analysis_view_bridge import (
     capture_params_to_state,
 )
 from mf4_analyzer.ui.analysis_view_state import (
-    DERIVED_PARAMS, AnalysisViewState, PaneState, requested_params,
+    AnalysisViewState, PaneState,
 )
 
 
@@ -369,38 +365,3 @@ def test_overlay_pin_seam_prefers_chart_stack_host():
     apply_overlay_to_canvas(canvas, pane, chart_stack=host)
     assert host.applied is stored
     assert canvas.applied_pins == "<unset>"
-
-
-@pytest.mark.parametrize("before, after, level", [
-    ({}, {"nfft": 1024}, None),  # First capture fills defaults.
-    ({"nfft": 1024}, {"nfft": 1024, "window": "hanning"}, None),
-    ({"nfft": None}, {"nfft": None, "signal": ("a", "b"), "nfft_preview": 2, "nfft_effective": 4}, None),
-    ({"db_reference_mode": "auto", "db_reference": 1.0},
-     {"db_reference_mode": "auto", "db_reference": 2.0}, None),
-    ({"db_reference_mode": "manual", "db_reference": 1.0},
-     {"db_reference_mode": "manual", "db_reference": 2.0}, logging.WARNING),
-    ({"fs": 2000.0}, {"fs": 1000.0}, logging.WARNING),
-    ({"nfft": 1024, "window": "hanning"}, {"nfft": None, "window": "hanning"}, logging.WARNING),
-    ({"nfft": 1024, "window": "hanning"}, {"nfft": 1024}, logging.WARNING),
-])
-def test_capture_reports_a_changed_request(caplog, before, after, level):
-    ctx = _StubCtx()
-    ctx._p = dict(after)
-    state = AnalysisViewState(name="secret view", tab_color="#fff", params=dict(before))
-    caplog.set_level(logging.INFO, logger="mf4_analyzer.ui.analysis_view_bridge")
-    capture_params_to_state(ctx, state, section="order")
-    assert state.params == requested_params(after)
-    assert [record.levelno for record in caplog.records] == ([level] if level else [])
-    if level:
-        assert "section=order" in caplog.text and "secret view" not in caplog.text
-    if level == logging.WARNING:
-        assert "test_capture_reports_a_changed_request" in caplog.records[0].stack_info
-
-
-def test_committing_a_user_preset_is_not_reported(caplog):
-    ctx = _StubCtx()
-    state = AnalysisViewState(name="v", tab_color="#fff", params={"nfft": 256})
-    caplog.set_level(logging.INFO, logger="mf4_analyzer.ui.analysis_view_bridge")
-    capture_params_to_state(ctx, state, section="order", user_edit=True)
-    assert state.params["nfft"] == 1024
-    assert not caplog.records

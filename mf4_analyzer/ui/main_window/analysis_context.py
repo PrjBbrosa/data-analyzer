@@ -161,7 +161,7 @@ class AnalysisContext:
                     self.heatmap_color.commit(section, canvas, edit, origin="preset")
                 except HeatmapColorPolicyError as error:
                     _report_committed_preset_rejection(self, section, canvas, error)
-        capture_params_to_state(ctx, state, section=section, user_edit=True)
+        capture_params_to_state(ctx, state)
 
     def page(self, section):
         """The chart-stack page rendering ``section``."""

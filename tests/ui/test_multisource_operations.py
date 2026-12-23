@@ -7,7 +7,6 @@ project file. One fault-contained process per seed, like the other replays.
 import copy
 import faulthandler
 import json
-import logging
 import os
 from pathlib import Path
 import random
@@ -15,6 +14,8 @@ import subprocess
 import sys
 
 import pytest
+
+from tests._helpers.analysis_views import assert_controls_show_view
 
 _ROOT = Path(__file__).resolve().parents[2]
 _CHILD = "TRACELAB_MULTISOURCE_TEST_CHILD"
@@ -25,7 +26,6 @@ _SECTIONS = ("time", "fft", "fft_time", "order", "frf")
 _RATES = dict(A=1000, B=2000, C=4000, D=500, E=3000)
 _TONES = dict(A=20, B=30, C=40, D=50, E=60)
 _AMPLITUDES = dict(A=1.0, B=2.0, C=3.0, D=4.0, E=5.0)  # Tells drawn files apart.
-_BRIDGE_LOGGER = "mf4_analyzer.ui.analysis_view_bridge"
 
 
 @pytest.mark.parametrize("section", _SECTIONS)
@@ -38,7 +38,7 @@ def test_multisource_operations(section, seed, request):
         faulthandler.dump_traceback_later(50)
         try:
             _exercise(section, seed, get("qapp"), get("qtbot"), get("tmp_path"),
-                      get("monkeypatch"), get("caplog"))
+                      get("monkeypatch"))
         finally:
             faulthandler.cancel_dump_traceback_later()
         return
@@ -305,7 +305,7 @@ def _settled(views, section, used):
     return views
 
 
-def _exercise(section, seed, app, qtbot, tmp_path, patch, caplog):
+def _exercise(section, seed, app, qtbot, tmp_path, patch):
     from mf4_analyzer.ui.main_window import MainWindow
     from tests._helpers.import_tasks import wait_for_imports
 
@@ -330,8 +330,6 @@ def _exercise(section, seed, app, qtbot, tmp_path, patch, caplog):
     focus = 0
     views, pictures = _views(w), _pictures(w, section)
     assert None not in pictures and pictures[0] != pictures[1]
-    caplog.set_level(logging.INFO, logger=_BRIDGE_LOGGER)
-    caplog.clear()
 
     ops = ["activate", "open", "close_unrelated", "close_unrelated", "focus",
            "section", "save", "reopen", "focus", "activate"]
@@ -403,5 +401,5 @@ def _exercise(section, seed, app, qtbot, tmp_path, patch, caplog):
         for index in range(2):
             assert drawn[index] == pictures[index], (step, op, index)
         _check_controls(w, section, focus, used)
-        assert not [r.getMessage() for r in caplog.records], (step, op)
-        caplog.clear()
+        for key in w.analysis_managers:
+            assert_controls_show_view(w, key)

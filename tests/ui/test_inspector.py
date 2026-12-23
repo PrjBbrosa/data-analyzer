@@ -4196,6 +4196,7 @@ def test_fft_render_dispatches_on_avg_mode(qtbot, monkeypatch):
     # ``fid not in self.files`` guard, so populating fft_ctx candidates does
     # not trigger an AttributeError on a stub FileData.
     win.files = {}
+    win.toolbar._set_mode('fft')  # Only the visible page's edits reach its View.
     win.inspector.fft_ctx.set_signal_candidates([("dummy", (None, "ch"))])
     win.inspector.fft_ctx.spin_fs.setValue(fs)
 
@@ -4390,6 +4391,7 @@ def test_fft_render_honors_amplitude_axis_toggle(qtbot):
     # No file means no time extent, so there is no range to confirm.
     win._offer_analysis_time_range_before_compute = lambda section: True
     win.files = {}
+    win.toolbar._set_mode('fft')  # Only the visible page's edits reach its View.
     win.inspector.fft_ctx.set_signal_candidates([("dummy", (None, "ch"))])
     win.inspector.fft_ctx.spin_fs.setValue(fs)
     win.inspector.fft_ctx.combo_avg_mode.setCurrentText('单帧')
@@ -4438,6 +4440,7 @@ def test_fft_single_signal_fallback_amp_label_uses_a_weighted_token(qtbot):
     # No file means no time extent, so there is no range to confirm.
     win._offer_analysis_time_range_before_compute = lambda section: True
     win.files = {}
+    win.toolbar._set_mode('fft')  # Only the visible page's edits reach its View.
     win.inspector.fft_ctx.set_signal_candidates([("dummy", (None, "ch"))])
     win.inspector.fft_ctx.spin_fs.setValue(fs)
     win.inspector.fft_ctx.combo_avg_mode.setCurrentText('单帧')
@@ -4477,6 +4480,7 @@ def test_fft_render_honors_manual_xy_axis_ranges(qtbot):
     win._get_sig = lambda: (t, sig, fs)
     win._check_uniform_or_prompt = lambda fd, mode: True
     win.files = {}
+    win.toolbar._set_mode('fft')  # Only the visible page's edits reach its View.
     win.inspector.fft_ctx.set_signal_candidates([("dummy", (None, "ch"))])
     win.inspector.fft_ctx.spin_fs.setValue(fs)
     win.inspector.fft_ctx.combo_avg_mode.setCurrentText('单帧')
