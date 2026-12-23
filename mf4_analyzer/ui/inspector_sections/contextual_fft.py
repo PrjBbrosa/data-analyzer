@@ -141,6 +141,7 @@ class FFTContextual(AxisCardMixin, QWidget):
     display_params_changed = pyqtSignal(object)
     preset_committed = pyqtSignal(object)
     optional_rows_changed = pyqtSignal()
+    field_rejected = pyqtSignal(QWidget)
     _AUTO_NFFT_LABEL = "自动"
     _NO_SOURCE_SUMMARY = "未选通道，使用单信号"
 
@@ -310,11 +311,6 @@ class FFTContextual(AxisCardMixin, QWidget):
         )
         self._fft_section.set_body(g)
         params_lay.addWidget(self._fft_section)
-        self._overlap_error = QLabel("重叠率请输入 0–95 的整数", params_card)
-        self._overlap_error.setWordWrap(True)
-        self._overlap_error.hide()
-        params_lay.addWidget(self._overlap_error)
-        self.spin_avg_overlap.invalid_draft.connect(self._overlap_error.setVisible)
 
         axis_g = _make_axis_settings_group(
             self,
@@ -365,7 +361,13 @@ class FFTContextual(AxisCardMixin, QWidget):
         self.btn_fft.setIcon(Icons.mode_fft())
         self.btn_fft.setIconSize(QSize(16, 16))
         self.btn_fft.setProperty("role", "primary")
-        add_compute_row(self, make_action_card(self), self.btn_fft)
+        action_lay = make_action_card(self)
+        self._overlap_error = QLabel("重叠率请输入 0–95 的整数", self.action_card)
+        self._overlap_error.setWordWrap(True)
+        self._overlap_error.hide()
+        action_lay.addWidget(self._overlap_error)
+        self.spin_avg_overlap.invalid_draft.connect(self._overlap_error.setVisible)
+        add_compute_row(self, action_lay, self.btn_fft)
         root.addWidget(params_card)
         root.addWidget(axis_card)
         attach_effective_facts_card(
@@ -435,6 +437,7 @@ class FFTContextual(AxisCardMixin, QWidget):
             if not self._fft_section.is_expanded():
                 self._fft_section.set_expanded(True)
             spin.setFocus()
+            self.field_rejected.emit(spin)
             return False
         spin.interpretText()
         return True

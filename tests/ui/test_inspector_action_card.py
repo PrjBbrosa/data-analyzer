@@ -1,6 +1,8 @@
 """The primary button lives in a card pinned under the Inspector's scroll area."""
+from functools import partial
+
 import pytest
-from PyQt5.QtCore import QEvent, QObject, QPoint, QRect
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, Qt
 from PyQt5.QtGui import QColor, QPixmap, QRegion
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QFrame, QLabel, QMainWindow, QWidget
@@ -354,3 +356,37 @@ def test_tab_reaches_the_card_in_reading_order(pane, qapp, mode):
         QTest.qWait(0)
         win.focusNextPrevChild(True)
     assert order == [ctx.btn_view_alerts, primary, ctx.btn_facts]
+
+
+@pytest.mark.parametrize("folded", [False, True])
+def test_rejected_overlap_is_explained_next_to_the_button(pane, qapp, qtbot, folded):
+    win, inspector = pane
+    inspector.set_mode("fft")
+    ctx, spin = inspector.fft_ctx, inspector.fft_ctx.spin_avg_overlap
+    ctx.combo_avg_mode.setCurrentText("线性平均")
+    for section in (ctx._fft_section, ctx._axis_section):
+        section.set_expanded(True)
+    qapp.processEvents()
+    spin.setFocus()
+    spin.lineEdit().selectAll()
+    QTest.keyClicks(spin.lineEdit(), "99")
+    ctx._fft_section.set_expanded(not folded)
+    qapp.processEvents()
+    bar, viewport = inspector._scroll.verticalScrollBar(), inspector._scroll.viewport()
+    bar.setValue(bar.maximum())
+    qapp.processEvents()
+    requests = []
+    ctx.fft_requested.connect(partial(requests.append, True))
+
+    QTest.mouseClick(ctx.btn_fft, Qt.LeftButton)
+
+    def shown():
+        area = QRect(spin.mapTo(viewport, QPoint()), spin.size())
+        return spin.isVisible() and viewport.rect().contains(area)
+
+    qtbot.waitUntil(shown)
+    qtbot.wait(300)  # past the unfolding animation, which scrolls once more
+    assert shown() and not requests
+    message = ctx._overlap_error
+    assert message.isVisible() and ctx.action_card.isAncestorOf(message)
+    assert _rect(inspector, message).bottom() < _rect(inspector, ctx.btn_fft).top()

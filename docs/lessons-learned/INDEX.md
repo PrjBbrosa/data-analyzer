@@ -420,6 +420,7 @@ lesson by default.
 | [分带裁剪要使用控件内的设备像素](tiled-stroke-device-coordinates.md) | 将缓存位图的分带描边用于嵌套视口、无缓存曲线或不同 DPR。 | See lesson |
 | [主窗缩放时检查固定面板的首帧和中途位移](pinned-panel-resize-first-paint.md) | 修改固定游标面板定位、可用区域或异步重排，或排查主窗边框拖动时的面板抖动。 | See lesson |
 | [跟图移动的控件要在图重绘的同一帧定位](plot-following-widget-same-frame.md) | 给图叠加独立控件、在缩放或平移路径里用 0 ms 计时器定位，或排查拖动窗口时标签、按钮、浮层抖动。 | See lesson |
+| [固定按钮旁边必须保留不能执行的原因](pinned-action-keeps-its-reason.md) | 把按钮移出滚动区，或点击可能因别处的字段被拒绝。 | See lesson |
 
 ## Selection Rules
 

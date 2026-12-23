@@ -130,6 +130,6 @@ def test_invalid_overlap_survives_folding_and_refocuses_under_qss(shown_inspecto
     warning = ctx._overlap_error
     assert warning.isVisible()
     assert warning.height() >= warning.fontMetrics().height()
-    assert warning.mapTo(ctx, warning.rect().topLeft()).y() > spin.mapTo(ctx, spin.rect().bottomLeft()).y()
+    assert ctx.action_card.isAncestorOf(warning)
     qtbot.keyClick(spin, Qt.Key_Escape)
     assert not warning.isVisible()

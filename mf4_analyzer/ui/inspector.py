@@ -12,6 +12,7 @@ from functools import partial
 
 from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
+    QApplication,
     QCheckBox,
     QFormLayout,
     QFrame,
@@ -370,6 +371,7 @@ class Inspector(QWidget):
         for ctx in (self.fft_ctx, self.fft_time_ctx, self.order_ctx, self.frf_ctx):
             ctx.btn_facts.toggled.connect(self._show_opened_facts)
             ctx.btn_view_alerts.clicked.connect(self._reveal_facts)
+        self.fft_ctx.field_rejected.connect(self._show_field)
         self.filter_panel.settings_shown_changed.connect(self._settle_page)
         self.filter_panel.enable_clicked.connect(self._show_opened_filter)
         self.top.xaxis_apply_requested.connect(self.xaxis_apply_requested)
@@ -463,8 +465,17 @@ class Inspector(QWidget):
 
     def _show_settled_fold(self, section):
         self._settle_page()
-        if section.is_expanded():
-            self._reveal(section)
+        if not section.is_expanded():
+            return
+        self._reveal(section)
+        # Unfolded to correct a rejected field: that field matters more.
+        field = QApplication.focusWidget()
+        if field is not None and section.isAncestorOf(field):
+            self._show_field(field)
+
+    def _show_field(self, field):
+        self._settle_page()
+        self._scroll.ensureWidgetVisible(field, 0, _CARD_GAP + _ACTION_OVERLAP)
 
     def _show_opened_filter(self, opened):
         if opened:
