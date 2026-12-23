@@ -1142,6 +1142,7 @@ def test_persistent_top_xaxis_drop_hint_dismisses_and_persists(qapp, qtbot):
 
     pt = PersistentTop()
     qtbot.addWidget(pt)
+    pt.xaxis_section().set_expanded(True)
     pt.show()
     qapp.processEvents()
 
@@ -1174,6 +1175,7 @@ def test_xaxis_drop_hint_can_restore_a_previously_dismissed_preference(qapp, qtb
     settings.setValue(PersistentTop._DROP_HINT_DISMISSED_KEY, True)
     pt = PersistentTop()
     qtbot.addWidget(pt)
+    pt.xaxis_section().set_expanded(True)
     pt.show()
     assert pt._xaxis_drop_hint.isHidden()
     assert pt.btn_xaxis_drop_hint_restore.isVisible()
@@ -1186,6 +1188,7 @@ def test_xaxis_drop_hint_can_restore_a_previously_dismissed_preference(qapp, qtb
 
     reopened = PersistentTop()
     qtbot.addWidget(reopened)
+    reopened.xaxis_section().set_expanded(True)
     reopened.show()
     assert reopened._xaxis_drop_hint.isVisible()
 
@@ -1255,6 +1258,7 @@ def test_inspector_primary_buttons_share_section_width(qapp, qtbot):
         qtbot.addWidget(inspector)
         inspector.resize(288, 900)
         inspector.set_mode("time")
+        inspector.top.xaxis_section().set_expanded(True)
         inspector.show()
         qtbot.waitExposed(inspector)
         qapp.processEvents()
@@ -1421,10 +1425,14 @@ def test_shared_analysis_time_range_aligns_checkbox_and_equal_editors(
 
     from tests.ui.test_time_range_segment_control import time_range_choice
 
+    # The columns are sized for the product font, so measure with it.
+    from mf4_analyzer.ui_kit import load_stylesheet
+    load_stylesheet(qapp)
     inspector = Inspector()
     qtbot.addWidget(inspector)
     inspector.resize(540, 900)
     inspector.set_mode(mode)
+    inspector.top.set_range_enabled(True)
     inspector.show()
     qtbot.waitExposed(inspector)
     qapp.processEvents()
@@ -1435,10 +1443,10 @@ def test_shared_analysis_time_range_aligns_checkbox_and_equal_editors(
     choice_left = choice.mapTo(group, QPoint(0, 0)).x()
     start_left = top.spin_start.mapTo(group, QPoint(0, 0)).x()
     assert abs(choice_left - start_left) <= 1
-    assert top.spin_start.width() == top.spin_end.width()
+    # The pair splits whatever width the page's label column leaves.
+    assert abs(top.spin_start.width() - top.spin_end.width()) <= 1
     assert top.spin_start.height() == top.spin_end.height()
-    assert not top.spin_start.isHidden()
-    assert not top.spin_end.isHidden()
+    assert top.spin_start.isVisible() and top.spin_end.isVisible()
     assert top.chk_range.isHidden()
     assert top.btn_range_max.isHidden()
 
@@ -2236,7 +2244,6 @@ def test_persistent_top_no_longer_renders_tick_density_group(qapp):
 
     titles = {gb.title() for gb in pt.findChildren(QGroupBox)}
     assert "坐标刻度密度" not in titles
-    assert "刻度密度" not in pt.btn_collapser.text()
 
     # Back-compat: existing state/project plumbing can still read the
     # tick-count values, but the legacy controls are no longer visible.
@@ -2656,7 +2663,8 @@ def test_configure_form_compact_spacing(qapp):
 def test_persistent_top_root_spacing_compact(qapp):
     from mf4_analyzer.ui.inspector_sections import PersistentTop
     pt = PersistentTop()
-    assert pt.layout().spacing() == 6
+    # The gutter between its two cards, as on the analysis pages.
+    assert pt.layout().spacing() == 8
 
 
 # 2026-06-13 分析信号/谱参数 split: the contextual root now holds just two
@@ -2745,78 +2753,13 @@ def test_combo_popup_style_removes_native_outer_focus_frame():
     assert "border-radius" in selected_block
 
 
-# ---- R3 #6: PersistentTop collapser ----
+# ---- PersistentTop: folded X axis ----
 
-def test_persistent_top_has_collapser(qapp):
-    """PersistentTop must wrap its three groups in a single collapsible
-    container that defaults to expanded.
-    """
-    from mf4_analyzer.ui.inspector_sections import PersistentTop, _preset_settings
-    # The UI fixture redirects the product factory to this item's INI store.
-    settings = _preset_settings()
-    settings.remove("inspector/persistent_top/expanded")
-    settings.remove("inspector/persistent_top/expanded_v2")
+def test_persistent_top_fold_hides_only_the_xaxis_controls(qapp):
+    """Every documented attribute stays reachable while the card is folded;
+    the time-range controls never fold."""
+    from mf4_analyzer.ui.inspector_sections import PersistentTop
     pt = PersistentTop()
-    assert hasattr(pt, "btn_collapser"), \
-        "PersistentTop must expose btn_collapser (the toggle handle)"
-    assert hasattr(pt, "_collapser_body"), \
-        "PersistentTop must expose _collapser_body (the inner container)"
-    # Default: expanded, so the time-domain settings are immediately visible.
-    assert pt.btn_collapser.isChecked() is True
-    assert pt._collapser_body.isHidden() is False
-    pt.show()
-    try:
-        qapp.processEvents()
-        assert pt._collapser_body.isVisible() is True
-    finally:
-        pt.hide()
-
-
-def test_persistent_top_collapser_uses_spectrum_stroke_chevron(qapp):
-    """Time-domain chart settings share the analysis-section hairline chevron.
-
-    Qt's native arrow is a filled triangle. Expanded, QMacStyle draws it
-    heavy and accent-blue — the old bold handle next to 图表设置.
-    """
-    from PyQt5.QtCore import QSize, Qt
-    from PyQt5.QtGui import QImage
-    from mf4_analyzer.ui.inspector_sections import PersistentTop, _preset_settings
-    from mf4_analyzer.ui.inspector_sections.disclosure_icon import (
-        inspector_chevron_icon,
-    )
-
-    settings = _preset_settings()
-    settings.remove("inspector/persistent_top/expanded")
-    settings.remove("inspector/persistent_top/expanded_v2")
-    pt = PersistentTop()
-    button = pt.btn_collapser
-
-    def _pixels(icon):
-        image = icon.pixmap(QSize(12, 12)).toImage().convertToFormat(
-            QImage.Format_ARGB32
-        )
-        return bytes(image.bits().asstring(image.sizeInBytes()))
-
-    assert button.arrowType() == Qt.NoArrow
-    assert button.iconSize() == QSize(12, 12)
-    assert _pixels(button.icon()) == _pixels(inspector_chevron_icon(button, 90.0))
-
-    button.setChecked(False)
-    assert button.arrowType() == Qt.NoArrow
-    assert _pixels(button.icon()) == _pixels(inspector_chevron_icon(button, 0.0))
-
-
-def test_persistent_top_collapser_toggle_reveals_groups(qapp):
-    """Toggling the collapser must reveal the inner three groups while
-    keeping every documented attribute reachable (programmatic access works
-    even when the body is hidden).
-    """
-    from mf4_analyzer.ui.inspector_sections import PersistentTop, _preset_settings
-    settings = _preset_settings()
-    settings.remove("inspector/persistent_top/expanded")
-    settings.remove("inspector/persistent_top/expanded_v2")
-    pt = PersistentTop()
-    # Programmatic access works regardless of visibility — preserves contract.
     for attr in (
         "spin_xt", "spin_yt", "chk_range", "choice_range",
         "spin_start", "spin_end",
@@ -2827,21 +2770,15 @@ def test_persistent_top_collapser_toggle_reveals_groups(qapp):
     pt.show()
     try:
         qapp.processEvents()
-        assert pt._collapser_body.isVisible() is True
-        # Toggle collapse.
-        pt.btn_collapser.setChecked(False)
-        assert pt._collapser_body.isHidden() is True
-        # Toggle expand.
-        pt.btn_collapser.setChecked(True)
-        assert pt._collapser_body.isVisible() is True
-        # Group-level controls still visible; migrated tick controls stay out
-        # of the Inspector even when the body is expanded.
-        assert pt.choice_xaxis.isVisible() is True
+        assert pt.choice_xaxis.isVisible() is False
+        for expanded in (True, False, True):
+            pt.xaxis_section().set_expanded(expanded)
+            assert pt.choice_xaxis.isVisible() is expanded
+            assert pt.choice_range.isVisible() is True
+        # Migrated tick controls and the bound combos stay out of sight.
         assert pt.combo_xaxis.isHidden() is True
-        assert pt.choice_range.isVisible() is True
         assert pt.chk_range.isHidden() is True
         assert pt.btn_range_max.isHidden() is True
-        assert pt.spin_start.isVisible() is True
         assert pt.spin_xt.isHidden() is True
         assert pt.spin_yt.isHidden() is True
     finally:
@@ -2862,8 +2799,9 @@ def test_inspector_hides_persistent_top_for_analysis_modes(qapp, qtbot):
         xaxis_group = inspector.top.findChild(QWidget, "timeXaxisGroup")
 
         inspector.set_mode("time")
-        assert xaxis_group.isVisible() is True
-        assert "横坐标" in inspector.top.btn_collapser.text()
+        assert inspector.top.isVisible() is True
+        assert xaxis_group.isVisible() is False
+        assert "横坐标" in inspector.top.xaxis_section().btn_collapser.text()
 
         inspector.set_mode("fft")
         assert inspector.top.isHidden() is True
@@ -3498,10 +3436,9 @@ def test_fft_contextual_fields_fill_column_under_qss(qapp, qtbot):
 def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbot):
     """2026-06-22 卡片重组: 横坐标 and 时间范围 now live in two independent white
     cards (timeXaxisCard / timeRangeFilterCard). Each group should use the
-    same 10px content inset inside its own card, while the collapser header
-    stays full width as the click target."""
+    same 10px content inset inside its own card."""
     from pathlib import Path
-    from PyQt5.QtWidgets import QFrame, QGroupBox, QWidget
+    from PyQt5.QtWidgets import QFrame, QWidget
     from mf4_analyzer.ui.inspector import Inspector
 
     old_sheet = qapp.styleSheet()
@@ -3512,7 +3449,7 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
         qtbot.addWidget(insp)
         insp.resize(288, 850)
         insp.set_mode('time')
-        insp.top.btn_collapser.setChecked(True)
+        insp.top.xaxis_section().set_expanded(True)
         insp.show()
         qtbot.waitExposed(insp)
         qtbot.wait(50)
@@ -3527,13 +3464,8 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
             point = widget.mapTo(root, widget.rect().topLeft())
             return point.x(), point.x() + widget.width()
 
-        # 横坐标 is a QWidget with its own header since 76004b17; 时间范围
-        # is still a titled QGroupBox.
         xaxis_group = insp.top.findChild(QWidget, "timeXaxisGroup")
-        range_group = next(
-            g for g in insp.top.findChildren(QGroupBox)
-            if g.title() == "时间范围"
-        )
+        range_group = insp.top.range_group()
         assert xaxis_group is not None
         for card, group in (
             (xaxis_card, xaxis_group),
@@ -3565,7 +3497,7 @@ def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
         qtbot.addWidget(insp)
         insp.resize(288, 850)
         insp.set_mode("time")
-        insp.top.btn_collapser.setChecked(True)
+        insp.top.xaxis_section().set_expanded(True)
         insp.show()
         qtbot.waitExposed(insp)
         qtbot.wait(50)
@@ -3579,7 +3511,7 @@ def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
         assert insp._xaxis_card is xaxis_card
         assert insp._range_filter_card is range_card
 
-        # The filter panel ends the range card (card ②); 绘图 is pinned.
+        # The filter panel ends the range card; 绘图 is pinned.
         assert range_card.layout().indexOf(insp.filter_panel) == range_card.layout().count() - 1
         assert not range_card.isAncestorOf(insp.time_ctx.btn_plot)
         assert insp.time_ctx.btn_plot.isVisible()
@@ -3644,22 +3576,23 @@ def test_analysis_modes_embed_time_range_in_input_card(qapp, qtbot):
             cur = cur.parentWidget()
         return names
 
-    for mode, card_name, title in (
-        ("fft", "fftSignalCard", "分析时间"),
-        ("fft_time", "fftTimeSignalCard", "分析时间"),
-        ("order", "orderSignalCard", "分析时间"),
+    label = inspector.top.range_labels()[0]
+    for mode, card_name in (
+        ("fft", "fftSignalCard"),
+        ("fft_time", "fftTimeSignalCard"),
+        ("order", "orderSignalCard"),
     ):
         inspector.set_mode(mode)
         qapp.processEvents()
         group = inspector.top.range_group()
         assert inspector.top.isHidden() is True
-        assert group.title() == title
+        assert group.isAncestorOf(label) and label.text() == "分析时间:"
         assert card_name in ancestor_object_names(group)
 
     inspector.set_mode("time")
     qapp.processEvents()
     assert inspector.top.isHidden() is False
-    assert inspector.top.range_group().title() == "时间范围"
+    assert label.text() == "时间范围:"
 
 
 def test_signal_card_qframes_have_no_white_bleed(qapp):
@@ -4692,17 +4625,15 @@ def test_fft_preview_span_does_not_leak_chk_range_into_time(qapp):
     )
     assert time_range_choice(top).currentIndex() == 0
     assert top.spin_start.isReadOnly()
-    # On this branch the 开始/结束 row is unconditionally visible; the
-    # per-mode checkout must not break that (the spin row stays shown).
-    assert not top.spin_start.isHidden()
-    assert not top.spin_end.isHidden()
+    # The 开始/结束 row belongs to 指定范围, so it follows the checkout.
+    assert not top.spin_start.isVisibleTo(insp)
 
     # Returning to FFT restores FFT's own (checked) intent.
     insp.set_mode('fft')
     assert top.range_enabled()
     assert time_range_choice(top).currentIndex() == 1
     assert not top.spin_start.isReadOnly()
-    assert not top.spin_start.isHidden()
+    assert top.spin_start.isVisibleTo(insp)
 
 
 def test_time_domain_chk_range_survives_round_trip_through_fft(qapp):
@@ -5010,9 +4941,8 @@ def test_time_range_toggle_row_background_tracks_parent_panel(qapp, qtbot):
     """The range toggle row must not repaint the generic QWidget page grey.
 
     This uses a deliberately high-contrast stylesheet: all generic QWidget
-    children are grey, while QGroupBox panels are green. Sample the panel
-    in the empty label column left of the segmented field — not a gap
-    between a checkbox and 「全部」.
+    children are grey, while the card is green. Sample the card in the gap
+    between the row label and the segmented field.
     """
     from PyQt5.QtCore import QPoint
     from PyQt5.QtWidgets import QLabel
@@ -5024,16 +4954,12 @@ def test_time_range_toggle_row_background_tracks_parent_panel(qapp, qtbot):
         qapp.setStyle("Fusion")
         qapp.setStyleSheet("""
             QWidget { background-color: #d1d5db; }
-            QGroupBox {
+            QFrame#timeRangeFilterCard {
                 background-color: #e9fbf2;
                 border: 0;
-                margin-top: 18px;
-                padding-top: 18px;
             }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 0;
-            }
+            QWidget#timeRangeGroup, QWidget#timeRangeFields,
+            QWidget[inspectorFieldHost="true"],
             QWidget#timeRangeToggleRow,
             QWidget#inspectorPairField { background: transparent; }
             QCheckBox, QToolButton { background: transparent; }
@@ -5042,6 +4968,7 @@ def test_time_range_toggle_row_background_tracks_parent_panel(qapp, qtbot):
         top = PersistentTop()
         qtbot.addWidget(top)
         top.resize(288, 240)
+        top.set_range_enabled(True)
         top.show()
         qtbot.waitExposed(top)
         qapp.processEvents()
@@ -5054,7 +4981,7 @@ def test_time_range_toggle_row_background_tracks_parent_panel(qapp, qtbot):
         assert host.objectName() == "timeRangeToggleRow"
         group = top._range_group
         field_left = host.mapTo(group, QPoint(0, host.height() // 2))
-        sample = QPoint(max(4, field_left.x() - 6), field_left.y())
+        sample = QPoint(field_left.x() - 3, field_left.y())
         point = group.mapTo(top, sample)
 
         color = top.grab().toImage().pixelColor(point)
@@ -5067,7 +4994,7 @@ def test_time_range_toggle_row_background_tracks_parent_panel(qapp, qtbot):
         assert range_host.objectName() == "inspectorPairField"
         end_label = next(
             label for label in range_host.findChildren(QLabel)
-            if "结束" in label.text()
+            if label.text() == "–"
         )
         label_right = end_label.mapTo(
             range_host, QPoint(end_label.width(), 0)
@@ -7909,6 +7836,7 @@ def test_xaxis_hint_resists_vertical_compression_and_remeasures(qapp, qtbot):
         _load_production_stylesheet(qapp)
         inspector = Inspector()
         qtbot.addWidget(inspector)
+        inspector.top.xaxis_section().set_expanded(True)
         inspector.show()
         qapp.processEvents()
         hint = inspector.top._xaxis_drop_hint

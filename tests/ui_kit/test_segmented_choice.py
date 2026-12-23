@@ -207,6 +207,7 @@ def test_persistent_top_xaxis_source_is_a_full_width_segmented_choice(qtbot, qap
     top = PersistentTop()
     qtbot.addWidget(top)
     top.resize(288, 500)
+    top.xaxis_section().set_expanded(True)
     top.show()
     qapp.processEvents()
 
@@ -254,6 +255,7 @@ def test_inspector_binary_choices_keep_track_outside_the_rounded_plate(
         (inspector_sections.FrfContextual(), "choice_phase_mode"),
         (PersistentTop(), "choice_xaxis"),
     )
+    cases[-1][0].xaxis_section().set_expanded(True)
     for panel, name in cases:
         qtbot.addWidget(panel)
         panel.resize(288, 900)

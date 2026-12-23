@@ -51,7 +51,7 @@ def _rect(inspector, widget):
 
 
 def _last_card(inspector, mode):
-    host = inspector.top._collapser_body if mode == "time" else _page(inspector, mode)
+    host = inspector.top if mode == "time" else _page(inspector, mode)
     cards = [card for card in host.findChildren(QFrame)
              if card.objectName().endswith("Card") and card.isVisible()]
     return max(cards, key=lambda card: _rect(inspector, card).bottom())
@@ -75,7 +75,7 @@ def test_primary_button_never_moves(pane, qapp, mode):
             assert _rect(inspector, button) == home
 
     check()
-    fold = (inspector.top.btn_collapser if mode == "time"
+    fold = (inspector.top.xaxis_section().btn_collapser if mode == "time"
             else getattr(ctx, SECTIONS[mode]).btn_collapser)
     for _ in range(2):
         fold.click()

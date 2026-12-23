@@ -1763,6 +1763,7 @@ class MainWindow(
         # Applied custom-X state.  The immutable spec is authoritative; the
         # legacy fid/channel fields are retained only as exact-source adapters
         # for old callers while View persistence migrates.
+        self._custom_xaxis.on_change = self._project_applied_xaxis
         self._custom_xaxis.clear()
         # Phase 1 item 4: track range-filter and plot-mode state across
         # plot_time() calls so we can fire the appropriate envelope-cache
@@ -3690,6 +3691,11 @@ class MainWindow(
             return
         self._custom_xaxis.clear()
         self.inspector.top.set_xaxis_mode('time')
+
+    def _project_applied_xaxis(self):
+        spec = self._custom_xaxis.spec
+        self.inspector.top.set_applied_xaxis(
+            spec.channel if spec.mode == CHANNEL_MODE else None)
 
     def _refresh_channel_dependent_controls(self):
         self._validate_custom_xaxis_source()

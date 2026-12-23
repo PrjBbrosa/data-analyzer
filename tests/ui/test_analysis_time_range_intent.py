@@ -1577,9 +1577,9 @@ def test_offer_uses_controller_draft_not_programmatic_spin(qapp, qtbot, monkeypa
     assert asked == [True]
 
 
-# -- Step 5: reserved-height Inspector status + mode-specific 「全部」 --
+# -- Step 5: Inspector status line + mode-specific 「全部」 --
 
-def test_range_intent_status_row_height_is_stable(qapp, qtbot):
+def test_range_intent_status_row_takes_space_only_with_text(qapp, qtbot):
     from mf4_analyzer.ui.inspector_sections.persistent_top import PersistentTop
 
     top = PersistentTop()
@@ -1593,25 +1593,24 @@ def test_range_intent_status_row_height_is_stable(qapp, qtbot):
     if btn is not None and btn.isVisible():
         assert btn.toolTip() == PersistentTop._ANALYSIS_RANGE_MAX_TIP
         assert "草稿" in btn.toolTip()
-    assert top._range_status_host.isVisible()
+    assert not top._range_status_host.isVisible()
 
-    host_heights = []
-    group_heights = []
+    shown = {}
+    group_heights = {}
     texts = {}
     for kind in ("full", "draft", "invalid"):
         top.set_range_intent_status(kind)
         qapp.processEvents()
         top._range_group.adjustSize()
-        host_heights.append(top._range_status_host.height())
-        group_heights.append(top._range_group.height())
+        shown[kind] = top._range_status_host.isVisible()
+        group_heights[kind] = top._range_group.height()
         texts[kind] = top.range_intent_status_text()
 
     assert texts["full"] == ""
     assert texts["draft"] == "范围已调整，尚未启用"
     assert texts["invalid"] == "范围无效，无法用于计算"
-    assert host_heights[0] > 0
-    assert len(set(host_heights)) == 1
-    assert len(set(group_heights)) == 1
+    assert shown == {"full": False, "draft": True, "invalid": True}
+    assert group_heights["full"] < group_heights["draft"] == group_heights["invalid"]
 
     top.checkout_range_for_mode("time")
     if btn is not None and btn.isVisible():

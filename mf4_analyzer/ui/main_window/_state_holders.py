@@ -16,7 +16,7 @@ time-domain plotting, which spec D-E3 puts out of scope for this package.
 from __future__ import annotations
 
 from dataclasses import astuple, dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 from weakref import ref
 
 from ..time_xaxis import EXACT_SOURCE, CustomXAxisSpec
@@ -44,6 +44,13 @@ class CustomXAxisState:
     fid: str | None = None
     ch: str | None = None
     xlabel: str | None = None
+    # The Inspector names the applied axis; every write path ends here.
+    on_change: Callable[[], None] | None = field(default=None, repr=False, compare=False)
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if name == "spec" and getattr(self, "on_change", None) is not None:
+            self.on_change()
 
     def clear(self) -> None:
         """Reset to the default time axis."""

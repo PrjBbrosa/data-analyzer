@@ -316,9 +316,9 @@ def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, m
     win, inspector = shown_inspector
     inspector.set_mode(mode)
     if mode == "time":
-        button = inspector.top.btn_collapser
-        body = inspector.top._collapser_body
-        set_expanded = button.setChecked
+        section = inspector.top.xaxis_section()
+        button, body = section.btn_collapser, section._body
+        set_expanded = section.set_expanded
         controls = {}
     else:
         section = {

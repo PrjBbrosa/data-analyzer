@@ -440,7 +440,6 @@ LOCAL_STYLES = {
         ('_CollapsibleParamSection.__init__', 'self._summary'): 1,
     },
     'ui/inspector_sections/persistent_top.py': {
-        ('PersistentTop.__init__', 'self.btn_collapser'): 1,
         ('PersistentTop.__init__', 'self.btn_range_max'): 1,
     },
     'ui/inspector_sections/presets.py': {

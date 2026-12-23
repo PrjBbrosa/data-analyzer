@@ -129,8 +129,8 @@ Inspector QFrame#timeDomainSettingsCard {
     padding: 0;
 }
 
-/* The two independent time-domain settings cards: ① 横坐标 and
- * ② 时间范围·滤波. Same white-card treatment as the analysis sig-cards. */
+/* The two independent time-domain settings cards: 时间范围与滤波 and the
+ * folded 横坐标. Same white-card treatment as the analysis sig-cards. */
 Inspector QFrame#timeXaxisCard,
 Inspector QFrame#timeRangeFilterCard {
     background-color: {{SURFACE_PANEL_BG}};
@@ -151,7 +151,9 @@ Inspector QLabel#xaxisDropHintText {
     background-color: transparent;
 }
 
-Inspector QWidget#timeXaxisGroup {
+Inspector QWidget#timeXaxisGroup,
+Inspector QWidget#timeRangeGroup,
+Inspector QWidget#timeRangeFields {
     background-color: transparent;
 }
 

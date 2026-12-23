@@ -2,14 +2,14 @@
 from functools import partial
 import math
 
-from PyQt5.QtCore import QSignalBlocker, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QSignalBlocker, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPalette, QValidator
 from PyQt5.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -28,7 +28,7 @@ from .. import hints
 from ..chart_stack.toolbar import DEFAULT_CHART_TICK_DENSITY
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from ..widgets.wrapped_hint import WrappedHintFrame
-from .disclosure_icon import inspector_chevron_icon
+from .collapsible import _CollapsibleParamSection
 from ._helpers import (
     _SHORT_FIELD_MAX_WIDTH,
     _LONG_FIELD_MAX_WIDTH,
@@ -134,22 +134,19 @@ class RangeEditQuery:
 
 
 class PersistentTop(QWidget):
-    """Xaxis / Range sections plus hidden tick-density compatibility state.
+    """Time-range and X-axis cards plus hidden tick-density compatibility state.
 
-    R3 #6: the three sections live inside a collapsible container that
-    defaults to collapsed (single-row affordance reading "▶ 图表设置 (横坐标
-    · 时间范围)"). The collapsed state is persisted via QSettings under
-    ``_SETTINGS_KEY`` so layouts survive between sessions.
+    The X-axis card starts folded on every launch. Its header names the
+    applied X axis, because the controls in the body are a draft until 「应用」.
 
     All public attributes / methods documented on the class remain
-    reachable regardless of collapser state — programmatic getters / setters
-    work even while the body widget is hidden.
+    reachable while the card is folded.
     """
 
-    _SETTINGS_KEY = "inspector/persistent_top/expanded_v2"
     _DROP_HINT_DISMISSED_KEY = (
         "inspector/persistent_top/xaxis_drop_hint_dismissed"
     )
+    _XAXIS_TIME_LABEL = "自动(时间)"
     _XAXIS_CHANNEL_LABEL = "指定通道"
     _XAXIS_BOUND_LABEL = "曲线自带"
 
@@ -167,13 +164,10 @@ class PersistentTop(QWidget):
         "取消勾选、清除待启用草稿，显示当前来源全时段"
     )
     _TIME_RANGE_FULL_TIP = (
-        "全时段使用当前来源的完整数据；这里的起止值仍随当前时域视窗变化，"
-        "切到指定范围时采用。"
+        "全时段使用当前来源的完整数据。切到指定范围时，起止时间取当前时域视窗。"
     )
-    _ANALYSIS_RANGE_FULL_TIP = (
-        "全时段使用当前分析来源的完整数据；起止值来自当前来源的物理时间边界。"
-    )
-    _FFT_PREVIEW_TIP = "起止值显示预览可见时间，计算使用各信号全时段。"
+    _ANALYSIS_RANGE_FULL_TIP = "全时段使用当前分析来源的完整数据。"
+    _FFT_PREVIEW_TIP = "计算使用各信号全时段，不受预览缩放影响。"
     _RANGE_SELECTED_TIP = "使用下方起止时间。"
     _RANGE_STATUS_TEXT = {
         "full": "",
@@ -183,71 +177,25 @@ class PersistentTop(QWidget):
         "unavailable": "当前没有可用时间范围",
         "review": "已启用范围需要复核",
     }
+    # The status line of these kinds is about the start / end values, so they
+    # stay on screen even while 全时段 is selected.
+    _KINDS_ABOUT_VALUES = frozenset({"draft", "invalid", "review"})
     # User-committed start/end only. Programmatic set_range_values / limits /
     # checkout / set_range_from_span must not emit this.
     range_edited = pyqtSignal(float, float)
     # Invalid / incomplete text. No forged (0, 0) / NaN payload.
     range_edit_invalid = pyqtSignal()
+    # 开始/结束 or the status line appeared or disappeared. Not an edit.
+    range_rows_changed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         root = QVBoxLayout(self)
-        # 紧凑化【3】: tightened from 10 → 6 (2026-04-26).
-        root.setSpacing(6)
+        root.setSpacing(8)
         root.setContentsMargins(0, 0, 0, 0)
 
-        # ------- Collapser handle -------
-        # Same stroke chevron as the analysis parameter sections
-        # (谱参数 / 时频参数). Qt's native arrow is a filled triangle that
-        # QMacStyle draws heavy and accent-blue while the button is checked.
-        self.btn_collapser = QToolButton(self)
-        self.btn_collapser.setObjectName("inspectorCollapser")
-        self.btn_collapser.setCheckable(True)
-        self.btn_collapser.setAutoRaise(True)
-        self.btn_collapser.setText("图表设置 (横坐标 · 时间范围)")
-        self.btn_collapser.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.btn_collapser.setArrowType(Qt.NoArrow)
-        self.btn_collapser.setIconSize(QSize(12, 12))
-        self.btn_collapser.setSizePolicy(
-            QSizePolicy.Expanding, QSizePolicy.Fixed,
-        )
-        # Stylistic tweak — left-align the text so the arrow + label hug
-        # the leading edge as a normal collapser would.
-        try:
-            set_themed_style(self.btn_collapser, "QToolButton#inspectorCollapser { "
-                "  text-align: left; padding: 4px 6px; font-weight: 600; "
-                f"  color: {{{{SURFACE_BODY_TEXT}}}}; "
-                "  border: none; background: transparent; "
-                "}"
-                "QToolButton#inspectorCollapser:hover { background: "
-                f"{{{{SURFACE_SUBTLE_BG}}}}; }}"
-                "QToolButton#inspectorCollapser:checked,"
-                "QToolButton#inspectorCollapser:pressed { color: "
-                f"{{{{SURFACE_BODY_TEXT}}}}; }}")
-        except Exception:  # pragma: no cover — defensive on Qt style failures
-            pass
-        root.addWidget(self.btn_collapser)
-
-        # ------- Collapser body (the two cards live here) -------
-        # 2026-06-22 卡片重组: the persistent-top body now hosts TWO independent
-        # white cards inside the collapser, replacing the previous single
-        # body that stacked both groups in one card:
-        #   ① _xaxis_card    — 横坐标 group + 「应用」 (semantics unchanged)
-        #   ② _range_card    — 时间范围 group; the host Inspector adds the
-        #                       FilterPanel here, below the range group, and the
-        #                       contextual 「绘图」 button submits both.
-        # The collapser still toggles both cards together. Card surfaces reuse
-        # the existing white-card QSS (objectName-keyed) so neither shows a
-        # default gray QFrame fill.
-        self._collapser_body = QFrame(self)
-        body_lay = QVBoxLayout(self._collapser_body)
-        self._body_lay = body_lay
-        body_lay.setContentsMargins(0, 0, 0, 0)
-        body_lay.setSpacing(6)
-        root.addWidget(self._collapser_body)
-
         def _make_card(object_name):
-            card = QFrame(self._collapser_body)
+            card = QFrame(self)
             card.setObjectName(object_name)
             card.setAttribute(Qt.WA_StyledBackground, True)
             card_lay = QVBoxLayout(card)
@@ -257,61 +205,28 @@ class PersistentTop(QWidget):
             card_lay.setSpacing(6)
             return card, card_lay
 
-        # ------- Card ①: Xaxis -------
-        self._xaxis_card, xaxis_card_lay = _make_card("timeXaxisCard")
-        g = QWidget()
-        g.setObjectName("timeXaxisGroup")
-        self._xaxis_group = g
-        fl = QFormLayout(g)
-        _configure_form(fl)
-        self._xaxis_form = fl
-        self.btn_xaxis_drop_hint_restore = QToolButton(g)
-        self.btn_xaxis_drop_hint_restore.setObjectName("xaxisDropHintRestore")
-        self.btn_xaxis_drop_hint_restore.setProperty("role", "quiet")
-        self.btn_xaxis_drop_hint_restore.setText("拖放提示")
-        self.btn_xaxis_drop_hint_restore.setAccessibleName("显示横坐标拖放提示")
-        self.btn_xaxis_drop_hint_restore.setCursor(Qt.PointingHandCursor)
-        self.btn_xaxis_drop_hint_restore.setFocusPolicy(Qt.StrongFocus)
-        fl.addRow(_make_group_header("横坐标", self.btn_xaxis_drop_hint_restore))
-        self._xlabel_auto_from_channel = False
-        self._curve_bound_xaxis_summary = ""
-        self.combo_xaxis = QComboBox()
-        self.combo_xaxis.addItems([
-            '自动(时间)', self._XAXIS_CHANNEL_LABEL,
-        ])
-        self.choice_xaxis = SegmentedChoice()
-        self.choice_xaxis.bind(self.combo_xaxis)
-        self.choice_xaxis.set_motion_policy(POLICY_LIGHT)
-        self._xaxis_source_label = QLabel("来源:")
-        fl.addRow(self._xaxis_source_label, _fit_field(self.choice_xaxis))
-        self._combo_xaxis_ch = SearchableComboBox()
-        self._combo_xaxis_ch.setEnabled(False)
-        fl.addRow("通道:", _fit_field(self._combo_xaxis_ch))
-        self.edit_xlabel = QWidget()
-        from PyQt5.QtWidgets import QLineEdit
-        self.edit_xlabel = QLineEdit()
-        self.edit_xlabel.setPlaceholderText("Time (s)")
-        fl.addRow("标签:", _fit_field(self.edit_xlabel))
-        self.btn_apply_xaxis = QPushButton("应用")
-        # Same quiet wash as 「在时域查看」: applying an axis label is not a
-        # primary compute action, so it does not take the solid accent fill.
-        self.btn_apply_xaxis.setProperty("role", "secondary")
-        fl.addRow(self.btn_apply_xaxis)
-        self._xaxis_drop_hint = self._build_xaxis_drop_hint()
-        fl.addRow(self._xaxis_drop_hint)
-        xaxis_card_lay.addWidget(g)
-        body_lay.addWidget(self._xaxis_card)
-
-        # ------- Card ②: Range (+ FilterPanel, mounted by Inspector) -------
+        # ------- Range (+ FilterPanel, mounted by Inspector) -------
         self._range_card, range_card_lay = _make_card("timeRangeFilterCard")
         self._range_card_lay = range_card_lay
-        # ------- Range group -------
-        g = QGroupBox("时间范围")
+        range_card_lay.addWidget(_make_group_header("时间范围与滤波"))
+        # ------- Range rows, shared by all five pages -------
+        g = QWidget()
+        g.setObjectName("timeRangeGroup")
         self._range_group = g
         g.setToolTip("限制参与绘图、统计、单次分析和导出的时间窗口（单位：秒）。")
-        fl = QFormLayout(g)
-        _configure_form(fl)
-        self._range_form = fl
+        # A hidden QFormLayout row still costs its spacing, so each optional
+        # row is a separate widget of this box.
+        range_lay = QVBoxLayout(g)
+        range_lay.setContentsMargins(0, 0, 0, 0)
+        range_lay.setSpacing(4)
+        mode_form = QFormLayout()
+        _configure_form(mode_form)
+        range_lay.addLayout(mode_form)
+        self._range_fields = QWidget(g)
+        self._range_fields.setObjectName("timeRangeFields")
+        self._range_form = QFormLayout(self._range_fields)
+        _configure_form(self._range_form)
+        range_lay.addWidget(self._range_fields)
         # Hidden boolean compatibility owner. Visible chrome is SegmentedChoice
         # bound to combo_range; range_enabled() still reads this checkbox.
         self.chk_range = QCheckBox("使用选定时间范围", self)
@@ -340,22 +255,12 @@ class PersistentTop(QWidget):
         self.choice_range = SegmentedChoice()
         self.choice_range.bind(self.combo_range)
         self.choice_range.set_motion_policy(POLICY_LIGHT)
-        # Host row: visible 全时段 | 指定范围. Hidden chk_range / 全部 stay
-        # parented on PersistentTop so they occupy no layout space.
-        self._chk_range_host = QWidget()
+        # Hidden chk_range / 全部 stay parented on PersistentTop so they
+        # occupy no layout space.
+        self._chk_range_host = _fit_field(self.choice_range)
         self._chk_range_host.setObjectName("timeRangeToggleRow")
-        self._chk_range_host.setAutoFillBackground(False)
-        self._chk_range_host.setAttribute(Qt.WA_StyledBackground, False)
-        _chk_host_lay = QHBoxLayout(self._chk_range_host)
-        _chk_host_lay.setContentsMargins(0, 0, 0, 0)
-        _chk_host_lay.setSpacing(0)
-        _chk_host_lay.addWidget(
-            _fit_field(self.choice_range, align_right=False), 1,
-        )
-        # Use the regular field column, rather than a spanning row, so the
-        # dual-choice track begins on the same x-coordinate as the start/end
-        # editors in every mode that reparents this shared range group.
-        fl.addRow("", self._chk_range_host)
+        self._range_label = QLabel("时间范围:")
+        mode_form.addRow(self._range_label, self._chk_range_host)
         # 紧凑化【1】: 开始 / 结束 share one form row.
         self.spin_start = _no_buttons(_TimeEndpointSpin())
         self.spin_start.setObjectName("timeRangeStart")
@@ -371,14 +276,16 @@ class PersistentTop(QWidget):
         self.spin_end.setRange(0, 1e9)
         self.spin_end.setToolTip("时间范围终点，单位为秒。")
         self._range_row_host = _pair_field(
-            self.spin_start, "– 结束", self.spin_end,
+            self.spin_start, "–", self.spin_end,
         )
         # Long fractional bounds inflate QDoubleSpinBox.minimumSizeHint().
         # Share the remaining column equally without displacing the start label.
         for spin in (self.spin_start, self.spin_end):
             spin.setLineEdit(_TimeEndpointEdit(spin))
             spin.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        fl.addRow("开始:", self._range_row_host)
+        self._range_start_label = QLabel("起止时间:")
+        self._range_form.addRow(
+            self._range_start_label, _fit_field(self._range_row_host))
         self._range_status_host = QWidget()
         self._range_status_host.setAutoFillBackground(False)
         self._range_status_host.setAttribute(Qt.WA_StyledBackground, False)
@@ -400,9 +307,62 @@ class PersistentTop(QWidget):
             QSizePolicy.Expanding, QSizePolicy.Fixed,
         )
         _status_lay.addWidget(self.lbl_range_status)
-        fl.addRow(self._range_status_host)
+        self._range_status_host.hide()
+        range_lay.addWidget(self._range_status_host)
         range_card_lay.addWidget(g)
-        body_lay.addWidget(self._range_card)
+        root.addWidget(self._range_card)
+
+        # ------- Xaxis -------
+        self._xaxis_card, xaxis_card_lay = _make_card("timeXaxisCard")
+        self._xaxis_section = _CollapsibleParamSection(
+            "横坐标", page_mode="time", parent=self._xaxis_card,
+        )
+        g = QWidget()
+        g.setObjectName("timeXaxisGroup")
+        xaxis_lay = QVBoxLayout(g)
+        xaxis_lay.setContentsMargins(0, 0, 0, 0)
+        xaxis_lay.setSpacing(4)
+        fl = QFormLayout()
+        _configure_form(fl)
+        self._xaxis_form = fl
+        xaxis_lay.addLayout(fl)
+        self._xlabel_auto_from_channel = False
+        self._curve_bound_xaxis_summary = ""
+        self._applied_xaxis_channel = ""
+        self.combo_xaxis = QComboBox()
+        self.combo_xaxis.addItems([
+            self._XAXIS_TIME_LABEL, self._XAXIS_CHANNEL_LABEL,
+        ])
+        self.choice_xaxis = SegmentedChoice()
+        self.choice_xaxis.bind(self.combo_xaxis)
+        self.choice_xaxis.set_motion_policy(POLICY_LIGHT)
+        self._xaxis_source_label = QLabel("来源:")
+        fl.addRow(self._xaxis_source_label, _fit_field(self.choice_xaxis))
+        self._combo_xaxis_ch = SearchableComboBox()
+        self._combo_xaxis_ch.setEnabled(False)
+        fl.addRow("通道:", _fit_field(self._combo_xaxis_ch))
+        self.edit_xlabel = QLineEdit()
+        self.edit_xlabel.setPlaceholderText("Time (s)")
+        fl.addRow("标签:", _fit_field(self.edit_xlabel))
+        self.btn_apply_xaxis = QPushButton("应用")
+        # Same quiet wash as 「在时域查看」: applying an axis label is not a
+        # primary compute action, so it does not take the solid accent fill.
+        self.btn_apply_xaxis.setProperty("role", "secondary")
+        fl.addRow(self.btn_apply_xaxis)
+        self._xaxis_drop_hint = self._build_xaxis_drop_hint()
+        xaxis_lay.addWidget(self._xaxis_drop_hint)
+        self.btn_xaxis_drop_hint_restore = QToolButton(g)
+        self.btn_xaxis_drop_hint_restore.setObjectName("xaxisDropHintRestore")
+        self.btn_xaxis_drop_hint_restore.setProperty("role", "quiet")
+        self.btn_xaxis_drop_hint_restore.setText("拖放提示")
+        self.btn_xaxis_drop_hint_restore.setAccessibleName("显示横坐标拖放提示")
+        self.btn_xaxis_drop_hint_restore.setCursor(Qt.PointingHandCursor)
+        self.btn_xaxis_drop_hint_restore.setFocusPolicy(Qt.StrongFocus)
+        xaxis_lay.addWidget(self.btn_xaxis_drop_hint_restore, 0, Qt.AlignRight)
+        self._xaxis_section.set_body(g)
+        self._refresh_xaxis_summary()
+        xaxis_card_lay.addWidget(self._xaxis_section)
+        root.addWidget(self._xaxis_card)
 
         # ------- Tick density compatibility state -------
         # The visible control moved to the chart toolbar popout. Keep these
@@ -444,22 +404,10 @@ class PersistentTop(QWidget):
         self._range_last_query = None
 
         self._wire()
-        self._xaxis_section_visible = True
-        # Restore persisted collapser state (defaults to expanded).
-        try:
-            persisted = _preset_settings().value(self._SETTINGS_KEY, True)
-            # QSettings can return strings on some platforms.
-            if isinstance(persisted, str):
-                persisted = persisted.lower() in ("true", "1", "yes")
-            initial_expanded = bool(persisted)
-        except Exception:  # pragma: no cover
-            initial_expanded = True
-        self.btn_collapser.setChecked(initial_expanded)
-        self._sync_collapser(initial_expanded)
         # 紧凑化【2】: apply initial conditional visibility once everything
         # is wired (so a programmatic reset before show() also lands).
         self._update_xaxis_channel_row_visible(self.combo_xaxis.currentIndex())
-        self._update_range_rows_visible()
+        self._project_range_mode_from_checkbox()
         self._sync_range_mode_chrome()
         self._remember_committed_range()
         dismissed = _settings_bool(
@@ -494,7 +442,7 @@ class PersistentTop(QWidget):
         self.combo_xaxis.currentIndexChanged.connect(
             self._update_xaxis_channel_row_visible
         )
-        self.chk_range.toggled.connect(self._update_range_rows_visible)
+        self.chk_range.toggled.connect(self._on_range_toggled)
         self.combo_range.currentIndexChanged.connect(
             self._on_range_mode_combo_changed
         )
@@ -535,9 +483,6 @@ class PersistentTop(QWidget):
         self.edit_xlabel.textEdited.connect(
             lambda _text: setattr(self, '_xlabel_auto_from_channel', False)
         )
-        # R3 #6: collapser toggle reveals/hides the inner three groups
-        # and persists the choice via QSettings.
-        self.btn_collapser.toggled.connect(self._sync_collapser)
 
     def _build_xaxis_drop_hint(self):
         """Dismissible tip under 「应用」: drag a channel onto the X band."""
@@ -579,46 +524,38 @@ class PersistentTop(QWidget):
 
     def _set_xaxis_drop_hint_visible(self, visible):
         self.btn_xaxis_drop_hint_restore.setVisible(not visible)
-        _set_form_row_visible(
-            self._xaxis_form, self._xaxis_drop_hint, bool(visible),
-        )
+        self._xaxis_drop_hint.setVisible(bool(visible))
 
-    def _sync_collapser(self, expanded):
-        """Apply the collapser state to the body widget and arrow icon,
-        then persist the choice. Safe to call before show().
-        """
-        expanded = bool(expanded)
-        self._collapser_body.setVisible(expanded)
-        self.btn_collapser.setArrowType(Qt.NoArrow)
-        self.btn_collapser.setIcon(
-            inspector_chevron_icon(
-                self.btn_collapser, 90.0 if expanded else 0.0,
-            )
-        )
-        try:
-            _preset_settings().setValue(self._SETTINGS_KEY, expanded)
-        except Exception:  # pragma: no cover
-            pass
+    def xaxis_section(self):
+        return self._xaxis_section
 
-    def set_xaxis_section_visible(self, visible):
-        """Show/hide the global custom-X controls for modes that use them."""
-        self._xaxis_section_visible = bool(visible)
-        self._xaxis_group.setVisible(self._xaxis_section_visible)
-        text = (
-            "图表设置 (横坐标 · 时间范围)"
-            if self._xaxis_section_visible
-            else "图表设置 (时间范围)"
+    def set_applied_xaxis(self, channel):
+        """Name the X axis in use: a channel, or the time axis when empty."""
+        self._applied_xaxis_channel = str(channel or "")
+        self._refresh_xaxis_summary()
+
+    def _refresh_xaxis_summary(self):
+        self._xaxis_section.set_summary(
+            self._XAXIS_BOUND_LABEL if self._curve_bound_xaxis_summary
+            else self._applied_xaxis_channel or self._XAXIS_TIME_LABEL
         )
-        self.btn_collapser.setText(text)
 
     def range_group(self):
         return self._range_group
 
     def range_group_layout(self):
-        # 2026-06-22 卡片重组: the range group's home in time mode is now the
-        # 时间范围·滤波 card's layout (was self._body_lay). The contextual modes
-        # still reparent the group out via inspector._place_range_group_for_mode.
         return self._range_card_lay
+
+    def range_labels(self):
+        return self._range_label, self._range_start_label
+
+    def set_range_field_inset(self, inset):
+        """``_fit_field`` rows start a hair right of a plain layout's field."""
+        for field in (self.choice_range, self._range_row_host):
+            field.parentWidget().layout().setStretch(0, int(bool(inset)))
+
+    def range_tab_stops(self):
+        return (*self.choice_range.buttons(), self.spin_start, self.spin_end)
 
     def xaxis_card(self):
         return self._xaxis_card
@@ -630,7 +567,7 @@ class PersistentTop(QWidget):
         return self._range_card_lay
 
     def set_range_group_embedded(self, embedded):
-        self._range_group.setTitle("分析时间" if embedded else "时间范围")
+        self._range_label.setText("分析时间:" if embedded else "时间范围:")
         self._sync_range_mode_chrome()
 
     def _sync_range_mode_chrome(self):
@@ -646,17 +583,14 @@ class PersistentTop(QWidget):
         self.combo_range.setItemData(0, full_tip, Qt.ToolTipRole)
         self.combo_range.setItemData(1, self._RANGE_SELECTED_TIP, Qt.ToolTipRole)
         self.choice_range.refresh_from_bound_combo()
-        _set_form_row_visible(
-            self._range_form, self._range_status_host, analysis,
-        )
 
     def set_range_intent_status(
         self, kind, *, needs_review=False, errors=(), notes=(),
     ):
-        """Project reserved-height status from a TimeRangeIntent.
+        """Project the status line from a TimeRangeIntent.
 
         Window projection (``_project_top_from_time_range_intent``) is the
-        only production caller. Switching kinds must not change row height.
+        only production caller. The line takes no space without text.
         Mixin supplies kind / review / errors / notes; this widget only
         maps them to user-visible copy.
         """
@@ -688,6 +622,7 @@ class PersistentTop(QWidget):
             if item not in tip_parts:
                 tip_parts.append(str(item))
         self.lbl_range_status.setToolTip("\n".join(tip_parts))
+        self._sync_range_rows()
 
     def range_intent_status_text(self):
         return self.lbl_range_status.text()
@@ -723,9 +658,47 @@ class PersistentTop(QWidget):
             return
         self._project_range_mode_from_checkbox()
 
-    def _update_range_rows_visible(self):
-        _set_form_row_visible(self._range_form, self._range_row_host, True)
+    def _on_range_toggled(self, enabled):
+        if not enabled:
+            self._settle_edit_before_full()
         self._project_range_mode_from_checkbox()
+
+    def _settle_edit_before_full(self):
+        """Leave no unfinished text behind in the editors about to be hidden.
+
+        A complete edit becomes the stored value, anything else falls back to
+        the last one. No signal: the switch to 全时段 is the user's edit here,
+        and reporting the text would arm or reject a range on the way.
+        """
+        self.flush_pending_range_edit(emit=False)
+        if self._range_start_raw is not None or self._range_end_raw is not None:
+            self.set_range_values(*self._range_committed)
+
+    def _sync_range_rows(self):
+        """Show 开始/结束 and the status line only while they say something."""
+        fields = (self.range_enabled()
+                  or self._range_intent_kind in self._KINDS_ABOUT_VALUES)
+        status = self._range_mode != "time" and bool(self.lbl_range_status.text())
+        if (self._range_fields.isHidden() != fields
+                and self._range_status_host.isHidden() != status):
+            return
+        if not fields:
+            self._take_focus_from_range_fields()
+        self._range_fields.setVisible(fields)
+        self._range_status_host.setVisible(status)
+        self.range_rows_changed.emit()
+
+    def _take_focus_from_range_fields(self):
+        focus = QApplication.focusWidget()
+        if focus is None or not self._range_fields.isAncestorOf(focus):
+            return
+        # Losing the focus finishes an edit. Hiding the row must not commit
+        # one: by now the text may belong to another View or page.
+        silent, self._range_silent = self._range_silent, True
+        try:
+            self.choice_range.buttons()[self.choice_range.currentIndex()].setFocus()
+        finally:
+            self._range_silent = silent
 
     def _project_range_mode_from_checkbox(self):
         """Project combo index and spin readonly from chk_range truth."""
@@ -740,6 +713,7 @@ class PersistentTop(QWidget):
             self.combo_range.blockSignals(old)
         self.choice_range.sync_from_bound_combo()
         self._apply_range_fields_readonly(readonly=not enabled)
+        self._sync_range_rows()
 
     def _apply_range_fields_readonly(self, *, readonly):
         readonly = bool(readonly)
@@ -779,6 +753,7 @@ class PersistentTop(QWidget):
         text = str(summary or "").strip()
         bound = bool(text)
         self._curve_bound_xaxis_summary = text
+        self._refresh_xaxis_summary()
         tip = hints.XAXIS_CURVE_BOUND_HINT if bound else ""
         old_mode = self.combo_xaxis.blockSignals(True)
         try:
@@ -1183,6 +1158,8 @@ class PersistentTop(QWidget):
         # displayed previous checkbox value.
         self.show_fft_preview_span(None)
         self._range_intent_kind = None
+        self.lbl_range_status.clear()
+        self.lbl_range_status.setToolTip("")
         self._range_checked_by_mode[self._range_mode] = self.chk_range.isChecked()
         target = bool(self._range_checked_by_mode.get(mode, False))
         self._range_mode = mode

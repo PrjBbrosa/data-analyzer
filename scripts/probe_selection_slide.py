@@ -1424,6 +1424,7 @@ def build_b4(app, policy: str, *, logic_only: bool) -> SceneHost:
     from mf4_analyzer.ui.inspector_sections.persistent_top import PersistentTop
 
     panel = PersistentTop()
+    panel.xaxis_section().set_expanded(True)
     return _build_binary_choice_scene(
         app, policy, logic_only=logic_only, scene_id="B4",
         panel=panel, choice=panel.choice_xaxis, labels=("time", "channel"),

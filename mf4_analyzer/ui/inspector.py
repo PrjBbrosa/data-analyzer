@@ -13,6 +13,7 @@ from functools import partial
 from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -276,15 +277,14 @@ class Inspector(QWidget):
         time_card_lay.setSpacing(0)
         self.top = PersistentTop(self._time_domain_card)
         time_card_lay.addWidget(self.top)
-        # 2026-06-22 卡片重组 (Task 4): the persistent top now exposes TWO
-        # independent white cards — ① 横坐标 (xaxis + 「应用」) and ② 时间范围·滤波.
-        # Expose them on the Inspector for structural assertions and downstream
-        # use. The FilterPanel is mounted INSIDE card ②, below the time-range
-        # group; the pinned 「绘图」 button submits both. `filter_changed` is
-        # intentionally NOT wired to a replot — the filter is read on the next
-        # 「绘图」 submit (avoids recompute on every keystroke). Filtering is
-        # opt-in via the panel's 「滤波」 checkbox (default OFF), placed as the
-        # filter section title row.
+        # The persistent top holds two cards: 时间范围与滤波, then the folded
+        # 横坐标. Expose them on the Inspector for structural assertions and
+        # downstream use. The FilterPanel is mounted in the first card, below
+        # the time-range group; the pinned 「绘图」 button submits both.
+        # `filter_changed` is intentionally NOT wired to a replot — the filter
+        # is read on the next 「绘图」 submit (avoids recompute on every
+        # keystroke). Filtering is opt-in via the panel's 「滤波」 checkbox
+        # (default OFF), placed as the filter section title row.
         self._xaxis_card = self.top.xaxis_card()
         self._range_filter_card = self.top.range_card()
         self.filter_panel = FilterPanel(self._range_filter_card)
@@ -357,8 +357,9 @@ class Inspector(QWidget):
 
     def _wire(self):
         # Settle before Qt paints the new body inside the old page height.
-        # PersistentTop already applies its visibility in the first slot.
-        self.top.btn_collapser.toggled.connect(self._settle_page)
+        self.top.range_rows_changed.connect(self._settle_page)
+        self.top.xaxis_section().presentation_settled.connect(
+            partial(self._show_settled_fold, self.top.xaxis_section()))
         for section in (self.fft_ctx._fft_section, self.fft_time_ctx._tf_section,
                         self.order_ctx._order_section, self.frf_ctx._params_section):
             section.presentation_settled.connect(partial(self._show_settled_fold, section))
@@ -366,6 +367,7 @@ class Inspector(QWidget):
             ctx.btn_facts.toggled.connect(self._show_opened_facts)
             ctx.btn_view_alerts.clicked.connect(self._reveal_facts)
         self.filter_panel.settings_shown_changed.connect(self._settle_page)
+        self.filter_panel.enable_clicked.connect(self._show_opened_filter)
         self.top.xaxis_apply_requested.connect(self.xaxis_apply_requested)
         self.top.xaxis_drop_hint_dismissed.connect(self.xaxis_drop_hint_dismissed)
         self.top.tick_density_changed.connect(self.tick_density_changed)
@@ -460,6 +462,10 @@ class Inspector(QWidget):
         if section.is_expanded():
             self._reveal(section)
 
+    def _show_opened_filter(self, opened):
+        if opened:
+            self._reveal(self.filter_panel)
+
     def _show_opened_facts(self, opened):
         self._settle_page()
         if opened:
@@ -501,13 +507,12 @@ class Inspector(QWidget):
         if mode == 'time':
             target_layout = self.top.range_group_layout()
             self.top.set_range_group_embedded(False)
-            self.top.set_xaxis_section_visible(True)
             self.top.setVisible(True)
-            # The range card hosts [range_group, filter_panel]; re-insert the
-            # group ABOVE the filter panel (addWidget would append it below).
-            target_layout.insertWidget(0, group)
+            # addWidget would append the group below the filter panel.
+            target_layout.insertWidget(target_layout.indexOf(self.filter_panel), group)
             group.setVisible(True)
             self._range_group_owner_layout = target_layout
+            self._fit_range_group(mode)
             return
         target_layout = self._analysis_context(mode).time_range_layout()
         self.top.set_range_group_embedded(True)
@@ -515,6 +520,52 @@ class Inspector(QWidget):
         target_layout.addWidget(group)
         self._range_group_owner_layout = target_layout
         group.setVisible(True)
+        self._fit_range_group(mode)
+
+    def _fit_range_group(self, mode):
+        """Line the shared rows up with the card they were just moved into.
+
+        Each page has its own label column, and moving a widget inside one
+        window leaves its place in the Tab chain behind.
+        """
+        top, stops = self.top, self.top.range_tab_stops()
+        top.set_range_field_inset(mode != 'frf')
+        own, column = top.range_labels(), 0
+        if mode == 'time':
+            card = self._time_domain_card
+            stops += self.filter_panel.tab_stops()
+            before = self._help_link
+        else:
+            card = top.range_group().parentWidget()
+            ctx = self._analysis_context(mode)
+            before = {'frf': 'btn_swap', 'order': 'spin_rf'}.get(mode, 'spin_fs')
+            before = getattr(ctx, before)
+        if mode == 'frf':
+            # Not a form row: a dot and a role label lead the field.
+            row = ctx.combo_input.parentWidget().layout()
+            for index in range(row.indexOf(ctx.combo_input)):
+                row.itemAt(index).widget().ensurePolished()
+                column += row.itemAt(index).sizeHint().width() + row.spacing()
+            column -= row.spacing()
+        cells = [form.itemAt(row, QFormLayout.LabelRole)
+                 for form in card.findChildren(QFormLayout)
+                 for row in range(form.rowCount())]
+        others = [cell.widget() for cell in cells
+                  if cell is not None and cell.widget() not in own]
+        for label in others:
+            label.ensurePolished()
+            column = max(column, label.sizeHint().width(), label.minimumWidth())
+        for label in own:
+            # Not sizeHint: QLabel keeps the width of the last page in it, so
+            # a mere minimum would not let the column shrink again either.
+            column = max(column, label.fontMetrics().horizontalAdvance(label.text()))
+        for label in own:
+            label.setFixedWidth(column)
+        for label in others:
+            label.setMinimumWidth(column)
+        for stop in stops:
+            QWidget.setTabOrder(before, stop)
+            before = stop
 
     def _analysis_context(self, mode):
         return {
