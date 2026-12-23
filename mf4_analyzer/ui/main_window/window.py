@@ -1575,6 +1575,11 @@ class MainWindow(
             self._analysis_ctx(section).spin_db_ref.valueChanged.connect(
                 partial(self._on_db_reference_value_edited, section)
             )
+            # ``valueChanged`` still sees Auto. The first edit turns the
+            # control Manual afterwards, and the View must keep that too.
+            self._analysis_ctx(section).db_reference_control.mode_committed.connect(
+                partial(self._on_db_reference_mode_edited, section)
+            )
         # dB-reference-defaults Task 5: every section's manage button opens
         # the ONE shared DbReferenceDefaultsDialog editing the ONE global
         # catalog service (spec §11.1); each lambda only carries which
@@ -3350,6 +3355,9 @@ class MainWindow(
         if fid not in self.files:
             return
         self._on_picked_signal_rate('fft_time', data)
+
+    def _on_db_reference_mode_edited(self, section, _mode=None):
+        self._sync_active_analysis_params(section)
 
     def _on_db_reference_value_edited(self, section, _value=None):
         """Repaint a reference edit from cache without submitting analysis.
