@@ -829,13 +829,19 @@ def test_low_memory_state_does_not_switch_between_its_two_limits(monkeypatch):
     assert reader.memory_is_low() is False
 
 
-def test_low_memory_reads_and_leaves_without_a_replacement(
+def test_low_memory_reader_serves_files_that_follow_at_once_and_then_leaves(
     tmp_path, monkeypatch, launches, make_reader,
 ):
     reader = make_reader()
     _ready(reader)
     _available(monkeypatch, 922)
-    assert _values(_read(reader, _csv(tmp_path))) == [1, 2, 3]
+    # Five files dropped together must not cost four cold starts.
+    monkeypatch.setattr(resident_reader, "LOW_MEMORY_LINGER_SECONDS", 60.0)
+    for _ in range(5):
+        assert _values(_read(reader, _csv(tmp_path))) == [1, 2, 3]
+    assert _names(launches) == ["warmup.json"] and reader.alive
+
+    monkeypatch.setattr(resident_reader, "LOW_MEMORY_LINGER_SECONDS", .1)
     reader._thread.join(timeout=20)
     assert not reader.running and not reader.alive
     assert _names(launches) == ["warmup.json"]

@@ -32,12 +32,15 @@ IDLE_READER_CLAIM_WAIT_SECONDS = 5.0
 MAX_REQUESTS = 200
 # Measured against the reader with its libraries loaded, not against launch.
 MAX_MEMORY_GROWTH_BYTES = 128 * 1024**2
-# Below the first value the reader goes after each file and does not idle for
-# long; it stays again from the second one on. The gap keeps the memory that the
-# reader itself takes and gives back from switching the two all the time.
+# Below the first value the reader does not idle for long; it stays again from
+# the second one on. The gap keeps the memory that the reader itself takes and
+# gives back from switching the two all the time.
 LOW_MEMORY_BYTES = 1024**3
 ENOUGH_MEMORY_BYTES = 1280 * 1024**2
 LOW_MEMORY_IDLE_SECONDS = 30.0
+# After a file it goes sooner, but not at once: a new process for each of several
+# files opened together takes as much memory and far more time.
+LOW_MEMORY_LINGER_SECONDS = 3.0
 # An idle reader that dies this soon after it became ready, twice in a row, is
 # not replaced again until the next open.
 QUICK_EXIT_SECONDS = 10.0
@@ -288,7 +291,6 @@ class ResidentReader:
         except OSError as exc:
             # The whole private directory goes with the process.
             logger.warning("Cannot remove import request directory %s: %s", lease.root, exc)
-        low = self.memory_is_low()
         with self._changed:
             process.lease = None
             process.baseline = baseline
@@ -299,8 +301,6 @@ class ResidentReader:
                     self._note_exit(process)
                 elif process.claimed >= MAX_REQUESTS:
                     self._retire(process, "request_limit")
-                elif low:
-                    self._retire(process, "low_memory", replace=False)
                 else:
                     process.settling = True
             self._changed.notify_all()
@@ -466,7 +466,8 @@ class ResidentReader:
                 self._settle(process)
                 continue
             idle = time.monotonic() - process.idle_since
-            low = idle >= LOW_MEMORY_IDLE_SECONDS and self.memory_is_low()
+            allowed = LOW_MEMORY_LINGER_SECONDS if process.claimed else LOW_MEMORY_IDLE_SECONDS
+            low = idle >= allowed and self.memory_is_low()
             missing = not process.root.is_dir()
             if not reported and not missing:
                 facts = loaded.read(process.root / "loaded.json", 65536)
