@@ -9,6 +9,8 @@ import pytest
 from PyQt5.QtCore import QThread, QTimer
 from PyQt5.QtWidgets import QWidget
 
+from mf4_analyzer.io import resident_reader
+from mf4_analyzer.io.resident_reader import ResidentReader
 from mf4_analyzer.ui.main_window.import_coordinator import ImportCall, ImportCoordinator
 
 
@@ -25,8 +27,8 @@ def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot
         def __init__(self):
             self.discarded = 0
 
-        def accepts(self, method):
-            return method == "load_csv"
+        def start(self):
+            raise AssertionError("a host that is not shown must not prepare a reader")
 
         def discard(self):
             self.discarded += 1
@@ -1683,8 +1685,7 @@ def _real_idle_reader_window(qtbot, monkeypatch):
     monkeypatch.setattr(window, '_show_async_import_error', errors.append)
     monkeypatch.setattr(window, 'toast', lambda *a, **k: None)
     imports = window._imports
-    prewarm = imports._prewarm = process.MdfImportPrewarm()
-    imports._prewarm_mdf = False
+    prewarm = imports._prewarm = ResidentReader()
     window.show()
     return window, prewarm, launches, errors
 
@@ -1763,9 +1764,9 @@ def test_hiding_after_claim_lets_the_claimed_import_finish(qtbot, monkeypatch, _
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     assert not errors
     assert len(window.files) == 1
-    assert len(launches) == 1, "the claimed idle child parsed the file"
+    assert len(launches) == 1, "the claimed reader parsed the file"
+    qtbot.waitUntil(lambda: not prewarm.running, timeout=10000)
     _assert_reaped(launches[0])
-    assert not prewarm.running
 
 
 def test_showing_again_prepares_one_new_idle_reader(qtbot, monkeypatch, _close_prewarm):
@@ -1991,17 +1992,17 @@ def test_uncalibrated_format_gets_advice_that_matches_its_buttons(
 
 
 class _RecordingReader:
-    """Coordinator-side stand-in for ``MdfImportPrewarm``; records lifecycle calls."""
+    """Coordinator-side stand-in for ``ResidentReader``; records lifecycle calls."""
 
     def __init__(self):
         self.events = []
-        self.running = False
+        self.running = self.alive = False
 
     def start(self, **options):
         self.events.append(("start", options))
 
-    def accepts(self, method):
-        return False
+    def release(self):
+        self.events.append(("release",))
 
     def discard(self):
         self.events.append(("discard",))
@@ -2176,8 +2177,8 @@ def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _clos
     _close_prewarm(prewarm)
     prewarm.close()  # the generic idle reader stays out of this open
     imports._prewarm_timer.stop()
-    decode = imports._can_decode_prewarm = process.MdfImportPrewarm(
-        claim_wait_seconds=process.IDLE_READER_CLAIM_WAIT_SECONDS)
+    decode = imports._can_decode_prewarm = ResidentReader(
+        claim_wait_seconds=resident_reader.IDLE_READER_CLAIM_WAIT_SECONDS)
     _close_prewarm(decode)
     names = []
     observed = process._launch_worker
@@ -2215,7 +2216,7 @@ def _claim_during_preparation(qtbot, monkeypatch, own, *, stalled=False):
 
     # Keep the shipped wiring but not its ceiling: a loaded machine may need
     # more than 5 s, and that must not turn these into timing tests.
-    monkeypatch.setattr(process, "IDLE_READER_CLAIM_WAIT_SECONDS", 60.0)
+    monkeypatch.setattr(resident_reader, "IDLE_READER_CLAIM_WAIT_SECONDS", 60.0)
     window, _unused, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
     imports = window._imports
     imports._prewarm_timer.stop()
@@ -2277,14 +2278,13 @@ def test_open_during_preparation_is_parsed_by_the_preparing_reader(
 
     window._load_one(str(path))
     qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
-    qtbot.waitUntil(lambda: not imports._prewarm.running, timeout=10000)
 
     assert not errors
     assert methods == [method]
     fd = next(iter(window.files.values()))
     assert fd.data["sig"].tolist() == [1, 2, 3, 4]
     assert names == ["warmup.json"], "the preparing reader was dropped for a cold child"
-    _assert_reaped(launches[0])
+    assert launches[0][1].poll() is None, "the reader stays for the next file"
     # The wait belongs to the import worker thread, never to the GUI thread.
     assert len(claims) == 1 and claims[0] is not window.thread()
 
@@ -2326,30 +2326,94 @@ def test_waiting_for_a_preparing_reader_ends_at_once_when_it_is_released(
         _assert_reaped(launched)
 
 
-def test_recent_ordinary_format_selects_the_next_prewarm_family(qtbot, tmp_path):
+def test_files_opened_one_after_another_share_one_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    """Every ordinary format goes to the process that read the previous file."""
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    _close_prewarm(prewarm)
+    monkeypatch.setattr(resident_reader, "memory_is_low", lambda: False)
+    prewarm._claim_wait = 60.0
+    for number in range(1, 4):
+        path = tmp_path / f"file{number}.csv"
+        path.write_text(f"Time,sig\n0,{number}\n.1,2\n.2,3\n")
+        window._load_one(str(path))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+    assert not errors
+    assert [fd.data["sig"].iloc[0] for fd in window.files.values()] == [1, 2, 3]
+    assert len(launches) == 1 and launches[0][1].poll() is None
+
+
+def test_open_without_a_reader_prepares_one_unless_memory_is_low(qtbot, monkeypatch):
     host = QWidget()
     qtbot.addWidget(host)
     host.show()
     qtbot.waitExposed(host)
-    owner = ImportCoordinator(host, broker=lambda *args, **kwargs: None)
+    offered = []
+    owner = ImportCoordinator(
+        host, broker=lambda *a, prewarm=None, **k: offered.append((prewarm, reader.count("start"))))
     reader = owner._prewarm = _RecordingReader()
+    monkeypatch.setattr(owner, "_start_prewarm", lambda: None)
 
-    def open_file(method, name):
-        def workflow(request):
-            yield ImportCall(method, str(tmp_path / name))
+    def workflow(request):
+        yield ImportCall("load_csv", "plain.csv")
 
+    for low, starts in ((True, 0), (False, 1)):
+        monkeypatch.setattr(resident_reader, "memory_is_low", lambda low=low: low)
         owner.submit(workflow)
         qtbot.waitUntil(lambda: not owner.busy)
-        owner._start_prewarm()
-        return reader.events[-1]
+        assert offered[-1] == (reader, starts)
 
-    assert open_file("load_tdms", "input.tdms") == (
-        "start", {"preload_mdf": False, "preload_family": "tdms"})
-    host._restoring_project = True
-    try:
-        assert open_file("load_csv", "restore.csv") == (
-            "start", {"preload_mdf": False, "preload_family": "tdms"})
-    finally:
-        host._restoring_project = False
-    assert open_file("load_mf4", "input.mf4") == (
-        "start", {"preload_mdf": True, "preload_family": None})
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_only_an_automatic_budget_may_be_refreshed_for_a_second_read(qtbot, automatic):
+    from mf4_analyzer.io.import_limits import ImportLimits
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    seen = []
+
+    def broker(method, path, *, prewarm=None, limits=None, refresh_limits=None, **_options):
+        seen.append(refresh_limits)
+        return refresh_limits() if refresh_limits else limits
+
+    owner = ImportCoordinator(host, broker=broker)
+    owner._prewarm = _RecordingReader()
+    used = []
+
+    def workflow(request):
+        result = yield ImportCall("load_csv", "plain.csv")
+        used.append((result, request.limits))
+
+    limits = None if automatic else ImportLimits(max_memory_bytes=300 << 20, max_output_bytes=100 << 20)
+    owner.submit(workflow, limits=limits)
+    qtbot.waitUntil(lambda: not owner.busy)
+    assert (seen[0] is not None) is automatic
+    # A refusal of the second read is explained against the budget it had.
+    assert used[0][0] == used[0][1]
+    if not automatic:
+        assert used[0][0] == limits
+
+
+def test_can_decode_refusal_is_judged_after_the_reader_gave_its_memory_back(
+    qtbot, monkeypatch, tmp_path,
+):
+    from mf4_analyzer.io.import_limits import CanDecodeBudgetRefusal
+
+    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path)
+    stub_dbc_dialog(monkeypatch, window, "first")
+    main_reader.alive = True
+    judge, judged = window._refuse_can_decode_over_budget, []
+
+    def refuse_while_a_reader_lives(request, path, probe):
+        judged.append(main_reader.count("release"))
+        if len(judged) == 1:
+            raise CanDecodeBudgetRefusal("test budget", 2, 1)
+        return judge(request, path, probe)
+
+    monkeypatch.setattr(window, "_refuse_can_decode_over_budget", refuse_while_a_reader_lives)
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert judged == [0, 1]
+    assert not errors and len(window.files) == 1

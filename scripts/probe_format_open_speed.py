@@ -51,11 +51,6 @@ SYNTHETIC = (
     ("eps_1m_x10.mat", "load_mat"),
     ("eps_240k_x8.tdms", "load_tdms"),
 )
-FAMILIES = {
-    "load_tdms": "tdms", "load_hdf": "hdf", "load_mat": "mat",
-    "load_wwt_document": "wwt", "load_zfd": "zfd", "load_csv": "tabular",
-    "load_excel": "excel",
-}
 
 
 def make_samples(out):
@@ -195,28 +190,22 @@ def timing_fields(record):
 
 
 def broker_once(method, path, mode, log):
-    from mf4_analyzer.io.import_process import (
-        MdfImportPrewarm, _rss_bytes, _windows_working_set, run_import,
-    )
+    from mf4_analyzer.io.import_process import _rss_bytes, _windows_working_set, run_import
+    from mf4_analyzer.io.resident_reader import ResidentReader
 
     idle = None
     ready = {}
     log.clear()
     try:
         if mode != "cold":
-            idle = MdfImportPrewarm()
-            options = {"preload_mdf": mode == "mdf"}
-            # T0 can run against the baseline before the new keyword exists.
-            import inspect
-            if mode == "light" and "preload_family" in inspect.signature(idle.start).parameters:
-                options["preload_family"] = FAMILIES.get(method)
-            idle.start(**options)
+            idle = ResidentReader()
+            idle.start(preload_mdf=mode == "mdf")
             deadline = time.monotonic() + 30
             while not idle.accepts(method):
                 if not idle.running or time.monotonic() >= deadline:
                     raise RuntimeError(f"{mode} reader did not become ready")
                 time.sleep(.01)
-            root, process, *_ = idle._ready
+            root, process = idle._ready.root, idle._ready.proc
             ready = json.loads((root / "ready.json").read_text(encoding="utf-8"))
             ready.pop("runtime", None)
             ready.pop("methods", None)

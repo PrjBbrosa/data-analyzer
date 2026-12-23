@@ -1593,7 +1593,7 @@ class ProjectIOMixin:
             from ...io.import_limits import CanDecodeBudgetRefusal
 
             try:
-                blf_limits = self._refuse_can_decode_over_budget(request, p, chosen_probe)
+                blf_limits = yield from self._can_decode_limits_steps(request, p, chosen_probe)
             except CanDecodeBudgetRefusal as refusal:
                 candidate = getattr(chosen_probe, "memory_estimate", None)
                 scan_snapshot = getattr(summary, "source_snapshot", None)
@@ -1969,6 +1969,23 @@ class ProjectIOMixin:
         fit_message_box_buttons_to_text(box)
         box.exec_()
         return "retry" if box.clickedButton() is retry else "cancel"
+
+    def _can_decode_limits_steps(self, request, path, probe):
+        """Refuse a decode only after the idle reader's memory was given back."""
+        from .import_coordinator import ImportCall
+        from ...io.import_limits import CanDecodeBudgetRefusal, default_limits
+
+        try:
+            return self._refuse_can_decode_over_budget(request, path, probe)
+        except CanDecodeBudgetRefusal:
+            if not request.automatic_limits or not self._imports.reader_alive:
+                raise
+        yield ImportCall("load_can_log", str(path), phase="检查可用内存",
+                         local=self._imports.release_reader_memory)
+        if request.limits is not None:
+            request.limits = replace(default_limits(),
+                                     timeout_seconds=request.limits.timeout_seconds)
+        return self._refuse_can_decode_over_budget(request, path, probe)
 
     def _refuse_can_decode_over_budget(self, request, path, probe):
         """Return a one-call BLF override or refuse before rereading the log."""

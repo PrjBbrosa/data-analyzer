@@ -5,7 +5,7 @@ in their coordinator's worker thread; batch callers keep a synchronous API.
 """
 from __future__ import annotations
 
-from dataclasses import fields
+from dataclasses import dataclass, fields
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from functools import lru_cache
@@ -14,11 +14,9 @@ import json
 import logging
 import os
 from pathlib import Path
-from types import MappingProxyType
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import uuid
@@ -29,6 +27,7 @@ from .import_limits import (
     diagnostic_output_envelope, output_transfer_envelope, parse_resource_envelope,
     plan_head_hdf_attempt, worker_memory_envelope,
 )
+from .import_workspace import private_directory
 
 
 logger = logging.getLogger(__name__)
@@ -36,11 +35,6 @@ _SLOT = threading.Semaphore(1)
 _CANCEL_CHECK = ContextVar("import_cancel_check", default=None)
 IMPORT_TIMINGS_ENV = "TRACELAB_IMPORT_TIMINGS"
 MDF_IMPORT_METHODS = frozenset({"load_mf4", "load_mf4_native"})
-PRELOAD_FAMILY_BY_METHOD = MappingProxyType({
-    "load_tdms": "tdms", "load_hdf": "hdf", "load_mat": "mat",
-    "load_wwt": "wwt", "load_wwt_document": "wwt", "load_zfd": "zfd",
-    "load_csv": "tabular", "load_ascii": "tabular", "load_excel": "excel",
-})
 IMPORT_METHODS = frozenset({
     "load_mf4", "load_mf4_native", "load_csv", "load_excel", "load_ascii", "load_tdms",
     "load_wwt", "load_wwt_document", "load_zfd", "load_mat", "load_hdf",
@@ -54,15 +48,6 @@ CAN_LOG_METHODS = frozenset({
     "scan_can_log", "probe_can_summary", "load_can_log", "read_dbc_digests",
     "load_blf", "load_blf_dataframe", "probe_blf_dbc",
 })
-# How long an import waits for an idle child that is still preparing: the
-# window's ordinary reader, and the CAN child armed when a scan starts
-# (follow-up plan T7). A child preloading what the request needs is always
-# ahead of a new one; the ordinary reader may also be preloading a library the
-# request does not need, which can cost a little when the open comes right
-# after preparation starts. Past this bound the import drops the child and
-# starts cold. Dropping it at once instead meant slow machines hardly ever
-# used a prepared reader (2026-12-23 instant open plan T1).
-IDLE_READER_CLAIM_WAIT_SECONDS = 5.0
 
 
 class ImportProcessError(RuntimeError):
@@ -161,6 +146,27 @@ def _is_transient_denial(exc):
     return winerror == _STATUS_DENIED_WINERROR
 
 
+def read_published(read, *, give_up=None):
+    """Call ``read``, waiting out a brief refusal to open a just-published file.
+
+    The resident reader and its parent open ``request.json``, ``outcome.json``
+    and the manifests within a millisecond of the ``os.replace`` that published
+    them, and Windows can refuse that for a moment. A refusal that lasts
+    raises: a permanent fault looks identical.
+    """
+    deadline = time.monotonic() + _STATUS_DENIED_GRACE_SECONDS
+    while True:
+        try:
+            return read()
+        except PermissionError as exc:
+            transient = (_is_transient_denial(exc)
+                         or getattr(exc, "winerror", None) in _STATUS_SHARING_WINERRORS)
+            if (not transient or time.monotonic() >= deadline
+                    or (give_up is not None and give_up())):
+                raise
+        time.sleep(.002)
+
+
 class _StatusSnapshotReader:
     """Read the optional progress snapshot; a transient lock keeps the last one.
 
@@ -197,8 +203,20 @@ class _StatusSnapshotReader:
         return value
 
 
+def _request_stop(root):
+    """Ask the child watching ``root`` to stop; False when it cannot be asked."""
+    try:
+        (root / "cancel").touch()
+    except OSError as exc:
+        # The system may clean a directory that a resident reader kept for days.
+        logger.warning("Cannot ask the import process to stop, ending it: %s", exc)
+        return False
+    return True
+
+
 def _stop_process(proc, root, grace, job=None):
-    (root / "cancel").touch()
+    if not _request_stop(root):
+        grace = 0
     try:
         proc.wait(timeout=grace)
     except subprocess.TimeoutExpired:
@@ -540,184 +558,6 @@ def _reap_worker(proc, root, grace, job):
         _kill_owned_group(proc)
 
 
-class MdfImportPrewarm:
-    """Own one idle child until the broker atomically claims its cleanup.
-
-    ``preload_mdf`` warms asammdf for MF4 opens; ``preload_can`` instead warms
-    the CAN log readers and cantools for the decode child (follow-up plan T7).
-    ``claim_wait_seconds`` lets a claim wait for a child that is still
-    preparing and will accept the method; the default 0 drops it at once. Both
-    window slots pass ``IDLE_READER_CLAIM_WAIT_SECONDS``. The wait blocks the
-    calling thread, so only the import worker thread may claim.
-    """
-
-    def __init__(self, *, claim_wait_seconds=0.0):
-        self._lock = threading.Lock()
-        self._changed = threading.Condition(self._lock)
-        self._wake = threading.Event()
-        self._thread = None
-        self._ready = None
-        self._closed = False
-        self._claim_wait = float(claim_wait_seconds)
-        # Methods the child being prepared will accept; empty when none is, and
-        # from the moment a child that can no longer become ready is reaped.
-        self._preparing = frozenset()
-
-    @property
-    def running(self):
-        return self._thread is not None and self._thread.is_alive()
-
-    def start(self, *, preload_mdf=True, preload_can=False, preload_family=None):
-        if preload_can and (preload_mdf or preload_family is not None):
-            raise ValueError("an idle child preloads either CAN or ordinary readers")
-        if preload_family is not None and (type(preload_family) is not str
-                                           or preload_family not in PRELOAD_FAMILY_BY_METHOD.values()):
-            raise ValueError(f"unknown import preload family: {preload_family!r}")
-        with self._lock:
-            if self._closed or self.running:
-                return
-            self._wake.clear()
-            self._preparing = CAN_LOG_METHODS if preload_can else IMPORT_METHODS
-            self._thread = threading.Thread(
-                target=self._prepare, args=(preload_mdf, preload_can, preload_family),
-                name="mf4-import-prewarm", daemon=True,
-            )
-            self._thread.start()
-
-    def close(self):
-        with self._lock:
-            self._closed = True
-            self._wake.set()
-
-    def discard(self):
-        """Release an idle or initializing child before an unrelated import."""
-        with self._lock:
-            self._wake.set()
-            self._ready = None
-
-    def accepts(self, method) -> bool:
-        """True when the idle child can parse ``method`` without a new process."""
-        with self._lock:
-            ready = self._ready
-            if ready is None:
-                return False
-            proc, methods = ready[1], ready[6]
-            return proc.poll() is None and method in methods
-
-    def claim(self, method, runtime, resources, reaper, grace, *, cancel_check=None):
-        with self._lock:
-            if self._claim_wait > 0 and method in self._preparing:
-                deadline = time.monotonic() + self._claim_wait
-                while (self._ready is None and method in self._preparing
-                       and not self._closed and not self._wake.is_set()):
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        logger.warning("Idle import child not ready after %.1f s; "
-                                       "%s starts a new one", self._claim_wait, method)
-                        break
-                    if _cancelled(cancel_check):
-                        break
-                    self._changed.wait(min(.025, remaining))
-            ready = self._ready
-            self._wake.set()
-            if self._closed or ready is None:
-                return None
-            root, proc, child_runtime, owner, worker, job, methods = ready
-            if (child_runtime != runtime or proc.poll() is not None
-                    or method not in methods):
-                self._ready = None
-                return None
-            resources.enter_context(owner.pop_all())
-            # The active attempt owns process cleanup with its current limits.
-            worker.pop_all()
-            reaper.callback(_reap_worker, proc, root, grace, job)
-            self._ready = None
-            return root, proc
-
-    def _prepare(self, preload_mdf, preload_can, preload_family):
-        try:
-            self._prepare_worker(preload_mdf, preload_can, preload_family)
-        except (OSError, ImportProcessError, subprocess.SubprocessError):
-            logger.warning("Import prewarm failed (preload_can=%s)", preload_can, exc_info=True)
-        finally:
-            self._end_preparing()
-
-    def _end_preparing(self):
-        """A claim waiting for this child stops waiting and starts cold."""
-        with self._lock:
-            self._preparing = frozenset()
-            self._changed.notify_all()
-
-    def _prepare_worker(self, preload_mdf, preload_can, preload_family):
-        with ExitStack() as owner, ExitStack() as worker:
-            root = Path(owner.enter_context(tempfile.TemporaryDirectory(prefix="tracelab-import-")))
-            diagnostics = owner.enter_context((root / "stderr.log").open("wb"))
-            runtime = _runtime_identity()
-            request_path = root / "warmup.json"
-            config = {"runtime": runtime, "preload_mdf": preload_mdf}
-            if preload_can:
-                config["preload_can"] = True
-            if preload_family is not None:
-                config["preload_family"] = preload_family
-            request_path.write_text(json.dumps(config), encoding="utf-8")
-            launched = time.monotonic()
-            proc = _launch_worker(request_path, diagnostics)
-            try:
-                job = _admit_worker(proc, root)
-            except OSError:
-                _reap_worker(proc, root, 0, None)
-                raise
-            worker.callback(_reap_worker, proc, root, ImportLimits().cancel_grace_seconds, job)
-            # Runs before the reap above, which can take seconds: a child that
-            # expired, failed or stalled is no longer worth waiting for.
-            worker.callback(self._end_preparing)
-            ready_path = root / "ready.json"
-            # ready.json is published with os.replace too, so the same brief
-            # access-denied race applies; a persistent one still raises and
-            # _prepare logs it as a failed prewarm.
-            ready_reader = _StatusSnapshotReader("prewarm")
-            deadline = time.monotonic() + 30
-            while not self._wake.is_set() and time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    break
-                ready = ready_reader.read(ready_path, 65536)
-                if ready is not None and ready.get("runtime") == runtime:
-                    if os.environ.get(IMPORT_TIMINGS_ENV) == "1":
-                        logger.info("MF4 prewarm timing total_ms=%.1f bootstrap_ms=%s decoder_ms=%s "
-                                    "can_ms=%s family_ms=%s family_error=%r",
-                                    (time.monotonic() - launched) * 1000,
-                                    ready.get("bootstrap_ms"), ready.get("mdf_dependency_ms"),
-                                    ready.get("can_dependency_ms"), ready.get("family_ms"),
-                                    ready.get("family_error"))
-                    raw_methods = ready.get("methods")
-                    if isinstance(raw_methods, list):
-                        methods = frozenset(
-                            item for item in raw_methods if item in IMPORT_METHODS
-                        )
-                    else:
-                        methods = MDF_IMPORT_METHODS
-                    if not methods:
-                        continue
-                    with self._lock:
-                        if self._wake.is_set():
-                            return
-                        self._ready = (root, proc, runtime, owner, worker, job, methods)
-                        self._changed.notify_all()
-                    try:
-                        self._wake.wait(30)
-                    finally:
-                        with self._lock:
-                            self._ready = None
-                    return
-                self._wake.wait(.025)
-            if not self._wake.is_set():
-                with (root / "stderr.log").open("rb") as stream:
-                    stream.seek(max(stream.seek(0, os.SEEK_END) - 2048, 0))
-                    detail = stream.read(2048).decode("utf-8", errors="replace")
-                logger.warning("Import prewarm did not become ready (preload_can=%s exit=%s): %s",
-                               preload_can, proc.poll(), detail)
-
-
 def _cancelled(cancel_check):
     return cancel_check is not None and bool(cancel_check())
 
@@ -735,8 +575,14 @@ def import_context(*, cancel_check=None):
 def run_import(method, path, *, kwargs=None, cancel_check=None,
                progress_callback=None, limits=None, prewarm=None, diagnostic_id=None,
                head_hdf_attempt=None, expected_snapshot=None, import_attempt=None,
-               attempt_validate=None, attempt_transform=None):
-    """Parse in a disposable child, optionally preparing a guarded result in the slot."""
+               attempt_validate=None, attempt_transform=None, refresh_limits=None):
+    """Parse in a child process, optionally preparing a guarded result in the slot.
+
+    ``prewarm`` is a ``ResidentReader`` that may already hold a ready process.
+    When a process that served earlier files hits a resource limit, the file is
+    read once more in a new process; ``refresh_limits`` returns the budget for
+    that read. Without it an explicit ``limits`` is kept as it is.
+    """
     if method not in IMPORT_METHODS:
         raise ValueError(f"unsupported importer operation: {method}")
     if cancel_check is None:
@@ -757,14 +603,17 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
         if start is not None and (type(start) is not int or start <= 0 or start < import_attempt.reserve_bytes):
             raise ValueError("start_required_bytes must be a positive integer covering the system reserve")
         limits = import_attempt.limits
-        # The prewarm process already admitted its worker. A fresh job lets
-        # the explicit attempt monitor its whole owned tree on Windows.
-        prewarm = None
     elif attempt_validate is not None or attempt_transform is not None:
         raise ValueError("guarded callbacks require a one-time import attempt")
-    if method == "estimate_import_memory":
+    # One-time attempts and their estimates are calibrated against the working
+    # set of a new process, so they never share one that read other files.
+    release = None
+    if import_attempt is not None or head_hdf_attempt is not None:
+        release, prewarm = prewarm, None
+    elif method == "estimate_import_memory":
         prewarm = None
-    limits = limits if limits is not None else default_limits()
+    if limits is None:
+        limits, refresh_limits = default_limits(), default_limits
     if not isinstance(limits, ImportLimits):
         raise TypeError("limits must be ImportLimits")
     if limits.max_output_bytes > limits.max_memory_bytes // 2:
@@ -778,17 +627,55 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
     try:
         if _cancelled(cancel_check):
             raise ImportProcessError("cancelled", "已取消导入")
+        if release is not None:
+            release.release()
+        attempt = (head_hdf_attempt, expected_snapshot, import_attempt,
+                   attempt_validate, attempt_transform)
+        use = _ReaderUse()
+        try:
+            return _run_import(method, path, dict(kwargs or {}), cancel_check,
+                               progress_callback, limits, admitted_at, prewarm, diagnostic_id,
+                               *attempt, use)
+        except ImportProcessError as exc:
+            if prewarm is None or exc.code != "resource_limit":
+                raise
+            # A new read or a one-time attempt needs the memory first. The
+            # next ordinary open prepares a reader again.
+            prewarm.discard()
+            if not use.may_have_caused(exc) or _cancelled(cancel_check):
+                raise
+            logger.warning("Import of %s hit a resource limit in a used reader (request %d); "
+                           "reading it once more in a new process: %s", path, use.request, exc)
+        if refresh_limits is not None:
+            limits = refresh_limits()
         return _run_import(method, path, dict(kwargs or {}), cancel_check,
-                           progress_callback, limits, admitted_at, prewarm, diagnostic_id,
-                           head_hdf_attempt, expected_snapshot, import_attempt,
-                           attempt_validate, attempt_transform)
+                           progress_callback, limits, time.monotonic(), None, diagnostic_id,
+                           *attempt, _ReaderUse(replaced="resource_limit"))
     finally:
         _SLOT.release()
 
 
+@dataclass
+class _ReaderUse:
+    """How one attempt used the resident reader."""
+
+    request: int = 0          # position among the files of that process; 0 is a new process
+    waited_ms: float = 0.0
+    replaced: str = ""        # why the previous process was given up
+
+    def may_have_caused(self, error):
+        """Could the same file fit in a new process?
+
+        Earlier files can leave memory behind. On a first request only the
+        working set differs, by the libraries loaded for other formats.
+        """
+        kind = getattr(error.resource, "resource_kind", "")
+        return self.request > 1 or (self.request == 1 and kind == "worker_memory")
+
+
 def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, started,
                 prewarm, diagnostic_id, head_hdf_attempt, expected_snapshot, import_attempt,
-                attempt_validate, attempt_transform):
+                attempt_validate, attempt_transform, use):
     setup_started = time.monotonic()
     from .import_transport import ImportTransportLimitError, read_import_result, write_import_result
     path = Path(path).expanduser().resolve()
@@ -803,14 +690,22 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
     timing_enabled = os.environ.get(IMPORT_TIMINGS_ENV) == "1"
     with ExitStack() as resources, ExitStack() as worker:
         runtime = _runtime_identity()
-        ready = (prewarm.claim(
-            method, runtime, resources, worker, limits.cancel_grace_seconds,
-            cancel_check=cancel_check,
-        ) if prewarm is not None else None)
-        if ready is None:
-            root = Path(resources.enter_context(tempfile.TemporaryDirectory(prefix="tracelab-import-")))
+        lease = None
+        if prewarm is not None:
+            claim_started = time.monotonic()
+            lease = prewarm.claim(method, runtime, cancel_check=cancel_check)
+            use.waited_ms = (time.monotonic() - claim_started) * 1000
+            use.replaced, prewarm.replaced_because = prewarm.replaced_because, ""
+        if lease is None:
+            root = resources.enter_context(private_directory())
+            if prewarm is not None:
+                logger.info("Import %s (%s) starts a new process: no reader was ready%s",
+                            request_id, method, f" ({use.replaced})" if use.replaced else "")
         else:
-            root, proc = ready
+            # Whatever goes wrong from here on retires that process.
+            worker.callback(lease.abandon, limits.cancel_grace_seconds)
+            root, proc, job = lease.root, lease.proc, lease.job
+            use.request = lease.number
         try:
             write_import_result(kwargs, root / "arguments", request_id=request_id,
                                 max_bytes=limits.max_output_bytes)
@@ -841,6 +736,7 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         peak_rss = 0
         lowest_available = None
         stderr_path = root / "stderr.log"
+        outcome_path = root / "outcome.json"
         if _cancelled(cancel_check):
             raise ImportProcessError("cancelled", "已取消导入", stage=stage)
         if time.monotonic() - started >= limits.timeout_seconds:
@@ -875,10 +771,10 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         # Parent-side monitoring metadata is not part of the worker wire protocol.
         request = {"schema": 1, "request_id": request_id, "method": method,
                    "path": str(path), "snapshot": snapshot,
-                   "wait_for_admission": os.name == "nt",
+                   "wait_for_admission": os.name == "nt" and lease is None,
                    "limits": {f.name: getattr(limits, f.name) for f in fields(ImportLimits)},
                    "runtime": runtime}
-        if ready is None:
+        if lease is None:
             request_path.write_text(json.dumps(request), encoding="utf-8")
             diagnostics = resources.enter_context(stderr_path.open("wb"))
             try:
@@ -895,7 +791,9 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             pending = request_path.with_suffix(".tmp")
             pending.write_text(json.dumps(request), encoding="utf-8")
             pending.replace(request_path)
-        while proc.poll() is None:
+        # A new process is done when it has exited. The resident one stays, so
+        # its published outcome counts; an exit without one is still a crash.
+        while proc.poll() is None and not (lease is not None and os.path.exists(outcome_path)):
             if _cancelled(cancel_check):
                 raise ImportProcessError("cancelled", "已取消导入", stage=stage)
             now = time.monotonic()
@@ -951,7 +849,8 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
                         detail=f"RSS {rss} > {worker_budget}",
                         request_id=request_id,
                     )
-                stderr_size = stderr_path.stat().st_size
+                stderr_size = (stderr_path.stat().st_size if lease is None
+                               else lease.diagnostics_size())
                 if stderr_size > limits.max_manifest_bytes:
                     raise _resource_error(
                         diagnostic_output_envelope(
@@ -964,21 +863,40 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             # still run at least every 25 ms; a fixed sleep would add that
             # whole slice after a fast file had already finished.
             try:
-                proc.wait(timeout=0.025)
+                proc.wait(timeout=0.025 if lease is None or now - process_started > 1 else 0.004)
             except subprocess.TimeoutExpired:
                 pass
-        proc.wait()
+        if lease is None:
+            proc.wait()
         child_exited = time.monotonic()
-        worker.close()
+        if lease is None:
+            worker.close()
         if _cancelled(cancel_check):
             raise ImportProcessError("cancelled", "已取消导入", stage=stage)
-        outcome = _read_json(root / "outcome.json", limits.max_manifest_bytes)
+        if lease is None:
+            outcome = _read_json(outcome_path, limits.max_manifest_bytes)
+        else:
+            try:
+                outcome = read_published(
+                    lambda: _read_json(outcome_path, limits.max_manifest_bytes),
+                    give_up=lambda: _cancelled(cancel_check))
+            except PermissionError as exc:
+                raise ImportProcessError("internal_error", "无法打开读取进程的结果描述", stage=stage,
+                                         detail=str(exc), request_id=request_id) from exc
         if outcome is not None and outcome.get("request_id") != request_id:
             raise ImportProcessError("internal_error", "导入结果身份不匹配", stage=stage)
-        if proc.returncode != 0 or outcome is None or outcome.get("state") != "complete":
-            with stderr_path.open("rb") as stream:
-                stream.seek(max(0, stderr_path.stat().st_size - 8192))
-                tail = stream.read(8192).decode("utf-8", errors="replace")
+        complete = outcome is not None and outcome.get("state") == "complete"
+        if lease is not None and not complete:
+            # It leaves after a failure. Wait for that, so that its exit code
+            # and its last lines are known and its memory is free.
+            worker.close()
+        if not complete or (lease is None and proc.returncode != 0):
+            if lease is None:
+                with stderr_path.open("rb") as stream:
+                    stream.seek(max(0, stderr_path.stat().st_size - 8192))
+                    tail = stream.read(8192).decode("utf-8", errors="replace")
+            else:
+                tail = lease.diagnostics_tail(8192).decode("utf-8", errors="replace")
             native_exit = proc.returncode < 0 or "Fatal Python error:" in tail or (
                 os.name == "nt" and proc.returncode & 0xC0000000 == 0xC0000000
             )
@@ -1042,7 +960,12 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
 
             read_kwargs["memory_check"] = memory_check
         try:
-            value = read_import_result(root / "result", **read_kwargs)
+            if lease is None:
+                value = read_import_result(root / "result", **read_kwargs)
+            else:
+                value = read_published(
+                    lambda: read_import_result(root / "result", **read_kwargs),
+                    give_up=lambda: _cancelled(cancel_check))
         except ImportResourceError as exc:
             raise _resource_error(exc.to_envelope(), str(exc), detail=str(exc), stage=stage,
                                   request_id=request_id) from exc
@@ -1088,13 +1011,19 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
             logger.info(
                 "Import timing gui_request=%s worker_request=%s method=%s warm=%s "
                 "queue_ms=%.1f setup_ms=%.1f child_ms=%.1f close_ms=%.1f receive_ms=%.1f "
-                "output_bytes=%d output_files=%d status_read_conflicts=%d worker_timings_ms=%s",
-                diagnostic_id, request_id, method, ready is not None,
+                "output_bytes=%d output_files=%d status_read_conflicts=%d "
+                "reader_wait_ms=%.1f reader_request=%d reader_replaced=%s worker_timings_ms=%s",
+                diagnostic_id, request_id, method, lease is not None,
                 (setup_started - started) * 1000, (process_started - setup_started) * 1000,
                 (child_exited - process_started) * 1000,
                 (receive_started - child_exited) * 1000, (received - receive_started) * 1000,
-                sum(sizes), len(sizes), status_reader.conflicts, outcome.get("timings_ms", {}),
+                sum(sizes), len(sizes), status_reader.conflicts, use.waited_ms, use.request,
+                use.replaced or "none", outcome.get("timings_ms", {}),
             )
+        if lease is not None:
+            worker.pop_all()
+            baseline = outcome.get("reader_baseline_bytes")
+            lease.finish(baseline if type(baseline) is int else None)
         if progress_callback is not None:
             progress_callback(1.0, "读取完成")
         return value

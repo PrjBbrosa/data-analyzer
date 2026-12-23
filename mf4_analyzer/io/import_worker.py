@@ -1,9 +1,15 @@
-"""Hidden, non-GUI parser child. A completed result is published exactly once."""
+"""Hidden, non-GUI parser child. A completed result is published exactly once.
+
+Started with ``request.json`` it parses one file and exits. Started with
+``warmup.json`` it loads the readers first and then parses one request after
+another, each in its own numbered directory. It exits after any request that
+did not complete, when told to stop, and when its parent is gone.
+"""
 from __future__ import annotations
 
 import faulthandler
 import errno
-import importlib
+import gc
 import inspect
 import json
 import logging
@@ -12,7 +18,6 @@ from pathlib import Path
 import sys
 import time
 import traceback
-from types import MappingProxyType
 from typing import NoReturn
 
 from .import_limits import (
@@ -21,7 +26,10 @@ from .import_limits import (
     output_transfer_envelope,
 )
 from .import_process import (CAN_LOG_METHODS, IMPORT_METHODS, IMPORT_TIMINGS_ENV,
-                             MDF_IMPORT_METHODS, _read_json, _runtime_identity, source_snapshot)
+                             MDF_IMPORT_METHODS, _darwin_working_set, _read_json, _rss_bytes,
+                             _runtime_identity, _windows_working_set, read_published,
+                             source_snapshot)
+from .import_workspace import DIRECTORY_PREFIX, share_directory
 
 # Readers call cancel_check / progress per line or frame (millions of times
 # for a large ASC). A stat of the cancel file costs microseconds, so polling
@@ -29,15 +37,13 @@ from .import_process import (CAN_LOG_METHODS, IMPORT_METHODS, IMPORT_TIMINGS_ENV
 # interval is far inside the broker's forced-reap grace.
 CANCEL_POLL_SECONDS = .02
 
-_PRELOAD_FAMILIES = MappingProxyType({
-    "tdms": ("nptdms",),
-    "hdf": ("h5py", "mf4_analyzer.io.head_hdf"),
-    "mat": ("scipy.io", "mf4_analyzer.io.mat_format"),
-    "wwt": ("mf4_analyzer.io.wwt_document",),
-    "zfd": ("mf4_analyzer.io.zfd_format",),
-    "tabular": ("mf4_analyzer.io.tabular_data",),
-    "excel": ("openpyxl", "mf4_analyzer.io.tabular_data"),
-})
+# How often an idle reader looks for the next request: often while the person is
+# still opening files, less often once the window has been left alone.
+_BUSY_POLL_SECONDS = .008
+_BUSY_SECONDS = 30.0
+_IDLE_POLL_SECONDS = .025
+# Collect cyclic garbage only after a file that visibly left something behind.
+_COLLECT_GROWTH_BYTES = 64 * 1024**2
 
 
 class _Cancelled(Exception):
@@ -177,9 +183,29 @@ def _initialize_runtime(runtime):
             raise ImportError("读取进程的依赖组件与主程序不一致")
 
 
-def _warm_once(root, runtime, *, preload_mdf, preload_can, preload_family):
+def _own_working_set():
+    if sys.platform == "win32":
+        return _windows_working_set(-1)
+    if sys.platform == "darwin":
+        return _darwin_working_set(os.getpid())
+    return _rss_bytes(os.getpid())
+
+
+def _parent_watch(parent_pid):
+    """Return a check for a dead parent. On Windows the Job ends this process."""
+    if os.name == "nt":
+        return lambda: False
+    parent = os.getppid()
+    # A parent that died before this line has already been replaced by init.
+    lost = parent == 1 and parent_pid != 1
+    return lambda: lost or os.getppid() != parent
+
+
+def _warm(root, runtime, *, preload_mdf, preload_can, parent_pid):
+    """Load the readers, report ready, then serve requests."""
     started = time.monotonic()
-    for name in ("ready.json", "ready.tmp", "request.json"):
+    parent_gone = _parent_watch(parent_pid)
+    for name in ("ready.json", "ready.tmp"):
         if (root / name).exists() or (root / name).is_symlink():
             return 2
     if sys.platform == "win32" and not _wait_for_file(root, "admitted", 30):
@@ -219,35 +245,39 @@ def _warm_once(root, runtime, *, preload_mdf, preload_can, preload_family):
             methods.discard("probe_mdf")
             with (root / "stderr.log").open("a", encoding="utf-8") as stream:
                 traceback.print_exc(file=stream)
-    family_ms = family_error = None
-    if preload_family is not None:
-        family_start = time.monotonic()
-        try:
-            for module in _PRELOAD_FAMILIES[preload_family]:
-                importlib.import_module(module)
-        except (ImportError, OSError) as exc:
-            # Optional Lite Modular components may be absent. The actual
-            # request will still use its normal import and error path.
-            family_error = f"{type(exc).__name__}: {exc}"[:512]
-            with (root / "stderr.log").open("a", encoding="utf-8") as stream:
-                traceback.print_exc(file=stream)
-        family_ms = round((time.monotonic() - family_start) * 1000, 1)
+    baseline = _own_working_set()
     _publish(root / "ready.json", {
         "runtime": runtime,
         "bootstrap_ms": round((imports_finished - started) * 1000, 1),
         "mdf_dependency_ms": decoder_ms,
         "can_dependency_ms": can_ms,
-        "preload_family": preload_family,
-        "family_ms": family_ms,
-        "family_error": family_error,
         "pandas_loaded": "pandas" in sys.modules,
         "methods": sorted(methods),
     })
-    if not _wait_for_file(root, "request.json", 35):
-        return 2
-    return _parse_request(
-        root / "request.json", warmed=True, runtime=runtime, methods=methods,
-    )
+    return _serve(root, runtime, methods, baseline, parent_gone)
+
+
+def _serve(root, runtime, methods, baseline, parent_gone):
+    """Parse requests in order. Any request that did not complete ends the process."""
+    number = 1
+    busy_until = time.monotonic() + _BUSY_SECONDS
+    while not os.path.exists(root / "cancel") and not parent_gone():
+        request_path = root / f"{DIRECTORY_PREFIX}{number}" / "request.json"
+        if os.path.exists(request_path):
+            code = _parse_request(request_path, warmed=True, runtime=runtime, methods=methods,
+                                  baseline=baseline)
+            if code:
+                # Also without an outcome, for an unreadable or invalid
+                # request: the parent sees the exit instead of waiting.
+                return code
+            number += 1
+            current = _own_working_set()
+            if baseline and current and current - baseline > _COLLECT_GROWTH_BYTES:
+                gc.collect()
+            busy_until = time.monotonic() + _BUSY_SECONDS
+            continue
+        time.sleep(_BUSY_POLL_SECONDS if time.monotonic() < busy_until else _IDLE_POLL_SECONDS)
+    return 0
 
 
 def _wait_for_file(root, name, seconds):
@@ -261,29 +291,35 @@ def _wait_for_file(root, name, seconds):
 
 def main(request_path):
     request_path = Path(request_path)
-    if request_path.name != "warmup.json":
-        return _parse_request(request_path)
+    in_use = share_directory(request_path.parent)
+    try:
+        if request_path.name != "warmup.json":
+            return _parse_request(request_path)
+        return _warm_main(request_path)
+    finally:
+        if in_use is not None:
+            in_use.close()
+
+
+def _warm_main(request_path):
     if request_path.is_symlink() or request_path.parent.is_symlink():
         return 2
     root = request_path.resolve().parent
-    if not root.name.startswith("tracelab-import-"):
+    if not root.name.startswith(DIRECTORY_PREFIX):
         return 2
     config = _read_json(request_path, 65536)
-    if config is None or set(config) - {"preload_can", "preload_family"} != {"runtime", "preload_mdf"}:
+    if config is None or set(config) - {"preload_can"} != {"runtime", "preload_mdf", "parent_pid"}:
         return 2
     preload_mdf = config["preload_mdf"]
     preload_can = config.get("preload_can", False)
-    family = config.get("preload_family")
     if (type(preload_mdf) is not bool or type(preload_can) is not bool
-            or (preload_mdf and preload_can)
-            or {"preload_can", "preload_family"} <= config.keys()
-            or (family is not None and (type(family) is not str or family not in _PRELOAD_FAMILIES))):
+            or type(config["parent_pid"]) is not int or (preload_mdf and preload_can)):
         return 2
-    return _warm_once(root, config["runtime"], preload_mdf=preload_mdf,
-                      preload_can=preload_can, preload_family=family)
+    return _warm(root, config["runtime"], preload_mdf=preload_mdf, preload_can=preload_can,
+                 parent_pid=config["parent_pid"])
 
 
-def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
+def _parse_request(request_path, *, warmed=False, runtime=None, methods=None, baseline=None):
     request_path = Path(request_path)
     if request_path.is_symlink() or request_path.parent.is_symlink():
         return 2
@@ -291,10 +327,13 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
     root = request_path.parent
     # The broker creates a private directory; the worker only writes fixed
     # children, never an arbitrary output path supplied in JSON.
-    if request_path.name != "request.json" or not root.name.startswith("tracelab-import-"):
+    if request_path.name != "request.json" or not root.name.startswith(DIRECTORY_PREFIX):
         return 2
     try:
-        request = _read_json(request_path, 1024 * 1024)
+        # A new process is started after its request was written; a waiting one
+        # can be a moment too early for Windows.
+        request = (read_published(lambda: _read_json(request_path, 1024 * 1024)) if warmed
+                   else _read_json(request_path, 1024 * 1024))
     except (OSError, RuntimeError):
         return 2
     if request is None or request.get("schema") != 1:
@@ -367,7 +406,10 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
     diagnostics = None
     operation = "initialization"
     try:
-        diagnostics = (root / "stderr.log").open("ab") if sys.stderr is None else None
+        # The resident process keeps one log for its lifetime, so a crash
+        # report goes to the request it belongs to.
+        diagnostics = ((root / "stderr.log").open("ab") if warmed or sys.stderr is None
+                       else None)
         faulthandler.enable(file=diagnostics if diagnostics is not None else sys.stderr)
         if request.get("wait_for_admission"):
             deadline = time.monotonic() + limits.timeout_seconds
@@ -380,8 +422,7 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
         progress(phase="初始化读取器")
         mark("transport_and_admission")
         if warmed:
-            allowed = MDF_IMPORT_METHODS if methods is None else methods
-            if request["method"] not in allowed or request.get("runtime") != runtime:
+            if request["method"] not in methods or request.get("runtime") != runtime:
                 raise ImportError("候命读取进程与导入请求不匹配")
         else:
             _initialize_runtime(request.get("runtime"))
@@ -390,8 +431,8 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
         if source_snapshot(path) != request["snapshot"]:
             raise ValueError("读取开始前源文件发生变化")
         operation = "arguments"
-        kwargs = read_import_result(root / "arguments", request_id=request_id,
-                                    max_bytes=limits.max_output_bytes)
+        kwargs = read_published(lambda: read_import_result(
+            root / "arguments", request_id=request_id, max_bytes=limits.max_output_bytes))
         if not isinstance(kwargs, dict):
             raise ValueError("invalid importer arguments")
         with budget_context(limits):
@@ -465,6 +506,8 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None):
     if timing_enabled:
         outcome["timings_ms"] = timings
     outcome["reader_runtime"] = _reader_runtime()
+    if baseline is not None:
+        outcome["reader_baseline_bytes"] = baseline
     try:
         _publish(root / "outcome.json", outcome)
         return code

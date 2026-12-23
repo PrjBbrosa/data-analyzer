@@ -495,19 +495,11 @@ def _no_modal_dialogs():
 
 def _install_idle_readers(coordinator):
     """What ``enable_prewarm`` creates on a real screen (it skips offscreen)."""
-    install = getattr(coordinator, "_install_idle_readers", None)
-    if install is not None:
-        install()
-    else:  # trees before follow-up plan T7 have only the generic reader
-        from mf4_analyzer.io.import_process import MdfImportPrewarm
-
-        coordinator._prewarm = MdfImportPrewarm()
+    coordinator._install_idle_readers()
 
 
 def _idle_readers(coordinator):
-    return [reader for reader in (coordinator._prewarm,
-                                  getattr(coordinator, "_can_decode_prewarm", None))
-            if reader is not None]
+    return list(coordinator._idle_readers())
 
 
 def _gui_open_once(app, blf, dbc, *, mode, log):
@@ -518,7 +510,7 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
 
     ``mode``: ``cold`` has no idle reader at all (prewarm off, as offscreen
     or a custom broker); ``early`` has prewarm on but opens before the idle
-    reader is ready, so the scan starts cold (a file opened right after the
+    reader is ready, so the scan waits for it (a file opened right after the
     window appears); ``warm`` opens after the idle reader is ready (the first
     open after the window has been idle).
     """
@@ -550,12 +542,13 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
         else:
             coordinator._prewarm_timer.stop()
             if mode == "cold":
-                coordinator._start_prewarm = lambda: None
                 for reader in _idle_readers(coordinator):
-                    reader.discard()
+                    reader.close()
                     while reader.running and time.monotonic() < deadline:
                         app.processEvents()
                         time.sleep(0.01)
+                # Without a reader the coordinator starts each call cold.
+                coordinator._prewarm = coordinator._can_decode_prewarm = None
         log.take()
         before = len(window.files)
         started = time.perf_counter()

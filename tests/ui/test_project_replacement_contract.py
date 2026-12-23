@@ -66,7 +66,7 @@ def _hold_right_csv(win):
     entered, release = Event(), Event()
     broker = win._imports.broker
 
-    def blocked(method, path, *, prewarm=None, **kwargs):
+    def blocked(method, path, *, prewarm=None, refresh_limits=None, **kwargs):
         if Path(path).name == "right.csv":
             entered.set()
             assert release.wait(10)
@@ -85,7 +85,7 @@ def test_close_during_restore_cancellation_rechecks_retained_sources(
     win, a, b, c = projects
     disk = a.read_bytes(), b.read_bytes()
     imports = win._imports
-    monkeypatch.setattr("mf4_analyzer.io.import_process.MdfImportPrewarm",
+    monkeypatch.setattr("mf4_analyzer.io.resident_reader.ResidentReader",
                         lambda **kwargs: Mock(running=False))
     imports._install_idle_readers()
     readers = imports._idle_readers()
