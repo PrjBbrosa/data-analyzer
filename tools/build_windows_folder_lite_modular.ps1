@@ -1,5 +1,5 @@
 param(
-    [string]$Version = "8.6.8",
+    [string]$Version = "8.7.0",
     [string]$AppName = "",
     [string]$Flavor = "lite",
     [string]$DependencyProfile = "modular",
@@ -351,8 +351,8 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     & git -C $RepoRoot status --short | Out-Host
 }
 Copy-Item -LiteralPath $PSCommandPath -Destination $BuildEvidenceDir
-# Default output: dist\TraceLabAnalyzer8.6.8-modular\TraceLabAnalyzer8.6.8-modular.exe
-# (override with -Version or -AppName). Does not replace dist\TraceLabAnalyzer8.6.8\.
+# Default output: dist\TraceLabAnalyzer8.7.0-modular\TraceLabAnalyzer8.7.0-modular.exe
+# (override with -Version or -AppName). Does not replace dist\TraceLabAnalyzer8.7.0\.
 
 foreach ($RequiredPath in @($EntryScript, $Requirements, $BuildLock, $QssSource, $RuntimeDependencyTool, $BundlePolicyTool, $BatchRenderSmokeTool, $ExtensionBuildTool, $ExtensionVerifyTool, $ExtensionInstallerScript)) {
     if (-not (Test-Path $RequiredPath)) {

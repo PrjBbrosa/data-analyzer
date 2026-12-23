@@ -25,10 +25,17 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.6.8. TimeDomain and each of the four analysis
-sections default to 24 Views per section. Users can set the number of rows per
-screen in split time charts and click a highlighted reading to pin it in time
-and FFT charts. The FFT preview updates the selected time range on pan and zoom.
+The current baseline is TraceLab 8.7.0. A resident reader process opens several
+files in a row, which speeds up small files, multi-file drops and project
+restore. An MF4 that exceeds the memory budget can be reloaded with each
+channel's own time base. Analysis parameters are stored in the View as they are
+edited, and Order and FFT-vs-Time panes with different sample rates are each
+computed at their own rate.
+
+8.6.8 raised the default to 24 Views in TimeDomain and in each of the four
+analysis sections. Users can set the number of rows per screen in split time
+charts and click a highlighted reading to pin it in time and FFT charts. The FFT
+preview updates the selected time range on pan and zoom.
 
 8.6.5 added one View per selected signal in FFT-vs-Time and Order and support
 for overlaying several FRF outputs of one input in a single pane. It also

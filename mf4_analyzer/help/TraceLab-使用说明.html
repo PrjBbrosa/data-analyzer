@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.6.8 · 使用说明</title>
+<title>TraceLab v8.7.0 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.6.8",
-    "versionLabel": "使用说明 · V8.6.8",
+    "version": "v8.7.0",
+    "versionLabel": "使用说明 · V8.7.0",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.2",
-    "updated": "2026-12-21",
+    "updated": "2026-12-23",
     "credit": "GC02689"
   },
   "slides": [
@@ -882,7 +882,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.6.8 · 使用说明",
+      "foot": "TraceLab v8.7.0 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -928,7 +928,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.6.8"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.0"
         }
       ]
     },
@@ -937,6 +937,18 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
+    { "v": "v8.7.0", "date": "2026-12-23", "items": [
+      "小文件打开更快。读取进程常驻并连续读取多个文件，连续打开、一次拖入多个文件和恢复项目时不再逐个重新启动。通道很多的 MF4 也缩短了读取时间。",
+      "MF4 公共时间轴超出内存预算时，可点「开启多采样率并重试」，按各通道原始时间重新加载当前文件。以后新开的 MF4 也沿用此设置，可在文件区右上角的链接菜单关闭。",
+      "阶次和时频分屏的两侧采样率不同时，各按自己的采样率计算，Fs 栏显示「多采样率」。旧版本中这类阶次分屏，以及带入当前信号后又加入其他采样率文件的批处理频谱和阶次，结果需要重新计算。",
+      "时频页按文件的实际采样率计算，不再先取整到两位小数。关闭来源或切换文件后，其余信号的采样率和缩放保持不变。",
+      "分析页的参数修改即时记入当前 View，切页、保存和计算使用同一份参数。",
+      "工程和 MF4 一起移到其他文件夹后，重新打开不再丢失派生通道。",
+      "缩放和平移时，固定游标标签与图同步移动，读数卡在松手后再调整位置。添加标注后第一次拖动不再跳动。",
+      "改善 Windows 上拖动窗口边框、切换 View 和绘制叠加曲线的流畅度，修复侧栏跳动和分隔条偏移。",
+      "修复计算结束时偶发卡死，以及清理带标注的图时可能崩溃的问题。",
+      "频响等导出图在默认字号下不再漏掉放得下的纵轴刻度。时频和阶次切片的按钮与提示文字更易读。"
+    ] },
     { "v": "v8.6.8", "date": "2026-12-21", "items": [
       "时域、频谱、时频、频响和阶次各支持最多 24 个 View。切换分区或 View 时，图表与控件同步更新，减少旧图闪现。",
       "时域分屏可设置每屏张数，滚动浏览更流畅。点击滚动条旁的色点可定位到标注。",
