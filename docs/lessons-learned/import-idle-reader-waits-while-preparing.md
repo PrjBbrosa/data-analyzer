@@ -3,7 +3,7 @@ id: import-idle-reader-waits-while-preparing
 status: active
 owners: [codex, claude]
 keywords: [import, prewarm, idle, claim, windows, latency]
-paths: [mf4_analyzer/io/import_process.py, mf4_analyzer/ui/main_window/import_coordinator.py]
+paths: [mf4_analyzer/io/resident_reader.py, mf4_analyzer/io/import_process.py, mf4_analyzer/ui/main_window/import_coordinator.py]
 checks: [rg -n "claim_wait_seconds=IDLE_READER_CLAIM_WAIT_SECONDS" mf4_analyzer/ui/main_window/import_coordinator.py]
 tests: [tests/test_import_process.py, tests/ui/test_import_coordinator.py]
 ---
@@ -16,9 +16,9 @@ Past failure: 主窗口的候命读取进程在松手时若还没准备好，`cl
 
 Rule:
 - 领取时资源正在准备且能处理该请求，就有上限地等它，不要丢弃后重来。等待只放在工作线程，取消、释放、关窗都要能及时结束等待。
-- 只等还可能就绪的资源。准备失败或闲置到期、正在回收的，要在开始回收之前就宣布不再准备，否则等待方会白等整个回收过程。
-- 同一种候命资源有多个实例时，一个实例改了领取规则，要核对其他实例。
-- 等待不是任何时候都更快：候命进程若在加载本次请求用不到的库，刚开始准备就领取会略慢（Mac 上首次打开 CSV 约慢 0.1 秒）。改准备内容或顺序时要量“刚开始就领取”这一档。
+- 只等还可能就绪的资源。准备失败或被更换、正在回收的，要在开始回收之前就宣布不再准备，否则等待方会白等整个回收过程。
+- 同一种候命资源有多个实例时，一个实例改了领取规则，要核对其他实例。（2026-12-23 起读取进程只有一个，读完不退出，扫描、解码和各种格式都用它。）
+- 等待不是任何时候都更快：读取进程就绪前先加载 pandas 和 asammdf，刚开始准备就打开 CSV 会略慢（Mac 上约慢 0.1 秒）。其余格式的库放到就绪之后逐个加载，每个之间先看有没有请求。改准备内容或顺序时要量“刚开始就领取”这一档。
 - 用例必须覆盖“准备途中领取”，并用事件固定先后顺序，不靠本机的准备速度。
 
 Verification: 运行 `pytest tests/test_import_process.py tests/ui/test_import_coordinator.py -q -k "during_preparation or ends_at_once or being_reaped"`。实测时在准备开始后约 0.12 秒提交，核对 `TRACELAB_IMPORT_TIMINGS=1` 日志中的 `warm=True`；Windows 打包版要单独测，Mac 读数不能代替。

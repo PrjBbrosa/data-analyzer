@@ -52,11 +52,6 @@ SYNTHETIC = (
     ("eps_240k_x8.tdms", "load_tdms"),
     ("eps_200k_x10.mf4", "load_mf4"),
 )
-FAMILIES = {
-    "load_tdms": "tdms", "load_hdf": "hdf", "load_mat": "mat",
-    "load_wwt_document": "wwt", "load_zfd": "zfd", "load_csv": "tabular",
-    "load_excel": "excel",
-}
 
 
 def make_samples(out):
@@ -202,28 +197,22 @@ def timing_fields(record):
 
 
 def broker_once(method, path, mode, log):
-    from mf4_analyzer.io.import_process import (
-        MdfImportPrewarm, _rss_bytes, _windows_working_set, run_import,
-    )
+    from mf4_analyzer.io.import_process import _rss_bytes, _windows_working_set, run_import
+    from mf4_analyzer.io.resident_reader import ResidentReader
 
     idle = None
     ready = {}
     log.clear()
     try:
         if mode != "cold":
-            idle = MdfImportPrewarm()
-            options = {"preload_mdf": mode == "mdf"}
-            # T0 can run against the baseline before the new keyword exists.
-            import inspect
-            if mode == "light" and "preload_family" in inspect.signature(idle.start).parameters:
-                options["preload_family"] = FAMILIES.get(method)
-            idle.start(**options)
+            idle = ResidentReader()
+            idle.start()
             deadline = time.monotonic() + 30
             while not idle.accepts(method):
                 if not idle.running or time.monotonic() >= deadline:
                     raise RuntimeError(f"{mode} reader did not become ready")
                 time.sleep(.01)
-            root, process, *_ = idle._ready
+            root, process = idle._ready.root, idle._ready.proc
             ready = json.loads((root / "ready.json").read_text(encoding="utf-8"))
             ready.pop("runtime", None)
             ready.pop("methods", None)
@@ -258,7 +247,7 @@ def gui_once(app, path, log, recent=False):
         window.confirm_leave_unsaved_project = lambda *args, **kwargs: True
         window._wwt_import._ask_layout = lambda *args: True
         if recent:
-            coordinator._install_idle_readers()
+            coordinator._install_reader()
             coordinator.prepare_open()
             until = time.monotonic() + 40
             while time.monotonic() < until:
@@ -344,7 +333,7 @@ def run(args, samples, output_dir):
                 graph = GraphDigest(path).summarize(run_import(method, path))
                 payload["samples"][key] = graph
                 continue
-            modes = (args.idle or ["cold", "light", "mdf"]) if args.command == "timing" else ["gui"]
+            modes = (args.idle or ["cold", "ready"]) if args.command == "timing" else ["gui"]
             metrics = {}
             for mode in modes:
                 if mode == "gui" and method == "load_mf4_native":
@@ -389,7 +378,7 @@ def main():
             command.add_argument("--reps", type=int, default=5 if name == "timing" else 3)
             command.add_argument("--match", action="append", help="retain matching sample or method")
         if name == "timing":
-            command.add_argument("--idle", choices=("cold", "light", "mdf"), action="append")
+            command.add_argument("--idle", choices=("cold", "ready"), action="append")
             command.add_argument("--worker-exe", type=Path,
                                  help="parse in this packaged TraceLab EXE of the same commit")
         if name == "gui":

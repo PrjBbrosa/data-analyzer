@@ -429,8 +429,8 @@ def _close_time_window(app, w):
     from PyQt5.QtCore import QEvent
     from unittest.mock import patch
 
-    readers = w._imports._idle_readers()
-    started = sum(reader.running for reader in readers)
+    reader = w._imports._prewarm
+    started = int(reader is not None and reader.running)
     # Only this private, synthetic window may discard its dirty session.
     # A prewarmed reader can defer close until the import coordinator drains.
     with patch.object(w, "_prompt_unsaved_project", return_value="discard") as prompt:
@@ -442,7 +442,7 @@ def _close_time_window(app, w):
             app.processEvents()
             time.sleep(0.005)
     jobs = w._analysis_jobs
-    if (not w._imports.closing or any(reader.running for reader in readers)
+    if (not w._imports.closing or (reader is not None and reader.running)
             or not jobs._shutting_down or any(jobs.is_busy(sec) for sec in jobs._sections)):
         raise RuntimeError("Import readers or analysis jobs did not drain")
     w.deleteLater()

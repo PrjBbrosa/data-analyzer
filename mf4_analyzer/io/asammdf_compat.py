@@ -2,16 +2,24 @@
 
 The probe uses synthetic ChannelArrayBlocks before the MDF reader expands any
 file array. The reader independently checks each declared layout.
+
+In the import child, a reviewed release also stops deep-copying the conversion
+and source of an array's channel for every element.
 """
 from __future__ import annotations
 
+import copy
 from functools import cache
 import json
+import logging
+import os
 from pathlib import Path
 from threading import Lock
 from typing import Literal
 
 ArrayFactorStatus = Literal["upstream_ok", "corrected", "unavailable"]
+
+logger = logging.getLogger(__name__)
 
 _lock = Lock()
 _status: ArrayFactorStatus | None = None
@@ -92,12 +100,69 @@ def _check_and_correct() -> ArrayFactorStatus:
     return "corrected" if verified else "unavailable"
 
 
+# Every member of asammdf's Channel, reviewed for 8.8.35. All hold immutable
+# values except three: ``display_names`` is a dict filled in place, so each copy
+# gets its own; ``conversion`` and ``source`` are blocks that reading never
+# changes, and that asammdf itself already shares between ordinary channels. (A
+# conversion's lookup cache is rebuilt only from its own table.) ``axes``,
+# ``conversions`` and ``units`` stay None. A release that adds a member falls
+# back to deepcopy until this list is reviewed again.
+_CHANNEL_MEMBERS = frozenset("""
+    address attachment attachment_addr attachment_nr axes bit_count bit_offset
+    block_len byte_offset channel_type comment comment_addr component_addr
+    conversion conversion_addr conversions data_block_addr data_type
+    default_X_cg_addr default_X_ch_addr default_X_dg_addr display_names dtype_fmt
+    fast_path flags id links_nr lower_ext_limit lower_limit max_raw_value
+    min_raw_value name name_addr next_ch_addr pos_invalidation_bit precision
+    reserved0 reserved1 source source_addr standard_C_size sync_type unit
+    unit_addr units upper_ext_limit upper_limit
+""".split())
+
+
+def _share_channel_blocks():
+    """Copy an array channel per element without duplicating what it refers to.
+
+    asammdf calls ``deepcopy`` on a Channel in two places: expanding an array,
+    and reading a channel whose offset is beyond the record. Both then assign
+    only plain members of the copy (offset, invalidation bit, name).
+    """
+    import asammdf
+    from asammdf.blocks import mdf_v4
+
+    # Other users of asammdf in this program also write and edit files, which
+    # this review does not cover. Only the broker's import child sets this.
+    if os.environ.get("TRACELAB_IMPORT_CHILD") != "1" or not is_reviewed(asammdf.__version__):
+        return
+    try:
+        channel_type = mdf_v4.Channel
+        proven = (mdf_v4.deepcopy is copy.deepcopy
+                  and frozenset(channel_type.__slots__) == _CHANNEL_MEMBERS
+                  and not hasattr(channel_type(), "__dict__"))
+    except _API_ERRORS:
+        proven = False
+    if not proven:
+        logger.warning("asammdf %s Channel differs from the reviewed layout; "
+                       "arrays are expanded with full copies", asammdf.__version__)
+        return
+
+    def copy_block(value):
+        if type(value) is not channel_type:
+            return copy.deepcopy(value)
+        duplicate = copy.copy(value)
+        duplicate.display_names = dict(value.display_names)
+        return duplicate
+
+    mdf_v4.deepcopy = copy_block
+
+
 def ensure_array_factors() -> ArrayFactorStatus:
     """Return the process-wide result of probing the array stride API."""
     global _status
     with _lock:
         if _status is None:
             _status = _check_and_correct()
+            if _status != "unavailable":
+                _share_channel_blocks()
         return _status
 
 

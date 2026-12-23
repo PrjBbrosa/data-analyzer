@@ -53,6 +53,7 @@ _MAX_DEPTH = 64
 _MAX_HEADER = 4096
 _CHUNK = 64 * 1024
 _ARRAY_CHUNK = _CHUNK * 16
+_MANIFEST_BATCH = 512
 _HASH_INLINE_LIMIT = 2047
 _HASH_IN_FLIGHT = 256 * 1024 * 1024
 _HASH_POOL_LOCK = threading.Lock()
@@ -369,6 +370,28 @@ def _read_array(stream, spec, start, memory_check=None):
     return bytes(reader.data), array, fortran
 
 
+def _manifest_chunks(manifest):
+    """Encode the manifest with the C encoder, at most 512 table entries at once.
+
+    ``iterencode`` runs in pure Python and yields every punctuation mark, which
+    takes longer than reading a small file with thousands of channels. The
+    joined text is identical to it; the caller checks the size between batches.
+    """
+    encode = json.JSONEncoder(ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode
+    opening = "{"
+    for key, value in manifest.items():
+        yield f"{opening}{encode(key)}:"
+        opening = ","
+        if type(value) is not list:
+            yield encode(value)
+            continue
+        yield "["
+        for start in range(0, len(value), _MANIFEST_BATCH):
+            yield ("," if start else "") + encode(value[start:start + _MANIFEST_BATCH])[1:-1]
+        yield "]"
+    yield "}"
+
+
 class _Writer:
     def __init__(self, directory, max_bytes, *, packed_arrays=False):
         self.directory = directory
@@ -383,6 +406,7 @@ class _Writer:
         self.items = 0
         self.disk_bytes = 0
         self.numeric_bytes = 0
+        self.text_size = 0
         self.blob = None
         self.packed_arrays = packed_arrays
         self.array_stream = None
@@ -395,6 +419,15 @@ class _Writer:
         self.numeric_bytes += numeric
         _limit(max(self.disk_bytes, self.numeric_bytes) <= self.max_bytes,
                "import transport byte budget exceeded")
+
+    def charge_text(self, size):
+        """Refuse text that cannot fit before a whole batch of it is encoded.
+
+        One long string may be repeated by many entries. A character takes at
+        least one manifest byte, so nothing that would have fit is refused.
+        """
+        self.text_size += size
+        _limit(self.text_size <= _MAX_MANIFEST, "manifest too large")
 
     def new_file(self, suffix):
         _limit(len(self.files) < _MAX_FILES, "too many transport files")
@@ -410,6 +443,7 @@ class _Writer:
         if value is None or type(value) in (bool, int, str):
             if type(value) is str:
                 _limit(len(value) <= min(_MAX_MANIFEST, self.max_bytes), "metadata string too large")
+                self.charge_text(len(value))
             if type(value) is int:
                 _limit(value.bit_length() <= 256, "metadata integer too large")
             return value
@@ -659,6 +693,9 @@ class _Writer:
                 "parent": channel["parent"],
                 "coordinates": channel["coordinates"],
             })
+            # These strings are written as they are, without passing encode().
+            self.charge_text(len(channel["original_name"]) + len(channel["axis_id"]) + len(channel["unit"])
+                             + sum(len(part) for part in channel["parent"] if type(part) is str))
         unsupported = value.source_metadata.get("unsupported_channels") or []
         metadata = {
             "source_kind": "mdf",
@@ -694,10 +731,9 @@ class _Writer:
         size = 0
         with temporary.open("xb") as stream:
             self.created.append(temporary)
-            # A large channel catalog can yield hundreds of thousands of
-            # individual punctuation tokens. Batch the disk charges and writes
-            # without ever materializing an unbounded manifest. ensure_ascii
-            # makes the character count exactly the encoded byte count.
+            # Check every batch before it is written, and group small ones into
+            # one disk charge, without ever materializing an unbounded manifest.
+            # ensure_ascii makes the character count the encoded byte count.
             remaining = self.max_bytes - self.disk_bytes
             pending = bytearray()
 
@@ -705,20 +741,15 @@ class _Writer:
                 self.charge(disk=len(data))
                 stream.write(data)
 
-            for chunk in json.JSONEncoder(ensure_ascii=True, allow_nan=False,
-                                          separators=(",", ":")).iterencode(manifest):
+            for chunk in _manifest_chunks(manifest):
                 size += len(chunk)
                 if size > _MAX_MANIFEST:
                     raise ImportTransportLimitError("manifest too large")
                 if size > remaining:
                     raise ImportTransportLimitError("import transport byte budget exceeded")
-                if len(chunk) >= _CHUNK:
-                    if pending:
-                        write_block(pending)
-                        pending.clear()
-                    write_block(chunk.encode("ascii"))
-                else:
-                    pending.extend(chunk.encode("ascii"))
+                # One native result is a single large entry: copy it in slices.
+                for start in range(0, len(chunk), _CHUNK):
+                    pending.extend(chunk[start:start + _CHUNK].encode("ascii"))
                     if len(pending) >= _CHUNK:
                         write_block(pending)
                         pending.clear()

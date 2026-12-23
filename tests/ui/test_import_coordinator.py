@@ -9,12 +9,14 @@ import pytest
 from PyQt5.QtCore import QThread, QTimer
 from PyQt5.QtWidgets import QWidget
 
+from mf4_analyzer.io import resident_reader
+from mf4_analyzer.io.resident_reader import ResidentReader
 from mf4_analyzer.ui.main_window.import_coordinator import ImportCall, ImportCoordinator
 
 
 from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
 
-def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot):
+def test_ready_prewarm_is_offered_to_ordinary_calls_and_to_restore(qtbot):
     host = QWidget()
     qtbot.addWidget(host)
     offered = []
@@ -25,8 +27,11 @@ def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot
         def __init__(self):
             self.discarded = 0
 
-        def accepts(self, method):
-            return method == "load_csv"
+        def start(self):
+            raise AssertionError("a host that is not shown must not prepare a reader")
+
+        def memory_is_low(self):
+            return False
 
         def discard(self):
             self.discarded += 1
@@ -53,8 +58,8 @@ def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot
     host._restoring_project = True
     owner.submit(workflow)
     qtbot.waitUntil(lambda: not owner.busy)
-    assert offered == [prewarm, None]
-    assert prewarm.discarded == 1
+    assert offered == [prewarm, prewarm]
+    assert prewarm.discarded == 0
 
 
 def test_slow_broker_keeps_gui_live_and_commits_on_gui_thread(qtbot):
@@ -1683,8 +1688,7 @@ def _real_idle_reader_window(qtbot, monkeypatch):
     monkeypatch.setattr(window, '_show_async_import_error', errors.append)
     monkeypatch.setattr(window, 'toast', lambda *a, **k: None)
     imports = window._imports
-    prewarm = imports._prewarm = process.MdfImportPrewarm()
-    imports._prewarm_mdf = False
+    prewarm = imports._prewarm = ResidentReader()
     window.show()
     return window, prewarm, launches, errors
 
@@ -1763,9 +1767,9 @@ def test_hiding_after_claim_lets_the_claimed_import_finish(qtbot, monkeypatch, _
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     assert not errors
     assert len(window.files) == 1
-    assert len(launches) == 1, "the claimed idle child parsed the file"
+    assert len(launches) == 1, "the claimed reader parsed the file"
+    qtbot.waitUntil(lambda: not prewarm.running, timeout=10000)
     _assert_reaped(launches[0])
-    assert not prewarm.running
 
 
 def test_showing_again_prepares_one_new_idle_reader(qtbot, monkeypatch, _close_prewarm):
@@ -1991,17 +1995,20 @@ def test_uncalibrated_format_gets_advice_that_matches_its_buttons(
 
 
 class _RecordingReader:
-    """Coordinator-side stand-in for ``MdfImportPrewarm``; records lifecycle calls."""
+    """Coordinator-side stand-in for ``ResidentReader``; records lifecycle calls."""
 
     def __init__(self):
         self.events = []
-        self.running = False
+        self.running = self.alive = self.low = False
+
+    def memory_is_low(self):
+        return self.low
 
     def start(self, **options):
         self.events.append(("start", options))
 
-    def accepts(self, method):
-        return False
+    def release(self):
+        self.events.append(("release",))
 
     def discard(self):
         self.events.append(("discard",))
@@ -2014,7 +2021,7 @@ class _RecordingReader:
 
 
 def _can_open_window(qtbot, monkeypatch, tmp_path, *, auto=True):
-    """Offscreen MainWindow with both idle-reader slots stubbed and an in-process broker."""
+    """Offscreen MainWindow with a stubbed reader and an in-process broker."""
     pytest.importorskip("can")
     pytest.importorskip("cantools")
     from mf4_analyzer.io import DataLoader
@@ -2028,8 +2035,7 @@ def _can_open_window(qtbot, monkeypatch, tmp_path, *, auto=True):
 
     def broker(method, path, *, kwargs=None, prewarm=None, cancel_check=None,
                progress_callback=None, **_options):
-        reader = window._imports._can_decode_prewarm
-        calls.append((method, prewarm, reader.count("start")))
+        calls.append((method, prewarm))
         options = dict(kwargs or {})
         if method == "probe_can_summary":
             path = options.pop("summary")
@@ -2037,175 +2043,303 @@ def _can_open_window(qtbot, monkeypatch, tmp_path, *, auto=True):
 
     window, errors = _main_window(qtbot, monkeypatch, broker)
     imports = window._imports
-    main_reader, decode_reader = _RecordingReader(), _RecordingReader()
-    imports._prewarm = main_reader
-    imports._can_decode_prewarm = decode_reader
+    reader = imports._prewarm = _RecordingReader()
     window.show()
     qtbot.waitExposed(window)
-    return window, errors, blf, dbc, calls, main_reader, decode_reader
+    return window, errors, blf, dbc, calls, reader
 
 
-def test_can_open_arms_the_decode_reader_at_the_scan_and_hands_it_to_the_decode(
-    qtbot, monkeypatch, tmp_path,
-):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
-    stub_dbc_dialog(monkeypatch, window, "first")
-
-    window._load_one(str(blf))
-    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-
-    assert not errors
-    assert len(window.files) == 1
-    assert [(method, prewarm) for method, prewarm, _starts in calls] == [
-        ("scan_can_log", main_reader), ("load_can_log", decode_reader)]
-    # Armed before the scan's broker ran, i.e. while the scan child works.
-    assert calls[0][2] == 1
-    assert decode_reader.events[0] == ("start", {"preload_mdf": False, "preload_can": True})
-    assert decode_reader.count("start") == 1
-    # Nothing decodes after the request ends: an unclaimed reader is dropped.
-    assert decode_reader.events[-1] == ("discard",)
-    assert ("start", {"preload_mdf": False, "preload_can": True}) not in main_reader.events
-
-
-def test_user_chosen_dbc_probe_rearms_and_the_decode_still_gets_the_reader(
-    qtbot, monkeypatch, tmp_path,
-):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path, auto=False)
-    stub_dbc_dialog(monkeypatch, window, [dbc])
+@pytest.mark.parametrize("auto", [True, False])
+def test_every_step_of_a_can_open_is_offered_the_one_reader(qtbot, monkeypatch, tmp_path, auto):
+    window, errors, blf, dbc, calls, reader = _can_open_window(
+        qtbot, monkeypatch, tmp_path, auto=auto)
+    stub_dbc_dialog(monkeypatch, window, "first" if auto else [dbc])
 
     window._load_one(str(blf))
     qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
 
     assert not errors and len(window.files) == 1
-    assert [(method, prewarm) for method, prewarm, _starts in calls] == [
-        ("scan_can_log", main_reader), ("probe_can_summary", main_reader),
-        ("load_can_log", decode_reader)]
-    assert calls[1][2] >= 1
+    steps = ["scan_can_log", "load_can_log"]
+    if not auto:
+        steps.insert(1, "probe_can_summary")
+    assert calls == [(step, reader) for step in steps]
+    # The reader stays for the next file.
+    assert reader.count("discard") == 0
 
 
-def test_cancelled_dbc_dialog_discards_the_decode_reader(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path, auto=False)
-    stub_dbc_dialog(monkeypatch, window, None)
-
-    window._load_one(str(blf))
-    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
-
-    assert not window.files
-    assert [method for method, _prewarm, _starts in calls] == ["scan_can_log"]
-    assert decode_reader.count("start") == 1
-    assert decode_reader.events[-1] == ("discard",)
-
-
-def test_cancel_and_close_release_the_decode_reader(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
+def test_hiding_and_closing_release_the_reader_but_cancelling_does_not(
+    qtbot, monkeypatch, tmp_path,
+):
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     imports = window._imports
+    # A running import that is cancelled replaces its own process.
     imports.cancel()
-    assert decode_reader.count("discard") == 1
+    assert reader.count("discard") == 0
+    imports.invalidate_session(keep_reader=True)
+    assert reader.count("discard") == 0
     imports.invalidate_session()
-    assert decode_reader.count("discard") == 2
+    assert reader.count("discard") == 1
     window.hide()
-    assert decode_reader.count("discard") == 3
+    assert reader.count("discard") == 2
     window.show()
     imports.shutdown()
-    assert decode_reader.count("close") == 1
-    assert main_reader.count("close") == 1
+    assert reader.count("close") == 1
 
 
-def test_closing_waits_for_a_running_decode_reader_thread(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
+def test_closing_waits_for_a_running_reader_thread(qtbot, monkeypatch, tmp_path):
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     imports = window._imports
-    decode_reader.running = True
+    reader.running = True
     assert imports.shutdown() is False
     assert imports.busy
-    decode_reader.running = False
+    reader.running = False
     assert not imports.busy
 
 
-def test_ordinary_and_restore_calls_do_not_arm_the_decode_reader(qtbot, monkeypatch, tmp_path):
-    window, errors, blf, dbc, calls, main_reader, decode_reader = _can_open_window(
-        qtbot, monkeypatch, tmp_path)
+def test_project_restore_offers_the_reader_to_every_step(qtbot, monkeypatch, tmp_path):
+    """2026-12-23 plan T4: restore reads like an ordinary open, CAN steps included."""
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     stub_dbc_dialog(monkeypatch, window, "first")
-    imports = window._imports
-    offered = []
-
-    def csv_broker(method, path, *, prewarm=None, **kwargs):
-        offered.append((method, prewarm))
-        return _csv_result()
-
-    imports.broker = csv_broker
-    path = tmp_path / "plain.csv"
-    path.write_text("Time,sig\n0,1\n.1,2\n.2,3\n")
-    window._load_one(str(path))
-    qtbot.waitUntil(lambda: not imports.busy, timeout=15000)
-    assert offered == [("load_csv", main_reader)]
-    assert decode_reader.count("start") == 0
-
-    # Project restore keeps its own cold entry for every call.
-    from mf4_analyzer.io import DataLoader
-
-    def restore_broker(method, path, *, kwargs=None, prewarm=None, **_options):
-        offered.append((method, prewarm))
-        return getattr(DataLoader, method)(path, **dict(kwargs or {}))
-
-    imports.broker = restore_broker
     window._restoring_project = True
     try:
         window._load_one(str(blf))
-        qtbot.waitUntil(lambda: not imports.busy, timeout=15000)
+        qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     finally:
         window._restoring_project = False
-    assert [method for method, _prewarm in offered[1:]] == ["scan_can_log", "load_can_log"]
-    assert [prewarm for _method, prewarm in offered[1:]] == [None, None]
-    assert decode_reader.count("start") == 0
+    assert calls == [("scan_can_log", reader), ("load_can_log", reader)]
+    assert reader.count("discard") == 0
 
 
-def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _close_prewarm, tmp_path):
-    """Scan without an idle reader runs cold; the decode is served by warmup.json."""
+def test_opening_a_project_keeps_the_idle_reader_and_closing_one_releases_it(
+    qtbot, monkeypatch, tmp_path,
+):
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
+    source = _csv_file(tmp_path / "source.csv")
+    window._load_one(str(source))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    project = tmp_path / "one.tlproj"
+    window.save_project(project)
+    generation = window._imports.generation
+
+    window.open_project(project)
+    assert window._imports.generation > generation
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert [method for method, _reader in calls] == ["load_csv", "load_csv"]
+    assert reader.count("discard") == 0
+
+    assert window.close_project(already_confirmed=True)
+    assert reader.count("discard") >= 1
+    assert not errors
+
+
+def _saved_project(window, qtbot, project, paths):
+    """Read ``paths`` in this process, save them as ``project`` and close it."""
+    from mf4_analyzer.io import DataLoader
+
+    broker = window._imports.broker
+
+    def local(method, path, *, kwargs=None, **_options):
+        return getattr(DataLoader, method)(path, **dict(kwargs or {}))
+
+    window._imports.broker = local
+    window._open_data_paths([str(path) for path in paths])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=30000)
+    assert len(window.files) == len(paths)
+    window.save_project(project)
+    window.close_project(already_confirmed=True)
+    window._imports.broker = broker
+
+
+def _restore_setup(qtbot, monkeypatch, own, tmp_path, count):
+    """A window with a real, ready reader and a project of ``count`` CSV files."""
+    from PyQt5.QtWidgets import QMessageBox
+
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    own(prewarm)
+    window._imports._prewarm_timer.stop()
+    monkeypatch.setattr(prewarm, "memory_is_low", lambda: False)
+    prewarm._claim_wait = 60.0
+    notices = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        lambda _parent, title, text, *a, **k: notices.append((title, text)))
+    paths = []
+    for number in range(1, count + 1):
+        path = tmp_path / f"file{number}.csv"
+        path.write_text(f"Time,sig\n0,{number}\n.1,2\n.2,3\n")
+        paths.append(path)
+    project = tmp_path / "saved.tlproj"
+    _saved_project(window, qtbot, project, paths)
+    window._imports.prepare_open()
+    qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=30000)
+    launches[:] = [item for item in launches if item[1].poll() is None]
+    assert len(launches) == 1
+    return window, prewarm, launches, errors, notices, paths, project
+
+
+def _restored(window):
+    return {Path(fd.filepath).name: fd.data["sig"].iloc[0] for fd in window.files.values()}
+
+
+def test_project_restore_reads_every_file_in_the_ready_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 4)
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert _restored(window) == {f"file{n}.csv": n for n in range(1, 5)}
+    assert not errors and not notices
+    assert [root.name.startswith("tracelab-import-") for root, _proc in launches] == [True]
+    assert launches[0][1].poll() is None and prewarm.accepts("load_csv")
+
+
+def test_restore_goes_on_with_the_next_file_after_a_bad_and_a_missing_one(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 5)
+    paths[1].write_bytes(b"")
+    paths[3].unlink()
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert _restored(window) == {"file1.csv": 1, "file3.csv": 3, "file5.csv": 5}
+    assert len(notices) == 1
+    title, text = notices[0]
+    assert title == "部分文件缺失"
+    assert f"来源读取失败：\n{paths[1].resolve()}：" in text and str(paths[3]) in text
+    assert str(paths[2]) not in text and str(paths[4]) not in text
+    # The process that met the bad file is gone; nothing else was left behind.
+    qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=30000)
+    _assert_reaped(launches[0])
+    assert sum(proc.poll() is None for _root, proc in launches) == 1
+    assert not errors
+
+
+@pytest.mark.parametrize("action", ["cancel", "hide", "close", "switch"])
+def test_interrupting_a_restore_never_leaves_a_reader_behind(
+    qtbot, monkeypatch, _close_prewarm, tmp_path, action,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 3)
+    monkeypatch.setattr(window, "_prompt_unsaved_project", lambda *a, **k: "discard")
+    imports = window._imports
+    held, go = Event(), Event()
+    broker = imports.broker
+
+    def hold_second(method, path, **kwargs):
+        if Path(path).name == "file2.csv" and not held.is_set():
+            held.set()
+            assert go.wait(20)
+        return broker(method, path, **kwargs)
+
+    monkeypatch.setattr(imports, "broker", hold_second)
+    window.open_project(project)
+    qtbot.waitUntil(held.is_set, timeout=30000)
+    try:
+        if action == "cancel":
+            imports.cancel()
+        elif action == "hide":
+            window.hide()
+        elif action == "close":
+            window.close()
+        else:
+            window.open_project(project)
+    finally:
+        go.set()
+    qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
+
+    if action == "cancel":
+        assert list(_restored(window)) == ["file1.csv"] and window._project_path is None
+    elif action == "close":
+        qtbot.waitUntil(lambda: not window.isVisible(), timeout=20000)
+    else:
+        assert _restored(window) == {f"file{n}.csv": n for n in range(1, 4)}
+        assert window._project_path == project
+    if action in {"hide", "close"}:
+        qtbot.waitUntil(lambda: not prewarm.running, timeout=20000)
+        for launched in launches:
+            _assert_reaped(launched)
+    else:
+        qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=30000)
+        assert sum(proc.poll() is None for _root, proc in launches) == 1
+    assert not errors and not notices
+
+
+def test_restore_in_a_window_that_is_not_shown_starts_no_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 2)
+    window.hide()
+    qtbot.waitUntil(lambda: not prewarm.running, timeout=20000)
+    launches.clear()
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert _restored(window) == {"file1.csv": 1, "file2.csv": 2}
+    assert len(launches) == 2 and not prewarm.running
+    for launched in launches:
+        _assert_reaped(launched)
+    assert not errors and not notices
+
+
+def test_restore_refused_for_the_readers_own_memory_reads_once_more(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    """The reader's memory must not turn a file that opened before into a refusal."""
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import worker_memory_envelope
+
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 2)
+    attempt, uses = process._run_import, []
+
+    def refuse_in_reader(method, path, *args):
+        value = attempt(method, path, *args)
+        uses.append((Path(path).name, args[-1].request))
+        if Path(path).name == "file1.csv" and args[-1].request:
+            raise process._resource_error(
+                worker_memory_envelope(requested=2, limit=1, phase="读取"), "超过内存预算",
+                stage="读取", request_id="test")
+        return value
+
+    monkeypatch.setattr(process, "_run_import", refuse_in_reader)
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert uses[:2] == [("file1.csv", 1), ("file1.csv", 0)]
+    assert _restored(window) == {"file1.csv": 1, "file2.csv": 2}
+    assert not errors and not notices
+
+
+def test_real_can_open_scans_and_decodes_in_the_resident_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
     pytest.importorskip("can")
     pytest.importorskip("cantools")
-    from mf4_analyzer.io import import_process as process
     from tests._helpers.blf_factory import write_sample_blf, write_two_message_dbc
 
     window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
-    imports = window._imports
     _close_prewarm(prewarm)
-    prewarm.close()  # the generic idle reader stays out of this open
-    imports._prewarm_timer.stop()
-    decode = imports._can_decode_prewarm = process.MdfImportPrewarm(
-        claim_wait_seconds=process.IDLE_READER_CLAIM_WAIT_SECONDS)
-    _close_prewarm(decode)
-    names = []
-    observed = process._launch_worker
-
-    def record_name(request, diagnostics):
-        names.append(Path(request).name)
-        return observed(request, diagnostics)
-
-    monkeypatch.setattr(process, "_launch_worker", record_name)
+    monkeypatch.setattr(prewarm, "memory_is_low", lambda: False)
+    prewarm._claim_wait = 60.0
     write_two_message_dbc(tmp_path / "bus.dbc")
     blf = write_sample_blf(tmp_path / "log.blf", n=5)
     stub_dbc_dialog(monkeypatch, window, "first")
 
     window._load_one(str(blf))
-    qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
-    qtbot.waitUntil(lambda: not decode.running, timeout=10000)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
 
     assert not errors
     fd = next(iter(window.files.values()))
     assert "EngineSpeed" in fd.channels
-    # The scan child and the CAN child start together, in either order. Two
-    # launches in all: the decode ran in the warmed child, not a third one.
-    assert sorted(names) == ["request.json", "warmup.json"]
-    assert all(proc.poll() is not None and not root.exists() for root, proc in launches)
+    assert len(launches) == 1 and launches[0][1].poll() is None
 
 
 def _claim_during_preparation(qtbot, monkeypatch, own, *, stalled=False):
-    """Window with the product's own idle readers; a claim always lands mid-preparation.
+    """Window with the product's own reader; a claim always lands mid-preparation.
 
     The warm-up child is not launched until a claim has been entered, so no
     test depends on how fast this machine prepares one. ``stalled`` launches a
@@ -2215,13 +2349,12 @@ def _claim_during_preparation(qtbot, monkeypatch, own, *, stalled=False):
 
     # Keep the shipped wiring but not its ceiling: a loaded machine may need
     # more than 5 s, and that must not turn these into timing tests.
-    monkeypatch.setattr(process, "IDLE_READER_CLAIM_WAIT_SECONDS", 60.0)
+    monkeypatch.setattr(resident_reader, "IDLE_READER_CLAIM_WAIT_SECONDS", 60.0)
     window, _unused, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
     imports = window._imports
     imports._prewarm_timer.stop()
-    imports._install_idle_readers()
-    for reader in imports._idle_readers():
-        own(reader)
+    imports._install_reader()
+    own(imports._prewarm)
     names, claims, claimed = [], [], Event()
     launch, command, claim = process._launch_worker, process._worker_command, imports._prewarm.claim
 
@@ -2277,14 +2410,13 @@ def test_open_during_preparation_is_parsed_by_the_preparing_reader(
 
     window._load_one(str(path))
     qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
-    qtbot.waitUntil(lambda: not imports._prewarm.running, timeout=10000)
 
     assert not errors
     assert methods == [method]
     fd = next(iter(window.files.values()))
     assert fd.data["sig"].tolist() == [1, 2, 3, 4]
     assert names == ["warmup.json"], "the preparing reader was dropped for a cold child"
-    _assert_reaped(launches[0])
+    assert launches[0][1].poll() is None, "the reader stays for the next file"
     # The wait belongs to the import worker thread, never to the GUI thread.
     assert len(claims) == 1 and claims[0] is not window.thread()
 
@@ -2326,30 +2458,99 @@ def test_waiting_for_a_preparing_reader_ends_at_once_when_it_is_released(
         _assert_reaped(launched)
 
 
-def test_recent_ordinary_format_selects_the_next_prewarm_family(qtbot, tmp_path):
+def test_files_opened_one_after_another_share_one_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    """Every ordinary format goes to the process that read the previous file."""
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    _close_prewarm(prewarm)
+    monkeypatch.setattr(prewarm, "memory_is_low", lambda: False)
+    prewarm._claim_wait = 60.0
+    for number in range(1, 4):
+        path = tmp_path / f"file{number}.csv"
+        path.write_text(f"Time,sig\n0,{number}\n.1,2\n.2,3\n")
+        window._load_one(str(path))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+    assert not errors
+    assert [fd.data["sig"].iloc[0] for fd in window.files.values()] == [1, 2, 3]
+    assert len(launches) == 1 and launches[0][1].poll() is None
+
+
+def test_open_without_a_reader_prepares_one_unless_memory_is_low(qtbot, monkeypatch):
     host = QWidget()
     qtbot.addWidget(host)
     host.show()
     qtbot.waitExposed(host)
-    owner = ImportCoordinator(host, broker=lambda *args, **kwargs: None)
+    offered = []
+    owner = ImportCoordinator(
+        host, broker=lambda *a, prewarm=None, **k: offered.append((prewarm, reader.count("start"))))
     reader = owner._prewarm = _RecordingReader()
+    monkeypatch.setattr(owner, "_start_prewarm", lambda: None)
 
-    def open_file(method, name):
-        def workflow(request):
-            yield ImportCall(method, str(tmp_path / name))
+    def workflow(request):
+        yield ImportCall("load_csv", "plain.csv")
 
+    for low, starts in ((True, 0), (False, 1)):
+        reader.low = low
         owner.submit(workflow)
         qtbot.waitUntil(lambda: not owner.busy)
-        owner._start_prewarm()
-        return reader.events[-1]
+        assert offered[-1] == (reader, starts)
 
-    assert open_file("load_tdms", "input.tdms") == (
-        "start", {"preload_mdf": False, "preload_family": "tdms"})
-    host._restoring_project = True
-    try:
-        assert open_file("load_csv", "restore.csv") == (
-            "start", {"preload_mdf": False, "preload_family": "tdms"})
-    finally:
-        host._restoring_project = False
-    assert open_file("load_mf4", "input.mf4") == (
-        "start", {"preload_mdf": True, "preload_family": None})
+
+@pytest.mark.parametrize("automatic", [True, False])
+def test_only_an_automatic_budget_may_be_refreshed_for_a_second_read(
+    qtbot, monkeypatch, automatic,
+):
+    from mf4_analyzer.io import import_limits
+    from mf4_analyzer.io.import_limits import ImportLimits
+
+    available = [1600 << 20]
+    monkeypatch.setattr(import_limits, "_available_memory_bytes", lambda: available[0])
+    host = QWidget()
+    qtbot.addWidget(host)
+    seen = []
+
+    def broker(method, path, *, prewarm=None, limits=None, refresh_limits=None, **_options):
+        seen.append(refresh_limits)
+        available[0] += 160 << 20
+        return refresh_limits() if refresh_limits else limits
+
+    owner = ImportCoordinator(host, broker=broker)
+    owner._prewarm = _RecordingReader()
+    used = []
+
+    def workflow(request):
+        result = yield ImportCall("load_csv", "plain.csv")
+        used.append((result, request.limits))
+
+    limits = None if automatic else ImportLimits(max_memory_bytes=300 << 20, max_output_bytes=100 << 20)
+    owner.submit(workflow, limits=limits)
+    qtbot.waitUntil(lambda: not owner.busy)
+    assert (seen[0] is not None) is automatic
+    # A refusal of the second read is explained against the budget it had.
+    assert used[0][0] == used[0][1]
+    if not automatic:
+        assert used[0][0] == limits
+
+
+def test_can_decode_refusal_is_judged_after_the_reader_gave_its_memory_back(
+    qtbot, monkeypatch, tmp_path,
+):
+    from mf4_analyzer.io.import_limits import CanDecodeBudgetRefusal
+
+    window, errors, blf, dbc, calls, main_reader = _can_open_window(qtbot, monkeypatch, tmp_path)
+    stub_dbc_dialog(monkeypatch, window, "first")
+    main_reader.alive = True
+    judge, judged = window._refuse_can_decode_over_budget, []
+
+    def refuse_while_a_reader_lives(request, path, probe):
+        judged.append(main_reader.count("release"))
+        if len(judged) == 1:
+            raise CanDecodeBudgetRefusal("test budget", 2, 1)
+        return judge(request, path, probe)
+
+    monkeypatch.setattr(window, "_refuse_can_decode_over_budget", refuse_while_a_reader_lives)
+    window._load_one(str(blf))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert judged == [0, 1]
+    assert not errors and len(window.files) == 1

@@ -493,23 +493,6 @@ def _no_modal_dialogs():
         setattr(QMessageBox, name, staticmethod(refuse_static))
 
 
-def _install_idle_readers(coordinator):
-    """What ``enable_prewarm`` creates on a real screen (it skips offscreen)."""
-    install = getattr(coordinator, "_install_idle_readers", None)
-    if install is not None:
-        install()
-    else:  # trees before follow-up plan T7 have only the generic reader
-        from mf4_analyzer.io.import_process import MdfImportPrewarm
-
-        coordinator._prewarm = MdfImportPrewarm()
-
-
-def _idle_readers(coordinator):
-    return [reader for reader in (coordinator._prewarm,
-                                  getattr(coordinator, "_can_decode_prewarm", None))
-            if reader is not None]
-
-
 def _gui_open_once(app, blf, dbc, *, mode, log):
     """Selected file -> channels registered, dialogs answered instantly (A1/A2).
 
@@ -518,7 +501,7 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
 
     ``mode``: ``cold`` has no idle reader at all (prewarm off, as offscreen
     or a custom broker); ``early`` has prewarm on but opens before the idle
-    reader is ready, so the scan starts cold (a file opened right after the
+    reader is ready, so the scan waits for it (a file opened right after the
     window appears); ``warm`` opens after the idle reader is ready (the first
     open after the window has been idle).
     """
@@ -535,7 +518,8 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
         window.confirm_leave_unsaved_project = lambda *_a, **_k: True
         deadline = time.monotonic() + 60
         if mode != "cold" and coordinator._prewarm is None:
-            _install_idle_readers(coordinator)
+            # ``enable_prewarm`` creates it on a real screen, not offscreen.
+            coordinator._install_reader()
         if mode == "warm":
             while True:
                 prewarm = coordinator._prewarm
@@ -550,12 +534,13 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
         else:
             coordinator._prewarm_timer.stop()
             if mode == "cold":
-                coordinator._start_prewarm = lambda: None
-                for reader in _idle_readers(coordinator):
-                    reader.discard()
-                    while reader.running and time.monotonic() < deadline:
-                        app.processEvents()
-                        time.sleep(0.01)
+                # Without a reader the coordinator starts each call cold.
+                reader, coordinator._prewarm = coordinator._prewarm, None
+                if reader is not None:
+                    reader.close()
+                while reader is not None and reader.running and time.monotonic() < deadline:
+                    app.processEvents()
+                    time.sleep(0.01)
         log.take()
         before = len(window.files)
         started = time.perf_counter()
@@ -575,9 +560,9 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
         fd = next(iter(window.files.values()))
         return {"seconds": round(elapsed, 3), "channels": len(fd.channels), "calls": log.take()}
     finally:
-        for reader in _idle_readers(coordinator):
+        reader = coordinator._prewarm
+        if reader is not None:
             reader.close()
-        for reader in _idle_readers(coordinator):
             # Reap before the next run so no child overlaps its timing.
             if reader._thread is not None:
                 reader._thread.join(timeout=15)

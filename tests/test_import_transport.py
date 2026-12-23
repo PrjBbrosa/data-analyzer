@@ -815,6 +815,89 @@ def test_array_copy_still_charges_the_logical_copy_budget(tmp_path):
         read_import_result(tmp_path, request_id="tight", max_bytes=tight_budget)
 
 
+def _token_by_token(manifest):
+    """The manifest bytes as the former pure-Python encoder produced them."""
+    return "".join(json.JSONEncoder(ensure_ascii=True, allow_nan=False,
+                                    separators=(",", ":")).iterencode(manifest))
+
+
+# What encode() can leave in a node: JSON scalars, escaped text, tagged floats.
+_MANIFEST_VALUES = (
+    None, True, False, 0, -1, 1 << 255, -(1 << 255), 0.0, -0.0, .1, 1e22, 1e-7, 5e-324,
+    1.7976931348623157e308, {"float": "nan"}, {"float": "-inf"}, "", "方向盘扭矩 N·m °C",
+    "\U0001f600 \u2028\x00\x1f\x7f\"\\/", "\ud800", {"path": "测量/文件.mf4"}, [], {}, {"ref": 3},
+)
+
+
+@pytest.mark.parametrize("count", [0, 1, 511, 512, 513])
+def test_manifest_batches_match_the_token_encoder(count):
+    from mf4_analyzer.io import import_transport as transport
+
+    nodes = [{"kind": "dict", "items": [["通道" + str(i), _MANIFEST_VALUES[i % len(_MANIFEST_VALUES)]]]}
+             for i in range(count)]
+    files = [{"path": f"{i}.npy", "shape": [i, 2], "writeable": bool(i % 2)} for i in range(count)]
+    for root in ({"ref": 0}, "文本", None, 1.5):
+        manifest = {"version": 3, "request_id": "请求-1", "root": root, "nodes": nodes, "files": files}
+        chunks = list(transport._manifest_chunks(manifest))
+        assert "".join(chunks) == _token_by_token(manifest)
+        assert all(chunks)
+
+
+@pytest.mark.parametrize("count", [0, 1, 511, 512, 513])
+def test_published_manifest_bytes_match_the_token_encoder(tmp_path, count):
+    # The outer list is one node itself, so its children cross the batch edge.
+    value = [{"名称": f"通道{i}", "值": [float("nan"), -0.0, 1e-7][i % 3]} for i in range(count - 1)]
+    value = value if count else "无节点"
+    assert_same(value, roundtrip(value, tmp_path))
+    raw = (tmp_path / "manifest.json").read_bytes()
+    manifest = json.loads(raw)
+    assert len(manifest["nodes"]) == count
+    assert raw == _token_by_token(manifest).encode("ascii")
+
+
+def test_manifest_limit_is_checked_before_the_next_batch(tmp_path, monkeypatch):
+    from mf4_analyzer.io import import_transport as transport
+
+    produced = []
+    original = transport._manifest_chunks
+
+    def record(manifest):
+        for chunk in original(manifest):
+            produced.append(len(chunk))
+            yield chunk
+
+    monkeypatch.setattr(transport, "_manifest_chunks", record)
+    monkeypatch.setattr(transport, "_MAX_MANIFEST", 60_000)
+    value = [[i] for i in range(20_000)]
+    with pytest.raises(ImportTransportLimitError, match="manifest too large"):
+        write_import_result([value, value[:10]], tmp_path, request_id="a", max_bytes=BUDGET)
+    assert sum(produced[:-1]) <= 60_000 < sum(produced)
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_repeated_long_text_is_refused_before_a_batch_is_encoded(tmp_path, monkeypatch, native):
+    """One batch is encoded at once, so its text must already be bounded."""
+    from mf4_analyzer.io import import_transport as transport
+    from mf4_analyzer.io.file_data import FileData
+    from mf4_analyzer.io.native_signal_store import AxisSpec, ChannelSpec, NativeSignalStore
+
+    unit = "单" * 5000
+    if native:
+        value = FileData.from_native_store("units.mf4", NativeSignalStore.build(
+            "units", [AxisSpec("t", "clk", "time", "s", np.arange(2.))],
+            [ChannelSpec(group=0, index=i, original_name=f"通道{i}", axis_id="t",
+                         raw=np.arange(2.), unit=unit) for i in range(40)]))
+    else:
+        value = [unit] * 40
+    monkeypatch.setattr(transport, "_MAX_MANIFEST", 100_000)
+    monkeypatch.setattr(transport, "_manifest_chunks",
+                        lambda manifest: pytest.fail("encoded text that cannot fit"))
+    with pytest.raises(ImportTransportLimitError, match="manifest too large"):
+        write_import_result(value, tmp_path, request_id="a", max_bytes=BUDGET)
+    assert not list(tmp_path.iterdir())
+
+
 def test_manifest_many_fragments_billed_in_blocks_and_exact_limit_preserved(tmp_path, monkeypatch):
     from mf4_analyzer.io import import_transport as transport
 
