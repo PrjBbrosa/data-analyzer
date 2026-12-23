@@ -142,7 +142,8 @@ class _CollapsibleParamSection(QWidget):
         header.setObjectName("inspectorParamHeader")
         header_lay = QHBoxLayout(header)
         header_lay.setContentsMargins(0, 0, 0, 0)
-        header_lay.setSpacing(6)
+        # The title button has its own padding; the summary needs the width.
+        header_lay.setSpacing(2)
 
         self.btn_collapser = QToolButton(header)
         self.btn_collapser.setObjectName("inspectorCollapser")
@@ -184,6 +185,8 @@ class _CollapsibleParamSection(QWidget):
         self._persistent_lay = QVBoxLayout(self._persistent_host)
         self._persistent_lay.setContentsMargins(0, 0, 0, 0)
         self._persistent_lay.setSpacing(4)
+        # Empty, it would still add one more spacing under the header.
+        self._persistent_host.hide()
         root.addWidget(self._persistent_host)
 
         self._body = QFrame(self)
@@ -206,16 +209,17 @@ class _CollapsibleParamSection(QWidget):
         self._motion_policy = resolve_policy(policy)
         self._snap_presentation()
 
-    def set_summary(self, text):
+    def set_summary(self, text, tooltip=None):
         text = str(text)
         self._summary.setText(text)
-        self._summary.setToolTip(text if text else "")
+        self._summary.setToolTip(text if tooltip is None else tooltip)
 
     def summary_text(self):
         return self._summary.text()
 
     def add_persistent(self, widget):
         self._persistent_lay.addWidget(widget)
+        self._persistent_host.show()
 
     def set_body(self, widget):
         while self._body_lay.count():

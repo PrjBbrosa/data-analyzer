@@ -918,6 +918,7 @@ def test_fft_time_peek_edits_controls_scrolls_and_runs_compute(
     QApplication.processEvents()
     assert ctx.spin_overlap.value() == 60
     scroll = win.inspector._scroll
+    _expand_param_section(ctx._axis_section)
     scroll.ensureWidgetVisible(ctx.spin_db_ref)
     QApplication.processEvents()
     _commit_db_reference(ctx.spin_db_ref, "0.002")

@@ -60,6 +60,7 @@ def _check_first_visit(app, window):
 
     check_pan(stack._time_card.toolbar, "#333c3a", "#eff3f2")
     window.toolbar._set_mode("fft")
+    window.inspector.fft_ctx._axis_section.set_expanded(True)
     app.processEvents()
     check_pan(card.toolbar, "#323b43", "#eff2f5")
 
@@ -291,7 +292,7 @@ def _run(root):
     assert app.palette() == fusion
     text = render_application_qss(read_qss_template(), {key: f"ICON/{key}" for key in QSS_ICON_KEYS})
     # The light sheet a fresh process renders. Update it after a QSS change.
-    assert hashlib.sha256(text.encode()).hexdigest() == "1ee93ed7ef897bcb545795c241daac8b4dcea019a6921cfab04556f60d896acb"
+    assert hashlib.sha256(text.encode()).hexdigest() == "b53293533baca3eb7da284de0d90336c8343414f7789d164cead5ed2f6cd6b43"
 
 
 if __name__ == "__main__":

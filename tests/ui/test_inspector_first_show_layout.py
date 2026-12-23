@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 import pytest
 from PyQt5.QtCore import QEvent, QObject, Qt
-from PyQt5.QtWidgets import QFormLayout, QGroupBox, QMainWindow
+from PyQt5.QtWidgets import QFormLayout, QMainWindow
 
 from mf4_analyzer.ui.inspector import Inspector
 
@@ -117,6 +117,7 @@ def _wait_until(qtbot, callback, *, timeout=1500):
 def test_frf_first_open_rows_keep_breathing_gaps(shown_inspector, qtbot):
     _win, inspector = shown_inspector
     inspector.frf_ctx._params_section.set_expanded(True)
+    inspector.frf_ctx.combo_nfft_mode.setCurrentIndex(1)  # adds the NFFT row
     inspector.set_mode("frf")
     _wait_until(
         qtbot,
@@ -200,6 +201,7 @@ def test_frf_reentry_stays_settled(shown_inspector, qtbot):
     """切走再切回（历史上的治愈路径）不得比首开验收更差。"""
     _win, inspector = shown_inspector
     inspector.frf_ctx._params_section.set_expanded(True)
+    inspector.frf_ctx.combo_nfft_mode.setCurrentIndex(1)  # adds the NFFT row
     inspector.set_mode("frf")
     _wait_until(
         qtbot,
@@ -331,8 +333,8 @@ def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, m
         button, body = section.btn_collapser, section._body
         set_expanded = section.set_expanded
         controls = dict(preset=page.preset_bar._load_btns[1],
-                        axes=(page.btn_compute if mode == "frf"
-                              else page.findChild(QGroupBox, "axisSettingsGroup")))
+                        axes=(page._display_section if mode == "frf"
+                              else page._axis_section).parentWidget())
 
     def anchored_positions():
         anchors = [button] if mode == "time" else [button, controls["preset"]]

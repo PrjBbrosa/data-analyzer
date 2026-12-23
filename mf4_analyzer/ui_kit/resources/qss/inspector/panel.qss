@@ -32,11 +32,6 @@ Inspector QGroupBox {
     background-color: transparent;
     font-weight: 600;
 }
-/* 坐标轴设置: drop the 2px right padding so the fluid range editors line up
- * with the card's form fields (色图 / 信号) on the right edge. */
-Inspector QGroupBox#axisSettingsGroup {
-    padding-right: 0;
-}
 /* Title-less 谱参数 / 时频参数 group nested inside a _CollapsibleParamSection:
  * the section header already renders the title, so drop the empty title band
  * (6px margin + 18px top padding) and carry a hairline divider above the
@@ -44,6 +39,12 @@ Inspector QGroupBox#axisSettingsGroup {
 Inspector QGroupBox#paramsSectionBody {
     margin-top: 0;
     padding-top: 9px;
+    border-top: 1px solid {{SURFACE_FIELD_EDGE}};
+}
+/* 坐标轴设置 sits in its own folded card the same way. */
+Inspector QGroupBox#axisSettingsGroup {
+    margin-top: 0;
+    padding: 9px 0 0;
     border-top: 1px solid {{SURFACE_FIELD_EDGE}};
 }
 /* The merged preset/params section sits inside the lower params card.
@@ -200,10 +201,13 @@ QWidget#frfContextual {
     background-color: transparent;
 }
 
-/* Lower parameter panel (谱参数 / 时频参数 + 坐标轴设置 + 预设). */
+/* Parameter cards below the signal card. */
 Inspector QFrame#fftParamsCard,
 Inspector QFrame#fftTimeParamsCard,
 Inspector QFrame#orderParamsCard,
+Inspector QFrame#fftAxisCard,
+Inspector QFrame#fftTimeAxisCard,
+Inspector QFrame#orderAxisCard,
 Inspector QFrame#frfSignalCard,
 Inspector QFrame#frfParamsCard,
 Inspector QFrame#frfDisplayCard,

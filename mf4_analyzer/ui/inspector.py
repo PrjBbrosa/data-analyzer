@@ -361,8 +361,12 @@ class Inspector(QWidget):
         self.top.xaxis_section().presentation_settled.connect(
             partial(self._show_settled_fold, self.top.xaxis_section()))
         for section in (self.fft_ctx._fft_section, self.fft_time_ctx._tf_section,
-                        self.order_ctx._order_section, self.frf_ctx._params_section):
+                        self.order_ctx._order_section, self.frf_ctx._params_section,
+                        self.fft_ctx._axis_section, self.fft_time_ctx._axis_section,
+                        self.order_ctx._axis_section, self.frf_ctx._display_section):
             section.presentation_settled.connect(partial(self._show_settled_fold, section))
+        for ctx in (self.fft_ctx, self.order_ctx, self.frf_ctx):
+            ctx.optional_rows_changed.connect(self._settle_page)
         for ctx in (self.fft_ctx, self.fft_time_ctx, self.order_ctx, self.frf_ctx):
             ctx.btn_facts.toggled.connect(self._show_opened_facts)
             ctx.btn_view_alerts.clicked.connect(self._reveal_facts)
