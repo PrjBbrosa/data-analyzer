@@ -50,6 +50,7 @@ SYNTHETIC = (
     ("eps_60k_x10.xlsx", "load_excel"),
     ("eps_1m_x10.mat", "load_mat"),
     ("eps_240k_x8.tdms", "load_tdms"),
+    ("eps_200k_x10.mf4", "load_mf4"),
 )
 FAMILIES = {
     "load_tdms": "tdms", "load_hdf": "hdf", "load_mat": "mat",
@@ -59,6 +60,7 @@ FAMILIES = {
 
 
 def make_samples(out):
+    from asammdf import MDF, Signal
     from openpyxl import Workbook
     from nptdms import ChannelObject, TdmsWriter
     from scipy.io import savemat
@@ -89,6 +91,11 @@ def make_samples(out):
     with TdmsWriter(out / SYNTHETIC[3][0]) as writer:
         writer.write_segment([ChannelObject("EPS", name, values, {"wf_increment": .001})
                               for name, values in tdms.items()])
+    mf4 = columns(200_000, 11)
+    clock = mf4.pop("Time")
+    with MDF(version="4.10") as measurement:
+        measurement.append([Signal(values, clock, name=name) for name, values in mf4.items()])
+        measurement.save(out / SYNTHETIC[4][0], overwrite=True)
 
 
 class GraphDigest:
@@ -299,7 +306,14 @@ def compare_graph(expected, actual, path="$"):
 
 
 def run(args, samples, output_dir):
+    from mf4_analyzer.io import import_process
     from mf4_analyzer.io.import_process import run_import
+
+    if getattr(args, "worker_exe", None):
+        # Same broker, but parsing runs in the packaged reader process.
+        worker = str(args.worker_exe.resolve(strict=True))
+        import_process._worker_command = lambda request: [
+            worker, "--import-worker-request", str(request)]
 
     real = [(name, method, args.fixtures / name) for name, method in REAL + SUPPLEMENTAL]
     inputs = real + [(name, method, samples / name) for name, method in SYNTHETIC]
@@ -376,6 +390,8 @@ def main():
             command.add_argument("--match", action="append", help="retain matching sample or method")
         if name == "timing":
             command.add_argument("--idle", choices=("cold", "light", "mdf"), action="append")
+            command.add_argument("--worker-exe", type=Path,
+                                 help="parse in this packaged TraceLab EXE of the same commit")
         if name == "gui":
             command.add_argument("--recent", action="store_true", help="open test1.mf4 after 40 s idle")
     args = parser.parse_args()
