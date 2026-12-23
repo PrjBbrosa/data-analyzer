@@ -52,7 +52,9 @@ from ._helpers import (
     make_db_reference_control,
     recommend_preset_for_unit,
 )
-from ._effective_facts import add_compute_row, attach_effective_facts_card
+from ._effective_facts import (
+    add_compute_row, attach_effective_facts_card, make_action_card,
+)
 from .collapsible import _CollapsibleParamSection
 from .presets import PresetBar
 
@@ -364,7 +366,7 @@ class FFTContextual(QWidget):
         self.btn_fft.setIcon(Icons.mode_fft())
         self.btn_fft.setIconSize(QSize(16, 16))
         self.btn_fft.setProperty("role", "primary")
-        add_compute_row(self, params_lay, self.btn_fft)
+        add_compute_row(self, make_action_card(self), self.btn_fft)
         root.addWidget(params_card)
         attach_effective_facts_card(
             self,
@@ -373,6 +375,7 @@ class FFTContextual(QWidget):
             placeholder="尚无计算结果；点击『计算 FFT』后在此显示实际参数。",
             summary_refresh=self._refresh_fft_summary,
         )
+        root.addWidget(self.action_card)
         root.addStretch()
 
         # 2026-04-27 fix-4: unify the label-column width across the

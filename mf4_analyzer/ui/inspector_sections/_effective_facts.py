@@ -12,7 +12,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from PyQt5.QtCore import QSize, Qt
-from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout
+from PyQt5.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QVBoxLayout,
+)
 
 from ...ui_kit.icons import Icons
 from ._helpers import _make_group_header
@@ -316,11 +318,51 @@ def normalize_effective_warnings(warnings) -> list[str]:
     return seen
 
 
+def make_action_card(host) -> QVBoxLayout:
+    """Build ``host.action_card``: what blocks a run, then the primary button.
+
+    Inspector pins this card below its scroll area. Used alone, the page keeps
+    it as its own last card. Everything goes above the button row: the card
+    grows upward, so the button stays where it is.
+    """
+    host.action_card = QFrame(host)
+    host.action_card.setObjectName("inspectorActionCard")
+    host.action_card.setAttribute(Qt.WA_StyledBackground, True)
+    layout = QVBoxLayout(host.action_card)
+    layout.setContentsMargins(10, 10, 10, 10)
+    layout.setSpacing(6)
+    return layout
+
+
 def add_compute_row(host, layout, primary) -> QToolButton:
-    """Place ``primary`` with the 有效事实 toggle on its right."""
+    """Place ``primary`` with the 有效事实 toggle on its right.
+
+    Above them goes the line counting the alerts in the facts card, which can
+    itself be scrolled out of view.
+    """
+    lbl_alert_count = QLabel("", host)
+    lbl_alert_count.setObjectName("inspectorAlertCount")
+    btn_view_alerts = QPushButton("查看", host)
+    btn_view_alerts.setObjectName("inspectorViewAlerts")
+    btn_view_alerts.setAccessibleName("查看提醒")
+    btn_view_alerts.setProperty("role", "link")
+    btn_view_alerts.setFlat(True)
+    btn_view_alerts.setCursor(Qt.PointingHandCursor)
+    btn_view_alerts.setFocusPolicy(Qt.StrongFocus)
+    alert_row = QHBoxLayout()
+    alert_row.setContentsMargins(0, 0, 0, 0)
+    alert_row.setSpacing(6)
+    alert_row.addWidget(lbl_alert_count, 1)
+    alert_row.addWidget(btn_view_alerts)
+    layout.addLayout(alert_row)
+    host.lbl_alert_count = lbl_alert_count
+    host.btn_view_alerts = btn_view_alerts
+
     row = QHBoxLayout()
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(6)
+    # Tab order follows parenting: the primary button must join before the toggle.
+    layout.addLayout(row)
     row.addWidget(primary, 1)
     button = QToolButton(host)
     button.setObjectName("inspectorFactsToggle")
@@ -330,7 +372,6 @@ def add_compute_row(host, layout, primary) -> QToolButton:
     button.setToolTip("有效事实：这次计算实际用的参数")
     button.setAccessibleName("有效事实")
     row.addWidget(button, 0, Qt.AlignVCenter)
-    layout.addLayout(row)
     host.btn_facts = button
     return button
 
@@ -344,6 +385,7 @@ def attach_effective_facts_card(
     summary_refresh=None,
     extra_label: QLabel | None = None,
     extra_shown=None,
+    extra_problems=None,
 ):
     """Build the facts card on ``host`` and expose set/clear/stale APIs.
 
@@ -351,7 +393,7 @@ def attach_effective_facts_card(
     ``summary_refresh`` is called when shortened facts change the collapsed
     summary suffix (FFT / spectrogram / order). ``extra_label`` is a page's own
     line inside the card; ``extra_shown(opened)`` says whether it has anything
-    to show in that state.
+    to show in that state and ``extra_problems()`` how many problems it reports.
     """
     names = {
         "fft": ("fftFactsCard", "fftFactsPlaceholder", "fftEffectiveFacts"),
@@ -412,10 +454,10 @@ def attach_effective_facts_card(
         has_content = bool(rows or host._effective_warnings)
         lbl_facts.setText("\n".join(rows))
         lbl_facts.setVisible(opened and bool(rows))
+        warnings = list(host._effective_warnings)
+        attention = [line for line in host._effective_attention if line not in warnings]
         # The open card already lists the attention rows among the facts.
-        alerts = list(host._effective_warnings)
-        if not opened:
-            alerts += [line for line in host._effective_attention if line not in alerts]
+        alerts = warnings if opened else warnings + attention
         lbl_warnings.setText("\n".join(f"• {line}" for line in alerts))
         lbl_warnings.setVisible(bool(alerts))
         lbl_placeholder.setVisible(opened and not has_content)
@@ -424,8 +466,14 @@ def attach_effective_facts_card(
         if extra_label is not None:
             extra_label.setVisible(extra)
         facts_card.setVisible(opened or bool(alerts) or extra)
+        count = len(warnings) + len(attention)
+        if extra_problems is not None:
+            count += extra_problems()
+        host.lbl_alert_count.setText(f"有 {count} 条提醒")
+        host.lbl_alert_count.setVisible(count > 0)
+        host.btn_view_alerts.setVisible(count > 0)
         state = "stale" if host._effective_facts_stale else "fresh"
-        for widget in (lbl_facts, lbl_warnings, lbl_placeholder):
+        for widget in (lbl_facts, lbl_warnings, lbl_placeholder, host.lbl_alert_count):
             if widget.property("factsState") == state:
                 continue
             widget.setProperty("factsState", state)

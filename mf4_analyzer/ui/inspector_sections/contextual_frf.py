@@ -46,6 +46,7 @@ from ._effective_facts import (  # noqa: F401  — formatters re-exported below
     add_compute_row,
     attach_effective_facts_card,
     format_effective_facts,
+    make_action_card,
     normalize_effective_warnings,
 )
 from .collapsible import _CollapsibleParamSection
@@ -239,6 +240,10 @@ class FrfContextual(QWidget):
         self._time_range_slot.setContentsMargins(0, 0, 0, 0)
         self._time_range_slot.setSpacing(0)
         mapping_layout.addLayout(self._time_range_slot)
+        self.btn_view_time = QPushButton("在时域查看", mapping_card)
+        self.btn_view_time.setProperty("role", "secondary")
+        self.btn_view_time.setToolTip(_FRF_TOOLTIPS["view_time"])
+        mapping_layout.addWidget(self.btn_view_time)
         root.addWidget(mapping_card)
 
         params_card = QFrame(self)
@@ -359,50 +364,7 @@ class FrfContextual(QWidget):
         )
 
         self._params_section.set_body(compute_group)
-
-        self.lbl_validation = QLabel("", params_card)
-        self.lbl_validation.setObjectName("frfValidationMessage")
-        self.lbl_validation.setWordWrap(True)
-        self.lbl_validation.hide()
-        params_layout.addWidget(self.lbl_validation)
-        # S5: a multi-output overlay with a missing unit draws raw values on
-        # one magnitude axis only after this explicit confirmation.
-        self.chk_confirm_units = QCheckBox("单位未核实，按原值绘制", params_card)
-        self.chk_confirm_units.setObjectName("frfConfirmUnits")
-        self.chk_confirm_units.hide()
-        params_layout.addWidget(self.chk_confirm_units)
-
-        self.btn_compute = QPushButton("计算频响", params_card)
-        self.btn_compute.setIcon(Icons.mode_frf())
-        self.btn_compute.setIconSize(QSize(16, 16))
-        self.btn_compute.setProperty("role", "primary")
-        self.btn_compute.setToolTip(_FRF_TOOLTIPS["compute"])
-        add_compute_row(self, params_layout, self.btn_compute)
-        self.btn_view_time = QPushButton("在时域查看", params_card)
-        self.btn_view_time.setProperty("role", "secondary")
-        self.btn_view_time.setToolTip(_FRF_TOOLTIPS["view_time"])
-        params_layout.addWidget(self.btn_view_time)
         root.addWidget(params_card)
-
-        # Per-pair outcome of the last multi-output request (done / failed
-        # with reason); the facts above describe the CURRENT output.
-        self.lbl_pair_status = QLabel("", self)
-        self.lbl_pair_status.setObjectName("frfPairStatus")
-        self.lbl_pair_status.setWordWrap(True)
-        self.lbl_pair_status.setTextFormat(Qt.PlainText)
-        self.lbl_pair_status.setTextInteractionFlags(
-            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
-        )
-        self._pair_status_lines = ()
-        self._pair_status_problems = ()
-        attach_effective_facts_card(
-            self,
-            root,
-            prefix="frf",
-            placeholder=_FACTS_PLACEHOLDER,
-            extra_label=self.lbl_pair_status,
-            extra_shown=self._pair_status_shown,
-        )
 
         display_card = QFrame(self)
         display_card.setObjectName("frfDisplayCard")
@@ -499,6 +461,48 @@ class FrfContextual(QWidget):
         display_layout.addLayout(display_form)
         display_layout.addWidget(self.lbl_delay_retention)
         root.addWidget(display_card)
+
+        action_layout = make_action_card(self)
+        self.lbl_validation = QLabel("", self.action_card)
+        self.lbl_validation.setObjectName("frfValidationMessage")
+        self.lbl_validation.setWordWrap(True)
+        self.lbl_validation.hide()
+        action_layout.addWidget(self.lbl_validation)
+        # S5: a multi-output overlay with a missing unit draws raw values on
+        # one magnitude axis only after this explicit confirmation.
+        self.chk_confirm_units = QCheckBox("单位未核实，按原值绘制", self.action_card)
+        self.chk_confirm_units.setObjectName("frfConfirmUnits")
+        self.chk_confirm_units.hide()
+        action_layout.addWidget(self.chk_confirm_units)
+
+        self.btn_compute = QPushButton("计算频响")
+        self.btn_compute.setIcon(Icons.mode_frf())
+        self.btn_compute.setIconSize(QSize(16, 16))
+        self.btn_compute.setProperty("role", "primary")
+        self.btn_compute.setToolTip(_FRF_TOOLTIPS["compute"])
+        add_compute_row(self, action_layout, self.btn_compute)
+
+        # Per-pair outcome of the last multi-output request (done / failed
+        # with reason); the facts above describe the CURRENT output.
+        self.lbl_pair_status = QLabel("", self)
+        self.lbl_pair_status.setObjectName("frfPairStatus")
+        self.lbl_pair_status.setWordWrap(True)
+        self.lbl_pair_status.setTextFormat(Qt.PlainText)
+        self.lbl_pair_status.setTextInteractionFlags(
+            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
+        )
+        self._pair_status_lines = ()
+        self._pair_status_problems = ()
+        attach_effective_facts_card(
+            self,
+            root,
+            prefix="frf",
+            placeholder=_FACTS_PLACEHOLDER,
+            extra_label=self.lbl_pair_status,
+            extra_shown=self._pair_status_shown,
+            extra_problems=self._pair_problem_count,
+        )
+        root.addWidget(self.action_card)
 
         root.addStretch(1)
 
@@ -877,6 +881,9 @@ class FrfContextual(QWidget):
         lines = self._pair_status_lines if opened else self._pair_status_problems
         self.lbl_pair_status.setText("\n".join(lines))
         return bool(lines)
+
+    def _pair_problem_count(self) -> int:
+        return len(self._pair_status_problems)
 
     def pair(self):
         return self.input_source(), self.output_source()

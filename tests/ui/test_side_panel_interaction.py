@@ -659,7 +659,7 @@ _ANALYSIS_WINDOWS = (
     ("fft", "fft_ctx", "combo_win", "_fft_section", "hamming"),
     ("fft_time", "fft_time_ctx", "combo_win", "_tf_section", "blackman"),
     ("order", "order_ctx", "combo_win", "_order_section", "bartlett"),
-    ("frf", "frf_ctx", "combo_window", None, "hamming"),
+    ("frf", "frf_ctx", "combo_window", "_params_section", "hamming"),
 )
 
 

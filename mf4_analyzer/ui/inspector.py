@@ -1,11 +1,16 @@
 """Right pane: persistent top + contextual bottom card.
 
+The primary button of each page sits in an action card pinned below the scroll
+area, with the help link under it.
+
 Owns the inspector_state_dict (per section 12.1 of the design spec):
 caches the user's last input on each mode's contextual widget so that
 switching modes preserves context.
 """
 
-from PyQt5.QtCore import QCoreApplication, QEvent, QSize, Qt, pyqtSignal
+from functools import partial
+
+from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -46,6 +51,11 @@ from .inspector_sections.time_filter import FilterPanel
 # wraps to its own right-aligned line) so it shrinks with the pane instead
 # of forcing a horizontal scrollbar — see _build_axis_row.
 _INSPECTOR_CONTENT_MAX_WIDTH = 272
+# Same gutter as between two cards.
+_CARD_GAP = 8
+# The action card covers this much of the scroll area, so that content passes
+# under its rounded corners instead of being cut along a line.
+_ACTION_OVERLAP = 6
 
 
 def _accent_choice(choice, mode):
@@ -178,6 +188,18 @@ class Inspector(QWidget):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         lay.addWidget(self._scroll, 1)
 
+        lay.addSpacing(-_ACTION_OVERLAP)
+        self._action_stack = _ContextualStack(self)
+        self._action_stack.setObjectName("inspectorActionStack")
+        self._action_stack.setFixedWidth(_INSPECTOR_CONTENT_MAX_WIDTH)
+        self._action_stack.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        action_row = QHBoxLayout()
+        action_row.setContentsMargins(0, 0, 0, 0)
+        action_row.addItem(_ContextualStackItem(self._action_stack))
+        action_row.addStretch(1)
+        lay.addLayout(action_row)
+        self._action_stack.raise_()
+
         # 2026-06-22 unify-help-link: one persistent '?  使用说明' link pinned
         # to the Inspector's bottom-right, OUTSIDE the scroll area, so it sits
         # at the same visual position in every mode regardless of how tall the
@@ -242,7 +264,7 @@ class Inspector(QWidget):
         self._scroll_body.setAttribute(Qt.WA_StyledBackground, True)
         self._scroll_body.setFixedWidth(_INSPECTOR_CONTENT_MAX_WIDTH)
         body_lay = QVBoxLayout(self._scroll_body)
-        body_lay.setContentsMargins(0, 0, 0, 0)
+        body_lay.setContentsMargins(0, 0, 0, _CARD_GAP + _ACTION_OVERLAP)
         body_lay.setSpacing(6)
 
         self._current_mode = 'time'
@@ -258,8 +280,7 @@ class Inspector(QWidget):
         # independent white cards — ① 横坐标 (xaxis + 「应用」) and ② 时间范围·滤波.
         # Expose them on the Inspector for structural assertions and downstream
         # use. The FilterPanel is mounted INSIDE card ②, below the time-range
-        # group, and the single contextual 「绘图」 button is the card's bottom
-        # action so range + filter submit together. `filter_changed` is
+        # group; the pinned 「绘图」 button submits both. `filter_changed` is
         # intentionally NOT wired to a replot — the filter is read on the next
         # 「绘图」 submit (avoids recompute on every keystroke). Filtering is
         # opt-in via the panel's 「滤波」 checkbox (default OFF), placed as the
@@ -268,8 +289,9 @@ class Inspector(QWidget):
         self._range_filter_card = self.top.range_card()
         self.filter_panel = FilterPanel(self._range_filter_card)
         self.top.range_card_layout().addWidget(self.filter_panel)
+        # Nothing is left to show in it once its action card is pinned.
         self.time_ctx = TimeContextual(self._range_filter_card)
-        self.top.range_card_layout().addWidget(self.time_ctx)
+        self.time_ctx.hide()
         set_page_accent(self.time_ctx.btn_plot, "time", "primary")
         set_page_accent(self.top.btn_apply_xaxis, "time", "secondary")
         _accent_choice(self.top.choice_xaxis, "time")
@@ -301,6 +323,7 @@ class Inspector(QWidget):
                 _accent_choice(choice, section)
             for check in context.findChildren(QCheckBox):
                 set_page_accent(check, section, "check")
+            set_page_accent(context.btn_view_alerts, section, "link")
             context.preset_bar.set_custom_slot_accent(section)
             if section != 'frf':
                 set_page_accent(context.db_reference_control.manage_button, section, "icon")
@@ -310,6 +333,12 @@ class Inspector(QWidget):
             set_page_accent(button, "frf", "secondary")
         body_lay.addItem(_ContextualStackItem(self.contextual_stack))
         self.contextual_stack.setVisible(False)
+        self._action_cards = {'time': self.time_ctx.action_card}
+        for section in self._analysis_target_titles:
+            self._action_cards[section] = self._analysis_context(section).action_card
+        for card in self._action_cards.values():
+            self._action_stack.addWidget(card)
+            card.installEventFilter(self)
 
         # Do not addStretch here. The host layout already pins this body to
         # the top and absorbs leftover viewport height. An inner stretch
@@ -332,9 +361,10 @@ class Inspector(QWidget):
         self.top.btn_collapser.toggled.connect(self._settle_page)
         for section in (self.fft_ctx._fft_section, self.fft_time_ctx._tf_section,
                         self.order_ctx._order_section, self.frf_ctx._params_section):
-            section.presentation_settled.connect(self._settle_page)
+            section.presentation_settled.connect(partial(self._show_settled_fold, section))
         for ctx in (self.fft_ctx, self.fft_time_ctx, self.order_ctx, self.frf_ctx):
             ctx.btn_facts.toggled.connect(self._show_opened_facts)
+            ctx.btn_view_alerts.clicked.connect(self._reveal_facts)
         self.filter_panel.settings_shown_changed.connect(self._settle_page)
         self.top.xaxis_apply_requested.connect(self.xaxis_apply_requested)
         self.top.xaxis_drop_hint_dismissed.connect(self.xaxis_drop_hint_dismissed)
@@ -384,9 +414,24 @@ class Inspector(QWidget):
             self._time_domain_card.setVisible(False)
             self.contextual_stack.setVisible(True)
             self.contextual_stack.setCurrentIndex(idx)
+        self._action_stack.setCurrentWidget(self._action_cards[mode])
         self._place_range_group_for_mode(mode)
         self._update_help_guide(mode)
         self._settle_page()
+
+    def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+        # Left to Qt, a card that lost a line keeps its old height for a few
+        # event loop turns, and the button can be painted above its place.
+        if (event.type() == QEvent.LayoutRequest
+                and watched is self._action_stack.currentWidget()):
+            self._settle_action_card()
+        return super().eventFilter(watched, event)
+
+    def _settle_action_card(self):
+        for layout in reversed(self._action_stack.currentWidget().findChildren(QLayout)):
+            layout.activate()
+        self._action_stack.updateGeometry()
+        self.layout().activate()
 
     def _settle_page(self):
         """Propagate changed size hints before the next backing-store flush.
@@ -397,6 +442,7 @@ class Inspector(QWidget):
         """
         if not self.isVisible():
             return
+        self._settle_action_card()
         page = (self._time_domain_card if self._current_mode == 'time'
                 else self.contextual_stack.currentWidget())
         for layout in reversed(page.findChildren(QLayout)):
@@ -409,24 +455,28 @@ class Inspector(QWidget):
         # page's scrollbar range and viewport width for its first paint.
         QCoreApplication.sendEvent(self._scroll, QEvent(QEvent.LayoutRequest))
 
-    def _show_opened_facts(self, opened):
-        """Settle the page, then bring the facts just opened into view.
-
-        The compute row can sit at the bottom edge of a short window, so the
-        card would otherwise open below it with nothing visibly changing. The
-        button stays on screen when the card is taller than the viewport.
-        """
+    def _show_settled_fold(self, section):
         self._settle_page()
-        if not opened or not self.isVisible():
+        if section.is_expanded():
+            self._reveal(section)
+
+    def _show_opened_facts(self, opened):
+        self._settle_page()
+        if opened:
+            self._reveal_facts()
+
+    def _reveal_facts(self):
+        self._reveal(self.contextual_stack.currentWidget()._facts_card)
+
+    def _reveal(self, widget):
+        """Scroll just far enough to show ``widget``, never past its top."""
+        if not widget.isVisible():
             return
-        ctx = self.contextual_stack.currentWidget()
-        content = self._scroll.widget()
-        card, button = ctx._facts_card, ctx.btn_facts
-        bottom = card.mapTo(content, card.rect().bottomLeft()).y()
-        top = button.mapTo(content, button.rect().topLeft()).y()
+        top = widget.mapTo(self._scroll.widget(), QPoint()).y()
+        bottom = top + widget.height() + _CARD_GAP + _ACTION_OVERLAP
         bar = self._scroll.verticalScrollBar()
-        wanted = bottom + 8 - self._scroll.viewport().height()
-        bar.setValue(max(bar.value(), min(wanted, top - 8)))
+        wanted = max(bar.value(), bottom - self._scroll.viewport().height())
+        bar.setValue(min(wanted, top))
 
     def _update_help_guide(self, mode):
         # The persistent bottom-right help link targets the current mode's

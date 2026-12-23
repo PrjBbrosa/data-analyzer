@@ -359,7 +359,14 @@ def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, m
                 else:
                     set_expanded(expanded)
             assert body.isVisible() == expanded
-            assert bar.value() == min(scroll_before, bar.maximum())
+            wanted = min(scroll_before, bar.maximum())
+            if expanded and mode != "time":
+                # Just enough to show the opened section, never past its header.
+                host = inspector._scroll.widget()
+                top = section.mapTo(host, section.rect().topLeft()).y()
+                over = top + section.height() + 14 - inspector._scroll.viewport().height()
+                wanted = min(max(wanted, over), top)
+            assert bar.value() == wanted
             assert anchored_positions() == before
 
 
@@ -387,24 +394,20 @@ def test_opened_facts_are_scrolled_into_view(shown_inspector, qtbot, qapp, mode,
     ctx = inspector.contextual_stack.currentWidget()
     win.resize(320, 510)
     qapp.processEvents()
-    viewport = inspector._scroll.viewport()
 
     def span(widget):
-        top = widget.mapTo(viewport, widget.rect().topLeft()).y()
+        top = widget.mapTo(inspector, widget.rect().topLeft()).y()
         return top, top + widget.height()
 
-    # Compute row resting on the bottom edge, the card opens entirely below.
     bar = inspector._scroll.verticalScrollBar()
-    bar.setValue(bar.value() + span(ctx.btn_facts)[1] - viewport.height())
     ctx._facts_card.setMinimumHeight(rows * 18)
     ctx.btn_facts.click()
     top, bottom = span(ctx._facts_card)
-    button_top, button_bottom = span(ctx.btn_facts)
-    assert button_top >= 0 and button_bottom <= viewport.height()
+    first, last = span(inspector._scroll)[0], span(ctx.action_card)[0]
     if rows == 2:
-        assert top >= 0 and bottom <= viewport.height()
+        assert top >= first and bottom <= last
     else:
-        assert top < viewport.height() // 2
+        assert top == first
     # Closing must not throw the page somewhere else first.
     before = bar.value()
     ctx.btn_facts.click()

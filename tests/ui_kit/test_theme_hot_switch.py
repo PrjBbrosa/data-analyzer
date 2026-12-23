@@ -291,7 +291,7 @@ def _run(root):
     assert app.palette() == fusion
     text = render_application_qss(read_qss_template(), {key: f"ICON/{key}" for key in QSS_ICON_KEYS})
     # The light sheet a fresh process renders. Update it after a QSS change.
-    assert hashlib.sha256(text.encode()).hexdigest() == "fc4ef39e4fe0a86cc271397d84a5fe1a7a598916a3bb922b5c94dcf7c3a949f3"
+    assert hashlib.sha256(text.encode()).hexdigest() == "47a1f6aa0129b6d110c359aee24a508e2334c0f79769ee38a6f4b09269b90be5"
 
 
 if __name__ == "__main__":

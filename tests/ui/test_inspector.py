@@ -430,9 +430,9 @@ def test_frf_contextual_uses_four_separated_html_information_cards(qtbot):
     assert not facts.isVisible()
     ctx.btn_facts.click()
     qtbot.wait(20)
-    # The facts open next to the button that opens them.
-    assert params.y() + params.height() <= facts.y() - 8
-    assert facts.y() + facts.height() <= display.y() - 8
+    # The facts are last in the page; the pinned ⓘ button scrolls to them.
+    assert display.y() + display.height() <= facts.y() - 8
+    assert facts.y() + facts.height() <= ctx.action_card.y() - 8
     assert ctx.findChild(QLabel, "frfContextTitle") is None
     assert ctx.findChild(QLabel, "frfSisoBadge").text() == "SISO"
     assert ctx.findChild(QLabel, "frfFlowBlock").text() == "被辨识系统  H(f)"
@@ -1406,7 +1406,8 @@ def test_fft_relocated_amplitude_unit_keeps_288px_axis_geometry(qapp, qtbot):
         assert abs(unit_right - row_right) <= 1
         assert abs(unit_right - weighting_right) <= 2
         assert unit_right <= ctx.width()
-        assert ctx.sizeHint().height() == 736
+        # 22 px more than one shared card: the action card's margins and gutter.
+        assert ctx.sizeHint().height() == 758
     finally:
         qapp.setStyleSheet(old_sheet)
 
@@ -1881,18 +1882,14 @@ def test_order_contextual_presets_precede_compute_and_no_cancel(qapp):
 
     oc = OrderContextual()
 
-    # 2026-06-13 split: presets + compute action now share the params_card,
-    # so order is asserted within that card's layout (not the root).
+    # The presets stay in the params card; the compute action has its own
+    # card after it.
     params = oc.findChild(QFrame, "orderParamsCard")
     assert params is not None
-    plan = params.layout()
-    assert hasattr(oc, "_order_section")
-    action_row = next(
-        index for index in range(plan.count())
-        if plan.itemAt(index).layout() is not None
-        and plan.itemAt(index).layout().indexOf(oc.btn_ot) >= 0
-    )
-    assert plan.indexOf(oc._order_section) < action_row
+    assert params.isAncestorOf(oc.preset_bar)
+    assert oc.action_card.isAncestorOf(oc.btn_ot)
+    plan = oc.layout()
+    assert plan.indexOf(params) < plan.indexOf(oc.action_card)
     assert oc.preset_bar.parentWidget() is not oc
     assert not any(gb.title() == "预设配置" for gb in oc.findChildren(QGroupBox))
     assert not hasattr(oc, "btn_cancel")
@@ -3554,8 +3551,8 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
 
 
 def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
-    """2026-06-22 卡片重组: 横坐标 is its own card; 时间范围+滤波+绘图 share a
-    second card. timeDomainSettingsCard is now a transparent outer host."""
+    """2026-06-22 卡片重组: 横坐标 is its own card; 时间范围+滤波 share a
+    second card and 绘图 sits in the pinned action card. timeDomainSettingsCard is now a transparent outer host."""
     from pathlib import Path
     from PyQt5.QtWidgets import QFrame
     from mf4_analyzer.ui.inspector import Inspector
@@ -3582,12 +3579,10 @@ def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
         assert insp._xaxis_card is xaxis_card
         assert insp._range_filter_card is range_card
 
-        # 绘图 button + filter panel are bottom of the range card (card ②).
-        assert range_card.layout().indexOf(insp.time_ctx) >= 0
-        assert range_card.layout().indexOf(insp.filter_panel) >= 0
-        # 绘图 sits below the filter panel.
-        assert (range_card.layout().indexOf(insp.time_ctx)
-                > range_card.layout().indexOf(insp.filter_panel))
+        # The filter panel ends the range card (card ②); 绘图 is pinned.
+        assert range_card.layout().indexOf(insp.filter_panel) == range_card.layout().count() - 1
+        assert not range_card.isAncestorOf(insp.time_ctx.btn_plot)
+        assert insp.time_ctx.btn_plot.isVisible()
 
         body_left = insp._scroll_body.mapTo(
             insp, insp._scroll_body.rect().topLeft()

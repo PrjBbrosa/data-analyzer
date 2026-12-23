@@ -198,7 +198,7 @@ QWidget#frfContextual {
     background-color: transparent;
 }
 
-/* Lower parameter panel (谱参数 / 时频参数 + 坐标轴设置 + 预设 + action). */
+/* Lower parameter panel (谱参数 / 时频参数 + 坐标轴设置 + 预设). */
 Inspector QFrame#fftParamsCard,
 Inspector QFrame#fftTimeParamsCard,
 Inspector QFrame#orderParamsCard,
@@ -208,7 +208,8 @@ Inspector QFrame#frfDisplayCard,
 Inspector QFrame#frfFactsCard,
 Inspector QFrame#fftFactsCard,
 Inspector QFrame#fftTimeFactsCard,
-Inspector QFrame#orderFactsCard {
+Inspector QFrame#orderFactsCard,
+Inspector QFrame#inspectorActionCard {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
@@ -285,6 +286,20 @@ Inspector QFrame#fftTimeFactsCard QLabel[factsRole="warning"][factsState="stale"
 Inspector QFrame#orderFactsCard QLabel[factsRole="warning"][factsState="stale"] {
     background-color: {{WORKSPACE_FRF_FACTS_CARD_LABEL_WARNING_STALE_BG}};
     border-color: {{SURFACE_SOFT_DIVIDER}};
+    color: {{SURFACE_DISABLED_TEXT}};
+}
+
+/* Scrolled content shows through beside the action card's rounded corners. */
+Inspector QStackedWidget#inspectorActionStack {
+    background-color: transparent;
+    border: none;
+}
+/* 「有 N 条提醒 / 查看」 in the pinned action card. */
+Inspector QLabel#inspectorAlertCount {
+    background: transparent;
+    color: {{SURFACE_WARNING_STRONG_TEXT}};
+}
+Inspector QLabel#inspectorAlertCount[factsState="stale"] {
     color: {{SURFACE_DISABLED_TEXT}};
 }
 
@@ -419,6 +434,7 @@ Inspector QLabel#heatmapSelectionOverflow {
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
 }
+Inspector QPushButton#inspectorViewAlerts,
 Inspector QPushButton#heatmapSelectionDetails {
     color: {{CONTROL_ACCENT_STRONG}};
     background-color: transparent;
@@ -427,11 +443,16 @@ Inspector QPushButton#heatmapSelectionDetails {
     border-color: transparent;
     border-radius: 4px;
 }
+Inspector QPushButton#inspectorViewAlerts:hover,
 Inspector QPushButton#heatmapSelectionDetails:hover,
 Inspector QPushButton#heatmapSelectionDetails:focus {
     background-color: {{CONTROL_ACCENT_WASH}};
 }
 Inspector QPushButton#heatmapSelectionDetails:focus {
+    border-color: {{CONTROL_ACCENT_LINE_SOFT}};
+}
+Inspector QPushButton#inspectorViewAlerts:focus {
+    background-color: {{CONTROL_ACCENT_WASH}};
     border-color: {{CONTROL_ACCENT_LINE_SOFT}};
 }
 Inspector QListWidget#heatmapSelectionPreview QScrollBar::handle:vertical {

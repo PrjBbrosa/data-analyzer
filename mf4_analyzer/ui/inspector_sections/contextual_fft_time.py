@@ -292,7 +292,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         # ---- 操作 ----
         self.btn_compute = QPushButton("计算时频图")
         self.btn_compute.setProperty("role", "primary")
-        self._build_heatmap_actions(params_lay, self.btn_compute, self._tf_section)
+        self._build_heatmap_actions(self.btn_compute, self._tf_section)
 
         root.addWidget(params_card)
         self._budget_details = {}
@@ -310,7 +310,9 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
             summary_refresh=self._refresh_tf_summary,
             extra_label=self.lbl_budget,
             extra_shown=self._budget_shown,
+            extra_problems=self._budget_problem_count,
         )
+        root.addWidget(self.action_card)
         root.addStretch()
 
         # 2026-04-27 fix-4: unify label-column width across the sig_card
@@ -391,6 +393,9 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
 
     def _budget_shown(self, opened):
         return bool(self.lbl_budget.text()) and (opened or self._budget_problem)
+
+    def _budget_problem_count(self):
+        return len(self._budget_details) or int(self._budget_problem)
 
     def record_budget_detail(self, source, label, text):
         self._budget_details[source] = (label, text)

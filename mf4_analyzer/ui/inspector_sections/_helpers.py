@@ -400,7 +400,7 @@ def _make_params_card(owner, object_name):
     (the green ``sig_card`` nested inside the contextual's own background).
     The user asked for two independent, vertically-separated panels each with
     its own border and backdrop. This frame hosts everything below the
-    ``sig_card`` (params + axis settings + presets + compute button) so it
+    ``sig_card`` (params + axis settings + presets) so it
     renders as a second full-width card; the contextual widget itself is now
     a transparent host and an 8px gutter (root spacing) separates the cards.
 

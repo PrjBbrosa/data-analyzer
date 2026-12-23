@@ -292,10 +292,11 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         self.btn_ot = QPushButton("计算阶次图")
         self.btn_ot.setProperty("role", "primary")
         self.btn_ot.setMinimumHeight(32)
-        self._build_heatmap_actions(params_lay, self.btn_ot, self._order_section)
+        self._build_heatmap_actions(self.btn_ot, self._order_section)
 
-        self.lbl_progress = QLabel("")
-        params_lay.addWidget(self.lbl_progress)
+        self.lbl_progress = QLabel("", self.action_card)
+        self.lbl_progress.hide()
+        self.action_card.layout().insertWidget(0, self.lbl_progress)
 
         root.addWidget(params_card)
         attach_effective_facts_card(
@@ -305,6 +306,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
             placeholder="尚无计算结果；点击『计算阶次图』后在此显示实际参数。",
             summary_refresh=self._refresh_order_summary,
         )
+        root.addWidget(self.action_card)
         root.addStretch()
 
         self.btn_ot.clicked.connect(self.order_time_requested)
@@ -1007,3 +1009,4 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
 
     def set_progress(self, text):
         self.lbl_progress.setText(text)
+        self.lbl_progress.setVisible(bool(text))
