@@ -600,10 +600,6 @@ class ImportCoordinator(QObject):
     def _broker_with_prewarm(self, call, broker, *, one_time=False):
         if self._prewarm is None:
             return broker
-        if getattr(self.host, "_restoring_project", False):
-            # Project restore keeps its own cold entry.
-            self._prewarm.discard()
-            return broker
         if not one_time and not self._prewarm.memory_is_low():
             # Usually there is one. If not, nothing is parsing yet and the
             # claim waits for it: about as quick as a new process, and the
@@ -872,10 +868,15 @@ class ImportCoordinator(QObject):
         for request in self._queue:
             request.cancel_event.set()
 
-    def invalidate_session(self):
+    def invalidate_session(self, *, keep_reader=False):
+        """Retire every request of this session, and the idle reader with it.
+
+        ``keep_reader`` is for a session that reads files next: an idle reader
+        holds nothing of the old one, and a cancelled file ends its own process.
+        """
         self.generation += 1
         self.cancel()
-        if self._prewarm is not None:
+        if self._prewarm is not None and not keep_reader:
             self._prewarm.discard()
 
     def shutdown(self):

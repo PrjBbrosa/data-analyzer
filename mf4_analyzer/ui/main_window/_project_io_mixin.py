@@ -3365,7 +3365,7 @@ class ProjectIOMixin:
             if page is not None:
                 page._overlay_session_bound = False
 
-        self._imports.invalidate_session()
+        self._imports.invalidate_session(keep_reader=True)
 
         def workflow(request):
             dirty = getattr(self, "_project_dirty", None)

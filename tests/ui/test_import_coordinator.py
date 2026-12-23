@@ -16,7 +16,7 @@ from mf4_analyzer.ui.main_window.import_coordinator import ImportCall, ImportCoo
 
 from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
 
-def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot):
+def test_ready_prewarm_is_offered_to_ordinary_calls_and_to_restore(qtbot):
     host = QWidget()
     qtbot.addWidget(host)
     offered = []
@@ -58,8 +58,8 @@ def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot
     host._restoring_project = True
     owner.submit(workflow)
     qtbot.waitUntil(lambda: not owner.busy)
-    assert offered == [prewarm, None]
-    assert prewarm.discarded == 1
+    assert offered == [prewarm, prewarm]
+    assert prewarm.discarded == 0
 
 
 def test_slow_broker_keeps_gui_live_and_commits_on_gui_thread(qtbot):
@@ -2075,6 +2075,8 @@ def test_hiding_and_closing_release_the_reader_but_cancelling_does_not(
     # A running import that is cancelled replaces its own process.
     imports.cancel()
     assert reader.count("discard") == 0
+    imports.invalidate_session(keep_reader=True)
+    assert reader.count("discard") == 0
     imports.invalidate_session()
     assert reader.count("discard") == 1
     window.hide()
@@ -2094,8 +2096,8 @@ def test_closing_waits_for_a_running_reader_thread(qtbot, monkeypatch, tmp_path)
     assert not imports.busy
 
 
-def test_project_restore_does_not_use_the_reader(qtbot, monkeypatch, tmp_path):
-    """Project restore keeps its own cold entry for every call."""
+def test_project_restore_offers_the_reader_to_every_step(qtbot, monkeypatch, tmp_path):
+    """2026-12-23 plan T4: restore reads like an ordinary open, CAN steps included."""
     window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
     stub_dbc_dialog(monkeypatch, window, "first")
     window._restoring_project = True
@@ -2104,7 +2106,212 @@ def test_project_restore_does_not_use_the_reader(qtbot, monkeypatch, tmp_path):
         qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
     finally:
         window._restoring_project = False
-    assert calls == [("scan_can_log", None), ("load_can_log", None)]
+    assert calls == [("scan_can_log", reader), ("load_can_log", reader)]
+    assert reader.count("discard") == 0
+
+
+def test_opening_a_project_keeps_the_idle_reader_and_closing_one_releases_it(
+    qtbot, monkeypatch, tmp_path,
+):
+    window, errors, blf, dbc, calls, reader = _can_open_window(qtbot, monkeypatch, tmp_path)
+    source = _csv_file(tmp_path / "source.csv")
+    window._load_one(str(source))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    project = tmp_path / "one.tlproj"
+    window.save_project(project)
+    generation = window._imports.generation
+
+    window.open_project(project)
+    assert window._imports.generation > generation
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert [method for method, _reader in calls] == ["load_csv", "load_csv"]
+    assert reader.count("discard") == 0
+
+    assert window.close_project(already_confirmed=True)
+    assert reader.count("discard") >= 1
+    assert not errors
+
+
+def _saved_project(window, qtbot, project, paths):
+    """Read ``paths`` in this process, save them as ``project`` and close it."""
+    from mf4_analyzer.io import DataLoader
+
+    broker = window._imports.broker
+
+    def local(method, path, *, kwargs=None, **_options):
+        return getattr(DataLoader, method)(path, **dict(kwargs or {}))
+
+    window._imports.broker = local
+    window._open_data_paths([str(path) for path in paths])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=30000)
+    assert len(window.files) == len(paths)
+    window.save_project(project)
+    window.close_project(already_confirmed=True)
+    window._imports.broker = broker
+
+
+def _restore_setup(qtbot, monkeypatch, own, tmp_path, count):
+    """A window with a real, ready reader and a project of ``count`` CSV files."""
+    from PyQt5.QtWidgets import QMessageBox
+
+    window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    own(prewarm)
+    window._imports._prewarm_timer.stop()
+    monkeypatch.setattr(prewarm, "memory_is_low", lambda: False)
+    prewarm._claim_wait = 60.0
+    notices = []
+    monkeypatch.setattr(QMessageBox, "warning",
+                        lambda _parent, title, text, *a, **k: notices.append((title, text)))
+    paths = []
+    for number in range(1, count + 1):
+        path = tmp_path / f"file{number}.csv"
+        path.write_text(f"Time,sig\n0,{number}\n.1,2\n.2,3\n")
+        paths.append(path)
+    project = tmp_path / "saved.tlproj"
+    _saved_project(window, qtbot, project, paths)
+    window._imports.prepare_open()
+    qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=30000)
+    launches[:] = [item for item in launches if item[1].poll() is None]
+    assert len(launches) == 1
+    return window, prewarm, launches, errors, notices, paths, project
+
+
+def _restored(window):
+    return {Path(fd.filepath).name: fd.data["sig"].iloc[0] for fd in window.files.values()}
+
+
+def test_project_restore_reads_every_file_in_the_ready_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 4)
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert _restored(window) == {f"file{n}.csv": n for n in range(1, 5)}
+    assert not errors and not notices
+    assert [root.name.startswith("tracelab-import-") for root, _proc in launches] == [True]
+    assert launches[0][1].poll() is None and prewarm.accepts("load_csv")
+
+
+def test_restore_goes_on_with_the_next_file_after_a_bad_and_a_missing_one(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 5)
+    paths[1].write_bytes(b"")
+    paths[3].unlink()
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert _restored(window) == {"file1.csv": 1, "file3.csv": 3, "file5.csv": 5}
+    assert len(notices) == 1
+    title, text = notices[0]
+    assert title == "部分文件缺失"
+    assert f"来源读取失败：\n{paths[1].resolve()}：" in text and str(paths[3]) in text
+    assert str(paths[2]) not in text and str(paths[4]) not in text
+    # The process that met the bad file is gone; nothing else was left behind.
+    qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=30000)
+    _assert_reaped(launches[0])
+    assert sum(proc.poll() is None for _root, proc in launches) == 1
+    assert not errors
+
+
+@pytest.mark.parametrize("action", ["cancel", "hide", "close", "switch"])
+def test_interrupting_a_restore_never_leaves_a_reader_behind(
+    qtbot, monkeypatch, _close_prewarm, tmp_path, action,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 3)
+    monkeypatch.setattr(window, "_prompt_unsaved_project", lambda *a, **k: "discard")
+    imports = window._imports
+    held, go = Event(), Event()
+    broker = imports.broker
+
+    def hold_second(method, path, **kwargs):
+        if Path(path).name == "file2.csv" and not held.is_set():
+            held.set()
+            assert go.wait(20)
+        return broker(method, path, **kwargs)
+
+    monkeypatch.setattr(imports, "broker", hold_second)
+    window.open_project(project)
+    qtbot.waitUntil(held.is_set, timeout=30000)
+    try:
+        if action == "cancel":
+            imports.cancel()
+        elif action == "hide":
+            window.hide()
+        elif action == "close":
+            window.close()
+        else:
+            window.open_project(project)
+    finally:
+        go.set()
+    qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
+
+    if action == "cancel":
+        assert list(_restored(window)) == ["file1.csv"] and window._project_path is None
+    elif action == "close":
+        qtbot.waitUntil(lambda: not window.isVisible(), timeout=20000)
+    else:
+        assert _restored(window) == {f"file{n}.csv": n for n in range(1, 4)}
+        assert window._project_path == project
+    if action in {"hide", "close"}:
+        qtbot.waitUntil(lambda: not prewarm.running, timeout=20000)
+        for launched in launches:
+            _assert_reaped(launched)
+    else:
+        qtbot.waitUntil(lambda: prewarm.accepts("load_csv"), timeout=30000)
+        assert sum(proc.poll() is None for _root, proc in launches) == 1
+    assert not errors and not notices
+
+
+def test_restore_in_a_window_that_is_not_shown_starts_no_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 2)
+    window.hide()
+    qtbot.waitUntil(lambda: not prewarm.running, timeout=20000)
+    launches.clear()
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert _restored(window) == {"file1.csv": 1, "file2.csv": 2}
+    assert len(launches) == 2 and not prewarm.running
+    for launched in launches:
+        _assert_reaped(launched)
+    assert not errors and not notices
+
+
+def test_restore_refused_for_the_readers_own_memory_reads_once_more(
+    qtbot, monkeypatch, _close_prewarm, tmp_path,
+):
+    """The reader's memory must not turn a file that opened before into a refusal."""
+    from mf4_analyzer.io import import_process as process
+    from mf4_analyzer.io.import_limits import worker_memory_envelope
+
+    window, prewarm, launches, errors, notices, paths, project = _restore_setup(
+        qtbot, monkeypatch, _close_prewarm, tmp_path, 2)
+    attempt, uses = process._run_import, []
+
+    def refuse_in_reader(method, path, *args):
+        value = attempt(method, path, *args)
+        uses.append((Path(path).name, args[-1].request))
+        if Path(path).name == "file1.csv" and args[-1].request:
+            raise process._resource_error(
+                worker_memory_envelope(requested=2, limit=1, phase="读取"), "超过内存预算",
+                stage="读取", request_id="test")
+        return value
+
+    monkeypatch.setattr(process, "_run_import", refuse_in_reader)
+    window.open_project(project)
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=60000)
+
+    assert uses[:2] == [("file1.csv", 1), ("file1.csv", 0)]
+    assert _restored(window) == {"file1.csv": 1, "file2.csv": 2}
+    assert not errors and not notices
 
 
 def test_real_can_open_scans_and_decodes_in_the_resident_reader(
