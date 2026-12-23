@@ -539,13 +539,13 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None, ba
     outcome["reader_runtime"] = _reader_runtime()
     if baseline is not None:
         outcome["reader_baseline_bytes"] = baseline
-    try:
-        _publish(root / "outcome.json", outcome)
-        return code
-    finally:
-        if diagnostics is not None:
-            faulthandler.disable()
-            diagnostics.close()
+    if diagnostics is not None:
+        # Before the outcome: the parent deletes this directory as soon as it
+        # has the result, and Windows does not delete a file that is open.
+        faulthandler.disable()
+        diagnostics.close()
+    _publish(root / "outcome.json", outcome)
+    return code
 
 
 def exit_after_publish(code: int) -> NoReturn:

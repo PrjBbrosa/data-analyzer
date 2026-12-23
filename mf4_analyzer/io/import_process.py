@@ -588,9 +588,11 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
     ``prewarm`` is a ``ResidentReader`` that may already hold a ready process.
     A resident process holds memory itself, so a file refused there under the
     default budget is read once more in a new process, provided the budget is
-    larger after its release; ``refresh_limits`` returns that budget. Without
-    it an explicit ``limits`` is kept, and only what the process may have left
-    behind or holds itself is a reason to read again.
+    larger after its release (``refresh_limits`` returns it) or the refusal
+    counted the process's own memory: with plenty of free memory the default
+    budget sits at its cap and a release does not raise it. Without
+    ``refresh_limits`` an explicit ``limits`` is kept, and only what the process
+    may have left behind or holds itself is a reason to read again.
     """
     if method not in IMPORT_METHODS:
         raise ValueError(f"unsupported importer operation: {method}")
@@ -655,9 +657,10 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
                 raise
             if refresh_limits is not None:
                 refreshed = refresh_limits()
-                if refreshed.max_memory_bytes <= limits.max_memory_bytes:
+                if refreshed.max_memory_bytes > limits.max_memory_bytes:
+                    limits = refreshed
+                elif not use.counted_own_memory(exc):
                     raise
-                limits = refreshed
             elif not use.may_have_caused(exc):
                 raise
             logger.warning("Import of %s hit a resource limit in the resident reader (request %d); "
@@ -684,8 +687,15 @@ class _ReaderUse:
         Earlier files can leave memory behind. On a first request only the
         working set differs, by the libraries loaded for other formats.
         """
+        return self.request > 1 or self.counted_own_memory(error)
+
+    def counted_own_memory(self, error):
+        """Did the limit apply to memory the resident process holds itself?
+
+        An estimate of what the file needs is the same in every process.
+        """
         kind = getattr(error.resource, "resource_kind", "")
-        return self.request > 1 or (self.request == 1 and kind == "worker_memory")
+        return self.request > 0 and kind in {"worker_memory", "memory_error"}
 
 
 def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, started,

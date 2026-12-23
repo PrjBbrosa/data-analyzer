@@ -247,6 +247,32 @@ def test_diagnostics_of_one_file_do_not_reach_the_next(
     assert "noise of the first file" not in error.detail
 
 
+def test_request_log_is_closed_before_the_outcome_is_published(
+    tmp_path, monkeypatch, launches, make_reader,
+):
+    """The parent deletes the directory at once; Windows refuses that for an open file."""
+    log = tmp_path / "published"
+    monkeypatch.setenv("TEST_PUBLISH_LOG", str(log))
+    monkeypatch.setattr(process, "_worker_command", lambda path: [
+        sys.executable, "-c", """
+import faulthandler, os, sys
+from mf4_analyzer.io import import_worker as worker
+publish = worker._publish
+def spy(path, value):
+    if path.name == "outcome.json":
+        with open(os.environ["TEST_PUBLISH_LOG"], "a") as stream:
+            stream.write(str(faulthandler.is_enabled()) + "\\n")
+    publish(path, value)
+worker._publish = spy
+worker.exit_after_publish(worker.main(sys.argv[1]))
+""", str(path)])
+    reader = make_reader()
+    _ready(reader)
+    for _ in range(2):
+        assert _values(_read(reader, _csv(tmp_path))) == [1, 2, 3]
+    assert log.read_text().split() == ["False", "False"]
+
+
 # ---- resource limits -----------------------------------------------------------
 
 def _limit_case(tmp_path, monkeypatch, *, earlier):
@@ -349,10 +375,15 @@ def test_default_budget_refusal_is_retried_only_with_a_larger_budget(
     assert len(log.read_text().splitlines()) == 1
 
 
+@pytest.mark.parametrize("budget", ["fixed", "refreshed_but_equal"])
 def test_working_set_limit_on_a_first_request_is_checked_in_a_new_process(
-    tmp_path, monkeypatch, launches, make_reader,
+    tmp_path, monkeypatch, launches, make_reader, budget,
 ):
-    """Libraries loaded for other formats must not cost a file its budget."""
+    """Libraries loaded for other formats must not cost a file its budget.
+
+    With plenty of free memory the default budget sits at its cap, so releasing
+    the reader does not raise it. The reader's own memory still counted.
+    """
     _mischief(monkeypatch)
     reader = make_reader()
     _ready(reader)
@@ -360,8 +391,9 @@ def test_working_set_limit_on_a_first_request_is_checked_in_a_new_process(
     monkeypatch.setattr(process, "_rss_bytes",
                         lambda pid: LIMITS.max_memory_bytes + 1 if pid == resident else 10 * MIB)
     # Parses for as long as nobody stops it, so the first check is always met.
-    error = _error(lambda: _read(
-        reader, _csv(tmp_path, "wait"), limits=replace(LIMITS, timeout_seconds=3.0)))
+    limits = replace(LIMITS, timeout_seconds=3.0)
+    refresh = {} if budget == "fixed" else {"refresh_limits": lambda: limits}
+    error = _error(lambda: _read(reader, _csv(tmp_path, "wait"), limits=limits, **refresh))
     assert error.code == "timeout", "the second read got its own time and met no memory limit"
     assert _names(launches) == ["warmup.json", "request.json"]
 
