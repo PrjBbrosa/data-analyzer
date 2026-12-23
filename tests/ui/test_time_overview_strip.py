@@ -197,6 +197,27 @@ def test_a_recorded_gap_is_not_bridged(strip):
     assert len(strip._polylines()) == 2
 
 
+def test_moving_the_box_does_not_redraw_the_curve(strip, monkeypatch):
+    drawn = []
+    real = strip._polylines
+    monkeypatch.setattr(strip, "_polylines", lambda: (drawn.append(1), real())[1])
+    strip._backdrop_key = None
+    images = []
+    for lo in range(0, 60, 10):
+        strip.set_window(lo, lo + 20)
+        images.append(strip.grab().toImage())
+    assert len(drawn) == 1
+    assert images[0] != images[1]
+    # What does change the picture is drawn again.
+    strip.set_plotted((20.0, 80.0))
+    strip.grab()
+    strip.set_curve(strip._t, strip._y * 2, "#993333", (0.0, 120.0))
+    strip.grab()
+    strip.resize(WIDTH - 20, strip.height())
+    strip.grab()
+    assert len(drawn) == 4
+
+
 def test_without_data_every_gesture_is_inert(strip):
     strip.set_curve(None, None, "#336699", None)
     press_and_drag(strip, 100, 160)

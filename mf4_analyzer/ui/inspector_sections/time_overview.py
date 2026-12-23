@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QVBoxLayout, QWidget
 
 from ...ui_kit.menu_button import attach_menu, make_menu_button
@@ -70,6 +70,8 @@ class OverviewStrip(QWidget):
         self._plotted = None
         self._lines = None
         self._lines_key = None
+        self._backdrop_pixmap = None
+        self._backdrop_key = None
         self._drag = None  # (kind, press time, press x, window at press)
         self._moved = False
         self._nudging = False
@@ -83,8 +85,9 @@ class OverviewStrip(QWidget):
         """``t``/``y`` are already reduced to about one point per pixel."""
         if extent != self._extent:
             self.cancel()
+        if t is not self._t or y is not self._y or extent != self._extent:
+            self._lines = self._backdrop_key = None
         self._t, self._y, self._color, self._extent = t, y, color, extent
-        self._lines = None
         self.update()
 
     def set_mode(self, mode):
@@ -182,29 +185,50 @@ class OverviewStrip(QWidget):
     def refresh_theme(self):
         self.update()
 
+    def _backdrop(self):
+        """Everything behind the box, painted once and reused.
+
+        Stroking the curve is most of a repaint (about 6 ms on a 2x display)
+        and nothing in it changes while the box moves.
+        """
+        fill = QColor(SURFACE_COLORS["SURFACE_MUTED_FILL"])
+        edge = QColor(SURFACE_COLORS["SURFACE_PANEL_EDGE"])
+        curve = QColor(display_data_color(self._color)) if self._extent is not None else None
+        ratio = self.devicePixelRatioF()
+        key = (self.width(), self.height(), ratio, fill.rgba(), edge.rgba(),
+               curve and curve.rgba(), self._extent, self._plotted)
+        if self._backdrop_key == key:
+            return self._backdrop_pixmap
+        pixmap = QPixmap(math.ceil(self.width() * ratio), math.ceil(self.height() * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(edge))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 5, 5)
+        if curve is not None:
+            painter.setPen(QPen(curve, 1))
+            painter.setBrush(Qt.NoBrush)
+            for line in self._polylines():
+                painter.drawPolyline(line)
+            if self._plotted is not None:
+                fill.setAlpha(205)
+                left = min(max(self._x(self._plotted[0]), 1.0), self.width() - 1.0)
+                right = min(max(self._x(self._plotted[1]), 1.0), self.width() - 1.0)
+                painter.fillRect(QRectF(1, 1, left - 1, self.height() - 2), fill)
+                painter.fillRect(
+                    QRectF(right, 1, self.width() - 1 - right, self.height() - 2), fill)
+        painter.end()
+        self._backdrop_key, self._backdrop_pixmap = key, pixmap
+        return pixmap
+
     def paintEvent(self, _event):  # noqa: N802 - Qt API
         painter = QPainter(self)
+        painter.drawPixmap(0, 0, self._backdrop())
+        if self._extent is None or self._window is None:
+            return
         painter.setRenderHint(QPainter.Antialiasing)
-        fill = QColor(SURFACE_COLORS["SURFACE_MUTED_FILL"])
-        frame = QRectF(self.rect()).adjusted(.5, .5, -.5, -.5)
-        painter.setPen(QPen(QColor(SURFACE_COLORS["SURFACE_PANEL_EDGE"])))
-        painter.setBrush(fill)
-        painter.drawRoundedRect(frame, 5, 5)
-        if self._extent is None:
-            return
-        painter.setPen(QPen(QColor(display_data_color(self._color)), 1))
-        painter.setBrush(Qt.NoBrush)
-        for line in self._polylines():
-            painter.drawPolyline(line)
-        painter.setPen(Qt.NoPen)
-        if self._plotted is not None:
-            fill.setAlpha(205)
-            left = min(max(self._x(self._plotted[0]), 1.0), self.width() - 1.0)
-            right = min(max(self._x(self._plotted[1]), 1.0), self.width() - 1.0)
-            painter.fillRect(QRectF(1, 1, left - 1, self.height() - 2), fill)
-            painter.fillRect(QRectF(right, 1, self.width() - 1 - right, self.height() - 2), fill)
-        if self._window is None:
-            return
         rect = self._window_rect().adjusted(.5, .5, -.5, -.5)
         ink = QColor(
             page_accent_colors(self._mode).ink if self._active
