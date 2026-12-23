@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from mf4_analyzer.ui.analysis_view_state import DERIVED_PARAMS
 from tests.ui.test_project_session import _drain_analysis_restore
 
 _SAMPLES = Path(__file__).parents[1] / "fixtures" / "projects"
@@ -64,6 +65,11 @@ def _lost(old, new, where=""):
     return [] if old == new else [f"{where}: {old!r} -> {new!r}"]
 
 
+def _request_params(document):
+    return [view["params"] for section in document["analysis_views"].values()
+            for view in section["views"]]
+
+
 def _open(path, qtbot, qapp):
     from mf4_analyzer.ui.main_window import MainWindow
 
@@ -100,6 +106,11 @@ def test_old_project_opens_and_saves_back_whole(sample, qtbot, qapp):
     assert window.save_project(copy) is not False
     new = json.loads(copy.read_text(encoding="utf-8"))
     assert new["schema_version"] == version
+    # Old versions also stored facts that each computation finds again.
+    for params in _request_params(old):
+        for name in DERIVED_PARAMS:
+            params.pop(name, None)
+    assert not any(DERIVED_PARAMS & params.keys() for params in _request_params(new))
     assert not _lost(_by_file(old), _by_file(new))
     # A second round trip is stable, so nothing drifts from save to save.
     window = _open(copy, qtbot, qapp)

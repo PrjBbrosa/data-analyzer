@@ -17,6 +17,7 @@ from mf4_analyzer.signal.order_cot import COTOrderAnalyzer
 from mf4_analyzer.ui.analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from mf4_analyzer.ui.main_window import MainWindow
 from tests._helpers import multichannel_fixtures as fx
+from tests._helpers.analysis_views import edit_params
 from tests.ui.test_multichannel_single_compute_gui_baseline import (
     _register_frf_source, _register_order_sources,
 )
@@ -44,7 +45,7 @@ def _low_memory(monkeypatch, available_bytes):
 def _order_built(win):
     case = fx.constant_speed_order_case()
     owner = _register_order_sources(win, case)
-    win.inspector.order_ctx.set_fs(fx.ORDER_SIGNAL_FS)
+    edit_params(win, "order", {"fs": fx.ORDER_SIGNAL_FS})
     built = win._build_order_job(0, owner["vib_60hz"], "vib_60hz", ("speed", "n_motor"),
                                  warn=False)
     assert built is not None
