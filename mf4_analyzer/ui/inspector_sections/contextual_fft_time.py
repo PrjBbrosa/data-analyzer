@@ -54,6 +54,7 @@ from ._helpers import (
     recommend_preset_for_unit,
 )
 from ._effective_facts import attach_effective_facts_card
+from .axis_card import AxisCardMixin
 from .collapsible import _CollapsibleParamSection
 from .presets import PresetBar
 
@@ -61,7 +62,7 @@ from .presets import PresetBar
 _PRESERVE_CANDIDATE_SELECTION = object()
 
 
-class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
+class FFTTimeContextual(HeatmapSelectionMixin, AxisCardMixin, QWidget):
     """FFT vs Time contextual: signal / time-frequency params / amplitude /
     range-and-color / presets / actions.
 
@@ -113,6 +114,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
     _AUTO_NFFT_LABEL = "自动"
     # 色图由图表选项管理；此值只为新建画布和旧参数消费者保留默认契约。
     _FIXED_CMAP = DEFAULT_HEATMAP_CMAP
+    _AXIS_ZERO_TOP = {"y": "Nyquist"}
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -160,7 +162,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         root.addWidget(sig_card)
 
         # 2026-06-13 split: lower full-width tinted panel hosts 时频参数 +
-        # 幅值 + 坐标轴设置 + 预设 + 计算时频图（色图在图表选项中配置）.
+        # 预设（色图在图表选项中配置）.
         params_card, params_lay = _make_params_card(self, "fftTimeParamsCard")
 
         # ---- 时频参数 ----
@@ -243,7 +245,10 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
             amplitude_unit_row_label="幅值单位:",
             amplitude_unit_row_after_z=True,
         )
-        params_lay.addWidget(axis_g)
+        axis_card = self._build_axis_card(
+            axis_g, "fftTimeAxisCard", page_mode="fft_time",
+            unit_combo=self.combo_amp_unit,
+        )
         # Tooltips for widgets created inside _make_axis_settings_group.
         self.combo_amp_unit.setToolTip('dB 看宽动态，Linear 看绝对幅值。')
         self.spin_z_floor.setToolTip('颜色映射区间(dB)：缩小区间增强弱信号对比。')
@@ -292,9 +297,10 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         # ---- 操作 ----
         self.btn_compute = QPushButton("计算时频图")
         self.btn_compute.setProperty("role", "primary")
-        self._build_heatmap_actions(params_lay, self.btn_compute, self._tf_section)
+        self._build_heatmap_actions(self.btn_compute, self._tf_section)
 
         root.addWidget(params_card)
+        root.addWidget(axis_card)
         self._budget_details = {}
         self._budget_problem = False
         self.lbl_budget = QLabel(self)
@@ -310,13 +316,16 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
             summary_refresh=self._refresh_tf_summary,
             extra_label=self.lbl_budget,
             extra_shown=self._budget_shown,
+            extra_problems=self._budget_problem_count,
         )
+        root.addWidget(self.action_card)
         root.addStretch()
 
         # 2026-04-27 fix-4: unify label-column width across the sig_card
         # form and every QGroupBox form so all field columns share the
         # same width and right edge (see FFTContextual for rationale).
         _enforce_label_widths(self, unify_columns=True)
+        self._align_axis_rows(fl)
 
         # ---- wiring ----
         self.btn_compute.clicked.connect(self.fft_time_requested)
@@ -392,6 +401,9 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
     def _budget_shown(self, opened):
         return bool(self.lbl_budget.text()) and (opened or self._budget_problem)
 
+    def _budget_problem_count(self):
+        return len(self._budget_details) or int(self._budget_problem)
+
     def record_budget_detail(self, source, label, text):
         self._budget_details[source] = (label, text)
         self._refresh_tf_summary()
@@ -408,6 +420,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         if self.sender() not in self._display_param_widgets:
             self._budget_details.clear()
         self._refresh_tf_summary()
+        self.refresh_axis_summary()
         if self._applying_preset:
             return
         sender = self.sender()
@@ -475,6 +488,7 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
                 w.setVisible(not auto)
             for s in (parts['spin_min'], parts['spin_max']):
                 s.setEnabled(not auto)
+        self.refresh_axis_summary()
 
     def _on_amp_unit_changed(self, text):
         """Switching dB↔Linear forces z_auto on AND resets z_floor/z_ceiling

@@ -69,6 +69,8 @@ class FilterPanel(QWidget):
     # The settings block appeared or disappeared; the host relayouts the page
     # before the next paint. Not an edit: also fires on programmatic restore.
     settings_shown_changed = pyqtSignal(bool)
+    # The user flipped the switch; never fires on restore or ``set_enabled``.
+    enable_clicked = pyqtSignal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -190,6 +192,7 @@ class FilterPanel(QWidget):
         self._apply_enabled_state()
         self._enable_switch.toggled.connect(self.filter_changed)
         self._enable_switch.toggled.connect(self._apply_enabled_state)
+        self._enable_switch.clicked.connect(self.enable_clicked)
         # 显示原始/显示滤波后 are LIVE display toggles: they emit a dedicated
         # signal the host wires to setVisible on existing curves (秒生效，不重绘).
         # They intentionally do NOT go through filter_changed (which is read on
@@ -250,6 +253,12 @@ class FilterPanel(QWidget):
             return
         self._settings.setVisible(shown)
         self.settings_shown_changed.emit(shown)
+
+    def tab_stops(self):
+        return (
+            self._enable_switch, self.combo_kind, self.spin_cut, self.spin_lo,
+            self.spin_hi, self.combo_order, self.chk_orig, self.chk_filt,
+        )
 
     def show_original(self):
         return self.chk_orig.isChecked()

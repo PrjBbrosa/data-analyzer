@@ -7,6 +7,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ...ui_kit.icons import Icons
+from ._effective_facts import make_action_card
 
 
 class TimeContextual(QWidget):
@@ -31,13 +32,13 @@ class TimeContextual(QWidget):
         super().__init__(parent)
         self.setObjectName("timeContextual")
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 8, 0, 10)
-        root.setSpacing(6)
+        root.setContentsMargins(0, 0, 0, 0)
 
         self.btn_plot = QPushButton("绘图")
         self.btn_plot.setIcon(Icons.plot())
         self.btn_plot.setIconSize(QSize(16, 16))
         self.btn_plot.setProperty("role", "primary")
-        root.addWidget(self.btn_plot)
+        make_action_card(self).addWidget(self.btn_plot)
+        root.addWidget(self.action_card)
         self.btn_plot.clicked.connect(self.plot_time_requested)
         root.addStretch()

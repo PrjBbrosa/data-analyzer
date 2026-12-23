@@ -32,11 +32,6 @@ Inspector QGroupBox {
     background-color: transparent;
     font-weight: 600;
 }
-/* 坐标轴设置: drop the 2px right padding so the fluid range editors line up
- * with the card's form fields (色图 / 信号) on the right edge. */
-Inspector QGroupBox#axisSettingsGroup {
-    padding-right: 0;
-}
 /* Title-less 谱参数 / 时频参数 group nested inside a _CollapsibleParamSection:
  * the section header already renders the title, so drop the empty title band
  * (6px margin + 18px top padding) and carry a hairline divider above the
@@ -44,6 +39,12 @@ Inspector QGroupBox#axisSettingsGroup {
 Inspector QGroupBox#paramsSectionBody {
     margin-top: 0;
     padding-top: 9px;
+    border-top: 1px solid {{SURFACE_FIELD_EDGE}};
+}
+/* 坐标轴设置 sits in its own folded card the same way. */
+Inspector QGroupBox#axisSettingsGroup {
+    margin-top: 0;
+    padding: 9px 0 0;
     border-top: 1px solid {{SURFACE_FIELD_EDGE}};
 }
 /* The merged preset/params section sits inside the lower params card.
@@ -146,8 +147,8 @@ Inspector QFrame#timeDomainSettingsCard {
     padding: 0;
 }
 
-/* The two independent time-domain settings cards: ① 横坐标 and
- * ② 时间范围·滤波. Same white-card treatment as the analysis sig-cards. */
+/* The two independent time-domain settings cards: 时间范围与滤波 and the
+ * folded 横坐标. Same white-card treatment as the analysis sig-cards. */
 Inspector QFrame#timeXaxisCard,
 Inspector QFrame#timeRangeFilterCard {
     background-color: {{SURFACE_PANEL_BG}};
@@ -168,7 +169,9 @@ Inspector QLabel#xaxisDropHintText {
     background-color: transparent;
 }
 
-Inspector QWidget#timeXaxisGroup {
+Inspector QWidget#timeXaxisGroup,
+Inspector QWidget#timeRangeGroup,
+Inspector QWidget#timeRangeFields {
     background-color: transparent;
 }
 
@@ -215,17 +218,21 @@ QWidget#frfContextual {
     background-color: transparent;
 }
 
-/* Lower parameter panel (谱参数 / 时频参数 + 坐标轴设置 + 预设 + action). */
+/* Parameter cards below the signal card. */
 Inspector QFrame#fftParamsCard,
 Inspector QFrame#fftTimeParamsCard,
 Inspector QFrame#orderParamsCard,
+Inspector QFrame#fftAxisCard,
+Inspector QFrame#fftTimeAxisCard,
+Inspector QFrame#orderAxisCard,
 Inspector QFrame#frfSignalCard,
 Inspector QFrame#frfParamsCard,
 Inspector QFrame#frfDisplayCard,
 Inspector QFrame#frfFactsCard,
 Inspector QFrame#fftFactsCard,
 Inspector QFrame#fftTimeFactsCard,
-Inspector QFrame#orderFactsCard {
+Inspector QFrame#orderFactsCard,
+Inspector QFrame#inspectorActionCard {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
@@ -302,6 +309,20 @@ Inspector QFrame#fftTimeFactsCard QLabel[factsRole="warning"][factsState="stale"
 Inspector QFrame#orderFactsCard QLabel[factsRole="warning"][factsState="stale"] {
     background-color: {{WORKSPACE_FRF_FACTS_CARD_LABEL_WARNING_STALE_BG}};
     border-color: {{SURFACE_SOFT_DIVIDER}};
+    color: {{SURFACE_DISABLED_TEXT}};
+}
+
+/* Scrolled content shows through beside the action card's rounded corners. */
+Inspector QStackedWidget#inspectorActionStack {
+    background-color: transparent;
+    border: none;
+}
+/* 「有 N 条提醒 / 查看」 in the pinned action card. */
+Inspector QLabel#inspectorAlertCount {
+    background: transparent;
+    color: {{SURFACE_WARNING_STRONG_TEXT}};
+}
+Inspector QLabel#inspectorAlertCount[factsState="stale"] {
     color: {{SURFACE_DISABLED_TEXT}};
 }
 
@@ -436,6 +457,7 @@ Inspector QLabel#heatmapSelectionOverflow {
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
 }
+Inspector QPushButton#inspectorViewAlerts,
 Inspector QPushButton#heatmapSelectionDetails {
     color: {{CONTROL_ACCENT_STRONG}};
     background-color: transparent;
@@ -444,11 +466,16 @@ Inspector QPushButton#heatmapSelectionDetails {
     border-color: transparent;
     border-radius: 4px;
 }
+Inspector QPushButton#inspectorViewAlerts:hover,
 Inspector QPushButton#heatmapSelectionDetails:hover,
 Inspector QPushButton#heatmapSelectionDetails:focus {
     background-color: {{CONTROL_ACCENT_WASH}};
 }
 Inspector QPushButton#heatmapSelectionDetails:focus {
+    border-color: {{CONTROL_ACCENT_LINE_SOFT}};
+}
+Inspector QPushButton#inspectorViewAlerts:focus {
+    background-color: {{CONTROL_ACCENT_WASH}};
     border-color: {{CONTROL_ACCENT_LINE_SOFT}};
 }
 Inspector QListWidget#heatmapSelectionPreview QScrollBar::handle:vertical {

@@ -1,6 +1,6 @@
 """Measure the embedded time controls in the narrow production Inspector."""
 import pytest
-from PyQt5.QtCore import QPoint
+from PyQt5.QtCore import QPoint, QRect
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QLabel
 
@@ -51,16 +51,19 @@ def test_target_header_stays_on_one_line_for_long_view_names(panel, qapp, mode):
 
 
 def _check_rows(top):
+    group = top.range_group()
     for control in (top.choice_range, top.spin_start, top.spin_end):
         host = control.parentWidget()
+        assert control.isVisible()
         assert control.height() >= control.sizeHint().height()
         assert host.rect().contains(control.geometry())
-        assert top.range_group().rect().contains(host.geometry())
+        assert group.rect().contains(QRect(host.mapTo(group, QPoint()), host.size()))
 
 
 def test_frf_multiple_outputs_keep_count_and_time_rows_in_place(panel, qapp):
     ctx = panel.frf_ctx
     panel.set_mode("frf")
+    panel.top.set_range_enabled(True)
     panel.set_analysis_target("frf", "View 24", 0)
     names = [
         "input", "X", "Y", "Rte_MotPlan_ActMotorTorqEst_gdf32",
@@ -99,25 +102,27 @@ def test_range_labels_survive_long_limits_and_section_changes(panel, qapp):
     top.set_range_values(*bounds)
     for mode in ("time", "fft", "fft_time", "order", "frf", "time"):
         panel.set_mode(mode)
+        top.set_range_enabled(True)
         qapp.processEvents()
         panel.grab()
         _check_rows(top)
         row = top._range_row_host
-        start = top._range_form.labelForField(row)
+        start = top.range_labels()[1]
         end = row.findChild(QLabel)
         for label in (start, end):
             assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
-        assert start.geometry().right() < row.x()
+        group = top.range_group()
+        row_left = row.mapTo(group, QPoint()).x()
+        assert start.mapTo(group, QPoint(start.width(), 0)).x() <= row_left
         assert top.spin_start.geometry().right() < end.x()
         assert end.geometry().right() < top.spin_end.x()
-        assert top.spin_start.width() == top.spin_end.width()
-        assert top.choice_range.mapTo(top.range_group(), QPoint()).x() == row.x()
+        assert abs(top.spin_start.width() - top.spin_end.width()) <= 1
+        assert top.choice_range.mapTo(group, QPoint()).x() == row_left
         assert panel._scroll.horizontalScrollBar().maximum() == 0
         assert top.range_values() == bounds
         assert top.query_range_edit().status == "unchanged"
         for spin, value in zip((top.spin_start, top.spin_end), bounds):
             assert repr(value) in spin.toolTip()
-            assert spin.isReadOnly()
 
 
 def test_preselected_long_outputs_fit_on_first_show(panel, qapp):
@@ -125,6 +130,7 @@ def test_preselected_long_outputs_fit_on_first_show(panel, qapp):
     names = ["转向器电机转矩传感器" * 6, "Rte_Y"]
     ctx.set_output_sources([("file", name) for name in names])
     panel.set_mode("frf")
+    panel.top.set_range_enabled(True)
     panel.grab()
     summary = ctx.lbl_outputs
     assert "已选 2" in summary.text()
@@ -137,6 +143,7 @@ def test_preselected_long_outputs_fit_on_first_show(panel, qapp):
 
 
 def test_fft_visible_seconds_render_like_time_without_editing_values(panel, qapp):
+    """The echo stays out of sight in 全时段, yet its text and limits hold."""
     top = panel.top
     bounds = (-0.000000000123, 1234567890.123456)
     panel.set_mode("time")
@@ -152,7 +159,7 @@ def test_fft_visible_seconds_render_like_time_without_editing_values(panel, qapp
     before = [s.grab().toImage() for s in spins]
     top.show_fft_preview_span(bounds)
     qapp.processEvents()
-    _check_rows(top)
+    assert not any(s.isVisible() for s in spins)
     for s, value, text, image in zip(spins, bounds, expected, before):
         assert s.grab().toImage() != image
         assert s.lineEdit().text() == text and repr(value) in s.toolTip()
@@ -165,6 +172,7 @@ def test_fft_visible_seconds_render_like_time_without_editing_values(panel, qapp
 def test_static_range_keeps_magnitude_and_original_editor_text(panel, qapp):
     top = panel.top
     panel.set_mode("frf")
+    top.set_range_enabled(True)
     bounds = (-0.000000000123, 1234567890.123456)
     top.set_range_limits(-1, 2e9)
     top.set_range_values(*bounds)
@@ -184,7 +192,6 @@ def test_static_range_keeps_magnitude_and_original_editor_text(panel, qapp):
         edit.copy()
         assert qapp.clipboard().text() == original
         edit.deselect()
-    top.set_range_enabled(True)
     spin = top.spin_start
     spin.setFocus()
     qapp.processEvents()

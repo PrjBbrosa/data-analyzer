@@ -39,13 +39,14 @@ from ._helpers import (
     _enforce_label_widths,
     _fit_field,
     _make_analysis_header,
-    _make_group_header,
     _no_buttons,
+    _OptionalFormRow,
 )
 from ._effective_facts import (  # noqa: F401  — formatters re-exported below
     add_compute_row,
     attach_effective_facts_card,
     format_effective_facts,
+    make_action_card,
     normalize_effective_warnings,
 )
 from .collapsible import _CollapsibleParamSection
@@ -160,6 +161,7 @@ class FrfContextual(QWidget):
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
     preset_committed = pyqtSignal(object)
+    optional_rows_changed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -239,6 +241,10 @@ class FrfContextual(QWidget):
         self._time_range_slot.setContentsMargins(0, 0, 0, 0)
         self._time_range_slot.setSpacing(0)
         mapping_layout.addLayout(self._time_range_slot)
+        self.btn_view_time = QPushButton("在时域查看", mapping_card)
+        self.btn_view_time.setProperty("role", "secondary")
+        self.btn_view_time.setToolTip(_FRF_TOOLTIPS["view_time"])
+        mapping_layout.addWidget(self.btn_view_time)
         root.addWidget(mapping_card)
 
         params_card = QFrame(self)
@@ -352,65 +358,26 @@ class FrfContextual(QWidget):
         self.spin_nfft = _no_buttons(QSpinBox(params_card))
         self.spin_nfft.setRange(1, 16_777_216)
         self.spin_nfft.setValue(2048)
-        self.spin_nfft.setEnabled(False)
         self.spin_nfft.setToolTip(_FRF_TOOLTIPS["nfft"])
         compute_form.addRow(
             "NFFT:", _fit_field(self.spin_nfft, max_width=_SHORT_FIELD_MAX_WIDTH)
         )
 
         self._params_section.set_body(compute_group)
-
-        self.lbl_validation = QLabel("", params_card)
-        self.lbl_validation.setObjectName("frfValidationMessage")
-        self.lbl_validation.setWordWrap(True)
-        self.lbl_validation.hide()
-        params_layout.addWidget(self.lbl_validation)
-        # S5: a multi-output overlay with a missing unit draws raw values on
-        # one magnitude axis only after this explicit confirmation.
-        self.chk_confirm_units = QCheckBox("单位未核实，按原值绘制", params_card)
-        self.chk_confirm_units.setObjectName("frfConfirmUnits")
-        self.chk_confirm_units.hide()
-        params_layout.addWidget(self.chk_confirm_units)
-
-        self.btn_compute = QPushButton("计算频响", params_card)
-        self.btn_compute.setIcon(Icons.mode_frf())
-        self.btn_compute.setIconSize(QSize(16, 16))
-        self.btn_compute.setProperty("role", "primary")
-        self.btn_compute.setToolTip(_FRF_TOOLTIPS["compute"])
-        add_compute_row(self, params_layout, self.btn_compute)
-        self.btn_view_time = QPushButton("在时域查看", params_card)
-        self.btn_view_time.setProperty("role", "secondary")
-        self.btn_view_time.setToolTip(_FRF_TOOLTIPS["view_time"])
-        params_layout.addWidget(self.btn_view_time)
         root.addWidget(params_card)
-
-        # Per-pair outcome of the last multi-output request (done / failed
-        # with reason); the facts above describe the CURRENT output.
-        self.lbl_pair_status = QLabel("", self)
-        self.lbl_pair_status.setObjectName("frfPairStatus")
-        self.lbl_pair_status.setWordWrap(True)
-        self.lbl_pair_status.setTextFormat(Qt.PlainText)
-        self.lbl_pair_status.setTextInteractionFlags(
-            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
-        )
-        self._pair_status_lines = ()
-        self._pair_status_problems = ()
-        attach_effective_facts_card(
-            self,
-            root,
-            prefix="frf",
-            placeholder=_FACTS_PLACEHOLDER,
-            extra_label=self.lbl_pair_status,
-            extra_shown=self._pair_status_shown,
-        )
 
         display_card = QFrame(self)
         display_card.setObjectName("frfDisplayCard")
         display_layout = QVBoxLayout(display_card)
-        display_layout.setContentsMargins(11, 8, 11, 10)
+        display_layout.setContentsMargins(10, 8, 10, 10)
         display_layout.setSpacing(7)
-        display_layout.addWidget(_make_group_header("显示与可信度"))
-        display_form = QFormLayout()
+        self._display_section = _CollapsibleParamSection(
+            "显示与可信度", page_mode="frf", parent=display_card,
+        )
+        display_layout.addWidget(self._display_section)
+        display_group = QGroupBox(display_card)
+        display_group.setObjectName("paramsSectionBody")
+        display_form = QFormLayout(display_group)
         _configure_form(display_form)
         self.combo_magnitude_scale = QComboBox(display_card)
         self.combo_magnitude_scale.addItem("dB", "db")
@@ -496,15 +463,60 @@ class FrfContextual(QWidget):
         self.btn_fade_low_coherence.setChecked(True)
         self.btn_fade_low_coherence.setToolTip(_FRF_TOOLTIPS["fade"])
         display_form.addRow("低相干区淡化:", self.btn_fade_low_coherence)
-        display_layout.addLayout(display_form)
-        display_layout.addWidget(self.lbl_delay_retention)
+        display_form.addRow(self.lbl_delay_retention)
+        self._display_section.set_body(display_group)
         root.addWidget(display_card)
+
+        action_layout = make_action_card(self)
+        self.lbl_validation = QLabel("", self.action_card)
+        self.lbl_validation.setObjectName("frfValidationMessage")
+        self.lbl_validation.setWordWrap(True)
+        self.lbl_validation.hide()
+        action_layout.addWidget(self.lbl_validation)
+        # S5: a multi-output overlay with a missing unit draws raw values on
+        # one magnitude axis only after this explicit confirmation.
+        self.chk_confirm_units = QCheckBox("单位未核实，按原值绘制", self.action_card)
+        self.chk_confirm_units.setObjectName("frfConfirmUnits")
+        self.chk_confirm_units.hide()
+        action_layout.addWidget(self.chk_confirm_units)
+
+        self.btn_compute = QPushButton("计算频响")
+        self.btn_compute.setIcon(Icons.mode_frf())
+        self.btn_compute.setIconSize(QSize(16, 16))
+        self.btn_compute.setProperty("role", "primary")
+        self.btn_compute.setToolTip(_FRF_TOOLTIPS["compute"])
+        add_compute_row(self, action_layout, self.btn_compute)
+
+        # Per-pair outcome of the last multi-output request (done / failed
+        # with reason); the facts above describe the CURRENT output.
+        self.lbl_pair_status = QLabel("", self)
+        self.lbl_pair_status.setObjectName("frfPairStatus")
+        self.lbl_pair_status.setWordWrap(True)
+        self.lbl_pair_status.setTextFormat(Qt.PlainText)
+        self.lbl_pair_status.setTextInteractionFlags(
+            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
+        )
+        self._pair_status_lines = ()
+        self._pair_status_problems = ()
+        attach_effective_facts_card(
+            self,
+            root,
+            prefix="frf",
+            placeholder=_FACTS_PLACEHOLDER,
+            extra_label=self.lbl_pair_status,
+            extra_shown=self._pair_status_shown,
+            extra_problems=self._pair_problem_count,
+        )
+        root.addWidget(self.action_card)
 
         root.addStretch(1)
 
         _enforce_label_widths(self, unify_columns=True)
+        self._nfft_row = _OptionalFormRow(compute_form, self.spin_nfft)
+        self._sync_nfft_row()
         self._wire()
         self._refresh_params_summary()
+        self._refresh_display_summary()
         self._refresh_validation()
 
     @staticmethod
@@ -551,7 +563,7 @@ class FrfContextual(QWidget):
         self.btn_swap.clicked.connect(self.swap_sources)
         self.btn_outputs.clicked.connect(self.open_outputs_dialog)
         self.chk_confirm_units.toggled.connect(self._refresh_validation)
-        self.combo_nfft_mode.currentIndexChanged.connect(self._sync_nfft_enabled)
+        self.combo_nfft_mode.currentIndexChanged.connect(self._sync_nfft_row)
         self.btn_compute.clicked.connect(self.frf_requested)
         # After the request: a confirmation covers one submission only.
         self.btn_compute.clicked.connect(self._reset_unit_confirmation)
@@ -817,8 +829,12 @@ class FrfContextual(QWidget):
             self.lbl_outputs.setToolTip("\n".join(
                 f"{index + 1}. {key[1]}  ({key[0]})" for index, key in enumerate(self._outputs)
             ))
-        self._output_row.setVisible(not multi)
-        self._outputs_row.setVisible(multi)
+        gone, shown = self._output_row, self._outputs_row
+        if not multi:
+            gone, shown = shown, gone
+        # Hide first: with both rows up the page grows by one for a frame.
+        gone.hide()
+        shown.show()
         self.btn_swap.setEnabled(not multi)
         self.btn_swap.setToolTip(_FRF_TOOLTIPS["swap_multi" if multi else "swap"])
         count = len(self._outputs) if multi else 0
@@ -877,6 +893,9 @@ class FrfContextual(QWidget):
         lines = self._pair_status_lines if opened else self._pair_status_problems
         self.lbl_pair_status.setText("\n".join(lines))
         return bool(lines)
+
+    def _pair_problem_count(self) -> int:
+        return len(self._pair_status_problems)
 
     def pair(self):
         return self.input_source(), self.output_source()
@@ -1085,11 +1104,12 @@ class FrfContextual(QWidget):
                 self.chk_align_then_compute.setChecked(bool(values["align_then_compute"]))
         finally:
             self._applying_preset = False
-        self._sync_nfft_enabled()
+        self._sync_nfft_row()
         # The guard above suppressed the per-widget relay. Refresh the
         # baseline projection after preset load or View restore.
         self.preset_bar.sync_match()
         self._refresh_params_summary()
+        self._refresh_display_summary()
         if self.compute_params() != before_compute:
             # A failed preflight can depend on the segment parameters.  Once
             # they change, enable a fresh compute attempt; the preflight will
@@ -1134,8 +1154,11 @@ class FrfContextual(QWidget):
             for preset in list_builtin_presets("frf")
         }
 
-    def _sync_nfft_enabled(self, *_args) -> None:
-        self.spin_nfft.setEnabled(self.combo_nfft_mode.currentData() == "manual")
+    def _sync_nfft_row(self, *_args) -> None:
+        manual = self.combo_nfft_mode.currentData() == "manual"
+        self.spin_nfft.setEnabled(manual)
+        if self._nfft_row.set_present(manual):
+            self.optional_rows_changed.emit()
 
     def _on_param_changed(self, *_args) -> None:
         if self._applying_preset:
@@ -1151,6 +1174,7 @@ class FrfContextual(QWidget):
             self.chk_fade_low_coherence,
         )
         if sender in display_senders:
+            self._refresh_display_summary()
             self.display_params_changed.emit(self.display_params())
         else:
             # Compute-parameter edits must not leave a valid pair trapped
@@ -1165,6 +1189,14 @@ class FrfContextual(QWidget):
             f"{self.spin_t_win.value():g} s",
             self.combo_window.currentText(),
             f"{self.spin_overlap.value()}%",
+        )))
+
+    def _refresh_display_summary(self) -> None:
+        self._display_section.set_summary(" · ".join((
+            self.combo_magnitude_scale.currentText(),
+            self.combo_frequency_scale.currentText(),
+            self.choice_phase_mode.buttons()[self.combo_phase_mode.currentIndex()].text(),
+            f"γ² {self.spin_coherence_threshold.value():.2f}",
         )))
 
 

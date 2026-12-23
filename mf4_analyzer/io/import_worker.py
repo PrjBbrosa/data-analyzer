@@ -78,7 +78,7 @@ def _is_reader_data_error(exc, method):
     origin_module = frame.f_globals.get("__name__") if frame is not None else None
     zip_module = sys.modules.get("zipfile")
     bad_zip = getattr(zip_module, "BadZipFile", None)
-    if (method == "load_excel" and bad_zip is not None
+    if (method in {"load_excel", "preview_table", "load_table"} and bad_zip is not None
             and isinstance(exc, bad_zip) and origin_module == "zipfile"):
         return True
     module = sys.modules.get("asammdf.blocks.utils")

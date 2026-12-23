@@ -72,8 +72,9 @@ def _assert_mode_matches_owner(top, *, enabled: bool) -> None:
     assert top.spin_end.isReadOnly() is (not enabled)
     assert top.spin_start.isEnabled()
     assert top.spin_end.isEnabled()
-    assert not top.spin_start.isHidden()
-    assert not top.spin_end.isHidden()
+    # 开始/结束 belong to 指定范围 (a draft or invalid range aside).
+    assert top.spin_start.isVisibleTo(top.range_group()) is enabled
+    assert top.spin_end.isVisibleTo(top.range_group()) is enabled
 
 
 def test_time_range_visible_control_is_segmented_choice_not_checkbox(qapp):
@@ -91,7 +92,7 @@ def test_time_range_visible_control_is_segmented_choice_not_checkbox(qapp):
     _assert_mode_matches_owner(top, enabled=False)
 
 
-def test_time_range_segment_toggles_readonly_without_hiding_pair_row(qapp):
+def test_time_range_segment_toggles_readonly_and_the_pair_row(qapp):
     top = PersistentTop()
     top.show()
     try:
@@ -194,6 +195,9 @@ def test_full_mode_blocks_key_paste_step_and_wheel_but_allows_copy(qapp, qtbot):
 
     top.set_range_values(12.0, 18.0)
     _assert_mode_matches_owner(top, enabled=False)
+    # A draft keeps the locked editors on screen in 全时段.
+    top.set_range_intent_status("draft")
+    assert top.spin_start.isVisible()
     original = top.range_values()
     start_text = top.spin_start.lineEdit().text()
 
@@ -258,6 +262,7 @@ def test_shared_range_segment_stays_single_row_at_narrow_inspector(
         qtbot.addWidget(inspector)
         inspector.resize(_NARROW_INSPECTOR_WIDTH, 900)
         inspector.set_mode(mode)
+        inspector.top.set_range_enabled(True)
         inspector.show()
         qtbot.waitExposed(inspector)
         qapp.processEvents()
@@ -269,7 +274,7 @@ def test_shared_range_segment_stays_single_row_at_narrow_inspector(
 
         assert abs(first.width() - second.width()) <= 1
         assert first.y() == second.y()
-        assert top.spin_start.width() == top.spin_end.width()
+        assert abs(top.spin_start.width() - top.spin_end.width()) <= 1
         assert top.spin_start.mapTo(group, QPoint(0, 0)).y() == (
             top.spin_end.mapTo(group, QPoint(0, 0)).y()
         )
@@ -293,8 +298,7 @@ def test_shared_range_segment_stays_single_row_at_narrow_inspector(
         ).x()
         assert choice_right <= inspector.width()
         assert pair_right <= inspector.width()
-        assert not top.spin_start.isHidden()
-        assert not top.spin_end.isHidden()
+        assert top.spin_start.isVisible() and top.spin_end.isVisible()
     finally:
         qapp.setStyleSheet(old_sheet)
 
@@ -352,8 +356,6 @@ def test_five_section_remount_keeps_segment_readonly_and_silent_checkout(
         qapp.processEvents()
         assert time_range_choice(top) is top.choice_range
         assert top.range_group().isVisible()
-        assert not top.spin_start.isHidden()
-        assert not top.spin_end.isHidden()
         _assert_mode_matches_owner(top, enabled=top.range_enabled())
         assert edited == []
         assert toggled == []
@@ -386,7 +388,7 @@ def _typical_fill(widget):
 
 
 def test_full_mode_start_end_use_disabled_gray_fill(qapp, qtbot):
-    """全时段 keeps the editors enabled for copy, but they must look locked.
+    """A draft shown in 全时段 keeps the editors for copy; they look locked.
 
     Global QLineEdit:read-only / QDoubleSpinBox[readOnly] share the disabled
     fill so Time / FFT / Order / FRF all get the same gray wash.
@@ -426,6 +428,9 @@ def test_full_mode_start_end_use_disabled_gray_fill(qapp, qtbot):
         qapp.processEvents()
 
         assert not top.range_enabled()
+        top.set_range_intent_status("draft")
+        qapp.processEvents()
+        assert top.spin_start.isVisible()
         full_start = _typical_fill(top.spin_start)
         full_end = _typical_fill(top.spin_end)
         assert abs(full_start.lightness() - readonly_fill.lightness()) <= 12

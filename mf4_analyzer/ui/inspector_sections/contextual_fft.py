@@ -46,13 +46,17 @@ from ._helpers import (
     _make_axis_settings_group,
     _make_params_card,
     _no_buttons,
+    _OptionalFormRow,
     apply_db_reference_partial,
     apply_db_reference_preset,
     db_reference_params,
     make_db_reference_control,
     recommend_preset_for_unit,
 )
-from ._effective_facts import add_compute_row, attach_effective_facts_card
+from ._effective_facts import (
+    add_compute_row, attach_effective_facts_card, make_action_card,
+)
+from .axis_card import AxisCardMixin
 from .collapsible import _CollapsibleParamSection
 from .presets import PresetBar
 
@@ -127,7 +131,7 @@ class _FftAutoNfftPreview:
     blocked: bool = False
 
 
-class FFTContextual(QWidget):
+class FFTContextual(AxisCardMixin, QWidget):
     """FFT contextual: signal/Fs/params/options + compute button."""
 
     fft_requested = pyqtSignal()
@@ -136,6 +140,8 @@ class FFTContextual(QWidget):
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
     preset_committed = pyqtSignal(object)
+    optional_rows_changed = pyqtSignal()
+    field_rejected = pyqtSignal(QWidget)
     _AUTO_NFFT_LABEL = "自动"
     _NO_SOURCE_SUMMARY = "未选通道，使用单信号"
 
@@ -204,8 +210,7 @@ class FFTContextual(QWidget):
         root.addWidget(sig_card)
 
         # 2026-06-13 split: everything below the green analysis-signal card
-        # lives in its own full-width tinted panel (谱参数 + 坐标轴设置 +
-        # 预设配置 + 计算 FFT).
+        # lives in its own full-width tinted panel (谱参数 + 预设配置).
         params_card, params_lay = _make_params_card(self, "fftParamsCard")
 
         g = QWidget()
@@ -263,15 +268,10 @@ class FFTContextual(QWidget):
         )
 
         self.spin_avg_overlap = _no_buttons(_AverageOverlapSpinBox())
-        self.spin_avg_overlap.setEnabled(False)
         self.spin_avg_overlap.setToolTip("仅在平均/峰值保持模式下生效")
         fl.addRow(
             "重叠率:",
             _fit_field(self.spin_avg_overlap, max_width=_SHORT_FIELD_MAX_WIDTH),
-        )
-
-        self.combo_avg_mode.currentTextChanged.connect(
-            self._sync_avg_overlap_enabled
         )
 
         # ``combo_amp_y`` is the preserved ``amp_y`` preset/project state
@@ -311,11 +311,6 @@ class FFTContextual(QWidget):
         )
         self._fft_section.set_body(g)
         params_lay.addWidget(self._fft_section)
-        self._overlap_error = QLabel("重叠率请输入 0–95 的整数", params_card)
-        self._overlap_error.setWordWrap(True)
-        self._overlap_error.hide()
-        params_lay.addWidget(self._overlap_error)
-        self.spin_avg_overlap.invalid_draft.connect(self._overlap_error.setVisible)
 
         axis_g = _make_axis_settings_group(
             self,
@@ -339,7 +334,9 @@ class FFTContextual(QWidget):
         axis_g.layout().setSpacing(2)
         for spin in (self.spin_y_min, self.spin_y_max):
             spin.setRange(-1e12, 1e12)
-        params_lay.addWidget(axis_g)
+        axis_card = self._build_axis_card(
+            axis_g, "fftAxisCard", page_mode="fft", unit_combo=self.combo_amp_y,
+        )
         # Backward-compatible alias for old presets and rendering code:
         # legacy "autoscale" is now the X-axis auto toggle.
         self.chk_autoscale = self.chk_x_auto
@@ -364,8 +361,15 @@ class FFTContextual(QWidget):
         self.btn_fft.setIcon(Icons.mode_fft())
         self.btn_fft.setIconSize(QSize(16, 16))
         self.btn_fft.setProperty("role", "primary")
-        add_compute_row(self, params_lay, self.btn_fft)
+        action_lay = make_action_card(self)
+        self._overlap_error = QLabel("重叠率请输入 0–95 的整数", self.action_card)
+        self._overlap_error.setWordWrap(True)
+        self._overlap_error.hide()
+        action_lay.addWidget(self._overlap_error)
+        self.spin_avg_overlap.invalid_draft.connect(self._overlap_error.setVisible)
+        add_compute_row(self, action_lay, self.btn_fft)
         root.addWidget(params_card)
+        root.addWidget(axis_card)
         attach_effective_facts_card(
             self,
             root,
@@ -373,6 +377,7 @@ class FFTContextual(QWidget):
             placeholder="尚无计算结果；点击『计算 FFT』后在此显示实际参数。",
             summary_refresh=self._refresh_fft_summary,
         )
+        root.addWidget(self.action_card)
         root.addStretch()
 
         # 2026-04-27 fix-4: unify the label-column width across the
@@ -384,6 +389,10 @@ class FFTContextual(QWidget):
         # ``unify_columns=True`` pins every label to the global max so all
         # five fields share the same field-column width and right edge.
         _enforce_label_widths(self, unify_columns=True)
+        self._align_axis_rows(fl)
+        self._avg_overlap_row = _OptionalFormRow(fl, self.spin_avg_overlap)
+        self.combo_avg_mode.currentTextChanged.connect(self._sync_avg_overlap_row)
+        self._sync_avg_overlap_row(self.combo_avg_mode.currentText())
 
         self.btn_fft.clicked.connect(self._request_fft)
         self.chk_remark.toggled.connect(self.remark_toggled)
@@ -412,10 +421,13 @@ class FFTContextual(QWidget):
         self._auto_nfft_provider = as_weak_callable(provider)
         self._refresh_fft_summary()
 
-    def _sync_avg_overlap_enabled(self, txt):
+    def _sync_avg_overlap_row(self, txt):
         if txt == '单帧':
+            # Drops an invalid draft and its message before the row goes away.
             self.spin_avg_overlap.setValue(self.spin_avg_overlap.value())
         self.spin_avg_overlap.setEnabled(txt != '单帧')
+        if self._avg_overlap_row.set_present(txt != '单帧'):
+            self.optional_rows_changed.emit()
 
     def commit_overlap_for_compute(self):
         if self.combo_avg_mode.currentText() == '单帧':
@@ -425,6 +437,7 @@ class FFTContextual(QWidget):
             if not self._fft_section.is_expanded():
                 self._fft_section.set_expanded(True)
             spin.setFocus()
+            self.field_rejected.emit(spin)
             return False
         spin.interpretText()
         return True
@@ -640,6 +653,7 @@ class FFTContextual(QWidget):
         if not self._applying_preset:
             self.preset_bar.sync_match(clear_recommendation=True)
         self._refresh_fft_summary()
+        self.refresh_axis_summary()
         if self._applying_preset:
             return
         sender = self.sender()
@@ -711,6 +725,7 @@ class FFTContextual(QWidget):
                 w.setVisible(not auto)
             for s in (parts['spin_min'], parts['spin_max']):
                 s.setEnabled(not auto)
+        self.refresh_axis_summary()
 
     def _on_amp_y_unit_changed(self, text):
         """Switching dB↔Linear forces y_auto on AND resets spin_y_min/max to

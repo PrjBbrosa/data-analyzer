@@ -80,7 +80,7 @@ def test_ordinary_projects_still_write_schema_4_or_5(tmp_path):
     assert NATIVE_POLICY_SCHEMA_VERSION == 6
     assert CROSS_CLOCK_RECIPE_SCHEMA_VERSION == 7
     # 9 = FRF multi-output (plan 2026-12-18 T5); written only for that content.
-    assert SUPPORTED_SCHEMA_VERSIONS == {1, 2, 3, 4, 5, 6, 7, 8, 9}
+    assert SUPPORTED_SCHEMA_VERSIONS == {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 
 
 def test_native_policy_writes_schema_6_without_samples(tmp_path):

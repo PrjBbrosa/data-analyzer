@@ -22,6 +22,7 @@ from PyQt5.QtCore import QObject, QTimer
 
 from ...io.signal_access import channel_in_source, has_independent_time
 from ...signal.envelope import build_envelope
+from ...ui_kit.themes.active import SURFACE_COLORS
 from ..time_xaxis import CHANNEL_MODE, channel_time_span
 from .analysis_time_range import envelope_of_ranges, parse_span
 from .heatmap_targets import heatmap_source_revision, independent_extent
@@ -30,7 +31,6 @@ from .heatmap_targets import heatmap_source_revision, independent_extent
 _COLUMNS = 512
 #: Reduced curves kept for quick page and curve changes.
 _CACHE_SIZE = 24
-_FALLBACK_COLOR = "#888888"
 
 
 class TimeOverviewCoordinator(QObject):
@@ -167,7 +167,7 @@ class TimeOverviewCoordinator(QObject):
         self._strip.set_mode(mode)
         if not rows:
             self._panel.set_choices((), None)
-            self._panel.set_curve(None, None, _FALLBACK_COLOR, None)
+            self._panel.set_curve(None, None, None, None)
             self._show(False)
             return
         keys = [key for key, _role in rows]
@@ -176,7 +176,8 @@ class TimeOverviewCoordinator(QObject):
             chosen = keys[0]
         self._panel.set_choices(self._labels(rows), chosen)
         t, y = self._curve(chosen, extent, read_slow=read_slow)
-        color = self._window.navigator.get_channel_colors().get(chosen, _FALLBACK_COLOR)
+        color = self._window.navigator.get_channel_colors().get(
+            chosen, SURFACE_COLORS["SURFACE_CAPTION_TEXT"])
         self._panel.set_curve(t, y, color, extent)
         self._panel.set_plotted(self._plotted(extent))
         if mode == "time" and not self._top.range_enabled() and not self._restoring():

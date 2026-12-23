@@ -207,6 +207,7 @@ def test_persistent_top_xaxis_source_is_a_full_width_segmented_choice(qtbot, qap
     top = PersistentTop()
     qtbot.addWidget(top)
     top.resize(288, 500)
+    top.xaxis_section().set_expanded(True)
     top.show()
     qapp.processEvents()
 
@@ -248,14 +249,17 @@ def test_inspector_binary_choices_keep_track_outside_the_rounded_plate(
     track = QColor(CONTROL_COLORS["CONTROL_TRACK"])
     white = QColor(CONTROL_COLORS["CONTROL_SURFACE_TOP"])
     cases = (
-        (inspector_sections.FFTContextual(), "choice_amp_y"),
-        (inspector_sections.FFTTimeContextual(), "choice_weighting"),
-        (inspector_sections.OrderContextual(), "choice_rpm_mode"),
-        (inspector_sections.FrfContextual(), "choice_phase_mode"),
-        (PersistentTop(), "choice_xaxis"),
+        (inspector_sections.FFTContextual(), "choice_amp_y", "_axis_section"),
+        (inspector_sections.FFTTimeContextual(), "choice_weighting", "_tf_section"),
+        (inspector_sections.OrderContextual(), "choice_rpm_mode", None),
+        (inspector_sections.FrfContextual(), "choice_phase_mode", "_display_section"),
+        (PersistentTop(), "choice_xaxis", None),
     )
-    for panel, name in cases:
+    cases[-1][0].xaxis_section().set_expanded(True)
+    for panel, name, fold in cases:
         qtbot.addWidget(panel)
+        if fold is not None:
+            getattr(panel, fold).set_expanded(True)
         panel.resize(288, 900)
         panel.show()
         production_stylesheet.processEvents()
@@ -344,6 +348,8 @@ def test_fft_amp_y_restore_snaps_and_click_does_not_animate_weighting(qtbot, qap
 
     panel = FFTContextual()
     qtbot.addWidget(panel)
+    panel._fft_section.set_expanded(True)
+    panel._axis_section.set_expanded(True)
     panel.resize(288, 900)
     panel.show()
     qapp.processEvents()

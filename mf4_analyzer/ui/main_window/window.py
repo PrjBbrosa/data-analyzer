@@ -1472,6 +1472,7 @@ class MainWindow(
         self.navigator.file_close_requested.connect(self._on_file_close_requested)
         self.navigator.file_group_close_requested.connect(self._close_files)
         self.navigator.file_dbc_change_requested.connect(self._change_can_log_dbc)
+        self.navigator.file_table_layout_requested.connect(self._change_table_layout)
         self.navigator.file_dbc_rule_remove_requested.connect(self._drop_dbc_folder_rule)
         self.navigator.close_all_requested.connect(self._on_close_all_requested)
         self.navigator.files_attach_requested.connect(
@@ -1766,6 +1767,7 @@ class MainWindow(
         # Applied custom-X state.  The immutable spec is authoritative; the
         # legacy fid/channel fields are retained only as exact-source adapters
         # for old callers while View persistence migrates.
+        self._custom_xaxis.on_change = self._project_applied_xaxis
         self._custom_xaxis.clear()
         # Phase 1 item 4: track range-filter and plot-mode state across
         # plot_time() calls so we can fire the appropriate envelope-cache
@@ -3693,6 +3695,11 @@ class MainWindow(
             return
         self._custom_xaxis.clear()
         self.inspector.top.set_xaxis_mode('time')
+
+    def _project_applied_xaxis(self):
+        spec = self._custom_xaxis.spec
+        self.inspector.top.set_applied_xaxis(
+            spec.channel if spec.mode == CHANNEL_MODE else None)
 
     def _refresh_channel_dependent_controls(self):
         self._validate_custom_xaxis_source()

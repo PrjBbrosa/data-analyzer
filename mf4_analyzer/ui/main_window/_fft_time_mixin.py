@@ -1230,6 +1230,7 @@ class FFTTimeMixin:
                     spin.blockSignals(True)
                     spin.setValue(val)
                     spin.blockSignals(False)
+                ctx.refresh_axis_summary()
         canvas.set_tick_density(inputs.tick_x, inputs.tick_y)
         project = getattr(self, "_project_heatmap_pane_appearance", None)
         if callable(project):

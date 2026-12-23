@@ -1223,6 +1223,7 @@ class OrderMixin:
                 spin.blockSignals(True)
                 spin.setValue(val)
                 spin.blockSignals(False)
+            ctx.refresh_axis_summary()
         if inputs.seed_slice:
             canvas._seed_slice()
         canvas.set_tick_density(inputs.tick_x, inputs.tick_y)

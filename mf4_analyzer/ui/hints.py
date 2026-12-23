@@ -236,7 +236,7 @@ _HINTS = (
     ),
     Hint(
         id="time.time_range_mode",
-        text="全时段完整；数字仍随视窗",
+        text="全时段用完整数据；指定范围取视窗",
         surface="discovery",
         modes=frozenset({"time"}),
         priority=24,
@@ -700,7 +700,7 @@ _HINTS = (
     ),
     Hint(
         id="fft.preview_visible_range",
-        text="全时段起止值随预览，计算用全段",
+        text="全时段下缩放预览，计算仍用全段",
         surface="context",
         modes=frozenset({"fft"}),
         priority=65,
@@ -822,7 +822,7 @@ _HINTS = (
     ),
     Hint(
         id="fft.average_overlap",
-        text="重叠率填 0–95%，Esc 恢复原值",
+        text="平均时重叠率填 0–95%，Esc 恢复原值",
         surface="context",
         modes=frozenset({"fft"}),
         priority=55,
@@ -1326,7 +1326,7 @@ _HINTS = (
     # underlying config fact itself flips, same as amp_disparate/clipped).
     Hint(
         id="nudge.db_ref_manual_default",
-        text="手动dB参考1.0，可切自动（支持Nm）",
+        text="坐标轴设置里dB参考为手动1.0，可切自动",
         surface="nudge",
         modes=frozenset({"fft", "fft_time", "order"}),
         priority=50,

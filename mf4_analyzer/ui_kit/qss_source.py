@@ -48,6 +48,7 @@ QSS_MANIFEST = (
     "analyzer/toast.qss",
     "analyzer/import_notice.qss",
     "dialogs/dbc_choice.qss",
+    "dialogs/table_layout.qss",
     "analyzer/file_dbc.qss",
     "inspector/actions.qss",
     "charts/cards.qss",

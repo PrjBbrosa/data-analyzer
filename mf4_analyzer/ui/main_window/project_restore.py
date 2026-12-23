@@ -1,5 +1,6 @@
 """Map saved file rows onto one reload's facts. No window or live files mapping."""
 
+import json
 import math
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ from ._state_holders import ProjectFileRestoreResult
 
 
 def source_key(resolved, options):
-    """Never share one reload across different saved CAN decode intent."""
+    """Never share one reload across different saved decode or layout intent."""
     members = tuple(sorted(
         (tuple(os.path.normcase(str(item)) for item in member.paths
                or (member.declared_path,)), member.sha256 is not None, member.sha256 or "")
@@ -21,6 +22,7 @@ def source_key(resolved, options):
     return (
         str(resolved), members, tuple(sorted(set(options["blf_dbc_excluded_keys"]))),
         options["project_can_raw"],
+        json.dumps(options.get("table_layout"), sort_keys=True),
     )
 
 

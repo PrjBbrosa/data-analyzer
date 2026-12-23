@@ -39,7 +39,7 @@ DOMAIN_IDS = {
     ),
     "dialogs": re.compile(
         r"ChannelEditorDialog$|DbReferenceDefaultsDialog$|Dbc(?:Choice|Library)|DrawerSurface$|appMessage"
-        r"|channel(?:ConfigHtml|ConfigManagerHtml$|Editor|ExportList$|Expr)|dbReferenceDialog"
+        r"|channel(?:ConfigHtml|ConfigManagerHtml$|Editor|ExportList$|Expr)|dbReferenceDialog|tableLayout"
     ),
     "inspector": re.compile(
         r"axis(?:AutoCell|Header|ManualRangePage|Range|Row|SettingsGroup|UnitLine)|dbReference(?!Dialog)"
@@ -440,7 +440,6 @@ LOCAL_STYLES = {
         ('_CollapsibleParamSection.__init__', 'self._summary'): 1,
     },
     'ui/inspector_sections/persistent_top.py': {
-        ('PersistentTop.__init__', 'self.btn_collapser'): 1,
         ('PersistentTop.__init__', 'self.btn_range_max'): 1,
     },
     'ui/inspector_sections/presets.py': {

@@ -40,7 +40,7 @@ IMPORT_METHODS = frozenset({
     "load_wwt", "load_wwt_document", "load_zfd", "load_mat", "load_hdf",
     "load_audio_video", "load_blf", "load_blf_dataframe", "probe_blf_dbc", "probe_mdf",
     "scan_can_log", "probe_can_summary", "load_can_log", "read_dbc_digests",
-    "estimate_import_memory",
+    "estimate_import_memory", "preview_table", "load_table",
 })
 # A new process started for one of these leaves asammdf out
 # (import_worker._skip_python_can_mf4_writer).

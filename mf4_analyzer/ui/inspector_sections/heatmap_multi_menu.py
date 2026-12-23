@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..widgets.heatmap_selection_preview import HeatmapSelectionPreview, SelectionTitle
-from ._effective_facts import add_compute_row
+from ._effective_facts import add_compute_row, make_action_card
 from ._helpers import _make_analysis_header, _stacked_field
 
 _EMPTY_SELECTION = "请在左侧勾选通道"
@@ -102,7 +102,8 @@ class HeatmapSelectionMixin:
         self._committed_summary = summary
         self._preview_section.set_summary(self._pending_summary or summary)
 
-    def _build_heatmap_actions(self, layout, primary, section):
+    def _build_heatmap_actions(self, primary, section):
+        layout = make_action_card(self)
         self._preview_section = section
         self._pending_summary = None
         self._committed_summary = ""
@@ -111,13 +112,13 @@ class HeatmapSelectionMixin:
         self.selection_action.setWordWrap(True)
         self.selection_action.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.selection_action)
-        self._heatmap_primary = primary
-        self._heatmap_title = primary.text()
-        add_compute_row(self, layout, primary)
         self.btn_run_details = QPushButton("查看计算进度", self)
         self.btn_run_details.setProperty("role", "quiet")
         self.btn_run_details.hide()
         layout.addWidget(self.btn_run_details)
+        self._heatmap_primary = primary
+        self._heatmap_title = primary.text()
+        add_compute_row(self, layout, primary)
         self.set_heatmap_selection(_EMPTY_SELECTION, (), "", 0, False)
 
     def set_heatmap_selection(self, summary: str, rows, action_text: str,

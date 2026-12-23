@@ -1,4 +1,4 @@
-"""Whole-recording strip shown under the 开始/结束 fields.
+"""Whole-recording strip shown between 全时段/指定范围 and 开始/结束.
 
 The strip only draws and turns gestures into signals. It does not know which
 page it is on, what a range means there, or where the curve came from:
@@ -457,6 +457,7 @@ class TimeOverview(QWidget):
         self.span.setObjectName("timeOverviewSpan")
         self._choices = ()
         self._chosen = None
+        self._endpoints_shown = False
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(6)
@@ -484,6 +485,12 @@ class TimeOverview(QWidget):
     def set_window(self, lo, hi, *, active=True):
         self.strip.set_window(lo, hi, active=active)
         self._sync_span()
+
+    def set_endpoints_shown(self, shown):
+        """Spell out both ends here while the 开始/结束 fields are hidden."""
+        if shown != self._endpoints_shown:
+            self._endpoints_shown = shown
+            self._sync_span()
 
     def set_plotted(self, span):
         self.strip.set_plotted(span)
@@ -527,6 +534,11 @@ class TimeOverview(QWidget):
         if plotted is not None and (hi <= plotted[0] or lo >= plotted[1]):
             self.span.setText("未绘图，点「绘图」")
             self.span.setToolTip("图里没有这一段的数据。点「绘图」后按当前范围显示。")
+        elif (self._endpoints_shown and hi > lo and not _covers(window, extent)
+                and (self.strip.is_active() or self.strip.is_adjusting())):
+            digits = min(max(2 - math.floor(math.log10(hi - lo)), 0), 9)
+            self.span.setText(f"{lo:.{digits}f} – {hi:.{digits}f} s")
+            self.span.setToolTip("框住的起止时间")
         else:
             self.span.setText(f"{max(hi - lo, 0):.4g} / {extent[1] - extent[0]:.4g} s")
             self.span.setToolTip("框住的长度 / 整段长度")

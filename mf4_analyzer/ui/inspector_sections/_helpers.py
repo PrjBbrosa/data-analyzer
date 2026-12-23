@@ -400,7 +400,7 @@ def _make_params_card(owner, object_name):
     (the green ``sig_card`` nested inside the contextual's own background).
     The user asked for two independent, vertically-separated panels each with
     its own border and backdrop. This frame hosts everything below the
-    ``sig_card`` (params + axis settings + presets + compute button) so it
+    ``sig_card`` (params + axis settings + presets) so it
     renders as a second full-width card; the contextual widget itself is now
     a transparent host and an 8px gutter (root spacing) separates the cards.
 
@@ -718,6 +718,38 @@ def _set_form_row_visible(form, field_widget, visible):
         child.setVisible(visible)
     if label is not None:
         label.setVisible(visible)
+
+
+class _OptionalFormRow:
+    """A form row that is absent while the current options do not use it.
+
+    Qt 5 keeps the spacing of a hidden row, so an absent row also leaves the
+    form. ``index`` is the row to return to, for rows that share one place.
+    """
+
+    def __init__(self, form, field, index=None):
+        host = field
+        while form.indexOf(host) < 0:
+            host = host.parentWidget()
+        self._form = form
+        self._field = field
+        self._host = host
+        self._label = form.labelForField(host)
+        self.index = form.getWidgetPosition(host)[0] if index is None else index
+        self._present = True
+
+    def set_present(self, present):
+        """Return whether the row was added or removed."""
+        present = bool(present)
+        if present == self._present:
+            return False
+        self._present = present
+        if present:
+            self._form.insertRow(self.index, self._label, self._host)
+        _set_form_row_visible(self._form, self._field, present)
+        if not present:
+            self._form.takeRow(self._host)
+        return True
 
 
 # ---- 2026-04-28 (axis-settings + COT migration plan, Wave 4) ----

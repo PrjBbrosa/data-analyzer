@@ -87,7 +87,6 @@ _BASELINE = {
     "ui/heatmap_color_coordinator.py": (1, 0),
     "ui/inspector_sections/collapsible.py": (1, 1),
     "ui/inspector_sections/contextual_order.py": (1, 0),
-    "ui/inspector_sections/persistent_top.py": (3, 2),
     "ui/inspector_sections/presets.py": (6, 0),
     "ui/main_window/_analysis_mixin.py": (2, 0),
     "ui/main_window/_fft_mixin.py": (2, 0),

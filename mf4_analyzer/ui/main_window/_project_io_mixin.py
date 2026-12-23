@@ -34,6 +34,7 @@ from ...io.import_diagnostics import (
     aggregate_import_diagnostics, summarize_import_notice,
 )
 from ...io.loader import AUDIO_VIDEO_EXTS
+from ...io.table_layout import is_table_path
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ..compute_progress import ProgressTask
 from . import dbc_selection, project_restore
@@ -118,7 +119,9 @@ def _restore_load_kwargs(ref, resolved, pio, path) -> dict:
         "blf_dbc_excluded_keys": tuple(ref.dbc_excluded_keys),
         "project_can_raw": ref.can_decode_mode == "raw" and not members,
     }
-    if (resolved.suffix.lower() in {".csv", ".xlsx", ".xls"}
+    if ref.table_layout:
+        load_kwargs["table_layout"] = dict(ref.table_layout)
+    if ((resolved.suffix.lower() in {".csv", ".xlsx", ".xls"} or ref.table_layout)
             and ref.time_source == "manual"
             and math.isfinite(float(ref.fs)) and float(ref.fs) > 0):
         # Carry explicit saved intent into the loader; generated
@@ -802,6 +805,8 @@ class ProjectIOMixin:
             loaded_count = 0
             diagnostic_count = 0
             notice_fids = []
+            # A layout the user stated for the other table files of this batch.
+            table_choice = {"remaining": sum(map(is_table_path, paths)), "layout": None}
             self._wwt_import.begin_open_batch()
             try:
                 first = str(paths[0]) if paths else ""
@@ -837,6 +842,9 @@ class ProjectIOMixin:
                     )
                     try:
                         options = dict(load_kwargs or {})
+                        if is_table_path(fp):
+                            table_choice["remaining"] -= 1
+                            options["table_choice"] = table_choice
                         if shared_dbc is not None and self._is_can_log_path(fp):
                             # The scan child probes the shared set too; a DBC
                             # chosen after a mismatch gets its own probe call.
@@ -1031,23 +1039,27 @@ class ProjectIOMixin:
             return False
 
     def _project_save_target_after_format_check(self, path):
-        """Where a user save may write, after the format-9 notice (spec S9).
+        """Where a user save may write, after the new-format notice (spec S9).
 
-        A pane with several FRF outputs is written as project format 9, which
-        older TraceLab versions refuse to open.  The first time that format
-        would land on ``path`` (a new file, or one an older version can still
-        open) the user chooses: write the new format, save a copy and keep
-        the old file, or cancel.  ``None`` means nothing is written and the
-        dirty state stays as it is.  Programmatic ``save_project`` callers
-        never see this question.
+        A pane with several FRF outputs is written as project format 9, a table
+        file read by stated rows as format 10. Older TraceLab versions refuse
+        to open either. The first time such a format would land on ``path`` (a
+        new file, or one an older version can still open) the user chooses:
+        write the new format, save a copy and keep the old file, or cancel.
+        ``None`` means nothing is written and the dirty state stays as it is.
+        Programmatic ``save_project`` callers never see this question.
         """
         from .. import project_io as pio
         from ..analysis_view_state import analysis_payload_has_multi_output
 
-        if not analysis_payload_has_multi_output(self._analysis_views_payload()):
+        if self._has_stated_table_layout():
+            needed = pio.TABLE_LAYOUT_SCHEMA_VERSION
+        elif analysis_payload_has_multi_output(self._analysis_views_payload()):
+            needed = pio.FRF_MULTI_OUTPUT_SCHEMA_VERSION
+        else:
             return path
         existing = pio.read_project_schema_version(path)
-        if existing is not None and existing >= pio.FRF_MULTI_OUTPUT_SCHEMA_VERSION:
+        if existing is not None and existing >= needed:
             return path
         choice = self._confirm_multi_output_project_save(path, existing)
         if choice == "save":
@@ -1057,16 +1069,23 @@ class ProjectIOMixin:
             return None if copy is None else Path(copy)
         return None
 
+    def _has_stated_table_layout(self) -> bool:
+        return any(fd.source_metadata.get("table_layout") for fd in self.files.values())
+
     def _confirm_multi_output_project_save(self, path, existing_schema):
-        """Ask before the first format-9 write: ``"save" | "copy" | "cancel"``.
+        """Ask before the first new-format write: ``"save" | "copy" | "cancel"``.
 
         Tests monkeypatch this seam.  Default button is Cancel.
         """
+        schema, content, otherwise = (
+            (10, "手动指定读取方式的表格文件", "没有这类文件的工程仍按原格式保存。")
+            if self._has_stated_table_layout() else
+            (9, "多个输出叠加的频响窗格", "单输出频响的工程仍按原格式保存。"))
         box = QMessageBox(self)
         box.setWindowTitle("工程格式将升级")
         box.setIcon(QMessageBox.Warning)
         box.setText(
-            "当前工程含有多个输出叠加的频响窗格，将以新工程格式（9）保存。"
+            f"当前工程含有{content}，将以新工程格式（{schema}）保存。"
             "旧版本 TraceLab 无法打开该格式的工程。"
         )
         if existing_schema is not None:
@@ -1077,7 +1096,7 @@ class ProjectIOMixin:
             save_btn = box.addButton("覆盖为新格式", QMessageBox.AcceptRole)
             copy_btn = box.addButton("另存副本…", QMessageBox.ActionRole)
         else:
-            box.setInformativeText("单输出频响的工程仍按原格式保存。")
+            box.setInformativeText(otherwise)
             save_btn = box.addButton("按新格式保存", QMessageBox.AcceptRole)
             copy_btn = None
         cancel = box.addButton("取消", QMessageBox.RejectRole)
@@ -1094,7 +1113,7 @@ class ProjectIOMixin:
     def _choose_project_copy_path(self, current):
         """Pick the copy's path (test seam); ``None`` when the user cancels."""
         stem = Path(current)
-        suggestion = str(stem.with_name(f"{stem.stem}-多输出{stem.suffix or '.tlproj'}"))
+        suggestion = str(stem.with_name(f"{stem.stem}-新格式{stem.suffix or '.tlproj'}"))
         fp, _ = QFileDialog.getSaveFileName(
             self, "另存副本（新格式）", suggestion, "TraceLab 项目 (*.tlproj)",
         )
@@ -1515,7 +1534,8 @@ class ProjectIOMixin:
                           blf_dbc_validated=False, can_probe=None, explicit_native=False,
                           force_dbc_choice=False, replace_fids=(), current_dbc_paths=None,
                           blf_dbc_excluded_keys=(), project_dbc_members=None,
-                          project_can_raw=False):
+                          project_can_raw=False, table_layout=None,
+                          choose_table_layout=False, table_choice=None):
         from functools import partial
         from .import_coordinator import ImportCall
         from ..view_state import is_reusable_blank_view
@@ -1525,7 +1545,10 @@ class ProjectIOMixin:
         self.statusBar.showMessage(f"加载: {fp}")
         can_log = self._is_can_log_path(p)
         kwargs = {}
-        if ext in {".csv", ".xls", ".xlsx"} and sampling_rate is not None:
+        if table_layout is not None and not choose_table_layout:
+            kwargs["layout"] = dict(table_layout)
+        if ((ext in {".csv", ".xls", ".xlsx"} or "layout" in kwargs)
+                and sampling_rate is not None):
             kwargs["sampling_rate"] = sampling_rate
         methods = {".mf4": "load_mf4", ".mdf": "load_mf4",
                    ".xls": "load_excel", ".xlsx": "load_excel",
@@ -1533,6 +1556,8 @@ class ProjectIOMixin:
                    ".asc": "load_ascii", ".wwt": "load_wwt_document",
                    ".zfd": "load_zfd", ".mat": "load_mat"}
         method = "load_audio_video" if ext in AUDIO_VIDEO_EXTS else methods.get(ext, "load_csv")
+        if "layout" in kwargs:
+            method = "load_table"
         can_metadata = None
         blf_limits = None
         preflight_error = memory_estimate = validate_attempt = None
@@ -1639,7 +1664,16 @@ class ProjectIOMixin:
                     sampling_rate=sampling_rate, can_metadata=can_metadata,
                 ),
             )
-        prepared, document = yield call
+        if is_table_path(p) and not can_log and not self._restoring_project:
+            loaded = yield from self._read_table_steps(
+                request, p, call, table_choice or {}, layout=table_layout,
+                choose=choose_table_layout)
+            if loaded is None:
+                self.statusBar.showMessage("已取消导入")
+                return []
+            prepared, document = loaded
+        else:
+            prepared, document = yield call
         if not self._imports.is_valid(request):
             return []
         metas = [fd.source_metadata for fd in prepared]
@@ -1688,7 +1722,7 @@ class ProjectIOMixin:
                     p, dbc_paths, dbc_choice,
                     dbc_binding=CanDecodeBinding.from_payload(actual) if actual is not None else None,
                 )
-            self._close_replaced_can_sources(replace_fids, new_fids)
+        self._close_replaced_sources(replace_fids, new_fids)
         diagnostic = aggregate_import_diagnostics(metas)
         # An accepted WWT layout already attaches its sources to the new time
         # Views. Adding them to the previous time View contaminates that View.
@@ -2183,8 +2217,104 @@ class ProjectIOMixin:
                          "current_dbc_paths": current},
         )
 
-    def _close_replaced_can_sources(self, replace_fids, new_fids):
-        """Drop the sources a DBC change replaced, without the close confirmation.
+    def _table_layout_call(self, path, layout):
+        """Read ``path`` by a stated :class:`TableLayout`."""
+        from .import_coordinator import ImportCall
+
+        return ImportCall(
+            "load_table", str(path), {"layout": layout.to_payload()},
+            transform=partial(self._prepare_import_result, method="load_table",
+                              sampling_rate=layout.sampling_rate))
+
+    def _read_table_steps(self, request, path, call, batch, *, layout=None, choose=False):
+        """Read a table; when that fails, let the user say how it is laid out.
+
+        Returns the prepared sources, or ``None`` when the user gave up. The
+        dialog explains the failure, so no error box follows a cancel.
+        """
+        from ...io.import_process import ImportProcessError
+        from ...io.table_layout import TableHead, TableLayout
+        from .import_coordinator import ImportCall
+
+        reason = ""
+        if layout is not None:
+            layout = TableLayout.from_payload(layout)
+        attempts = [] if choose else [call]
+        if not choose and batch.get("layout") is not None:
+            attempts.append(self._table_layout_call(path, batch["layout"]))
+        head = None
+        while True:
+            failure = None
+            for attempt in attempts:
+                try:
+                    return (yield attempt)
+                except ImportProcessError as exc:
+                    # Anything else (cancel, budget, missing component) is not
+                    # about the rows and keeps its own message.
+                    if exc.code != "data_error":
+                        raise
+                    failure = failure or exc
+            if failure is not None:
+                logger.info("Table %s not read as laid out: %s", path, failure)
+                reason = str(failure)
+            if not self._imports.is_valid(request):
+                return None
+            if head is None:
+                try:
+                    head = TableHead((yield ImportCall("preview_table", str(path))))
+                except ImportProcessError as exc:
+                    # Not even the first rows are readable: the first error
+                    # says what is wrong with the file.
+                    if failure is not None and exc.code == "data_error":
+                        raise failure from exc
+                    raise
+                if not self._imports.is_valid(request):
+                    return None
+            self._imports.note_user_wait(request, "等待指定表格读取方式", show_progress=False)
+            try:
+                choice = self._ask_table_layout(
+                    path, head, layout=layout, reason=reason, remaining=batch.get("remaining", 0))
+            finally:
+                if self._imports.is_valid(request):
+                    self._imports.resume_after_user_wait(request)
+            if choice is None or not self._imports.is_valid(request):
+                return None
+            layout, for_rest = choice
+            if for_rest:
+                batch["layout"] = layout
+            attempts = [self._table_layout_call(path, layout)]
+
+    def _ask_table_layout(self, path, head, *, layout, reason, remaining):
+        """``(layout, apply to the rest of the batch)`` or ``None`` (test seam)."""
+        from ..dialogs.table_layout import TableLayoutDialog
+
+        dialog = TableLayoutDialog(Path(path).name, head, layout=layout, reason=reason,
+                                   remaining=remaining, parent=self)
+        try:
+            if dialog.exec_() != QDialog.Accepted:
+                return None
+            return dialog.layout_choice(), dialog.apply_to_rest()
+        finally:
+            dialog.deleteLater()
+
+    def _change_table_layout(self, fids):
+        """Read an opened table file again by rows the user states."""
+        fids = tuple(str(fid) for fid in (fids or ()) if str(fid) in self.files)
+        if not fids:
+            return None
+        fd = self.files[fids[0]]
+        path = getattr(fd, "filepath", None)
+        if path is None or not Path(path).is_file():
+            self.toast("找不到原文件，无法重新读取", "warning")
+            return None
+        return self._start_import_paths(
+            [str(path)],
+            load_kwargs={"choose_table_layout": True, "replace_fids": fids,
+                         "table_layout": fd.source_metadata.get("table_layout")},
+        )
+
+    def _close_replaced_sources(self, replace_fids, new_fids):
+        """Drop the sources a new DBC or table layout replaced, without asking.
 
         The user asked for the replacement, and the new sources are attached
         to the target View right after this, so "still used by a View" is
@@ -3069,6 +3199,7 @@ class ProjectIOMixin:
                 alignment_intents=alignment_intents,
                 suspended_channels=suspended_channels,
                 can_decode_mode=fd.source_metadata.get("can_decode_mode", ""),
+                table_layout=fd.source_metadata.get("table_layout"),
             ))
 
         vm = {

@@ -83,7 +83,7 @@ def test_unknown_unit_needs_an_explicit_one_shot_confirmation(qtbot):
     assert "resp_half" in win.inspector.frf_ctx.validation_message()
 
     ctx = win.inspector.frf_ctx
-    assert ctx.chk_confirm_units.isVisibleTo(ctx)
+    assert ctx.chk_confirm_units.isVisibleTo(ctx.action_card)
     ctx.chk_confirm_units.setChecked(True)
     assert win.do_frf() is True
     assert calls == [("batch", 2)]

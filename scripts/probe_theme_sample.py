@@ -221,6 +221,8 @@ def main() -> int:
         raise RuntimeError("theme sample FFT never produced a result")
     pump(0.6)
     ctx = window.inspector.fft_ctx
+    ctx._axis_section.set_expanded(True)  # holds the check boxes
+    pump(0.4)
     checks = [box for box in window.inspector.findChildren(QCheckBox) if box.isVisible()]
     if checks:
         checks[0].setChecked(True)

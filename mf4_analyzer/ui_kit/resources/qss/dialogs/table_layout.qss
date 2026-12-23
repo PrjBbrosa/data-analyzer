@@ -1,0 +1,13 @@
+/* ============ table layout dialog ============ */
+QLabel#tableLayoutTitle { font-size: 14px; font-weight: 700; color: {{SURFACE_BODY_TEXT}}; }
+QLabel#tableLayoutReason { font-size: 12px; color: {{SURFACE_WARNING_TEXT}}; }
+QLabel#tableLayoutHint { font-size: 11px; color: {{SURFACE_CAPTION_TEXT}}; }
+QLabel#tableLayoutStatus { font-size: 12px; color: {{SURFACE_CAPTION_TEXT}}; }
+QLabel#tableLayoutStatus[level="problem"] { color: {{SURFACE_WARNING_TEXT}}; }
+QTableWidget#tableLayoutPreview {
+    border-width: 1px;
+    border-style: solid;
+    border-color: {{SURFACE_FIELD_EDGE}};
+    background-color: {{SURFACE_PANEL_BG}};
+    gridline-color: {{SURFACE_HAIRLINE}};
+}

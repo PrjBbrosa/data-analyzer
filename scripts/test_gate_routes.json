@@ -477,6 +477,7 @@
         "tests/test_mat_format.py",
         "tests/test_mf4_loader.py",
         "tests/test_source_adapters.py",
+        "tests/test_table_layout.py",
         "tests/test_tabular_asc_integration.py",
         "tests/test_tabular_recovery.py",
         "tests/test_tdms_loader.py",
@@ -1560,6 +1561,20 @@
       ],
       "owner_tests": [
         "tests/ui/test_inspector.py"
+      ],
+      "boundary_tests": [],
+      "suggested_extra_gates": []
+    },
+    {
+      "id": "table_layout_dialog",
+      "label": "Manual table layout",
+      "source_paths": [
+        "mf4_analyzer/ui/dialogs/table_layout.py",
+        "mf4_analyzer/io/table_layout.py"
+      ],
+      "owner_tests": [
+        "tests/test_table_layout.py",
+        "tests/ui/test_table_layout_import.py"
       ],
       "boundary_tests": [],
       "suggested_extra_gates": []
