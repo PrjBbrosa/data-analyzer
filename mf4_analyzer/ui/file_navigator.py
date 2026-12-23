@@ -138,6 +138,8 @@ class _FileRow(QFrame):
     # CAN log: reopen with the DBC dialog; emits every logical fid on this card.
     dbc_change_requested = pyqtSignal(object)
     dbc_rule_remove_requested = pyqtSignal(str, str)
+    # Table file: read again by stated rows; emits every logical fid on this card.
+    table_layout_requested = pyqtSignal(object)
     MIME_TYPE = INTERNAL_FILE_FIDS_MIME
 
     def __init__(self, fid, fd, parent=None):
@@ -314,6 +316,26 @@ class _FileRow(QFrame):
         attach_menu(button, menu, caret=False)
         bind_popup_trigger(menu, button)
         return button
+
+    def contextMenuEvent(self, event):  # noqa: N802 - Qt override
+        menu = self.context_menu()
+        if menu is None:
+            super().contextMenuEvent(event)
+            return
+        menu.popup(event.globalPos())
+        event.accept()
+
+    def context_menu(self):
+        """Only a table file has card-level choices; other cards have no menu."""
+        if (self._fds[0].source_metadata or {}).get("source_kind") not in {"csv", "excel", "ascii"}:
+            return None
+        menu = apply_rounded_menu_chrome(QMenu(self))
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.addAction("重新指定读取方式…", self._on_table_layout_clicked)
+        return menu
+
+    def _on_table_layout_clicked(self):
+        self.table_layout_requested.emit(tuple(str(fid) for fid in self._fids))
 
     def _on_dbc_change_clicked(self):
         self.dbc_change_requested.emit(tuple(str(fid) for fid in self._fids))
@@ -613,6 +635,7 @@ class FileNavigator(QWidget):
     channel_editor_requested = pyqtSignal()
     files_attach_requested = pyqtSignal(object)
     file_dbc_change_requested = pyqtSignal(object)
+    file_table_layout_requested = pyqtSignal(object)
     file_dbc_rule_remove_requested = pyqtSignal(str, str)
     files_detach_requested = pyqtSignal(object, str)
     channel_order_requested = pyqtSignal(str, str, str, str)
@@ -899,6 +922,7 @@ class FileNavigator(QWidget):
                 row.attach_requested.connect(self._on_row_attach_requested)
                 row.reorder_requested.connect(self._on_row_reorder_requested)
                 row.dbc_change_requested.connect(self.file_dbc_change_requested)
+                row.table_layout_requested.connect(self.file_table_layout_requested)
                 row.dbc_rule_remove_requested.connect(self.file_dbc_rule_remove_requested)
                 insert_pos = self._file_layout.count() - 1  # before the stretch
                 self._file_layout.insertWidget(insert_pos, row)
@@ -913,6 +937,7 @@ class FileNavigator(QWidget):
             row.attach_requested.connect(self._on_row_attach_requested)
             row.reorder_requested.connect(self._on_row_reorder_requested)
             row.dbc_change_requested.connect(self.file_dbc_change_requested)
+            row.table_layout_requested.connect(self.file_table_layout_requested)
             row.dbc_rule_remove_requested.connect(self.file_dbc_rule_remove_requested)
             insert_pos = self._file_layout.count() - 1  # before the stretch
             self._file_layout.insertWidget(insert_pos, row)

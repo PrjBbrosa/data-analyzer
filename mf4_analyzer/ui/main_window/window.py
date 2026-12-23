@@ -1469,6 +1469,7 @@ class MainWindow(
         self.navigator.file_close_requested.connect(self._on_file_close_requested)
         self.navigator.file_group_close_requested.connect(self._close_files)
         self.navigator.file_dbc_change_requested.connect(self._change_can_log_dbc)
+        self.navigator.file_table_layout_requested.connect(self._change_table_layout)
         self.navigator.file_dbc_rule_remove_requested.connect(self._drop_dbc_folder_rule)
         self.navigator.close_all_requested.connect(self._on_close_all_requested)
         self.navigator.files_attach_requested.connect(

@@ -2114,10 +2114,8 @@ class DataLoader:
             raise ValueError(f"Cannot parse CSV: {exc}") from exc
 
     @staticmethod
-    def load_excel(fp, *, sampling_rate=None):
-        from .import_limits import get_import_budget
-
-        budget = get_import_budget()
+    def _excel_engine(fp, budget):
+        """The reader engine of a workbook, with its expansion admitted."""
         extension = Path(fp).suffix.lower()
         if extension == '.xlsx':
             if not HAS_OPENPYXL:
@@ -2156,17 +2154,158 @@ class DataLoader:
                 budget.reserve(expanded * 4, label="Excel ZIP expanded content")
         else:
             budget.reserve(Path(fp).stat().st_size * 4, label="Excel workbook buffers")
-        pd = _pandas()
-        df = pd.read_excel(fp, engine=engine)
+        return engine
+
+    @staticmethod
+    def _reserve_excel_frame(df, budget):
         budget.check_channels(len(df.columns), label="Excel columns")
         budget.reserve(int(df.memory_usage(index=True, deep=True).sum()), label="Excel parsed cells")
         budget.reserve_array((len(df), len(df.columns) + 1), np.float64,
                              copies=3, label="Excel numeric table and scratch")
         budget.reserve(len(df) * 64, label="Excel source row identity")
+
+    @staticmethod
+    def load_excel(fp, *, sampling_rate=None):
+        from .import_limits import get_import_budget
+
+        budget = get_import_budget()
+        engine = DataLoader._excel_engine(fp, budget)
+        pd = _pandas()
+        df = pd.read_excel(fp, engine=engine)
+        DataLoader._reserve_excel_frame(df, budget)
         from .tabular_data import prepare_numeric_table
 
-        return prepare_numeric_table(df, source_kind="excel", source_filename=Path(fp).name,
-                                     sampling_rate=sampling_rate)
+        name = Path(fp).name
+        try:
+            return prepare_numeric_table(df, source_kind="excel", source_filename=name,
+                                         sampling_rate=sampling_rate)
+        except ValueError:
+            # The first row is not the table header, or a unit row follows it.
+            from .table_layout import evident_excel_layout
+
+            layout = evident_excel_layout(df)
+            if layout is None:
+                raise
+
+        def cells(row):
+            if row is None:
+                return ()
+            return list(df.columns) if row == 0 else df.iloc[row - 1].tolist()
+
+        return DataLoader._prepare_laid_out(
+            fp, df.iloc[layout.data_row - 1:], layout,
+            cells(layout.header_row), cells(layout.units_row), source_kind="excel")
+
+    @staticmethod
+    def _prepare_laid_out(fp, frame, layout, names, unit_cells, *, source_kind):
+        from .table_layout import apply_layout
+        from .tabular_data import prepare_numeric_table
+
+        frame, units, source_rows, time_name = apply_layout(
+            frame, layout, names=names, unit_cells=unit_cells)
+        return prepare_numeric_table(
+            frame, source_kind=source_kind, source_filename=Path(fp).name, units=units,
+            source_rows=source_rows, sampling_rate=layout.sampling_rate,
+            decimal=layout.decimal, time_column=time_name)
+
+    @staticmethod
+    def preview_table(fp):
+        """The start of a table file, for the layout dialog (``TableHead``)."""
+        from .import_limits import get_import_budget
+        from .table_layout import EXCEL_SUFFIXES, read_head
+
+        if Path(fp).suffix.lower() in EXCEL_SUFFIXES:
+            DataLoader._excel_engine(fp, get_import_budget())
+        return read_head(fp)
+
+    @staticmethod
+    def load_table(fp, *, layout, sampling_rate=None):
+        """Read a table by the rows and columns the user chose."""
+        from .import_limits import get_import_budget
+        from .table_layout import EXCEL_SUFFIXES, TableLayout, with_sampling_rate
+
+        layout = with_sampling_rate(TableLayout.from_payload(layout), sampling_rate)
+        budget = get_import_budget()
+        suffix = Path(fp).suffix.lower()
+        if suffix in EXCEL_SUFFIXES:
+            engine = DataLoader._excel_engine(fp, budget)
+            raw = _pandas().read_excel(
+                fp, sheet_name=0 if layout.sheet is None else layout.sheet,
+                header=None, engine=engine)
+            DataLoader._reserve_excel_frame(raw, budget)
+            if layout.data_row >= len(raw):
+                raise ValueError("数据起始行超出文件范围")
+            frame = raw.iloc[layout.data_row:]
+            filled = np.flatnonzero(frame.notna().any(axis=1).to_numpy())
+            frame = frame.iloc[:int(filled[-1]) + 1 if filled.size else 0]
+            names, unit_cells = (
+                () if row is None else raw.iloc[row].tolist()
+                for row in (layout.header_row, layout.units_row))
+            kind = "excel"
+        else:
+            frame, names, unit_cells = DataLoader._read_laid_out_text(fp, layout, budget)
+            kind = "ascii" if suffix == ".asc" else "csv"
+        data, channels, units = DataLoader._prepare_laid_out(
+            fp, frame, layout, names, unit_cells, source_kind=kind)
+        # Kept with the source so a project or a later change starts from it.
+        data.attrs["source_metadata"]["table_layout"] = layout.to_payload()
+        return data, channels, units
+
+    @staticmethod
+    def _read_laid_out_text(fp, layout, budget):
+        """Sample rows of a text table plus the cells of its two label rows.
+
+        Rows before the data are read as plain lines: a banner may hold an
+        unbalanced quote or any number of separators.
+        """
+        import csv as _csv
+        from .table_layout import split_line
+
+        def skip_banner(lines):
+            head = []
+            for _ in range(layout.data_row):
+                line = next(lines, None)
+                if line is None:
+                    raise ValueError("数据起始行超出文件范围")
+                head.append(line)
+            return head
+
+        batch = _TableBudgetBatch(budget, text_label="CSV text", row_label="CSV table", width=0)
+        width, count, last_filled = None, 0, 0
+        try:
+            with open(fp, encoding=layout.encoding, newline=None) as handle:
+                lines = _budgeted_table_lines(handle, batch)
+                head = skip_banner(lines)
+                reader = (map(str.split, lines) if layout.separator == " "
+                          else _csv.reader(lines, delimiter=layout.separator, strict=True))
+                for row in reader:
+                    count += 1
+                    if any(cell.strip() for cell in row):
+                        last_filled = count
+                        if width is None:
+                            width = batch.width = len(row)
+                            budget.check_channels(width, label="CSV columns")
+                        elif len(row) != width:
+                            raise ValueError(
+                                f"从数据起始行数第 {count} 行有 {len(row)} 列，前面是 {width} 列，无法可靠导入")
+                    batch.add_row()
+            batch.flush()
+            if width is None:
+                raise ValueError("数据起始行之后没有数据")
+            pd = _pandas()
+            with open(fp, encoding=layout.encoding, newline=None) as handle:
+                skip_banner(handle)
+                frame = pd.read_csv(
+                    handle, header=None, sep=r"\s+" if layout.separator == " " else layout.separator,
+                    decimal=layout.decimal, skip_blank_lines=False, nrows=last_filled)
+        except UnicodeError as exc:
+            raise ValueError(f"无法按 {layout.encoding} 编码读取文件") from exc
+        except _csv.Error as exc:
+            raise ValueError("引号或记录结构无效，无法可靠导入") from exc
+        names, unit_cells = (
+            () if row is None else split_line(head[row].rstrip("\n"), layout.separator)
+            for row in (layout.header_row, layout.units_row))
+        return frame, names, unit_cells
 
     @staticmethod
     def load_wwt(fp):

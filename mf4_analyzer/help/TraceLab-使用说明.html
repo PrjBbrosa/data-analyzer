@@ -379,7 +379,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "blocks": [
         { "type": "lead", "html": "格式再多，原则不变：有可靠时间依据才建时间轴；没有依据就明确提示，不替你猜。" },
         { "type": "cols", "align": "start",
-          "left": [ { "type": "card", "no": "测量 / 声学", "h": "表格、TDMS 与 HEAD", "pills": [".asc", ".fdc", ".tdms", ".hdf"], "paras": [ "<b>ASCII（.asc / .fdc）</b>支持带时间列的分隔表，也支持带已验证采样间隔的固定宽度表；没有时间依据时，软件不会猜测采样率。", "<b>NI TDMS（.tdms）</b>会保留数值波形通道和单位，并按文件里的波形时基建立时间轴；<b>.tdms_index</b>只是配套索引文件，不要单独打开。", "<b>HEAD 声学（.hdf）</b>会按采样率分组并列出通道，照常做时域、FFT 等分析。" ] } ],
+          "left": [ { "type": "card", "no": "测量 / 声学", "h": "表格、TDMS 与 HEAD", "pills": [".asc", ".fdc", ".tdms", ".hdf"], "paras": [ "<b>ASCII（.asc / .fdc）</b>支持带时间列的分隔表，也支持带已验证采样间隔的固定宽度表；没有时间依据时，软件不会猜测采样率。", "<b>表格认不出表头</b>（Excel / CSV / ASCII 前几行是标题等）时会弹出预览，核对通道名、单位、数据起始行和时间列即可；没有时间列须填采样率。读错的表格可右键文件卡片重新指定。", "<b>NI TDMS（.tdms）</b>会保留数值波形通道和单位，并按文件里的波形时基建立时间轴；<b>.tdms_index</b>只是配套索引文件，不要单独打开。", "<b>HEAD 声学（.hdf）</b>会按采样率分组并列出通道，照常做时域、FFT 等分析。" ] } ],
           "right": [ { "type": "card", "accent": "teal", "no": "媒体 / CAN", "h": "音视频与总线录制", "pills": [".mp4", ".mov", ".mp3", ".wav", ".blf"], "paras": [ "<b>音视频文件</b>会取出声音轨道作为信号通道，照常看波形、做 FFT；声音 FFT 还能开 <b>A 计权</b>。Windows 轻量包不含此项。", "<b>CAN 总线录制（.blf）</b>和 CANoe ASC 日志配合 DBC 解码成信号通道，DBC 的选择方法见下一页。" ] } ] },
         { "type": "tip", "label": "提示", "html": "打开多个文件后，可以同时勾选<b>不同文件</b>里的通道放在一起对比——很适合「这批和上批有什么不一样」。" }
       ] },

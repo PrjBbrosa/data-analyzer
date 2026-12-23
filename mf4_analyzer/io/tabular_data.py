@@ -13,23 +13,31 @@ _SECOND_SCALES = {"s": 1., "sec": 1., "second": 1., "seconds": 1.,
                   "ms": 1e-3, "us": 1e-6, "µs": 1e-6, "μs": 1e-6, "ns": 1e-9}
 
 
+#: ``time_column`` default: look for a column with a known time name.
+BY_NAME = object()
+
+
 def prepare_numeric_table(frame, *, source_kind, source_filename, units=None,
                           source_rows=None, sampling_rate=None, generate_time=True,
-                          decimal="."):
+                          decimal=".", time_column=BY_NAME):
     """Keep row alignment and signal gaps; require trustworthy timing evidence.
 
     ``sampling_rate`` is supplied only by explicit user intent or verified
     format metadata. It never replaces an existing (possibly invalid) time
     column. Fixed-width ASCII may keep its original columns and return that
     verified rate separately with ``generate_time=False``.
+
+    ``time_column`` is set only when the user said which column is the time;
+    ``None`` then means that none is, whatever the columns are called.
     """
     import pandas as pd
 
     if frame.empty:
         raise ValueError("没有可导入的数值通道")
     columns = list(frame.columns)
-    time_column = next((col for col in columns
-                        if str(col).strip().casefold() in _TIME_NAMES), None)
+    if time_column is BY_NAME:
+        time_column = next((col for col in columns
+                            if str(col).strip().casefold() in _TIME_NAMES), None)
     def numeric_column(series):
         if series.dtype.kind in {"M", "m", "c"}:
             # Calendar/timedelta storage ticks and complex values are not
@@ -95,6 +103,8 @@ def prepare_numeric_table(frame, *, source_kind, source_filename, units=None,
         metadata["time_axis_origin"] = "explicit_sampling_rate" if generate_time else "format_sampling_rate"
         if generate_time:
             time_column = "Time"
+            while time_column in columns:
+                time_column += "_generated"
             numeric.insert(0, time_column, np.arange(len(numeric), dtype=np.float64) / rate)
             metadata["time_column"] = time_column
 
