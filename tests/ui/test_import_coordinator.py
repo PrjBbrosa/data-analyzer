@@ -30,6 +30,9 @@ def test_ready_prewarm_is_offered_to_ordinary_calls_and_dropped_on_restore(qtbot
         def start(self):
             raise AssertionError("a host that is not shown must not prepare a reader")
 
+        def memory_is_low(self):
+            return False
+
         def discard(self):
             self.discarded += 1
 
@@ -1996,7 +1999,10 @@ class _RecordingReader:
 
     def __init__(self):
         self.events = []
-        self.running = self.alive = False
+        self.running = self.alive = self.low = False
+
+    def memory_is_low(self):
+        return self.low
 
     def start(self, **options):
         self.events.append(("start", options))
@@ -2110,7 +2116,7 @@ def test_real_can_open_scans_and_decodes_in_the_resident_reader(
 
     window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
     _close_prewarm(prewarm)
-    monkeypatch.setattr(resident_reader, "memory_is_low", lambda: False)
+    monkeypatch.setattr(prewarm, "memory_is_low", lambda: False)
     prewarm._claim_wait = 60.0
     write_two_message_dbc(tmp_path / "bus.dbc")
     blf = write_sample_blf(tmp_path / "log.blf", n=5)
@@ -2251,7 +2257,7 @@ def test_files_opened_one_after_another_share_one_reader(
     """Every ordinary format goes to the process that read the previous file."""
     window, prewarm, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
     _close_prewarm(prewarm)
-    monkeypatch.setattr(resident_reader, "memory_is_low", lambda: False)
+    monkeypatch.setattr(prewarm, "memory_is_low", lambda: False)
     prewarm._claim_wait = 60.0
     for number in range(1, 4):
         path = tmp_path / f"file{number}.csv"
@@ -2278,22 +2284,28 @@ def test_open_without_a_reader_prepares_one_unless_memory_is_low(qtbot, monkeypa
         yield ImportCall("load_csv", "plain.csv")
 
     for low, starts in ((True, 0), (False, 1)):
-        monkeypatch.setattr(resident_reader, "memory_is_low", lambda low=low: low)
+        reader.low = low
         owner.submit(workflow)
         qtbot.waitUntil(lambda: not owner.busy)
         assert offered[-1] == (reader, starts)
 
 
 @pytest.mark.parametrize("automatic", [True, False])
-def test_only_an_automatic_budget_may_be_refreshed_for_a_second_read(qtbot, automatic):
+def test_only_an_automatic_budget_may_be_refreshed_for_a_second_read(
+    qtbot, monkeypatch, automatic,
+):
+    from mf4_analyzer.io import import_limits
     from mf4_analyzer.io.import_limits import ImportLimits
 
+    available = [1600 << 20]
+    monkeypatch.setattr(import_limits, "_available_memory_bytes", lambda: available[0])
     host = QWidget()
     qtbot.addWidget(host)
     seen = []
 
     def broker(method, path, *, prewarm=None, limits=None, refresh_limits=None, **_options):
         seen.append(refresh_limits)
+        available[0] += 160 << 20
         return refresh_limits() if refresh_limits else limits
 
     owner = ImportCoordinator(host, broker=broker)

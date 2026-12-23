@@ -586,9 +586,11 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
     """Parse in a child process, optionally preparing a guarded result in the slot.
 
     ``prewarm`` is a ``ResidentReader`` that may already hold a ready process.
-    When a process that served earlier files hits a resource limit, the file is
-    read once more in a new process; ``refresh_limits`` returns the budget for
-    that read. Without it an explicit ``limits`` is kept as it is.
+    A resident process holds memory itself, so a file refused there under the
+    default budget is read once more in a new process, provided the budget is
+    larger after its release; ``refresh_limits`` returns that budget. Without
+    it an explicit ``limits`` is kept, and only what the process may have left
+    behind or holds itself is a reason to read again.
     """
     if method not in IMPORT_METHODS:
         raise ValueError(f"unsupported importer operation: {method}")
@@ -649,12 +651,18 @@ def run_import(method, path, *, kwargs=None, cancel_check=None,
             # A new read or a one-time attempt needs the memory first. The
             # next ordinary open prepares a reader again.
             prewarm.discard()
-            if not use.may_have_caused(exc) or _cancelled(cancel_check):
+            if not use.request or _cancelled(cancel_check):
                 raise
-            logger.warning("Import of %s hit a resource limit in a used reader (request %d); "
-                           "reading it once more in a new process: %s", path, use.request, exc)
-        if refresh_limits is not None:
-            limits = refresh_limits()
+            if refresh_limits is not None:
+                refreshed = refresh_limits()
+                if refreshed.max_memory_bytes <= limits.max_memory_bytes:
+                    raise
+                limits = refreshed
+            elif not use.may_have_caused(exc):
+                raise
+            logger.warning("Import of %s hit a resource limit in the resident reader (request %d); "
+                           "reading it once more in a new process with %d MiB: %s", path,
+                           use.request, limits.max_memory_bytes // 1024**2, exc)
         return _run_import(method, path, dict(kwargs or {}), cancel_check,
                            progress_callback, limits, time.monotonic(), None, diagnostic_id,
                            *attempt, _ReaderUse(replaced="resource_limit"))
@@ -671,7 +679,7 @@ class _ReaderUse:
     replaced: str = ""        # why the previous process was given up
 
     def may_have_caused(self, error):
-        """Could the same file fit in a new process?
+        """Could the same file fit in a new process under the same limits?
 
         Earlier files can leave memory behind. On a first request only the
         working set differs, by the libraries loaded for other formats.

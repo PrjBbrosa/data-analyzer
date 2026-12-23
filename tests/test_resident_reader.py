@@ -32,6 +32,8 @@ LIMITS = ImportLimits(max_memory_bytes=1024 * MIB, max_output_bytes=256 * MIB)
 _MISCHIEF = '''
 import os, sys, time
 from mf4_analyzer.io import import_worker as worker
+from mf4_analyzer.io.import_limits import get_import_budget
+worker.get_import_budget = get_import_budget
 real_dispatch = worker._dispatch
 kept = []
 def dispatch(method, path, kwargs, progress, cancel_check=None):
@@ -52,6 +54,11 @@ def dispatch(method, path, kwargs, progress, cancel_check=None):
         with open(os.environ["TEST_LIMIT_LOG"], "a") as stream:
             stream.write(str(os.getpid()) + "\\n")
         raise worker.ImportResourceError("test ledger", 2, 1)
+    elif name == "tight":
+        # Needs a budget between the one with a resident process and without.
+        with open(os.environ["TEST_LIMIT_LOG"], "a") as stream:
+            stream.write(str(os.getpid()) + "\\n")
+        worker.get_import_budget().reserve(int(os.environ["TEST_NEEDED_BYTES"]), label="test")
     kept.append(name)
     return real_dispatch(method, path, kwargs, progress, cancel_check)
 worker._dispatch = dispatch
@@ -59,10 +66,15 @@ worker.exit_after_publish(worker.main(sys.argv[1]))
 '''
 
 
+def _available(monkeypatch, mib):
+    """What the reader's own memory check sees; budgets have their own."""
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: int(mib * MIB))
+
+
 @pytest.fixture(autouse=True)
 def _enough_memory(monkeypatch):
     """How much memory this machine has free right now is not under test."""
-    monkeypatch.setattr(resident_reader, "memory_is_low", lambda: False)
+    _available(monkeypatch, 8192)
     monkeypatch.setattr(resident_reader, "_sweep_abandoned_once", lambda: None)
 
 
@@ -111,7 +123,8 @@ def _until(condition, seconds=30):
 
 
 def _ready(reader, method="load_csv"):
-    _until(lambda: reader.accepts(method))
+    _until(lambda: reader.accepts(method) or not reader.running)
+    assert reader.accepts(method), "the reader gave up before it was ready"
 
 
 def _csv(tmp_path, name="good", first=1):
@@ -251,7 +264,7 @@ def test_used_reader_over_the_limit_reads_once_more_in_a_new_process(
     reader = make_reader()
     _ready(reader)
     _read(reader, _csv(tmp_path))
-    fresh = replace(LIMITS, max_memory_bytes=900 * MIB)
+    fresh = replace(LIMITS, max_memory_bytes=1100 * MIB)
     asked = []
 
     def refresh():
@@ -302,6 +315,38 @@ def test_a_new_process_over_the_limit_is_not_read_again(
     assert error.code == "resource_limit"
     assert len(log.read_text().splitlines()) == 1
     assert len(launches) == 1
+
+
+@pytest.mark.parametrize("earlier", [0, 1])
+@pytest.mark.parametrize("released_mib,fits", [(160, True), (0, False)])
+def test_default_budget_refusal_is_retried_only_with_a_larger_budget(
+    tmp_path, monkeypatch, launches, make_reader, earlier, released_mib, fits,
+):
+    """The reader's own memory lowers the budget; its release may make the file fit."""
+    from mf4_analyzer.io import import_limits
+
+    _mischief(monkeypatch)
+    log = tmp_path / "attempts"
+    monkeypatch.setenv("TEST_LIMIT_LOG", str(log))
+    with_reader = 1640 * MIB
+    monkeypatch.setenv("TEST_NEEDED_BYTES", str(with_reader // 4 + 20 * MIB))
+    reader = make_reader()
+    _ready(reader)
+    monkeypatch.setattr(import_limits, "_available_memory_bytes", lambda: with_reader + (
+        released_mib * MIB if launches[0][1].poll() is not None else 0))
+    for _ in range(earlier):
+        _read(reader, _csv(tmp_path), limits=None)
+    tight = _csv(tmp_path, "tight", first=8)
+    if fits:
+        assert _values(_read(reader, tight, limits=None)) == [8, 2, 3]
+        assert _names(launches) == ["warmup.json", "request.json"]
+        assert len(log.read_text().splitlines()) == 2
+        return
+    error = _error(lambda: _read(reader, tight, limits=None))
+    assert error.code == "resource_limit"
+    assert error.resource.limit == with_reader // 4
+    assert _names(launches) == ["warmup.json"]
+    assert len(log.read_text().splitlines()) == 1
 
 
 def test_working_set_limit_on_a_first_request_is_checked_in_a_new_process(
@@ -729,12 +774,35 @@ def test_timing_log_names_the_reader_and_keeps_the_worker_timings_last(
 
 # ---- lifetime -----------------------------------------------------------------------
 
+@pytest.mark.parametrize("mib", [1536, 1126])
+def test_reader_stays_with_the_memory_of_a_small_machine(
+    tmp_path, monkeypatch, launches, make_reader, mib,
+):
+    _available(monkeypatch, mib)
+    reader = make_reader()
+    _ready(reader)
+    for _ in range(3):
+        assert _values(_read(reader, _csv(tmp_path))) == [1, 2, 3]
+    assert _names(launches) == ["warmup.json"] and launches[0][1].poll() is None
+
+
+def test_low_memory_state_does_not_switch_between_its_two_limits(monkeypatch):
+    reader = ResidentReader()
+    seen = []
+    for mib in (1536, 1126, 1025, 1023, 1126, 1279, 1280, 1126, 922, 1126):
+        _available(monkeypatch, mib)
+        seen.append(reader.memory_is_low())
+    assert seen == [False, False, False, True, True, True, False, False, True, True]
+    monkeypatch.setattr(process, "_available_memory_bytes", lambda: None)
+    assert reader.memory_is_low() is False
+
+
 def test_low_memory_reads_and_leaves_without_a_replacement(
     tmp_path, monkeypatch, launches, make_reader,
 ):
     reader = make_reader()
     _ready(reader)
-    monkeypatch.setattr(resident_reader, "memory_is_low", lambda: True)
+    _available(monkeypatch, 922)
     assert _values(_read(reader, _csv(tmp_path))) == [1, 2, 3]
     reader._thread.join(timeout=20)
     assert not reader.running and not reader.alive
@@ -750,9 +818,9 @@ def test_idle_reader_leaves_after_a_while_only_when_memory_is_low(
 
     def memory():
         checked.set()
-        return low
+        return (922 if low else 1536) * MIB
 
-    monkeypatch.setattr(resident_reader, "memory_is_low", memory)
+    monkeypatch.setattr(process, "_available_memory_bytes", memory)
     monkeypatch.setattr(resident_reader, "LOW_MEMORY_IDLE_SECONDS", 0.0)
     monkeypatch.setattr(resident_reader, "_IDLE_CHECK_SECONDS", .01)
     reader = make_reader()
@@ -906,3 +974,7 @@ def test_blf_budget_is_refreshed_for_the_second_read(monkeypatch):
     plain = _Supervisor(None, ImportCall("load_csv", "x.csv"), request)
     assert plain.refreshed_limits().max_memory_bytes == 1100 * MIB
     assert plain.limits.max_memory_bytes == 1100 * MIB and plain.limits.timeout_seconds == 77.0
+    # A budget that did not grow is not used, so it must not explain the refusal.
+    monkeypatch.setattr(import_limits, "_available_memory_bytes", lambda: 4000 * MIB)
+    plain.refreshed_limits()
+    assert plain.limits.max_memory_bytes == 1100 * MIB

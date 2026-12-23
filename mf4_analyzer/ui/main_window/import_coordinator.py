@@ -117,10 +117,11 @@ class _Supervisor(QThread):
         self.reader_offered = reader_offered
 
     def refreshed_limits(self):
-        """Budget for the second read, after a used reader hit a resource limit.
+        """Budget after the resident reader hit a resource limit and is gone.
 
-        Runs in this thread. That reader is gone, so more memory is free. Only
-        automatic budgets come here, and a timeout the user extended is kept.
+        Runs in this thread. The file is read again only if this is larger.
+        Only automatic budgets come here, and a timeout the user extended is
+        kept.
         """
         from ...io.import_limits import BlfDecodeLimits, default_limits
 
@@ -129,8 +130,9 @@ class _Supervisor(QThread):
         fresh = replace(default_limits(), timeout_seconds=current.timeout_seconds)
         if blf is not None:
             return BlfDecodeLimits.current(fresh, needed_bytes=blf.needed_bytes)
-        # A refusal is now judged and explained against this budget.
-        self.limits = fresh
+        if fresh.max_memory_bytes > current.max_memory_bytes:
+            # A refusal of the second read is judged and explained against it.
+            self.limits = fresh
         return fresh
 
     def report(self, *args):
@@ -602,9 +604,7 @@ class ImportCoordinator(QObject):
             # Project restore keeps its own cold entry.
             self._prewarm.discard()
             return broker
-        from ...io.resident_reader import memory_is_low
-
-        if not one_time and not memory_is_low():
+        if not one_time and not self._prewarm.memory_is_low():
             # Usually there is one. If not, nothing is parsing yet and the
             # claim waits for it: about as quick as a new process, and the
             # next files find it ready.

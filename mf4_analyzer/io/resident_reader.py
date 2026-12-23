@@ -32,8 +32,11 @@ IDLE_READER_CLAIM_WAIT_SECONDS = 5.0
 MAX_REQUESTS = 200
 # Measured against the reader with its libraries loaded, not against launch.
 MAX_MEMORY_GROWTH_BYTES = 128 * 1024**2
-# Below this the reader goes after each file and does not idle for long.
-LOW_MEMORY_BYTES = 2 * 1024**3
+# Below the first value the reader goes after each file and does not idle for
+# long; it stays again from the second one on. The gap keeps the memory that the
+# reader itself takes and gives back from switching the two all the time.
+LOW_MEMORY_BYTES = 1024**3
+ENOUGH_MEMORY_BYTES = 1280 * 1024**2
 LOW_MEMORY_IDLE_SECONDS = 30.0
 # An idle reader that dies this soon after it became ready, twice in a row, is
 # not replaced again until the next open.
@@ -43,12 +46,6 @@ _IDLE_CHECK_SECONDS = 1.0
 # The reader drops the previous file's data just after it published the result.
 _SETTLE_SECONDS = .25
 _sweep_started = threading.Event()
-
-
-def memory_is_low():
-    """An unknown amount counts as enough; the import budget has its own default."""
-    available = _broker._available_memory_bytes()
-    return available is not None and available < LOW_MEMORY_BYTES
 
 
 def _working_set(proc, job):
@@ -159,6 +156,7 @@ class ResidentReader:
         self._ready = None
         self._process = None
         self._quick_exits = 0
+        self._memory_low = False
         self.replaced_because = ""
 
     # ---- owner side -------------------------------------------------------
@@ -208,6 +206,14 @@ class ResidentReader:
         """True while a process holds memory, ready or not."""
         with self._changed:
             return self._process is not None
+
+    def memory_is_low(self) -> bool:
+        """An unknown amount counts as enough; the import budget has its own default."""
+        available = _broker._available_memory_bytes()
+        with self._changed:
+            limit = ENOUGH_MEMORY_BYTES if self._memory_low else LOW_MEMORY_BYTES
+            self._memory_low = available is not None and available < limit
+            return self._memory_low
 
     def accepts(self, method) -> bool:
         """True when the idle process can parse ``method`` right now."""
@@ -282,7 +288,7 @@ class ResidentReader:
         except OSError as exc:
             # The whole private directory goes with the process.
             logger.warning("Cannot remove import request directory %s: %s", lease.root, exc)
-        low = memory_is_low()
+        low = self.memory_is_low()
         with self._changed:
             process.lease = None
             process.baseline = baseline
@@ -460,7 +466,7 @@ class ResidentReader:
                 self._settle(process)
                 continue
             idle = time.monotonic() - process.idle_since
-            low = idle >= LOW_MEMORY_IDLE_SECONDS and memory_is_low()
+            low = idle >= LOW_MEMORY_IDLE_SECONDS and self.memory_is_low()
             missing = not process.root.is_dir()
             if not reported and not missing:
                 facts = loaded.read(process.root / "loaded.json", 65536)
