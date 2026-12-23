@@ -3187,8 +3187,7 @@ def test_time_card_segmented_buttons_chinese(qtbot):
 
 def test_bottom_hint_bar_anchor_leads_each_section(qapp):
     """The static persistent label is retired; each section's rotating row now
-    LEADS with its base-gesture anchor (line sections show the Ctrl/Shift wheel
-    anchor, heatmap sections show the slice/colorbar anchor)."""
+    LEADS with the Ctrl/Shift wheel anchor."""
     from mf4_analyzer.ui.chart_stack import ChartStack
     cs = ChartStack()
     cs.show()
@@ -3196,8 +3195,8 @@ def test_bottom_hint_bar_anchor_leads_each_section(qapp):
     anchors = {
         "time": "Ctrl / Shift + 滚轮 缩放 X / Y",
         "fft": "Ctrl / Shift + 滚轮 缩放 X / Y",
-        "fft_time": "点击谱图取切片 · 拖 colorbar 调色阶",
-        "order": "点击谱图取切片 · 拖 colorbar 调色阶",
+        "fft_time": "Ctrl / Shift + 滚轮 缩放 X / Y",
+        "order": "Ctrl / Shift + 滚轮 缩放 X / Y",
     }
     for mode, card in (
         ("time", cs._time_card),
@@ -3531,7 +3530,6 @@ def test_context_hint_rotation_advances_and_pause_holds(qapp, qtbot, tmp_path):
     qtbot.addWidget(cs)
     card = cs._time_card
     settings = QSettings(str(tmp_path / "hint.ini"), QSettings.IniFormat)
-    settings.setValue(hints.ROTATION_START_KEY, 0)
     card.set_hint_settings(settings)
 
     # Subplot rotation pool: anchor leads, then subplot tips, single lap.
@@ -3571,10 +3569,10 @@ def test_rotation_timer_uses_variable_dwell(qapp):
     pool = card._rotation_candidates()
     lead = pool[0]
     assert card._hint_rotation_timer.isActive() is True
-    # Armed interval is exactly the lead hint's variable dwell (anchor = 12000),
+    # Armed interval is exactly the lead hint's variable dwell (anchor = 13000),
     # not the legacy fixed 10000.
     assert card._hint_rotation_timer.interval() == hints.rotation_dwell_ms(lead)
-    assert hints.rotation_dwell_ms(lead) == 12000  # anchor.line_wheel dwell
+    assert hints.rotation_dwell_ms(lead) == 13000  # anchor.line_wheel dwell
     assert card._hint_rotation_timer.interval() != 10000
 
 
@@ -3619,32 +3617,28 @@ def test_bottom_hint_bar_spectrogram_hint(qapp):
     cs = ChartStack()
     fft_time = cs._fft_time_card
     fft_time._refresh_bottom_hint()
-    # The heatmap anchor leads; the slice hint is the next tip in the lap.
+    # The wheel anchor leads, the heatmap's own gesture follows it.
     pool_ids = [h.id for h in fft_time._rotation_candidates()]
-    assert pool_ids[0] == "anchor.heatmap_gesture"
+    assert pool_ids[:2] == ["anchor.line_wheel", "anchor.heatmap_gesture"]
     assert "spectrogram.slice" in pool_ids
 
 
 def test_bottom_hint_bar_base_card_anchor_persists_with_no_mode(qapp, tmp_path):
     """Plain _ChartCard (fft) keeps its base-gesture anchor reachable even with
     no toolbar mouse mode — the base gesture is mode-independent and always
-    leads the rotation pool. (The lap now *enters* at a persisted round-robin
-    start offset so a fresh open isn't always the anchor; pin offset 0 here so
-    the deterministic head — the anchor — is what shows.)"""
+    leads the rotation pool."""
     from PyQt5.QtCore import QSettings
     from mf4_analyzer.ui import hints
     from mf4_analyzer.ui.chart_stack import ChartStack
     cs = ChartStack()
     card = cs._fft_card
     settings = QSettings(str(tmp_path / "hint.ini"), QSettings.IniFormat)
-    settings.setValue(hints.ROTATION_START_KEY, 0)  # lead with the pool head
-    settings.sync()
     card.set_hint_settings(settings)
     card.toolbar.mode = ''  # type: ignore[attr-defined]
     card._refresh_bottom_hint()
     # Anchor still leads the pool and stays reachable regardless of mouse mode…
     assert card._rotation_candidates()[0].id == "anchor.line_wheel"
-    # …and at start offset 0 it is the hint shown.
+    # …and it is the hint shown.
     assert card._hint_context.full_text() == "Ctrl / Shift + 滚轮 缩放 X / Y"
 
 

@@ -33,7 +33,6 @@ EXPECTED_ATTRS = [
     "_recent_context_hint_ids",
     "_context_hint_index",
     "_context_hint_signature",
-    "_rotation_start",
     "_hint_rotation_paused",
     "_hint_rotation_timer",
     "toolbar",
@@ -121,10 +120,7 @@ def test_hint_rotation_timer_is_armed_single_shot(qapp, qtbot):
     # _set_context_hint. A split that drops the trailing refresh leaves it idle.
     assert card._hint_rotation_timer.isActive() is True
     assert card._hint_rotation_paused is False
-    # _rotation_start is seeded to None and lazily resolved on first use; the
-    # trailing _refresh_hint() forces that resolution, so by the time __init__
-    # returns it is a concrete offset. Drop the refresh and it stays None.
-    assert isinstance(card._rotation_start, int)
+    assert card._context_hint_index == 0
 
 
 def test_flash_hint_timer_configured(qapp, qtbot):

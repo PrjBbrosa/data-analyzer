@@ -519,18 +519,21 @@ def test_legacy_hints_dwell_defaults_derive_from_priority():
 
 
 def test_rotation_pool_anchor_leads_each_section():
-    # Line sections (time/fft) lead with the Ctrl/Shift wheel anchor; heatmap
-    # sections (fft_time/order) lead with the slice/colorbar anchor.
+    # Every section leads with the Ctrl/Shift wheel anchor; the heatmaps follow
+    # with their slice/colorbar gesture.
     for mode, chart_kind, plot_mode, lead in [
         ("time", "time", "subplot", "anchor.line_wheel"),
         ("fft", "fft", "", "anchor.line_wheel"),
-        ("fft_time", "fft_time", "", "anchor.heatmap_gesture"),
-        ("order", "order", "", "anchor.heatmap_gesture"),
+        ("fft_time", "fft_time", "", "anchor.line_wheel"),
+        ("order", "order", "", "anchor.line_wheel"),
+        ("frf", "frf", "", "anchor.line_wheel"),
     ]:
         state = HintState(mode=mode, chart_kind=chart_kind, plot_mode=plot_mode)
         rot = hints.rotation_hints(state)
         assert rot, f"empty rotation pool for {mode}"
         assert rot[0].id == lead, (mode, [h.id for h in rot])
+        if mode in ("fft_time", "order"):
+            assert rot[1].id == "anchor.heatmap_gesture"
         # Anchor lingers longest in the lap.
         assert hints.rotation_dwell_ms(rot[0]) >= max(
             hints.rotation_dwell_ms(h) for h in rot

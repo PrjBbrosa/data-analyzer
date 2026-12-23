@@ -214,7 +214,30 @@ Inspector QFrame#orderFactsCard {
     border-radius: 6px;
 }
 
-/* Resident 有效事实 block (spec §5.3/§13): read-only measured numbers plus
+/* 有效事实 toggle beside the compute button. */
+Inspector QToolButton#inspectorFactsToggle {
+    background-color: transparent;
+    border: 1px solid {{SURFACE_FIELD_EDGE}};
+    border-radius: 6px;
+    padding: 0;
+    /* 34px content + 1px border x 2 = the 36px primary button beside it. */
+    min-width: 34px;
+    max-width: 34px;
+    min-height: 34px;
+    max-height: 34px;
+}
+Inspector QToolButton#inspectorFactsToggle:hover {
+    background-color: {{SURFACE_SUBTLE_BG}};
+}
+Inspector QToolButton#inspectorFactsToggle:focus {
+    border-color: {{SURFACE_CAPTION_TEXT}};
+}
+Inspector QToolButton#inspectorFactsToggle:checked {
+    background-color: {{SURFACE_SUBTLE_BG}};
+    border-color: {{SURFACE_CAPTION_TEXT}};
+}
+
+/* 有效事实 block (spec §5.3/§13): read-only measured numbers plus
  * whatever the numeric core warned about. Stale = the compute parameters
  * moved on but nothing was recomputed, so the numbers stay readable and only
  * drop to the project's existing muted token. The warning list reuses the

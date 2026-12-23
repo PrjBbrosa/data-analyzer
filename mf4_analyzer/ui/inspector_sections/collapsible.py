@@ -64,7 +64,17 @@ class _BodyInputShield(QWidget):
 
 
 class _ElidedSummaryLabel(QLabel):
-    """Header summary that yields width and paints an elided full string."""
+    """Header summary that yields width and paints an elided full string.
+
+    It takes the header space right of the title, so a click here folds too.
+    """
+
+    clicked = pyqtSignal()
+
+    def mouseReleaseEvent(self, event):  # noqa: N802
+        if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
     def minimumSizeHint(self):
         hint = super().minimumSizeHint()
@@ -86,14 +96,18 @@ class _ElidedSummaryLabel(QLabel):
 
 
 class _CollapsibleParamSection(QWidget):
-    """Merged preset + advanced-params section for contextual inspectors."""
+    """Merged preset + advanced-params section for contextual inspectors.
+
+    Without a ``settings_key`` the fold is session-only: it starts at
+    ``default_expanded`` on every launch and nothing is stored.
+    """
 
     presentation_settled = pyqtSignal()
 
     def __init__(
         self,
         title,
-        settings_key,
+        settings_key=None,
         *,
         settings=None,
         default_expanded=False,
@@ -102,13 +116,14 @@ class _CollapsibleParamSection(QWidget):
     ):
         super().__init__(parent)
         self.setObjectName("inspectorParamSection")
-        self._settings = settings if settings is not None else _preset_settings()
+        if settings is None and settings_key is not None:
+            settings = _preset_settings()
+        self._settings = settings
         self._settings_key = settings_key
         self._page_mode = page_mode
-        self._expanded = _settings_bool(
-            self._settings,
-            self._settings_key,
-            default_expanded,
+        self._expanded = (
+            bool(default_expanded) if settings_key is None
+            else _settings_bool(settings, settings_key, default_expanded)
         )
         self._body_widget = None
         self._motion_policy = POLICY_OFF
@@ -136,7 +151,7 @@ class _CollapsibleParamSection(QWidget):
         self.btn_collapser.setText(title)
         self.btn_collapser.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self.btn_collapser.setIconSize(QSize(12, 12))
-        self.btn_collapser.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.btn_collapser.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         try:
             set_themed_style(self.btn_collapser, "QToolButton#inspectorCollapser { "
                 "  text-align: left; padding: 4px 6px; font-weight: 600; "
@@ -151,7 +166,7 @@ class _CollapsibleParamSection(QWidget):
         except Exception:  # pragma: no cover - defensive on Qt style failures
             pass
         self.btn_collapser.toggled.connect(self.set_expanded)
-        header_lay.addWidget(self.btn_collapser, 1)
+        header_lay.addWidget(self.btn_collapser)
 
         self._summary = _ElidedSummaryLabel("", header)
         self._summary.setObjectName("inspectorParamSummary")
@@ -160,6 +175,7 @@ class _CollapsibleParamSection(QWidget):
         self._summary.setMinimumWidth(0)
         set_themed_style(self._summary, "QLabel#inspectorParamSummary { color: "
             f"{{{{SURFACE_CAPTION_TEXT}}}}; font-size: 11px; }}")
+        self._summary.clicked.connect(self.btn_collapser.toggle)
         header_lay.addWidget(self._summary, 1)
         root.addWidget(header)
 
@@ -256,7 +272,7 @@ class _CollapsibleParamSection(QWidget):
         self.btn_collapser.blockSignals(True)
         self.btn_collapser.setChecked(self._expanded)
         self.btn_collapser.blockSignals(False)
-        if persist:
+        if persist and self._settings_key is not None:
             self._settings.setValue(self._settings_key, self._expanded)
         if not self._motion_policy.interpolates():
             self._snap_presentation()

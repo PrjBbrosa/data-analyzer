@@ -213,7 +213,6 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         g.setObjectName("paramsSectionBody")
         self._tf_section = _CollapsibleParamSection(
             "时频参数",
-            "inspector/fft_time/params_expanded",
             page_mode="fft_time",
             parent=self,
         )
@@ -296,20 +295,22 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
         self._build_heatmap_actions(params_lay, self.btn_compute, self._tf_section)
 
         root.addWidget(params_card)
+        self._budget_details = {}
+        self._budget_problem = False
+        self.lbl_budget = QLabel(self)
+        self.lbl_budget.setObjectName("fftTimeBudget")
+        self.lbl_budget.setTextFormat(Qt.PlainText)
+        self.lbl_budget.setWordWrap(True)
+        self.lbl_budget.setTextInteractionFlags(Qt.TextSelectableByMouse)
         attach_effective_facts_card(
             self,
             root,
             prefix="fftTime",
             placeholder="尚无计算结果；点击『计算时频图』后在此显示实际参数。",
             summary_refresh=self._refresh_tf_summary,
+            extra_label=self.lbl_budget,
+            extra_shown=self._budget_shown,
         )
-        self._budget_details = {}
-        self.lbl_budget = QLabel(self._facts_card)
-        self.lbl_budget.setObjectName("fftTimeBudget")
-        self.lbl_budget.setTextFormat(Qt.PlainText)
-        self.lbl_budget.setWordWrap(True)
-        self.lbl_budget.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self._facts_card.layout().addWidget(self.lbl_budget)
         root.addStretch()
 
         # 2026-04-27 fix-4: unify label-column width across the sig_card
@@ -370,6 +371,9 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
     def _refresh_budget_line(self, n_samples, nfft):
         from ...signal.spectrogram import estimate_spectrogram
 
+        # A refused or impossible run stays visible with the facts closed; the
+        # routine memory estimate does not.
+        self._budget_problem = bool(self._budget_details)
         if self._budget_details:
             text = "\n".join(f"{label}：{detail}" for label, detail in self._budget_details.values())
         elif self.current_signal() is None:
@@ -378,13 +382,15 @@ class FFTTimeContextual(HeatmapSelectionMixin, QWidget):
             text = "计算内存：待核算，计算前会检查实际样本和可用额度。"
         else:
             estimate = estimate_spectrogram(n_samples, nfft, self.spin_overlap.value() / 100)
+            self._budget_problem = not estimate.frames
             text = (f"预计幅值 {estimate.amplitude_bytes / (1024 ** 2):.2f} MiB · "
                     f"{estimate.frames:,} 帧。可用额度在计算前核算。"
                     if estimate.frames else "样本不足，请扩大计算选区。")
         self.lbl_budget.setText(text)
-        self.lbl_budget.setVisible(bool(text))
-        self._facts_card.setVisible(
-            bool(text or self._effective_facts_rows or self._effective_warnings))
+        self._refresh_effective_facts()
+
+    def _budget_shown(self, opened):
+        return bool(self.lbl_budget.text()) and (opened or self._budget_problem)
 
     def record_budget_detail(self, source, label, text):
         self._budget_details[source] = (label, text)

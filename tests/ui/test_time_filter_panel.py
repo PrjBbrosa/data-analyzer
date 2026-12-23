@@ -12,6 +12,7 @@ def test_lowpass_spec(qtbot):
 
 def test_bandpass_uses_two_cutoffs(qtbot):
     p = FilterPanel(); qtbot.addWidget(p)
+    p.set_enabled(True)
     p.show()  # isVisible() reflects ancestor visibility; show() before query
     qtbot.waitExposed(p)
     p.set_kind("带通"); p.set_band(100.0, 2000.0)
@@ -19,6 +20,26 @@ def test_bandpass_uses_two_cutoffs(qtbot):
     assert s.kind == "band" and s.cutoff_lo == 100.0 and s.cutoff_hi == 2000.0
     # the dual-cutoff row is visible, single-cutoff row hidden
     assert p._band_row.isVisible() and not p._single_row.isVisible()
+
+
+def test_settings_only_show_while_filtering_is_on(qtbot):
+    p = FilterPanel(); qtbot.addWidget(p)
+    shown = []
+    p.settings_shown_changed.connect(shown.append)
+    assert not p._settings.isVisibleTo(p)
+    p._enable_switch.click()
+    assert p._settings.isVisibleTo(p)
+    p.set_cutoff(42.0)
+    p._enable_switch.click()
+    assert not p._settings.isVisibleTo(p)
+    # The hidden values survive, and a restore re-projects the visibility.
+    assert p.filter_spec().cutoff == 42.0
+    payload = p.capture_payload()
+    p.restore_payload({**payload, "enabled": True})
+    assert p._settings.isVisibleTo(p) and p.filter_spec().cutoff == 42.0
+    p.restore_payload(payload)
+    assert not p._settings.isVisibleTo(p)
+    assert shown == [True, False, True, False]
 
 
 def test_show_flags_default_on(qtbot):
@@ -34,6 +55,7 @@ def test_no_zero_phase_control(qtbot):
 def test_filter_editors_share_one_field_column(qtbot):
     """类型、截止和阶数 must have matching left/right editor geometry."""
     p = FilterPanel(); qtbot.addWidget(p)
+    p.set_enabled(True)
     p.resize(360, 260)
     p.show()
     qtbot.waitExposed(p)

@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..widgets.heatmap_selection_preview import HeatmapSelectionPreview, SelectionTitle
+from ._effective_facts import add_compute_row
 from ._helpers import _make_analysis_header, _stacked_field
 
 _EMPTY_SELECTION = "请在左侧勾选通道"
@@ -112,7 +113,7 @@ class HeatmapSelectionMixin:
         layout.addWidget(self.selection_action)
         self._heatmap_primary = primary
         self._heatmap_title = primary.text()
-        layout.addWidget(primary)
+        add_compute_row(self, layout, primary)
         self.btn_run_details = QPushButton("查看计算进度", self)
         self.btn_run_details.setProperty("role", "quiet")
         self.btn_run_details.hide()

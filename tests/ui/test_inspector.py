@@ -117,7 +117,7 @@ def test_frf_swap_button_cannot_collapse_in_narrow_inspector(qtbot):
     qtbot.wait(20)
 
     button = ctx.btn_swap
-    assert button.minimumHeight() >= button.sizeHint().height()
+    assert button.height() >= button.sizeHint().height()
     assert button.sizePolicy().verticalPolicy() == QSizePolicy.Fixed
     assert button.height() >= button.fontMetrics().height() + 10
 
@@ -427,7 +427,12 @@ def test_frf_contextual_uses_four_separated_html_information_cards(qtbot):
     assert all((signal, params, display, facts))
     assert signal.y() + signal.height() <= params.y() - 8
     assert params.y() + params.height() <= display.y() - 8
-    assert display.y() + display.height() <= facts.y() - 8
+    assert not facts.isVisible()
+    ctx.btn_facts.click()
+    qtbot.wait(20)
+    # The facts open next to the button that opens them.
+    assert params.y() + params.height() <= facts.y() - 8
+    assert facts.y() + facts.height() <= display.y() - 8
     assert ctx.findChild(QLabel, "frfContextTitle") is None
     assert ctx.findChild(QLabel, "frfSisoBadge").text() == "SISO"
     assert ctx.findChild(QLabel, "frfFlowBlock").text() == "被辨识系统  H(f)"
@@ -452,6 +457,7 @@ def test_frf_compute_rows_keep_standard_32px_rhythm(qapp, qtbot):
         # deliberately compresses layout spacings, unlike the scroll-hosted
         # Inspector pane this regression protects.
         ctx.resize(288, 1200)
+        ctx._params_section.set_expanded(True)
         ctx.show()
         qtbot.waitExposed(ctx)
         qtbot.wait(20)
@@ -594,6 +600,8 @@ def test_frf_facts_card_lists_every_required_effective_fact(qtbot):
     for label in ("实际 Fs", "频率分辨率", "完整段数", "有效时间范围",
                   "最大时间抖动", "无效频点"):
         assert label in text
+    assert not ctx.lbl_effective_facts.isVisibleTo(ctx)
+    ctx.btn_facts.click()
     assert ctx.lbl_effective_facts.isVisibleTo(ctx)
     assert not placeholder.isVisibleTo(ctx)
 
@@ -643,6 +651,8 @@ def test_frf_facts_card_clear_empties_facts_and_warnings(qtbot):
     assert not ctx.effective_facts_is_stale()
     assert not ctx.lbl_effective_facts.isVisibleTo(ctx)
     assert not ctx.lbl_effective_warnings.isVisibleTo(ctx)
+    assert not ctx._facts_card.isVisibleTo(ctx)
+    ctx.btn_facts.click()
     assert ctx.findChild(QLabel, "frfFactsPlaceholder").isVisibleTo(ctx)
 
 
@@ -729,6 +739,8 @@ def test_fft_facts_card_lists_every_required_effective_fact(qtbot):
     assert "Δf" in text
     assert "完整帧数" in text
     assert "0 – 2.047 s" in text
+    assert not ctx.lbl_effective_facts.isVisibleTo(ctx)
+    ctx.btn_facts.click()
     assert ctx.lbl_effective_facts.isVisibleTo(ctx)
     assert not placeholder.isVisibleTo(ctx)
     assert "已缩短" in ctx._fft_summary_text()
@@ -792,6 +804,101 @@ def test_fft_facts_groups_keep_source_identity(qtbot):
     assert "不可计算：可用样本不足 64" in text
 
 
+def test_fft_facts_groups_list_shared_rows_once(qtbot):
+    from mf4_analyzer.ui.inspector_sections import FFTContextual
+
+    ctx = FFTContextual()
+    qtbot.addWidget(ctx)
+    same = dict(nfft_requested=4096, nfft=4096, shortened=False, frames=28, n_samples=60000)
+
+    def facts(jitter, gaps=0):
+        return _fft_effective_facts(
+            **same, time_axis={"gap_count": gaps, "relative_jitter": jitter})
+
+    ctx.set_effective_facts_groups([("f1 · a", facts(.41), ()), ("f2 · b", facts(.4), ())])
+    text = ctx.effective_facts_text()
+    assert text.startswith("2 个信号相同\n")
+    assert text.count("实际 Fs") == text.count("NFFT") == 1
+    assert "f1 · a\n最大时间抖动：0.41" in text
+    assert "f2 · b\n最大时间抖动：0.4（" in text
+    assert not ctx._facts_card.isVisibleTo(ctx)
+
+    # Nothing to tell apart: no empty headings.
+    ctx.set_effective_facts_groups([("f1 · a", facts(.4), ()), ("f2 · b", facts(.4), ())])
+    assert "f1 · a" not in ctx.effective_facts_text()
+
+
+@pytest.mark.parametrize("groups, expected", [
+    ([("f1 · a", {"time_axis": {"gap_count": 2}}, ()), ("f2 · b", {"nan_count": 0}, ())],
+     ["f1 · a：记录断档：2"]),
+    ([("f1 · a", {"nan_count": 3, "is_constant": True}, ())], ["数据健康：NaN 3 个 / 常值"]),
+    ([("f1 · a", None, ("不可计算：可用样本不足 64",))], ["f1 · a：不可计算：可用样本不足 64"]),
+])
+def test_data_problems_show_while_facts_are_closed(qtbot, groups, expected):
+    from mf4_analyzer.ui.inspector_sections import FFTContextual
+
+    ctx = FFTContextual()
+    qtbot.addWidget(ctx)
+    ctx.set_effective_facts_groups(groups)
+    assert ctx.lbl_effective_warnings.isVisibleTo(ctx)
+    assert ctx.effective_warnings_text().splitlines() == [f"• {line}" for line in expected]
+    assert not ctx.lbl_effective_facts.isVisibleTo(ctx)
+    # Open, the same rows are read in place rather than twice.
+    ctx.btn_facts.click()
+    assert ctx.lbl_effective_facts.isVisibleTo(ctx)
+    assert ctx.effective_warnings_text() == ""
+
+
+def test_time_frequency_budget_shows_only_problems_while_closed(qtbot):
+    from mf4_analyzer.ui.inspector_sections import FFTTimeContextual
+
+    ctx = FFTTimeContextual()
+    qtbot.addWidget(ctx)
+    ctx.lbl_budget.setText("预计幅值 1.00 MiB")
+    ctx._refresh_effective_facts()
+    assert not ctx._facts_card.isVisibleTo(ctx)
+    ctx.btn_facts.click()
+    assert ctx.lbl_budget.isVisibleTo(ctx)
+    ctx.btn_facts.click()
+    ctx.record_budget_detail(("f", "a"), "f · a", "内存超限")
+    assert ctx.lbl_budget.isVisibleTo(ctx)
+    assert "内存超限" in ctx.lbl_budget.text()
+    ctx.clear_budget_details()
+    assert not ctx._facts_card.isVisibleTo(ctx)
+
+
+def test_frf_failed_pairs_show_while_facts_are_closed(qtbot):
+    from mf4_analyzer.ui.inspector_sections import FrfContextual
+
+    ctx = FrfContextual()
+    qtbot.addWidget(ctx)
+    ctx.set_pair_statuses(["A：完成"])
+    assert not ctx._facts_card.isVisibleTo(ctx)
+    ctx.set_pair_statuses(["A：完成", "B：失败 — 采样率不同"], ["B：失败 — 采样率不同"])
+    assert ctx.lbl_pair_status.isVisibleTo(ctx)
+    assert ctx.lbl_pair_status.text() == "B：失败 — 采样率不同"
+    assert "A：完成" in ctx.pair_status_text()
+    ctx.btn_facts.click()
+    assert ctx.lbl_pair_status.text().splitlines()[0] == "A：完成"
+
+
+@pytest.mark.parametrize("cls_name, section_name", [
+    ("FFTContextual", "_fft_section"), ("FFTTimeContextual", "_tf_section"),
+    ("OrderContextual", "_order_section"), ("FrfContextual", "_params_section"),
+])
+def test_param_sections_start_folded_on_every_launch(qtbot, cls_name, section_name):
+    from mf4_analyzer.ui import inspector_sections
+
+    cls = getattr(inspector_sections, cls_name)
+    for _launch in range(2):
+        ctx = cls()
+        qtbot.addWidget(ctx)
+        section = getattr(ctx, section_name)
+        assert not section.is_expanded()
+        assert section.summary_text()
+        section.set_expanded(True)
+
+
 def test_fft_facts_card_none_hides_facts(qtbot):
     from PyQt5.QtWidgets import QFrame
 
@@ -847,6 +954,8 @@ def test_fft_time_facts_card_lists_every_required_effective_fact(qtbot):
     assert "实际 Fs" in text and "1000 Hz" in text
     assert "2048 → 256" in text
     assert "完整帧数" in text
+    assert not ctx.lbl_effective_facts.isVisibleTo(ctx)
+    ctx.btn_facts.click()
     assert ctx.lbl_effective_facts.isVisibleTo(ctx)
     assert not placeholder.isVisibleTo(ctx)
 
@@ -904,6 +1013,8 @@ def test_order_facts_card_lists_every_required_effective_fact(qtbot):
     assert "阶次分辨率" in text
     assert "累计转数" in text
     assert "600" in text and "1800" in text
+    assert not ctx.lbl_effective_facts.isVisibleTo(ctx)
+    ctx.btn_facts.click()
     assert ctx.lbl_effective_facts.isVisibleTo(ctx)
     assert not placeholder.isVisibleTo(ctx)
     assert "已缩短" in ctx._order_summary_text()
@@ -1164,7 +1275,12 @@ def test_inspector_primary_buttons_share_section_width(qapp, qtbot):
             inspector.set_mode(mode)
             qapp.processEvents()
             button = getattr(getattr(inspector, ctx_name), button_name)
-            assert rect_in_inspector(button) == expected
+            left, right, _width = rect_in_inspector(button)
+            facts_left, facts_right, _w = rect_in_inspector(
+                getattr(inspector, ctx_name).btn_facts)
+            assert (left, facts_right) == expected[:2]
+            assert facts_left - right == 6
+            assert getattr(inspector, ctx_name).btn_facts.height() == button.height()
     finally:
         qapp.setStyleSheet(old_sheet)
 
@@ -1771,7 +1887,12 @@ def test_order_contextual_presets_precede_compute_and_no_cancel(qapp):
     assert params is not None
     plan = params.layout()
     assert hasattr(oc, "_order_section")
-    assert plan.indexOf(oc._order_section) < plan.indexOf(oc.btn_ot)
+    action_row = next(
+        index for index in range(plan.count())
+        if plan.itemAt(index).layout() is not None
+        and plan.itemAt(index).layout().indexOf(oc.btn_ot) >= 0
+    )
+    assert plan.indexOf(oc._order_section) < action_row
     assert oc.preset_bar.parentWidget() is not oc
     assert not any(gb.title() == "预设配置" for gb in oc.findChildren(QGroupBox))
     assert not hasattr(oc, "btn_cancel")

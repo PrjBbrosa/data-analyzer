@@ -52,7 +52,7 @@ from ._helpers import (
     make_db_reference_control,
     recommend_preset_for_unit,
 )
-from ._effective_facts import attach_effective_facts_card
+from ._effective_facts import add_compute_row, attach_effective_facts_card
 from .collapsible import _CollapsibleParamSection
 from .presets import PresetBar
 
@@ -306,7 +306,6 @@ class FFTContextual(QWidget):
         g.setObjectName("paramsSectionBody")
         self._fft_section = _CollapsibleParamSection(
             "谱参数",
-            "inspector/fft/params_expanded",
             page_mode="fft",
             parent=self,
         )
@@ -365,7 +364,7 @@ class FFTContextual(QWidget):
         self.btn_fft.setIcon(Icons.mode_fft())
         self.btn_fft.setIconSize(QSize(16, 16))
         self.btn_fft.setProperty("role", "primary")
-        params_lay.addWidget(self.btn_fft)
+        add_compute_row(self, params_lay, self.btn_fft)
         root.addWidget(params_card)
         attach_effective_facts_card(
             self,

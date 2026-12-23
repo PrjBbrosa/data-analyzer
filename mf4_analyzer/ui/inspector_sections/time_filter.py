@@ -66,6 +66,9 @@ class FilterPanel(QWidget):
     # call setVisible on the existing curve items WITHOUT a re-plot (秒生效，不重绘).
     original_visibility_changed = pyqtSignal(bool)
     filtered_visibility_changed = pyqtSignal(bool)
+    # The settings block appeared or disappeared; the host relayouts the page
+    # before the next paint. Not an edit: also fires on programmatic restore.
+    settings_shown_changed = pyqtSignal(bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -99,9 +102,9 @@ class FilterPanel(QWidget):
         title_row.addWidget(self._enable_switch, 0)
         root.addLayout(title_row)
 
-        # All filter parameters live in one container so a single
-        # setEnabled(False) greys out 类型/截止/阶数/显示开关 together when
-        # filtering is off (Qt propagates the disabled palette to children).
+        # All filter parameters live in one container: with filtering off only
+        # the title row and its pill remain, and the values keep their state
+        # for the next time it is turned on.
         self._settings = QWidget(self)
         self._settings.setObjectName("timeFilterSettings")
         self._settings.setAttribute(Qt.WA_TranslucentBackground, True)
@@ -182,7 +185,7 @@ class FilterPanel(QWidget):
         for s in (self.spin_cut, self.spin_lo, self.spin_hi):
             s.valueChanged.connect(self.filter_changed)
         # The enable pill re-emits filter_changed (read on the next 「绘图」) AND
-        # greys out the settings block when off. Sync the initial (off) state
+        # hides the settings block when off. Sync the initial (off) state
         # before wiring so no spurious toggled fires during construction.
         self._apply_enabled_state()
         self._enable_switch.toggled.connect(self.filter_changed)
@@ -240,9 +243,13 @@ class FilterPanel(QWidget):
         self._enable_switch.setChecked(bool(on))
 
     def _apply_enabled_state(self, *_):
-        """Grey out the whole settings block when filtering is off — the enable
-        pill is the only live control until the user turns filtering on."""
-        self._settings.setEnabled(self._enable_switch.isChecked())
+        """Hide the whole settings block when filtering is off — the enable
+        pill is the only control until the user turns filtering on."""
+        shown = self._enable_switch.isChecked()
+        if self._settings.isHidden() != shown:
+            return
+        self._settings.setVisible(shown)
+        self.settings_shown_changed.emit(shown)
 
     def show_original(self):
         return self.chk_orig.isChecked()

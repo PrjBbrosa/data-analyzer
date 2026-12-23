@@ -10,6 +10,7 @@ from PyQt5.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -41,15 +42,17 @@ from ._helpers import (
     _make_group_header,
     _no_buttons,
 )
-from ._effective_facts import (  # noqa: F401  — re-exported below
+from ._effective_facts import (  # noqa: F401  — formatters re-exported below
+    add_compute_row,
+    attach_effective_facts_card,
     format_effective_facts,
     normalize_effective_warnings,
 )
+from .collapsible import _CollapsibleParamSection
 from .presets import PresetBar
 
 
 _FACTS_PLACEHOLDER = "尚无计算结果；点击『计算频响』后在此显示实际参数。"
-_FACTS_STALE_PREFIX = "（已过期）参数已改动，以下为上一次计算的结果"
 _PRESERVE_CANDIDATE_SELECTION = object()
 
 
@@ -218,7 +221,6 @@ class FrfContextual(QWidget):
         self.btn_outputs = QPushButton("多个输出…", mapping_card)
         self.btn_outputs.setProperty("role", "frf-swap")
         self.btn_outputs.setToolTip(_FRF_TOOLTIPS["outputs"])
-        self.btn_outputs.setMinimumHeight(self.btn_outputs.sizeHint().height())
         self.btn_outputs.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         pair_actions.addWidget(self.btn_outputs)
         pair_actions.addStretch(1)
@@ -227,10 +229,9 @@ class FrfContextual(QWidget):
         # removes the height floor.  This text action needs its own role.
         self.btn_swap.setProperty("role", "frf-swap")
         self.btn_swap.setToolTip(_FRF_TOOLTIPS["swap"])
-        # A narrow Inspector can put this action under vertical pressure during
-        # a mode/reparent layout pass.  Pin its natural height so every settled
-        # and captured frame is legible.
-        self.btn_swap.setMinimumHeight(self.btn_swap.sizeHint().height())
+        # Fixed keeps the styled natural height under vertical pressure. An
+        # explicit minimum taken here, before styling, would replace that floor
+        # with a smaller one.
         self.btn_swap.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         pair_actions.addWidget(self.btn_swap)
         mapping_layout.addLayout(pair_actions)
@@ -248,7 +249,10 @@ class FrfContextual(QWidget):
         params_layout.setContentsMargins(10, 8, 10, 10)
         params_layout.setSpacing(7)
 
-        params_layout.addWidget(_make_group_header("辨识参数"))
+        self._params_section = _CollapsibleParamSection(
+            "辨识参数", page_mode="frf", parent=params_card,
+        )
+        params_layout.addWidget(self._params_section)
         self.preset_bar = PresetBar(
             "frf",
             self._collect_preset,
@@ -259,8 +263,10 @@ class FrfContextual(QWidget):
             custom_slots=CUSTOM_PRESET_SLOTS,
         )
         self.preset_bar.preset_committed.connect(self.preset_committed)
-        params_layout.addWidget(self.preset_bar)
-        compute_form = QFormLayout()
+        self._params_section.add_persistent(self.preset_bar)
+        compute_group = QGroupBox(params_card)
+        compute_group.setObjectName("paramsSectionBody")
+        compute_form = QFormLayout(compute_group)
         _configure_form(compute_form)
 
         self.combo_estimator = QComboBox(params_card)
@@ -352,7 +358,7 @@ class FrfContextual(QWidget):
             "NFFT:", _fit_field(self.spin_nfft, max_width=_SHORT_FIELD_MAX_WIDTH)
         )
 
-        params_layout.addLayout(compute_form)
+        self._params_section.set_body(compute_group)
 
         self.lbl_validation = QLabel("", params_card)
         self.lbl_validation.setObjectName("frfValidationMessage")
@@ -371,12 +377,32 @@ class FrfContextual(QWidget):
         self.btn_compute.setIconSize(QSize(16, 16))
         self.btn_compute.setProperty("role", "primary")
         self.btn_compute.setToolTip(_FRF_TOOLTIPS["compute"])
-        params_layout.addWidget(self.btn_compute)
+        add_compute_row(self, params_layout, self.btn_compute)
         self.btn_view_time = QPushButton("在时域查看", params_card)
         self.btn_view_time.setProperty("role", "secondary")
         self.btn_view_time.setToolTip(_FRF_TOOLTIPS["view_time"])
         params_layout.addWidget(self.btn_view_time)
         root.addWidget(params_card)
+
+        # Per-pair outcome of the last multi-output request (done / failed
+        # with reason); the facts above describe the CURRENT output.
+        self.lbl_pair_status = QLabel("", self)
+        self.lbl_pair_status.setObjectName("frfPairStatus")
+        self.lbl_pair_status.setWordWrap(True)
+        self.lbl_pair_status.setTextFormat(Qt.PlainText)
+        self.lbl_pair_status.setTextInteractionFlags(
+            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
+        )
+        self._pair_status_lines = ()
+        self._pair_status_problems = ()
+        attach_effective_facts_card(
+            self,
+            root,
+            prefix="frf",
+            placeholder=_FACTS_PLACEHOLDER,
+            extra_label=self.lbl_pair_status,
+            extra_shown=self._pair_status_shown,
+        )
 
         display_card = QFrame(self)
         display_card.setObjectName("frfDisplayCard")
@@ -474,62 +500,11 @@ class FrfContextual(QWidget):
         display_layout.addWidget(self.lbl_delay_retention)
         root.addWidget(display_card)
 
-        # Resident measured facts (spec §5.3/§13). The status bar message is
-        # transient, so the numbers a reading depends on — and every warning
-        # the numeric core produced — must also live somewhere permanent.
-        facts_card = QFrame(self)
-        facts_card.setObjectName("frfFactsCard")
-        facts_layout = QVBoxLayout(facts_card)
-        facts_layout.setContentsMargins(11, 8, 11, 10)
-        facts_layout.setSpacing(6)
-        facts_layout.addWidget(_make_group_header("有效事实", parent=facts_card))
-        self.lbl_facts_placeholder = QLabel(_FACTS_PLACEHOLDER, facts_card)
-        self.lbl_facts_placeholder.setObjectName("frfFactsPlaceholder")
-        self.lbl_facts_placeholder.setWordWrap(True)
-        # 272px 宽的 Inspector 下这段占位文案必换行到两行，但换行高度只走
-        # height-for-width，而 QStackedLayout 不传递 hfw——页面的 plain
-        # sizeHint 会少算第二行,首开时整页预算差 ~17px,全被压进
-        # QFormLayout 的行距里。把两行高度提进 minimumHeight,让 plain
-        # hint 从源头算够。按 fontMetrics 取值,不硬编码像素。
-        self.lbl_facts_placeholder.setMinimumHeight(
-            2 * self.lbl_facts_placeholder.fontMetrics().lineSpacing()
-        )
-        facts_layout.addWidget(self.lbl_facts_placeholder)
-        self.lbl_effective_facts = QLabel("", facts_card)
-        self.lbl_effective_facts.setObjectName("frfEffectiveFacts")
-        self.lbl_effective_facts.setWordWrap(True)
-        self.lbl_effective_facts.setTextInteractionFlags(
-            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
-        )
-        self.lbl_effective_facts.hide()
-        facts_layout.addWidget(self.lbl_effective_facts)
-        self.lbl_effective_warnings = QLabel("", facts_card)
-        self.lbl_effective_warnings.setObjectName("frfEffectiveWarnings")
-        self.lbl_effective_warnings.setWordWrap(True)
-        self.lbl_effective_warnings.setProperty("factsRole", "warning")
-        self.lbl_effective_warnings.hide()
-        facts_layout.addWidget(self.lbl_effective_warnings)
-        # Per-pair outcome of the last multi-output request (done / failed
-        # with reason); the facts above describe the CURRENT output.
-        self.lbl_pair_status = QLabel("", facts_card)
-        self.lbl_pair_status.setObjectName("frfPairStatus")
-        self.lbl_pair_status.setWordWrap(True)
-        self.lbl_pair_status.setTextFormat(Qt.PlainText)
-        self.lbl_pair_status.setTextInteractionFlags(
-            Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard
-        )
-        self.lbl_pair_status.hide()
-        facts_layout.addWidget(self.lbl_pair_status)
-        root.addWidget(facts_card)
         root.addStretch(1)
-
-        self._effective_facts_rows = []
-        self._effective_warnings = []
-        self._effective_facts_stale = False
-        self._refresh_effective_facts()
 
         _enforce_label_widths(self, unify_columns=True)
         self._wire()
+        self._refresh_params_summary()
         self._refresh_validation()
 
     @staticmethod
@@ -886,14 +861,22 @@ class FrfContextual(QWidget):
         if self.chk_confirm_units.isChecked():
             self.chk_confirm_units.setChecked(False)
 
-    def set_pair_statuses(self, lines) -> None:
-        """Per-pair outcome lines of the applied / last multi-output request."""
+    def set_pair_statuses(self, lines, problems=()) -> None:
+        """Per-pair outcome lines of the applied / last multi-output request.
+
+        ``problems`` are the lines that stay visible with the facts closed.
+        """
         self._pair_status_lines = tuple(str(line) for line in lines or ())
-        self.lbl_pair_status.setText("\n".join(self._pair_status_lines))
-        self.lbl_pair_status.setVisible(bool(self._pair_status_lines))
+        self._pair_status_problems = tuple(str(line) for line in problems or ())
+        self._refresh_effective_facts()
 
     def pair_status_text(self) -> str:
-        return self.lbl_pair_status.text()
+        return "\n".join(self._pair_status_lines)
+
+    def _pair_status_shown(self, opened) -> bool:
+        lines = self._pair_status_lines if opened else self._pair_status_problems
+        self.lbl_pair_status.setText("\n".join(lines))
+        return bool(lines)
 
     def pair(self):
         return self.input_source(), self.output_source()
@@ -1012,74 +995,6 @@ class FrfContextual(QWidget):
             and not candidate_scope_message
         )
 
-    # -- resident effective facts ---------------------------------------
-
-    def set_effective_facts(self, facts, warnings=()) -> None:
-        """Publish one completed run's measured facts and its warnings.
-
-        ``facts`` is the raw :class:`FrfEffectiveFacts` (or an equivalent
-        mapping) so the MainWindow adapter only moves data; every formatting
-        decision stays here.  Publishing always clears any stale marking —
-        these numbers describe the result now on screen.
-        """
-        self._effective_facts_rows = format_effective_facts(facts)
-        self._effective_warnings = normalize_effective_warnings(warnings)
-        self._effective_facts_stale = False
-        self._refresh_effective_facts()
-
-    def clear_effective_facts(self) -> None:
-        self._effective_facts_rows = []
-        self._effective_warnings = []
-        self._effective_facts_stale = False
-        self._refresh_effective_facts()
-
-    def mark_effective_facts_stale(self) -> None:
-        """Age the shown facts without dropping them.
-
-        Compute parameters changed but nothing was recomputed: the previous
-        numbers are still the user's only reference, so they stay readable and
-        are only labelled and dimmed.  An empty card has nothing to age.
-        """
-        if not self._effective_facts_rows and not self._effective_warnings:
-            return
-        if self._effective_facts_stale:
-            return
-        self._effective_facts_stale = True
-        self._refresh_effective_facts()
-
-    def effective_facts_text(self) -> str:
-        return self.lbl_effective_facts.text()
-
-    def effective_warnings_text(self) -> str:
-        return self.lbl_effective_warnings.text()
-
-    def effective_facts_is_stale(self) -> bool:
-        return bool(self._effective_facts_stale)
-
-    def _refresh_effective_facts(self) -> None:
-        rows = list(self._effective_facts_rows)
-        if rows and self._effective_facts_stale:
-            rows.insert(0, _FACTS_STALE_PREFIX)
-        has_content = bool(rows or self._effective_warnings)
-        self.lbl_effective_facts.setText("\n".join(rows))
-        self.lbl_effective_facts.setVisible(bool(rows))
-        self.lbl_effective_warnings.setText(
-            "\n".join(f"• {line}" for line in self._effective_warnings)
-        )
-        self.lbl_effective_warnings.setVisible(bool(self._effective_warnings))
-        self.lbl_facts_placeholder.setVisible(not has_content)
-        state = "stale" if self._effective_facts_stale else "fresh"
-        for widget in (
-            self.lbl_effective_facts,
-            self.lbl_effective_warnings,
-            self.lbl_facts_placeholder,
-        ):
-            if widget.property("factsState") == state:
-                continue
-            widget.setProperty("factsState", state)
-            widget.style().unpolish(widget)
-            widget.style().polish(widget)
-
     def compute_params(self) -> dict:
         nfft_mode = str(self.combo_nfft_mode.currentData())
         return {
@@ -1174,6 +1089,7 @@ class FrfContextual(QWidget):
         # The guard above suppressed the per-widget relay. Refresh the
         # baseline projection after preset load or View restore.
         self.preset_bar.sync_match()
+        self._refresh_params_summary()
         if self.compute_params() != before_compute:
             # A failed preflight can depend on the segment parameters.  Once
             # they change, enable a fresh compute attempt; the preflight will
@@ -1239,8 +1155,17 @@ class FrfContextual(QWidget):
         else:
             # Compute-parameter edits must not leave a valid pair trapped
             # behind the previous preflight error.
+            self._refresh_params_summary()
             self.set_validation_message("")
             self.compute_params_changed.emit(self.compute_params())
+
+    def _refresh_params_summary(self) -> None:
+        self._params_section.set_summary(" · ".join((
+            str(self.combo_estimator.currentData()).upper(),
+            f"{self.spin_t_win.value():g} s",
+            self.combo_window.currentText(),
+            f"{self.spin_overlap.value()}%",
+        )))
 
 
 __all__ = [

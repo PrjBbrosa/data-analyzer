@@ -570,7 +570,9 @@ class FrfMixin:
             else self._frf_bound_result_for_pane(state, state.panes[idx])
         )
         self.inspector.frf_ctx.set_pair_statuses(
-            () if idx is None else self.frf_pair_status_lines(state, idx, canvas)
+            () if idx is None else self.frf_pair_status_lines(state, idx, canvas),
+            () if idx is None else self.frf_pair_status_lines(
+                state, idx, canvas, problems_only=True),
         )
         if result is None:
             self.inspector.frf_ctx.clear_effective_facts()
@@ -585,11 +587,12 @@ class FrfMixin:
         "waiting": "等待", "preparing": "准备中", "computing": "计算中",
     })
 
-    def frf_pair_status_lines(self, state, pane_idx, canvas=None):
+    def frf_pair_status_lines(self, state, pane_idx, canvas=None, *, problems_only=False):
         """Inspector lines: per-pair outcome of the pane's latest request.
 
         Multi-output only.  Names the current output whose facts are shown
-        above; failures carry their reason.
+        above; failures carry their reason. ``problems_only`` keeps just the
+        pairs that failed or were skipped.
         """
         pane = state.panes[pane_idx]
         if not pane.is_multi_output and not self._frf_binding_is_group(pane):
@@ -598,9 +601,11 @@ class FrfMixin:
         focus = None
         if canvas is not None and getattr(canvas, "overlay_mode", None) and canvas.overlay_mode():
             focus = canvas.focus_output()
-        if focus is not None:
+        if focus is not None and not problems_only:
             lines.append(f"当前输出：{focus[1]}（上方为该对的有效事实）")
         for pair, phase, reason, _key in self.frf_group_status(state.view_id, pane_idx):
+            if problems_only and phase not in ("failed", "skipped"):
+                continue
             text = self._FRF_PHASE_TEXT.get(str(phase), str(phase))
             label = pair[1][1] if pair[1] else "?"
             if reason and reason != text and phase not in ("hit", "computed"):

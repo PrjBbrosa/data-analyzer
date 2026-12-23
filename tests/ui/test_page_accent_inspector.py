@@ -119,7 +119,7 @@ def _run(tmp_path):
         # x=2 avoids the antialiased check mark on 1x and 2x displays.
         assert sample(panel.filter_panel.chk_orig, x=2) == "#86a497"
         panel.filter_panel.set_enabled(False)
-        assert sample(panel.filter_panel.chk_orig, x=2) != "#86a497"
+        assert not panel.filter_panel.chk_orig.isVisible()
         for policy in (POLICY_LIGHT, POLICY_OFF):
             shared.set_motion_policy(policy)
             for mode, action, button_bg, segment_bg in (*states, states[0]):

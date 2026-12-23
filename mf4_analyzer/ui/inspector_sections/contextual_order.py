@@ -234,7 +234,6 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         g.setObjectName("paramsSectionBody")
         self._order_section = _CollapsibleParamSection(
             "谱参数",
-            "inspector/order/params_expanded",
             page_mode="order",
             parent=self,
         )

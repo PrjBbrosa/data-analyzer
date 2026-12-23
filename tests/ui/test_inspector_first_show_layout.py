@@ -116,6 +116,7 @@ def _wait_until(qtbot, callback, *, timeout=1500):
 
 def test_frf_first_open_rows_keep_breathing_gaps(shown_inspector, qtbot):
     _win, inspector = shown_inspector
+    inspector.frf_ctx._params_section.set_expanded(True)
     inspector.set_mode("frf")
     _wait_until(
         qtbot,
@@ -156,6 +157,7 @@ def test_time_filter_rows_keep_inspector_form_gaps(shown_inspector, qtbot):
     _win, inspector = shown_inspector
     inspector.set_mode("time")
     panel = inspector.filter_panel
+    panel.set_enabled(True)
     editors = (panel.combo_kind, panel.spin_cut, panel.combo_order)
     _wait_until(
         qtbot,
@@ -172,12 +174,6 @@ def test_time_filter_row_gaps_stay_uniform_for_every_kind(shown_inspector, qtbot
     _win, inspector = shown_inspector
     inspector.set_mode("time")
     panel = inspector.filter_panel
-    _wait_until(
-        qtbot,
-        lambda: _assert_uniform_filter_editor_gaps(
-            panel, (panel.combo_kind, panel.spin_cut, panel.combo_order)
-        ),
-    )
     panel.set_enabled(True)
     _wait_until(
         qtbot,
@@ -203,6 +199,7 @@ def test_time_filter_row_gaps_stay_uniform_for_every_kind(shown_inspector, qtbot
 def test_frf_reentry_stays_settled(shown_inspector, qtbot):
     """切走再切回（历史上的治愈路径）不得比首开验收更差。"""
     _win, inspector = shown_inspector
+    inspector.frf_ctx._params_section.set_expanded(True)
     inspector.set_mode("frf")
     _wait_until(
         qtbot,
@@ -314,7 +311,7 @@ def _stable_paints(inspector, qtbot, qapp, **controls):
         inspector._scroll_body.removeEventFilter(watch)
 
 
-@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "time"])
+@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "frf", "time"])
 def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, mode):
     win, inspector = shown_inspector
     inspector.set_mode(mode)
@@ -328,12 +325,14 @@ def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, m
             "fft": inspector.fft_ctx._fft_section,
             "fft_time": inspector.fft_time_ctx._tf_section,
             "order": inspector.order_ctx._order_section,
+            "frf": inspector.frf_ctx._params_section,
         }[mode]
         page = inspector.contextual_stack.currentWidget()
         button, body = section.btn_collapser, section._body
         set_expanded = section.set_expanded
         controls = dict(preset=page.preset_bar._load_btns[1],
-                        axes=page.findChild(QGroupBox, "axisSettingsGroup"))
+                        axes=(page.btn_compute if mode == "frf"
+                              else page.findChild(QGroupBox, "axisSettingsGroup")))
 
     def anchored_positions():
         anchors = [button] if mode == "time" else [button, controls["preset"]]
@@ -362,6 +361,54 @@ def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, m
             assert body.isVisible() == expanded
             assert bar.value() == min(scroll_before, bar.maximum())
             assert anchored_positions() == before
+
+
+@pytest.mark.parametrize("mode", ["time", "fft", "fft_time", "order", "frf"])
+def test_on_demand_blocks_paint_only_final_layout(shown_inspector, qtbot, qapp, mode):
+    """Filter settings / 有效事实 appear without a frame of the old page height."""
+    win, inspector = shown_inspector
+    inspector.set_mode(mode)
+    button = (inspector.filter_panel._enable_switch if mode == "time"
+              else inspector.contextual_stack.currentWidget().btn_facts)
+    for height in (510, 1400):
+        win.resize(320, height)
+        for _ in range(5):
+            qapp.processEvents()
+        for _ in range(2):
+            with _stable_paints(inspector, qtbot, qapp):
+                button.click()
+
+
+@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "frf"])
+@pytest.mark.parametrize("rows", [2, 80])
+def test_opened_facts_are_scrolled_into_view(shown_inspector, qtbot, qapp, mode, rows):
+    win, inspector = shown_inspector
+    inspector.set_mode(mode)
+    ctx = inspector.contextual_stack.currentWidget()
+    win.resize(320, 510)
+    qapp.processEvents()
+    viewport = inspector._scroll.viewport()
+
+    def span(widget):
+        top = widget.mapTo(viewport, widget.rect().topLeft()).y()
+        return top, top + widget.height()
+
+    # Compute row resting on the bottom edge, the card opens entirely below.
+    bar = inspector._scroll.verticalScrollBar()
+    bar.setValue(bar.value() + span(ctx.btn_facts)[1] - viewport.height())
+    ctx._facts_card.setMinimumHeight(rows * 18)
+    ctx.btn_facts.click()
+    top, bottom = span(ctx._facts_card)
+    button_top, button_bottom = span(ctx.btn_facts)
+    assert button_top >= 0 and button_bottom <= viewport.height()
+    if rows == 2:
+        assert top >= 0 and bottom <= viewport.height()
+    else:
+        assert top < viewport.height() // 2
+    # Closing must not throw the page somewhere else first.
+    before = bar.value()
+    ctx.btn_facts.click()
+    assert bar.value() <= before
 
 
 def test_each_inspector_page_keeps_first_paint_geometry(shown_inspector, qtbot, qapp):

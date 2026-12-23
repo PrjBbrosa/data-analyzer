@@ -947,6 +947,16 @@ class Icons:
         return _ultraview_line_icon(draw, c)
 
     @classmethod
+    def info(cls):
+        """Plain circled i for an on-demand detail toggle."""
+        def draw(p):
+            p.drawEllipse(QRectF(3.5, 3.5, 13, 13))
+            p.drawLine(QPointF(10, 9.4), QPointF(10, 13.2))
+            p.drawPoint(QPointF(10, 6.7))
+
+        return _line_icon(draw)
+
+    @classmethod
     def ultraview_help(cls, color=None):
         """Question-mark-in-circle help affordance, drawn without a font glyph."""
         c = color or _neutral_icon_color()

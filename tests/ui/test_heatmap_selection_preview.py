@@ -37,6 +37,8 @@ def test_hidden_frf_does_not_stretch_fs_or_outer_scroll(inspector, qapp, qtbot):
     bar = scroll.verticalScrollBar()
     label = next(item for item in ctx.findChildren(QLabel) if item.text() == "Fs:")
     panel.set_mode("frf")
+    panel.frf_ctx._params_section.set_expanded(True)
+    panel.frf_ctx.btn_facts.setChecked(True)
     panel.frf_ctx.set_pair_statuses(["Motor_Housing_Acceleration · 计算完成"] * 20)
     qapp.processEvents()
     long_page = bar.maximum()

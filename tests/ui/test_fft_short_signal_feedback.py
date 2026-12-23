@@ -73,7 +73,7 @@ def test_real_short_signal_result_reaches_fft_facts_card(qtbot):
     assert "2048 → 1281" in ctx.effective_facts_text()
     assert f"{1000 / 1281:g} Hz" in ctx.effective_facts_text()
     assert "请求 NFFT 2048，仅能提供 1281" in ctx.effective_warnings_text()
-    assert ctx.lbl_effective_facts.isVisibleTo(ctx)
+    assert not ctx.lbl_effective_facts.isVisibleTo(ctx)
     assert ctx.lbl_effective_warnings.isVisibleTo(ctx)
 
 

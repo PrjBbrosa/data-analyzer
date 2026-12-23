@@ -186,10 +186,6 @@ class _ChartCard(QWidget):
         self._recent_context_hint_ids = set()
         self._context_hint_index = 0
         self._context_hint_signature = ()
-        # Round-robin start offset into the rotation lap, read once per session
-        # so a fresh open does not always lead with the same anchor. Lazily
-        # resolved (and advanced) from _hint_settings on first use.
-        self._rotation_start = None
         self._hint_rotation_paused = False
         # Variable-dwell rotation: a single-shot timer that re-arms itself with
         # the CURRENT hint's dwell after each advance (replaces the old fixed
@@ -1117,22 +1113,12 @@ class _ChartCard(QWidget):
             self._hint_discovery.setText(discovery.text if discovery else '')
         self._set_context_hint(reset=True)
 
-    def _rotation_start_offset(self):
-        """The session's round-robin start offset (resolved + advanced once)."""
-        if self._rotation_start is None:
-            self._rotation_start = hints.next_rotation_start(self._hint_settings)
-        return self._rotation_start
-
     def _set_context_hint(self, reset=False):
         candidates = self._rotation_candidates()
         signature = tuple(hint.id for hint in candidates)
         if reset or signature != self._context_hint_signature:
-            # Enter the lap at the persisted offset instead of always index 0,
-            # so the footer does not lead with the same anchor every open.
-            self._context_hint_index = (
-                self._rotation_start_offset() % len(candidates)
-                if candidates else 0
-            )
+            # Always lead with the base gesture (Ctrl / Shift + 滚轮).
+            self._context_hint_index = 0
             self._context_hint_signature = signature
         if not candidates:
             self._hint_context.setText('')
@@ -1208,8 +1194,6 @@ class _ChartCard(QWidget):
 
     def set_hint_settings(self, settings):
         self._hint_settings = settings
-        # New store → re-resolve the rotation start from it on next use.
-        self._rotation_start = None
         self._refresh_bottom_hint()
 
     def mark_discovered(self, hint_id):

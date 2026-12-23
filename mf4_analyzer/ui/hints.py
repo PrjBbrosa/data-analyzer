@@ -14,7 +14,6 @@ from .command_registry import CommandId, native_text_for
 
 
 DISCOVERED_SETTINGS_KEY = "chartHints/discovered"
-ROTATION_START_KEY = "chartHints/rotationStart"
 
 
 # The footer shares one bar between a left (rotating gesture) slot and a right
@@ -871,7 +870,7 @@ _HINTS = (
     ),
     Hint(
         id="analysis.time_axis_scope",
-        text="分析处理见有效事实，时域保留原始时间",
+        text="点 ⓘ 看实际分析参数，时域保留原始时间",
         surface="context",
         modes=frozenset({"fft", "fft_time", "frf", "order"}),
         priority=70,
@@ -999,17 +998,17 @@ _HINTS = (
     # These replace the old static persistent label. They are the longest-dwell,
     # highest-weight entries so the universal base gesture stays readable on every
     # lap, while the section text matches what that section's wheel actually does.
-    # Line charts (time + FFT spectrum) honour Ctrl→X / Shift→Y in their wheel
-    # dispatch; the spectrogram heatmaps (FFT-vs-Time / Order) do too once the
-    # heatmap wheel dispatch is wired, but their headline gesture is slice/colorbar.
+    # Every section's canvas honours Ctrl→X / Shift→Y, so that gesture is the
+    # first hint on each page after launch; the heatmaps add their own
+    # slice/colorbar gesture right behind it.
     Hint(
         id="anchor.line_wheel",
         text="Ctrl / Shift + 滚轮 缩放 X / Y",
         surface="anchor",
-        modes=frozenset({"time", "fft"}),
+        modes=frozenset({"time", "fft", "fft_time", "order", "frf"}),
         priority=70,
-        dwell_ms=12000,
-        weight=130,
+        dwell_ms=13000,
+        weight=140,
     ),
     Hint(
         id="anchor.heatmap_gesture",
@@ -1835,26 +1834,6 @@ def nudge_hint(state, scope="chart"):
 def _nudge_predicate_ok(hint, state):
     pred = _NUDGE_PREDICATES.get(hint.id)
     return bool(pred(state)) if pred is not None else False
-
-
-def next_rotation_start(settings):
-    """Return the persisted rotation-start offset, then advance it by one.
-
-    The footer pool still leads with the high-weight anchor, but the card enters
-    the lap at this round-robin offset so a fresh open does not always show the
-    same (wheel-zoom) anchor first. Deterministic and persisted across sessions;
-    a garbage stored value resets cleanly to 0.
-    """
-    raw = settings.value(ROTATION_START_KEY, 0)
-    try:
-        start = int(raw)
-    except (TypeError, ValueError):
-        start = 0
-    if start < 0:
-        start = 0
-    settings.setValue(ROTATION_START_KEY, start + 1)
-    settings.sync()
-    return start
 
 
 def load_discovered(settings=None):

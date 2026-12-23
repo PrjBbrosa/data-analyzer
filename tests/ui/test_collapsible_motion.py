@@ -357,9 +357,19 @@ def test_summary_yields_width_and_keeps_full_text_in_tooltip(qtbot, tmp_path):
     assert section.summary_text() == full
     assert section._summary.toolTip() == full
     assert section._summary.minimumSizeHint().width() == 0
-    section.resize(288, 200)
+    section.resize(240, 200)
     QApplication.processEvents()
     assert section._summary.width() < section._summary.sizeHint().width()
+
+
+def test_summary_click_folds_like_the_title(qtbot, tmp_path):
+    section, *_ = _make_section(qtbot, tmp_path)
+    section.set_summary("自动 · hanning")
+    assert not section.is_expanded()
+    qtbot.mouseClick(section._summary, Qt.LeftButton)
+    assert section.is_expanded() and section.btn_collapser.isChecked()
+    qtbot.mouseClick(section._summary, Qt.LeftButton)
+    assert not section.is_expanded()
 
 
 def _alpha_bounds(image):

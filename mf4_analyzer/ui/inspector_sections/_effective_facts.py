@@ -1,5 +1,8 @@
 """Shared Inspector "有效事实" formatter and card wiring.
 
+The card is on demand: the info button beside the compute button opens it.
+Warnings, failures and data problems never wait for that click.
+
 Table-driven on field presence so FRF / FFT / spectrogram / order share one
 renderer. FRF-only fields keep their historical labels so
 ``tests/ui/test_inspector.py`` FRF facts assertions stay pinned.
@@ -8,9 +11,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QFrame, QLabel, QVBoxLayout
+from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout
 
+from ...ui_kit.icons import Icons
 from ._helpers import _make_group_header
 
 
@@ -241,18 +245,65 @@ def format_effective_facts(facts) -> list[str]:
         scope = " · 仅本次分析" if time_axis.get("scope") == "analysis" else ""
         rows.append(("时间轴", f"{action}{scope}（原 Fs {orig_bit}）"))
 
-    health_parts: list[str] = []
-    nan_count = _fact(facts, "nan_count")
-    if nan_count:
-        health_parts.append(f"NaN {int(nan_count)} 个")
-    if _fact(facts, "is_constant"):
-        health_parts.append("常值")
-    if _fact(facts, "fs_conflict"):
-        health_parts.append("多源 Fs 冲突")
-    if health_parts:
-        rows.append(("数据健康", " / ".join(health_parts)))
+    health = _health_text(facts)
+    if health:
+        rows.append(("数据健康", health))
 
     return [f"{label}：{value}" for label, value in rows]
+
+
+def _health_text(facts) -> str:
+    parts: list[str] = []
+    nan_count = _fact(facts, "nan_count")
+    if nan_count:
+        parts.append(f"NaN {int(nan_count)} 个")
+    if _fact(facts, "is_constant"):
+        parts.append("常值")
+    if _fact(facts, "fs_conflict"):
+        parts.append("多源 Fs 冲突")
+    return " / ".join(parts)
+
+
+def attention_facts(facts) -> list[str]:
+    """Rows that report a data problem and must show with the card closed."""
+    lines: list[str] = []
+    time_axis = _fact(facts, "time_axis")
+    if isinstance(time_axis, Mapping):
+        gaps = _fact_number(time_axis, "gap_count", "g")
+        if gaps is not None and float(gaps) > 0:
+            lines.append(f"记录断档：{gaps}")
+    health = _health_text(facts)
+    if health:
+        lines.append(f"数据健康：{health}")
+    return lines
+
+
+def merge_group_rows(groups) -> list[str]:
+    """Render ``(header, facts, extra)`` groups, listing shared rows once."""
+    bodies = [
+        (str(header or ""), format_effective_facts(facts) if facts is not None else [],
+         [str(line) for line in (extra or ()) if str(line).strip()], facts is None)
+        for header, facts, extra in groups
+    ]
+    computed = [body for _header, body, _extra, _missing in bodies if body]
+    common = (
+        [row for row in computed[0] if all(row in body for body in computed[1:])]
+        if len(computed) > 1 else []
+    )
+    rows: list[str] = []
+    if common:
+        rows.append(f"{len(computed)} 个信号相同")
+        rows.extend(common)
+    for header, body, extra, missing in bodies:
+        own = [row for row in body if row not in common] + extra
+        if common and body and not own:
+            continue
+        if header and (len(bodies) > 1 or missing):
+            if rows:
+                rows.append("")
+            rows.append(header)
+        rows.extend(own)
+    return rows
 
 
 def normalize_effective_warnings(warnings) -> list[str]:
@@ -265,6 +316,25 @@ def normalize_effective_warnings(warnings) -> list[str]:
     return seen
 
 
+def add_compute_row(host, layout, primary) -> QToolButton:
+    """Place ``primary`` with the 有效事实 toggle on its right."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+    row.addWidget(primary, 1)
+    button = QToolButton(host)
+    button.setObjectName("inspectorFactsToggle")
+    button.setCheckable(True)
+    button.setIcon(Icons.info())
+    button.setIconSize(QSize(18, 18))
+    button.setToolTip("有效事实：这次计算实际用的参数")
+    button.setAccessibleName("有效事实")
+    row.addWidget(button, 0, Qt.AlignVCenter)
+    layout.addLayout(row)
+    host.btn_facts = button
+    return button
+
+
 def attach_effective_facts_card(
     host,
     root_layout,
@@ -272,25 +342,30 @@ def attach_effective_facts_card(
     prefix: str,
     placeholder: str = _FACTS_PLACEHOLDER,
     summary_refresh=None,
+    extra_label: QLabel | None = None,
+    extra_shown=None,
 ):
-    """Install a resident facts card and bind the FRF-like API onto ``host``.
+    """Build the facts card on ``host`` and expose set/clear/stale APIs.
 
-    objectNames: ``{prefix}FactsCard``, ``{prefix}FactsPlaceholder``,
-    ``{prefix}EffectiveFacts``, ``{prefix}EffectiveWarnings``.
+    ``host.btn_facts`` (see :func:`add_compute_row`) opens and closes it.
+    ``summary_refresh`` is called when shortened facts change the collapsed
+    summary suffix (FFT / spectrogram / order). ``extra_label`` is a page's own
+    line inside the card; ``extra_shown(opened)`` says whether it has anything
+    to show in that state.
     """
-    # Explicit skin contract: keep shared card construction discoverable by
-    # stylesheet liveness checks, rather than hiding names in f-strings.
     names = {
         "fft": ("fftFactsCard", "fftFactsPlaceholder", "fftEffectiveFacts"),
         "fftTime": ("fftTimeFactsCard", "fftTimeFactsPlaceholder", "fftTimeEffectiveFacts"),
         "order": ("orderFactsCard", "orderFactsPlaceholder", "orderEffectiveFacts"),
+        "frf": ("frfFactsCard", "frfFactsPlaceholder", "frfEffectiveFacts"),
     }[prefix]
     facts_card = QFrame(host)
     facts_card.setObjectName(names[0])
     facts_layout = QVBoxLayout(facts_card)
     facts_layout.setContentsMargins(11, 8, 11, 10)
     facts_layout.setSpacing(6)
-    facts_layout.addWidget(_make_group_header("有效事实", parent=facts_card))
+    header = _make_group_header("有效事实", parent=facts_card)
+    facts_layout.addWidget(header)
     lbl_placeholder = QLabel(placeholder, facts_card)
     lbl_placeholder.setObjectName(names[1])
     lbl_placeholder.setWordWrap(True)
@@ -314,10 +389,9 @@ def attach_effective_facts_card(
     lbl_warnings.setProperty("factsRole", "warning")
     lbl_warnings.hide()
     facts_layout.addWidget(lbl_warnings)
+    if extra_label is not None:
+        facts_layout.addWidget(extra_label)
     root_layout.addWidget(facts_card)
-    # Empty card stays out of the layout budget so FFT/time/order first-open
-    # sizeHint does not grow by the placeholder chrome (FRF keeps its own
-    # always-visible card). Plan: set_effective_facts(None) hides the card.
     facts_card.hide()
 
     host._facts_card = facts_card
@@ -326,22 +400,30 @@ def attach_effective_facts_card(
     host.lbl_effective_warnings = lbl_warnings
     host._effective_facts_rows = []
     host._effective_warnings = []
+    host._effective_attention = []
     host._effective_facts_stale = False
     host._facts_shortened = False
 
-    def _refresh_effective_facts() -> None:
+    def _refresh_effective_facts(*_args) -> None:
+        opened = host.btn_facts.isChecked()
         rows = list(host._effective_facts_rows)
         if rows and host._effective_facts_stale:
             rows.insert(0, _FACTS_STALE_PREFIX)
         has_content = bool(rows or host._effective_warnings)
         lbl_facts.setText("\n".join(rows))
-        lbl_facts.setVisible(bool(rows))
-        lbl_warnings.setText(
-            "\n".join(f"• {line}" for line in host._effective_warnings)
-        )
-        lbl_warnings.setVisible(bool(host._effective_warnings))
-        lbl_placeholder.setVisible(not has_content)
-        facts_card.setVisible(has_content)
+        lbl_facts.setVisible(opened and bool(rows))
+        # The open card already lists the attention rows among the facts.
+        alerts = list(host._effective_warnings)
+        if not opened:
+            alerts += [line for line in host._effective_attention if line not in alerts]
+        lbl_warnings.setText("\n".join(f"• {line}" for line in alerts))
+        lbl_warnings.setVisible(bool(alerts))
+        lbl_placeholder.setVisible(opened and not has_content)
+        header.setVisible(opened)
+        extra = extra_label is not None and bool(extra_shown(opened))
+        if extra_label is not None:
+            extra_label.setVisible(extra)
+        facts_card.setVisible(opened or bool(alerts) or extra)
         state = "stale" if host._effective_facts_stale else "fresh"
         for widget in (lbl_facts, lbl_warnings, lbl_placeholder):
             if widget.property("factsState") == state:
@@ -355,37 +437,28 @@ def attach_effective_facts_card(
         if not groups:
             clear_effective_facts()
             return
-        rows: list[str] = []
+        rows = merge_group_rows(groups)
         merged = list(normalize_effective_warnings(warnings))
+        attention: list[str] = []
         shortened = False
-        multi = len(groups) > 1
-        any_content = False
         for header, facts, extra in groups:
-            extra_lines = [str(line) for line in (extra or ()) if str(line).strip()]
-            show_header = bool(header) and (multi or facts is None)
-            if show_header:
-                if rows:
-                    rows.append("")
-                rows.append(str(header))
-                any_content = True
-            if facts is not None:
-                body = format_effective_facts(facts)
-                rows.extend(body)
-                any_content = any_content or bool(body)
+            if facts is None:
+                lines = [str(line) for line in (extra or ()) if str(line).strip()]
+            else:
+                lines = attention_facts(facts)
                 extra_short = shortened_nfft_warning(facts)
                 if extra_short and extra_short not in merged:
                     merged.append(extra_short)
                 for line in auto_nfft_status_warnings(facts):
                     if line not in merged:
                         merged.append(line)
-                if _fact(facts, "shortened"):
-                    shortened = True
-            for line in extra_lines:
-                rows.append(line)
-                any_content = True
-        if not any_content and not merged:
+                shortened = shortened or bool(_fact(facts, "shortened"))
+            name = f"{header}：" if header and (len(groups) > 1 or facts is None) else ""
+            attention.extend(f"{name}{line}" for line in lines)
+        if not rows and not merged:
             clear_effective_facts()
             return
+        host._effective_attention = attention
         host._effective_facts_rows = rows
         host._effective_warnings = merged
         host._effective_facts_stale = False
@@ -399,6 +472,7 @@ def attach_effective_facts_card(
             clear_effective_facts()
             return
         host._effective_facts_rows = format_effective_facts(facts)
+        host._effective_attention = attention_facts(facts)
         merged = list(normalize_effective_warnings(warnings))
         extra = shortened_nfft_warning(facts)
         if extra and extra not in merged:
@@ -416,6 +490,7 @@ def attach_effective_facts_card(
     def clear_effective_facts() -> None:
         host._effective_facts_rows = []
         host._effective_warnings = []
+        host._effective_attention = []
         host._effective_facts_stale = False
         host._facts_shortened = False
         _refresh_effective_facts()
@@ -447,5 +522,6 @@ def attach_effective_facts_card(
     host.effective_warnings_text = effective_warnings_text
     host.effective_facts_is_stale = effective_facts_is_stale
     host._refresh_effective_facts = _refresh_effective_facts
+    host.btn_facts.toggled.connect(_refresh_effective_facts)
     _refresh_effective_facts()
     return facts_card

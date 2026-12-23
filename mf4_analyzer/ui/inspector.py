@@ -331,8 +331,11 @@ class Inspector(QWidget):
         # PersistentTop already applies its visibility in the first slot.
         self.top.btn_collapser.toggled.connect(self._settle_page)
         for section in (self.fft_ctx._fft_section, self.fft_time_ctx._tf_section,
-                        self.order_ctx._order_section):
+                        self.order_ctx._order_section, self.frf_ctx._params_section):
             section.presentation_settled.connect(self._settle_page)
+        for ctx in (self.fft_ctx, self.fft_time_ctx, self.order_ctx, self.frf_ctx):
+            ctx.btn_facts.toggled.connect(self._show_opened_facts)
+        self.filter_panel.settings_shown_changed.connect(self._settle_page)
         self.top.xaxis_apply_requested.connect(self.xaxis_apply_requested)
         self.top.xaxis_drop_hint_dismissed.connect(self.xaxis_drop_hint_dismissed)
         self.top.tick_density_changed.connect(self.tick_density_changed)
@@ -405,6 +408,25 @@ class Inspector(QWidget):
         # Updating child hints alone leaves QScrollArea using the previous
         # page's scrollbar range and viewport width for its first paint.
         QCoreApplication.sendEvent(self._scroll, QEvent(QEvent.LayoutRequest))
+
+    def _show_opened_facts(self, opened):
+        """Settle the page, then bring the facts just opened into view.
+
+        The compute row can sit at the bottom edge of a short window, so the
+        card would otherwise open below it with nothing visibly changing. The
+        button stays on screen when the card is taller than the viewport.
+        """
+        self._settle_page()
+        if not opened or not self.isVisible():
+            return
+        ctx = self.contextual_stack.currentWidget()
+        content = self._scroll.widget()
+        card, button = ctx._facts_card, ctx.btn_facts
+        bottom = card.mapTo(content, card.rect().bottomLeft()).y()
+        top = button.mapTo(content, button.rect().topLeft()).y()
+        bar = self._scroll.verticalScrollBar()
+        wanted = bottom + 8 - self._scroll.viewport().height()
+        bar.setValue(max(bar.value(), min(wanted, top - 8)))
 
     def _update_help_guide(self, mode):
         # The persistent bottom-right help link targets the current mode's
