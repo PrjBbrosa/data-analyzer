@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 参数栏改前改后对比</title>
+<style>
+:root{
+  --bg:#f3f5f8;--panel:#fff;--ink:#111827;--sub:#64748b;--faint:#94a3b8;--edge:#dbe2eb;--line:#e6ebf2;
+  --field:#f3f6fa;--fieldh:#e9eef5;--fedge:#dfe5ee;--track:#eef1f6;--plot:#fff;--grid:#e9edf2;--axis:#7b8797;
+  --warn:#b45309;--warnbg:#fff7e6;--c1:#2563eb;--c2:#d97706;--c3:#0f8a6c;--shadow:0 6px 22px rgba(20,35,60,.16);
+  --acc:#406988;
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+:root[data-theme=dark]{
+  --bg:#26272a;--panel:#2d2e32;--ink:#edebe7;--sub:#a9a8a4;--faint:#7d7d7b;--edge:#44464b;--line:#3b3d41;
+  --field:#36383c;--fieldh:#3e4045;--fedge:#4a4c52;--track:#232427;--plot:#202124;--grid:#303237;--axis:#9a9995;
+  --warn:#c9a25e;--warnbg:#33302a;--c1:#8fb3d9;--c2:#d9a066;--c3:#8cbf8c;--shadow:0 6px 22px rgba(0,0,0,.45);color-scheme:dark}
+body[data-sec=time]{--acc:#416f62}body[data-sec=fft]{--acc:#406988}body[data-sec=fft_time]{--acc:#80683e}
+body[data-sec=order]{--acc:#8c5d50}body[data-sec=frf]{--acc:#6f6186}
+[data-theme=dark] body[data-sec=time]{--acc:#94b7a7}[data-theme=dark] body[data-sec=fft]{--acc:#9ab2c6}
+[data-theme=dark] body[data-sec=fft_time]{--acc:#c1b08e}[data-theme=dark] body[data-sec=order]{--acc:#c4a094}
+[data-theme=dark] body[data-sec=frf]{--acc:#aca2c3}
+body{--wash:color-mix(in srgb,var(--acc) 13%,var(--panel));--aline:color-mix(in srgb,var(--acc) 48%,var(--panel));margin:0}
+*{box-sizing:border-box}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:disabled{cursor:default}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+[hidden]{display:none!important}
+
+header.top{display:flex;align-items:center;gap:14px;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--edge);flex-wrap:wrap}
+header.top h1{font-size:15px;margin:0;font-weight:600}
+.tabs{display:flex;gap:2px;margin:0 auto}
+.tabs button{padding:6px 16px;border-radius:7px;color:var(--sub)}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-pressed=true]{background:var(--wash);color:var(--acc);font-weight:600}
+.opts{display:flex;gap:14px;align-items:center;color:var(--sub);font-size:12px}
+.opts select{background:var(--field);border:1px solid var(--fedge);border-radius:6px;padding:3px 6px}
+.opts button{border:1px solid var(--fedge);border-radius:6px;padding:3px 10px}
+main{display:grid;grid-template-columns:minmax(420px,1fr) 290px 290px;gap:12px;padding:12px 16px 24px;align-items:start}
+@media(max-width:1080px){main{grid-template-columns:290px 290px 1fr}.left{grid-column:1/-1}}
+@media(max-width:640px){main{grid-template-columns:minmax(0,1fr);padding:10px}.left{grid-column:auto}}
+.left{display:grid;gap:12px;min-width:0}
+.card{background:var(--panel);border:1px solid var(--edge);border-radius:9px;min-width:0}
+.chart{position:relative;padding:8px}
+.chart canvas{display:block;width:100%;height:430px;touch-action:none}
+.stalebadge{position:absolute;top:14px;left:70px;background:var(--warnbg);color:var(--warn);font-size:12px;padding:2px 8px;border-radius:5px}
+.task{display:flex;gap:10px;align-items:center;padding:9px 12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.task b{font-weight:600}.task .ok{color:var(--c3);font-weight:600}
+.task button{margin-left:auto;border:1px solid var(--fedge);border-radius:6px;padding:3px 10px;color:var(--sub)}
+.notes{padding:4px 0}
+.notes button{display:grid;grid-template-columns:148px 1fr;gap:12px;width:100%;text-align:left;padding:7px 12px;border-bottom:1px solid var(--line)}
+.notes button:last-child{border:0}
+.notes button:hover,.notes button:focus-visible{background:var(--wash)}
+.notes b{font-weight:600}.notes span{color:var(--sub)}
+.notes em{font-style:normal;font-size:11px;color:var(--warn);background:var(--warnbg);border-radius:4px;padding:0 5px;margin-left:6px;white-space:nowrap}
+.col h2{font-size:13px;margin:0 0 3px;font-weight:600;display:flex;justify-content:space-between;align-items:baseline}
+.col h2 small{font-weight:400;color:var(--sub);font-size:12px}
+.met{font-size:12px;color:var(--sub);margin-bottom:7px;min-height:36px}
+.met .bad{color:var(--warn)}
+.insp{width:290px;border:1px solid var(--edge);border-radius:9px;background:var(--bg);overflow:hidden;display:flex;flex-direction:column}
+.scroll{overflow-y:auto;overflow-x:hidden;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:var(--fedge) transparent;overscroll-behavior:contain}
+.body{width:272px;margin:3px}
+.hl{outline:2px solid var(--c2)!important;outline-offset:1px;border-radius:6px}
+
+/* ---- 现在 ---- */
+.old .oc{background:var(--panel);border:1px solid var(--edge);border-radius:7px;padding:9px 10px 10px;margin-bottom:8px}
+.old .ot{font-weight:700;border-bottom:1px solid var(--edge);padding-bottom:4px;margin-bottom:5px;display:flex;justify-content:space-between}
+.old .ot small{font-weight:400;color:var(--sub);font-size:12px}
+.old .og{font-weight:700;margin:7px 0 5px;padding:0 2px 6px;border-bottom:1px solid var(--edge);display:inline-block}
+.old .or{display:flex;align-items:center;gap:7px;min-height:32px;margin-bottom:4px}
+.old .or>label{flex:0 0 var(--lw,53px);white-space:nowrap}
+.old .or>.c{flex:1;min-width:0;display:flex;gap:6px;align-items:center}
+.old .in{width:100%;min-width:0;height:32px;border:1px solid var(--fedge);border-radius:6px;background:var(--panel);padding:0 9px}
+.old .in:disabled,.old select.in:disabled{background:var(--field);color:var(--faint);opacity:1}
+.old .in.ro{display:flex;align-items:center}
+.seg{display:flex;background:var(--track);border:1px solid var(--line);border-radius:7px;padding:2px;width:100%}
+.seg button{flex:1;height:26px;border-radius:5px;border:1px solid transparent;color:var(--sub);font-weight:600;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--panel);border-color:var(--aline);color:var(--acc)}
+.old .pre{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:4px 0 8px}
+.old .pre button{height:34px;border:1px solid var(--fedge);border-radius:6px;font-weight:600;background:var(--panel)}
+.old .pre button[aria-pressed=true]{border-color:var(--aline);color:var(--acc);background:var(--wash)}
+.old .sec{display:flex;align-items:center;width:100%;height:30px;padding:0 0 0 12px;gap:7px;margin-top:4px}
+.old .sec b{white-space:nowrap}.old .sec span{margin-left:auto;color:var(--sub);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.old .go{width:100%;height:36px;border:1px solid var(--acc);border-radius:7px;font-weight:700;color:var(--acc);background:linear-gradient(var(--panel),var(--wash));margin-top:12px}
+.old .se{width:100%;height:32px;border:1px solid var(--aline);border-radius:7px;font-weight:600;color:var(--acc);background:var(--panel);margin-top:6px}
+.old .hint{display:flex;gap:8px;background:var(--wash);border:1px solid var(--aline);border-radius:5px;padding:7px 8px;font-size:12px;margin-top:7px}
+.old .facts{font-size:12px;color:var(--ink);line-height:16px}
+.old .ax{padding-left:10px}
+.old .axh{display:grid;grid-template-columns:56px 30px 1fr 1fr;color:var(--faint);font-size:12px;font-weight:600;text-align:center;gap:4px}
+.old .axr{display:grid;grid-template-columns:56px 30px 1fr;align-items:center;gap:4px;min-height:34px}
+.old .axr input[type=checkbox]{width:18px;height:18px;margin:auto;accent-color:var(--acc)}
+.old .axr .c{display:flex;gap:4px;align-items:center;padding-left:8px}
+.old .cap{font-size:12px;color:var(--sub);margin:1px 0 9px 66px}
+.badge{display:inline-grid;place-items:center;width:17px;height:17px;border-radius:9px;background:#1769e0;color:#fff;font-size:11px;font-weight:700;flex:none}
+.badge.m{background:#b7791f}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--fedge);position:relative;flex:none;transition:background .12s}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:8px;background:#fff;transition:left .12s}
+.sw[aria-checked=true]{background:var(--acc)}.sw[aria-checked=true]::after{left:18px}
+.old .sw.blue[aria-checked=true]{background:#1769e0}
+
+/* ---- 建议 ---- */
+.new .insp{background:var(--panel)}
+.new .grp{padding:10px 9px 9px;border-bottom:1px solid var(--line)}
+.new .gh{display:flex;align-items:center;height:20px;margin-bottom:5px;font-weight:600}
+.new .gh small{margin-left:auto;font-weight:400;color:var(--sub);font-size:12px}
+.new .gh .lnk{margin-left:auto}
+.lnk{color:var(--acc);font-size:12px}.lnk:hover{text-decoration:underline}
+.new .r{display:flex;align-items:center;min-height:28px;margin-bottom:3px;position:relative;border-radius:5px}
+.new .r>label{flex:0 0 71px;color:var(--sub);white-space:nowrap}
+.new .r>.c{flex:1;min-width:0;display:flex;gap:5px;align-items:center}
+.new .seg{border:0;border-radius:6px;padding:2px}
+.new .seg button{height:23px;font-weight:400}
+.new .seg button[aria-pressed=true]{font-weight:600;border-color:transparent;box-shadow:0 0 0 1px var(--aline)}
+.df{position:relative;flex:1;min-width:0;height:27px;border-radius:6px;background:var(--field);display:flex;align-items:center;justify-content:center;cursor:ew-resize;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;border:1px solid transparent}
+.df:hover{background:var(--fieldh);border-color:var(--fedge)}
+.df i{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.df span{position:relative}.df u{text-decoration:none;color:var(--sub);margin-left:3px}
+.df.drag{border-color:var(--acc)}
+.df:hover::before,.df:hover::after{position:absolute;color:var(--faint);font-size:10px}
+.df:hover::before{content:"◂";left:5px}.df:hover::after{content:"▸";right:5px}
+.df input{position:absolute;inset:0;width:100%;border:1px solid var(--acc);border-radius:5px;text-align:center;background:var(--panel);z-index:2;cursor:text}
+.pk{flex:1;min-width:0;height:27px;border-radius:6px;background:var(--field);display:flex;align-items:center;gap:6px;padding:0 8px;border:1px solid transparent;text-align:left}
+.pk:hover{background:var(--fieldh);border-color:var(--fedge)}
+.pk span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pk em{margin-left:auto;font-style:normal;color:var(--faint);font-size:10px}
+.dot{width:8px;height:8px;border-radius:4px;flex:none}
+.sq{width:27px;height:27px;border-radius:6px;background:var(--field);flex:none;display:grid;place-items:center;color:var(--sub);border:1px solid transparent}
+.sq:hover{background:var(--fieldh);color:var(--ink);border-color:var(--fedge)}
+.sq[aria-pressed=true]{background:var(--wash);color:var(--acc)}
+.sq svg,.seg svg{width:18px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px}
+.chip{height:25px;border-radius:6px;padding:0 3px;min-width:0;font-size:12px;background:var(--field);color:var(--sub);flex:1;white-space:nowrap;border:1px solid transparent}
+.chip:hover{border-color:var(--fedge);color:var(--ink)}
+.chip[aria-pressed=true]{background:var(--wash);color:var(--acc);font-weight:600}
+.read{white-space:nowrap;font-size:12px;color:var(--sub);margin:0 0 5px 71px}
+.strip{display:block;width:252px;height:48px;border-radius:6px;background:var(--field);touch-action:none;cursor:crosshair}
+.strip .hd{cursor:ew-resize}.strip .mid{cursor:grab}
+.rng{width:100%;margin:0;accent-color:var(--acc);height:20px}
+.fc{display:block;width:252px;height:74px;border-radius:6px;background:var(--field);touch-action:none;margin:3px 0 5px}
+.ghost{position:absolute;right:0;top:1px;bottom:1px;left:71px;background:var(--wash);color:var(--acc);border-radius:6px;display:flex;align-items:center;justify-content:center;font-weight:600;pointer-events:none;border:1px dashed var(--aline)}
+.foot{border-top:1px solid var(--edge);padding:8px 11px 10px;background:var(--panel)}
+.fl{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--sub);min-height:22px;margin-bottom:5px}
+.fl .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fl .lnk{margin-left:auto;flex:none}
+.fl.st{color:var(--warn)}
+.new .go{width:100%;height:34px;border-radius:7px;font-weight:600;background:var(--wash);color:var(--acc);border:1px solid var(--aline)}
+.new .go.hot{background:var(--acc);color:var(--panel);border-color:var(--acc)}
+.fx{font-size:12px;display:grid;grid-template-columns:auto 1fr;gap:1px 12px;margin-bottom:7px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+.fx span:nth-child(even){text-align:right}.fx span:nth-child(odd){color:var(--sub)}
+#pop{position:fixed;z-index:20;background:var(--panel);border:1px solid var(--edge);border-radius:8px;box-shadow:var(--shadow);padding:4px;width:250px;max-height:320px;overflow:auto}
+#pop button{display:flex;gap:9px;align-items:center;width:100%;text-align:left;padding:6px 8px;border-radius:5px}
+#pop button:hover,#pop button:focus{background:var(--wash);outline:none}
+#pop button[aria-selected=true]{color:var(--acc);font-weight:600}
+#pop small{display:block;color:var(--sub);font-weight:400}
+#pop svg{width:34px;height:20px;flex:none;fill:none;stroke:var(--acc);stroke-width:1.5}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body data-sec="fft">
+<header class="top">
+  <h1>参数栏改前改后</h1>
+  <div class="tabs" id="tabs"></div>
+  <div class="opts">
+    <label>窗口高 <select id="vh"><option value="770">900</option><option value="950">1080</option><option value="590">720</option></select></label>
+    <button id="theme">夜曲</button>
+  </div>
+</header>
+<main>
+  <section class="left">
+    <div class="card">
+      <div class="chart"><canvas id="cv"></canvas><div class="stalebadge" id="stale" hidden>上次结果，参数已改</div></div>
+      <div class="task"><b>试一下</b><span id="task"></span><span class="ok" id="ok" hidden>完成</span><button id="again">还原并重新计数</button></div>
+    </div>
+    <div class="card notes" id="notes"></div>
+  </section>
+  <section class="col old"><h2>现在<small id="cntO"></small></h2><div class="met" id="metO"></div>
+    <div class="insp" id="inO"><div class="scroll"><div class="body" id="bO"></div></div></div></section>
+  <section class="col new"><h2>建议<small id="cntN"></small></h2><div class="met" id="metN"></div>
+    <div class="insp" id="inN"><div class="scroll"><div class="body" id="bN"></div></div><div class="foot" id="ft"></div></div></section>
+</main>
+<div id="pop" hidden></div>
+<script>
+"use strict";
+/* ============ 数据：20 s、1000 Hz 的合成 EPS 信号 ============ */
+const FS=1000,N=20000,DUR=N/FS,$=i=>document.getElementById(i);
+let seed=7;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296-.5};
+const wheel=new Float64Array(N),motor=new Float64Array(N),rpm=new Float64Array(N),ang=new Float64Array(N);
+{let a=0,y1=0,y2=0,x1=0,x2=0;const w0=2*Math.PI*35/FS,al=Math.sin(w0)*.32,c=Math.cos(w0),a0=1+al;
+ for(let i=0;i<N;i++){const t=i/FS;rpm[i]=600+60*t+25*Math.sin(t*.9);a+=rpm[i]/60/FS;ang[i]=a;
+  const env=.6+.4*Math.sin(t*.55)**2;
+  wheel[i]=2.4*Math.sin(2*Math.PI*.4*t)*env+.34*Math.sin(2*Math.PI*2*a)+.22*Math.sin(2*Math.PI*6*a)+.3*Math.sin(2*Math.PI*120*t)*(t>4&&t<8?1:.05)+.9*rnd();
+  const x=wheel[i],y=((1-c)/2*x+(1-c)*x1+(1-c)/2*x2+2*c*y1-(1-al)*y2)/a0;x2=x1;x1=x;y2=y1;y1=y;motor[i]=y*.8+.05*rnd();}}
+/* ============ 数值 ============ */
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ for(let L=2;L<=n;L<<=1){const h=L>>1,k=-2*Math.PI/L;for(let q=0;q<h;q++){const c=Math.cos(k*q),s=Math.sin(k*q);for(let i=q;i<n;i+=L){const j=i+h,a=re[j]*c-im[j]*s,b=re[j]*s+im[j]*c;re[j]=re[i]-a;im[j]=im[i]-b;re[i]+=a;im[i]+=b}}}}
+const p2=n=>2**Math.ceil(Math.log2(Math.max(2,n)));
+const COS={hanning:[.5,.5],hamming:[.54,.46],blackman:[.42,.5,.08],flattop:[.21557895,.41663158,.277263158,.083578947,.006947368]};
+function win(name,n){const w=new Float64Array(n),c=COS[name];for(let i=0;i<n;i++){let v=0;for(let k=0;k<c.length;k++)v+=(k%2?-1:1)*c[k]*Math.cos(2*Math.PI*k*i/(n-1));w[i]=v}return w}
+function seg1(x,s,n,w,nf){const re=new Float64Array(nf),im=new Float64Array(nf);let m=0;for(let i=0;i<n;i++)m+=x[s+i];m/=n;for(let i=0;i<n;i++)re[i]=(x[s+i]-m)*w[i];fft(re,im);return[re,im]}
+const sum=a=>a.reduce((p,c)=>p+c,0);
+const aw=f=>{const q=f*f,r=12194**2*q*q/((q+20.6**2)*Math.sqrt((q+107.7**2)*(q+737.9**2))*(q+12194**2));return r*1.2589};
+const slice=(x,r)=>r?x.subarray(Math.round(r[0]*FS),Math.min(N,Math.round(r[1]*FS))):x;
+const sig=(v,d=3)=>String(+Number(v).toPrecision(d));
+/* ============ 状态：两栏共用 ============ */
+const AX=()=>({x:null,y:null,z:null});
+const DEF={
+ time:{xsrc:"time",xlab:"",range:null,fon:false,kind:"低通",cut:100,lo:20,hi:100,ord:4,so:true,sf:true},
+ fft:{range:null,window:"hanning",nfft:0,dead:50,avg:"单帧",ov:50,aw:false,amp:"lin",ref:1e-6,refm:false,ax:AX()},
+ fft_time:{range:null,window:"hanning",nfft:0,ov:80,aw:false,amp:"db",ref:1e-6,refm:false,ax:AX()},
+ order:{range:null,src:"ch",man:1000,k:1,maxo:20,ores:.1,tres:.05,window:"hanning",nfft:0,aw:false,spr:256,amp:"db",ref:1e-6,refm:false,ax:AX()},
+ frf:{x:"方向盘扭矩",y:"电机扭矩",range:null,est:"H1",window:"hanning",seg:2,align:false,ov:50,nmode:"auto",nman:2048,mag:"db",fx:"log",ph:"展开",coh:.8,fade:true}};
+const clone=o=>JSON.parse(JSON.stringify(o));
+const P=clone(DEF),R={},CUSTOM={};
+const DISPLAY=new Set(["amp","ref","refm","ax","so","sf","mag","fx","ph","coh","fade","dead"]);
+const NAME={range:"时间",window:"窗函数",nfft:"NFFT",avg:"平均",ov:"重叠率",aw:"A 计权",src:"转速来源",man:"固定转速",k:"转速系数",maxo:"最大阶次",ores:"阶次分辨率",tres:"时间步长",spr:"每转样本",
+ x:"输入",y:"输出",est:"估计器",seg:"段长",align:"对齐",nmode:"NFFT",nman:"NFFT",xsrc:"横坐标",xlab:"轴标签",fon:"滤波",kind:"滤波类型",cut:"截止",lo:"下限",hi:"上限",ord:"阶数",amp:"幅值",coh:"相干阈值"};
+let sec="fft";const p=()=>P[sec];
+const ck=(s=sec)=>{const o={};for(const k in P[s])if(!DISPLAY.has(k))o[k]=P[s][k];
+ if(s==="fft"&&o.avg==="单帧")delete o.ov;if(s==="order"){if(o.src==="ch")delete o.man;else delete o.k}
+ if(s==="frf"&&o.nmode==="auto")delete o.nman;
+ if(s==="time"&&!o.fon)for(const k of["kind","cut","lo","hi","ord"])delete o[k];
+ else if(s==="time"){if(o.kind==="低通"||o.kind==="高通"){delete o.lo;delete o.hi}else delete o.cut}return o};
+const changed=()=>{const r=R[sec];if(!r)return[];const c=ck(),o=r.ck;return[...new Set([...Object.keys(c),...Object.keys(o)])].filter(k=>JSON.stringify(c[k])!==JSON.stringify(o[k]))};
+const blocked=()=>sec==="frf"&&p().x===p().y?"输入和输出不能是同一通道":"";
+const PRE={fft:[["频率",{window:"flattop",nfft:0,avg:"线性平均",ov:75,amp:"db"}],["均衡",{window:"hanning",nfft:0,avg:"线性平均",ov:50,amp:"db"}],["时间",{window:"hanning",nfft:0,avg:"峰值保持",ov:75,amp:"db"}]],
+ fft_time:[["频率",{window:"flattop",nfft:0,ov:75,amp:"db"}],["均衡",{window:"hanning",nfft:0,ov:50,amp:"db"}],["时间",{window:"hanning",nfft:0,ov:75,amp:"db"}]],
+ order:[["频率",{maxo:20,ores:.05,tres:.1,spr:256,window:"flattop",nfft:0,amp:"db"}],["均衡",{maxo:50,ores:.1,tres:.05,spr:512,window:"hanning",nfft:0,amp:"db"}],["时间",{maxo:30,ores:.25,tres:.02,spr:256,window:"hanning",nfft:0,amp:"db"}]],
+ frf:[["稳健",{est:"H1",window:"hanning",seg:2,ov:50,nmode:"auto"}],["低频",{est:"H1",window:"hanning",seg:8,ov:75,nmode:"auto"}],["快速",{est:"H1",window:"hanning",seg:.5,ov:50,nmode:"auto"}]]};
+const matches=q=>q&&Object.keys(q).every(k=>q[k]===p()[k]);
+const len=()=>{const r=p().range;return r?r[1]-r[0]:DUR};
+const effN=()=>{const q=p(),n=Math.round(len()*FS);if(sec==="fft"&&q.avg==="单帧")return q.nfft?Math.min(q.nfft,n):n;return Math.min(q.nfft||4096,n)};
+/* ============ 计算 ============ */
+function compute(){const q=p(),s=sec;if(blocked())return;const r={ck:clone(ck())};
+ if(s==="time"){r.range=q.range;r.xsrc=q.xsrc;r.xlab=q.xlab;r.filt=q.fon?filtered(q):null;r.facts=[["显示区间",q.range?`${q.range[0].toFixed(2)} – ${q.range[1].toFixed(2)} s`:"全时段"],["滤波",q.fon?fdesc(q):"关"],["Fs","1000 Hz"]];
+  r.line=(q.range?`${len().toFixed(2)} s`:"全时段")+" · "+(q.fon?fdesc(q):"未滤波")}
+ if(s==="fft"){const x=slice(wheel,q.range),n=effN(),nf=p2(n),w=win(q.window,n),cg=sum(w),single=q.avg==="单帧",hop=single?n:Math.max(1,Math.round(n*(1-q.ov/100)));
+  const A=new Float64Array(nf/2);let c=0;for(let st=0;st+n<=x.length;st+=hop){const[re,im]=seg1(x,st,n,w,nf);for(let i=0;i<nf/2;i++){const a=2*Math.hypot(re[i],im[i])/cg;if(q.avg==="线性平均")A[i]+=a*a/2;else A[i]=Math.max(A[i],a)}c++;if(single)break}
+  for(let i=0;i<nf/2;i++){if(q.avg==="线性平均")A[i]=Math.sqrt(A[i]/c);if(q.aw)A[i]*=aw(i*FS/nf)}
+  r.f=i=>i*FS/nf;r.A=A;r.facts=[["实际 Fs","1000 Hz"],["NFFT",`${n} 点`],["频率间隔 Δf",sig(FS/n)+" Hz"],["窗口时长",sig(n/FS)+" s"],["完整帧数",c]];r.line=`Δf ${sig(FS/n)} Hz · 窗 ${sig(n/FS)} s · ${c} 帧`}
+ if(s==="fft_time"){const x=slice(wheel,q.range),n=effN(),nf=p2(n),w=win(q.window,n),cg=sum(w),hop=Math.max(1,Math.round(n*(1-q.ov/100))),M=[];
+  for(let st=0;st+n<=x.length;st+=hop){const[re,im]=seg1(x,st,n,w,nf),a=new Float32Array(nf/2);for(let i=0;i<nf/2;i++)a[i]=2*Math.hypot(re[i],im[i])/cg*(q.aw?aw(i*FS/nf):1);M.push(a)}
+  Object.assign(r,{M,t0:q.range?q.range[0]:0,t1:q.range?q.range[1]:DUR,ymax:500,yl:"Frequency (Hz)"});
+  r.facts=[["实际 Fs","1000 Hz"],["NFFT",`${n} 点`],["频率间隔 Δf",sig(FS/n)+" Hz"],["窗口时长",sig(n/FS)+" s"],["完整帧数",M.length],["帧移",sig(hop/FS)+" s"]];r.line=`Δf ${sig(FS/n)} Hz · 窗 ${sig(n/FS)} s · ${M.length} 帧`}
+ if(s==="order"){const a0=q.range?Math.round(q.range[0]*FS):0,a1=q.range?Math.min(N-1,Math.round(q.range[1]*FS)):N-1,ph=i=>q.src==="ch"?ang[i]*q.k:i/FS*q.man/60;
+  const nr=Math.floor((ph(a1)-ph(a0))*q.spr),x=new Float64Array(nr),tt=new Float64Array(nr);let j=a0;for(let i=0;i<nr;i++){const g=ph(a0)+i/q.spr;while(j<a1-1&&ph(j+1)<g)j++;const u=(g-ph(j))/(ph(j+1)-ph(j));x[i]=wheel[j]*(1-u)+wheel[j+1]*u;tt[i]=(j+u)/FS}
+  let n=q.nfft||p2(q.spr/q.ores);n=Math.min(n,2**Math.floor(Math.log2(Math.max(2,nr))));const w=win(q.window,n),cg=sum(w),M=[],top=Math.min(n/2,Math.ceil(q.maxo*n/q.spr)),step=Math.max(q.tres,(a1-a0)/FS/700);
+  let next=0;for(let st=0;st+n<=nr;st++){if(tt[st]<next)continue;next=tt[st]+step;const[re,im]=seg1(x,st,n,w,n),a=new Float32Array(top);for(let i=0;i<top;i++)a[i]=2*Math.hypot(re[i],im[i])/cg;M.push(a)}
+  Object.assign(r,{M,t0:a0/FS,t1:(a1+1)/FS,ymax:q.maxo,yl:"Order"});const df=q.spr/n;
+  r.facts=[["NFFT",`${n} 点`],["阶次间隔",sig(df)],["窗口",sig(n/q.spr)+" 转"],["帧数",M.length]];r.line=`Δ阶次 ${sig(df)} · 窗 ${sig(n/q.spr)} 转 · ${M.length} 帧`}
+ if(s==="frf"){const g=c=>slice(c==="方向盘扭矩"?wheel:c==="电机扭矩"?motor:rpm,q.range),x=g(q.x),y=g(q.y),n=Math.min(x.length,Math.round(q.seg*FS)),nf=q.nmode==="auto"?p2(n):Math.max(p2(n),q.nman),w=win(q.window,n),hop=Math.max(1,Math.round(n*(1-q.ov/100))),h=nf/2;
+  const xx=new Float64Array(h),yy=new Float64Array(h),cr=new Float64Array(h),ci=new Float64Array(h);let c=0;
+  for(let st=0;st+n<=x.length;st+=hop){const[a,b]=seg1(x,st,n,w,nf),[d,e]=seg1(y,st,n,w,nf);for(let i=0;i<h;i++){xx[i]+=a[i]**2+b[i]**2;yy[i]+=d[i]**2+e[i]**2;cr[i]+=a[i]*d[i]+b[i]*e[i];ci[i]+=a[i]*e[i]-b[i]*d[i]}c++}
+  const mag=new Float64Array(h),phs=new Float64Array(h),coh=new Float64Array(h);for(let i=0;i<h;i++){const m=cr[i]**2+ci[i]**2;coh[i]=c>1?m/(xx[i]*yy[i]||1):1;mag[i]=q.est==="H1"?Math.sqrt(m)/(xx[i]||1):yy[i]/(Math.sqrt(m)||1);phs[i]=Math.atan2(ci[i],cr[i])*180/Math.PI}
+  Object.assign(r,{f:i=>i*FS/nf,mag,phs,coh});r.facts=[["实际 Fs","1000 Hz"],["段长",sig(n/FS)+" s"],["频率间隔 Δf",sig(FS/n)+" Hz"],["平均段数",c],["系统延迟","保留，不补偿"]];r.line=`Δf ${sig(FS/n)} Hz · 平均 ${c} 段`}
+ R[s]=r;refresh()}
+const fdesc=q=>q.kind+" "+(q.kind==="低通"||q.kind==="高通"?sig(q.cut):sig(q.lo)+"–"+sig(q.hi))+" Hz";
+function gain(q,f){const n=2*q.ord,lp=c=>1/Math.sqrt(1+(f/c)**n),hp=c=>f<=0?0:1/Math.sqrt(1+(c/f)**n);
+ return q.kind==="低通"?lp(q.cut):q.kind==="高通"?hp(q.cut):q.kind==="带通"?hp(q.lo)*lp(q.hi):Math.max(lp(q.lo),hp(q.hi))}
+function filtered(q){const n=32768,re=new Float64Array(n),im=new Float64Array(n);re.set(wheel);fft(re,im);for(let i=0;i<n;i++){const g=gain(q,Math.min(i,n-i)*FS/n);re[i]*=g;im[i]*=-g}fft(re,im);return re.map(v=>v/n).subarray(0,N)}
+/* ============ 画图 ============ */
+const css=k=>getComputedStyle(document.body).getPropertyValue(k).trim();let G,CV=$("cv"),hot=null,view=[0,DUR];
+function nice(a,b,n=6){const s=(b-a)/n,m=10**Math.floor(Math.log10(s)),u=[1,2,5,10].find(k=>k*m>=s)*m,o=[];for(let v=Math.ceil(a/u)*u;v<=b+u*1e-6;v+=u)o.push(+v.toPrecision(10));return o}
+function frame(r,xr,yr,xl,yl,log){const[x,y,w,h]=r,X=v=>x+(log?Math.log(v/xr[0])/Math.log(xr[1]/xr[0]):(v-xr[0])/(xr[1]-xr[0]))*w,Y=v=>y+h-(v-yr[0])/(yr[1]-yr[0])*h;
+ G.font="11px -apple-system,sans-serif";G.lineWidth=1;G.textAlign="center";const xt=log?[1,2,5,10,20,50,100,200,500].filter(v=>v>=xr[0]&&v<=xr[1]):nice(...xr,8);
+ for(const v of xt){G.strokeStyle=css("--grid");G.beginPath();G.moveTo(X(v),y);G.lineTo(X(v),y+h);G.stroke();if(xl!==null){G.fillStyle=css("--axis");G.fillText(v,X(v),y+h+13)}}
+ G.textAlign="right";for(const v of nice(...yr,h<120?4:6)){G.strokeStyle=css("--grid");G.beginPath();G.moveTo(x,Y(v));G.lineTo(x+w,Y(v));G.stroke();G.fillStyle=css("--axis");G.fillText(v,x-5,Y(v)+4)}
+ G.strokeStyle=css("--edge");G.strokeRect(x,y,w,h);G.fillStyle=css("--axis");G.textAlign="center";if(xl)G.fillText(xl,x+w/2,y+h+27);if(yl){G.save();G.translate(x-42,y+h/2);G.rotate(-Math.PI/2);G.fillText(yl,0,0);G.restore()}return{X,Y,r,xr,yr}}
+function line(f,n,gx,gy,col,alpha=1){const[x,y,w,h]=f.r;G.save();G.beginPath();G.rect(x,y,w,h);G.clip();G.strokeStyle=col;G.lineWidth=1.2;G.globalAlpha=alpha===1?1:.999;
+ let px=-1,lo=0,hi=0,first=true;G.beginPath();const put=()=>{if(first){G.moveTo(px,lo);first=false}G.lineTo(px,lo);G.lineTo(px,hi)};
+ for(let i=0;i<n;i++){const v=gx(i);if(!(v>=f.xr[0]&&v<=f.xr[1]))continue;const X=Math.round(f.X(v)*2)/2,Y=f.Y(gy(i));if(!isFinite(Y))continue;if(X!==px){if(px>=0)put();px=X;lo=hi=Y}else{lo=Math.min(lo,Y);hi=Math.max(hi,Y)}}if(px>=0)put();G.globalAlpha=alpha;G.stroke();G.restore()}
+function label(t,x,y,c){G.textAlign="left";G.fillStyle=c;G.fillRect(x,y-4,14,2.5);G.fillStyle=css("--ink");G.fillText(t,x+19,y)}
+const LUT=(()=>{const s=[[0,0,0],[0,0,200],[90,0,255],[255,0,255],[255,0,60],[255,120,0],[255,240,0],[255,255,255]],o=[];for(let i=0;i<256;i++){const u=i/255*(s.length-1),k=Math.min(s.length-2,Math.floor(u)),f=u-k;o.push(s[k].map((v,j)=>v+(s[k+1][j]-v)*f))}return o})();
+let auto={};
+function draw(){const d=devicePixelRatio||1,W=CV.clientWidth,H=CV.clientHeight;CV.width=W*d;CV.height=H*d;G=CV.getContext("2d");G.scale(d,d);G.fillStyle=css("--plot");G.fillRect(0,0,W,H);
+ const q=p(),r=R[sec];hot=null;$("stale").hidden=!(r&&changed().length);const L=56,w=W-L-14;
+ if(sec==="time"){const xr=r.range||[0,DUR];if(r.xsrc==="rpm"){const f=frame([L,14,w,H-56],[590,1840],[-4,4],r.xlab||"电机转速 (rpm)","Nm"),a=xr[0]*FS|0,b=xr[1]*FS|0;if(q.so)line(f,b-a,i=>rpm[a+i],i=>wheel[a+i],css("--c1"),r.filt&&q.sf?.35:1);if(r.filt&&q.sf)line(f,b-a,i=>rpm[a+i],i=>r.filt[a+i],css("--c2"));return}
+  const f=frame([L,14,w,H-56],xr,[-4,4],r.xlab||"Time (s)","Nm");if(q.so)line(f,N,i=>i/FS,i=>wheel[i],css("--c1"),r.filt&&q.sf?.35:1);if(r.filt&&q.sf)line(f,N,i=>i/FS,i=>r.filt[i],css("--c2"));
+  label("方向盘扭矩",L+w-120,30,css("--c1"));if(r.filt)label("滤波后",L+w-120,47,css("--c2"))}
+ if(sec==="fft"){const h=H-170,db=q.amp==="db",val=v=>db?20*Math.log10(Math.max(v,1e-12)/q.ref):v;let mx=-1e9,mn=1e9;for(let i=1;i<r.A.length;i++){const v=val(r.A[i]);mx=Math.max(mx,v);mn=Math.min(mn,v)}
+  auto={x:[0,500],y:db?[Math.max(mn,mx-120),mx+4]:[0,+(mx*1.06).toPrecision(3)]};const f=frame([L,14,w,h-30],q.ax.x||auto.x,q.ax.y||auto.y,"Frequency (Hz)",db?"dB":"Nm");line(f,r.A.length,r.f,i=>val(r.A[i]),css("--c1"));label("方向盘扭矩",L+w-90,30,css("--c1"));
+  const g=frame([L,h+34,w,H-h-74],view,[-4,4],"Time (s)","");line(g,N,i=>i/FS,i=>wheel[i],css("--c1"));if(q.range){G.fillStyle=css("--plot");G.globalAlpha=.72;for(const[a,b]of[[view[0],q.range[0]],[q.range[1],view[1]]])if(b>a)G.fillRect(g.X(a),g.r[1]+1,g.X(b)-g.X(a),g.r[3]-2);G.globalAlpha=1}
+  hot={kind:"prev",f:g}}
+ if(sec==="fft_time"||sec==="order"){const cw=16,pw=w-62,db=q.amp==="db",M=r.M,rc=[L,14,pw,H-56];if(!M.length){G.fillStyle=css("--sub");G.fillText("当前区间不足一帧",W/2,H/2);return}
+  const val=v=>db?20*Math.log10(Math.max(v,1e-12)/q.ref):v;let mx=-1e9;for(const a of M)for(let i=2;i<a.length;i++)if(a[i]>mx)mx=a[i];mx=val(mx);auto={x:[r.t0,r.t1],y:[0,r.ymax],z:db?[Math.round(mx-55),Math.round(mx)]:[0,+mx.toPrecision(3)]};
+  const z=q.ax.z||auto.z,xr=q.ax.x||auto.x,yr=q.ax.y||auto.y,iw=Math.round(pw),ih=Math.round(rc[3]),im=G.createImageData(iw,ih);
+  for(let i=0;i<iw;i++){const t=xr[0]+(xr[1]-xr[0])*i/iw,c=M[Math.floor((t-r.t0)/(r.t1-r.t0)*M.length)];for(let j=0;j<ih;j++){const k=4*(j*iw+i),y=yr[1]-(yr[1]-yr[0])*j/ih,v=c&&c[Math.floor(y/r.ymax*c.length)];const o=v===undefined?null:LUT[Math.max(0,Math.min(255,Math.round((val(v)-z[0])/(z[1]-z[0])*255)))];im.data[k]=o?o[0]:128;im.data[k+1]=o?o[1]:128;im.data[k+2]=o?o[2]:128;im.data[k+3]=o?255:40}}
+  const t=document.createElement("canvas");t.width=iw;t.height=ih;t.getContext("2d").putImageData(im,0,0);const f=frame(rc,xr,yr,"Time (s)",r.yl);G.drawImage(t,rc[0],rc[1],rc[2],rc[3]);
+  const cx=L+pw+14;for(let j=0;j<rc[3];j++){const c=LUT[255-Math.floor(j/rc[3]*255)];G.fillStyle=`rgb(${c})`;G.fillRect(cx,rc[1]+j,cw,1.5)}G.fillStyle=css("--axis");G.textAlign="left";for(const v of nice(...z,5))G.fillText(v,cx+cw+4,rc[1]+rc[3]-(v-z[0])/(z[1]-z[0])*rc[3]+4)}
+ if(sec==="frf"){const lg=q.fx==="log",xr=lg?[1,500]:[0,500],h=(H-62)/3,db=q.mag==="db",n=r.mag.length;let acc=0,prev=r.phs[1];const un=new Float64Array(n);for(let i=1;i<n;i++){let e=r.phs[i]-prev;if(r.f(i)<150){if(e>180)acc-=360;if(e<-180)acc+=360}prev=r.phs[i];un[i]=r.phs[i]+acc}
+  const mv=i=>db?20*Math.log10(Math.max(r.mag[i],1e-9)):r.mag[i],pv=i=>q.ph==="展开"?un[i]:r.phs[i];
+  const a=frame([L,10,w,h-8],xr,db?[-60,20]:[0,5],null,db?"|H| dB":"|H|",lg),b=frame([L,10+h,w,h-8],xr,q.ph==="展开"?[-360,90]:[-180,180],null,"相位 °",lg),c=frame([L,10+2*h,w,h-8],xr,[0,1.05],"Frequency (Hz)","γ²",lg);
+  for(const[f,v]of[[a,mv],[b,pv]]){if(q.fade)line(f,n,r.f,v,css("--c1"),.22);line(f,n,r.f,i=>!q.fade||r.coh[i]>=q.coh?v(i):NaN,css("--c1"))}
+  line(c,n,r.f,i=>r.coh[i],css("--c3"));const y=c.Y(q.coh);G.strokeStyle=css("--c2");G.lineWidth=1.6;G.setLineDash([6,4]);G.beginPath();G.moveTo(L,y);G.lineTo(L+w,y);G.stroke();G.setLineDash([]);G.fillStyle=css("--c2");G.fillRect(L+w-46,y-9,46,18);G.fillStyle=css("--panel");G.textAlign="center";G.fillText("≥ "+q.coh.toFixed(2),L+w-23,y+4);hot={kind:"coh",f:c,y}}}
+/* 图上手势：相干阈值线可拖；频谱预览沿用现有的平移/缩放选时规则 */
+const at=e=>{const b=CV.getBoundingClientRect();return[e.clientX-b.left,e.clientY-b.top]};
+const inside=(f,x,y)=>x>=f.r[0]&&x<=f.r[0]+f.r[2]&&y>=f.r[1]&&y<=f.r[1]+f.r[3];
+CV.addEventListener("pointermove",e=>{if(e.buttons)return;const[x,y]=at(e);CV.style.cursor=hot?.kind==="coh"&&Math.abs(y-hot.y)<8?"ns-resize":hot?.kind==="prev"&&inside(hot.f,x,y)?"grab":"default"});
+function setView(a,b){const w=Math.min(DUR,Math.max(.2,b-a));a=Math.max(0,Math.min(DUR-w,a));view=[a,a+w];if(p().range)p().range=[+view[0].toFixed(3),+view[1].toFixed(3)];refresh()}
+CV.addEventListener("pointerdown",e=>{const[x,y]=at(e);if(!hot)return;if(hot.kind==="coh"&&Math.abs(y-hot.y)<10){drag(CV,e,ev=>{const f=hot.f,v=(f.r[1]+f.r[3]-at(ev)[1])/f.r[3]*1.05;p().coh=+Math.max(0,Math.min(1,v)).toFixed(2);refresh()})}
+ else if(hot.kind==="prev"&&inside(hot.f,x,y)){const v=[...view],k=(v[1]-v[0])/hot.f.r[2];drag(CV,e,ev=>setView(v[0]-(at(ev)[0]-x)*k,v[1]-(at(ev)[0]-x)*k))}});
+CV.addEventListener("wheel",e=>{const[x,y]=at(e);if(hot?.kind!=="prev"||!(e.ctrlKey||e.metaKey)||!inside(hot.f,x,y))return;e.preventDefault();const c=view[0]+(x-hot.f.r[0])/hot.f.r[2]*(view[1]-view[0]),k=Math.exp(e.deltaY*.004);setView(c-(c-view[0])*k,c+(view[1]-c)*k)},{passive:false});
+/* ============ 构件 ============ */
+let syncs=[];const on=f=>{syncs.push(f)};
+function h(tag,o={},...kids){const e=document.createElement(tag);for(const k in o){if(k==="cls")e.className=o[k];else if(k==="k")e.dataset.k=o[k];else if(k.startsWith("on"))e.addEventListener(k.slice(2),o[k]);else if(k in e&&k!=="list"&&k!=="role")e[k]=o[k];else e.setAttribute(k,o[k])}e.append(...kids.filter(x=>x!=null));return e}
+const NS="http://www.w3.org/2000/svg",s=(t,a={},...c)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);e.append(...c);return e};
+const chev=()=>{const e=s("svg",{viewBox:"0 0 10 6",width:9,height:6,fill:"none",stroke:"currentColor","stroke-width":1.6,"stroke-linecap":"round","aria-hidden":"true"});e.append(s("path",{d:"M1 1L5 5L9 1"}));return e};
+const icon=d=>{const e=s("svg",{viewBox:"0 0 20 14","aria-hidden":"true"});e.append(s("path",{d}));return e};
+function drag(el,e,move,end){el.setPointerCapture(e.pointerId);const m=ev=>move(ev),u=()=>{el.removeEventListener("pointermove",m);el.removeEventListener("pointerup",u);el.removeEventListener("pointercancel",u);end&&end()};el.addEventListener("pointermove",m);el.addEventListener("pointerup",u);el.addEventListener("pointercancel",u)}
+const set=(k,v)=>{p()[k]=v;refresh()};
+function seg(opts,get,put,aria){const e=h("div",{cls:"seg",role:"group","aria-label":aria||""});for(const[v,t,tip]of opts){const b=h("button",{onclick:()=>put(v),title:tip||""});b.append(t);if(tip)b.setAttribute("aria-label",tip);on(()=>b.setAttribute("aria-pressed",get()===v));e.append(b)}return e}
+const segK=(k,opts)=>seg(opts,()=>p()[k],v=>set(k,v),NAME[k]);
+function sw(get,put,aria,cls=""){const b=h("button",{cls:"sw "+cls,role:"switch","aria-label":aria,onclick:()=>put(!get())});on(()=>b.setAttribute("aria-checked",get()));return b}
+const vis=(e,f)=>{on(()=>{e.hidden=!f()});return e};
+/* -- 现在 -- */
+const or=(k,l,...c)=>h("div",{cls:"or",k},h("label",{},l),h("div",{cls:"c"},...c));
+function oin(get,put,unit="",dis=()=>false,fmt=v=>v){const e=h("input",{cls:"in","aria-label":"数值"});on(()=>{if(document.activeElement!==e)e.value=fmt(get())+(unit?" "+unit:"");e.disabled=dis()});
+ const done=()=>{const v=parseFloat(e.value);if(isFinite(v))put(v);refresh()};e.addEventListener("change",done);e.addEventListener("keydown",ev=>{if(ev.key==="Enter")e.blur()});return e}
+function osel(k,opts,dis=()=>false){const e=h("select",{cls:"in","aria-label":NAME[k]||k,onchange:()=>set(k,opts.find(o=>String(o[0])===e.value)[0])});for(const[v,t]of opts)e.append(h("option",{value:v},t));on(()=>{e.value=p()[k];e.disabled=dis()});return e}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function oRange(t){const q=()=>p().range||[0,DUR],dis=()=>!p().range,f=v=>+v.toFixed(3);
+ return h("div",{k:"range",style:"--lw:28px"},h("div",{cls:"og"},t),h("div",{cls:"or"},h("label"),h("div",{cls:"c"},seg([[0,"全时段"],[1,"指定范围"]],()=>p().range?1:0,v=>set("range",v?[0,DUR-.001]:null)))),
+ or("range","开始:",oin(()=>q()[0],v=>{p().range=[clamp(v,0,q()[1]-.1),q()[1]]},"s",dis,f),h("span",{style:"white-space:nowrap"},"– 结束"),oin(()=>q()[1],v=>{p().range=[q()[0],clamp(v,q()[0]+.1,DUR)]},"s",dis,f)),h("div",{style:"height:22px"}))}
+function oPre(){const e=h("div",{cls:"pre",k:"pre"});PRE[sec].forEach(([n,q])=>{const b=h("button",{onclick:()=>{Object.assign(p(),q);refresh()}},n);on(()=>b.setAttribute("aria-pressed",!!matches(q)));e.append(b)});e.append(h("button",{title:"右键保存",style:"color:var(--acc)",oncontextmenu:ev=>{ev.preventDefault();CUSTOM[sec]=snap();refresh()},onclick:()=>{if(CUSTOM[sec]){Object.assign(p(),CUSTOM[sec]);refresh()}}},"自定义"));return e}
+const snap=()=>{const o={};for(const k in PRE[sec][0][1])o[k]=p()[k];return o};
+function oRef(){const b=h("span",{cls:"badge"});on(()=>{b.textContent=p().refm?"M":"A";b.classList.toggle("m",p().refm)});return h("div",{k:"ref"},or("","dB 参考:",oin(()=>p().ref,v=>{p().ref=v>0?v:p().ref;p().refm=true},"",()=>false,v=>v.toExponential(0).replace("+","")),b),h("div",{cls:"cap"},"自动 · 系统默认 · torque / Nm"))}
+function oAxis(rows){const e=h("div",{k:"axis"});e.append(h("div",{cls:"axh"},h("span"),h("span",{},"自动"),h("span",{},"最小"),h("span",{},"最大")));for(const[a,l,t]of rows){const c=h("input",{type:"checkbox","aria-label":l+" 自动",onchange:()=>{p().ax[a]=c.checked?null:[...auto[a]];refresh()}}),x=h("span",{},t),i=[0,1].map(j=>oin(()=>(p().ax[a]||[0,0])[j],v=>{if(p().ax[a])p().ax[a][j]=v},"",()=>false,v=>+v.toFixed(2)));on(()=>{const m=p().ax[a];c.checked=!m;x.hidden=!!m;i.forEach(z=>z.hidden=!m)});e.append(h("div",{cls:"axr"},h("span",{},l),c,h("div",{cls:"c"},x,...i)))}return e}
+const oFacts=()=>{const b=h("div",{cls:"facts"});on(()=>{const r=R[sec];b.replaceChildren(...r.facts.map(f=>h("div",{},f[0]+"："+f[1])))});return h("div",{cls:"oc",k:"facts"},h("div",{cls:"ot"},"有效事实"),b)};
+const oHead=t=>h("div",{cls:"ot"},t,h("small",{},"View 1 · 窗格 1"));
+const goBtn=t=>{const b=h("button",{cls:"go",k:"go",onclick:compute},t);on(()=>b.disabled=!!blocked());return b};
+const WINS=["hanning","flattop","hamming","blackman"].map(w=>[w,w]),NF=[[0,"自动"],...[512,1024,2048,4096,8192,16384].map(n=>[n,String(n)])];
+const openO={fft:false,fft_time:false,order:false}; // 和软件默认一致：折叠
+
+function oFold(title,sum,rows){const b=h("div",{cls:"fold"},...rows),a=h("span"),t=h("span",{style:"margin:0;color:var(--ink)"},""),e=h("button",{cls:"sec",k:"sum",onclick:()=>{openO[sec]=!openO[sec];refresh()}},t,h("b",{},title),a);on(()=>{t.textContent=openO[sec]?"⌄":"›";b.hidden=!openO[sec];a.textContent=sum()});return[e,oPre(),b]}
+const nl=()=>p().nfft||`自动(${effN()})`;
+const OLD={
+ time(){const x=segK("xsrc",[["time","自动(时间)"],["rpm","指定通道"]]);return[h("div",{cls:"oc",style:"--lw:28px",k:"xaxis"},h("div",{cls:"ot"},"横坐标"),or("","来源:",x),vis(or("","通道:",h("div",{cls:"in ro"},"电机转速")),()=>p().xsrc==="rpm"),or("","标签:",(()=>{const e=h("input",{cls:"in",placeholder:"Time (s)","aria-label":"轴标签",onchange:()=>set("xlab",e.value)});on(()=>{if(document.activeElement!==e)e.value=p().xlab});return e})()),h("button",{cls:"se",style:"margin:0",onclick:compute},"应用"),h("div",{cls:"hint"},"把通道拖到图底横坐标带，松手即可设为横坐标。",h("span",{},"×"))),
+  h("div",{cls:"oc",style:"--lw:28px"},oRange("时间范围"),h("div",{k:"filter"},h("div",{cls:"or"},h("b",{style:"flex:1"},"滤波"),sw(()=>p().fon,v=>set("fon",v),"滤波")),(()=>{const d=()=>!p().fon,bd=()=>p().kind==="带通"||p().kind==="带阻",c=k=>oin(()=>p()[k],v=>{p()[k]=clamp(v,1,499)},"Hz",d);return h("div",{},or("","类型:",osel("kind",["低通","高通","带通","带阻"].map(z=>[z,z]),d)),vis(or("","截止:",c("cut")),()=>!bd()),vis(or("","下限:",c("lo"),h("span",{style:"white-space:nowrap"},"– 上限"),c("hi")),bd),or("","阶数:",osel("ord",[2,4,6,8].map(n=>[n,String(n)]),d)),h("div",{cls:"or"},...[["so","显示原始"],["sf","显示滤波后"]].map(([k,t])=>{const i=h("input",{type:"checkbox",onchange:()=>set(k,i.checked)});on(()=>{i.checked=p()[k];i.disabled=d()});return h("label",{style:"flex:none;margin-right:8px"},i," "+t)})))})()),goBtn("绘图"))]},
+ fft(){return[h("div",{cls:"oc"},oHead("分析信号 + 时间"),h("div",{cls:"or",style:"min-height:21px"},h("label",{},"输入源:"),"左侧已选 1 个信号"),or("","Fs:",h("div",{cls:"in ro"},"1000.0 Hz")),oRange("分析时间")),
+  h("div",{cls:"oc"},...oFold("谱参数",()=>`${nl()} · ${p().window} · ${p().avg}`,[or("window","窗函数:",osel("window",WINS)),or("nfft","NFFT:",osel("nfft",NF)),or("dead","重叠:",oin(()=>p().dead,v=>{p().dead=v},"%")),or("avg","平均模式:",osel("avg",["单帧","线性平均","峰值保持"].map(z=>[z,z]))),or("ov","重叠率:",oin(()=>p().ov,v=>{p().ov=clamp(v,0,95)},"%",()=>p().avg==="单帧")),or("aw","频率加权:",segK("aw",[[false,"None"],[true,"A"]]))]),h("div",{cls:"og"},"坐标轴设置"),h("div",{cls:"ax",style:"--lw:60px"},oRef(),oAxis([["x","频率 (X):","自适应频率"],["y","幅值 (Y):","自动范围"]]),or("amp","幅值单位:",segK("amp",[["lin","Linear"],["db","dB"]]))),goBtn("计算 FFT")),oFacts()]},
+ fft_time(){return[h("div",{cls:"oc"},oHead("信号与时间"),sel1(),or("","Fs:",h("div",{cls:"in ro"},"1000.0 Hz")),oRange("分析时间")),
+  h("div",{cls:"oc"},...oFold("时频参数",()=>`${nl()} · ${p().window} · ${p().ov}%`,[or("nfft","FFT 点数:",osel("nfft",NF)),or("window","窗函数:",osel("window",WINS)),or("ov","重叠:",oin(()=>p().ov,v=>{p().ov=clamp(v,0,95)},"%")),or("aw","频率加权:",segK("aw",[[false,"None"],[true,"A"]]))]),h("div",{cls:"og"},"坐标轴设置"),h("div",{cls:"ax",style:"--lw:60px"},oRef(),oAxis([["x","时间 (X):","全时段"],["y","频率 (Y):","0 → Nyquist"],["z","色阶:","自动色阶"]]),or("amp","幅值单位:",segK("amp",[["lin","Linear"],["db","dB"]]))),goBtn("计算时频图")),oFacts()]},
+ order(){return[h("div",{cls:"oc",style:"--lw:64px"},oHead("信号与时间"),sel1(),h("div",{k:"rpm"},or("","转速来源:",segK("src",[["ch","转速通道"],["man","手动 RPM"]])),or("","转速:",(()=>{const e=h("select",{cls:"in","aria-label":"转速通道"},h("option",{},"[eps-run-a] 电机转速"));on(()=>e.disabled=p().src==="man");return e})()),or("","手动RPM:",oin(()=>p().man,v=>{p().man=clamp(v,60,6000)},"rpm",()=>p().src==="ch"))),or("","Fs:",h("span",{style:"margin-left:auto"},"1000 Hz")),h("div",{k:"rpm"},or("","RPM系数:",oin(()=>p().k,v=>{p().k=clamp(v,.01,100)},"",()=>p().src==="man"))),oRange("分析时间")),
+  h("div",{cls:"oc",style:"--lw:64px"},...oFold("谱参数",()=>`≤${p().maxo}阶 · ${p().ores} · ${p().nfft||"自动"}`,[or("maxo","最大阶次:",oin(()=>p().maxo,v=>{p().maxo=clamp(Math.round(v),1,100)})),or("ores","阶次分辨率:",oin(()=>p().ores,v=>{p().ores=clamp(v,.02,1)})),or("tres","时间分辨率:",oin(()=>p().tres,v=>{p().tres=clamp(v,.01,1)},"s")),or("window","窗函数:",osel("window",WINS)),or("nfft","FFT点数:",osel("nfft",NF)),or("more","频率加权:",segK("aw",[[false,"None"],[true,"A"]])),or("more","每转样本数:",oin(()=>p().spr,v=>{p().spr=clamp(Math.round(v),32,1024)}))]),h("div",{cls:"og"},"坐标轴设置"),h("div",{cls:"ax",style:"--lw:60px"},oRef(),oAxis([["x","时间 (X):","全时段"],["y","阶次 (Y):","0 → 最大阶次"],["z","色阶:","自动色阶"]]),or("amp","幅值单位:",segK("amp",[["lin","Linear"],["db","dB"]]))),goBtn("计算阶次图")),oFacts()]},
+ frf(){const CH=["方向盘扭矩","电机扭矩","电机转速"].map(z=>[z,z]),io=(k,t,c)=>h("div",{cls:"or",k:"io",style:"--lw:62px"},h("label",{},h("span",{style:`color:${c}`},"● "),h("b",{},t)),h("div",{cls:"c"},osel(k,CH)));
+  return[h("div",{cls:"oc"},h("div",{cls:"or",k:"diag",style:"height:34px;justify-content:center;gap:10px;margin-bottom:9px"},"x(t) →",h("div",{style:"flex:1;border:1px solid var(--c1);border-radius:6px;height:34px;display:grid;place-items:center;color:var(--c1);font-weight:600"},"被辨识系统 H(f)"),"→ y(t)"),oHead("信号与时间 SISO"),io("x","输入 x","var(--c1)"),io("y","输出 y","var(--c2)"),h("div",{k:"io",style:"display:flex;justify-content:space-between"},...[["多个输出…",()=>{}],["交换输入/输出",()=>{[p().x,p().y]=[p().y,p().x];refresh()}]].map(([t,f])=>h("button",{cls:"se",style:"width:auto;height:23px;padding:0 9px;margin:0",onclick:f},t))),oRange("分析时间")),
+  h("div",{cls:"oc",style:"--lw:76px"},h("div",{cls:"ot"},"辨识参数"),oPre(),or("","估计器:",segK("est",[["H1","H1"],["H2","H2"]])),or("window","窗函数:",osel("window",WINS)),or("seg","段长:",oin(()=>p().seg,v=>{p().seg=clamp(v,.1,10)},"s",()=>false,v=>v.toFixed(3))),or("align","异采样:",(()=>{const i=h("input",{type:"checkbox",onchange:()=>set("align",i.checked)});on(()=>i.checked=p().align);return h("label",{},i," 对齐后计算")})()),or("ov","重叠率:",oin(()=>p().ov,v=>{p().ov=clamp(v,0,95)},"%")),or("nfft","NFFT 模式:",segK("nmode",[["auto","自动"],["man","手动"]])),or("nfft","NFFT:",oin(()=>p().nman,v=>{p().nman=p2(v)},"",()=>p().nmode==="auto")),(()=>{const e=h("div",{});on(()=>e.textContent=blocked()||"可以计算");return e})(),goBtn("计算频响"),h("button",{cls:"se",k:"tview"},"在时域查看")),
+  h("div",{cls:"oc",style:"--lw:80px"},h("div",{cls:"ot"},"显示与可信度"),or("","幅值:",segK("mag",[["db","dB"],["lin","线性"]])),or("","频率轴:",segK("fx",[["log","对数"],["lin","线性"]])),or("","相位:",segK("ph",[["展开","展开"],["wrap","±180°"]])),or("coh","相干阈值:",oin(()=>p().coh,v=>{p().coh=clamp(v,0,1)},"",()=>false,v=>v.toFixed(2))),or("coh","低相干区淡化:",sw(()=>p().fade,v=>set("fade",v),"低相干区淡化","blue")),h("div",{cls:"cap",style:"margin-left:88px"},"系统延迟：保留（不补偿）")),oFacts()]}};
+const sel1=()=>h("div",{style:"min-height:50px"},h("div",{style:"display:flex;justify-content:space-between"},h("b",{},"已选通道 1"),h("b",{style:"color:var(--acc);font-size:12px"},"核对清单 ↗")),h("div",{style:"display:flex;justify-content:space-between;margin:5px 0 6px"},"方向盘扭矩",h("span",{style:"color:var(--sub);font-size:12px"},"eps-run-a　Nm")));
+/* -- 建议 -- */
+let ghost=null;
+const gtxt=(k,v)=>k==="nfft"?(v||"自动"):k==="ov"?v+" %":k==="amp"?(v==="db"?"dB":"线性"):k==="seg"?v+" s":k==="tres"?v+" s":String(v);
+function row(k,l,...c){const e=h("div",{cls:"r",k},h("label",{},l),h("div",{cls:"c"},...c)),g=h("div",{cls:"ghost",hidden:true});e.append(g);on(()=>{const x=ghost&&k in ghost&&ghost[k]!==p()[k];g.hidden=!x;if(x)g.textContent="→ "+gtxt(k,ghost[k])});return e}
+/* 数值框：左右拖调值，单击输入，↑↓ 微调，Shift 精细，Esc 取消 */
+function df(get,put,{min,max,step=1,dec=0,unit="",bar=false,log=false,aria="数值",dim=()=>false}={}){
+ const t=h("span"),i=h("i"),e=h("div",{cls:"df",tabindex:"0",role:"spinbutton","aria-label":aria,title:"左右拖动调整，单击输入；按住 Shift 更精细"},...(bar?[i]:[]),t),fmt=v=>dec===null?sig(v):v.toFixed(dec);
+ const cl=v=>clamp(v,typeof min==="function"?min():min,typeof max==="function"?max():max),q=v=>+(dec===null?Number(v).toPrecision(3):v.toFixed(dec));
+ on(()=>{const v=get();t.replaceChildren(fmt(v),h("u",{},unit));t.style.color=dim()?"var(--faint)":"";e.setAttribute("aria-valuenow",v);if(bar)i.style.width=(v-min)/(max-min)*100+"%"});
+ const edit=()=>{const a=h("input",{value:fmt(get()),"aria-label":aria});let done=false;const fin=ok=>{if(done)return;done=true;const v=parseFloat(a.value);a.remove();if(ok&&isFinite(v)){put(q(cl(v)));refresh()}};a.addEventListener("blur",()=>fin(true));a.addEventListener("keydown",ev=>{ev.stopPropagation();count("new",ev);if(ev.key==="Enter"){fin(true);e.focus()}if(ev.key==="Escape"){fin(false);e.focus()}});a.addEventListener("pointerdown",ev=>ev.stopPropagation());e.append(a);a.focus();a.select()};
+ const nud=(v,d)=>log?v*Math.exp(d*.012):v+d*step;
+ e.addEventListener("pointerdown",ev=>{if(ev.button)return;ev.preventDefault();e.focus();const v0=get();let x=ev.clientX,acc=0,mv=false,dead=false;const esc=k=>{if(k.key==="Escape"){dead=true;put(v0);refresh()}};addEventListener("keydown",esc);
+  drag(e,ev,m=>{if(dead)return;const dx=m.clientX-x;if(!mv&&Math.abs(dx)<4)return;if(!mv){mv=true;x=m.clientX;e.classList.add("drag");return}x=m.clientX;acc+=(bar?dx*(max-min)/e.clientWidth/step:dx*(log?1:.5))*(m.shiftKey?.1:1);put(q(cl(nud(v0,acc))));refresh()},()=>{removeEventListener("keydown",esc);e.classList.remove("drag");if(!mv&&!dead)edit()})});
+ e.addEventListener("keydown",ev=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[ev.key];if(d){ev.preventDefault();put(q(cl(log?get()*(d>0?1.05:1/1.05):get()+d*step*(ev.shiftKey?.1:1))));refresh()}else if(ev.key==="Enter"||/^[\d.-]$/.test(ev.key)){ev.preventDefault();edit();if(ev.key!=="Enter")e.querySelector("input").value=ev.key}});return e}
+const dk=(k,o)=>df(()=>p()[k],v=>{p()[k]=v},{aria:NAME[k],...o});
+/* 下拉：说明写在选项里，选的时候才看得到 */
+let popFrom=null;function closePop(){if($("pop").hidden)return;$("pop").hidden=true;popFrom?.focus();popFrom=null}
+function pick(k,opts,{get=()=>p()[k],put=v=>set(k,v),text,pre}={}){const t=h("span"),b=h("button",{cls:"pk","aria-haspopup":"listbox","aria-label":NAME[k]||k},...(pre?[pre]:[]),t,h("em",{},chev()));on(()=>t.textContent=text?text():(opts.find(o=>o.v===get())||{}).t);
+ b.addEventListener("click",()=>{if(popFrom===b)return closePop();const P0=$("pop");P0.replaceChildren(...opts.map(o=>{const x=h("button",{role:"option",onclick:()=>{closePop();put(o.v)}},...(o.i?[o.i()]:[]),h("span",{},o.t,o.d?h("small",{},o.d):null));x.setAttribute("aria-selected",o.v===get());return x}));popFrom=b;P0.hidden=false;const r=b.getBoundingClientRect(),ht=P0.offsetHeight;P0.style.left=clamp(r.right-250,6,innerWidth-256)+"px";P0.style.top=(r.bottom+ht+6>innerHeight?Math.max(6,r.top-ht-4):r.bottom+4)+"px";(P0.querySelector("[aria-selected=true]")||P0.firstChild).focus()});return b}
+$("pop").addEventListener("keydown",e=>{const a=[...$("pop").children],i=a.indexOf(document.activeElement);if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();a[(i+(e.key==="ArrowDown"?1:-1)+a.length)%a.length].focus()}if(e.key==="Escape")closePop();count("new",e)});
+$("pop").addEventListener("pointerdown",e=>count("new",e));
+addEventListener("pointerdown",e=>{if(!$("pop").hidden&&!$("pop").contains(e.target)&&!popFrom?.contains(e.target))closePop()},true);
+const wico=n=>()=>{const w=win(n,33);let d="";for(let i=0;i<33;i++)d+=(i?"L":"M")+(1+i)+" "+(18-w[i]*16).toFixed(1);const e=s("svg",{viewBox:"0 0 35 20"});e.append(s("path",{d}));return e};
+const WD=[["hanning","默认，幅值与分辨率均衡"],["flattop","读幅值最准，频率较粗"],["hamming","近旁瓣低"],["blackman","旁瓣最低，主瓣较宽"]].map(([v,d])=>({v,t:v,d,i:wico(v)}));
+/* 时间选区条 */
+function strip(){const W=252,H=48,q=()=>p().range||[0,DUR],M0=7,V=W-2*M0,X=t=>M0+t/DUR*V;let d="";for(let c=0;c<V;c++){let a=9,b=-9;for(let i=c*N/V|0;i<((c+1)*N/V|0);i++){a=Math.min(a,wheel[i]);b=Math.max(b,wheel[i])}d+=`M${c+M0+.5} ${(24-b*5.6).toFixed(1)}V${(24-a*5.6).toFixed(1)}`}
+ const m=[0,1].map(()=>s("rect",{y:0,height:H,fill:"var(--field)","fill-opacity":.78})),mid=s("rect",{y:0,height:H,fill:"var(--acc)","fill-opacity":.1,class:"mid"}),hs=[0,1].map(j=>{const g=s("g",{class:"hd",tabindex:0,role:"slider","aria-label":j?"结束时间":"开始时间","aria-valuemin":0,"aria-valuemax":DUR});g.append(s("rect",{x:-8,y:0,width:16,height:H,fill:"transparent"}),s("rect",{x:-1.5,y:0,width:3,height:H,fill:"var(--acc)"}),s("rect",{x:-3.5,y:15,width:7,height:18,rx:2.5,fill:"var(--acc)"}));return g});
+ const e=s("svg",{viewBox:`0 0 ${W} ${H}`,class:"strip","data-k":"range"});e.append(s("path",{d,stroke:"var(--c1)","stroke-width":1,"stroke-opacity":.75}),...m,mid,...hs);
+ on(()=>{const[a,b]=q(),full=!p().range;m[0].setAttribute("width",X(a));m[1].setAttribute("x",X(b));m[1].setAttribute("width",W-X(b));mid.setAttribute("x",X(a));mid.setAttribute("width",X(b)-X(a));mid.setAttribute("fill-opacity",full?0:.1);hs[0].setAttribute("transform",`translate(${X(a)})`);hs[1].setAttribute("transform",`translate(${X(b)})`);hs.forEach((g,j)=>{g.setAttribute("aria-valuenow",q()[j]);g.style.opacity=full?.45:1})});
+ const put=(a,b)=>{p().range=a<=0&&b>=DUR?null:[a,b];refresh()};
+ e.addEventListener("pointerdown",ev=>{if(ev.button)return;const bx=e.getBoundingClientRect(),T=x=>((x-bx.left)*W/bx.width-M0)/V*DUR,x0=ev.clientX,[a,b]=q(),t0=T(x0),j=hs.findIndex(g=>g.contains(ev.target)),sn=(t,m)=>{const k=m.shiftKey?100:10;return Math.round(t*k)/k},body=ev.target===mid&&p().range;let fine=0,last=x0,mv=false;
+  drag(e,ev,m=>{if(!mv&&Math.abs(m.clientX-x0)<3)return;mv=true;fine+=(m.clientX-last)*(m.shiftKey?.1:1);last=m.clientX;const dt=fine*W/bx.width/V*DUR;
+   if(j===0)put(clamp(sn(a+dt,m),0,b-.1),b);else if(j===1)put(a,clamp(sn(b+dt,m),a+.1,DUR));else if(body){const s0=clamp(sn(a+dt,m),0,DUR-(b-a));put(+s0.toFixed(3),+(s0+b-a).toFixed(3))}
+   else{const u=clamp(sn(t0,m),0,DUR),v=clamp(sn(t0+dt,m),0,DUR);if(Math.abs(u-v)>=.1)put(Math.min(u,v),Math.max(u,v))}})});
+ e.addEventListener("dblclick",()=>set("range",null));
+ hs.forEach((g,j)=>g.addEventListener("keydown",ev=>{const d={ArrowLeft:-1,ArrowRight:1}[ev.key];if(!d)return;ev.preventDefault();const r=[...q()],st=ev.shiftKey?.01:.1;r[j]=+clamp(r[j]+d*st,j?r[0]+.1:0,j?DUR:r[1]-.1).toFixed(3);put(...r)}));return e}
+function nTime(extra){const q=()=>p().range||[0,DUR],put=(a,b)=>{p().range=a<=0&&b>=DUR?null:[a,b]},full=()=>!p().range,b=h("button",{cls:"lnk",onclick:()=>set("range",null),title:"也可以双击波形"},"恢复全时段"),d=h("span",{style:"color:var(--sub);font-size:12px;white-space:nowrap;min-width:58px;text-align:center"});on(()=>{b.style.visibility=full()?"hidden":"visible";d.textContent=full()?"全时段":"↔ "+len().toFixed(2)+" s"});
+ return h("div",{cls:"grp",k:"range"},h("div",{cls:"gh"},"时间",extra||null,b),strip(),h("div",{style:"display:flex;gap:5px;align-items:center;margin-top:5px"},df(()=>q()[0],v=>put(v,q()[1]),{min:0,max:()=>q()[1]-.1,step:.05,dec:2,unit:"s",aria:"开始",dim:full}),d,df(()=>q()[1],v=>put(q()[0],v),{min:()=>q()[0]+.1,max:DUR,step:.05,dec:2,unit:"s",aria:"结束",dim:full})))}
+function nPre(){const cnt=h("small"),e=h("div",{cls:"seg",k:"pre",role:"group","aria-label":"预设",style:"margin-bottom:7px"});
+ const add=(n,get)=>{const b=h("button",{},n);b.addEventListener("click",()=>{const q=get();if(q)Object.assign(p(),q);else CUSTOM[sec]=snap();ghost=null;refresh()});for(const[ev,f]of[["pointerenter",()=>{ghost=get()}],["pointerleave",()=>{ghost=null}],["focus",()=>{if(b.matches(":focus-visible"))ghost=get()}],["blur",()=>{ghost=null}]])b.addEventListener(ev,()=>{f();refresh()});on(()=>{b.setAttribute("aria-pressed",!!matches(get()))});e.append(b);return b};
+ PRE[sec].forEach(([n,q])=>add(n,()=>q));const c=add("自定义",()=>CUSTOM[sec]);on(()=>{c.textContent=CUSTOM[sec]?"自定义":"＋存一份";c.title=CUSTOM[sec]?"点击加载":"把当前参数存成自定义预设"});
+ on(()=>{const n=ghost?Object.keys(ghost).filter(k=>ghost[k]!==p()[k]).length:0;cnt.textContent=ghost?(n?`点击将改 ${n} 项`:"与当前相同"):""});return[h("div",{cls:"gh"},"计算",cnt),e]}
+/* NFFT：在“时间更细”和“频率更细”之间拖 */
+function nRes(){const L=[512,1024,2048,4096,8192,16384],r=h("input",{type:"range",cls:"rng",min:0,max:5,step:1,"aria-label":"NFFT",oninput:()=>set("nfft",L[r.value])}),a=h("button",{cls:"chip",style:"flex:none;padding:0 9px",onclick:()=>set("nfft",p().nfft?0:p2(Math.min(16384,effN())))},"自动"),o=h("div",{cls:"read"});
+ on(()=>{let n;if(sec==="order"){const q=p();n=q.nfft||p2(q.spr/q.ores);o.textContent=`${n} 点 · Δ ${sig(q.spr/n)} 阶 · ${sig(n/q.spr)} 转`}else{n=effN();o.textContent=`${n} 点 · Δf ${sig(FS/n)} Hz · ${sig(n/FS)} s`}
+  r.value=clamp(Math.round(Math.log2(n/512)),0,5);r.style.opacity=p().nfft?1:.5;a.setAttribute("aria-pressed",!p().nfft)});r.title="左：时间更细　右：频率更细";return h("div",{k:"nfft"},row("nfft","NFFT",a,r),o)}
+const nWin=()=>row("window","窗函数",pick("window",WD));
+const swr=(k,l,tip)=>{const e=row(k,l,h("span",{style:"flex:1"}),sw(()=>p()[k],v=>set(k,v),l));e.title=tip||"";return e};
+function more(rows,isMod){let o=false;const b=h("div",{},...rows),t=h("button",{cls:"lnk",onclick:()=>{o=!o;refresh()}});on(()=>{b.hidden=!o;const n=isMod();t.textContent=(o?"收起":"更多")+(n&&!o?` · 已改 ${n} 项`:"")});return h("div",{k:"more"},b,t)}
+function nDisp(axes,ins=[]){const ed=h("span"),b=h("button",{cls:"badge",title:"A 跟随通道单位；改数值后变成 M 手动锁定，点一下恢复自动",onclick:()=>{p().ref=1e-6;p().refm=false;refresh()}});on(()=>{b.textContent=p().refm?"M":"A";b.classList.toggle("m",p().refm);ed.textContent=p().ref.toExponential(0).replace("+","")+" Nm"});
+ const f=h("button",{cls:"pk",style:"justify-content:center",onclick:()=>{const i=h("input",{value:p().ref,style:"width:100%;border:0;background:none;text-align:center","aria-label":"dB 参考"});let z=false;const fin=()=>{if(z)return;z=true;const v=parseFloat(i.value);if(v>0&&v!==p().ref){p().ref=v;p().refm=true}f.replaceChildren(ed);refresh()};i.addEventListener("blur",fin);i.addEventListener("keydown",e=>{e.stopPropagation();count("new",e);if(e.key==="Enter")i.blur()});f.replaceChildren(i);i.focus();i.select()}},ed);
+ const chips=axes.map(([a,l])=>{const c=h("button",{cls:"chip",title:"点一下切换自动 / 手动，手动从图上当前范围开始",onclick:()=>{p().ax[a]=p().ax[a]?null:[...auto[a]];refresh()}});on(()=>{c.textContent=l+(p().ax[a]?" 手动":" 自动");c.setAttribute("aria-pressed",!!p().ax[a])});return c});
+ const man=axes.map(([a,l,u])=>vis(h("div",{cls:"r",k:"axis"},h("label",{},l),h("div",{cls:"c"},...[0,1].map(j=>df(()=>(p().ax[a]||auto[a]||[0,1])[j],v=>{if(p().ax[a])p().ax[a][j]=v},{min:-1e6,max:1e6,step:.5,dec:null,unit:u(),aria:l+(j?"最大":"最小")})))),()=>!!p().ax[a]));
+ return h("div",{cls:"grp",style:"border:0"},h("div",{cls:"gh",k:"live"},"显示",h("small",{},"改了立即生效")),row("amp","幅值",segK("amp",[["lin","线性"],["db","dB"]])),vis(h("div",{cls:"r",k:"ref"},h("label",{},"dB 参考"),h("div",{cls:"c"},f,b)),()=>p().amp==="db"),h("div",{cls:"r",k:"axis"},h("label",{},"坐标"),h("div",{cls:"c",style:"gap:4px"},...chips)),...man,...ins)}
+const nSig=()=>h("div",{cls:"grp",k:"sig"},h("div",{cls:"gh"},"信号",h("small",{},"View 1 · 窗格 1")),h("div",{style:"display:flex;align-items:center;gap:7px"},h("span",{cls:"dot",style:"background:var(--c1)"}),"方向盘扭矩",h("span",{style:"margin-left:auto;color:var(--sub);font-size:12px"},"1000 Hz · Nm")));
+const ov=()=>row("ov","重叠率",dk("ov",{min:0,max:95,unit:"%",bar:true}));
+/* 滤波：直接在频响曲线上拖截止 */
+function fcurve(){const W=252,H=74,X=f=>Math.log(f)/Math.log(500)*W,F=x=>Math.exp(clamp(x,0,W)/W*Math.log(500)),nf=8192,[re,im]=seg1(wheel,4000,nf,win("hanning",nf),nf);let mx=0;const a=[];for(let c=0;c<W;c+=2){let v=0;for(let i=Math.max(1,F(c)*nf/FS|0);i<=Math.max(1,F(c+2)*nf/FS|0);i++)v=Math.max(v,Math.hypot(re[i],im[i]));a.push(v);mx=Math.max(mx,v)}
+ const sp="M0 74"+a.map((v,i)=>`L${i*2} ${(74-Math.max(0,1+Math.log10(v/mx+1e-9)/3.2)*52).toFixed(1)}`).join("")+"L252 74Z",cur=s("path",{fill:"none",stroke:"var(--c2)","stroke-width":2}),hs=["cut","lo","hi"].map(k=>{const g=s("g",{"data-h":k,style:"cursor:ew-resize"});g.append(s("rect",{x:-9,y:0,width:18,height:H,fill:"transparent"}),s("line",{y1:0,y2:H,stroke:"var(--acc)","stroke-width":1.5,"stroke-dasharray":"3 3"}),s("circle",{cy:22,r:5,fill:"var(--panel)",stroke:"var(--acc)","stroke-width":2}));return g});
+ const e=s("svg",{viewBox:`0 0 ${W} ${H}`,class:"fc"});e.append(s("path",{d:sp,fill:"var(--c1)","fill-opacity":.22}));for(const f of[10,100])e.append(s("line",{x1:X(f),x2:X(f),y1:0,y2:H,stroke:"var(--fedge)"}),s("text",{x:X(f)+3,y:H-4,"font-size":10,fill:"var(--sub)"},f+" Hz"));e.append(cur,...hs);const bd=()=>p().kind==="带通"||p().kind==="带阻";
+ on(()=>{let d="";for(let x=0;x<=W;x+=2)d+=(x?"L":"M")+x+" "+(68-gain(p(),F(x))*58).toFixed(1);cur.setAttribute("d",d);hs.forEach(g=>{const k=g.dataset.h;g.style.display=(k==="cut")===!bd()?"":"none";g.setAttribute("transform",`translate(${X(p()[k])})`)})});
+ e.addEventListener("pointerdown",ev=>{const bx=e.getBoundingClientRect(),T=v=>F((v.clientX-bx.left)*W/bx.width);let k=hs.find(g=>g.contains(ev.target))?.dataset.h;if(!k){k=bd()?(Math.abs(Math.log(T(ev)/p().lo))<Math.abs(Math.log(T(ev)/p().hi))?"lo":"hi"):"cut"}const mv=m=>{let v=T(m);v=+v.toPrecision(2);if(k==="lo")v=Math.min(v,p().hi*.95);if(k==="hi")v=Math.max(v,p().lo*1.05);p()[k]=clamp(+v.toPrecision(3),1,499);refresh()};mv(ev);drag(e,ev,mv)});return e}
+const FI={低通:"M1 3H9C13 3 12 12 19 12",高通:"M1 12C8 12 7 3 11 3H19",带通:"M1 12C6 12 5 3 8 3H12C15 3 14 12 19 12",带阻:"M1 3C6 3 5 12 8 12H12C15 12 14 3 19 3"};
+const NEW={
+ time(){const lab=h("input",{cls:"pk",placeholder:"轴标签，默认自动","aria-label":"轴标签",style:"display:block",onchange:()=>{p().xlab=lab.value;compute()}});lab.addEventListener("keydown",e=>{if(e.key==="Enter")lab.blur()});on(()=>{if(document.activeElement!==lab)lab.value=p().xlab});
+  const bd=()=>p().kind==="带通"||p().kind==="带阻",hz=k=>dk(k,{min:1,max:499,dec:null,unit:"Hz",log:true});
+  return[h("div",{cls:"grp",k:"xaxis"},h("div",{cls:"gh"},"横坐标"),row("xsrc","用",pick("xsrc",[{v:"time",t:"时间",d:"也可以把通道拖到图底横坐标带"},{v:"rpm",t:"电机转速",d:"eps-run-a · rpm"}],{put:v=>{p().xsrc=v;compute()}})),row("xlab","标签",lab)),nTime(),
+  h("div",{cls:"grp",k:"filter",style:"border:0"},h("div",{cls:"gh",style:"margin:0"},"滤波",h("span",{style:"flex:1"}),sw(()=>p().fon,v=>set("fon",v),"滤波")),vis(h("div",{style:"margin-top:6px"},segK("kind",Object.keys(FI).map(k=>[k,icon(FI[k]),k])),fcurve(),vis(row("cut","截止",hz("cut")),()=>!bd()),vis(row("lo","频段",hz("lo"),"–",hz("hi")),bd),row("ord","阶数",segK("ord",[2,4,6,8].map(n=>[n,String(n)]))),row("so","显示",...[["so","原始"],["sf","滤波后"]].map(([k,t])=>{const c=h("button",{cls:"chip",onclick:()=>set(k,!p()[k])},t);on(()=>c.setAttribute("aria-pressed",p()[k]));return c}))),()=>p().fon))]},
+ fft(){return[nSig(),nTime(),h("div",{cls:"grp"},...nPre(),row("avg","平均",segK("avg",[["单帧","单帧"],["线性平均","线性"],["峰值保持","峰值"]])),vis(ov(),()=>p().avg!=="单帧"||(ghost&&ghost.avg!=="单帧")),nRes(),nWin(),more([swr("aw","A 计权","相对加权频谱，不是绝对 dB SPL")],()=>+p().aw)),nDisp([["x","频率",()=>"Hz"],["y","幅值",()=>p().amp==="db"?"dB":"Nm"]])]},
+ fft_time(){return[nSig(),nTime(),h("div",{cls:"grp"},...nPre(),nRes(),ov(),nWin(),more([swr("aw","A 计权")],()=>+p().aw)),nDisp([["x","时间",()=>"s"],["y","频率",()=>"Hz"],["z","色阶",()=>p().amp==="db"?"dB":""]])]},
+ order(){return[nSig(),h("div",{cls:"grp",k:"rpm"},h("div",{cls:"gh"},"转速"),h("div",{cls:"r"},h("div",{cls:"c"},pick("src",[{v:"ch",t:"电机转速",d:"eps-run-a · rpm"},{v:"man",t:"固定转速",d:"没有转速通道时手动给一个值"}]),vis(h("div",{style:"width:84px;display:flex",title:"转速系数，例如减速比"},df(()=>p().k,v=>{p().k=v},{min:.01,max:100,step:.02,dec:2,unit:"×",aria:"转速系数"})),()=>p().src==="ch"),vis(h("div",{style:"width:110px;display:flex"},dk("man",{min:60,max:6000,step:10,unit:"rpm"})),()=>p().src==="man")))),nTime(),
+  h("div",{cls:"grp"},...nPre(),row("maxo","最大阶次",dk("maxo",{min:1,max:100})),row("ores","阶次分辨率",dk("ores",{min:.02,max:1,step:.01,dec:2})),row("tres","时间步长",dk("tres",{min:.01,max:1,step:.005,dec:3,unit:"s"})),nRes(),nWin(),more([swr("aw","A 计权"),row("spr","每转样本",dk("spr",{min:32,max:1024,step:8}))],()=>+p().aw+(p().spr!==256))),nDisp([["x","时间",()=>"s"],["y","阶次",()=>""],["z","色阶",()=>p().amp==="db"?"dB":""]])]},
+ frf(){const C=["方向盘扭矩","电机扭矩","电机转速"].map(t=>({v:t,t,d:"eps-run-a · "+(t==="电机转速"?"rpm":"Nm")})),d=c=>h("span",{cls:"dot",style:`background:${c}`}),o=h("div",{cls:"read"}),eye=h("button",{cls:"sq",title:"低于阈值的频段变淡","aria-label":"低相干区淡化",onclick:()=>set("fade",!p().fade)},icon("M1 7C5 1 15 1 19 7C15 13 5 13 1 7M10 5A2 2 0 1 0 10.1 5"));on(()=>{eye.setAttribute("aria-pressed",p().fade);const n=Math.round(p().seg*FS),t=len()*FS,k=n>t?0:Math.floor((t-n)/Math.max(1,Math.round(n*(1-p().ov/100))))+1;o.textContent=k?`Δf ${sig(FS/n)} Hz · 平均 ${k} 段`+(k<4?"，偏少":""):"段长超过所选时间";o.style.color=k<4?"var(--warn)":""});
+  return[h("div",{cls:"grp",k:"io"},h("div",{cls:"gh"},"信号",h("small",{},"View 1 · 窗格 1")),h("div",{style:"display:flex;gap:5px;align-items:center"},h("div",{style:"flex:1;min-width:0"},row("x","输入",pick("x",C,{pre:d("var(--c1)")})),row("y","输出",pick("y",C,{pre:d("var(--c2)")}))),h("div",{style:"display:grid;gap:4px"},h("button",{cls:"sq",title:"交换输入/输出","aria-label":"交换输入/输出",onclick:()=>{[p().x,p().y]=[p().y,p().x];refresh()}},icon("M6 13V1M3 4L6 1L9 4M14 1V13M11 10L14 13L17 10")),h("button",{cls:"sq",title:"多个输出…","aria-label":"多个输出"},"＋")))),nTime(h("button",{cls:"lnk",k:"tview",style:"margin-left:8px;font-weight:400"},"在时域查看 ↗")),
+  h("div",{cls:"grp"},...nPre(),row("seg","段长",dk("seg",{min:.1,max:10,dec:null,unit:"s",log:true})),o,ov(),nWin(),row("est","估计器",segK("est",[["H1","H1","输出噪声为主时用"],["H2","H2","输入噪声为主时用"]])),more([row("nmode","NFFT",segK("nmode",[["auto","自动"],["man","手动"]])),vis(row("nman","点数",pick("nman",[2048,4096,8192,16384].map(v=>({v,t:String(v)})))),()=>p().nmode==="man")],()=>+(p().nmode!=="auto"))),
+  h("div",{cls:"grp",style:"border:0"},h("div",{cls:"gh",k:"live"},"显示",h("small",{},"改了立即生效")),row("mag","幅值",segK("mag",[["db","dB"],["lin","线性"]])),row("fx","频率",segK("fx",[["log","对数"],["lin","线性"]])),row("ph","相位",segK("ph",[["展开","展开"],["wrap","±180°"]])),row("coh","相干阈值",dk("coh",{min:0,max:1,step:.01,dec:2,bar:true}),eye))]}};
+const VERB={time:"绘图",fft:"计算 FFT",fft_time:"计算时频图",order:"计算阶次图",frf:"计算频响"};
+let factsOpen=false;
+function foot(){const fx=h("div",{cls:"fx",k:"facts"}),t=h("span",{cls:"t"}),a=h("button",{cls:"lnk"}),l=h("div",{cls:"fl",k:"facts"},t,a),g=h("button",{cls:"go",k:"go",onclick:compute});
+ a.addEventListener("click",()=>{if(changed().length){for(const k in R[sec].ck)p()[k]=clone(R[sec].ck[k])}else factsOpen=!factsOpen;refresh()});
+ on(()=>{const c=changed(),b=blocked(),r=R[sec];l.classList.toggle("st",!!(b||c.length));t.textContent=b||(c.length?"已改 "+[...new Set((c.filter(k=>k in ck()&&k in r.ck).length?c.filter(k=>k in ck()&&k in r.ck):c).map(k=>NAME[k]||k))].join("、"):r.line);t.title=t.textContent;a.textContent=c.length?"撤回":factsOpen?"收起":"详情";a.title=c.length?"回到图上结果所用的参数":"";fx.hidden=!factsOpen||!!c.length;fx.replaceChildren(...r.facts.flatMap(f=>[h("span",{},f[0]),h("span",{},String(f[1]))]));g.classList.toggle("hot",!!c.length&&!b);g.textContent=VERB[sec];g.disabled=!!b});return[fx,l,g]}
+/* ============ 说明和任务 ============ */
+const T_="行为变化";
+const NOTES={
+ time:[["range","时间选区条","拖两端定起止，拖中间平移，空白处拖出新区间，双击恢复全时段。数值框照样能输入。"],["filter","滤波看着调","关闭时只留一行。打开后直接在曲线上拖截止频率，底下的浅色是信号频谱。"],["xaxis","横坐标","来源和通道合成一个下拉，拖放提示写进选项里。选完立即生效，不再单独点“应用”。",T_],["go","绘图固定在底部","不随内容滚动，并写明改了哪些项。"]],
+ fft:[["dead","去掉不起作用的“重叠”","这一项不参与计算。只隐藏，保存的值保留。"],["range","时间选区条","和下方预览图双向联动。预览图原有的拖动平移、Ctrl+滚轮选时规则不变。"],["nfft","NFFT 直接看结果","拖动时同步显示 Δf 和窗长，不用心算。"],["ov","用到才出现","重叠率只在平均模式出现，dB 参考只在 dB 下出现。"],["axis","坐标收成一行","平时只有“自动”，点一下变手动，从图上当前范围开始改。"],["pre","预设先看后点","悬停时在对应行显示将改成什么。空的自定义位直接写明“存一份”。"],["live","计算和显示分开","“显示”里的项立即生效，“计算”里的项要点按钮。"],["go","按钮固定在底部","改过参数才变成实色，并列出改了什么，可以一键撤回。",T_]],
+ fft_time:[["nfft","NFFT 直接看结果","往右频率更细，往左时间更细，Δf 和窗长跟着变。"],["ov","数值框可以拖","左右拖调整，单击输入，方向键微调，Shift 更精细。"],["range","时间选区条","图上拖动仍然只是平移，不会误改计算区间。"],["axis","坐标收成一行","色阶仍可在 colorbar 上直接拖。"],["facts","有效事实并进底部一行","平时一行，点“详情”展开全部。"]],
+ order:[["rpm","转速从 4 行并成 1 行","选通道时右边是系数，选固定转速时右边是 rpm。"],["more","少用项收进“更多”","A 计权和每转样本数。有改动时标出“已改 N 项”，不会藏着不说。"],["nfft","NFFT 直接看结果","显示阶次间隔和一窗覆盖几转。"],["go","按钮不再被推出屏幕","窗口高 900 时，现在要往下滚才看得到计算按钮。"]],
+ frf:[["coh","相干阈值线可以拖","直接在 γ² 图上拖橙线，右侧数值同步。眼睛图标控制低相干区淡化。"],["io","输入输出一眼看清","交换和多个输出改成两个图标按钮。原理示意图去掉。"],["seg","段长看平均段数","段长越长频率越细，平均段数越少。不足 4 段会提示。"],["align","异采样按需出现","只在输入输出采样率不同时才显示，本例相同所以没有。"],["tview","在时域查看","从整行按钮改成时间标题旁的链接。"]]};
+const TASK={time:["打开低通滤波，截止调到 20 Hz 左右，再绘图",()=>p().fon&&p().kind==="低通"&&Math.abs(p().cut-20)<=2&&!changed().length],
+ fft:["只分析 4 – 8 秒，改成线性平均，再计算",()=>p().range&&Math.abs(p().range[0]-4)<.16&&Math.abs(p().range[1]-8)<.16&&p().avg==="线性平均"&&!changed().length],
+ fft_time:["把频率分辨率提高一档（8192 点），重叠率改到 90% 左右，再计算",()=>p().nfft===8192&&Math.abs(p().ov-90)<=2&&!changed().length],
+ order:["改成固定转速 1200 rpm，再计算",()=>p().src==="man"&&Math.abs(p().man-1200)<=10&&!changed().length],
+ frf:["把相干阈值调到 0.95 左右",()=>Math.abs(p().coh-.95)<=.015]};
+const cnt={old:[0,0],new:[0,0]};
+function count(w,e){if(e.type==="pointerdown")cnt[w][0]++;else if(e.key&&(e.key.length===1||["Enter","Backspace"].includes(e.key)||e.key.startsWith("Arrow")))cnt[w][1]++;tally()}
+const tally=()=>{for(const[i,w]of[["cntO","old"],["cntN","new"]])$(i).textContent=`点按 ${cnt[w][0]} · 键入 ${cnt[w][1]}`};
+$("inO").addEventListener("pointerdown",e=>count("old",e),true);$("inO").addEventListener("keydown",e=>count("old",e),true);
+$("inN").addEventListener("pointerdown",e=>count("new",e),true);$("inN").addEventListener("keydown",e=>{if(e.target.tagName!=="INPUT"||e.target.type==="range"||e.target.classList.contains("pk"))count("new",e)},true);
+CV.addEventListener("pointerdown",e=>{if(hot?.kind==="coh")count("new",e)},true);
+/* ============ 装配 ============ */
+function metric(insp,body,out){const sc=insp.querySelector(".scroll"),hh=body.offsetHeight,v=sc.clientHeight,go=insp.querySelector(".go"),g=go.getBoundingClientRect(),b=insp.getBoundingClientRect(),seen=g.top>=b.top-1&&g.bottom<=b.bottom+1;
+ const f=insp.querySelector(".fold");let more="";if(f&&f.hidden){f.hidden=false;more=`（参数展开后 ${body.offsetHeight}）`;f.hidden=true}
+ out.replaceChildren(`内容高 ${hh}${more} / 可视 ${v}`,h("span",{cls:hh>v?"bad":""},hh>v?`，要滚动`:""),h("br"),h("span",{cls:seen?"":"bad"},`${VERB[sec]}按钮${seen?"可见":"要滚动才看到"}`))}
+let raf=0;function refresh(){if(raf)return;raf=requestAnimationFrame(()=>{raf=0;draw();for(const f of syncs)f();metric($("inO"),$("bO"),$("metO"));metric($("inN"),$("bN"),$("metN"));$("ok").hidden=!TASK[sec][1]()})}
+function build(){closePop();syncs=[];ghost=null;document.body.dataset.sec=sec;$("bO").replaceChildren(...OLD[sec]());$("bN").replaceChildren(...NEW[sec]());$("ft").replaceChildren(...foot());
+ for(const b of $("tabs").children)b.setAttribute("aria-pressed",b.dataset.s===sec);
+ $("task").textContent=TASK[sec][0];$("notes").replaceChildren(...NOTES[sec].map(([k,t,d,f])=>{const m=v=>{for(const e of document.querySelectorAll(`.insp [data-k="${k}"]`)){e.classList.toggle("hl",v);if(v)e.scrollIntoView({block:"nearest"})}};return h("button",{onpointerenter:()=>m(1),onpointerleave:()=>m(0),onfocus:()=>m(1),onblur:()=>m(0)},h("b",{},t,f?h("em",{},f):null),h("span",{},d))}));
+ if(!R[sec])compute();document.querySelectorAll(".scroll").forEach(e=>e.scrollTop=0);refresh()}
+for(const[k,t]of[["time","时域"],["fft","频谱"],["fft_time","时频"],["order","阶次"],["frf","频响"]])$("tabs").append(h("button",{"data-s":k,onclick:()=>go(k)},t));
+function go(k){sec=k;history.replaceState(null,"","#"+k);reset()}
+function reset(){P[sec]=clone(DEF[sec]);delete R[sec];view=[0,DUR];cnt.old=[0,0];cnt.new=[0,0];tally();build()}
+$("again").onclick=reset;
+const size=()=>{for(const i of["inO","inN"])$(i).style.height=+$("vh").value+6+"px";refresh()};$("vh").onchange=size;
+$("theme").onclick=()=>{const d=document.documentElement.dataset.theme==="dark";document.documentElement.dataset.theme=d?"":"dark";$("theme").textContent=d?"夜曲":"浮光";refresh()};
+addEventListener("resize",refresh);document.querySelectorAll(".scroll").forEach(e=>e.addEventListener("scroll",refresh));
+const start=location.hash.slice(1);sec=start in DEF?start:"fft";reset();size();
+</script>
+</body>
+</html>

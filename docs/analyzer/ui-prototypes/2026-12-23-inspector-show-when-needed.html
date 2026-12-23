@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<title>TraceLab · 参数栏按需显示说明</title>
+<style>
+:root{--bg:#f3f5f8;--panel:#fff;--ink:#111827;--sub:#5b6a80;--edge:#dbe2eb;--line:#e6ebf2;--field:#f1f4f8;--acc:#406988;--wash:#e8eef2;--warn:#a34a08;--warnbg:#fff4e0;
+font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+:root[data-theme=dark]{--bg:#26272a;--panel:#2d2e32;--ink:#edebe7;--sub:#aaa9a5;--edge:#44464b;--line:#3b3d41;--field:#383a3e;--acc:#9ab2c6;--wash:#36414a;--warn:#d3ab66;--warnbg:#3a352b;color-scheme:dark}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}
+main{max-width:980px;margin:auto;padding:28px 20px 56px}
+h1{font-size:22px;margin:0 0 6px}h2{font-size:17px;margin:38px 0 4px}p{margin:0 0 14px;color:var(--sub);max-width:46em}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.head{display:flex;justify-content:space-between;align-items:start;gap:16px}.head button{border:1px solid var(--edge);border-radius:6px;padding:3px 11px;white-space:nowrap}
+.rule{font-size:16px;color:var(--ink);margin:0}
+.live{display:grid;grid-template-columns:1fr 290px 290px;gap:18px;align-items:start}
+.sc{display:grid;gap:4px}.sc button{text-align:left;padding:7px 11px;border-radius:7px}.sc button:hover{background:var(--line)}.sc button[aria-pressed=true]{background:var(--wash);color:var(--acc);font-weight:600}
+.sc p{margin:8px 11px 0;font-size:13px;min-height:4.8em}
+.cap{display:flex;justify-content:space-between;margin-bottom:5px}.cap span{color:var(--sub);font-size:13px}
+.pn{background:var(--panel);border:1px solid var(--edge);border-radius:9px;padding:9px 11px;font-size:13px;line-height:1.4}
+.g{font-weight:600;margin:9px 0 5px;display:flex;justify-content:space-between}.g:first-child{margin-top:0}.g small{font-weight:400;color:var(--sub);font-size:12px}
+.r{display:flex;align-items:center;gap:5px;min-height:29px;border-radius:5px}.r>b{flex:0 0 66px;font-weight:400;color:var(--sub);white-space:nowrap}
+.f{flex:1;min-width:0;height:25px;background:var(--field);border-radius:6px;display:flex;align-items:center;justify-content:center;white-space:nowrap}
+.off{opacity:.42}.seg{flex:1;display:flex;background:var(--field);border-radius:6px;padding:2px}.seg button,.seg span{flex:1;text-align:center;border-radius:5px;height:22px;line-height:22px}.seg .on{background:var(--panel);color:var(--acc);font-weight:600;box-shadow:0 0 0 1px var(--acc)}
+.tag{flex:none;min-width:21px;height:21px;padding:0 6px;border-radius:11px;background:var(--wash);color:var(--acc);font-size:12px;font-weight:600;display:inline-grid;place-items:center}
+.rd{margin:0 0 3px 71px;font-size:12px;color:var(--sub)}.lnk{color:var(--acc);font-size:12px}
+.new{animation:n 1.6s ease-out}@keyframes n{from{background:var(--warnbg);box-shadow:0 0 0 3px var(--warnbg)}}@media(prefers-reduced-motion:reduce){.new{animation:none}}
+.st{font-size:12px;color:var(--sub);margin:10px 0 5px}.st.w{color:var(--warn)}.go{height:31px;border-radius:7px;background:var(--wash);color:var(--acc);display:grid;place-items:center;font-weight:600}.go.w{background:var(--acc);color:var(--panel)}
+.tb{background:var(--panel);border:1px solid var(--edge);border-radius:9px;overflow:hidden}
+.t{display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:16px;padding:11px 14px;border-top:1px solid var(--line);align-items:center;font-size:13px}.t:first-child{border:0}.t.h{color:var(--sub);padding-block:7px}
+.t strong{font-weight:600;font-size:14px;display:block}.t em{font-style:normal;color:var(--sub)}.none{color:var(--sub)}
+.two{grid-template-columns:1fr 2fr}
+@media(max-width:900px){.live{grid-template-columns:1fr 1fr}.sc{grid-column:1/-1}}
+@media(max-width:620px){.live{grid-template-columns:minmax(0,1fr)}.t,.two{grid-template-columns:1fr;gap:6px}.t.h{display:none}.t [data-l]::before{content:attr(data-l);display:block;color:var(--sub);font-size:12px}}
+</style></head><body><main>
+<div class="head"><div><h1>参数栏：用到才显示</h1><p class="rule">现在改它有用，或者不显示会让人看错图，才留在面板上。</p></div><button id="th">夜曲</button></div>
+
+<h2>以频谱页为例</h2><p>点左边的情况，或直接点“按需显示”里的选项。新出现的行会短暂变色。</p>
+<div class="live"><div class="sc" id="sc"></div>
+<div><div class="cap"><b>现在</b><span id="nO"></span></div><div class="pn" id="O"></div></div>
+<div><div class="cap"><b>按需显示</b><span id="nN"></span></div><div class="pn" id="N"></div></div></div>
+
+<h2>满足条件才出现</h2><p>条件行紧跟在控制它的选项下面，隐藏时设置值保留。</p><div class="tb" id="A"></div>
+<h2>合并或收起</h2><p>信息还在，平时少占一行。最后两项省得不多，还会多一次点击，建议先不做。</p><div class="tb" id="B"></div>
+<h2>直接去掉</h2><div class="tb" id="D"></div>
+<h2>一直显示</h2><p>这些隐藏后容易误读结果，或者找不到。</p><div class="tb" id="K"></div>
+</main><script>
+"use strict";
+const $=i=>document.getElementById(i),f=(t,c="")=>`<span class="f ${c}">${t}</span>`,seg=(o,on,k)=>`<span class="seg">${o.map(x=>k?`<button data-k="${k}" data-v="${x}" class="${x===on?"on":""}" aria-pressed="${x===on}">${x}</button>`:`<span class="${x===on?"on":""}">${x}</span>`).join("")}</span>`,
+r=(l,c,id="")=>`<div class="r" data-id="${id||l}"><b>${l}</b>${c}</div>`,g=(t,s="")=>`<div class="g">${t}<small>${s}</small></div>`;
+const D0={avg:"单帧",amp:"线性",ax:"自动",aw:false,dirty:false,split:false,ref:false};let S={...D0};
+const CASE=[["默认",{},"单帧、线性、坐标自动。用不到的行都不占位置。"],["改用线性平均",{avg:"线性",dirty:true},"多帧平均才有重叠，所以重叠率出现；参数改了还没计算，NFFT 读数和提醒也出现。"],["幅值换成 dB",{amp:"dB"},"dB 参考用默认值时，只在幅值行留一个 A。点 A 可以展开修改。"],["dB 参考手动改过",{amp:"dB",ref:true},"非默认值会改变读数，所以完整显示，并标 M。"],["坐标改成手动",{ax:"手动"},"展开各轴的最小、最大值，从图上当前范围开始改。"],["开了 A 计权",{aw:true},"收在“更多”里，但会标出已改 1 项，避免误读图。"],["分屏",{split:true},"有两个窗格时，才需要说明正在改哪一个。"]];
+let seen=null;
+function live(){const s=S,db=s.amp==="dB",a=s.avg!=="单帧",n=a?4096:20000,rd=`${n} 点 · Δf ${a?"0.244":"0.05"} Hz · ${a?"4.1":"20"} s`;
+$("O").innerHTML=g("分析信号 + 时间",s.split?"View 1 · 窗格 2":"View 1 · 窗格 1")+r("Fs",f("1000.0 Hz"))+r("分析时间",seg(["全时段","指定范围"],"全时段"))+r("开始 / 结束",f("0 s","off")+f("20 s","off"))+g("谱参数")+r("窗函数",f("hanning"))+r("NFFT",f("自动"))+r("重叠",f("50 %"))+r("平均模式",f({单帧:"单帧",线性:"线性平均",峰值:"峰值保持"}[s.avg]))+r("重叠率",f("50 %",a?"":"off"))+r("频率加权",seg(["None","A"],s.aw?"A":"None"))+g("坐标轴设置")+r("dB 参考",f(s.ref?"2e-5":"1e-6")+`<span class="tag">${s.ref?"M":"A"}</span>`)+r("",`<span class="f" style="background:none;color:var(--sub);font-size:12px">自动　　最小　　最大</span>`)+["频率 (X)","幅值 (Y)"].map((t,i)=>r(t,s.ax==="手动"?f(0)+f(i?2:500):f("☑ 自动"))).join("")+r("幅值单位",seg(["Linear","dB"],db?"dB":"Linear"))+`<div class="go" style="margin-top:9px">计算 FFT</div>`;
+$("N").innerHTML=g("信号",s.split?`<span data-id="pane">窗格 2</span>`:"")+r("方向盘扭矩",`<span style="margin-left:auto;color:var(--sub);font-size:12px">1000 Hz · Nm</span>`)+g("时间")+r("全时段",f("0.00 s")+f("20.00 s"))+g("计算")+r("平均",seg(["单帧","线性","峰值"],s.avg,"avg"))+(a?r("重叠率",f("50 %")):"")+r("NFFT",f("自动"))+(s.dirty?`<div class="rd" data-id="rd">${rd}</div>`:"")+r("窗函数",f("hanning"))+`<button class="lnk" data-k="aw" data-id="aw${s.aw}">更多${s.aw?" · 已改 1 项（A 计权）":""}</button>`+g("显示","改了立即生效")+r("幅值",seg(["线性","dB"],s.amp,"amp")+(db&&!s.ref?`<button class="tag" data-k="ref" data-id="A" title="dB 参考 1e-6，点开修改" aria-label="展开 dB 参考">A</button>`:""))+(db&&s.ref?r("dB 参考",f("2e-5 Nm")+`<button class="tag" data-k="ref" title="恢复自动" aria-label="恢复自动">M</button>`):"")+r("坐标",seg(["自动","手动"],s.ax,"ax"))+(s.ax==="手动"?r("频率",f("0 Hz")+f("500 Hz"))+r("幅值轴",f("0 Nm")+f("2 Nm")):"")+`<div class="st ${s.dirty?"w":""}">${s.dirty?"已改 平均，图上是上次结果":`Δf ${a?"0.244":"0.05"} Hz · 窗 ${a?"4.1":"20"} s · ${a?8:1} 帧`}</div><button class="go ${s.dirty?"w":""}" data-k="go" style="width:100%">计算 FFT</button>`;
+const ids=new Set([...$("N").querySelectorAll("[data-id]")].map(e=>e.dataset.id));if(seen)for(const e of $("N").querySelectorAll("[data-id]"))if(!seen.has(e.dataset.id))e.classList.add("new");seen=ids;
+for(const[k,b]of[["nO","O"],["nN","N"]])$(k).textContent=$(b).querySelectorAll(".r,.rd,.lnk").length+" 行";
+const key=JSON.stringify(s);let d="你自己改的组合。";[...$("sc").querySelectorAll("button")].forEach((b,i)=>{const on=JSON.stringify({...D0,...CASE[i][1]})===key;b.setAttribute("aria-pressed",on);if(on)d=CASE[i][2]});$("why").textContent=d}
+$("sc").innerHTML=CASE.map((c,i)=>`<button data-i="${i}">${c[0]}</button>`).join("")+`<p id="why" aria-live="polite"></p>`;
+$("sc").onclick=e=>{const i=e.target.dataset.i;if(i!=null){S={...D0,...CASE[i][1]};live()}};
+$("N").onclick=e=>{const b=e.target.closest("[data-k]");if(!b)return;const k=b.dataset.k,v=b.dataset.v;if(k==="go")S.dirty=false;else if(k==="aw"||k==="ref")S[k]=!S[k];else{if(k==="avg"&&S.avg!==v)S.dirty=true;S[k]=v}live();$("N").querySelector(`[data-k="${k}"]${v?`[data-v="${v}"]`:""}`)?.focus({preventScroll:true})};
+const no=`<span class="none">不显示</span>`,row=(n,w,a,b)=>`<div class="t"><div><strong>${n}</strong><em>${w}</em></div><div data-l="平时">${a}</div><div data-l="需要时">${b}</div></div>`,hd=(b="需要时")=>`<div class="t h"><span></span><span>平时</span><span>${b}</span></div>`;
+$("A").innerHTML=hd()+row("重叠率","频谱：平均方式不是单帧",r("平均",seg(["单帧","线性","峰值"],"单帧")),r("平均",seg(["单帧","线性","峰值"],"线性"))+r("重叠率",f("50 %")))+row("滤波参数","时域：滤波打开",r("滤波",f("关")),r("滤波",f("开"))+r("截止",f("100 Hz"))+r("阶数",f("4")))+row("转速","阶次：通道和固定转速二选一",r("电机转速",f("系数 1.00 ×")),r("固定转速",f("1000 rpm")))+row("坐标范围","频谱、时频、阶次：改成手动",r("坐标",f("自动")),r("坐标",f("手动"))+r("频率",f("0 Hz")+f("500 Hz")))+row("NFFT 点数","频响：选了手动",r("NFFT",seg(["自动","手动"],"自动")),r("NFFT",seg(["自动","手动"],"手动"))+r("点数",f("2048")))+row("对齐后计算","频响：输入输出采样率不同，或已启用",no,r("采样率不同",f("☐ 对齐后计算")));
+$("B").innerHTML=hd()+row("dB 参考","幅值选 dB 时才有；默认值并到幅值行",r("幅值",f("dB")+`<span class="tag">A</span>`),r("幅值",f("dB"))+r("dB 参考",f("2e-5 Nm")+`<span class="tag">M</span>`))+row("NFFT 读数","拖动时，或改了还没计算",r("NFFT",f("自动")),r("NFFT",f("4096"))+`<div class="rd">Δf 0.244 Hz · 4.1 s</div>`)+row("View 和窗格编号","分屏后",no,r("信号",`<span style="margin-left:auto;color:var(--sub)">窗格 2</span>`))+row("横坐标标签","时域：改过，或点了改名",r("横坐标",f("时间")),r("横坐标",f("时间"))+r("标签",f("台架时间 (s)")))+row("估计器","频响：不是默认的 H1。建议先不做",`<span class="lnk">更多</span>`,`<span class="lnk">更多 · 已改 1 项（H2）</span>`)+row("存成自定义预设","参数和现有预设都不同。建议先不做",no,f("＋存一份"));
+const two=a=>a.map(([x,y])=>`<div class="t two"><strong>${x}</strong><em>${y}</em></div>`).join("");
+$("D").innerHTML=two([["频谱的“重叠”","不参与计算，真正生效的是“重叠率”。已保存的值保留。"],["频响的原理示意图","输入、输出两行已经说明了。"],["“可以计算”","正常时不用说，不能计算时才写原因。"],["横坐标拖放提示","移进横坐标下拉的选项说明里。"],["“自动 / 最小 / 最大”表头","坐标全自动时没有对应内容。"]]);
+$("K").innerHTML=two([["分析时间、窗函数、NFFT","常用，而且直接影响结果。"],["计算按钮","固定在底部，上面的行增减时它不动。"],["改过的非默认项","可以收起，但要写明改了什么。"],["“图上是上次结果”","出现时要醒目，否则会拿旧图当新图看。"],["不能计算的原因","直接写在按钮上方。"]]);
+$("th").onclick=()=>{const d=document.documentElement,k=d.dataset.theme==="dark";d.dataset.theme=k?"":"dark";$("th").textContent=k?"夜曲":"浮光"};
+live();
+</script></body></html>
