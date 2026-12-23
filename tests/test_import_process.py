@@ -1943,6 +1943,54 @@ def test_failed_can_prewarm_is_logged_and_the_waiting_decode_runs_cold(tmp_path,
     assert all(proc.poll() is not None and not path.parent.exists() for path, proc in launches)
 
 
+@pytest.mark.parametrize("ending", ["expired", "failed"])
+def test_claim_does_not_wait_for_an_idle_child_that_is_being_reaped(tmp_path, monkeypatch, ending):
+    """Only a child still preparing is worth waiting for; a finished one cannot become ready."""
+    from contextlib import ExitStack
+    import threading
+    from mf4_analyzer.io import import_process as process
+
+    reaping, release = threading.Event(), threading.Event()
+    reap = process._reap_worker
+
+    def held_reap(*args):
+        reaping.set()
+        assert release.wait(60)
+        reap(*args)
+
+    monkeypatch.setattr(process, "_reap_worker", held_reap)
+    if ending == "failed":
+        monkeypatch.setattr(process, "_worker_command",
+                            lambda request: [sys.executable, "-c", "raise SystemExit(1)"])
+    prewarm = process.MdfImportPrewarm(claim_wait_seconds=60)
+    if ending == "expired":
+        class _ExpiredWake(threading.Event):
+            """The 30 s idle wait ends at once; the 25 ms polls keep their pace."""
+
+            def wait(self, timeout=None):
+                return self.is_set() if timeout == 30 else super().wait(timeout)
+
+        prewarm._wake = _ExpiredWake()
+    claimed = []
+
+    def claim():
+        with ExitStack() as resources, ExitStack() as reaper:
+            claimed.append(prewarm.claim("load_csv", process._runtime_identity(),
+                                         resources, reaper, 0))
+
+    waiting = threading.Thread(target=claim, daemon=True)
+    try:
+        prewarm.start(preload_mdf=False)
+        assert reaping.wait(30)
+        waiting.start()
+        waiting.join(timeout=5)
+        assert claimed == [None], "the claim waits for a child that is already on its way out"
+    finally:
+        release.set()
+        _close(prewarm)
+        waiting.join(timeout=10)
+
+
 def test_cancel_while_waiting_for_a_preparing_child_returns_promptly(tmp_path, monkeypatch):
     from mf4_analyzer.io import import_process as process
 

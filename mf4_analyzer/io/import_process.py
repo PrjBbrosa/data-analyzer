@@ -54,12 +54,15 @@ CAN_LOG_METHODS = frozenset({
     "scan_can_log", "probe_can_summary", "load_can_log", "read_dbc_digests",
     "load_blf", "load_blf_dataframe", "probe_blf_dbc",
 })
-# How long a CAN decode waits for the CAN child the coordinator armed when the
-# scan started (follow-up plan T7). That child preloads only what the decode
-# child imports anyway, so waiting for it is never slower than a cold spawn
-# (about 1.5 s on the reference Windows machine) unless it stalls; past this
-# bound the decode drops it and starts cold.
-CAN_DECODE_CLAIM_WAIT_SECONDS = 5.0
+# How long an import waits for an idle child that is still preparing: the
+# window's ordinary reader, and the CAN child armed when a scan starts
+# (follow-up plan T7). A child preloading what the request needs is always
+# ahead of a new one; the ordinary reader may also be preloading a library the
+# request does not need, which can cost a little when the open comes right
+# after preparation starts. Past this bound the import drops the child and
+# starts cold. Dropping it at once instead meant slow machines hardly ever
+# used a prepared reader (2026-12-23 instant open plan T1).
+IDLE_READER_CLAIM_WAIT_SECONDS = 5.0
 
 
 class ImportProcessError(RuntimeError):
@@ -543,7 +546,9 @@ class MdfImportPrewarm:
     ``preload_mdf`` warms asammdf for MF4 opens; ``preload_can`` instead warms
     the CAN log readers and cantools for the decode child (follow-up plan T7).
     ``claim_wait_seconds`` lets a claim wait for a child that is still
-    preparing and will accept the method; 0 (the MF4 slot) drops it at once.
+    preparing and will accept the method; the default 0 drops it at once. Both
+    window slots pass ``IDLE_READER_CLAIM_WAIT_SECONDS``. The wait blocks the
+    calling thread, so only the import worker thread may claim.
     """
 
     def __init__(self, *, claim_wait_seconds=0.0):
@@ -554,7 +559,8 @@ class MdfImportPrewarm:
         self._ready = None
         self._closed = False
         self._claim_wait = float(claim_wait_seconds)
-        # Methods the child being prepared will accept; empty when none is.
+        # Methods the child being prepared will accept; empty when none is, and
+        # from the moment a child that can no longer become ready is reaped.
         self._preparing = frozenset()
 
     @property
@@ -634,10 +640,13 @@ class MdfImportPrewarm:
         except (OSError, ImportProcessError, subprocess.SubprocessError):
             logger.warning("Import prewarm failed (preload_can=%s)", preload_can, exc_info=True)
         finally:
-            # A claim waiting for this child stops waiting and starts cold.
-            with self._lock:
-                self._preparing = frozenset()
-                self._changed.notify_all()
+            self._end_preparing()
+
+    def _end_preparing(self):
+        """A claim waiting for this child stops waiting and starts cold."""
+        with self._lock:
+            self._preparing = frozenset()
+            self._changed.notify_all()
 
     def _prepare_worker(self, preload_mdf, preload_can, preload_family):
         with ExitStack() as owner, ExitStack() as worker:
@@ -659,6 +668,9 @@ class MdfImportPrewarm:
                 _reap_worker(proc, root, 0, None)
                 raise
             worker.callback(_reap_worker, proc, root, ImportLimits().cancel_grace_seconds, job)
+            # Runs before the reap above, which can take seconds: a child that
+            # expired, failed or stalled is no longer worth waiting for.
+            worker.callback(self._end_preparing)
             ready_path = root / "ready.json"
             # ready.json is published with os.replace too, so the same brief
             # access-denied race applies; a persistent one still raises and

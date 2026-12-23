@@ -1,5 +1,7 @@
 """GUI import tasks keep the event loop live and retire before window teardown."""
+from functools import partial
 from pathlib import Path
+import sys
 from threading import Event
 from time import monotonic
 
@@ -1881,7 +1883,6 @@ def test_interactive_head_hdf_attempt_is_bound_to_one_file_and_snapshot(
 ])
 def test_interactive_mf4_memory_attempt_is_single_and_mode_bound(qtbot, monkeypatch, tmp_path, outcome):
     from mf4_analyzer.io import import_limits as limits, import_process as process
-    import sys
 
     source = tmp_path / "source.mf4"
     source.write_bytes(b"original")
@@ -1959,7 +1960,6 @@ def test_uncalibrated_format_gets_advice_that_matches_its_buttons(
     qtbot, monkeypatch, tmp_path, over_cap,
 ):
     from mf4_analyzer.io import import_limits as limits, import_process as process
-    import sys
 
     path = _csv_file(tmp_path / "big.csv")
     monkeypatch.delitem(limits._IMPORT_MEMORY_CALIBRATIONS,
@@ -2177,7 +2177,7 @@ def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _clos
     prewarm.close()  # the generic idle reader stays out of this open
     imports._prewarm_timer.stop()
     decode = imports._can_decode_prewarm = process.MdfImportPrewarm(
-        claim_wait_seconds=process.CAN_DECODE_CLAIM_WAIT_SECONDS)
+        claim_wait_seconds=process.IDLE_READER_CLAIM_WAIT_SECONDS)
     _close_prewarm(decode)
     names = []
     observed = process._launch_worker
@@ -2202,6 +2202,128 @@ def test_real_can_open_decodes_in_the_warmed_can_child(qtbot, monkeypatch, _clos
     # launches in all: the decode ran in the warmed child, not a third one.
     assert sorted(names) == ["request.json", "warmup.json"]
     assert all(proc.poll() is not None and not root.exists() for root, proc in launches)
+
+
+def _claim_during_preparation(qtbot, monkeypatch, own, *, stalled=False):
+    """Window with the product's own idle readers; a claim always lands mid-preparation.
+
+    The warm-up child is not launched until a claim has been entered, so no
+    test depends on how fast this machine prepares one. ``stalled`` launches a
+    child that never becomes ready. Returns the launched request names too.
+    """
+    from mf4_analyzer.io import import_process as process
+
+    # Keep the shipped wiring but not its ceiling: a loaded machine may need
+    # more than 5 s, and that must not turn these into timing tests.
+    monkeypatch.setattr(process, "IDLE_READER_CLAIM_WAIT_SECONDS", 60.0)
+    window, _unused, launches, errors = _real_idle_reader_window(qtbot, monkeypatch)
+    imports = window._imports
+    imports._prewarm_timer.stop()
+    imports._install_idle_readers()
+    for reader in imports._idle_readers():
+        own(reader)
+    names, claims, claimed = [], [], Event()
+    launch, command, claim = process._launch_worker, process._worker_command, imports._prewarm.claim
+
+    def launch_after_claim(request, diagnostics):
+        if Path(request).name == "warmup.json":
+            assert claimed.wait(30)
+        names.append(Path(request).name)
+        return launch(request, diagnostics)
+
+    def worker_command(request):
+        if stalled and Path(request).name == "warmup.json":
+            return [sys.executable, "-c", "import time; time.sleep(120)"]
+        return command(request)
+
+    def observed_claim(*args, **kwargs):
+        claims.append(QThread.currentThread())
+        claimed.set()
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(process, "_launch_worker", launch_after_claim)
+    monkeypatch.setattr(process, "_worker_command", worker_command)
+    monkeypatch.setattr(imports._prewarm, "claim", observed_claim)
+    imports.prepare_open()
+    assert imports._prewarm.running
+    # The queue drain would prepare the next reader; count only this open.
+    monkeypatch.setattr(imports, "_start_prewarm", lambda: None)
+    return window, launches, errors, names, claims
+
+
+@pytest.mark.parametrize("method", ["load_mf4", "load_csv"])
+def test_open_during_preparation_is_parsed_by_the_preparing_reader(
+    qtbot, monkeypatch, _close_prewarm, tmp_path, method,
+):
+    """2026-12-23 plan T1: a quick drop waits for the reader instead of discarding it."""
+    from tests._helpers.mf4_factory import write_single_channel_mf4
+
+    if method == "load_mf4":
+        path = write_single_channel_mf4(tmp_path / "quick.mf4")
+    else:
+        path = tmp_path / "quick.csv"
+        path.write_text("Time,sig\n0,1\n.01,2\n.02,3\n.03,4\n")
+    window, launches, errors, names, claims = _claim_during_preparation(
+        qtbot, monkeypatch, _close_prewarm)
+    imports = window._imports
+    methods = []
+    broker = imports.broker
+
+    def record_method(called, *args, **kwargs):
+        methods.append(called)
+        return broker(called, *args, **kwargs)
+
+    monkeypatch.setattr(imports, "broker", record_method)
+
+    window._load_one(str(path))
+    qtbot.waitUntil(lambda: not imports.busy, timeout=60000)
+    qtbot.waitUntil(lambda: not imports._prewarm.running, timeout=10000)
+
+    assert not errors
+    assert methods == [method]
+    fd = next(iter(window.files.values()))
+    assert fd.data["sig"].tolist() == [1, 2, 3, 4]
+    assert names == ["warmup.json"], "the preparing reader was dropped for a cold child"
+    _assert_reaped(launches[0])
+    # The wait belongs to the import worker thread, never to the GUI thread.
+    assert len(claims) == 1 and claims[0] is not window.thread()
+
+
+@pytest.mark.parametrize("action", ["cancel", "invalidate_session", "hide", "shutdown"])
+def test_waiting_for_a_preparing_reader_ends_at_once_when_it_is_released(
+    qtbot, monkeypatch, _close_prewarm, tmp_path, action,
+):
+    path = tmp_path / "quick.csv"
+    path.write_text("Time,sig\n0,1\n.1,2\n.2,3\n")
+    window, launches, errors, names, claims = _claim_during_preparation(
+        qtbot, monkeypatch, _close_prewarm, stalled=True)
+    imports = window._imports
+    window._load_one(str(path))
+    qtbot.waitUntil(lambda: len(launches) == 1, timeout=10000)
+    ticks = []
+    timer = QTimer()
+    timer.timeout.connect(partial(ticks.append, 1))
+    timer.start(10)
+    qtbot.waitUntil(lambda: len(ticks) >= 5, timeout=5000)
+    assert imports.busy and names == ["warmup.json"], "the open is still waiting"
+
+    if action == "hide":
+        window.hide()
+    else:
+        getattr(imports, action)()
+    # Far below the 60 s ceiling set above; a stalled child costs the 2 s grace.
+    qtbot.waitUntil(lambda: not imports.busy, timeout=20000)
+    qtbot.waitUntil(lambda: not imports._prewarm.running, timeout=20000)
+
+    assert not errors
+    if action == "hide":
+        # Only the idle child is released; the file the user dropped still opens.
+        assert names == ["warmup.json", "request.json"]
+        assert len(window.files) == 1
+    else:
+        assert not window.files
+    for launched in launches:
+        _assert_reaped(launched)
 
 
 def test_recent_ordinary_format_selects_the_next_prewarm_family(qtbot, tmp_path):

@@ -265,11 +265,14 @@ class ImportCoordinator(QObject):
 
     def _install_idle_readers(self):
         """Create both idle-reader slots; ``enable_prewarm`` decides whether to."""
-        from ...io.import_process import CAN_DECODE_CLAIM_WAIT_SECONDS, MdfImportPrewarm
+        from ...io.import_process import IDLE_READER_CLAIM_WAIT_SECONDS, MdfImportPrewarm
 
-        self._prewarm = MdfImportPrewarm()
+        # Both wait for a child that is still preparing. The claim runs in the
+        # _Supervisor thread, so the wait never holds the GUI.
+        self._prewarm = MdfImportPrewarm(
+            claim_wait_seconds=IDLE_READER_CLAIM_WAIT_SECONDS)
         self._can_decode_prewarm = MdfImportPrewarm(
-            claim_wait_seconds=CAN_DECODE_CLAIM_WAIT_SECONDS)
+            claim_wait_seconds=IDLE_READER_CLAIM_WAIT_SECONDS)
 
     def _idle_readers(self):
         return tuple(reader for reader in (self._prewarm, self._can_decode_prewarm)
