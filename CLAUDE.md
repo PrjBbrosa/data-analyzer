@@ -216,8 +216,8 @@ spec 再改测试，并在提交里写清为什么。
   还是判据错误，产品错误修代码，不放宽判据；新操作或新 View 字段先补进那张表。
 - **控件回读只许减少** `tests/ui/test_analysis_view_capture_gate.py` +
   `tests/ui/test_time_view_capture_gate.py`：冻结“从控件读回、覆盖已保存 View”的调用点。
-  分析页回读若改动已有的非派生参数，`capture_params_to_state` 会记 warning（只有 Fs 变化记 info）。
-  用户编辑要在发生时写入 View，别靠回读补。
+  分析页参数已无回读：参数栏只显示 View，只有用户编辑（`_sync_active_analysis_params` 和预设提交）
+  写入 View，切页、保存、计算都读 View。派生值（`DERIVED_PARAMS`）不存进 View。时域仍有回读。
 - **宽泛异常捕获棘轮** `tests/test_broad_except_ratchet.py`：按文件冻结 `except Exception` /
   `BaseException` / 裸 `except` 的数量和其中直接 `pass` 的数量，只许减少，删掉一处要同步下调基线。
 - **后台 worker 不在工作线程里销毁** `tests/ui/test_analysis_jobs.py` 的

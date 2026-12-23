@@ -233,6 +233,7 @@ lesson by default.
 | [WWT Exact Bindings Must Not Pin Global Custom X](wwt-exact-binding-does-not-pin-global-custom-x.md) | Changing WWT View proposals, curve bindings, or the Inspector custom-X | See lesson |
 | [WWT Initial Axis Groups Stay Ordinary And Editable](wwt-initial-axis-groups-stay-ordinary-editable.md) | Importing or restoring WWT-derived initial axis groups in the shared | See lesson |
 | [Programmatic View Projection Is Not User Intent](programmatic-view-projection-is-not-user-intent.md) | Changing View restore/application, a widget model projected from | See lesson |
+| [投影不得写回 View，每个编辑信号都要自己写入](readback-hides-missing-view-write.md) | 给分析页参数栏加控件或改信号，或想在切页、保存、计算前再读一遍控件。 | `pytest tests/ui/test_analysis_view_capture_gate.py tests/ui/test_source_rate_lifecycle.py` |
 | [Translucent Popup Chrome Must Self-Paint](translucent-popup-chrome-must-self-paint.md) | Drawing inner frames or hover fills on a `Qt.Popup` with | See lesson |
 | [Qt Inner Frame Needs Four Edge Paint Guards](qt-inner-frame-needs-four-edge-paint-guards.md) | Custom-painting an inner frame around an opaque scroll area or other | See lesson |
 | [View Close Hover Requires Current Re-entry](view-close-hover-requires-current-reentry.md) | Changing a tab color-swatch hover action, current-View switching, or | See lesson |

@@ -290,6 +290,8 @@ compatibility, and applicable acceptance gates still govern the result.
   (broad handlers per file), and `tests/ui/test_analysis_view_capture_gate.py`
   with `tests/ui/test_time_view_capture_gate.py` (call sites that read controls
   back over a saved View). Removing a site must lower the baseline too.
+  Analysis parameters are no longer read back: only a user edit or a preset
+  commit writes them to the View, and switching, saving and computing read it.
 - Changes to file, focus, page, save or reopen handling run
   `tests/ui/test_multisource_operations.py`. Its rules are the table in section 5
   of `docs/analyzer/specs/2026-12-22-stability-consolidation-spec.md`. Fix product
