@@ -112,7 +112,7 @@
                 <div class="instr">
                     <div class="blk reveal d2"><span class="k">④</span><p>点<span class="ui">计算 FFT</span> → 出频谱图。点计算按钮右边的 ⓘ 看「有效事实」：实际 Fs / NFFT / Δf / 窗长 / 段数。「自动」在普通采样率下优先 4096 点；低 Fs 按目标窗长适配，不会零填充冒充更细分辨率。段数少是统计提示，不等于点数已缩短。</p></div>
                     <div class="blk reveal d3"><span class="k">⑤</span><p>用工具栏的<span class="ui">游标关 / 单游标 / 双游标</span>在峰值上读频率 / 幅值；双游标会显示 fA、fB 和 Δf。图上按 P 可固定当前读数，双游标需先放 A、B。关闭游标后，在频谱或下方预览曲线旁停留。读数亮起后原地单击即可标注，也可点空心点或读数框。读数出现前单击频谱曲线可高亮下方信号，保留缩放。双击曲线打开设置。峰谷附近会吸附实际样本，放大可选邻点。拖动标签可固定位置，移入后点 × 删除。</p></div>
-                    <div class="tip reveal d4"><span class="ic">💡</span><p>选<span class="ui">全时段</span>时，下方预览只查看，起止值跟随可见时间，计算仍用各信号全段。选<span class="ui">指定范围</span>后，按 Ctrl 滚轮缩放时间轴、横向拖动或框选，起止时间会同步更新。也可手动输入。点<span class="ui">计算 FFT</span>才重算。Y 轴旁滚动只平移该轴，上方频谱缩放和「查看全部」不改分析时间。越界时保留指定范围。</p></div>
+                    <div class="tip reveal d4"><span class="ic">💡</span><p>选<span class="ui">全时段</span>时，下方预览只查看，起止值跟随可见时间，计算仍用各信号全段。选<span class="ui">指定范围</span>后，按 Ctrl 滚轮缩放时间轴、横向拖动或框选，起止时间会同步更新。也可手动输入，或在右侧缩略条上拖出一段。点<span class="ui">计算 FFT</span>才重算。Y 轴旁滚动只平移该轴，上方频谱缩放和「查看全部」不改分析时间。越界时保留指定范围。</p></div>
                 </div>
                 <div class="viz reveal d2" style="background:#fff;padding:20px">
                     <svg viewBox="0 0 600 280" preserveAspectRatio="none" style="width:100%;height:300px">

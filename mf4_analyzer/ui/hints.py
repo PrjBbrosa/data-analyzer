@@ -242,6 +242,20 @@ _HINTS = (
         priority=24,
     ),
     Hint(
+        id="time.overview_strip",
+        text="拖右侧缩略条的框，图面跟着走",
+        surface="discovery",
+        modes=frozenset({"time"}),
+        priority=25,
+    ),
+    Hint(
+        id="analysis.overview_strip",
+        text="在右侧缩略条上拖一段选范围",
+        surface="discovery",
+        modes=frozenset({"fft", "fft_time", "order", "frf"}),
+        priority=25,
+    ),
+    Hint(
         id="channel.searchable_combo",
         text="通道下拉框可输入关键词搜索",
         surface="discovery",
