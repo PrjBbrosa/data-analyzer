@@ -39,8 +39,8 @@ from ._helpers import (
     _enforce_label_widths,
     _fit_field,
     _make_analysis_header,
-    _make_group_header,
     _no_buttons,
+    _OptionalFormRow,
 )
 from ._effective_facts import (  # noqa: F401  — formatters re-exported below
     add_compute_row,
@@ -161,6 +161,7 @@ class FrfContextual(QWidget):
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
     preset_committed = pyqtSignal(object)
+    optional_rows_changed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -357,7 +358,6 @@ class FrfContextual(QWidget):
         self.spin_nfft = _no_buttons(QSpinBox(params_card))
         self.spin_nfft.setRange(1, 16_777_216)
         self.spin_nfft.setValue(2048)
-        self.spin_nfft.setEnabled(False)
         self.spin_nfft.setToolTip(_FRF_TOOLTIPS["nfft"])
         compute_form.addRow(
             "NFFT:", _fit_field(self.spin_nfft, max_width=_SHORT_FIELD_MAX_WIDTH)
@@ -369,10 +369,15 @@ class FrfContextual(QWidget):
         display_card = QFrame(self)
         display_card.setObjectName("frfDisplayCard")
         display_layout = QVBoxLayout(display_card)
-        display_layout.setContentsMargins(11, 8, 11, 10)
+        display_layout.setContentsMargins(10, 8, 10, 10)
         display_layout.setSpacing(7)
-        display_layout.addWidget(_make_group_header("显示与可信度"))
-        display_form = QFormLayout()
+        self._display_section = _CollapsibleParamSection(
+            "显示与可信度", page_mode="frf", parent=display_card,
+        )
+        display_layout.addWidget(self._display_section)
+        display_group = QGroupBox(display_card)
+        display_group.setObjectName("paramsSectionBody")
+        display_form = QFormLayout(display_group)
         _configure_form(display_form)
         self.combo_magnitude_scale = QComboBox(display_card)
         self.combo_magnitude_scale.addItem("dB", "db")
@@ -458,8 +463,8 @@ class FrfContextual(QWidget):
         self.btn_fade_low_coherence.setChecked(True)
         self.btn_fade_low_coherence.setToolTip(_FRF_TOOLTIPS["fade"])
         display_form.addRow("低相干区淡化:", self.btn_fade_low_coherence)
-        display_layout.addLayout(display_form)
-        display_layout.addWidget(self.lbl_delay_retention)
+        display_form.addRow(self.lbl_delay_retention)
+        self._display_section.set_body(display_group)
         root.addWidget(display_card)
 
         action_layout = make_action_card(self)
@@ -507,8 +512,11 @@ class FrfContextual(QWidget):
         root.addStretch(1)
 
         _enforce_label_widths(self, unify_columns=True)
+        self._nfft_row = _OptionalFormRow(compute_form, self.spin_nfft)
+        self._sync_nfft_row()
         self._wire()
         self._refresh_params_summary()
+        self._refresh_display_summary()
         self._refresh_validation()
 
     @staticmethod
@@ -555,7 +563,7 @@ class FrfContextual(QWidget):
         self.btn_swap.clicked.connect(self.swap_sources)
         self.btn_outputs.clicked.connect(self.open_outputs_dialog)
         self.chk_confirm_units.toggled.connect(self._refresh_validation)
-        self.combo_nfft_mode.currentIndexChanged.connect(self._sync_nfft_enabled)
+        self.combo_nfft_mode.currentIndexChanged.connect(self._sync_nfft_row)
         self.btn_compute.clicked.connect(self.frf_requested)
         # After the request: a confirmation covers one submission only.
         self.btn_compute.clicked.connect(self._reset_unit_confirmation)
@@ -1092,11 +1100,12 @@ class FrfContextual(QWidget):
                 self.chk_align_then_compute.setChecked(bool(values["align_then_compute"]))
         finally:
             self._applying_preset = False
-        self._sync_nfft_enabled()
+        self._sync_nfft_row()
         # The guard above suppressed the per-widget relay. Refresh the
         # baseline projection after preset load or View restore.
         self.preset_bar.sync_match()
         self._refresh_params_summary()
+        self._refresh_display_summary()
         if self.compute_params() != before_compute:
             # A failed preflight can depend on the segment parameters.  Once
             # they change, enable a fresh compute attempt; the preflight will
@@ -1141,8 +1150,11 @@ class FrfContextual(QWidget):
             for preset in list_builtin_presets("frf")
         }
 
-    def _sync_nfft_enabled(self, *_args) -> None:
-        self.spin_nfft.setEnabled(self.combo_nfft_mode.currentData() == "manual")
+    def _sync_nfft_row(self, *_args) -> None:
+        manual = self.combo_nfft_mode.currentData() == "manual"
+        self.spin_nfft.setEnabled(manual)
+        if self._nfft_row.set_present(manual):
+            self.optional_rows_changed.emit()
 
     def _on_param_changed(self, *_args) -> None:
         if self._applying_preset:
@@ -1158,6 +1170,7 @@ class FrfContextual(QWidget):
             self.chk_fade_low_coherence,
         )
         if sender in display_senders:
+            self._refresh_display_summary()
             self.display_params_changed.emit(self.display_params())
         else:
             # Compute-parameter edits must not leave a valid pair trapped
@@ -1172,6 +1185,14 @@ class FrfContextual(QWidget):
             f"{self.spin_t_win.value():g} s",
             self.combo_window.currentText(),
             f"{self.spin_overlap.value()}%",
+        )))
+
+    def _refresh_display_summary(self) -> None:
+        self._display_section.set_summary(" · ".join((
+            self.combo_magnitude_scale.currentText(),
+            self.combo_frequency_scale.currentText(),
+            self.choice_phase_mode.buttons()[self.combo_phase_mode.currentIndex()].text(),
+            f"γ² {self.spin_coherence_threshold.value():.2f}",
         )))
 
 

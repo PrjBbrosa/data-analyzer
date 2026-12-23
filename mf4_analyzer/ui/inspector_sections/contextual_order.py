@@ -37,6 +37,7 @@ from ._helpers import (
     _make_axis_settings_group,
     _make_params_card,
     _no_buttons,
+    _OptionalFormRow,
     apply_db_reference_partial,
     apply_db_reference_preset,
     db_reference_params,
@@ -44,6 +45,7 @@ from ._helpers import (
     recommend_preset_for_unit,
 )
 from ._effective_facts import attach_effective_facts_card
+from .axis_card import AxisCardMixin
 from .collapsible import _CollapsibleParamSection
 from .presets import PresetBar
 
@@ -57,7 +59,7 @@ _RPM_FACTOR_TOOLTIP = (
 _PRESERVE_CANDIDATE_SELECTION = object()
 
 
-class OrderContextual(HeatmapSelectionMixin, QWidget):
+class OrderContextual(HeatmapSelectionMixin, AxisCardMixin, QWidget):
     """Order-analysis contextual: source/params/presets + compute action."""
 
     _AUTO_NFFT_LABEL = "自动"
@@ -67,6 +69,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
     compute_params_changed = pyqtSignal(object)
     display_params_changed = pyqtSignal(object)
     preset_committed = pyqtSignal(object)
+    optional_rows_changed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -95,7 +98,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         # 2026-06-13 split: sig_card carries its own 10px inner padding.
         sig_lay.setContentsMargins(10, 8, 10, 10)
         sig_lay.setSpacing(4)
-        fl = QFormLayout()
+        fl = source_form = QFormLayout()
         _configure_form(fl)
         # Compatibility adapter for the committed source only.
         self.combo_sig = SearchableComboBox(self)
@@ -119,7 +122,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         self.spin_manual_rpm.setValue(1000.0)
         self.spin_manual_rpm.setSuffix(" rpm")
         fl.addRow(
-            "手动RPM:",
+            "转速:",
             _fit_field(self.spin_manual_rpm, max_width=_SHORT_FIELD_MAX_WIDTH),
         )
         self.spin_fs = _no_buttons(SamplingRateField())
@@ -140,8 +143,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         sig_lay.addLayout(self._time_range_slot)
         root.addWidget(sig_card)
 
-        # 2026-06-13 split: lower full-width tinted panel (谱参数 +
-        # 坐标轴设置 + 预设配置 + 时间-阶次 action).
+        # 2026-06-13 split: lower full-width tinted panel (谱参数 + 预设配置).
         params_card, params_lay = _make_params_card(self, "orderParamsCard")
 
         g = QGroupBox("谱参数")
@@ -267,7 +269,9 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         # helper uses a generic 1e9 ceiling; tighten it here so the user
         # cannot pick a display range exceeding the max calc order.
         self.spin_y_max.setRange(0.0, float(self.spin_mo.value()))
-        params_lay.addWidget(axis_g)
+        axis_card = self._build_axis_card(
+            axis_g, "orderAxisCard", page_mode="order", unit_combo=self.combo_amp_unit,
+        )
 
         # ---- order-specific wiring (helper already wired chk_*_auto and
         # combo_amp_unit) ----
@@ -299,6 +303,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         self.action_card.layout().insertWidget(0, self.lbl_progress)
 
         root.addWidget(params_card)
+        root.addWidget(axis_card)
         attach_effective_facts_card(
             self,
             root,
@@ -310,8 +315,6 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         root.addStretch()
 
         self.btn_ot.clicked.connect(self.order_time_requested)
-        self.combo_rpm_mode.currentIndexChanged.connect(self._sync_rpm_mode)
-        self._sync_rpm_mode()
         self._connect_preset_param_signals()
         self._refresh_order_summary()
 
@@ -328,6 +331,17 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
             max_field_width=_SHORT_FIELD_MAX_WIDTH,
             unify_columns=True,
         )
+        self._align_axis_rows(fl)
+        # Both speed rows take the same place in the form.
+        channel_row = _OptionalFormRow(source_form, self.combo_rpm)
+        self._channel_rpm_rows = (
+            channel_row, _OptionalFormRow(source_form, self.spin_rf),
+        )
+        self._manual_rpm_row = _OptionalFormRow(
+            source_form, self.spin_manual_rpm, index=channel_row.index,
+        )
+        self.combo_rpm_mode.currentIndexChanged.connect(self._sync_rpm_mode)
+        self._sync_rpm_mode()
 
     def time_range_layout(self):
         return self._time_range_slot
@@ -356,6 +370,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
             # Refresh baseline difference dots; do not reverse-match another slot.
             self.preset_bar.sync_match(clear_recommendation=True)
         self._refresh_order_summary()
+        self.refresh_axis_summary()
         if self._applying_preset:
             return
         sender = self.sender()
@@ -438,6 +453,7 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
                 w.setVisible(not auto)
             for s in (parts['spin_min'], parts['spin_max']):
                 s.setEnabled(not auto)
+        self.refresh_axis_summary()
 
     def _on_amp_unit_changed(self, text):
         """Switching dB↔Linear forces z_auto on AND resets z_floor/z_ceiling
@@ -756,6 +772,12 @@ class OrderContextual(HeatmapSelectionMixin, QWidget):
         self.combo_rpm.setEnabled(not manual)
         self.spin_rf.setEnabled(not manual)
         self.spin_manual_rpm.setEnabled(manual)
+        # Remove before adding, so the shared place in the form is free.
+        rows = [(row, not manual) for row in self._channel_rpm_rows]
+        rows.append((self._manual_rpm_row, manual))
+        rows.sort(key=lambda item: item[1])
+        if any([row.set_present(present) for row, present in rows]):
+            self.optional_rows_changed.emit()
 
     def fs(self):
         if self.spin_fs.isReadOnly():

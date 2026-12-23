@@ -40,6 +40,7 @@ def _run(tmp_path):
     # Standalone Inspector has no channel navigator to arm these actions.
     panel.fft_time_ctx.btn_compute.setEnabled(True)
     panel.order_ctx.btn_ot.setEnabled(True)
+    panel.fft_ctx._axis_section.set_expanded(True)
     panel.resize(288, 960)
     panel.show()
     app.processEvents()

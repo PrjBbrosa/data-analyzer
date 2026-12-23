@@ -458,6 +458,7 @@ def test_frf_compute_rows_keep_standard_32px_rhythm(qapp, qtbot):
         # Inspector pane this regression protects.
         ctx.resize(288, 1200)
         ctx._params_section.set_expanded(True)
+        ctx.combo_nfft_mode.setCurrentIndex(1)  # the NFFT row exists only then
         ctx.show()
         qtbot.waitExposed(ctx)
         qtbot.wait(20)
@@ -1311,7 +1312,10 @@ def test_fft_contextual_uses_xy_axis_settings_group(qapp):
     fc = FFTContextual()
     titles = {gb.title() for gb in fc.findChildren(QGroupBox)}
 
-    assert "坐标轴设置" in titles
+    # The fold header names the group; the group must not repeat it.
+    assert fc._axis_section.btn_collapser.text() == "坐标轴设置"
+    assert fc._axis_section._body_widget.objectName() == "axisSettingsGroup"
+    assert "坐标轴设置" not in titles
     assert "选项" not in titles
     for attr in (
         "chk_x_auto", "spin_x_min", "spin_x_max",
@@ -1347,10 +1351,7 @@ def test_fft_amplitude_unit_relocates_without_changing_amp_y_state_contract(qtbo
     assert "幅值轴:" not in param_labels
     assert ctx._fft_section._body_widget.isAncestorOf(ctx.choice_amp_y) is False
 
-    axis_group = next(
-        group for group in ctx.findChildren(QGroupBox)
-        if group.title() == "坐标轴设置"
-    )
+    axis_group = ctx.findChild(QGroupBox, "axisSettingsGroup")
     assert ctx._amplitude_unit_row.parentWidget() is axis_group
     assert axis_group.isAncestorOf(ctx.choice_amp_y)
     assert ctx.choice_amp_y.bound_combo() is amp_combo
@@ -1377,23 +1378,25 @@ def test_fft_relocated_amplitude_unit_keeps_288px_axis_geometry(qapp, qtbot):
         ctx = FFTContextual()
         qtbot.addWidget(ctx)
         ctx._fft_section.set_expanded(True)
+        ctx._axis_section.set_expanded(True)
         ctx.resize(288, 900)
         ctx.show()
         qtbot.waitExposed(ctx)
         qtbot.wait(20)
 
-        axis_group = next(
-            group for group in ctx.findChildren(QGroupBox)
-            if group.title() == "坐标轴设置"
-        )
+        axis_group = ctx.findChild(QGroupBox, "axisSettingsGroup")
         axis_layout = axis_group.layout()
         y_row = ctx._axis_row_parts["y"]["label"].parentWidget().parentWidget()
         assert axis_layout.indexOf(ctx._amplitude_unit_row) == (
             axis_layout.indexOf(y_row) + 1
         )
-        assert ctx._fft_section._body_widget.layout().rowCount() == 6
+        # Five rows for a single frame; averaging adds 重叠率.
+        params_form = ctx._fft_section._body_widget.layout()
+        assert params_form.rowCount() == 5
+        ctx.combo_avg_mode.setCurrentIndex(1)
+        assert params_form.rowCount() == 6
+        ctx.combo_avg_mode.setCurrentIndex(0)
         assert axis_layout.count() == 5
-        assert ctx._fft_section._body_widget.layout().rowCount() + axis_layout.count() == 11
 
         unit = ctx.choice_amp_y
         unit_right = unit.mapTo(ctx, unit.rect().topRight()).x()
@@ -1406,8 +1409,8 @@ def test_fft_relocated_amplitude_unit_keeps_288px_axis_geometry(qapp, qtbot):
         assert abs(unit_right - row_right) <= 1
         assert abs(unit_right - weighting_right) <= 2
         assert unit_right <= ctx.width()
-        # 22 px more than one shared card: the action card's margins and gutter.
-        assert ctx.sizeHint().height() == 758
+        # Both folds open: 坐标轴设置 has its own card, 重叠率 is not shown.
+        assert ctx.sizeHint().height() == 781
     finally:
         qapp.setStyleSheet(old_sheet)
 
@@ -1465,6 +1468,7 @@ def test_spectrogram_amplitude_unit_uses_the_fft_full_width_choice(
     context = context_cls()
     qtbot.addWidget(context)
     getattr(context, section_name).set_expanded(True)
+    context._axis_section.set_expanded(True)
     context.resize(276, 960)
     context.show()
     qtbot.waitExposed(context)
@@ -1473,10 +1477,7 @@ def test_spectrogram_amplitude_unit_uses_the_fft_full_width_choice(
     assert [button.text() for button in choice.buttons()] == ["Linear", "dB"]
     assert choice.height() == 32
     assert choice.width() >= 160
-    axis_group = next(
-        group for group in context.findChildren(QGroupBox)
-        if group.title() == "坐标轴设置"
-    )
+    axis_group = context.findChild(QGroupBox, "axisSettingsGroup")
     axis_layout = axis_group.layout()
     z_row = context._axis_row_parts["z"]["label"].parentWidget().parentWidget()
     assert axis_layout.indexOf(context._amplitude_unit_row) == (
@@ -5564,6 +5565,7 @@ def test_axis_rows_hide_bounds_when_auto_and_show_when_manual(qtbot):
     from mf4_analyzer.ui.inspector_sections import OrderContextual
     oc = OrderContextual()
     qtbot.addWidget(oc)
+    oc._axis_section.set_expanded(True)
     oc.show()
     try:
         assert oc.chk_x_auto.isChecked()
@@ -5775,14 +5777,12 @@ def test_axis_rows_fit_inspector_and_align_with_panel_right_edge(qapp, qtbot):
             qtbot.wait(50)
 
             ctx = getattr(inspector, ctx_name)
+            ctx._axis_section.set_expanded(True)
             for key in ("x", "y", "z"):
                 ctx._axis_row_parts[key]["checkbox"].setChecked(False)
             qapp.processEvents()
 
-            axis_group = next(
-                gb for gb in ctx.findChildren(QGroupBox)
-                if gb.title() == "坐标轴设置"
-            )
+            axis_group = ctx.findChild(QGroupBox, "axisSettingsGroup")
             group_right = (
                 axis_group.mapTo(ctx, axis_group.rect().topLeft()).x()
                 + axis_group.width()
@@ -5832,6 +5832,7 @@ def test_axis_settings_grid_background_matches_tinted_panel(qapp, qtbot):
             qtbot.addWidget(inspector)
             inspector.resize(288, 900)
             inspector.set_mode(mode)
+            getattr(inspector, ctx_name)._axis_section.set_expanded(True)
             inspector.show()
             qtbot.waitExposed(inspector)
             bar = inspector._scroll.verticalScrollBar()
@@ -5886,6 +5887,7 @@ def test_fft_axis_settings_grid_background_matches_tinted_panel(qapp, qtbot):
         qtbot.addWidget(inspector)
         inspector.resize(288, 900)
         inspector.set_mode("fft")
+        inspector.fft_ctx._axis_section.set_expanded(True)
         inspector.show()
         qtbot.waitExposed(inspector)
         bar = inspector._scroll.verticalScrollBar()
@@ -7330,6 +7332,7 @@ def test_db_reference_compound_row_precedes_axis_header_and_fits_within_320px(qt
             )
             assert params_section is not None
             params_section.set_expanded(True)
+            ctx._axis_section.set_expanded(True)
             ctx.resize(pane_width, 900)
             ctx.show()
             qtbot.waitExposed(ctx)
