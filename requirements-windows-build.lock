@@ -10,6 +10,8 @@
 # av 18.1.0 (memory corruption when decoding audio), openpyxl 3.2.0b1 (not
 # ready) and zstd 1.5.7.3 (not thread safe). pip prints "yanked version" for
 # such a release; do not lock one.
+# deflate, greenlet and isal are required on AMD64 machines only, so an export
+# from Windows on ARM (even with x64 Python) misses them. Keep them listed.
 # To update: install into a fresh environment without the constraint, review the
 # differences, run the Windows package checks, then replace this list with
 # "python -m pip freeze --all".
@@ -29,10 +31,13 @@ construct==2.10.70
 contourpy==1.4.0
 crccheck==1.3.1
 cycler==0.12.1
+deflate==0.8.1
 et_xmlfile==2.0.0
 fonttools==4.65.0
+greenlet==3.5.3
 h5py==3.16.0
 iniconfig==2.3.0
+isal==1.8.0
 kiwisolver==1.5.1
 lxml==6.1.3
 lz4==4.4.5

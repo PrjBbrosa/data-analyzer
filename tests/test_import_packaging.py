@@ -65,6 +65,14 @@ def test_version_lock_pins_every_declared_dependency():
         assert requirement.specifier.contains(version, prereleases=True), requirement
 
 
+def test_version_lock_covers_amd64_only_dependencies():
+    # asammdf and SQLAlchemy require these behind a platform_machine marker, so
+    # a lock exported on Windows on ARM drops them and every AMD64 build stops.
+    lock = (ROOT / "requirements-windows-build.lock").read_text(encoding="utf-8")
+    for name in ("deflate", "greenlet", "isal"):
+        assert re.search(rf"^{name}==\d", lock, re.MULTILINE), name
+
+
 def test_lock_check_reports_every_difference(tmp_path):
     from tools.windows_runtime_dependencies import lock_differences
 
