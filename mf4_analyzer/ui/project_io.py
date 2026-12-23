@@ -96,7 +96,10 @@ TIME_SHIFT_RECIPE_SCHEMA_VERSION = 8
 # instead of reading one ``output_source`` and silently dropping the rest.
 # Written only when that content exists; 9 keeps every v6-v8 file field.
 FRF_MULTI_OUTPUT_SCHEMA_VERSION = 9
-SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9}
+# A table file read by rows the user stated. An older reader would ignore the
+# layout and could read other rows as samples, so it must refuse the file.
+TABLE_LAYOUT_SCHEMA_VERSION = 10
+SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
 _PERSISTED_RUNTIME_KEYS = frozenset({
     "samples",
     "sample_cache",
@@ -266,6 +269,8 @@ class ProjectFileRef:
     alignment_intents: list = field(default_factory=list)
     suspended_channels: list = field(default_factory=list)
     can_decode_mode: str = ""
+    # ``TableLayout.to_payload()`` when the user stated the rows, else None.
+    table_layout: dict | None = None
 
 
 @dataclass
@@ -299,6 +304,8 @@ def _has_native_policy(doc: ProjectDocument) -> bool:
 def _payload_schema(doc: ProjectDocument) -> int:
     from .analysis_view_state import analysis_payload_has_multi_output
 
+    if any(row.table_layout for row in doc.files):
+        return TABLE_LAYOUT_SCHEMA_VERSION
     if analysis_payload_has_multi_output(doc.analysis_views):
         return FRF_MULTI_OUTPUT_SCHEMA_VERSION
     if any(
@@ -385,6 +392,8 @@ def _file_ref_to_json(ref: ProjectFileRef, schema: int = SCHEMA_VERSION) -> dict
     }
     if ref.can_decode_mode == "raw":
         payload["can_decode_mode"] = "raw"
+    if ref.table_layout:
+        payload["table_layout"] = dict(ref.table_layout)
     group = str(getattr(ref, "source_group", "") or "").strip()
     if group and group != "root":
         payload["source_group"] = group
@@ -519,6 +528,8 @@ def load_project_from_json(path) -> ProjectDocument:
             alignment_intents=_dict_rows(f.get("alignment_intents"), version),
             suspended_channels=_name_rows(f.get("suspended_channels"), version),
             can_decode_mode="raw" if f.get("can_decode_mode") == "raw" else "",
+            table_layout=(dict(f["table_layout"])
+                          if isinstance(f.get("table_layout"), dict) else None),
         )
         for f in raw.get("files", [])
     ]

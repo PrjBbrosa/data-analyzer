@@ -39,7 +39,7 @@ DOMAIN_IDS = {
     ),
     "dialogs": re.compile(
         r"ChannelEditorDialog$|DbReferenceDefaultsDialog$|Dbc(?:Choice|Library)|DrawerSurface$|appMessage"
-        r"|channel(?:ConfigHtml|ConfigManagerHtml$|Editor|ExportList$|Expr)|dbReferenceDialog"
+        r"|channel(?:ConfigHtml|ConfigManagerHtml$|Editor|ExportList$|Expr)|dbReferenceDialog|tableLayout"
     ),
     "inspector": re.compile(
         r"axis(?:AutoCell|Header|ManualRangePage|Range|Row|SettingsGroup|UnitLine)|dbReference(?!Dialog)"

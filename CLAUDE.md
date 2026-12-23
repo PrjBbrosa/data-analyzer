@@ -312,7 +312,7 @@ spec：`docs/analyzer/specs/2026-08-08-timedomain-aa-ink-budget-spec.md`。
   （`SCHEMA_VERSION` 4 · 含通道编辑 `CHANNEL_EDIT_SCHEMA_VERSION` 5 · 原生采样策略
   `NATIVE_POLICY_SCHEMA_VERSION` 6 · 跨时钟配方 `CROSS_CLOCK_RECIPE_SCHEMA_VERSION` 7 ·
   时间平移配方 `TIME_SHIFT_RECIPE_SCHEMA_VERSION` 8 · 多输出频响 `FRF_MULTI_OUTPUT_SCHEMA_VERSION` 9，
-  仅多输出频响窗格才写），只有用到该能力的项目才写高版本，旧版打不开。
+  仅多输出频响窗格才写 · 手动指定读取方式的表格 `TABLE_LAYOUT_SCHEMA_VERSION` 10），只有用到该能力的项目才写高版本，旧版打不开。
   拆分来源的恢复按组身份匹配，匹配不上就不应用并告知用户，不猜。
   动项目读写前先看 `ui/test_project_session.py` 与 `project-restore-*` 系列 lessons。
 - **错误分类**：用户/数据错误 → 明确的条目状态或可执行的 UI 提示；可恢复的基础设施失败

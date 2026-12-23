@@ -229,7 +229,7 @@ def test_multi_source_fft_clears_once_and_keeps_surviving_remark(
         monkeypatch.setattr(win, "_confirm_global_file_close", lambda *a, **kw: True)
         win._close_files([drop, other])
     else:
-        win._close_replaced_can_sources([drop, other], [keep])
+        win._close_replaced_sources([drop, other], [keep])
     assert calls == [True]
     assert not canvas.has_result() and not canvas.has_time_preview()
     pane = win.analysis_managers["fft"].get(0).panes[0]
