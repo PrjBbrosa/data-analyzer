@@ -288,6 +288,9 @@ def test_alert_count_matches_the_facts_card(pane, qapp, mode):
 
     fresh = ctx.lbl_alert_count.palette().windowText().color()
     ctx.mark_effective_facts_stale()
+    win.resize(320, 430)
+    inspector._scroll.verticalScrollBar().setValue(0)
+    qapp.processEvents()
     assert ctx.lbl_alert_count.isVisible()
     assert ctx.lbl_alert_count.property("factsState") == "stale"
     assert ctx.lbl_alert_count.palette().windowText().color() != fresh
@@ -309,6 +312,89 @@ def test_page_specific_problems_are_counted(pane):
     assert tf.lbl_alert_count.isHidden()
 
 
+def _alerts_seen(inspector, ctx):
+    """Whether the whole warning box is on screen."""
+    box, page = _rect(inspector, ctx.lbl_effective_warnings), _rect(inspector, inspector._scroll)
+    return page.top() <= box.top() and box.bottom() <= page.bottom()
+
+
+@pytest.mark.parametrize("mode", ANALYSIS)
+def test_alert_line_is_left_out_while_the_alerts_are_on_screen(pane, qapp, mode):
+    win, inspector = pane
+    win.resize(320, 1100)
+    inspector.set_mode(mode)
+    ctx = _page(inspector, mode)
+    ctx.set_effective_facts({"fs": 100.0}, ["提醒"])
+    # Settled at once: the line is never painted and then taken away.
+    assert _alerts_seen(inspector, ctx) and not ctx.lbl_alert_count.isVisible()
+    qapp.processEvents()
+    assert _alerts_seen(inspector, ctx) and not ctx.btn_view_alerts.isVisible()
+    # Another page and back.
+    inspector.set_mode("time")
+    inspector.set_mode(mode)
+    qapp.processEvents()
+    assert not ctx.btn_view_alerts.isVisible()
+    # A lower window pushes them out, a taller one brings them back.
+    win.resize(320, 430)
+    qapp.processEvents()
+    assert not _alerts_seen(inspector, ctx) and ctx.btn_view_alerts.isVisible()
+    win.resize(320, 1100)
+    qapp.processEvents()
+    assert not ctx.btn_view_alerts.isVisible()
+
+
+@pytest.mark.parametrize("mode", ANALYSIS)
+def test_alert_line_follows_scrolling_without_flicker(pane, qapp, mode):
+    win, inspector = pane
+    win.resize(320, 430)
+    inspector.set_mode(mode)
+    ctx = _page(inspector, mode)
+    getattr(ctx, SECTIONS[mode]).set_expanded(True)
+    ctx.set_effective_facts({"fs": 100.0}, ["提醒"])
+    qapp.processEvents()
+    bar, primary = inspector._scroll.verticalScrollBar(), _primary(ctx)
+    bar.setValue(0)
+    qapp.processEvents()
+    button = _rect(inspector, primary)
+    assert ctx.btn_view_alerts.isVisible()
+    changes = {}
+    for direction in (1, -1):
+        shown, switched = ctx.btn_view_alerts.isVisible(), []
+        end = bar.maximum()
+        for value in range(end + 1)[::direction]:
+            bar.setValue(value)
+            for _ in range(3):
+                qapp.processEvents()
+                if ctx.btn_view_alerts.isVisible() != shown:
+                    shown = not shown
+                    switched.append(value)
+            assert _rect(inspector, primary) == button
+            if not shown:
+                assert _alerts_seen(inspector, ctx)
+        changes[direction] = switched
+    assert len(changes[1]) == len(changes[-1]) == 1
+
+
+@pytest.mark.parametrize("mode", ANALYSIS)
+def test_view_alerts_leaves_nothing_to_view_even_in_a_tall_open_card(pane, qapp, mode):
+    win, inspector = pane
+    win.resize(320, 430)
+    inspector.set_mode(mode)
+    ctx = _page(inspector, mode)
+    ctx.set_effective_facts({"fs": 100.0, "nan_count": 3}, ["很长的提醒" * 12] * 1 + ["乙" * 90])
+    ctx.btn_facts.click()
+    qapp.processEvents()
+    inspector._scroll.verticalScrollBar().setValue(0)
+    qapp.processEvents()
+    assert ctx.btn_view_alerts.isVisible()
+    ctx.btn_view_alerts.setFocus()
+    QTest.keyClick(ctx.btn_view_alerts, Qt.Key_Space)
+    qapp.processEvents()
+    assert not ctx.btn_view_alerts.isVisible()
+    # A second Space must not start a computation.
+    assert win.focusWidget() is ctx.btn_facts
+
+
 @pytest.mark.parametrize("mode", ANALYSIS)
 def test_view_alerts_scrolls_to_the_facts_card(pane, qapp, mode):
     win, inspector = pane
@@ -320,9 +406,12 @@ def test_view_alerts_scrolls_to_the_facts_card(pane, qapp, mode):
     bar = inspector._scroll.verticalScrollBar()
     bar.setValue(0)
     ctx.btn_view_alerts.click()
+    qapp.processEvents()
     card = _rect(inspector, ctx._facts_card)
     assert card.top() >= 0
-    assert _rect(inspector, ctx.action_card).top() - card.bottom() - 1 == 9
+    # The line it was clicked in has gone, which leaves its room free.
+    assert _rect(inspector, ctx.action_card).top() - card.bottom() - 1 >= 9
+    assert _alerts_seen(inspector, ctx) and not ctx.btn_view_alerts.isVisible()
     assert not ctx.btn_facts.isChecked()
 
 

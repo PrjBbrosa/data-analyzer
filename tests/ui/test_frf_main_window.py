@@ -923,7 +923,7 @@ def test_frf_completion_publishes_resident_effective_facts_and_warnings(qtbot):
         output_time=time,
     )
     assert result.effective.segments == 2
-    assert any("2 complete segments" in warning for warning in result.warnings)
+    assert any("2 个完整段" in warning for warning in result.warnings)
     _seed_frf_cache(win, state, 0, result)
 
     assert win.do_frf() is False  # served synchronously from the cache
@@ -934,7 +934,7 @@ def test_frf_completion_publishes_resident_effective_facts_and_warnings(qtbot):
     assert "有效时间范围" in facts
     assert "最大时间抖动" in facts
     assert "无效频点" in facts
-    assert "only 2 complete segments" in ctx.effective_warnings_text()
+    assert "只有 2 个完整段" in ctx.effective_warnings_text()
     assert not ctx.effective_facts_is_stale()
 
 
@@ -951,14 +951,14 @@ def test_frf_fresh_and_cached_renders_both_fill_the_inspector_facts(qtbot):
                 1000.0,
                 segments=2,
                 warnings=(
-                    "statistical stability is low: only 2 complete segments",
+                    "只有 2 个完整段，结果不够稳定。可扩大时间范围或缩短段长",
                 ),
             ),
             cache_hit,
         )
 
         assert "完整段数" in ctx.effective_facts_text()
-        assert "only 2 complete segments" in ctx.effective_warnings_text()
+        assert "只有 2 个完整段" in ctx.effective_warnings_text()
 
 
 def test_frf_view_switch_syncs_effective_facts_once_after_cache_restore(

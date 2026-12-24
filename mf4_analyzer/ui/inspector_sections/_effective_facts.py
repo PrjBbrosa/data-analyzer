@@ -382,8 +382,8 @@ def add_action_message(layout, widget, index=-1) -> None:
 def add_compute_row(host, layout, primary) -> QToolButton:
     """Place ``primary`` with the 有效事实 toggle on its right.
 
-    Above them goes the line counting the alerts in the facts card, which can
-    itself be scrolled out of view.
+    Above them goes the line counting the alerts in the facts card. Inspector
+    shows it only while those alerts are scrolled out of view.
     """
     lbl_alert_count = QLabel("", host)
     lbl_alert_count.setObjectName("inspectorAlertCount")
@@ -400,6 +400,7 @@ def add_compute_row(host, layout, primary) -> QToolButton:
     alert_row.addWidget(lbl_alert_count, 1)
     alert_row.addWidget(btn_view_alerts)
     layout.addLayout(alert_row)
+    host._alert_row = alert_row
     host.lbl_alert_count = lbl_alert_count
     host.btn_view_alerts = btn_view_alerts
 
@@ -493,6 +494,43 @@ def attach_effective_facts_card(
     host._effective_facts_stale = False
     host._facts_shortened = False
     host._facts_computed = False
+    host._alerts_in_view = False
+    host.alerts_refreshed = None  # set by Inspector, which knows what is in view
+
+    def alert_widgets() -> list[QLabel]:
+        """The visible labels that hold the counted alerts."""
+        found = []
+        if lbl_facts.isVisible() and host._effective_attention:
+            found.append(lbl_facts)
+        if lbl_warnings.isVisible():
+            found.append(lbl_warnings)
+        if extra_label is not None and extra_label.isVisible() and extra_problems():
+            found.append(extra_label)
+        return found
+
+    def alert_row_height() -> int:
+        """What the 「有 N 条提醒」 line now adds to the action card."""
+        if host.btn_view_alerts.isHidden():
+            return 0
+        return host._alert_row.sizeHint().height() + host.action_card.layout().spacing()
+
+    def set_alerts_in_view(in_view: bool) -> None:
+        host._alerts_in_view = bool(in_view)
+        _show_alert_row()
+
+    def _alert_total() -> int:
+        warnings = host._effective_warnings
+        count = len(warnings) + len(
+            [line for line in host._effective_attention if line not in warnings])
+        return count + (extra_problems() if extra_problems is not None else 0)
+
+    def _show_alert_row() -> None:
+        shown = _alert_total() > 0 and not host._alerts_in_view
+        if not shown and host.btn_view_alerts.hasFocus():
+            # Left to Qt, the next Space or Enter would start a computation.
+            host.btn_facts.setFocus()
+        host.lbl_alert_count.setVisible(shown)
+        host.btn_view_alerts.setVisible(shown)
 
     def sync_compute_prompt() -> None:
         """Color the button only while pressing it would give a new result."""
@@ -520,12 +558,8 @@ def attach_effective_facts_card(
         if extra_label is not None:
             extra_label.setVisible(extra)
         facts_card.setVisible(opened or bool(alerts) or extra)
-        count = len(warnings) + len(attention)
-        if extra_problems is not None:
-            count += extra_problems()
-        host.lbl_alert_count.setText(f"有 {count} 条提醒")
-        host.lbl_alert_count.setVisible(count > 0)
-        host.btn_view_alerts.setVisible(count > 0)
+        host.lbl_alert_count.setText(f"有 {_alert_total()} 条提醒")
+        _show_alert_row()
         state = "stale" if host._effective_facts_stale else "fresh"
         for widget in (lbl_facts, lbl_warnings, lbl_placeholder, host.lbl_alert_count):
             if widget.property("factsState") == state:
@@ -534,6 +568,8 @@ def attach_effective_facts_card(
             widget.style().unpolish(widget)
             widget.style().polish(widget)
         sync_compute_prompt()
+        if host.alerts_refreshed is not None:
+            host.alerts_refreshed()
 
     def set_effective_facts_groups(groups, warnings=()) -> None:
         """Publish per-source FFT facts. ``groups`` is ``(header, facts, extra)``."""
@@ -621,6 +657,9 @@ def attach_effective_facts_card(
     def effective_facts_is_stale() -> bool:
         return bool(host._effective_facts_stale)
 
+    host.alert_widgets = alert_widgets
+    host.alert_row_height = alert_row_height
+    host.set_alerts_in_view = set_alerts_in_view
     host.sync_compute_prompt = sync_compute_prompt
     host.set_effective_facts = set_effective_facts
     host.set_effective_facts_groups = set_effective_facts_groups

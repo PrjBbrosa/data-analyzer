@@ -337,7 +337,7 @@ def test_two_or_three_segments_compute_with_low_stability_warning():
     x, y = _two_segment_pair()
     result = compute_frf(x, y, fs=8.0, params=_basic_params())
     assert result.effective.segments == 2
-    assert any("statistical stability" in warning for warning in result.warnings)
+    assert any("2 个完整段" in warning for warning in result.warnings)
 
 
 def test_full_segment_policy_ignores_incomplete_tail():
@@ -484,7 +484,7 @@ def test_transfer_overflow_bins_become_nan_without_discarding_coherence(estimato
     assert np.all(result.coherence <= 1.0)
     assert result.effective.invalid_bins == result.frequencies.size
     assert any(
-        "transfer overflow" in warning and "marked invalid" in warning
+        "数值溢出" in warning and "标为无效" in warning
         for warning in result.warnings
     )
 
@@ -501,7 +501,7 @@ def test_zero_excitation_returns_nan_not_inf_and_reports_invalid_bins():
     assert np.isnan(result.transfer.real).all()
     assert np.isnan(result.coherence).all()
     assert result.effective.invalid_bins == result.frequencies.size
-    assert any("invalid" in warning for warning in result.warnings)
+    assert any("个频点无效" in warning for warning in result.warnings)
 
 
 def test_coherence_is_bounded_for_seeded_noisy_data():

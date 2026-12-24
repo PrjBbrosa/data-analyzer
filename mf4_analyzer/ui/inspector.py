@@ -200,6 +200,8 @@ class Inspector(QWidget):
         bar = self._scroll.verticalScrollBar()
         bar.valueChanged.connect(self._sync_action_edge)
         bar.rangeChanged.connect(self._sync_action_edge)
+        bar.valueChanged.connect(self._sync_alert_row)
+        bar.rangeChanged.connect(self._sync_alert_row)
         self._action_stack = _ContextualStack(self)
         self._action_stack.setObjectName("inspectorActionStack")
         self._action_stack.setFixedWidth(_INSPECTOR_CONTENT_MAX_WIDTH)
@@ -375,7 +377,9 @@ class Inspector(QWidget):
             ctx.optional_rows_changed.connect(self._settle_page)
         for ctx in (self.fft_ctx, self.fft_time_ctx, self.order_ctx, self.frf_ctx):
             ctx.btn_facts.toggled.connect(self._show_opened_facts)
-            ctx.btn_view_alerts.clicked.connect(self._reveal_facts)
+            ctx.btn_view_alerts.clicked.connect(self._reveal_alerts)
+            ctx.alerts_refreshed = partial(self._settle_new_alerts, ctx)
+            ctx._facts_card.installEventFilter(self)
         self.fft_ctx.field_rejected.connect(self._show_field)
         self.filter_panel.settings_shown_changed.connect(self._settle_page)
         self.filter_panel.enable_clicked.connect(self._show_opened_filter)
@@ -438,7 +442,48 @@ class Inspector(QWidget):
         if (event.type() == QEvent.LayoutRequest
                 and watched is self._action_stack.currentWidget()):
             self._settle_action_card()
+        elif (event.type() in (QEvent.Show, QEvent.Move, QEvent.Resize)
+                and self._current_mode != 'time'
+                and watched is self.contextual_stack.currentWidget()._facts_card):
+            self._sync_alert_row()
         return super().eventFilter(watched, event)
+
+    def _alert_span(self, ctx):
+        """Top and bottom, in the scrolled page, of what holds the alerts."""
+        page, spans = self._scroll.widget(), []
+        for widget in ctx.alert_widgets():
+            top = widget.mapTo(page, QPoint()).y()
+            spans.append((top, top + widget.height()))
+        if not spans:
+            return None
+        return min(top for top, _ in spans), max(bottom for _, bottom in spans)
+
+    def _sync_alert_row(self, *_args):
+        """Count the alerts above the button only while they are out of view.
+
+        Judged against the room the page has without that line, so that showing
+        or hiding it cannot change the answer.
+        """
+        if self._current_mode == 'time' or not self.isVisible():
+            return
+        ctx = self.contextual_stack.currentWidget()
+        span = self._alert_span(ctx)
+        if span is None:
+            ctx.set_alerts_in_view(False)
+            return
+        card = ctx.action_card
+        needed = card.heightForWidth(card.width()) if card.hasHeightForWidth() else (
+            card.sizeHint().height())
+        room = (self._scroll.height() + self._action_stack.height()
+                - needed + ctx.alert_row_height())
+        (top, bottom), seen = span, self._scroll.verticalScrollBar().value()
+        # Alerts taller than the page count as seen while they fill it.
+        ctx.set_alerts_in_view(
+            seen <= top and bottom <= seen + room or top <= seen and seen + room <= bottom)
+
+    def _settle_new_alerts(self, ctx):
+        if self._current_mode != 'time' and ctx is self.contextual_stack.currentWidget():
+            self._settle_page()
 
     def _sync_action_edge(self, *_args):
         bar = self._scroll.verticalScrollBar()
@@ -472,6 +517,7 @@ class Inspector(QWidget):
         # Updating child hints alone leaves QScrollArea using the previous
         # page's scrollbar range and viewport width for its first paint.
         QCoreApplication.sendEvent(self._scroll, QEvent(QEvent.LayoutRequest))
+        self._sync_alert_row()
 
     def _show_settled_fold(self, section):
         self._settle_page()
@@ -499,12 +545,24 @@ class Inspector(QWidget):
     def _reveal_facts(self):
         self._reveal(self.contextual_stack.currentWidget()._facts_card)
 
+    def _reveal_alerts(self):
+        ctx = self.contextual_stack.currentWidget()
+        card = ctx._facts_card
+        if card.height() + _CARD_GAP <= self._scroll.viewport().height():
+            self._reveal(card)
+            return
+        span = self._alert_span(ctx)
+        if span is not None:
+            self._reveal_span(*span)
+
     def _reveal(self, widget):
         """Scroll just far enough to show ``widget``, never past its top."""
-        if not widget.isVisible():
-            return
-        top = widget.mapTo(self._scroll.widget(), QPoint()).y()
-        bottom = top + widget.height() + _CARD_GAP
+        if widget.isVisible():
+            top = widget.mapTo(self._scroll.widget(), QPoint()).y()
+            self._reveal_span(top, top + widget.height())
+
+    def _reveal_span(self, top, bottom):
+        bottom += _CARD_GAP
         bar = self._scroll.verticalScrollBar()
         wanted = max(bar.value(), bottom - self._scroll.viewport().height())
         bar.setValue(min(wanted, top))

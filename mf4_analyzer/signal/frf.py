@@ -610,20 +610,23 @@ def compute_frf(
     warnings: list[str] = []
     if segments <= 3:
         warnings.append(
-            f"statistical stability is low: only {segments} complete segments"
+            f"只有 {segments} 个完整段，结果不够稳定。可扩大时间范围或缩短段长"
         )
     coherence_tolerance = 256.0 * np.finfo(np.float64).eps
     if np.any(
         coherence_valid
         & ((raw_coherence < -coherence_tolerance) | (raw_coherence > 1.0 + coherence_tolerance))
     ):
-        warnings.append("coherence exceeded [0, 1] beyond round-off tolerance and was clipped")
+        warnings.append("部分频点的相干性超出 0～1，已截到范围内。请核对这些频点的结果")
     if transfer_overflow_bins:
         warnings.append(
-            f"{transfer_overflow_bins} transfer overflow bins were marked invalid"
+            f"{transfer_overflow_bins} 个频点的频响数值溢出，已标为无效。请核对输入信号的幅值和单位"
         )
     if invalid_bins:
-        warnings.append(f"{invalid_bins} frequency bins are invalid due to near-zero excitation")
+        warnings.append(
+            f"{invalid_bins} 个频点无效，输入或输出在这些频率上几乎没有能量。"
+            "可改用覆盖这些频率的激励"
+        )
 
     effective = FrfEffectiveFacts(
         requested_t_win_s=params.t_win_s,
