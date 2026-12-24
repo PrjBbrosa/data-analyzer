@@ -1,4 +1,4 @@
-"""The primary button lives in a card pinned under the Inspector's scroll area."""
+"""The primary button is pinned under the Inspector's scroll area."""
 from functools import partial
 
 import pytest
@@ -172,30 +172,56 @@ def test_card_lines_up_with_the_scrolled_cards(pane, qapp, height):
         action = _rect(inspector, _page(inspector, mode).action_card)
         last = _rect(inspector, _last_card(inspector, mode))
         assert (action.x(), action.width()) == (last.x(), last.width()) == (3, 272)
-        # Content passes under the card's rounded corners.
-        assert _rect(inspector, inspector._scroll).bottom() + 1 - action.top() == 6
+        assert _rect(inspector, _primary(_page(inspector, mode))).x() == 3
+        # Only the hairline's own pixel lies between the two.
+        assert action.top() - _rect(inspector, inspector._scroll).bottom() - 1 == 1
         bar.setValue(bar.maximum())
         qapp.processEvents()
         last = _rect(inspector, _last_card(inspector, mode))
         gap = action.top() - last.bottom() - 1
-        assert gap == 8 if bar.maximum() else gap > 8
+        assert gap == 9 if bar.maximum() else gap > 9
         above = inspector.childAt(action.x() + 40, action.top() + 2)
         assert above is _page(inspector, mode).action_card
 
 
-def test_scrolled_content_shows_beside_the_rounded_corners(pane, qapp):
-    _win, inspector = pane
+def _pixels(widget):
+    shot = QPixmap(widget.size())
+    shot.fill(QColor(255, 0, 255))
+    widget.render(shot, QPoint(), QRegion(), QWidget.DrawChildren)
+    return shot.toImage()
+
+
+def test_nothing_is_painted_behind_the_button_or_the_cards(pane, qapp):
+    win, inspector = pane
+    win.resize(320, 1400)
     qapp.processEvents()
-    stack = inspector._action_stack
-    shot = QPixmap(stack.size())
     under = QColor(255, 0, 255)
-    shot.fill(under)
-    stack.render(shot, QPoint(), QRegion(), QWidget.DrawChildren)
-    image = shot.toImage()
-    right, bottom = image.width() - 1, image.height() - 1
-    for x, y in ((0, 0), (right, 0), (0, bottom), (right, bottom)):
-        assert image.pixelColor(x, y) == under
-    assert image.pixelColor(20, 4) != under
+    image = _pixels(inspector._action_stack)
+    assert {image.pixelColor(x, 3).name() for x in range(image.width())} == {under.name()}
+    for mode in MODES:
+        inspector.set_mode(mode)
+        qapp.processEvents()
+        # The gap below the last card used to be a gray strip.
+        image = _pixels(inspector._scroll_body)
+        assert image.pixelColor(100, image.height() - 3) == under
+
+
+def test_line_shows_only_while_content_continues_below(pane, qapp):
+    win, inspector = pane
+    inspector.set_mode("frf")
+    inspector.frf_ctx._params_section.set_expanded(True)
+    qapp.processEvents()
+    bar, edge = inspector._scroll.verticalScrollBar(), inspector._action_edge
+    home = _rect(inspector, inspector.frf_ctx.btn_compute)
+    assert bar.maximum() > 8
+    for value, shown in ((0, True), (bar.maximum(), False), (0, True)):
+        bar.setValue(value)
+        qapp.processEvents()
+        assert edge.isVisible() == shown
+        assert _rect(inspector, inspector.frf_ctx.btn_compute) == home
+    win.resize(320, 1400)
+    qapp.processEvents()
+    assert not edge.isVisible()
 
 
 def test_help_link_is_outside_the_card_and_shared(pane, qapp):
@@ -296,7 +322,7 @@ def test_view_alerts_scrolls_to_the_facts_card(pane, qapp, mode):
     ctx.btn_view_alerts.click()
     card = _rect(inspector, ctx._facts_card)
     assert card.top() >= 0
-    assert _rect(inspector, ctx.action_card).top() - card.bottom() - 1 == 8
+    assert _rect(inspector, ctx.action_card).top() - card.bottom() - 1 == 9
     assert not ctx.btn_facts.isChecked()
 
 
@@ -313,7 +339,7 @@ def test_opened_section_is_scrolled_into_view(pane, qapp, mode):
     section.btn_collapser.click()
     seen, action = _rect(inspector, section), _rect(inspector, ctx.action_card)
     assert seen.top() >= _rect(inspector, inspector._scroll).top()
-    if section.height() + 14 <= inspector._scroll.viewport().height():
+    if section.height() + 8 <= inspector._scroll.viewport().height():
         assert action.top() - seen.bottom() - 1 >= 8
     else:
         assert seen.top() == _rect(inspector, inspector._scroll).top()

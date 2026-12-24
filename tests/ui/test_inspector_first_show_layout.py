@@ -360,7 +360,7 @@ def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, m
                 # Just enough to show the opened section, never past its header.
                 host = inspector._scroll.widget()
                 top = section.mapTo(host, section.rect().topLeft()).y()
-                over = top + section.height() + 14 - inspector._scroll.viewport().height()
+                over = top + section.height() + 8 - inspector._scroll.viewport().height()
                 wanted = min(max(wanted, over), top)
             assert bar.value() == wanted
             assert anchored_positions() == before

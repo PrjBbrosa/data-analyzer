@@ -206,6 +206,13 @@ def set_page_accent(button, mode: str, role: str) -> None:
     refresh_themed_style(button)
 
 
+def set_page_accent_role(button, role: str) -> None:
+    """Change the role of a control that already belongs to a page."""
+    binding = getattr(button, "_page_accent", None)
+    if binding is not None and binding.role != role:
+        set_page_accent(button, binding.mode, role)
+
+
 def set_page_plate_motion(button, enabled: bool) -> None:
     if getattr(button, "_page_plate_motion", False) != enabled:
         button._page_plate_motion = enabled

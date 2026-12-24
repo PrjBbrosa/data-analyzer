@@ -1244,7 +1244,7 @@ def test_time_contextual_has_no_preset_bar(qapp, qtbot):
 
 
 def test_inspector_primary_buttons_share_section_width(qapp, qtbot):
-    """Inspector primary buttons should share the same section button width."""
+    """The pinned buttons span the full width of the cards above them."""
     from pathlib import Path
 
     old_sheet = qapp.styleSheet()
@@ -1264,7 +1264,7 @@ def test_inspector_primary_buttons_share_section_width(qapp, qtbot):
             top_left = widget.mapTo(inspector, widget.rect().topLeft())
             return top_left.x(), top_left.x() + widget.width(), widget.width()
 
-        expected = rect_in_inspector(inspector.top.btn_apply_xaxis)
+        expected = rect_in_inspector(inspector._xaxis_card)
         assert rect_in_inspector(inspector.time_ctx.btn_plot) == expected
 
         for mode, ctx_name, button_name in (
@@ -1410,7 +1410,7 @@ def test_fft_relocated_amplitude_unit_keeps_288px_axis_geometry(qapp, qtbot):
         assert abs(unit_right - weighting_right) <= 2
         assert unit_right <= ctx.width()
         # Both folds open: 坐标轴设置 has its own card, 重叠率 is not shown.
-        assert ctx.sizeHint().height() == 781
+        assert ctx.sizeHint().height() == 771
     finally:
         qapp.setStyleSheet(old_sheet)
 

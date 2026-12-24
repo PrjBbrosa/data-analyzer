@@ -56,8 +56,8 @@ def test_hidden_frf_does_not_stretch_fs_or_outer_scroll(inspector, qapp, qtbot):
         assert abs(field_y - label_y) <= 2
         needed = (ctx.heightForWidth(ctx.width()) if ctx.hasHeightForWidth()
                   else ctx.sizeHint().height())
-        # 14 px: the card gutter plus what the pinned action card covers.
-        assert bar.maximum() == max(0, needed + 14 - scroll.viewport().height())
+        # 8 px: the gap under the last card.
+        assert bar.maximum() == max(0, needed + 8 - scroll.viewport().height())
         assert bar.maximum() < long_page
     collapsed = bar.maximum()
     ctx._preview_section.set_expanded(True)

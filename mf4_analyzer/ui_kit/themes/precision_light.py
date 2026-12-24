@@ -129,7 +129,6 @@ SURFACE_COLORS = MappingProxyType({
     "VIEW_TAB_HOVER_TEXT": "#1f3b68",
     "VIEW_TAB_SELECTED_LINE": "#2563eb",
     "VIEW_TAB_MARKER_GAP": "#e8f0ff",
-    "INSPECTOR_BODY_BG": "#fafbfc",
     "CHANNEL_CHECK_RIM": "#b8c1ce",
     "FILTER_LABEL_TEXT": "#1f2d3d",
 })

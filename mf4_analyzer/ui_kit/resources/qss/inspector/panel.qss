@@ -12,8 +12,9 @@ QScrollArea#inspectorScroll {
 QScrollArea#inspectorScroll > QWidget > QWidget {
     background-color: transparent;
 }
+/* No fill of its own: it ends with the last card, not with the panel. */
 QWidget#inspectorScrollBody {
-    background-color: {{INSPECTOR_BODY_BG}};
+    background-color: transparent;
     border: none;
 }
 Inspector QWidget[inspectorFieldHost="true"] {
@@ -231,11 +232,20 @@ Inspector QFrame#frfDisplayCard,
 Inspector QFrame#frfFactsCard,
 Inspector QFrame#fftFactsCard,
 Inspector QFrame#fftTimeFactsCard,
-Inspector QFrame#orderFactsCard,
-Inspector QFrame#inspectorActionCard {
+Inspector QFrame#orderFactsCard {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
+}
+
+/* The pinned button has no frame, only a line where content is cut off. */
+Inspector QFrame#inspectorActionCard {
+    background-color: transparent;
+    border: none;
+}
+Inspector QFrame#inspectorActionEdge {
+    background-color: {{SURFACE_PANEL_EDGE}};
+    border: none;
 }
 
 /* 有效事实 toggle beside the compute button. */

@@ -44,7 +44,7 @@ from ._helpers import (
     make_db_reference_control,
     recommend_preset_for_unit,
 )
-from ._effective_facts import attach_effective_facts_card
+from ._effective_facts import add_action_message, attach_effective_facts_card
 from .axis_card import AxisCardMixin
 from .collapsible import _CollapsibleParamSection
 from .presets import PresetBar
@@ -300,7 +300,7 @@ class OrderContextual(HeatmapSelectionMixin, AxisCardMixin, QWidget):
 
         self.lbl_progress = QLabel("", self.action_card)
         self.lbl_progress.hide()
-        self.action_card.layout().insertWidget(0, self.lbl_progress)
+        add_action_message(self.action_card.layout(), self.lbl_progress, 0)
 
         root.addWidget(params_card)
         root.addWidget(axis_card)

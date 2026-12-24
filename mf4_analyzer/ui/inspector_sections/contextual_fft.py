@@ -54,7 +54,7 @@ from ._helpers import (
     recommend_preset_for_unit,
 )
 from ._effective_facts import (
-    add_compute_row, attach_effective_facts_card, make_action_card,
+    add_action_message, add_compute_row, attach_effective_facts_card, make_action_card,
 )
 from .axis_card import AxisCardMixin
 from .collapsible import _CollapsibleParamSection
@@ -365,7 +365,7 @@ class FFTContextual(AxisCardMixin, QWidget):
         self._overlap_error = QLabel("重叠率请输入 0–95 的整数", self.action_card)
         self._overlap_error.setWordWrap(True)
         self._overlap_error.hide()
-        action_lay.addWidget(self._overlap_error)
+        add_action_message(action_lay, self._overlap_error)
         self.spin_avg_overlap.invalid_draft.connect(self._overlap_error.setVisible)
         add_compute_row(self, action_lay, self.btn_fft)
         root.addWidget(params_card)

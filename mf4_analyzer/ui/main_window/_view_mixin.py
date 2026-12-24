@@ -96,6 +96,9 @@ class ViewMixin:
                 dirty.end_restore()
             gate.leave()
             if not gate.busy:
+                prompt = getattr(self, "_plot_prompt", None)
+                if prompt is not None:
+                    prompt.refresh()
                 pending, gate.pending_axis_capture = gate.pending_axis_capture, None
                 if pending is not None and not self._project_dirty.close_teardown_started:
                     owner, reset_xlim = pending

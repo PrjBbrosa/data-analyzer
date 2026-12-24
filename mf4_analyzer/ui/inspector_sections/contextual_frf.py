@@ -43,6 +43,7 @@ from ._helpers import (
     _OptionalFormRow,
 )
 from ._effective_facts import (  # noqa: F401  — formatters re-exported below
+    add_action_message,
     add_compute_row,
     attach_effective_facts_card,
     format_effective_facts,
@@ -472,13 +473,16 @@ class FrfContextual(QWidget):
         self.lbl_validation.setObjectName("frfValidationMessage")
         self.lbl_validation.setWordWrap(True)
         self.lbl_validation.hide()
-        action_layout.addWidget(self.lbl_validation)
+        add_action_message(action_layout, self.lbl_validation)
         # S5: a multi-output overlay with a missing unit draws raw values on
         # one magnitude axis only after this explicit confirmation.
         self.chk_confirm_units = QCheckBox("单位未核实，按原值绘制", self.action_card)
         self.chk_confirm_units.setObjectName("frfConfirmUnits")
         self.chk_confirm_units.hide()
-        action_layout.addWidget(self.chk_confirm_units)
+        confirm_row = QHBoxLayout()
+        confirm_row.setContentsMargins(11, 0, 11, 0)
+        confirm_row.addWidget(self.chk_confirm_units)
+        action_layout.addLayout(confirm_row)
 
         self.btn_compute = QPushButton("计算频响")
         self.btn_compute.setIcon(Icons.mode_frf())

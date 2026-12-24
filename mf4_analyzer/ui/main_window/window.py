@@ -79,6 +79,7 @@ from ._state_holders import (
     TimeRenderGate,
     ViewFocusState,
 )
+from .plot_prompt import PlotPrompt, filter_state
 from .project_dirty import DirtyGuardResult, ProjectDirtyState
 from ._analysis_mixin import AnalysisMixin
 from .analysis_time_range import parse_span
@@ -344,6 +345,7 @@ class MainWindow(
         # After _connect: its handlers must run behind the window's own.
         from .time_overview_coordinator import TimeOverviewCoordinator
         self._time_overview = TimeOverviewCoordinator(self)
+        self._plot_prompt = PlotPrompt(self)
         from .startup_coordinator import StartupCoordinator
         self._startup_coordinator = StartupCoordinator(self)
         self._startup_preload_armed = False
@@ -4774,13 +4776,7 @@ class MainWindow(
                 canvas.invalidate_envelope_cache("range filter changed")
             self._last_range_state = cur_range_state
 
-        if filter_cfg.get("enabled"):
-            cur_filter_state = (
-                True,
-                tuple(sorted((filter_cfg.get("spec") or {}).items())),
-            )
-        else:
-            cur_filter_state = (False,)
+        cur_filter_state = filter_state(filter_cfg)
         canvas_key = id(canvas)
         last_filter_state = self._last_filter_state_by_canvas.get(canvas_key)
         if (

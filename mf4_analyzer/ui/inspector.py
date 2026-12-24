@@ -1,7 +1,7 @@
 """Right pane: persistent top + contextual bottom card.
 
-The primary button of each page sits in an action card pinned below the scroll
-area, with the help link under it.
+The primary button of each page is pinned below the scroll area, with the help
+link under it.
 
 Owns the inspector_state_dict (per section 12.1 of the design spec):
 caches the user's last input on each mode's contextual widget so that
@@ -55,9 +55,6 @@ from .inspector_sections.time_filter import FilterPanel
 _INSPECTOR_CONTENT_MAX_WIDTH = 272
 # Same gutter as between two cards.
 _CARD_GAP = 8
-# The action card covers this much of the scroll area, so that content passes
-# under its rounded corners instead of being cut along a line.
-_ACTION_OVERLAP = 6
 
 
 def _accent_choice(choice, mode):
@@ -190,7 +187,19 @@ class Inspector(QWidget):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         lay.addWidget(self._scroll, 1)
 
-        lay.addSpacing(-_ACTION_OVERLAP)
+        # Shown only while content continues below the visible part. Its pixel
+        # stays reserved, so that scrolling moves nothing.
+        self._action_edge = QFrame(self)
+        self._action_edge.setObjectName("inspectorActionEdge")
+        self._action_edge.setFixedSize(_INSPECTOR_CONTENT_MAX_WIDTH, 1)
+        policy = self._action_edge.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self._action_edge.setSizePolicy(policy)
+        self._action_edge.hide()
+        lay.addWidget(self._action_edge)
+        bar = self._scroll.verticalScrollBar()
+        bar.valueChanged.connect(self._sync_action_edge)
+        bar.rangeChanged.connect(self._sync_action_edge)
         self._action_stack = _ContextualStack(self)
         self._action_stack.setObjectName("inspectorActionStack")
         self._action_stack.setFixedWidth(_INSPECTOR_CONTENT_MAX_WIDTH)
@@ -200,7 +209,6 @@ class Inspector(QWidget):
         action_row.addItem(_ContextualStackItem(self._action_stack))
         action_row.addStretch(1)
         lay.addLayout(action_row)
-        self._action_stack.raise_()
 
         # 2026-06-22 unify-help-link: one persistent '?  使用说明' link pinned
         # to the Inspector's bottom-right, OUTSIDE the scroll area, so it sits
@@ -266,7 +274,7 @@ class Inspector(QWidget):
         self._scroll_body.setAttribute(Qt.WA_StyledBackground, True)
         self._scroll_body.setFixedWidth(_INSPECTOR_CONTENT_MAX_WIDTH)
         body_lay = QVBoxLayout(self._scroll_body)
-        body_lay.setContentsMargins(0, 0, 0, _CARD_GAP + _ACTION_OVERLAP)
+        body_lay.setContentsMargins(0, 0, 0, _CARD_GAP)
         body_lay.setSpacing(6)
 
         self._current_mode = 'time'
@@ -432,6 +440,11 @@ class Inspector(QWidget):
             self._settle_action_card()
         return super().eventFilter(watched, event)
 
+    def _sync_action_edge(self, *_args):
+        bar = self._scroll.verticalScrollBar()
+        # The last stretch is only the gap under the last card.
+        self._action_edge.setVisible(bar.maximum() - bar.value() > _CARD_GAP)
+
     def _settle_action_card(self):
         for layout in reversed(self._action_stack.currentWidget().findChildren(QLayout)):
             layout.activate()
@@ -472,7 +485,7 @@ class Inspector(QWidget):
 
     def _show_field(self, field):
         self._settle_page()
-        self._scroll.ensureWidgetVisible(field, 0, _CARD_GAP + _ACTION_OVERLAP)
+        self._scroll.ensureWidgetVisible(field, 0, _CARD_GAP)
 
     def _show_opened_filter(self, opened):
         if opened:
@@ -491,7 +504,7 @@ class Inspector(QWidget):
         if not widget.isVisible():
             return
         top = widget.mapTo(self._scroll.widget(), QPoint()).y()
-        bottom = top + widget.height() + _CARD_GAP + _ACTION_OVERLAP
+        bottom = top + widget.height() + _CARD_GAP
         bar = self._scroll.verticalScrollBar()
         wanted = max(bar.value(), bottom - self._scroll.viewport().height())
         bar.setValue(min(wanted, top))

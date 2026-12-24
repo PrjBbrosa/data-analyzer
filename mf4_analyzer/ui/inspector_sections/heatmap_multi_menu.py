@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..widgets.heatmap_selection_preview import HeatmapSelectionPreview, SelectionTitle
-from ._effective_facts import add_compute_row, make_action_card
+from ._effective_facts import add_action_message, add_compute_row, make_action_card
 from ._helpers import _make_analysis_header, _stacked_field
 
 _EMPTY_SELECTION = "请在左侧勾选通道"
@@ -76,6 +76,9 @@ class HeatmapSelectionMixin:
 
     def set_pending_preview(self, count, fs, nfft, *, clock=None):
         """Overlay pending metadata without sampling, changing Fs or emitting edits."""
+        # Channels ticked but not computed yet, whatever the shown result says.
+        self._selection_waits = bool(count)
+        self.sync_compute_prompt()
         if not count:
             if self._pending_summary is not None:
                 self._pending_summary = None
@@ -111,7 +114,7 @@ class HeatmapSelectionMixin:
         self.selection_action.setTextFormat(Qt.PlainText)
         self.selection_action.setWordWrap(True)
         self.selection_action.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        layout.addWidget(self.selection_action)
+        add_action_message(layout, self.selection_action)
         self.btn_run_details = QPushButton("查看计算进度", self)
         self.btn_run_details.setProperty("role", "quiet")
         self.btn_run_details.hide()

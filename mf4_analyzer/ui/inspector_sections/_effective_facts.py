@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ...ui_kit.icons import Icons
+from ...ui_kit.page_accent import set_page_accent_role
 from ._helpers import _make_group_header
 
 
@@ -348,20 +349,34 @@ def normalize_effective_warnings(warnings) -> list[str]:
     return seen
 
 
+# The border and side padding of a card.
+_MESSAGE_INSET = (11, 0, 11, 0)
+
+
 def make_action_card(host) -> QVBoxLayout:
     """Build ``host.action_card``: what blocks a run, then the primary button.
 
-    Inspector pins this card below its scroll area. Used alone, the page keeps
-    it as its own last card. Everything goes above the button row: the card
-    grows upward, so the button stays where it is.
+    Inspector pins it below its scroll area. Used alone, the page keeps it as
+    its own last card. It has no frame: the button is as wide as the cards.
+    Everything goes above the button row, so it grows upward and the button
+    stays where it is.
     """
     host.action_card = QFrame(host)
     host.action_card.setObjectName("inspectorActionCard")
-    host.action_card.setAttribute(Qt.WA_StyledBackground, True)
     layout = QVBoxLayout(host.action_card)
-    layout.setContentsMargins(10, 10, 10, 10)
+    layout.setContentsMargins(0, 7, 0, 3)
     layout.setSpacing(6)
     return layout
+
+
+def add_action_message(layout, widget, index=-1) -> None:
+    """Add a line of text above the button, in line with the text in the cards.
+
+    The label carries its own indent. An indented layout around it would give
+    wrapped text a wrong height and push the button down.
+    """
+    widget.setContentsMargins(*_MESSAGE_INSET)
+    layout.insertWidget(index, widget)
 
 
 def add_compute_row(host, layout, primary) -> QToolButton:
@@ -380,7 +395,7 @@ def add_compute_row(host, layout, primary) -> QToolButton:
     btn_view_alerts.setCursor(Qt.PointingHandCursor)
     btn_view_alerts.setFocusPolicy(Qt.StrongFocus)
     alert_row = QHBoxLayout()
-    alert_row.setContentsMargins(0, 0, 0, 0)
+    alert_row.setContentsMargins(*_MESSAGE_INSET)
     alert_row.setSpacing(6)
     alert_row.addWidget(lbl_alert_count, 1)
     alert_row.addWidget(btn_view_alerts)
@@ -394,6 +409,8 @@ def add_compute_row(host, layout, primary) -> QToolButton:
     # Tab order follows parenting: the primary button must join before the toggle.
     layout.addLayout(row)
     row.addWidget(primary, 1)
+    host._compute_button = primary
+    host._selection_waits = False
     button = QToolButton(host)
     button.setObjectName("inspectorFactsToggle")
     button.setCheckable(True)
@@ -475,6 +492,13 @@ def attach_effective_facts_card(
     host._effective_attention = []
     host._effective_facts_stale = False
     host._facts_shortened = False
+    host._facts_computed = False
+
+    def sync_compute_prompt() -> None:
+        """Color the button only while pressing it would give a new result."""
+        settled = (host._facts_computed and not host._effective_facts_stale
+                   and not host._selection_waits)
+        set_page_accent_role(host._compute_button, "quiet" if settled else "primary")
 
     def _refresh_effective_facts(*_args) -> None:
         opened = host.btn_facts.isChecked()
@@ -509,6 +533,7 @@ def attach_effective_facts_card(
             widget.setProperty("factsState", state)
             widget.style().unpolish(widget)
             widget.style().polish(widget)
+        sync_compute_prompt()
 
     def set_effective_facts_groups(groups, warnings=()) -> None:
         """Publish per-source FFT facts. ``groups`` is ``(header, facts, extra)``."""
@@ -538,6 +563,8 @@ def attach_effective_facts_card(
             return
         host._effective_attention = attention
         host._effective_facts_rows = rows
+        # A refused run lists its reasons here without any facts.
+        host._facts_computed = any(facts is not None for _header, facts, _extra in groups)
         host._effective_warnings = merged
         host._effective_facts_stale = False
         host._facts_shortened = bool(shortened)
@@ -550,6 +577,7 @@ def attach_effective_facts_card(
             clear_effective_facts()
             return
         host._effective_facts_rows = format_effective_facts(facts)
+        host._facts_computed = True
         host._effective_attention = attention_facts(facts)
         merged = list(normalize_effective_warnings(warnings))
         for extra in (shortened_nfft_warning(facts), common_span_warning(facts)):
@@ -567,6 +595,7 @@ def attach_effective_facts_card(
 
     def clear_effective_facts() -> None:
         host._effective_facts_rows = []
+        host._facts_computed = False
         host._effective_warnings = []
         host._effective_attention = []
         host._effective_facts_stale = False
@@ -592,6 +621,7 @@ def attach_effective_facts_card(
     def effective_facts_is_stale() -> bool:
         return bool(host._effective_facts_stale)
 
+    host.sync_compute_prompt = sync_compute_prompt
     host.set_effective_facts = set_effective_facts
     host.set_effective_facts_groups = set_effective_facts_groups
     host.clear_effective_facts = clear_effective_facts
