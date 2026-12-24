@@ -108,7 +108,7 @@ _BASELINE = {
     "ui/pg_canvas/dense_raster.py": (20, 8),
     "ui/pg_canvas/empty_hint.py": (3, 3),
     "ui/pg_canvas/heatmap_canvas.py": (17, 12),
-    "ui/pg_canvas/line_canvas.py": (78, 44),
+    "ui/pg_canvas/line_canvas.py": (75, 41),
     "ui/pg_canvas/overlay_axes.py": (77, 48),
     "ui/pg_canvas/quality.py": (34, 15),
     "ui/pg_canvas/remarks.py": (13, 6),

@@ -37,6 +37,15 @@ _TIP = (
     "Ctrl + 滚轮缩放；点一下后可用 ←/→ 移动，PgUp/PgDn 翻一屏。\n"
     "拖动途中按 Esc 撤销这次拖动。"
 )
+_LOOK_OR_SELECT = (
+    "\n全时段下只移动图面，不改参与计算的数据。\n"
+    "指定范围下，或图面还没有内容时，选定参与计算的数据。"
+)
+#: What a drag means, where it is not just moving the chart.
+_PAGE_TIPS = {
+    "fft": _LOOK_OR_SELECT, "fft_time": _LOOK_OR_SELECT, "order": _LOOK_OR_SELECT,
+    "frf": "\n拖出一段，即选定参与计算的数据。",
+}
 
 
 def _length(lo, hi):
@@ -71,6 +80,7 @@ class OverviewStrip(QWidget):
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setEnabled(False)
         self.setToolTip(_TIP)
         self._mode = "time"
         self._t = self._y = None
@@ -78,6 +88,8 @@ class OverviewStrip(QWidget):
         self._extent = None
         self._window = None
         self._active = True
+        self._movable = True
+        self._placeholder = ""
         self._plotted = None
         self._lines = None
         self._lines_key = None
@@ -99,22 +111,37 @@ class OverviewStrip(QWidget):
         if t is not self._t or y is not self._y or extent != self._extent:
             self._lines = self._backdrop_key = None
         self._t, self._y, self._color, self._extent = t, y, color, extent
+        self.setEnabled(extent is not None)  # an empty strip is no Tab stop
         self.update()
 
     def set_mode(self, mode):
         if mode != self._mode:
             self.cancel()
             self._mode = mode
+            self.setToolTip(_TIP + _PAGE_TIPS.get(mode, ""))
             self.update()
 
-    def set_window(self, lo, hi, *, active=True):
-        """Project the displayed range. The user's own drag outranks it."""
+    def set_placeholder(self, text):
+        """Said in place of a curve while there is none."""
+        if text != self._placeholder:
+            self._placeholder = text
+            self.update()
+
+    def set_window(self, lo, hi, *, active=True, movable=None):
+        """Project the displayed range. The user's own drag outranks it.
+
+        ``active``: the box limits data, or is the chart itself. It is grey
+        when it only shows what an analysis chart displays. ``movable``
+        (default: same as ``active``): without it the only gesture is drawing
+        a new box.
+        """
         if self.is_adjusting():
             return
-        window = (float(lo), float(hi))
-        if (window, bool(active)) == (self._window, self._active):
+        active = bool(active)
+        state = (float(lo), float(hi)), active, active if movable is None else bool(movable)
+        if state == (self._window, self._active, self._movable):
             return
-        self._window, self._active = window, bool(active)
+        self._window, self._active, self._movable = state
         self.update()
 
     def set_plotted(self, span):
@@ -128,6 +155,9 @@ class OverviewStrip(QWidget):
 
     def is_active(self):
         return self._active
+
+    def mode(self):
+        return self._mode
 
     def plotted_range(self):
         return self._plotted
@@ -241,6 +271,11 @@ class OverviewStrip(QWidget):
     def paintEvent(self, _event):  # noqa: N802 - Qt API
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self._backdrop())
+        if self._extent is None and self._placeholder:
+            painter.setPen(QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"]))
+            painter.drawText(self.rect(), Qt.AlignCenter, self.fontMetrics().elidedText(
+                self._placeholder, Qt.ElideRight, self.width() - 12))
+            return
         if self._extent is None or self._window is None:
             return
         painter.setRenderHint(QPainter.Antialiasing)
@@ -254,7 +289,7 @@ class OverviewStrip(QWidget):
         painter.setPen(QPen(ink, 1.4 if self.hasFocus() else 1))
         painter.setBrush(wash)
         painter.drawRoundedRect(rect, 3, 3)
-        if self._active and rect.width() > 26:
+        if self._movable and rect.width() > 26:
             painter.setPen(QPen(ink, 2))
             for x in (rect.left() + 4, rect.right() - 4):
                 painter.drawLine(QPointF(x, rect.center().y() - 5), QPointF(x, rect.center().y() + 5))
@@ -301,7 +336,7 @@ class OverviewStrip(QWidget):
         return self._extent is not None and self._window is not None and self.isEnabled()
 
     def _hit(self, x):
-        if not self._active:
+        if not self._movable:
             return "sweep"
         rect = self._window_rect()
         whole = _covers(self._window, self._extent)
@@ -429,7 +464,7 @@ class OverviewStrip(QWidget):
             Qt.Key_Left: -.1, Qt.Key_Right: .1, Qt.Key_PageUp: -1, Qt.Key_PageDown: 1,
         }.get(event.key())
         # Without a selection there is no box to move.
-        if step is None or not self._ready() or _covers(self._window, self._extent) or not self._active:
+        if step is None or not self._ready() or _covers(self._window, self._extent) or not self._movable:
             super().keyPressEvent(event)
             return
         lo, hi = self._window
@@ -452,7 +487,11 @@ class OverviewStrip(QWidget):
 
 
 class TimeOverview(QWidget):
-    """Curve name, selected length and the strip. Hidden without a curve."""
+    """Curve name, selected length and the strip. Never hidden.
+
+    Without a curve it says why, at the same height, so that ticking the first
+    channel does not push the rows below it down.
+    """
 
     curve_chosen = pyqtSignal(object)
 
@@ -497,8 +536,14 @@ class TimeOverview(QWidget):
         self.strip.set_curve(t, y, color, extent)
         self._sync_span()
 
-    def set_window(self, lo, hi, *, active=True):
-        self.strip.set_window(lo, hi, active=active)
+    def show_placeholder(self, text):
+        self.strip.set_placeholder(text)
+        self.set_choices((), None)
+        self.set_plotted(None)
+        self.set_curve(None, None, None, None)
+
+    def set_window(self, lo, hi, *, active=True, movable=None):
+        self.strip.set_window(lo, hi, active=active, movable=movable)
         self._sync_span()
 
     def set_plotted(self, span):
@@ -518,7 +563,7 @@ class TimeOverview(QWidget):
         self.curve_chosen.emit(action.data())
 
     def _sync_name(self):
-        label = tip = ""
+        label, tip = "全程", ""
         for key, text, full in self._choices:
             if key == self._chosen:
                 label, tip = text, full
@@ -549,8 +594,9 @@ class TimeOverview(QWidget):
         lo, hi = float(max(window[0], extent[0])), float(min(window[1], extent[1]))
         plotted = self.strip.plotted_range()
         if plotted is not None and (hi <= plotted[0] or lo >= plotted[1]):
-            self.span.setText("未绘图，点「绘图」")
-            self.span.setToolTip("图里没有这一段的数据。点「绘图」后按当前范围显示。")
+            state, button = ("未绘图", "绘图") if self.strip.mode() == "time" else ("未计算", "计算")
+            self.span.setText(f"{state}，点「{button}」")
+            self.span.setToolTip(f"图里没有这一段的数据。点「{button}」后按当前范围显示。")
             self._span_room = self.span.sizeHint().width()
             return
         ends = f"\n起点 {lo!r} s\n终点 {hi!r} s" if hi > lo else ""

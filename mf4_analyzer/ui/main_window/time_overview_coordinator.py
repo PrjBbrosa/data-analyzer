@@ -5,7 +5,11 @@ means there, and this is the only place that knows:
 
 * 时域: the range is the visible X of the focused chart. Dragging moves the
   chart, which in turn writes the fields.
-* 频谱 / 时频 / 阶次 / 频响: the range selects the data to compute. A drag is
+* 频谱 / 时频 / 阶次 under 全时段: the box is what the chart shows, the time
+  preview below the spectrum or the map itself. Dragging moves that chart and
+  nothing else. The box is grey, because it limits no data.
+* The same pages under 指定范围, 频响 (its chart has no time axis), and a page
+  whose chart is still empty: the range selects the data to compute. A drag is
   submitted once, on release, through the same path as typed values. Nothing
   here starts a computation.
 
@@ -29,6 +33,7 @@ from .heatmap_targets import heatmap_source_revision, independent_extent
 
 #: Columns kept per curve: the panel is 272 px wide, drawn at up to 2x.
 _COLUMNS = 512
+_HEATMAPS = ("fft_time", "order")
 #: Reduced curves kept for quick page and curve changes.
 _CACHE_SIZE = 24
 
@@ -46,13 +51,14 @@ class TimeOverviewCoordinator(QObject):
         self._display_range = None
         self._pane_ranges = {}  # section -> (pane, range) last put on show
         self._dragged_canvas = None
-        self._before_drag = None  # (view id, chart X, 开始/结束) for Esc
+        self._before_drag = None  # (scope, chart X, 开始/结束) for Esc
         self._wanted = None
         self._follow_for = None  # (chart, view id) the pending follow belongs to
 
         # However many mouse moves arrive in a frame, the chart moves once.
         self._push_timer = self._one_shot(self._push)
         self._follow_timer = self._one_shot(self._on_follow_due)
+        self._map_timer = self._one_shot(self._on_map_moved)
         self._refresh_timer = self._one_shot(self.refresh)
         self._curve_timer = self._one_shot(partial(self.refresh, read_slow=True))
 
@@ -121,6 +127,32 @@ class TimeOverviewCoordinator(QObject):
             return None
         return canvas
 
+    def _viewed_chart(self):
+        """The analysis chart that 全时段 looks around in, else None.
+
+        None means that a drag selects data: 指定范围, 频响, a range that was
+        typed or refused, channels ticked but not computed, an empty chart.
+        """
+        w, mode = self._window, self._mode()
+        if mode not in ("fft", *_HEATMAPS) or not self._top.uses_full_range():
+            return None
+        if not w.analysis_managers[mode].views:
+            return None
+        state, idx = w._analysis_range_target(mode)
+        if mode in _HEATMAPS and w._heatmap_multi.selection.get(mode, state, idx):
+            return None
+        canvas = w._canvas_for_view_pane(mode, state, idx)
+        return canvas if canvas is not None and self._seconds_on(canvas) else None
+
+    def _chart(self):
+        """The chart that a drag moves, if it moves one."""
+        return self._time_canvas() if self._mode() == "time" else self._viewed_chart()
+
+    def _seconds_on(self, canvas):
+        if self._mode() == "fft":
+            return canvas.visible_preview_seconds()
+        return canvas.get_visible_xlim()
+
     def _candidates(self):
         """(scope, [(channel key, role)]) of the curves behind this range."""
         w, mode = self._window, self._mode()
@@ -174,9 +206,8 @@ class TimeOverviewCoordinator(QObject):
             self._scope = scope
         self._strip.set_mode(mode)
         if not rows:
-            self._panel.set_choices((), None)
-            self._panel.set_curve(None, None, None, None)
-            self._show(False)
+            self._top.show_viewed_span(None)
+            self._panel.show_placeholder(self._why_empty(mode))
             return
         keys = [key for key, _role in rows]
         chosen = self._chosen.get(scope)
@@ -192,13 +223,16 @@ class TimeOverviewCoordinator(QObject):
             # A View that never saved a range leaves the last one's numbers in
             # the fields. Under 全时段 they only describe the chart.
             self._follow_chart()
+        elif mode in _HEATMAPS:
+            self._follow_map()
         self._project_window(*self._top.displayed_range())
-        self._show(True)
 
-    def _show(self, visible):
-        if self._panel.isHidden() == visible:
-            self._panel.setVisible(visible)
-            self._window.inspector._settle_page()
+    def _why_empty(self, mode):
+        if mode == "frf":
+            return "选择输入和输出后显示整段曲线"
+        if mode == "time" and self._window._custom_xaxis_spec.mode == CHANNEL_MODE:
+            return "横坐标是通道，不能按时间选取"
+        return "勾选通道后显示整段曲线"
 
     def _extent(self, mode, keys):
         """Length of the strip: the same range 全时段 stands for on this page."""
@@ -209,13 +243,30 @@ class TimeOverviewCoordinator(QObject):
         return span if valid else None
 
     def _plotted(self, extent):
+        """The part the chart holds, when that is not everything."""
         canvas = self._time_canvas()
+        if canvas is None:
+            canvas = self._cropped_map()
         if canvas is None:
             return None
         lo, hi = canvas.get_data_x_union()
         slack = (extent[1] - extent[0]) * 1e-3
         cut = lo > extent[0] + slack or hi < extent[1] - slack
         return (float(lo), float(hi)) if cut else None
+
+    def _cropped_map(self):
+        """A map computed from a selected range while 全时段 is chosen again.
+
+        A map of the full range also starts and ends a little inside it, by
+        half a frame or by the first usable speed. That is not a missing part.
+        """
+        mode = self._mode()
+        canvas = self._viewed_chart() if mode in _HEATMAPS else None
+        if canvas is None:
+            return None
+        state, idx = self._window._analysis_range_target(mode)
+        binding = state.panes[idx].result_binding
+        return canvas if binding is not None and binding.request.time_range is not None else None
 
     def _labels(self, rows):
         w = self._window
@@ -260,9 +311,29 @@ class TimeOverviewCoordinator(QObject):
 
     # ---- fields and chart -> strip ----
     def _project_window(self, lo, hi):
+        active = self._mode() == "time" or self._top.range_enabled()
         self._panel.set_window(
-            lo, hi, active=self._mode() == "time" or self._top.range_enabled(),
+            lo, hi, active=active, movable=active or self._viewed_chart() is not None,
         )
+
+    def follow_heatmap(self):
+        """A 时频/阶次 map moved. Several moves in a frame are read once."""
+        if self._mode() in _HEATMAPS:
+            self._map_timer.start()
+
+    def _on_map_moved(self):
+        if self._mode() in _HEATMAPS:
+            self._follow_map()
+
+    def _follow_map(self):
+        """A zoomed map shows its seconds; a whole one stands for 全时段."""
+        canvas, span = self._viewed_chart(), None
+        if canvas is not None:
+            (lo, hi), whole = canvas.get_visible_xlim(), canvas.get_data_x_union()
+            slack = (whole[1] - whole[0]) * 1e-3
+            if lo > whole[0] + slack or hi < whole[1] - slack:
+                span = lo, hi
+        self._top.show_viewed_span(span)
 
     def _on_chart_moving(self):
         # A View being restored owns its own range; the chart is not the source.
@@ -295,6 +366,13 @@ class TimeOverviewCoordinator(QObject):
         return w._applying_view or w._opening_project or w._restoring_project
 
     def _follow_chart(self):
+        mode = self._mode()
+        if mode in _HEATMAPS:
+            self._follow_map()
+            return
+        if mode == "fft":
+            self._window._sync_fft_preview_display()
+            return
         canvas = self._time_canvas()
         if canvas is not None:
             self._window._sync_time_range_inputs_from_visible_xlim(canvas.get_visible_xlim())
@@ -307,7 +385,7 @@ class TimeOverviewCoordinator(QObject):
 
     # ---- strip -> chart or range ----
     def _on_dragged(self, lo, hi, sweeping):
-        canvas = None if sweeping else self._time_canvas()
+        canvas = None if sweeping else self._chart()
         if canvas is None:
             self._top.show_dragged_span((lo, hi))
             return
@@ -316,8 +394,7 @@ class TimeOverviewCoordinator(QObject):
                 # The numbers still owe the chart an earlier move.
                 self._follow_timer.stop()
                 self._on_follow_due()
-            self._before_drag = (self._focused_view_id(canvas), canvas.get_visible_xlim(),
-                                 self._top.range_values())
+            self._before_drag = (self._scope, self._seconds_on(canvas), self._top.range_values())
             self._dragged_canvas = canvas
             canvas.begin_x_drag()
         self._wanted = (lo, hi)
@@ -345,11 +422,9 @@ class TimeOverviewCoordinator(QObject):
         if self._dragged_canvas is not None:
             self._push()
             self._end_chart_drag()
-        elif self._mode() == "time":
+        elif self._mode() == "time" or self._viewed_chart() is not None:
             self._top.show_dragged_span(None)
-            canvas = self._time_canvas()
-            if canvas is not None:
-                canvas.set_xlim(lo, hi)
+            self._move_chart(self._chart(), lo, hi)
         else:
             self._top.submit_dragged_span(lo, hi)
             if self._mode() == "fft":
@@ -357,18 +432,35 @@ class TimeOverviewCoordinator(QObject):
             w._note_user_project_mutation()
         self._project_window(*self._top.displayed_range())
 
+    def _move_chart(self, canvas, lo, hi):
+        if canvas is None:
+            return
+        if self._mode() == "time":
+            canvas.set_xlim(lo, hi)
+            return
+        canvas.begin_x_drag()
+        canvas.drag_x_to(lo, hi)
+        canvas.end_x_drag()
+        self._follow_chart()
+
     def _on_cancelled(self, undo):
         canvas, before = self._dragged_canvas, self._before_drag
+        if undo and canvas is not None and self._mode() != "time":
+            # Back before the drag ends, so that it ends as no change at all.
+            if canvas is self._viewed_chart() and before[0] == self._scope:
+                self._wanted = before[1]
+                self._push()
+            undo = False
         if not self._end_chart_drag():
             self._top.show_dragged_span(None)
         elif undo:
             self._undo_chart_drag(canvas, *before)
         self._project_window(*self._top.displayed_range())
 
-    def _undo_chart_drag(self, canvas, view_id, xlim, numbers):
+    def _undo_chart_drag(self, canvas, scope, xlim, numbers):
         """Esc: the chart and the numbers go back to where the drag began."""
         if (self._restoring() or canvas is not self._time_canvas()
-                or view_id != self._focused_view_id(canvas)):
+                or scope != ("time", self._focused_view_id(canvas), 0)):
             return
         # Settles in this call. A later settle would write the chart's range
         # over the numbers, and 指定范围 may be wider than the chart.
@@ -378,9 +470,13 @@ class TimeOverviewCoordinator(QObject):
         self._top.set_range_values(*numbers)
 
     def _on_full_requested(self):
-        canvas = self._time_canvas()
-        if canvas is not None:
-            canvas.reset_view_to_data_extents()
-        elif self._mode() != "time" and self._top.range_enabled():
+        canvas = self._chart()
+        if self._mode() == "time":
+            if canvas is not None:
+                canvas.reset_view_to_data_extents()
+        elif canvas is not None:
+            canvas.show_all_x()
+            self._follow_chart()
+        elif self._top.range_enabled():
             self._top.set_range_enabled(False)
             self._window._note_user_project_mutation()

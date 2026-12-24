@@ -82,7 +82,9 @@ from mf4_analyzer.ui.pg_canvas.analysis_axes import (  # noqa: F401
     time_axis_display_extent,
 )
 from mf4_analyzer.ui.pg_canvas.context_menu import redesign_pg_context_menu
-from mf4_analyzer.ui.pg_canvas.empty_hint import EmptyHintOverlay
+from mf4_analyzer.ui.pg_canvas.empty_hint import (
+    STALE_TEXT, EmptyHintOverlay, StaleBanner,
+)
 from mf4_analyzer.ui.pg_canvas.slice_panel import _SliceDirToggle, _SliceStrip
 from mf4_analyzer.ui.pg_canvas._shared import (
     show_major_grid_left_bottom_only,
@@ -385,6 +387,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
     # ``levels_changed``, which MainWindow still treats as a colorbar drag.
     color_policy_committed = pyqtSignal(bool, float, float)
     manual_zoom_changed = pyqtSignal(bool)
+    #: The visible time range moved, for whatever reason.
+    x_view_changed = pyqtSignal()
     # User pan/box/modifier-wheel/View-All on the heatmap (not the slice).
     # plot_or_update_heatmap / empty View-All / full_reset must not emit this.
     viewport_intent_committed = pyqtSignal()
@@ -522,6 +526,11 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             reposition_slot=self._reposition_empty_hint,
             on_state=self._store_empty_hint_state,
         )
+        self._stale_banner = StaleBanner(
+            viewbox_getter=lambda: self._plot.vb,
+            reposition_slot=self._reposition_stale_banner,
+        )
+        self._x_before_drag = None
         self._mouse_mode_controller = None
         self._copy_image_handler = None
         self._replot_callbacks = []
@@ -548,6 +557,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             pass
         self._plot.vb.sigYRangeChanged.connect(self._check_main_axis_room)
         self._plot.vb.sigXRangeChanged.connect(self._refresh_bottom_x_ticks)
+        self._plot.vb.sigXRangeChanged.connect(self.x_view_changed)
         self._plot.vb.sigResized.connect(self._refresh_bottom_x_ticks)
         self._plot.vb.sigRangeChangedManually.connect(
             self._on_interactive_range_changed)
@@ -1173,6 +1183,33 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             return None
         return _heatmap_xy_from_viewbox(self._plot.vb)
 
+    def get_visible_xlim(self):
+        viewport = self.capture_xy_viewport()
+        return viewport and viewport[0]
+
+    # A control outside the chart moves the visible time. It ends as one user
+    # pan, or as nothing when the chart is back where it started.
+    def begin_x_drag(self) -> None:
+        self._x_before_drag = self.get_visible_xlim()
+        self.disable_interactive_quality()
+
+    def drag_x_to(self, lo, hi) -> None:
+        if self._has_result:
+            self._plot.setXRange(float(lo), float(hi), padding=0)
+
+    def end_x_drag(self) -> None:
+        before, self._x_before_drag = self._x_before_drag, None
+        self.schedule_idle_quality()
+        if before is not None and before != self.get_visible_xlim():
+            self.manual_zoom_changed.emit(True)
+            self._emit_viewport_intent(axes=('x',))
+
+    def show_all_x(self) -> None:
+        extent = self.get_data_x_union()
+        if extent is not None:
+            self.drag_x_to(*extent)
+            self._emit_viewport_intent(action='home', axes=('x',))
+
     def data_xy_extents(self):
         """Raw image extents (flush-edge), independent of the live zoom."""
         if self._extents is None:
@@ -1252,6 +1289,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
                 slice_axis = self._y_label if self._slice_dir == "y" else self._x_label
                 self._update_slice_hint(slice_axis, self._slice_marker.value())
         self._empty_hint.refresh_theme()
+        self._stale_banner.refresh_theme()
         self._project_remarks()
         self._glw.update()
 
@@ -1263,6 +1301,19 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._note_presentation_content_invalidated()
         self._cancel_presentation_paint_ack()
         self._empty_hint.show(text)
+
+    def set_result_stale(self, stale: bool) -> None:
+        """Say that the picture is from an earlier request. Colors stay exact."""
+        if not (stale and self._has_result):
+            self._stale_banner.clear()
+        elif not self._stale_banner.text:
+            self._stale_banner.show(STALE_TEXT)
+
+    def is_result_stale(self) -> bool:
+        return bool(self._stale_banner.text)
+
+    def _reposition_stale_banner(self, *_args) -> None:
+        self._stale_banner.reposition()
 
     def _reposition_empty_hint(self, *_args) -> None:
         self._empty_hint.reposition()
@@ -1328,6 +1379,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._note_presentation_content_invalidated()
         self._cancel_presentation_paint_ack()
         self.clear_empty_hint()
+        self._stale_banner.clear()
         # Reset any panel-driven slice ranges. plot_result re-sets them AFTER
         # this call from the FFT-vs-Time inspector knobs; direct callers (the
         # Order path) leave them None so the slice keeps following the live
@@ -1508,6 +1560,7 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         self._clear_pending_manual_axes()
         self._observed_main_viewport = None
         self.clear_empty_hint()
+        self._stale_banner.clear()
         self.clear_remarks()
         self._overlay_source = None
         self._img.clear()

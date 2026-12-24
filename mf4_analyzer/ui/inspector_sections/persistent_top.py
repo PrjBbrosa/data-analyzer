@@ -167,6 +167,10 @@ class PersistentTop(QWidget):
     )
     _ANALYSIS_RANGE_FULL_TIP = "全时段使用当前分析来源的完整数据。"
     _FFT_PREVIEW_TIP = "起止时间显示预览可见的一段，计算使用各信号全时段。"
+    _HEATMAP_VIEW_TIP = "起止时间显示图上可见的一段，计算使用完整数据。"
+    _VIEW_TIPS = {
+        "fft": _FFT_PREVIEW_TIP, "fft_time": _HEATMAP_VIEW_TIP, "order": _HEATMAP_VIEW_TIP,
+    }
     _RANGE_SELECTED_TIP = "使用下方起止时间。"
     _RANGE_STATUS_TEXT = {
         "full": "",
@@ -213,7 +217,7 @@ class PersistentTop(QWidget):
         self._range_group = g
         g.setToolTip("限制参与绘图、统计、单次分析和导出的时间窗口（单位：秒）。")
         # A hidden QFormLayout row still costs its spacing, so the optional
-        # strip and status line are separate widgets of this box.
+        # status line is a separate widget of this box.
         range_lay = QVBoxLayout(g)
         range_lay.setContentsMargins(0, 0, 0, 0)
         range_lay.setSpacing(4)
@@ -222,7 +226,6 @@ class PersistentTop(QWidget):
         range_lay.addLayout(mode_form)
         self.overview = TimeOverview()
         range_lay.addWidget(self.overview)
-        self.overview.hide()
         self._range_fields = QWidget(g)
         self._range_fields.setObjectName("timeRangeFields")
         self._range_form = QFormLayout(self._range_fields)
@@ -395,7 +398,7 @@ class PersistentTop(QWidget):
         self._range_checked_by_mode = {}
         self._range_silent = False
         self._range_committed = None
-        self._fft_preview_span = None
+        self._viewed_span = None
         self._range_intent_kind = None
         self._range_limits = (0.0, 1e9)
         self._range_edit_revision = 0
@@ -582,8 +585,8 @@ class PersistentTop(QWidget):
         full_tip = (
             self._ANALYSIS_RANGE_FULL_TIP if analysis else self._TIME_RANGE_FULL_TIP
         )
-        if self._range_mode == "fft":
-            full_tip = self._FFT_PREVIEW_TIP
+        if self._range_mode in self._VIEW_TIPS:
+            full_tip = self._VIEW_TIPS[self._range_mode]
         self.combo_range.setItemData(0, full_tip, Qt.ToolTipRole)
         self.combo_range.setItemData(1, self._RANGE_SELECTED_TIP, Qt.ToolTipRole)
         self.choice_range.refresh_from_bound_combo()
@@ -601,7 +604,7 @@ class PersistentTop(QWidget):
         key = str(kind or "full")
         self._range_intent_kind = "review" if needs_review else key
         if self._range_intent_kind != "full":
-            self.show_fft_preview_span(None)
+            self.show_viewed_span(None)
         extra_errors = tuple(item for item in (errors or ()) if item)
         extra_notes = tuple(item for item in (notes or ()) if item)
         if needs_review:
@@ -702,7 +705,7 @@ class PersistentTop(QWidget):
         """Project combo index and spin readonly from chk_range truth."""
         enabled = bool(self.chk_range.isChecked())
         if enabled:
-            self.show_fft_preview_span(None)
+            self.show_viewed_span(None)
         want = 1 if enabled else 0
         old = self.combo_range.blockSignals(True)
         try:
@@ -892,25 +895,28 @@ class PersistentTop(QWidget):
             values,
         ):
             if preview:
-                spin.setToolTip(f"预览{label}：{value!r} 秒。\n{self._FFT_PREVIEW_TIP}")
+                spin.setToolTip(f"预览{label}：{value!r} 秒。\n{self._VIEW_TIPS[self._range_mode]}")
                 continue
             spin.setToolTip(
                 f"当前时间范围{label}：{value!r} 秒。\n"
                 "支持小数秒；仅修改一端会保留另一端的完整精度。"
             )
 
-    def show_fft_preview_span(self, span):
-        """Mirror seconds in the read-only editors without committing an edit."""
+    def show_viewed_span(self, span):
+        """Mirror seconds in the read-only editors without committing an edit.
+
+        What the 频谱 preview shows, or a zoomed 时频/阶次 map.
+        """
         if span is not None and (
-            self._range_mode != "fft" or self._range_intent_kind != "full"
-            or self.range_enabled() or self._range_committed is None
+            self._range_mode not in self._VIEW_TIPS or not self.uses_full_range()
+            or self._range_committed is None
             or self._range_user_editing or self._range_start_raw is not None
             or self._range_end_raw is not None
         ):
             return
-        if span == self._fft_preview_span:
+        if span == self._viewed_span:
             return
-        self._fft_preview_span = span
+        self._viewed_span = span
         values = self._range_committed if span is None else span
         self._show_span(span, values)
         self._set_endpoint_tips(values, preview=span is not None)
@@ -920,14 +926,18 @@ class PersistentTop(QWidget):
             spin.show_preview(value if span is not None else None)
         self.range_displayed.emit(*(float(value) for value in values))
 
+    def uses_full_range(self):
+        """全时段 with nothing typed, refused or waiting for a decision."""
+        return self._range_intent_kind == "full" and not self.range_enabled()
+
     def displayed_range(self):
         """What the two fields read right now, submitted or not."""
-        return self._fft_preview_span or self.range_values()
+        return self._viewed_span or self.range_values()
 
     def show_dragged_span(self, span):
         """Follow a drag on the overview strip. ``None`` ends it, unsubmitted."""
         # A preview that was showing before the drag comes back with it.
-        shown = span or self._fft_preview_span
+        shown = span or self._viewed_span
         self._show_span(shown, shown or self.range_values())
 
     def submit_dragged_span(self, lo, hi):
@@ -1141,7 +1151,7 @@ class PersistentTop(QWidget):
         self.flush_pending_range_edit(emit=True)
 
     def set_range_values(self, xmin, xmax):
-        self.show_fft_preview_span(None)
+        self.show_viewed_span(None)
         self._range_silent = True
         old_start = self.spin_start.blockSignals(True)
         old_end = self.spin_end.blockSignals(True)
@@ -1182,7 +1192,7 @@ class PersistentTop(QWidget):
         # analysis view can seed the target mode before its card is visible;
         # a same-mode checkout must not overwrite that seed with the still
         # displayed previous checkbox value.
-        self.show_fft_preview_span(None)
+        self.show_viewed_span(None)
         self._range_intent_kind = None
         self.lbl_range_status.clear()
         self.lbl_range_status.setToolTip("")
@@ -1193,7 +1203,7 @@ class PersistentTop(QWidget):
         self._sync_range_mode_chrome()
 
     def set_range_limits(self, lo, hi):
-        self.show_fft_preview_span(None)
+        self.show_viewed_span(None)
         # F14: setRange may clamp the current value and emit valueChanged.
         # Treat clamp as programmatic so it cannot look like a user commit.
         values = self.range_values()

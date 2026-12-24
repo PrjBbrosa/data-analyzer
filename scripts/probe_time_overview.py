@@ -178,15 +178,75 @@ class Probe:
     def strip_top(self):
         return self.strip.mapToGlobal(QtCore.QPoint()).y()
 
+    def canvas_of(self, page):
+        state = self.win.analysis_managers[page].get(self.win.analysis_managers[page].active)
+        return self.win._canvas_for_view_pane(page, state, 0)
+
+    def compute(self, page):
+        getattr(self.win, {"fft": "do_fft", "fft_time": "do_fft_time", "order": "do_order_time",
+                           "frf": "do_frf"}[page])()
+        stop = time.perf_counter() + 20
+        while self.win._analysis_jobs.is_busy(page) and time.perf_counter() < stop:
+            self.pump(.01)
+        self.pump(.1)
+
+    def looking_around(self, page, pane):
+        """全时段 with a result: dragging moves the chart and nothing else."""
+        canvas = self.canvas_of(page)
+        seconds = canvas.visible_preview_seconds if page == "fft" else canvas.get_visible_xlim
+        self.compute(page)
+        binding = pane.result_binding
+        self.check(f"{page}: computed", binding is not None and not binding.stale)
+        self.drag(30, 50)
+        self.agree(f"{page}: looked at", seconds())
+        self.check(f"{page}: chart zoomed", np.allclose(seconds(), (30, 50), atol=.6), seconds())
+        steps, wrong = [], []
+
+        def each(ms):
+            steps.append(ms)
+            if not np.allclose(self.strip.window_range(), seconds(), atol=1e-6):
+                wrong.append((self.strip.window_range(), seconds()))
+
+        for start, stop in ((40, 90), (90, 40)):
+            self.drag(start, stop, 60, each)
+        self.check(f"{page}: chart and box agree on every step", not wrong, wrong[:2])
+        median, p95 = statistics.median(steps), float(np.percentile(steps, 95))
+        self.report[f"{page}_drag_ms"] = {"n": len(steps), "median": median, "p95": p95, "max": max(steps)}
+        self.check(f"{page}: step cost", median <= STEP_MEDIAN_MS and p95 <= STEP_P95_MS, (median, p95))
+        self.check(f"{page}: looking selects nothing",
+                   pane.time_range is None and not self.top.range_enabled()
+                   and pane.result_binding is binding and not self.strip.is_active())
+        self.shot(f"{page}-looking")
+        self.mouse(QEvent.MouseButtonDblClick, 50)
+        self.pump(.1)
+        lo, hi = seconds()
+        self.check(f"{page}: double click shows all", lo < 20 and hi > 90, (lo, hi))
+
+    def empty_pages(self):
+        """No curve: same place, same height, a reason instead of a curve."""
+        for page in ("time",) + PAGES:
+            self.enter(page)
+            self.pump(.1)
+            self.check(f"{page}: empty strip shown", self.panel.isVisible() and self.strip.extent() is None)
+            self.layout(f"{page} (empty)")
+            self.shot(f"{page}-empty")
+        self.enter("time")
+
     def analysis_page(self, page, fid):
         pane = self.prepare(page, fid)
+        if page != "frf":
+            self.looking_around(page, pane)
+            self.top.choice_range.buttons()[1].click()
+            self.pump(.1)
+        chosen = pane.time_range
         top = self.strip_top()
-        self.check(f"{page}: strip shown, inactive", self.panel.isVisible() and not self.strip.is_active())
+        self.check(f"{page}: strip shown", self.panel.isVisible()
+                   and self.strip.is_active() == (page != "frf"))
         self.layout(page)
         self.shot(f"{page}-full")
         early = []
         self.drag(30, 60, 30, lambda _ms: early.append(pane.time_range))
-        self.check(f"{page}: nothing written while dragging", not any(early))
+        self.check(f"{page}: nothing written while dragging", all(r == chosen for r in early))
         self.agree(f"{page}: committed", pane.time_range)
         self.check(f"{page}: active", self.strip.is_active() and self.top.range_enabled())
         self.check(f"{page}: fields editable below the strip",
@@ -195,6 +255,8 @@ class Probe:
         self.agree(f"{page}: moved", pane.time_range)
         self.check(f"{page}: moved to the right place", abs(sum(pane.time_range) / 2 - 70) < 1, pane.time_range)
         self.check(f"{page}: nothing computed", not self.win._analysis_jobs.is_busy(page))
+        if page in ("fft_time", "order"):
+            self.check(f"{page}: the map says it is out of date", self.canvas_of(page).is_result_stale())
         self.shot(f"{page}-selected")
         self.mouse(QEvent.MouseButtonDblClick, 70)
         self.pump(.1)
@@ -277,6 +339,7 @@ def run(args, folder):
     win._register_file_data(str(path), frame, list(frame.columns), dict(zip(COLUMNS, ("Nm", "°", "rpm"))))
     fid = next(iter(win.files))
     win._on_source_load_finished([fid])
+    probe.empty_pages()
     win.navigator.set_checked_channels([(fid, name) for name in COLUMNS])
     win.plot_time()
     probe.pump(.5)
@@ -290,7 +353,7 @@ def run(args, folder):
     (args.out / f"{args.theme}.json").write_text(
         json.dumps(probe.report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(args.theme, app.platformName(), f"{len(probe.checks) - len(failed)}/{len(probe.checks)} checks")
-    for key in ("time_drag_ms", "page_switch_ms"):
+    for key in ("time_drag_ms", *(f"{page}_drag_ms" for page in PAGES if page != "frf"), "page_switch_ms"):
         print(key, json.dumps(probe.report[key], default=lambda v: round(v, 1)))
     win.close()
     return 1 if failed else 0

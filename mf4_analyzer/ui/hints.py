@@ -250,9 +250,16 @@ _HINTS = (
     ),
     Hint(
         id="analysis.overview_strip",
+        text="缩略条：全时段看图，指定范围选数据",
+        surface="discovery",
+        modes=frozenset({"fft", "fft_time", "order"}),
+        priority=25,
+    ),
+    Hint(
+        id="frf.overview_strip",
         text="在右侧缩略条上拖一段选范围",
         surface="discovery",
-        modes=frozenset({"fft", "fft_time", "order", "frf"}),
+        modes=frozenset({"frf"}),
         priority=25,
     ),
     Hint(

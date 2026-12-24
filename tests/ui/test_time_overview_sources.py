@@ -56,7 +56,7 @@ def test_cache_is_bounded_and_keeps_no_view_of_the_recording(time_page):  # noqa
     assert len(overview._curves) <= 24
 
 
-def test_a_hidden_strip_reads_nothing(time_page, qapp, monkeypatch):  # noqa: F811
+def test_an_empty_strip_reads_nothing(time_page, qapp, monkeypatch):  # noqa: F811
     win = time_page
     win.navigator.set_checked_channels([])
     win._ch_changed()
@@ -64,7 +64,7 @@ def test_a_hidden_strip_reads_nothing(time_page, qapp, monkeypatch):  # noqa: F8
     monkeypatch.setattr(win, "_fft_trace_for_source",
                         lambda *a, **k: pytest.fail("no curve is on show"))
     win._time_overview.refresh()
-    assert parts(win)[1].isHidden()
+    assert parts(win)[2].extent() is None
 
 
 def test_text_channel_keeps_a_working_box(time_page, qapp):  # noqa: F811
@@ -78,14 +78,14 @@ def test_text_channel_keeps_a_working_box(time_page, qapp):  # noqa: F811
     assert not strip.grab().isNull()
 
 
-def test_channel_as_x_axis_hides_the_strip(time_page, qapp, monkeypatch):  # noqa: F811
+def test_channel_as_x_axis_empties_the_strip(time_page, qapp, monkeypatch):  # noqa: F811
     win = time_page
     monkeypatch.setattr(win.canvas_time, "cursor_uses_time_axis", lambda: False)
     win._time_overview.refresh()
-    assert parts(win)[1].isHidden()
+    assert parts(win)[1].isVisible() and parts(win)[2].extent() is None
     monkeypatch.undo()
     win._time_overview.refresh()
-    assert not parts(win)[1].isHidden()
+    assert parts(win)[2].extent() == (0.0, 120.0)
 
 
 def test_blank_row_before_a_long_pause_splits_the_strip(time_page, qapp):  # noqa: F811

@@ -2902,7 +2902,7 @@ class MainWindow(
         span = None
         if canvas is not None and state.panes[idx].time_range is None:
             span = canvas.visible_preview_seconds()
-        top.show_fft_preview_span(span)
+        top.show_viewed_span(span)
 
     def _on_fft_preview_range_changed(self, pane_idx, lo, hi):
         """User X gestures refine only an already specified FFT interval."""
@@ -2923,7 +2923,7 @@ class MainWindow(
         top = self.inspector.top
         current = state.panes[idx].time_range
         if current is None and not top.range_enabled():
-            top.show_fft_preview_span(span if canvas.has_visible_preview() else None)
+            top.show_viewed_span(span if canvas.has_visible_preview() else None)
             return True
         if (current is None or not top.range_enabled() or current == span
                 or not canvas.has_visible_preview()):

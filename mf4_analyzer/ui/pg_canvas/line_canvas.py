@@ -8,7 +8,7 @@ breaks grab_pixmap exports on this project.
 from __future__ import annotations
 
 from mf4_analyzer.ui._color_utils import CURVE_FALLBACK_COLOR, FFT_CURVE_FALLBACK_COLOR, REMARK_FALLBACK_COLOR
-from mf4_analyzer.ui_kit.theme_paint import theme_qcolor, theme_text
+from mf4_analyzer.ui_kit.theme_paint import theme_text
 from html import escape
 from bisect import bisect_left, bisect_right
 from contextlib import contextmanager
@@ -106,7 +106,7 @@ from .analysis_axes import (
     _visual_padded_bounds,
 )
 from .context_menu import redesign_pg_context_menu
-from .empty_hint import EmptyHintOverlay
+from .empty_hint import STALE_TEXT, EmptyHintOverlay, StaleBanner
 from .fonts import _apply_pg_axis_font
 from .spectrum_display import (
     SpectrumCurveIndex,
@@ -281,10 +281,6 @@ _TIME_DEEMPHASIS_ALPHA = 0.42
 # desaturated neutral so it can NEVER be mistaken for a data-series line
 # (file palette: blues/greens/reds/oranges/cyans/purples/slate) nor for the
 # red remark dot (#dc2626). The marker text is fixed by product copy.
-_STALE_MARKER_TEXT = "结果已过期，请重新计算"
-def _stale_marker_fill():
-    return theme_qcolor(PLOT_COLORS["PLOT_STALE_FILL"], 235)
-  # translucent banner
 # Opacity applied to the amp curves while stale (dim, not hidden).
 _STALE_CURVE_OPACITY = 0.28
 
@@ -558,7 +554,10 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._chart_title_commit = None
         self._split_title_width = None
         self._spectrum_stale = False
-        self._stale_banner = None
+        self._stale_banner = StaleBanner(
+            viewbox_getter=lambda: self._plot_amp.vb,
+            reposition_slot=self._reposition_stale_banner,
+        )
         self._empty_hint_text = ''
         self._empty_hint_item = None
         # The overlay owns the behaviour; the two attributes above stay the
@@ -2252,6 +2251,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             line.label.setColor(PLOT_COLORS["PLOT_BG"])
             line.label.fill = pg.mkBrush(line.pen.color())
         self._empty_hint.refresh_theme()
+        self._stale_banner.refresh_theme()
         self._project_remarks()
         self._pinned_overlay.reproject()
         self._project_frequency_cursors()
@@ -2508,7 +2508,7 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 c.setOpacity(_STALE_CURVE_OPACITY)
             except Exception:
                 pass
-        self._show_stale_banner()
+        self._stale_banner.show(STALE_TEXT)
 
     def _clear_spectrum_stale(self) -> None:
         """Restore full-opacity curves and remove the stale marker."""
@@ -2518,69 +2518,13 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 c.setOpacity(1.0)
             except Exception:
                 pass
-        self._remove_stale_banner()
+        self._stale_banner.clear()
 
     def is_spectrum_stale(self) -> bool:
         return bool(self._spectrum_stale)
 
-    def _show_stale_banner(self) -> None:
-        if self._stale_banner is None:
-            # pg.TextItem already renders at a constant on-screen size
-            # (it does not scale with the view transform), so only its
-            # data-space POSITION must be re-pinned on range/resize changes.
-            banner = pg.TextItem(
-                _STALE_MARKER_TEXT,
-                color=PLOT_COLORS["PLOT_STALE_TEXT"],
-                fill=pg.mkBrush(_stale_marker_fill()),
-                border=pg.mkPen(PLOT_COLORS["PLOT_STALE_EDGE"], width=1),
-                anchor=(0.5, 0.0),
-            )
-            banner.setZValue(1000)
-            self._stale_banner = banner
-        if self._stale_banner.scene() is None:
-            self._plot_amp.vb.addItem(self._stale_banner, ignoreBounds=True)
-        self._stale_banner.setVisible(True)
-        # Keep the banner pinned to the top-center of the ViewBox through
-        # resize AND pan/zoom (range changes remap scene→view coords).
-        # Disconnect-before-connect avoids stacking duplicate handlers when
-        # mark_spectrum_stale is called repeatedly across selection changes.
-        for sig in (self._plot_amp.vb.sigResized,
-                    self._plot_amp.vb.sigRangeChanged):
-            try:
-                sig.disconnect(self._reposition_stale_banner)
-            except (TypeError, RuntimeError):
-                pass
-            try:
-                sig.connect(self._reposition_stale_banner)
-            except Exception:
-                pass
-        self._reposition_stale_banner()
-
     def _reposition_stale_banner(self, *_args) -> None:
-        if self._stale_banner is None or not self._spectrum_stale:
-            return
-        try:
-            rect = self._plot_amp.vb.sceneBoundingRect()
-            top_center_scene = QPointF(rect.center().x(), rect.top() + 8.0)
-            self._stale_banner.setPos(
-                self._plot_amp.vb.mapSceneToView(top_center_scene))
-        except Exception:
-            pass
-
-    def _remove_stale_banner(self) -> None:
-        if self._stale_banner is None:
-            return
-        for sig in (self._plot_amp.vb.sigResized,
-                    self._plot_amp.vb.sigRangeChanged):
-            try:
-                sig.disconnect(self._reposition_stale_banner)
-            except (TypeError, RuntimeError):
-                pass
-        try:
-            self._plot_amp.vb.removeItem(self._stale_banner)
-        except Exception:
-            pass
-        self._stale_banner = None
+        self._stale_banner.reposition()
 
     def reset_view_to_data_extents(self) -> None:
         if self._last_xlim is None:
@@ -2602,6 +2546,20 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
         self._reset_time_preview_to_extents()
         self.manual_zoom_changed.emit(False)
         self._emit_viewport_intent(action='home')
+
+    # A control outside the chart moves the preview. Same path as a mouse pan.
+    def begin_x_drag(self) -> None:
+        self._begin_view_interaction()
+
+    def drag_x_to(self, lo, hi) -> None:
+        self._write_engineering_x(self._plot_time, lo, hi, self._time_axis_samples())
+
+    def end_x_drag(self) -> None:
+        self._manual_time_xlim = self.get_time_preview_xlim()
+        self._end_view_interaction()
+
+    def show_all_x(self) -> None:
+        self._reset_time_preview_to_extents()
 
     def _reset_time_preview_to_extents(self) -> None:
         bounds = self._combined_time_bounds()

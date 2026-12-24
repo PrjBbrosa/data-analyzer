@@ -157,7 +157,7 @@ def test_fft_visible_seconds_render_like_time_without_editing_values(panel, qapp
     top.set_range_intent_status("full")
     qapp.processEvents()
     before = [s.grab().toImage() for s in spins]
-    top.show_fft_preview_span(bounds)
+    top.show_viewed_span(bounds)
     qapp.processEvents()
     assert all(s.isVisible() for s in spins)
     for s, value, text, image in zip(spins, bounds, expected, before):

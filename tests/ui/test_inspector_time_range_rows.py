@@ -237,7 +237,8 @@ def test_range_rows_share_the_columns_of_their_card(pane, qapp, scheme):
             assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
             assert abs(_rect(inspector, label).center().y() - rect.center().y()) <= 4
         choice, start = _rect(inspector, top.choice_range), _rect(inspector, top.spin_start)
-        assert start.top() - choice.bottom() - 1 == 4
+        strip = _rect(inspector, top.overview)
+        assert strip.top() - choice.bottom() - 1 == start.top() - strip.bottom() - 1 == 4
         assert abs(top.spin_start.width() - top.spin_end.width()) <= 1
         assert top.spin_start.width() >= 60
         for button in top.choice_range.buttons():
@@ -497,7 +498,7 @@ def test_tab_order_follows_the_page(pane, qapp):
         stops, widget = [], top.choice_range.buttons()[1]
         first = widget
         while True:
-            if (widget.isVisible() and widget.focusPolicy() & Qt.TabFocus
+            if (widget.isVisible() and widget.isEnabled() and widget.focusPolicy() & Qt.TabFocus
                     and widget.focusProxy() is None and inspector._scroll_body.isAncestorOf(widget)):
                 stops.append(widget)
             widget = widget.nextInFocusChain()

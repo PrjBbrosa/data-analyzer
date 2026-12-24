@@ -4587,7 +4587,7 @@ def test_fft_time_preview_honors_selected_time_range(qtbot):
 # arming API.
 
 
-def test_fft_preview_span_does_not_leak_chk_range_into_time(qapp):
+def test_viewed_span_does_not_leak_chk_range_into_time(qapp):
     """Explicit set_range_from_span in FFT must enable the range while FFT is
     active, but switching back to time must restore time's own unchecked
     state."""

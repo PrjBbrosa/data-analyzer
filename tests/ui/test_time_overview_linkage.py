@@ -191,13 +191,24 @@ def test_other_curve_is_display_only(time_page, qapp):
     assert win.navigator.get_checked_channels() == before
 
 
-def test_strip_leaves_when_nothing_is_plotted(time_page, qapp):
+def test_strip_keeps_its_place_when_nothing_is_plotted(time_page, qapp):
     win = time_page
-    _top, panel, _strip = parts(win)
+    top, panel, strip = parts(win)
+    place = panel.geometry(), top.spin_start.mapTo(top, top.spin_start.rect().topLeft())
     win.navigator.set_checked_channels([])
     win._ch_changed()
     qapp.processEvents()
-    assert panel.isHidden()
+    assert panel.isVisible() and strip.extent() is None
+    assert "勾选通道" in strip._placeholder
+    assert (panel.geometry(), top.spin_start.mapTo(top, top.spin_start.rect().topLeft())) == place
+    assert panel.span.text() == "" and not panel.name.isEnabled()
+    press_and_drag(strip, 60, 120)  # nothing to take hold of
+    assert not strip.grab().isNull()
+    win.navigator.set_checked_channels([(win.fid, "torque")])
+    win._ch_changed()
+    qapp.processEvents()
+    assert strip.extent() == (0.0, 120.0)
+    assert panel.geometry() == place[0]
 
 
 def test_strip_follows_the_focused_half_of_a_split(time_page, qapp):
@@ -423,6 +434,9 @@ def test_analysis_drag_selects_a_range_once_and_computes_nothing(qtbot, qapp, mo
     assert not strip.is_active()
     lo, hi = strip.extent()
     assert strip.window_range() == pytest.approx((lo, hi))
+    if section == "fft":  # its preview is on show: 全时段 would only look at it
+        top.choice_range.buttons()[1].click()
+    chosen = pane.time_range
     pending = []
     real = win._mark_analysis_pane_pending
     monkeypatch.setattr(win, "_mark_analysis_pane_pending",
@@ -432,8 +446,8 @@ def test_analysis_drag_selects_a_range_once_and_computes_nothing(qtbot, qapp, mo
     for share in (.3, .4, .5):
         mouse(strip, QEvent.MouseMove, x_of(strip, lo + share * (hi - lo)))
         qapp.processEvents()
-        assert pane.time_range is None
-        assert not top.range_enabled()
+        assert pane.time_range == chosen
+        assert top.range_enabled() == (section == "fft")
     assert strip.window_range() == pytest.approx(mark, rel=.02)
     shown = top.spin_start.lineEdit().text()
     mouse(strip, QEvent.MouseButtonRelease, x_of(strip, mark[1]))
@@ -462,6 +476,8 @@ def test_analysis_click_changes_nothing_and_double_click_clears(qtbot, qapp, mon
     press_and_drag(strip, 60, 62)
     qapp.processEvents()
     assert pane.time_range is None and not top.range_enabled()
+    if section == "fft":
+        top.choice_range.buttons()[1].click()
     press_and_drag(strip, 60, 120)
     assert pane.time_range is not None
     mouse(strip, QEvent.MouseButtonDblClick, 90)
@@ -503,7 +519,8 @@ def test_typed_analysis_range_moves_the_box(qtbot, qapp, monkeypatch, section):
 
 def test_fft_preview_follows_and_keeps_the_spectrum(qtbot, qapp, monkeypatch):
     win, state, pane, _compute = ready(qtbot, qapp, monkeypatch, "fft")
-    _top, _panel, strip = parts(win)
+    top, _panel, strip = parts(win)
+    top.choice_range.buttons()[1].click()
     refreshed = []
     real = win._refresh_fft_time_preview
     monkeypatch.setattr(win, "_refresh_fft_time_preview",
@@ -568,7 +585,8 @@ def test_uncommitted_heatmap_selection_carries_the_dragged_range(qtbot, qapp, mo
 
 def test_range_box_belongs_to_its_own_view(qtbot, qapp, monkeypatch):
     win, _state, pane, _compute = ready(qtbot, qapp, monkeypatch, "fft")
-    _top, _panel, strip = parts(win)
+    top, _panel, strip = parts(win)
+    top.choice_range.buttons()[1].click()
     press_and_drag(strip, 60, 120)
     kept = pane.time_range
     manager = win.analysis_managers["fft"]
@@ -581,21 +599,27 @@ def test_range_box_belongs_to_its_own_view(qtbot, qapp, monkeypatch):
     assert strip.is_active()
 
 
-def test_closing_the_file_removes_the_strip(qtbot, qapp, monkeypatch):
+def test_closing_the_file_empties_the_strip(qtbot, qapp, monkeypatch):
     win, _state, _pane, _compute = ready(qtbot, qapp, monkeypatch, "fft")
-    _top, panel, _strip = parts(win)
+    _top, panel, strip = parts(win)
     monkeypatch.setattr(win, "_confirm_last_source_removal", lambda *a, **kw: "keep")
     win._close_files(list(win.files))
     qapp.processEvents()
-    assert panel.isHidden()
+    assert panel.isVisible() and strip.extent() is None
 
 
 @pytest.mark.parametrize("section", ("fft", "fft_time", "order"))
 def test_each_pane_keeps_its_own_range(qtbot, qapp, monkeypatch, section):
     win, state, first, compute = ready(qtbot, qapp, monkeypatch, section)
-    _top, _panel, strip = parts(win)
-    press_and_drag(strip, 60, 120)
-    qapp.processEvents()
+    top, _panel, strip = parts(win)
+
+    def select(start, stop):
+        if section == "fft":
+            top.choice_range.buttons()[1].click()
+        press_and_drag(strip, start, stop)
+        qapp.processEvents()
+
+    select(60, 120)
     kept = first.time_range
     win._on_analysis_split(section, True)
     page = win._analysis_page(section)
@@ -607,14 +631,173 @@ def test_each_pane_keeps_its_own_range(qtbot, qapp, monkeypatch, section):
     page.set_focused_index(1)
     qapp.processEvents()
     assert not strip.is_active()
-    press_and_drag(strip, 150, 200)
-    qapp.processEvents()
+    select(150, 200)
     assert first.time_range == kept
     assert second.time_range == strip.window_range() != kept
     page.set_focused_index(0)
     qapp.processEvents()
     assert strip.window_range() == kept
     assert compute == []
+
+
+# ---- 全时段 on an analysis page: the strip only looks around ------------------
+
+def computed(qtbot, qapp, section):
+    win, fid = long_recording(qtbot, qapp, section)
+    recompute(win, qtbot, section)
+    state = win.analysis_managers[section].get(0)
+    return win, fid, state.panes[0], win._canvas_for_view_pane(section, state, 0)
+
+
+def recompute(win, qtbot, section):
+    ctx = win._analysis_ctx(section)
+    (ctx.btn_ot if section == "order" else ctx.btn_compute if section == "fft_time"
+     else ctx.btn_fft).click()
+    qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy(section))
+    qtbot.wait(20)
+
+
+def seconds_on(canvas, section):
+    return canvas.visible_preview_seconds() if section == "fft" else canvas.get_visible_xlim()
+
+
+@pytest.mark.parametrize("section", ("fft", "fft_time", "order"))
+def test_full_range_drag_moves_the_chart_and_selects_nothing(
+        qtbot, qapp, monkeypatch, section):
+    win, _fid, pane, canvas = computed(qtbot, qapp, section)
+    top, _panel, strip = parts(win)
+    compute = _spy_analysis_compute(win, monkeypatch)
+    binding, y = pane.result_binding, None if section == "fft" else canvas.capture_xy_viewport()[1]
+    spectrum = canvas.capture_xy_viewport() if section == "fft" else None
+
+    # Drawing a box on the full strip zooms once, on release.
+    mouse(strip, QEvent.MouseButtonPress, x_of(strip, 30))
+    mouse(strip, QEvent.MouseMove, x_of(strip, 50))
+    qapp.processEvents()
+    assert seconds_on(canvas, section)[1] > 100
+    mouse(strip, QEvent.MouseButtonRelease, x_of(strip, 50))
+    qapp.processEvents()
+    assert seconds_on(canvas, section) == pytest.approx((30, 50), abs=.6)
+
+    # Then the box can be taken hold of and the chart moves with every step.
+    mouse(strip, QEvent.MouseButtonPress, x_of(strip, 40))
+    for t in (50, 60, 70):
+        mouse(strip, QEvent.MouseMove, x_of(strip, t))
+        qapp.processEvents()
+        assert seconds_on(canvas, section) == pytest.approx((t - 10, t + 10), abs=.6)
+        assert strip.window_range() == pytest.approx(seconds_on(canvas, section))
+        assert top.displayed_range() == pytest.approx(seconds_on(canvas, section))
+    mouse(strip, QEvent.MouseButtonRelease, x_of(strip, 70))
+    qapp.processEvents()
+
+    assert pane.time_range is None and not top.range_enabled() and not strip.is_active()
+    assert top.range_values() == pytest.approx(strip.extent())
+    assert pane.result_binding is binding and not binding.stale
+    assert compute == []
+    if section == "fft":
+        assert canvas.capture_xy_viewport() == spectrum and not canvas.is_spectrum_stale()
+    else:
+        assert canvas.capture_xy_viewport()[1] == y and not canvas.is_result_stale()
+        assert pane.xlim == pytest.approx(canvas.get_visible_xlim())
+
+    mouse(strip, QEvent.MouseButtonDblClick, x_of(strip, 70))
+    qapp.processEvents()
+    lo, hi = seconds_on(canvas, section)
+    assert lo < 3 and hi > 117
+    assert top.displayed_range()[0] < 1 and not top.range_enabled()
+
+
+@pytest.mark.parametrize("section", ("fft", "fft_time", "order"))
+def test_escape_returns_an_analysis_chart_without_a_trace(qtbot, qapp, section):
+    win, _fid, pane, canvas = computed(qtbot, qapp, section)
+    _top, _panel, strip = parts(win)
+    canvas.begin_x_drag()
+    canvas.drag_x_to(30, 50)
+    canvas.end_x_drag()
+    qapp.processEvents()
+    before, origin = seconds_on(canvas, section), dict(pane.viewport_origin)
+    seen = []
+    canvas.viewport_action_committed.connect(lambda *a: seen.append(a))
+    press_and_drag(strip, x_of(strip, 40), x_of(strip, 70), release=False)
+    qapp.processEvents()
+    assert seconds_on(canvas, section)[0] == pytest.approx(60, abs=.6)
+    press_escape(strip)
+    qapp.processEvents()
+    assert seconds_on(canvas, section) == pytest.approx(before)
+    assert strip.window_range() == pytest.approx(before)
+    assert seen == [] and pane.viewport_origin == origin
+
+
+@pytest.mark.parametrize("section", ("fft_time", "order"))
+def test_the_box_follows_a_map_that_is_zoomed_by_hand(qtbot, qapp, section):
+    win, _fid, pane, canvas = computed(qtbot, qapp, section)
+    top, _panel, strip = parts(win)
+    assert strip.window_range() == pytest.approx(strip.extent())  # a whole map is 全时段
+    canvas._plot.vb.setXRange(40, 60, padding=0)
+    qapp.processEvents()
+    assert strip.window_range() == pytest.approx((40, 60)) == top.displayed_range()
+    assert not strip.is_active()
+    # Another page and back, and another View and back.
+    win.toolbar._set_mode("time")
+    win.toolbar._set_mode(section)
+    qapp.processEvents()
+    assert strip.window_range() == pytest.approx(canvas.get_visible_xlim())
+    canvas.reset_view_to_data_extents()
+    qapp.processEvents()
+    assert strip.window_range() == pytest.approx(strip.extent())
+    # 指定范围 is about data again; the map's zoom no longer moves the box.
+    top.choice_range.buttons()[1].click()
+    chosen = pane.time_range
+    canvas._plot.vb.setXRange(40, 60, padding=0)
+    qapp.processEvents()
+    assert strip.window_range() == top.range_values() == pane.time_range == chosen
+
+
+@pytest.mark.parametrize("section", ("fft_time", "order"))
+def test_a_map_says_when_its_range_was_changed(qtbot, qapp, section):
+    win, _fid, pane, canvas = computed(qtbot, qapp, section)
+    top, panel, strip = parts(win)
+    assert not canvas.is_result_stale()
+    top.choice_range.buttons()[1].click()
+    press_and_drag(strip, x_of(strip, 30), x_of(strip, 60))
+    qapp.processEvents()
+    assert pane.time_range == pytest.approx((30, 60), abs=.6)
+    assert canvas.is_result_stale() and canvas._stale_banner.item.isVisible()
+    win.toolbar._set_mode("time")
+    win.toolbar._set_mode(section)
+    qapp.processEvents()
+    assert canvas.is_result_stale()
+    recompute(win, qtbot, section)
+    assert not canvas.is_result_stale()
+
+    # 全时段 again: only a part of it has been computed.
+    top.choice_range.buttons()[0].click()
+    qapp.processEvents()
+    assert canvas.is_result_stale()
+    lo, hi = strip.plotted_range()
+    assert 29 < lo < 33 and 57 < hi < 61
+    press_and_drag(strip, x_of(strip, 80), x_of(strip, 100))
+    qapp.processEvents()
+    assert pane.time_range is None
+    assert "未计算" in panel.span.text()
+    recompute(win, qtbot, section)
+    assert strip.plotted_range() is None and not canvas.is_result_stale()
+
+
+@pytest.mark.parametrize("section", ("fft_time", "order"))
+def test_ticked_but_not_computed_channels_select_data(qtbot, qapp, section):
+    """The map on show belongs to other channels, so it is not what moves."""
+    win, fid, pane, canvas = computed(qtbot, qapp, section)
+    top, _panel, strip = parts(win)
+    win.navigator.set_checked_channels([(fid, "other")])
+    win._ch_changed()
+    qapp.processEvents()
+    shown = canvas.get_visible_xlim()
+    press_and_drag(strip, x_of(strip, 30), x_of(strip, 60))
+    qapp.processEvents()
+    assert canvas.get_visible_xlim() == shown
+    assert top.range_enabled()
+    assert win._heatmap_multi.selection.active(section).span == pytest.approx((30, 60), abs=.6)
 
 
 # ---- 自动(N) follows the range ----------------------------------------------
@@ -688,6 +871,9 @@ def test_auto_summary_follows_every_way_to_commit_a_range(
     compute = _spy_analysis_compute(win, monkeypatch)
     summary = Summary(win, section, monkeypatch)
     summary.check(whole, writes=0)
+    if section == "fft":
+        top.choice_range.buttons()[1].click()
+        summary.writes = 0
 
     mouse(strip, QEvent.MouseButtonPress, x_of(strip, 30))
     for t in (40, 50, 60):

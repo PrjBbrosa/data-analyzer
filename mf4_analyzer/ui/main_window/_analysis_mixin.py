@@ -1052,6 +1052,7 @@ class AnalysisMixin:
             restored = getattr(canvas, "colorbar_restored", None)
             if restored is not None:
                 restored.connect(partial(self._on_bound_levels, section))
+            self._watch_heatmap_time(canvas)
             canvas._levels_echo_wired = True
         canvas._comparison_peer_wired = True
 
@@ -1501,7 +1502,22 @@ class AnalysisMixin:
                 self._on_analysis_color_policy, section, pane_idx, canvas=canvas,
             ))
         self._wrap_heatmap_chart_options(canvas, section, pane_idx)
+        self._watch_heatmap_time(canvas)
         canvas._levels_echo_wired = True
+
+    def _watch_heatmap_time(self, canvas):
+        canvas.x_view_changed.connect(self._on_heatmap_time_moved)
+        canvas.presentation_content_invalidated.connect(self._on_heatmap_replaced)
+
+    def _on_heatmap_time_moved(self):
+        overview = getattr(self, "_time_overview", None)
+        if overview is not None:
+            overview.follow_heatmap()
+
+    def _on_heatmap_replaced(self):
+        overview = getattr(self, "_time_overview", None)
+        if overview is not None:
+            overview.schedule()
 
     def _analysis_xy_fingerprint(self, params):
         params = params or {}
@@ -2064,7 +2080,16 @@ class AnalysisMixin:
         if self._dispatch_focus_index(section, state) == pane_idx:
             self._mark_section_effective_facts_stale(section)
         canvas = self._canvas_for_view_pane(section, state, pane_idx)
-        if section == 'fft' and canvas is not None:
+        self._show_result_stale(section, canvas, True)
+
+    @staticmethod
+    def _show_result_stale(section, canvas, stale):
+        """The chart itself says that it shows an earlier request."""
+        if canvas is None:
+            return
+        if section in {'fft_time', 'order'}:
+            canvas.set_result_stale(stale)
+        elif section == 'fft' and stale:
             canvas.mark_spectrum_stale()
 
     def _mark_retained_analysis_result_stale(self, section, state):
@@ -2072,16 +2097,11 @@ class AnalysisMixin:
         for pane in state.panes:
             mark_pending(pane)
         self._mark_section_effective_facts_stale(section)
-        if section != 'fft':
-            return
-        page = self._analysis_page(section)
-        if page is None:
+        if self._analysis_page(section) is None:
             return
         for pane_idx in range(len(state.panes)):
             canvas = self._canvas_for_view_pane(section, state, pane_idx)
-            marker = getattr(canvas, 'mark_spectrum_stale', None)
-            if callable(marker):
-                marker()
+            self._show_result_stale(section, canvas, True)
 
     def _unpublish_analysis_completion(self, section, ctx):
         """Drop a late completion's pin without removing its cache entry.
@@ -4613,6 +4633,7 @@ class AnalysisMixin:
                 else:
                     self._render_cached_heatmap(section, canvas, result, source=source)
                     changed = True
+                self._show_result_stale(section, canvas, binding.stale)
             self._restore_analysis_pane_viewport(section, state, pane_idx, canvas)
         if sync_facts:
             self._sync_section_effective_facts(section, state)
