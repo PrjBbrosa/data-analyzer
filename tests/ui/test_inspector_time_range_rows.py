@@ -1,8 +1,8 @@
-"""Time-range rows and the folded X-axis card of the Inspector."""
+"""Time-range rows and the X-axis card of the Inspector."""
 import pytest
 from PyQt5.QtCore import QPoint, QRect, Qt
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QFormLayout, QLabel, QMainWindow
+from PyQt5.QtWidgets import QApplication, QFormLayout, QLabel, QMainWindow, QToolButton
 
 from mf4_analyzer.ui.inspector import Inspector
 from mf4_analyzer.ui.main_window.analysis_time_range import TimeRangeIntent
@@ -54,43 +54,18 @@ def _type(top, text, *, spin="spin_start"):
 
 # -- R8: X-axis card ---------------------------------------------------------
 
-def test_xaxis_card_is_last_folded_and_not_stored(pane, qapp):
+def test_xaxis_card_is_last_and_never_folds(pane, qapp):
     _win, inspector = pane
-    top, section = inspector.top, inspector.top.xaxis_section()
-    range_card, xaxis_card = inspector._range_filter_card, inspector._xaxis_card
-    assert not section.is_expanded() and not top.choice_xaxis.isVisible()
-    assert _rect(inspector, xaxis_card).top() > _rect(inspector, range_card).bottom()
-    assert section.summary_text() == "自动(时间)"
-    assert not hasattr(top, "btn_collapser") and not hasattr(top, "_collapser_body")
-
-    section.btn_collapser.click()
+    top, xaxis_card = inspector.top, inspector._xaxis_card
+    assert _rect(inspector, xaxis_card).top() > _rect(inspector, inspector._range_filter_card).bottom()
+    assert top.applied_xaxis_text() == "自动(时间)"
+    assert top.findChildren(QToolButton, "inspectorCollapser") == []
+    for mode in ("time", "fft", "time"):
+        inspector.set_mode(mode)
     qapp.processEvents()
     for control in (top.choice_xaxis, top.edit_xlabel, top.btn_apply_xaxis):
         assert control.isVisible()
         assert _rect(inspector, xaxis_card).contains(_rect(inspector, control))
-    # Pages keep the fold for this run; a new Inspector starts folded again.
-    inspector.set_mode("fft")
-    inspector.set_mode("time")
-    assert section.is_expanded()
-    fresh = Inspector()
-    assert not fresh.top.xaxis_section().is_expanded()
-    fresh.deleteLater()
-
-
-def test_opened_xaxis_card_is_scrolled_into_view(pane, qapp):
-    win, inspector = pane
-    inspector.filter_panel.set_enabled(True)
-    win.resize(320, 400)
-    qapp.processEvents()
-    section = inspector.top.xaxis_section()
-    section.btn_collapser.click()
-    qapp.processEvents()
-    seen = _rect(inspector, inspector._scroll)
-    rect = _rect(inspector, section)
-    assert inspector._scroll.verticalScrollBar().value() > 0
-    assert rect.top() >= seen.top()
-    assert (rect.bottom() < _rect(inspector, inspector.time_ctx.action_card).top()
-            or rect.top() == seen.top())
 
 
 def test_long_xaxis_name_does_not_widen_the_page(pane, qapp):
@@ -99,27 +74,27 @@ def test_long_xaxis_name_does_not_widen_the_page(pane, qapp):
     width = inspector._xaxis_card.width()
     inspector.top.set_applied_xaxis(name)
     qapp.processEvents()
-    section = inspector.top.xaxis_section()
     assert inspector._xaxis_card.width() == width
     assert inspector._scroll.horizontalScrollBar().maximum() == 0
-    assert section.summary_text() == name and section._summary.toolTip() == name
-    assert section.btn_collapser.width() >= section.btn_collapser.sizeHint().width()
+    label = inspector.top._applied_xaxis_label
+    assert inspector.top.applied_xaxis_text() == name and label.toolTip() == name
+    title = inspector._xaxis_card.findChild(QLabel, "inspectorGroupTitle")
+    assert title.text() == "横坐标" and title.width() >= title.sizeHint().width()
 
 
 def test_xaxis_summary_names_the_applied_axis_not_the_draft(pane):
     top = pane[1].top
-    section = top.xaxis_section()
     top.set_xaxis_candidates([("speed · 1/1", (PER_SOURCE_NAME, None, "speed"))])
     top.set_xaxis_mode("channel")
-    assert section.summary_text() == "自动(时间)"
+    assert top.applied_xaxis_text() == "自动(时间)"
     top.set_applied_xaxis("speed")
-    assert section.summary_text() == "speed"
+    assert top.applied_xaxis_text() == "speed"
     top.set_curve_bound_xaxis_summary("文件内绑定 · 2 条曲线")
-    assert section.summary_text() == "曲线自带"
+    assert top.applied_xaxis_text() == "曲线自带"
     top.set_curve_bound_xaxis_summary()
-    assert section.summary_text() == "speed"
+    assert top.applied_xaxis_text() == "speed"
     top.set_applied_xaxis(None)
-    assert section.summary_text() == "自动(时间)"
+    assert top.applied_xaxis_text() == "自动(时间)"
 
 
 def test_xaxis_summary_follows_apply_drop_views_and_source_loss(qtbot, qapp, loaded_csv):
@@ -131,43 +106,41 @@ def test_xaxis_summary_follows_apply_drop_views_and_source_loss(qtbot, qapp, loa
     _set_checked(w, "speed")
     w.plot_time()
     top = w.inspector.top
-    section = top.xaxis_section()
 
     # Draft in the controls, then 应用.
     top.choice_xaxis.buttons()[1].click()
     top.set_xaxis_channel_data((PER_SOURCE_NAME, None, "torque"))
-    assert section.summary_text() == "自动(时间)"
+    assert top.applied_xaxis_text() == "自动(时间)"
     top.btn_apply_xaxis.click()
-    assert section.summary_text() == "torque"
+    assert top.applied_xaxis_text() == "torque"
 
     # A second View starts on time; each View brings its own axis back.
     w.view_manager.new_view()
     qapp.processEvents()
     w.view_manager.set_active(1)
     qapp.processEvents()
-    second = section.summary_text()
+    second = top.applied_xaxis_text()
     w.apply_time_xaxis_spec(CustomXAxisSpec())
-    assert section.summary_text() == "自动(时间)"
+    assert top.applied_xaxis_text() == "自动(时间)"
     w.view_manager.set_active(0)
     qapp.processEvents()
-    assert section.summary_text() == "torque", second
+    assert top.applied_xaxis_text() == "torque", second
     _enter_split(w, qapp)
-    assert section.summary_text() == "torque"
+    assert top.applied_xaxis_text() == "torque"
     w.chart_stack.set_focused_card(w.chart_stack.focused_card())
 
     # Dropping a channel on the X band applies at once.
     w._on_time_channel_drop(w.chart_stack.focused_canvas(), (fid, "speed"), "xaxis")
-    assert section.summary_text() == "speed"
-    assert not section.is_expanded()
+    assert top.applied_xaxis_text() == "speed"
 
     # An exact source that is gone falls back to time.
     w.apply_time_xaxis_spec(CustomXAxisSpec(
         mode=CHANNEL_MODE, resolver=EXACT_SOURCE, source_fid=fid, channel="speed"))
-    assert section.summary_text() == "speed"
+    assert top.applied_xaxis_text() == "speed"
     w._custom_xaxis_spec = CustomXAxisSpec(
         mode=CHANNEL_MODE, resolver=EXACT_SOURCE, source_fid="gone", channel="speed")
     w._refresh_channel_dependent_controls()
-    assert section.summary_text() == "自动(时间)"
+    assert top.applied_xaxis_text() == "自动(时间)"
 
 
 def test_xaxis_summary_after_project_restore_and_last_close(
@@ -182,7 +155,7 @@ def test_xaxis_summary_after_project_restore_and_last_close(
     project = tmp_path / "x.tlproj"
     assert w.save_project(project) is True
     w._reset_plot_state(scope="file")
-    assert w.inspector.top.xaxis_section().summary_text() == "torque"
+    assert w.inspector.top.applied_xaxis_text() == "torque"
 
     restored = MainWindow()
     qtbot.addWidget(restored)
@@ -190,13 +163,13 @@ def test_xaxis_summary_after_project_restore_and_last_close(
     restored.open_project(project)
     qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
     qapp.processEvents()
-    section = restored.inspector.top.xaxis_section()
-    assert section.summary_text() == "torque"
+    top = restored.inspector.top
+    assert top.applied_xaxis_text() == "torque"
     restored._confirm_last_source_removal = lambda *_a, **_k: "close"
     restored._close(_fid(restored))
     qapp.processEvents()
     assert not restored.files
-    assert section.summary_text() == "自动(时间)"
+    assert top.applied_xaxis_text() == "自动(时间)"
 
 
 def test_xaxis_summary_for_curve_bound_view(qapp, qtbot, tmp_path, monkeypatch):
@@ -210,12 +183,12 @@ def test_xaxis_summary_for_curve_bound_view(qapp, qtbot, tmp_path, monkeypatch):
     window._load_one(str(wwt.record_only_clipped_initial_view(tmp_path / "r.wwt")))
     wait_for_imports(window)
     qapp.processEvents()
-    section = window.inspector.top.xaxis_section()
-    assert section.summary_text() == "曲线自带"
+    top = window.inspector.top
+    assert top.applied_xaxis_text() == "曲线自带"
     state = window.view_manager.get(window.view_manager.active)
     window._capture_range_change_into_view(state, window.canvas_time)
     window.inspector.top.choice_range.buttons()[1].click()
-    assert section.summary_text() == "曲线自带"
+    assert top.applied_xaxis_text() == "曲线自带"
 
 
 # -- R9: ordinary rows, aligned with their card ------------------------------
@@ -305,29 +278,37 @@ def test_frf_view_in_time_button_sits_right_under_the_range(pane, qapp):
     inspector.set_mode("frf")
     qapp.processEvents()
     gap = (_rect(inspector, inspector.frf_ctx.btn_view_time).top()
-           - _rect(inspector, inspector.top.choice_range).bottom() - 1)
+           - _rect(inspector, inspector.top._range_row_host).bottom() - 1)
     assert gap <= 6
 
 
-# -- R12 ①: 开始/结束 only when they matter ----------------------------------
+# -- 开始/结束 stay on screen; 全时段 makes them read-only --------------------
 
 @pytest.mark.parametrize("mode", MODES)
-def test_start_end_only_for_a_specified_range(pane, qtbot, qapp, mode):
+def test_start_end_are_always_shown(pane, qtbot, qapp, mode):
     _win, inspector = pane
     top = inspector.top
     inspector.set_mode(mode)
+    top.set_range_values(2, 8)
     qapp.processEvents()
-    assert not top.spin_start.isVisible() and not top.spin_end.isVisible()
+    place = _rect(inspector, top._range_row_host)
+
+    def check(selected):
+        for spin in (top.spin_start, top.spin_end):
+            assert spin.isVisible() and spin.isReadOnly() != selected
+        assert _rect(inspector, top._range_row_host) == place
+
+    check(False)
     for index in (1, 0, 1):
         with _stable_paints(inspector, qtbot, qapp):
             top.choice_range.buttons()[index].click()
-        assert top.spin_start.isVisible() == top.spin_end.isVisible() == bool(index)
+        check(bool(index))
         assert top.range_values() == (2, 8)
     # Programmatic writes keep up without the user signal.
     top.set_range_enabled(False, silent=True)
-    assert not top.spin_start.isVisible()
+    check(False)
     top.set_range_from_span(3, 4)
-    assert top.spin_start.isVisible()
+    check(True)
 
 
 def test_start_end_follow_each_page_on_switch(pane, qapp):
@@ -336,32 +317,25 @@ def test_start_end_follow_each_page_on_switch(pane, qapp):
     _click(top, 1)
     for mode in (*ANALYSIS, "time"):
         inspector.set_mode(mode)
-        assert top.spin_start.isVisible() == (mode == "time")
+        assert top.spin_start.isVisible()
+        assert top.spin_start.isReadOnly() == (mode != "time")
 
 
-@pytest.mark.parametrize("kind, needs_review, shown", [
-    ("full", False, False),
-    ("enabled", False, False),
-    ("unavailable", False, False),
-    ("draft", False, True),
-    ("invalid", False, True),
-    ("full", True, True),
-    ("unavailable", True, True),
+@pytest.mark.parametrize("kind, needs_review", [
+    ("full", False), ("enabled", False), ("unavailable", False), ("draft", False),
+    ("invalid", False), ("full", True), ("unavailable", True),
 ])
-def test_status_about_the_values_keeps_them_visible(pane, qapp, kind, needs_review, shown):
+def test_status_changes_keep_the_values_visible(pane, qapp, kind, needs_review):
     _win, inspector = pane
     top = inspector.top
     inspector.set_mode("fft")
-    assert not top.range_enabled()
     top.set_range_intent_status(kind, needs_review=needs_review)
     qapp.processEvents()
-    assert top.spin_start.isVisible() == shown
-    top.set_range_intent_status("full")
-    assert not top.spin_start.isVisible()
-    # A page switch does not carry the reason, or its text, along.
+    assert top.spin_start.isVisible() and top.spin_end.isVisible()
+    # A page switch does not carry the status text along.
     top.set_range_intent_status("draft")
     inspector.set_mode("order")
-    assert not top.spin_start.isVisible() and top.range_intent_status_text() == ""
+    assert top.spin_start.isVisible() and top.range_intent_status_text() == ""
 
 
 @pytest.mark.parametrize("text, expected", [
@@ -386,19 +360,19 @@ def test_back_to_full_while_typing(pane, qapp, text, expected, focus_moves):
     else:
         top.choice_range.buttons()[0].click()
     qapp.processEvents()
-    assert not top.spin_start.isVisible()
+    assert top.spin_start.isReadOnly()
     if not focus_moves:
         assert edited == [] and invalid == []
     assert top.range_values() == expected
     assert top.query_range_edit().status == "unchanged"
     before = len(edited), len(invalid)
     _click(top, 1)
-    assert top.spin_start.isVisible() and top.spin_start.hasAcceptableInput()
+    assert not top.spin_start.isReadOnly() and top.spin_start.hasAcceptableInput()
     assert top.range_values() == expected
     assert (len(edited), len(invalid)) == before
 
 
-def test_hiding_from_code_does_not_commit_the_open_editor(pane, qapp):
+def test_locking_from_code_does_not_commit_the_open_editor(pane, qapp):
     win, inspector = pane
     top = inspector.top
     _click(top, 1)
@@ -428,14 +402,14 @@ def test_window_full_while_typing_ends_in_full(qtbot, qapp, loaded_csv, text):
     top = w.inspector.top
     state, idx = w._analysis_range_target("fft")
     _click(top, 1)
-    assert state.panes[idx].time_range is not None and top.spin_start.isVisible()
+    assert state.panes[idx].time_range is not None and not top.spin_start.isReadOnly()
     _type(top, text)
     computed = []
     w.inspector.fft_requested.connect(lambda: computed.append(1))
     _click(top, 0)
     qapp.processEvents()
     assert state.panes[idx].time_range is None
-    assert not top.range_enabled() and not top.spin_start.isVisible()
+    assert not top.range_enabled() and top.spin_start.isReadOnly()
     assert top._range_intent_kind == "full" and top.range_intent_status_text() == ""
     assert w._analysis_context.time_range.draft_for("fft", state.view_id, idx) is None
     assert computed == []
@@ -452,14 +426,14 @@ def test_window_draft_shows_values_as_soon_as_its_page_opens(qtbot, qapp, loaded
     qapp.processEvents()
     top = w.inspector.top
     w._apply_user_range_commit((0.2, 0.6))
-    assert top._range_intent_kind == "draft" and top.spin_start.isVisible()
+    assert top._range_intent_kind == "draft"
     assert top.range_values() == (0.2, 0.6)
     w.toolbar._set_mode("time")
-    assert not top.spin_start.isVisible()
+    assert top.spin_start.isReadOnly()
     w.toolbar._set_mode("fft")
-    assert top.spin_start.isVisible() and top.range_values() == (0.2, 0.6)
+    assert top.range_values() == (0.2, 0.6)
     w._project_top_from_time_range_intent("fft", TimeRangeIntent("full", display_range=(0, 1)))
-    assert not top.spin_start.isVisible()
+    assert top.spin_start.isReadOnly()
 
 
 def test_time_view_switch_restores_its_own_rows(qtbot, qapp, loaded_csv):
@@ -470,18 +444,18 @@ def test_time_view_switch_restores_its_own_rows(qtbot, qapp, loaded_csv):
     w.plot_time()
     top = w.inspector.top
     _click(top, 1)
-    assert top.spin_start.isVisible()
+    assert not top.spin_start.isReadOnly()
     w.view_manager.new_view()
     w.view_manager.set_active(1)
     top.set_range_enabled(False)
     qapp.processEvents()
-    assert not top.spin_start.isVisible()
+    assert top.spin_start.isReadOnly()
     w.view_manager.set_active(0)
     qapp.processEvents()
-    assert top.range_enabled() and top.spin_start.isVisible()
+    assert top.range_enabled() and not top.spin_start.isReadOnly()
     w.view_manager.set_active(1)
     qapp.processEvents()
-    assert not top.range_enabled() and not top.spin_start.isVisible()
+    assert not top.range_enabled() and top.spin_start.isReadOnly()
 
 
 # -- filter, keyboard --------------------------------------------------------
@@ -514,7 +488,6 @@ def test_tab_order_follows_the_page(pane, qapp):
     win, inspector = pane
     top = inspector.top
     inspector.filter_panel.set_enabled(True)
-    top.xaxis_section().btn_collapser.click()
     for mode in (*MODES, *MODES[::-1]):
         inspector.set_mode(mode)
         if not top.range_enabled():

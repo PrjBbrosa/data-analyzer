@@ -143,7 +143,7 @@ def test_preselected_long_outputs_fit_on_first_show(panel, qapp):
 
 
 def test_fft_visible_seconds_render_like_time_without_editing_values(panel, qapp):
-    """The echo stays out of sight in 全时段, yet its text and limits hold."""
+    """全时段 echoes the preview read-only; its text and limits hold."""
     top = panel.top
     bounds = (-0.000000000123, 1234567890.123456)
     panel.set_mode("time")
@@ -159,7 +159,7 @@ def test_fft_visible_seconds_render_like_time_without_editing_values(panel, qapp
     before = [s.grab().toImage() for s in spins]
     top.show_fft_preview_span(bounds)
     qapp.processEvents()
-    assert not any(s.isVisible() for s in spins)
+    assert all(s.isVisible() for s in spins)
     for s, value, text, image in zip(spins, bounds, expected, before):
         assert s.grab().toImage() != image
         assert s.lineEdit().text() == text and repr(value) in s.toolTip()

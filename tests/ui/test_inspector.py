@@ -1143,7 +1143,6 @@ def test_persistent_top_xaxis_drop_hint_dismisses_and_persists(qapp, qtbot):
 
     pt = PersistentTop()
     qtbot.addWidget(pt)
-    pt.xaxis_section().set_expanded(True)
     pt.show()
     qapp.processEvents()
 
@@ -1176,7 +1175,6 @@ def test_xaxis_drop_hint_can_restore_a_previously_dismissed_preference(qapp, qtb
     settings.setValue(PersistentTop._DROP_HINT_DISMISSED_KEY, True)
     pt = PersistentTop()
     qtbot.addWidget(pt)
-    pt.xaxis_section().set_expanded(True)
     pt.show()
     assert pt._xaxis_drop_hint.isHidden()
     assert pt.btn_xaxis_drop_hint_restore.isVisible()
@@ -1189,7 +1187,6 @@ def test_xaxis_drop_hint_can_restore_a_previously_dismissed_preference(qapp, qtb
 
     reopened = PersistentTop()
     qtbot.addWidget(reopened)
-    reopened.xaxis_section().set_expanded(True)
     reopened.show()
     assert reopened._xaxis_drop_hint.isVisible()
 
@@ -1259,7 +1256,6 @@ def test_inspector_primary_buttons_share_section_width(qapp, qtbot):
         qtbot.addWidget(inspector)
         inspector.resize(288, 900)
         inspector.set_mode("time")
-        inspector.top.xaxis_section().set_expanded(True)
         inspector.show()
         qtbot.waitExposed(inspector)
         qapp.processEvents()
@@ -2754,11 +2750,10 @@ def test_combo_popup_style_removes_native_outer_focus_frame():
     assert "border-radius" in selected_block
 
 
-# ---- PersistentTop: folded X axis ----
+# ---- PersistentTop: nothing folds ----
 
-def test_persistent_top_fold_hides_only_the_xaxis_controls(qapp):
-    """Every documented attribute stays reachable while the card is folded;
-    the time-range controls never fold."""
+def test_persistent_top_shows_the_range_and_xaxis_controls(qapp):
+    """Both cards are open from the start; only compatibility state is hidden."""
     from mf4_analyzer.ui.inspector_sections import PersistentTop
     pt = PersistentTop()
     for attr in (
@@ -2771,11 +2766,9 @@ def test_persistent_top_fold_hides_only_the_xaxis_controls(qapp):
     pt.show()
     try:
         qapp.processEvents()
-        assert pt.choice_xaxis.isVisible() is False
-        for expanded in (True, False, True):
-            pt.xaxis_section().set_expanded(expanded)
-            assert pt.choice_xaxis.isVisible() is expanded
-            assert pt.choice_range.isVisible() is True
+        for control in (pt.choice_xaxis, pt.edit_xlabel, pt.btn_apply_xaxis,
+                        pt.choice_range, pt.spin_start, pt.spin_end):
+            assert control.isVisible() is True
         # Migrated tick controls and the bound combos stay out of sight.
         assert pt.combo_xaxis.isHidden() is True
         assert pt.chk_range.isHidden() is True
@@ -2801,8 +2794,7 @@ def test_inspector_hides_persistent_top_for_analysis_modes(qapp, qtbot):
 
         inspector.set_mode("time")
         assert inspector.top.isVisible() is True
-        assert xaxis_group.isVisible() is False
-        assert "横坐标" in inspector.top.xaxis_section().btn_collapser.text()
+        assert xaxis_group.isVisible() is True
 
         inspector.set_mode("fft")
         assert inspector.top.isHidden() is True
@@ -3450,7 +3442,6 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
         qtbot.addWidget(insp)
         insp.resize(288, 850)
         insp.set_mode('time')
-        insp.top.xaxis_section().set_expanded(True)
         insp.show()
         qtbot.waitExposed(insp)
         qtbot.wait(50)
@@ -3498,7 +3489,6 @@ def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
         qtbot.addWidget(insp)
         insp.resize(288, 850)
         insp.set_mode("time")
-        insp.top.xaxis_section().set_expanded(True)
         insp.show()
         qtbot.waitExposed(insp)
         qtbot.wait(50)
@@ -4626,8 +4616,7 @@ def test_fft_preview_span_does_not_leak_chk_range_into_time(qapp):
     )
     assert time_range_choice(top).currentIndex() == 0
     assert top.spin_start.isReadOnly()
-    # The 开始/结束 row belongs to 指定范围, so it follows the checkout.
-    assert not top.spin_start.isVisibleTo(insp)
+    assert top.spin_start.isVisibleTo(insp)
 
     # Returning to FFT restores FFT's own (checked) intent.
     insp.set_mode('fft')
@@ -7839,7 +7828,6 @@ def test_xaxis_hint_resists_vertical_compression_and_remeasures(qapp, qtbot):
         _load_production_stylesheet(qapp)
         inspector = Inspector()
         qtbot.addWidget(inspector)
-        inspector.top.xaxis_section().set_expanded(True)
         inspector.show()
         qapp.processEvents()
         hint = inspector.top._xaxis_drop_hint

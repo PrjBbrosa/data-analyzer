@@ -93,7 +93,6 @@ def _canvas_xlabel(mw):
 def _click_auto_time(qtbot, top):
     from PyQt5.QtCore import Qt
 
-    top.xaxis_section().set_expanded(True)
     qtbot.mouseClick(top.choice_xaxis.buttons()[0], Qt.LeftButton)
 
 

@@ -278,8 +278,7 @@ class Inspector(QWidget):
         time_card_lay.setSpacing(0)
         self.top = PersistentTop(self._time_domain_card)
         time_card_lay.addWidget(self.top)
-        # The persistent top holds two cards: 时间范围与滤波, then the folded
-        # 横坐标. Expose them on the Inspector for structural assertions and
+        # The persistent top holds two cards: 时间范围与滤波, then 横坐标. Expose them on the Inspector for structural assertions and
         # downstream use. The FilterPanel is mounted in the first card, below
         # the time-range group; the pinned 「绘图」 button submits both.
         # `filter_changed` is intentionally NOT wired to a replot — the filter
@@ -359,8 +358,6 @@ class Inspector(QWidget):
     def _wire(self):
         # Settle before Qt paints the new body inside the old page height.
         self.top.range_rows_changed.connect(self._settle_page)
-        self.top.xaxis_section().presentation_settled.connect(
-            partial(self._show_settled_fold, self.top.xaxis_section()))
         for section in (self.fft_ctx._fft_section, self.fft_time_ctx._tf_section,
                         self.order_ctx._order_section, self.frf_ctx._params_section,
                         self.fft_ctx._axis_section, self.fft_time_ctx._axis_section,

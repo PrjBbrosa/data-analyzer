@@ -60,19 +60,21 @@ def agree(win):
     return chart
 
 
-def test_strip_stays_put_when_the_fields_open_and_close(time_page, qapp):
-    """The fields hide under 全时段; the strip must not move with them."""
+def test_strip_stays_put_when_the_range_mode_changes(time_page, qapp):
+    """The fields show the same seconds under both choices."""
     win = time_page
     win.toolbar._set_mode("time")
     top, panel, strip = parts(win)
     place = panel.mapTo(top, panel.rect().topLeft())
-    assert not top.spin_start.isVisible() and strip.isVisible()
+    assert top.spin_start.isVisible() and strip.isVisible()
     win.canvas_time.set_xlim(40, 60)
     qapp.processEvents()
-    assert panel.span.text() == "40.0 – 60.0 s"
+    assert top.spin_start.isReadOnly()
+    assert (top.spin_start.value(), top.spin_end.value()) == (40, 60)
+    assert panel.span.text() == "20 / 120 s"
     top.choice_range.buttons()[1].click()
     qapp.processEvents()
-    assert top.spin_start.isVisible()
+    assert top.spin_start.isVisible() and not top.spin_start.isReadOnly()
     assert panel.mapTo(top, panel.rect().topLeft()) == place
     assert panel.span.text() == "20 / 120 s"
 

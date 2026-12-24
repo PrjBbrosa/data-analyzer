@@ -107,7 +107,10 @@ class Probe:
         self.shot("time-full")
         self.drag(30, 50)
         self.agree("time: swept", canvas.get_visible_xlim())
-        self.check("time: ends spelled out", " – " in self.panel.span.text(), self.panel.span.text())
+        self.check("time: fields follow, read-only",
+                   self.top.spin_start.isVisible() and self.top.spin_start.isReadOnly()
+                   and self.top.range_values() == self.strip.window_range(),
+                   (self.top.range_values(), self.strip.window_range()))
         self.layout("time (swept)")
         self.check("time: sweep lands", np.allclose(self.shown(), (30, 50), atol=.6), self.shown())
         steps, wrong = [], []
@@ -186,8 +189,8 @@ class Probe:
         self.check(f"{page}: nothing written while dragging", not any(early))
         self.agree(f"{page}: committed", pane.time_range)
         self.check(f"{page}: active", self.strip.is_active() and self.top.range_enabled())
-        self.check(f"{page}: fields open below the strip",
-                   self.strip_top() == top and self.top.spin_start.isVisible(), (top, self.strip_top()))
+        self.check(f"{page}: fields editable below the strip",
+                   self.strip_top() == top and not self.top.spin_start.isReadOnly(), (top, self.strip_top()))
         self.drag(45, 70)
         self.agree(f"{page}: moved", pane.time_range)
         self.check(f"{page}: moved to the right place", abs(sum(pane.time_range) / 2 - 70) < 1, pane.time_range)

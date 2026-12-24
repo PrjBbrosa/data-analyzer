@@ -72,9 +72,8 @@ def _assert_mode_matches_owner(top, *, enabled: bool) -> None:
     assert top.spin_end.isReadOnly() is (not enabled)
     assert top.spin_start.isEnabled()
     assert top.spin_end.isEnabled()
-    # 开始/结束 belong to 指定范围 (a draft or invalid range aside).
-    assert top.spin_start.isVisibleTo(top.range_group()) is enabled
-    assert top.spin_end.isVisibleTo(top.range_group()) is enabled
+    assert top.spin_start.isVisibleTo(top.range_group())
+    assert top.spin_end.isVisibleTo(top.range_group())
 
 
 def test_time_range_visible_control_is_segmented_choice_not_checkbox(qapp):

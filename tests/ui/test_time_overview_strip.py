@@ -255,85 +255,19 @@ def test_caption_names_the_curve_and_flags_an_undrawn_part(qtbot):
     assert chosen == ["b"]
 
 
-@pytest.fixture
-def ends_panel(qtbot):
-    """The caption as it is while 开始/结束 are hidden."""
+def test_long_timestamps_show_the_length_and_keep_the_name(qtbot):
+    label, extent = "EPS_Motor_Torque_Request", (1700000001.0, 1700000001.001)
     panel = TimeOverview()
     qtbot.addWidget(panel)
     panel.resize(250, panel.sizeHint().height())
     panel.show()
-    panel.set_endpoints_shown(True)
-
-    def show(label, extent, window):
-        panel.set_choices([("a", label, f"file · {label}")], "a")
-        panel.set_curve(np.linspace(*extent, 5), np.arange(5.0), "#336699", extent)
-        panel.set_window(*window)
-        QApplication.processEvents()
-        return panel
-
-    return show
-
-
-def test_long_timestamps_show_the_length_and_keep_the_name(ends_panel):
-    panel = ends_panel("EPS_Motor_Torque_Request", (1700000001.0, 1700000001.001),
-                       (1700000001.0001, 1700000001.0009))
+    panel.set_choices([("a", label, f"file · {label}")], "a")
+    panel.set_curve(np.linspace(*extent, 5), np.arange(5.0), "#336699", extent)
+    panel.set_window(1700000001.0001, 1700000001.0009)
+    QApplication.processEvents()
     assert panel.span.text() == "0.0008 / 0.001 s"
     assert panel.span.width() >= panel.span.sizeHint().width()
     assert len(panel.name.text().strip()) > 4
     tip = panel.span.toolTip()
     assert "1700000001.0001 s" in tip and "1700000001.0009 s" in tip
     assert "EPS_Motor_Torque_Request" in panel.name.toolTip()
-
-
-def test_ends_that_fit_are_spelled_out_and_repeated_in_full(ends_panel):
-    panel = ends_panel("方向盘扭矩", (0.0, 120.0), (40.123456, 60.5))
-    assert panel.span.text() == "40.1 – 60.5 s"
-    assert "方向盘扭矩" in panel.name.text()
-    assert "40.123456 s" in panel.span.toolTip()
-    assert "60.5 s" in panel.span.toolTip()
-
-
-def test_ends_come_and_go_with_the_width(ends_panel):
-    panel = ends_panel("torque", (0.0, 3600.0), (1000.0, 1000.5))
-    forms = {}
-    for width in (250, 420, 250):
-        panel.resize(width, panel.height())
-        QApplication.processEvents()
-        assert panel.span.width() >= panel.span.sizeHint().width()
-        forms.setdefault(width, set()).add(panel.span.text())
-    assert forms == {250: {"0.5 / 3600 s"}, 420: {"1000.000 – 1000.500 s"}}
-
-
-@pytest.mark.parametrize("width", range(150, 330, 12))
-@pytest.mark.parametrize("grab, stops", [
-    (50, (20, 5, 60, 100, 149, 30)),       # move across 9.9, 99 and 100 s
-    (None, (52, 50.5, 90, 51, 70, 50.4)),  # stretch and shrink the right end
-])
-def test_a_drag_never_flips_between_the_two_forms(ends_panel, width, grab, stops):
-    panel = ends_panel("Motor_Torque_Request", (0.0, 150.0), (45.0, 55.0))
-    panel.resize(width, panel.height())
-    QApplication.processEvents()
-    strip = panel.strip
-    mouse(strip, QEvent.MouseButtonPress, strip._x(grab) if grab else strip._x(55) + 1)
-    forms, names = [], set()
-    for t in stops:
-        mouse(strip, QEvent.MouseMove, strip._x(t))
-        forms.append("–" in panel.span.text())
-        names.add(panel.name.text())
-    # A longer or shorter box may drop the ends once, never bring them back.
-    assert forms == sorted(forms, reverse=True)
-    if grab:
-        assert len(set(forms)) == 1
-        assert len(names) == 1
-
-
-def test_stretching_to_the_whole_recording_and_back_keeps_the_ends(ends_panel):
-    panel = ends_panel("torque", (0.0, 150.0), (0.0, 100.0))
-    strip = panel.strip
-    mouse(strip, QEvent.MouseButtonPress, strip._x(100))
-    for t in (149, 160, 120, 160):
-        mouse(strip, QEvent.MouseMove, strip._x(t))
-        assert "–" in panel.span.text()
-    mouse(strip, QEvent.MouseButtonRelease, strip._x(160))
-    panel.set_window(*strip.window_range())
-    assert panel.span.text() == "150 / 150 s"

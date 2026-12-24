@@ -313,32 +313,26 @@ def _stable_paints(inspector, qtbot, qapp, **controls):
         inspector._scroll_body.removeEventFilter(watch)
 
 
-@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "frf", "time"])
+@pytest.mark.parametrize("mode", ["fft", "fft_time", "order", "frf"])
 def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, mode):
     win, inspector = shown_inspector
     inspector.set_mode(mode)
-    if mode == "time":
-        section = inspector.top.xaxis_section()
-        button, body = section.btn_collapser, section._body
-        set_expanded = section.set_expanded
-        controls = {}
-    else:
-        section = {
-            "fft": inspector.fft_ctx._fft_section,
-            "fft_time": inspector.fft_time_ctx._tf_section,
-            "order": inspector.order_ctx._order_section,
-            "frf": inspector.frf_ctx._params_section,
-        }[mode]
-        page = inspector.contextual_stack.currentWidget()
-        button, body = section.btn_collapser, section._body
-        set_expanded = section.set_expanded
-        controls = dict(preset=page.preset_bar._load_btns[1],
-                        axes=(page._display_section if mode == "frf"
-                              else page._axis_section).parentWidget())
+    section = {
+        "fft": inspector.fft_ctx._fft_section,
+        "fft_time": inspector.fft_time_ctx._tf_section,
+        "order": inspector.order_ctx._order_section,
+        "frf": inspector.frf_ctx._params_section,
+    }[mode]
+    page = inspector.contextual_stack.currentWidget()
+    button, body = section.btn_collapser, section._body
+    set_expanded = section.set_expanded
+    controls = dict(preset=page.preset_bar._load_btns[1],
+                    axes=(page._display_section if mode == "frf"
+                          else page._axis_section).parentWidget())
 
     def anchored_positions():
-        anchors = [button] if mode == "time" else [button, controls["preset"]]
-        return [w.mapTo(inspector._scroll_body, w.rect().topLeft()) for w in anchors]
+        return [w.mapTo(inspector._scroll_body, w.rect().topLeft())
+                for w in (button, controls["preset"])]
 
     bar = inspector._scroll.verticalScrollBar()
     for height in (780, 510, 1400):
@@ -362,7 +356,7 @@ def test_inspector_fold_paints_only_final_layout(shown_inspector, qtbot, qapp, m
                     set_expanded(expanded)
             assert body.isVisible() == expanded
             wanted = min(scroll_before, bar.maximum())
-            if expanded and mode != "time":
+            if expanded:
                 # Just enough to show the opened section, never past its header.
                 host = inspector._scroll.widget()
                 top = section.mapTo(host, section.rect().topLeft()).y()

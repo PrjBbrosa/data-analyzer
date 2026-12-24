@@ -27,8 +27,8 @@ from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from .. import hints
 from ..chart_stack.toolbar import DEFAULT_CHART_TICK_DENSITY
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
+from ..widgets.elided_label import ElidedLabel
 from ..widgets.wrapped_hint import WrappedHintFrame
-from .collapsible import _CollapsibleParamSection
 from .time_overview import TimeOverview
 from ._helpers import (
     _SHORT_FIELD_MAX_WIDTH,
@@ -137,11 +137,9 @@ class RangeEditQuery:
 class PersistentTop(QWidget):
     """Time-range and X-axis cards plus hidden tick-density compatibility state.
 
-    The X-axis card starts folded on every launch. Its header names the
-    applied X axis, because the controls in the body are a draft until 「应用」.
-
-    All public attributes / methods documented on the class remain
-    reachable while the card is folded.
+    Neither card folds. The X-axis header names the applied X axis, because
+    the controls below it are a draft until 「应用」. 开始/结束 stay on screen
+    under 全时段 too, read-only.
     """
 
     _DROP_HINT_DISMISSED_KEY = (
@@ -165,10 +163,10 @@ class PersistentTop(QWidget):
         "取消勾选、清除待启用草稿，显示当前来源全时段"
     )
     _TIME_RANGE_FULL_TIP = (
-        "全时段使用当前来源的完整数据。切到指定范围时，起止时间取当前时域视窗。"
+        "全时段使用当前来源的完整数据。起止时间显示当前时域视窗，切到指定范围时采用。"
     )
     _ANALYSIS_RANGE_FULL_TIP = "全时段使用当前分析来源的完整数据。"
-    _FFT_PREVIEW_TIP = "计算使用各信号全时段，不受预览缩放影响。"
+    _FFT_PREVIEW_TIP = "起止时间显示预览可见的一段，计算使用各信号全时段。"
     _RANGE_SELECTED_TIP = "使用下方起止时间。"
     _RANGE_STATUS_TEXT = {
         "full": "",
@@ -178,9 +176,6 @@ class PersistentTop(QWidget):
         "unavailable": "当前没有可用时间范围",
         "review": "已启用范围需要复核",
     }
-    # The status line of these kinds is about the start / end values, so they
-    # stay on screen even while 全时段 is selected.
-    _KINDS_ABOUT_VALUES = frozenset({"draft", "invalid", "review"})
     # User-committed start/end only. Programmatic set_range_values / limits /
     # checkout / set_range_from_span must not emit this.
     range_edited = pyqtSignal(float, float)
@@ -188,7 +183,7 @@ class PersistentTop(QWidget):
     range_edit_invalid = pyqtSignal()
     #: The seconds now shown in 开始/结束, whoever put them there.
     range_displayed = pyqtSignal(float, float)
-    # 开始/结束 or the status line appeared or disappeared. Not an edit.
+    # The status line appeared or disappeared. Not an edit.
     range_rows_changed = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -217,16 +212,14 @@ class PersistentTop(QWidget):
         g.setObjectName("timeRangeGroup")
         self._range_group = g
         g.setToolTip("限制参与绘图、统计、单次分析和导出的时间窗口（单位：秒）。")
-        # A hidden QFormLayout row still costs its spacing, so each optional
-        # row is a separate widget of this box.
+        # A hidden QFormLayout row still costs its spacing, so the optional
+        # strip and status line are separate widgets of this box.
         range_lay = QVBoxLayout(g)
         range_lay.setContentsMargins(0, 0, 0, 0)
         range_lay.setSpacing(4)
         mode_form = QFormLayout()
         _configure_form(mode_form)
         range_lay.addLayout(mode_form)
-        # Above 开始/结束: those come and go with 全时段, and the strip must
-        # stay under the pointer when a drag or a double click switches it.
         self.overview = TimeOverview()
         range_lay.addWidget(self.overview)
         self.overview.hide()
@@ -322,9 +315,12 @@ class PersistentTop(QWidget):
 
         # ------- Xaxis -------
         self._xaxis_card, xaxis_card_lay = _make_card("timeXaxisCard")
-        self._xaxis_section = _CollapsibleParamSection(
-            "横坐标", page_mode="time", parent=self._xaxis_card,
-        )
+        self._applied_xaxis_label = ElidedLabel()
+        # Same header detail style as the View name on the analysis pages.
+        self._applied_xaxis_label.setObjectName("heatmapTargetView")
+        self._applied_xaxis_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        xaxis_card_lay.addWidget(
+            _make_group_header("横坐标", detail=self._applied_xaxis_label))
         g = QWidget()
         g.setObjectName("timeXaxisGroup")
         xaxis_lay = QVBoxLayout(g)
@@ -367,9 +363,8 @@ class PersistentTop(QWidget):
         self.btn_xaxis_drop_hint_restore.setCursor(Qt.PointingHandCursor)
         self.btn_xaxis_drop_hint_restore.setFocusPolicy(Qt.StrongFocus)
         xaxis_lay.addWidget(self.btn_xaxis_drop_hint_restore, 0, Qt.AlignRight)
-        self._xaxis_section.set_body(g)
-        self._refresh_xaxis_summary()
-        xaxis_card_lay.addWidget(self._xaxis_section)
+        self._refresh_applied_xaxis()
+        xaxis_card_lay.addWidget(g)
         root.addWidget(self._xaxis_card)
 
         # ------- Tick density compatibility state -------
@@ -534,16 +529,16 @@ class PersistentTop(QWidget):
         self.btn_xaxis_drop_hint_restore.setVisible(not visible)
         self._xaxis_drop_hint.setVisible(bool(visible))
 
-    def xaxis_section(self):
-        return self._xaxis_section
+    def applied_xaxis_text(self):
+        return self._applied_xaxis_label.full_text()
 
     def set_applied_xaxis(self, channel):
         """Name the X axis in use: a channel, or the time axis when empty."""
         self._applied_xaxis_channel = str(channel or "")
-        self._refresh_xaxis_summary()
+        self._refresh_applied_xaxis()
 
-    def _refresh_xaxis_summary(self):
-        self._xaxis_section.set_summary(
+    def _refresh_applied_xaxis(self):
+        self._applied_xaxis_label.setText(
             self._XAXIS_BOUND_LABEL if self._curve_bound_xaxis_summary
             else self._applied_xaxis_channel or self._XAXIS_TIME_LABEL
         )
@@ -631,7 +626,7 @@ class PersistentTop(QWidget):
             if item not in tip_parts:
                 tip_parts.append(str(item))
         self.lbl_range_status.setToolTip("\n".join(tip_parts))
-        self._sync_range_rows()
+        self._sync_status_row()
 
     def range_intent_status_text(self):
         return self.lbl_range_status.text()
@@ -673,7 +668,7 @@ class PersistentTop(QWidget):
         self._project_range_mode_from_checkbox()
 
     def _settle_edit_before_full(self):
-        """Leave no unfinished text behind in the editors about to be hidden.
+        """Leave no unfinished text behind in editors about to be read-only.
 
         A complete edit becomes the stored value, anything else falls back to
         the last one. No signal: the switch to 全时段 is the user's edit here,
@@ -683,18 +678,11 @@ class PersistentTop(QWidget):
         if self._range_start_raw is not None or self._range_end_raw is not None:
             self.set_range_values(*self._range_committed)
 
-    def _sync_range_rows(self):
-        """Show 开始/结束 and the status line only while they say something."""
-        fields = (self.range_enabled()
-                  or self._range_intent_kind in self._KINDS_ABOUT_VALUES)
-        self.overview.set_endpoints_shown(not fields)
+    def _sync_status_row(self):
+        """Show the status line only while it says something."""
         status = self._range_mode != "time" and bool(self.lbl_range_status.text())
-        if (self._range_fields.isHidden() != fields
-                and self._range_status_host.isHidden() != status):
+        if self._range_status_host.isHidden() != status:
             return
-        if not fields:
-            self._take_focus_from_range_fields()
-        self._range_fields.setVisible(fields)
         self._range_status_host.setVisible(status)
         self.range_rows_changed.emit()
 
@@ -702,8 +690,8 @@ class PersistentTop(QWidget):
         focus = QApplication.focusWidget()
         if focus is None or not self._range_fields.isAncestorOf(focus):
             return
-        # Losing the focus finishes an edit. Hiding the row must not commit
-        # one: by now the text may belong to another View or page.
+        # Losing the focus finishes an edit. Later that could commit text into
+        # another View or page, so take the focus now, without a commit.
         silent, self._range_silent = self._range_silent, True
         try:
             self.choice_range.buttons()[self.choice_range.currentIndex()].setFocus()
@@ -722,8 +710,10 @@ class PersistentTop(QWidget):
         finally:
             self.combo_range.blockSignals(old)
         self.choice_range.sync_from_bound_combo()
+        if not enabled and not self.spin_start.isReadOnly():
+            self._take_focus_from_range_fields()
         self._apply_range_fields_readonly(readonly=not enabled)
-        self._sync_range_rows()
+        self._sync_status_row()
 
     def _apply_range_fields_readonly(self, *, readonly):
         readonly = bool(readonly)
@@ -763,7 +753,7 @@ class PersistentTop(QWidget):
         text = str(summary or "").strip()
         bound = bool(text)
         self._curve_bound_xaxis_summary = text
-        self._refresh_xaxis_summary()
+        self._refresh_applied_xaxis()
         tip = hints.XAXIS_CURVE_BOUND_HINT if bound else ""
         old_mode = self.combo_xaxis.blockSignals(True)
         try:

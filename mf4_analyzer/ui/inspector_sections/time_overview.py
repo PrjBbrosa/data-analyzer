@@ -21,8 +21,6 @@ from ..data_color import display_data_color
 
 STRIP_HEIGHT = 44
 NAME_HEIGHT = 20
-#: Name that has to stay readable before both ends are spelled out beside it.
-READABLE_NAME = "国国国国…"
 #: How close to an edge of the box a press has to be to take hold of it.
 EDGE_PX = 5
 #: The box never gets thinner than this, however short its window is.
@@ -474,8 +472,6 @@ class TimeOverview(QWidget):
         self.span.setObjectName("timeOverviewSpan")
         self._choices = ()
         self._chosen = None
-        self._endpoints_shown = False
-        self._ends_dropped = False  # until the running adjustment ends
         self._span_room = 0
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
@@ -504,12 +500,6 @@ class TimeOverview(QWidget):
     def set_window(self, lo, hi, *, active=True):
         self.strip.set_window(lo, hi, active=active)
         self._sync_span()
-
-    def set_endpoints_shown(self, shown):
-        """Spell out both ends here while the 开始/结束 fields are hidden."""
-        if shown != self._endpoints_shown:
-            self._endpoints_shown = shown
-            self._sync_span()
 
     def set_plotted(self, span):
         self.strip.set_plotted(span)
@@ -546,33 +536,12 @@ class TimeOverview(QWidget):
     def _name_room(self, span_width):
         return self.width() - span_width - 2 * self._head.spacing() - 26
 
-    def _ends_width(self, digits):
-        """Width of the widest pair of ends this recording can show.
-
-        Not the width of the current pair: moving the box from 9 s to 100 s
-        must neither change what is shown nor re-elide the name.
-        """
-        metrics = self.span.fontMetrics()
-        widest = max(
-            ("".join("8" if c.isdigit() else c for c in f"{end:.{digits}f}")
-             for end in self.strip.extent()), key=metrics.horizontalAdvance)
-        return metrics.horizontalAdvance(f"{widest} – {widest} s") + 2
-
-    def _ends_fit(self, width):
-        label = next((text for key, text, _full in self._choices if key == self._chosen), "")
-        metrics = self.name.fontMetrics()
-        need = min(map(metrics.horizontalAdvance, (label, READABLE_NAME)))
-        return self._name_room(width) >= need
-
     def _sync_span(self, *_args):
         self._show_span()
         self._sync_name()
 
     def _show_span(self):
         extent, window = self.strip.extent(), self.strip.window_range()
-        adjusting = self.strip.is_adjusting()
-        if not adjusting:
-            self._ends_dropped = False
         if extent is None or window is None:
             self.span.clear()
             self._span_room = 0
@@ -585,19 +554,6 @@ class TimeOverview(QWidget):
             self._span_room = self.span.sizeHint().width()
             return
         ends = f"\n起点 {lo!r} s\n终点 {hi!r} s" if hi > lo else ""
-        # A drag may pass through the whole recording without changing forms.
-        if self._endpoints_shown and hi > lo and (
-                adjusting or self.strip.is_active() and not _covers(window, extent)):
-            # The slack keeps a box moved at one length on one precision.
-            digits = min(max(2 - math.floor(math.log10(hi - lo) + 1e-3), 0), 9)
-            width = self._ends_width(digits)
-            if not self._ends_dropped and self._ends_fit(width):
-                self.span.setText(f"{lo:.{digits}f} – {hi:.{digits}f} s")
-                self.span.setToolTip(f"框住的起止时间{ends}")
-                self._span_room = width
-                return
-            # Shown as a length once, a drag stays that way until it ends.
-            self._ends_dropped = adjusting
         self.span.setText(f"{_length(lo, hi):.4g} / {_length(*extent):.4g} s")
         self.span.setToolTip(f"框住的长度 / 整段长度{ends}")
         self._span_room = self.span.sizeHint().width()
