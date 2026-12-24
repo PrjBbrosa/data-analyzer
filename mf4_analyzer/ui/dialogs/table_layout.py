@@ -30,7 +30,8 @@ from PyQt5.QtWidgets import (
 )
 
 from ...io.table_layout import (
-    ENCODINGS, TIME_UNITS, TableHead, TableLayout, TablePreview, is_number, suggest_layout,
+    ENCODINGS, PREVIEW_COLUMNS, TIME_UNITS, TableHead, TableLayout, TablePreview, is_number,
+    suggest_layout,
 )
 from ...ui_kit.control_style import set_control_role
 from ...ui_kit.dialog_button_defaults import set_unique_default_button
@@ -64,6 +65,7 @@ class TableLayoutDialog(QDialog):
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self._head = head
         self._preview = TablePreview(rows=())
+        self._rates = {}  # sheet -> typed rate; a text file has the one key None
         self._problem = ""
         self._loading = False
         self._menu = None
@@ -135,6 +137,7 @@ class TableLayoutDialog(QDialog):
         self.combo_time = self._combo(())
         self.combo_time.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.combo_time.setMinimumContentsLength(14)
+        self.combo_time.view().setUniformItemSizes(True)  # up to 16384 Excel columns
         self.combo_unit = self._combo([(unit, unit) for unit in TIME_UNITS])
         self.edit_rate = QLineEdit(self)
         self.edit_rate.setObjectName("tableLayoutRate")
@@ -217,6 +220,7 @@ class TableLayoutDialog(QDialog):
                        else {"sheet": layout.sheet})
             if not self._head.is_text and layout.sheet not in self._head.sheet_names:
                 options, layout = {}, None
+        self._rates[self._preview.sheet] = self.edit_rate.text()
         self._problem = ""
         try:
             self._preview = self._head.preview(**options)
@@ -240,8 +244,9 @@ class TableLayoutDialog(QDialog):
                               (self.spin_data, fields["data_row"])):
                 spin.setValue(0 if row is None else row + 1)
             self.combo_unit.setCurrentIndex(self.combo_unit.findData(fields["time_unit"]))
-            if fields["sampling_rate"] is not None:
-                self.edit_rate.setText(f"{fields['sampling_rate']:.10g}")
+            rate = fields["sampling_rate"]
+            self.edit_rate.setText(self._rates.get(preview.sheet, "") if rate is None
+                                   else f"{rate:.10g}")
             self._fill_table()
             self._fill_time_columns(fields["time_column"])
         finally:
@@ -278,15 +283,20 @@ class TableLayoutDialog(QDialog):
         return rows[row] if 0 <= row < len(rows) else ()
 
     def _fill_time_columns(self, selected):
-        names = self._names()
-        width = self.table.columnCount()
-        self.combo_time.clear()
-        self.combo_time.addItem("没有时间列", None)
-        for column in range(max(width, (selected or 0) + 1 if selected is not None else 0)):
+        """Offer every column of the file; only previewed ones can show a name."""
+        names, combo = self._names(), self.combo_time
+        count = max(self._preview.total_columns, 0 if selected is None else selected + 1)
+        # Runs on every row change, so the long tail is only built when it differs.
+        if combo.count() != count + 1:
+            combo.clear()
+            combo.addItem("没有时间列", None)
+            for column in range(count):
+                combo.addItem(f"{self._column_label(column)} 列", column)
+        for column in range(min(count, PREVIEW_COLUMNS)):
             name = names[column] if column < len(names) else ""
             label = self._column_label(column)
-            self.combo_time.addItem(f"{label} · {name}" if name else f"{label} 列", column)
-        self.combo_time.setCurrentIndex(0 if selected is None else self.combo_time.findData(selected))
+            combo.setItemText(column + 1, f"{label} · {name}" if name else f"{label} 列")
+        combo.setCurrentIndex(0 if selected is None else selected + 1)
 
     # -- reactions ---------------------------------------------------------
     def _on_source_changed(self, _index):
@@ -383,6 +393,12 @@ class TableLayoutDialog(QDialog):
             if not is_number(text, self._preview.decimal):
                 shown = f"“{text}”不是数值" if text else "是空的"
                 return f"时间列在第 {data + 1} 行{shown}，请检查数据起始行或时间列"
+        # Only a preview of the whole table proves that there is nothing to read.
+        if not self._preview.truncated and not self._channels(fields):
+            return (("没有可读的通道" if column is None else "除时间外没有可读的通道")
+                    + "，请检查时间列和数据起始行"
+                    + ("，或换一种分隔符" if self._head.is_text else "")
+                    + ("，或换一个工作表" if len(self._head.sheet_names) > 1 else ""))
         return ""
 
     def _refresh(self, *_args):
@@ -404,7 +420,8 @@ class TableLayoutDialog(QDialog):
             self.lbl_status.style().polish(self.lbl_status)
         self.btn_ok.setEnabled(not problem)
 
-    def _summary(self, fields):
+    def _channels(self, fields):
+        """Labels of the previewed columns that would be read, without the time."""
         names = self._names()
         rows, units_row = self._preview.rows, fields["units_row"]
         units = rows[units_row] if units_row is not None and units_row < len(rows) else ()
@@ -416,12 +433,21 @@ class TableLayoutDialog(QDialog):
                 continue
             unit = units[column].strip("[]") if column < len(units) else ""
             channels.append((name or f"Column{column + 1}") + (f" [{unit}]" if unit else ""))
-        if not channels:
-            return "除时间外没有可读的通道"
-        more = max(self._preview.total_columns - self.table.columnCount(), 0)
-        total = len(channels) + more
-        text = f"将读取 {total} 列：{'、'.join(channels[:_NAMES_SHOWN])}"
-        return text + (" 等" if total > _NAMES_SHOWN else "")
+        return channels
+
+    def _summary(self, fields):
+        channels, width = self._channels(fields), self.table.columnCount()
+        far_time = fields["time_column"] is not None and fields["time_column"] >= width
+        total = len(channels) + max(self._preview.total_columns - width - far_time, 0)
+        shown = channels[:_NAMES_SHOWN]
+        text = f"将读取 {total} 列" if total else "预览范围内没有看到通道"
+        if shown:
+            text += f"：{'、'.join(shown)}" + (" 等" if total > len(shown) else "")
+        unseen = [name for name, hidden in (
+            ("数据起始行", fields["data_row"] >= len(self._preview.rows)), ("时间列", far_time)) if hidden]
+        if unseen:
+            return f"{text}。{'和'.join(unseen)}不在预览范围内，读取时再检查"
+        return text if total else f"{text}，读取时再检查"
 
     def _paint_roles(self, fields):
         roles = {fields["header_row"]: ("通道名", "SURFACE_SELECTED_BG", "SURFACE_ACTIVE_TEXT"),

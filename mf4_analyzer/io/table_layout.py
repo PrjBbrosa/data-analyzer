@@ -170,10 +170,10 @@ def is_table_path(path) -> bool:
 
 
 def _cell_text(value) -> str:
+    """The whole cell as text; numbers with the 15 digits Excel shows."""
     if value is None or (isinstance(value, float) and math.isnan(value)):
         return ""
-    text = f"{value:.10g}" if isinstance(value, float) else str(value)
-    return text.strip()[:_CELL_CHARS]
+    return (f"{value:.15g}" if isinstance(value, float) else str(value)).strip()
 
 
 def is_number(text, decimal=".") -> bool:
@@ -293,17 +293,28 @@ def read_head(path) -> dict:
             frame = pd.read_excel(book, sheet_name=name, header=None,
                                   nrows=PREVIEW_ROWS + 1, dtype=object)
             rows = [tuple(row) for row in frame.itertuples(index=False, name=None)]
-            cells, total, truncated = _preview_cells(rows[:PREVIEW_ROWS], len(rows) > PREVIEW_ROWS)
+            more = len(rows) > PREVIEW_ROWS or _goes_on(book, name)
+            cells, total, truncated = _preview_cells(rows[:PREVIEW_ROWS], more)
             sheets.append({"name": name, "rows": [list(row) for row in cells],
                            "total_columns": total, "truncated": truncated})
     return {"sheets": sheets, "unlisted_sheets": len(names) - len(sheets)}
 
 
+def _goes_on(book, name) -> bool:
+    """Whether the sheet has rows after the ones read for the preview.
+
+    pandas drops trailing blank rows, so few rows back can also mean a gap.
+    """
+    if book.engine == "xlrd":
+        return book.book.sheet_by_name(name).nrows > PREVIEW_ROWS + 1
+    return next(book.book[name].iter_rows(min_row=PREVIEW_ROWS + 2), None) is not None
+
+
 def _preview_cells(rows, more_rows):
     total = max((len(row) for row in rows), default=0)
     width = min(total, PREVIEW_COLUMNS)
-    cells = tuple(tuple(_cell_text(row[i]) if i < len(row) else "" for i in range(width))
-                  for row in rows)
+    cells = tuple(tuple(_cell_text(row[i])[:_CELL_CHARS] if i < len(row) else ""
+                        for i in range(width)) for row in rows)
     return cells, total, bool(more_rows or total > width)
 
 

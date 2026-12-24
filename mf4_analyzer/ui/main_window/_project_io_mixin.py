@@ -2242,12 +2242,16 @@ class ProjectIOMixin:
         attempts = [] if choose else [call]
         if not choose and batch.get("layout") is not None:
             attempts.append(self._table_layout_call(path, batch["layout"]))
-        head = None
+        head, for_rest = None, False
         while True:
             failure = None
             for attempt in attempts:
                 try:
-                    return (yield attempt)
+                    loaded = yield attempt
+                    if for_rest:
+                        # Only a choice that read this file may read the next ones.
+                        batch["layout"] = layout
+                    return loaded
                 except ImportProcessError as exc:
                     # Anything else (cancel, budget, missing component) is not
                     # about the rows and keeps its own message.
@@ -2280,8 +2284,6 @@ class ProjectIOMixin:
             if choice is None or not self._imports.is_valid(request):
                 return None
             layout, for_rest = choice
-            if for_rest:
-                batch["layout"] = layout
             attempts = [self._table_layout_call(path, layout)]
 
     def _ask_table_layout(self, path, head, *, layout, reason, remaining):

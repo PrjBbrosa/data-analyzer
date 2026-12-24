@@ -179,6 +179,69 @@ def test_text_row_with_another_width_is_refused(tmp_path):
         load(path, header_row=0, data_row=1, time_column=0)
 
 
+# -- long names, far columns and what the preview covers ----------------------
+
+LONG = "Steering column torque sensor, redundant channel, after offset correction, filtered at "
+
+
+def write_table(path, rows):
+    if path.suffix == ".xlsx":
+        return workbook(path, rows)
+    path.write_text("\n".join("\t".join(str(cell) for cell in row) for row in rows) + "\n")
+    return path
+
+
+@pytest.mark.parametrize("suffix", [".xlsx", ".csv", ".asc"])
+def test_long_names_and_units_are_imported_whole(tmp_path, suffix):
+    assert len(LONG) > 80
+    names = ["t", LONG + "X", LONG + "Y", LONG + "Y"]
+    unit = "Nm " + "x" * 90
+    path = write_table(tmp_path / f"a{suffix}", [names, ["s", unit, "deg", "deg"]]
+                       + [[a, b, c, c + 1] for a, b, c in SAMPLES])
+    data, _, units = load(path, separator="\t", header_row=0, units_row=1, data_row=2,
+                          time_column=0)
+    # A repeated name is still told apart by a number, and only a repeated one.
+    assert list(data.columns) == ["t", LONG + "X", LONG + "Y", LONG + "Y_2"]
+    assert units[LONG + "X"] == unit
+    np.testing.assert_allclose(data[LONG + "Y"], [row[2] for row in SAMPLES])
+    preview = TableHead(DataLoader.preview_table(path)).preview()
+    assert max(len(cell) for row in preview.rows for cell in row) == 80
+
+
+def test_long_names_survive_the_automatic_second_excel_attempt(tmp_path):
+    path = workbook(tmp_path / "a.xlsx", BANNER + [["Time", LONG + "X", LONG + "Y"]] + SAMPLES)
+    data, _, _ = DataLoader.load_excel(path)
+    check_samples(data, ("Time", LONG + "X", LONG + "Y"))
+
+
+def test_numeric_names_keep_every_digit(tmp_path):
+    path = workbook(tmp_path / "a.xlsx", [[0.5, 12345678901.5, 12345678902.5], *SAMPLES])
+    data, _, _ = load(path, header_row=0, data_row=1, time_column=0)
+    assert list(data.columns) == ["0.5", "12345678901.5", "12345678902.5"]
+
+
+@pytest.mark.parametrize("suffix", [".xlsx", ".csv"])
+def test_time_in_the_65th_column_is_read_point_by_point(tmp_path, suffix):
+    rows = [[f"C{i}" for i in range(64)] + ["stamp"],
+            *([r * 100 + i for i in range(64)] + [r * .25 + r % 2 * .01] for r in range(30))]
+    path = write_table(tmp_path / f"a{suffix}", rows)
+    preview = TableHead(DataLoader.preview_table(path)).preview()
+    assert (preview.total_columns, len(preview.rows[0]), preview.truncated) == (65, 64, True)
+    data, _, _ = load(path, separator="\t", header_row=0, data_row=1, time_column=64)
+    assert data.attrs["source_metadata"]["time_column"] == "stamp"
+    np.testing.assert_array_equal(data["stamp"], [row[64] for row in rows[1:]])
+    np.testing.assert_array_equal(data["C63"], [row[63] for row in rows[1:]])
+
+
+@pytest.mark.parametrize("suffix", [".xlsx", ".csv"])
+@pytest.mark.parametrize("gap, truncated", [(1, True), (20, True), (0, False)])
+def test_preview_knows_when_rows_follow_blank_ones(tmp_path, suffix, gap, truncated):
+    # Readers drop trailing blank rows, so 60 rows back is no proof of the end.
+    rows = [["note"]] * 60 + ([[""]] * gap + [["t", "A"], [0, 1], [1, 2]] if gap else [])
+    path = write_table(tmp_path / f"a{suffix}", rows)
+    assert TableHead(DataLoader.preview_table(path)).preview().truncated is truncated
+
+
 # -- the stated layout is validated and saved ---------------------------------
 
 @pytest.mark.parametrize("change", [
