@@ -78,6 +78,17 @@ def build_envelope(t, sig, *, xlim, pixel_width, is_monotonic=None):
         Time-ordered (min, max) sample pairs per pixel bucket. Small
         visible spans are returned unchanged. NaN buckets emit a single
         NaN break to preserve polyline discontinuities.
+
+        A run of NaN samples whose valid neighbours lie more than one
+        pixel column ``(x1 - x0) / pixel_width`` apart always leaves one
+        NaN between them, and the samples on each side are reduced on
+        their own. Narrower runs may be bridged. Infinite values count as
+        valid extremes here; the drawing side breaks on them. A jump in
+        ``t`` without a NaN sample is not treated as a gap.
+
+        Without such a gap the output holds fewer than ``3 * pixel_width``
+        points. With ``k`` of them (always ``k < pixel_width``) it holds
+        fewer than ``6 * pixel_width + 4 * k + 6``.
     """
     # xlim=None -> full-range fallback (spec §6.4). Empty input is
     # special-cased to avoid IndexError on ``t[0]`` / ``t[-1]``.
@@ -113,6 +124,11 @@ def build_envelope(t, sig, *, xlim, pixel_width, is_monotonic=None):
 
     t_vis = t[i0:i1]
     s_vis = sig[i0:i1]
+    return _reduce_buckets(t_vis, s_vis, pixel_width, (x1 - x0) / pixel_width)
+
+
+def _reduce_buckets(t_vis, s_vis, pixel_width, column=None):
+    """Min/max per equal-count bucket; ``column`` also keeps wide gaps open."""
     n_vis = len(s_vis)
 
     # Small-visible shortcut: don't bother bucketing.
@@ -157,6 +173,16 @@ def build_envelope(t, sig, *, xlim, pixel_width, is_monotonic=None):
             out_count = stop
             first_scalar = end
 
+    # The blocks above are free of NaN, so clean data is only checked here
+    # for its last bucket.
+    rest = s_vis[first_scalar * bs:]
+    if (column is not None and s_vis.ndim == t_vis.ndim == 1
+            and rest.dtype.kind == "f" and np.isnan(rest).any()):
+        starts, stops = _wide_gap_runs(t_vis, s_vis, column)
+        if len(starts):
+            return _reduce_between_gaps(
+                t_vis, s_vis, pixel_width, column, starts, stops)
+
     for b in range(first_scalar, n_buckets):
         s_start = b * bs
         # Last bucket absorbs the remainder so no samples are dropped.
@@ -198,6 +224,56 @@ def build_envelope(t, sig, *, xlim, pixel_width, is_monotonic=None):
             out_count += 1
 
     return out_t[:out_count], out_s[:out_count]
+
+
+def _wide_gap_runs(t_vis, s_vis, column):
+    """Return ``(starts, stops)`` of the NaN runs too wide to draw across.
+
+    ``column`` is the width of one pixel column in units of ``t``. The runs
+    lie between two valid samples more than one column apart, so there are
+    fewer of them than columns.
+    """
+    blank = np.isnan(s_vis)
+    edges = np.flatnonzero(blank[1:] != blank[:-1]) + 1
+    if blank[0]:
+        edges = edges[1:]  # nothing valid before a leading run
+    starts, stops = edges[:len(edges) // 2 * 2].reshape(-1, 2).T
+    wide = t_vis[stops] - t_vis[starts - 1] > column
+    return starts[wide], stops[wide]
+
+
+def _reduce_between_gaps(t_vis, s_vis, pixel_width, column, starts, stops):
+    """Reduce every piece between wide gaps separately, joined by one NaN.
+
+    Buckets hold equal sample counts, so one laid across a gap would mix both
+    sides and a short burst could end up inside a neighbour's bucket. Each
+    piece gets the columns it covers on screen, but never a coarser bucket
+    than its share of the samples gives it.
+    """
+    n_vis = len(s_vis)
+    first = np.concatenate(([0], stops))
+    last = np.concatenate((starts, [n_vis]))
+    by_count = -(-(last - first) * int(pixel_width) // n_vis)
+    by_time = np.ceil((t_vis[last - 1] - t_vis[first]) / column).astype(np.intp)
+    columns = np.maximum(by_count, by_time)
+    # One recorded blank row of the gap itself carries the break.
+    breaks = starts + (stops - starts) // 2
+
+    out_t, out_s = [], []
+    for i, (a, b, width) in enumerate(zip(first.tolist(), last.tolist(), columns.tolist())):
+        if i:
+            out_t.append(t_vis[breaks[i - 1]:breaks[i - 1] + 1])
+            out_s.append(np.array([np.nan]))
+        piece_t, piece_s = _reduce_buckets(t_vis[a:b], s_vis[a:b], width)
+        if len(piece_s) == 1 < b - a:
+            # A constant burst in one bucket. A lone vertex has no stroke, so
+            # keep both of its ends.
+            valid = a + np.flatnonzero(~np.isnan(s_vis[a:b]))
+            piece_t, piece_s = t_vis[valid[[0, -1]]], s_vis[valid[[0, -1]]]
+        out_t.append(piece_t)
+        out_s.append(piece_s)
+    dtype = np.result_type(s_vis.dtype, np.float64)
+    return np.concatenate(out_t), np.concatenate(out_s).astype(dtype, copy=False)
 
 
 def build_peak_trace(t, sig, *, xlim, pixel_width, is_monotonic=None):

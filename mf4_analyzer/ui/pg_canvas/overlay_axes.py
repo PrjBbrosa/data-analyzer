@@ -416,7 +416,9 @@ class OverlayAxisManager(_CanvasBackref):
                 add_line_item(pdi)
         else:
             pdi = pi.plot(bind_t, bind_s, pen=pen, name=name, **connect_kw)
-        if query is None and not connect_kw:
+        if query is None:
+            # Also for a series with gaps: its paint checks the drawn slice
+            # and takes the plain route while a gap is in it.
             bind_time_curve(self._c, pdi.curve, ck)
         remember_stored_color(pdi, color)
         if query is not None and query.point_marker:

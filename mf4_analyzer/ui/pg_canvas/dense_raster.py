@@ -99,8 +99,13 @@ def build_dense_raster_image(
     y = np.asarray(y, dtype=np.float64).reshape(-1)
     if x.size < 2 or x.size != y.size:
         return None
-    if not (np.isfinite(x).all() and np.isfinite(y).all()):
-        # Preserve NaN-gap semantics through the native non-AA fallback.
+    if not np.isfinite(x).all():
+        return None
+    # A recorded gap stays open: every run of finite samples is its own stroke.
+    finite = np.concatenate(([False], np.isfinite(y), [False]))
+    runs = np.flatnonzero(finite[1:] != finite[:-1]).reshape(-1, 2)
+    runs = runs[runs[:, 1] - runs[:, 0] > 1]
+    if not len(runs):
         return None
     xlo, xhi, ylo, yhi = (float(v) for v in data_rect)
     width, height = (max(1, int(v)) for v in logical_size)
@@ -120,10 +125,13 @@ def build_dense_raster_image(
 
     px = (x - xlo) / (xhi - xlo) * (image.width() - 1)
     py = (yhi - y) / (yhi - ylo) * (image.height() - 1)
-    polyline = pg.functions.arrayToQPolygonF(
-        np.ascontiguousarray(px),
-        np.ascontiguousarray(py),
-    )
+    polylines = [
+        pg.functions.arrayToQPolygonF(
+            np.ascontiguousarray(px[start:stop]),
+            np.ascontiguousarray(py[start:stop]),
+        )
+        for start, stop in runs
+    ]
     painter = QPainter(image)
     try:
         # Qt's vector AA is the pathological CRC cost. Two translucent,
@@ -149,7 +157,8 @@ def build_dense_raster_image(
         for offset_x, offset_y in offsets:
             painter.save()
             painter.translate(offset_x, offset_y)
-            painter.drawPolyline(polyline)
+            for polyline in polylines:
+                painter.drawPolyline(polyline)
             painter.restore()
     finally:
         painter.end()

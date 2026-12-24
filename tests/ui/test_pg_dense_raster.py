@@ -138,6 +138,38 @@ def test_dense_image_dpr_mapping_reaches_both_data_corners(qapp):
     assert has_alpha_near(199, 0)
 
 
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_dense_image_leaves_a_recorded_gap_empty(qapp, bad):
+    x = np.r_[np.linspace(0.0, 0.2, 40), 0.5, np.linspace(0.8, 1.0, 40)]
+    y = np.r_[np.tile([0.0, 1.0], 20), bad, np.tile([0.0, 1.0], 20)]
+
+    def alpha_columns(values):
+        image = build_dense_raster_image(
+            x, values, data_rect=(0.0, 1.0, 0.0, 1.0), logical_size=(100, 50),
+            dpr=2.0, color="#16a34a",
+        )
+        raw = np.frombuffer(image.constBits().asstring(image.sizeInBytes()), np.uint8)
+        return raw.reshape(image.height(), image.width(), 4)[..., 3].any(axis=0)
+
+    painted = alpha_columns(y)
+    assert painted[2:38].any() and painted[162:198].any()
+    assert not painted[43:157].any()
+    assert alpha_columns(np.nan_to_num(y, posinf=0.0))[43:157].all()
+
+
+@pytest.mark.crc_dense_discrete_policy
+def test_a_recorded_gap_keeps_the_smooth_pixmap(qapp):
+    name, visible, t, values, *rest = _row()
+    values[2_900] = np.nan
+    t[2_901:] += 30.0
+    canvas = _shown_canvas(qapp, [(name, visible, t, values, *rest)])
+    canvas._dense_raster.flush_pending(canvas._interaction_generation)
+    entry = canvas._dense_raster.entry_for(name)
+    assert entry is not None and entry.item.isVisible()
+    drawn = canvas._channel_lines[name][1].plot_data_item.getData()[1]
+    assert np.isnan(drawn).any()
+
+
 @pytest.mark.crc_dense_discrete_policy
 def test_dense_single_uses_smooth_pixmap_but_keeps_raw_pdi_semantics(qapp):
     row = _row()

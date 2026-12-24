@@ -34,7 +34,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QPointF, Qt
+from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QCheckBox, QRadioButton, QWidget
 
 from mf4_analyzer.signal import _envelope_cutils as ec
@@ -13949,3 +13950,103 @@ def test_computed_curves_keep_pin_values_without_measured_rings(qapp, qtbot, tmp
     assert [ring[1] for ring in rings] == [0.0]
     assert not canvas._cursor._exact_sample_rings([0.01])
     assert not any(key in canvas._cursor._computed_curves for key, *_ in rings)
+
+
+def _paused_recording():
+    """5 s at 0, one blank row, then 5 s at 1 starting at 100 s."""
+    t = np.r_[np.arange(5000) / 1000, 5.0, 100 + np.arange(5000) / 1000]
+    return t, np.r_[np.zeros(5000), np.nan, np.ones(5000)]
+
+
+def _strokes_over_pause(curve, lo=5.0, hi=100.0):
+    """Segments joining both sides, on either of pyqtgraph's two paint routes."""
+    path = curve.getPath()
+    points = [path.elementAt(i) for i in range(path.elementCount())]
+    joined = [(a.x, b.x) for a, b in zip(points, points[1:]) if b.isLineTo()]
+    assert joined
+    curve._getLineSegments()
+    joined += [(row[0], row[2]) for row in curve._lineSegments.ndarray().tolist()]
+    return [s for s in joined if min(s) <= lo and max(s) >= hi]
+
+
+@pytest.mark.parametrize("mode", ["overlay", "subplot"])
+def test_pause_stays_open_after_bind_zoom_wheel_pan_and_settle(qapp, qtbot, mode):
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    t, y = _paused_recording()
+    canvas.plot_channels([("a", True, t, y, "#1769e0", "u", "fid-1"),
+                          ("b", True, t, y + 1, "#c02020", "u", "fid-1")], mode=mode)
+
+    def check(step, breaks=1):
+        for name in ("a", "b"):
+            pdi = canvas._channel_lines[name][1].plot_data_item
+            assert np.isnan(pdi.getData()[1]).sum() == breaks, step
+            assert not _strokes_over_pause(pdi.curve), step
+
+    def settle():
+        canvas._flush_pending_refresh()
+        canvas.try_enable_idle_quality()
+        qapp.processEvents()
+
+    check("bind")
+    canvas.set_xlim(4.0, 101.0)
+    settle()
+    check("zoom")
+    canvas._handle_wheel_dispatch(delta=120, modifiers=Qt.ControlModifier, x_pos=50.0, y_pos=0.0)
+    settle()
+    check("wheel")
+    # No blank row in the drawn slice, then back.
+    canvas.set_xlim(101.0, 102.0)
+    settle()
+    check("one side", breaks=0)
+    for step in range(3):
+        canvas.set_xlim(3.0 + step / 2, 102.0 + step / 2)
+        canvas._refresh_visible_data(interactive=True)
+        check("pan")
+    settle()
+    check("settled")
+
+
+def test_curve_bound_without_blanks_breaks_when_its_data_gains_one(qapp, qtbot):
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    t, y = _paused_recording()
+    clean = np.nan_to_num(y)
+    canvas.plot_channels([("a", True, t, clean, "#1769e0", "u", "fid-1")])
+    pdi = canvas._channel_lines["a"][1].plot_data_item
+    kind = type(pdi.curve)
+    assert _strokes_over_pause(pdi.curve)       # a time jump alone is not a gap
+    pixel_width = canvas._current_pixel_width()
+    from mf4_analyzer.signal._envelope_cutils import positions_envelope
+
+    for values, joined in ((y, False), (clean, True), (y, False)):
+        x, s = positions_envelope(t, values, xlim=(t[0], t[-1]), pixel_width=pixel_width)
+        pdi.setData(x, s, **({} if joined else {"connect": "finite"}))
+        assert bool(_strokes_over_pause(pdi.curve)) is joined
+    # A gap must not cost the curve its fast stroke in gap-free windows.
+    canvas.plot_channels([("a", True, t, y, "#1769e0", "u", "fid-1")])
+    assert type(canvas._channel_lines["a"][1].plot_data_item.curve) is kind
+
+
+def test_nothing_is_painted_inside_the_pause(qapp, qtbot):
+    canvas = _pg_canvas(qapp)
+    qtbot.addWidget(canvas)
+    t, y = _paused_recording()
+    canvas.plot_channels([("a", True, t, y, "#1769e0", "u", "fid-1")])
+    canvas._flush_pending_refresh()
+    qapp.processEvents()
+    axis, line = canvas._channel_lines["a"]
+
+    def pixels():
+        image = canvas._glw.grab().toImage().convertToFormat(QImage.Format_RGB32)
+        raw = np.frombuffer(image.constBits().asstring(image.sizeInBytes()), np.uint32)
+        ratio = image.devicePixelRatio()
+        vb = axis.view_box
+        left, right = (vb.mapViewToScene(QPointF(x, 0)).x() * ratio for x in (8, 97))
+        return raw.reshape(image.height(), -1)[:, int(left):int(right)].copy(), raw.copy()
+
+    pause, everything = pixels()
+    line.plot_data_item.curve.setOpacity(0)
+    bare_pause, bare = pixels()
+    assert pause.size and (everything != bare).any()
+    assert (pause == bare_pause).all()

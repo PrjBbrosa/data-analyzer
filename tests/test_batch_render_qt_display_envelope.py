@@ -251,3 +251,25 @@ def test_show_and_settle_uses_a_bounded_paint_event_drain_budget(qapp, monkeypat
         assert calls == ["drain", "drain"]
     finally:
         scene.close()
+
+
+def test_exported_curve_stops_at_a_blank_row_before_a_long_pause(qapp):
+    x = np.r_[np.arange(5000) / 1000, 5.0, 100 + np.arange(5000) / 1000]
+    y = np.r_[np.zeros(5000), np.nan, np.ones(5000)]
+    scene = _builder.build_batch_scene(
+        ("time", BatchTimeFigureSpec((BatchSeries(x, y, "gap", unit="g"),))),
+        options=BatchRenderOptions(width_px=960, height_px=640),
+        context=_context(),
+    )
+    try:
+        scene.show_and_settle()
+        shown_x, shown_y = scene.curves[0].getData()
+        assert len(shown_x) < len(x)
+        assert np.isnan(shown_y).sum() == 1
+        path = scene.curves[0].curve.getPath()
+        points = [path.elementAt(i) for i in range(path.elementCount())]
+        strokes = [(a.x, b.x) for a, b in zip(points, points[1:]) if b.isLineTo()]
+        assert strokes
+        assert not [s for s in strokes if s[0] <= 5.0 and s[1] >= 100.0]
+    finally:
+        scene.close()

@@ -4734,3 +4734,18 @@ def test_preview_log_y_preserves_manual_remarks_in_physical_units(canvas):
     assert "100" in live["text"].textItem.toPlainText()
     canvas._remove_remark(live)
     assert not canvas.snapshot_remarks()
+
+
+def test_preview_stops_at_a_blank_row_before_a_long_pause(canvas):
+    t = np.r_[np.arange(5000) / 1000, 5.0, 100 + np.arange(5000) / 1000]
+    y = np.r_[np.zeros(5000), np.nan, np.ones(5000)]
+    canvas.plot_time_preview([dict(_entry(), label="a", time=t, signal=y),
+                              dict(_entry(), label="b", time=t, signal=y)])
+    assert len(canvas._time_curves) == 2
+    for item in canvas._time_curves:
+        x, shown = item.getData()
+        assert np.isnan(shown).sum() == 1
+        path = item.curve.getPath()
+        points = [path.elementAt(i) for i in range(path.elementCount())]
+        strokes = [(a.x, b.x) for a, b in zip(points, points[1:]) if b.isLineTo()]
+        assert strokes and not [s for s in strokes if s[0] <= 5.0 and s[1] >= 100.0]

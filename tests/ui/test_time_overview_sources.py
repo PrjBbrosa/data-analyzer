@@ -86,3 +86,20 @@ def test_channel_as_x_axis_hides_the_strip(time_page, qapp, monkeypatch):  # noq
     monkeypatch.undo()
     win._time_overview.refresh()
     assert not parts(win)[1].isHidden()
+
+
+def test_blank_row_before_a_long_pause_splits_the_strip(time_page, qapp):  # noqa: F811
+    win = time_page
+    fid = add_file(win, "paused", n=10001, columns=("torque",))
+    fd = win.files[fid]
+    fd.data = fd.data.assign(torque=np.r_[np.zeros(5000), np.nan, np.ones(5000)])
+    fd.time_array = np.r_[np.arange(5000) / 1000, 5.0, 100 + np.arange(5000) / 1000]
+    t, y = win._time_overview._curve((fid, "torque"), (0.0, 104.999), read_slow=True)
+    assert len(t) < 4 * 512
+    between = (t >= 5.0) & (t < 100.0)
+    assert between.any() and np.isnan(y[between]).all()
+    strip = parts(win)[2]
+    strip.set_curve(t, y, "#1769e0", (0.0, 104.999))
+    lines = strip._polylines()
+    assert len(lines) == 2
+    assert lines[0].last().x() < strip._x(5.1) and lines[1].first().x() > strip._x(99.9)
