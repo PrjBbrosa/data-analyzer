@@ -336,7 +336,7 @@ if (-not $SkipInstall) {
 }
 
 Write-Step "Checking the build environment against the version lock"
-Invoke-LoggedNative -Executable $VenvPython -Arguments @($RuntimeDependencyTool, "--check-lock", $BuildLock)
+Invoke-LoggedNative -Executable $VenvPython -Arguments @($RuntimeDependencyTool, "--check-lock", $BuildLock, "--flavor", "lite")
 
 Write-Step "Recording Python and installed package versions"
 # Check both fresh and reused environments, including launches outside the repository.

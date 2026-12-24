@@ -352,6 +352,7 @@ lesson by default.
 | [候命资源没赶上就丢弃，慢机器上等于没有候命](import-idle-reader-waits-while-preparing.md) | 新增或修改候命进程、预热、预加载缓存的领取规则；“Mac 很快、Windows 不快”的打开速度反馈。 | `.venv/bin/python -m pytest tests/test_import_process.py tests/ui/test_import_coordinator.py -q -k "during_preparation or ends_at_once or being_reaped"` |
 | [连续服务多个请求的进程，交接处有两处新竞争](import-resident-reader-handoff-races.md) | 让工作进程连续处理多个请求，或修改常驻读取进程的领取、完成判据、更换顺序；坏文件之后紧跟的好文件失败；Windows 上刚发布的握手文件拒绝访问。 | `.venv/bin/python -m pytest tests/test_resident_reader.py -q -k "refus or unavailable_before or still_leaving or another_request or diagnostics_of_one"` |
 | [ARM 虚拟机上导出的锁文件会漏掉 AMD64 专有依赖](windows-build-lock-needs-amd64-export.md) | 重新导出 `requirements-windows-build.lock`，或 Windows 打包停在版本锁检查。 | `tests/test_import_packaging.py` |
+| [共用构建环境的检查范围要跟着打包版本走](windows-shared-build-env-check-matches-flavor.md) | 某个 Windows 包不再安装某个依赖，或 Lite 停在版本锁检查。 | `tests/test_import_packaging.py` |
 | [对比两份代码的导入性能时，读取进程跟着当前目录走](import-benchmark-worker-follows-cwd.md) | 用两份源码（工作树、git archive 副本）对比导入耗时、内存或结果。 | 对照脚本先切到该副本根目录，并核对 worker_timings_ms 分项按改动方向分开 |
 | [多份 DBC 逐个解析、按帧身份建索引](can-dbc-parse-files-separately-key-by-frame.md) | 改 DBC 装载、CAN 探测/解码分组或帧读取；选多份 DBC 报 `Incompatible DBC attribute definition` 或「内部错误」；升级 cantools。 | `.venv/bin/python -m pytest tests/test_can_multi_dbc.py -q` |
 | [CAN 日志别用逐帧 Python 对象](can-log-no-per-frame-python-objects.md) | 改 BLF / CANoe ASC 读帧、DBC 探测或解码，或新增把帧交给另一个进程 / 阶段的路径。 | `.venv/bin/python -m pytest tests/test_can_columns.py tests/test_can_decode.py tests/test_blf_loader.py -q` |

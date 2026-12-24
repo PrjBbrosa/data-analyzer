@@ -86,6 +86,23 @@ def test_lock_check_reports_every_difference(tmp_path):
     ]
 
 
+def test_lite_lock_check_ignores_only_the_media_it_never_installs(tmp_path):
+    # Lite skips PyAV, so pip cannot refresh a copy an earlier build left in the
+    # shared environment. That stale copy must not stop a Lite build.
+    from tools.windows_runtime_dependencies import lock_differences
+
+    lock = tmp_path / "build.lock"
+    lock.write_text("av==18.1.1\nnumpy==2.5.2\n", encoding="utf-8")
+    installed = {"av": "18.1.0", "numpy": "2.5.5"}
+    assert lock_differences(lock, installed, flavor="lite") == ["numpy is 2.5.5, lock has 2.5.2"]
+    assert "av is 18.1.0, lock has 18.1.1" in lock_differences(lock, installed)
+
+    lite, full = ((ROOT / "tools" / name).read_text(encoding="utf-8") for name in (BUILDERS[1], BUILDERS[0]))
+    assert '"--check-lock", $BuildLock, "--flavor", "lite")' in lite
+    check = next(line for line in full.splitlines() if "--check-lock" in line)
+    assert "lite" not in check
+
+
 @pytest.mark.parametrize("name", BUILDERS)
 def test_mdf_preflight_command_writes_evidence_outside_repo(name, tmp_path):
     script = (ROOT / "tools" / name).read_text(encoding="utf-8")

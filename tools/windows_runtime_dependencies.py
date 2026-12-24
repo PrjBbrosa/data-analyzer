@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from mf4_analyzer.io.runtime_dependencies import (  # noqa: E402
     DEFAULT_DEPENDENCY_PROFILE,
+    LITE_MEDIA_EXCLUDED_MODULES,
     pyinstaller_collection_args,
     validate_windows_packaging_contract,
 )
@@ -27,8 +28,14 @@ def _package_key(name: str) -> str:
     return name.strip().lower().replace("_", "-").replace(".", "-")
 
 
-def lock_differences(lock: Path, installed: dict[str, str] | None = None) -> list[str]:
-    """Installed packages whose version is not the one recorded in ``lock``."""
+def lock_differences(
+    lock: Path, installed: dict[str, str] | None = None, *, flavor: str = "full",
+) -> list[str]:
+    """Installed packages whose version is not the one recorded in ``lock``.
+
+    The build environment is shared. Lite never installs or bundles the media
+    packages, so a copy left there by another build is not its concern.
+    """
     if installed is None:
         installed = {d.metadata["Name"]: d.version for d in metadata.distributions()}
     locked = {}
@@ -37,10 +44,13 @@ def lock_differences(lock: Path, installed: dict[str, str] | None = None) -> lis
         if line:
             name, _, version = line.partition("==")
             locked[_package_key(name)] = version
+    ignored = set()
+    if flavor == "lite":
+        ignored = {_package_key(name) for name in LITE_MEDIA_EXCLUDED_MODULES}
     return [
         f"{name} is {version}, lock has {locked.get(_package_key(name), 'no entry')}"
         for name, version in sorted(installed.items())
-        if locked.get(_package_key(name)) != version
+        if _package_key(name) not in ignored and locked.get(_package_key(name)) != version
     ]
 
 
@@ -83,7 +93,7 @@ def main(argv=None) -> int:
         print("Windows packaging contract: OK")
 
     if args.check_lock is not None:
-        differences = lock_differences(args.check_lock)
+        differences = lock_differences(args.check_lock, flavor=args.flavor)
         if differences:
             for difference in differences:
                 print(f"Windows build lock: {difference}", file=sys.stderr)
