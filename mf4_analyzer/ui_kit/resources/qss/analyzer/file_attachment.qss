@@ -1,5 +1,5 @@
 
-QLabel#multirateHint {
+FileNavigator QLabel#multirateHint {
     color: {{CONTROL_ACCENT}};
     font-size: 12px;
     font-weight: 600;

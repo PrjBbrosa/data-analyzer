@@ -1,0 +1,77 @@
+
+/* FRF overlay: shared-input strip above the plot. The strip paints its own
+ * plot-paper background; only its text and button are styled here. */
+QLabel#frfLegendInput {
+    color: {{CONTROL_TEXT}};
+    background-color: transparent;
+}
+QLabel#frfLegendStatus {
+    color: {{CONTROL_TEXT_MUTED}};
+    background-color: transparent;
+}
+QToolButton#frfLegendAll {
+    padding: 0 5px;
+    min-height: 26px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: {{SURFACE_MUTED_FILL}};
+    color: {{CONTROL_TEXT}};
+}
+QToolButton#frfLegendAll:hover,
+QToolButton#frfLegendAll:pressed {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    color: {{CONTROL_ACCENT}};
+}
+QToolButton#frfLegendAll:focus {
+    border-color: {{CONTROL_ACCENT}};
+}
+
+/* Output list popup. It paints its own rounded panel. */
+QFrame#frfOutputPanel,
+QFrame#frfOutputPanel QWidget {
+    background-color: transparent;
+}
+QFrame#frfOutputPanel QLabel {
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QFrame#frfOutputPanel QLabel#frfOutputTitle {
+    color: {{CONTROL_TEXT}};
+    font-weight: 600;
+}
+QFrame#frfOutputPanel QFrame#frfOutputRow {
+    border-radius: 6px;
+}
+QFrame#frfOutputPanel QFrame#frfOutputRow:hover {
+    background-color: {{SURFACE_HOVER_TINT}};
+}
+QFrame#frfOutputPanel QFrame#frfOutputRow[current="true"] {
+    background-color: {{SURFACE_SELECTED_BG}};
+}
+QFrame#frfOutputPanel QPushButton,
+QFrame#frfOutputPanel QToolButton {
+    padding: 0 3px;
+    min-height: 0;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    color: {{CONTROL_TEXT}};
+    font-weight: 400;
+    text-align: left;
+}
+QFrame#frfOutputPanel QPushButton:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+}
+QFrame#frfOutputPanel QToolButton:hover {
+    background-color: {{CONTROL_TRACK}};
+}
+QFrame#frfOutputPanel QPushButton[keyFocus="true"]:focus,
+QFrame#frfOutputPanel QToolButton[keyFocus="true"]:focus {
+    border-color: {{CONTROL_ACCENT}};
+}
+QFrame#frfOutputPanel QScrollArea,
+QFrame#frfOutputPanel QPlainTextEdit {
+    border: none;
+    padding: 0;
+    background-color: transparent;
+    color: {{CONTROL_TEXT}};
+}

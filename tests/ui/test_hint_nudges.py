@@ -412,6 +412,7 @@ def test_view_compact_tabs_ranks_between_coaxis_custom_action_and_batch_export()
         "preset.baseline_highlight",
         "preset.target_axis_dot",
         "preset.slot_source_note",
+        "time.overview_strip",
         "time.time_range_mode",
         "startup.splash_panel",
         "chart_options.empty_title",

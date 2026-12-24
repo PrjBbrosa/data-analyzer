@@ -28,6 +28,7 @@ DOMAIN_IDS = {
     "batch": re.compile(r"Batch|batchPreviewWarnings$"),
     "charts": re.compile(
         r"ChartOptionsDialog$|DrawerSurface$|SheetSurface$|TickDensitySurface$|chart|cursor(?:Display|Pill)"
+        r"|frf(?:Legend|OutputPanel$)"
         r"|markup(?:CloseButton|EditorToolbar|StyleButton)|pgContextMenu$|plot(?:CollapsedRail|SplitDivider)"
         r"|slice(?:DirToggle|Hint|Panel)|tickDensity|timeAxisProvenanceChip$|timeDomainPage$"
         r"|timeViewBottomDock$|xaxisDropHighlight$"
@@ -39,7 +40,8 @@ DOMAIN_IDS = {
     ),
     "dialogs": re.compile(
         r"ChannelEditorDialog$|DbReferenceDefaultsDialog$|Dbc(?:Choice|Library)|DrawerSurface$|appMessage"
-        r"|channel(?:ConfigHtml|ConfigManagerHtml$|Editor|ExportList$|Expr)|dbReferenceDialog|tableLayout"
+        r"|channel(?:ConfigHtml|ConfigManagerHtml$|Editor|ExportList$|Expr)|dbReferenceDialog|heatmap(?:Selection(?:Action|Context|Dialog|Messages|Note|Table)|Snapshot)"
+        r"|tableLayout"
     ),
     "inspector": re.compile(
         r"axis(?:AutoCell|Header|ManualRangePage|Range|Row|SettingsGroup|UnitLine)|dbReference(?!Dialog)"
@@ -494,13 +496,18 @@ LOCAL_STYLES = {
     },
     'ui_kit/glass_tooltip.py': {
         ('_GlassTooltipPopup.__init__', 'self._scroll'): 1,
-        ('_GlassTooltipPopup.__init__', 'self._label'): 1,
+        ('_GlassTooltipPopup._set_emphasized', 'self._label'): 1,
     },
     'ui_kit/menu_button.py': {
         ('attach_menu', 'button'): 1,
     },
     'ui_kit/stylesheet.py': {
         ('apply_stylesheet', 'app'): 1,
+    },
+    # Application-level rollback after a failed Windows theme switch, not a
+    # widget override: it puts back the sheet apply_stylesheet had installed.
+    'ui_kit/theme_runtime.py': {
+        ('switch_theme', 'app'): 1,
     },
     # The one applier behind set_themed_style; each owner's call is counted
     # at its own set_themed_style site above, never here.

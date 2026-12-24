@@ -440,8 +440,7 @@ Inspector QLabel#heatmapSelectionTitle {
     font-size: 12px;
     font-weight: 600;
 }
-Inspector QLabel#heatmapSelectionCount,
-Inspector QLabel#heatmapSelectionHidden {
+Inspector QLabel#heatmapSelectionCount {
     background-color: {{CONTROL_ACCENT_WASH}};
     color: {{CONTROL_ACCENT_STRONG}};
     border-radius: 4px;
@@ -452,6 +451,10 @@ Inspector QLabel#heatmapSelectionHidden {
 Inspector QLabel#heatmapSelectionHidden {
     background-color: {{SURFACE_WARNING_BG}};
     color: {{SURFACE_WARNING_STRONG_TEXT}};
+    border-radius: 4px;
+    padding: 2px 5px;
+    font-weight: 600;
+    font-size: 11px;
 }
 Inspector QLabel#heatmapSelectionOverflow {
     color: {{SURFACE_CAPTION_TEXT}};
@@ -467,14 +470,11 @@ Inspector QPushButton#heatmapSelectionDetails {
     border-radius: 4px;
 }
 Inspector QPushButton#inspectorViewAlerts:hover,
-Inspector QPushButton#heatmapSelectionDetails:hover,
-Inspector QPushButton#heatmapSelectionDetails:focus {
+Inspector QPushButton#heatmapSelectionDetails:hover {
     background-color: {{CONTROL_ACCENT_WASH}};
 }
+Inspector QPushButton#inspectorViewAlerts:focus,
 Inspector QPushButton#heatmapSelectionDetails:focus {
-    border-color: {{CONTROL_ACCENT_LINE_SOFT}};
-}
-Inspector QPushButton#inspectorViewAlerts:focus {
     background-color: {{CONTROL_ACCENT_WASH}};
     border-color: {{CONTROL_ACCENT_LINE_SOFT}};
 }
@@ -484,57 +484,4 @@ Inspector QListWidget#heatmapSelectionPreview QScrollBar::handle:vertical {
 }
 Inspector QListWidget#heatmapSelectionPreview QScrollBar::handle:vertical:hover {
     background-color: {{SURFACE_CAPTION_TEXT}};
-}
-
-/* Read-only input snapshot shared by time-frequency and order analysis. */
-QDialog#heatmapSelectionDialog,
-QScrollArea#heatmapSelectionContext,
-QWidget#heatmapSelectionMessages,
-QTableWidget#heatmapSelectionTable {
-    background-color: {{SURFACE_PANEL_BG}};
-}
-
-QLabel#heatmapSnapshotTitle {
-    color: {{SURFACE_BODY_TEXT}};
-    font-size: 16px;
-    font-weight: 700;
-}
-
-QLabel#heatmapSnapshotCount,
-QLabel#heatmapSnapshotFiltered {
-    padding: 2px 7px;
-    border-radius: 5px;
-    color: {{CONTROL_ACCENT_INK}};
-    background-color: {{CONTROL_ACCENT_WASH}};
-    font-weight: 600;
-}
-
-QLabel#heatmapSnapshotFiltered {
-    color: {{SURFACE_WARNING_TEXT}};
-    background-color: {{SURFACE_WARNING_BG}};
-}
-
-QLabel#heatmapSelectionNote {
-    color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 12px;
-}
-
-QLabel#heatmapSelectionAction {
-    padding: 9px 12px;
-    border-radius: 6px;
-    color: {{CONTROL_ACCENT_INK}};
-    background-color: {{CONTROL_ACCENT_WASH}};
-    font-size: 13px;
-    font-weight: 600;
-}
-
-QTableWidget#heatmapSelectionTable {
-    font-size: 13px;
-    outline: none;
-}
-
-QDialog#heatmapSelectionDialog QHeaderView::section {
-    background-color: {{SURFACE_MUTED_FILL}};
-    color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 12px;
 }

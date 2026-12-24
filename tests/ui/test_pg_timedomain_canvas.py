@@ -11587,7 +11587,6 @@ class TestCompanionDashStyleSync(TestFilterCompanionOverlay):
         from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
         canvas = TimeDomainCanvasPG()
-        canvas.set_gpu_render(False)
         canvas.resize(1600, 700)
         canvas.show()
         QCoreApplication.processEvents()

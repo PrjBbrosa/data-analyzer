@@ -5,11 +5,12 @@ from dataclasses import dataclass
 
 from PyQt5 import sip
 from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QToolButton, QWidget
 
 from ...ui_kit.icons import Icons
 from ...ui_kit.popup_trigger import bind_popup_trigger
-from ...ui_kit.themes.active import CONTROL_COLORS, PLOT_COLORS, SURFACE_COLORS
+from ...ui_kit.themes.active import PLOT_COLORS, SURFACE_COLORS
 from .frf_legend_labels import full_input, input_caption
 from .frf_legend_popup import FrfOutputPopup
 
@@ -60,7 +61,6 @@ class FrfPairLegend(QWidget):
         super().__init__(parent)
         self.setObjectName("frfPairLegend")
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.setAttribute(Qt.WA_StyledBackground)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 5, 12, 6)
         layout.setSpacing(10)
@@ -183,6 +183,14 @@ class FrfPairLegend(QWidget):
         if self._popup is self.sender() and self._popup.isVisible():
             self.focus_requested.emit(key)
 
+    def paintEvent(self, _event):  # noqa: N802
+        # Same paper as the plot below, which is also painted rather than styled.
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor(PLOT_COLORS["PLOT_BG"]))
+        painter.fillRect(0, self.height() - 1, self.width(), 1,
+                         QColor(SURFACE_COLORS["SURFACE_SOFT_DIVIDER"]))
+        painter.end()
+
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
         self._fit()
@@ -195,25 +203,6 @@ class FrfPairLegend(QWidget):
 
     def refresh_theme(self):
         self.invalidate()
-        c = CONTROL_COLORS
-        self.setStyleSheet(f"""
-            #frfPairLegend {{
-                background: {PLOT_COLORS['PLOT_BG']};
-                border-bottom: 1px solid {SURFACE_COLORS['SURFACE_SOFT_DIVIDER']};
-            }}
-            #frfLegendInput {{ color: {c['CONTROL_TEXT']}; background: transparent; }}
-            #frfLegendStatus {{ color: {c['CONTROL_TEXT_MUTED']}; background: transparent; }}
-            #frfLegendAll {{
-                padding: 0 5px; min-height: 26px;
-                border: 1px solid transparent; border-radius: 6px;
-                background: {SURFACE_COLORS['SURFACE_MUTED_FILL']};
-                color: {c['CONTROL_TEXT']};
-            }}
-            #frfLegendAll:hover, #frfLegendAll:pressed {{
-                background: {c['CONTROL_ACCENT_WASH']}; color: {c['CONTROL_ACCENT']};
-            }}
-            #frfLegendAll:focus {{ border-color: {c['CONTROL_ACCENT']}; }}
-        """)
         self._fit()
 
 

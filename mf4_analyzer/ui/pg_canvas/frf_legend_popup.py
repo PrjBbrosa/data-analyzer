@@ -32,6 +32,27 @@ def _info_icon():
     return QIcon(pix)
 
 
+class _ColorLine(QWidget):
+    """The curve color is data, not theme chrome, so it is painted here."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setFixedSize(16, 3)
+        self._color = QColor(Qt.transparent)
+
+    def set_color(self, color):
+        self._color = QColor(color)
+        self.update()
+
+    def paintEvent(self, _event):  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(self._color)
+        painter.drawRoundedRect(self.rect(), 1, 1)
+        painter.end()
+
+
 class _OutputRow(QFrame):
     def __init__(self, row, panel, parent):
         super().__init__(parent)
@@ -43,8 +64,7 @@ class _OutputRow(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 2, 4, 2)
         layout.setSpacing(3)
-        self.line = QLabel(self)
-        self.line.setFixedSize(16, 3)
+        self.line = _ColorLine(self)
         self.name = QPushButton(self)
         self.name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Expanding)
         self.name.setToolTip(self.label)
@@ -64,8 +84,9 @@ class _OutputRow(QFrame):
         self.info.setToolTip("查看配对详情")
         self.info.setAccessibleName(f"查看详情 {self.label}")
         self.info.clicked.connect(partial(panel.show_details, row, self.info))
-        for name, button in (("Name", self.name), ("Eye", self.eye), ("Info", self.info)):
-            button.setObjectName("frfLegend" + name)
+        for name, button in (("frfLegendName", self.name), ("frfLegendEye", self.eye),
+                             ("frfLegendInfo", self.info)):
+            button.setObjectName(name)
             button.setProperty("outputKey", self.key)
             button.setFocusPolicy(Qt.StrongFocus)
             button.setCursor(Qt.PointingHandCursor)
@@ -87,7 +108,7 @@ class _OutputRow(QFrame):
             self._drawn_visible = visible
             self.eye.setIcon(Icons.eye_open() if visible else Icons.eye_closed())
             color = self.color if visible else SURFACE_COLORS["SURFACE_DISABLED_TEXT"]
-            self.line.setStyleSheet(f"background: {color}; border-radius: 1px")
+            self.line.set_color(color)
         action = "隐藏" if visible else "显示"
         tip = "至少保留一个可见输出" if only else f"{action} {self.label}"
         self.eye.setToolTip(tip)
@@ -139,30 +160,6 @@ class FrfOutputPopup(QFrame):
         self._keyboard = False
         self.info_icon = _info_icon()
         self.row_height = max(36, self.fontMetrics().height() + 14)
-        c, s = CONTROL_COLORS, SURFACE_COLORS
-        self.setStyleSheet(f"""
-            #frfOutputPanel, #frfOutputPanel QWidget {{ background: transparent; }}
-            #frfOutputPanel QLabel {{ color: {c['CONTROL_TEXT_MUTED']}; }}
-            #frfOutputPanel #frfOutputTitle {{ color: {c['CONTROL_TEXT']}; font-weight: 600; }}
-            #frfOutputPanel #frfOutputRow {{ border-radius: 6px; }}
-            #frfOutputPanel #frfOutputRow:hover {{ background: {s['SURFACE_HOVER_TINT']}; }}
-            #frfOutputPanel #frfOutputRow[current="true"] {{ background: {s['SURFACE_SELECTED_BG']}; }}
-            #frfOutputPanel QPushButton, #frfOutputPanel QToolButton {{
-                padding: 0 3px; min-height: 0; background: transparent;
-                border: 1px solid transparent; border-radius: 5px;
-                color: {c['CONTROL_TEXT']}; font-weight: 400; text-align: left;
-            }}
-            #frfOutputPanel QPushButton:disabled {{ color: {c['CONTROL_TEXT_MUTED']}; }}
-            #frfOutputPanel QToolButton:hover {{ background: {c['CONTROL_TRACK']}; }}
-            #frfOutputPanel QPushButton[keyFocus="true"]:focus,
-            #frfOutputPanel QToolButton[keyFocus="true"]:focus {{
-                border-color: {c['CONTROL_ACCENT']};
-            }}
-            #frfOutputPanel QScrollArea, #frfOutputPanel QPlainTextEdit {{
-                border: none; padding: 0; background: transparent;
-                color: {c['CONTROL_TEXT']};
-            }}
-        """)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(4)

@@ -249,6 +249,7 @@ class AppMessageDialog(QDialog):
 
         self._scroll = QScrollArea(self)
         self._scroll.setObjectName("appMessageBody")
+        self._scroll.viewport().setObjectName("appMessageBodyViewport")
         self._scroll.setWidgetResizable(True)
         self._scroll.setFrameShape(QScrollArea.NoFrame)
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -966,7 +967,10 @@ def build_import_resource_dialog(
         available_rect=available_rect,
     )
     if "attempt_once" in action_ids:
-        dialog.button("attempt_once").setEnabled(attempt_enabled)
+        attempt = dialog.button("attempt_once")
+        attempt.setObjectName("appMessageAttemptButton")
+        attempt.setEnabled(attempt_enabled)
+        dialog._polish_buttons()  # the new name selects its own rule
     dialog._detailed_label.hide()
     dialog._resource_controller = _ImportResourceDialogController(dialog, str(detail or ""))
     dialog.notify_content_changed()

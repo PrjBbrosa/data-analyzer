@@ -109,8 +109,7 @@ class _GlassTooltipPopup(QWidget):
         self._label.setWordWrap(True)
         self._label.setTextFormat(Qt.PlainText)
         self._label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
-        self._emphasized = False
-        set_themed_style(self._label, _LABEL_STYLE)
+        self._set_emphasized(False)
         self._scroll.setWidget(self._label)
         lay.addWidget(self._scroll)
 
@@ -119,6 +118,10 @@ class _GlassTooltipPopup(QWidget):
         self._hide_timer.timeout.connect(self.hide)
         self._closing = False
         QApplication.instance().aboutToQuit.connect(self._shutdown)
+
+    def _set_emphasized(self, emphasized):
+        self._emphasized = emphasized
+        set_themed_style(self._label, _EMPHASIZED_LABEL_STYLE if emphasized else _LABEL_STYLE)
 
     def _shutdown(self):
         # This app-wide popup has no widget parent. Dispose it while the Qt
@@ -160,8 +163,7 @@ class _GlassTooltipPopup(QWidget):
         if self._closing:
             return
         if self._emphasized != emphasized:
-            self._emphasized = emphasized
-            set_themed_style(self._label, _EMPHASIZED_LABEL_STYLE if emphasized else _LABEL_STYLE)
+            self._set_emphasized(emphasized)
             self.update()
         if isinstance(anchor, QPoint):
             trigger = IntRect(anchor.x(), anchor.y(), 1, 1)

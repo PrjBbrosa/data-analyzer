@@ -57,3 +57,16 @@ def test_snapshot_clamps_notes_and_preserves_actual_count_and_context(qtbot):
     assert dialog.height() <= 390
     assert dialog.table.viewport().height() >= dialog.table.rowHeight(0)
     assert dialog.table.rowCount() == 8 and not dialog.table.selectedItems()
+
+
+def test_table_header_uses_the_dialog_fill_not_the_global_header_rule(qtbot, qapp):
+    """Qt resolves a table header's rules in the constructor, before the table is named."""
+    from PyQt5.QtGui import QColor
+
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
+
+    load_stylesheet(qapp)
+    _parent, dialog = _dialog(qtbot, [])
+    header = dialog.table.horizontalHeader().grab().toImage()
+    assert header.pixelColor(3, 3) == QColor(SURFACE_COLORS["SURFACE_MUTED_FILL"])

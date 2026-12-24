@@ -5,7 +5,7 @@
 QDialog#appMessageDialog {
     background-color: {{CONTROL_SURFACE_TOP}};
 }
-QScrollArea#appMessageBody QWidget#qt_scrollarea_viewport,
+QWidget#appMessageBodyViewport,
 QWidget#appMessageBodyHost {
     background-color: transparent;
 }
@@ -36,7 +36,7 @@ QDialog#appMessageDialog QPushButton[messageBoxRole="primary"]:hover {
     background-color: {{CONTROL_PRIMARY_CONFIRM_HOVER_BG}};
     border-color: {{CONTROL_PRIMARY_CONFIRM_HOVER_BG}};
 }
-QDialog#appMessageDialog QPushButton[appMessageActionId="attempt_once"]:disabled {
+QDialog#appMessageDialog QPushButton#appMessageAttemptButton:disabled {
     background-color: {{SURFACE_MUTED_FILL}};
     border-color: {{SURFACE_FIELD_EDGE}};
     color: {{CONTROL_TEXT_MUTED}};

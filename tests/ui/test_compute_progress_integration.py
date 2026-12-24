@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 
 from mf4_analyzer.ui.main_window import MainWindow
 from mf4_analyzer.ui.main_window.window import TimePlotBuildResult
@@ -1075,13 +1076,13 @@ class _FakeOrderThread:
 class _FakeFrame:
     def __init__(self, **columns):
         self._columns = {
-            name: np.asarray(values, dtype=float)
+            name: pd.Series(np.asarray(values, dtype=float))
             for name, values in columns.items()
         }
         self.columns = list(self._columns)
 
     def __getitem__(self, name):
-        return SimpleNamespace(values=self._columns[name])
+        return self._columns[name]
 
 
 def test_order_job_closure_passes_progress_callback_and_cancel_token(

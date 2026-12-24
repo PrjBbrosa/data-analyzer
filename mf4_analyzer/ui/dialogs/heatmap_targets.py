@@ -179,12 +179,14 @@ class HeatmapSelectionDialog(QDialog):
         root.setContentsMargins(20, 16, 20, 14)
         root.setSpacing(10)
         heading = QHBoxLayout()
-        for name, text in (("Title", "已选通道"),
-                           ("Count", str(len(rows) if count is None else count)),
-                           ("Filtered", f"筛选外 {hidden_count}" if hidden_count else "")):
+        for name, text in (
+            ("heatmapSnapshotTitle", "已选通道"),
+            ("heatmapSnapshotCount", str(len(rows) if count is None else count)),
+            ("heatmapSnapshotFiltered", f"筛选外 {hidden_count}" if hidden_count else ""),
+        ):
             if text:
                 label = QLabel(text, self)
-                label.setObjectName("heatmapSnapshot" + name)
+                label.setObjectName(name)
                 heading.addWidget(label)
         heading.addStretch(1)
         root.addLayout(heading)
@@ -250,6 +252,11 @@ class HeatmapSelectionDialog(QDialog):
         table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         table.setMinimumHeight(100)
         header = table.horizontalHeader()
+        # Qt resolved the header's rules while the table was constructed, before
+        # it had a name. Polish again so ``#heatmapSelectionTable QHeaderView``
+        # matches.
+        header.style().unpolish(header)
+        header.style().polish(header)
         header.setHighlightSections(False)
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         for col, width in enumerate((68, 110, 92, 136), 3):

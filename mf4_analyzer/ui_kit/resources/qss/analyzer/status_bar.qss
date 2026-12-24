@@ -123,13 +123,14 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
     font-weight: 600;
 }
 
-QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover,
-QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:focus {
+QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover {
     background-color: {{CONTROL_SELECT_HOVER_BOTTOM}};
     color: {{CONTROL_ACCENT_INK}};
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:focus {
+    background-color: {{CONTROL_SELECT_HOVER_BOTTOM}};
+    color: {{CONTROL_ACCENT_INK}};
     border-color: {{CONTROL_ACCENT_BORDER}};
 }
 

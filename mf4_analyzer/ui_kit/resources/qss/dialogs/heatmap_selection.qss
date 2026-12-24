@@ -1,0 +1,55 @@
+
+/* Read-only input snapshot shared by time-frequency and order analysis. */
+QDialog#heatmapSelectionDialog,
+QScrollArea#heatmapSelectionContext,
+QWidget#heatmapSelectionMessages {
+    background-color: {{SURFACE_PANEL_BG}};
+}
+
+QLabel#heatmapSnapshotTitle {
+    color: {{SURFACE_BODY_TEXT}};
+    font-size: 16px;
+    font-weight: 700;
+}
+
+QLabel#heatmapSnapshotCount {
+    padding: 2px 7px;
+    border-radius: 5px;
+    color: {{CONTROL_ACCENT_INK}};
+    background-color: {{CONTROL_ACCENT_WASH}};
+    font-weight: 600;
+}
+
+QLabel#heatmapSnapshotFiltered {
+    padding: 2px 7px;
+    border-radius: 5px;
+    color: {{SURFACE_WARNING_TEXT}};
+    background-color: {{SURFACE_WARNING_BG}};
+    font-weight: 600;
+}
+
+QLabel#heatmapSelectionNote {
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 12px;
+}
+
+QLabel#heatmapSelectionAction {
+    padding: 9px 12px;
+    border-radius: 6px;
+    color: {{CONTROL_ACCENT_INK}};
+    background-color: {{CONTROL_ACCENT_WASH}};
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QTableWidget#heatmapSelectionTable {
+    background-color: {{SURFACE_PANEL_BG}};
+    font-size: 13px;
+    outline: none;
+}
+
+QTableWidget#heatmapSelectionTable QHeaderView::section {
+    background-color: {{SURFACE_MUTED_FILL}};
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 12px;
+}
