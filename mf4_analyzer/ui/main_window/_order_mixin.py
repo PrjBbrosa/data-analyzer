@@ -300,7 +300,8 @@ class OrderMixin:
             source = ctx.current_signal()
             if not source:
                 return None
-            span = self._resolve_job_time_range("order", _INSPECTOR_TIME_RANGE)
+            state, idx = self._analysis_range_target("order")
+            span = self._normalize_analysis_time_range(state.panes[idx].time_range)
             fd = self.files.get(source[0])
             if has_independent_time(fd, source[1]):
                 from ...analysis_signal_prepare import native_channel_clock

@@ -4,10 +4,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-from PyQt5.QtCore import QEvent
+from PyQt5.QtCore import QEvent, Qt
 
 from mf4_analyzer.ui.main_window import MainWindow
-from tests.ui.test_time_overview_strip import mouse, press_and_drag
+from tests.ui.test_time_overview_strip import mouse, press_and_drag, press_escape, wheel
 from tests.ui.test_time_range_analysis_segment import (
     ANALYSIS_SECTIONS,
     _enter_section,
@@ -283,6 +283,125 @@ def test_leaving_a_view_drops_its_pending_follow(time_page, qapp):
     assert top.range_values() == strip.window_range() == (10.0, 90.0)
 
 
+# ---- Esc on the time page --------------------------------------------------
+
+def state_of(win):
+    """What a drag may change, and what it must leave alone."""
+    canvas = win.chart_stack.focused_canvas()
+    return (canvas.get_visible_xlim(), win.inspector.top.range_values(),
+            [axis.get_ylim() for axis in canvas.axes_list])
+
+
+@pytest.mark.parametrize("numbers", [None, (10.0, 90.0)], ids=["same", "wider-than-chart"])
+@pytest.mark.parametrize("path", ["move", "jump", "right-edge", "left-edge"])
+@pytest.mark.parametrize("shown", [True, False], ids=["chart-followed", "still-queued"])
+def test_escape_takes_the_chart_and_the_numbers_back(
+        time_page, qapp, qtbot, numbers, path, shown):
+    win = time_page
+    top, _panel, strip = parts(win)
+    win.canvas_time.set_xlim(30, 50)
+    qapp.processEvents()
+    if numbers:
+        # A View may hold a 指定范围 wider than its chart.
+        top.set_range_enabled(True, silent=True)
+        top.set_range_values(*numbers)
+    before, dirty = state_of(win), win._project_dirty.is_dirty
+    assert before[0] == (30.0, 50.0)
+    assert before[1] == strip.window_range() == (numbers or (30.0, 50.0))
+    lo, hi = strip.window_range()
+    start, *steps = {
+        "move": (40, 50, 60), "jump": (hi + 10, hi + 11),
+        "right-edge": (hi, hi + 20), "left-edge": (lo, lo - 5),
+    }[path]
+    mouse(strip, QEvent.MouseButtonPress, x_of(strip, start))
+    for t in steps:
+        mouse(strip, QEvent.MouseMove, x_of(strip, t))
+        if shown:
+            qapp.processEvents()
+    if shown:
+        assert state_of(win)[0] != before[0]
+        qtbot.wait(130)  # long enough for a coarse frame
+    press_escape(strip)
+    assert state_of(win) == before
+    mouse(strip, QEvent.MouseMove, x_of(strip, 20))
+    mouse(strip, QEvent.MouseButtonRelease, x_of(strip, 20))
+    qtbot.wait(300)  # past the quiet window of the chart
+    assert state_of(win) == before
+    assert win.canvas_time._interaction_depth == 0
+    assert win._project_dirty.is_dirty == dirty
+
+
+def test_escape_puts_the_box_back_and_the_next_drag_commits(time_page, qapp):
+    win = time_page
+    _top, _panel, strip = parts(win)
+    win.canvas_time.set_xlim(30, 50)
+    qapp.processEvents()
+    press_and_drag(strip, x_of(strip, 40), x_of(strip, 60), release=False)
+    qapp.processEvents()
+    press_escape(strip)
+    assert strip.window_range() == (30.0, 50.0)
+    press_and_drag(strip, x_of(strip, 40), x_of(strip, 70))
+    qapp.processEvents()
+    assert agree(win) == pytest.approx((60, 80), abs=.1)
+
+
+def test_other_endings_of_a_drag_do_not_go_back(time_page, qapp, qtbot):
+    win = time_page
+    _top, _panel, strip = parts(win)
+    win.canvas_time.set_xlim(30, 50)
+    qapp.processEvents()
+    press_and_drag(strip, x_of(strip, 40), x_of(strip, 60), release=False)
+    qapp.processEvents()
+    strip.cancel()
+    qtbot.wait(300)
+    assert agree(win) == pytest.approx((50, 70), abs=.1)
+
+
+def test_a_drag_left_by_a_view_switch_writes_nothing_into_the_next(time_page, qapp, qtbot):
+    win = time_page
+    top, _panel, strip = parts(win)
+    win.view_manager.new_view(activate=False)
+    other = win.view_manager.get(1)
+    other.attached_file_ids, other.checked = [win.fid], [(win.fid, "angle")]
+    other.xlim = (20.0, 60.0)
+    other.axis_opts = {"range_filter": {"enabled": True, "start": 10.0, "end": 90.0}}
+    win.canvas_time.set_xlim(30, 50)
+    qapp.processEvents()
+    press_and_drag(strip, x_of(strip, 40), x_of(strip, 60), release=False)
+    win._switch_view(1)
+    press_escape(strip)
+    mouse(strip, QEvent.MouseButtonRelease, x_of(strip, 60))
+    qtbot.wait(300)
+    assert win.canvas_time.get_visible_xlim() == pytest.approx((20, 60))
+    assert top.range_values() == (10.0, 90.0)
+
+
+def test_undo_is_refused_once_the_chart_shows_another_view(time_page, qapp, monkeypatch):
+    win = time_page
+    _top, _panel, strip = parts(win)
+    win.canvas_time.set_xlim(30, 50)
+    qapp.processEvents()
+    press_and_drag(strip, x_of(strip, 40), x_of(strip, 60), release=False)
+    qapp.processEvents()
+    monkeypatch.setattr(win._time_overview, "_focused_view_id", lambda canvas: "another")
+    press_escape(strip)
+    assert win.canvas_time.get_visible_xlim() == pytest.approx((50, 70), abs=.1)
+    assert win.canvas_time._interaction_depth == 0
+
+
+def test_escape_after_a_wheel_step_keeps_the_step(time_page, qapp):
+    win = time_page
+    _top, _panel, strip = parts(win)
+    win.canvas_time.set_xlim(30, 50)
+    qapp.processEvents()
+    wheel(strip, x_of(strip, 40), 120, Qt.ControlModifier)
+    press_escape(strip)
+    strip._finish_nudge()
+    qapp.processEvents()
+    lo, hi = agree(win)
+    assert hi - lo == pytest.approx(16, abs=.1)
+
+
 # ---- analysis pages --------------------------------------------------------
 
 def ready(qtbot, qapp, monkeypatch, section):
@@ -494,3 +613,235 @@ def test_each_pane_keeps_its_own_range(qtbot, qapp, monkeypatch, section):
     qapp.processEvents()
     assert strip.window_range() == kept
     assert compute == []
+
+
+# ---- 自动(N) follows the range ----------------------------------------------
+
+def long_recording(qtbot, qapp, section):
+    """1000 Hz, 120000 samples, a constant 1090 rpm."""
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1300, 820)
+    win.show()
+    n = 120000
+    time = np.arange(n) / 1000.0
+    frame = pd.DataFrame({
+        "sig": np.sin(time * 50), "other": np.cos(time * 50), "rpm": np.full(n, 1090.0)})
+    fd = win._register_file_data("long.csv", frame, list(frame.columns), {}, fs=1000.0)
+    fd.time_array = time
+    fid = next(iter(win.files))
+    win._on_source_load_finished([fid])
+    _enter_section(win, section, [fid])
+    win._refresh_analysis_candidates(section)
+    ctx = win._analysis_ctx(section)
+    if section == "fft":
+        win.navigator.set_checked_channels([(fid, "sig")])
+        win._ch_changed()
+    else:
+        win._echo_combo_signal(ctx.combo_sig, (fid, "sig"))
+        if section == "order":
+            win._echo_combo_signal(ctx.combo_rpm, (fid, "rpm"))
+        win._commit_live_analysis_sources(section)
+    qapp.processEvents()
+    return win, fid
+
+
+class Summary:
+    """The collapsed summary on screen, and how often it was written."""
+
+    def __init__(self, win, section, monkeypatch):
+        ctx = win._analysis_ctx(section)
+        self.fresh = {"fft": "_fft_summary_text", "fft_time": "_tf_summary_text",
+                      "order": "_order_summary_text"}[section]
+        self.ctx, self.writes = ctx, 0
+        self.row = ctx._fft_section if section == "fft" else ctx._preview_section
+        real = self.row.set_summary
+        monkeypatch.setattr(self.row, "set_summary", lambda *a, **k: (self._count(), real(*a, **k)))
+
+    def _count(self):
+        self.writes += 1
+
+    def check(self, expected, writes=1):
+        assert self.row.summary_text() == getattr(self.ctx, self.fresh)()
+        assert f"自动({expected})" in self.row.summary_text()
+        assert self.writes == writes
+        self.writes = 0
+
+
+def type_range(top, lo, hi):
+    for spin, text in ((top.spin_start, f"{lo} s"), (top.spin_end, f"{hi} s")):
+        spin.lineEdit().setText(text)
+        spin.lineEdit().textEdited.emit(text)
+
+
+@pytest.mark.parametrize("section, whole, long, short", [
+    ("fft", 120000, 30001, 501), ("order", 4096, 4096, 512), ("fft_time", 4096, 4096, 256),
+])
+def test_auto_summary_follows_every_way_to_commit_a_range(
+        qtbot, qapp, monkeypatch, section, whole, long, short):
+    win, _fid = long_recording(qtbot, qapp, section)
+    top, _panel, strip = parts(win)
+    pane = win.analysis_managers[section].get(0).panes[0]
+    params = dict(win.analysis_managers[section].get(0).params)
+    compute = _spy_analysis_compute(win, monkeypatch)
+    summary = Summary(win, section, monkeypatch)
+    summary.check(whole, writes=0)
+
+    mouse(strip, QEvent.MouseButtonPress, x_of(strip, 30))
+    for t in (40, 50, 60):
+        mouse(strip, QEvent.MouseMove, x_of(strip, t))
+        qapp.processEvents()
+    assert summary.writes == 0
+    mouse(strip, QEvent.MouseButtonRelease, x_of(strip, 60))
+    # 时频 already refreshed on both halves of this commit.
+    first = 2 if section == "fft_time" else 1
+    assert pane.time_range == (30.0, 60.0)
+    summary.check(long, writes=first)
+
+    type_range(top, 31, 61)
+    top.flush_pending_range_edit()
+    summary.check(long)
+    type_range(top, 30, 30.5)
+    top.flush_pending_range_edit()
+    assert pane.time_range == (30.0, 30.5)
+    summary.check(short)
+    press_escape(strip)
+    summary.check(short, writes=0)
+    top.choice_range.buttons()[0].click()
+    assert pane.time_range is None
+    summary.check(whole)
+    if section == "fft":
+        top.choice_range.buttons()[1].click()
+        summary.check(whole)
+    else:
+        type_range(top, 30, 30.5)
+        top.flush_pending_range_edit()  # a draft: 全时段 is still what counts
+        assert pane.time_range is None
+        summary.check(whole, writes=1 if section == "fft_time" else 0)
+        top.choice_range.buttons()[1].click()
+        assert pane.time_range == (30.0, 30.5)
+        summary.check(short)
+    mouse(strip, QEvent.MouseButtonDblClick, x_of(strip, 30))
+    assert pane.time_range is None
+    summary.check(whole)
+    assert compute == []
+    assert win.analysis_managers[section].get(0).params == params
+
+
+@pytest.mark.parametrize("section, short", [("fft", 501), ("order", 512)])
+def test_auto_summary_follows_text_committed_by_a_capture(
+        qtbot, qapp, monkeypatch, section, short):
+    """Saving commits unfinished text without projecting the range."""
+    win, _fid = long_recording(qtbot, qapp, section)
+    top, _panel, _strip = parts(win)
+    top.choice_range.buttons()[1].click()
+    summary = Summary(win, section, monkeypatch)
+    type_range(top, 30, 30.5)
+    win._capture_active_analysis_view(section)
+    summary.check(short)
+
+
+def test_auto_summary_follows_the_fft_preview_pan(qtbot, qapp, monkeypatch):
+    win, _fid = long_recording(qtbot, qapp, "fft")
+    top, _panel, _strip = parts(win)
+    top.choice_range.buttons()[1].click()
+    summary = Summary(win, "fft", monkeypatch)
+    canvas = win._canvas_for_view_pane("fft", win.analysis_managers["fft"].get(0), 0)
+    canvas.time_preview_range_changed.emit(10.0, 10.5)
+    summary.check(501)
+
+
+@pytest.mark.parametrize("section, expected", [("fft", 501), ("order", 512)])
+def test_auto_summary_is_what_the_next_job_uses(qtbot, qapp, section, expected):
+    win, _fid = long_recording(qtbot, qapp, section)
+    top, _panel, _strip = parts(win)
+    ctx = win._analysis_ctx(section)
+    top.choice_range.buttons()[1].click()
+    # Compute commits text that is still being typed; nothing else shows it.
+    type_range(top, 30, 30.5)
+    (ctx.btn_ot if section == "order" else ctx.btn_fft).click()
+    qtbot.waitUntil(lambda: not win._analysis_jobs.is_busy(section))
+    pane = win.analysis_managers[section].get(0).panes[0]
+    assert pane.time_range == (30.0, 30.5)
+    key, = pane.result_binding.keys
+    result = win.analysis_caches[section].get(key)
+    if section == "order":
+        assert result.params.nfft == expected
+    else:
+        assert result[0][1] == pytest.approx(1000 / expected)
+    row = ctx._fft_section if section == "fft" else ctx._preview_section
+    assert f"自动({expected})" in row.summary_text()
+
+
+@pytest.mark.parametrize("section, whole, short", [
+    ("fft", 120000, 501), ("order", 4096, 512), ("fft_time", 4096, 256)])
+def test_auto_summary_belongs_to_the_pane_in_focus(
+        qtbot, qapp, monkeypatch, section, whole, short):
+    win, _fid = long_recording(qtbot, qapp, section)
+    top, _panel, _strip = parts(win)
+    manager = win.analysis_managers[section]
+    first = manager.get(0).panes[0]
+    top.choice_range.buttons()[1].click()
+    type_range(top, 30, 30.5)
+    top.flush_pending_range_edit()
+    win._on_analysis_split(section, True)
+    second = manager.get(0).panes[1]
+    second.sources, second.rpm_source = list(first.sources), first.rpm_source
+    second.time_range = None
+    page = win._analysis_page(section)
+    summary = Summary(win, section, monkeypatch)
+    page.set_focused_index(1)
+    summary.check(whole, writes=summary.writes)
+    page.set_focused_index(0)
+    summary.check(short, writes=summary.writes)
+    # Another View, and back.
+    manager.new_view()
+    qapp.processEvents()
+    summary.writes = 0
+    manager.set_active(0)
+    # As often as before the summary followed the range: 频谱 also shows a rate.
+    summary.check(short, writes=1 if section == "order" else 2)
+
+
+@pytest.mark.parametrize("section, whole", [("order", 4096), ("fft_time", 4096)])
+def test_dropping_a_draft_brings_back_the_panes_own_summary(
+        qtbot, qapp, monkeypatch, section, whole):
+    win, fid = long_recording(qtbot, qapp, section)
+    top, _panel, _strip = parts(win)
+    pane = win.analysis_managers[section].get(0).panes[0]
+    win.navigator.set_checked_channels([(fid, "other")])
+    win._ch_changed()
+    top.choice_range.buttons()[1].click()
+    type_range(top, 30, 30.5)
+    top.flush_pending_range_edit()
+    draft = win._heatmap_multi.selection.active(section)
+    assert draft.span == (30.0, 30.5) and pane.time_range is None
+    row = win._analysis_ctx(section)._preview_section
+    assert "自动" not in row.summary_text()
+    win.navigator.set_checked_channels([(fid, "sig")])
+    win._ch_changed()
+    assert win._heatmap_multi.selection.active(section) is None
+    assert f"自动({whole})" in row.summary_text()
+
+
+@pytest.mark.parametrize("section, whole, short", [("fft", 120000, 501), ("order", 4096, 512)])
+def test_auto_summary_counts_the_compared_view_in_focus(qtbot, qapp, section, whole, short):
+    win, fid = long_recording(qtbot, qapp, section)
+    top, _panel, _strip = parts(win)
+    manager = win.analysis_managers[section]
+    manager.new_view()
+    host, peer = manager.get(0), manager.get(1)
+    peer.attached_file_ids = [fid]
+    peer.panes[0].sources, peer.panes[0].rpm_source = [(fid, "sig")], (fid, "rpm")
+    manager.set_active(0)
+    assert win.open_comparison(section, host.view_id, peer.view_id)
+    assert win.focus_comparison(section, peer.view_id, 0)
+    top.choice_range.buttons()[1].click()
+    type_range(top, 30, 30.5)
+    top.flush_pending_range_edit()
+    ctx = win._analysis_ctx(section)
+    row = ctx._fft_section if section == "fft" else ctx._preview_section
+    assert peer.panes[0].time_range == (30.0, 30.5) and host.panes[0].time_range is None
+    assert f"自动({short})" in row.summary_text()
+    win.focus_comparison(section, host.view_id, 0)
+    assert f"自动({whole})" in row.summary_text()

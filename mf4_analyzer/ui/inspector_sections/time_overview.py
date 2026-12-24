@@ -21,6 +21,8 @@ from ..data_color import display_data_color
 
 STRIP_HEIGHT = 44
 NAME_HEIGHT = 20
+#: Name that has to stay readable before both ends are spelled out beside it.
+READABLE_NAME = "国国国国…"
 #: How close to an edge of the box a press has to be to take hold of it.
 EDGE_PX = 5
 #: The box never gets thinner than this, however short its window is.
@@ -34,8 +36,18 @@ NUDGE_SETTLE_MS = 180
 
 _TIP = (
     "拖框移动，拖两边改长度，点空白处跳过去，双击看全部。\n"
-    "Ctrl + 滚轮缩放；点一下后可用 ←/→ 移动，PgUp/PgDn 翻一屏。"
+    "Ctrl + 滚轮缩放；点一下后可用 ←/→ 移动，PgUp/PgDn 翻一屏。\n"
+    "拖动途中按 Esc 撤销这次拖动。"
 )
+
+
+def _length(lo, hi):
+    """``hi - lo`` without digits the two timestamps cannot hold.
+
+    Seconds since 1970 resolve about 0.2 µs, so 0.8 ms reads 0.0008001.
+    """
+    step = 2 * math.ulp(max(abs(lo), abs(hi)))
+    return max(round(hi - lo, math.floor(-math.log10(step))), 0.0)
 
 
 def _covers(window, extent):
@@ -49,7 +61,8 @@ class OverviewStrip(QWidget):
     #: (lo, hi, sweeping). A sweep draws a new box; the others move this one.
     dragged = pyqtSignal(float, float, bool)
     committed = pyqtSignal(float, float)
-    drag_cancelled = pyqtSignal()
+    #: Nothing was selected. True when the user asked for the state before it.
+    drag_cancelled = pyqtSignal(bool)
     full_requested = pyqtSignal()
 
     def __init__(self, parent=None):
@@ -127,15 +140,19 @@ class OverviewStrip(QWidget):
     def is_adjusting(self):
         return self._drag is not None or self._nudging
 
-    def cancel(self):
-        """Give up an adjustment that was not finished. Nothing is committed."""
+    def cancel(self, *, undo=False):
+        """Give up an adjustment that was not finished. Nothing is committed.
+
+        ``undo`` is the user's Esc. Every other caller only ends the gesture:
+        by then the strip may already stand for another View.
+        """
         if not self.is_adjusting():
             return
         self._drag = None
         self._nudging = False
         self._nudge_timer.stop()
         self.unsetCursor()
-        self.drag_cancelled.emit()
+        self.drag_cancelled.emit(undo)
 
     # ---- geometry ----
     def _x(self, t):
@@ -366,7 +383,7 @@ class OverviewStrip(QWidget):
         if self._moved:
             self.committed.emit(*self._window)
         else:
-            self.drag_cancelled.emit()
+            self.drag_cancelled.emit(False)
 
     def mouseDoubleClickEvent(self, event):  # noqa: N802
         # The first click was already closed by its own release.
@@ -408,7 +425,7 @@ class OverviewStrip(QWidget):
 
     def keyPressEvent(self, event):  # noqa: N802
         if event.key() == Qt.Key_Escape and self._drag is not None:
-            self.cancel()
+            self.cancel(undo=True)
             return
         step = {
             Qt.Key_Left: -.1, Qt.Key_Right: .1, Qt.Key_PageUp: -1, Qt.Key_PageDown: 1,
@@ -458,6 +475,8 @@ class TimeOverview(QWidget):
         self._choices = ()
         self._chosen = None
         self._endpoints_shown = False
+        self._ends_dropped = False  # until the running adjustment ends
+        self._span_room = 0
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)
         head.setSpacing(6)
@@ -476,7 +495,7 @@ class TimeOverview(QWidget):
     def set_choices(self, choices, chosen):
         """``choices``: (key, label, tooltip) of every curve the strip can show."""
         self._choices, self._chosen = tuple(choices), chosen
-        self._sync_name()
+        self._sync_span()
 
     def set_curve(self, t, y, color, extent):
         self.strip.set_curve(t, y, color, extent)
@@ -520,30 +539,69 @@ class TimeOverview(QWidget):
         self.name.setEnabled(several)
         self.name.setToolTip(f"{tip}\n点击换一条曲线显示整段，不影响勾选和计算。" if several else tip)
         # The button is as wide as its text, so the name starts at the edge.
-        room = self.width() - self.span.sizeHint().width() - 2 * self._head.spacing() - 26
-        text = self.name.fontMetrics().elidedText(label, Qt.ElideMiddle, max(room, 20))
+        text = self.name.fontMetrics().elidedText(
+            label, Qt.ElideMiddle, max(self._name_room(self._span_room), 20))
         self.name.setText(text)
 
+    def _name_room(self, span_width):
+        return self.width() - span_width - 2 * self._head.spacing() - 26
+
+    def _ends_width(self, digits):
+        """Width of the widest pair of ends this recording can show.
+
+        Not the width of the current pair: moving the box from 9 s to 100 s
+        must neither change what is shown nor re-elide the name.
+        """
+        metrics = self.span.fontMetrics()
+        widest = max(
+            ("".join("8" if c.isdigit() else c for c in f"{end:.{digits}f}")
+             for end in self.strip.extent()), key=metrics.horizontalAdvance)
+        return metrics.horizontalAdvance(f"{widest} – {widest} s") + 2
+
+    def _ends_fit(self, width):
+        label = next((text for key, text, _full in self._choices if key == self._chosen), "")
+        metrics = self.name.fontMetrics()
+        need = min(map(metrics.horizontalAdvance, (label, READABLE_NAME)))
+        return self._name_room(width) >= need
+
     def _sync_span(self, *_args):
+        self._show_span()
+        self._sync_name()
+
+    def _show_span(self):
         extent, window = self.strip.extent(), self.strip.window_range()
+        adjusting = self.strip.is_adjusting()
+        if not adjusting:
+            self._ends_dropped = False
         if extent is None or window is None:
             self.span.clear()
+            self._span_room = 0
             return
-        lo, hi = max(window[0], extent[0]), min(window[1], extent[1])
+        lo, hi = float(max(window[0], extent[0])), float(min(window[1], extent[1]))
         plotted = self.strip.plotted_range()
         if plotted is not None and (hi <= plotted[0] or lo >= plotted[1]):
             self.span.setText("未绘图，点「绘图」")
             self.span.setToolTip("图里没有这一段的数据。点「绘图」后按当前范围显示。")
-        elif (self._endpoints_shown and hi > lo and not _covers(window, extent)
-                and (self.strip.is_active() or self.strip.is_adjusting())):
-            digits = min(max(2 - math.floor(math.log10(hi - lo)), 0), 9)
-            self.span.setText(f"{lo:.{digits}f} – {hi:.{digits}f} s")
-            self.span.setToolTip("框住的起止时间")
-        else:
-            self.span.setText(f"{max(hi - lo, 0):.4g} / {extent[1] - extent[0]:.4g} s")
-            self.span.setToolTip("框住的长度 / 整段长度")
-        self._sync_name()
+            self._span_room = self.span.sizeHint().width()
+            return
+        ends = f"\n起点 {lo!r} s\n终点 {hi!r} s" if hi > lo else ""
+        # A drag may pass through the whole recording without changing forms.
+        if self._endpoints_shown and hi > lo and (
+                adjusting or self.strip.is_active() and not _covers(window, extent)):
+            # The slack keeps a box moved at one length on one precision.
+            digits = min(max(2 - math.floor(math.log10(hi - lo) + 1e-3), 0), 9)
+            width = self._ends_width(digits)
+            if not self._ends_dropped and self._ends_fit(width):
+                self.span.setText(f"{lo:.{digits}f} – {hi:.{digits}f} s")
+                self.span.setToolTip(f"框住的起止时间{ends}")
+                self._span_room = width
+                return
+            # Shown as a length once, a drag stays that way until it ends.
+            self._ends_dropped = adjusting
+        self.span.setText(f"{_length(lo, hi):.4g} / {_length(*extent):.4g} s")
+        self.span.setToolTip(f"框住的长度 / 整段长度{ends}")
+        self._span_room = self.span.sizeHint().width()
 
     def resizeEvent(self, event):  # noqa: N802
         super().resizeEvent(event)
-        self._sync_name()
+        self._sync_span()

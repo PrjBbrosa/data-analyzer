@@ -44,7 +44,9 @@ class TimeOverviewCoordinator(QObject):
         self._scope = None
         self._curves = OrderedDict()  # channel key -> (token, t, y)
         self._display_range = None
+        self._pane_ranges = {}  # section -> (pane, range) last put on show
         self._dragged_canvas = None
+        self._before_drag = None  # (view id, chart X, 开始/结束) for Esc
         self._wanted = None
         self._follow_for = None  # (chart, view id) the pending follow belongs to
 
@@ -98,6 +100,12 @@ class TimeOverviewCoordinator(QObject):
         span, valid = parse_span(intent.display_range)
         self._display_range = span if valid else None
         self.refresh()
+
+    def note_pane_range(self, section, pane, span):
+        """True when the pane already on show now has another range."""
+        shown = self._pane_ranges.get(section)
+        self._pane_ranges[section] = pane, span
+        return shown is not None and shown[0] == pane and shown[1] != span
 
     def _mode(self):
         return self._window.chart_stack.current_mode()
@@ -304,6 +312,12 @@ class TimeOverviewCoordinator(QObject):
             self._top.show_dragged_span((lo, hi))
             return
         if self._dragged_canvas is None:
+            if self._follow_timer.isActive():
+                # The numbers still owe the chart an earlier move.
+                self._follow_timer.stop()
+                self._on_follow_due()
+            self._before_drag = (self._focused_view_id(canvas), canvas.get_visible_xlim(),
+                                 self._top.range_values())
             self._dragged_canvas = canvas
             canvas.begin_x_drag()
         self._wanted = (lo, hi)
@@ -321,7 +335,7 @@ class TimeOverviewCoordinator(QObject):
 
     def _end_chart_drag(self):
         canvas, self._dragged_canvas = self._dragged_canvas, None
-        self._wanted = None
+        self._wanted = self._before_drag = None
         if canvas is not None:
             canvas.end_x_drag()
         return canvas is not None
@@ -343,10 +357,25 @@ class TimeOverviewCoordinator(QObject):
             w._note_user_project_mutation()
         self._project_window(*self._top.displayed_range())
 
-    def _on_cancelled(self):
+    def _on_cancelled(self, undo):
+        canvas, before = self._dragged_canvas, self._before_drag
         if not self._end_chart_drag():
             self._top.show_dragged_span(None)
+        elif undo:
+            self._undo_chart_drag(canvas, *before)
         self._project_window(*self._top.displayed_range())
+
+    def _undo_chart_drag(self, canvas, view_id, xlim, numbers):
+        """Esc: the chart and the numbers go back to where the drag began."""
+        if (self._restoring() or canvas is not self._time_canvas()
+                or view_id != self._focused_view_id(canvas)):
+            return
+        # Settles in this call. A later settle would write the chart's range
+        # over the numbers, and 指定范围 may be wider than the chart.
+        canvas.set_xlim(*xlim)
+        self._follow_timer.stop()
+        self._follow_for = None
+        self._top.set_range_values(*numbers)
 
     def _on_full_requested(self):
         canvas = self._time_canvas()

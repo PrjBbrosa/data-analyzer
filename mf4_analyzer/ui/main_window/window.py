@@ -2937,7 +2937,10 @@ class MainWindow(
 
     def _on_user_range_committed(self, lo, hi):
         self._apply_user_range_commit((lo, hi))
-        if self.chart_stack.current_mode() == 'fft_time':
+        # An unsubmitted selection shows its own numbers. The pane's summary
+        # behind it must not take over the draft's range.
+        if (self.chart_stack.current_mode() == 'fft_time'
+                and not self._heatmap_multi.selection.active('fft_time')):
             self.inspector.fft_time_ctx.clear_budget_details()
 
     def _on_user_range_invalid(self):
@@ -3251,18 +3254,19 @@ class MainWindow(
             changed = ctx.spin_fs.show_table_rate(sources, rates[0])
         if changed:
             ctx._refresh_fft_summary()
+        return changed
 
     def _project_signal_rate(self, section, sources, span, *, sync_table=False):
         """Show the View's rate, or that of its sources when it has none.
 
         ``sync_table`` marks a newly picked source, whose own rate replaces
-        the View's. Heatmap drafts have a separate preview.
+        the View's. Heatmap drafts have a separate preview. Returns True when
+        the parameter summary was refreshed with it.
         """
         from ...io.signal_access import known_sampling_hz
         ctx = self._analysis_ctx(section)
         if section == "fft":
-            self._project_fft_rates(ctx, sources, span)
-            return
+            return self._project_fft_rates(ctx, sources, span)
         state = self._analysis_state_for_dispatch(section)
         rows = pane_rates(self.files, state)
         refresh = (ctx._refresh_tf_summary if section == "fft_time"
@@ -3271,7 +3275,8 @@ class MainWindow(
             details = [self._rate_detail(source, fs, clock) for source, fs, clock in rows]
             if ctx.spin_fs.show_rate_summary("多采样率", "\n".join(details)):
                 refresh()
-            return
+                return True
+            return False
         if not sources and rows:
             # An empty focused pane still edits the Fs of the panes beside it.
             sources = [rows[0][0]]
@@ -3284,7 +3289,8 @@ class MainWindow(
                 clock = native_channel_clock(fd, channel, span)
                 if ctx.spin_fs.show_clock(clock):
                     refresh()
-                return
+                    return True
+                return False
             ctx.spin_fs.show_clock(None)
             # A View whose panes disagreed has no rate left to restore.
             fs = None if sync_table else state.params.get("fs")
@@ -3294,6 +3300,8 @@ class MainWindow(
             fs = state.params.get("fs")
         if fs and fs != ctx.fs():
             ctx.set_fs(fs)
+            return True
+        return False
 
     def _on_picked_signal_rate(self, section, source):
         """A picked source brings its rate to the View and to the Fs field."""

@@ -541,42 +541,27 @@ class FFTMixin:
         return key, cache.get(key), (sig, fs, effective)
 
     def _fft_preview_sources(self):
-        """Focused-pane ``(fid, ch)`` identities, else the inspector combo."""
-        sources = []
+        """Sources and range of the pane in focus, else the inspector combo.
+
+        A comparison can hold the focus on its other View.
+        """
+        time_range = None
         mgr = getattr(self, 'analysis_managers', None)
         fft_mgr = mgr.get('fft') if isinstance(mgr, dict) else None
-        idx = 0
         if fft_mgr is not None and getattr(fft_mgr, 'views', None):
-            state = fft_mgr.get(fft_mgr.active)
-            page_fn = getattr(self, '_analysis_page', None)
-            if callable(page_fn):
-                page = page_fn('fft')
-                focused = getattr(page, 'focused_index', None)
-                if callable(focused):
-                    idx = int(focused())
-            if state is not None and 0 <= idx < len(state.panes):
-                sources = list(state.panes[idx].sources)
-        if sources:
-            return sources, idx
+            state, idx = self._analysis_range_target('fft')
+            pane = state.panes[idx]
+            time_range = self._normalize_analysis_time_range(pane.time_range)
+            if pane.sources:
+                return list(pane.sources), time_range
         ctx = getattr(getattr(self, 'inspector', None), 'fft_ctx', None)
         current = getattr(ctx, 'current_signal', None)
         source = current() if callable(current) else None
-        if source:
-            return [source], idx
-        return [], idx
+        return ([source] if source else []), time_range
 
     def _fft_preview_source_rows(self):
         """Per-source sample/fs rows for Auto-NFFT preview. Paint-path safe."""
-        sources, idx = self._fft_preview_sources()
-        if not sources:
-            return []
-        time_range = _INSPECTOR_TIME_RANGE
-        pane_range = getattr(self, '_pane_time_range_for', None)
-        if callable(pane_range):
-            try:
-                time_range = pane_range('fft', idx)
-            except (TypeError, ValueError, AttributeError):
-                time_range = _INSPECTOR_TIME_RANGE
+        sources, time_range = self._fft_preview_sources()
         rows = []
         for source in sources:
             try:
@@ -584,7 +569,7 @@ class FFTMixin:
             except (TypeError, ValueError):
                 continue
             fd = self.files.get(fid)
-            if has_independent_time(fd, ch) and time_range is not _INSPECTOR_TIME_RANGE:
+            if has_independent_time(fd, ch):
                 from ...analysis_signal_prepare import native_channel_clock
 
                 clock = native_channel_clock(fd, ch, time_range)

@@ -243,7 +243,7 @@ _HINTS = (
     ),
     Hint(
         id="time.overview_strip",
-        text="拖右侧缩略条的框，图面跟着走",
+        text="拖右侧缩略条的框移动图面，Esc撤销",
         surface="discovery",
         modes=frozenset({"time"}),
         priority=25,

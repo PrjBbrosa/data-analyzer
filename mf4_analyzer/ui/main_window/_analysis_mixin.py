@@ -3305,12 +3305,34 @@ class AnalysisMixin:
         if section in ("fft", "fft_time", "order"):
             state, idx = self._analysis_range_target(section)
             pane = state.panes[idx]
-            self._project_signal_rate(section, pane.sources, pane.time_range)
+            shown = self._project_signal_rate(section, pane.sources, pane.time_range)
+            self._refresh_summary_for_new_range(section, already_shown=shown)
         if section == "fft" and kind == "full":
             self._sync_fft_preview_display()
         overview = getattr(self, "_time_overview", None)
         if overview is not None:
             overview.note_intent(section, intent)
+
+    def _refresh_summary_for_new_range(self, section, *, already_shown=False):
+        """The collapsed 自动(N) counts the samples or revolutions in the range.
+
+        Only a new range on the pane already on show needs this. Showing
+        another pane or View refreshes the summary with its sources. 时频
+        refreshes it together with the memory estimate.
+        """
+        overview = getattr(self, "_time_overview", None)
+        if overview is None or section not in ("fft", "order"):
+            return
+        state, idx = self._analysis_range_target(section)
+        changed = overview.note_pane_range(
+            section, (state.view_id, idx), state.panes[idx].time_range,
+        )
+        if changed and not already_shown:
+            ctx = self._analysis_ctx(section)
+            if section == "fft":
+                ctx._refresh_fft_summary()
+            else:
+                ctx._refresh_order_summary()
 
     def _project_committed_time_range_intent(self, section, intent):
         if intent is None or not self._analysis_section_uses_time_range(section):
@@ -3392,6 +3414,8 @@ class AnalysisMixin:
         self._commit_analysis_user_range(
             mode, pending, state=state, pane_idx=pane_idx,
         )
+        # Nothing projects this commit: the fields already show it.
+        self._refresh_summary_for_new_range(mode)
         return pending
 
     def _convert_analysis_time_range_to_full(
