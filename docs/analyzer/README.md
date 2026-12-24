@@ -25,13 +25,21 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.7.0. A resident reader process opens several
-files in a row, which speeds up small files, multi-file drops and project
-restore. An MF4 that exceeds the memory budget can be reloaded with each
-channel's own time base. Analysis parameters are stored in the View as they are
-edited, and Order and FFT-vs-Time panes with different sample rates are each
-computed at their own rate. Windows Lite no longer imports audio or video files
-and no longer ships `av.7z`; use the Full package for those.
+The current baseline is TraceLab 8.7.1. An overview strip under the time range,
+shared by all five analysis sections, moves or resizes the selected range by
+dragging. Tables that automatic detection cannot read can be opened by choosing
+the sheet, header, unit and time column; projects that use such a layout are
+written as format v10. Compute and plot buttons stay fixed at the bottom of the
+Inspector, and curves break across long invalid stretches instead of drawing a
+slope.
+
+8.7.0 added a resident reader process that opens several files in a row, which
+speeds up small files, multi-file drops and project restore. An MF4 that
+exceeds the memory budget can be reloaded with each channel's own time base.
+Analysis parameters are stored in the View as they are edited, and Order and
+FFT-vs-Time panes with different sample rates are each computed at their own
+rate. Windows Lite no longer imports audio or video files and no longer ships
+`av.7z`; use the Full package for those.
 
 8.6.8 raised the default to 24 Views in TimeDomain and in each of the four
 analysis sections. Users can set the number of rows per screen in split time

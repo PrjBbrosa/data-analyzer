@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.7.0 · 使用说明</title>
+<title>TraceLab v8.7.1 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.7.0",
-    "versionLabel": "使用说明 · V8.7.0",
+    "version": "v8.7.1",
+    "versionLabel": "使用说明 · V8.7.1",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.2",
-    "updated": "2026-12-23",
+    "updated": "2026-12-24",
     "credit": "GC02689"
   },
   "slides": [
@@ -887,7 +887,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.7.0 · 使用说明",
+      "foot": "TraceLab v8.7.1 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -933,7 +933,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.0"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.1"
         }
       ]
     },
@@ -942,10 +942,16 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
-    { "v": "v8.7.0", "date": "2026-12-23", "items": [
-      "小文件打开更快。读取进程常驻并连续读取多个文件，连续打开、一次拖入多个文件和恢复项目时不再逐个重新启动。通道很多的 MF4 也缩短了读取时间。",
+    { "v": "v8.7.1", "date": "2026-12-24", "items": [
+      "时间范围下方新增全程缩略条，时域、频谱、时频、阶次和频响共用。框就是当前的起止时间，拖框平移，拖两边改长短，拖动途中按 Esc 撤销。分析页松手后切到「指定范围」，点计算才执行。",
+      "Excel、CSV 等表格自动识别失败时，可在预览里指定工作表、表头、单位和时间列。没有时间列时须填写采样率。已打开的表格可右键文件卡片，选「重新指定读取方式…」。",
+      "用到手动读取方式的工程写成工程格式 v10，需要本版本或更高版本打开。",
       "参数栏更紧凑。计算和绘图按钮固定在底部。「坐标轴设置」、频响「显示与可信度」和时域「横坐标」默认折叠，标题旁显示当前设置，点标题展开。",
       "暂时用不到的参数不再显示，例如全时段下的起止时间，已填的值会保留。点计算按钮右边的 ⓘ 查看实际分析参数，有提醒时点「查看」定位。",
+      "数据中有无效行且前后间隔较长时，曲线在该处断开，不再画成一条斜线。时域图、时域预览和批处理导出一致。"
+    ] },
+    { "v": "v8.7.0", "date": "2026-12-23", "items": [
+      "小文件打开更快。读取进程常驻并连续读取多个文件，连续打开、一次拖入多个文件和恢复项目时不再逐个重新启动。通道很多的 MF4 也缩短了读取时间。",
       "MF4 公共时间轴超出内存预算时，可点「开启多采样率并重试」，按各通道原始时间重新加载当前文件。以后新开的 MF4 也沿用此设置，可在文件区右上角的链接菜单关闭。",
       "阶次和时频分屏的两侧采样率不同时，各按自己的采样率计算，Fs 栏显示「多采样率」。旧版本中这类阶次分屏，以及带入当前信号后又加入其他采样率文件的批处理频谱和阶次，结果需要重新计算。",
       "时频页按文件的实际采样率计算，不再先取整到两位小数。关闭来源或切换文件后，其余信号的采样率和缩放保持不变。",
