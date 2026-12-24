@@ -522,7 +522,7 @@ def bounds_from_frf_pairs(input_named, outputs_named):
 
 
 def order_rpm_alignment_hook(rpm_axis, signal_range):
-    """RPM coverage stays in ``_order_rpm_for`` / ``_align_rpm_to_signal_axis``.
+    """RPM coverage stays in ``_order_period`` / ``_order_rpm_for``.
 
     Full bounds are the signal axis only. Later steps may call the existing
     alignment checks; this module must not copy DSP or intersect RPM into

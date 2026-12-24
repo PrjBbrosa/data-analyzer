@@ -97,8 +97,9 @@ def test_analysis_cache_put_funnel_stays_private_to_store_helper():
     ``Call`` node lexically sits inside a ``FunctionDef`` named
     ``_store_analysis_result``.
 
-    One named exception: ``order_revolutions`` holds revolution counts for the
-    automatic NFFT, not analysis results, so there is nothing to pin.
+    Two named exceptions hold scalars, not analysis results, so there is
+    nothing to pin: ``order_revolutions`` (revolution counts for the automatic
+    NFFT) and ``order_periods`` (start and end of the common period).
     """
     def _iter_calls_with_context(node, current_name="<module>"):
         # Yields every ast.Call reachable from ``node``, paired with the name
@@ -137,7 +138,8 @@ def test_analysis_cache_put_funnel_stays_private_to_store_helper():
                 func = call.func
                 if not isinstance(func, ast.Attribute) or func.attr != "put":
                     continue
-                if isinstance(func.value, ast.Attribute) and func.value.attr == "order_revolutions":
+                if isinstance(func.value, ast.Attribute) and func.value.attr in (
+                        "order_revolutions", "order_periods"):
                     continue
                 offenders.append(
                     f"{path.relative_to(root.parent.parent)}:"

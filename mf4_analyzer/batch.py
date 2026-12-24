@@ -110,6 +110,7 @@ from .io.loader import DataLoader
 from .signal.fft import FFTAnalyzer
 
 if TYPE_CHECKING:
+    from .analysis_signal_prepare import CommonTimeSpan
     from .batch_render import BatchSeries, BatchTimeFigureSpec
     from .batch_series_spool import BatchSeriesSpool, SpooledSeriesRef
 
@@ -233,6 +234,28 @@ def _task_channels(signal, input_channel='', output_channel=''):
     if input_channel and output_channel:
         return (('frf_input', input_channel), ('frf_output', output_channel))
     return (('target', signal),)
+
+
+def _same_clock(clock, time) -> bool:
+    """Match the tolerance the strict alignment uses for one shared clock."""
+    return len(clock) == len(time) and bool(np.allclose(clock, time, rtol=0.0, atol=1e-9))
+
+
+def _clock_covers(clock, time) -> bool:
+    return bool(len(clock) and len(time) and clock[0] <= time[0] and time[-1] <= clock[-1])
+
+
+def _record_common_time(effective_params, common, companion) -> None:
+    """Publish the computed period whenever it is shorter than the request."""
+    if common is None or not common.trimmed:
+        return
+    effective_params['common_time_span'] = {
+        'companion': companion,
+        'start': common.span[0],
+        'end': common.span[1],
+        'signal_start': common.requested[0],
+        'signal_end': common.requested[1],
+    }
 
 
 def _merge_canonical_analysis_facts(effective_params, payload):
@@ -5350,15 +5373,12 @@ class BatchRunner:
                 cancel_token=cancel_token,
             )
             x_values = None
+            common = None
             if str(params.get('x_source', 'time') or 'time').lower() == 'channel':
-                x_channel = str(params.get('x_channel', '') or '').strip()
-                x_column = self._bound_signal_name(None, x_channel, fd=fd)
-                if not x_column or not self._source_has_channel(fd, x_column):
-                    raise ValueError(f'missing X channel: {x_channel}')
-                x_values, x_time, _x_fs = self._task_channel_arrays(
-                    fd, x_column, None, require_fs=False, time_range=params.get("time_range"),
+                signal, time, fs, x_values, common = self._with_custom_x(
+                    fd, signal_name, signal, time, fs, params,
+                    warnings_out=warnings, cancel_token=cancel_token,
                 )
-                x_values = self._align_custom_x(time, x_values, x_time)
             preprocessed = preprocess_batch_signal(
                 signal, time, fs, params, x_values=x_values,
                 nonfinite_policy="preserve",
@@ -5374,6 +5394,7 @@ class BatchRunner:
             effective_params['fs'] = preprocessed.effective_fs
             effective_params['filter'] = dict(preprocessed.effective['filter'])
             effective_params['preprocess'] = dict(preprocessed.effective)
+            _record_common_time(effective_params, common, 'x')
             warnings.extend(preprocessed.warnings)
             frame = self._compute_preprocessed_time_dataframe(
                 preprocessed.pre_filter_signal,
@@ -5884,8 +5905,9 @@ class BatchRunner:
 
             warnings_out: list[str] = []
             rpm = None
+            common = None
             if method == 'order_time':
-                speed_trim: list[slice] = []
+                speed_trim: list[CommonTimeSpan] = []
                 rpm = self._rpm_values(
                     fd,
                     preset,
@@ -5896,31 +5918,21 @@ class BatchRunner:
                     trim_out=speed_trim,
                     target_time=time,
                 )
-                for kept in speed_trim:
-                    sig, time = sig[kept], time[kept]
-                    if rebuild:
-                        # A shifted speed can reduce the requested span. Grade
-                        # the actual overlap before filtering or sizing COT.
-                        rebuild.clear()
-                        sig, time, fs = self._task_channel_arrays(
-                            fd, signal_name, None, time_range=(time[0], time[-1]),
-                            rebuild_out=rebuild, cancel_token=cancel_token,
-                        )
+                for common in speed_trim:
+                    sig, time, fs = self._crop_to_common_time(
+                        fd, signal_name, sig, time, fs, common,
+                        requested_params.get('fs'), require_fs=True,
+                        rebuild_out=rebuild, cancel_token=cancel_token,
+                    )
 
             x_values = None
             if method == 'time' and str(requested_params.get(
                 'x_source', 'time',
             ) or 'time').strip().lower() == 'channel':
-                x_channel = str(
-                    requested_params.get('x_channel', '') or ''
-                ).strip()
-                x_column = self._bound_signal_name(None, x_channel, fd=fd)
-                if not x_column or not self._source_has_channel(fd, x_column):
-                    raise ValueError(f"missing X channel: {x_channel}")
-                x_values, x_time, _x_fs = self._task_channel_arrays(
-                    fd, x_column, None, require_fs=False, time_range=requested_params.get("time_range"),
+                sig, time, fs, x_values, common = self._with_custom_x(
+                    fd, signal_name, sig, time, fs, requested_params,
+                    warnings_out=warnings_out, cancel_token=cancel_token,
                 )
-                x_values = self._align_custom_x(time, x_values, x_time)
 
             preprocessed = preprocess_batch_signal(
                 sig,
@@ -5949,6 +5961,9 @@ class BatchRunner:
             effective_params['fs'] = fs
             effective_params['filter'] = dict(preprocessed.effective['filter'])
             effective_params['preprocess'] = dict(preprocessed.effective)
+            _record_common_time(
+                effective_params, common, 'rpm' if method == 'order_time' else 'x',
+            )
             # Align RPM and preprocess on acquisition stamps. Only the analysis
             # grid used for COT, NFFT sizing and frame centres is reconstructed.
             if (rebuild and method != "time"
@@ -6868,16 +6883,16 @@ class BatchRunner:
         target_channel=None,
         warnings_out: list[str] | None = None,
         time_range=None,
-        trim_out: list[slice] | None = None,
+        trim_out: list[CommonTimeSpan] | None = None,
         target_time=None,
     ):
         """Return the speed on the target's samples.
 
-        With ``trim_out``, a time-shifted pair may return only the overlap;
-        the target slice it belongs to is appended there. Any other missing
-        speed coverage stays an error.
+        With ``trim_out``, the speed may cover only the period both channels
+        recorded; that period is appended there and the caller crops the
+        target to it. Without it, any missing speed coverage is an error.
         """
-        from .io.signal_access import has_independent_time, has_shifted_clock
+        from .io.signal_access import has_independent_time
 
         if preset.rpm_signal is not None:
             rpm_source_id, rpm_ch = preset.rpm_signal
@@ -6920,12 +6935,14 @@ class BatchRunner:
             elif target_time is None:
                 target_time = fd.time_array
             unit = str((getattr(rpm_fd, "channel_units", None) or {}).get(rpm_ch, "") or "")
-            if trim_out is not None and (
-                has_shifted_clock(rpm_fd, rpm_ch) or has_shifted_clock(fd, target_channel)
-            ):
-                target_time = self._trim_to_speed_overlap(
-                    target_time, rpm_time, trim_out, warnings_out,
+            if trim_out is not None:
+                common = self._common_time(
+                    fd, target_channel, target_time, rpm_fd, rpm_ch, rpm_time,
+                    label="转速", time_range=time_range, warnings_out=warnings_out,
                 )
+                if common is not None:
+                    trim_out.append(common)
+                    target_time = target_time[common.start:common.stop]
             return self._aligned_rpm(
                 target_time, rpm, rpm_time, factor,
                 unit=unit,
@@ -6955,12 +6972,14 @@ class BatchRunner:
                 )
             unit = str((getattr(fd, "channel_units", None) or {}).get(rpm_channel, "") or "")
             source_id = target_source_id or getattr(fd, "source_id", None) or ""
-            if trim_out is not None and (
-                has_shifted_clock(fd, rpm_channel) or has_shifted_clock(fd, target_channel)
-            ):
-                target_time = self._trim_to_speed_overlap(
-                    target_time, rpm_time, trim_out, warnings_out,
+            if trim_out is not None:
+                common = self._common_time(
+                    fd, target_channel, target_time, fd, rpm_channel, rpm_time,
+                    label="转速", time_range=time_range, warnings_out=warnings_out,
                 )
+                if common is not None:
+                    trim_out.append(common)
+                    target_time = target_time[common.start:common.stop]
             return self._aligned_rpm(
                 target_time, rpm, rpm_time, factor,
                 unit=unit,
@@ -6970,38 +6989,117 @@ class BatchRunner:
             )
         return np.asarray(rpm, dtype=float) * factor
 
-    def _align_custom_x(self, signal_time, x_values, x_time):
-        if x_time is None:
-            return x_values
+    def _with_custom_x(
+        self, fd, signal_name, sig, time, fs, params, *, warnings_out, cancel_token=None,
+    ):
+        """Return ``(sig, time, fs, x_values, common)`` on one shared period."""
         from .analysis_signal_prepare import align_companion_clock
-        return align_companion_clock(signal_time, x_values, x_time)
+
+        x_channel = str(params.get('x_channel', '') or '').strip()
+        x_column = self._bound_signal_name(None, x_channel, fd=fd)
+        if not x_column or not self._source_has_channel(fd, x_column):
+            raise ValueError(f"missing X channel: {x_channel}")
+        time_range = params.get("time_range")
+        x_values, x_time, _x_fs = self._task_channel_arrays(
+            fd, x_column, None, require_fs=False, time_range=time_range,
+        )
+        if x_time is None:
+            return sig, time, fs, x_values, None
+        if time_range is not None and not (
+            _same_clock(x_time, time) or _clock_covers(x_time, time)
+        ):
+            # A range edge falls between two X samples. The recorded neighbours
+            # outside the range bracket it; they are not an extrapolation.
+            x_values, x_time, _x_fs = self._task_channel_arrays(
+                fd, x_column, None, require_fs=False, time_range=time_range, neighbor_halo=1,
+            )
+        common = self._common_time(
+            fd, signal_name, time, fd, x_column, x_time,
+            label="自定义横坐标", time_range=time_range, warnings_out=warnings_out,
+        )
+        if common is not None:
+            sig, time, fs = self._crop_to_common_time(
+                fd, signal_name, sig, time, fs, common, params.get('fs'),
+                require_fs=time_request_needs_rate(params), cancel_token=cancel_token,
+            )
+        return sig, time, fs, align_companion_clock(time, x_values, x_time), common
 
     @staticmethod
-    def _trim_to_speed_overlap(target_time, rpm_time, trim_out, warnings_out):
-        """Keep the target samples a shifted speed channel still covers."""
-        target = np.asarray(target_time, dtype=float)
-        speed = np.asarray(rpm_time, dtype=float)
-        for axis in (target, speed):
-            if axis.size < 2 or not np.all(np.isfinite(axis)) or np.any(np.diff(axis) <= 0):
-                return target_time  # Alignment reports the invalid clock.
-        start = int(np.searchsorted(target, speed[0], side="left"))
-        stop = int(np.searchsorted(target, speed[-1], side="right"))
-        if stop - start < 2:
-            raise ValueError(
-                "时间平移后信号与转速没有重叠时段："
-                f"信号 {target[0]:.3f}–{target[-1]:.3f} s，"
-                f"转速 {speed[0]:.3f}–{speed[-1]:.3f} s。请减小平移量"
+    def _common_time(
+        fd, channel, time, companion_fd, companion, companion_time, *,
+        label, time_range, warnings_out,
+    ):
+        """Return the period to compute on, or ``None`` to keep every sample.
+
+        ``None`` also covers clocks that are not usable: the strict alignment
+        that follows owns those reasons, so they never read as a missing overlap.
+        """
+        from .analysis_signal_prepare import common_time_span
+        from .batch_export_size import source_size_facts
+        from .io.signal_access import has_shifted_clock
+
+        if time is None or companion_time is None:
+            return None
+        signal = np.asarray(time, dtype=float)
+        clock = np.asarray(companion_time, dtype=float)
+        shifted = has_shifted_clock(fd, channel) or has_shifted_clock(companion_fd, companion)
+        # A ranged read outside the companion's recording keeps one sample.
+        single = clock.size == 1 and time_range is not None
+        common = None
+        if not single:
+            try:
+                common = common_time_span(signal, clock, requested_range=time_range)
+            except ValueError:
+                return None
+            if _clock_covers(clock, signal):
+                return None
+            if common is not None and (common.start, common.stop) == (0, signal.size):
+                return None
+        if common is None:
+            if time_range is not None:
+                signal = signal[(signal >= time_range[0]) & (signal <= time_range[1])]
+                if signal.size < 2:
+                    return None
+            facts = source_size_facts(companion_fd, companion)
+            if facts['sample_count'] < 2:
+                return None
+            ends = (
+                f"信号 {signal[0]:.3f}–{signal[-1]:.3f} s，"
+                f"{label} {facts['time_start']:.3f}–{facts['time_end']:.3f} s"
             )
-        if start == 0 and stop == target.size:
-            return target_time
-        trim_out.append(slice(start, stop))
-        if warnings_out is not None:
+            if shifted:
+                raise ValueError(f"时间平移后信号与{label}没有重叠时段：{ends}。请减小平移量")
+            raise ValueError(f"信号与{label}的记录时间不重叠，没有共同时段可计算：{ends}")
+        if warnings_out is not None and common.trimmed and (shifted or common.notable):
+            scope = "信号全长" if time_range is None else "所选范围内信号"
+            used = (
+                f"{common.span[0]:.3f}–{common.span[1]:.3f} s 计算"
+                f"（{scope} {common.requested[0]:.3f}–{common.requested[1]:.3f} s）"
+            )
             warnings_out.append(
-                "时间平移后信号与转速只部分重叠，已按重叠时段 "
-                f"{target[start]:.3f}–{target[stop - 1]:.3f} s 计算"
-                f"（信号全长 {target[0]:.3f}–{target[-1]:.3f} s）"
+                f"时间平移后信号与{label}只部分重叠，已按重叠时段 {used}" if shifted
+                else f"{label}只记录了信号的一部分时间，已按共同时段 {used}"
             )
-        return target[start:stop]
+        return common
+
+    def _crop_to_common_time(
+        self, fd, name, sig, time, fs, common, fs_raw, *,
+        require_fs, rebuild_out=None, cancel_token=None,
+    ):
+        """Crop the signal exactly as if the user had selected this period."""
+        from .io.signal_access import has_independent_time
+
+        if not (require_fs and has_independent_time(fd, name)):
+            kept = slice(common.start, common.stop)
+            return sig[kept], time[kept], fs
+        # The sample rate belongs to the samples that remain. Grade the actual
+        # period again before filtering, NFFT sizing, or COT use it.
+        if rebuild_out is not None:
+            rebuild_out.clear()
+        return self._task_channel_arrays(
+            fd, name, fs_raw, time_range=common.span,
+            rebuild_out=rebuild_out, cancel_token=cancel_token,
+        )
 
     def _aligned_rpm(
         self, target_time, rpm, rpm_time, factor, *,

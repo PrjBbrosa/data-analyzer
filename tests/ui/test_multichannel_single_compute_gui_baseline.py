@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -207,12 +209,19 @@ def test_order_single_compute_variable_speed_aligns_each_signal_clock(win):
         np.testing.assert_allclose(per_frame, case.expected_orders[name], atol=1e-9)
 
 
-def test_order_single_compute_short_rpm_channel_is_refused_not_held(win):
-    """Current product rule: no endpoint hold past the motor-speed coverage."""
+def test_order_single_compute_short_rpm_channel_is_cut_not_held(win):
+    """No endpoint hold: only samples inside the motor-speed coverage are used."""
     case = fx.constant_speed_order_case(rpm_short_by_s=fx.RPM_SHORT_BY_S)
     owner = _register_order_sources(win, case)
     result, _ctx = single_compute_order(win, owner["vib_60hz"], "vib_60hz", ("speed", "n_motor"))
-    assert result is None
+    vib = case.signals["vib_60hz"]
+    keep = vib.time <= case.rpm.time[-1]
+    covered = replace(vib, time=vib.time[keep], values=vib.values[keep])
+    expected = _expected_cot(
+        covered, np.interp(covered.time, case.rpm.time, case.rpm.values))
+    np.testing.assert_array_equal(result.amplitude, expected.amplitude)
+    np.testing.assert_array_equal(result.times, expected.times)
+    assert result.effective.n_samples == int(keep.sum())
 
 
 # -- FRF -----------------------------------------------------------------------

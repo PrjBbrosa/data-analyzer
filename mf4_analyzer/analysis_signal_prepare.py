@@ -2639,6 +2639,59 @@ def _align_admission_bytes(fast_count: int, slow_count: int, sections: int) -> i
     return 8 * (samples * 6 + workspace * 4 + int(slow_count) * 4)
 
 
+@dataclass(frozen=True)
+class CommonTimeSpan:
+    """Signal samples ``[start, stop)`` that a companion channel also recorded."""
+
+    start: int
+    stop: int
+    span: tuple[float, float]
+    requested: tuple[float, float]
+    companion: tuple[float, float]
+    trimmed: bool
+    notable: bool
+
+
+def common_time_span(signal_time, companion_time, *, requested_range=None):
+    """Return the period both clocks recorded, or ``None`` when none is usable.
+
+    Channels of one recording start and stop at their own sample instants, so
+    a slow companion is normally a few milliseconds shorter at both ends. The
+    caller computes on the returned slice; nothing is extended or filled.
+    ``notable`` is set when an end loses more than two sample intervals of the
+    slower clock, which is more than sampling phase can explain.
+
+    Clocks must be finite and strictly increasing. An invalid clock raises
+    ``ValueError`` so it is not reported as a missing overlap.
+    """
+    signal = np.asarray(signal_time, dtype=np.float64).reshape(-1)
+    clock = np.asarray(companion_time, dtype=np.float64).reshape(-1)
+    for axis in (signal, clock):
+        if axis.size < 2 or not np.all(np.isfinite(axis)) or np.any(np.diff(axis) <= 0):
+            raise ValueError("时间轴无效")
+    first, last = 0, int(signal.size)
+    if requested_range is not None:
+        first = int(np.searchsorted(signal, float(requested_range[0]), side="left"))
+        last = int(np.searchsorted(signal, float(requested_range[1]), side="right"))
+    start, stop = first, last
+    # One clock with float noise is full coverage, as strict alignment sees it.
+    if signal.size != clock.size or not np.allclose(clock, signal, rtol=0.0, atol=1e-9):
+        start = max(first, int(np.searchsorted(signal, clock[0], side="left")))
+        stop = min(last, int(np.searchsorted(signal, clock[-1], side="right")))
+    if stop - start < 2:
+        return None
+    limit = 2.0 * max(float(np.median(np.diff(signal))), float(np.median(np.diff(clock))))
+    lost = max(signal[start] - signal[first], signal[last - 1] - signal[stop - 1])
+    return CommonTimeSpan(
+        start=start, stop=stop,
+        span=(float(signal[start]), float(signal[stop - 1])),
+        requested=(float(signal[first]), float(signal[last - 1])),
+        companion=(float(clock[0]), float(clock[-1])),
+        trimmed=start > first or stop < last,
+        notable=bool(lost > limit),
+    )
+
+
 def align_companion_clock(signal_time, values, companion_time, *, name="自定义横坐标"):
     """Put a companion on the signal clock, or reject a relationship that is not covered.
 
@@ -3401,7 +3454,9 @@ __all__ = [
     "PrepareByteLedger",
     "PreparedPair",
     "PreparedSignal",
+    "CommonTimeSpan",
     "align_companion_clock",
+    "common_time_span",
     "array_content_hash",
     "batch_stage_facts",
     "load_native_channel",

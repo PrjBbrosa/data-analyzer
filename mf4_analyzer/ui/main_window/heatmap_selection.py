@@ -8,7 +8,7 @@ from weakref import ref
 from ...db_reference import format_reference_editor
 from ..dialogs.heatmap_targets import SelectionRow
 from ..view_state import default_view_tab_color
-from .analysis_time_range import TimeRangeIntent, envelope_of_ranges, parse_span
+from .analysis_time_range import TimeRangeIntent, common_range, envelope_of_ranges, parse_span
 from .heatmap_targets import (
     FS_DEFERRED, FS_UNKNOWN, HEATMAP_SECTIONS, TARGET_AUTO_AXES, capacity_error, format_range, range_blocker,
     rpm_blockers, rpm_text, unique_target_names,
@@ -29,6 +29,13 @@ class _Selection:
     invalid: bool = False
     reuse_shown: bool = False
     original_display: tuple | None = None
+    seeded: bool = False  # ``span`` was filled in by us, not chosen by the user
+
+    def seed(self, infos):
+        """Fill in a range that every checked channel recorded."""
+        shared = common_range(infos[k].extent for k in self.keys if k in infos)
+        self.span = (shared if parse_span(shared)[1] else self.extent) or (0., 0.)
+        self.seeded = True
 
     def intent(self):
         if self.errors or not self.valid:
@@ -216,6 +223,8 @@ class HeatmapSelection:
             tokens = {k: infos[k].token for k in keys if k in infos}
             if old and old.keys and keys:
                 draft = replace(old, keys=keys, tokens=tokens, invalid=False)
+                if draft.seeded:
+                    draft.seed(infos)
             else:
                 draft = _Selection(ref(pane), keys, tokens, self.can_reuse_blank(section),
                                    pane.time_range is not None, span,
@@ -253,7 +262,10 @@ class HeatmapSelection:
         if not draft or not draft.keys:
             return False
         draft.enabled = enabled
-        draft.span = (draft.span or draft.extent or (0., 0.)) if enabled else None
+        if not enabled:
+            draft.span, draft.seeded = None, False
+        elif draft.span is None:
+            draft.seed(self.controller.source_infos(section, state))
         draft.valid = not enabled or parse_span(draft.span)[1]
         self.project(section, tree=False, ranges=True)
         return True

@@ -34,6 +34,8 @@ from ..analysis_run_ledger import (
     STALE,
     AnalysisRunLedger,
 )
+from ..compute_feedback import partial_text
+from ..inspector_sections._effective_facts import common_span_warning
 from ..view_state import default_view_tab_color
 from . import view_activation
 from .analysis_source_scope import analysis_scope_fids
@@ -124,6 +126,7 @@ class HeatmapMultichannelController(QObject):
         self.selection = HeatmapSelection(self, window)
         # Preview and cache prediction share scalars only, never signal arrays.
         self.order_revolutions = AnalysisResultCache(capacity=32)
+        self.order_periods = AnalysisResultCache(capacity=32)
         # One deferred activation per section. Session teardown revokes all.
         self._pending_activation: dict[str, tuple] = {}
         self._picker_session = 0
@@ -224,6 +227,7 @@ class HeatmapMultichannelController(QObject):
     def clear_drafts(self):
         self.selection.clear()
         self.order_revolutions.clear()
+        self.order_periods.clear()
 
     def refresh_selection(self, section):
         self.selection.project(section)
@@ -766,13 +770,22 @@ class HeatmapMultichannelController(QObject):
             return "bound", ""
         return "unbound", ""
 
+    def _partial_note(self, section, view_id, *, brief=False) -> str:
+        """Why a target's applied result covers less than its signal, or ``""``."""
+        state = self._window._analysis_state_by_id(section, view_id)
+        binding = state.panes[0].result_binding if state is not None and state.panes else None
+        if binding is None or binding.stale or not binding.keys:
+            return ""
+        result = self._window.analysis_caches[section].get(binding.keys[0])
+        return common_span_warning(getattr(result, "effective", None), brief=brief) or ""
+
     def _hit_outcome(self, section, view_id):
         state = self._window._analysis_state_by_id(section, view_id)
         if state is None or not state.panes:
             return STALE, "目标 View 已关闭"
         binding = state.panes[0].result_binding
         if binding is not None and not binding.stale and binding.keys:
-            return HIT, ""
+            return HIT, self._partial_note(section, view_id)
         return STALE, "结果未采用（请求已更新）"
 
     def _finished_outcome(self, section, ctx):
@@ -780,7 +793,7 @@ class HeatmapMultichannelController(QObject):
         key = ctx.get("analysis_key")
         status, reason = self._binding_state(section, view_id, key)
         if status == "bound":
-            return COMPUTED, ""
+            return COMPUTED, self._partial_note(section, view_id)
         if status == "stale":
             return STALE, reason
         state = self._window._analysis_state_by_id(section, view_id)
@@ -811,10 +824,17 @@ class HeatmapMultichannelController(QObject):
         counts = run.counts()
         level = "warning" if (counts[FAILED] or counts[SKIPPED] or counts[STALE]) else "info"
         text = self.summary_text(section, run)
+        notes = []
         if level == "warning":
-            reason = next((run.reason(key) for key in run.targets
-                           if run.outcome(key) in (FAILED, SKIPPED, STALE) and run.reason(key)), "")
-            self._window.toast(f"{text} · {reason or '请检查目标'}，可查看详情", level)
+            notes.append(next((run.reason(key) for key in run.targets
+                               if run.outcome(key) in (FAILED, SKIPPED, STALE) and run.reason(key)),
+                              "") or "请检查目标")
+        partial_notes = [note for note in (self._partial_note(section, key, brief=True) for key in run.targets
+                                           if run.outcome(key) in (HIT, COMPUTED)) if note]
+        if partial_notes:
+            notes.append(partial_text(partial_notes))
+        if notes:
+            self._window.toast(f"{text} · {' · '.join(notes)}，可查看详情", "warning")
         if (self._window._import_progress_token is None
                 and self._window._restore_progress_token() is None
                 and self._window.chart_stack.current_mode() == section):

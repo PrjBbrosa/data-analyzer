@@ -1,6 +1,6 @@
 """OrderMixin: COT Order analysis worker dispatch and render methods."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 
 import numpy as np
@@ -26,9 +26,10 @@ from ...qt_analysis_shared import amplitude_mode_is_db
 from ...spectrogram_resources import AnalysisBudgetError, spectrogram_resources
 from ..analysis_jobs import AnalysisJobSkipped, DeferredAnalysisJob
 from ..compute_feedback import ComputeOutcome
+from ..inspector_sections._effective_facts import common_span_warning
 from ..analysis_result_state import bind_result, mark_pending, snapshot_request
 from ._sentinel import _INSPECTOR_TIME_RANGE
-from .heatmap_targets import heatmap_source_revision, independent_range_error
+from .heatmap_targets import continuous_clock, heatmap_source_revision, independent_range_error
 from .pane_sampling import effective_pane_fs
 from ._state_holders import (
     OrderHeatmapRenderInputs,
@@ -75,6 +76,16 @@ def _order_native_signal(fd, ch, time_range, rejections=None):
     if rejections is not None:
         rejections.append(f"{ch}: {reason}")
     return None
+
+
+@dataclass(frozen=True)
+class _OrderPeriod:
+    """The samples one order run may load. The saved request is not changed."""
+
+    load_range: tuple | None
+    # Shown with the result. Only set when the speed covers less than the request.
+    facts: dict | None = None
+    refusal: str = ""
 
 
 class OrderMixin:
@@ -132,24 +143,24 @@ class OrderMixin:
         """
         ctx = self.inspector.order_ctx
         p = params if isinstance(params, dict) else None
-        rpm_mode = None if p is None else p.get('rpm_mode')
-        if rpm_mode is None:
-            rpm_mode = getattr(ctx, 'rpm_mode', lambda: 'channel')()
-        if rpm_mode == 'manual':
+
+        def refuse(reason):
+            if rejections is not None:
+                rejections.append(reason)
+
+        if self._order_rpm_is_manual(p):
             if p is not None and 'manual_rpm' in p:
                 value = float(p['manual_rpm'])
             else:
                 value = float(ctx.manual_rpm())
             return np.full(int(n), value, dtype=float)
         if not rpm_source:
-            return None
+            return refuse("未选择转速通道")
         fid, ch = rpm_source
-        if fid not in self.files:
-            return None
-        fd = self.files[fid]
+        fd = self.files.get(fid)
         independent = has_independent_time(fd, ch)
-        if not independent and ch not in fd.data.columns:
-            return None
+        if fd is None or (not independent and ch not in fd.data.columns):
+            return refuse("转速通道已移除，请重新选择")
         if p is not None and 'rpm_factor' in p:
             factor = p['rpm_factor']
         else:
@@ -173,16 +184,14 @@ class OrderMixin:
                 halo = 1
             try:
                 series = read_signal(fd, ch, span=span, neighbor_halo=halo)
-            except (SignalAccessError, TypeError, ValueError):
-                return None
+            except (SignalAccessError, TypeError, ValueError) as issue:
+                return refuse(f"{ch}: {issue}")
             rpm = np.asarray(series.values)
             t_rpm = np.asarray(series.time, dtype=float)
             rpm_invalid = series.validity
             if not unit:
                 unit = str(series.unit or "")
         else:
-            if ch not in fd.data.columns:
-                return None
             rpm = np.asarray(fd.data[ch].values, dtype=float)
             t_rpm = fd.time_array
             if t_sig is None and time_range is not None:
@@ -195,15 +204,11 @@ class OrderMixin:
         if t_sig is None:
             from ...signal.numeric_precision import integers_exact_in_float64
             if independent and not integers_exact_in_float64(rpm):
-                if rejections is not None:
-                    rejections.append(f"{ch}: 转速整数样本不能精确表示为 float64")
-                return None
+                return refuse(f"{ch}: 转速整数样本不能精确表示为 float64")
             if rpm_invalid is not None and np.any(np.asarray(rpm_invalid, dtype=bool)):
-                if rejections is not None:
-                    rejections.append(f"{ch}: 转速样本含失效位，不能计算")
-                return None
+                return refuse(f"{ch}: 转速样本含失效位，不能计算")
             if len(rpm) != n:
-                return None
+                return refuse("转速和信号长度不一致")
             return np.asarray(rpm, dtype=float) * float(factor)
         from ...analysis_signal_prepare import prepare_order_speed
         prepared = prepare_order_speed(
@@ -219,34 +224,75 @@ class OrderMixin:
             or prepared.values is None
             or len(prepared.values) != int(n)
         ):
-            if rejections is not None:
-                rejections.append(prepared.reason or "转速不可用")
-            return None
+            return refuse(prepared.reason or "转速不可用")
         return np.asarray(prepared.values, dtype=float)
 
-    @staticmethod
-    def _align_rpm_to_signal_axis(rpm, t_rpm, t_sig, n):
-        """Interpolate motor speed ``rpm`` (on its own axis ``t_rpm``) onto the
-        signal time axis ``t_sig`` so the result is length ``n``. Returns the
-        aligned array, or ``None`` when alignment is unsafe (missing/degenerate
-        time axes, or either axis not strictly increasing). Pure upsample/
-        resample of the speed channel — the signal is never touched.
+    def _order_rpm_is_manual(self, params):
+        mode = params.get('rpm_mode') if isinstance(params, dict) else None
+        if mode is None:
+            mode = getattr(self.inspector.order_ctx, 'rpm_mode', lambda: 'channel')()
+        return mode == 'manual'
 
-        Points outside the motor-speed coverage are not filled from the
-        endpoint. Equal length is not treated as proof that the timestamps match.
+    def _order_period(self, source, rpm_source, time_range, params=None):
+        """Resolve what one order run computes on, from recorded stamps alone.
+
+        Preview, cache prediction and the job all load through this period, so
+        they agree on Fs, NFFT and revolutions. Anything the two clocks cannot
+        decide keeps the request, and the loaders refuse it with the real cause.
         """
-        from ...analysis_signal_prepare import prepare_order_speed
-        prepared = prepare_order_speed(
-            t_sig, rpm, t_rpm, rpm_factor=1.0, rpm_unit="",
-            require_full_coverage=True,
-        )
+        from ...analysis_signal_prepare import common_time_span
+
+        asked = _OrderPeriod(time_range)
+        if not source or not rpm_source or self._order_rpm_is_manual(params):
+            return asked
+        source, rpm_source = tuple(source), tuple(rpm_source)
+        ctrl = self._heatmap_multi
+        revisions = (ctrl.input_revision(source), ctrl.input_revision(rpm_source))
+        if None in revisions:
+            return asked
+        span = None if time_range is None else tuple(time_range)
+        key = (source, rpm_source, revisions, span)
+        # A clock without a revision could change under the same key.
+        reusable = all(revision[-1] is not None for revision in revisions)
+        cached = ctrl.order_periods.get(key) if reusable else None
+        if cached is not None:
+            return cached
+
+        def settle(period):
+            if reusable:
+                ctrl.order_periods.put(key, period)
+            return period
+
+        fd = self.files[source[0]]
+        signal = continuous_clock(fd, source[1], span)
+        speed = continuous_clock(self.files[rpm_source[0]], rpm_source[1], span)
         if (
-            prepared.status != "ready"
-            or prepared.values is None
-            or len(prepared.values) != int(n)
+            signal is None or speed is None or signal is speed
+            or (has_independent_time(fd, source[1])
+                and independent_range_error(fd, source[1], span))
         ):
-            return None
-        return np.asarray(prepared.values, dtype=float)
+            return settle(asked)
+        signal, speed = np.asarray(signal), np.asarray(speed)
+        if span is not None:
+            signal = signal[(signal >= span[0]) & (signal <= span[1])]
+        try:
+            common = common_time_span(signal, speed)
+        except ValueError:
+            return settle(asked)
+        name = "信号" if span is None else "所选信号"
+        if common is None:
+            return settle(replace(asked, refusal=(
+                f"{name}与转速的记录时间不重叠，没有共同时段可计算："
+                f"{name} {signal[0]:.3f}–{signal[-1]:.3f} s，转速 {speed[0]:.3f}–{speed[-1]:.3f} s"
+            )))
+        if not common.trimmed:
+            return settle(asked)
+        return settle(_OrderPeriod(common.span, {
+            "companion": "rpm",
+            "start": common.span[0], "end": common.span[1],
+            "signal_start": common.requested[0], "signal_end": common.requested[1],
+            "ranged": span is not None, "notable": common.notable,
+        }))
 
     # Revolution counting and the angle-domain sample count are pure numerics
     # shared with the batch auto-NFFT resolver, so they live in
@@ -257,7 +303,11 @@ class OrderMixin:
     _order_angle_sample_count = staticmethod(order_angle_sample_count)
 
     def _order_native_revs(self, source, speed, span, clock, params):
-        """Resolve a scalar for repeat Inspector reads and cache prediction."""
+        """Resolve a scalar for repeat Inspector reads and cache prediction.
+
+        ``span`` is the ``_order_period`` load range and ``clock`` describes it,
+        so the clock's policy already keys a period shortened by the speed.
+        """
         if clock.fs is None or independent_range_error(self.files[source[0]], source[1], span):
             return None
         if params.get("rpm_mode") == "manual":
@@ -302,19 +352,22 @@ class OrderMixin:
                 return None
             state, idx = self._analysis_range_target("order")
             span = self._normalize_analysis_time_range(state.panes[idx].time_range)
+            rpm_source = ctx.current_rpm()
+            period = self._order_period(source, rpm_source, span)
+            if period.refusal:
+                return None
+            span = period.load_range
             fd = self.files.get(source[0])
             if has_independent_time(fd, source[1]):
                 from ...analysis_signal_prepare import native_channel_clock
                 return self._order_native_revs(
-                    source, ctx.current_rpm(), span, native_channel_clock(fd, source[1], span),
+                    source, rpm_source, span, native_channel_clock(fd, source[1], span),
                     dict(rpm_mode=ctx.rpm_mode(), manual_rpm=ctx.manual_rpm(), rpm_factor=ctx.rpm_factor()),
                 )
             t, sig = self._order_sig_for(source, time_range=span)
             if sig is None or len(sig) < 2:
                 return None
-            rpm = self._order_rpm_for(
-                self.inspector.order_ctx.current_rpm(), len(sig), t_sig=t, time_range=span,
-            )
+            rpm = self._order_rpm_for(rpm_source, len(sig), t_sig=t, time_range=span)
             if rpm is None:
                 return None
             t_arr = np.asarray(t, dtype=float) if t is not None else np.array([])
@@ -481,6 +534,10 @@ class OrderMixin:
     def _order_effective_params_for_source(
         self, p, fid, ch, rpm_source, time_range, *, state=None,
     ):
+        period = self._order_period((fid, ch), rpm_source, time_range, p)
+        if period.refusal:
+            return None
+        time_range = period.load_range
         fd = self.files.get(fid)
         if has_independent_time(fd, ch):
             from ...analysis_signal_prepare import native_channel_clock
@@ -633,6 +690,7 @@ class OrderMixin:
                 ):
                     continue
                 outcome.cached += 1
+                self._note_partial_order_result(outcome, cached)
             else:
                 built = self._build_order_job(
                     pane_idx, fid, ch, rpm_source,
@@ -819,6 +877,12 @@ class OrderMixin:
         self._order_outcome = None
         self.inspector.order_ctx.set_progress("")
 
+    @staticmethod
+    def _note_partial_order_result(outcome, result):
+        note = common_span_warning(getattr(result, 'effective', None), brief=True)
+        if note:
+            outcome.partial.append(note)
+
     def _finish_order_outcome_feedback(self):
         outcome = getattr(self, '_order_outcome', None)
         if outcome is None:
@@ -848,8 +912,10 @@ class OrderMixin:
         if rpm_source and op.get('rpm_mode') != 'manual':
             inputs.append(tuple(rpm_source))
         revisions = tuple((key, self._heatmap_multi.input_revision(key)) for key in inputs)
-        rejections = []
-        t, sig, native_axis = self._order_inputs(fid, ch, time_range, rejections)
+        period = self._order_period((fid, ch), rpm_source, time_range, op)
+        rejections = [period.refusal] if period.refusal else []
+        t, sig, native_axis = (None, None, None) if period.refusal else self._order_inputs(
+            fid, ch, period.load_range, rejections)
         if sig is None:
             outcome = getattr(self, '_order_outcome', None)
             if outcome is not None:
@@ -860,17 +926,17 @@ class OrderMixin:
         if len(sig) < 100:
             outcome = getattr(self, '_order_outcome', None)
             if outcome is not None:
-                outcome.skipped.append("信号过短")
+                outcome.skipped.append(
+                    "信号过短" if period.facts is None else "信号与转速的共同时段过短")
             return None
         rpm = self._order_rpm_for(
-            rpm_source, len(sig), time_range=time_range, t_sig=t, params=op,
-            **({"rejections": rejections} if rpm_source and
-               has_independent_time(self.files.get(rpm_source[0]), rpm_source[1]) else {}))
+            rpm_source, len(sig), time_range=period.load_range, t_sig=t, params=op,
+            rejections=rejections)
         if rpm is None:
             outcome = getattr(self, '_order_outcome', None)
             if outcome is not None:
-                outcome.skipped.extend(rejections or ["缺转速"])
-            elif rejections:
+                outcome.skipped.extend(rejections)
+            else:
                 self.toast(rejections[0], "warning")
             return None
         if warn:
@@ -890,6 +956,8 @@ class OrderMixin:
         if isinstance(time_facts, dict) and time_facts.get("policy") == "native":
             op["prepare_method"] = time_facts.get("method")
             op["prepare_policy"] = time_facts.get("cache_policy") or "native"
+        if period.facts is not None:
+            time_facts = dict(time_facts or {}, common_time_span=period.facts)
         orig_auto = (
             op.get('nfft') is None
             or op.get('nfft_mode') == 'auto'
@@ -1323,10 +1391,9 @@ class OrderMixin:
             self.statusBar.showMessage(
                 f'完成 | {len(result.times)} 时间点 × {len(result.orders)} 阶次'
             )
-            self.toast(
-                f"时间-阶次谱完成 · {len(result.times)} × {len(result.orders)}",
-                "success",
-            )
+            text = f"时间-阶次谱完成 · {len(result.times)} × {len(result.orders)}"
+            note = common_span_warning(getattr(result, "effective", None), brief=True)
+            self.toast(f"{text} · {note}" if note else text, "warning" if note else "success")
 
     def _on_order_job_finished(self, ctx, result):
         if any(self._heatmap_multi.input_revision(key) != revision
@@ -1345,6 +1412,7 @@ class OrderMixin:
         outcome = getattr(self, '_order_outcome', None)
         if outcome is not None:
             outcome.computed += 1
+            self._note_partial_order_result(outcome, result)
         # A7: an inactive View keeps the dispatch pin and skips the live draw.
         # A still-active View whose request changed keeps the cache entry under
         # the old key and does not publish that result as current.
@@ -1494,6 +1562,10 @@ class OrderMixin:
         if facts is None:
             ctx.clear_effective_facts()
             return
+        # Health describes the samples that were used, not the whole request.
+        period = (getattr(facts, 'time_axis', None) or {}).get('common_time_span')
+        if period is not None:
+            time_range = (period['start'], period['end'])
         fd = self.files.get(fid)
         if has_independent_time(fd, ch):
             from ...io.signal_access import SignalAccessError, TimeSpan, read_signal

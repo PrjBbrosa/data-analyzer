@@ -85,3 +85,16 @@ def test_skipped_and_failed_with_rendered_includes_all_parts():
     assert "1 图已出" in message
     assert "1 图跳过（1 个信号过短）" in message
     assert "1 个出错" in message
+
+
+def test_partial_results_turn_the_one_summary_into_a_warning():
+    assert summarize_compute(
+        ComputeOutcome(computed=2, partial=["只算了 1–2 s"]), section_label="FFT"
+    ) == ("warning", "FFT完成 · 2 图 · 只算了 1–2 s")
+    assert summarize_compute(ComputeOutcome(cached=1, partial=["a"])) == (
+        "warning", "已用缓存结果（参数未变）· 1 图 · a",
+    )
+    level, message = summarize_compute(
+        ComputeOutcome(computed=2, skipped=["信号过短"], partial=["a", "b"]))
+    assert level == "warning"
+    assert message.count("共同时段") == 1 and "2 图只计算了共同时段" in message

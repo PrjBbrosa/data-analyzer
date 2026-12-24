@@ -10,6 +10,8 @@ class ComputeOutcome:
     cached: int = 0
     failed: int = 0
     skipped: list[str] = field(default_factory=list)
+    # Rendered results that cover clearly less than the request, one text each.
+    partial: list[str] = field(default_factory=list)
     # A multichannel run announces its own per-target summary (run ledger);
     # the section's aggregate toast would repeat it with the wrong unit.
     summary_owner: str | None = None
@@ -45,15 +47,28 @@ def summarize_compute(
 
     if failed == 0 and not skipped:
         if outcome.computed == 0:
-            return ("info", f"已用缓存结果（参数未变）· {outcome.cached} 图")
-        return ("success", f"{section_label}完成 · {rendered} 图")
+            level, message = "info", f"已用缓存结果（参数未变）· {outcome.cached} 图"
+        else:
+            level, message = "success", f"{section_label}完成 · {rendered} 图"
+        if outcome.partial:
+            return ("warning", f"{message} · {partial_text(outcome.partial)}")
+        return (level, message)
 
     parts = [f"{rendered} 图已出"]
     if skipped:
         parts.append(_skip_text(skipped, none_rendered=False))
     if failed:
         parts.append(f"{failed} 个出错")
+    if outcome.partial:
+        parts.append(partial_text(outcome.partial))
     return ("warning", " · ".join(parts))
+
+
+def partial_text(notes: list[str]) -> str:
+    """One line for a whole run, however many results are partial."""
+    if len(notes) == 1:
+        return notes[0]
+    return f"{len(notes)} 图只计算了共同时段，时段见各图的有效事实"
 
 
 def _skip_text(skipped: list[str], *, none_rendered: bool) -> str:

@@ -3368,6 +3368,7 @@ class AnalysisMixin:
             pending = self._heatmap_multi.selection.get(section, state, idx)
             if pending and pending.keys:
                 pending.span, pending.valid = parse_span(span)
+                pending.seeded = False
                 return pending.intent()
         pane = state.panes[idx]
         view_id = state.view_id
@@ -3550,6 +3551,17 @@ class AnalysisMixin:
                 bounds_status=bounds.status,
                 bounds_errors=bounds.errors,
             )
+            if not coverage.ok:
+                # The box shows the envelope of sources that start and stop at
+                # their own samples. The value we fill in must be one that all
+                # of them recorded; the user has not chosen anything yet.
+                shared = covered_range_adjustment(bounds, parsed)
+                if shared is not None:
+                    parsed = shared
+                    coverage = validate_requested_span(
+                        bounds.per_source, parsed,
+                        bounds_status=bounds.status, bounds_errors=bounds.errors,
+                    )
             signature = self._analysis_source_signature_for_pane(
                 section, pane, state
             )

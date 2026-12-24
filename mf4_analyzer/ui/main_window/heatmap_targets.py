@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, Mapping, Sequence
 
 from ...io.native_signal_store import NativeContractError, SourceClosedError
+from ...io.signal_access import has_independent_time
 from ..analysis_view_state import (
     AnalysisViewState,
     PaneState,
@@ -88,6 +89,24 @@ def independent_extent(fd, channel):
     """Only a single monotonic clock has an unambiguous preview span."""
     clock, segments, _sampling = _independent_clock(fd, channel)
     return _segment_extent(clock, segments[0]) if len(segments) == 1 else None
+
+
+def continuous_clock(fd, channel, span=None):
+    """Recorded stamps of the only stretch ``span`` reaches, or ``None``.
+
+    Stamps are borrowed whole, not cropped to ``span``. Several stretches have
+    no single time order, so the caller keeps its own refusal for them.
+    """
+    if not has_independent_time(fd, channel):
+        return getattr(fd, "time_array", None)
+    clock, segments, _sampling = _independent_clock(fd, channel)
+    if span is not None:
+        extents = ((segment, _segment_extent(clock, segment)) for segment in segments)
+        segments = [segment for segment, extent in extents
+                    if extent is not None and extent[0] <= span[1] and extent[1] >= span[0]]
+    if len(segments) != 1:
+        return None
+    return clock[segments[0].start:segments[0].stop]
 
 
 def independent_range_error(fd, channel, span):
@@ -606,6 +625,7 @@ __all__ = [
     "HEATMAP_SECTIONS", "FS_KNOWN", "FS_DEFERRED", "FS_UNKNOWN",
     "HeatmapSourceInfo", "HeatmapTemplate", "NewTargetRow", "NewTargetPlan",
     "heatmap_source_revision", "independent_sampling_hz", "independent_extent", "independent_range_error",
+    "continuous_clock",
     "ExistingTargetRow", "capacity_error", "format_range", "range_blocker",
     "unique_target_names", "plan_new_heatmap_views", "plan_existing_heatmap_views",
 ]

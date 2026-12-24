@@ -546,23 +546,29 @@ def test_order_manual_rpm_targets_need_no_channel(win, qtbot):
         assert peak == pytest.approx(case.expected_orders[name], abs=1e-9)
 
 
-def test_order_short_speed_fails_only_the_uncovered_target(win, qtbot):
+def test_order_short_speed_fails_only_the_target_outside_it(win, qtbot):
     case = fx.constant_speed_order_case(rpm_short_by_s=fx.RPM_SHORT_BY_S)
     vib = case.signals["vib_60hz"]
-    keep = int(round(10.0 * vib.fs))
-    short = replace(vib, name="vib_short", time=vib.time[:keep].copy(),
-                    values=vib.values[:keep].copy())
-    _manager, _state, owner = _register_order(win, case, extra={"short": short})
+    speed_end = float(case.rpm.time[-1])
+
+    def cut(name, keep):
+        return replace(vib, name=name, time=vib.time[keep].copy(), values=vib.values[keep].copy())
+
+    short, late = cut("vib_short", vib.time < 10.0), cut("vib_late", vib.time > speed_end)
+    _manager, _state, owner = _register_order(win, case, extra={"short": short, "late": late})
     controller = win._heatmap_multi
-    targets = [(owner["vib_60hz"], "vib_60hz"), ("short", "vib_short")]
+    targets = [(owner["vib_60hz"], "vib_60hz"), ("short", "vib_short"), ("late", "vib_late")]
     result = controller.submit_new("order", controller.plan_new("order", targets, None))
     assert result.accepted, result.message
     run = _wait_run(qtbot, win, "order")
-    long_id, short_id = result.created
-    assert run.outcome(long_id) == SKIPPED and run.reason(long_id)
-    assert run.outcome(short_id) == COMPUTED
+    long_id, short_id, late_id = result.created
+    # The speed ends one second early: the covered part is computed and named.
+    assert run.outcome(long_id) == COMPUTED
+    assert f"0.000–{speed_end:.3f} s" in run.reason(long_id)
+    assert run.outcome(short_id) == COMPUTED and not run.reason(short_id)
+    assert run.outcome(late_id) == SKIPPED and "没有共同时段可计算" in run.reason(late_id)
     # The failed target keeps its page and has no applied result.
-    assert win._analysis_state_by_id("order", long_id).panes[0].result_binding is None
+    assert win._analysis_state_by_id("order", late_id).panes[0].result_binding is None
 
 
 def test_a4_recompute_existing_uses_each_views_own_intent(win, qtbot, monkeypatch):

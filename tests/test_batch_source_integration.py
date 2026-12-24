@@ -1477,6 +1477,329 @@ def test_batch_order_trims_a_shifted_native_speed(tmp_path, order_input):
     np.testing.assert_allclose(order_input["rpm"], 1000.0 + 200.0 * (axis - 0.5))
 
 
+def _clocked_source(path, channels):
+    """A native source; ``channels`` maps a name to ``(time, values, unit)``."""
+    from mf4_analyzer.io.native_signal_store import AxisSpec, ChannelSpec, NativeSignalStore
+
+    store = NativeSignalStore.build(
+        "f",
+        [AxisSpec(name, f"clk-{name}", "time", "s", time)
+         for name, (time, _values, _unit) in channels.items()],
+        [ChannelSpec(index, 1, name, name, values, unit=unit)
+         for index, (name, (_time, values, unit)) in enumerate(channels.items())],
+    )
+    return FileData.from_native_store(path, store)
+
+
+def _sweep_speed(time):
+    return 600.0 + 40.0 * time
+
+
+def _sweep_torque(time, order=2.0):
+    """A pure ``order`` component of ``_sweep_speed``, in closed form."""
+    return np.sin(2 * np.pi * order * (600.0 * time + 20.0 * time ** 2) / 60.0)
+
+
+def _torque_clock(*, uneven=False):
+    """500 Hz from 0.004 s to 30 s; ``uneven`` slows the last 10 s to 400 Hz."""
+    if not uneven:
+        return np.arange(2, 15_001) / 500.0
+    return np.r_[np.arange(2, 10_001) / 500.0, 20.0 + np.arange(1, 4001) / 400.0]
+
+
+#: About 10 Hz: 22 ms later than the torque clock and 74 ms shorter at the end.
+_SLOW_CLOCK = 0.026 + np.arange(300) / 10.0
+
+
+def _order_source(path, torque_time, speed_time):
+    return _clocked_source(path, {
+        "torque": (torque_time, _sweep_torque(torque_time), "Nm"),
+        "rpm": (speed_time, _sweep_speed(speed_time), "rpm"),
+    })
+
+
+def _peak_order(item):
+    frame = pd.read_csv(item.data_path)
+    order = next(name for name in frame.columns if name.startswith("order"))
+    return frame.groupby(order)["amplitude"].mean().idxmax()
+
+
+@pytest.mark.parametrize("pinned", [True, False])
+@pytest.mark.parametrize("jitter", [False, True])
+def test_batch_order_uses_the_period_a_slow_speed_channel_recorded(
+    tmp_path, order_input, pinned, jitter,
+):
+    torque_time = _torque_clock()
+    if jitter:  # The rate is then a mean over the samples that remain.
+        torque_time = torque_time + np.random.default_rng(3).uniform(-4e-4, 4e-4, torque_time.size)
+    kept = torque_time[(torque_time >= _SLOW_CLOCK[0]) & (torque_time <= _SLOW_CLOCK[-1])]
+    assert 0 < torque_time.size - kept.size < 60
+    item = _run_order(
+        tmp_path, _order_source(tmp_path / "a.mf4", torque_time, _SLOW_CLOCK),
+        "torque", "rpm", pinned=pinned,
+    )
+    assert item.status == "done", item.message
+    np.testing.assert_array_equal(order_input["time"], kept)
+    np.testing.assert_array_equal(order_input["sig"], _sweep_torque(kept))
+    np.testing.assert_allclose(order_input["rpm"], _sweep_speed(kept), rtol=1e-12)
+    assert _peak_order(item) == pytest.approx(2.0, abs=0.051)
+    # Sampling phase explains the loss: recorded as a fact, not a warning.
+    assert not [text for text in item.warnings if "时段" in text]
+    assert item.effective_params["common_time_span"] == {
+        "companion": "rpm", "start": kept[0], "end": kept[-1],
+        "signal_start": torque_time[0], "signal_end": torque_time[-1],
+    }
+
+    # The same recording cut to that period by hand gives the same table.
+    manual = _run_order(
+        tmp_path / "manual", _order_source(tmp_path / "b.mf4", kept, _SLOW_CLOCK),
+        "torque", "rpm", pinned=pinned,
+    )
+    assert manual.status == "done", manual.message
+    assert "common_time_span" not in manual.effective_params
+    assert item.effective_params["fs"] == manual.effective_params["fs"]
+    assert ("time_axis" in item.effective_params) is jitter
+    assert item.effective_params["nfft_effective"] == manual.effective_params["nfft_effective"]
+    assert Path(item.data_path).read_bytes() == Path(manual.data_path).read_bytes()
+
+
+@pytest.mark.parametrize("native_target", [True, False])
+def test_batch_order_uses_the_common_period_of_two_sources(tmp_path, order_input, native_target):
+    time = _torque_clock()
+    if native_target:
+        target = _clocked_source(tmp_path / "t.mf4", {"torque": (time, _sweep_torque(time), "Nm")})
+    else:
+        target = _file_data(tmp_path / "t.csv", ("torque",), time=time)
+        target.data["torque"] = _sweep_torque(time)
+    speed = _clocked_source(
+        tmp_path / "s.mf4", {"rpm": (_SLOW_CLOCK, _sweep_speed(_SLOW_CLOCK), "rpm")})
+    preset = AnalysisPreset.from_current_single(
+        name="order", method="order_time", signal=("target", "torque"),
+        rpm_signal=("speed", "rpm"), rpm_channel="rpm",
+        params={"nfft": 1024, "samples_per_rev": 64, "max_order": 6.0,
+                "order_res": 0.1, "time_res": 0.2},
+        outputs=BatchOutput(export_data=True, export_image=False),
+    )
+    (item,) = BatchRunner({"target": target, "speed": speed}).run(preset, tmp_path / "out").items
+
+    assert item.status == "done", item.message
+    kept = time[(time >= _SLOW_CLOCK[0]) & (time <= _SLOW_CLOCK[-1])]
+    np.testing.assert_array_equal(order_input["time"], kept)
+    np.testing.assert_allclose(order_input["rpm"], _sweep_speed(kept), rtol=1e-12)
+    assert _peak_order(item) == pytest.approx(2.0, abs=0.051)
+    assert not [text for text in item.warnings if "时段" in text]
+
+
+def test_batch_order_warns_when_the_speed_misses_a_large_part(tmp_path, order_input):
+    speed_time = 8.026 + np.arange(150) / 10.0
+    item = _run_order(
+        tmp_path, _order_source(tmp_path / "a.mf4", _torque_clock(), speed_time), "torque", "rpm",
+    )
+    assert item.status == "done", item.message
+    assert order_input["time"][[0, -1]] == pytest.approx([8.026, 22.926])
+    (warning,) = [text for text in item.warnings if "时段" in text]
+    assert "8.026–22.926 s" in warning and "0.004–30.000 s" in warning
+    assert "平移" not in warning
+    assert _peak_order(item) == pytest.approx(2.0, abs=0.051)
+
+
+def test_batch_order_without_a_common_period_names_both_recordings(tmp_path):
+    item = _run_order(
+        tmp_path, _order_source(tmp_path / "a.mf4", _torque_clock(), 100.0 + _SLOW_CLOCK),
+        "torque", "rpm",
+    )
+    assert item.status == "failed"
+    assert "不重叠" in item.message and "平移" not in item.message
+    assert "0.004–30.000 s" in item.message and "100.026–129.926 s" in item.message
+    assert not item.data_path
+
+
+@pytest.mark.parametrize("case, reason", [
+    ("reversed", "严格递增"),
+    ("invalid_speed", "非有限值"),
+    ("unit", "转速单位未验证"),
+    ("gap", "断档"),
+])
+def test_batch_order_common_period_keeps_the_other_refusals(tmp_path, case, reason):
+    torque_time, speed_time = _torque_clock(), _SLOW_CLOCK.copy()
+    speed, unit = _sweep_speed(speed_time), "rpm"
+    if case == "reversed":
+        speed_time[100] = speed_time[98]
+    elif case == "invalid_speed":
+        speed[100] = np.nan
+    elif case == "unit":
+        unit = "Nm"
+    else:
+        torque_time = np.r_[torque_time[:5000], torque_time[7000:]]
+    source = _clocked_source(tmp_path / "a.mf4", {
+        "torque": (torque_time, _sweep_torque(torque_time), "Nm"),
+        "rpm": (speed_time, speed, unit),
+    })
+    item = _run_order(tmp_path, source, "torque", "rpm")
+    assert item.status == "failed"
+    assert reason in item.message
+    assert "重叠" not in item.message
+
+
+@pytest.mark.parametrize("noise", [0.0, 5e-10])
+def test_batch_order_keeps_every_sample_of_one_shared_clock(tmp_path, order_input, noise):
+    """Clocks equal within the alignment tolerance lose no end sample."""
+    time = np.arange(20_000) / 1000.0
+    target = _file_data(tmp_path / "t.csv", ("torque",), time=time)
+    speed = _file_data(tmp_path / "s.csv", ("rpm",), time=time + noise)
+    speed.data["rpm"] = _sweep_speed(time)
+    preset = AnalysisPreset.from_current_single(
+        name="order", method="order_time", signal=("t", "torque"),
+        rpm_signal=("s", "rpm"), rpm_channel="rpm",
+        params={"nfft": 1024, "samples_per_rev": 64, "max_order": 6.0,
+                "order_res": 0.1, "time_res": 0.2},
+        outputs=BatchOutput(export_data=True, export_image=False),
+    )
+    (item,) = BatchRunner({"t": target, "s": speed}).run(preset, tmp_path / "out").items
+    assert item.status == "done", item.message
+    np.testing.assert_array_equal(order_input["time"], time)
+    np.testing.assert_array_equal(order_input["sig"], target.data["torque"])
+    np.testing.assert_array_equal(order_input["rpm"], speed.data["rpm"])
+    assert "common_time_span" not in item.effective_params
+
+
+def _run_custom_x(tmp_path, source, monkeypatch, *, group_by="none", x="angle", **params):
+    """Run one custom-X export and return the item with its plotted series."""
+    series = []
+    build = BatchRunner._build_time_series
+
+    def capture(self, **kwargs):
+        result = build(self, **kwargs)
+        series.extend(result)
+        return result
+
+    monkeypatch.setattr(BatchRunner, "_build_time_series", capture)
+    preset = AnalysisPreset.from_current_single(
+        name="custom x", method="time", signal=("f", "torque"),
+        params={"x_source": "channel", "x_channel": x, "render_group_by": group_by, **params},
+        outputs=BatchOutput(export_data=True, export_image=True),
+    )
+    (item,) = BatchRunner({"f": source}).run(preset, tmp_path / "out").items
+    return item, series
+
+
+def _angle_source(path, torque_time, angle_time):
+    return _clocked_source(path, {
+        "torque": (torque_time, _sweep_torque(torque_time), "Nm"),
+        "angle": (angle_time, 5.0 * angle_time - 30.0, "deg"),
+    })
+
+
+@pytest.mark.parametrize("group_by", ["none", "channel"])
+def test_batch_custom_x_uses_the_common_period(tmp_path, monkeypatch, group_by):
+    time = _torque_clock()
+    kept = time[(time >= _SLOW_CLOCK[0]) & (time <= _SLOW_CLOCK[-1])]
+    item, (series,) = _run_custom_x(
+        tmp_path, _angle_source(tmp_path / "x.mf4", time, _SLOW_CLOCK), monkeypatch,
+        group_by=group_by,
+    )
+    assert item.status == "done", item.message
+    np.testing.assert_allclose(series.x, 5.0 * kept - 30.0, atol=1e-9)
+    np.testing.assert_array_equal(series.y, _sweep_torque(kept))
+    frame = pd.read_csv(item.data_path)
+    np.testing.assert_allclose(frame["time_s"], kept, atol=1e-12)
+    assert item.effective_params["preprocess"]["output_samples"] == kept.size
+    assert item.effective_params["common_time_span"]["companion"] == "x"
+    assert not [text for text in item.warnings if "时段" in text]
+
+
+@pytest.mark.parametrize("group_by", ["none", "channel"])
+def test_batch_custom_x_warns_when_a_large_part_is_missing(tmp_path, monkeypatch, group_by):
+    source = _angle_source(
+        tmp_path / "x.mf4", _torque_clock(), 8.026 + np.arange(150) / 10.0)
+    item, (series,) = _run_custom_x(tmp_path, source, monkeypatch, group_by=group_by)
+    assert item.status == "done", item.message
+    assert len(series.x) == len(series.y) == len(pd.read_csv(item.data_path))
+    (warning,) = [text for text in item.warnings if "时段" in text]
+    assert "自定义横坐标" in warning
+    assert "8.026–22.926 s" in warning and "0.004–30.000 s" in warning
+
+
+@pytest.mark.parametrize("time_range, start, stop, warns", [
+    # X samples bracket both edges, so the whole range is computed.
+    ((10.0, 12.0), 10.0, 12.0, False),
+    # Shorter than one X interval: still between two recorded samples.
+    ((10.04, 10.1), 10.04, 10.1, False),
+    ((0.0, 12.0), 0.026, 12.0, False),
+    ((20.0, 40.0), 20.0, 22.926, True),
+])
+def test_batch_custom_x_counts_a_loss_only_inside_the_selected_range(
+    tmp_path, monkeypatch, time_range, start, stop, warns,
+):
+    clock = 0.026 + np.arange(300 if stop != 22.926 else 230) / 10.0
+    item, (series,) = _run_custom_x(
+        tmp_path, _angle_source(tmp_path / "x.mf4", _torque_clock(), clock), monkeypatch,
+        time_range=time_range,
+    )
+    assert item.status == "done", item.message
+    used = pd.read_csv(item.data_path)["time_s"].to_numpy()
+    assert used[[0, -1]] == pytest.approx([start, stop], abs=1e-9)
+    np.testing.assert_allclose(series.x, 5.0 * used - 30.0, atol=1e-9)
+    warnings = [text for text in item.warnings if "时段" in text]
+    assert len(warnings) == int(warns)
+    if warns:
+        assert "所选范围" in warnings[0] and "20.000–30.000 s" in warnings[0]
+
+
+@pytest.mark.parametrize("time_range", [(1.0, 3.0), (27.0, 29.0)])
+def test_batch_custom_x_reports_a_range_the_companion_never_recorded(
+    tmp_path, monkeypatch, time_range,
+):
+    source = _angle_source(
+        tmp_path / "x.mf4", _torque_clock(), 8.026 + np.arange(150) / 10.0)
+    item, _series = _run_custom_x(tmp_path, source, monkeypatch, time_range=time_range)
+    assert item.status == "failed"
+    assert "不重叠" in item.message and "8.026–22.926 s" in item.message
+    assert f"{time_range[0]:.3f}–{time_range[1]:.3f} s" in item.message
+
+
+def test_batch_custom_x_filters_at_the_rate_of_the_common_period(tmp_path, monkeypatch):
+    # The 400 Hz tail starts at 20 s and the X channel stops before it.
+    params = {"filter": {"enabled": True, "spec": {"kind": "low", "order": 4, "cutoff": 30}}}
+    time, clock = _torque_clock(uneven=True), 0.026 + np.arange(199) / 10.0
+    kept = time[(time >= clock[0]) & (time <= clock[-1])]
+    item, series = _run_custom_x(
+        tmp_path, _angle_source(tmp_path / "x.mf4", time, clock), monkeypatch, **params)
+    manual, expected = _run_custom_x(
+        tmp_path / "manual", _angle_source(tmp_path / "y.mf4", kept, clock), monkeypatch, **params)
+    assert item.status == manual.status == "done", (item.message, manual.message)
+    assert item.effective_params["fs"] == manual.effective_params["fs"] == pytest.approx(500)
+    assert len(expected) == 2
+    for left, right in zip(series[:2], expected, strict=True):
+        np.testing.assert_array_equal(left.x, right.x)
+        np.testing.assert_array_equal(left.y, right.y)
+
+
+def test_batch_custom_x_uses_the_overlap_of_a_shifted_table_channel(tmp_path, monkeypatch):
+    source = _shifted_sweep(tmp_path, 0.5, samples=4000)
+    item, (series,) = _run_custom_x(tmp_path, source, monkeypatch, x="rpm_s")
+    assert item.status == "done", item.message
+    used = pd.read_csv(item.data_path)["time_s"].to_numpy()
+    assert used[[0, -1]] == pytest.approx([0.5, 3.999])
+    np.testing.assert_allclose(series.x, 1000.0 + 200.0 * (used - 0.5))
+    np.testing.assert_array_equal(series.y, source.data["torque"].to_numpy()[500:])
+    (warning,) = [text for text in item.warnings if "重叠" in text]
+    assert "时间平移后" in warning and "0.500–3.999 s" in warning
+
+
+@pytest.mark.parametrize("time_range", [None, (1.0, 2.0)])
+def test_batch_custom_x_leaves_a_shared_table_clock_alone(tmp_path, monkeypatch, time_range):
+    source = _shifted_sweep(tmp_path, 0.5, samples=4000)
+    params = {} if time_range is None else {"time_range": time_range}
+    item, (series,) = _run_custom_x(tmp_path, source, monkeypatch, x="rpm", **params)
+    assert item.status == "done", item.message
+    kept = slice(None) if time_range is None else slice(1000, 2001)
+    np.testing.assert_array_equal(series.x, source.data["rpm"].to_numpy()[kept])
+    np.testing.assert_array_equal(series.y, source.data["torque"].to_numpy()[kept])
+    assert item.effective_params["preprocess"]["input_samples"] == 4000
+    assert "common_time_span" not in item.effective_params
+
+
 _FRF_PARAMS = {"estimator": "h1", "t_win_s": 0.5, "overlap": 0.5,
                "nfft_mode": "auto", "window": "hanning", "detrend": "constant"}
 

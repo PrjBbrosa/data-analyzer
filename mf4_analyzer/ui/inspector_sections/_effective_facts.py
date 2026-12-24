@@ -114,6 +114,32 @@ def shortened_nfft_warning(facts) -> str | None:
     )
 
 
+def _common_span_texts(facts):
+    """``(computed, whole)`` when the run used only part of the signal."""
+    period = _fact(_fact(facts, "time_axis"), "common_time_span")
+    if not isinstance(period, Mapping):
+        return None
+    whole = "所选信号" if period["ranged"] else "信号全长"
+    return (
+        f"{period['start']:.3f}–{period['end']:.3f} s",
+        f"{whole} {period['signal_start']:.3f}–{period['signal_end']:.3f} s",
+    )
+
+
+def common_span_warning(facts, *, brief=False) -> str | None:
+    """Warning when the companion channel cost more than sampling phase.
+
+    ``brief`` is for the floating message, which must not reach over the
+    compute button in a narrow window. The card keeps the whole sentence.
+    """
+    texts = _common_span_texts(facts)
+    if texts is None or not _fact(facts, "time_axis")["common_time_span"]["notable"]:
+        return None
+    if brief:
+        return f"转速较短，只按共同时段 {texts[0]} 计算"
+    return f"转速只记录了信号的一部分时间，已按共同时段 {texts[0]} 计算（{texts[1]}）"
+
+
 def format_effective_facts(facts) -> list[str]:
     """Render resident "有效事实" rows for one completed analysis run.
 
@@ -221,6 +247,10 @@ def format_effective_facts(facts) -> list[str]:
     end = _fact_number(facts, "time_end", "g")
     if start is not None and end is not None:
         rows.append(("有效时间范围", f"{start} – {end} s"))
+
+    period = _common_span_texts(facts)
+    if period is not None:
+        rows.append(("实际时段", f"{period[0]}（{period[1]}）"))
 
     if isinstance(time_axis, Mapping):
         gap_count = _fact_number(time_axis, "gap_count", "g")
@@ -522,9 +552,9 @@ def attach_effective_facts_card(
         host._effective_facts_rows = format_effective_facts(facts)
         host._effective_attention = attention_facts(facts)
         merged = list(normalize_effective_warnings(warnings))
-        extra = shortened_nfft_warning(facts)
-        if extra and extra not in merged:
-            merged.append(extra)
+        for extra in (shortened_nfft_warning(facts), common_span_warning(facts)):
+            if extra and extra not in merged:
+                merged.append(extra)
         for line in auto_nfft_status_warnings(facts):
             if line not in merged:
                 merged.append(line)
