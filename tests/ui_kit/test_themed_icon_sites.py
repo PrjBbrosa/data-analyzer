@@ -123,13 +123,44 @@ assert again == before, (before, again)
 """
 
 
-def test_themed_icons_repaint_in_the_new_theme(tmp_path):
+def _run_probe(source, tmp_path):
     import os
     import subprocess
     import sys
 
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", TRACELAB_THEME="precision_light",
                PYTHONPATH=str(PACKAGE.parent))
-    result = subprocess.run([sys.executable, "-c", _PROBE], env=env, cwd=tmp_path,
+    result = subprocess.run([sys.executable, "-c", source], env=env, cwd=tmp_path,
                             capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_themed_icons_repaint_in_the_new_theme(tmp_path):
+    _run_probe(_PROBE, tmp_path)
+
+
+_DISABLED_PROBE = """
+from PyQt5.QtCore import QSize
+from PyQt5.QtGui import QColor, QIcon, QPalette
+from PyQt5.QtWidgets import QApplication
+app = QApplication([])
+app.setStyle("Fusion")
+from mf4_analyzer.ui_kit import load_stylesheet
+from mf4_analyzer.ui_kit.themed_icon import themed_qta
+from mf4_analyzer.ui_kit.themes import active
+load_stylesheet(app)
+# What macOS still reports while a Graphite window turns light.
+palette = QPalette(app.palette())
+palette.setColor(QPalette.Disabled, QPalette.Text, QColor(255, 255, 255, 63))
+app.setPalette(palette)
+icon = themed_qta("mdi.tune-vertical", lambda: active.WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON"])
+image = icon.pixmap(QSize(32, 32), QIcon.Disabled).toImage()
+inks = [image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height())]
+ink = max(inks, key=lambda color: color.alpha())
+expected = QColor(active.SURFACE_COLORS["SURFACE_DISABLED_TEXT"])
+assert ink.getRgb() == expected.getRgb(), (ink.name(QColor.HexArgb), expected.name())
+"""
+
+
+def test_disabled_glyph_ignores_a_stale_dark_palette(tmp_path):
+    _run_probe(_DISABLED_PROBE, tmp_path)

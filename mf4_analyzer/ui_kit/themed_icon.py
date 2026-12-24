@@ -83,3 +83,20 @@ def _render_qta(name, color, options):
 def themed_qta(name: str, color: Callable[[], object], **options) -> QIcon:
     """qtawesome glyph whose ``color`` getter is read at paint time."""
     return themed_icon(partial(_render_qta, name, color, options))
+
+
+def _disabled_ink():
+    return active.SURFACE_COLORS["SURFACE_DISABLED_TEXT"]
+
+
+def install_icon_defaults() -> None:
+    """Take the disabled glyph color from the theme instead of the live palette.
+
+    qtawesome otherwise reads ``QPalette.Disabled`` when it first builds a
+    glyph and caches the result until exit. Precision Light installs no
+    palette of its own, so during a switch away from Graphite macOS still
+    reports the dark system palette and every disabled glyph turned white.
+    """
+    import qtawesome as qta
+
+    qta.set_defaults(color_disabled=_disabled_ink)

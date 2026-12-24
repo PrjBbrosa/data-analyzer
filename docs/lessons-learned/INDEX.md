@@ -367,6 +367,7 @@ lesson by default.
 | [Qt 字形探针用局部底色或同布局差分](qt-glyph-probes-compare-local-background.md) | 修改 Qt 截图中对文字范围、下拉箭头或步进器字形的自动判定。 | See lesson |
 | [Refresh Widget-Owned Caches When The Theme Changes](theme-repaint-widget-caches.md) | A theme change affects a custom painter, a palette, or a pre-rendered image. | See lesson |
 | [跟主题的图标必须惰性取色](theme-icons-follow-the-switch.md) | 新增或修改用主题色上色的 `qta.icon` / `Icons.x(color)` / 缓存 QIcon。 | `pytest tests/ui_kit/test_themed_icon_sites.py -q` |
+| [禁用图标的颜色取自主题，不取自当前 QPalette](disabled-icon-color-from-theme-not-palette.md) | 禁用按钮看起来是空的，或者在切换主题的过程中生成图标、读取 `QApplication.palette()`。 | `pytest tests/ui_kit/test_themed_icon_sites.py -q` |
 | [标题栏和窗口边框归操作系统](theme-native-frame-is-os-owned.md) | 深色主题下标题栏/对话框外框不变暗；新增顶层窗口类型；Windows/macOS 外观验收。 | `pytest tests/ui_kit/test_native_window.py -q`；真机 `scripts/probe_native_frame.py` |
 | [整窗 repolish 期间持有控件包装](qt-hold-wrappers-across-bulk-repolish.md) | 对整个应用 `setStyleSheet`/`setPalette`/`setStyle`，或主题切换、全局样式变更慢。 | `rg -n 'widgets = app.allWidgets\(\)' mf4_analyzer/ui_kit/theme_runtime.py`；Cocoa A/B 计时 |
 | [CAN Probe and Decode Bind the DBC Bytes](can-dbc-probe-decode-content-binding.md) | Changing DBC content checks across probes, decodes, shared log selection or project restore. | See lesson |

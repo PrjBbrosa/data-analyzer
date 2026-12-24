@@ -12,6 +12,7 @@ from .layout_diagnostics import record_qss_identity
 from .message_box_buttons import install_message_box_button_roles
 from .native_window import install_native_frame
 from .qss_source import QssSourceError, locate_qss_token, merge_qss_values, read_qss_template
+from .themed_icon import install_icon_defaults
 from .themes.active import app_palette, theme_id
 from .ultraview_style import ULTRAVIEW_QSS_TOKENS
 
@@ -43,6 +44,7 @@ def load_stylesheet(app):
         # Precision Light installs no palette; a later switch back to it
         # restores this Fusion palette instead of keeping Graphite's.
         app._tracelab_fusion_palette = QPalette(app.palette())
+    install_icon_defaults()
     apply_stylesheet(app, prepared)
     # The QSS above rounds the inner QComboBox list, but the popup's
     # top-level window stays a square, natively shadowed rectangle that
