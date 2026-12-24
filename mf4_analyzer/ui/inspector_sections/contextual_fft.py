@@ -35,6 +35,7 @@ from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from ._sampling_rate import SamplingRateField
 from .._axis_defaults import y_range_for
 from ._helpers import (
+    _AMPLITUDE_DECIMALS,
     CUSTOM_PRESET_SLOTS,
     _LONG_FIELD_MAX_WIDTH,
     _PRESET_KEY_TO_SLOT,
@@ -318,6 +319,7 @@ class FFTContextual(AxisCardMixin, QWidget):
             x_default_min=0.0, x_default_max=0.0,
             y_label="幅值 (Y):", y_unit='',
             y_default_min=0.0, y_default_max=0.0,
+            y_decimals=_AMPLITUDE_DECIMALS,
             x_default_auto=True,
             y_default_auto=True,
             x_auto_summary="自适应频率",

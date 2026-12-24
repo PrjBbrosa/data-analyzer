@@ -25,6 +25,7 @@ from ....batch import BatchOutput
 from ....batch_render_style import RenderStyle, render_style_from_params
 from .... import db_reference
 from ...inspector_sections._helpers import (
+    _AMPLITUDE_DECIMALS,
     _make_axis_settings_group,
     apply_db_reference_partial,
     apply_db_reference_preset,
@@ -446,6 +447,7 @@ QPushButton#batchOutputSettingsButton:checked {
             x_default_min=0.0, x_default_max=0.0,
             y_label="范围 (Y):", y_unit="",
             y_default_min=0.0, y_default_max=0.0,
+            y_decimals=_AMPLITUDE_DECIMALS,
             z_default_floor=_GENERIC_DB_Z_RANGE[0],
             z_default_ceiling=_GENERIC_DB_Z_RANGE[1],
             z_default_auto=True,

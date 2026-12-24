@@ -1,5 +1,6 @@
 """Heatmap inspector projections are silent and preserve unedited precision."""
 import pytest
+from PyQt5.QtCore import Qt
 
 from mf4_analyzer.ui.inspector_sections.contextual_fft_time import FFTTimeContextual
 from mf4_analyzer.ui.inspector_sections.contextual_order import OrderContextual
@@ -26,6 +27,23 @@ def test_projection_is_silent_and_single_boundary_edit_keeps_exact_peer(controls
         'z_auto': False, 'z_floor': -700.25, 'z_ceiling': hi,
     }
     assert controls.consume_color_policy_edit() is None
+
+
+def test_linear_milli_window_is_typeable_and_dragged_levels_stay_short(controls, qtbot):
+    controls.chk_z_auto.setChecked(False)
+    controls.spin_z_ceiling.selectAll()
+    qtbot.keyClicks(controls.spin_z_ceiling, "0.005")
+    qtbot.keyClick(controls.spin_z_ceiling, Qt.Key_Return)
+    params = controls.current_params()
+    assert params['z_ceiling'] == 0.005
+    controls.apply_params(params)
+    assert controls.current_params()['z_ceiling'] == 0.005
+
+    controls.project_color_levels(False, 0.0, 0.0051234567)
+    assert controls.spin_z_ceiling.text() == "0.005123"
+    controls.project_color_levels(False, -65.123456, -1.234567)
+    assert controls.spin_z_floor.text() == "-65.12"
+    assert controls.current_params()['z_floor'] == -65.123456
 
 
 def test_automatic_to_manual_uses_exact_projected_window(controls):

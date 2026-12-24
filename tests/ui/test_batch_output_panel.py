@@ -381,6 +381,22 @@ def test_batch_output_panel_manual_y_range_accepts_negative_values(qtbot):
     assert panel.axis_params()["y_min"] == -120.0
 
 
+def test_batch_output_panel_amplitude_ranges_keep_milli_values(qtbot):
+    panel = _make_panel(qtbot)
+    for spin in (panel.spin_y_max, panel.spin_z_ceiling):
+        spin.setEnabled(True)
+        spin.selectAll()
+        qtbot.keyClicks(spin, "0.005")
+        qtbot.keyClick(spin, Qt.Key_Return)
+        assert spin.text() == "0.005"
+    params = panel.axis_params()
+    assert params["y_max"] == params["z_ceiling"] == 0.005
+    restored = _make_panel(qtbot)
+    restored.apply_axis_params(params)
+    assert restored.axis_params()["y_max"] == 0.005
+    assert restored.axis_params()["z_ceiling"] == 0.005
+
+
 def test_batch_output_panel_manual_x_range_accepts_typed_negative_values(qtbot):
     """A channel on X (rack travel) is signed, so "-" must be typeable.
 

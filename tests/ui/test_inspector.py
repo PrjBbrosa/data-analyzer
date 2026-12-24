@@ -1534,6 +1534,35 @@ def test_fft_contextual_xy_axis_params_round_trip(qapp):
     assert fc.spin_y_max.value() == 1.0
 
 
+def _type_bound(qtbot, spin, text):
+    from PyQt5.QtCore import Qt
+
+    spin.selectAll()
+    qtbot.keyClicks(spin, text)
+    qtbot.keyClick(spin, Qt.Key_Return)
+
+
+def test_fft_amplitude_bound_accepts_typed_milli_values(qtbot):
+    from mf4_analyzer.ui.inspector_sections import FFTContextual
+
+    fc = FFTContextual()
+    qtbot.addWidget(fc)
+    fc.chk_y_auto.setChecked(False)
+    _type_bound(qtbot, fc.spin_y_max, "0.005")
+    assert fc.spin_y_max.text() == "0.005"
+    params = fc.current_params()
+    assert params["y_max"] == 0.005
+
+    restored = FFTContextual()
+    qtbot.addWidget(restored)
+    restored.apply_params(params)
+    assert restored.current_params()["y_max"] == 0.005
+    # Short values stay short, and frequency keeps its two decimals.
+    fc.spin_y_max.setValue(0.01)
+    assert fc.spin_y_max.text() == "0.01"
+    assert fc.spin_x_max.decimals() == 2
+
+
 def test_fft_contextual_overlap_fraction_round_trip(qapp):
     """V10: get_params() emits overlap as a FRACTION (0.5); apply_params must
     accept a fraction (and percent) so a view/preset restore round-trips

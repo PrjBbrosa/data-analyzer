@@ -39,6 +39,17 @@ from ..widgets.elided_label import ElidedLabel
 from .._axis_defaults import z_range_for
 
 
+# Linear amplitudes are often milli-units (0.005 Nm). Frequency, time and order
+# bounds do not need this and keep two decimals.
+_AMPLITUDE_DECIMALS = 6
+
+
+def _projected_level_decimals(lo, hi):
+    """Decimals that show a dragged colour window without a long float tail."""
+    needed = 3 - math.floor(math.log10(hi - lo))
+    return min(_AMPLITUDE_DECIMALS, max(2, needed))
+
+
 class _HeatmapColorProjection:
     """Ephemeral exact presentation values and one explicit widget edit.
 
@@ -125,6 +136,7 @@ class _HeatmapColorProjection:
         if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
             return False
         owner = self.owner
+        digits = _projected_level_decimals(lo, hi)
         widgets = (owner.chk_z_auto, owner.spin_z_floor, owner.spin_z_ceiling)
         blocked = [widget.blockSignals(True) for widget in widgets]
         try:
@@ -132,7 +144,7 @@ class _HeatmapColorProjection:
             for spin, value in ((owner.spin_z_floor, lo), (owner.spin_z_ceiling, hi)):
                 spin.setRange(min(spin.minimum(), value - 1),
                               max(spin.maximum(), value + 1))
-                spin.setValue(value)
+                spin.setValue(round(value, digits))
         finally:
             for widget, previous in zip(widgets, blocked):
                 widget.blockSignals(previous)
@@ -1041,6 +1053,7 @@ def _make_axis_settings_group(
     y_unit,
     y_default_min,
     y_default_max,
+    y_decimals=2,
     z_default_floor=-30.0,
     z_default_ceiling=0.0,
     z_default_auto=False,
@@ -1144,12 +1157,12 @@ def _make_axis_settings_group(
     owner.chk_y_auto = QCheckBox()
     owner.spin_y_min = _no_buttons(CompactDoubleSpinBox())
     owner.spin_y_min.setRange(0.0, 1e9)
-    owner.spin_y_min.setDecimals(2)
+    owner.spin_y_min.setDecimals(y_decimals)
     if y_unit:
         owner.spin_y_min.setSuffix(f" {y_unit}")
     owner.spin_y_max = _no_buttons(CompactDoubleSpinBox())
     owner.spin_y_max.setRange(0.0, 1e9)
-    owner.spin_y_max.setDecimals(2)
+    owner.spin_y_max.setDecimals(y_decimals)
     if y_unit:
         owner.spin_y_max.setSuffix(f" {y_unit}")
     for w in (owner.chk_y_auto, owner.spin_y_min, owner.spin_y_max):
@@ -1179,10 +1192,10 @@ def _make_axis_settings_group(
         owner.chk_z_auto = QCheckBox()
         owner.spin_z_floor = _no_buttons(CompactDoubleSpinBox())
         owner.spin_z_floor.setRange(-500.0, 500.0)
-        owner.spin_z_floor.setDecimals(2)
+        owner.spin_z_floor.setDecimals(_AMPLITUDE_DECIMALS)
         owner.spin_z_ceiling = _no_buttons(CompactDoubleSpinBox())
         owner.spin_z_ceiling.setRange(-500.0, 500.0)
-        owner.spin_z_ceiling.setDecimals(2)
+        owner.spin_z_ceiling.setDecimals(_AMPLITUDE_DECIMALS)
         owner.combo_amp_unit = QComboBox()
         # Keep the visible binary-choice order identical to FFT 1D.  The
         # default remains dB (index 1), so spectrogram/order colour-scale
