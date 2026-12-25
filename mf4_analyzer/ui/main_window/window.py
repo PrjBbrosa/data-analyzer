@@ -5652,6 +5652,7 @@ class MainWindow(
         # The live Inspector/pane state is the sole authority.  Historical
         # render callbacks may still refresh _last_batch_preset for backward
         # compatibility, but that cache must never overwrite current intent.
+        self._commit_focused_editor()
         current_preset = self._build_current_batch_preset()
         # T6: a ``current_single`` preset captured before files were
         # closed/swapped will still hold a (fid, channel) tuple whose

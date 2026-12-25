@@ -10,7 +10,14 @@ from pathlib import Path
 from time import monotonic
 
 from PyQt5.QtCore import QSettings
-from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PyQt5.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QDialog,
+    QFileDialog,
+    QLineEdit,
+    QMessageBox,
+)
 
 from ...blf_dbc_candidates import (
     AUTO_PROBE_LIMIT,
@@ -1023,7 +1030,19 @@ class ProjectIOMixin:
             fp = fp + ".tlproj"
         return self._save_project_from_ui(Path(fp))
 
+    def _commit_focused_editor(self):
+        """Apply text still being typed before an action reads the session.
+
+        Toolbar buttons take no click focus and shortcuts never do, so the
+        editor gets no FocusOut of its own. Leaving it normally keeps each
+        editor's validation in charge.
+        """
+        focused = QApplication.focusWidget()
+        if isinstance(focused, (QAbstractSpinBox, QLineEdit)) and self.isAncestorOf(focused):
+            focused.clearFocus()
+
     def _save_project_from_ui(self, path):
+        self._commit_focused_editor()
         path = self._project_save_target_after_format_check(Path(path))
         if path is None:
             return False

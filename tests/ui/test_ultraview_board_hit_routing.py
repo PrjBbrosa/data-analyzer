@@ -351,3 +351,17 @@ def test_lost_button_cancels_component_move_over_card(qtbot):
     assert not free.author_controller().has_geometry_session()
     QTest.mouseRelease(free, Qt.LeftButton, pos=dest)
     assert h.board.author_objects == [item]
+
+
+@pytest.mark.parametrize("point", [(6, 7), (6, 3)], ids=["blank-board", "over-card"])
+def test_component_press_closes_open_panels_wherever_it_is_hit(qtbot, point):
+    item = ShapeObject("top", "shape", shape="rounded_rectangle", box=BoardBox(3, 2, 6, 6))
+    h, free, _ = _over_card(qtbot, item)
+    h.page._author_ui.show_sticky_popover()
+    QApplication.processEvents()
+    assert h.page.canvas_host().active_overlay() is not None
+    target = _pixel(free, *point)
+    child = free.childAt(target) or free
+    QTest.mouseClick(child, Qt.LeftButton, pos=child.mapFrom(free, target))
+    assert h.page.canvas_host().active_overlay() is None
+    assert h.page.interaction().selection() == {AuthorKey("top")}

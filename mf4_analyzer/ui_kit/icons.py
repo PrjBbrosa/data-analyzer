@@ -160,6 +160,8 @@ def _ultraview_factory(name):
             normal = QColor(color)
         elif name in ("time", "fft", "fft_time", "order", "frf"):
             normal = QColor(palette[name])
+        elif name == "alert":
+            normal = QColor(palette["warning"])
         else:
             normal = QColor(palette["muted"])
         hover = QColor(palette["ink"]) if normal == QColor(palette["muted"]) else normal
@@ -564,6 +566,7 @@ class Icons:
     ultraview_export = _ultraview_factory("export")
     ultraview_lock = _ultraview_factory("lock")
     ultraview_unlock = _ultraview_factory("unlock")
+    ultraview_alert = _ultraview_factory("alert")
     ultraview_align_left = _ultraview_factory("align_left")
     ultraview_align_center = _ultraview_factory("align_center")
     ultraview_align_right = _ultraview_factory("align_right")

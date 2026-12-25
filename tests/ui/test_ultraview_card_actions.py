@@ -865,3 +865,31 @@ def test_thumbnail_gives_the_title_priority_over_status_but_keeps_update(qtbot, 
     card.resize(320, 96)
     qapp.processEvents()
     assert card._status.isVisible() and card._title.text() == title
+
+
+def test_selected_stale_card_keeps_a_mark_when_the_wording_does_not_fit(qtbot, qapp):
+    """Selecting hides Update, so a long title must not hide the state too."""
+    _prepare_app(qapp)
+    host = QWidget()
+    qtbot.addWidget(host)
+    model = _model(title="2024_3_17_低速转向_方向盘扭矩_电机转速", status=STATUS_STALE,
+                   selected=True, show_card_actions=False)
+    card = FreeGridCard(model, host)
+    card.resize(240, 160)
+    host.resize(700, 200)
+    host.show()
+    qtbot.waitExposed(host)
+    qapp.processEvents()
+    assert not card._status.isVisible() and not card._sync_btn.isVisible()
+    assert card._status_mark.isVisible()
+    assert not card._status_mark.geometry().intersects(card._title.geometry())
+    assert card._header.rect().contains(card._status_mark.geometry())
+    card.resize(600, 160)
+    qapp.processEvents()
+    assert card._status.isVisible() and not card._status_mark.isVisible()
+    card.resize(240, 160)
+    card.set_selected(False)
+    qapp.processEvents()
+    assert card._sync_btn.isVisible() and not card._status_mark.isVisible()
+    card.apply_model(replace(model, status="fresh"))
+    assert not card._status_mark.isVisible()

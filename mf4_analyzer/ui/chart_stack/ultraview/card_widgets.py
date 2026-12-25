@@ -61,6 +61,7 @@ from .viewport import (
     lod_visibility,
 )
 from .widgets_common import (
+    MARKED_STATUSES,
     STATUS_LABELS_ZH,
     SYNC_FAILURES,
     _ElideLabel,
@@ -414,6 +415,14 @@ class UltraViewCard(QFrame):
         self._lock.setAccessibleName("已锁定")
         self._status = QLabel("", self._header)
         self._status.setObjectName("ultraViewCardStatus")
+        self._status_mark = QToolButton(self._header)
+        self._status_mark.setObjectName("ultraViewCardStatusMark")
+        self._status_mark.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._status_mark.setFocusPolicy(Qt.NoFocus)
+        self._status_mark.setIcon(Icons.ultraview_alert())
+        self._status_mark.setIconSize(QSize(16, 16))
+        self._status_mark.setFixedSize(16, 16)
+        self._status_mark.hide()
         self._sync_btn = QToolButton(self._header)
         self._sync_btn.setObjectName("ultraViewCardSyncButton")
         self._sync_btn.setText("更新")
@@ -441,6 +450,7 @@ class UltraViewCard(QFrame):
         header.addWidget(self._action_bar, 0, Qt.AlignVCenter)
         # Keep the update button and lock anchored when hover actions appear.
         header.addWidget(self._status, 0, Qt.AlignVCenter)
+        header.addWidget(self._status_mark, 0, Qt.AlignVCenter)
         header.addWidget(self._sync_btn, 0, Qt.AlignVCenter)
         header.addWidget(self._lock, 0, Qt.AlignVCenter)
         root.addWidget(self._header, 0)
@@ -567,6 +577,16 @@ class UltraViewCard(QFrame):
         self._status.setVisible(status and available >= status_width + title_width)
         if not self._status.isHidden():
             available -= status_width
+        # Update already says the preview is old. Without it, shorten the
+        # wording to a mark rather than dropping the state.
+        mark_width = self._status_mark.width() + gap
+        self._status_mark.setVisible(
+            status and self._model.status in MARKED_STATUSES
+            and self._status.isHidden() and self._sync_btn.isHidden()
+            and available >= mark_width
+        )
+        if not self._status_mark.isHidden():
+            available -= mark_width
         visible = bool(title and available >= 16)
         self._title.setVisible(visible)
         if visible:
@@ -635,6 +655,7 @@ class UltraViewCard(QFrame):
         else:
             self._status.setText("")
         self._status.setProperty("status", model.status)
+        self._status_mark.setAccessibleName(self._status.text())
         section_label = SECTION_LABELS_ZH.get(model.section, model.section)
         self._sync_type_chip(section_label)
         self._set_image(model)

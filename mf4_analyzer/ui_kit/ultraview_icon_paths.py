@@ -231,6 +231,10 @@ def icon_paths(name: str) -> tuple[QPainterPath, QPainterPath]:
         p.arcTo(QRectF(7, 3.6, 6, 6), 180, -180 if name == "lock" else -160)
         if name == "lock":
             p.lineTo(13, 9)
+    elif name == "alert":
+        circle(10, 10, 6.8)
+        line(10, 6.6, 10, 10.6)
+        circle(10, 13.2, 0.9, solid=True)
     elif name == "focus":
         line(11.8, 3.5, 16.5, 3.5, 16.5, 8.2)
         line(16.3, 3.7, 11.4, 8.6)

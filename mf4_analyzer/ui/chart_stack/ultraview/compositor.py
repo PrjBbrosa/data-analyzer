@@ -63,7 +63,7 @@ from .layouts import (
     slot_rects,
 )
 from .preview_store import PreviewStore
-from .widgets_common import SYNC_FAILURES
+from .widgets_common import MARKED_STATUSES, SYNC_FAILURES
 
 TITLE_BAND = 36
 MAX_EXPORT_EDGE = 8192
@@ -453,6 +453,12 @@ def _draw_header(painter, section, width, title, summary, status, locked) -> Non
         if available >= title_width + status_width:
             painter.drawText(QRect(right - available, 0, available, h), Qt.AlignRight | Qt.AlignVCenter, label)
             right -= status_width
+        elif status in MARKED_STATUSES and available >= icon + gap:
+            # The image has no tooltip or Update button to fall back on.
+            right -= icon
+            mark = Icons.ultraview_alert()
+            mark.paint(painter, QRect(right, icon_y, icon, icon))
+            right -= gap
     if locked:
         right -= icon
         lock_icon = Icons.ultraview_lock()

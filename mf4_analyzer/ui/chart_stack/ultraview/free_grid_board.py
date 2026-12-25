@@ -1516,7 +1516,12 @@ class FreeGridBoard(QWidget):
 
     def route_card_press(self, card: FreeGridCard, event: QMouseEvent) -> bool:
         """I3: author objects above a card consume the press before card drag."""
-        return self._creation_allowed and self._author.route_card_press(card, event)
+        if not self._creation_allowed or not self._author.route_card_press(card, event):
+            return False
+        # Same as a press on the part of the object outside the card.
+        if self._page_ports.notify_canvas_click is not None:
+            self._page_ports.notify_canvas_click()
+        return True
 
     def _close_sticky_editor_if_outside(self, pos: QPoint) -> None:
         self._author.close_sticky_editor_if_outside(pos)

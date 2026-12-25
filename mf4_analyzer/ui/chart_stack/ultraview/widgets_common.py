@@ -43,6 +43,9 @@ STATUS_LABELS_ZH = {
     STATUS_ORPHANED: "源已删除",
 }
 
+# The picture itself looks normal in these states, so the header must say so.
+MARKED_STATUSES = frozenset({STATUS_STALE, STATUS_ORPHANED, *SYNC_FAILURES}) - {"no_result"}
+
 
 class BoardPagePorts:
     """Explicit Page callbacks injected when Page constructs a Board.

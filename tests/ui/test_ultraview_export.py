@@ -790,16 +790,39 @@ def test_export_tracks_live_header_without_overwriting_captured_metadata(qtbot, 
     assert uv.store.get(ref).image.cacheKey() == record.image.cacheKey()
 
 
-def test_export_narrow_header_sacrifices_status_before_title(qapp):
+def test_export_narrow_header_shortens_status_to_a_mark(qapp):
+    """An exported image has no tooltip or Update button to report stale data."""
     from PyQt5.QtGui import QPainter
+    from mf4_analyzer.ui_kit.ultraview_style import titanium_color
     from mf4_analyzer.ui.chart_stack.ultraview.compositor import _draw_header
 
-    def header(width, status):
+    def header(width, status, title="转向力矩对比"):
         image = QImage(width, 34, QImage.Format_ARGB32)
         image.fill(0)
         with QPainter(image) as painter:
-            _draw_header(painter, "time", width, "转向力矩对比", "", status, False)
+            _draw_header(painter, "time", width, title, "", status, False)
         return image
 
-    assert header(128, STATUS_STALE) == header(128, "fresh")
-    assert header(320, STATUS_STALE) != header(320, "fresh")
+    def warning_columns(image):
+        wanted = QColor(titanium_color("warning"))
+
+        def matches(color):
+            # Thin antialiased text never reaches full opacity.
+            return color.alpha() > 100 and max(
+                abs(color.red() - wanted.red()), abs(color.green() - wanted.green()),
+                abs(color.blue() - wanted.blue())) <= 8
+
+        return [x for x in range(image.width())
+                if any(matches(image.pixelColor(x, y)) for y in range(image.height()))]
+
+    long_title = "2024_3_17_低速转向_方向盘扭矩_电机转速_左右极限往返"
+    for image in (header(128, STATUS_STALE), header(420, STATUS_STALE, long_title)):
+        columns = warning_columns(image)
+        assert columns and columns[-1] - columns[0] < 16
+        assert columns[0] > image.width() - 32
+    # The full wording still wins whenever the title leaves room for it.
+    columns = warning_columns(header(320, STATUS_STALE))
+    assert columns[-1] - columns[0] > 30
+    assert header(128, "updating") != header(128, STATUS_STALE)
+    for status in ("fresh", "updating", STATUS_MISSING):
+        assert not warning_columns(header(128, status))

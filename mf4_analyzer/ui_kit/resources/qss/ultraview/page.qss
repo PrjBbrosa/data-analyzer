@@ -219,7 +219,8 @@ QWidget#ultraViewCardOrphanBar {
     background-color: transparent;
 }
 QToolButton#ultraViewCardTypeChip,
-QToolButton#ultraViewCardLock {
+QToolButton#ultraViewCardLock,
+QToolButton#ultraViewCardStatusMark {
     min-height: 0;
     padding: 0;
     margin: 0;

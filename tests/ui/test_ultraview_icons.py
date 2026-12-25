@@ -48,6 +48,7 @@ _ULTRAVIEW_ICON_FACTORIES = (
     "ultraview_remove_from_board",
     "ultraview_sync",
     "ultraview_move_to_tray",
+    "ultraview_alert",
 )
 
 

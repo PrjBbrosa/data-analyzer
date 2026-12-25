@@ -1,9 +1,12 @@
 from tests._helpers.import_tasks import wait_for_imports
 # tests/ui/test_open_and_save_entry.py
 import csv
+import json
+
+import pytest
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtGui import QKeyEvent
-from PyQt5.QtWidgets import QFileDialog, QMenuBar, QMessageBox, QWidget
+from PyQt5.QtWidgets import QFileDialog, QLineEdit, QMenuBar, QMessageBox, QWidget
 
 
 def _csv(path, n=30):
@@ -375,3 +378,95 @@ def test_bound_project_close_available_when_sources_missing(
     assert restored.toolbar.btn_close_project.isEnabled()
     assert restored.close_project(already_confirmed=True) is True
     assert restored._project_path is None
+
+
+def _window_with_plot(qtbot, tmp_path):
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    source = tmp_path / "a.csv"
+    _csv(source, n=200)
+    mw = MainWindow()
+    qtbot.addWidget(mw)
+    mw.resize(1500, 900)
+    mw.show()
+    mw.activateWindow()
+    qtbot.waitExposed(mw)
+    mw._load_one(str(source))
+    wait_for_imports(mw)
+    mw.navigator.set_checked_channels([(next(iter(mw.files)), "rpm")])
+    mw.plot_time()
+    mw._project_path = tmp_path / "bound.tlproj"
+    return mw
+
+
+def _type_without_return(qapp, editor, line_edit, text):
+    from PyQt5.QtTest import QTest
+
+    widget = editor
+    while not widget.isWindow():
+        widget.setVisible(True)
+        widget = widget.parentWidget()
+    qapp.processEvents()
+    editor.setFocus(Qt.MouseFocusReason)
+    assert qapp.focusWidget() is editor
+    line_edit.selectAll()
+    QTest.keyClicks(line_edit, text)
+
+
+@pytest.mark.parametrize("entry", ["button", "shortcut"])
+@pytest.mark.parametrize("field", ["range", "view_name"])
+def test_save_commits_the_editor_still_being_typed_in(qtbot, qapp, tmp_path, entry, field):
+    """The toolbar button takes no focus, so saving must commit the text itself."""
+    from mf4_analyzer.ui.view_tabbar import ViewTabBar
+
+    mw = _window_with_plot(qtbot, tmp_path)
+    if field == "range":
+        top = mw.inspector.top
+        top.chk_range.setChecked(True)
+        _type_without_return(qapp, top.spin_end, top.spin_end.lineEdit(), "1.5")
+    else:
+        bar = next(b for b in mw.findChildren(ViewTabBar) if b.isVisible())
+        bar._begin_inline_rename(0)
+        editor = bar.findChild(QLineEdit, "viewTabRenameEditor")
+        _type_without_return(qapp, editor, editor, "Left turn")
+    if entry == "button":
+        qtbot.mouseClick(mw.toolbar.btn_save_project, Qt.LeftButton)
+    else:
+        mw._command_coordinator._on_save()
+
+    view = json.loads(mw._project_path.read_text(encoding="utf-8"))["views"][0]
+    if field == "range":
+        assert view["xlim"] == pytest.approx([0.0, 1.5])
+    else:
+        assert view["name"] == "Left turn"
+
+
+def test_save_keeps_focus_outside_text_editors(qtbot, qapp, tmp_path):
+    mw = _window_with_plot(qtbot, tmp_path)
+    mw.toolbar.btn_batch.setFocus(Qt.TabFocusReason)
+    assert mw.save_project_via_dialog()
+    assert qapp.focusWidget() is mw.toolbar.btn_batch
+
+
+def test_batch_handoff_reads_the_editor_still_being_typed_in(qtbot, qapp, tmp_path, monkeypatch):
+    from mf4_analyzer.ui.drawers import batch
+
+    mw = _window_with_plot(qtbot, tmp_path)
+    mw.toolbar._set_mode("fft")
+    qapp.processEvents()
+    seen = []
+
+    class Sheet:
+        def __init__(self, *_args, **_kwargs):
+            seen.append(mw.inspector.fft_ctx.current_params())
+
+    monkeypatch.setattr(batch, "BatchSheet", Sheet)
+    monkeypatch.setattr(mw, "_present_tool_dialog", lambda *_args, **_kwargs: None)
+    build = mw._build_current_batch_preset
+    monkeypatch.setattr(mw, "_build_current_batch_preset", lambda: (
+        seen.append(mw.inspector.fft_ctx.current_params()), build())[1])
+    editor = mw.inspector.fft_ctx.spin_db_ref
+    _type_without_return(qapp, editor, editor.lineEdit(), "0.5")
+    qtbot.mouseClick(mw.toolbar.btn_batch, Qt.LeftButton)
+    assert seen and seen[0]["db_reference"] == 0.5
+    assert seen[0]["db_reference_mode"] == "manual"
