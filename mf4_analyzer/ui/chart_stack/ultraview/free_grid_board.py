@@ -63,7 +63,7 @@ from .free_grid import (
     rect_to_pixels,
     screen_grid_metrics,
 )
-from .author_layer import AuthorPaintLayer
+from .author_layer import AuthorPaintLayer, GuideLine
 from .author_style import active_author_theme
 from .author_tools import (
     HIT_AUTHOR,
@@ -482,6 +482,18 @@ class FreeGridBoard(QWidget):
 
     def current_placements(self) -> tuple[FreeGridPlacement, ...]:
         return tuple(self._placements.values())
+
+    def set_card_guides(self, lines: tuple[GuideLine, ...]) -> None:
+        layer = self._author_layer
+        model = layer.model()
+        if not lines and not model.guide_lines:
+            return
+        # During a live move the regular relayout is deferred, even though
+        # edge panning may already have shifted the signed workspace origin.
+        origin = self._workspace_origin_offset()
+        if model.origin_offset != origin or model.metrics != self._metrics:
+            layer.set_view_geometry(self._metrics, origin_offset=origin, zoom=self._zoom)
+        layer.set_guides(lines, draft_points=model.draft_points)
 
     def current_zoom(self) -> float:
         return float(self._zoom)

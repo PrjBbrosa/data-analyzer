@@ -733,3 +733,111 @@ def test_reposition_cached_ghosts_keeps_the_bitmap_and_the_drop_outline(qtbot):
         overlay._highlights[0].height(),
     ) == outline
     assert overlay._handles_rect is None
+
+
+def _guided_gesture(qtbot, *, resize, expect_line):
+    from PyQt5.QtTest import QSignalSpy
+    from mf4_analyzer.ui_kit.ultraview_style import titanium_color
+
+    board = _prepare_colored_board(
+        qtbot, ("anchor", NEIGHBOR_GREEN), ("mover", MOVER_BLUE)
+    )
+    board.set_workspace_extent(GridBounds(-8, -4, 64, 32))
+    board.set_zoom(0.75)
+    board.select_only("time", "mover")
+    card = board.card_for("time", "mover")
+    anchor = board.card_for("time", "anchor")
+    layer = board.author_paint_layer()
+    sent = QSignalSpy(board.geometry_requested)
+    start = _handle_pos(card, "e") if resize else QPoint(16, 16)
+    pitch_x, _ = board.metrics().exact_pitch()
+    end = start + QPoint(round(pitch_x * 4), 0)
+    _press(card, start)
+    _send_move(card, end)
+    QApplication.processEvents()
+    assert board.gesture().is_active()
+    assert bool(board.gesture().session().handle) == resize
+    assert bool(layer.model().guide_lines) == expect_line
+    if expect_line:
+        assert len(layer.model().guide_lines) == 1
+        # Sample the visible gap between the fixed card and the drop outline.
+        x = (anchor.geometry().right() + board.ghost_overlay()._highlights[0].left()) // 2
+        y = anchor.y()
+        image = _overlay_image(layer)
+        assert image.pixelColor(x, y) == QColor(titanium_color("selected"))
+        assert image.pixelColor(x, y - 1).alpha() == 0
+        assert image.pixelColor(x, y + 1).alpha() == 0
+        # Also test the composed Board. The viewport snapshot sits above
+        # this layer and must leave the inter-card gap visible.
+        frame = board.grab(QRect(anchor.geometry().right() + 3, y, 1, 1))
+        assert frame.toImage().pixelColor(0, 0) == QColor(titanium_color("selected"))
+    _release(card, end)
+    QApplication.processEvents()
+    assert not layer.model().guide_lines
+    assert len(sent) == 1
+    return list(sent[0])
+
+
+def test_alignment_lines_render_one_pixel_and_do_not_change_move_or_resize(qtbot, monkeypatch):
+    from mf4_analyzer.ui.chart_stack.ultraview import free_grid_feedback
+
+    for resize in (False, True):
+        guided = _guided_gesture(qtbot, resize=resize, expect_line=True)
+        with monkeypatch.context() as patch:
+            patch.setattr(free_grid_feedback, "card_alignment_guides", lambda *args, **kw: ())
+            plain = _guided_gesture(qtbot, resize=resize, expect_line=False)
+        assert plain == guided
+
+
+def test_alignment_lines_clear_when_leaving_axis_escaping_or_deactivating(qtbot):
+    from tests.ui.test_ultraview_page import _Harness, _prepare_free_grid
+
+    harness = _Harness(qtbot)
+    free, (_, mover) = _prepare_free_grid(harness, qtbot, "fixed", "mover")
+    harness.page.set_board_zoom(1.0)
+    layer = free.author_paint_layer()
+    start = QPoint(24, 24)
+    pitch_x, pitch_y = free.metrics().exact_pitch()
+    aligned = start + QPoint(round(4 * pitch_x), 0)
+    for cancel in ("escape", "deactivate"):
+        _press(mover, start)
+        _send_move(mover, aligned)
+        QApplication.processEvents()
+        assert layer.model().guide_lines
+        _send_move(mover, aligned + QPoint(0, round(3 * pitch_y)))
+        QApplication.processEvents()
+        assert not layer.model().guide_lines
+        _send_move(mover, aligned)
+        QApplication.processEvents()
+        assert layer.model().guide_lines
+        if cancel == "escape":
+            assert harness.page.handle_escape()
+        else:
+            QApplication.sendEvent(harness.page, QEvent(QEvent.WindowDeactivate))
+        assert not free.gesture().is_armed()
+        assert not layer.model().guide_lines
+
+
+def test_alignment_line_reprojects_during_signed_extent_growth(qtbot):
+    from mf4_analyzer.ui_kit.ultraview_style import titanium_color
+
+    board = _prepare_colored_board(
+        qtbot, ("left", NEIGHBOR_GREEN), ("right", MOVER_BLUE)
+    )
+    mover = board.card_for("time", "right")
+    anchor = board.card_for("time", "left")
+    start = QPoint(16, 16)
+    end = start + QPoint(90, 0)
+    _press(mover, start)
+    _send_move(mover, end)
+    QApplication.processEvents()
+    layer = board.author_paint_layer()
+    assert layer.model().guide_lines
+    board.set_workspace_extent(GridBounds(-8, -4, 64, 32))
+    QApplication.processEvents()
+    assert layer.model().origin_offset == (-8, -4)
+    assert layer.model().guide_lines
+    x, y = anchor.geometry().right() + 3, anchor.y()
+    assert _overlay_image(layer).pixelColor(x, y) == QColor(titanium_color("selected"))
+    board.cancel_gesture()
+    assert not layer.model().guide_lines

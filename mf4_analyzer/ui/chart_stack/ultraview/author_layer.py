@@ -225,12 +225,20 @@ class AuthorPaintLayer(QWidget):
     ) -> None:
         """Set non-persistent snapping/drawing affordances for the next paint."""
         model = self._model
+        lines, points = tuple(lines), tuple(draft_points)
+        if lines == model.guide_lines and points == model.draft_points:
+            return
         self._model = _replace_model(
             model,
-            guide_lines=tuple(lines),
-            draft_points=tuple(draft_points),
+            guide_lines=lines,
+            draft_points=points,
         )
-        self.update()
+        if points != model.draft_points:
+            self.update()
+        elif model.metrics is not None:
+            # Do not invalidate the entire elastic canvas at pointer rate.
+            for first, second in _guide_pixels(model.guide_lines + lines, model):
+                self.update(QRect(first, second).normalized().adjusted(-1, -1, 1, 1))
 
     def clear_guides(self) -> None:
         self.set_guides()
@@ -316,11 +324,11 @@ class AuthorPaintLayer(QWidget):
                 theme=model.theme,
                 hidden_text_object_ids=model.hidden_text_object_ids,
             )
-            if model.lod != _LOD_MINIMAL:
+            if model.guide_lines or (model.draft_points and model.lod != _LOD_MINIMAL):
                 self._draw_guides(painter, model, metrics)
+            if model.lod != _LOD_MINIMAL:
                 self._draw_draft_shape(painter, model, metrics)
                 self._draw_live_stroke(painter, model, metrics)
-            if model.lod != _LOD_MINIMAL:
                 self._draw_selection(painter, model, metrics)
         finally:
             painter.end()
@@ -331,17 +339,14 @@ class AuthorPaintLayer(QWidget):
         model: AuthorLayerModel,
         metrics: GridMetrics,
     ) -> None:
-        pen = QPen(_guide_color())
-        pen.setWidthF(1.0)
-        pen.setStyle(Qt.DashLine)
-        painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
-        for start, end in model.guide_lines:
-            first = board_point_to_pixels(start, metrics, origin_offset=model.origin_offset)
-            second = board_point_to_pixels(end, metrics, origin_offset=model.origin_offset)
-            if first is not None and second is not None:
-                painter.drawLine(QPointF(*first), QPointF(*second))
-        if len(model.draft_points) < 2:
+        if model.guide_lines:
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, False)
+            painter.setPen(QPen(_selection_color(), 1))
+            for first, second in _guide_pixels(model.guide_lines, model):
+                painter.drawLine(first, second)
+            painter.restore()
+        if model.lod == _LOD_MINIMAL or len(model.draft_points) < 2:
             return
         points = [
             board_point_to_pixels(point, metrics, origin_offset=model.origin_offset)
@@ -563,6 +568,14 @@ def _finite_tuple(value, count: int) -> tuple[float, ...] | None:
             return None
         numbers.append(number)
     return tuple(numbers)
+
+
+def _guide_pixels(lines: Iterable[GuideLine], model: AuthorLayerModel):
+    for start, end in lines:
+        first = board_point_to_pixels(start, model.metrics, origin_offset=model.origin_offset)
+        second = board_point_to_pixels(end, model.metrics, origin_offset=model.origin_offset)
+        if first is not None and second is not None:
+            yield QPointF(*first).toPoint(), QPointF(*second).toPoint()
 
 
 def _replace_model(model: AuthorLayerModel, **changes) -> AuthorLayerModel:

@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QApplication, QWidget
 
 from mf4_analyzer.ui.ultraview_state import FreeGridPlacement, GridRect, UltraViewRef
 
+from .card_guides import GuideLine, card_alignment_guides
 from .card_widgets import FreeGridCard
 from .feedback import format_displace_preview
 from .free_grid import GridMetrics
@@ -43,6 +44,8 @@ class FreeGridFeedbackHost(Protocol):
     def ghost_source_for(self, ref: UltraViewRef) -> QPixmap | QImage | None: ...
 
     def current_placements(self) -> tuple[FreeGridPlacement, ...]: ...
+
+    def set_card_guides(self, lines: tuple[GuideLine, ...]) -> None: ...
 
     def workspace_origin_offset(self) -> tuple[int, int]: ...
 
@@ -269,6 +272,8 @@ class FreeGridFeedbackController:
         self._overlay.clear_edge_hint()
 
     def clear_displayed_frame(self, gesture_id: int | None = None) -> None:
+        if gesture_id is None or gesture_id == self._host.gesture().gesture_id():
+            self._host.set_card_guides(())
         self._overlay.clear(gesture_id)
 
     def _consume_latest_pointer_sample(self) -> None:
@@ -415,8 +420,22 @@ class FreeGridFeedbackController:
         )
         origin_masks = []
         involved = set(mover_refs)
-        if session.plan is not None:
-            involved.update(ref for ref, _rect in session.plan.preview_rects())
+        preview = dict(session.plan.preview_rects()) if session.plan is not None else {}
+        involved.update(preview)
+        # Guides follow the snapped outline, never the pointer-following image.
+        # A displaced neighbour is compared at its proposed position.
+        guides = ()
+        if session.legal:
+            peers = (
+                preview.get(item.ref, item.rect)
+                for item in host.current_placements()
+                if item.ref not in mover_refs
+            )
+            guides = card_alignment_guides(
+                session.candidate, peers, host.metrics(),
+                origin_offset=host.workspace_origin_offset(),
+            )
+        host.set_card_guides(guides)
         for ref in involved:
             card = host.card_for(ref.section, ref.view_id)
             if card is None:
