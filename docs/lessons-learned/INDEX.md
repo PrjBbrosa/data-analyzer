@@ -428,6 +428,7 @@ lesson by default.
 | [固定按钮旁边必须保留不能执行的原因](pinned-action-keeps-its-reason.md) | 把按钮移出滚动区，或点击可能因别处的字段被拒绝。 | See lesson |
 | [Table header keeps its pre-name QSS rules](qss-table-header-keeps-pre-name-rules.md) | Styling `QTableWidget#name QHeaderView::section`, or naming a widget after it was polished. | `.venv/bin/python -m pytest tests/ui/test_heatmap_selection_dialog.py -q` |
 | [UltraView Release Before Editor Commit](ultraview-release-before-editor-commit.md) | Changing pointer cancellation or text and sticky draft handling in UltraView. | See lesson |
+| [Protect View Ranges During Outgoing Capture](ultraview-outgoing-range-ownership.md) | Flushing an outgoing time canvas or temporarily visiting a View to capture a preview. | See lesson |
 
 ## Selection Rules
 

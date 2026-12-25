@@ -4290,7 +4290,10 @@ class MainWindow(
     def _on_chart_focus_changed(self, secondary_focused):
         if not self.chart_stack.split_active():
             return
-        self._capture_focused_view()
+        # Restoring a borrowed split is projection, not a user focus edit.
+        if self._ultraview._restoring_split() is None:
+            self._ultraview.cancel_navigation()
+            self._capture_focused_view()
         self.view_tabbar.set_split_focus(secondary_focused)
         if secondary_focused:
             self._view_focus.focused = self._view_focus.secondary

@@ -76,11 +76,19 @@ from .ultraview_workspace_controller import (
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class _TimeSplit:
+    peer: object
+    sizes: tuple[int, ...]
+    secondary_focused: bool
+
+
 @dataclass(eq=False)
 class _SourceNavigation:
     ref: UltraViewRef
     target: object
     raise_window: bool
+    split: _TimeSplit | None = None
 
 
 def notify_ultraview_plot(window, section: str, reason: str = "plot") -> None:
@@ -325,6 +333,29 @@ class UltraViewCoordinator(QObject):
     def _sync_navigating(self):
         return self._navigation is not None and not self._navigation.raise_window
 
+    def _restoring_split(self):
+        nav = self._navigation
+        if nav is None or nav.split is None:
+            return None
+        focus = self._window._view_focus
+        if (focus.owner("primary") is nav.target
+                and focus.owner("secondary") is nav.split.peer):
+            return nav.split
+        return None
+
+    def _sync_origin(self, ref):
+        origin = _SourceNavigation(ref, self._source_target(ref), False)
+        win = self._window
+        if ref.section == "time" and win.view_manager.split_with is not None:
+            focus = win._view_focus
+            peer = focus.owner("secondary")
+            if peer is not None and focus.owner("primary") is origin.target:
+                origin.split = _TimeSplit(
+                    peer, tuple(win.chart_stack._time_split.sizes()),
+                    focus.owner("focused") is peer,
+                )
+        return origin
+
     def _retry_departure(self, ref):
         # Never nest a switch inside the outgoing canvas callback, or
         # recursively revisit a source while filling a different card.
@@ -353,7 +384,10 @@ class UltraViewCoordinator(QObject):
         if digest is not None and self._has_current_preview(ref, digest):
             return False
         if ref.section == "time":
-            return bool(target.checked)
+            # WWT record-only curves have no Navigator checkbox.
+            return bool(target.checked) or self._window._bindings_include_record_only(
+                target.curve_bindings
+            )
         return self._has_bound_analysis(ref, target)
 
     def _sync_blocked(self):
@@ -942,6 +976,9 @@ class UltraViewCoordinator(QObject):
                 or manager.get(manager.active) is not nav.target):
             self.cancel_navigation()
             return
+        split = self._restoring_split()
+        if split is not None and split.secondary_focused:
+            win.chart_stack.set_focused_card(win.chart_stack._secondary_card)
         self._navigation = None
         if nav.raise_window:
             win.raise_()
@@ -992,6 +1029,8 @@ class UltraViewCoordinator(QObject):
                 if self._active_ref(section) != origin.ref or (not self._sync_origins and mode != section):
                     self._navigate_to_view(section, origin.ref.view_id, raise_window=False)
                     if self._navigation is not None:
+                        if self._navigation.target is origin.target:
+                            self._navigation.split = origin.split
                         return
             self._sync_visible_only = False
             if self._sync_nav_needs_raise:
@@ -1016,9 +1055,7 @@ class UltraViewCoordinator(QObject):
                 if section not in self._sync_origins:
                     origin = self._active_ref(section)
                     if origin is not None:
-                        self._sync_origins[section] = _SourceNavigation(
-                            origin, self._source_target(origin), False,
-                        )
+                        self._sync_origins[section] = self._sync_origin(origin)
         if not self._sync_visible_only and self._navigate_to_view(
             ref.section, ref.view_id, raise_window=False,
         ):

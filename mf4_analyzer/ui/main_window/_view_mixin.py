@@ -907,6 +907,10 @@ class ViewMixin:
             self.chart_stack.exit_split()
         else:
             self.chart_stack.enter_split()
+            # Measure and settle both panes at the user's original widths.
+            split = self._ultraview._restoring_split()
+            if split is not None:
+                self.chart_stack._time_split.setSizes(list(split.sizes))
             self._ensure_secondary_range_signal_connected()
         self._view_focus.focused = idx
         self._sync_focus_accent()
@@ -1125,14 +1129,6 @@ class ViewMixin:
         if not (0 <= idx < len(self.view_manager.views)):
             return
         state = self.view_manager.get(idx)
-        coord = getattr(self, "_ultraview", None)
-        if coord is not None:
-            from ..ultraview_state import UltraViewRef
-
-            coord.offer_capture_bound_canvas(
-                canvas, incoming_ref=UltraViewRef("time", state.view_id)
-            )
-
         # Snapshot/restore is only for off-screen secondary renders in split
         # mode. Primary view switches must show the target view's cursor state,
         # not the previous view's last readout.
@@ -1150,6 +1146,16 @@ class ViewMixin:
         rendered = None
         pin_token = None
         try:
+            # The pane already belongs to the incoming View. Finishing the
+            # outgoing preview can emit range signals with the OLD axes.
+            # Keep these inside the projection guard, before repainting.
+            coord = getattr(self, "_ultraview", None)
+            if coord is not None:
+                from ..ultraview_state import UltraViewRef
+
+                coord.offer_capture_bound_canvas(
+                    canvas, incoming_ref=UltraViewRef("time", state.view_id)
+                )
             pin_token = self._begin_pinned_view_restore(canvas, state)
             self._view_bridge.apply_controls_from_state(state, self, canvas)
             if update_primary_ui and state.cursor_mode == 'off':
