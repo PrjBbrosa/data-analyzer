@@ -642,7 +642,7 @@ class UltraViewWorkspaceController:
     def _live_card_fit_chrome(
         self, ref: UltraViewRef
     ) -> tuple[int, int, int, int, int]:
-        """Header/footer/orphan heights and image margins from the live card.
+        """Header/orphan heights and image margins from the live card.
 
         Falls back to CARD_* constants when the widget is missing (headless
         tests) so occupied-neighbour rejection still applies.
@@ -662,7 +662,6 @@ class UltraViewWorkspaceController:
             return defaults
         image = card.findChild(QWidget, "ultraViewCardImage")
         header = card.findChild(QWidget, "ultraViewCardHeader")
-        footer = card.findChild(QWidget, "ultraViewCardFooter")
         orphan = card.findChild(QWidget, "ultraViewCardOrphanBar")
         if image is None or not _alive(image):
             return defaults
@@ -675,7 +674,7 @@ class UltraViewWorkspaceController:
             margin_y = CARD_IMAGE_PADDING
         return (
             _visible_widget_height(header),
-            _visible_widget_height(footer),
+            CARD_FOOTER_HEIGHT,
             margin_x,
             margin_y,
             _visible_widget_height(orphan),

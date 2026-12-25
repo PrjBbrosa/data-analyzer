@@ -9,8 +9,8 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
-from PyQt5.QtCore import QEvent, QObject, QPoint, QSize, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QContextMenuEvent, QImage, QKeyEvent, QMouseEvent, QPixmap
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRectF, QSize, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QContextMenuEvent, QImage, QKeyEvent, QMouseEvent, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -34,12 +34,19 @@ from mf4_analyzer.ui.ultraview_state import (
 )
 from mf4_analyzer.ui_kit.icons import Icons
 from mf4_analyzer.ui_kit.themed_icon import themed_glyph
-from mf4_analyzer.ui_kit.theme_paint import set_themed_style
-from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from mf4_analyzer.ui_kit.menus import add_rounded_submenu, apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 
+from .floating_layout import (
+    CARD_ACTION_SIZE,
+    CARD_HEADER_INSETS,
+    CARD_HEADER_INSETS_NARROW,
+    CARD_NARROW_WIDTH,
+    CARD_RADIUS,
+)
 from .layouts import (
+    CARD_IMAGE_PADDING,
+    card_summary,
     CARD_FOOTER_HEIGHT,
     CARD_HEADER_HEIGHT,
     MIN_CARD_CHROME_HEIGHT,
@@ -56,7 +63,6 @@ from .viewport import (
 from .widgets_common import (
     STATUS_LABELS_ZH,
     SYNC_FAILURES,
-    _ColorDot,
     _ElideLabel,
     _accept_ultraview_drag,
     _effective_device_pixel_ratio,
@@ -69,9 +75,6 @@ from .widgets_common import (
 )
 
 REPLACE_HOVER_MS = 600
-
-def _empty_preview_style():
-    return f"background-color: {PLOT_COLORS['PLOT_BG']}"
 
 
 def _card_icon():
@@ -127,7 +130,7 @@ class ReplaceHoverController(QObject):
         if self._armed is not None:
             self.armed.emit(self._armed)
 
-MISSING_CARD_COPY = "尚无可用结果，UltraView 不会后台计算"
+MISSING_CARD_COPY = "暂无结果\nUltraView 不会自动计算"
 STALE_CARD_COPY = "源已变化"
 ORPHANED_CARD_COPY = "源 View 已删除"
 DIMMED_OPACITY = 0.28
@@ -135,7 +138,7 @@ DIMMED_OPACITY = 0.28
 # ``DIMMED_OPACITY`` above is the persistent one ``restore_dim()`` falls back to.
 DRAG_DIM_OPACITY = 0.4
 
-TYPE_CHIP_ICON_ONLY_WIDTH = 168
+TYPE_CHIP_ICON_ONLY_WIDTH = CARD_NARROW_WIDTH  # Re-exported by widgets.py.
 _SECTION_TYPE_ICONS = {
     "time": Icons.ultraview_time,
     "fft": Icons.ultraview_fft,
@@ -164,6 +167,8 @@ class CardViewModel:
     show_title: bool = True
     show_source: bool = True
     show_card_actions: bool = False
+    locked: bool = False
+    signal_summary: str = ""
 
 def preview_image(record: Any) -> QImage | None:
     image = getattr(record, "image", None)
@@ -195,8 +200,8 @@ class _CardActionBar(QFrame):
     _FIT_TOOLTIP = "按原图比例：只收紧当前卡，不移动邻卡"
     _FIT_DISABLED_TOOLTIP = "模板布局的尺寸由模板决定，切到自由网格后可用"
     _REMOVE_TOOLTIP = "从当前 Board 移除（不删除源 View）"
-    _HEIGHT = 24
-    _BUTTON = 22
+    _HEIGHT = CARD_ACTION_SIZE
+    _BUTTON = CARD_ACTION_SIZE
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -208,11 +213,8 @@ class _CardActionBar(QFrame):
         # Fixed vertical: height is sizeHint, not a second fixed-height call.
         self.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(3, 0, 3, 0)
-        # Adjacent 22 px hit targets share capsule background but never overlap.
-        # Zero layout spacing keeps the five-action bar inside a standard card.
-        layout.setSpacing(0)
-        layout.setAlignment(Qt.AlignVCenter)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(1)
         self._buttons: dict[str, QToolButton] = {}
         for action, object_name, icon, tooltip in (
             (
@@ -249,12 +251,15 @@ class _CardActionBar(QFrame):
             button = QToolButton(self)
             button.setObjectName(object_name)
             button.setIcon(icon)
-            button.setIconSize(QSize(14, 14))
+            button.setIconSize(QSize(16, 16))
             button.setToolButtonStyle(Qt.ToolButtonIconOnly)
             button.setAutoRaise(True)
             button.setAutoFillBackground(False)
             button.setAttribute(Qt.WA_StyledBackground, True)
-            button.setFixedSize(self._BUTTON, self._BUTTON)
+            # Fill the bar's exact height even if the platform style
+            # overwrites a fixed button's minimum height during polish.
+            button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
+            button.setFixedWidth(self._BUTTON)
             button.setFocusPolicy(Qt.TabFocus)
             button.setCursor(Qt.PointingHandCursor)
             button.setToolTip(tooltip)
@@ -264,7 +269,7 @@ class _CardActionBar(QFrame):
             button.setProperty("contextAction", action)
             button.setProperty("danger", "true" if action == "remove" else "false")
             self._buttons[action] = button
-            layout.addWidget(button, 0, Qt.AlignVCenter)
+            layout.addWidget(button)
         self._sync_action_width()
 
     def _required_action_width(self) -> int:
@@ -294,14 +299,15 @@ class _CardActionBar(QFrame):
     def button(self, action: str) -> QToolButton | None:
         return self._buttons.get(str(action))
 
-    def set_compact(self, compact: bool) -> None:
-        """Hide infrequent actions (fit); keep open / focus / remove / more."""
-        fit = self._buttons.get("fit")
-        if fit is None:
-            return
-        fit.setVisible(not bool(compact))
+    def set_compact(self, compact: bool, available: int) -> None:
+        """Keep remove and the overflow menu reachable even on thumbnail cards."""
+        count = max(1, (available + 1) // (self._BUTTON + 1))
+        shown = ["more", "remove", "open", "focus"]
+        if not compact:
+            shown.append("fit")
+        for name, button in self._buttons.items():
+            button.setVisible(name in shown[:count])
         self._sync_action_width()
-        self.updateGeometry()
 
     def set_fit_enabled(self, enabled: bool) -> None:
         button = self._buttons.get("fit")
@@ -330,7 +336,7 @@ class UltraViewCard(QFrame):
     def __init__(self, model: CardViewModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("ultraViewCard")
-        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setFrameShape(QFrame.NoFrame)
         self.setAcceptDrops(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -360,12 +366,7 @@ class UltraViewCard(QFrame):
         self._header.setObjectName("ultraViewCardHeader")
         self._header.setFixedHeight(CARD_HEADER_HEIGHT)
         header = QHBoxLayout(self._header)
-        # Vertical margins stay 0 so AlignVCenter is relative to contentsRect()
-        # (the 34 px header), not a second inset that fought the action-bar hint.
-        header.setContentsMargins(8, 0, 10, 0)
-        header.setSpacing(6)
-        self._dot = _ColorDot(self._header)
-        header.addWidget(self._dot, 0, Qt.AlignVCenter)
+        self._header.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self._type_chip = QToolButton(self._header)
         self._type_chip.setObjectName("ultraViewCardTypeChip")
         self._type_chip.setAutoRaise(False)
@@ -375,29 +376,43 @@ class UltraViewCard(QFrame):
         self._type_chip.setFocusPolicy(Qt.NoFocus)
         self._type_chip.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._type_chip.setCursor(Qt.ArrowCursor)
-        self._type_chip.setFixedHeight(22)
-        self._type_chip.setIconSize(QSize(12, 12))
+        self._type_chip.setFixedSize(16, 16)
+        self._type_chip.setIconSize(QSize(16, 16))
+        self._type_chip.setToolButtonStyle(Qt.ToolButtonIconOnly)
         self._type_chip.setProperty("role", "typeChip")
         header.addWidget(self._type_chip, 0, Qt.AlignVCenter)
         self._title = _ElideLabel("", self._header)
-        header.addWidget(self._title, 1, Qt.AlignVCenter)
+        self._title.setObjectName("ultraViewCardTitle")
+        # _ElideLabel normally ignores width. Here the title gets the first
+        # claim on the space and the summary can shrink all the way to zero.
+        self._title.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+        self._title.setTextFormat(Qt.PlainText)
+        header.addWidget(self._title, 0, Qt.AlignVCenter)
+        self._summary = _ElideLabel("", self._header)
+        self._summary.setObjectName("ultraViewCardSource")
+        self._summary.setTextFormat(Qt.PlainText)
+        header.addWidget(self._summary, 1, Qt.AlignVCenter)
+        self._lock = QToolButton(self._header)
+        self._lock.setObjectName("ultraViewCardLock")
+        self._lock.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._lock.setFocusPolicy(Qt.NoFocus)
+        self._lock.setIcon(themed_glyph(Icons.ultraview_lock, _card_icon))
+        self._lock.setIconSize(QSize(16, 16))
+        self._lock.setFixedSize(16, 16)
+        self._lock.setAccessibleName("已锁定")
         self._status = QLabel("", self._header)
         self._status.setObjectName("ultraViewCardStatus")
-        header.addWidget(self._status, 0, Qt.AlignVCenter)
         self._sync_btn = QToolButton(self._header)
         self._sync_btn.setObjectName("ultraViewCardSyncButton")
-        self._sync_btn.setText("同步")
-        self._sync_btn.setIcon(Icons.ultraview_sync())
-        self._sync_btn.setIconSize(QSize(14, 14))
+        self._sync_btn.setText("更新")
         self._sync_btn.setToolTip("抓取原 View 当前画面，不重新计算")
-        self._sync_btn.setAccessibleName("同步到最新预览")
+        self._sync_btn.setAccessibleName("更新到最新预览")
         self._sync_btn.setCursor(Qt.PointingHandCursor)
         self._sync_btn.setAutoRaise(False)
         self._sync_btn.setFixedHeight(24)
-        self._sync_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._sync_btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self._sync_btn.clicked.connect(self._emit_sync)
         self._sync_btn.hide()
-        header.addWidget(self._sync_btn, 0, Qt.AlignVCenter)
         self._action_bar = _CardActionBar(self._header)
         self._action_bar.button("open").clicked.connect(self._emit_open_source)
         self._action_bar.button("focus").clicked.connect(self._emit_focus)
@@ -412,15 +427,28 @@ class UltraViewCard(QFrame):
         for button in self._action_buttons:
             button.installEventFilter(self)
         header.addWidget(self._action_bar, 0, Qt.AlignVCenter)
+        # Keep the update button and lock anchored when hover actions appear.
+        header.addWidget(self._status, 0, Qt.AlignVCenter)
+        header.addWidget(self._sync_btn, 0, Qt.AlignVCenter)
+        header.addWidget(self._lock, 0, Qt.AlignVCenter)
         root.addWidget(self._header, 0)
 
         self._image = QLabel(self)
         self._image.setObjectName("ultraViewCardImage")
         self._image.setAlignment(Qt.AlignCenter)
+        pad = CARD_IMAGE_PADDING
+        self._image.setContentsMargins(pad, pad, pad, pad)
         self._image.setWordWrap(True)
         self._image.setMinimumHeight(max(8, MIN_CARD_CHROME_HEIGHT // 4))
-        self._image.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self._image.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         root.addWidget(self._image, 1)
+
+        self._open_btn = QPushButton("打开源 View", self._image)
+        self._open_btn.setObjectName("ultraViewCardOpenSourceButton")
+        self._open_btn.setToolTip("切换到源 View，不自动计算")
+        self._open_btn.setAccessibleName("打开源 View")
+        self._open_btn.clicked.connect(self._emit_open_source)
+        self._image.installEventFilter(self)
 
         self._orphan_bar = QWidget(self)
         self._orphan_bar.setObjectName("ultraViewCardOrphanBar")
@@ -430,27 +458,20 @@ class UltraViewCard(QFrame):
         self._rebind_btn = QPushButton("重新绑定", self._orphan_bar)
         self._rebind_btn.setObjectName("ultraViewCardRebindButton")
         self._rebind_btn.clicked.connect(self._emit_rebind)
-        self._remove_btn = QPushButton("从总览移除", self._orphan_bar)
+        self._remove_btn = QPushButton("移除", self._orphan_bar)
         self._remove_btn.setObjectName("ultraViewCardOrphanRemoveButton")
         self._remove_btn.clicked.connect(self._emit_remove)
+        orphan.addStretch(1)
         orphan.addWidget(self._rebind_btn)
         orphan.addWidget(self._remove_btn)
         orphan.addStretch(1)
         root.addWidget(self._orphan_bar, 0)
 
-        self._footer = QWidget(self)
-        self._footer.setObjectName("ultraViewCardFooter")
-        self._footer.setFixedHeight(CARD_FOOTER_HEIGHT)
-        footer = QHBoxLayout(self._footer)
-        footer.setContentsMargins(8, 2, 8, 4)
-        footer.setSpacing(6)
-        self._foot_left = _ElideLabel("", self._footer)
-        self._foot_source = _ElideLabel("", self._footer)
-        self._foot_source.setObjectName("ultraViewCardSource")
-        footer.addWidget(self._foot_left, 1)
-        footer.addWidget(self._foot_source, 0)
-        root.addWidget(self._footer, 0)
-
+        self._orphan_bar.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self._rebind_btn.setAccessibleName("重新绑定")
+        self._remove_btn.setAccessibleName("从当前 Board 移除")
+        self._rebind_btn.setToolTip("为卡片选择新的源 View")
+        self._remove_btn.setToolTip(_CardActionBar._REMOVE_TOOLTIP)
         self.apply_model(model)
 
     def model(self) -> CardViewModel:
@@ -468,13 +489,7 @@ class UltraViewCard(QFrame):
     def _fit_is_enabled(self) -> bool:
         return False
 
-    def _header_is_narrow(self) -> bool:
-        width = self._header.width()
-        return width > 0 and width < TYPE_CHIP_ICON_ONLY_WIDTH
-
     def _sync_action_bar(self) -> None:
-        # Header actions are not lod_visibility.body_actions (that flag is
-        # for orphan/body chrome). TITLE_ONLY still shows open / focus / remove.
         show = not self._lod_presentation and (
             self._show_card_actions
             or self._card_hovered
@@ -488,38 +503,61 @@ class UltraViewCard(QFrame):
                 # to the card, immediately re-opening a hover-only action bar.
                 focused.clearFocus()
         self._action_bar.setVisible(show)
-        if not show:
-            return
-        compact = self._lod_level == LOD_TITLE_ONLY or self._header_is_narrow()
-        self._action_bar.set_compact(compact)
-        self._action_bar.set_fit_enabled(self._fit_is_enabled())
 
-    def _squeeze_header_for_actions(self) -> None:
-        """Omit title/status before the action bar would have to hide remove."""
-        if self._lod_presentation or not self._action_bar.isVisible():
-            return
-        header = self._header
-        layout = header.layout()
-        if layout is None or header.width() <= 0:
-            return
-        margins = layout.contentsMargins()
-        spacing = layout.spacing()
-        extras = [
-            widget
-            for widget in (self._dot, self._type_chip, self._sync_btn)
-            if widget.isVisible()
-        ]
-        reserved = margins.left() + margins.right()
-        reserved += self._action_bar.sizeHint().width()
-        reserved += sum(
-            max(widget.width(), widget.sizeHint().width()) for widget in extras
-        )
-        reserved += spacing * (len(extras) + 1)
-        leftover = header.width() - reserved
-        if leftover < 36:
-            self._status.setVisible(False)
-        if leftover < 24:
-            self._title.setVisible(False)
+    def _layout_header(self) -> None:
+        """Keep controls outside the two eliding labels, even at low zoom."""
+        vis = lod_visibility(self._lod_level)
+        width = self._header.width()
+        narrow = width < CARD_NARROW_WIDTH
+        layout = self._header.layout()
+        left, right, gap = CARD_HEADER_INSETS_NARROW if narrow else CARD_HEADER_INSETS
+        layout.setContentsMargins(left, 0, right, 0)
+        layout.setSpacing(gap)
+        self._type_chip.setVisible(vis.type_chip)
+        self._lock.setVisible(self._model.locked)
+        self._sync_action_bar()
+        available = width - left - right
+        for widget in (self._type_chip, self._lock):
+            if not widget.isHidden():
+                available -= widget.width() + gap
+
+        sync = vis.trust and self._can_sync()
+        sync_width = self._sync_btn.sizeHint().width() + gap if sync else 0
+        status = vis.trust and bool(self._status.text())
+        status_width = self._status.sizeHint().width() + gap if status else 0
+        if not self._action_bar.isHidden():
+            compact = self._lod_level == LOD_TITLE_ONLY or narrow
+            # Never let hover actions take the update target out from
+            # under the pointer. Other actions can use the overflow menu.
+            reserved = sync_width + gap if compact and sync else 0
+            if not compact:
+                reserved = sync_width + status_width + 32
+            self._action_bar.set_compact(compact, available - reserved)
+            self._action_bar.set_fit_enabled(self._fit_is_enabled())
+            available -= self._action_bar.width() + gap
+
+        self._sync_btn.setVisible(sync and available >= sync_width)
+        if not self._sync_btn.isHidden():
+            available -= sync_width
+        self._status.setVisible(status and available >= status_width)
+        if not self._status.isHidden():
+            available -= status_width
+        title = self._title.full_text()
+        visible = bool(vis.title and self._lod_show_title and title and available >= 16)
+        self._title.setVisible(visible)
+        if visible:
+            title_width = min(available, self._title.fontMetrics().horizontalAdvance(title) + 1)
+            self._title.setFixedWidth(title_width)
+            available -= title_width + gap
+        self._summary.setVisible(available > 0)
+        summary = ""
+        if self._lod_level == LOD_FULL and available > 16:
+            summary = card_summary(
+                self._model.signal_summary, self._model.source_summary,
+                show_source=self._lod_show_source,
+            )
+        if summary != self._summary.full_text():
+            self._summary.set_full_text(summary)
 
     def _emit_autofit(self, _checked: bool = False) -> None:
         if not self._fit_is_enabled():
@@ -538,7 +576,7 @@ class UltraViewCard(QFrame):
         return self._header.height()
 
     def footer_height(self) -> int:
-        return self._footer.height()
+        return CARD_FOOTER_HEIGHT
 
     def preview_display_size(self) -> tuple[int, int]:
         size = self._preview_fit_size()
@@ -550,7 +588,7 @@ class UltraViewCard(QFrame):
 
     def chrome_height(self) -> int:
         extra = self._orphan_bar.height() if self._orphan_bar.isVisible() else 0
-        return self._header.height() + self._footer.height() + extra
+        return self._header.height() + extra
 
     def apply_model(self, model: CardViewModel) -> None:
         self._model = model
@@ -563,7 +601,6 @@ class UltraViewCard(QFrame):
             # platform. Only an explicit later keyboard transfer reveals it.
             self._action_focus_revealed = False
         title = model.title or model.view_id
-        self._dot.set_color(model.tab_color)
         self._title.set_full_text(title)
         if model.status in (STATUS_MISSING, "updating") or model.status in SYNC_FAILURES:
             self._status.setText(STATUS_LABELS_ZH[model.status])
@@ -575,10 +612,6 @@ class UltraViewCard(QFrame):
             self._status.setText("")
         self._status.setProperty("status", model.status)
         section_label = SECTION_LABELS_ZH.get(model.section, model.section)
-        self._foot_left.set_full_text(
-            f"{section_label} · {_range_text(model.x_range, model.x_unit)}"
-        )
-        self._foot_source.set_full_text(model.source_summary if model.show_source else "")
         self._sync_type_chip(section_label)
         self._set_image(model)
         _set_flag(self, "selected", model.selected)
@@ -595,6 +628,8 @@ class UltraViewCard(QFrame):
             title,
             STATUS_LABELS_ZH.get(model.status, model.status),
         ]
+        if model.locked:
+            parts.append("已锁定")
         if model.selected:
             parts.append("已选中")
         if model.dimmed:
@@ -606,7 +641,11 @@ class UltraViewCard(QFrame):
         if self._can_sync():
             parts.append("可同步")
         self.setAccessibleName(" ".join(part for part in parts if part))
-        self.setToolTip(_full_tooltip(title, model.section, model.source_summary, model.status))
+        details = _full_tooltip(title, model.section, card_summary(
+            model.signal_summary, model.source_summary, show_source=True,
+        ), model.status)
+        axis = _range_text(model.x_range, model.x_unit)
+        self.setToolTip(f"{details}\n横轴 {axis}" if axis else details)
 
     def set_selected(self, on: bool) -> None:
         wanted = bool(on)
@@ -624,6 +663,16 @@ class UltraViewCard(QFrame):
         if self._can_sync():
             sync_act = menu.addAction("同步到最新")
             sync_act.triggered.connect(self._emit_sync)
+        if not self._action_bar.isHidden():
+            if self._fit_is_enabled() and self._action_bar.button("fit").isHidden():
+                menu.addAction("按原图比例").triggered.connect(self._emit_autofit)
+            for key, label, slot in (
+                ("open", "打开源 View", self._emit_open_source),
+                ("focus", "临时放大", self._emit_focus),
+                ("remove", "从 Board 移除", self._emit_remove),
+            ):
+                if self._action_bar.button(key).isHidden():
+                    menu.addAction(label).triggered.connect(slot)
         replace_act = menu.addAction("替换为…")
         unplaced_act = menu.addAction("移到未放置")
         copy_act = menu.addAction("复制本卡图像")
@@ -653,34 +702,23 @@ class UltraViewCard(QFrame):
     def _apply_lod_visibility(self) -> None:
         vis = lod_visibility(self._lod_level)
         self.setProperty("lod", self._lod_level)
-        title_text = self._model.title or self._model.view_id
-        self._title.setVisible(bool(vis.title and self._lod_show_title and title_text))
-        self._sync_type_chip(SECTION_LABELS_ZH.get(self._model.section, self._model.section))
-        self._type_chip.setVisible(bool(vis.type_chip))
-        has_status = bool(self._status.text())
-        self._status.setVisible(bool(vis.trust and has_status))
-        self._sync_btn.setVisible(bool(vis.trust and self._can_sync()))
-        self._sync_action_bar()
-        self._squeeze_header_for_actions()
-        footer = bool(vis.footer and self._lod_show_source)
-        self._footer.setVisible(footer)
-        self._footer.setFixedHeight(CARD_FOOTER_HEIGHT if footer else 0)
+        self._layout_header()
         orphaned = self._model is not None and self._model.status == STATUS_ORPHANED
         self._orphan_bar.setVisible(bool(vis.body_actions and orphaned and not self._lod_presentation))
         self._set_preview_visible(bool(vis.preview))
+        self._position_open_button()
         _repolish(self)
 
     def _set_preview_visible(self, visible: bool) -> None:
         if visible:
             self._image.setMinimumHeight(max(8, MIN_CARD_CHROME_HEIGHT // 4))
             self._image.setMaximumHeight(QWIDGETSIZE_MAX)
-            self._image.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+            self._image.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
             self._image.setVisible(True)
-            # A raw image can have arrived while the preview was hidden at a
-            # lower LOD tier (``_set_image`` skips scaling in that case); fit
-            # it now so growing back to a preview-showing tier is never
-            # missing its pixmap.
-            self._fit_card_image()
+            # Showing the label can synchronously resize it and fit the
+            # preview. Only fill a deferred LOD image if that did not happen.
+            if self._raw_image is not None and self._scale_buffer is None:
+                self._fit_card_image()
             return
         self._image.setVisible(False)
         self._image.setMinimumHeight(0)
@@ -695,18 +733,21 @@ class UltraViewCard(QFrame):
             self._type_chip.setIcon(Icons.mode_ultraview())
         self._type_chip.setToolTip(label)
         self._type_chip.setAccessibleName(label)
-        icon_only = self._header.width() > 0 and self._header.width() < TYPE_CHIP_ICON_ONLY_WIDTH
-        if icon_only:
-            self._type_chip.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            self._type_chip.setText("")
-            self._type_chip.setFixedWidth(22)
-        else:
-            self._type_chip.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            self._type_chip.setText(label)
-            self._type_chip.setMinimumWidth(0)
-            self._type_chip.setMaximumWidth(QWIDGETSIZE_MAX)
-            hint = self._type_chip.sizeHint()
-            self._type_chip.setFixedWidth(max(22, hint.width() + 8))
+
+    def _position_open_button(self) -> None:
+        image = self._image
+        missing = self._model.status in (STATUS_MISSING, "no_result")
+        show = missing and not self._lod_presentation and not image.isHidden() and self._raw_image is None
+        if show:
+            size = self._open_btn.sizeHint()
+            y = image.height() // 2 + 10
+            show = size.width() <= image.contentsRect().width() and y + size.height() <= image.height() - CARD_IMAGE_PADDING
+            if show:
+                self._open_btn.setGeometry((image.width() - size.width()) // 2, y, size.width(), size.height())
+            text = MISSING_CARD_COPY + ("\n\n" if show else "")
+            if image.text() != text:
+                image.setText(text)
+        self._open_btn.setVisible(show)
 
     def set_preview_quality(self, quality: str) -> None:
         wanted = QUALITY_FAST if quality == QUALITY_FAST else QUALITY_SMOOTH
@@ -730,8 +771,6 @@ class UltraViewCard(QFrame):
                 and cache_key == self._raw_cache_key
             ):
                 return
-            if self._raw_image is None:
-                set_themed_style(self._image, "")
             self._raw_image = raw
             self._raw_cache_key = cache_key
             self._source_pixmap = None
@@ -752,8 +791,7 @@ class UltraViewCard(QFrame):
         self._scale_key = None
         self._image.setAlignment(Qt.AlignCenter)
         self._image.setPixmap(QPixmap())
-        set_themed_style(self._image, _empty_preview_style)
-        if model.status == STATUS_MISSING:
+        if model.status in (STATUS_MISSING, "no_result"):
             self._image.setText(MISSING_CARD_COPY)
         elif model.status == STATUS_ORPHANED:
             self._image.setText(ORPHANED_CARD_COPY)
@@ -762,11 +800,30 @@ class UltraViewCard(QFrame):
         else:
             self._image.setText("")
 
+    def paintEvent(self, event) -> None:  # noqa: N802
+        # A 1.5px selection stroke must not change layout or tint the plot.
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing)
+            active = self._model.selected or self._model.replacement_armed or self.property("dropActive") == "true"
+            edge = "line_strong" if self._card_hovered else "line"
+            if self._model.status == STATUS_ORPHANED:
+                edge = "warning"
+            stroke = 1.5 if active else 1.0
+            inset = stroke / 2
+            painter.setPen(QPen(QColor(titanium_color("selected" if active else edge)), stroke))
+            painter.setBrush(QColor(titanium_color("surface_solid")))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(inset, inset, -inset, -inset),
+                                    CARD_RADIUS - inset, CARD_RADIUS - inset)
+            if self._model.status == "updating":
+                painter.fillRect(CARD_IMAGE_PADDING, self._header.geometry().bottom() - 1,
+                                 self.width() - 2 * CARD_IMAGE_PADDING, 2, QColor(titanium_color("selected")))
+        finally:
+            painter.end()
+
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self._sync_type_chip(SECTION_LABELS_ZH.get(self._model.section, self._model.section))
-        self._sync_action_bar()
-        self._squeeze_header_for_actions()
+        self._layout_header()
 
     def enterEvent(self, event) -> None:  # noqa: N802
         self._card_hovered = True
@@ -787,6 +844,10 @@ class UltraViewCard(QFrame):
         QTimer.singleShot(0, self._apply_lod_visibility)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if event.type() == QEvent.Resize and watched is self._image:
+            self._position_open_button()
+            if lod_visibility(self._lod_level).preview:
+                self._fit_card_image()
         if watched in self._action_buttons:
             if event.type() == QEvent.FocusIn:
                 self._action_focus_revealed = True
@@ -804,7 +865,7 @@ class UltraViewCard(QFrame):
             self._fit_card_image()
 
     def _preview_fit_size(self) -> QSize:
-        """Inner label box after QSS padding, not the outer ``size()``."""
+        """Inner label box after image padding, not the outer ``size()``."""
         avail = self._image.contentsRect().size()
         if avail.width() < 2 or avail.height() < 2:
             return self._image.size()
@@ -832,8 +893,8 @@ class UltraViewCard(QFrame):
             int(self._raw_image.cacheKey()),
         )
         if self._scale_buffer is not None and self._scale_key == key:
-            self._image.setAlignment(Qt.AlignCenter)
-            self._image.setPixmap(self._scale_buffer)
+            if self._image.pixmap() is None:
+                self._image.setPixmap(self._scale_buffer)
             return
         if self._source_pixmap is None:
             self._source_pixmap = QPixmap.fromImage(self._raw_image)
@@ -1094,11 +1155,13 @@ class FreeGridCard(UltraViewCard):
         self._drag_shell_only = wanted
         if wanted:
             self._image.clear()
+            self._open_btn.hide()
             return
         if self._raw_image is not None:
             self._fit_card_image()
             return
         self._set_image(self._model)
+        self._position_open_button()
 
     def _fit_card_image(self) -> None:
         if getattr(self, "_drag_shell_only", False):

@@ -999,7 +999,7 @@ def test_card_visual_properties_and_accessible_name(qtbot):
     sync_btn = card.findChild(QToolButton, "ultraViewCardSyncButton")
     assert sync_btn is not None
     assert sync_btn.isVisible()
-    assert sync_btn.text() == "同步"
+    assert sync_btn.text() == "更新"
 
     harness.page.compare_rail()._buttons["frequency"].click()
     card = harness.page.card_widget("time", "time-1")
@@ -1363,8 +1363,8 @@ def test_chrome_height_stays_readable_at_supported_window_sizes(qtbot, qapp):
         qapp.processEvents()
         card = harness.page.card_widget("time", "time-1")
         heights.append((card.header_height(), card.footer_height()))
-        assert card.header_height() >= 24
-        assert card.footer_height() >= 20
+        assert card.header_height() == 34
+        assert card.footer_height() == 0
         assert card.header_height() + card.footer_height() >= MIN_CARD_CHROME_HEIGHT
     assert heights[0] == heights[1]
 
@@ -1800,8 +1800,8 @@ def test_card_focus_button_fits_inside_rounded_chrome(qtbot, qapp):
         assert button.accessibleName()
         assert button.focusPolicy() == Qt.TabFocus
         assert not button.icon().isNull()
-        assert button.width() == 22
-        assert button.height() == 22
+        assert button.width() == 26
+        assert button.height() == 26
     assert harness.page.card_context_island().isHidden()
 
 
@@ -4519,7 +4519,7 @@ def test_template_title_only_lod_hides_preview_backing_and_keeps_type(qtbot):
     assert "阶次" in (chip.text() + chip.toolTip() + chip.accessibleName())
     assert card._title.full_text() == "View 1"
     assert not card._image.isVisible() or card._image.height() == 0
-    assert not card._footer.isVisible()
+    assert card.footer_height() == 0
     assert card.isVisible()
     assert card.focusPolicy() == Qt.StrongFocus
     assert slot_occupant(harness.page.board(), card.slot_id()) == ref
@@ -4554,10 +4554,10 @@ def test_lod_matrix_keeps_type_chip_across_window_widths(qtbot):
         qtbot.wait(10)
         card = harness.page.card_widget("time", "View 1")
         assert card is not None
-        for zoom, expect_preview, expect_footer in (
-            (1.0, True, True),
-            (0.55, True, False),
-            (0.35, False, False),
+        for zoom, expect_preview in (
+            (1.0, True),
+            (0.55, True),
+            (0.35, False),
         ):
             harness.page.set_board_zoom(zoom)
             qtbot.wait(10)
@@ -4569,7 +4569,7 @@ def test_lod_matrix_keeps_type_chip_across_window_widths(qtbot):
                 assert card._image.isVisible() and card._image.height() > 0
             else:
                 assert not card._image.isVisible() or card._image.height() == 0
-            assert card._footer.isVisible() is expect_footer
+            assert card.footer_height() == 0
 
 
 def _panel_trigger(page, panel_id):
@@ -5109,3 +5109,20 @@ def test_hidden_connector_and_stroke_still_render_and_delete(qtbot):
     harness.page._delete_selection()
     QApplication.processEvents()
     assert harness.board.author_objects == []
+
+
+def test_missing_preview_drops_the_old_image_only_after_update_finishes(qtbot):
+    harness = _Harness(qtbot)
+    ref = make_ref("time", "time-1")
+    add_ref(harness.board, ref)
+    page = harness.page
+    page.set_board(harness.board)
+    preview = FakePreview(ref=ref, image=_image(), title="道路输入", source_summary="old.csv")
+    page.apply_preview_and_status(ref, preview, STATUS_STALE, True)
+    page.apply_preview_and_status(ref, None, "updating", True)
+    assert page.card_widget("time", "time-1").model().image is preview.image
+    page.apply_preview_and_status(ref, None, STATUS_MISSING, True)
+    card = page.card_widget("time", "time-1")
+    assert card.model().image is None and card.model().source_summary == ""
+    assert card._open_btn.isVisible()
+    assert "暂无结果" in card._image.text()

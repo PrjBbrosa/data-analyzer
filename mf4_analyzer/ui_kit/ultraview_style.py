@@ -16,7 +16,7 @@ from types import MappingProxyType
 
 from mf4_analyzer.data_display_color import parse_hex, to_hex
 
-from .themes.active import ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
+from .themes.active import ULTRAVIEW_COLORS, ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
 
 
 _CATEGORY_WASH_WEIGHT = 0.14
@@ -67,8 +67,8 @@ def _refresh_theme_tokens() -> None:
         "ink": frame["ULTRAVIEW_FRAME_INK"],
         "muted": frame["ULTRAVIEW_FRAME_MUTED"],
         "quiet": frame["ULTRAVIEW_FRAME_QUIET"],
-        "line": frame["ULTRAVIEW_FRAME_LINE"],
-        "line_strong": frame["ULTRAVIEW_FRAME_LINE_STRONG"],
+        "line": ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE"],
+        "line_strong": ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE_STRONG"],
         "brand": frame["ULTRAVIEW_FRAME_BRAND"],
         "brand_deep": frame["ULTRAVIEW_FRAME_BRAND_DEEP"],
         "selected": frame["ULTRAVIEW_FRAME_SELECTED"],

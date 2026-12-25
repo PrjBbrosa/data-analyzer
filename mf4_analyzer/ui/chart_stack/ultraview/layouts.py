@@ -41,6 +41,11 @@ CARD_FIT_CHROME_HEIGHT = (
 # the image; leftover belongs on the sides.
 
 
+def card_summary(signal_summary: str, source_summary: str, *, show_source: bool) -> str:
+    """Show signals independently of the optional source file name."""
+    return " · ".join(text for text in (signal_summary, source_summary if show_source else "") if text)
+
+
 def preview_reading_box(
     avail_width: int,
     avail_height: int,

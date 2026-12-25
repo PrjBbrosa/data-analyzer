@@ -157,7 +157,7 @@ def test_gutter_is_ultraview_owned_constant():
 
 def test_card_chrome_minimum_is_not_scaled_with_board_size():
     assert CARD_HEADER_HEIGHT + CARD_FOOTER_HEIGHT == MIN_CARD_CHROME_HEIGHT
-    assert MIN_CARD_CHROME_HEIGHT >= 48
+    assert MIN_CARD_CHROME_HEIGHT == 34
     assert HERO_LAYOUTS
 
 

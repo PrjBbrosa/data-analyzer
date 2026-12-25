@@ -81,6 +81,8 @@ def _semantic_fields(model: CardViewModel) -> dict[str, object]:
         "tab_color": model.tab_color,
         "status": model.status,
         "source_summary": model.source_summary,
+        "signal_summary": model.signal_summary,
+        "locked": model.locked,
         "axis_kind": model.axis_kind,
         "x_unit": model.x_unit,
         "x_range": model.x_range,
@@ -202,7 +204,8 @@ def test_template_slot_map_keeps_empty_slots_none():
     models = card_models_for_slots(
         {"primary": ref, "aux_1": None},
         chrome_by_key={("time", "time-1"): _chrome()},
-        records={ref: _record()},
+        records={ref: _record(source_summary="run.mf4")},
+        locked_refs={ref},
         statuses={ref: STATUS_STALE},
         exists={ref: True},
     )
@@ -211,6 +214,12 @@ def test_template_slot_map_keeps_empty_slots_none():
     assert models["primary"].slot_id == "primary"
     assert models["primary"].title == "道路输入"
     assert models["primary"].status == STATUS_STALE
+    assert models["primary"].locked
+    assert models["primary"].signal_summary == "time-src"
+    assert models["primary"].source_summary == "run.mf4"
+    from mf4_analyzer.ui.chart_stack.ultraview.layouts import card_summary
+    assert card_summary("time-src", "run.mf4", show_source=False) == "time-src"
+    assert card_summary("time-src", "run.mf4", show_source=True) == "time-src · run.mf4"
 
 
 def test_card_view_model_matches_page_card_model(qtbot):

@@ -88,8 +88,9 @@ def source_for(
     chrome: LibraryChromeFacts | None,
     record: Any,
 ) -> str:
-    lib_val = "" if chrome is None else chrome.source_summary
-    return chrome_value(live, lib_val, _record_text(record, "source_summary"))
+    # LibraryRow.source_summary holds checked channel labels. Only the
+    # captured metadata identifies the file that supplied the preview.
+    return _record_text(record, "source_summary")
 
 
 def status_for(explicit_status: str | None, exists: bool, record: Any) -> str:
@@ -143,6 +144,7 @@ def card_view_model(
     show_title: bool,
     show_source: bool,
     show_card_actions: bool,
+    locked: bool = False,
 ) -> CardViewModel:
     axis_kind = axis_kind_from_record(record)
     x_unit, x_range = x_unit_and_range_from_record(record)
@@ -154,6 +156,8 @@ def card_view_model(
         tab_color=color_for(ref, live, chrome, record),
         status=status_for(explicit_status, live, record),
         source_summary=source_for(ref, live, chrome, record),
+        signal_summary=chrome.source_summary if live and chrome is not None else "",
+        locked=locked,
         axis_kind=axis_kind,
         x_unit=x_unit,
         x_range=x_range,
@@ -175,6 +179,7 @@ def card_models_for_slots(
     statuses: Mapping[UltraViewRef, str] | None = None,
     exists: Mapping[UltraViewRef, bool] | None = None,
     selected: Collection[UltraViewRef] | None = None,
+    locked_refs: Collection[UltraViewRef] = (),
     compare_filter: str = COMPARE_FILTER_ALL,
     replacement_ref: UltraViewRef | None = None,
     replacement_slot: str | None = None,
@@ -201,6 +206,7 @@ def card_models_for_slots(
             record=records.get(ref),
             explicit_status=statuses[ref] if ref in statuses else None,
             selected=ref in selected_refs,
+            locked=ref in locked_refs,
             compare_filter=compare_filter,
             replacement_armed=replacement_armed_for(
                 ref, slot_id, replacement_ref, replacement_slot

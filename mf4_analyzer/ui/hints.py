@@ -1571,7 +1571,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.sync",
-        text="源已变化时可同步最新预览",
+        text="源已变化时，点「更新」刷新预览",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=79,
@@ -1613,7 +1613,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.statuses",
-        text="卡片四态：新、旧、缺、孤儿",
+        text="更新时保留旧图，暂无结果可打开源 View",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=45,
@@ -1627,7 +1627,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.display",
-        text="显示：标题/来源；常驻操作随工程保存",
+        text="标题行可显示来源，常驻操作随工程保存",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=35,

@@ -9,8 +9,8 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QEvent, QObject, QPoint, QSize, Qt
-from PyQt5.QtGui import QMouseEvent
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt
+from PyQt5.QtGui import QColor, QImage, QMouseEvent
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QMessageBox, QStackedWidget, QToolButton, QWidget
 
@@ -24,13 +24,17 @@ from mf4_analyzer.ui.chart_stack.ultraview.widgets import (
     UltraViewCard,
 )
 from mf4_analyzer.ui.ultraview_state import (
+    STATUS_FRESH,
     STATUS_MISSING,
+    STATUS_ORPHANED,
+    STATUS_STALE,
     FreeGridPlacement,
     GridBounds,
     GridRect,
     UltraViewRef,
 )
 from mf4_analyzer.ui_kit import load_stylesheet
+from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 from tests.ui_kit._qss_parse import load_style_qss
 
 _REMOVE_TIP = "从当前 Board 移除（不删除源 View）"
@@ -184,6 +188,121 @@ def test_card_action_bar_uses_board_paths_and_marks_existing_remove_as_danger(
     assert remove.property("danger") == "true"
     stylesheet = load_style_qss()
     assert '[role="cardAction"][danger="true"]' not in stylesheet
+
+
+def _assert_header_spacing(card):
+    header = _header(card)
+    header.layout().activate()
+    visible = sorted(
+        (w for w in header.findChildren(QWidget, options=Qt.FindDirectChildrenOnly)
+         if w.isVisible()),
+        key=lambda w: w.x(),
+    )
+    for widget in visible:
+        assert header.rect().contains(widget.geometry()), widget.objectName()
+    for first, second in zip(visible, visible[1:]):
+        assert first.geometry().right() < second.x(), (
+            first.objectName(), first.geometry(), second.objectName(), second.geometry(),
+        )
+
+
+def test_single_header_prioritizes_title_without_moving_the_preview(qtbot, qapp):
+    card = _make_card(qtbot, qapp, size=QSize(387, 250))
+    card.apply_model(_model(
+        title="转向力矩 · A", signal_summary="Torque", source_summary="run-A.mf4",
+        x_unit="s", x_range=(0., 10.), status=STATUS_FRESH,
+        show_card_actions=False, locked=True,
+    ))
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
+    qapp.processEvents()
+    assert card._status.isHidden() and card._sync_btn.isHidden()
+    assert card._lock.isVisible() and not card._lock.icon().isNull()
+    assert card._type_chip.size() == card._lock.size() == QSize(16, 16)
+    assert card._title.text() == "转向力矩 · A"
+    assert card._summary.text() == "Torque · run-A.mf4"
+    assert card._summary.x() - card._title.geometry().right() == 9
+    assert "0–10 s" in card.toolTip()
+    assert card._header.geometry() == QRect(0, 0, 387, 34)
+    assert card.findChild(QWidget, "ultraViewCardFooter") is None
+    assert card._image.contentsRect().translated(card._image.pos()) == QRect(6, 40, 375, 204)
+    _assert_header_spacing(card)
+    size, image, title = card.size(), card._image.geometry(), card._title.geometry()
+    QApplication.sendEvent(card, QEvent(QEvent.Enter))
+    qapp.processEvents()
+    _assert_header_spacing(card)
+    assert card.size() == size and card._image.geometry() == image
+    assert card._title.geometry() == title
+    assert card._summary.text().endswith("…")
+    assert card._summary.toolTip() == "Torque · run-A.mf4"
+    assert all(card.action_button(action).size() == QSize(26, 26) for action in _FULL_ACTIONS)
+
+    card.apply_lod(LOD_FULL, show_title=True, show_source=False)
+    qapp.processEvents()
+    assert card._summary.text() == "Torque"
+
+
+def test_stale_updating_and_selection_keep_old_pixels_and_geometry(qtbot, qapp):
+    card = _make_card(qtbot, qapp)
+    image = QImage(480, 230, QImage.Format_ARGB32)
+    image.fill(Qt.magenta)
+    card.apply_model(_model(status=STATUS_STALE, image=image, show_card_actions=False))
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
+    qapp.processEvents()
+    assert card._status.text() == "源已变化" and card._status.isVisible()
+    assert card._sync_btn.text() == "更新" and card._sync_btn.isVisible()
+    anchor = card._sync_btn.geometry()
+    QApplication.sendEvent(card, QEvent(QEvent.Enter))
+    qapp.processEvents()
+    assert card._sync_btn.geometry() == anchor
+    _assert_header_spacing(card)
+
+    before = card._image.geometry()
+    cache = card.scale_buffer().cacheKey()
+    card.apply_model(replace(card.model(), status="updating"))
+    qapp.processEvents()
+    assert card._sync_btn.isHidden() and card._status.text() == "正在更新"
+    assert card._image.geometry() == before
+    assert card.scale_buffer().cacheKey() == cache
+    frame = card.grab().toImage()
+    dpr = frame.devicePixelRatioF()
+
+    def color(x, y):
+        return frame.pixelColor(round(x * dpr), round(y * dpr))
+
+    selected = QColor(titanium_color("selected"))
+    panel = QColor(titanium_color("surface_solid"))
+    assert color(250, 31) == panel
+    assert color(250, 32) == color(250, 33) == selected
+    assert color(250, 34) == panel
+    assert color(250, 120) == QColor(Qt.magenta)
+    card.set_selected(True)
+    frame = card.grab().toImage()
+    assert color(0, 120) == selected and color(3, 120) == panel
+    assert color(250, 120) == QColor(Qt.magenta)
+    assert card._image.geometry() == before
+    assert card.scale_buffer().cacheKey() == cache
+
+
+def test_missing_and_deleted_cards_offer_actions_for_their_source(qtbot, qapp):
+    card = _make_card(qtbot, qapp)
+    assert card._status.text() == "暂无结果"
+    assert "UltraView 不会自动计算" in card._image.text()
+    assert card._open_btn.isVisible() and card._open_btn.text() == "打开源 View"
+    with qtbot.waitSignal(card.open_source_requested) as opened:
+        qtbot.mouseClick(card._open_btn, Qt.LeftButton)
+    assert opened.args == ["time", "view-1"]
+    card.apply_model(_model(status=STATUS_ORPHANED))
+    qapp.processEvents()
+    assert card._open_btn.isHidden() and card._sync_btn.isHidden()
+    assert card._status.text() == "源 View 已删除"
+    assert card._rebind_btn.isVisible() and card._rebind_btn.text() == "重新绑定"
+    assert card._remove_btn.isVisible() and card._remove_btn.text() == "移除"
+    with qtbot.waitSignal(card.rebind_arm_requested) as rebound:
+        qtbot.mouseClick(card._rebind_btn, Qt.LeftButton)
+    assert rebound.args == opened.args
+    with qtbot.waitSignal(card.remove_ref_requested) as removed:
+        qtbot.mouseClick(card._remove_btn, Qt.LeftButton)
+    assert removed.args == opened.args
 
 
 def test_unpinned_card_actions_only_show_on_hover_or_keyboard_focus(qtbot, qapp):
@@ -558,14 +677,12 @@ def test_buttonless_move_over_card_children_sets_resize_cursor_without_the_frame
     image = card.findChild(QWidget, "ultraViewCardImage")
     header = card.findChild(QWidget, "ultraViewCardHeader")
     footer = card.findChild(QWidget, "ultraViewCardFooter")
-    assert image is not None and header is not None and footer is not None
+    assert image is not None and header is not None and footer is None
     assert image.hasMouseTracking()
     assert header.hasMouseTracking()
-    assert footer.hasMouseTracking()
     swallow = _AcceptButtonlessMove()
     image.installEventFilter(swallow)
     header.installEventFilter(swallow)
-    footer.installEventFilter(swallow)
     router = ViewportGestureRouter(
         canvas_host=board,
         viewport=_IdleViewport(),
@@ -600,10 +717,10 @@ def test_buttonless_move_over_card_children_sets_resize_cursor_without_the_frame
         _send_buttonless(image, image.mapFrom(card, center))
         assert board.cursor().shape() == before
         south = QPoint(card.width() // 2, card.height() - 4)
-        assert footer.geometry().contains(south)
-        _send_buttonless(footer, footer.mapFrom(card, south))
+        assert image.geometry().contains(south)
+        _send_buttonless(image, image.mapFrom(card, south))
         assert board.cursor().shape() == Qt.SizeVerCursor
-        assert footer.cursor().shape() == Qt.SizeVerCursor
+        assert image.cursor().shape() == Qt.SizeVerCursor
         _send_buttonless(image, QPoint(-10000, -10000))
         assert board.cursor().shape() == before
         assert swallow.count >= 5
@@ -684,3 +801,17 @@ if __name__ == "__main__":
         _probe_card_dpr(float(sys.argv[2]))
     else:
         raise SystemExit("usage: test_ultraview_card_actions.py --dpr-child RATIO")
+
+
+def test_thumbnail_update_target_does_not_disappear_under_the_mouse(qtbot, qapp):
+    card = _make_card(qtbot, qapp, size=QSize(140, 96))
+    card.apply_model(_model(status=STATUS_STALE, show_card_actions=False))
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
+    qapp.processEvents()
+    assert card._sync_btn.isVisible()
+    target = card._sync_btn.geometry()
+    QApplication.sendEvent(card, QEvent(QEvent.Enter))
+    qapp.processEvents()
+    assert card._sync_btn.isVisible() and card._sync_btn.geometry() == target
+    assert card.action_button("more").isVisible()
+    _assert_header_spacing(card)

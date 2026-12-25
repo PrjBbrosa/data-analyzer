@@ -28,7 +28,7 @@ from mf4_analyzer.ui.ultraview_state import (
     UltraViewRef,
 )
 
-from .compositor import compose_board, composed_slot_rects
+from .compositor import compose_board, composed_slot_rects, draw_card, draw_export_canvas
 from .floating_layout import DEFAULT_MINIMAP_SIZE
 from .free_grid import (
     GridMetrics,
@@ -38,13 +38,10 @@ from .free_grid import (
 )
 from .layouts import (
     BASE_BOARD_SIZE,
-    CARD_FOOTER_HEIGHT,
-    CARD_HEADER_HEIGHT,
     content_rect,
     slot_rects,
 )
 from .card_widgets import CardViewModel
-from .widgets_common import STATUS_LABELS_ZH
 from ....ui_kit.themes.active import SURFACE_COLORS, ULTRAVIEW_COLORS
 
 
@@ -315,7 +312,7 @@ class BoardOverview(QFrame):
         self._request_compose()
 
     def refresh_theme(self) -> None:
-        if self._board is not None:
+        if self._board is not None or self._models:
             self._request_compose()
 
     def _request_compose(self) -> None:
@@ -397,35 +394,21 @@ class BoardOverview(QFrame):
         else:
             image_size = BASE_BOARD_SIZE
         image = QImage(*image_size, QImage.Format_ARGB32)
-        image.fill(QColor(SURFACE_COLORS["SURFACE_MUTED_FILL"]))
         painter = QPainter(image)
         try:
             painter.setRenderHint(QPainter.Antialiasing, True)
-            for slot_id, (x, y, width, height) in self._slot_rects().items():
+            painter.setRenderHint(QPainter.TextAntialiasing, True)
+            draw_export_canvas(painter, *image_size)
+            for slot_id, rect in self._slot_rects().items():
                 model = self._models.get(slot_id)
-                painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_EDGE"]))
-                painter.setBrush(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_BG"]))
-                painter.drawRoundedRect(x, y, width, height, 5, 5)
                 if model is None:
-                    painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_HINT_TEXT"]))
-                    painter.drawText(QRect(x, y, width, height), Qt.AlignCenter, "空槽")
+                    draw_card(painter, rect, None, None, "")
                     continue
-                header_h = CARD_HEADER_HEIGHT if model.show_title else 0
-                footer_h = CARD_FOOTER_HEIGHT if model.show_source else 0
-                painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_TITLE_TEXT"]))
-                if header_h:
-                    painter.drawText(QRect(x + 8, y, width - 16, header_h), Qt.AlignVCenter | Qt.AlignLeft, model.title or model.view_id)
-                raw = model.image if isinstance(model.image, QImage) else None
-                image_rect = QRect(x + 4, y + header_h, max(0, width - 8), max(0, height - header_h - footer_h))
-                if raw is not None and not raw.isNull():
-                    painter.drawImage(image_rect, raw)
-                else:
-                    painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_HINT_TEXT"]))
-                    painter.drawText(image_rect, Qt.AlignCenter, STATUS_LABELS_ZH.get(model.status, "尚无可用结果"))
-                if footer_h:
-                    painter.fillRect(x + 1, y + height - footer_h, width - 2, footer_h, QColor(SURFACE_COLORS["SURFACE_SUBTLE_BG"]))
-                    painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_SLOT_PREVIEW_SOURCE_TEXT"]))
-                    painter.drawText(QRect(x + 8, y + height - footer_h, width - 16, footer_h), Qt.AlignVCenter | Qt.AlignLeft, model.source_summary)
+                draw_card(
+                    painter, rect, UltraViewRef(model.section, model.view_id), model,
+                    model.status, show_title=model.show_title,
+                    show_source=model.show_source, locked=model.locked,
+                )
         finally:
             painter.end()
         self._image = image

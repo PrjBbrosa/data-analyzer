@@ -103,22 +103,7 @@ ALLOWED_DUPLICATE_SELECTORS: dict[str, str] = {
     "QLabel#ultraViewNavZoomLabel": (
         "共享 island 标题字重后接等宽 zoom 标签"
     ),
-    # UltraView card / empty-slot: first page block vs migration overlay.
-    "QWidget#ultraViewCard": (
-        "UltraView legacy 迁移期保留"
-    ),
-    'QWidget#ultraViewCard[selected="true"]': (
-        "UltraView legacy 迁移期保留"
-    ),
-    'QWidget#ultraViewCard[replacementArmed="true"]': (
-        "UltraView legacy 迁移期保留"
-    ),
-    'QWidget#ultraViewCard[orphaned="true"]': (
-        "UltraView legacy 迁移期保留"
-    ),
-    'QWidget#ultraViewCard[dropActive="true"]': (
-        "UltraView legacy 迁移期保留"
-    ),
+    # UltraView empty-slot: first page block vs migration overlay.
     "QWidget#ultraViewEmptySlot": (
         "UltraView legacy 迁移期保留"
     ),

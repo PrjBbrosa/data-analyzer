@@ -55,7 +55,8 @@ _ROW_OVERLAP_RATIO = 0.5
 _ROW_CENTER_FACTOR = 0.5
 _OVERLAP_EPS = 1e-6
 
-_Score = tuple[int, int, int, int, int, int, int, tuple[tuple[int, int, int, int], ...]]
+_ScoreVector = tuple[int, int, int, int, int, int, int, tuple[tuple[int, int, int, int], ...]]
+_Score = tuple[bool, _ScoreVector]
 
 
 @dataclass(frozen=True)
@@ -466,7 +467,7 @@ def material_card_fit_delta(
     preview_aspect: float | None,
     metrics: GridMetrics,
 ) -> MaterialCardFitDelta | None:
-    """Read-only origin-pinned hug probe using canonical chrome 34 / 24 / 8."""
+    """Read-only origin-pinned hug probe using canonical card chrome."""
     aspect, used_fallback = _finite_aspect(preview_aspect)
     if used_fallback and preview_aspect is None:
         return None
@@ -680,10 +681,10 @@ def solve_smart_layout(
     placements = tuple((work.fact.ref, rects[index]) for index, work in enumerate(works))
     diagnostics.extend(_quality_diagnostics(works, rects, metrics))
     diagnostics.extend(_forced_gap_diagnostics(works, rects))
-    leftover = _unlocked_captured_have_material_leftover(
+    leftover = _material_fit_leftover(
         works, rects, metrics, min_w, min_h, require_min
     )
-    if leftover:
+    if leftover == "captured":
         diagnostics.append("material_fit_leftover")
         return _result(
             False,
@@ -1131,6 +1132,15 @@ def _packed_origin(
     return max(bottoms) if bottoms else 0
 
 
+def _balanced_areas(rects: Sequence[GridRect], metrics: GridMetrics) -> bool:
+    areas = []
+    for rect in rects:
+        _x, _y, width, height = inner_reading_box(rect, metrics)
+        areas.append(width * height)
+    smallest = min(areas, default=0)
+    return smallest <= 0 or max(areas) / smallest <= BALANCED_AREA_RATIO + 1e-9
+
+
 def _beam_search(
     works: Sequence[_Work],
     pack_order: Sequence[int],
@@ -1206,6 +1216,18 @@ def _beam_search(
             break
         next_beam.sort(key=lambda item: item[0])
         trimmed = next_beam[:BEAM_WIDTH]
+        # With mixed aspects, the best fills can all violate the area cap.
+        # Rescue only an entirely invalid final beam from already visited
+        # candidates, preserving the order and budget of normal searches.
+        if mode == "balanced" and step + 1 == n and not any(
+            _balanced_areas(occupied, metrics) for _, _, occupied, _, _ in trimmed
+        ):
+            trimmed = []
+            for item in next_beam[BEAM_WIDTH:]:
+                if _balanced_areas(item[2], metrics):
+                    trimmed.append(item)
+                    if len(trimmed) == BEAM_WIDTH:
+                        break
         beam = [(rects, occupied, last, origin_row) for _key, rects, occupied, last, origin_row in trimmed]
         if not beam:
             break
@@ -1578,14 +1600,15 @@ def _forced_gap_diagnostics(
     return tuple(tokens)
 
 
-def _unlocked_captured_have_material_leftover(
+def _material_fit_leftover(
     works: Sequence[_Work],
     rects: Sequence[GridRect],
     metrics: GridMetrics,
     min_w: int,
     min_h: int,
     require_min: bool,
-) -> bool:
+) -> Literal["captured", "fallback"] | None:
+    fallback = False
     legal = {
         (item[0], item[1])
         for item in _legal_spans(min_w, min_h, require_min, metrics)
@@ -1593,7 +1616,7 @@ def _unlocked_captured_have_material_leftover(
     for work, rect in zip(works, rects, strict=True):
         if work.locked is not None:
             continue
-        if work.fact.preview_confidence != "captured" or work.aspect_fallback:
+        if not work.aspect_fallback and work.fact.preview_confidence != "captured":
             continue
         delta = material_card_fit_delta(rect, work.aspect, metrics)
         if _material_delta_is_noop(delta):
@@ -1604,8 +1627,10 @@ def _unlocked_captured_have_material_leftover(
         )
         if hug not in legal:
             continue
-        return True
-    return False
+        if not work.aspect_fallback:
+            return "captured"
+        fallback = True
+    return "fallback" if fallback else None
 
 
 def _evaluate(
@@ -1627,12 +1652,15 @@ def _evaluate(
     placed = compacted
     if not _hard_constraints(works, placed, metrics, min_w, min_h, require_min, mode):
         return None
-    if _unlocked_captured_have_material_leftover(
+    leftover = _material_fit_leftover(
         works, placed, metrics, min_w, min_h, require_min
-    ):
+    )
+    if leftover == "captured":
         return None
+    # Prefer the same stable fit as a capture, but a guessed aspect must
+    # never disqualify the only legal placement beside a locked card.
     score = _score_vector(works, placed, metrics, viewport, min_w, min_h, mode)
-    return placed, score
+    return placed, (leftover == "fallback", score)
 
 
 def _hard_constraints(
@@ -1677,12 +1705,7 @@ def _hard_constraints(
                 if not adjacent and current.row != prev.row + prev.row_span:
                     return False
     if mode == "balanced":
-        areas = []
-        for rect in rects:
-            _x, _y, width, height = inner_reading_box(rect, metrics)
-            areas.append(width * height)
-        if areas and min(areas) > 0 and max(areas) / min(areas) > BALANCED_AREA_RATIO + 1e-9:
-            return False
+        return _balanced_areas(rects, metrics)
     return True
 
 
@@ -1694,7 +1717,7 @@ def _score_vector(
     min_w: int,
     min_h: int,
     mode: str,
-) -> _Score:
+) -> _ScoreVector:
     placements = tuple(FreeGridPlacement(work.fact.ref, rect) for work, rect in zip(works, rects, strict=True))
     layout_metrics = canonical_screen_metrics(placements)
     union = union_grid_rect(rects)

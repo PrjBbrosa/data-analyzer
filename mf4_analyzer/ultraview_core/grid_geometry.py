@@ -38,8 +38,8 @@ BOARD_PADDING = 16
 SLOT_GUTTER = 12
 BASE_BOARD_SIZE = (1600, 900)
 CARD_HEADER_HEIGHT = 34
-CARD_FOOTER_HEIGHT = 24
-CARD_IMAGE_PADDING = 8
+CARD_FOOTER_HEIGHT = 0
+CARD_IMAGE_PADDING = 6
 
 # These are deliberately smaller than P1's reading-card floor.  A four-micro-
 # column free-grid card is an allowed thumbnail role; the Board scrolls rather
@@ -205,7 +205,7 @@ def rect_to_pixels(
 
 
 def inner_reading_box(rect: GridRect, metrics: GridMetrics) -> tuple[int, int, int, int]:
-    """Outer card pixels minus header 34, footer 24, image padding 8 on each side → x,y,w,h."""
+    """Deduct the scaled header and image padding from the outer card rectangle."""
     outer_x, outer_y, outer_w, outer_h = rect_to_pixels(rect, metrics)
     _base, scale = metrics._exact_source()
     header = CARD_HEADER_HEIGHT * scale
@@ -346,7 +346,7 @@ def union_grid_rect(rects: Iterable[GridRect]) -> GridRect | None:
 
 @dataclass(frozen=True)
 class HugChrome:
-    """Origin-pinned Card Fit chrome. Defaults are canonical 34 / 24 / 8."""
+    """Origin-pinned Card Fit chrome using the shared card dimensions."""
 
     header_height: int = CARD_HEADER_HEIGHT
     footer_height: int = CARD_FOOTER_HEIGHT

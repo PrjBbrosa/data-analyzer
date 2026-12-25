@@ -254,9 +254,13 @@ def test_preview_reading_box_uses_the_capture_aspect_not_4x3():
     assert box_w / box_h == pytest.approx(1600 / 900, rel=0.02)
 
 
-def test_fit_rect_for_aspect_prefers_side_gutter_over_bottom_gap():
+@pytest.mark.parametrize(
+    ("columns", "expected_gaps"),
+    [(4, (0, 11)), (5, (23, 0))],
+)
+def test_fit_rect_for_aspect_minimizes_gutters_on_the_microgrid(columns, expected_gaps):
     metrics = screen_grid_metrics([])
-    origin = GridRect(0, 0, 4, 5)
+    origin = GridRect(0, 0, columns, 5)
     image = (1600, 900)
     facts = unconstrained_card_fit_facts(origin, image, metrics)
 
@@ -275,7 +279,7 @@ def test_fit_rect_for_aspect_prefers_side_gutter_over_bottom_gap():
     reading_w, reading_h = preview_reading_box(width, plot_h, image)
     side = width - reading_w
     bottom = plot_h - reading_h
-    assert side + 1 >= bottom
+    assert (side, bottom) == expected_gaps
 
 
 def test_microgrid_autofit_reduces_actual_preview_unused_fraction():
@@ -329,11 +333,11 @@ def test_fit_rect_for_aspect_tall_frf_from_standard_trims_width():
 
 
 def test_fit_chrome_includes_image_padding():
-    assert CARD_IMAGE_PADDING == 8
+    assert CARD_IMAGE_PADDING == 6
     assert CARD_FIT_CHROME_HEIGHT == (
         CARD_HEADER_HEIGHT + CARD_FOOTER_HEIGHT + 2 * CARD_IMAGE_PADDING
     )
-    assert CARD_FIT_CHROME_HEIGHT == MIN_CARD_CHROME_HEIGHT + 16
+    assert CARD_FIT_CHROME_HEIGHT == MIN_CARD_CHROME_HEIGHT + 12
 
 
 def test_fit_rect_for_aspect_matches_user_contract():
@@ -593,6 +597,40 @@ def _rect_corners(rect: tuple[int, int, int, int]) -> tuple[tuple[int, int], ...
         (x, y + height - 1),
         (x + width - 1, y + height - 1),
     )
+
+
+def test_locked_card_keeps_selection_without_resize_handles(qtbot):
+    from PyQt5.QtCore import QPoint, QRect, Qt
+
+    from mf4_analyzer.ui.chart_stack.ultraview.widgets import CardViewModel, FreeGridBoard
+
+    board = FreeGridBoard()
+    qtbot.addWidget(board)
+    item = _placement("a", GridRect(0, 0, 4, 3))
+    model = CardViewModel(slot_id="a", section="time", view_id="a", locked=True)
+    board.set_free_grid([item], {item.ref: model})
+    board.show()
+    board.select_only("time", "a")
+    card = board.card_for("time", "a")
+    overlay = board.ghost_overlay()
+    assert overlay._selection_rects == (card.geometry(),)
+    edge = QPoint(card.width() - 2, card.height() // 2)
+    outside = card.mapTo(board, edge + QPoint(4, 0))
+    handle_pixel = QRect(outside, outside)
+    assert overlay.grab(handle_pixel).toImage().pixelColor(0, 0).alpha() == 0
+    assert board.classify_press(edge, card=card).handle is None
+    assert board.classify_press(outside).handle is None
+    qtbot.mousePress(card, Qt.LeftButton, pos=edge)
+    assert board.gesture().session().handle is None
+    qtbot.mouseRelease(card, Qt.LeftButton, pos=edge)
+    qtbot.mouseClick(card, Qt.LeftButton, Qt.ShiftModifier, pos=edge)
+    assert not board.gesture().selection()
+
+    board.select_only("time", "a")
+    board.set_free_grid([item], {item.ref: replace(model, locked=False)})
+    assert overlay.grab(handle_pixel).toImage().pixelColor(0, 0).alpha() > 0
+    assert board.classify_press(edge, card=card).handle == "e"
+    assert board.classify_press(outside).handle == "e"
 
 
 def test_handle_hit_zones_are_centered_on_the_edge_and_corners_win():

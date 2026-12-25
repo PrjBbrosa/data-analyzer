@@ -839,12 +839,17 @@ def test_card_preview_keeps_top_pixels_inside_qss_padding(qtbot, qapp):
     card._fit_card_image()
     qapp.processEvents()
     contents = card._image.contentsRect()
-    assert contents.top() > 0
-    assert contents.left() > 0
+    assert contents.top() == contents.left() == 6
     grab = card._image.grab().toImage()
+    # The preview is centered in the padded area, including when the
+    # available height exceeds the source's native height.
+    pixmap = card._image.pixmap()
+    dpr = grab.devicePixelRatioF()
+    plot_height = pixmap.height() / pixmap.devicePixelRatioF()
+    top = round((contents.top() + (contents.height() - plot_height) / 2) * dpr)
     found = False
-    for y in range(contents.top(), min(contents.top() + 16, contents.bottom())):
-        for x in range(contents.left(), contents.right(), 8):
+    for y in range(top - 1, top + 4):
+        for x in range(round(contents.left() * dpr), round(contents.right() * dpr), 8):
             pixel = QColor(grab.pixel(x, y))
             if pixel.red() > 200 and pixel.blue() > 200 and pixel.green() < 80:
                 found = True
@@ -1141,15 +1146,15 @@ def test_zoom_fit_does_not_mutate_free_grid_rects(qtbot):
     assert after == before
 
 
-def test_lod_hides_footer_below_sixty_percent(qtbot):
+def test_footer_stays_absent_across_zoom_levels(qtbot):
     harness = _Harness(qtbot)
     _free, cards = _prepare_free_grid(harness, qtbot, "a")
     card = cards[0]
-    assert card.footer_height() == 24 or card._footer.isVisible()
+    assert card.footer_height() == 0
     harness.page.set_board_zoom(0.5)
-    assert not card._footer.isVisible()
+    assert card.footer_height() == 0
     harness.page.set_board_zoom(1.0)
-    assert card._footer.isVisible()
+    assert card.footer_height() == 0
 
 
 def _type_chip(card):
@@ -1201,7 +1206,7 @@ def test_compact_lod_hides_footer_but_keeps_preview_type_and_trust(qtbot):
     assert card._title.full_text() == "View 1"
     assert card._image.isVisible()
     assert card._image.height() > 8
-    assert not card._footer.isVisible()
+    assert card.footer_height() == 0
     assert card._status.isVisible()
     assert card._status.objectName() == "ultraViewCardStatus"
     assert chip.objectName() != card._status.objectName()
@@ -1240,7 +1245,7 @@ def test_title_only_lod_hides_preview_body_and_empty_backing(qtbot):
     assert card._title.full_text() == "View 1"
     assert not card._image.isVisible() or card._image.height() == 0
     assert card._image.minimumHeight() == 0
-    assert not card._footer.isVisible()
+    assert card.footer_height() == 0
     assert card.action_bar().isVisible()
     assert not card._orphan_bar.isVisible()
     assert card.focusPolicy() == Qt.StrongFocus

@@ -271,7 +271,7 @@ def test_card_fit_module_has_no_qt_imports():
         (640, 480),
     ],
 )
-@pytest.mark.parametrize("footer_height", [CARD_FOOTER_HEIGHT, 0])
+@pytest.mark.parametrize("footer_height", [CARD_FOOTER_HEIGHT, 24])
 def test_card_fit_matches_bruteforce_oracle(image, footer_height):
     metrics = screen_grid_metrics([])
     origin = GridRect(0, 0, 8, 6)
@@ -315,14 +315,14 @@ def test_card_fit_matches_bruteforce_oracle_for_live_chrome_dto(qapp, qtbot):
         image_widget = card.findChild(QWidget, "ultraViewCardImage")
         header = card.findChild(QWidget, "ultraViewCardHeader")
         footer = card.findChild(QWidget, "ultraViewCardFooter")
-        assert image_widget is not None and header is not None and footer is not None
+        assert image_widget is not None and header is not None and footer is None
         contents = image_widget.contentsRect()
         return _facts(
             origin,
             (1600, 900),
             metrics,
             header_height=0 if header.isHidden() else header.height(),
-            footer_height=0 if footer.isHidden() else footer.height(),
+            footer_height=card.footer_height(),
             image_margin_x=max(0, int(contents.x())),
             image_margin_y=max(0, int(contents.y())),
         )
@@ -330,7 +330,8 @@ def test_card_fit_matches_bruteforce_oracle_for_live_chrome_dto(qapp, qtbot):
     card.apply_lod(LOD_FULL, show_title=True, show_source=True)
     qtbot.wait(10)
     full_facts = facts_from_live_card()
-    assert full_facts.footer_height > 0
+    assert full_facts.footer_height == 0
+    assert full_facts.image_margin_x == full_facts.image_margin_y == 6
     full_result = solve_card_fit(full_facts)
     assert full_result.candidate == brute_force_oracle(full_facts)
 
@@ -340,11 +341,9 @@ def test_card_fit_matches_bruteforce_oracle_for_live_chrome_dto(qapp, qtbot):
     assert no_footer_facts.footer_height == 0
     no_footer_result = solve_card_fit(no_footer_facts)
     assert no_footer_result.candidate == brute_force_oracle(no_footer_facts)
-    assert (
-        no_footer_facts.footer_height != full_facts.footer_height
-        or no_footer_result.candidate != full_result.candidate
-        or no_footer_result.score != full_result.score
-    )
+    assert no_footer_facts == full_facts
+    assert no_footer_result.candidate == full_result.candidate
+    assert no_footer_result.score == full_result.score
 
 
 def test_card_fit_search_stays_in_the_hug_window():

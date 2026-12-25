@@ -48,6 +48,7 @@ from ..chart_stack.ultraview.author_tools import (
     SelectionDeleteIntent,
     SelectionNudgeIntent,
 )
+from ..chart_stack.ultraview.page_projection import LibraryChromeFacts, card_view_model
 from ..chart_stack.ultraview.preview_store import PreviewStore
 from ..chart_stack.ultraview.card_fit import CardFitFacts
 from ..chart_stack.ultraview.widgets import LibraryRow
@@ -1218,26 +1219,27 @@ class UltraViewCoordinator(QObject):
             text = f"{text} +{extra}"
         return text
 
+    def _card_preview_status(self, ref, record, *, usable: bool = True) -> tuple[bool, bool, str]:
+        """Derive the same live status for a card and its export without clearing errors."""
+        exists = self._ref_exists(ref)
+        digest = self.current_digest_for(ref) if exists and usable else None
+        valid = record is not None and PreviewStore.image_valid(record.image)
+        captured = record.captured_digest if record else None
+        status = derive_preview_status(exists, valid, captured, digest)
+        if exists and (self._sync_current_ref == ref or any(item[0] == ref for item in self._sync_work_queue)):
+            status = "updating"
+        elif exists and status != "fresh":
+            status = self._sync_errors.get(ref, status)
+        return exists, valid, status
+
     def _push_preview(self, ref: UltraViewRef, *, usable: bool = True) -> None:
         page = self.page()
         if page is None:
             return
         record = self.store.get(ref)
-        exists = self._ref_exists(ref)
-        digest = (
-            self.current_digest_for(ref) if exists and usable else None
-        )
-        image_valid = record is not None and PreviewStore.image_valid(
-            getattr(record, "image", None)
-        )
-        captured = getattr(record, "captured_digest", None) if record else None
-        status = derive_preview_status(exists, image_valid, captured, digest)
-        if exists and (self._sync_current_ref == ref or any(item[0] == ref for item in self._sync_work_queue)):
-            status = "updating"
-        elif status == "fresh":
+        exists, image_valid, status = self._card_preview_status(ref, record, usable=usable)
+        if status == "fresh":
             self._sync_errors.pop(ref, None)
-        elif exists and ref in self._sync_errors:
-            status = self._sync_errors[ref]
         page.apply_preview_and_status(ref, record, status, exists)
         if image_valid and any(ref in placed_ref_set(board) for board in self._workspace.boards):
             self.store.touch(ref)
@@ -1686,19 +1688,32 @@ class UltraViewCoordinator(QObject):
         records = {}
         statuses = {}
         board = active_board(self._workspace)
+        # Export the same title and checked-channel projection as the card.
+        # Preview records retain the file name and are never mutated here.
+        states = {
+            UltraViewRef(section, str(state.view_id)): state
+            for section, manager in self._iter_managers() for state in manager.views
+        }
+        placed = placed_ref_set(board)
         for ref in all_refs(board):
+            if ref not in placed:
+                continue
             record = self.store.get(ref)
-            records[ref] = record
-            if record is not None and PreviewStore.image_valid(getattr(record, "image", None)):
-                if ref in placed_ref_set(board):
-                    self.store.touch(ref)
-            exists = self._ref_exists(ref)
-            digest = self.current_digest_for(ref) if exists else None
-            image_valid = record is not None and PreviewStore.image_valid(
-                getattr(record, "image", None)
+            exists, image_valid, statuses[ref] = self._card_preview_status(ref, record)
+            if image_valid:
+                self.store.touch(ref)
+            state = states.get(ref)
+            chrome = None if state is None else LibraryChromeFacts(
+                section=ref.section, view_id=ref.view_id,
+                name=state.name, source_summary=self._checked_summary(state),
             )
-            captured = getattr(record, "captured_digest", None) if record else None
-            statuses[ref] = derive_preview_status(exists, image_valid, captured, digest)
+            records[ref] = card_view_model(
+                slot_id="", ref=ref, live=exists, chrome=chrome, record=record,
+                explicit_status=statuses[ref], selected=False, compare_filter=COMPARE_FILTER_ALL,
+                replacement_armed=False, show_title=board.show_titles,
+                show_source=board.show_sources, show_card_actions=False,
+                locked=ref in board.locked_refs,
+            )
         return compose_board(board, records, statuses, scale=scale)
 
     def _compose_or_toast(self, *, scale: int, action: str) -> QImage | None:

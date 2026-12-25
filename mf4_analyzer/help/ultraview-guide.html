@@ -27,7 +27,7 @@
       <div class="paths">
         <div class="path reveal d3"><div class="tagA">打开</div><div class="ptxt">在时域 / 频谱 / 时频 / 阶次 / 频响里，点各工作区 <b>View 栏最右侧 UltraView</b>，打开只读对照板。不重新计算、不补图、不改源 View。</div></div>
         <div class="path reveal d4"><div class="tagA g">加入</div><div class="ptxt">在源工作区里，<b>View 标签右键 → 加入总览</b>。也可以从总览左侧 <b>View 库</b>搜索后添加。从库中添加或拖入时，已有结果会自动补图。没有分析结果时，请先在源 View 计算。</div></div>
-        <div class="path reveal d5"><div class="tagA">打开原 View</div><div class="ptxt">每张卡片右上角胶囊可直接点「打开原 View」、临时聚焦、按原图比例和<b>从当前 Board 移除</b>，不用先选中；移除<b>不删除源 View</b>，可用 Ctrl/Cmd+Z 恢复。过期才出现「同步」。更多菜单含锁定（后续智能排版保留位置）、替换、移到未放置、复制本卡图像和尺寸预设。点「打开原 View」回到那个稳定身份的源工作区，而不是按显示名称猜测。左侧工具栏「一键更新源」可一次同步全部已变化预览，仍不重新计算。</div></div>
+        <div class="path reveal d5"><div class="tagA">打开原 View</div><div class="ptxt">悬停或聚焦卡片后，右上角可直接点「打开原 View」、临时聚焦、按原图比例和<b>从当前 Board 移除</b>，不用先选中；移除<b>不删除源 View</b>，可用 Ctrl/Cmd+Z 恢复。出现「源已变化」时点「更新」。更多菜单含锁定（后续智能排版保留位置）、替换、移到未放置、复制本卡图像和尺寸预设。点「打开原 View」回到那个稳定身份的源工作区，而不是按显示名称猜测。左侧工具栏「一键更新源」可一次同步全部已变化预览，仍不重新计算。</div></div>
       </div>
     </div>
   </section>
@@ -82,7 +82,7 @@
       <div class="topbar reveal d1"><span class="eyebrow">04 · <b>四态</b></span><span class="turbo-rule"></span></div>
       <div class="step-head reveal d2"><span class="big">新 · 旧 · 缺 · 孤儿</span><h2>卡片状态只描述预览，不触发计算</h2></div>
       <div class="paths">
-        <div class="path reveal d3"><div class="tagA">新 / 旧</div><div class="ptxt"><b>新</b>表示预览与当前展示一致。<b>旧</b>表示源 View 后来变了，更新期间保留旧图。若更新失败，可点同步重试。</div></div>
+        <div class="path reveal d3"><div class="tagA">新 / 旧</div><div class="ptxt">最新预览不显示标记。<b>源已变化</b>时可点「更新」。更新期间保留旧图，标题行下方显示进度线。</div></div>
         <div class="path reveal d4"><div class="tagA g">缺</div><div class="ptxt"><b>暂无结果</b>时请打开源 View 查看。总览只抓取已有结果，不触发计算。</div></div>
         <div class="path reveal d5"><div class="tagA">孤儿</div><div class="ptxt">源 View 已被删掉。卡片提供<b>重新绑定</b>或从当前 Board 移除；移除不删除任何仍存在的源 View，不会假装还活着。</div></div>
       </div>
@@ -102,8 +102,8 @@
         </div>
         <div class="mock reveal d3">
           <div class="cap"><span>显示开关</span><em>标题 / 来源可导出</em></div>
-          <div class="row"><span>标题</span><b>可关，不留空带</b></div>
-          <div class="row"><span>来源</span><b>可关，页脚高度为 0</b></div>
+          <div class="row"><span>标题</span><b>可隐藏，保留类型和状态</b></div>
+          <div class="row"><span>来源</span><b>可接在信号摘要后，悬停看横轴范围</b></div>
           <div class="row"><span>卡片操作</span><b>常驻可关；悬停或键盘聚焦时显示</b></div>
           <div class="row"><span>板名</span><b>工具栏内直接改</b></div>
           <p class="note">标题/来源开关同时作用于屏幕与 PNG。项目会记住板名、布局和各 Board 的这两项显示；卡片操作常驻适用于当前工程的所有 Board，保存项目后保留。从 schema 3 打开的工程升到 schema 4 时，「卡片操作常驻」改为工程级偏好，Board 上的旧开关不再写回；从 schema 4 打开的工程升到 schema 5 时，旧 12 列坐标会自动转换为 24 列微格，屏幕上的卡片位置和尺寸保持不变；旧工程里的 viewport 相机会被忽略，打开总览仍走适应内容。</p>
@@ -133,7 +133,7 @@
           <div class="blk reveal d3"><span class="k">Board</span><p>左上名称旁的 ▾ 打开弹层：点行切换，拖拽排序，行尾复制 / 删除。双击名称或 F2 重命名。顶栏 <b>＋</b> 新建空板。最多创建 <b>20</b> 个 Board；从项目读回时超过 20 只警告，不会丢板。</p></div>
           <div class="blk reveal d4"><span class="k">自由网格</span><p>新 Board <b>默认自由网格</b>。<b>12 列</b>是基准网格和导出标尺；内部使用 <b>24 列微格</b>，因此不改变旧卡片的视觉尺寸，却能以半格精度贴合预览比例，减少上下或左右留白。工作区随内容扩展，四周可<b>四向平移</b>；<b>左键按住空白框选</b>，<b>右键按住拖动画布</b>；拖到边缘会自动平移并扩展画布。最多 <b>24 张</b>已放置、<b>200</b> 个 View。整数网格，卡片 1× 尺寸与导出同口径，窗口拉伸或缩放<b>不改变卡片长宽比</b>。导出 PNG 按已放置内容裁切。库或托盘拖入时，卡片按<b>释放点附近</b>插入；拖到已有卡片并停留出现替换环，才会替换。<b>直接拖卡片移动</b>，选中后拖边角改尺寸（Shift 保持比例）。右上角「按原图比例」按当前预览尺度收紧卡片外壳去贴图像宽高比，减少留白，不整板重选尺寸。移动不改任何卡的格数，缩放只改当前卡。拖动时完整 ghost 同时显示本卡和被推移卡的最终位置；无合法落点则拒绝并说明原因和下一步，不弹确认框。空白处拖动画框<b>框选</b>多张，Shift+点加减选，组移动一次提交。Delete / Backspace 从当前 Board 移除全组，<b>不删除源 View</b>。键盘仍可用 <b>Option+方向键</b> 微调、<b>Option+Shift+方向键</b> 改尺寸。卡片右键选尺寸预设。直接移动、调整或移除后可使用 <b>Ctrl/Cmd+Z / Ctrl+Shift+Z</b> 恢复或重做（编辑板名或搜索时仍走文本撤销）。画布<b>空白处右击</b>可适应内容（只缩放画布，不改卡片）、100%、概览、<b>智能排版</b>（重新计算大小与位置，可撤销）、<b>紧凑排列</b>（保留尺寸只消空洞）、复制图片、导出 PNG。布局已是最优状态时智能排版不写撤销。卡片更多菜单「锁定」后，后续智能排版保留位置；锁定卡片占用空间时布局未改变。无法排入时可用等大网格完成降级排版。WWT 导入后的一次排版可撤销；保存重开不重排。预览分辨率较低时打开源 View 后可更新。</p></div>
           <div class="blk reveal d5"><span class="k">定位</span><p>右下角缩略图（minimap）只在<b>自由网格</b>且内容超出视口、出现真实滚动条时显示；模板、整板概览、演示或打开控制面板时隐藏。工具栏「概览」看整板，点一张卡回到阅读位置。当前布局模式用填充高亮，打开的面板用描边；关掉面板不会切换布局。都不改源 View、不重新计算。</p></div>
-          <div class="blk reveal d5"><span class="k">画布缩放</span><p>每次打开 UltraView 或切换 Board 都<b>自动适应</b>已放置内容（空 Board 按两卡工作框），不恢复上次平移或缩放。<b>Ctrl+滚轮</b>或触控板捏合以光标为锚缩放，范围 <b>25%–300%</b>。<b>左键按住空白框选</b>，<b>右键按住拖动画布</b>；空格+拖、中键拖或手掌也可<b>四向平移</b>；拖到边缘自动平移并扩展画布。工具栏 − / 百分比 / ＋ / <b>适应</b> / 100%。<b>适应内容</b>只缩放画布、不改卡片，把已放置卡片居中填满点阵画布，最高 <b>300%</b>；<b>100%</b> 保持当前视口中心。双击卡片<b>临时聚焦</b>最高 300%，<b>Esc</b> 返回。≥60% 为完整卡片；40%–59% 为紧凑卡（隐藏页脚，保留预览、类型标签和信任状态）；低于 40% 为标题卡（预览高度为 0，并隐藏页脚与正文动作）。三种缩放都保留类型标签；用户标题不会被自动改名。整板概览仍保留，因为适应档位不能替代点卡片跳转。</p></div>
+          <div class="blk reveal d5"><span class="k">画布缩放</span><p>每次打开 UltraView 或切换 Board 都<b>自动适应</b>已放置内容（空 Board 按两卡工作框），不恢复上次平移或缩放。<b>Ctrl+滚轮</b>或触控板捏合以光标为锚缩放，范围 <b>25%–300%</b>。<b>左键按住空白框选</b>，<b>右键按住拖动画布</b>；空格+拖、中键拖或手掌也可<b>四向平移</b>；拖到边缘自动平移并扩展画布。工具栏 − / 百分比 / ＋ / <b>适应</b> / 100%。<b>适应内容</b>只缩放画布、不改卡片，把已放置卡片居中填满点阵画布，最高 <b>300%</b>；<b>100%</b> 保持当前视口中心。双击卡片<b>临时聚焦</b>最高 300%，<b>Esc</b> 返回。≥60% 为完整卡片；40%–59% 为紧凑卡（隐藏摘要，保留预览、类型标签和状态）；低于 40% 为标题卡（预览高度为 0，并隐藏正文动作）。三种缩放都保留类型标签；用户标题不会被自动改名。整板概览仍保留，因为适应档位不能替代点卡片跳转。</p></div>
         </div>
         <div class="mock reveal d3">
           <div class="cap"><span>容量</span><em>硬上限</em></div>

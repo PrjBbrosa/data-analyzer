@@ -97,7 +97,7 @@ def test_chrome_and_board_size_match_layouts_literals():
     chrome = {"CARD_HEADER_HEIGHT", "CARD_FOOTER_HEIGHT", "CARD_IMAGE_PADDING"}
     assert chrome <= imported
     assert chrome.isdisjoint(layouts)
-    assert (CARD_HEADER_HEIGHT, CARD_FOOTER_HEIGHT, CARD_IMAGE_PADDING) == (34, 24, 8)
+    assert (CARD_HEADER_HEIGHT, CARD_FOOTER_HEIGHT, CARD_IMAGE_PADDING) == (34, 0, 6)
     assert BASE_BOARD_SIZE == layouts["BASE_BOARD_SIZE"] == (1600, 900)
     assert grid_geometry.BOARD_PADDING == layouts["BOARD_PADDING"] == 16
     assert grid_geometry.SLOT_GUTTER == layouts["SLOT_GUTTER"] == 12

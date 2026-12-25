@@ -30,6 +30,7 @@ from mf4_analyzer.ui.chart_stack.ultraview.preview_store import PreviewStore
 from mf4_analyzer.ui.main_window import MainWindow
 from mf4_analyzer.ui.ultraview_state import (
     STATUS_MISSING,
+    STATUS_ORPHANED,
     STATUS_STALE,
     UltraViewRef,
     add_ref,
@@ -639,3 +640,151 @@ def test_export_canvas_matches_unzoomed_screen_in_both_themes(qtbot):
                     assert image.pixelColor(x, y) == QColor(color)
     finally:
         theme_runtime._activate(previous)
+
+
+def test_export_and_overview_match_screen_card_reading_box(qapp, qtbot):
+    from PyQt5.QtCore import QRect
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from mf4_analyzer.ui_kit.ultraview_style import titanium_color
+    from mf4_analyzer.ui.chart_stack.ultraview.board_aux_widgets import BoardOverview
+    from mf4_analyzer.ui.chart_stack.ultraview.card_widgets import CardViewModel, UltraViewCard
+
+    load_stylesheet(qapp)
+    board = default_board()
+    set_layout(board, "grid_2x2")
+    ref = make_ref("time", "speed")
+    add_ref(board, ref)
+    key = board.placements[0].slot_id
+    x, y, w, h = composed_slot_rects(board, title=False)[key]
+    ink = QColor("#ED018A")
+    raw = _image(2 * (w - 12), 2 * (h - 46), color=ink.name())
+    model = CardViewModel(key, ref.section, ref.view_id, title="Speed", image=raw,
+                          status="fresh", source_summary="run.mf4")
+    card = UltraViewCard(model)
+    qtbot.addWidget(card)
+    card.resize(w, h)
+    card.show()
+    qapp.processEvents()
+    box = QRect(6, 40, w - 12, h - 46)
+
+    overview = BoardOverview()
+    qtbot.addWidget(overview)
+    overview.set_board(board.layout_id, board.primary_ratio, {key: model})
+    overview.show()
+    qapp.processEvents()
+    panel = QColor(titanium_color("surface_solid"))
+    for factor in (1, 2):
+        output = compose_board(board, {ref: model}, {ref: model.status}, scale=factor, title=False)
+        slot = output.copy(x * factor, y * factor, w * factor, h * factor)
+        if factor == 1:
+            assert overview._image.copy(x, y, w, h) == slot
+        left, top = box.x() * factor, box.y() * factor
+        right, bottom = left + box.width() * factor, top + box.height() * factor
+        for px, py in ((left, top), (right - 1, bottom - 1)):
+            assert slot.pixelColor(px, py) == ink
+        for px, py in ((left - 1, top), (left, top - 1), (right, top), (left, bottom)):
+            assert slot.pixelColor(px, py) == panel
+    assert card.header_height() == 34
+    assert card._image.contentsRect().translated(card._image.pos()) == box
+
+
+def test_export_card_status_summary_and_lock_preserve_the_preview(qapp):
+    from mf4_analyzer.ui.chart_stack.ultraview.card_widgets import CardViewModel
+    from mf4_analyzer.ui_kit.ultraview_style import titanium_color
+
+    board = default_board()
+    ref = make_ref("time", "speed")
+    add_ref(board, ref)
+    template_to_free_grid(board)
+    key = f"grid:{ref.section}:{ref.view_id}"
+    x, y, w, h = composed_slot_rects(board, title=False)[key]
+    model = CardViewModel(key, ref.section, ref.view_id, title="Speed",
+                          source_summary="run.mf4", image=_image(100, 60))
+
+    def capture(status):
+        image = compose_board(board, {ref: model}, {ref: status}, title=False)
+        return image.copy(x, y, w, 34), image.copy(x + 6, y + 40, w - 12, h - 46)
+
+    header, preview = capture("fresh")
+    progress = QColor(titanium_color("selected"))
+    for status in (STATUS_STALE, "updating", STATUS_ORPHANED, "timeout"):
+        changed, old = capture(status)
+        assert changed != header
+        assert old == preview
+        if status == STATUS_ORPHANED:
+            assert changed.pixelColor(0, 17) == QColor(titanium_color("warning"))
+        if status == "updating":
+            assert changed.pixelColor(5, 32) != progress
+            assert changed.pixelColor(6, 32) == progress
+            assert changed.pixelColor(w // 2, 31) != progress
+            assert changed.pixelColor(w // 2, 32) == progress
+            assert changed.pixelColor(w // 2, 33) == progress
+    assert capture(STATUS_MISSING)[1] != preview
+    board.show_sources = False
+    no_file, unchanged = capture("fresh")
+    assert no_file != header
+    assert unchanged == preview
+    model.signal_summary = "EngineSpeed"
+    with_signal, unchanged = capture("fresh")
+    assert with_signal != no_file
+    assert unchanged == preview
+    board.locked_refs.add(ref)
+    locked, unchanged = capture("fresh")
+    assert locked.copy(w - 22, 9, 16, 16) != with_signal.copy(w - 22, 9, 16, 16)
+    assert unchanged == preview
+
+
+def test_export_card_edges_and_opaque_panel_follow_theme(qapp):
+    from mf4_analyzer.ui_kit import theme_runtime
+    from mf4_analyzer.ui_kit.themes.active import theme_id
+
+    previous = theme_id()
+    board = default_board()
+    ref = make_ref("fft", "signal")
+    add_ref(board, ref)
+    template_to_free_grid(board)
+    x, y, w, h = composed_slot_rects(board, title=False)["grid:fft:signal"]
+    try:
+        for theme, edge, surface in (
+            ("precision_light", "#DCE1E1", "#FFFFFF"),
+            ("graphite", "#3C3D41", "#2D2E31"),
+        ):
+            theme_runtime._activate(theme)
+            image = compose_board(board, {}, {}, title=False)
+            assert image.pixelColor(x, y + h // 2) == QColor(edge)
+            assert image.pixelColor(x + w - 1, y + h // 2) == QColor(edge)
+            assert image.pixelColor(x + 3, y + h // 2) == QColor(surface)
+    finally:
+        theme_runtime._activate(previous)
+
+
+def test_export_tracks_live_header_without_overwriting_captured_metadata(qtbot, monkeypatch):
+    from mf4_analyzer.ui.main_window import ultraview_coordinator
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    uv = window._ultraview
+    state = window.view_manager.get(0)
+    ref = UltraViewRef("time", state.view_id)
+    add_ref(uv.board, ref)
+    state.checked = [("source-a", "Torque")]
+    uv.store.publish(ref, _image(160, 90), digest="previous", meta=_meta(ref, title="Old"))
+    uv.board.locked_refs.add(ref)
+    uv._sync_work_queue.append((ref, state))
+    uv._push_preview(ref)
+    result = {}
+
+    def capture(board, records, statuses, *, scale):
+        result.update(record=records[ref], status=statuses[ref])
+        return QImage()
+
+    monkeypatch.setattr(ultraview_coordinator, "compose_board", capture)
+    uv._compose_board(1)
+    record = result["record"]
+    assert result["status"] == record.status == "updating"
+    assert record.title == state.name
+    assert record.signal_summary == "Torque"
+    assert record.source_summary == "file.mf4"
+    assert record.locked
+    assert uv.store.get(ref).title == "Old"
+    assert uv.store.get(ref).image.cacheKey() == record.image.cacheKey()

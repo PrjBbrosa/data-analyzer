@@ -43,6 +43,7 @@ from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 from mf4_analyzer.ui.command_registry import _unique_key_bindings
 from mf4_analyzer.ui.ultraview_state import (
     COMPARE_FILTER_ALL,
+    STATUS_MISSING,
     STATUS_ORPHANED,
     STATUS_STALE,
     ULTRAVIEW_PAGE_OBJECT_NAME,
@@ -2593,7 +2594,11 @@ class UltraViewPage(QWidget):
         if parsed is None:
             return
         changed = False
-        if record_like is not None and self._previews.get(parsed) is not record_like:
+        # A pending capture can temporarily omit its record. A definitive
+        # missing result must retire the old pixels and their file name.
+        if record_like is None and status == STATUS_MISSING:
+            changed = self._previews.pop(parsed, None) is not None
+        elif record_like is not None and self._previews.get(parsed) is not record_like:
             self._previews[parsed] = record_like
             changed = True
         status_s = str(status)
@@ -4064,12 +4069,12 @@ class UltraViewPage(QWidget):
     def _axis_for(self, ref: UltraViewRef) -> str | None:
         return axis_kind_from_record(self._previews.get(ref))
 
-    def _sync_overview(self) -> None:
-        records = {}
-        statuses = {}
-        for ref in membership_set(self._board):
-            records[ref] = self._previews.get(ref)
-            statuses[ref] = self._status_for(ref)
+    def _sync_overview(self, models) -> None:
+        records = {
+            UltraViewRef(model.section, model.view_id): model
+            for model in models if model is not None
+        }
+        statuses = {ref: model.status for ref, model in records.items()}
         self._overview.set_projection(self._board, records, statuses)
 
     def _refresh_projection(self) -> None:
@@ -4100,6 +4105,7 @@ class UltraViewPage(QWidget):
             statuses=self._statuses,
             exists=self._ref_exists,
             selected=self._interaction.card_selection(),
+            locked_refs=self._board.locked_refs,
             compare_filter=self._compare_filter,
             replacement_ref=self._replacement_ref,
             replacement_slot=self._replacement_slot,
@@ -4111,7 +4117,7 @@ class UltraViewPage(QWidget):
         self._grid.set_grid(self._board.layout_id, self._board.primary_ratio, models)
         self._sync_board_stack_geometry(self._grid)
         self._apply_lod_chrome()
-        self._sync_overview()
+        self._sync_overview(models.values())
         titles, colors, statuses = tray_chrome_maps(
             self._board.unplaced,
             chrome_by_key=chrome_by_key,
@@ -4246,6 +4252,7 @@ class UltraViewPage(QWidget):
             record=self._previews.get(ref),
             explicit_status=self._statuses[ref] if ref in self._statuses else None,
             selected=ref in self._interaction.card_selection(),
+            locked=ref in self._board.locked_refs,
             compare_filter=self._compare_filter,
             replacement_armed=replacement_armed_for(
                 ref, slot_id, self._replacement_ref, self._replacement_slot
@@ -4268,6 +4275,7 @@ class UltraViewPage(QWidget):
             statuses=self._statuses,
             exists=self._ref_exists,
             selected=self._interaction.card_selection(),
+            locked_refs=self._board.locked_refs,
             compare_filter=self._compare_filter,
             replacement_ref=self._replacement_ref,
             replacement_slot=self._replacement_slot,
@@ -4309,7 +4317,7 @@ class UltraViewPage(QWidget):
             warnings.append("X 范围不一致")
         self._rail.set_axis_warning(" · ".join(warnings))
         self._sync_transient_chrome(warnings)
-        self._sync_overview()
+        self._sync_overview(models.values())
         self._focus.setGeometry(self.rect())
 
     def _place_canvas_for_scroll(

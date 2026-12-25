@@ -134,6 +134,13 @@ def _reject_feedback(reason: LayoutRejectReason | None) -> str:
     return text_for_reason(reason)
 
 
+def _card_handle_at(card: FreeGridCard, local: QPoint) -> str | None:
+    """Use the same local hit band for child presses and board hover/press."""
+    if card.model().locked:
+        return None
+    return hit_handle((0, 0, card.width(), card.height()), (local.x(), local.y()))
+
+
 @dataclass(frozen=True)
 class _CardReleaseSnapshot:
     """Value-only input needed after a card release can rebuild its widgets."""
@@ -1149,14 +1156,18 @@ class FreeGridBoard(QWidget):
         ):
             return
         rects = []
+        has_locked_card = False
         for ref in self._gesture.selection():
             widget = self._widgets.get(ref)
             if widget is None:
                 continue
+            has_locked_card = has_locked_card or widget.model().locked
             geom = widget.geometry()
             rects.append((geom.x(), geom.y(), geom.width(), geom.height()))
         rects.extend(self._author.projected_selection_rects())
-        self._overlay.set_selection_rects(rects, handles=len(rects) == 1)
+        self._overlay.set_selection_rects(
+            rects, handles=len(rects) == 1 and not has_locked_card
+        )
 
     def handle_card_mouse_press(
         self,
@@ -1173,13 +1184,10 @@ class FreeGridBoard(QWidget):
         if ref is None or placement is None:
             return
         self._pending_shift_toggle = None
+        handle = None
+        if already_selected and len(self._gesture.selection()) == 1:
+            handle = _card_handle_at(card, event.pos())
         if event.modifiers() & Qt.ShiftModifier:
-            handle = None
-            if already_selected and len(self._gesture.selection()) == 1:
-                handle = hit_handle(
-                    (0, 0, card.width(), card.height()),
-                    (event.pos().x(), event.pos().y()),
-                )
             if handle is not None:
                 board_pos = self._logical_board_pos(
                     self._board_pos(card, event.pos())
@@ -1198,12 +1206,6 @@ class FreeGridBoard(QWidget):
             return
         if ref not in self._gesture.selection():
             self._interaction.select_only_card(ref)
-        handle = None
-        if already_selected and len(self._gesture.selection()) == 1:
-            handle = hit_handle(
-                (0, 0, card.width(), card.height()),
-                (event.pos().x(), event.pos().y()),
-            )
         board_pos = self._logical_board_pos(self._board_pos(card, event.pos()))
         grab = (event.pos().x(), event.pos().y())
         group_origins = None
@@ -2118,10 +2120,7 @@ class FreeGridBoard(QWidget):
                 selected = already_selected or ref in self._interaction.card_selection()
                 if selected and len(self._interaction.card_selection()) == 1:
                     local = target.mapFrom(self, pos) if card is None else pos
-                    handle = hit_handle(
-                        (0, 0, target.width(), target.height()),
-                        (local.x(), local.y()),
-                    )
+                    handle = _card_handle_at(target, local)
         elif target is not None:
             ref = parse_ref_payload(
                 {"section": target.model().section, "view_id": target.model().view_id}
@@ -2176,11 +2175,7 @@ class FreeGridBoard(QWidget):
         widget = self._widgets.get(ref)
         if widget is None:
             return None
-        geom = widget.geometry()
-        handle = hit_handle(
-            (geom.x(), geom.y(), geom.width(), geom.height()),
-            (pos.x(), pos.y()),
-        )
+        handle = _card_handle_at(widget, widget.mapFrom(self, pos))
         if handle is None:
             return None
         return str(handle), CardKey(ref)

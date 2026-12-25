@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Mapping
 
-from PyQt5.QtCore import QRect, Qt
+from PyQt5.QtCore import QRect, QRectF, Qt
 from PyQt5.QtGui import (
     QColor,
     QFont,
@@ -24,12 +24,11 @@ from PyQt5.QtGui import (
     QPen,
 )
 
-from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
-from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
+from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 from mf4_analyzer.ui.ultraview_state import (
     GRID_COLUMNS,
     LAYOUT_MODE_FREE_GRID,
-    SECTION_LABELS_ZH,
     STATUS_MISSING,
     STATUS_ORPHANED,
     STATUS_STALE,
@@ -45,17 +44,26 @@ from .author_style import active_author_theme
 from .canvas_dots import board_bg, build_dot_tile, dot_tile_key
 from .elastic_workspace import author_content_bounds, content_bounds
 from .feedback import format_export_too_large
+from .floating_layout import (
+    CARD_HEADER_INSETS,
+    CARD_HEADER_INSETS_NARROW,
+    CARD_NARROW_WIDTH,
+    CARD_RADIUS,
+)
 from .free_grid import GridMetrics, export_grid_metrics, rect_to_pixels
 from .layouts import (
     BASE_BOARD_SIZE,
     BOARD_PADDING,
-    CARD_FOOTER_HEIGHT,
     CARD_HEADER_HEIGHT,
+    CARD_IMAGE_PADDING,
+    card_summary,
     content_rect,
     logical_board_size,
+    preview_reading_box,
     slot_rects,
 )
 from .preview_store import PreviewStore
+from .widgets_common import SYNC_FAILURES
 
 TITLE_BAND = 36
 MAX_EXPORT_EDGE = 8192
@@ -63,34 +71,27 @@ MAX_EXPORT_PIXELS = 16_000_000
 
 
 def card_bg():
-    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_BG"], 118)
+    return QColor(titanium_color("surface_solid"))
+
 
 def card_border():
-    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_EDGE"], 166)
+    return QColor(titanium_color("line"))
 
-def card_footer_wash():
-    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_FOOTER_WASH"], 126)
 
 def title_color():
-    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_TITLE"])
+    return QColor(titanium_color("ink"))
+
 
 def muted_color():
-    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_MUTED_TEXT"])
+    return QColor(titanium_color("muted"))
 
-def placeholder_bg():
-    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_PLACEHOLDER_BG"])
-
-def status_colors():
-    return {
-        STATUS_STALE: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_STALE_TEXT"]),
-        STATUS_MISSING: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_MISSING_TEXT"]),
-        STATUS_ORPHANED: QColor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_STATUS_ORPHANED_TEXT"]),
-    }
 
 STATUS_TEXT = {
+    **SYNC_FAILURES,
     STATUS_STALE: "源已变化",
-    STATUS_MISSING: "尚无可用结果",
-    STATUS_ORPHANED: "源已删除",
+    STATUS_MISSING: "暂无结果",
+    STATUS_ORPHANED: "源 View 已删除",
+    "updating": "正在更新",
 }
 
 
@@ -268,7 +269,7 @@ def compose_board(
     try:
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.TextAntialiasing, True)
-        _draw_export_canvas(painter, width, height)
+        draw_export_canvas(painter, width, height)
         _draw_board(painter, board, records, statuses, factor, title=title)
     finally:
         painter.end()
@@ -316,22 +317,19 @@ def _draw_board(painter, board, records, statuses, factor: int, *, title: bool) 
             str(board.name or ""),
         )
     rects = composed_slot_rects(board, scale=factor, title=title)
-    if board.layout_mode == LAYOUT_MODE_FREE_GRID:
-        for item in board.free_grid:
-            key = f"grid:{item.ref.section}:{item.ref.view_id}"
-            _draw_slot(painter, board, rects[key], item.ref, records, statuses, factor)
-        _draw_free_grid_author_objects(painter, board, factor, title=title)
-        return
-    for slot_id in layout_slots(board.layout_id):
-        _draw_slot(
-            painter,
-            board,
-            rects[slot_id],
-            slot_occupant(board, slot_id),
-            records,
-            statuses,
-            factor,
+    free = board.layout_mode == LAYOUT_MODE_FREE_GRID
+    if free:
+        slots = ((f"grid:{item.ref.section}:{item.ref.view_id}", item.ref) for item in board.free_grid)
+    else:
+        slots = ((key, slot_occupant(board, key)) for key in layout_slots(board.layout_id))
+    for key, ref in slots:
+        draw_card(
+            painter, rects[key], ref, records.get(ref), statuses.get(ref) or STATUS_MISSING,
+            factor=factor, show_title=board.show_titles, show_source=board.show_sources,
+            locked=free and ref in board.locked_refs,
         )
+    if free:
+        _draw_free_grid_author_objects(painter, board, factor, title=title)
 
 
 def _draw_free_grid_author_objects(
@@ -367,101 +365,108 @@ def _draw_free_grid_author_objects(
         painter.restore()
 
 
-def _draw_export_canvas(painter: QPainter, width: int, height: int) -> None:
+def draw_export_canvas(painter: QPainter, width: int, height: int) -> None:
     """PNG scale changes the export extent but leaves the pixel lattice fixed."""
     painter.fillRect(0, 0, width, height, QBrush(build_dot_tile(dot_tile_key())))
 
 
-def _draw_slot(painter, board, slot, ref, records, statuses, factor: int) -> None:
+def draw_card(
+    painter: QPainter,
+    slot: tuple[int, int, int, int],
+    ref: UltraViewRef | None,
+    record: object | None,
+    status: str,
+    *,
+    factor: int = 1,
+    show_title: bool = True,
+    show_source: bool = True,
+    locked: bool = False,
+) -> None:
+    """Paint one static card for both PNG and overview, without interactive controls."""
     x, y, w, h = slot
-    painter.setPen(QPen(card_border(), max(1, factor)))
-    painter.setBrush(card_bg())
-    painter.drawRoundedRect(x, y, w, h, 4 * factor, 4 * factor)
-    if ref is None:
-        painter.setPen(muted_color())
-        font = QFont()
-        font.setPixelSize(max(10, 12 * factor))
-        painter.setFont(font)
-        painter.drawText(QRect(x, y, w, h), Qt.AlignCenter, "空槽")
-        return
-    record = records.get(ref)
-    status = str(statuses.get(ref) or STATUS_MISSING)
-    header_h = CARD_HEADER_HEIGHT * factor
-    footer_h = CARD_FOOTER_HEIGHT * factor if board.show_sources else 0
-    if board.show_titles:
-        _draw_header(painter, ref, record, status, x, y, w, header_h, factor)
-        painter.fillRect(x + 8 * factor, y + header_h - 3 * factor, 36 * factor, 2 * factor, title_color())
-    else:
-        _draw_status_only(painter, status, x, y, w, header_h, factor)
-    image_y = y + header_h
-    image_h = max(0, h - header_h - footer_h)
-    _draw_preview(
-        painter, record, status, x + 4 * factor, image_y, w - 8 * factor, image_h, factor,
-    )
-    if board.show_sources:
-        _draw_footer(painter, ref, record, x, y + h - footer_h, w, footer_h, factor)
-
-
-def _title_text(ref, record) -> str:
-    title = getattr(record, "title", "") if record is not None else ""
-    return str(title or ref.view_id)
-
-
-def _draw_header(painter, ref, record, status, x, y, w, h, factor) -> None:
-    font = QFont()
-    font.setPixelSize(max(10, 12 * factor))
-    painter.setFont(font)
-    painter.setPen(title_color())
-    painter.drawText(
-        QRect(x + 8 * factor, y, w - 16 * factor, h),
-        Qt.AlignVCenter | Qt.AlignLeft,
-        _title_text(ref, record),
-    )
-    _draw_status_chip(painter, status, x, y, w, h, factor)
-
-
-def _draw_status_only(painter, status, x, y, w, h, factor) -> None:
-    _draw_status_chip(painter, status, x, y, w, h, factor)
-
-
-def _draw_status_chip(painter, status, x, y, w, h, factor) -> None:
-    color = status_colors().get(status)
-    if color is not None:
-        painter.fillRect(
-            x + w - 14 * factor,
-            y + max(4, (h - 8 * factor) // 2),
-            8 * factor,
-            8 * factor,
-            color,
+    painter.save()
+    try:
+        painter.translate(x, y)
+        painter.setClipRect(0, 0, w, h)
+        painter.scale(factor, factor)
+        width, height = w // factor, h // factor
+        edge = QColor(titanium_color("warning")) if status == STATUS_ORPHANED else card_border()
+        painter.setPen(QPen(edge, 1.0))
+        painter.setBrush(card_bg())
+        painter.drawRoundedRect(
+            QRectF(0.5, 0.5, width - 1, height - 1), CARD_RADIUS - 0.5, CARD_RADIUS - 0.5
         )
+        if ref is None:
+            painter.setPen(muted_color())
+            painter.setFont(_card_font(12))
+            painter.drawText(QRect(0, 0, width, height), Qt.AlignCenter, "空槽")
+            return
+        title = str(getattr(record, "title", "") or ref.view_id) if show_title else ""
+        summary = card_summary(
+            getattr(record, "signal_summary", ""),
+            getattr(record, "source_summary", ""),
+            show_source=show_source,
+        )
+        _draw_header(painter, ref.section, width, title, summary, status, locked)
+    finally:
+        painter.restore()
+
+    # Use physical pixels here. A 2× PNG must still never upscale a raw preview.
+    pad = CARD_IMAGE_PADDING * factor
+    header = CARD_HEADER_HEIGHT * factor
+    _draw_preview(
+        painter, record, status, x + pad, y + header + pad,
+        w - 2 * pad, h - header - 2 * pad, factor,
+    )
+
+
+def _card_font(size: int, weight: int = QFont.Normal) -> QFont:
+    font = QFont()
+    font.setPixelSize(size)
+    font.setWeight(weight)
+    return font
+
+
+def _draw_header(painter, section, width, title, summary, status, locked) -> None:
+    h = CARD_HEADER_HEIGHT
+    left, inset, gap = CARD_HEADER_INSETS_NARROW if width < CARD_NARROW_WIDTH else CARD_HEADER_INSETS
+    right = width - inset
+    icon = 16
+    icon_y = (h - icon) // 2
+    factory = getattr(Icons, f"ultraview_{section}")
+    factory().paint(painter, QRect(left, icon_y, icon, icon))
+    left += icon + gap
+    if status == "updating":
+        pad = CARD_IMAGE_PADDING
+        painter.fillRect(pad, h - 2, width - 2 * pad, 2, QColor(titanium_color("selected")))
+
     label = STATUS_TEXT.get(status, "")
-    if not label:
-        return
-    font = QFont()
-    font.setPixelSize(max(9, 11 * factor))
-    painter.setFont(font)
-    painter.setPen(status_colors().get(status, muted_color()))
-    painter.drawText(
-        QRect(x + 8 * factor, y, w - 16 * factor, h),
-        Qt.AlignVCenter | Qt.AlignRight,
-        label,
-    )
-
-
-def _draw_footer(painter, ref, record, x, y, w, h, factor) -> None:
-    painter.fillRect(x + 1 * factor, y, w - 2 * factor, h, card_footer_wash())
-    summary = getattr(record, "source_summary", "") if record is not None else ""
-    section = SECTION_LABELS_ZH.get(ref.section, ref.section)
-    text = str(summary or section)
-    font = QFont()
-    font.setPixelSize(max(9, 11 * factor))
-    painter.setFont(font)
-    painter.setPen(muted_color())
-    painter.drawText(
-        QRect(x + 8 * factor, y, w - 16 * factor, h),
-        Qt.AlignVCenter | Qt.AlignLeft,
-        text,
-    )
+    available = right - left - (icon + gap if locked else 0)
+    if label and available > 0:
+        painter.setFont(_card_font(12))
+        painter.setPen(QColor(titanium_color("warning")) if status == STATUS_STALE else muted_color())
+        metrics = painter.fontMetrics()
+        text = metrics.elidedText(label, Qt.ElideRight, available)
+        painter.drawText(QRect(right - available, 0, available, h), Qt.AlignRight | Qt.AlignVCenter, text)
+        right -= metrics.horizontalAdvance(text) + gap
+    if locked:
+        right -= icon
+        Icons.ultraview_lock().paint(painter, QRect(right, icon_y, icon, icon))
+        right -= gap
+    for text, font, color in (
+        (title, _card_font(13, QFont.DemiBold), title_color()),
+        (summary, _card_font(12), muted_color()),
+    ):
+        if not text or right <= left:
+            continue
+        painter.setFont(font)
+        painter.setPen(color)
+        metrics = painter.fontMetrics()
+        painter.drawText(
+            QRect(left, 0, right - left, h), Qt.AlignLeft | Qt.AlignVCenter,
+            metrics.elidedText(text, Qt.ElideRight, right - left),
+        )
+        left += metrics.horizontalAdvance(text) + gap
 
 
 def _draw_preview(painter, record, status, x, y, w, h, factor) -> None:
@@ -470,16 +475,12 @@ def _draw_preview(painter, record, status, x, y, w, h, factor) -> None:
     image = getattr(record, "image", None) if record is not None else None
     usable = PreviewStore.image_valid(image) and status != STATUS_MISSING
     if not usable:
-        painter.fillRect(x, y, w, h, placeholder_bg())
-        font = QFont()
-        font.setPixelSize(max(10, 12 * factor))
-        painter.setFont(font)
+        painter.setFont(_card_font(12 * factor))
         painter.setPen(muted_color())
-        painter.drawText(
-            QRect(x, y, w, h),
-            Qt.AlignCenter,
-            STATUS_TEXT.get(status, "尚无可用结果"),
-        )
+        message = STATUS_TEXT.get(status, "暂无结果")
+        if status in (STATUS_MISSING, "no_result"):
+            message += "\nUltraView 不会自动计算"
+        painter.drawText(QRect(x, y, w, h), Qt.AlignCenter | Qt.TextWordWrap, message)
         return
     dw, dh = _contain_size(image.width(), image.height(), w, h)
     scaled = image.scaled(dw, dh, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -491,5 +492,4 @@ def _draw_preview(painter, record, status, x, y, w, h, factor) -> None:
 def _contain_size(raw_w: int, raw_h: int, box_w: int, box_h: int) -> tuple[int, int]:
     if raw_w <= 0 or raw_h <= 0 or box_w <= 0 or box_h <= 0:
         return 0, 0
-    scale = min(box_w / float(raw_w), box_h / float(raw_h), 1.0)
-    return max(1, int(raw_w * scale)), max(1, int(raw_h * scale))
+    return preview_reading_box(box_w, box_h, (raw_w, raw_h))

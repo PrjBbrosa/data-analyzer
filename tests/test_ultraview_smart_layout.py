@@ -326,8 +326,8 @@ def _facts_for_topology(topology: str) -> tuple[SmartCardFact, ...]:
 
 def test_neutral_chrome_constants_live_in_grid_geometry():
     assert CARD_HEADER_HEIGHT == 34
-    assert CARD_FOOTER_HEIGHT == 24
-    assert CARD_IMAGE_PADDING == 8
+    assert CARD_FOOTER_HEIGHT == 0
+    assert CARD_IMAGE_PADDING == 6
 
 
 def test_canonical_planner_screen_export_share_1x_outer_pixel_rect():
@@ -756,6 +756,17 @@ def test_missing_and_nonfinite_preview_falls_back_to_16x9_without_nan():
         assert result.placements == expected.placements
         for _ref, rect in result.placements:
             _assert_finite_rect(rect)
+
+
+def test_fallback_fit_cannot_disqualify_a_legal_layout_beside_a_locked_card():
+    lock = GridRect(0, 0, 5, 6)
+    facts = (
+        _card_fact("locked", 0, locked_rect=lock, current_rect=lock),
+        _card_fact("pending", 1, preview_aspect=None, preview_confidence="fallback"),
+    )
+    result = solve_smart_layout(facts, _policy())
+    _assert_legal_solve(result, facts)
+    assert "preview_aspect_fallback:time:pending" in result.diagnostics
 
 
 @pytest.mark.parametrize(

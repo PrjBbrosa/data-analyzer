@@ -583,25 +583,6 @@ QToolButton[chrome="ultraview"][role="presentationExit"]:checked:pressed {
     color: {{UV_SELECTED_INK}};
 }
 
-/* Existing cards inherit the canvas material without a shadow.  These rules
- * also preserve the current-object names until Page finishes its migration. */
-QWidget#ultraViewCard {
-    border-color: {{UV_FROST_EDGE}};
-    border-radius: 10px;
-    background-color: {{UV_FROST}};
-}
-QWidget#ultraViewCard[selected="true"] {
-    border-color: {{ULTRAVIEW_CARD_SELECTED_EDGE}};
-    background-color: {{ULTRAVIEW_CARD_SELECTED_BG_TINT}};
-}
-QWidget#ultraViewCard[replacementArmed="true"],
-QWidget#ultraViewCard[dropActive="true"] {
-    border-color: {{ULTRAVIEW_CARD_REPLACEMENT_ARMED_EDGE}};
-    background-color: {{ULTRAVIEW_CARD_REPLACEMENT_ARMED_BG_TINT}};
-}
-QWidget#ultraViewCard[orphaned="true"] {
-    border-color: {{ULTRAVIEW_CARD_ORPHANED_EDGE_ISLAND}};
-}
 QWidget#ultraViewEmptySlot {
     border-color: {{ULTRAVIEW_EMPTY_SLOT_EDGE_ISLAND}};
     background-color: {{ULTRAVIEW_EMPTY_SLOT_BG_TINT}};
