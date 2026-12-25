@@ -2067,7 +2067,8 @@ class UltraViewCaptureCoordinator(QObject):
                 return
             if reason == "user-sync" and not coord._sync_is_current(ref):
                 return
-            coord._publish_grab(ref, canvas, digest, reason)
+            if not coord._publish_grab(ref, canvas, digest, reason) and reason == "idle":
+                coord._push_preview(ref)
 
         self._start_timer(key, _fire)
 
@@ -2715,6 +2716,10 @@ class UltraViewCaptureCoordinator(QObject):
             return
         self.schedule_idle_capture(ref, widget)
 
+    def _report_unsettled_idle(self, ident, pending):
+        if not self._inactive() and self._unstable.get(ident) is pending:
+            self._push_preview(pending[0])
+
     def _on_idle_capture_timeout(self) -> None:
         now = monotonic()
         due: list[tuple[UltraViewRef, Any]] = []
@@ -2733,10 +2738,26 @@ class UltraViewCaptureCoordinator(QObject):
             widget = widget_ref() if widget_ref is not None else None
             if widget is None or not _alive(widget):
                 widget = self._bound_widget_for(ref)
-            if widget is None:
-                continue
+            if (widget is not None and self.bound_ref_for(widget) == ref
+                    and self._widget_visible_and_sized(widget)):
+                self.request_capture(ref, widget, "idle")
+                # A queued grab publishes its own result. Publishing the old
+                # digest here would flash stale for exactly one event turn.
+                if any(key[0] == ref for key in self._queued):
+                    continue
+                pending = self._unstable.get(id(widget))
+                if pending is not None and pending[0] == ref and pending[2] == "idle":
+                    # The 120 ms idle request can precede the 150 ms AA settle.
+                    # Give that same request one turn of the idle interval to
+                    # finish. Show stale if it is still blocked afterwards.
+                    facts = collect_widget_capture_facts(widget)
+                    if facts.ready_for_capture and not facts.quality_settled:
+                        QTimer.singleShot(
+                            _IDLE_CAPTURE_MS,
+                            partial(self._report_unsettled_idle, id(widget), pending),
+                        )
+                        continue
             self._push_preview(ref)
-            self.request_capture(ref, widget, "idle")
         if self._idle_pending:
             remaining_ms = min(
                 _IDLE_CAPTURE_MS - (monotonic() - stamped_at) * 1000.0

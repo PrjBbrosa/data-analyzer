@@ -4551,3 +4551,41 @@ def test_frf_range_paths_bump_revision_without_same_range_or_restore_grabs(
     canvas.visible_range_changed.emit()
     assert revision() == rev + 1
     assert canvas.get_visible_xlim() != pytest.approx(x_live)
+
+
+@pytest.mark.parametrize("case", ["visible", "hidden", "settling", "blocked"])
+def test_idle_change_publishes_no_intermediate_stale(qtbot, monkeypatch, case):
+    window, coord = _make_coord()
+    sheet = _visible_sheet(window)
+    qtbot.addWidget(sheet)
+    canvas = FakeCanvas()
+    qtbot.addWidget(canvas)
+    window.view_manager.get(0).view_id = "view-a"
+    ref = _ref("view-a")
+    coord.bind_canvas(canvas, ref)
+    statuses = []
+
+    def record(source, *, usable=True):
+        digest = coord.current_digest_for(source)
+        statuses.append("fresh" if usable and coord._has_current_preview(source, digest) else "stale")
+
+    monkeypatch.setattr(coord, "_push_preview", record)
+    coord.request_capture(ref, canvas, "open")
+    _flush()
+    assert statuses == ["fresh"]
+    canvas.markup_revision += 1
+    canvas.markup_revision_changed.emit()
+    if case == "hidden":
+        canvas.hide()
+    elif case in ("settling", "blocked"):
+        canvas._quality_state = "yellow"
+    QTest.qWait(_IDLE_CAPTURE_MS + 50)
+    if case == "settling":
+        assert statuses == ["fresh"]
+        canvas._quality_state = "green"
+        canvas.quality_status_changed.emit()
+    QTest.qWait(_IDLE_CAPTURE_MS + 20)
+    _flush()
+    assert statuses == ["fresh", "fresh" if case in ("visible", "settling") else "stale"]
+    coord.clear()
+    coord.deleteLater()
