@@ -301,3 +301,35 @@ def test_every_theme_ships_a_complete_fallback_set_in_its_own_colors():
         assert Path(report["dir"]) == expected_dir, theme
         for key, (spec, ink) in report["glyphs"].items():
             assert ink == spec, (theme, key, spec, ink)
+
+
+@pytest.mark.parametrize("scale", ["1", "1.25", "1.5", "2"])
+def test_themed_icon_uses_physical_request_once(scale):
+    import subprocess
+    import sys
+
+    probe = """
+import sys
+from PyQt5.QtWidgets import QApplication
+from PyQt5.QtGui import QColor
+from mf4_analyzer.qt_app_support import configure_high_dpi
+configure_high_dpi()
+app = QApplication([])
+from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themed_icon import themed_icon
+raw = Icons.ultraview_library(QColor("black"))
+wrapped = themed_icon(lambda: raw)
+for size in (16, 20, 24):
+    baseline = raw.pixmap(size, size)
+    actual = wrapped.pixmap(size, size)
+    assert baseline.width() == round(size * float(sys.argv[1]))
+    assert actual.size() == baseline.size(), (actual.size(), baseline.size())
+    assert actual.devicePixelRatio() == baseline.devicePixelRatio()
+    assert actual.toImage() == baseline.toImage()
+"""
+    subprocess.run(
+        [sys.executable, "-c", probe, scale],
+        env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR=scale,
+                 QT_AUTO_SCREEN_SCALE_FACTOR="0"),
+        cwd=Path(__file__).resolve().parents[2], check=True, timeout=30,
+    )

@@ -18,7 +18,7 @@ from collections.abc import Callable
 from functools import partial
 
 from PyQt5.QtCore import QSize, Qt
-from PyQt5.QtGui import QIcon, QIconEngine
+from PyQt5.QtGui import QIcon, QIconEngine, QPainter, QPixmap
 
 from .themes import active
 
@@ -41,7 +41,18 @@ class _ThemedIconEngine(QIconEngine):
         self._current().paint(painter, rect, Qt.AlignCenter, mode, state)
 
     def pixmap(self, size, mode, state):
-        return self._current().pixmap(size, mode, state)
+        # QIcon already scaled the request to physical pixels and assigns
+        # the final DPR. A nested pixmap() would apply the scale again.
+        result = QPixmap(size)
+        if result.isNull():
+            return result
+        result.fill(Qt.transparent)
+        painter = QPainter(result)
+        try:
+            self.paint(painter, result.rect(), mode, state)
+        finally:
+            painter.end()
+        return result
 
     def actualSize(self, size, mode, state):
         actual = self._current().actualSize(size, mode, state)
