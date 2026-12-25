@@ -10,7 +10,8 @@ short labels, and tooltips are not keys.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from typing import Iterable, Sequence
 
 import uuid
@@ -33,6 +34,8 @@ from .author_geometry import (
     point_in_lasso,
 )
 from .author_style import DEFAULT_STICKY_PALETTE, DEFAULT_INK_PALETTE, normalize_ink_palette, normalize_sticky_palette
+
+logger = logging.getLogger(__name__)
 
 TOOL_SELECT = "select"
 TOOL_STICKY = "sticky"
@@ -859,6 +862,7 @@ class BoardInteractionController:
         self._hover_target: BoardItemKey | None = None
         self._transaction_before: TransactionBeforeState | None = None
         self._editor_active = False
+        self._editor_create: TextCreateIntent | AuthorCreateIntent | None = None
         self._guides: tuple[object, ...] = ()
         self._sticky_palette = DEFAULT_STICKY_PALETTE
         self._text_format = TextCreateIntent(object_id="format", box=(0.0, 0.0, 1.0, 1.0))
@@ -1335,10 +1339,38 @@ class BoardInteractionController:
     def is_editor_active(self) -> bool:
         return self._editor_active
 
-    def set_editor_active(self, active: bool) -> None:
+    def set_editor_active(
+        self, active: bool, *, create: TextCreateIntent | AuthorCreateIntent | None = None
+    ) -> None:
         self._editor_active = bool(active)
-        if not self._editor_active:
-            return
+        self._editor_create = create if active else None
+
+    def finish_editor(
+        self, object_id: str, text: str, *, exists: bool
+    ) -> TextCreateIntent | AuthorCreateIntent | None:
+        """Use release geometry for new items. Existing labels stay updates.
+
+        Return an empty creation intent on cancellation so the caller also
+        skips the update path. A missing draft cannot supply live style changes.
+        """
+        create = self._editor_create
+        self.set_editor_active(False)
+        if create is None or create.object_id != object_id:
+            return None
+        pending = self._draft is not None and self._draft.object_id == object_id
+        if exists or not text.strip():
+            if pending:
+                self.cancel_draft()
+            return None if exists else create
+        if pending:
+            draft = self.commit_draft()
+            if isinstance(create, TextCreateIntent):
+                create = replace(self._text_format, object_id=object_id, box=create.box)
+            else:
+                create = replace(create, palette=draft.palette or DEFAULT_STICKY_PALETTE)
+        else:
+            logger.warning("Recovering new UltraView object with missing draft: %s", object_id)
+        return replace(create, text=text)
 
     def draft(self) -> DraftGesture | None:
         return self._draft
@@ -1427,7 +1459,7 @@ class BoardInteractionController:
         Overlay / presentation unwind stays on the Page.
         """
         if self._editor_active:
-            self._editor_active = False
+            self.set_editor_active(False)
             return ESC_EDITOR
         if self._draft is not None:
             self.cancel_draft()
@@ -1444,7 +1476,7 @@ class BoardInteractionController:
         """Board switch / clear / destroy: drop transient interaction state."""
         self.cancel_draft()
         self.cancel_transaction()
-        self._editor_active = False
+        self.set_editor_active(False)
         self._hover_target = None
         self._guides = ()
         self._selection = frozenset()

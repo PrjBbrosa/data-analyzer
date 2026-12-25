@@ -499,3 +499,84 @@ def test_marquee_move_without_buttons_cancels_and_keeps_placements(qtbot):
         for item in free.current_placements()
     )
     assert after == before
+
+
+@pytest.mark.parametrize("kind", ["text", "sticky"])
+@pytest.mark.parametrize("event", ["move", "right", "lost-draft"])
+def test_editor_draft_survives_pointer_events(qtbot, caplog, kind, event):
+    from mf4_analyzer.ui.chart_stack.ultraview.author_tools import (
+        sticky_box_from_points, text_box_from_points,
+    )
+    from mf4_analyzer.ui.ultraview_state import BoardBox
+    from tests.ui.test_ultraview_author_text_slice import _TextSink, _arm_text
+    from tests.ui.test_ultraview_sticky_slice import _arm_sticky
+
+    harness = _Harness(qtbot)
+    page = harness.page
+    sink = _TextSink(page, harness.board)
+    free = page._free_grid
+    session = page.interaction()
+    if kind == "text":
+        _arm_text(page)
+        session.set_text_format(bold=True)
+        box_from_points = text_box_from_points
+    else:
+        _arm_sticky(page)
+        session.set_sticky_palette("blue")
+        box_from_points = sticky_box_from_points
+    QTest.mouseClick(free, Qt.LeftButton, pos=_blank_board_point(free))
+    editor = free.author_text_editor() if kind == "text" else free.sticky_note_widget()
+    assert editor.is_editing()
+    field = editor if kind == "text" else editor.editor()
+    field.setPlainText("保留输入")
+    draft = session.draft()
+    expected = BoardBox(*box_from_points(draft.origin, draft.current))
+    before = draft.current
+    outside = free.rect().center()
+    assert not editor.geometry().contains(outside)
+    if event == "move":
+        _send_move(free, free.mapToGlobal(outside), buttons=Qt.NoButton)
+    elif event == "right":
+        QTest.mouseClick(free, Qt.RightButton, pos=outside)
+    else:
+        assert session.cancel_draft()
+        session.set_text_format(bold=False)
+        session.set_sticky_palette("yellow")
+    QTest.mouseClick(free, Qt.LeftButton, pos=outside)
+    QApplication.processEvents()
+
+    assert sink.warnings == []
+    assert len(harness.board.author_objects) == len(sink.undo) == 1
+    item = harness.board.author_objects[0]
+    assert item.object_id == draft.object_id
+    assert item.text == "保留输入"
+    assert item.box == expected
+    assert draft.current == before
+    if kind == "text":
+        assert item.bold
+    else:
+        assert item.palette == "blue"
+    assert ("missing draft" in caplog.text) == (event == "lost-draft")
+    page.free_grid_undo_requested.emit()
+    assert harness.board.author_objects == []
+    page.free_grid_redo_requested.emit()
+    assert harness.board.author_objects == [item]
+
+
+@pytest.mark.parametrize("tool", ["shape", "connector", "draw"])
+def test_missing_release_cancels_author_drag(qtbot, tool):
+    from tests.ui.test_ultraview_author_connector_slice import _arm_connector
+    from tests.ui.test_ultraview_author_draw_slice import _arm_draw
+    from tests.ui.test_ultraview_author_shape_slice import _arm_shape
+
+    harness = _Harness(qtbot)
+    page = harness.page
+    free = page._free_grid
+    {"shape": _arm_shape, "connector": _arm_connector, "draw": _arm_draw}[tool](page)
+    pos = _blank_board_point(free)
+    with qtbot.assertNotEmitted(page.author_create_requested):
+        QTest.mousePress(free, Qt.LeftButton, pos=pos)
+        assert page.interaction().draft() is not None
+        _send_move(free, free.mapToGlobal(pos + QPoint(100, 60)), buttons=Qt.NoButton)
+        assert page.interaction().draft() is None
+        QTest.mouseRelease(free, Qt.LeftButton, pos=pos)

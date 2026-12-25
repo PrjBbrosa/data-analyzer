@@ -36,6 +36,9 @@ def _draft_tracks_without_button(draft) -> bool:
 
 
 def _pointer_gesture_open(router: PointerRouter) -> bool:
+    # Text and sticky drafts survive release until the editor commits.
+    if router._interaction.is_editor_active():
+        return False
     draft = router._interaction.draft()
     if draft is not None and not _draft_tracks_without_button(draft):
         return True

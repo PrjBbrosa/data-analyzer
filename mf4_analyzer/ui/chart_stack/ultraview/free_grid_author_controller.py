@@ -232,7 +232,8 @@ class FreeGridAuthorController:
         return bool(self._sticky_note.is_editing() or self._text_editor.is_editing())
 
     def is_draft_active(self) -> bool:
-        return self._host.interaction().draft() is not None
+        interaction = self._host.interaction()
+        return not interaction.is_editor_active() and interaction.draft() is not None
 
     def has_geometry_session(self) -> bool:
         return self._geometry_session is not None
@@ -539,7 +540,9 @@ class FreeGridAuthorController:
             origin_offset=self._host.workspace_origin_offset(),
             theme=self._author_theme,
         )
-        self._host.interaction().set_editor_active(True)
+        self._host.interaction().set_editor_active(
+            True, create=AuthorCreateIntent(TOOL_STICKY, item.object_id, box, palette=item.palette)
+        )
         self._sticky_note.begin_edit()
         self._host.raise_overlay()
 
@@ -560,27 +563,14 @@ class FreeGridAuthorController:
         self._host.raise_overlay()
 
     def _on_sticky_text_committed(self, object_id: str, text: str) -> None:
-        draft = self._host.interaction().draft()
-        pending = draft is not None and draft.object_id == object_id
         self._sticky_note.hide_edit()
-        self._host.interaction().set_editor_active(False)
         cleaned = str(text or "")
-        if pending:
-            if not cleaned.strip():
-                self._host.interaction().cancel_draft()
-                self._host.sync_tool_cursor()
-                return
-            box = sticky_box_from_points(draft.origin or (0.0, 0.0), draft.current)
-            self._host.interaction().commit_draft()
-            self._host.emit_author_create(
-                AuthorCreateIntent(
-                    TOOL_STICKY,
-                    object_id,
-                    box,
-                    cleaned,
-                    str(draft.palette or DEFAULT_STICKY_PALETTE),
-                )
-            )
+        create = self._host.interaction().finish_editor(
+            object_id, cleaned, exists=self.author_item(object_id) is not None
+        )
+        if create is not None:
+            if create.text:
+                self._host.emit_author_create(create)
             self._host.sync_tool_cursor()
             return
         self._host.emit_author_update(AuthorUpdateIntent(object_id, text=cleaned))

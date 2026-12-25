@@ -7,7 +7,7 @@ Laser share this dispatch; only the cursor provider differs.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PyQt5.QtCore import QEvent, QPoint, QTimer, Qt
 from PyQt5.QtGui import QKeyEvent, QMouseEvent, QTabletEvent
@@ -532,6 +532,8 @@ class PointerRouter:
 
     def _handle_text_board_event(self, event) -> bool:
         editor = self._free_grid.author_text_editor()
+        if editor.is_editing() and event.type() in (QEvent.MouseMove, QEvent.MouseButtonRelease):
+            return False
         if isinstance(event, QMouseEvent) and event.button() == Qt.LeftButton:
             if event.type() == QEvent.MouseButtonPress:
                 if editor.is_editing() and not editor.geometry().contains(event.pos()):
@@ -656,7 +658,9 @@ class PointerRouter:
             opacity=fmt.opacity,
             link=fmt.link,
         )
-        self._begin_text_edit(style, replace=False)
+        self._begin_text_edit(
+            style, replace=False, create=replace(fmt, object_id=draft.object_id, box=box)
+        )
         self._refresh_author_toolbar()
 
     def _update_text_geometry(self, pos: QPoint) -> None:
@@ -734,7 +738,9 @@ class PointerRouter:
             return True
         return False
 
-    def _begin_text_edit(self, item: TextObject, *, replace: bool) -> None:
+    def _begin_text_edit(
+        self, item: TextObject, *, replace: bool, create: TextCreateIntent | None = None
+    ) -> None:
         if bool(getattr(item, "locked", False)):
             self._emit_feedback(text_for_key(AUTHOR_LOCKED))
             return
@@ -749,7 +755,7 @@ class PointerRouter:
             style=item,
         )
         self._editor_kind = "text"
-        self._interaction.set_editor_active(True)
+        self._interaction.set_editor_active(True, create=create)
         self._interaction.select_only_author(item.object_id)
         self._free_grid.sync_selection_projection()
 
@@ -768,44 +774,20 @@ class PointerRouter:
     def _on_text_committed(self, object_id: str, text: str) -> None:
         kind = self._editor_kind
         self._editor_kind = ""
-        self._interaction.set_editor_active(False)
         self._text_limit_notified = False
         cleaned = str(text or "")
+        create = self._interaction.finish_editor(
+            object_id, cleaned, exists=self._author_item(object_id) is not None
+        )
         if kind == "shape":
             self.author_update_requested.emit(ShapeUpdateIntent(object_id, text=cleaned))
             return
         if kind == "connector":
             self.author_update_requested.emit(ConnectorUpdateIntent(object_id, text=cleaned))
             return
-        draft = self._interaction.draft()
-        pending = draft is not None and draft.object_id == object_id
-        if pending:
-            if not cleaned.strip():
-                self._interaction.cancel_draft()
-                self._sync_tool_rail_from_controller()
-                self._free_grid.sync_tool_cursor()
-                return
-            box = text_box_from_points(draft.origin or (0.0, 0.0), draft.current)
-            fmt = self._interaction.text_format()
-            self._interaction.commit_draft()
-            self.author_create_requested.emit(
-                TextCreateIntent(
-                    object_id=object_id,
-                    box=box,
-                    text=cleaned,
-                    font_role=fmt.font_role,
-                    font_size=fmt.font_size,
-                    bold=fmt.bold,
-                    italic=fmt.italic,
-                    underline=fmt.underline,
-                    align=fmt.align,
-                    list_style=fmt.list_style,
-                    text_palette=fmt.text_palette,
-                    fill_palette=fmt.fill_palette,
-                    opacity=fmt.opacity,
-                    link=fmt.link,
-                )
-            )
+        if create is not None:
+            if create.text:
+                self.author_create_requested.emit(create)
             self._sync_tool_rail_from_controller()
             self._free_grid.sync_tool_cursor()
             return
