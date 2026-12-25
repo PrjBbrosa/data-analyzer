@@ -113,3 +113,51 @@ def test_snapshot_source_state_keeps_composite_channel_identity():
     assert ("fft", "v1", 0) in snap["pins"]
     assert snap["cache_keys"]["fft"] == (("f0", "rpm", "{}"),)
     assert snap["restore_pending"] == frozenset({("fft", "v1")})
+
+
+def test_refined_board_uses_real_cards_and_all_author_families(qtbot):
+    from scripts.probe_ultraview_refined_ui import build_page
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import STICKY_PALETTE_TOKENS
+
+    page = build_page()
+    qtbot.addWidget(page)
+    board = page.board()
+    refs = {item.ref for item in board.free_grid}
+    assert len(refs) == 20
+    assert {ref.section for ref in refs} == {"time", "fft", "fft_time", "order", "frf"}
+    models = [page.card_widget(ref.section, ref.view_id).model() for ref in refs]
+    assert {"fresh", "stale", "missing"} <= {model.status for model in models}
+    for model in models:
+        if model.status == "missing":
+            assert model.image is None
+        else:
+            assert model.image is not None and not model.image.isNull()
+    objects = board.author_objects
+    assert {o.palette for o in objects if o.kind == "sticky"} == set(STICKY_PALETTE_TOKENS)
+    assert {o.shape for o in objects if o.kind == "shape"} == {
+        "rectangle", "rounded_rectangle", "oval", "rhombus", "triangle",
+    }
+    assert {(o.route, o.end_head) for o in objects if o.kind == "connector"} == {
+        ("straight", "none"), ("elbow", "none"), ("straight", "arrow"), ("elbow", "arrow"),
+    }
+    assert {o.tool for o in objects if o.kind == "stroke"} == {"pen", "highlighter"}
+
+
+def test_refined_probe_catches_both_geometry_and_color_errors():
+    from scripts.probe_ultraview_refined_ui import check_metrics, expected_metrics
+
+    expected = expected_metrics("precision_light", baseline=False)
+    assert not check_metrics(expected, expected)
+    errors = check_metrics(dict(expected, header=33, canvas="#000000"), expected)
+    assert set(errors) == {"header", "canvas"}
+
+
+def test_t3_refined_probe_keeps_old_footer_and_requires_new_canvas():
+    from scripts.probe_ultraview_refined_ui import check_metrics, expected_metrics
+
+    old = expected_metrics("precision_light", baseline=True)
+    new = expected_metrics("precision_light", baseline=False)
+    t3 = expected_metrics("precision_light", baseline=False, pre_card=True)
+    assert t3["footer"] == old["footer"] == 24
+    assert set(check_metrics(t3, new)) == {"footer"}
+    assert "canvas" in check_metrics(old, t3)
