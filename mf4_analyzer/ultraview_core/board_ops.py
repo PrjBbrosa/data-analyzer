@@ -12,8 +12,6 @@ import uuid
 from copy import deepcopy
 from typing import Any, Iterable, Mapping, Sequence
 
-import numpy as np
-
 from .model import (
     DEFAULT_BOARD_NAME,
     DEFAULT_LAYOUT_ID,
@@ -842,30 +840,47 @@ def resolve_free_grid_insert_rect(
     ):
         return requested
 
-    # A one-cell zero border lets each origin query the entire footprint
-    # with four integral-image reads, including signed boundary positions.
+    # Each bit represents a possible top-left column. An occupied rectangle
+    # rules out origins up to w-1 cells to its left and h-1 cells above it.
+    w, h = prototype.column_span, prototype.row_span
     left, top = SAFETY_COLUMN_MIN, SAFETY_ROW_MIN
-    cols, rows = SAFETY_COLUMN_MAX - left, SAFETY_ROW_MAX - top
-    integral = np.zeros((rows + 1, cols + 1), dtype=np.int32)
+    cols = SAFETY_COLUMN_MAX - w + 1 - left
+    rows = SAFETY_ROW_MAX - h + 1 - top
+    available = [(1 << cols) - 1] * rows
     for item in placements:
         rect = item.rect
         x, y = rect.column - left, rect.row - top
-        integral[max(0, y) + 1:max(0, y + rect.row_span) + 1,
-                 max(0, x) + 1:max(0, x + rect.column_span) + 1] = 1
-    integral.cumsum(axis=0, out=integral)
-    integral.cumsum(axis=1, out=integral)
-    w, h = prototype.column_span, prototype.row_span
-    occupied = (integral[h:, w:] - integral[:-h, w:]
-                - integral[h:, :-w] + integral[:-h, :-w])
-    dx = np.arange(left, SAFETY_COLUMN_MAX - w + 1) + w / 2 - anchor.column
-    dy = np.arange(top, SAFETY_ROW_MAX - h + 1) + h / 2 - anchor.row
-    distance = np.square(dy)[:, None] + np.square(dx)
-    distance[occupied != 0] = np.inf
-    # argmin visits ties in row, column order.
-    row, col = divmod(int(distance.argmin()), distance.shape[1])
-    if occupied[row, col]:
+        start = max(0, x - w + 1)
+        stop = min(cols, x + rect.column_span)
+        if start >= stop:
+            continue
+        keep = ~(((1 << (stop - start)) - 1) << start)
+        for i in range(max(0, y - h + 1), min(rows, y + rect.row_span)):
+            available[i] &= keep
+
+    # Within each row only the closest available column can win. Sort once
+    # and retain the original distance, row, column tie-break order.
+    columns = sorted(
+        ((left + j + w / 2 - anchor.column) ** 2, left + j, 1 << j)
+        for j in range(cols)
+    )
+    best = None
+    for row, mask in enumerate(available, start=top):
+        if not mask:
+            continue
+        dy2 = (row + h / 2 - anchor.row) ** 2
+        if best is not None and dy2 >= best[0]:
+            continue
+        for dx2, column, bit in columns:
+            if mask & bit:
+                candidate = (dx2 + dy2, row, column)
+                if best is None or candidate < best:
+                    best = candidate
+                break
+    if best is None:
         return None
-    return GridRect(left + col, top + row, w, h)
+    _, row, column = best
+    return GridRect(column, row, w, h)
 
 
 def template_to_free_grid(board: UltraViewBoardState) -> list[str]:

@@ -81,3 +81,15 @@ def test_insert_overlapping_anchor_on_forty_card_board():
     elapsed = perf_counter() - start
     assert result == GridRect(5, -6, 8, 6)
     assert elapsed < 0.010
+
+
+def test_blocked_origin_breaks_equal_distances_by_row_then_column():
+    anchor = GridAnchor(2, 2)
+    square = [_placement(0, GridRect(0, 0, 4, 4))]
+    assert ops.resolve_free_grid_insert_rect(
+        square, span=(4, 4), anchor=anchor,
+    ) == GridRect(0, -4, 4, 4)
+    tall = [_placement(0, GridRect(0, -4, 4, 12))]
+    assert ops.resolve_free_grid_insert_rect(
+        tall, span=(4, 4), anchor=anchor,
+    ) == GridRect(-4, 0, 4, 4)
