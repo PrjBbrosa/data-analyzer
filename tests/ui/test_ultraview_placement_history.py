@@ -191,7 +191,10 @@ def test_resize_and_preset_cancel_pending_but_move_does_not(qapp, qtbot):
         (800, 200),
         screen_grid_metrics(uv.board.free_grid),
     )
-    assert item.rect == expected
+    assert item.rect == GridRect(
+        16 + (8 - expected.column_span) // 2, (6 - expected.row_span) // 2,
+        expected.column_span, expected.row_span,
+    )
 
     resized = UltraViewRef("fft", str(win.analysis_managers["fft"].get(0).view_id))
     uv._apply_add_ref(resized)
@@ -587,3 +590,49 @@ def test_layout_undo_redo_does_not_rerun_solver_or_zoom(qapp, qtbot, monkeypatch
     uv._on_free_grid_redo()
     assert {item.ref: item.rect for item in uv.board.free_grid} == arranged
     assert fits == ["fit"]
+
+
+def test_first_preview_has_one_painted_card_rect(qapp, qtbot, monkeypatch):
+    from mf4_analyzer.ui.chart_stack.ultraview.card_widgets import FreeGridCard
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.resize(1260, 780)
+    win.show()
+    win.open_ultraview()
+    uv = win._ultraview
+    ref = UltraViewRef("time", str(win.view_manager.get(0).view_id))
+    canvas = win.chart_stack.focused_canvas()
+    painted = []
+    paint = FreeGridCard.paintEvent
+
+    def record(card, event):
+        painted.append(card.geometry().getRect())
+        paint(card, event)
+
+    monkeypatch.setattr(FreeGridCard, "paintEvent", record)
+    uv._on_add_ref(ref.section, ref.view_id)
+    qapp.processEvents()
+    before = len(painted)
+    assert before
+    _publish(uv, ref, canvas.width(), canvas.height())
+    uv._push_preview(ref)
+    qapp.processEvents()
+    assert len(painted) > before
+    assert len(set(painted)) == 1
+    assert len(uv._grid_histories[uv.board.board_id].undo) == 1
+
+
+def test_first_preview_tolerates_one_grid_cell(qapp, qtbot, monkeypatch):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    uv = win._ultraview
+    ref = UltraViewRef("time", str(win.view_manager.get(0).view_id))
+    uv._apply_add_ref(ref)
+    before = free_grid_placement_for(uv.board, ref).rect
+    _publish(uv, ref, 800, 200)
+    monkeypatch.setattr(uv._workspace_controller, "_fitted_insert_span",
+                        lambda board, size: (before.column_span - 1, before.row_span - 1))
+    uv._push_preview(ref)
+    assert free_grid_placement_for(uv.board, ref).rect == before
+    assert not uv._pending_auto_aspect

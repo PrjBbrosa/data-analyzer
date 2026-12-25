@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from PyQt5.QtCore import QObject, QTimer
+from PyQt5.QtCore import QObject, QTimer, Qt
 from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QApplication, QFileDialog
 
@@ -114,6 +114,7 @@ class UltraViewCoordinator(QObject):
             toast=self._toast,
             page=self.page,
             preview_fit_image_size=self._preview_fit_image_size,
+            source_size=self._source_size,
             on_active_board_changed=self._capture.prioritize_sidecar_queue,
             on_semantic_mutation=self._note_board_semantic_mutation,
             on_history_reconciled=self._reconcile_project_dirty_after_history,
@@ -1367,6 +1368,23 @@ class UltraViewCoordinator(QObject):
 
     def _on_free_grid_redo(self) -> None:
         return self._workspace_controller._on_free_grid_redo()
+
+    def _source_size(self, ref: UltraViewRef) -> tuple[int, int] | None:
+        """Estimate a first preview without constructing a hidden analysis page."""
+        stack = getattr(self._window, "chart_stack", None)
+        if stack is None or not stack.isVisible():
+            return None
+        if ref.section == "time":
+            target = stack.focused_canvas()
+        else:
+            page = stack.peek_analysis_page(ref.section)
+            target = (page if page is not None and page.is_ready() and page.pane_count() > 1
+                      else stack.peek_analysis_canvas(ref.section))
+        # Hidden, never-laid-out children can still have Qt's default size.
+        if target is None or target.testAttribute(Qt.WA_PendingResizeEvent):
+            target = stack
+        size = target.size()
+        return None if size.isEmpty() else (size.width(), size.height())
 
     def _preview_image_size(self, ref: UltraViewRef) -> tuple[int, int] | None:
         record = self.store.get(ref)

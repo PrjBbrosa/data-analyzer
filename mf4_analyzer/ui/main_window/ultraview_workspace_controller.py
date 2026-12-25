@@ -198,6 +198,7 @@ class UltraViewWorkspaceController:
         page: Callable[[], Any],
         preview_fit_image_size: Callable[[UltraViewRef], tuple[int, int] | None],
         on_active_board_changed: Callable[[], None],
+        source_size: Callable[[UltraViewRef], tuple[int, int] | None] | None = None,
         on_semantic_mutation: Callable[[], None] | None = None,
         on_history_reconciled: Callable[[], None] | None = None,
     ) -> None:
@@ -207,6 +208,7 @@ class UltraViewWorkspaceController:
         self._toast_impl = toast
         self._page_impl = page
         self._preview_fit_image_size_impl = preview_fit_image_size
+        self._source_size = source_size
         self._on_active_board_changed = on_active_board_changed
         self._on_semantic_mutation = on_semantic_mutation
         self._on_history_reconciled = on_history_reconciled
@@ -1121,6 +1123,8 @@ class UltraViewWorkspaceController:
         self, board: UltraViewBoardState, ref: UltraViewRef
     ) -> tuple[int, int] | None:
         image_size = self._preview_fit_image_size(ref)
+        if image_size is None and self._source_size is not None:
+            image_size = self._source_size(ref)
         if image_size is None:
             return None
         return self._fitted_insert_span(board, image_size)
@@ -1150,7 +1154,7 @@ class UltraViewWorkspaceController:
         self._commit_grid_change(board, before, warnings)
         if warnings:
             return
-        if span is None:
+        if self._preview_fit_image_size(ref) is None:
             item = free_grid_placement_for(board, ref)
             if item is not None:
                 self._register_pending_auto_aspect(board, ref, item.rect)
@@ -1325,18 +1329,15 @@ class UltraViewWorkspaceController:
         image_size = self._preview_fit_image_size(token.ref)
         if image_size is None:
             return
-        cap = GridRect(
-            item.rect.column,
-            item.rect.row,
-            token.inserted_rect.column_span,
-            token.inserted_rect.row_span,
-        )
-        wanted = fit_rect_for_aspect(
-            cap, image_size, screen_grid_metrics(board.free_grid)
-        )
-        if wanted == item.rect:
+        width, height = self._fitted_insert_span(board, image_size)
+        dx = item.rect.column_span - width
+        dy = item.rect.row_span - height
+        if max(abs(dx), abs(dy)) <= 1:
             return
-        warnings = set_free_grid_rect(board, token.ref, wanted)
+        # Centre on the current placement, including a drag since insertion.
+        # Round a half-cell towards the smaller grid coordinate.
+        wanted = GridRect(item.rect.column + dx // 2, item.rect.row + dy // 2, width, height)
+        warnings = set_free_grid_rects(board, [(token.ref, wanted)])
         if warnings:
             return
         after = self._placement_snapshot(board)

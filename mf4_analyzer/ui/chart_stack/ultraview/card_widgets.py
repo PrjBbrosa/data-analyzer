@@ -35,6 +35,8 @@ from mf4_analyzer.ui.ultraview_state import (
 )
 from mf4_analyzer.ui_kit.icons import Icons
 from mf4_analyzer.ui_kit.themed_icon import themed_qta
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
+from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from mf4_analyzer.ui_kit.menus import add_rounded_submenu, apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 
@@ -67,6 +69,10 @@ from .widgets_common import (
 )
 
 REPLACE_HOVER_MS = 600
+
+def _empty_preview_style():
+    return f"background-color: {PLOT_COLORS['PLOT_BG']}"
+
 
 def _card_icon():
     return titanium_color("muted")
@@ -721,6 +727,8 @@ class UltraViewCard(QFrame):
                 and cache_key == self._raw_cache_key
             ):
                 return
+            if self._raw_image is None:
+                set_themed_style(self._image, "")
             self._raw_image = raw
             self._raw_cache_key = cache_key
             self._source_pixmap = None
@@ -741,6 +749,7 @@ class UltraViewCard(QFrame):
         self._scale_key = None
         self._image.setAlignment(Qt.AlignCenter)
         self._image.setPixmap(QPixmap())
+        set_themed_style(self._image, _empty_preview_style)
         if model.status == STATUS_MISSING:
             self._image.setText(MISSING_CARD_COPY)
         elif model.status == STATUS_ORPHANED:
