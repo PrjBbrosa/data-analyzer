@@ -815,3 +815,30 @@ def test_thumbnail_update_target_does_not_disappear_under_the_mouse(qtbot, qapp)
     assert card._sync_btn.isVisible() and card._sync_btn.geometry() == target
     assert card.action_button("more").isVisible()
     _assert_header_spacing(card)
+
+
+@pytest.mark.parametrize("width,locked", [(100, False), (120, True), (84, False), (135, False)])
+def test_small_thumbnail_keeps_update_click_target_on_hover(qtbot, qapp, width, locked):
+    _prepare_app(qapp)
+    host = QWidget()
+    qtbot.addWidget(host)
+    card = FreeGridCard(_model(status=STATUS_STALE, locked=locked, show_card_actions=False), host)
+    card.resize(width, 80)
+    card.apply_lod(LOD_TITLE_ONLY, show_title=True, show_source=True)
+    host.show()
+    qtbot.waitExposed(host)
+    host.setFocus()
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
+    qapp.processEvents()
+    assert card._sync_btn.isVisible()
+    target = card._sync_btn.geometry()
+    QApplication.sendEvent(card, QEvent(QEvent.Enter))
+    qapp.processEvents()
+    assert card._sync_btn.isVisible() and card._sync_btn.geometry() == target
+    assert card._lock.isVisible() == locked
+    if width >= 100:
+        assert card.action_button("more").isVisible()
+    _assert_header_spacing(card)
+    with qtbot.waitSignal(card.sync_requested) as synced:
+        qtbot.mouseClick(card._sync_btn, Qt.LeftButton)
+    assert synced.args == ["time", "view-1"]

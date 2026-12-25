@@ -1182,7 +1182,7 @@ class UltraViewCoordinator(QObject):
                     view_id=str(state.view_id),
                     name=str(getattr(state, "name", "") or ""),
                     tab_color=str(getattr(state, "tab_color", "") or ""),
-                    source_summary=self._checked_summary(state),
+                    source_summary=self._checked_summary(section, state),
                     on_board=any(ref in membership_set(board) for board in self._workspace.boards),
                     status=derive_preview_status(
                         exists, image_valid, captured, digest
@@ -1205,8 +1205,21 @@ class UltraViewCoordinator(QObject):
             if manager is not None:
                 yield section, manager
 
-    def _checked_summary(self, state) -> str:
-        checked = list(getattr(state, "checked", None) or [])
+    def _checked_summary(self, section, state) -> str:
+        if section == "time":
+            checked = list(state.checked)
+        else:
+            checked = []
+            for pane in state.panes:
+                if section == "frf":
+                    if pane.input_source is not None:
+                        checked.append(pane.input_source)
+                    checked.extend(pane.output_sources)
+                else:
+                    checked.extend(pane.sources)
+                    if (section == "order" and state.params.get("rpm_mode") != "manual"
+                            and pane.rpm_source is not None):
+                        checked.append(pane.rpm_source)
         names = []
         for item in checked[:3]:
             if isinstance(item, (tuple, list)) and len(item) >= 2:
@@ -1705,7 +1718,7 @@ class UltraViewCoordinator(QObject):
             state = states.get(ref)
             chrome = None if state is None else LibraryChromeFacts(
                 section=ref.section, view_id=ref.view_id,
-                name=state.name, source_summary=self._checked_summary(state),
+                name=state.name, source_summary=self._checked_summary(ref.section, state),
             )
             records[ref] = card_view_model(
                 slot_id="", ref=ref, live=exists, chrome=chrome, record=record,

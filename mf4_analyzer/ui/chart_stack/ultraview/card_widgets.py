@@ -392,6 +392,9 @@ class UltraViewCard(QFrame):
         self._summary.setObjectName("ultraViewCardSource")
         self._summary.setTextFormat(Qt.PlainText)
         header.addWidget(self._summary, 1, Qt.AlignVCenter)
+        # Absorb spare pixels when the summary is hidden. Without a spacer
+        # Qt redistributes them around the buttons as hover actions appear.
+        header.addStretch(0)
         self._lock = QToolButton(self._header)
         self._lock.setObjectName("ultraViewCardLock")
         self._lock.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -525,6 +528,17 @@ class UltraViewCard(QFrame):
         sync_width = self._sync_btn.sizeHint().width() + gap if sync else 0
         status = vis.trust and bool(self._status.text())
         status_width = self._status.sizeHint().width() + gap if status else 0
+        if sync and available >= sync_width and not self._action_bar.isHidden():
+            # A thumbnail may fit Update but not even one overflow button.
+            # Trade the type icon for More, or keep Update alone.
+            needed = sync_width + gap + CARD_ACTION_SIZE
+            if available < needed:
+                extra = self._type_chip.width() + gap
+                if not self._type_chip.isHidden() and available + extra >= needed:
+                    self._type_chip.hide()
+                    available += extra
+                else:
+                    self._action_bar.hide()
         if not self._action_bar.isHidden():
             compact = self._lod_level == LOD_TITLE_ONLY or narrow
             # Never let hover actions take the update target out from
