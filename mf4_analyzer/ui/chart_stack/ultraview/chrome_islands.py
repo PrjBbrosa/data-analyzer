@@ -22,7 +22,6 @@ from PyQt5.QtWidgets import (
 from mf4_analyzer.ui_kit.icons import Icons
 from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
-from mf4_analyzer.ui_kit.theme_paint import set_themed_style
 from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 
@@ -375,8 +374,6 @@ class NavigationIsland(QFrame):
         )
         self._reset.clicked.connect(self.zoom_reset_requested)
         self._reset.setFixedWidth(NAVIGATION_PERCENT_WIDTH)
-        inner = NAVIGATION_PERCENT_WIDTH - 2
-        set_themed_style(self._reset, f"QToolButton {{ min-width: {inner}px; max-width: {inner}px; }}")
         reset_layout = QHBoxLayout(self._reset)
         reset_layout.setContentsMargins(0, 0, 0, 0)
         self._zoom_label = QLabel("100%", self._reset)
@@ -432,11 +429,12 @@ class NavigationIsland(QFrame):
             text = "自由摆放时可使用小地图"
         self._minimap.setToolTip(text)
         self._minimap.setAccessibleName(text)
-        self._minimap.setIcon(Icons.ultraview_overview(_ultraview_icon_color(active=checked)))
+        self._minimap.setIcon(themed_glyph(
+            Icons.ultraview_overview, partial(_ultraview_icon_color, active=checked),
+        ))
 
     def refresh_theme(self):
         ink = uv_muted()
-        self._minimap.setIcon(Icons.ultraview_overview(_ultraview_icon_color(active=self._minimap.isChecked())))
         self._zoom_out.setIcon(Icons.ultraview_zoom_out(ink))
         self._zoom_in.setIcon(Icons.ultraview_zoom_in(ink))
         self._fit.setIcon(Icons.ultraview_fit(ink))

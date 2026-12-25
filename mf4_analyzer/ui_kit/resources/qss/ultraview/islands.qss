@@ -700,3 +700,48 @@ QFrame#ultraViewDisplayPopover QLabel {
     color: {{UV_MUTED}};
     font-size: 12px;
 }
+
+/* The percentage needs 48 logical pixels including the icon button border. */
+QFrame#ultraViewNavigationIsland QToolButton#ultraViewNavResetButton {
+    min-width: 46px;
+    max-width: 46px;
+}
+QFrame#ultraViewDrawPopover QToolButton[drawColor] {
+    background-color: transparent;
+    border-width: 0;
+    border-style: none;
+    padding: 0;
+    margin: 0;
+    min-height: 28px;
+    min-width: 28px;
+}
+
+QSlider#ultraViewDrawWidthSlider:horizontal,
+QSlider#ultraViewFormatWidthSlider:horizontal {
+    min-height: 20px;
+    padding: 0 2px;
+    border: 2px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+}
+QSlider#ultraViewDrawWidthSlider:horizontal:focus,
+QSlider#ultraViewFormatWidthSlider:horizontal:focus {
+    border-color: {{ULTRAVIEW_AUTHOR_SELECTION}};
+}
+QSlider#ultraViewDrawWidthSlider::groove:horizontal,
+QSlider#ultraViewFormatWidthSlider::groove:horizontal {
+    height: 3px;
+    background-color: {{ULTRAVIEW_CHROME_LINE_STRONG}};
+    border-radius: 1px;
+}
+QSlider#ultraViewDrawWidthSlider::sub-page:horizontal,
+QSlider#ultraViewFormatWidthSlider::sub-page:horizontal {
+    background-color: {{ULTRAVIEW_AUTHOR_SELECTION}};
+}
+QSlider#ultraViewDrawWidthSlider::handle:horizontal,
+QSlider#ultraViewFormatWidthSlider::handle:horizontal {
+    width: 14px;
+    margin: -5px 0 -6px 0;
+    border-radius: 7px;
+    background-color: {{ULTRAVIEW_AUTHOR_SELECTION}};
+}

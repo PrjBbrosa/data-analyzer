@@ -451,7 +451,8 @@ def _draw_header(painter, section, width, title, summary, status, locked) -> Non
         right -= metrics.horizontalAdvance(text) + gap
     if locked:
         right -= icon
-        Icons.ultraview_lock().paint(painter, QRect(right, icon_y, icon, icon))
+        lock_icon = Icons.ultraview_lock()
+        lock_icon.paint(painter, QRect(right, icon_y, icon, icon))
         right -= gap
     for text, font, color in (
         (title, _card_font(13, QFont.DemiBold), title_color()),

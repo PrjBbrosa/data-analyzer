@@ -1007,21 +1007,6 @@ class WidthSlider(QSlider):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName("粗细")
         self.setToolTip("拖动预览粗细，松开应用，Esc 取消")
-        set_themed_style(self, """
-            QSlider:horizontal {
-                min-height: 20px; padding: 0 2px; border: 2px solid transparent;
-                border-radius: 6px; background: transparent;
-            }
-            QSlider:horizontal:focus { border-color: {{ULTRAVIEW_AUTHOR_SELECTION}}; }
-            QSlider::groove:horizontal {
-                height: 3px; background: {{ULTRAVIEW_CHROME_LINE_STRONG}}; border-radius: 1px;
-            }
-            QSlider::sub-page:horizontal { background: {{ULTRAVIEW_AUTHOR_SELECTION}}; }
-            QSlider::handle:horizontal {
-                width: 14px; margin: -5px 0 -6px 0; border-radius: 7px;
-                background: {{ULTRAVIEW_AUTHOR_SELECTION}};
-            }
-        """)
 
     def cancel_drag(self) -> bool:
         if not self.isSliderDown():
@@ -1094,10 +1079,6 @@ class _DrawColorButton(QToolButton):
         self.setFocusPolicy(Qt.TabFocus)
         self.setAutoFillBackground(False)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setStyleSheet(
-            "QToolButton { background: transparent; border: 0; padding: 0; margin: 0;"
-            f" min-height: {_DRAW_COLOR}px; min-width: {_DRAW_COLOR}px; }}"
-        )
         self.setFixedSize(_DRAW_COLOR, _DRAW_COLOR)
         self.set_ink(DEFAULT_DRAW_SUBTOOL, token)
 

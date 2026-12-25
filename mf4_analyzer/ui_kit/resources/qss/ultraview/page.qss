@@ -423,12 +423,12 @@ QFrame#ultraViewBoardToast {
     background-color: {{UV_INK}};
     border-radius: 8px;
 }
-QFrame#ultraViewBoardToast QLabel#toastText {
+QFrame#ultraViewBoardToast QLabel {
     color: {{UV_SURFACE_SOLID}};
     background-color: transparent;
     font-size: 13px;
 }
-QFrame#ultraViewBoardToast QPushButton#toastAction {
+QFrame#ultraViewBoardToast QPushButton {
     color: {{UV_SURFACE_SOLID}};
     background-color: transparent;
     font-size: 13px;
@@ -437,10 +437,10 @@ QFrame#ultraViewBoardToast QPushButton#toastAction {
     padding: 2px 8px;
     font-weight: 600;
 }
-QFrame#ultraViewBoardToast QPushButton#toastAction:hover {
+QFrame#ultraViewBoardToast QPushButton:hover {
     background-color: {{UV_SURFACE_SOLID}};
     color: {{UV_INK}};
 }
-QFrame#ultraViewBoardToast QPushButton#toastAction:focus {
+QFrame#ultraViewBoardToast QPushButton:focus {
     border-color: {{UV_SELECTED}};
 }
