@@ -2108,7 +2108,18 @@ class UltraViewPage(QWidget):
         """Replay the session camera when this Board's extent signature still matches."""
         self._viewport_ctrl.restore_from_board(board)
 
+    def _sync_dot_camera(self) -> None:
+        # The stack includes fit/zoom padding. Undo the free grid's signed
+        # origin using the same rounding as the scroll compensation above.
+        point = self._board_stack.mapTo(self._canvas_host, QPoint())
+        extent = self._workspace_extent
+        if extent is not None and self._camera_is_free_grid():
+            pitch_x, pitch_y = self._free_grid.metrics().exact_pitch()
+            point -= QPoint(round(extent.column * pitch_x), round(extent.row * pitch_y))
+        self._canvas_host.set_dot_camera(self.board_zoom(), (point.x(), point.y()))
+
     def _on_board_scrolled(self, _value: int = 0) -> None:
+        self._sync_dot_camera()
         if self._restoring_viewport or self._rebasing_extent:
             return
         self._sync_feedback_surface()
@@ -2136,6 +2147,7 @@ class UltraViewPage(QWidget):
         """Keep the legacy façade and the visible navigation island aligned."""
         self._toolbar.set_zoom_percent(percent)
         self._navigation_island.set_zoom_percent(percent)
+        self._sync_dot_camera()
 
     def zoom_to_card(self, section: str, view_id: str, *, animate: bool = True) -> None:
         self._viewport_ctrl.zoom_to_card(section, view_id, animate=animate)
@@ -4316,6 +4328,7 @@ class UltraViewPage(QWidget):
         and restore park explicitly before calling ``_place_canvas_for_scroll``.
         """
         self._viewport_ctrl.sync_board_stack_geometry(canvas)
+        self._sync_dot_camera()
 
     def _minimap_should_show(self) -> bool:
         if self._board.layout_mode != LAYOUT_MODE_FREE_GRID:

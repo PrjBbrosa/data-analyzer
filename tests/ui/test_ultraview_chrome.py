@@ -1008,26 +1008,15 @@ def test_canvas_host_paints_ultraview_canvas_field(qtbot):
     qtbot.waitExposed(host)
     image = host.grab().toImage()
     expected = QColor("#F3F4F3")
+    dot = QColor("#CDD3D2")
+    dpr = host._canvas_dpr()
     for x, y in ((12, 12), (60, 40), (180, 20), (30, 140)):
-        pixel = QColor(image.pixel(x, y))
-        assert abs(pixel.red() - expected.red()) < 28
-        assert abs(pixel.green() - expected.green()) < 28
-        assert abs(pixel.blue() - expected.blue()) < 28
+        assert image.pixelColor(round(x * dpr), round(y * dpr)) == expected
     assert host._dot_tile is not None
-    assert host._dot_tile_key == (
-        expected.name(),
-        QColor("#CDD3D2").rgba(),
-        host._canvas_dpr(),
-    )
+    assert host._dot_tile_key == (expected.name(), dot.rgba(), dpr, round(20 * dpr))
     tile = host._dot_tile.toImage()
-    alphas = [
-        tile.pixelColor(x, y).alpha()
-        for x in range(tile.width())
-        for y in range(tile.height())
-        if tile.pixelColor(x, y).alpha() > 0
-    ]
-    assert alphas, "dot tile must contain a visible mark"
-    assert max(alphas) == 255
+    assert tile.pixelColor(0, 0) == expected
+    assert tile.pixelColor(tile.width() // 2, tile.height() // 2) == dot
 
 
 def test_canvas_host_background_is_rasterized_at_device_pixel_ratio(qtbot, monkeypatch):
@@ -1037,39 +1026,60 @@ def test_canvas_host_background_is_rasterized_at_device_pixel_ratio(qtbot, monke
     host.show()
     qtbot.waitExposed(host)
     host.grab()
-
     native_dpr = host._canvas_dpr()
-    background = host._background
-    assert background is not None
-    assert background.devicePixelRatioF() == pytest.approx(native_dpr)
-    assert background.width() == max(1, int(round(host.width() * native_dpr)))
-    assert background.height() == max(1, int(round(host.height() * native_dpr)))
-    assert host._background_dpr == native_dpr
-    assert host._dot_tile is not None
-    assert host._dot_tile.devicePixelRatioF() == pytest.approx(native_dpr)
-    assert host._dot_tile.width() == max(
-        1, int(round(ultraview_chrome._DOT_PITCH_PX * native_dpr))
-    )
+    tile = host._dot_tile
+    assert tile is not None
+    assert tile.devicePixelRatioF() == pytest.approx(native_dpr)
+    assert tile.width() == tile.height() == round(ultraview_chrome._DOT_PITCH_PX * native_dpr)
 
     target_dpr = 2.0 if native_dpr != 2.0 else 3.0
     monkeypatch.setattr(host, "devicePixelRatioF", lambda: target_dpr)
     host.grab()
-    rebuilt = host._background
-    assert rebuilt is not None
-    assert rebuilt is not background
+    rebuilt = host._dot_tile
+    assert rebuilt is not None and rebuilt is not tile
     assert rebuilt.devicePixelRatioF() == pytest.approx(target_dpr)
-    assert rebuilt.width() == max(1, int(round(host.width() * target_dpr)))
-    assert rebuilt.height() == max(1, int(round(host.height() * target_dpr)))
-    assert host._background_dpr == target_dpr
-    assert host._dot_tile.devicePixelRatioF() == pytest.approx(target_dpr)
+    assert rebuilt.width() == rebuilt.height() == round(20 * target_dpr)
 
     screen_change = getattr(QEvent, "ScreenChangeInternal", None)
     if screen_change is not None:
         QApplication.sendEvent(host, QEvent(screen_change))
-        assert host._background is None
+        assert host._dot_tile is None
         host.grab()
-        assert host._background is not None
-        assert host._background.devicePixelRatioF() == pytest.approx(target_dpr)
+        assert host._dot_tile is not rebuilt
+        assert host._dot_tile.devicePixelRatioF() == pytest.approx(target_dpr)
+
+
+@pytest.mark.parametrize("zoom,pitch", [(0.3, 24), (1.0, 20), (2.0, 40)])
+def test_canvas_zoom_pitch_pan_phase_and_bucket_reuse(qtbot, zoom, pitch):
+    host = CanvasHost()
+    qtbot.addWidget(host)
+    host.resize(160, 120)
+    host.show()
+    host.set_dot_camera(zoom, (0, 0))
+    image = host.grab().toImage()
+    tile = host._dot_tile
+    dpr = host._canvas_dpr()
+    assert tile.width() == round(pitch * dpr)
+    center = tile.width() // 2
+    mark = tile.toImage().pixelColor(center, center)
+    assert mark != QColor("#F3F4F3")
+    for index in range(3):
+        assert image.pixelColor(center + index * tile.width(), center) == mark
+
+    host.set_dot_camera(zoom, (-4.0, 4.0))
+    moved = host.grab().toImage()
+    assert host._dot_tile is tile
+    delta = round(4 * dpr)
+    assert moved.pixelColor(center, center) == QColor("#F3F4F3")
+    assert moved.pixelColor(center - delta, center + delta) == mark
+
+    host.set_dot_camera(0.8, (0, 0))
+    host.grab()
+    assert host._dot_tile is not tile
+    host.set_dot_camera(zoom, (8.0, -8.0))
+    host.resize(200, 160)
+    host.grab()
+    assert host._dot_tile is tile
 
 
 def test_tool_rail_icon_color_tracks_mode_and_panel_open(qtbot):

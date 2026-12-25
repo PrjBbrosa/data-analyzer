@@ -19,16 +19,13 @@ from PyQt5.QtGui import (
     QColor,
     QFont,
     QImage,
-    QLinearGradient,
+    QBrush,
     QPainter,
     QPen,
-    QRadialGradient,
 )
 
-from mf4_analyzer.ui_kit.themes.active import decorative_effects
 from mf4_analyzer.ui_kit.theme_paint import theme_qcolor
 from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
-from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 from mf4_analyzer.ui.ultraview_state import (
     GRID_COLUMNS,
     LAYOUT_MODE_FREE_GRID,
@@ -45,6 +42,7 @@ from mf4_analyzer.ui.ultraview_state import (
 
 from .author_render import draw_author_objects
 from .author_style import active_author_theme
+from .canvas_dots import board_bg, build_dot_tile, dot_tile_key
 from .elastic_workspace import author_content_bounds, content_bounds
 from .feedback import format_export_too_large
 from .free_grid import GridMetrics, export_grid_metrics, rect_to_pixels
@@ -62,11 +60,7 @@ from .preview_store import PreviewStore
 TITLE_BAND = 36
 MAX_EXPORT_EDGE = 8192
 MAX_EXPORT_PIXELS = 16_000_000
-def board_bg():
-    return QColor(titanium_color("canvas"))
 
-def board_bg_deep():
-    return QColor(titanium_color("canvas_deep"))
 
 def card_bg():
     return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_CARD_BG"], 118)
@@ -270,7 +264,6 @@ def compose_board(
     if image.isNull():
         raise ComposeError("allocation_failed", f"无法分配 {width}×{height} 合成图")
     image.setDevicePixelRatio(1.0)
-    image.fill(board_bg())
     painter = QPainter(image)
     try:
         painter.setRenderHint(QPainter.Antialiasing, True)
@@ -375,47 +368,8 @@ def _draw_free_grid_author_objects(
 
 
 def _draw_export_canvas(painter: QPainter, width: int, height: int) -> None:
-    """Flatten the Titanium canvas for deterministic PNG output.
-
-    The live card shell is translucent over :class:`CanvasHost`.  Export has
-    no desktop backdrop, so it paints the same restrained paper, glow, dot and
-    grid material first, then lets the card alpha blend into that fixed base.
-    """
-    # Graphite exports the flat board fill: no gradient wash or glow (spec §3.3),
-    # matching the live CanvasHost backdrop.
-    if not decorative_effects():
-        painter.fillRect(0, 0, width, height, board_bg())
-    else:
-        gradient = QLinearGradient(0, 0, width, height)
-        gradient.setColorAt(0.0, board_bg())
-        gradient.setColorAt(1.0, board_bg_deep())
-        painter.fillRect(0, 0, width, height, gradient)
-        for center_x, center_y, radius, color in (
-            (width * 0.16, height * 0.04, max(width, height) * 0.46,
-             theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GLOW_BRAND"], 31)),
-            (width * 0.88, height * 0.09, max(width, height) * 0.42,
-             theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_GLOW_ATTENTION"], 25)),
-            (width * 0.64, height * 1.04, max(width, height) * 0.48,
-             theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_EXPORT_GLOW_BASE"], 16)),
-        ):
-            glow = QRadialGradient(center_x, center_y, radius)
-            glow.setColorAt(0.0, color)
-            edge = QColor(color)
-            edge.setAlpha(0)
-            glow.setColorAt(1.0, edge)
-            painter.fillRect(0, 0, width, height, glow)
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_DOT"], 43))
-    for y in range(10, height, 22):
-        for x in range(10, width, 22):
-            painter.drawRect(x, y, 1, 1)
-    grid_pen = QPen(theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GRID"], 26))
-    grid_pen.setWidthF(1.0)
-    painter.setPen(grid_pen)
-    for x in range(0, width + 1, 110):
-        painter.drawLine(x, 0, x, height)
-    for y in range(0, height + 1, 110):
-        painter.drawLine(0, y, width, y)
+    """PNG scale changes the export extent but leaves the pixel lattice fixed."""
+    painter.fillRect(0, 0, width, height, QBrush(build_dot_tile(dot_tile_key())))
 
 
 def _draw_slot(painter, board, slot, ref, records, statuses, factor: int) -> None:

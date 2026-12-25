@@ -285,7 +285,7 @@ def _moonstone_facts(page) -> dict[str, Any]:
     host = page.canvas_host()
     image = host.grab().toImage()
     width, height = image.width(), image.height()
-    expected = QColor("#EDF2F5")
+    expected = QColor("#F3F4F3")
     candidates = (
         (2, 2),
         (min(width - 3, 92), min(height - 3, height // 2)),
@@ -316,7 +316,7 @@ def _moonstone_facts(page) -> dict[str, Any]:
         for x in range(tile_image.width()):
             for y in range(tile_image.height()):
                 pixel = tile_image.pixelColor(x, y)
-                if pixel.alpha() > 0:
+                if pixel.name() == "#cdd3d2":
                     if dot_alpha is None or pixel.alpha() > int(dot_alpha):
                         dot_alpha = pixel.alpha()
     layout_btn = page.tool_rail().panel_button("layout")
@@ -1770,7 +1770,7 @@ def assert_geometry(manifest: dict[str, Any]) -> None:
 
     moon = (narrow_1280.get("moonstone") or {})
     sample = moon.get("canvas_sample") or {}
-    if abs(int(sample.get("r") or 0) - 0xED) > 28 or abs(int(sample.get("b") or 0) - 0xF5) > 28:
+    if sample.get("hex") != "#f3f4f3":
         errors.append(f"narrow_1280 canvas sample drifted from moonstone: {sample}")
     if int(moon.get("dot_alpha") or 0) != 255:
         errors.append(f"narrow_1280 dot alpha expected 255, got {moon.get('dot_alpha')}")

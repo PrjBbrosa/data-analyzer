@@ -7,38 +7,17 @@ responsible for deciding which panel is active and where it should sit.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Sequence
 
-from PyQt5.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import (
-    QColor,
-    QLinearGradient,
-    QPainter,
-    QPainterPath,
-    QPen,
-    QPixmap,
-    QRadialGradient,
-)
+from PyQt5.QtCore import QEvent, QPointF, QRect, Qt, pyqtSignal
+from PyQt5.QtGui import QBrush, QPainter, QPixmap
 from PyQt5.QtWidgets import QFrame, QWidget
 
-from mf4_analyzer.ui_kit.themes.active import decorative_effects
-
-from .chrome_common import (
-    uv_brand,
-    uv_brand_deep,
-    uv_canvas,
-    uv_canvas_deep,
-    uv_dot,
-    uv_glow_mist,
-    uv_glow_selected,
-    uv_glow_teal,
-    uv_grid,
-    uv_selected,
-    _set_flag,
-)
+from .canvas_dots import DOT_PITCH_PX as _DOT_PITCH_PX, DotTileKey, build_dot_tile, dot_tile_key
+from .chrome_common import _set_flag
 
 
-_DOT_PITCH_PX = 22
 _DPR_CHANGE_EVENT_TYPES = frozenset(
     value
     for value in (
@@ -63,7 +42,7 @@ class CanvasHost(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("ultraViewCanvasHost")
-        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setAttribute(Qt.WA_OpaquePaintEvent, True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setProperty("surface", "canvas")
         self._canvas: QWidget | None = None
@@ -72,10 +51,10 @@ class CanvasHost(QFrame):
         self._overlay_close_on_canvas: dict[str, bool] = {}
         self._active_overlay: str | None = None
         self._dot_tile: QPixmap | None = None
-        self._dot_tile_key: tuple[str, int, float] | None = None
-        self._background: QPixmap | None = None
-        self._background_size = QSize()
-        self._background_dpr = 0.0
+        self._dot_tile_key: DotTileKey | None = None
+        self._dot_tiles: OrderedDict[DotTileKey, QPixmap] = OrderedDict()
+        self._dot_origin = (0.0, 0.0)
+        self._dot_zoom = 1.0
 
     def canvas_widget(self) -> QWidget | None:
         return self._canvas
@@ -98,7 +77,8 @@ class CanvasHost(QFrame):
         return max(1.0, float(self.devicePixelRatioF()))
 
     def _invalidate_canvas_background(self) -> None:
-        self._background = None
+        self._dot_tiles.clear()
+        self._dot_tile_key = None
         self._dot_tile = None
         self.update()
 
@@ -242,97 +222,37 @@ class CanvasHost(QFrame):
     def refresh_theme(self):
         self._invalidate_canvas_background()
 
+    def set_dot_camera(self, zoom: float, origin: tuple[float, float]) -> None:
+        """Follow the Board origin in host logical pixels without moving children."""
+        if self._dot_zoom == zoom and self._dot_origin == origin:
+            return
+        self._dot_zoom = zoom
+        self._dot_origin = origin
+        self.update()
+
     def paintEvent(self, event) -> None:  # noqa: N802
-        """Paint the cached UltraView canvas beneath all Qt children."""
+        dpr = self._canvas_dpr()
+        key = dot_tile_key(self._dot_zoom, dpr)
+        if self._dot_tile_key != key:
+            tile = self._dot_tiles.pop(key, None)
+            if tile is None:
+                tile = QPixmap.fromImage(build_dot_tile(key))
+                if len(self._dot_tiles) >= 8:
+                    self._dot_tiles.popitem(last=False)
+            self._dot_tiles[key] = tile
+            self._dot_tile, self._dot_tile_key = tile, key
+        x, y = self._dot_origin
+        # Keep the brush phase small even on signed, very wide Boards.
+        pitch = key[-1]
         painter = QPainter(self)
-        size = self.size()
-        dpr = self._canvas_dpr()
-        if (
-            self._background is None
-            or self._background_size != size
-            or self._background_dpr != dpr
-        ):
-            self._background = self._build_canvas_background(size)
-            self._background_size = QSize(size)
-            self._background_dpr = dpr
-        painter.drawPixmap(self.rect(), self._background)
-
-    def _build_canvas_background(self, size: QSize) -> QPixmap:
-        """Create a static multi-layer backdrop once per resize, never per pan."""
-        dpr = self._canvas_dpr()
-        width, height = max(1, size.width()), max(1, size.height())
-        background = QPixmap(
-            max(1, int(round(width * dpr))),
-            max(1, int(round(height * dpr))),
-        )
-        background.setDevicePixelRatio(dpr)
-        background.fill(uv_canvas())
-        painter = QPainter(background)
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        rect = QRectF(0.0, 0.0, float(width), float(height))
-
-        # Graphite keeps the flat canvas fill: no gradient wash or glow (spec §3.3).
-        if decorative_effects():
-            base = QLinearGradient(rect.topLeft(), rect.bottomRight())
-            base.setColorAt(0.0, uv_canvas())
-            base.setColorAt(1.0, uv_canvas_deep())
-            painter.fillRect(rect, base)
-            for center, radius, color in (
-                (QPointF(width * 0.16, height * 0.04), max(width, height) * 0.46, uv_glow_teal()),
-                (QPointF(width * 0.88, height * 0.09), max(width, height) * 0.42, uv_glow_selected()),
-                (QPointF(width * 0.64, height * 1.04), max(width, height) * 0.48, uv_glow_mist()),
-            ):
-                glow = QRadialGradient(center, radius)
-                glow.setColorAt(0.0, color)
-                edge = QColor(color)
-                edge.setAlpha(0)
-                glow.setColorAt(1.0, edge)
-                painter.fillRect(rect, glow)
-
-        key = (uv_canvas().name(), uv_dot().rgba(), dpr)
-        if self._dot_tile is None or self._dot_tile_key != key:
-            pitch = max(1, int(round(_DOT_PITCH_PX * dpr)))
-            tile = QPixmap(pitch, pitch)
-            tile.setDevicePixelRatio(dpr)
-            tile.fill(Qt.transparent)
-            dots = QPainter(tile)
-            dots.setPen(Qt.NoPen)
-            dots.setBrush(uv_dot())
-            dots.drawRect(10, 10, 2, 2)
-            dots.end()
-            self._dot_tile = tile
-            self._dot_tile_key = key
-        painter.drawTiledPixmap(QRectF(rect), self._dot_tile)
-
-        grid_pen = QPen(uv_grid())
-        grid_pen.setWidthF(1.0)
-        painter.setPen(grid_pen)
-        coarse_pitch = _DOT_PITCH_PX * 5
-        for x in range(0, width + 1, coarse_pitch):
-            painter.drawLine(x, 0, x, height)
-        for y in range(0, height + 1, coarse_pitch):
-            painter.drawLine(0, y, width, y)
-
-        if decorative_effects():
-            horizon = QPainterPath(QPointF(0.0, height * 0.15))
-            horizon.cubicTo(
-                width * 0.18, height * 0.10, width * 0.25, height * 0.20, width * 0.42, height * 0.14
-            )
-            horizon.cubicTo(
-                width * 0.58, height * 0.08, width * 0.73, height * 0.20, float(width), height * 0.12
-            )
-            horizon_gradient = QLinearGradient(0.0, 0.0, float(width), 0.0)
-            for stop, color in ((0.0, uv_brand()), (0.55, uv_selected()), (1.0, uv_brand_deep())):
-                faint = QColor(color)
-                faint.setAlpha(36)
-                horizon_gradient.setColorAt(stop, faint)
-            horizon_pen = QPen(horizon_gradient, 1.0, Qt.DashLine)
-            horizon_pen.setDashPattern((2.0, 6.0))
-            painter.setPen(horizon_pen)
-            painter.setBrush(Qt.NoBrush)
-            painter.drawPath(horizon)
-        painter.end()
-        return background
+        try:
+            painter.setBrushOrigin(QPointF(
+                (round(x * dpr) % pitch) / dpr,
+                (round(y * dpr) % pitch) / dpr,
+            ))
+            painter.fillRect(event.rect(), QBrush(self._dot_tile))
+        finally:
+            painter.end()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key_Escape and self.close_active_overlay():

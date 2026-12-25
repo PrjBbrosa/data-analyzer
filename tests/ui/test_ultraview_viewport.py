@@ -459,7 +459,9 @@ def test_extent_rebase_keeps_the_view_still(qtbot):
     page.set_board_zoom(ZOOM_MIN, center)
     before_extent = page._workspace_extent
     before = _card_rect_in_viewport(page, card)
+    dot_origin = page.canvas_host()._dot_origin
     settle()
+    assert page.canvas_host()._dot_origin == dot_origin
     after_extent = page._workspace_extent
     # Guard the guardrail: a settle that grew nothing proves nothing.
     assert before_extent is not None and after_extent is not None
@@ -1620,3 +1622,24 @@ def test_toolbar_zoom_anchors_viewport_center(qtbot):
     harness.page.zoom_in()
     drift = _anchor_drift(harness.page, card, cursor, fractions)
     assert max(abs(drift[0]), abs(drift[1])) <= 2.0
+
+
+def test_real_camera_moves_the_dot_lattice_with_the_board(qtbot):
+    harness = _Harness(qtbot)
+    free, _ = _prepare_free_grid(harness, qtbot, "a", "b")
+    page = harness.page
+    host = page.canvas_host()
+    page.set_board_zoom(2.0)
+    QApplication.processEvents()
+    host.grab()
+    assert host._dot_zoom == 2.0
+    tile = host._dot_tile.cacheKey()
+    before = host._dot_origin
+    bar = page.board_scroll_area().horizontalScrollBar()
+    start = bar.value()
+    bar.setValue(start + 13 if start + 13 <= bar.maximum() else start - 13)
+    QApplication.processEvents()
+    host.grab()
+    assert abs(bar.value() - start) == 13
+    assert host._dot_origin == (before[0] + start - bar.value(), before[1])
+    assert host._dot_tile.cacheKey() == tile

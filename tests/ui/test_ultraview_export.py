@@ -611,3 +611,31 @@ def test_export_too_large_toasts_dimensions_and_limits(qapp, qtbot, monkeypatch)
     assert "改用 1× 或整理卡片" in message
     assert str(MAX_EXPORT_EDGE) not in message
     assert str(MAX_EXPORT_PIXELS) not in message
+
+
+def test_export_canvas_matches_unzoomed_screen_in_both_themes(qtbot):
+    from mf4_analyzer.ui.chart_stack.ultraview.canvas_host import CanvasHost
+    from mf4_analyzer.ui_kit import theme_runtime
+    from mf4_analyzer.ui_kit.themes.active import theme_id
+
+    previous = theme_id()
+    host = CanvasHost()
+    qtbot.addWidget(host)
+    host.resize(120, 80)
+    host.show()
+    try:
+        for theme, base, dot in (
+            ("precision_light", "#F3F4F3", "#CDD3D2"),
+            ("graphite", "#202124", "#3A3B3F"),
+        ):
+            theme_runtime._activate(theme)
+            host.refresh_theme()
+            screen = host.grab().toImage()
+            dpr = host._canvas_dpr()
+            for scale in (1, 2):
+                image = compose_board(default_board(), {}, {}, scale=scale, title=False)
+                for x, y, color in ((0, 0, base), (10, 10, dot), (30, 10, dot), (65, 25, base)):
+                    assert screen.pixelColor(int(x * dpr), int(y * dpr)) == QColor(color)
+                    assert image.pixelColor(x, y) == QColor(color)
+    finally:
+        theme_runtime._activate(previous)
