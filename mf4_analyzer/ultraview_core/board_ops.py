@@ -12,6 +12,8 @@ import uuid
 from copy import deepcopy
 from typing import Any, Iterable, Mapping, Sequence
 
+import numpy as np
+
 from .model import (
     DEFAULT_BOARD_NAME,
     DEFAULT_LAYOUT_ID,
@@ -840,23 +842,30 @@ def resolve_free_grid_insert_rect(
     ):
         return requested
 
-    candidates: list[tuple[float, int, int, GridRect]] = []
-    for column, row in _iter_safety_origins(prototype.column_span, prototype.row_span):
-        candidate = GridRect(
-            column, row, prototype.column_span, prototype.row_span
-        )
-        if any(_grid_overlaps(candidate, item.rect) for item in placements):
-            continue
-        centre_column = candidate.column + candidate.column_span / 2.0
-        centre_row = candidate.row + candidate.row_span / 2.0
-        distance_sq = (
-            (centre_column - anchor.column) ** 2
-            + (centre_row - anchor.row) ** 2
-        )
-        candidates.append((distance_sq, row, column, candidate))
-    if not candidates:
+    # A one-cell zero border lets each origin query the entire footprint
+    # with four integral-image reads, including signed boundary positions.
+    left, top = SAFETY_COLUMN_MIN, SAFETY_ROW_MIN
+    cols, rows = SAFETY_COLUMN_MAX - left, SAFETY_ROW_MAX - top
+    integral = np.zeros((rows + 1, cols + 1), dtype=np.int32)
+    for item in placements:
+        rect = item.rect
+        x, y = rect.column - left, rect.row - top
+        integral[max(0, y) + 1:max(0, y + rect.row_span) + 1,
+                 max(0, x) + 1:max(0, x + rect.column_span) + 1] = 1
+    integral.cumsum(axis=0, out=integral)
+    integral.cumsum(axis=1, out=integral)
+    w, h = prototype.column_span, prototype.row_span
+    occupied = (integral[h:, w:] - integral[:-h, w:]
+                - integral[h:, :-w] + integral[:-h, :-w])
+    dx = np.arange(left, SAFETY_COLUMN_MAX - w + 1) + w / 2 - anchor.column
+    dy = np.arange(top, SAFETY_ROW_MAX - h + 1) + h / 2 - anchor.row
+    distance = np.square(dy)[:, None] + np.square(dx)
+    distance[occupied != 0] = np.inf
+    # argmin visits ties in row, column order.
+    row, col = divmod(int(distance.argmin()), distance.shape[1])
+    if occupied[row, col]:
         return None
-    return min(candidates)[3]
+    return GridRect(left + col, top + row, w, h)
 
 
 def template_to_free_grid(board: UltraViewBoardState) -> list[str]:
