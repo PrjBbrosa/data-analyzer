@@ -26,7 +26,7 @@
       <div class="step-head reveal d2"><span class="big">对照 · 不计算</span><h2>五个工作区 + 一个只读总览</h2></div>
       <div class="paths">
         <div class="path reveal d3"><div class="tagA">打开</div><div class="ptxt">在时域 / 频谱 / 时频 / 阶次 / 频响里，点各工作区 <b>View 栏最右侧 UltraView</b>，打开只读对照板。不重新计算、不补图、不改源 View。</div></div>
-        <div class="path reveal d4"><div class="tagA g">加入</div><div class="ptxt">在源工作区里，<b>View 标签右键 → 加入总览</b>。也可以从总览左侧 <b>View 库</b>搜索后添加。没有现成预览时卡片就是「缺」，不会在后台悄悄跑分析。</div></div>
+        <div class="path reveal d4"><div class="tagA g">加入</div><div class="ptxt">在源工作区里，<b>View 标签右键 → 加入总览</b>。也可以从总览左侧 <b>View 库</b>搜索后添加。从库中添加或拖入时，已有结果会自动补图。没有分析结果时，请先在源 View 计算。</div></div>
         <div class="path reveal d5"><div class="tagA">打开原 View</div><div class="ptxt">每张卡片右上角胶囊可直接点「打开原 View」、临时聚焦、按原图比例和<b>从当前 Board 移除</b>，不用先选中；移除<b>不删除源 View</b>，可用 Ctrl/Cmd+Z 恢复。过期才出现「同步」。更多菜单含锁定（后续智能排版保留位置）、替换、移到未放置、复制本卡图像和尺寸预设。点「打开原 View」回到那个稳定身份的源工作区，而不是按显示名称猜测。左侧工具栏「一键更新源」可一次同步全部已变化预览，仍不重新计算。</div></div>
       </div>
     </div>
@@ -82,11 +82,11 @@
       <div class="topbar reveal d1"><span class="eyebrow">04 · <b>四态</b></span><span class="turbo-rule"></span></div>
       <div class="step-head reveal d2"><span class="big">新 · 旧 · 缺 · 孤儿</span><h2>卡片状态只描述预览，不触发计算</h2></div>
       <div class="paths">
-        <div class="path reveal d3"><div class="tagA">新 / 旧</div><div class="ptxt"><b>新</b>表示预览与当前展示一致。<b>旧</b>表示源 View 后来变了，总览仍显示上次抓到的图，等你回到源 View 再捕获。</div></div>
-        <div class="path reveal d4"><div class="tagA g">缺</div><div class="ptxt"><b>缺</b>是合法状态：这个 View 还在，但进程里没有可用像素（例如刚重开项目）。不会自动补图。</div></div>
+        <div class="path reveal d3"><div class="tagA">新 / 旧</div><div class="ptxt"><b>新</b>表示预览与当前展示一致。<b>旧</b>表示源 View 后来变了，更新期间保留旧图。若更新失败，可点同步重试。</div></div>
+        <div class="path reveal d4"><div class="tagA g">缺</div><div class="ptxt"><b>暂无结果</b>时请打开源 View 查看。总览只抓取已有结果，不触发计算。</div></div>
         <div class="path reveal d5"><div class="tagA">孤儿</div><div class="ptxt">源 View 已被删掉。卡片提供<b>重新绑定</b>或从当前 Board 移除；移除不删除任何仍存在的源 View，不会假装还活着。</div></div>
       </div>
-      <div class="tip reveal d5"><span class="ic">!</span><p>重开 <span class="ui">.tlproj</span> 会恢复板位和名称，但预览像素不随项目文件走。缺图保持「缺」，不会自动进入总览，也不会后台补算。</p></div>
+      <div class="tip reveal d5"><span class="ic">!</span><p>重开 <span class="ui">.tlproj</span> 会恢复板位和名称。补图时主窗口可能短暂切换到源 View，结束后自动返回。中途自己切换时，以你的选择为准。</p></div>
     </div>
   </section>
 
@@ -119,7 +119,7 @@
       <div class="paths">
         <div class="path reveal d3"><div class="tagA">不计算</div><div class="ptxt">加入、筛选、演示、复制、导出、保存，以及板上便签、文字、形状、连接线和笔画，都不会调用分析入口。要新图，回到源 View 改完再捕获。</div></div>
         <div class="path reveal d4"><div class="tagA g">不猜测</div><div class="ptxt">身份是「分区 + 稳定 View id」。重名标签、缩短显示名、当前下标都不能当钥匙。</div></div>
-        <div class="path reveal d3"><div class="tagA">不发明</div><div class="ptxt">没有现成预览就显示「缺」。移除最后一个文件并选择保留项目时，从工程恢复来的板不会被空会话误清掉；「关闭项目」会清空 Board 并解除保存路径。</div></div>
+        <div class="path reveal d3"><div class="tagA">不发明</div><div class="ptxt">缺少分析结果时不会后台补算。移除最后一个文件并选择保留项目时，从工程恢复来的板不会被空会话误清掉；「关闭项目」会清空 Board 并解除保存路径。</div></div>
       </div>
     </div>
   </section>

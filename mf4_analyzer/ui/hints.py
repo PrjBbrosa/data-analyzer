@@ -1382,7 +1382,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.readonly",
-        text="总览只读，不重新计算",
+        text="总览只读，添加时自动补图，不重新计算",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=90,
