@@ -88,9 +88,16 @@ def _scale_metrics(metrics: GridMetrics, scale: float) -> GridMetrics:
 
 def test_chrome_and_board_size_match_layouts_literals():
     layouts = _module_literals(LAYOUTS_PATH)
-    assert CARD_HEADER_HEIGHT == layouts["CARD_HEADER_HEIGHT"] == 34
-    assert CARD_FOOTER_HEIGHT == layouts["CARD_FOOTER_HEIGHT"] == 24
-    assert CARD_IMAGE_PADDING == layouts["CARD_IMAGE_PADDING"] == 8
+    imported = {
+        item.name
+        for node in ast.parse(LAYOUTS_PATH.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.ImportFrom) and node.module == grid_geometry.__name__
+        for item in node.names if item.asname is None
+    }
+    chrome = {"CARD_HEADER_HEIGHT", "CARD_FOOTER_HEIGHT", "CARD_IMAGE_PADDING"}
+    assert chrome <= imported
+    assert chrome.isdisjoint(layouts)
+    assert (CARD_HEADER_HEIGHT, CARD_FOOTER_HEIGHT, CARD_IMAGE_PADDING) == (34, 24, 8)
     assert BASE_BOARD_SIZE == layouts["BASE_BOARD_SIZE"] == (1600, 900)
     assert grid_geometry.BOARD_PADDING == layouts["BOARD_PADDING"] == 16
     assert grid_geometry.SLOT_GUTTER == layouts["SLOT_GUTTER"] == 12

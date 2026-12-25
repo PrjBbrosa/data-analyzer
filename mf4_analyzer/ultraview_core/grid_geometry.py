@@ -7,11 +7,8 @@ Task 5.2: ``GridRect`` / ``GRID_*`` / ``FreeGridPlacement`` / ``clamp_grid_rect`
 come from ``ultraview_core.model``. This module must not import
 ``mf4_analyzer.ui``, ``chart_stack``, widgets, Qt, or ``card_fit``.
 
-Pitch chrome (``BOARD_PADDING`` / ``SLOT_GUTTER``), card chrome
-(``CARD_HEADER_HEIGHT`` / ``CARD_FOOTER_HEIGHT`` / ``CARD_IMAGE_PADDING``),
-and ``BASE_BOARD_SIZE`` are numerically identical to
-``ui.chart_stack.ultraview.layouts``; core cannot import ``chart_stack``. A
-focused test pins the identity. Do not drift.
+Card geometry is defined here and re-exported by
+``ui.chart_stack.ultraview.layouts``. The core cannot import Qt.
 
 ``rect_to_pixels`` rounds the two edges, never the pitch. Rounding the pitch
 first and then multiplying by the cell index is what made zoom non-linear.
@@ -36,7 +33,7 @@ from .model import (
 )
 
 # Same numbers as ``layouts.BOARD_PADDING`` / ``SLOT_GUTTER`` /
-# ``CARD_*`` / ``BASE_BOARD_SIZE``. Do not drift.
+# ``BASE_BOARD_SIZE``. Do not drift.
 BOARD_PADDING = 16
 SLOT_GUTTER = 12
 BASE_BOARD_SIZE = (1600, 900)

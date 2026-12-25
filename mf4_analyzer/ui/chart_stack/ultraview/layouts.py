@@ -12,6 +12,11 @@ from mf4_analyzer.ui.ultraview_state import (
     LAYOUT_SLOTS,
     clamp_ratio,
 )
+from mf4_analyzer.ultraview_core.grid_geometry import (
+    CARD_FOOTER_HEIGHT,
+    CARD_HEADER_HEIGHT,
+    CARD_IMAGE_PADDING,
+)
 
 BASE_BOARD_SIZE = (1600, 900)
 BOARD_PADDING = 16
@@ -24,12 +29,9 @@ SLOT_GUTTER = 12  # UltraView-owned; do not reuse analysis split 4*scale / 8px.
 MIN_CARD_CONTENT_SIZE = (300, 180)
 
 # Fixed chrome. Never derived from board width/height or a zoom factor.
-CARD_HEADER_HEIGHT = 34
-CARD_FOOTER_HEIGHT = 24
 MIN_CARD_CHROME_HEIGHT = CARD_HEADER_HEIGHT + CARD_FOOTER_HEIGHT
 # QLabel#ultraViewCardImage padding in style.qss. Fit chrome must include it
 # so the plot-area aspect matches the inner contentsRect, not the label box.
-CARD_IMAGE_PADDING = 8
 CARD_FIT_CHROME_HEIGHT = (
     CARD_HEADER_HEIGHT + CARD_FOOTER_HEIGHT + 2 * CARD_IMAGE_PADDING
 )
