@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-import qtawesome as qta
 from PyQt5 import sip
 from PyQt5.QtCore import QPoint, QPointF, QRect, QRectF, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import (
@@ -33,7 +32,7 @@ from PyQt5.QtWidgets import (
 
 from mf4_analyzer.ui_kit.dialog_geometry import SCREEN_MARGIN
 from mf4_analyzer.ui_kit.icons import Icons
-from mf4_analyzer.ui_kit.themed_icon import themed_glyph, themed_qta
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.popup_shell import apply_popup_shell
 
 from .author_render import shape_path
@@ -510,7 +509,7 @@ class StickyPopover(ToolFlyoutSurface):
         self._stack = QToolButton(self._content)
         self._stack.setObjectName("ultraViewStickyStackButton")
         self._stack.setText("Stack")
-        self._stack.setIcon(themed_qta("fa5s.layer-group", lambda: ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"]))
+        self._stack.setIcon(themed_glyph(Icons.ultraview_stack, lambda: ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_INK"]))
         self._stack.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         self._stack.setCheckable(True)
         self._stack.setFixedHeight(38)
@@ -1762,26 +1761,26 @@ class FormatChoiceFlyout(ToolFlyoutSurface):
 
 
 _ICON_FOR_KEY = {
-    "lock": "fa5s.lock",
-    "duplicate": "fa5s.clone",
-    "align": "fa5s.align-left",
-    "align_left": "fa5s.align-left",
-    "align_center": "fa5s.align-center",
-    "align_right": "fa5s.align-right",
-    "align_top": "fa5s.arrow-up",
-    "align_middle": "fa5s.arrows-alt-v",
-    "align_bottom": "fa5s.arrow-down",
-    "list_style": "fa5s.list-ul",
-    "link": "fa5s.link",
-    "text": "fa5s.font",
-    "label": "fa5s.tag",
-    "route": "fa5s.slash",
-    "start_head": "fa5s.long-arrow-alt-left",
-    "end_head": "fa5s.long-arrow-alt-right",
-    "tool": "fa5s.pen",
-    "corner": "fa5s.vector-square",
-    "distribute_h": "fa5s.arrows-alt-h",
-    "distribute_v": "fa5s.arrows-alt-v",
+    "lock": Icons.ultraview_lock,
+    "duplicate": Icons.ultraview_copy,
+    "align": Icons.ultraview_align_left,
+    "align_left": Icons.ultraview_align_left,
+    "align_center": Icons.ultraview_align_center,
+    "align_right": Icons.ultraview_align_right,
+    "align_top": Icons.ultraview_align_top,
+    "align_middle": Icons.ultraview_align_middle,
+    "align_bottom": Icons.ultraview_align_bottom,
+    "list_style": Icons.ultraview_list_style,
+    "link": Icons.ultraview_link,
+    "text": Icons.ultraview_author_text,
+    "label": Icons.ultraview_label,
+    "route": Icons.ultraview_route,
+    "start_head": Icons.ultraview_start_head,
+    "end_head": Icons.ultraview_end_head,
+    "tool": Icons.ultraview_draw_pen,
+    "corner": Icons.ultraview_corner,
+    "distribute_h": Icons.ultraview_distribute_h,
+    "distribute_v": Icons.ultraview_distribute_v,
 }
 
 
@@ -1830,13 +1829,11 @@ class _FormatButton(QToolButton):
         else:
             self.setText("")
             self.setToolButtonStyle(Qt.ToolButtonIconOnly)
-            icon_name = _ICON_FOR_KEY.get(control.key)
-            if icon_name and control.icon_role == "icon":
-                if control.key == "lock" and control.checked:
-                    icon_name = "fa5s.lock"
-                elif control.key == "lock":
-                    icon_name = "fa5s.unlock"
-                self.setIcon(themed_qta(icon_name, _ink))
+            factory = _ICON_FOR_KEY.get(control.key)
+            if factory and control.icon_role == "icon":
+                if control.key == "lock" and not control.checked:
+                    factory = Icons.ultraview_unlock
+                self.setIcon(themed_glyph(factory, _ink))
                 self.setIconSize(QSize(18, 18))
             else:
                 self.setIcon(QIcon())

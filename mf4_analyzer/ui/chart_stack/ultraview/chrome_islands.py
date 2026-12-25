@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from functools import partial
 
-import qtawesome as qta
 from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
@@ -21,7 +20,7 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.icons import Icons
-from mf4_analyzer.ui_kit.themed_icon import themed_glyph, themed_qta
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 
 from .chrome_common import (
@@ -80,7 +79,7 @@ class BoardIsland(QFrame):
         self._menu = _icon_button(
             self,
             object_name="ultraViewBoardMenuButton",
-            icon=themed_glyph(Icons.chevron_down, uv_muted),
+            icon=themed_glyph(Icons.ultraview_chevron_down, uv_muted),
             tooltip="切换或管理 Board",
             accessible_name="切换或管理当前 Board",
         )
@@ -138,7 +137,7 @@ class BoardIsland(QFrame):
         """Project overlay-open chrome without making the chevron checkable."""
         active = bool(opened)
         _set_flag(self._menu, "panelOpen", active)
-        self._menu.setIcon(themed_glyph(Icons.chevron_down, partial(_ultraview_icon_color, active=active)))
+        self._menu.setIcon(themed_glyph(Icons.ultraview_chevron_down, partial(_ultraview_icon_color, active=active)))
 
     def begin_inline_rename(self) -> None:
         """Overlay a line edit on the name; commit emits ``rename_requested``."""
@@ -225,7 +224,7 @@ class GlobalIsland(QFrame):
         self._export = _icon_button(
             self,
             object_name="ultraViewGlobalExportButton",
-            icon=themed_glyph(Icons.export, uv_muted),
+            icon=themed_glyph(Icons.ultraview_export, uv_muted),
             tooltip="复制或导出 Board",
             accessible_name="复制或导出 Board",
         )
@@ -283,7 +282,7 @@ class GlobalIsland(QFrame):
             Icons.ultraview_display, uv_presentation_icon if key == "display" else uv_muted,
         ))
         self._export.setIcon(themed_glyph(
-            Icons.export, uv_presentation_icon if key == "export" else uv_muted,
+            Icons.ultraview_export, uv_presentation_icon if key == "export" else uv_muted,
         ))
 
     def sizeHint(self) -> QSize:  # noqa: N802
@@ -514,11 +513,11 @@ class CardContextIsland(QFrame):
         self._stale = False
         self._fit_enabled = False
         for action, object_name, icon, tooltip in (
-            ("open", "ultraViewContextOpenButton", themed_qta("fa5s.external-link-alt", uv_muted), "打开原 View"),
-            ("sync", "ultraViewContextSyncButton", themed_qta("fa5s.sync-alt", uv_muted), "同步到最新预览"),
-            ("focus", "ultraViewContextFocusButton", themed_qta("fa5s.expand", uv_muted), "临时放大预览"),
-            ("fit", "ultraViewContextFitButton", themed_qta("fa5s.vector-square", uv_muted), self._FIT_TOOLTIP),
-            ("more", "ultraViewContextMoreButton", themed_qta("fa5s.ellipsis-v", uv_muted), "更多卡片操作"),
+            ("open", "ultraViewContextOpenButton", themed_glyph(Icons.ultraview_open_source, uv_muted), "打开原 View"),
+            ("sync", "ultraViewContextSyncButton", themed_glyph(Icons.ultraview_sync, uv_muted), "同步到最新预览"),
+            ("focus", "ultraViewContextFocusButton", themed_glyph(Icons.ultraview_focus, uv_muted), "临时放大预览"),
+            ("fit", "ultraViewContextFitButton", themed_glyph(Icons.ultraview_fit_to_image, uv_muted), self._FIT_TOOLTIP),
+            ("more", "ultraViewContextMoreButton", themed_glyph(Icons.ultraview_more, uv_muted), "更多卡片操作"),
         ):
             button = _icon_button(
                 self,

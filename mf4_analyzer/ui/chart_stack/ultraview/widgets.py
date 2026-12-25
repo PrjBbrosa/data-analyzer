@@ -5,7 +5,6 @@ this module; type identity is the implementation class.
 """
 from __future__ import annotations
 
-import qtawesome as qta
 
 from mf4_analyzer.ui.ultraview_state import ULTRAVIEW_PAGE_OBJECT_NAME
 

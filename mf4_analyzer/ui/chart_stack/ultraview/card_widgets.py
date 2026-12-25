@@ -9,7 +9,6 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
 
-import qtawesome as qta
 from PyQt5.QtCore import QEvent, QObject, QPoint, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QContextMenuEvent, QImage, QKeyEvent, QMouseEvent, QPixmap
 from PyQt5.QtWidgets import (
@@ -34,7 +33,7 @@ from mf4_analyzer.ui.ultraview_state import (
     STATUS_STALE,
 )
 from mf4_analyzer.ui_kit.icons import Icons
-from mf4_analyzer.ui_kit.themed_icon import themed_qta
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.theme_paint import set_themed_style
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 from mf4_analyzer.ui_kit.menus import add_rounded_submenu, apply_rounded_menu_chrome
@@ -138,11 +137,11 @@ DRAG_DIM_OPACITY = 0.4
 
 TYPE_CHIP_ICON_ONLY_WIDTH = 168
 _SECTION_TYPE_ICONS = {
-    "time": Icons.mode_time,
-    "fft": Icons.mode_fft,
-    "fft_time": Icons.mode_fft_time,
-    "frf": Icons.mode_frf,
-    "order": Icons.mode_order,
+    "time": Icons.ultraview_time,
+    "fft": Icons.ultraview_fft,
+    "fft_time": Icons.ultraview_fft_time,
+    "frf": Icons.ultraview_frf,
+    "order": Icons.ultraview_order,
 }
 
 
@@ -219,31 +218,31 @@ class _CardActionBar(QFrame):
             (
                 "open",
                 "ultraViewCardOpenButton",
-                themed_qta("fa5s.external-link-alt", _card_icon),
+                themed_glyph(Icons.ultraview_open_source, _card_icon),
                 "打开原 View",
             ),
             (
                 "focus",
                 "ultraViewCardFocusButton",
-                themed_qta("fa5s.expand", _card_icon),
+                themed_glyph(Icons.ultraview_focus, _card_icon),
                 "临时放大预览",
             ),
             (
                 "fit",
                 "ultraViewCardFitButton",
-                themed_qta("fa5s.vector-square", _card_icon),
+                themed_glyph(Icons.ultraview_fit_to_image, _card_icon),
                 self._FIT_TOOLTIP,
             ),
             (
                 "remove",
                 "ultraViewCardRemoveButton",
-                themed_qta("fa5s.trash-alt", _card_danger),
+                themed_glyph(Icons.ultraview_trash, _card_danger),
                 self._REMOVE_TOOLTIP,
             ),
             (
                 "more",
                 "ultraViewCardMoreButton",
-                themed_qta("fa5s.ellipsis-v", _card_icon),
+                themed_glyph(Icons.ultraview_more, _card_icon),
                 "更多卡片操作",
             ),
         ):

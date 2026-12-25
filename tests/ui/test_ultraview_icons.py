@@ -257,3 +257,70 @@ def test_ultraview_draw_subtool_ink_stays_inside_shared_safe_box(qapp):
         assert min_y >= inset, (factory_name, min_y, inset)
         assert max_x < image.width() - inset, (factory_name, max_x, inset)
         assert max_y < image.height() - inset, (factory_name, max_y, inset)
+
+
+def _verify_physical_icons(dpr):
+    """Run in a fresh high DPI process so QIcon performs the real conversion."""
+    from PyQt5.QtGui import QColor, QIcon
+    from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_PALETTE
+
+    names = {name for name in vars(Icons) if name.startswith("ultraview_")}
+    assert set(_ULTRAVIEW_ICON_FACTORIES) <= names
+    for name in sorted(names):
+        icon = getattr(Icons, name)()
+        for size in (16, 20):
+            pixmap = icon.pixmap(size, size)
+            image = pixmap.toImage()
+            side = round(size * dpr)
+            assert pixmap.devicePixelRatio() == dpr
+            assert image.width() == image.height() == side
+            x0, y0, x1, y1 = _ink_bbox(image, min_alpha=24)
+            detail = name, size, dpr, (x0, y0, x1, y1)
+            # At most half a physical pixel off center. Edge alpha can
+            # extend the geometric ink span by under one pixel on each end.
+            assert abs(x0 + x1 + 1 - side) <= 1, detail
+            assert abs(y0 + y1 + 1 - side) <= 1, detail
+            span = max(x1 - x0 + 1, y1 - y0 + 1)
+            assert side * .75 <= span < side * .80 + 2, detail
+            bounds = _ink_bbox(image)
+            assert min(bounds[:2]) >= 1 and max(bounds[2:]) < side - 1, detail
+
+    icon = Icons.ultraview_library()
+    for mode, key in ((QIcon.Normal, "muted"), (QIcon.Active, "ink"),
+                      (QIcon.Disabled, "quiet"), (QIcon.Selected, "selected")):
+        image = icon.pixmap(20, 20, mode, QIcon.Off).toImage()
+        colors = (image.pixelColor(x, y) for y in range(image.height()) for x in range(image.width()))
+        deepest = max(colors, key=lambda color: color.alpha())
+        assert deepest == QColor(ULTRAVIEW_PALETTE[key]), (mode, deepest.name(), dpr)
+
+
+@pytest.mark.parametrize("scale", [1, 1.5, 2])
+def test_refined_icons_are_centered_unclipped_and_use_themed_state_colors(scale):
+    import os
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    probe = """
+import sys
+from PyQt5.QtWidgets import QApplication
+from mf4_analyzer.qt_app_support import configure_high_dpi
+configure_high_dpi()
+app = QApplication([])
+from tests.ui.test_ultraview_icons import _verify_physical_icons
+_verify_physical_icons(float(sys.argv[1]))
+"""
+    subprocess.run(
+        [sys.executable, "-c", probe, str(scale)],
+        env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR=str(scale),
+                 QT_AUTO_SCREEN_SCALE_FACTOR="0"),
+        cwd=Path(__file__).resolve().parents[2], check=True, timeout=30,
+    )
+
+
+def test_refined_analysis_type_icons_have_five_distinct_masks(qapp):
+    names = ("time", "fft", "fft_time", "order", "frf")
+    masks = {
+        _alpha_mask(_icon_image(getattr(Icons, f"ultraview_{name}")(), 16)[0]) for name in names
+    }
+    assert len(masks) == len(names)

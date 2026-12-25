@@ -7,7 +7,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-import qtawesome as qta
 from PyQt5.QtCore import QEvent, QRect, QRectF, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
@@ -27,8 +26,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from mf4_analyzer.ui_kit.icons import icon_device_pixel_ratio
-from mf4_analyzer.ui_kit.themed_icon import themed_qta
+from mf4_analyzer.ui_kit.icons import Icons, icon_device_pixel_ratio
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui.ultraview_state import LAYOUT_SLOTS
 
 from .floating_layout import MENU_ROW_HEIGHT
@@ -142,11 +141,8 @@ class _BoardListDelegate(QStyledItemDelegate):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._hovered_row = -1
-        # Duplicating a Board preserves its layout/reference collection; it is
-        # not an image-copy operation.  Use one normalised Font Awesome family
-        # for both compact row actions so their optical boxes match.
-        self._copy_icon = themed_qta("fa5s.clone", uv_muted)
-        self._delete_icon = themed_qta("fa5s.trash-alt", uv_danger)
+        self._copy_icon = themed_glyph(Icons.ultraview_copy, uv_muted)
+        self._delete_icon = themed_glyph(Icons.ultraview_trash, uv_danger)
 
     def set_hovered_row(self, row: int) -> None:
         self._hovered_row = int(row)

@@ -765,35 +765,42 @@ def test_card_context_residents_are_open_sync_focus_and_more(qtbot):
             assert button.focusPolicy() == Qt.TabFocus
 
 
-def test_card_context_and_board_row_use_normalized_font_awesome_icons(qtbot, monkeypatch):
+def test_card_context_and_board_row_use_board_path_icons(qtbot, monkeypatch):
     """Presentation-only regression: no card intent or popover entry changes."""
-    calls: list[str] = []
-    real_icon = ultraview_chrome.qta.icon
+    from mf4_analyzer.ui_kit.icons import Icons
 
-    def record_icon(name, *args, **kwargs):
-        calls.append(str(name))
-        return real_icon(name, *args, **kwargs)
+    calls = []
+    def watch(name):
+        factory = getattr(Icons, "ultraview_" + name)
 
-    monkeypatch.setattr(ultraview_chrome.qta, "icon", record_icon)
+        def record(color=None):
+            calls.append(name)
+            return factory(color)
+
+        monkeypatch.setattr(Icons, "ultraview_" + name, staticmethod(record))
+
+    for name in ("open_source", "sync", "focus", "fit_to_image", "trash", "more", "copy"):
+        watch(name)
+
     context = CardContextIsland()
     qtbot.addWidget(context)
     context.show()
     # Themed icons render on first paint (and again after a theme change),
-    # so draw each one to observe the glyph it asks qtawesome for.
+    # so draw each one to observe the path factory.
     for button in context.findChildren(QToolButton):
         button.icon().pixmap(16, 16)
     assert calls[:5] == [
-        "fa5s.external-link-alt",
-        "fa5s.sync-alt",
-        "fa5s.expand",
-        "fa5s.vector-square",
-        "fa5s.ellipsis-v",
+        "open_source",
+        "sync",
+        "focus",
+        "fit_to_image",
+        "more",
     ]
 
     delegate = ultraview_chrome._BoardListDelegate()
     for icon in (delegate._copy_icon, delegate._delete_icon):
         icon.pixmap(16, 16)
-    assert calls[-2:] == ["fa5s.clone", "fa5s.trash-alt"]
+    assert calls[-2:] == ["copy", "trash"]
 
 
 def test_overflow_menu_is_deleted_after_closing_instead_of_leaking_per_open(qtbot):

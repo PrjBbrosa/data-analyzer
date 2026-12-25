@@ -6,7 +6,7 @@ the PyQt app independent from web/icon-font packages.
 from __future__ import annotations
 
 from contextlib import contextmanager
-from functools import partial, wraps
+from functools import lru_cache, partial, wraps
 import inspect
 import logging
 from pathlib import Path
@@ -32,6 +32,8 @@ from .themes.active import CONTROL_COLORS, CONTROL_ICON_COLORS, CONTROL_ROLE_COL
 from .themes.active import WORKSPACE_COLORS
 from .theme_paint import theme_qcolor
 from .themed_icon import themed_icon
+from .ultraview_icon_paths import icon_paths
+from .ultraview_style import ULTRAVIEW_PALETTE
 
 
 _LOGGER = logging.getLogger("mf4_analyzer.diagnostics")
@@ -146,53 +148,62 @@ def _line_icon(draw, color=None, size=20):
     return QIcon(pix)
 
 
-# UltraView's icon-only rails have two deliberately supported icon targets:
-# 20px in compact mode and 24px on the desktop.  A single 20px QIcon source
-# is otherwise upscaled by Qt at the desktop target, which softens the small
-# QPainter strokes on both Retina and 100%-scale displays.  Keep this helper
-# narrow: the rest of the app retains its established 20px icon contract.
-_ULTRAVIEW_ICON_LOGICAL_SIZES = (20, 24, 28)
-_ULTRAVIEW_ICON_DESIGN_SIZE = 20.0
+def _ultraview_factory(name):
+    @classmethod
+    def build(cls, color=None):
+        # Read colors here so the ordinary Icons theme wrapper can refresh
+        # an existing QIcon without changing any call sites.
+        palette = ULTRAVIEW_PALETTE
+        if name == "author_laser":
+            normal = _laser_dot_color()
+        elif color is not None:
+            normal = QColor(color)
+        elif name in ("time", "fft", "fft_time", "order", "frf"):
+            normal = QColor(palette[name])
+        else:
+            normal = QColor(palette["muted"])
+        hover = QColor(palette["ink"]) if normal == QColor(palette["muted"]) else normal
+        selected = normal if name == "author_laser" else QColor(palette["selected"])
+        return QIcon(_ultraview_icon(
+            name, icon_device_pixel_ratio(), normal.rgba(), hover.rgba(),
+            selected.rgba(), QColor(palette["quiet"]).rgba(),
+        ))
+
+    return build
 
 
-@contextmanager
-def _ultraview_painting(logical_size):
-    ratio = max(float(icon_device_pixel_ratio()), 2.0)
-    physical_size = max(1, int(round(logical_size * ratio)))
-    pix = QPixmap(physical_size, physical_size)
-    pix.setDevicePixelRatio(ratio)
-    pix.fill(Qt.transparent)
-    painter = QPainter(pix)
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-    # The individual glyphs stay authored in the familiar 20-unit grid while
-    # each target gets a freshly rasterised, correctly proportioned path.
-    scale = float(logical_size) / _ULTRAVIEW_ICON_DESIGN_SIZE
-    painter.scale(scale, scale)
-    try:
-        yield pix, painter
-    finally:
-        painter.end()
-
-
-def _ultraview_icon(draw):
+@lru_cache(maxsize=128)
+def _ultraview_icon(name, dpr, normal, hover, selected, disabled):
+    # Add exact physical sizes for this display, alongside the original 2x
+    # sources used on higher-DPR screens. The 16px target has its own weight.
+    sizes = {int(size * ratio + .5): (size, ratio) for ratio in (2.0, dpr)
+             for size in (16, 18, 20, 24, 28)}
     icon = QIcon()
-    for logical_size in _ULTRAVIEW_ICON_LOGICAL_SIZES:
-        with _ultraview_painting(logical_size) as (pix, painter):
-            draw(painter)
-        icon.addPixmap(pix, QIcon.Normal, QIcon.Off)
+    for mode, rgba in ((QIcon.Normal, normal), (QIcon.Active, hover),
+                       (QIcon.Selected, selected), (QIcon.Disabled, disabled)):
+        color = QColor.fromRgba(rgba)
+        for physical, (size, ratio) in sizes.items():
+            pix = QPixmap(physical, physical)
+            pix.fill(Qt.transparent)
+            painter = QPainter(pix)
+            try:
+                painter.setRenderHint(QPainter.Antialiasing)
+                painter.scale(physical / 20., physical / 20.)
+                if name == "author_laser":
+                    paint_laser_glow(
+                        painter, QPointF(10, 10), halo_diameter=16,
+                        core_diameter=16 * LASER_DOT_CORE_DIAMETER / LASER_DOT_HALO_DIAMETER,
+                        color=color,
+                    )
+                else:
+                    path, fill = icon_paths(name)
+                    painter.strokePath(path, _pen(color, 1.7 if size == 16 else 1.5))
+                    painter.fillPath(fill, color)
+            finally:
+                painter.end()
+            pix.setDevicePixelRatio(ratio)
+            icon.addPixmap(pix, mode, QIcon.Off)
     return icon
-
-
-def _ultraview_line_icon(draw, color=None, pen_width=1.85):
-    if color is None:
-        color = QColor(WORKSPACE_COLORS["WORKSPACE_ICON_NEUTRAL"])
-    def paint(painter):
-        painter.setPen(_pen(color, pen_width))
-        painter.setBrush(Qt.NoBrush)
-        draw(painter)
-
-    return _ultraview_icon(paint)
 
 
 def _padlock(p, color):
@@ -508,443 +519,71 @@ class Icons:
                     p.drawRoundedRect(QRectF(x, y, 6, 4), 0.8, 0.8)
         return _line_icon(draw, _accent_icon_color())
 
-    # UltraView narrow-rail actions.  These deliberately remain programmatic
-    # line icons rather than Unicode/emoji glyphs: the rail is icon-only and
-    # must stay visually stable across the macOS and Windows fallback fonts.
-
-    @classmethod
-    def ultraview_library(cls, color=None):
-        """Stacked preview rows for opening the UltraView View library."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(3.2, 3.0, 13.6, 14.0), 2.0, 2.0)
-            for y, width in ((6.4, 7.0), (10.0, 8.8), (13.6, 5.4)):
-                p.drawLine(QPointF(6.0, y), QPointF(6.0 + width, y))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(c))
-            for y in (6.4, 10.0, 13.6):
-                p.drawEllipse(QPointF(4.8, y), 0.9, 0.9)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_pin(cls, color=None):
-        """Tack used to keep the View library open while clicking the board."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawEllipse(QRectF(6.6, 3.0, 6.8, 6.8))
-            p.drawLine(QPointF(10.0, 9.8), QPointF(10.0, 16.8))
-            p.drawLine(QPointF(7.2, 7.4), QPointF(12.8, 7.4))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_layout(cls, color=None):
-        """Unequal board cells for template/free-grid layout selection."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(2.8, 3.0, 14.4, 14.0), 1.8, 1.8)
-            p.drawLine(QPointF(10.0, 3.5), QPointF(10.0, 16.5))
-            p.drawLine(QPointF(10.5, 8.0), QPointF(16.7, 8.0))
-            p.drawLine(QPointF(10.5, 12.2), QPointF(16.7, 12.2))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_free_grid(cls, color=None):
-        """Even 3-by-4 cells standing in for the 12-column free grid."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(2.8, 3.0, 14.4, 14.0), 1.8, 1.8)
-            for i in (1, 2, 3):
-                x = 2.8 + 14.4 * i / 4.0
-                p.drawLine(QPointF(x, 3.5), QPointF(x, 16.5))
-            for j in (1, 2):
-                y = 3.0 + 14.0 * j / 3.0
-                p.drawLine(QPointF(3.3, y), QPointF(16.7, y))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_filter(cls, color=None):
-        """Funnel glyph for the transient compare/filter popover."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            path = QPainterPath()
-            path.moveTo(3.5, 4.0)
-            path.lineTo(16.5, 4.0)
-            path.lineTo(11.5, 9.6)
-            path.lineTo(11.5, 15.8)
-            path.lineTo(8.5, 17.0)
-            path.lineTo(8.5, 9.6)
-            path.closeSubpath()
-            p.drawPath(path)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_unplaced(cls, color=None):
-        """Card descending into a tray for the unplaced-card panel."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(4.0, 3.0, 12.0, 7.3), 1.4, 1.4)
-            p.drawLine(QPointF(10.0, 10.8), QPointF(10.0, 14.2))
-            p.drawLine(QPointF(7.8, 12.4), QPointF(10.0, 14.6))
-            p.drawLine(QPointF(12.2, 12.4), QPointF(10.0, 14.6))
-            p.drawLine(QPointF(4.0, 17.0), QPointF(16.0, 17.0))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_author_sticky(cls, color=None):
-        """Outline sticky note with a folded corner; not a solid square."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            note = QPainterPath()
-            note.moveTo(3.5, 3.5)
-            note.lineTo(16.5, 3.5)
-            note.lineTo(16.5, 12.0)
-            note.lineTo(12.0, 16.5)
-            note.lineTo(3.5, 16.5)
-            note.closeSubpath()
-            p.drawPath(note)
-            p.drawLine(QPointF(12.0, 16.5), QPointF(12.0, 12.0))
-            p.drawLine(QPointF(12.0, 12.0), QPointF(16.5, 12.0))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_author_text(cls, color=None):
-        """Compact sans-serif T; not a serif capital A."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawLine(QPointF(3.6, 3.8), QPointF(16.4, 3.8))
-            p.drawLine(QPointF(10.0, 3.8), QPointF(10.0, 16.4))
-            p.drawLine(QPointF(3.6, 3.8), QPointF(3.6, 6.2))
-            p.drawLine(QPointF(16.4, 3.8), QPointF(16.4, 6.2))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_author_shapes(cls, color=None):
-        """Outline square, circle, and triangle sharing one stroke."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(3.5, 9.0, 6.8, 7.0), 0.9, 0.9)
-            p.drawEllipse(QRectF(10.0, 3.5, 6.5, 6.5))
-            tri = QPainterPath()
-            tri.moveTo(13.3, 10.4)
-            tri.lineTo(16.5, 16.5)
-            tri.lineTo(10.2, 16.5)
-            tri.closeSubpath()
-            p.drawPath(tri)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_author_draw(cls, color=None):
-        """Canonical outline pen. Rail glyph does not follow the subtool."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            shaft = QPainterPath()
-            shaft.moveTo(5.0, 14.6)
-            shaft.lineTo(13.6, 5.5)
-            shaft.lineTo(15.8, 7.7)
-            shaft.lineTo(7.2, 16.8)
-            shaft.closeSubpath()
-            p.drawPath(shaft)
-            p.drawLine(QPointF(12.7, 4.7), QPointF(15.1, 7.1))
-            nib = QPainterPath()
-            nib.moveTo(5.0, 14.6)
-            nib.lineTo(3.6, 16.6)
-            nib.lineTo(7.2, 16.8)
-            p.drawPath(nib)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_draw_pen(cls, color=None):
-        """Draw-popover pen: enlarged nib, shaft, and baseline stroke."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.setPen(_pen(c, 1.45))
-            p.setBrush(Qt.NoBrush)
-            p.drawLine(QPointF(12.8, 3.6), QPointF(6.2, 12.8))
-            p.drawLine(QPointF(16.0, 6.0), QPointF(9.4, 15.2))
-            p.drawLine(QPointF(12.8, 3.6), QPointF(16.0, 6.0))
-            p.drawLine(QPointF(9.0, 9.0), QPointF(12.7, 11.7))
-            nib = QPainterPath()
-            nib.moveTo(6.2, 12.8)
-            nib.lineTo(4.2, 16.2)
-            nib.lineTo(9.4, 15.2)
-            nib.closeSubpath()
-            p.drawPath(nib)
-            p.drawLine(QPointF(7.0, 13.8), QPointF(4.2, 16.2))
-            p.drawLine(QPointF(4.0, 16.8), QPointF(16.2, 16.8))
-
-        return _ultraview_icon(draw)
-
-    @classmethod
-    def ultraview_draw_highlighter(cls, color=None):
-        """Draw-popover highlighter: enlarged chisel and a thick mark."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.setPen(_pen(c, 1.45))
-            p.setBrush(Qt.NoBrush)
-            barrel = QPainterPath()
-            barrel.moveTo(7.4, 3.4)
-            barrel.lineTo(14.2, 3.4)
-            barrel.lineTo(13.7, 11.0)
-            barrel.lineTo(6.9, 11.0)
-            barrel.closeSubpath()
-            p.drawPath(barrel)
-            p.drawLine(QPointF(7.5, 5.3), QPointF(14.0, 5.3))
-            chisel = QPainterPath()
-            chisel.moveTo(5.6, 11.0)
-            chisel.lineTo(15.0, 11.0)
-            chisel.lineTo(15.6, 14.0)
-            chisel.lineTo(5.0, 14.0)
-            chisel.closeSubpath()
-            p.drawPath(chisel)
-            p.setPen(_pen(c, 2.1))
-            p.drawLine(QPointF(3.8, 16.7), QPointF(16.2, 16.7))
-
-        return _ultraview_icon(draw)
-
-    @classmethod
-    def ultraview_draw_eraser(cls, color=None):
-        """Draw-popover eraser: enlarged tilted rubber with a divider band."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.setPen(_pen(c, 1.45))
-            p.setBrush(Qt.NoBrush)
-            body = QPainterPath()
-            body.moveTo(3.4, 12.4)
-            body.lineTo(10.0, 3.6)
-            body.lineTo(16.6, 7.0)
-            body.lineTo(10.0, 15.8)
-            body.closeSubpath()
-            p.drawPath(body)
-            p.drawLine(QPointF(6.2, 13.6), QPointF(12.8, 5.6))
-
-        return _ultraview_icon(draw)
-
-    @classmethod
-    def ultraview_draw_lasso(cls, color=None):
-        """Draw-popover lasso: enlarged dashed loop with a visible tail."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.setBrush(Qt.NoBrush)
-            loop = QPainterPath()
-            loop.moveTo(7.6, 9.0)
-            loop.cubicTo(4.2, 5.8, 7.2, 3.4, 11.4, 3.8)
-            loop.cubicTo(15.6, 4.4, 16.4, 9.2, 14.4, 12.6)
-            loop.cubicTo(12.4, 16.2, 6.8, 16.4, 5.0, 13.4)
-            loop.cubicTo(3.8, 11.2, 4.8, 9.6, 7.6, 9.0)
-            dash = _pen(c, 1.45)
-            dash.setCapStyle(Qt.FlatCap)
-            dash.setStyle(Qt.CustomDashLine)
-            dash.setDashPattern([1.25, 1.2])
-            p.setPen(dash)
-            p.drawPath(loop)
-            p.setPen(_pen(c, 1.45))
-            p.drawLine(QPointF(7.6, 9.0), QPointF(16.4, 16.8))
-            p.setBrush(QBrush(c))
-            p.setPen(Qt.NoPen)
-            p.drawEllipse(QPointF(4.8, 10.5), 1.0, 1.0)
-
-        return _ultraview_icon(draw)
-
-    @classmethod
-    def ultraview_author_select(cls, color=None):
-        """B2 pointer: a larger, optically centred outline cursor."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            path = QPainterPath()
-            path.moveTo(4.2, 3.2)
-            path.lineTo(4.2, 16.8)
-            path.lineTo(7.8, 13.7)
-            path.lineTo(11.2, 17.0)
-            path.lineTo(13.0, 15.4)
-            path.lineTo(9.8, 12.0)
-            path.lineTo(16.4, 12.0)
-            path.closeSubpath()
-            p.drawPath(path)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_author_laser(cls, color=None):
-        """Option B glowing disc. Same 8/20 core/halo ratio as the real cursor."""
-        del color
-        # 20px design grid, 2px inset: halo 16, core 6.4 (= 16 * 8/20).
-        halo = 16.0
-        core = halo * (LASER_DOT_CORE_DIAMETER / LASER_DOT_HALO_DIAMETER)
-
-        def draw(p):
-            paint_laser_glow(
-                p,
-                QPointF(10.0, 10.0),
-                core_diameter=core,
-                halo_diameter=halo,
-                color=_laser_dot_color(),
-            )
-
-        return _ultraview_icon(draw)
-
-    @classmethod
-    def ultraview_author_connector(cls, color=None):
-        """Outline arrow used only when Connector is constructed on a test rail."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawLine(QPointF(3.6, 10.0), QPointF(14.4, 10.0))
-            head = QPainterPath()
-            head.moveTo(16.4, 10.0)
-            head.lineTo(12.2, 7.0)
-            head.lineTo(12.2, 13.0)
-            head.closeSubpath()
-            p.drawPath(head)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_display(cls, color=None):
-        """Eye with metadata lines for title/source display options."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            eye = QPainterPath()
-            eye.moveTo(2.8, 7.3)
-            eye.cubicTo(5.8, 3.4, 11.4, 3.4, 14.4, 7.3)
-            eye.cubicTo(11.4, 11.2, 5.8, 11.2, 2.8, 7.3)
-            eye.closeSubpath()
-            p.drawPath(eye)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(c))
-            p.drawEllipse(QPointF(8.6, 7.3), 1.55, 1.55)
-            p.setPen(_pen(c, 1.55))
-            p.drawLine(QPointF(4.0, 14.0), QPointF(16.0, 14.0))
-            p.drawLine(QPointF(4.0, 17.0), QPointF(12.2, 17.0))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_presentation(cls, color=None):
-        """Projection screen with play mark for presentation mode."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(3.0, 3.0, 14.0, 10.5), 1.6, 1.6)
-            p.drawLine(QPointF(10.0, 13.5), QPointF(10.0, 16.8))
-            p.drawLine(QPointF(6.8, 16.8), QPointF(13.2, 16.8))
-            play = QPainterPath()
-            play.moveTo(8.4, 6.4)
-            play.lineTo(12.2, 8.25)
-            play.lineTo(8.4, 10.1)
-            play.closeSubpath()
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(c))
-            p.drawPath(play)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_overview(cls, color=None):
-        """Nine compact cells for whole-board overview/minimap navigation."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            for x in (3.0, 8.3, 13.6):
-                for y in (3.0, 8.3, 13.6):
-                    p.drawRoundedRect(QRectF(x, y, 3.4, 3.4), 0.65, 0.65)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_fit(cls, color=None):
-        """Inward brackets for fitting the complete board into the viewport."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawLine(QPointF(3.0, 7.4), QPointF(3.0, 3.0))
-            p.drawLine(QPointF(3.0, 3.0), QPointF(7.4, 3.0))
-            p.drawLine(QPointF(17.0, 7.4), QPointF(17.0, 3.0))
-            p.drawLine(QPointF(17.0, 3.0), QPointF(12.6, 3.0))
-            p.drawLine(QPointF(3.0, 12.6), QPointF(3.0, 17.0))
-            p.drawLine(QPointF(3.0, 17.0), QPointF(7.4, 17.0))
-            p.drawLine(QPointF(17.0, 12.6), QPointF(17.0, 17.0))
-            p.drawLine(QPointF(17.0, 17.0), QPointF(12.6, 17.0))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_fit_to_image(cls, color=None):
-        """Card frame collapsing onto an inner preview rectangle."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRect(QRectF(3.0, 3.5, 14.0, 13.0))
-            p.drawRect(QRectF(5.5, 6.5, 9.0, 7.0))
-            p.drawLine(QPointF(7.5, 10.0), QPointF(12.5, 10.0))
-            p.drawLine(QPointF(10.0, 7.5), QPointF(10.0, 12.5))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_reset_zoom(cls, color=None):
-        """Return-to-baseline target, used for UltraView's 100% control."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawEllipse(QRectF(3.5, 3.5, 13.0, 13.0))
-            p.drawLine(QPointF(10.0, 7.0), QPointF(10.0, 13.0))
-            p.drawLine(QPointF(7.0, 10.0), QPointF(13.0, 10.0))
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(c))
-            p.drawEllipse(QPointF(10.0, 10.0), 1.1, 1.1)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_zoom_out(cls, color=None):
-        """Magnifier-minus for reducing the board viewport scale."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0))
-            p.drawLine(QPointF(10.6, 10.6), QPointF(16.8, 16.8))
-            p.drawLine(QPointF(5.8, 8.0), QPointF(10.2, 8.0))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_zoom_in(cls, color=None):
-        """Magnifier-plus for increasing the board viewport scale."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawEllipse(QRectF(3.0, 3.0, 10.0, 10.0))
-            p.drawLine(QPointF(10.6, 10.6), QPointF(16.8, 16.8))
-            p.drawLine(QPointF(5.8, 8.0), QPointF(10.2, 8.0))
-            p.drawLine(QPointF(8.0, 5.8), QPointF(8.0, 10.2))
-
-        return _ultraview_line_icon(draw, c)
+    # Keep the public Icons factories and the standard theme-switch wrapper.
+    ultraview_library = _ultraview_factory("library")
+    ultraview_pin = _ultraview_factory("pin")
+    ultraview_layout = _ultraview_factory("layout")
+    ultraview_free_grid = _ultraview_factory("free_grid")
+    ultraview_filter = _ultraview_factory("filter")
+    ultraview_unplaced = _ultraview_factory("unplaced")
+    ultraview_author_sticky = _ultraview_factory("author_sticky")
+    ultraview_author_text = _ultraview_factory("author_text")
+    ultraview_author_shapes = _ultraview_factory("author_shapes")
+    ultraview_author_draw = _ultraview_factory("draw_pen")
+    ultraview_draw_pen = _ultraview_factory("draw_pen")
+    ultraview_draw_highlighter = _ultraview_factory("draw_highlighter")
+    ultraview_draw_eraser = _ultraview_factory("draw_eraser")
+    ultraview_draw_lasso = _ultraview_factory("draw_lasso")
+    ultraview_author_select = _ultraview_factory("author_select")
+    ultraview_author_laser = _ultraview_factory("author_laser")
+    ultraview_author_connector = _ultraview_factory("author_connector")
+    ultraview_display = _ultraview_factory("display")
+    ultraview_presentation = _ultraview_factory("presentation")
+    ultraview_overview = _ultraview_factory("overview")
+    ultraview_fit = _ultraview_factory("fit")
+    ultraview_fit_to_image = _ultraview_factory("fit_to_image")
+    ultraview_reset_zoom = _ultraview_factory("reset_zoom")
+    ultraview_zoom_out = _ultraview_factory("zoom_out")
+    ultraview_zoom_in = _ultraview_factory("zoom_in")
+    ultraview_help = _ultraview_factory("help")
+    ultraview_add = _ultraview_factory("zoom_in")
+    ultraview_open_source = _ultraview_factory("open_source")
+    ultraview_remove_from_board = _ultraview_factory("remove_from_board")
+    ultraview_sync = _ultraview_factory("sync")
+    ultraview_move_to_tray = _ultraview_factory("unplaced")
+    ultraview_time = _ultraview_factory("time")
+    ultraview_fft = _ultraview_factory("fft")
+    ultraview_fft_time = _ultraview_factory("fft_time")
+    ultraview_order = _ultraview_factory("order")
+    ultraview_frf = _ultraview_factory("frf")
+    ultraview_focus = _ultraview_factory("focus")
+    ultraview_more = _ultraview_factory("more")
+    ultraview_trash = _ultraview_factory("trash")
+    ultraview_copy = _ultraview_factory("copy")
+    ultraview_stack = _ultraview_factory("stack")
+    ultraview_export = _ultraview_factory("export")
+    ultraview_lock = _ultraview_factory("lock")
+    ultraview_unlock = _ultraview_factory("unlock")
+    ultraview_align_left = _ultraview_factory("align_left")
+    ultraview_align_center = _ultraview_factory("align_center")
+    ultraview_align_right = _ultraview_factory("align_right")
+    ultraview_align_top = _ultraview_factory("align_top")
+    ultraview_align_middle = _ultraview_factory("align_middle")
+    ultraview_align_bottom = _ultraview_factory("align_bottom")
+    ultraview_list_style = _ultraview_factory("list_style")
+    ultraview_link = _ultraview_factory("link")
+    ultraview_label = _ultraview_factory("label")
+    ultraview_route = _ultraview_factory("route")
+    ultraview_start_head = _ultraview_factory("start_head")
+    ultraview_end_head = _ultraview_factory("end_head")
+    ultraview_corner = _ultraview_factory("corner")
+    ultraview_distribute_h = _ultraview_factory("distribute_h")
+    ultraview_distribute_v = _ultraview_factory("distribute_v")
+    ultraview_bold = _ultraview_factory("bold")
+    ultraview_italic = _ultraview_factory("italic")
+    ultraview_underline = _ultraview_factory("underline")
+    ultraview_chevron_down = _ultraview_factory("chevron_down")
+    ultraview_chevron_right = _ultraview_factory("chevron_right")
 
     @classmethod
     def info(cls):
@@ -955,85 +594,6 @@ class Icons:
             p.drawPoint(QPointF(10, 6.7))
 
         return _line_icon(draw)
-
-    @classmethod
-    def ultraview_help(cls, color=None):
-        """Question-mark-in-circle help affordance, drawn without a font glyph."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.setPen(_pen(c, 1.55))
-            p.setBrush(Qt.NoBrush)
-            p.drawEllipse(QRectF(3.0, 3.0, 14.0, 14.0))
-            question = QPainterPath()
-            question.moveTo(7.2, 7.3)
-            question.cubicTo(7.3, 5.2, 10.4, 4.9, 11.8, 6.5)
-            question.cubicTo(13.1, 8.2, 11.7, 9.5, 10.2, 10.4)
-            question.cubicTo(9.2, 11.0, 9.1, 11.8, 9.1, 12.4)
-            p.drawPath(question)
-            p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(c))
-            p.drawEllipse(QPointF(9.1, 14.6), 0.9, 0.9)
-
-        return _ultraview_icon(draw)
-
-    @classmethod
-    def ultraview_add(cls, color=None):
-        """Plain plus for creating a Board; not the add-file document glyph."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawLine(QPointF(10.0, 3.5), QPointF(10.0, 16.5))
-            p.drawLine(QPointF(3.5, 10.0), QPointF(16.5, 10.0))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_open_source(cls, color=None):
-        """Open the source View from a selected UltraView card."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(3.0, 5.5, 11.0, 11.0), 1.6, 1.6)
-            p.drawLine(QPointF(10.0, 10.0), QPointF(17.0, 3.0))
-            p.drawLine(QPointF(12.4, 3.0), QPointF(17.0, 3.0))
-            p.drawLine(QPointF(17.0, 3.0), QPointF(17.0, 7.6))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_remove_from_board(cls, color=None):
-        """Minus-from-board: drop this card from the current Board only."""
-        c = color or _neutral_icon_color()
-
-        def draw(p):
-            p.drawRoundedRect(QRectF(3.0, 5.5, 11.0, 11.0), 1.6, 1.6)
-            p.drawLine(QPointF(10.2, 10.0), QPointF(17.0, 10.0))
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_sync(cls, color=None):
-        """Recapture the live source View into this UltraView card."""
-        c = color or _accent_icon_color()
-
-        def draw(p):
-            p.drawArc(QRectF(3.0, 3.0, 14.0, 14.0), 50 * 16, 260 * 16)
-            p.setBrush(QBrush(c))
-            p.setPen(Qt.NoPen)
-            path = QPainterPath()
-            path.moveTo(14.2, 2.2)
-            path.lineTo(17.4, 5.6)
-            path.lineTo(12.0, 6.2)
-            path.closeSubpath()
-            p.drawPath(path)
-
-        return _ultraview_line_icon(draw, c)
-
-    @classmethod
-    def ultraview_move_to_tray(cls, color=None):
-        """Compact card-to-tray action for the card context island."""
-        return cls.ultraview_unplaced(color)
 
     @classmethod
     def cursor_reset(cls):

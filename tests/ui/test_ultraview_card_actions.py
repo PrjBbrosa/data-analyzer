@@ -14,7 +14,6 @@ from PyQt5.QtGui import QMouseEvent
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QMessageBox, QStackedWidget, QToolButton, QWidget
 
-import mf4_analyzer.ui.chart_stack.ultraview.widgets as ultraview_widgets
 from mf4_analyzer.ui.chart_stack.ultraview.free_grid import handle_visual_rects
 from mf4_analyzer.ui.chart_stack.ultraview.viewport import LOD_FULL, LOD_TITLE_ONLY
 from mf4_analyzer.ui.chart_stack.ultraview.viewport_router import ViewportGestureRouter
@@ -151,27 +150,33 @@ def test_remove_tooltip_and_accessible_name_are_exact(qtbot, qapp, free_grid):
     assert remove.accessibleName() == _REMOVE_TIP
 
 
-def test_card_action_bar_uses_font_awesome_and_marks_existing_remove_as_danger(
+def test_card_action_bar_uses_board_paths_and_marks_existing_remove_as_danger(
     qtbot, qapp, monkeypatch
 ):
     """Only presentation changes: action order and typed signal contracts stay put."""
-    assert hasattr(ultraview_widgets, "qta")
-    calls: list[str] = []
-    real_icon = ultraview_widgets.qta.icon
+    from mf4_analyzer.ui_kit.icons import Icons
 
-    def record_icon(name, *args, **kwargs):
-        calls.append(str(name))
-        return real_icon(name, *args, **kwargs)
+    calls = []
+    def watch(name):
+        factory = getattr(Icons, "ultraview_" + name)
 
-    monkeypatch.setattr(ultraview_widgets.qta, "icon", record_icon)
+        def record(color=None):
+            calls.append(name)
+            return factory(color)
+
+        monkeypatch.setattr(Icons, "ultraview_" + name, staticmethod(record))
+
+    for name in ("open_source", "sync", "focus", "fit_to_image", "trash", "more", "copy"):
+        watch(name)
+
     card = _make_card(qtbot, qapp)
 
     assert set(calls) >= {
-        "fa5s.external-link-alt",
-        "fa5s.expand",
-        "fa5s.vector-square",
-        "fa5s.trash-alt",
-        "fa5s.ellipsis-v",
+        "open_source",
+        "focus",
+        "fit_to_image",
+        "trash",
+        "more",
     }
     assert _visible_actions(card) == list(_FULL_ACTIONS)
     remove = card.action_button("remove")

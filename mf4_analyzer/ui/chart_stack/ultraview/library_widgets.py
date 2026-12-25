@@ -326,9 +326,9 @@ class _LibrarySectionHeader(QFrame):
     def _sync_arrow(self, expanded: bool) -> None:
         self._expanded = bool(expanded)
         self._toggle.setIcon(
-            themed_glyph(Icons.chevron_down, ultraview_muted)
+            themed_glyph(Icons.ultraview_chevron_down, ultraview_muted)
             if self._expanded
-            else themed_glyph(Icons.chevron_right, ultraview_muted)
+            else themed_glyph(Icons.ultraview_chevron_right, ultraview_muted)
         )
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802

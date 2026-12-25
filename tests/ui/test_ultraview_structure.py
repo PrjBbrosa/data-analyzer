@@ -962,3 +962,13 @@ def test_shutdown_reset_restore_stop_capture_then_workspace_then_page():
         assert "_reset_page_runtime" in calls, (name, calls)
         assert calls.index(capture_call) < calls.index("_clear_placement_runtime")
         assert calls.index("_clear_placement_runtime") < calls.index("_reset_page_runtime")
+
+
+def test_ultraview_uses_drawn_icons_throughout():
+    from pathlib import Path
+
+    board = Path(__file__).resolve().parents[2] / "mf4_analyzer/ui/chart_stack/ultraview"
+    offenders = [path.name for path in board.rglob("*.py")
+                 if any(token in path.read_text(encoding="utf-8")
+                        for token in ("fa5s.", "qtawesome", "themed_qta"))]
+    assert offenders == []
