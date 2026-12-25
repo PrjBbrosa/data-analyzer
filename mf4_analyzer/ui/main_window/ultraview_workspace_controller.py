@@ -1114,15 +1114,11 @@ class UltraViewWorkspaceController:
         if "membership_limit" in codes:
             self._toast(text_for_key(MEMBERSHIP_CAP), "warning")
             return
-        if "board_limit" in codes:
-            self._toast(_BOARD_LIMIT_TOAST, "warning")
-            return
-        leftover = [
-            item for item in warnings
-            if item.split(":", 1)[0] not in _NATIVE_LAYOUT_SILENT_CODES
-        ]
-        if leftover:
-            self._toast(str(leftover[0]), "warning")
+        # A drag target may have disappeared before the drop was delivered.
+        for item in warnings:
+            if item.split(":", 1)[0] != "unknown_ref":
+                self._toast(str(item), "warning")
+                return
 
     def _toast_layout_warnings(self, warnings: list[str]) -> None:
         if message := layout_notice(warnings):

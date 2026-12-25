@@ -6,7 +6,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QToolButton
 
 from mf4_analyzer.ui.main_window import MainWindow
-from mf4_analyzer.ui.ultraview_state import STATUS_FRESH, STATUS_MISSING, UltraViewRef
+from mf4_analyzer.ui.ultraview_state import GridAnchor, STATUS_FRESH, STATUS_MISSING, UltraViewRef
 from tests._helpers.import_tasks import wait_for_imports
 from tests.ui.ultraview_fakes import ComputeProbe, snapshot_source_state
 
@@ -142,3 +142,120 @@ def test_uncomputed_analysis_sync_never_enters_section(qtbot, monkeypatch):
         assert probe.compute_total == probe.job_total == 0
     finally:
         probe.restore()
+
+
+@pytest.mark.parametrize("entry", [
+    "add_ref", "free_grid_insert", "free_grid_replace", "rebind_ref", "replace_slot",
+    "place_from_unplaced", "place_free_grid_from_unplaced", "layout",
+])
+def test_placement_fills_unvisited_view_then_restores_source(hidden_source, qtbot, entry):
+    win, old = hidden_source
+    uv, manager = win._ultraview, win.view_manager
+    origin = manager.get(manager.active)
+    view = manager.get(manager.new_view(activate=False))
+    view.attached_file_ids = list(win.files)
+    view.checked = [(next(iter(win.files)), "speed")]
+    ref = UltraViewRef("time", view.view_id)
+    assert uv.store.get(ref) is None
+    page = uv.page()
+    if entry in ("replace_slot", "place_from_unplaced"):
+        page.layout_changed.emit("grid_2x2")
+    if entry in ("free_grid_replace", "rebind_ref", "replace_slot", "place_from_unplaced"):
+        uv._apply_add_ref(old)
+    if entry in ("place_from_unplaced", "place_free_grid_from_unplaced", "layout"):
+        uv._apply_add_ref(ref)
+        page.move_to_unplaced_requested.emit(ref.section, ref.view_id)
+        assert ref in uv.board.unplaced
+    assert _drained(uv)
+    probe = ComputeProbe().install(win)
+    try:
+        if entry == "layout":
+            page.layout_changed.emit("grid_2x2")
+        else:
+            args = (ref.section, ref.view_id)
+            if entry == "free_grid_insert":
+                args += (GridAnchor(7, 10),)
+            elif entry in ("rebind_ref", "free_grid_replace"):
+                args = (old.section, old.view_id, *args)
+            elif entry in ("replace_slot", "place_from_unplaced"):
+                args = (uv.board.placements[0].slot_id, *args)
+            getattr(page, entry + "_requested").emit(*args)
+        qtbot.waitUntil(lambda: _drained(uv))
+        assert page.card_widget(ref.section, ref.view_id).property("status") == STATUS_FRESH
+        assert uv._has_current_preview(ref, uv.current_digest_for(ref))
+        assert win.chart_stack.current_mode() == "time" and manager.get(manager.active) is origin
+        assert probe.compute_total == probe.job_total == 0
+    finally:
+        probe.restore()
+
+
+def test_immediate_undo_and_redo_do_not_navigate(hidden_source, qtbot, monkeypatch):
+    win, ref = hidden_source
+    uv = win._ultraview
+    old = UltraViewRef("time", win.view_manager.get(1).view_id)
+    uv._apply_add_ref(old)
+    navigate = Mock(wraps=win.navigate_to_view)
+    monkeypatch.setattr(win, "navigate_to_view", navigate)
+    uv._on_free_grid_replace(old.section, old.view_id, ref.section, ref.view_id)
+    assert uv.page().card_widget(ref.section, ref.view_id).property("status") == "updating"
+    uv._on_free_grid_undo()
+    assert uv.page().card_widget(ref.section, ref.view_id) is None
+    assert not uv._sync_work_queue
+    uv._on_free_grid_redo()
+    qtbot.waitUntil(lambda: _drained(uv))
+    navigate.assert_not_called()
+    assert win.view_manager.active == 1
+    assert uv.page().card_widget(ref.section, ref.view_id).property("status") == STATUS_MISSING
+
+
+def test_failed_placement_does_not_enqueue(hidden_source, monkeypatch):
+    win, ref = hidden_source
+    uv = win._ultraview
+    sync = Mock(wraps=uv.sync_preview)
+    monkeypatch.setattr(uv, "sync_preview", sync)
+    uv._on_free_grid_replace("time", "unknown", ref.section, ref.view_id)
+    uv._on_layout("grid_2x2")
+    for i in range(4):
+        uv._apply_add_ref(UltraViewRef("time", f"old-{i}"))
+    uv._on_add_ref(ref.section, ref.view_id)
+    assert ref in uv.board.unplaced
+    sync.assert_not_called()
+
+
+def test_manual_update_upgrades_pending_auto_failure(hidden_source, qtbot, monkeypatch):
+    win, ref = hidden_source
+    uv = win._ultraview
+    toast = Mock()
+    monkeypatch.setattr(win._ultraview_sheet, "toast", toast)
+    monkeypatch.setattr(uv._capture, "_grab_image", Mock(return_value=None))
+    with win._time_render_scope():
+        uv._on_add_ref(ref.section, ref.view_id)
+        uv.page().select_ref(ref)
+        update = uv.page().selection_toolbar().button("sync")
+        assert update.isVisible() and update.isEnabled()
+        qtbot.mouseClick(update, Qt.LeftButton)
+        assert len(uv._sync_work_queue) == 1
+    qtbot.waitUntil(lambda: _drained(uv))
+    toast.assert_called_once_with("未能截取预览，请重试", "warning")
+    assert win.view_manager.active == 1
+
+
+def test_undo_cancels_posted_source_switch(hidden_source, qtbot, monkeypatch):
+    win, ref = hidden_source
+    uv = win._ultraview
+    old = UltraViewRef("time", win.view_manager.get(1).view_id)
+    uv._apply_add_ref(old)
+    finish = uv.finish_navigation
+    parked = Mock()
+    monkeypatch.setattr(uv, "finish_navigation", parked)
+    switched = Mock()
+    win.view_manager.active_changed.connect(switched)
+    uv._on_free_grid_replace(old.section, old.view_id, ref.section, ref.view_id)
+    qtbot.waitUntil(lambda: parked.called)
+    monkeypatch.setattr(uv, "finish_navigation", finish)
+    uv._on_free_grid_undo()
+    uv._on_free_grid_redo()
+    finish(*parked.call_args.args)
+    qtbot.waitUntil(lambda: _drained(uv))
+    switched.assert_not_called()
+    assert win.view_manager.active == 1

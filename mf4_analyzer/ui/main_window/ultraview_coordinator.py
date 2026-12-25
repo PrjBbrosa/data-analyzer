@@ -408,11 +408,27 @@ class UltraViewCoordinator(QObject):
         self._pump_waiting = False
         self._pump_sync_work()
 
+    def _cancel_unplaced_auto_sync(self):
+        # A redo can put the same ref back before the queued switch runs.
+        if not self._auto_sync:
+            return
+        dropped = self._auto_sync - placed_ref_set(self.board)
+        if not dropped:
+            return
+        self._sync_work_queue = [item for item in self._sync_work_queue if item[0] not in dropped]
+        self._auto_sync.difference_update(dropped)
+        current = self._sync_current_ref
+        if current in dropped:
+            # Keep the batch origins so earlier visits are still restored.
+            if self._sync_navigating():
+                self._navigation = None
+            self._sync_target = None
+            self._finish_sync_item(current, wait_capture=False)
+
     def _sync_problem(self, ref, message, code="capture_failed"):
+        self._sync_errors[ref] = code
         if ref not in self._auto_sync:
             self._toast(message, "warning")
-        else:
-            self._sync_errors[ref] = code
 
     def sync_preview(self, section: str, view_id: str, *, automatic=False) -> None:
         """Recapture one Board card from the live source View. Never recomputes.
@@ -429,6 +445,8 @@ class UltraViewCoordinator(QObject):
         if ref is None:
             return
         if ref == self._sync_current_ref or any(ref == item[0] for item in self._sync_work_queue):
+            if not automatic:
+                self._auto_sync.discard(ref)
             return
         target = self._source_target(ref)
         if automatic:
@@ -440,7 +458,12 @@ class UltraViewCoordinator(QObject):
         self._sync_errors.pop(ref, None)
         self._sync_work_queue.append((ref, target))
         self._push_preview(ref)
-        self._pump_sync_work()
+        if automatic and not self._pump_waiting and not self._sync_nav_busy:
+            # Let the placement finish (or be undone) before changing sections.
+            self._pump_waiting = True
+            QTimer.singleShot(0, self._resume_sync)
+        else:
+            self._pump_sync_work()
 
     def refresh_page(self) -> None:
         if self._inactive():
@@ -791,6 +814,7 @@ class UltraViewCoordinator(QObject):
 
     def _note_board_semantic_mutation(self) -> None:
         """Successful Board/history edit is persistable project intent."""
+        self._cancel_unplaced_auto_sync()
         window = self._window
         if window is None:
             return
@@ -1103,7 +1127,7 @@ class UltraViewCoordinator(QObject):
                     QTimer.singleShot(0 if turn < 3 else 16, partial(_advance, turn + 1))
                     return
                 coord._sync_problem(ref, "当前预览未更新，请稍后重试", "timeout")
-            if ref in coord._auto_sync and ref not in coord._sync_errors and coord._sync_is_current(ref):
+            if ref not in coord._sync_errors and coord._sync_is_current(ref):
                 digest = coord.current_digest_for(ref)
                 if not digest or not coord._has_current_preview(ref, digest):
                     coord._sync_problem(ref, "未能截取预览，请重试")
@@ -1324,14 +1348,19 @@ class UltraViewCoordinator(QObject):
     ) -> None:
         return self._workspace_controller._apply_add_ref(ref, preferred_anchor=preferred_anchor)
 
+    def _place_and_fill(self, action, *args) -> None:
+        board = self.board
+        before = placed_ref_set(board)
+        action(*args)
+        if self.board is board:
+            for ref in placed_ref_set(board) - before:
+                self._fill_missing(ref, self._source_target(ref))
+
     def _on_add_ref(self, section: str, view_id: str) -> None:
-        before = placed_ref_set(self.board)
-        self._workspace_controller._on_add_ref(section, view_id)
-        for ref in placed_ref_set(self.board) - before:
-            self._fill_missing(ref, self._source_target(ref))
+        self._place_and_fill(self._workspace_controller._on_add_ref, section, view_id)
 
     def _on_replace_slot(self, slot_id: str, section: str, view_id: str) -> None:
-        return self._workspace_controller._on_replace_slot(slot_id, section, view_id)
+        self._place_and_fill(self._workspace_controller._on_replace_slot, slot_id, section, view_id)
 
     def _on_rebind_ref(
         self,
@@ -1340,24 +1369,30 @@ class UltraViewCoordinator(QObject):
         new_section: str,
         new_view_id: str,
     ) -> None:
-        return self._workspace_controller._on_rebind_ref(old_section, old_view_id, new_section, new_view_id)
+        self._place_and_fill(
+            self._workspace_controller._on_rebind_ref,
+            old_section, old_view_id, new_section, new_view_id,
+        )
 
     def _on_swap_slots(self, slot_a: str, slot_b: str) -> None:
         return self._workspace_controller._on_swap_slots(slot_a, slot_b)
 
     def _on_place_from_unplaced(self, slot_id: str, section: str, view_id: str) -> None:
-        return self._workspace_controller._on_place_from_unplaced(slot_id, section, view_id)
+        self._place_and_fill(
+            self._workspace_controller._on_place_from_unplaced,
+            slot_id, section, view_id,
+        )
 
     def _on_place_free_grid_from_unplaced(self, section: str, view_id: str) -> None:
-        return self._workspace_controller._on_place_free_grid_from_unplaced(section, view_id)
+        self._place_and_fill(
+            self._workspace_controller._on_place_free_grid_from_unplaced,
+            section, view_id,
+        )
 
     def _on_free_grid_insert(
         self, section: str, view_id: str, anchor: GridAnchor
     ) -> None:
-        before = placed_ref_set(self.board)
-        self._workspace_controller._on_free_grid_insert(section, view_id, anchor)
-        for ref in placed_ref_set(self.board) - before:
-            self._fill_missing(ref, self._source_target(ref))
+        self._place_and_fill(self._workspace_controller._on_free_grid_insert, section, view_id, anchor)
 
     def _on_free_grid_replace(
         self,
@@ -1366,7 +1401,10 @@ class UltraViewCoordinator(QObject):
         source_section: str,
         source_view_id: str,
     ) -> None:
-        return self._workspace_controller._on_free_grid_replace(target_section, target_view_id, source_section, source_view_id)
+        self._place_and_fill(
+            self._workspace_controller._on_free_grid_replace,
+            target_section, target_view_id, source_section, source_view_id,
+        )
 
     def _on_move_to_unplaced(self, section: str, view_id: str) -> None:
         return self._workspace_controller._on_move_to_unplaced(section, view_id)
@@ -1375,7 +1413,7 @@ class UltraViewCoordinator(QObject):
         return self._workspace_controller._on_remove_ref(section, view_id)
 
     def _on_layout(self, layout_id: str) -> None:
-        return self._workspace_controller._on_layout(layout_id)
+        self._place_and_fill(self._workspace_controller._on_layout, layout_id)
 
     def _on_ratio_nudge(self, steps: int) -> None:
         return self._workspace_controller._on_ratio_nudge(steps)
