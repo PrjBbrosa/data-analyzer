@@ -6,8 +6,8 @@ canvas DPR/dot pitch stay with their owners.
 """
 from __future__ import annotations
 
-from PyQt5.QtCore import QSize, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter
+from PyQt5.QtCore import QEvent, QRectF, QSize, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPen
 from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
@@ -142,6 +142,30 @@ def _icon_button(
     button.setProperty("panelOpen", "false")
     button.setProperty("primaryFill", "false")
     return button
+
+class ButtonFocusRing(QWidget):
+    """Paint above both custom-painted controls and QSS without resizing them."""
+
+    def __init__(self, button: QWidget):
+        super().__init__(button)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_NoSystemBackground)
+        button.installEventFilter(self)
+
+    def eventFilter(self, button, event) -> bool:  # noqa: N802
+        if event.type() == QEvent.FocusOut:
+            self.hide()
+        elif event.type() == QEvent.Resize and self.isVisible():
+            self.setGeometry(button.rect())
+        return False
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(uv_selected(), 2))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 6, 6)
+        painter.end()
+
 
 class DisplayToggle(QToolButton):
     """Keep the native checkable action and paint a trailing on/off switch."""

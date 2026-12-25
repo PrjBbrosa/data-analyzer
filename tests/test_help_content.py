@@ -527,7 +527,8 @@ def test_ultraview_guide_is_mapped_and_covers_readonly_board_contract():
         "常驻可关", "当前工程的所有 Board", "保存项目后保留",
         "schema 4", "schema 5", "24 列微格", "智能排版", "紧凑排列", "空白处右击", "右键按住", "左键按住空白框选",
         "锁定", "保存重开不重排", "预览分辨率较低",
-        "Stack", "整框", "连接线",
+        "连续放置", "整框", "连接线", "自由摆放", "未放置", "格式条",
+        "折线箭头", "套索", "拖动视口框", "对齐线",
         "V / N / T / S / P", "仍会渲染",
     ):
         assert keyword in text, f"UltraView guide missing: {keyword}"
@@ -538,7 +539,7 @@ def test_ultraview_guide_is_mapped_and_covers_readonly_board_contract():
         "隐藏来源条", "约 60%", "约 40% 只留标题", "碰撞会提示",
         "逻辑画布固定", "默认适应视口", "铺满视口", "12 列受控",
         "尚未提供", "Coming Soon",
-        "自动排版",
+        "自动排版", "底部托盘", "3 个笔触预设", "纵向画笔", "不进作者属性栏",
     ):
         assert banned not in text, f"UltraView guide leaked P1 copy: {banned}"
 
@@ -681,8 +682,8 @@ def test_help_documents_chart_pin_not_heatmap_or_board_pen():
     assert "不必先点击" in published
     assert "Board 与图片标注里 P 仍是画笔" in published
     assert "已固定面板" in published
-    assert "P 打开画笔" not in ultraview
-    assert "P</b> 打开纵向画笔" in ultraview
+    assert "按 P 可固定" not in ultraview
+    assert "P</b> 打开画笔面板" in ultraview
 
 
 def test_import_resource_options_are_documented_apart_from_timeout():

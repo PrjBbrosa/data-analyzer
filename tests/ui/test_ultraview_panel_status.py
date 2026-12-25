@@ -58,3 +58,22 @@ def test_panel_fade_respects_motion_and_removes_effect_on_close(qtbot, monkeypat
     host.set_motion_policy(POLICY_REDUCED)
     page._open_panel("display")
     assert panel.graphicsEffect() is None
+
+
+def test_keyboard_focus_ring_tracks_button_without_reflow(qtbot):
+    from mf4_analyzer.ui.chart_stack.ultraview.chrome_common import ButtonFocusRing, uv_selected
+
+    page = _Harness(qtbot).page
+    page.activateWindow()
+    button = page.global_island().display_button()
+    button.setFocus(Qt.TabFocusReason)
+    qtbot.waitUntil(button.hasFocus)
+    box = button.geometry()
+    ring = button.findChild(ButtonFocusRing)
+    assert ring is not None and ring.isVisible() and ring.geometry() == button.rect()
+    image = button.grab().toImage()
+    x = image.width() // 2
+    assert all(image.pixelColor(x, y) == uv_selected() for y in range(round(2 * image.devicePixelRatio())))
+    page.global_island().export_button().setFocus(Qt.TabFocusReason)
+    assert not ring.isVisible()
+    assert button.geometry() == box

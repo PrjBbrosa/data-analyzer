@@ -1,6 +1,6 @@
 # UltraView 界面精细化规格
 
-2026-12-25 · 基线 `d0127c4c`（v8.7.1） · **方向已由用户确认，可以开工，尚未实施** · [demo](../ui-prototypes/2026-12-25-ultraview-refined-ui.html) · [实施计划](../plans/2026-12-25-ultraview-refined-ui-plan.md) · [bug 修复计划](../plans/2026-12-25-ultraview-text-loss-and-view-link-plan.md)
+2026-12-25 · 基线 `d0127c4c`（v8.7.1） · **已实施，Windows 未验证** · [验收记录](../verify/2026-12-25-ultraview-refined-ui.md) · [demo](../ui-prototypes/2026-12-25-ultraview-refined-ui.html) · [实施计划](../plans/2026-12-25-ultraview-refined-ui-plan.md) · [bug 修复计划](../plans/2026-12-25-ultraview-text-loss-and-view-link-plan.md)
 
 ## 1. 结论
 

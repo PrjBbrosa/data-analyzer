@@ -13,42 +13,78 @@
   <section class="slide cover active">
     <div class="frame">
       <div class="corner reveal d1">TraceLab v8.7.1<br>UltraView（总览）</div>
-      <div class="cover-eyebrow reveal d1">操作指南 · <b>READ-ONLY BOARD</b></div>
+      <div class="cover-eyebrow reveal d1">操作指南 · <b>ULTRAVIEW</b></div>
       <h1 class="reveal d2">总<em>览</em></h1>
-      <p class="sub reveal d3">五个分析工作区之外的<b>只读对照板</b>：不计算、不改源 View，只摆已有预览；板上可加便签、文字、形状。已有连接线和笔画仍会显示，选中后可删除。</p>
+      <p class="sub reveal d3">把五个分析工作区的已有预览放在同一块板上，比较工况、标注差异、导出图片。<br>总览对源 View 只读，移动卡片和添加批注都不会修改源数据。</p>
       <div class="turbo-band reveal d4"></div>
     </div>
   </section>
 
   <section class="slide">
     <div class="frame">
-      <div class="topbar reveal d1"><span class="eyebrow">01 · <b>它不是第六种算法</b></span><span class="turbo-rule"></span></div>
-      <div class="step-head reveal d2"><span class="big">对照 · 不计算</span><h2>五个工作区 + 一个只读总览</h2></div>
+      <div class="topbar reveal d1"><span class="eyebrow">01 · <b>认识对照板</b></span><span class="turbo-rule"></span></div>
+      <div class="map-grid">
+        <div class="shot reveal d2">
+          <img src="assets/ultraview-panel.webp" alt="浅色主题的总览窗口，含时域、频谱、时频和阶次四张预览卡片">
+        </div>
+        <div class="legend reveal d3">
+          <h2 class="title">从哪里开始</h2>
+          <div class="li"><div class="b">1</div><p>在任一分析工作区，点 <b>View 栏最右侧 UltraView</b>。</p></div>
+          <div class="li"><div class="b">2</div><p>左上角显示当前 Board 名称。点 ＋ 新建一块空板。</p></div>
+          <div class="li"><div class="b">3</div><p>左栏依次提供 View 库、布局、筛选和标注工具。</p></div>
+          <div class="li"><div class="b">4</div><p>左下角查看操作提示和横轴警告，点问号打开速查。</p></div>
+          <div class="li"><div class="b">5</div><p>右下角缩放和定位。右上角调整显示、导出或进入演示。</p></div>
+          <p class="note">浅色主题实窗，图中为示例信号。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="frame">
+      <div class="topbar reveal d1"><span class="eyebrow">02 · <b>添加卡片</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">View 库</span><h2>搜索名称、信号或分析类型</h2></div>
+      <div class="step-grid">
+        <div class="instr">
+          <div class="blk reveal d3"><span class="k">添加</span><p>在源 View 标签上右击，选「加入总览」。也可以打开左侧 <b>View 库</b>，点 ＋ 添加，或直接拖到画布。</p></div>
+          <div class="blk reveal d4"><span class="k">查找</span><p>点组名展开或折叠。缩略图来自已有预览，缺图时显示类型图标。点图钉，操作画布时库仍保持打开。</p></div>
+          <div class="blk reveal d5"><span class="k">移除</span><p>点 − 移出板，<b>不删除源 View</b>。按 Ctrl/Cmd+Z 恢复。</p></div>
+          <div class="blk reveal d5"><span class="k">筛选</span><p>点左栏筛选，按时间、频率、时频或阶次轴查看。横轴单位或范围不一致时，先核对警告再比较。</p></div>
+        </div>
+        <div class="reveal d3" style="text-align:center">
+          <img class="viz" width="370" src="assets/ultraview-library.webp" alt="按分析类型分组的 View 库，含搜索、缩略图和添加或移除按钮">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="frame">
+      <div class="topbar reveal d1"><span class="eyebrow">03 · <b>预览状态</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">只读</span><h2>总览不是第六种算法</h2></div>
       <div class="paths">
-        <div class="path reveal d3"><div class="tagA">打开</div><div class="ptxt">在时域 / 频谱 / 时频 / 阶次 / 频响里，点各工作区 <b>View 栏最右侧 UltraView</b>，打开只读对照板。不重新计算、不补图、不改源 View。</div></div>
-        <div class="path reveal d4"><div class="tagA g">加入</div><div class="ptxt">在源工作区里，<b>View 标签右键 → 加入总览</b>。也可以从总览左侧 <b>View 库</b>搜索后添加。从库中添加或拖入时，已有结果会自动补图。没有分析结果时，请先在源 View 计算。</div></div>
-        <div class="path reveal d5"><div class="tagA">打开原 View</div><div class="ptxt">悬停或聚焦卡片后，右上角可直接点「打开原 View」、临时聚焦、按原图比例和<b>从当前 Board 移除</b>，不用先选中；移除<b>不删除源 View</b>，可用 Ctrl/Cmd+Z 恢复。出现「源已变化」时点「更新」。更多菜单含锁定（后续智能排版保留位置）、替换、移到未放置、复制本卡图像和尺寸预设。点「打开原 View」回到那个稳定身份的源工作区，而不是按显示名称猜测。左侧工具栏「一键更新源」可一次同步全部已变化预览，仍不重新计算。</div></div>
+        <div class="path reveal d3"><div class="tagA" style="width:148px">打开源图</div><div class="ptxt">悬停卡片或用键盘聚焦，点「打开原 View」返回对应工作区。选中卡片后，相关操作移到格式条，标题行不再重复显示。</div></div>
+        <div class="path reveal d4"><div class="tagA" style="width:148px">源已变化</div><div class="ptxt">最新预览没有状态标记。源已变化时点「更新」，或点左栏「一键更新源」批量刷新。预览分辨率较低时，可以先打开原 View 再更新。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">暂无结果</div><div class="ptxt">打开库只读取已有预览。从库添加时，如有结果但缺图，主窗口可能短暂切到源 View 补图，随后返回。中途自己切换时，以你的选择为准。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">缺少计算</div><div class="ptxt">总览不计算分析结果。若尚未生成需要的图，请先回到源工作区选择通道并计算，再更新卡片。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">孤儿卡片</div><div class="ptxt">源 View 已删除时，选「重新绑定」后在库中选择新的 View，或直接移除卡片。</div></div>
       </div>
     </div>
   </section>
 
   <section class="slide">
     <div class="frame">
-      <div class="topbar reveal d1"><span class="eyebrow">02 · <b>摆板</b></span><span class="turbo-rule"></span></div>
-      <div class="step-head reveal d2"><span class="big">2 / 4 / 6</span><h2>布局、托盘、拖放</h2></div>
+      <div class="topbar reveal d1"><span class="eyebrow">04 · <b>布局</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">自由摆放</span><h2>选择排版方式，或切到模板</h2></div>
       <div class="step-grid">
         <div class="instr">
-          <div class="blk reveal d3"><span class="k">布局</span><p>左右/上下双图、2×2、左主图+3 辅图、上主图+3 辅图、3×2 六宫格、3×3 九宫格、4×3 十二宫格。主图比例只作用于主图布局。九/十二图窗口不够时滚动，不把卡片压到不可读。</p></div>
-          <div class="blk reveal d4"><span class="k">托盘</span><p>槽位满了再加入，多出来的卡片进<b>底部托盘</b>。托盘里的卡片仍属于这块板，可再放回空槽。</p></div>
-          <div class="blk reveal d5"><span class="k">拖放</span><p>模板：拖到空槽是移动，拖到占用槽是交换。库或托盘拖到已有卡片上<b>停留约 0.6 秒</b>出现替换环，环内松手才替换。卡片右键「替换为…」走同一条意图。</p></div>
-          <div class="blk reveal d5"><span class="k">创作</span><p>自由网格左侧创作段：<b>Sticky / Text / Shapes / Draw</b>（<b>V / N / T / S / P</b>）。<b>V 或 Esc 回到选择</b>，不占用一枚按钮。<b>N / S / P 单击即弹出贴着按钮的选项</b>。便签、文字、形状<b>放置一次回选择</b>；双击按钮或 Sticky 的 <b>Stack</b> 才连续。<b>S</b> 含连接线，<b>L</b> 直达最近直线；<b>P</b> 含钢笔、荧光笔、整笔擦除和套索。详见下一页。</p></div>
+          <div class="blk reveal d3"><span class="k">入口</span><p>新 Board 默认自由网格。原自由网格开关已移入左侧<b>布局</b>面板，点「自由摆放」或「模板」切换。</p></div>
+          <div class="blk reveal d4"><span class="k">智能排版</span><p>重新安排尺寸和位置。可选保留主次、均衡或等大网格，再选疏密。勾选「保留锁定卡片」可固定锁定项。</p></div>
+          <div class="blk reveal d5"><span class="k">紧凑排列</span><p>保留尺寸，收紧空隙。点「撤销排版」恢复排版前的位置和尺寸。保存重开不重排。</p></div>
+          <div class="blk reveal d5"><span class="k">模板</span><p>可选左右、上下、2×2、左主图或上主图带三张辅图、3×2、3×3、4×3。放不下的卡片经确认后移到「未放置」。</p></div>
         </div>
-        <div class="mock reveal d3">
-          <div class="cap"><span>View 库</span><em>展开 / 概览</em></div>
-          <div class="row"><span>时域</span><b>道路输入</b></div>
-          <div class="row"><span>频谱</span><b>共振检查</b></div>
-          <div class="row"><span>阶次</span><b>2–8 阶</b></div>
-          <p class="note">五个分析类型。展开后直接加入或移出；概览先扫读再展开。搜索按名称与来源摘要；悬停看完整 tooltip，不用缩短名当身份。</p>
+        <div class="reveal d3" style="text-align:center">
+          <img class="viz" width="560" src="assets/ultraview-layout.webp" alt="布局面板中的自由摆放、模板、智能排版及疏密设置">
         </div>
       </div>
     </div>
@@ -56,92 +92,103 @@
 
   <section class="slide">
     <div class="frame">
-      <div class="topbar reveal d1"><span class="eyebrow">03 · <b>创作工具</b></span><span class="turbo-rule"></span></div>
-      <div class="step-head reveal d2"><span class="big">N T S P</span><h2>便签、文字、形状、画笔</h2></div>
-      <div class="step-grid">
-        <div class="instr">
-          <div class="blk reveal d3"><span class="k">一次 / 固定</span><p>便签、文字、形状<b>放置一次回选择</b>；双击按钮或 Sticky 的 <b>Stack</b> 才连续。<b>N / S / P 单击即弹出选项</b>，再点一次只开关 flyout，不取消工具。没有未上线的灰按钮。</p></div>
-          <div class="blk reveal d3"><span class="k">文字</span><p><b>T</b> 点空白加文字，拖动先定换行宽度。选中后贴着对象的图标栏<b>整框</b>改字体/字号/B/I/U/对齐/列表/颜色/底色/链接，不伪装局部富文本。空内容退出不保存。上限 6000 字。</p></div>
-          <div class="blk reveal d4"><span class="k">形状与连接线</span><p><b>S</b> 打开带名称的纵向目录：直线、箭头、折线和矩形/圆角矩形/椭圆/菱形/三角。<b>L</b> 直达最近连接线。<b>P</b> 打开纵向画笔：钢笔、荧光笔、整笔擦除、套索和 3 个笔触预设。</p></div>
-          <div class="blk reveal d5"><span class="k">已有对象</span><p>打开旧项目时，板上的连接线和笔画<b>仍会渲染</b>。选中后可用图标属性栏或 Delete 删除，保存重开不丢对象。View/Card 只用悬停右上角图标，不进作者属性栏。板上注释<b>不计算、不改源 View</b>。</p></div>
-        </div>
-        <div class="mock reveal d3">
-          <div class="cap"><span>左侧创作段</span><em>release rail</em></div>
-          <div class="row"><span>N</span><b>便签</b></div>
-          <div class="row"><span>T</span><b>文字 · 整框格式</b></div>
-          <div class="row"><span>S</span><b>形状与连接线</b></div>
-          <div class="row"><span>P</span><b>画笔 / 擦除 / 套索</b></div>
-          <p class="note">V 或 Esc 回到选择。N/S/P 单击弹出选项。View 悬停显示右上角图标。</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="slide">
-    <div class="frame">
-      <div class="topbar reveal d1"><span class="eyebrow">04 · <b>四态</b></span><span class="turbo-rule"></span></div>
-      <div class="step-head reveal d2"><span class="big">新 · 旧 · 缺 · 孤儿</span><h2>卡片状态只描述预览，不触发计算</h2></div>
+      <div class="topbar reveal d1"><span class="eyebrow">05 · <b>移动和替换</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">拖放</span><h2>先看落点，再松手</h2></div>
       <div class="paths">
-        <div class="path reveal d3"><div class="tagA">新 / 旧</div><div class="ptxt">最新预览不显示标记。<b>源已变化</b>时可点「更新」。更新期间保留旧图，标题行下方显示进度线。</div></div>
-        <div class="path reveal d4"><div class="tagA g">缺</div><div class="ptxt"><b>暂无结果</b>时请打开源 View 查看。总览只抓取已有结果，不触发计算。</div></div>
-        <div class="path reveal d5"><div class="tagA">孤儿</div><div class="ptxt">源 View 已被删掉。卡片提供<b>重新绑定</b>或从当前 Board 移除；移除不删除任何仍存在的源 View，不会假装还活着。</div></div>
-      </div>
-      <div class="tip reveal d5"><span class="ic">!</span><p>重开 <span class="ui">.tlproj</span> 会恢复板位和名称。补图时主窗口可能短暂切换到源 View，结束后自动返回。中途自己切换时，以你的选择为准。</p></div>
-    </div>
-  </section>
-
-  <section class="slide">
-    <div class="frame">
-      <div class="topbar reveal d1"><span class="eyebrow">05 · <b>演示与导出</b></span><span class="turbo-rule"></span></div>
-      <div class="step-head reveal d2"><span class="big">Esc · PNG</span><h2>看清、复制、导出，不改数据</h2></div>
-      <div class="step-grid">
-        <div class="instr">
-          <div class="blk reveal d3"><span class="k">Esc</span><p>临时聚焦时 Esc 精确返回进入前视口。先关焦点放大，再取消替换，再退出演示，最后关掉弹出菜单。优先级固定，避免一层 Esc 连退两层。</p></div>
-          <div class="blk reveal d4"><span class="k">演示</span><p>演示隐藏左侧 View 库和编辑控件，只留对照板。Esc 或再点演示退出。</p></div>
-          <div class="blk reveal d5"><span class="k">导出</span><p>复制整板、复制单卡、导出 PNG（1× 或 2×）。自由网格按已放置内容裁切，与<b>适应内容</b>同一口径，不含空白底板。超出安全上限时提示实际尺寸，可改用 1× 或整理卡片，不拿画布墙限制布局。卡图按 contain 放入格子，任何方向都不超过原图像素。</p></div>
-        </div>
-        <div class="mock reveal d3">
-          <div class="cap"><span>显示开关</span><em>标题 / 来源可导出</em></div>
-          <div class="row"><span>标题</span><b>可隐藏，保留类型和状态</b></div>
-          <div class="row"><span>来源</span><b>可接在信号摘要后，悬停看横轴范围</b></div>
-          <div class="row"><span>卡片操作</span><b>常驻可关；悬停或键盘聚焦时显示</b></div>
-          <div class="row"><span>板名</span><b>工具栏内直接改</b></div>
-          <p class="note">标题/来源开关同时作用于屏幕与 PNG。项目会记住板名、布局和各 Board 的这两项显示；卡片操作常驻适用于当前工程的所有 Board，保存项目后保留。从 schema 3 打开的工程升到 schema 4 时，「卡片操作常驻」改为工程级偏好，Board 上的旧开关不再写回；从 schema 4 打开的工程升到 schema 5 时，旧 12 列坐标会自动转换为 24 列微格，屏幕上的卡片位置和尺寸保持不变；旧工程里的 viewport 相机会被忽略，打开总览仍走适应内容。</p>
-        </div>
+        <div class="path reveal d3"><div class="tagA" style="width:148px">自由摆放</div><div class="ptxt">直接拖卡片移动。拖到边缘会自动平移并扩展画布。拖动时，半透明预览（完整 ghost）显示本卡与被推移卡的最终位置。对齐线只提示边缘和中线，不改变落点。</div></div>
+        <div class="path reveal d4"><div class="tagA" style="width:148px">调整尺寸</div><div class="ptxt">选中卡片后拖边角，按住 Shift 保持比例。格式条「大小」有六档可选。「按原图比例」收紧当前卡片以减少留白。Option+方向键微调位置，Option+Shift+方向键调整尺寸。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">模板换位</div><div class="ptxt">拖到空槽即可移动，拖到已有卡片上则交换位置。模板放不下的大图可滚动查看。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">替换卡片</div><div class="ptxt">从库或托盘拖到已有卡片上，停留约 0.6 秒，等替换环出现后在环内松手。也可以右击卡片，选「替换为…」。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">未放置</div><div class="ptxt">点左栏「未放置」打开托盘。这里的卡片仍属于当前板，可以定位、放回或移除。源已删除的卡片还可以重新绑定。</div></div>
       </div>
     </div>
   </section>
 
   <section class="slide">
     <div class="frame">
-      <div class="topbar reveal d1"><span class="eyebrow">06 · <b>边界</b></span><span class="turbo-rule"></span></div>
-      <div class="step-head reveal d2"><span class="big">只读</span><h2>总览不做的事</h2></div>
+      <div class="topbar reveal d1"><span class="eyebrow">06 · <b>文字和图形</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">V / N / T / S / P</span><h2>在自由摆放模式添加标注</h2></div>
       <div class="paths">
-        <div class="path reveal d3"><div class="tagA">不计算</div><div class="ptxt">加入、筛选、演示、复制、导出、保存，以及板上便签、文字、形状、连接线和笔画，都不会调用分析入口。要新图，回到源 View 改完再捕获。</div></div>
-        <div class="path reveal d4"><div class="tagA g">不猜测</div><div class="ptxt">身份是「分区 + 稳定 View id」。重名标签、缩短显示名、当前下标都不能当钥匙。</div></div>
-        <div class="path reveal d3"><div class="tagA">不发明</div><div class="ptxt">缺少分析结果时不会后台补算。移除最后一个文件并选择保留项目时，从工程恢复来的板不会被空会话误清掉；「关闭项目」会清空 Board 并解除保存路径。</div></div>
+        <div class="path reveal d3"><div class="tagA" style="width:148px">指针 V</div><div class="ptxt">再次点指针可切换鼠标或激光笔。V 回到选择，Esc 关闭当前面板或取消操作。按住空格拖动可临时平移画布。</div></div>
+        <div class="path reveal d4"><div class="tagA" style="width:148px">便签 N</div><div class="ptxt">从 16 色中选底色，点空白开始编辑。按 Ctrl/Cmd+Enter 提交，空内容不保存。要接连贴多张，打开「连续放置」。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">文字 T</div><div class="ptxt">单击空白添加文字，也可拖出换行宽度。选中后使用格式条，整框调整字体、字号、粗斜体、对齐、列表、文字色、底色和链接。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">形状 S</div><div class="ptxt">可选矩形、圆角矩形、椭圆、菱形和三角形。拖动确定尺寸，选中后调整填充、描边和文字样式。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">连接线 L</div><div class="ptxt">从 S 面板选择直线、箭头、折线或折线箭头。L 直接使用最近的连接线。拖端点调整连接位置，格式条可改走向、线型、箭头和标签。</div></div>
       </div>
     </div>
   </section>
 
   <section class="slide">
     <div class="frame">
-      <div class="topbar reveal d1"><span class="eyebrow">07 · <b>Board 与自由网格</b></span><span class="turbo-rule"></span></div>
-      <div class="step-head reveal d2"><span class="big">多板 · 弹性画布</span><h2>一块对照板，可以按问题拆成多张 Board</h2></div>
-      <div class="step-grid">
-        <div class="instr">
-          <div class="blk reveal d3"><span class="k">Board</span><p>左上名称旁的 ▾ 打开弹层：点行切换，拖拽排序，行尾复制 / 删除。双击名称或 F2 重命名。顶栏 <b>＋</b> 新建空板。最多创建 <b>20</b> 个 Board；从项目读回时超过 20 只警告，不会丢板。</p></div>
-          <div class="blk reveal d4"><span class="k">自由网格</span><p>新 Board <b>默认自由网格</b>。<b>12 列</b>是基准网格和导出标尺；内部使用 <b>24 列微格</b>，因此不改变旧卡片的视觉尺寸，却能以半格精度贴合预览比例，减少上下或左右留白。工作区随内容扩展，四周可<b>四向平移</b>；<b>左键按住空白框选</b>，<b>右键按住拖动画布</b>；拖到边缘会自动平移并扩展画布。最多 <b>24 张</b>已放置、<b>200</b> 个 View。整数网格，卡片 1× 尺寸与导出同口径，窗口拉伸或缩放<b>不改变卡片长宽比</b>。导出 PNG 按已放置内容裁切。库或托盘拖入时，卡片按<b>释放点附近</b>插入；拖到已有卡片并停留出现替换环，才会替换。<b>直接拖卡片移动</b>，选中后拖边角改尺寸（Shift 保持比例）。右上角「按原图比例」按当前预览尺度收紧卡片外壳去贴图像宽高比，减少留白，不整板重选尺寸。移动不改任何卡的格数，缩放只改当前卡。拖动时完整 ghost 同时显示本卡和被推移卡的最终位置；无合法落点则拒绝并说明原因和下一步，不弹确认框。空白处拖动画框<b>框选</b>多张，Shift+点加减选，组移动一次提交。Delete / Backspace 从当前 Board 移除全组，<b>不删除源 View</b>。键盘仍可用 <b>Option+方向键</b> 微调、<b>Option+Shift+方向键</b> 改尺寸。卡片右键选尺寸预设。直接移动、调整或移除后可使用 <b>Ctrl/Cmd+Z / Ctrl+Shift+Z</b> 恢复或重做（编辑板名或搜索时仍走文本撤销）。画布<b>空白处右击</b>可适应内容（只缩放画布，不改卡片）、100%、概览、<b>智能排版</b>（重新计算大小与位置，可撤销）、<b>紧凑排列</b>（保留尺寸只消空洞）、复制图片、导出 PNG。布局已是最优状态时智能排版不写撤销。卡片更多菜单「锁定」后，后续智能排版保留位置；锁定卡片占用空间时布局未改变。无法排入时可用等大网格完成降级排版。WWT 导入后的一次排版可撤销；保存重开不重排。预览分辨率较低时打开源 View 后可更新。</p></div>
-          <div class="blk reveal d5"><span class="k">定位</span><p>右下角缩略图（minimap）只在<b>自由网格</b>且内容超出视口、出现真实滚动条时显示；模板、整板概览、演示或打开控制面板时隐藏。工具栏「概览」看整板，点一张卡回到阅读位置。当前布局模式用填充高亮，打开的面板用描边；关掉面板不会切换布局。都不改源 View、不重新计算。</p></div>
-          <div class="blk reveal d5"><span class="k">画布缩放</span><p>每次打开 UltraView 或切换 Board 都<b>自动适应</b>已放置内容（空 Board 按两卡工作框），不恢复上次平移或缩放。<b>Ctrl+滚轮</b>或触控板捏合以光标为锚缩放，范围 <b>25%–300%</b>。<b>左键按住空白框选</b>，<b>右键按住拖动画布</b>；空格+拖、中键拖或手掌也可<b>四向平移</b>；拖到边缘自动平移并扩展画布。工具栏 − / 百分比 / ＋ / <b>适应</b> / 100%。<b>适应内容</b>只缩放画布、不改卡片，把已放置卡片居中填满点阵画布，最高 <b>300%</b>；<b>100%</b> 保持当前视口中心。双击卡片<b>临时聚焦</b>最高 300%，<b>Esc</b> 返回。≥60% 为完整卡片；40%–59% 为紧凑卡（隐藏摘要，保留预览、类型标签和状态）；低于 40% 为标题卡（预览高度为 0，并隐藏正文动作）。三种缩放都保留类型标签；用户标题不会被自动改名。整板概览仍保留，因为适应档位不能替代点卡片跳转。</p></div>
+      <div class="topbar reveal d1"><span class="eyebrow">07 · <b>画笔与套索</b></span><span class="turbo-rule"></span></div>
+      <div class="map-grid">
+        <div class="shot reveal d2">
+          <img src="assets/ultraview-draw.webp" alt="石墨主题下打开画笔面板，展示钢笔、荧光笔、橡皮擦、套索、笔触预览、粗细滑块和颜色">
         </div>
-        <div class="mock reveal d3">
-          <div class="cap"><span>容量</span><em>硬上限</em></div>
-          <div class="row"><span>Board</span><b>UI 20 张</b></div>
-          <div class="row"><span>放置 / 成员</span><b>24 张 / 200 View</b></div>
-          <div class="row"><span>模板</span><b>2 / 4 / 6 / 9 / 12</b></div>
-          <p class="note">12 列是基准网格和导出标尺，不是拖动墙。PNG 按已放置内容裁切，不含空白底板。托盘仍收放不下的卡。恶意超大清单会截断并留下 warning，不把界面拖死。</p>
+        <div class="legend reveal d3">
+          <h2 class="title">画笔和套索</h2>
+          <div class="li"><div class="b">P</div><p>在总览按 <b>P</b> 打开画笔面板，选钢笔、荧光笔、橡皮擦或套索。</p></div>
+          <div class="li"><div class="b">1</div><p>钢笔和荧光笔各记一组粗细和颜色。首次使用沿用旧版第一组设置。</p></div>
+          <div class="li"><div class="b">2</div><p>在选中对象的格式条拖动粗细滑块可预览。松手应用，整次拖动只记一步撤销。Esc 取消。</p></div>
+          <div class="li"><div class="b">3</div><p>橡皮擦整笔擦除。套索圈住卡片或标注的中心即可选中。</p></div>
+          <p class="note">石墨主题实窗，图中为示例信号。</p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="frame">
+      <div class="topbar reveal d1"><span class="eyebrow">08 · <b>选择和撤销</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">Shift</span><h2>一次选中多个对象</h2></div>
+      <div class="paths">
+        <div class="path reveal d3"><div class="tagA" style="width:148px">选择</div><div class="ptxt">左键按住空白框选，或按 Shift 逐个点选、取消。拖动已选对象可整组移动，按 Delete 或 Backspace 删除选中项。</div></div>
+        <div class="path reveal d4"><div class="tagA" style="width:148px">格式条</div><div class="ptxt">选中对象后，在旁边的格式条修改属性。按钮放不下时展开「更多」。多选时只提供共同属性，原有取值不同时显示「混合」。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">对齐分布</div><div class="ptxt">多选标注后可以对齐或均匀分布。混选卡片和标注时，可一起移动、锁定或删除。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">复制</div><div class="ptxt">选中标注后，按 Ctrl/Cmd+D 复制一份，或用 Ctrl/Cmd+C 和 Ctrl/Cmd+V 复制粘贴。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">撤销重做</div><div class="ptxt">Ctrl/Cmd+Z 撤销，Ctrl+Shift+Z 重做。在搜索框或文字编辑区中，快捷键只处理正在输入的文字。顶部提示里的「撤销」只对刚才那一步有效。</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="frame">
+      <div class="topbar reveal d1"><span class="eyebrow">09 · <b>查看整板</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">25%–300%</span><h2>缩放、平移与定位</h2></div>
+      <div class="paths">
+        <div class="path reveal d3"><div class="tagA" style="width:148px">适应内容</div><div class="ptxt">每次打开总览或切换 Board 时，画布自动适应已放置的内容。点右下角「适应内容」只缩放并居中，不改卡片大小和位置。100% 保持当前视口中心。</div></div>
+        <div class="path reveal d4"><div class="tagA" style="width:148px">缩放</div><div class="ptxt">Ctrl+滚轮或触控板捏合，以光标为中心缩放。缩小时先简化摘要，再显示标题卡，类型标签与状态仍保留。双击卡片可临时聚焦，Esc 返回原视口。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">四向平移</div><div class="ptxt">右键按住拖动画布，也可按住空格拖动或用中键拖动。Shift+滚轮横向滚动。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">小地图</div><div class="ptxt">自由摆放时，内容超出视口会自动显示小地图（minimap）。点右下角开关可手动控制。点地图或拖动视口框移动画布。打开面板、演示或整板概览时暂时隐藏。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">整板概览</div><div class="ptxt">在画布空白处右击，选择「概览」，再点目标卡片回到阅读位置。这里还可以适应内容、智能排版、紧凑排列或导出图片。</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="frame">
+      <div class="topbar reveal d1"><span class="eyebrow">10 · <b>演示与导出</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">PNG</span><h2>确定显示内容，再导出图片</h2></div>
+      <div class="paths">
+        <div class="path reveal d3"><div class="tagA" style="width:148px">显示</div><div class="ptxt">右上角「显示」可切换卡片标题和来源文件，类型和状态始终可见。标题、信号摘要和文件名共用一行，内容过长时悬停查看详情。</div></div>
+        <div class="path reveal d4"><div class="tagA" style="width:148px">常驻可关</div><div class="ptxt">关闭「常驻显示卡片操作」后，悬停或键盘聚焦卡片时才显示操作。此偏好适用于当前工程的所有 Board，保存项目后保留。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">演示</div><div class="ptxt">点右上角「演示」隐藏工具栏和编辑控件，按 Esc 返回。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">复制或导出</div><div class="ptxt">点右上角导出按钮，选择「复制整板图」「导出 PNG 1×」或「导出 PNG 2×」。仅需一张卡片时，右击它并选「复制本卡图像」。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">导出范围</div><div class="ptxt">自由摆放按已放置内容裁切，不含空白底板。导出沿用标题与来源设置，颜色跟随当前主题。若图片超出尺寸上限，改用 1× 或先整理卡片。</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div class="frame">
+      <div class="topbar reveal d1"><span class="eyebrow">11 · <b>项目与旧版兼容</b></span><span class="turbo-rule"></span></div>
+      <div class="step-head reveal d2"><span class="big">Board</span><h2>按问题分板，随项目保存</h2></div>
+      <div class="paths">
+        <div class="path reveal d3"><div class="tagA" style="width:148px">管理</div><div class="ptxt">左上角名称旁的下拉按钮打开 Board 列表。点行切换，拖拽排序，行尾复制或删除。双击名称或按 F2 重命名。点 ＋ 新建，最多创建 20 个 Board。</div></div>
+        <div class="path reveal d4"><div class="tagA" style="width:148px">容量</div><div class="ptxt">每块板最多放置 24 张卡片，含托盘在内共可加入 200 个 View。12 列是基准网格和导出标尺，实际可以按半格微调。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">保存</div><div class="ptxt">保存 .tlproj 项目会保留板名、布局、卡片位置、标注和显示设置。关闭项目会清空当前板并解除保存路径。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">旧版布局</div><div class="ptxt">从 schema 4 升到 schema 5，旧卡片坐标自动换算到 24 列微格，保持原来的位置和尺寸。重开项目时按内容适应画布。</div></div>
+        <div class="path reveal d5"><div class="tagA" style="width:148px">旧版颜色</div><div class="ptxt">旧项目的连接线和笔画仍会渲染，可继续修改或删除。便签和线条的颜色更柔和，原来的颜色名称保持不变。</div></div>
       </div>
     </div>
   </section>

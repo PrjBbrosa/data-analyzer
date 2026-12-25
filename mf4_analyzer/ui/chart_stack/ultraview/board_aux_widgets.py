@@ -63,6 +63,7 @@ class FreeGridMinimap(QFrame):
         self._drag_start: tuple[QPoint, QRect] | None = None
         self._drag_moved = False
         self._marks: list[tuple[str, QRectF]] = []
+        self._content_bounds = QRectF()
         self._projection_key: tuple | None = None
         self._metrics: GridMetrics | None = None
         self._placements: tuple[FreeGridPlacement, ...] = ()
@@ -75,6 +76,7 @@ class FreeGridMinimap(QFrame):
         self._workspace_extent = None
         self._placements = ()
         self._marks.clear()
+        self._content_bounds = QRectF()
         self._viewport = QRect()
         self._drag_start = None
         self._drag_moved = False
@@ -116,6 +118,9 @@ class FreeGridMinimap(QFrame):
                 )
                 if mapped is not None:
                     self._marks.append(("line_strong", QRectF(*mapped)))
+            self._content_bounds = QRectF()
+            for _, mark in self._marks:
+                self._content_bounds = self._content_bounds.united(mark)
         self.update()
 
     def content_overflows(self) -> bool:
@@ -126,38 +131,23 @@ class FreeGridMinimap(QFrame):
         bounds = self._workspace_extent
         return (bounds.column, bounds.row) if bounds is not None else (0, 0)
 
-    def _canvas_size(self) -> tuple[int, int]:
-        metrics = self._metrics
-        if metrics is None or self._workspace_extent is None:
-            return (
-                metrics.board_width if metrics is not None else 1,
-                metrics.board_height if metrics is not None else 1,
-            )
-        bounds = self._workspace_extent
-        columns = max(1, bounds.column_span)
-        rows = max(1, bounds.row_span)
-        padding = metrics.exact_padding()
-        pitch_x, pitch_y = metrics.exact_pitch()
-        cell_w, cell_h = metrics.exact_cell()
-        return (
-            int(round(2 * padding + (columns - 1) * pitch_x + cell_w)),
-            int(round(2 * padding + (rows - 1) * pitch_y + cell_h)),
+    def _transform(self) -> tuple[float, float, float]:
+        # Elastic workspace padding can dwarf the visible cards. Fit the
+        # content and camera together, keeping the frame fixed during a drag.
+        viewport = self._drag_start[1] if self._drag_start is not None else self._viewport
+        bounds = self._content_bounds.united(QRectF(viewport))
+        scale = min(
+            max(1, self.width() - 20) / max(1., bounds.width()),
+            max(1, self.height() - 20) / max(1., bounds.height()),
         )
-
-    def _scale(self) -> tuple[float, float]:
-        if self._metrics is None:
-            return 1.0, 1.0
-        canvas_width, canvas_height = self._canvas_size()
-        return (
-            max(1, self.width() - 12) / float(max(1, canvas_width)),
-            max(1, self.height() - 12) / float(max(1, canvas_height)),
-        )
+        center = bounds.center()
+        return self.width() / 2 - center.x() * scale, self.height() / 2 - center.y() * scale, scale
 
     def _map_rect(self, rect: QRectF) -> QRectF:
-        sx, sy = self._scale()
+        x, y, scale = self._transform()
         return QRectF(
-            6 + rect.x() * sx, 6 + rect.y() * sy,
-            max(2, rect.width() * sx), max(2, rect.height() * sy),
+            x + rect.x() * scale, y + rect.y() * scale,
+            max(2, rect.width() * scale), max(2, rect.height() * scale),
         )
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -203,15 +193,15 @@ class FreeGridMinimap(QFrame):
         super().hideEvent(event)
 
     def _request_viewport(self, pos: QPoint, *, release: bool = False) -> None:
-        sx, sy = self._scale()
+        x, y, scale = self._transform()
         anchor = self._drag_start
         if anchor is not None and (pos != anchor[0] or self._drag_moved):
             self._drag_moved = True
             delta = pos - anchor[0]
-            target = anchor[1].translated(round(delta.x() / sx), round(delta.y() / sy))
+            target = anchor[1].translated(round(delta.x() / scale), round(delta.y() / scale))
         elif release:
             target = QRect(self._viewport)
-            target.moveCenter(QPoint(round((pos.x() - 6) / sx), round((pos.y() - 6) / sy)))
+            target.moveCenter(QPoint(round((pos.x() - x) / scale), round((pos.y() - y) / scale)))
         else:
             return
         if release:

@@ -2,9 +2,9 @@
 
 2026-12-25 · 基线 `d0127c4c` · [界面 demo](../ui-prototypes/2026-12-25-ultraview-refined-ui.html)
 
-**状态：可以开工，尚未实施。** 本计划只管 bug。图标重画、面板和格式条改版见[界面规格](../specs/2026-12-25-ultraview-refined-ui-spec.md)和[界面计划](2026-12-25-ultraview-refined-ui-plan.md)。
+**状态：任务 1–7、9 已实施，任务 8 已完成 Mac 部分，Windows 未验证。** 详见[验收记录](../verify/2026-12-25-ultraview-refined-ui.md)。 本计划只管 bug。图标重画、面板和格式条改版见[界面规格](../specs/2026-12-25-ultraview-refined-ui-spec.md)和[界面计划](2026-12-25-ultraview-refined-ui-plan.md)。
 
-下面的现象都在本机用脚本复现过，数字来自 offscreen 运行。Mac 真机和 Windows 上还没有验证。
+下表记录改动前的复现结果，数字来自本机 offscreen 运行。
 
 | 任务 | 现象 | 根因 | 主要文件 |
 |---|---|---|---|
@@ -72,10 +72,10 @@ Owner 用例：`test_ultraview_free_grid.py`、`test_ultraview_placement_history
 
 已写好一版 numpy 掩码算法并做过对比：60 组随机布局结果完全一致，平均 24.7 ms 降到 0.05 ms，旧算法最慢一次 73.9 ms。
 
-- [ ] 用占用掩码加积分图求可用位置，距离和并列时的取舍规则（距离、行、列）保持不变。函数签名和返回值不变。
-- [ ] 旧实现移到测试里作参照，随机布局对比 200 组，包括空面板、排满、边界、非整数锚点。
-- [ ] 加一条宽松的上限用例（40 张卡片，单次低于 10 ms），防止退回逐格遍历。
-- [ ] 确认 `ultraview_core` 仍不依赖 GUI。
+- [x] 原计划用占用掩码加积分图。因核心模块禁止依赖 NumPy，最终用逐行位掩码求可用位置，距离和并列时的取舍规则（距离、行、列）保持不变。函数签名和返回值不变。
+- [x] 旧实现移到测试里作参照，随机布局对比 200 组，包括空面板、排满、边界、非整数锚点。
+- [x] 加一条宽松的上限用例（40 张卡片，单次低于 10 ms），防止退回逐格遍历。
+- [x] 确认 `ultraview_core` 仍不依赖 GUI。
 
 Owner 用例：`tests/ui/test_ultraview_free_grid.py`、`tests/ui/test_ultraview_placement_history.py`、`tests/test_ultraview_grid_geometry.py`。
 
@@ -139,10 +139,10 @@ Owner 用例：`tests/ui_kit/test_icon_cache.py`、`tests/ui_kit/test_themed_ico
 
 ## 8. 真机验收与文档
 
-- [ ] 用脚本在 Mac 真机跑：输入文字后移动并单击；重开项目后从库里加 3 张；改动后立刻切走。逐帧记录卡片矩形和状态，和改前同批对比。不交人工清单。
+- [x] 用脚本在 Mac 真机跑：输入文字后移动并单击；重开项目后从库里加 3 张；改动后立刻切走。逐帧记录卡片矩形和状态，和改前同批对比。不交人工清单。
 - [ ] Windows 安装包在 100%、125%、150% 缩放各跑同一脚本，和界面计划 T10 一起做。没跑之前，结论写“Windows 未验证”。
-- [ ] 自动补图是用户能感知的新行为，用 `/update-hints` 同步提示和操作速查，并更新 `help/ultraview-guide.html`。
-- [ ] 边界护栏：`test_import_boundaries.py`、`test_no_lambda_signal_connections.py`、`test_broad_except_ratchet.py`、`test_python_color_literal_ratchet.py`、`test_main_window_state_ownership.py`。不跑全量。
+- [x] 自动补图是用户能感知的新行为，用 `/update-hints` 同步提示和操作速查，并更新 `help/ultraview-guide.html`。
+- [x] 边界护栏：`test_import_boundaries.py`、`test_no_lambda_signal_connections.py`、`test_broad_except_ratchet.py`、`test_python_color_literal_ratchet.py`、`test_main_window_state_ownership.py`。不跑全量。
 
 ## 9. 石墨主题下看得见文字
 

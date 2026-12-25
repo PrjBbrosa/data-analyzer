@@ -247,6 +247,7 @@ class LibraryRowWidget(QFrame):
         self._meta.set_full_text(row.source_summary or STATUS_LABELS_ZH.get(row.status, ""))
         self._add.setText("−" if row.on_board else "+")
         self._add.setToolTip("从 Board 移除" if row.on_board else "添加到 Board")
+        self._add.setAccessibleName(f"{self._add.toolTip()} {row.name or row.view_id}")
         self._add.setProperty("action", "remove" if row.on_board else "add")
         _repolish(self._add)
         _set_flag(self, "onBoard", row.on_board)
@@ -380,6 +381,9 @@ class _LibrarySectionHeader(QFrame):
 
     def _sync_arrow(self, expanded: bool) -> None:
         self._expanded = bool(expanded)
+        label = ("折叠" if expanded else "展开") + self._title.text()
+        self._toggle.setAccessibleName(label)
+        self._toggle.setToolTip(label)
         self._toggle.setIcon(
             themed_glyph(Icons.ultraview_chevron_down, ultraview_muted)
             if self._expanded
@@ -1024,6 +1028,9 @@ class UnplacedTray(QFrame):
         """Overlay host always shows the body; the old collapsible title is chrome."""
         self._overlay_mode = bool(overlay)
         self._title.setCheckable(not self._overlay_mode)
+        self._title.setFocusPolicy(Qt.NoFocus if self._overlay_mode else Qt.StrongFocus)
+        self._title.setAccessibleName("未放置" if self._overlay_mode else "展开或折叠未放置")
+        self._title.setToolTip("尚未放回画布的卡片" if self._overlay_mode else "展开或折叠未放置")
         self._title.setVisible(True)
         if self._overlay_mode:
             blocked = self._title.blockSignals(True)

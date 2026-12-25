@@ -213,15 +213,20 @@ class ToolFlyoutSurface(QFrame):
         )
         self._scroll.viewport().setAutoFillBackground(False)
         self._scroll.viewport().setAttribute(Qt.WA_TranslucentBackground, True)
+        self._install_content_root()
+        inner_root.addWidget(self._scroll)
+
+    def _install_content_root(self) -> None:
         self._content = QWidget(self._scroll)
         self._content.setObjectName("ultraViewToolFlyoutContent")
         self._content.setAttribute(Qt.WA_TranslucentBackground, True)
-        self._content.setAutoFillBackground(False)
         self._body = QVBoxLayout(self._content)
         self._body.setContentsMargins(*_DEFAULT_BODY_MARGINS)
         self._body.setSpacing(8)
         self._scroll.setWidget(self._content)
-        inner_root.addWidget(self._scroll)
+        # setWidget enables auto-fill. Reset it afterwards so Qt does not
+        # cull the rounded shell behind this transparent child.
+        self._content.setAutoFillBackground(False)
 
     def inner_layout(self) -> QVBoxLayout:
         return self._body
@@ -362,6 +367,8 @@ class PointerPopover(ToolFlyoutSurface):
         for mode, title, hint in self._ROWS:
             row = QToolButton(self._content)
             row.setObjectName("ultraViewPointerModeRow")
+            row.setAccessibleName(title)
+            row.setToolTip(hint)
             row.setProperty("pointerMode", mode)
             row.setProperty("selected", "false")
             row.setCheckable(True)
@@ -1700,14 +1707,7 @@ class FormatChoiceFlyout(ToolFlyoutSurface):
             # previous width/dash rows ghosted under the next palette body.
             if not sip.isdeleted(old):
                 sip.delete(old)
-        self._content = QWidget()
-        self._content.setObjectName("ultraViewToolFlyoutContent")
-        self._content.setAttribute(Qt.WA_TranslucentBackground, True)
-        self._content.setAutoFillBackground(False)
-        self._body = QVBoxLayout(self._content)
-        self._body.setContentsMargins(*_DEFAULT_BODY_MARGINS)
-        self._body.setSpacing(8)
-        self._scroll.setWidget(self._content)
+        self._install_content_root()
         self._apply_round_clip()
         self.update()
 

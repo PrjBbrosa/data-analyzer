@@ -27,6 +27,7 @@ from PyQt5.QtGui import (
     QWheelEvent,
 )
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QApplication,
     QFrame,
     QLabel,
@@ -45,9 +46,9 @@ from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 from mf4_analyzer.ui.command_registry import _unique_key_bindings
+from mf4_analyzer.ultraview_core.model import STATUS_MISSING
 from mf4_analyzer.ui.ultraview_state import (
     COMPARE_FILTER_ALL,
-    STATUS_MISSING,
     STATUS_ORPHANED,
     STATUS_STALE,
     ULTRAVIEW_PAGE_OBJECT_NAME,
@@ -280,7 +281,7 @@ from .chrome import (
     ToolRail,
     board_popover_height,
 )
-from .chrome_common import DisplayToggle
+from .chrome_common import ButtonFocusRing, DisplayToggle
 from .floating_layout import (
     BOARD_ISLAND_MAX_WIDTH,
     DEFAULT_MINIMAP_SIZE,
@@ -2902,6 +2903,13 @@ class UltraViewPage(QWidget):
         return bool(self.isVisible() and self._canvas_host.isVisible())
 
     def _on_app_focus_changed(self, _old, now) -> None:
+        if isinstance(now, QAbstractButton) and self.isAncestorOf(now) and now.focusPolicy() & Qt.TabFocus:
+            ring = now.findChild(ButtonFocusRing, options=Qt.FindDirectChildrenOnly)
+            if ring is None:
+                ring = ButtonFocusRing(now)
+            ring.setGeometry(now.rect())
+            ring.show()
+            ring.raise_()
         in_edit = is_text_input_widget(now)
         for shortcut in (
             self._esc,

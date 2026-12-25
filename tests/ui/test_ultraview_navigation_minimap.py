@@ -1,5 +1,5 @@
 """UltraView navigation changes the camera without mutating Board data."""
-from PyQt5.QtCore import QPoint, QRect, Qt
+from PyQt5.QtCore import QPoint, QRect, QRectF, Qt
 from PyQt5.QtGui import QColor
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication
@@ -75,26 +75,29 @@ def test_minimap_drag_preserves_grab_offset_and_click_centers(qtbot):
     m = h.page.free_grid_minimap()
     assert m.isVisible()
     before = m._viewport
-    sx, sy = m._scale()
-    start = QPoint(round(6 + (before.x() + before.width() * .25) * sx),
-                   round(6 + (before.y() + before.height() * .5) * sy))
+    frame = m._map_rect(QRectF(before))
+    scale = frame.width() / before.width()
+    start = QPoint(round(frame.x() + frame.width() * .25), round(frame.center().y()))
     end = start + QPoint(4, 3)
     QTest.mousePress(m, Qt.LeftButton, pos=start)
     _send_mouse_move(m, end)
-    assert abs(m._viewport.x() - before.x() - 4 / sx) <= 1
-    assert abs(m._viewport.y() - before.y() - 3 / sy) <= 1
+    assert abs(m._viewport.x() - before.x() - 4 / scale) <= 1
+    assert abs(m._viewport.y() - before.y() - 3 / scale) <= 1
     moved = QRect(m._viewport)
     QTest.mouseRelease(m, Qt.LeftButton, pos=end)
     assert m._viewport == moved
+    end = m._map_rect(QRectF(moved)).center().toPoint()
+    start = end - QPoint(4, 3)
     QTest.mousePress(m, Qt.LeftButton, pos=end)
     _send_mouse_move(m, start)
     _send_mouse_move(m, end)
     QTest.mouseRelease(m, Qt.LeftButton, pos=end)
     assert m._viewport == moved
-    click = start - QPoint(12, 8)
+    x, y, scale = m._transform()
+    click = end - QPoint(12, 8)
     QTest.mouseClick(m, Qt.LeftButton, pos=click)
-    assert abs(m._viewport.center().x() - (click.x() - 6) / sx) <= 2
-    assert abs(m._viewport.center().y() - (click.y() - 6) / sy) <= 2
+    assert abs(m._viewport.center().x() - (click.x() - x) / scale) <= 2
+    assert abs(m._viewport.center().y() - (click.y() - y) / scale) <= 2
 
 
 def test_author_only_minimap_hides_for_overview_then_restores(qtbot):
@@ -134,6 +137,23 @@ def test_minimap_uses_type_colors_and_signed_author_bounds(qtbot):
     data = rgba.constBits().asstring(rgba.sizeInBytes())
     for kind in kinds:
         assert data.count(bytes(QColor(titanium_color(kind)).getRgb())) > 8
-    for x in (20, 73):
+    assert len(m._marks) == len(kinds) + 2
+    for _, mark in m._marks[-2:]:
+        center = m._map_rect(mark).center()
         scale = image.devicePixelRatio()
-        assert image.pixelColor(round(x * scale), round(26 * scale)) == QColor(titanium_color("line_strong"))
+        assert image.pixelColor(round(center.x() * scale), round(center.y() * scale)) == QColor(titanium_color("line_strong"))
+
+
+def test_minimap_frames_visible_content_instead_of_unused_workspace(qtbot):
+    m = FreeGridMinimap()
+    qtbot.addWidget(m)
+    cards = [FreeGridPlacement(make_ref("time", "a"), GridRect(0, 0, 8, 6))]
+    metrics = screen_grid_metrics(cards)
+    m.set_projection(metrics, cards, QRect(0, 0, 80, 80), GridBounds(-96, -96, 216, 288))
+    card = m._marks[0][1]
+    m.set_projection(metrics, cards, card.toRect(), GridBounds(-96, -96, 216, 288))
+    mapped = m._map_rect(card)
+    assert mapped.width() >= m.width() - 21 or mapped.height() >= m.height() - 21
+    assert abs(mapped.center().x() - m.width() / 2) <= 1
+    assert abs(mapped.center().y() - m.height() / 2) <= 1
+    assert abs(mapped.width() / mapped.height() - card.width() / card.height()) < .01

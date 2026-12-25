@@ -1459,7 +1459,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.resize",
-        text="选中后拖边角改尺寸，便签可成正方形",
+        text="拖边角改尺寸，卡片对齐线仅提示",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=87,
@@ -1501,7 +1501,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.minimap",
-        text="缩略图仅自由网格滚动时出现",
+        text="右下可开关小地图，拖动视口框定位",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=83,
@@ -1606,7 +1606,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.tray",
-        text="左侧窄轨的未放置入口保留全部托盘动作",
+        text="未放置可放回、移除、定位或重新绑定",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=50,
@@ -1662,7 +1662,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.filter",
-        text="左侧漏斗筛选；不一致会提示",
+        text="点击左下横轴警告可打开筛选",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=82,

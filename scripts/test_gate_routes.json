@@ -680,6 +680,111 @@
       ]
     },
     {
+      "id": "ultraview_panels",
+      "label": "UltraView panels, boards and navigation",
+      "source_paths": [
+        "mf4_analyzer/ui/chart_stack/ultraview/tool_rail.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/canvas_host.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/chrome*.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/library_widgets.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/floating*.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/board_aux_widgets.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/page.py",
+        "mf4_analyzer/ui/drawers/ultraview/"
+      ],
+      "owner_tests": [
+        "tests/ui/test_ultraview_chrome.py",
+        "tests/ui/test_ultraview_floating_layout.py",
+        "tests/ui/test_ultraview_panel_status.py",
+        "tests/ui/test_ultraview_library_previews.py",
+        "tests/ui/test_ultraview_navigation_minimap.py",
+        "tests/ui/test_ultraview_page_wiring.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_ultraview_structure.py",
+        "tests/ui/test_no_lambda_signal_connections.py",
+        "tests/ui/test_import_boundaries.py"
+      ]
+    },
+    {
+      "id": "ultraview_author",
+      "label": "UltraView authoring, editing and selection",
+      "source_paths": [
+        "mf4_analyzer/ui/chart_stack/ultraview/author*.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/board_pointer.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/pointer_router.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/free_grid_author_controller.py",
+        "mf4_analyzer/ui/ultraview_edits.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_ultraview_author_chrome.py",
+        "tests/ui/test_ultraview_selection_toolbar_contract.py",
+        "tests/ui/test_ultraview_width_slider.py",
+        "tests/ui/test_ultraview_author_multiselect.py",
+        "tests/ui/test_ultraview_author_style.py",
+        "tests/ui/test_ultraview_author_export.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_ultraview_structure.py",
+        "tests/ui/test_no_lambda_signal_connections.py",
+        "tests/ui/test_import_boundaries.py"
+      ]
+    },
+    {
+      "id": "ultraview_cards",
+      "label": "UltraView cards, gestures and composition",
+      "source_paths": [
+        "mf4_analyzer/ui/chart_stack/ultraview/card*.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/free_grid*.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/compositor.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/viewport*.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/canvas_dots.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/ghost_overlay.py",
+        "scripts/probe_ultraview_refined_ui.py",
+        "tools/verify_ultraview_visuals.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_ultraview_card_actions.py",
+        "tests/ui/test_ultraview_card_fit.py",
+        "tests/ui/test_ultraview_card_guides.py",
+        "tests/ui/test_ultraview_gesture_preview.py",
+        "tests/ui/test_ultraview_feedback_pipeline.py",
+        "tests/ui/test_ultraview_export.py",
+        "tests/ui/test_ultraview_probes.py",
+        "tests/test_verify_ultraview_visuals.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_ultraview_structure.py",
+        "tests/ui/test_no_lambda_signal_connections.py",
+        "tests/ui/test_import_boundaries.py"
+      ]
+    },
+    {
+      "id": "ultraview_workspace",
+      "label": "UltraView preview projection, source navigation and history",
+      "source_paths": [
+        "mf4_analyzer/ui/main_window/ultraview_workspace_controller.py",
+        "mf4_analyzer/ui/main_window/ultraview_coordinator.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/feedback.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/board_toast.py",
+        "mf4_analyzer/ui/chart_stack/ultraview/preview_store.py",
+        "scripts/probe_ultraview_view_link.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_ultraview_board_toast.py",
+        "tests/ui/test_ultraview_board_history.py",
+        "tests/ui/test_ultraview_split_restore.py",
+        "tests/ui/test_ultraview_sync_queue.py",
+        "tests/ui/test_ultraview_preview_store.py",
+        "tests/ui/test_ultraview_page_projection.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_ultraview_structure.py",
+        "tests/ui/test_no_lambda_signal_connections.py",
+        "tests/ui/test_import_boundaries.py"
+      ]
+    },
+    {
       "id": "ultraview_capture",
       "label": "UltraView capture and preview identity",
       "source_paths": [

@@ -435,6 +435,39 @@ def test_sticky_swatches_remain_square_after_popup_polish(qtbot, qapp):
         assert button.width() == 28
 
 
+def _assert_hosted_flyout_surface(page, flyout, before):
+    # A grab of the flyout alone can still paint its shell even while the
+    # parent skips that paint because a scroll child claims to be opaque.
+    assert flyout.isVisible()
+    after = page.grab().toImage()
+    origin = flyout.mapTo(page, QPoint())
+    dpr = after.devicePixelRatio()
+    surface = QColor(ULTRAVIEW_TITANIUM["surface_solid"])
+    for x in (5, flyout.width() - 6):
+        for y in (20, flyout.height() // 2, flyout.height() - 21):
+            px, py = round((origin.x() + x) * dpr), round((origin.y() + y) * dpr)
+            assert after.pixelColor(px, py).name() == surface.name()
+    for x in (0, flyout.width() - 1):
+        for y in (0, flyout.height() - 1):
+            px, py = round((origin.x() + x) * dpr), round((origin.y() + y) * dpr)
+            assert after.pixelColor(px, py) == before.pixelColor(px, py)
+
+
+def test_first_draw_flyout_paints_solid_surface_over_canvas(qtbot, qapp):
+    page = _prepare_page(qtbot, qapp, (1200, 739))
+    before = page.grab().toImage()
+    QTest.mouseClick(page.tool_rail().tool_button(AUTHOR_TOOL_DRAW), Qt.LeftButton)
+    QApplication.processEvents()
+    _assert_hosted_flyout_surface(page, page.draw_popover(), before)
+
+
+def test_replaced_picker_content_keeps_rounded_surface(qtbot, qapp):
+    page = _prepare_text_selection(qtbot, qapp, (1200, 739)).page
+    before = page.grab().toImage()
+    _open_format_key(page, "text_palette")
+    _assert_hosted_flyout_surface(page, page.format_picker(), before)
+
+
 def test_draw_color_swatches_remain_square_after_popup_polish(qtbot, qapp):
     page = _prepare_page(qtbot, qapp)
     draw = page.tool_rail().tool_button(AUTHOR_TOOL_DRAW)
@@ -715,6 +748,9 @@ def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qtbot):
     mouse = popover.row_button(POINTER_MODE_MOUSE)
     laser = popover.row_button(POINTER_MODE_LASER)
     assert mouse is not None and laser is not None
+    for row, title in ((mouse, "鼠标"), (laser, "激光笔")):
+        assert row.accessibleName() == title
+        assert row.findChild(QLabel, "ultraViewPointerModeHint").text() in row.toolTip()
     assert mouse.height() == 32
     assert laser.height() == 32
     assert mouse.property("selected") == "true"
