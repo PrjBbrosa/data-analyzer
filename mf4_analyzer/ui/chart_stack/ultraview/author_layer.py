@@ -68,7 +68,7 @@ class AuthorLayerModel:
     selection_boxes: tuple[BoardBox, ...] = ()
     # Live drag only. ``(object id, geometry)`` where geometry is
     # ``("box", (x, y, w, h))``, ``("points", ((x, y), ...))``, or
-    # ``("connector", (sx, sy), (ex, ey))``. The persisted objects stay put.
+    # ``("connector", (sx, sy), (ex, ey))`` or ``("width", px)``. No Board edits.
     geometry_overrides: tuple[tuple[str, tuple], ...] = ()
     # Selected text boxes, in Board units. Corner handles are drawn from these.
     text_handle_boxes: tuple[BoardBox, ...] = ()
@@ -205,6 +205,17 @@ class AuthorPaintLayer(QWidget):
         )
         self._model = _replace_model(model, geometry_overrides=cleaned)
         self.update()
+
+    def set_width_preview(self, object_ids: Iterable[str], width: int | None) -> None:
+        """Only override the paint copy. Leave unrelated drag previews alone."""
+        other = tuple(
+            (key, geometry) for key, geometry in self._model.geometry_overrides
+            if not geometry or geometry[0] != "width"
+        )
+        preview = () if width is None else tuple(
+            (key, ("width", width)) for key in object_ids
+        )
+        self.set_geometry_overrides(other + preview)
 
     def set_guides(
         self,
@@ -502,6 +513,15 @@ def _apply_geometry_override(item, geometry):
     if not isinstance(geometry, tuple) or not geometry:
         return item
     kind = geometry[0]
+    if kind == "width" and len(geometry) == 2 and type(geometry[1]) is int:
+        from mf4_analyzer.ui.ultraview_state import ConnectorObject, ShapeObject, StrokeObject
+
+        width = geometry[1]
+        if isinstance(item, (ConnectorObject, ShapeObject)) and 1 <= width <= 32:
+            return replace(item, stroke_width=width)
+        if isinstance(item, StrokeObject) and 1 <= width <= 64:
+            return replace(item, width_px_100=width)
+        return item
     if kind == "box" and getattr(item, "box", None) is not None:
         raw = _finite_tuple(geometry[1] if len(geometry) > 1 else (), 4)
         if raw is None:

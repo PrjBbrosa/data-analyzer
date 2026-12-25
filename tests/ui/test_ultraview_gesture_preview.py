@@ -172,7 +172,10 @@ def _is_legal_stroke(color: QColor) -> bool:
 
 
 def _is_illegal_stroke(color: QColor) -> bool:
-    return color.alpha() > 40 and color.red() > 180 and color.green() < 100
+    expected = illegal_pen()
+    return color.alpha() > 40 and all(
+        abs(a - b) <= 3 for a, b in zip(color.getRgb()[:3], expected.getRgb()[:3])
+    )
 
 
 def _border_strip(box: QRect, *, depth: int = 4) -> QRect:
@@ -623,7 +626,7 @@ def test_illegal_overlay_roles_do_not_use_global_legal_for_neighbors(qtbot):
     )
     rendered = _overlay_image(overlay)
     assert _count_matching(rendered, _border_strip(QRect(*neighbor)), _is_illegal_stroke) >= 4
-    assert illegal_pen().red() > 200
+    assert illegal_pen().red() > illegal_pen().green() + 80
 
 
 def test_drag_ghost_steps_with_the_pointer_while_the_outline_snaps(qtbot):

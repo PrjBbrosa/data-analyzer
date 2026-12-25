@@ -4,7 +4,7 @@ from __future__ import annotations
 from PyQt5.QtCore import QEvent, QPoint, Qt
 from PyQt5.QtGui import QInputMethodEvent, QMouseEvent
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QFrame, QLineEdit, QMenu, QToolButton
+from PyQt5.QtWidgets import QApplication, QFrame, QLineEdit, QMenu, QSlider, QToolButton
 
 from mf4_analyzer.ui.chart_stack.ultraview.author_chrome import ToolFlyoutSurface
 from mf4_analyzer.ui.chart_stack.ultraview.author_edits import (
@@ -660,13 +660,16 @@ def test_style_toolbar_route_heads_color_width_dash_label_lock(qtbot):
     _pick("red")
     QTest.mouseClick(toolbar.button("width"), Qt.LeftButton)
     QApplication.processEvents()
-    _pick(4)
+    slider = harness.page.format_picker().findChild(QSlider)
+    assert slider is not None and slider.isVisible()
+    slider.setValue(7)
+    QApplication.processEvents()
     QTest.mouseClick(toolbar.button("dash"), Qt.LeftButton)
     QApplication.processEvents()
     _pick("dashed")
     item = _connector_item(harness.board)
     assert item.route in {"straight", "elbow"}
-    assert item.stroke_width in {1, 2, 4, 8}
+    assert item.stroke_width == 7
     assert item.line_style in {"solid", "dashed"}
     QTest.mouseClick(toolbar.button("lock"), Qt.LeftButton)
     QApplication.processEvents()

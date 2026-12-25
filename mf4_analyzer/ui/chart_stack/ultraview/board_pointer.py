@@ -1073,6 +1073,13 @@ class PointerRouter:
             return True
         return False
 
+    @staticmethod
+    def _shape_editor_style(item: ShapeObject) -> TextObject:
+        return TextObject(
+            item.object_id, "text", box=item.box, fill_palette=item.fill_palette,
+            **item.text_style.to_dict(),
+        )
+
     def _begin_shape_label_edit(self, item: ShapeObject, *, replace: bool) -> None:
         if bool(getattr(item, "locked", False)):
             self._emit_feedback(text_for_key(AUTHOR_LOCKED))
@@ -1081,6 +1088,7 @@ class PointerRouter:
         self._text_limit_notified = False
         self._editor_kind = "shape"
         self._free_grid.author_text_editor().begin_edit(
+            style=self._shape_editor_style(item),
             theme=self._free_grid.author_controller().projected_theme(),
             object_id=item.object_id,
             box=item.box,
@@ -1108,6 +1116,15 @@ class PointerRouter:
         changes = next_style_changes(items[0], key, value)
         if not changes:
             return
+        if "text_style" in changes or "fill_palette" in changes:
+            editor = self._free_grid.author_text_editor()
+            if editor.is_editing() and editor.object_id() == items[0].object_id:
+                styled = replace(
+                    items[0],
+                    text_style=changes.get("text_style", items[0].text_style),
+                    fill_palette=changes.get("fill_palette", items[0].fill_palette),
+                )
+                editor.apply_live_style(self._shape_editor_style(styled))
         remembered = {
             field: getattr(items[0], field)
             for field in (

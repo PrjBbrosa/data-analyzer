@@ -11,17 +11,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from PyQt5.QtCore import QPoint, QRect, QSize, Qt
-from PyQt5.QtWidgets import QWidget
+from PyQt5.QtWidgets import QInputDialog, QMessageBox, QWidget
 
+from .author_edits import normalize_text_link
 from .author_selection import picker_presentation_role, swatch_role_for
 from .author_style import STICKY_PALETTE_TOKENS
 from .author_tools import (
     CLOSED_SHAPE_TYPES,
-    CONNECTOR_STROKE_PALETTES,
     SHAPE_CORNERS,
     SHAPE_FILL_PALETTES,
     SHAPE_STROKE_PALETTES,
-    SHAPE_STROKE_WIDTHS,
     TOOL_CONNECTOR,
     TOOL_DRAW,
     TOOL_SELECT,
@@ -84,6 +83,8 @@ class ActiveTransientFacts:
 FORMAT_PICKER_KEYS = frozenset(
     {
         "palette",
+        "card_size",
+        "link",
         "shape",
         "font_size",
         "font_role",
@@ -132,6 +133,7 @@ class AuthorUiController:
         selection_bounds: Callable[[], QRect | None],
         author_item: Callable[[str], Any],
         apply_format: Callable[[str, object], None],
+        preview_width: Callable[[tuple[str, ...], int | None], None],
         text_field_has_focus: Callable[[], bool],
         creation_allowed: Callable[[], bool],
     ) -> None:
@@ -156,6 +158,8 @@ class AuthorUiController:
         self._selection_bounds = selection_bounds
         self._author_item = author_item
         self._apply_format = apply_format
+        self._preview_width = preview_width
+        self._width_targets: tuple[str, ...] = ()
         self._text_field_has_focus = text_field_has_focus
         self._creation_allowed = creation_allowed
         self._format_picker_key = ""
@@ -182,6 +186,7 @@ class AuthorUiController:
             (self._draw_popover.layoutChanged, self.relayout_draw_popover),
             (self._selection_toolbar.format_requested, self._apply_format),
             (self._format_picker.choice_selected, self.on_format_choice_selected),
+            (self._format_picker.width_preview, self._preview_current_width),
             (self._selection_toolbar.schema_will_rebuild, self.close_format_picker),
         )
         for signal, slot in pairs:
@@ -231,6 +236,7 @@ class AuthorUiController:
 
     def handle_overlay_closed(self, panel_id: str) -> bool:
         if panel_id == OVERLAY_AUTHOR_FORMAT:
+            self._clear_width_preview()
             self._format_picker_key = ""
             self._sync_minimap_placement()
             return True
@@ -482,6 +488,8 @@ class AuthorUiController:
         if facts.kind == "format":
             key = facts.format_key
             button = self._selection_toolbar.button(key) if key else None
+            if key in self._selection_toolbar.overflow_keys():
+                button = self._selection_toolbar.more_button()
             if button is None:
                 return
             size = widget.content_size() if callable(getattr(widget, "content_size", None)) else widget.size()
@@ -600,7 +608,20 @@ class AuthorUiController:
             return
         self.show_tool_flyout(tool)
 
+    def _preview_current_width(self, value: int | None) -> None:
+        if self._width_targets:
+            if self._selection_capabilities().author_ids != self._width_targets:
+                self.close_format_picker()
+                return
+            self._preview_width(self._width_targets, value)
+
+    def _clear_width_preview(self) -> None:
+        if self._width_targets:
+            targets, self._width_targets = self._width_targets, ()
+            self._preview_width(targets, None)
+
     def close_format_picker(self) -> None:
+        self._clear_width_preview()
         if self._canvas_host.active_overlay() == OVERLAY_AUTHOR_FORMAT:
             self._canvas_host.close_overlay(OVERLAY_AUTHOR_FORMAT, restore_focus=False)
         elif self._format_picker.isVisible():
@@ -629,31 +650,59 @@ class AuthorUiController:
         x = min(max(safe.left(), x), max(safe.left(), safe.right() - width))
         y = min(max(safe.top(), y), max(safe.top(), safe.bottom() - height))
         rect = QRect(x, y, width, height)
-        # Keep a short format list usable without covering the object currently
-        # being edited whenever there is room beside it.  This is especially
-        # important for Shapes, whose outline otherwise looks like a clipping
-        # or z-order fault under the dropdown.
         bounds = self._selection_bounds()
-        if bounds is not None and rect.intersects(bounds):
-            candidates = (
-                QRect(bounds.right() + 7, rect.y(), width, height),
-                QRect(bounds.left() - width - 7, rect.y(), width, height),
-            )
-            for candidate in candidates:
-                if safe.contains(candidate) and not candidate.intersects(bounds):
-                    return candidate
-        return rect
+        if bounds is None or not rect.intersects(bounds):
+            return rect
+        # Try the other side of the trigger and then the sides of the
+        # selection. Keep full height if possible, otherwise scroll the list.
+        bar = self._selection_toolbar.geometry()
+        candidates = (
+            QRect(x, above - height, width, height),
+            QRect(x, below, width, height),
+            QRect(bounds.right() + 7, y, width, height),
+            QRect(bounds.left() - width - 6, y, width, height),
+            QRect(x, bounds.y() - height - 6, width, height),
+            QRect(x, bounds.bottom() + 7, width, height),
+            QRect(x, safe.top(), width, height),
+            QRect(x, safe.bottom() + 1 - height, width, height),
+        )
+        for candidate in candidates:
+            if (safe.contains(candidate) and not candidate.intersects(bounds)
+                    and not candidate.intersects(bar)):
+                return candidate
+        # Between the bottom islands the full canvas height is available.
+        bottom = self._canvas_host.height() - SAFE_MARGIN
+        lower = QRect(x, bounds.bottom() + 7, width, height)
+        if (lower.bottom() < bottom and lower.top() >= safe.top()
+                and not lower.intersects(bar) and not any(
+                    island.isVisible() and lower.intersects(island.geometry())
+                    for island in (self._status_island, self._navigation_island)
+                )):
+            return lower
+        # The object can fill the viewport. In that case prefer the least
+        # obscured accessible area beside the toolbar.
+        usable = [c for c in candidates if safe.contains(c) and not c.intersects(bar)]
+
+        def overlap(candidate):
+            covered = candidate.intersected(bounds)
+            return covered.width() * covered.height()
+
+        return min([rect, *usable], key=overlap)
 
     def on_format_choice_selected(self, value: object) -> None:
         key = self._format_picker_key
         if not key:
             return
+        valid = key != "width" or self._selection_capabilities().author_ids == self._width_targets
         self.close_format_picker()
-        self._apply_format(key, value)
+        if valid:
+            self._apply_format(key, value)
 
     def popup_format_picker(self, key: str) -> None:
         caps = self._selection_capabilities()
         button = self._selection_toolbar.button(key)
+        if button is None and key in self._selection_toolbar.overflow_keys():
+            button = self._selection_toolbar.more_button()
         if button is None:
             return
         picker = self._format_picker
@@ -675,40 +724,53 @@ class AuthorUiController:
         ids = caps.author_ids
         item = self._author_item(ids[0]) if len(ids) == 1 else None
         presentation = picker_presentation_role(key)
-        role = swatch_role_for(caps.kind, key)
-        if caps.kind == "sticky" and key == "palette":
+        control = next((c for c in caps.controls if c.key == key), None)
+        current = control.value if control is not None else None
+        role = (control.swatch_role if control is not None else "") or swatch_role_for(caps.kind, key)
+        if key == "link":
+            self._format_picker_key = ""
+            old = getattr(item, "link", None) or ""
+            link, ok = QInputDialog.getText(
+                self._canvas_host, "文字链接", "输入 http 或 https 地址，留空移除链接", text=old
+            )
+            link = link.strip()
+            if not ok or link == old or item is None:
+                return
+            if self._selection_capabilities().selection != caps.selection or self._author_item(ids[0]) is not item:
+                return
+            _, warning = normalize_text_link(link)
+            if warning or len(link) > 2_048:
+                QMessageBox.warning(self._canvas_host, "文字链接", "请输入不超过 2048 个字符的 http 或 https 地址。")
+                return
+            self._apply_format(key, link)
+            return
+        if key == "card_size":
+            from .card_widgets import CARD_SIZE_PRESETS
+
+            picker.present_labels(CARD_SIZE_PRESETS, current=None, presentation="card_size")
+        elif key in {"palette", "fill", "fill_palette", "color", "stroke", "text_palette"}:
+            if key == "palette":
+                colors = STICKY_PALETTE_TOKENS
+            elif key in {"fill", "fill_palette"}:
+                colors = SHAPE_FILL_PALETTES
+            else:
+                colors = SHAPE_STROKE_PALETTES
+            if current is not None and current not in colors:
+                colors = (*colors, current)
             picker.present_palette(
-                STICKY_PALETTE_TOKENS,
-                current=getattr(item, "palette", None),
-                swatch_role=role or "sticky",
+                colors, current=object() if control and control.mixed else current,
+                swatch_role=role,
             )
         elif caps.kind == "sticky" and key == "font_size":
             picker.present_labels(
                 tuple((size, str(size)) for size in ("auto", 12, 14, 18, 24)),
-                current=getattr(item, "font_size", None),
-                presentation=presentation,
+                current=current, presentation=presentation,
             )
         elif caps.kind == "shape" and key == "shape":
-            picker.present_shapes(CLOSED_SHAPE_TYPES, current=getattr(item, "shape", None))
-        elif caps.kind == "shape" and key == "fill":
-            picker.present_palette(
-                SHAPE_FILL_PALETTES,
-                current=getattr(item, "fill_palette", None),
-                swatch_role=role or "fill",
-            )
-        elif key in {"stroke", "color"}:
-            picker.present_palette(
-                SHAPE_STROKE_PALETTES if caps.kind != "stroke" else CONNECTOR_STROKE_PALETTES,
-                current=getattr(item, "stroke_palette", None) or getattr(item, "palette", None),
-                swatch_role=role or ("ink" if caps.kind == "stroke" else "stroke"),
-            )
+            picker.present_shapes(CLOSED_SHAPE_TYPES, current=current)
         elif key == "width":
-            widths = SHAPE_STROKE_WIDTHS if caps.kind != "stroke" else (2, 4, 8, 16)
-            picker.present_labels(
-                tuple((width, f"{width} px") for width in widths),
-                current=getattr(item, "stroke_width", None) or getattr(item, "width_px_100", None),
-                presentation=presentation,
-            )
+            self._width_targets = ids
+            picker.present_width(current, 64 if caps.kind == "stroke" else 32)
         elif key == "dash":
             picker.present_labels(
                 (("solid", "实线"), ("dashed", "虚线")),
@@ -739,16 +801,16 @@ class AuthorUiController:
                 current=getattr(item, "font_role", None),
                 presentation=presentation,
             )
-        elif key == "font_size" and caps.kind == "text":
+        elif key == "font_size" and caps.kind in {"text", "shape"}:
             picker.present_labels(
                 tuple((size, str(size)) for size in (8, 10, 12, 14, 18, 24, 32, 48, 72)),
-                current=getattr(item, "font_size", None),
+                current=current,
                 presentation=presentation,
             )
         elif key == "align":
             picker.present_labels(
                 (("left", "左"), ("center", "中"), ("right", "右")),
-                current=getattr(item, "align", None),
+                current=current,
                 presentation=presentation,
             )
         elif key == "list_style":
@@ -756,18 +818,6 @@ class AuthorUiController:
                 (("none", "无"), ("bullet", "项目符号"), ("number", "编号")),
                 current=getattr(item, "list_style", None),
                 presentation=presentation,
-            )
-        elif key == "text_palette":
-            picker.present_palette(
-                ("ink", "blue", "red", "green"),
-                current=getattr(item, "text_palette", None),
-                swatch_role=role or "text",
-            )
-        elif key == "fill_palette":
-            picker.present_palette(
-                (None, "yellow", "blue", "green"),
-                current=getattr(item, "fill_palette", None),
-                swatch_role=role or "fill",
             )
         elif key == "corner":
             picker.present_labels(

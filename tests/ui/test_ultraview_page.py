@@ -998,8 +998,8 @@ def test_card_visual_properties_and_accessible_name(qtbot):
     assert "可同步" in card.accessibleName()
     sync_btn = card.findChild(QToolButton, "ultraViewCardSyncButton")
     assert sync_btn is not None
-    assert sync_btn.isVisible()
-    assert sync_btn.text() == "更新"
+    assert sync_btn.isHidden()
+    assert harness.page.selection_toolbar().button("sync").isVisible()
 
     harness.page.compare_rail()._buttons["frequency"].click()
     card = harness.page.card_widget("time", "time-1")
@@ -1017,6 +1017,8 @@ def test_card_visual_properties_and_accessible_name(qtbot):
     sync_btn = card.findChild(QToolButton, "ultraViewCardSyncButton")
     assert sync_btn is not None
     assert not sync_btn.isVisible()
+    assert not harness.page.selection_toolbar().button("sync").isEnabled()
+    assert not harness.page.selection_toolbar().button("open").isEnabled()
 
     harness.page.arm_replacement("time", "time-1")
     card = harness.page.card_widget("time", "time-1")
@@ -2836,11 +2838,13 @@ def test_free_grid_escape_clears_selection(qtbot):
     assert _selection_view_ids(free) == {"esc-sel"}
     assert harness.page.selected_ref() == ("time", "esc-sel")
     assert island.isHidden()
-    assert card.action_bar().isVisible()
+    assert card.action_bar().isHidden()
+    assert harness.page.selection_toolbar().isVisible()
     assert harness.page.handle_escape() is True
     assert _selection_view_ids(free) == set()
     assert harness.page.selected_ref() is None
     assert island.isHidden()
+    assert not harness.page.selection_toolbar().isVisible()
     assert card.action_bar().isVisible()
     assert free.ghost_overlay()._handles_rect is None
     assert harness.page.handle_escape() is False
@@ -2858,11 +2862,13 @@ def test_template_escape_hides_card_context_island(qtbot):
     island = harness.page.card_context_island()
     assert harness.page.selected_ref() == ("time", "time-1")
     assert island.isHidden()
-    assert card.action_bar().isVisible()
+    assert card.action_bar().isHidden()
+    assert harness.page.selection_toolbar().isVisible()
     assert card.model().selected
     assert harness.page.handle_escape() is True
     assert harness.page.selected_ref() is None
     assert island.isHidden()
+    assert not harness.page.selection_toolbar().isVisible()
     assert card.action_bar().isVisible()
     assert not card.model().selected
     assert harness.page.handle_escape() is False
@@ -2884,11 +2890,13 @@ def test_free_grid_empty_click_hides_card_context_island(qtbot):
     _select_card(card)
     island = harness.page.card_context_island()
     assert island.isHidden()
-    assert card.action_bar().isVisible()
+    assert card.action_bar().isHidden()
+    assert harness.page.selection_toolbar().isVisible()
     QTest.mouseClick(free, Qt.LeftButton, Qt.NoModifier, QPoint(4, 4))
     assert harness.page.selected_ref() is None
     assert _selection_view_ids(free) == set()
     assert island.isHidden()
+    assert not harness.page.selection_toolbar().isVisible()
     assert card.action_bar().isVisible()
 
 
@@ -2967,11 +2975,13 @@ def test_template_gutter_click_hides_card_context_island(qtbot):
     _select_card(card)
     island = harness.page.card_context_island()
     assert island.isHidden()
-    assert card.action_bar().isVisible()
+    assert card.action_bar().isHidden()
+    assert harness.page.selection_toolbar().isVisible()
     grid = harness.page.board_grid()
     QTest.mouseClick(grid, Qt.LeftButton, Qt.NoModifier, _gutter_point(grid))
     assert harness.page.selected_ref() is None
     assert island.isHidden()
+    assert not harness.page.selection_toolbar().isVisible()
     assert card.action_bar().isVisible()
 
 
@@ -2983,12 +2993,14 @@ def test_board_host_padding_click_hides_card_context_island(qtbot):
     _select_card(card)
     island = harness.page.card_context_island()
     assert island.isHidden()
-    assert card.action_bar().isVisible()
+    assert card.action_bar().isHidden()
+    assert harness.page.selection_toolbar().isVisible()
     QTest.mouseClick(
         harness.page._board_host, Qt.LeftButton, Qt.NoModifier, QPoint(2, 2)
     )
     assert harness.page.selected_ref() is None
     assert island.isHidden()
+    assert not harness.page.selection_toolbar().isVisible()
     assert card.action_bar().isVisible()
 
 

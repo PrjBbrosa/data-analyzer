@@ -1,4 +1,4 @@
-"""Selection toolbar contract: author-only, bounds, icon-first, flyouts."""
+"""Selection toolbar contract: cards and authors, bounds, icon-first, flyouts."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -66,18 +66,38 @@ def _refresh(page) -> None:
     QApplication.processEvents()
 
 
-def test_card_selection_does_not_show_author_property_toolbar(qtbot):
+def test_selected_card_swaps_pinned_actions_for_toolbar(qtbot):
     harness = _Harness(qtbot)
     _free, (card,) = _prepare_free_grid(harness, qtbot, "card-0")
     ref = make_ref("time", "card-0")
     harness.page.set_preview(ref, FakePreview(ref=ref, image=_image(), axis_kind="time"))
+    card.apply_model(replace(card.model(), show_card_actions=True))
+    assert card.action_bar().isVisible()
     _select_card(card)
-    _refresh(harness.page)
+    QApplication.processEvents()
     toolbar = harness.page.selection_toolbar()
-    assert not toolbar.isVisible()
+    assert toolbar.isVisible()
+    assert not card.action_bar().isVisible()
     caps = harness.page._selection_capabilities()
     assert caps.kind == "card"
-    assert caps.controls == ()
+    assert [control.key for control in caps.controls] == [
+        "sync", "open", "focus", "fit", "card_size", "lock"
+    ]
+    for key in ("sync", "open", "fit"):
+        toolbar.button(key).click()
+    assert harness.synced == [("time", "card-0")]
+    assert harness.opened == [("time", "card-0")]
+    toolbar.more_button().click()
+    menu = QApplication.activePopupWidget()
+    assert isinstance(menu, QMenu)
+    labels = [action.text() for action in menu.actions()]
+    assert not any("层" in label for label in labels)
+    assert labels[-1] == "删除"
+    assert not menu.actions()[-1].icon().isNull()
+    copy = next(action for action in menu.actions() if "复制" in action.text())
+    menu.close()
+    copy.trigger()
+    assert harness.copied_cards == [("time", "card-0")]
 
 
 def test_card_hover_reveals_existing_action_bar_and_leave_hides_it(qtbot):
@@ -236,7 +256,7 @@ def test_mixed_card_kinds_spine_is_card():
         axis_kinds={time_ref: "time", fft_ref: "fft"},
     )
     assert caps.kind == "card"
-    assert caps.controls == ()
+    assert [control.key for control in caps.controls] == ["lock"]
     assert caps.can_duplicate is False
 
 
@@ -279,7 +299,9 @@ def test_more_menu_contains_delete_and_resident_controls_do_not(qtbot):
     menu = QApplication.activePopupWidget()
     assert isinstance(menu, QMenu)
     labels = [action.text() for action in menu.actions()]
-    assert "删除" in labels
+    assert "复制" in labels
+    assert labels[-1] == "删除"
+    assert not menu.actions()[-1].icon().isNull()
     menu.close()
 
 
@@ -571,3 +593,73 @@ def test_minimap_folds_during_author_geometry_gesture(qtbot):
     harness.page._refresh_minimap()
     QApplication.processEvents()
     assert free.interaction_facts()["author_geometry_active"] is False
+
+
+def test_card_size_picker_from_overflow_uses_the_six_existing_presets(qtbot):
+    harness = _Harness(qtbot)
+    page = harness.page
+    _, (card,) = _prepare_free_grid(harness, qtbot, "size")
+    _select_card(card)
+    toolbar = page.selection_toolbar()
+    toolbar.set_available_width(140)
+    toolbar.set_compact(True)
+    assert "card_size" in toolbar.overflow_keys()
+    toolbar.more_button().click()
+    menu = QApplication.activePopupWidget()
+    assert isinstance(menu, QMenu)
+    size = next(action for action in menu.actions() if action.data() == "card_size")
+    QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(size).center())
+    QApplication.processEvents()
+    picker = page.format_picker()
+    assert picker.isVisible()
+    buttons = {
+        button.property("choiceValue"): button
+        for button in picker.findChildren(QToolButton)
+        if button.isVisible() and button.property("choiceValue") is not None
+    }
+    assert set(buttons) == {"small", "standard", "wide", "tall", "large", "banner"}
+    with qtbot.waitSignal(page.free_grid_preset_requested) as result:
+        buttons["wide"].click()
+    assert result.args == ["time", "size", "wide"]
+
+
+def test_mixed_lock_and_undo_preserve_original_individual_states(qtbot):
+    from mf4_analyzer.ui.main_window.ultraview_coordinator import UltraViewCoordinator
+    from mf4_analyzer.ui.ultraview_edits import plan_selection_lock
+
+    harness = _Harness(qtbot)
+    host = QWidget()
+    qtbot.addWidget(host)
+    coordinator = UltraViewCoordinator(host, parent=host)
+    harness.board = coordinator.board
+    page = harness.page
+    page.author_batch_requested.connect(coordinator._on_author_batch)
+    free, _ = _prepare_free_grid(harness, qtbot, "first", "second")
+    first, second = (make_ref("time", name) for name in ("first", "second"))
+    board = coordinator.board
+    board.locked_refs.add(first)
+    board.author_objects = [
+        StickyObject("note", "sticky", box=BoardBox(2, 2, 3, 2), text="note")
+    ]
+    page.set_board(board)
+    page.interaction().set_selection((CardKey(first), CardKey(second), AuthorKey("note")))
+    free.sync_selection_projection()
+    _refresh(page)
+    assert page._selection_capabilities().lock_state is None
+    assert page.selection_toolbar().isVisible()
+    page.selection_toolbar().button("lock").click()
+    assert board.locked_refs == {first, second}
+    assert board.author_objects[0].locked
+    assert len(coordinator._grid_history(board).undo) == 1
+    coordinator._on_free_grid_undo()
+    assert board.locked_refs == {first}
+    assert not board.author_objects[0].locked
+    coordinator._on_free_grid_redo()
+    assert board.locked_refs == {first, second}
+    assert board.author_objects[0].locked
+    rejected = plan_selection_lock(board, (second,), ("note", "gone"), False)
+    assert rejected.rejected and rejected.as_entry() is None
+    _refresh(page)
+    page.selection_toolbar().button("lock").click()
+    assert not board.locked_refs
+    assert not board.author_objects[0].locked

@@ -7,7 +7,7 @@ import pytest
 from PyQt5.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QImage, QInputMethodEvent, QMouseEvent, QPainter, QPainterPath, QPen
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QFrame, QLineEdit, QMenu, QToolButton
+from PyQt5.QtWidgets import QApplication, QFrame, QLineEdit, QMenu, QSlider, QToolButton
 
 from mf4_analyzer.ui.chart_stack.ultraview.author_chrome import ToolFlyoutSurface
 from mf4_analyzer.ui.chart_stack.ultraview.author_edits import (
@@ -499,7 +499,10 @@ def test_style_toolbar_fill_stroke_width_dash_corner_and_type_switch(qtbot):
     _pick("red")
     QTest.mouseClick(toolbar.button("width"), Qt.LeftButton)
     QApplication.processEvents()
-    _pick(4)
+    slider = harness.page.format_picker().findChild(QSlider)
+    assert slider is not None and slider.isVisible()
+    slider.setValue(7)
+    QApplication.processEvents()
     QTest.mouseClick(toolbar.button("dash"), Qt.LeftButton)
     QApplication.processEvents()
     _pick("dashed")
@@ -508,7 +511,7 @@ def test_style_toolbar_fill_stroke_width_dash_corner_and_type_switch(qtbot):
     _pick(8)
     item = _shape_item(harness.board)
     assert item.fill_palette is not None
-    assert item.stroke_palette != "ink" or item.stroke_width != 1 or item.line_style != "solid"
+    assert item.stroke_palette == "red" and item.stroke_width == 7 and item.line_style == "dashed"
     assert item.corner_radius in {0, 8, 16, 24}
     assert item.text == "样式"
     box = (item.box.x, item.box.y, item.box.width, item.box.height)

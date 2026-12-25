@@ -5,7 +5,7 @@ must not scatter kind if/else to decide which controls exist.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable, Mapping, Sequence
 
 from mf4_analyzer.ui.ultraview_state import (
@@ -26,21 +26,19 @@ from .author_style import (
     SWATCH_ROLE_STROKE,
     SWATCH_ROLE_TEXT,
     STICKY_PALETTE_TOKENS,
+    TRANSPARENT_TOKEN,
+    INK_TOKEN,
 )
 from .author_tools import (
     AuthorKey,
     BoardItemKey,
     CLOSED_SHAPE_TYPES,
     CONNECTOR_LINE_STYLES,
-    CONNECTOR_STROKE_PALETTES,
-    CONNECTOR_STROKE_WIDTHS,
     CardKey,
     DRAW_INK_SUBTOOLS,
     SHAPE_CORNER_TYPES,
     SHAPE_CORNERS,
-    SHAPE_FILL_PALETTES,
     SHAPE_LINE_STYLES,
-    SHAPE_STROKE_PALETTES,
     SHAPE_STROKE_WIDTHS,
     STROKE_WIDTH_MAX,
     STROKE_WIDTH_MIN,
@@ -55,7 +53,7 @@ from .author_tools import (
     TEXT_MIN_WIDTH,
 )
 
-INDETERMINATE = "—"
+INDETERMINATE = "混合"
 NUDGE_STEP = 1.0
 NUDGE_STEP_SHIFT = 4.0
 FORBIDDEN_TOOLBAR_WORDS = frozenset(
@@ -85,11 +83,13 @@ _TEXT_FONT_ROLES = ("sans", "serif", "mono")
 _TEXT_FONT_SIZES = (8, 10, 12, 14, 18, 24, 32, 48, 72)
 _TEXT_ALIGNS = ("left", "center", "right")
 _TEXT_LISTS = ("none", "bullet", "number")
-_TEXT_COLORS = ("ink", "blue", "red", "green")
-_TEXT_FILLS = (None, "yellow", "blue", "green")
 _STICKY_SHAPES = ("square", "wide")
 _STICKY_FONT_SIZES = ("auto", 12, 14, 18, 24)
-_STROKE_WIDTHS = (2, 4, 8, 16)
+# Keep accepting the full saved vocabulary, including a current colour
+# that the picker appends to the common swatches.
+_INK_TOKENS = (INK_TOKEN, *STICKY_PALETTE_TOKENS)
+_FILL_TOKENS = (None, *STICKY_PALETTE_TOKENS)
+_STROKE_WIDTHS = range(STROKE_WIDTH_MIN, STROKE_WIDTH_MAX + 1)
 
 ALIGNMENTS = ("left", "center", "right", "top", "middle", "bottom")
 DISTRIBUTE_AXES = ("horizontal", "vertical")
@@ -225,15 +225,18 @@ def resolve_selection_capabilities(
     if unknown_ids and not has_cards:
         kind = "mixed"
     homogeneous = next(iter(kinds)) if len(kinds) == 1 else None
-    can_style = kind in {"sticky", "text", "shape", "connector", "stroke"} and not unknown_ids
+    can_style = not has_cards and not unknown_ids and (
+        kind != "mixed" or _all_have_fill(known) or _all_have_stroke(known)
+    )
     can_align = (not has_cards) and len(movable) >= 2
     can_distribute = can_align
-    can_lock = bool(known)
+    can_lock = bool(known) or (has_cards and show_card_fit)
     can_delete = bool(movable) or has_cards
     can_duplicate = bool(movable)
     can_nudge = bool(movable) or has_cards
     can_z_order = bool(known) and not has_cards
     lock_values = {is_locked(item) for item in known}
+    lock_values.update(ref in board.locked_refs for ref in card_refs)
     lock_state = None if len(lock_values) != 1 else next(iter(lock_values))
     spine, spine_token = _spine_for(kind, card_refs, axis_kinds)
     controls = _controls_for(
@@ -336,9 +339,16 @@ def _controls_for(
     card_count: int = 0,
     show_card_fit: bool = True,
 ) -> list[ToolbarControl]:
-    del can_duplicate, can_z_order, can_delete, card_count, show_card_fit
+    del can_duplicate, can_z_order, can_delete
     controls: list[ToolbarControl] = []
-    if kind == "sticky" and can_style:
+    if kind == "card" and card_count == 1:
+        actions = [("sync", "更新"), ("open", "打开源 View"), ("focus", "放大查看")]
+        if show_card_fit:
+            actions.extend((("fit", "按原图比例"), ("card_size", "大小")))
+        controls.extend(ToolbarControl(key, label, label, group="card") for key, label in actions)
+    elif len(items) > 1 and can_style:
+        controls.extend(_multi_color_controls(kind, items))
+    elif kind == "sticky" and can_style:
         controls.extend(_sticky_controls(items))
     elif kind == "text" and can_style:
         controls.extend(_text_controls(items))
@@ -348,8 +358,6 @@ def _controls_for(
         controls.extend(_connector_controls(items))
     elif kind == "stroke" and can_style:
         controls.extend(_stroke_controls(items))
-    elif kind in {"card", "card_author"}:
-        pass
     if can_align:
         for key, label in (
             ("align_left", "左齐"),
@@ -373,7 +381,7 @@ def _controls_for(
                     mixed=True,
                     checkable=True,
                     icon_role="icon",
-                    group="object",
+                    group="manage",
                 )
             )
         else:
@@ -386,7 +394,7 @@ def _controls_for(
                     checked=bool(lock_state),
                     icon_role="icon",
                     value=bool(lock_state),
-                    group="object",
+                    group="manage",
                 )
             )
     return controls
@@ -400,7 +408,7 @@ def swatch_role_for(kind: str, key: str) -> str:
         return SWATCH_ROLE_FILL
     if key == "stroke":
         return SWATCH_ROLE_STROKE
-    if key == "color" and kind == "connector":
+    if key == "color" and kind in {"connector", "mixed"}:
         return SWATCH_ROLE_STROKE
     if key in {"color", "palette"} and kind == "stroke":
         return SWATCH_ROLE_INK
@@ -499,6 +507,7 @@ def _text_controls(items: Sequence[object]) -> list[ToolbarControl]:
             group="color",
             swatch_role=SWATCH_ROLE_FILL,
         ),
+        _value_control(items, "link", "链接", "link", tooltip="编辑链接", group="color"),
     ]
 
 
@@ -535,14 +544,22 @@ def _shape_controls(items: Sequence[object]) -> list[ToolbarControl]:
             )
         )
     controls.append(ToolbarControl("text", "编辑形状内文字", "编辑形状内文字", wide=True, icon_role="icon", group="text"))
+    styles = [item.text_style for item in items]
+    controls.extend([
+        _value_control(styles, "font_size", "字号", "font_size", icon_role="value", group="text"),
+        _bool_control(styles, "bold", "B", "加粗", group="text"),
+        _bool_control(styles, "italic", "I", "斜体", group="text"),
+        _bool_control(styles, "underline", "U", "下划线", group="text"),
+        _value_control(styles, "align", "对齐", "align", group="text"),
+        _value_control(styles, "text_palette", "文字颜色", "text_palette",
+                       icon_role="swatch", swatch_role=SWATCH_ROLE_TEXT, group="text"),
+    ])
     return controls
 
 
 def _connector_controls(items: Sequence[object]) -> list[ToolbarControl]:
     return [
         _value_control(items, "route", "路径", "route", tooltip="直线或正交折线", icon_role="icon", group="ends"),
-        _value_control(items, "start_head", "起点", "start_head", tooltip="起点箭头", icon_role="icon", group="ends"),
-        _value_control(items, "end_head", "终点", "end_head", tooltip="终点箭头", icon_role="icon", group="ends"),
         _value_control(
             items,
             "color",
@@ -555,6 +572,8 @@ def _connector_controls(items: Sequence[object]) -> list[ToolbarControl]:
         ),
         _value_control(items, "width", "线宽", "stroke_width", tooltip="线宽", icon_role="line", group="stroke"),
         _value_control(items, "dash", "线型", "line_style", tooltip="实线或虚线", icon_role="dash", group="stroke"),
+        _value_control(items, "start_head", "起点", "start_head", tooltip="起点箭头", icon_role="icon", group="ends"),
+        _value_control(items, "end_head", "终点", "end_head", tooltip="终点箭头", icon_role="icon", group="ends"),
         ToolbarControl("label", "标签", "编辑整线文字", wide=True, icon_role="icon", group="label"),
     ]
 
@@ -582,14 +601,30 @@ def _all_have_fill(items: Sequence[object]) -> bool:
 
 def _all_have_stroke(items: Sequence[object]) -> bool:
     return bool(items) and all(
-        isinstance(item, (ShapeObject, ConnectorObject)) for item in items
+        isinstance(item, (ShapeObject, ConnectorObject, StrokeObject)) for item in items
     )
 
 
-def _mixed_style_control(
-    items: Sequence[object], key: str, label: str, field: str
-) -> ToolbarControl:
-    return _value_control(items, key, label, field, tooltip=label)
+def _multi_color_controls(kind: str, items: Sequence[object]) -> list[ToolbarControl]:
+    controls = []
+    if kind == "sticky":
+        controls.append(_value_control(items, "palette", "便签颜色", "palette", icon_role="swatch",
+                                       swatch_role=SWATCH_ROLE_STICKY, group="style"))
+    if _all_have_fill(items):
+        key = "fill_palette" if kind == "text" else "fill"
+        controls.append(_value_control(items, key, "填充色", "fill_palette", icon_role="swatch",
+                                       swatch_role=SWATCH_ROLE_FILL, group="style"))
+    if _all_have_stroke(items):
+        key = "stroke" if kind in {"shape", "mixed"} and not any(
+            isinstance(item, StrokeObject) for item in items
+        ) else "color"
+        controls.append(_value_control(items, key, "线条颜色", "stroke_palette", icon_role="swatch",
+                                       swatch_role=swatch_role_for(kind, key), group="style"))
+    if _all_have_fill(items):
+        styles = [item.text_style if isinstance(item, ShapeObject) else item for item in items]
+        controls.append(_value_control(styles, "text_palette", "文字颜色", "text_palette",
+                                       icon_role="swatch", swatch_role=SWATCH_ROLE_TEXT, group="text"))
+    return controls
 
 
 def _value_control(
@@ -604,7 +639,14 @@ def _value_control(
     group: str = "",
     swatch_role: str = "",
 ) -> ToolbarControl:
-    values = {getattr(item, field, None) for item in items}
+    values = {
+        item.palette if field == "stroke_palette" and isinstance(item, StrokeObject)
+        else getattr(item, field, None)
+        for item in items
+    }
+    if field == "fill_palette" and TRANSPARENT_TOKEN in values:
+        values.discard(TRANSPARENT_TOKEN)
+        values.add(None)
     mixed = len(values) > 1
     value = next(iter(values)) if len(values) == 1 else None
     visible = ""
@@ -672,6 +714,14 @@ def _chosen(options: tuple, current: object, value: object):
 
 def next_style_changes(item: object, key: str, value: object) -> dict[str, object]:
     """Return typed field changes for one object. Unknown items yield {}."""
+    if key == "width":
+        if not isinstance(value, int) or isinstance(value, bool):
+            return {}
+        if isinstance(item, StrokeObject) and value in _STROKE_WIDTHS:
+            return {"width_px_100": value}
+        if isinstance(item, (ShapeObject, ConnectorObject)) and value in SHAPE_STROKE_WIDTHS:
+            return {"stroke_width": value}
+        return {}
     if isinstance(item, TextObject):
         return _next_text_format(item, key, value)
     if isinstance(item, ShapeObject):
@@ -705,41 +755,44 @@ def _next_text_format(item: TextObject, key: str, value: object) -> dict[str, ob
         chosen = _chosen(_TEXT_LISTS, item.list_style, value)
         return {} if chosen == item.list_style and value is True else {"list_style": chosen}
     if key == "text_palette":
-        chosen = _chosen(_TEXT_COLORS, item.text_palette, value)
-        return {} if chosen == item.text_palette and value is True else {"text_palette": chosen}
+        return {"text_palette": value} if value in _INK_TOKENS else {}
     if key in {"fill_palette", "fill"}:
-        chosen = _chosen(_TEXT_FILLS, item.fill_palette, value)
-        return {} if chosen == item.fill_palette and value is True else {"fill_palette": chosen}
+        if value not in _FILL_TOKENS:
+            return {}
+        # TextUpdateIntent reserves None for a missing field.
+        return {"fill_palette": value if value is not None else TRANSPARENT_TOKEN}
     if key == "link":
-        if isinstance(value, str):
-            return {"link": value}
-        return {"link": None if item.link else "https://"}
+        return {"link": value} if isinstance(value, str) else {}
     if key == "lock":
         return {"locked": not item.locked}
     return {}
 
 
 def _next_shape_format(item: ShapeObject, key: str, value: object) -> dict[str, object]:
+    if key in {"font_size", "bold", "italic", "underline", "align", "text_palette"}:
+        style = item.text_style
+        if key == "font_size" and (not isinstance(value, int) or value not in _TEXT_FONT_SIZES):
+            return {}
+        if key == "align" and value not in _TEXT_ALIGNS:
+            return {}
+        if key == "text_palette" and value not in _INK_TOKENS:
+            return {}
+        if key in {"bold", "italic", "underline"} and not isinstance(value, bool):
+            return {}
+        return {"text_style": replace(style, **{key: value})}
     if key == "shape":
         if value is True:
             return {}
         chosen = _chosen(CLOSED_SHAPE_TYPES, item.shape, value)
         return {} if chosen == item.shape and value is True else {"shape": chosen}
     if key == "fill":
-        if value is True:
+        if value not in _FILL_TOKENS:
             return {}
-        chosen = _chosen(SHAPE_FILL_PALETTES, item.fill_palette, value)
-        if chosen is None:
+        if value is None:
             return {"clear_fill": True, "fill_palette": None}
-        return {"fill_palette": chosen}
-    if key == "stroke":
-        if value is True:
-            return {}
-        return {"stroke_palette": _chosen(SHAPE_STROKE_PALETTES, item.stroke_palette, value)}
-    if key == "width":
-        if value is True:
-            return {}
-        return {"stroke_width": _chosen(SHAPE_STROKE_WIDTHS, item.stroke_width, value)}
+        return {"fill_palette": value}
+    if key in {"stroke", "color"}:
+        return {"stroke_palette": value} if value in _INK_TOKENS else {}
     if key == "dash":
         if value is True:
             return {}
@@ -769,14 +822,8 @@ def _next_connector_format(item: ConnectorObject, key: str, value: object) -> di
         if value is True:
             return {}
         return {"end_head": _chosen(("none", "arrow"), item.end_head, value)}
-    if key == "color":
-        if value is True:
-            return {}
-        return {"stroke_palette": _chosen(CONNECTOR_STROKE_PALETTES, item.stroke_palette, value)}
-    if key == "width":
-        if value is True:
-            return {}
-        return {"stroke_width": _chosen(CONNECTOR_STROKE_WIDTHS, item.stroke_width, value)}
+    if key in {"stroke", "color"}:
+        return {"stroke_palette": value} if value in _INK_TOKENS else {}
     if key == "dash":
         if value is True:
             return {}
@@ -810,16 +857,7 @@ def _next_stroke_format(item: StrokeObject, key: str, value: object) -> dict[str
             return {}
         return {"tool": _chosen(DRAW_INK_SUBTOOLS, item.tool, value)}
     if key in {"color", "palette"}:
-        if value is True:
-            return {}
-        return {"palette": _chosen(CONNECTOR_STROKE_PALETTES, item.palette, value)}
-    if key == "width":
-        if value is True:
-            return {}
-        widths = tuple(
-            width for width in _STROKE_WIDTHS if STROKE_WIDTH_MIN <= width <= STROKE_WIDTH_MAX
-        )
-        return {"width_px_100": _chosen(widths, item.width_px_100, value)}
+        return {"palette": value} if value in _INK_TOKENS else {}
     if key == "lock":
         return {"locked": not item.locked}
     return {}

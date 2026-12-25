@@ -7,6 +7,7 @@ MainWindow or analysis compute entry points.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from dataclasses import replace
 from functools import partial
 from typing import Any, Mapping, Sequence
 import math
@@ -39,7 +40,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from mf4_analyzer.ui_kit.icons import Icons
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph
+from mf4_analyzer.ui_kit.ultraview_style import titanium_color
 from mf4_analyzer.ui.command_registry import _unique_key_bindings
 from mf4_analyzer.ui.ultraview_state import (
     COMPARE_FILTER_ALL,
@@ -79,6 +83,7 @@ from mf4_analyzer.ui.ultraview_state import (
     placement_for,
     slot_occupant,
 )
+from .card_widgets import CARD_SIZE_PRESETS
 from .viewport import (
     BoardViewport,
     two_card_working_frame,
@@ -184,6 +189,7 @@ from .author_tools import (
     ConnectorCreateIntent,
     ConnectorUpdateIntent,
     SelectionDeleteIntent,
+    SelectionLockIntent,
     SelectionNudgeIntent,
     ShapeCreateIntent,
     ShapeUpdateIntent,
@@ -623,6 +629,7 @@ class UltraViewPage(QWidget):
             selection_bounds=self._selection_bounds_in_host,
             author_item=self._pointer_router.author_item,
             apply_format=self._on_selection_format_requested,
+            preview_width=self._free_grid.author_paint_layer().set_width_preview,
             text_field_has_focus=self._text_field_has_focus,
             creation_allowed=self._free_grid.creation_allowed,
         )
@@ -667,7 +674,6 @@ class UltraViewPage(QWidget):
             position_card_context=self._position_card_context,
             reanchor_open_transient=self._author_ui.reanchor_open_transient,
         )
-        self._more_menu: QMenu | None = None
         self.resolve_insert_span = None
         self.can_undo_auto_arrange = None
         self._board_context = BoardContextController(
@@ -2967,6 +2973,8 @@ class UltraViewPage(QWidget):
             return
 
     def handle_escape(self) -> bool:
+        if self._format_picker.cancel_width_drag():
+            return True
         if self._free_grid.sticky_note_widget().is_editing():
             self._free_grid.sticky_note_widget().cancel()
             return True
@@ -3609,60 +3617,50 @@ class UltraViewPage(QWidget):
         caps = self._selection_capabilities()
         menu = QMenu(self)
         apply_rounded_menu_chrome(menu)
-        self._more_menu = menu
-        if caps.can_delete:
-            action = menu.addAction("删除")
-            action.triggered.connect(partial(self._on_more_action, "delete"))
-        if caps.can_z_order:
+        menu.aboutToHide.connect(menu.deleteLater)
+        controls = {control.key: control for control in caps.controls}
+        for key in toolbar.overflow_keys():
+            control = controls.get(key)
+            if control is None:
+                continue
+            action = menu.addAction(control.tooltip or control.label)
+            action.setData(key)
+            action.setEnabled(control.enabled)
+            if control.checkable:
+                action.setCheckable(True)
+                action.setChecked(control.checked)
+        if menu.actions():
+            menu.addSeparator()
+        if caps.kind == "card" and len(caps.card_refs) == 1:
+            menu.addAction("复制本卡图像").setData("copy_image")
+        elif caps.can_duplicate:
+            menu.addAction("复制所选标注" if caps.card_refs else "复制").setData("duplicate")
+        if caps.can_z_order and not caps.card_refs:
             for key, label in (
                 ("z_front", "置于顶层"),
                 ("z_back", "置于底层"),
                 ("z_forward", "上移一层"),
                 ("z_backward", "下移一层"),
             ):
-                action = menu.addAction(label)
-                action.triggered.connect(partial(self._on_more_action, key))
-        overflow_labels = {
-            "align_left": "左齐",
-            "align_center": "水平居中",
-            "align_right": "右齐",
-            "align_top": "顶齐",
-            "align_middle": "垂直居中",
-            "align_bottom": "底齐",
-            "distribute_h": "水平分布",
-            "distribute_v": "垂直分布",
-            "copy_image": "复制图",
-            "sync": "同步",
-            "fit": "Card Fit",
-            "font_size": "字号",
-            "list_style": "列表",
-            "text_palette": "文字颜色",
-            "fill_palette": "底色",
-            "link": "链接",
-            "lock": "锁定",
-            "text": "文字",
-            "label": "标签",
-            "shape": "方形",
-        }
-        for key in toolbar.overflow_keys():
-            if key in {"delete", "z_front", "z_back", "z_forward", "z_backward"}:
-                continue
-            label = overflow_labels.get(key)
-            if label is None:
-                control = next((item for item in caps.controls if item.key == key), None)
-                label = control.label if control is not None else key
-            action = menu.addAction(str(label))
-            action.triggered.connect(partial(self._on_more_action, key))
-        if menu.actions():
-            button = toolbar.more_button()
-            self._exec_native_menu(
-                menu,
-                button.mapToGlobal(QPoint(0, button.height())),
-                trigger=button,
-            )
+                menu.addAction(label).setData(key)
+        if caps.can_delete:
+            if menu.actions():
+                menu.addSeparator()
+            icon = themed_glyph(Icons.ultraview_trash, partial(titanium_color, "danger"))
+            menu.addAction(icon, "删除").setData("delete")
+        if not menu.actions():
+            menu.deleteLater()
+            return
+        menu.triggered.connect(partial(self._on_more_action, self._board, caps.selection))
+        button = toolbar.more_button()
+        origin = self._format_picker_rect(button, menu.sizeHint()).topLeft()
+        self._exec_native_menu(menu, self._canvas_host.mapToGlobal(origin), trigger=button)
 
-    def _on_more_action(self, key: str, _checked: bool = False) -> None:
-        self._on_selection_format_requested(key, True)
+    def _on_more_action(self, board, selection, action) -> None:
+        if board is not self._board or selection != self._selection_capabilities().selection:
+            return
+        value = action.isChecked() if action.isCheckable() else True
+        self._on_selection_format_requested(action.data(), value)
 
     def format_picker(self) -> FormatChoiceFlyout:
         return self._format_picker
@@ -3710,6 +3708,13 @@ class UltraViewPage(QWidget):
                 ref = caps.card_refs[0]
                 self.free_grid_autofit_requested.emit(ref.section, ref.view_id)
             return
+        if key == "card_size":
+            if (caps.kind == "card" and len(caps.card_refs) == 1
+                    and self._board.layout_mode == LAYOUT_MODE_FREE_GRID
+                    and value in dict(CARD_SIZE_PRESETS)):
+                ref = caps.card_refs[0]
+                self.free_grid_preset_requested.emit(ref.section, ref.view_id, value)
+            return
         if key == "copy_image":
             if len(caps.card_refs) == 1:
                 ref = caps.card_refs[0]
@@ -3747,9 +3752,14 @@ class UltraViewPage(QWidget):
         if key == "delete":
             self._delete_selection()
             return
-        if key == "lock" and caps.card_refs and not caps.author_ids:
-            for ref in caps.card_refs:
+        if key == "lock" and caps.card_refs:
+            if len(caps.card_refs) == 1 and not caps.author_ids:
+                ref = caps.card_refs[0]
                 self.free_grid_lock_requested.emit(ref.section, ref.view_id)
+            else:
+                self.author_batch_requested.emit(
+                    SelectionLockIntent(caps.author_ids, caps.card_refs, caps.lock_state is not True)
+                )
             return
         if key == "lock" and (
             len(caps.author_ids) != 1 or caps.kind in {"mixed", "card_author", "sticky", "stroke"}
@@ -3826,7 +3836,6 @@ class UltraViewPage(QWidget):
                 "text_palette",
                 "fill_palette",
                 "opacity",
-                "link",
             )
         })
         if editor.is_editing() and editor.object_id() == object_id:
@@ -4186,7 +4195,7 @@ class UltraViewPage(QWidget):
         self._free_grid.set_creation_allowed(False)
 
     def _refresh_card_context(self) -> None:
-        """Card actions now live on each card; the floating island stays hidden."""
+        """Selection uses the shared toolbar. Keep the legacy card island hidden."""
         if self._board_context is None:
             return
         self._board_context.refresh_card_context()
@@ -4205,7 +4214,7 @@ class UltraViewPage(QWidget):
             union = rect if union is None else union.united(rect)
 
         for ref in caps.card_refs:
-            card = self._free_grid.card_for(ref.section, ref.view_id)
+            card = self.card_widget(ref.section, ref.view_id)
             if card is None:
                 continue
             top_left = card.mapTo(self._canvas_host, QPoint(0, 0))
@@ -4244,7 +4253,7 @@ class UltraViewPage(QWidget):
             for ref in self._interaction.card_selection()
             if (kind := self._axis_for(ref))
         }
-        return resolve_selection_capabilities(
+        caps = resolve_selection_capabilities(
             self._board,
             self._interaction.selection(),
             editor_kind=editor_kind,
@@ -4252,6 +4261,14 @@ class UltraViewPage(QWidget):
             axis_kinds=axis_kinds,
             show_card_fit=self._board.layout_mode == LAYOUT_MODE_FREE_GRID,
         )
+        if caps.kind == "card" and len(caps.card_refs) == 1:
+            ref = caps.card_refs[0]
+            if not self._ref_exists.get(ref, True) or self._statuses.get(ref) == STATUS_ORPHANED:
+                return replace(caps, controls=tuple(
+                    replace(control, enabled=False) if control.key in {"open", "sync"} else control
+                    for control in caps.controls
+                ))
+        return caps
 
     def _card_model(self, ref: UltraViewRef, *, slot_id: str) -> CardViewModel:
         return card_view_model(

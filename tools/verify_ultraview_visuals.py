@@ -167,6 +167,7 @@ def _card_facts(page) -> list[dict[str, Any]]:
         card = page.card_widget(ref.section, ref.view_id)
         item.update({"section": ref.section, "view_id": ref.view_id})
         if card is not None:
+            item["selected"] = bool(card.model().selected)
             item["status"] = card.model().status
             item["header_h"] = int(card.header_height())
             item["footer_h"] = int(card.footer_height())
@@ -1175,9 +1176,8 @@ def generate(output_dir: Path | None = None) -> dict[str, Any]:
         snap("export_1280", page, _page_snapshot(page))
         page._close_active_panel()
         _pump(app, page)
-        # Card actions are hover / focus / preference — never selection alone
-        # (8d57ab0e). The harness records the persistent preference so the
-        # selected-card shot still has a visible action bar.
+        # Selection owns the toolbar even with persistent header actions enabled.
+        # Unselected cards must keep their pinned actions.
         from mf4_analyzer.ui.ultraview_state import (
             UltraViewWorkspaceState,
             set_workspace_show_card_actions,
@@ -1189,10 +1189,12 @@ def generate(output_dir: Path | None = None) -> dict[str, Any]:
         )
         set_workspace_show_card_actions(workspace, True)
         page.set_workspace(workspace)
-        first = page.board().placements[0].ref
-        page._select_ref(first)
+        # Select a thumbnail. Only the large hero fits all pinned actions.
+        page._select_ref(page.board().placements[1].ref)
         _pump(app, page)
-        snap("card_context_1280", page, _page_snapshot(page))
+        snap("card_context_1280", page, _page_snapshot(page, {
+            "selection_toolbar": _rect(page.selection_toolbar()),
+        }))
 
         page.resize(1440, 900)
         _reset_board(page, "grid_3x2")
@@ -1664,21 +1666,18 @@ def assert_geometry(manifest: dict[str, Any]) -> None:
             errors.append(f"{name} did not expose its popover")
 
     context = geometry.get("card_context_1280") or {}
-    selected_actions = [
-        card
-        for card in context.get("cards") or []
-        if {"open", "focus", "remove", "more"} <= set(card.get("visible_actions") or [])
-        and (
-            card.get("show_card_actions")
-            or card.get("hovered")
-            or card.get("has_focus")
-        )
-    ]
-    if not selected_actions:
-        errors.append(
-            "card_context_1280 missing card actions "
-            "(need hover, focus, or persistent show_card_actions)"
-        )
+    cards = context.get("cards") or []
+    selected = [card for card in cards if card.get("selected")]
+    if len(selected) != 1 or not _fact_visible(context.get("selection_toolbar")):
+        errors.append("card_context_1280 missing selected card or selection toolbar")
+    if any(card.get("actions_visible") for card in selected):
+        errors.append("card_context_1280 selected card also shows header actions")
+    if not any(
+        not card.get("selected") and card.get("show_card_actions")
+        and {"open", "focus", "remove", "more"} <= set(card.get("visible_actions") or [])
+        for card in cards
+    ):
+        errors.append("card_context_1280 unselected cards missing pinned actions")
 
     grid = geometry.get("grid_6_1440") or {}
     filled6 = [c for c in grid.get("cards") or [] if not c.get("empty")]

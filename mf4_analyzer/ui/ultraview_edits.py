@@ -11,6 +11,7 @@ from typing import Iterable
 
 from mf4_analyzer.ui.chart_stack.ultraview.author_edits import (
     plan_author_delete,
+    plan_author_lock,
     plan_author_nudge,
 )
 from mf4_analyzer.ui.chart_stack.ultraview.author_selection import (
@@ -126,6 +127,39 @@ def plan_selection_nudge(
         skipped_locked=skipped_locked,
         skipped_unknown=skipped_unknown,
         rejected=False,
+    )
+
+
+def plan_selection_lock(
+    board: UltraViewBoardState,
+    card_refs: Iterable[UltraViewRef],
+    author_ids: Iterable[str],
+    locked: bool,
+) -> SelectionMutationPlan:
+    """Locks may already agree on some targets. Reject stale selections as a unit."""
+    refs = tuple(card_refs)
+    ids = tuple(author_ids)
+    before = capture_board_placement(board)
+    _, unknown = _skipped_authors(board, ids)
+    warnings = _illegal_target_warnings(board, refs, ids, (), unknown)
+    author = plan_author_lock(board, ids, locked=locked)
+    warnings.extend(author.warnings)
+    locks = before.locked_refs
+    after = replace(
+        before, locked_refs=locks.union(refs) if locked else locks.difference(refs)
+    )
+    return SelectionMutationPlan(
+        operation="lock",
+        label="mixed-lock",
+        placement_before=before,
+        placement_after=before if warnings else after,
+        author_patches=() if warnings else author.patches,
+        warnings=tuple(warnings),
+        affected_card_refs=() if warnings else refs,
+        affected_author_ids=() if warnings else _updated_author_ids(author.patches),
+        skipped_locked=(),
+        skipped_unknown=unknown,
+        rejected=bool(warnings),
     )
 
 

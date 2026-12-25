@@ -130,6 +130,15 @@ class ReplaceHoverController(QObject):
         if self._armed is not None:
             self.armed.emit(self._armed)
 
+CARD_SIZE_PRESETS = (
+    ("small", "小 3 × 2"),
+    ("standard", "标准 4 × 3"),
+    ("wide", "宽 6 × 3"),
+    ("tall", "高 4 × 5"),
+    ("large", "大 6 × 6"),
+    ("banner", "横幅 12 × 4"),
+)
+
 MISSING_CARD_COPY = "暂无结果\nUltraView 不会自动计算"
 STALE_CARD_COPY = "源已变化"
 ORPHANED_CARD_COPY = "源 View 已删除"
@@ -493,7 +502,7 @@ class UltraViewCard(QFrame):
         return False
 
     def _sync_action_bar(self) -> None:
-        show = not self._lod_presentation and (
+        show = not self._model.selected and not self._lod_presentation and (
             self._show_card_actions
             or self._card_hovered
             or self.hasFocus()
@@ -524,7 +533,7 @@ class UltraViewCard(QFrame):
             if not widget.isHidden():
                 available -= widget.width() + gap
 
-        sync = vis.trust and self._can_sync()
+        sync = vis.trust and not self._model.selected and self._can_sync()
         sync_width = self._sync_btn.sizeHint().width() + gap if sync else 0
         status = vis.trust and bool(self._status.text())
         status_width = self._status.sizeHint().width() + gap if status else 0
@@ -1188,14 +1197,7 @@ class FreeGridCard(UltraViewCard):
     def make_context_menu(self) -> QMenu:
         menu = super().make_context_menu()
         size_menu = add_rounded_submenu(menu, "自由网格尺寸")
-        for preset, label in (
-            ("small", "小 3 × 2"),
-            ("standard", "标准 4 × 3"),
-            ("wide", "宽 6 × 3"),
-            ("tall", "高 4 × 5"),
-            ("large", "大 6 × 6"),
-            ("banner", "横幅 12 × 4"),
-        ):
+        for preset, label in CARD_SIZE_PRESETS:
             action = size_menu.addAction(label)
             action.triggered.connect(partial(self._emit_preset, preset))
         return menu

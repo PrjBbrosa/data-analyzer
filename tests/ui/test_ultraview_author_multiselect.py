@@ -1,6 +1,9 @@
 """M7: one selection truth, one toolbar capability resolver, one history funnel."""
 from __future__ import annotations
 
+from dataclasses import replace
+
+import pytest
 from PyQt5.QtCore import QPoint, Qt
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import QApplication, QLineEdit, QToolButton
@@ -23,6 +26,7 @@ from mf4_analyzer.ui.chart_stack.ultraview.author_selection import (
     INDETERMINATE,
     NUDGE_STEP,
     NUDGE_STEP_SHIFT,
+    next_style_changes,
     resolve_selection_capabilities,
 )
 from mf4_analyzer.ui.chart_stack.ultraview.author_tools import (
@@ -52,6 +56,7 @@ from mf4_analyzer.ui.ultraview_state import (
     ConnectorObject,
     GridRect,
     ShapeObject,
+    ShapeTextStyle,
     StickyObject,
     StrokeObject,
     TextObject,
@@ -308,9 +313,159 @@ def test_resolver_card_author_mixed_is_safe_actions_only():
     assert caps.can_duplicate is True
     assert caps.can_style is False
     assert caps.can_align is False
-    assert caps.can_duplicate is True
     assert caps.can_delete is True
     assert caps.can_lock is True
+    assert not caps.can_z_order
+    board.locked_refs.add(ref)
+    mixed = resolve_selection_capabilities(board, caps.selection)
+    assert mixed.lock_state is None
+    assert len(mixed.controls) == 1 and mixed.controls[0].mixed
+    assert mixed.controls[0].key == "lock"
+
+
+@pytest.mark.parametrize(("item", "expected"), [
+    (_sticky("note"), "palette font_size lock"),
+    (_text("t"), "font_role font_size bold italic underline align list_style text_palette fill_palette link lock"),
+    (_shape("s"), "shape fill stroke width dash corner text font_size bold italic underline align text_palette lock"),
+    (_connector("c"), "route color width dash start_head end_head label lock"),
+    (_stroke("p"), "tool color width lock"),
+])
+def test_toolbar_resolves_single_author_actions_in_display_order(item, expected):
+    board = default_board()
+    board.author_objects = [item]
+    caps = resolve_selection_capabilities(board, (AuthorKey(item.object_id),))
+    assert [c.key for c in caps.controls] == expected.split()
+
+
+@pytest.mark.parametrize(("item", "limit", "field"), [
+    (_shape("shape"), 32, "stroke_width"),
+    (_connector("line"), 32, "stroke_width"),
+    (_stroke("pen"), 64, "width_px_100"),
+])
+def test_style_width_preserves_nonpreset_and_rejects_invalid_values(qtbot, item, limit, field):
+    harness = _Harness(qtbot)
+    sink = _MultiSink(harness.page, harness.board)
+    saved = replace(item, **{field: 7})
+    harness.board.author_objects = [saved]
+    harness.page.set_board(harness.board)
+    _select_authors(harness.page, saved.object_id)
+    caps = harness.page._selection_capabilities()
+    assert next(c for c in caps.controls if c.key == "width").value == 7
+    assert not sink.undo
+    for invalid in (False, True, None, 0, limit + 1, 2.5, "3"):
+        assert next_style_changes(saved, "width", invalid) == {}
+    for width in (limit, 1, 7):
+        harness.page._on_selection_format_requested("width", width)
+        assert getattr(_item(harness.board, saved.object_id), field) == width
+    assert len(sink.undo) == 3
+
+
+def test_shape_label_style_edit_undo_and_round_trip(qtbot):
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import active_author_theme, ink_color
+    from mf4_analyzer.ui.chart_stack.ultraview.compositor import compose_board
+
+    harness = _Harness(qtbot)
+    sink = _MultiSink(harness.page, harness.board)
+    item = replace(_shape("box"), text="转速", stroke_width=7)
+    harness.board.author_objects = [item]
+    harness.page.set_board(harness.board)
+    _select_authors(harness.page, "box")
+    changes = dict(font_size=24, bold=True, italic=True, underline=True,
+                   align="right", text_palette="purple")
+    for key, value in changes.items():
+        button = harness.page.selection_toolbar().button(key)
+        assert button.isVisible()
+        QTest.mouseClick(button, Qt.LeftButton)
+        QApplication.processEvents()
+        if not button.isCheckable():
+            picker = harness.page.format_picker()
+            assert picker.isVisible()
+            choice = next(
+                chip for chip in picker.findChildren(QToolButton)
+                if chip.isVisible() and chip.property("choiceValue") == value
+            )
+            QTest.mouseClick(choice, Qt.LeftButton)
+            QApplication.processEvents()
+    assert len(sink.undo) == len(changes)
+    expected = replace(item, text_style=ShapeTextStyle(**changes))
+    assert _item(harness.board, "box") == expected
+    reopened, warnings = normalize_board_payload(board_to_payload(harness.board))
+    assert warnings == []
+    assert _item(reopened, "box") == expected
+    controls = {c.key: c for c in harness.page._selection_capabilities().controls}
+    assert all(controls[key].value == value for key, value in changes.items())
+    ink = ink_color("purple", active_author_theme())
+    layer = harness.page._free_grid.author_paint_layer()
+    for image in (layer.grab().toImage(), compose_board(reopened, {}, {}, scale=1, title=False)):
+        pixels = image.convertToFormat(image.Format_RGBA8888)
+        assert pixels.constBits().asstring(pixels.sizeInBytes()).count(bytes((*ink, 255))) > 4
+    harness.page.pointer_router().begin_shape_label_edit(expected, replace=False)
+    editor = harness.page._free_grid.author_text_editor()
+    assert editor.is_editing() and editor.font().bold() and editor.font().italic()
+    editor.cancel()
+    harness.page.free_grid_undo_requested.emit()
+    assert _item(harness.board, "box").text_style == replace(expected.text_style, text_palette="ink")
+
+
+def test_mixed_label_color_only_changes_shared_fields_in_one_step(qtbot):
+    harness = _Harness(qtbot)
+    sink = _MultiSink(harness.page, harness.board)
+    label = replace(_shape("s"), text_style=ShapeTextStyle(font_size=18, bold=True))
+    text = replace(_text("t"), text_palette="orange", italic=True)
+    harness.board.author_objects = [label, text]
+    harness.page.set_board(harness.board)
+    _select_authors(harness.page, "s", "t")
+    controls = {c.key: c for c in harness.page._selection_capabilities().controls}
+    assert controls["fill"].mixed and controls["text_palette"].mixed
+    assert "width" not in controls and "bold" not in controls
+    assert not sink.undo
+    harness.page._on_selection_format_requested("text_palette", "gray")
+    assert len(sink.undo) == 1
+    assert _item(harness.board, "s") == replace(
+        label, text_style=replace(label.text_style, text_palette="gray")
+    )
+    assert _item(harness.board, "t") == replace(text, text_palette="gray")
+    harness.page.free_grid_undo_requested.emit()
+    assert harness.board.author_objects == [label, text]
+
+
+def test_text_legacy_palette_and_explicit_no_fill(qtbot):
+    harness = _Harness(qtbot)
+    sink = _MultiSink(harness.page, harness.board)
+    saved = replace(_text("t"), fill_palette="orange", text_palette="magenta")
+    harness.board.author_objects = [saved]
+    harness.page.set_board(harness.board)
+    _select_authors(harness.page, "t")
+    button = harness.page.selection_toolbar().button("fill_palette")
+    QTest.mouseClick(button, Qt.LeftButton)
+    QApplication.processEvents()
+    picker = harness.page.format_picker()
+    chips = [chip for chip in picker.findChildren(QToolButton) if chip.isVisible()]
+    assert len(chips) == 9
+    assert [chip.property("choiceValue") for chip in chips if chip.isChecked()] == ["orange"]
+    assert not sink.undo
+    QTest.mouseClick(next(chip for chip in chips if chip.property("choiceValue") is None), Qt.LeftButton)
+    QApplication.processEvents()
+    assert len(sink.undo) == 1
+    assert _item(harness.board, "t").text_palette == "magenta"
+    controls = harness.page._selection_capabilities().controls
+    assert next(c for c in controls if c.key == "fill_palette").value is None
+    harness.page.free_grid_undo_requested.emit()
+    assert _item(harness.board, "t") == saved
+
+
+def test_mixed_outline_color_does_not_change_other_style_fields():
+    board = default_board()
+    shape, line, pen = _shape("s"), _connector("c"), _stroke("p")
+    board.author_objects = [shape, line, pen]
+    caps = resolve_selection_capabilities(board, tuple(AuthorKey(k) for k in ("s", "c", "p")))
+    assert caps.controls[0].key == "color"
+    assert apply_author_batch_style(board, caps.author_ids, "color", "teal").changed
+    assert board.author_objects == [
+        replace(shape, stroke_palette="teal"),
+        replace(line, stroke_palette="teal"),
+        replace(pen, palette="teal"),
+    ]
 
 
 def test_resolver_locked_and_unknown_are_not_edited_or_dropped():
@@ -520,15 +675,18 @@ def test_page_toolbar_mixed_and_batch_style_one_history(qtbot):
     fill = toolbar.button("fill")
     assert fill is not None
     assert fill.property("mixed") == "true"
-    assert fill.text() in {"", "—"}
+    assert INDETERMINATE in fill.accessibleName()
+    assert sink.undo == []
     QTest.mouseClick(fill, Qt.LeftButton)
     QApplication.processEvents()
     picker = harness.page.format_picker()
     assert picker.isVisible()
+    assert not any(chip.isChecked() for chip in picker.findChildren(QToolButton))
+    assert not sink.undo
     chips = [
         child
         for child in picker.findChildren(QToolButton)
-        if child.property("choiceValue") == "orange"
+        if child.property("choiceValue") == "teal"
     ]
     assert chips
     QTest.mouseClick(chips[0], Qt.LeftButton)
@@ -536,8 +694,8 @@ def test_page_toolbar_mixed_and_batch_style_one_history(qtbot):
     assert len(sink.undo) == 1
     assert sink.undo[0].label == "author-style"
     assert [item.fill_palette for item in harness.board.author_objects] == [
-        "orange",
-        "orange",
+        "teal",
+        "teal",
     ]
 
 

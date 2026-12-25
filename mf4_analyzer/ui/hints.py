@@ -1487,7 +1487,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.preset",
-        text="右键尺寸预设，按原图比例在右上角",
+        text="选中卡片可改大小、按原图比例收紧",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=84,

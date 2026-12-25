@@ -21,6 +21,7 @@ from mf4_analyzer.ui.ultraview_state import (
     SAFETY_COLUMN_MIN,
     SAFETY_ROW_MAX,
     SAFETY_ROW_MIN,
+    ShapeTextStyle,
     UltraViewRef,
     UltraViewStateError,
 )
@@ -150,14 +151,13 @@ CLOSED_SHAPE_TYPES = (
     "triangle",
 )
 SHAPE_CORNER_TYPES = frozenset({"rectangle", "rounded_rectangle"})
-SHAPE_STROKE_WIDTHS = (1, 2, 4, 8)
+SHAPE_STROKE_WIDTHS = range(1, 33)
 SHAPE_CORNERS = (0, 8, 16, 24)
 SHAPE_FILL_PALETTES = (
     None,
+    "gray",
     "yellow",
-    "orange",
     "red",
-    "pink",
     "purple",
     "blue",
     "teal",
@@ -165,14 +165,13 @@ SHAPE_FILL_PALETTES = (
 )
 SHAPE_STROKE_PALETTES = (
     "ink",
-    "yellow",
-    "orange",
-    "red",
-    "pink",
-    "purple",
+    "gray",
     "blue",
     "teal",
     "green",
+    "yellow",
+    "red",
+    "purple",
 )
 SHAPE_LINE_STYLES = ("solid", "dashed")
 DEFAULT_SHAPE = "rectangle"
@@ -619,6 +618,7 @@ class ShapeUpdateIntent:
     corner_radius: int | None = None
     locked: bool | None = None
     clear_fill: bool = False
+    text_style: ShapeTextStyle | None = None
 
 
 @dataclass(frozen=True)
@@ -749,6 +749,15 @@ class SelectionDeleteIntent:
 
     author_ids: tuple[str, ...]
     card_refs: tuple[UltraViewRef, ...] = ()
+
+
+@dataclass(frozen=True)
+class SelectionLockIntent:
+    """Apply one explicit lock state across selected cards and annotations."""
+
+    author_ids: tuple[str, ...]
+    card_refs: tuple[UltraViewRef, ...]
+    locked: bool
 
 
 @dataclass(frozen=True)

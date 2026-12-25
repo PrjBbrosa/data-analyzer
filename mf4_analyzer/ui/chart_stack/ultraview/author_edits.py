@@ -405,9 +405,7 @@ def _update_shape(board, intent: ShapeUpdateIntent) -> AuthorMutationResult:
             if intent.corner_radius is None
             else _normalize_corner(intent.corner_radius, default=current.corner_radius),
             locked=current.locked if intent.locked is None else bool(intent.locked),
-            text_style=current.text_style
-            if isinstance(current.text_style, ShapeTextStyle)
-            else ShapeTextStyle(),
+            text_style=current.text_style if intent.text_style is None else intent.text_style,
         )
     except UltraViewStateError:
         return _warning("illegal_author_object")
@@ -462,9 +460,7 @@ def _clamp_shape_width(value: object) -> int:
         width = int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 1
-    if width in SHAPE_STROKE_WIDTHS:
-        return width
-    return min(8, max(1, width))
+    return min(SHAPE_STROKE_WIDTHS[-1], max(SHAPE_STROKE_WIDTHS[0], width))
 
 
 def _normalize_line_style(value: object) -> str:
@@ -965,24 +961,17 @@ def apply_author_intent(board, intent) -> AuthorMutationResult:
 
 
 def apply_author_batch_style(board, object_ids: Iterable[str], key: str, value: object) -> AuthorMutationResult:
-    wanted = tuple(str(object_id) for object_id in object_ids)
-    reference = None
-    for object_id in wanted:
-        item = _find(board, object_id)
-        if item is None or is_unknown(item) or is_locked(item):
-            continue
-        reference = item
-        break
-    if reference is None:
-        return AuthorMutationResult()
-    canonical = next_style_changes(reference, key, value)
-    if not canonical:
-        return AuthorMutationResult()
+    wanted = {str(object_id) for object_id in object_ids}
     staged = list(board.author_objects)
     for index, item in enumerate(staged):
         if item_id(item) not in wanted or is_unknown(item) or is_locked(item):
             continue
-        staged[index] = _apply_style_fields(item, canonical)
+        # The same colour can live in a shape's nested style, a text box's
+        # text_palette or a pen's palette. Preserve each object's other fields.
+        changes = next_style_changes(item, key, value)
+        if not changes:
+            return AuthorMutationResult()
+        staged[index] = _apply_style_fields(item, changes)
     return _commit_staged(board, staged)
 
 
@@ -1061,6 +1050,10 @@ def apply_author_duplicate(board, object_ids: Iterable[str], *, dx: float = 1.0,
 
 
 def apply_author_lock(board, object_ids: Iterable[str], *, locked: bool | None = None) -> AuthorMutationResult:
+    return _apply_author_result(board, plan_author_lock(board, object_ids, locked=locked))
+
+
+def plan_author_lock(board, object_ids: Iterable[str], *, locked: bool | None = None) -> AuthorMutationResult:
     wanted = {str(object_id) for object_id in object_ids}
     known = [
         item
@@ -1081,7 +1074,7 @@ def apply_author_lock(board, object_ids: Iterable[str], *, locked: bool | None =
             staged[index] = replace(item, locked=bool(locked))
         except (TypeError, UltraViewStateError):
             continue
-    return _commit_staged(board, staged)
+    return _patches_from_staged(board, staged)
 
 
 def apply_author_z_order(board, object_ids: Iterable[str], direction: str) -> AuthorMutationResult:

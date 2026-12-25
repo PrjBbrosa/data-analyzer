@@ -6,7 +6,7 @@ import pytest
 from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt
 from PyQt5.QtGui import QColor, QFontMetrics, QHoverEvent, QImage, QPainter
 from PyQt5.QtTest import QTest
-from PyQt5.QtWidgets import QApplication, QFrame, QLabel, QMenu, QToolButton, QWidget
+from PyQt5.QtWidgets import QApplication, QFrame, QLabel, QMenu, QSlider, QToolButton, QWidget
 
 from mf4_analyzer.ui.chart_stack.ultraview.author_tools import CLOSED_SHAPE_TYPES
 
@@ -1404,7 +1404,7 @@ def test_long_choice_label_does_not_cover_checked_mark(qtbot):
     assert found_check
 
 
-def test_sticky_toolbar_hides_shape_and_text_hides_link(qtbot, qapp):
+def test_sticky_toolbar_hides_shape_and_text_exposes_link(qtbot, qapp):
     load_stylesheet(qapp)
     sticky = SelectionToolbar()
     qtbot.addWidget(sticky)
@@ -1416,7 +1416,7 @@ def test_sticky_toolbar_hides_shape_and_text_hides_link(qtbot, qapp):
     text = SelectionToolbar()
     qtbot.addWidget(text)
     text.set_kind("text")
-    assert text.button("link") is None
+    assert text.button("link") is not None
     mixed = SelectionToolbar()
     qtbot.addWidget(mixed)
     mixed.set_kind("mixed")
@@ -1464,26 +1464,16 @@ def test_shape_width_then_color_clears_width_choice_rows(qtbot, qapp):
 
     page = harness.page
     _open_format_key(page, "width")
-    width_shot = _assert_picker_open_inside_safe(harness, "width", 4, require_gap=False)
-    assert width_shot["choices"] == 4
-    labels = [
-        str(child.toolTip())
-        for child in page.format_picker().findChildren(QToolButton)
-        if child.isVisible() and child.property("choiceValue") is not None
-    ]
-    assert any("px" in label for label in labels)
-
+    _assert_picker_open_inside_safe(harness, "width", 0, require_gap=False)
+    slider = page.format_picker().findChild(QSlider)
+    label = page.format_picker().findChild(QLabel, "ultraViewFormatWidthValue")
+    assert slider.isVisible() and slider.value() == 8
+    assert label.isVisible() and label.text() == "8 px"
     _open_format_key(page, "stroke")
-    color_shot = _assert_picker_open_inside_safe(harness, "stroke", 9, require_gap=False)
-    assert color_shot["choices"] >= 8
-    leftover = [
-        child
-        for child in page.format_picker().findChildren(QToolButton)
-        if child.isVisible()
-        and child.property("choiceValue") is not None
-        and "px" in str(child.toolTip())
-    ]
-    assert leftover == []
+    color_shot = _assert_picker_open_inside_safe(harness, "stroke", 8, require_gap=False)
+    assert color_shot["choices"] == 8
+    assert page.format_picker().findChild(QSlider) is None
+    assert page.format_picker().findChild(QLabel, "ultraViewFormatWidthValue") is None
     assert page.format_picker().presentation_role() == "swatch"
 
 
@@ -1498,3 +1488,59 @@ def test_zoom_dismisses_open_author_flyout(qtbot, qapp):
     QApplication.processEvents()
     assert flyout.isVisible() is False
     assert page.canvas_host().active_overlay() != OVERLAY_AUTHOR_DRAW
+
+
+@pytest.mark.parametrize("size", [(640, 480), (800, 560), (1360, 820)])
+def test_width_picker_clears_large_selection(qtbot, qapp, size):
+    page = _prepare_page(qtbot, qapp, size)
+    board = default_board()
+    board.author_objects = [ShapeObject("wide", "shape", box=BoardBox(1, 2, 9, 6), stroke_width=7)]
+    page.set_board(board)
+    page.interaction().select_only_author("wide")
+    page._free_grid.sync_selection_projection()
+    page._refresh_author_toolbar()
+    qapp.processEvents()
+    _open_format_key(page, "width")
+    panel = page.format_picker()
+    assert panel.isVisible()
+    assert not panel.geometry().intersects(page.selection_toolbar().geometry())
+    assert not panel.geometry().intersects(page._selection_bounds_in_host())
+
+
+def test_narrow_toolbar_keeps_order_and_reaches_last_palette(qtbot, qapp):
+    harness = _prepare_text_selection(qtbot, qapp, (460, 590))
+    page = harness.page
+    toolbar = page.selection_toolbar()
+    keys = [c.key for c in toolbar.capabilities().controls]
+    overflow = toolbar.overflow_keys()
+    assert "text_palette" in overflow
+    assert [k for k in keys if toolbar.button(k)] + list(overflow) == keys
+    page._on_selection_format_requested("text_palette", True)
+    panel = page.format_picker()
+    assert panel.isVisible()
+    assert page.canvas_host().rect().contains(panel.geometry())
+    assert _visible_choice_count(panel) == 8
+
+
+def test_link_input_cancel_set_and_clear(qtbot, qapp, monkeypatch):
+    from dataclasses import replace
+    from PyQt5.QtWidgets import QInputDialog, QMessageBox
+
+    harness = _prepare_text_selection(qtbot, qapp, (1100, 700))
+    page = harness.page
+    intents = []
+    page.author_update_requested.connect(intents.append)
+    replies = iter([("", False), ("file:///tmp", True), ("https://example.org", True), ("", True)])
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: next(replies))
+    _open_format_key(page, "link")
+    assert not intents
+    _open_format_key(page, "link")
+    assert len(warnings) == 1 and not intents
+    _open_format_key(page, "link")
+    assert len(intents) == 1 and intents[0].link == "https://example.org"
+    harness.board.author_objects = [replace(harness.board.author_objects[0], link=intents[0].link)]
+    page.set_board(harness.board)
+    _open_format_key(page, "link")
+    assert len(intents) == 2 and intents[1].link == ""

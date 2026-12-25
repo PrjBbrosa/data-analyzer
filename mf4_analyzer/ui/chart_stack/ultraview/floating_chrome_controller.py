@@ -151,7 +151,7 @@ class FloatingChromeController:
         self.sync_minimap_placement(layout)
         if not self._overview.isVisible():
             self._position_card_context()
-            self.refresh_author_toolbar()
+        self.refresh_author_toolbar()
         self.reassert_stacking()
         if self._reanchor_open_transient is not None:
             self._reanchor_open_transient()
@@ -205,37 +205,46 @@ class FloatingChromeController:
             hide_toolbar()
             return
         caps = self._selection_capabilities()
-        if caps.kind in {"empty", "", "card", "card_author"}:
+        if caps.kind in {"empty", ""}:
             hide_toolbar()
             return
         bounds = self._selection_bounds()
         if bounds is None or bounds.isNull():
             hide_toolbar()
             return
+        host = self._canvas_host.contentsRect()
+        safe = host.adjusted(SAFE_MARGIN, SAFE_MARGIN, -SAFE_MARGIN, -SAFE_MARGIN)
+        rail_right = self._tool_rail.geometry().right()
+        safe.setLeft(max(safe.left(), rail_right + 1 + OVERLAY_GAP))
+        toolbar.set_available_width(max(1, safe.width()))
         toolbar.apply_capabilities(caps)
         width, height = self._page_size()
         toolbar.set_compact(width < 900 or is_compact_stage((width, height)))
         toolbar.prepare_layout()
         hint = toolbar.sizeHint()
-        host = self._canvas_host.contentsRect()
-        safe = host.adjusted(SAFE_MARGIN, SAFE_MARGIN, -SAFE_MARGIN, -SAFE_MARGIN)
-        rail_right = self._tool_rail.geometry().right()
-        safe.setLeft(max(safe.left(), rail_right + 1 + OVERLAY_GAP))
         bar_h = max(48, hint.height())
         gap = FORMAT_GAP
         bar_width = min(max(hint.width(), 1), max(1, safe.width()))
         bar_h = min(bar_h, max(1, safe.height()))
+        left = bounds.center().x() - bar_width // 2
+        left = max(safe.left(), min(left, safe.right() + 1 - bar_width))
+        # Reserve a corner island only if the centered toolbar spans it.
+        strip = QRect(left, safe.top(), bar_width, safe.height())
+        for island in (self._board_island, self._global_island):
+            if island.isVisible() and strip.intersects(island.geometry()):
+                safe.setTop(max(safe.top(), island.geometry().bottom() + 1 + OVERLAY_GAP))
+        for island in (self._status_island, self._navigation_island):
+            if island.isVisible() and strip.intersects(island.geometry()):
+                safe.setBottom(min(safe.bottom(), island.y() - 1 - OVERLAY_GAP))
         above = bounds.y() - gap - bar_h
         below = bounds.bottom() + 1 + gap
-        if above >= safe.top():
+        last = max(safe.top(), safe.bottom() + 1 - bar_h)
+        if safe.top() <= above <= last:
             top = above
-        elif below + bar_h <= safe.bottom():
+        elif safe.top() <= below <= last:
             top = below
         else:
-            top = min(max(safe.top(), bounds.center().y() - bar_h // 2), safe.bottom() - bar_h)
-        left = bounds.center().x() - bar_width // 2
-        left = min(max(safe.left(), left), safe.right() - bar_width)
-        top = min(max(safe.top(), top), safe.bottom() - bar_h)
+            top = safe.top() if bounds.center().y() >= safe.center().y() else last
         toolbar.setGeometry(left, top, bar_width, bar_h)
         toolbar.show()
         self.reassert_stacking()

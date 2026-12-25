@@ -78,6 +78,7 @@ from ...ultraview_core.smart_layout import (
 from ..ultraview_edits import (
     SelectionMutationPlan,
     plan_selection_delete,
+    plan_selection_lock,
     plan_selection_nudge,
 )
 from ..chart_stack.ultraview.author_edits import (
@@ -100,6 +101,7 @@ from ..chart_stack.ultraview.author_tools import (
     ConnectorCreateIntent,
     ConnectorUpdateIntent,
     SelectionDeleteIntent,
+    SelectionLockIntent,
     SelectionNudgeIntent,
     ShapeCreateIntent,
     ShapeUpdateIntent,
@@ -904,6 +906,12 @@ class UltraViewWorkspaceController:
         board = active_board(self._workspace)
         if isinstance(intent, SelectionDeleteIntent):
             self._on_selection_delete(board, intent)
+            return
+        if isinstance(intent, SelectionLockIntent):
+            plan = plan_selection_lock(board, intent.card_refs, intent.author_ids, intent.locked)
+            for ref in plan.affected_card_refs:
+                self._cancel_pending_for_ref(board.board_id, ref)
+            self._commit_selection_mutation(board, plan)
             return
         if isinstance(intent, SelectionNudgeIntent):
             self._on_selection_nudge(board, intent)

@@ -128,6 +128,7 @@ _PICKER_WIDTHS = {
     "corner": (120, 144),
     "shape": (_SHAPE_FLYOUT_MIN_WIDTH, _SHAPE_FLYOUT_MAX_WIDTH),
     "label": (120, 168),
+    "card_size": (156, 184),
 }
 _PALETTE_BODY_MARGINS = (16, 16, 16, 16)
 _LABEL_BODY_MARGINS = (10, 8, 10, 8)
@@ -1006,7 +1007,7 @@ class WidthSlider(QSlider):
             }
             QSlider:horizontal:focus { border-color: {{ULTRAVIEW_AUTHOR_SELECTION}}; }
             QSlider::groove:horizontal {
-                height: 3px; background: {{ULTRAVIEW_AUTHOR_LINE}}; border-radius: 1px;
+                height: 3px; background: {{ULTRAVIEW_CHROME_LINE_STRONG}}; border-radius: 1px;
             }
             QSlider::sub-page:horizontal { background: {{ULTRAVIEW_AUTHOR_SELECTION}}; }
             QSlider::handle:horizontal {
@@ -1070,11 +1071,11 @@ class _DrawPreview(QWidget):
         painter.scale(scale, scale)
         left = 5 + width / 2
         span = self.width() / scale - 2 * left
-        path = QPainterPath(QPointF(left, 5))
+        path = QPainterPath(QPointF(left, 0))
         for index in range(4):
             x = left + span * index / 4
-            sign = 1 if index % 2 else -1
-            path.cubicTo(x + span / 12, sign * 17, x + span / 6, sign * 7, x + span / 4, sign * 5)
+            y = 12 if index % 2 else -12
+            path.cubicTo(x + span / 12, y, x + span / 6, y, x + span / 4, 0)
         painter.setPen(QPen(color, width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.drawPath(path)
 
@@ -1347,7 +1348,7 @@ class _PreviewChoiceButton(QToolButton):
         # Font-size rows are numbers only — a baseline preview made them look
         # like line-width and squeezed larger digits off the narrow column.
         text_left = 12.0
-        if self._presentation not in ("font", "font_size"):
+        if self._presentation not in ("font", "font_size", "card_size"):
             self._paint_preview(painter, preview)
             text_left = 44.0
         painter.setPen(text_color)
@@ -1483,6 +1484,7 @@ class FormatChoiceFlyout(ToolFlyoutSurface):
 
     min_width = 0
     choice_selected = pyqtSignal(object)
+    width_preview = pyqtSignal(object)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent, windowed=False)
@@ -1492,6 +1494,54 @@ class FormatChoiceFlyout(ToolFlyoutSurface):
 
     def presentation_role(self) -> str:
         return self._presentation
+
+    def present_width(self, current: int | None, maximum: int) -> None:
+        """Show the actual saved width, with no write on opening or dismissal."""
+        self._begin_present()
+        self._presentation = "line_width"
+        self._columns = 1
+        self.min_width = 244
+        self.setMinimumWidth(self.min_width)
+        self.set_body_margins(*_LABEL_BODY_MARGINS)
+        host = QWidget(self._content)
+        row = QHBoxLayout(host)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        slider = WidthSlider(host)
+        slider.setObjectName("ultraViewFormatWidthSlider")
+        slider.setMaximum(maximum)
+        mixed = type(current) is not int
+        slider.setProperty("mixed", mixed)
+        if not mixed:
+            slider.setValue(current)
+        label = QLabel("混合" if mixed else f"{current} px", host)
+        label.setObjectName("ultraViewFormatWidthValue")
+        label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        label.setMinimumWidth(label.fontMetrics().horizontalAdvance(f"{maximum} px"))
+        row.addWidget(slider, 1)
+        row.addWidget(label)
+        self.inner_layout().addWidget(host)
+        slider.sliderMoved.connect(self._preview_width)
+        slider.sliderReleased.connect(self._end_width_preview)
+        slider.valueChanged.connect(self._commit_width)
+
+    def cancel_width_drag(self) -> bool:
+        slider = self._content.findChild(WidthSlider)
+        return slider is not None and slider.cancel_drag()
+
+    def _preview_width(self, value: int) -> None:
+        self._content.findChild(QLabel, "ultraViewFormatWidthValue").setText(f"{value} px")
+        self.width_preview.emit(value)
+
+    def _end_width_preview(self) -> None:
+        slider = self.sender()
+        if slider.property("mixed") and slider.sliderPosition() == slider.value():
+            self._content.findChild(QLabel, "ultraViewFormatWidthValue").setText("混合")
+        self.width_preview.emit(None)
+
+    def _commit_width(self, value: int) -> None:
+        self.choice_selected.emit(value)
+        self.close()
 
     def present_labels(
         self,
@@ -1672,6 +1722,11 @@ class FormatChoiceFlyout(ToolFlyoutSurface):
 
 
 _ICON_FOR_KEY = {
+    "sync": Icons.ultraview_sync,
+    "open": Icons.ultraview_open_source,
+    "focus": Icons.ultraview_focus,
+    "fit": Icons.ultraview_fit_to_image,
+    "card_size": Icons.ultraview_fit,
     "lock": Icons.ultraview_lock,
     "duplicate": Icons.ultraview_copy,
     "align": Icons.ultraview_align_left,
@@ -1727,9 +1782,13 @@ class _FormatButton(QToolButton):
         self.setChecked(control.checked)
         self.setEnabled(control.enabled)
         tip = control.tooltip or control.label
+        if control.mixed:
+            tip = f"{tip} · 混合"
+        elif control.key == "width" and control.value is not None:
+            tip = f"{tip} · {control.value} px"
         if control.icon_role == "swatch" and control.swatch_role:
             appearance = resolve_swatch(control.swatch_role, control.value, active_author_theme())
-            if appearance.transparent:
+            if appearance.transparent and not control.mixed:
                 tip = "透明"
         self.setToolTip(tip)
         self.setAccessibleName(tip)
@@ -1759,8 +1818,11 @@ class _FormatButton(QToolButton):
         painter.setRenderHint(QPainter.Antialiasing, True)
         box = QRectF(self.rect()).adjusted(8.0, 8.0, -8.0, -8.0)
         if self._control.mixed:
-            painter.setPen(QPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_MUTED_INK"]), 1.6))
-            painter.drawLine(box.topLeft(), box.bottomRight())
+            painter.setPen(_ink())
+            font = painter.font()
+            font.setPixelSize(11)
+            painter.setFont(font)
+            painter.drawText(self.rect(), Qt.AlignCenter, "混合")
             return
         value = self._control.value
         if role == "swatch":
@@ -1827,6 +1889,8 @@ class SelectionToolbar(QFrame):
         self.setFixedHeight(_TOOLBAR_HEIGHT)
         self._kind = ""
         self._compact = False
+        self._available_width = _QWIDGETSIZE_MAX
+        self._overflow: tuple[str, ...] = ()
         self._caps: SelectionCapabilities | None = None
         self._schema: tuple | None = None
         self._buttons_by_key: dict[str, QToolButton] = {}
@@ -1849,7 +1913,8 @@ class SelectionToolbar(QFrame):
         self._more.setObjectName("ultraViewSelectionToolbarMore")
         self._more.setProperty("role", "selectionToolbarCell")
         self._more.setProperty("chrome", "ultraview")
-        self._more.setText("⋯")
+        self._more.setIcon(themed_glyph(Icons.ultraview_more, _ink))
+        self._more.setIconSize(QSize(18, 18))
         self._more.setToolTip("更多")
         self._more.setAccessibleName("更多")
         self._more.setFixedSize(_CONTROL_SIZE, _CONTROL_SIZE)
@@ -1858,7 +1923,6 @@ class SelectionToolbar(QFrame):
         self._more.setAttribute(Qt.WA_StyledBackground, True)
         self._more.clicked.connect(self.more_requested.emit)
         layout.addWidget(self._more)
-        self._wide_buttons: list[QToolButton] = []
         self._last_group = ""
         self.set_kind("sticky")
 
@@ -1875,28 +1939,55 @@ class SelectionToolbar(QFrame):
     def kind(self) -> str:
         return self._kind
 
+    def set_available_width(self, width: int) -> None:
+        self._available_width = max(0, int(width))
+
     def set_compact(self, compact: bool) -> None:
         self._compact = bool(compact)
-        wide = set(self._wide_buttons)
+        # Fit a prefix, including its group separators. Never leave a trailing
+        # divider, or make a hidden control unreachable from More.
+        margins = self.layout().contentsMargins()
+        remaining = self._available_width - margins.left() - margins.right() - self._more.width()
+        gap = self._body_layout.spacing()
+        pending = None
+        overflow = []
+        count = 0
         for index in range(self._body_layout.count()):
             widget = self._body_layout.itemAt(index).widget()
-            if widget is None:
+            if not isinstance(widget, QToolButton):
+                pending = widget
+                widget.hide()
                 continue
-            if widget in wide:
-                widget.setVisible(not self._compact)
+            cost = widget.width() + (gap if count else 0)
+            if pending is not None and count:
+                cost += pending.sizeHint().width() + gap
+            if overflow or cost > remaining:
+                widget.hide()
+                overflow.append(str(widget.property("formatKey")))
             else:
+                if pending is not None and count:
+                    pending.show()
                 widget.show()
+                remaining -= cost
+                count += 1
+            pending = None
+        self._overflow = tuple(overflow)
 
     def set_kind(self, kind: str) -> None:
         checked = str(kind or "sticky")
         self.schema_will_rebuild.emit()
         self._kind = checked
         self._clear_body()
-        if checked in {"card", "card_author"}:
-            self._schema = _controls_schema(checked, ())
-            self.set_compact(self._compact)
-            return
         placeholders = {
+            "card": (
+                ToolbarControl("sync", "更新"),
+                ToolbarControl("open", "打开源 View"),
+                ToolbarControl("focus", "放大查看"),
+                ToolbarControl("fit", "按原图比例"),
+                ToolbarControl("card_size", "大小"),
+                ToolbarControl("lock", "锁定", checkable=True),
+            ),
+            "card_author": (ToolbarControl("lock", "锁定", checkable=True),),
             "sticky": (
                 ToolbarControl(
                     "palette",
@@ -1916,6 +2007,7 @@ class SelectionToolbar(QFrame):
                 ToolbarControl("bold", "B", "加粗", checkable=True, icon_role="glyph", visible_text="B", group="format"),
                 ToolbarControl("italic", "I", "斜体", checkable=True, icon_role="glyph", visible_text="I", group="format"),
                 ToolbarControl("underline", "U", "下划线", checkable=True, icon_role="glyph", visible_text="U", group="format"),
+                ToolbarControl("link", "链接", "编辑链接", group="format"),
                 ToolbarControl("lock", "锁定", "锁定", checkable=True, icon_role="icon", wide=True, group="object"),
             ),
             "shape": (
@@ -1982,10 +2074,12 @@ class SelectionToolbar(QFrame):
 
     def apply_capabilities(self, caps: SelectionCapabilities) -> None:
         """Update controls in place unless the control schema changed."""
+        if self._caps is not None and self._caps.selection != caps.selection:
+            self.schema_will_rebuild.emit()
         self._caps = caps
         kind = str(caps.kind or "mixed")
         self._kind = kind
-        if kind in {"card", "card_author", "empty", ""}:
+        if kind in {"empty", ""}:
             schema = _controls_schema(kind, ())
             if schema != self._schema:
                 self.schema_will_rebuild.emit()
@@ -2018,9 +2112,7 @@ class SelectionToolbar(QFrame):
         return self._caps
 
     def overflow_keys(self) -> tuple[str, ...]:
-        if not self._compact or self._caps is None:
-            return ()
-        return tuple(control.key for control in self._caps.controls if control.wide)
+        return self._overflow
 
     def prepare_layout(self) -> None:
         """Activate outer and body layouts so sizeHint matches the schema."""
@@ -2037,9 +2129,9 @@ class SelectionToolbar(QFrame):
                 widget.hide()
                 widget.setParent(None)
                 widget.deleteLater()
-        self._wide_buttons = []
         self._last_group = ""
         self._buttons_by_key = {}
+        self._overflow = ()
         self._dividers = []
         self._schema = None
 
@@ -2109,17 +2201,12 @@ class SelectionToolbar(QFrame):
         self._body_layout.addWidget(button)
         button.show()
         self._buttons_by_key[control.key] = button
-        if control.wide:
-            self._wide_buttons.append(button)
 
     def _update_controls(self, controls: Sequence[ToolbarControl]) -> None:
-        self._wide_buttons = []
         for control in controls:
             button = self._buttons_by_key.get(control.key)
             if isinstance(button, _FormatButton):
                 button.apply_control(control)
-            if control.wide and button is not None:
-                self._wide_buttons.append(button)
 
     def _add_body_button(
         self,
