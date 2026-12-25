@@ -1,11 +1,17 @@
 """Deterministic QImage contracts for UltraView author-object rendering."""
 from __future__ import annotations
 
+import numpy as np
+import pytest
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QImage, QPainter
+from PyQt5.QtWidgets import QApplication, QWidget
 
 from mf4_analyzer.ui.chart_stack.ultraview.author_geometry import board_point_to_pixels
 from mf4_analyzer.ui.chart_stack.ultraview.author_render import draw_author_objects
+from mf4_analyzer.ui.chart_stack.ultraview.author_widgets import BoardTextEditor, StickyNoteWidget
 from mf4_analyzer.ui.chart_stack.ultraview.free_grid import GridMetrics
+from mf4_analyzer.ui.chart_stack.ultraview.viewport import scale_grid_metrics
 from mf4_analyzer.ui.ultraview_state import (
     BoardBox,
     BoardPoint,
@@ -141,10 +147,7 @@ def test_graphite_filled_labels_use_the_same_ink_and_fill(qapp):
 
 
 def test_sticky_editor_and_paint_layer_share_paper_color_and_short_corner(qtbot):
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtWidgets import QWidget
     from mf4_analyzer.ui.chart_stack.ultraview.author_style import sticky_colors
-    from mf4_analyzer.ui.chart_stack.ultraview.author_widgets import StickyNoteWidget
 
     host = QWidget()
     qtbot.addWidget(host)
@@ -174,3 +177,80 @@ def test_sticky_editor_and_paint_layer_share_paper_color_and_short_corner(qtbot)
             assert surface.pixelColor(6, 6) == paper
             assert surface.pixelColor(0, 0).alpha() < 200
             assert surface.pixelColor(3, 0).alpha() >= 240
+
+_ZOOMS = (0.4, 0.5, 0.75, 1.0, 2.0)
+_SHORT_BOX = BoardBox(0, 0, 3, 0.7)
+_LABELS = (
+    TextObject("text", "text", box=_SHORT_BOX, text="HgM", fill_palette="yellow"),
+    StickyObject("fixed", "sticky", box=_SHORT_BOX, text="HgM", font_size=14),
+    StickyObject("auto", "sticky", box=BoardBox(0, 0, 3, 3), text="HgM"),
+    StickyObject("small", "sticky", box=_SHORT_BOX, text="HgM"),
+    StickyObject("medium", "sticky", box=BoardBox(0, 0, 3, 1.5), text="HgM"),
+    ShapeObject("shape", "shape", box=_SHORT_BOX, text="HgM", stroke_palette="red"),
+    ConnectorObject("line", "connector", text="HgM", stroke_palette="red",
+                    end=ConnectorEndpoint(BoardPoint(2, 1))),
+)
+
+
+def _ink_bounds(item, metrics, widget=None):
+    # Dark text on pale paper, with coloured outlines and connector strokes.
+    image = QImage(520, 390, QImage.Format_RGBA8888)
+    image.fill(Qt.white)
+    painter = QPainter(image)
+    try:
+        if widget is None:
+            draw_author_objects(painter, [item], metrics, theme="light")
+        else:
+            painter.translate(widget.pos())
+            widget.render(painter, flags=QWidget.DrawChildren)
+    finally:
+        painter.end()
+    rgba = np.frombuffer(image.constBits().asstring(image.sizeInBytes()), np.uint8)
+    rgb = rgba.reshape(image.height(), image.width(), 4)[:, :, :3]
+    y, x = np.nonzero(rgb.max(axis=2) < 150)
+    assert x.size, (item.object_id, metrics.scale)
+    return x.min(), y.min(), x.max() - x.min() + 1, y.max() - y.min() + 1
+
+
+@pytest.mark.parametrize("item", _LABELS, ids=lambda item: item.object_id)
+def test_label_ink_tracks_zoom_without_clipping(qapp, item):
+    base = _ink_bounds(item, _metrics())
+    for zoom in _ZOOMS:
+        metrics = scale_grid_metrics(_metrics(), zoom)
+        bounds = _ink_bounds(item, metrics)
+        # Integer QFont pixel sizes plus glyph hinting cost up to two pixels.
+        assert bounds == pytest.approx(tuple(v * zoom for v in base), abs=2)
+        if not isinstance(item, ConnectorObject):
+            bottom = board_point_to_pixels((0, item.box.height), metrics)[1]
+            assert bounds[1] + bounds[3] < bottom
+
+
+@pytest.mark.parametrize("item", _LABELS[:-1], ids=lambda item: item.object_id)
+def test_live_editor_ink_matches_committed_label_after_zoom(qtbot, item):
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.resize(520, 390)
+    host.show()
+    if isinstance(item, StickyObject):
+        widget = StickyNoteWidget(host)
+        widget.apply_object(item, _metrics(), theme="light")
+        editor = widget.editor()
+    else:
+        widget = editor = BoardTextEditor(host)
+        style = (item if isinstance(item, TextObject) else
+                 TextObject(item.object_id, "text", box=item.box, **item.text_style.to_dict()))
+        widget.begin_edit(object_id=item.object_id, text=item.text, box=item.box,
+                          metrics=_metrics(), style=style, theme="light")
+    # The three auto notes exercise both clamps and a 78 px tall note at 1×.
+    base_px = {"auto": 22, "small": 10, "medium": 78 * 0.19}.get(item.object_id, 14)
+    editor.setCursorWidth(0)
+    for zoom in _ZOOMS:
+        metrics = scale_grid_metrics(_metrics(), zoom)
+        widget.update_board_geometry(metrics)
+        QApplication.processEvents()
+        assert editor.font().pixelSize() == round(base_px * zoom)
+        actual = _ink_bounds(item, metrics, widget)
+        expected = _ink_bounds(item, metrics)
+        assert actual[:2] == pytest.approx(expected[:2], abs=1), (zoom, actual, expected)
+        assert abs(actual[3] - expected[3]) <= 1
+        assert abs(actual[2] - expected[2]) <= 2

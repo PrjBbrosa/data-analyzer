@@ -23,6 +23,8 @@ LIGHT_THEME: Final = "light"
 DARK_THEME: Final = "dark"
 DEFAULT_THEME: Final[Theme] = LIGHT_THEME
 
+TEXT_INSET_PX: Final = 7.0
+
 INK_TOKEN: Final = "ink"
 TRANSPARENT_TOKEN: Final = "transparent"
 DEFAULT_STICKY_PALETTE: Final = "yellow"
@@ -271,6 +273,13 @@ def normalize_sticky_palette(token: object) -> str:
 def normalize_ink_palette(token: object) -> str:
     """Return a valid opaque paint token; arbitrary/transparent paint is not valid."""
     return token if isinstance(token, str) and token in _INK_LIGHT else DEFAULT_INK_PALETTE
+
+
+def sticky_font_px(size: str | int, width: float, height: float, scale: float) -> float:
+    """Use already-projected dimensions, scaling only the size limits."""
+    if size == "auto":
+        return max(10.0 * scale, min(22.0 * scale, min(width, height) * 0.19))
+    return float(size) * scale
 
 
 def sticky_colors(token: object, theme: object = DEFAULT_THEME) -> tuple[RGB, RGB, RGB]:

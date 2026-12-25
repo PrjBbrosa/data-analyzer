@@ -32,13 +32,13 @@ from .author_style import (
     ink_color,
     pen_color,
     sticky_colors,
+    sticky_font_px,
+    TEXT_INSET_PX,
 )
 from .floating_layout import STICKY_RADIUS
 from .free_grid import GridMetrics
 
 
-_DEFAULT_STICKY_FONT_PX = 15.0
-_TEXT_INSET_PX = 7.0
 _ARROW_HEAD_PX = 10.0
 
 
@@ -106,19 +106,15 @@ def _draw_sticky(
     if rect is None:
         return
     fill, border, foreground = sticky_colors(item.palette, theme)
-    radius = min(STICKY_RADIUS * factor, max(0.0, min(rect.width(), rect.height()) / 7.0))
+    text_scale = metrics.scale * factor
+    radius = min(STICKY_RADIUS * text_scale, max(0.0, min(rect.width(), rect.height()) / 7.0))
     painter.setPen(_pen(border, 1.2 * factor))
     painter.setBrush(QColor(*fill))
     painter.drawRoundedRect(rect, radius, radius)
-    font_px = (
-        _auto_sticky_font_px(rect, factor)
-        if item.font_size == "auto"
-        else max(8.0 * factor, float(item.font_size) * factor)
-    )
+    font_px = sticky_font_px(item.font_size, rect.width(), rect.height(), text_scale)
     _draw_plain_text(
         painter,
-        rect.adjusted(_TEXT_INSET_PX * factor, _TEXT_INSET_PX * factor,
-                      -_TEXT_INSET_PX * factor, -_TEXT_INSET_PX * factor),
+        _text_rect(rect, text_scale),
         item.text,
         color=QColor(*foreground),
         font_role="sans",
@@ -142,20 +138,20 @@ def _draw_text_object(
     rect = _pixel_rect(item.box, metrics, origin, factor)
     if rect is None:
         return
+    text_scale = metrics.scale * factor
     if item.fill_palette is not None and item.fill_palette != TRANSPARENT_TOKEN:
         fill, _border, _foreground = fill_colors(item.fill_palette, theme)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(*fill))
-        painter.drawRoundedRect(rect, 4.0 * factor, 4.0 * factor)
+        painter.drawRoundedRect(rect, 4.0 * text_scale, 4.0 * text_scale)
     painter.setOpacity(max(0.0, min(1.0, item.opacity / 100.0)))
     _draw_plain_text(
         painter,
-        rect.adjusted(_TEXT_INSET_PX * factor, _TEXT_INSET_PX * factor,
-                      -_TEXT_INSET_PX * factor, -_TEXT_INSET_PX * factor),
+        _text_rect(rect, text_scale),
         item.text,
         color=QColor(*ink_color(item.text_palette, theme)),
         font_role=item.font_role,
-        font_px=float(item.font_size) * factor,
+        font_px=float(item.font_size) * text_scale,
         align=item.align,
         bold=item.bold,
         italic=item.italic,
@@ -189,15 +185,15 @@ def _draw_shape(
         painter.setBrush(QColor(*fill))
     painter.drawPath(path)
     if draw_text and item.text:
+        text_scale = metrics.scale * factor
         style = item.text_style
         _draw_plain_text(
             painter,
-            rect.adjusted(_TEXT_INSET_PX * factor, _TEXT_INSET_PX * factor,
-                          -_TEXT_INSET_PX * factor, -_TEXT_INSET_PX * factor),
+            _text_rect(rect, text_scale),
             item.text,
             color=QColor(*ink_color(style.text_palette, theme)),
             font_role="sans",
-            font_px=float(style.font_size) * factor,
+            font_px=float(style.font_size) * text_scale,
             align=style.align,
             bold=style.bold,
             italic=style.italic,
@@ -263,16 +259,20 @@ def _draw_connector(
         if not head.isEmpty():
             painter.drawPolygon(head)
     if draw_text and item.text:
+        text_scale = metrics.scale * factor
         style = item.text_style
         mid = points[len(points) // 2]
-        label = QRectF(mid.x() - 48.0 * factor, mid.y() - 12.0 * factor, 96.0 * factor, 24.0 * factor)
+        label = QRectF(
+            mid.x() - 48.0 * text_scale, mid.y() - 12.0 * text_scale,
+            96.0 * text_scale, 24.0 * text_scale,
+        )
         _draw_plain_text(
             painter,
             label,
             item.text,
             color=QColor(*ink_color(style.text_palette, theme)),
             font_role="sans",
-            font_px=float(style.font_size) * factor,
+            font_px=float(style.font_size) * text_scale,
             align=style.align,
             bold=style.bold,
             italic=style.italic,
@@ -487,9 +487,9 @@ def _format_list_text(text: str, list_style: object) -> str:
     return "\n".join(f"{index}. {line}" for index, line in enumerate(lines, 1))
 
 
-def _auto_sticky_font_px(rect: QRectF, factor: float) -> float:
-    target = min(rect.width(), rect.height()) * 0.19
-    return max(10.0 * factor, min(22.0 * factor, target))
+def _text_rect(rect: QRectF, scale: float) -> QRectF:
+    inset = TEXT_INSET_PX * scale
+    return rect.adjusted(inset, inset, -inset, -inset)
 
 
 def _positive_scale(value: object) -> float:

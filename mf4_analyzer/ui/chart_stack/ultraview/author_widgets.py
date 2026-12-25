@@ -35,10 +35,18 @@ from .author_geometry import board_box_to_pixels
 from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
 
 from .author_style import (
-    DEFAULT_THEME, fill_colors, font_candidates, ink_color, is_transparent_token, sticky_colors,
+    DEFAULT_THEME, TEXT_INSET_PX, fill_colors, font_candidates, ink_color,
+    is_transparent_token, sticky_colors, sticky_font_px,
 )
 from .floating_layout import STICKY_RADIUS
 from .free_grid import GridMetrics
+
+
+def _editor_insets(scale: float) -> tuple[int, int]:
+    # QPlainTextEdit shows a scrollbar if a line exactly fills the viewport.
+    # Leave one extra pixel below it so centred text stays on the same axis.
+    inset = max(1, round(TEXT_INSET_PX * scale))
+    return inset, max(1, inset - 1)
 
 
 class _BoundedPlainTextEdit(QPlainTextEdit):
@@ -54,6 +62,7 @@ class _BoundedPlainTextEdit(QPlainTextEdit):
         self._limit = max(1, int(limit))
         self._clamping = False
         self._ime_composing = False
+        self.document().setDocumentMargin(0)
         self.setTabChangesFocus(False)
         self.setWordWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
         self.textChanged.connect(self._clamp_to_limit)
@@ -136,6 +145,7 @@ class StickyNoteWidget(QFrame):
         self._origin_offset = (0.0, 0.0)
         self._theme = DEFAULT_THEME
         self._item: StickyObject | None = None
+        self._applied_size: tuple[int, int] | None = None
         self._editor = _BoundedPlainTextEdit(MAX_STICKY_TEXT, self)
         self._editor.setObjectName("ultraViewStickyNoteEditor")
         self._editor.setFrameShape(QFrame.NoFrame)
@@ -175,7 +185,7 @@ class StickyNoteWidget(QFrame):
         self._origin_offset = _origin(origin_offset)
         self._theme = str(theme or DEFAULT_THEME)
         self._editor.set_bounded_text(item.text)
-        self._apply_palette(item)
+        self._applied_size = None
         self.update_board_geometry(metrics, origin_offset=self._origin_offset)
 
     def update_board_geometry(
@@ -200,8 +210,16 @@ class StickyNoteWidget(QFrame):
             return
         x, y, width, height = mapped
         rect = QRect(round(x), round(y), max(1, round(width)), max(1, round(height)))
+        if self._item is not None:
+            scale = self._metrics.scale
+            size = sticky_font_px(self._item.font_size, width, height, scale)
+            radius = min(STICKY_RADIUS * scale, min(width, height) / 7.0)
+            sizes = (max(1, round(size)), round(radius))
+            if sizes != self._applied_size:
+                self._apply_palette(self._item, *sizes)
+                self._applied_size = sizes
         self.setGeometry(rect)
-        self._editor.setGeometry(self.contentsRect().adjusted(7, 7, -7, -7))
+        self._position_editor()
         self.show()
 
     def begin_edit(self) -> None:
@@ -227,34 +245,37 @@ class StickyNoteWidget(QFrame):
     def hide_edit(self) -> None:
         self.hide()
         self._item = None
+        self._applied_size = None
         self._object_id = ""
         self._box = None
         self._metrics = None
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
-        self._editor.setGeometry(self.contentsRect().adjusted(7, 7, -7, -7))
+        self._position_editor()
+
+    def _position_editor(self) -> None:
+        if self._metrics is not None:
+            inset, bottom = _editor_insets(self._metrics.scale)
+            self._editor.setGeometry(self.rect().adjusted(inset, inset, -inset, -bottom))
 
     def set_author_theme(self, theme: str) -> None:
         if self._theme != theme:
             self._theme = theme
-            if self._item is not None:
-                self._apply_palette(self._item)
+            if self._item is not None and self._applied_size is not None:
+                self._apply_palette(self._item, *self._applied_size)
 
-    def _apply_palette(self, item: StickyObject) -> None:
+    def _apply_palette(self, item: StickyObject, size_px: int, radius: int) -> None:
         fill, border, foreground = sticky_colors(item.palette, self._theme)
-        size = 11 if item.font_size == "auto" else int(item.font_size)
-        scale = float(getattr(self._metrics, "scale", 1.0) or 1.0) if self._metrics else 1.0
-        size_px = max(1, int(round(size * scale)))
         family = _font_family("sans")
         self.setStyleSheet(
             "QFrame#ultraViewStickyNote {"
             f"background: rgb({fill[0]}, {fill[1]}, {fill[2]});"
             f"border: 1px solid rgb({border[0]}, {border[1]}, {border[2]});"
-            f"border-radius: {STICKY_RADIUS}px;"
+            f"border-radius: {radius}px;"
             "}"
             "QPlainTextEdit#ultraViewStickyNoteEditor {"
-            "background: transparent; border: none;"
+            "background: transparent; border: none; padding: 0;"
             f"color: rgb({foreground[0]}, {foreground[1]}, {foreground[2]});"
             f"font-family: '{family}';"
             f"font-size: {size_px}px;"
@@ -292,6 +313,7 @@ class BoardTextEditor(_BoundedPlainTextEdit):
         self._origin_offset = (0.0, 0.0)
         self._theme = DEFAULT_THEME
         self._style: TextObject | None = None
+        self._applied_font_scale = 1.0
         self.commit_requested.connect(self.commit)
         self.cancel_requested.connect(self.cancel)
         self.ime_committed.connect(self._on_ime_committed)
@@ -366,11 +388,7 @@ class BoardTextEditor(_BoundedPlainTextEdit):
             return
         x, y, width, height = mapped
         self.setGeometry(round(x), round(y), max(1, round(width)), max(1, round(height)))
-        new_scale = float(getattr(self._metrics, "scale", 1.0) or 1.0)
-        if (
-            self._style is not None
-            and abs(new_scale - getattr(self, "_applied_font_scale", new_scale)) > 1e-6
-        ):
+        if abs(self._metrics.scale - self._applied_font_scale) > 1e-6:
             self._apply_style(self._style)
 
     def commit(self) -> None:
@@ -412,8 +430,9 @@ class BoardTextEditor(_BoundedPlainTextEdit):
             fill = f"rgb({fill_rgb[0]}, {fill_rgb[1]}, {fill_rgb[2]})"
         family = _font_family(item.font_role if item else "sans")
         size = int(item.font_size) if item is not None else 14
-        scale = float(getattr(self._metrics, "scale", 1.0) or 1.0) if self._metrics else 1.0
+        scale = self._metrics.scale if self._metrics else 1.0
         size_px = max(1, int(round(size * scale)))
+        inset, bottom = _editor_insets(scale)
         bold = bool(item.bold) if item else False
         italic = bool(item.italic) if item else False
         underline = bool(item.underline) if item else False
@@ -423,8 +442,9 @@ class BoardTextEditor(_BoundedPlainTextEdit):
         set_themed_style(self, "QPlainTextEdit#ultraViewBoardTextEditor {"
             f"color: rgb({foreground[0]}, {foreground[1]}, {foreground[2]});"
             f"background: {fill};"
-            f"border: 1px solid {{{{ULTRAVIEW_AUTHOR_LAYER_SELECTION}}}}; border-radius: 4px;"
-            "padding: 6px;"
+            f"border: 1px solid {{{{ULTRAVIEW_AUTHOR_LAYER_SELECTION}}}};"
+            f"border-radius: {round(4 * scale)}px;"
+            f"padding: {inset - 1}px; padding-bottom: {bottom - 1}px;"
             f"font-family: '{family}';"
             f"font-size: {size_px}px;"
             f"font-weight: {700 if bold else 400};"
@@ -436,6 +456,10 @@ class BoardTextEditor(_BoundedPlainTextEdit):
         font.setBold(bold)
         font.setItalic(italic)
         font.setUnderline(underline)
+        option = self.document().defaultTextOption()
+        align = item.align if item else "left"
+        option.setAlignment({"center": Qt.AlignHCenter, "right": Qt.AlignRight}.get(align, Qt.AlignLeft))
+        self.document().setDefaultTextOption(option)
         _apply_editor_font(self, font)
         self._applied_font_scale = scale
 
