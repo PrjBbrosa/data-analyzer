@@ -6,14 +6,17 @@ Author flyouts remain in ``author_chrome``.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 
 from PyQt5.QtCore import QEvent, QRect, QRectF, QSize, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QButtonGroup,
+    QCheckBox,
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -27,18 +30,25 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.icons import Icons, icon_device_pixel_ratio
-from mf4_analyzer.ui_kit.themed_icon import themed_glyph
+from mf4_analyzer.ui_kit.themed_icon import themed_glyph, themed_icon
 from mf4_analyzer.ui.ultraview_state import LAYOUT_SLOTS
 
-from .floating_layout import MENU_ROW_HEIGHT
+from .floating_layout import GRID_CELL_HEIGHT, MENU_ROW_HEIGHT, SEGMENT_HEIGHT
+from .smart_layout_settings import (
+    DENSITIES,
+    DENSITY_LABELS,
+    MODE_LABELS,
+    load_smart_layout_policy,
+    set_smart_layout_density,
+    set_smart_layout_mode,
+    set_smart_layout_preserve_locked,
+)
 from .chrome_common import (
     uv_brand,
-    uv_canvas_deep,
     uv_danger,
     uv_ink,
     uv_line,
     uv_muted,
-    uv_paper,
     uv_wash,
     _InlineNameEditor,
 )
@@ -60,8 +70,9 @@ def board_popover_height(rows: int) -> int:
     list_h = count * BOARD_ROW_HEIGHT + max(0, count - 1) + _BOARD_LIST_BOTTOM_PAD
     return _BOARD_POPOVER_MARGIN * 2 + list_h + _BOARD_POPOVER_GAP + _BOARD_CREATE_HEIGHT
 
-_LAYOUT_THUMB_SIZE = QSize(88, 54)
-_LAYOUT_THUMB_CELL = QSize(168, 118)
+_LAYOUT_THUMB_SIZE = QSize(34, 23)
+_LAYOUT_COLUMNS = 4
+_LAYOUT_THUMB_CELL = QSize(GRID_CELL_HEIGHT, GRID_CELL_HEIGHT)
 _HERO_LAYOUT_IDS = frozenset({"hero_left_4", "hero_top_4"})
 
 _LAYOUT_THUMB_SCHEMES: dict[str, tuple[tuple[float, float, float, float], ...]] = {
@@ -100,37 +111,36 @@ _LAYOUT_THUMB_SCHEMES: dict[str, tuple[tuple[float, float, float, float], ...]] 
 }
 
 def layout_thumbnail_icon(layout_id: str) -> QIcon:
-    """Paint a paper-card preview: inset canvas, gutters, weighted hero slot."""
-    logical_w, logical_h = _LAYOUT_THUMB_SIZE.width(), _LAYOUT_THUMB_SIZE.height()
+    """Resolve both ink states against the active theme when it changes."""
+    return themed_icon(partial(_layout_thumbnail, layout_id))
+
+
+def _layout_thumbnail(layout_id: str) -> QIcon:
     dpr = icon_device_pixel_ratio()
-    pixmap = QPixmap(max(1, int(round(logical_w * dpr))), max(1, int(round(logical_h * dpr))))
-    pixmap.setDevicePixelRatio(dpr)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    painter.setPen(uv_line())
-    painter.setBrush(uv_paper())
-    painter.drawRoundedRect(QRectF(0.5, 0.5, logical_w - 1.0, logical_h - 1.0), 7, 7)
-    inset = QRectF(5.0, 5.0, logical_w - 10.0, logical_h - 10.0)
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(uv_canvas_deep())
-    painter.drawRoundedRect(inset, 4, 4)
-    cells = _LAYOUT_THUMB_SCHEMES.get(str(layout_id), _LAYOUT_THUMB_SCHEMES["grid_2x2"])
-    gutter = 2.4
-    hero = str(layout_id) in _HERO_LAYOUT_IDS
-    slot_line = QColor(uv_brand().red(), uv_brand().green(), uv_brand().blue(), 55)
-    aux_fill = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_AUX_FILL"])
-    hero_fill = QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_HERO_FILL"])
-    for index, (left, top, width, height) in enumerate(cells):
-        x = inset.x() + left * inset.width() + gutter
-        y = inset.y() + top * inset.height() + gutter
-        w = max(2.0, width * inset.width() - gutter * 2.0)
-        h = max(2.0, height * inset.height() - gutter * 2.0)
-        painter.setBrush(hero_fill if hero and index == 0 else aux_fill)
-        painter.setPen(slot_line)
-        painter.drawRoundedRect(QRectF(x, y, w, h), 2.2, 2.2)
-    painter.end()
-    return QIcon(pixmap)
+    icon = QIcon()
+    for state, color in ((QIcon.Off, uv_muted()), (QIcon.On, uv_brand())):
+        pixmap = QPixmap(_LAYOUT_THUMB_SIZE * dpr)
+        pixmap.setDevicePixelRatio(dpr)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setPen(color)
+        painter.setBrush(Qt.NoBrush)
+        painter.scale(_LAYOUT_THUMB_SIZE.width() / 34, _LAYOUT_THUMB_SIZE.height() / 23)
+        cells = _LAYOUT_THUMB_SCHEMES.get(layout_id, _LAYOUT_THUMB_SCHEMES["grid_2x2"])
+        for index, (left, top, width, height) in enumerate(cells):
+            if index == 0 and layout_id in _HERO_LAYOUT_IDS:
+                painter.setBrush(uv_wash())
+            else:
+                painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(
+                QRectF(left * 34 + 1, top * 23 + 1, width * 34 - 2, height * 23 - 2),
+                1, 1,
+            )
+        painter.end()
+        icon.addPixmap(pixmap, QIcon.Normal, state)
+    return icon
+
 
 class _BoardListDelegate(QStyledItemDelegate):
     """Draw check + name + copy/delete without stealing InternalMove."""
@@ -678,15 +688,15 @@ class BoardPopover(QFrame):
         self._fit_list_to_contents()
 
 class LayoutPicker(QFrame):
-    """Eight template previews; Page owns confirmation and free-grid history."""
+    """Page confirms and projects Board changes. Only policy clicks write settings."""
 
     layout_id_chosen = pyqtSignal(str)
+    free_grid_toggled = pyqtSignal(bool)
+    auto_arrange_requested = pyqtSignal()
+    compact_arrange_requested = pyqtSignal()
+    undo_arrange_requested = pyqtSignal()
 
-    def __init__(
-        self,
-        labels: Mapping[str, str],
-        parent: QWidget | None = None,
-    ) -> None:
+    def __init__(self, labels: Mapping[str, str], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("ultraViewLayoutPopover")
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -694,53 +704,148 @@ class LayoutPicker(QFrame):
         self._buttons: dict[str, QToolButton] = {}
         self._view_count = 0
         root = QVBoxLayout(self)
-        root.setContentsMargins(12, 10, 12, 12)
+        root.setContentsMargins(10, 10, 10, 10)
         root.setSpacing(8)
-        heading = QLabel("布局", self)
+        switch = QHBoxLayout()
+        switch.setSpacing(2)
+        root.addLayout(switch)
+        modes = QButtonGroup(self)
+        self._free = self._segment(modes, switch, "PopoverFreeGrid", "自由摆放")
+        self._templates = self._segment(modes, switch, "PopoverTemplate", "模板")
+        for button, icon in (
+            (self._free, Icons.ultraview_free_grid),
+            (self._templates, Icons.ultraview_layout),
+        ):
+            button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            button.setIcon(themed_glyph(icon, uv_muted))
+        self._free.clicked.connect(self._choose_mode)
+        self._templates.clicked.connect(self._choose_mode)
+        self._scroll = QScrollArea(self)
+        self._scroll.setObjectName("ultraViewLayoutPopoverScroll")
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setFrameShape(QFrame.NoFrame)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        root.addWidget(self._scroll, 1)
+        body = QWidget()
+        body.setAutoFillBackground(False)
+        content = QVBoxLayout(body)
+        content.setContentsMargins(0, 0, 0, 0)
+        content.setSpacing(0)
+        self._options = self._build_options(body)
+        self._gallery = self._build_gallery(body)
+        content.addWidget(self._options)
+        content.addWidget(self._gallery)
+        self._scroll.setWidget(body)
+        self._is_free = False
+        self.set_current("", free_grid=False)
+
+    def _segment(
+        self, group: QButtonGroup, row: QHBoxLayout, key: str, label: str
+    ) -> QToolButton:
+        button = QToolButton(self)
+        button.setObjectName(f"ultraViewLayout{key}")
+        button.setProperty("role", "layoutSegment")
+        button.setText(label)
+        button.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        button.setCheckable(True)
+        button.setToolTip(label)
+        button.setAccessibleName(label)
+        button.setFocusPolicy(Qt.TabFocus)
+        button.setFixedHeight(SEGMENT_HEIGHT)
+        button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        group.addButton(button)
+        row.addWidget(button, 1)
+        return button
+
+    def _build_options(self, parent: QWidget) -> QWidget:
+        host = QWidget(parent)
+        layout = QVBoxLayout(host)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self._commands = {}
+        for key, title, help_text, icon, signal in (
+            ("Organize", "智能排版", "重新计算大小与位置", Icons.ultraview_layout,
+             self.auto_arrange_requested),
+            ("Compact", "紧凑排列", "保持大小，消除空洞", Icons.ultraview_fit,
+             self.compact_arrange_requested),
+            ("Undo", "撤销排版", "恢复上次排版前的大小与位置", Icons.ultraview_reset_zoom,
+             self.undo_arrange_requested),
+        ):
+            button = QToolButton(host)
+            button.setObjectName(f"ultraViewLayoutPopover{key}")
+            button.setProperty("role", "layoutCommand")
+            button.setIcon(themed_glyph(icon, uv_muted))
+            button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            button.setText(title)
+            button.setToolTip(help_text)
+            button.setAccessibleName(title)
+            button.setFocusPolicy(Qt.TabFocus)
+            button.setFixedHeight(MENU_ROW_HEIGHT)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.clicked.connect(signal)
+            self._commands[key] = button
+            layout.addWidget(button)
+        heading = QLabel("智能排版的方式", host)
         heading.setObjectName("ultraViewLayoutPopoverTitle")
         heading.setProperty("role", "popoverTitle")
-        root.addWidget(heading, 0)
-        self._intro = QLabel(self)
-        self._intro.setObjectName("ultraViewLayoutPopoverIntro")
-        self._intro.setWordWrap(True)
-        self._intro.setText("选择模板 · 当前 0 个 View；自由网格可由左侧独立开关进入")
-        root.addWidget(self._intro, 0)
-        grid_host = QWidget(self)
-        grid = QGridLayout(grid_host)
-        grid.setContentsMargins(0, 0, 8, 0)
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(8)
+        layout.addWidget(heading)
+        self._choices = {}
+        for key, label, values, labels in (
+            ("Mode", "大小", ("preserve_salience", "balanced", "equal_grid"), MODE_LABELS),
+            ("Density", "疏密", DENSITIES, DENSITY_LABELS),
+        ):
+            row = QHBoxLayout()
+            row.setSpacing(3)
+            row.addWidget(QLabel(label, host))
+            group = QButtonGroup(host)
+            for value in values:
+                button = self._segment(group, row, f"{key}_{value}", labels[value])
+                button.setProperty("setting", key)
+                button.setProperty("choice", value)
+                button.clicked.connect(self._choose_setting)
+                self._choices[value] = button
+            layout.addLayout(row)
+        self._locked = QCheckBox("保留锁定卡片", host)
+        self._locked.setObjectName("ultraViewLayoutPreserveLocked")
+        self._locked.setAccessibleName(self._locked.text())
+        self._locked.setToolTip("排版时保持锁定卡片的大小和位置")
+        self._locked.setFocusPolicy(Qt.TabFocus)
+        self._locked.setFixedHeight(MENU_ROW_HEIGHT)
+        self._locked.clicked.connect(set_smart_layout_preserve_locked)
+        layout.addWidget(self._locked)
+        layout.addStretch()
+        return host
+
+    def _build_gallery(self, parent: QWidget) -> QWidget:
+        host = QWidget(parent)
+        grid = QGridLayout(host)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(4)
         self._group = QButtonGroup(self)
-        self._group.setExclusive(True)
         for index, (layout_id, label) in enumerate(self._labels.items()):
-            button = QToolButton(self)
+            button = QToolButton(host)
             button.setObjectName(f"ultraViewLayoutThumb_{layout_id}")
             button.setCheckable(True)
-            button.setAutoRaise(True)
             button.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
             button.setIcon(layout_thumbnail_icon(layout_id))
             button.setIconSize(_LAYOUT_THUMB_SIZE)
-            button.setToolTip(str(label))
-            button.setAccessibleName(str(label))
             button.setProperty("layoutId", layout_id)
             button.setProperty("role", "layoutThumb")
             button.setMinimumSize(_LAYOUT_THUMB_CELL)
-            button.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+            button.setFixedHeight(GRID_CELL_HEIGHT)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.setFocusPolicy(Qt.TabFocus)
+            button.setText(f"{len(LAYOUT_SLOTS[layout_id])} 格")
             button.clicked.connect(self._on_thumb_clicked)
-            self._apply_thumb_caption(button, layout_id, current=False)
             self._group.addButton(button)
             self._buttons[layout_id] = button
-            grid.addWidget(button, index // 2, index % 2)
-        scroll = QScrollArea(self)
-        scroll.setObjectName("ultraViewLayoutPopoverScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        scroll.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
-        scroll.setWidget(grid_host)
-        self._scroll = scroll
-        root.addWidget(scroll, 1)
+            grid.addWidget(button, *divmod(index, _LAYOUT_COLUMNS))
+        self._intro = QLabel(host)
+        self._intro.setObjectName("ultraViewLayoutPopoverIntro")
+        grid.addWidget(self._intro, grid.rowCount(), 0, 1, _LAYOUT_COLUMNS)
+        grid.setRowStretch(grid.rowCount(), 1)
+        return host
 
     def thumb_button(self, layout_id: str) -> QToolButton | None:
         return self._buttons.get(str(layout_id))
@@ -748,54 +853,61 @@ class LayoutPicker(QFrame):
     def intro_label(self) -> QLabel:
         return self._intro
 
-    def _scrollbar_extent(self) -> int:
-        return max(0, int(self.style().pixelMetric(QStyle.PM_ScrollBarExtent)))
-
     def sizeHint(self) -> QSize:  # noqa: N802
-        cell_w, cell_h = _LAYOUT_THUMB_CELL.width(), _LAYOUT_THUMB_CELL.height()
-        # 12 outer + two cells + gap + 8 content-to-viewport + scrollbar + 12 outer
-        width = 12 + cell_w * 2 + 8 + 8 + self._scrollbar_extent() + 12
-        return QSize(width, 10 + 22 + 8 + 36 + 8 + cell_h * 4 + 8 * 3 + 12)
+        panel = self._options if self._is_free else self._gallery
+        return QSize(288, 22 + SEGMENT_HEIGHT + 8 + panel.sizeHint().height())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        cell_w = _LAYOUT_THUMB_CELL.width()
-        width = 12 + cell_w * 2 + 8 + 8 + self._scrollbar_extent() + 12
-        return QSize(width, 160)
+        return QSize(288, 160)
 
-    def set_current(self, layout_id: str, *, free_grid: bool, view_count: int | None = None) -> None:
+    def set_current(
+        self, layout_id: str, *, free_grid: bool, view_count: int | None = None,
+        placed_count: int = 0, can_undo: bool = False,
+    ) -> None:
         if view_count is not None:
             try:
                 self._view_count = max(0, int(view_count))
             except (TypeError, ValueError):
                 self._view_count = 0
-        is_free_grid = bool(free_grid)
-        self._group.setExclusive(not is_free_grid)
-        if is_free_grid:
-            self._intro.setText("当前为自由网格；选择任一模板即可切回")
-        else:
-            self._intro.setText(
-                f"选择模板 · 当前 {self._view_count} 个 View；自由网格可由左侧独立开关进入"
-            )
+        self._is_free = free_grid
+        self._free.setChecked(free_grid)
+        self._templates.setChecked(not free_grid)
+        self._options.setVisible(free_grid)
+        self._gallery.setVisible(not free_grid)
+        self._commands["Organize"].setEnabled(placed_count >= 2)
+        self._commands["Compact"].setEnabled(placed_count >= 2)
+        self._commands["Undo"].setEnabled(can_undo)
+        if free_grid:
+            policy = load_smart_layout_policy()
+            self._choices[policy.mode].setChecked(True)
+            self._choices[policy.density].setChecked(True)
+            self._locked.setChecked(policy.preserve_locked)
+        self._intro.setText(
+            f"选择模板 · 当前 {self._view_count} 个 View\n放不下的卡片会移到「未放置」"
+        )
+        self._group.setExclusive(False)
         for candidate, button in self._buttons.items():
-            checked = not is_free_grid and candidate == layout_id
-            blocked = button.blockSignals(True)
+            checked = not free_grid and candidate == layout_id
             button.setChecked(checked)
-            button.blockSignals(blocked)
-            self._apply_thumb_caption(button, candidate, current=checked)
+            caption = f"{self._labels[candidate]}，{button.text()}"
+            if checked:
+                caption += "，当前"
+            button.setToolTip(caption)
+            button.setAccessibleName(caption)
+        self._group.setExclusive(True)
+        self.updateGeometry()
 
-    def _capacity_label(self, layout_id: str) -> str:
-        slots = LAYOUT_SLOTS.get(str(layout_id), ())
-        return f"{len(slots)} 格" if slots else ""
+    def _choose_mode(self) -> None:
+        free_grid = self._free.isChecked()
+        if free_grid != self._is_free:
+            self.free_grid_toggled.emit(free_grid)
 
-    def _apply_thumb_caption(self, button: QToolButton, layout_id: str, *, current: bool) -> None:
-        label = str(self._labels.get(layout_id, layout_id))
-        suffix = "当前" if current else self._capacity_label(layout_id)
-        button.setText(f"{label}\n{suffix}" if suffix else label)
+    def _choose_setting(self) -> None:
+        button = self.sender()
+        if button.property("setting") == "Mode":
+            set_smart_layout_mode(button.property("choice"))
+        else:
+            set_smart_layout_density(button.property("choice"))
 
     def _on_thumb_clicked(self) -> None:
-        button = self.sender()
-        if not isinstance(button, QToolButton):
-            return
-        layout_id = str(button.property("layoutId") or "")
-        if layout_id:
-            self.layout_id_chosen.emit(layout_id)
+        self.layout_id_chosen.emit(self.sender().property("layoutId"))

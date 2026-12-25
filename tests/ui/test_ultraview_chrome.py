@@ -133,68 +133,36 @@ def test_tool_rail_emits_requested_panel_and_projects_active_badge(qtbot):
     assert not dot.isVisible()
 
 
-def test_tool_rail_free_grid_sits_between_library_and_layout(qtbot):
+def test_tool_rail_puts_layout_directly_between_library_and_filter(qtbot):
     rail = ToolRail()
     qtbot.addWidget(rail)
     rail.show()
     QTest.qWait(1)
     library = rail.panel_button(PANEL_LIBRARY)
     layout = rail.panel_button(PANEL_LAYOUT)
-    free = rail.free_grid_button()
     filter_button = rail.panel_button(PANEL_FILTER)
     assert library is not None and layout is not None and filter_button is not None
-    assert library.y() < free.y() < layout.y() < filter_button.y()
+    assert library.y() < layout.y() < filter_button.y()
+    assert rail.findChild(QToolButton, "ultraViewRailFreeGridButton") is None
 
 
 def test_tool_rail_layout_is_active_when_a_template_is_current(qtbot):
     rail = ToolRail()
     qtbot.addWidget(rail)
     layout = rail.panel_button(PANEL_LAYOUT)
-    free = rail.free_grid_button()
     assert layout is not None
     rail.set_free_grid_enabled(False)
     assert layout.property("modeActive") == "true"
     assert layout.property("panelOpen") != "true"
-    assert free.property("modeActive") != "true"
+    assert layout.property("primaryFill") == "false"
     rail.set_free_grid_enabled(True)
-    assert layout.property("modeActive") != "true"
-    assert free.property("modeActive") == "true"
+    assert layout.property("modeActive") == "false"
     rail.set_active_panel(PANEL_LAYOUT)
     assert layout.property("panelOpen") == "true"
-    assert layout.property("modeActive") != "true"
-    assert free.property("modeActive") == "true"
+    assert layout.property("modeActive") == "false"
+    assert layout.property("primaryFill") == "false"
     rail.set_active_panel(None)
-    assert layout.property("panelOpen") != "true"
-    rail.set_free_grid_enabled(False)
-    assert layout.property("modeActive") == "true"
-    assert layout.property("panelOpen") != "true"
-
-
-def test_tool_rail_free_grid_is_a_mode_toggle_not_a_panel(qtbot):
-    rail = ToolRail()
-    qtbot.addWidget(rail)
-    rail.show()
-
-    panels: list[str] = []
-    modes: list[bool] = []
-    rail.panel_requested.connect(panels.append)
-    rail.free_grid_toggled.connect(modes.append)
-    button = rail.free_grid_button()
-    assert button.text() == ""
-    assert button.toolTip()
-    assert button.accessibleName()
-    assert button.focusPolicy() == Qt.TabFocus
-
-    QTest.mouseClick(button, Qt.LeftButton)
-    assert modes == [True]
-    assert panels == []
-    rail.set_free_grid_enabled(True)
-    assert button.isChecked()
-    assert button.property("modeActive") == "true"
-    rail.set_active_panel(PANEL_FILTER)
-    assert button.isChecked()
-    assert button.property("modeActive") == "true"
-    assert panels == []
+    assert layout.property("panelOpen") == "false"
 
 
 def test_tool_rail_sync_all_sits_below_unplaced_and_is_not_a_panel(qtbot):
@@ -262,31 +230,33 @@ def test_compare_rail_stacks_filters_vertically(qtbot):
         assert current.x() == previous.x()
 
 
-def test_layout_picker_omits_free_grid_entry_and_keeps_template_thumbs(qtbot):
+def test_layout_picker_includes_free_grid_entry_and_keeps_template_thumbs(qtbot):
     picker = LayoutPicker(LAYOUT_LABELS_ZH)
     qtbot.addWidget(picker)
     picker.show()
     QTest.qWait(1)
-    assert picker.findChild(QToolButton, "ultraViewLayoutPopoverFreeGrid") is None
-    assert picker.findChild(QPushButton, "ultraViewLayoutPopoverOrganize") is None
-    assert picker.findChild(QPushButton, "ultraViewLayoutPopoverUndo") is None
+    assert picker.findChild(QToolButton, "ultraViewLayoutPopoverFreeGrid") is not None
+    assert picker.findChild(QToolButton, "ultraViewLayoutPopoverOrganize") is not None
+    assert picker.findChild(QToolButton, "ultraViewLayoutPopoverUndo") is not None
     assert picker.findChild(QPushButton, "ultraViewLayoutPopoverRedo") is None
     assert list(picker._buttons) == list(LAYOUT_LABELS_ZH)
     thumb = picker.thumb_button("hero_left_4")
     assert thumb is not None
-    assert thumb.minimumHeight() >= 104
-    assert thumb.iconSize() == QSize(88, 54)
-    assert "左主图 + 3 辅图" in thumb.text()
+    assert thumb.height() == 52
+    assert thumb.iconSize() == QSize(34, 23)
+    assert "左主图 + 3 辅图" in thumb.toolTip()
     left = picker.thumb_button("split_horizontal")
     right = picker.thumb_button("split_vertical")
-    below = picker.thumb_button("grid_2x2")
+    below = picker.thumb_button("hero_top_4")
     assert left is not None and right is not None and below is not None
     assert right.x() > left.x()
     assert abs(right.y() - left.y()) <= 8
     assert below.y() > left.y()
+    assert len({b.x() for b in picker._buttons.values()}) == 4
+    assert len({b.y() for b in picker._buttons.values()}) == 2
     picker.set_current("grid_2x2", free_grid=False, view_count=3)
     assert picker.thumb_button("grid_2x2").isChecked()
-    assert "当前" in picker.thumb_button("grid_2x2").text()
+    assert "当前" in picker.thumb_button("grid_2x2").toolTip()
     assert not picker.thumb_button("hero_left_4").isChecked()
     assert "选择模板" in picker.intro_label().text()
     assert "3 个 View" in picker.intro_label().text()
@@ -300,19 +270,20 @@ def test_layout_picker_reserves_scrollbar_extent_without_narrowing_thumbs(qtbot)
     QApplication.processEvents()
     sb = picker.style().pixelMetric(QStyle.PM_ScrollBarExtent)
     hint = picker.sizeHint()
-    assert hint.width() >= 12 + 168 * 2 + 8 + 8 + sb + 12
+    assert hint.width() >= 12 + 52 * 4 + 4 * 3 + sb + 12
     scroll = picker.findChild(QScrollArea, "ultraViewLayoutPopoverScroll")
     assert scroll is not None
     assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarAlwaysOff
     left = picker.thumb_button("split_horizontal")
     right = picker.thumb_button("split_vertical")
     assert left is not None and right is not None
-    assert left.minimumWidth() >= 168
-    assert right.minimumWidth() >= 168
-    assert right.x() - (left.x() + left.width()) >= 8
+    assert left.width() >= 52
+    assert right.width() >= 52
+    assert right.x() - (left.x() + left.width()) >= 4
     picker.set_current("grid_2x2", free_grid=True)
     assert not any(button.isChecked() for button in picker._buttons.values())
-    assert "自由网格" in picker.intro_label().text()
+    assert picker.findChild(QToolButton, "ultraViewLayoutPopoverFreeGrid").isChecked()
+    picker.set_current("grid_2x2", free_grid=False)
     chosen: list[str] = []
     picker.layout_id_chosen.connect(chosen.append)
     picker.thumb_button("hero_left_4").click()
@@ -697,28 +668,21 @@ def test_tool_rail_mode_active_is_independent_of_panel_open(qtbot):
     rail = ToolRail()
     qtbot.addWidget(rail)
     layout = rail.panel_button(PANEL_LAYOUT)
-    free = rail.free_grid_button()
     library = rail.panel_button(PANEL_LIBRARY)
     assert layout is not None and library is not None
     rail.set_free_grid_enabled(False)
     assert layout.property("modeActive") == "true"
     assert layout.property("panelOpen") != "true"
-    assert free.property("modeActive") != "true"
+    rail.set_filter_active(True)
+    filter_button = rail.panel_button(PANEL_FILTER)
     rail.set_active_panel(PANEL_LAYOUT)
     assert layout.property("modeActive") == "true"
     assert layout.property("panelOpen") == "true"
-    assert library.property("panelOpen") != "true"
+    assert filter_button.property("modeActive") == "true"
+    assert filter_button.property("panelOpen") == "false"
     rail.set_active_panel(None)
-    assert layout.property("modeActive") == "true"
-    assert layout.property("panelOpen") != "true"
-    rail.set_free_grid_enabled(True)
-    rail.set_active_panel(PANEL_LAYOUT)
-    assert free.property("modeActive") == "true"
-    assert layout.property("modeActive") != "true"
-    assert layout.property("panelOpen") == "true"
-    rail.set_active_panel(None)
-    assert free.property("modeActive") == "true"
-    assert layout.property("panelOpen") != "true"
+    assert filter_button.property("modeActive") == "true"
+    assert layout.property("panelOpen") == "false"
 
 
 def test_card_context_residents_are_open_sync_focus_and_more(qtbot):
@@ -1088,36 +1052,23 @@ def test_tool_rail_icon_color_tracks_mode_and_panel_open(qtbot):
     rail.show()
     layout = rail.panel_button(PANEL_LAYOUT)
     library = rail.panel_button(PANEL_LIBRARY)
-    free = rail.free_grid_button()
     assert layout is not None and library is not None
     rail.set_free_grid_enabled(False)
     layout_mode = _icon_mean_color(layout)
     library_rest = _icon_mean_color(library)
-    free_rest = _icon_mean_color(free)
-    assert _color_distance(layout_mode, library_rest) > 12
-    assert layout_mode.blue() >= layout_mode.red()
-    # Active glyphs are the selected-blue stroke, not a white-on-gradient fill.
-    assert layout_mode.blue() > 90
-    rail.set_free_grid_enabled(True)
-    layout_rest = _icon_mean_color(layout)
-    free_mode = _icon_mean_color(free)
-    assert _color_distance(layout_mode, layout_rest) > 12
-    assert _color_distance(free_rest, free_mode) > 12
-    assert free_mode.blue() >= free_mode.red()
-    rail.set_active_panel(PANEL_LIBRARY)
-    library_open = _icon_mean_color(library)
-    assert _color_distance(library_rest, library_open) > 12
-    assert library_open.blue() >= library_open.red()
-    for panel_id in (PANEL_LAYOUT, PANEL_FILTER, PANEL_UNPLACED):
+    filter_button = rail.panel_button(PANEL_FILTER)
+    filter_rest = _icon_mean_color(filter_button)
+    rail.set_filter_active(True)
+    active = _icon_mean_color(filter_button)
+    assert _color_distance(filter_rest, active) > 12
+    assert active.blue() > active.red()
+    for panel_id in (PANEL_LIBRARY, PANEL_LAYOUT, PANEL_FILTER, PANEL_UNPLACED):
         rail.set_active_panel(panel_id)
-        opened = rail.panel_button(panel_id)
-        assert opened is not None
-        color = _icon_mean_color(opened)
-        assert color.blue() >= color.red()
+        assert _color_distance(library_rest, _icon_mean_color(library)) < 6
+        assert _color_distance(layout_mode, _icon_mean_color(layout)) < 6
+        assert _color_distance(active, _icon_mean_color(filter_button)) < 6
     rail.set_active_panel(None)
-    assert library.property("panelOpen") != "true"
-    assert layout.property("modeActive") != "true"
-    assert free.property("modeActive") == "true"
+    assert library.property("panelOpen") == "false"
     island = GlobalIsland()
     qtbot.addWidget(island)
     island.set_active_panel("display")
@@ -1165,9 +1116,7 @@ def test_tool_rail_empty_board_paints_library_as_primary_cta(qtbot):
     rail.set_empty_board(False)
     assert library.property("emptyCta") != "true"
     retracted = _icon_mean_color(library)
-    # The empty-board CTA has retracted, but the library remains the visible
-    # destination; panel-open chrome deliberately keeps its filled treatment.
-    assert _color_distance(retracted, cta) < 12
+    assert _color_distance(retracted, rest) < 6
     rail.set_active_panel(None)
     closed = _icon_mean_color(library)
     assert _color_distance(closed, cta) > 12
@@ -1198,8 +1147,8 @@ class TestChromeGeometryUnderProductionQss:
         thumbs = list(picker._buttons.values())
         assert thumbs
         for thumb in thumbs:
-            assert thumb.minimumHeight() >= 104
-            assert thumb.minimumWidth() >= 168
+            assert thumb.height() == 52
+            assert thumb.width() >= 52
 
 
 _PARENT_FILL = QColor("#3A6A74")

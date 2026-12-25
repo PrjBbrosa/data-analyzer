@@ -712,7 +712,7 @@ def test_ultraview_quickref_describes_released_authoring_tools():
     existing = rows["已有连线与笔画"]
     assert pointer.keys == ("V", "Esc")
     assert "激光笔" in pointer.sub
-    assert "整块单击" in pointer.sub
+    assert "再次单击或点右下角" in pointer.sub
     assert "发光圆点" in pointer.sub
     assert "不选择" not in pointer.sub
     assert sticky.keys == ("N",)

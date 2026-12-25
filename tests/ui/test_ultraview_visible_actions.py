@@ -18,7 +18,7 @@ def test_visible_creation_controls_all_have_page_consumers(qapp, qtbot):
 
     rail = page.tool_rail()
     assert rail.receivers(rail.panel_requested) > 0
-    assert rail.receivers(rail.free_grid_toggled) > 0
+    assert page._layout_popover.receivers(page._layout_popover.free_grid_toggled) > 0
     assert rail.receivers(rail.sync_all_requested) > 0
 
     visible_enabled = [
@@ -38,7 +38,7 @@ def test_visible_creation_controls_all_have_page_consumers(qapp, qtbot):
                 f"{tool} is visible+enabled but Page has no pin consumer"
             )
             continue
-        if button is rail.free_grid_button() or button is rail.sync_all_button():
+        if button is rail.sync_all_button():
             continue
         assert button.property("panel"), (
             f"visible enabled rail button {button.objectName()} has no known consumer"

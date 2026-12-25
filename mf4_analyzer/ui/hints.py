@@ -1424,7 +1424,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.pointer",
-        text="整块单击指针，弹出鼠标/激光笔",
+        text="再点指针或右下角，选鼠标或激光笔",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=84,
@@ -1452,7 +1452,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.free_grid",
-        text="自由网格可扩展，窄轨切回模板",
+        text="布局面板可切换自由摆放和模板",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=88,

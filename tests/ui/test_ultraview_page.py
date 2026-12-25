@@ -3765,7 +3765,7 @@ def test_layout_picker_exposes_template_thumbnails(qtbot):
     picker = harness.page._layout_popover
     assert picker.thumb_button("hero_left_4") is not None
     assert picker.thumb_button("grid_4x3") is not None
-    assert picker.findChild(QToolButton, "ultraViewLayoutPopoverFreeGrid") is None
+    assert picker.findChild(QToolButton, "ultraViewLayoutPopoverFreeGrid").isChecked()
     picker.thumb_button("grid_2x2").click()
     assert harness.layouts == ["grid_2x2"]
 
@@ -4336,14 +4336,16 @@ def test_filter_overlay_is_a_vertical_stack(qtbot):
         assert current.y() > previous.y()
 
 
-def test_free_grid_rail_toggle_does_not_open_an_overlay(qtbot):
+def test_free_grid_toggle_is_inside_layout_panel(qtbot):
     harness = _Harness(qtbot)
-    qtbot.wait(20)
-    QTest.mouseClick(harness.page.tool_rail().free_grid_button(), Qt.LeftButton)
+    page = harness.page
+    page.tool_rail().panel_button(PANEL_LAYOUT).click()
+    template = page._layout_popover.findChild(QToolButton, "ultraViewLayoutPopoverTemplate")
+    assert template.isVisible() and template.accessibleName() and template.toolTip()
+    QTest.mouseClick(template, Qt.LeftButton)
     assert harness.free_grid == [False]
-    assert harness.page.active_panel() is None
-    assert not harness.page.compare_rail().isVisible()
-    assert not harness.page._layout_popover.isVisible()
+    assert page.active_panel() == PANEL_LAYOUT
+    assert not page.compare_rail().isVisible()
 
 
 def test_free_grid_to_template_overflow_opens_unplaced(qtbot):
@@ -4389,7 +4391,7 @@ def test_closing_layout_panel_does_not_change_layout_mode(qtbot):
     rail = harness.page.tool_rail()
     layout = rail.panel_button(PANEL_LAYOUT)
     assert layout is not None
-    assert rail.free_grid_button().property("modeActive") == "true"
+    assert harness.page._layout_popover.findChild(QToolButton, "ultraViewLayoutPopoverFreeGrid").isChecked()
     assert layout.property("modeActive") != "true"
     QTest.mouseClick(layout, Qt.LeftButton)
     qtbot.wait(10)

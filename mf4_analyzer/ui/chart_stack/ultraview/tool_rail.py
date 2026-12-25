@@ -39,11 +39,9 @@ from .author_tools import (
     normalize_pointer_mode,
 )
 from .chrome_common import (
-    uv_brand,
     uv_paper,
     uv_line_strong,
     uv_muted,
-    uv_presentation_icon,
     uv_selected,
     _icon_button,
     _repolish,
@@ -145,6 +143,24 @@ class _AuthorToolButton(QToolButton):
 
     pin_requested = pyqtSignal(str)
 
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(uv_selected() if self.isChecked() else uv_muted())
+        if not self.isEnabled():
+            painter.setOpacity(0.45)
+        if self.property("authorTool") != AUTHOR_TOOL_TEXT:
+            x, y = self.width() - 5, self.height() - 5
+            triangle = QPainterPath()
+            triangle.moveTo(x - 5, y)
+            triangle.lineTo(x, y - 5)
+            triangle.lineTo(x, y)
+            painter.drawPath(triangle)
+        if self.property("pinned") == "true":
+            painter.drawEllipse(QPoint(self.width() - 6, 6), 3, 3)
+
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.LeftButton and self.isEnabled():
             self.pin_requested.emit(str(self.property("authorTool") or ""))
@@ -154,19 +170,20 @@ class _AuthorToolButton(QToolButton):
 
 
 class _PointerToolButton(_AuthorToolButton):
-    """One pointer tile whose complete hit area opens the pointer popover."""
+    """The corner toggles options directly, the body selects first."""
 
     menu_requested = pyqtSignal()
 
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        # Mouse, QAbstractButton.click(), and macOS AXPress all emit clicked.
-        # Keyboard Space/Enter are handled below so they share this slot
-        # without QAbstractButton also synthesizing a second click().
-        self.clicked.connect(self._on_standard_activate)
-
-    def _on_standard_activate(self, _checked: bool = False) -> None:
-        self.menu_requested.emit()
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        pos = event.pos()
+        if (event.button() == Qt.LeftButton and self.isDown()
+                and self.rect().contains(pos)
+                and pos.x() >= self.width() - 12 and pos.y() >= self.height() - 12):
+            self.setDown(False)
+            self.menu_requested.emit()
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def nextCheckState(self) -> None:  # noqa: N802
         """Keep checked/active state owned by ToolRail, not by this click."""
@@ -174,7 +191,7 @@ class _PointerToolButton(_AuthorToolButton):
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter) and self.isEnabled():
-            self._on_standard_activate()
+            self.menu_requested.emit()
             event.accept()
             return
         super().keyPressEvent(event)
@@ -230,7 +247,6 @@ class ToolRail(QFrame):
     tool_pinned_changed = pyqtSignal(str, bool)
     pointer_mode_requested = pyqtSignal(str)
     pointer_menu_requested = pyqtSignal()
-    free_grid_toggled = pyqtSignal(bool)
     ref_dropped = pyqtSignal(str, str)
     sync_all_requested = pyqtSignal()
 
@@ -287,6 +303,7 @@ class ToolRail(QFrame):
         self._active_tool = AUTHOR_TOOL_SELECT
         self._pointer_mode = POINTER_MODE_MOUSE
         self._pointer_menu_open = False
+        self._pointer_selected_by_click = False
         self._pinned_tool: str | None = None
         self._draw_subtool = DEFAULT_DRAW_SUBTOOL
         self._group_layouts: list[QVBoxLayout] = []
@@ -305,17 +322,6 @@ class ToolRail(QFrame):
         root.setSpacing(0)
         nav_group, nav_layout = self._make_rail_group()
         for index, (panel_id, short_name, tooltip, icon_factory) in enumerate(self._PANEL_SPECS):
-            if index == 1:
-                self._free_grid = _rail_button(
-                    self,
-                    object_name="ultraViewRailFreeGridButton",
-                    icon=themed_glyph(Icons.ultraview_free_grid, uv_muted),
-                    tooltip="切换自由网格（12 列基准网格）",
-                    accessible_name="切换自由网格（12 列基准网格）",
-                )
-                self._free_grid.setCheckable(True)
-                self._free_grid.clicked.connect(self._on_free_grid_clicked)
-                nav_layout.addWidget(self._free_grid, 0, Qt.AlignHCenter)
             if index == 3:
                 root.addWidget(nav_group, 0, Qt.AlignHCenter)
                 if self._visible_author_tools:
@@ -385,9 +391,6 @@ class ToolRail(QFrame):
     def panel_button(self, panel_id: str) -> QToolButton | None:
         return self._buttons.get(str(panel_id))
 
-    def free_grid_button(self) -> QToolButton:
-        return self._free_grid
-
     def tool_button(self, tool: str) -> QToolButton | None:
         """Return a creation-tool button without exposing its panel siblings."""
         return self._tool_buttons.get(str(tool))
@@ -423,6 +426,7 @@ class ToolRail(QFrame):
         self._creation_enabled = bool(enabled)
         self._creation_disabled_reason = str(reason or "创作工具仅在自由网格中可用")
         if not self._creation_enabled:
+            self._pointer_selected_by_click = False
             self._active_tool = AUTHOR_TOOL_SELECT
             self._pinned_tool = None
         self._sync_creation_states()
@@ -438,6 +442,8 @@ class ToolRail(QFrame):
                 self._sync_creation_states()
                 return
             raise ValueError(f"unknown authoring tool: {checked}")
+        if checked != AUTHOR_TOOL_SELECT:
+            self._pointer_selected_by_click = False
         self._active_tool = checked
         self._pinned_tool = checked if pinned and checked != AUTHOR_TOOL_SELECT else None
         self._sync_creation_states()
@@ -459,6 +465,8 @@ class ToolRail(QFrame):
         if self._pointer_menu_open == wanted:
             return
         self._pointer_menu_open = wanted
+        if not wanted:
+            self._pointer_selected_by_click = False
         self._sync_creation_states()
 
     def set_draw_subtool(self, tool: str) -> None:
@@ -533,6 +541,8 @@ class ToolRail(QFrame):
         key = str(panel_id) if panel_id is not None else None
         if key not in self._buttons:
             key = None
+        if key is not None:
+            self._pointer_selected_by_click = False
         self._active_panel = key
         self._sync_button_states()
 
@@ -568,27 +578,13 @@ class ToolRail(QFrame):
         buttons = [
             *self._buttons.values(),
             *self._tool_buttons.values(),
-            getattr(self, "_free_grid", None),
             getattr(self, "_sync_all", None),
         ]
         return tuple(button for button in buttons if button is not None)
 
     def _primary_fill_button(self) -> QToolButton | None:
-        """One rail tile may own the selected-blue wash.
-
-        Priority: author active (including Pointer) > open panel > empty-board
-        CTA > persistent mode. Filter persistence, warning dots, and count
-        badges are never primary.
-        """
-        if self._creation_enabled and self._active_tool in self._tool_buttons:
-            return self._tool_buttons.get(self._active_tool)
-        if self._active_panel in self._buttons:
-            return self._buttons[self._active_panel]
-        if self._empty_board:
-            return self._buttons.get(PANEL_LIBRARY)
-        if self._free_grid_enabled:
-            return self._free_grid
-        return self._buttons.get(PANEL_LAYOUT)
+        # Panel visibility and an applied filter never claim the tool highlight.
+        return self._tool_buttons.get(self._active_tool) if self._creation_enabled else None
 
     def _sync_primary_fill(self) -> None:
         owner = self._primary_fill_button()
@@ -618,26 +614,9 @@ class ToolRail(QFrame):
             button.setChecked(panel_open)
             factory = self._icon_factories.get(candidate)
             if factory is not None:
-                filled = button is self._primary_fill_button()
-                if filled:
-                    button.setIcon(factory(uv_presentation_icon()))
-                else:
-                    button.setIcon(
-                        factory(_ultraview_icon_color(active=mode_active or panel_open))
-                    )
-        blocked = self._free_grid.blockSignals(True)
-        self._free_grid.setChecked(self._free_grid_enabled)
-        self._free_grid.blockSignals(blocked)
-        _set_flag(self._free_grid, "modeActive", self._free_grid_enabled)
-        _set_flag(self._free_grid, "panelOpen", False)
-        _set_flag(self._free_grid, "active", False)
-        filled_free = self._free_grid is self._primary_fill_button()
-        self._free_grid.setIcon(themed_glyph(
-            Icons.ultraview_free_grid,
-            uv_presentation_icon if filled_free else (
-                uv_brand if self._free_grid_enabled else uv_muted
-            ),
-        ))
+                button.setIcon(factory(_ultraview_icon_color(
+                    active=(candidate == PANEL_FILTER and self._filter_active) or empty_cta,
+                )))
         sync_all = getattr(self, "_sync_all", None)
         if sync_all is not None:
             sync_all.setIcon(themed_glyph(
@@ -745,12 +724,7 @@ class ToolRail(QFrame):
             button.setCheckable(True)
             if tool == AUTHOR_TOOL_SELECT:
                 button.setProperty("open", "false")
-                # Pointer deliberately does not apply its last mode on click:
-                # Mouse and Laser are explicit choices in the CanvasHost flyout.
-                # Do not connect clicked here — _PointerToolButton already
-                # routes clicked → menu_requested, and a second connection
-                # would double-fire.
-                pass
+                button.clicked.connect(self._on_pointer_clicked)
             else:
                 button.clicked.connect(self._on_tool_clicked)
                 button.pin_requested.connect(self._on_tool_pin_requested)
@@ -895,9 +869,16 @@ class ToolRail(QFrame):
         tool = str(button.property("authorTool") or "")
         if tool not in self._tool_buttons:
             return
-        if tool != self._active_tool:
-            self.set_active_tool(tool, pinned=False)
+        self.set_active_tool(tool, pinned=tool == self._pinned_tool)
         self.tool_requested.emit(tool)
+
+    def _on_pointer_clicked(self) -> None:
+        if self._pointer_menu_open or self._pointer_selected_by_click:
+            self._on_pointer_menu_requested()
+            return
+        self._pointer_selected_by_click = True
+        self.set_active_tool(AUTHOR_TOOL_SELECT)
+        self.tool_requested.emit(AUTHOR_TOOL_SELECT)
 
     def _on_pointer_menu_requested(self) -> None:
         if not self._creation_enabled:
@@ -911,9 +892,6 @@ class ToolRail(QFrame):
         now_pinned = checked != self._pinned_tool
         self.set_active_tool(checked, pinned=now_pinned)
         self.tool_pinned_changed.emit(checked, now_pinned)
-
-    def _on_free_grid_clicked(self) -> None:
-        self.free_grid_toggled.emit(self._free_grid.isChecked())
 
     def _on_sync_all_clicked(self) -> None:
         self.sync_all_requested.emit()

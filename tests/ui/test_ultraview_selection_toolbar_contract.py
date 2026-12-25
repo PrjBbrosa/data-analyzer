@@ -217,7 +217,7 @@ def test_existing_panel_action_inventory_is_unchanged(qtbot):
     )
     assert rail.tool_button("connector") is None
     assert rail.tool_button(AUTHOR_TOOL_DRAW) is not None
-    assert rail.free_grid_button() is not None
+    assert not rail.findChildren(QWidget, "ultraViewRailFreeGridButton")
     assert rail.sync_all_button() is not None
 
 

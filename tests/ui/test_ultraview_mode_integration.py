@@ -175,7 +175,7 @@ def test_main_window_ultraview_opens_independent_panel_without_stealing_mode(
     qapp.processEvents()
     assert page.library_panel().isVisible()
     assert page.board().layout_mode == "free_grid"
-    assert page.tool_rail().free_grid_button().property("modeActive") == "true"
+    assert page._layout_popover.findChild(QToolButton, "ultraViewLayoutPopoverFreeGrid").isChecked()
     assert page._free_grid.isVisible()
     assert page._free_grid.width() > 0
     assert page._free_grid.height() > 0

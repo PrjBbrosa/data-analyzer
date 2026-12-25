@@ -320,7 +320,6 @@ def _moonstone_facts(page) -> dict[str, Any]:
                     if dot_alpha is None or pixel.alpha() > int(dot_alpha):
                         dot_alpha = pixel.alpha()
     layout_btn = page.tool_rail().panel_button("layout")
-    free_btn = page.tool_rail().free_grid_button()
     return {
         "canvas_sample": {
             "x": sample_x,
@@ -334,9 +333,9 @@ def _moonstone_facts(page) -> dict[str, Any]:
         "dot_alpha": dot_alpha,
         "dot_tile_key": list(host._dot_tile_key) if getattr(host, "_dot_tile_key", None) else None,
         "layout_icon": _mean_icon_color(layout_btn) if layout_btn is not None else None,
-        "free_grid_icon": _mean_icon_color(free_btn),
+        "layout_mode": page.board().layout_mode,
         "layout_mode_active": layout_btn.property("modeActive") if layout_btn is not None else None,
-        "free_grid_mode_active": free_btn.property("modeActive"),
+        "free_grid_mode_active": page._layout_popover.findChild(QWidget, "ultraViewLayoutPopoverFreeGrid").isChecked(),
     }
 
 
@@ -528,7 +527,7 @@ def _layout_picker_facts(page) -> dict[str, Any]:
         for name in (
             "ultraViewLayoutPopoverOrganize",
             "ultraViewLayoutPopoverUndo",
-            "ultraViewLayoutPopoverRedo",
+            "ultraViewLayoutPopoverCompact",
         )
         if picker.findChild(QWidget, name) is not None
     ]
@@ -993,7 +992,7 @@ def _capture_wave3_shots(app: QApplication, page, snap) -> None:
     _to_free_grid(app, page)
     pointer = page.tool_rail().tool_button(AUTHOR_TOOL_SELECT)
     if pointer is not None:
-        pointer.click()
+        page._show_pointer_popover()
         _pump(app, page)
     snap(
         "pointer_popup_1280",
@@ -1005,7 +1004,7 @@ def _capture_wave3_shots(app: QApplication, page, snap) -> None:
     _pump(app, page)
     pointer = page.tool_rail().tool_button(AUTHOR_TOOL_SELECT)
     if pointer is not None and not page.pointer_popover().isVisible():
-        pointer.click()
+        page._show_pointer_popover()
         _pump(app, page)
     snap(
         "pointer_popup_800",
@@ -1778,16 +1777,14 @@ def assert_geometry(manifest: dict[str, Any]) -> None:
     layout_facts = (geometry.get("layout_1280") or {}).get("layout_picker") or {}
     if int(layout_facts.get("thumb_count") or 0) != 8:
         errors.append(f"layout_1280 expected 8 thumbs, got {layout_facts.get('thumb_count')}")
-    if layout_facts.get("history_buttons"):
-        errors.append(f"layout_1280 still has history buttons: {layout_facts.get('history_buttons')}")
+    if set(layout_facts.get("history_buttons") or ()) != {
+        "ultraViewLayoutPopoverOrganize", "ultraViewLayoutPopoverCompact", "ultraViewLayoutPopoverUndo",
+    }:
+        errors.append("layout_1280 missing free arrangement actions")
     thumbs = layout_facts.get("thumbs") or {}
-    left = thumbs.get("split_horizontal") or {}
-    right = thumbs.get("split_vertical") or {}
-    below = thumbs.get("grid_2x2") or {}
-    if int(right.get("x") or 0) <= int(left.get("x") or 0):
-        errors.append("layout_1280 thumbs are not two columns")
-    if int(below.get("y") or 0) <= int(left.get("y") or 0):
-        errors.append("layout_1280 thumbs are not four rows")
+    if layout_facts.get("checked"):
+        if len({t["x"] for t in thumbs.values()}) != 4 or len({t["y"] for t in thumbs.values()}) != 2:
+            errors.append("layout_1280 expected four columns and two rows")
     in_span = layout_facts.get("trigger_center_in_span")
     adjacent = layout_facts.get("vertically_adjacent")
     if not in_span and not adjacent:

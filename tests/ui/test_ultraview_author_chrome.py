@@ -361,7 +361,9 @@ def test_author_active_button_renders_selected_blue_wash(qtbot, qapp):
     image = _button_image(sticky)
     # Sample inside the rounded corners and outside the 20px glyph.
     start = image.pixelColor(5, 5)
-    end = image.pixelColor(image.width() - 6, image.height() - 6)
+    end = image.pixelColor(5, image.height() - 6)
+    triangle = image.pixelColor(image.width() - 6, image.height() - 6)
+    assert triangle.blue() - triangle.red() > 70
     wash = QColor(ULTRAVIEW_TITANIUM["selected_wash"])
     selected = QColor(ULTRAVIEW_TITANIUM["selected"])
     assert start.blue() >= start.red()
@@ -541,13 +543,12 @@ def test_release_rail_has_minimum_intragroup_gaps_and_divider_clear_space(qtbot)
     rail.show()
     QApplication.processEvents()
     library = rail.panel_button(PANEL_LIBRARY)
-    free = rail.free_grid_button()
     layout = rail.panel_button(PANEL_LAYOUT)
     filt = rail.panel_button("filter")
     sticky = rail.tool_button(AUTHOR_TOOL_STICKY)
     text = rail.tool_button(AUTHOR_TOOL_TEXT)
-    assert None not in (library, free, layout, filt, sticky, text)
-    assert _map_top(free, rail) - _map_bottom(library, rail) - 1 == RAIL_GROUP_GAP
+    assert None not in (library, layout, filt, sticky, text)
+    assert _map_top(layout, rail) - _map_bottom(library, rail) - 1 == RAIL_GROUP_GAP
     assert _map_top(text, rail) - _map_bottom(sticky, rail) - 1 == RAIL_GROUP_GAP
     divider = rail.findChild(QFrame, "ultraViewToolRailCreationDivider")
     assert divider is not None
@@ -556,7 +557,7 @@ def test_release_rail_has_minimum_intragroup_gaps_and_divider_clear_space(qtbot)
     rail.adjustSize()
     rail.resize(rail.sizeHint())
     QApplication.processEvents()
-    assert _map_top(free, rail) - _map_bottom(library, rail) - 1 == RAIL_GROUP_GAP_COMPACT
+    assert _map_top(layout, rail) - _map_bottom(library, rail) - 1 == RAIL_GROUP_GAP_COMPACT
     assert _map_top(divider, rail) - _map_bottom(filt, rail) - 1 == RAIL_DIVIDER_CLEAR_COMPACT
 
 
@@ -728,7 +729,7 @@ def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qtbot):
     ("compact", "expected_size"),
     ((False, RAIL_BUTTON_SIZE), (True, RAIL_BUTTON_SIZE_COMPACT)),
 )
-def test_pointer_tile_any_click_or_keyboard_activation_opens_menu_without_selecting(qtbot, compact, expected_size):
+def test_pointer_tile_selects_then_opens_on_second_click_or_corner(qtbot, compact, expected_size):
     rail = ToolRail()
     qtbot.addWidget(rail)
     rail.set_creation_enabled(True)
@@ -743,13 +744,20 @@ def test_pointer_tile_any_click_or_keyboard_activation_opens_menu_without_select
     rail.pointer_menu_requested.connect(lambda: menus.append(1))
     assert pointer.size() == QSize(expected_size, expected_size)
 
+    rail.set_active_tool(AUTHOR_TOOL_STICKY)
     QTest.mouseClick(pointer, Qt.LeftButton, Qt.NoModifier, QPoint(3, 3))
-    QTest.mouseClick(pointer, Qt.LeftButton, Qt.NoModifier, QPoint(pointer.width() - 3, 3))
+    assert not menus
+    assert tools == [AUTHOR_TOOL_SELECT]
+    assert rail.active_tool() == AUTHOR_TOOL_SELECT
+    QTest.mouseClick(pointer, Qt.LeftButton)
+    assert menus == [1]
+    rail.set_active_tool(AUTHOR_TOOL_STICKY)
+    QTest.mouseClick(pointer, Qt.LeftButton, Qt.NoModifier, QPoint(pointer.width()-5, pointer.height()-5))
+    assert menus == [1, 1]
     pointer.setFocus(Qt.OtherFocusReason)
     QTest.keyClick(pointer, Qt.Key_Space)
-
     assert menus == [1, 1, 1]
-    assert tools == []
+    assert tools == [AUTHOR_TOOL_SELECT]
 
 
 def test_pointer_standard_click_emits_menu_requested_once(qtbot):
@@ -770,13 +778,15 @@ def test_pointer_standard_click_emits_menu_requested_once(qtbot):
     assert pointer.property("panelOpen") == "false"
 
     pointer.click()
+    assert not menus and tools == [AUTHOR_TOOL_SELECT]
+    pointer.click()
     assert menus == [1]
     QTest.mouseClick(pointer, Qt.LeftButton)
     assert menus == [1, 1]
     pointer.setFocus(Qt.OtherFocusReason)
     QTest.keyClick(pointer, Qt.Key_Return)
     assert menus == [1, 1, 1]
-    assert tools == []
+    assert tools == [AUTHOR_TOOL_SELECT]
 
 
 def test_opening_pointer_popup_does_not_change_mode_selection_history_or_zoom(qtbot):
@@ -790,6 +800,8 @@ def test_opening_pointer_popup_does_not_change_mode_selection_history_or_zoom(qt
     before_payload = board_to_payload(harness.board)
     pointer = page.tool_rail().tool_button(AUTHOR_TOOL_SELECT)
     assert pointer is not None
+    pointer.click()
+    assert not page.pointer_popover().isVisible()
     pointer.click()
     QApplication.processEvents()
     popover = page.pointer_popover()

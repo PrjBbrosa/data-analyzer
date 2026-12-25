@@ -350,7 +350,6 @@ def test_rail_and_sticky_popover_fit_800x560(qtbot):
         button
         for button in (
             rail.panel_button("library"),
-            rail.free_grid_button(),
             rail.panel_button("layout"),
             rail.panel_button("filter"),
             rail.panel_button("unplaced"),

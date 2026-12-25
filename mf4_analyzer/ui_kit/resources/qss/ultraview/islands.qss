@@ -226,20 +226,38 @@ QScrollArea#ultraViewLayoutPopoverScroll {
 QScrollArea#ultraViewLayoutPopoverScroll QWidget#qt_scrollarea_viewport {
     background-color: transparent;
 }
-QFrame#ultraViewLayoutPopover QToolButton[role="layoutThumb"] {
-    /* Content box = `_LAYOUT_THUMB_CELL` (168×118) − padding − 2×1px border.
-     * Must set min-* so the generic `QToolButton { min-height: 22px }` does
-     * not polish the Python minimum down to 42px. */
-    min-width: 154px;
-    min-height: 98px;
-    padding: 8px 6px 10px 6px;
+QFrame#ultraViewLayoutPopover QToolButton {
+    padding: 0px;
     border-width: 1px;
     border-style: solid;
     border-color: {{UV_LINE}};
-    border-radius: 10px;
+    border-radius: 7px;
     background-color: {{UV_SURFACE_SOLID}};
-    color: {{UV_MUTED}};
+    color: {{UV_INK}};
 }
+QFrame#ultraViewLayoutPopover QToolButton[role="layoutThumb"] {
+    min-height: 50px;
+    min-width: 50px;
+    font-size: 11px;
+}
+QFrame#ultraViewLayoutPopover QToolButton[role="layoutSegment"] {
+    min-height: 24px;
+    min-width: 0px;
+}
+QFrame#ultraViewLayoutPopover QToolButton[role="layoutCommand"]:disabled {
+    color: {{UV_QUIET}};
+}
+QFrame#ultraViewLayoutPopover QToolButton[role="layoutCommand"] {
+    min-height: 30px;
+    text-align: left;
+}
+QFrame#ultraViewLayoutPopover QToolButton[role="layoutSegment"]:checked {
+    background-color: {{UV_SELECTED_WASH}};
+    color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
+}
+QFrame#ultraViewLayoutPopover QToolButton[role="layoutCommand"]:hover,
+QFrame#ultraViewLayoutPopover QToolButton[role="layoutSegment"]:hover,
 QFrame#ultraViewLayoutPopover QToolButton[role="layoutThumb"]:hover {
     border-color: {{UV_BRAND}};
     background-color: {{UV_SURFACE_TINT}};
@@ -312,7 +330,6 @@ QFrame#ultraViewCardContextIsland QToolButton[chrome="ultraview"][role="icon"]:p
     border-color: {{UV_LINE_STRONG}};
     color: {{UV_BRAND_DEEP}};
 }
-QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"]:focus,
 QFrame#ultraViewBoardIsland QToolButton[chrome="ultraview"][role="icon"]:focus,
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"]:focus,
 QFrame#ultraViewNavigationIsland QToolButton[chrome="ultraview"][role="icon"]:focus,
@@ -369,16 +386,16 @@ QFrame#ultraViewCardContextIsland QToolButton[chrome="ultraview"][role="icon"][a
     color: {{UV_BRAND_DEEP}};
 }
 
-/* Persistent modes that lost the unique rail fill keep a quiet blue outline.
- * Global island uses the same wash as an open panel, not a second primary fill. */
-QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"][modeActive="true"][primaryFill="false"],
-QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"][panelOpen="true"][primaryFill="false"],
-QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"][emptyCta="true"][primaryFill="false"] {
-    border-width: 1px;
-    border-style: solid;
-    border-color: {{UV_SELECTED_LINE}};
+QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"][primaryFill="false"]:focus {
     background-color: transparent;
-    color: {{UV_SELECTED}};
+}
+QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"][panelOpen="true"][primaryFill="false"] {
+    background-color: {{UV_SURFACE_SOFT}};
+}
+QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"]:focus {
+    border-width: 2px;
+    border-style: solid;
+    border-color: {{UV_SELECTED}};
 }
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][modeActive="true"] {
     border-color: {{UV_SELECTED}};

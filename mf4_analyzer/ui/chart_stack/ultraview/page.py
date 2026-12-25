@@ -793,7 +793,10 @@ class UltraViewPage(QWidget):
         self._hint_bar.quickref_requested.connect(self.quickref_requested.emit)
         self._status_island.quickref_requested.connect(self.quickref_requested.emit)
         self._tool_rail.panel_requested.connect(self._toggle_panel)
-        self._tool_rail.free_grid_toggled.connect(self._on_free_grid_toggled)
+        self._layout_popover.free_grid_toggled.connect(self._on_free_grid_toggled)
+        self._layout_popover.auto_arrange_requested.connect(self.auto_arrange_requested)
+        self._layout_popover.compact_arrange_requested.connect(self.compact_arrange_requested)
+        self._layout_popover.undo_arrange_requested.connect(self.free_grid_undo_requested)
         self._tool_rail.sync_all_requested.connect(self._on_sync_all_requested)
         self._tool_rail.ref_dropped.connect(self._on_tray_drop)
         self._layout_popover.layout_id_chosen.connect(self._on_layout_id_chosen)
@@ -1301,7 +1304,7 @@ class UltraViewPage(QWidget):
         wanted = str(layout_id or "")
         if not wanted:
             return
-        if self._board.layout_mode == LAYOUT_MODE_FREE_GRID:
+        if self._board.layout_mode == LAYOUT_MODE_FREE_GRID or wanted != self._board.layout_id:
             if not self._confirm_leave_free_grid(wanted):
                 self._sync_layout_popover()
                 return
@@ -1309,7 +1312,7 @@ class UltraViewPage(QWidget):
             self.layout_changed.emit(wanted)
 
     def _confirm_leave_free_grid(self, layout_id: str) -> bool:
-        count = len(self._board.free_grid)
+        count = len(all_refs(self._board)) - len(self._board.unplaced)
         wanted = str(layout_id or "")
         if wanted not in LAYOUT_SLOTS:
             wanted = best_template_for(count)
@@ -1331,9 +1334,11 @@ class UltraViewPage(QWidget):
         if not enabled and self._board.layout_mode == LAYOUT_MODE_FREE_GRID:
             layout_id = best_template_for(len(self._board.free_grid))
             if not self._confirm_leave_free_grid(layout_id):
-                self._tool_rail.set_free_grid_enabled(True)
+                self._sync_layout_popover()
                 return
         self.free_grid_toggled.emit(bool(enabled))
+        self._sync_layout_popover()
+        self._apply_floating_layout()
 
     def _stale_refs(self) -> list[UltraViewRef]:
         return [
@@ -1359,6 +1364,8 @@ class UltraViewPage(QWidget):
                 self._board.layout_id,
                 free_grid=is_free_grid,
                 view_count=len(all_refs(self._board)),
+                placed_count=len(self._board.free_grid),
+                can_undo=self._auto_arrange_undo_available(),
             )
         if hasattr(self, "_tool_rail"):
             self._tool_rail.set_free_grid_enabled(is_free_grid)
@@ -1427,8 +1434,8 @@ class UltraViewPage(QWidget):
     def _overlay_size(self, panel_id: str) -> tuple[int, int]:
         minima = {
             PANEL_LIBRARY: (LIBRARY_DEFAULT_WIDTH, LIBRARY_OVERLAY_MIN_HEIGHT),
-            PANEL_LAYOUT: (360, 240),
-            PANEL_FILTER: (160, 160),
+            PANEL_LAYOUT: (288, 160),
+            PANEL_FILTER: (216, 160),
             PANEL_UNPLACED: (360, 160),
             PANEL_BOARDS: (BOARD_POPOVER_WIDTH, board_popover_height(1)),
             "display": (200, 80),
@@ -1644,6 +1651,8 @@ class UltraViewPage(QWidget):
             self._deferred_panel_close = self._active_panel
             return False
         self._active_panel = panel_id
+        if panel_id == PANEL_LAYOUT:
+            self._sync_layout_popover()
         if panel_id == PANEL_BOARDS:
             self._refresh_board_popover()
             rect = self._board_popover_rect()
@@ -4113,6 +4122,7 @@ class UltraViewPage(QWidget):
             show_source=bool(self._board.show_sources),
             show_card_actions=self._show_card_actions,
         )
+        self._rail.set_axis_kinds(m.axis_kind for m in models.values() if m is not None)
         axis_records = axis_records_from_models(models.values())
         self._grid.set_grid(self._board.layout_id, self._board.primary_ratio, models)
         self._sync_board_stack_geometry(self._grid)
@@ -4307,6 +4317,7 @@ class UltraViewPage(QWidget):
             statuses=self._statuses,
             exists=self._ref_exists,
         )
+        self._rail.set_axis_kinds(m.axis_kind for m in models.values() if m is not None)
         axis_records = axis_records_from_models(models.values())
         self._tray.set_refs(self._board.unplaced, titles=titles, colors=colors, statuses=statuses, armed=self._replacement_ref)
         facts = axis_consistency_facts(axis_records)

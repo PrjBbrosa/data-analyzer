@@ -30,7 +30,7 @@ from scripts.probe_analysis_stability import _app, wait
 SECTIONS = ("time", "fft", "fft_time", "order", "frf")
 TITLES = ("转向力矩", "振动频谱", "加速扫频", "阶次跟踪", "传递特性")
 SIGNALS = ("Torque", "Accel Y", "Accel Z", "RPM", "FRF X/Y")
-AXES = (("time", "s", 10), ("frequency", "Hz", 500), ("time_frequency", "s", 10),
+AXES = (("time", "s", 10), ("frequency", "Hz", 500), ("time_freq", "s", 10),
         ("order", "ord", 10), ("frequency", "Hz", 500))
 THEMES = ("precision_light", "graphite")
 
