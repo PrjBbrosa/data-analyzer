@@ -18,6 +18,7 @@ from .author_selection import picker_presentation_role, swatch_role_for
 from .author_style import STICKY_PALETTE_TOKENS
 from .author_tools import (
     CLOSED_SHAPE_TYPES,
+    DRAW_LASSO,
     SHAPE_CORNERS,
     SHAPE_FILL_PALETTES,
     SHAPE_STROKE_PALETTES,
@@ -175,6 +176,7 @@ class AuthorUiController:
             (self._tool_rail.tool_pinned_changed, self.on_author_tool_pinned),
             (self._tool_rail.pointer_menu_requested, self.on_pointer_menu_requested),
             (self._pointer_popover.mode_selected, self.on_pointer_mode_requested),
+            (self._pointer_popover.lasso_requested, self.on_lasso_requested),
             (self._sticky_popover.palette_selected, self.on_sticky_palette_selected),
             (self._sticky_popover.pin_requested, self.on_sticky_pin_requested),
             (self._sticky_popover.stack_requested, self.on_sticky_stack_requested),
@@ -256,7 +258,7 @@ class AuthorUiController:
             TOOL_CONNECTOR: "拖动连接两点 · Esc 退出",
             TOOL_DRAW: {
                 "eraser": "拖动擦除笔画 · Esc 退出",
-                "lasso": "拖动圈选笔画 · Esc 退出",
+                DRAW_LASSO: "圈住中心 · Shift 追加",
             }.get(self._interaction.last_draw_subtool(), "拖动绘制笔画 · Esc 退出"),
         }.get(tool, "单击选择 · 右键拖动画布")
         self._status_island.set_hint(hint)
@@ -300,6 +302,10 @@ class AuthorUiController:
             return
         self.show_pointer_popover()
 
+    def on_lasso_requested(self) -> None:
+        self.close_author_flyouts()
+        self._draw_popover.choose_tool(DRAW_LASSO)
+
     def on_pointer_mode_requested(self, mode: str) -> None:
         self.apply_pointer_mode(mode)
         if self._pointer_popover.isVisible():
@@ -321,6 +327,8 @@ class AuthorUiController:
 
     def on_author_tool_pinned(self, tool: str, pinned: bool) -> None:
         self._interaction.set_active_tool(tool, pinned=bool(pinned))
+        if tool == TOOL_STICKY:
+            self._sticky_popover.set_pinned(self._interaction.pinned_tool() == TOOL_STICKY)
         self.sync_tool_rail_from_controller()
         self._sync_free_grid_cursor()
 

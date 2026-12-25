@@ -202,6 +202,11 @@ class Toolbar(QWidget):
         ):
             button.setProperty("role", "secondary")
 
+        # Keep Tab navigation without leaving a mouse focus ring after dialogs.
+        for button in (self.btn_add, self.btn_open_caret, self.btn_save_project,
+                       self.btn_save_caret, self.btn_batch):
+            button.setFocusPolicy(Qt.TabFocus)
+
         # ── center mode segment ─────────────────────────────────────────────
         self.btn_mode_time = QPushButton("时域", self)
         self.btn_mode_time.setIcon(Icons.mode_time())
@@ -555,6 +560,7 @@ class Toolbar(QWidget):
         self.btn_open_caret.setProperty("expanded", "false")
 
         self._recent_popup = RecentOpenPopup(self)
+        bind_popup_trigger(self._recent_popup, self.btn_open_caret)
         self._recent_popup.open_requested.connect(self._emit_recent_open)
         self._recent_popup.clear_requested.connect(self._emit_recent_clear)
         self._recent_popup.closed.connect(self._on_recent_popup_closed)

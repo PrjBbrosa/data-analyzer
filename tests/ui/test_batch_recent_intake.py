@@ -68,3 +68,27 @@ def test_recent_close_does_not_reopen_on_same_caret_click(qtbot, monkeypatch):
     widget._on_recent_closed()
     widget._open_recent_popup()
     assert calls == []
+
+
+def test_batch_recent_mouse_dismiss_releases_hover_and_preserves_tab_focus(qtbot, qapp):
+    from PyQt5.QtCore import Qt, QPoint
+    from PyQt5.QtGui import QCursor
+    from PyQt5.QtTest import QTest
+    from mf4_analyzer.ui.drawers.batch.input_panel import InputPanel
+
+    panel = InputPanel()
+    qtbot.addWidget(panel)
+    panel.set_method("time")
+    panel.show()
+    qtbot.waitExposed(panel)
+    files = panel._file_list
+    btn = files._btn_recent
+    files._btn_disk.setFocus(Qt.TabFocusReason)
+    QCursor.setPos(btn.mapToGlobal(QPoint(-60, 70)))
+    qapp.processEvents()
+    QTest.mouseClick(btn, Qt.LeftButton)
+    btn.setAttribute(Qt.WA_UnderMouse, True)
+    files._recent_popup.close()
+    qapp.processEvents()
+    assert not btn.underMouse() and not btn.hasFocus()
+    assert btn.focusPolicy() & Qt.TabFocus

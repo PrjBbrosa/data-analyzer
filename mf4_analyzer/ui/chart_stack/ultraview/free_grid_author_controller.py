@@ -398,7 +398,9 @@ class FreeGridAuthorController:
     def route_card_press(self, card: FreeGridCard, event: QMouseEvent) -> bool:
         """I3: author objects above a card consume the press before card drag."""
         mapped = QPoint(*self._host.map_card_to_board(card, event.pos()))
-        self.close_sticky_editor_if_outside(mapped)
+        if self.is_editor_open():
+            self.close_sticky_editor_if_outside(mapped)
+            return True
         hit = self._host.classify_press(mapped, modifiers=event.modifiers())
         if hit.kind == HIT_RESIZE_HANDLE and isinstance(hit.item, AuthorKey):
             self.begin_selected_author_handle(hit, event, mapped)
@@ -845,6 +847,12 @@ class FreeGridAuthorController:
                 ):
                     hits.append(AuthorKey(object_id))
         return tuple(hits)
+
+    def can_move_selected(self, key: AuthorKey) -> bool:
+        if key not in self._host.interaction().selection():
+            return False
+        item = self.author_item(key.object_id)
+        return item is not None and not item.locked and not _connector_has_snapped_end(item)
 
     def _movable_selected_objects(self) -> tuple[object, ...]:
         selected = self._host.interaction().author_selection_ids()

@@ -740,7 +740,7 @@ def test_open_swatch_repaints_with_board_theme(qtbot, monkeypatch):
             assert rgb == resolve_swatch(role, token, theme).rgb
 
 
-def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qapp, qtbot):
+def test_pointer_popover_has_32px_rows_and_blue_selected_mode(qapp, qtbot):
     load_stylesheet(qapp)
     popover = PointerPopover()
     qtbot.addWidget(popover)
@@ -749,7 +749,8 @@ def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qapp, qtbot):
     mouse = popover.row_button(POINTER_MODE_MOUSE)
     laser = popover.row_button(POINTER_MODE_LASER)
     assert mouse is not None and laser is not None
-    for row, title in ((mouse, "鼠标"), (laser, "激光笔")):
+    for row, title in ((mouse, "鼠标"), (laser, "激光笔"), (popover.row_button("lasso"), "套索")):
+        assert row.height() == 32
         assert row.accessibleName() == title
         hint = row.findChild(QLabel, "ultraViewPointerModeHint")
         assert hint.text() in row.toolTip()
@@ -820,7 +821,7 @@ def test_pointer_standard_click_emits_menu_requested_once(qtbot):
     tools: list[str] = []
     rail.pointer_menu_requested.connect(lambda: menus.append(1))
     rail.tool_requested.connect(tools.append)
-    assert pointer.accessibleName() == "选择鼠标或激光笔 (V)"
+    assert pointer.accessibleName() == "指针 (V) · 鼠标、激光笔或套索"
     assert pointer.property("role") == "icon"
     assert pointer.property("open") == "false"
     assert pointer.property("panelOpen") == "false"
@@ -857,7 +858,7 @@ def test_opening_pointer_popup_does_not_change_mode_selection_history_or_zoom(qt
     assert page.canvas_host().active_overlay() == OVERLAY_AUTHOR_POINTER
     assert pointer.property("open") == "true"
     assert pointer.property("panelOpen") == "true"
-    assert pointer.accessibleName() == "选择鼠标或激光笔 (V)"
+    assert pointer.accessibleName() == "指针 (V) · 鼠标、激光笔或套索"
     assert interaction.pointer_mode() == before_mode
     assert tuple(interaction.selection()) == before_selection
     assert page.board_zoom() == before_zoom

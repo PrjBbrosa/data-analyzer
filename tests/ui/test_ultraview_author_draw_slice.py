@@ -1286,3 +1286,21 @@ def test_drag_preview_persists_once_and_escape_does_not_change_pen(qtbot):
     assert commits == [("pen", 0)]
     assert page.interaction().draw_style().width_px_100 == 17
     assert not sink.dirty and not sink.undo
+
+
+def test_pointer_lasso_shortcut_reuses_draw_selection_and_preserves_pointer(qtbot):
+    harness = _Harness(qtbot)
+    free, (card,) = _prepare_free_grid(harness, qtbot, "pointer-lasso")
+    page = harness.page
+    page._apply_pointer_mode("laser")
+    page._show_pointer_popover()
+    popover = page.pointer_popover()
+    button = popover.row_button("lasso")
+    assert button is not None and button.isVisible()
+    QTest.mouseClick(button, Qt.LeftButton)
+    assert not popover.isVisible()
+    assert page.interaction().is_lasso()
+    assert page.interaction().active_tool() == TOOL_DRAW
+    _lasso_loop(free, _board_rect_loop(free, 4, 2, 8, 4))
+    assert page.interaction().card_selection() == {make_ref("time", "pointer-lasso")}
+    assert page.interaction().is_laser_active()

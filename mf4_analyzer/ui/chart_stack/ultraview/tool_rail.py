@@ -257,7 +257,7 @@ class ToolRail(QFrame):
         (PANEL_UNPLACED, "Unplaced", "查看未放置的 View", Icons.ultraview_unplaced),
     )
     _CREATION_SPECS: tuple[tuple[str, str, str], ...] = (
-        (AUTHOR_TOOL_SELECT, "Pointer", "选择鼠标或激光笔 (V)"),
+        (AUTHOR_TOOL_SELECT, "Pointer", "指针 (V) · 鼠标、激光笔或套索"),
         (AUTHOR_TOOL_STICKY, "Sticky", "添加便签贴纸 (N)"),
         (AUTHOR_TOOL_TEXT, "Text", "添加文字 (T)"),
         (AUTHOR_TOOL_SHAPES, "Shapes", "形状与连接线 (S)"),

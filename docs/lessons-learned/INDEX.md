@@ -431,6 +431,7 @@ lesson by default.
 | [Protect View Ranges During Outgoing Capture](ultraview-outgoing-range-ownership.md) | Flushing an outgoing time canvas or temporarily visiting a View to capture a preview. | See lesson |
 | [Keep Scrollable Flyout Backgrounds Visible](ultraview-scroll-flyout-background.md) | Installing or replacing transparent scroll content over a painted rounded surface. | See lesson |
 | [Match UltraView editor and painted text scaling](ultraview-author-text-scale.md) | Editing the placement or styling of text on a zoomable Board. | See lesson |
+| [Test UltraView Overlap Through the Card Image](ultraview-test-overlap-on-card-child.md) | Changing component selection, hover, or drag over a free-grid card. | See lesson |
 
 ## Selection Rules
 

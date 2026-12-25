@@ -970,3 +970,45 @@ def test_toolbar_off_and_light_rest_keep_the_original_checked_gradient(qtbot, qa
         disabled_top, disabled_bottom = _toolbar_fill_samples(toolbar, toolbar.btn_mode_time)
         assert _color_distance(disabled_top, disabled) <= 2
         assert _color_distance(disabled_bottom, disabled) <= 2
+
+
+def test_mouse_open_recent_restores_idle_edge_and_keyboard_focus_stays_visible(qtbot, qapp, tmp_path):
+    from PyQt5.QtCore import Qt, QPoint
+    from PyQt5.QtGui import QCursor
+    from PyQt5.QtTest import QTest
+    from PyQt5.QtWidgets import QTableView
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    tb = Toolbar()
+    qtbot.addWidget(tb)
+    tb.show()
+    qtbot.waitExposed(tb)
+    tb.activateWindow()
+    data = tmp_path / "run.wwt"
+    data.touch()
+    tb.set_recent_entries((_recent_entry(data, "file"),))
+    btn = tb.btn_open_caret
+    tb.btn_add.setFocus(Qt.TabFocusReason)
+    QCursor.setPos(btn.mapToGlobal(QPoint(-60, 70)))
+    qapp.processEvents()
+
+    def edge():
+        image = btn.grab().toImage()
+        return image.pixelColor(image.width() // 2, 0)
+
+    idle = edge()
+    QTest.mouseClick(btn, Qt.LeftButton)
+    popup = tb._recent_popup
+    table = popup.findChild(QTableView, "recentOpenTable")
+    row = table.visualRect(table.model().index(0, 0)).center()
+    btn.setAttribute(Qt.WA_UnderMouse, True)  # popup grab missed Leave
+    with qtbot.waitSignal(tb.recent_open_requested):
+        QTest.mouseClick(table.viewport(), Qt.LeftButton, pos=row)
+    qtbot.waitUntil(lambda: not btn.underMouse(), timeout=500)
+    assert btn.property("expanded") == "false"
+    assert not btn.isDown() and edge() == idle
+    btn.setFocus(Qt.TabFocusReason)
+    qapp.processEvents()
+    assert btn.hasFocus() and edge() != idle

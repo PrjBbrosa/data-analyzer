@@ -822,7 +822,7 @@ def test_ultraview_hints_cover_add_menu_escape_presentation_and_export():
         "ultraview.multiselect",
     }
     assert required <= set(by_id)
-    assert by_id["ultraview.pointer"].text == "再点指针或右下角，选鼠标或激光笔"
+    assert by_id["ultraview.pointer"].text == "点指针右下角选鼠标、激光笔或套索"
     assert by_id["ultraview.laser"].text == "激光笔仅换光标；选择、移动、缩放不变"
     assert by_id["ultraview.select_keys"].text == "V 保持光标样式进入选择，Esc 清选择"
     source_modes = frozenset({"time", "fft", "fft_time", "frf", "order"})

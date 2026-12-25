@@ -899,11 +899,7 @@ class BoardInteractionController:
         if checked not in KNOWN_TOOLS:
             checked = TOOL_SELECT
         self._active_tool = checked
-        if pinned and checked != TOOL_SELECT:
-            self._pinned_tool = checked
-        elif not pinned:
-            if checked == TOOL_SELECT:
-                self._pinned_tool = None
+        self._pinned_tool = checked if pinned and checked != TOOL_SELECT else None
         self._hover_target = None
 
     def pointer_mode(self) -> str:

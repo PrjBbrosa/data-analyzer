@@ -4,9 +4,11 @@ from __future__ import annotations
 from pathlib import Path
 import ast
 
+import pytest
+
 from PyQt5.QtCore import QEvent, QPoint, Qt
-from PyQt5.QtGui import QMouseEvent
-from PyQt5.QtTest import QTest
+from PyQt5.QtGui import QContextMenuEvent, QMouseEvent
+from PyQt5.QtTest import QSignalSpy, QTest
 from PyQt5.QtWidgets import QApplication
 
 from mf4_analyzer.ui.chart_stack.ultraview.author_edits import (
@@ -14,6 +16,7 @@ from mf4_analyzer.ui.chart_stack.ultraview.author_edits import (
     apply_author_update,
 )
 from mf4_analyzer.ui.chart_stack.ultraview.author_geometry import board_point_to_pixels
+from mf4_analyzer.ui.chart_stack.ultraview.author_selection import translate_object
 from mf4_analyzer.ui.chart_stack.ultraview.author_tools import (
     HIT_RESIZE_HANDLE,
     TOOL_DRAW,
@@ -26,10 +29,12 @@ from mf4_analyzer.ui.ultraview_state import (
     BoardPoint,
     ConnectorEndpoint,
     ConnectorObject,
+    ShapeObject,
+    StickyObject,
     StrokeObject,
     TextObject,
 )
-from tests.ui.test_ultraview_page import _Harness, _prepare_free_grid
+from tests.ui.test_ultraview_page import _Harness, _prepare_free_grid, _send_mouse_move
 
 
 def _send(widget, etype, pos: QPoint, *, buttons=Qt.LeftButton, mods=Qt.NoModifier) -> None:
@@ -229,3 +234,120 @@ def test_page_pointer_tool_armed_forwarder(qtbot):
     assert page._pointer_tool_armed(TOOL_DRAW)
     assert page.pointer_router() is page._pointer_router
     assert page.pointer_router()._interaction is page.interaction()
+
+
+def _over_card(qtbot, item):
+    harness = _Harness(qtbot)
+    free, _ = _prepare_free_grid(harness, qtbot, "below")
+    harness.board.author_objects = [item]
+    harness.page.set_board(harness.board)
+    QApplication.processEvents()
+    _apply_updates(harness)
+    return harness, free, harness.page.card_widget("time", "below")
+
+
+def _receiver(free, point):
+    child = free.childAt(point)
+    assert child is not None and child.objectName() == "ultraViewCardImage"
+    return child, child.mapFrom(free, point)
+
+
+@pytest.mark.parametrize("item", [
+    StickyObject("top", "sticky", box=BoardBox(3, 2, 6, 3), text="11"),
+    TextObject("top", "text", box=BoardBox(3, 2, 6, 3), text="label"),
+    ShapeObject("top", "shape", shape="rounded_rectangle", box=BoardBox(3, 2, 6, 3)),
+    StrokeObject("top", "stroke", points=(BoardPoint(3, 3), BoardPoint(9, 3))),
+    ConnectorObject("top", "connector", start=ConnectorEndpoint(BoardPoint(3, 3)),
+                    end=ConnectorEndpoint(BoardPoint(9, 3))),
+], ids=lambda item: type(item).__name__)
+def test_card_image_press_and_drag_choose_visible_component(qtbot, item):
+    h, free, card = _over_card(qtbot, item)
+    before = tuple(h.board.free_grid)
+    signals = QSignalSpy(card.selected)
+    child, pos = _receiver(free, _pixel(free, 5, 3))
+    _send_mouse_move(child, pos, buttons=Qt.NoButton)
+    assert child.cursor().shape() != Qt.SizeAllCursor
+    QTest.mouseClick(child, Qt.LeftButton, pos=pos)
+    QApplication.processEvents()
+    assert h.page.interaction().selection() == {AuthorKey("top")}
+    assert not free.author_controller().has_geometry_session()
+    _send_mouse_move(child, pos, buttons=Qt.NoButton)
+    assert child.cursor().shape() == Qt.SizeAllCursor
+    assert not signals
+    QTest.mouseClick(child, Qt.LeftButton, Qt.ShiftModifier, pos)
+    assert not h.page.interaction().selection()
+    assert child.cursor().shape() != Qt.SizeAllCursor
+    QTest.mousePress(child, Qt.LeftButton, pos=pos)
+    assert not free.gesture().is_armed()
+    dest = child.mapFrom(free, _pixel(free, 6, 3))
+    _send_mouse_move(child, dest)
+    QTest.mouseRelease(child, Qt.LeftButton, pos=dest)
+    QApplication.processEvents()
+    assert h.board.author_objects[0] == translate_object(item, 1.0, 0.0)
+    assert tuple(h.board.free_grid) == before
+    assert not free.author_controller().has_geometry_session()
+    assert not signals
+
+
+def test_component_across_card_edge_moves_and_resizes_from_image(qtbot):
+    item = ShapeObject("top", "shape", shape="rounded_rectangle", box=BoardBox(3, 2, 6, 6))
+    h, free, card = _over_card(qtbot, item)
+    h.page.interaction().select_only_author("top")
+    free.sync_selection_projection()
+    _send_mouse_move(free, _pixel(free, 6, 7), buttons=Qt.NoButton)
+    assert free.cursor().shape() == Qt.SizeAllCursor
+    child, pos = _receiver(free, _pixel(free, 6, 2))
+    _send_mouse_move(child, pos, buttons=Qt.NoButton)
+    assert child.cursor().shape() == Qt.SizeVerCursor
+    QTest.mousePress(child, Qt.LeftButton, pos=pos)
+    dest = _pixel(free, 6, 3)
+    _send_mouse_move(free, dest)
+    QTest.mouseRelease(free, Qt.LeftButton, pos=dest)
+    assert h.board.author_objects[0].box.height < 6
+    assert not card.model().selected
+    _send_mouse_move(free, _pixel(free, 10, 7), buttons=Qt.NoButton)
+    assert free.cursor().shape() == Qt.ArrowCursor
+
+
+def test_card_image_double_click_edits_sticky_and_right_click_uses_author_actions(qtbot, monkeypatch):
+    h, free, card = _over_card(qtbot, StickyObject("top", "sticky", box=BoardBox(3, 2, 6, 3), text="11"))
+    child, pos = _receiver(free, _pixel(free, 5, 3))
+    menus = []
+
+    def capture(menu, point, **kwargs):
+        menus.append((point, [action.data() for action in menu.actions()]))
+        menu.deleteLater()
+
+    monkeypatch.setattr(h.page, "_exec_native_menu", capture)
+    point = child.mapToGlobal(pos)
+    QApplication.sendEvent(card, QContextMenuEvent(QContextMenuEvent.Mouse, card.mapFromGlobal(point), point))
+    assert menus and menus[0][0] == point and "z_front" in menus[0][1]
+    assert h.page.interaction().selection() == {AuthorKey("top")}
+    QTest.mouseDClick(child, Qt.LeftButton, pos=pos)
+    assert free.sticky_note_widget().is_editing()
+    assert h.page._filled_card is None
+    free.sticky_note_widget().cancel()
+
+
+def test_locked_component_over_card_does_not_offer_move(qtbot):
+    h, free, _ = _over_card(qtbot, StickyObject("top", "sticky", locked=True,
+                                               box=BoardBox(3, 2, 6, 3), text="11"))
+    child, pos = _receiver(free, _pixel(free, 5, 3))
+    QTest.mouseClick(child, Qt.LeftButton, pos=pos)
+    _send_mouse_move(child, pos, buttons=Qt.NoButton)
+    assert h.page.interaction().selection() == {AuthorKey("top")}
+    assert child.cursor().shape() != Qt.SizeAllCursor
+
+
+def test_lost_button_cancels_component_move_over_card(qtbot):
+    item = ShapeObject("top", "shape", box=BoardBox(3, 2, 6, 3))
+    h, free, _ = _over_card(qtbot, item)
+    child, pos = _receiver(free, _pixel(free, 5, 3))
+    QTest.mousePress(child, Qt.LeftButton, pos=pos)
+    dest = _pixel(free, 6, 3)
+    _send_mouse_move(free, dest)
+    assert free.author_controller().has_geometry_session()
+    _send_mouse_move(free, dest, buttons=Qt.NoButton)
+    assert not free.author_controller().has_geometry_session()
+    QTest.mouseRelease(free, Qt.LeftButton, pos=dest)
+    assert h.board.author_objects == [item]

@@ -1389,7 +1389,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.sticky",
-        text="N 选便签，可开启连续放置",
+        text="N 选便签，再点连续放置可关闭",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=87,
@@ -1417,14 +1417,14 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.oneshot",
-        text="一次回选择，双击固定才连续",
+        text="放置后回选择，双击固定或解除",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=82,
     ),
     Hint(
         id="ultraview.pointer",
-        text="再点指针或右下角，选鼠标或激光笔",
+        text="点指针右下角选鼠标、激光笔或套索",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=84,

@@ -346,14 +346,16 @@ class ToolFlyoutSurface(QFrame):
 
 
 class PointerPopover(ToolFlyoutSurface):
-    """Mouse / Laser pointer mode rows. Does not create author objects."""
+    """Pointer modes and a one-shot shortcut to the drawing lasso."""
 
     min_width = 232
     mode_selected = pyqtSignal(str)
+    lasso_requested = pyqtSignal()
 
     _ROWS: tuple[tuple[str, str, str], ...] = (
         (POINTER_MODE_MOUSE, "鼠标", "选择、移动、缩放"),
         (POINTER_MODE_LASER, "激光笔", "操作相同，光标为发光圆点"),
+        (DRAW_LASSO, "套索", "圈住中心，Shift 追加"),
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -371,7 +373,7 @@ class PointerPopover(ToolFlyoutSurface):
             row.setToolTip(hint)
             row.setProperty("pointerMode", mode)
             row.setProperty("selected", "false")
-            row.setCheckable(True)
+            row.setCheckable(mode != DRAW_LASSO)
             row.setAutoRaise(True)
             row.setFocusPolicy(Qt.TabFocus)
             row.setCursor(Qt.PointingHandCursor)
@@ -379,9 +381,11 @@ class PointerPopover(ToolFlyoutSurface):
             row.setFixedHeight(MENU_ROW_HEIGHT)
             row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             glyph = themed_glyph(
-                Icons.ultraview_author_laser
-                if mode == POINTER_MODE_LASER
-                else Icons.ultraview_author_select,
+                {
+                    POINTER_MODE_LASER: Icons.ultraview_author_laser,
+                    POINTER_MODE_MOUSE: Icons.ultraview_author_select,
+                    DRAW_LASSO: Icons.ultraview_draw_lasso,
+                }[mode],
                 _selection_blue_qcolor,
             )
             row.setIcon(glyph)
@@ -441,6 +445,9 @@ class PointerPopover(ToolFlyoutSurface):
         if not isinstance(button, QToolButton):
             return
         mode = str(button.property("pointerMode") or POINTER_MODE_MOUSE)
+        if mode == DRAW_LASSO:
+            self.lasso_requested.emit()
+            return
         self.set_mode(mode, emit=True)
 
 
@@ -978,7 +985,7 @@ _DRAW_ROW_LABELS = {
     DRAW_LASSO: ("套索", "Lasso"),
 }
 _ERASER_TOOLTIP = "橡皮擦 · 整笔擦除"
-_LASSO_TOOLTIP = "套索 · 按对象中心选择"
+_LASSO_TOOLTIP = "套索 · 圈住卡片或标注的中心，Shift 追加选择，Esc 退出"
 
 
 def _draw_subtool_icon(tool: str) -> QIcon:

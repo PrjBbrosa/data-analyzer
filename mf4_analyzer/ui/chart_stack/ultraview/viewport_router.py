@@ -202,6 +202,9 @@ class ViewportGestureRouter(QObject):
             state = gesture()
             if state.is_armed() or state.marquee() is not None:
                 return True
+        author = getattr(host, "author_controller", None)
+        if callable(author) and author().has_geometry_session():
+            return True
         slot = getattr(host, "is_slot_drag_armed", None)
         return bool(callable(slot) and slot())
 

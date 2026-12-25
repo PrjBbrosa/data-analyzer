@@ -71,6 +71,7 @@ from .author_tools import (
     HIT_RESIZE_HANDLE,
     STICKY_MIN_HEIGHT,
     STICKY_MIN_WIDTH,
+    TOOL_SELECT,
     AuthorDeleteIntent,
     AuthorKey,
     BoardInteractionController,
@@ -920,6 +921,7 @@ class FreeGridBoard(QWidget):
         if self._author.cancel_draft_preview():
             cancelled = True
         if self._author.cancel_geometry_session():
+            self._release_mouse_if_grabbed()
             cancelled = True
         if self._gesture.session() is not None:
             self._finish_gesture(commit=False)
@@ -1159,6 +1161,8 @@ class FreeGridBoard(QWidget):
             widget.apply_model(updated)
         self._sync_selection_handles()
         self._sync_author_projection()
+        if self._hover_pos is not None and not self._gesture.is_armed():
+            self._sync_tool_cursor()
 
     def _sync_selection_handles(self) -> None:
         if (
@@ -1252,6 +1256,10 @@ class FreeGridBoard(QWidget):
         self.note_buttonless_hover(card, event)
 
     def handle_card_mouse_move(self, card: FreeGridCard, event: QMouseEvent) -> None:
+        # A child may retain the implicit mouse grab until release.
+        if self._author.has_geometry_session():
+            self._track_author_drag(card.mapTo(self, event.pos()), event)
+            return
         if not self._gesture.is_armed():
             return
         self._ingest_pointer_sample(
@@ -1263,6 +1271,9 @@ class FreeGridBoard(QWidget):
     def handle_card_mouse_release(self, card: FreeGridCard, event: QMouseEvent) -> None:
         button = int(event.button())
         if button != int(Qt.LeftButton):
+            return
+        if self._author.has_geometry_session():
+            self._track_author_drag(card.mapTo(self, event.pos()), event, finish=True)
             return
         release = self._freeze_card_release(card, event, button=button)
         if self._finish_pending_shift_toggle():
@@ -1420,6 +1431,12 @@ class FreeGridBoard(QWidget):
             hit = self.classify_press(pos)
             if hit.kind == HIT_RESIZE_HANDLE:
                 handle = hit.handle
+            elif (
+                hit.kind == HIT_AUTHOR and isinstance(hit.item, AuthorKey)
+                and self._interaction.active_tool() == TOOL_SELECT
+                and self._creation_allowed and self._author.can_move_selected(hit.item)
+            ):
+                return QCursor(Qt.SizeAllCursor)
         if handle:
             cursor = cursor_for_handle(handle)
             if cursor is not None:
@@ -1499,7 +1516,7 @@ class FreeGridBoard(QWidget):
 
     def route_card_press(self, card: FreeGridCard, event: QMouseEvent) -> bool:
         """I3: author objects above a card consume the press before card drag."""
-        return self._author.route_card_press(card, event)
+        return self._creation_allowed and self._author.route_card_press(card, event)
 
     def _close_sticky_editor_if_outside(self, pos: QPoint) -> None:
         self._author.close_sticky_editor_if_outside(pos)
@@ -1608,6 +1625,19 @@ class FreeGridBoard(QWidget):
         self._emit_workspace_gesture(True, event.globalPos())
         event.accept()
 
+    def _track_author_drag(self, pos: QPoint, event: QMouseEvent, *, finish=False) -> None:
+        modifiers = int(event.modifiers())
+        self._author.update_author_geometry(pos, modifiers=modifiers)
+        if finish:
+            self._author.finish_author_geometry(pos, modifiers=modifiers)
+            self.unlock_resize_cursor()
+            self._apply_resolved_cursor(pos)
+            return
+        session = self._author.geometry_session
+        if session and session.get("handle"):
+            self.lock_resize_cursor(str(session["handle"]))
+            self._apply_resolved_cursor(pos)
+
     def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         grabbed = QWidget.mouseGrabber() is self
         if self._author.is_draft_active() and (
@@ -1618,16 +1648,7 @@ class FreeGridBoard(QWidget):
         if self._author.has_geometry_session() and (
             event.buttons() & Qt.LeftButton or grabbed
         ):
-            self._author.update_author_geometry(
-                event.pos(), modifiers=int(event.modifiers())
-            )
-            handle = None
-            session = self._author.geometry_session
-            if session is not None:
-                handle = session.get("handle")
-            if handle:
-                self.lock_resize_cursor(str(handle))
-                self._apply_resolved_cursor(event.pos())
+            self._track_author_drag(event.pos(), event)
             return
         if self._gesture.marquee() is not None and (
             event.buttons() & Qt.LeftButton or grabbed
@@ -1656,14 +1677,7 @@ class FreeGridBoard(QWidget):
             self._author.finish_sticky_draft()
             return
         if event.button() == Qt.LeftButton and self._author.has_geometry_session():
-            self._author.update_author_geometry(
-                event.pos(), modifiers=int(event.modifiers())
-            )
-            self._author.finish_author_geometry(
-                event.pos(), modifiers=int(event.modifiers())
-            )
-            self.unlock_resize_cursor()
-            self._apply_resolved_cursor(event.pos())
+            self._track_author_drag(event.pos(), event, finish=True)
             return
         if event.button() == Qt.LeftButton and self._gesture.marquee() is not None:
             session = self._gesture.take_marquee()
@@ -1690,19 +1704,23 @@ class FreeGridBoard(QWidget):
         super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if event.button() != Qt.LeftButton:
-            super().mouseDoubleClickEvent(event)
+        if event.button() == Qt.LeftButton and self.edit_author_at(event.pos()):
+            event.accept()
             return
-        hit = self.classify_press(event.pos(), modifiers=event.modifiers())
+        super().mouseDoubleClickEvent(event)
+
+    def edit_author_at(self, pos: QPoint) -> bool:
+        if not self._creation_allowed:
+            return False
+        hit = self.classify_press(pos)
         if hit.kind == HIT_AUTHOR and isinstance(hit.item, AuthorKey):
             item = self._author.author_item(hit.item.object_id)
             if isinstance(item, StickyObject):
                 self._author.begin_sticky_edit(item)
             else:
                 self.author_edit_requested.emit(hit.item.object_id)
-            event.accept()
-            return
-        super().mouseDoubleClickEvent(event)
+            return True
+        return False
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         if self.handle_selection_key(event):

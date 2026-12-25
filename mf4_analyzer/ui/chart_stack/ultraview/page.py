@@ -3098,6 +3098,15 @@ class UltraViewPage(QWidget):
             and event.button() == Qt.LeftButton
         ):
             self.clear_card_selection()
+        elif (
+            event.type() == QEvent.ContextMenu
+            and isinstance(event, QContextMenuEvent)
+            and event.reason() == QContextMenuEvent.Mouse
+            and (watched is getattr(self, "_free_grid", None) or isinstance(watched, FreeGridCard))
+            and self._show_author_context_menu(event.globalPos())
+        ):
+            event.accept()
+            return True
         elif self._is_board_context_menu_event(watched, event):
             return self._handle_board_context_menu(watched, event)
         elif getattr(self, "_free_grid", None) is not None and (
@@ -3107,6 +3116,13 @@ class UltraViewPage(QWidget):
             if router is not None and router.handle_board_event(watched, event):
                 if event.type() in (QEvent.MouseButtonRelease, QEvent.TabletRelease):
                     QTimer.singleShot(0, self._refresh_author_toolbar)
+                return True
+            if (
+                isinstance(watched, FreeGridCard) and event.type() == QEvent.MouseButtonDblClick
+                and event.button() == Qt.LeftButton
+                and self._free_grid.edit_author_at(watched.mapTo(self._free_grid, event.pos()))
+            ):
+                event.accept()
                 return True
             if event.type() == QEvent.KeyPress and self._handle_board_selection_key(event):
                 return True
@@ -3652,7 +3668,20 @@ class UltraViewPage(QWidget):
         if isinstance(item, ConnectorObject):
             self._pointer_router.begin_connector_label_edit(item)
 
-    def _on_selection_more_requested(self) -> None:
+    def _show_author_context_menu(self, global_pos: QPoint) -> bool:
+        if self._board_context_menu_blocked() or not self._free_grid.creation_allowed():
+            return False
+        hit = self._free_grid.classify_press(self._free_grid.mapFromGlobal(global_pos))
+        if not isinstance(hit.item, AuthorKey):
+            return False
+        if hit.item not in self._interaction.selection():
+            self._interaction.select_only(hit.item)
+            self._free_grid.sync_selection_projection()
+        self._refresh_author_toolbar()
+        self._on_selection_more_requested(global_pos)
+        return True
+
+    def _on_selection_more_requested(self, global_pos: QPoint | None = None) -> None:
         toolbar = self._selection_toolbar
         caps = self._selection_capabilities()
         menu = QMenu(self)
@@ -3692,6 +3721,9 @@ class UltraViewPage(QWidget):
             menu.deleteLater()
             return
         menu.triggered.connect(partial(self._on_more_action, self._board, caps.selection))
+        if global_pos is not None:
+            self._exec_native_menu(menu, global_pos)
+            return
         button = toolbar.more_button()
         origin = self._format_picker_rect(button, menu.sizeHint()).topLeft()
         self._exec_native_menu(menu, self._canvas_host.mapToGlobal(origin), trigger=button)

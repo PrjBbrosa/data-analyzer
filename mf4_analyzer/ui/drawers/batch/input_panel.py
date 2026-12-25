@@ -44,6 +44,7 @@ from ...recent_files import KIND_FILE, RecentFilesStore
 from ...widgets.recent_open_popup import RecentOpenPopup
 from ....ui_kit.motion import POLICY_LIGHT
 from ....ui_kit.page_accent import set_page_accent
+from ....ui_kit.popup_trigger import bind_popup_trigger
 from ....ui_kit.widgets.segmented_choice import SegmentedChoice
 from ...widgets.compact_spinbox import CompactDoubleSpinBox
 from .filter_panel import BatchFilterPanel
@@ -403,7 +404,10 @@ class FileListWidget(QWidget):
         self._btn_recent.clicked.connect(self._open_recent_popup)
         split_layout.addWidget(self._btn_recent)
         self._recent_store = RecentFilesStore()
+        for button in (self._btn_loaded, self._btn_disk, self._btn_recent):
+            button.setFocusPolicy(Qt.TabFocus)
         self._recent_popup = RecentOpenPopup(self)
+        bind_popup_trigger(self._recent_popup, self._btn_recent)
         self._recent_popup.open_requested.connect(self._add_recent_path)
         self._recent_popup.clear_requested.connect(self._clear_recent_files)
         self._recent_popup.closed.connect(self._on_recent_closed)
@@ -795,6 +799,7 @@ class FileListWidget(QWidget):
 
     def _open_loaded_menu(self) -> None:
         menu = apply_rounded_menu_chrome(QMenu(self))
+        bind_popup_trigger(menu, self._btn_loaded)
         any_added = False
         for fid, fd in (self._files_source or {}).items():
             # FileData stores the basename in `.filename` already; fall back

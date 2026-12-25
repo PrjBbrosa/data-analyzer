@@ -1215,6 +1215,10 @@ class FreeGridCard(UltraViewCard):
             return
         if event.button() == Qt.LeftButton:
             parent = self.parentWidget()
+            router = getattr(parent, "route_card_press", None)
+            if callable(router) and router(self, event):
+                event.accept()
+                return
             already_selected = bool(self._model.selected)
             shift = bool(event.modifiers() & Qt.ShiftModifier)
             if not shift and not already_selected:

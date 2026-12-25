@@ -435,3 +435,46 @@ def test_qtest_create_does_not_call_state_helper_as_the_user_path(qtbot):
     assert isinstance(created[0], AuthorCreateIntent)
     assert created[0].text == "信号"
     assert harness.board.author_objects == []
+
+
+def test_sticky_stack_single_click_unpins_and_next_commit_returns_to_select(qtbot):
+    harness = _Harness(qtbot)
+    page = harness.page
+    sink = _AuthorSink(page, harness.board)
+    popover = page.sticky_popover()
+    for expected in (TOOL_STICKY, None):
+        _arm_sticky(page)
+        QTest.mouseClick(popover._stack, Qt.LeftButton)
+        assert page.interaction().pinned_tool() == expected
+        assert page.tool_rail().pinned_tool() == expected
+    _arm_sticky(page)
+    assert not popover._stack.isChecked()
+    popover.close()
+    _click_blank(page._free_grid)
+    note = page._free_grid.sticky_note_widget()
+    note.editor().setPlainText("一次")
+    note.commit()
+    assert len(sink.undo) == 1
+    assert page.interaction().active_tool() == TOOL_SELECT
+
+
+def test_rail_unpin_and_tool_change_do_not_restore_old_pin(qtbot):
+    page = _Harness(qtbot).page
+    rail = page.tool_rail()
+    interaction = page.interaction()
+    for tool in (AUTHOR_TOOL_STICKY, AUTHOR_TOOL_TEXT, AUTHOR_TOOL_SHAPES, AUTHOR_TOOL_DRAW):
+        button = rail.tool_button(tool)
+        QTest.mouseDClick(button, Qt.LeftButton)
+        assert interaction.pinned_tool() == tool
+        if tool == AUTHOR_TOOL_STICKY:
+            assert page.sticky_popover()._stack.isChecked()
+        QTest.mouseDClick(button, Qt.LeftButton)
+        assert interaction.pinned_tool() is None
+        assert rail.pinned_tool() is None
+    QTest.mouseDClick(rail.tool_button(AUTHOR_TOOL_STICKY), Qt.LeftButton)
+    _arm_sticky(page)
+    QTest.mouseClick(page.sticky_popover().palette_buttons()[2], Qt.LeftButton)
+    assert interaction.pinned_tool() is None
+    QTest.mouseDClick(rail.tool_button(AUTHOR_TOOL_STICKY), Qt.LeftButton)
+    QTest.mouseClick(rail.tool_button(AUTHOR_TOOL_TEXT), Qt.LeftButton)
+    assert interaction.pinned_tool() is None
