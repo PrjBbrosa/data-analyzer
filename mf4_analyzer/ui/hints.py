@@ -1389,7 +1389,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.sticky",
-        text="N 单击开 16 色便签，Stack 连续放",
+        text="N 选便签，可开启连续放置",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=87,
@@ -1403,14 +1403,14 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.shapes",
-        text="S 开形状与连接线，L 直达直线",
+        text="S 开形状与连接线，L 沿用上次连线",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=85,
     ),
     Hint(
         id="ultraview.existing_markup",
-        text="P 开画笔三笔触，V/Esc 回选择",
+        text="P 开画笔和套索，V/Esc 回选择",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=84,

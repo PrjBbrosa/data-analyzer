@@ -176,7 +176,7 @@ SHAPE_STROKE_PALETTES = (
 )
 SHAPE_LINE_STYLES = ("solid", "dashed")
 DEFAULT_SHAPE = "rectangle"
-CONNECTOR_TYPES = ("line", "arrow", "elbow_arrow")
+CONNECTOR_TYPES = ("line", "arrow", "elbow_line", "elbow_arrow")
 DEFAULT_CONNECTOR = "arrow"
 CONNECTOR_STROKE_WIDTHS = SHAPE_STROKE_WIDTHS
 CONNECTOR_STROKE_PALETTES = SHAPE_STROKE_PALETTES
@@ -186,10 +186,8 @@ CONNECTOR_CLICK_DRAG_THRESHOLD = 0.35
 DRAW_INK_SUBTOOLS = ("pen", "highlighter")
 DRAW_ERASER = "eraser"
 DRAW_LASSO = "lasso"
-# Flyout order: pen / highlighter / eraser. Lasso stays API-compatible for
-# tests and board_pointer, but is no longer offered in the Draw subrail.
-DRAW_SUBTOOLS = (*DRAW_INK_SUBTOOLS, DRAW_ERASER)
-DRAW_ALLOWED_SUBTOOLS = frozenset((*DRAW_SUBTOOLS, DRAW_LASSO))
+DRAW_SUBTOOLS = (*DRAW_INK_SUBTOOLS, DRAW_ERASER, DRAW_LASSO)
+DRAW_ALLOWED_SUBTOOLS = frozenset(DRAW_SUBTOOLS)
 DEFAULT_DRAW_SUBTOOL = "pen"
 STROKE_LIVE_MAX_SAMPLES = 8_192
 STROKE_WIDTH_MIN = 1
@@ -198,23 +196,15 @@ STROKE_WIDTH_MAX = 64
 
 @dataclass(frozen=True)
 class DrawPreset:
-    """One Pen/Highlighter chip: palette name plus 1× pixel width."""
+    """A pen or highlighter's current color and 1× pixel width."""
 
     palette: str
     width_px_100: int
 
 
 DEFAULT_DRAW_PRESETS: dict[str, tuple[DrawPreset, ...]] = {
-    "pen": (
-        DrawPreset("ink", 2),
-        DrawPreset("blue", 4),
-        DrawPreset("red", 8),
-    ),
-    "highlighter": (
-        DrawPreset("yellow", 8),
-        DrawPreset("green", 12),
-        DrawPreset("pink", 16),
-    ),
+    "pen": (DrawPreset("ink", 2),),
+    "highlighter": (DrawPreset("yellow", 8),),
 }
 
 
@@ -517,6 +507,8 @@ def connector_style_from_type(kind: object) -> dict[str, str]:
     checked = normalize_connector_type(kind) or DEFAULT_CONNECTOR
     if checked == "line":
         return {"route": "straight", "start_head": "none", "end_head": "none"}
+    if checked == "elbow_line":
+        return {"route": "elbow", "start_head": "none", "end_head": "none"}
     if checked == "elbow_arrow":
         return {"route": "elbow", "start_head": "none", "end_head": "arrow"}
     return {"route": "straight", "start_head": "none", "end_head": "arrow"}
@@ -524,7 +516,7 @@ def connector_style_from_type(kind: object) -> dict[str, str]:
 
 def connector_type_from_style(*, route: object, end_head: object) -> str:
     if str(route) == "elbow":
-        return "elbow_arrow"
+        return "elbow_line" if str(end_head) == "none" else "elbow_arrow"
     if str(end_head) == "none":
         return "line"
     return "arrow"

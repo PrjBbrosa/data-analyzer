@@ -155,21 +155,21 @@ def test_creation_popovers_expose_miro_v1_choices_and_typed_intents(qtbot):
 
     assert shapes.shape_types() == CLOSED_SHAPE_TYPES
     catalog = {button.property("catalogKind") for button in shapes.cell_buttons()}
-    assert {"line", "arrow", "elbow_arrow"} <= catalog
+    assert {"line", "arrow", "elbow_line", "elbow_arrow"} <= catalog
     assert set(CLOSED_SHAPE_TYPES) <= catalog
     assert "block_arrow" not in catalog
-    assert len(shapes.cell_buttons()) == 8
+    assert len(shapes.cell_buttons()) == 9
     chosen_shapes: list[str] = []
     shapes.shape_selected.connect(chosen_shapes.append)
     shapes.choose_shape("rectangle")
     assert chosen_shapes == ["rectangle"]
 
-    assert draw.subtools() == ("pen", "highlighter", "eraser")
-    assert len(draw.presets("pen")) == 3
-    assert len(draw.presets("highlighter")) == 3
+    assert draw.subtools() == ("pen", "highlighter", "eraser", "lasso")
+    assert len(draw.presets("pen")) == 1
+    assert len(draw.presets("highlighter")) == 1
     names = " ".join(child.objectName() for child in draw.findChildren(QToolButton)).lower()
     assert "eraser" in names
-    assert "lasso" not in names
+    assert "lasso" in names
     assert "precision" not in names
     eraser = draw.session_button("eraser")
     assert eraser is not None
@@ -180,8 +180,8 @@ def test_creation_popovers_expose_miro_v1_choices_and_typed_intents(qtbot):
         chosen_draw.append((tool, index))
 
     draw.tool_selected.connect(record_draw)
-    draw.choose_tool("highlighter", 2)
-    assert chosen_draw == [("highlighter", 2)]
+    draw.choose_tool("highlighter")
+    assert chosen_draw == [("highlighter", 0)]
 
 
 def test_sticky_popover_is_a_frame_flyout_not_a_menu(qtbot):
@@ -207,7 +207,7 @@ def test_connector_popover_is_a_frame_flyout_not_a_menu(qtbot):
     assert isinstance(connectors, ToolFlyoutSurface)
     assert isinstance(connectors, QFrame)
     assert not isinstance(connectors, QMenu)
-    assert connectors.connector_types() == ("line", "arrow", "elbow_arrow")
+    assert connectors.connector_types() == ("line", "arrow", "elbow_line", "elbow_arrow")
 
 
 def test_draw_popover_is_a_frame_flyout_not_a_menu(qtbot):
@@ -216,7 +216,7 @@ def test_draw_popover_is_a_frame_flyout_not_a_menu(qtbot):
     assert isinstance(draw, ToolFlyoutSurface)
     assert isinstance(draw, QFrame)
     assert not isinstance(draw, QMenu)
-    assert draw.subtools() == ("pen", "highlighter", "eraser")
+    assert draw.subtools() == ("pen", "highlighter", "eraser", "lasso")
     assert draw.findChildren(QMenu) == []
 
 
@@ -432,7 +432,7 @@ def test_sticky_swatches_remain_square_after_popup_polish(qtbot, qapp):
     flyout = page.sticky_popover()
     for button in flyout.palette_buttons():
         assert button.width() == button.height()
-        assert button.width() == 48
+        assert button.width() == 28
 
 
 def test_draw_color_swatches_remain_square_after_popup_polish(qtbot, qapp):
@@ -441,8 +441,6 @@ def test_draw_color_swatches_remain_square_after_popup_polish(qtbot, qapp):
     QTest.mouseClick(draw, Qt.LeftButton)
     QApplication.processEvents()
     flyout = page.draw_popover()
-    flyout.show_preset_editor(True)
-    QApplication.processEvents()
     for token, button in flyout._color_buttons.items():
         del token
         assert button.isVisible()
@@ -460,12 +458,10 @@ def test_draw_tool_width_and_color_changes_keep_flyout_open(qtbot, qapp):
     QTest.mouseClick(highlighter, Qt.LeftButton)
     QApplication.processEvents()
     assert flyout.isVisible()
-    width = flyout.preset_buttons("pen")[1]
-    QTest.mouseClick(width, Qt.LeftButton)
+    width = flyout._width_slider
+    QTest.keyClick(width, Qt.Key_Right)
     QApplication.processEvents()
     assert flyout.isVisible()
-    flyout.show_preset_editor(True)
-    QApplication.processEvents()
     color = flyout._color_buttons["red"]
     QTest.mouseClick(color, Qt.LeftButton)
     QApplication.processEvents()
@@ -654,7 +650,7 @@ def test_author_icons_share_rendered_ink_bounds_and_draw_icon_is_stable_across_s
     assert before == after
 
 
-def test_sticky_palette_is_two_columns_eight_rows_and_width_is_bounded(qtbot):
+def test_sticky_palette_is_eight_columns_two_rows_and_width_is_bounded(qtbot):
     sticky = StickyPopover()
     qtbot.addWidget(sticky)
     sticky.show()
@@ -663,39 +659,52 @@ def test_sticky_palette_is_two_columns_eight_rows_and_width_is_bounded(qtbot):
     assert len(buttons) == 16
     columns = {button.x() for button in buttons}
     rows = {button.y() for button in buttons}
-    assert len(columns) == 2
-    assert len(rows) == 8
-    assert 120 <= sticky.width() <= 160
+    assert len(columns) == 8
+    assert len(rows) == 2
+    assert all(a.x() == b.x() and a.y() < b.y() for a, b in zip(buttons[::2], buttons[1::2]))
+    assert 288 <= sticky.width() <= 304
     stack = sticky.findChild(QToolButton, "ultraViewStickyStackButton")
     assert stack is not None
-    assert stack.width() <= 120
+    assert stack.width() == buttons[-1].geometry().right() + 1
+    assert stack.text() == "连续放置"
 
 
-def test_shapes_catalog_is_one_column_with_visible_labels_and_shortcuts(qtbot):
+def test_shapes_catalog_has_three_shape_columns_and_four_connectors(qtbot):
     shapes = ShapePopover()
     qtbot.addWidget(shapes)
     shapes.show()
-    shapes.adjustSize()
+    shapes.resize(shapes.content_size())
+    QApplication.processEvents()
     rows = shapes.cell_buttons()
-    assert len(rows) == 8
-    xs = {button.x() for button in rows}
-    assert len(xs) == 1
-    labels = " ".join(button.catalog_title() for button in rows)
-    assert "直线" in labels
-    assert "矩形" in labels
-    assert all(not button.text() for button in rows)
-    assert all(button.height() == 32 for button in rows)
-    assert 160 <= shapes.width() <= 176
-    assert any("L" in (getattr(row, "_shortcut", "") or "") for row in rows)
-    for row in rows:
-        shortcut = getattr(row, "_shortcut", "") or ""
-        if not shortcut:
-            continue
-        metrics = QFontMetrics(row.font())
-        title_end = 46 + metrics.horizontalAdvance(row.catalog_title())
-        shortcut_start = row.width() - 12 - metrics.horizontalAdvance(shortcut)
-        gap = shortcut_start - title_end
-        assert 24 <= gap <= 72, (row.catalog_title(), shortcut, gap)
+    assert len(rows) == 9
+    assert len({b.x() for b in rows[:5]}) == 3
+    assert len({b.y() for b in rows[:5]}) == 2
+    assert len({b.x() for b in rows[5:]}) == 4
+    assert [b.catalog_title() for b in rows[5:]] == ["直线", "箭头", "折线", "折线箭头"]
+    assert all(b.height() == 52 and b.width() >= 52 for b in rows)
+    assert all(b.catalog_title() in b.accessibleName() for b in rows)
+    assert "L" in rows[5].toolTip()
+    font = rows[0].font()
+    font.setPixelSize(11)
+    assert all(QFontMetrics(font).horizontalAdvance(b.catalog_title()) <= b.width() for b in rows)
+
+
+def test_open_swatch_repaints_with_board_theme(qtbot, monkeypatch):
+    from mf4_analyzer.ui.chart_stack.ultraview import author_chrome
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import resolve_swatch
+
+    sticky = StickyPopover()
+    qtbot.addWidget(sticky)
+    picker = FormatChoiceFlyout()
+    qtbot.addWidget(picker)
+    picker.present_palette(("blue",), swatch_role="fill")
+    cell = next(b for b in picker.findChildren(QToolButton) if b.property("choiceValue") == "blue")
+    for theme in ("light", "dark", "light"):
+        monkeypatch.setattr(author_chrome, "active_author_theme", lambda: theme)
+        for button, role, token in ((cell, "fill", "blue"), (sticky._palette_buttons["red"], "sticky", "red")):
+            img = button.grab().toImage()
+            rgb = img.pixelColor(img.width() // 2, img.height() // 2).getRgb()[:3]
+            assert rgb == resolve_swatch(role, token, theme).rgb
 
 
 def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qtbot):
@@ -830,28 +839,27 @@ def test_author_rail_uses_native_desktop_and_compact_icon_targets():
     assert (RAIL_ICON_SIZE, RAIL_ICON_SIZE_COMPACT) == (20, 20)
 
 
-def test_draw_popover_is_vertical_and_exposes_three_presets_not_an_always_visible_color_matrix(qtbot):
+def test_draw_popover_has_four_tools_and_visible_color_width_controls(qtbot):
     draw = DrawPopover()
     qtbot.addWidget(draw)
     draw.resize(draw.content_size())
     draw.show()
     QApplication.processEvents()
-    tools = [draw._tool_buttons[name] for name in ("pen", "highlighter", "eraser")]
-    xs = {button.x() for button in tools}
-    assert max(xs) - min(xs) <= 2
-    assert tools[0].y() < tools[1].y() < tools[2].y()
-    assert {button.size().width() for button in tools} == {40}
-    assert {button.iconSize().width() for button in tools} == {22}
-    presets = draw.preset_buttons("pen")
-    assert len(presets) == 3
-    assert not draw.preset_editor_visible()
-    for button in draw._color_buttons.values():
-        assert not button.isVisible()
-    assert 64 <= draw.width() <= 88
-    draw.show_preset_editor(True)
-    QApplication.processEvents()
-    assert any(button.isVisible() for button in draw._color_buttons.values())
+    tools = [draw._tool_buttons[name] for name in ("pen", "highlighter", "eraser", "lasso")]
+    assert len({button.y() for button in tools}) == 1
+    assert tools[0].x() < tools[1].x() < tools[2].x() < tools[3].x()
+    assert {button.height() for button in tools} == {52}
+    assert {button.iconSize().width() for button in tools} == {20}
+    assert len(draw._color_buttons) == 8
+    assert all(button.isVisible() for button in draw._color_buttons.values())
+    assert draw.width() == 288
     assert draw.findChild(QWidget, "ultraViewDrawColorRow") is not None
+    assert draw._width_slider.isVisible() and draw._preview.isVisible()
+    tools[3].click()
+    assert not draw._width_slider.isVisible() and not draw._preview.isVisible()
+    assert all(not button.isVisible() for button in draw._color_buttons.values())
+    tools[1].click()
+    assert draw._width_slider.isVisible() and draw._preview.isVisible()
 
 
 def test_selection_toolbar_cells_do_not_inherit_global_button_border_or_gradient(qtbot, qapp):

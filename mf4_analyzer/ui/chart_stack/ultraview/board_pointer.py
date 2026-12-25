@@ -1596,9 +1596,9 @@ class PointerRouter:
         for field, next_value in changes.items():
             if field in remembered:
                 remembered[field] = next_value
-            if field == "route":
+            if field in ("route", "end_head"):
                 remembered["connector_type"] = connector_type_from_style(
-                    route=next_value, end_head=remembered["end_head"]
+                    route=remembered["route"], end_head=remembered["end_head"]
                 )
         self._interaction.set_connector_format(**remembered)
         for item in items:

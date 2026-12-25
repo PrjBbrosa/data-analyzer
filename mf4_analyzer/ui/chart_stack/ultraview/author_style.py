@@ -39,7 +39,7 @@ TRANSPARENT_SWATCH_RGB: Final[RGB] = (255, 255, 255)
 TRANSPARENT_SWATCH_BORDER: Final[RGB] = (32, 48, 56)
 TRANSPARENT_SWATCH_HATCH: Final[RGB] = (220, 38, 38)
 
-# Ordered exactly as the 4×4 Sticky popover.  The two yellow/lime neighbours
+# Column-major order in the 8×2 Sticky popover.  The two yellow/lime neighbours
 # intentionally remain separate tokens: a Board stores the author's choice,
 # not a nearest-colour approximation.
 STICKY_PALETTE_TOKENS: Final[tuple[str, ...]] = (

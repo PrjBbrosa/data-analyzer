@@ -278,8 +278,8 @@ def test_shape_flyout_is_frame_with_five_visual_cells(qtbot):
     assert not isinstance(flyout, QMenu)
     assert flyout.shape_types() == CLOSED_SHAPE_TYPES
     cells = flyout.cell_buttons()
-    assert len(cells) == 8
-    assert all(cell.height() == 32 for cell in cells)
+    assert len(cells) == 9
+    assert all(cell.height() == 52 for cell in cells)
     chosen: list[str] = []
     flyout.shape_selected.connect(chosen.append)
     flyout.choose_shape("triangle")

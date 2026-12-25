@@ -1,4 +1,4 @@
-"""M4 Connector vertical slice: straight / arrow / elbow, no Draw."""
+"""Connector creation, editing, persistence and rendering for both route types."""
 from __future__ import annotations
 
 from PyQt5.QtCore import QEvent, QPoint, Qt
@@ -32,6 +32,7 @@ from mf4_analyzer.ui.chart_stack.ultraview.author_tools import (
     ConnectorCreateIntent,
     ConnectorUpdateIntent,
     connector_style_from_type,
+    connector_type_from_style,
     normalize_connector_type,
 )
 from mf4_analyzer.ui.chart_stack.ultraview.chrome import AUTHOR_TOOL_CONNECTOR, ConnectorPopover
@@ -218,15 +219,21 @@ def _offset_point(origin: QPoint, dx: int, dy: int) -> QPoint:
     return QPoint(origin.x() + dx, origin.y() + dy)
 
 
-def test_connector_types_are_three_and_independent_of_shapes():
-    assert CONNECTOR_TYPES == ("line", "arrow", "elbow_arrow")
+def test_connector_types_are_four_and_independent_of_shapes():
+    assert CONNECTOR_TYPES == ("line", "arrow", "elbow_line", "elbow_arrow")
     assert normalize_connector_type("elbow") == "elbow_arrow"
+    assert normalize_connector_type("orthogonal") == "elbow_arrow"
     line = connector_style_from_type("line")
     arrow = connector_style_from_type("arrow")
+    plain = connector_style_from_type("elbow_line")
     elbow = connector_style_from_type("elbow_arrow")
     assert line == {"route": "straight", "start_head": "none", "end_head": "none"}
     assert arrow == {"route": "straight", "start_head": "none", "end_head": "arrow"}
+    assert plain == {"route": "elbow", "start_head": "none", "end_head": "none"}
     assert elbow == {"route": "elbow", "start_head": "none", "end_head": "arrow"}
+    for kind in CONNECTOR_TYPES:
+        style = connector_style_from_type(kind)
+        assert connector_type_from_style(route=style["route"], end_head=style["end_head"]) == kind
 
 
 def test_auto_nesw_anchors_stay_on_outline_after_move_and_resize():
@@ -301,7 +308,7 @@ def test_hit_and_bounds_include_stroke_and_arrowhead():
     )
 
 
-def test_connector_flyout_is_frame_with_three_visual_cells(qtbot):
+def test_connector_flyout_is_frame_with_four_visual_cells(qtbot):
     flyout = ConnectorPopover()
     qtbot.addWidget(flyout)
     assert isinstance(flyout, ToolFlyoutSurface)
@@ -309,15 +316,16 @@ def test_connector_flyout_is_frame_with_three_visual_cells(qtbot):
     assert not isinstance(flyout, QMenu)
     assert flyout.connector_types() == CONNECTOR_TYPES
     cells = flyout.cell_buttons()
-    assert len(cells) == 3
+    assert len(cells) == 4
     assert all(cell.width() >= 40 and cell.height() >= 40 for cell in cells)
     chosen: list[str] = []
     flyout.connector_selected.connect(chosen.append)
+    flyout.choose_connector("elbow_line")
     flyout.choose_connector("elbow_arrow")
-    assert chosen == ["elbow_arrow"]
+    assert chosen == ["elbow_line", "elbow_arrow"]
 
 
-def test_free_free_click_and_drag_create_three_types(qtbot):
+def test_free_free_click_and_drag_create_four_types(qtbot):
     harness = _ConnectorHarness(qtbot)
     sink = _ConnectorSink(harness.page, harness.board)
     free = harness.page._free_grid
@@ -350,9 +358,29 @@ def test_free_free_click_and_drag_create_three_types(qtbot):
         _drag_on_board(free, start, _offset_point(start, 220, 40))
         dragged = _connector_item(harness.board)
         assert dragged.route == style["route"]
+        assert dragged.start_head == style["start_head"]
+        assert dragged.end_head == style["end_head"]
         assert dragged.object_id != item.object_id
     assert sink.dirty is True
-    assert len(sink.undo) == 6
+    assert len(sink.undo) == 8
+
+
+def test_removing_elbow_arrowhead_updates_next_shortcut_creation(qtbot):
+    harness = _ConnectorHarness(qtbot)
+    sink = _ConnectorSink(harness.page, harness.board)
+    page = harness.page
+    free = page._free_grid
+    _arm_connector(page, "elbow_arrow")
+    _drag_on_board(free, QPoint(50, 50), QPoint(250, 120))
+    page._on_selection_format_requested("end_head", "none")
+    QApplication.processEvents()
+    assert _connector_item(harness.board).end_head == "none"
+    page._on_connector_tool_shortcut()
+    _drag_on_board(free, QPoint(50, 240), QPoint(250, 310))
+    assert [(item.route, item.end_head) for item in harness.board.author_objects] == [
+        ("elbow", "none"), ("elbow", "none"),
+    ]
+    assert sink.warnings == []
 
 
 def test_l_shortcut_arms_last_used_type_and_does_not_steal_from_editor(qtbot):
@@ -756,6 +784,67 @@ def test_save_reopen_and_export_keep_connector_parity(qtbot):
     assert again.object_id == original.object_id
     image = compose_board(reopened, {}, {}, scale=1, title=False)
     assert image.width() > 1 and image.height() > 1
+
+
+def test_arrowless_elbow_undo_project_round_trip_and_png(qtbot, loaded_csv, tmp_path):
+    from PyQt5.QtGui import QImage
+
+    from mf4_analyzer.ui.chart_stack.ultraview.author_geometry import board_point_to_pixels
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import active_author_theme, ink_color
+    from mf4_analyzer.ui.chart_stack.ultraview.compositor import TITLE_BAND
+    from mf4_analyzer.ui.chart_stack.ultraview.elastic_workspace import author_content_bounds
+    from mf4_analyzer.ui.chart_stack.ultraview.free_grid import export_grid_metrics
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.import_tasks import wait_for_imports
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.load_file(loaded_csv)
+    wait_for_imports(window)
+    window.open_ultraview()
+    qtbot.addWidget(window._ultraview_sheet)
+    uv = window._ultraview
+    page = uv.page()
+    page._show_shape_popover()
+    plain = next(cell for cell in page.shape_popover().cell_buttons()
+                 if cell.property("catalogKind") == "elbow_line")
+    QTest.mouseClick(plain, Qt.LeftButton)
+    QApplication.processEvents()
+    assert page.interaction().last_connector() == "elbow_line"
+    _drag_on_board(page._free_grid, QPoint(80, 80), QPoint(320, 160))
+    item = _connector_item(uv.board)
+    assert (item.route, item.start_head, item.end_head) == ("elbow", "none", "none")
+    page.free_grid_undo_requested.emit()
+    assert uv.board.author_objects == []
+    page.free_grid_redo_requested.emit()
+    assert _connector_item(uv.board) == item
+
+    project = tmp_path / "elbow.tlproj"
+    assert window.save_project(project)
+    assert "elbow_line" not in project.read_text(encoding="utf-8")
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    restored.open_project(project)
+    wait_for_imports(restored)
+    board = restored._ultraview.board
+    assert _connector_item(board) == item
+
+    png = tmp_path / "elbow.png"
+    assert restored._ultraview.export_png_to_path(png, scale=2)
+    image = QImage(str(png))
+    assert not image.isNull()
+    bounds = author_content_bounds(board.author_objects)
+    x, y = board_point_to_pixels(
+        (item.end.point.x, item.end.point.y), export_grid_metrics(()),
+        origin_offset=(bounds.column, bounds.row),
+    )
+    # This wide elbow finishes horizontally. A 10 px triangular arrowhead
+    # would also ink pixels 7 px behind the tip and 2 px off the stroke.
+    px, py = round(2 * x) - 14, int(2 * (y + TITLE_BAND))
+    ink = ink_color(item.stroke_palette, active_author_theme())
+    assert image.pixelColor(px, py).getRgb()[:3] == ink
+    for offset in (-4, 4):
+        assert image.pixelColor(px, py + offset).getRgb()[:3] != ink
 
 
 def test_presentation_overview_template_do_not_create(qtbot):

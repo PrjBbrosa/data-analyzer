@@ -948,7 +948,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             ),
             QuickRow(
                 "便签 Sticky",
-                sub="创作键 N / T / S / P。N 开 16 色便签，点空白即编辑，Stack 连续放置；V 或 Esc 回鼠标。空内容不保存，Ctrl/Cmd+Enter 提交；不计算、不改源 View。",
+                sub="创作键 N / T / S / P。N 开 16 色便签，点空白即编辑，可开启「连续放置」；V 或 Esc 回鼠标。空内容不保存，Ctrl/Cmd+Enter 提交；不计算、不改源 View。",
                 keys=("N",),
             ),
             QuickRow(
@@ -958,7 +958,7 @@ QUICKREF: Tuple[QuickGroup, ...] = (
             ),
             QuickRow(
                 "形状 Shape",
-                sub="S 选形状与连接线（直线、箭头、矩形等），L 直达连接线；拖动定尺寸。选中后图标栏改样式，P 打开画笔。",
+                sub="S 选形状与连接线（直线、箭头、折线、折线箭头、矩形等），L 直达连接线；拖动定尺寸。选中后图标栏改样式，P 打开画笔，选钢笔或荧光笔后可调粗细和颜色，也可选择橡皮或套索。",
                 keys=("S",),
             ),
             QuickRow(

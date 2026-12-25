@@ -722,7 +722,7 @@ def test_ultraview_quickref_describes_released_authoring_tools():
     assert "画笔 Draw" not in rows
     assert "N / T / S / P" in sticky.sub
     assert "V 或 Esc" in sticky.sub
-    assert "Stack" in sticky.sub
+    assert "连续放置" in sticky.sub
     assert "固定连续创建" not in sticky.sub
     assert "图标栏" in text.sub
     assert "固定连续创建" not in text.sub

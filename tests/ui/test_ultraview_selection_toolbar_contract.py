@@ -163,11 +163,11 @@ def test_sticky_click_opens_anchored_large_swatch_flyout(qtbot):
     assert flyout.isVisible()
     buttons = flyout.palette_buttons()
     assert len(buttons) == 16
-    assert buttons[0].width() >= 48
-    assert 128 <= flyout.width() <= 140
+    assert buttons[0].width() == 28
+    assert 288 <= flyout.width() <= 304
     texts = [child.text() for child in flyout.findChildren(QToolButton) if child.text()]
     assert "固定连续创建" not in texts
-    assert any(text == "Stack" for text in texts)
+    assert any(text == "连续放置" for text in texts)
 
 
 def test_shapes_click_opens_combined_shape_connector_flyout(qtbot):
@@ -181,14 +181,14 @@ def test_shapes_click_opens_combined_shape_connector_flyout(qtbot):
     flyout = harness.page.shape_popover()
     assert flyout.isVisible()
     kinds = {button.property("catalogKind") for button in flyout.cell_buttons()}
-    assert {"line", "arrow", "elbow_arrow", "rectangle", "oval"} <= kinds
+    assert {"line", "arrow", "elbow_line", "elbow_arrow", "rectangle", "oval"} <= kinds
     assert "block_arrow" not in kinds
     texts = " ".join(button.text() for button in flyout.findChildren(QToolButton))
     assert "更多形状" not in texts
     assert "固定连续创建" not in texts
 
 
-def test_draw_click_opens_icon_preset_flyout(qtbot):
+def test_draw_click_opens_tools_and_width_slider(qtbot):
     harness = _Harness(qtbot)
     _prepare_free_grid(harness, qtbot, "p-0")
     harness.page._tool_rail.set_creation_enabled(True)
@@ -199,7 +199,8 @@ def test_draw_click_opens_icon_preset_flyout(qtbot):
     flyout = harness.page.draw_popover()
     assert flyout.isVisible()
     assert flyout.session_button("eraser") is not None
-    assert flyout.session_button("lasso") is None
+    assert flyout.session_button("lasso").isVisible()
+    assert flyout._width_slider.isVisible()
     body = " ".join(child.text() for child in flyout.findChildren(QWidget) if hasattr(child, "text"))
     assert "不做像素擦除" not in body
 
@@ -290,7 +291,7 @@ def test_sticky_and_shape_flyouts_shrink_to_content(qtbot):
         widget.show()
         widget.adjustSize()
     assert isinstance(sticky, ToolFlyoutSurface)
-    assert 128 <= sticky.width() <= 140
+    assert 288 <= sticky.width() <= 304
     inner = shapes.findChild(QFrame, "ultraViewToolFlyoutInner")
     assert inner is not None
 
