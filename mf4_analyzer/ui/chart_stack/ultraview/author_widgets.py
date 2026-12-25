@@ -34,7 +34,9 @@ from mf4_analyzer.ui.ultraview_state import (
 from .author_geometry import board_box_to_pixels
 from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
 
-from .author_style import DEFAULT_THEME, font_candidates, ink_color, sticky_colors
+from .author_style import (
+    DEFAULT_THEME, fill_colors, font_candidates, ink_color, is_transparent_token, sticky_colors,
+)
 from .free_grid import GridMetrics
 
 
@@ -132,6 +134,7 @@ class StickyNoteWidget(QFrame):
         self._metrics: GridMetrics | None = None
         self._origin_offset = (0.0, 0.0)
         self._theme = DEFAULT_THEME
+        self._item: StickyObject | None = None
         self._editor = _BoundedPlainTextEdit(MAX_STICKY_TEXT, self)
         self._editor.setObjectName("ultraViewStickyNoteEditor")
         self._editor.setFrameShape(QFrame.NoFrame)
@@ -163,6 +166,7 @@ class StickyNoteWidget(QFrame):
         """Project one persisted Sticky without taking mutation ownership."""
         if not isinstance(item, StickyObject):
             raise TypeError("StickyNoteWidget requires a StickyObject")
+        self._item = item
         self._object_id = item.object_id
         self._original_text = item.text
         self._box = item.box
@@ -221,6 +225,7 @@ class StickyNoteWidget(QFrame):
 
     def hide_edit(self) -> None:
         self.hide()
+        self._item = None
         self._object_id = ""
         self._box = None
         self._metrics = None
@@ -228,6 +233,12 @@ class StickyNoteWidget(QFrame):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._editor.setGeometry(self.contentsRect().adjusted(7, 7, -7, -7))
+
+    def set_author_theme(self, theme: str) -> None:
+        if self._theme != theme:
+            self._theme = theme
+            if self._item is not None:
+                self._apply_palette(self._item)
 
     def _apply_palette(self, item: StickyObject) -> None:
         fill, border, foreground = sticky_colors(item.palette, self._theme)
@@ -320,6 +331,12 @@ class BoardTextEditor(_BoundedPlainTextEdit):
         self.setFocus(Qt.OtherFocusReason)
         self.editing_state_changed.emit()
 
+    def set_author_theme(self, theme: str) -> None:
+        if self._theme != theme:
+            self._theme = theme
+            if self._box is not None:
+                self._apply_style(self._style)
+
     def apply_live_style(self, style: TextObject | None) -> None:
         """Update whole-box editor chrome without restarting the IME session."""
         self._style = style if isinstance(style, TextObject) else None
@@ -389,8 +406,8 @@ class BoardTextEditor(_BoundedPlainTextEdit):
         item = style if isinstance(style, TextObject) else None
         foreground = ink_color(item.text_palette if item else "ink", self._theme)
         fill = "transparent"
-        if item is not None and item.fill_palette:
-            fill_rgb, _border, _foreground = sticky_colors(item.fill_palette, self._theme)
+        if item is not None and not is_transparent_token(item.fill_palette):
+            fill_rgb, _border, _foreground = fill_colors(item.fill_palette, self._theme)
             fill = f"rgb({fill_rgb[0]}, {fill_rgb[1]}, {fill_rgb[2]})"
         family = _font_family(item.font_role if item else "sans")
         size = int(item.font_size) if item is not None else 14

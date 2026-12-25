@@ -44,6 +44,7 @@ from mf4_analyzer.ui.ultraview_state import (
 )
 
 from .author_render import draw_author_objects
+from .author_style import active_author_theme
 from .elastic_workspace import author_content_bounds, content_bounds
 from .feedback import format_export_too_large
 from .free_grid import GridMetrics, export_grid_metrics, rect_to_pixels
@@ -366,6 +367,7 @@ def _draw_free_grid_author_objects(
             board.author_objects,
             metrics,
             origin_offset=origin,
+            theme=active_author_theme(),
             scale=float(factor),
         )
     finally:

@@ -313,6 +313,10 @@ class BoardOverview(QFrame):
         self._free_rects = dict(self._slot_map) if self._free_metrics is not None else {}
         self._request_compose()
 
+    def refresh_theme(self) -> None:
+        if self._board is not None:
+            self._request_compose()
+
     def _request_compose(self) -> None:
         self._compose_dirty = True
         if self.isVisible():

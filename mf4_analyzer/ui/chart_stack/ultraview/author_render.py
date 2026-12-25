@@ -27,6 +27,7 @@ from .author_style import (
     DEFAULT_INK_PALETTE,
     DEFAULT_THEME,
     TRANSPARENT_TOKEN,
+    fill_colors,
     font_candidates,
     ink_color,
     pen_color,
@@ -141,7 +142,7 @@ def _draw_text_object(
     if rect is None:
         return
     if item.fill_palette is not None and item.fill_palette != TRANSPARENT_TOKEN:
-        fill, _border, _foreground = sticky_colors(item.fill_palette, theme)
+        fill, _border, _foreground = fill_colors(item.fill_palette, theme)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(*fill))
         painter.drawRoundedRect(rect, 4.0 * factor, 4.0 * factor)
@@ -183,7 +184,7 @@ def _draw_shape(
     if item.fill_palette is None or item.fill_palette == TRANSPARENT_TOKEN:
         painter.setBrush(Qt.NoBrush)
     else:
-        fill, _border, _foreground = sticky_colors(item.fill_palette, theme)
+        fill, _border, _foreground = fill_colors(item.fill_palette, theme)
         painter.setBrush(QColor(*fill))
     painter.drawPath(path)
     if draw_text and item.text:

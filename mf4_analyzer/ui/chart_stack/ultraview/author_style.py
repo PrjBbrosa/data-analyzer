@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal, TypeAlias
 
+from mf4_analyzer.theme_choice import active_theme_name
+
 
 RGB: TypeAlias = tuple[int, int, int]
 RGBA: TypeAlias = tuple[int, int, int, int]
@@ -81,7 +83,7 @@ _STICKY_LIGHT: Final[dict[str, tuple[RGB, RGB, RGB]]] = {
     "black": ((36, 38, 40), (13, 15, 17), (255, 255, 255)),
 }
 
-_STICKY_DARK: Final[dict[str, tuple[RGB, RGB, RGB]]] = {
+_FILL_DARK: Final[dict[str, tuple[RGB, RGB, RGB]]] = {
     "yellow": ((95, 75, 20), (174, 139, 29), (255, 255, 255)),
     "gold": ((99, 72, 16), (183, 132, 25), (255, 255, 255)),
     "orange": ((104, 57, 23), (188, 103, 43), (255, 255, 255)),
@@ -102,7 +104,7 @@ _STICKY_DARK: Final[dict[str, tuple[RGB, RGB, RGB]]] = {
 
 STICKY_PALETTES = MappingProxyType({
     LIGHT_THEME: MappingProxyType(_STICKY_LIGHT),
-    DARK_THEME: MappingProxyType(_STICKY_DARK),
+    DARK_THEME: MappingProxyType(_STICKY_LIGHT),
 })
 
 # Saturated paint colours are separate from Sticky fills.  A ``blue`` pen must
@@ -190,6 +192,11 @@ class SwatchAppearance:
     fallback: bool
 
 
+def active_author_theme() -> Theme:
+    """Map the application theme to the palette shared by Board and export."""
+    return DARK_THEME if active_theme_name() == "graphite" else LIGHT_THEME
+
+
 def normalize_theme(theme: object) -> Theme:
     """Return a supported theme name; malformed input deterministically falls back."""
     return DARK_THEME if theme == DARK_THEME else LIGHT_THEME
@@ -210,6 +217,12 @@ def normalize_ink_palette(token: object) -> str:
 def sticky_colors(token: object, theme: object = DEFAULT_THEME) -> tuple[RGB, RGB, RGB]:
     """Return ``(fill, border, foreground)`` for one Sticky palette token."""
     return STICKY_PALETTES[normalize_theme(theme)][normalize_sticky_palette(token)]
+
+
+def fill_colors(token: object, theme: object = DEFAULT_THEME) -> tuple[RGB, RGB, RGB]:
+    """Text and shape fills follow the ink theme. Sticky paper stays light."""
+    palette = _FILL_DARK if normalize_theme(theme) == DARK_THEME else _STICKY_LIGHT
+    return palette[normalize_sticky_palette(token)]
 
 
 def ink_color(token: object, theme: object = DEFAULT_THEME) -> RGB:
@@ -280,7 +293,7 @@ def resolve_swatch(
         else:
             normalized = DEFAULT_FILL_PALETTE
             fallback = True
-        fill, border, foreground = sticky_colors(normalized, checked_theme)
+        fill, border, foreground = fill_colors(normalized, checked_theme)
         tooltip = str(normalized)
     else:
         normalized = normalize_ink_palette(token)
@@ -333,6 +346,8 @@ def _linear_channel(component: int) -> float:
 
 
 __all__ = [
+    "active_author_theme",
+    "fill_colors",
     "DARK_THEME",
     "DEFAULT_FILL_PALETTE",
     "DEFAULT_INK_PALETTE",

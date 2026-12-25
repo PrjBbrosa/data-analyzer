@@ -82,7 +82,7 @@ EXEMPT = {
     ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "_INK_LIGHT"): "data",
     ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "_INK_DARK"): "data",
     ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "_STICKY_LIGHT"): "data",
-    ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "_STICKY_DARK"): "data",
+    ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "_FILL_DARK"): "data",
     ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "TRANSPARENT_SWATCH_RGB"): "data",
     ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "TRANSPARENT_SWATCH_BORDER"): "data",
     ("mf4_analyzer/ui/chart_stack/ultraview/author_style.py", "TRANSPARENT_SWATCH_HATCH"): "data",

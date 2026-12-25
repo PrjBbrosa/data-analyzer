@@ -178,6 +178,9 @@ class FreeGridAuthorController:
 
     def set_projected_theme(self, value: str) -> None:
         self._author_theme = str(value or DEFAULT_THEME)
+        self._paint_layer.set_author_theme(self._author_theme)
+        self._text_editor.set_author_theme(self._author_theme)
+        self._sticky_note.set_author_theme(self._author_theme)
 
     @property
     def geometry_session(self) -> dict[str, object] | None:
@@ -195,7 +198,8 @@ class FreeGridAuthorController:
     ) -> None:
         """Project persisted author objects without taking mutation ownership."""
         self._author_objects = tuple(objects)
-        self._author_theme = str(theme or DEFAULT_THEME)
+        if theme != self._author_theme:
+            self.set_projected_theme(theme)
         self._host.interaction().restrict_authors(
             {
                 str(getattr(item, "object_id", ""))

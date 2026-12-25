@@ -104,3 +104,10 @@ def test_unknown_swatch_role_is_not_guessed():
         assert "swatch_role" in str(exc)
     else:
         raise AssertionError("unknown swatch_role must not silently succeed")
+
+
+def test_graphite_sticky_paper_stays_light_but_text_and_shape_fills_follow_ink():
+    for token in author_style.STICKY_PALETTE_TOKENS:
+        assert author_style.sticky_colors(token, "dark") == author_style.sticky_colors(token, "light")
+    dark_fill = author_style.resolve_swatch("fill", "yellow", "dark")
+    assert author_style.contrast_ratio(dark_fill.rgb, author_style.ink_color("ink", "dark")) >= 4.5

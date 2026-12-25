@@ -135,6 +135,10 @@ class AuthorPaintLayer(QWidget):
         )
         self.update()
 
+    def set_author_theme(self, theme: str) -> None:
+        self._model = _replace_model(self._model, theme=theme)
+        self.update()
+
     def set_view_geometry(
         self,
         metrics: GridMetrics | None,

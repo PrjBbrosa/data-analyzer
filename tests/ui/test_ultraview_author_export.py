@@ -120,3 +120,73 @@ def test_template_compositor_hides_persisted_author_objects(qapp):
 
     assert image_sha256(hidden) == baseline
     assert QColor(hidden.pixel(0, 0)).alpha() == 255
+
+
+def test_graphite_author_ink_on_screen_and_export_survives_theme_changes(qtbot):
+    from PyQt5.QtGui import QPalette
+    from PyQt5.QtWidgets import QWidget
+
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import contrast_ratio, ink_color
+    from mf4_analyzer.ui.chart_stack.ultraview.compositor import board_bg
+    from mf4_analyzer.ui.ultraview_state import TextObject, board_to_payload
+    from mf4_analyzer.ui_kit import theme_runtime
+    from mf4_analyzer.ui_kit.themes.active import theme_id
+    from tests.ui.test_ultraview_author_text_slice import _TextHarness, _TextSink
+
+    previous = theme_id()
+    try:
+        theme_runtime._activate("precision_light")
+        harness = _TextHarness(qtbot)
+        page, board = harness.page, harness.board
+        sink = _TextSink(page, board)
+        item = TextObject("label", "text", box=BoardBox(1, 1, 6, 2), text="文字 M", font_size=24)
+        board.author_objects = [item]
+        page.set_board(board)
+        before = board_to_payload(board)
+        layer = page._free_grid.author_paint_layer()
+        editor = page._free_grid.author_text_editor()
+        assert layer.model().theme == "light"
+
+        def change_theme(name):
+            theme_runtime._activate(name)
+            theme_runtime._refresh_widgets(page.findChildren(QWidget), theme_runtime._Progress(None))
+
+        change_theme("graphite")
+        ink = ink_color("ink", "dark")
+        background = board_bg().getRgb()[:3]
+        for image in (layer.grab().toImage(), compose_board(board, {}, {}, scale=1, title=False)):
+            assert image.isNull() is False
+            pixels = image.convertToFormat(image.Format_RGBA8888)
+            data = pixels.constBits().asstring(pixels.sizeInBytes())
+            assert data.count(bytes((*ink, 255))) > 4
+            assert contrast_ratio(ink, background) >= 4.5
+
+        page.pointer_router().begin_text_edit(item, replace=False)
+        assert editor.palette().color(QPalette.Text).getRgb()[:3] == ink
+        editor.setPlainText("保留正在输入的文字")
+        change_theme("precision_light")
+        assert editor.is_editing() and editor.current_text() == "保留正在输入的文字"
+        assert editor.palette().color(QPalette.Text).getRgb()[:3] == ink_color("ink", "light")
+        editor.cancel()
+        assert layer.model().theme == "light"
+        assert layer.model().objects[0] is item
+        assert board_to_payload(board) == before
+        assert not sink.dirty
+
+        from tests.ui.test_ultraview_sticky_slice import _arm_sticky, _click_blank
+
+        _arm_sticky(page)
+        _click_blank(page._free_grid)
+        sticky = page._free_grid.sticky_note_widget()
+        sticky.editor().setPlainText("保留便签草稿")
+        change_theme("graphite")
+        assert sticky.is_editing() and sticky.current_text() == "保留便签草稿"
+        assert sticky._theme == "dark"
+        change_theme("precision_light")
+        assert sticky.is_editing() and sticky.current_text() == "保留便签草稿"
+        assert sticky._theme == "light"
+        sticky.cancel()
+        assert board_to_payload(board) == before
+        assert not sink.dirty
+    finally:
+        theme_runtime._activate(previous)

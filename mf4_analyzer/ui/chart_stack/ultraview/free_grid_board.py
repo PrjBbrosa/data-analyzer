@@ -64,7 +64,7 @@ from .free_grid import (
     screen_grid_metrics,
 )
 from .author_layer import AuthorPaintLayer
-from .author_style import DEFAULT_THEME
+from .author_style import active_author_theme
 from .author_tools import (
     HIT_AUTHOR,
     HIT_BLANK,
@@ -359,10 +359,13 @@ class FreeGridBoard(QWidget):
         self,
         objects: Sequence[object],
         *,
-        theme: str = DEFAULT_THEME,
+        theme: str | None = None,
     ) -> None:
         """Project persisted author objects without taking mutation ownership."""
-        self._author.set_author_objects(objects, theme=theme)
+        self._author.set_author_objects(objects, theme=theme or active_author_theme())
+
+    def refresh_theme(self) -> None:
+        self._author.set_projected_theme(active_author_theme())
 
     def clear_author_selection(self) -> bool:
         """Clear author keys through the shared controller."""

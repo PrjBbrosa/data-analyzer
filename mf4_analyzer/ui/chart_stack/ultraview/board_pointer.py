@@ -747,6 +747,7 @@ class PointerRouter:
         self._text_geometry_session = None
         self._text_limit_notified = False
         self._free_grid.author_text_editor().begin_edit(
+            theme=self._free_grid.author_controller().projected_theme(),
             object_id=item.object_id,
             box=item.box,
             text="" if replace else item.text,
@@ -1080,6 +1081,7 @@ class PointerRouter:
         self._text_limit_notified = False
         self._editor_kind = "shape"
         self._free_grid.author_text_editor().begin_edit(
+            theme=self._free_grid.author_controller().projected_theme(),
             object_id=item.object_id,
             box=item.box,
             text="" if replace else item.text,
@@ -1555,6 +1557,7 @@ class PointerRouter:
         self._text_limit_notified = False
         self._editor_kind = "connector"
         self._free_grid.author_text_editor().begin_edit(
+            theme=self._free_grid.author_controller().projected_theme(),
             object_id=item.object_id,
             box=box,
             text=item.text,

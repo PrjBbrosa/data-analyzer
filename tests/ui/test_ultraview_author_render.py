@@ -118,3 +118,23 @@ def test_unknown_or_empty_objects_do_not_break_a_valid_painter(qapp):
     image, _metrics_value = _render((object(),))
     assert image.isNull() is False
     assert image.pixelColor(0, 0).alpha() == 0
+
+
+def test_graphite_filled_labels_use_the_same_ink_and_fill(qapp):
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import (
+        contrast_ratio, fill_colors, ink_color,
+    )
+
+    box = BoardBox(0, 0, 5, 3)
+    ink = ink_color("ink", "dark")
+    fill = fill_colors("yellow", "dark")[0]
+    assert contrast_ratio(ink, fill) >= 4.5
+    for item in (
+        TextObject("text", "text", box=box, text="文字", fill_palette="yellow"),
+        ShapeObject("shape", "shape", box=box, text="文字", fill_palette="yellow"),
+    ):
+        image, _ = _render([item], theme="dark")
+        pixels = image.convertToFormat(QImage.Format_RGBA8888)
+        data = pixels.constBits().asstring(pixels.sizeInBytes())
+        assert data.count(bytes((*fill, 255))) > 100
+        assert data.count(bytes((*ink, 255))) > 4
