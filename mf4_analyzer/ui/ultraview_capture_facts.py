@@ -53,15 +53,20 @@ class PresentationCaptureFacts:
     digest_leaves: tuple = ()
     markup_revision: int | tuple = 0
     pill_fingerprint: tuple | None = None
+    content_ready: bool = False
 
     @property
-    def is_stable(self) -> bool:
+    def ready_for_capture(self) -> bool:
         return (
             self.capability == CAPABILITY_OK
             and self.visible_and_sized
-            and self.quality_settled
+            and self.content_ready
             and self.interaction_idle
         )
+
+    @property
+    def is_stable(self) -> bool:
+        return self.ready_for_capture and self.quality_settled
 
 
 def finite_or_none(value):
@@ -180,6 +185,7 @@ def build_capture_facts(
     has_real_result: bool,
     quality_settled: bool,
     interaction_idle: bool,
+    content_ready: bool = True,
     cursor_dual: bool = False,
     cursor_geometry: tuple | None = None,
     source_revision: Any = None,
@@ -196,6 +202,7 @@ def build_capture_facts(
         degrade_reason=degrade_reason,
         visible_and_sized=visible_and_sized,
         has_real_result=has_real_result,
+        content_ready=content_ready,
         quality_settled=quality_settled,
         interaction_idle=interaction_idle,
         cursor_dual=cursor_dual,
@@ -358,6 +365,7 @@ def collect_widget_capture_facts(widget) -> PresentationCaptureFacts:
             and all(item.visible_and_sized for item in ok)
         ),
         has_real_result=any(item.has_real_result for item in ok),
+        content_ready=all(item.content_ready for item in ok),
         quality_settled=all(item.quality_settled for item in ok),
         interaction_idle=all(item.interaction_idle for item in ok),
         cursor_dual=any(item.cursor_dual for item in ok),

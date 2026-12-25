@@ -5916,11 +5916,15 @@ class TimeDomainCanvasPG(QWidget):
         return True
 
     def capture_interaction_idle(self) -> bool:
-        if self._interaction_state != "idle":
-            return False
-        if bool(self._refresh_pending):
-            return False
-        return True
+        return self._interaction_state == "idle"
+
+    def flush_pending_capture_content(self) -> None:
+        """Finish pending data geometry without forcing antialiasing."""
+        self._flush_pending_export_refresh()
+
+    def can_capture_on_leave(self) -> bool:
+        """Avoid paying for an over-budget native paint inside a View switch."""
+        return self._quality._frame_native_ink_total() <= _INK_AA_OFF
 
     def capture_cursor_facts(self):
         cursor = self._cursor
@@ -5947,6 +5951,7 @@ class TimeDomainCanvasPG(QWidget):
             host_kind="time",
             visible_and_sized=widget_visible_and_sized(self),
             has_real_result=self.has_plotted_result(),
+            content_ready=not self._refresh_pending,
             quality_settled=self.capture_quality_settled(),
             interaction_idle=self.capture_interaction_idle(),
             cursor_dual=dual,

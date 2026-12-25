@@ -65,6 +65,8 @@ class PreviewRecord:
     # size on either edge (Spec D11). Not a digest ``status``; callers keep
     # the last valid pixels and request a higher-resolution recapture.
     resolution_stale: bool = False
+    # Current content captured before AA settled. Not a stale digest.
+    provisional: bool = False
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,7 @@ class PreviewStore(QObject):
         meta: PreviewMeta,
         captured_at: float | None = None,
         revision: int = 0,
+        provisional: bool = False,
     ) -> bool:
         """Insert or replace the record for *ref*. Invalid images are rejected.
 
@@ -179,6 +182,7 @@ class PreviewStore(QObject):
             tab_color=meta.tab_color,
             last_access=self._next_access(),
             captured_revision=int(revision or 0),
+            provisional=provisional,
             resolution_stale=False,
         )
         self._records[ref] = record

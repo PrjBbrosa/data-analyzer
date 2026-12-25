@@ -138,6 +138,7 @@ class _VisItem:
 
 
 class FakeCanvas(QWidget):
+    quality_status_changed = pyqtSignal()
     cursor_info = pyqtSignal(str)
     dual_cursor_info = pyqtSignal(str)
     visible_range_changed = pyqtSignal()
@@ -256,8 +257,6 @@ class FakeCanvas(QWidget):
 
         if getattr(self, "_interaction_state", "idle") != "idle":
             return False
-        if bool(getattr(self, "_refresh_pending", False)):
-            return False
         if analysis_idle_timer_is_busy(getattr(self, "_aa_idle_timer", None)):
             return False
         return True
@@ -327,6 +326,7 @@ class FakeCanvas(QWidget):
             host_kind="fake",
             visible_and_sized=widget_visible_and_sized(self),
             has_real_result=self.has_plotted_result(),
+            content_ready=not self._refresh_pending,
             quality_settled=self.capture_quality_settled(),
             interaction_idle=self.capture_interaction_idle(),
             cursor_dual=dual,
@@ -686,7 +686,7 @@ def test_time_switch_captures_old_binding_before_deferred_render(qapp):
     coord.deleteLater()
 
 
-def test_leaving_unstable_canvas_keeps_preview_and_logs_debug(qapp, monkeypatch, caplog):
+def test_leaving_unready_content_keeps_preview_and_logs_debug(qapp, monkeypatch, caplog):
     monkeypatch.setattr(diagnostics, "_THROTTLE_STATE", OrderedDict())
     window, coord = _make_coord()
     manager = window.view_manager
@@ -704,11 +704,14 @@ def test_leaving_unstable_canvas_keeps_preview_and_logs_debug(qapp, monkeypatch,
     grabs = canvas.grab_calls
     canvas.markup_revision += 1
     canvas._refresh_pending = True
+    pushes = []
+    monkeypatch.setattr(coord, "_push_preview", lambda ref, *, usable=True: pushes.append((ref, usable)))
 
     with caplog.at_level(logging.DEBUG, logger=_CAPTURE_LOGGER):
         coord.offer_capture_bound_canvas(canvas, incoming_ref=ref_b)
     skips = [r for r in caplog.records if "leaving-bound-canvas/unstable" in r.getMessage()]
     assert [r.levelno for r in skips] == [logging.DEBUG]
+    assert pushes == [(ref_a, False)]
     assert canvas.grab_calls == grabs
     assert coord.store.get(ref_a).captured_digest == old_digest
     assert coord.store.get(ref_a).image == old_image
@@ -731,6 +734,100 @@ def test_leaving_unstable_canvas_keeps_preview_and_logs_debug(qapp, monkeypatch,
     _flush()
     assert coord.store.get(ref_a).captured_digest == coord.current_digest_for(ref_a)
     assert coord.store.get(ref_a).captured_digest != old_digest
+    canvas.deleteLater()
+    coord.clear()
+    coord.deleteLater()
+
+
+@pytest.mark.parametrize("pending", [False, True])
+def test_leaving_quality_only_publishes_then_sharpens_same_digest(qapp, monkeypatch, pending):
+    window, coord = _make_coord()
+    window.view_manager.get(0).view_id = "view-a"
+    canvas = FakeCanvas()
+    ref = _ref()
+    coord.bind_canvas(canvas, ref)
+    coord.request_capture(ref, canvas, "seed")
+    _flush()
+    old = coord.store.get(ref)
+    canvas.markup_revision += 1
+    canvas._quality_state = "yellow"
+    canvas._refresh_pending = pending
+    flushes = []
+    pushes = []
+
+    def flush():
+        flushes.append(True)
+        canvas._refresh_pending = False
+
+    monkeypatch.setattr(canvas, "flush_pending_capture_content", flush, raising=False)
+    monkeypatch.setattr(coord, "_push_preview", lambda ref, *, usable=True: pushes.append((ref, usable)))
+    coord.offer_capture_bound_canvas(canvas, incoming_ref=_ref("other"))
+    assert len(flushes) == int(pending)
+    provisional = coord.store.get(ref)
+    assert provisional.captured_digest != old.captured_digest
+    assert provisional.captured_digest == coord.current_digest_for(ref)
+    assert provisional.provisional
+    assert pushes == [(ref, True)]
+    assert canvas.grab_calls == 2
+
+    coord.bind_canvas(canvas, _ref("other"))
+    coord.bind_canvas(canvas, ref)
+    coord.request_capture(ref, canvas, "open")
+    _flush()
+    assert canvas.grab_calls == 2
+    canvas._quality_state = "green"
+    canvas._fill = QColor("#998877")
+    canvas.quality_status_changed.emit()
+    _flush()
+    sharpened = coord.store.get(ref)
+    assert canvas.grab_calls == 3
+    assert sharpened.captured_digest == provisional.captured_digest
+    assert not sharpened.provisional
+    assert sharpened.image != provisional.image
+    assert pushes == [(ref, True), (ref, True)]
+    canvas.deleteLater()
+    coord.clear()
+    coord.deleteLater()
+
+
+def test_leaving_over_budget_defers_grab_but_idle_can_publish(qapp):
+    window, coord = _make_coord()
+    window.view_manager.get(0).view_id = "view-a"
+    ref = _ref()
+    canvas = FakeCanvas()
+    canvas.can_capture_on_leave = lambda: False
+    coord.bind_canvas(canvas, ref)
+    canvas._quality_state = "yellow"
+    coord.offer_capture_bound_canvas(canvas, incoming_ref=_ref("other"))
+    assert canvas.grab_calls == 0
+    canvas._quality_state = "green"
+    coord.request_capture(ref, canvas, "user-refresh")
+    _flush()
+    assert canvas.grab_calls == 1
+    assert not coord.store.get(ref).provisional
+    canvas.deleteLater()
+    coord.clear()
+    coord.deleteLater()
+
+
+def test_section_leave_captures_before_idle_timeout(qapp):
+    window, coord = _make_coord()
+    sheet = _visible_sheet(window)
+    window.view_manager.get(0).view_id = "view-a"
+    ref = _ref()
+    canvas = FakeCanvas()
+    coord.bind_canvas(canvas, ref)
+    coord.request_capture(ref, canvas, "seed")
+    _flush()
+    canvas._quality_state = "yellow"
+    canvas.markup_revision += 1
+    canvas.markup_revision_changed.emit()
+    coord.capture_before_section_hidden("time")
+    assert canvas.grab_calls == 2
+    assert coord.store.get(ref).provisional
+    assert coord.store.get(ref).captured_digest == coord.current_digest_for(ref)
+    assert ref not in coord._capture._idle_pending
+    sheet.deleteLater()
     canvas.deleteLater()
     coord.clear()
     coord.deleteLater()
@@ -2723,6 +2820,7 @@ def test_grab_image_reuses_matching_page_transition_source(qapp):
 def _page_stack(page, **extra):
     fields = dict(
         page_ultraview=page,
+        isVisible=lambda: True,
         current_mode=lambda: "time",
         cursor_pill_snapshot=lambda: None,
         restore_cursor_pill_snapshot=lambda *_a, **_k: None,

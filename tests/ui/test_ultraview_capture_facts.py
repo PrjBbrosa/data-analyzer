@@ -65,6 +65,18 @@ def test_time_canvas_reports_empty_and_dense_raster_without_curve_count(qapp):
     canvas.deleteLater()
 
 
+def test_time_capture_content_and_quality_settle_independently(qapp):
+    canvas = _show(TimeDomainCanvasPG())
+    canvas.quality_status = lambda: {"state": "yellow"}
+    canvas._refresh_pending = True
+    assert not collect_widget_capture_facts(canvas).content_ready
+    canvas.flush_pending_capture_content()
+    facts = collect_widget_capture_facts(canvas)
+    assert facts.content_ready and not facts.quality_settled
+    assert not facts.is_stable
+    canvas.deleteLater()
+
+
 def test_fft_canvas_uncomputed_is_missing_not_failure(qapp):
     canvas = _show(PgLineCanvas())
     facts = canvas.presentation_capture_facts()
@@ -180,6 +192,8 @@ def test_widget_facts_aggregate_fake_page_panes(qapp):
     facts = collect_widget_capture_facts(page)
     assert facts.capability == CAPABILITY_OK
     assert facts.has_real_result is True
+    panes[0]._refresh_pending = True
+    assert not collect_widget_capture_facts(page).content_ready
     page.deleteLater()
     for pane in panes:
         pane.deleteLater()
@@ -251,6 +265,7 @@ def test_capture_facts_are_not_written_onto_board_or_project_payload(qapp):
     for name in (
         "has_real_result",
         "quality_settled",
+        "content_ready",
         "interaction_idle",
         "PresentationCaptureFacts",
         "degrade_reason",

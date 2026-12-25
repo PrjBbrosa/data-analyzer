@@ -89,6 +89,7 @@ _DIGEST_RETRY_LIMIT = 3
 RESOLUTION_STALE_RATIO = 1.25
 RESOLUTION_STALE_TOAST = "预览分辨率较低，打开源 View 后可更新"
 _HEATMAP_SECTIONS = frozenset({"fft_time", "order"})
+_LEAVING_REASONS = frozenset({"leaving-bound-canvas", "leaving-section"})
 _PIXEL_AFFECTING_SIGNALS = frozenset(
     {
         "visible_range_changed",
@@ -122,6 +123,7 @@ _CAPTURE_SKIP_LEVELS = {
     "digest-changed": logging.DEBUG,
     # Expected: a multi-output FRF round keeps its previous preview.
     "frf-round-in-flight": logging.DEBUG,
+    "over-ink-budget": logging.DEBUG,
 }
 _SECTION_X_UNIT = {
     "time": "s",
@@ -710,6 +712,7 @@ class UltraViewCaptureCoordinator(QObject):
             return
         if (
             self._has_current_preview(ref, digest)
+            and not self._store.get(ref).provisional
             and not self._needs_focus_recapture(ref)
             and not self._needs_resolution_recapture(ref)
         ):
@@ -1319,11 +1322,14 @@ class UltraViewCaptureCoordinator(QObject):
         A hidden Section cannot satisfy capture's visibility contract on a
         later Board open/save. Like UV-A18's before-rebind offer, this is a
         synchronous final opportunity; unchanged refs do not grab again.
-        Preserve the normal stability and digest checks.
+        Only unfinished AA may be deferred.
         """
         if self._inactive():
             return
-        for ref in tuple(self._deferred_preview_refs):
+        pending = self._deferred_preview_refs.union(self._idle_pending)
+        pending.update(key[0] for key in self._queued)
+        pending.update(item[0] for item in self._unstable.values())
+        for ref in pending:
             if ref.section != section:
                 continue
             widget = self._bound_widget_for(ref)
@@ -1333,6 +1339,7 @@ class UltraViewCaptureCoordinator(QObject):
                 self._deferred_preview_refs.discard(ref)
                 self._drop_queued_for_ref(ref)
                 self._idle_pending.pop(ref, None)
+                self._unstable.pop(id(widget), None)
 
     def _capture_visible_time_refs(self, reason: str) -> None:
         window = self._window
@@ -1986,6 +1993,13 @@ class UltraViewCaptureCoordinator(QObject):
             self._warn_capture(ref, widget, reason, "frf-round-in-flight")
             return False
         captured = collect_widget_capture_facts(widget)
+        leaving = reason in _LEAVING_REASONS
+        if leaving and captured.capability == CAPABILITY_OK and not captured.content_ready:
+            for host in _iter_overlay_hosts(widget):
+                flush = getattr(host, "flush_pending_capture_content", None)
+                if callable(flush):
+                    flush()
+            captured = collect_widget_capture_facts(widget)
         if captured.capability != CAPABILITY_OK:
             self._warn_capture(
                 ref, widget, reason, captured.degrade_reason or "unsupported-host"
@@ -2002,14 +2016,24 @@ class UltraViewCaptureCoordinator(QObject):
             return False
         if (
             self._has_current_preview(ref, digest)
+            and captured.content_ready
+            and (not captured.quality_settled or not self._store.get(ref).provisional)
             and not self._needs_focus_recapture(ref)
             and not self._needs_resolution_recapture(ref)
         ):
             self._deferred_preview_refs.discard(ref)
             return True
-        if not self._is_stable(widget, ref.section, facts=captured):
+        if not self._is_stable(widget, ref.section, facts=captured, leaving=leaving):
             self._warn_capture(ref, widget, reason, "unstable")
+            if leaving:
+                self._push_preview(ref, usable=False)
             return False
+        if leaving and ref.section == "time":
+            affordable = getattr(widget, "can_capture_on_leave", None)
+            if callable(affordable) and not affordable():
+                self._warn_capture(ref, widget, reason, "over-ink-budget")
+                self._push_preview(ref, usable=False)
+                return False
         return self._publish_grab(
             ref, widget, digest, reason, digest_is_current=ref.section == "time",
         )
@@ -2081,10 +2105,14 @@ class UltraViewCaptureCoordinator(QObject):
         if not self._widget_visible_and_sized(widget):
             return False
         captured = collect_widget_capture_facts(widget)
-        if not self._is_stable(widget, ref.section, facts=captured):
-            self._unstable[id(widget)] = (
-                ref, digest, reason, weakref.ref(widget)
-            )
+        leaving = reason in _LEAVING_REASONS
+        if not self._is_stable(widget, ref.section, facts=captured, leaving=leaving):
+            if leaving:
+                self._push_preview(ref, usable=False)
+            else:
+                self._unstable[id(widget)] = (
+                    ref, digest, reason, weakref.ref(widget)
+                )
             return False
         if captured.capability != CAPABILITY_OK:
             self._warn_capture(
@@ -2105,7 +2133,8 @@ class UltraViewCaptureCoordinator(QObject):
         meta = self._preview_meta(ref, digest)
         published = bool(
             self._store.publish(
-                ref, image, digest=digest, meta=meta, revision=revision
+                ref, image, digest=digest, meta=meta, revision=revision,
+                provisional=not captured.quality_settled,
             )
         )
         if published:
@@ -2229,11 +2258,9 @@ class UltraViewCaptureCoordinator(QObject):
         captured = collect_widget_capture_facts(widget)
         return captured.capability == CAPABILITY_OK and captured.has_real_result
 
-    def _is_stable(self, widget, section: str, *, facts=None) -> bool:
+    def _is_stable(self, widget, section: str, *, facts=None, leaving=False) -> bool:
         captured = facts if facts is not None else collect_widget_capture_facts(widget)
-        if captured.capability != CAPABILITY_OK:
-            return False
-        if not captured.is_stable:
+        if not captured.ready_for_capture or (not leaving and not captured.quality_settled):
             return False
         window = self._window
         jobs = getattr(window, "_analysis_jobs", None) if window is not None else None
