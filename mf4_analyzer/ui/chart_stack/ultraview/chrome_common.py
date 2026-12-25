@@ -28,7 +28,7 @@ def uv_canvas_deep():
     return QColor(titanium_color("canvas_deep"))
 
 def uv_dot():
-    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_DOT"], 43)
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_DOT"])
 
 def uv_grid():
     return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CANVAS_GRID"], 26)
@@ -67,13 +67,13 @@ def uv_wash():
     return QColor(titanium_color("surface_tint"))
 
 def uv_line():
-    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE"], 59)
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE"])
 
 def uv_line_strong():
-    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE_STRONG"], 94)
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_LINE_STRONG"])
 
 def uv_frost():
-    return theme_qcolor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_FROST"], 118)
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_CHROME_FROST"])
 
 def uv_ink():
     return QColor(titanium_color("ink"))

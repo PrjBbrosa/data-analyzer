@@ -38,7 +38,11 @@ from .floating_layout import (
     BOARD_ISLAND_MAX_WIDTH,
     DEFAULT_NAVIGATION_ISLAND_SIZE,
     GLOBAL_ISLAND_WIDTH,
+    ISLAND_BUTTON_SIZE,
     ISLAND_HEIGHT,
+    BUTTON_GAP,
+    PANEL_MARGINS,
+    PANEL_PADDING,
     STATUS_ISLAND_WIDTH,
 )
 
@@ -66,8 +70,8 @@ class BoardIsland(QFrame):
         self._board_id = ""
         self._rename_editor: _InlineNameEditor | None = None
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 4, 4, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(*PANEL_MARGINS)
+        layout.setSpacing(BUTTON_GAP)
         self._name = _ElidedLabel("", self)
         self._name.setObjectName("ultraViewBoardIslandName")
         self._name.setMinimumWidth(48)
@@ -119,7 +123,7 @@ class BoardIsland(QFrame):
         metrics = self._name.fontMetrics()
         name_width = min(max(48, metrics.horizontalAdvance(self._name.full_text() or "Board") + 8), 148)
         return QSize(
-            min(BOARD_ISLAND_MAX_WIDTH, 8 + name_width + 2 + 32 + 2 + 32 + 4),
+            min(BOARD_ISLAND_MAX_WIDTH, 2 * (PANEL_PADDING + BUTTON_GAP + ISLAND_BUTTON_SIZE) + name_width),
             ISLAND_HEIGHT,
         )
 
@@ -206,8 +210,8 @@ class GlobalIsland(QFrame):
         self.setFixedHeight(ISLAND_HEIGHT)
         self.setProperty("surface", "island")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(*PANEL_MARGINS)
+        layout.setSpacing(BUTTON_GAP)
         self._display = _icon_button(
             self,
             object_name="ultraViewGlobalDisplayButton",
@@ -290,7 +294,7 @@ class GlobalIsland(QFrame):
         ]
         count = max(1, len(visible))
         return QSize(
-            min(GLOBAL_ISLAND_WIDTH, 8 + count * 32 + max(0, count - 1) * 2),
+            min(GLOBAL_ISLAND_WIDTH, 2 * PANEL_PADDING + count * ISLAND_BUTTON_SIZE + max(0, count - 1) * BUTTON_GAP),
             ISLAND_HEIGHT,
         )
 
@@ -332,8 +336,8 @@ class NavigationIsland(QFrame):
         self.setFixedHeight(ISLAND_HEIGHT)
         self.setProperty("surface", "island")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(*PANEL_MARGINS)
+        layout.setSpacing(BUTTON_GAP)
         self._overview = _icon_button(
             self,
             object_name="ultraViewNavOverviewButton",
@@ -434,7 +438,7 @@ class StatusIsland(QFrame):
         self.setFixedHeight(ISLAND_HEIGHT)
         self.setProperty("surface", "island")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 8, 4)
+        layout.setContentsMargins(*PANEL_MARGINS)
         layout.setSpacing(4)
         self._quickref = _icon_button(
             self,
@@ -455,7 +459,7 @@ class StatusIsland(QFrame):
         metrics = self._message.fontMetrics()
         text_width = min(280, max(96, metrics.horizontalAdvance(self._message.full_text()) + 12))
         return QSize(
-            min(STATUS_ISLAND_WIDTH, 4 + 32 + 4 + text_width + 8),
+            min(STATUS_ISLAND_WIDTH, 2 * PANEL_PADDING + ISLAND_BUTTON_SIZE + 4 + text_width),
             ISLAND_HEIGHT,
         )
 
@@ -503,8 +507,8 @@ class CardContextIsland(QFrame):
         self._section = ""
         self._view_id = ""
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(*PANEL_MARGINS)
+        layout.setSpacing(BUTTON_GAP)
         self._buttons: dict[str, QToolButton] = {}
         self._orphaned = False
         self._stale = False

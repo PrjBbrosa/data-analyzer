@@ -33,6 +33,7 @@ from .author_style import (
     pen_color,
     sticky_colors,
 )
+from .floating_layout import STICKY_RADIUS
 from .free_grid import GridMetrics
 
 
@@ -105,7 +106,7 @@ def _draw_sticky(
     if rect is None:
         return
     fill, border, foreground = sticky_colors(item.palette, theme)
-    radius = min(9.0 * factor, max(0.0, min(rect.width(), rect.height()) / 7.0))
+    radius = min(STICKY_RADIUS * factor, max(0.0, min(rect.width(), rect.height()) / 7.0))
     painter.setPen(_pen(border, 1.2 * factor))
     painter.setBrush(QColor(*fill))
     painter.drawRoundedRect(rect, radius, radius)

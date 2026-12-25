@@ -37,6 +37,7 @@ from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
 from .author_style import (
     DEFAULT_THEME, fill_colors, font_candidates, ink_color, is_transparent_token, sticky_colors,
 )
+from .floating_layout import STICKY_RADIUS
 from .free_grid import GridMetrics
 
 
@@ -250,7 +251,7 @@ class StickyNoteWidget(QFrame):
             "QFrame#ultraViewStickyNote {"
             f"background: rgb({fill[0]}, {fill[1]}, {fill[2]});"
             f"border: 1px solid rgb({border[0]}, {border[1]}, {border[2]});"
-            "border-radius: 8px;"
+            f"border-radius: {STICKY_RADIUS}px;"
             "}"
             "QPlainTextEdit#ultraViewStickyNoteEditor {"
             "background: transparent; border: none;"

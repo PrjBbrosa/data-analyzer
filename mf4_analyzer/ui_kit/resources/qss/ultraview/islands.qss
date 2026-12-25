@@ -31,7 +31,7 @@ QScrollArea#ultraViewBoardScrollArea QWidget#qt_scrollarea_viewport {
 
 /* Fixed canvas chrome.  Only these small hosts may carry the elevated island
  * treatment; cards stay border-led so a 24-card Board has no shadow cost.
- * ToolRail is frost, not a solid island — see the dedicated rule below. */
+ */
 QFrame#ultraViewBoardIsland,
 QFrame#ultraViewGlobalIsland,
 QFrame#ultraViewNavigationIsland,
@@ -39,13 +39,13 @@ QFrame#ultraViewStatusIsland,
 QFrame#ultraViewCardContextIsland {
     background-color: {{UV_SURFACE_SOLID}};
     border: 1px solid {{UV_LINE}};
-    border-radius: 11px;
+    border-radius: 10px;
     color: {{ULTRAVIEW_BOARD_ISLAND_TEXT}};
 }
 QFrame#ultraViewSelectionToolbar {
     background-color: transparent;
     border: 0;
-    border-radius: 12px;
+    border-radius: 10px;
     color: {{ULTRAVIEW_SELECTION_TOOLBAR_TEXT}};
 }
 QFrame#ultraViewSelectionToolbar QToolButton[role="selectionToolbarCell"],
@@ -57,23 +57,23 @@ QFrame#ultraViewSelectionToolbar QToolButton#ultraViewSelectionToolbarMore {
     border-width: 1px;
     border-style: solid;
     border-color: transparent;
-    border-radius: 8px;
+    border-radius: 7px;
     background-color: transparent;
     color: {{ULTRAVIEW_SELECTION_TOOLBAR_CELL_TEXT}};
     font-weight: 500;
 }
 QFrame#ultraViewSelectionToolbar QToolButton[role="selectionToolbarCell"]:hover,
 QFrame#ultraViewSelectionToolbar QToolButton#ultraViewSelectionToolbarMore:hover {
-    background-color: {{ULTRAVIEW_SELECTION_TOOLBAR_CELL_BG_HOVER_TINT}};
+    background-color: {{UV_SURFACE_TINT}};
     border-color: transparent;
 }
 QFrame#ultraViewSelectionToolbar QToolButton[role="selectionToolbarCell"]:pressed,
 QFrame#ultraViewSelectionToolbar QToolButton#ultraViewSelectionToolbarMore:pressed {
-    background-color: {{ULTRAVIEW_SELECTION_TOOLBAR_CELL_BG_PRESSED_TINT}};
+    background-color: {{UV_PRESSED}};
     border-color: transparent;
 }
 QFrame#ultraViewSelectionToolbar QToolButton[role="selectionToolbarCell"]:checked {
-    background-color: {{ULTRAVIEW_SELECTION_TOOLBAR_CELL_BG_CHECKED_TINT}};
+    background-color: {{UV_SELECTED_WASH}};
     border-color: transparent;
     color: {{UV_SELECTED}};
 }
@@ -83,7 +83,7 @@ QFrame#ultraViewSelectionToolbar QToolButton[role="selectionToolbarCell"]:focus 
     border-color: {{UV_SELECTED}};
 }
 QFrame#ultraViewSelectionToolbar QFrame[role="selectionToolbarDivider"] {
-    background-color: {{ULTRAVIEW_SELECTION_TOOLBAR_DIVIDER_BG_TINT}};
+    background-color: {{UV_LINE}};
     border: 0;
     min-width: 1px;
     max-width: 1px;
@@ -94,14 +94,14 @@ QFrame#ultraViewToolFlyoutInner {
     background-color: transparent;
 }
 QToolButton#ultraViewPointerModeRow {
-    min-height: 36px;
-    max-height: 36px;
+    min-height: 30px;
+    max-height: 30px;
     padding: 0px 8px 0px 8px;
     margin: 0;
     border-width: 1px;
     border-style: solid;
     border-color: transparent;
-    border-radius: 9px;
+    border-radius: 7px;
     background-color: transparent;
     color: {{UV_INK}};
     text-align: left;
@@ -125,7 +125,7 @@ QToolButton#ultraViewPointerModeRow[selected="true"] QLabel#ultraViewPointerMode
 }
 QLabel#ultraViewPointerModeHint {
     color: {{UV_MUTED}};
-    font-size: 11px;
+    font-size: 12px;
 }
 QLabel#ultraViewSignalSpineLabel {
     color: {{UV_SELECTED}};
@@ -138,11 +138,9 @@ QFrame#ultraViewSignalSpine {
 }
 QFrame#ultraViewToolRail {
     color: {{ULTRAVIEW_TOOL_RAIL_TEXT}};
-    border-radius: 14px;
+    border-radius: 10px;
 }
-/* paintEvent owns the rounded frost; an opaque QSS fill would hide canvas
- * show-through and square the corners. Keep the selector split so the
- * island cascade does not restyle this shell. */
+/* The rail paints its own rounded panel. */
 QFrame#ultraViewToolRail {
     background-color: transparent;
     border-width: 0;
@@ -169,7 +167,7 @@ QFrame#ultraViewDisplayPopover,
 QFrame#ultraViewExportPopover {
     background-color: {{UV_SURFACE_SOLID}};
     border: 1px solid {{UV_LINE}};
-    border-radius: 12px;
+    border-radius: 10px;
     color: {{ULTRAVIEW_LIBRARY_TEXT}};
 }
 /* The outer library frame owns all four rounded edge pixels.  Its head, body
@@ -188,7 +186,7 @@ QFrame#ultraViewLayoutPopover QLabel#ultraViewLayoutPopoverTitle {
 }
 QLabel#ultraViewLayoutPopoverIntro {
     color: {{UV_MUTED}};
-    font-size: 11px;
+    font-size: 12px;
 }
 QListWidget#ultraViewBoardList {
     border: none;
@@ -212,8 +210,8 @@ QToolButton#ultraViewBoardPopoverCreate {
     font-size: 12px;
 }
 QToolButton#ultraViewBoardPopoverCreate:hover {
-    border-color: {{UV_SELECTED_INK}};
-    background-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
+    background-color: {{UV_SELECTED}};
     color: {{ULTRAVIEW_BOARD_POPOVER_CREATE_TEXT_HOVER}};
 }
 QToolButton#ultraViewBoardPopoverCreate:disabled {
@@ -271,31 +269,28 @@ QFrame#ultraViewCardContextIsland QToolButton[chrome="ultraview"][role="icon"] {
     padding: 0;
     margin: 0;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 7px;
     background-color: transparent;
     color: {{UV_MUTED}};
 }
 QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"] {
-    /* Content box = RAIL_BUTTON_SIZE (40) − 2×1px border. QSS min/max is
-     * content width; polish would otherwise grow the Python fixed 40px
-     * outer box. All rail buttons share this box; compact is a rail
-     * property, not a per-button state. */
-    min-width: 38px;
-    max-width: 38px;
-    min-height: 38px;
-    max-height: 38px;
-    padding: 0;
-    margin: 0;
-    border: 1px solid transparent;
-    border-radius: 10px;
-    background-color: transparent;
-    color: {{UV_MUTED}};
-}
-QFrame#ultraViewToolRail[compact="true"] QToolButton[chrome="ultraview"][role="icon"] {
+    /* Fixed outer button size minus the 1px border on each side. */
     min-width: 34px;
     max-width: 34px;
     min-height: 34px;
     max-height: 34px;
+    padding: 0;
+    margin: 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background-color: transparent;
+    color: {{UV_MUTED}};
+}
+QFrame#ultraViewToolRail[compact="true"] QToolButton[chrome="ultraview"][role="icon"] {
+    min-width: 30px;
+    max-width: 30px;
+    min-height: 30px;
+    max-height: 30px;
 }
 QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"]:hover,
 QFrame#ultraViewBoardIsland QToolButton[chrome="ultraview"][role="icon"]:hover,
@@ -303,9 +298,9 @@ QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"]:hover,
 QFrame#ultraViewNavigationIsland QToolButton[chrome="ultraview"][role="icon"]:hover,
 QFrame#ultraViewStatusIsland QToolButton[chrome="ultraview"][role="icon"]:hover,
 QFrame#ultraViewCardContextIsland QToolButton[chrome="ultraview"][role="icon"]:hover {
-    background-color: {{UV_SELECTED_WASH}};
-    border-color: {{UV_SELECTED_LINE}};
-    color: {{UV_SELECTED_INK}};
+    background-color: {{UV_SURFACE_TINT}};
+    border-color: transparent;
+    color: {{UV_INK}};
 }
 QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"]:pressed,
 QFrame#ultraViewBoardIsland QToolButton[chrome="ultraview"][role="icon"]:pressed,
@@ -313,7 +308,7 @@ QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"]:presse
 QFrame#ultraViewNavigationIsland QToolButton[chrome="ultraview"][role="icon"]:pressed,
 QFrame#ultraViewStatusIsland QToolButton[chrome="ultraview"][role="icon"]:pressed,
 QFrame#ultraViewCardContextIsland QToolButton[chrome="ultraview"][role="icon"]:pressed {
-    background-color: {{UV_SURFACE_SOFT}};
+    background-color: {{UV_PRESSED}};
     border-color: {{UV_LINE_STRONG}};
     color: {{UV_BRAND_DEEP}};
 }
@@ -344,7 +339,7 @@ QFrame#ultraViewCardContextIsland QToolButton[chrome="ultraview"][role="icon"][a
 QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"][primaryFill="true"]:hover {
     border-width: 1px;
     border-style: solid;
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
@@ -360,7 +355,7 @@ QFrame#ultraViewCardContextIsland QToolButton[chrome="ultraview"][role="icon"][a
 QFrame#ultraViewToolRail QToolButton[chrome="ultraview"][role="icon"][primaryFill="true"]:pressed {
     border-width: 1px;
     border-style: solid;
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
@@ -391,12 +386,12 @@ QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][modeAc
     color: {{UV_SELECTED}};
 }
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][modeActive="true"]:hover {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][modeActive="true"]:pressed {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
@@ -406,12 +401,12 @@ QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][panelO
     color: {{UV_SELECTED}};
 }
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][panelOpen="true"]:hover {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][panelOpen="true"]:pressed {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
@@ -438,12 +433,12 @@ QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][modeAc
     color: {{UV_SELECTED}};
 }
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][modeActive="true"][panelOpen="true"]:hover {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
 QFrame#ultraViewGlobalIsland QToolButton[chrome="ultraview"][role="icon"][modeActive="true"][panelOpen="true"]:pressed {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
@@ -527,7 +522,7 @@ QLabel#ultraViewNavZoomLabel {
 }
 QLabel#ultraViewStatusMessage {
     color: {{UV_MUTED}};
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
 }
 QFrame#ultraViewStatusIsland[statusLevel="warning"] QLabel#ultraViewStatusMessage {
@@ -538,7 +533,7 @@ QFrame#ultraViewStatusIsland[statusLevel="error"] QLabel#ultraViewStatusMessage 
 }
 QLabel#ultraViewNavZoomLabel {
     color: {{UV_BRAND_DEEP}};
-    font-size: 11px;
+    font-size: 12px;
     min-width: 38px;
     font-family: Menlo, "SF Mono", "Courier New", monospace;
 }
@@ -560,7 +555,7 @@ QFrame#ultraViewGlobalIsland[presentation="true"] {
 }
 QFrame#ultraViewGlobalIsland[presentation="true"]:hover {
     background-color: {{UV_SELECTED_HOVER}};
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
 }
 QToolButton[chrome="ultraview"][role="presentationExit"],
 QToolButton[chrome="ultraview"][role="presentationExit"]:checked {
@@ -571,19 +566,19 @@ QToolButton[chrome="ultraview"][role="presentationExit"]:checked {
     padding: 0;
     margin: 0;
     border: 1px solid {{UV_SELECTED}};
-    border-radius: 8px;
+    border-radius: 7px;
     background-color: {{UV_SELECTED_WASH}};
     color: {{UV_SELECTED}};
 }
 QToolButton[chrome="ultraview"][role="presentationExit"]:hover,
 QToolButton[chrome="ultraview"][role="presentationExit"]:checked:hover {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
 QToolButton[chrome="ultraview"][role="presentationExit"]:pressed,
 QToolButton[chrome="ultraview"][role="presentationExit"]:checked:pressed {
-    border-color: {{UV_SELECTED_INK}};
+    border-color: {{UV_SELECTED}};
     background-color: {{UV_SELECTED_HOVER}};
     color: {{UV_SELECTED_INK}};
 }
@@ -592,7 +587,7 @@ QToolButton[chrome="ultraview"][role="presentationExit"]:checked:pressed {
  * also preserve the current-object names until Page finishes its migration. */
 QWidget#ultraViewCard {
     border-color: {{UV_FROST_EDGE}};
-    border-radius: 11px;
+    border-radius: 10px;
     background-color: {{UV_FROST}};
 }
 QWidget#ultraViewCard[selected="true"] {
@@ -628,7 +623,7 @@ QFrame#ultraViewBoardToolbar,
 QFrame#ultraViewCompareRail,
 QFrame#ultraViewUnplacedTray {
     background-color: {{ULTRAVIEW_BOARD_TOOLBAR_BG}};
-    border-color: {{ULTRAVIEW_BOARD_TOOLBAR_EDGE_TINT}};
+    border-color: {{UV_LINE}};
 }
 QFrame#ultraViewCompareRail QPushButton#ultraViewCompareButton:checked {
     border-color: {{ULTRAVIEW_COMPARE_BUTTON_EDGE_CHECKED}};

@@ -37,6 +37,7 @@ from mf4_analyzer.ui_kit.themed_icon import themed_glyph, themed_qta
 from mf4_analyzer.ui_kit.popup_shell import apply_popup_shell
 
 from .author_render import shape_path
+from .floating_layout import BUTTON_RADIUS, GRID_CELL_HEIGHT, MENU_ROW_HEIGHT, PANEL_RADIUS
 from .author_style import (
     DEFAULT_THEME,
     STICKY_PALETTE_TOKENS,
@@ -71,8 +72,8 @@ from .author_tools import (
 from ....ui_kit.themes.active import QSS_ALPHA_COLORS, ULTRAVIEW_COLORS
 from ....ui_kit.theme_paint import theme_qcolor, set_themed_style
 
-_FLYOUT_RADIUS = 16
-_TOOLBAR_RADIUS = 12
+_FLYOUT_RADIUS = PANEL_RADIUS
+_TOOLBAR_RADIUS = PANEL_RADIUS
 def _surface():
     return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_SURFACE"])
 
@@ -98,11 +99,11 @@ _TOOLBAR_HEIGHT = 48
 _CONTROL_SIZE = 36
 _FONT_CELL_WIDTH = 112
 _SIZE_CELL_WIDTH = 60
-_SHAPE_CELL = 42
+_SHAPE_CELL = GRID_CELL_HEIGHT
 _DRAW_CELL = 40
 _DRAW_PRESET = 30
 _DRAW_COLOR = 24
-_CATALOG_ROW_HEIGHT = 36
+_CATALOG_ROW_HEIGHT = MENU_ROW_HEIGHT
 _DRAW_COLORS = ("ink", "blue", "red", "yellow", "green", "pink", "teal", "purple")
 _PEN_WIDTHS = (2, 4, 8)
 _HIGHLIGHTER_WIDTHS = (8, 12, 16)
@@ -155,7 +156,7 @@ def _draw_tool_style():
         f"min-width: {_DRAW_CELL}px; max-width: {_DRAW_CELL}px; "
         f"min-height: {_DRAW_CELL}px; max-height: {_DRAW_CELL}px; "
         "padding: 0; margin: 0;"
-        "background-color: transparent; border: 0; border-radius: 8px; }"
+        f"background-color: transparent; border: 0; border-radius: {BUTTON_RADIUS}px; }}"
         f"QToolButton:checked {{ background-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_TOOL_CHECKED_BG']}; }}"
         f"QToolButton:hover {{ background-color: {ULTRAVIEW_COLORS['ULTRAVIEW_AUTHOR_TOOL_HOVER_BG']}; }}"
     )
@@ -366,7 +367,7 @@ class PointerPopover(ToolFlyoutSurface):
             row.setFocusPolicy(Qt.TabFocus)
             row.setCursor(Qt.PointingHandCursor)
             row.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-            row.setFixedHeight(36)
+            row.setFixedHeight(MENU_ROW_HEIGHT)
             row.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             glyph = themed_glyph(
                 Icons.ultraview_author_laser
@@ -499,7 +500,7 @@ class StickyPopover(ToolFlyoutSurface):
                 "padding: 0; margin: 0;"
                 "border-width: 2px; border-style: solid;"
                 f"border-color: rgb({border[0]}, {border[1]}, {border[2]});"
-                "border-radius: 8px; }"
+                f"border-radius: {BUTTON_RADIUS}px; }}"
                 f"QToolButton:checked {{ border-color: {{{{ULTRAVIEW_AUTHOR_SELECTION}}}}; }}")
             button.clicked.connect(self._on_palette_clicked)
             self._palette_buttons[token] = button
@@ -559,7 +560,7 @@ _SHAPE_CATALOG = (
 
 
 class _ShapeCellButton(QToolButton):
-    """40×40 path preview. Tooltip is the Chinese name plus the English type."""
+    """Square path preview. Tooltip is the Chinese name plus the English type."""
 
     def __init__(self, shape: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -577,7 +578,7 @@ class _ShapeCellButton(QToolButton):
             "background-color: {{ULTRAVIEW_AUTHOR_TOOL_BG}};"
             "min-width: 0; min-height: 0; padding: 0; margin: 0;"
             "border-width: 1px; border-style: solid; border-color: {{ULTRAVIEW_AUTHOR_TOOL_EDGE_TINT}};"
-            "border-radius: 8px; }"
+            f"border-radius: {BUTTON_RADIUS}px; }}"
             "QToolButton:checked { border-color: {{ULTRAVIEW_AUTHOR_SELECTION}}; }")
 
     def shape_type(self) -> str:
@@ -638,7 +639,7 @@ class _CatalogRow(QToolButton):
             self.setAccessibleName(self._title)
         self.setStyleSheet(
             "QToolButton {"
-            "background-color: transparent; border: 0; border-radius: 8px;"
+            f"background-color: transparent; border: 0; border-radius: {BUTTON_RADIUS}px;"
             "padding: 0; margin: 0; }"
         )
 
@@ -676,7 +677,7 @@ class _CatalogRow(QToolButton):
         painter.setRenderHint(QPainter.TextAntialiasing, True)
         rect = QRectF(self.rect())
         fill = QPainterPath()
-        fill.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0)
+        fill.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), BUTTON_RADIUS, BUTTON_RADIUS)
         if self.isChecked():
             painter.fillPath(fill, QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_TOOL_CHECKED_BG"]))
         elif self.underMouse():
@@ -844,7 +845,7 @@ _CONNECTOR_CELL_LABELS = {
 
 
 class _ConnectorCellButton(QToolButton):
-    """40×40 path preview for Straight / Arrow / Elbow Arrow."""
+    """Square path preview for Straight / Arrow / Elbow Arrow."""
 
     def __init__(self, kind: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -862,7 +863,7 @@ class _ConnectorCellButton(QToolButton):
             "background-color: {{ULTRAVIEW_AUTHOR_TOOL_BG}};"
             "min-width: 0; min-height: 0; padding: 0; margin: 0;"
             "border-width: 1px; border-style: solid; border-color: {{ULTRAVIEW_AUTHOR_TOOL_EDGE_TINT}};"
-            "border-radius: 8px; }"
+            f"border-radius: {BUTTON_RADIUS}px; }}"
             "QToolButton:checked { border-color: {{ULTRAVIEW_AUTHOR_SELECTION}}; }")
 
     def connector_type(self) -> str:
@@ -1409,14 +1410,14 @@ class _PreviewChoiceButton(QToolButton):
         self.setAutoRaise(True)
         self.setAutoFillBackground(False)
         self.setAttribute(Qt.WA_Hover, True)
-        self.setFixedHeight(32 if self._presentation == "font_size" else 34)
+        self.setFixedHeight(MENU_ROW_HEIGHT)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setToolTip(self._label)
         self.setAccessibleName(self._label)
         self.setText("")
         self.setIcon(QIcon())
         self.setStyleSheet(
-            "QToolButton { background-color: transparent; border: 0; border-radius: 8px; }"
+            f"QToolButton {{ background-color: transparent; border: 0; border-radius: {BUTTON_RADIUS}px; }}"
         )
 
     def presentation_role(self) -> str:
@@ -1429,7 +1430,7 @@ class _PreviewChoiceButton(QToolButton):
         painter.setRenderHint(QPainter.TextAntialiasing, True)
         rect = QRectF(self.rect())
         fill = QPainterPath()
-        fill.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0)
+        fill.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), BUTTON_RADIUS, BUTTON_RADIUS)
         if self.isChecked():
             painter.fillPath(fill, QColor(ULTRAVIEW_COLORS["ULTRAVIEW_AUTHOR_TOOL_CHECKED_BG"]))
         elif self.underMouse():

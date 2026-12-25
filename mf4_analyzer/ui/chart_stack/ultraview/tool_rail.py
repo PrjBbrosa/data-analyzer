@@ -40,7 +40,7 @@ from .author_tools import (
 )
 from .chrome_common import (
     uv_brand,
-    uv_frost,
+    uv_paper,
     uv_line_strong,
     uv_muted,
     uv_presentation_icon,
@@ -50,7 +50,19 @@ from .chrome_common import (
     _set_flag,
     _ultraview_icon_color,
 )
-from .floating_layout import RAIL_CONTENT_HEIGHT, RAIL_WIDTH, RAIL_WIDTH_COMPACT
+from .floating_layout import (
+    BUTTON_GAP,
+    PANEL_MARGINS,
+    PANEL_RADIUS,
+    RAIL_BUTTON_SIZE,
+    RAIL_BUTTON_SIZE_COMPACT,
+    RAIL_CONTENT_HEIGHT,
+    RAIL_DIVIDER_CLEAR,
+    RAIL_DIVIDER_WIDTH,
+    RAIL_ICON_SIZE,
+    RAIL_WIDTH,
+    RAIL_WIDTH_COMPACT,
+)
 from ....ui_kit.theme_paint import set_themed_style
 
 
@@ -83,23 +95,12 @@ RELEASE_AUTHOR_TOOLS: tuple[str, ...] = (
     AUTHOR_TOOL_DRAW,
 )
 OVERLAY_AUTHOR_POINTER = "author_pointer"
-RAIL_BUTTON_SIZE = 40
-RAIL_BUTTON_SIZE_COMPACT = 36
-# Keep the 40/36px hit targets stable while giving the icon-only rail enough
-# readable ink: desktop consumes the native 24px raster; compact consumes 20px.
-RAIL_ICON_SIZE = 24
-RAIL_ICON_SIZE_COMPACT = 20
-RAIL_GROUP_GAP = 6
-# Compact group/divider spacing is the only squeeze allowed so the full
-# release rail (Pointer included) fits the 800×560 available band (432px)
-# without clipping or shrinking the 36px hit targets.
-RAIL_GROUP_GAP_COMPACT = 2
-RAIL_DIVIDER_CLEAR = 10
-RAIL_DIVIDER_CLEAR_COMPACT = 2
-RAIL_DIVIDER_INSET = 8
-RAIL_MARGINS = (10, 8, 10, 8)
-RAIL_MARGINS_COMPACT = (6, 4, 6, 4)
-RAIL_RADIUS = 14
+RAIL_ICON_SIZE_COMPACT = RAIL_ICON_SIZE
+RAIL_GROUP_GAP = RAIL_GROUP_GAP_COMPACT = BUTTON_GAP
+RAIL_DIVIDER_CLEAR_COMPACT = RAIL_DIVIDER_CLEAR
+RAIL_DIVIDER_INSET = (RAIL_BUTTON_SIZE - RAIL_DIVIDER_WIDTH) // 2
+RAIL_MARGINS = RAIL_MARGINS_COMPACT = PANEL_MARGINS
+RAIL_RADIUS = PANEL_RADIUS
 RAIL_BADGE_MAX_HEIGHT = 18
 RAIL_BADGE_INSET = 2
 # Compatibility aliases: author buttons share the same rail box as panels.
@@ -153,7 +154,7 @@ class _AuthorToolButton(QToolButton):
 
 
 class _PointerToolButton(_AuthorToolButton):
-    """One 40/36px tile whose complete hit area opens the pointer popover."""
+    """One pointer tile whose complete hit area opens the pointer popover."""
 
     menu_requested = pyqtSignal()
 
@@ -200,7 +201,7 @@ def _rail_button(
 def _prepare_rail_pass_through(
     widget: QWidget, *, object_name: str | None = None
 ) -> None:
-    """Keep a rail child from painting an opaque backing through the frost."""
+    """Keep a rail child from painting an opaque backing across the rounded shell."""
     if object_name is not None:
         widget.setObjectName(object_name)
     widget.setAutoFillBackground(False)
@@ -259,7 +260,7 @@ class ToolRail(QFrame):
         self.setFrameShape(QFrame.NoFrame)
         self.setAttribute(Qt.WA_StyledBackground, True)
         # WA_TranslucentBackground disables this frame's QSS fill; paintEvent
-        # owns the rounded frost so corner pixels stay transparent.
+        # owns the rounded shell so corner pixels stay transparent.
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WA_NoSystemBackground, True)
         self.setAutoFillBackground(False)
@@ -692,14 +693,14 @@ class ToolRail(QFrame):
         wrap.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         inner = QVBoxLayout(wrap)
         clear = self._divider_clear()
-        inner.setContentsMargins(RAIL_DIVIDER_INSET, clear, RAIL_DIVIDER_INSET, clear)
+        inner.setContentsMargins(0, clear, 0, clear)
         inner.setSpacing(0)
         divider = QFrame(wrap)
         divider.setObjectName(object_name)
         divider.setFrameShape(QFrame.NoFrame)
-        divider.setFixedHeight(1)
+        divider.setFixedSize(RAIL_DIVIDER_WIDTH, 1)
         set_themed_style(divider, "background-color: {{ULTRAVIEW_TOOL_RAIL_DIVIDER_BG_TINT}}; border: 0;")
-        inner.addWidget(divider)
+        inner.addWidget(divider, 0, Qt.AlignHCenter)
         layout.addWidget(wrap, 0)
         self._divider_spacers.append(wrap)
 
@@ -798,16 +799,16 @@ class ToolRail(QFrame):
         painter.setRenderHint(QPainter.Antialiasing, True)
         path = QPainterPath()
         path.addRoundedRect(
-            QRectF(self.rect().adjusted(0, 0, -1, -1)),
+            QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
             float(RAIL_RADIUS),
             float(RAIL_RADIUS),
         )
-        painter.fillPath(path, uv_frost())
+        painter.fillPath(path, uv_paper())
         painter.setPen(QPen(uv_line_strong(), 1.0))
         painter.drawPath(path)
 
     def set_compact(self, compact: bool) -> None:
-        """Switch every rail icon between desktop 40px and compact 36px."""
+        """Switch every rail icon between desktop and compact dimensions."""
         self._compact = bool(compact)
         width = RAIL_WIDTH_COMPACT if self._compact else RAIL_WIDTH
         self.setFixedWidth(width)
@@ -824,12 +825,17 @@ class ToolRail(QFrame):
         for wrap in self._divider_spacers:
             inner = wrap.layout()
             if inner is not None:
-                inner.setContentsMargins(RAIL_DIVIDER_INSET, clear, RAIL_DIVIDER_INSET, clear)
+                inner.setContentsMargins(0, clear, 0, clear)
         _set_flag(self, "compact", self._compact)
         for button in self._rail_icon_buttons():
             button.setFixedSize(size, size)
             button.setIconSize(QSize(icon, icon))
             _repolish(button)
+        # The page reads sizeHint immediately, before Qt relays the new group sizes.
+        for group in self._group_layouts:
+            group.activate()
+        if layout is not None:
+            layout.invalidate()
 
     def is_compact(self) -> bool:
         return self._compact

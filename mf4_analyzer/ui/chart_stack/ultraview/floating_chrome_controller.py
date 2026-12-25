@@ -20,6 +20,7 @@ from .free_grid import HANDLE_HIT_PX as CARD_HANDLE_HIT_PX
 from .floating_layout import (
     DEFAULT_MINIMAP_SIZE,
     OVERLAY_GAP,
+    FORMAT_GAP,
     RAIL_WIDTH_COMPACT,
     SAFE_MARGIN,
     MinimapPlacementFacts,
@@ -219,13 +220,13 @@ class FloatingChromeController:
         host = self._canvas_host.contentsRect()
         safe = host.adjusted(SAFE_MARGIN, SAFE_MARGIN, -SAFE_MARGIN, -SAFE_MARGIN)
         rail_right = self._tool_rail.geometry().right()
-        safe.setLeft(max(safe.left(), rail_right + OVERLAY_GAP))
+        safe.setLeft(max(safe.left(), rail_right + 1 + OVERLAY_GAP))
         bar_h = max(48, hint.height())
-        gap = 8
+        gap = FORMAT_GAP
         bar_width = min(max(hint.width(), 1), max(1, safe.width()))
         bar_h = min(bar_h, max(1, safe.height()))
         above = bounds.y() - gap - bar_h
-        below = bounds.bottom() + gap
+        below = bounds.bottom() + 1 + gap
         if above >= safe.top():
             top = above
         elif below + bar_h <= safe.bottom():

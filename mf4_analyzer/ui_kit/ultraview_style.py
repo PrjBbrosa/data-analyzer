@@ -14,26 +14,11 @@ from __future__ import annotations
 from collections import ChainMap
 from types import MappingProxyType
 
-from mf4_analyzer.data_display_color import display_color, parse_hex, to_hex
+from mf4_analyzer.data_display_color import parse_hex, to_hex
 
-from .themes.active import theme_id, ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
-
-
-# Frame roles follow the active theme; the analysis category colors (time /
-# fft / fft_time / frf / order and their wash/line) are data colors and stay
-# literal here, so a theme cannot repaint an analysis family by accident.
+from .themes.active import ULTRAVIEW_FRAME_ALPHA, ULTRAVIEW_FRAME_COLORS
 
 
-# Analysis category colours identify the analysis kind (data, spec §3.4).
-# Precision Light keeps these values; other themes map the main colour like
-# any data colour and derive the wash and line from it on their own surface.
-_CATEGORY_COLORS = {
-    "time": ("#3D79EF", "#F5F8FF", "#A6C0F5"),
-    "fft": ("#8B5FD5", "#F8F5FD", "#BBA5E3"),
-    "fft_time": ("#00A998", "#F2FAF8", "#8BCDC3"),
-    "frf": ("#E28735", "#FFF9F2", "#EFC494"),
-    "order": ("#B75B4D", "#FCF6F4", "#D9ABA3"),
-}
 _CATEGORY_WASH_WEIGHT = 0.14
 _CATEGORY_LINE_WEIGHT = 0.45
 
@@ -47,11 +32,10 @@ def _mix(color: str, base: str, weight: float) -> str:
 def _category_colors(frame) -> dict[str, str]:
     out = {}
     surface = frame["ULTRAVIEW_FRAME_SURFACE_SOLID"]
-    for role, (main, wash, line) in _CATEGORY_COLORS.items():
-        if theme_id() != "precision_light":
-            main = display_color(theme_id(), main).upper()
-            wash = _mix(main, surface, _CATEGORY_WASH_WEIGHT).upper()
-            line = _mix(main, surface, _CATEGORY_LINE_WEIGHT).upper()
+    for role in ("time", "fft", "fft_time", "frf", "order"):
+        main = frame[f"ULTRAVIEW_FRAME_{role.upper()}"]
+        wash = _mix(main, surface, _CATEGORY_WASH_WEIGHT).upper()
+        line = _mix(main, surface, _CATEGORY_LINE_WEIGHT).upper()
         out[role] = main
         out[f"{role}_wash"] = wash
         out[f"{role}_line"] = line
@@ -92,6 +76,8 @@ def _refresh_theme_tokens() -> None:
         "selected_wash": frame["ULTRAVIEW_FRAME_SELECTED_WASH"],
         "selected_hover": frame["ULTRAVIEW_FRAME_SELECTED_HOVER"],
         "selected_line": frame["ULTRAVIEW_FRAME_SELECTED_LINE"],
+        "pressed": frame["ULTRAVIEW_FRAME_PRESSED"],
+        "warning_wash": frame["ULTRAVIEW_FRAME_WARNING_WASH"],
         "success": frame["ULTRAVIEW_FRAME_SUCCESS"],
         "warning": frame["ULTRAVIEW_FRAME_WARNING"],
         "danger": frame["ULTRAVIEW_FRAME_DANGER"],
@@ -124,6 +110,8 @@ def _refresh_theme_tokens() -> None:
         "UV_SELECTED_WASH": palette["selected_wash"],
         "UV_SELECTED_HOVER": palette["selected_hover"],
         "UV_SELECTED_LINE": palette["selected_line"],
+        "UV_PRESSED": palette["pressed"],
+        "UV_WARNING_WASH": palette["warning_wash"],
         "UV_SUCCESS": palette["success"],
         "UV_WARNING": palette["warning"],
         "UV_DANGER": palette["danger"],

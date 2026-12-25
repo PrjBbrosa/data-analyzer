@@ -527,7 +527,7 @@ class AuthorUiController:
         width = min(max(1, size.width()), safe.width())
         height = min(max(1, size.height()), safe.height())
         rail = self._tool_rail.geometry()
-        x = rail.right() + OVERLAY_GAP
+        x = rail.right() + 1 + OVERLAY_GAP
         if x + width > safe.right():
             x = rail.left() - OVERLAY_GAP - width
         if button is not None:

@@ -315,9 +315,9 @@ def test_format_picker_opens_instead_of_silent_cycle(qtbot):
 
 
 def test_panel_and_mode_states_keep_selected_blue_tokens():
-    assert ULTRAVIEW_QSS_TOKENS["UV_SELECTED"] == "#4262FF"
-    assert ULTRAVIEW_QSS_TOKENS["UV_SELECTED_WASH"] == "#E9EDFF"
-    assert ULTRAVIEW_QSS_TOKENS["UV_SELECTED_HOVER"] == "#DDE3FF"
+    assert ULTRAVIEW_QSS_TOKENS["UV_SELECTED"] == "#2F58B8"
+    assert ULTRAVIEW_QSS_TOKENS["UV_SELECTED_WASH"] == "#E6ECF8"
+    assert ULTRAVIEW_QSS_TOKENS["UV_SELECTED_HOVER"] == "#EDF0F0"
 
 
 def test_mode_and_panel_buttons_render_start_and_end_pixels(qtbot, qapp):

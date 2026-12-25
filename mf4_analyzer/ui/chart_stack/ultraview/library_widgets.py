@@ -38,6 +38,7 @@ from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.widgets import SearchField
 
 from .chrome import ultraview_muted
+from .floating_layout import LIBRARY_DEFAULT_WIDTH, LIBRARY_ROW_ACTION_SIZE
 from .widgets_common import (
     STATUS_LABELS_ZH,
     _ColorDot,
@@ -53,11 +54,7 @@ from .widgets_common import (
 from ....ui_kit.themes.active import decorative_effects, ULTRAVIEW_COLORS
 from ....ui_kit.theme_paint import theme_qcolor
 
-# The library stays a narrow on-canvas overlay.  ``UltraViewPage`` imports the
-# default instead of carrying a second geometry literal, so this is the one
-# source of truth for the rail overlay's normal width.
-LIBRARY_DEFAULT_WIDTH = 360
-LIBRARY_MAX_WIDTH = 400
+LIBRARY_MAX_WIDTH = LIBRARY_DEFAULT_WIDTH
 LIBRARY_MODE_GROUPS = "groups"
 def _library_pin_rest():
     return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LIBRARY_PIN_REST"])
@@ -88,7 +85,6 @@ LIBRARY_ROW_HEIGHT = 46
 # corner (the recurrent View 1/View 2 line regression).
 LIBRARY_SELECTED_ROW_GUTTER = 8
 LIBRARY_SECTION_ROW_GAP = LIBRARY_SELECTED_ROW_GUTTER
-LIBRARY_ROW_ACTION_SIZE = 23
 LIBRARY_ROW_DOT_INSET = 14
 TRAY_BODY_MAX_HEIGHT = 220
 TRAY_ITEM_MIN_HEIGHT = 40

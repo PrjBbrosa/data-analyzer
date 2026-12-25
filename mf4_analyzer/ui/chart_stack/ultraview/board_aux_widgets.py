@@ -29,6 +29,7 @@ from mf4_analyzer.ui.ultraview_state import (
 )
 
 from .compositor import compose_board, composed_slot_rects
+from .floating_layout import DEFAULT_MINIMAP_SIZE
 from .free_grid import (
     GridMetrics,
     export_grid_metrics,
@@ -56,7 +57,7 @@ class FreeGridMinimap(QFrame):
         super().__init__(parent)
         self.setObjectName("ultraViewFreeGridMinimap")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self.setFixedSize(168, 112)
+        self.setFixedSize(*DEFAULT_MINIMAP_SIZE)
         self._metrics: GridMetrics | None = None
         self._placements: tuple[FreeGridPlacement, ...] = ()
         self._viewport = QRect()

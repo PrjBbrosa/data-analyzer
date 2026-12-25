@@ -359,8 +359,9 @@ def test_author_active_button_renders_selected_blue_wash(qtbot, qapp):
     QTest.mouseClick(sticky, Qt.LeftButton)
     QApplication.processEvents()
     image = _button_image(sticky)
-    start = image.pixelColor(2, 2)
-    end = image.pixelColor(image.width() - 3, image.height() - 3)
+    # Sample inside the rounded corners and outside the 20px glyph.
+    start = image.pixelColor(5, 5)
+    end = image.pixelColor(image.width() - 6, image.height() - 6)
     wash = QColor(ULTRAVIEW_TITANIUM["selected_wash"])
     selected = QColor(ULTRAVIEW_TITANIUM["selected"])
     assert start.blue() >= start.red()
@@ -682,7 +683,7 @@ def test_shapes_catalog_is_one_column_with_visible_labels_and_shortcuts(qtbot):
     assert "直线" in labels
     assert "矩形" in labels
     assert all(not button.text() for button in rows)
-    assert all(36 <= button.height() <= 38 for button in rows)
+    assert all(button.height() == 32 for button in rows)
     assert 160 <= shapes.width() <= 176
     assert any("L" in (getattr(row, "_shortcut", "") or "") for row in rows)
     for row in rows:
@@ -696,7 +697,7 @@ def test_shapes_catalog_is_one_column_with_visible_labels_and_shortcuts(qtbot):
         assert 24 <= gap <= 72, (row.catalog_title(), shortcut, gap)
 
 
-def test_pointer_popover_has_two_36px_rows_and_blue_selected_mode(qtbot):
+def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qtbot):
     popover = PointerPopover()
     qtbot.addWidget(popover)
     popover.show()
@@ -704,8 +705,8 @@ def test_pointer_popover_has_two_36px_rows_and_blue_selected_mode(qtbot):
     mouse = popover.row_button(POINTER_MODE_MOUSE)
     laser = popover.row_button(POINTER_MODE_LASER)
     assert mouse is not None and laser is not None
-    assert mouse.height() == 36
-    assert laser.height() == 36
+    assert mouse.height() == 32
+    assert laser.height() == 32
     assert mouse.property("selected") == "true"
     assert laser.property("selected") == "false"
     laser_hint = laser.findChild(QLabel, "ultraViewPointerModeHint")
@@ -813,8 +814,8 @@ def test_opening_pointer_popup_does_not_change_mode_selection_history_or_zoom(qt
 
 
 def test_author_rail_uses_native_desktop_and_compact_icon_targets():
-    """Readable tool glyphs use the 24/20px sources without widening hits."""
-    assert (RAIL_ICON_SIZE, RAIL_ICON_SIZE_COMPACT) == (24, 20)
+    """Compact and desktop tiles share the same 20px glyphs."""
+    assert (RAIL_ICON_SIZE, RAIL_ICON_SIZE_COMPACT) == (20, 20)
 
 
 def test_draw_popover_is_vertical_and_exposes_three_presets_not_an_always_visible_color_matrix(qtbot):

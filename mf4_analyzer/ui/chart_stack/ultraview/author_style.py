@@ -61,97 +61,156 @@ STICKY_PALETTE_TOKENS: Final[tuple[str, ...]] = (
     "black",
 )
 
-# (fill, border, foreground), RGB only.  Light variants use Titanium's dark
-# ink; dark variants use near-white ink.  Values are deliberately explicit so
-# PNG output does not depend on a QPalette or a machine colour profile.
-_STICKY_LIGHT: Final[dict[str, tuple[RGB, RGB, RGB]]] = {
-    "yellow": ((255, 244, 153), (203, 157, 0), (24, 48, 57)),
-    "gold": ((255, 228, 92), (204, 151, 0), (24, 48, 57)),
-    "orange": ((255, 180, 110), (206, 107, 34), (24, 48, 57)),
-    "red": ((255, 151, 158), (202, 72, 83), (24, 48, 57)),
-    "pink": ((248, 194, 231), (190, 90, 151), (24, 48, 57)),
-    "magenta": ((239, 158, 225), (180, 67, 165), (24, 48, 57)),
-    "periwinkle": ((169, 194, 244), (81, 111, 199), (24, 48, 57)),
-    "purple": ((189, 169, 246), (121, 85, 199), (24, 48, 57)),
-    "cyan": ((138, 221, 242), (0, 140, 174), (24, 48, 57)),
-    "blue": ((135, 182, 243), (56, 113, 207), (24, 48, 57)),
-    "teal": ((114, 220, 208), (13, 143, 127), (24, 48, 57)),
-    "green": ((103, 220, 131), (35, 151, 75), (24, 48, 57)),
-    "lime": ((204, 240, 145), (105, 151, 34), (24, 48, 57)),
-    "chartreuse": ((185, 236, 96), (110, 158, 20), (24, 48, 57)),
-    "gray": ((239, 241, 243), (131, 140, 146), (24, 48, 57)),
-    "black": ((36, 38, 40), (13, 15, 17), (255, 255, 255)),
+# Highlighters keep the original saturated RGB at 35% opacity. Less common
+# saved pen names still use these same RGB values at full opacity.
+_HIGHLIGHTER_INK: Final[dict[Theme, dict[str, RGB]]] = {
+    LIGHT_THEME: {
+        "ink": (24, 48, 57),
+        "yellow": (183, 137, 0),
+        "gold": (187, 131, 0),
+        "orange": (204, 99, 32),
+        "red": (197, 60, 73),
+        "pink": (185, 74, 143),
+        "magenta": (174, 55, 160),
+        "periwinkle": (77, 105, 194),
+        "purple": (116, 78, 194),
+        "cyan": (0, 134, 170),
+        "blue": (54, 112, 205),
+        "teal": (14, 142, 126),
+        "green": (36, 151, 75),
+        "lime": (105, 150, 33),
+        "chartreuse": (111, 157, 20),
+        "gray": (92, 102, 109),
+        "black": (36, 38, 40),
+    },
+    DARK_THEME: {
+        "ink": (235, 241, 243),
+        "yellow": (242, 195, 55),
+        "gold": (245, 184, 48),
+        "orange": (244, 146, 75),
+        "red": (239, 112, 124),
+        "pink": (234, 126, 185),
+        "magenta": (224, 107, 208),
+        "periwinkle": (137, 162, 239),
+        "purple": (165, 132, 237),
+        "cyan": (65, 184, 216),
+        "blue": (108, 157, 235),
+        "teal": (64, 186, 166),
+        "green": (85, 191, 111),
+        "lime": (164, 199, 79),
+        "chartreuse": (172, 205, 70),
+        "gray": (182, 191, 196),
+        "black": (220, 225, 228),
+    },
 }
 
-_FILL_DARK: Final[dict[str, tuple[RGB, RGB, RGB]]] = {
-    "yellow": ((95, 75, 20), (174, 139, 29), (255, 255, 255)),
-    "gold": ((99, 72, 16), (183, 132, 25), (255, 255, 255)),
-    "orange": ((104, 57, 23), (188, 103, 43), (255, 255, 255)),
-    "red": ((112, 45, 50), (193, 79, 89), (255, 255, 255)),
-    "pink": ((103, 48, 84), (184, 91, 151), (255, 255, 255)),
-    "magenta": ((100, 38, 93), (178, 71, 165), (255, 255, 255)),
-    "periwinkle": ((49, 68, 117), (94, 123, 208), (255, 255, 255)),
-    "purple": ((72, 51, 122), (132, 96, 208), (255, 255, 255)),
-    "cyan": ((19, 75, 93), (18, 146, 177), (255, 255, 255)),
-    "blue": ((34, 70, 125), (66, 122, 211), (255, 255, 255)),
-    "teal": ((16, 85, 78), (27, 150, 132), (255, 255, 255)),
-    "green": ((25, 95, 48), (48, 158, 82), (255, 255, 255)),
-    "lime": ((65, 88, 25), (115, 158, 42), (255, 255, 255)),
-    "chartreuse": ((62, 90, 14), (119, 163, 28), (255, 255, 255)),
-    "gray": ((75, 80, 83), (151, 159, 164), (255, 255, 255)),
-    "black": ((16, 19, 21), (84, 91, 96), (255, 255, 255)),
-}
-
-STICKY_PALETTES = MappingProxyType({
-    LIGHT_THEME: MappingProxyType(_STICKY_LIGHT),
-    DARK_THEME: MappingProxyType(_STICKY_LIGHT),
-})
-
-# Saturated paint colours are separate from Sticky fills.  A ``blue`` pen must
-# remain legible rather than draw with the pale fill of a blue Sticky.
 _INK_LIGHT: Final[dict[str, RGB]] = {
-    INK_TOKEN: (24, 48, 57),
-    "yellow": (183, 137, 0),
-    "gold": (187, 131, 0),
-    "orange": (204, 99, 32),
-    "red": (197, 60, 73),
-    "pink": (185, 74, 143),
-    "magenta": (174, 55, 160),
-    "periwinkle": (77, 105, 194),
-    "purple": (116, 78, 194),
-    "cyan": (0, 134, 170),
-    "blue": (54, 112, 205),
-    "teal": (14, 142, 126),
-    "green": (36, 151, 75),
-    "lime": (105, 150, 33),
-    "chartreuse": (111, 157, 20),
-    "gray": (92, 102, 109),
-    "black": (36, 38, 40),
+    **_HIGHLIGHTER_INK[LIGHT_THEME],
+    "ink": (29, 42, 46),
+    "gray": (105, 118, 123),
+    "blue": (47, 106, 148),
+    "teal": (36, 118, 111),
+    "green": (68, 118, 74),
+    "yellow": (143, 103, 16),
+    "red": (180, 67, 58),
+    "purple": (114, 90, 155),
 }
-
 _INK_DARK: Final[dict[str, RGB]] = {
-    INK_TOKEN: (235, 241, 243),
-    "yellow": (242, 195, 55),
-    "gold": (245, 184, 48),
-    "orange": (244, 146, 75),
-    "red": (239, 112, 124),
-    "pink": (234, 126, 185),
-    "magenta": (224, 107, 208),
-    "periwinkle": (137, 162, 239),
-    "purple": (165, 132, 237),
-    "cyan": (65, 184, 216),
-    "blue": (108, 157, 235),
-    "teal": (64, 186, 166),
-    "green": (85, 191, 111),
-    "lime": (164, 199, 79),
-    "chartreuse": (172, 205, 70),
-    "gray": (182, 191, 196),
-    "black": (220, 225, 228),
+    **_HIGHLIGHTER_INK[DARK_THEME],
+    "ink": (227, 225, 220),
+    "gray": (163, 161, 155),
+    "blue": (143, 179, 217),
+    "teal": (127, 189, 180),
+    "green": (151, 191, 142),
+    "yellow": (217, 190, 119),
+    "red": (224, 143, 132),
+    "purple": (179, 162, 209),
 }
-
 INK_COLORS = MappingProxyType({
     LIGHT_THEME: MappingProxyType(_INK_LIGHT),
     DARK_THEME: MappingProxyType(_INK_DARK),
+})
+
+# The seven new fills share their names with paper but have different RGB.
+# Keep the other saved fill names at their previous values in each theme.
+_FILL_COLORS: Final[dict[Theme, dict[str, RGB]]] = {
+    LIGHT_THEME: {
+        "gray": (238, 240, 240),
+        "yellow": (248, 240, 208),
+        "red": (247, 226, 221),
+        "purple": (235, 229, 242),
+        "blue": (226, 236, 243),
+        "teal": (222, 239, 236),
+        "green": (228, 239, 227),
+        "gold": (255, 228, 92),
+        "orange": (255, 180, 110),
+        "pink": (248, 194, 231),
+        "magenta": (239, 158, 225),
+        "periwinkle": (169, 194, 244),
+        "cyan": (138, 221, 242),
+        "lime": (204, 240, 145),
+        "chartreuse": (185, 236, 96),
+        "black": (36, 38, 40),
+    },
+    DARK_THEME: {
+        "gray": (54, 55, 59),
+        "yellow": (64, 59, 41),
+        "red": (69, 50, 47),
+        "purple": (57, 53, 66),
+        "blue": (47, 57, 67),
+        "teal": (45, 59, 58),
+        "green": (50, 60, 50),
+        "gold": (99, 72, 16),
+        "orange": (104, 57, 23),
+        "pink": (103, 48, 84),
+        "magenta": (100, 38, 93),
+        "periwinkle": (49, 68, 117),
+        "cyan": (19, 75, 93),
+        "lime": (65, 88, 25),
+        "chartreuse": (62, 90, 14),
+        "black": (16, 19, 21),
+    },
+}
+
+_STICKY_LIGHT: Final[dict[str, RGB]] = {
+    "yellow": (247, 237, 181),
+    "gold": (239, 217, 122),
+    "orange": (233, 178, 124),
+    "red": (222, 156, 141),
+    "pink": (240, 207, 218),
+    "magenta": (217, 169, 198),
+    "periwinkle": (198, 207, 234),
+    "purple": (181, 166, 214),
+    "cyan": (196, 225, 232),
+    "blue": (147, 177, 214),
+    "teal": (134, 192, 183),
+    "green": (159, 199, 156),
+    "lime": (221, 232, 192),
+    "chartreuse": (191, 207, 133),
+    "gray": (236, 237, 235),
+    "black": (58, 66, 70),
+}
+
+
+def _swatch_colors(fill: RGB, foreground: RGB) -> tuple[RGB, RGB, RGB]:
+    """Blend 14% ink into the paper for a subtle edge."""
+    border = tuple(round(bg * 0.86 + fg * 0.14) for bg, fg in zip(fill, foreground))
+    return fill, border, foreground
+
+
+def _sticky_colors(token: str, theme: Theme) -> tuple[RGB, RGB, RGB]:
+    if token == "black":
+        paper = (74, 83, 88) if theme == DARK_THEME else _STICKY_LIGHT[token]
+        return _swatch_colors(paper, (255, 255, 255))
+    paper = _STICKY_LIGHT[token]
+    if theme == DARK_THEME:
+        paper = tuple(round(channel * 0.88) for channel in paper)
+    return _swatch_colors(paper, _INK_LIGHT[INK_TOKEN])
+
+
+STICKY_PALETTES = MappingProxyType({
+    theme: MappingProxyType({name: _sticky_colors(name, theme) for name in STICKY_PALETTE_TOKENS})
+    for theme in (LIGHT_THEME, DARK_THEME)
 })
 TRANSPARENT_RGBA: Final[RGBA] = (0, 0, 0, 0)
 
@@ -221,8 +280,9 @@ def sticky_colors(token: object, theme: object = DEFAULT_THEME) -> tuple[RGB, RG
 
 def fill_colors(token: object, theme: object = DEFAULT_THEME) -> tuple[RGB, RGB, RGB]:
     """Text and shape fills follow the ink theme. Sticky paper stays light."""
-    palette = _FILL_DARK if normalize_theme(theme) == DARK_THEME else _STICKY_LIGHT
-    return palette[normalize_sticky_palette(token)]
+    checked = normalize_theme(theme)
+    fill = _FILL_COLORS[checked][normalize_sticky_palette(token)]
+    return _swatch_colors(fill, INK_COLORS[checked][INK_TOKEN])
 
 
 def ink_color(token: object, theme: object = DEFAULT_THEME) -> RGB:
@@ -232,9 +292,10 @@ def ink_color(token: object, theme: object = DEFAULT_THEME) -> RGB:
 
 def pen_color(token: object, *, tool: object = "pen", theme: object = DEFAULT_THEME) -> RGBA:
     """Resolve Pen or Highlighter paint; Highlighter has the fixed 35% alpha."""
-    red, green, blue = ink_color(token, theme)
-    alpha = HIGHLIGHTER_ALPHA if tool == "highlighter" else 255
-    return red, green, blue, alpha
+    if tool == "highlighter":
+        rgb = _HIGHLIGHTER_INK[normalize_theme(theme)][normalize_ink_palette(token)]
+        return (*rgb, HIGHLIGHTER_ALPHA)
+    return (*ink_color(token, theme), 255)
 
 
 def normalize_swatch_role(role: object) -> str:

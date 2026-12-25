@@ -71,13 +71,13 @@ def test_standard_stage_keeps_canvas_target_and_separates_chrome():
 
     fit_left = SAFE_MARGIN + RAIL_WIDTH + RAIL_TO_CANVAS_GAP
     assert SAFE_MARGIN == 12
-    assert RAIL_WIDTH == 64
+    assert RAIL_WIDTH == 44
     assert ISLAND_HEIGHT == 40
     assert layout.board == Rect(0, 0, 1280, 800)
-    assert layout.fit == Rect(fit_left, 64, 1174, 676)
+    assert layout.fit == Rect(fit_left, 64, 1194, 672)
     assert layout.board.width >= 1182
     assert layout.board.height >= 700
-    assert layout.fit.width >= 1174
+    assert layout.fit.width >= 1194
     assert layout.rail.height <= RAIL_CONTENT_HEIGHT + 8
     assert layout.content_inset_bottom > 0
     assert layout.board_island.left == safe.left
@@ -96,7 +96,7 @@ def test_compact_stage_keeps_canvas_target_without_forced_width():
     layout = calculate_floating_layout((800, 560))
 
     assert layout.board == Rect(0, 0, 800, 560)
-    assert layout.rail.width == 52
+    assert layout.rail.width == 40
     assert layout.fit.x == SAFE_MARGIN + layout.rail.width + RAIL_TO_CANVAS_GAP
     assert layout.fit.y == 64
     assert layout.fit.width >= 700
@@ -145,7 +145,7 @@ def test_overlay_never_participates_in_board_geometry():
     assert opened.board == closed.board
     assert opened.overlay is not None
     _assert_inside(opened.overlay, opened.stage)
-    assert opened.overlay.left >= opened.rail.right
+    assert opened.overlay.left == opened.rail.right + 12
 
 
 def test_rail_anchored_overlay_stays_vertically_near_its_trigger_button():
@@ -197,7 +197,7 @@ def test_tall_layout_overlay_uses_span_or_adjacency_instead_of_center_error():
     )
     assert opened.overlay is not None
     _assert_inside(opened.overlay, opened.stage)
-    assert opened.overlay.left >= opened.rail.right
+    assert opened.overlay.left == opened.rail.right + 12
     assert not opened.overlay.intersects(opened.navigation_island)
     facts = overlay_anchor_facts(
         opened.overlay,
@@ -318,7 +318,7 @@ def test_minimap_moves_off_bottom_right_selection_and_misses_handles_toolbar():
     layout = calculate_floating_layout((1280, 800))
     default = place_minimap(_minimap_facts(layout))
     assert default is not None
-    assert default.width == 172
+    assert default.width == 176
     assert default.height == 112
     selection = default.inflate(18)
     handle = Rect(selection.left, selection.bottom - 18, 18, 18)

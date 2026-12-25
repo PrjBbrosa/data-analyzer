@@ -256,6 +256,7 @@ def test_compare_rail_stacks_filters_vertically(qtbot):
         if child.objectName() == "ultraViewCompareButton"
     ]
     assert len(buttons) == 5
+    assert {button.height() for button in buttons} == {32}
     for previous, current in zip(buttons, buttons[1:]):
         assert current.y() > previous.y()
         assert current.x() == previous.x()
@@ -823,7 +824,7 @@ def test_overflow_menu_is_deleted_after_closing_instead_of_leaking_per_open(qtbo
     assert sip.isdeleted(third)
 
 
-_EXIT_FILL = QColor("#E9EDFF")
+_EXIT_FILL = QColor("#E6ECF8")
 
 
 def test_board_context_menu_qss_matches_pg_density():
@@ -999,7 +1000,7 @@ def test_canvas_host_paints_ultraview_canvas_field(qtbot):
     host.show()
     qtbot.waitExposed(host)
     image = host.grab().toImage()
-    expected = QColor("#F7F8F7")
+    expected = QColor("#F3F4F3")
     for x, y in ((12, 12), (60, 40), (180, 20), (30, 140)):
         pixel = QColor(image.pixel(x, y))
         assert abs(pixel.red() - expected.red()) < 28
@@ -1008,7 +1009,7 @@ def test_canvas_host_paints_ultraview_canvas_field(qtbot):
     assert host._dot_tile is not None
     assert host._dot_tile_key == (
         expected.name(),
-        QColor(44, 82, 93, 43).rgba(),
+        QColor("#CDD3D2").rgba(),
         host._canvas_dpr(),
     )
     tile = host._dot_tile.toImage()
@@ -1019,7 +1020,7 @@ def test_canvas_host_paints_ultraview_canvas_field(qtbot):
         if tile.pixelColor(x, y).alpha() > 0
     ]
     assert alphas, "dot tile must contain a visible mark"
-    assert max(alphas) in (41, 42, 43, 44)
+    assert max(alphas) == 255
 
 
 def test_canvas_host_background_is_rasterized_at_device_pixel_ratio(qtbot, monkeypatch):
@@ -1138,9 +1139,7 @@ def test_tool_rail_empty_board_paints_library_as_primary_cta(qtbot):
     assert layout.property("emptyCta") != "true"
     cta = _icon_mean_color(library)
     assert _color_distance(rest, cta) > 12
-    assert (cta.red() + cta.green() + cta.blue()) > (
-        rest.red() + rest.green() + rest.blue()
-    ) + 30
+    assert _color_distance(cta, QColor(ULTRAVIEW_TITANIUM["selected"])) < 6
     rail.set_active_panel(PANEL_LIBRARY)
     still_cta = _icon_mean_color(library)
     assert library.property("panelOpen") == "true"
@@ -1203,35 +1202,21 @@ def _render_rail(rail: ToolRail, *, fill: QColor | None = None) -> QImage:
     return image
 
 
-def _is_opaque_ivory(color: QColor) -> bool:
-    return (
-        color.alpha() == 255
-        and color.red() > 248
-        and color.green() > 248
-        and color.blue() > 248
-    )
-
-
-def _visible_button_rects(rail: ToolRail) -> list[QRect]:
-    return [
-        button.geometry()
-        for button in rail.findChildren(QToolButton)
-        if button.isVisible()
-    ]
-
-
-def _gutter_opaque_ivory_hits(image: QImage, rail: ToolRail) -> tuple[int, int]:
-    occupied = _visible_button_rects(rail)
-    hits = 0
-    scanned = 0
-    x = 4
-    for y in range(16, max(17, image.height() - 16)):
-        if any(rect.contains(x, y) for rect in occupied):
-            continue
-        scanned += 1
-        if _is_opaque_ivory(image.pixelColor(x, y)):
-            hits += 1
-    return hits, scanned
+def _assert_rail_geometry(rail: ToolRail, image: QImage, size: int) -> None:
+    assert rail.width() == size + 8
+    buttons = [b for b in rail.findChildren(QToolButton) if b.isVisible()]
+    assert buttons
+    for button in buttons:
+        assert button.size() == QSize(size, size)
+        assert button.iconSize() == QSize(20, 20)
+        assert button.mapTo(rail, QPoint()).x() == 4
+    for name in ("ultraViewToolRailCreationDivider", "ultraViewToolRailPostCreationDivider"):
+        divider = rail.findChild(QFrame, name)
+        assert divider.size() == QSize(20, 1)
+        assert divider.mapTo(rail, QPoint()).x() == (rail.width() - 20) // 2
+    for y in range(16, image.height() - 16):
+        for x in (2, image.width() - 3):
+            assert image.pixelColor(x, y) == _SURFACE_SOLID
 
 
 def _prepare_styled_rail(qapp, qtbot, *, compact: bool = False) -> ToolRail:
@@ -1272,7 +1257,7 @@ def test_tool_rail_groups_are_pass_through_not_solid_islands(qapp, qtbot):
         assert "transparent" in wrap.styleSheet()
 
 
-def test_tool_rail_renders_frost_shell_not_opaque_white_inner_fill(qapp, qtbot):
+def test_tool_rail_renders_opaque_panel_with_transparent_corners(qapp, qtbot):
     rail = _prepare_styled_rail(qapp, qtbot)
     rail.set_creation_enabled(True)
     rail.set_active_tool(AUTHOR_TOOL_STICKY)
@@ -1284,35 +1269,19 @@ def test_tool_rail_renders_frost_shell_not_opaque_white_inner_fill(qapp, qtbot):
     for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
         assert image.pixelColor(x, y).alpha() < 30
 
-    ivory_hits, scanned = _gutter_opaque_ivory_hits(image, rail)
-    assert scanned > 20
-    assert ivory_hits == 0
-
+    _assert_rail_geometry(rail, image, 36)
     wrap = rail.findChild(QWidget, "ultraViewToolRailCreationDividerWrap")
     assert wrap is not None
-    sample = wrap.mapTo(rail, QPoint(max(2, wrap.width() // 2), 2))
-    chrome = image.pixelColor(sample.x(), sample.y())
-    assert not _is_opaque_ivory(chrome)
-    assert chrome.alpha() < 200 or (
-        abs(chrome.red() - _SURFACE_SOLID.red())
-        + abs(chrome.green() - _SURFACE_SOLID.green())
-        + abs(chrome.blue() - _SURFACE_SOLID.blue())
-        > 12
-    )
-
+    sample = wrap.mapTo(rail, QPoint(wrap.width() // 2, 2))
+    assert image.pixelColor(sample) == _SURFACE_SOLID
     composed = _render_rail(rail, fill=_PARENT_FILL)
-    blend = composed.pixelColor(sample.x(), sample.y())
-    assert not _is_opaque_ivory(blend)
-    # Frost over teal: parent hue still shows; opaque paper-white would not.
-    assert blend.red() < 220
-    assert blend.green() > blend.red()
-    assert blend.blue() > blend.red()
-    assert abs(blend.green() - blend.red()) >= 8
+    assert composed.pixelColor(sample) == _SURFACE_SOLID
+    assert composed.pixelColor(0, 0) == _PARENT_FILL
 
     sticky = rail.tool_button(AUTHOR_TOOL_STICKY)
     assert sticky is not None
     origin = sticky.mapTo(rail, QPoint(0, 0))
-    # Inset past the 10px button radius so the sample is fill, not frost.
+    # Sample the checked button inside its corner radius.
     start = image.pixelColor(origin.x() + 8, origin.y() + 8)
     end = image.pixelColor(
         origin.x() + sticky.width() - 9, origin.y() + sticky.height() - 9
@@ -1324,7 +1293,7 @@ def test_tool_rail_renders_frost_shell_not_opaque_white_inner_fill(qapp, qtbot):
     assert abs(end.red() - start.red()) < 36
 
 
-def test_tool_rail_compact_frost_shell_keeps_size_contract(qapp, qtbot):
+def test_tool_rail_compact_panel_keeps_size_contract(qapp, qtbot):
     rail = _prepare_styled_rail(qapp, qtbot, compact=True)
     assert rail.sizeHint().width() == RAIL_WIDTH_COMPACT
     assert rail.minimumSizeHint() == rail.sizeHint()
@@ -1334,6 +1303,4 @@ def test_tool_rail_compact_frost_shell_keeps_size_contract(qapp, qtbot):
     assert width == RAIL_WIDTH_COMPACT
     for x, y in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
         assert image.pixelColor(x, y).alpha() < 30
-    ivory_hits, scanned = _gutter_opaque_ivory_hits(image, rail)
-    assert scanned > 10
-    assert ivory_hits == 0
+    _assert_rail_geometry(rail, image, 32)

@@ -1772,8 +1772,8 @@ def assert_geometry(manifest: dict[str, Any]) -> None:
     sample = moon.get("canvas_sample") or {}
     if abs(int(sample.get("r") or 0) - 0xED) > 28 or abs(int(sample.get("b") or 0) - 0xF5) > 28:
         errors.append(f"narrow_1280 canvas sample drifted from moonstone: {sample}")
-    if int(moon.get("dot_alpha") or 0) not in range(30, 45):
-        errors.append(f"narrow_1280 dot alpha expected ~38, got {moon.get('dot_alpha')}")
+    if int(moon.get("dot_alpha") or 0) != 255:
+        errors.append(f"narrow_1280 dot alpha expected 255, got {moon.get('dot_alpha')}")
 
     layout_facts = (geometry.get("layout_1280") or {}).get("layout_picker") or {}
     if int(layout_facts.get("thumb_count") or 0) != 8:

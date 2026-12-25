@@ -31,6 +31,7 @@ from mf4_analyzer.ui_kit.icons import icon_device_pixel_ratio
 from mf4_analyzer.ui_kit.themed_icon import themed_qta
 from mf4_analyzer.ui.ultraview_state import LAYOUT_SLOTS
 
+from .floating_layout import MENU_ROW_HEIGHT
 from .chrome_common import (
     uv_brand,
     uv_canvas_deep,
@@ -46,7 +47,7 @@ from ....ui_kit.themes.active import ULTRAVIEW_COLORS
 
 
 BOARD_POPOVER_WIDTH = 260
-BOARD_ROW_HEIGHT = 36
+BOARD_ROW_HEIGHT = MENU_ROW_HEIGHT
 _BOARD_CURRENT_ROLE = Qt.UserRole + 1
 _BOARD_ACTION_WIDTH = 24
 _BOARD_POPOVER_MARGIN = 8

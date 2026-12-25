@@ -18,6 +18,8 @@ from PyQt5.QtWidgets import (
 
 from mf4_analyzer.ui.ultraview_state import COMPARE_FILTER_ALL, COMPARE_FILTERS
 
+from .floating_layout import MENU_ROW_HEIGHT
+
 COMPARE_FILTER_LABELS_ZH = {
     COMPARE_FILTER_ALL: "全部",
     "time": "时间轴",
@@ -43,6 +45,7 @@ class CompareRail(QFrame):
         for filter_id in COMPARE_FILTERS:
             button = QPushButton(COMPARE_FILTER_LABELS_ZH[filter_id], self)
             button.setObjectName("ultraViewCompareButton")
+            button.setFixedHeight(MENU_ROW_HEIGHT)
             button.setCheckable(True)
             button.setProperty("filterId", filter_id)
             button.setFocusPolicy(Qt.TabFocus)

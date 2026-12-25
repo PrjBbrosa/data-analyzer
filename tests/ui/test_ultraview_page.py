@@ -4110,8 +4110,8 @@ def test_library_width_contract_and_selected_row_gutter_have_no_crossing_rule(qt
     qapp.processEvents()
     library = page.library_panel()
 
-    assert library.width() == uv_widgets.LIBRARY_DEFAULT_WIDTH == 360
-    assert library.maximumWidth() == uv_widgets.LIBRARY_MAX_WIDTH == 400
+    assert library.width() == uv_widgets.LIBRARY_DEFAULT_WIDTH == 296
+    assert library.maximumWidth() == uv_widgets.LIBRARY_MAX_WIDTH == 296
     library.set_selected("time", "time-1")
     qapp.processEvents()
     section = library.section_widgets()["time"]
@@ -4139,7 +4139,7 @@ def test_library_width_contract_and_selected_row_gutter_have_no_crossing_rule(qt
     assert spread < 18, [pixel.name() for pixel in pixels]
 
 
-def test_library_sections_use_selected_analysis_category_materials(qtbot, qapp):
+def test_library_sections_share_the_panel_surface(qtbot, qapp):
     qapp.setStyle("Fusion")
     load_stylesheet(qapp)
     harness = _Harness(qtbot)
@@ -4152,13 +4152,6 @@ def test_library_sections_use_selected_analysis_category_materials(qtbot, qapp):
     library = page.library_panel()
     from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_TITANIUM
 
-    expected_roles = {
-        "time": "time_wash",
-        "fft": "fft_wash",
-        "fft_time": "fft_time_wash",
-        "frf": "frf_wash",
-        "order": "order_wash",
-    }
     fills = []
     for section in SOURCE_SECTIONS:
         frame = library.section_widgets()[section]
@@ -4166,29 +4159,19 @@ def test_library_sections_use_selected_analysis_category_materials(qtbot, qapp):
         image = frame.grab().toImage()
         point = header.mapTo(frame, QPoint(header.width() - 34, header.height() // 2))
         fill = QColor(image.pixel(point))
-        expected = QColor(ULTRAVIEW_TITANIUM[expected_roles[section]])
+        expected = QColor(ULTRAVIEW_TITANIUM["surface_solid"])
         assert max(
             abs(fill.red() - expected.red()),
             abs(fill.green() - expected.green()),
             abs(fill.blue() - expected.blue()),
         ) <= 8
         fills.append(fill)
-    assert len({fill.name() for fill in fills}) == len(SOURCE_SECTIONS)
+    assert {fill.name() for fill in fills} == {"#ffffff"}
     assert all(fill.lightness() >= 230 for fill in fills)
 
 
-def test_library_row_action_button_is_calm_and_square(qtbot, qapp):
-    """The ＋/− affordance is square at the contract size and stays a quiet colour.
-
-    Two defects in one place (plan §1.4 / §3.3): ``setFixedSize(18, 18)`` fought the
-    QSS ``min-width: 18px`` plus a 1px border and settled at 20x20; and the palette was
-    Tailwind alert green / red, the loudest thing in a 月白石蓝 panel.
-
-    The colour assertion deliberately checks *tone and separability* rather than any
-    hex string, so retuning the palette does not mean editing this test. Note it has to
-    measure ``S * V``, not saturation alone — the plan's own target ink ``#3B7C5C`` is
-    S 0.52, and it is calm because it is dark, not because it is grey.
-    """
+def test_library_row_actions_are_square_and_use_status_ink(qtbot, qapp):
+    """Check actual geometry and ink after polishing the full application QSS."""
     qapp.setStyle("Fusion")
     load_stylesheet(qapp)
     harness = _Harness(qtbot)
@@ -4209,20 +4192,17 @@ def test_library_row_action_button_is_calm_and_square(qtbot, qapp):
     assert remove_button.property("action") == "remove"
 
     size = uv_widgets.LIBRARY_ROW_ACTION_SIZE
+    assert size == 28
     for button in (add_button, remove_button):
         assert (button.width(), button.height()) == (size, size), (
             button.property("action"), button.width(), button.height()
         )
 
-    # Tone: nothing anywhere inside the button — fill, border or glyph — may shout.
-    for button in (add_button, remove_button):
-        loudest = _loudest_pixel(button)
-        assert _chroma(loudest) < 0.35, (
-            f"{button.property('action')} button has a loud pixel {loudest.name()} "
-            f"(S*V={_chroma(loudest):.3f})"
-        )
+    for button, ink in ((add_button, "#2F7D5C"), (remove_button, "#B4493F")):
+        assert button.palette().color(button.foregroundRole()) == QColor(ink)
+        # A partially covered glyph pixel may blend with its background.
+        assert round(_chroma(_loudest_pixel(button)) * 255) <= round(_chroma(QColor(ink)) * 255)
 
-    # Separability: quiet must not mean indistinguishable.
     assert _hue_gap(_centre_pixel(add_button), _centre_pixel(remove_button)) > 40
 
 
@@ -4251,7 +4231,7 @@ def test_library_pin_keeps_overlay_open_on_canvas_click(qtbot, qapp):
     assert library.is_pinned() is True
 
 
-def test_library_section_headers_keep_titanium_category_wash_not_gray_slab(qtbot, qapp):
+def test_library_section_headers_use_the_opaque_panel_surface(qtbot, qapp):
     qapp.setStyle("Fusion")
     load_stylesheet(qapp)
     harness = _Harness(qtbot)
@@ -4264,7 +4244,7 @@ def test_library_section_headers_keep_titanium_category_wash_not_gray_slab(qtbot
     pixel = QColor(image.pixel(min(pos.x(), image.width() - 1), min(pos.y(), image.height() - 1)))
     from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_TITANIUM
 
-    expected = QColor(ULTRAVIEW_TITANIUM["time_wash"])
+    expected = QColor(ULTRAVIEW_TITANIUM["surface_solid"])
     assert max(
         abs(pixel.red() - expected.red()),
         abs(pixel.green() - expected.green()),

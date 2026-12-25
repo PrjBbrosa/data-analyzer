@@ -12,7 +12,7 @@ QFrame#ultraViewCompareRail {
 }
 QFrame#ultraViewFreeGridMinimap {
     border: 1px solid {{UV_LINE}};
-    border-radius: 8px;
+    border-radius: 7px;
     background-color: {{UV_SURFACE}};
 }
 QLabel#ultraViewLibraryTitle,
@@ -27,16 +27,13 @@ QToolButton#ultraViewLibrarySectionHead,
 QLabel#ultraViewCardSource,
 QLabel#ultraViewAxisWarning {
     color: {{UV_MUTED}};
-    font-size: 11px;
+    font-size: 12px;
 }
 /* Second line of a View row: the checked-channel list. Quieter than the
  * name above it, and set in the row widget's fixed-pitch font. */
-/* #8291a5 is the shared "muted secondary note" ink (channelConfigHtmlPreviewNote);
- * the row's channel summary is the same role, so it reuses that literal rather
- * than minting a near-identical one (palette ratchet). */
 QLabel#ultraViewLibraryMeta {
-    color: {{UV_QUIET}};
-    font-size: 11px;
+    color: {{UV_MUTED}};
+    font-size: 12px;
 }
 /* Hairlines: shape is QFrame.HLine, ink is this background — the native
  * sunken groove would read as a bevel here. Height is pinned in code
@@ -56,33 +53,6 @@ QFrame#ultraViewLibrarySection {
     border-radius: 10px;
     background-color: {{UV_SURFACE_SOLID}};
 }
-/* Analysis category colour only aids scanning.  It never owns identity,
- * selection, add/remove buttons, or the chart signal itself. */
-QFrame#ultraViewLibrarySection[section="time"] {
-    border-color: {{UV_TIME_LINE}};
-    background-color: {{UV_TIME_WASH}};
-}
-QFrame#ultraViewLibrarySection[section="fft"] {
-    border-color: {{UV_FFT_LINE}};
-    background-color: {{UV_FFT_WASH}};
-}
-QFrame#ultraViewLibrarySection[section="fft_time"] {
-    border-color: {{UV_FFT_TIME_LINE}};
-    background-color: {{UV_FFT_TIME_WASH}};
-}
-QFrame#ultraViewLibrarySection[section="frf"] {
-    border-color: {{UV_FRF_LINE}};
-    background-color: {{UV_FRF_WASH}};
-}
-QFrame#ultraViewLibrarySection[section="order"] {
-    border-color: {{UV_ORDER_LINE}};
-    background-color: {{UV_ORDER_WASH}};
-}
-QFrame#ultraViewLibrarySectionHead[section="time"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_TIME}}; }
-QFrame#ultraViewLibrarySectionHead[section="fft"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_FFT}}; }
-QFrame#ultraViewLibrarySectionHead[section="fft_time"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_FFT_TIME}}; }
-QFrame#ultraViewLibrarySectionHead[section="frf"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_FRF}}; }
-QFrame#ultraViewLibrarySectionHead[section="order"] QLabel#ultraViewLibrarySectionTitle { color: {{UV_ORDER}}; }
 QFrame#ultraViewLibrarySectionHead {
     /* Outer frame is LIBRARY_SECTION_HEAD_HEIGHT (32), pinned in code by
      * setFixedHeight. Qt's min-height is content-box, but this rule turns all
@@ -103,7 +73,7 @@ QToolButton#ultraViewLibrarySectionToggle {
     padding: 0;
     margin: 0;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 7px;
     background-color: transparent;
 }
 QToolButton#ultraViewLibrarySectionHead {
@@ -147,7 +117,7 @@ QToolButton#ultraViewLibraryPin {
     background-color: transparent;
 }
 QToolButton#ultraViewLibraryPin:hover {
-    background-color: {{SURFACE_MUTED_FILL}};
+    background-color: {{UV_SURFACE_SOFT}};
     border-color: {{ULTRAVIEW_LIBRARY_PIN_EDGE_HOVER}};
 }
 QToolButton#ultraViewLibraryPin:checked,
@@ -169,14 +139,14 @@ QLineEdit#ultraViewLibrarySearch {
     padding-top: 0px;
     padding-bottom: 0px;
     border: 1px solid {{ULTRAVIEW_LIBRARY_SEARCH_EDGE}};
-    border-radius: 9px;
+    border-radius: 7px;
     background-color: {{ULTRAVIEW_LIBRARY_SEARCH_BG}};
 }
 QFrame#ultraViewLibraryRow {
     /* LIBRARY_ROW_HEIGHT (46) is the outer frame; 44 + 1px border x2. */
     min-height: 44px;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 7px;
     background-color: transparent;
 }
 QFrame#ultraViewLibraryRow:hover {
@@ -190,18 +160,16 @@ QFrame#ultraViewLibraryRow[selected="true"] {
     background-color: {{UV_SELECTED_WASH}};
 }
 QToolButton#ultraViewLibraryAdd {
-    /* LIBRARY_ROW_ACTION_SIZE (23) is the outer box; 21 + 1px border x2.
-     * The old pairing (setFixedSize(18) against min-width 18) rendered 20 and
-     * left code and stylesheet disagreeing about the same button. */
-    min-width: 21px;
-    max-width: 21px;
-    min-height: 21px;
-    max-height: 21px;
+    /* 28px outer button with a 1px border. */
+    min-width: 26px;
+    max-width: 26px;
+    min-height: 26px;
+    max-height: 26px;
     padding: 0;
     margin: 0;
     border: 1px solid {{ULTRAVIEW_LIBRARY_ADD_EDGE}};
-    border-radius: 6px;
-    background-color: {{SURFACE_PANEL_BG}};
+    border-radius: 7px;
+    background-color: {{UV_SURFACE_SOLID}};
     color: {{ULTRAVIEW_LIBRARY_ADD_TEXT}};
     font-size: 14px;
     font-weight: 700;
@@ -246,7 +214,7 @@ QToolButton#ultraViewLibraryAdd[action="remove"]:pressed {
     color: {{ULTRAVIEW_LIBRARY_REMOVE_ACTION_TEXT_PRESSED}};
 }
 QWidget#ultraViewCard {
-    background-color: {{SURFACE_PANEL_BG}};
+    background-color: {{UV_SURFACE_SOLID}};
     border: 1px solid {{ULTRAVIEW_CARD_EDGE}};
     border-radius: 10px;
 }
@@ -255,13 +223,13 @@ QWidget#ultraViewCard[selected="true"] {
 }
 QWidget#ultraViewCard[replacementArmed="true"] {
     border-color: {{CONTROL_ACCENT_HI}};
-    background-color: {{SURFACE_HOVER_TINT}};
+    background-color: {{UV_SURFACE_TINT}};
 }
 QWidget#ultraViewCard[orphaned="true"] {
     border-color: {{ULTRAVIEW_CARD_ORPHANED_EDGE}};
 }
 QWidget#ultraViewCard[dropActive="true"] {
-    background-color: {{SURFACE_HOVER_TINT}};
+    background-color: {{UV_SURFACE_TINT}};
     border-width: 2px;
     border-style: solid;
     border-color: {{CONTROL_ACCENT}};
@@ -274,10 +242,10 @@ QToolButton#ultraViewCardSyncButton {
     max-height: 22px;
     padding: 0 6px 0 4px;
     border: 1px solid {{ULTRAVIEW_CARD_SYNC_BUTTON_EDGE}};
-    border-radius: 6px;
+    border-radius: 7px;
     background-color: {{ULTRAVIEW_CARD_SYNC_BUTTON_BG}};
     color: {{ULTRAVIEW_CARD_SYNC_BUTTON_TEXT}};
-    font-size: 11px;
+    font-size: 12px;
 }
 QToolButton#ultraViewCardSyncButton:hover {
     background-color: {{ULTRAVIEW_CARD_SYNC_BUTTON_BG_HOVER}};
@@ -298,8 +266,8 @@ QToolButton#ultraViewCardTypeChip {
     padding: 0 6px;
     border: 1px solid {{ULTRAVIEW_CARD_TYPE_CHIP_EDGE}};
     border-radius: 4px;
-    background-color: {{SURFACE_MUTED_FILL}};
-    color: {{SURFACE_SECONDARY_TEXT}};
+    background-color: {{UV_SURFACE_SOFT}};
+    color: {{UV_MUTED}};
     font-size: 10px;
     font-weight: 600;
 }
@@ -311,7 +279,7 @@ QToolButton#ultraViewCardTypeChip:focus {
 }
 QLabel#ultraViewZoomLabel {
     color: {{SURFACE_BADGE_TEXT}};
-    font-size: 11px;
+    font-size: 12px;
     min-width: 42px;
 }
 QToolButton#ultraViewZoomOutButton,
@@ -321,9 +289,9 @@ QToolButton#ultraViewZoomResetButton {
     min-height: 24px;
     padding: 2px 8px;
     border: 1px solid {{ULTRAVIEW_ZOOM_BUTTON_EDGE}};
-    border-radius: 6px;
-    background-color: {{SURFACE_PANEL_BG}};
-    color: {{SURFACE_SECONDARY_TEXT}};
+    border-radius: 7px;
+    background-color: {{UV_SURFACE_SOLID}};
+    color: {{UV_MUTED}};
 }
 QToolButton#ultraViewZoomOutButton:hover,
 QToolButton#ultraViewZoomInButton:hover,
@@ -345,7 +313,7 @@ QFrame#ultraViewCardActionBar QToolButton[chrome="ultraview"][role="cardAction"]
     padding: 0;
     margin: 0;
     border: none;
-    border-radius: 6px;
+    border-radius: 7px;
     background-color: transparent;
 }
 QFrame#ultraViewCardActionBar QToolButton[chrome="ultraview"][role="cardAction"]:hover {
@@ -386,7 +354,7 @@ QWidget#ultraViewEmptySlot[dropActive="true"] {
 QPushButton#ultraViewTrayTitle {
     border: none;
     border-radius: 0;
-    background-color: {{SURFACE_PANEL_BG}};
+    background-color: {{UV_SURFACE_SOLID}};
     color: {{SURFACE_BODY_TEXT}};
     font-weight: 700;
     text-align: left;
@@ -395,8 +363,8 @@ QPushButton#ultraViewTrayTitle {
 QFrame#ultraViewTrayItem {
     min-height: 40px;
     border: 1px solid {{ULTRAVIEW_TRAY_ITEM_EDGE}};
-    border-radius: 8px;
-    background-color: {{SURFACE_PANEL_BG}};
+    border-radius: 7px;
+    background-color: {{UV_SURFACE_SOLID}};
 }
 QFrame#ultraViewTrayItem QToolButton {
     min-width: 0;
@@ -405,9 +373,9 @@ QFrame#ultraViewTrayItem QToolButton {
     padding: 2px 8px;
     margin: 0;
     border: 1px solid {{ULTRAVIEW_TRAY_ITEM_TOOL_BUTTON_EDGE}};
-    border-radius: 6px;
-    background-color: {{SURFACE_PANEL_BG}};
-    color: {{SURFACE_SECONDARY_TEXT}};
+    border-radius: 7px;
+    background-color: {{UV_SURFACE_SOLID}};
+    color: {{UV_MUTED}};
     font-weight: 600;
 }
 QFrame#ultraViewTrayItem QToolButton:hover {
@@ -415,11 +383,11 @@ QFrame#ultraViewTrayItem QToolButton:hover {
     border-color: {{SURFACE_STRONG_HAIRLINE}};
 }
 QFrame#ultraViewCompareRail QPushButton#ultraViewCompareButton {
-    min-height: 26px;
-    padding: 4px 10px;
+    min-height: 30px;
+    padding: 0px 10px;
     border: 1px solid {{ULTRAVIEW_COMPARE_BUTTON_EDGE}};
-    border-radius: 8px;
-    background-color: {{SURFACE_PANEL_BG}};
+    border-radius: 7px;
+    background-color: {{UV_SURFACE_SOLID}};
     color: {{ULTRAVIEW_COMPARE_BUTTON_TEXT}};
     text-align: left;
 }
@@ -432,13 +400,13 @@ QFrame#ultraViewFocusLayer {
     background-color: {{ULTRAVIEW_FOCUS_LAYER_BG_TINT}};
 }
 QFrame#ultraViewFocusPanel {
-    background-color: {{SURFACE_PANEL_BG}};
+    background-color: {{UV_SURFACE_SOLID}};
     border: 1px solid {{ULTRAVIEW_FOCUS_PANEL_EDGE}};
     border-radius: 10px;
 }
 QPushButton#ultraViewOpenSourceButton {
     border: 1px solid {{ULTRAVIEW_OPEN_SOURCE_BUTTON_EDGE}};
-    border-radius: 8px;
+    border-radius: 7px;
     background-color: {{ULTRAVIEW_OPEN_SOURCE_BUTTON_BG}};
     color: {{ULTRAVIEW_OPEN_SOURCE_BUTTON_TEXT}};
     font-weight: 700;
@@ -447,7 +415,7 @@ QPushButton#ultraViewOpenSourceButton {
 QLabel#ultraViewFocusSyncing {
     background-color: {{ULTRAVIEW_FOCUS_SYNCING_BG_TINT}};
     color: {{ULTRAVIEW_FOCUS_SYNCING_TEXT}};
-    border-radius: 6px;
+    border-radius: 7px;
     padding: 2px 8px;
-    font-size: 11px;
+    font-size: 12px;
 }

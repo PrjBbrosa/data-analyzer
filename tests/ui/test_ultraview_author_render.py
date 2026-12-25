@@ -138,3 +138,39 @@ def test_graphite_filled_labels_use_the_same_ink_and_fill(qapp):
         data = pixels.constBits().asstring(pixels.sizeInBytes())
         assert data.count(bytes((*fill, 255))) > 100
         assert data.count(bytes((*ink, 255))) > 4
+
+
+def test_sticky_editor_and_paint_layer_share_paper_color_and_short_corner(qtbot):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QWidget
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import sticky_colors
+    from mf4_analyzer.ui.chart_stack.ultraview.author_widgets import StickyNoteWidget
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.show()
+    editor = StickyNoteWidget(host)
+    note = StickyObject("note", "sticky", box=BoardBox(0, 0, 3, 2), palette="yellow")
+    metrics = _metrics()
+    for theme in ("light", "dark"):
+        editor.apply_object(note, metrics, theme=theme)
+        paper = QColor(*sticky_colors("yellow", theme)[0])
+        rendered = QImage(640, 420, QImage.Format_ARGB32)
+        rendered.fill(Qt.transparent)
+        painter = QPainter(rendered)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing)
+            draw_author_objects(painter, [note], metrics, theme=theme)
+        finally:
+            painter.end()
+        live = QImage(editor.size(), QImage.Format_ARGB32)
+        live.fill(Qt.transparent)
+        painter = QPainter(live)
+        try:
+            editor.render(painter, flags=QWidget.DrawChildren)
+        finally:
+            painter.end()
+        for surface in (rendered.copy(editor.geometry()), live):
+            assert surface.pixelColor(6, 6) == paper
+            assert surface.pixelColor(0, 0).alpha() < 200
+            assert surface.pixelColor(3, 0).alpha() >= 240
